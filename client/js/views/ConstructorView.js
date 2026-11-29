@@ -217,7 +217,7 @@ export default {
         <div class="stage__canvas" @click.self="select(null)">
           <product-turn v-if="result && (turning || free3d)" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM]" :view="view" :show-locks="showLocks" editable
+          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" editable
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
@@ -581,6 +581,29 @@ export default {
         </template>
 
         <!-- Выбран блок составного изделия -->
+        <!-- Выбрано несколько блоков (Shift / Ctrl + щелчок по раме) -->
+        <template v-else-if="selUnits">
+          <div class="cell-head"><b>Блоков выбрано: {{ selUnits.list.length }}</b></div>
+          <p class="muted small sel-note">Shift или Ctrl + щелчок по раме — добавить / убрать блок. Выравниваются блоки одного ряда; первый выбранный — образец.</p>
+          <div class="align-tools">
+            <span class="cm__label">Выровнять рамы</span>
+            <div class="align-tools__btns" v-if="selUnits.J && selUnits.J.split === 'v'">
+              <button type="button" class="tool" @click="alignUnits('top')" title="Верх всех рам — по самому высокому">⤒ по верху</button>
+              <button type="button" class="tool" @click="alignUnits('bottom')" title="Низ всех рам — по самому низкому">⤓ по низу</button>
+              <button type="button" class="tool" @click="alignUnits('mid')" title="Середины рам — как у первого">↕ по середине</button>
+              <button type="button" class="tool" @click="alignUnits('size')" title="Высота — как у первого выбранного (низ на месте)">▯ высота как у первого</button>
+              <button type="button" class="tool" @click="alignUnits('same')" title="Высота и положение — как у первого">⊙ как первый</button>
+            </div>
+            <div class="align-tools__btns" v-else>
+              <button type="button" class="tool" @click="alignUnits('top')" title="Левый край — по самому левому">⇤ по левому</button>
+              <button type="button" class="tool" @click="alignUnits('bottom')" title="Правый край — по самому правому">⇥ по правому</button>
+              <button type="button" class="tool" @click="alignUnits('mid')" title="Середины — как у первого">↔ по середине</button>
+              <button type="button" class="tool" @click="alignUnits('size')" title="Ширина — как у первого выбранного">▭ ширина как у первого</button>
+              <button type="button" class="tool" @click="alignUnits('same')" title="Ширина и положение — как у первого">⊙ как первый</button>
+            </div>
+            <small v-if="!selUnits.same" class="pil-box__hint">Выбраны блоки из разных рядов — выровнять можно только блоки одного ряда.</small>
+          </div>
+        </template>
         <template v-else-if="selBlock">
           <div class="cell-head"><b>Блок {{ selBlock.n }}</b><span class="muted small">{{ Math.round(selBlock.f.w) }}×{{ Math.round(selBlock.f.h) }} мм</span></div>
           <p class="muted small sel-note">Тяните за край рамы этого блока: сверху/снизу (или слева/справа у блоков «один над другим») меняется только этот блок — блоки могут быть разной высоты. Вдоль деления двигается граница с соседним блоком.</p>
@@ -676,6 +699,22 @@ export default {
               <input type="number" step="5" :value="multiInfo.level ?? ''" :placeholder="multiInfo.levels.join(' / ')" @change="setMultiLevel($event.target.value); $event.target.value = multiInfo?.level ?? ''"></label>
             <label>Сдвинуть на ± мм
               <input type="number" step="5" placeholder="+50 / −50" @change="shiftMulti($event.target.value); $event.target.value = ''"></label>
+          </div>
+          <div class="align-tools">
+            <span class="cm__label">Выровнять в один уровень</span>
+            <div class="align-tools__btns">
+              <button type="button" class="tool" @click="alignMulti('first')" title="Все — на уровень импоста, выбранного первым">⊙ по первому</button>
+              <template v-if="multiInfo.dir !== 'v'">
+                <button type="button" class="tool" @click="alignMulti('max')" title="Горизонтальные — по самому верхнему">⤒ по верхнему</button>
+                <button type="button" class="tool" @click="alignMulti('min')" title="Горизонтальные — по самому нижнему">⤓ по нижнему</button>
+              </template>
+              <template v-if="multiInfo.dir !== 'h'">
+                <button type="button" class="tool" @click="alignMulti('min')" title="Вертикальные — по самому левому">⇤ по левому</button>
+                <button type="button" class="tool" @click="alignMulti('max')" title="Вертикальные — по самому правому">⇥ по правому</button>
+              </template>
+              <button type="button" class="tool" @click="alignMulti('mid')" title="Все — на середину между крайними">↔ по середине</button>
+            </div>
+            <small v-if="multiInfo.dir === 'mix'" class="muted">Выбраны и горизонтальные, и вертикальные — каждые выравниваются между собой.</small>
           </div>
           <p class="muted small">{{ multiInfo.level !== null ? 'Все на одном уровне: ' + multiInfo.level + ' мм' : 'Уровни сейчас: ' + multiInfo.levels.join(', ') + ' мм — впишите один, чтобы выровнять' }}</p>
         </template>
@@ -1058,7 +1097,22 @@ export default {
     const onFullEsc = (e) => { if (e.key === 'Escape' && fullView.value) fullView.value = false; };
     onMounted(() => window.addEventListener('keydown', onFullEsc));
     onBeforeUnmount(() => window.removeEventListener('keydown', onFullEsc));
+    /** Блоки (рамы составного изделия), выбранные вместе. */
+    const multiU = ref([]);
     function select(path, opts = {}) {
+      const isU = String(path ?? '').startsWith('u:');
+      if (opts.add && isU) {
+        const cur = String(selected.value ?? '');
+        const list = multiU.value.length ? [...multiU.value] : (cur.startsWith('u:') ? [cur] : []);
+        const k = list.indexOf(path);
+        if (k >= 0) list.splice(k, 1); else list.push(path);
+        multiU.value = list.length > 1 ? list : [];
+        multiM.value = [];
+        multi.value = [];
+        selected.value = list.length ? (k >= 0 ? list[list.length - 1] : path) : null;
+        return;
+      }
+      if (!multiU.value.includes(path)) multiU.value = [];
       const isM = String(path ?? '').startsWith('m:');
       if (opts.add && isM) {
         const cur = String(selected.value ?? '');
@@ -1634,6 +1688,65 @@ export default {
       if (!Number.isFinite(lv)) return;
       moveMany(selMullions.value.map((x) => [x, x.m.dir === 'h' ? (levelOf(x.m) - lv) : (lv - levelOf(x.m))]));
     }
+    /**
+     * Выровнять выбранные импосты: first — по выбранному первым, min / max — по крайнему (низ / верх у горизонтальных,
+     * левый / правый у вертикальных), mid — по середине. Горизонтальные и вертикальные — каждые своей группой.
+     */
+    function alignMulti(mode) {
+      const moves = [];
+      for (const dir of ['h', 'v']) {
+        const g = selMullions.value.filter((x) => x.m.dir === dir);
+        if (g.length < 2) continue;
+        const lv = g.map((x) => levelOf(x.m));
+        const target = mode === 'first' ? lv[0] : mode === 'min' ? Math.min(...lv) : mode === 'max' ? Math.max(...lv) : Math.round((Math.min(...lv) + Math.max(...lv)) / 2);
+        for (const x of g) moves.push([x, dir === 'h' ? levelOf(x.m) - target : target - levelOf(x.m)]);
+      }
+      if (moves.length) moveMany(moves);
+    }
+
+    // ----- Выбранные вместе блоки (рамы составного изделия) -----
+    /** Блоки одного деления: [{ path, i, f }] и деление J. */
+    const selUnits = computed(() => {
+      if (multiU.value.length < 2 || !result.value) return null;
+      const frames = result.value.geometry.frames || [];
+      const list = multiU.value.map((k) => frames.find((f) => 'u:' + f.path === k)).filter(Boolean);
+      const parents = [...new Set(list.map((f) => parentPath(f.path)))];
+      return { list, same: parents.length === 1, pp: parents[0], J: parents.length === 1 ? getNode(c.value.root, parents[0]) : null };
+    });
+    /**
+     * Выровнять блоки: top / bottom — верх или низ рамы (у блоков «один над другим» — левый / правый край), size — размер поперёк как у первого,
+     * mid — по середине. Меняются поперечные размеры и отступы блоков (как при перетаскивании края).
+     */
+    function alignUnits(mode) {
+      error.value = '';
+      const su = selUnits.value;
+      if (!su) return;
+      if (!su.same || !su.J?.join) { error.value = 'Выровнять можно блоки одного деления (стоящие рядом в одном ряду)'; return; }
+      const J = su.J, pp = su.pp, v = J.split === 'v';
+      const rects = layout(c.value.root, c.value.width, c.value.height);
+      const pr = rects[pp];
+      const across = v ? pr.h : pr.w;
+      const frames = result.value.geometry.frames;
+      const cur = J.children.map((_, k) => {
+        const fr = frames.find((f) => f.path === (pp === '' ? String(k) : `${pp}.${k}`));
+        return fr ? { s: v ? fr.h : fr.w, o: v ? fr.y - pr.y : fr.x - pr.x } : { s: across, o: 0 };
+      });
+      const idx = su.list.map((f) => +f.path.split('.').pop());
+      const first = cur[idx[0]];
+      for (const k of idx) {
+        const p = cur[k];
+        if (mode === 'top') p.o = Math.min(...idx.map((j) => cur[j].o));
+        else if (mode === 'bottom') { const e = Math.max(...idx.map((j) => cur[j].o + cur[j].s)); p.o = e - p.s; }
+        else if (mode === 'size') { const e = p.o + p.s; p.s = first.s; p.o = Math.min(Math.max(0, e - p.s), across - p.s); } // низ на месте, если помещается
+        else if (mode === 'mid') { const m = first.o + first.s / 2; p.o = Math.min(Math.max(0, m - p.s / 2), across - p.s); }
+        else if (mode === 'same') { p.o = first.o; p.s = first.s; }
+        if (p.o < 0 || p.o + p.s > across + 0.5 || p.s < 300) { error.value = 'Блок выходит за габарит изделия — сначала измените размер изделия или блока'; return; }
+      }
+      J.perp = cur.map((p) => ({ s: Math.round(p.s), o: Math.round(p.o) }));
+      const full = v ? c.value.height : c.value.width;
+      if (pp === '' && J.perp.every((p) => p.o === 0 && Math.abs(p.s - full) < 1)) delete J.perp;
+    }
+
     /** Сдвинуть все выбранные на ± мм (вверх / вправо — плюс). */
     function shiftMulti(v) {
       const d = Math.round(+v);
@@ -2416,7 +2529,7 @@ export default {
 
     return {
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
-      draftRestored, dropDraft, onShapeDrag, fullView, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
+      draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,

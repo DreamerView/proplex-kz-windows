@@ -200,7 +200,7 @@ export default {
         <!-- Рамы (у составного изделия — по блоку): цельный контур, щелчок — выбрать изделие целиком -->
         <template v-for="(fr, fi) in layer === 'sash' ? [] : frames" :key="'fr' + fi">
           <rect v-if="!layer" :x="fr.outer.x" :y="fr.outer.y" :width="fr.outer.w" :height="fr.outer.h" class="hole"/>
-          <g class="frame" :class="{ 'is-selected': selected === '*' || selected === 'u:' + fr.path, 'is-problem': !bare && !compact && problems.includes('frame') }" @click.stop="$emit('select', fr.multi && fr.path !== undefined ? 'u:' + fr.path : '*')">
+          <g class="frame" :class="{ 'is-selected': selected === '*' || selected === 'u:' + fr.path || multi.includes('u:' + fr.path), 'is-problem': !bare && !compact && problems.includes('frame') }" @click.stop="$emit('select', fr.multi && fr.path !== undefined ? 'u:' + fr.path : '*', { add: $event.shiftKey || $event.ctrlKey || $event.metaKey })">
             <g v-for="s in fr.sides" :key="'f' + s.side">
               <polygon :points="s.points" :fill="color" class="face"/>
               <polygon v-if="wood" :points="s.points" :fill="'url(#' + uid + (s.side === 't' || s.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
@@ -441,14 +441,14 @@ export default {
       <!-- Подписи (не зеркалятся) -->
       <template v-if="!compact && !bare">
         <g v-for="c in g.cells" :key="'t' + c.path" class="labels-layer">
-          <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260)" class="cell-label">
+          <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260)" class="cell-label" :style="{ fontSize: 70 * labelK + 'px' }">
             {{ c.sash ? (c.type.startsWith('door') ? 'Д' : 'С') + c.sash.n : '' }}
           </text>
-          <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260) + 70" class="cell-sub">
+          <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260) + 70 * labelK" class="cell-sub" :style="{ fontSize: subSize(c.glazing.w) + 'px' }">
             {{ c.type.startsWith('door_out') ? 'наружу' : c.type.startsWith('door_in') ? 'внутрь' : (c.glass?.w + '×' + c.glass?.h) }}
           </text>
           <!-- Что стоит в проёме: формула стеклопакета или панель — мелко внизу каждой части -->
-          <text v-for="(p, k) in partsOf(c)" :key="'gf' + k" :x="mx(p.rect.x + p.rect.w / 2)" :y="p.rect.y + p.rect.h - Math.min(40, p.rect.h * 0.12)" class="glass-tag">{{ p.glass.kind === 'panel' ? 'панель' : p.glass.formula }}{{ (p.glass.opts || []).some((o) => String(o).startsWith('tempered')) ? ' · зак.' : '' }}</text>
+          <text v-for="(p, k) in partsOf(c)" :key="'gf' + k" :x="mx(p.rect.x + p.rect.w / 2)" :y="p.rect.y + p.rect.h - Math.min(40 * labelK, p.rect.h * 0.12)" class="glass-tag" :style="{ fontSize: tagSize(p.rect.w) + 'px', strokeWidth: 6 * labelK + 'px' }">{{ p.glass.kind === 'panel' ? 'панель' : p.glass.formula }}{{ (p.glass.opts || []).some((o) => String(o).startsWith('tempered')) ? ' · зак.' : '' }}</text>
           <g v-if="c.mosquito" class="mesh-badge" :transform="'translate(' + (mx(c.glazing.x + c.glazing.w / 2) - 62) + ' ' + (c.glazing.y + Math.min(c.glazing.h / 2, 260) + 105) + ')'">
             <rect width="124" height="40" rx="20"/><path d="M14 10 h20 v20 h-20 z M14 16.5 h20 M14 23 h20 M20.5 10 v20 M27 10 v20"/>
             <text x="42" y="27">сетка</text>
@@ -459,7 +459,7 @@ export default {
       </template>
 
       <!-- Размеры -->
-      <g v-if="!compact && !bare" class="dims">
+      <g v-if="!compact && !bare" class="dims" :style="{ fontSize: 38 * dimK + 'px' }">
         <g v-for="(d, i) in dimsX" :key="'dx' + i">
           <line :x1="d.a" :y1="d.y" :x2="d.b" :y2="d.y" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="d.a" :y1="g.height + 10" :x2="d.a" :y2="d.y + 15" class="ext"/>
@@ -514,6 +514,15 @@ export default {
     const uid = 'wd' + Math.random().toString(36).slice(2, 8);
     const g = computed(() => props.geometry);
     const outside = computed(() => props.view === 'out');
+    /**
+     * Подписи на стекле крупнее у больших изделий: в мм чертежа текст 40 мм на окне 2,5 м становится мелким.
+     * Растёт с размером изделия (от 1,6 м), но не шире стекла.
+     */
+    const labelK = computed(() => Math.max(1, Math.min(2.2, Math.max(g.value.width || 0, g.value.height || 0) / 1600)));
+    /** Размерные линии и цифры — крупнее у больших изделий (отступы рядов растут вместе с цифрами). */
+    const dimK = computed(() => Math.min(1.6, labelK.value));
+    const subSize = (w) => Math.min(44 * labelK.value, w / 6);
+    const tagSize = (w) => Math.min(30 * labelK.value, w / 9);
     /** Пилястра: прямоугольник по оси импоста (ширина — лицо профиля) от рамы до рамы. */
     const pilRect = (m) => {
       const p = m.pilaster, w = p.w;
@@ -546,7 +555,7 @@ export default {
       if (props.bare) return `0 0 ${g.value.width} ${g.value.height}`;
       return props.compact
         ? `${-20 - e.l} ${-20 - e.t} ${g.value.width + 40 + e.l + e.r} ${g.value.height + 40 + e.t + e.b}`
-        : `${-PAD - e.l} ${-60 - e.t} ${g.value.width + PAD + 60 + e.l + e.r} ${g.value.height + 220 + e.t + e.b + extra.value}`;
+        : `${-PAD * dimK.value - e.l} ${-60 - e.t} ${g.value.width + PAD * dimK.value + 60 + e.l + e.r} ${g.value.height + 220 * dimK.value + e.t + e.b + extra.value}`;
     });
 
     const frame = computed(() => bandSides({ x: 0, y: 0, w: g.value.width, h: g.value.height }, g.value.frame_h, !!g.value.threshold));
@@ -1014,15 +1023,17 @@ export default {
       const H = g.value.height;
       const yb = ext.value.b + extra.value;
       const axes = [...g.value.mullions.filter((m) => m.dir === 'v').map((m) => m.x1), ...edges('x', 'w')].map((v) => mx(v));
-      const out = [{ a: 0, b: W(), y: H + 120 + yb, total: true }];
-      if (axes.length) out.push(...chain(axes, W()).map((d) => ({ ...d, y: H + 60 + yb })));
+      const k = dimK.value;
+      const out = [{ a: 0, b: W(), y: H + 120 * k + yb, total: true }];
+      if (axes.length) out.push(...chain(axes, W()).map((d) => ({ ...d, y: H + 60 * k + yb })));
       return out;
     });
     const dimsY = computed(() => {
       const H = g.value.height;
       const axes = [...g.value.mullions.filter((m) => m.dir === 'h').map((m) => m.y1), ...edges('y', 'h')];
-      const out = [{ a: 0, b: H, x: -120 - ext.value.l, total: true }];
-      if (axes.length) out.push(...chain(axes, H).map((d) => ({ ...d, x: -60 - ext.value.l })));
+      const k = dimK.value;
+      const out = [{ a: 0, b: H, x: -120 * k - ext.value.l, total: true }];
+      if (axes.length) out.push(...chain(axes, H).map((d) => ({ ...d, x: -60 * k - ext.value.l })));
       return out;
     });
 
@@ -1047,7 +1058,7 @@ export default {
       if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
-    return { levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+    return { dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };

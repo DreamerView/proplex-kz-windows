@@ -117,7 +117,13 @@ final class PurchaseController
                     'sku' => $b['sku'], 'name' => $src['type'] === 'article' ? ($articles[$src['id']]['name'] ?? $b['name']) . ($colorTail !== '' ? ' ' . $colorTail : '') : $b['name'],
                     'unit' => $b['unit'], 'price' => (float)$b['price'], 'pack_qty' => $pack, 'qty' => 0.0, 'orders' => [],
                 ];
-                $lines[$key]['qty'] += $b['qty'] * $qty;
+                if (($b['count'] ?? 'item') === 'none') { if (!$lines[$key]['qty'] && empty($lines[$key]['per_order'])) unset($lines[$key]); continue; }
+                if (($b['count'] ?? 'item') === 'order') {
+                    $oid = $it['order_id'];
+                    $lines[$key]['per_order'][$oid] = max($lines[$key]['per_order'][$oid] ?? 0, (float)$b['qty']);
+                } else {
+                    $lines[$key]['qty'] += $b['qty'] * $qty;
+                }
                 $lines[$key]['orders'][$orders[$it['order_id']]] = true;
             }
             // Цветные отрезки — в задание на ламинацию: снаружи и изнутри (штапик — только изнутри)
@@ -171,6 +177,7 @@ final class PurchaseController
         $kerf = (float)$set['saw_kerf'];
         $trim = (float)$set['bar_trim'];
         foreach ($lines as &$l) {
+            if (!empty($l['per_order'])) { $l['qty'] += array_sum($l['per_order']); unset($l['per_order']); }
             $l['qty'] = round($l['qty'], 3);
             $l['orders'] = array_keys($l['orders']);
             $l['to_order'] = $l['qty'];

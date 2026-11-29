@@ -60,6 +60,8 @@ export default {
   props: {
     geometry: { type: Object, required: true },
     selected: { type: String, default: null },
+    /** Элементы с предупреждениями (ключи выделения: путь ячейки, «m:…» импост, «frame») — красным. */
+    problems: { type: Array, default: () => [] },
     compact: { type: Boolean, default: false },
     editable: { type: Boolean, default: false },
     view: { type: String, default: 'in' },
@@ -190,7 +192,7 @@ export default {
         <!-- Рамы (у составного изделия — по блоку): цельный контур, щелчок — выбрать изделие целиком -->
         <template v-for="(fr, fi) in layer === 'sash' ? [] : frames" :key="'fr' + fi">
           <rect v-if="!layer" :x="fr.outer.x" :y="fr.outer.y" :width="fr.outer.w" :height="fr.outer.h" class="hole"/>
-          <g class="frame" :class="{ 'is-selected': selected === '*' || selected === 'u:' + fr.path }" @click.stop="$emit('select', fr.multi && fr.path !== undefined ? 'u:' + fr.path : '*')">
+          <g class="frame" :class="{ 'is-selected': selected === '*' || selected === 'u:' + fr.path, 'is-problem': !bare && !compact && problems.includes('frame') }" @click.stop="$emit('select', fr.multi && fr.path !== undefined ? 'u:' + fr.path : '*')">
             <g v-for="s in fr.sides" :key="'f' + s.side">
               <polygon :points="s.points" :fill="color" class="face"/>
               <polygon v-if="wood" :points="s.points" :fill="'url(#' + uid + (s.side === 't' || s.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
@@ -331,6 +333,8 @@ export default {
             <line v-for="(l, i) in openK(c) > 0 || bare ? [] : opening(c)" :key="'o' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="opening" :class="{ 'opening--out': c.type.startsWith('door_out') }"/>
           </g>
           <rect v-if="!compact && !bare" :x="c.x" :y="c.y" :width="c.w" :height="c.h" class="hit" @dblclick.stop="$emit('toggle-open', c.path)"/>
+          <!-- Предупреждение по этой ячейке — красная рамка -->
+          <rect v-if="!compact && !bare && problems.includes(c.path)" :x="c.x + 6" :y="c.y + 6" :width="c.w - 12" :height="c.h - 12" class="problem-mark"><title>Есть предупреждение — см. список под чертежом</title></rect>
           <!-- Створка из нескольких заполнений (дверь: стекло + панель): щелчок по заполнению — выбрать только его -->
           <template v-if="editable && !compact && !bare && (c.parts || []).length > 1">
             <rect v-for="(p, k) in c.parts" :key="'ph' + k" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" class="part-hit"
@@ -342,6 +346,7 @@ export default {
 
         <!-- Зоны захвата импостов — поверх ячеек -->
         <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mh' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m), 'is-drag': isDragged(m) }" :transform="offsetOf(m)">
+          <rect v-if="!compact && !bare && problems.includes(mkey(m))" v-bind="mullionRect(m)" class="problem-mark problem-mark--bar"/>
           <rect v-if="editable && !compact && !bare && m.path !== undefined" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
                 @pointerdown="startDrag($event, m)" @click.stop>
             <title>Импост: тяните, чтобы сдвинуть; щелчок — выбрать</title>

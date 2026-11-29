@@ -153,6 +153,16 @@ export default {
                     <td>{{ s.handle }}</td><td class="r">{{ s.handle_h ? s.handle_h + ' мм от низа' : '—' }}</td>
                     <td class="small">{{ s.hardware }}</td><td class="r">{{ p.qty }}</td>
                   </tr>
+                  <tr v-for="s in p.sashes.filter((x) => (x.parts_sash || []).length || (x.parts_frame || []).length)" :key="p.mark + s.n + 'parts'" class="hw-parts-row">
+                    <td colspan="9">
+                      <div class="hw-parts">
+                        <div><b class="kit-mount--sash hw-parts__tag">на створку {{ s.door ? 'Д' : 'С' }}{{ s.n }}</b>
+                          <span v-for="(it, i) in s.parts_sash" :key="i" class="hw-part">{{ it.sku }}<small v-if="+it.qty !== 1"> ×{{ +it.qty }}</small></span></div>
+                        <div v-if="s.parts_frame.length"><b class="kit-mount--frame hw-parts__tag">на раму</b>
+                          <span v-for="(it, i) in s.parts_frame" :key="i" class="hw-part">{{ it.sku }}<small v-if="+it.qty !== 1"> ×{{ +it.qty }}</small></span></div>
+                      </div>
+                    </td>
+                  </tr>
                 </template>
               </tbody>
             </table>

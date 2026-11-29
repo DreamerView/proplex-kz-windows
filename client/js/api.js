@@ -69,6 +69,8 @@ export const api = {
   jobProgress: (id, data) => request('POST', `/jobs/${id}/progress`, data),
   jobSheets: (id) => request('GET', `/jobs/${id}/sheets`),
 
+  pricesImport: (data) => request('POST', '/prices/import', data),
+  assignSupplier: (ids, supplierId) => request('POST', '/articles/supplier', { ids, supplier_id: supplierId }),
   hwPreview: (hwId, data) => request('POST', `/hardware/${hwId}/preview`, data),
   systemCheck: (id) => request('GET', `/systems/${id}/check`),
   adminList: (table) => request('GET', `/admin/${table}`),

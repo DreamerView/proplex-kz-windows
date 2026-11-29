@@ -60,6 +60,19 @@ export default {
           <select v-model="supFilter"><option value="">Все поставщики</option><option v-for="o in suppliersOpt()" :key="o.v" :value="o.v">{{ o.t }}</option></select>
           <input class="search" v-model.trim="q" placeholder="Поиск по артикулу или названию">
         </div>
+        <!-- Прайс и поставщик — для показанных строк (фильтры выше) -->
+        <div class="price-bar">
+          <span class="muted small">Показано: <b>{{ shownArticles.length }}</b></span>
+          <a class="btn btn--ghost btn--xs" :href="'/api/prices/export' + (shownArticles.length < artTotal ? '?ids=' + shownArticles.map((a) => a.id).join(',') : '')"
+             title="Excel с ценами показанных позиций: поменяйте цены, валюту, поставщика, код 1С и загрузите обратно">⬇ Прайс Excel</a>
+          <label class="btn btn--ghost btn--xs price-bar__file" title="Загрузить прайс, выгруженный из программы: строки находятся по ID">⬆ Загрузить прайс
+            <input type="file" accept=".xlsx" @change="importPrices"></label>
+          <span class="price-bar__sup">
+            <select v-model="bulkSup"><option value="">поставщик…</option><option value="none">— без поставщика —</option>
+              <option v-for="o in suppliersOpt()" :key="o.v" :value="o.v">{{ o.t }}</option></select>
+            <button class="btn btn--ghost btn--xs" :disabled="!bulkSup || !shownArticles.length" @click="assignSup">Назначить показанным ({{ shownArticles.length }})</button>
+          </span>
+        </div>
         <p class="muted small">Цена — себестоимость за единицу. Поставщик и группа определяют, в какой заказ поставщику попадёт позиция.
           Кратность — упаковка/хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
           Армирование — во вкладке <router-link to="/catalog/reinf">«Армирование»</router-link>.</p>
@@ -239,6 +252,34 @@ export default {
       return String(a.system_id) === sf;
     };
     // Значения фильтров читаются здесь (а не внутри функции) — иначе таблица не узнает, что фильтр сменился
+    // ----- Прайс Excel и поставщик для показанных строк -----
+    const shownArticles = computed(() => lookups.articles.filter(articleFilter.value));
+    const artTotal = computed(() => lookups.articles.filter((a) => !String(a.role).startsWith('reinf_')).length);
+    const bulkSup = ref('');
+    async function assignSup() {
+      const list = shownArticles.value;
+      const name = bulkSup.value === 'none' ? 'без поставщика' : (suppliersOpt().find((o) => String(o.v) === String(bulkSup.value))?.t || '');
+      if (!confirm(`Назначить «${name}» для ${list.length} позиций?`)) return;
+      try {
+        const r = await api.assignSupplier(list.map((a) => a.id), bulkSup.value === 'none' ? null : +bulkSup.value);
+        await loadLookups('articles');
+        alert('Обновлено позиций: ' + r.data.updated);
+      } catch (e) { alert(e.message); }
+    }
+    async function importPrices(ev) {
+      const file = ev.target.files?.[0];
+      ev.target.value = '';
+      if (!file) return;
+      if (!confirm(`Загрузить цены из «${file.name}»? Меняются цена, валюта, поставщик, код 1С и учёт по ID строк.`)) return;
+      try {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+        const r = await api.pricesImport({ file: btoa(bin) });
+        await loadLookups('articles');
+        alert('Обновлено позиций: ' + r.data.updated + (r.data.notes.length ? '. Замечания: ' + r.data.notes.join('; ') : ''));
+      } catch (e) { alert(e.message); }
+    }
     const articleFilter = computed(() => {
       const sf = sysFilter.value, rf = roleFilter.value, sup = supFilter.value, qq = q.value.toLowerCase();
       // Армирование систем заполняется по таблице «Армирование» — здесь его не показываем
@@ -274,6 +315,9 @@ export default {
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 },
       sup,
       { f: 'category', label: 'Группа закупки', type: 'select', options: CATEGORIES, empty: 'по роли', w: 170 },
+      { f: 'count_mode', label: 'Учёт', type: 'select', w: 110, options: [{ v: 'item', t: 'на изделие' }, { v: 'order', t: 'на заказ' }, { v: 'none', t: 'не учитывать' }],
+        hint: 'Комплектовочная ведомость и закупка: на изделие — по каждому; на заказ — один раз на заказ (доставка, упаковка); не учитывать — только в цене' },
+      { f: 'ext_code', label: 'Код 1С', type: 'text', w: 90, more: true, hint: 'Код во внешней программе (1С и др.)' },
       { f: 'pack_qty', label: 'Кратность', type: 'num', w: 75, placeholder: '—', hint: 'Упаковка / хлыст: закупка округляется вверх до кратного' },
       { f: 'weight_kg_m', label: 'кг/м', type: 'num', w: 65, placeholder: '—', hint: 'Масса погонного метра — для массы изделия' },
       { f: 'whip_len', label: 'Хлыст, мм', type: 'int', w: 80, placeholder: 'общий' },
@@ -582,6 +626,13 @@ export default {
       { f: 'h_from', label: 'Выс. от', type: 'int', w: 65, placeholder: '—', hint: 'Высота створки по фальцу, мм. Пусто — любая' },
       { f: 'h_to', label: 'до', type: 'int', w: 65, placeholder: '—' },
       { f: 'screws', label: 'Саморезов', type: 'int', w: 70, hint: 'На одну деталь — идут в комплектацию' },
+      { f: 'screw_id', label: 'Саморез', type: 'select', w: 150, empty: 'общий (правило)', more: true,
+        options: () => lookups.articles.filter((a) => a.role === 'kit' && a.active != 0).map((a) => ({ v: a.id, t: (a.sku ? a.sku + ' · ' : '') + a.name })),
+        hint: 'Артикул самореза этой детали — пойдёт в закупку как есть. Пусто — общее правило «саморезы по составу комплекта»' },
+      { f: 'mount_on', label: 'Крепить', type: 'select', w: 95, options: [{ v: 'sash', t: 'на створку' }, { v: 'frame', t: 'на раму' }],
+        hint: 'Куда ставится деталь: ответные планки и рамные петли — на раму. Цех получает раздельные списки' },
+      { f: 'color_by', label: 'Цвет', type: 'select', w: 120, empty: 'без цвета', options: [{ v: 'hinge_cover', t: 'как накладки' }, { v: 'handle', t: 'как ручка' }],
+        hint: 'Декоры, накладки и т.п. — в цвет накладок петель или ручки изделия; цвет попадёт в наименование и в заказ поставщику' },
       { f: 'locks', label: 'Цапф', type: 'int', w: 55, hint: 'Запорных цапф (точек прижима) на одну деталь' },
       { f: 'lock_side', label: 'Где стоит', type: 'select', w: 130, hint: 'Сторона створки (или угол), на которой стоит деталь и её цапфы',
         options: HW_SIDES },
@@ -723,7 +774,7 @@ export default {
       { f: 'notes', label: 'Что поставляет', type: 'text', w: 260 }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
 
-    return { TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
+    return { shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
       reinfMode, reinfSys, matchRole, matchPreview, matchAll, matchHidden, previewCode, secName,
       ROLE_SHORT, linkFit, unlinkFit, stiffness, sysCheck, runCheck, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
       catRows, catCols, catLabel, money,

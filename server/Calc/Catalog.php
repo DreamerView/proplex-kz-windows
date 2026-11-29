@@ -145,6 +145,16 @@ final class Catalog
     }
 
     /** Состав оконной фурнитуры (детали от поставщика), пусто — считается по цене комплекта. */
+    /** Прилегания заполнений системы (и общие — без системы). */
+    public function glazingRules(int $systemId): array
+    {
+        return $this->cache["glz#$systemId"] ??= (function () use ($systemId) {
+            $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('glazing_rules') . ' WHERE active = 1 AND (system_id = ? OR system_id IS NULL) ORDER BY sort, id');
+            $s->execute([$systemId]);
+            return $s->fetchAll();
+        })();
+    }
+
     public function hwItems(int $hardwareId): array
     {
         return $this->cache["hw_items#$hardwareId"] ??= (function () use ($hardwareId) {

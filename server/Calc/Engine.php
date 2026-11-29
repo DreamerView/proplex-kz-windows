@@ -118,7 +118,7 @@ final class Engine
         $this->wantThreshold = ($extras['threshold'] ?? '') === 'alu';
         $this->threshold = $this->wantThreshold;
         if ($this->threshold && empty($this->roles['threshold']) && empty($c['root']['join'])) {
-            $this->warnings[] = "У системы {$this->sys['name']} нет порога в справочнике — низ рамы посчитан рамным профилем";
+            $this->warn("У системы {$this->sys['name']} нет порога в справочнике — низ рамы посчитан рамным профилем");
             $this->threshold = false;
         }
 
@@ -222,6 +222,7 @@ final class Engine
                 $this->noPrice ? ['Не проставлены цены (' . count($this->noPrice) . ' поз.) — посчитаны как 0 ₸: ' . implode('; ', $this->noPrice) . '. Укажите цену в «Материалы и цены»'] : [],
                 array_values($this->catalog->notices), $this->warnings))),
             'no_price' => $this->noPrice,
+            'issues' => $this->issues,
         ];
     }
 
@@ -277,7 +278,7 @@ final class Engine
             $art = $this->catalog->article((int)($cn['article_id'] ?? 0));
             if (!$art || $art['role'] !== 'addon') {
                 $art = $this->catalog->generalArticle('addon');
-                $this->warnings[] = 'Соединитель между блоками не выбран — взят соединительный профиль по умолчанию';
+                $this->warn('Соединитель между блоками не выбран — взят соединительный профиль по умолчанию');
             }
             $adapter = !empty($cn['adapter_id']) ? $this->catalog->article((int)$cn['adapter_id']) : null;
             $gap = (float)($art['addon_size'] ?? 0) + ($adapter ? 2 * (float)$adapter['addon_size'] : 0);
@@ -295,7 +296,7 @@ final class Engine
             $diff = abs((int)$a['depth_mm'] - (int)$b['depth_mm']);
             $allowed = (int)($conns[$i]['art']['conn_depth_diff'] ?? 0);
             if ($diff > $allowed) {
-                $this->warnings[] = "Блоки " . ($i + 1) . " и " . ($i + 2) . ": системы разной глубины ({$a['depth_mm']} и {$b['depth_mm']} мм) — соединитель «" . ($conns[$i]['art']['name'] ?? '') . "» допускает разницу до $allowed мм. Возьмите H-профиль/соединительный профиль или блоки одной глубины";
+                $this->warn("Блоки " . ($i + 1) . " и " . ($i + 2) . ": системы разной глубины ({$a['depth_mm']} и {$b['depth_mm']} мм) — соединитель «" . ($conns[$i]['art']['name'] ?? '') . "» допускает разницу до $allowed мм. Возьмите H-профиль/соединительный профиль или блоки одной глубины");
             }
         }
         // Поперечный размер блока: у каждого блока может быть своя высота (у вертикального деления) или ширина
@@ -507,6 +508,13 @@ final class Engine
 
     private function frame(int $W, int $H, float $ox = 0, float $oy = 0): void
     {
+        [$keep, $keepCell] = [$this->ctx, $this->ctxCell];
+        [$this->ctx, $this->ctxCell] = ['frame', false];
+        try { $this->frameImpl($W, $H, $ox, $oy); } finally { [$this->ctx, $this->ctxCell] = [$keep, $keepCell]; }
+    }
+
+    private function frameImpl(int $W, int $H, float $ox = 0, float $oy = 0): void
+    {
         $this->geo['frames'][] = ['x' => $ox, 'y' => $oy, 'w' => $W, 'h' => $H, 'threshold' => $this->threshold];
         $s = $this->sys;
         $weld = (float)$s['weld_allow'];
@@ -607,6 +615,13 @@ final class Engine
     /** Импост рамы. Стыковка — по настройке системы: механическая (90°) или сварная (V-рез). */
     private function mullion(bool $vertical, float $axis, float $start, float $len, array $ends, string $path = '', int $index = 0): void
     {
+        [$keep, $keepCell] = [$this->ctx, $this->ctxCell];
+        [$this->ctx, $this->ctxCell] = ["m:$path:$index", false];
+        try { $this->mullionImpl($vertical, $axis, $start, $len, $ends, $path, $index); } finally { [$this->ctx, $this->ctxCell] = [$keep, $keepCell]; }
+    }
+
+    private function mullionImpl(bool $vertical, float $axis, float $start, float $len, array $ends, string $path = '', int $index = 0): void
+    {
         $s = $this->sys;
         $from = $start + $this->d($ends[0]);
         $to = $start + $len - $this->d($ends[1]);
@@ -649,6 +664,13 @@ final class Engine
 
     private function cell(array $node, float $x, float $y, float $w, float $h, array $b, string $path, int $glassId): void
     {
+        [$keep, $keepCell] = [$this->ctx, $this->ctxCell];
+        [$this->ctx, $this->ctxCell] = [$path, true];
+        try { $this->cellImpl($node, $x, $y, $w, $h, $b, $path, $glassId); } finally { [$this->ctx, $this->ctxCell] = [$keep, $keepCell]; }
+    }
+
+    private function cellImpl(array $node, float $x, float $y, float $w, float $h, array $b, string $path, int $glassId): void
+    {
         if (count($this->geo['cells']) >= 60 || substr_count($path, '.') > 8) {
             throw new HttpException('Слишком сложная конструкция: не более 60 ячеек и 9 уровней деления', 422);
         }
@@ -666,10 +688,10 @@ final class Engine
         }
         $kind = self::kind($type);
         if ($kind === 'door' && $s['kind'] !== 'door') {
-            $this->warnings[] = "Дверная створка в оконной системе {$s['name']} — выберите дверную систему (OUT-DOOR) или балконную дверь (поворотно-откидная)";
+            $this->warn("Дверная створка в оконной системе {$s['name']} — выберите дверную систему (OUT-DOOR) или балконную дверь (поворотно-откидная)");
         }
         if ($kind === 'door' && $b['b'] !== 't' && $b['b'] !== 'f') {
-            $this->warnings[] = 'Дверная створка должна стоять внизу изделия';
+            $this->warn('Дверная створка должна стоять внизу изделия');
         }
 
         $cell = ['path' => $path, 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'light' => $light, 'type' => $type, 'sash' => null, 'parts' => [],
@@ -704,7 +726,10 @@ final class Engine
                 if ($own['kind'] !== 'door') $this->hw = $own;
             }
             $this->hwKit = null;
-            $kind === 'door' ? $this->doorHardware($sash, $n) : $this->hardware($kind, $sash, $n, $node, $glassId);
+            // «Без фурнитуры» (своя фурнитура клиента, сборка без неё) — створка считается без фурнитуры
+            if (!empty($node['no_hw'])) $cell['no_hw'] = true;
+            elseif ($kind === 'door') $this->doorHardware($sash, $n);
+            else $this->hardware($kind, $sash, $n, $node, $glassId);
             $this->hw = $hwKeep;
             if (!empty($node['balcony'])) {
                 $this->count['balcony_door']++;
@@ -734,6 +759,9 @@ final class Engine
 
         // Опции стекла ячейки (закалка, плёнки…): своя или изделия
         $this->curGlassOpts = array_map('intval', (array)($node['glass_opts'] ?? $this->c['glass_opts'] ?? []));
+        // Профили, к которым прилегает заполнение по сторонам (верх, низ, лево, право): створка — все 4; глухая — рама / импост
+        $sideRole = fn($t) => $t === 'm' ? 'mullion' : 'frame';
+        $this->fillSides = $type !== 'fixed' ? ['sash', 'sash', 'sash', 'sash'] : [$sideRole($b['t']), $sideRole($b['b']), $sideRole($b['l']), $sideRole($b['r'])];
         // Заполнение: одно или несколько частей при импосте в створке.
         $inner = $type !== 'fixed' && isset($node['inner']['split']) ? $node['inner'] : null;
         if ($inner) {
@@ -803,7 +831,7 @@ final class Engine
         $s = $this->sys;
         $glass = $this->glassById[$glassId] ?? $this->catalog->glass($glassId) ?? throw new HttpException('Заполнение не найдено', 422);
         if ($glass['thickness'] < $s['glass_min'] || $glass['thickness'] > $s['glass_max']) {
-            $this->warnings[] = "Заполнение {$glass['formula']} ({$glass['thickness']} мм) не входит в диапазон системы {$s['glass_min']}–{$s['glass_max']} мм";
+            $this->warn("Заполнение {$glass['formula']} ({$glass['thickness']} мм) не входит в диапазон системы {$s['glass_min']}–{$s['glass_max']} мм");
         }
         $this->count['glass']++;
         if ($glass['kind'] === 'panel') $this->count['panel']++;
@@ -814,11 +842,11 @@ final class Engine
         $gh = floor(($r['h'] + 2 * $bite) / $round) * $round;
         $minSide = (float)($this->set['glass_min_side'] ?? 0);
         if ($minSide > 0 && min($gw, $gh) < $minSide) {
-            $this->warnings[] = "Заполнение " . round($gw) . '×' . round($gh) . " мм: сторона меньше минимальной $minSide мм";
+            $this->warn("Заполнение " . round($gw) . '×' . round($gh) . " мм: сторона меньше минимальной $minSide мм");
         }
         $ratio = (float)($this->set['glass_max_ratio'] ?? 0);
         if ($ratio > 0 && max($gw, $gh) / max(1, min($gw, $gh)) > $ratio) {
-            $this->warnings[] = "Заполнение " . round($gw) . '×' . round($gh) . " мм: соотношение сторон больше $ratio";
+            $this->warn("Заполнение " . round($gw) . '×' . round($gh) . " мм: соотношение сторон больше $ratio");
         }
         $area = $gw * $gh / 1e6;
         $billed = max($area, (float)$glass['min_area']);
@@ -828,13 +856,17 @@ final class Engine
         $key = 'glass_' . $glass['id'] . ($price !== (float)$glass['price_m2'] ? '_own' : '');
         $this->line($key, $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
             $glass['name'] . ($price !== (float)$glass['price_m2'] ? ' (цена стекла на стороне)' : ''), 'м²', $price, $billed, $area, 30);
-        $bead = $this->pick('bead', (int)$glass['thickness']);
-        foreach ([[$r['w'], 'гор.'], [$r['w'], 'гор.'], [$r['h'], 'верт.'], [$r['h'], 'верт.']] as [$len, $side]) {
+        // Прилегания заполнения (настройки по системе: профиль × толщина) — штапик, уплотнитель, подкладки и др.
+        $adj = $this->adjacency($glass, [$r['w'], $r['w'], $r['h'], $r['h']]);
+        $bead = null;
+        foreach ([[$r['w'], 'гор.'], [$r['w'], 'гор.'], [$r['h'], 'верт.'], [$r['h'], 'верт.']] as $k => [$len, $side]) {
+            if (!empty($adj['bead'][$k])) continue; // штапик по прилеганию
+            $bead ??= $this->pick('bead', (int)$glass['thickness']);
             // Штапик стоит изнутри — ламинируется только внутренним цветом (если включено lam_bead)
             $this->profileArticle($bead, $len, "Штапик $side", false, 45, null, ($this->set['lam_bead'] ?? '1') !== '0' ? 'in' : null);
             $this->beadM += $len / 1000;
         }
-        $this->add($this->pick('seal_glass'), 2 * 2 * ($gw + $gh) / 1000);
+        if (empty($adj['seal'])) $this->add($this->pick('seal_glass'), 2 * 2 * ($gw + $gh) / 1000);
         $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
         return [
             'rect' => $r,
@@ -843,6 +875,62 @@ final class Engine
                 'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                 'opts' => $this->glassOptions($glass, $area)],
         ];
+    }
+
+    /** Стороны текущего заполнения: к какому профилю прилегает (верх, низ, лево, право). */
+    private array $fillSides = ['frame', 'frame', 'frame', 'frame'];
+
+    /**
+     * Прилегания заполнения: правила системы «профиль (рама / створка / импост / любой) × толщина заполнения от–до → материал».
+     * Считать: по длине прилегания (длина − «размер», × коэф.), шт на сторону, шт на заполнение.
+     * Материал-штапик заменяет штапик по умолчанию на этой стороне, уплотнитель остекления — уплотнитель по умолчанию.
+     * Если у системы есть правила, а для толщины и профиля ни одного нет — «не настроено прилегание» (красным на чертеже).
+     * → ['bead' => [сторона => true], 'seal' => bool]
+     */
+    private function adjacency(array $glass, array $lens): array
+    {
+        $rules = $this->catalog->glazingRules((int)$this->sys['id']);
+        $out = ['bead' => [], 'seal' => false];
+        if (!$rules) return $out;
+        $t = (float)$glass['thickness'];
+        $names = ['frame' => 'рама', 'sash' => 'створка', 'mullion' => 'импост'];
+        $sideNames = ['верх', 'низ', 'лево', 'право'];
+        $once = [];
+        $missing = [];
+        foreach ($this->fillSides as $k => $role) {
+            $hit = false;
+            foreach ($rules as $r) {
+                if ($r['profile'] !== 'any' && $r['profile'] !== $role) continue;
+                if (($r['glass_from'] !== null && $t < (float)$r['glass_from']) || ($r['glass_to'] !== null && $t > (float)$r['glass_to'])) continue;
+                $hit = true;
+                $a = $this->catalog->article((int)$r['article_id']);
+                if (!$a) continue;
+                $qty = (float)($r['qty'] ?: 1);
+                $why = 'Прилегание: ' . $r['name'];
+                if ($r['basis'] === 'fill') {
+                    if (isset($once[$r['id']])) continue;
+                    $once[$r['id']] = true;
+                    $this->add($a, $qty, '', null, null, $why);
+                } elseif ($r['basis'] === 'piece') {
+                    $this->add($a, $qty, '', null, null, $why);
+                } else {
+                    $len = max(0, $lens[$k] - (float)$r['size_mm']);
+                    if ($a['role'] === 'bead') {
+                        $this->profileArticle($a, $len, 'Штапик ' . $sideNames[$k], false, 45, null, ($this->set['lam_bead'] ?? '1') !== '0' ? 'in' : null);
+                        $this->beadM += $len / 1000;
+                        $out['bead'][$k] = true;
+                    } else {
+                        $this->add($a, $len / 1000 * $qty, '', null, null, $why);
+                    }
+                }
+                if ($a['role'] === 'seal_glass') $out['seal'] = true;
+            }
+            if (!$hit) $missing[$role] = true;
+        }
+        foreach (array_keys($missing) as $role) {
+            $this->warnOnce("Не настроено прилегание заполнения {$glass['thickness']} мм к профилю «{$names[$role]}» системы {$this->sys['name']} — «Настройки конструктора → Прилегания заполнений»");
+        }
+        return $out;
     }
 
     public static function kind(string $type): string
@@ -866,20 +954,20 @@ final class Engine
         $w = round($sash['w']);
         $h = round($sash['h']);
         $label = ['turn' => 'поворотная', 'tilt_turn' => 'поворотно-откидная', 'tilt' => 'откидная', 'door' => 'дверная'][$kind];
-        if ($w > $maxW) $this->warnings[] = "Створка $n ($label): ширина $w мм больше допустимой " . (int)$maxW . ' мм';
-        if ($h > $maxH) $this->warnings[] = "Створка $n ($label): высота $h мм больше допустимой " . (int)$maxH . ' мм';
+        if ($w > $maxW) $this->warn("Створка $n ($label): ширина $w мм больше допустимой " . (int)$maxW . ' мм');
+        if ($h > $maxH) $this->warn("Створка $n ($label): высота $h мм больше допустимой " . (int)$maxH . ' мм');
         if ($lim) {
-            if ($w < $lim['min_w']) $this->warnings[] = "Створка $n ($label): ширина $w мм меньше минимальной {$lim['min_w']} мм";
-            if ($h < $lim['min_h']) $this->warnings[] = "Створка $n ($label): высота $h мм меньше минимальной {$lim['min_h']} мм";
+            if ($w < $lim['min_w']) $this->warn("Створка $n ($label): ширина $w мм меньше минимальной {$lim['min_w']} мм");
+            if ($h < $lim['min_h']) $this->warn("Створка $n ($label): высота $h мм меньше минимальной {$lim['min_h']} мм");
             if ((float)$lim['max_ratio'] > 0 && $w / $h > (float)$lim['max_ratio']) {
-                $this->warnings[] = "Створка $n ($label): ширина больше высоты в " . round($w / $h, 2) . " раза — допустимо до {$lim['max_ratio']}";
+                $this->warn("Створка $n ($label): ширина больше высоты в " . round($w / $h, 2) . " раза — допустимо до {$lim['max_ratio']}");
             }
         }
         $kg = $fillKg + (float)$this->set['profile_kg_m'] * 2 * ($sash['w'] + $sash['h']) / 1000;
         $this->sashWeightMax = max($this->sashWeightMax, $kg);
         $hwKg = $kind === 'door' ? (float)($this->doorHw['max_sash_kg'] ?? INF) : (float)$this->hw['max_sash_kg'];
         $maxKg = min((float)$s['max_sash_kg'], $hwKg);
-        if ($kg > $maxKg) $this->warnings[] = "Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)';
+        if ($kg > $maxKg) $this->warn("Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)');
     }
 
     /** Детали фурнитуры текущей створки (для правки в окне ячейки). */
@@ -889,7 +977,7 @@ final class Engine
     {
         $hw = $this->hw;
         if ($hw['kind'] === 'door') {
-            $this->warnings[] = 'Для оконных створок выбрана дверная фурнитура — выберите оконную';
+            $this->warn('Для оконных створок выбрана дверная фурнитура — выберите оконную');
         }
         [$priceKey, $label] = match ($kind) {
             'tilt_turn' => ['price_tilt_turn', 'поворотно-откидная'],
@@ -919,10 +1007,17 @@ final class Engine
             foreach ($res['items'] as $row) {
                 $it = $row['item'];
                 $q = $row['qty'];
-                $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'], 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
+                // Цвет детали — по цвету накладок петель или ручки (декоры, накладки): в наименовании и отдельной строкой в закупке
+                $col = in_array($it['color_by'] ?? '', ['hinge_cover', 'handle'], true) ? ($this->acc[$it['color_by']] ?? null) : null;
+                $colNote = $col ? " (цвет: {$col['name']})" : '';
+                $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
+                    'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
                     'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind)];
-                $this->line('hwi_' . $it['id'], 'Фурнитура', (string)$it['sku'], $it['name'] . " ({$hw['name']})", $it['unit'], (float)$it['price'], $q, $q, 40);
-                $this->count['hw_screw'] += (int)$it['screws'] * $q;
+                $this->line('hwi_' . $it['id'] . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'], $it['name'] . " ({$hw['name']})" . $colNote, $it['unit'], (float)$it['price'], $q, $q, 40);
+                // Саморезы детали: свой артикул — сразу в спецификацию; иначе — общим правилом «саморезы по составу комплекта»
+                $screw = !empty($it['screw_id']) ? $this->catalog->article((int)$it['screw_id']) : null;
+                if ($screw && (int)$it['screws'] > 0) $this->add($screw, (int)$it['screws'] * $q, '', 'Фурнитура: крепёж и аксессуары', 43, 'Крепёж детали ' . $it['sku']);
+                else $this->count['hw_screw'] += (int)$it['screws'] * $q;
                 if (($it['per'] ?? 'item') !== 'lock' && (int)$it['locks'] > 0) {
                     // С длиной детали / положением цапф — точно на чертёж; без них — равномерно по стороне
                     if (!empty($it['part_len']) || trim((string)($it['cam_pos'] ?? '')) !== '') $this->hwParts[] = $it;
@@ -939,7 +1034,7 @@ final class Engine
                     'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? []))];
                 return;
             }
-            $this->warnings[] = "Створка $n: в составе фурнитуры {$hw['name']} нет деталей для «{$label}» размером " . round($w) . '×' . round($h) . ' — посчитано по цене комплекта';
+            $this->warn("Створка $n: в составе фурнитуры {$hw['name']} нет деталей для «{$label}» размером " . round($w) . '×' . round($h) . ' — посчитано по цене комплекта');
         }
         $this->line('hw_' . $priceKey, 'Фурнитура', '', "Комплект фурнитуры {$hw['name']}, $label", 'компл', (float)$hw[$priceKey], 1, 1, 40);
         $this->line('hw_handle', 'Фурнитура', '', "Ручка оконная ({$hw['name']})", 'шт', (float)$hw['price_handle'], 1, 1, 41);
@@ -1026,7 +1121,7 @@ final class Engine
             if (!in_array($side, ['left', 'right', 'top', 'bottom'], true)) continue;
             $art = $this->catalog->article((int)($a['article_id'] ?? 0));
             if (!$art || $art['role'] !== 'addon') {
-                $this->warnings[] = 'Добор не найден в каталоге или отключён';
+                $this->warn('Добор не найден в каталоге или отключён');
                 continue;
             }
             $list[] = ['side' => $side, 'article' => $art, 'size' => (float)$art['addon_size'], 'unit' => isset($a['unit']) && $a['unit'] !== '' && $a['unit'] !== null ? (string)$a['unit'] : null];
@@ -1097,7 +1192,7 @@ final class Engine
         $names = ['left' => 'слева', 'right' => 'справа', 'top' => 'сверху', 'bottom' => 'снизу'];
         foreach ($this->addons as $a) {
             $f = $a['unit'] !== null ? $this->unitFrame($a['unit']) : null;
-            if ($a['unit'] !== null && !$f) { $this->warnings[] = 'Добор блока: блок не найден — добор не посчитан'; continue; }
+            if ($a['unit'] !== null && !$f) { $this->warn('Добор блока: блок не найден — добор не посчитан'); continue; }
             $len = $f ? (in_array($a['side'], ['top', 'bottom'], true) ? $f['w'] : $f['h'])
                 : (in_array($a['side'], ['top', 'bottom'], true) ? $W : $H + $vExtra);
             $label = "Добор {$names[$a['side']]}" . ($f ? ' (блок ' . ((int)$f['n'] + 1) . ')' : '');
@@ -1154,7 +1249,20 @@ final class Engine
     /** Предупреждение один раз на текст. */
     private function warnOnce(string $text): void
     {
-        if (!in_array($text, $this->warnings, true)) $this->warnings[] = $text;
+        if (!in_array($text, $this->warnings, true)) $this->warn($text);
+    }
+
+    /** Текущий элемент расчёта (ключ выделения в конструкторе): путь ячейки, «m:путь:i» импоста, «frame» — рама. */
+    private string $ctx = '';
+    /** Ячейка в обработке (путь '' — единственная ячейка изделия). */
+    private bool $ctxCell = false;
+    /** Предупреждения с элементом: [{text, sel}] — на чертеже подсвечиваются красным. */
+    private array $issues = [];
+
+    private function warn(string $text): void
+    {
+        $this->warnings[] = $text;
+        if ($this->ctx !== '' || $this->ctxCell) $this->issues[] = ['text' => $text, 'sel' => $this->ctx];
     }
 
     /**
@@ -1173,7 +1281,7 @@ final class Engine
             if ((int)$a['id'] !== $id) continue;
             if ($profile) {
                 [$ok, $why] = Section::fits($a, $profile);
-                if (!$ok) $this->warnings[] = "Армирование «{$a['name']}» не подходит к профилю «{$profile['name']}»: $why";
+                if (!$ok) $this->warn("Армирование «{$a['name']}» не подходит к профилю «{$profile['name']}»: $why");
             }
             $j = Section::stiffness($a);
             if ($need > 0 && $j !== null && $j + 1e-6 < $need) {
@@ -1202,7 +1310,7 @@ final class Engine
                 return $a;
             }
             if (!empty($this->roles[$role])) {
-                $this->warnings[] = "Нет армирования, подходящего к профилю «{$profile['name']}» — взято «{$this->roles[$role][0]['name']}». Проверьте «Материалы и цены → Армирование»";
+                $this->warn("Нет армирования, подходящего к профилю «{$profile['name']}» — взято «{$this->roles[$role][0]['name']}». Проверьте «Материалы и цены → Армирование»");
             }
         }
         return $this->pick($role);
@@ -1519,7 +1627,7 @@ final class Engine
             if ($q <= 0) continue;
             $a = $this->catalog->article((int)$r['article_id']);
             if (!$a) {
-                $this->warnings[] = "Правило «{$r['name']}»: артикул не найден или отключён";
+                $this->warn("Правило «{$r['name']}»: артикул не найден или отключён");
                 continue;
             }
             $q = $r['round_up'] ? ceil(round($q, 3)) : $q;
@@ -1626,7 +1734,7 @@ final class Engine
         }
         $req = (float)($this->set['ro_required'] ?? 0);
         if ($ro !== null && $req > 0 && $ro < $req) {
-            $this->warnings[] = "Теплозащита R₀ ≈ $ro м²·°С/Вт ниже требуемой $req — выберите энергосберегающий или двухкамерный стеклопакет, или систему 70 мм";
+            $this->warn("Теплозащита R₀ ≈ $ro м²·°С/Вт ниже требуемой $req — выберите энергосберегающий или двухкамерный стеклопакет, или систему 70 мм");
         }
         return $this->physicsCache = ['weight_kg' => round($kg, 1), 'ro' => $ro, 'ro_required' => $req ?: null, 'ro_ok' => $ro === null || !$req ? null : $ro >= $req];
     }
@@ -1698,7 +1806,7 @@ final class Engine
     {
         $list = $this->roles[$role] ?? [];
         if (!$list) {
-            $this->warnings[] = "В справочнике нет артикула с ролью «{$role}» для системы {$this->sys['name']}";
+            $this->warn("В справочнике нет артикула с ролью «{$role}» для системы {$this->sys['name']}");
             return null;
         }
         if ($glassMm !== null) {
@@ -1708,7 +1816,7 @@ final class Engine
                 }
             }
             if (count($list) > 1 || $list[0]['glass_from'] !== null) {
-                $this->warnings[] = "Нет штапика под заполнение $glassMm мм для системы {$this->sys['name']} — взят «{$list[0]['name']}»";
+                $this->warn("Нет штапика под заполнение $glassMm мм для системы {$this->sys['name']} — взят «{$list[0]['name']}»");
             }
         }
         return $list[0];
@@ -1761,6 +1869,8 @@ final class Engine
         }
         $key = 'a' . $a['id'] . '|' . $g . ($note ? md5($note) : '');
         $this->line($key, $g, $a['sku'], $a['name'] . ($note ? " $note" : ''), $a['unit'], (float)$a['price'], $qty, $net, $o, $rule);
+        // Учёт в комплектовочной ведомости и закупке: на заказ (один раз) / не учитывать
+        if (in_array($a['count_mode'] ?? 'item', ['order', 'none'], true)) $this->bom[$key]['count'] = $a['count_mode'];
     }
 
     private function line(string $key, string $group, string $sku, string $name, string $unit, float $price, float $qty, float $net, int $order, ?string $rule = null): void
@@ -1801,7 +1911,7 @@ final class Engine
             $whip = (float)($a['whip_len'] ?: (str_starts_with((string)$a['role'], 'reinf_') ? ($this->set['whip_len_reinf'] ?? 6000) : $this->set['whip_len']));
             $r = CutOptimizer::plan($pieces, $whip, $kerf, (float)$this->set['bar_trim'], (float)($this->set['remnant_min'] ?? 0), CutOptimizer::pairedRole($this->set, $a['role'] ?? null));
             foreach ($r['oversize'] as $p) {
-                $this->warnings[] = "{$a['sku']}: отрезок {$p['len']} мм длиннее хлыста";
+                $this->warn("{$a['sku']}: отрезок {$p['len']} мм длиннее хлыста");
             }
             $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'], 'whip' => $whip, 'pieces' => count($pieces), 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'list' => $pieces];
         }

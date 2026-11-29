@@ -182,7 +182,7 @@ export default {
         <div class="stage__canvas" @click.self="select(null)">
           <product-turn v-if="result && (turning || free3d)" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :multi="multi" :view="view" :show-locks="showLocks" editable
+          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="multi" :view="view" :show-locks="showLocks" editable
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
@@ -302,7 +302,9 @@ export default {
                 <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined)">
                   <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
                   <option v-for="h in catalog.hardware.filter((x) => x.kind !== 'door')" :key="h.id" :value="h.id">{{ h.name }}</option>
-                </select></label>
+                </select>
+                <span class="check check--sm cm__nohw" title="Своя фурнитура клиента или сборка без фурнитуры — в расчёт фурнитура створки не идёт">
+                  <input type="checkbox" :checked="!!selNode.no_hw" @change="setAll('no_hw', $event.target.checked || undefined)"> без фурнитуры</span></label>
               <label v-if="isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
                 <select v-model.number="c.door_hardware_id"><option v-for="h in catalog.hardware.filter((x) => x.kind === 'door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
               <label v-if="selNode.sash !== 'fixed' && accList('handle').length"><span class="cm__label">Цвет ручки</span>
@@ -356,6 +358,7 @@ export default {
                       <span v-else :title="it.name"><b>{{ it.sku }}</b> {{ it.name }}</span>
                     </td>
                     <td class="kit-qty">{{ +it.qty }} {{ it.unit }}</td>
+                    <td class="kit-mount"><small :class="'kit-mount--' + (it.mount || 'sash')" :title="it.mount === 'frame' ? 'Крепится на раму' : 'Крепится на створку'">{{ it.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
                     <td class="kit-tag"><small v-if="it.edited === 'swap'">заменено</small><small v-else-if="it.edited === 'add'">добавлено</small></td>
                     <td><button type="button" class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать из этой створки" @click="kitRemove(it)">✕</button></td>
                   </tr>
@@ -417,7 +420,8 @@ export default {
           </div>
         </div>
         <ul v-if="result?.warnings?.length" class="warnings">
-          <li v-for="w in result.warnings" :key="w">⚠ {{ w }}</li>
+          <li v-for="w in result.warnings" :key="w" :class="{ 'is-link': issueSel(w) !== null }" @click="goIssue(w)"
+              :title="issueSel(w) !== null ? 'Показать элемент на чертеже' : ''">⚠ {{ w }}<span v-if="issueSel(w) !== null" class="warn-go">показать →</span></li>
         </ul>
       </section>
 
@@ -1236,6 +1240,15 @@ export default {
       parent.sizes = sizes;
     }
 
+    // ----- Предупреждения с элементом: красная подсветка и переход -----
+    const issueSel = (text) => { const it = (result.value?.issues || []).find((x) => x.text === text); return it ? it.sel : null; };
+    const problemSels = computed(() => [...new Set((result.value?.issues || []).map((x) => x.sel))]);
+    function goIssue(text) {
+      const sel = issueSel(text);
+      if (sel === null) return;
+      select(sel === 'frame' ? '*' : sel);
+      document.querySelector('.drawing')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
     // ----- Доборы и подоконник отдельного блока составного изделия -----
     const SIDE_NAMES = { bottom: 'снизу', top: 'сверху', left: 'слева', right: 'справа' };
     /**
@@ -2035,7 +2048,7 @@ export default {
 
     return {
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

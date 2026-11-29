@@ -230,9 +230,11 @@ final class ProductionController
             }
             foreach ($res['bom'] as $b) {
                 if (!in_array($b['group'], ['Соединения и крепёж', 'Фурнитура: крепёж и аксессуары', 'Комплектующие и расходники', 'Фурнитура', 'Уплотнитель', 'Москитные сетки'], true)) continue;
+                if (($b['count'] ?? 'item') === 'none') continue;
                 $k = $b['group'] . '|' . $b['sku'] . '|' . $b['name'];
-                $kit[$k] ??= ['group' => $b['group'], 'sku' => $b['sku'], 'name' => $b['name'], 'unit' => $b['unit'], 'qty' => 0.0];
-                $kit[$k]['qty'] += $b['qty'] * $qty;
+                $kit[$k] ??= ['group' => $b['group'], 'sku' => $b['sku'], 'name' => $b['name'], 'unit' => $b['unit'], 'qty' => 0.0, 'po' => []];
+                if (($b['count'] ?? 'item') === 'order') $kit[$k]['po'][$it['order_number']] = max($kit[$k]['po'][$it['order_number']] ?? 0, (float)$b['qty']);
+                else $kit[$k]['qty'] += $b['qty'] * $qty;
             }
             // Москитные сетки: рамки по размерам, нарезка профиля (45°), крепления
             foreach ($res['meshes'] ?? [] as $m) {
@@ -246,7 +248,11 @@ final class ProductionController
             ];
         }
         $kit = array_values($kit);
-        foreach ($kit as &$k) $k['qty'] = in_array($k['unit'], ['шт', 'компл'], true) ? ceil(round($k['qty'], 3)) : round($k['qty'], 2);
+        foreach ($kit as &$k) {
+            $k['qty'] += array_sum($k['po']);
+            unset($k['po']);
+            $k['qty'] = in_array($k['unit'], ['шт', 'компл'], true) ? ceil(round($k['qty'], 3)) : round($k['qty'], 2);
+        }
         unset($k);
         usort($kit, fn($a, $b) => [$a['group'], $a['name']] <=> [$b['group'], $b['name']]);
         $glass = array_values($glass);
@@ -278,7 +284,10 @@ final class ProductionController
             'n' => $s['n'], 'type' => $t, 'label' => Engine::SASH_LABELS[$t] ?? $t, 'door' => $door,
             'w' => round($s['w']), 'h' => round($s['h']), 'hinge' => $hinge, 'handle' => $handle, 'handle_h' => $handleH,
             'hinges' => $door ? ($s['h'] >= 2100 ? 4 : 3) : null, 'kind' => $kind,
-            'hardware' => $res['description']['hardware'] ?? '', 'long' => round($long),
+            'hardware' => !empty($cell['no_hw']) ? 'без фурнитуры' : ($cell['hardware'] ?? ($res['description']['hardware'] ?? '')), 'long' => round($long),
+            // Детали по составу: на створку и на раму — раздельно для участка
+            'parts_sash' => array_values(array_map(fn($i) => ['sku' => $i['sku'], 'name' => $i['name'], 'qty' => $i['qty']], array_filter($cell['hw_kit']['items'] ?? [], fn($i) => ($i['mount'] ?? 'sash') !== 'frame'))),
+            'parts_frame' => array_values(array_map(fn($i) => ['sku' => $i['sku'], 'name' => $i['name'], 'qty' => $i['qty']], array_filter($cell['hw_kit']['items'] ?? [], fn($i) => ($i['mount'] ?? 'sash') === 'frame'))),
         ];
     }
 }

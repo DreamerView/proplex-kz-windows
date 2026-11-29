@@ -10,6 +10,7 @@ use App\Controllers\DocumentController;
 use App\Controllers\HardwareController;
 use App\Controllers\HealthController;
 use App\Controllers\ObjectController;
+use App\Controllers\PriceController;
 use App\Controllers\ProductionController;
 use App\Controllers\PurchaseController;
 use App\Env;
@@ -77,6 +78,11 @@ $router->add('GET', '/orders/{id}/kp', CrmController::kp(...));
 $router->add('GET', '/hardware/{id}/template', HardwareController::template(...));
 $router->add('POST', '/hardware/{id}/import', HardwareController::import(...));
 $router->add('POST', '/hardware/{id}/preview', HardwareController::preview(...));
+
+// Прайс номенклатуры: выгрузить / загрузить Excel; назначить поставщика отмеченным
+$router->add('GET', '/prices/export', PriceController::export(...));
+$router->add('POST', '/prices/import', PriceController::import(...));
+$router->add('POST', '/articles/supplier', PriceController::assignSupplier(...));
 
 // Документы заказа: договор, счёт на оплату
 $router->add('GET', '/orders/{id}/documents', DocumentController::index(...));

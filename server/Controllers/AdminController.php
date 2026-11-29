@@ -25,7 +25,7 @@ final class AdminController
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'waste_pct' => 'f',
             'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'currency' => 's', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'pack_qty' => 'fn',
             'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b',
-            'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'fit_brand' => 'so', 'fit_depth' => 'in', 'reinf_cat_id' => 'in',
+            'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'fit_brand' => 'so', 'count_mode' => 's', 'ext_code' => 'so', 'fit_depth' => 'in', 'reinf_cat_id' => 'in',
         ],
         'reinf_catalog' => [
             'code' => 's', 'sku' => 's', 'shape' => 'so', 'dims' => 'so', 'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'currency' => 's', 'price' => 'f',
@@ -37,9 +37,11 @@ final class AdminController
         'glass_options' => ['code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'price_m2' => 'f', 'price_pcs' => 'f', 'min_area' => 'f', 'panel' => 'b', 'sort' => 'i', 'active' => 'b'],
         'mosq_systems' => ['name' => 's', 'placement' => 's', 'frame_w' => 'i', 'profile_id' => 'in', 'corner_id' => 'in', 'cord_id' => 'in', 'mount_id' => 'in', 'mount_qty' => 'i',
             'handle_id' => 'in', 'handle_qty' => 'i', 'size_add' => 'i', 'labor' => 'f', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
+        'glazing_rules' => ['system_id' => 'in', 'name' => 's', 'profile' => 's', 'glass_from' => 'fn', 'glass_to' => 'fn', 'article_id' => 'i', 'basis' => 's',
+            'qty' => 'f', 'size_mm' => 'f', 'note' => 'so', 'active' => 'b', 'sort' => 'i'],
         'mosq_meshes' => ['name' => 's', 'price_m2' => 'f', 'waste_pct' => 'f', 'note' => 'so', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
         'hw_items' => ['hardware_id' => 'i', 'opening' => 's', 'sku' => 'so', 'name' => 's', 'unit' => 's', 'qty' => 'f', 'price' => 'f',
-            'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in', 'screws' => 'i', 'locks' => 'i', 'lock_side' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b',
+            'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in', 'screws' => 'i', 'screw_id' => 'in', 'locks' => 'i', 'lock_side' => 's', 'mount_on' => 's', 'color_by' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b',
             'part_len' => 'in', 'part_len2' => 'in', 'part_from' => 'in', 'cam_pos' => 'so', 'per' => 's', 'strike_own' => 'b',
             'slot' => 'so', 'kg_from' => 'in', 'kg_to' => 'in', 'opt' => 'so'],
         'hardware' => [
@@ -101,6 +103,7 @@ final class AdminController
             'glass' => 'sort, id',
             'reinf_catalog' => 'code, thickness_mm, id',
             'hw_items' => 'hardware_id, sort, id',
+            'glazing_rules' => 'sort, id',
             default => 'id',
         };
         $where = isset($r->query['grp']) && $p['table'] === 'settings' ? ' WHERE grp = ' . Database::pdo()->quote((string)$r->query['grp']) : '';

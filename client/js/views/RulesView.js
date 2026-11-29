@@ -13,6 +13,7 @@ const TABS = {
   opening: { title: 'Проём и монтажные зазоры', icon: '⬚' },
   limits: { title: 'Ограничения створок', icon: '⛶' },
   beads: { title: 'Подбор штапика', icon: '▭' },
+  glazing: { title: 'Прилегания заполнений', icon: '🧩' },
   kit: { title: 'Комплектация и крепёж', icon: '🔩' },
   labor: { title: 'Работы и монтаж', icon: '🛠' },
   stages: { title: 'Этапы производства', icon: '⚒' },
@@ -80,6 +81,18 @@ export default {
         <div class="explain"><h3>Подбор штапика по толщине стеклопакета</h3>
           <p class="muted small">Для каждой системы задайте штапики и диапазон толщины стеклопакета, под который они подходят. Конструктор сам выберет нужный штапик для каждой ячейки.</p></div>
         <editable-table table="articles" :cols="beadCols" :filter="(a) => a.role === 'bead'" :defaults="{ role: 'bead', unit: 'м', waste_pct: 10 }"/>
+      </template>
+
+      <template v-else-if="tab === 'glazing'">
+        <div class="explain"><h3>Прилегания заполнений</h3>
+          <p class="muted small">Что ставится вместе с заполнением на каждом профиле: штапик, уплотнитель остекления, подкладки, ленты.
+            Строка — система (или все), профиль, к которому прилегает заполнение (рама, створка, импост или любой), толщина заполнения от–до и материал.
+            «Считать»: <b>по длине</b> прилегания (длина стороны − «размер, мм», × коэф.), <b>шт на сторону</b> или <b>шт на заполнение</b>.
+            Штапик отсюда заменяет штапик по умолчанию, уплотнитель остекления — уплотнитель по умолчанию.
+            Если у системы есть хоть одна строка, а для толщины и профиля строки нет — расчёт предупредит «не настроено прилегание» и подсветит ячейку красным.
+            Нет строк у системы — считается как раньше (штапик по толщине, уплотнитель системы).</p></div>
+        <editable-table table="glazing_rules" :cols="glazingCols" group-by="system_id" :group-labels="sysLabels" collapsible
+          :defaults="{ profile: 'any', basis: 'length', qty: 1, size_mm: 0, glass_from: 24, glass_to: 32, sort: 100 }"/>
       </template>
 
       <template v-else-if="tab === 'kit'">
@@ -154,6 +167,19 @@ export default {
       { f: 'max_sash_kg', label: 'Макс. кг', type: 'int', hint: 'Макс. масса створки' },
     ];
     const systemsOpt = opt.systems();
+    const sysLabels = computed(() => Object.fromEntries([['', 'Все системы'], ['null', 'Все системы'], ...lookups.systems.map((x) => [String(x.id), x.name])]));
+    const glazingCols = [
+      { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, empty: 'все системы', w: 170 },
+      { f: 'name', label: 'Название', type: 'text', w: 170, placeholder: 'Штапик 32 мм / рама' },
+      { f: 'profile', label: 'Профиль', type: 'select', w: 100, options: [{ v: 'frame', t: 'Рама' }, { v: 'sash', t: 'Створка' }, { v: 'mullion', t: 'Импост' }, { v: 'any', t: 'Любой' }] },
+      { f: 'glass_from', label: 'Толщина от', type: 'num', w: 65 }, { f: 'glass_to', label: 'до', type: 'num', w: 65 },
+      { f: 'article_id', label: 'Материал', type: 'select', w: 240, options: () => lookups.articles.filter((a) => a.active != 0 && !String(a.role).startsWith('reinf_'))
+          .map((a) => ({ v: a.id, t: (a.sku ? a.sku + ' · ' : '') + a.name })) },
+      { f: 'basis', label: 'Считать', type: 'select', w: 150, options: [{ v: 'length', t: 'по длине прилегания' }, { v: 'piece', t: 'шт на сторону' }, { v: 'fill', t: 'шт на заполнение' }] },
+      { f: 'qty', label: 'Кол-во / коэф.', type: 'num', w: 75 },
+      { f: 'size_mm', label: 'Размер, мм', type: 'num', w: 70, hint: 'На сколько мм короче стороны (для «по длине»)' },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
     const limitCols = [
       { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, empty: 'все системы', w: 170 },
       { f: 'sash_type', label: 'Тип створки', type: 'select', options: SASH_KINDS, w: 170 },
@@ -203,6 +229,6 @@ export default {
       { code: 'sash_mullion', name: 'Импост в створке', text: 'Делит заполнение створки (стекло + панель у двери или балконной двери). Крепится соединителями к створке.' },
     ];
 
-    return { TABS, tab, geometryCols, limitCols, beadCols, jointCols, glassGapCols, stageCols, JOINT_INFO, lookups };
+    return { glazingCols, sysLabels, TABS, tab, geometryCols, limitCols, beadCols, jointCols, glassGapCols, stageCols, JOINT_INFO, lookups };
   },
 };

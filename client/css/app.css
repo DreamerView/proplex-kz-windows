@@ -1614,3 +1614,25 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .drawing .mnet__edge { fill: none; stroke: #22272d; stroke-width: 2.5; opacity: .8; }
 .drawing .mnet__tab rect:first-child { stroke: #22272d; stroke-width: 3; }
 .drawing .mnet__hole { fill: #22272d; opacity: .8; }
+
+/* Предупреждения на чертеже */
+.drawing .problem-mark { fill: rgb(217 45 32 / .06); stroke: #d92d20; stroke-width: 7; stroke-dasharray: 22 12; pointer-events: none; animation: prob-pulse 1.6s ease-in-out infinite; }
+.drawing .problem-mark--bar { fill: rgb(217 45 32 / .35); stroke-width: 5; stroke-dasharray: none; }
+.drawing .frame.is-problem .face { stroke: #d92d20; stroke-width: 6; }
+@keyframes prob-pulse { 50% { stroke-opacity: .45; } }
+.warnings li.is-link { cursor: pointer; }
+.warnings li.is-link:hover { background: #fff1e6; }
+.warn-go { margin-left: 8px; color: var(--c-primary); font-size: 11.5px; white-space: nowrap; }
+.cm__nohw { margin-top: 4px; font-size: 12px; }
+.kit-mount small { padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; }
+.kit-mount--sash { background: #e8f1ff; color: #1d4ed8; }
+.kit-mount--frame { background: #fdf0e1; color: #9a4b0a; }
+.hw-parts-row td { background: #fbfcfe; padding-top: 2px !important; }
+.hw-parts { display: grid; gap: 3px; font-size: 11.5px; }
+.hw-parts__tag { display: inline-block; min-width: 96px; padding: 1px 8px; margin-right: 6px; border-radius: 999px; font-size: 10.5px; }
+.hw-part { display: inline-block; margin: 0 4px 2px 0; padding: 0 6px; border: 1px solid var(--c-border); border-radius: 5px; background: #fff; }
+.price-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; padding: 6px 10px; border: 1px dashed var(--c-border); border-radius: 9px; background: var(--c-surface-2); }
+.price-bar__file { position: relative; overflow: hidden; }
+.price-bar__file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.price-bar__sup { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
+.price-bar__sup select { width: auto; padding: 3px 6px; font-size: 12.5px; }

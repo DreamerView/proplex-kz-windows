@@ -79,8 +79,12 @@ export const newConstruction = (catalog, tpl = TEMPLATES[2]) => {
 
 const parts = (path) => (path === '' ? [] : path.split('.').map(Number));
 
+/**
+ * Узел по пути «0.1.2». Пути из ответа расчёта могут на миг отставать от дерева
+ * (ячейки объединили/удалили, восстановили черновик) — тогда null, а не исключение.
+ */
 export function getNode(root, path) {
-  return parts(path).reduce((n, i) => n.children[i], root);
+  return parts(path).reduce((n, i) => n?.children?.[i], root) ?? null;
 }
 
 export function parentPath(path) {

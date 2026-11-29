@@ -66,6 +66,11 @@ final class Engine
     private float $laminatedM = 0;
     /** Пилястры снаружи: метры для ламинации только наружной стороны. */
     private float $lamOutOnlyM = 0;
+    /** Габарит текущего блока (рамы) — пилястра идёт от края до края блока. */
+    private array $unitBox = [0, 0, 0, 0];
+    /** Линии пилястр (направление|ось|блок) — одна пилястра на линию импостов; подсказки «рекомендуется» по линиям. */
+    private array $pilLines = [];
+    private array $pilHints = [];
     private float $beadM = 0;
     private bool $hasMosquito = false;
     /** Площадь всех заполнений, м² — база для работы «остекление». */
@@ -153,6 +158,13 @@ final class Engine
         // Площадь — по рамам блоков (у составного изделия блоки могут быть разной высоты; у фигурного — по контуру)
         $this->count['area_m2'] = array_sum(array_map(fn($f) => $f['area'] ?? $f['w'] * $f['h'], $this->geo['frames'])) / 1e6;
         $this->resolveCrosses();
+        foreach ($this->pilHints as $line => [$ctx, $text]) {
+            if (isset($this->pilLines[$line])) continue;
+            [$k1, $k2] = [$this->ctx, $this->ctxCell];
+            [$this->ctx, $this->ctxCell] = [$ctx, false];
+            $this->warn($text);
+            [$this->ctx, $this->ctxCell] = [$k1, $k2];
+        }
 
         $this->extras($extras, $W, $H);
         $this->addonBars($W, $H);
@@ -287,7 +299,10 @@ final class Engine
             $this->geo['frames'][$fi]['system_id'] = (int)$this->sys['id'];
             $this->geo['frames'][$fi]['depth'] = (int)$this->sys['depth_mm'];
             $bottom = $this->threshold ? 't' : 'f';
+            $boxKeep = $this->unitBox;
+            $this->unitBox = [$x, $y, $w, $h];
             $this->walk($node, $x, $y, $w, $h, ['l' => 'f', 'r' => 'f', 't' => 'f', 'b' => $bottom], $path, (int)($node['glass_id'] ?? 0) ?: $glassId);
+            $this->unitBox = $boxKeep;
             $this->threshold = $keep;
             $this->sys = $sysKeep;
             $this->roles = $rolesKeep;
@@ -971,7 +986,7 @@ final class Engine
         $this->reinf('reinf_mullion', $bar, 20);
         $this->count['mullion']++;
         $this->count[$weld ? 'joint_t_weld' : 'joint_t_mech'] += 2; // оба торца — Т-стыки (кресты уточняются в resolveCrosses)
-        $pg = $this->pilaster($vertical, $from, $to, $ends, $pil, $bar);
+        $pg = $this->pilaster($vertical, $axis, $pil, $bar);
         $this->geo['mullions'][] = ($vertical
             ? ['x1' => $axis, 'y1' => $from, 'x2' => $axis, 'y2' => $to, 'dir' => 'v', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']]
             : ['x1' => $from, 'y1' => $axis, 'x2' => $to, 'y2' => $axis, 'dir' => 'h', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']])
@@ -983,23 +998,31 @@ final class Engine
      * и металл внутри него. От рамы до рамы — во всю длину изделия (перекрывает рамы), иначе — по импосту.
      * Без пилястры у длинного импоста — подсказка (настройка «pilaster_from»).
      */
-    private function pilaster(bool $vertical, float $from, float $to, array $ends, mixed $pil, float $bar): ?array
+    private function pilaster(bool $vertical, float $axis, mixed $pil, float $bar): ?array
     {
+        [$bx, $by, $bw, $bh] = $this->unitBox;
+        $line = ($vertical ? 'v' : 'h') . '|' . round($axis) . '|' . round($bx) . ',' . round($by);
         if (!$pil) {
+            // Подсказка — по линии: если на этой линии стоит пилястра (выбрана у другого импоста), не нужна
             $limit = (float)($this->set['pilaster_from'] ?? 0);
-            if ($limit > 0 && $bar >= $limit) $this->warn('Импост ' . round($bar) . " мм длиннее $limit мм — рекомендуется пилястра (усиление снаружи)");
+            $full = $vertical ? $bh : $bw;
+            if ($limit > 0 && $bar >= $limit) $this->pilHints[$line] ??= [$this->ctx, 'Импост ' . round($bar) . " мм длиннее $limit мм — рекомендуется пилястра (усиление снаружи, от края до края " . round($full) . ' мм)'];
             return null;
         }
+        // Одна пилястра на линию: от края до края блока вдоль импоста (через все пересечения), а не кусок у одного импоста
+        if (isset($this->pilLines[$line])) return null;
+        $this->pilLines[$line] = true;
         $a = is_numeric($pil) ? $this->catalog->article((int)$pil) : null;
         if (!$a || ($a['conn_kind'] ?? '') !== 'pilaster') $a = $this->catalog->articleByKind('pilaster', (int)$this->sys['id']);
         if (!$a) {
             $this->warn('Пилястра не найдена в справочнике (доборы, вид «пилястра»)');
             return null;
         }
-        $fh = (float)$this->sys['frame_h'];
-        $p0 = $from - ($ends[0] === 'f' ? $fh : 0);
-        $p1 = $to + ($ends[1] === 'f' ? $fh : 0);
+        $p0 = $vertical ? $by : $bx;
+        $p1 = $vertical ? $by + $bh : $bx + $bw;
         $len = $p1 - $p0;
+        $whip = (float)($a['whip_len'] ?: 6500);
+        if ($len > $whip) $this->warn('Пилястра ' . round($len) . ' мм длиннее хлыста ' . round($whip) . ' мм — нужен стык');
         $lamOut = (float)($this->colors['out']['price_per_m'] ?? 0) > 0;
         $this->profileArticle($a, $len, 'Пилястра ' . ($vertical ? 'вертик.' : 'гориз.'), false, 90, 'addon', $lamOut ? 'out' : null);
         if ($lamOut) $this->lamOutOnlyM += $len / 1000;

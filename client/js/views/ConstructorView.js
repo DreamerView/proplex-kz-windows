@@ -144,10 +144,10 @@ export default {
             <label v-for="m in mullionList" :key="m.key" class="pil-list__row" :class="{ 'is-on': m.pil }">
               <input type="checkbox" :checked="!!m.pil" @change="togglePilaster(m, $event.target.checked)">
               <span class="pil-list__ico" :class="m.dir === 'v' ? 'is-v' : 'is-h'"></span>
-              <span>{{ m.label }} <small class="muted">L {{ m.len }} мм</small><small v-if="!m.pil && m.warn" class="pil-box__hint"> · рекомендуется</small></span>
-              <button type="button" class="link-btn" @click.prevent="selected = m.key" title="Выделить импост на чертеже и открыть его настройки">показать</button>
+              <span>{{ m.label }} <small class="muted">· пилястра {{ m.len }} мм{{ m.count > 1 ? ' · импостов ' + m.count : '' }}</small><small v-if="!m.pil && m.warn" class="pil-box__hint"> · рекомендуется</small></span>
+              <button type="button" class="link-btn" @click.prevent="showLine(m)" title="Выделить импосты этой линии на чертеже">показать</button>
             </label>
-            <p v-if="mullionList.length" class="muted small">Отмеченные импосты получают пилястру снаружи (на чертеже «Снаружи» и в 3D). Вид пилястры — в настройках импоста (щелчок по импосту).</p>
+            <p v-if="mullionList.length" class="muted small">Пилястра идёт снаружи одним куском от края до края изделия вдоль линии импостов — по ширине (горизонталь) или по высоте (вертикаль), через все пересечения. Видна на чертеже «Снаружи» и в 3D. Вид пилястры — в настройках импоста (щелчок по импосту).</p>
           </div>
         </details>
 
@@ -196,7 +196,7 @@ export default {
       </aside>
 
       <!-- Центр: чертёж -->
-      <section class="stage">
+      <section class="stage" :class="{ 'is-full': fullView }">
         <div class="stage__bar">
           <div class="seg seg--xs" title="Сторона просмотра">
             <button type="button" :class="{ 'is-active': view === 'in' }" @click="turn('in')">Изнутри</button>
@@ -209,13 +209,14 @@ export default {
           </span>
           <label class="check check--sm" title="Красные точки — запорные цапфы (точки прижима) фурнитуры"><input type="checkbox" v-model="showLocks"> <span class="lock-dot"></span> Прижимы<template v-if="lockCount"> ({{ lockCount }})</template></label>
           <button type="button" class="btn btn--ghost btn--xs refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Заново загрузить цены и справочники (материалы, фурнитура, доборы, настройки) и пересчитать изделие и спецификацию">⟳ Обновить расчёт</button><span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
+          <button type="button" class="stage-zoom" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView">{{ fullView ? '✕' : '🔍' }}</button>
           <span class="muted small stage__hint">щелчок — выбрать ячейку, импост или раму · правая кнопка — разделить раму · импост можно тянуть · двойной по размеру — изменить · двойной по ячейке — настройки</span>
           <span class="busy-tag" :class="{ 'is-on': busy }">расчёт…</span>
         </div>
         <div class="stage__canvas" @click.self="select(null)">
           <product-turn v-if="result && (turning || free3d)" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="multi" :view="view" :show-locks="showLocks" editable
+          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM]" :view="view" :show-locks="showLocks" editable
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
@@ -664,6 +665,19 @@ export default {
           </div>
         </template>
 
+        <!-- Выбрано несколько импостов (Shift / Ctrl + щелчок) -->
+        <template v-else-if="multiInfo">
+          <div class="cell-head"><b>Импостов выбрано: {{ multiInfo.n }}</b><span class="muted small">{{ multiInfo.dir === 'h' ? 'горизонтальные' : multiInfo.dir === 'v' ? 'вертикальные' : 'разные' }}</span></div>
+          <p class="muted small sel-note">Shift или Ctrl + щелчок — добавить / убрать импост. Перетаскивание любого из них двигает все выбранные того же направления.
+            Синяя полоса на чертеже — импосты на одном уровне.</p>
+          <div class="mullion-pos">
+            <label>{{ multiInfo.dir === 'v' ? 'От левого края' : 'От низа изделия' }}, мм
+              <input type="number" step="5" :value="multiInfo.level ?? ''" :placeholder="multiInfo.levels.join(' / ')" @change="setMultiLevel($event.target.value); $event.target.value = multiInfo?.level ?? ''"></label>
+            <label>Сдвинуть на ± мм
+              <input type="number" step="5" placeholder="+50 / −50" @change="shiftMulti($event.target.value); $event.target.value = ''"></label>
+          </div>
+          <p class="muted small">{{ multiInfo.level !== null ? 'Все на одном уровне: ' + multiInfo.level + ' мм' : 'Уровни сейчас: ' + multiInfo.levels.join(', ') + ' мм — впишите один, чтобы выровнять' }}</p>
+        </template>
         <!-- Выбран импост -->
         <template v-else-if="selMullion">
           <div class="cell-head"><b>Импост {{ selMullion.m.dir === 'v' ? 'вертикальный' : 'горизонтальный' }}</b><span class="muted small">L = {{ selMullion.m.len }} мм</span></div>
@@ -685,7 +699,7 @@ export default {
             </select>
             <small v-if="selMullion.m.pilaster" class="muted">Профиль {{ selMullion.m.pilaster.w }}×{{ selMullion.m.pilaster.d }} мм, L = {{ selMullion.m.pilaster.len }} мм{{ selMullion.m.pilaster.metal ? ', металл ' + selMullion.m.pilaster.metal : '' }} · снаружи, ламинация — по цвету снаружи</small>
             <small v-else-if="pilasterFrom && selMullion.m.len >= pilasterFrom" class="pil-box__hint">⚠ Импост длиннее {{ pilasterFrom }} мм — рекомендуется пилястра</small>
-            <small v-else class="muted">Для длинных импостов и витражей: крепится к импосту снаружи, внутри — металл.</small>
+            <small v-else class="muted">Ставится снаружи вдоль всей линии этого импоста — от края до края изделия; внутри — металл.</small>
           </div>
           <div v-if="selMullion.m.dir === 'h' && alignTargets.length" class="align-box">
             <span class="cm__label">Выровнять по уровню</span>
@@ -1035,7 +1049,26 @@ export default {
 
     // ---------- Выбор: одна ячейка или несколько (Ctrl/Shift+щелчок) ----------
     const multi = ref([]);
+    /** Импосты, выбранные вместе (Shift / Ctrl + щелчок): меняются одновременно. */
+    const multiM = ref([]);
+    /** Лупа: изделие на весь экран (Esc — свернуть). */
+    const fullView = ref(false);
+    const onFullEsc = (e) => { if (e.key === 'Escape' && fullView.value) fullView.value = false; };
+    onMounted(() => window.addEventListener('keydown', onFullEsc));
+    onBeforeUnmount(() => window.removeEventListener('keydown', onFullEsc));
     function select(path, opts = {}) {
+      const isM = String(path ?? '').startsWith('m:');
+      if (opts.add && isM) {
+        const cur = String(selected.value ?? '');
+        const list = multiM.value.length ? [...multiM.value] : (cur.startsWith('m:') ? [cur] : []);
+        const k = list.indexOf(path);
+        if (k >= 0) list.splice(k, 1); else list.push(path);
+        multiM.value = list.length > 1 ? list : [];
+        multi.value = [];
+        selected.value = list.length ? (k >= 0 ? list[list.length - 1] : path) : null;
+        return;
+      }
+      if (!multiM.value.includes(path)) multiM.value = [];
       if (opts.add && isCellSel(path)) {
         const list = multi.value.length ? [...multi.value] : (isCellSel(selected.value) ? [selected.value] : []);
         const k = list.indexOf(path);
@@ -1552,7 +1585,58 @@ export default {
     }
     function onMoveMullion({ path, i, delta }) {
       error.value = '';
-      if (moveMullion(path, i, delta)) selected.value = `m:${path}:${i}`;
+      const key = `m:${path}:${i}`;
+      if (multiM.value.length > 1 && multiM.value.includes(key)) {
+        const dir = result.value?.geometry.mullions.find((m) => `m:${m.path}:${m.i}` === key)?.dir;
+        moveMany(selMullions.value.filter((x) => x.m.dir === dir).map((x) => [x, delta]));
+        return;
+      }
+      if (moveMullion(path, i, delta)) selected.value = key;
+    }
+    /** Выбранные вместе импосты: [{ m, node }]. */
+    const selMullions = computed(() => {
+      if (multiM.value.length < 2 || !result.value) return [];
+      return multiM.value.map((k) => {
+        const m = result.value.geometry.mullions.find((x) => `m:${x.path}:${x.i}` === k);
+        return m ? { m, node: getNode(c.value.root, m.path) } : null;
+      }).filter((x) => x && x.node);
+    });
+    /** Сдвинуть несколько импостов (каждый — на свой сдвиг); если хоть одна часть станет меньше 150 мм — ничего не меняется. */
+    function moveMany(list) {
+      const snap = list.map(([x]) => [x.node, [...x.node.sizes]]);
+      for (const [x, d] of list) {
+        if (!d) continue;
+        const s = x.node.sizes;
+        if (s[x.m.i] + d < 150 || s[x.m.i + 1] - d < 150) {
+          for (const [node, sizes] of snap) node.sizes = sizes;
+          error.value = 'Часть конструкции не может быть меньше 150 мм — импосты не сдвинуты';
+          return false;
+        }
+        x.node.sizes = s.map((v, k) => (k === x.m.i ? v + d : k === x.m.i + 1 ? v - d : v));
+      }
+      error.value = '';
+      return true;
+    }
+    /** Уровень импоста: горизонтальный — от низа изделия до оси, вертикальный — от левого края до оси, мм. */
+    const levelOf = (m) => Math.round(m.dir === 'h' ? (result.value?.geometry.height ?? c.value.height) - m.y1 : m.x1);
+    const multiInfo = computed(() => {
+      const l = selMullions.value;
+      if (!l.length) return null;
+      const dirs = [...new Set(l.map((x) => x.m.dir))];
+      const levels = [...new Set(l.map((x) => levelOf(x.m)))];
+      return { n: l.length, dir: dirs.length === 1 ? dirs[0] : 'mix', level: levels.length === 1 ? levels[0] : null, levels };
+    });
+    /** Все выбранные импосты — на один уровень (мм от низа / от левого края). */
+    function setMultiLevel(v) {
+      const lv = Math.round(+v);
+      if (!Number.isFinite(lv)) return;
+      moveMany(selMullions.value.map((x) => [x, x.m.dir === 'h' ? (levelOf(x.m) - lv) : (lv - levelOf(x.m))]));
+    }
+    /** Сдвинуть все выбранные на ± мм (вверх / вправо — плюс). */
+    function shiftMulti(v) {
+      const d = Math.round(+v);
+      if (!d) return;
+      moveMany(selMullions.value.map((x) => [x, x.m.dir === 'h' ? -d : d]));
     }
     const selMullion = computed(() => {
       const sel = String(selected.value ?? '');
@@ -1696,20 +1780,43 @@ export default {
     });
     // ---------- Пилястра на импост ----------
     /** Импосты изделия для списка пилястр: вертикальные слева направо, затем горизонтальные сверху вниз. */
+    /**
+     * Линии импостов для пилястр: импосты одного направления на одной оси — одна линия.
+     * Пилястра ставится на линию — от края до края изделия (по ширине или высоте), а не на кусок импоста.
+     */
     const mullionList = computed(() => {
-      const ms = (result.value?.geometry.mullions || []).filter((m) => m.path !== undefined && !m.inner);
-      const v = ms.filter((m) => m.dir === 'v').sort((a, b) => a.x1 - b.x1), h = ms.filter((m) => m.dir === 'h').sort((a, b) => a.y1 - b.y1 || a.x1 - b.x1);
-      const lim = pilasterFrom.value;
-      const row = (m, k, name) => ({ key: `m:${m.path}:${m.i}`, m, dir: m.dir, len: m.len, label: `${name} ${k + 1}`,
-        pil: getNode(c.value.root, m.path)?.pilasters?.[m.i] || null, warn: lim > 0 && m.len >= lim });
-      return [...v.map((m, k) => row(m, k, 'Вертикальный импост')), ...h.map((m, k) => row(m, k, 'Горизонтальный импост'))];
+      const g = result.value?.geometry;
+      const ms = (g?.mullions || []).filter((m) => m.path !== undefined && !m.inner);
+      const lines = new Map();
+      for (const m of ms) {
+        const axis = m.dir === 'v' ? m.x1 : m.y1, k = m.dir + '|' + Math.round(axis);
+        if (!lines.has(k)) lines.set(k, { key: k, dir: m.dir, axis, ms: [] });
+        lines.get(k).ms.push(m);
+      }
+      const lim = pilasterFrom.value, H = g?.height || c.value.height, W = g?.width || c.value.width;
+      const pilOf = (m) => getNode(c.value.root, m.path)?.pilasters?.[m.i] || null;
+      return [...lines.values()].sort((a, b) => (a.dir === b.dir ? (a.dir === 'v' ? a.axis - b.axis : b.axis - a.axis) : a.dir === 'v' ? -1 : 1)).map((l) => ({
+        ...l, m: l.ms[0], keys: l.ms.map((m) => `m:${m.path}:${m.i}`),
+        label: l.dir === 'v' ? `Вертикаль — ${Math.round(l.axis)} мм от левого края` : `Горизонталь — ${Math.round(H - l.axis)} мм от низа`,
+        len: l.dir === 'v' ? H : W, count: l.ms.length,
+        pil: l.ms.map(pilOf).find(Boolean) || null, warn: lim > 0 && l.ms.some((m) => m.len >= lim),
+      }));
     });
+    /** Пилястра на линию: ставится у первого импоста линии (у остальных снимается) — расчёт ведёт её от края до края. */
     function togglePilaster(row, on) {
-      const node = getNode(c.value.root, row.m.path);
-      if (!node) return;
-      const p = { ...(node.pilasters || {}) };
-      if (on) p[row.m.i] = p[row.m.i] || pilasterOpts.value[0]?.id || 1; else delete p[row.m.i];
-      if (Object.keys(p).length) node.pilasters = p; else delete node.pilasters;
+      const art = row.pil || pilasterOpts.value[0]?.id || 1;
+      row.ms.forEach((m, k) => {
+        const node = getNode(c.value.root, m.path);
+        if (!node) return;
+        const p = { ...(node.pilasters || {}) };
+        if (on && k === 0) p[m.i] = art; else delete p[m.i];
+        if (Object.keys(p).length) node.pilasters = p; else delete node.pilasters;
+      });
+    }
+    /** «Показать»: выделить на чертеже все импосты линии. */
+    function showLine(row) {
+      selected.value = row.keys[0];
+      multiM.value = row.keys.length > 1 ? [...row.keys] : [];
     }
     const addonsSummary = computed(() => {
       const a = c.value?.addons?.length || 0, p = mullionList.value.filter((m) => m.pil).length;
@@ -2306,14 +2413,14 @@ export default {
     });
 
     return {
-      draftRestored, dropDraft, onShapeDrag, refreshing, refreshMsg, refreshAll,
+      draftRestored, dropDraft, onShapeDrag, fullView, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
-      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, togglePilaster, addonsSummary, centerMullion, removeMullion,
+      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, togglePilaster, showLine, addonsSummary, centerMullion, removeMullion,
       OPEN_KINDS, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, setConn, setUnitSize, unjoin,

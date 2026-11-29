@@ -255,7 +255,7 @@ export default {
         </g>
 
         <!-- Импосты: заходят в раму без шва; тянуть — переместить, щелчок — выбрать -->
-        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mu' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m), 'is-drag': isDragged(m) }"
+        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mu' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m) || multi.includes(mkey(m)), 'is-drag': isDragged(m) }"
            :transform="offsetOf(m)">
           <rect v-bind="mullionRect(m, 1.5)" :fill="color"/>
           <rect v-if="wood" v-bind="mullionRect(m, 1.5)" :fill="'url(#' + uid + (m.dir === 'v' ? 'woodv' : 'woodh') + ')'"/>
@@ -362,12 +362,16 @@ export default {
         </g>
 
         <!-- Зоны захвата импостов — поверх ячеек -->
-        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mh' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m), 'is-drag': isDragged(m) }" :transform="offsetOf(m)">
+        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mh' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m) || multi.includes(mkey(m)), 'is-drag': isDragged(m) }" :transform="offsetOf(m)">
           <rect v-if="!compact && !bare && problems.includes(mkey(m))" v-bind="mullionRect(m)" class="problem-mark problem-mark--bar"/>
           <rect v-if="editable && !compact && !bare && m.path !== undefined" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
                 @pointerdown="startDrag($event, m)" @click.stop>
             <title>Импост: тяните, чтобы сдвинуть; щелчок — выбрать</title>
           </rect>
+        </g>
+        <!-- Импосты на одном уровне (по одной линии) — синяя полоса: при перетаскивании и у выбранных -->
+        <g v-if="!compact && !bare && levelLines.length" class="level-lines">
+          <line v-for="(l, i) in levelLines" :key="'lv' + i" :x1="l.x1" :y1="l.y1" :x2="l.x2" :y2="l.y2" class="level-line"><title>Импосты на одном уровне</title></line>
         </g>
         <!-- Импосты внутри створок (дверь: стекло сверху, панель снизу) — свои зоны захвата поверх ячеек -->
         <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'imh' + c.path" :transform="sashTf(c)">
@@ -732,11 +736,33 @@ export default {
     const drag = ref(null);     // { m, x, y, delta, lim, moved }
     const pending = ref(null);  // смещение после отпускания — держим, пока не придёт новый расчёт
     watch(() => props.geometry, () => { pending.value = null; });
-    const isDragged = (m) => (drag.value && mkey(drag.value.m) === mkey(m)) || (pending.value && pending.value.key === mkey(m));
+    const inDrag = (m) => !!drag.value && (mkey(drag.value.m) === mkey(m) || (drag.value.group.includes(mkey(m)) && m.dir === drag.value.m.dir));
+    const isDragged = (m) => inDrag(m) || (pending.value && (pending.value.key === mkey(m) || (pending.value.group || []).includes(mkey(m))));
     const offsetOf = (m) => {
-      const d = drag.value && mkey(drag.value.m) === mkey(m) ? drag.value.delta : pending.value?.key === mkey(m) ? pending.value.delta : 0;
+      const d = inDrag(m) ? drag.value.delta : pending.value && (pending.value.key === mkey(m) || (pending.value.group || []).includes(mkey(m))) ? pending.value.delta : 0;
       return d ? (m.dir === 'v' ? `translate(${d} 0)` : `translate(0 ${d})`) : null;
     };
+    /**
+     * Линии уровня: импосты одного направления на одной оси (± 1 мм) — с перетаскиваемым (с учётом сдвига)
+     * или с выбранными. Линия — от первого до последнего такого импоста.
+     */
+    const levelLines = computed(() => {
+      const ms = (g.value.mullions || []).filter((m) => m.path !== undefined);
+      const d = drag.value;
+      const axisOf = (m) => (m.dir === 'v' ? m.x1 : m.y1) + (d && d.moved && inDrag(m) ? d.delta : 0);
+      const src = d && d.moved ? ms.filter(inDrag) : ms.filter((m) => props.selected === mkey(m) || props.multi.includes(mkey(m)));
+      const out = [], seen = new Set();
+      for (const s of src) {
+        const a = axisOf(s), k = s.dir + Math.round(a);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const same = ms.filter((m) => m.dir === s.dir && Math.abs(axisOf(m) - a) < 1);
+        if (same.length < 2) continue;
+        const lo = Math.min(...same.map((m) => (m.dir === 'v' ? m.y1 : m.x1))), hi = Math.max(...same.map((m) => (m.dir === 'v' ? m.y2 : m.x2)));
+        out.push(s.dir === 'v' ? { x1: a, y1: lo - 30, x2: a, y2: hi + 30 } : { x1: lo - 30, y1: a, x2: hi + 30, y2: a });
+      }
+      return out;
+    });
     const svgPoint = (ev) => {
       const p = svg.value.createSVGPoint();
       p.x = ev.clientX; p.y = ev.clientY;
@@ -876,7 +902,10 @@ export default {
       const pt = svgPoint(ev);
       const axis = m.dir === 'v' ? m.x1 : m.y1;
       const lim = m.lim || props.limits?.(m) || { a: axis - 1e6, b: axis + 1e6 };
-      drag.value = { m, x: pt.x, y: pt.y, delta: 0, lim, axis, moved: false };
+      const key = mkey(m), add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+      // Выбранные вместе импосты того же направления двигаются вместе
+      const group = props.multi.includes(key) ? props.multi.filter((k) => String(k).startsWith('m:')) : [key];
+      drag.value = { m, x: pt.x, y: pt.y, delta: 0, lim, axis, moved: false, add, group };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp, { once: true });
     }
@@ -897,11 +926,11 @@ export default {
       drag.value = null;
       if (!d) return;
       if (d.moved && d.delta) {
-        pending.value = { key: mkey(d.m), delta: d.delta };
+        pending.value = { key: mkey(d.m), delta: d.delta, group: d.group.length > 1 ? d.group : [] };
         if (d.m.inner) emit('move-inner', { path: d.m.inner.cell, i: d.m.inner.i, delta: Math.round(d.delta) });
         else emit('move-mullion', { path: d.m.path, i: d.m.i, delta: Math.round(d.delta) });
       } else {
-        emit('select', mkey(d.m));
+        emit('select', mkey(d.m), { add: d.add });
       }
     }
     onBeforeUnmount(() => window.removeEventListener('pointermove', onMove));
@@ -1018,7 +1047,7 @@ export default {
       if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
-    return { shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+    return { levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };

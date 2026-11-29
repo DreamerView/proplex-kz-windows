@@ -106,6 +106,19 @@ final class Engine
             'in' => $this->catalog->color((int)($c['color_in_id'] ?? 0)),
         ];
         $this->colored = (float)$this->colors['out']['price_per_m'] > 0 || (float)$this->colors['in']['price_per_m'] > 0;
+        // Профиль, окрашенный в массе (коричневый, антрацит, чёрный): доплата к профилю, цвет — на рисунке там, где нет плёнки
+        $this->mass = null;
+        if (!empty($c['mass_color_id'])) {
+            $m = $this->catalog->color((int)$c['mass_color_id']);
+            if (!empty($m['mass'])) {
+                $this->mass = $m;
+                foreach (['out', 'in'] as $side) {
+                    if ((float)$this->colors[$side]['price_per_m'] <= 0) $this->colors[$side] = ['hex' => $m['hex'], 'name' => $m['name']] + $this->colors[$side];
+                }
+            }
+        }
+        // Протянутый уплотнитель: по изделию (extras.seal_pulled) или по умолчанию системы
+        $this->sealPulled = array_key_exists('seal_pulled', (array)($c['extras'] ?? [])) ? !empty($c['extras']['seal_pulled']) : !empty($this->sys['seal_pulled']);
         $this->acc = [];
         foreach (['handle', 'seal', 'hinge_cover', 'sill', 'drip', 'mosquito'] as $el) {
             $this->acc[$el] = $this->catalog->accColor($el, (int)($c['acc'][$el] ?? 0));
@@ -356,6 +369,10 @@ final class Engine
     // ---------- Москитные сетки ----------
 
     private array $mosqNames = [];
+    /** Цвет профиля в массе (строка цвета) или null — белый. */
+    private ?array $mass = null;
+    /** Профиль с протянутым уплотнителем: отдельный уплотнитель не считается, профиль дороже на seal_pulled_pct. */
+    private bool $sealPulled = false;
     /** Москитные сетки изделия для цеха: [{n, place, w, h, system, mesh, color, frame_w}]. */
     private array $meshes = [];
     private array $curGlassOpts = [];
@@ -475,8 +492,11 @@ final class Engine
         // Профиль, уголки, крепления и ручки — в цвет москитного профиля: цвет — в наименовании (отдельные строки в заказе поставщику)
         $colName = (string)($this->acc['mosquito']['name'] ?? '');
         $cn = $colName !== '' ? "(цвет: $colName)" : '';
+        // Уголки занимают длину: отрезок = сторона − 2 × вычет на уголок; под уголки режут на 90°, без них — на ус 45°
+        $cut = (int)($sys['cut_angle'] ?? 45) === 90 ? 90 : 45;
+        $ded = max(0, (float)($sys['corner_deduct'] ?? 0));
         foreach ([[$W, 'гор.'], [$W, 'гор.'], [$H, 'верт.'], [$H, 'верт.']] as [$len, $side]) {
-            $this->profileArticle($prof, $len, "Москитная рамка С$n $side" . ($colName !== '' ? " · $colName" : ''), false, 45, null, null, $cn);
+            $this->profileArticle($prof, max(50, $len - 2 * $ded), "Москитная рамка С$n $side" . ($colName !== '' ? " · $colName" : ''), false, $cut, null, null, $cn);
         }
         $this->add($this->catalog->article((int)$sys['corner_id']), 4, $cn, 'Москитные сетки', 57);
         $this->add($this->catalog->article((int)$sys['cord_id']), 2 * ($W + $H) / 1000, '', 'Москитные сетки', 57);
@@ -727,7 +747,7 @@ final class Engine
             $this->beadM += $len / 1000;
             if ($e['type'] === 'arc') $bendM += $len / 1000;
         }
-        $this->add($this->pick('seal_glass'), 2 * $perim / 1000);
+        if (!$this->sealPulled) $this->add($this->pick('seal_glass'), 2 * $perim / 1000);
         if ($bendM > 0) {
             $this->line('lab_arch', 'Работа: сборка', '', 'Гибка арки (рама и штапик)', 'м', (float)($this->set['arch_bend_m'] ?? 0), $bendM, $bendM, 61);
         }
@@ -972,7 +992,7 @@ final class Engine
             }
             $per = 2 * ($sash['w'] + $sash['h']);
             $this->count['sash_m'] += $per / 1000;
-            $this->add($this->pick('seal_contour'), 2 * $per / 1000);
+            if (!$this->sealPulled) $this->add($this->pick('seal_contour'), 2 * $per / 1000);
             // Фурнитура створки: своя (node.hardware_id) или изделия
             $hwKeep = $this->hw;
             if ($kind !== 'door' && !empty($node['hardware_id'])) {
@@ -1121,7 +1141,7 @@ final class Engine
             $this->profileArticle($bead, $len, "Штапик $side", false, 45, null, ($this->set['lam_bead'] ?? '1') !== '0' ? 'in' : null);
             $this->beadM += $len / 1000;
         }
-        if (empty($adj['seal'])) $this->add($this->pick('seal_glass'), 2 * 2 * ($gw + $gh) / 1000);
+        if (empty($adj['seal']) && !$this->sealPulled) $this->add($this->pick('seal_glass'), 2 * 2 * ($gw + $gh) / 1000);
         $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
         return [
             'rect' => $r,
@@ -2129,6 +2149,23 @@ final class Engine
     private function add(?array $a, float $net, string $note = '', ?string $group = null, ?int $order = null, ?string $rule = null): void
     {
         if (!$a) return;
+        // Профиль в массе и протянутый уплотнитель — доплата к цене и пометка в наименовании (отдельная строка в закупке)
+        if (in_array($a['role'], ['frame', 'sash', 'mullion', 'threshold', 'bead', 'addon'], true)) {
+            $mult = 1.0;
+            $tags = [];
+            if ($this->mass) {
+                $mult *= 1 + (float)$this->mass['mass_pct'] / 100;
+                $tags[] = 'цвет: ' . $this->mass['name'];
+            }
+            if ($this->sealPulled && in_array($a['role'], ['frame', 'sash', 'mullion', 'bead'], true)) {
+                $mult *= 1 + (float)($this->sys['seal_pulled_pct'] ?? 0) / 100;
+                $tags[] = 'протянутый уплотнитель';
+            }
+            if ($tags) {
+                $a['price'] = round((float)$a['price'] * $mult, 2);
+                $note = trim($note . ' (' . implode(', ', $tags) . ')');
+            }
+        }
         [$g, $o] = self::ROLE_META[$a['role']] ?? [$group ?? 'Комплектующие и расходники', $order ?? 46];
         if ($group && $a['role'] === 'kit') [$g, $o] = [$group, $order];
         $qty = $net * (1 + (float)$a['waste_pct'] / 100);

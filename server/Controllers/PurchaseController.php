@@ -97,7 +97,7 @@ final class PurchaseController
                 // Ламинация на стороне — отдельным заданием (по хлыстам на весь заказ), не строкой закупки
                 if ($src['type'] === 'color' && (string)($set['lam_outsource'] ?? '0') === '1') continue;
                 // Цвет комплектующего (например, москитный профиль, уголки, крепления, ручки) — отдельной строкой и в наименовании
-                $colorTail = preg_match('/\s(\(цвет: [^)]+\))$/u', (string)$b['name'], $cm) ? $cm[1] : '';
+                $colorTail = preg_match('/\s(\((?:цвет|протянутый)[^)]+\))$/u', (string)$b['name'], $cm) ? $cm[1] : '';
                 $key = $src['type'] === 'article'
                     ? 'A:' . ($articles[$src['id']]['sku'] ?? $src['id']) . '|' . $b['unit'] . ($colorTail !== '' ? '|' . $colorTail : '')
                     : $src['type'] . ':' . $src['id'] . ':' . $b['name'];
@@ -278,6 +278,7 @@ final class PurchaseController
             'total' => round(array_sum(array_column($out, 'sum')), 2),
             'errors' => $errors,
             'date' => date('Y-m-d'),
+            'company' => $pdo->query('SELECT skey, value FROM ' . Database::table('settings') . " WHERE skey IN ('company_name', 'company_phone', 'company_address', 'company_email')")->fetchAll(\PDO::FETCH_KEY_PAIR),
         ];
     }
 
@@ -303,20 +304,20 @@ final class PurchaseController
             $contact = implode(' · ', array_filter([$s['contact'] ?? '', $s['phone'] ?? '', $s['email'] ?? '']));
             if ($s['categories']) {
                 $styles[count($mat)] = 'group';
-                $mat[] = [$s['name'] . ($contact ? " ($contact)" : ''), '', '', '', '', '', '', '', ''];
+                $mat[] = [$s['name'] . ($contact ? " ($contact)" : ''), '', '', '', '', '', ''];
                 $styles[count($mat)] = 'head';
-                $mat[] = ['№', 'Группа', 'Артикул', 'Наименование', 'Ед.', 'Кол-во к заказу', 'Упаковка / хлысты', 'Цена', 'Сумма'];
+                $mat[] = ['№', 'Артикул', 'Наименование', 'Кол-во', 'Ед.', 'Цена', 'Сумма'];
                 $n = 0;
                 $sum = 0.0;
                 foreach ($s['categories'] as $c) {
                     foreach ($c['lines'] as $l) {
-                        $mat[] = [++$n, $c['name'], (string)$l['sku'], $l['name'], $l['unit'], (float)$l['to_order'], (string)$l['note'],
+                        $mat[] = [++$n, (string)$l['sku'], $l['name'], (float)$l['to_order'], $l['unit'],
                             ['v' => (float)$l['price'], 's' => 'money'], ['v' => (float)$l['sum'], 's' => 'money']];
                         $sum += (float)$l['sum'];
                     }
                 }
                 $styles[count($mat)] = 'total';
-                $mat[] = ['', '', '', 'Итого по поставщику', '', '', '', '', ['v' => round($sum, 2), 's' => 'money']];
+                $mat[] = ['', '', 'Итого по поставщику', '', '', '', ['v' => round($sum, 2), 's' => 'money']];
                 $mat[] = [];
                 $grand += $sum;
             }
@@ -355,7 +356,7 @@ final class PurchaseController
             $styles[count($mat)] = 'total';
             $mat[] = ['', '', '', 'ВСЕГО по всем поставщикам', '', '', '', '', ['v' => round($grand, 2), 's' => 'money']];
         }
-        $sheets = [['name' => 'Материалы', 'cols' => [5, 22, 16, 44, 7, 12, 22, 12, 14], 'rows' => $mat, 'styles' => $styles]];
+        $sheets = [['name' => 'Материалы', 'cols' => [5, 18, 54, 12, 7, 13, 15], 'rows' => $mat, 'styles' => $styles]];
         if (count($glass) > 3) $sheets[] = ['name' => 'Стеклопакеты', 'cols' => [6, 12, 12, 10, 13, 12, 10, 60], 'rows' => $glass, 'styles' => $gStyles];
         // Задание на ламинацию — отдельным листом (и отдельным файлом supplier=lam)
         if ($d['lamination']['rows'] && ($supplier === null || $supplier === -1)) {
@@ -390,14 +391,14 @@ final class PurchaseController
             } else {
                 foreach ($s['categories'] as $c) {
                     foreach ($c['lines'] as $l) {
-                        $rows[] = [$s['name'], $c['name'], $l['sku'], $l['name'], $l['unit'], $num($l['qty']), $num($l['to_order']), $l['note'], $num($l['price']), $num($l['sum'])];
+                        $rows[] = [$s['name'], $l['sku'], $l['name'], $num($l['to_order']), $l['unit'], $num($l['price']), $num($l['sum'])];
                     }
                 }
             }
         }
         $head = $part === 'glass'
             ? ['Поставщик', 'Тип', 'Формула', 'Состав (снаружи → внутрь)', 'Опции (закалка и др.)', 'Ширина, мм', 'Высота, мм', 'Кол-во, шт', 'Площадь, м²', 'Масса, кг', 'Маркировка (заказ/позиция)']
-            : ['Поставщик', 'Группа', 'Артикул', 'Наименование', 'Ед.', 'Потребность', 'К заказу', 'Упаковка / хлысты', 'Цена', 'Сумма'];
+            : ['Поставщик', 'Артикул', 'Наименование', 'Кол-во', 'Ед.', 'Цена', 'Сумма'];
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $title . ($part === 'glass' ? '-steklopakety' : '-materialy') . '.csv"');
         header('Cache-Control: no-store');

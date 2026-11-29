@@ -1804,3 +1804,42 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .rf__btns { display: flex; gap: 6px; }
 .rf select, .rf input:not([type=checkbox]) { padding-top: 2px !important; padding-bottom: 2px !important; line-height: 1.2; }
 .rf__line--soft select { min-width: 190px; }
+
+/* Наименование в таблицах — полностью, в несколько строк */
+.table--edit textarea.et-long { field-sizing: content; min-height: 28px; max-height: 120px; resize: none; text-align: left !important; text-align-last: left !important;
+  line-height: 1.25; padding: 4px 6px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; width: 100%; }
+.table--edit td:has(> textarea.et-long) { text-align: left; }
+.rm__cnt { display: inline-grid; place-items: center; min-width: 14px; height: 14px; margin-left: 2px; padding: 0 3px; border-radius: 7px; background: #e8890c; color: #fff; font: 700 9.5px var(--font); font-style: normal; vertical-align: top; }
+.rm__notice { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 12px; border: 1px solid #f5c777; border-radius: 9px; background: #fff8e8; color: #6b4200; font-size: 12.5px; }
+.rm__notice span { flex: 1; }
+
+/* ---------- Заявка поставщику: печать / PDF ---------- */
+.po-print { display: none; }
+@page po { size: A4 portrait; margin: 12mm; }
+@media print {
+  body.printing-po .page > *:not(.po-print), body.printing-po .po-print ~ * { display: none !important; }
+  body.printing-po .po-print { display: block; }
+  body.printing-po .pu-orders, body.printing-po .pu-sum, body.printing-po .pu-layout, body.printing-po .alert, body.printing-po .warnings { display: none !important; }
+  .po-page { page: po; break-after: page; font: 10pt/1.35 var(--font); color: #000; }
+  .po-page:last-child { break-after: auto; }
+  .po-head { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 6px; border-bottom: 2px solid #1f6feb; }
+  .po-from { display: grid; font-size: 9pt; }
+  .po-from b { font-size: 12pt; }
+  .po-doc { text-align: right; font-size: 9.5pt; }
+  .po-doc__t { font-size: 18pt; font-weight: 800; letter-spacing: .06em; color: #1f6feb; }
+  .po-to { margin: 10px 0 4px; font-size: 11pt; }
+  .po-to span:first-child { color: #555; }
+  .po-to__c { display: block; font-size: 9pt; color: #444; }
+  .po-intro { margin: 8px 0 4px; font-size: 9.5pt; }
+  .po-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  .po-table th { background: #eef3fb !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-size: 8.5pt; text-align: left; padding: 4px 5px; border: 1px solid #b7c3d4; }
+  .po-table td { padding: 3px 5px; border: 1px solid #c9d2de; font-size: 9pt; vertical-align: top; }
+  .po-table .r { text-align: right; white-space: nowrap; }
+  .po-table tfoot td { font-size: 10pt; border-top: 2px solid #000; }
+  .po-table tr { break-inside: avoid; }
+  .po-n { width: 7mm; text-align: center; color: #555; }
+  .po-mk { font-size: 8pt; color: #333; }
+  .po-sign { display: flex; justify-content: space-between; margin-top: 18px; font-size: 9.5pt; }
+}
+.cf__seal { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cf__seal input { width: auto !important; }

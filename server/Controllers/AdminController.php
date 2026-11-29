@@ -19,7 +19,7 @@ final class AdminController
             'code' => 's', 'brand' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
             'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'i', 'glass_gap' => 'i',
             'mullion_add' => 'i', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'i', 'weld_allow' => 'i', 'reinf_inset' => 'i', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
-            'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i',
+            'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f',
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'waste_pct' => 'f',
@@ -35,7 +35,7 @@ final class AdminController
         'product_templates' => ['name' => 's', 'grp' => 's', 'construction' => 'json', 'geometry' => 'json', 'sort' => 'i'],
         'hw_options' => ['grp' => 's', 'choice' => 's', 'code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'applies' => 's', 'per' => 's', 'price' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b'],
         'glass_options' => ['code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'price_m2' => 'f', 'price_pcs' => 'f', 'min_area' => 'f', 'panel' => 'b', 'sort' => 'i', 'active' => 'b'],
-        'mosq_systems' => ['name' => 's', 'placement' => 's', 'frame_w' => 'i', 'profile_id' => 'in', 'corner_id' => 'in', 'cord_id' => 'in', 'mount_id' => 'in', 'mount_qty' => 'i',
+        'mosq_systems' => ['name' => 's', 'placement' => 's', 'frame_w' => 'i', 'cut_angle' => 'i', 'corner_deduct' => 'i', 'profile_id' => 'in', 'corner_id' => 'in', 'cord_id' => 'in', 'mount_id' => 'in', 'mount_qty' => 'i',
             'handle_id' => 'in', 'handle_qty' => 'i', 'size_add' => 'i', 'labor' => 'f', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
         'glazing_rules' => ['system_id' => 'in', 'name' => 's', 'profile' => 's', 'glass_from' => 'fn', 'glass_to' => 'fn', 'article_id' => 'i', 'basis' => 's',
             'qty' => 'f', 'size_mm' => 'f', 'note' => 'so', 'active' => 'b', 'sort' => 'i'],
@@ -49,7 +49,7 @@ final class AdminController
             'price_lock' => 'f', 'price_cylinder' => 'f', 'price_hinge' => 'f', 'price_closer' => 'f', 'hinge_4_from' => 'i',
             'mid_lock_from' => 'i', 'mid_lock_step' => 'i', 'max_sash_kg' => 'i', 'falz_deduct' => 'i', 'active' => 'b',
         ],
-        'colors' => ['name' => 's', 'code' => 'so', 'hex' => 'hex', 'texture' => 's', 'base' => 's', 'price_per_m' => 'f', 'active' => 'b'],
+        'colors' => ['name' => 's', 'code' => 'so', 'hex' => 'hex', 'texture' => 's', 'base' => 's', 'price_per_m' => 'f', 'mass' => 'b', 'mass_pct' => 'f', 'active' => 'b'],
         'sash_limits' => [
             'system_id' => 'in', 'sash_type' => 's', 'min_w' => 'i', 'max_w' => 'i', 'min_h' => 'i', 'max_h' => 'i', 'max_ratio' => 'f', 'active' => 'b',
         ],

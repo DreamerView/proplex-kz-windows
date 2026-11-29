@@ -23,7 +23,8 @@ export default {
         Галочка — сечение подходит к профилю: оно само появится в системе со всеми включёнными толщинами.
         Толщина по умолчанию — рама и створка {{ tTxt(defT.frame) }}, импост {{ tTxt(defT.mullion) }} мм
         (<router-link to="/rules/calc">Параметры расчёта</router-link>), в конструкторе её можно поменять.
-        <span class="rm__bad">!</span> — по размеру камеры профиля не проходит.
+        <span class="rm__bad" title="Сечение по размерам больше камеры профиля — проверьте, войдёт ли">!</span> — сечение по размерам больше камеры профиля (размеры камеры — в «Номенклатуре», колонки «Камера»): проверьте, войдёт ли.
+        <span class="rm__cnt">2</span> над столбцом — у профиля несколько сечений.
       </p>
       <div class="rm__bar">
         <span class="muted small">Бренды:</span>
@@ -32,6 +33,9 @@ export default {
         <input class="rm__search" v-model="q" placeholder="поиск: 23×31 или 207">
       </div>
       <p v-if="error" class="text-danger small">{{ error }}</p>
+      <div v-if="notice" class="rm__notice">
+        <span>ℹ {{ notice }}</span><button type="button" class="icon-btn icon-btn--xs" @click="notice = ''">✕</button>
+      </div>
       <div class="rm__wrap">
         <table class="rm__table">
           <thead>
@@ -48,7 +52,7 @@ export default {
             <tr>
               <template v-for="b in colBrands" :key="b.name">
                 <template v-for="sy in b.systems" :key="sy.id">
-                  <th v-for="r in ROLES" :key="r.v" class="rm__role" :class="{ 'rm__first': r.v === 'frame' }" :title="sy.name + ' — ' + r.name + (prof(sy.id, r.v) ? ': ' + prof(sy.id, r.v).sku : ' (нет профиля)')">{{ r.t }}</th>
+                  <th v-for="r in ROLES" :key="r.v" class="rm__role" :class="{ 'rm__first': r.v === 'frame' }" :title="sy.name + ' — ' + r.name + (prof(sy.id, r.v) ? ': ' + prof(sy.id, r.v).sku : ' (нет профиля)') + (fitCount(prof(sy.id, r.v)) > 1 ? ' · сечений: ' + fitCount(prof(sy.id, r.v)) : '')">{{ r.t }}<i v-if="fitCount(prof(sy.id, r.v)) > 1" class="rm__cnt">{{ fitCount(prof(sy.id, r.v)) }}</i></th>
                 </template>
               </template>
             </tr>
@@ -82,7 +86,7 @@ export default {
                       <button type="button" class="btn btn--ghost btn--xs rm__del" @click="removeSize(g)">Удалить сечение</button>
                     </div>
                     <table class="rm__tt">
-                      <thead><tr><th>Стенка</th><th>Вкл</th><th>Цена за м</th><th>Валюта</th><th>кг/м</th><th>J, см⁴</th><th>Код поставщика</th><th>Поставщик</th><th>Хлыст, мм</th></tr></thead>
+                      <thead><tr><th>Стенка</th><th>Вкл</th><th>Цена за м</th><th>Валюта</th><th>кг/м</th><th>J, см⁴</th><th>Код поставщика</th><th>Хлыст, мм</th></tr></thead>
                       <tbody>
                         <tr v-for="c in g.rows" :key="c.id" :class="{ 'is-off': c.active == 0 }">
                           <td><b>{{ tTxt(c.thickness_mm) }} мм</b></td>
@@ -94,8 +98,6 @@ export default {
                           <td><input type="number" step="0.01" :value="c.weight_kg_m" @change="save(c, { weight_kg_m: $event.target.value || null })"></td>
                           <td><input type="number" step="0.01" :value="c.j_cm4" :placeholder="jCalc(c)" @change="save(c, { j_cm4: $event.target.value || null })" title="Пусто — по сечению (серым). Из каталога поставщика — впишите"></td>
                           <td><input :value="c.sku" @change="save(c, { sku: $event.target.value })"></td>
-                          <td><select :value="c.supplier_id ?? ''" @change="save(c, { supplier_id: $event.target.value || null })">
-                            <option value="">—</option><option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</option></select></td>
                           <td><input type="number" step="100" :value="c.whip_len" @change="save(c, { whip_len: $event.target.value || null })"></td>
                         </tr>
                       </tbody>
@@ -249,10 +251,22 @@ export default {
     }
 
     // ----- Галочки «подходит» -----
+    /** Сколько сечений отмечено у профиля. */
+    const fitCount = (p) => (p ? sizes.value.filter((x) => x.fit.has(+p.id)).length : 0);
+    const notice = ref('');
     function toggleFit(g, pid, on) {
       const ids = new Set(g.fit);
       on ? ids.add(pid) : ids.delete(pid);
       g.fit = ids; // сразу на экране
+      if (on) {
+        const p = articles.value.find((a) => +a.id === +pid);
+        const list = sizes.value.filter((x) => x.fit.has(+pid));
+        if (p && list.length > 1) {
+          const sy = systems.value.find((x) => +x.id === +p.system_id);
+          notice.value = `У профиля «${p.name}» (${sy?.name || ''}) теперь ${list.length} сечения армирования: ${list.map((x) => x.code).join(', ')}. ` +
+            'В расчёте по умолчанию берётся подходящее по толщине и жёсткости; в конструкторе можно выбрать нужное. Если одно лишнее — снимите галочку.';
+        }
+      }
       return run(() => api.adminUpdate('reinf_catalog', g.rows[0].id, { fit_profiles: [...ids].join(',') || null }));
     }
 
@@ -277,7 +291,7 @@ export default {
     const shapeHint = (s) => SHAPES.find((x) => x.v === s)?.hint || 'стороны через ×';
 
     return {
-      STD_T, ROLES, SHAPES, rows, error, open, q, showOff, shownBrands, brands, colBrands, colCount, toggleBrand, short, prof, defT,
+      fitCount, notice, STD_T, ROLES, SHAPES, rows, error, open, q, showOff, shownBrands, brands, colBrands, colCount, toggleBrand, short, prof, defT,
       shownSizes, sizes, chamberOk, cellClass, cellTitle, tList, tClass, tTitle, tTxt, toggleT, toggleFit, save, renameCode, removeSize,
       add, addSize, dup, rate, shapeName, shapeHint, suppliers, jCalc, reinfSvg,
     };

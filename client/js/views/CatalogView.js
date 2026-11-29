@@ -57,7 +57,6 @@ export default {
         <div class="nom-main">
         <div class="toolbar toolbar--inline">
           <select v-model="roleFilter"><option value="">Все роли</option><option v-for="r in ROLES.filter((x) => !x.v.startsWith('reinf_'))" :key="r.v" :value="r.v">{{ r.t }}</option></select>
-          <select v-model="supFilter"><option value="">Все поставщики</option><option v-for="o in suppliersOpt()" :key="o.v" :value="o.v">{{ o.t }}</option></select>
           <input class="search" v-model.trim="q" placeholder="Поиск по артикулу или названию">
         </div>
         <!-- Прайс и поставщик — для показанных строк (фильтры выше) -->
@@ -67,13 +66,8 @@ export default {
              title="Excel с ценами показанных позиций: поменяйте цены, валюту, поставщика, код 1С и загрузите обратно">⬇ Прайс Excel</a>
           <label class="btn btn--ghost btn--xs price-bar__file" title="Загрузить прайс, выгруженный из программы: строки находятся по ID">⬆ Загрузить прайс
             <input type="file" accept=".xlsx" @change="importPrices"></label>
-          <span class="price-bar__sup">
-            <select v-model="bulkSup"><option value="">поставщик…</option><option value="none">— без поставщика —</option>
-              <option v-for="o in suppliersOpt()" :key="o.v" :value="o.v">{{ o.t }}</option></select>
-            <button class="btn btn--ghost btn--xs" :disabled="!bulkSup || !shownArticles.length" @click="assignSup">Назначить показанным ({{ shownArticles.length }})</button>
-          </span>
         </div>
-        <p class="muted small">Цена — себестоимость за единицу. Поставщик и группа определяют, в какой заказ поставщику попадёт позиция.
+        <p class="muted small">Цена — себестоимость за единицу. Поставщика выбирают при заявке — в таблицах его нет.
           Кратность — упаковка/хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
           Армирование — во вкладке <router-link to="/catalog/reinf">«Армирование»</router-link>.</p>
         <div class="role-chips">
@@ -195,7 +189,7 @@ export default {
         <p class="muted small">Цвета сеток (белая, коричневая, антрацит) и доплата за цвет — во вкладке «Цвета комплектующих», элемент «Москитная сетка».</p>
       </template>
       <template v-else-if="table === 'suppliers'">
-        <p class="muted small">Поставщики для заказов: в «Заказах поставщикам» потребность разбивается по ним. Поставщика назначают в номенклатуре, стеклопакетах и фурнитуре.</p>
+        <p class="muted small">Поставщики для заказов: в «Заказах поставщикам» потребность разбивается по ним. Поставщика выбирают при заявке в «Заказах поставщикам».</p>
         <editable-table table="suppliers" :cols="supplierCols" @changed="loadLookups('suppliers')"/>
       </template>
       <template v-else>
@@ -313,7 +307,6 @@ export default {
       { f: 'unit', label: 'Ед.', type: 'text', w: 55 },
       { f: 'price', label: 'Цена', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Настройки конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 },
-      sup,
       { f: 'category', label: 'Группа закупки', type: 'select', options: CATEGORIES, empty: 'по роли', w: 170 },
       { f: 'count_mode', label: 'Учёт', type: 'select', w: 110, options: [{ v: 'item', t: 'на изделие' }, { v: 'order', t: 'на заказ' }, { v: 'none', t: 'не учитывать' }],
         hint: 'Комплектовочная ведомость и закупка: на изделие — по каждому; на заказ — один раз на заказ (доставка, упаковка); не учитывать — только в цене' },
@@ -357,7 +350,6 @@ export default {
       { f: 'j_cm4', label: 'J, см⁴', type: 'num', w: 60, placeholder: (r) => { const j = inertia(r.shape, r.dims, +r.thickness_mm || 1.5); return j ? '≈ ' + String(j[0]).replace('.', ',') : '—'; },
         hint: 'Жёсткость (момент инерции) поперёк окна. Пусто — считается по сечению (серым). Из каталога поставщика — впишите. По ней подбирается армирование для длинных брусков' },
       { f: 'price', label: 'Цена за м', type: 'num', w: 80 },
-      { ...sup, w: 140 },
       { f: '_fitp', label: 'Подходит к', type: 'render', w: 130, render: (r) => fitProfilesHtml(r), title: () => 'Нажмите — отметить профили (рама, створка, импост систем)', click: (r) => openFit(r) },
       { f: '_used', label: 'В системах', type: 'render', w: 80, render: (r) => usedIn(r).html, title: (r) => usedIn(r).title },
       { f: 'active', label: 'Вкл', type: 'bool' },
@@ -575,7 +567,6 @@ export default {
       { f: 'conn_depth_diff', label: 'Разница глубины, мм', type: 'int', w: 80, placeholder: '0', hint: 'Можно соединять блоки систем с разной монтажной глубиной не больше чем на столько мм (например, дверь 70 мм и окно 58 мм через H-профиль)' },
       { f: 'price', label: 'Цена за м', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Настройки конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 },
-      sup,
       { f: 'pack_qty', label: 'Кратность, м', type: 'num', w: 80 },
       { f: 'active', label: 'Вкл', type: 'bool' },
     ];
@@ -592,7 +583,7 @@ export default {
       { f: 'weight_m2', label: 'кг/м²', type: 'num', w: 65, more: true },
       { f: 'r_value', label: 'R₀', type: 'num', w: 60, more: true, hint: 'Сопротивление теплопередаче, м²·°С/Вт — для оценки теплозащиты изделия' },
       { f: 'min_area', label: 'Мин. м²', type: 'num', w: 65, more: true },
-      { ...sup, more: true }, { f: 'note', label: 'Примечание', type: 'text', w: 200, more: true }, { f: 'sort', label: '№', type: 'int', w: 55, more: true },
+      { f: 'note', label: 'Примечание', type: 'text', w: 200, more: true }, { f: 'sort', label: '№', type: 'int', w: 55, more: true },
     ];
     const hwOptCols = [
       { f: 'icon', label: 'Значок', type: 'text', w: 55 }, { f: 'name', label: 'Опция', type: 'text', w: 200 },
@@ -696,7 +687,6 @@ export default {
     const hardwareCols = [
       { f: 'name', label: 'Название', type: 'text', w: 200 },
       { f: 'kind', label: 'Тип', type: 'select', options: [{ v: 'window', t: 'Оконная' }, { v: 'door', t: 'Дверная' }], w: 110 },
-      sup,
       { f: 'price_turn', label: 'Поворотная', type: 'num' }, { f: 'price_tilt_turn', label: 'Пов.-откидная', type: 'num' }, { f: 'price_tilt', label: 'Откидная', type: 'num' },
       { f: 'price_handle', label: 'Ручка', type: 'num' }, { f: 'price_mid_lock', label: 'Доп. прижим', type: 'num' },
       { f: 'mid_lock_from', label: 'Прижим от, мм', type: 'int' }, { f: 'mid_lock_step', label: 'Шаг, мм', type: 'int' }, { f: 'max_sash_kg', label: 'Макс. кг', type: 'int' },
@@ -710,7 +700,9 @@ export default {
       { f: 'hex', label: 'Цвет', type: 'color', w: 60 },
       { f: 'texture', label: 'Текстура', type: 'select', options: [{ v: 'plain', t: 'Гладкая' }, { v: 'wood', t: 'Под дерево' }], w: 120 },
       { f: 'base', label: 'Основа', type: 'select', options: [{ v: 'white', t: 'Белая' }, { v: 'brown', t: 'Коричневая' }, { v: 'caramel', t: 'Карамельная' }], w: 120 },
-      { f: 'price_per_m', label: 'Цена за п.м. (сторона)', type: 'num', w: 110 },
+      { f: 'price_per_m', label: 'Плёнка: цена за п.м. (сторона)', type: 'num', w: 110 },
+      { f: 'mass', label: 'В массе', type: 'bool', hint: 'Профиль, окрашенный в массе (не плёнка): коричневый, антрацит, чёрный — выбирается в конструкторе как «Профиль»' },
+      { f: 'mass_pct', label: 'Доплата за массу, %', type: 'num', w: 90, hint: 'На сколько % дороже профиль (рама, створка, импост, штапик, доборы), окрашенный в массе' },
       { f: 'active', label: 'Вкл', type: 'bool' },
     ];
     const accCols = [
@@ -725,6 +717,8 @@ export default {
       { f: 'active', label: 'Вкл', type: 'bool' },
       { f: '_chk', label: 'Проверка', type: 'render', w: 80, render: () => '<span class="link-btn small">проверить</span>', title: () => 'Всё ли настроено: профили, армирование и жёсткость, штапики, уплотнители, ограничения, доборы, цены', click: (r) => runCheck(r.id, r.name) },
       { f: 'name', label: 'Система', type: 'text', w: 200 },
+      { f: 'seal_pulled', label: 'Протянутый уплотн.', type: 'bool', hint: 'Профиль с протянутым уплотнителем по умолчанию (в изделии можно снять): отдельный уплотнитель не считается' },
+      { f: 'seal_pulled_pct', label: 'Доплата, %', type: 'num', w: 65, hint: 'На сколько % дороже рама, створка, импост и штапик с протянутым уплотнителем' },
       { f: 'kind', label: 'Тип', type: 'select', options: [{ v: 'window', t: 'Оконная' }, { v: 'door', t: 'Дверная' }], w: 90 },
       { f: 'depth_mm', label: 'Глубина', type: 'int', w: 60 }, { f: 'chambers', label: 'Камер', type: 'int', w: 55 },
       { f: 'glass_min', label: 'СП от', type: 'int', w: 55 }, { f: 'glass_max', label: 'СП до', type: 'int', w: 55 },
@@ -745,6 +739,8 @@ export default {
       { f: 'name', label: 'Система', type: 'text', w: 220 },
       { f: 'placement', label: 'Где стоит', type: 'select', w: 120, options: [{ v: 'out', t: 'Снаружи' }, { v: 'in', t: 'Внутри' }], hint: 'Снаружи — на раму с улицы (Z-крепления, флажки). Внутри — вставляется изнутри в проём рамы при открытой створке, стоит перед створкой и смотрит наружу; фиксаторы — внутри профиля' },
       { f: 'frame_w', label: 'Профиль, мм', type: 'int', w: 70, hint: 'Ширина профиля рамки — для рисунка и 3D' },
+      { f: 'cut_angle', label: 'Рез', type: 'select', w: 90, options: [{ v: 45, t: '45° (на ус)' }, { v: 90, t: '90° (под уголки)' }], hint: 'Как режется профиль рамки: на ус 45° или под уголки 90°' },
+      { f: 'corner_deduct', label: 'Вычет на уголок, мм', type: 'int', w: 80, hint: 'Сколько мм занимает уголок с каждого конца отрезка: отрезок = сторона рамки − 2 × вычет' },
       { f: 'profile_id', label: 'Профиль рамки', type: 'select', options: mosqArt('mosq_profile'), empty: '—', w: 220 },
       { f: 'corner_id', label: 'Уголок (4 шт)', type: 'select', options: mosqArt('mosq_kit'), empty: '—', w: 200 },
       { f: 'cord_id', label: 'Шнур (по периметру)', type: 'select', options: mosqArt('mosq_kit'), empty: '—', w: 200 },
@@ -766,7 +762,7 @@ export default {
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 260 },
       { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 80 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Настройки конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 }, { f: 'whip_len', label: 'Хлыст, мм', type: 'int', w: 80, placeholder: '—' },
-      sup, { f: 'active', label: 'Вкл', type: 'bool' },
+      { f: 'active', label: 'Вкл', type: 'bool' },
     ];
     const supplierCols = [
       { f: 'name', label: 'Поставщик', type: 'text', w: 260 }, { f: 'contact', label: 'Контактное лицо', type: 'text', w: 180 },

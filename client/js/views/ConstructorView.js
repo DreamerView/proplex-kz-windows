@@ -85,10 +85,19 @@ export default {
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in catalog.hardware.filter((x) => x.kind === 'door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select></label>
-          <label class="cf__row" title="Цвет снаружи"><span>Снаружи</span>
-            <select v-model.number="c.color_out_id"><option v-for="col in catalog.colors" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
-          <label class="cf__row" title="Цвет внутри"><span>Внутри</span>
-            <select v-model.number="c.color_in_id"><option v-for="col in catalog.colors" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
+          <label class="cf__row" title="Цвет самого ПВХ-профиля: белый или окрашенный в массе (коричневый, антрацит, чёрный)"><span>Профиль</span>
+            <select :value="c.mass_color_id || ''" @change="c.mass_color_id = +$event.target.value || undefined">
+              <option value="">белый</option><option v-for="m in catalog.mass_colors || []" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
+          <label class="cf__row" title="Ламинация плёнкой: с одной стороны, с двух одинаковой или разной"><span>Ламинация</span>
+            <select :value="lamMode" @change="setLamMode($event.target.value)">
+              <option value="none">нет</option><option value="out">снаружи</option><option value="in">изнутри</option>
+              <option value="both">с двух сторон</option><option value="diff">с двух, разная</option></select></label>
+          <label v-if="lamMode === 'out' || lamMode === 'both' || lamMode === 'diff'" class="cf__row"><span>{{ lamMode === 'both' ? 'Плёнка' : 'Плёнка снаружи' }}</span>
+            <select :value="c.color_out_id" @change="setFilm('out', +$event.target.value)"><option v-for="col in films" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
+          <label v-if="lamMode === 'in' || lamMode === 'diff'" class="cf__row"><span>Плёнка внутри</span>
+            <select :value="c.color_in_id" @change="setFilm('in', +$event.target.value)"><option v-for="col in films" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
+          <label class="check check--sm cf__seal" :title="'Уплотнитель уже протянут в профиль: отдельный уплотнитель не считается, профиль дороже' + (curSys?.seal_pulled_pct ? ' на ' + curSys.seal_pulled_pct + '%' : '')">
+            <input type="checkbox" :checked="sealPulled" @change="setSealPulled($event.target.checked)"> протянутый уплотнитель</label>
           <template v-if="isDoorSystem">
             <label class="cf__row"><span>Низ рамы</span>
               <select v-model="c.extras.threshold"><option value="alu">Порог алюм.</option><option value="">Рама ПВХ</option></select></label>
@@ -1271,6 +1280,31 @@ export default {
       parent.sizes = sizes;
     }
 
+    // ----- Профиль и ламинация -----
+    /** Белый (без плёнки) — цвет без цены за метр; плёнки — остальные. */
+    const whiteId = computed(() => (catalog.value?.colors || []).find((x) => !(+x.price_per_m > 0))?.id ?? null);
+    const films = computed(() => (catalog.value?.colors || []).filter((x) => +x.price_per_m > 0));
+    const lamMode = computed(() => {
+      const w = whiteId.value, o = c.value?.color_out_id, i = c.value?.color_in_id;
+      const lo = o && o !== w, li = i && i !== w;
+      return !lo && !li ? 'none' : lo && !li ? 'out' : !lo && li ? 'in' : o === i ? 'both' : 'diff';
+    });
+    function setLamMode(m) {
+      const w = whiteId.value, first = films.value[0]?.id ?? w;
+      const o = c.value.color_out_id !== w ? c.value.color_out_id : null, i = c.value.color_in_id !== w ? c.value.color_in_id : null;
+      if (m === 'none') { c.value.color_out_id = w; c.value.color_in_id = w; }
+      else if (m === 'out') { c.value.color_out_id = o || i || first; c.value.color_in_id = w; }
+      else if (m === 'in') { c.value.color_in_id = i || o || first; c.value.color_out_id = w; }
+      else if (m === 'both') { const x = o || i || first; c.value.color_out_id = x; c.value.color_in_id = x; }
+      else { c.value.color_out_id = o || first; c.value.color_in_id = (i && i !== c.value.color_out_id) ? i : (films.value.find((x) => x.id !== c.value.color_out_id)?.id ?? first); }
+    }
+    function setFilm(side, id) {
+      if (lamMode.value === 'both') { c.value.color_out_id = id; c.value.color_in_id = id; return; }
+      c.value[side === 'out' ? 'color_out_id' : 'color_in_id'] = id;
+    }
+    const curSys = computed(() => (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id) || null);
+    const sealPulled = computed(() => (c.value?.extras && 'seal_pulled' in c.value.extras ? !!c.value.extras.seal_pulled : !!+curSys.value?.seal_pulled));
+    function setSealPulled(v) { c.value.extras = { ...(c.value.extras || {}), seal_pulled: v }; }
     // ----- Форма изделия: прямоугольник / трапеция / треугольник / арка (фигурные — только глухие) -----
     const SHAPES = [
       { v: 'rect', t: 'Прямоугольник', icon: 'M4 5h16v14H4z' },
@@ -2124,7 +2158,7 @@ export default {
 
     return {
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

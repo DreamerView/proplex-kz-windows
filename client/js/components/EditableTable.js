@@ -75,6 +75,8 @@ export default {
                 </select>
                 <input v-else-if="c.type === 'color'" type="color" :value="row[c.f]" @change="save(row, c.f, $event.target.value)">
                 <textarea v-else-if="c.type === 'textarea'" rows="2" :value="row[c.f]" @change="save(row, c.f, $event.target.value)"></textarea>
+                <textarea v-else-if="isLong(c)" rows="1" class="et-long" :value="row[c.f]" :title="row[c.f]" :placeholder="c.placeholder || ''"
+                          @keydown.enter.prevent="$event.target.blur()" @change="save(row, c.f, oneLine($event.target.value))"></textarea>
                 <input v-else :type="c.type === 'text' ? 'text' : 'number'" :step="c.type === 'int' ? 1 : 'any'" :value="row[c.f]"
                        :placeholder="(typeof c.placeholder === 'function' ? c.placeholder(row) : c.placeholder) || ''" @change="save(row, c.f, $event.target.value)">
               </td>
@@ -186,7 +188,10 @@ export default {
     }
 
     /** Колонка «Система» и колонки с left: true — по левому краю. */
+    /** Наименования — полностью, в несколько строк (поле растёт по тексту). */
+    const oneLine = (v) => String(v).replace(/\s*\n\s*/g, ' ');
+    const isLong = (c) => c.type === 'text' && (c.long || ['name'].includes(c.f)) && c.long !== false;
     const isLeft = (c) => !!c.left || c.f === 'system_id' || c.label === 'Система';
-    return { isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, shownCols, colPct, isShut, toggleGrp, expandAll };
+    return { oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, shownCols, colPct, isShut, toggleGrp, expandAll };
   },
 };

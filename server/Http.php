@@ -58,49 +58,28 @@ final class Response
     }
 }
 
-/** Простая защита паролем (HTTP Basic) — включается, если в .env задан APP_PASSWORD. */
-final class Auth
-{
-    public static function check(): void
-    {
-        $password = (string)Env::get('APP_PASSWORD', '');
-        if ($password === '') {
-            return;
-        }
-        $user = $_SERVER['PHP_AUTH_USER'] ?? null;
-        $pass = $_SERVER['PHP_AUTH_PW'] ?? null;
-        // На CGI/FastCGI-хостингах заголовок приходит через RewriteRule в .htaccess.
-        $header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-        if ($user === null && str_starts_with($header, 'Basic ')) {
-            [$user, $pass] = array_pad(explode(':', (string)base64_decode(substr($header, 6)), 2), 2, '');
-        }
-        if (!hash_equals((string)Env::get('APP_USER', 'admin'), (string)$user) || !hash_equals($password, (string)$pass)) {
-            header('WWW-Authenticate: Basic realm="Proplex Windows", charset="UTF-8"');
-            throw new HttpException('Требуется авторизация', 401);
-        }
-    }
-}
-
 final class Router
 {
     private array $routes = [];
 
     /** {id} — число, остальные {param} — латиница/подчёркивание. */
-    public function add(string $method, string $pattern, callable $handler): void
+    /** caps — право на маршрут: «orders|orders.view» — любое из; пусто — любой вошедший. */
+    public function add(string $method, string $pattern, callable $handler, string $caps = ''): void
     {
         $regex = preg_replace_callback('#\{(\w+)\}#', fn($m) => "(?P<{$m[1]}>" . ($m[1] === 'id' ? '\d+' : '[a-z_]+') . ')', $pattern);
-        $this->routes[] = [$method, "#^$regex$#", $handler];
+        $this->routes[] = [$method, "#^$regex$#", $handler, $caps];
     }
 
     public function dispatch(Request $request): never
     {
         $pathMatched = false;
-        foreach ($this->routes as [$method, $regex, $handler]) {
+        foreach ($this->routes as [$method, $regex, $handler, $caps]) {
             if (!preg_match($regex, $request->path, $m)) {
                 continue;
             }
             $pathMatched = true;
             if ($method === $request->method) {
+                if ($caps !== '') Auth::need(...explode('|', $caps));
                 $params = array_filter($m, 'is_string', ARRAY_FILTER_USE_KEY);
                 Response::json($handler($request, $params));
             }

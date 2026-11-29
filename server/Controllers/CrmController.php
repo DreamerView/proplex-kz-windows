@@ -206,16 +206,32 @@ final class CrmController
             $where[] = '(o.number LIKE ? OR cl.name LIKE ? OR cl.phone LIKE ? OR o.object_address LIKE ?)';
             array_push($args, "%$q%", "%$q%", "%$q%", "%$q%");
         }
-        $rows = self::orderRows(implode(' AND ', $where), $args);
-        $counts = Database::pdo()->query('SELECT status, COUNT(*) n FROM ' . Database::table('orders') . ' GROUP BY status')->fetchAll(\PDO::FETCH_KEY_PAIR);
+        [$own, $ownArgs] = self::scope();
+        if ($own) { $where[] = $own; array_push($args, ...$ownArgs); }
+        $rows = array_map(\App\Auth::hideCost(...), self::orderRows(implode(' AND ', $where), $args));
+        $cq = Database::pdo()->prepare('SELECT status, COUNT(*) n FROM ' . Database::table('orders') . ' o' . ($own ? " WHERE $own" : '') . ' GROUP BY status');
+        $cq->execute($ownArgs);
+        $counts = $cq->fetchAll(\PDO::FETCH_KEY_PAIR);
         return ['data' => $rows, 'statuses' => self::STATUSES, 'counts' => $counts];
+    }
+
+    /** Менеджер без права «все заказы» видит только свои (где он ответственный). */
+    private static function scope(): array
+    {
+        if (\App\Auth::allOrders()) return ['', []];
+        return ['o.manager_id = ?', [\App\Auth::id() ?? 0]];
     }
 
     public static function order(Request $r, array $p): array
     {
         $id = (int)$p['id'];
-        $rows = self::orderRows('o.id = ?', [$id]);
+        [$own, $ownArgs] = self::scope();
+        $rows = self::orderRows('o.id = ?' . ($own ? " AND $own" : ''), [$id, ...$ownArgs]);
         $order = $rows[0] ?? throw new HttpException('Заказ не найден', 404);
+        if (!$order['frozen_at'] && in_array($order['status'], \App\Orders::FROZEN_FROM, true) && $r->method === 'GET') {
+            \App\Orders::freeze($id, 'заказ уже в работе');
+            $order['frozen_at'] = date('Y-m-d H:i:s');
+        }
         $order['client'] = $order['client_id'] ? self::findClient((int)$order['client_id']) : null;
         $order['items'] = self::items($id);
         $pay = Database::pdo()->prepare('SELECT * FROM ' . Database::table('payments') . ' WHERE order_id = ? ORDER BY paid_at, id');
@@ -224,6 +240,9 @@ final class CrmController
         $order['costs'] = ObjectController::costs($id, (float)$order['total']);
         $order['events'] = ObjectController::events($id);
         $order['progress'] = ObjectController::progress($order['items'], $order['events']);
+        $order['items'] = array_map(fn($it) => ['snapshot' => $it['snapshot'] ? \App\Auth::hideCost($it['snapshot']) : null] + \App\Auth::hideCost($it), $order['items']);
+        $order = \App\Auth::hideCost($order);
+        $order['frozen'] = !empty($order['frozen_at']);
         return ['data' => $order, 'statuses' => self::STATUSES, 'pay_methods' => self::PAY_METHODS,
             'cost_kinds' => ObjectController::KINDS, 'stages' => ObjectController::STAGES, 'tax_default' => (float)(self::setting('tax_pct') ?? 0), 'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1', 'risk_default' => (float)(self::setting('risk_pct') ?? 0)];
     }
@@ -245,6 +264,11 @@ final class CrmController
         $d = self::cleanOrder($in);
         $d['number'] = self::nextNumber();
         $d['status'] ??= 'new';
+        // Ответственный — кто создал заказ (если не указан)
+        if (!array_key_exists('manager_id', $d) && \App\Auth::id()) {
+            $d['manager_id'] = \App\Auth::id();
+            $d['manager'] ??= \App\Auth::user()['name'] ?? null;
+        }
         $cols = array_keys($d);
         Database::pdo()->prepare('INSERT INTO ' . Database::table('orders') . ' (`' . implode('`,`', $cols) . '`) VALUES ('
             . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
@@ -255,11 +279,25 @@ final class CrmController
     public static function updateOrder(Request $r, array $p): array
     {
         $id = (int)$p['id'];
-        self::order($r, $p);
-        $d = self::cleanOrder($r->json());
+        $before = self::order($r, $p)['data'];
+        $in = $r->json();
+        // Обновить зафиксированную спецификацию / снять или поставить фиксацию — отдельные действия
+        if (!empty($in['refresh_spec'])) {
+            $res = \App\Orders::refresh($id);
+            return self::order($r, $p) + ['refresh' => $res];
+        }
+        $d = self::cleanOrder($in);
         if ($d) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
             Database::pdo()->prepare('UPDATE ' . Database::table('orders') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
+            if (isset($d['status'])) \App\Orders::onStatus($id, (string)$before['status'], (string)$d['status']);
+            $other = array_diff(array_keys($d), ['status']);
+            if ($other) {
+                $names = ['discount_pct' => 'скидка', 'extra_price' => 'доп. услуги', 'tax_pct' => 'налог', 'client_id' => 'клиент', 'measure_date' => 'дата замера',
+                    'install_date' => 'дата монтажа', 'object_address' => 'адрес', 'manager' => 'менеджер', 'manager_id' => 'менеджер', 'notes' => 'заметки', 'is_object' => 'объектовый'];
+                $diff = \App\Audit::diff($before, array_intersect_key($d, array_flip($other)));
+                if ($diff) \App\Audit::log('orders', $id, 'update', 'Изменено: ' . implode(', ', array_unique(array_map(fn($k) => $names[$k] ?? $k, array_keys($diff)))), $diff, $id);
+            }
         }
         return self::order($r, $p);
     }
@@ -267,7 +305,8 @@ final class CrmController
     public static function destroyOrder(Request $r, array $p): array
     {
         $id = (int)$p['id'];
-        self::order($r, $p);
+        $gone = self::order($r, $p)['data'];
+        \App\Audit::log('orders', $id, 'delete', 'Удалён заказ № ' . $gone['number'] . ($gone['client_name'] ? ' (' . $gone['client_name'] . ')' : ''), null, $id);
         $pdo = Database::pdo();
         $pdo->beginTransaction();
         $pdo->prepare('DELETE FROM ' . Database::table('payments') . ' WHERE order_id = ?')->execute([$id]);
@@ -297,6 +336,14 @@ final class CrmController
             $v = (string)$in[$k];
             if ($v !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) $errors[$k] = 'Дата в формате ГГГГ-ММ-ДД';
             $d[$k] = $v === '' ? null : $v;
+        }
+        if (array_key_exists('manager_id', $in)) {
+            $d['manager_id'] = $in['manager_id'] ? (int)$in['manager_id'] : null;
+            if ($d['manager_id']) {
+                $q = Database::pdo()->prepare('SELECT name FROM ' . Database::table('users') . ' WHERE id = ?');
+                $q->execute([$d['manager_id']]);
+                $d['manager'] = $q->fetchColumn() ?: throw new HttpException('Ответственный не найден', 422);
+            }
         }
         if (array_key_exists('client_id', $in)) {
             $d['client_id'] = $in['client_id'] ? (int)$in['client_id'] : null;
@@ -351,6 +398,8 @@ final class CrmController
         $note = mb_substr(trim((string)($in['note'] ?? '')), 0, 160) ?: null;
         Database::pdo()->prepare('INSERT INTO ' . Database::table('payments') . ' (order_id, amount, paid_at, method, note) VALUES (?, ?, ?, ?, ?)')
             ->execute([$id, $amount, $date, $method, $note]);
+        \App\Audit::log('payments', (int)Database::pdo()->lastInsertId(), 'create', ($amount < 0 ? 'Возврат ' : 'Оплата ') . number_format(abs($amount), 0, ',', ' ') . ' (' . self::PAY_METHODS[$method] . ')', null, $id);
+        \App\Orders::onPayment($id);
         http_response_code(201);
         return self::order($r, $p);
     }
@@ -361,6 +410,8 @@ final class CrmController
         $s->execute([(int)$p['id']]);
         $orderId = $s->fetchColumn() ?: throw new HttpException('Оплата не найдена', 404);
         Database::pdo()->prepare('DELETE FROM ' . Database::table('payments') . ' WHERE id = ?')->execute([(int)$p['id']]);
+        \App\Audit::log('payments', (int)$p['id'], 'delete', 'Удалена оплата', null, (int)$orderId);
+        \App\Orders::onPayment((int)$orderId);
         return self::order($r, ['id' => (int)$orderId]);
     }
 

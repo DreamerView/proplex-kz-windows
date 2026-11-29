@@ -30,6 +30,8 @@ export default {
   template: `
     <div>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
+      <!-- Последняя правка: можно отменить (вернуть как было) -->
+      <div v-if="undoBar" class="et-undo">✓ {{ undoBar.text }}<button type="button" class="et-undo__btn" @click="undo">↶ Отменить</button><button type="button" class="et-undo__x" @click="undoBar = null">×</button></div>
       <div v-if="hasMore || collapsible" class="et-tools">
         <label v-if="hasMore" class="check check--sm"><input type="checkbox" v-model="showMore"> все колонки</label>
         <template v-if="collapsible && groupBy">
@@ -116,10 +118,41 @@ export default {
     const opts = (c, row) => (typeof c.options === 'function' ? c.options(row) : c.options || []);
     const errText = (e) => (e.errors ? Object.values(e.errors).join('; ') : e.message);
 
+    // ----- Отмена последней правки (журнал изменений на сервере) -----
+    const undoBar = ref(null);
+    let undoTimer = null;
+    function offerUndo(id, text) {
+      if (!id) return;
+      clearTimeout(undoTimer);
+      undoBar.value = { id, text };
+      undoTimer = setTimeout(() => (undoBar.value = null), 12000);
+    }
+    async function undo() {
+      const u = undoBar.value;
+      if (!u) return;
+      undoBar.value = null;
+      try {
+        await api.undo(u.id);
+        await load();
+        emit('changed');
+      } catch (e) {
+        error.value = errText(e);
+      }
+    }
+    const colLabel = (f) => props.cols.find((c) => c.f === f)?.label || f;
+
     async function save(row, field, value) {
       error.value = '';
+      // Поля, от которых меняется расчёт (вид, роль, «в массе»…) — с подтверждением
+      const col = props.cols.find((c) => c.f === field);
+      if (col?.confirm && String(row[field] ?? '') !== String(value ?? '')) {
+        const text = typeof col.confirm === 'function' ? col.confirm(row, value) : col.confirm;
+        if (!confirm(text)) { await load(); return; }
+      }
       try {
-        const { data } = await api.adminUpdate(props.table, row.id, { [field]: value });
+        const res = await api.adminUpdate(props.table, row.id, { [field]: value });
+        const data = res.data;
+        offerUndo(res.audit_id, `${colLabel(field)}: «${row.sku || row.name || row.code || '#' + row.id}» сохранено`);
         Object.assign(row, data);
         savedId.value = row.id;
         setTimeout(() => (savedId.value = null), 700);
@@ -168,8 +201,10 @@ export default {
           : c.type === 'select' ? (c.empty !== undefined ? null : opts(c)[0]?.v ?? null) : c.type === 'color' ? '#ffffff' : 0;
       }
       try {
-        const { data } = await api.adminCreate(props.table, { ...blank, ...props.defaults, ...extra });
+        const res = await api.adminCreate(props.table, { ...blank, ...props.defaults, ...extra });
+        const data = res.data;
         rows.value.push(data);
+        offerUndo(res.audit_id, 'Строка добавлена');
         refresh();
         emit('changed');
       } catch (e) {
@@ -180,8 +215,9 @@ export default {
     async function remove(row) {
       if (!confirm('Удалить запись?')) return;
       try {
-        await api.adminDelete(props.table, row.id);
+        const res = await api.adminDelete(props.table, row.id);
         rows.value = rows.value.filter((r) => r.id !== row.id);
+        offerUndo(res.audit_id, `Удалено: «${row.sku || row.name || '#' + row.id}»`);
         refresh();
         emit('changed');
       } catch (e) {
@@ -194,6 +230,6 @@ export default {
     const oneLine = (v) => String(v).replace(/\s*\n\s*/g, ' ');
     const isLong = (c) => c.type === 'text' && (c.long || ['name'].includes(c.f)) && c.long !== false;
     const isLeft = (c) => !!c.left || c.f === 'system_id' || c.label === 'Система';
-    return { oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, shownCols, colPct, isShut, toggleGrp, expandAll };
+    return { undoBar, undo, oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, shownCols, colPct, isShut, toggleGrp, expandAll };
   },
 };

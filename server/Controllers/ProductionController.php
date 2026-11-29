@@ -71,10 +71,14 @@ final class ProductionController
         $jobId = (int)$pdo->lastInsertId();
         $ins = $pdo->prepare('INSERT INTO ' . self::t('job_orders') . ' (job_id, order_id) VALUES (?, ?)');
         foreach ($ids as $id) $ins->execute([$jobId, $id]);
-        if (!empty($in['set_status'])) {
-            $pdo->exec('UPDATE ' . self::t('orders') . " SET status = 'production' WHERE id IN ($in_) AND status NOT IN ('done', 'lost')");
-        }
         $pdo->commit();
+        \App\Audit::log('jobs', $jobId, 'create', "Задание в цех $number", null);
+        if (!empty($in['set_status'])) {
+            foreach ($ids as $oid) {
+                $st = $pdo->query('SELECT status FROM ' . self::t('orders') . ' WHERE id = ' . (int)$oid)->fetchColumn();
+                if (!in_array($st, ['done', 'lost', 'production'], true)) \App\Orders::setStatus((int)$oid, 'production', "задание в цех $number");
+            }
+        }
         http_response_code(201);
         return ['data' => ['id' => $jobId, 'number' => $number]];
     }
@@ -143,6 +147,10 @@ final class ProductionController
         $total = count($valid) * count($codes);
         $status = $done === 0 ? 'new' : ($done >= $total ? 'done' : 'in_work');
         $pdo->prepare('UPDATE ' . self::t('jobs') . ' SET status = ? WHERE id = ?')->execute([$status, $job['id']]);
+        if ($status === 'done' && $job['status'] !== 'done') {
+            $oids = $pdo->query('SELECT order_id FROM ' . self::t('job_orders') . ' WHERE job_id = ' . (int)$job['id'])->fetchAll(\PDO::FETCH_COLUMN);
+            \App\Orders::onProduction($oids, true);
+        }
         return self::show($r, $p);
     }
 
@@ -200,7 +208,7 @@ final class ProductionController
             $base = $it['order_number'] . '/' . ($it['position'] ?: $it['id']);
             $qty = max(1, (int)$it['quantity']);
             try {
-                $res = (new Engine($catalog))->calculate(json_decode($it['construction'], true));
+                $res = \App\Orders::result($it, $catalog);
             } catch (\Throwable $e) {
                 $errors[] = "Позиция $base «{$it['name']}»: " . $e->getMessage();
                 continue;

@@ -102,6 +102,30 @@ final class AdminController
         'kit_rules.cond' => ['any', 'white', 'colored', 'install', 'mosquito', 'door', 'hw_plain'],
     ];
 
+    /** Какое право нужно, чтобы менять таблицу (для настроек — по группе настройки). */
+    public static function capsFor(string $table, ?string $settingGrp = null): array
+    {
+        return match (true) {
+            $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders'], true) ? ['company'] : ['rules'],
+            in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hardware', 'hw_options', 'colors', 'acc_colors',
+                'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'reinf_catalog'], true) => ['catalog'],
+            $table === 'product_templates' => ['rules', 'calc'],
+            $table === 'doc_templates' => ['company'],
+            $table === 'suppliers' => ['catalog', 'purchase'],
+            default => ['rules'],
+        };
+    }
+
+    /** Подпись строки для журнала: артикул и наименование / название. */
+    private static function label(string $table, array $row): string
+    {
+        $t = ['articles' => 'Материал', 'hw_articles' => 'Фурнитура', 'hw_items' => 'Состав фурнитуры', 'colors' => 'Цвет', 'glass' => 'Заполнение', 'systems' => 'Система',
+            'settings' => 'Настройка', 'hardware' => 'Набор фурнитуры', 'hw_options' => 'Опция фурнитуры', 'kit_rules' => 'Правило комплектации', 'reinf_catalog' => 'Армирование',
+            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки'][$table] ?? $table;
+        $name = trim(implode(' ', array_filter([$row['sku'] ?? $row['code'] ?? null, $row['name'] ?? $row['label'] ?? $row['formula'] ?? null], fn($v) => $v !== null && $v !== ''))) ?: ('#' . ($row['id'] ?? ''));
+        return "$t: " . mb_substr($name, 0, 120);
+    }
+
     public static function index(Request $r, array $p): array
     {
         $table = self::table($p['table']);
@@ -125,7 +149,9 @@ final class AdminController
         if ($p['table'] === 'hw_items' && isset($r->query['hardware_id'])) $where = ' WHERE hardware_id = ' . (int)$r->query['hardware_id'];
         if ($p['table'] === 'hw_articles' && isset($r->query['catalog_id'])) $where = ' WHERE catalog_id = ' . (int)$r->query['catalog_id'];
         if ($p['table'] === 'hw_option_items' && isset($r->query['option_id'])) $where = ' WHERE option_id = ' . (int)$r->query['option_id'];
-        return ['data' => Database::pdo()->query("SELECT * FROM $table$where ORDER BY $order")->fetchAll()];
+        $rows = Database::pdo()->query("SELECT * FROM $table$where ORDER BY $order")->fetchAll();
+        // Закупочные цены — только тем, кто видит себестоимость (справочники остальным нужны для выпадающих списков)
+        return ['data' => in_array($p['table'], ['settings', 'stages', 'doc_templates', 'product_templates'], true) ? $rows : \App\Auth::hidePrices($rows)];
     }
 
     public static function store(Request $r, array $p): array
@@ -133,6 +159,7 @@ final class AdminController
         if ($p['table'] === 'settings') {
             throw new HttpException('Настройки нельзя добавлять', 405);
         }
+        \App\Auth::need(...self::capsFor($p['table']));
         $data = self::clean($p['table'], $r->json(), true);
         $cols = array_keys($data);
         try {
@@ -149,13 +176,16 @@ final class AdminController
         if ($p['table'] === 'reinf_catalog') \App\Calc\ReinfCatalog::syncSystems();
         http_response_code(201);
         self::syncHwArticle($p['table'], $newId, $data);
-        return self::row($p['table'], $newId);
+        $row = self::row($p['table'], $newId);
+        $row['audit_id'] = \App\Audit::log($p['table'], $newId, 'create', 'Добавлено — ' . self::label($p['table'], $row['data']));
+        return $row;
     }
 
     public static function update(Request $r, array $p): array
     {
         $id = (int)$p['id'];
-        self::row($p['table'], $id);
+        $before = self::row($p['table'], $id)['data'];
+        \App\Auth::need(...self::capsFor($p['table'], $before['grp'] ?? null));
         $data = self::clean($p['table'], $r->json(), false);
         if ($p['table'] === 'settings' && array_key_exists('value', $data)) {
             $type = Database::pdo()->query('SELECT type FROM ' . Database::table('settings') . ' WHERE id = ' . $id)->fetchColumn();
@@ -178,7 +208,10 @@ final class AdminController
         if ($p['table'] === 'articles' && !empty($data['reinf_cat_id'])) \App\Calc\ReinfCatalog::linkProfile((int)$data['reinf_cat_id'], $id);
         if ($p['table'] === 'reinf_catalog') \App\Calc\ReinfCatalog::syncSystems();
         self::syncHwArticle($p['table'], $id, $data);
-        return self::row($p['table'], $id);
+        $after = self::row($p['table'], $id);
+        $diff = \App\Audit::diff($before, array_intersect_key($after['data'], $data));
+        if ($diff) $after['audit_id'] = \App\Audit::log($p['table'], $id, 'update', self::label($p['table'], $before) . ' — ' . \App\Audit::fieldNames(array_keys($diff)), $diff);
+        return $after;
     }
 
     public static function destroy(Request $r, array $p): array
@@ -187,7 +220,8 @@ final class AdminController
             throw new HttpException('Настройки нельзя удалять', 405);
         }
         $id = (int)$p['id'];
-        self::row($p['table'], $id);
+        $gone = self::row($p['table'], $id)['data'];
+        \App\Auth::need(...self::capsFor($p['table'], $gone['grp'] ?? null));
         // Нельзя удалить то, что использовано в сохранённых расчётах — только отключить
         $refs = ['systems' => 'system_id', 'glass' => 'glass_id', 'hardware' => '(door_)?hardware_id', 'colors' => 'color_(in|out)_id'];
         if (isset($refs[$p['table']])) {
@@ -234,7 +268,8 @@ final class AdminController
         // Фурнитура — вместе с её составом
         if ($p['table'] === 'hardware') Database::pdo()->prepare('DELETE FROM ' . self::table('hw_items') . ' WHERE hardware_id = ?')->execute([$id]);
         Database::pdo()->prepare('DELETE FROM ' . self::table($p['table']) . ' WHERE id = ?')->execute([$id]);
-        return ['deleted' => $id];
+        $aid = \App\Audit::log($p['table'], $id, 'delete', 'Удалено — ' . self::label($p['table'], $gone), $gone);
+        return ['deleted' => $id, 'audit_id' => $aid];
     }
 
     /** Номенклатура фурнитуры ↔ состав наборов: артикул, наименование и ед. строки состава — как у товара каталога. */

@@ -1,17 +1,25 @@
+import { auth, can, loadMe } from './auth.js';
+import { api } from './api.js';
+
 const NAV = [
   { group: 'Работа', items: [
-    { to: '/', label: 'Обзор', icon: '◧', match: (p) => p === '/' },
-    { to: '/orders', label: 'Заказы', icon: '▤', match: (p) => p.startsWith('/orders') },
-    { to: '/clients', label: 'Клиенты', icon: '☺', match: (p) => p.startsWith('/clients') },
-    { to: '/purchase', label: 'Заказы поставщикам', icon: '⇪', match: (p) => p.startsWith('/purchase') },
-    { to: '/jobs', label: 'Задания в цех', icon: '⚒', match: (p) => p.startsWith('/jobs') },
-    { to: '/cutting', label: 'Раскрой и оптимизация', icon: '✂', match: (p) => p.startsWith('/cutting') },
-    { to: '/calc', label: 'Быстрый расчёт', icon: '⊞', match: (p) => p.startsWith('/calc') },
+    { to: '/', label: 'Обзор', icon: '◧', match: (p) => p === '/', caps: ['orders', 'orders.view'] },
+    { to: '/orders', label: 'Заказы', icon: '▤', match: (p) => p.startsWith('/orders'), caps: ['orders', 'orders.view'] },
+    { to: '/clients', label: 'Клиенты', icon: '☺', match: (p) => p.startsWith('/clients'), caps: ['clients', 'orders'] },
+    { to: '/purchase', label: 'Заказы поставщикам', icon: '⇪', match: (p) => p.startsWith('/purchase'), caps: ['purchase', 'purchase.view'] },
+    { to: '/jobs', label: 'Задания в цех', icon: '⚒', match: (p) => p.startsWith('/jobs'), caps: ['jobs', 'jobs.view'] },
+    { to: '/cutting', label: 'Раскрой и оптимизация', icon: '✂', match: (p) => p.startsWith('/cutting'), caps: ['cutting', 'cutting.view'] },
+    { to: '/calc', label: 'Быстрый расчёт', icon: '⊞', match: (p) => p.startsWith('/calc'), caps: ['calc'] },
   ] },
   { group: 'Настройки', items: [
-    { to: '/rules', label: 'Настройки конструктора', icon: '⚙', match: (p) => p.startsWith('/rules') },
-    { to: '/catalog', label: 'Материалы и цены', icon: '▦', match: (p) => p.startsWith('/catalog') },
-    { to: '/company', label: 'Компания и КП', icon: '✎', match: (p) => p.startsWith('/company') },
+    { to: '/rules', label: 'Настройки конструктора', icon: '⚙', match: (p) => p.startsWith('/rules'), caps: ['rules'] },
+    { to: '/catalog', label: 'Материалы и цены', icon: '▦', match: (p) => p.startsWith('/catalog'), caps: ['catalog'] },
+    { to: '/company', label: 'Компания и КП', icon: '✎', match: (p) => p.startsWith('/company'), caps: ['company'] },
+  ] },
+  { group: 'Администрирование', items: [
+    { to: '/users', label: 'Пользователи', icon: '👥', match: (p) => p.startsWith('/users'), caps: ['users'] },
+    { to: '/history', label: 'История изменений', icon: '🕘', match: (p) => p.startsWith('/history'), caps: ['catalog', 'rules', 'users'] },
+    { to: '/system', label: 'Обновления и копии', icon: '⛁', match: (p) => p.startsWith('/system'), caps: ['system'] },
   ] },
 ];
 
@@ -19,33 +27,58 @@ export default {
   name: 'App',
   template: `
     <div class="shell" :class="{ 'shell--bare': bare }">
-      <aside class="sidebar" :class="{ 'is-open': menuOpen }">
+      <aside v-if="!bare" class="sidebar" :class="{ 'is-open': menuOpen }">
         <router-link to="/" class="brand" @click="menuOpen = false">
           <span class="brand__mark">P</span>
           <span><b>Proplex</b> Windows<small>калькулятор окон</small></span>
         </router-link>
-        <nav v-for="g in NAV" :key="g.group" class="side-nav">
+        <nav v-for="g in nav" :key="g.group" class="side-nav">
           <div class="side-nav__title">{{ g.group }}</div>
           <router-link v-for="i in g.items" :key="i.to" :to="i.to" class="side-nav__link"
                        :class="{ 'is-active': i.match($route.path) }" @click="menuOpen = false">
             <span class="side-nav__icon">{{ i.icon }}</span>{{ i.label }}
           </router-link>
         </nav>
+        <!-- Кто вошёл -->
+        <div v-if="auth.user" class="side-user">
+          <div class="side-user__who"><span class="side-user__ava">{{ initials }}</span>
+            <span><b>{{ auth.user.name }}</b><small>{{ auth.user.role_label }}</small></span></div>
+          <div v-if="!auth.user.legacy" class="side-user__acts">
+            <button class="link-btn" @click="pwOpen = true">Пароль</button>
+            <button class="link-btn" @click="logout">Выйти</button>
+          </div>
+        </div>
       </aside>
       <div class="workspace">
-        <header class="topbar">
+        <header v-if="!bare" class="topbar">
           <button class="icon-btn burger" @click="menuOpen = !menuOpen" aria-label="Меню">☰</button>
           <h1 class="topbar__title">{{ $route.meta.title }}</h1>
           <!-- Сюда страницы выносят свою панель (конструктор — шаблоны изделий) -->
           <div id="topbar-slot" class="topbar__slot"></div>
         </header>
+        <!-- Пользователей нет: напоминание создать администратора -->
+        <div v-if="!bare && auth.setup && can('users')" class="setup-banner">
+          Программа открыта для всех по общему паролю. Создайте администратора — дальше каждый входит под своим логином, а права зависят от роли.
+          <router-link to="/login" class="btn btn--xs">Создать администратора</router-link>
+        </div>
         <main class="page">
           <router-view :key="viewKey" />
         </main>
       </div>
+
+      <!-- Смена своего пароля -->
+      <div v-if="pwOpen" class="modal-back" @click.self="pwOpen = false">
+        <form class="pw-modal" @submit.prevent="changePw">
+          <h3 class="card__title">Сменить пароль</h3>
+          <label class="login__field">Текущий пароль<input v-model="pw.current" type="password" autocomplete="current-password" required></label>
+          <label class="login__field">Новый пароль<input v-model="pw.next" type="password" autocomplete="new-password" placeholder="не короче 8 символов" required></label>
+          <p v-if="pw.msg" class="alert" :class="pw.ok ? 'alert--ok' : 'alert--error'">{{ pw.msg }}</p>
+          <div class="btn-row"><button class="btn btn--sm">Сохранить</button><button type="button" class="btn btn--ghost btn--sm" @click="pwOpen = false">Закрыть</button></div>
+        </form>
+      </div>
     </div>
   `,
-  data: () => ({ NAV, menuOpen: false }),
+  data: () => ({ auth, menuOpen: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false } }),
   computed: {
     bare() {
       return this.$route.meta.bare === true;
@@ -53,6 +86,29 @@ export default {
     // Конструктор не перемонтируется при сохранении (new → /:id), остальные страницы — по адресу.
     viewKey() {
       return this.$route.meta.ctor ? 'ctor' : this.$route.path;
+    },
+    /** Меню — только разделы, на которые есть права. */
+    nav() {
+      return NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.caps || can(...i.caps)) })).filter((g) => g.items.length);
+    },
+    initials() {
+      return String(this.auth.user?.name || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+    },
+  },
+  methods: {
+    can,
+    async logout() {
+      await api.logout().catch(() => {});
+      await loadMe().catch(() => {});
+      this.$router.push('/login');
+    },
+    async changePw() {
+      try {
+        await api.changePassword(this.pw.current, this.pw.next);
+        Object.assign(this.pw, { current: '', next: '', msg: 'Пароль изменён', ok: true });
+      } catch (e) {
+        Object.assign(this.pw, { msg: e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message, ok: false });
+      }
     },
   },
 };

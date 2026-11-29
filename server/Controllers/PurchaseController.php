@@ -61,7 +61,7 @@ final class PurchaseController
         $in = implode(',', $orderIds);
         $orders = $pdo->query('SELECT id, number FROM ' . Database::table('orders') . " WHERE id IN ($in) ORDER BY id")->fetchAll(\PDO::FETCH_KEY_PAIR);
         if (!$orders) throw new HttpException('Заказы не найдены', 404);
-        $items = $pdo->query('SELECT id, order_id, position, name, quantity, construction FROM ' . Database::table('calculations')
+        $items = $pdo->query('SELECT id, order_id, position, name, quantity, construction, frozen FROM ' . Database::table('calculations')
             . " WHERE order_id IN ($in) ORDER BY order_id, position, id")->fetchAll();
 
         $catalog = new Catalog();
@@ -88,7 +88,7 @@ final class PurchaseController
             $mark = $orders[$it['order_id']] . '/' . ($it['position'] ?: $it['id']);
             $qty = max(1, (int)$it['quantity']);
             try {
-                $res = (new Engine($catalog))->calculate(json_decode($it['construction'], true));
+                $res = \App\Orders::result($it, $catalog);
             } catch (\Throwable $e) {
                 $errors[] = "Позиция $mark «{$it['name']}»: " . $e->getMessage();
                 continue;

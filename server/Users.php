@@ -1,0 +1,77 @@
+<?php
+declare(strict_types=1);
+
+namespace App;
+
+/** Пользователи: список, создание, правка, пароль. Администратор нужен всегда хотя бы один. */
+final class Users
+{
+    public static function list(): array
+    {
+        return Database::pdo()->query('SELECT id, login, name, role, phone, active, last_login_at, created_at FROM ' . Database::table('users') . ' ORDER BY active DESC, name')->fetchAll();
+    }
+
+    private static function check(array $in, bool $create, ?int $id = null): array
+    {
+        $out = [];
+        $err = [];
+        if ($create || array_key_exists('login', $in)) {
+            $l = trim((string)($in['login'] ?? ''));
+            if (!preg_match('/^[\w.@-]{3,60}$/u', $l)) $err['login'] = 'Логин: 3–60 символов, буквы, цифры, точка, @, -';
+            else {
+                $q = Database::pdo()->prepare('SELECT id FROM ' . Database::table('users') . ' WHERE login = ? AND id <> ?');
+                $q->execute([$l, $id ?? 0]);
+                if ($q->fetchColumn()) $err['login'] = 'Такой логин уже есть';
+            }
+            $out['login'] = $l;
+        }
+        if ($create || array_key_exists('name', $in)) {
+            $n = trim((string)($in['name'] ?? ''));
+            if ($n === '') $err['name'] = 'Укажите имя';
+            $out['name'] = mb_substr($n, 0, 120);
+        }
+        if ($create || array_key_exists('role', $in)) {
+            $r = (string)($in['role'] ?? 'manager');
+            if (!isset(Auth::ROLES[$r])) $err['role'] = 'Неизвестная роль';
+            $out['role'] = $r;
+        }
+        if (array_key_exists('phone', $in)) $out['phone'] = trim((string)$in['phone']) ?: null;
+        if (array_key_exists('active', $in)) $out['active'] = $in['active'] ? 1 : 0;
+        if ($create || (isset($in['password']) && $in['password'] !== '')) {
+            $p = (string)($in['password'] ?? '');
+            if (mb_strlen($p) < 8) $err['password'] = 'Пароль не короче 8 символов';
+            else $out['password_hash'] = password_hash($p, PASSWORD_DEFAULT);
+        }
+        if ($err) throw new HttpException('Проверьте поля', 422, $err);
+        return $out;
+    }
+
+    public static function create(array $in): int
+    {
+        $d = self::check($in, true);
+        $cols = array_keys($d);
+        Database::pdo()->prepare('INSERT INTO ' . Database::table('users') . ' (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
+        $id = (int)Database::pdo()->lastInsertId();
+        Audit::log('users', $id, 'create', 'Пользователь ' . $d['name'] . ' (' . (Auth::ROLES[$d['role']][0] ?? $d['role']) . ')');
+        return $id;
+    }
+
+    public static function update(int $id, array $in): void
+    {
+        $d = self::check($in, false, $id);
+        if (!$d) return;
+        // Не оставить программу без администратора
+        $cur = Database::pdo()->prepare('SELECT role, active, name FROM ' . Database::table('users') . ' WHERE id = ?');
+        $cur->execute([$id]);
+        $was = $cur->fetch() ?: throw new HttpException('Пользователь не найден', 404);
+        $losesAdmin = $was['role'] === 'admin' && (($d['role'] ?? 'admin') !== 'admin' || (isset($d['active']) && !$d['active']));
+        if ($losesAdmin) {
+            $n = (int)Database::pdo()->query('SELECT COUNT(*) FROM ' . Database::table('users') . " WHERE role = 'admin' AND active = 1 AND id <> $id")->fetchColumn();
+            if ($n === 0) throw new HttpException('Это единственный администратор — сначала назначьте другого', 409);
+        }
+        $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
+        Database::pdo()->prepare('UPDATE ' . Database::table('users') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
+        $what = array_keys(array_diff_key($d, ['password_hash' => 1]));
+        Audit::log('users', $id, 'update', 'Пользователь ' . $was['name'] . ': ' . implode(', ', $what) . (isset($d['password_hash']) ? (count($what) ? ', ' : '') . 'пароль' : ''));
+    }
+}

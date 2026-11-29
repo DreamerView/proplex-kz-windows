@@ -45,7 +45,7 @@ export default {
               <td class="c">{{ o.items_qty }}</td>
               <td class="c"><b>{{ money(o.total) }}</b></td>
               <td class="c">{{ money(o.paid) }}</td>
-              <td class="c" :class="{ 'text-danger': o.debt > 0 && o.status !== 'lost' }">{{ money(o.debt) }}</td>
+              <td class="c" :class="{ 'text-danger': o.debt > 0 && DEBT_FROM.includes(o.status) }">{{ DEBT_FROM.includes(o.status) ? money(o.debt) : '—' }}</td>
             </tr>
           </tbody>
         </table>
@@ -92,6 +92,8 @@ export default {
       }
     }
 
-    return { orders, statuses, counts, total, q, status, loading, error, creating, createOrder, money, date, shortNo, tone: STATUS_TONE };
+    // Долг — с договора и дальше; у заявок и КП клиент ещё ничего не должен
+    const DEBT_FROM = ['contract', 'prepaid', 'production', 'ready', 'installing', 'done'];
+    return { DEBT_FROM, orders, statuses, counts, total, q, status, loading, error, creating, createOrder, money, date, shortNo, tone: STATUS_TONE };
   },
 };

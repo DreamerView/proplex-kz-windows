@@ -1,0 +1,234 @@
+<?php
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * Вход и права.
+ * Пока в базе нет пользователей — прежний режим: общий пароль APP_PASSWORD (HTTP Basic, если задан), полный доступ,
+ * и в программе предлагается создать администратора. После этого — вход по логину и паролю (сессия), у каждого роль.
+ * Права (caps) — по роли; «*» — всё. Записывающие запросы требуют заголовок X-Requested-With: pw (защита от CSRF).
+ */
+final class Auth
+{
+    /** Роли: название, что умеет. */
+    public const ROLES = [
+        'admin' => ['Администратор', ['*']],
+        'manager' => ['Менеджер', ['orders', 'orders.all', 'orders.delete', 'clients', 'calc', 'payments', 'docs', 'jobs.view', 'purchase.view', 'cutting.view']],
+        'technologist' => ['Технолог', ['orders', 'orders.all', 'clients', 'calc', 'cost', 'catalog', 'rules', 'jobs', 'jobs.view', 'jobs.progress', 'cutting', 'cutting.view', 'purchase', 'purchase.view']],
+        'shop' => ['Цех', ['jobs.view', 'jobs.progress', 'cutting.view']],
+        'accountant' => ['Бухгалтер', ['orders', 'orders.all', 'clients', 'payments', 'docs', 'cost', 'purchase', 'purchase.view', 'reports']],
+        'measurer' => ['Замерщик', ['orders', 'clients', 'calc']],
+        'installer' => ['Монтажник', ['orders.view', 'orders.all', 'jobs.view']],
+    ];
+    /** Что значит каждое право — для страницы «Пользователи». */
+    public const CAPS = [
+        'orders' => 'заказы: смотреть и вести', 'orders.view' => 'заказы: только смотреть', 'orders.all' => 'видит все заказы, а не только свои',
+        'orders.delete' => 'удалять заказы', 'clients' => 'клиенты', 'calc' => 'расчёт изделий', 'cost' => 'видит себестоимость и прибыль',
+        'payments' => 'оплаты', 'docs' => 'договоры и счета', 'catalog' => 'материалы, цены, фурнитура', 'rules' => 'настройки конструктора',
+        'jobs' => 'задания в цех: создавать', 'jobs.view' => 'задания в цех: смотреть', 'jobs.progress' => 'отмечать этапы в цехе',
+        'cutting' => 'раскрой', 'cutting.view' => 'раскрой: смотреть', 'purchase' => 'заказы поставщикам', 'purchase.view' => 'заказы поставщикам: смотреть',
+        'reports' => 'отчёты', 'company' => 'компания, документы, шаблоны', 'users' => 'пользователи', 'system' => 'обновления и резервные копии',
+    ];
+    private static ?array $user = null;
+    private static ?bool $hasUsers = null;
+
+    public static function hasUsers(): bool
+    {
+        return self::$hasUsers ??= (bool)Database::pdo()->query('SELECT COUNT(*) FROM ' . Database::table('users') . ' WHERE active = 1')->fetchColumn();
+    }
+
+    private static function session(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) return;
+        $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+        session_name('pwsid');
+        session_set_cookie_params(['lifetime' => 60 * 60 * 24 * 14, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+        @session_start();
+    }
+
+    /** Проверка доступа к API. Открыты: /health и /auth/*. */
+    public static function check(Request $r): void
+    {
+        if ($r->path === '/health') return;
+        if (str_starts_with($r->path, '/auth/') && self::hasUsers()) { self::session(); self::load(); return; }
+        if (!self::hasUsers()) {
+            self::legacy();
+            self::$user = ['id' => null, 'login' => 'admin', 'name' => 'Администратор', 'role' => 'admin', 'legacy' => true];
+            return;
+        }
+        self::session();
+        self::load();
+        if (!self::$user) throw new HttpException('Войдите в программу', 401);
+        if ($r->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') {
+            throw new HttpException('Запрос отклонён: обновите страницу', 403);
+        }
+    }
+
+    private static function load(): void
+    {
+        $id = (int)($_SESSION['uid'] ?? 0);
+        if (!$id) return;
+        $q = Database::pdo()->prepare('SELECT id, login, name, role, phone FROM ' . Database::table('users') . ' WHERE id = ? AND active = 1');
+        $q->execute([$id]);
+        self::$user = $q->fetch() ?: null;
+        // Сессию держим открытой только на время проверки — параллельные запросы не ждут друг друга
+        if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    }
+
+    /** Прежний режим (пользователей нет): общий пароль APP_PASSWORD по HTTP Basic, если задан. */
+    private static function legacy(): void
+    {
+        $password = (string)Env::get('APP_PASSWORD', '');
+        if ($password === '') return;
+        $user = $_SERVER['PHP_AUTH_USER'] ?? null;
+        $pass = $_SERVER['PHP_AUTH_PW'] ?? null;
+        $header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+        if ($user === null && str_starts_with($header, 'Basic ')) {
+            [$user, $pass] = array_pad(explode(':', (string)base64_decode(substr($header, 6)), 2), 2, '');
+        }
+        if (!hash_equals((string)Env::get('APP_USER', 'admin'), (string)$user) || !hash_equals($password, (string)$pass)) {
+            header('WWW-Authenticate: Basic realm="Proplex Windows", charset="UTF-8"');
+            throw new HttpException('Требуется авторизация', 401);
+        }
+    }
+
+    public static function user(): ?array
+    {
+        return self::$user;
+    }
+
+    public static function id(): ?int
+    {
+        return isset(self::$user['id']) ? (int)self::$user['id'] : null;
+    }
+
+    public static function caps(?string $role = null): array
+    {
+        $role ??= self::$user['role'] ?? '';
+        return self::ROLES[$role][1] ?? [];
+    }
+
+    /** Есть ли хотя бы одно из прав. */
+    public static function can(string ...$caps): bool
+    {
+        $mine = self::caps();
+        if (in_array('*', $mine, true)) return true;
+        foreach ($caps as $c) if (in_array($c, $mine, true)) return true;
+        return false;
+    }
+
+    public static function need(string ...$caps): void
+    {
+        if (!self::can(...$caps)) {
+            $names = array_map(fn($c) => self::CAPS[$c] ?? $c, $caps);
+            throw new HttpException('Нет прав: ' . implode(' или ', $names) . '. Обратитесь к администратору', 403);
+        }
+    }
+
+    /** Видит ли пользователь все заказы (иначе — только свои). */
+    public static function allOrders(): bool
+    {
+        if (!self::can('orders.all')) return false;
+        if ((self::$user['role'] ?? '') === 'manager') {
+            $v = Database::pdo()->query('SELECT value FROM ' . Database::table('settings') . " WHERE skey = 'managers_own_only'")->fetchColumn();
+            if ((string)$v === '1') return false;
+        }
+        return true;
+    }
+
+    public static function me(): array
+    {
+        $u = self::$user;
+        return [
+            'user' => $u ? ['id' => $u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'role_label' => self::ROLES[$u['role']][0] ?? $u['role'],
+                'legacy' => !empty($u['legacy'])] : null,
+            'caps' => $u ? self::caps($u['role']) : [],
+            'setup' => !self::hasUsers(),
+            'roles' => array_map(fn($r, $k) => ['v' => $k, 't' => $r[0], 'caps' => $r[1]], self::ROLES, array_keys(self::ROLES)),
+            'cap_names' => self::CAPS,
+        ];
+    }
+
+    public static function login(string $login, string $password): array
+    {
+        $pdo = Database::pdo();
+        $q = $pdo->prepare('SELECT * FROM ' . Database::table('users') . ' WHERE login = ? AND active = 1');
+        $q->execute([trim($login)]);
+        $u = $q->fetch();
+        if ($u && $u['locked_until'] && strtotime($u['locked_until']) > time()) {
+            throw new HttpException('Слишком много неудачных попыток — подождите 5 минут', 429);
+        }
+        if (!$u || !password_verify($password, $u['password_hash'])) {
+            usleep(400000);
+            if ($u) {
+                $f = (int)$u['failed'] + 1;
+                $pdo->prepare('UPDATE ' . Database::table('users') . ' SET failed = ?, locked_until = ? WHERE id = ?')
+                    ->execute([$f >= 5 ? 0 : $f, $f >= 5 ? date('Y-m-d H:i:s', time() + 300) : null, $u['id']]);
+            }
+            throw new HttpException('Неверный логин или пароль', 401);
+        }
+        $pdo->prepare('UPDATE ' . Database::table('users') . ' SET failed = 0, locked_until = NULL, last_login_at = NOW() WHERE id = ?')->execute([$u['id']]);
+        if (password_needs_rehash($u['password_hash'], PASSWORD_DEFAULT)) {
+            $pdo->prepare('UPDATE ' . Database::table('users') . ' SET password_hash = ? WHERE id = ?')->execute([password_hash($password, PASSWORD_DEFAULT), $u['id']]);
+        }
+        self::session();
+        session_regenerate_id(true);
+        $_SESSION['uid'] = (int)$u['id'];
+        session_write_close();
+        self::$user = ['id' => (int)$u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'phone' => $u['phone']];
+        Audit::log('users', (int)$u['id'], 'login', 'Вход в программу');
+        return self::me();
+    }
+
+    public static function logout(): void
+    {
+        self::session();
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $p = session_get_cookie_params();
+            setcookie(session_name(), '', ['expires' => time() - 3600, 'path' => $p['path'], 'secure' => $p['secure'], 'httponly' => true, 'samesite' => 'Lax']);
+        }
+        @session_destroy();
+        self::$user = null;
+    }
+
+    /** Первый администратор (только пока пользователей нет; если задан APP_PASSWORD — его нужно ввести). */
+    public static function setup(array $in): array
+    {
+        if (self::hasUsers()) throw new HttpException('Администратор уже создан — войдите', 409);
+        $app = (string)Env::get('APP_PASSWORD', '');
+        if ($app !== '' && !hash_equals($app, (string)($in['app_password'] ?? ''))) throw new HttpException('Неверный пароль программы (APP_PASSWORD из .env)', 403);
+        $id = Users::create(['login' => $in['login'] ?? '', 'name' => $in['name'] ?? '', 'role' => 'admin', 'password' => $in['password'] ?? '']);
+        self::$hasUsers = true;
+        return self::login((string)$in['login'], (string)$in['password']);
+    }
+
+    /** Закупочные цены справочников — только с правом «cost»: обнулить поля цен во всех строках (рекурсивно). */
+    public const PRICE_KEYS = ['price', 'price_m2', 'price_pcs', 'price_per_m', 'lam_price', 'price_add', 'price_src', 'labor', 'price_turn', 'price_tilt_turn', 'price_tilt',
+        'price_handle', 'price_mid_lock', 'price_lock', 'price_cylinder', 'price_hinge', 'price_closer'];
+
+    public static function hidePrices(array $d): array
+    {
+        if (self::can('cost')) return $d;
+        foreach ($d as $k => $v) {
+            if (is_array($v)) $d[$k] = self::hidePrices($v);
+            elseif (is_string($k) && in_array($k, self::PRICE_KEYS, true)) $d[$k] = null;
+        }
+        return $d;
+    }
+
+    /** Себестоимость и прибыль — только с правом «cost»: обнулить в ответе. */
+    public static function hideCost(array $d): array
+    {
+        if (self::can('cost')) return $d;
+        $strip = function (array $a, array $keys) { foreach ($keys as $k) if (array_key_exists($k, $a)) $a[$k] = null; return $a; };
+        if (isset($d['totals']) && is_array($d['totals'])) {
+            $d['totals'] = $strip($d['totals'], ['materials', 'labor', 'cost', 'cost_m2', 'cost_total', 'markup_pct']);
+            foreach ($d['totals']['breakdown'] ?? [] as $k => $b) $d['totals']['breakdown'][$k] = $strip($b, ['cost', 'cost_total']);
+        }
+        if (isset($d['bom']) && is_array($d['bom'])) $d['bom'] = array_map(fn($b) => $strip($b, ['price', 'cost']), $d['bom']);
+        $d = $strip($d, ['items_cost', 'margin', 'profit', 'total_cost', 'costs_own', 'own_fix', 'own_pct']);
+        return $d;
+    }
+}

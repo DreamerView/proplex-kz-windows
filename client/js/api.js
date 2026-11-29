@@ -8,12 +8,13 @@ export class ApiError extends Error {
 }
 
 async function request(method, path, body) {
-  const res = await fetch(`/api${path}`, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  // X-Requested-With — защита от подделки запросов с чужих сайтов (сервер требует его у записывающих запросов)
+  const headers = { 'X-Requested-With': 'pw' };
+  if (body) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`/api${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   const data = await res.json().catch(() => ({}));
+  // Сессия закончилась / не вошли — на экран входа (кроме самих запросов входа)
+  if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new CustomEvent('pw:unauthorized'));
   if (!res.ok) throw new ApiError(data.error || `Ошибка ${res.status}`, res.status, data.errors);
   return data;
 }
@@ -24,6 +25,21 @@ const qs = (params) => {
 };
 
 export const api = {
+  me: () => request('GET', '/auth/me'),
+  login: (login, password) => request('POST', '/auth/login', { login, password }),
+  logout: () => request('POST', '/auth/logout', {}),
+  setup: (data) => request('POST', '/auth/setup', data),
+  changePassword: (current, password) => request('POST', '/auth/password', { current, password }),
+  team: () => request('GET', '/team'),
+  users: () => request('GET', '/users'),
+  createUser: (data) => request('POST', '/users', data),
+  updateUser: (id, data) => request('PUT', `/users/${id}`, data),
+  audit: (params) => request('GET', `/audit${qs(params)}`),
+  undo: (id) => request('POST', `/audit/${id}/undo`, {}),
+  system: () => request('GET', '/system'),
+  migrate: () => request('POST', '/system/migrate', {}),
+  backup: () => request('POST', '/system/backup', {}),
+  refreshSpec: (orderId) => request('PUT', `/orders/${orderId}`, { refresh_spec: true }),
   catalog: () => request('GET', '/catalog'),
   calc: (construction) => request('POST', '/calc', construction),
 

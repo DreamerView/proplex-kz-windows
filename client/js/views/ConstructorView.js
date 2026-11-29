@@ -1,4 +1,5 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { can } from '../auth.js';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, num, STATUS_TONE } from '../format.js';
@@ -522,7 +523,7 @@ export default {
           <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="tab = 'bom'"
                   :title="result.no_price.join('; ')">⚠ Не проставлены цены: {{ result.no_price.length }} поз. — цена занижена. Показать</button>
           <div class="price-card__sub">
-            <span>себест. <b>{{ money(t.cost) }}</b></span><span>наценка {{ num(t.markup_pct) }}%</span><span>{{ money(t.price_m2) }}/м²</span>
+            <template v-if="canCost"><span>себест. <b>{{ money(t.cost) }}</b></span><span>наценка {{ num(t.markup_pct) }}%</span></template><span>{{ money(t.price_m2) }}/м²</span>
             <span v-if="catalog.settings.show_weight" title="Масса изделия: профиль, армирование, стекло, фурнитура">≈ {{ num(t.weight_kg, 1) }} кг</span>
             <span v-if="t.ro && catalog.settings.show_thermal" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
           </div>
@@ -530,15 +531,15 @@ export default {
           <details class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
             <summary>Разбивка цены</summary>
             <div class="pb" v-if="t.breakdown">
-              <div v-for="(label, key) in SECTIONS" :key="key" class="pb__row" v-show="t.breakdown[key]?.cost > 0" :title="label">
+              <div v-for="(label, key) in SECTIONS" :key="key" class="pb__row" v-show="t.breakdown[key]?.cost > 0 || t.breakdown[key]?.price > 0" :title="label">
                 <div class="pb__top"><span class="pb__name"><i class="pb__dot" :class="'pb__dot--' + key"></i>{{ SECTION_SHORT[key] }}</span><b>{{ money(t.breakdown[key].price) }}</b></div>
                 <div class="pb__bar"><i :class="'pb__fill--' + key" :style="{ width: share(key) + '%' }"></i></div>
-                <div class="pb__sub">себест. {{ money(t.breakdown[key].cost) }}<span>{{ num(share(key), 0) }}%</span></div>
+                <div class="pb__sub"><template v-if="canCost">себест. {{ money(t.breakdown[key].cost) }}</template><span>{{ num(share(key), 0) }}%</span></div>
               </div>
               <div class="pb__foot">
                 <div><span>Материалы</span><b>{{ money(t.materials) }}</b></div>
                 <div><span>Работа</span><b>{{ money(t.labor) }}</b></div>
-                <small>по себестоимости · наценка {{ num(t.markup_pct) }}% → цена {{ money(t.price) }}</small>
+                <small v-if="canCost">по себестоимости · наценка {{ num(t.markup_pct) }}% → цена {{ money(t.price) }}</small>
               </div>
             </div>
           </details>
@@ -810,7 +811,7 @@ export default {
               <tr v-for="(b, i) in result.bom.filter((x) => x.rules?.length)" :key="i">
                 <td><b>{{ b.name }}</b><br><small class="muted">{{ b.group }}</small></td>
                 <td><small>{{ b.rules.join(' · ') }}</small></td>
-                <td class="r">{{ num(b.qty, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }} {{ b.unit }}</td><td class="r">{{ money(b.cost) }}</td>
+                <td class="r">{{ num(b.qty, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }} {{ b.unit }}</td><td class="r">{{ canCost ? money(b.cost) : '—' }}</td>
               </tr>
             </tbody>
           </table>
@@ -825,7 +826,8 @@ export default {
                 <td class="muted">{{ b.group }}</td><td>{{ b.sku }}</td><td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-tag" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Открыть правило «' + rn + '» в новой вкладке — посмотреть и поправить'">по правилу ↗</a></td>
                 <td class="r">{{ num(b.net, 3) }}</td><td class="r">{{ num(b.qty, 3) }}</td><td>{{ b.unit }}</td>
                 <td class="r pe-cell">
-                  <button type="button" class="pe-btn" :class="{ 'is-over': b.over }" title="Изменить цену" @click="openPrice(b)">
+                  <span v-if="!canCost" class="muted">—</span>
+                  <button v-else type="button" class="pe-btn" :class="{ 'is-over': b.over }" title="Изменить цену" @click="openPrice(b)">
                     <span v-if="b.no_price" class="noprice-tag">нет цены</span><template v-else>{{ money(b.price) }}</template> <i>✎</i></button>
                   <div v-if="priceEdit && priceEdit.key === b.key" class="pe-pop" @click.stop>
                     <div class="pe-pop__title">{{ b.name }}</div>
@@ -836,17 +838,17 @@ export default {
                     <p v-if="b.over" class="muted small">В справочнике: {{ money(b.base_price) }}</p>
                     <div class="pe-pop__btns">
                       <button type="button" class="btn btn--sm" @click="savePrice('item')" title="Цена меняется только в этом расчёте, справочник не трогаем">Только для этого изделия</button>
-                      <button type="button" class="btn btn--ghost btn--sm" :disabled="!priceTarget(b)" @click="savePrice('catalog')"
+                      <button type="button" class="btn btn--ghost btn--sm" :disabled="!priceTarget(b) || !canCatalog" @click="savePrice('catalog')"
                               :title="priceTarget(b) ? 'Новая цена в «Материалы и цены» — для всех будущих расчётов' : 'Эта строка считается из настроек или набора фурнитуры — постоянную цену меняйте там'">Заменить в справочнике</button>
                       <button v-if="b.over" type="button" class="btn btn--ghost btn--sm" @click="savePrice('reset')">Вернуть из справочника</button>
                       <button type="button" class="btn btn--ghost btn--sm" @click="priceEdit = null">Отмена</button>
                     </div>
                     <p v-if="priceEdit.msg" class="alert alert--error">{{ priceEdit.msg }}</p>
                   </div>
-                </td><td class="r"><b>{{ money(b.cost) }}</b></td>
+                </td><td class="r"><b>{{ canCost ? money(b.cost) : '—' }}</b></td>
               </tr>
             </tbody>
-            <tfoot><tr><td colspan="7">Себестоимость</td><td class="r"><b>{{ money(t.cost) }}</b></td></tr></tfoot>
+            <tfoot v-if="canCost"><tr><td colspan="7">Себестоимость</td><td class="r"><b>{{ money(t.cost) }}</b></td></tr></tfoot>
           </table>
         </div>
         <div v-if="tab === 'cuts'">
@@ -2413,6 +2415,7 @@ export default {
     });
 
     return {
+      canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       draftRestored, dropDraft, onShapeDrag, fullView, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,

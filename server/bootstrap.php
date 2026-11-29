@@ -7,6 +7,12 @@ require __DIR__ . '/Env.php';
 require __DIR__ . '/Database.php';
 require __DIR__ . '/Http.php';
 require __DIR__ . '/Xlsx.php';
+require __DIR__ . '/Auth.php';
+require __DIR__ . '/Audit.php';
+require __DIR__ . '/Users.php';
+require __DIR__ . '/Backup.php';
+require __DIR__ . '/Migrator.php';
+require __DIR__ . '/Orders.php';
 foreach (['Calc', 'Controllers'] as $dir) {
     foreach (glob(__DIR__ . "/$dir/*.php") ?: [] as $file) {
         require $file;

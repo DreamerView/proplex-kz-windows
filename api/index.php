@@ -13,6 +13,9 @@ use App\Controllers\ObjectController;
 use App\Controllers\PriceController;
 use App\Controllers\ProductionController;
 use App\Controllers\PurchaseController;
+use App\Controllers\SystemController;
+use App\Backup;
+use App\Migrator;
 use App\Env;
 use App\HttpException;
 use App\Request;
@@ -40,71 +43,71 @@ $router->add('GET', '/health', fn() => HealthController::show());
 
 // Конструктор и расчёт
 $router->add('GET', '/catalog', fn() => CalcController::catalog());
-$router->add('POST', '/calc', CalcController::calculate(...));
-$router->add('GET', '/systems/{id}/check', CalcController::systemCheck(...));
+$router->add('POST', '/calc', CalcController::calculate(...), 'calc');
+$router->add('GET', '/systems/{id}/check', CalcController::systemCheck(...), 'rules|calc');
 
 // Позиции (изделия): в заказе или отдельные расчёты
-$router->add('GET', '/calculations', CalcController::index(...));
-$router->add('POST', '/calculations', CalcController::store(...));
-$router->add('GET', '/calculations/{id}', CalcController::show(...));
-$router->add('PUT', '/calculations/{id}', CalcController::update(...));
-$router->add('DELETE', '/calculations/{id}', CalcController::destroy(...));
-$router->add('POST', '/calculations/{id}/duplicate', CalcController::duplicate(...));
+$router->add('GET', '/calculations', CalcController::index(...), 'orders|orders.view|calc');
+$router->add('POST', '/calculations', CalcController::store(...), 'calc');
+$router->add('GET', '/calculations/{id}', CalcController::show(...), 'orders|orders.view|calc');
+$router->add('PUT', '/calculations/{id}', CalcController::update(...), 'calc');
+$router->add('DELETE', '/calculations/{id}', CalcController::destroy(...), 'calc');
+$router->add('POST', '/calculations/{id}/duplicate', CalcController::duplicate(...), 'calc');
 
 // Клиенты
-$router->add('GET', '/clients', CrmController::clients(...));
-$router->add('POST', '/clients', CrmController::storeClient(...));
-$router->add('GET', '/clients/{id}', CrmController::client(...));
-$router->add('PUT', '/clients/{id}', CrmController::updateClient(...));
-$router->add('DELETE', '/clients/{id}', CrmController::destroyClient(...));
+$router->add('GET', '/clients', CrmController::clients(...), 'clients|orders|orders.view');
+$router->add('POST', '/clients', CrmController::storeClient(...), 'clients');
+$router->add('GET', '/clients/{id}', CrmController::client(...), 'clients|orders|orders.view');
+$router->add('PUT', '/clients/{id}', CrmController::updateClient(...), 'clients');
+$router->add('DELETE', '/clients/{id}', CrmController::destroyClient(...), 'clients');
 
 // Заказы, оплаты, КП
-$router->add('GET', '/orders', CrmController::orders(...));
-$router->add('POST', '/orders', CrmController::storeOrder(...));
-$router->add('GET', '/orders/{id}', CrmController::order(...));
-$router->add('PUT', '/orders/{id}', CrmController::updateOrder(...));
-$router->add('DELETE', '/orders/{id}', CrmController::destroyOrder(...));
-$router->add('POST', '/orders/{id}/payments', CrmController::storePayment(...));
-$router->add('DELETE', '/payments/{id}', CrmController::destroyPayment(...));
+$router->add('GET', '/orders', CrmController::orders(...), 'orders|orders.view');
+$router->add('POST', '/orders', CrmController::storeOrder(...), 'orders');
+$router->add('GET', '/orders/{id}', CrmController::order(...), 'orders|orders.view');
+$router->add('PUT', '/orders/{id}', CrmController::updateOrder(...), 'orders');
+$router->add('DELETE', '/orders/{id}', CrmController::destroyOrder(...), 'orders.delete');
+$router->add('POST', '/orders/{id}/payments', CrmController::storePayment(...), 'payments');
+$router->add('DELETE', '/payments/{id}', CrmController::destroyPayment(...), 'payments');
 // Доп. расходы заказа и ход объекта
-$router->add('POST', '/orders/{id}/costs', ObjectController::storeCost(...));
-$router->add('PUT', '/order-costs/{id}', ObjectController::updateCost(...));
-$router->add('DELETE', '/order-costs/{id}', ObjectController::destroyCost(...));
-$router->add('POST', '/orders/{id}/events', ObjectController::storeEvent(...));
-$router->add('DELETE', '/order-events/{id}', ObjectController::destroyEvent(...));
-$router->add('GET', '/orders/{id}/kp', CrmController::kp(...));
+$router->add('POST', '/orders/{id}/costs', ObjectController::storeCost(...), 'orders');
+$router->add('PUT', '/order-costs/{id}', ObjectController::updateCost(...), 'orders');
+$router->add('DELETE', '/order-costs/{id}', ObjectController::destroyCost(...), 'orders');
+$router->add('POST', '/orders/{id}/events', ObjectController::storeEvent(...), 'orders');
+$router->add('DELETE', '/order-events/{id}', ObjectController::destroyEvent(...), 'orders');
+$router->add('GET', '/orders/{id}/kp', CrmController::kp(...), 'orders|orders.view');
 
 // Состав фурнитуры: шаблон Excel для поставщика и загрузка
-$router->add('GET', '/hardware/{id}/template', HardwareController::template(...));
-$router->add('POST', '/hardware/{id}/import', HardwareController::import(...));
-$router->add('POST', '/hardware/{id}/preview', HardwareController::preview(...));
+$router->add('GET', '/hardware/{id}/template', HardwareController::template(...), 'catalog');
+$router->add('POST', '/hardware/{id}/import', HardwareController::import(...), 'catalog');
+$router->add('POST', '/hardware/{id}/preview', HardwareController::preview(...), 'catalog');
 
 // Прайс номенклатуры: выгрузить / загрузить Excel; назначить поставщика отмеченным
-$router->add('GET', '/prices/export', PriceController::export(...));
-$router->add('POST', '/prices/import', PriceController::import(...));
-$router->add('POST', '/articles/supplier', PriceController::assignSupplier(...));
+$router->add('GET', '/prices/export', PriceController::export(...), 'catalog');
+$router->add('POST', '/prices/import', PriceController::import(...), 'catalog');
+$router->add('POST', '/articles/supplier', PriceController::assignSupplier(...), 'catalog|purchase');
 
 // Документы заказа: договор, счёт на оплату
-$router->add('GET', '/orders/{id}/documents', DocumentController::index(...));
-$router->add('POST', '/orders/{id}/documents', DocumentController::store(...));
-$router->add('GET', '/documents/{id}', DocumentController::show(...));
-$router->add('DELETE', '/documents/{id}', DocumentController::destroy(...));
+$router->add('GET', '/orders/{id}/documents', DocumentController::index(...), 'orders|orders.view|docs');
+$router->add('POST', '/orders/{id}/documents', DocumentController::store(...), 'docs');
+$router->add('GET', '/documents/{id}', DocumentController::show(...), 'orders|orders.view|docs');
+$router->add('DELETE', '/documents/{id}', DocumentController::destroy(...), 'docs');
 
 // Заказы поставщикам: ?orders=1,2[&format=csv&part=materials|glass&supplier=ID]
-$router->add('GET', '/purchase', PurchaseController::show(...));
-$router->add('GET', '/purchase/candidates', fn() => PurchaseController::candidates());
+$router->add('GET', '/purchase', PurchaseController::show(...), 'purchase|purchase.view');
+$router->add('GET', '/purchase/candidates', fn() => PurchaseController::candidates(), 'purchase|purchase.view');
 
 // Раскрой и оптимизация по заказам: ?orders=1,2[&kerf=&trim=&remnant_min=&whip=&format=csv]
-$router->add('GET', '/cutting', CuttingController::show(...));
+$router->add('GET', '/cutting', CuttingController::show(...), 'cutting|cutting.view');
 
 // Задания в цех: этапы, доска выполнения, документы для участков
-$router->add('GET', '/jobs', fn() => ProductionController::index());
-$router->add('POST', '/jobs', ProductionController::store(...));
-$router->add('GET', '/jobs/{id}', ProductionController::show(...));
-$router->add('PUT', '/jobs/{id}', ProductionController::update(...));
-$router->add('DELETE', '/jobs/{id}', ProductionController::destroy(...));
-$router->add('POST', '/jobs/{id}/progress', ProductionController::progress(...));
-$router->add('GET', '/jobs/{id}/sheets', ProductionController::sheets(...));
+$router->add('GET', '/jobs', fn() => ProductionController::index(), 'jobs|jobs.view');
+$router->add('POST', '/jobs', ProductionController::store(...), 'jobs');
+$router->add('GET', '/jobs/{id}', ProductionController::show(...), 'jobs|jobs.view');
+$router->add('PUT', '/jobs/{id}', ProductionController::update(...), 'jobs');
+$router->add('DELETE', '/jobs/{id}', ProductionController::destroy(...), 'jobs');
+$router->add('POST', '/jobs/{id}/progress', ProductionController::progress(...), 'jobs|jobs.progress');
+$router->add('GET', '/jobs/{id}/sheets', ProductionController::sheets(...), 'jobs|jobs.view');
 
 // Справочники и настройки: systems, articles, glass, hardware, colors, sash_limits, kit_rules, settings
 $router->add('GET', '/admin/{table}', AdminController::index(...));
@@ -112,11 +115,37 @@ $router->add('POST', '/admin/{table}', AdminController::store(...));
 $router->add('PUT', '/admin/{table}/{id}', AdminController::update(...));
 $router->add('DELETE', '/admin/{table}/{id}', AdminController::destroy(...));
 
+// Вход и пользователи
+$router->add('GET', '/auth/me', fn() => SystemController::me());
+$router->add('POST', '/auth/login', SystemController::login(...));
+$router->add('POST', '/auth/logout', fn() => SystemController::logout());
+$router->add('POST', '/auth/setup', SystemController::setup(...));
+$router->add('POST', '/auth/password', SystemController::password(...));
+$router->add('GET', '/team', fn() => SystemController::team());
+$router->add('GET', '/users', fn() => SystemController::users(), 'users');
+$router->add('POST', '/users', SystemController::storeUser(...), 'users');
+$router->add('PUT', '/users/{id}', SystemController::updateUser(...), 'users');
+
+// Журнал изменений и отмена правки справочника
+$router->add('GET', '/audit', SystemController::audit(...));
+$router->add('POST', '/audit/{id}/undo', SystemController::undo(...));
+
+// Обновления базы и резервные копии
+$router->add('GET', '/system', fn() => SystemController::status(), 'system');
+$router->add('POST', '/system/migrate', fn() => SystemController::migrate(), 'system');
+$router->add('POST', '/system/backup', fn() => SystemController::backup(), 'system');
+$router->add('GET', '/system/download', SystemController::download(...), 'system');
+
 try {
     $request = Request::capture();
-    if ($request->path !== '/health') {
-        Auth::check();
-    }
+    // Автообновление базы: новые файлы database/migrations применяются один раз (с копией перед этим)
+    if ($request->path !== '/health') Migrator::ensure();
+    Auth::check($request);
+    // Ежедневная резервная копия — после ответа, при первом запросе дня
+    register_shutdown_function(function () {
+        if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+        Backup::daily();
+    });
     $router->dispatch($request);
 } catch (HttpException $e) {
     Response::json(['error' => $e->getMessage(), 'errors' => $e->errors ?: null], $e->status);

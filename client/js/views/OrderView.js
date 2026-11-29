@@ -1,6 +1,7 @@
 import { ref, reactive, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
+import { can } from '../auth.js';
 import { money, num, date, today, shortNo, STATUS_TONE } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import ClientPicker from '../components/ClientPicker.js';
@@ -35,7 +36,9 @@ export default {
           <select class="status-select" :class="'pill--' + tone[o.status]" :value="o.status" @change="patch({ status: $event.target.value })">
             <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
           </select>
-          <router-link :to="'/orders/' + o.id + '/kp'" class="btn btn--sm" :class="{ 'is-disabled': !o.items.length }">КП</router-link>
+          <!-- Следующий шаг по статусу — главная кнопка -->
+          <button v-if="next" type="button" class="btn btn--sm next-step" :title="next.hint" @click="next.go()">{{ next.label }} →</button>
+          <router-link :to="'/orders/' + o.id + '/kp'" class="btn btn--ghost btn--sm" :class="{ 'is-disabled': !o.items.length }">КП</router-link>
           <router-link :to="'/jobs?new=1&orders=' + o.id" class="btn btn--ghost btn--sm" :class="{ 'is-disabled': !o.items.length }">В цех</router-link>
           <router-link :to="'/cutting?orders=' + o.id" class="btn btn--ghost btn--sm" :class="{ 'is-disabled': !o.items.length }">Раскрой</router-link>
           <router-link :to="'/purchase?orders=' + o.id" class="btn btn--ghost btn--sm" :class="{ 'is-disabled': !o.items.length }">Поставщикам</router-link>
@@ -43,6 +46,12 @@ export default {
         </div>
       </div>
       <p v-if="saved" class="toast">Сохранено</p>
+      <!-- Фиксация: с договора цех, раскрой и закупка считаются по зафиксированной спецификации -->
+      <div v-if="o.frozen" class="frozen-bar">
+        <span>🔒 Спецификация зафиксирована {{ o.frozen_at ? date(o.frozen_at) : '' }} — цех, раскрой и закупка считаются по ней; новые цены и правила справочников на заказ не влияют.</span>
+        <button v-if="canEdit" type="button" class="btn btn--ghost btn--xs" :disabled="refreshing" @click="refreshSpec">↻ Обновить по текущим справочникам</button>
+      </div>
+      <p v-if="refreshMsg" class="alert alert--info">{{ refreshMsg }}</p>
 
       <div class="order-grid order-grid--compact">
         <div class="stack stack--tight">
@@ -69,7 +78,7 @@ export default {
                 <div class="item__price">
                   <b>{{ money(it.total_price) }}</b>
                   <small class="muted">{{ it.quantity }} × {{ money(it.total_price / it.quantity) }}</small>
-                  <small class="muted">себест. {{ money(it.total_cost) }}</small>
+                  <small v-if="canCost" class="muted">себест. {{ money(it.total_cost) }}</small>
                   <div class="btn-row btn-row--tight">
                     <router-link :to="'/orders/' + o.id + '/items/' + it.id" class="icon-btn" title="Изменить">✎</router-link>
                     <button class="icon-btn" title="Копия" @click="duplicate(it)">⧉</button>
@@ -122,7 +131,7 @@ export default {
             <div class="totals__row totals__row--main"><span>Долг</span><b :class="{ 'text-danger': o.debt > 0 }">{{ money(o.debt) }}</b></div>
             <div class="progress"><i :style="{ width: paidPct + '%' }"></i></div>
             <!-- Экономика заказа: что остаётся после всех расходов и налога -->
-            <div class="econ">
+            <div v-if="canCost" class="econ">
               <div><span>Себестоимость изделий</span><span>− {{ money(o.items_cost) }}</span></div>
               <div v-if="o.costs_bill > 0"><span>Доп. расходы (в цене)</span><span>− {{ money(o.costs_bill) }}</span></div>
               <div v-if="o.costs_own > 0"><span>Наши доп. расходы, риски</span><span>− {{ money(o.costs_own) }}</span></div>
@@ -148,11 +157,24 @@ export default {
               <label class="mini-form__wide">Адрес объекта<input :value="o.object_address" @change="patch({ object_address: $event.target.value })"></label>
               <label>Замер<input type="date" :value="o.measure_date" @change="patch({ measure_date: $event.target.value })"></label>
               <label>Монтаж<input type="date" :value="o.install_date" @change="patch({ install_date: $event.target.value })"></label>
-              <label class="mini-form__wide">Менеджер<input :value="o.manager" @change="patch({ manager: $event.target.value })"></label>
+              <label v-if="team.length" class="mini-form__wide">Ответственный
+                <select :value="o.manager_id || ''" @change="patch({ manager_id: +$event.target.value || null })">
+                  <option value="">—</option><option v-for="u in team" :key="u.id" :value="u.id">{{ u.name }}</option></select></label>
+              <label v-else class="mini-form__wide">Менеджер<input :value="o.manager" @change="patch({ manager: $event.target.value })"></label>
             </div>
             <details class="fold" :open="!!o.notes">
               <summary>Заметки <small>{{ o.notes ? 'есть' : 'нет' }}</small></summary>
               <textarea rows="3" :value="o.notes" @change="patch({ notes: $event.target.value })"></textarea>
+            </details>
+          </section>
+          <!-- История заказа: статусы, оплаты, документы, позиции, фиксация — кто и когда -->
+          <section class="card order-hist">
+            <details class="fold" @toggle="$event.target.open && loadHistory()">
+              <summary>История заказа <small>{{ history ? history.length : '' }}</small></summary>
+              <ul class="order-hist__list">
+                <li v-for="e in history || []" :key="e.id"><span class="muted small">{{ e.created_at.slice(0, 16) }} · {{ e.user_name || 'программа' }}</span><span>{{ e.summary }}</span></li>
+                <li v-if="history && !history.length" class="muted small">Пока пусто.</li>
+              </ul>
             </details>
           </section>
         </div>
@@ -238,7 +260,56 @@ export default {
     }
 
     onMounted(load);
-    return {
+    // ----- Команда, история, фиксация, следующий шаг -----
+    const team = ref([]);
+    api.team().then((r) => (team.value = r.data)).catch(() => {});
+    const history = ref(null);
+    const loadHistory = async () => { try { history.value = (await api.audit({ order_id: route.params.id, limit: 200 })).data; } catch { history.value = []; } };
+    const canEdit = computed(() => can('orders'));
+    const refreshing = ref(false);
+    const refreshMsg = ref('');
+    async function refreshSpec() {
+      if (!confirm('Пересчитать зафиксированную спецификацию по текущим ценам, правилам и составу фурнитуры? Цены позиций для клиента не меняются — меняется то, что идёт в цех, раскрой и закупку.')) return;
+      refreshing.value = true;
+      try {
+        const r = await api.refreshSpec(o.value.id);
+        o.value = r.data;
+        const ch = r.refresh?.changed || [];
+        refreshMsg.value = ch.length ? 'Обновлено. Изменилось позиций: ' + ch.length + ' — ' + ch.map((c) => c.name).join(', ') : 'Обновлено — состав и себестоимость не изменились.';
+        if (history.value) loadHistory();
+      } catch (e) { error.value = e.message; } finally { refreshing.value = false; }
+    }
+    const scrollTo = (sel) => document.querySelector(sel)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    /** Следующий шаг по статусу: что сделать дальше. */
+    const next = computed(() => {
+      const x = o.value;
+      if (!x || !can('orders')) return null;
+      const id = x.id;
+      const go = (path) => () => router.push(path);
+      if (!x.items.length) return { label: 'Добавить изделие', hint: 'Рассчитать первое изделие заказа', go: go('/orders/' + id + '/items/new') };
+      switch (x.status) {
+        case 'new': case 'measure': case 'measured':
+          return { label: 'Сделать КП', hint: 'Коммерческое предложение клиенту', go: go('/orders/' + id + '/kp') };
+        case 'offer':
+          return { label: 'Выдать договор', hint: 'Договор в «Документах» — заказ станет «Договор подписан», спецификация зафиксируется', go: () => scrollTo('.docs-card') };
+        case 'contract':
+          return can('payments') ? { label: 'Внести предоплату', hint: 'Оплата переведёт заказ в «Предоплата получена»', go: () => { payOpen.value = true; scrollTo('.pay-pop, .totals'); } } : null;
+        case 'prepaid':
+          return can('jobs') ? { label: 'Передать в цех', hint: 'Задание в цех — заказ станет «В производстве»', go: go('/jobs?new=1&orders=' + id) } : null;
+        case 'production':
+          return { label: 'Задание в цехе', hint: 'Когда цех отметит все этапы, заказ сам станет «Готов к монтажу»', go: go('/jobs') };
+        case 'ready':
+          return x.install_date
+            ? { label: 'Начать монтаж', hint: 'Статус «Монтаж»', go: () => patch({ status: 'installing' }) }
+            : { label: 'Назначить монтаж', hint: 'Укажите дату монтажа', go: () => { scrollTo('input[type=date]'); } };
+        case 'installing':
+          return { label: 'Завершить заказ', hint: 'Монтаж выполнен — статус «Завершён»', go: () => { if (confirm('Заказ выполнен полностью?')) patch({ status: 'done' }); } };
+        default:
+          return null;
+      }
+    });
+    const canCost = computed(() => can('cost'));
+    return { team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost,
       o, show, statuses, payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, marginPct, sections, SECTIONS,
       load, patch, setClient, addPayment, removePayment, duplicate, removeItem, removeOrder,
       money, num, date, shortNo, tone: STATUS_TONE, DESC,

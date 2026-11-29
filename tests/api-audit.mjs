@@ -8,8 +8,15 @@ const problems = [];
 const stats = { calcs: 0, warnings: 0 };
 const fail = (where, msg) => problems.push(`${where}: ${msg}`);
 
+// Если в программе есть пользователи — войти: AUDIT_LOGIN и AUDIT_PASSWORD (администратор) в окружении
+let cookie = '';
 async function req(method, path, body, raw = false) {
-  const res = await fetch(BASE + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) });
+  const headers = { 'X-Requested-With': 'pw' };
+  if (body) headers['Content-Type'] = 'application/json';
+  if (cookie) headers.Cookie = cookie;
+  const res = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) });
+  const sc = res.headers.get('set-cookie');
+  if (sc && /pwsid=/.test(sc)) cookie = sc.match(/pwsid=[^;]+/)[0];
   const text = await res.text();
   if (raw) return { status: res.status, text, headers: res.headers };
   let data = null;
@@ -40,6 +47,10 @@ function checkResult(name, r) {
 }
 
 // 1. Матрица расчётов
+if (process.env.AUDIT_LOGIN) {
+  const l = await req('POST', '/auth/login', { login: process.env.AUDIT_LOGIN, password: process.env.AUDIT_PASSWORD || '' });
+  if (l.status !== 200) { console.log('Вход для аудита не удался: ' + (l.data?.error || l.status)); process.exit(1); }
+}
 const catalog = (await req('GET', '/catalog')).data;
 const white = catalog.colors.find((c) => !c.texture || c.texture === 'plain')?.id;
 const wood = catalog.colors.find((c) => c.texture === 'wood')?.id;
@@ -191,7 +202,7 @@ const docIds = [];
   if (d1 && !d1.number.endsWith(ord.number)) fail('Номер договора', d1.number);
   if (d2 && d2.number !== d1?.number + '/2') fail('Повторный договор', `номер ${d2?.number}`);
   const st = (await req('GET', `/orders/${order.id}`)).data.data.status;
-  if (st !== 'contract') fail('Статус после договора', st);
+  if (!['contract', 'prepaid'].includes(st)) fail('Статус после договора', st); // оплата раньше договора — автоматически «Предоплата получена»
   const i1 = await mk({ type: 'invoice', mode: 'prepay', prepay_pct: 70 });
   const i2 = await mk({ type: 'invoice', mode: 'rest' });
   await mk({ type: 'invoice', mode: 'custom', amount: 0 }, 422);

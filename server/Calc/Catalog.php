@@ -92,12 +92,36 @@ final class Catalog
     public function articleByKind(string $kind, int $systemId = 0): ?array
     {
         $general = null;
+        $brand = $systemId ? (string)($this->system($systemId)['brand'] ?? '') : '';
         foreach ($this->rows('articles') as $a) {
             if (($a['conn_kind'] ?? '') !== $kind) continue;
             if ($systemId && (int)$a['system_id'] === $systemId) return $a;
-            if ($a['system_id'] === null && !$general) $general = $a;
+            // общий артикул: сначала того же бренда, что и система
+            if ($a['system_id'] === null && (!$general || ($brand !== '' && ($a['fit_brand'] ?? '') === $brand && ($general['fit_brand'] ?? '') !== $brand))) $general = $a;
         }
         return $general;
+    }
+
+    /** Товар номенклатуры фурнитуры (с каталогом: поставщик, валюта). */
+    public function hwArticle(int $id): ?array
+    {
+        if (!$id) return null;
+        $all = $this->cache['hw_articles#all'] ??= array_column($this->rows('hw_articles', '1 = 1'), null, 'id');
+        $a = $all[$id] ?? null;
+        if (!$a) return null;
+        $cats = $this->cache['hw_catalogs#all'] ??= array_column($this->rows('hw_catalogs', '1 = 1'), null, 'id');
+        return $a + ['catalog' => $cats[(int)$a['catalog_id']] ?? null];
+    }
+
+    /** Состав опций фурнитуры: option_id → [[article_id, qty, per]]. */
+    public function hwOptionItems(int $optionId): array
+    {
+        $by = $this->cache['hw_option_items#by'] ??= (function () {
+            $out = [];
+            foreach ($this->rows('hw_option_items', '1 = 1', 'sort, id') as $r) $out[(int)$r['option_id']][] = $r;
+            return $out;
+        })();
+        return $by[$optionId] ?? [];
     }
 
     public function generalArticle(string $role): ?array

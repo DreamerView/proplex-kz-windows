@@ -444,10 +444,26 @@ final class Engine
             }
         }
         $codes = [];
+        $per = fn(string $p) => match ($p) { 'lock' => count($sash['locks'] ?? []), 'hinge' => count($sash['hinges'] ?? []), default => 1 };
         foreach ($picked as $o) {
-            $qty = match ($o['per']) { 'lock' => count($sash['locks'] ?? []), 'hinge' => count($sash['hinges'] ?? []), default => 1 };
+            // Правило установки: размер створки по фальцу
+            $w = (float)$sash['w']; $h = (float)$sash['h'];
+            $out = ($o['w_from'] !== null && $w < (float)$o['w_from']) || ($o['w_to'] !== null && $w > (float)$o['w_to'])
+                || ($o['h_from'] !== null && $h < (float)$o['h_from']) || ($o['h_to'] !== null && $h > (float)$o['h_to']);
+            if ($out) {
+                if (in_array((int)$o['id'], $chosen, true)) $this->warn("Створка $n: «{$o['name']}» не ставится на створку " . round($w) . '×' . round($h) . ' мм (правило размера опции)');
+                continue;
+            }
+            $qty = $per((string)$o['per']);
             if ((float)$o['price'] > 0 && $qty > 0) {
                 $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', (float)$o['price'], $qty, $qty, 45);
+            }
+            foreach ($this->catalog->hwOptionItems((int)$o['id']) as $oi) {
+                $a = $this->catalog->hwArticle((int)$oi['article_id']);
+                $q = (float)$oi['qty'] * $per((string)$oi['per']);
+                if (!$a || $q <= 0) continue;
+                $this->line('ha' . $a['id'] . '|', 'Фурнитура', (string)$a['sku'], $a['name'], $a['unit'], $this->hwPrice($a), $q, $q, 45, 'Опция «' . $o['name'] . '»');
+                $this->hwScrews($a, $q);
             }
             if (!(int)$o['is_default'] || (float)$o['price'] > 0) $this->optNames[] = mb_strtolower($o['name']);
             if ($o['code']) $codes[] = $o['code'];
@@ -998,6 +1014,7 @@ final class Engine
             $this->warn('У пилястры «' . $a['name'] . '» не задан металл (справочник доборов)');
         }
         [$fw, $fd] = array_map('floatval', array_pad(preg_split('/[x×*]/u', (string)($a['dims'] ?: '60x40')), 2, 40));
+        if ((float)($a['addon_size'] ?? 0) > 0) $fd = (float)$a['addon_size']; // вынос наружу — «Добавка к габариту»
         return ['id' => (int)$a['id'], 'name' => $a['name'], 'w' => $fw ?: 60, 'd' => $fd ?: 40, 'from' => round($p0, 1), 'to' => round($p1, 1),
             'len' => round($len), 'metal' => $metal ? ($metal['dims'] ?: $metal['name']) : null];
     }
@@ -1313,6 +1330,33 @@ final class Engine
         return $out;
     }
 
+    /** Строка состава набора, связанная с товаром номенклатуры: артикул, наименование, ед., цена и саморезы — из каталога (свои значения строки — если заданы). */
+    private function withArticle(array $it): array
+    {
+        $a = !empty($it['article_id']) ? $this->catalog->hwArticle((int)$it['article_id']) : null;
+        if (!$a) return $it + ['_art' => null];
+        return array_merge($it, [
+            'sku' => $a['sku'], 'name' => $a['name'], 'unit' => $a['unit'] ?: $it['unit'],
+            'price' => (float)$it['price'] > 0 ? (float)$it['price'] : $this->hwPrice($a),
+            'screws' => (int)$it['screws'] ?: (int)$a['screws'], 'screw_id' => $it['screw_id'] ?: $a['screw_id'], '_art' => $a,
+        ]);
+    }
+
+    /** Цена товара фурнитуры в валюте расчёта (каталог в рублях — по курсу). */
+    private function hwPrice(array $a): float
+    {
+        $p = (float)$a['price'];
+        return ($a['catalog']['currency'] ?? 'KZT') === 'RUB' && $this->catalog->rubRate() > 0 ? round($p * $this->catalog->rubRate(), 2) : $p;
+    }
+
+    /** Саморезы детали: свой артикул — сразу в спецификацию; иначе — общим правилом «саморезы по составу комплекта». */
+    private function hwScrews(array $it, float $q): void
+    {
+        $screw = !empty($it['screw_id']) ? $this->catalog->article((int)$it['screw_id']) : null;
+        if ($screw && (int)$it['screws'] > 0) $this->add($screw, (int)$it['screws'] * $q, '', 'Фурнитура: крепёж и аксессуары', 43, 'Крепёж детали ' . $it['sku']);
+        else $this->count['hw_screw'] += (int)$it['screws'] * $q;
+    }
+
     public static function kind(string $type): string
     {
         return match (true) {
@@ -1385,7 +1429,7 @@ final class Engine
             $used = 0;
             $kit = [];
             foreach ($res['items'] as $row) {
-                $it = $row['item'];
+                $it = $this->withArticle($row['item']);
                 $q = $row['qty'];
                 // Цвет детали — по цвету накладок петель или ручки (декоры, накладки): в наименовании и отдельной строкой в закупке
                 $col = in_array($it['color_by'] ?? '', ['hinge_cover', 'handle'], true) ? ($this->acc[$it['color_by']] ?? null) : null;
@@ -1393,11 +1437,10 @@ final class Engine
                 $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
                     'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind)];
-                $this->line('hwi_' . $it['id'] . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'], $it['name'] . " ({$hw['name']})" . $colNote, $it['unit'], (float)$it['price'], $q, $q, 40);
+                $this->line(($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']) . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
+                    $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 40);
                 // Саморезы детали: свой артикул — сразу в спецификацию; иначе — общим правилом «саморезы по составу комплекта»
-                $screw = !empty($it['screw_id']) ? $this->catalog->article((int)$it['screw_id']) : null;
-                if ($screw && (int)$it['screws'] > 0) $this->add($screw, (int)$it['screws'] * $q, '', 'Фурнитура: крепёж и аксессуары', 43, 'Крепёж детали ' . $it['sku']);
-                else $this->count['hw_screw'] += (int)$it['screws'] * $q;
+                $this->hwScrews($it, $q);
                 if (($it['per'] ?? 'item') !== 'lock' && (int)$it['locks'] > 0) {
                     // С длиной детали / положением цапф — точно на чертёж; без них — равномерно по стороне
                     if (!empty($it['part_len']) || trim((string)($it['cam_pos'] ?? '')) !== '') $this->hwParts[] = $it;
@@ -1701,6 +1744,7 @@ final class Engine
     {
         return match (true) {
             (bool)preg_match('/^a(\d+)\|/', $key, $m) => ['type' => 'article', 'id' => (int)$m[1]],
+            (bool)preg_match('/^ha(\d+)\|/', $key, $m) => ['type' => 'hw_article', 'id' => (int)$m[1]],
             str_starts_with($key, 'glass_') => ['type' => 'glass', 'id' => (int)substr($key, 6)],
             str_starts_with($key, 'dhw_') => ['type' => 'hardware', 'id' => (int)($this->doorHw['id'] ?? 0)],
             str_starts_with($key, 'hw_') => ['type' => 'hardware', 'id' => (int)$this->hw['id']],

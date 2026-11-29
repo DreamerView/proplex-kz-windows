@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import { api } from './api.js';
 
 /** Общие списки для выпадающих полей в настройках (системы, артикулы, стеклопакеты…). */
-export const lookups = reactive({ systems: [], articles: [], glass: [], hardware: [], colors: [], suppliers: [], reinf_catalog: [] });
+export const lookups = reactive({ systems: [], articles: [], glass: [], hardware: [], colors: [], suppliers: [], reinf_catalog: [], hw_catalogs: [], hw_articles: [], hw_options: [] });
 
 export async function loadLookups(...tables) {
   await Promise.all(tables.map(async (t) => (lookups[t] = (await api.adminList(t)).data)));

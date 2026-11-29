@@ -208,6 +208,7 @@ export default {
             <button type="button" class="tool" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo">↷</button>
           </span>
           <label class="check check--sm" title="Красные точки — запорные цапфы (точки прижима) фурнитуры"><input type="checkbox" v-model="showLocks"> <span class="lock-dot"></span> Прижимы<template v-if="lockCount"> ({{ lockCount }})</template></label>
+          <button type="button" class="btn btn--ghost btn--xs refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Заново загрузить цены и справочники (материалы, фурнитура, доборы, настройки) и пересчитать изделие и спецификацию">⟳ Обновить расчёт</button><span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
           <span class="muted small stage__hint">щелчок — выбрать ячейку, импост или раму · правая кнопка — разделить раму · импост можно тянуть · двойной по размеру — изменить · двойной по ячейке — настройки</span>
           <span class="busy-tag" :class="{ 'is-on': busy }">расчёт…</span>
         </div>
@@ -985,6 +986,24 @@ export default {
       }
     }
 
+    /** «Обновить расчёт»: свежие цены и справочники с сервера → пересчёт изделия и спецификации. */
+    const refreshing = ref(false);
+    const refreshMsg = ref('');
+    async function refreshAll() {
+      refreshing.value = true;
+      refreshMsg.value = '';
+      try {
+        catalog.value = await api.catalog();
+        hwItemsAll.value = {};
+        await recalc();
+        refreshMsg.value = '✓ цены и справочники обновлены';
+        setTimeout(() => (refreshMsg.value = ''), 3000);
+      } catch (e) {
+        refreshMsg.value = e.message;
+      } finally {
+        refreshing.value = false;
+      }
+    }
     async function recalc() {
       layout(c.value.root, c.value.width, c.value.height); // нормализует размеры частей
       const my = ++seq;
@@ -1696,7 +1715,11 @@ export default {
       const a = c.value?.addons?.length || 0, p = mullionList.value.filter((m) => m.pil).length;
       return [a ? a + ' добор.' : '', p ? p + ' пиляст.' : ''].filter(Boolean).join(', ') || 'нет';
     });
-    const pilasterOpts = computed(() => (catalog.value?.addons || []).filter((a) => a.conn_kind === 'pilaster'));
+    const pilasterOpts = computed(() => {
+      const brand = (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id)?.brand || '';
+      return (catalog.value?.addons || []).filter((a) => a.conn_kind === 'pilaster')
+        .sort((x, y) => ((y.fit_brand || '') === brand) - ((x.fit_brand || '') === brand));
+    });
     const pilasterFrom = computed(() => +(catalog.value?.settings?.pilaster_from ?? 2500) || 0);
     function setPilaster(v) {
       const sm = selMullion.value;
@@ -2283,7 +2306,7 @@ export default {
     });
 
     return {
-      draftRestored, dropDraft, onShapeDrag,
+      draftRestored, dropDraft, onShapeDrag, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,

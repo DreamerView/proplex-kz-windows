@@ -29,18 +29,25 @@ final class AdminController
         ],
         'reinf_catalog' => [
             'code' => 's', 'sku' => 's', 'shape' => 'so', 'dims' => 'so', 'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'currency' => 's', 'price' => 'f',
-            'supplier_id' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b', 'fit_profiles' => 'so',
+            'supplier_id' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b', 'fit_profiles' => 'so', 'fit_ok' => 'so',
         ],
         'glass' => ['name' => 's', 'kind' => 's', 'category' => 's', 'subgroup' => 'so', 'tint' => 'hex', 'supplier_id' => 'in', 'formula' => 's', 'thickness' => 'i', 'chambers' => 'i', 'price_m2' => 'f', 'weight_m2' => 'f', 'r_value' => 'f', 'min_area' => 'f', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
         'product_templates' => ['name' => 's', 'grp' => 's', 'construction' => 'json', 'geometry' => 'json', 'sort' => 'i'],
-        'hw_options' => ['grp' => 's', 'choice' => 's', 'code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'applies' => 's', 'per' => 's', 'price' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b'],
+        'hw_options' => ['grp' => 's', 'choice' => 's', 'code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'applies' => 's', 'per' => 's', 'price' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b',
+            'place' => 's', 'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in'],
+        // Номенклатура фурнитуры: каталоги, товары, состав опций
+        'hw_catalogs' => ['name' => 's', 'brand' => 'so', 'kind' => 's', 'supplier_id' => 'in', 'currency' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+        'hw_articles' => ['catalog_id' => 'i', 'grp' => 's', 'slot' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'pack_qty' => 'fn',
+            'screws' => 'i', 'screw_id' => 'in', 'locks' => 'i', 'axis' => 'so', 'ffb_from' => 'in', 'ffb_to' => 'in', 'ffh_from' => 'in', 'ffh_to' => 'in',
+            'part_len' => 'in', 'max_kg' => 'in', 'mount_on' => 's', 'color' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+        'hw_option_items' => ['option_id' => 'i', 'article_id' => 'i', 'qty' => 'f', 'per' => 's', 'note' => 'so', 'sort' => 'i'],
         'glass_options' => ['code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'price_m2' => 'f', 'price_pcs' => 'f', 'min_area' => 'f', 'panel' => 'b', 'sort' => 'i', 'active' => 'b'],
         'mosq_systems' => ['name' => 's', 'placement' => 's', 'frame_w' => 'i', 'cut_angle' => 'i', 'corner_deduct' => 'i', 'profile_id' => 'in', 'corner_id' => 'in', 'cord_id' => 'in', 'mount_id' => 'in', 'mount_qty' => 'i',
             'handle_id' => 'in', 'handle_qty' => 'i', 'size_add' => 'i', 'labor' => 'f', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
         'glazing_rules' => ['system_id' => 'in', 'name' => 's', 'profile' => 's', 'glass_from' => 'fn', 'glass_to' => 'fn', 'article_id' => 'i', 'basis' => 's',
             'qty' => 'f', 'size_mm' => 'f', 'note' => 'so', 'active' => 'b', 'sort' => 'i'],
         'mosq_meshes' => ['name' => 's', 'price_m2' => 'f', 'waste_pct' => 'f', 'note' => 'so', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
-        'hw_items' => ['hardware_id' => 'i', 'opening' => 's', 'sku' => 'so', 'name' => 's', 'unit' => 's', 'qty' => 'f', 'price' => 'f',
+        'hw_items' => ['hardware_id' => 'i', 'article_id' => 'in', 'opening' => 's', 'sku' => 'so', 'name' => 's', 'unit' => 's', 'qty' => 'f', 'price' => 'f',
             'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in', 'screws' => 'i', 'screw_id' => 'in', 'locks' => 'i', 'lock_side' => 's', 'mount_on' => 's', 'color_by' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b',
             'part_len' => 'in', 'part_len2' => 'in', 'part_from' => 'in', 'cam_pos' => 'so', 'per' => 's', 'strike_own' => 'b',
             'slot' => 'so', 'kg_from' => 'in', 'kg_to' => 'in', 'opt' => 'so'],
@@ -84,9 +91,14 @@ final class AdminController
         ],
         'hw_options.choice' => ['one', 'many'],
         'hw_options.per' => ['sash', 'lock', 'hinge'],
+        'hw_options.place' => ['any', 'handle', 'hinge', 'top', 'bottom', 'frame'],
+        'hw_catalogs.kind' => ['window', 'door', 'handles', 'accessory', 'fasteners', 'other'],
+        'hw_catalogs.currency' => ['KZT', 'RUB'],
+        'hw_articles.mount_on' => ['sash', 'frame'],
+        'hw_option_items.per' => ['sash', 'lock', 'hinge'],
         'hw_items.opening' => ['any', 'turn', 'tilt_turn', 'tilt'],
         'hw_items.lock_side' => ['handle', 'hinge', 'top', 'bottom'],
-        'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter'],
+        'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter', 'pilaster', 'pilaster_metal'],
         'kit_rules.cond' => ['any', 'white', 'colored', 'install', 'mosquito', 'door', 'hw_plain'],
     ];
 
@@ -103,11 +115,16 @@ final class AdminController
             'glass' => 'sort, id',
             'reinf_catalog' => 'code, thickness_mm, id',
             'hw_items' => 'hardware_id, sort, id',
+            'hw_catalogs' => 'sort, id',
+            'hw_articles' => 'catalog_id, sort, grp, sku, id',
+            'hw_option_items' => 'option_id, sort, id',
             'glazing_rules' => 'sort, id',
             default => 'id',
         };
         $where = isset($r->query['grp']) && $p['table'] === 'settings' ? ' WHERE grp = ' . Database::pdo()->quote((string)$r->query['grp']) : '';
         if ($p['table'] === 'hw_items' && isset($r->query['hardware_id'])) $where = ' WHERE hardware_id = ' . (int)$r->query['hardware_id'];
+        if ($p['table'] === 'hw_articles' && isset($r->query['catalog_id'])) $where = ' WHERE catalog_id = ' . (int)$r->query['catalog_id'];
+        if ($p['table'] === 'hw_option_items' && isset($r->query['option_id'])) $where = ' WHERE option_id = ' . (int)$r->query['option_id'];
         return ['data' => Database::pdo()->query("SELECT * FROM $table$where ORDER BY $order")->fetchAll()];
     }
 
@@ -131,6 +148,7 @@ final class AdminController
         if ($p['table'] === 'articles' && !empty($data['reinf_cat_id'])) \App\Calc\ReinfCatalog::linkProfile((int)$data['reinf_cat_id'], $newId);
         if ($p['table'] === 'reinf_catalog') \App\Calc\ReinfCatalog::syncSystems();
         http_response_code(201);
+        self::syncHwArticle($p['table'], $newId, $data);
         return self::row($p['table'], $newId);
     }
 
@@ -159,6 +177,7 @@ final class AdminController
         elseif ($p['table'] === 'reinf_catalog' && $data) \App\Calc\ReinfCatalog::sync($id);
         if ($p['table'] === 'articles' && !empty($data['reinf_cat_id'])) \App\Calc\ReinfCatalog::linkProfile((int)$data['reinf_cat_id'], $id);
         if ($p['table'] === 'reinf_catalog') \App\Calc\ReinfCatalog::syncSystems();
+        self::syncHwArticle($p['table'], $id, $data);
         return self::row($p['table'], $id);
     }
 
@@ -197,10 +216,39 @@ final class AdminController
                 throw new HttpException('Артикул используется в правилах комплектации — сначала удалите правило или отключите артикул', 409);
             }
         }
+        if ($p['table'] === 'hw_articles') {
+            $pdo = Database::pdo();
+            $u = $pdo->prepare('SELECT (SELECT COUNT(*) FROM ' . self::table('hw_items') . ' WHERE article_id = ?) + (SELECT COUNT(*) FROM ' . self::table('hw_option_items') . ' WHERE article_id = ?)');
+            $u->execute([$id, $id]);
+            if ($u->fetchColumn() > 0) throw new HttpException('Товар стоит в составе фурнитуры или опции — уберите его оттуда или выключите товар', 409);
+        }
+        if ($p['table'] === 'hw_catalogs') {
+            $pdo = Database::pdo();
+            $u = $pdo->prepare('SELECT COUNT(*) FROM ' . self::table('hw_items') . ' i JOIN ' . self::table('hw_articles') . ' a ON a.id = i.article_id WHERE a.catalog_id = ?');
+            $u->execute([$id]);
+            if ($u->fetchColumn() > 0) throw new HttpException('Товары каталога стоят в составе фурнитуры — выключите каталог вместо удаления', 409);
+            $pdo->prepare('DELETE x FROM ' . self::table('hw_option_items') . ' x JOIN ' . self::table('hw_articles') . ' a ON a.id = x.article_id WHERE a.catalog_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM ' . self::table('hw_articles') . ' WHERE catalog_id = ?')->execute([$id]);
+        }
+        if ($p['table'] === 'hw_options') Database::pdo()->prepare('DELETE FROM ' . self::table('hw_option_items') . ' WHERE option_id = ?')->execute([$id]);
         // Фурнитура — вместе с её составом
         if ($p['table'] === 'hardware') Database::pdo()->prepare('DELETE FROM ' . self::table('hw_items') . ' WHERE hardware_id = ?')->execute([$id]);
         Database::pdo()->prepare('DELETE FROM ' . self::table($p['table']) . ' WHERE id = ?')->execute([$id]);
         return ['deleted' => $id];
+    }
+
+    /** Номенклатура фурнитуры ↔ состав наборов: артикул, наименование и ед. строки состава — как у товара каталога. */
+    private static function syncHwArticle(string $table, int $id, array $data): void
+    {
+        $pdo = Database::pdo();
+        $items = self::table('hw_items');
+        $arts = self::table('hw_articles');
+        if ($table === 'hw_items' && !empty($data['article_id'])) {
+            $pdo->prepare("UPDATE $items i JOIN $arts a ON a.id = i.article_id SET i.sku = a.sku, i.name = a.name, i.unit = a.unit, i.slot = COALESCE(i.slot, a.slot) WHERE i.id = ?")->execute([$id]);
+        }
+        if ($table === 'hw_articles' && array_intersect(array_keys($data), ['sku', 'name', 'unit'])) {
+            $pdo->prepare("UPDATE $items i JOIN $arts a ON a.id = i.article_id SET i.sku = a.sku, i.name = a.name, i.unit = a.unit WHERE a.id = ?")->execute([$id]);
+        }
     }
 
     /** Ошибки базы — понятным текстом: слишком длинное значение, повтор уникального кода. */

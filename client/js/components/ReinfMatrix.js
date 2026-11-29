@@ -72,7 +72,10 @@ export default {
                   <template v-for="sy in b.systems" :key="sy.id">
                     <td v-for="r in ROLES" :key="r.v" class="rm__cell" :class="cellClass(g, sy, r.v)" :title="cellTitle(g, sy, r)">
                       <input v-if="prof(sy.id, r.v)" type="checkbox" :checked="g.fit.has(prof(sy.id, r.v).id)" @change="toggleFit(g, prof(sy.id, r.v).id, $event.target.checked)">
-                      <span v-if="prof(sy.id, r.v) && g.fit.has(prof(sy.id, r.v).id) && !chamberOk(g, prof(sy.id, r.v))" class="rm__bad">!</span>
+                      <button v-if="prof(sy.id, r.v) && g.fit.has(prof(sy.id, r.v).id) && !chamberOk(g, prof(sy.id, r.v))" type="button" class="rm__bad rm__bad--btn"
+                              :title="cellTitle(g, sy, r) + ' — нажмите, чтобы подтвердить: этот металл подходит'" @click="confirmFit(g, prof(sy.id, r.v), sy, true)">!</button>
+                      <button v-else-if="prof(sy.id, r.v) && g.fit.has(prof(sy.id, r.v).id) && g.ok.has(+prof(sy.id, r.v).id) && !sizeFits(g, prof(sy.id, r.v))" type="button" class="rm__ok"
+                              title="Подтверждено вручную: металл подходит к профилю, хотя по размерам камеры не проходит. Нажмите, чтобы снять подтверждение" @click="confirmFit(g, prof(sy.id, r.v), sy, false)">✓</button>
                     </td>
                   </template>
                 </template>
@@ -168,6 +171,8 @@ export default {
         g.rows.sort((x, y) => +x.thickness_mm - +y.thickness_mm);
         const head = g.rows.find((r) => r.fit_profiles) || g.rows[0];
         g.fit = new Set(String(head.fit_profiles || '').split(',').map((v) => +v).filter(Boolean));
+        // Профили, к которым металл подтверждён вручную (размер камеры не проходит, но металл ставится)
+        g.ok = new Set(g.rows.flatMap((r) => String(r.fit_ok || '').split(',')).map((v) => +v).filter(Boolean));
         return g;
       }).sort((x, y) => (y.fit.size > 0) - (x.fit.size > 0) || x.label.localeCompare(y.label, 'ru', { numeric: true }));
     });
@@ -204,7 +209,18 @@ export default {
       return m;
     });
     const prof = (sysId, role) => profMap.value[sysId]?.[role] || null;
-    const chamberOk = (g, p) => fits({ shape: g.shape, dims: g.dims, thickness_mm: g.rows[0].thickness_mm }, p)[0];
+    const sizeFits = (g, p) => fits({ shape: g.shape, dims: g.dims, thickness_mm: g.rows[0].thickness_mm }, p)[0];
+    const chamberOk = (g, p) => sizeFits(g, p) || g.ok.has(+p.id);
+    /** «!» → подтвердить вручную, что металл подходит к профилю (или снять подтверждение). Хранится у всех толщин сечения. */
+    function confirmFit(g, p, sy, on) {
+      const [, why] = fits({ shape: g.shape, dims: g.dims, thickness_mm: g.rows[0].thickness_mm }, p);
+      if (on && !confirm(`${g.label} → ${sy.name}, профиль ${p.sku}: ${why}.` + '\n' + 'Подтвердить, что этот металл подходит и должен стоять? Знак «!» уберётся.')) return;
+      const ids = new Set(g.ok);
+      on ? ids.add(+p.id) : ids.delete(+p.id);
+      g.ok = ids;
+      const v = [...ids].join(',') || null;
+      run(async () => { for (const c of g.rows) await api.adminUpdate('reinf_catalog', c.id, { fit_ok: v }); });
+    }
     const cellClass = (g, sy, role) => {
       const p = prof(sy.id, role);
       return { 'rm__first': role === 'frame', 'is-none': !p, 'is-on': p && g.fit.has(p.id), 'is-warn': p && g.fit.has(p.id) && !chamberOk(g, p) };
@@ -292,7 +308,7 @@ export default {
 
     return {
       fitCount, notice, STD_T, ROLES, SHAPES, rows, error, open, q, showOff, shownBrands, brands, colBrands, colCount, toggleBrand, short, prof, defT,
-      shownSizes, sizes, chamberOk, cellClass, cellTitle, tList, tClass, tTitle, tTxt, toggleT, toggleFit, save, renameCode, removeSize,
+      shownSizes, sizes, chamberOk, sizeFits, confirmFit, cellClass, cellTitle, tList, tClass, tTitle, tTxt, toggleT, toggleFit, save, renameCode, removeSize,
       add, addSize, dup, rate, shapeName, shapeHint, suppliers, jCalc, reinfSvg,
     };
   },

@@ -1898,3 +1898,21 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .pil-list .link-btn { background: none; border: 0; padding: 0; color: var(--c-accent, #2563eb); cursor: pointer; font-size: 12px; }
 /* 3D: рисунок створки и рамы — на всю грань, без полосы снизу */
 .s3d__face > .drawing-wrap, .turn3d__face > .drawing-wrap { height: 100%; display: block; }
+
+/* Номенклатура фурнитуры: каталоги */
+.hw-nom { margin-bottom: 18px; }
+.hw-cats { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.hw-cat { display: grid; gap: 2px; text-align: left; padding: 8px 12px; border: 1px solid var(--c-border, #e3e7ec); border-radius: 10px; background: #fff; cursor: pointer; min-width: 170px; }
+.hw-cat small { color: var(--c-muted, #6b7785); }
+.hw-cat.is-active { border-color: var(--c-accent, #2563eb); box-shadow: 0 0 0 2px rgb(37 99 235 / .15); background: #f5f8ff; }
+.hw-cat.is-off { opacity: .55; }
+.hw-nom__search { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+.hw-nom__search input { width: 320px; max-width: 100%; }
+
+/* Армирование: «!» — нажать и подтвердить; ✓ — подтверждено вручную */
+.rm__bad--btn { border: 0; background: none; padding: 0 2px; cursor: pointer; }
+.rm__bad--btn:hover { color: #fff; background: #c2410c; border-radius: 3px; }
+.rm__ok { position: absolute; top: 0; right: 2px; line-height: 1; border: 0; background: none; padding: 0; color: #15803d; font-weight: 800; font-size: 11px; cursor: pointer; }
+.refresh-btn { margin-left: 8px; }
+.refresh-btn.is-busy { opacity: .6; }
+.refresh-msg { margin-left: 6px; font-size: 12px; color: #15803d; }

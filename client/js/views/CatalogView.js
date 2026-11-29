@@ -109,6 +109,25 @@ export default {
         </details>
       </template>
       <template v-else-if="table === 'hardware'">
+        <!-- Номенклатура фурнитуры: каталоги по бренду / отделу и товары -->
+        <div class="hw-nom">
+          <h3 class="card__title">Номенклатура фурнитуры</h3>
+          <p class="muted small">Перечень товаров по каталогам (бренд или отдел: VHS, Roto, ручки, прочая фурнитура…): артикул, наименование, цена, упаковка,
+            саморезы (сколько и каким артикулом), цапфы, ось 9/13, диапазоны по фальцу (FFB — ширина, FFH — высота), масса створки.
+            Состав наборов и опции створки ссылаются на эти товары — цену и наименование меняете здесь, расчёт и закупка берут их отсюда.</p>
+          <div class="hw-cats">
+            <button v-for="cat in lookups.hw_catalogs" :key="cat.id" type="button" class="hw-cat" :class="{ 'is-active': hwCat === cat.id, 'is-off': cat.active == 0 }" @click="hwCat = cat.id">
+              <b>{{ cat.name }}</b><small>{{ HW_CAT_KINDS[cat.kind] || cat.kind }} · {{ hwArtCount(cat.id) }} поз.{{ cat.currency === 'RUB' ? ' · ₽' : '' }}</small>
+            </button>
+          </div>
+          <details class="fold">
+            <summary>Каталоги: добавить, поставщик, валюта <small>{{ lookups.hw_catalogs.length }}</small></summary>
+            <editable-table table="hw_catalogs" :cols="hwCatCols" :defaults="{ kind: 'accessory', currency: 'KZT', sort: 100 }" @changed="loadLookups('hw_catalogs')"/>
+          </details>
+          <div class="hw-nom__search"><input v-model.trim="hwSearch" placeholder="Поиск: артикул или наименование"><span class="muted small">цены — за единицу в валюте каталога</span></div>
+          <editable-table v-if="hwCat" :key="'hc' + hwCat" table="hw_articles" :query="'catalog_id=' + hwCat" :cols="hwArtCols" :filter="hwArtFilter"
+                          group-by="grp" collapsible :defaults="{ catalog_id: hwCat, grp: 'Прочее', unit: 'шт', mount_on: 'sash', sort: 100 }" @changed="loadLookups('hw_articles')"/>
+        </div>
         <p class="muted small">Оконная фурнитура — цена комплекта на створку по типу открывания (если состав не загружен). Дверная — замок, цилиндр, гарнитур (поле «Ручка»), петли и доводчик.</p>
         <editable-table table="hardware" :cols="hardwareCols" @changed="loadLookups('hardware')"/>
         <div class="hw-items">
@@ -116,7 +135,12 @@ export default {
           <p class="muted small">Что можно выбрать для створки: петли, прижимы, ручку, замок, сердцевину, доп. функции. Описание — простыми словами, его видит менеджер и клиент.
             «Выбор»: одно — одна опция в группе (как переключатель), несколько — галочки. «Для»: window — все окна, door — двери или виды открывания через запятую (turn, tilt_turn, tilt).
             Цена — за створку, за каждый прижим или за каждую петлю. «По умолч.» — что стоит, пока не выбрали другое.</p>
-          <editable-table table="hw_options" :cols="hwOptCols" group-by="grp" :defaults="{ choice: 'many', applies: 'window', per: 'sash', icon: '•', sort: 100 }"/>
+          <editable-table table="hw_options" :cols="hwOptCols" group-by="grp" :defaults="{ choice: 'many', applies: 'window', per: 'sash', place: 'any', icon: '•', sort: 100 }" @changed="loadLookups('hw_options')"/>
+          <h3 class="card__title" style="margin-top: 12px">Состав опций — какие товары ставятся</h3>
+          <p class="muted small">Прочая фурнитура (защёлки, ограничители, микропроветривание, детские замки, подъёмники…): у опции — товары из номенклатуры и сколько:
+            на створку, на каждую цапфу или на каждую петлю. Цена опции тогда = сумма товаров (поле «Цена» опции — надбавка сверху, обычно 0).
+            Свою фурнитуру: добавьте товар в каталог «Прочая фурнитура», создайте опцию (где ставится, для каких створок, размеры) и привяжите товар здесь.</p>
+          <editable-table table="hw_option_items" :cols="hwOptItemCols" group-by="option_id" :group-labels="hwOptLabels" :defaults="{ option_id: lookups.hw_options[0]?.id, qty: 1, per: 'sash', sort: 100 }" @changed="loadHwOptItems"/>
         </div>
         <div class="hw-items">
           <div class="hw-items__head">
@@ -230,7 +254,10 @@ export default {
     const roleFilter = ref('');
     const supFilter = ref('');
     const q = ref('');
-    onMounted(() => loadLookups('systems', 'suppliers', 'hardware', 'articles', 'reinf_catalog'));
+    onMounted(() => loadLookups('systems', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_articles', 'hw_options'));
+    const hwOptItems = ref([]);
+    const loadHwOptItems = () => api.adminList('hw_option_items').then((r) => (hwOptItems.value = r.data));
+    onMounted(loadHwOptItems);
     const systemsOpt = opt.systems();
     const suppliersOpt = () => lookups.suppliers.map((s) => ({ v: s.id, t: s.name }));
     const sup = { f: 'supplier_id', label: 'Поставщик', type: 'select', options: suppliersOpt, empty: '— не указан —', w: 170 };
@@ -558,10 +585,11 @@ export default {
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 },
       { f: 'name', label: 'Наименование', type: 'text', w: 260 },
       { f: 'addon_size', label: 'Добавка к габариту, мм', type: 'int', w: 100 },
-      { f: 'conn_kind', label: 'Соединитель блоков', type: 'select', w: 170, empty: '— добор —',
+      { f: 'conn_kind', label: 'Вид', type: 'select', w: 170, empty: '— добор —',
         options: [{ v: 'strip', t: 'Соединительный профиль' }, { v: 'h', t: 'H-профиль' }, { v: 'plate', t: 'Накладная планка' },
-          { v: 'pipe', t: 'Труба' }, { v: 'bay', t: 'Эркер' }, { v: 'corner', t: 'Угол' }, { v: 'adapter', t: 'Адаптер' }],
-        hint: 'Если указано — элемент можно ставить между блоками составного изделия; вид определяет рисунок' },
+          { v: 'pipe', t: 'Труба' }, { v: 'bay', t: 'Эркер' }, { v: 'corner', t: 'Угол' }, { v: 'adapter', t: 'Адаптер' },
+          { v: 'pilaster', t: 'Пилястра (на импост)' }, { v: 'pilaster_metal', t: 'Металл пилястры' }],
+        hint: 'Соединитель — ставится между блоками составного изделия (вид определяет рисунок). Пилястра — снаружи на импост: «Добавка к габариту» = вынос наружу, «Размеры» = лицо×вынос, металл — в «Подходит к». Пусто — добор по краю рамы' },
       { f: 'conn_face_in', label: 'Лицо изнутри, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'Видимая ширина соединителя изнутри (насколько «одевается» на рамы). 0 — изнутри не виден' },
       { f: 'conn_face_out', label: 'Лицо снаружи, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'То же снаружи' },
       { f: 'conn_depth_diff', label: 'Разница глубины, мм', type: 'int', w: 80, placeholder: '0', hint: 'Можно соединять блоки систем с разной монтажной глубиной не больше чем на столько мм (например, дверь 70 мм и окно 58 мм через H-профиль)' },
@@ -592,7 +620,17 @@ export default {
       { f: 'choice', label: 'Выбор', type: 'select', options: [{ v: 'one', t: 'одно' }, { v: 'many', t: 'несколько' }], w: 100 },
       { f: 'applies', label: 'Для', type: 'text', w: 120 },
       { f: 'per', label: 'Цена за', type: 'select', options: [{ v: 'sash', t: 'створку' }, { v: 'lock', t: 'прижим' }, { v: 'hinge', t: 'петлю' }], w: 100 },
-      { f: 'price', label: 'Цена', type: 'num', w: 80 },
+      { f: 'price', label: 'Надбавка', type: 'num', w: 80, hint: 'Цена опции сверх товаров её состава (если товары не привязаны — полная цена опции)' },
+      { f: '_items', label: 'Состав', type: 'render', w: 150, render: (o) => {
+        const ids = (hwOptItems.value || []).filter((x) => x.option_id === o.id);
+        return ids.length ? ids.map((x) => lookups.hw_articles.find((a) => a.id === x.article_id)?.sku || '?').join(', ') : '<span class="muted">—</span>';
+      }, title: () => 'Товары опции — таблица «Состав опций» ниже' },
+      { f: 'place', label: 'Где ставится', type: 'select', w: 130, options: [{ v: 'any', t: '—' }, { v: 'handle', t: 'сторона ручки' }, { v: 'hinge', t: 'сторона петель' },
+        { v: 'top', t: 'верх' }, { v: 'bottom', t: 'низ' }, { v: 'frame', t: 'на раму' }], hint: 'Место установки — для цеха и монтажа' },
+      { f: 'w_from', label: 'Шир. от', type: 'int', w: 60, placeholder: '—', more: true, hint: 'Ставится только на створки шириной от…до, мм. Пусто — любая' },
+      { f: 'w_to', label: 'до', type: 'int', w: 60, placeholder: '—', more: true },
+      { f: 'h_from', label: 'Выс. от', type: 'int', w: 60, placeholder: '—', more: true, hint: 'Высота створки от…до, мм' },
+      { f: 'h_to', label: 'до', type: 'int', w: 60, placeholder: '—', more: true },
       { f: 'code', label: 'Рисунок', type: 'select', w: 140, empty: '—', hint: 'Как опция показывается на чертеже',
         options: ['hidden_hinge', 'strong_hinge', 'burglar', 'hidden_lock', 'handle_key', 'handle_button', 'handle_double', 'micro', 'limiter', 'child_lock', 'latch', 'shell', 'transom_drive'].map((v) => ({ v, t: v })) },
       { f: 'is_default', label: 'По умолч.', type: 'bool' }, { f: 'sort', label: '№', type: 'int', w: 55 }, { f: 'active', label: 'Вкл', type: 'bool' },
@@ -606,12 +644,70 @@ export default {
       { f: 'code', label: 'Код', type: 'text', w: 90, more: true, hint: 'tempered / tempered2 — закалка (на чертеже подпись «зак.»)' },
       { f: 'panel', label: 'И для панелей', type: 'bool', more: true }, { f: 'sort', label: '№', type: 'int', w: 55, more: true },
     ];
+    // ----- Номенклатура фурнитуры -----
+    const HW_CAT_KINDS = { window: 'оконная', door: 'дверная', handles: 'ручки', accessory: 'прочая фурнитура', fasteners: 'крепёж', other: 'другое' };
+    const hwCat = ref(null);
+    const hwSearch = ref('');
+    watch(() => lookups.hw_catalogs, (list) => { if (!list.some((x) => x.id === hwCat.value)) hwCat.value = list[0]?.id ?? null; }, { immediate: true });
+    const hwArtCount = (id) => lookups.hw_articles.filter((a) => a.catalog_id === id).length;
+    const hwArtFilter = computed(() => {
+      const q = hwSearch.value.toLowerCase();
+      return q ? (a) => String(a.sku).toLowerCase().includes(q) || String(a.name).toLowerCase().includes(q) : null;
+    });
+    const hwArtLabel = (a) => {
+      const cat = lookups.hw_catalogs.find((x) => x.id === a.catalog_id);
+      return `${a.sku} — ${a.name}${+a.price ? ' · ' + money(a.price) : ''}${cat ? ' [' + (cat.brand || cat.name) + ']' : ''}${a.active == 0 ? ' (откл.)' : ''}`;
+    };
+    const hwArtOpts = () => lookups.hw_articles.map((a) => ({ v: a.id, t: hwArtLabel(a) }));
+    const hwOptLabels = computed(() => Object.fromEntries(lookups.hw_options.map((o) => [o.id, `${o.icon || ''} ${o.name} (${o.grp})`])));
+    const HW_GRPS = ['Запоры (приводы)', 'Угловые переключатели', 'Ножницы', 'Средние запоры', 'Вертикальные запоры', 'Микролифт', 'Петли', 'Декоративные накладки',
+      'Ответные планки', 'Ручки', 'Защёлки', 'Ограничители', 'Микропроветривание', 'Детские замки', 'Подъёмники', 'Фрамужные приводы', 'Противовзлом', 'Крепёж', 'Прочее'];
+    const hwCatCols = [
+      { f: 'name', label: 'Каталог', type: 'text', w: 220 }, { f: 'brand', label: 'Бренд', type: 'text', w: 100 },
+      { f: 'kind', label: 'Вид', type: 'select', w: 140, options: Object.entries(HW_CAT_KINDS).map(([v, t]) => ({ v, t })) },
+      { f: 'supplier_id', label: 'Поставщик', type: 'select', w: 170, empty: '—', options: () => lookups.suppliers.map((s) => ({ v: s.id, t: s.name })), hint: 'Кому уходит заказ товаров этого каталога' },
+      { f: 'currency', label: 'Валюта', type: 'select', w: 80, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Цены в рублях пересчитываются по курсу из «Параметров расчёта»' },
+      { f: 'note', label: 'Примечание', type: 'text', w: 260 }, { f: 'sort', label: '№', type: 'int', w: 55 }, { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
+    const hwArtCols = [
+      { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 260 },
+      { f: 'grp', label: 'Тип', type: 'select', w: 150, options: HW_GRPS.map((v) => ({ v, t: v })), hint: 'Группа товара в каталоге' },
+      { f: 'price', label: 'Цена', type: 'num', w: 80 }, { f: 'unit', label: 'Ед.', type: 'text', w: 50 },
+      { f: 'screws', label: 'Саморезов', type: 'int', w: 70, hint: 'Саморезов на 1 шт — идут в комплектацию' },
+      { f: 'screw_id', label: 'Саморез', type: 'select', w: 150, empty: 'общий (правило)',
+        options: () => lookups.articles.filter((a) => a.role === 'kit' && a.active != 0).map((a) => ({ v: a.id, t: (a.sku ? a.sku + ' · ' : '') + a.name })),
+        hint: 'Артикул самореза — пойдёт в закупку. Пусто — общее правило «саморезы по составу комплекта»' },
+      { f: 'locks', label: 'Цапф', type: 'int', w: 55, hint: 'Запорных цапф на 1 шт' },
+      { f: 'mount_on', label: 'Крепить', type: 'select', w: 95, options: [{ v: 'sash', t: 'на створку' }, { v: 'frame', t: 'на раму' }] },
+      { f: 'pack_qty', label: 'В упак.', type: 'num', w: 65, placeholder: '—', hint: 'Штук в упаковке — заказ поставщику округляется до упаковки' },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+      { f: 'slot', label: 'Узел', type: 'select', w: 120, empty: '—', more: true, options: Object.entries(SLOT_LABELS).map(([v, t]) => ({ v, t })) },
+      { f: 'axis', label: 'Ось', type: 'text', w: 55, more: true, hint: 'Ось / паз: 9, 13, 9/13' },
+      { f: 'ffb_from', label: 'FFB от', type: 'int', w: 60, placeholder: '—', more: true, hint: 'Ширина по фальцу, мм (справочно; подбор — в составе набора)' },
+      { f: 'ffb_to', label: 'до', type: 'int', w: 60, placeholder: '—', more: true },
+      { f: 'ffh_from', label: 'FFH от', type: 'int', w: 60, placeholder: '—', more: true, hint: 'Высота по фальцу, мм' },
+      { f: 'ffh_to', label: 'до', type: 'int', w: 60, placeholder: '—', more: true },
+      { f: 'part_len', label: 'Длина L', type: 'int', w: 60, placeholder: '—', more: true },
+      { f: 'max_kg', label: 'До, кг', type: 'int', w: 55, placeholder: '—', more: true, hint: 'Масса створки до, кг' },
+      { f: 'color', label: 'Цвет', type: 'text', w: 90, more: true }, { f: 'note', label: 'Примечание', type: 'text', w: 220, more: true },
+      { f: 'sort', label: '№', type: 'int', w: 55, more: true },
+    ];
+    const hwOptItemCols = [
+      { f: 'option_id', label: 'Опция', type: 'select', w: 200, options: () => lookups.hw_options.map((o) => ({ v: o.id, t: `${o.name} (${o.grp})` })) },
+      { f: 'article_id', label: 'Товар из номенклатуры', type: 'select', w: 340, options: hwArtOpts },
+      { f: 'qty', label: 'Кол-во', type: 'num', w: 65 },
+      { f: 'per', label: 'Считать', type: 'select', w: 120, options: [{ v: 'sash', t: 'на створку' }, { v: 'lock', t: 'на цапфу' }, { v: 'hinge', t: 'на петлю' }] },
+      { f: 'note', label: 'Примечание', type: 'text', w: 200 },
+    ];
     const hwItemCols = [
+      { f: 'article_id', label: 'Товар', type: 'select', w: 220, empty: '— свой —', options: hwArtOpts,
+        hint: 'Товар из номенклатуры: артикул, наименование, цена и саморезы берутся из каталога. «Свой» — как вписано в строке' },
       { f: 'slot', label: 'Узел', type: 'select', w: 120, options: Object.entries(SLOT_LABELS).map(([v, t]) => ({ v, t })), hint: 'Узел фурнитуры: по нему группируется состав и подбирается замена детали в створке' },
       { f: 'opening', label: 'Открывание', type: 'select', w: 150,
         options: [{ v: 'tilt_turn', t: 'Пов.-откидная' }, { v: 'turn', t: 'Поворотная' }, { v: 'tilt', t: 'Откидная' }, { v: 'any', t: 'Любая' }] },
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Деталь', type: 'text', w: 230 },
-      { f: 'qty', label: 'Кол-во', type: 'num', w: 60 }, { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 80 },
+      { f: 'qty', label: 'Кол-во', type: 'num', w: 60 }, { f: 'unit', label: 'Ед.', type: 'text', w: 50 },
+      { f: 'price', label: 'Цена', type: 'num', w: 80, hint: '0 — цена товара из номенклатуры; другое число — своя цена для этого набора' },
       { f: 'w_from', label: 'Шир. от', type: 'int', w: 65, placeholder: '—', hint: 'Ширина створки по фальцу, мм. Пусто — любая' },
       { f: 'w_to', label: 'до', type: 'int', w: 65, placeholder: '—' },
       { f: 'h_from', label: 'Выс. от', type: 'int', w: 65, placeholder: '—', hint: 'Высота створки по фальцу, мм. Пусто — любая' },
@@ -777,6 +873,6 @@ export default {
       MATCH_ROLES, shapeName, reinfSvg, addonSys, addonItems, addonFilter, addonSysId, addonFitDefaults,
       mosqSysCols, mosqMeshCols, mosqArtCols, hwOptCols, glassOptCols,
       articleCols, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
-      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, hwVer, hwMsg, hwOk, importHw };
+      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw };
   },
 };

@@ -74,6 +74,8 @@ final class PurchaseController
             foreach ($pdo->query('SELECT code, name FROM ' . Database::table('glass_options'))->fetchAll() as $o) if ($o['code']) $gOptNames[$o['code']] = $o['name'];
         } catch (\Throwable) {}
         $hwAll = array_column($pdo->query('SELECT * FROM ' . Database::table('hardware'))->fetchAll(), null, 'id');
+        // Номенклатура фурнитуры: товар → поставщик каталога, упаковка
+        $hwArts = array_column($pdo->query('SELECT a.*, c.supplier_id, c.name catalog_name FROM ' . Database::table('hw_articles') . ' a JOIN ' . Database::table('hw_catalogs') . ' c ON c.id = a.catalog_id')->fetchAll(), null, 'id');
         $suppliers = array_column($pdo->query('SELECT * FROM ' . Database::table('suppliers'))->fetchAll(), null, 'id');
 
         $lamGroups = [];  // задание на ламинацию: артикул + цвета → отрезки
@@ -98,9 +100,11 @@ final class PurchaseController
                 if ($src['type'] === 'color' && (string)($set['lam_outsource'] ?? '0') === '1') continue;
                 // Цвет комплектующего (например, москитный профиль, уголки, крепления, ручки) — отдельной строкой и в наименовании
                 $colorTail = preg_match('/\s(\((?:цвет|протянутый)[^)]+\))$/u', (string)$b['name'], $cm) ? $cm[1] : '';
-                $key = $src['type'] === 'article'
-                    ? 'A:' . ($articles[$src['id']]['sku'] ?? $src['id']) . '|' . $b['unit'] . ($colorTail !== '' ? '|' . $colorTail : '')
-                    : $src['type'] . ':' . $src['id'] . ':' . $b['name'];
+                $key = match ($src['type']) {
+                    'article' => 'A:' . ($articles[$src['id']]['sku'] ?? $src['id']) . '|' . $b['unit'] . ($colorTail !== '' ? '|' . $colorTail : ''),
+                    'hw_article' => 'H:' . $src['id'] . ($colorTail !== '' ? '|' . $colorTail : ''),
+                    default => $src['type'] . ':' . $src['id'] . ':' . $b['name'],
+                };
                 [$supplierId, $category, $pack] = match ($src['type']) {
                     'article' => [
                         $articles[$src['id']]['supplier_id'] ?? null,
@@ -108,6 +112,7 @@ final class PurchaseController
                         (float)($articles[$src['id']]['pack_qty'] ?? 0),
                     ],
                     'hardware' => [$hwAll[$src['id']]['supplier_id'] ?? null, 'Фурнитура', 0.0],
+                    'hw_article' => [$hwArts[$src['id']]['supplier_id'] ?? null, 'Фурнитура', (float)($hwArts[$src['id']]['pack_qty'] ?? 0)],
                     'color' => [null, 'Ламинация', 0.0],
                     default => [null, 'Прочее', 0.0],
                 };

@@ -233,7 +233,7 @@ final class Catalog
             'glass_options' => $pick($this->rows('glass_options', 'active = 1', 'sort, id'), ['id', 'code', 'name', 'descr', 'icon', 'price_m2', 'price_pcs', 'panel']),
             'mosq_systems' => $pick($this->rows('mosq_systems', 'active = 1', 'sort, id'), ['id', 'name', 'size_add', 'is_default']),
             'mosq_meshes' => $pick($this->rows('mosq_meshes', 'active = 1', 'sort, id'), ['id', 'name', 'price_m2', 'is_default']),
-            'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff']),
+            'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'fit_brand', 'fit_depth']),
             'reinf' => $this->reinfOptions(),
             'mount' => array_map('floatval', array_intersect_key($set, array_flip(['mount_gap_side', 'mount_gap_top', 'mount_gap_bottom', 'mount_gap_door_bottom']))),
             'settings' => [

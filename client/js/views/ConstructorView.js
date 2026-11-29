@@ -101,12 +101,12 @@ export default {
           <summary>Доборы и соединители <small>{{ c.addons?.length ? c.addons.length + ' шт' : 'нет' }}</small></summary>
           <div v-for="(a, i) in c.addons" :key="i" class="addon-row">
             <select v-model="a.side"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select>
-            <select v-model.number="a.article_id"><option v-for="ad in catalog.addons" :key="ad.id" :value="ad.id">{{ ad.name }}{{ ad.addon_size ? ' (+' + ad.addon_size + ')' : '' }}</option></select>
+            <select v-model.number="a.article_id"><option v-for="ad in addonOpts(a.article_id)" :key="ad.id" :value="ad.id">{{ ad.name }}{{ ad.addon_size ? ' (+' + ad.addon_size + ')' : '' }}</option></select>
             <button class="icon-btn icon-btn--danger" title="Убрать" @click="c.addons.splice(i, 1)">✕</button>
           </div>
           <div class="btn-row btn-row--xs">
-            <button class="btn btn--ghost btn--xs" @click="addAddon('bottom', 'ПСТ')">+ Подставочный</button>
-            <button class="btn btn--ghost btn--xs" @click="addAddon('top', 'РШ')">+ Расширитель</button>
+            <button class="btn btn--ghost btn--xs" @click="addAddon('bottom', 'stand')">+ Подставочный</button>
+            <button class="btn btn--ghost btn--xs" @click="addAddon('top', 'exp')">+ Расширитель</button>
             <button class="btn btn--ghost btn--xs" @click="addAddon('right', '')">+ Другой</button>
           </div>
           <p class="muted small" v-if="result?.geometry.addons?.length">С доборами: {{ result.geometry.outer.w }}×{{ result.geometry.outer.h }} мм</p>
@@ -1237,12 +1237,29 @@ export default {
 
     // ----- Доборы и подоконник отдельного блока составного изделия -----
     const SIDE_NAMES = { bottom: 'снизу', top: 'сверху', left: 'слева', right: 'справа' };
+    /**
+     * Доборы и соединители, подходящие к системе изделия: общие (без бренда) и с тем же брендом и глубиной профиля.
+     * Доборы своего бренда — первыми.
+     */
+    const curSystem = computed(() => (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id) || null);
+    const addonFits = (a) => {
+      if (!a.fit_brand) return true;
+      const sy = curSystem.value;
+      return !!sy && (sy.brand || '') === a.fit_brand && (!a.fit_depth || +a.fit_depth === +sy.depth_mm);
+    };
+    const sysAddons = computed(() => (catalog.value?.addons || []).filter(addonFits).sort((x, y) => (!!y.fit_brand - !!x.fit_brand)));
+    /** Список для выбора: подходящие + уже выбранный (даже если не подходит). */
+    const addonOpts = (id) => {
+      const l = sysAddons.value;
+      const cur = id && !l.some((a) => +a.id === +id) ? (catalog.value?.addons || []).find((a) => +a.id === +id) : null;
+      return cur ? [cur, ...l] : l;
+    };
     /** Доборы (не соединители): подставочный, расширители и т.п. */
-    const plainAddons = computed(() => (catalog.value?.addons || []).filter((a) => !a.conn_kind));
+    const plainAddons = computed(() => sysAddons.value.filter((a) => !a.conn_kind));
     const blockAddons = computed(() => (selBlock.value ? (c.value.addons || []).map((a, i) => ({ a, i })).filter((x) => x.a.unit === selBlock.value.path) : []));
     function addBlockAddon(side) {
       const list = plainAddons.value;
-      const art = (side === 'bottom' && list.find((a) => /подстав/i.test(a.name))) || list[0];
+      const art = (side === 'bottom' && list.find((a) => /подстав|донн/i.test(a.name))) || list[0];
       if (!art || !selBlock.value) return;
       c.value.addons = [...(c.value.addons || []), { side, article_id: art.id, unit: selBlock.value.path }];
     }
@@ -1260,9 +1277,10 @@ export default {
       c.value.extras.unit_sills = list.filter((x) => x.sill_depth || x.drip_depth);
     }
 
-    function addAddon(side, skuPrefix) {
-      const list = catalog.value.addons || [];
-      const art = list.find((a) => skuPrefix && a.sku.startsWith(skuPrefix)) || list[0];
+    function addAddon(side, kind) {
+      const list = plainAddons.value;
+      const re = kind === 'stand' ? /подстав|донн/i : kind === 'exp' ? /расшир/i : null;
+      const art = (re && list.find((a) => re.test(a.name))) || list[0];
       if (!art) return;
       c.value.addons = [...(c.value.addons || []), { side, article_id: art.id }];
     }
@@ -1548,8 +1566,8 @@ export default {
 
     // ---------- Составные изделия: блоки и соединители ----------
     const CONN_LABELS = { strip: 'Соединительный профиль', h: 'H-профиль', plate: 'Накладная планка', pipe: 'Соединительная труба', bay: 'Эркер', corner: 'Соединительный угол' };
-    const connectors = computed(() => (catalog.value?.addons || []).filter((a) => a.conn_kind && a.conn_kind !== 'adapter'));
-    const adapters = computed(() => (catalog.value?.addons || []).filter((a) => a.conn_kind === 'adapter'));
+    const connectors = computed(() => sysAddons.value.filter((a) => a.conn_kind && a.conn_kind !== 'adapter'));
+    const adapters = computed(() => sysAddons.value.filter((a) => a.conn_kind === 'adapter'));
     const connectorGroups = computed(() => {
       const out = {};
       for (const a of connectors.value) (out[a.conn_kind] ??= []).push(a);
@@ -2016,7 +2034,7 @@ export default {
 
     return {
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

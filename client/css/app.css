@@ -1452,3 +1452,8 @@ a.rule-tag:hover { background: var(--c-primary); color: #fff; }
 .kit-try__res { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .kit-try__chip { padding: 2px 8px; border-radius: 999px; background: var(--c-surface); border: 1px solid #b9cde8; font-weight: 600; font-size: 12px; }
 .kit-try__chip small { font-weight: 400; color: var(--c-muted); }
+
+/* Колонка «Система» в таблицах — по левому краю */
+.table--edit th.is-left, .table--edit td.is-left { text-align: left; }
+.table--edit td.is-left select, .table--edit td.is-left input { text-align: left; text-align-last: left; }
+.table--edit td.is-left .cell-label-text { display: block; text-align: left; padding-left: 4px; }

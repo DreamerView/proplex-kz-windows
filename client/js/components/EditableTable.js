@@ -42,7 +42,7 @@ export default {
             <col v-if="!readonly" style="width: 26px">
           </colgroup>
           <thead><tr>
-            <th v-for="c in shownCols" :key="c.f" :title="(c.hint || '') || c.label">{{ c.label }}<span v-if="c.hint" class="hint-dot">?</span></th>
+            <th v-for="c in shownCols" :key="c.f" :class="{ 'is-left': isLeft(c) }" :title="(c.hint || '') || c.label">{{ c.label }}<span v-if="c.hint" class="hint-dot">?</span></th>
             <th v-if="!readonly"></th>
           </tr></thead>
           <tbody v-for="grp in grouped" :key="grp.name">
@@ -62,7 +62,7 @@ export default {
               </td>
             </tr>
             <tr v-for="row in (collapsible && isShut(grp.name) ? [] : grp.rows)" :key="row.id" :class="{ 'is-saved': savedId === row.id, 'is-off': row.active == 0 }">
-              <td v-for="c in shownCols" :key="c.f" :class="{ 'is-wide': c.type === 'text' && (c.w || 80) >= 180 }">
+              <td v-for="c in shownCols" :key="c.f" :class="{ 'is-wide': c.type === 'text' && (c.w || 80) >= 180, 'is-left': isLeft(c) }">
                 <span v-if="c.type === 'label'" class="cell-label-text">{{ row[c.f] }}</span>
                 <span v-else-if="c.type === 'render'" class="cell-render" :class="{ 'is-click': c.click }" :title="c.title ? c.title(row) : ''" v-html="c.render(row)" @click="c.click && c.click(row)"></span>
                 <label v-else-if="c.type === 'bool'" class="switch">
@@ -185,6 +185,8 @@ export default {
       }
     }
 
-    return { visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, shownCols, colPct, isShut, toggleGrp, expandAll };
+    /** Колонка «Система» и колонки с left: true — по левому краю. */
+    const isLeft = (c) => !!c.left || c.f === 'system_id' || c.label === 'Система';
+    return { isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, shownCols, colPct, isShut, toggleGrp, expandAll };
   },
 };

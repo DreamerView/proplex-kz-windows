@@ -25,7 +25,7 @@ final class AdminController
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'waste_pct' => 'f',
             'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'pack_qty' => 'fn',
             'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b',
-            'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'reinf_cat_id' => 'in',
+            'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'fit_brand' => 'so', 'fit_depth' => 'in', 'reinf_cat_id' => 'in',
         ],
         'reinf_catalog' => [
             'code' => 's', 'sku' => 's', 'shape' => 'so', 'dims' => 'so', 'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'price' => 'f',

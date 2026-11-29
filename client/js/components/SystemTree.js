@@ -4,6 +4,13 @@
  */
 export function sysMatch(item, sf, systems) {
   if (sf === '' || sf == null) return true;
+  // Добор под бренд (и глубину профиля) без своей системы: виден у бренда и у его подходящих систем
+  if (item.fit_brand && (item.system_id === null || item.system_id === '' || item.system_id === undefined)) {
+    if (sf === 'general') return false;
+    if (sf.startsWith('brand:')) return item.fit_brand === sf.slice(6);
+    const sy = systems.find((x) => String(x.id) === sf);
+    return !!sy && (sy.brand || '') === item.fit_brand && (!item.fit_depth || +item.fit_depth === +sy.depth_mm);
+  }
   if (sf === 'general') return item.system_id === null || item.system_id === '' || item.system_id === undefined;
   if (sf.startsWith('brand:')) {
     const sy = systems.find((x) => String(x.id) === String(item.system_id));

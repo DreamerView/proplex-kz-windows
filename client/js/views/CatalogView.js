@@ -143,7 +143,7 @@ export default {
                   <p v-else class="muted small">В системе нет профиля этой роли.</p>
                 </div>
                 <div class="match__list">
-                  <div class="muted small match__hint">Сечения, которые по каталогу подходят к этому профилю. «В системе» — добавить со всеми толщинами (выбор толщины — в конструкторе).</div>
+                  <div class="muted small match__hint">Только сечения, которые по каталогу подходят к этому профилю. «В системе» — добавить со всеми толщинами (выбор толщины — в конструкторе). «✕ не подходит» — убрать из списка.</div>
                   <div v-for="g in matchList" :key="g.code" class="match__row" :class="{ 'is-sel': previewCode === g.code, 'is-on': g.inSys, 'is-bad': !g.linked }" @mouseenter="matchPreview = g.code">
                     <span class="match__pic" v-html="reinfSvg(g.rows[0], 34)"></span>
                     <div class="match__txt"><b>{{ g.code }} · {{ secName(g.rows[0]) }}</b>
@@ -151,6 +151,7 @@ export default {
                         · <span :class="g.linked ? 'text-ok' : 'text-danger'">{{ g.linked ? '✓ подходит по каталогу' : '✗ не отмечено в каталоге' }}</span></small></div>
                     <span class="match__acts">
                       <button v-if="!g.linked && matchProfile" type="button" class="btn btn--ghost btn--xs" title="Отметить в каталоге: сечение подходит к этому профилю" @click="linkFit(g)">✓ подходит</button>
+                      <button v-else-if="g.linked && !g.inSys && matchProfile" type="button" class="btn btn--ghost btn--xs" title="Снять отметку в каталоге: сечение не подходит к этому профилю — пропадёт из списка" @click="unlinkFit(g)">✕ не подходит</button>
                       <label class="check check--sm"><input type="checkbox" :checked="g.inSys" @change="toggleInSystem(g, $event.target.checked)"> в системе</label>
                     </span>
                   </div>
@@ -170,9 +171,9 @@ export default {
           <system-tree v-model="addonSys" :systems="lookups.systems" :items="addonItems" all-label="Все доборы"/>
           <div class="nom-main">
             <p class="muted small">Доборы добавляются в конструкторе по сторонам изделия. «Добавка к габариту» — на сколько мм элемент увеличивает размер с этой стороны
-              (в режиме «по проёму» изделие уменьшается на эту величину; у нащельника — 0). Здесь же соединители блоков: трубы, эркеры, H-профили. «Общие» подходят ко всем системам.</p>
+              (в режиме «по проёму» изделие уменьшается на эту величину; у нащельника — 0). Здесь же соединители блоков: трубы, эркеры, H-профили. «Бренд» и «Глубина» — добор только для систем этого бренда и монтажной глубины (например, ПРОПЛЕКС 58 мм); пусто — подходит ко всем.</p>
             <editable-table table="articles" :cols="addonCols" :filter="addonFilter" @changed="loadLookups('articles')"
-              :defaults="{ role: 'addon', unit: 'м', waste_pct: 5, pack_qty: 6, addon_size: 20, system_id: addonSysId }"/>
+              :defaults="{ role: 'addon', unit: 'м', waste_pct: 5, pack_qty: 6, addon_size: 20, ...addonFitDefaults }"/>
           </div>
         </div>
       </template>
@@ -432,7 +433,7 @@ export default {
     /** Сечения (артикулы) для роли: отмечены ли в каталоге к профилю, стоят ли в системе. Только подходящие — или все. */
     const matchFull = computed(() => {
       if (!reinfSystem.value) return [];
-      const sysArts = lookups.articles.filter((a) => String(a.system_id) === String(reinfSystem.value.id) && a.role === 'reinf_' + matchRole.value);
+      const sysArts = lookups.articles.filter((a) => String(a.system_id) === String(reinfSystem.value.id) && a.role === 'reinf_' + matchRole.value && a.active != 0);
       const groups = new Map();
       for (const c of catRows.value) {
         if (c.active == 0 && !sysArts.some((a) => String(a.reinf_cat_id) === String(c.id))) continue;
@@ -490,6 +491,14 @@ export default {
       const pid = matchProfile.value ? +matchProfile.value.id : 0;
       if (!pid) return;
       await api.adminUpdate('reinf_catalog', g.rows[0].id, { fit_profiles: [...fitIdsOf(g.rows[0]), pid].join(',') });
+      await loadLookups('reinf_catalog', 'articles');
+      reloadReinf();
+    }
+    /** Сечение не подходит к профилю: убрать профиль из «Подходит к» (для всех толщин). */
+    async function unlinkFit(g) {
+      const pid = matchProfile.value ? +matchProfile.value.id : 0;
+      if (!pid) return;
+      await api.adminUpdate('reinf_catalog', g.rows[0].id, { fit_profiles: fitIdsOf(g.rows[0]).filter((v) => v !== pid).join(',') || null });
       await loadLookups('reinf_catalog', 'articles');
       reloadReinf();
     }
@@ -558,8 +567,19 @@ export default {
     const addonItems = computed(() => lookups.articles.filter((a) => a.role === 'addon'));
     const addonFilter = computed(() => { const sf = addonSys.value; return (a) => a.role === 'addon' && sysMatch(a, sf, lookups.systems); });
     const addonSysId = computed(() => (lookups.systems.some((x) => String(x.id) === addonSys.value) ? +addonSys.value : null));
+    /** Новый добор в выбранном бренде / системе — под этот бренд (и глубину системы). */
+    const addonFitDefaults = computed(() => {
+      const v = addonSys.value || '';
+      if (v.startsWith('brand:')) return { fit_brand: v.slice(6) };
+      const sy = lookups.systems.find((x) => String(x.id) === v);
+      return sy ? { fit_brand: sy.brand || null, fit_depth: +sy.depth_mm || null } : {};
+    });
     const addonCols = [
-      { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, empty: '— общий —', w: 130 },
+      { f: 'fit_brand', label: 'Бренд', type: 'select', w: 110, empty: '— любой —', options: () => [...new Set(lookups.systems.map((s) => s.brand).filter(Boolean))].map((b) => ({ v: b, t: b })),
+        hint: 'Добор своего бренда: в конструкторе виден только для систем этого бренда' },
+      { f: 'fit_depth', label: 'Глубина', type: 'select', w: 80, empty: 'любая', options: () => [...new Set(lookups.systems.map((s) => +s.depth_mm).filter(Boolean))].sort((a, b) => a - b).map((d) => ({ v: d, t: d + ' мм' })),
+        hint: 'Монтажная глубина профиля, к которой подходит добор (58, 70…)' },
+      { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, empty: '— общий —', w: 130, more: true },
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 },
       { f: 'name', label: 'Наименование', type: 'text', w: 260 },
       { f: 'addon_size', label: 'Добавка к габариту, мм', type: 'int', w: 100 },
@@ -763,9 +783,9 @@ export default {
 
     return { TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
       reinfMode, reinfSys, matchRole, matchPreview, matchAll, matchHidden, previewCode, secName,
-      ROLE_SHORT, linkFit, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
+      ROLE_SHORT, linkFit, unlinkFit, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
       catRows, catCols, catLabel, money,
-      MATCH_ROLES, shapeName, reinfSvg, addonSys, addonItems, addonFilter, addonSysId,
+      MATCH_ROLES, shapeName, reinfSvg, addonSys, addonItems, addonFilter, addonSysId, addonFitDefaults,
       mosqSysCols, mosqMeshCols, mosqArtCols, hwOptCols, glassOptCols,
       articleCols, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, hwVer, hwMsg, hwOk, importHw };

@@ -165,6 +165,15 @@ export default {
         list[0].style.backfaceVisibility = 'hidden';
         return list;
       };
+      // Пилястры на импостах — короб снаружи на всю длину (от рамы до рамы), цвет — наружный
+      for (const m of g.value.mullions || []) {
+        const p = m.pilaster;
+        if (!p) continue;
+        const v = m.dir === 'v', dep = mm(p.d);
+        const x = v ? (m.x1 - p.w / 2) * K : p.from * K, y = v ? p.from * K : (m.y1 - p.w / 2) * K;
+        const w = v ? p.w * K : (p.to - p.from) * K, h = v ? (p.to - p.from) * K : p.w * K;
+        out.push(...face(x, y, w, h, -D / 2 - dep, dep, filmOut.value, 0.28).map((f2) => ({ ...f2, title: p.name })));
+      }
       for (const a of g.value.addons || []) {
         const w = Math.max(a.w, 4) * K, h = Math.max(a.h, 4) * K;
         out.push(...face(a.x * K, a.y * K, w, h, -D / 2, D, colIn.value).map((f) => ({ ...f, title: a.name })));

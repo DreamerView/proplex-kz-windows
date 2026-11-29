@@ -158,6 +158,7 @@ final class PurchaseController
                     // Калёные и с плёнкой — отдельной строкой: это другой стеклопакет для стекольщика
                     $opts = array_map(fn($o) => $gOptNames[$o] ?? $o, (array)($g['opts'] ?? []));
                     sort($opts);
+                    if (!empty($g['shape_note'])) $opts[] = 'фигурный — ' . $g['shape_note'];
                     $gkey = "{$g['id']}:{$g['w']}x{$g['h']}:" . implode('|', $opts);
                     $glass[$gkey] ??= [
                         'glass_id' => $g['id'], 'kind' => $g['kind'], 'formula' => $g['formula'], 'name' => $g['name'],

@@ -83,7 +83,7 @@ export default {
     /** Обрезка viewBox (мм, в координатах изделия) — для слоя створки. */
     crop: { type: Object, default: null },
   },
-  emits: ['select', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
+  emits: ['shape-drag', 'select', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
   template: `
     <div class="drawing-wrap" ref="wrap" @click.self="editable && $emit('select', null)">
     <svg ref="svg" class="drawing" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'is-dragging': drag, 'drawing--bare': bare }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
@@ -354,6 +354,13 @@ export default {
           </template>
         </g>
 
+        <!-- Пилястры на импостах: снаружи — профиль в цвете снаружи, изнутри не видны — пунктир -->
+        <g v-for="(m, i) in layer === 'sash' || compact ? [] : g.mullions.filter((x) => x.pilaster)" :key="'pil' + i" class="pilaster" :class="{ 'pilaster--in': !outside }" :transform="offsetOf(m)">
+          <rect v-bind="pilRect(m)" :fill="outside ? (g.color_out || '#fff') : 'none'" rx="2"/>
+          <line v-if="outside" v-bind="pilAxis(m)" class="pilaster__line"/>
+          <title>{{ m.pilaster.name }} · {{ m.pilaster.w }}×{{ m.pilaster.d }} мм · L {{ m.pilaster.len }} мм{{ m.pilaster.metal ? ' · металл ' + m.pilaster.metal : '' }}</title>
+        </g>
+
         <!-- Зоны захвата импостов — поверх ячеек -->
         <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mh' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m), 'is-drag': isDragged(m) }" :transform="offsetOf(m)">
           <rect v-if="!compact && !bare && problems.includes(mkey(m))" v-bind="mullionRect(m)" class="problem-mark problem-mark--bar"/>
@@ -395,6 +402,14 @@ export default {
       </g>
 
       <!-- Изменение габарита: тянуть за край рамы -->
+      <!-- Фигурное изделие: углы и вершины тянутся мышью (вид изнутри) -->
+      <g v-if="g.shape && g.shape.handles && editable && !compact && !bare && !layer && !outside" class="shape-handles">
+        <polyline v-if="shapeDrag && shapePreview" :points="shapePreview" class="shape-preview"/>
+        <circle v-for="(h, i) in g.shape.handles" :key="'sh' + i" :cx="shapeDrag && shapeDrag.i === i ? shapeDrag.x : h.x" :cy="shapeDrag && shapeDrag.i === i ? shapeDrag.y : h.y"
+                :r="Math.max(14, Math.min(g.width, g.height) * 0.018)" class="shape-handle" :class="{ 'is-drag': shapeDrag && shapeDrag.i === i }"
+                @pointerdown.stop="startShapeDrag($event, h, i)" @click.stop><title>{{ h.title }} — тяните мышью</title></circle>
+        <text v-if="shapeDrag" :x="shapeDrag.x" :y="shapeDrag.y - Math.max(30, g.height * 0.03)" class="shape-drag-label">{{ shapeDragLabel }}</text>
+      </g>
       <g v-if="editable && !compact && !bare && !layer" class="resize">
         <rect v-if="rz" v-bind="rzPreview" class="rz-preview"/>
         <text v-if="rz" v-bind="rzLabelPos" class="rz-label">{{ Math.round(rz.cur.w) }} × {{ Math.round(rz.cur.h) }} мм</text>
@@ -495,6 +510,12 @@ export default {
     const uid = 'wd' + Math.random().toString(36).slice(2, 8);
     const g = computed(() => props.geometry);
     const outside = computed(() => props.view === 'out');
+    /** Пилястра: прямоугольник по оси импоста (ширина — лицо профиля) от рамы до рамы. */
+    const pilRect = (m) => {
+      const p = m.pilaster, w = p.w;
+      return m.dir === 'v' ? { x: m.x1 - w / 2, y: p.from, width: w, height: p.to - p.from } : { x: p.from, y: m.y1 - w / 2, width: p.to - p.from, height: w };
+    };
+    const pilAxis = (m) => (m.dir === 'v' ? { x1: m.x1, y1: m.pilaster.from + 8, x2: m.x1, y2: m.pilaster.to - 8 } : { x1: m.pilaster.from + 8, y1: m.y1, x2: m.pilaster.to - 8, y2: m.y1 });
     const W = () => g.value.width;
     /** Зеркалирование X для вида снаружи (подписи, размеры). */
     const mx = (x) => (outside.value ? W() - x : x);
@@ -802,6 +823,53 @@ export default {
       if (x < 0 || x > g.value.width || pt.y < 0 || pt.y > g.value.height) return;
       emit('context', { x: Math.round(x), y: Math.round(pt.y), clientX: ev.clientX, clientY: ev.clientY });
     }
+    // ----- Перетаскивание углов фигурного изделия -----
+    const shapeDrag = ref(null);
+    function startShapeDrag(ev, h, i) {
+      if (!props.editable || ev.button > 0) return;
+      ev.preventDefault();
+      const pt = svgPoint(ev);
+      shapeDrag.value = { h, i, sx: pt.x, sy: pt.y, x: h.x, y: h.y };
+      window.addEventListener('pointermove', onShapeMove);
+      window.addEventListener('pointerup', onShapeUp, { once: true });
+    }
+    function onShapeMove(ev) {
+      const d = shapeDrag.value;
+      if (!d) return;
+      const pt = svgPoint(ev), W = g.value.width, H = g.value.height;
+      const r10 = (v) => Math.round(v / 10) * 10;
+      let x = d.h.x + pt.x - d.sx, y = d.h.y + pt.y - d.sy;
+      if (d.h.key === 'tl') { x = Math.min(W * 0.45, Math.max(0, x)); y = Math.min(H - 150, Math.max(0, y)); }
+      else if (d.h.key === 'tr') { x = Math.min(W, Math.max(W * 0.55, x)); y = Math.min(H - 150, Math.max(0, y)); }
+      else if (d.h.key === 'apex') { x = Math.min(W, Math.max(0, x)); y = Math.min(H - 300, Math.max(-H, y)); }
+      else if (d.h.key === 'spring') { x = d.h.x; y = Math.min(Math.min(W / 2, H - 150), Math.max(50, y)); }
+      d.x = r10(x); d.y = r10(y);
+    }
+    function onShapeUp() {
+      window.removeEventListener('pointermove', onShapeMove);
+      const d = shapeDrag.value;
+      shapeDrag.value = null;
+      if (d && (d.x !== d.h.x || d.y !== d.h.y)) emit('shape-drag', { key: d.h.key, x: d.x, y: d.y, dx: d.x - d.h.x, dy: d.y - d.h.y });
+    }
+    onBeforeUnmount(() => window.removeEventListener('pointermove', onShapeMove));
+    /** Пунктир новой формы во время перетаскивания (прямые стороны). */
+    const shapePreview = computed(() => {
+      const d = shapeDrag.value, sides = g.value.shape?.frame_sides;
+      if (!d || !sides || sides.some((s) => s.arc)) return '';
+      const pts = sides.map((s) => [...s.a]);
+      const k = pts.findIndex((p) => Math.abs(p[0] - d.h.x) < 0.6 && Math.abs(p[1] - d.h.y) < 0.6);
+      if (k >= 0) pts[k] = [d.x, d.y];
+      return [...pts, pts[0]].map((p) => p.join(',')).join(' ');
+    });
+    const shapeDragLabel = computed(() => {
+      const d = shapeDrag.value;
+      if (!d) return '';
+      const H = g.value.height;
+      if (d.h.key === 'spring') return `подъём ${Math.round(d.y)} мм`;
+      if (d.h.key === 'apex') return `вершина ${Math.round(d.x)} мм · высота ${Math.round(H - d.y)} мм`;
+      return `${Math.round(d.x)} мм от края · высота ${Math.round(H - d.y)} мм`;
+    });
+
     function startDrag(ev, m) {
       if (!props.editable || ev.button > 0) return;
       ev.preventDefault();
@@ -950,7 +1018,7 @@ export default {
       if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
-    return { meshMounts, meshTabs, uid, g, outside, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+    return { shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };

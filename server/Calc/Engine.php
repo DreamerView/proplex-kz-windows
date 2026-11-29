@@ -64,6 +64,8 @@ final class Engine
     private int $sashCount = 0;
     private float $sashWeightMax = 0;
     private float $laminatedM = 0;
+    /** Пилястры снаружи: метры для ламинации только наружной стороны. */
+    private float $lamOutOnlyM = 0;
     private float $beadM = 0;
     private bool $hasMosquito = false;
     /** Площадь всех заполнений, м² — база для работы «остекление». */
@@ -539,7 +541,9 @@ final class Engine
         if ($type === 'trapezoid') {
             $hl = max(150, min($H, (float)($sh['hl'] ?? $H)));
             $hr = max(150, min($H, (float)($sh['hr'] ?? $H * 0.6)));
-            $pts = [[0, $H], [0, $H - $hl], [$W, $H - $hr], [$W, $H]];
+            $xl = max(0, min($W * 0.45, (float)($sh['xl'] ?? 0)));
+            $xr = max($W * 0.55, min($W, (float)($sh['xr'] ?? $W)));
+            $pts = [[0, $H], [$xl, $H - $hl], [$xr, $H - $hr], [$W, $H]];
             return [array_map(fn($i) => ['type' => 'line', 'a' => $pts[$i], 'b' => $pts[($i + 1) % 4]], range(0, 3)), null];
         }
         if ($type === 'triangle') {
@@ -557,6 +561,45 @@ final class Engine
             ['type' => 'line', 'a' => [$W, $rise], 'b' => [$W, $H]],
             ['type' => 'line', 'a' => [$W, $H], 'b' => [0, $H]],
         ], $arc];
+    }
+
+    /** Точки формы, которые тянут мышью: верхние углы трапеции, вершина треугольника, пяты арки. */
+    private function shapeHandles(string $type, array $edges, ?array $arc, int $W, int $H): array
+    {
+        if ($type === 'trapezoid') {
+            return [['key' => 'tl', 'x' => $edges[1]['a'][0], 'y' => $edges[1]['a'][1], 'title' => 'Левый верхний угол'],
+                ['key' => 'tr', 'x' => $edges[2]['a'][0], 'y' => $edges[2]['a'][1], 'title' => 'Правый верхний угол']];
+        }
+        if ($type === 'triangle') return [['key' => 'apex', 'x' => $edges[1]['a'][0], 'y' => 0, 'title' => 'Вершина: влево-вправо — положение, вверх-вниз — высота']];
+        if ($arc) return [['key' => 'spring', 'x' => 0, 'y' => $arc['rise'], 'title' => 'Пята арки: вверх-вниз — подъём арки'],
+            ['key' => 'spring', 'x' => $W, 'y' => $arc['rise'], 'title' => 'Пята арки: вверх-вниз — подъём арки']];
+        return [];
+    }
+
+    /**
+     * Стороны контура для цеха: длина, углы в начале и в конце (внутренние, половина — угол реза), дуга — радиус.
+     * Вершины — по часовой от левого нижнего угла.
+     */
+    private static function sidesInfo(array $edges): array
+    {
+        $n = count($edges);
+        $out = [];
+        foreach ($edges as $i => $e) {
+            $c1 = self::cornerAngle($edges[($i - 1 + $n) % $n], $e);
+            $c2 = self::cornerAngle($e, $edges[($i + 1) % $n]);
+            $out[] = ['n' => $i + 1, 'arc' => $e['type'] === 'arc', 'len' => round(self::edgeLen($e)), 'r' => $e['type'] === 'arc' ? round($e['r']) : null,
+                'a' => [round($e['a'][0], 1), round($e['a'][1], 1)], 'b' => [round($e['b'][0], 1), round($e['b'][1], 1)],
+                'corner1' => round($c1, 1), 'corner2' => round($c2, 1), 'cut1' => round($c1 / 2, 1), 'cut2' => round($c2 / 2, 1)];
+        }
+        return $out;
+    }
+
+    /** «трапеция: стороны 1391 · 1021 · 922 · 1097 мм, углы 82° · 71° · 117° · 90°» (от левого нижнего угла по часовой). */
+    private static function shapeNote(string $name, array $sides): string
+    {
+        $len = implode(' · ', array_map(fn($s) => $s['arc'] ? "дуга {$s['len']} (R {$s['r']})" : (string)$s['len'], $sides));
+        $ang = implode(' · ', array_map(fn($s) => round($s['corner1'], 1) . '°', $sides));
+        return "$name: стороны $len мм, углы $ang";
     }
 
     /** Длина стороны (у дуги — по дуге). */
@@ -766,11 +809,14 @@ final class Engine
             'sash_h' => (float)$s['sash_h'], 'mullion_h' => (float)$s['mullion_h'],
             'parts' => [['rect' => $rect, 'kg' => (float)$glass['weight_m2'] * $area,
                 'glass' => ['id' => (int)$glass['id'], 'w' => round($gw), 'h' => round($gh), 'formula' => $glass['formula'], 'name' => $glass['name'] . ' (фигурный)',
-                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3), 'opts' => [], 'shape' => $type]]],
+                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3), 'opts' => [], 'shape' => $type,
+                    'shape_note' => self::shapeNote(mb_strtolower($names[$type] ?? $type), self::sidesInfo($glassE)), 'sides' => self::sidesInfo($glassE)]]],
             'glass' => ['id' => (int)$glass['id'], 'formula' => $glass['formula'], 'thickness' => (int)$glass['thickness'], 'w' => round($gw), 'h' => round($gh)]];
         $this->geo['shape'] = ['type' => $type, 'outer' => self::edgesPath($edges), 'inner' => self::edgesPath($light), 'glass' => self::edgesPath($glassE),
             'arc' => $arc ? ['rise' => round($arc['rise']), 'r' => round($arc['r'])] : null,
-            'hl' => $type === 'trapezoid' ? round($H - $edges[1]['a'][1]) : null, 'hr' => $type === 'trapezoid' ? round($H - $edges[2]['a'][1]) : null];
+            'hl' => $type === 'trapezoid' ? round($H - $edges[1]['a'][1]) : null, 'hr' => $type === 'trapezoid' ? round($H - $edges[2]['a'][1]) : null,
+            'handles' => $this->shapeHandles($type, $edges, $arc, $W, $H),
+            'frame_sides' => self::sidesInfo($edges), 'glass_sides' => self::sidesInfo($glassE)];
         [$this->ctx, $this->ctxCell] = [$keep, $keepCell];
     }
 
@@ -855,9 +901,10 @@ final class Engine
                 }
                 $pos += $sizes[$i];
                 if ($i < $n - 1) {
+                    $pil = $node['pilasters'][$i] ?? null;
                     $vertical
-                        ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $b['b']], $path, $i)
-                        : $this->mullion(false, $y + $pos, $x, $w, [$b['l'], $b['r']], $path, $i);
+                        ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $b['b']], $path, $i, $pil)
+                        : $this->mullion(false, $y + $pos, $x, $w, [$b['l'], $b['r']], $path, $i, $pil);
                 }
             }
             return;
@@ -890,14 +937,14 @@ final class Engine
     }
 
     /** Импост рамы. Стыковка — по настройке системы: механическая (90°) или сварная (V-рез). */
-    private function mullion(bool $vertical, float $axis, float $start, float $len, array $ends, string $path = '', int $index = 0): void
+    private function mullion(bool $vertical, float $axis, float $start, float $len, array $ends, string $path = '', int $index = 0, mixed $pil = null): void
     {
         [$keep, $keepCell] = [$this->ctx, $this->ctxCell];
         [$this->ctx, $this->ctxCell] = ["m:$path:$index", false];
-        try { $this->mullionImpl($vertical, $axis, $start, $len, $ends, $path, $index); } finally { [$this->ctx, $this->ctxCell] = [$keep, $keepCell]; }
+        try { $this->mullionImpl($vertical, $axis, $start, $len, $ends, $path, $index, $pil); } finally { [$this->ctx, $this->ctxCell] = [$keep, $keepCell]; }
     }
 
-    private function mullionImpl(bool $vertical, float $axis, float $start, float $len, array $ends, string $path = '', int $index = 0): void
+    private function mullionImpl(bool $vertical, float $axis, float $start, float $len, array $ends, string $path = '', int $index = 0, mixed $pil = null): void
     {
         $s = $this->sys;
         $from = $start + $this->d($ends[0]);
@@ -908,9 +955,51 @@ final class Engine
         $this->reinf('reinf_mullion', $bar, 20);
         $this->count['mullion']++;
         $this->count[$weld ? 'joint_t_weld' : 'joint_t_mech'] += 2; // оба торца — Т-стыки (кресты уточняются в resolveCrosses)
-        $this->geo['mullions'][] = $vertical
+        $pg = $this->pilaster($vertical, $from, $to, $ends, $pil, $bar);
+        $this->geo['mullions'][] = ($vertical
             ? ['x1' => $axis, 'y1' => $from, 'x2' => $axis, 'y2' => $to, 'dir' => 'v', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']]
-            : ['x1' => $from, 'y1' => $axis, 'x2' => $to, 'y2' => $axis, 'dir' => 'h', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']];
+            : ['x1' => $from, 'y1' => $axis, 'x2' => $to, 'y2' => $axis, 'dir' => 'h', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']])
+            + ($pg ? ['pilaster' => $pg] : []);
+    }
+
+    /**
+     * Пилястра на импост — усиление снаружи: пилястровый профиль (хлыст 6,5 м, ламинируется только снаружи)
+     * и металл внутри него. От рамы до рамы — во всю длину изделия (перекрывает рамы), иначе — по импосту.
+     * Без пилястры у длинного импоста — подсказка (настройка «pilaster_from»).
+     */
+    private function pilaster(bool $vertical, float $from, float $to, array $ends, mixed $pil, float $bar): ?array
+    {
+        if (!$pil) {
+            $limit = (float)($this->set['pilaster_from'] ?? 0);
+            if ($limit > 0 && $bar >= $limit) $this->warn('Импост ' . round($bar) . " мм длиннее $limit мм — рекомендуется пилястра (усиление снаружи)");
+            return null;
+        }
+        $a = is_numeric($pil) ? $this->catalog->article((int)$pil) : null;
+        if (!$a || ($a['conn_kind'] ?? '') !== 'pilaster') $a = $this->catalog->articleByKind('pilaster', (int)$this->sys['id']);
+        if (!$a) {
+            $this->warn('Пилястра не найдена в справочнике (доборы, вид «пилястра»)');
+            return null;
+        }
+        $fh = (float)$this->sys['frame_h'];
+        $p0 = $from - ($ends[0] === 'f' ? $fh : 0);
+        $p1 = $to + ($ends[1] === 'f' ? $fh : 0);
+        $len = $p1 - $p0;
+        $lamOut = (float)($this->colors['out']['price_per_m'] ?? 0) > 0;
+        $this->profileArticle($a, $len, 'Пилястра ' . ($vertical ? 'вертик.' : 'гориз.'), false, 90, 'addon', $lamOut ? 'out' : null);
+        if ($lamOut) $this->lamOutOnlyM += $len / 1000;
+        $this->count['addon_m'] += $len / 1000;
+        $metal = !empty($a['fit_ids']) ? $this->catalog->article((int)explode(',', (string)$a['fit_ids'])[0]) : null;
+        if ($metal) {
+            $ml = $len - 40;
+            $this->add($metal, $ml / 1000);
+            $this->cuts[(int)$metal['id']]['article'] = $metal;
+            $this->cuts[(int)$metal['id']]['pieces'][] = ['len' => round($ml, 1), 'label' => 'Металл пилястры', 'angle' => 90];
+        } else {
+            $this->warn('У пилястры «' . $a['name'] . '» не задан металл (справочник доборов)');
+        }
+        [$fw, $fd] = array_map('floatval', array_pad(preg_split('/[x×*]/u', (string)($a['dims'] ?: '60x40')), 2, 40));
+        return ['id' => (int)$a['id'], 'name' => $a['name'], 'w' => $fw ?: 60, 'd' => $fd ?: 40, 'from' => round($p0, 1), 'to' => round($p1, 1),
+            'len' => round($len), 'metal' => $metal ? ($metal['dims'] ?: $metal['name']) : null];
     }
 
     /**
@@ -1652,7 +1741,7 @@ final class Engine
         }
         foreach (['out' => 'снаружи', 'in' => 'внутри'] as $side => $label) {
             $col = $this->colors[$side];
-            $m = $this->laminatedM + ($side === 'in' && $bead ? $this->beadM : 0);
+            $m = $this->laminatedM + ($side === 'in' && $bead ? $this->beadM : 0) + ($side === 'out' ? $this->lamOutOnlyM : 0);
             $price = (float)$col['price_per_m'];
             if ($price <= 0 || $m <= 0) continue;
             if ($min > 0 && $price * $m * $waste < $min) {
@@ -2201,7 +2290,7 @@ final class Engine
         $out = [];
         foreach ($cuts as $entry) {
             $a = $entry['article'] ?? $entry;
-            $list = array_values(array_filter($entry['pieces'] ?? $entry['list'] ?? [], fn($p) => ($p['lam'] ?? null) === 'both' || ($side === 'in' && ($p['lam'] ?? null) === 'in')));
+            $list = array_values(array_filter($entry['pieces'] ?? $entry['list'] ?? [], fn($p) => ($p['lam'] ?? null) === 'both' || ($p['lam'] ?? null) === $side));
             if (!$list) continue;
             $whip = (float)($entry['whip'] ?? $a['whip_len'] ?? 0) ?: 6500;
             $out[] = ['article' => $a, 'whip' => $whip, 'pieces' => $list];

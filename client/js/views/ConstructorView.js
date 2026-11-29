@@ -62,6 +62,9 @@ export default {
           <template v-if="c.shape?.type === 'trapezoid'">
             <label title="Высота слева, мм">⟵ <input type="number" min="150" step="10" v-model.lazy.number="c.shape.hl"></label>
             <label title="Высота справа, мм"><input type="number" min="150" step="10" v-model.lazy.number="c.shape.hr"> ⟶</label>
+            <label title="Сдвиг левого верхнего угла внутрь, мм (0 — боковина вертикальная)">↘ <input type="number" min="0" step="10" :value="c.shape.xl || 0" @change="c.shape.xl = Math.max(0, +$event.target.value || 0)"></label>
+            <label title="Сдвиг правого верхнего угла внутрь, мм (0 — боковина вертикальная)"><input type="number" min="0" step="10" :value="c.width - (c.shape.xr ?? c.width)" @change="c.shape.xr = c.width - Math.max(0, +$event.target.value || 0)"> ↙</label>
+            <small class="muted">углы можно тянуть на чертеже</small>
           </template>
           <label v-if="c.shape?.type === 'triangle'" title="Положение вершины по ширине, % (50 — по центру)">вершина <input type="number" min="0" max="100" step="5" :value="Math.round((c.shape.apex ?? 0.5) * 100)" @change="c.shape.apex = Math.max(0, Math.min(100, +$event.target.value)) / 100"> %</label>
           <label v-if="c.shape?.type === 'arch'" title="Подъём арки, мм (не больше половины ширины)">подъём <input type="number" min="50" step="10" v-model.lazy.number="c.shape.rise"> мм</label>
@@ -200,7 +203,7 @@ export default {
           <product-turn v-if="result && (turning || free3d)" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
           <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="multi" :view="view" :show-locks="showLocks" editable
-                          :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
+                          :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
         <div v-if="result" class="stage-legend" :class="{ 'is-flash': legendFlash }">
@@ -333,7 +336,7 @@ export default {
 
             <div class="check-line">
               <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)" class="check check--sm"><input type="checkbox" :checked="!!selNode.mosquito" @change="setAll('mosquito', $event.target.checked || undefined)"> Москитная сетка</label>
-              <label v-if="['turn', 'tilt_turn'].some((k) => selNode.sash.startsWith(k))" class="check check--sm"><input type="checkbox" :checked="!!selNode.balcony" @change="setAll('balcony', $event.target.checked || undefined)"> Балконная дверь</label>
+              <label v-if="['turn', 'tilt_turn'].some((k) => String(selNode.sash || '').startsWith(k))" class="check check--sm"><input type="checkbox" :checked="!!selNode.balcony" @change="setAll('balcony', $event.target.checked || undefined)"> Балконная дверь</label>
             </div>
             <div class="cm__grid cm__grid--2" v-if="selNode.mosquito && catalog.mosq_meshes?.length">
               <label><span class="cm__label">Москитная система</span>
@@ -660,6 +663,17 @@ export default {
             <button class="tool" @click="centerMullion" title="Разделить поровну">⇔ Поровну</button>
             <button class="tool tool--danger" @click="removeMullion" title="Убрать этот импост">✕ Убрать импост</button>
           </div>
+          <!-- Пилястра: усиление импоста снаружи (профиль + металл), ламинация — по наружному цвету -->
+          <div class="pil-box">
+            <span class="cm__label">Пилястра — усиление снаружи</span>
+            <select :value="selMullion.pil || ''" @change="setPilaster($event.target.value)">
+              <option value="">— без пилястры —</option>
+              <option v-for="a in pilasterOpts" :key="a.id" :value="a.id">{{ a.name }}</option>
+            </select>
+            <small v-if="selMullion.m.pilaster" class="muted">Профиль {{ selMullion.m.pilaster.w }}×{{ selMullion.m.pilaster.d }} мм, L = {{ selMullion.m.pilaster.len }} мм{{ selMullion.m.pilaster.metal ? ', металл ' + selMullion.m.pilaster.metal : '' }} · снаружи, ламинация — по цвету снаружи</small>
+            <small v-else-if="pilasterFrom && selMullion.m.len >= pilasterFrom" class="pil-box__hint">⚠ Импост длиннее {{ pilasterFrom }} мм — рекомендуется пилястра</small>
+            <small v-else class="muted">Для длинных импостов и витражей: крепится к импосту снаружи, внутри — металл.</small>
+          </div>
           <div v-if="selMullion.m.dir === 'h' && alignTargets.length" class="align-box">
             <span class="cm__label">Выровнять по уровню</span>
             <select @change="alignTo(+$event.target.value); $event.target.value = ''">
@@ -691,7 +705,7 @@ export default {
           <fill-select v-if="!selNode.inner" :value="selNode.glass_id" :glass="catalog.glass" @pick="(v) => (selNode.glass_id = v)" title="Заполнение"/>
           <div class="check-line">
             <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)" class="check check--sm"><input type="checkbox" v-model="selNode.mosquito"> Сетка</label>
-            <label v-if="['turn', 'tilt_turn'].some((k) => selNode.sash.startsWith(k))" class="check check--sm" title="Балконная защёлка и ручка-ракушка">
+            <label v-if="['turn', 'tilt_turn'].some((k) => String(selNode.sash || '').startsWith(k))" class="check check--sm" title="Балконная защёлка и ручка-ракушка">
               <input type="checkbox" v-model="selNode.balcony"> Балконная дверь</label>
           </div>
           <div class="tool-row" title="Деление ячейки импостом">
@@ -737,6 +751,8 @@ export default {
             <button v-if="calcId" class="btn btn--ghost btn--sm" @click="saveAsNew" :disabled="saving">Копия</button>
           </div>
           <p v-if="saveMsg" class="alert" :class="saveOk ? 'alert--ok' : 'alert--error'">{{ saveMsg }}</p>
+          <p v-if="draftRestored" class="alert alert--info draft-note">↺ Восстановлен несохранённый расчёт (после обновления страницы).
+            <button type="button" class="link-btn" @click="dropDraft">Вернуть сохранённый</button></p>
         </div>
       </aside>
 
@@ -1453,10 +1469,29 @@ export default {
       return r;
     }
 
+    /** Разделить импостами: все выбранные ячейки сразу (каждую — поровну на n частей), иначе — текущую. */
+    /** Угол / вершина фигурного изделия перетащены на чертеже. */
+    function onShapeDrag({ key, x, y }) {
+      const sh = c.value.shape;
+      if (!sh) return;
+      const H = c.value.height, W = c.value.width;
+      if (key === 'tl') { sh.xl = Math.round(x); sh.hl = Math.round(H - y); }
+      else if (key === 'tr') { sh.xr = Math.round(x); sh.hr = Math.round(H - y); }
+      else if (key === 'apex') {
+        sh.apex = Math.round((x / W) * 1000) / 1000;
+        if (y) setSize('height', Math.round(H - y));
+      } else if (key === 'spring') sh.rise = Math.round(y);
+    }
     function doSplit(dir, n) {
-      const r = spanOf(selected.value);
-      c.value.root = splitCell(c.value.root, selected.value, dir, n, dir === 'v' ? r.w : r.h);
-      selected.value = (selected.value === '' ? '' : selected.value + '.') + '0';
+      const list = targets.value.length ? [...targets.value] : [selected.value];
+      for (const p of list) {
+        const r = spanOf(p);
+        if (!r) continue;
+        c.value.root = splitCell(c.value.root, p, dir, n, dir === 'v' ? r.w : r.h);
+      }
+      const sub = (p) => (p === '' ? '' : p + '.') + '0';
+      selected.value = sub(list[0]);
+      multi.value = list.length > 1 ? list.map(sub) : [];
     }
 
     function doMerge() {
@@ -1494,7 +1529,7 @@ export default {
       const m = result.value.geometry.mullions.find((x) => `m:${x.path}:${x.i}` === sel);
       if (!m) return null;
       const node = getNode(c.value.root, m.path);
-      return { m, node, s1: node.sizes[m.i], s2: node.sizes[m.i + 1] };
+      return { m, node, s1: node.sizes[m.i], s2: node.sizes[m.i + 1], pil: node.pilasters?.[m.i] || null };
     });
     /** Одно заполнение створки с разделением (p:путь:номер). */
     const selPart = computed(() => {
@@ -1628,6 +1663,23 @@ export default {
       const rows = kit ? hwItemsAll.value[kit.hardware_id] || [] : [];
       return (kit?.removed || []).map((id) => rows.find((x) => +x.id === id)?.sku).filter(Boolean);
     });
+    // ---------- Пилястра на импост ----------
+    const pilasterOpts = computed(() => (catalog.value?.addons || []).filter((a) => a.conn_kind === 'pilaster'));
+    const pilasterFrom = computed(() => +(catalog.value?.settings?.pilaster_from ?? 2500) || 0);
+    function setPilaster(v) {
+      const sm = selMullion.value;
+      if (!sm) return;
+      const p = { ...(sm.node.pilasters || {}) };
+      if (v) p[sm.m.i] = +v; else delete p[sm.m.i];
+      if (Object.keys(p).length) sm.node.pilasters = p; else delete sm.node.pilasters;
+    }
+    /** Импосты узла после удаления импоста i: пилястры с большими номерами сдвигаются. */
+    function shiftPilasters(node, i) {
+      if (!node.pilasters) return;
+      const p = {};
+      for (const [k, v] of Object.entries(node.pilasters)) if (+k !== i) p[+k > i ? +k - 1 : k] = v;
+      if (Object.keys(p).length) node.pilasters = p; else delete node.pilasters;
+    }
     function setMullionPart(v) {
       const sm = selMullion.value;
       if (sm) moveMullion(sm.m.path, sm.m.i, Math.round(+v) - sm.s1);
@@ -1647,6 +1699,7 @@ export default {
         if (keep && !keep.split) Object.assign(getNode(c.value.root, m.path), { sash: keep.sash, glass_id: keep.glass_id });
         selected.value = m.path;
       } else {
+        shiftPilasters(node, m.i);
         const s = [...node.sizes];
         s[m.i] += s[m.i + 1];
         s.splice(m.i + 1, 1);
@@ -1690,7 +1743,7 @@ export default {
 
     // ---------- Составные изделия: блоки и соединители ----------
     const CONN_LABELS = { strip: 'Соединительный профиль', h: 'H-профиль', plate: 'Накладная планка', pipe: 'Соединительная труба', bay: 'Эркер', corner: 'Соединительный угол' };
-    const connectors = computed(() => sysAddons.value.filter((a) => a.conn_kind && a.conn_kind !== 'adapter'));
+    const connectors = computed(() => sysAddons.value.filter((a) => a.conn_kind && !['adapter', 'pilaster', 'pilaster_metal'].includes(a.conn_kind)));
     const adapters = computed(() => sysAddons.value.filter((a) => a.conn_kind === 'adapter'));
     const connectorGroups = computed(() => {
       const out = {};
@@ -2100,6 +2153,10 @@ export default {
         }
         saveOk.value = true;
         saveMsg.value = 'Сохранено';
+        clearDraft();
+        savedJson = JSON.stringify(c.value);
+        draftBase = hashStr(savedJson);
+        draftRestored.value = false;
         if (back || (target && !orderId.value)) {
           router.push(`/orders/${target}`);
           return;
@@ -2114,6 +2171,32 @@ export default {
       } finally {
         saving.value = false;
       }
+    }
+
+    // ---------- Черновик: после обновления страницы — тот же расчёт с несохранёнными изменениями ----------
+    const draftKey = () => `ctor.draft:${orderId.value || ''}:${route.params.id || 'new'}`;
+    const draftRestored = ref(false);
+    let draftBase = 'new';
+    let savedJson = '';
+    let draftTimer = null;
+    /** Отпечаток сохранённой версии: черновик применяется только поверх той же версии. */
+    const hashStr = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); };
+    const readDraft = () => { try { return JSON.parse(localStorage.getItem(draftKey())); } catch { return null; } };
+    const clearDraft = () => { try { localStorage.removeItem(draftKey()); } catch { /* приватный режим */ } };
+    function writeDraft() {
+      if (!c.value) return;
+      const json = JSON.stringify(c.value);
+      try {
+        if (json === savedJson && !draftRestored.value) localStorage.removeItem(draftKey());
+        else if (json !== savedJson) localStorage.setItem(draftKey(), JSON.stringify({ base: draftBase, c: c.value, name: meta.name, order_id: meta.order_id, ts: Date.now() }));
+      } catch { /* приватный режим или нет места */ }
+    }
+    watch([c, () => meta.name], () => { clearTimeout(draftTimer); draftTimer = setTimeout(writeDraft, 300); }, { deep: true });
+    /** «Вернуть сохранённый»: забыть черновик и загрузить расчёт заново. */
+    function dropDraft() {
+      clearDraft();
+      draftRestored.value = false;
+      load();
     }
 
     async function load() {
@@ -2136,12 +2219,23 @@ export default {
           meta.name = data.name;
           meta.order_id = data.order_id || '';
           c.value = data.construction;
+          
         } else {
           calcId.value = null;
           meta.order_id = '';
           meta.name = orderInfo.value ? `Окно ${(orderInfo.value.items?.length || 0) + 1}` : '';
           c.value = newConstruction(catalog.value);
         }
+        savedJson = JSON.stringify(c.value);
+        draftBase = hashStr(savedJson);
+        draftRestored.value = false;
+        const dr = readDraft();
+        if (dr && dr.c && dr.base === draftBase && JSON.stringify(dr.c) !== savedJson) {
+          c.value = dr.c;
+          if (dr.name) meta.name = dr.name;
+          if (dr.order_id !== undefined && !route.params.id) meta.order_id = dr.order_id;
+          draftRestored.value = true;
+        } else if (dr) clearDraft();
         selected.value = c.value.root.split ? '0' : '';
         past.value = []; future.value = []; lastSnap = null;
         openMode.value = null; openCells.value = {};
@@ -2157,13 +2251,14 @@ export default {
     });
 
     return {
+      draftRestored, dropDraft, onShapeDrag,
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
-      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, centerMullion, removeMullion,
+      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, centerMullion, removeMullion,
       OPEN_KINDS, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, setConn, setUnitSize, unjoin,

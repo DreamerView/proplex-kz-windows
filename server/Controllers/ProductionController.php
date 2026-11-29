@@ -220,7 +220,7 @@ final class ProductionController
                 foreach ($cell['parts'] as $i => $part) {
                     $fills[] = $part['glass'] + ['cell' => $cell['path'], 'part' => count($cell['parts']) > 1 ? $i + 1 : null,
                         'light_w' => round($part['rect']['w']), 'light_h' => round($part['rect']['h'])];
-                    $gk = "{$part['glass']['formula']}|{$part['glass']['w']}x{$part['glass']['h']}";
+                    $gk = "{$part['glass']['formula']}|{$part['glass']['w']}x{$part['glass']['h']}|" . ($part['glass']['shape_note'] ?? '');
                     $glass[$gk] ??= $part['glass'] + ['qty' => 0, 'marks' => []];
                     $glass[$gk]['qty'] += $qty;
                     $glass[$gk]['marks'][] = $base . ($cell['path'] !== '' ? " яч.{$cell['path']}" : '') . ($qty > 1 ? " ×$qty" : '');

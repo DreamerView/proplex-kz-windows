@@ -88,6 +88,18 @@ final class Catalog
         return $out;
     }
 
+    /** Первый действующий артикул вида conn_kind (пилястра, металл пилястры…): сначала своей системы, затем общий. */
+    public function articleByKind(string $kind, int $systemId = 0): ?array
+    {
+        $general = null;
+        foreach ($this->rows('articles') as $a) {
+            if (($a['conn_kind'] ?? '') !== $kind) continue;
+            if ($systemId && (int)$a['system_id'] === $systemId) return $a;
+            if ($a['system_id'] === null && !$general) $general = $a;
+        }
+        return $general;
+    }
+
     public function generalArticle(string $role): ?array
     {
         foreach ($this->rows('articles') as $a) {
@@ -273,6 +285,7 @@ final class Catalog
             'settings' => [
                 'currency' => $set['currency'] ?? '₸',
                 'markup_pct' => (float)($set['markup_pct'] ?? 0),
+                'pilaster_from' => (float)($set['pilaster_from'] ?? 2500),
                 'default_system_id' => (int)($set['default_system_id'] ?? 0),
                 'default_glass_id' => (int)($set['default_glass_id'] ?? 0),
                 'default_hardware_id' => (int)($set['default_hardware_id'] ?? 0),

@@ -1861,3 +1861,25 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .b3d.s3d-stay { background: linear-gradient(90deg, #7d858e, #d7dbe0 45%, #a3abb4 60%, #6f7780); border-radius: 2px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .35);
   backface-visibility: visible; animation: s3dStay .9s ease both; animation-delay: .5s; }
 @keyframes s3dStay { from { opacity: 0; } to { opacity: 1; } }
+
+/* Пилястра в панели импоста */
+.pil-box { display: grid; gap: 4px; margin-top: 10px; padding: 8px 10px; border: 1px solid var(--c-border, #e3e7ec); border-radius: 8px; background: var(--c-soft, #f7f9fb); }
+.pil-box select { width: 100%; }
+.pil-box__hint { color: #b45309; }
+
+.drawing .pilaster rect { stroke: #4a5361; stroke-width: 1.2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.drawing .pilaster__line { stroke: #000; stroke-opacity: .18; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.drawing .pilaster--in rect { stroke-dasharray: 6 4; stroke-opacity: .7; }
+
+.draft-note { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.draft-note .link-btn { background: none; border: 0; padding: 0; color: var(--c-accent, #2563eb); cursor: pointer; text-decoration: underline; font: inherit; }
+.alert--info { background: #eef4ff; color: #1e3a8a; border-color: #c7d7fe; }
+
+/* Фигурное изделие: углы тянутся мышью */
+.drawing .shape-handle { fill: #fff; stroke: var(--c-accent, #2563eb); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: move; }
+.drawing .shape-handle:hover, .drawing .shape-handle.is-drag { fill: var(--c-accent, #2563eb); }
+.drawing .shape-preview { fill: none; stroke: var(--c-accent, #2563eb); stroke-width: 1.5; stroke-dasharray: 8 5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.drawing .shape-drag-label { font-size: 46px; text-anchor: middle; fill: var(--c-accent, #2563eb); font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 6px; pointer-events: none; }
+
+.shape-sides { margin-bottom: 8px; }
+.shape-note { color: #92400e; }

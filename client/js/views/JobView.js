@@ -129,6 +129,16 @@ export default {
               <div>
                 <h3><span class="mark" :style="{ background: color(p.mark) }">{{ p.mark }}</span> {{ p.name }} · {{ p.geometry.width }}×{{ p.geometry.height }} <small class="muted">× {{ p.qty }} шт</small></h3>
                 <p class="small">Стыки: <template v-for="j in p.joints.filter((x) => !x.code.startsWith('bar_'))" :key="j.code">{{ j.name }} ({{ j.method }}) ×{{ j.count }}; </template></p>
+                <template v-if="p.geometry.shape && p.geometry.shape.frame_sides">
+                  <p class="small"><b>Фигурная рама ({{ shapeName(p.geometry.shape.type) }})</b> — стороны по наружному контуру, от левого нижнего угла по часовой. Угол реза на каждом торце — половина угла в вершине.</p>
+                  <table class="table table--dense sheet-table shape-sides">
+                    <thead><tr><th>Сторона</th><th class="r">Длина (наруж.)</th><th class="r">Угол в начале</th><th class="r">Рез в начале</th><th class="r">Угол в конце</th><th class="r">Рез в конце</th></tr></thead>
+                    <tbody><tr v-for="s in p.geometry.shape.frame_sides" :key="s.n">
+                      <td><b>{{ s.n }}</b>{{ s.arc ? ' · дуга R ' + s.r : '' }}</td><td class="r"><b>{{ s.len }}</b></td>
+                      <td class="r">{{ s.corner1 }}°</td><td class="r"><b>{{ s.cut1 }}°</b></td><td class="r">{{ s.corner2 }}°</td><td class="r"><b>{{ s.cut2 }}°</b></td>
+                    </tr></tbody>
+                  </table>
+                </template>
                 <table class="table table--dense sheet-table">
                   <thead><tr><th>Профиль</th><th>Элемент</th><th class="r">Длина</th><th>Угол</th><th class="r">На 1 изд.</th><th class="r">Всего</th></tr></thead>
                   <tbody><tr v-for="(b, i) in groupBars(p.bars)" :key="i">
@@ -175,7 +185,7 @@ export default {
             <table class="table table--dense sheet-table">
               <thead><tr><th>№</th><th>Формула</th><th class="r">Ширина</th><th class="r">Высота</th><th class="r">Кол-во</th><th>Изделие / ячейка</th></tr></thead>
               <tbody><tr v-for="(g, i) in sheets.glass" :key="i">
-                <td>{{ i + 1 }}</td><td><b>{{ g.kind === 'panel' ? g.name : g.formula }}</b></td><td class="r"><b>{{ g.w }}</b></td><td class="r"><b>{{ g.h }}</b></td>
+                <td>{{ i + 1 }}</td><td><b>{{ g.kind === 'panel' ? g.name : g.formula }}</b><div v-if="g.shape_note" class="small shape-note">▱ фигурный, по габариту: {{ g.shape_note }}</div></td><td class="r"><b>{{ g.w }}</b></td><td class="r"><b>{{ g.h }}</b></td>
                 <td class="r">{{ g.qty }}</td><td class="small">{{ g.marks.join('; ') }}</td>
               </tr></tbody>
             </table>
@@ -323,7 +333,8 @@ export default {
     onMounted(async () => { await load(); if (tab.value !== 'board') openTab(tab.value); });
     const meshTotal = computed(() => (sheets.value?.meshes || []).reduce((n, m) => n + (+m.qty || 1), 0));
     const meshCount = (p) => (sheets.value?.meshes || []).filter((m) => m.place === p).reduce((n, m) => n + (+m.qty || 1), 0);
-    return { TAB_ICONS, meshTotal, meshCount, TABS, job, statuses, sheets, error, tab, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
+    const shapeName = (t) => ({ trapezoid: 'трапеция', triangle: 'треугольник', arch: 'арка' }[t] || t);
+    return { shapeName, TAB_ICONS, meshTotal, meshCount, TABS, job, statuses, sheets, error, tab, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       toggle, toggleStage, toggleAll, patch, groupBars, openTab, ordersReady, remove, num, date, DESC, jobTone: JOB_TONE, print: () => window.print() };
   },
 };

@@ -13,9 +13,28 @@ final class Catalog
 
     private function rows(string $table, string $where = 'active = 1', string $order = 'id'): array
     {
-        return $this->cache["$table|$where"] ??= Database::pdo()
-            ->query('SELECT * FROM ' . Database::table($table) . " WHERE $where ORDER BY $order")
-            ->fetchAll();
+        return $this->cache["$table|$where"] ??= (function () use ($table, $where, $order) {
+            $rows = Database::pdo()->query('SELECT * FROM ' . Database::table($table) . " WHERE $where ORDER BY $order")->fetchAll();
+            return $table === 'articles' ? array_map(fn($r) => $this->money($r), $rows) : $rows;
+        })();
+    }
+
+    /** Курс рубля, ₸ за 1 ₽ (0 — не задан). */
+    public function rubRate(): float
+    {
+        return (float)str_replace(',', '.', (string)($this->settings()['rate_rub'] ?? 0));
+    }
+
+    /** Цена в рублях → в тенге по курсу (price_src и currency остаются для справки). */
+    private function money(array $r): array
+    {
+        if (($r['currency'] ?? 'KZT') === 'RUB') {
+            $r['price_src'] = (float)$r['price'];
+            $rate = $this->rubRate();
+            if ($rate > 0) $r['price'] = round((float)$r['price'] * $rate, 2);
+            else $this->notices['rate_rub'] = 'Не задан курс рубля («Настройки конструктора → Параметры расчёта») — цены в рублях посчитаны как тенге';
+        }
+        return $r;
     }
 
     public function systems(): array
@@ -38,6 +57,7 @@ final class Catalog
             return $s->fetch() ?: false;
         })();
         if (!$row) return null;
+        if ($table === 'articles') $row = $this->money($row);
         if (isset($row['active']) && !(int)$row['active']) {
             $this->notices[$what . $id] = "$what «{$row['name']}» снят(а) с продажи (отключён в справочнике) — проверьте позицию";
         }

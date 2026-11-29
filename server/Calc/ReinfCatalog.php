@@ -32,9 +32,9 @@ final class ReinfCatalog
         $s->execute([$catId]);
         $c = $s->fetch();
         if (!$c) return;
-        $sql = 'UPDATE ' . Database::table('articles') . ' SET sku = ?, name = ?, shape = ?, dims = ?, thickness_mm = ?, weight_kg_m = ?, j_cm4 = ?, price = ?, supplier_id = ?, whip_len = ?, fit_ids = ?'
+        $sql = 'UPDATE ' . Database::table('articles') . ' SET sku = ?, name = ?, shape = ?, dims = ?, thickness_mm = ?, weight_kg_m = ?, j_cm4 = ?, price = ?, currency = ?, supplier_id = ?, whip_len = ?, fit_ids = ?'
             . ' WHERE reinf_cat_id = ?' . ($articleId ? ' AND id = ?' : '');
-        $args = [$c['sku'], self::label($c), $c['shape'], $c['dims'], $c['thickness_mm'], $c['weight_kg_m'], $c['j_cm4'] ?? null, $c['price'], $c['supplier_id'], $c['whip_len'], $c['fit_profiles'] ?? null, $catId];
+        $args = [$c['sku'], self::label($c), $c['shape'], $c['dims'], $c['thickness_mm'], $c['weight_kg_m'], $c['j_cm4'] ?? null, $c['price'], $c['currency'] ?? 'KZT', $c['supplier_id'], $c['whip_len'], $c['fit_profiles'] ?? null, $catId];
         if ($articleId) $args[] = $articleId;
         $pdo->prepare($sql)->execute($args);
     }
@@ -108,15 +108,15 @@ final class ReinfCatalog
                 }
             }
         }
-        $ins = $pdo->prepare("INSERT INTO $A (system_id, supplier_id, role, category, sku, name, unit, price, waste_pct, thickness_mm, shape, dims, weight_kg_m, j_cm4, whip_len, fit_ids, reinf_cat_id, pack_qty, active)
-            VALUES (?, ?, ?, 'Армирование (металл)', ?, ?, 'м', ?, 5, ?, ?, ?, ?, ?, ?, ?, ?, 6, 1)");
+        $ins = $pdo->prepare("INSERT INTO $A (system_id, supplier_id, role, category, sku, name, unit, price, currency, waste_pct, thickness_mm, shape, dims, weight_kg_m, j_cm4, whip_len, fit_ids, reinf_cat_id, pack_qty, active)
+            VALUES (?, ?, ?, 'Армирование (металл)', ?, ?, 'м', ?, ?, 5, ?, ?, ?, ?, ?, ?, ?, ?, 6, 1)");
         $on = $pdo->prepare("UPDATE $A SET active = ? WHERE id = ?");
         foreach ($want as $k => [$sysId, $role, $c]) {
             if (isset($have[$k])) {
                 if ((int)$have[$k]['active'] !== 1) $on->execute([1, $have[$k]['id']]);
                 continue;
             }
-            $ins->execute([$sysId, $c['supplier_id'], $role, $c['sku'], self::label($c), $c['price'], $c['thickness_mm'], $c['shape'], $c['dims'],
+            $ins->execute([$sysId, $c['supplier_id'], $role, $c['sku'], self::label($c), $c['price'], $c['currency'] ?? 'KZT', $c['thickness_mm'], $c['shape'], $c['dims'],
                 $c['weight_kg_m'], $c['j_cm4'] ?? null, $c['whip_len'], $c['fit_profiles'], $c['id']]);
         }
         foreach ($have as $k => $a) {

@@ -191,6 +191,7 @@ final class Engine
             'cuts' => $this->optimizeCuts(),
             'joints' => $this->jointsSummary(),
             'kit_usage' => $this->kitUsage,
+            'meshes' => $this->meshes,
             'totals' => [
                 'currency' => $this->set['currency'] ?? '₸',
                 'materials' => round($materials, 2),
@@ -346,6 +347,8 @@ final class Engine
     // ---------- Москитные сетки ----------
 
     private array $mosqNames = [];
+    /** Москитные сетки изделия для цеха: [{n, place, w, h, system, mesh, color, frame_w}]. */
+    private array $meshes = [];
     private array $curGlassOpts = [];
     private array $optNames = [];
 
@@ -445,6 +448,9 @@ final class Engine
      * Система и полотно — из ячейки (mosq_system_id / mosq_mesh_id) или изделия, иначе по умолчанию.
      * Нет систем в справочнике — по-старому, артикул «москитная сетка» за м².
      */
+    /** Москитная сетка ячейки для рисунка и 3D: где стоит, запас, ширина рамки, крепления, цвет. */
+    private ?array $meshGeo = null;
+
     private function mosquitoNet(array $light, array $node, int $n): string
     {
         $sys = $this->catalog->mosqSystem((int)($node['mosq_system_id'] ?? 0) ?: (int)($this->c['mosq_system_id'] ?? 0));
@@ -474,6 +480,16 @@ final class Engine
         }
         $this->count['mosq'] = ($this->count['mosq'] ?? 0) + 1;
         $this->mosqNames[] = $sys['name'] . ($mesh ? ', ' . mb_strtolower($mesh['name']) : '');
+        $place = ($sys['placement'] ?? 'out') === 'in' ? 'in' : 'out';
+        $this->meshGeo = [
+            'place' => $place, 'add' => $add, 'frame_w' => (int)($sys['frame_w'] ?? 25),
+            'mounts' => (int)$sys['mount_qty'], 'handles' => (int)$sys['handle_qty'],
+            'w' => round($W), 'h' => round($H), 'system' => $sys['name'], 'mesh' => $mesh['name'] ?? '',
+            'hex' => $this->acc['mosquito']['hex'] ?? '#f4f5f7',
+        ];
+        // Цех: рамки сеток — отдельным списком (размер, система, цвет, полотно)
+        $this->meshes[] = ['n' => $n, 'place' => $place, 'w' => round($W), 'h' => round($H), 'system' => $sys['name'],
+            'mesh' => $mesh['name'] ?? '', 'color' => $this->acc['mosquito']['name'] ?? '', 'frame_w' => (int)($sys['frame_w'] ?? 25)];
         return $mesh['name'] ?? '';
     }
 
@@ -705,7 +721,9 @@ final class Engine
             if (!empty($node['mosquito']) || (!empty($this->c['extras']['mosquito_all']) && $kind !== 'door')) {
                 $this->hasMosquito = true;
                 $cell['mosquito'] = true;
+                $this->meshGeo = null;
                 $cell['mesh'] = $this->mosquitoNet($light, $node, $n);
+                if ($this->meshGeo) $cell['mesh_geo'] = $this->meshGeo;
             }
         } else {
             $this->count['fixed']++;

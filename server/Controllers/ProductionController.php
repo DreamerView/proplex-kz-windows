@@ -194,6 +194,7 @@ final class ProductionController
         $products = [];
         $glass = [];
         $kit = [];
+        $meshes = [];
         $errors = [];
         foreach ($items as $it) {
             $base = $it['order_number'] . '/' . ($it['position'] ?: $it['id']);
@@ -228,10 +229,14 @@ final class ProductionController
                 $sashes[] = self::sashInfo($cell, $res);
             }
             foreach ($res['bom'] as $b) {
-                if (!in_array($b['group'], ['Соединения и крепёж', 'Фурнитура: крепёж и аксессуары', 'Комплектующие и расходники', 'Фурнитура', 'Уплотнитель'], true)) continue;
+                if (!in_array($b['group'], ['Соединения и крепёж', 'Фурнитура: крепёж и аксессуары', 'Комплектующие и расходники', 'Фурнитура', 'Уплотнитель', 'Москитные сетки'], true)) continue;
                 $k = $b['group'] . '|' . $b['sku'] . '|' . $b['name'];
                 $kit[$k] ??= ['group' => $b['group'], 'sku' => $b['sku'], 'name' => $b['name'], 'unit' => $b['unit'], 'qty' => 0.0];
                 $kit[$k]['qty'] += $b['qty'] * $qty;
+            }
+            // Москитные сетки: рамки по размерам, нарезка профиля (45°), крепления
+            foreach ($res['meshes'] ?? [] as $m) {
+                $meshes[] = $m + ['mark' => $base, 'qty' => $qty, 'product' => $it['name']];
             }
             $products[] = [
                 'mark' => $base, 'qty' => $qty, 'name' => $it['name'], 'order_number' => $it['order_number'], 'client' => $it['client_name'],
@@ -252,7 +257,7 @@ final class ProductionController
         ]);
         $company = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE skey IN ('company_name', 'company_phone')")->fetchAll(\PDO::FETCH_KEY_PAIR);
         return ['data' => [
-            'job' => $job, 'products' => $products, 'glass' => $glass, 'kit' => $kit, 'cutting' => $cutting,
+            'job' => $job, 'products' => $products, 'glass' => $glass, 'kit' => $kit, 'meshes' => $meshes, 'cutting' => $cutting,
             'errors' => $errors, 'company' => $company, 'date' => date('Y-m-d'),
         ]];
     }

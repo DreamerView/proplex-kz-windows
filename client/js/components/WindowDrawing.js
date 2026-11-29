@@ -301,9 +301,25 @@ export default {
               </template>
             </g>
             <!-- Москитная сетка: снаружи — по всему проёму створки, изнутри видна сквозь стекло -->
-            <template v-if="c.mosquito && c.sash">
-              <rect :x="c.glazing.x" :y="c.glazing.y" :width="c.glazing.w" :height="c.glazing.h" :fill="'url(#' + uid + 'mesh)'" class="mesh" :class="{ 'mesh--out': outside }"/>
-              <rect v-if="outside" :x="c.light.x" :y="c.light.y" :width="c.light.w" :height="c.light.h" class="mesh-frame"/>
+            <template v-if="c.mosquito && c.sash && !bare">
+              <!-- Сетка со своей стороны: рамка в цвете сетки по контуру, полотно, крепления -->
+              <g v-if="c.mesh_geo && outside" class="mnet" :class="'mnet--' + c.mesh_geo.place">
+                <rect :x="c.light.x - c.mesh_geo.add" :y="c.light.y - c.mesh_geo.add" :width="c.light.w + 2 * c.mesh_geo.add" :height="c.light.h + 2 * c.mesh_geo.add"
+                      :fill="'url(#' + uid + 'mesh)'" class="mesh mesh--out"/>
+                <rect :x="c.light.x - c.mesh_geo.add + c.mesh_geo.frame_w / 2" :y="c.light.y - c.mesh_geo.add + c.mesh_geo.frame_w / 2"
+                      :width="c.light.w + 2 * c.mesh_geo.add - c.mesh_geo.frame_w" :height="c.light.h + 2 * c.mesh_geo.add - c.mesh_geo.frame_w"
+                      class="mnet__frame" :stroke="c.mesh_geo.hex" :stroke-width="c.mesh_geo.frame_w"/>
+                <rect v-for="(r, k) in meshMounts(c)" :key="'mm' + k" v-bind="r" class="mnet__mount"/>
+                <!-- Бесшумный комарик в углу — знак, что это москитная сетка -->
+                <svg :x="c.light.x + c.light.w + c.mesh_geo.add - c.mesh_geo.frame_w - 78" :y="c.light.y + c.light.h + c.mesh_geo.add - c.mesh_geo.frame_w - 78"
+                     width="64" height="64" viewBox="0 0 100 100" class="mosq-bug"><g class="mosq-bug__g"><ellipse cx="50" cy="52" rx="7" ry="20" transform="rotate(-35 50 52)"/><circle cx="62" cy="34" r="5.5"/><path d="M65 30 L80 14" class="mosq-bug__line"/><path d="M48 46 C30 26 18 30 22 40 C26 50 40 50 48 50 Z M54 44 C58 20 70 14 72 24 C74 34 62 42 54 46 Z" class="mosq-bug__wing"/><path d="M46 56 L28 62 L18 78 M50 60 L38 76 L34 94 M56 58 L58 80 L66 96 M44 50 L26 48 L12 56 M58 50 L74 56 L88 66 M54 54 L70 70 L82 86" class="mosq-bug__line"/></g></svg>
+                <title>{{ c.mesh_geo.place === 'in' ? 'Внутренняя' : 'Наружная' }} москитная сетка {{ c.mesh_geo.w }}×{{ c.mesh_geo.h }} мм · {{ c.mesh_geo.system }}{{ c.mesh_geo.mesh ? ' · ' + c.mesh_geo.mesh : '' }}</title>
+              </g>
+              <!-- Изнутри сетка (и наружная, и вставная внутренняя) видна сквозь стекло створки -->
+              <template v-else>
+                <rect :x="c.glazing.x" :y="c.glazing.y" :width="c.glazing.w" :height="c.glazing.h" :fill="'url(#' + uid + 'mesh)'" class="mesh"/>
+                <svg :x="c.glazing.x + c.glazing.w - 80" :y="c.glazing.y + c.glazing.h - 80" width="60" height="60" viewBox="0 0 100 100" class="mosq-bug mosq-bug--far"><g class="mosq-bug__g"><ellipse cx="50" cy="52" rx="7" ry="20" transform="rotate(-35 50 52)"/><circle cx="62" cy="34" r="5.5"/><path d="M65 30 L80 14" class="mosq-bug__line"/><path d="M48 46 C30 26 18 30 22 40 C26 50 40 50 48 50 Z M54 44 C58 20 70 14 72 24 C74 34 62 42 54 46 Z" class="mosq-bug__wing"/><path d="M46 56 L28 62 L18 78 M50 60 L38 76 L34 94 M56 58 L58 80 L66 96 M44 50 L26 48 L12 56 M58 50 L74 56 L88 66 M54 54 L70 70 L82 86" class="mosq-bug__line"/></g></svg>
+              </template>
             </template>
             <line v-for="(l, i) in openK(c) > 0 || bare ? [] : opening(c)" :key="'o' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="opening" :class="{ 'opening--out': c.type.startsWith('door_out') }"/>
           </g>
@@ -422,6 +438,22 @@ export default {
     </div>
   `,
   setup(props, { emit }) {
+    /** Крепления сетки на чертеже (вид снаружи): наружная — Z-крепления на раме сверху и снизу; внутренняя (вставная) — фиксаторы в проёме по бокам. */
+    const meshMounts = (c) => {
+      const m = c.mesh_geo, L = c.light, a = +m.add || 0, n = Math.max(2, +m.mounts || 4), half = Math.ceil(n / 2), out = [];
+      const R = { x: L.x - a, y: L.y - a, w: L.w + 2 * a, h: L.h + 2 * a };
+      for (let i = 0; i < half; i++) {
+        const t = (i + 1) / (half + 1);
+        if (m.place === 'in') {
+          out.push({ x: R.x, y: R.y + R.h * t - 20, width: 10, height: 40 });
+          if (i + half < n) out.push({ x: R.x + R.w - 10, y: R.y + R.h * t - 20, width: 10, height: 40 });
+        } else {
+          out.push({ x: R.x + R.w * t - 22, y: R.y - 9, width: 44, height: 18 });
+          if (i + half < n) out.push({ x: R.x + R.w * t - 22, y: R.y + R.h - 9, width: 44, height: 18 });
+        }
+      }
+      return out;
+    };
     const uid = 'wd' + Math.random().toString(36).slice(2, 8);
     const g = computed(() => props.geometry);
     const outside = computed(() => props.view === 'out');
@@ -879,7 +911,7 @@ export default {
       if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
-    return { uid, g, outside, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+    return { meshMounts, uid, g, outside, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };

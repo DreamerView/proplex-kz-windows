@@ -12,10 +12,12 @@ const TABS = {
   weld: 'Сварка и сборка',
   hardware: 'Фурнитура',
   glazing: 'Остекление',
+  mosquito: 'Москитные сетки',
   kit: 'Комплектация',
   labels: 'Этикетки',
 };
 const JOB_TONE = { new: 'blue', in_work: 'orange', done: 'green' };
+const TAB_ICONS = { board: '▦', summary: '📋', cutting: '✂', weld: '🔥', hardware: '🔩', glazing: '▭', mosquito: '🕸', kit: '📦', labels: '🏷' };
 const PALETTE = ['#cfe0f7', '#d9f0d3', '#fde2c4', '#e6dcf7', '#fbd5d8', '#d3eef0', '#f3ecc2', '#e1e6ec'];
 
 export default {
@@ -51,7 +53,7 @@ export default {
       </div>
 
       <div class="tabs tabs--big no-print">
-        <button v-for="(t, key) in TABS" :key="key" :class="{ 'is-active': tab === key }" @click="openTab(key)">{{ t }}</button>
+        <button v-for="(t, key) in TABS" :key="key" :class="{ 'is-active': tab === key }" @click="openTab(key)"><i class="tab-ico">{{ TAB_ICONS[key] }}</i>{{ t }}</button>
       </div>
 
       <!-- Доска выполнения -->
@@ -178,6 +180,38 @@ export default {
             </table>
           </template>
 
+          <!-- Москитные сетки: рамки по размерам, нарезка профиля, крепления, полотно -->
+          <template v-if="tab === 'mosquito'">
+            <p v-if="!(sheets.meshes || []).length" class="muted">В задании нет москитных сеток.</p>
+            <template v-else>
+              <div class="mesh-sum">
+                <span class="mesh-sum__chip">Всего: <b>{{ meshTotal }}</b> шт</span>
+                <span class="mesh-sum__chip mesh-sum__chip--out">наружных: <b>{{ meshCount('out') }}</b></span>
+                <span class="mesh-sum__chip mesh-sum__chip--in">внутренних: <b>{{ meshCount('in') }}</b></span>
+              </div>
+              <table class="table table--dense sheet-table">
+                <thead><tr><th>Изделие</th><th>Ств.</th><th>Где</th><th class="r">Рамка, мм</th><th>Нарезка профиля (45°)</th><th>Система</th><th>Полотно</th><th>Цвет</th><th class="r">Шт</th><th class="no-print">Готово</th></tr></thead>
+                <tbody><tr v-for="(m, i) in sheets.meshes" :key="i">
+                  <td><span class="mark" :style="{ background: color(m.mark) }">{{ m.mark }}</span> <span class="small">{{ m.product }}</span></td>
+                  <td>С{{ m.n }}</td>
+                  <td><span class="mesh-place" :class="'mesh-place--' + m.place">{{ m.place === 'in' ? 'внутри' : 'снаружи' }}</span></td>
+                  <td class="r"><b>{{ m.w }} × {{ m.h }}</b></td>
+                  <td class="small">2 × {{ m.w }} · 2 × {{ m.h }} <span class="muted">(профиль {{ m.frame_w }} мм)</span></td>
+                  <td class="small">{{ m.system }}</td><td class="small">{{ m.mesh || '—' }}</td><td class="small">{{ m.color || '—' }}</td>
+                  <td class="r"><b>{{ m.qty }}</b></td>
+                  <td class="no-print"><input type="checkbox"></td>
+                </tr></tbody>
+              </table>
+              <h4>Комплектующие сеток</h4>
+              <table class="table table--dense sheet-table">
+                <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Кол-во</th><th>Ед.</th></tr></thead>
+                <tbody><tr v-for="(k, i) in sheets.kit.filter((x) => x.group === 'Москитные сетки')" :key="i">
+                  <td>{{ k.sku }}</td><td>{{ k.name }}</td><td class="r"><b>{{ num(k.qty, k.unit === 'шт' || k.unit === 'компл' ? 0 : 2) }}</b></td><td>{{ k.unit }}</td>
+                </tr></tbody>
+              </table>
+            </template>
+          </template>
+
           <!-- Комплектация: крепёж, фурнитура, расходники на всё задание -->
           <template v-if="tab === 'kit'">
             <table class="table table--dense sheet-table">
@@ -277,7 +311,9 @@ export default {
     }
 
     onMounted(async () => { await load(); if (tab.value !== 'board') openTab(tab.value); });
-    return { TABS, job, statuses, sheets, error, tab, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
+    const meshTotal = computed(() => (sheets.value?.meshes || []).reduce((n, m) => n + (+m.qty || 1), 0));
+    const meshCount = (p) => (sheets.value?.meshes || []).filter((m) => m.place === p).reduce((n, m) => n + (+m.qty || 1), 0);
+    return { TAB_ICONS, meshTotal, meshCount, TABS, job, statuses, sheets, error, tab, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       toggle, toggleStage, toggleAll, patch, groupBars, openTab, ordersReady, remove, num, date, DESC, jobTone: JOB_TONE, print: () => window.print() };
   },
 };

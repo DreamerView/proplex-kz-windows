@@ -39,19 +39,25 @@ export default {
 
     <section class="card">
       <p v-if="!jobs.length" class="muted empty">Заданий пока нет.</p>
-      <div v-else class="table-wrap">
-        <table class="table table--hover">
-          <thead><tr><th>№</th><th>Создано</th><th>Название</th><th>Заказы</th><th class="r">Изделий</th><th>Срок</th><th>Статус</th><th style="width: 200px">Готовность</th></tr></thead>
-          <tbody>
-            <tr v-for="j in jobs" :key="j.id" @click="$router.push('/jobs/' + j.id)">
-              <td><b>{{ j.number }}</b></td><td>{{ date(j.created_at) }}</td><td>{{ j.title || '—' }}</td>
-              <td class="small">{{ j.orders.join(', ') }}</td><td class="r">{{ j.units }}</td>
-              <td :class="{ 'text-danger': overdue(j) }">{{ j.due_date ? date(j.due_date) : '—' }}</td>
-              <td><span class="pill" :class="'pill--' + jobTone[j.status]">{{ j.status_label }}</span></td>
-              <td><div class="progress"><i :style="{ width: j.progress + '%' }"></i></div><small class="muted">{{ j.progress }}%</small></td>
-            </tr>
-          </tbody>
-        </table>
+      <div v-else class="job-grid">
+        <router-link v-for="j in jobs" :key="j.id" :to="'/jobs/' + j.id" class="job-card" :class="['job-card--' + j.status, { 'is-late': overdue(j) }]">
+          <div class="job-card__head">
+            <b class="job-card__no">{{ j.number }}</b>
+            <span class="pill" :class="'pill--' + jobTone[j.status]">{{ j.status_label }}</span>
+          </div>
+          <div class="job-card__title">{{ j.title || 'Без названия' }}</div>
+          <div class="job-card__orders"><span v-for="o in j.orders" :key="o" class="job-chip">№ {{ o }}</span></div>
+          <div class="job-card__ring">
+            <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" class="job-ring__bg"/>
+              <circle cx="18" cy="18" r="15.5" class="job-ring__fg" :stroke-dasharray="(j.progress * 0.974) + ' 100'"/></svg>
+            <b>{{ j.progress }}%</b>
+          </div>
+          <div class="job-card__meta">
+            <span>🪟 <b>{{ j.units }}</b> изд.</span>
+            <span>📅 создано {{ date(j.created_at) }}</span>
+            <span :class="{ 'text-danger': overdue(j) }">⏱ {{ j.due_date ? 'срок ' + date(j.due_date) + (overdue(j) ? ' · просрочено' : '') : 'срок не задан' }}</span>
+          </div>
+        </router-link>
       </div>
     </section>
   `,

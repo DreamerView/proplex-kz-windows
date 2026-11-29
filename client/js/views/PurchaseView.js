@@ -59,15 +59,16 @@ export default {
         <aside class="pu-side no-print">
           <button type="button" class="pu-side__row" :class="{ 'is-on': only === null }" @click="only = null">
             <span>Все поставщики</span><b>{{ money(d.total) }}</b></button>
-          <button v-for="s in d.suppliers" :key="s.id ?? 0" type="button" class="pu-side__row" :class="{ 'is-on': only === (s.id ?? 0) }" @click="only = s.id ?? 0">
-            <span>{{ s.name }}<small>{{ supplierInfo(s) }}</small></span><b>{{ s.sum ? money(s.sum) : '' }}</b></button>
+          <button v-for="(s, i) in d.suppliers" :key="s.id ?? 0" type="button" class="pu-side__row" :class="{ 'is-on': only === (s.id ?? 0) }" :style="{ '--acc': accent(s) }" @click="only = s.id ?? 0">
+            <i class="pu-ava">{{ initials(s.name) }}</i><span>{{ s.name }}<small>{{ supplierInfo(s) }}</small></span><b>{{ s.sum ? money(s.sum) : '' }}</b></button>
           <button v-if="d.lamination?.rows.length" type="button" class="pu-side__row" :class="{ 'is-on': only === 'lam' }" @click="only = 'lam'">
             <span>Ламинация<small>{{ d.lamination.supplier }} · {{ d.lamination.whips }} хл.</small></span><b>{{ money(d.lamination.sum) }}</b></button>
         </aside>
 
         <div class="pu-main">
-          <section v-for="s in shown" :key="s.id ?? 0" class="card card--tight pu-card">
+          <section v-for="s in shown" :key="s.id ?? 0" class="card card--tight pu-card" :style="{ '--acc': accent(s) }">
             <div class="pu-card__head">
+              <i class="pu-ava pu-ava--big">{{ initials(s.name) }}</i>
               <div class="pu-card__name"><b>{{ s.name }}</b>
                 <span class="muted small" :class="{ 'text-warn': !(s.contact || s.phone || s.email) }">{{ [s.contact, s.phone, s.email].filter(Boolean).join(' · ') || 'контакты не указаны' }}</span></div>
               <b class="pu-card__sum">{{ s.sum ? money(s.sum) : '' }}</b>
@@ -149,6 +150,10 @@ export default {
     const loading = ref(false);
     const error = ref('');
     const only = ref(null);
+    /** Цвет поставщика (по id) и инициалы — чтобы карточки различались с первого взгляда. */
+    const PALETTE = ['#2f6fed', '#0f9d7a', '#c2410c', '#7c3aed', '#be185d', '#0e7490', '#a16207', '#4d7c0f', '#475569'];
+    const accent = (s) => PALETTE[Math.abs(+(s.id ?? 0)) % PALETTE.length];
+    const initials = (n) => String(n || '?').replace(/[«»"()]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
     const shown = computed(() => (only.value === null ? d.value.suppliers : d.value.suppliers.filter((s) => (s.id ?? 0) === only.value)));
     /** Что везёт поставщик: группы и стеклопакеты — коротко для списка слева. */
     const supplierInfo = (s) => [...s.categories.map((c) => c.name), s.glass.length ? `СП ${s.glass.reduce((a, g) => a + g.qty, 0)} шт` : ''].filter(Boolean).join(', ');
@@ -197,6 +202,6 @@ export default {
       }
       return [...out.values()];
     }
-    return { glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => window.print() };
+    return { accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => window.print() };
   },
 };

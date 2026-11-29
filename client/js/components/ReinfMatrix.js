@@ -82,12 +82,15 @@ export default {
                       <button type="button" class="btn btn--ghost btn--xs rm__del" @click="removeSize(g)">Удалить сечение</button>
                     </div>
                     <table class="rm__tt">
-                      <thead><tr><th>Стенка</th><th>Вкл</th><th>Цена за м</th><th>кг/м</th><th>J, см⁴</th><th>Код поставщика</th><th>Поставщик</th><th>Хлыст, мм</th></tr></thead>
+                      <thead><tr><th>Стенка</th><th>Вкл</th><th>Цена за м</th><th>Валюта</th><th>кг/м</th><th>J, см⁴</th><th>Код поставщика</th><th>Поставщик</th><th>Хлыст, мм</th></tr></thead>
                       <tbody>
                         <tr v-for="c in g.rows" :key="c.id" :class="{ 'is-off': c.active == 0 }">
                           <td><b>{{ tTxt(c.thickness_mm) }} мм</b></td>
                           <td><input type="checkbox" :checked="c.active == 1" @change="save(c, { active: $event.target.checked ? 1 : 0 })"></td>
                           <td><input type="number" step="10" :value="c.price" :class="{ 'is-bad': !(+c.price > 0) }" @change="save(c, { price: $event.target.value })"></td>
+                          <td><select :value="c.currency || 'KZT'" @change="save(c, { currency: $event.target.value })" class="rm__cur">
+                            <option value="KZT">₸ тенге</option><option value="RUB">₽ рубли</option></select>
+                            <span v-if="c.currency === 'RUB' && rate > 0" class="muted small"> ≈ {{ Math.round(c.price * rate) }} ₸</span></td>
                           <td><input type="number" step="0.01" :value="c.weight_kg_m" @change="save(c, { weight_kg_m: $event.target.value || null })"></td>
                           <td><input type="number" step="0.01" :value="c.j_cm4" :placeholder="jCalc(c)" @change="save(c, { j_cm4: $event.target.value || null })" title="Пусто — по сечению (серым). Из каталога поставщика — впишите"></td>
                           <td><input :value="c.sku" @change="save(c, { sku: $event.target.value })"></td>
@@ -124,6 +127,7 @@ export default {
     const suppliers = ref([]);
     const defT = reactive({ frame: 1.5, sash: 1.5, mullion: 2.0 });
     const error = ref('');
+    const rate = ref(0);
     const open = ref(null);
     const q = ref('');
     const showOff = ref(false);
@@ -139,6 +143,7 @@ export default {
         systems.value = s.data;
         suppliers.value = sup.data;
         for (const r of set.data) {
+          if (r.skey === 'rate_rub') rate.value = +String(r.value).replace(',', '.') || 0;
           const k = { reinf_t_frame: 'frame', reinf_t_sash: 'sash', reinf_t_mullion: 'mullion' }[r.skey];
           if (k) defT[k] = +r.value || defT[k];
         }
@@ -219,7 +224,7 @@ export default {
     const tTitle = (g, t) => {
       const r = rowOf(g, t);
       if (!r || r.active != 1) return `Включить стенку ${tTxt(t)} мм`;
-      return `${tTxt(t)} мм · ${+r.price > 0 ? r.price + ' за м' : 'нет цены'} · J ${String(jOf(r)).replace('.', ',')} см⁴ — нажмите, чтобы выключить`;
+      return `${tTxt(t)} мм · ${+r.price > 0 ? r.price + (r.currency === 'RUB' ? ' ₽' : ' ₸') + ' за м' : 'нет цены'} · J ${String(jOf(r)).replace('.', ',')} см⁴ — нажмите, чтобы выключить`;
     };
     const jOf = (c) => (+c.j_cm4 > 0 ? +c.j_cm4 : (inertia(c.shape, c.dims, +c.thickness_mm || 1.5)?.[0] ?? '—'));
     const jCalc = (c) => { const j = inertia(c.shape, c.dims, +c.thickness_mm || 1.5); return j ? '≈ ' + String(j[0]).replace('.', ',') : '—'; };
@@ -239,7 +244,7 @@ export default {
       return run(() => api.adminCreate('reinf_catalog', {
         code: g.code, sku: `${base}-${String(t.toFixed(1)).replace('.', '')}`, shape: g.shape, dims: g.dims, thickness_mm: t,
         weight_kg_m: near.weight_kg_m ? +(near.weight_kg_m * k).toFixed(3) : null, price: near.price ? Math.round(near.price * k) : 0,
-        supplier_id: near.supplier_id, whip_len: near.whip_len, fit_profiles: [...g.fit].join(',') || null, active: 1,
+        supplier_id: near.supplier_id, whip_len: near.whip_len, currency: near.currency || 'KZT', fit_profiles: [...g.fit].join(',') || null, active: 1,
       }));
     }
 
@@ -274,7 +279,7 @@ export default {
     return {
       STD_T, ROLES, SHAPES, rows, error, open, q, showOff, shownBrands, brands, colBrands, colCount, toggleBrand, short, prof, defT,
       shownSizes, sizes, chamberOk, cellClass, cellTitle, tList, tClass, tTitle, tTxt, toggleT, toggleFit, save, renameCode, removeSize,
-      add, addSize, dup, shapeName, shapeHint, suppliers, jCalc, reinfSvg,
+      add, addSize, dup, rate, shapeName, shapeHint, suppliers, jCalc, reinfSvg,
     };
   },
 };

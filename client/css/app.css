@@ -1532,3 +1532,68 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .rm__add-price { width: 100px !important; }
 .rm__cell { position: relative; }
 .rm__cell .rm__bad { position: absolute; top: 0; right: 2px; line-height: 1; }
+
+/* ---------- Москитная сетка в 3D ---------- */
+.b3d.n3d-mesh { background:
+  repeating-linear-gradient(0deg, rgb(40 46 52 / .42) 0 1px, transparent 1px 4px),
+  repeating-linear-gradient(90deg, rgb(40 46 52 / .42) 0 1px, transparent 1px 4px), rgb(60 66 72 / .12);
+  box-shadow: inset 0 0 0 1px rgb(30 35 40 / .35); }
+.b3d.n3d-tab { border-radius: 0 0 4px 4px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .35); }
+.drawing .mnet { pointer-events: none; }
+.drawing .mnet__frame { fill: none; opacity: .97; filter: drop-shadow(0 0 1.5px rgb(0 0 0 / .45)); }
+.drawing .mnet__mount { fill: #3a3f45; rx: 3; }
+
+/* ---------- Задания в цех: карточки ---------- */
+.job-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+.job-card { position: relative; display: grid; grid-template-columns: 1fr 64px; grid-template-areas: 'head head' 'title ring' 'orders ring' 'meta meta';
+  gap: 6px 10px; padding: 14px 16px 12px; border: 1px solid var(--c-border); border-left: 4px solid #2f6fed; border-radius: 12px;
+  background: var(--c-surface); color: inherit; text-decoration: none; box-shadow: 0 1px 2px rgb(16 24 40 / 5%); transition: box-shadow .15s, transform .15s; }
+.job-card:hover { box-shadow: 0 6px 18px rgb(16 24 40 / 10%); transform: translateY(-1px); }
+.job-card--in_work { border-left-color: #e8890c; }
+.job-card--done { border-left-color: #1f9d55; }
+.job-card.is-late { border-left-color: #d92d20; }
+.job-card__head { grid-area: head; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.job-card__no { font-size: 15px; letter-spacing: .01em; }
+.job-card__title { grid-area: title; color: #3c4858; font-size: 13px; }
+.job-card__orders { grid-area: orders; display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
+.job-chip { padding: 1px 8px; border-radius: 999px; background: var(--c-primary-soft); color: var(--c-primary); font-size: 11.5px; font-weight: 600; }
+.job-card__ring { grid-area: ring; position: relative; width: 60px; height: 60px; align-self: center; }
+.job-card__ring svg { width: 60px; height: 60px; transform: rotate(-90deg); }
+.job-card__ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; }
+.job-ring__bg { fill: none; stroke: #e8edf3; stroke-width: 3.4; }
+.job-ring__fg { fill: none; stroke: #1f9d55; stroke-width: 3.4; stroke-linecap: round; }
+.job-card--new .job-ring__fg { stroke: #2f6fed; }
+.job-card--in_work .job-ring__fg { stroke: #e8890c; }
+.job-card__meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 8px; border-top: 1px dashed var(--c-border); font-size: 12px; color: var(--c-muted); }
+.job-card__meta b { color: #1f2933; }
+
+/* Значки вкладок задания */
+.tab-ico { display: inline-block; width: 1.25em; margin-right: 4px; font-style: normal; text-align: center; opacity: .8; }
+.tabs--big button.is-active .tab-ico { opacity: 1; }
+
+/* Москитные сетки в задании */
+.mesh-sum { display: flex; gap: 8px; margin: 4px 0 10px; }
+.mesh-sum__chip { padding: 3px 12px; border-radius: 999px; background: var(--c-surface-2); font-size: 12.5px; }
+.mesh-sum__chip--out { background: #e8f1ff; color: #1d4ed8; }
+.mesh-sum__chip--in { background: #ecfdf3; color: #157f3c; }
+.mesh-place { padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+.mesh-place--out { background: #e8f1ff; color: #1d4ed8; }
+.mesh-place--in { background: #ecfdf3; color: #157f3c; }
+
+/* ---------- Заказы поставщикам: цвет поставщика ---------- */
+.pu-card { border-left: 4px solid var(--acc, #2f6fed) !important; }
+.pu-card__head { display: flex; align-items: center; gap: 10px; }
+.pu-ava { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--acc, #2f6fed); color: #fff; font: 700 10.5px var(--font); font-style: normal; letter-spacing: .02em; }
+.pu-ava--big { width: 34px; height: 34px; border-radius: 9px; font-size: 13px; }
+.pu-side__row { display: flex; align-items: center; gap: 8px; }
+.pu-side__row.is-on { box-shadow: inset 3px 0 0 var(--acc, #2f6fed); }
+.pu-table tr.pu-grp td { background: color-mix(in srgb, var(--acc, #2f6fed) 7%, #fff); color: #24303f; font-weight: 700; }
+.pu-table tbody tr:not(.pu-grp):hover td { background: #f7f9fc; }
+
+/* Бесшумный комарик на москитной сетке */
+.drawing .mosq-bug { pointer-events: none; opacity: .6; overflow: visible; }
+.drawing .mosq-bug--far { opacity: .32; }
+.drawing .mosq-bug__g { fill: #2b3036; stroke: #2b3036; stroke-width: 2.4; stroke-linecap: round; }
+.drawing .mosq-bug__line { fill: none; }
+.drawing .mosq-bug__wing { fill: #cfd8e3; fill-opacity: .75; stroke-width: 1.4; }
+.b3d.n3d-bug { background: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20100%20100'%3E%3Cg%20fill%3D'%232b3036'%20stroke%3D'%232b3036'%20stroke-width%3D'2.4'%20stroke-linecap%3D'round'%3E%3Cellipse%20cx%3D%2250%22%20cy%3D%2252%22%20rx%3D%227%22%20ry%3D%2220%22%20transform%3D%22rotate(-35%2050%2052)%22%2F%3E%3Ccircle%20cx%3D%2262%22%20cy%3D%2234%22%20r%3D%225.5%22%2F%3E%3Cpath%20d%3D%22M65%2030%20L80%2014%22%20fill%3D'none'%2F%3E%3Cpath%20d%3D%22M48%2046%20C30%2026%2018%2030%2022%2040%20C26%2050%2040%2050%2048%2050%20Z%20M54%2044%20C58%2020%2070%2014%2072%2024%20C74%2034%2062%2042%2054%2046%20Z%22%20fill%3D'%23cfd8e3'%20fill-opacity%3D'.75'%20stroke-width%3D'1.4'%2F%3E%3Cpath%20d%3D%22M46%2056%20L28%2062%20L18%2078%20M50%2060%20L38%2076%20L34%2094%20M56%2058%20L58%2080%20L66%2096%20M44%2050%20L26%2048%20L12%2056%20M58%2050%20L74%2056%20L88%2066%20M54%2054%20L70%2070%20L82%2086%22%20fill%3D'none'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / contain no-repeat; opacity: .65; pointer-events: none; }

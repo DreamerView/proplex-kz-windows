@@ -270,7 +270,7 @@ export default {
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 },
       { f: 'name', label: 'Наименование', type: 'text', w: 230 },
       { f: 'unit', label: 'Ед.', type: 'text', w: 55 },
-      { f: 'price', label: 'Цена', type: 'num', w: 85 },
+      { f: 'price', label: 'Цена', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Настройки конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 },
       sup,
       { f: 'category', label: 'Группа закупки', type: 'select', options: CATEGORIES, empty: 'по роли', w: 170 },
@@ -529,7 +529,7 @@ export default {
       { f: 'conn_face_in', label: 'Лицо изнутри, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'Видимая ширина соединителя изнутри (насколько «одевается» на рамы). 0 — изнутри не виден' },
       { f: 'conn_face_out', label: 'Лицо снаружи, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'То же снаружи' },
       { f: 'conn_depth_diff', label: 'Разница глубины, мм', type: 'int', w: 80, placeholder: '0', hint: 'Можно соединять блоки систем с разной монтажной глубиной не больше чем на столько мм (например, дверь 70 мм и окно 58 мм через H-профиль)' },
-      { f: 'price', label: 'Цена за м', type: 'num', w: 85 },
+      { f: 'price', label: 'Цена за м', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Настройки конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 },
       sup,
       { f: 'pack_qty', label: 'Кратность, м', type: 'num', w: 80 },
@@ -692,6 +692,8 @@ export default {
     const mosqArt = (role) => () => lookups.articles.filter((a) => a.role === role).map((a) => ({ v: a.id, t: `${a.sku} — ${a.name}` }));
     const mosqSysCols = [
       { f: 'name', label: 'Система', type: 'text', w: 220 },
+      { f: 'placement', label: 'Где стоит', type: 'select', w: 120, options: [{ v: 'out', t: 'Снаружи' }, { v: 'in', t: 'Внутри' }], hint: 'Снаружи — на раму с улицы (Z-крепления, флажки). Внутри — вставляется изнутри в проём рамы при открытой створке, стоит перед створкой и смотрит наружу; фиксаторы — внутри профиля' },
+      { f: 'frame_w', label: 'Профиль, мм', type: 'int', w: 70, hint: 'Ширина профиля рамки — для рисунка и 3D' },
       { f: 'profile_id', label: 'Профиль рамки', type: 'select', options: mosqArt('mosq_profile'), empty: '—', w: 220 },
       { f: 'corner_id', label: 'Уголок (4 шт)', type: 'select', options: mosqArt('mosq_kit'), empty: '—', w: 200 },
       { f: 'cord_id', label: 'Шнур (по периметру)', type: 'select', options: mosqArt('mosq_kit'), empty: '—', w: 200 },
@@ -711,7 +713,7 @@ export default {
     const mosqArtCols = [
       { f: 'role', label: 'Что это', type: 'select', options: [{ v: 'mosq_profile', t: 'Профиль рамки' }, { v: 'mosq_kit', t: 'Комплектующее' }], w: 150 },
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 260 },
-      { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 80 },
+      { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 80 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Настройки конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 }, { f: 'whip_len', label: 'Хлыст, мм', type: 'int', w: 80, placeholder: '—' },
       sup, { f: 'active', label: 'Вкл', type: 'bool' },
     ];

@@ -463,13 +463,16 @@ final class Engine
         $W = $light['w'] + 2 * $add;
         $H = $light['h'] + 2 * $add;
         $prof = $this->catalog->article((int)$sys['profile_id']);
+        // Профиль, уголки, крепления и ручки — в цвет москитного профиля: цвет — в наименовании (отдельные строки в заказе поставщику)
+        $colName = (string)($this->acc['mosquito']['name'] ?? '');
+        $cn = $colName !== '' ? "(цвет: $colName)" : '';
         foreach ([[$W, 'гор.'], [$W, 'гор.'], [$H, 'верт.'], [$H, 'верт.']] as [$len, $side]) {
-            $this->profileArticle($prof, $len, "Москитная рамка С$n $side", false, 45);
+            $this->profileArticle($prof, $len, "Москитная рамка С$n $side" . ($colName !== '' ? " · $colName" : ''), false, 45, null, null, $cn);
         }
-        $this->add($this->catalog->article((int)$sys['corner_id']), 4, '', 'Москитные сетки', 57);
+        $this->add($this->catalog->article((int)$sys['corner_id']), 4, $cn, 'Москитные сетки', 57);
         $this->add($this->catalog->article((int)$sys['cord_id']), 2 * ($W + $H) / 1000, '', 'Москитные сетки', 57);
-        $this->add($this->catalog->article((int)$sys['mount_id']), (float)$sys['mount_qty'], '', 'Москитные сетки', 57);
-        $this->add($this->catalog->article((int)$sys['handle_id']), (float)$sys['handle_qty'], '', 'Москитные сетки', 57);
+        $this->add($this->catalog->article((int)$sys['mount_id']), (float)$sys['mount_qty'], $cn, 'Москитные сетки', 57);
+        $this->add($this->catalog->article((int)$sys['handle_id']), (float)$sys['handle_qty'], $cn, 'Москитные сетки', 57);
         if ($mesh) {
             $area = $W * $H / 1e6;
             $this->line('mesh_' . $mesh['id'], 'Москитные сетки', '', 'Полотно: ' . $mesh['name'], 'м²', (float)$mesh['price_m2'],
@@ -1717,10 +1720,10 @@ final class Engine
     }
 
     /** Профиль в метрах + отрезок для карты раскроя + брус для правил «на брус». */
-    private function profileArticle(?array $a, float $lenMm, string $label, bool $laminated, int|string $angle = 45, ?string $bar = null, ?string $lamSide = null): void
+    private function profileArticle(?array $a, float $lenMm, string $label, bool $laminated, int|string $angle = 45, ?string $bar = null, ?string $lamSide = null, string $note = ''): void
     {
         if (!$a) return;
-        $this->add($a, $lenMm / 1000);
+        $this->add($a, $lenMm / 1000, $note);
         $this->cuts[(int)$a['id']]['article'] = $a;
         // lam: both — ламинируется с обеих (цветных) сторон, in — только изнутри (штапик)
         $this->cuts[(int)$a['id']]['pieces'][] = ['len' => round($lenMm, 1), 'label' => $label, 'angle' => $angle, 'lam' => $laminated ? 'both' : $lamSide];

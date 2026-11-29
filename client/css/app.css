@@ -1541,7 +1541,7 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .b3d.n3d-tab { border-radius: 0 0 4px 4px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .35); }
 .drawing .mnet { pointer-events: none; }
 .drawing .mnet__frame { fill: none; opacity: .97; filter: drop-shadow(0 0 1.5px rgb(0 0 0 / .45)); }
-.drawing .mnet__mount { fill: #3a3f45; rx: 3; }
+.drawing .mnet__mount { stroke: #22272d; stroke-width: 3; rx: 3; }
 
 /* ---------- Задания в цех: карточки ---------- */
 .job-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
@@ -1597,3 +1597,20 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .drawing .mosq-bug__line { fill: none; }
 .drawing .mosq-bug__wing { fill: #cfd8e3; fill-opacity: .75; stroke-width: 1.4; }
 .b3d.n3d-bug { background: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20100%20100'%3E%3Cg%20fill%3D'%232b3036'%20stroke%3D'%232b3036'%20stroke-width%3D'2.4'%20stroke-linecap%3D'round'%3E%3Cellipse%20cx%3D%2250%22%20cy%3D%2252%22%20rx%3D%227%22%20ry%3D%2220%22%20transform%3D%22rotate(-35%2050%2052)%22%2F%3E%3Ccircle%20cx%3D%2262%22%20cy%3D%2234%22%20r%3D%225.5%22%2F%3E%3Cpath%20d%3D%22M65%2030%20L80%2014%22%20fill%3D'none'%2F%3E%3Cpath%20d%3D%22M48%2046%20C30%2026%2018%2030%2022%2040%20C26%2050%2040%2050%2048%2050%20Z%20M54%2044%20C58%2020%2070%2014%2072%2024%20C74%2034%2062%2042%2054%2046%20Z%22%20fill%3D'%23cfd8e3'%20fill-opacity%3D'.75'%20stroke-width%3D'1.4'%2F%3E%3Cpath%20d%3D%22M46%2056%20L28%2062%20L18%2078%20M50%2060%20L38%2076%20L34%2094%20M56%2058%20L58%2080%20L66%2096%20M44%2050%20L26%2048%20L12%2056%20M58%2050%20L74%2056%20L88%2066%20M54%2054%20L70%2070%20L82%2086%22%20fill%3D'none'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / contain no-repeat; opacity: .65; pointer-events: none; }
+
+/* Москитная сетка в 3D: контур, объём, тень, крепления и ручки */
+.b3d.n3d-frame { box-shadow: 0 0 0 1.2px rgb(28 33 39 / .75), inset 0 0 0 .6px rgb(255 255 255 / .6); }
+.b3d.n3d-mesh { background:
+  repeating-linear-gradient(0deg, rgb(28 33 39 / .6) 0 1px, transparent 1px 3.5px),
+  repeating-linear-gradient(90deg, rgb(28 33 39 / .6) 0 1px, transparent 1px 3.5px), rgb(55 62 70 / .2) !important;
+  box-shadow: inset 0 0 0 1.5px rgb(28 33 39 / .55), inset 0 0 8px rgb(0 0 0 / .25) !important; }
+.b3d.n3d-shadow { border-radius: 3px; background: transparent; box-shadow: 0 0 0 var(--fw, 8px) rgb(0 0 0 / .16) inset; filter: blur(3px); pointer-events: none; }
+.b3d.n3d-mount { box-shadow: 0 0 0 1.3px #22272d, 0 1px 3px rgb(0 0 0 / .35); border-radius: 2px; }
+.b3d.n3d-tab { border-radius: 2px 2px 9px 9px; box-shadow: 0 0 0 1.3px #22272d, 0 2px 4px rgb(0 0 0 / .3); }
+.b3d.n3d-tab::after { content: ''; position: absolute; left: 50%; bottom: 22%; width: 34%; height: 30%; transform: translateX(-50%); border-radius: 999px; background: rgb(28 33 39 / .75); }
+.b3d.n3d-tab--side { border-radius: 2px 9px 9px 2px; }
+.b3d.n3d-tab--side::after { left: auto; right: 22%; bottom: 50%; width: 30%; height: 34%; transform: translateY(50%); }
+
+.drawing .mnet__edge { fill: none; stroke: #22272d; stroke-width: 2.5; opacity: .8; }
+.drawing .mnet__tab rect:first-child { stroke: #22272d; stroke-width: 3; }
+.drawing .mnet__hole { fill: #22272d; opacity: .8; }

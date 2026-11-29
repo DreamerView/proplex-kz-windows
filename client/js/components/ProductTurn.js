@@ -238,61 +238,79 @@ export default {
      * створке и стоит в глубине профиля перед створкой (смотрит на улицу); фиксаторы — внутри профиля, по бокам проёма.
      */
     const nets = computed(() => {
-      const K = k.value, D = d.value, P = mm(PROTRUDE), out = [];
+      const K = k.value, D = d.value, out = [];
       for (const c of g.value.cells || []) {
         const m = c.mesh_geo;
         if (!m || !c.sash || !c.light) continue;
-        const add = +m.add || 0, fw = Math.max(3, (+m.frame_w || 25) * K), th = Math.max(4, mm(10));
+        const add = +m.add || 0, fw = Math.max(4, (+m.frame_w || 25) * K), th = Math.max(5, mm(14));
         const R = { x: (c.light.x - add) * K, y: (c.light.y - add) * K, w: (c.light.w + 2 * add) * K, h: (c.light.h + 2 * add) * K };
         const inner = m.place === 'in';
-        const z0 = inner ? -D / 2 + mm(4) : -D / 2 - th - mm(3);       // по глубине: внутренняя — в проёме рамы, у наружного края
+        const z0 = inner ? -D / 2 + mm(4) : -D / 2 - th - mm(4);       // по глубине: внутренняя — в проёме рамы, у наружного края
         const face = z0;                                                  // лицо смотрит на улицу
         const col = m.hex || '#f4f5f7';
-        const title = (inner ? 'Внутренняя' : 'Наружная') + ' москитная сетка ' + m.w + '×' + m.h + ' мм · ' + m.system + (m.mesh ? ' · ' + m.mesh : '');
-        const bar = (x, y, w, h) => {
-          const f = boxFaces(x, y, w, h, z0, th, { color: col, dark: 0.22 });
-          f[0].style.background = col;
-          f[0].style.transform = 'translateZ(' + face + 'px)';
-          f.forEach((x2) => { x2.title = title; });
-          out.push(...f);
-        };
-        bar(R.x, R.y, R.w, fw);
-        bar(R.x, R.y + R.h - fw, R.w, fw);
-        bar(R.x, R.y + fw, fw, R.h - 2 * fw);
-        bar(R.x + R.w - fw, R.y + fw, fw, R.h - 2 * fw);
-        // Полотно
-        out.push({ cls: 'n3d-mesh', title, style: { left: R.x + fw + 'px', top: R.y + fw + 'px', width: R.w - 2 * fw + 'px', height: R.h - 2 * fw + 'px',
-          transform: 'translateZ(' + (z0 + th / 2) + 'px)' } });
-        // Крепления: наружная — Z-крепления на раме сверху и снизу; внутренняя — фиксаторы по бокам
-        const n = Math.max(2, +m.mounts || 4), half = Math.ceil(n / 2), mk = '#3a3f45';
-        const mount = (x, y, w, h) => {
-          const f = boxFaces(x, y, w, h, z0 - mm(2), th + mm(4), { color: mk, dark: 0.3 });
-          f[0].style.background = mk;
-          f[0].style.transform = 'translateZ(' + (z0 - mm(2)) + 'px)';
-          f.forEach((x2) => { x2.title = 'Крепление москитной сетки'; });
-          out.push(...f);
-        };
-        const mw = Math.max(5, mm(34)), mh = Math.max(4, mm(12));
-        for (let i = 0; i < half; i++) {
-          const t = (i + 1) / (half + 1);
-          if (inner) {
-            mount(R.x, R.y + R.h * t - mw / 2, mh * 0.6, mw);
-            if (i + half < n) mount(R.x + R.w - mh * 0.6, R.y + R.h * t - mw / 2, mh * 0.6, mw);
-          } else {
-            mount(R.x + R.w * t - mw / 2, R.y - mh / 2, mw, mh);
-            if (i + half < n) mount(R.x + R.w * t - mw / 2, R.y + R.h - mh / 2, mw, mh);
-          }
+        // Объём профиля рамки: светлая кромка сверху, тень снизу — сетка читается даже на раме того же цвета
+        const bevel = (dir) => `linear-gradient(${dir}, rgb(255 255 255 / .55), rgb(255 255 255 / 0) 35%, rgb(0 0 0 / 0) 60%, rgb(0 0 0 / .22)), ${col}`;
+        const title = (inner ? 'Внутренняя (вставная)' : 'Наружная') + ' москитная сетка ' + m.w + '×' + m.h + ' мм · ' + m.system + (m.mesh ? ' · ' + m.mesh : '');
+        // Тень сетки на раму (только у наружной — она стоит перед рамой)
+        if (!inner) {
+          out.push({ cls: 'n3d-shadow', title, style: { left: R.x + mm(6) + 'px', top: R.y + mm(8) + 'px', width: R.w + 'px', height: R.h + 'px',
+            transform: 'translateZ(' + (-D / 2 - 0.6) + 'px)', '--fw': fw + 'px' } });
         }
+        const bar = (x, y, w, h, dir) => {
+          const f2 = boxFaces(x, y, w, h, z0, th, { color: col, dark: 0.3 });
+          f2[0].cls += ' n3d-frame';
+          f2[0].style.background = bevel(dir);
+          f2[0].style.transform = 'translateZ(' + face + 'px)';
+          f2.forEach((x2) => { x2.title = title; });
+          out.push(...f2);
+        };
+        bar(R.x, R.y, R.w, fw, '180deg');
+        bar(R.x, R.y + R.h - fw, R.w, fw, '180deg');
+        bar(R.x, R.y + fw, fw, R.h - 2 * fw, '90deg');
+        bar(R.x + R.w - fw, R.y + fw, fw, R.h - 2 * fw, '90deg');
+        // Полотно — чуть в глубине рамки
+        out.push({ cls: 'n3d-mesh', title, style: { left: R.x + fw + 'px', top: R.y + fw + 'px', width: R.w - 2 * fw + 'px', height: R.h - 2 * fw + 'px',
+          transform: 'translateZ(' + (z0 + th * 0.55) + 'px)' } });
         // Бесшумный комарик в углу полотна
         const bug = Math.max(12, 60 * K);
         out.push({ cls: 'n3d-bug', title: 'Москитная сетка', style: { left: R.x + R.w - fw - bug * 1.25 + 'px', top: R.y + R.h - fw - bug * 1.25 + 'px', width: bug + 'px', height: bug + 'px',
-          transform: 'translateZ(' + (z0 - 0.5) + 'px)' } });
-        // Язычки-ручки снизу рамки
+          transform: 'translateZ(' + (z0 + th * 0.55 - 0.5) + 'px)' } });
+        // Крепления — в цвет профиля сетки, с обводкой. Наружная: Z-крепления на раме сверху и снизу (заходят за рамку сетки);
+        // внутренняя: фиксаторы по кромкам проёма (внутри профиля)
+        const n = Math.max(2, +m.mounts || 4), half = Math.ceil(n / 2);
+        const mount = (x, y, w, h, z, dep) => {
+          const f2 = boxFaces(x, y, w, h, z, dep, { color: col, dark: 0.35 });
+          f2[0].cls += ' n3d-mount';
+          f2[0].style.background = bevel('180deg');
+          f2[0].style.transform = 'translateZ(' + (z - 0.4) + 'px)';
+          f2.forEach((x2) => { x2.title = (inner ? 'Фиксатор' : 'Z-крепление') + ' москитной сетки (в цвет профиля)'; });
+          out.push(...f2);
+        };
+        const mw = Math.max(7, mm(40)), mh = Math.max(6, fw * 0.55 + mm(12));
+        for (let i = 0; i < half; i++) {
+          const t = (i + 1) / (half + 1);
+          if (inner) {
+            mount(R.x, R.y + R.h * t - mw / 2, Math.max(4, fw * 0.45), mw, z0 - 0.5, th + 1);
+            if (i + half < n) mount(R.x + R.w - Math.max(4, fw * 0.45), R.y + R.h * t - mw / 2, Math.max(4, fw * 0.45), mw, z0 - 0.5, th + 1);
+          } else {
+            // верх: от рамы окна поверх рамки сетки; низ — так же
+            mount(R.x + R.w * t - mw / 2, R.y - mm(10), mw, mh, z0 - mm(3), th + mm(7));
+            if (i + half < n) mount(R.x + R.w * t - mw / 2, R.y + R.h - mh + mm(10), mw, mh, z0 - mm(3), th + mm(7));
+          }
+        }
+        // Ручки-язычки: выступают из рамки сетки, с петелькой — видны снаружи
         const hn = Math.max(0, +m.handles || 0);
+        const tw = Math.max(8, mm(46)), tl = Math.max(7, mm(30));
         for (let i = 0; i < hn; i++) {
-          const t = (i + 1) / (hn + 1);
-          out.push({ cls: 'n3d-tab', title: 'Ручка москитной сетки', style: { left: R.x + R.w * t - mm(15) + 'px', top: R.y + R.h - fw * 0.2 + 'px', width: mm(30) + 'px', height: Math.max(4, mm(16)) + 'px',
-            background: col, transform: 'translateZ(' + face + 'px)' } });
+          const t = hn === 1 ? 0.5 : 0.14 + 0.72 * i / Math.max(1, hn - 1);
+          if (inner) {
+            // у вставной — язычок сбоку посередине высоты
+            out.push({ cls: 'n3d-tab n3d-tab--side', title: 'Ручка москитной сетки', style: { left: R.x + fw * 0.35 + 'px', top: R.y + R.h * t - tw / 2 + 'px', width: tl + 'px', height: tw + 'px',
+              background: bevel('90deg'), transform: 'translateZ(' + (face - 0.8) + 'px)' } });
+          } else {
+            out.push({ cls: 'n3d-tab', title: 'Ручка москитной сетки', style: { left: R.x + R.w * t - tw / 2 + 'px', top: R.y + R.h - fw * 0.4 + 'px', width: tw + 'px', height: tl + 'px',
+              background: bevel('180deg'), transform: 'translateZ(' + (face - 0.8) + 'px)' } });
+          }
         }
       }
       return out;

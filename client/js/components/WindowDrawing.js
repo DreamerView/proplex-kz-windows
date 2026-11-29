@@ -309,7 +309,14 @@ export default {
                 <rect :x="c.light.x - c.mesh_geo.add + c.mesh_geo.frame_w / 2" :y="c.light.y - c.mesh_geo.add + c.mesh_geo.frame_w / 2"
                       :width="c.light.w + 2 * c.mesh_geo.add - c.mesh_geo.frame_w" :height="c.light.h + 2 * c.mesh_geo.add - c.mesh_geo.frame_w"
                       class="mnet__frame" :stroke="c.mesh_geo.hex" :stroke-width="c.mesh_geo.frame_w"/>
-                <rect v-for="(r, k) in meshMounts(c)" :key="'mm' + k" v-bind="r" class="mnet__mount"/>
+                <!-- Контур рамки: тонкие тёмные линии по внешнему и внутреннему краю — рамка читается даже на раме того же цвета -->
+                <rect :x="c.light.x - c.mesh_geo.add" :y="c.light.y - c.mesh_geo.add" :width="c.light.w + 2 * c.mesh_geo.add" :height="c.light.h + 2 * c.mesh_geo.add" class="mnet__edge"/>
+                <rect :x="c.light.x - c.mesh_geo.add + c.mesh_geo.frame_w" :y="c.light.y - c.mesh_geo.add + c.mesh_geo.frame_w"
+                      :width="c.light.w + 2 * c.mesh_geo.add - 2 * c.mesh_geo.frame_w" :height="c.light.h + 2 * c.mesh_geo.add - 2 * c.mesh_geo.frame_w" class="mnet__edge"/>
+                <rect v-for="(r, k) in meshMounts(c)" :key="'mm' + k" v-bind="r" class="mnet__mount" :fill="c.mesh_geo.hex"/>
+                <g v-for="(t, k) in meshTabs(c)" :key="'mt' + k" class="mnet__tab">
+                  <rect v-bind="t.r" :fill="c.mesh_geo.hex"/><rect v-bind="t.hole" class="mnet__hole"/>
+                </g>
                 <!-- Бесшумный комарик в углу — знак, что это москитная сетка -->
                 <svg :x="c.light.x + c.light.w + c.mesh_geo.add - c.mesh_geo.frame_w - 78" :y="c.light.y + c.light.h + c.mesh_geo.add - c.mesh_geo.frame_w - 78"
                      width="64" height="64" viewBox="0 0 100 100" class="mosq-bug"><g class="mosq-bug__g"><ellipse cx="50" cy="52" rx="7" ry="20" transform="rotate(-35 50 52)"/><circle cx="62" cy="34" r="5.5"/><path d="M65 30 L80 14" class="mosq-bug__line"/><path d="M48 46 C30 26 18 30 22 40 C26 50 40 50 48 50 Z M54 44 C58 20 70 14 72 24 C74 34 62 42 54 46 Z" class="mosq-bug__wing"/><path d="M46 56 L28 62 L18 78 M50 60 L38 76 L34 94 M56 58 L58 80 L66 96 M44 50 L26 48 L12 56 M58 50 L74 56 L88 66 M54 54 L70 70 L82 86" class="mosq-bug__line"/></g></svg>
@@ -438,6 +445,22 @@ export default {
     </div>
   `,
   setup(props, { emit }) {
+    /** Ручки-язычки сетки: наружная — снизу, вставная — сбоку посередине; с петелькой. */
+    const meshTabs = (c) => {
+      const m = c.mesh_geo, L = c.light, a = +m.add || 0, n = Math.max(0, +m.handles || 0), fw = +m.frame_w || 25, out = [];
+      const R = { x: L.x - a, y: L.y - a, w: L.w + 2 * a, h: L.h + 2 * a };
+      for (let i = 0; i < n; i++) {
+        const t = n === 1 ? 0.5 : 0.14 + 0.72 * i / Math.max(1, n - 1);
+        if (m.place === 'in') {
+          const y = R.y + R.h * t - 24;
+          out.push({ r: { x: R.x + fw * 0.4, y, width: 34, height: 48, rx: 8 }, hole: { x: R.x + fw * 0.4 + 18, y: y + 17, width: 10, height: 14, rx: 5 } });
+        } else {
+          const x = R.x + R.w * t - 26;
+          out.push({ r: { x, y: R.y + R.h - fw * 0.4, width: 52, height: 34, rx: 8 }, hole: { x: x + 19, y: R.y + R.h - fw * 0.4 + 16, width: 14, height: 10, rx: 5 } });
+        }
+      }
+      return out;
+    };
     /** Крепления сетки на чертеже (вид снаружи): наружная — Z-крепления на раме сверху и снизу; внутренняя (вставная) — фиксаторы в проёме по бокам. */
     const meshMounts = (c) => {
       const m = c.mesh_geo, L = c.light, a = +m.add || 0, n = Math.max(2, +m.mounts || 4), half = Math.ceil(n / 2), out = [];
@@ -911,7 +934,7 @@ export default {
       if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
-    return { meshMounts, uid, g, outside, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+    return { meshMounts, meshTabs, uid, g, outside, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };

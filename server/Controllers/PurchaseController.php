@@ -96,8 +96,10 @@ final class PurchaseController
                 if (in_array($src['type'], ['labor', 'glass'], true)) continue; // стеклопакеты — отдельным списком по размерам
                 // Ламинация на стороне — отдельным заданием (по хлыстам на весь заказ), не строкой закупки
                 if ($src['type'] === 'color' && (string)($set['lam_outsource'] ?? '0') === '1') continue;
+                // Цвет комплектующего (например, москитный профиль, уголки, крепления, ручки) — отдельной строкой и в наименовании
+                $colorTail = preg_match('/\s(\(цвет: [^)]+\))$/u', (string)$b['name'], $cm) ? $cm[1] : '';
                 $key = $src['type'] === 'article'
-                    ? 'A:' . ($articles[$src['id']]['sku'] ?? $src['id']) . '|' . $b['unit']
+                    ? 'A:' . ($articles[$src['id']]['sku'] ?? $src['id']) . '|' . $b['unit'] . ($colorTail !== '' ? '|' . $colorTail : '')
                     : $src['type'] . ':' . $src['id'] . ':' . $b['name'];
                 [$supplierId, $category, $pack] = match ($src['type']) {
                     'article' => [
@@ -112,7 +114,7 @@ final class PurchaseController
                 $lines[$key] ??= [
                     'key' => $key, 'article_id' => $src['type'] === 'article' ? $src['id'] : null,
                     'supplier_id' => $supplierId ? (int)$supplierId : null, 'category' => $category,
-                    'sku' => $b['sku'], 'name' => $src['type'] === 'article' ? ($articles[$src['id']]['name'] ?? $b['name']) : $b['name'],
+                    'sku' => $b['sku'], 'name' => $src['type'] === 'article' ? ($articles[$src['id']]['name'] ?? $b['name']) . ($colorTail !== '' ? ' ' . $colorTail : '') : $b['name'],
                     'unit' => $b['unit'], 'price' => (float)$b['price'], 'pack_qty' => $pack, 'qty' => 0.0, 'orders' => [],
                 ];
                 $lines[$key]['qty'] += $b['qty'] * $qty;

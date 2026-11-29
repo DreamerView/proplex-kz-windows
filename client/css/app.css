@@ -1855,3 +1855,9 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .b3d.s3d-step { box-sizing: border-box; border-style: solid; background: transparent; filter: brightness(.78); backface-visibility: visible; }
 .b3d.s3d-seal { box-sizing: border-box; border-style: solid; border-color: #1c2024; background: transparent; border-radius: 1px; backface-visibility: visible; }
 .s3d__face--body { inset: auto; }
+
+/* 3D: четверть рамы (L-профиль) и фрамужные ножницы */
+.b3d.f-rebate { filter: brightness(.7); }
+.b3d.s3d-stay { background: linear-gradient(90deg, #7d858e, #d7dbe0 45%, #a3abb4 60%, #6f7780); border-radius: 2px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .35);
+  backface-visibility: visible; animation: s3dStay .9s ease both; animation-delay: .5s; }
+@keyframes s3dStay { from { opacity: 0; } to { opacity: 1; } }

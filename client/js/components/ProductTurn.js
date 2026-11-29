@@ -55,6 +55,10 @@ export default {
           <div v-for="(f, i) in nets" :key="'mn' + i" class="b3d" :class="f.cls" :style="f.style" :title="f.title"></div>
 
           <!-- Створки -->
+          <template v-for="s in sashes" :key="'fx' + s.path">
+            <div v-for="(f, i) in s.rebate" :key="'rb' + i" class="b3d" :class="f.cls" :style="f.style"></div>
+            <div v-for="(f, i) in s.stays" :key="'sc' + i" class="b3d s3d-stay" :style="f"></div>
+          </template>
           <div v-for="s in sashes" :key="s.path" class="s3d-tilt" :style="s.style" @dblclick.stop="$emit('toggle', s.path)" title="Двойной щелчок — открыть, откинуть или закрыть створку">
           <div class="s3d" :class="{ 'is-open': s.open }" :style="s.turn">
             <div class="s3d__face" :style="s.front"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="in" no-handles no-glass/></div>
@@ -329,11 +333,11 @@ export default {
       for (const c of g.value.cells || []) {
         if (!c.sash) continue;
         const L = { x: c.light.x * K, y: c.light.y * K, w: c.light.w * K, h: c.light.h * K };
-        out.push({ left: L.x - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.82)' });
-        out.push({ left: L.x + L.w - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.7)' });
-        out.push({ left: L.x + 'px', top: L.y - D / 2 + 'px', width: L.w + 'px', height: D + 'px', background: bg.replace('90deg', '0deg'), transform: 'rotateX(90deg)', filter: 'brightness(.65)' });
+        out.push({ left: L.x - 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.82)' });
+        out.push({ left: L.x + L.w + 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.7)' });
+        out.push({ left: L.x + 'px', top: L.y - 0.6 - D / 2 + 'px', width: L.w + 'px', height: D + 'px', background: bg.replace('90deg', '0deg'), transform: 'rotateX(90deg)', filter: 'brightness(.65)' });
         // Что видно в открытом проёме: изнутри — улица, снаружи — комната
-        out.push({ left: L.x + 'px', top: L.y + L.h - D / 2 + 'px', width: L.w + 'px', height: D + 'px', background: bg.replace('90deg', '0deg'), transform: 'rotateX(90deg)', filter: 'brightness(.9)' });
+        out.push({ left: L.x + 'px', top: L.y + L.h + 0.6 - D / 2 + 'px', width: L.w + 'px', height: D + 'px', background: bg.replace('90deg', '0deg'), transform: 'rotateX(90deg)', filter: 'brightness(.9)' });
       }
       return out;
     });
@@ -388,7 +392,8 @@ export default {
         const doorOut = c.type.startsWith('door_out');
         const S = { x: s.x * K, y: s.y * K, w: s.w * K, h: s.h * K };
         // Две независимые оси с постоянными центрами вращения — анимация без рывков
-        const tiltDeg = mode && tilt ? -8 : 0;
+        // Откид: верх створки отходит ≈ на 180 мм (как у фрамуги на ножницах), угол 12–30° — низкая фрамуга открывается заметно
+        const tiltDeg = mode && tilt ? -Math.min(30, Math.max(12, Math.asin(Math.min(1, 180 / Math.max(1, s.h))) * 180 / Math.PI)) : 0;
         const turnDeg = mode && !tilt ? 62 * (hingeLeft ? -1 : 1) * (doorOut ? -1 : 1) : 0;
         const z0 = D / 2 + P; // лицо створки изнутри
         const item = {
@@ -402,7 +407,7 @@ export default {
           // Торцы створки — сечение профиля: наружная часть, паз уплотнителя, тело, паз, внутренний нахлёст
           // Сечение створки — буква Z: нахлёст со стороны комнаты (во всю створку) и тело в проёме рамы (уже на нахлёст)
           edges: [
-            ...boxFaces(0, 0, S.w, S.h, -T1, T1, { front: false, color: core.value, dark: 0.2 }).map((f, i) => ({
+            ...boxFaces(0.6, 0.6, S.w - 1.2, S.h - 1.2, -T1, T1 + 0.5, { front: false, color: core.value, dark: 0.2 }).map((f, i) => ({
               ...f, style: { ...f.style, background: `linear-gradient(rgb(0 0 0 / ${[0, 0.06, 0.2, 0.02, 0.28][i]}), rgb(0 0 0 / ${[0, 0.06, 0.2, 0.02, 0.28][i]})), ${lipSection(i < 2 ? 90 : 180)}` },
             })),
             ...boxFaces(OV, OV, S.w - 2 * OV, S.h - 2 * OV, -T, T - T1, { front: false, color: core.value, dark: 0.2 }).map((f, i) => ({
@@ -425,7 +430,60 @@ export default {
             ];
           }),
           handle: null,
+          rebate: [],
+          stays: [],
         };
+        // Стенки вокруг стекла в толще створки: от заднего стекла до лица — у кромки стекла нет просвета
+        for (const p of (c.parts || []).filter((q) => q.glass.kind !== 'panel')) {
+          const z1 = -Math.min(T * 0.25, mm(14)), gap = Math.max(2, mm(Math.min(24, (p.glass.thickness || 24) * 0.7)));
+          const zb = z1 - gap - mm(3);
+          item.edges.push(...boxFaces((p.rect.x - s.x) * K - 0.6, (p.rect.y - s.y) * K - 0.6, p.rect.w * K + 1.2, p.rect.h * K + 1.2, zb, 0.5 - zb, { front: false, color: core.value, dark: 0.2 })
+            .map((f2, i) => ({ ...f2, style: { ...f2.style, background: `linear-gradient(rgb(0 0 0 / ${[0.22, 0.08, 0.3, 0.04][i]}), rgb(0 0 0 / ${[0.22, 0.08, 0.3, 0.04][i]})), linear-gradient(${i < 2 ? 90 : 180}deg, ${core.value} 0 72%, #1c2024 72% 76%, ${filmIn.value} 76% 100%)` } })));
+        }
+        // Рама буквой L: четверть (упор) с наружной стороны проёма закрывает зазор вокруг тела створки, на ней — уплотнитель
+        {
+          const L = { x: c.light.x * K, y: c.light.y * K, w: c.light.w * K, h: c.light.h * K };
+          const zs = -D / 2 + mm(6);
+          const bx = S.x + OV, by = S.y + OV, bw = S.w - 2 * OV, bh = S.h - 2 * OV; // тело створки
+          const lip = Math.max(2, bx - L.x) + mm(8);
+          item.rebate.push(
+            { cls: 's3d-step f-rebate', style: { left: L.x + 'px', top: L.y + 'px', width: L.w + 'px', height: L.h + 'px', borderWidth: lip + 'px', borderColor: core.value, transform: `translateZ(${zs}px)` } },
+            { cls: 's3d-seal', style: { left: bx - SW + 'px', top: by - SW + 'px', width: bw + 2 * SW + 'px', height: bh + 2 * SW + 'px', borderWidth: SW + 'px', transform: `translateZ(${zs + 0.8}px)` } },
+          );
+        }
+        // Ножницы при откидывании: у фрамуги — по боковинам (сколько в составе фурнитуры: 1 или 2), у поворотно-откидной — верхняя
+        if (mode === 'tilt' || (mode && tilt)) {
+          const th = (tiltDeg * Math.PI) / 180;
+          const at = (u, v, zl) => {
+            const dy = v - S.h;
+            return [S.x + u, S.y + S.h + dy * Math.cos(th) - zl * Math.sin(th), z0 + dy * Math.sin(th) + zl * Math.cos(th)];
+          };
+          const W = Math.max(2, mm(12)), zl = -T * 0.62;
+          const bar = (A, B, w = W) => {
+            const dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2], len = Math.hypot(dx, dy, dz) || 1;
+            const beta = (Math.asin(dz / len) * 180) / Math.PI, alpha = (Math.atan2(-dx, dy) * 180) / Math.PI;
+            return { left: A[0] - w / 2 + 'px', top: A[1] + 'px', width: w + 'px', height: len + 'px', transformOrigin: `${w / 2}px 0`,
+              transform: `translateZ(${A[2]}px) rotateZ(${alpha}deg) rotateX(${beta}deg) rotateY(90deg)` };
+          };
+          const inset = Math.max(1.5, OV - 3 * K); // в зазоре между телом створки и рамой
+          if (c.type === 'tilt') {
+            const kitN = (c.hw_kit || []).filter((it) => it.slot === 'scissors').reduce((a, it) => a + (+it.qty || 0), 0);
+            const n = kitN > 0 ? Math.min(2, Math.round(kitN)) : 2;
+            const sides = n === 1 ? [S.w - inset] : [inset, S.w - inset];
+            const fy = Math.min(S.h * 0.45, Math.max(S.h * 0.22, 220 * K));
+            for (const u of sides) {
+              const P = at(u, 35 * K, zl), F = [S.x + u, S.y + fy, z0 + zl];
+              const M = [(P[0] + F[0]) / 2, (P[1] + F[1]) / 2, (P[2] + F[2]) / 2];
+              const F2 = [F[0], F[1] + 70 * K, F[2]];
+              item.stays.push(bar(F, P), bar(F2, M, W * 0.8), { ...bar(F, F2, W * 1.2), opacity: 0.9 });
+            }
+          } else {
+            // Поворотно-откидная: верхние ножницы от угла петель по раме к середине верха створки
+            const hx = hingeLeft ? 45 * K : S.w - 45 * K, px = hingeLeft ? S.w * 0.5 : S.w * 0.5;
+            const F = [S.x + hx, S.y + inset, z0 + zl], P = at(px, inset, zl);
+            item.stays.push(bar(F, P));
+          }
+        }
         // Ручка
         // по центру видимого профиля — как на плоском чертеже
         const h = centerHandle(s.handle, s, (c.parts || []).map((p) => p.rect).filter(Boolean));

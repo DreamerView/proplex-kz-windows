@@ -2012,3 +2012,39 @@ tr.is-off td { opacity: .55; }
 .rem-used { margin: 6px 0 10px; }
 .rem-used__bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; padding: 3px 0; }
 .rem-used__bar .pill { font-variant-numeric: tabular-nums; }
+
+/* ---------- Документы: акт, накладная, отправка клиенту ---------- */
+.doc-signs2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 36px; margin-top: 22px; font-size: 12.5px; }
+.doc-signs2 > div { display: grid; gap: 2px; position: relative; }
+.doc-signs2 .line { display: block; border-bottom: 1px solid #000; height: 26px; }
+.doc-signs2 small { color: #444; }
+.doc-signs2 .inv-stamp { position: static; margin-top: 6px; }
+.doc-table--head td { font-size: 12px; }
+.doc-chip__send { border: 0; background: none; cursor: pointer; padding: 0 2px; font-size: 13px; opacity: .75; }
+.doc-chip__send:hover { opacity: 1; }
+.doc-chip__sent { color: var(--c-ok); font-weight: 600; }
+.doc-send-kp { background: #128c4a; border-color: #128c4a; color: #fff; }
+.doc-send { margin-top: 8px; padding: 10px 12px; border: 1px solid #cfe3d6; border-radius: 10px; background: #f4fbf6; display: grid; gap: 6px; }
+.doc-send__head { display: flex; justify-content: space-between; align-items: center; }
+.doc-send__text { width: 100%; font: inherit; font-size: 13px; padding: 6px 8px; resize: vertical; }
+.doc-send__wa { background: #25d366; border-color: #25d366; color: #073b1c; }
+.doc-table td > small { margin-left: 5px; }
+
+/* ---------- Прайс поставщика ---------- */
+.pw-modal.pim { width: min(1100px, 100%); max-height: 92vh; overflow: auto; }
+.pim__head { display: flex; justify-content: space-between; align-items: center; }
+.pim__drop { border: 2px dashed #c9d4e2; border-radius: 12px; padding: 22px; text-align: center; display: grid; gap: 10px; justify-items: center; }
+.pim__table { overflow: auto; max-height: 340px; border: 1px solid #e3e8ef; border-radius: 8px; }
+.pim__table--res { max-height: 46vh; }
+.pim__table td { white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.pim__table th select { font-size: 12px; padding: 2px 4px; min-width: 96px; }
+.pim__table th select.is-set, .pim__table td.is-set { background: #e8f1ff; }
+.pim__hdr td { font-weight: 700; background: #f1f3f6; }
+.pim__n { color: var(--c-muted); width: 32px; }
+.pim__opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.pim__opts label { display: grid; gap: 2px; font-size: 12px; color: var(--c-muted); }
+.pim__filter { display: flex; gap: 14px; flex-wrap: wrap; }
+.pim__big td { background: #fff6e6; }
+.pim__loose { margin-left: 6px; color: #b4510b; }
+.pim__missing summary { cursor: pointer; font-weight: 600; }
+.pim__kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }

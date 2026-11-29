@@ -86,6 +86,8 @@ $router->add('POST', '/hardware/{id}/preview', HardwareController::preview(...),
 // Прайс номенклатуры: выгрузить / загрузить Excel; назначить поставщика отмеченным
 $router->add('GET', '/prices/export', PriceController::export(...), 'catalog');
 $router->add('POST', '/prices/import', PriceController::import(...), 'catalog');
+$router->add('POST', '/prices/parse', PriceController::parse(...), 'catalog');
+$router->add('POST', '/prices/supplier', PriceController::supplier(...), 'catalog');
 $router->add('POST', '/articles/supplier', PriceController::assignSupplier(...), 'catalog|purchase');
 
 // Документы заказа: договор, счёт на оплату
@@ -93,6 +95,11 @@ $router->add('GET', '/orders/{id}/documents', DocumentController::index(...), 'o
 $router->add('POST', '/orders/{id}/documents', DocumentController::store(...), 'docs');
 $router->add('GET', '/documents/{id}', DocumentController::show(...), 'orders|orders.view|docs');
 $router->add('DELETE', '/documents/{id}', DocumentController::destroy(...), 'docs');
+$router->add('POST', '/documents/{id}/share', DocumentController::share(...), 'docs|orders');
+$router->add('POST', '/orders/{id}/kp/share', CrmController::kpShare(...), 'orders');
+// Для клиента по ссылке — без входа (Auth пропускает GET /public/*)
+$router->add('GET', '/public/doc/{token}', DocumentController::publicDoc(...));
+$router->add('GET', '/public/kp/{token}', CrmController::publicKp(...));
 
 // Заказы поставщикам: ?orders=1,2[&format=csv&part=materials|glass&supplier=ID]
 $router->add('GET', '/purchase', PurchaseController::show(...), 'purchase|purchase.view');

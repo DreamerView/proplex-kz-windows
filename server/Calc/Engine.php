@@ -34,6 +34,8 @@ final class Engine
         'door_in_r' => 'дверь внутрь (петли справа)',
         'door_out_l' => 'дверь наружу (петли слева)',
         'door_out_r' => 'дверь наружу (петли справа)',
+        'slide_l' => 'раздвижная (сдвигается влево)',
+        'slide_r' => 'раздвижная (сдвигается вправо)',
     ];
 
     public const JOINTS = [
@@ -82,8 +84,8 @@ final class Engine
     private array $bars = ['frame' => [], 'sash' => [], 'mullion' => [], 'threshold' => [], 'addon' => []];
     private array $kitUsage = [];
     private array $count = [
-        'item' => 1, 'sash' => 0, 'sash_window' => 0, 'sash_turn' => 0, 'sash_tilt_turn' => 0, 'sash_tilt' => 0, 'door_leaf' => 0,
-        'balcony_door' => 0, 'fixed' => 0, 'glass' => 0, 'panel' => 0, 'mullion' => 0,
+        'item' => 1, 'sash' => 0, 'sash_window' => 0, 'sash_turn' => 0, 'sash_tilt_turn' => 0, 'sash_tilt' => 0, 'sash_slide' => 0, 'door_leaf' => 0,
+        'balcony_door' => 0, 'shtulp' => 0, 'fixed' => 0, 'glass' => 0, 'panel' => 0, 'mullion' => 0,
         'frame_m' => 0.0, 'sash_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0,
         'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_t_mech' => 0, 'joint_t_weld' => 0,
         'joint_cross' => 0, 'joint_threshold' => 0, 'joint_sash_mullion' => 0, 'hinge' => 0, 'hw_screw' => 0, 'lock_point' => 0,
@@ -902,7 +904,7 @@ final class Engine
             'f' => (float)$this->sys['frame_h'],
             'm' => $this->sys['mullion_h'] / 2,
             't' => (float)$this->sys['threshold_h'],
-            default => 0.0,
+            default => 0.0, // 's' — штульп: свет до оси, створки сходятся без импоста
         };
     }
 
@@ -918,12 +920,29 @@ final class Engine
                 throw new HttpException('Разделитель должен содержать минимум 2 части', 422);
             }
             $sizes = $this->normalizeSizes($node['sizes'] ?? [], $n, $vertical ? $w : $h, $path);
+            // Штульп: две створки сходятся без импоста; на пассивной — штульповый профиль, у неё нет ручки
+            $shtulp = !empty($node['shtulp']) && $vertical && $n === 2;
+            if (!empty($node['shtulp']) && !$shtulp) $this->warn('Штульп — только между двумя створками рядом (вертикальное деление на 2)');
+            if ($shtulp) {
+                $active = (int)($node['shtulp_active'] ?? 1) === 0 ? 0 : 1;
+                foreach ($children as $i => $ch) {
+                    if (isset($ch['split']) || ($ch['sash'] ?? 'fixed') === 'fixed') {
+                        throw new HttpException('Штульп: обе части должны быть открывающимися створками (без деления)', 422);
+                    }
+                }
+                $this->shtulpCells[$this->childPath($path, 1 - $active)] = ['side' => $active === 1 ? 'r' : 'l', 'axis' => $x + $sizes[0]];
+            }
+            // Раздвижная группа: все части — раздвижные створки; импостов нет, створки заходят друг на друга
+            $slide = $vertical && !$shtulp && count(array_filter($children, fn($ch) => !isset($ch['split']) && str_starts_with((string)($ch['sash'] ?? ''), 'slide'))) === $n;
+            if ($slide) $this->slideGroup($x, $y, $w, $h, $sizes, $b);
+            $join = $shtulp ? 's' : ($slide ? 'z' : 'm');
             $pos = 0.0;
             foreach ($children as $i => $child) {
                 $cb = $b;
                 if ($vertical) {
-                    if ($i > 0) $cb['l'] = 'm';
-                    if ($i < $n - 1) $cb['r'] = 'm';
+                    if ($i > 0) $cb['l'] = $join;
+                    if ($i < $n - 1) $cb['r'] = $join;
+                    if ($slide) $this->slideRail[$this->childPath($path, $i)] = $i % 2;
                     $this->walk($child, $x + $pos, $y, $sizes[$i], $h, $cb, $this->childPath($path, $i), $glassId);
                 } else {
                     if ($i > 0) $cb['t'] = 'm';
@@ -931,7 +950,7 @@ final class Engine
                     $this->walk($child, $x, $y + $pos, $w, $sizes[$i], $cb, $this->childPath($path, $i), $glassId);
                 }
                 $pos += $sizes[$i];
-                if ($i < $n - 1) {
+                if ($i < $n - 1 && !$shtulp && !$slide) {
                     $pil = $node['pilasters'][$i] ?? null;
                     $vertical
                         ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $b['b']], $path, $i, $pil)
@@ -1107,6 +1126,16 @@ final class Engine
         if ($type !== 'fixed') {
             $ov = (float)$s['sash_overlap'];
             $sash = ['x' => $light['x'] - $ov, 'y' => $light['y'] - $ov, 'w' => $light['w'] + 2 * $ov, 'h' => $light['h'] + 2 * $ov];
+            // Штульп: створка доходит до оси, между створками — зазор
+            $gap = (float)($this->set['shtulp_gap'] ?? 4);
+            if ($b['l'] === 's') { $nx = $x + $gap / 2; $sash['w'] -= $nx - $sash['x']; $sash['x'] = $nx; }
+            if ($b['r'] === 's') $sash['w'] = $x + $w - $gap / 2 - $sash['x'];
+            // Раздвижные: на стыке створка заходит за ось на половину нахлёста
+            $sov = (float)($this->set['slide_overlap'] ?? 50);
+            if ($b['l'] === 'z') { $nx = $x - $sov / 2; $sash['w'] += $sash['x'] - $nx; $sash['x'] = $nx; }
+            if ($b['r'] === 'z') $sash['w'] = $x + $w + $sov / 2 - $sash['x'];
+            $passive = $this->shtulpCells[$path] ?? null;
+            $this->passive = $passive !== null;
             $sh = (float)$s['sash_h'];
             $glazing = ['x' => $sash['x'] + $sh, 'y' => $sash['y'] + $sh, 'w' => $sash['w'] - 2 * $sh, 'h' => $sash['h'] - 2 * $sh];
             if ($glazing['w'] < 100 || $glazing['h'] < 100) {
@@ -1124,7 +1153,8 @@ final class Engine
             }
             $per = 2 * ($sash['w'] + $sash['h']);
             $this->count['sash_m'] += $per / 1000;
-            if (!$this->sealPulled) $this->add($this->pick('seal_contour'), 2 * $per / 1000);
+            if ($kind === 'slide') $this->slideSash($sash, $n, $b);
+            elseif (!$this->sealPulled) $this->add($this->pick('seal_contour'), 2 * $per / 1000);
             // Фурнитура створки: своя (node.hardware_id) или изделия
             $hwKeep = $this->hw;
             if ($kind !== 'door' && !empty($node['hardware_id'])) {
@@ -1135,12 +1165,17 @@ final class Engine
             // «Без фурнитуры» (своя фурнитура клиента, сборка без неё) — створка считается без фурнитуры
             if (!empty($node['no_hw'])) $cell['no_hw'] = true;
             elseif ($kind === 'door') $this->doorHardware($sash, $n);
+            elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId);
             $this->hw = $hwKeep;
+            if ($passive) $cell += $this->shtulpParts($passive, $sash, $n, $kind);
+            $this->passive = false;
             if (!empty($node['balcony'])) {
                 $this->count['balcony_door']++;
             }
             $cell['sash'] = $sash + ['n' => $n] + $this->sashFittings($type, $sash);
+            if (isset($this->slideRail[$path])) $cell['rail'] = $this->slideRail[$path];
+            if ($passive) $cell['sash']['handle'] = null; // у пассивной створки ручки нет
             $cell['hw_codes'] = $this->sashOptions($node, $kind, $cell['sash'], $n);
             if ($this->hwKit) $cell['hw_kit'] = $this->hwKit;
             // Цвет ручки створки: свой (node.acc_handle) или изделия
@@ -1386,6 +1421,7 @@ final class Engine
             str_starts_with($type, 'door') => 'door',
             str_starts_with($type, 'tilt_turn') => 'tilt_turn',
             str_starts_with($type, 'turn') => 'turn',
+            str_starts_with($type, 'slide') => 'slide',
             $type === 'tilt' => 'tilt',
             default => 'fixed',
         };
@@ -1400,7 +1436,7 @@ final class Engine
         $maxH = min((float)$s['max_sash_h'], $lim ? (float)$lim['max_h'] : INF);
         $w = round($sash['w']);
         $h = round($sash['h']);
-        $label = ['turn' => 'поворотная', 'tilt_turn' => 'поворотно-откидная', 'tilt' => 'откидная', 'door' => 'дверная'][$kind];
+        $label = ['turn' => 'поворотная', 'tilt_turn' => 'поворотно-откидная', 'tilt' => 'откидная', 'door' => 'дверная', 'slide' => 'раздвижная'][$kind] ?? $kind;
         if ($w > $maxW) $this->warn("Створка $n ($label): ширина $w мм больше допустимой " . (int)$maxW . ' мм');
         if ($h > $maxH) $this->warn("Створка $n ($label): высота $h мм больше допустимой " . (int)$maxH . ' мм');
         if ($lim) {
@@ -1452,6 +1488,7 @@ final class Engine
             $used = 0;
             $kit = [];
             foreach ($res['items'] as $row) {
+                if ($this->passive && ($row['item']['slot'] ?? '') === 'handle') continue; // пассивная створка штульпа — без ручки
                 $it = $this->withArticle($row['item']);
                 $q = $row['qty'];
                 // Цвет детали — по цвету накладок петель или ручки (декоры, накладки): в наименовании и отдельной строкой в закупке
@@ -1483,7 +1520,7 @@ final class Engine
             $this->warn("Створка $n: в составе фурнитуры {$hw['name']} нет деталей для «{$label}» размером " . round($w) . '×' . round($h) . ' — посчитано по цене комплекта');
         }
         $this->line('hw_' . $priceKey, 'Фурнитура', '', "Комплект фурнитуры {$hw['name']}, $label", 'компл', (float)$hw[$priceKey], 1, 1, 40);
-        $this->line('hw_handle', 'Фурнитура', '', "Ручка оконная ({$hw['name']})", 'шт', (float)$hw['price_handle'], 1, 1, 41);
+        if (!$this->passive) $this->line('hw_handle', 'Фурнитура', '', "Ручка оконная ({$hw['name']})", 'шт', (float)$hw['price_handle'], 1, 1, 41);
         $long = max($sash['w'], $sash['h']);
         $from = max(1, (int)$hw['mid_lock_from']);
         $step = max(1, (int)$hw['mid_lock_step']);
@@ -1491,6 +1528,68 @@ final class Engine
         if ($extra > 0) {
             $this->line('hw_mid', 'Фурнитура', '', 'Дополнительный прижим/средний запор', 'шт', (float)$hw['price_mid_lock'], $extra, $extra, 42);
         }
+    }
+
+    /** Раздвижные: путь створки → полоз (0 — наружный, 1 — внутренний). */
+    private array $slideRail = [];
+
+    /** Раздвижная группа: направляющие сверху и снизу, зацепы на стыках (по 2 на стык, по высоте). */
+    private function slideGroup(float $x, float $y, float $w, float $h, array $sizes, array $b): void
+    {
+        $len = $w - $this->d($b['l']) - $this->d($b['r']);
+        $rail = $this->catalog->articleByKind('slide_rail', (int)$this->sys['id']);
+        if ($rail) $this->profileArticle($rail, $len, 'Направляющая верх', false, 90, 'addon');
+        if ($rail) $this->profileArticle($rail, $len, 'Направляющая низ', false, 90, 'addon');
+        if (!$rail) $this->warnOnce('Раздвижные: нет направляющей в справочнике (вид «Раздвижная: направляющая»)');
+        $joints = count($sizes) - 1;
+        $hh = $h - $this->d($b['t']) - $this->d($b['b']) + 2 * (float)$this->sys['sash_overlap'];
+        $lock = $this->catalog->articleByKind('slide_interlock', (int)$this->sys['id']);
+        if ($lock) for ($i = 0; $i < 2 * $joints; $i++) $this->profileArticle($lock, $hh, 'Зацеп стыка ' . intdiv($i, 2) + 1, true, 90, 'addon');
+        elseif ($joints) $this->warnOnce('Раздвижные: нет профиля-зацепа в справочнике (вид «Раздвижная: зацеп»)');
+        if ((float)$this->sys['max_sash_w'] > 0 && $this->sys['kind'] === 'door') $this->warn('Раздвижные створки в дверной системе — проверьте профиль');
+    }
+
+    /** Раздвижная створка: 2 ролика, ручка-защёлка, щёточный уплотнитель по периметру. */
+    private function slideSash(array $sash, int $n, array $b): void
+    {
+        $per = 2 * ($sash['w'] + $sash['h']) / 1000;
+        $roller = $this->catalog->articleByKind('slide_roller', (int)$this->sys['id']);
+        $handle = $this->catalog->articleByKind('slide_handle', (int)$this->sys['id']);
+        $brush = $this->catalog->articleByKind('slide_brush', (int)$this->sys['id']);
+        if ($roller) $this->add($roller, 2, '', 'Фурнитура', 40); else $this->warnOnce('Раздвижные: нет роликов в справочнике (вид «Раздвижная: ролик»)');
+        if ($handle) $this->add($handle, 1, '', 'Фурнитура', 41); else $this->warnOnce('Раздвижные: нет ручки-защёлки в справочнике');
+        if ($brush) $this->add($brush, $per); else $this->warnOnce('Раздвижные: нет щёточного уплотнителя в справочнике');
+        if ($b['l'] !== 'z' && $b['r'] !== 'z') $this->warn("Створка $n — раздвижная одна, без соседней: раздвижные ставятся группой (вертикальное деление, все части раздвижные)");
+    }
+
+    /** Пассивные створки штульпа: путь → [сторона штульпа, ось]. */
+    private array $shtulpCells = [];
+    private bool $passive = false;
+
+    /**
+     * Штульп на пассивной створке: профиль по высоте створки (с армированием) и штульповые задвижки (верх + низ).
+     * → поля ячейки для чертежа: shtulp — полоса профиля поверх стыка створок, passive.
+     */
+    private function shtulpParts(array $p, array $sash, int $n, string $kind): array
+    {
+        $this->count['shtulp']++;
+        $a = $this->catalog->articleByKind('shtulp', (int)$this->sys['id']);
+        $face = 64.0;
+        if ($a) {
+            $this->profileArticle($a, $sash['h'], "Штульп створки $n", true, 90, 'shtulp');
+            $this->reinf('reinf_sash', $sash['h']);
+            [$fw] = array_map('floatval', preg_split('/[x×*]/u', (string)($a['dims'] ?: '64x30')));
+            $face = $fw ?: 64.0;
+        } else {
+            $this->warnOnce('Штульп: нет профиля в справочнике (Материалы и цены → доборы, вид «Штульп»)');
+        }
+        $lock = $this->catalog->articleByKind('shtulp_lock', (int)$this->sys['id']);
+        if ($lock) $this->add($lock, 2, 'верх + низ', 'Фурнитура', 41);
+        else $this->warnOnce('Штульп: нет штульповых задвижек в справочнике (вид «Задвижка штульповая»)');
+        if ($kind === 'tilt_turn') $this->warn("Створка $n — пассивная (штульп): обычно поворотная — откидывается только активная");
+        // Полоса штульпа: поверх стыка, от оси на сторону активной створки
+        $x = $p['side'] === 'r' ? $p['axis'] - $face / 2 + 8 : $p['axis'] - $face / 2 - 8;
+        return ['passive' => true, 'shtulp' => ['x' => round($x, 1), 'y' => round($sash['y'], 1), 'w' => $face, 'h' => round($sash['h'], 1), 'side' => $p['side']]];
     }
 
     /** Дверная фурнитура: замок, цилиндр, гарнитур, петли (3 или 4), доводчик. */
@@ -1503,6 +1602,10 @@ final class Engine
         $hw = $this->doorHw;
         $hinges = $sash['h'] >= (float)$hw['hinge_4_from'] ? 4 : 3;
         $this->count['hinge'] += $hinges;
+        if ($this->passive) {
+            $this->line('dhw_hinge', 'Фурнитура', '', 'Петля дверная', 'шт', (float)$hw['price_hinge'], $hinges, $hinges, 44);
+            return; // пассивная створка двери со штульпом: замок и ручки — на активной
+        }
         $this->line('dhw_lock', 'Фурнитура', '', "Замок дверной многозапорный ({$hw['name']})", 'шт', (float)$hw['price_lock'], 1, 1, 43);
         $this->line('dhw_cyl', 'Фурнитура', '', 'Цилиндр (личинка) с ключами', 'шт', (float)$hw['price_cylinder'], 1, 1, 44);
         $this->line('dhw_handle', 'Фурнитура', '', 'Гарнитур нажимной (ручки)', 'компл', (float)$hw['price_handle'], 1, 1, 44);
@@ -1991,6 +2094,11 @@ final class Engine
             return ['locks' => $locks, 'hinges' => $hinges, 'handle' => $handle];
         }
 
+        if ($kind === 'slide') {
+            // Ручка — со стороны, противоположной направлению сдвига (тянут к себе)
+            $left = str_ends_with($type, '_r');
+            return ['locks' => [], 'hinges' => [], 'handle' => ['x' => $left ? $s['x'] + $sh / 2 : $s['x'] + $s['w'] - $sh / 2, 'y' => $s['y'] + $s['h'] / 2, 'o' => 'v', 'slide' => true]];
+        }
         if ($kind === 'door') {
             $hy = $s['y'] + $s['h'] - min(1000, $s['h'] / 2);
             $handle = ['x' => $hingeLeft ? $s['x'] + $s['w'] - $sh / 2 : $s['x'] + $sh / 2, 'y' => $hy, 'o' => 'v', 'door' => true];

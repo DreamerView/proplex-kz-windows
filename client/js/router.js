@@ -36,6 +36,9 @@ export const router = createRouter({
     { path: '/orders/:orderId(\\d+)/items/:id(\\d+)', component: ConstructorView, meta: { title: 'Изделие', ctor: true } },
     { path: '/orders/:id(\\d+)/kp', component: KpView, meta: { title: 'Коммерческое предложение', bare: true } },
     { path: '/documents/:id(\\d+)', component: DocumentView, meta: { title: 'Документ', bare: true } },
+    // Для клиента по ссылке — без входа
+    { path: '/s/d/:token([a-f0-9]{32})', component: DocumentView, meta: { title: 'Документ', bare: true, public: true } },
+    { path: '/s/kp/:token([a-f0-9]{32})', component: KpView, meta: { title: 'Коммерческое предложение', bare: true, public: true } },
     { path: '/purchase', component: PurchaseView, meta: { title: 'Закупка (потребность)', caps: ['purchase', 'purchase.view'] } },
     { path: '/purchase-orders', component: PurchaseOrdersView, meta: { title: 'Заказы поставщикам', caps: ['purchase', 'purchase.view'] } },
     { path: '/purchase-orders/:id(\\d+)', component: PurchaseOrdersView, meta: { title: 'Заказ поставщику', caps: ['purchase', 'purchase.view'] } },

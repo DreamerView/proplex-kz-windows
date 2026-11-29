@@ -85,6 +85,20 @@ final class Audit
             case 'create':
                 $pdo->prepare("DELETE FROM $t WHERE id = ?")->execute([$eid]);
                 break;
+            case 'import':
+                // Загрузка прайса: {таблица: {id: {поле: [было, стало]}}} — вернуть «было»
+                if (!$ch) throw new HttpException('Нечего отменять', 422);
+                foreach ($ch as $table => $rows) {
+                    if (!in_array($table, ['articles', 'hw_articles'], true)) continue;
+                    $tt = Database::table($table);
+                    foreach ($rows as $rid => $fields) {
+                        $fields = array_intersect_key($fields, ['price' => 1, 'currency' => 1]);
+                        if (!$fields) continue;
+                        $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($fields)));
+                        $pdo->prepare("UPDATE $tt SET $set WHERE id = ?")->execute([...array_map(fn($v) => $v[0], array_values($fields)), (int)$rid]);
+                    }
+                }
+                break;
             default:
                 throw new HttpException('Такую запись отменить нельзя', 422);
         }

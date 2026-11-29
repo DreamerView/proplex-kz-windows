@@ -107,6 +107,180 @@ final class PriceController
         return ['data' => ['updated' => $done, 'notes' => array_slice($skipped, 0, 30)]];
     }
 
+    // ================= Прайс поставщика: любой Excel / CSV =================
+
+    /** POST /prices/parse {file: base64, name} — прочитать прайс поставщика (xlsx или csv) → строки и угаданные колонки. */
+    public static function parse(Request $r): array
+    {
+        $in = $r->json();
+        $data = base64_decode((string)($in['file'] ?? ''), true);
+        if (!$data) throw new HttpException('Выберите файл', 422);
+        if (strlen($data) > 10 * 1024 * 1024) throw new HttpException('Файл больше 10 МБ', 422);
+        $name = mb_strtolower((string)($in['name'] ?? ''));
+        if (str_starts_with($data, "\xD0\xCF\x11\xE0")) throw new HttpException('Старый формат Excel (.xls) не читается — откройте файл в Excel и сохраните как .xlsx или CSV', 422);
+        if (str_starts_with($data, 'PK')) {
+            if (!Xlsx::available()) throw new HttpException('На сервере нет расширения zip — Excel недоступен, загрузите CSV', 500);
+            $tmp = tempnam(sys_get_temp_dir(), 'sup');
+            file_put_contents($tmp, $data);
+            try { $rows = Xlsx::read($tmp); } finally { @unlink($tmp); }
+        } else {
+            $rows = self::csv($data);
+        }
+        $rows = array_values(array_filter(array_map(fn($row) => array_map(fn($v) => trim((string)$v), array_slice($row, 0, 30)), $rows),
+            fn($row) => implode('', $row) !== ''));
+        if (!$rows) throw new HttpException('В файле нет данных', 422);
+        if (count($rows) > 20000) $rows = array_slice($rows, 0, 20000);
+        return ['data' => ['rows' => $rows] + self::guess($rows), 'name' => $name];
+    }
+
+    /** CSV: кодировка UTF-8 или Windows-1251, разделитель ; , или табуляция. */
+    private static function csv(string $data): array
+    {
+        if (str_starts_with($data, "\xEF\xBB\xBF")) $data = substr($data, 3);
+        if (!mb_check_encoding($data, 'UTF-8')) $data = mb_convert_encoding($data, 'UTF-8', 'Windows-1251');
+        $first = strtok($data, "\n") ?: '';
+        $cnt = ['ATTR_SEMI' => substr_count($first, ';'), 'ATTR_TAB' => substr_count($first, "\t"), 'ATTR_COMMA' => substr_count($first, ',')];
+        arsort($cnt);
+        $sep = ['ATTR_SEMI' => ';', 'ATTR_TAB' => "\t", 'ATTR_COMMA' => ','][array_key_first($cnt)];
+        $f = fopen('php://temp', 'r+');
+        fwrite($f, $data);
+        rewind($f);
+        $rows = [];
+        while (($row = fgetcsv($f, 0, $sep, '"', '')) !== false) $rows[] = $row;
+        fclose($f);
+        return $rows;
+    }
+
+    /** Угадать строку шапки и колонки: артикул, наименование, цена, валюта. */
+    private static function guess(array $rows): array
+    {
+        $want = [
+            'sku' => ['артикул', 'арт', 'код товара', 'код', 'sku', 'article', 'art', 'каталожный номер', 'номер'],
+            'name' => ['наименование', 'название', 'товар', 'номенклатура', 'описание', 'name'],
+            'price' => ['цена', 'цена, тг', 'цена тг', 'цена с ндс', 'стоимость', 'прайс', 'опт', 'price', 'цена опт', 'дилер'],
+            'currency' => ['валюта', 'вал', 'currency'],
+        ];
+        $best = ['header' => -1, 'cols' => [], 'score' => 0];
+        foreach (array_slice($rows, 0, 30) as $i => $row) {
+            $cols = [];
+            foreach ($row as $j => $v) {
+                $t = mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string)$v)));
+                if ($t === '' || mb_strlen($t) > 40) continue;
+                foreach ($want as $k => $words) {
+                    if (isset($cols[$k])) continue;
+                    foreach ($words as $w) if ($t === $w || str_starts_with($t, $w . ' ') || str_starts_with($t, $w . ',') || str_starts_with($t, $w . '.')) { $cols[$k] = $j; break 2; }
+                }
+            }
+            $score = isset($cols['sku']) + isset($cols['price']) * 2 + isset($cols['name']);
+            if ($score > $best['score']) $best = ['header' => $i, 'cols' => $cols, 'score' => $score];
+        }
+        return ['header' => $best['header'], 'cols' => (object)$best['cols']];
+    }
+
+    /** Артикул для сравнения: регистр, пробелы, похожие латиница/кириллица. */
+    private static function normSku(string $s, bool $loose = false): string
+    {
+        $s = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', $s)));
+        $s = strtr($s, ['А' => 'A', 'В' => 'B', 'Е' => 'E', 'К' => 'K', 'М' => 'M', 'Н' => 'H', 'О' => 'O', 'Р' => 'P', 'С' => 'C', 'Т' => 'T', 'Х' => 'X']);
+        return $loose ? preg_replace('/[^0-9A-ZА-ЯЁ]/u', '', $s) : $s;
+    }
+
+    private static function num(string $s): ?float
+    {
+        $s = str_replace([' ', "\u{00A0}", "\u{202F}", '₸', '₽', 'тг', 'руб', 'р.'], '', mb_strtolower($s));
+        if (preg_match('/^\d{1,3}(\.\d{3})+,\d+$/', $s)) $s = str_replace('.', '', $s);
+        $s = str_replace(',', '.', $s);
+        return is_numeric($s) ? (float)$s : null;
+    }
+
+    /**
+     * POST /prices/supplier — сопоставить строки прайса с номенклатурой и фурнитурой по артикулу.
+     * {lines: [{sku, price, name?, currency?}], where: all|articles|hw, supplier_id?, factor, round, apply}
+     * apply=false — предпросмотр (что изменится); apply=true — записать (одной транзакцией, с отменой в журнале).
+     */
+    public static function supplier(Request $r): array
+    {
+        $in = $r->json();
+        $lines = array_slice((array)($in['lines'] ?? []), 0, 20000);
+        if (!$lines) throw new HttpException('Нет строк с артикулом и ценой', 422);
+        $where = in_array($in['where'] ?? 'all', ['all', 'articles', 'hw'], true) ? ($in['where'] ?? 'all') : 'all';
+        $sup = isset($in['supplier_id']) && $in['supplier_id'] !== '' && $in['supplier_id'] !== null ? (int)$in['supplier_id'] : null;
+        $factor = (float)($in['factor'] ?? 1) ?: 1.0;
+        if ($factor <= 0 || $factor > 1000) throw new HttpException('Коэффициент — от 0 до 1000', 422);
+        $round = max(0, min(1000, (int)($in['round'] ?? 0)));
+        $pdo = Database::pdo();
+
+        // Кандидаты: номенклатура (без армирования) и товары каталогов фурнитуры
+        $cand = [];
+        if ($where !== 'hw') {
+            $q = 'SELECT a.id, a.sku, a.name, a.price, a.currency, a.unit, s.name sys FROM ' . self::t('articles') . ' a LEFT JOIN ' . self::t('systems')
+                . " s ON s.id = a.system_id WHERE a.sku <> '' AND a.role NOT LIKE 'reinf\\_%'" . ($sup ? ' AND a.supplier_id = ' . $sup : '');
+            foreach ($pdo->query($q)->fetchAll() as $a) $cand[] = ['table' => 'articles', 'kind' => 'Номенклатура · ' . ($a['sys'] ?? 'общая')] + $a;
+        }
+        if ($where !== 'articles') {
+            $q = 'SELECT a.id, a.sku, a.name, a.price, c.currency, a.unit, c.name catalog FROM ' . self::t('hw_articles') . ' a JOIN ' . self::t('hw_catalogs') . " c ON c.id = a.catalog_id WHERE a.sku <> ''" . ($sup ? ' AND c.supplier_id = ' . $sup : '');
+            foreach ($pdo->query($q)->fetchAll() as $a) $cand[] = ['table' => 'hw_articles', 'kind' => 'Фурнитура: ' . $a['catalog']] + $a;
+        }
+        $exact = $loose = [];
+        foreach ($cand as $k => $c) {
+            $exact[self::normSku((string)$c['sku'])][] = $k;
+            $loose[self::normSku((string)$c['sku'], true)][] = $k;
+        }
+
+        $changes = $same = $missing = $bad = [];
+        $seen = [];
+        foreach ($lines as $n => $l) {
+            $sku = trim((string)($l['sku'] ?? ''));
+            if ($sku === '') continue;
+            $price = self::num((string)($l['price'] ?? ''));
+            if ($price === null || $price < 0) { $bad[] = ['row' => $l['row'] ?? $n + 1, 'sku' => $sku, 'price' => (string)($l['price'] ?? '')]; continue; }
+            $new = $price * $factor;
+            $new = $round > 0 ? round($new / $round) * $round : round($new, 2);
+            $cur = strtoupper(trim((string)($l['currency'] ?? '')));
+            $cur = in_array(mb_strtolower($cur), ['₽', 'rub', 'руб', 'руб.', 'р'], true) ? 'RUB' : (in_array(mb_strtolower($cur), ['₸', 'kzt', 'тг', 'тенге'], true) ? 'KZT' : null);
+            $how = 'exact';
+            $hits = $exact[self::normSku($sku)] ?? null;
+            if (!$hits) { $hits = $loose[self::normSku($sku, true)] ?? null; $how = 'loose'; }
+            if (!$hits) { $missing[] = ['row' => $l['row'] ?? $n + 1, 'sku' => $sku, 'name' => (string)($l['name'] ?? ''), 'price' => $new]; continue; }
+            foreach ($hits as $k) {
+                $c = $cand[$k];
+                $key = $c['table'] . ':' . $c['id'];
+                if (isset($seen[$key])) continue;   // одна позиция — одна (первая) строка прайса
+                $seen[$key] = true;
+                $item = ['table' => $c['table'], 'id' => (int)$c['id'], 'kind' => $c['kind'], 'sku' => $c['sku'], 'name' => $c['name'], 'unit' => $c['unit'],
+                    'old' => (float)$c['price'], 'new' => $new, 'currency' => $c['table'] === 'articles' && $cur ? $cur : ($c['currency'] ?? 'KZT'),
+                    'old_currency' => $c['currency'] ?? 'KZT', 'match' => $how, 'src_sku' => $sku, 'src_name' => (string)($l['name'] ?? ''), 'row' => $l['row'] ?? $n + 1];
+                if (abs($item['old'] - $new) < 0.005 && $item['currency'] === $item['old_currency']) $same[] = $item; else $changes[] = $item;
+            }
+        }
+        $res = ['changes' => $changes, 'same' => count($same), 'missing' => array_slice($missing, 0, 500), 'missing_total' => count($missing),
+            'bad' => array_slice($bad, 0, 100), 'candidates' => count($cand)];
+        if (empty($in['apply'])) return ['data' => $res];
+
+        // Запись: только отмеченные (ids «table:id»), если переданы
+        $only = isset($in['only']) ? array_flip((array)$in['only']) : null;
+        $log = [];
+        $pdo->beginTransaction();
+        try {
+            $ua = $pdo->prepare('UPDATE ' . self::t('articles') . ' SET price = ?, currency = ? WHERE id = ?');
+            $uh = $pdo->prepare('UPDATE ' . self::t('hw_articles') . ' SET price = ? WHERE id = ?');
+            foreach ($changes as $c) {
+                if ($only !== null && !isset($only[$c['table'] . ':' . $c['id']])) continue;
+                if ($c['table'] === 'articles') $ua->execute([$c['new'], $c['currency'], $c['id']]);
+                else $uh->execute([$c['new'], $c['id']]);
+                $log[$c['table']][$c['id']] = ['price' => [$c['old'], $c['new']]] + ($c['table'] === 'articles' && $c['currency'] !== $c['old_currency'] ? ['currency' => [$c['old_currency'], $c['currency']]] : []);
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+        $n = array_sum(array_map('count', $log));
+        $file = mb_substr(trim((string)($in['file'] ?? '')), 0, 80);
+        $aid = $n ? \App\Audit::log('articles', null, 'import', "Прайс поставщика" . ($file ? " «{$file}»" : '') . ": обновлено цен — $n", $log) : 0;
+        return ['data' => ['updated' => $n, 'audit_id' => $aid]];
+    }
+
     /** POST /articles/supplier {ids: [...], supplier_id} — назначить поставщика отмеченным позициям. */
     public static function assignSupplier(Request $r): array
     {

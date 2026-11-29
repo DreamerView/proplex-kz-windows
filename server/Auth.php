@@ -51,6 +51,8 @@ final class Auth
     public static function check(Request $r): void
     {
         if ($r->path === '/health') return;
+        // Ссылки «для клиента» (КП, документ): только GET, доступ — по ключу в адресе
+        if (str_starts_with($r->path, '/public/') && $r->method === 'GET') return;
         if (str_starts_with($r->path, '/auth/') && self::hasUsers()) { self::session(); self::load(); return; }
         if (!self::hasUsers()) {
             self::legacy();

@@ -216,8 +216,12 @@ final class CrmController
     }
 
     /** Менеджер без права «все заказы» видит только свои (где он ответственный). */
+    /** Просмотр по ссылке клиента: заказ уже найден по ключу — ограничение «только свои» не действует. */
+    private static bool $publicView = false;
+
     private static function scope(): array
     {
+        if (self::$publicView) return ['', []];
         if (\App\Auth::allOrders()) return ['', []];
         return ['o.manager_id = ?', [\App\Auth::id() ?? 0]];
     }
@@ -228,7 +232,7 @@ final class CrmController
         [$own, $ownArgs] = self::scope();
         $rows = self::orderRows('o.id = ?' . ($own ? " AND $own" : ''), [$id, ...$ownArgs]);
         $order = $rows[0] ?? throw new HttpException('Заказ не найден', 404);
-        if (!$order['frozen_at'] && in_array($order['status'], \App\Orders::FROZEN_FROM, true) && $r->method === 'GET') {
+        if (!self::$publicView && !$order['frozen_at'] && in_array($order['status'], \App\Orders::FROZEN_FROM, true) && $r->method === 'GET') {
             \App\Orders::freeze($id, 'заказ уже в работе');
             $order['frozen_at'] = date('Y-m-d H:i:s');
         }
@@ -430,5 +434,46 @@ final class CrmController
             'valid_until' => date('Y-m-d', strtotime("$date +" . max(1, (int)($set['kp_validity_days'] ?? 14)) . ' days')),
             'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1',
         ]];
+    }
+
+    /** Ссылка на КП для клиента: создаёт ключ (один на заказ) и возвращает его; sent — записать «отправлено» в историю. */
+    public static function kpShare(Request $r, array $p): array
+    {
+        $order = self::order($r, $p)['data'];
+        $token = $order['kp_token'] ?? null;
+        if (!$token) {
+            $token = bin2hex(random_bytes(16));
+            Database::pdo()->prepare('UPDATE ' . Database::table('orders') . ' SET kp_token = ? WHERE id = ?')->execute([$token, $order['id']]);
+        }
+        $in = $r->json();
+        if (!empty($in['sent'])) \App\Audit::log('orders', (int)$order['id'], 'send', 'КП отправлено клиенту' . (!empty($in['via']) ? ' (' . $in['via'] . ')' : ''), null, (int)$order['id']);
+        return ['token' => $token, 'label' => 'Коммерческое предложение по заказу № ' . $order['number']] + self::sendInfo($order['client'] ?? null);
+    }
+
+    /** Текст сообщения и контакты клиента для отправки. */
+    public static function sendInfo(?array $client): array
+    {
+        $set = Database::pdo()->query('SELECT skey, value FROM ' . Database::table('settings') . " WHERE skey IN ('send_text', 'company_name')")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        return ['text' => $set['send_text'] ?? 'Здравствуйте{, имя}! {документ} от {компания}: {ссылка}', 'company' => $set['company_name'] ?? '',
+            'client' => $client ? ['name' => ($client['contact_person'] ?? '') ?: ($client['name'] ?? ''), 'phone' => $client['phone'] ?? '', 'email' => $client['email'] ?? ''] : null];
+    }
+
+    /** КП по ссылке клиента (без входа): только то, что видно в КП, — без себестоимости, оплат, заметок, истории. */
+    public static function publicKp(Request $r, array $p): array
+    {
+        $s = Database::pdo()->prepare('SELECT id FROM ' . Database::table('orders') . ' WHERE kp_token = ?');
+        $s->execute([$p['token']]);
+        $id = (int)($s->fetchColumn() ?: throw new HttpException('Ссылка недействительна', 404));
+        self::$publicView = true;
+        try { $kp = self::kp($r, ['id' => $id])['data']; } finally { self::$publicView = false; }
+        $o = $kp['order'];
+        $part = fn($b) => ['price_total' => $b['price_total'] ?? null];
+        $kp['order'] = array_intersect_key($o, array_flip(['id', 'number', 'object_address', 'manager', 'items_qty', 'items_sum', 'discount', 'discount_pct', 'extra_price', 'extra_note', 'total']))
+            + ['client' => $o['client'] ? array_intersect_key($o['client'], array_flip(['name', 'contact_person', 'phone', 'type'])) : null,
+               'items' => array_map(fn($it) => array_intersect_key($it, array_flip(['id', 'name', 'quantity', 'total_price'])) + ['snapshot' => $it['snapshot'] ? [
+                   'description' => $it['snapshot']['description'] ?? [], 'geometry' => $it['snapshot']['geometry'] ?? null,
+                   'totals' => ['breakdown' => array_map($part, $it['snapshot']['totals']['breakdown'] ?? [])]] : null], $o['items'])];
+        $kp['public'] = true;
+        return ['data' => $kp];
     }
 }

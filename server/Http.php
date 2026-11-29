@@ -66,7 +66,7 @@ final class Router
     /** caps — право на маршрут: «orders|orders.view» — любое из; пусто — любой вошедший. */
     public function add(string $method, string $pattern, callable $handler, string $caps = ''): void
     {
-        $regex = preg_replace_callback('#\{(\w+)\}#', fn($m) => "(?P<{$m[1]}>" . ($m[1] === 'id' ? '\d+' : '[a-z_]+') . ')', $pattern);
+        $regex = preg_replace_callback('#\{(\w+)\}#', fn($m) => "(?P<{$m[1]}>" . ($m[1] === 'id' ? '\d+' : ($m[1] === 'token' ? '[a-f0-9]{32}' : '[a-z_]+')) . ')', $pattern);
         $this->routes[] = [$method, "#^$regex$#", $handler, $caps];
     }
 

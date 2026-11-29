@@ -14,7 +14,7 @@ export default {
     <div v-if="!kp" class="muted">Загрузка…</div>
     <template v-else>
       <div class="kp-toolbar no-print">
-        <router-link :to="'/orders/' + o.id" class="btn btn--ghost">← К заказу</router-link>
+        <router-link v-if="!kp.public" :to="'/orders/' + o.id" class="btn btn--ghost">← К заказу</router-link>
         <label class="check"><input type="checkbox" v-model="showUnit"> Цена за единицу</label>
         <label class="check"><input type="checkbox" v-model="showDims"> Размеры на эскизах</label>
         <label class="check"><input type="checkbox" v-model="showParts"> Изделие / стекло / сборка / монтаж</label>
@@ -113,7 +113,7 @@ export default {
 
     onMounted(async () => {
       try {
-        kp.value = (await api.kp(route.params.id)).data;
+        kp.value = (route.params.token ? await api.publicKp(route.params.token) : await api.kp(route.params.id)).data;
         showUnit.value = c.value.kp_show_unit_price !== '0';
         document.title = `КП № ${o.value.number} — ${o.value.client?.name || ''}`;
       } catch (e) {

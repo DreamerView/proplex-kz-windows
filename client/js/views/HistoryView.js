@@ -3,8 +3,8 @@ import { api } from '../api.js';
 import { can } from '../auth.js';
 
 const ACTIONS = { create: 'добавлено', update: 'изменено', delete: 'удалено', undo: 'отмена', status: 'статус', auto: 'автоматически', freeze: 'фиксация',
-  unfreeze: 'фиксация снята', refreeze: 'спецификация обновлена', login: 'вход', migrate: 'обновление базы', backup: 'копия' };
-const UNDOABLE = ['create', 'update', 'delete'];
+  unfreeze: 'фиксация снята', refreeze: 'спецификация обновлена', login: 'вход', migrate: 'обновление базы', backup: 'копия', import: 'загрузка прайса', send: 'отправлено клиенту' };
+const UNDOABLE = ['create', 'update', 'delete', 'import'];
 const FIELDS = {"price":"цена","name":"наименование","sku":"артикул","unit":"ед.","lam_price":"ламинация ₸/м","price_per_m":"цена плёнки","lam_pct":"надбавка плёнки","mass":"в массе","mass_pct":"доплата за массу","active":"вкл","conn_kind":"вид","addon_size":"добавка к габариту","role":"роль","value":"значение","qty":"кол-во","screws":"саморезы","screw_id":"саморез","locks":"цапфы","grp":"группа","slot":"узел","dims":"размеры","whip_len":"хлыст","waste_pct":"отход","supplier_id":"поставщик","system_id":"система","price_m2":"цена м²","thickness":"толщина","formula":"формула","fit_ok":"подтверждение металла","fit_profiles":"профили","is_default":"по умолчанию","sort":"порядок","note":"примечание","code":"код","hex":"цвет","category":"категория","pack_qty":"упаковка","article_id":"товар","w_from":"шир. от","w_to":"шир. до","h_from":"выс. от","h_to":"выс. до","place":"где ставится","per":"считать","currency":"валюта","brand":"бренд","kind":"вид","status":"статус","discount_pct":"скидка"};
 const CATALOG_SKIP = ['orders', 'payments', 'documents', 'calculations', 'jobs', 'users', 'clients', 'order_costs', 'system'];
 
@@ -53,6 +53,7 @@ export default {
     const fmt = (v) => (v === null || v === undefined || v === '' ? '—' : String(v).length > 40 ? String(v).slice(0, 40) + '…' : String(v));
     const details = (e) => {
       if (!e.changes || e.action === 'delete' || e.action === 'refreeze') return '';
+      if (e.action === 'import') return Object.values(e.changes).reduce((n, t) => n + Object.keys(t).length, 0) + ' поз.';
       return Object.entries(e.changes).map(([k, v]) => (Array.isArray(v) ? `${FIELDS[k] || k}: ${fmt(v[0])} → ${fmt(v[1])}` : '')).filter(Boolean).join('; ');
     };
     const canUndo = (e) => e.undone != 1 && UNDOABLE.includes(e.action) && !CATALOG_SKIP.includes(e.entity) && can('catalog', 'rules', 'company');

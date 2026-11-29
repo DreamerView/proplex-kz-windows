@@ -6,6 +6,7 @@ import SystemTree, { sysMatch } from '../components/SystemTree.js';
 import { SHAPES, fits, reinfSvg, profileSvg, catLabel, inertia, stiffness } from '../section.js';
 import ReinfMatrix from '../components/ReinfMatrix.js';
 import SettingsForm from '../components/SettingsForm.js';
+import PriceImport from '../components/PriceImport.js';
 import { lookups, loadLookups, opt, ROLES } from '../lookups.js';
 import { money } from '../format.js';
 
@@ -44,7 +45,7 @@ const REINF_ROLES = [{ v: 'reinf_frame', t: 'Рама' }, { v: 'reinf_sash', t: 
 
 export default {
   name: 'CatalogView',
-  components: { EditableTable, SettingsForm, SystemTree, ReinfMatrix },
+  components: { EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
   template: `
     <div class="tabs tabs--big">
       <router-link v-for="(title, key) in TABS" :key="key" :to="'/catalog/' + key" :class="{ 'is-active': key === table }">{{ title }}</router-link>
@@ -66,6 +67,8 @@ export default {
              title="Excel с ценами показанных позиций: поменяйте цены, валюту, поставщика, код 1С и загрузите обратно">⬇ Прайс Excel</a>
           <label class="btn btn--ghost btn--xs price-bar__file" title="Загрузить прайс, выгруженный из программы: строки находятся по ID">⬆ Загрузить прайс
             <input type="file" accept=".xlsx" @change="importPrices"></label>
+          <button class="btn btn--xs" title="Прайс поставщика в любом виде (Excel или CSV): цены находятся по артикулу в номенклатуре и каталогах фурнитуры" @click="supImport = true">⬆ Прайс поставщика (Excel / CSV)</button>
+          <price-import v-if="supImport" @close="supImport = false" @done="loadLookups('articles')"/>
         </div>
         <p class="muted small">Цена — себестоимость за единицу. Поставщика выбирают при заявке — в таблицах его нет.
           Кратность — упаковка/хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
@@ -292,6 +295,7 @@ export default {
         alert('Обновлено позиций: ' + r.data.updated);
       } catch (e) { alert(e.message); }
     }
+    const supImport = ref(false);
     async function importPrices(ev) {
       const file = ev.target.files?.[0];
       ev.target.value = '';
@@ -595,7 +599,10 @@ export default {
         confirm: 'Сменить вид элемента? От вида зависит, где он ставится и как считается (соединитель, пилястра, металл, добор).',
         options: [{ v: 'strip', t: 'Соединительный профиль' }, { v: 'h', t: 'H-профиль' }, { v: 'plate', t: 'Накладная планка' },
           { v: 'pipe', t: 'Труба' }, { v: 'bay', t: 'Эркер' }, { v: 'corner', t: 'Угол' }, { v: 'adapter', t: 'Адаптер' },
-          { v: 'pilaster', t: 'Пилястра (на импост)' }, { v: 'pilaster_metal', t: 'Металл пилястры' }],
+          { v: 'pilaster', t: 'Пилястра (на импост)' }, { v: 'pilaster_metal', t: 'Металл пилястры' },
+          { v: 'shtulp', t: 'Штульп (профиль)' }, { v: 'shtulp_lock', t: 'Задвижка штульповая' },
+          { v: 'slide_rail', t: 'Раздвижная: направляющая' }, { v: 'slide_interlock', t: 'Раздвижная: зацеп' },
+          { v: 'slide_roller', t: 'Раздвижная: ролик' }, { v: 'slide_handle', t: 'Раздвижная: ручка' }, { v: 'slide_brush', t: 'Раздвижная: щётка' }],
         hint: 'Соединитель — ставится между блоками составного изделия (вид определяет рисунок). Пилястра — снаружи на импост: «Добавка к габариту» = вынос наружу, «Размеры» = лицо×вынос, металл — в «Подходит к». Пусто — добор по краю рамы' },
       { f: 'conn_face_in', label: 'Лицо изнутри, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'Видимая ширина соединителя изнутри (насколько «одевается» на рамы). 0 — изнутри не виден' },
       { f: 'conn_face_out', label: 'Лицо снаружи, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'То же снаружи' },
@@ -886,7 +893,7 @@ export default {
       { f: 'notes', label: 'Что поставляет', type: 'text', w: 260 }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
 
-    return { shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
+    return { supImport, shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
       reinfMode, reinfSys, matchRole, matchPreview, matchAll, matchHidden, previewCode, secName,
       ROLE_SHORT, linkFit, unlinkFit, stiffness, sysCheck, runCheck, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
       catRows, catCols, catLabel, money,

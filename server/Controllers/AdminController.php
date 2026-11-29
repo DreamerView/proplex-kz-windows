@@ -98,7 +98,7 @@ final class AdminController
         'hw_option_items.per' => ['sash', 'lock', 'hinge'],
         'hw_items.opening' => ['any', 'turn', 'tilt_turn', 'tilt'],
         'hw_items.lock_side' => ['handle', 'hinge', 'top', 'bottom'],
-        'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter', 'pilaster', 'pilaster_metal'],
+        'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter', 'pilaster', 'pilaster_metal', 'shtulp', 'shtulp_lock', 'slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush'],
         'kit_rules.cond' => ['any', 'white', 'colored', 'install', 'mosquito', 'door', 'hw_plain'],
     ];
 

@@ -403,12 +403,15 @@ export default {
         // Две независимые оси с постоянными центрами вращения — анимация без рывков
         // Откид: верх створки отходит ≈ на 180 мм (как у фрамуги на ножницах), угол 12–30° — низкая фрамуга открывается заметно
         const tiltDeg = mode && tilt ? -Math.min(30, Math.max(12, Math.asin(Math.min(1, 180 / Math.max(1, s.h))) * 180 / Math.PI)) : 0;
-        const turnDeg = mode && !tilt ? 62 * (hingeLeft ? -1 : 1) * (doorOut ? -1 : 1) : 0;
-        const z0 = D / 2 + P; // лицо створки изнутри
+        const slide = c.type.startsWith('slide');
+        const turnDeg = mode && !tilt && !slide ? 62 * (hingeLeft ? -1 : 1) * (doorOut ? -1 : 1) : 0;
+        // Раздвижная: наружный полоз глубже, при открытии створка уезжает в сторону
+        const slideX = slide && mode ? (hingeLeft ? -1 : 1) * S.w * 0.6 : 0;
+        const z0 = D / 2 + P - (slide && c.rail === 0 ? T * 0.55 : 0); // лицо створки изнутри
         const item = {
           path: c.path, open: !!mode,
           crop: { x: s.x, y: s.y, w: s.w, h: s.h },
-          style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: '50% 100% 0', transform: `translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
+          style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: '50% 100% 0', transform: `translateX(${slideX}px) translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
           turn: { transformOrigin: hingeLeft ? '0 50% 0' : '100% 50% 0', transform: `rotateY(${turnDeg}deg)` },
           front: { transform: 'translateZ(0.5px)' },
           back: { left: OV + 'px', top: OV + 'px', width: S.w - 2 * OV + 'px', height: S.h - 2 * OV + 'px', right: 'auto', bottom: 'auto', transform: `translateZ(${-T}px) rotateY(180deg)` },
@@ -495,7 +498,7 @@ export default {
         }
         // Ручка
         // по центру видимого профиля — как на плоском чертеже
-        const h = centerHandle(s.handle, s, (c.parts || []).map((p) => p.rect).filter(Boolean));
+        const h = c.passive ? null : centerHandle(s.handle, s, (c.parts || []).map((p) => p.rect).filter(Boolean));
         if (h) {
           const col = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : handleCol.value;
           const door = !!h.door || c.type.startsWith('door');

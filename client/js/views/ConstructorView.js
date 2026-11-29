@@ -322,7 +322,7 @@ export default {
                 </button>
               </div>
               <div v-if="sashHasSide" class="side-pick">
-                <span class="muted small">Петли (вид изнутри):</span>
+                <span class="muted small">{{ sashBase === 'slide' ? 'Сдвигается (вид изнутри):' : 'Петли (вид изнутри):' }}</span>
                 <div class="seg seg--xs">
                   <button type="button" :class="{ 'is-active': sashSide === 'l' }" @click="setSashAll(sashBase, 'l')">◧ слева</button>
                   <button type="button" :class="{ 'is-active': sashSide === 'r' }" @click="setSashAll(sashBase, 'r')">справа ◨</button>
@@ -729,6 +729,8 @@ export default {
           <div class="tool-row">
             <button class="tool" @click="centerMullion" title="Разделить поровну">⇔ Поровну</button>
             <button class="tool tool--danger" @click="removeMullion" title="Убрать этот импост">✕ Убрать импост</button>
+            <button v-if="shtulpOf(selMullion.node)" class="tool" @click="setShtulp(selMullion.node, true)"
+                    title="Две створки без импоста: на пассивной — штульп и задвижки, ручка — на активной">⇄ Штульп вместо импоста</button>
           </div>
           <!-- Пилястра: усиление импоста снаружи (профиль + металл), ламинация — по наружному цвету -->
           <div class="pil-box">
@@ -763,10 +765,22 @@ export default {
             </button>
           </div>
           <div v-if="sashHasSide" class="side-pick">
-            <span class="muted small">Петли (вид изнутри):</span>
+            <span class="muted small">{{ sashBase === 'slide' ? 'Сдвигается (вид изнутри):' : 'Петли (вид изнутри):' }}</span>
             <div class="seg seg--xs">
               <button type="button" :class="{ 'is-active': sashSide === 'l' }" @click="setSash(sashBase, 'l')">◧ слева</button>
               <button type="button" :class="{ 'is-active': sashSide === 'r' }" @click="setSash(sashBase, 'r')">справа ◨</button>
+            </div>
+          </div>
+          <!-- Штульп: две створки рядом без импоста -->
+          <div v-if="shtulpOf(parent)" class="pil-box shtulp-box">
+            <label class="check check--sm" title="Створки сходятся без импоста; на пассивной — штульповый профиль и задвижки, ручка — на активной">
+              <input type="checkbox" :checked="!!parent.shtulp" @change="setShtulp(parent, $event.target.checked)"> Штульп с соседней створкой (без импоста)</label>
+            <div v-if="parent.shtulp" class="side-pick">
+              <span class="muted small">С ручкой (активная):</span>
+              <div class="seg seg--xs">
+                <button type="button" :class="{ 'is-active': (parent.shtulp_active ?? 1) === 0 }" @click="setShtulpActive(parent, 0)">◧ левая</button>
+                <button type="button" :class="{ 'is-active': (parent.shtulp_active ?? 1) === 1 }" @click="setShtulpActive(parent, 1)">правая ◨</button>
+              </div>
             </div>
           </div>
           <fill-select v-if="!selNode.inner" :value="selNode.glass_id" :glass="catalog.glass" @pick="(v) => (selNode.glass_id = v)" title="Заполнение"/>
@@ -1943,6 +1957,46 @@ export default {
         .sort((x, y) => ((y.fit_brand || '') === brand) - ((x.fit_brand || '') === brand));
     });
     const pilasterFrom = computed(() => +(catalog.value?.settings?.pilaster_from ?? 2500) || 0);
+    // ----- Штульп: вертикальное деление на 2 открывающиеся створки без импоста -----
+    const shtulpOf = (node) => !!node && node.split === 'v' && (node.children || []).length === 2
+      && node.children.every((ch) => !ch.split && ch.sash && ch.sash !== 'fixed');
+    const baseOf = (t) => String(t).replace(/_(l|r)$/, '');
+    /** Пассивная — поворотная (у двери — та же дверная), петли к краю; активная — петли к своему краю. */
+    function shtulpSides(node) {
+      const act = node.shtulp_active ?? 1;
+      node.children.forEach((ch, i) => {
+        const side = i === 0 ? 'l' : 'r';
+        let base = baseOf(ch.sash);
+        if (i !== act && base === 'tilt_turn') base = 'turn';
+        ch.sash = base + '_' + side;
+      });
+    }
+    function setShtulp(node, on) {
+      if (!node) return;
+      if (on) {
+        node.shtulp = true;
+        node.shtulp_active ??= 1;
+        delete node.pilasters;
+        shtulpSides(node);
+        // Импоста больше нет — выбрать первую створку пары (иначе выбор остаётся)
+        const sel = String(selected.value ?? '');
+        if (sel.startsWith('m:')) { const p = sel.split(':')[1]; selected.value = p ? p + '.0' : '0'; }
+      } else {
+        delete node.shtulp;
+        delete node.shtulp_active;
+      }
+    }
+    function setShtulpActive(node, i) {
+      // Новая активная берёт открывание прежней активной (поворотно-откидная остаётся у створки с ручкой)
+      const old = node.shtulp_active ?? 1;
+      if (old !== i) {
+        const a = baseOf(node.children[old].sash), p = baseOf(node.children[i].sash);
+        node.children[i].sash = a;      // сторону петель допишет shtulpSides
+        node.children[old].sash = p;
+      }
+      node.shtulp_active = i;
+      shtulpSides(node);
+    }
     function setPilaster(v) {
       const sm = selMullion.value;
       if (!sm) return;
@@ -1993,6 +2047,7 @@ export default {
       if (base === 'fixed') return 'M8 18 H22 M15 11 V25';
       if (base === 'tilt') return `M${L} ${B} L${cx} ${T} L${R} ${B}`;
       if (base === 'tilt_turn') return `${turnPath} M${L} ${B} L${cx} ${T} L${R} ${B}`;
+      if (base === 'slide') return side === 'l' ? 'M23 18 H7 M7 18 L12 14 M7 18 L12 22' : 'M7 18 H23 M23 18 L18 14 M23 18 L18 22';
       return turnPath;
     };
     const OPEN_KINDS = [
@@ -2000,6 +2055,7 @@ export default {
       { base: 'turn', label: 'Поворот', title: 'Поворотная створка' },
       { base: 'tilt_turn', label: 'Пов.-отк.', title: 'Поворотно-откидная створка' },
       { base: 'tilt', label: 'Откидная', title: 'Откидная (фрамуга)' },
+      { base: 'slide', label: 'Раздвижн.', title: 'Раздвижная: все части деления — раздвижные → створки на полозьях без импостов' },
       { base: 'door_in', label: 'Дверь ↘', title: 'Дверь, открывается внутрь' },
       { base: 'door_out', label: 'Дверь ↗', title: 'Дверь, открывается наружу' },
     ].map((o) => ({ ...o, icon: sideIcon(o.base.startsWith('door') ? 'turn' : o.base) }));
@@ -2014,7 +2070,7 @@ export default {
     function setAllHinges(side) {
       (function walk(n) {
         if (n.split) return n.children.forEach(walk);
-        if (/_[lr]$/.test(n.sash || '')) n.sash = n.sash.replace(/_[lr]$/, '_' + side);
+        if (/_[lr]$/.test(n.sash || '') && !String(n.sash).startsWith('slide')) n.sash = n.sash.replace(/_[lr]$/, '_' + side);
       })(c.value.root);
     }
 
@@ -2527,7 +2583,7 @@ export default {
       if (String(id ?? '') !== String(calcId.value ?? '')) load();
     });
 
-    return {
+    return { shtulpOf, setShtulp, setShtulpActive,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,

@@ -13,7 +13,7 @@ use App\Request;
  */
 final class DocumentController
 {
-    public const TYPES = ['contract' => 'Договор', 'invoice' => 'Счёт на оплату'];
+    public const TYPES = ['contract' => 'Договор', 'invoice' => 'Счёт на оплату', 'act' => 'Акт выполненных работ', 'waybill' => 'Накладная'];
     public const MODES = ['full' => 'Полная сумма', 'prepay' => 'Предоплата', 'rest' => 'Остаток', 'custom' => 'Произвольная сумма'];
 
     private static function t(string $n): string
@@ -23,7 +23,7 @@ final class DocumentController
 
     public static function index(Request $r, array $p): array
     {
-        $s = Database::pdo()->prepare('SELECT id, type, number, doc_date, amount, title, created_at FROM ' . self::t('documents') . ' WHERE order_id = ? ORDER BY doc_date, id');
+        $s = Database::pdo()->prepare('SELECT id, type, number, doc_date, amount, title, created_at, sent_at FROM ' . self::t('documents') . ' WHERE order_id = ? ORDER BY doc_date, id');
         $s->execute([(int)$p['id']]);
         $templates = Database::pdo()->query('SELECT id, name, client_type, is_default FROM ' . self::t('doc_templates') . " WHERE type = 'contract' AND active = 1 ORDER BY id")->fetchAll();
         $pct = Database::pdo()->query('SELECT value FROM ' . self::t('settings') . " WHERE skey = 'prepay_pct'")->fetchColumn();
@@ -100,6 +100,14 @@ final class DocumentController
             $amount = $total;
             $payload += ['template' => ['id' => (int)$tpl['id'], 'name' => $tpl['name'], 'body' => $tpl['body']], 'items' => $items];
             $title = $tpl['name'];
+        } elseif ($type === 'act' || $type === 'waybill') {
+            // Акт (работы по заказу) и накладная (передача изделий): все позиции, сумма заказа
+            $number = self::nextNumber($type, substr($date, 0, 4));
+            $amount = $total;
+            $basis = $contract ? "Договор № {$contract['number']} от " . date('d.m.Y', strtotime($contract['doc_date'])) : "Заказ № {$order['number']}";
+            $payload += ['lines' => $items, 'basis' => $basis, 'contract' => $contract,
+                'vat' => $vat > 0 ? round($amount * $vat / (100 + $vat), 2) : 0];
+            $title = self::TYPES[$type];
         } else {
             $mode = (string)($in['mode'] ?? 'full');
             if (!isset(self::MODES[$mode])) throw new HttpException('Неизвестный вид счёта', 422);
@@ -119,10 +127,7 @@ final class DocumentController
                     default => trim((string)($in['purpose'] ?? '')) ?: "Оплата $basis за изделия из ПВХ-профиля",
                 },
             ]];
-            $year = substr($date, 0, 4);
-            $s = $pdo->prepare('SELECT MAX(CAST(number AS UNSIGNED)) FROM ' . self::t('documents') . " WHERE type = 'invoice' AND YEAR(doc_date) = ?");
-            $s->execute([$year]);
-            $number = (string)((int)$s->fetchColumn() + 1);
+            $number = self::nextNumber('invoice', substr($date, 0, 4));
             $payload += ['mode' => $mode, 'lines' => $lines, 'basis' => $basis, 'contract' => $contract,
                 'vat' => $vat > 0 ? round($amount * $vat / (100 + $vat), 2) : 0];
             $title = self::MODES[$mode] . ($mode === 'prepay' ? " {$prepayPct}%" : '');
@@ -142,6 +147,39 @@ final class DocumentController
         }
         http_response_code(201);
         return ['data' => ['id' => $id, 'number' => $number]];
+    }
+
+    /** Сквозной номер документа вида за год: 1, 2, 3… */
+    private static function nextNumber(string $type, string $year): string
+    {
+        $s = Database::pdo()->prepare('SELECT MAX(CAST(number AS UNSIGNED)) FROM ' . self::t('documents') . ' WHERE type = ? AND YEAR(doc_date) = ?');
+        $s->execute([$type, $year]);
+        return (string)((int)$s->fetchColumn() + 1);
+    }
+
+    /** Ссылка на документ для клиента: ключ создаётся один раз; sent — отметить «отправлен» и записать в историю. */
+    public static function share(Request $r, array $p): array
+    {
+        $doc = self::show($r, $p)['data'];
+        $token = $doc['share_token'] ?: bin2hex(random_bytes(16));
+        $in = $r->json();
+        Database::pdo()->prepare('UPDATE ' . self::t('documents') . ' SET share_token = ?' . (!empty($in['sent']) ? ', sent_at = NOW()' : '') . ' WHERE id = ?')->execute([$token, $doc['id']]);
+        $label = (self::TYPES[$doc['type']] ?? 'Документ') . " № {$doc['number']}";
+        if (!empty($in['sent'])) {
+            \App\Audit::log('documents', (int)$doc['id'], 'send', "$label отправлен клиенту" . (!empty($in['via']) ? ' (' . $in['via'] . ')' : ''), null, (int)$doc['order_id']);
+        }
+        return ['token' => $token, 'label' => $label] + CrmController::sendInfo($doc['payload']['client'] ?? null);
+    }
+
+    /** Документ по ссылке клиента (без входа, только просмотр). */
+    public static function publicDoc(Request $r, array $p): array
+    {
+        $s = Database::pdo()->prepare('SELECT id, type, number, doc_date, amount, title, payload FROM ' . self::t('documents') . ' WHERE share_token = ?');
+        $s->execute([$p['token']]);
+        $doc = $s->fetch() ?: throw new HttpException('Ссылка недействительна', 404);
+        $doc['payload'] = json_decode($doc['payload'], true);
+        $doc['public'] = true;
+        return ['data' => $doc];
     }
 
     private static function lastContract(int $orderId): ?array

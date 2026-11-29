@@ -42,6 +42,12 @@ function bandSides(r, t, noBottomMiter = false) {
 function openingLines(type, g) {
   const L = g.x, R = g.x + g.w, T = g.y, B = g.y + g.h, cx = g.x + g.w / 2, cy = g.y + g.h / 2;
   const lines = [];
+  // Раздвижная — стрелка в сторону сдвига
+  if (type.startsWith('slide')) {
+    const dx = (type.endsWith('_l') ? -1 : 1) * g.w * 0.28, ah = Math.min(70, g.w * 0.08);
+    lines.push([cx - dx, cy, cx + dx, cy], [cx + dx, cy, cx + dx - Math.sign(dx) * ah, cy - ah * 0.6], [cx + dx, cy, cx + dx - Math.sign(dx) * ah, cy + ah * 0.6]);
+    return lines;
+  }
   // Острие — к ручке, широкая сторона — к петлям (как в большинстве программ расчёта окон)
   if (type.endsWith('_l')) lines.push([L, T, R, cy], [L, B, R, cy]);
   if (type.endsWith('_r')) lines.push([R, T, L, cy], [R, B, L, cy]);
@@ -287,6 +293,12 @@ export default {
               <path :d="sashBand(c).innerPath" class="prof-outline"/>
               <rect v-if="outside && !compact && !bare" v-bind="sashOuter(c)" class="sash-recess"/>
             </template>
+            <!-- Штульп пассивной створки: профиль поверх стыка створок -->
+            <g v-if="c.shtulp" class="shtulp">
+              <rect :x="c.shtulp.x" :y="c.shtulp.y + 6" :width="c.shtulp.w" :height="c.shtulp.h - 12" rx="3" :fill="color"/>
+              <rect :x="c.shtulp.x" :y="c.shtulp.y + 6" :width="c.shtulp.w" :height="c.shtulp.h - 12" rx="3" class="prof-outline"/>
+              <line :x1="c.shtulp.x + c.shtulp.w / 2" :y1="c.shtulp.y + 10" :x2="c.shtulp.x + c.shtulp.w / 2" :y2="c.shtulp.y + c.shtulp.h - 10" class="prof-line"/>
+            </g>
             <g v-for="(m, i) in c.inner_mullions || []" :key="'im' + i" class="mullion" :class="{ 'is-drag': isDragged(innerM(c, i)) }" :transform="offsetOf(innerM(c, i))">
               <rect v-bind="mullionRect(m, BEAD_OVER)" :fill="color"/>
               <rect v-for="(ch, k) in mullionFace(m, BEAD_OVER)" :key="'ch' + k" v-bind="ch.r" :class="ch.cls" :fill="ch.fill"/>
@@ -390,7 +402,7 @@ export default {
           <template v-if="c.sash && c.sash.hinges && !outside && !(c.hw_codes || []).includes('hidden_hinge')">
             <rect v-for="(h, i) in c.sash.hinges" :key="'h' + i" v-bind="hingeRect(c, h)" rx="6" :fill="acc.hinge_cover || '#f4f5f7'" class="hinge"/>
           </template>
-          <g v-if="c.sash && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
+          <g v-if="c.sash && !c.passive && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
           <template v-if="c.sash && c.sash.locks && showLocks && !outside && !compact && !bare && !openK(c)">
             <!-- Детали фурнитуры по фальцу створки: привод, ножницы, углы, промежуточное запирание (по составу фурнитуры) -->
             <g v-for="(p, i) in c.sash.parts || []" :key="'pt' + i" class="hw-part">
@@ -669,6 +681,7 @@ export default {
       if (!c.sash || !st || st.k <= 0) return null;
       const e = st.k < 0.5 ? 2 * st.k * st.k : 1 - Math.pow(-2 * st.k + 2, 2) / 2;
       const s = c.sash;
+      if (c.type.startsWith('slide')) return `translate(${(c.type.endsWith('_l') ? -1 : 1) * e * s.w * 0.6} 0)`;
       if (st.mode === 'tilt' || c.type === 'tilt') {
         const a = e * 0.42, by = s.y + s.h, cx = s.x + s.w / 2;
         return `translate(${cx} ${by}) matrix(1 0 ${(-Math.sin(a) * 0.12).toFixed(4)} ${Math.cos(a).toFixed(4)} 0 0) translate(${-cx} ${-by})`;

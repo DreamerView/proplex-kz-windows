@@ -16,7 +16,7 @@ final class AdminController
 {
     private const TABLES = [
         'systems' => [
-            'code' => 's', 'brand' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
+            'code' => 's', 'brand' => 'so', 'brand_id' => 'in', 'openings' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
             'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'i', 'glass_gap' => 'i',
             'mullion_add' => 'i', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'i', 'weld_allow' => 'i', 'reinf_inset' => 'i', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
             'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f',
@@ -36,7 +36,8 @@ final class AdminController
         'hw_options' => ['grp' => 's', 'choice' => 's', 'code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'applies' => 's', 'per' => 's', 'price' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b',
             'place' => 's', 'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in'],
         // Номенклатура фурнитуры: каталоги, товары, состав опций
-        'hw_catalogs' => ['name' => 's', 'brand' => 'so', 'kind' => 's', 'supplier_id' => 'in', 'currency' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+        'brands' => ['kind' => 's', 'name' => 's', 'country' => 'so', 'site' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+        'hw_catalogs' => ['name' => 's', 'brand' => 'so', 'brand_id' => 'in', 'kind' => 's', 'supplier_id' => 'in', 'currency' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
         'hw_articles' => ['catalog_id' => 'i', 'grp' => 's', 'slot' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'pack_qty' => 'fn',
             'screws' => 'i', 'screw_id' => 'in', 'locks' => 'i', 'axis' => 'so', 'ffb_from' => 'in', 'ffb_to' => 'in', 'ffh_from' => 'in', 'ffh_to' => 'in',
             'part_len' => 'in', 'max_kg' => 'in', 'mount_on' => 's', 'color' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
@@ -52,7 +53,7 @@ final class AdminController
             'part_len' => 'in', 'part_len2' => 'in', 'part_from' => 'in', 'cam_pos' => 'so', 'per' => 's', 'strike_own' => 'b',
             'slot' => 'so', 'kg_from' => 'in', 'kg_to' => 'in', 'opt' => 'so'],
         'hardware' => [
-            'name' => 's', 'kind' => 's', 'supplier_id' => 'in', 'price_turn' => 'f', 'price_tilt_turn' => 'f', 'price_tilt' => 'f', 'price_handle' => 'f', 'price_mid_lock' => 'f',
+            'name' => 's', 'brand_id' => 'in', 'kind' => 's', 'supplier_id' => 'in', 'price_turn' => 'f', 'price_tilt_turn' => 'f', 'price_tilt' => 'f', 'price_handle' => 'f', 'price_mid_lock' => 'f',
             'price_lock' => 'f', 'price_cylinder' => 'f', 'price_hinge' => 'f', 'price_closer' => 'f', 'hinge_4_from' => 'i',
             'mid_lock_from' => 'i', 'mid_lock_step' => 'i', 'max_sash_kg' => 'i', 'falz_deduct' => 'i', 'active' => 'b',
         ],
@@ -75,6 +76,7 @@ final class AdminController
     private const ENUMS = [
         'sash_limits.sash_type' => ['turn', 'tilt_turn', 'tilt', 'door'],
         'systems.kind' => ['window', 'door'],
+        'brands.kind' => ['profile', 'hardware'],
         'colors.texture' => ['plain', 'wood'],
         'colors.base' => ['white', 'brown', 'caramel'],
         'doc_templates.type' => ['contract'],
@@ -112,8 +114,25 @@ final class AdminController
             $table === 'product_templates' => ['rules', 'calc'],
             $table === 'doc_templates' => ['company'],
             $table === 'suppliers' => ['catalog', 'purchase'],
+            $table === 'brands' => ['catalog', 'rules'],
             default => ['rules'],
         };
+    }
+
+    /**
+     * Бренд — справочник; у системы и каталога фурнитуры остаётся и текст бренда (по нему подбираются общие доборы).
+     * Сменили бренд у системы / каталога — текст обновляется; переименовали бренд — у всех его систем и каталогов.
+     */
+    private static function syncBrand(string $table, int $id, array $data): void
+    {
+        $pdo = Database::pdo();
+        $b = Database::table('brands');
+        if (in_array($table, ['systems', 'hw_catalogs'], true) && array_key_exists('brand_id', $data)) {
+            $pdo->prepare('UPDATE ' . self::table($table) . " t LEFT JOIN $b b ON b.id = t.brand_id SET t.brand = b.name WHERE t.id = ?")->execute([$id]);
+        }
+        if ($table === 'brands' && array_key_exists('name', $data)) {
+            foreach (['systems', 'hw_catalogs'] as $tt) $pdo->prepare('UPDATE ' . self::table($tt) . ' SET brand = ? WHERE brand_id = ?')->execute([$data['name'], $id]);
+        }
     }
 
     /** Подпись строки для журнала: артикул и наименование / название. */
@@ -121,7 +140,7 @@ final class AdminController
     {
         $t = ['articles' => 'Материал', 'hw_articles' => 'Фурнитура', 'hw_items' => 'Состав фурнитуры', 'colors' => 'Цвет', 'glass' => 'Заполнение', 'systems' => 'Система',
             'settings' => 'Настройка', 'hardware' => 'Набор фурнитуры', 'hw_options' => 'Опция фурнитуры', 'kit_rules' => 'Правило комплектации', 'reinf_catalog' => 'Армирование',
-            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки'][$table] ?? $table;
+            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки'][$table] ?? $table;
         $name = trim(implode(' ', array_filter([$row['sku'] ?? $row['code'] ?? null, $row['name'] ?? $row['label'] ?? $row['formula'] ?? null], fn($v) => $v !== null && $v !== ''))) ?: ('#' . ($row['id'] ?? ''));
         return "$t: " . mb_substr($name, 0, 120);
     }
@@ -176,6 +195,7 @@ final class AdminController
         if ($p['table'] === 'reinf_catalog') \App\Calc\ReinfCatalog::syncSystems();
         http_response_code(201);
         self::syncHwArticle($p['table'], $newId, $data);
+        self::syncBrand($p['table'], $newId, $data);
         $row = self::row($p['table'], $newId);
         $row['audit_id'] = \App\Audit::log($p['table'], $newId, 'create', 'Добавлено — ' . self::label($p['table'], $row['data']));
         return $row;
@@ -208,6 +228,7 @@ final class AdminController
         if ($p['table'] === 'articles' && !empty($data['reinf_cat_id'])) \App\Calc\ReinfCatalog::linkProfile((int)$data['reinf_cat_id'], $id);
         if ($p['table'] === 'reinf_catalog') \App\Calc\ReinfCatalog::syncSystems();
         self::syncHwArticle($p['table'], $id, $data);
+        self::syncBrand($p['table'], $id, $data);
         $after = self::row($p['table'], $id);
         $diff = \App\Audit::diff($before, array_intersect_key($after['data'], $data));
         if ($diff) $after['audit_id'] = \App\Audit::log($p['table'], $id, 'update', self::label($p['table'], $before) . ' — ' . \App\Audit::fieldNames(array_keys($diff)), $diff);

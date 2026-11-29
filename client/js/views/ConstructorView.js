@@ -80,14 +80,14 @@ export default {
               <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ s.chambers }} кам.</option></optgroup>
             </select></label>
           <label class="cf__row cf__row--wide"><span>Стеклопакет</span>
-            <fill-select :value="c.glass_id" :glass="catalog.glass.filter((x) => x.kind !== 'panel')" :inherit="false" :range="glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></label>
+            <fill-select :value="c.glass_id" :glass="glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></label>
           <label class="cf__row cf__row--wide" v-if="hasWindowSash"><span>Фурнитура</span>
             <select v-model.number="c.hardware_id">
-              <option v-for="h in catalog.hardware.filter((x) => x.kind !== 'door')" :key="h.id" :value="h.id">{{ h.name }}</option>
+              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select></label>
           <label class="cf__row cf__row--wide" v-if="hasDoorSash"><span>Дверная фурн.</span>
             <select v-model.number="c.door_hardware_id">
-              <option v-for="h in catalog.hardware.filter((x) => x.kind === 'door')" :key="h.id" :value="h.id">{{ h.name }}</option>
+              <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select></label>
           <label class="cf__row" title="Цвет самого ПВХ-профиля: белый или окрашенный в массе (коричневый, антрацит, чёрный)"><span>Профиль</span>
             <select :value="c.mass_color_id || ''" @change="c.mass_color_id = +$event.target.value || undefined">
@@ -316,7 +316,7 @@ export default {
             <div class="cm__sec">
               <span class="cm__label">Открывание</span>
               <div class="sash-pick">
-                <button v-for="o in OPEN_KINDS" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSashAll(o.base)">
+                <button v-for="o in openKinds" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSashAll(o.base)">
                   <svg viewBox="0 0 30 36" class="sash-ico"><rect x="2" y="2" width="26" height="32" rx="1.5"/><path :d="o.icon(sashSide)"/></svg>
                   <span>{{ o.label }}</span>
                 </button>
@@ -332,16 +332,16 @@ export default {
 
             <div class="cm__grid">
               <label v-if="!selNode.inner"><span class="cm__label">Заполнение</span>
-                <fill-select :value="selNode.glass_id" :glass="catalog.glass" :range="glassRange(selected)" @pick="(v) => setAll('glass_id', v)"/></label>
+                <fill-select :value="selNode.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => setAll('glass_id', v)"/></label>
               <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)"><span class="cm__label">Фурнитура створки</span>
                 <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined)">
                   <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
-                  <option v-for="h in catalog.hardware.filter((x) => x.kind !== 'door')" :key="h.id" :value="h.id">{{ h.name }}</option>
+                  <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
                 </select>
                 <span class="check check--sm cm__nohw" title="Своя фурнитура клиента или сборка без фурнитуры — в расчёт фурнитура створки не идёт">
                   <input type="checkbox" :checked="!!selNode.no_hw" @change="setAll('no_hw', $event.target.checked || undefined)"> без фурнитуры</span></label>
               <label v-if="isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
-                <select v-model.number="c.door_hardware_id"><option v-for="h in catalog.hardware.filter((x) => x.kind === 'door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
+                <select v-model.number="c.door_hardware_id"><option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
               <label v-if="selNode.sash !== 'fixed' && accList('handle').length"><span class="cm__label">Цвет ручки</span>
                 <select :value="selNode.acc_handle || ''" @change="setAll('acc_handle', +$event.target.value || undefined)">
                   <option value="">как у изделия</option>
@@ -432,7 +432,7 @@ export default {
               <template v-else>
                 <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
                   <b>{{ innerLabel(i) }}</b>
-                  <fill-select :value="part.glass_id" :glass="catalog.glass" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
+                  <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
                 </div>
                 <button class="btn btn--ghost btn--xs" @click="delete selNode.inner">Убрать импост</button>
               </template>
@@ -666,7 +666,7 @@ export default {
         <template v-else-if="selPart">
           <div class="cell-head"><b>Заполнение {{ selPart.k + 1 }} из {{ selPart.count }}</b><span class="muted small">{{ selPart.label }} · {{ Math.round(selPart.p.rect.w) }}×{{ Math.round(selPart.p.rect.h) }}</span></div>
           <label class="units-row"><span>Заполнение</span>
-            <fill-select :value="selPart.child.glass_id" :glass="catalog.glass" :range="glassRange(selPart.path)" @pick="(v) => (selPart.child.glass_id = v)"/></label>
+            <fill-select :value="selPart.child.glass_id" :glass="glassList" :range="glassRange(selPart.path)" @pick="(v) => (selPart.child.glass_id = v)"/></label>
           <p class="muted small sel-note">Меняется только это заполнение. «Как у изделия» — заполнение изделия.</p>
           <div class="tool-row"><button class="tool" @click="select(selPart.path)">← Вся створка</button></div>
         </template>
@@ -759,7 +759,7 @@ export default {
             <span class="muted small">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }}</span>
           </div>
           <div class="sash-pick" title="Тип открывания">
-            <button v-for="o in OPEN_KINDS" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSash(o.base)">
+            <button v-for="o in openKinds" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSash(o.base)">
               <svg viewBox="0 0 30 36" class="sash-ico"><rect x="2" y="2" width="26" height="32" rx="1.5"/><path :d="o.icon(sashSide)"/></svg>
               <span>{{ o.label }}</span>
             </button>
@@ -783,7 +783,7 @@ export default {
               </div>
             </div>
           </div>
-          <fill-select v-if="!selNode.inner" :value="selNode.glass_id" :glass="catalog.glass" @pick="(v) => (selNode.glass_id = v)" title="Заполнение"/>
+          <fill-select v-if="!selNode.inner" :value="selNode.glass_id" :glass="glassList" @pick="(v) => (selNode.glass_id = v)" title="Заполнение"/>
           <div class="check-line">
             <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)" class="check check--sm"><input type="checkbox" v-model="selNode.mosquito"> Сетка</label>
             <label v-if="['turn', 'tilt_turn'].some((k) => String(selNode.sash || '').startsWith(k))" class="check check--sm" title="Балконная защёлка и ручка-ракушка">
@@ -809,7 +809,7 @@ export default {
             <template v-else>
               <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
                 <b>{{ innerLabel(i) }}</b>
-                <fill-select :value="part.glass_id" :glass="catalog.glass" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
+                <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
                 <input type="number" step="10" :value="selNode.inner.sizes[i] || ''" placeholder="авто" title="Размер по заполнению, мм (пусто — остаток)"
                        @change="setInner(i, $event.target.value)">
               </div>
@@ -1433,7 +1433,7 @@ export default {
     // ----- Профиль и ламинация -----
     /** Белый (без плёнки) — цвет без цены за метр; плёнки — остальные. */
     const whiteId = computed(() => (catalog.value?.colors || []).find((x) => !(+x.price_per_m > 0))?.id ?? null);
-    const films = computed(() => (catalog.value?.colors || []).filter((x) => +x.price_per_m > 0));
+    const films = computed(() => (catalog.value?.colors || []).filter((x) => +x.price_per_m > 0 && (!sysAccess.value?.color_off.includes(x.id) || [c.value?.color_out_id, c.value?.color_in_id].includes(x.id))));
     const lamMode = computed(() => {
       const w = whiteId.value, o = c.value?.color_out_id, i = c.value?.color_in_id;
       const lo = o && o !== w, li = i && i !== w;
@@ -1958,7 +1958,7 @@ export default {
     });
     const pilasterFrom = computed(() => +(catalog.value?.settings?.pilaster_from ?? 2500) || 0);
     // ----- Штульп: вертикальное деление на 2 открывающиеся створки без импоста -----
-    const shtulpOf = (node) => !!node && node.split === 'v' && (node.children || []).length === 2
+    const shtulpOf = (node) => !!node && (!sysAccess.value?.openings.length || sysAccess.value.openings.includes('shtulp') || !!node.shtulp) && node.split === 'v' && (node.children || []).length === 2
       && node.children.every((ch) => !ch.split && ch.sash && ch.sash !== 'fixed');
     const baseOf = (t) => String(t).replace(/_(l|r)$/, '');
     /** Пассивная — поворотная (у двери — та же дверная), петли к краю; активная — петли к своему краю. */
@@ -2050,6 +2050,27 @@ export default {
       if (base === 'slide') return side === 'l' ? 'M23 18 H7 M7 18 L12 14 M7 18 L12 22' : 'M7 18 H23 M23 18 L18 14 M23 18 L18 22';
       return turnPath;
     };
+    // ----- Профильная база: что разрешено выбранной системе -----
+    const sysAccess = computed(() => catalog.value?.access?.[c.value?.system_id] || null);
+    /** Наборы фурнитуры, подключённые к системе (не настроено — все); выбранный остаётся в списке. */
+    const hwFor = (kind) => {
+      const a = sysAccess.value, cur = [c.value?.hardware_id, c.value?.door_hardware_id];
+      return (catalog.value?.hardware || []).filter((h) => (kind === 'door') === (h.kind === 'door') && (!a?.hardware.length || a.hardware.includes(h.id) || cur.includes(h.id)));
+    };
+    const glassList = computed(() => (catalog.value?.glass || []).filter((g) => !sysAccess.value?.glass_off.includes(g.id) || g.id === c.value?.glass_id));
+    const openKinds = computed(() => {
+      const a = sysAccess.value?.openings;
+      return OPEN_KINDS.filter((o) => o.base === 'fixed' || !a?.length || a.includes(o.base) || o.base === sashBase.value);
+    });
+    // Сменили систему — фурнитура по умолчанию для неё, если прежняя не подключена
+    watch(() => c.value?.system_id, () => {
+      const a = sysAccess.value;
+      if (!a?.hardware.length || !c.value) return;
+      const hw = catalog.value.hardware;
+      const pick = (kind, cur) => (a.hardware.includes(cur) ? cur : (hw.find((h) => h.id === a.default_hw && (h.kind === 'door') === (kind === 'door')) || hw.find((h) => a.hardware.includes(h.id) && (h.kind === 'door') === (kind === 'door')))?.id ?? cur);
+      if (c.value.hardware_id) c.value.hardware_id = pick('window', c.value.hardware_id);
+      if (c.value.door_hardware_id) c.value.door_hardware_id = pick('door', c.value.door_hardware_id);
+    });
     const OPEN_KINDS = [
       { base: 'fixed', label: 'Глухая', title: 'Глухое остекление' },
       { base: 'turn', label: 'Поворот', title: 'Поворотная створка' },
@@ -2593,7 +2614,7 @@ export default {
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, togglePilaster, showLine, addonsSummary, centerMullion, removeMullion,
-      OPEN_KINDS, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
+      OPEN_KINDS, openKinds, hwFor, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, setConn, setUnitSize, unjoin,
       jointModal, openJointModal, jointDefaults, CONN_ICONS, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,

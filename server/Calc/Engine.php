@@ -115,6 +115,7 @@ final class Engine
             'in' => $this->catalog->color((int)($c['color_in_id'] ?? 0)),
         ];
         $this->colored = (float)$this->colors['out']['price_per_m'] > 0 || (float)$this->colors['in']['price_per_m'] > 0;
+        $this->checkAccess($c);
         // Профиль, окрашенный в массе (коричневый, антрацит, чёрный): доплата к профилю, цвет — на рисунке там, где нет плёнки
         $this->mass = null;
         if (!empty($c['mass_color_id'])) {
@@ -931,6 +932,7 @@ final class Engine
                     }
                 }
                 $this->shtulpCells[$this->childPath($path, 1 - $active)] = ['side' => $active === 1 ? 'r' : 'l', 'axis' => $x + $sizes[0]];
+                $this->checkOpening('', true);
             }
             // Раздвижная группа: все части — раздвижные створки; импостов нет, створки заходят друг на друга
             $slide = $vertical && !$shtulp && count(array_filter($children, fn($ch) => !isset($ch['split']) && str_starts_with((string)($ch['sash'] ?? ''), 'slide'))) === $n;
@@ -1112,6 +1114,7 @@ final class Engine
             throw new HttpException("Неизвестный тип створки: $type", 422);
         }
         $kind = self::kind($type);
+        if ($type !== 'fixed') $this->checkOpening($type);
         if ($kind === 'door' && $s['kind'] !== 'door') {
             $this->warn("Дверная створка в оконной системе {$s['name']} — выберите дверную систему (OUT-DOOR) или балконную дверь (поворотно-откидная)");
         }
@@ -1528,6 +1531,38 @@ final class Engine
         if ($extra > 0) {
             $this->line('hw_mid', 'Фурнитура', '', 'Дополнительный прижим/средний запор', 'шт', (float)$hw['price_mid_lock'], $extra, $extra, 42);
         }
+    }
+
+    /** Доступы системы из профильной базы (null — база не настроена: можно всё). */
+    private ?array $access = null;
+
+    /** Выбранное, но не разрешённое системой (Профильные базы) — предупреждение, расчёт не блокируется. */
+    private function checkAccess(array $c): void
+    {
+        $this->access = \App\Controllers\ProfileBaseController::accessMap()[(int)$this->sys['id']] ?? null;
+        $a = $this->access;
+        if (!$a) return;
+        $where = ' — не разрешено для системы ' . $this->sys['name'] . ' (Профильные базы)';
+        if ($a['hardware'] && $this->sys['kind'] !== 'door' && !in_array((int)$this->hw['id'], $a['hardware'], true)) $this->warn('Фурнитура «' . $this->hw['name'] . '»' . $where);
+        if ($a['hardware'] && !empty($c['door_hardware_id']) && $this->sys['kind'] === 'door' && !in_array((int)$c['door_hardware_id'], $a['hardware'], true)) $this->warn('Дверная фурнитура' . $where);
+        foreach (['out' => 'снаружи', 'in' => 'изнутри'] as $k => $l) {
+            if (in_array((int)$this->colors[$k]['id'], $a['color_off'], true)) $this->warn("Цвет {$l} «{$this->colors[$k]['name']}»" . $where);
+        }
+        if (!empty($c['glass_id']) && in_array((int)$c['glass_id'], $a['glass_off'], true)) $this->warn('Заполнение' . $where);
+    }
+
+    /** Открывание створки — разрешено ли системой. */
+    private function checkOpening(string $type, bool $shtulp = false): void
+    {
+        $a = $this->access;
+        if (!$a || !$a['openings']) return;
+        $code = $shtulp ? 'shtulp' : match (true) {
+            str_starts_with($type, 'door_in') => 'door_in', str_starts_with($type, 'door_out') => 'door_out',
+            str_starts_with($type, 'tilt_turn') => 'tilt_turn', str_starts_with($type, 'turn') => 'turn',
+            str_starts_with($type, 'slide') => 'slide', $type === 'tilt' => 'tilt', default => null,
+        };
+        $labels = ['turn' => 'Поворотная', 'tilt_turn' => 'Поворотно-откидная', 'tilt' => 'Откидная', 'shtulp' => 'Штульп', 'slide' => 'Раздвижная', 'door_in' => 'Дверь внутрь', 'door_out' => 'Дверь наружу'];
+        if ($code && !in_array($code, $a['openings'], true)) $this->warnOnce("Открывание «{$labels[$code]}» не разрешено для системы {$this->sys['name']} (Профильные базы → Открывания)");
     }
 
     /** Раздвижные: путь створки → полоз (0 — наружный, 1 — внутренний). */

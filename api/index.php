@@ -14,6 +14,8 @@ use App\Controllers\PriceController;
 use App\Controllers\ProductionController;
 use App\Controllers\PurchaseController;
 use App\Controllers\StockController;
+use App\Controllers\ProfileBaseController;
+use App\Controllers\BaseExchangeController;
 use App\Controllers\SystemController;
 use App\Backup;
 use App\Migrator;
@@ -46,6 +48,15 @@ $router->add('GET', '/health', fn() => HealthController::show());
 $router->add('GET', '/catalog', fn() => CalcController::catalog());
 $router->add('POST', '/calc', CalcController::calculate(...), 'calc');
 $router->add('GET', '/systems/{id}/check', CalcController::systemCheck(...), 'rules|calc');
+// Профильная и фурнитурная базы
+$router->add('GET', '/profile-base', ProfileBaseController::tree(...), 'catalog|rules');
+$router->add('GET', '/systems/{id}/base', ProfileBaseController::show(...), 'catalog|rules');
+$router->add('PUT', '/systems/{id}/access', ProfileBaseController::access(...), 'catalog|rules');
+$router->add('PUT', '/hardware/{id}/systems', ProfileBaseController::hardwareSystems(...), 'catalog');
+$router->add('POST', '/systems/{id}/copy', ProfileBaseController::copy(...), 'catalog|rules');
+$router->add('GET', '/bases/{id}/export', BaseExchangeController::export(...), 'catalog|rules');
+$router->add('POST', '/bases/import', BaseExchangeController::import(...), 'catalog');
+$router->add('GET', '/systems-access', fn() => ['data' => ProfileBaseController::accessMap()]);
 
 // Позиции (изделия): в заказе или отдельные расчёты
 $router->add('GET', '/calculations', CalcController::index(...), 'orders|orders.view|calc');

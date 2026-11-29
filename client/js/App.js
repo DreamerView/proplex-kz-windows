@@ -14,6 +14,7 @@ const NAV = [
     { to: '/calc', label: 'Быстрый расчёт', icon: '⊞', match: (p) => p.startsWith('/calc'), caps: ['calc'] },
   ] },
   { group: 'Настройки', items: [
+    { to: '/bases', label: 'Профильные базы', icon: '⌘', match: (p) => p.startsWith('/bases'), caps: ['catalog', 'rules'] },
     { to: '/rules', label: 'Настройки конструктора', icon: '⚙', match: (p) => p.startsWith('/rules'), caps: ['rules'] },
     { to: '/catalog', label: 'Материалы и цены', icon: '▦', match: (p) => p.startsWith('/catalog'), caps: ['catalog'] },
     { to: '/company', label: 'Компания и КП', icon: '✎', match: (p) => p.startsWith('/company'), caps: ['company'] },

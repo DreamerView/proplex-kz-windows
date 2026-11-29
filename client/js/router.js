@@ -11,6 +11,7 @@ import CatalogView from './views/CatalogView.js';
 import RulesView from './views/RulesView.js';
 import CompanyView from './views/CompanyView.js';
 import PurchaseView from './views/PurchaseView.js';
+import BasesView from './views/BasesView.js';
 import PurchaseOrdersView from './views/PurchaseOrdersView.js';
 import StockView from './views/StockView.js';
 import CuttingView from './views/CuttingView.js';
@@ -49,6 +50,7 @@ export const router = createRouter({
     { path: '/clients', component: ClientsView, meta: { title: 'Клиенты', caps: ['clients', 'orders', 'orders.view'] } },
     { path: '/clients/:id(\\d+)', component: ClientView, meta: { title: 'Клиент', caps: ['clients', 'orders', 'orders.view'] } },
     { path: '/rules/:tab?', component: RulesView, meta: { title: 'Настройки конструктора', caps: ['rules'] } },
+    { path: '/bases', component: BasesView, meta: { title: 'Профильные и фурнитурные базы', caps: ['catalog', 'rules'] } },
     { path: '/catalog/:table?', component: CatalogView, meta: { title: 'Материалы и цены', caps: ['catalog'] } },
     { path: '/company', component: CompanyView, meta: { title: 'Компания и КП', caps: ['company'] } },
     { path: '/login', component: LoginView, meta: { title: 'Вход', bare: true, public: true } },

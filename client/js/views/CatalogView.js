@@ -258,11 +258,11 @@ export default {
   setup() {
     const route = useRoute();
     const table = computed(() => (TABS[route.params.table] ? route.params.table : 'articles'));
-    const sysFilter = ref('');
+    const sysFilter = ref(route.query.sys ? String(route.query.sys) : '');
     const roleFilter = ref('');
     const supFilter = ref('');
     const q = ref('');
-    onMounted(() => loadLookups('systems', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_articles', 'hw_options'));
+    onMounted(() => loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_articles', 'hw_options'));
     const hwOptItems = ref([]);
     const loadHwOptItems = () => api.adminList('hw_option_items').then((r) => (hwOptItems.value = r.data));
     onMounted(loadHwOptItems);
@@ -676,8 +676,10 @@ export default {
     const hwOptLabels = computed(() => Object.fromEntries(lookups.hw_options.map((o) => [o.id, `${o.icon || ''} ${o.name} (${o.grp})`])));
     const HW_GRPS = ['Запоры (приводы)', 'Угловые переключатели', 'Ножницы', 'Средние запоры', 'Вертикальные запоры', 'Микролифт', 'Петли', 'Декоративные накладки',
       'Ответные планки', 'Ручки', 'Защёлки', 'Ограничители', 'Микропроветривание', 'Детские замки', 'Подъёмники', 'Фрамужные приводы', 'Противовзлом', 'Крепёж', 'Прочее'];
+    const hwBrandOpts = () => (lookups.brands || []).filter((b) => b.kind === 'hardware').map((b) => ({ v: b.id, t: b.name }));
     const hwCatCols = [
-      { f: 'name', label: 'Каталог', type: 'text', w: 220 }, { f: 'brand', label: 'Бренд', type: 'text', w: 100 },
+      { f: 'name', label: 'Каталог', type: 'text', w: 220 },
+      { f: 'brand_id', label: 'Бренд', type: 'select', w: 120, empty: '—', options: hwBrandOpts, hint: 'Фурнитурный бренд (Профильные базы → Фурнитурные базы)' },
       { f: 'kind', label: 'Вид', type: 'select', w: 140, options: Object.entries(HW_CAT_KINDS).map(([v, t]) => ({ v, t })) },
       { f: 'supplier_id', label: 'Поставщик', type: 'select', w: 170, empty: '—', options: () => lookups.suppliers.map((s) => ({ v: s.id, t: s.name })), hint: 'Кому уходит заказ товаров этого каталога' },
       { f: 'currency', label: 'Валюта', type: 'select', w: 80, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Цены в рублях пересчитываются по курсу из «Параметров расчёта»' },
@@ -796,6 +798,7 @@ export default {
     watch(table, (t) => { if (t === 'glass') loadGlassStats(); }, { immediate: true });
     const hardwareCols = [
       { f: 'name', label: 'Название', type: 'text', w: 200 },
+      { f: 'brand_id', label: 'Бренд', type: 'select', w: 120, empty: '—', options: hwBrandOpts, hint: 'Фурнитурный бренд; к каким системам подключён набор — в «Профильных базах»' },
       { f: 'kind', label: 'Тип', type: 'select', options: [{ v: 'window', t: 'Оконная' }, { v: 'door', t: 'Дверная' }], w: 110 },
       { f: 'price_turn', label: 'Поворотная', type: 'num' }, { f: 'price_tilt_turn', label: 'Пов.-откидная', type: 'num' }, { f: 'price_tilt', label: 'Откидная', type: 'num' },
       { f: 'price_handle', label: 'Ручка', type: 'num' }, { f: 'price_mid_lock', label: 'Доп. прижим', type: 'num' },

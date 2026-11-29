@@ -1985,3 +1985,30 @@ tr.is-off td { opacity: .55; }
 .align-tools { display: grid; gap: 6px; margin-top: 10px; }
 .align-tools__btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .align-tools__btns .tool { font-size: 12px; padding: 5px 9px; }
+
+/* ---------- Учёт: заказы поставщикам, склад ---------- */
+@media print {
+  body.printing-po .page > .pod-page { display: block !important; }
+  body.printing-po .pod-page > *:not(.po-print) { display: none !important; }
+}
+.pod-page, .stock-page { display: grid; gap: 14px; }
+.po-filter { margin: 4px 0 8px; display: inline-flex; flex-wrap: wrap; }
+.table tr.is-link { cursor: pointer; }
+.table tr.is-link:hover td { background: #f3f7ff; }
+.po-qty { width: 90px; padding: 3px 6px; font-size: 13px; text-align: right; }
+.po-lines tr.is-done td { color: var(--c-muted); }
+.po-ord { margin-right: 6px; }
+.mini-form__wide { grid-column: span 1; }
+.pu-make { background: #17803f; border-color: #17803f; color: #fff; }
+.pu-make:disabled { background: #cfd6de; border-color: #cfd6de; color: #fff; }
+.pu-po-links { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--c-muted); }
+.pu-po-links .pill { text-decoration: none; }
+.stock-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.stock-tools input:not([type]) { padding: 5px 8px; font-size: 13px; min-width: 220px; }
+.stock-table tr.is-neg td { background: #fff1f2; }
+.stock-table tr.is-neg td:nth-child(4) b { color: var(--c-danger); }
+.stock-table tr.is-low td { background: #fff8e8; }
+.pw-modal.stock-moves { width: min(720px, 100%); max-height: 85vh; overflow: auto; }
+.rem-used { margin: 6px 0 10px; }
+.rem-used__bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; padding: 3px 0; }
+.rem-used__bar .pill { font-variant-numeric: tabular-nums; }

@@ -11,6 +11,8 @@ import CatalogView from './views/CatalogView.js';
 import RulesView from './views/RulesView.js';
 import CompanyView from './views/CompanyView.js';
 import PurchaseView from './views/PurchaseView.js';
+import PurchaseOrdersView from './views/PurchaseOrdersView.js';
+import StockView from './views/StockView.js';
 import CuttingView from './views/CuttingView.js';
 import JobsView from './views/JobsView.js';
 import JobView from './views/JobView.js';
@@ -34,7 +36,10 @@ export const router = createRouter({
     { path: '/orders/:orderId(\\d+)/items/:id(\\d+)', component: ConstructorView, meta: { title: 'Изделие', ctor: true } },
     { path: '/orders/:id(\\d+)/kp', component: KpView, meta: { title: 'Коммерческое предложение', bare: true } },
     { path: '/documents/:id(\\d+)', component: DocumentView, meta: { title: 'Документ', bare: true } },
-    { path: '/purchase', component: PurchaseView, meta: { title: 'Заказы поставщикам', caps: ['purchase', 'purchase.view'] } },
+    { path: '/purchase', component: PurchaseView, meta: { title: 'Закупка (потребность)', caps: ['purchase', 'purchase.view'] } },
+    { path: '/purchase-orders', component: PurchaseOrdersView, meta: { title: 'Заказы поставщикам', caps: ['purchase', 'purchase.view'] } },
+    { path: '/purchase-orders/:id(\\d+)', component: PurchaseOrdersView, meta: { title: 'Заказ поставщику', caps: ['purchase', 'purchase.view'] } },
+    { path: '/stock', component: StockView, meta: { title: 'Склад', caps: ['purchase', 'purchase.view', 'jobs', 'cutting'] } },
     { path: '/cutting', component: CuttingView, meta: { title: 'Раскрой и оптимизация', caps: ['cutting', 'cutting.view'] } },
     { path: '/jobs', component: JobsView, meta: { title: 'Задания в цех', caps: ['jobs', 'jobs.view'] } },
     { path: '/jobs/:id(\\d+)', component: JobView, meta: { title: 'Задание в цех', caps: ['jobs', 'jobs.view'] } },

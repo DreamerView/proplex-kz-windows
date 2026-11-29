@@ -1,6 +1,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
+import { can } from '../auth.js';
 import { money, num, date, STATUS_TONE } from '../format.js';
 
 export default {
@@ -71,6 +72,10 @@ export default {
         <div class="pu-sum__title">
           <b>Закупка по заказам {{ d.orders.join(', ') }}</b>
           <span class="muted small">{{ d.items }} поз. · {{ date(d.date) }}</span>
+          <label class="check check--sm no-print" title="Вычесть остатки склада из «докупить» (иначе склад только показывается)">
+            <input type="checkbox" :checked="useStock" @change="useStock = $event.target.checked; build()"> учесть остатки склада</label>
+          <span v-if="d.po && d.po.length" class="pu-po-links no-print">Заказы поставщикам:
+            <router-link v-for="p in d.po" :key="p.id" :to="'/purchase-orders/' + p.id" class="pill" :class="'pill--' + PO_TONE[p.status]">{{ p.number }}</router-link></span>
         </div>
         <div class="pu-sum__kpi"><span>Материалы</span><b>{{ money(d.total) }}</b></div>
         <div class="pu-sum__kpi"><span>Стеклопакеты</span><b>{{ d.glass_total.qty }} шт</b><small>{{ num(d.glass_total.area_m2, 1) }} м²</small></div>
@@ -108,7 +113,10 @@ export default {
                 <span class="muted small" :class="{ 'text-warn': !(s.contact || s.phone || s.email) }">{{ [s.contact, s.phone, s.email].filter(Boolean).join(' · ') || 'контакты не указаны' }}</span></div>
               <b class="pu-card__sum">{{ s.sum ? money(s.sum) : '' }}</b>
               <div class="btn-row btn-row--tight no-print">
-                <button class="btn btn--xs" @click="printPo(s.id ?? 0)" title="Заявка этому поставщику — печать или PDF («Сохранить как PDF» в окне печати)">🖨 PDF</button>
+                <button v-if="canBuy" class="btn btn--xs pu-make" :disabled="!toBuyCount(s) || making" @click="makePo(s)"
+                        :title="toBuyCount(s) ? 'Заказ поставщику — документ: отправить, принять, на склад. В нём строки «Докупить»' : 'Всё уже заказано или есть на складе'">
+                  ＋ Заказ поставщику{{ toBuyCount(s) ? ' (' + toBuyCount(s) + ')' : '' }}</button>
+                <button class="btn btn--ghost btn--xs" @click="printPo(s.id ?? 0)" title="Заявка этому поставщику — печать или PDF («Сохранить как PDF» в окне печати)">🖨 PDF</button>
                 <a class="btn btn--ghost btn--xs" :href="xlsxUrl(s.id ?? 0)" title="Excel для отправки этому поставщику">⬇ Excel</a>
                 <a v-if="s.categories.length" class="btn btn--ghost btn--xs" :href="csvUrl('materials', s.id ?? 0)">CSV</a>
                 <a v-if="s.glass.length" class="btn btn--ghost btn--xs" :href="csvUrl('glass', s.id ?? 0)">CSV СП</a>
@@ -117,13 +125,16 @@ export default {
 
             <!-- Материалы: одна таблица, группы строками -->
             <table v-if="s.categories.length" class="table table--dense pu-table">
-              <colgroup><col style="width: 14%"><col><col style="width: 13%"><col style="width: 11%"><col style="width: 13%"></colgroup>
-              <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">К заказу</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
+              <colgroup><col style="width: 12%"><col><col style="width: 11%"><col style="width: 9%"><col style="width: 9%"><col style="width: 11%"><col style="width: 9%"><col style="width: 11%"></colgroup>
+              <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">К заказу</th><th class="r" title="Остаток на складе">Склад</th><th class="r" title="Уже заказано у поставщиков для этих заказов">Заказано</th><th class="r">Докупить</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
               <tbody v-for="c in s.categories" :key="c.name">
-                <tr class="pu-grp"><td colspan="4">{{ c.name }} <span class="muted">· {{ c.lines.length }} поз.</span></td><td class="r">{{ money(c.sum) }}</td></tr>
+                <tr class="pu-grp"><td colspan="7">{{ c.name }} <span class="muted">· {{ c.lines.length }} поз.</span></td><td class="r">{{ money(c.sum) }}</td></tr>
                 <tr v-for="l in c.lines" :key="l.key" :title="l.note ? 'Упаковка / хлысты: ' + l.note + (+l.to_order !== +l.qty ? ' · нужно ' + num(l.qty, dec(l)) : '') : ''">
                   <td><b>{{ l.sku }}</b></td><td>{{ l.name }}</td>
                   <td class="r"><b>{{ num(l.to_order, dec(l)) }}</b> <span class="muted">{{ l.unit }}</span></td>
+                  <td class="r" :class="{ 'text-danger': l.on_hand < 0, 'muted': !l.on_hand }">{{ l.on_hand ? num(l.on_hand, dec(l)) : '—' }}</td>
+                  <td class="r" :class="{ 'muted': !l.ordered }">{{ l.ordered ? num(l.ordered, dec(l)) : '—' }}</td>
+                  <td class="r"><b :class="l.to_buy > 0 ? '' : 'text-ok'">{{ l.to_buy > 0 ? num(l.to_buy, dec(l)) : '✓' }}</b><small v-if="l.to_buy_whips" class="muted"> {{ l.to_buy_whips }} хл.</small></td>
                   <td class="r">{{ money(l.price) }}</td><td class="r">{{ money(l.sum) }}</td>
                 </tr>
               </tbody>
@@ -208,12 +219,37 @@ export default {
     const xlsxUrl = (supplier) => `/api/purchase?orders=${d.value.order_ids.join(',')}&format=xlsx` + (supplier !== undefined ? `&supplier=${supplier}` : '');
     const csvUrl = (part, supplier) => `/api/purchase?orders=${d.value.order_ids.join(',')}&format=csv&part=${part}` + (supplier !== undefined ? `&supplier=${supplier}` : '');
 
+    // ----- Учёт: склад, уже заказанное, заказ поставщику -----
+    const useStock = ref(false);
+    const making = ref(false);
+    const canBuy = computed(() => can('purchase'));
+    const PO_TONE = { draft: 'gray', sent: 'blue', partial: 'amber', received: 'green', cancelled: 'red' };
+    const toBuyLines = (s) => [
+      ...s.categories.flatMap((c) => c.lines).filter((l) => l.to_buy > 0).map((l) => ({
+        item_key: l.key, kind: 'item', category: l.category, sku: l.sku, name: l.name, unit: l.unit, qty: l.to_buy, price: l.price,
+        note: l.to_buy_whips ? `хлыстов ${l.to_buy_whips} × ${l.whip_len / 1000} м` : (l.note || null), info: l.to_buy_whips ? { whips: l.to_buy_whips, whip_len: l.whip_len } : null })),
+      ...s.glass.filter((g) => g.to_buy > 0).map((g) => ({
+        item_key: g.key, kind: 'glass', category: g.kind === 'panel' ? 'Панели' : 'Стеклопакеты', sku: g.formula, name: g.name + (g.opts?.length ? ' · ' + g.opts.join(', ') : ''),
+        unit: 'шт', qty: g.to_buy, price: g.price_m2,
+        info: { w: g.w, h: g.h, formula: g.formula, thickness: g.thickness, opts: g.opts, marks: g.marks, area_m2: Math.round(g.w * g.h / 1e6 * g.to_buy * 1000) / 1000 } })),
+    ];
+    const toBuyCount = (s) => toBuyLines(s).length;
+    async function makePo(s) {
+      const lines = toBuyLines(s);
+      if (!confirm(`Создать заказ поставщику «${s.name}»: ${lines.length} поз. («Докупить»)? Потом его можно поправить, отправить и принять на склад.`)) return;
+      making.value = true;
+      try {
+        const r = await api.createPurchaseOrder({ supplier_id: s.id, order_ids: d.value.order_ids, lines });
+        router.push('/purchase-orders/' + r.data.id);
+      } catch (e) { error.value = e.message; } finally { making.value = false; }
+    }
+
     async function build() {
       loading.value = true;
       error.value = '';
       try {
         router.replace({ query: { orders: picked.value.join(',') } });
-        d.value = (await api.purchase(picked.value)).data;
+        d.value = (await api.purchase(picked.value, useStock.value)).data;
         only.value = null;
       } catch (e) {
         error.value = e.message;
@@ -247,6 +283,6 @@ export default {
       }
       return [...out.values()];
     }
-    return { printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => window.print() };
+    return { useStock, making, canBuy, PO_TONE, toBuyCount, makePo, printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => window.print() };
   },
 };

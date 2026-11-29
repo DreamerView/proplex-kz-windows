@@ -45,7 +45,7 @@ final class PurchaseController
     {
         $ids = array_values(array_filter(array_map('intval', explode(',', (string)($r->query['orders'] ?? '')))));
         if (!$ids) throw new HttpException('Выберите заказы', 422);
-        $data = self::build($ids);
+        $data = self::withStock(self::build($ids), $ids, ($r->query['use_stock'] ?? '0') === '1');
         if (($r->query['format'] ?? '') === 'xlsx' && \App\Xlsx::available()) {
             self::xlsx($data, isset($r->query['supplier']) ? (int)$r->query['supplier'] : null);
         }
@@ -53,6 +53,51 @@ final class PurchaseController
             self::csv($data, (string)($r->query['part'] ?? 'materials'), isset($r->query['supplier']) ? (int)$r->query['supplier'] : null);
         }
         return ['data' => $data];
+    }
+
+    /** Потребность заказов (для списания по заданию в цех). */
+    public static function needs(array $orderIds): array
+    {
+        return self::build($orderIds);
+    }
+
+    /**
+     * Склад и уже заказанное: у строки — на складе, заказано у поставщиков для этих заказов (не отменённые заказы поставщикам),
+     * «докупить» = к заказу − уже заказано [− свободный остаток склада]. Профиль — целыми хлыстами, штуки — целыми.
+     */
+    private static function withStock(array $d, array $orderIds, bool $useStock): array
+    {
+        $ordered = StockController::orderedFor($orderIds);
+        $hand = StockController::onHand();
+        foreach ($d['suppliers'] as &$s) {
+            $buy = 0.0;
+            foreach ($s['categories'] as &$c) {
+                foreach ($c['lines'] as &$l) {
+                    $l['on_hand'] = round($hand[$l['key']] ?? 0, 3);
+                    $l['ordered'] = round($ordered[$l['key']] ?? 0, 3);
+                    $need = max(0, (float)$l['to_order'] - $l['ordered'] - ($useStock ? max(0, $l['on_hand']) : 0));
+                    if (!empty($l['whips']) && $need > 0) { $w = (float)$l['whip_len'] / 1000; $l['to_buy_whips'] = (int)ceil(round($need / $w, 6)); $need = $l['to_buy_whips'] * $w; }
+                    elseif ($l['pack_qty'] > 0 && $need > 0) $need = ceil(round($need / $l['pack_qty'], 6)) * $l['pack_qty'];
+                    elseif (in_array($l['unit'], ['шт', 'компл'], true)) $need = ceil(round($need, 3));
+                    $l['to_buy'] = round($need, 3);
+                    $buy += $l['to_buy'] * (float)$l['price'];
+                }
+                unset($l);
+            }
+            unset($c);
+            foreach ($s['glass'] as &$g) {
+                $g['ordered'] = (int)round($ordered[$g['key']] ?? 0);
+                $g['to_buy'] = max(0, (int)$g['qty'] - $g['ordered']);
+                $buy += $g['to_buy'] * $g['w'] * $g['h'] / 1e6 * (float)$g['price_m2'];
+            }
+            unset($g);
+            $s['buy_sum'] = round($buy, 2);
+        }
+        unset($s);
+        $d['use_stock'] = $useStock;
+        $d['po'] = Database::pdo()->query('SELECT p.id, p.number, p.status, p.supplier_id FROM ' . Database::table('purchase_orders') . ' p WHERE p.status <> "cancelled" AND p.id IN (SELECT po_id FROM '
+            . Database::table('po_orders') . ' WHERE order_id IN (' . (implode(',', array_map('intval', $orderIds)) ?: '0') . ')) ORDER BY p.id')->fetchAll();
+        return $d;
     }
 
     private static function build(array $orderIds): array
@@ -167,6 +212,7 @@ final class PurchaseController
                     if (!empty($g['shape_note'])) $opts[] = 'фигурный — ' . $g['shape_note'];
                     $gkey = "{$g['id']}:{$g['w']}x{$g['h']}:" . implode('|', $opts);
                     $glass[$gkey] ??= [
+                        'key' => 'G:' . $gkey,
                         'glass_id' => $g['id'], 'kind' => $g['kind'], 'formula' => $g['formula'], 'name' => $g['name'],
                         'spec' => \App\Calc\GlassSpec::decode((string)$g['formula'], (string)$g['kind'], (string)$g['name']),
                         'opts' => $opts, 'thickness' => (int)($g['thickness'] ?? ($glassAll[$g['id']]['thickness'] ?? 0)),

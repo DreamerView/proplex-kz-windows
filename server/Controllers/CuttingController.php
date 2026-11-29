@@ -38,6 +38,8 @@ final class CuttingController
             'whip' => self::param($r, 'whip', 0), // 0 — по справочнику (у артикула или общая)
             // Резать парами (рама, створка, армирование — по настройке cut_pairs); pairs=0 — по одному хлысту
             'pairs' => isset($r->query['pairs']) ? $r->query['pairs'] === '1' : trim((string)($set['cut_pairs'] ?? '')) !== '',
+            // Сначала резать из деловых остатков склада (use_remnants=0 — не использовать)
+            'use_remnants' => ($r->query['use_remnants'] ?? '1') !== '0',
         ];
         $data = self::build($ids, $catalog, $set, $opt);
         if (($r->query['format'] ?? '') === 'csv') {
@@ -97,9 +99,43 @@ final class CuttingController
         $out = [];
         $remnants = [];
         $sum = ['bars' => 0, 'whip_m' => 0.0, 'used_m' => 0.0, 'remnant_m' => 0.0, 'waste_m' => 0.0, 'pieces' => 0];
+        $stockRem = !empty($opt['use_remnants']) ? StockController::freeRemnants() : [];
+        $fromRem = [];      // отрезки, вырезанные из деловых остатков склада
         foreach ($groups as $g) {
             // Армирование режется болгаркой — свой пропил
             $kerf = str_starts_with((string)$g['role'], 'reinf_') ? (float)($opt['kerf_reinf'] ?? $opt['kerf']) : $opt['kerf'];
+            // Деловые остатки склада этого артикула: самые длинные отрезки — в подходящий остаток (по наименьшему излишку)
+            $remUsed = [];
+            if (!empty($stockRem[$g['sku']])) {
+                $rems = array_map(fn($x) => $x + ['free' => $x['len'] - $opt['trim'], 'cuts' => []], $stockRem[$g['sku']]);
+                usort($g['pieces'], fn($a, $b) => $b['len'] <=> $a['len']);
+                $left = [];
+                foreach ($g['pieces'] as $p) {
+                    $best = null;
+                    foreach ($rems as $i => $x) if ($x['free'] + 1e-6 >= $p['len'] && ($best === null || $x['free'] < $rems[$best]['free'])) $best = $i;
+                    if ($best === null) { $left[] = $p; continue; }
+                    $rems[$best]['cuts'][] = $p;
+                    $rems[$best]['free'] -= $p['len'] + $kerf;
+                }
+                foreach ($rems as $x) {
+                    if (!$x['cuts']) continue;
+                    $remUsed[] = ['id' => $x['id'], 'len' => $x['len'], 'pieces' => $x['cuts'], 'free' => (int)max(0, round($x['free'])),
+                        'used' => round(array_sum(array_column($x['cuts'], 'len')), 1)];
+                }
+                $g['pieces'] = $left;
+            }
+            if ($remUsed) $fromRem[] = ['sku' => $g['sku'], 'name' => $g['name'], 'bars' => $remUsed];
+            // Что осталось от остатка — снова деловой остаток (если не короче минимума)
+            foreach ($remUsed as $x) {
+                if ($opt['remnant_min'] <= 0 || $x['free'] < $opt['remnant_min']) continue;
+                $rk = $g['sku'] . '|' . $x['free'];
+                $remnants[$rk] ??= ['sku' => $g['sku'], 'name' => $g['name'], 'len' => $x['free'], 'qty' => 0];
+                $remnants[$rk]['qty']++;
+            }
+            if (!$g['pieces']) {
+                $sum['pieces'] += array_sum(array_map(fn($x) => count($x['pieces']), $remUsed));
+                continue;
+            }
             $r = CutOptimizer::plan($g['pieces'], $g['whip'], $kerf, $opt['trim'], $opt['remnant_min'], ($opt['pairs'] ?? trim((string)($set['cut_pairs'] ?? '')) !== '') && CutOptimizer::pairedRole($set, $g['role']), $opt['trim_end'] ?? null);
             // Деловые остатки — список на склад
             foreach ($r['bars'] as $b) {
@@ -145,6 +181,9 @@ final class CuttingController
             'orders' => array_values($orders), 'order_ids' => array_keys($orders), 'items' => count($items),
             'options' => $opt, 'articles' => $out, 'summary' => $sum, 'legend' => $legend, 'errors' => $errors, 'date' => date('Y-m-d'),
             'remnants' => array_values($remnants),
+            // Что режется из деловых остатков склада (id остатков — списать при сохранении раскроя)
+            'from_remnants' => $fromRem,
+            'remnants_used' => array_merge(...array_map(fn($g) => array_column($g['bars'], 'id'), $fromRem ?: [['bars' => []]])),
         ];
     }
 

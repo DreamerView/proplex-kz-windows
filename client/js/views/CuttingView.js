@@ -1,6 +1,7 @@
 import { ref, reactive, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
+import { can } from '../auth.js';
 import { num, STATUS_TONE } from '../format.js';
 import CutBar from '../components/CutBar.js';
 
@@ -42,6 +43,8 @@ export default {
         <label title="Пусто — длина хлыста из справочника (у артикула или общая)"><span>Хлыст</span><input type="number" min="0" step="100" v-model.number="opt.whip" placeholder="справ."><i>мм</i></label>
         <label class="cx-params__chk" title="Одинаковые отрезки рамы, створки и армирования — из двух сложенных хлыстов (настройка cut_pairs)">
           <input type="checkbox" :checked="opt.pairs !== false" @change="opt.pairs = $event.target.checked"> парами</label>
+        <label class="cx-params__chk" title="Сначала резать из деловых остатков склада (раздел «Склад»), потом — из новых хлыстов">
+          <input type="checkbox" :checked="opt.use_remnants !== false" @change="opt.use_remnants = $event.target.checked"> из остатков склада</label>
         <button class="btn btn--sm" :disabled="!picked.length || loading" @click="build">Рассчитать ({{ picked.length }})</button>
       </div>
     </section>
@@ -66,6 +69,14 @@ export default {
             <button class="btn btn--sm" @click="print" title="Форма для цеха; в окне печати выберите «Сохранить как PDF», чтобы получить файл">🖨 Печать / PDF</button>
           </div>
         </div>
+        <section v-if="d.from_remnants && d.from_remnants.length" class="card card--tight">
+          <h4 class="cx-h">Режется из деловых остатков склада <small class="muted">{{ d.remnants_used.length }} шт — возьмите их со склада первыми</small></h4>
+          <div v-for="g in d.from_remnants" :key="'fr' + g.sku" class="rem-used">
+            <b>{{ g.sku }}</b> <span class="muted small">{{ g.name }}</span>
+            <div v-for="b in g.bars" :key="b.id" class="rem-used__bar"><span class="pill pill--teal">остаток {{ b.len }} мм</span>
+              → {{ b.pieces.map((p) => p.len + (p.mark ? ' (' + p.mark + ')' : '')).join(' + ') }} <span class="muted">· останется {{ b.free }} мм</span></div>
+          </div>
+        </section>
         <ul v-if="d.errors.length" class="warnings"><li v-for="e in d.errors" :key="e">⚠ {{ e }}</li></ul>
 
         <!-- Итого хлыстов по артикулам -->
@@ -113,7 +124,9 @@ export default {
         <!-- Деловые остатки и маркировка -->
         <div class="cx-bottom">
           <section class="card card--tight">
-            <h4 class="cx-h">Деловые остатки <small class="muted">от {{ d.options.remnant_min }} мм — на склад</small></h4>
+            <h4 class="cx-h">Деловые остатки <small class="muted">от {{ d.options.remnant_min }} мм — на склад</small>
+              <button v-if="canStore && (d.remnants.length || d.remnants_used?.length)" class="btn btn--xs" :disabled="stored" @click="storeRem"
+                      title="Положить эти обрезки на склад деловых остатков, а использованные остатки списать">{{ stored ? '✓ на складе' : 'Сохранить остатки на склад' }}</button></h4>
             <p v-if="!d.remnants.length" class="muted small">Деловых остатков нет.</p>
             <table v-else class="cx-small">
               <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Длина, мм</th><th class="r">Шт</th></tr></thead>
@@ -185,7 +198,17 @@ export default {
     const candidates = ref([]);
     const statuses = ref({});
     const picked = ref((route.query.orders || '').split(',').filter(Boolean).map(Number));
-    const opt = reactive({ kerf: null, kerf_reinf: null, trim: null, trim_end: null, remnant_min: null, whip: null, pairs: null });
+    const opt = reactive({ kerf: null, kerf_reinf: null, trim: null, trim_end: null, remnant_min: null, whip: null, pairs: null, use_remnants: null });
+    const canStore = computed(() => can('cutting') || can('jobs'));
+    const stored = ref(false);
+    async function storeRem() {
+      const n = d.value.remnants.reduce((a, r) => a + r.qty, 0), u = d.value.remnants_used?.length || 0;
+      if (!confirm(`На склад: ${n} деловых остатков${u ? `, списать использованные остатки: ${u}` : ''}. Делайте это, когда раскрой действительно пошёл в работу.`)) return;
+      try {
+        await api.storeRemnants({ remnants: d.value.remnants, used: d.value.remnants_used || [], source: 'Раскрой ' + d.value.orders.join(', ') });
+        stored.value = true;
+      } catch (e) { error.value = e.message; }
+    }
     const d = ref(null);
     const loading = ref(false);
     const error = ref('');
@@ -250,6 +273,7 @@ export default {
         d.value = (await api.cutting(query())).data;
         for (const k of ['kerf', 'kerf_reinf', 'trim', 'trim_end', 'remnant_min', 'pairs']) opt[k] ??= d.value.options[k];
         open.value = null;
+        stored.value = false;
       } catch (e) {
         error.value = e.message;
       } finally {
@@ -268,7 +292,7 @@ export default {
       }
     });
 
-    return { grouped, candidates, statuses, picked, opt, d, loading, error, open, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
+    return { canStore, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, open, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
       num, tone: STATUS_TONE, print: () => window.print() };
   },
 };

@@ -1,6 +1,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
+import { can } from '../auth.js';
 import { num, date } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { DESC } from './OrderView.js';
@@ -37,6 +38,9 @@ export default {
         <div class="btn-row">
           <label class="due">Срок <input type="date" :value="job.due_date" @change="patch({ due_date: $event.target.value })"></label>
           <span class="pill" :class="'pill--' + jobTone[job.status]">{{ statuses[job.status] }}</span>
+          <span v-if="job.issued_at" class="pill pill--green" :title="'Материалы списаны со склада ' + job.issued_at">✓ списано {{ date(job.issued_at) }}</span>
+          <button v-else-if="canIssue" class="btn btn--ghost btn--sm" :disabled="issuing" @click="issue(false)"
+                  title="Списать со склада профиль (хлыстами по раскрою), армирование, фурнитуру, уплотнители и расходники этого задания">Списать материалы</button>
           <button class="btn" @click="print">Печать: {{ TABS[tab] }}</button>
           <button class="icon-btn icon-btn--danger" title="Удалить задание" @click="remove">🗑</button>
         </div>
@@ -324,6 +328,21 @@ export default {
       for (const o of job.value.orders.filter((x) => x.status === 'production')) await api.updateOrder(o.id, { status: 'ready' });
       load();
     }
+    // Списание материалов задания со склада (один раз; повторно — только с подтверждением)
+    const canIssue = computed(() => can('jobs') || can('purchase'));
+    const issuing = ref(false);
+    async function issue(again) {
+      if (!again && !confirm('Списать со склада материалы задания ' + job.value.number + '? Профиль — целыми хлыстами по раскрою, остальное — по расчёту. Чего нет на складе — уйдёт в минус.')) return;
+      issuing.value = true; error.value = '';
+      try {
+        const r = await api.issueJob(id, again);
+        job.value = { ...job.value, issued_at: r.issued_at };
+        alert('Списано позиций: ' + r.issued + '. Остатки — в разделе «Склад».');
+      } catch (e) {
+        if (e.status === 409 && confirm(e.message + '. Списать ещё раз?')) { issuing.value = false; return issue(true); }
+        if (e.status !== 409) error.value = e.message;
+      } finally { issuing.value = false; }
+    }
     async function remove() {
       if (!confirm(`Удалить задание ${job.value.number}? Заказы и изделия останутся.`)) return;
       await api.deleteJob(id);
@@ -334,7 +353,7 @@ export default {
     const meshTotal = computed(() => (sheets.value?.meshes || []).reduce((n, m) => n + (+m.qty || 1), 0));
     const meshCount = (p) => (sheets.value?.meshes || []).filter((m) => m.place === p).reduce((n, m) => n + (+m.qty || 1), 0);
     const shapeName = (t) => ({ trapezoid: 'трапеция', triangle: 'треугольник', arch: 'арка' }[t] || t);
-    return { shapeName, TAB_ICONS, meshTotal, meshCount, TABS, job, statuses, sheets, error, tab, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
+    return { canIssue, issuing, issue, shapeName, TAB_ICONS, meshTotal, meshCount, TABS, job, statuses, sheets, error, tab, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       toggle, toggleStage, toggleAll, patch, groupBars, openTab, ordersReady, remove, num, date, DESC, jobTone: JOB_TONE, print: () => window.print() };
   },
 };

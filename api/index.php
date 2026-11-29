@@ -13,6 +13,7 @@ use App\Controllers\ObjectController;
 use App\Controllers\PriceController;
 use App\Controllers\ProductionController;
 use App\Controllers\PurchaseController;
+use App\Controllers\StockController;
 use App\Controllers\SystemController;
 use App\Backup;
 use App\Migrator;
@@ -96,6 +97,20 @@ $router->add('DELETE', '/documents/{id}', DocumentController::destroy(...), 'doc
 // Заказы поставщикам: ?orders=1,2[&format=csv&part=materials|glass&supplier=ID]
 $router->add('GET', '/purchase', PurchaseController::show(...), 'purchase|purchase.view');
 $router->add('GET', '/purchase/candidates', fn() => PurchaseController::candidates(), 'purchase|purchase.view');
+
+// Учёт материалов: заказы поставщикам, склад, списание по заданию, деловые остатки
+$router->add('GET', '/purchase-orders', StockController::pos(...), 'purchase|purchase.view');
+$router->add('POST', '/purchase-orders', StockController::createPo(...), 'purchase');
+$router->add('GET', '/purchase-orders/{id}', StockController::po(...), 'purchase|purchase.view');
+$router->add('PUT', '/purchase-orders/{id}', StockController::updatePo(...), 'purchase');
+$router->add('DELETE', '/purchase-orders/{id}', StockController::deletePo(...), 'purchase');
+$router->add('POST', '/purchase-orders/{id}/receive', StockController::receive(...), 'purchase');
+$router->add('GET', '/stock', StockController::stock(...), 'purchase|purchase.view|jobs|cutting');
+$router->add('GET', '/stock/moves', StockController::moves(...), 'purchase|purchase.view|jobs|cutting');
+$router->add('POST', '/stock/adjust', StockController::adjust(...), 'purchase');
+$router->add('POST', '/jobs/{id}/issue', StockController::issueJob(...), 'jobs|purchase');
+$router->add('POST', '/remnants', StockController::storeRemnants(...), 'cutting|jobs');
+$router->add('DELETE', '/remnants/{id}', StockController::deleteRemnant(...), 'cutting|purchase');
 
 // Раскрой и оптимизация по заказам: ?orders=1,2[&kerf=&trim=&remnant_min=&whip=&format=csv]
 $router->add('GET', '/cutting', CuttingController::show(...), 'cutting|cutting.view');

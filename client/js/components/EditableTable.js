@@ -13,6 +13,8 @@ export default {
     filter: { type: Function, default: null },
     defaults: { type: Object, default: () => ({}) },
     readonly: { type: Boolean, default: false },
+    /** Только правка значений: без добавления, удаления и групповых переключателей. */
+    editOnly: { type: Boolean, default: false },
     query: { type: String, default: '' },
     /** Поле группировки: строки идут блоками с заголовком, в каждом — «включить/выключить все» и «+ добавить». */
     groupBy: { type: String, default: '' },
@@ -39,21 +41,21 @@ export default {
         <table class="table table--dense table--edit table--fit">
           <colgroup>
             <col v-for="c in shownCols" :key="c.f" :style="{ width: colPct(c) + '%' }">
-            <col v-if="!readonly" style="width: 26px">
+            <col v-if="!readonly && !editOnly" style="width: 26px">
           </colgroup>
           <thead><tr>
             <th v-for="c in shownCols" :key="c.f" :class="{ 'is-left': isLeft(c) }" :title="(c.hint || '') || c.label">{{ c.label }}<span v-if="c.hint" class="hint-dot">?</span></th>
-            <th v-if="!readonly"></th>
+            <th v-if="!readonly && !editOnly"></th>
           </tr></thead>
           <tbody v-for="grp in grouped" :key="grp.name">
             <tr v-if="groupBy" class="group-row">
-              <td :colspan="shownCols.length + (readonly ? 0 : 1)">
+              <td :colspan="shownCols.length + (readonly || editOnly ? 0 : 1)">
                 <div class="group-row__in" :class="{ 'is-click': collapsible }" @click="collapsible && toggleGrp(grp.name)">
                   <span v-if="collapsible" class="group-row__arr">{{ isShut(grp.name) ? '▸' : '▾' }}</span>
                   <b>{{ groupLabels[grp.name] || grp.name }}</b>
                   <span class="muted small">{{ grp.rows.length }} шт · включено {{ grp.rows.filter((r) => r.active != 0).length }}</span>
                   <span v-if="collapsible && grp.subs" class="group-row__subs">{{ grp.subs }}</span>
-                  <span class="group-row__tools" v-if="!readonly" @click.stop>
+                  <span class="group-row__tools" v-if="!readonly && !editOnly" @click.stop>
                     <button class="btn btn--ghost btn--xs" @click="setAll(grp.rows, 1)">включить все</button>
                     <button class="btn btn--ghost btn--xs" @click="setAll(grp.rows, 0)">выключить все</button>
                     <button class="btn btn--ghost btn--xs" @click="add({ [groupBy]: grp.name })">+ добавить</button>
@@ -80,13 +82,13 @@ export default {
                 <input v-else :type="c.type === 'text' ? 'text' : 'number'" :step="c.type === 'int' ? 1 : 'any'" :value="row[c.f]"
                        :placeholder="(typeof c.placeholder === 'function' ? c.placeholder(row) : c.placeholder) || ''" @change="save(row, c.f, $event.target.value)">
               </td>
-              <td v-if="!readonly"><button class="icon-btn icon-btn--danger" title="Удалить" @click="remove(row)">✕</button></td>
+              <td v-if="!readonly && !editOnly"><button class="icon-btn icon-btn--danger" title="Удалить" @click="remove(row)">✕</button></td>
             </tr>
           </tbody>
           <tbody v-if="!visible.length"><tr><td :colspan="shownCols.length + 1" class="muted empty">Нет записей</td></tr></tbody>
         </table>
       </div>
-      <div v-if="!readonly" class="btn-row" style="margin-top: 10px">
+      <div v-if="!readonly && !editOnly" class="btn-row" style="margin-top: 10px">
         <button class="btn btn--ghost btn--sm" @click="add()">+ Добавить строку</button>
       </div>
     </div>

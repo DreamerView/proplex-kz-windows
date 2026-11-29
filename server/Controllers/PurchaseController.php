@@ -142,7 +142,8 @@ final class PurchaseController
                         $inn = $lam['in'] ?? null;
                         if (!$out && !$inn) continue;
                         $k = $cut['sku'] . '|' . ($out['id'] ?? 0) . '|' . ($inn['id'] ?? 0);
-                        $lamGroups[$k] ??= ['sku' => $cut['sku'], 'name' => $cut['name'], 'whip' => (float)$cut['whip'], 'out' => $out, 'in' => $inn, 'pieces' => [], 'orders' => []];
+                        $lamGroups[$k] ??= ['sku' => $cut['sku'], 'name' => $cut['name'], 'whip' => (float)$cut['whip'], 'out' => $out, 'in' => $inn, 'pieces' => [], 'orders' => [],
+                            'lam_price' => (float)($articles[$cut['article_id'] ?? 0]['lam_price'] ?? 0)];
                         for ($q = 0; $q < $qty; $q++) $lamGroups[$k]['pieces'][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"];
                         $lamGroups[$k]['orders'][$orders[$it['order_id']]] = true;
                     }
@@ -255,8 +256,10 @@ final class PurchaseController
         foreach ($lamGroups as $g) {
             $r = CutOptimizer::plan($g['pieces'], $g['whip'], (float)$set['saw_kerf'], (float)$set['bar_trim']);
             $whipM = $r['whips'] * $g['whip'] / 1000;
-            $pOut = $g['out'] ? ($outPrice ?: (float)$g['out']['price_per_m']) : 0;
-            $pIn = $g['in'] ? ($outPrice ?: (float)$g['in']['price_per_m']) : 0;
+            // Цена за м одной стороны — у профиля своя (× надбавка плёнки), иначе — цена подрядчика / плёнки
+            $side = fn($col) => !$col ? 0 : ($g['lam_price'] > 0 ? round($g['lam_price'] * (1 + (float)($col['lam_pct'] ?? 0) / 100), 2) : ($outPrice ?: (float)$col['price_per_m']));
+            $pOut = $side($g['out']);
+            $pIn = $side($g['in']);
             $lamination[] = [
                 'sku' => $g['sku'], 'name' => $g['name'], 'whip' => $g['whip'], 'whips' => $r['whips'], 'whip_m' => round($whipM, 2),
                 'net_m' => round(array_sum(array_column($g['pieces'], 'len')) / 1000, 2),

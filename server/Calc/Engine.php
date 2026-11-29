@@ -243,7 +243,7 @@ final class Engine
             'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers']],
             'description' => $this->describe($c, $W, $H),
             // Цвета ламинации (для задания на ламинацию)
-            'lamination' => array_map(fn($col) => (float)$col['price_per_m'] > 0 ? ['id' => (int)$col['id'], 'name' => $col['name'], 'code' => $col['code'] ?? '', 'hex' => $col['hex'], 'price_per_m' => (float)$col['price_per_m']] : null, $this->colors),
+            'lamination' => array_map(fn($col) => (float)$col['price_per_m'] > 0 ? ['id' => (int)$col['id'], 'name' => $col['name'], 'code' => $col['code'] ?? '', 'hex' => $col['hex'], 'price_per_m' => (float)$col['price_per_m'], 'lam_pct' => (float)($col['lam_pct'] ?? 0)] : null, $this->colors),
             'warnings' => array_values(array_unique(array_merge(
                 $this->noPrice ? ['Не проставлены цены (' . count($this->noPrice) . ' поз.) — посчитаны как 0 ₸: ' . implode('; ', $this->noPrice) . '. Укажите цену в «Материалы и цены»'] : [],
                 array_values($this->catalog->notices), $this->warnings))),
@@ -1748,8 +1748,8 @@ final class Engine
             str_starts_with($key, 'glass_') => ['type' => 'glass', 'id' => (int)substr($key, 6)],
             str_starts_with($key, 'dhw_') => ['type' => 'hardware', 'id' => (int)($this->doorHw['id'] ?? 0)],
             str_starts_with($key, 'hw_') => ['type' => 'hardware', 'id' => (int)$this->hw['id']],
-            $key === 'lam_out' => ['type' => 'color', 'id' => (int)$this->colors['out']['id']],
-            $key === 'lam_in' => ['type' => 'color', 'id' => (int)$this->colors['in']['id']],
+            str_starts_with($key, 'lam_out') => ['type' => 'color', 'id' => (int)$this->colors['out']['id']],
+            str_starts_with($key, 'lam_in') => ['type' => 'color', 'id' => (int)$this->colors['in']['id']],
             default => ['type' => 'labor', 'id' => 0],
         };
     }
@@ -1762,36 +1762,41 @@ final class Engine
     {
         $waste = 1 + (float)($this->set['lam_waste_pct'] ?? 5) / 100;
         $min = (float)($this->set['lam_min_item'] ?? 0);
-        $bead = ($this->set['lam_bead'] ?? '1') !== '0';
-        // Ламинация на стороне: подрядчик ламинирует целые хлысты — считаем по хлыстам раскроя цветных отрезков
-        if ((string)($this->set['lam_outsource'] ?? '0') === '1') {
-            foreach (['out' => 'снаружи', 'in' => 'внутри'] as $side => $label) {
-                $col = $this->colors[$side];
-                $price = (float)($this->set['lam_out_price_m'] ?? 0) ?: (float)$col['price_per_m'];
-                if ((float)$col['price_per_m'] <= 0 || $price <= 0) continue;
-                $whipM = 0.0;
-                $netM = 0.0;
-                $bars = 0;
-                foreach (self::lamPieces($this->cuts, $side) as $e) {
-                    $r = CutOptimizer::plan($e['pieces'], $e['whip'], (float)$this->set['saw_kerf'], (float)$this->set['bar_trim']);
-                    $bars += $r['whips'];
-                    $whipM += $r['whips'] * $e['whip'] / 1000;
-                    $netM += array_sum(array_column($e['pieces'], 'len')) / 1000;
-                }
-                if ($whipM <= 0) continue;
-                $this->line("lam_$side", 'Ламинация', $col['code'] ?? '', "Ламинация на стороне $label: {$col['name']} — хлыстов $bars", 'м', $price, $whipM, $netM, 50);
-            }
-            return;
-        }
+        $outsource = (string)($this->set['lam_outsource'] ?? '0') === '1';
+        $roleName = ['frame' => 'рама', 'sash' => 'створка', 'mullion' => 'импост', 'bead' => 'штапик', 'threshold' => 'порог'];
         foreach (['out' => 'снаружи', 'in' => 'внутри'] as $side => $label) {
             $col = $this->colors[$side];
-            $m = $this->laminatedM + ($side === 'in' && $bead ? $this->beadM : 0) + ($side === 'out' ? $this->lamOutOnlyM : 0);
-            $price = (float)$col['price_per_m'];
-            if ($price <= 0 || $m <= 0) continue;
-            if ($min > 0 && $price * $m * $waste < $min) {
+            if ((float)$col['price_per_m'] <= 0) continue; // белый / в массе без плёнки — не ламинируется
+            $k = 1 + (float)($col['lam_pct'] ?? 0) / 100;
+            // Цена за метр одной стороны — у каждого профиля своя (ширина плёнки); не задана — цена плёнки / подрядчика
+            $fallback = $outsource ? ((float)($this->set['lam_out_price_m'] ?? 0) ?: (float)$col['price_per_m']) : (float)$col['price_per_m'];
+            $rows = [];
+            $sum = 0.0;
+            foreach (self::lamPieces($this->cuts, $side) as $e) {
+                $a = $e['article'];
+                $net = array_sum(array_column($e['pieces'], 'len')) / 1000;
+                if ($net <= 0) continue;
+                $price = (float)($a['lam_price'] ?? 0) > 0 ? round((float)$a['lam_price'] * $k, 2) : $fallback;
+                if ($outsource) {
+                    // Подрядчик ламинирует целые хлысты — по хлыстам раскроя цветных отрезков этого профиля
+                    $r = CutOptimizer::plan($e['pieces'], $e['whip'], (float)$this->set['saw_kerf'], (float)$this->set['bar_trim']);
+                    $qty = $r['whips'] * $e['whip'] / 1000;
+                    $tail = ' — хлыстов ' . $r['whips'];
+                } else {
+                    $qty = $net * $waste;
+                    $tail = '';
+                }
+                $what = $roleName[$a['role'] ?? ''] ?? mb_strtolower((string)$a['name']);
+                $rows[] = [(int)$a['id'], $a['sku'] ?? '', "Ламинация $label: {$col['name']} — $what " . ($a['sku'] ?? '') . $tail, $price, $qty, $net];
+                $sum += $price * $qty;
+            }
+            if (!$rows) continue;
+            if (!$outsource && $min > 0 && $sum < $min) {
                 $this->line("lam_$side", 'Ламинация', $col['code'] ?? '', "Ламинация $label: {$col['name']} (минимальная стоимость)", 'компл', $min, 1, 1, 50);
-            } else {
-                $this->line("lam_$side", 'Ламинация', $col['code'] ?? '', "Ламинация $label: {$col['name']}", 'м', $price, $m * $waste, $m, 50);
+                continue;
+            }
+            foreach ($rows as [$id, $sku, $name, $price, $qty, $net]) {
+                $this->line("lam_{$side}_$id", 'Ламинация', $col['code'] ?? '', $name, 'м', $price, $qty, $net, 50);
             }
         }
     }

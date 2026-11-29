@@ -194,6 +194,11 @@ export default {
         <h3 class="card__title" style="margin-top: 6px">Цвета профиля</h3>
         <p class="muted small">Цена — ламинация одной стороны за погонный метр. «Текстура под дерево» рисуется на чертеже. Основа — цвет профиля в массе (для заметок производства).</p>
         <editable-table table="colors" :cols="colorCols"/>
+        <!-- Ламинация по позициям: у каждого профиля своя цена (разная ширина плёнки) -->
+        <h3 class="card__title" style="margin-top: 14px">Ламинация по профилям — цена одной стороны за метр</h3>
+        <p class="muted small">Рама, створка, импост, штапик, порог и каждый добор — отдельно (у них разная ширина). Ламинация изделия = Σ по профилям: метры × цена профиля × (1 + надбавка плёнки %).
+          Пусто — цена плёнки из таблицы цветов. Начальные цены — 15 ₸ за мм видимой ширины (рама 63 мм → 950 ₸).</p>
+        <editable-table table="articles" edit-only :cols="lamCols" :filter="lamFilter" group-by="system_id" :group-labels="lamGroupLabels" collapsible :row-sort="lamSort" @changed="loadLookups('articles')"/>
       </template>
       <template v-else-if="table === 'acc_colors'">
         <p class="muted small">Цвета ручек, накладок на петли, уплотнителя, подоконника и отлива. Один цвет в каждой группе — базовый (без доплаты).
@@ -585,6 +590,7 @@ export default {
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 },
       { f: 'name', label: 'Наименование', type: 'text', w: 260 },
       { f: 'addon_size', label: 'Добавка к габариту, мм', type: 'int', w: 100 },
+      { f: 'lam_price', label: 'Ламинация ₸/м', type: 'num', w: 90, placeholder: 'как плёнка', hint: 'Ламинация одной стороны за метр этого добора (по его ширине). Пусто — цена плёнки' },
       { f: 'conn_kind', label: 'Вид', type: 'select', w: 170, empty: '— добор —',
         options: [{ v: 'strip', t: 'Соединительный профиль' }, { v: 'h', t: 'H-профиль' }, { v: 'plate', t: 'Накладная планка' },
           { v: 'pipe', t: 'Труба' }, { v: 'bay', t: 'Эркер' }, { v: 'corner', t: 'Угол' }, { v: 'adapter', t: 'Адаптер' },
@@ -791,12 +797,25 @@ export default {
       { f: 'price_hinge', label: 'Петля', type: 'num' }, { f: 'price_closer', label: 'Доводчик', type: 'num' },
       { f: 'hinge_4_from', label: '4 петли от, мм', type: 'int' }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
+    // ----- Ламинация по профилям -----
+    const LAM_ROLES = { frame: 'Рама', sash: 'Створка', mullion: 'Импост', bead: 'Штапик', threshold: 'Порог', addon: 'Добор / пилястра' };
+    const lamFilter = (a) => LAM_ROLES[a.role] && !['adapter', 'pilaster_metal'].includes(a.conn_kind);
+    const lamSort = (a, b) => Object.keys(LAM_ROLES).indexOf(a.role) - Object.keys(LAM_ROLES).indexOf(b.role) || String(a.sku).localeCompare(String(b.sku), 'ru');
+    const lamGroupLabels = computed(() => ({ ...Object.fromEntries(lookups.systems.map((s) => [s.id, s.name])), null: 'Общие (доборы, соединители, пилястры)', '': 'Общие (доборы, соединители, пилястры)' }));
+    const lamCols = [
+      { f: 'role', label: 'Позиция', type: 'label', w: 110, get: (a) => LAM_ROLES[a.role] },
+      { f: '_role', label: 'Позиция', type: 'render', w: 120, render: (a) => LAM_ROLES[a.role] || a.role },
+      { f: 'sku', label: 'Артикул', type: 'label', w: 100 }, { f: 'name', label: 'Профиль', type: 'label', w: 260 },
+      { f: '_w', label: 'Ширина, мм', type: 'render', w: 75, render: (a) => { const sy = lookups.systems.find((x) => x.id === a.system_id); const w = { frame: sy?.frame_h, sash: sy?.sash_h, mullion: sy?.mullion_h, threshold: sy?.threshold_h }[a.role] ?? (+a.addon_size || null); return w ? String(w) : '<span class="muted">—</span>'; } },
+      { f: 'lam_price', label: 'Ламинация, ₸/м (сторона)', type: 'num', w: 120, placeholder: 'как плёнка' },
+    ].filter((c) => c.f !== 'role');
     const colorCols = [
       { f: 'name', label: 'Название', type: 'text', w: 180 }, { f: 'code', label: 'Код / RAL', type: 'text', w: 110 },
       { f: 'hex', label: 'Цвет', type: 'color', w: 60 },
       { f: 'texture', label: 'Текстура', type: 'select', options: [{ v: 'plain', t: 'Гладкая' }, { v: 'wood', t: 'Под дерево' }], w: 120 },
       { f: 'base', label: 'Основа', type: 'select', options: [{ v: 'white', t: 'Белая' }, { v: 'brown', t: 'Коричневая' }, { v: 'caramel', t: 'Карамельная' }], w: 120 },
-      { f: 'price_per_m', label: 'Плёнка: цена за п.м. (сторона)', type: 'num', w: 110 },
+      { f: 'price_per_m', label: 'Плёнка: цена за п.м. (сторона)', type: 'num', w: 110, hint: 'Цена ламинации одной стороны за метр для профилей без своей цены. 0 — цвет без плёнки (белый, в массе)' },
+      { f: 'lam_pct', label: 'Надбавка плёнки, %', type: 'num', w: 90, hint: 'Насколько эта плёнка дороже: цена ламинации профиля × (1 + %). Антрацит, металлик — обычно 10–30 %' },
       { f: 'mass', label: 'В массе', type: 'bool', hint: 'Профиль, окрашенный в массе (не плёнка): коричневый, антрацит, чёрный — выбирается в конструкторе как «Профиль»' },
       { f: 'mass_pct', label: 'Доплата за массу, %', type: 'num', w: 90, hint: 'На сколько % дороже профиль (рама, створка, импост, штапик, доборы), окрашенный в массе' },
       { f: 'active', label: 'Вкл', type: 'bool' },
@@ -871,6 +890,7 @@ export default {
       ROLE_SHORT, linkFit, unlinkFit, stiffness, sysCheck, runCheck, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
       catRows, catCols, catLabel, money,
       MATCH_ROLES, shapeName, reinfSvg, addonSys, addonItems, addonFilter, addonSysId, addonFitDefaults,
+      lamCols, lamFilter, lamSort, lamGroupLabels,
       mosqSysCols, mosqMeshCols, mosqArtCols, hwOptCols, glassOptCols,
       articleCols, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw };

@@ -22,7 +22,7 @@ final class AdminController
             'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f',
         ],
         'articles' => [
-            'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'waste_pct' => 'f',
+            'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
             'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'currency' => 's', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'pack_qty' => 'fn',
             'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b',
             'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'fit_brand' => 'so', 'count_mode' => 's', 'ext_code' => 'so', 'fit_depth' => 'in', 'reinf_cat_id' => 'in',
@@ -56,7 +56,7 @@ final class AdminController
             'price_lock' => 'f', 'price_cylinder' => 'f', 'price_hinge' => 'f', 'price_closer' => 'f', 'hinge_4_from' => 'i',
             'mid_lock_from' => 'i', 'mid_lock_step' => 'i', 'max_sash_kg' => 'i', 'falz_deduct' => 'i', 'active' => 'b',
         ],
-        'colors' => ['name' => 's', 'code' => 'so', 'hex' => 'hex', 'texture' => 's', 'base' => 's', 'price_per_m' => 'f', 'mass' => 'b', 'mass_pct' => 'f', 'active' => 'b'],
+        'colors' => ['name' => 's', 'code' => 'so', 'hex' => 'hex', 'texture' => 's', 'base' => 's', 'price_per_m' => 'f', 'lam_pct' => 'f', 'mass' => 'b', 'mass_pct' => 'f', 'active' => 'b'],
         'sash_limits' => [
             'system_id' => 'in', 'sash_type' => 's', 'min_w' => 'i', 'max_w' => 'i', 'min_h' => 'i', 'max_h' => 'i', 'max_ratio' => 'f', 'active' => 'b',
         ],

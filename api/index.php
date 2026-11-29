@@ -75,6 +75,7 @@ $router->add('GET', '/orders/{id}/kp', CrmController::kp(...));
 // Состав фурнитуры: шаблон Excel для поставщика и загрузка
 $router->add('GET', '/hardware/{id}/template', HardwareController::template(...));
 $router->add('POST', '/hardware/{id}/import', HardwareController::import(...));
+$router->add('POST', '/hardware/{id}/preview', HardwareController::preview(...));
 
 // Документы заказа: договор, счёт на оплату
 $router->add('GET', '/orders/{id}/documents', DocumentController::index(...));

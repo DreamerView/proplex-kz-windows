@@ -24,6 +24,7 @@ final class HardwareController
         'price' => 'Цена за ед., ₸', 'w_from' => 'Ширина по фальцу от, мм', 'w_to' => 'Ширина до, мм', 'h_from' => 'Высота по фальцу от, мм',
         'h_to' => 'Высота до, мм', 'screws' => 'Саморезов на 1 деталь', 'locks' => 'Запорных цапф на 1 деталь', 'lock_side' => 'Где стоят цапфы', 'note' => 'Примечание',
         'part_len' => 'Длина детали L, мм', 'part_len2' => 'Плечо 2 (угол), мм', 'part_from' => 'Отступ от угла, мм', 'cam_pos' => 'Цапфы на детали, мм', 'per' => 'Считать', 'strike_own' => 'Своя ответная планка', 'active' => 'Вкл',
+        'slot' => 'Узел', 'kg_from' => 'Масса створки от, кг', 'kg_to' => 'Масса до, кг', 'opt' => 'Опция (код, !код — без неё)',
     ];
 
     private static function hw(int $id): array
@@ -62,7 +63,8 @@ final class HardwareController
                 $num($it['w_from']), $num($it['w_to']), $num($it['h_from']), $num($it['h_to']), (int)$it['screws'], (int)$it['locks'],
                 self::SIDE[$it['lock_side']] ?? $it['lock_side'], (string)($it['note'] ?? ''),
                 $num($it['part_len'] ?? null), $num($it['part_len2'] ?? null), $num($it['part_from'] ?? null), (string)($it['cam_pos'] ?? ''),
-                self::PER[$it['per'] ?? 'item'] ?? 'шт', !empty($it['strike_own']) ? 'да' : '', ($it['active'] ?? 1) ? 'да' : 'нет'];
+                self::PER[$it['per'] ?? 'item'] ?? 'шт', !empty($it['strike_own']) ? 'да' : '', ($it['active'] ?? 1) ? 'да' : 'нет',
+                \App\Calc\HwKit::SLOTS[$it['slot'] ?? ''] ?? (string)($it['slot'] ?? ''), $num($it['kg_from'] ?? null), $num($it['kg_to'] ?? null), (string)($it['opt'] ?? '')];
         }
         $help = [
             ['Как заполнять состав фурнитуры'], [''],
@@ -82,13 +84,32 @@ final class HardwareController
             ['Считать', 'шт — количество как указано; на цапфу — количество × число цапф комплекта (ответные планки)', implode(', ', self::PER)],
             ['Своя ответная планка', 'да — цапфы детали не считаются в «на цапфу»', 'да или пусто'],
             ['Вкл', 'нет — деталь в составе, но не используется (вариант на замену)', 'да или нет; пусто — да'],
+            ['Узел', 'Привод, ножницы, угол, петли… — по нему подбирается замена детали в створке', implode(', ', \App\Calc\HwKit::SLOTS)],
+            ['Масса створки от–до', 'Деталь только для створок такой массы, кг; пусто — любая', 'например 101 и пусто'],
+            ['Опция', 'Код опции створки: деталь только с ней; !код — только без неё; пусто — всегда', 'например strong_hinge или !strong_hinge'],
             [''],
             ['Пример: ножницы для створок шириной 401–800 мм — одна строка, для 801–1200 мм — другая строка с другим артикулом.'],
         ];
         Xlsx::download('sostav-furnitury-' . preg_replace('/[^\w-]+/u', '-', mb_strtolower($hw['name'])) . '.xlsx', [
-            ['name' => 'Состав', 'cols' => [20, 14, 38, 7, 10, 12, 12, 11, 12, 11, 12, 12, 16, 30, 12, 12, 12, 18, 12, 12, 8], 'rows' => $rows, 'styles' => [0 => 'title', 2 => 'head'], 'freeze' => 3],
+            ['name' => 'Состав', 'cols' => [20, 14, 38, 7, 10, 12, 12, 11, 12, 11, 12, 12, 16, 30, 12, 12, 12, 18, 12, 12, 8, 18, 10, 10, 16], 'rows' => $rows, 'styles' => [0 => 'title', 2 => 'head'], 'freeze' => 3],
             ['name' => 'Как заполнять', 'cols' => [28, 62, 44], 'rows' => $help, 'styles' => [0 => 'title', 2 => 'head']],
         ]);
+    }
+
+    /** Примерка состава: какие детали подберутся на створку заданного типа, размера по фальцу, массы и опций. */
+    public static function preview(Request $r, array $p): array
+    {
+        $hw = self::hw((int)$p['id']);
+        $in = $r->json();
+        $kind = in_array($in['opening'] ?? '', ['tilt_turn', 'turn', 'tilt'], true) ? $in['opening'] : 'tilt_turn';
+        $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('hw_items') . ' WHERE hardware_id = ? ORDER BY sort, id');
+        $s->execute([$hw['id']]);
+        $res = \App\Calc\HwKit::match($s->fetchAll(), $kind, (float)($in['w'] ?? 0), (float)($in['h'] ?? 0), (float)($in['kg'] ?? 0),
+            array_values(array_filter(array_map('strval', (array)($in['codes'] ?? [])))));
+        return ['data' => [
+            'items' => array_map(fn($x) => ['id' => (int)$x['item']['id'], 'sku' => (string)$x['item']['sku'], 'name' => $x['item']['name'], 'qty' => $x['qty'], 'slot' => $x['item']['slot'] ?? ''], $res['items']),
+            'cams' => $res['cams'],
+        ]];
     }
 
     /** Загрузка заполненного файла (.xlsx или .csv) — заменяет состав этой фурнитуры. */
@@ -153,6 +174,8 @@ final class HardwareController
                 'per' => array_search(mb_strtolower($get('per')), array_map('mb_strtolower', self::PER), true) ?: (isset(self::PER[$get('per')]) ? $get('per') : 'item'),
                 'strike_own' => in_array(mb_strtolower($get('strike_own')), ['да', '1', 'yes', '+'], true) ? 1 : 0,
                 'active' => in_array(mb_strtolower($get('active')), ['нет', '0', 'no', '-'], true) ? 0 : 1,
+                'slot' => ($sl = array_search($get('slot'), \App\Calc\HwKit::SLOTS, true)) !== false ? $sl : (isset(\App\Calc\HwKit::SLOTS[$get('slot')]) ? $get('slot') : null),
+                'kg_from' => $dim('kg_from'), 'kg_to' => $dim('kg_to'), 'opt' => mb_substr($get('opt'), 0, 30) ?: null,
             ];
         }
         if ($errors) throw new HttpException('В файле есть ошибки — исправьте и загрузите снова', 422, ['rows' => implode("\n", array_slice($errors, 0, 20))]);
@@ -162,12 +185,12 @@ final class HardwareController
         $pdo->beginTransaction();
         try {
             $pdo->prepare('DELETE FROM ' . Database::table('hw_items') . ' WHERE hardware_id = ?')->execute([$hw['id']]);
-            $ins = $pdo->prepare('INSERT INTO ' . Database::table('hw_items') . ' (hardware_id, opening, sku, name, unit, qty, price, w_from, w_to, h_from, h_to, screws, locks, lock_side, note, sort, part_len, part_len2, part_from, cam_pos, per, strike_own, active)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $ins = $pdo->prepare('INSERT INTO ' . Database::table('hw_items') . ' (hardware_id, opening, sku, name, unit, qty, price, w_from, w_to, h_from, h_to, screws, locks, lock_side, note, sort, part_len, part_len2, part_from, cam_pos, per, strike_own, active, slot, kg_from, kg_to, opt)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             foreach ($items as $i => $it) {
                 $ins->execute([$hw['id'], $it['opening'], $it['sku'], $it['name'], $it['unit'], $it['qty'], $it['price'], $it['w_from'], $it['w_to'],
                     $it['h_from'], $it['h_to'], $it['screws'], $it['locks'], $it['lock_side'], $it['note'], ($i + 1) * 10,
-                    $it['part_len'], $it['part_len2'], $it['part_from'], $it['cam_pos'], $it['per'], $it['strike_own'], $it['active']]);
+                    $it['part_len'], $it['part_len2'], $it['part_from'], $it['cam_pos'], $it['per'], $it['strike_own'], $it['active'], $it['slot'], $it['kg_from'], $it['kg_to'], $it['opt']]);
             }
             $pdo->commit();
         } catch (\Throwable $e) {

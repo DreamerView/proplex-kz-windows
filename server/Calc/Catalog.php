@@ -128,7 +128,7 @@ final class Catalog
     public function hwItems(int $hardwareId): array
     {
         return $this->cache["hw_items#$hardwareId"] ??= (function () use ($hardwareId) {
-            $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('hw_items') . ' WHERE hardware_id = ? AND active = 1 ORDER BY sort, id');
+            $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('hw_items') . ' WHERE hardware_id = ? ORDER BY sort, id');
             $s->execute([$hardwareId]);
             return $s->fetchAll();
         })();

@@ -19,6 +19,8 @@ export default {
     groups: { type: Array, default: () => [] },
     /** Группы свёрнуты по умолчанию — разворачиваются щелчком по заголовку. */
     collapsible: { type: Boolean, default: false },
+    /** Подписи групп: значение поля → название. */
+    groupLabels: { type: Object, default: () => ({}) },
     /** Порядок строк внутри группы. */
     rowSort: { type: Function, default: null },
   },
@@ -48,7 +50,7 @@ export default {
               <td :colspan="shownCols.length + (readonly ? 0 : 1)">
                 <div class="group-row__in" :class="{ 'is-click': collapsible }" @click="collapsible && toggleGrp(grp.name)">
                   <span v-if="collapsible" class="group-row__arr">{{ isShut(grp.name) ? '▸' : '▾' }}</span>
-                  <b>{{ grp.name }}</b>
+                  <b>{{ groupLabels[grp.name] || grp.name }}</b>
                   <span class="muted small">{{ grp.rows.length }} шт · включено {{ grp.rows.filter((r) => r.active != 0).length }}</span>
                   <span v-if="collapsible && grp.subs" class="group-row__subs">{{ grp.subs }}</span>
                   <span class="group-row__tools" v-if="!readonly" @click.stop>

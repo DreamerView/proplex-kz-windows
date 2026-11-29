@@ -339,6 +339,39 @@ export default {
               </div>
             </div>
 
+            <!-- Детали фурнитуры этой створки: заменить, убрать, добавить -->
+            <div class="cm__sec" v-if="selCell && selCell.hw_kit && multi.length <= 1">
+              <span class="cm__label">Детали фурнитуры этой створки
+                <small class="muted">· фальц {{ selCell.hw_kit.w }}×{{ selCell.hw_kit.h }} мм · ≈ {{ selCell.hw_kit.kg }} кг</small></span>
+              <table class="kit-table">
+                <tbody>
+                  <tr v-for="(it, k) in selCell.hw_kit.items" :key="k" :class="{ 'is-edited': it.edited }">
+                    <td class="kit-slot">{{ SLOT_NAMES[it.slot] || '' }}</td>
+                    <td>
+                      <select v-if="it.alts.length && it.edited !== 'add'" :value="it.id" @change="kitSwap(it, +$event.target.value)" :title="it.name">
+                        <option :value="it.id">{{ it.sku }} — {{ it.name }}</option>
+                        <option v-for="a in it.alts" :key="a.id" :value="a.id">{{ a.sku }} — {{ a.name }}{{ a.active ? '' : ' (вариант)' }}</option>
+                      </select>
+                      <span v-else :title="it.name"><b>{{ it.sku }}</b> {{ it.name }}</span>
+                    </td>
+                    <td class="kit-qty">{{ +it.qty }} {{ it.unit }}</td>
+                    <td class="kit-tag"><small v-if="it.edited === 'swap'">заменено</small><small v-else-if="it.edited === 'add'">добавлено</small></td>
+                    <td><button type="button" class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать из этой створки" @click="kitRemove(it)">✕</button></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="kit-foot">
+                <select @change="kitAdd(+$event.target.value); $event.target.value = ''">
+                  <option value="">+ добавить деталь из состава…</option>
+                  <optgroup v-for="g in kitAddGroups" :key="g.slot" :label="g.label">
+                    <option v-for="x in g.list" :key="x.id" :value="x.id">{{ x.sku }} — {{ x.name }}</option>
+                  </optgroup>
+                </select>
+                <button v-if="selNode.hw_edit" type="button" class="btn btn--ghost btn--xs" @click="delete selNode.hw_edit" title="Вернуть детали по составу фурнитуры">↺ как в составе</button>
+              </div>
+              <small v-if="kitRemovedNames.length" class="muted">Убрано: {{ kitRemovedNames.join(', ') }}</small>
+            </div>
+
             <!-- Опции стекла: закалка, плёнки, аргон… -->
             <div class="cm__sec" v-if="catalog.glass_options?.length">
               <span class="cm__label">Стекло: закалка и другое</span>
@@ -1399,6 +1432,60 @@ export default {
       if (selInner.value) onMoveInner({ path: selInner.value.cell.path, i: selInner.value.k, delta });
       else if (selMullion.value) moveMullion(selMullion.value.m.path, selMullion.value.m.i, delta);
     }
+    // ----- Детали фурнитуры створки (node.hw_edit: swap / remove / add) -----
+    const SLOT_NAMES = { drive: 'Привод', corner: 'Угол', scissors: 'Ножницы', mid_lock: 'Промеж.', v_lock: 'Верт. замок', microlift: 'Микролифт',
+      hinge_top: 'Петли верх', hinge_bottom: 'Петли низ', hinge_mid: 'Ср. петля', cover: 'Декоры', striker: 'Ответные', handle: 'Ручка', extra: 'Доп.' };
+    const hwItemsAll = ref({});   // hardware_id → все детали состава (для «добавить»)
+    async function loadHwItems(id) {
+      if (!id || hwItemsAll.value[id]) return;
+      const rows = (await api.adminList('hw_items?hardware_id=' + id)).data.filter((x) => +x.hardware_id === +id);
+      hwItemsAll.value = { ...hwItemsAll.value, [id]: rows };
+    }
+    watch(() => selCell.value?.hw_kit?.hardware_id, (id) => loadHwItems(id));
+    const kitEdit = () => (selNode.value.hw_edit ??= { swap: {}, remove: [], add: [] });
+    function kitSwap(it, toId) {
+      const e = kitEdit();
+      e.swap ??= {};
+      const orig = it.edited === 'swap' ? it.from : it.id;
+      if (toId === orig) delete e.swap[orig]; else e.swap[orig] = toId;
+      selNode.value.hw_edit = { ...e };
+    }
+    function kitRemove(it) {
+      const e = kitEdit();
+      if (it.edited === 'add') {
+        const k = (e.add || []).findIndex((a) => +a.id === +it.id);
+        if (k >= 0) e.add.splice(k, 1);
+      } else {
+        const orig = it.edited === 'swap' ? it.from : it.id;
+        e.remove = [...new Set([...(e.remove || []), orig])];
+        if (e.swap) delete e.swap[orig];
+      }
+      selNode.value.hw_edit = { ...e };
+    }
+    function kitAdd(id) {
+      if (!id) return;
+      const e = kitEdit();
+      // убранную деталь — просто вернуть
+      if ((e.remove || []).includes(id)) e.remove = e.remove.filter((x) => x !== id);
+      else e.add = [...(e.add || []), { id, qty: +(hwItemsAll.value[selCell.value.hw_kit.hardware_id] || []).find((x) => +x.id === id)?.qty || 1 }];
+      selNode.value.hw_edit = { ...e };
+    }
+    const kitAddGroups = computed(() => {
+      const kit = selCell.value?.hw_kit;
+      const rows = kit ? hwItemsAll.value[kit.hardware_id] || [] : [];
+      const out = new Map();
+      for (const x of rows) {
+        const slot = x.slot || 'extra';
+        if (!out.has(slot)) out.set(slot, { slot, label: SLOT_NAMES[slot] || slot, list: [] });
+        out.get(slot).list.push(x);
+      }
+      return [...out.values()];
+    });
+    const kitRemovedNames = computed(() => {
+      const kit = selCell.value?.hw_kit;
+      const rows = kit ? hwItemsAll.value[kit.hardware_id] || [] : [];
+      return (kit?.removed || []).map((id) => rows.find((x) => +x.id === id)?.sku).filter(Boolean);
+    });
     function setMullionPart(v) {
       const sm = selMullion.value;
       if (sm) moveMullion(sm.m.path, sm.m.i, Math.round(+v) - sm.s1);
@@ -1929,7 +2016,7 @@ export default {
 
     return {
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, ctxBox, selPart, SIDE_NAMES, plainAddons, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

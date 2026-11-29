@@ -355,6 +355,37 @@ final class Engine
      * В группе «одно из» всегда ровно одна опция. Цена: за створку, за каждый прижим или за каждую петлю.
      * Возвращает коды (для рисунка: скрытые петли, ручка с ключом, двусторонняя…).
      */
+    /** Коды выбранных опций створки (без строк спецификации) — для условий состава фурнитуры. */
+    private function optionCodes(array $node, string $kind): array
+    {
+        return array_values(array_unique(array_filter(array_map(fn($o) => (string)$o['code'], $this->pickOptions($node, $kind)))));
+    }
+
+    /** Выбранные опции створки: «одно» — выбранное или по умолчанию, «несколько» — отмеченные (или по умолчанию). */
+    private function pickOptions(array $node, string $kind): array
+    {
+        $all = $this->catalog->hwOptions();
+        if (!$all) return [];
+        $fits = function ($o) use ($kind) {
+            $ap = array_map('trim', explode(',', (string)$o['applies']));
+            return in_array($kind, $ap, true) || (in_array('window', $ap, true) && $kind !== 'door') || (in_array('door', $ap, true) && $kind === 'door');
+        };
+        $avail = array_values(array_filter($all, $fits));
+        $chosen = array_map('intval', (array)($node['hw_opts'] ?? $this->c['hw_opts'] ?? []));
+        $picked = [];
+        $groups = [];
+        foreach ($avail as $o) $groups[$o['grp']][] = $o;
+        foreach ($groups as $list) {
+            $sel = array_values(array_filter($list, fn($o) => in_array((int)$o['id'], $chosen, true)));
+            if ($list[0]['choice'] === 'one') {
+                $picked[] = $sel[0] ?? (array_values(array_filter($list, fn($o) => (int)$o['is_default']))[0] ?? $list[0]);
+            } else {
+                $picked = array_merge($picked, isset($node['hw_opts']) || isset($this->c['hw_opts']) ? $sel : array_filter($list, fn($o) => (int)$o['is_default']));
+            }
+        }
+        return $picked;
+    }
+
     private function sashOptions(array $node, string $kind, array $sash, int $n): array
     {
         $all = $this->catalog->hwOptions();
@@ -653,13 +684,15 @@ final class Engine
                 $own = $this->catalog->hardware((int)$node['hardware_id']);
                 if ($own['kind'] !== 'door') $this->hw = $own;
             }
-            $kind === 'door' ? $this->doorHardware($sash, $n) : $this->hardware($kind, $sash, $n);
+            $this->hwKit = null;
+            $kind === 'door' ? $this->doorHardware($sash, $n) : $this->hardware($kind, $sash, $n, $node, $glassId);
             $this->hw = $hwKeep;
             if (!empty($node['balcony'])) {
                 $this->count['balcony_door']++;
             }
             $cell['sash'] = $sash + ['n' => $n] + $this->sashFittings($type, $sash);
             $cell['hw_codes'] = $this->sashOptions($node, $kind, $cell['sash'], $n);
+            if ($this->hwKit) $cell['hw_kit'] = $this->hwKit;
             // Цвет ручки створки: свой (node.acc_handle) или изделия
             if (!empty($node['acc_handle'])) {
                 $hc = $this->catalog->accColor('handle', (int)$node['acc_handle']);
@@ -828,7 +861,10 @@ final class Engine
         if ($kg > $maxKg) $this->warnings[] = "Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)';
     }
 
-    private function hardware(string $kind, array $sash, int $n): void
+    /** Детали фурнитуры текущей створки (для правки в окне ячейки). */
+    private ?array $hwKit = null;
+
+    private function hardware(string $kind, array $sash, int $n, array $node = [], int $glassId = 0): void
     {
         $hw = $this->hw;
         if ($hw['kind'] === 'door') {
@@ -848,26 +884,22 @@ final class Engine
             // Размер по фальцу = размер створки − вычет фурнитуры (если задан)
             $fd = (float)($hw['falz_deduct'] ?? 0);
             $w = (float)$sash['w'] - $fd; $h = (float)$sash['h'] - $fd;
-            $in = fn($v, $a, $b) => ($a === null || $a === '' || $v >= (float)$a) && ($b === null || $b === '' || (float)$b == 0 || $v <= (float)$b);
+            // Масса створки (оценка до расчёта заполнения): стекло по площади внутри створки + профиль
+            $g = $glassId ? ($this->catalog->glassById()[$glassId] ?? null) : null;
+            $sh = (float)$this->sys['sash_h'];
+            $kg = ($g ? (float)$g['weight_m2'] * max(0, $sash['w'] - 2 * $sh) * max(0, $sash['h'] - 2 * $sh) / 1e6 : 0)
+                + (float)($this->set['profile_kg_m'] ?? 1.2) * 2 * ($sash['w'] + $sash['h']) / 1000;
+            $codes = $this->optionCodes($node, $kind);
+            $res = HwKit::match($items, $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []));
             $plan = [];
-            $matched = [];
-            foreach ($items as $it) {
-                if ($it['opening'] !== 'any' && $it['opening'] !== $kind) continue;
-                if (!$in($w, $it['w_from'], $it['w_to']) || !$in($h, $it['h_from'], $it['h_to'])) continue;
-                $matched[] = $it;
-            }
-            // Цапфы комплекта: всего и те, что ответными планками «на каждую цапфу» (без деталей со своей планкой)
-            $cams = 0; $camsStrike = 0;
-            foreach ($matched as $it) {
-                if (($it['per'] ?? 'item') === 'lock') continue;
-                $n = (int)$it['locks'] * (int)ceil((float)$it['qty']);
-                $cams += $n;
-                if (empty($it['strike_own'])) $camsStrike += $n;
-            }
+            $cams = $res['cams'];
             $used = 0;
-            foreach ($matched as $it) {
-                $q = ($it['per'] ?? 'item') === 'lock' ? (float)$it['qty'] * $camsStrike : (float)$it['qty'];
-                if ($q <= 0) continue;
+            $kit = [];
+            foreach ($res['items'] as $row) {
+                $it = $row['item'];
+                $q = $row['qty'];
+                $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'], 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
+                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind)];
                 $this->line('hwi_' . $it['id'], 'Фурнитура', (string)$it['sku'], $it['name'] . " ({$hw['name']})", $it['unit'], (float)$it['price'], $q, $q, 40);
                 $this->count['hw_screw'] += (int)$it['screws'] * $q;
                 if (($it['per'] ?? 'item') !== 'lock' && (int)$it['locks'] > 0) {
@@ -882,6 +914,8 @@ final class Engine
             if ($used) {
                 $this->lockPlan = $plan ?: null;
                 $this->count['lock_point'] += $cams;
+                $this->hwKit = ['hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit,
+                    'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? []))];
                 return;
             }
             $this->warnings[] = "Створка $n: в составе фурнитуры {$hw['name']} нет деталей для «{$label}» размером " . round($w) . '×' . round($h) . ' — посчитано по цене комплекта';

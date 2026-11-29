@@ -1431,3 +1431,24 @@ a.rule-tag:hover { background: var(--c-primary); color: #fff; }
 .client-empty { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; font: inherit; font-size: 13px; text-align: left; border: 1px dashed #b9c4d0; border-radius: 8px; background: var(--c-surface-2); color: var(--c-muted); cursor: pointer; }
 .client-empty:hover { border-color: var(--c-primary); color: var(--c-primary); background: #f3f8ff; }
 .client-empty--sm { padding: 4px 8px; font-size: 12px; flex: 1; }
+
+/* ---------- Детали фурнитуры створки ---------- */
+.kit-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.kit-table td { padding: 2px 4px; border-bottom: 1px solid var(--c-border); vertical-align: middle; }
+.kit-table select { width: 100%; padding: 2px 4px; font-size: 12px; min-width: 0; }
+.kit-slot { width: 78px; color: var(--c-muted); font-size: 11px; white-space: nowrap; }
+.kit-qty { width: 56px; text-align: right; white-space: nowrap; }
+.kit-tag { width: 64px; color: #b07a12; }
+.kit-table tr.is-edited td { background: #fff8e3; }
+.kit-foot { display: flex; gap: 6px; align-items: center; margin-top: 5px; }
+.kit-foot select { flex: 1; padding: 3px 6px; font-size: 12px; }
+
+/* ---------- Примерка состава фурнитуры ---------- */
+.kit-try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0; padding: 8px 10px; border: 1px solid #b9cde8; border-radius: 10px; background: #f3f8ff; font-size: 12.5px; }
+.kit-try > select, .kit-try label input { width: auto !important; padding: 3px 6px; font-size: 12.5px; }
+.kit-try label { display: inline-flex !important; align-items: center; gap: 4px; white-space: nowrap; }
+.kit-try label input { width: 72px !important; }
+.kit-try__opts { height: 54px; min-width: 200px; }
+.kit-try__res { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.kit-try__chip { padding: 2px 8px; border-radius: 999px; background: var(--c-surface); border: 1px solid #b9cde8; font-weight: 600; font-size: 12px; }
+.kit-try__chip small { font-weight: 400; color: var(--c-muted); }

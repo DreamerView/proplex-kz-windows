@@ -40,7 +40,8 @@ final class AdminController
         'mosq_meshes' => ['name' => 's', 'price_m2' => 'f', 'waste_pct' => 'f', 'note' => 'so', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
         'hw_items' => ['hardware_id' => 'i', 'opening' => 's', 'sku' => 'so', 'name' => 's', 'unit' => 's', 'qty' => 'f', 'price' => 'f',
             'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in', 'screws' => 'i', 'locks' => 'i', 'lock_side' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b',
-            'part_len' => 'in', 'part_len2' => 'in', 'part_from' => 'in', 'cam_pos' => 'so', 'per' => 's', 'strike_own' => 'b'],
+            'part_len' => 'in', 'part_len2' => 'in', 'part_from' => 'in', 'cam_pos' => 'so', 'per' => 's', 'strike_own' => 'b',
+            'slot' => 'so', 'kg_from' => 'in', 'kg_to' => 'in', 'opt' => 'so'],
         'hardware' => [
             'name' => 's', 'kind' => 's', 'supplier_id' => 'in', 'price_turn' => 'f', 'price_tilt_turn' => 'f', 'price_tilt' => 'f', 'price_handle' => 'f', 'price_mid_lock' => 'f',
             'price_lock' => 'f', 'price_cylinder' => 'f', 'price_hinge' => 'f', 'price_closer' => 'f', 'hinge_4_from' => 'i',

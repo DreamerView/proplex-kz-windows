@@ -33,6 +33,12 @@ const HW_SIDES = [
   { v: 'handle', t: 'сторона ручки' }, { v: 'hinge', t: 'сторона петель' }, { v: 'top', t: 'верх' }, { v: 'bottom', t: 'низ' },
   { v: 'corner_th', t: 'угол верх · ручка' }, { v: 'corner_bh', t: 'угол низ · ручка' }, { v: 'corner_tp', t: 'угол верх · петли' }, { v: 'corner_bp', t: 'угол низ · петли' },
 ];
+/** Узлы фурнитуры (как в server/Calc/HwKit.php). */
+const SLOT_LABELS = {
+  drive: 'Привод (запор с ручкой)', corner: 'Угловой переключатель', scissors: 'Ножницы', mid_lock: 'Промежуточное запирание', v_lock: 'Вертикальный замок',
+  microlift: 'Микролифт', hinge_top: 'Верхние петли', hinge_bottom: 'Нижние петли', hinge_mid: 'Средняя петля', cover: 'Декоры петель',
+  striker: 'Ответные планки', handle: 'Ручка', extra: 'Дополнительно',
+};
 const REINF_ROLES = [{ v: 'reinf_frame', t: 'Рама' }, { v: 'reinf_sash', t: 'Створка' }, { v: 'reinf_mullion', t: 'Импост' }];
 
 export default {
@@ -216,8 +222,25 @@ export default {
             <li><span class="muted small">Проверьте и поправьте детали в таблице ниже — изменения сохраняются сразу.</span></li>
           </ol>
           <p v-if="hwMsg" class="alert" :class="hwOk ? 'alert--ok' : 'alert--error'" style="white-space: pre-line">{{ hwMsg }}</p>
+          <!-- Примерка: какие детали подберутся на створку такого размера -->
+          <div v-if="hwId" class="kit-try">
+            <b>Примерка состава</b>
+            <select v-model="tryF.opening"><option value="tilt_turn">пов.-откидная</option><option value="turn">поворотная</option><option value="tilt">откидная</option></select>
+            <label>фальц <input type="number" v-model.number="tryF.w" step="10"> × <input type="number" v-model.number="tryF.h" step="10"> мм</label>
+            <label>масса <input type="number" v-model.number="tryF.kg" step="5"> кг</label>
+            <select v-model="tryF.codes" multiple class="kit-try__opts" title="Опции створки (Ctrl — несколько)">
+              <option v-for="o in hwOptCodes" :key="o.code" :value="o.code">{{ o.name }}</option>
+            </select>
+            <button class="btn btn--sm" @click="runTry">Подобрать</button>
+            <div v-if="tryRes" class="kit-try__res">
+              <span v-for="(r, k) in tryRes.items" :key="k" class="kit-try__chip" :title="r.name">{{ r.sku }}<small v-if="+r.qty !== 1"> ×{{ +r.qty }}</small></span>
+              <span class="muted small">· цапф {{ tryRes.cams }}</span>
+              <span v-if="!tryRes.items.length" class="text-danger small">ничего не подобрано — проверьте диапазоны</span>
+            </div>
+          </div>
           <editable-table v-if="hwId" :key="hwId + '-' + hwVer" table="hw_items" :query="'hardware_id=' + hwId" :cols="hwItemCols"
-                          :defaults="{ hardware_id: hwId, opening: 'tilt_turn', unit: 'шт', qty: 1, lock_side: 'handle' }"/>
+                          group-by="slot" :group-labels="SLOT_LABELS" :groups="Object.keys(SLOT_LABELS)" collapsible
+                          :defaults="{ hardware_id: hwId, opening: 'tilt_turn', unit: 'шт', qty: 1, lock_side: 'handle', slot: 'extra' }" @changed="tryRes = null"/>
         </div>
       </template>
       <template v-else-if="table === 'colors'">
@@ -590,6 +613,7 @@ export default {
       { f: 'panel', label: 'И для панелей', type: 'bool', more: true }, { f: 'sort', label: '№', type: 'int', w: 55, more: true },
     ];
     const hwItemCols = [
+      { f: 'slot', label: 'Узел', type: 'select', w: 120, options: Object.entries(SLOT_LABELS).map(([v, t]) => ({ v, t })), hint: 'Узел фурнитуры: по нему группируется состав и подбирается замена детали в створке' },
       { f: 'opening', label: 'Открывание', type: 'select', w: 150,
         options: [{ v: 'tilt_turn', t: 'Пов.-откидная' }, { v: 'turn', t: 'Поворотная' }, { v: 'tilt', t: 'Откидная' }, { v: 'any', t: 'Любая' }] },
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Деталь', type: 'text', w: 230 },
@@ -602,6 +626,10 @@ export default {
       { f: 'locks', label: 'Цапф', type: 'int', w: 55, hint: 'Запорных цапф (точек прижима) на одну деталь' },
       { f: 'lock_side', label: 'Где стоит', type: 'select', w: 130, hint: 'Сторона створки (или угол), на которой стоит деталь и её цапфы',
         options: HW_SIDES },
+      { f: 'opt', label: 'Опция', type: 'select', w: 130, empty: 'всегда', options: () => hwOptCodes.value.flatMap((o) => [{ v: o.code, t: 'с «' + o.name + '»' }, { v: '!' + o.code, t: 'без «' + o.name + '»' }]),
+        hint: 'Деталь только когда на створке выбрана опция («Фурнитура: что умеет створка») — или только когда не выбрана' },
+      { f: 'kg_from', label: 'Масса от', type: 'int', w: 55, placeholder: '—', more: true, hint: 'Масса створки, кг: деталь только для створок тяжелее' },
+      { f: 'kg_to', label: 'до', type: 'int', w: 55, placeholder: '—', more: true },
       { f: 'part_len', label: 'Длина L', type: 'int', w: 60, placeholder: '—', hint: 'Длина детали, мм (у угла — плечо по вертикали). Пусто — деталь не рисуется, цапфы равномерно по стороне' },
       { f: 'cam_pos', label: 'Цапфы, мм', type: 'text', w: 100, placeholder: 'равномерно', hint: 'Где на детали цапфы — мм от начала детали через запятую. У угла: v:100 — на вертикальном плече, h:60 — на горизонтальном. Пусто — равномерно' },
       { f: 'per', label: 'Считать', type: 'select', w: 95, options: [{ v: 'item', t: 'шт' }, { v: 'lock', t: 'на цапфу' }],
@@ -612,6 +640,14 @@ export default {
       { f: 'strike_own', label: 'Своя планка', type: 'bool', more: true, hint: 'У цапф детали своя ответная планка — не считать в «на цапфу»' },
       { f: 'note', label: 'Примечание', type: 'text', w: 160, more: true },
     ];
+    // ----- Примерка состава фурнитуры -----
+    const hwOptCodes = ref([]);
+    api.adminList('hw_options').then((r) => (hwOptCodes.value = r.data.filter((o) => o.code).map((o) => ({ code: o.code, name: o.name })))).catch(() => {});
+    const tryF = reactive({ opening: 'tilt_turn', w: 700, h: 1300, kg: 30, codes: [] });
+    const tryRes = ref(null);
+    async function runTry() {
+      try { tryRes.value = (await api.hwPreview(hwId.value, { ...tryF })).data; } catch (e) { alert(e.message); }
+    }
     // Состав фурнитуры
     const windowHw = computed(() => lookups.hardware.filter((h) => h.kind !== 'door'));
     const hwId = ref(null);
@@ -725,7 +761,7 @@ export default {
       { f: 'notes', label: 'Что поставляет', type: 'text', w: 260 }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
 
-    return { TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups,
+    return { TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
       reinfMode, reinfSys, matchRole, matchPreview, matchAll, matchHidden, previewCode, secName,
       ROLE_SHORT, linkFit, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
       catRows, catCols, catLabel, money,

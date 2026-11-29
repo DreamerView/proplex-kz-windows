@@ -20,6 +20,24 @@ export const PER = {
   bar_frame: 'на каждый брус рамы', bar_sash: 'на каждый брус створки', bar_mullion: 'на каждый импост (брус)',
   bar_threshold: 'на каждый порог (брус)', bar_addon: 'на каждый брус добора (расширитель, подставочный, труба, эркер)',
 };
+/** «На что» — по смыслу, чтобы список было легко читать. */
+const PER_GROUPS = [
+  { t: 'Изделие', keys: ['item', 'area_m2', 'frame_m', 'sash_m', 'mullion'] },
+  { t: 'Брусья (по шагу)', keys: ['bar_frame', 'bar_sash', 'bar_mullion', 'bar_threshold', 'bar_addon'] },
+  { t: 'Стыки', keys: ['joint_corner_frame', 'joint_corner_sash', 'joint_t_mech', 'joint_t_weld', 'joint_cross', 'joint_threshold', 'joint_sash_mullion'] },
+  { t: 'Створки и фурнитура', keys: ['sash', 'sash_window', 'sash_turn', 'sash_tilt_turn', 'sash_tilt', 'door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point'] },
+  { t: 'Заполнение', keys: ['glass', 'panel', 'fixed'] },
+  { t: 'Подоконник, отлив, доборы', keys: ['sill', 'drip_m', 'addon_m'] },
+];
+/** Для примера: «на одну …». */
+const PER_ONE = {
+  item: 'одно изделие', area_m2: '1 м² изделия', frame_m: '1 м рамы', sash_m: '1 м створки', mullion: 'один импост',
+  joint_corner_frame: 'один угол рамы', joint_corner_sash: 'один угол створки', joint_t_mech: 'один стык импоста', joint_t_weld: 'один сварной стык импоста',
+  joint_cross: 'один крестовой стык', joint_threshold: 'один стык порога', joint_sash_mullion: 'один стык импоста в створке',
+  sash: 'одну створку', sash_window: 'одну оконную створку', sash_turn: 'одну поворотную створку', sash_tilt_turn: 'одну поворотно-откидную створку',
+  sash_tilt: 'одну фрамугу', door_leaf: 'одну дверь', balcony_door: 'одну балконную дверь', hinge: 'одну петлю', hw_screw: 'один саморез фурнитуры', lock_point: 'одну цапфу',
+  glass: 'одно заполнение', panel: 'одну панель', fixed: 'одну глухую ячейку', sill: 'подоконник', drip_m: '1 м отлива', addon_m: '1 м добора',
+};
 export const COND = {
   any: '', white: 'только для белого профиля', colored: 'только для ламинированного профиля',
   install: 'только если заказан монтаж', mosquito: 'только если есть москитная сетка', door: 'только если в изделии есть дверь',
@@ -87,30 +105,80 @@ export default {
       props: ['rule', 'articles', 'systems', 'step'],
       emits: ['save', 'cancel'],
       template: `
-        <form class="rule-form" @submit.prevent="$emit('save')">
-          <label class="field rule-form__wide"><span>Название правила (как его увидят в спецификации)</span><input v-model.trim="rule.name" required></label>
-          <label class="field"><span>Сколько</span><input type="number" step="any" min="0" v-model.number="rule.qty" required></label>
-          <label class="field rule-form__wide"><span>Чего (артикул)</span>
-            <select v-model.number="rule.article_id" required>
-              <option v-for="a in articles" :key="a.id" :value="a.id">{{ a.sku }} — {{ a.name }} ({{ a.unit }})</option>
-            </select></label>
-          <label class="field rule-form__wide"><span>На что</span>
-            <select v-model="rule.per"><option v-for="(t, k) in PER" :key="k" :value="k">{{ t }}</option></select></label>
-          <template v-if="step">
-            <label class="field"><span>Шаг, мм</span><input type="number" min="0" v-model.number="rule.step_mm" placeholder="300"></label>
-            <label class="field"><span>Отступ от торца, мм</span><input type="number" min="0" v-model.number="rule.offset_mm"></label>
-            <label class="field"><span>Не меньше, шт</span><input type="number" min="0" v-model.number="rule.min_qty"></label>
-          </template>
-          <label class="field"><span>Условие</span>
-            <select v-model="rule.cond"><option v-for="(t, k) in COND" :key="k" :value="k">{{ t || 'всегда' }}</option></select></label>
-          <label class="field"><span>Система</span>
-            <select v-model="rule.system_id"><option :value="null">все системы</option><option v-for="s in systems" :key="s.id" :value="s.id">{{ s.name }}</option></select></label>
-          <label class="check"><input type="checkbox" v-model="rule.round_up" :true-value="1" :false-value="0"> Округлять вверх до целого</label>
-          <label class="field rule-form__wide"><span>Пояснение (необязательно)</span><input v-model.trim="rule.note"></label>
-          <div class="btn-row rule-form__wide"><button class="btn btn--sm">Сохранить</button><button type="button" class="btn btn--ghost btn--sm" @click="$emit('cancel')">Отмена</button></div>
+        <form class="rf" @submit.prevent="$emit('save')">
+          <!-- Название -->
+          <div class="rf__name">
+            <input v-model.trim="rule.name" required placeholder="Как назвать правило (так увидят в спецификации)">
+          </div>
+          <!-- Правило одной фразой -->
+          <div class="rf__sentence">
+            <div class="rf__line">
+              <span class="rf__word">Класть</span>
+              <input class="rf__num" type="number" step="any" min="0" v-model.number="rule.qty" required>
+              <span class="rf__word">{{ art?.unit || 'шт' }}</span>
+              <span class="rf__pick">
+                <input class="rf__search" v-model="q" placeholder="🔍 найти артикул">
+                <select v-model.number="rule.article_id" required>
+                  <option v-for="a in shownArticles" :key="a.id" :value="a.id">{{ a.sku }} — {{ a.name }}</option>
+                </select>
+              </span>
+            </div>
+            <div class="rf__line">
+              <select class="rf__per" v-model="rule.per">
+                <optgroup v-for="g in PER_GROUPS" :key="g.t" :label="g.t"><option v-for="k in g.keys" :key="k" :value="k">{{ PER[k] }}</option></optgroup>
+              </select>
+            </div>
+            <div v-if="step" class="rf__line">
+              <span class="rf__word">через каждые</span><input class="rf__num" type="number" min="0" v-model.number="rule.step_mm" placeholder="300"><span class="rf__word">мм,</span>
+              <span class="rf__word">от края</span><input class="rf__num" type="number" min="0" v-model.number="rule.offset_mm"><span class="rf__word">мм,</span>
+              <span class="rf__word">не меньше</span><input class="rf__num" type="number" min="0" v-model.number="rule.min_qty"><span class="rf__word">шт</span>
+            </div>
+            <div class="rf__line rf__line--soft">
+              <span class="rf__word">когда</span>
+              <select v-model="rule.cond"><option v-for="(t, k) in COND" :key="k" :value="k">{{ t || 'всегда' }}</option></select>
+              <span class="rf__word">для</span>
+              <select v-model="rule.system_id"><option :value="null">всех систем</option><option v-for="s in systems" :key="s.id" :value="s.id">{{ s.name }}</option></select>
+              <label class="rf__chk" title="Например 2,3 шт → 3 шт"><input type="checkbox" v-model="rule.round_up" :true-value="1" :false-value="0"> округлять вверх</label>
+            </div>
+          </div>
+          <!-- Как это будет считаться -->
+          <div class="rf__example">
+            <b>Пример:</b>
+            <template v-if="step && +rule.step_mm > 0">
+              <span v-for="L in [600, 1200, 2000]" :key="L" class="rf__ex">брус {{ L }} мм → <b>{{ stepCount(L) }} {{ art?.unit || 'шт' }}</b></span>
+            </template>
+            <span v-else class="rf__ex">{{ exampleText }}</span>
+          </div>
+          <details class="rf__more" :open="!!rule.note">
+            <summary>пояснение</summary>
+            <input v-model.trim="rule.note" placeholder="Например: шаг 300 мм, не меньше 3 на брус">
+          </details>
+          <div class="rf__btns"><button class="btn btn--sm">Сохранить</button><button type="button" class="btn btn--ghost btn--sm" @click="$emit('cancel')">Отмена</button></div>
         </form>
       `,
-      setup: () => ({ PER, COND }),
+      setup(props) {
+        const q = ref('');
+        const art = computed(() => props.articles.find((x) => +x.id === +props.rule.article_id) || null);
+        const shownArticles = computed(() => {
+          const t = q.value.trim().toLowerCase();
+          const list = t ? props.articles.filter((x) => (x.sku + ' ' + x.name).toLowerCase().includes(t)) : props.articles;
+          return art.value && !list.includes(art.value) ? [art.value, ...list] : list;
+        });
+        /** Саморезы по шагу на брус длиной L: ⌊(L − 2×отступ) / шаг⌋ + 1, не меньше минимума, × «класть». */
+        const stepCount = (L) => {
+          const r = props.rule, st = +r.step_mm || 1, off = +r.offset_mm || 0;
+          const n = Math.max(+r.min_qty || 0, Math.floor(Math.max(0, L - 2 * off) / st) + 1);
+          const v = n * (+r.qty || 1);
+          return +r.round_up ? Math.ceil(v) : +v.toFixed(2);
+        };
+        const exampleText = computed(() => {
+          const r = props.rule;
+          const one = PER_ONE[r.per] || 'единицу';
+          const v = +r.qty || 0;
+          return 'на ' + one + ' — ' + (+r.round_up ? Math.ceil(v) : v) + ' ' + (art.value?.unit || 'шт') + (art.value ? ' «' + art.value.name + '»' : '');
+        });
+        return { PER, COND, PER_GROUPS, q, art, shownArticles, stepCount, exampleText };
+      },
     },
   },
   setup() {

@@ -1767,3 +1767,40 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .kv__row--check .kv__check { white-space: nowrap; }
 .kv__row--check .kv__check input { width: auto !important; height: auto; margin: 0; flex: none; }
 .kv__row { grid-template-columns: 104px minmax(0, 1fr); }
+
+/* ---------- Правила комплектации: компактно ---------- */
+.kit-group { margin-bottom: 10px; }
+.kit-group__head { padding: 7px 12px; align-items: center; }
+.kit-group__head h3 { font-size: 13.5px; }
+.kit-group__head p { font-size: 11.5px; }
+.rule { grid-template-columns: 38px minmax(0, 1fr) auto auto; gap: 10px; padding: 5px 12px; }
+.rule__text { gap: 0; }
+.rule__text > b { font-size: 13px; }
+.rule__sentence { font-size: 12.5px; line-height: 1.35; }
+.rule__text small { font-size: 11px; }
+.rule .sample-chip { min-width: 34px; padding: 1px 6px; font-size: 11px; }
+.rule .icon-btn { width: 26px; height: 26px; }
+.rule.is-editing { padding: 8px 12px; }
+
+/* Форма правила — одной фразой */
+.rf { display: grid; gap: 8px; }
+.rf__name input { width: 100%; height: 32px; font-size: 14px; font-weight: 600; }
+.rf__sentence { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid #cfe0fb; border-radius: 10px; background: #fff; }
+.rf__line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.rf__line--soft { padding-top: 6px; border-top: 1px dashed var(--c-border); }
+.rf__word { font-size: 14px; color: #24303f; }
+.rf__num { width: 72px !important; height: 30px; padding: 2px 6px; font-size: 14px; font-weight: 700; text-align: center; border: 1.5px solid #9cc0f5; border-radius: 7px; background: #f4f8ff; }
+.rf__pick { display: flex; flex: 1; min-width: 280px; gap: 6px; }
+.rf__search { width: 150px !important; height: 30px; font-size: 12.5px; }
+.rf__pick select { flex: 1; min-width: 0; height: 30px; font-size: 13px; font-weight: 600; }
+.rf__per { min-width: 340px; max-width: 100%; height: 30px; font-size: 13.5px; font-weight: 600; }
+.rf__line--soft select { width: auto !important; height: 28px; font-size: 12.5px; }
+.rf__chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: #4a5563; margin-left: auto; }
+.rf__chk input { width: auto !important; }
+.rf__example { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 12px; border-radius: 9px; background: #ecfdf3; color: #14532d; font-size: 12.5px; }
+.rf__ex b { color: #0f5132; }
+.rf__more summary { cursor: pointer; font-size: 12px; color: var(--c-muted); }
+.rf__more input { width: 100%; margin-top: 4px; height: 28px; font-size: 12.5px; }
+.rf__btns { display: flex; gap: 6px; }
+.rf select, .rf input:not([type=checkbox]) { padding-top: 2px !important; padding-bottom: 2px !important; line-height: 1.2; }
+.rf__line--soft select { min-width: 190px; }

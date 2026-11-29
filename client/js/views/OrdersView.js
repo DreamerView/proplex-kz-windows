@@ -1,7 +1,7 @@
 import { ref, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
-import { money, date, STATUS_TONE } from '../format.js';
+import { money, date, shortNo, STATUS_TONE } from '../format.js';
 import ClientPicker from '../components/ClientPicker.js';
 
 export default {
@@ -19,10 +19,10 @@ export default {
       <div class="btn-row" style="margin-top: 8px"><button class="btn btn--ghost btn--sm" @click="createOrder(null)">Создать без клиента</button></div>
     </section>
 
-    <div class="chips">
+    <div class="chips chips--compact">
       <button class="chip" :class="{ 'is-active': !status }" @click="status = ''">Все <b>{{ total }}</b></button>
       <button v-for="(label, key) in statuses" :key="key" class="chip" :class="{ 'is-active': status === key }" @click="status = key">
-        <i class="dot" :class="'dot--' + tone[key]"></i>{{ label }} <b>{{ counts[key] || 0 }}</b>
+        {{ label }} <b>{{ counts[key] || 0 }}</b>
       </button>
     </div>
 
@@ -31,19 +31,21 @@ export default {
       <p v-else-if="loading" class="muted">Загрузка…</p>
       <p v-else-if="!orders.length" class="muted empty">Заказов не найдено.</p>
       <div v-else class="table-wrap">
-        <table class="table table--hover">
-          <thead><tr><th>№</th><th>Дата</th><th>Клиент</th><th>Объект</th><th>Статус</th><th class="r">Изделий</th><th class="r">Сумма</th><th class="r">Оплачено</th><th class="r">Долг</th></tr></thead>
+        <table class="table orders-table">
+          <colgroup><col style="width: 38px"><col style="width: 64px"><col style="width: 86px"><col><col><col style="width: 130px"><col style="width: 70px"><col style="width: 120px"><col style="width: 120px"><col style="width: 120px"></colgroup>
+          <thead><tr><th class="c">#</th><th class="c">№</th><th class="c">Дата</th><th>Клиент</th><th>Объект</th><th>Статус</th><th class="c">Изделий</th><th class="c">Сумма</th><th class="c">Оплачено</th><th class="c">Долг</th></tr></thead>
           <tbody>
-            <tr v-for="o in orders" :key="o.id" @click="$router.push('/orders/' + o.id)">
-              <td><b>{{ o.number }}</b></td>
-              <td>{{ date(o.created_at) }}</td>
-              <td>{{ o.client_name || '—' }}<br><small class="muted">{{ o.client_phone }}</small></td>
-              <td><small>{{ o.object_address || '—' }}</small></td>
-              <td><span class="pill" :class="'pill--' + tone[o.status]">{{ o.status_label }}</span></td>
-              <td class="r">{{ o.items_qty }}</td>
-              <td class="r"><b>{{ money(o.total) }}</b></td>
-              <td class="r">{{ money(o.paid) }}</td>
-              <td class="r" :class="{ 'text-danger': o.debt > 0 && o.status !== 'lost' }">{{ money(o.debt) }}</td>
+            <tr v-for="(o, i) in orders" :key="o.id" @click="$router.push('/orders/' + o.id)" :title="'Заказ ' + o.number">
+              <td class="c muted">{{ i + 1 }}</td>
+              <td class="c"><b>{{ shortNo(o.number) }}</b></td>
+              <td class="c">{{ date(o.created_at) }}</td>
+              <td class="ot-client">{{ o.client_name || '—' }}<small v-if="o.client_phone" class="muted"> · {{ o.client_phone }}</small></td>
+              <td class="ot-obj muted">{{ o.object_address || '—' }}</td>
+              <td class="ot-status">{{ o.status_label }}</td>
+              <td class="c">{{ o.items_qty }}</td>
+              <td class="c"><b>{{ money(o.total) }}</b></td>
+              <td class="c">{{ money(o.paid) }}</td>
+              <td class="c" :class="{ 'text-danger': o.debt > 0 && o.status !== 'lost' }">{{ money(o.debt) }}</td>
             </tr>
           </tbody>
         </table>
@@ -90,6 +92,6 @@ export default {
       }
     }
 
-    return { orders, statuses, counts, total, q, status, loading, error, creating, createOrder, money, date, tone: STATUS_TONE };
+    return { orders, statuses, counts, total, q, status, loading, error, creating, createOrder, money, date, shortNo, tone: STATUS_TONE };
   },
 };

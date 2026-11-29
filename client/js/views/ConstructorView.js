@@ -1,4 +1,4 @@
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, num, STATUS_TONE } from '../format.js';
@@ -197,23 +197,32 @@ export default {
 
         <!-- Правая кнопка: разделить раму в этой точке через соединитель -->
         <div v-if="ctx" class="ctx-back" @mousedown.self="ctx = null" @contextmenu.prevent="ctx = null">
-          <div class="ctx" :style="{ left: ctx.left + 'px', top: ctx.top + 'px' }" role="menu">
-            <div class="ctx__head">Разделить раму в этой точке
-              <small class="muted">{{ ctx.x }} мм слева · {{ ctx.y }} мм сверху</small></div>
-            <label class="ctx__adapter" v-if="adapters.length"><input type="checkbox" v-model="ctx.adapter"> с адаптерами (× 2)</label>
-            <div class="ctx__cols">
-              <div v-for="dir in ['v', 'h']" :key="dir" class="ctx__col">
-                <div class="ctx__dir">{{ dir === 'v' ? '‖ вертикально' : '═ горизонтально' }}</div>
-                <template v-for="(list, kind) in connectorGroups" :key="kind">
-                  <div class="ctx__grp">{{ CONN_LABELS[kind] || kind }}</div>
-                  <button v-for="a in list" :key="a.id" type="button" class="ctx__item" @click="ctxSplit(dir, a.id)">
-                    {{ shortName(a.name) }}<small v-if="+a.addon_size"> {{ a.addon_size }} мм</small></button>
-                </template>
-              </div>
+          <div class="ctx" ref="ctxBox" :style="{ left: ctx.left + 'px', top: ctx.top + 'px' }" role="menu">
+            <div class="ctx__head">
+              <b>Разделить раму здесь</b>
+              <small class="muted">{{ ctx.x }} мм от левого края · {{ ctx.y }} мм от верха</small>
             </div>
-            <div class="ctx__sep"></div>
-            <button v-if="ctx.cell" type="button" class="ctx__item" @click="openCellModal(ctx.cell); ctx = null">⚙ Настройки ячейки…</button>
-            <button type="button" class="ctx__item" @click="select('*'); ctx = null">▭ Выбрать изделие целиком</button>
+            <div class="ctx__dirs">
+              <button type="button" :class="{ 'is-on': ctx.dir === 'v' }" @click="ctx.dir = 'v'">
+                <svg viewBox="0 0 28 20"><rect x="1" y="1" width="26" height="18" rx="2" class="ctx-ico-frame"/><rect x="12.5" y="1" width="3" height="18" class="ctx-ico-cut"/></svg>
+                Вертикально <small>на левый и правый блок</small></button>
+              <button type="button" :class="{ 'is-on': ctx.dir === 'h' }" @click="ctx.dir = 'h'">
+                <svg viewBox="0 0 28 20"><rect x="1" y="1" width="26" height="18" rx="2" class="ctx-ico-frame"/><rect x="1" y="8.5" width="26" height="3" class="ctx-ico-cut"/></svg>
+                Горизонтально <small>на верхний и нижний</small></button>
+            </div>
+            <div class="ctx__label">Чем соединить блоки</div>
+            <div class="ctx__cards">
+              <button v-for="a in connectors" :key="a.id" type="button" class="ctx__card" @click="ctxSplit(ctx.dir, a.id)" :title="a.name">
+                <svg viewBox="0 0 64 40" class="conn-ico" v-html="CONN_ICONS[a.conn_kind] || CONN_ICONS.strip"></svg>
+                <span><b>{{ shortName(a.name) }}</b><small>{{ CONN_LABELS[a.conn_kind] || '' }}{{ +a.addon_size ? ' · ' + a.addon_size + ' мм' : '' }}</small></span>
+              </button>
+            </div>
+            <label class="ctx__adapter" v-if="adapters.length"><input type="checkbox" v-model="ctx.adapter"> с адаптерами (× 2)</label>
+            <div class="ctx__foot">
+              <button v-if="ctx.cell" type="button" class="ctx__item" @click="openCellModal(ctx.cell); ctx = null">⚙ Настройки ячейки</button>
+              <button type="button" class="ctx__item" @click="select('*'); ctx = null">▭ Изделие целиком</button>
+              <button type="button" class="ctx__item ctx__close" @click="ctx = null">Закрыть</button>
+            </div>
           </div>
         </div>
 
@@ -386,13 +395,13 @@ export default {
             <span class="deal-box__k">Контрагент</span>
             <template v-if="orderId && orderInfo">
               <router-link v-if="orderInfo.client" :to="'/clients/' + orderInfo.client.id" class="deal-box__v">{{ orderInfo.client.name }}</router-link>
-              <span v-else class="muted small deal-box__v">не выбран</span>
-              <button class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : orderInfo.client ? 'сменить' : '+ выбрать' }}</button>
+              <button v-else-if="!pickClient" type="button" class="client-empty client-empty--sm" @click="pickClient = true">👤 не выбран — найти или создать</button>
+              <button v-if="orderInfo.client || pickClient" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
             </template>
             <template v-else>
               <b v-if="dealClient" class="deal-box__v" :title="dealClient.phone">{{ dealClient.name }}</b>
-              <span v-else class="muted small deal-box__v">не выбран</span>
-              <button class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : dealClient ? 'сменить' : '+ выбрать' }}</button>
+              <button v-else-if="!pickClient" type="button" class="client-empty client-empty--sm" @click="pickClient = true">👤 не выбран — найти или создать</button>
+              <button v-if="dealClient || pickClient" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
               <button v-if="dealClient" class="link-btn link-btn--muted" title="Без контрагента" @click="setDealClient(null)">✕</button>
             </template>
           </div>
@@ -419,8 +428,8 @@ export default {
                   :title="result.no_price.join('; ')">⚠ Не проставлены цены: {{ result.no_price.length }} поз. — цена занижена. Показать</button>
           <div class="price-card__sub">
             <span>себест. <b>{{ money(t.cost) }}</b></span><span>наценка {{ num(t.markup_pct) }}%</span><span>{{ money(t.price_m2) }}/м²</span>
-            <span title="Масса изделия: профиль, армирование, стекло, фурнитура">≈ {{ num(t.weight_kg, 1) }} кг</span>
-            <span v-if="t.ro" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
+            <span v-if="catalog.settings.show_weight" title="Масса изделия: профиль, армирование, стекло, фурнитура">≈ {{ num(t.weight_kg, 1) }} кг</span>
+            <span v-if="t.ro && catalog.settings.show_thermal" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
           </div>
           <div v-if="t.quantity > 1" class="price-card__total">Итого × {{ t.quantity }}: <b>{{ money(t.price_total) }}</b></div>
           <details class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
@@ -485,6 +494,26 @@ export default {
               <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ s.chambers }} кам.</option></optgroup>
             </select></label>
           <p class="muted small sel-note">Например, дверь из дверного профиля рядом с окном — через H-профиль. Если глубина систем разная, программа предупредит, допускает ли это соединитель.</p>
+          <!-- Доборы и подоконник только этого блока -->
+          <div class="blk-extra">
+            <span class="cm__label">Доборы блока</span>
+            <div v-for="(a, k) in blockAddons" :key="k" class="blk-add">
+              <span>{{ SIDE_NAMES[a.a.side] }}</span>
+              <select :value="a.a.article_id" @change="a.a.article_id = +$event.target.value">
+                <option v-for="o in plainAddons" :key="o.id" :value="o.id">{{ o.name }}{{ +o.addon_size ? ' · ' + o.addon_size + ' мм' : '' }}</option>
+              </select>
+              <button class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать" @click="removeBlockAddon(a.i)">✕</button>
+            </div>
+            <div class="blk-sides">
+              <button v-for="sd in ['bottom', 'top', 'left', 'right']" :key="sd" type="button" class="chip" @click="addBlockAddon(sd)">+ {{ SIDE_NAMES[sd] }}</button>
+            </div>
+            <span class="cm__label">Подоконник и отлив блока, глубина мм</span>
+            <div class="blk-sill">
+              <label>подоконник <input type="number" step="50" min="0" :value="blockSill.sill_depth || ''" placeholder="нет" @change="setBlockSill('sill_depth', $event.target.value)"></label>
+              <label>отлив <input type="number" step="10" min="0" :value="blockSill.drip_depth || ''" placeholder="нет" @change="setBlockSill('drip_depth', $event.target.value)"></label>
+            </div>
+            <small class="muted">Только под этим блоком (например, под окном рядом с балконной дверью). Общие доборы и подоконник — в левой панели.</small>
+          </div>
           <div class="tool-row">
             <button class="tool" @click="resetBlock" title="Блок снова на весь пролёт">↕ На весь пролёт</button>
             <button class="tool" @click="select('*')">▭ Всё изделие</button>
@@ -514,6 +543,33 @@ export default {
           </div>
         </template>
 
+        <!-- Выбрано одно заполнение створки (дверь: стекло сверху, панель снизу) -->
+        <template v-else-if="selPart">
+          <div class="cell-head"><b>Заполнение {{ selPart.k + 1 }} из {{ selPart.count }}</b><span class="muted small">{{ selPart.label }} · {{ Math.round(selPart.p.rect.w) }}×{{ Math.round(selPart.p.rect.h) }}</span></div>
+          <label class="units-row"><span>Заполнение</span>
+            <fill-select :value="selPart.child.glass_id" :glass="catalog.glass" :range="glassRange(selPart.path)" @pick="(v) => (selPart.child.glass_id = v)"/></label>
+          <p class="muted small sel-note">Меняется только это заполнение. «Как у изделия» — заполнение изделия.</p>
+          <div class="tool-row"><button class="tool" @click="select(selPart.path)">← Вся створка</button></div>
+        </template>
+
+        <!-- Выбран импост внутри створки -->
+        <template v-else-if="selInner">
+          <div class="cell-head"><b>Импост в створке {{ selInner.m.dir === 'v' ? 'вертикальный' : 'горизонтальный' }}</b><span class="muted small">{{ selInner.cellLabel }}</span></div>
+          <div class="mullion-pos">
+            <label>{{ selInner.m.dir === 'v' ? 'Слева' : 'Сверху' }}, мм <input type="number" step="5" :value="selInner.s1" @change="setInnerPart($event.target.value)"></label>
+            <label>{{ selInner.m.dir === 'v' ? 'Справа' : 'Снизу' }}, мм <input type="number" :value="selInner.s2" disabled></label>
+          </div>
+          <div class="tool-row"><button class="tool" @click="centerInner" title="Разделить поровну">⇔ Поровну</button></div>
+          <div v-if="selInner.m.dir === 'h' && alignTargets.length" class="align-box">
+            <span class="cm__label">Выровнять по уровню</span>
+            <select @change="alignTo(+$event.target.value); $event.target.value = ''">
+              <option value="">— стекло соседнего блока —</option>
+              <option v-for="(t, k) in alignTargets" :key="k" :value="k">{{ t.label }}</option>
+            </select>
+            <small class="muted">Импост сдвинется так, чтобы край стекла (штапик) встал в одну линию с выбранным</small>
+          </div>
+        </template>
+
         <!-- Выбран импост -->
         <template v-else-if="selMullion">
           <div class="cell-head"><b>Импост {{ selMullion.m.dir === 'v' ? 'вертикальный' : 'горизонтальный' }}</b><span class="muted small">L = {{ selMullion.m.len }} мм</span></div>
@@ -525,6 +581,14 @@ export default {
           <div class="tool-row">
             <button class="tool" @click="centerMullion" title="Разделить поровну">⇔ Поровну</button>
             <button class="tool tool--danger" @click="removeMullion" title="Убрать этот импост">✕ Убрать импост</button>
+          </div>
+          <div v-if="selMullion.m.dir === 'h' && alignTargets.length" class="align-box">
+            <span class="cm__label">Выровнять по уровню</span>
+            <select @change="alignTo(+$event.target.value); $event.target.value = ''">
+              <option value="">— стекло соседнего блока —</option>
+              <option v-for="(t, k) in alignTargets" :key="k" :value="k">{{ t.label }}</option>
+            </select>
+            <small class="muted">Импост сдвинется так, чтобы край стекла (штапик) встал в одну линию с выбранным</small>
           </div>
         </template>
 
@@ -637,7 +701,7 @@ export default {
             <tbody>
               <tr v-for="(b, i) in result.bom" :key="i" :class="{ 'is-noprice': b.no_price }"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
-                <td class="muted">{{ b.group }}</td><td>{{ b.sku }}</td><td>{{ b.name }}<span v-if="b.rules?.length" class="rule-tag">по правилу</span></td>
+                <td class="muted">{{ b.group }}</td><td>{{ b.sku }}</td><td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-tag" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Открыть правило «' + rn + '» в новой вкладке — посмотреть и поправить'">по правилу ↗</a></td>
                 <td class="r">{{ num(b.net, 3) }}</td><td class="r">{{ num(b.qty, 3) }}</td><td>{{ b.unit }}</td>
                 <td class="r pe-cell">
                   <button type="button" class="pe-btn" :class="{ 'is-over': b.over }" title="Изменить цену" @click="openPrice(b)">
@@ -832,7 +896,10 @@ export default {
         error.value = '';
         const sel = selected.value;
         const ok = sel === '*' || (String(sel).startsWith('u:') ? (r.geometry.frames || []).some((f) => 'u:' + f.path === sel) : String(sel).startsWith('m:') ? r.geometry.mullions.some((m) => `m:${m.path}:${m.i}` === sel)
-          : String(sel).startsWith('j:') ? (r.geometry.connectors || []).some((j) => `j:${j.path}:${j.i}` === sel) : r.geometry.cells.some((x) => x.path === sel));
+          : String(sel).startsWith('j:') ? (r.geometry.connectors || []).some((j) => `j:${j.path}:${j.i}` === sel)
+          : String(sel).startsWith('im:') ? r.geometry.cells.some((x) => (x.inner_mullions || []).some((_, k) => `im:${x.path}:${k}` === sel))
+          : String(sel).startsWith('p:') ? r.geometry.cells.some((x) => (x.parts || []).some((_, k) => `p:${x.path}:${k}` === sel))
+          : r.geometry.cells.some((x) => x.path === sel));
         if (sel !== null && !ok) selected.value = r.geometry.cells[0]?.path ?? null;
       } catch (e) {
         if (my === seq) error.value = e.message;
@@ -1135,6 +1202,31 @@ export default {
       parent.sizes = sizes;
     }
 
+    // ----- Доборы и подоконник отдельного блока составного изделия -----
+    const SIDE_NAMES = { bottom: 'снизу', top: 'сверху', left: 'слева', right: 'справа' };
+    /** Доборы (не соединители): подставочный, расширители и т.п. */
+    const plainAddons = computed(() => (catalog.value?.addons || []).filter((a) => !a.conn_kind));
+    const blockAddons = computed(() => (selBlock.value ? (c.value.addons || []).map((a, i) => ({ a, i })).filter((x) => x.a.unit === selBlock.value.path) : []));
+    function addBlockAddon(side) {
+      const list = plainAddons.value;
+      const art = (side === 'bottom' && list.find((a) => /подстав/i.test(a.name))) || list[0];
+      if (!art || !selBlock.value) return;
+      c.value.addons = [...(c.value.addons || []), { side, article_id: art.id, unit: selBlock.value.path }];
+    }
+    function removeBlockAddon(i) {
+      c.value.addons = (c.value.addons || []).filter((_, k) => k !== i);
+    }
+    const blockSill = computed(() => (selBlock.value && (c.value.extras?.unit_sills || []).find((u) => u.unit === selBlock.value.path)) || {});
+    function setBlockSill(key, v) {
+      if (!selBlock.value) return;
+      c.value.extras ??= {};
+      const list = [...(c.value.extras.unit_sills || [])];
+      let u = list.find((x) => x.unit === selBlock.value.path);
+      if (!u) { u = { unit: selBlock.value.path }; list.push(u); }
+      u[key] = Math.max(0, Math.round(+v || 0));
+      c.value.extras.unit_sills = list.filter((x) => x.sill_depth || x.drip_depth);
+    }
+
     function addAddon(side, skuPrefix) {
       const list = catalog.value.addons || [];
       const art = list.find((a) => skuPrefix && a.sku.startsWith(skuPrefix)) || list[0];
@@ -1229,6 +1321,84 @@ export default {
       const node = getNode(c.value.root, m.path);
       return { m, node, s1: node.sizes[m.i], s2: node.sizes[m.i + 1] };
     });
+    /** Одно заполнение створки с разделением (p:путь:номер). */
+    const selPart = computed(() => {
+      const mm = /^p:(.*):(\d+)$/.exec(String(selected.value ?? ''));
+      if (!mm || !result.value) return null;
+      const cell = result.value.geometry.cells.find((x) => x.path === mm[1]);
+      const k = +mm[2];
+      const node = getNode(c.value.root, mm[1]);
+      const p = cell?.parts?.[k];
+      if (!p || !node?.inner?.children?.[k]) return null;
+      const label = cell.sash ? (isDoor(cell.type) ? 'Дверь Д' : 'Створка С') + cell.sash.n : 'ячейка';
+      return { path: mm[1], k, p, child: node.inner.children[k], count: cell.parts.length, label };
+    });
+    /** Импост внутри створки (im:путь:номер): размеры частей заполнения и подпись ячейки. */
+    const selInner = computed(() => {
+      const mm = /^im:(.*):(\d+)$/.exec(String(selected.value ?? ''));
+      if (!mm || !result.value) return null;
+      const cell = result.value.geometry.cells.find((x) => x.path === mm[1]);
+      const k = +mm[2];
+      const m = cell?.inner_mullions?.[k];
+      if (!m) return null;
+      const v = m.dir === 'v', gz = cell.glazing;
+      const pts = [v ? gz.x : gz.y, ...cell.inner_mullions.map((x) => (v ? x.x1 : x.y1)), v ? gz.x + gz.w : gz.y + gz.h];
+      const sizes = pts.slice(1).map((p, i) => Math.round(p - pts[i]));
+      const cellLabel = cell.sash ? (isDoor(cell.type) ? 'Дверь Д' : 'Створка С') + cell.sash.n : 'ячейка';
+      return { cell, k, m, s1: sizes[k], s2: sizes[k + 1], cellLabel };
+    });
+    function setInnerPart(v) {
+      const si = selInner.value;
+      if (si) onMoveInner({ path: si.cell.path, i: si.k, delta: Math.round(+v) - si.s1 });
+    }
+    function centerInner() {
+      const si = selInner.value;
+      if (si) onMoveInner({ path: si.cell.path, i: si.k, delta: Math.round((si.s1 + si.s2) / 2) - si.s1 });
+    }
+    /** Выбранный горизонтальный импост (рамы или створки): ось, пролёт, края стекла над и под ним. */
+    const alignSubject = computed(() => {
+      const g = result.value?.geometry;
+      if (!g) return null;
+      const m = selInner.value?.m || selMullion.value?.m;
+      if (!m || m.dir !== 'h') return null;
+      const axis = m.y1, x1 = Math.min(m.x1, m.x2), x2 = Math.max(m.x1, m.x2);
+      const parts = g.cells.flatMap((c) => (c.parts || []).map((p) => ({ c, r: p.rect })));
+      const over = (r) => r.x < x2 - 5 && r.x + r.w > x1 + 5;
+      const above = parts.filter((p) => over(p.r) && p.r.y + p.r.h <= axis && axis - (p.r.y + p.r.h) < 200).sort((a, b) => (b.r.y + b.r.h) - (a.r.y + a.r.h))[0];
+      const below = parts.filter((p) => over(p.r) && p.r.y >= axis && p.r.y - axis < 200).sort((a, b) => a.r.y - b.r.y)[0];
+      return { axis, x1, x2, above: above ? above.r.y + above.r.h : null, below: below ? below.r.y : null };
+    });
+    /** Края стекла соседних блоков (не над / не под этим импостом), к которым можно выровнять. */
+    const alignTargets = computed(() => {
+      const g = result.value?.geometry, s = alignSubject.value;
+      if (!g || !s) return [];
+      const out = [], seen = new Set();
+      for (const c of g.cells) {
+        const name = c.sash ? (isDoor(c.type) ? 'Д' : 'С') + c.sash.n : 'глухая';
+        for (const p of c.parts || []) {
+          const r = p.rect;
+          if (r.x < s.x2 - 5 && r.x + r.w > s.x1 + 5) continue; // та же вертикаль — это свои части
+          for (const [edge, y, txt] of [['bottom', r.y + r.h, 'низ стекла'], ['top', r.y, 'верх стекла']]) {
+            const key = edge + Math.round(y);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push({ edge, y, label: `${txt} · ${name} · ${Math.round(y)} мм от верха` });
+          }
+        }
+      }
+      return out.sort((a, b) => a.y - b.y);
+    });
+    /** Сдвинуть импост: край стекла над ним — к «низу стекла», под ним — к «верху стекла» выбранного. */
+    function alignTo(k) {
+      const t = alignTargets.value[k], s = alignSubject.value;
+      if (!t || !s) return;
+      const own = t.edge === 'bottom' ? s.above : s.below;
+      if (own === null) { error.value = 'Нет стекла ' + (t.edge === 'bottom' ? 'над' : 'под') + ' импостом — выравнивать нечего'; return; }
+      const delta = Math.round(t.y - own);
+      if (!delta) return;
+      if (selInner.value) onMoveInner({ path: selInner.value.cell.path, i: selInner.value.k, delta });
+      else if (selMullion.value) moveMullion(selMullion.value.m.path, selMullion.value.m.i, delta);
+    }
     function setMullionPart(v) {
       const sm = selMullion.value;
       if (sm) moveMullion(sm.m.path, sm.m.i, Math.round(+v) - sm.s1);
@@ -1528,11 +1698,24 @@ export default {
 
     // ---------- Контекстное меню: разделить раму через соединитель ----------
     const ctx = ref(null);
+    const ctxBox = ref(null);
     function openCtx(e) {
       const cell = result.value?.geometry.cells.find((x) => e.x >= x.x && e.x <= x.x + x.w && e.y >= x.y && e.y <= x.y + x.h);
-      const mw = 470, mh = 430;
-      ctx.value = { ...e, cell: cell?.path ?? null, adapter: false,
-        left: Math.max(8, Math.min(e.clientX, window.innerWidth - mw - 8)), top: Math.max(8, Math.min(e.clientY, window.innerHeight - mh - 8)) };
+      // Направление по умолчанию — по ближней кромке: щелчок ближе к боковой — вертикально
+      const W = c.value.width, H = c.value.height;
+      const dir = Math.min(e.x, W - e.x) / W <= Math.min(e.y, H - e.y) / H ? 'h' : 'v';
+      ctx.value = { ...e, cell: cell?.path ?? null, adapter: false, dir, left: e.clientX, top: e.clientY };
+      // После отрисовки — по реальному размеру меню, чтобы оно целиком помещалось в окне
+      const fit = () => {
+        const el = ctxBox.value;
+        if (!el || !ctx.value) return;
+        // offset-размеры — без учёта анимации появления (scale), иначе меню «короче» и вылезает за низ
+        const w = el.offsetWidth, h = el.offsetHeight;
+        ctx.value.left = Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8));
+        ctx.value.top = Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8));
+      };
+      // сразу после отрисовки и ещё раз через кадр — когда картинки соединителей уже разложены
+      nextTick(() => { fit(); requestAnimationFrame(fit); });
     }
     function ctxSplit(dir, articleId) {
       const e = ctx.value;
@@ -1746,7 +1929,7 @@ export default {
 
     return {
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      orderId, orderInfo, orders, sysGroups, ctxBox, selPart, SIDE_NAMES, plainAddons, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

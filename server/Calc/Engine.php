@@ -184,6 +184,7 @@ final class Engine
                 'panel_in' => ($c['panel_color'] ?? 'profile') === 'white' ? '#f1f3f5' : $this->colors['in']['hex'],
                 'panel_out' => ($c['panel_color'] ?? 'profile') === 'white' ? '#f1f3f5' : $this->colors['out']['hex'],
                 'sill' => !empty($c['extras']['sill_depth']), 'drip' => !empty($c['extras']['drip_depth']),
+                'unit_sills' => $this->unitSills,
                 'sill_depth' => (int)($c['extras']['sill_depth'] ?? 0), 'drip_depth' => (int)($c['extras']['drip_depth'] ?? 0), 'sill_overhang' => (float)($this->set['sill_overhang'] ?? 50),
             ] + $this->geo,
             'bom' => $bom,
@@ -927,10 +928,39 @@ final class Engine
             $this->count['drip_m'] = $len / 1000;
             $this->add($this->catalog->generalArticle('drip'), $len / 1000, "× {$e['drip_depth']} мм");
         }
+        // Подоконник / отлив под отдельный блок составного изделия
+        foreach ((array)($e['unit_sills'] ?? []) as $us) {
+            $f = $this->unitFrame((string)($us['unit'] ?? ''));
+            if (!$f) continue;
+            $ul = $f['w'] + 2 * (float)$this->set['sill_overhang'];
+            $label = 'блок ' . ((int)$f['n'] + 1);
+            if (!empty($us['sill_depth'])) {
+                $this->count['sill']++;
+                $this->sillM += $ul / 1000;
+                $this->add($this->catalog->generalArticle('sill'), $ul * (float)$us['sill_depth'] / 1e6, "$label × {$us['sill_depth']} мм, L=" . round($ul));
+            }
+            if (!empty($us['drip_depth'])) {
+                $this->count['drip_m'] += $ul / 1000;
+                $this->add($this->catalog->generalArticle('drip'), $ul / 1000, "$label × {$us['drip_depth']} мм");
+            }
+            $this->unitSills[] = ['x' => $f['x'], 'y' => $f['y'], 'w' => $f['w'], 'h' => $f['h'], 'sill_depth' => (int)($us['sill_depth'] ?? 0), 'drip_depth' => (int)($us['drip_depth'] ?? 0), 'unit' => (string)$us['unit']];
+        }
     }
+
+    /** Подоконники и отливы отдельных блоков — для чертежа. */
+    private array $unitSills = [];
 
     /** @var list<array{side: string, article: array, size: float}> */
     private array $addons = [];
+
+    /** Рама блока составного изделия по пути узла (+ n — порядковый номер блока). */
+    private function unitFrame(string $path): ?array
+    {
+        foreach ($this->geo['frames'] as $n => $f) {
+            if (($f['path'] ?? null) === $path) return $f + ['n' => $n];
+        }
+        return null;
+    }
 
     /** Доборы: явный список addons[] + старые флаги связки couple_* (совместимость). */
     private function resolveAddons(array $c): array
@@ -944,7 +974,7 @@ final class Engine
                 $this->warnings[] = 'Добор не найден в каталоге или отключён';
                 continue;
             }
-            $list[] = ['side' => $side, 'article' => $art, 'size' => (float)$art['addon_size']];
+            $list[] = ['side' => $side, 'article' => $art, 'size' => (float)$art['addon_size'], 'unit' => isset($a['unit']) && $a['unit'] !== '' && $a['unit'] !== null ? (string)$a['unit'] : null];
         }
         $map = ['couple_left' => 'left', 'couple_right' => 'right', 'couple_top' => 'top'];
         foreach ($map as $k => $side) {
@@ -959,7 +989,7 @@ final class Engine
     {
         $sum = 0.0;
         foreach ($this->addons as $a) {
-            if ($a['side'] === $side) $sum += $a['size'];
+            if ($a['side'] === $side && $a['unit'] === null) $sum += $a['size'];
         }
         return $sum;
     }
@@ -1011,8 +1041,12 @@ final class Engine
         $vExtra = $this->addonSize('top') + $this->addonSize('bottom');
         $names = ['left' => 'слева', 'right' => 'справа', 'top' => 'сверху', 'bottom' => 'снизу'];
         foreach ($this->addons as $a) {
-            $len = in_array($a['side'], ['top', 'bottom'], true) ? $W : $H + $vExtra;
-            $this->profileArticle($a['article'], $len, "Добор {$names[$a['side']]}", $this->colored && ($this->set['lam_addon'] ?? '1') !== '0', 90, 'addon');
+            $f = $a['unit'] !== null ? $this->unitFrame($a['unit']) : null;
+            if ($a['unit'] !== null && !$f) { $this->warnings[] = 'Добор блока: блок не найден — добор не посчитан'; continue; }
+            $len = $f ? (in_array($a['side'], ['top', 'bottom'], true) ? $f['w'] : $f['h'])
+                : (in_array($a['side'], ['top', 'bottom'], true) ? $W : $H + $vExtra);
+            $label = "Добор {$names[$a['side']]}" . ($f ? ' (блок ' . ((int)$f['n'] + 1) . ')' : '');
+            $this->profileArticle($a['article'], $len, $label, $this->colored && ($this->set['lam_addon'] ?? '1') !== '0', 90, 'addon');
             $this->count['addon_m'] += $len / 1000;
         }
     }
@@ -1024,8 +1058,24 @@ final class Engine
         $off = ['left' => 0.0, 'right' => 0.0, 'top' => 0.0, 'bottom' => 0.0];
         $top = $this->addonSize('top');
         $bottom = $this->addonSize('bottom');
+        $uoff = [];
         foreach ($this->addons as $a) {
             $sz = $a['size'] ?: 10; // нащельник и т.п. рисуем тонкой полосой
+            if ($a['unit'] !== null) {
+                $f = $this->unitFrame($a['unit']);
+                if (!$f) continue;
+                $k = $a['unit'] . '|' . $a['side'];
+                $o = $uoff[$k] ?? 0.0;
+                $r = match ($a['side']) {
+                    'top' => ['x' => $f['x'], 'y' => $f['y'] - $o - $sz, 'w' => $f['w'], 'h' => $sz],
+                    'bottom' => ['x' => $f['x'], 'y' => $f['y'] + $f['h'] + $o, 'w' => $f['w'], 'h' => $sz],
+                    'left' => ['x' => $f['x'] - $o - $sz, 'y' => $f['y'], 'w' => $sz, 'h' => $f['h']],
+                    'right' => ['x' => $f['x'] + $f['w'] + $o, 'y' => $f['y'], 'w' => $sz, 'h' => $f['h']],
+                };
+                $uoff[$k] = $o + $a['size'];
+                $out[] = $r + ['side' => $a['side'], 'sku' => $a['article']['sku'], 'name' => $a['article']['name'], 'size' => $a['size'], 'unit' => $a['unit']];
+                continue;
+            }
             $o = $off[$a['side']];
             $r = match ($a['side']) {
                 'top' => ['x' => 0, 'y' => -$o - $sz, 'w' => $W, 'h' => $sz],
@@ -1533,8 +1583,9 @@ final class Engine
                 : 'снаружи ' . $col($this->colors['out']) . ', внутри ' . $col($this->colors['in']),
             'opening' => $opening,
             'extras' => implode(', ', $extras),
-            'thermal' => ($p = $this->physics($W, $H))['ro'] !== null ? 'R₀ ≈ ' . str_replace('.', ',', (string)$p['ro']) . ' м²·°С/Вт (оценка)' : '',
-            'weight' => '≈ ' . str_replace('.', ',', (string)$p['weight_kg']) . ' кг',
+            // Теплозащита и масса — по настройкам show_thermal / show_weight («Настройки конструктора → Расчёт»)
+            'thermal' => ($p = $this->physics($W, $H))['ro'] !== null && ($this->set['show_thermal'] ?? '0') === '1' ? 'R₀ ≈ ' . str_replace('.', ',', (string)$p['ro']) . ' м²·°С/Вт (оценка)' : '',
+            'weight' => ($this->set['show_weight'] ?? '0') === '1' ? '≈ ' . str_replace('.', ',', (string)$p['weight_kg']) . ' кг' : '',
         ], fn($v) => $v !== '');
     }
 

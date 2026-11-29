@@ -1,6 +1,6 @@
 import { glassLook } from '../glassKind.js';
 import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue';
-import { handleSvg2d } from '../handleShape.js';
+import { handleSvg2d, centerHandle } from '../handleShape.js';
 
 /*
  * Реалистичный SVG-чертёж изделия в миллиметрах.
@@ -168,6 +168,16 @@ export default {
       <g v-if="!compact && !bare && g.drip && outside">
         <polygon :points="dripPoints" :fill="acc.drip || '#f2f3f4'" class="drip"/>
       </g>
+      <!-- Подоконник / отлив отдельного блока -->
+      <template v-if="!compact && !bare">
+        <g v-for="(u, k) in g.unit_sills || []" :key="'us' + k">
+          <template v-if="!outside && u.sill_depth">
+            <rect :x="u.x - 50" :y="u.y + u.h + unitBottomAddon(u)" :width="u.w + 100" height="34" rx="3" :fill="acc.sill || '#f7f7f5'" class="sill"/>
+            <rect :x="u.x - 50" :y="u.y + u.h + unitBottomAddon(u) + 26" :width="u.w + 100" height="8" rx="2" fill="#000" fill-opacity=".1"/>
+          </template>
+          <polygon v-if="outside && u.drip_depth" :points="unitDrip(u)" :fill="acc.drip || '#f2f3f4'" class="drip"/>
+        </g>
+      </template>
 
       <!-- Изделие: при виде снаружи — зеркально -->
       <g :transform="outside ? 'matrix(-1 0 0 1 ' + g.width + ' 0)' : ''" :filter="compact || bare ? null : 'url(#' + uid + 'shadow)'">
@@ -268,13 +278,9 @@ export default {
               <rect v-if="outside && !compact && !bare" v-bind="sashOuter(c)" class="sash-recess"/>
             </template>
             <g v-for="(m, i) in c.inner_mullions || []" :key="'im' + i" class="mullion" :class="{ 'is-drag': isDragged(innerM(c, i)) }" :transform="offsetOf(innerM(c, i))">
-              <rect v-bind="mullionRect(m, 1)" :fill="color"/>
-              <rect v-for="(ch, k) in mullionFace(m, 1)" :key="'ch' + k" v-bind="ch.r" :class="ch.cls" :fill="ch.fill"/>
-              <line v-for="(l, k) in mullionEdges(m)" :key="k" v-bind="l" class="prof-line"/>
-              <rect v-if="editable && !compact && !bare && !layer" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
-                    @pointerdown.stop="startDrag($event, innerM(c, i))" @click.stop @dblclick.stop>
-                <title>Импост в створке: тяните, чтобы сдвинуть</title>
-              </rect>
+              <rect v-bind="mullionRect(m, BEAD_OVER)" :fill="color"/>
+              <rect v-for="(ch, k) in mullionFace(m, BEAD_OVER)" :key="'ch' + k" v-bind="ch.r" :class="ch.cls" :fill="ch.fill"/>
+              <line v-for="(l, k) in mullionEdges(m, BEAD_OVER)" :key="k" v-bind="l" class="prof-line"/>
             </g>
             <g v-for="(p, i) in partsOf(c)" :key="'p' + i">
               <!-- Штапик — только изнутри -->
@@ -302,6 +308,13 @@ export default {
             <line v-for="(l, i) in openK(c) > 0 || bare ? [] : opening(c)" :key="'o' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="opening" :class="{ 'opening--out': c.type.startsWith('door_out') }"/>
           </g>
           <rect v-if="!compact && !bare" :x="c.x" :y="c.y" :width="c.w" :height="c.h" class="hit" @dblclick.stop="$emit('toggle-open', c.path)"/>
+          <!-- Створка из нескольких заполнений (дверь: стекло + панель): щелчок по заполнению — выбрать только его -->
+          <template v-if="editable && !compact && !bare && (c.parts || []).length > 1">
+            <rect v-for="(p, k) in c.parts" :key="'ph' + k" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" class="part-hit"
+                  :class="{ 'is-selected': selected === 'p:' + c.path + ':' + k }" @click.stop="$emit('select', 'p:' + c.path + ':' + k)" @dblclick.stop="$emit('toggle-open', c.path)">
+              <title>Заполнение {{ k + 1 }}: щелчок — выбрать только его</title>
+            </rect>
+          </template>
         </g>
 
         <!-- Зоны захвата импостов — поверх ячеек -->
@@ -310,6 +323,15 @@ export default {
                 @pointerdown="startDrag($event, m)" @click.stop>
             <title>Импост: тяните, чтобы сдвинуть; щелчок — выбрать</title>
           </rect>
+        </g>
+        <!-- Импосты внутри створок (дверь: стекло сверху, панель снизу) — свои зоны захвата поверх ячеек -->
+        <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'imh' + c.path" :transform="sashTf(c)">
+          <g v-for="(m, i) in c.inner_mullions || []" :key="'imh' + i" class="mullion" :class="{ 'is-selected': selected === 'im:' + c.path + ':' + i, 'is-drag': isDragged(innerM(c, i)) }" :transform="offsetOf(innerM(c, i))">
+            <rect v-if="editable && !compact && !bare && !layer" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
+                  @pointerdown.stop="startDrag($event, innerM(c, i))" @click.stop @dblclick.stop>
+              <title>Импост в створке: тяните, чтобы сдвинуть; щелчок — выбрать</title>
+            </rect>
+          </g>
         </g>
         <rect v-if="selUnit && String(selected).startsWith('u:') && !compact && !bare" :x="selUnit.x - 10" :y="selUnit.y - 10" :width="selUnit.w + 20" :height="selUnit.h + 20" rx="8" class="sel-product"/>
         <rect v-if="selected === '*' && !compact && !bare" x="-14" y="-14" :width="g.width + 28" :height="g.height + 28" rx="10" class="sel-product"/>
@@ -591,8 +613,8 @@ export default {
       ];
     };
     /** Две длинные кромки импоста (торцы не обводятся — сливаются с рамой). */
-    const mullionEdges = (m) => {
-      const r = mullionRect(m, 1.5);
+    const mullionEdges = (m, over = 1.5) => {
+      const r = mullionRect(m, over);
       return m.dir === 'v'
         ? [{ x1: r.x, y1: r.y, x2: r.x, y2: r.y + r.height }, { x1: r.x + r.width, y1: r.y, x2: r.x + r.width, y2: r.y + r.height }]
         : [{ x1: r.x, y1: r.y, x2: r.x + r.width, y2: r.y }, { x1: r.x, y1: r.y + r.height, x2: r.x + r.width, y2: r.y + r.height }];
@@ -740,7 +762,7 @@ export default {
         if (d.m.inner) emit('move-inner', { path: d.m.inner.cell, i: d.m.inner.i, delta: Math.round(d.delta) });
         else emit('move-mullion', { path: d.m.path, i: d.m.i, delta: Math.round(d.delta) });
       } else {
-        emit('select', d.m.inner ? d.m.inner.cell : mkey(d.m));
+        emit('select', mkey(d.m));
       }
     }
     onBeforeUnmount(() => window.removeEventListener('pointermove', onMove));
@@ -767,7 +789,21 @@ export default {
     }
 
     /** Ручка: старые снимки без данных фурнитуры — по типу створки. */
+    /**
+     * Ручка — по центру видимого профиля створки: между кромкой створки и штапиком стекла
+     * (половина высоты профиля даёт ручку ближе к штапику: штапик перекрывает часть профиля).
+     */
+    /** Сколько доборов снизу у блока (подоконник — под ними). */
+    const unitBottomAddon = (u) => (g.value.addons || []).filter((a) => a.unit === u.unit && a.side === 'bottom').reduce((s, a) => s + (a.h || 0), 0);
+    /** Отлив под блоком (вид снаружи — зеркально). */
+    function unitDrip(u) {
+      const W = g.value.width, x0 = outside.value ? W - (u.x + u.w) : u.x, y = u.y + u.h + unitBottomAddon(u), d = Math.min(60, (u.drip_depth || 100) / 4);
+      return [[x0 - 40, y], [x0 + u.w + 40, y], [x0 + u.w + 50, y + d], [x0 - 50, y + d]].map((p) => p.join(',')).join(' ');
+    }
     function handleOf(c) {
+      return centerHandle(handleBase(c), c.sash, (c.parts || []).map((p) => p.rect).filter(Boolean), BEAD);
+    }
+    function handleBase(c) {
       if (c.sash.handle) return c.sash.handle;
       const s = c.sash, sh = c.sash_h ?? g.value.sash_h;
       if (c.type === 'tilt') return { x: s.x + s.w / 2, y: s.y + sh / 2, o: 'h' };
@@ -844,7 +880,7 @@ export default {
     }
 
     return { uid, g, outside, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
-      hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL,
+      hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };
   },

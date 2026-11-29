@@ -1,4 +1,5 @@
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, nextTick } from 'vue';
+import { useRoute } from 'vue-router';
 import { api } from '../api.js';
 import { TEMPLATES, newConstruction } from '../construction.js';
 
@@ -57,7 +58,7 @@ export default {
           <button class="btn btn--ghost btn--sm" @click="startNew(g)">+ Правило</button>
         </header>
 
-        <div v-for="r in rulesOf(g)" :key="r.id" class="rule" :class="{ 'is-off': r.active == 0, 'is-editing': editId === r.id }">
+        <div v-for="r in rulesOf(g)" :key="r.id" class="rule" :data-rule="r.id" :class="{ 'is-off': r.active == 0, 'is-editing': editId === r.id, 'is-target': targetId === r.id }">
           <template v-if="editId !== r.id">
             <label class="switch" title="Включить/выключить правило"><input type="checkbox" :checked="r.active == 1" @change="quick(r, { active: $event.target.checked ? 1 : 0 })"><span></span></label>
             <div class="rule__text">
@@ -167,7 +168,20 @@ export default {
         error.value = e.message;
       }
     }
-    onMounted(load);
+    // Переход из спецификации «по правилу»: открыть это правило на правку и прокрутить к нему
+    const route = useRoute();
+    const targetId = ref(null);
+    onMounted(async () => {
+      await load();
+      const name = route.query.rule;
+      if (!name) return;
+      const r = rules.value.find((x) => x.name === name);
+      if (!r) return;
+      targetId.value = r.id;
+      edit(r);
+      await nextTick();
+      document.querySelector('[data-rule="' + r.id + '"]')?.scrollIntoView({ block: 'center' });
+    });
 
     function edit(r) {
       draft.value = { ...r, qty: +r.qty, round_up: +r.round_up };
@@ -201,6 +215,6 @@ export default {
       load();
     }
 
-    return { GROUPS, SAMPLES, rules, articles, systems, usage, error, editId, draft, rulesOf, isBar, fmt, sentence, edit, startNew, save, quick, remove };
+    return { targetId, GROUPS, SAMPLES, rules, articles, systems, usage, error, editId, draft, rulesOf, isBar, fmt, sentence, edit, startNew, save, quick, remove };
   },
 };

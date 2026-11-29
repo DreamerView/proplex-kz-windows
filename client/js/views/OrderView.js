@@ -1,7 +1,7 @@
 import { ref, reactive, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
-import { money, num, date, today, STATUS_TONE } from '../format.js';
+import { money, num, date, today, shortNo, STATUS_TONE } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import ClientPicker from '../components/ClientPicker.js';
 import OrderDocuments from '../components/OrderDocuments.js';
@@ -19,7 +19,7 @@ export default {
         <div class="order-head__main">
           <router-link to="/orders" class="back">← Заказы</router-link>
           <h2 class="order-head__title">
-            Заказ № {{ o.number }}
+            <span :title="'Полный номер ' + o.number">Заказ № {{ shortNo(o.number) }}</span>
             <template v-if="o.client"><span class="order-head__sep">·</span><router-link :to="'/clients/' + o.client.id" class="order-head__client">{{ o.client.name }}</router-link></template>
             <small class="muted">от {{ date(o.created_at) }}</small>
           </h2>
@@ -63,7 +63,7 @@ export default {
                     <span class="muted small" v-if="it.snapshot?.description?.size">{{ it.snapshot.description.size }}</span>
                     <span v-if="it.snapshot?.warnings?.length" class="pill pill--amber" :title="it.snapshot.warnings.join('\\n')">⚠ {{ it.snapshot.warnings.length }}</span></div>
                   <dl v-if="it.snapshot" class="specs specs--compact">
-                    <template v-for="(label, k) in DESC" :key="k"><template v-if="k !== 'size' && it.snapshot.description[k]"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
+                    <template v-for="(label, k) in DESC" :key="k"><template v-if="k !== 'size' && it.snapshot.description[k] && (k !== 'weight' || show.weight) && (k !== 'thermal' || show.thermal)"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
                   </dl>
                 </div>
                 <div class="item__price">
@@ -143,7 +143,7 @@ export default {
               <router-link :to="'/clients/' + o.client.id"><b>{{ o.client.name }}</b></router-link>
               <span class="muted small">{{ [o.client.contact_person, o.client.phone, o.client.email].filter(Boolean).join(' · ') }}</span>
             </div>
-            <p v-else class="muted small">Клиент не выбран.</p>
+            <button v-else type="button" class="client-empty" @click="pickClient = true">👤 Контрагент не выбран — нажмите, чтобы найти или создать</button>
             <div class="mini-form">
               <label class="mini-form__wide">Адрес объекта<input :value="o.object_address" @change="patch({ object_address: $event.target.value })"></label>
               <label>Замер<input type="date" :value="o.measure_date" @change="patch({ measure_date: $event.target.value })"></label>
@@ -165,6 +165,7 @@ export default {
     const o = ref(null);
     const statuses = ref({});
     const payMethods = ref({});
+    const show = reactive({ weight: false, thermal: false });
     const costKinds = ref({});
     const stages = ref({});
     const taxDefault = ref(0);
@@ -192,6 +193,8 @@ export default {
       o.value = r.data;
       statuses.value = r.statuses;
       payMethods.value = r.pay_methods;
+      show.weight = !!r.show_weight;
+      show.thermal = !!r.show_thermal;
       costKinds.value = r.cost_kinds || {};
       stages.value = r.stages || {};
       taxDefault.value = r.tax_default ?? 0;
@@ -236,9 +239,9 @@ export default {
 
     onMounted(load);
     return {
-      o, statuses, payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, marginPct, sections, SECTIONS,
+      o, show, statuses, payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, marginPct, sections, SECTIONS,
       load, patch, setClient, addPayment, removePayment, duplicate, removeItem, removeOrder,
-      money, num, date, tone: STATUS_TONE, DESC,
+      money, num, date, shortNo, tone: STATUS_TONE, DESC,
     };
   },
 };

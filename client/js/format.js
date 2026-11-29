@@ -18,3 +18,9 @@ export const STATUS_TONE = {
   new: 'blue', measure: 'violet', measured: 'violet', offer: 'amber', contract: 'teal',
   prepaid: 'teal', production: 'orange', ready: 'green', installing: 'green', done: 'gray', lost: 'red',
 };
+
+/** Номер заказа без года: «2026-0003» → «003» (полный номер — в документах). */
+export const shortNo = (n) => {
+  const m = /^\d{4}-(\d+)$/.exec(String(n || ''));
+  return m ? String(+m[1]).padStart(3, '0') : String(n || '');
+};

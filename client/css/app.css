@@ -1364,3 +1364,70 @@ tr.is-noprice td { background: #fff1f1; }
 .drawing .hw-part line { stroke: #7d8894; stroke-width: 10; stroke-linecap: butt; opacity: .55; }
 .drawing .hw-part:hover line { stroke: #3f72b8; opacity: .9; }
 .drawing .hw-part-label { font-size: 30px; font-weight: 600; fill: #5d6875; text-anchor: middle; dominant-baseline: middle; pointer-events: none; paint-order: stroke; stroke: rgb(255 255 255 / .8); stroke-width: 6px; }
+
+/* ---------- Меню «Разделить раму» ---------- */
+.ctx { width: 400px; gap: 8px; padding: 10px; }
+.ctx__head { display: grid; gap: 1px; padding: 0 2px; }
+.ctx__head b { font-size: 14px; }
+.ctx__dirs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ctx__dirs button { display: grid; grid-template-columns: 30px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left; padding: 7px 9px; font: inherit; font-size: 12.5px; font-weight: 600; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface); cursor: pointer; color: var(--c-text); }
+.ctx__dirs button svg { grid-row: span 2; width: 30px; height: 22px; }
+.ctx__dirs button small { font-weight: 400; font-size: 10.5px; color: var(--c-muted); }
+.ctx__dirs button.is-on { border-color: var(--c-primary); background: var(--c-primary-soft); color: var(--c-primary); }
+.ctx-ico-frame { fill: #eef2f6; stroke: #8b98a6; stroke-width: 1.4; }
+.ctx-ico-cut { fill: #3f72b8; }
+.ctx__label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--c-muted); padding: 0 2px; }
+.ctx__cards { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; max-height: min(46vh, 360px); overflow: auto; }
+.ctx__card { display: grid; grid-template-columns: 44px 1fr; gap: 7px; align-items: center; padding: 5px 7px; text-align: left; font: inherit; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface); cursor: pointer; color: var(--c-text); }
+.ctx__card:hover { border-color: var(--c-primary); background: var(--c-primary-soft); }
+.ctx__card .conn-ico { width: 44px; height: 28px; }
+.ctx__card b { display: block; font-size: 12px; line-height: 1.2; }
+.ctx__card small { display: block; font-size: 10.5px; color: var(--c-muted); }
+.ctx__foot { display: flex; flex-wrap: wrap; gap: 4px; border-top: 1px solid var(--c-border); padding-top: 6px; }
+.ctx__foot .ctx__item { padding: 4px 8px; font-size: 12px; }
+.ctx__close { margin-left: auto; color: var(--c-muted) !important; }
+.align-box { display: grid; gap: 3px; margin-top: 8px; padding: 7px; border: 1px dashed var(--c-border); border-radius: 8px; } .align-box select { padding: 4px 6px; font-size: 12.5px; }
+.blk-extra { display: grid; gap: 5px; margin: 8px 0; padding: 8px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface-2); }
+.blk-add { display: grid; grid-template-columns: 52px minmax(0, 1fr) 22px; gap: 5px; align-items: center; font-size: 12px; }
+.blk-add select { padding: 3px 5px; font-size: 12px; min-width: 0; }
+.blk-sides { display: flex; flex-wrap: wrap; gap: 3px; }
+.blk-sides .chip { padding: 2px 8px; font-size: 11.5px; }
+.blk-sill { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; }
+.blk-sill label { display: grid; gap: 2px; }
+.blk-sill input { padding: 4px 6px; font-size: 12.5px; }
+a.rule-tag { text-decoration: none; cursor: pointer; }
+a.rule-tag:hover { background: var(--c-primary); color: #fff; }
+.rule.is-target { box-shadow: 0 0 0 2px var(--c-primary); }
+.drawing .part-hit { fill: transparent; cursor: pointer; }
+.drawing .part-hit:hover { fill: rgb(63 114 184 / .08); }
+.drawing .part-hit.is-selected { fill: rgb(63 114 184 / .14); stroke: #3f72b8; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-dasharray: 8 4; }
+
+/* ---------- Список заказов: компактно ---------- */
+.chips--compact .chip { padding: 3px 10px; font-size: 12px; }
+.orders-table { table-layout: fixed; width: 100%; font-size: 12.5px; }
+.orders-table th { font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--c-muted); padding: 6px 6px !important; border-right: 1px solid var(--c-border); }
+.orders-table td { padding: 4px 6px !important; border-right: 1px solid var(--c-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.orders-table th:last-child, .orders-table td:last-child { border-right: 0; }
+.orders-table .c { text-align: center; }
+.orders-table tbody tr { cursor: pointer; }
+.orders-table tbody tr:hover td { background: #f3f8ff; }
+.orders-table .ot-status { color: #4a5564; }
+.orders-table small { font-size: 11px; }
+
+/* ---------- Выбор контрагента ---------- */
+.cpick { display: grid; gap: 6px; padding: 8px; border: 1px solid #b9cde8; border-radius: 10px; background: var(--c-surface); box-shadow: 0 6px 18px rgb(20 30 45 / .08); }
+.cpick__input { padding: 7px 10px; font-size: 13.5px; }
+.cpick__list { display: grid; gap: 2px; max-height: 260px; overflow: auto; }
+.cpick__row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; font: inherit; font-size: 12.5px; text-align: left; border: 0; background: none; border-radius: 7px; cursor: pointer; color: var(--c-text); }
+.cpick__row span { display: grid; min-width: 0; }
+.cpick__row small { color: var(--c-muted); font-size: 11px; }
+.cpick__row:hover { background: #eef5fd; }
+.cpick__create { padding: 6px 8px; font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; border: 1px dashed var(--c-primary); background: #f3f8ff; color: var(--c-primary); border-radius: 7px; cursor: pointer; }
+.cpick__create small { font-weight: 400; }
+.cpick__hint { margin: 2px 4px; }
+.cpick__foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+.cpick__form { display: grid; gap: 6px; }
+.cpick__form input { padding: 6px 9px; font-size: 13px; }
+.client-empty { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; font: inherit; font-size: 13px; text-align: left; border: 1px dashed #b9c4d0; border-radius: 8px; background: var(--c-surface-2); color: var(--c-muted); cursor: pointer; }
+.client-empty:hover { border-color: var(--c-primary); color: var(--c-primary); background: #f3f8ff; }
+.client-empty--sm { padding: 4px 8px; font-size: 12px; flex: 1; }

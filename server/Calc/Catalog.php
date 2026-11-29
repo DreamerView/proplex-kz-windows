@@ -246,6 +246,8 @@ final class Catalog
                 'default_door_system_id' => (int)($set['default_door_system_id'] ?? 0),
                 'default_door_hardware_id' => (int)($set['default_door_hardware_id'] ?? 0),
                 'default_panel_id' => (int)($set['default_panel_id'] ?? 0),
+                'show_weight' => ($set['show_weight'] ?? '0') === '1',
+                'show_thermal' => ($set['show_thermal'] ?? '0') === '1',
             ],
         ];
     }

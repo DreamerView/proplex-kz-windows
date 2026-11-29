@@ -120,7 +120,6 @@ final class CrmController
         ];
         $errors = [];
         if (!$d['name']) $errors['name'] = $d['type'] === 'company' ? 'Укажите название организации' : 'Укажите ФИО клиента';
-        if (!$d['phone'] && !$d['email']) $errors['phone'] = 'Укажите телефон или e-mail';
         if ($d['email'] && !filter_var($d['email'], FILTER_VALIDATE_EMAIL)) $errors['email'] = 'Некорректный e-mail';
         if ($d['bin_iin'] && !preg_match('/^\d{12}$/', $d['bin_iin'])) $errors['bin_iin'] = 'БИН/ИИН — 12 цифр';
         if ($errors) throw new HttpException('Ошибка валидации', 422, $errors);
@@ -226,7 +225,7 @@ final class CrmController
         $order['events'] = ObjectController::events($id);
         $order['progress'] = ObjectController::progress($order['items'], $order['events']);
         return ['data' => $order, 'statuses' => self::STATUSES, 'pay_methods' => self::PAY_METHODS,
-            'cost_kinds' => ObjectController::KINDS, 'stages' => ObjectController::STAGES, 'tax_default' => (float)(self::setting('tax_pct') ?? 0), 'risk_default' => (float)(self::setting('risk_pct') ?? 0)];
+            'cost_kinds' => ObjectController::KINDS, 'stages' => ObjectController::STAGES, 'tax_default' => (float)(self::setting('tax_pct') ?? 0), 'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1', 'risk_default' => (float)(self::setting('risk_pct') ?? 0)];
     }
 
     private static function items(int $orderId): array
@@ -378,6 +377,7 @@ final class CrmController
             'company' => $set,
             'date' => $date,
             'valid_until' => date('Y-m-d', strtotime("$date +" . max(1, (int)($set['kp_validity_days'] ?? 14)) . ' days')),
+            'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1',
         ]];
     }
 }

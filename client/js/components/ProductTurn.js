@@ -1,7 +1,7 @@
 import { glassLook, LOOK_TONES } from '../glassKind.js';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import WindowDrawing from './WindowDrawing.js';
-import { ROSE, BOSS_R, layerImage, darken } from '../handleShape.js';
+import { ROSE, BOSS_R, layerImage, darken, centerHandle } from '../handleShape.js';
 
 /**
  * Объёмный вид изделия (CSS 3D).
@@ -313,7 +313,8 @@ export default {
           handle: null,
         };
         // Ручка
-        const h = s.handle;
+        // по центру видимого профиля — как на плоском чертеже
+        const h = centerHandle(s.handle, s, (c.parts || []).map((p) => p.rect).filter(Boolean));
         if (h) {
           const col = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : handleCol.value;
           const door = !!h.door || c.type.startsWith('door');
@@ -358,7 +359,7 @@ export default {
                   backgroundImage: layerImage(kind, i === n - 1 ? col : darken(col, 0.38 - 0.3 * i / (n - 1)), i === n - 1, codes) },
               }));
             };
-            const rW = ROSE.w * K, rH = ROSE.h * K, bW = (BOSS_R * 2 + 2) * K, lW = 26 * K, lH = 143 * K;
+            const rW = ROSE.w * K, rH = ROSE.h * K, bW = (BOSS_R * 2 + 2) * K, lW = 28 * K, lH = 144 * K;
             item.handle = {
               pos: { left: hx + 'px', top: hy + 'px' },
               rose: img('rose', -rW / 2, -rH / 2, rW, rH, 0, RT, base),

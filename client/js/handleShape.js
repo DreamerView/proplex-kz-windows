@@ -4,10 +4,10 @@
  */
 export const ROSE = { w: 34, h: 118 };
 export const BOSS_R = 17;
-export const LEVER = { w: 24, len: 142 };
+export const LEVER = { w: 26, len: 142 };
 
 /** Контур рычага: от ступицы сужается, затем — рукоять со скруглённым концом. */
-export const LEVER_PATH = 'M-12 0 C-12 20 -7.5 28 -7.5 42 L-8.6 124 C-9 141 9 141 8.6 124 L7.5 42 C7.5 28 12 20 12 0 Z';
+export const LEVER_PATH = 'M-13 0 C-13 18 -9.5 27 -9.5 42 L-11 122 C-11.4 142 11.4 142 11 122 L9.5 42 C9.5 27 13 18 13 0 Z';
 /** Розетка (скруглённый прямоугольник) — центр в оси вращения. */
 export const ROSE_PATH = `M${-ROSE.w / 2} ${-ROSE.h / 2 + 17} a17 17 0 0 1 34 0 v${ROSE.h - 34} a17 17 0 0 1 -34 0 Z`;
 
@@ -29,7 +29,7 @@ export function handleSvg2d(x, y, angle, col, uid, codes = []) {
     + `<path d="M-11 ${-ROSE.h / 2 + 18} a11 11 0 0 1 22 0 v${ROSE.h - 36} a11 11 0 0 1 -22 0 Z" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.1" vector-effect="non-scaling-stroke"/>`
     + key
     + `<path d="${LEVER_PATH}" fill="${col}" ${st}/><path d="${LEVER_PATH}" fill="${metal}"/>`
-    + `<path d="M-4 30 C-4.5 60 -5 100 -5 126" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2.4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`
+    + `<path d="M-5 30 C-5.5 60 -6.5 100 -6.5 126" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`
     + `<circle cx="0" cy="0" r="${BOSS_R}" fill="${col}" ${st}/><circle cx="0" cy="0" r="${BOSS_R}" fill="url(#${uid}hboss)"/>`
     + `<circle cx="0" cy="0" r="10" fill="none" stroke="#000" stroke-opacity=".12" vector-effect="non-scaling-stroke"/>`
     + btn + '</g>';
@@ -44,8 +44,8 @@ export function layerImage(kind, col, top, codes = []) {
   const edge = 'stroke="#55606c" stroke-width="0.8"';
   let vb, body;
   if (kind === 'lever') {
-    vb = '-13 -1 26 143';
-    body = `<path d="${LEVER_PATH}" fill="${col}" ${edge}/>` + (top ? `<path d="${LEVER_PATH}" fill="url(#m)"/><path d="M-4 30 C-4.5 60 -5 100 -5 126" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2"/>` : '');
+    vb = '-14 -1 28 144';
+    body = `<path d="${LEVER_PATH}" fill="${col}" ${edge}/>` + (top ? `<path d="${LEVER_PATH}" fill="url(#m)"/><path d="M-5 30 C-5.5 60 -6.5 100 -6.5 126" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2.4"/>` : '');
   } else if (kind === 'boss') {
     vb = '-18 -18 36 36';
     body = `<circle r="17" fill="${col}" ${edge}/>` + (top ? `<circle r="17" fill="url(#b)"/>` : '') + (top && codes.includes('handle_button') ? '<circle r="6" fill="#d23b3b"/>' : '');
@@ -63,4 +63,20 @@ export function darken(hex, k) {
   const h = String(hex).replace('#', '');
   const c = [0, 2, 4].map((i) => Math.round((parseInt(h.slice(i, i + 2), 16) || 0) * (1 - k)));
   return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Ручка — по центру видимого профиля створки: между кромкой створки и штапиком стекла (bead — видимая ширина штапика, мм).
+ * h — положение ручки от расчёта, s — створка {x, y, w, h}, rects — прямоугольники стекла/панелей створки.
+ */
+export function centerHandle(h, s, rects, bead = 22) {
+  if (!h || h.door || !rects || !rects.length) return h;
+  if (h.o === 'v') {
+    const left = h.x < s.x + s.w / 2;
+    const edge = left ? Math.min(...rects.map((r) => r.x)) - bead : Math.max(...rects.map((r) => r.x + r.w)) + bead;
+    const outer = left ? s.x : s.x + s.w;
+    return Math.abs(edge - outer) > 20 ? { ...h, x: (outer + edge) / 2 } : h;
+  }
+  const edge = Math.min(...rects.map((r) => r.y)) - bead;
+  return edge - s.y > 20 ? { ...h, y: (s.y + edge) / 2 } : h;
 }

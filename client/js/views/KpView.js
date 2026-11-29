@@ -56,7 +56,7 @@ export default {
           <div class="kp-item__info">
             <h3>{{ it.name }}</h3>
             <dl class="specs specs--kp">
-              <template v-for="(label, k) in DESC" :key="k"><template v-if="it.snapshot?.description?.[k]"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
+              <template v-for="(label, k) in DESC" :key="k"><template v-if="it.snapshot?.description?.[k] && (k !== 'weight' || kp?.show_weight) && (k !== 'thermal' || kp?.show_thermal)"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
             </dl>
           </div>
           <div class="kp-item__price">

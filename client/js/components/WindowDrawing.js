@@ -96,8 +96,8 @@ export default {
         <linearGradient :id="uid + 'bb'" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".28"/><stop offset="1" stop-color="#000" stop-opacity=".06"/></linearGradient>
         <linearGradient :id="uid + 'bl'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".6" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".05"/></linearGradient>
         <linearGradient :id="uid + 'br'" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".04"/></linearGradient>
-        <linearGradient :id="uid + 'mv'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".4"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></linearGradient>
-        <linearGradient :id="uid + 'mh'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+        <linearGradient :id="uid + 'mv'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></linearGradient>
+        <linearGradient :id="uid + 'mh'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
         <linearGradient :id="uid + 'metal'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>
         <linearGradient :id="uid + 'metalv'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>
         <pattern :id="uid + 'woodh'" width="400" height="18" patternUnits="userSpaceOnUse">
@@ -147,12 +147,12 @@ export default {
         <linearGradient :id="uid + 'pipev'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".32"/><stop offset=".32" stop-color="#fff" stop-opacity=".7"/><stop offset=".55" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></linearGradient>
         <linearGradient :id="uid + 'pipeh'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".32"/><stop offset=".32" stop-color="#fff" stop-opacity=".7"/><stop offset=".55" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></linearGradient>
         <!-- Полка импоста: слегка выпуклая -->
-        <linearGradient :id="uid + 'mfacev'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".07"/><stop offset=".4" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
-        <linearGradient :id="uid + 'mfaceh'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".05"/><stop offset=".4" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
+        <linearGradient :id="uid + 'mfacev'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".07"/><stop offset=".4" stop-color="#fff" stop-opacity=".14"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
+        <linearGradient :id="uid + 'mfaceh'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".05"/><stop offset=".4" stop-color="#fff" stop-opacity=".14"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
         <!-- Штапик: скошен к стеклу — у стекла тень, у профиля блик -->
-        <linearGradient :id="uid + 'beadt'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".45" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+        <linearGradient :id="uid + 'beadt'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".45" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
         <linearGradient :id="uid + 'beadb'" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset=".55" stop-color="#000" stop-opacity=".06"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>
-        <linearGradient :id="uid + 'beadl'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".65"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+        <linearGradient :id="uid + 'beadl'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".26"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
         <linearGradient :id="uid + 'beadr'" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".16"/><stop offset=".55" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></linearGradient>
         <marker :id="uid + 'arr'" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
           <path d="M0,2 L10,5 L0,8 z" class="dim-arrow"/>
@@ -305,6 +305,8 @@ export default {
               <rect v-if="!noGlass" :x="p.rect.x - SEAL" :y="p.rect.y - SEAL" :width="p.rect.w + 2 * SEAL" :height="p.rect.h + 2 * SEAL" :fill="outside ? '#1d2126' : (acc.seal || '#24272b')"/>
               <rect v-else :x="p.rect.x - SEAL / 2" :y="p.rect.y - SEAL / 2" :width="p.rect.w + SEAL" :height="p.rect.h + SEAL" fill="none" :stroke="outside ? '#1d2126' : (acc.seal || '#24272b')" :stroke-width="SEAL"/>
               <rect v-if="!noGlass || p.glass.kind === 'panel'" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" :fill="glassFill(p.glass)" class="glass"/>
+              <!-- Дистанционная рамка стеклопакета у кромки -->
+              <rect v-if="!noGlass && p.glass.kind !== 'panel' && !compact" :x="p.rect.x + 5" :y="p.rect.y + 5" :width="Math.max(0, p.rect.w - 10)" :height="Math.max(0, p.rect.h - 10)" class="glass-spacer"/>
               <rect v-if="p.glass.kind === 'panel' && panelColor()" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" :fill="'url(#' + uid + 'paneltex)'" class="panel-tex"/>
               <template v-if="p.glass.kind !== 'panel' && !compact && !noGlass && glassLook(p.glass) !== 'frost' && glassLook(p.glass) !== 'pattern'">
                 <polygon v-for="(gl, k) in glare(p.rect)" :key="k" :points="gl" class="glare" :class="'glare--' + glassLook(p.glass)"/>

@@ -1843,3 +1843,7 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 }
 .cf__seal { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .cf__seal input { width: auto !important; }
+
+/* Стеклопакет реалистичнее: дистанционная рамка, кромка; блики мягче */
+.drawing .glass-spacer { fill: none; stroke: #7d8791; stroke-width: 7; stroke-opacity: .55; pointer-events: none; }
+.s3d__glass { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .45), inset 0 0 0 var(--sp, 4px) rgb(96 106 116 / .55), inset 0 0 0 calc(var(--sp, 4px) + 1px) rgb(40 46 52 / .35), inset 0 0 14px rgb(20 60 80 / .25); }

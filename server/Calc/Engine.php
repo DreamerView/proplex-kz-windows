@@ -199,6 +199,9 @@ final class Engine
                 'outer' => $this->outerSize($W, $H), 'opening' => $this->openingInfo($c),
                 'frame_h' => (float)$s['frame_h'], 'mullion_h' => (float)$s['mullion_h'], 'sash_h' => (float)$s['sash_h'], 'overlap' => (float)$s['sash_overlap'], 'depth' => (int)$s['depth_mm'],
                 'color_out' => $this->colors['out']['hex'], 'color_in' => $this->colors['in']['hex'],
+                // Тело профиля (в массе или белое) и плёнка по сторонам — для торцов в 3D
+                'core_hex' => $this->mass['hex'] ?? '#f1f3f4',
+                'lam_out' => (float)($this->colors['out']['price_per_m'] ?? 0) > 0, 'lam_in' => (float)($this->colors['in']['price_per_m'] ?? 0) > 0,
                 'texture_out' => $this->colors['out']['texture'] ?? 'plain', 'texture_in' => $this->colors['in']['texture'] ?? 'plain',
                 'acc' => array_map(fn($a) => $a['hex'] ?? null, $this->acc),
                 // Сэндвич-панели: по умолчанию в цвет профиля (каждая сторона своим), вручную — белые

@@ -108,7 +108,11 @@ export default {
     const d = computed(() => Math.max(10, mm(props.depth)));
     const colIn = computed(() => g.value.color_in || '#ffffff');
     const colOut = computed(() => g.value.color_out || colIn.value);
-    const band = (dirDeg) => `linear-gradient(${dirDeg}deg, ${colIn.value} 0 46%, #2a2f35 46% 54%, ${colOut.value} 54% 100%)`;
+    /** Тело ПВХ (белое или окрашенное в массе) и плёнка: торец показывает тело, плёнка — тонкий слой на ламинированной стороне. */
+    const core = computed(() => g.value.core_hex || '#f1f3f4');
+    const filmIn = computed(() => (g.value.lam_in ? colIn.value : core.value));
+    const filmOut = computed(() => (g.value.lam_out ? colOut.value : core.value));
+    const band = (dirDeg) => `linear-gradient(${dirDeg}deg, ${filmIn.value} 0 2.5%, ${core.value} 2.5% 45%, #2a2f35 45% 47%, ${core.value} 47% 53%, #2a2f35 53% 55%, ${core.value} 55% 97.5%, ${filmOut.value} 97.5% 100%)`;
 
     const sceneStyle = computed(() => ({ width: size.value.w + 'px', height: size.value.h + 'px',
       marginLeft: ext.value.l * k.value + 'px', marginRight: ext.value.r * k.value + 'px',
@@ -319,7 +323,7 @@ export default {
     /** Откосы проёмов створок: стенки на всю глубину рамы, видны, когда створка открыта. */
     const reveals = computed(() => {
       const K = k.value, D = d.value, out = [];
-      const bg = `linear-gradient(90deg, ${colIn.value}, #2a2f35 50%, ${colOut.value}), ${colIn.value}`;
+      const bg = `linear-gradient(90deg, ${filmIn.value} 0 2.5%, ${core.value} 2.5% 48%, #2a2f35 48% 52%, ${core.value} 52% 97.5%, ${filmOut.value} 97.5%), ${core.value}`;
       for (const c of g.value.cells || []) {
         if (!c.sash) continue;
         const L = { x: c.light.x * K, y: c.light.y * K, w: c.light.w * K, h: c.light.h * K };
@@ -333,7 +337,7 @@ export default {
     });
 
     /** Сечение профиля по глубине (снаружи → внутрь). */
-    const section = (dir) => `linear-gradient(${dir}deg, ${colOut.value} 0 22%, #2a2f35 22% 26%, ${colOut.value} 26% 34%, #d7dce1 34% 36%, ${colIn.value} 36% 78%, #2a2f35 78% 81%, ${colIn.value} 81% 100%)`;
+    const section = (dir) => `linear-gradient(${dir}deg, ${filmOut.value} 0 3%, ${core.value} 3% 22%, #2a2f35 22% 25%, ${core.value} 25% 78%, #2a2f35 78% 81%, ${core.value} 81% 97%, ${filmIn.value} 97% 100%)`;
     /** Оттенок стекла в объёме — по виду стекла. */
     /** Стекло в объёме — те же цвета, что на плоском чертеже, почти непрозрачное, с бликами. */
     const glassTint = (gl) => {
@@ -392,10 +396,15 @@ export default {
             ...f, style: { ...f.style, background: `linear-gradient(rgb(0 0 0 / ${[0, 0.08, 0.22, 0.03, 0.3][i]}), rgb(0 0 0 / ${[0, 0.08, 0.22, 0.03, 0.3][i]})), ${section(i < 2 ? 90 : 180)}` },
           })),
           // Стекло — в толще створки, полупрозрачное; панель рисуется на лицах
-          glass: (c.parts || []).filter((p) => p.glass.kind !== 'panel').map((p) => ({
-            left: (p.rect.x - s.x) * K + 'px', top: (p.rect.y - s.y) * K + 'px', width: p.rect.w * K + 'px', height: p.rect.h * K + 'px',
-            transform: `translateZ(${-Math.min(T * 0.3, mm(18))}px)`, background: glassTint(p.glass),
-          })),
+          // Стеклопакет: наружное стекло в глубине, дистанционная рамка по краю, внутреннее стекло ближе — объём при повороте
+          glass: (c.parts || []).filter((p) => p.glass.kind !== 'panel').flatMap((p) => {
+            const box = { left: (p.rect.x - s.x) * K + 'px', top: (p.rect.y - s.y) * K + 'px', width: p.rect.w * K + 'px', height: p.rect.h * K + 'px' };
+            const z1 = -Math.min(T * 0.25, mm(14)), gap = Math.max(2, mm(Math.min(24, (p.glass.thickness || 24) * 0.7)));
+            return [
+              { ...box, transform: `translateZ(${z1 - gap}px)`, background: glassTint(p.glass), opacity: 0.55, '--sp': Math.max(2, mm(9)) + 'px' },
+              { ...box, transform: `translateZ(${z1}px)`, background: glassTint(p.glass), '--sp': Math.max(2, mm(9)) + 'px' },
+            ];
+          }),
           handle: null,
         };
         // Ручка

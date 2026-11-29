@@ -23,12 +23,12 @@ final class AdminController
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'waste_pct' => 'f',
-            'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'pack_qty' => 'fn',
+            'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'pack_qty' => 'fn',
             'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b',
             'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'fit_brand' => 'so', 'fit_depth' => 'in', 'reinf_cat_id' => 'in',
         ],
         'reinf_catalog' => [
-            'code' => 's', 'sku' => 's', 'shape' => 'so', 'dims' => 'so', 'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'price' => 'f',
+            'code' => 's', 'sku' => 's', 'shape' => 'so', 'dims' => 'so', 'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'price' => 'f',
             'supplier_id' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b', 'fit_profiles' => 'so',
         ],
         'glass' => ['name' => 's', 'kind' => 's', 'category' => 's', 'subgroup' => 'so', 'tint' => 'hex', 'supplier_id' => 'in', 'formula' => 's', 'thickness' => 'i', 'chambers' => 'i', 'price_m2' => 'f', 'weight_m2' => 'f', 'r_value' => 'f', 'min_area' => 'f', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],

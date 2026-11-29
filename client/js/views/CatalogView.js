@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { useRoute } from 'vue-router';
 import EditableTable from '../components/EditableTable.js';
 import SystemTree, { sysMatch } from '../components/SystemTree.js';
-import { SHAPES, fits, reinfSvg, profileSvg, catLabel } from '../section.js';
+import { SHAPES, fits, reinfSvg, profileSvg, catLabel, inertia, stiffness } from '../section.js';
 import SettingsForm from '../components/SettingsForm.js';
 import { lookups, loadLookups, opt, ROLES } from '../lookups.js';
 import { money } from '../format.js';
@@ -147,7 +147,7 @@ export default {
                   <div v-for="g in matchList" :key="g.code" class="match__row" :class="{ 'is-sel': previewCode === g.code, 'is-on': g.inSys, 'is-bad': !g.linked }" @mouseenter="matchPreview = g.code">
                     <span class="match__pic" v-html="reinfSvg(g.rows[0], 34)"></span>
                     <div class="match__txt"><b>{{ g.code }} · {{ secName(g.rows[0]) }}</b>
-                      <small>стенка {{ g.rows.map((r) => (+r.thickness_mm).toFixed(1).replace('.', ',')).join(' / ') }} мм · {{ g.rows[0].sku }}
+                      <small>стенка {{ g.rows.map((r) => (+r.thickness_mm).toFixed(1).replace('.', ',')).join(' / ') }} мм · J {{ g.rows.map((r) => String(stiffness(r) ?? '—').replace('.', ',')).join(' / ') }} см⁴ · {{ g.rows[0].sku }}
                         · <span :class="g.linked ? 'text-ok' : 'text-danger'">{{ g.linked ? '✓ подходит по каталогу' : '✗ не отмечено в каталоге' }}</span></small></div>
                     <span class="match__acts">
                       <button v-if="!g.linked && matchProfile" type="button" class="btn btn--ghost btn--xs" title="Отметить в каталоге: сечение подходит к этому профилю" @click="linkFit(g)">✓ подходит</button>
@@ -285,6 +285,28 @@ export default {
           :defaults="{ kind: 'window', depth_mm: 70, chambers: 5, glass_min: 24, glass_max: 42, frame_h: 63, sash_h: 57, mullion_h: 82, sash_overlap: 8, glass_bite: 14, sort: 200 }"
           @changed="loadLookups('systems')"/>
       </template>
+        <!-- Проверка системы: всё ли настроено -->
+        <div v-if="sysCheck" class="modal-back" @click.self="sysCheck = null">
+          <div class="modal fit-modal chk-modal">
+            <div class="modal__head"><b>Проверка системы «{{ sysCheck.name }}»</b>
+              <button type="button" class="icon-btn" @click="sysCheck = null">✕</button></div>
+            <div class="fit-modal__sec" v-if="sysCheck.res">
+              <span class="chk-sum chk-sum--error" v-if="sysCheck.res.summary.error">✕ {{ sysCheck.res.summary.error }} ошиб.</span>
+              <span class="chk-sum chk-sum--warn" v-if="sysCheck.res.summary.warn">! {{ sysCheck.res.summary.warn }} замеч.</span>
+              <span class="chk-sum chk-sum--ok">✓ {{ sysCheck.res.summary.ok }} в порядке</span>
+              <button type="button" class="link-btn small" style="margin-left:auto" @click="runCheck(sysCheck.id)">↻ проверить снова</button>
+            </div>
+            <div class="fit-modal__list">
+              <p v-if="!sysCheck.res" class="muted small">Проверяю…</p>
+              <div v-else v-for="(it, k) in sysCheck.res.items" :key="k" class="chk-row" :class="'chk-row--' + it.level">
+                <span class="chk-row__ico">{{ it.level === 'ok' ? '✓' : it.level === 'warn' ? '!' : '✕' }}</span>
+                <span class="chk-row__area">{{ it.area }}</span>
+                <span class="chk-row__text">{{ it.text }}</span>
+                <router-link v-if="it.link && it.level !== 'ok'" :to="it.link" class="link-btn small" @click="sysCheck = null">исправить →</router-link>
+              </div>
+            </div>
+          </div>
+        </div>
     </section>
   `,
   setup() {
@@ -380,6 +402,8 @@ export default {
       { f: 'dims', label: 'Стороны, мм', type: 'text', w: 110, placeholder: '38×20×38×20' },
       { f: 'thickness_mm', label: 'Стенка, мм', type: 'num', w: 60 },
       { f: 'weight_kg_m', label: 'кг/м', type: 'num', w: 60 },
+      { f: 'j_cm4', label: 'J, см⁴', type: 'num', w: 60, placeholder: (r) => { const j = inertia(r.shape, r.dims, +r.thickness_mm || 1.5); return j ? '≈ ' + String(j[0]).replace('.', ',') : '—'; },
+        hint: 'Жёсткость (момент инерции) поперёк окна. Пусто — считается по сечению (серым). Из каталога поставщика — впишите. По ней подбирается армирование для длинных брусков' },
       { f: 'price', label: 'Цена за м', type: 'num', w: 80 },
       { ...sup, w: 140 },
       { f: '_fitp', label: 'Подходит к', type: 'render', w: 130, render: (r) => fitProfilesHtml(r), title: () => 'Нажмите — отметить профили (рама, створка, импост систем)', click: (r) => openFit(r) },
@@ -410,6 +434,7 @@ export default {
       { f: 'sku', label: 'Код', type: 'label', w: 85 },
       { f: '_fit', label: 'К профилю', type: 'render', w: 85, render: (r) => fitInfo(r).html, title: (r) => fitInfo(r).title },
       { f: 'weight_kg_m', label: 'кг/м', type: 'label', w: 50 },
+      { f: '_j', label: 'J, см⁴', type: 'render', w: 55, render: (r) => { const j = stiffness(r); return j ? String(j).replace('.', ',') : '—'; }, title: () => 'Жёсткость поперёк окна: из каталога армирования или расчётная по сечению' },
       { f: 'price', label: 'Цена за м', type: 'label', w: 70 },
       { f: 'active', label: 'Вкл', type: 'bool' },
       { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, w: 150, more: true },
@@ -554,13 +579,19 @@ export default {
           const th = String(c.thickness_mm || '').replace('.', '').replace(/0+$/, '');
           await api.adminCreate('reinf_catalog', {
             code: clone.code, sku: rows.length > 1 ? `${clone.code}-${th}` : clone.code, shape: c.shape, dims: c.dims, thickness_mm: c.thickness_mm,
-            weight_kg_m: c.weight_kg_m, price: c.price, supplier_id: clone.supplier || c.supplier_id, whip_len: c.whip_len, active: 1, // к каким профилям подходит — отмечается заново для нового артикула
+            weight_kg_m: c.weight_kg_m, j_cm4: c.j_cm4, price: c.price, supplier_id: clone.supplier || c.supplier_id, whip_len: c.whip_len, active: 1, // к каким профилям подходит — отмечается заново для нового артикула
           });
         }
         Object.assign(clone, { code: '', from: '' });
         await loadLookups('reinf_catalog');
         catTable.value?.load?.();
       } catch (e) { alert(e.message); }
+    }
+    // ----- Проверка системы -----
+    const sysCheck = ref(null);
+    async function runCheck(id, name) {
+      sysCheck.value = { id, name: name || sysCheck.value?.name || '', res: null };
+      try { sysCheck.value.res = (await api.systemCheck(id)).data; } catch (e) { alert(e.message); sysCheck.value = null; }
     }
     // ----- Доборы: дерево -----
     const addonSys = ref('');
@@ -733,6 +764,7 @@ export default {
     ];
     const systemCols = [
       { f: 'active', label: 'Вкл', type: 'bool' },
+      { f: '_chk', label: 'Проверка', type: 'render', w: 80, render: () => '<span class="link-btn small">проверить</span>', title: () => 'Всё ли настроено: профили, армирование и жёсткость, штапики, уплотнители, ограничения, доборы, цены', click: (r) => runCheck(r.id, r.name) },
       { f: 'name', label: 'Система', type: 'text', w: 200 },
       { f: 'kind', label: 'Тип', type: 'select', options: [{ v: 'window', t: 'Оконная' }, { v: 'door', t: 'Дверная' }], w: 90 },
       { f: 'depth_mm', label: 'Глубина', type: 'int', w: 60 }, { f: 'chambers', label: 'Камер', type: 'int', w: 55 },
@@ -783,7 +815,7 @@ export default {
 
     return { TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
       reinfMode, reinfSys, matchRole, matchPreview, matchAll, matchHidden, previewCode, secName,
-      ROLE_SHORT, linkFit, unlinkFit, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
+      ROLE_SHORT, linkFit, unlinkFit, stiffness, sysCheck, runCheck, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
       catRows, catCols, catLabel, money,
       MATCH_ROLES, shapeName, reinfSvg, addonSys, addonItems, addonFilter, addonSysId, addonFitDefaults,
       mosqSysCols, mosqMeshCols, mosqArtCols, hwOptCols, glassOptCols,

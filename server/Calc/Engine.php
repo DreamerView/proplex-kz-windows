@@ -1123,24 +1123,56 @@ final class Engine
         return $out;
     }
 
-    /** Армирование: выбранное в конструкторе (c.reinf.frame/sash/mullion) или первое по системе. */
-    private function reinfArticle(string $role): ?array
+    /** Нужная жёсткость армирования для бруска такой длины, см⁴ (0 — не проверять). */
+    private function reinfNeed(float $len): float
+    {
+        $edge = (float)($this->set['reinf_j_len'] ?? 1800);
+        return (float)($len > $edge ? ($this->set['reinf_j_long'] ?? 0) : ($this->set['reinf_j_short'] ?? 0));
+    }
+
+    /** Предупреждение один раз на текст. */
+    private function warnOnce(string $text): void
+    {
+        if (!in_array($text, $this->warnings, true)) $this->warnings[] = $text;
+    }
+
+    /**
+     * Армирование: выбранное в конструкторе (c.reinf.frame/sash/mullion) или подобранное по системе.
+     * Подбор — первое подходящее к профилю, у которого жёсткость J хватает для бруска этой длины;
+     * если жёсткого нет — самое жёсткое с предупреждением.
+     */
+    private function reinfArticle(string $role, float $len = 0): ?array
     {
         $key = substr($role, 6); // reinf_frame → frame
         $id = (int)($this->c['reinf'][$key] ?? 0);
         $profile = $this->roles[$key][0] ?? null; // профиль, в который вставляется армирование
+        $need = $len > 0 ? $this->reinfNeed($len) : 0.0;
+        $fmt = fn($v) => str_replace('.', ',', rtrim(rtrim(number_format((float)$v, 2, '.', ''), '0'), '.'));
         foreach ($this->roles[$role] ?? [] as $a) {
             if ((int)$a['id'] !== $id) continue;
             if ($profile) {
                 [$ok, $why] = Section::fits($a, $profile);
                 if (!$ok) $this->warnings[] = "Армирование «{$a['name']}» не подходит к профилю «{$profile['name']}»: $why";
             }
+            $j = Section::stiffness($a);
+            if ($need > 0 && $j !== null && $j + 1e-6 < $need) {
+                $this->warnOnce("Армирование «{$a['name']}» слабое для бруска " . round($len) . " мм: J = {$fmt($j)} см⁴, нужно не меньше {$fmt($need)} см⁴ (выбрано вручную)");
+            }
             return $a;
         }
-        // По умолчанию — первое подходящее к профилю (по списку или размеру камеры)
+        // По умолчанию — подходящее к профилю (по списку или размеру камеры) и достаточно жёсткое
         if ($profile) {
-            foreach ($this->roles[$role] ?? [] as $a) {
-                if (Section::fits($a, $profile)[0]) return $a;
+            $ok = array_values(array_filter($this->roles[$role] ?? [], fn($a) => Section::fits($a, $profile)[0]));
+            if ($ok) {
+                if ($need <= 0) return $ok[0];
+                foreach ($ok as $a) {
+                    $j = Section::stiffness($a);
+                    if ($j === null || $j + 1e-6 >= $need) return $a;
+                }
+                usort($ok, fn($x, $y) => (Section::stiffness($y) ?? 0) <=> (Section::stiffness($x) ?? 0));
+                $a = $ok[0];
+                $this->warnOnce("Нет армирования нужной жёсткости для бруска " . round($len) . " мм (нужно J ≥ {$fmt($need)} см⁴) — взято самое жёсткое «{$a['name']}», J = {$fmt(Section::stiffness($a))} см⁴. Добавьте сечение или стенку 2,0 мм в систему");
+                return $a;
             }
             if (!empty($this->roles[$role])) {
                 $this->warnings[] = "Нет армирования, подходящего к профилю «{$profile['name']}» — взято «{$this->roles[$role][0]['name']}». Проверьте «Материалы и цены → Армирование»";
@@ -1681,7 +1713,7 @@ final class Engine
         }
         $len = $profileLen - 2 * ($inset ?? (float)$this->sys['reinf_inset']);
         if ($len > 100) {
-            $a = $this->reinfArticle($role);
+            $a = $this->reinfArticle($role, $profileLen);
             $this->add($a, $len / 1000);
             if ($a) { // армирование режется из хлыстов под 90° — в карту раскроя
                 $label = ['reinf_frame' => 'Арм. рамы', 'reinf_sash' => 'Арм. створки', 'reinf_mullion' => 'Арм. импоста'][$role] ?? 'Армирование';

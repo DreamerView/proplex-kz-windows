@@ -76,7 +76,7 @@ export default {
                 <input v-else-if="c.type === 'color'" type="color" :value="row[c.f]" @change="save(row, c.f, $event.target.value)">
                 <textarea v-else-if="c.type === 'textarea'" rows="2" :value="row[c.f]" @change="save(row, c.f, $event.target.value)"></textarea>
                 <input v-else :type="c.type === 'text' ? 'text' : 'number'" :step="c.type === 'int' ? 1 : 'any'" :value="row[c.f]"
-                       :placeholder="c.placeholder || ''" @change="save(row, c.f, $event.target.value)">
+                       :placeholder="(typeof c.placeholder === 'function' ? c.placeholder(row) : c.placeholder) || ''" @change="save(row, c.f, $event.target.value)">
               </td>
               <td v-if="!readonly"><button class="icon-btn icon-btn--danger" title="Удалить" @click="remove(row)">✕</button></td>
             </tr>

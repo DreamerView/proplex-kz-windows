@@ -49,6 +49,41 @@ export function fits(reinf, profile) {
   return [false, `сечение ${f(b[0])}×${f(b[1])} не входит в камеру ${f(cw)}×${f(ch)} мм`];
 }
 
+/**
+ * Момент инерции тонкостенного сечения, см⁴ (как Section::inertia): [по глубине профиля (изгиб от ветра), по высоте].
+ */
+export function inertia(shape, dims, t = 1.5) {
+  // Наружные размеры → осевая линия стенок
+  const dirs = DIRS[shape], s = sides(shape, dims).map((v) => Math.max(v - t, t));
+  if (shape === 'strip' && s.length) s[0] += t;
+  if (!dirs || !s.length || !(t > 0)) return null;
+  const segs = [];
+  let x = 0, y = 0;
+  dirs.forEach(([dx, dy], i) => {
+    const len = s[i] || 0;
+    if (len <= 0) return;
+    segs.push({ a: len * t, mx: x + dx * len / 2, my: y + dy * len / 2, len, h: dy === 0 });
+    x += dx * len; y += dy * len;
+  });
+  const area = segs.reduce((v, g) => v + g.a, 0);
+  if (!area) return null;
+  const cx = segs.reduce((v, g) => v + g.a * g.mx, 0) / area, cy = segs.reduce((v, g) => v + g.a * g.my, 0) / area;
+  let iy = 0, ix = 0;
+  for (const g of segs) {
+    const long = t * g.len ** 3 / 12, thin = g.len * t ** 3 / 12;
+    iy += (g.h ? long : thin) + g.a * (g.mx - cx) ** 2;
+    ix += (g.h ? thin : long) + g.a * (g.my - cy) ** 2;
+  }
+  return [Math.round(iy / 100) / 100, Math.round(ix / 100) / 100];
+}
+
+/** Жёсткость армирования, см⁴: заданная вручную или расчётная по сечению. */
+export function stiffness(r) {
+  if (+r.j_cm4 > 0) return +r.j_cm4;
+  const j = inertia(r.shape, r.dims, +r.thickness_mm || 1.5);
+  return j ? j[0] : null;
+}
+
 /** Вписать ломаную сечения в квадрат size: возвращает путь в координатах SVG. */
 function fitPath(tr, box, pad) {
   const k = (box - 2 * pad) / Math.max(tr.w, tr.h, 1);

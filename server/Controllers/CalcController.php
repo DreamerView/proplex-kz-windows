@@ -17,6 +17,12 @@ final class CalcController
         return (new Catalog())->forClient();
     }
 
+    /** «Проверить систему»: всё ли настроено (профили, армирование и его жёсткость, штапики, уплотнители, ограничения, доборы, цены). */
+    public static function systemCheck(Request $r, array $p): array
+    {
+        return ['data' => \App\Calc\SystemCheck::run((int)$p['id'])];
+    }
+
     public static function calculate(Request $r): array
     {
         return (new Engine(new Catalog()))->calculate($r->json());

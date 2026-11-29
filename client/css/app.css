@@ -1457,3 +1457,17 @@ a.rule-tag:hover { background: var(--c-primary); color: #fff; }
 .table--edit th.is-left, .table--edit td.is-left { text-align: left; }
 .table--edit td.is-left select, .table--edit td.is-left input { text-align: left; text-align-last: left; }
 .table--edit td.is-left .cell-label-text { display: block; text-align: left; padding-left: 4px; }
+
+/* ---------- Проверка системы ---------- */
+.chk-modal { width: min(820px, 100%); }
+.chk-sum { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.chk-sum--error { background: #fde8e8; color: #b42318; }
+.chk-sum--warn { background: #fff4dc; color: #8a5a00; }
+.chk-sum--ok { background: #e6f6ec; color: #1f7a3d; }
+.chk-row { display: grid; grid-template-columns: 18px 110px 1fr auto; gap: 8px; align-items: baseline; padding: 5px 6px; border-bottom: 1px solid var(--c-border); font-size: 12.5px; }
+.chk-row__ico { font-weight: 800; text-align: center; }
+.chk-row--error .chk-row__ico { color: #b42318; }
+.chk-row--warn .chk-row__ico { color: #b07400; }
+.chk-row--ok .chk-row__ico { color: #1f7a3d; }
+.chk-row--ok .chk-row__text { color: var(--c-muted); }
+.chk-row__area { font-weight: 600; color: #3c4858; }

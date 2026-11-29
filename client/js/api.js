@@ -70,6 +70,7 @@ export const api = {
   jobSheets: (id) => request('GET', `/jobs/${id}/sheets`),
 
   hwPreview: (hwId, data) => request('POST', `/hardware/${hwId}/preview`, data),
+  systemCheck: (id) => request('GET', `/systems/${id}/check`),
   adminList: (table) => request('GET', `/admin/${table}`),
   adminCreate: (table, row) => request('POST', `/admin/${table}`, row),
   adminUpdate: (table, id, row) => request('PUT', `/admin/${table}/${id}`, row),

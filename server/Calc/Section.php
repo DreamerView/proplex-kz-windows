@@ -45,6 +45,49 @@ final class Section
     }
 
     /**
+     * Момент инерции тонкостенного сечения по осевой линии стенок, см⁴.
+     * «По глубине» (∫x²) — изгиб поперёк окна от ветра: x — вдоль ширины камеры (глубины профиля).
+     * → [по глубине, по высоте] или null, если размеры не заданы.
+     */
+    public static function inertia(?string $shape, ?string $dims, float $t = 1.5): ?array
+    {
+        $dirs = self::DIRS[$shape ?? ''] ?? null;
+        // Наружные размеры → осевая линия стенок (на толщину стенки меньше)
+        $sides = array_map(fn($v) => max($v - $t, $t), self::sides($shape, $dims));
+        if ($shape === 'strip' && $sides) $sides[0] += $t;
+        if (!$dirs || !$sides || $t <= 0) return null;
+        $segs = [];
+        $x = $y = 0.0;
+        foreach ($dirs as $i => [$dx, $dy]) {
+            $len = $sides[$i] ?? 0;
+            if ($len <= 0) continue;
+            $segs[] = ['a' => $len * $t, 'mx' => $x + $dx * $len / 2, 'my' => $y + $dy * $len / 2, 'len' => $len, 'h' => $dy == 0];
+            $x += $dx * $len;
+            $y += $dy * $len;
+        }
+        $area = array_sum(array_column($segs, 'a'));
+        if ($area <= 0) return null;
+        $cx = array_sum(array_map(fn($s) => $s['a'] * $s['mx'], $segs)) / $area;
+        $cy = array_sum(array_map(fn($s) => $s['a'] * $s['my'], $segs)) / $area;
+        $iy = $ix = 0.0; // iy = ∫x², ix = ∫y², мм⁴
+        foreach ($segs as $s) {
+            $long = $t * $s['len'] ** 3 / 12;
+            $thin = $s['len'] * $t ** 3 / 12;
+            $iy += ($s['h'] ? $long : $thin) + $s['a'] * ($s['mx'] - $cx) ** 2;
+            $ix += ($s['h'] ? $thin : $long) + $s['a'] * ($s['my'] - $cy) ** 2;
+        }
+        return [round($iy / 1e4, 2), round($ix / 1e4, 2)];
+    }
+
+    /** Жёсткость армирования, см⁴: из каталога (задана вручную) или расчётная по сечению. */
+    public static function stiffness(array $reinf): ?float
+    {
+        if (($reinf['j_cm4'] ?? null) !== null && $reinf['j_cm4'] !== '' && (float)$reinf['j_cm4'] > 0) return (float)$reinf['j_cm4'];
+        $j = self::inertia($reinf['shape'] ?? null, $reinf['dims'] ?? null, (float)($reinf['thickness_mm'] ?? 1.5));
+        return $j ? $j[0] : null;
+    }
+
+    /**
      * Подходит ли армирование к профилю. → [bool, причина].
      * Явный список fit_ids — главный; иначе габарит должен войти в камеру (любым поворотом) с зазором ≤ 10 мм.
      */

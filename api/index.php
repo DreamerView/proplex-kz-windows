@@ -40,6 +40,7 @@ $router->add('GET', '/health', fn() => HealthController::show());
 // Конструктор и расчёт
 $router->add('GET', '/catalog', fn() => CalcController::catalog());
 $router->add('POST', '/calc', CalcController::calculate(...));
+$router->add('GET', '/systems/{id}/check', CalcController::systemCheck(...));
 
 // Позиции (изделия): в заказе или отдельные расчёты
 $router->add('GET', '/calculations', CalcController::index(...));

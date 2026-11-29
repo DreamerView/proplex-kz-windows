@@ -30,9 +30,9 @@ final class ReinfCatalog
         $s->execute([$catId]);
         $c = $s->fetch();
         if (!$c) return;
-        $sql = 'UPDATE ' . Database::table('articles') . ' SET sku = ?, name = ?, shape = ?, dims = ?, thickness_mm = ?, weight_kg_m = ?, price = ?, supplier_id = ?, whip_len = ?, fit_ids = ?'
+        $sql = 'UPDATE ' . Database::table('articles') . ' SET sku = ?, name = ?, shape = ?, dims = ?, thickness_mm = ?, weight_kg_m = ?, j_cm4 = ?, price = ?, supplier_id = ?, whip_len = ?, fit_ids = ?'
             . ' WHERE reinf_cat_id = ?' . ($articleId ? ' AND id = ?' : '');
-        $args = [$c['sku'], self::label($c), $c['shape'], $c['dims'], $c['thickness_mm'], $c['weight_kg_m'], $c['price'], $c['supplier_id'], $c['whip_len'], $c['fit_profiles'] ?? null, $catId];
+        $args = [$c['sku'], self::label($c), $c['shape'], $c['dims'], $c['thickness_mm'], $c['weight_kg_m'], $c['j_cm4'] ?? null, $c['price'], $c['supplier_id'], $c['whip_len'], $c['fit_profiles'] ?? null, $catId];
         if ($articleId) $args[] = $articleId;
         $pdo->prepare($sql)->execute($args);
     }

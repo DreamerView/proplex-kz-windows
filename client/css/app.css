@@ -595,7 +595,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
 .drawing .hole { fill: #3b434d; }
 .drawing .sash-gap { fill: #2c333b; }
 .drawing .glass { stroke: none; }
-.drawing .glare { fill: #fff; fill-opacity: .22; pointer-events: none; }
+.drawing .glare { fill: #fff; fill-opacity: .1; pointer-events: none; }
 .drawing .bead-line { fill: none; stroke: #000; stroke-opacity: .16; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .drawing .hinge { stroke: #7b8794; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .drawing .lock-point { fill: #e5262f; stroke: #fff; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
@@ -860,7 +860,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
 /* Импост: полка и скосы профиля */
 .drawing .mf-face { pointer-events: none; }
 .drawing .mf-line { fill: #000; fill-opacity: .2; pointer-events: none; }
-.drawing .mf-light { fill: #fff; fill-opacity: .75; pointer-events: none; }
+.drawing .mf-light { fill: #fff; fill-opacity: .3; pointer-events: none; }
 .drawing .mf-dark { fill: #000; fill-opacity: .2; pointer-events: none; }
 .drawing .mf-shadow { fill: #000; fill-opacity: .22; pointer-events: none; }
 
@@ -1847,3 +1847,11 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 /* Стеклопакет реалистичнее: дистанционная рамка, кромка; блики мягче */
 .drawing .glass-spacer { fill: none; stroke: #7d8791; stroke-width: 7; stroke-opacity: .55; pointer-events: none; }
 .s3d__glass { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .45), inset 0 0 0 var(--sp, 4px) rgb(96 106 116 / .55), inset 0 0 0 calc(var(--sp, 4px) + 1px) rgb(40 46 52 / .35), inset 0 0 14px rgb(20 60 80 / .25); }
+
+/* 3D: створка буквой Z, резина, стеклопакет без светлых кромок */
+.s3d__glass { box-shadow: inset 0 0 0 var(--sp, 4px) rgb(96 106 116 / .5), inset 0 0 12px rgb(20 60 80 / .2) !important; }
+.s3d__glass--front { box-shadow: inset 0 0 0 var(--seal, 2px) #1c2024, inset 0 0 0 calc(var(--seal, 2px) + var(--sp, 4px)) rgb(96 106 116 / .5), inset 0 0 12px rgb(20 60 80 / .2) !important; }
+.s3d__glass--back { opacity: .5; }
+.b3d.s3d-step { box-sizing: border-box; border-style: solid; background: transparent; filter: brightness(.78); backface-visibility: visible; }
+.b3d.s3d-seal { box-sizing: border-box; border-style: solid; border-color: #1c2024; background: transparent; border-radius: 1px; backface-visibility: visible; }
+.s3d__face--body { inset: auto; }

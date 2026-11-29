@@ -58,8 +58,9 @@ export default {
           <div v-for="s in sashes" :key="s.path" class="s3d-tilt" :style="s.style" @dblclick.stop="$emit('toggle', s.path)" title="Двойной щелчок — открыть, откинуть или закрыть створку">
           <div class="s3d" :class="{ 'is-open': s.open }" :style="s.turn">
             <div class="s3d__face" :style="s.front"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="in" no-handles no-glass/></div>
-            <div class="s3d__face" :style="s.back"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="out" no-glass/></div>
-            <div v-for="(gl, i) in s.glass" :key="'g' + i" class="s3d__glass" :style="gl"></div>
+            <div class="s3d__face s3d__face--body" :style="s.back"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="out" no-glass/></div>
+            <div v-for="(gl, i) in s.glass" :key="'g' + i" class="s3d__glass" :class="gl.cls" :style="gl.style"></div>
+            <div v-for="(f, i) in s.step" :key="'st' + i" class="b3d" :class="f.cls" :style="f.style"></div>
             <div v-for="(f, i) in s.edges" :key="'e' + i" class="b3d" :class="f.cls" :style="f.style"></div>
             <!-- Ручка: розетка — шейка (зазор) — рычаг, рычаг поворачивается вокруг шейки -->
             <div v-if="s.handle" class="h3d" :style="s.handle.pos">
@@ -228,12 +229,13 @@ export default {
     const bodyStyle = computed(() => ({ transform: `rotateX(${props.ax}deg) rotateY(${props.ay}deg)` }));
     const faceStyle = (deg) => ({ transform: `rotateY(${deg}deg) translateZ(${d.value / 2}px)` });
     const sideStyle = (deg) => ({
-      width: d.value + 'px', height: size.value.h + 'px', left: (size.value.w - d.value) / 2 + 'px', top: 0,
-      background: band(deg > 0 ? 90 : 270), transform: `rotateY(${deg}deg) translateZ(${size.value.w / 2}px)`,
+      // на 1 px шире глубины и чуть внутри — заходит под лицевые грани, на углах нет светлой щели при повороте
+      width: d.value + 2 + 'px', height: size.value.h + 'px', left: (size.value.w - d.value) / 2 - 1 + 'px', top: 0,
+      background: band(deg > 0 ? 90 : 270), transform: `rotateY(${deg}deg) translateZ(${size.value.w / 2 - 0.6}px)`,
     });
     const capStyle = (deg) => ({
-      width: size.value.w + 'px', height: d.value + 'px', top: (size.value.h - d.value) / 2 + 'px', left: 0,
-      background: band(deg > 0 ? 180 : 0), transform: `rotateX(${deg}deg) translateZ(${size.value.h / 2}px)`,
+      width: size.value.w + 'px', height: d.value + 2 + 'px', top: (size.value.h - d.value) / 2 - 1 + 'px', left: 0,
+      background: band(deg > 0 ? 180 : 0), transform: `rotateX(${deg}deg) translateZ(${size.value.h / 2 - 0.6}px)`,
     });
 
     /**
@@ -338,13 +340,17 @@ export default {
 
     /** Сечение профиля по глубине (снаружи → внутрь). */
     const section = (dir) => `linear-gradient(${dir}deg, ${filmOut.value} 0 3%, ${core.value} 3% 22%, #2a2f35 22% 25%, ${core.value} 25% 78%, #2a2f35 78% 81%, ${core.value} 81% 97%, ${filmIn.value} 97% 100%)`;
+    /** Нахлёст створки: тело + плёнка изнутри (сторона комнаты — конец глубины). */
+    const lipSection = (dir) => `linear-gradient(${dir}deg, ${core.value} 0 90%, ${filmIn.value} 90% 100%)`;
+    /** Тело створки в проёме: плёнка снаружи, тело, паз уплотнителя. */
+    const bodySection = (dir) => `linear-gradient(${dir}deg, ${filmOut.value} 0 4%, ${core.value} 4% 58%, #1c2024 58% 63%, ${core.value} 63% 100%)`;
     /** Оттенок стекла в объёме — по виду стекла. */
     /** Стекло в объёме — те же цвета, что на плоском чертеже, почти непрозрачное, с бликами. */
     const glassTint = (gl) => {
       const look = glassLook(gl);
       const c = LOOK_TONES[look] || LOOK_TONES.clear;
       const glare = look === 'frost' || look === 'pattern' ? ''
-        : 'linear-gradient(118deg, rgb(255 255 255 / 0) 34%, rgb(255 255 255 / .28) 34.5% 44%, rgb(255 255 255 / 0) 44.5% 52%, rgb(255 255 255 / .2) 52.5% 55%, rgb(255 255 255 / 0) 55.5%), ';
+        : 'linear-gradient(118deg, rgb(255 255 255 / 0) 34%, rgb(255 255 255 / .09) 36% 42%, rgb(255 255 255 / 0) 46% 52%, rgb(255 255 255 / .06) 53% 55%, rgb(255 255 255 / 0) 57%), ';
       return `${glare}linear-gradient(135deg, ${c[0]}, ${c[1]} 55%, ${c[2]})`;
     };
     /** Показанное состояние створок. Из поворота в откид (и обратно) — через закрытие, как у настоящей фурнитуры. */
@@ -370,6 +376,8 @@ export default {
     /** Створки как коробки с петлями и ручкой. */
     const sashes = computed(() => {
       const K = k.value, D = d.value, P = mm(PROTRUDE), T = D; // толщина створки ≈ глубине рамы
+      // Z-профиль: глубина нахлёста, ширина ступени (нахлёст + зазор), толщина резины
+      const T1 = T * 0.36, OV = Math.max(3, ((+g.value.overlap || 8) + 5) * K), SW = Math.max(1.5, mm(3));
       const out = [];
       for (const c of g.value.cells || []) {
         const s = c.sash;
@@ -389,20 +397,31 @@ export default {
           style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: '50% 100% 0', transform: `translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
           turn: { transformOrigin: hingeLeft ? '0 50% 0' : '100% 50% 0', transform: `rotateY(${turnDeg}deg)` },
           front: { transform: 'translateZ(0.5px)' },
-          back: { transform: `translateZ(${-T}px) rotateY(180deg)` },
+          back: { left: OV + 'px', top: OV + 'px', width: S.w - 2 * OV + 'px', height: S.h - 2 * OV + 'px', inset: 'auto', transform: `translateZ(${-T}px) rotateY(180deg)` },
           // Торцы створки: изнутри цвет внутренний, снаружи — наружный
           // Торцы створки — сечение профиля: наружная часть, паз уплотнителя, тело, паз, внутренний нахлёст
-          edges: boxFaces(0, 0, S.w, S.h, -T, T, { front: false, color: colIn.value, dark: 0.2 }).map((f, i) => ({
-            ...f, style: { ...f.style, background: `linear-gradient(rgb(0 0 0 / ${[0, 0.08, 0.22, 0.03, 0.3][i]}), rgb(0 0 0 / ${[0, 0.08, 0.22, 0.03, 0.3][i]})), ${section(i < 2 ? 90 : 180)}` },
-          })),
+          // Сечение створки — буква Z: нахлёст со стороны комнаты (во всю створку) и тело в проёме рамы (уже на нахлёст)
+          edges: [
+            ...boxFaces(0, 0, S.w, S.h, -T1, T1, { front: false, color: core.value, dark: 0.2 }).map((f, i) => ({
+              ...f, style: { ...f.style, background: `linear-gradient(rgb(0 0 0 / ${[0, 0.06, 0.2, 0.02, 0.28][i]}), rgb(0 0 0 / ${[0, 0.06, 0.2, 0.02, 0.28][i]})), ${lipSection(i < 2 ? 90 : 180)}` },
+            })),
+            ...boxFaces(OV, OV, S.w - 2 * OV, S.h - 2 * OV, -T, T - T1, { front: false, color: core.value, dark: 0.2 }).map((f, i) => ({
+              ...f, style: { ...f.style, background: `linear-gradient(rgb(0 0 0 / ${[0, 0.1, 0.25, 0.04, 0.32][i]}), rgb(0 0 0 / ${[0, 0.1, 0.25, 0.04, 0.32][i]})), ${bodySection(i < 2 ? 90 : 180)}` },
+            })),
+          ],
+          // Ступень нахлёста (видна с улицы и при открытой створке) и уплотнитель притвора на ней
+          step: [
+            { cls: 's3d-step', style: { left: 0, top: 0, width: S.w + 'px', height: S.h + 'px', borderWidth: OV + 'px', borderColor: core.value, transform: `translateZ(${-T1}px)` } },
+            { cls: 's3d-seal', style: { left: OV - SW + 'px', top: OV - SW + 'px', width: S.w - 2 * (OV - SW) + 'px', height: S.h - 2 * (OV - SW) + 'px', borderWidth: SW + 'px', transform: `translateZ(${-T1 - 0.6}px)` } },
+          ],
           // Стекло — в толще створки, полупрозрачное; панель рисуется на лицах
           // Стеклопакет: наружное стекло в глубине, дистанционная рамка по краю, внутреннее стекло ближе — объём при повороте
           glass: (c.parts || []).filter((p) => p.glass.kind !== 'panel').flatMap((p) => {
             const box = { left: (p.rect.x - s.x) * K + 'px', top: (p.rect.y - s.y) * K + 'px', width: p.rect.w * K + 'px', height: p.rect.h * K + 'px' };
             const z1 = -Math.min(T * 0.25, mm(14)), gap = Math.max(2, mm(Math.min(24, (p.glass.thickness || 24) * 0.7)));
             return [
-              { ...box, transform: `translateZ(${z1 - gap}px)`, background: glassTint(p.glass), opacity: 0.55, '--sp': Math.max(2, mm(9)) + 'px' },
-              { ...box, transform: `translateZ(${z1}px)`, background: glassTint(p.glass), '--sp': Math.max(2, mm(9)) + 'px' },
+              { cls: 's3d__glass--back', style: { ...box, transform: `translateZ(${z1 - gap}px)`, background: glassTint(p.glass), '--sp': Math.max(2, mm(9)) + 'px' } },
+              { cls: 's3d__glass--front', style: { ...box, transform: `translateZ(${z1}px)`, background: glassTint(p.glass), '--sp': Math.max(2, mm(9)) + 'px', '--seal': Math.max(1.5, mm(4)) + 'px' } },
             ];
           }),
           handle: null,
@@ -445,22 +464,34 @@ export default {
           if (!door) {
             // Окно: тот же рисунок, что на чертеже (handleShape.js) — слои-картинки розетки, ступицы и рычага
             const codes = c.hw_codes || [];
-            const img = (kind, x, y, w, hh, z0, depth, rot = 0) => {
-              const n = Math.max(4, Math.min(16, Math.ceil(depth / 0.5)));
-              return Array.from({ length: n }, (_, i) => ({
-                cls: 'hl hl--img',
-                style: { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px',
-                  transform: `translateZ(${z0 + depth * i / (n - 1)}px)${rot ? ` rotateZ(${rot}deg)` : ''}`,
-                  backgroundImage: layerImage(kind, i === n - 1 ? col : darken(col, 0.38 - 0.3 * i / (n - 1)), i === n - 1, codes) },
-              }));
+            // Слои-картинки; bevel — скругление верхней кромки (слои у верха чуть уже), taper — сужение к верху (шейка)
+            // tilt — рычаг концом слегка наклонён к створке (как у настоящей ручки), ось наклона — ось ручки
+            const img = (kind, x, y, w, hh, z0, depth, { bevel = 0, taper = 0, tilt = 0, rot = 0 } = {}) => {
+              const n = Math.max(5, Math.min(18, Math.ceil(depth / 0.45)));
+              return Array.from({ length: n }, (_, i) => {
+                const t = i / (n - 1), u = Math.max(0, (t - 0.55) / 0.45);
+                const ins = bevel * (1 - Math.sqrt(1 - u * u)) + taper * t;
+                const sx = Math.max(0.3, 1 - (2 * ins) / w), sy = Math.max(0.3, 1 - (2 * ins) / hh);
+                return {
+                  cls: 'hl hl--img',
+                  style: { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px', transformOrigin: `${-x}px ${-y}px`,
+                    transform: `${rot ? `rotateZ(${rot}deg) ` : ''}${tilt ? `rotateX(${tilt}deg) ` : ''}translateZ(${z0 + depth * t}px) scale(${sx}, ${sy})`,
+                    backgroundImage: layerImage(kind, i === n - 1 ? col : darken(col, 0.4 - 0.32 * t), i === n - 1, codes) },
+                };
+              });
             };
-            const rW = ROSE.w * K, rH = ROSE.h * K, bW = (BOSS_R * 2 + 2) * K, lW = 28 * K, lH = 144 * K;
+            // Реальные пропорции, мм: розетка 30×78×11, шейка Ø28→24 на 30, рычаг 120×22, толщина 14; вынос ≈ 58
+            const RTw = mm(11), NECK = mm(30), LTw = mm(14);
+            const rW = ROSE.w * K, rH = ROSE.h * K, bW = (BOSS_R * 2 + 2) * K, lW = 24 * K, lH = 123 * K;
             item.handle = {
               pos: { left: hx + 'px', top: hy + 'px' },
-              rose: img('rose', -rW / 2, -rH / 2, rW, rH, 0, RT, base),
+              rose: img('rose', -rW / 2, -rH / 2, rW, rH, 0, RTw, { bevel: mm(4), rot: base }),
               neck: [],
-              rot: { transform: `translateZ(${RT}px) rotateZ(${base + deg}deg)`, transitionDelay: item.open ? '0s' : '.85s' },
-              lever: [...img('boss', -bW / 2, -bW / 2, bW, bW, 0, BOSS), ...img('lever', -lW / 2, -K, lW, lH, BOSS * 0.55, LT)],
+              rot: { transform: `translateZ(${RTw}px) rotateZ(${base + deg}deg)`, transitionDelay: item.open ? '0s' : '.85s' },
+              lever: [
+                ...img('boss', -bW / 2, -bW / 2, bW, bW, 0, NECK, { taper: 2 * K }),
+                ...img('lever', -lW / 2, -K, lW, lH, NECK - LTw, LTw, { bevel: mm(3.5), tilt: -6 }),
+              ],
             };
           } else item.handle = {
             pos: { left: hx + 'px', top: hy + 'px' },

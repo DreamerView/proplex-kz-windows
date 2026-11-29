@@ -1,15 +1,18 @@
 /**
  * Один рисунок оконной ручки для плоского чертежа и объёмного вида (мм, ось вращения — в точке 0,0, рычаг вниз).
- * Розетка — скруглённая планка 34×118, ступица Ø34, рычаг сужается к «шейке» и мягко расширяется к концу.
+ * Пропорции классической оконной ручки: розетка 30×78 (толщина ≈11), шейка Ø28→24 высотой ≈30,
+ * рычаг 120 от оси, у ступицы 22, в «талии» 15, к концу 17, толщина ≈14 — общий вынос ≈ 55–60 мм.
  */
-export const ROSE = { w: 34, h: 118 };
-export const BOSS_R = 17;
-export const LEVER = { w: 26, len: 142 };
+export const ROSE = { w: 30, h: 78, r: 12 };
+export const BOSS_R = 14;
+export const LEVER = { w: 22, len: 120 };
 
-/** Контур рычага: от ступицы сужается, затем — рукоять со скруглённым концом. */
-export const LEVER_PATH = 'M-13 0 C-13 18 -9.5 27 -9.5 42 L-11 122 C-11.4 142 11.4 142 11 122 L9.5 42 C9.5 27 13 18 13 0 Z';
-/** Розетка (скруглённый прямоугольник) — центр в оси вращения. */
-export const ROSE_PATH = `M${-ROSE.w / 2} ${-ROSE.h / 2 + 17} a17 17 0 0 1 34 0 v${ROSE.h - 34} a17 17 0 0 1 -34 0 Z`;
+/** Контур рычага: от ступицы сужается к «талии», затем рукоять с мягко скруглённым концом. */
+export const LEVER_PATH = 'M-11 0 C-11 14 -7.5 24 -7.5 44 L-8.5 104 C-8.8 121 8.8 121 8.5 104 L7.5 44 C7.5 24 11 14 11 0 Z';
+const LEVER_GLINT = 'M-3.5 24 C-4 50 -4.5 85 -4.5 108';
+/** Розетка (прямоугольник с крупным скруглением) — центр в оси вращения. */
+const roundRect = (w, h, r) => `M${-w / 2 + r} ${-h / 2} h${w - 2 * r} a${r} ${r} 0 0 1 ${r} ${r} v${h - 2 * r} a${r} ${r} 0 0 1 ${-r} ${r} h${-(w - 2 * r)} a${r} ${r} 0 0 1 ${-r} ${-r} v${-(h - 2 * r)} a${r} ${r} 0 0 1 ${r} ${-r} Z`;
+export const ROSE_PATH = roundRect(ROSE.w, ROSE.h, ROSE.r);
 
 /**
  * SVG ручки (для чертежа): тень, розетка, рычаг, ступица. col — цвет, uid — префикс градиентов чертежа.
@@ -19,19 +22,19 @@ export function handleSvg2d(x, y, angle, col, uid, codes = []) {
   const st = 'stroke="#55606c" stroke-width="1" vector-effect="non-scaling-stroke"';
   const metal = `url(#${uid}metal)`, sh = `url(#${uid}hsh)`;
   const key = codes.includes('handle_key')
-    ? `<circle cx="0" cy="-36" r="7" fill="#c9a646" ${st}/><rect x="-1.6" y="-41" width="3.2" height="10" rx="1" fill="#5b4a1c"/>` : '';
+    ? `<circle cx="0" cy="-27" r="5" fill="#c9a646" ${st}/><rect x="-1.2" y="-30.5" width="2.4" height="7" rx="1" fill="#5b4a1c"/>` : '';
   const btn = codes.includes('handle_button') ? `<circle cx="0" cy="0" r="6" fill="#d23b3b" ${st}/>` : '';
   return `<g transform="translate(${x} ${y}) rotate(${angle})">`
     // тень розетки и рычага на створке — рычаг «висит» над ней
     + `<path d="${ROSE_PATH}" fill="#000" fill-opacity=".18" filter="${sh}" transform="translate(3 5)"/>`
     + `<path d="${LEVER_PATH}" fill="#000" fill-opacity=".32" filter="${sh}" transform="translate(10 13)"/>`
     + `<path d="${ROSE_PATH}" fill="${col}" ${st}/><path d="${ROSE_PATH}" fill="${metal}"/>`
-    + `<path d="M-11 ${-ROSE.h / 2 + 18} a11 11 0 0 1 22 0 v${ROSE.h - 36} a11 11 0 0 1 -22 0 Z" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.1" vector-effect="non-scaling-stroke"/>`
+    + `<path d="${roundRect(ROSE.w - 7, ROSE.h - 7, ROSE.r - 3)}" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.1" vector-effect="non-scaling-stroke"/>`
     + key
     + `<path d="${LEVER_PATH}" fill="${col}" ${st}/><path d="${LEVER_PATH}" fill="${metal}"/>`
-    + `<path d="M-5 30 C-5.5 60 -6.5 100 -6.5 126" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`
+    + `<path d="${LEVER_GLINT}" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`
     + `<circle cx="0" cy="0" r="${BOSS_R}" fill="${col}" ${st}/><circle cx="0" cy="0" r="${BOSS_R}" fill="url(#${uid}hboss)"/>`
-    + `<circle cx="0" cy="0" r="10" fill="none" stroke="#000" stroke-opacity=".12" vector-effect="non-scaling-stroke"/>`
+    + `<circle cx="0" cy="0" r="${BOSS_R - 5}" fill="none" stroke="#000" stroke-opacity=".12" vector-effect="non-scaling-stroke"/>`
     + btn + '</g>';
 }
 
@@ -41,18 +44,18 @@ export function layerImage(kind, col, top, codes = []) {
     ? `<defs><linearGradient id="m" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".42" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>`
       + `<radialGradient id="b" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".5" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></radialGradient></defs>`
     : '';
-  const edge = 'stroke="#55606c" stroke-width="0.8"';
+  const edge = top ? 'stroke="#55606c" stroke-width="0.8"' : '';
   let vb, body;
   if (kind === 'lever') {
-    vb = '-14 -1 28 144';
-    body = `<path d="${LEVER_PATH}" fill="${col}" ${edge}/>` + (top ? `<path d="${LEVER_PATH}" fill="url(#m)"/><path d="M-5 30 C-5.5 60 -6.5 100 -6.5 126" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2.4"/>` : '');
+    vb = '-12 -1 24 123';
+    body = `<path d="${LEVER_PATH}" fill="${col}" ${edge}/>` + (top ? `<path d="${LEVER_PATH}" fill="url(#m)"/><path d="${LEVER_GLINT}" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round"/>` : '');
   } else if (kind === 'boss') {
-    vb = '-18 -18 36 36';
-    body = `<circle r="17" fill="${col}" ${edge}/>` + (top ? `<circle r="17" fill="url(#b)"/>` : '') + (top && codes.includes('handle_button') ? '<circle r="6" fill="#d23b3b"/>' : '');
+    vb = `${-BOSS_R - 1} ${-BOSS_R - 1} ${BOSS_R * 2 + 2} ${BOSS_R * 2 + 2}`;
+    body = `<circle r="${BOSS_R}" fill="${col}" ${edge}/>` + (top ? `<circle r="${BOSS_R}" fill="url(#b)"/>` : '') + (top && codes.includes('handle_button') ? '<circle r="6" fill="#d23b3b"/>' : '');
   } else {
     vb = `${-ROSE.w / 2 - 1} ${-ROSE.h / 2 - 1} ${ROSE.w + 2} ${ROSE.h + 2}`;
     body = `<path d="${ROSE_PATH}" fill="${col}" ${edge}/>` + (top ? `<path d="${ROSE_PATH}" fill="url(#m)"/>` : '')
-      + (top && codes.includes('handle_key') ? '<circle cx="0" cy="-36" r="7" fill="#c9a646"/><rect x="-1.6" y="-41" width="3.2" height="10" fill="#5b4a1c"/>' : '');
+      + (top && codes.includes('handle_key') ? '<circle cx="0" cy="-27" r="5" fill="#c9a646"/><rect x="-1.2" y="-30.5" width="2.4" height="7" fill="#5b4a1c"/>' : '');
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}">${shade}${body}</svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;

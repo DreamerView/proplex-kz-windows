@@ -1,0 +1,128 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Calc\Catalog;
+use App\Calc\Engine;
+use App\Database;
+use App\HttpException;
+use App\Request;
+
+/** Расчёт конструкции и позиции (изделия) заказа. */
+final class CalcController
+{
+    public static function catalog(): array
+    {
+        return (new Catalog())->forClient();
+    }
+
+    public static function calculate(Request $r): array
+    {
+        return (new Engine(new Catalog()))->calculate($r->json());
+    }
+
+    public static function index(Request $r): array
+    {
+        $rows = Database::pdo()->query('SELECT id, order_id, name, client, quantity, total_cost, total_price, created_at, updated_at FROM '
+            . Database::table('calculations') . ' WHERE order_id IS NULL ORDER BY updated_at DESC, id DESC LIMIT 200')->fetchAll();
+        return ['data' => $rows];
+    }
+
+    public static function show(Request $r, array $p): array
+    {
+        $row = self::find((int)$p['id']);
+        $row['construction'] = json_decode($row['construction'], true);
+        $row['snapshot'] = null;
+        return ['data' => $row];
+    }
+
+    public static function store(Request $r): array
+    {
+        $d = self::payload($r);
+        if ($d['order_id']) {
+            $s = Database::pdo()->prepare('SELECT COALESCE(MAX(position), 0) + 1 FROM ' . Database::table('calculations') . ' WHERE order_id = ?');
+            $s->execute([$d['order_id']]);
+            $d['position'] = (int)$s->fetchColumn();
+        }
+        $cols = array_keys($d);
+        Database::pdo()->prepare('INSERT INTO ' . Database::table('calculations') . ' (`' . implode('`,`', $cols) . '`) VALUES ('
+            . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
+        http_response_code(201);
+        return ['data' => ['id' => (int)Database::pdo()->lastInsertId(), 'order_id' => $d['order_id']]];
+    }
+
+    public static function update(Request $r, array $p): array
+    {
+        $id = (int)$p['id'];
+        $old = self::find($id);
+        $d = self::payload($r, $old);
+        $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
+        Database::pdo()->prepare('UPDATE ' . Database::table('calculations') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
+        return ['data' => ['id' => $id, 'order_id' => $d['order_id']]];
+    }
+
+    public static function destroy(Request $r, array $p): array
+    {
+        $id = (int)$p['id'];
+        self::find($id);
+        Database::pdo()->prepare('DELETE FROM ' . Database::table('calculations') . ' WHERE id = ?')->execute([$id]);
+        return ['deleted' => $id];
+    }
+
+    /** Копия позиции (в тот же заказ). */
+    public static function duplicate(Request $r, array $p): array
+    {
+        $row = self::find((int)$p['id']);
+        unset($row['id'], $row['created_at'], $row['updated_at']);
+        $row['name'] .= ' (копия)';
+        if ($row['order_id']) {
+            $s = Database::pdo()->prepare('SELECT COALESCE(MAX(position), 0) + 1 FROM ' . Database::table('calculations') . ' WHERE order_id = ?');
+            $s->execute([$row['order_id']]);
+            $row['position'] = (int)$s->fetchColumn();
+        }
+        $cols = array_keys($row);
+        Database::pdo()->prepare('INSERT INTO ' . Database::table('calculations') . ' (`' . implode('`,`', $cols) . '`) VALUES ('
+            . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($row));
+        return ['data' => ['id' => (int)Database::pdo()->lastInsertId()]];
+    }
+
+    private static function payload(Request $r, ?array $old = null): array
+    {
+        $in = $r->json();
+        $name = trim((string)($in['name'] ?? ''));
+        if ($name === '' || mb_strlen($name) > 160) {
+            throw new HttpException('Ошибка валидации', 422, ['name' => 'Укажите название позиции (до 160 символов)']);
+        }
+        $construction = $in['construction'] ?? null;
+        if (!is_array($construction)) {
+            throw new HttpException('Нет данных конструкции', 422);
+        }
+        $orderId = array_key_exists('order_id', $in) ? ((int)$in['order_id'] ?: null) : ($old['order_id'] ?? null);
+        if ($orderId) {
+            $s = Database::pdo()->prepare('SELECT id FROM ' . Database::table('orders') . ' WHERE id = ?');
+            $s->execute([$orderId]);
+            $s->fetchColumn() ?: throw new HttpException('Заказ не найден', 422);
+        }
+        // Пересчитываем на сервере — в базу попадают только корректные конструкции.
+        $result = (new Engine(new Catalog()))->calculate($construction);
+        $snapshot = array_intersect_key($result, array_flip(['geometry', 'totals', 'description', 'system', 'warnings']));
+        return [
+            'order_id' => $orderId,
+            'name' => $name,
+            'client' => trim((string)($in['client'] ?? '')) ?: null,
+            'quantity' => $result['totals']['quantity'],
+            'construction' => json_encode($construction, JSON_UNESCAPED_UNICODE),
+            'snapshot' => json_encode($snapshot, JSON_UNESCAPED_UNICODE),
+            'total_cost' => $result['totals']['cost_total'],
+            'total_price' => $result['totals']['price_total'],
+        ];
+    }
+
+    private static function find(int $id): array
+    {
+        $stmt = Database::pdo()->prepare('SELECT * FROM ' . Database::table('calculations') . ' WHERE id = ?');
+        $stmt->execute([$id]);
+        return $stmt->fetch() ?: throw new HttpException('Позиция не найдена', 404);
+    }
+}

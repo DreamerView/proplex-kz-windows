@@ -1,0 +1,63 @@
+# Proplex Windows — Apache 2.4 (Open Server локально, shared-хостинг PS.kz в продакшене).
+# Корень сайта = корень проекта, поэтому служебные файлы закрыты здесь.
+
+AddDefaultCharset UTF-8
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+
+# Скрытые файлы (.env, .git, .htaccess, .osp) и исходники/служебные расширения
+<FilesMatch "^\.|\.(?:sql|md|ini|log|sh|bak|lock)$|^composer\.json$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # Принудительный HTTPS на хостинге (локально tls_enabled = off, поэтому пропускаем *.local)
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+    RewriteCond %{HTTP_HOST} !\.local$ [NC]
+    RewriteCond %{HTTP_HOST} !^(?:localhost|127\.) [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    # Backend-папки недоступны из веба
+    RewriteRule ^(?:server|database|storage|bin|tests|docs|\.osp|\.git)(?:/|$) - [F,L,NC]
+
+    # Передать заголовок Authorization в PHP (нужно для APP_PASSWORD на CGI/FastCGI-хостингах)
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # API: /api/* → api/index.php (PHP backend)
+    RewriteRule ^api(?:/.*)?$ api/index.php [L,QSA]
+
+    # Реальные файлы (css, js, картинки) отдаём как есть
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Vue History API: всё остальное → index.html
+    RewriteRule ^ index.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    # Сборки нет (имена файлов без хешей) — HTML/JS/CSS каждый раз сверяются с сервером по ETag,
+    # иначе после обновления пользователи видят старую версию.
+    <FilesMatch "\.(?:html|js|css)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/svg+xml "access plus 30 days"
+    ExpiresByType image/png "access plus 30 days"
+    ExpiresByType image/webp "access plus 30 days"
+</IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css application/javascript text/javascript application/json image/svg+xml
+</IfModule>

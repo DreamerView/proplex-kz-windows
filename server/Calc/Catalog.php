@@ -1,0 +1,252 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Calc;
+
+use App\Database;
+use App\HttpException;
+
+/** Доступ к справочникам с кэшем на время запроса. */
+final class Catalog
+{
+    private array $cache = [];
+
+    private function rows(string $table, string $where = 'active = 1', string $order = 'id'): array
+    {
+        return $this->cache["$table|$where"] ??= Database::pdo()
+            ->query('SELECT * FROM ' . Database::table($table) . " WHERE $where ORDER BY $order")
+            ->fetchAll();
+    }
+
+    public function systems(): array
+    {
+        return $this->rows('systems', 'active = 1', 'sort, id');
+    }
+
+    /** Предупреждения о снятых с продажи (отключённых) записях, использованных в расчёте. */
+    public array $notices = [];
+
+    /**
+     * Запись по id, в том числе отключённая: сохранённые расчёты, закупка и цех должны пересчитываться,
+     * даже если позицию сняли с продажи. Для новых расчётов отключённые записи в конструкторе не предлагаются.
+     */
+    private function byId(string $table, int $id, string $what): ?array
+    {
+        $row = $this->cache["$table#$id"] ??= (function () use ($table, $id) {
+            $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table($table) . ' WHERE id = ?');
+            $s->execute([$id]);
+            return $s->fetch() ?: false;
+        })();
+        if (!$row) return null;
+        if (isset($row['active']) && !(int)$row['active']) {
+            $this->notices[$what . $id] = "$what «{$row['name']}» снят(а) с продажи (отключён в справочнике) — проверьте позицию";
+        }
+        return $row;
+    }
+
+    public function system(int $id): array
+    {
+        return $this->byId('systems', $id, 'Профиль') ?? throw new HttpException('Профильная система не найдена', 422);
+    }
+
+    public function glass(int $id): ?array
+    {
+        return $this->byId('glass', $id, 'Заполнение');
+    }
+
+    /**
+     * Артикулы системы по ролям. Для одной роли может быть несколько артикулов
+     * (например, штапики под разную толщину стеклопакета) — возвращаем списки.
+     * @return array<string, list<array>>
+     */
+    public function articlesForSystem(int $systemId): array
+    {
+        $out = [];
+        foreach ($this->rows('articles') as $a) {
+            if ((int)$a['system_id'] === $systemId) $out[$a['role']][] = $a;
+        }
+        return $out;
+    }
+
+    public function generalArticle(string $role): ?array
+    {
+        foreach ($this->rows('articles') as $a) {
+            if ($a['system_id'] === null && $a['role'] === $role) return $a;
+        }
+        return null;
+    }
+
+    public function article(int $id): ?array
+    {
+        foreach ($this->rows('articles') as $a) {
+            if ((int)$a['id'] === $id) return $a;
+        }
+        return null;
+    }
+
+    public function glassById(): array
+    {
+        return array_column($this->rows('glass'), null, 'id');
+    }
+
+    public function hardware(int $id): array
+    {
+        return $this->byId('hardware', $id, 'Фурнитура') ?? throw new HttpException('Фурнитура не найдена', 422);
+    }
+
+    /** Опции фурнитуры (карточки) — все активные. */
+    public function hwOptions(): array
+    {
+        try { return $this->rows('hw_options', 'active = 1', 'sort, id'); } catch (\Throwable) { return []; }
+    }
+
+    public function glassOption(int $id): ?array
+    {
+        try { $list = $this->rows('glass_options', 'active = 1', 'sort, id'); } catch (\Throwable) { return null; }
+        foreach ($list as $o) if ((int)$o['id'] === $id) return $o;
+        return null;
+    }
+
+    /** Москитная система: выбранная или по умолчанию (is_default, иначе первая). Нет систем — null. */
+    public function mosqSystem(int $id): ?array
+    {
+        $list = $this->rows('mosq_systems', 'active = 1', 'sort, id');
+        foreach ($list as $s) if ((int)$s['id'] === $id) return $s;
+        foreach ($list as $s) if ((int)$s['is_default']) return $s;
+        return $list[0] ?? null;
+    }
+
+    public function mosqMesh(int $id): ?array
+    {
+        $list = $this->rows('mosq_meshes', 'active = 1', 'sort, id');
+        foreach ($list as $s) if ((int)$s['id'] === $id) return $s;
+        foreach ($list as $s) if ((int)$s['is_default']) return $s;
+        return $list[0] ?? null;
+    }
+
+    /** Состав оконной фурнитуры (детали от поставщика), пусто — считается по цене комплекта. */
+    public function hwItems(int $hardwareId): array
+    {
+        return $this->cache["hw_items#$hardwareId"] ??= (function () use ($hardwareId) {
+            $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('hw_items') . ' WHERE hardware_id = ? AND active = 1 ORDER BY sort, id');
+            $s->execute([$hardwareId]);
+            return $s->fetchAll();
+        })();
+    }
+
+    /** Цвета комплектующих по элементу (handle, seal, hinge_cover, sill, drip). */
+    public function accColors(): array
+    {
+        return $this->rows('acc_colors', 'active = 1', 'element, sort, id');
+    }
+
+    /** Выбранный цвет элемента или базовый (is_default), иначе первый. */
+    public function accColor(string $element, int $id): ?array
+    {
+        $list = array_values(array_filter($this->accColors(), fn($a) => $a['element'] === $element));
+        foreach ($list as $a) {
+            if ((int)$a['id'] === $id) return $a;
+        }
+        foreach ($list as $a) {
+            if ($a['is_default']) return $a;
+        }
+        return $list[0] ?? null;
+    }
+
+    /** Дверная фурнитура: выбранная, иначе первая активная дверная. */
+    public function doorHardware(int $id): array
+    {
+        $first = null;
+        foreach ($this->rows('hardware') as $h) {
+            if ($h['kind'] !== 'door') continue;
+            if ((int)$h['id'] === $id) return $h;
+            $first ??= $h;
+        }
+        return $first ?? throw new HttpException('В справочнике нет активной дверной фурнитуры', 422);
+    }
+
+    public function color(int $id): array
+    {
+        return $this->byId('colors', $id, 'Цвет') ?? throw new HttpException('Цвет не найден', 422);
+    }
+
+    /** Ограничения створки: сначала правило конкретной системы, затем общее. */
+    public function sashLimit(int $systemId, string $kind): ?array
+    {
+        $general = null;
+        foreach ($this->rows('sash_limits') as $l) {
+            if ($l['sash_type'] !== $kind) continue;
+            if ((int)$l['system_id'] === $systemId) return $l;
+            if ($l['system_id'] === null) $general = $l;
+        }
+        return $general;
+    }
+
+    /** Правила комплектации для системы (общие + системные). */
+    public function kitRules(int $systemId): array
+    {
+        return array_values(array_filter(
+            $this->rows('kit_rules', 'active = 1', 'sort, id'),
+            fn($r) => $r['system_id'] === null || (int)$r['system_id'] === $systemId
+        ));
+    }
+
+    public function settings(): array
+    {
+        return array_column($this->rows('settings', '1 = 1'), 'value', 'skey');
+    }
+
+    /** Варианты армирования по системам: {system_id: {frame: [...], sash: [...], mullion: [...]}} — для выбора толщины. */
+    private function reinfOptions(): array
+    {
+        $out = [];
+        $rows = $this->rows('articles', 'active = 1', 'thickness_mm, id');
+        // Профиль системы по роли (первый) — чтобы пометить армирование, которое к нему не подходит
+        $prof = [];
+        foreach ($rows as $a) if ($a['system_id'] !== null && in_array($a['role'], ['frame', 'sash', 'mullion'], true)) $prof[$a['system_id']][$a['role']] ??= $a;
+        foreach ($rows as $a) {
+            if ($a['system_id'] === null || !str_starts_with($a['role'], 'reinf_')) continue;
+            $key = substr($a['role'], 6);
+            $p = $prof[$a['system_id']][$key] ?? null;
+            [$fit, $why] = $p ? Section::fits($a, $p) : [true, ''];
+            $out[$a['system_id']][$key][] = [
+                'id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'],
+                'thickness' => $a['thickness_mm'] !== null ? (float)$a['thickness_mm'] : null, 'price' => (float)$a['price'],
+                'shape' => $a['shape'] ?? null, 'dims' => $a['dims'] ?? null, 'fit' => $fit, 'why' => $fit ? '' : $why,
+            ];
+        }
+        return $out;
+    }
+
+    /** Всё, что нужно конструктору на клиенте. */
+    public function forClient(): array
+    {
+        $pick = fn(array $rows, array $keys) => array_map(fn($r) => array_intersect_key($r, array_flip($keys)), $rows);
+        $set = $this->settings();
+        return [
+            'systems' => $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max']),
+            'glass' => $pick($this->rows('glass', 'active = 1', 'sort, id'), ['id', 'name', 'kind', 'category', 'subgroup', 'tint', 'formula', 'thickness', 'chambers', 'price_m2', 'note']),
+            'hardware' => $pick($this->rows('hardware'), ['id', 'name', 'kind']),
+            'colors' => $pick($this->rows('colors'), ['id', 'name', 'code', 'hex', 'texture']),
+            'acc_colors' => $pick($this->accColors(), ['id', 'element', 'name', 'hex', 'price_add', 'is_default']),
+            'hw_options' => $pick($this->hwOptions(), ['id', 'grp', 'choice', 'code', 'name', 'descr', 'icon', 'applies', 'per', 'price', 'is_default']),
+            'glass_options' => $pick($this->rows('glass_options', 'active = 1', 'sort, id'), ['id', 'code', 'name', 'descr', 'icon', 'price_m2', 'price_pcs', 'panel']),
+            'mosq_systems' => $pick($this->rows('mosq_systems', 'active = 1', 'sort, id'), ['id', 'name', 'size_add', 'is_default']),
+            'mosq_meshes' => $pick($this->rows('mosq_meshes', 'active = 1', 'sort, id'), ['id', 'name', 'price_m2', 'is_default']),
+            'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff']),
+            'reinf' => $this->reinfOptions(),
+            'mount' => array_map('floatval', array_intersect_key($set, array_flip(['mount_gap_side', 'mount_gap_top', 'mount_gap_bottom', 'mount_gap_door_bottom']))),
+            'settings' => [
+                'currency' => $set['currency'] ?? '₸',
+                'markup_pct' => (float)($set['markup_pct'] ?? 0),
+                'default_system_id' => (int)($set['default_system_id'] ?? 0),
+                'default_glass_id' => (int)($set['default_glass_id'] ?? 0),
+                'default_hardware_id' => (int)($set['default_hardware_id'] ?? 0),
+                'default_color_id' => (int)($set['default_color_id'] ?? 0),
+                'default_door_system_id' => (int)($set['default_door_system_id'] ?? 0),
+                'default_door_hardware_id' => (int)($set['default_door_hardware_id'] ?? 0),
+                'default_panel_id' => (int)($set['default_panel_id'] ?? 0),
+            ],
+        ];
+    }
+}

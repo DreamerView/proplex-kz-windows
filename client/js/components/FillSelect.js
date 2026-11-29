@@ -1,0 +1,104 @@
+import { swatch } from '../glassKind.js';
+
+/**
+ * Компактный подбор заполнения деревом: группа → вид стекла (строка с образцом цвета) → толщины кнопками.
+ * Сверху — поиск и фильтр по толщине. Пусто — «как у изделия». Эмитит pick(id | undefined).
+ */
+export default {
+  name: 'FillSelect',
+  props: { value: { default: null }, glass: { type: Array, required: true }, inherit: { type: Boolean, default: true },
+    /** [мин, макс, система] — толщины, которые принимает система; остальные видны, но неактивны. */
+    range: { type: Array, default: null } },
+  emits: ['pick'],
+  template: `
+    <div class="fsel" :class="{ 'is-open': open }" @click.prevent>
+      <button type="button" class="fsel__btn" :class="{ 'is-bad': cur && !fits(cur) }" :title="cur ? cur.formula + ' — ' + cur.name + (fits(cur) ? '' : ' — ' + why) : ''" @click="toggle">
+        <i class="fsel__sw" :style="{ background: cur ? sw(cur) : 'transparent' }" :class="{ 'is-empty': !cur }"></i>
+        <span class="fsel__txt" v-if="cur"><b>{{ cur.thickness }} мм</b> {{ short(cur) }}</span>
+        <span class="fsel__txt muted" v-else>как у изделия</span>
+        <span class="fsel__caret">▾</span>
+      </button>
+      <div v-if="open" class="fsel__pop" @keydown.esc="open = false">
+        <div class="fsel__top">
+          <input ref="q" v-model.trim="q" placeholder="Поиск: бронза, 4-16-4, кризет…">
+          <div class="fsel__th">
+            <button type="button" v-for="t in thicknesses" :key="t" :class="{ 'is-on': th === t, 'is-off': range && (t < range[0] || t > range[1]) }" @click="th = th === t ? null : t">{{ t }}</button>
+          </div>
+        </div>
+        <div class="fsel__list">
+          <button type="button" v-if="inherit" class="fsel__inherit" :class="{ 'is-cur': !value }" @click="pick(undefined)">↺ как у изделия</button>
+          <template v-for="grp in tree" :key="grp.name">
+            <button type="button" class="fsel__grp" @click="toggleGrp(grp.name)">
+              <span class="fsel__arr">{{ isOpen(grp) ? '▾' : '▸' }}</span>{{ grp.name }}
+              <small>{{ grp.count }}</small>
+              <i v-for="s in grp.subs.slice(0, 6)" :key="s.name" class="fsel__dot" :style="{ background: s.color }"></i>
+            </button>
+            <template v-if="isOpen(grp)">
+              <div v-for="s in grp.subs" :key="s.name" class="fsel__sub" :class="{ 'is-cur': s.items.some((g) => g.id == value), 'is-off': !s.items.some(fits) }">
+                <i class="fsel__sw" :style="{ background: s.color }"></i>
+                <span class="fsel__name" :title="s.note">{{ s.name }}</span>
+                <span class="fsel__vars">
+                  <button type="button" v-for="g in s.items" :key="g.id" class="fsel__var" :class="{ 'is-cur': g.id == value, 'is-2': g.chambers >= 2, 'is-off': !fits(g) }"
+                          :disabled="!fits(g)"
+                          :title="g.formula + ' · ' + g.name + (g.price_m2 ? ' · ' + money(g.price_m2) + '/м²' : '') + (g.note ? '\\n' + g.note : '') + (fits(g) ? '' : '\\n⛔ ' + why)"
+                          @click="pick(g.id)">{{ g.thickness }}<sup v-if="g.chambers >= 2">2к</sup></button>
+                </span>
+              </div>
+            </template>
+          </template>
+          <p v-if="!tree.length" class="muted small fsel__empty">Ничего не найдено</p>
+        </div>
+        <div v-if="range" class="fsel__range">{{ range[2] }}: подходит {{ range[0] }}–{{ range[1] }} мм, остальные — серые</div>
+        <div class="fsel__foot muted">число — толщина, мм · <sup>2к</sup> — двухкамерный · наведите — формула и цена</div>
+      </div>
+    </div>
+  `,
+  data: () => ({ open: false, q: '', th: null, opened: {} }),
+  computed: {
+    why() { return this.range ? `не подходит: ${this.range[2]} принимает заполнение ${this.range[0]}–${this.range[1]} мм` : ''; },
+    cur() { return this.glass.find((g) => g.id == this.value) || null; },
+    thicknesses() { return [...new Set(this.glass.map((g) => +g.thickness))].sort((a, b) => a - b); },
+    /** Дерево: группа → подгруппа (вид) → позиции по толщине. */
+    tree() {
+      const q = this.q.toLowerCase();
+      const out = new Map();
+      for (const g of this.glass) {
+        if (this.th && +g.thickness !== this.th) continue;
+        if (q && ![g.name, g.formula, g.category, g.subgroup].join(' ').toLowerCase().includes(q)) continue;
+        const cat = g.category || (g.kind === 'panel' ? 'Сэндвич-панели' : 'Стеклопакеты');
+        const sub = g.subgroup || g.name.replace(/\s*\d+\s*мм.*$/, '');
+        if (!out.has(cat)) out.set(cat, { name: cat, count: 0, subs: new Map() });
+        const grp = out.get(cat);
+        grp.count++;
+        if (!grp.subs.has(sub)) grp.subs.set(sub, { name: sub, color: swatch(g), items: [], note: g.note || '' });
+        grp.subs.get(sub).items.push(g);
+      }
+      return [...out.values()].map((grp) => ({
+        ...grp,
+        subs: [...grp.subs.values()].map((s) => ({ ...s, items: s.items.sort((a, b) => a.thickness - b.thickness || a.chambers - b.chambers) })),
+      }));
+    },
+  },
+  methods: {
+    sw: swatch,
+    fits(g) { return !this.range || (+g.thickness >= this.range[0] && +g.thickness <= this.range[1]); },
+    money: (v) => Math.round(+v).toLocaleString('ru-RU') + ' ₸',
+    short(g) { return g.kind === 'panel' ? g.name.replace(/\s*\d+\s*мм/, '') : `${g.subgroup || ''} ${g.formula}`.trim(); },
+    isOpen(grp) { return this.q || this.th || this.opened[grp.name] || (this.opened[grp.name] === undefined && grp.subs.some((s) => s.items.some((g) => g.id == this.value))); },
+    toggleGrp(name) {
+      const grp = this.tree.find((x) => x.name === name);
+      this.opened = { ...this.opened, [name]: !this.isOpen(grp) };
+    },
+    toggle() {
+      this.open = !this.open;
+      if (this.open) this.$nextTick(() => this.$refs.q?.focus());
+    },
+    pick(id) {
+      this.$emit('pick', id);
+      this.open = false;
+    },
+    outside(e) { if (this.open && !this.$el.contains(e.target)) this.open = false; },
+  },
+  mounted() { document.addEventListener('mousedown', this.outside); },
+  beforeUnmount() { document.removeEventListener('mousedown', this.outside); },
+};

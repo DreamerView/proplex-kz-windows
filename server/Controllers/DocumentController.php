@@ -1,0 +1,161 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Database;
+use App\HttpException;
+use App\Request;
+
+/**
+ * Документы заказа: договор (по шаблону) и счёт на оплату (полная сумма, предоплата, остаток, произвольная).
+ * При выдаче сохраняется снимок данных — документ не меняется при правке шаблона, цен или реквизитов.
+ */
+final class DocumentController
+{
+    public const TYPES = ['contract' => 'Договор', 'invoice' => 'Счёт на оплату'];
+    public const MODES = ['full' => 'Полная сумма', 'prepay' => 'Предоплата', 'rest' => 'Остаток', 'custom' => 'Произвольная сумма'];
+
+    private static function t(string $n): string
+    {
+        return Database::table($n);
+    }
+
+    public static function index(Request $r, array $p): array
+    {
+        $s = Database::pdo()->prepare('SELECT id, type, number, doc_date, amount, title, created_at FROM ' . self::t('documents') . ' WHERE order_id = ? ORDER BY doc_date, id');
+        $s->execute([(int)$p['id']]);
+        $templates = Database::pdo()->query('SELECT id, name, client_type, is_default FROM ' . self::t('doc_templates') . " WHERE type = 'contract' AND active = 1 ORDER BY id")->fetchAll();
+        $pct = Database::pdo()->query('SELECT value FROM ' . self::t('settings') . " WHERE skey = 'prepay_pct'")->fetchColumn();
+        return ['data' => $s->fetchAll(), 'templates' => $templates, 'prepay_pct' => (float)($pct ?: 70), 'types' => self::TYPES, 'modes' => self::MODES];
+    }
+
+    public static function show(Request $r, array $p): array
+    {
+        $s = Database::pdo()->prepare('SELECT * FROM ' . self::t('documents') . ' WHERE id = ?');
+        $s->execute([(int)$p['id']]);
+        $doc = $s->fetch() ?: throw new HttpException('Документ не найден', 404);
+        $doc['payload'] = json_decode($doc['payload'], true);
+        return ['data' => $doc];
+    }
+
+    public static function destroy(Request $r, array $p): array
+    {
+        $doc = self::show($r, $p)['data'];
+        Database::pdo()->prepare('DELETE FROM ' . self::t('documents') . ' WHERE id = ?')->execute([$doc['id']]);
+        return ['deleted' => $doc['id']];
+    }
+
+    public static function store(Request $r, array $p): array
+    {
+        $in = $r->json();
+        $type = (string)($in['type'] ?? '');
+        if (!isset(self::TYPES[$type])) throw new HttpException('Неизвестный тип документа', 422);
+        $date = (string)($in['doc_date'] ?? date('Y-m-d'));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) throw new HttpException('Ошибка валидации', 422, ['doc_date' => 'Дата ГГГГ-ММ-ДД']);
+
+        $order = CrmController::order($r, ['id' => (int)$p['id']])['data'];
+        if (!$order['items']) throw new HttpException('В заказе нет изделий', 422);
+        $pdo = Database::pdo();
+        $set = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE grp IN ('company', 'docs', 'kp')")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $vat = max(0.0, (float)($set['vat_rate'] ?? 0));
+        $total = (float)$order['total'];
+        $k = (float)$order['items_sum'] > 0 ? ($total - (float)$order['extra_price']) / (float)$order['items_sum'] : 1;
+
+        // Позиции с учётом скидки (скидка распределяется пропорционально)
+        $items = [];
+        foreach ($order['items'] as $i => $it) {
+            $qty = max(1, (int)$it['quantity']);
+            $sum = round((float)$it['total_price'] * $k, 2);
+            $items[] = ['n' => $i + 1, 'name' => $it['name'], 'qty' => $qty, 'unit' => 'шт', 'price' => round($sum / $qty, 2), 'sum' => $sum,
+                'description' => $it['snapshot']['description'] ?? [], 'geometry' => isset($it['snapshot']['geometry']) ? ['width' => $it['snapshot']['geometry']['width'], 'height' => $it['snapshot']['geometry']['height']] : null];
+        }
+        if ((float)$order['extra_price'] > 0) {
+            $items[] = ['n' => count($items) + 1, 'name' => $order['extra_note'] ?: 'Дополнительные услуги', 'qty' => 1, 'unit' => 'усл.',
+                'price' => (float)$order['extra_price'], 'sum' => (float)$order['extra_price'], 'description' => [], 'geometry' => null];
+        }
+        $prepayPct = max(0.0, min(100.0, (float)($in['prepay_pct'] ?? $set['prepay_pct'] ?? 70)));
+        $prepay = round($total * $prepayPct / 100, 2);
+
+        $contract = self::lastContract((int)$order['id']);
+        $payload = [
+            'company' => $set,
+            'client' => $order['client'],
+            'order' => array_intersect_key($order, array_flip(['id', 'number', 'object_address', 'install_date', 'measure_date', 'manager',
+                'items_sum', 'discount', 'discount_pct', 'extra_price', 'extra_note', 'total', 'paid', 'debt'])),
+            'vat_rate' => $vat,
+            'prepay_pct' => $prepayPct,
+            'prepay' => $prepay,
+            'rest' => round($total - $prepay, 2),
+            'install' => (bool)array_filter($order['items'], fn($it) => (float)($it['snapshot']['totals']['breakdown']['install']['price_total'] ?? 0) > 0 || str_contains($it['snapshot']['description']['extras'] ?? '', 'монтаж')),
+        ];
+
+        if ($type === 'contract') {
+            $tplId = (int)($in['template_id'] ?? 0);
+            $tpl = $pdo->prepare('SELECT * FROM ' . self::t('doc_templates') . " WHERE id = ? AND type = 'contract'");
+            $tpl->execute([$tplId]);
+            $tpl = $tpl->fetch() ?: throw new HttpException('Выберите шаблон договора', 422);
+            $base = ($set['contract_prefix'] ?? 'Д-') . $order['number'];
+            $number = self::uniqueNumber('contract', $base);
+            $amount = $total;
+            $payload += ['template' => ['id' => (int)$tpl['id'], 'name' => $tpl['name'], 'body' => $tpl['body']], 'items' => $items];
+            $title = $tpl['name'];
+        } else {
+            $mode = (string)($in['mode'] ?? 'full');
+            if (!isset(self::MODES[$mode])) throw new HttpException('Неизвестный вид счёта', 422);
+            $amount = match ($mode) {
+                'full' => $total,
+                'prepay' => $prepay,
+                'rest' => round(max(0, $total - (float)$order['paid']), 2),
+                'custom' => round((float)($in['amount'] ?? 0), 2),
+            };
+            if ($amount <= 0) throw new HttpException('Ошибка валидации', 422, ['amount' => $mode === 'rest' ? 'Заказ уже оплачен полностью' : 'Сумма счёта должна быть больше 0']);
+            $basis = $contract ? "по договору № {$contract['number']} от " . date('d.m.Y', strtotime($contract['doc_date'])) : "по заказу № {$order['number']}";
+            $lines = $mode === 'full' ? $items : [[
+                'n' => 1, 'qty' => 1, 'unit' => 'усл.', 'price' => $amount, 'sum' => $amount, 'description' => [], 'geometry' => null,
+                'name' => match ($mode) {
+                    'prepay' => "Предоплата {$prepayPct}% $basis за изделия из ПВХ-профиля",
+                    'rest' => "Окончательный расчёт $basis за изделия из ПВХ-профиля",
+                    default => trim((string)($in['purpose'] ?? '')) ?: "Оплата $basis за изделия из ПВХ-профиля",
+                },
+            ]];
+            $year = substr($date, 0, 4);
+            $s = $pdo->prepare('SELECT MAX(CAST(number AS UNSIGNED)) FROM ' . self::t('documents') . " WHERE type = 'invoice' AND YEAR(doc_date) = ?");
+            $s->execute([$year]);
+            $number = (string)((int)$s->fetchColumn() + 1);
+            $payload += ['mode' => $mode, 'lines' => $lines, 'basis' => $basis, 'contract' => $contract,
+                'vat' => $vat > 0 ? round($amount * $vat / (100 + $vat), 2) : 0];
+            $title = self::MODES[$mode] . ($mode === 'prepay' ? " {$prepayPct}%" : '');
+        }
+
+        $pdo->prepare('INSERT INTO ' . self::t('documents') . ' (order_id, type, number, doc_date, amount, title, payload) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$order['id'], $type, $number, $date, $amount, $title, json_encode($payload, JSON_UNESCAPED_UNICODE)]);
+        $id = (int)$pdo->lastInsertId();
+
+        // Договор подписан — продвигаем заказ по воронке (если он ещё на ранних этапах)
+        if ($type === 'contract' && !empty($in['set_status']) && in_array($order['status'], ['new', 'measure', 'measured', 'offer'], true)) {
+            $pdo->prepare('UPDATE ' . self::t('orders') . " SET status = 'contract' WHERE id = ?")->execute([$order['id']]);
+        }
+        http_response_code(201);
+        return ['data' => ['id' => $id, 'number' => $number]];
+    }
+
+    private static function lastContract(int $orderId): ?array
+    {
+        $s = Database::pdo()->prepare('SELECT number, doc_date FROM ' . self::t('documents') . " WHERE order_id = ? AND type = 'contract' ORDER BY id DESC LIMIT 1");
+        $s->execute([$orderId]);
+        return $s->fetch() ?: null;
+    }
+
+    /** Номер договора = префикс + номер заказа; повторная выдача — с суффиксом «/2», «/3»… */
+    private static function uniqueNumber(string $type, string $base): string
+    {
+        $s = Database::pdo()->prepare('SELECT number FROM ' . self::t('documents') . ' WHERE type = ? AND (number = ? OR number LIKE ?)');
+        $s->execute([$type, $base, "$base/%"]);
+        $used = $s->fetchAll(\PDO::FETCH_COLUMN);
+        if (!$used) return $base;
+        for ($i = 2; ; $i++) {
+            if (!in_array("$base/$i", $used, true)) return "$base/$i";
+        }
+    }
+}

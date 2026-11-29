@@ -1,0 +1,10 @@
+.env
+!.env.example
+/storage/logs/*
+!/storage/logs/.gitkeep
+*.log
+.DS_Store
+Thumbs.db
+
+# Open Server: локальные настройки проекта
+.osp/

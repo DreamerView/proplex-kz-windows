@@ -1,0 +1,269 @@
+// Модель конструкции: дерево разделителей (импостов) и ячеек (глухое заполнение или створка).
+// Узел-разделитель: { split: 'v'|'h', sizes: [мм], children: [...] }
+// Ячейка: { sash, glass_id?, mosquito?, balcony?, inner? }, inner — импост в створке:
+//   { split: 'h'|'v', sizes: [мм по заполнению], children: [{ glass_id? }, ...] }
+
+export const SASH_GROUPS = [
+  { label: 'Окно', types: {
+    fixed: 'Глухая',
+    turn_l: 'Поворотная, петли слева',
+    turn_r: 'Поворотная, петли справа',
+    tilt_turn_l: 'Поворотно-откидная, петли слева',
+    tilt_turn_r: 'Поворотно-откидная, петли справа',
+    tilt: 'Откидная (фрамуга)',
+  } },
+  { label: 'Дверь (дверная система)', types: {
+    door_in_l: 'Дверь внутрь, петли слева',
+    door_in_r: 'Дверь внутрь, петли справа',
+    door_out_l: 'Дверь наружу, петли слева',
+    door_out_r: 'Дверь наружу, петли справа',
+  } },
+];
+export const SASH_TYPES = Object.assign({}, ...SASH_GROUPS.map((g) => g.types));
+export const isDoor = (t) => String(t).startsWith('door');
+
+const cell = (sash = 'fixed', extra = {}) => ({ sash, ...extra });
+const split = (dir, children, sizes = []) => ({ split: dir, sizes, children });
+/** Импост в створке: верх — стеклопакет (по умолчанию изделия), низ — панель. */
+const glassOverPanel = (cat, bottom) => ({ split: 'h', sizes: [0, bottom], children: [{}, { glass_id: cat.settings.default_panel_id || undefined }] });
+
+export const TEMPLATES = [
+  { id: 'fixed', group: 'Окна', name: 'Глухое', w: 1000, h: 1200, root: () => cell('fixed') },
+  { id: 'single', group: 'Окна', name: 'Одностворчатое', w: 800, h: 1300, root: () => cell('tilt_turn_r') },
+  { id: 'double', group: 'Окна', name: 'Двустворчатое', w: 1300, h: 1400, root: () => split('v', [cell('fixed'), cell('tilt_turn_r')]) },
+  { id: 'double2', group: 'Окна', name: '2 створки открываются', w: 1400, h: 1400, root: () => split('v', [cell('turn_l'), cell('tilt_turn_r')]) },
+  { id: 'triple', group: 'Окна', name: 'Трёхстворчатое', w: 2050, h: 1400, root: () => split('v', [cell('tilt_turn_l'), cell('fixed'), cell('tilt_turn_r')]) },
+  { id: 'transom', group: 'Окна', name: 'С фрамугой', w: 1300, h: 2000, root: () => split('h', [cell('tilt'), split('v', [cell('fixed'), cell('tilt_turn_r')])], [500, 1500]) },
+  { id: 'balcony', group: 'Балкон', name: 'Балконная дверь', w: 750, h: 2150,
+    root: (cat) => cell('tilt_turn_l', { balcony: true, inner: glassOverPanel(cat, 700) }) },
+  { id: 'balcony_block', group: 'Балкон', name: 'Балконный блок', w: 1900, h: 2150,
+    root: (cat) => split('v', [
+      cell('tilt_turn_l', { balcony: true, inner: glassOverPanel(cat, 700) }),
+      split('h', [cell('tilt_turn_r'), cell('fixed', { glass_id: cat.settings.default_panel_id || undefined })], [1350, 800]),
+    ], [750, 1150]) },
+  { id: 'door', group: 'Двери', name: 'Входная дверь', kind: 'door', w: 1000, h: 2150,
+    root: (cat) => cell('door_out_r', { inner: glassOverPanel(cat, 900) }) },
+  { id: 'door_glass', group: 'Двери', name: 'Дверь остеклённая', kind: 'door', w: 1000, h: 2150, root: () => cell('door_out_r') },
+  { id: 'door_transom', group: 'Двери', name: 'Дверь с фрамугой', kind: 'door', w: 1000, h: 2550,
+    root: (cat) => split('h', [cell('fixed'), cell('door_out_r', { inner: glassOverPanel(cat, 900) })], [400, 2150]) },
+];
+
+/** Значение по умолчанию из настроек, если оно есть среди активных записей справочника. */
+const pickDefault = (list, id) => (list.some((x) => x.id === id) ? id : list[0]?.id);
+
+export const newConstruction = (catalog, tpl = TEMPLATES[2]) => {
+  const door = tpl.kind === 'door';
+  const systems = catalog.systems.filter((s) => (s.kind === 'door') === door);
+  const windowsHw = catalog.hardware.filter((h) => h.kind !== 'door');
+  const doorHw = catalog.hardware.filter((h) => h.kind === 'door');
+  return {
+    system_id: pickDefault(systems.length ? systems : catalog.systems, door ? catalog.settings.default_door_system_id : catalog.settings.default_system_id),
+    glass_id: pickDefault(catalog.glass.filter((g) => g.kind !== 'panel'), catalog.settings.default_glass_id),
+    hardware_id: pickDefault(windowsHw, catalog.settings.default_hardware_id),
+    door_hardware_id: pickDefault(doorHw, catalog.settings.default_door_hardware_id) ?? null,
+    color_out_id: pickDefault(catalog.colors, catalog.settings.default_color_id),
+    color_in_id: pickDefault(catalog.colors, catalog.settings.default_color_id),
+    width: tpl.w,
+    height: tpl.h,
+    root: tpl.root(catalog),
+    extras: { sill_depth: 0, drip_depth: 0, install: false, mosquito_all: false, threshold: door ? 'alu' : '', closer: false },
+    acc: {},
+    size_mode: 'product',
+    opening: null,
+    reinf: {},
+    addons: [],
+    markup_pct: null,
+    quantity: 1,
+  };
+};
+
+const parts = (path) => (path === '' ? [] : path.split('.').map(Number));
+
+export function getNode(root, path) {
+  return parts(path).reduce((n, i) => n.children[i], root);
+}
+
+export function parentPath(path) {
+  const p = parts(path);
+  return p.length ? p.slice(0, -1).join('.') : null;
+}
+
+/** Нормализует размеры частей: последняя часть добирает остаток пролёта. */
+export function normalizeSizes(node, span) {
+  const n = node.children.length;
+  if (node.join) span -= gapSum(node);
+  let s = (node.sizes || []).slice(0, n).map(Number);
+  if (s.length !== n || s.some((v) => !(v > 0))) s = Array(n).fill(Math.round(span / n));
+  s[n - 1] = span - s.slice(0, -1).reduce((a, b) => a + b, 0);
+  if (s[n - 1] <= 0) { s = Array(n).fill(Math.round(span / n)); s[n - 1] = span - s.slice(0, -1).reduce((a, b) => a + b, 0); }
+  // Присваиваем только при изменении, чтобы не зациклить deep-watch во Vue.
+  if (!node.sizes || node.sizes.length !== n || s.some((v, i) => v !== node.sizes[i])) node.sizes = s;
+  return s;
+}
+
+/** Прямоугольники всех узлов: path → {x, y, w, h}. */
+export function layout(root, W, H) {
+  const out = {};
+  (function walk(node, path, x, y, w, h) {
+    out[path] = { x, y, w, h };
+    if (!node.split) return;
+    const v = node.split === 'v';
+    const sizes = normalizeSizes(node, v ? w : h);
+    let pos = 0;
+    node.children.forEach((ch, i) => {
+      const p = path === '' ? String(i) : `${path}.${i}`;
+      // Блок составного изделия может быть короче пролёта поперёк деления (perp: { s, o })
+      const across = v ? h : w, pr = node.join ? node.perp?.[i] : null;
+      const ps = pr && pr.s > 0 && pr.s <= across ? pr.s : across;
+      const po = pr ? Math.max(0, Math.min(+pr.o || 0, across - ps)) : 0;
+      v ? walk(ch, p, x + pos, y + po, sizes[i], ps) : walk(ch, p, x + po, y + pos, ps, sizes[i]);
+      pos += sizes[i] + (node.join ? +(node.gaps?.[i] || 0) : 0);
+    });
+  })(root, '', 0, 0, W, H);
+  return out;
+}
+
+/** Делит ячейку на n равных частей импостами. */
+export function splitCell(root, path, dir, n, span) {
+  const node = getNode(root, path);
+  const base = Math.floor(span / n);
+  const replacement = split(dir, Array.from({ length: n }, (_, i) => ({ ...node, sash: i === 0 ? node.sash : 'fixed' })), Array(n).fill(base));
+  return replaceNode(root, path, replacement);
+}
+
+/** Убирает деление родителя: ячейка снова становится одной. */
+export function mergeParent(root, path) {
+  const pp = parentPath(path);
+  if (pp === null) return root;
+  const cellNode = getNode(root, path);
+  return replaceNode(root, pp, { sash: cellNode.split ? 'fixed' : cellNode.sash, glass_id: cellNode.glass_id });
+}
+
+function replaceNode(root, path, replacement) {
+  if (path === '') return replacement;
+  const p = parts(path);
+  const parent = getNode(root, p.slice(0, -1).join('.'));
+  parent.children[p[p.length - 1]] = replacement;
+  return root;
+}
+
+/** Пропорционально масштабирует размеры частей при смене габаритов. */
+export function rescale(node, kx, ky) {
+  if (!node.split) return;
+  const k = node.split === 'v' ? kx : ky;
+  if (node.sizes?.length) node.sizes = node.sizes.map((s) => Math.round(s * k));
+  node.children.forEach((ch) => rescale(ch, kx, ky));
+}
+
+// ---------- Составное изделие: блоки (у каждого своя рама) и соединители между ними ----------
+// { split, join: true, sizes: [размеры блоков], gaps: [ширина соединителя], connectors: [{ article_id, adapter_id? }], children }
+
+export const gapSum = (node) => (node.gaps || []).slice(0, node.children.length - 1).reduce((a, b) => a + (+b || 0), 0);
+
+/** Ширина зазора под соединитель: сам соединитель + адаптеры с двух сторон. */
+export function connectorGap(catalog, conn) {
+  const a = catalog.addons.find((x) => x.id === conn.article_id);
+  const ad = conn.adapter_id ? catalog.addons.find((x) => x.id === conn.adapter_id) : null;
+  return (+a?.addon_size || 0) + (ad ? 2 * (+ad.addon_size || 0) : 0);
+}
+
+/** Разделить изделие на n блоков. Первый блок — текущая конструкция, остальные — глухие. */
+export function joinUnits(catalog, c, dir, n, conn) {
+  const key = dir === 'v' ? 'width' : 'height';
+  const gap = connectorGap(catalog, conn);
+  // Текущее изделие становится первым блоком своего размера, новые блоки — такого же размера рядом (габарит растёт).
+  // Если не помещается в 6000 мм — делим имеющийся габарит поровну.
+  let each = c[key];
+  if (each * n + gap * (n - 1) <= 6000) c[key] = each * n + gap * (n - 1);
+  else {
+    each = Math.floor((c[key] - gap * (n - 1)) / n);
+    rescale(c.root, dir === 'v' ? each / c.width : 1, dir === 'h' ? each / c.height : 1);
+  }
+  const first = c.root;
+  c.root = {
+    split: dir, join: true,
+    sizes: Array(n).fill(each),
+    gaps: Array(n - 1).fill(gap),
+    connectors: Array.from({ length: n - 1 }, () => ({ ...conn })),
+    children: [first, ...Array.from({ length: n - 1 }, () => ({ sash: 'fixed' }))],
+  };
+  if (c.size_mode === 'opening') c.size_mode = 'product';
+  return c.root;
+}
+
+/** Обновить зазоры составного узла после смены соединителя. */
+export function refreshGaps(catalog, node) {
+  node.gaps = node.connectors.map((cn) => connectorGap(catalog, cn));
+}
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/** Блок (узел с собственной рамой), в который попадает точка (мм, координаты изделия). */
+export function unitAt(root, W, H, x, y) {
+  const rects = layout(root, W, H);
+  let path = '';
+  for (;;) {
+    const node = getNode(root, path);
+    if (!node.join) return path;
+    const i = node.children.findIndex((_, k) => {
+      const r = rects[path === '' ? String(k) : `${path}.${k}`];
+      return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    });
+    if (i < 0) return null; // попали в соединитель
+    path = path === '' ? String(i) : `${path}.${i}`;
+  }
+}
+
+/**
+ * Разделить контур рамы в точке pos (мм по оси dir) через соединитель conn.
+ * Если блок уже поделён импостами в этом направлении — рама режется по ближайшему импосту
+ * (импост заменяется соединителем, части сужаются на его ширину). Иначе блок режется в точке,
+ * вторая часть — глухая. Общий габарит изделия не меняется.
+ */
+export function splitFrameAt(catalog, c, unitPath, dir, pos, conn) {
+  const rects = layout(c.root, c.width, c.height);
+  const r = rects[unitPath];
+  const U = getNode(c.root, unitPath);
+  const span = dir === 'v' ? r.w : r.h;
+  const local = pos - (dir === 'v' ? r.x : r.y);
+  const gap = connectorGap(catalog, conn);
+  let left, right, a, b;
+  if (U.split === dir && !U.join) {
+    const sizes = normalizeSizes(U, span).slice();
+    let acc = 0, k = 1, best = Infinity;
+    for (let i = 1; i < sizes.length; i++) {
+      acc += sizes[i - 1];
+      if (Math.abs(acc - local) < best) { best = Math.abs(acc - local); k = i; }
+    }
+    const ls = sizes.slice(0, k), rs = sizes.slice(k);
+    ls[ls.length - 1] -= gap / 2; rs[0] -= gap / 2;
+    const part = (ch, s) => (ch.length > 1 ? { split: dir, sizes: s.map(Math.round), children: ch } : ch[0]);
+    left = part(clone(U.children.slice(0, k)), ls);
+    right = part(clone(U.children.slice(k)), rs);
+    a = Math.round(ls.reduce((p, q) => p + q, 0)); b = Math.round(rs.reduce((p, q) => p + q, 0));
+  } else {
+    a = Math.round(local - gap / 2); b = Math.round(span - local - gap / 2);
+    left = clone(U);
+    rescale(left, dir === 'v' ? a / span : 1, dir === 'h' ? a / span : 1);
+    right = { sash: 'fixed', glass_id: U.glass_id };
+  }
+  if (a < 300 || b < 300) throw new Error('Блок рамы получается меньше 300 мм — выберите другое место');
+  const pp = unitPath === '' ? null : parentPath(unitPath);
+  const parent = pp === null ? null : getNode(c.root, pp);
+  if (parent?.join && parent.split === dir) {
+    // Рядом уже есть блоки в том же направлении — добавляем ещё один
+    const i = +unitPath.split('.').pop();
+    parent.children.splice(i, 1, left, right);
+    parent.sizes.splice(i, 1, a, b);
+    parent.connectors.splice(i, 0, { ...conn });
+    parent.gaps = parent.connectors.map((cn) => connectorGap(catalog, cn));
+    return pp === '' ? `j::${i}` : `j:${pp}:${i}`;
+  }
+  const node = { split: dir, join: true, sizes: [a, b], gaps: [gap], connectors: [{ ...conn }], children: [left, right] };
+  if (unitPath === '') c.root = node;
+  else {
+    const p = getNode(c.root, pp);
+    p.children[+unitPath.split('.').pop()] = node;
+  }
+  return `j:${unitPath}:0`;
+}

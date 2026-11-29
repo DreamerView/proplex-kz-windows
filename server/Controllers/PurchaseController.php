@@ -1,0 +1,403 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Calc\Catalog;
+use App\Calc\CutOptimizer;
+use App\Calc\Engine;
+use App\Database;
+use App\HttpException;
+use App\Request;
+
+/**
+ * Заказы поставщикам: сводная потребность по одному или нескольким заказам,
+ * разбитая по поставщикам и группам (профиль, армирование, фурнитура, комплектующие…),
+ * профиль — в хлыстах по групповому раскрою, стеклопакеты — списком по размерам.
+ */
+final class PurchaseController
+{
+    private const ROLE_CATEGORY = [
+        'frame' => 'Профиль', 'sash' => 'Профиль', 'mullion' => 'Профиль', 'bead' => 'Профиль', 'threshold' => 'Профиль',
+        'addon' => 'Доборные элементы',
+        'reinf_frame' => 'Армирование (металл)', 'reinf_sash' => 'Армирование (металл)', 'reinf_mullion' => 'Армирование (металл)',
+        'seal_contour' => 'Уплотнители', 'seal_glass' => 'Уплотнители',
+        'kit' => 'Комплектующие и крепёж',
+        'sill' => 'Подоконники, отливы, сетки', 'drip' => 'Подоконники, отливы, сетки', 'mosquito' => 'Подоконники, отливы, сетки',
+        'mosq_profile' => 'Москитные сетки', 'mosq_kit' => 'Москитные сетки',
+    ];
+    private const CATEGORY_ORDER = ['Профиль', 'Доборные элементы', 'Армирование (металл)', 'Уплотнители', 'Фурнитура', 'Москитные сетки',
+        'Комплектующие и крепёж', 'Стеклопакеты', 'Панели', 'Подоконники, отливы, сетки', 'Ламинация'];
+
+    /** Заказы, которые обычно отправляют в закупку. */
+    public static function candidates(): array
+    {
+        $o = Database::table('orders');
+        $rows = Database::pdo()->query("SELECT o.id, o.number, o.status, o.created_at, c.name client_name,
+                (SELECT COALESCE(SUM(quantity), 0) FROM " . Database::table('calculations') . " WHERE order_id = o.id) items_qty,
+                (SELECT GROUP_CONCAT(j.number ORDER BY j.id SEPARATOR ', ') FROM " . Database::table('job_orders') . " jo JOIN " . Database::table('jobs') . " j ON j.id = jo.job_id WHERE jo.order_id = o.id) jobs
+            FROM $o o LEFT JOIN " . Database::table('clients') . " c ON c.id = o.client_id
+            WHERE o.status <> 'lost' ORDER BY o.created_at DESC LIMIT 300")->fetchAll();
+        return ['data' => $rows, 'statuses' => CrmController::STATUSES];
+    }
+
+    public static function show(Request $r): mixed
+    {
+        $ids = array_values(array_filter(array_map('intval', explode(',', (string)($r->query['orders'] ?? '')))));
+        if (!$ids) throw new HttpException('Выберите заказы', 422);
+        $data = self::build($ids);
+        if (($r->query['format'] ?? '') === 'xlsx' && \App\Xlsx::available()) {
+            self::xlsx($data, isset($r->query['supplier']) ? (int)$r->query['supplier'] : null);
+        }
+        if (in_array($r->query['format'] ?? '', ['csv', 'xlsx'], true)) {
+            self::csv($data, (string)($r->query['part'] ?? 'materials'), isset($r->query['supplier']) ? (int)$r->query['supplier'] : null);
+        }
+        return ['data' => $data];
+    }
+
+    private static function build(array $orderIds): array
+    {
+        $pdo = Database::pdo();
+        $in = implode(',', $orderIds);
+        $orders = $pdo->query('SELECT id, number FROM ' . Database::table('orders') . " WHERE id IN ($in) ORDER BY id")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        if (!$orders) throw new HttpException('Заказы не найдены', 404);
+        $items = $pdo->query('SELECT id, order_id, position, name, quantity, construction FROM ' . Database::table('calculations')
+            . " WHERE order_id IN ($in) ORDER BY order_id, position, id")->fetchAll();
+
+        $catalog = new Catalog();
+        $set = $catalog->settings();
+        $articles = array_column($pdo->query('SELECT * FROM ' . Database::table('articles'))->fetchAll(), null, 'id');
+        $glassAll = array_column($pdo->query('SELECT * FROM ' . Database::table('glass'))->fetchAll(), null, 'id');
+        // Опции стекла (закалка, плёнка, аргон…): код → название — для стекольщика
+        $gOptNames = [];
+        try {
+            foreach ($pdo->query('SELECT code, name FROM ' . Database::table('glass_options'))->fetchAll() as $o) if ($o['code']) $gOptNames[$o['code']] = $o['name'];
+        } catch (\Throwable) {}
+        $hwAll = array_column($pdo->query('SELECT * FROM ' . Database::table('hardware'))->fetchAll(), null, 'id');
+        $suppliers = array_column($pdo->query('SELECT * FROM ' . Database::table('suppliers'))->fetchAll(), null, 'id');
+
+        $lamGroups = [];  // задание на ламинацию: артикул + цвета → отрезки
+        $lines = [];      // ключ → строка закупки
+        $pieces = [];     // article_id → отрезки профиля по всем изделиям
+        $glass = [];      // формула+размер → стеклопакеты
+        $errors = [];
+
+        foreach ($items as $it) {
+            $mark = $orders[$it['order_id']] . '/' . ($it['position'] ?: $it['id']);
+            $qty = max(1, (int)$it['quantity']);
+            try {
+                $res = (new Engine($catalog))->calculate(json_decode($it['construction'], true));
+            } catch (\Throwable $e) {
+                $errors[] = "Позиция $mark «{$it['name']}»: " . $e->getMessage();
+                continue;
+            }
+            foreach ($res['bom'] as $b) {
+                $src = $b['src'] ?? ['type' => 'labor'];
+                if (in_array($src['type'], ['labor', 'glass'], true)) continue; // стеклопакеты — отдельным списком по размерам
+                // Ламинация на стороне — отдельным заданием (по хлыстам на весь заказ), не строкой закупки
+                if ($src['type'] === 'color' && (string)($set['lam_outsource'] ?? '0') === '1') continue;
+                $key = $src['type'] === 'article'
+                    ? 'A:' . ($articles[$src['id']]['sku'] ?? $src['id']) . '|' . $b['unit']
+                    : $src['type'] . ':' . $src['id'] . ':' . $b['name'];
+                [$supplierId, $category, $pack] = match ($src['type']) {
+                    'article' => [
+                        $articles[$src['id']]['supplier_id'] ?? null,
+                        $articles[$src['id']]['category'] ?: (self::ROLE_CATEGORY[$articles[$src['id']]['role'] ?? ''] ?? 'Прочее'),
+                        (float)($articles[$src['id']]['pack_qty'] ?? 0),
+                    ],
+                    'hardware' => [$hwAll[$src['id']]['supplier_id'] ?? null, 'Фурнитура', 0.0],
+                    'color' => [null, 'Ламинация', 0.0],
+                    default => [null, 'Прочее', 0.0],
+                };
+                $lines[$key] ??= [
+                    'key' => $key, 'article_id' => $src['type'] === 'article' ? $src['id'] : null,
+                    'supplier_id' => $supplierId ? (int)$supplierId : null, 'category' => $category,
+                    'sku' => $b['sku'], 'name' => $src['type'] === 'article' ? ($articles[$src['id']]['name'] ?? $b['name']) : $b['name'],
+                    'unit' => $b['unit'], 'price' => (float)$b['price'], 'pack_qty' => $pack, 'qty' => 0.0, 'orders' => [],
+                ];
+                $lines[$key]['qty'] += $b['qty'] * $qty;
+                $lines[$key]['orders'][$orders[$it['order_id']]] = true;
+            }
+            // Цветные отрезки — в задание на ламинацию: снаружи и изнутри (штапик — только изнутри)
+            $lam = $res['lamination'] ?? [];
+            if (!empty($lam['out']) || !empty($lam['in'])) {
+                foreach ($res['cuts'] as $cut) {
+                    foreach (CutOptimizer::pieces($cut) as $p) {
+                        $l = $p['lam'] ?? null;
+                        if (!$l) continue;
+                        $out = $l === 'both' ? ($lam['out'] ?? null) : null;
+                        $inn = $lam['in'] ?? null;
+                        if (!$out && !$inn) continue;
+                        $k = $cut['sku'] . '|' . ($out['id'] ?? 0) . '|' . ($inn['id'] ?? 0);
+                        $lamGroups[$k] ??= ['sku' => $cut['sku'], 'name' => $cut['name'], 'whip' => (float)$cut['whip'], 'out' => $out, 'in' => $inn, 'pieces' => [], 'orders' => []];
+                        for ($q = 0; $q < $qty; $q++) $lamGroups[$k]['pieces'][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"];
+                        $lamGroups[$k]['orders'][$orders[$it['order_id']]] = true;
+                    }
+                }
+            }
+            // Отрезки профиля — для группового раскроя всего заказа
+            foreach ($res['cuts'] as $cut) {
+                foreach (CutOptimizer::pieces($cut) as $p) {
+                    for ($k = 0; $k < $qty; $k++) {
+                        $pieces['A:' . $cut['sku'] . '|м'][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"];
+                    }
+                }
+            }
+            // Стеклопакеты и панели по размерам
+            foreach ($res['geometry']['cells'] as $cell) {
+                foreach ($cell['parts'] as $i => $p) {
+                    $g = $p['glass'];
+                    // Калёные и с плёнкой — отдельной строкой: это другой стеклопакет для стекольщика
+                    $opts = array_map(fn($o) => $gOptNames[$o] ?? $o, (array)($g['opts'] ?? []));
+                    sort($opts);
+                    $gkey = "{$g['id']}:{$g['w']}x{$g['h']}:" . implode('|', $opts);
+                    $glass[$gkey] ??= [
+                        'glass_id' => $g['id'], 'kind' => $g['kind'], 'formula' => $g['formula'], 'name' => $g['name'],
+                        'spec' => \App\Calc\GlassSpec::decode((string)$g['formula'], (string)$g['kind'], (string)$g['name']),
+                        'opts' => $opts, 'thickness' => (int)($g['thickness'] ?? ($glassAll[$g['id']]['thickness'] ?? 0)),
+                        'w' => $g['w'], 'h' => $g['h'], 'qty' => 0, 'marks' => [],
+                        'supplier_id' => isset($glassAll[$g['id']]['supplier_id']) ? (int)$glassAll[$g['id']]['supplier_id'] : null,
+                        'price_m2' => (float)($glassAll[$g['id']]['price_m2'] ?? 0), 'weight_m2' => (float)($glassAll[$g['id']]['weight_m2'] ?? 0),
+                    ];
+                    $glass[$gkey]['qty'] += $qty;
+                    $glass[$gkey]['marks'][] = $mark . ($cell['path'] !== '' ? " яч.{$cell['path']}" : '') . (count($cell['parts']) > 1 ? '/' . ($i + 1) : '') . ($qty > 1 ? " ×$qty" : '');
+                }
+            }
+        }
+
+        // Профиль: хлысты по групповому раскрою
+        $kerf = (float)$set['saw_kerf'];
+        $trim = (float)$set['bar_trim'];
+        foreach ($lines as &$l) {
+            $l['qty'] = round($l['qty'], 3);
+            $l['orders'] = array_keys($l['orders']);
+            $l['to_order'] = $l['qty'];
+            $l['note'] = '';
+            if ($l['article_id'] && isset($pieces[$l['key']])) {
+                $a = $articles[$l['article_id']];
+                $whip = (float)($a['whip_len'] ?: (str_starts_with((string)$a['role'], 'reinf_') ? ($set['whip_len_reinf'] ?? 6000) : $set['whip_len']));
+                $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null));
+                $n = $cut['whips'];
+                $l['whips'] = $n;
+                $l['whip_len'] = $whip;
+                $l['to_order'] = round($n * $whip / 1000, 3);
+                $used = array_sum(array_column($pieces[$l['key']], 'len')) / 1000;
+                $l['qty'] = round($used, 3); // потребность профиля — фактические метры по раскрою
+                $l['note'] = "хлыстов: $n × " . ($whip / 1000) . ' м, использование ' . round($used / max(0.001, $l['to_order']) * 100) . '%';
+            } elseif ($l['pack_qty'] > 0) {
+                $packs = (int)ceil(round($l['qty'] / $l['pack_qty'], 6));
+                $l['to_order'] = $packs * $l['pack_qty'];
+                $l['note'] = "упаковок: $packs × " . (0 + $l['pack_qty']) . " {$l['unit']}";
+            } elseif (in_array($l['unit'], ['шт', 'компл'], true)) {
+                $l['to_order'] = ceil(round($l['qty'], 3));
+            }
+            $l['sum'] = round($l['to_order'] * $l['price'], 2);
+        }
+        unset($l);
+
+        // Группировка: поставщик → категория → строки
+        $bySupplier = [];
+        foreach ($lines as $l) {
+            $sid = $l['supplier_id'] ?? 0;
+            $bySupplier[$sid]['categories'][$l['category']][] = $l;
+        }
+        $glassList = array_values($glass);
+        usort($glassList, fn($a, $b) => [$a['kind'], $a['formula'], implode('|', $a['opts']), -$a['w'], -$a['h']] <=> [$b['kind'], $b['formula'], implode('|', $b['opts']), -$b['w'], -$b['h']]);
+        foreach ($glassList as &$g) {
+            $g['area_m2'] = round($g['w'] * $g['h'] / 1e6 * $g['qty'], 3);
+            $g['weight_kg'] = round($g['area_m2'] * $g['weight_m2'], 1);
+            $g['sum'] = round($g['area_m2'] * $g['price_m2'], 2);
+            $sid = $g['supplier_id'] ?? 0;
+            $bySupplier[$sid]['glass'][] = $g;
+        }
+        unset($g);
+
+        $out = [];
+        foreach ($bySupplier as $sid => $grp) {
+            $cats = [];
+            foreach ($grp['categories'] ?? [] as $name => $rows) {
+                usort($rows, fn($a, $b) => [$a['sku'], $a['name']] <=> [$b['sku'], $b['name']]);
+                $cats[] = ['name' => $name, 'lines' => $rows, 'sum' => round(array_sum(array_column($rows, 'sum')), 2)];
+            }
+            $rank = fn($name) => ($i = array_search($name, self::CATEGORY_ORDER, true)) === false ? 99 : $i;
+            usort($cats, fn($a, $b) => $rank($a['name']) <=> $rank($b['name']));
+            $glassRows = $grp['glass'] ?? [];
+            $sup = $suppliers[$sid] ?? null;
+            $out[] = [
+                'id' => $sid ?: null,
+                'name' => $sup['name'] ?? 'Поставщик не указан',
+                'contact' => $sup['contact'] ?? null, 'phone' => $sup['phone'] ?? null, 'email' => $sup['email'] ?? null,
+                'categories' => $cats,
+                'glass' => $glassRows,
+                'sum' => round(array_sum(array_column($cats, 'sum')) + array_sum(array_column($glassRows, 'sum')), 2),
+            ];
+        }
+        usort($out, fn($a, $b) => [$a['id'] === null, $a['id']] <=> [$b['id'] === null, $b['id']]);
+
+        // Задание на ламинацию: цветные отрезки раскраиваются на целые хлысты — их и везут ламинировать
+        $outPrice = (float)($set['lam_out_price_m'] ?? 0);
+        $lamination = [];
+        foreach ($lamGroups as $g) {
+            $r = CutOptimizer::plan($g['pieces'], $g['whip'], (float)$set['saw_kerf'], (float)$set['bar_trim']);
+            $whipM = $r['whips'] * $g['whip'] / 1000;
+            $pOut = $g['out'] ? ($outPrice ?: (float)$g['out']['price_per_m']) : 0;
+            $pIn = $g['in'] ? ($outPrice ?: (float)$g['in']['price_per_m']) : 0;
+            $lamination[] = [
+                'sku' => $g['sku'], 'name' => $g['name'], 'whip' => $g['whip'], 'whips' => $r['whips'], 'whip_m' => round($whipM, 2),
+                'net_m' => round(array_sum(array_column($g['pieces'], 'len')) / 1000, 2),
+                'color_out' => $g['out']['name'] ?? null, 'color_in' => $g['in']['name'] ?? null,
+                'sides' => ($g['out'] ? 1 : 0) + ($g['in'] ? 1 : 0),
+                'price_out' => $pOut, 'price_in' => $pIn, 'sum' => round($whipM * ($pOut + $pIn), 2),
+                'orders' => array_keys($g['orders']),
+            ];
+        }
+        usort($lamination, fn($a, $b) => [$a['color_out'], $a['color_in'], $a['sku']] <=> [$b['color_out'], $b['color_in'], $b['sku']]);
+
+        return [
+            'lamination' => [
+                'supplier' => $set['lam_supplier'] ?? 'Ламинация',
+                'outsource' => (string)($set['lam_outsource'] ?? '0') === '1',
+                'rows' => $lamination,
+                'whips' => array_sum(array_column($lamination, 'whips')),
+                'sum' => round(array_sum(array_column($lamination, 'sum')), 2),
+            ],
+            'orders' => array_values($orders),
+            'order_ids' => array_keys($orders),
+            'items' => count($items),
+            'suppliers' => $out,
+            'glass_total' => ['qty' => array_sum(array_column($glassList, 'qty')), 'area_m2' => round(array_sum(array_column($glassList, 'area_m2')), 3)],
+            'total' => round(array_sum(array_column($out, 'sum')), 2),
+            'errors' => $errors,
+            'date' => date('Y-m-d'),
+        ];
+    }
+
+    /**
+     * Excel для отправки поставщику: лист «Материалы» (по поставщикам и группам, с итогами)
+     * и лист «Стеклопакеты» (размеры, маркировка). supplier — только один поставщик.
+     */
+    private static function xlsx(array $d, ?int $supplier): never
+    {
+        $company = Database::pdo()->query('SELECT skey, value FROM ' . Database::table('settings') . " WHERE skey IN ('company_name', 'company_phone')")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $orders = implode(', ', $d['orders']);
+        $date = date('d.m.Y', strtotime($d['date']));
+        $mat = [["Заказ материалов от {$date}" . (!empty($company['company_name']) ? " — {$company['company_name']}" : '')],
+            ["По заказам: $orders" . (!empty($company['company_phone']) ? " · тел. {$company['company_phone']}" : '')], []];
+        $styles = [0 => 'title'];
+        $glass = [["Заказ стеклопакетов от {$date}" . (!empty($company['company_name']) ? " — {$company['company_name']}" : '')],
+            ["По заказам: $orders" . (!empty($company['company_phone']) ? " · тел. {$company['company_phone']}" : '')],
+            ['Размеры — габарит стеклопакета (ширина × высота), мм. Состав — снаружи внутрь. Каждую позицию промаркируйте по колонке «Маркировка».'], []];
+        $gStyles = [0 => 'title'];
+        $suppliers = array_values(array_filter($d['suppliers'], fn($s) => $supplier === null || (int)$s['id'] === $supplier));
+        $grand = 0.0;
+        foreach ($suppliers as $s) {
+            $contact = implode(' · ', array_filter([$s['contact'] ?? '', $s['phone'] ?? '', $s['email'] ?? '']));
+            if ($s['categories']) {
+                $styles[count($mat)] = 'group';
+                $mat[] = [$s['name'] . ($contact ? " ($contact)" : ''), '', '', '', '', '', '', '', ''];
+                $styles[count($mat)] = 'head';
+                $mat[] = ['№', 'Группа', 'Артикул', 'Наименование', 'Ед.', 'Кол-во к заказу', 'Упаковка / хлысты', 'Цена', 'Сумма'];
+                $n = 0;
+                $sum = 0.0;
+                foreach ($s['categories'] as $c) {
+                    foreach ($c['lines'] as $l) {
+                        $mat[] = [++$n, $c['name'], (string)$l['sku'], $l['name'], $l['unit'], (float)$l['to_order'], (string)$l['note'],
+                            ['v' => (float)$l['price'], 's' => 'money'], ['v' => (float)$l['sum'], 's' => 'money']];
+                        $sum += (float)$l['sum'];
+                    }
+                }
+                $styles[count($mat)] = 'total';
+                $mat[] = ['', '', '', 'Итого по поставщику', '', '', '', '', ['v' => round($sum, 2), 's' => 'money']];
+                $mat[] = [];
+                $grand += $sum;
+            }
+            if ($s['glass']) {
+                // По видам: заголовок «формула + расшифровка + опции», под ним размеры; маркировка — для наклеек на пакеты
+                $gStyles[count($glass)] = 'group';
+                $glass[] = [$s['name'] . ($contact ? " ($contact)" : ''), '', '', '', '', '', '', ''];
+                $gStyles[count($glass)] = 'head';
+                $glass[] = ['№', 'Ширина, мм', 'Высота, мм', 'Кол-во, шт', 'Площадь 1 шт, м²', 'Площадь, м²', 'Масса, кг', 'Маркировка (заказ, изделие, ячейка)'];
+                $n = 0;
+                $qty = 0;
+                $area = 0.0;
+                $kinds = [];
+                foreach ($s['glass'] as $g) $kinds[$g['formula'] . '#' . implode('|', $g['opts'])][] = $g;
+                foreach ($kinds as $list) {
+                    $g0 = $list[0];
+                    $kq = array_sum(array_column($list, 'qty'));
+                    $ka = array_sum(array_column($list, 'area_m2'));
+                    $gStyles[count($glass)] = 'bold';
+                    $glass[] = [['v' => ($g0['kind'] === 'panel' ? 'Панель ' : 'Стеклопакет ') . $g0['formula'] . ($g0['thickness'] ? " ({$g0['thickness']} мм)" : '')
+                        . ($g0['opts'] ? ' — ' . mb_strtoupper(implode(', ', $g0['opts'])) : '') . " · {$kq} шт, " . round($ka, 2) . ' м²', 's' => 'bold'], '', '', '', '', '', '', ''];
+                    $glass[] = [['v' => 'Состав (снаружи → внутрь): ' . $g0['spec'], 's' => 'wrap'], '', '', '', '', '', '', ''];
+                    foreach ($list as $g) {
+                        $glass[] = [++$n, (int)$g['w'], (int)$g['h'], (int)$g['qty'], round($g['w'] * $g['h'] / 1e6, 3), (float)$g['area_m2'], (float)$g['weight_kg'],
+                            ['v' => implode(', ', $g['marks']), 's' => 'wrap']];
+                    }
+                    $qty += $kq;
+                    $area += $ka;
+                }
+                $gStyles[count($glass)] = 'total';
+                $glass[] = ['Итого', '', '', $qty, '', round($area, 3), '', ''];
+                $glass[] = [];
+            }
+        }
+        if (count($suppliers) > 1 && $grand > 0) {
+            $styles[count($mat)] = 'total';
+            $mat[] = ['', '', '', 'ВСЕГО по всем поставщикам', '', '', '', '', ['v' => round($grand, 2), 's' => 'money']];
+        }
+        $sheets = [['name' => 'Материалы', 'cols' => [5, 22, 16, 44, 7, 12, 22, 12, 14], 'rows' => $mat, 'styles' => $styles]];
+        if (count($glass) > 3) $sheets[] = ['name' => 'Стеклопакеты', 'cols' => [6, 12, 12, 10, 13, 12, 10, 60], 'rows' => $glass, 'styles' => $gStyles];
+        // Задание на ламинацию — отдельным листом (и отдельным файлом supplier=lam)
+        if ($d['lamination']['rows'] && ($supplier === null || $supplier === -1)) {
+            $lr = [["Задание на ламинацию от {$date} — {$d['lamination']['supplier']}"], ["По заказам: $orders · профиль кратно хлыстам"], [],
+                ['№', 'Артикул', 'Профиль', 'Хлыст, мм', 'Хлыстов, шт', 'Метров', 'Цвет снаружи', 'Цвет изнутри', 'Сторон', 'Цена/м (снаружи+изнутри)', 'Сумма', 'Заказы']];
+            $ls = [0 => 'title', 3 => 'head'];
+            foreach ($d['lamination']['rows'] as $i => $l) {
+                $lr[] = [$i + 1, $l['sku'], $l['name'], (int)$l['whip'], $l['whips'], $l['whip_m'], $l['color_out'] ?? '—', $l['color_in'] ?? '—', $l['sides'],
+                    ['v' => $l['price_out'] + $l['price_in'], 's' => 'money'], ['v' => $l['sum'], 's' => 'money'], implode(', ', $l['orders'])];
+            }
+            $ls[count($lr)] = 'total';
+            $lr[] = ['', '', 'Итого', '', $d['lamination']['whips'], '', '', '', '', '', ['v' => $d['lamination']['sum'], 's' => 'money'], ''];
+            $lamSheet = ['name' => 'Ламинация', 'cols' => [5, 14, 34, 10, 10, 9, 18, 18, 8, 14, 14, 26], 'rows' => $lr, 'styles' => $ls];
+            if ($supplier === -1) $sheets = [$lamSheet]; else $sheets[] = $lamSheet;
+        }
+        $name = $supplier !== null && $suppliers ? '-' . preg_replace('/[^\w-]+/u', '-', mb_strtolower($suppliers[0]['name'])) : '';
+        \App\Xlsx::download('zakaz-' . implode('_', $d['orders']) . $name . '.xlsx', $sheets);
+    }
+
+    /** CSV для Excel: UTF-8 с BOM, разделитель «;». part = materials | glass. */
+    private static function csv(array $d, string $part, ?int $supplier): never
+    {
+        $num = fn($v) => str_replace('.', ',', (string)(0 + $v));
+        $rows = [];
+        $title = 'zakaz-' . implode('_', $d['orders']);
+        foreach ($d['suppliers'] as $s) {
+            if ($supplier !== null && (int)$s['id'] !== $supplier) continue;
+            if ($part === 'glass') {
+                foreach ($s['glass'] as $g) {
+                    $rows[] = [$s['name'], $g['kind'] === 'panel' ? 'Панель' : 'Стеклопакет', $g['formula'], $g['spec'], implode(', ', $g['opts']), $g['w'], $g['h'], $g['qty'], $num($g['area_m2']), $num($g['weight_kg']), implode(', ', $g['marks'])];
+                }
+            } else {
+                foreach ($s['categories'] as $c) {
+                    foreach ($c['lines'] as $l) {
+                        $rows[] = [$s['name'], $c['name'], $l['sku'], $l['name'], $l['unit'], $num($l['qty']), $num($l['to_order']), $l['note'], $num($l['price']), $num($l['sum'])];
+                    }
+                }
+            }
+        }
+        $head = $part === 'glass'
+            ? ['Поставщик', 'Тип', 'Формула', 'Состав (снаружи → внутрь)', 'Опции (закалка и др.)', 'Ширина, мм', 'Высота, мм', 'Кол-во, шт', 'Площадь, м²', 'Масса, кг', 'Маркировка (заказ/позиция)']
+            : ['Поставщик', 'Группа', 'Артикул', 'Наименование', 'Ед.', 'Потребность', 'К заказу', 'Упаковка / хлысты', 'Цена', 'Сумма'];
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $title . ($part === 'glass' ? '-steklopakety' : '-materialy') . '.csv"');
+        header('Cache-Control: no-store');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, \App\Csv::safe(["Заказ поставщикам по заказам: " . implode(', ', $d['orders']) . ', дата ' . $d['date']]), ';');
+        fputcsv($out, $head, ';');
+        foreach ($rows as $row) fputcsv($out, \App\Csv::safe($row), ';');
+        fclose($out);
+        exit;
+    }
+}

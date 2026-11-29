@@ -1,0 +1,127 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Calc;
+
+/**
+ * Оптимизация раскроя хлыстов (одномерный раскрой).
+ *
+ * Запускаются два эвристических алгоритма, берётся лучший результат:
+ *  FFD — «первый подходящий по убыванию»: отрезок кладётся в первый хлыст, где хватает места;
+ *  BFD — «наилучший подходящий по убыванию»: в хлыст, где после укладки останется меньше всего.
+ * Лучший = меньше хлыстов; при равенстве — больше деловых остатков (длиннее самый большой остаток).
+ * Учитываются ширина пропила и обрезка торцов хлыста. Остаток ≥ remnantMin считается деловым.
+ */
+final class CutOptimizer
+{
+    /**
+     * @param list<array{len: float}> $pieces отрезки (можно с label, angle, mark)
+     * @return array{bars: list<array>, oversize: list<array>, algo: string}
+     */
+    /**
+     * Раскрой «парами»: одинаковые отрезки (длина + угол) режутся сразу из двух хлыстов, сложенных вместе —
+     * так обычно режут раму, створку и армирование. Пара считается одним отрезком, карта хлыста — общая на два
+     * (count = 2). Непарные остатки режутся обычным порядком.
+     */
+    public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false): array
+    {
+        if (!$paired) {
+            $r = self::run($pieces, $whip, $kerf, $trim, $remnantMin);
+            foreach ($r['bars'] as &$b) $b['count'] = 1;
+            unset($b);
+            return $r + ['whips' => count($r['bars']), 'paired' => false];
+        }
+        $groups = [];
+        foreach ($pieces as $p) $groups[sprintf('%.1f|%s', $p['len'], $p['angle'] ?? '')][] = $p;
+        $pairs = $singles = [];
+        foreach ($groups as $list) {
+            for ($i = 0; $i + 1 < count($list); $i += 2) {
+                $a = $list[$i];
+                $b = $list[$i + 1];
+                $pairs[] = $a + ['pair' => 2, 'mark' => ($a['mark'] ?? '') === ($b['mark'] ?? '') ? ($a['mark'] ?? '') : trim(($a['mark'] ?? '') . ' + ' . ($b['mark'] ?? ''), ' +')];
+            }
+            if (count($list) % 2) $singles[] = $list[count($list) - 1];
+        }
+        $r1 = self::run($pairs, $whip, $kerf, $trim, $remnantMin);
+        $r2 = self::run($singles, $whip, $kerf, $trim, $remnantMin);
+        $bars = [];
+        foreach ($r1['bars'] as $b) $bars[] = $b + ['count' => 2];
+        foreach ($r2['bars'] as $b) $bars[] = $b + ['count' => 1];
+        return ['bars' => $bars, 'oversize' => array_merge($r1['oversize'], $r2['oversize']), 'algo' => $r1['algo'] ?: $r2['algo'],
+            'whips' => 2 * count($r1['bars']) + count($r2['bars']), 'paired' => true];
+    }
+
+    /** Роли, которые режутся парами (настройка cut_pairs: frame,sash,reinf_frame,reinf_sash). */
+    /** Все отрезки изделия: исходный список (list) или из карты хлыстов (старые расчёты). */
+    public static function pieces(array $cut): array
+    {
+        if (isset($cut['list'])) return $cut['list'];
+        $out = [];
+        foreach ($cut['bars'] ?? [] as $bar) foreach ($bar['pieces'] as $p) for ($k = 0; $k < ($p['pair'] ?? 1); $k++) $out[] = $p;
+        return $out;
+    }
+
+    public static function pairedRole(array $set, ?string $role): bool
+    {
+        $list = array_filter(array_map('trim', explode(',', (string)($set['cut_pairs'] ?? ''))));
+        return $role !== null && in_array($role, $list, true);
+    }
+
+    public static function run(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0): array
+    {
+        if (!$pieces) return ['bars' => [], 'oversize' => [], 'algo' => ''];
+        $usable = $whip - 2 * $trim;
+        $oversize = array_values(array_filter($pieces, fn($p) => $p['len'] > $usable));
+        $fit = array_values(array_filter($pieces, fn($p) => $p['len'] <= $usable));
+        usort($fit, fn($p, $q) => $q['len'] <=> $p['len']);
+
+        $best = null;
+        foreach (['FFD' => false, 'BFD' => true] as $name => $bestFit) {
+            $bars = self::pack($fit, $usable, $kerf, $bestFit);
+            $score = [count($bars), -max(array_merge([0], array_column($bars, 'free')))];
+            if ($best === null || $score < $best['score']) {
+                $best = ['bars' => $bars, 'score' => $score, 'algo' => $name];
+            }
+        }
+        $bars = $best['bars'];
+        // Хлысты с большим остатком — в конец: удобнее резать сначала плотные.
+        usort($bars, fn($a, $b) => $a['free'] <=> $b['free']);
+        foreach ($bars as &$bar) {
+            $bar['free'] = round(max(0, $bar['free']));
+            $bar['used'] = round(array_sum(array_column($bar['pieces'], 'len')), 1);
+            $bar['remnant'] = $remnantMin > 0 && $bar['free'] >= $remnantMin;
+        }
+        unset($bar);
+        return ['bars' => $bars, 'oversize' => $oversize, 'algo' => $best['algo']];
+    }
+
+    private static function pack(array $pieces, float $usable, float $kerf, bool $bestFit): array
+    {
+        $bars = [];
+        foreach ($pieces as $p) {
+            // Отрезок влезает, если свободно не меньше его длины; пропил вычитается после реза
+            // (у последнего отрезка в торце хлыста пропил не нужен — остаток просто станет ≤ 0).
+            $need = $p['len'] + $kerf;
+            $target = null;
+            foreach ($bars as $i => $bar) {
+                if ($bar['free'] + 1e-6 < $p['len']) {
+                    continue;
+                }
+                if (!$bestFit) {
+                    $target = $i;
+                    break;
+                }
+                if ($target === null || $bar['free'] < $bars[$target]['free']) {
+                    $target = $i;
+                }
+            }
+            if ($target === null) {
+                $bars[] = ['pieces' => [$p], 'free' => $usable - $need];
+            } else {
+                $bars[$target]['pieces'][] = $p;
+                $bars[$target]['free'] -= $need;
+            }
+        }
+        return $bars;
+    }
+}

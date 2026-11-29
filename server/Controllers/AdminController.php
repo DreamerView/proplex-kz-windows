@@ -1,0 +1,247 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Database;
+use App\HttpException;
+use App\Request;
+
+/**
+ * Редактирование справочников и настроек: белый список таблиц и полей с типами.
+ * Типы: s — обязательная строка, so — необязательная строка, t — длинный текст,
+ * i — целое, in — целое или NULL, f — неотрицательное число, b — флаг.
+ */
+final class AdminController
+{
+    private const TABLES = [
+        'systems' => [
+            'code' => 's', 'brand' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
+            'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'i', 'glass_gap' => 'i',
+            'mullion_add' => 'i', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'i', 'weld_allow' => 'i', 'reinf_inset' => 'i', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
+            'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i',
+        ],
+        'articles' => [
+            'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'waste_pct' => 'f',
+            'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'pack_qty' => 'fn',
+            'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b',
+            'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'reinf_cat_id' => 'in',
+        ],
+        'reinf_catalog' => [
+            'code' => 's', 'sku' => 's', 'shape' => 'so', 'dims' => 'so', 'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'price' => 'f',
+            'supplier_id' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b', 'fit_profiles' => 'so',
+        ],
+        'glass' => ['name' => 's', 'kind' => 's', 'category' => 's', 'subgroup' => 'so', 'tint' => 'hex', 'supplier_id' => 'in', 'formula' => 's', 'thickness' => 'i', 'chambers' => 'i', 'price_m2' => 'f', 'weight_m2' => 'f', 'r_value' => 'f', 'min_area' => 'f', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+        'product_templates' => ['name' => 's', 'grp' => 's', 'construction' => 'json', 'geometry' => 'json', 'sort' => 'i'],
+        'hw_options' => ['grp' => 's', 'choice' => 's', 'code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'applies' => 's', 'per' => 's', 'price' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b'],
+        'glass_options' => ['code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'price_m2' => 'f', 'price_pcs' => 'f', 'min_area' => 'f', 'panel' => 'b', 'sort' => 'i', 'active' => 'b'],
+        'mosq_systems' => ['name' => 's', 'profile_id' => 'in', 'corner_id' => 'in', 'cord_id' => 'in', 'mount_id' => 'in', 'mount_qty' => 'i',
+            'handle_id' => 'in', 'handle_qty' => 'i', 'size_add' => 'i', 'labor' => 'f', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
+        'mosq_meshes' => ['name' => 's', 'price_m2' => 'f', 'waste_pct' => 'f', 'note' => 'so', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
+        'hw_items' => ['hardware_id' => 'i', 'opening' => 's', 'sku' => 'so', 'name' => 's', 'unit' => 's', 'qty' => 'f', 'price' => 'f',
+            'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in', 'screws' => 'i', 'locks' => 'i', 'lock_side' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+        'hardware' => [
+            'name' => 's', 'kind' => 's', 'supplier_id' => 'in', 'price_turn' => 'f', 'price_tilt_turn' => 'f', 'price_tilt' => 'f', 'price_handle' => 'f', 'price_mid_lock' => 'f',
+            'price_lock' => 'f', 'price_cylinder' => 'f', 'price_hinge' => 'f', 'price_closer' => 'f', 'hinge_4_from' => 'i',
+            'mid_lock_from' => 'i', 'mid_lock_step' => 'i', 'max_sash_kg' => 'i', 'active' => 'b',
+        ],
+        'colors' => ['name' => 's', 'code' => 'so', 'hex' => 'hex', 'texture' => 's', 'base' => 's', 'price_per_m' => 'f', 'active' => 'b'],
+        'sash_limits' => [
+            'system_id' => 'in', 'sash_type' => 's', 'min_w' => 'i', 'max_w' => 'i', 'min_h' => 'i', 'max_h' => 'i', 'max_ratio' => 'f', 'active' => 'b',
+        ],
+        'kit_rules' => [
+            'name' => 's', 'system_id' => 'in', 'article_id' => 'i', 'per' => 's', 'qty' => 'f', 'step_mm' => 'in', 'offset_mm' => 'i', 'min_qty' => 'i',
+            'cond' => 's', 'round_up' => 'b', 'note' => 'so', 'active' => 'b', 'sort' => 'i',
+        ],
+        'acc_colors' => ['element' => 's', 'name' => 's', 'hex' => 'hex', 'price_add' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b'],
+        'doc_templates' => ['type' => 's', 'name' => 's', 'client_type' => 's', 'body' => 'lt', 'is_default' => 'b', 'active' => 'b'],
+        'stages' => ['code' => 's', 'name' => 's', 'hint' => 'so', 'sort' => 'i', 'active' => 'b'],
+        'suppliers' => ['name' => 's', 'contact' => 'so', 'phone' => 'so', 'email' => 'so', 'notes' => 'so', 'active' => 'b'],
+        'settings' => ['value' => 't'],
+    ];
+
+    /** Допустимые значения перечислений — проверяются на сервере. */
+    private const ENUMS = [
+        'sash_limits.sash_type' => ['turn', 'tilt_turn', 'tilt', 'door'],
+        'systems.kind' => ['window', 'door'],
+        'colors.texture' => ['plain', 'wood'],
+        'colors.base' => ['white', 'brown', 'caramel'],
+        'doc_templates.type' => ['contract'],
+        'doc_templates.client_type' => ['any', 'person', 'company'],
+        'acc_colors.element' => ['handle', 'seal', 'hinge_cover', 'sill', 'drip', 'mosquito'],
+        'systems.mullion_joint' => ['mech', 'weld'],
+        'glass.kind' => ['glass', 'panel'],
+        'hardware.kind' => ['window', 'door'],
+        'kit_rules.per' => [
+            'item', 'sash', 'sash_window', 'sash_turn', 'sash_tilt_turn', 'sash_tilt', 'door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point', 'fixed', 'glass', 'panel', 'mullion',
+            'frame_m', 'sash_m', 'area_m2', 'sill', 'drip_m', 'addon_m',
+            'joint_corner_frame', 'joint_corner_sash', 'joint_t_mech', 'joint_t_weld', 'joint_cross', 'joint_threshold', 'joint_sash_mullion',
+            'bar_frame', 'bar_sash', 'bar_mullion', 'bar_threshold', 'bar_addon',
+        ],
+        'hw_options.choice' => ['one', 'many'],
+        'hw_options.per' => ['sash', 'lock', 'hinge'],
+        'hw_items.opening' => ['any', 'turn', 'tilt_turn', 'tilt'],
+        'hw_items.lock_side' => ['handle', 'hinge', 'top', 'bottom'],
+        'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter'],
+        'kit_rules.cond' => ['any', 'white', 'colored', 'install', 'mosquito', 'door', 'hw_plain'],
+    ];
+
+    public static function index(Request $r, array $p): array
+    {
+        $table = self::table($p['table']);
+        $order = match ($p['table']) {
+            'articles' => 'system_id IS NULL, system_id, role, thickness_mm, id',
+            'settings' => 'grp, sort, id',
+            'stages' => 'sort, id',
+            'acc_colors' => 'element, sort, id',
+            'kit_rules' => 'sort, id',
+            'systems' => 'sort, id',
+            'glass' => 'sort, id',
+            'reinf_catalog' => 'code, thickness_mm, id',
+            'hw_items' => 'hardware_id, sort, id',
+            default => 'id',
+        };
+        $where = isset($r->query['grp']) && $p['table'] === 'settings' ? ' WHERE grp = ' . Database::pdo()->quote((string)$r->query['grp']) : '';
+        if ($p['table'] === 'hw_items' && isset($r->query['hardware_id'])) $where = ' WHERE hardware_id = ' . (int)$r->query['hardware_id'];
+        return ['data' => Database::pdo()->query("SELECT * FROM $table$where ORDER BY $order")->fetchAll()];
+    }
+
+    public static function store(Request $r, array $p): array
+    {
+        if ($p['table'] === 'settings') {
+            throw new HttpException('Настройки нельзя добавлять', 405);
+        }
+        $data = self::clean($p['table'], $r->json(), true);
+        $cols = array_keys($data);
+        try {
+            Database::pdo()->prepare('INSERT INTO ' . self::table($p['table']) . ' (`' . implode('`,`', $cols) . '`) VALUES ('
+                . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($data));
+        } catch (\PDOException $e) {
+            throw self::dbError($e);
+        }
+        $newId = (int)Database::pdo()->lastInsertId();
+        if ($p['table'] === 'reinf_catalog' && empty($data['fit_profiles'])) {
+            Database::pdo()->prepare('UPDATE ' . self::table('reinf_catalog') . ' c JOIN (SELECT code, MAX(fit_profiles) f FROM ' . self::table('reinf_catalog') . ' WHERE fit_profiles IS NOT NULL GROUP BY code) x ON x.code = c.code SET c.fit_profiles = x.f WHERE c.id = ?')->execute([$newId]);
+        }
+        if ($p['table'] === 'articles' && !empty($data['reinf_cat_id'])) \App\Calc\ReinfCatalog::linkProfile((int)$data['reinf_cat_id'], $newId);
+        http_response_code(201);
+        return self::row($p['table'], $newId);
+    }
+
+    public static function update(Request $r, array $p): array
+    {
+        $id = (int)$p['id'];
+        self::row($p['table'], $id);
+        $data = self::clean($p['table'], $r->json(), false);
+        if ($p['table'] === 'settings' && array_key_exists('value', $data)) {
+            $type = Database::pdo()->query('SELECT type FROM ' . Database::table('settings') . ' WHERE id = ' . $id)->fetchColumn();
+            if (in_array($type, ['number', 'system', 'glass', 'hardware', 'color'], true) && !is_numeric(str_replace(',', '.', trim((string)$data['value'])))) {
+                throw new HttpException('Ошибка валидации', 422, ['value' => 'Нужно число']);
+            }
+            if ($type === 'number') $data['value'] = str_replace(',', '.', trim((string)$data['value']));
+        }
+        if ($data) {
+            $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($data)));
+            try {
+                Database::pdo()->prepare('UPDATE ' . self::table($p['table']) . " SET $set WHERE id = ?")->execute([...array_values($data), $id]);
+            } catch (\PDOException $e) {
+                throw self::dbError($e);
+            }
+        }
+        // Каталог армирования: правка переписывает все привязанные артикулы; выбор из каталога в артикуле — подтягивает данные
+        if ($p['table'] === 'reinf_catalog' && array_key_exists('fit_profiles', $data)) \App\Calc\ReinfCatalog::setFit($id, $data['fit_profiles']);
+        elseif ($p['table'] === 'reinf_catalog' && $data) \App\Calc\ReinfCatalog::sync($id);
+        if ($p['table'] === 'articles' && !empty($data['reinf_cat_id'])) \App\Calc\ReinfCatalog::linkProfile((int)$data['reinf_cat_id'], $id);
+        return self::row($p['table'], $id);
+    }
+
+    public static function destroy(Request $r, array $p): array
+    {
+        if ($p['table'] === 'settings') {
+            throw new HttpException('Настройки нельзя удалять', 405);
+        }
+        $id = (int)$p['id'];
+        self::row($p['table'], $id);
+        // Нельзя удалить то, что использовано в сохранённых расчётах — только отключить
+        $refs = ['systems' => 'system_id', 'glass' => 'glass_id', 'hardware' => '(door_)?hardware_id', 'colors' => 'color_(in|out)_id'];
+        if (isset($refs[$p['table']])) {
+            $n = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('calculations') . ' WHERE construction REGEXP ?');
+            $n->execute(['"' . $refs[$p['table']] . '": ?' . $id . '[,}]']);
+            if ($n->fetchColumn() > 0) {
+                throw new HttpException('Запись используется в сохранённых расчётах — отключите её (переключатель «Вкл») вместо удаления', 409);
+            }
+        }
+        if ($p['table'] === 'reinf_catalog' && ($used = \App\Calc\ReinfCatalog::usage($id)) > 0) {
+            throw new HttpException("Армирование используется в системах ($used арт.) — сначала замените его там или отключите", 409);
+        }
+        if ($p['table'] === 'articles') {
+            $used = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('kit_rules') . ' WHERE article_id = ?');
+            $used->execute([$id]);
+            if ($used->fetchColumn() > 0) {
+                throw new HttpException('Артикул используется в правилах комплектации — сначала удалите правило или отключите артикул', 409);
+            }
+        }
+        Database::pdo()->prepare('DELETE FROM ' . self::table($p['table']) . ' WHERE id = ?')->execute([$id]);
+        return ['deleted' => $id];
+    }
+
+    /** Ошибки базы — понятным текстом: слишком длинное значение, повтор уникального кода. */
+    private static function dbError(\PDOException $e): HttpException
+    {
+        return match ($e->errorInfo[1] ?? 0) {
+            1406 => new HttpException('Слишком длинное значение — сократите текст', 422),
+            1062 => new HttpException('Такое значение уже есть (код должен быть уникальным)', 422),
+            default => new HttpException('Не удалось сохранить: ' . $e->getMessage(), 422),
+        };
+    }
+
+    private static function table(string $name): string
+    {
+        return isset(self::TABLES[$name]) ? Database::table($name) : throw new HttpException('Справочник не найден', 404);
+    }
+
+    private static function row(string $table, int $id): array
+    {
+        $stmt = Database::pdo()->prepare('SELECT * FROM ' . self::table($table) . ' WHERE id = ?');
+        $stmt->execute([$id]);
+        return ['data' => $stmt->fetch() ?: throw new HttpException('Запись не найдена', 404)];
+    }
+
+    private static function clean(string $table, array $in, bool $create): array
+    {
+        $out = [];
+        $errors = [];
+        foreach (self::TABLES[$table] as $col => $type) {
+            if (!array_key_exists($col, $in)) {
+                if ($create && $type === 's') $errors[$col] = 'Обязательное поле';
+                continue;
+            }
+            $v = $in[$col];
+            $out[$col] = match ($type) {
+                'i' => is_numeric($v) ? (int)$v : ($errors[$col] = 'Целое число'),
+                'f' => is_numeric($v) && $v >= 0 ? round((float)$v, 3) : ($errors[$col] = 'Неотрицательное число'),
+                'b' => $v ? 1 : 0,
+                'fn' => $v === null || $v === '' ? null : (is_numeric($v) && $v >= 0 ? round((float)$v, 3) : ($errors[$col] = 'Число или пусто')),
+                'in' => $v === null || $v === '' ? null : (is_numeric($v) ? (int)$v : ($errors[$col] = 'Целое число или пусто')),
+                't' => mb_substr((string)$v, 0, 4000),
+                'json' => is_array($v) ? (strlen($j = json_encode($v, JSON_UNESCAPED_UNICODE)) > 2000000 ? ($errors[$col] = 'Слишком большая конструкция') : $j)
+                    : (is_string($v) && json_decode($v) !== null ? $v : ($errors[$col] = 'Нужен JSON')),
+                'lt' => mb_strlen((string)$v) > 60000 ? ($errors[$col] = 'Текст длиннее 60 000 символов') : (string)$v,
+                'hex' => preg_match('/^#[0-9a-fA-F]{6}$/', (string)$v) ? strtolower((string)$v) : ($errors[$col] = 'Цвет в формате #RRGGBB'),
+                'so' => trim((string)$v) === '' ? null : mb_substr(trim((string)$v), 0, 255),
+                default => mb_substr(trim((string)$v), 0, 160),
+            };
+            if ($type === 's' && $out[$col] === '') {
+                $errors[$col] = 'Обязательное поле';
+            }
+            $enum = self::ENUMS["$table.$col"] ?? null;
+            if ($enum && $out[$col] !== null && !in_array($out[$col], $enum, true)) {
+                $errors[$col] = 'Недопустимое значение';
+            }
+        }
+        if ($errors) {
+            throw new HttpException('Ошибка валидации', 422, $errors);
+        }
+        return $out;
+    }
+}

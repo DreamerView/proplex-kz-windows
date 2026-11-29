@@ -1,0 +1,827 @@
+import { glassLook } from '../glassKind.js';
+import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue';
+import { handleSvg2d } from '../handleShape.js';
+
+/*
+ * Реалистичный SVG-чертёж изделия в миллиметрах.
+ * Профиль — четыре трапеции на ус 45° со светотенью (свет сверху-слева), у ламинации «под дерево» — текстура.
+ * Заполнение: штапик, уплотнитель, стекло с бликами или сэндвич-панель. Фурнитура: петли, ручка, точки прижима.
+ * view = 'in' — вид изнутри (ручки, прижимы, подоконник); 'out' — снаружи: зеркально, наружный цвет, отлив.
+ * Знак открывания: острие — к ручке, широкая сторона — к петлям (как в большинстве программ расчёта окон).
+ */
+const PAD = 200;
+const SEAL = 5;   // видимая полоска уплотнителя у стекла, мм
+const BEAD = 22;  // видимая ширина штапика, мм
+
+/** Полоса профиля как 4 трапеции (верх, низ, лево, право) — для светотени по сторонам. */
+function bandSides(r, t, noBottomMiter = false) {
+  const o = [r.x, r.y, r.x + r.w, r.y + r.h];
+  const i = [r.x + t, r.y + t, r.x + r.w - t, r.y + r.h - t];
+  const pts = (a) => a.map((p) => p.join(',')).join(' ');
+  const sides = [
+    { side: 't', points: pts([[o[0], o[1]], [o[2], o[1]], [i[2], i[1]], [i[0], i[1]]]) },
+    { side: 'b', points: pts([[o[0], o[3]], [o[2], o[3]], [i[2], i[3]], [i[0], i[3]]]) },
+    { side: 'l', points: pts([[o[0], o[1]], [i[0], i[1]], [i[0], i[3]], [o[0], o[3]]]) },
+    { side: 'r', points: pts([[o[2], o[1]], [i[2], i[1]], [i[2], i[3]], [o[2], o[3]]]) },
+  ];
+  if (noBottomMiter) {
+    // У двери с порогом стойки доходят до низа прямо (рез 90°)
+    sides[2].points = pts([[o[0], o[1]], [i[0], i[1]], [i[0], o[3]], [o[0], o[3]]]);
+    sides[3].points = pts([[o[2], o[1]], [i[2], i[1]], [i[2], o[3]], [o[2], o[3]]]);
+    sides.splice(1, 1);
+  }
+  // Контур одним целым: внешняя и внутренняя кромка, усовые швы — едва заметной линией (сварной профиль)
+  const inner = noBottomMiter
+    ? `M${i[0]},${o[3]} L${i[0]},${i[1]} L${i[2]},${i[1]} L${i[2]},${o[3]}`
+    : `M${i[0]},${i[1]} H${i[2]} V${i[3]} H${i[0]} Z`;
+  const miters = [[o[0], o[1], i[0], i[1]], [o[2], o[1], i[2], i[1]]];
+  if (!noBottomMiter) miters.push([o[0], o[3], i[0], i[3]], [o[2], o[3], i[2], i[3]]);
+  return { outer: r, inner: { x: i[0], y: i[1], w: i[2] - i[0], h: i[3] - i[1] }, sides, innerPath: inner, miters };
+}
+
+function openingLines(type, g) {
+  const L = g.x, R = g.x + g.w, T = g.y, B = g.y + g.h, cx = g.x + g.w / 2, cy = g.y + g.h / 2;
+  const lines = [];
+  // Острие — к ручке, широкая сторона — к петлям (как в большинстве программ расчёта окон)
+  if (type.endsWith('_l')) lines.push([L, T, R, cy], [L, B, R, cy]);
+  if (type.endsWith('_r')) lines.push([R, T, L, cy], [R, B, L, cy]);
+  if (type === 'tilt' || type.startsWith('tilt_turn')) lines.push([L, B, cx, T], [R, B, cx, T]);
+  return lines;
+}
+
+/** Блики на стекле — две диагональные полосы внутри прямоугольника. */
+function glare(r) {
+  const p = (a) => a.map(([x, y]) => `${r.x + x * r.w},${r.y + y * r.h}`).join(' ');
+  return [p([[0.52, 0], [0.70, 0], [0.22, 1], [0.04, 1]]), p([[0.78, 0], [0.83, 0], [0.35, 1], [0.30, 1]])];
+}
+
+export default {
+  name: 'WindowDrawing',
+  props: {
+    geometry: { type: Object, required: true },
+    selected: { type: String, default: null },
+    compact: { type: Boolean, default: false },
+    editable: { type: Boolean, default: false },
+    view: { type: String, default: 'in' },
+    showLocks: { type: Boolean, default: true },
+    /** Только изделие точно по габариту, без размеров и подписей — для объёмного поворота. */
+    bare: { type: Boolean, default: false },
+    /** (импост) → { a, b } — оси соседних границ, между которыми его можно двигать. */
+    limits: { type: Function, default: null },
+    /** Открытые створки: { путь ячейки: 'turn' | 'tilt' } — с анимацией. */
+    open: { type: Object, default: () => ({}) },
+    /** Не рисовать ручки изнутри (в объёмном виде они строятся отдельно, объёмными). */
+    noHandles: { type: Boolean, default: false },
+    noGlass: { type: Boolean, default: false },
+    /** Несколько выбранных ячеек (Ctrl/Shift+щелчок). */
+    multi: { type: Array, default: () => [] },
+    /** Слой для объёмного вида: 'frame' — рама, импосты, глухие ячейки (проёмы створок пустые); 'sash' — одна створка only. */
+    layer: { type: String, default: '' },
+    only: { type: String, default: '' },
+    /** Обрезка viewBox (мм, в координатах изделия) — для слоя створки. */
+    crop: { type: Object, default: null },
+  },
+  emits: ['select', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
+  template: `
+    <div class="drawing-wrap" ref="wrap" @click.self="editable && $emit('select', null)">
+    <svg ref="svg" class="drawing" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'is-dragging': drag, 'drawing--bare': bare }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
+         xmlns="http://www.w3.org/2000/svg" role="img" :aria-label="'Чертёж изделия, вид ' + (outside ? 'снаружи' : 'изнутри')">
+      <defs>
+        <linearGradient :id="uid + 'glass'" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#dcedf9"/><stop offset=".55" stop-color="#b6d6ef"/><stop offset="1" stop-color="#8fbde3"/>
+        </linearGradient>
+        <linearGradient :id="uid + 'bt'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".6" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".06"/></linearGradient>
+        <linearGradient :id="uid + 'bb'" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".28"/><stop offset="1" stop-color="#000" stop-opacity=".06"/></linearGradient>
+        <linearGradient :id="uid + 'bl'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".6" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".05"/></linearGradient>
+        <linearGradient :id="uid + 'br'" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".04"/></linearGradient>
+        <linearGradient :id="uid + 'mv'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".4"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></linearGradient>
+        <linearGradient :id="uid + 'mh'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+        <linearGradient :id="uid + 'metal'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>
+        <linearGradient :id="uid + 'metalv'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>
+        <pattern :id="uid + 'woodh'" width="400" height="18" patternUnits="userSpaceOnUse">
+          <path d="M0 4 C100 1 200 7 400 3 M0 10 C120 13 260 8 400 11 M0 15 C90 17 300 14 400 16" fill="none" stroke="#000" stroke-opacity=".14" stroke-width="1.4"/>
+        </pattern>
+        <pattern :id="uid + 'woodv'" width="18" height="400" patternUnits="userSpaceOnUse">
+          <path d="M4 0 C1 100 7 200 3 400 M10 0 C13 120 8 260 11 400 M15 0 C17 90 14 300 16 400" fill="none" stroke="#000" stroke-opacity=".14" stroke-width="1.4"/>
+        </pattern>
+        <!-- Стёкла по типам: прозрачное, энергосберегающее (лёгкий нейтральный оттенок), мультифункциональное (голубовато-серое с отражением),
+             тонированное бронза/графит, зеркальное, триплекс (зеленоватый торец), матовое и узорчатое -->
+        <linearGradient :id="uid + 'g-lowe'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2f1f1"/><stop offset=".55" stop-color="#bcdcdf"/><stop offset="1" stop-color="#94c2cc"/></linearGradient>
+        <linearGradient :id="uid + 'g-mf'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d7e3ec"/><stop offset=".45" stop-color="#a9bfd0"/><stop offset="1" stop-color="#6f8ea8"/></linearGradient>
+        <linearGradient :id="uid + 'g-bronze'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9c2a3"/><stop offset=".5" stop-color="#a98762"/><stop offset="1" stop-color="#7a5c3d"/></linearGradient>
+        <linearGradient :id="uid + 'g-graphite'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9b1b8"/><stop offset=".5" stop-color="#6f787f"/><stop offset="1" stop-color="#454c52"/></linearGradient>
+        <linearGradient :id="uid + 'g-blue'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfe3f3"/><stop offset=".5" stop-color="#7fb0d6"/><stop offset="1" stop-color="#4f86b3"/></linearGradient>
+        <linearGradient :id="uid + 'g-green'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d6ebe0"/><stop offset=".5" stop-color="#86b8a0"/><stop offset="1" stop-color="#5a8f76"/></linearGradient>
+        <linearGradient :id="uid + 'g-mirror'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f7fa"/><stop offset=".3" stop-color="#c3cfd9"/><stop offset=".55" stop-color="#e9eef2"/><stop offset=".8" stop-color="#8fa2b2"/><stop offset="1" stop-color="#b8c5cf"/></linearGradient>
+        <linearGradient :id="uid + 'g-triplex'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#def2ec"/><stop offset=".55" stop-color="#b4dbd2"/><stop offset="1" stop-color="#8cc0b5"/></linearGradient>
+        <linearGradient :id="uid + 'g-single'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8f4fb"/><stop offset="1" stop-color="#b9d8ee"/></linearGradient>
+        <linearGradient :id="uid + 'g-satin'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f8f9"/><stop offset="1" stop-color="#dbe2e7"/></linearGradient>
+        <pattern :id="uid + 'g-frost'" width="12" height="12" patternUnits="userSpaceOnUse">
+          <rect width="12" height="12" :fill="'url(#' + uid + 'g-satin)'"/><circle cx="3" cy="4" r="1.1" fill="#fff" fill-opacity=".7"/><circle cx="9" cy="9" r="1" fill="#9aa6af" fill-opacity=".25"/>
+        </pattern>
+        <pattern :id="uid + 'g-pattern'" width="60" height="60" patternUnits="userSpaceOnUse">
+          <rect width="60" height="60" fill="#e9eef1"/>
+          <path d="M0 15 Q15 5 30 15 T60 15 M0 45 Q15 35 30 45 T60 45" fill="none" stroke="#b9c4cc" stroke-width="3"/>
+          <circle cx="15" cy="30" r="4" fill="#fff" fill-opacity=".6"/><circle cx="45" cy="30" r="4" fill="#c9d2d8"/>
+        </pattern>
+        <!-- Москитная сетка -->
+        <pattern :id="uid + 'mesh'" width="14" height="14" patternUnits="userSpaceOnUse">
+          <path d="M0 0 H14 M0 0 V14" fill="none" stroke="#1f262d" stroke-width="1.6"/>
+        </pattern>
+        <!-- За открытой створкой: улица / помещение -->
+        <linearGradient :id="uid + 'sky'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9fd0f5"/><stop offset=".7" stop-color="#dff0fb"/><stop offset=".71" stop-color="#b9d7a4"/><stop offset="1" stop-color="#8fbf76"/></linearGradient>
+        <linearGradient :id="uid + 'room'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#efe7dc"/><stop offset=".75" stop-color="#e4d8c7"/><stop offset=".76" stop-color="#b9946b"/><stop offset="1" stop-color="#9c7652"/></linearGradient>
+        <!-- Фактура сэндвич-панели поверх её цвета -->
+        <pattern :id="uid + 'paneltex'" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="40" stroke="#000" stroke-opacity=".07" stroke-width="5"/>
+        </pattern>
+        <pattern :id="uid + 'panel'" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="40" height="40" fill="#eef0f3"/><line x1="0" y1="0" x2="0" y2="40" stroke="#d3d8de" stroke-width="5"/>
+        </pattern>
+        <!-- Ручка: размытая тень (вынос рычага) и блик ступицы -->
+        <filter :id="uid + 'hsh'" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
+        <radialGradient :id="uid + 'hboss'" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".45" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></radialGradient>
+        <!-- Труба: цилиндр -->
+        <linearGradient :id="uid + 'pipev'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".32"/><stop offset=".32" stop-color="#fff" stop-opacity=".7"/><stop offset=".55" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></linearGradient>
+        <linearGradient :id="uid + 'pipeh'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".32"/><stop offset=".32" stop-color="#fff" stop-opacity=".7"/><stop offset=".55" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></linearGradient>
+        <!-- Полка импоста: слегка выпуклая -->
+        <linearGradient :id="uid + 'mfacev'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".07"/><stop offset=".4" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
+        <linearGradient :id="uid + 'mfaceh'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".05"/><stop offset=".4" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
+        <!-- Штапик: скошен к стеклу — у стекла тень, у профиля блик -->
+        <linearGradient :id="uid + 'beadt'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".45" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+        <linearGradient :id="uid + 'beadb'" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset=".55" stop-color="#000" stop-opacity=".06"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>
+        <linearGradient :id="uid + 'beadl'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".65"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+        <linearGradient :id="uid + 'beadr'" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".16"/><stop offset=".55" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></linearGradient>
+        <marker :id="uid + 'arr'" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+          <path d="M0,2 L10,5 L0,8 z" class="dim-arrow"/>
+        </marker>
+        <filter :id="uid + 'shadow'" x="-5%" y="-5%" width="110%" height="115%">
+          <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#1c2a38" flood-opacity=".18"/>
+        </filter>
+      </defs>
+
+      <!-- Подоконник (изнутри) / отлив (снаружи) -->
+      <g v-if="!compact && !bare && g.sill && !outside">
+        <rect :x="-50" :y="g.height + ext.b" :width="g.width + 100" height="34" rx="3" :fill="acc.sill || '#f7f7f5'" class="sill"/>
+        <rect :x="-50" :y="g.height + ext.b + 26" :width="g.width + 100" height="8" rx="2" fill="#000" fill-opacity=".1"/>
+      </g>
+      <g v-if="!compact && !bare && g.drip && outside">
+        <polygon :points="dripPoints" :fill="acc.drip || '#f2f3f4'" class="drip"/>
+      </g>
+
+      <!-- Изделие: при виде снаружи — зеркально -->
+      <g :transform="outside ? 'matrix(-1 0 0 1 ' + g.width + ' 0)' : ''" :filter="compact || bare ? null : 'url(#' + uid + 'shadow)'">
+        <!-- Доборы -->
+        <g v-for="(a, i) in bare ? [] : g.addons || []" :key="'ad' + i">
+          <rect :x="a.x" :y="a.y" :width="a.w" :height="a.h" :fill="color" class="prof"/>
+          <rect :x="a.x" :y="a.y" :width="a.w" :height="a.h" :fill="'url(#' + uid + (a.side === 'left' || a.side === 'right' ? 'mv' : 'mh') + ')'"/>
+        </g>
+
+        <!-- Рамы (у составного изделия — по блоку): цельный контур, щелчок — выбрать изделие целиком -->
+        <template v-for="(fr, fi) in layer === 'sash' ? [] : frames" :key="'fr' + fi">
+          <rect v-if="!layer" :x="fr.outer.x" :y="fr.outer.y" :width="fr.outer.w" :height="fr.outer.h" class="hole"/>
+          <g class="frame" :class="{ 'is-selected': selected === '*' || selected === 'u:' + fr.path }" @click.stop="$emit('select', fr.multi && fr.path !== undefined ? 'u:' + fr.path : '*')">
+            <g v-for="s in fr.sides" :key="'f' + s.side">
+              <polygon :points="s.points" :fill="color" class="face"/>
+              <polygon v-if="wood" :points="s.points" :fill="'url(#' + uid + (s.side === 't' || s.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
+              <polygon :points="s.points" :fill="'url(#' + uid + 'b' + s.side + ')'" class="prof-edge"/>
+            </g>
+            <line v-for="(l, i) in fr.miters" :key="'fm' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="miter-seam"/>
+            <rect :x="fr.outer.x" :y="fr.outer.y" :width="fr.outer.w" :height="fr.outer.h" class="prof-outline"/>
+            <path :d="fr.innerPath" class="prof-outline"/>
+          </g>
+        </template>
+        <rect v-for="(t, ti) in layer === 'sash' ? [] : thresholds" :key="'th' + ti" :x="t.x" :y="t.y" :width="t.w" :height="t.h" class="threshold"/>
+
+        <!-- Соединители блоков: планка, труба, эркер, угол (+ адаптеры) -->
+        <g v-for="(j, ji) in layer === 'sash' ? [] : g.connectors || []" :key="'j' + ji" class="connector" :class="['connector--' + j.kind, { 'is-selected': selected === jkey(j) }]"
+           @click.stop="$emit('select', jkey(j))" @dblclick.stop="$emit('edit-connector', jkey(j))">
+          <!-- Вставка между рамами (ширина = зазору) -->
+          <template v-if="j.w > 0.5 && j.h > 0.5">
+            <rect v-bind="connRect(j, null)" :fill="color" class="connector__body"/>
+            <rect v-bind="connRect(j, null)" :fill="'url(#' + uid + (j.dir === 'v' ? 'mv' : 'mh') + ')'" class="prof-edge"/>
+          </template>
+          <!-- Лицо, которое «одевается» на рамы с этой стороны -->
+          <g v-if="connFace(j) > 0" :class="'cface cface--' + j.kind">
+            <rect v-bind="connRect(j, connFace(j))" :fill="color" :rx="j.kind === 'pipe' ? Math.min(connFace(j) / 2, 20) : 0" class="cface__base"/>
+            <!-- Труба — цилиндр -->
+            <rect v-if="j.kind === 'pipe'" v-bind="connRect(j, connFace(j))" :fill="'url(#' + uid + (j.dir === 'v' ? 'pipev' : 'pipeh') + ')'" :rx="Math.min(connFace(j) / 2, 20)"/>
+            <!-- Эркер / угол — две грани под углом и ребро -->
+            <template v-else-if="j.kind === 'bay' || j.kind === 'corner'">
+              <rect v-bind="connHalf(j, 0)" class="cface__lit"/>
+              <rect v-bind="connHalf(j, 1)" class="cface__shade"/>
+              <line v-bind="connAxis(j)" class="cface__ridge"/>
+            </template>
+            <!-- H-профиль — массивные полки: по краям скосы, по линиям рам — пазы стенки -->
+            <template v-else-if="j.kind === 'h'">
+              <rect v-for="(b, k) in connBands(j, [[0, .1, 'cface__lit'], [.9, 1, 'cface__shade']])" :key="k" v-bind="b.r" :class="b.cls"/>
+              <line v-for="(l, k) in connWeb(j)" :key="'w' + k" v-bind="l" class="cface__web"/>
+            </template>
+            <!-- Накладная планка — тонкая, плоская -->
+            <template v-else-if="j.kind === 'plate'">
+              <rect v-for="(b, k) in connBands(j, [[0, .06, 'cface__lit'], [.94, 1, 'cface__shade']])" :key="k" v-bind="b.r" :class="b.cls"/>
+            </template>
+            <!-- Соединительный профиль — как импост -->
+            <template v-else>
+              <rect v-for="(b, k) in connBands(j, [[0, .14, 'cface__lit'], [.86, 1, 'cface__shade']])" :key="k" v-bind="b.r" :class="b.cls"/>
+            </template>
+            <rect v-bind="connRect(j, connFace(j))" :rx="j.kind === 'pipe' ? Math.min(connFace(j) / 2, 20) : 0" class="cface__edge" :class="{ 'cface__edge--thin': j.kind === 'plate' }"/>
+          </g>
+          <line v-else v-bind="connAxis(j)" class="cface__seam"/>
+          <text v-if="(j.kind === 'bay' || j.kind === 'corner') && !compact && !bare && !outside" v-bind="connLabelPos(j)" class="cface__angle">{{ j.angle || (j.kind === 'corner' ? 90 : 135) }}°</text>
+          <rect :x="j.x - (j.dir === 'v' ? 20 : 0)" :y="j.y - (j.dir === 'h' ? 20 : 0)" :width="j.w + (j.dir === 'v' ? 40 : 0)" :height="j.h + (j.dir === 'h' ? 40 : 0)" class="connector__hit">
+            <title>{{ j.name }}{{ j.adapter ? ' + адаптеры' : '' }} — щелчок: выбрать соединитель</title>
+          </rect>
+        </g>
+
+        <!-- Импосты: заходят в раму без шва; тянуть — переместить, щелчок — выбрать -->
+        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mu' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m), 'is-drag': isDragged(m) }"
+           :transform="offsetOf(m)">
+          <rect v-bind="mullionRect(m, 1.5)" :fill="color"/>
+          <rect v-if="wood" v-bind="mullionRect(m, 1.5)" :fill="'url(#' + uid + (m.dir === 'v' ? 'woodv' : 'woodh') + ')'"/>
+          <rect v-for="(ch, k) in mullionFace(m, 1.5)" :key="'ch' + k" v-bind="ch.r" :class="ch.cls" :fill="ch.fill"/>
+          <line v-for="(l, k) in mullionEdges(m)" :key="k" v-bind="l" class="prof-line"/>
+        </g>
+        <!-- Ячейки -->
+        <g v-for="c in layerCells" :key="c.path" class="cell" :class="{ 'is-selected': c.path === selected || multi.includes(c.path) }" @click.stop="$emit('select', c.path, { add: $event.ctrlKey || $event.shiftKey || $event.metaKey })">
+          <rect v-if="!layer" :x="c.light.x" :y="c.light.y" :width="c.light.w" :height="c.light.h" class="hole"/>
+          <!-- За открытой створкой: улица (вид изнутри) или комната (снаружи), по контуру — уплотнитель и ответные планки на раме -->
+          <template v-if="c.sash && openK(c) > 0">
+            <rect :x="c.light.x" :y="c.light.y" :width="c.light.w" :height="c.light.h" :fill="'url(#' + uid + (outside ? 'room' : 'sky') + ')'"/>
+            <rect :x="c.light.x + 3" :y="c.light.y + 3" :width="c.light.w - 6" :height="c.light.h - 6" class="rebate-seal"/>
+            <rect v-for="(p, i) in c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"/>
+          </template>
+          <g :transform="sashTf(c)" :class="{ 'sash-open': openK(c) > 0 }">
+            <template v-if="c.sash">
+              <!-- Изнутри створка перекрывает раму на нахлёст; снаружи рама закрывает край — видна только часть створки, штапика нет -->
+              <rect v-if="!noGlass" v-bind="gapRect(c)" class="sash-gap"/>
+              <!-- Изнутри створка выступает над рамой (тень на раму), снаружи утоплена в проём (тень от рамы на створку) -->
+              <rect v-if="!outside && !compact && !bare" v-bind="sashOuter(c)" class="sash-raise"/>
+              <g v-for="s in sashBand(c).sides" :key="'s' + s.side">
+                <polygon :points="s.points" :fill="color" class="face"/>
+                <polygon v-if="wood" :points="s.points" :fill="'url(#' + uid + (s.side === 't' || s.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
+                <polygon :points="s.points" :fill="'url(#' + uid + 'b' + s.side + ')'" class="prof-edge"/>
+              </g>
+              <line v-for="(l, i) in sashBand(c).miters" :key="'sm' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="miter-seam"/>
+              <rect v-bind="sashOuter(c)" class="prof-outline"/>
+              <path :d="sashBand(c).innerPath" class="prof-outline"/>
+              <rect v-if="outside && !compact && !bare" v-bind="sashOuter(c)" class="sash-recess"/>
+            </template>
+            <g v-for="(m, i) in c.inner_mullions || []" :key="'im' + i" class="mullion" :class="{ 'is-drag': isDragged(innerM(c, i)) }" :transform="offsetOf(innerM(c, i))">
+              <rect v-bind="mullionRect(m, 1)" :fill="color"/>
+              <rect v-for="(ch, k) in mullionFace(m, 1)" :key="'ch' + k" v-bind="ch.r" :class="ch.cls" :fill="ch.fill"/>
+              <line v-for="(l, k) in mullionEdges(m)" :key="k" v-bind="l" class="prof-line"/>
+              <rect v-if="editable && !compact && !bare && !layer" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
+                    @pointerdown.stop="startDrag($event, innerM(c, i))" @click.stop @dblclick.stop>
+                <title>Импост в створке: тяните, чтобы сдвинуть</title>
+              </rect>
+            </g>
+            <g v-for="(p, i) in partsOf(c)" :key="'p' + i">
+              <!-- Штапик — только изнутри -->
+              <g v-if="!outside" class="bead">
+                <g v-for="sd in beadBand(p.rect).sides" :key="'b' + sd.side">
+                  <polygon :points="sd.points" :fill="color" class="face"/>
+                  <polygon :points="sd.points" :fill="'url(#' + uid + 'bead' + sd.side + ')'" class="prof-edge"/>
+                </g>
+                <line v-for="(l, k) in beadBand(p.rect).miters" :key="'bm' + k" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="miter-seam"/>
+                <rect :x="p.rect.x - BEAD" :y="p.rect.y - BEAD" :width="p.rect.w + 2 * BEAD" :height="p.rect.h + 2 * BEAD" class="bead-outer"/>
+              </g>
+              <rect v-if="!noGlass" :x="p.rect.x - SEAL" :y="p.rect.y - SEAL" :width="p.rect.w + 2 * SEAL" :height="p.rect.h + 2 * SEAL" :fill="outside ? '#1d2126' : (acc.seal || '#24272b')"/>
+              <rect v-else :x="p.rect.x - SEAL / 2" :y="p.rect.y - SEAL / 2" :width="p.rect.w + SEAL" :height="p.rect.h + SEAL" fill="none" :stroke="outside ? '#1d2126' : (acc.seal || '#24272b')" :stroke-width="SEAL"/>
+              <rect v-if="!noGlass || p.glass.kind === 'panel'" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" :fill="glassFill(p.glass)" class="glass"/>
+              <rect v-if="p.glass.kind === 'panel' && panelColor()" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" :fill="'url(#' + uid + 'paneltex)'" class="panel-tex"/>
+              <template v-if="p.glass.kind !== 'panel' && !compact && !noGlass && glassLook(p.glass) !== 'frost' && glassLook(p.glass) !== 'pattern'">
+                <polygon v-for="(gl, k) in glare(p.rect)" :key="k" :points="gl" class="glare" :class="'glare--' + glassLook(p.glass)"/>
+              </template>
+            </g>
+            <!-- Москитная сетка: снаружи — по всему проёму створки, изнутри видна сквозь стекло -->
+            <template v-if="c.mosquito && c.sash">
+              <rect :x="c.glazing.x" :y="c.glazing.y" :width="c.glazing.w" :height="c.glazing.h" :fill="'url(#' + uid + 'mesh)'" class="mesh" :class="{ 'mesh--out': outside }"/>
+              <rect v-if="outside" :x="c.light.x" :y="c.light.y" :width="c.light.w" :height="c.light.h" class="mesh-frame"/>
+            </template>
+            <line v-for="(l, i) in openK(c) > 0 || bare ? [] : opening(c)" :key="'o' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="opening" :class="{ 'opening--out': c.type.startsWith('door_out') }"/>
+          </g>
+          <rect v-if="!compact && !bare" :x="c.x" :y="c.y" :width="c.w" :height="c.h" class="hit" @dblclick.stop="$emit('toggle-open', c.path)"/>
+        </g>
+
+        <!-- Зоны захвата импостов — поверх ячеек -->
+        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mh' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m), 'is-drag': isDragged(m) }" :transform="offsetOf(m)">
+          <rect v-if="editable && !compact && !bare && m.path !== undefined" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
+                @pointerdown="startDrag($event, m)" @click.stop>
+            <title>Импост: тяните, чтобы сдвинуть; щелчок — выбрать</title>
+          </rect>
+        </g>
+        <rect v-if="selUnit && String(selected).startsWith('u:') && !compact && !bare" :x="selUnit.x - 10" :y="selUnit.y - 10" :width="selUnit.w + 20" :height="selUnit.h + 20" rx="8" class="sel-product"/>
+        <rect v-if="selected === '*' && !compact && !bare" x="-14" y="-14" :width="g.width + 28" :height="g.height + 28" rx="10" class="sel-product"/>
+
+        <!-- Фурнитура: петли (изнутри), ручки, точки прижима -->
+        <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'hw' + c.path" :transform="sashTf(c)">
+          <template v-if="c.sash && c.sash.hinges && !outside && !(c.hw_codes || []).includes('hidden_hinge')">
+            <rect v-for="(h, i) in c.sash.hinges" :key="'h' + i" v-bind="hingeRect(c, h)" rx="6" :fill="acc.hinge_cover || '#f4f5f7'" class="hinge"/>
+          </template>
+          <g v-if="c.sash && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
+          <template v-if="c.sash && c.sash.locks && showLocks && !outside && !compact && !bare && !openK(c)">
+            <circle v-for="(p, i) in c.sash.locks" :key="'l' + i" :cx="p[0]" :cy="p[1]" r="15" class="lock-point" :class="{ 'lock-point--burglar': (c.hw_codes || []).includes('burglar') }">
+              <title>Точка прижима (запорная цапфа)</title>
+            </circle>
+          </template>
+        </g>
+      </g>
+
+      <!-- Изменение габарита: тянуть за край рамы -->
+      <g v-if="editable && !compact && !bare && !layer" class="resize">
+        <rect v-if="rz" v-bind="rzPreview" class="rz-preview"/>
+        <text v-if="rz" v-bind="rzLabelPos" class="rz-label">{{ Math.round(rz.cur.w) }} × {{ Math.round(rz.cur.h) }} мм</text>
+        <rect v-for="e in edgeHandles" :key="e.side" v-bind="e.r" class="rz" :class="'rz--' + e.side" @pointerdown.stop="startResize($event, e.side)" @click.stop>
+          <title>Тяните, чтобы изменить {{ e.side === 'left' || e.side === 'right' ? 'ширину' : 'высоту' }} изделия</title>
+        </rect>
+      </g>
+
+      <!-- Размеры частей при перетаскивании импоста -->
+      <g v-if="dragInfo" class="drag-info">
+        <template v-if="dragInfo.dir === 'v'">
+          <line :x1="mx(dragInfo.a)" :x2="mx(dragInfo.pos)" :y1="dragInfo.y" :y2="dragInfo.y" class="drag-dim"/>
+          <line :x1="mx(dragInfo.pos)" :x2="mx(dragInfo.b)" :y1="dragInfo.y" :y2="dragInfo.y" class="drag-dim"/>
+          <text :x="mx((dragInfo.a + dragInfo.pos) / 2)" :y="dragInfo.y - 16" class="drag-text">{{ dragInfo.s1 }}</text>
+          <text :x="mx((dragInfo.pos + dragInfo.b) / 2)" :y="dragInfo.y - 16" class="drag-text">{{ dragInfo.s2 }}</text>
+        </template>
+        <template v-else>
+          <line :y1="dragInfo.a" :y2="dragInfo.pos" :x1="dragInfo.x" :x2="dragInfo.x" class="drag-dim"/>
+          <line :y1="dragInfo.pos" :y2="dragInfo.b" :x1="dragInfo.x" :x2="dragInfo.x" class="drag-dim"/>
+          <text :x="dragInfo.x + 20" :y="(dragInfo.a + dragInfo.pos) / 2" class="drag-text drag-text--l">{{ dragInfo.s1 }}</text>
+          <text :x="dragInfo.x + 20" :y="(dragInfo.pos + dragInfo.b) / 2" class="drag-text drag-text--l">{{ dragInfo.s2 }}</text>
+        </template>
+      </g>
+
+      <!-- Подписи (не зеркалятся) -->
+      <template v-if="!compact && !bare">
+        <g v-for="c in g.cells" :key="'t' + c.path" class="labels-layer">
+          <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260)" class="cell-label">
+            {{ c.sash ? (c.type.startsWith('door') ? 'Д' : 'С') + c.sash.n : '' }}
+          </text>
+          <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260) + 70" class="cell-sub">
+            {{ c.type.startsWith('door_out') ? 'наружу' : c.type.startsWith('door_in') ? 'внутрь' : (c.glass?.w + '×' + c.glass?.h) }}
+          </text>
+          <!-- Что стоит в проёме: формула стеклопакета или панель — мелко внизу каждой части -->
+          <text v-for="(p, k) in partsOf(c)" :key="'gf' + k" :x="mx(p.rect.x + p.rect.w / 2)" :y="p.rect.y + p.rect.h - Math.min(40, p.rect.h * 0.12)" class="glass-tag">{{ p.glass.kind === 'panel' ? 'панель' : p.glass.formula }}{{ (p.glass.opts || []).some((o) => String(o).startsWith('tempered')) ? ' · зак.' : '' }}</text>
+          <g v-if="c.mosquito" class="mesh-badge" :transform="'translate(' + (mx(c.glazing.x + c.glazing.w / 2) - 62) + ' ' + (c.glazing.y + Math.min(c.glazing.h / 2, 260) + 105) + ')'">
+            <rect width="124" height="40" rx="20"/><path d="M14 10 h20 v20 h-20 z M14 16.5 h20 M14 23 h20 M20.5 10 v20 M27 10 v20"/>
+            <text x="42" y="27">сетка</text>
+            <title>Москитная сетка</title>
+          </g>
+        </g>
+        <text :x="g.width / 2" :y="-14" class="view-label">{{ outside ? 'ВИД СНАРУЖИ' : 'ВИД ИЗНУТРИ' }}</text>
+      </template>
+
+      <!-- Размеры -->
+      <g v-if="!compact && !bare" class="dims">
+        <g v-for="(d, i) in dimsX" :key="'dx' + i">
+          <line :x1="d.a" :y1="d.y" :x2="d.b" :y2="d.y" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
+          <line :x1="d.a" :y1="g.height + 10" :x2="d.a" :y2="d.y + 15" class="ext"/>
+          <line :x1="d.b" :y1="g.height + 10" :x2="d.b" :y2="d.y + 15" class="ext"/>
+          <text :x="(d.a + d.b) / 2" :y="d.y - 14" :class="{ 'dim-edit': editable }" @dblclick.stop="startEdit($event, 'x', d)">{{ Math.round(d.b - d.a) }}</text>
+        </g>
+        <g v-for="(d, i) in dimsY" :key="'dy' + i">
+          <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
+          <line :x1="-10" :y1="d.a" :x2="d.x - 15" :y2="d.a" class="ext"/>
+          <line :x1="-10" :y1="d.b" :x2="d.x - 15" :y2="d.b" class="ext"/>
+          <text :x="d.x - 14" :y="(d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.a + d.b) / 2 + ')'" :class="{ 'dim-edit': editable }" @dblclick.stop="startEdit($event, 'y', d)">{{ Math.round(d.b - d.a) }}</text>
+        </g>
+      </g>
+    </svg>
+    <input v-if="edit" ref="input" class="dim-input" type="number" step="1" :style="{ left: edit.left + 'px', top: edit.top + 'px' }"
+           v-model.number="edit.value" @keydown.enter.prevent="commit" @keydown.esc.prevent="edit = null" @blur="commit">
+    </div>
+  `,
+  setup(props, { emit }) {
+    const uid = 'wd' + Math.random().toString(36).slice(2, 8);
+    const g = computed(() => props.geometry);
+    const outside = computed(() => props.view === 'out');
+    const W = () => g.value.width;
+    /** Зеркалирование X для вида снаружи (подписи, размеры). */
+    const mx = (x) => (outside.value ? W() - x : x);
+    const acc = computed(() => g.value.acc || {});
+    const color = computed(() => (outside.value ? g.value.color_out : g.value.color_in) || '#ffffff');
+    const wood = computed(() => (outside.value ? g.value.texture_out : g.value.texture_in) === 'wood');
+
+    const ext = computed(() => {
+      const e = { l: 0, r: 0, t: 0, b: 0 };
+      for (const a of g.value.addons || []) {
+        e.l = Math.max(e.l, -a.x); e.t = Math.max(e.t, -a.y);
+        e.r = Math.max(e.r, a.x + a.w - g.value.width); e.b = Math.max(e.b, a.y + a.h - g.value.height);
+      }
+      if (outside.value) [e.l, e.r] = [e.r, e.l];
+      return e;
+    });
+    const extra = computed(() => (!props.compact && (g.value.sill || g.value.drip) ? 60 : 0));
+    const viewBox = computed(() => {
+      const e = ext.value;
+      if (props.crop) {
+        const cr = props.crop, x = outside.value ? g.value.width - cr.x - cr.w : cr.x;
+        return `${x} ${cr.y} ${cr.w} ${cr.h}`;
+      }
+      if (props.bare) return `0 0 ${g.value.width} ${g.value.height}`;
+      return props.compact
+        ? `${-20 - e.l} ${-20 - e.t} ${g.value.width + 40 + e.l + e.r} ${g.value.height + 40 + e.t + e.b}`
+        : `${-PAD - e.l} ${-60 - e.t} ${g.value.width + PAD + 60 + e.l + e.r} ${g.value.height + 220 + e.t + e.b + extra.value}`;
+    });
+
+    const frame = computed(() => bandSides({ x: 0, y: 0, w: g.value.width, h: g.value.height }, g.value.frame_h, !!g.value.threshold));
+    // Рамы: у составного изделия — по блоку; у старых снимков — одна на весь габарит
+    const frames = computed(() => {
+      const list = g.value.frames?.length ? g.value.frames : [{ x: 0, y: 0, w: g.value.width, h: g.value.height, threshold: !!g.value.threshold }];
+      return list.map((f) => ({ ...bandSides({ x: f.x, y: f.y, w: f.w, h: f.h }, f.frame_h ?? g.value.frame_h, !!f.threshold), path: f.path, multi: list.length > 1 }));
+    });
+    /** Ячейки текущего слоя: рама — только глухие; створка — только выбранная. */
+    const layerCells = computed(() => (props.layer === 'frame' ? g.value.cells.filter((c) => !c.sash)
+      : props.layer === 'sash' ? g.value.cells.filter((c) => c.path === props.only) : g.value.cells));
+    const thresholds = computed(() => (g.value.thresholds?.length ? g.value.thresholds : g.value.threshold ? [g.value.threshold] : []));
+    const jkey = (j) => `j:${j.path}:${j.i}`;
+    // ---------- Соединители блоков: геометрия лица по виду и стороне ----------
+    /** Видимая ширина лица с текущей стороны (изнутри / снаружи), мм. */
+    const connFace = (j) => +(outside.value ? (j.face_out ?? j.w) : (j.face_in ?? j.w)) || 0;
+    /** Прямоугольник по оси соединителя: ширина face (null — ширина зазора). */
+    const connRect = (j, face) => {
+      const v = j.dir === 'v', f = face ?? (v ? j.w : j.h);
+      return v ? { x: j.x + j.w / 2 - f / 2, y: j.y, width: f, height: j.h } : { x: j.x, y: j.y + j.h / 2 - f / 2, width: j.w, height: f };
+    };
+    /** Полосы по ширине лица: [от, до (доли), класс]. */
+    const connBands = (j, spec) => {
+      const r = connRect(j, connFace(j)), v = j.dir === 'v', t = v ? r.width : r.height;
+      return spec.map(([a, b, cls]) => ({ cls, r: v ? { x: r.x + t * a, y: r.y, width: t * (b - a), height: r.height } : { x: r.x, y: r.y + t * a, width: r.width, height: t * (b - a) } }));
+    };
+    const connHalf = (j, k) => connBands(j, [[k * 0.5, k * 0.5 + 0.5, '']])[0].r;
+    const connAxis = (j) => (j.dir === 'v'
+      ? { x1: j.x + j.w / 2, x2: j.x + j.w / 2, y1: j.y, y2: j.y + j.h }
+      : { x1: j.x, x2: j.x + j.w, y1: j.y + j.h / 2, y2: j.y + j.h / 2 });
+    /** Стенка H-профиля — линии по краям зазора (там, где полки переходят в стенку). */
+    const connWeb = (j) => {
+      const v = j.dir === 'v', gap = Math.max(v ? j.w : j.h, 4), c = v ? j.x + j.w / 2 : j.y + j.h / 2;
+      return [c - gap / 2, c + gap / 2].map((p) => (v ? { x1: p, x2: p, y1: j.y, y2: j.y + j.h } : { x1: j.x, x2: j.x + j.w, y1: p, y2: p }));
+    };
+    const connLabelPos = (j) => (j.dir === 'v' ? { x: j.x + j.w / 2, y: j.y - 18 } : { x: j.x - 30, y: j.y + j.h / 2 });
+
+    /** Видимая часть створки: изнутри — целиком (с нахлёстом на раму), снаружи — без нахлёста, профиль уже. */
+    const ov = () => (outside.value ? +(g.value.overlap ?? 8) : 0);
+    const sashOuter = (c) => {
+      const o = ov();
+      return { x: c.sash.x + o, y: c.sash.y + o, width: c.sash.w - 2 * o, height: c.sash.h - 2 * o };
+    };
+    const beadBand = (r) => bandSides({ x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD }, BEAD - SEAL);
+    const sashBand = (c) => {
+      const r = sashOuter(c);
+      return bandSides({ x: r.x, y: r.y, w: r.width, h: r.height }, (c.sash_h ?? g.value.sash_h) - ov());
+    };
+    /** Щель между створкой и рамой; снаружи — глубже (тень от рамы на створке). */
+    const gapRect = (c) => {
+      const r = sashOuter(c), d = outside.value ? 5 : 1.5;
+      return { x: r.x - d, y: r.y - d, width: r.width + 2 * d, height: r.height + 2 * d };
+    };
+
+    const LOOK_FILL = { clear: 'glass', lowe: 'g-lowe', mf: 'g-mf', bronze: 'g-bronze', graphite: 'g-graphite', blue: 'g-blue', green: 'g-green', mirror: 'g-mirror',
+      triplex: 'g-triplex', single: 'g-single', frost: 'g-frost', pattern: 'g-pattern', panel: 'panel' };
+    /** Сэндвич-панель — в цвет профиля своей стороны (или белая), стекло — по виду. */
+    const panelColor = () => (outside.value ? g.value.panel_out : g.value.panel_in) || null;
+    const glassFill = (gl) => (glassLook(gl) === 'panel' && panelColor() ? panelColor() : `url(#${uid}${LOOK_FILL[glassLook(gl)]})`);
+
+    // ---------- Открывание створок (анимация) ----------
+    const openNow = ref({}); // path → { mode, k }
+    let raf = 0;
+    function animateOpen() {
+      cancelAnimationFrame(raf);
+      const step = () => {
+        let busy = false;
+        const next = { ...openNow.value };
+        const paths = new Set([...Object.keys(next), ...Object.keys(props.open || {})]);
+        for (const p of paths) {
+          const want = props.open?.[p];
+          const cur = next[p] || { mode: want, k: 0 };
+          if (want && cur.mode !== want && cur.k > 0) { cur.k = Math.max(0, cur.k - 0.08); busy = true; } // сначала закрыть, потом открыть по-другому
+          else {
+            if (want) cur.mode = want;
+            const target = want ? 1 : 0;
+            if (Math.abs(cur.k - target) > 0.001) { cur.k += Math.sign(target - cur.k) * Math.min(0.06, Math.abs(target - cur.k)); busy = true; }
+          }
+          if (!want && cur.k <= 0) delete next[p]; else next[p] = { ...cur };
+        }
+        openNow.value = next;
+        if (busy) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    }
+    watch(() => props.open, animateOpen, { deep: true });
+    onBeforeUnmount(() => cancelAnimationFrame(raf));
+    const openK = (c) => (c.sash ? openNow.value[c.path]?.k || 0 : 0);
+    /** Поворот — вокруг стороны петель (сжатие по ширине + лёгкий перекос как в перспективе), откид — вокруг низа. */
+    function sashTf(c) {
+      const st = openNow.value[c.path];
+      if (!c.sash || !st || st.k <= 0) return null;
+      const e = st.k < 0.5 ? 2 * st.k * st.k : 1 - Math.pow(-2 * st.k + 2, 2) / 2;
+      const s = c.sash;
+      if (st.mode === 'tilt' || c.type === 'tilt') {
+        const a = e * 0.42, by = s.y + s.h, cx = s.x + s.w / 2;
+        return `translate(${cx} ${by}) matrix(1 0 ${(-Math.sin(a) * 0.12).toFixed(4)} ${Math.cos(a).toFixed(4)} 0 0) translate(${-cx} ${-by})`;
+      }
+      const a = e * 1.15; // ≈ 66°
+      const hingeLeft = c.type.endsWith('_l');
+      const hx = hingeLeft ? s.x : s.x + s.w, cy = s.y + s.h / 2;
+      const skew = Math.sin(a) * 0.16 * (hingeLeft ? -1 : 1) * (c.type.startsWith('door_out') ? -1 : 1);
+      return `translate(${hx} ${cy}) matrix(${Math.cos(a).toFixed(4)} ${skew.toFixed(4)} 0 1 0 0) translate(${-hx} ${-cy})`;
+    }
+    const partsOf = (c) => c.parts || [{ rect: c.glazing, glass: c.glass || {} }];
+    const opening = (c) => (c.sash ? openingLines(c.type, c.glazing) : []);
+    /** Импост; over — на сколько мм заходит в раму/створку, чтобы стык был без шва. */
+    const mullionRect = (m, over = 0) => {
+      const t = m.t ?? g.value.mullion_h;
+      return m.dir === 'v'
+        ? { x: m.x1 - t / 2, y: m.y1 - over, width: t, height: m.y2 - m.y1 + 2 * over }
+        : { x: m.x1 - over, y: m.y1 - t / 2, width: m.x2 - m.x1 + 2 * over, height: t };
+    };
+    /**
+     * Лицо импоста как у реального профиля: плоская полка, по краям — скосы (светлый со стороны света, тёмный — с теневой),
+     * у кромок — тень от штапика/створки. Изнутри полка шире видна, снаружи скосы мягче.
+     */
+    const mullionFace = (m, over) => {
+      const r = mullionRect(m, over);
+      const v = m.dir === 'v';
+      const t = v ? r.width : r.height;
+      const ch = Math.max(3, t * 0.13), sh = Math.max(2, t * 0.06);
+      const band = (from, size, cls) => ({ r: v ? { x: r.x + from, y: r.y, width: size, height: r.height } : { x: r.x, y: r.y + from, width: r.width, height: size }, cls });
+      // Вид снаружи зеркальный: свет всё равно сверху-слева, поэтому светлый скос — слева экрана
+      const lightFirst = !(v && outside.value);
+      if (!outside.value) {
+        // Изнутри импост — узкая полка (≈ 55 %), по бокам пазы, в которые заходит штапик соседнего стекла
+        const a = t * 0.22, ch2 = Math.max(2.5, t * 0.07);
+        return [
+          band(0, a, 'mf-rebate'), band(t - a, a, 'mf-rebate'),
+          band(a - 1, 2, 'mf-line'), band(t - a - 1, 2, 'mf-line'),
+          band(a, ch2, 'mf-light'), band(t - a - ch2, ch2, 'mf-dark'),
+          { ...band(a + ch2, t - 2 * (a + ch2), 'mf-face'), fill: `url(#${uid}mface${v ? 'v' : 'h'})` },
+        ];
+      }
+      return [
+        band(0, sh, 'mf-shadow'), band(t - sh, sh, 'mf-shadow'),
+        band(sh, ch, lightFirst ? 'mf-light' : 'mf-dark'), band(t - sh - ch, ch, lightFirst ? 'mf-dark' : 'mf-light'),
+        { ...band(sh + ch, t - 2 * (sh + ch), 'mf-face'), fill: `url(#${uid}mface${v ? 'v' : 'h'})` },
+        band(sh + ch - 0.6, 1.2, 'mf-line'), band(t - sh - ch - 0.6, 1.2, 'mf-line'),
+      ];
+    };
+    /** Две длинные кромки импоста (торцы не обводятся — сливаются с рамой). */
+    const mullionEdges = (m) => {
+      const r = mullionRect(m, 1.5);
+      return m.dir === 'v'
+        ? [{ x1: r.x, y1: r.y, x2: r.x, y2: r.y + r.height }, { x1: r.x + r.width, y1: r.y, x2: r.x + r.width, y2: r.y + r.height }]
+        : [{ x1: r.x, y1: r.y, x2: r.x + r.width, y2: r.y }, { x1: r.x, y1: r.y + r.height, x2: r.x + r.width, y2: r.y + r.height }];
+    };
+    const hitRect = (m) => {
+      const t = Math.max(m.t ?? g.value.mullion_h, 70);
+      return m.dir === 'v'
+        ? { x: m.x1 - t / 2, y: m.y1, width: t, height: m.y2 - m.y1 }
+        : { x: m.x1, y: m.y1 - t / 2, width: m.x2 - m.x1, height: t };
+    };
+    const mkey = (m) => m.key || `m:${m.path}:${m.i}`;
+    /** Импост в створке как перетаскиваемый: границы — соседние импосты или край заполнения, части не меньше 100 мм. */
+    const innerM = (c, k) => {
+      const ms = c.inner_mullions, m = ms[k], v = m.dir === 'v', gz = c.glazing;
+      const axes = ms.map((x) => (v ? x.x1 : x.y1));
+      const a = k === 0 ? (v ? gz.x : gz.y) : axes[k - 1];
+      const b = k === ms.length - 1 ? (v ? gz.x + gz.w : gz.y + gz.h) : axes[k + 1];
+      return { ...m, key: `im:${c.path}:${k}`, inner: { cell: c.path, i: k }, lim: { a, b }, minPart: 100 };
+    };
+
+    // ---------- Перетаскивание импоста ----------
+    const svg = ref(null);
+    const drag = ref(null);     // { m, x, y, delta, lim, moved }
+    const pending = ref(null);  // смещение после отпускания — держим, пока не придёт новый расчёт
+    watch(() => props.geometry, () => { pending.value = null; });
+    const isDragged = (m) => (drag.value && mkey(drag.value.m) === mkey(m)) || (pending.value && pending.value.key === mkey(m));
+    const offsetOf = (m) => {
+      const d = drag.value && mkey(drag.value.m) === mkey(m) ? drag.value.delta : pending.value?.key === mkey(m) ? pending.value.delta : 0;
+      return d ? (m.dir === 'v' ? `translate(${d} 0)` : `translate(0 ${d})`) : null;
+    };
+    const svgPoint = (ev) => {
+      const p = svg.value.createSVGPoint();
+      p.x = ev.clientX; p.y = ev.clientY;
+      return p.matrixTransform(svg.value.getScreenCTM().inverse());
+    };
+    // ---------- Изменение габарита перетаскиванием края рамы ----------
+    const rz = ref(null); // { side, x, y, base: rect, cur: rect, unit }
+    /** Выбранный блок составного изделия (u:путь) — его рама. */
+    const selUnit = computed(() => {
+      const sel = String(props.selected ?? '');
+      const frames = g.value.frames || [];
+      if (sel.startsWith('u:')) return frames.find((f) => 'u:' + f.path === sel) || null;
+      // Выбрана ячейка (или импост) составного изделия — ручки по краям тянут её блок, а не всё изделие
+      if (frames.length < 2 || sel === '' || sel === '*' || sel.startsWith('j:')) return null;
+      const p = sel.startsWith('m:') ? sel.split(':')[1] : sel;
+      const own = frames.filter((f) => f.path !== undefined && (p === f.path || p.startsWith(f.path + '.') || f.path === ''));
+      return own.sort((x, y) => y.path.length - x.path.length)[0] || null;
+    });
+    /** Ручки по краям: у выбранного блока — его рама, иначе — всё изделие. В координатах изделия (вид снаружи — зеркально). */
+    const edgeHandles = computed(() => {
+      const u = selUnit.value;
+      const R = u ? { x: outside.value ? g.value.width - u.x - u.w : u.x, y: u.y, w: u.w, h: u.h } : { x: 0, y: 0, w: g.value.width, h: g.value.height };
+      const t = 34, o = 6;
+      return [
+        { side: 'right', r: { x: R.x + R.w - o, y: R.y, width: t, height: R.h } },
+        { side: 'left', r: { x: R.x - t + o, y: R.y, width: t, height: R.h } },
+        { side: 'bottom', r: { x: R.x, y: R.y + R.h - o, width: R.w, height: t } },
+        { side: 'top', r: { x: R.x, y: R.y - t + o, width: R.w, height: t } },
+      ].map((e) => ({ ...e, R }));
+    });
+    function startResize(ev, side) {
+      if (ev.button > 0) return;
+      ev.preventDefault();
+      const pt = svgPoint(ev);
+      const R = edgeHandles.value.find((e) => e.side === side).R;
+      rz.value = { side, x: pt.x, y: pt.y, base: { ...R }, cur: { ...R }, unit: selUnit.value ? selUnit.value.path : null };
+      window.addEventListener('pointermove', moveResize);
+      window.addEventListener('pointerup', endResize, { once: true });
+    }
+    function moveResize(ev) {
+      const r = rz.value;
+      if (!r) return;
+      const pt = svgPoint(ev), b = r.base;
+      const snap = (v) => Math.min(6000, Math.max(300, Math.round(v / 10) * 10));
+      const c = { ...b };
+      if (r.side === 'right') c.w = snap(b.w + pt.x - r.x);
+      if (r.side === 'left') { c.w = snap(b.w + r.x - pt.x); c.x = b.x + b.w - c.w; }
+      if (r.side === 'bottom') c.h = snap(b.h + pt.y - r.y);
+      if (r.side === 'top') { c.h = snap(b.h + r.y - pt.y); c.y = b.y + b.h - c.h; }
+      r.cur = c;
+    }
+    function endResize() {
+      window.removeEventListener('pointermove', moveResize);
+      const r = rz.value;
+      rz.value = null;
+      if (!r) return;
+      const ch = r.cur.w !== r.base.w || r.cur.h !== r.base.h;
+      if (!ch) return;
+      if (r.unit !== null) {
+        // Вид снаружи — сторона зеркальная
+        const side = outside.value ? ({ left: 'right', right: 'left' }[r.side] || r.side) : r.side;
+        emit('resize-unit', { path: r.unit, side, w: r.cur.w, h: r.cur.h, dw: r.cur.w - r.base.w, dh: r.cur.h - r.base.h });
+      } else {
+        const axis = r.side === 'left' || r.side === 'right' ? 'x' : 'y';
+        emit('resize', { axis, value: axis === 'x' ? r.cur.w : r.cur.h, side: r.side });
+      }
+    }
+    onBeforeUnmount(() => window.removeEventListener('pointermove', moveResize));
+    const rzPreview = computed(() => {
+      const c = rz.value?.cur;
+      return c ? { x: c.x, y: c.y, width: c.w, height: c.h } : {};
+    });
+    const rzLabelPos = computed(() => {
+      const p = rzPreview.value;
+      return { x: (p.x || 0) + (p.width || 0) / 2, y: (p.y || 0) + (p.height || 0) / 2 };
+    });
+
+    /** Правая кнопка: точка в координатах изделия (вид снаружи — обратно зеркалим). */
+    function onContext(ev) {
+      if (!props.editable || props.compact || props.bare) return;
+      ev.preventDefault();
+      const pt = svgPoint(ev);
+      const x = outside.value ? g.value.width - pt.x : pt.x;
+      if (x < 0 || x > g.value.width || pt.y < 0 || pt.y > g.value.height) return;
+      emit('context', { x: Math.round(x), y: Math.round(pt.y), clientX: ev.clientX, clientY: ev.clientY });
+    }
+    function startDrag(ev, m) {
+      if (!props.editable || ev.button > 0) return;
+      ev.preventDefault();
+      const pt = svgPoint(ev);
+      const axis = m.dir === 'v' ? m.x1 : m.y1;
+      const lim = m.lim || props.limits?.(m) || { a: axis - 1e6, b: axis + 1e6 };
+      drag.value = { m, x: pt.x, y: pt.y, delta: 0, lim, axis, moved: false };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp, { once: true });
+    }
+    function onMove(ev) {
+      const d = drag.value;
+      if (!d) return;
+      const pt = svgPoint(ev);
+      const raw = d.m.dir === 'v' ? (pt.x - d.x) * (outside.value ? -1 : 1) : pt.y - d.y;
+      if (Math.abs(raw) > 4) d.moved = true;
+      const mp = d.m.minPart ?? 150, min = d.lim.a + mp, max = d.lim.b - mp;
+      // Шаг 5 мм по размеру первой части
+      const pos = Math.min(max, Math.max(min, d.lim.a + Math.round((d.axis + raw - d.lim.a) / 5) * 5));
+      d.delta = pos - d.axis;
+    }
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      const d = drag.value;
+      drag.value = null;
+      if (!d) return;
+      if (d.moved && d.delta) {
+        pending.value = { key: mkey(d.m), delta: d.delta };
+        if (d.m.inner) emit('move-inner', { path: d.m.inner.cell, i: d.m.inner.i, delta: Math.round(d.delta) });
+        else emit('move-mullion', { path: d.m.path, i: d.m.i, delta: Math.round(d.delta) });
+      } else {
+        emit('select', d.m.inner ? d.m.inner.cell : mkey(d.m));
+      }
+    }
+    onBeforeUnmount(() => window.removeEventListener('pointermove', onMove));
+    /** Подписи частей во время перетаскивания. */
+    const dragInfo = computed(() => {
+      const d = drag.value;
+      if (!d || !d.moved) return null;
+      const pos = d.axis + d.delta;
+      const m = d.m;
+      return { dir: m.dir, a: d.lim.a, b: d.lim.b, pos, s1: Math.round(pos - d.lim.a), s2: Math.round(d.lim.b - pos),
+        y: m.dir === 'v' ? Math.min(m.y2, m.y1 + (m.y2 - m.y1) * 0.25) : 0, x: m.dir === 'h' ? mx(Math.min(m.x2, m.x1 + (m.x2 - m.x1) * 0.25)) : 0 };
+    });
+    const dripPoints = computed(() => {
+      const y = g.value.height + ext.value.b;
+      return `-40,${y} ${g.value.width + 40},${y} ${g.value.width + 60},${y + 46} -60,${y + 46}`;
+    });
+
+    /** Накладка петли — на стыке створки и рамы. */
+    function hingeRect(c, h) {
+      const s = c.sash;
+      if (h.o === 'h') return { x: h.x - 40, y: s.y + s.h - 6, width: 80, height: 22 };
+      const left = h.x < s.x + s.w / 2;
+      return { x: (left ? s.x : s.x + s.w) - 11, y: h.y - 45, width: 22, height: 90 };
+    }
+
+    /** Ручка: старые снимки без данных фурнитуры — по типу створки. */
+    function handleOf(c) {
+      if (c.sash.handle) return c.sash.handle;
+      const s = c.sash, sh = c.sash_h ?? g.value.sash_h;
+      if (c.type === 'tilt') return { x: s.x + s.w / 2, y: s.y + sh / 2, o: 'h' };
+      const left = c.type.endsWith('_l');
+      return { x: left ? s.x + s.w - sh / 2 : s.x + sh / 2, y: s.y + s.h / 2, o: 'v', door: c.type.startsWith('door') };
+    }
+
+    /** Ручка: розетка + рычаг (вниз — закрыто), металлический блеск. Дверь — нажимной гарнитур с цилиндром. */
+    function handleSvg(c) {
+      const h = handleOf(c);
+      // Цвет попадает в разметку SVG — пропускаем только #RRGGBB
+      const own = c.handle_hex || acc.value.handle || '';
+      const col = /^#[0-9a-f]{6}$/i.test(own) ? own : '#f4f5f7';
+      const metal = `url(#${uid}metal)`, metalv = `url(#${uid}metalv)`;
+      const stroke = 'stroke="#5b6673" stroke-width="1" vector-effect="non-scaling-stroke"';
+      if (h.door) {
+        // Длинная планка с цилиндром и горизонтальный нажимной рычаг к центру створки
+        const dir = h.x < c.sash.x + c.sash.w / 2 ? 1 : -1;
+        const px = h.x - 20, py = h.y - 110;
+        return `<rect x="${px}" y="${py}" width="40" height="290" rx="20" fill="${col}" ${stroke}/>`
+          + `<rect x="${px}" y="${py}" width="40" height="290" rx="20" fill="${metal}"/>`
+          + `<circle cx="${h.x}" cy="${h.y + 120}" r="11" fill="#c9a646" ${stroke}/><rect x="${h.x - 2.5}" y="${h.y + 112}" width="5" height="16" fill="#5b4a1c"/>`
+          + `<rect x="${dir > 0 ? h.x : h.x - 170}" y="${h.y - 13}" width="170" height="26" rx="13" fill="${col}" ${stroke}/>`
+          + `<rect x="${dir > 0 ? h.x : h.x - 170}" y="${h.y - 13}" width="170" height="26" rx="13" fill="${metalv}"/>`
+          + `<circle cx="${h.x}" cy="${h.y}" r="18" fill="${col}" ${stroke}/><circle cx="${h.x}" cy="${h.y}" r="18" fill="${metal}"/>`;
+      }
+      // Окно и фрамуга — одна ручка (тот же рисунок, что в 3D); у фрамуги рычаг лежит вбок
+      return handleSvg2d(h.x, h.y, h.o === 'h' ? -90 : 0, col, uid, c.hw_codes || []);
+    }
+
+    // Цепочки размеров: по осям импостов + общий габарит (в виде снаружи — зеркально).
+    const chain = (axes, total) => {
+      const pts = [0, ...[...new Set(axes.map((v) => Math.round(v)))].sort((a, b) => a - b), total];
+      return pts.slice(1).map((b, i) => ({ a: pts[i], b }));
+    };
+    /** Границы блоков составного изделия — тоже в цепочку размеров. */
+    const edges = (p, d) => (g.value.frames?.length > 1 ? g.value.frames.flatMap((fr) => [fr[p], fr[p] + fr[d]]) : [])
+      .filter((v) => v > 1 && v < (p === 'x' ? g.value.width : g.value.height) - 1);
+    const dimsX = computed(() => {
+      const H = g.value.height;
+      const yb = ext.value.b + extra.value;
+      const axes = [...g.value.mullions.filter((m) => m.dir === 'v').map((m) => m.x1), ...edges('x', 'w')].map((v) => mx(v));
+      const out = [{ a: 0, b: W(), y: H + 120 + yb, total: true }];
+      if (axes.length) out.push(...chain(axes, W()).map((d) => ({ ...d, y: H + 60 + yb })));
+      return out;
+    });
+    const dimsY = computed(() => {
+      const H = g.value.height;
+      const axes = [...g.value.mullions.filter((m) => m.dir === 'h').map((m) => m.y1), ...edges('y', 'h')];
+      const out = [{ a: 0, b: H, x: -120 - ext.value.l, total: true }];
+      if (axes.length) out.push(...chain(axes, H).map((d) => ({ ...d, x: -60 - ext.value.l })));
+      return out;
+    });
+
+    // Редактирование размера: поле ввода в точке щелчка. В виде снаружи отрезок пересчитывается обратно.
+    const wrap = ref(null);
+    const input = ref(null);
+    const edit = ref(null);
+    async function startEdit(ev, axis, d) {
+      if (!props.editable) return;
+      const box = wrap.value.getBoundingClientRect();
+      const [a, b] = axis === 'x' && outside.value && !d.total ? [W() - d.b, W() - d.a] : [d.a, d.b];
+      edit.value = { axis, a, b, total: !!d.total, value: Math.round(d.b - d.a),
+        left: Math.max(0, ev.clientX - box.left - 45), top: Math.max(0, ev.clientY - box.top - 16) };
+      await nextTick();
+      input.value?.focus();
+      input.value?.select();
+    }
+    function commit() {
+      const e = edit.value;
+      if (!e) return;
+      edit.value = null;
+      if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
+    }
+
+    return { uid, g, outside, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+      hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL,
+      svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
+      frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf };
+  },
+};

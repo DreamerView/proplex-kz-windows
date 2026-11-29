@@ -1,0 +1,1773 @@
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { api } from '../api.js';
+import { money, num, STATUS_TONE } from '../format.js';
+import WindowDrawing from '../components/WindowDrawing.js';
+import ProductTurn from '../components/ProductTurn.js';
+import FillSelect from '../components/FillSelect.js';
+import ClientPicker from '../components/ClientPicker.js';
+import JointIcon from '../components/JointIcon.js';
+import TplIcon from '../components/TplIcon.js';
+import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
+  joinUnits, refreshGaps, unitAt, splitFrameAt } from '../construction.js';
+
+export default {
+  name: 'ConstructorView',
+  components: { WindowDrawing, ProductTurn, FillSelect, JointIcon, TplIcon, ClientPicker },
+  template: `
+    <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
+    <div v-else-if="!c" class="muted">Загрузка справочников…</div>
+    <div v-else class="ctor">
+      <!-- Левая панель: параметры изделия (компактно, редкие параметры — свёрнуты) -->
+      <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
+      <teleport to="#topbar-slot" v-if="topReady">
+        <div class="tpl-bar">
+          <button v-for="t in TEMPLATES" :key="t.id" type="button" class="tpl-btn" @click="applyTemplate(t)" :title="t.group + ': ' + t.name">
+            <tpl-icon :tpl="t" :catalog="catalog"/><span>{{ t.name }}</span>
+          </button>
+          <template v-if="myTemplates.length">
+            <i class="tpl-bar__sep" title="Мои шаблоны"></i>
+            <div v-for="t in myTemplates" :key="t.id" class="tpl-btn tpl-btn--own" :title="'Мой шаблон: ' + t.name">
+              <button type="button" class="tpl-btn__main" @click="applyOwn(t)"><tpl-icon :tpl="t.tpl" :catalog="catalog"/><span>{{ t.name }}</span></button>
+              <button type="button" class="tpl-btn__del" title="Удалить шаблон" @click="removeOwn(t)">×</button>
+            </div>
+          </template>
+        </div>
+      </teleport>
+      <aside class="panel panel--compact">
+
+        <div class="size-line">
+          <div class="seg seg--xs" title="Размер проёма: изделие = проём − монтажные зазоры − доборы">
+            <button type="button" :class="{ 'is-active': c.size_mode !== 'opening' }" @click="setMode('product')">Изделие</button>
+            <button type="button" :class="{ 'is-active': c.size_mode === 'opening' }" @click="setMode('opening')">Проём</button>
+          </div>
+          <template v-if="c.size_mode !== 'opening'">
+            <input type="number" min="300" max="6000" step="10" :value="c.width" @change="setSize('width', $event.target.value)" title="Ширина изделия, мм">
+            <span class="x">×</span>
+            <input type="number" min="300" max="6000" step="10" :value="c.height" @change="setSize('height', $event.target.value)" title="Высота изделия, мм">
+          </template>
+          <template v-else>
+            <input type="number" min="400" max="7000" step="10" v-model.lazy.number="c.opening.w" title="Ширина проёма, мм">
+            <span class="x">×</span>
+            <input type="number" min="400" max="7000" step="10" v-model.lazy.number="c.opening.h" title="Высота проёма, мм">
+          </template>
+        </div>
+        <p class="calc-note" v-if="c.size_mode === 'opening' && result?.geometry.opening">
+          Изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − зазоры {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template>
+        </p>
+
+        <div class="cf">
+          <label class="cf__row cf__row--wide"><span>Система</span>
+            <select v-model.number="c.system_id">
+              <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ s.chambers }} кам.</option></optgroup>
+            </select></label>
+          <label class="cf__row cf__row--wide"><span>Стеклопакет</span>
+            <fill-select :value="c.glass_id" :glass="catalog.glass.filter((x) => x.kind !== 'panel')" :inherit="false" :range="glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></label>
+          <label class="cf__row cf__row--wide" v-if="hasWindowSash"><span>Фурнитура</span>
+            <select v-model.number="c.hardware_id">
+              <option v-for="h in catalog.hardware.filter((x) => x.kind !== 'door')" :key="h.id" :value="h.id">{{ h.name }}</option>
+            </select></label>
+          <label class="cf__row cf__row--wide" v-if="hasDoorSash"><span>Дверная фурн.</span>
+            <select v-model.number="c.door_hardware_id">
+              <option v-for="h in catalog.hardware.filter((x) => x.kind === 'door')" :key="h.id" :value="h.id">{{ h.name }}</option>
+            </select></label>
+          <label class="cf__row" title="Цвет снаружи"><span>Снаружи</span>
+            <select v-model.number="c.color_out_id"><option v-for="col in catalog.colors" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
+          <label class="cf__row" title="Цвет внутри"><span>Внутри</span>
+            <select v-model.number="c.color_in_id"><option v-for="col in catalog.colors" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
+          <template v-if="isDoorSystem">
+            <label class="cf__row"><span>Низ рамы</span>
+              <select v-model="c.extras.threshold"><option value="alu">Порог алюм.</option><option value="">Рама ПВХ</option></select></label>
+            <label class="check check--sm"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
+          </template>
+        </div>
+
+        <details class="fold" :open="folds.glass" @toggle="folds.glass = $event.target.open">
+          <summary>Стекло и армирование <small>{{ glassSummary }}</small></summary>
+          <label class="cf__row cf__row--wide" title="Если стеклопакеты заказываются на стороне — цена за м² заменит цену из справочника для этого изделия">
+            <span>Стекло, ₸/м²</span>
+            <input type="number" min="0" step="100" v-model.number="c.glass_price_m2" placeholder="по справочнику"></label>
+          <div class="reinf-grid">
+            <label v-for="(label, key) in { frame: 'Арм. рамы', sash: 'Арм. створки', mullion: 'Арм. импоста' }" :key="key" class="cf__col">
+              <span>{{ label }}</span>
+              <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!reinfOptions[key]?.length">
+                <option v-for="(o, i) in reinfOptions[key] || []" :key="o.id" :value="i === 0 ? '' : o.id" :title="o.name + (o.dims ? ' · ' + o.dims : '') + (o.fit === false ? ' — не подходит: ' + o.why : '')">{{ o.thickness ? o.thickness.toFixed(1) : o.sku }}{{ o.dims ? ' ' + o.dims : '' }}{{ i === 0 ? ' ст.' : '' }}{{ o.fit === false ? ' ✗ не подходит' : '' }}</option>
+              </select>
+            </label>
+          </div>
+        </details>
+
+        <details class="fold" :open="folds.addons || !!c.addons?.length" @toggle="folds.addons = $event.target.open">
+          <summary>Доборы и соединители <small>{{ c.addons?.length ? c.addons.length + ' шт' : 'нет' }}</small></summary>
+          <div v-for="(a, i) in c.addons" :key="i" class="addon-row">
+            <select v-model="a.side"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select>
+            <select v-model.number="a.article_id"><option v-for="ad in catalog.addons" :key="ad.id" :value="ad.id">{{ ad.name }}{{ ad.addon_size ? ' (+' + ad.addon_size + ')' : '' }}</option></select>
+            <button class="icon-btn icon-btn--danger" title="Убрать" @click="c.addons.splice(i, 1)">✕</button>
+          </div>
+          <div class="btn-row btn-row--xs">
+            <button class="btn btn--ghost btn--xs" @click="addAddon('bottom', 'ПСТ')">+ Подставочный</button>
+            <button class="btn btn--ghost btn--xs" @click="addAddon('top', 'РШ')">+ Расширитель</button>
+            <button class="btn btn--ghost btn--xs" @click="addAddon('right', '')">+ Другой</button>
+          </div>
+          <p class="muted small" v-if="result?.geometry.addons?.length">С доборами: {{ result.geometry.outer.w }}×{{ result.geometry.outer.h }} мм</p>
+        </details>
+
+        <details class="fold" :open="folds.extras" @toggle="folds.extras = $event.target.open">
+          <summary>Подоконник, отлив, монтаж <small>{{ extrasSummary }}</small></summary>
+          <div class="cf">
+            <label class="cf__row"><span>Подоконник</span>
+              <select v-model.number="c.extras.sill_depth"><option :value="0">нет</option><option v-for="d in [150,200,250,300,350,400,450,500,600]" :key="d" :value="d">{{ d }} мм</option></select></label>
+            <label class="cf__row"><span>Отлив</span>
+              <select v-model.number="c.extras.drip_depth"><option :value="0">нет</option><option v-for="d in [100,150,200,250,300]" :key="d" :value="d">{{ d }} мм</option></select></label>
+          </div>
+          <label class="check check--sm"><input type="checkbox" v-model="c.extras.mosquito_all"> Москитные сетки на все окна</label>
+          <div class="cf" v-if="catalog.mosq_systems?.length">
+            <label class="cf__row cf__row--wide"><span>Москитная система</span>
+              <select :value="c.mosq_system_id || ''" @change="c.mosq_system_id = +$event.target.value || undefined">
+                <option value="">по умолчанию</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
+            <label class="cf__row cf__row--wide"><span>Полотно сетки</span>
+              <select :value="c.mosq_mesh_id || ''" @change="c.mosq_mesh_id = +$event.target.value || undefined">
+                <option value="">по умолчанию</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
+          </div>
+        </details>
+
+        <details class="fold" :open="folds.acc" @toggle="folds.acc = $event.target.open">
+          <summary>Цвета комплектующих <small>{{ accSummary }}</small></summary>
+          <p class="muted small acc-note">Подбираются под цвет профиля автоматически (изнутри — ручки, накладки, подоконник; снаружи — отлив), пока вы не выберете вручную.
+            <button v-if="Object.keys(c.acc_manual || {}).length" type="button" class="link-btn" @click="resetAcc">↺ снова авто</button></p>
+          <div class="cf">
+            <label class="cf__row">
+              <span>Сэндвич-панели</span>
+              <select :value="c.panel_color || 'profile'" @change="c.panel_color = $event.target.value">
+                <option value="profile">в цвет профиля</option><option value="white">белые</option>
+              </select>
+            </label>
+            <label v-for="(label, el) in ACC_LABELS" :key="el" class="cf__row">
+              <span>{{ label }}</span>
+              <select :value="c.acc?.[el] || ''" @change="setAcc(el, $event.target.value)">
+                <option v-for="a in accList(el)" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
+              </select>
+              <small v-if="AUTO_ACC.includes(el) && !c.acc_manual?.[el]" class="acc-auto" title="Подобрано под цвет профиля">авто</small>
+            </label>
+          </div>
+          <div class="acc-swatches">
+            <span v-for="(label, el) in ACC_LABELS" :key="el" class="swatch" :style="{ background: result?.geometry.acc?.[el] }" :title="label"></span>
+          </div>
+        </details>
+
+        <div class="price-line">
+          <label class="check check--sm"><input type="checkbox" v-model="c.extras.install"> Монтаж</label>
+          <label title="Наценка, %">Наценка <input type="number" min="0" step="1" v-model.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
+          <label title="Количество изделий">× <input type="number" min="1" step="1" v-model.number="c.quantity"> шт</label>
+        </div>
+      </aside>
+
+      <!-- Центр: чертёж -->
+      <section class="stage">
+        <div class="stage__bar">
+          <div class="seg seg--xs" title="Сторона просмотра">
+            <button type="button" :class="{ 'is-active': view === 'in' }" @click="turn('in')">Изнутри</button>
+            <button type="button" :class="{ 'is-active': view === 'out' }" @click="turn('out')">Снаружи</button>
+          </div>
+          <button type="button" class="tool tool--turn" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="free3d ? exit3d() : enter3d()">3D</button>
+          <span class="undo">
+            <button type="button" class="tool" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo">↶</button>
+            <button type="button" class="tool" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo">↷</button>
+          </span>
+          <label class="check check--sm" title="Красные точки — запорные цапфы (точки прижима) фурнитуры"><input type="checkbox" v-model="showLocks"> <span class="lock-dot"></span> Прижимы<template v-if="lockCount"> ({{ lockCount }})</template></label>
+          <span class="muted small stage__hint">щелчок — выбрать ячейку, импост или раму · правая кнопка — разделить раму · импост можно тянуть · двойной по размеру — изменить · двойной по ячейке — настройки</span>
+          <span class="busy-tag" :class="{ 'is-on': busy }">расчёт…</span>
+        </div>
+        <div class="stage__canvas" @click.self="select(null)">
+          <product-turn v-if="result && (turning || free3d)" :geometry="result.geometry" :depth="sysDepth"
+                        v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
+          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :multi="multi" :view="view" :show-locks="showLocks" editable
+                          :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
+        </div>
+        <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
+        <div v-if="result" class="stage-legend" :class="{ 'is-flash': legendFlash }">
+          <span>Профиль: <b>{{ result.system.name }}</b>, {{ result.system.depth_mm }} мм, {{ result.system.chambers }}-кам.</span>
+          <span>рама <b>{{ result.geometry.frame_h }}</b> · створка <b>{{ result.geometry.sash_h }}</b> · импост <b>{{ result.geometry.mullion_h }}</b> мм
+            <span v-if="profileChange" class="chg"> ({{ profileChange }})</span></span>
+          <span v-for="(fr, k) in (result.geometry.frames || []).filter((x) => x.system_id && x.system_id !== c.system_id)" :key="'us' + k" class="chg">
+            блок {{ (result.geometry.frames.indexOf(fr)) + 1 }}: {{ catalog.systems.find((x) => x.id === fr.system_id)?.name }}, рама {{ fr.frame_h }} мм</span>
+          <span v-for="f in fillLegend" :key="f.key" class="fill-chip" :title="f.cells.join(', ')"><i :style="{ background: f.color }"></i>{{ f.label }} — {{ f.cells.join(', ') }}</span>
+        </div>
+        <p v-if="error" class="alert alert--error">{{ error }}</p>
+
+        <!-- Правая кнопка: разделить раму в этой точке через соединитель -->
+        <div v-if="ctx" class="ctx-back" @mousedown.self="ctx = null" @contextmenu.prevent="ctx = null">
+          <div class="ctx" :style="{ left: ctx.left + 'px', top: ctx.top + 'px' }" role="menu">
+            <div class="ctx__head">Разделить раму в этой точке
+              <small class="muted">{{ ctx.x }} мм слева · {{ ctx.y }} мм сверху</small></div>
+            <label class="ctx__adapter" v-if="adapters.length"><input type="checkbox" v-model="ctx.adapter"> с адаптерами (× 2)</label>
+            <div class="ctx__cols">
+              <div v-for="dir in ['v', 'h']" :key="dir" class="ctx__col">
+                <div class="ctx__dir">{{ dir === 'v' ? '‖ вертикально' : '═ горизонтально' }}</div>
+                <template v-for="(list, kind) in connectorGroups" :key="kind">
+                  <div class="ctx__grp">{{ CONN_LABELS[kind] || kind }}</div>
+                  <button v-for="a in list" :key="a.id" type="button" class="ctx__item" @click="ctxSplit(dir, a.id)">
+                    {{ shortName(a.name) }}<small v-if="+a.addon_size"> {{ a.addon_size }} мм</small></button>
+                </template>
+              </div>
+            </div>
+            <div class="ctx__sep"></div>
+            <button v-if="ctx.cell" type="button" class="ctx__item" @click="openCellModal(ctx.cell); ctx = null">⚙ Настройки ячейки…</button>
+            <button type="button" class="ctx__item" @click="select('*'); ctx = null">▭ Выбрать изделие целиком</button>
+          </div>
+        </div>
+
+        <!-- Замена соединителя блоков (двойной щелчок по соединителю) -->
+        <div v-if="jointModal && selJoint" class="cm-back" @mousedown.self="jointModal = false">
+          <div class="cm cm--wide" role="dialog" aria-modal="true">
+            <div class="cm__head">
+              <b>Соединитель блоков {{ selJoint.i + 1 }}–{{ selJoint.i + 2 }}</b>
+              <span class="muted small">{{ selJoint.g.dir === 'v' ? 'вертикальный' : 'горизонтальный' }} · L = {{ Math.round(selJoint.g.dir === 'v' ? selJoint.g.h : selJoint.g.w) }} мм</span>
+              <button class="icon-btn" title="Закрыть (Esc)" @click="jointModal = false">✕</button>
+            </div>
+            <div class="conn-pick">
+              <button v-for="a in connectors" :key="a.id" type="button" class="conn-card" :class="{ 'is-active': selJoint.conn.article_id === a.id }"
+                      @click="setConn('article_id', a.id)" :title="a.name">
+                <svg viewBox="0 0 64 40" class="conn-ico" v-html="CONN_ICONS[a.conn_kind] || CONN_ICONS.strip"></svg>
+                <b>{{ shortName(a.name) }}</b>
+                <small class="muted">зазор {{ +a.addon_size || 0 }} мм · лицо {{ a.conn_face_in ?? a.addon_size }}/{{ a.conn_face_out ?? a.addon_size }}</small>
+              </button>
+            </div>
+            <div class="cm__grid cm__grid--2">
+              <label v-if="adapters.length"><span class="cm__label">Адаптеры</span>
+                <select :value="selJoint.conn.adapter_id || 0" @change="setConn('adapter_id', +$event.target.value)"><option :value="0">без адаптеров</option>
+                  <option v-for="a in adapters" :key="a.id" :value="a.id">{{ a.name }} × 2</option></select></label>
+              <label v-if="['bay', 'corner'].includes(selJointKind)"><span class="cm__label">Угол, °</span>
+                <input type="number" min="90" max="180" step="5" :value="selJoint.conn.angle || (selJointKind === 'corner' ? 90 : 135)" @change="setConn('angle', +$event.target.value)"></label>
+              <label><span class="cm__label">Видно изнутри, мм <small class="muted">(0 — не надет)</small></span>
+                <input type="number" min="0" max="200" step="1" :value="selJoint.conn.face_in ?? ''" :placeholder="'по справочнику: ' + jointDefaults.in"
+                       @change="setConn('face_in', $event.target.value === '' ? null : +$event.target.value)"></label>
+              <label><span class="cm__label">Видно снаружи, мм <small class="muted">(0 — не надет)</small></span>
+                <input type="number" min="0" max="200" step="1" :value="selJoint.conn.face_out ?? ''" :placeholder="'по справочнику: ' + jointDefaults.out"
+                       @change="setConn('face_out', $event.target.value === '' ? null : +$event.target.value)"></label>
+              <label><span class="cm__label">Блок {{ selJoint.i + 1 }}, мм</span>
+                <input type="number" step="10" :value="selJoint.node.sizes[selJoint.i]" @change="setUnitSize($event.target.value)"></label>
+              <label><span class="cm__label">Блок {{ selJoint.i + 2 }}, мм</span>
+                <input type="number" :value="selJoint.node.sizes[selJoint.i + 1]" disabled></label>
+            </div>
+            <div class="cm__foot">
+              <button class="btn btn--ghost btn--sm" @click="unjoin(); jointModal = false">✕ Убрать деление на блоки</button>
+              <button class="btn btn--sm" @click="jointModal = false">Готово</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Настройки ячейки / нескольких ячеек (двойной щелчок; Ctrl/Shift+щелчок — выбрать несколько) -->
+        <div v-if="cellModal && selNode && selCell" class="cm-back" @mousedown.self="cellModal = false">
+          <div class="cm" role="dialog" aria-modal="true" tabindex="-1" ref="cmBox">
+            <div class="cm__head">
+              <b v-if="targets.length > 1">Выбрано ячеек: {{ targets.length }}</b>
+              <b v-else>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Глухая ячейка' }}</b>
+              <span class="muted small" v-if="targets.length === 1">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }} мм в свету</span>
+              <span class="muted small" v-else>изменения — во всех выбранных</span>
+              <button class="icon-btn" title="Закрыть (Esc)" @click="cellModal = false">✕</button>
+            </div>
+
+            <div class="cm__sec">
+              <span class="cm__label">Открывание</span>
+              <div class="sash-pick">
+                <button v-for="o in OPEN_KINDS" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSashAll(o.base)">
+                  <svg viewBox="0 0 30 36" class="sash-ico"><rect x="2" y="2" width="26" height="32" rx="1.5"/><path :d="o.icon(sashSide)"/></svg>
+                  <span>{{ o.label }}</span>
+                </button>
+              </div>
+              <div v-if="sashHasSide" class="side-pick">
+                <span class="muted small">Петли (вид изнутри):</span>
+                <div class="seg seg--xs">
+                  <button type="button" :class="{ 'is-active': sashSide === 'l' }" @click="setSashAll(sashBase, 'l')">◧ слева</button>
+                  <button type="button" :class="{ 'is-active': sashSide === 'r' }" @click="setSashAll(sashBase, 'r')">справа ◨</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cm__grid">
+              <label v-if="!selNode.inner"><span class="cm__label">Заполнение</span>
+                <fill-select :value="selNode.glass_id" :glass="catalog.glass" :range="glassRange(selected)" @pick="(v) => setAll('glass_id', v)"/></label>
+              <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)"><span class="cm__label">Фурнитура створки</span>
+                <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined)">
+                  <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
+                  <option v-for="h in catalog.hardware.filter((x) => x.kind !== 'door')" :key="h.id" :value="h.id">{{ h.name }}</option>
+                </select></label>
+              <label v-if="isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
+                <select v-model.number="c.door_hardware_id"><option v-for="h in catalog.hardware.filter((x) => x.kind === 'door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
+              <label v-if="selNode.sash !== 'fixed' && accList('handle').length"><span class="cm__label">Цвет ручки</span>
+                <select :value="selNode.acc_handle || ''" @change="setAll('acc_handle', +$event.target.value || undefined)">
+                  <option value="">как у изделия</option>
+                  <option v-for="a in accList('handle')" :key="a.id" :value="a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
+                </select></label>
+            </div>
+
+            <div class="check-line">
+              <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)" class="check check--sm"><input type="checkbox" :checked="!!selNode.mosquito" @change="setAll('mosquito', $event.target.checked || undefined)"> Москитная сетка</label>
+              <label v-if="['turn', 'tilt_turn'].some((k) => selNode.sash.startsWith(k))" class="check check--sm"><input type="checkbox" :checked="!!selNode.balcony" @change="setAll('balcony', $event.target.checked || undefined)"> Балконная дверь</label>
+            </div>
+            <div class="cm__grid cm__grid--2" v-if="selNode.mosquito && catalog.mosq_meshes?.length">
+              <label><span class="cm__label">Москитная система</span>
+                <select :value="selNode.mosq_system_id || ''" @change="setAll('mosq_system_id', +$event.target.value || undefined)">
+                  <option value="">как у изделия</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
+              <label><span class="cm__label">Полотно сетки</span>
+                <select :value="selNode.mosq_mesh_id || ''" @change="setAll('mosq_mesh_id', +$event.target.value || undefined)">
+                  <option value="">как у изделия</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
+            </div>
+
+            <!-- Опции фурнитуры: карточки по группам (петли, прижимы, ручка, замок…) -->
+            <div class="cm__sec" v-if="selNode.sash !== 'fixed' && optGroups.length">
+              <span class="cm__label">Фурнитура: что умеет створка</span>
+              <div v-for="grp in optGroups" :key="grp.name" class="opt-grp">
+                <div class="opt-grp__head">{{ grp.name }} <small class="muted">{{ grp.choice === 'one' ? 'выберите одно' : 'можно несколько' }}</small></div>
+                <div class="opt-cards">
+                  <button v-for="o in grp.list" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': effOpts.includes(o.id) }" @click="toggleOpt(o, grp)" :title="o.descr">
+                    <span class="opt-card__icon">{{ o.icon || '•' }}</span>
+                    <span class="opt-card__body"><b>{{ o.name }}</b><small>{{ o.descr }}</small></span>
+                    <span class="opt-card__price">{{ +o.price > 0 ? '+' + money(o.price) + (o.per === 'lock' ? ' / прижим' : o.per === 'hinge' ? ' / петля' : '') : 'входит' }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Опции стекла: закалка, плёнки, аргон… -->
+            <div class="cm__sec" v-if="catalog.glass_options?.length">
+              <span class="cm__label">Стекло: закалка и другое</span>
+              <div class="opt-cards">
+                <button v-for="o in catalog.glass_options" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': effGlassOpts.includes(o.id) }" @click="toggleGlassOpt(o)" :title="o.descr">
+                  <span class="opt-card__icon">{{ o.icon || '•' }}</span>
+                  <span class="opt-card__body"><b>{{ o.name }}</b><small>{{ o.descr }}</small></span>
+                  <span class="opt-card__price">{{ +o.price_m2 > 0 ? '+' + money(o.price_m2) + '/м²' : '' }}{{ +o.price_pcs > 0 ? '+' + money(o.price_pcs) + '/шт' : '' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="cm__sec" v-if="selNode.sash !== 'fixed' && targets.length === 1">
+              <span class="cm__label">Импост в створке</span>
+              <div class="btn-row btn-row--xs" v-if="!selNode.inner">
+                <button class="btn btn--ghost btn--xs" @click="addInner('h')">═ Горизонтальный</button>
+                <button class="btn btn--ghost btn--xs" @click="addInner('v')">‖ Вертикальный</button>
+              </div>
+              <template v-else>
+                <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
+                  <b>{{ innerLabel(i) }}</b>
+                  <fill-select :value="part.glass_id" :glass="catalog.glass" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
+                </div>
+                <button class="btn btn--ghost btn--xs" @click="delete selNode.inner">Убрать импост</button>
+              </template>
+            </div>
+
+            <div class="cm__sec" v-if="targets.length === 1">
+              <span class="cm__label">Разделить ячейку</span>
+              <div class="tool-row">
+                <button class="tool" @click="doSplit('v', 2); cellModal = false">‖2</button>
+                <button class="tool" @click="doSplit('v', 3); cellModal = false">‖3</button>
+                <button class="tool" @click="doSplit('h', 2); cellModal = false">═2</button>
+                <button class="tool" @click="doSplit('h', 3); cellModal = false">═3</button>
+              </div>
+            </div>
+
+            <div class="cm__foot">
+              <span class="muted small">Ctrl/Shift+щелчок — выбрать несколько · Ctrl+Z — отменить</span>
+              <button class="btn btn--sm" @click="cellModal = false">Готово</button>
+            </div>
+          </div>
+        </div>
+        <ul v-if="result?.warnings?.length" class="warnings">
+          <li v-for="w in result.warnings" :key="w">⚠ {{ w }}</li>
+        </ul>
+      </section>
+
+      <!-- Правая панель: итог сверху, ячейка, сохранение -->
+      <aside class="panel panel--compact">
+        <!-- Контрагент, заказ и статус — видны сразу -->
+        <div class="deal-box">
+          <div class="deal-box__row">
+            <span class="deal-box__k">Контрагент</span>
+            <template v-if="orderId && orderInfo">
+              <router-link v-if="orderInfo.client" :to="'/clients/' + orderInfo.client.id" class="deal-box__v">{{ orderInfo.client.name }}</router-link>
+              <span v-else class="muted small deal-box__v">не выбран</span>
+              <button class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : orderInfo.client ? 'сменить' : '+ выбрать' }}</button>
+            </template>
+            <template v-else>
+              <b v-if="dealClient" class="deal-box__v" :title="dealClient.phone">{{ dealClient.name }}</b>
+              <span v-else class="muted small deal-box__v">не выбран</span>
+              <button class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : dealClient ? 'сменить' : '+ выбрать' }}</button>
+              <button v-if="dealClient" class="link-btn link-btn--muted" title="Без контрагента" @click="setDealClient(null)">✕</button>
+            </template>
+          </div>
+          <client-picker v-if="pickClient" class="picker--mini" @pick="setDealClient" @cancel="pickClient = false"/>
+          <div class="deal-box__row">
+            <span class="deal-box__k">Заказ</span>
+            <router-link v-if="orderId && orderInfo" :to="'/orders/' + orderId" class="deal-box__v">№ {{ orderInfo.number }}</router-link>
+            <select v-else v-model="meta.order_id" title="Куда сохранить расчёт">
+              <option value="">— без заказа (только расчёт) —</option>
+              <option value="new">+ новый заказ{{ dealClient ? ' для ' + dealClient.name : '' }}</option>
+              <option v-for="o in dealOrders" :key="o.id" :value="o.id">№ {{ o.number }} · {{ o.client_name || 'без клиента' }}</option>
+            </select>
+          </div>
+          <div class="deal-box__row" v-if="orderId || meta.order_id">
+            <span class="deal-box__k">Статус</span>
+            <select class="status-select status-select--sm" :class="'pill--' + STATUS_TONE[dealStatus]" v-model="dealStatus">
+              <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
+            </select>
+          </div>
+        </div>
+        <div v-if="result" class="price-card">
+          <div class="price-card__main"><span>Цена{{ t.quantity > 1 ? ' за 1 шт' : '' }}</span><b>{{ money(t.price) }}</b></div>
+          <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="tab = 'bom'"
+                  :title="result.no_price.join('; ')">⚠ Не проставлены цены: {{ result.no_price.length }} поз. — цена занижена. Показать</button>
+          <div class="price-card__sub">
+            <span>себест. <b>{{ money(t.cost) }}</b></span><span>наценка {{ num(t.markup_pct) }}%</span><span>{{ money(t.price_m2) }}/м²</span>
+            <span title="Масса изделия: профиль, армирование, стекло, фурнитура">≈ {{ num(t.weight_kg, 1) }} кг</span>
+            <span v-if="t.ro" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
+          </div>
+          <div v-if="t.quantity > 1" class="price-card__total">Итого × {{ t.quantity }}: <b>{{ money(t.price_total) }}</b></div>
+          <details class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
+            <summary>Разбивка цены</summary>
+            <div class="pb" v-if="t.breakdown">
+              <div v-for="(label, key) in SECTIONS" :key="key" class="pb__row" v-show="t.breakdown[key]?.cost > 0" :title="label">
+                <div class="pb__top"><span class="pb__name"><i class="pb__dot" :class="'pb__dot--' + key"></i>{{ SECTION_SHORT[key] }}</span><b>{{ money(t.breakdown[key].price) }}</b></div>
+                <div class="pb__bar"><i :class="'pb__fill--' + key" :style="{ width: share(key) + '%' }"></i></div>
+                <div class="pb__sub">себест. {{ money(t.breakdown[key].cost) }}<span>{{ num(share(key), 0) }}%</span></div>
+              </div>
+              <div class="pb__foot">
+                <div><span>Материалы</span><b>{{ money(t.materials) }}</b></div>
+                <div><span>Работа</span><b>{{ money(t.labor) }}</b></div>
+                <small>по себестоимости · наценка {{ num(t.markup_pct) }}% → цена {{ money(t.price) }}</small>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Выбрано изделие целиком -->
+        <template v-if="selected === '*' && result">
+          <div class="cell-head"><b>Изделие целиком</b><span class="muted small">{{ c.width }}×{{ c.height }}</span></div>
+          <p class="muted small sel-note">Рама, {{ result.geometry.cells.length }} ячеек, {{ result.geometry.mullions.length }} импост(ов). Щёлкните по ячейке или импосту, чтобы настроить их.</p>
+          <div class="cell-list">
+            <button v-for="cell in result.geometry.cells" :key="cell.path" class="cell-chip" @click="select(cell.path)">
+              <b>{{ cell.sash ? (isDoor(cell.type) ? 'Д' : 'С') + cell.sash.n : 'Глухая' }}</b>
+              <small>{{ SASH_TYPES[cell.type] }}</small>
+            </button>
+          </div>
+          <div class="tool-row">
+            <button class="tool" @click="setAllHinges('l')" title="Все створки — петли слева">◧ все слева</button>
+            <button class="tool" @click="setAllHinges('r')" title="Все створки — петли справа">все справа ◨</button>
+          </div>
+          <div class="units-box">
+            <b>Составное изделие</b>
+            <p class="muted small sel-note">Разделите изделие на блоки — у каждого своя рама, между ними соединитель. Всё считается: профиль соединителя, адаптеры, крепёж.</p>
+            <template v-if="!c.root.join">
+              <label class="units-row"><span>Соединитель</span>
+                <select v-model.number="joinConn.article_id">
+                  <option v-for="a in connectors" :key="a.id" :value="a.id">{{ a.name }}{{ +a.addon_size ? ' (' + a.addon_size + ' мм)' : '' }}</option>
+                </select></label>
+              <label class="units-row" v-if="adapters.length"><span>Адаптеры</span>
+                <select v-model.number="joinConn.adapter_id"><option :value="0">без адаптеров</option>
+                  <option v-for="a in adapters" :key="a.id" :value="a.id">{{ a.name }} × 2</option></select></label>
+              <div class="tool-row">
+                <button class="tool" @click="makeUnits('v', 2)" :disabled="!joinConn.article_id" title="Два блока рядом">▯▯ 2 блока</button>
+                <button class="tool" @click="makeUnits('v', 3)" :disabled="!joinConn.article_id" title="Три блока рядом">▯▯▯ 3</button>
+                <button class="tool" @click="makeUnits('h', 2)" :disabled="!joinConn.article_id" title="Блок над блоком">▭ над ▭</button>
+              </div>
+            </template>
+            <p v-else class="muted small sel-note">Изделие из {{ c.root.children.length }} блоков. Щёлкните по соединителю на чертеже, чтобы сменить его, или по ячейке блока, чтобы настроить.</p>
+          </div>
+        </template>
+
+        <!-- Выбран блок составного изделия -->
+        <template v-else-if="selBlock">
+          <div class="cell-head"><b>Блок {{ selBlock.n }}</b><span class="muted small">{{ Math.round(selBlock.f.w) }}×{{ Math.round(selBlock.f.h) }} мм</span></div>
+          <p class="muted small sel-note">Тяните за край рамы этого блока: сверху/снизу (или слева/справа у блоков «один над другим») меняется только этот блок — блоки могут быть разной высоты. Вдоль деления двигается граница с соседним блоком.</p>
+          <label class="units-row"><span>Система</span>
+            <select :value="blockNode?.system_id || ''" @change="setBlockSystem(+$event.target.value || null)">
+              <option value="">как у изделия</option>
+              <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ s.chambers }} кам.</option></optgroup>
+            </select></label>
+          <p class="muted small sel-note">Например, дверь из дверного профиля рядом с окном — через H-профиль. Если глубина систем разная, программа предупредит, допускает ли это соединитель.</p>
+          <div class="tool-row">
+            <button class="tool" @click="resetBlock" title="Блок снова на весь пролёт">↕ На весь пролёт</button>
+            <button class="tool" @click="select('*')">▭ Всё изделие</button>
+          </div>
+        </template>
+
+        <!-- Выбран соединитель блоков -->
+        <template v-else-if="selJoint">
+          <div class="cell-head"><b>Соединитель блоков</b><span class="muted small">{{ selJoint.g.w > selJoint.g.h ? 'гориз.' : 'верт.' }} · L = {{ Math.round(selJoint.g.dir === 'v' ? selJoint.g.h : selJoint.g.w) }} мм</span></div>
+          <label class="units-row"><span>Вид</span>
+            <select :value="selJoint.conn.article_id" @change="setConn('article_id', +$event.target.value)">
+              <optgroup v-for="(list, kind) in connectorGroups" :key="kind" :label="CONN_LABELS[kind] || kind">
+                <option v-for="a in list" :key="a.id" :value="a.id">{{ a.name }}{{ +a.addon_size ? ' (' + a.addon_size + ' мм)' : '' }}</option>
+              </optgroup>
+            </select></label>
+          <label class="units-row" v-if="adapters.length"><span>Адаптеры</span>
+            <select :value="selJoint.conn.adapter_id || 0" @change="setConn('adapter_id', +$event.target.value)"><option :value="0">без адаптеров</option>
+              <option v-for="a in adapters" :key="a.id" :value="a.id">{{ a.name }} × 2</option></select></label>
+          <label class="units-row" v-if="['bay', 'corner'].includes(selJointKind)"><span>Угол, °</span>
+            <input type="number" min="90" max="180" step="5" :value="selJoint.conn.angle || (selJointKind === 'corner' ? 90 : 135)" @change="setConn('angle', +$event.target.value)"></label>
+          <div class="mullion-pos">
+            <label>Блок {{ selJoint.i + 1 }}, мм <input type="number" step="10" :value="selJoint.node.sizes[selJoint.i]" @change="setUnitSize($event.target.value)"></label>
+            <label>Блок {{ selJoint.i + 2 }}, мм <input type="number" :value="selJoint.node.sizes[selJoint.i + 1]" disabled></label>
+          </div>
+          <div class="tool-row">
+            <button class="tool tool--danger" @click="unjoin" title="Оставить один блок">✕ Убрать деление на блоки</button>
+          </div>
+        </template>
+
+        <!-- Выбран импост -->
+        <template v-else-if="selMullion">
+          <div class="cell-head"><b>Импост {{ selMullion.m.dir === 'v' ? 'вертикальный' : 'горизонтальный' }}</b><span class="muted small">L = {{ selMullion.m.len }} мм</span></div>
+          <p class="muted small sel-note">Положение можно задать числом или перетащить импост на чертеже (шаг 5 мм).</p>
+          <div class="mullion-pos">
+            <label>{{ selMullion.m.dir === 'v' ? 'Слева' : 'Сверху' }}, мм <input type="number" step="5" :value="selMullion.s1" @change="setMullionPart($event.target.value)"></label>
+            <label>{{ selMullion.m.dir === 'v' ? 'Справа' : 'Снизу' }}, мм <input type="number" :value="selMullion.s2" disabled></label>
+          </div>
+          <div class="tool-row">
+            <button class="tool" @click="centerMullion" title="Разделить поровну">⇔ Поровну</button>
+            <button class="tool tool--danger" @click="removeMullion" title="Убрать этот импост">✕ Убрать импост</button>
+          </div>
+        </template>
+
+        <template v-else-if="selCell">
+          <div class="cell-head">
+            <b>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Ячейка ' + (selected || '') }}</b>
+            <span class="muted small">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }}</span>
+          </div>
+          <div class="sash-pick" title="Тип открывания">
+            <button v-for="o in OPEN_KINDS" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSash(o.base)">
+              <svg viewBox="0 0 30 36" class="sash-ico"><rect x="2" y="2" width="26" height="32" rx="1.5"/><path :d="o.icon(sashSide)"/></svg>
+              <span>{{ o.label }}</span>
+            </button>
+          </div>
+          <div v-if="sashHasSide" class="side-pick">
+            <span class="muted small">Петли (вид изнутри):</span>
+            <div class="seg seg--xs">
+              <button type="button" :class="{ 'is-active': sashSide === 'l' }" @click="setSash(sashBase, 'l')">◧ слева</button>
+              <button type="button" :class="{ 'is-active': sashSide === 'r' }" @click="setSash(sashBase, 'r')">справа ◨</button>
+            </div>
+          </div>
+          <fill-select v-if="!selNode.inner" :value="selNode.glass_id" :glass="catalog.glass" @pick="(v) => (selNode.glass_id = v)" title="Заполнение"/>
+          <div class="check-line">
+            <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)" class="check check--sm"><input type="checkbox" v-model="selNode.mosquito"> Сетка</label>
+            <label v-if="['turn', 'tilt_turn'].some((k) => selNode.sash.startsWith(k))" class="check check--sm" title="Балконная защёлка и ручка-ракушка">
+              <input type="checkbox" v-model="selNode.balcony"> Балконная дверь</label>
+          </div>
+          <div class="tool-row" title="Деление ячейки импостом">
+            <button class="tool" @click="doSplit('v', 2)" title="Разделить вертикально на 2">‖2</button>
+            <button class="tool" @click="doSplit('v', 3)" title="Разделить вертикально на 3">‖3</button>
+            <button class="tool" @click="doSplit('h', 2)" title="Разделить горизонтально на 2">═2</button>
+            <button class="tool" @click="doSplit('h', 3)" title="Разделить горизонтально на 3">═3</button>
+            <button v-if="parent" class="tool tool--danger" @click="doMerge" title="Убрать деление">✕</button>
+          </div>
+          <div v-if="parent" class="sizes" :title="'Размеры частей (' + (parent.split === 'v' ? 'ширины' : 'высоты') + '), последняя — автоматически'">
+            <input v-for="(s, i) in parent.sizes" :key="i" type="number" step="10" :value="s"
+                   :disabled="i === parent.sizes.length - 1" @change="setPart(i, $event.target.value)">
+          </div>
+          <details v-if="selNode.sash !== 'fixed'" class="fold" :open="!!selNode.inner">
+            <summary>Импост в створке <small>{{ selNode.inner ? 'есть' : 'нет' }}</small></summary>
+            <div class="btn-row btn-row--xs" v-if="!selNode.inner">
+              <button class="btn btn--ghost btn--xs" @click="addInner('h')">═ Горизонтальный</button>
+              <button class="btn btn--ghost btn--xs" @click="addInner('v')">‖ Вертикальный</button>
+            </div>
+            <template v-else>
+              <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
+                <b>{{ innerLabel(i) }}</b>
+                <fill-select :value="part.glass_id" :glass="catalog.glass" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
+                <input type="number" step="10" :value="selNode.inner.sizes[i] || ''" placeholder="авто" title="Размер по заполнению, мм (пусто — остаток)"
+                       @change="setInner(i, $event.target.value)">
+              </div>
+              <button class="btn btn--ghost btn--xs" @click="delete selNode.inner">Убрать импост</button>
+            </template>
+          </details>
+          <p class="muted small cell-dims">
+            <template v-if="selCell.sash">створка {{ Math.round(selCell.sash.w) }}×{{ Math.round(selCell.sash.h) }}</template>
+            <template v-for="(p, i) in selCell.parts" :key="i"> · {{ p.glass.kind === 'panel' ? 'панель' : 'СП' }} {{ p.glass.w }}×{{ p.glass.h }}</template>
+          </p>
+        </template>
+        <p v-else class="muted small">Выберите ячейку, импост или раму на чертеже.</p>
+
+        <div class="save-box">
+          <input v-model.trim="meta.name" placeholder="Название позиции: Кухня, окно 1">
+          <button type="button" class="btn btn--ghost btn--xs" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в списке шаблонов">☆ Сохранить как шаблон</button>
+          <div class="btn-row btn-row--xs">
+            <button class="btn btn--sm" @click="save" :disabled="!result || saving">Сохранить</button>
+            <button v-if="orderId" class="btn btn--ghost btn--sm" @click="saveAndBack" :disabled="!result || saving">и к заказу</button>
+            <button v-if="calcId" class="btn btn--ghost btn--sm" @click="saveAsNew" :disabled="saving">Копия</button>
+          </div>
+          <p v-if="saveMsg" class="alert" :class="saveOk ? 'alert--ok' : 'alert--error'">{{ saveMsg }}</p>
+        </div>
+      </aside>
+
+      <!-- Спецификация -->
+      <section v-if="result" class="spec">
+        <div class="tabs">
+          <button :class="{ 'is-active': tab === 'bom' }" @click="tab = 'bom'">Спецификация</button>
+          <button :class="{ 'is-active': tab === 'cuts' }" @click="tab = 'cuts'">Раскрой профиля</button>
+          <button :class="{ 'is-active': tab === 'joints' }" @click="tab = 'joints'">Стыковки и крепёж</button>
+          <button :class="{ 'is-active': tab === 'glass' }" @click="tab = 'glass'">Заполнения</button>
+        </div>
+        <div v-if="tab === 'joints'" class="joints">
+          <div class="joint-cards">
+            <div v-for="j in result.joints.filter((x) => !x.code.startsWith('bar_'))" :key="j.code" class="joint-card">
+              <joint-icon :code="j.code"/>
+              <div><b>{{ j.name }}</b><br><small class="muted">{{ j.method }}</small></div>
+              <span class="joint-card__n">× {{ j.count }}</span>
+            </div>
+          </div>
+          <table class="table table--dense">
+            <thead><tr><th>Брусья</th><th>Длины, мм</th><th class="r">Шт</th></tr></thead>
+            <tbody><tr v-for="j in result.joints.filter((x) => x.code.startsWith('bar_'))" :key="j.code"><td>{{ j.name }}</td><td class="muted small">{{ j.method.replace('брусья: ', '') }}</td><td class="r">{{ j.count }}</td></tr></tbody>
+          </table>
+          <h4 class="panel__sub">Что добавлено правилами комплектации</h4>
+          <table class="table table--dense">
+            <thead><tr><th>Позиция</th><th>По правилам</th><th class="r">Кол-во</th><th class="r">Сумма</th></tr></thead>
+            <tbody>
+              <tr v-for="(b, i) in result.bom.filter((x) => x.rules?.length)" :key="i">
+                <td><b>{{ b.name }}</b><br><small class="muted">{{ b.group }}</small></td>
+                <td><small>{{ b.rules.join(' · ') }}</small></td>
+                <td class="r">{{ num(b.qty, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }} {{ b.unit }}</td><td class="r">{{ money(b.cost) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="muted small">Количества настраиваются в «Настройки конструктора → Комплектация и крепёж».</p>
+        </div>
+        <div v-if="tab === 'bom'" class="table-wrap">
+          <table class="table table--dense">
+            <thead><tr><th>Группа</th><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r">С отходом</th><th>Ед.</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
+            <tbody>
+              <tr v-for="(b, i) in result.bom" :key="i" :class="{ 'is-noprice': b.no_price }"
+                  :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
+                <td class="muted">{{ b.group }}</td><td>{{ b.sku }}</td><td>{{ b.name }}<span v-if="b.rules?.length" class="rule-tag">по правилу</span></td>
+                <td class="r">{{ num(b.net, 3) }}</td><td class="r">{{ num(b.qty, 3) }}</td><td>{{ b.unit }}</td>
+                <td class="r pe-cell">
+                  <button type="button" class="pe-btn" :class="{ 'is-over': b.over }" title="Изменить цену" @click="openPrice(b)">
+                    <span v-if="b.no_price" class="noprice-tag">нет цены</span><template v-else>{{ money(b.price) }}</template> <i>✎</i></button>
+                  <div v-if="priceEdit && priceEdit.key === b.key" class="pe-pop" @click.stop>
+                    <div class="pe-pop__title">{{ b.name }}</div>
+                    <div class="pe-pop__row">
+                      <input type="number" autofocus step="any" min="0" v-model.number="priceEdit.value" @keydown.enter="savePrice('item')" @keydown.esc="priceEdit = null">
+                      <span class="muted small">₸ за {{ b.unit }}</span>
+                    </div>
+                    <p v-if="b.over" class="muted small">В справочнике: {{ money(b.base_price) }}</p>
+                    <div class="pe-pop__btns">
+                      <button type="button" class="btn btn--sm" @click="savePrice('item')" title="Цена меняется только в этом расчёте, справочник не трогаем">Только для этого изделия</button>
+                      <button type="button" class="btn btn--ghost btn--sm" :disabled="!priceTarget(b)" @click="savePrice('catalog')"
+                              :title="priceTarget(b) ? 'Новая цена в «Материалы и цены» — для всех будущих расчётов' : 'Эта строка считается из настроек или набора фурнитуры — постоянную цену меняйте там'">Заменить в справочнике</button>
+                      <button v-if="b.over" type="button" class="btn btn--ghost btn--sm" @click="savePrice('reset')">Вернуть из справочника</button>
+                      <button type="button" class="btn btn--ghost btn--sm" @click="priceEdit = null">Отмена</button>
+                    </div>
+                    <p v-if="priceEdit.msg" class="alert alert--error">{{ priceEdit.msg }}</p>
+                  </div>
+                </td><td class="r"><b>{{ money(b.cost) }}</b></td>
+              </tr>
+            </tbody>
+            <tfoot><tr><td colspan="7">Себестоимость</td><td class="r"><b>{{ money(t.cost) }}</b></td></tr></tfoot>
+          </table>
+        </div>
+        <div v-if="tab === 'cuts'">
+          <div v-for="cut in result.cuts" :key="cut.sku" class="cut">
+            <h4>{{ cut.sku }} {{ cut.name }} <span class="muted">— {{ cut.pieces }} отр., хлыстов: {{ cut.whips ?? cut.bars.length }} × {{ cut.whip }} мм<template v-if="cut.paired"> · парами</template></span></h4>
+            <div v-for="(bar, i) in cut.bars" :key="i" class="bar">
+              <div v-for="(p, j) in bar.pieces" :key="j" class="bar__piece" :style="{ flexBasis: (p.len / cut.whip * 100) + '%' }" :title="p.label + ', угол ' + p.angle + '°'">
+                {{ Math.round(p.len) }}
+              </div>
+              <div class="bar__free" :class="{ 'bar__free--remnant': bar.remnant }" :style="{ flexBasis: (bar.free / cut.whip * 100) + '%' }" :title="bar.remnant ? 'Деловой остаток' : 'Отход'">{{ bar.free }}</div>
+            </div>
+          </div>
+        </div>
+        <div v-if="tab === 'glass'" class="table-wrap">
+          <table class="table table--dense">
+            <thead><tr><th>Ячейка</th><th>Тип</th><th>Заполнение</th><th class="r">Ширина</th><th class="r">Высота</th><th class="r">Площадь, м²</th></tr></thead>
+            <tbody>
+              <template v-for="cell in result.geometry.cells" :key="cell.path">
+                <tr v-for="(p, i) in cell.parts" :key="cell.path + '-' + i">
+                  <td>{{ cell.path || '—' }}{{ cell.parts.length > 1 ? ' / ' + (i + 1) : '' }}</td><td>{{ SASH_TYPES[cell.type] }}</td>
+                  <td>{{ p.glass.kind === 'panel' ? p.glass.name : p.glass.formula }}</td>
+                  <td class="r">{{ p.glass.w }}</td><td class="r">{{ p.glass.h }}</td><td class="r">{{ num(p.glass.area, 3) }}</td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  `,
+  setup() {
+    const route = useRoute();
+    const router = useRouter();
+    const catalog = ref(null);
+    const c = ref(null);
+    const result = ref(null);
+    const error = ref('');
+    const loadError = ref('');
+    const busy = ref(false);
+    const selected = ref(null);
+    const tab = ref('bom');
+    const meta = reactive({ name: '', order_id: '' });
+    const calcId = ref(null);
+    const orderId = computed(() => route.params.orderId || null);
+    const orderInfo = ref(null);
+    const orders = ref([]);
+    /** Диапазон толщин заполнения [от, до, название] для системы ячейки (своя система блока или изделия). */
+    function glassRange(path) {
+      if (!c.value || !catalog.value) return null;
+      let id = c.value.system_id;
+      if (path != null && path !== '*' && typeof path === 'string' && !path.includes(':')) {
+        const p = path.split('.').filter((x) => x !== '');
+        let n = c.value;
+        for (const i of p) {
+          n = n?.children?.[+i];
+          if (n?.system_id) id = n.system_id;
+        }
+      }
+      const s = catalog.value.systems.find((x) => x.id === id);
+      return s ? [+s.glass_min, +s.glass_max, s.name] : null;
+    }
+    /** Системы деревом для выбора: бренд → его оконные системы; двери — отдельными группами. */
+    const sysGroups = computed(() => {
+      const out = new Map();
+      for (const s of catalog.value?.systems || []) {
+        const label = (s.brand || 'Прочие') + (s.kind === 'door' ? ' — двери' : '');
+        if (!out.has(label)) out.set(label, { label, list: [], door: s.kind === 'door' });
+        out.get(label).list.push(s);
+      }
+      return [...out.values()].sort((a, b) => a.door - b.door);
+    });
+    const statuses = ref({});
+    const dealClient = ref(null);
+    const dealStatus = ref('new');
+    const pickClient = ref(false);
+    /** Заказы выбранного контрагента (или все открытые, если контрагент не выбран). */
+    const dealOrders = computed(() => (dealClient.value ? orders.value.filter((o) => o.client_id == dealClient.value.id) : orders.value));
+    function setDealClient(cl) {
+      pickClient.value = false;
+      if (orderId.value) {
+        if (cl) api.updateOrder(orderId.value, { client_id: cl.id }).then(async () => (orderInfo.value = (await api.order(orderId.value)).data));
+        return;
+      }
+      dealClient.value = cl;
+      // выбран контрагент — его единственный открытый заказ или новый
+      if (cl) {
+        const own = orders.value.filter((o) => o.client_id == cl.id);
+        meta.order_id = own.length === 1 ? own[0].id : 'new';
+      }
+    }
+    // выбран существующий заказ — подтягиваем его статус и контрагента
+    watch(() => meta.order_id, (v) => {
+      const o = orders.value.find((x) => x.id == v);
+      if (o) {
+        dealStatus.value = o.status;
+        if (o.client_id && (!dealClient.value || dealClient.value.id != o.client_id)) dealClient.value = { id: o.client_id, name: o.client_name, phone: o.client_phone };
+      } else if (v === 'new') dealStatus.value = 'new';
+    });
+    const saving = ref(false);
+    const saveMsg = ref('');
+    const saveOk = ref(false);
+
+    const t = computed(() => result.value?.totals || {});
+    const isCellSel = (s) => s !== null && s !== '*' && !/^[mju]:/.test(String(s));
+    const selNode = computed(() => (c.value && isCellSel(selected.value) ? getNode(c.value.root, selected.value) : null));
+    const selCell = computed(() => (isCellSel(selected.value) && result.value?.geometry.cells.find((x) => x.path === selected.value)) || null);
+    const parent = computed(() => {
+      if (!c.value || !isCellSel(selected.value)) return null;
+      const pp = parentPath(selected.value);
+      return pp === null ? null : getNode(c.value.root, pp);
+    });
+
+    // Пересчёт при любом изменении конструкции (с задержкой, чтобы не дёргать API на каждый символ).
+    let timer = null;
+    let seq = 0;
+    watch(c, () => {
+      clearTimeout(timer);
+      timer = setTimeout(recalc, 180);
+    }, { deep: true });
+
+    // ----- Цена в спецификации: только для изделия (c.price_over) или постоянно в справочнике -----
+    const priceEdit = ref(null);
+    /** Куда писать постоянную цену: артикул, стеклопакет или цвет ламинации; иначе — только для изделия. */
+    const priceTarget = (b) => ({ article: ['articles', 'price'], glass: ['glass', 'price_m2'], color: ['colors', 'price_per_m'] })[b.src?.type] || null;
+    function openPrice(b) {
+      priceEdit.value = { key: b.key, value: +b.price || null, msg: '' };
+    }
+    async function savePrice(mode) {
+      const pe = priceEdit.value, b = result.value?.bom.find((x) => x.key === pe?.key);
+      if (!pe || !b) return;
+      const over = { ...(c.value.price_over || {}) };
+      try {
+        if (mode === 'item') {
+          if (pe.value === null || pe.value === '' || +pe.value < 0) { pe.msg = 'Введите цену'; return; }
+          over[b.key] = +pe.value;
+        } else if (mode === 'catalog') {
+          const t = priceTarget(b);
+          if (pe.value === null || pe.value === '' || +pe.value < 0) { pe.msg = 'Введите цену'; return; }
+          if (!confirm(`Заменить цену «${b.name}» в справочнике на ${money(+pe.value)}? Она будет во всех новых расчётах.`)) return;
+          await api.adminUpdate(t[0], b.src.id, { [t[1]]: +pe.value });
+          delete over[b.key];
+          catalog.value = await api.catalog();
+        } else {
+          delete over[b.key];
+        }
+        c.value.price_over = Object.keys(over).length ? over : undefined;
+        priceEdit.value = null;
+        if (mode === 'catalog') recalc();
+      } catch (e) {
+        pe.msg = e.errors ? Object.values(e.errors).join('; ') : e.message;
+      }
+    }
+
+    async function recalc() {
+      layout(c.value.root, c.value.width, c.value.height); // нормализует размеры частей
+      const my = ++seq;
+      busy.value = true;
+      try {
+        const r = await api.calc(c.value);
+        if (my !== seq) return;
+        result.value = r;
+        // Размер «по проёму»: сервер вычислил изделие — подстраиваем размеры частей пропорционально.
+        if (c.value.size_mode === 'opening' && (r.geometry.width !== c.value.width || r.geometry.height !== c.value.height)) {
+          rescale(c.value.root, r.geometry.width / (c.value.width || r.geometry.width), r.geometry.height / (c.value.height || r.geometry.height));
+          c.value.width = r.geometry.width;
+          c.value.height = r.geometry.height;
+        }
+        error.value = '';
+        const sel = selected.value;
+        const ok = sel === '*' || (String(sel).startsWith('u:') ? (r.geometry.frames || []).some((f) => 'u:' + f.path === sel) : String(sel).startsWith('m:') ? r.geometry.mullions.some((m) => `m:${m.path}:${m.i}` === sel)
+          : String(sel).startsWith('j:') ? (r.geometry.connectors || []).some((j) => `j:${j.path}:${j.i}` === sel) : r.geometry.cells.some((x) => x.path === sel));
+        if (sel !== null && !ok) selected.value = r.geometry.cells[0]?.path ?? null;
+      } catch (e) {
+        if (my === seq) error.value = e.message;
+      } finally {
+        if (my === seq) busy.value = false;
+      }
+    }
+
+    // ---------- Выбор: одна ячейка или несколько (Ctrl/Shift+щелчок) ----------
+    const multi = ref([]);
+    function select(path, opts = {}) {
+      if (opts.add && isCellSel(path)) {
+        const list = multi.value.length ? [...multi.value] : (isCellSel(selected.value) ? [selected.value] : []);
+        const k = list.indexOf(path);
+        if (k >= 0) list.splice(k, 1); else list.push(path);
+        multi.value = list.length > 1 ? list : [];
+        selected.value = list.length ? (k >= 0 ? list[list.length - 1] : path) : null;
+        return;
+      }
+      // Щелчок по одной из уже выбранных — набор сохраняется (иначе двойной щелчок его сбросит)
+      if (!multi.value.includes(path)) multi.value = [];
+      selected.value = path;
+    }
+    /** Ячейки, к которым применяются изменения в окне настроек. */
+    const targets = computed(() => (multi.value.length > 1 ? multi.value : selected.value !== null && isCellSel(selected.value) ? [selected.value] : []));
+    const targetNodes = () => targets.value.map((p) => getNode(c.value.root, p)).filter((n) => n && !n.split);
+    function setAll(key, value) {
+      for (const n of targetNodes()) {
+        if (value === undefined || value === null || value === false) delete n[key];
+        else n[key] = value;
+        if (key === 'mosquito' && !value) { delete n.mosq_mesh_id; delete n.mosq_system_id; }
+      }
+    }
+    // ---------- Опции фурнитуры и стекла ----------
+    const sashKind = computed(() => {
+      const t = String(selNode.value?.sash || 'fixed');
+      return t.startsWith('door') ? 'door' : t.replace(/_[lr]$/, '');
+    });
+    /** Группы опций, подходящие выбранной створке. */
+    const optGroups = computed(() => {
+      const k = sashKind.value;
+      const fits = (o) => { const ap = String(o.applies).split(',').map((x) => x.trim()); return ap.includes(k) || (ap.includes('window') && k !== 'door') || (ap.includes('door') && k === 'door'); };
+      const map = new Map();
+      for (const o of (catalog.value?.hw_options || []).filter(fits)) {
+        if (!map.has(o.grp)) map.set(o.grp, { name: o.grp, choice: o.choice, list: [] });
+        map.get(o.grp).list.push(o);
+      }
+      return [...map.values()];
+    });
+    /** Действующий выбор: у створки, иначе у изделия, иначе «по умолчанию». */
+    const effOpts = computed(() => {
+      const n = selNode.value;
+      const explicit = n?.hw_opts ?? c.value?.hw_opts;
+      if (explicit) {
+        // В группах «одно из» без выбора — показываем умолчание
+        const out = [...explicit];
+        for (const g of optGroups.value) if (g.choice === 'one' && !g.list.some((o) => out.includes(o.id))) out.push((g.list.find((o) => +o.is_default) || g.list[0]).id);
+        return out;
+      }
+      return optGroups.value.flatMap((g) => (g.choice === 'one' ? [(g.list.find((o) => +o.is_default) || g.list[0]).id] : g.list.filter((o) => +o.is_default).map((o) => o.id)));
+    });
+    function toggleOpt(o, grp) {
+      let list = [...effOpts.value];
+      if (grp.choice === 'one') list = list.filter((id) => !grp.list.some((x) => x.id === id)).concat(o.id);
+      else list = list.includes(o.id) ? list.filter((id) => id !== o.id) : list.concat(o.id);
+      setAll('hw_opts', list);
+    }
+    const effGlassOpts = computed(() => selNode.value?.glass_opts ?? c.value?.glass_opts ?? []);
+    function toggleGlassOpt(o) {
+      let list = [...effGlassOpts.value];
+      // Закалка одного или всех — взаимоисключающие
+      if (!list.includes(o.id) && /^tempered/.test(o.code || '')) {
+        const other = (catalog.value.glass_options || []).filter((x) => /^tempered/.test(x.code || '')).map((x) => x.id);
+        list = list.filter((id) => !other.includes(id));
+      }
+      list = list.includes(o.id) ? list.filter((id) => id !== o.id) : list.concat(o.id);
+      setAll('glass_opts', list.length ? list : undefined);
+    }
+
+    function setSashAll(base, side = sashSide.value) {
+      const v = ['fixed', 'tilt'].includes(base) ? base : `${base}_${side}`;
+      for (const n of targetNodes()) {
+        n.sash = v;
+        if (isDoor(v)) delete n.mosquito;
+        if (v === 'fixed') { delete n.inner; delete n.hardware_id; delete n.acc_handle; delete n.mosquito; }
+      }
+      onTypeChange();
+    }
+
+    const sysKind = (id) => catalog.value.systems.find((s) => s.id === id)?.kind || 'window';
+    const isDoorSystem = computed(() => c.value && sysKind(c.value.system_id) === 'door');
+    const types = computed(() => (result.value?.geometry.cells || []).map((x) => x.type));
+    const hasDoorSash = computed(() => types.value.some(isDoor) || isDoorSystem.value);
+    const hasWindowSash = computed(() => types.value.some((t) => t !== 'fixed' && !isDoor(t)) || !isDoorSystem.value);
+    const tplGroups = [...new Set(TEMPLATES.map((t) => t.group))];
+
+    /** Шаблон: тип изделия (окно/дверь) берёт свою систему; цвета, наценка и кол-во сохраняются. */
+    function applyTemplate(tpl) {
+      const keep = c.value;
+      const fresh = newConstruction(catalog.value, tpl);
+      const sameKind = (tpl.kind === 'door') === (sysKind(keep.system_id) === 'door');
+      c.value = {
+        ...fresh,
+        ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'color_out_id', 'color_in_id', 'markup_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
+        ...(sameKind ? { system_id: keep.system_id, reinf: keep.reinf || {} } : {}),
+        extras: { ...fresh.extras, ...pick(keep.extras, ['sill_depth', 'drip_depth', 'install']) },
+      };
+      selected.value = c.value.root.split ? '0' : '';
+    }
+
+    // Свёрнутые блоки — запоминаем у пользователя в браузере (удобство, не данные).
+    const folds = reactive((() => {
+      try { return JSON.parse(localStorage.getItem('ctor.folds')) || {}; } catch { return {}; }
+    })());
+    watch(folds, (v) => { try { localStorage.setItem('ctor.folds', JSON.stringify(v)); } catch { /* приватный режим */ } }, { deep: true });
+
+    /** Короткие сводки в заголовках свёрнутых блоков. */
+    const glassSummary = computed(() => {
+      if (!c.value) return '';
+      const parts = [];
+      if (c.value.glass_price_m2 > 0) parts.push(`стекло ${c.value.glass_price_m2} ₸/м²`);
+      const th = ['frame', 'sash', 'mullion'].map((k) => {
+        const list = reinfOptions.value[k] || [];
+        const o = list.find((x) => x.id === c.value.reinf?.[k]) || list[0];
+        return o?.thickness ? o.thickness.toFixed(1) : '—';
+      });
+      parts.push('арм. ' + th.join('/'));
+      return parts.join(' · ');
+    });
+    const extrasSummary = computed(() => {
+      const e = c.value?.extras || {};
+      const p = [];
+      if (e.sill_depth) p.push('подок. ' + e.sill_depth);
+      if (e.drip_depth) p.push('отлив ' + e.drip_depth);
+      if (e.mosquito_all) p.push('сетки');
+      return p.join(' · ') || 'нет';
+    });
+    // Вид изделия: изнутри / снаружи, с анимацией поворота
+    const view = ref('in');
+    const turning = ref(false);
+    const showLocks = ref(true);
+    /** Анимированный поворот в объёме: видно глубину профиля, затем — плоский вид другой стороны. */
+    function turn(to) {
+      if (to === view.value || turning.value) return;
+      free3d.value = false;
+      const from = view.value === 'out' ? 180 : 0;
+      const target = from + 180;
+      const t0 = performance.now(), dur = 1100;
+      turning.value = true;
+      const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+      (function step(now) {
+        const k = Math.min(1, (now - t0) / dur);
+        ay.value = from + (target - from) * ease(k);
+        ax.value = -14 * Math.sin(Math.PI * k);
+        if (k < 1) requestAnimationFrame(step);
+        else { view.value = to; turning.value = false; ax.value = -8; }
+      })(t0);
+    }
+    const lockCount = computed(() => (result.value?.geometry.cells || []).reduce((a, cell) => a + (cell.sash?.locks?.length || 0), 0));
+
+    // Цвета комплектующих
+    const ACC_LABELS = { handle: 'Ручки', hinge_cover: 'Накладки петель', seal: 'Уплотнитель', sill: 'Подоконник', drip: 'Отлив', mosquito: 'Москитные сетки' };
+    const accList = (el) => (catalog.value.acc_colors || []).filter((a) => a.element === el);
+    function setAcc(el, value) {
+      c.value.acc = { ...(c.value.acc || {}) };
+      if (value) c.value.acc[el] = +value;
+      else delete c.value.acc[el];
+      // Выбор вручную — больше не подбираем этот элемент автоматически
+      c.value.acc_manual = { ...(c.value.acc_manual || {}), [el]: true };
+    }
+
+    // ---------- Подпись под чертежом: профиль и заполнения ----------
+    const fillLegend = computed(() => {
+      const map = new Map();
+      for (const cell of result.value?.geometry.cells || []) {
+        const name = cell.sash ? (isDoor(cell.type) ? 'Д' : 'С') + cell.sash.n : 'глух.';
+        for (const p of cell.parts || []) {
+          const key = p.glass.id;
+          if (!map.has(key)) map.set(key, { key, label: p.glass.kind === 'panel' ? p.glass.name : p.glass.formula, color: p.glass.kind === 'panel' ? '#e8e2d6' : '#b6d6ef', cells: [] });
+          const e = map.get(key);
+          if (!e.cells.includes(name)) e.cells.push(name);
+        }
+      }
+      return [...map.values()];
+    });
+    // Смена профильной системы — показываем, как изменились ширины рамы/створки/импоста
+    const profileChange = ref('');
+    const legendFlash = ref(false);
+    let lastProf = null;
+    watch(() => result.value?.geometry && [result.value.system.name, result.value.geometry.frame_h, result.value.geometry.sash_h, result.value.geometry.mullion_h], (now) => {
+      if (!now) return;
+      if (lastProf && lastProf[0] !== now[0]) {
+        const d = (i, label) => (lastProf[i] !== now[i] ? `${label} ${lastProf[i]} → ${now[i]}` : '');
+        profileChange.value = [d(1, 'рама'), d(2, 'створка'), d(3, 'импост')].filter(Boolean).join(', ') || 'ширины те же';
+        legendFlash.value = false;
+        requestAnimationFrame(() => { legendFlash.value = true; });
+        setTimeout(() => { legendFlash.value = false; }, 1700);
+        setTimeout(() => { profileChange.value = ''; }, 6000);
+      }
+      lastProf = now;
+    });
+
+    // ---------- Комплектующие под цвет профиля ----------
+    const AUTO_ACC = ['handle', 'hinge_cover', 'sill', 'drip'];
+    const rgb = (hex) => { const h = String(hex || '#ffffff').replace('#', ''); return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16) || 0); };
+    const dist = (a, b) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+    /** Ручки, накладки, подоконник — под внутренний цвет, отлив — под наружный. Белый профиль — базовые цвета. */
+    function autoAcc() {
+      if (!c.value || !catalog.value) return;
+      const col = (id) => catalog.value.colors.find((x) => x.id === id)?.hex || '#ffffff';
+      const acc = { ...(c.value.acc || {}) };
+      for (const el of AUTO_ACC) {
+        if (c.value.acc_manual?.[el]) continue;
+        const target = el === 'drip' ? col(c.value.color_out_id) : col(c.value.color_in_id);
+        const list = accList(el);
+        if (!list.length) continue;
+        const white = rgb(target).every((v) => v > 230);
+        const best = white ? list.find((a) => +a.is_default) || list[0] : list.reduce((p, q) => (dist(q.hex, target) < dist(p.hex, target) ? q : p));
+        if (+best.is_default) delete acc[el]; else acc[el] = best.id;
+      }
+      c.value.acc = acc;
+    }
+    function resetAcc() {
+      c.value.acc_manual = {};
+      autoAcc();
+    }
+    watch(() => [c.value?.color_in_id, c.value?.color_out_id], (now, before) => {
+      if (before && (now[0] !== before[0] || now[1] !== before[1])) autoAcc();
+    });
+    const accSummary = computed(() => {
+      const names = Object.keys(ACC_LABELS).map((el) => accList(el).find((a) => a.id === c.value?.acc?.[el]))
+        .filter(Boolean).map((a) => a.name.toLowerCase());
+      return names.length ? names.join(', ') : 'базовые';
+    });
+
+    /** Варианты армирования текущей системы (толщины) — из каталога. */
+    const reinfOptions = computed(() => (c.value && catalog.value.reinf?.[c.value.system_id]) || {});
+    function setReinf(key, value) {
+      c.value.reinf = { ...(c.value.reinf || {}) };
+      if (value) c.value.reinf[key] = +value;
+      else delete c.value.reinf[key];
+    }
+    // Смена системы — сбрасываем армирование другой системы.
+    watch(() => c.value?.system_id, (n, o) => { if (o && n !== o && c.value.reinf) c.value.reinf = {}; });
+
+    /** Режим размеров: изделие или проём (изделие = проём − зазоры − доборы, считает сервер). */
+    function setMode(mode) {
+      if (mode === 'opening') {
+        const m = catalog.value.mount || {};
+        const door = isDoorSystem.value;
+        c.value.opening = c.value.opening?.w ? c.value.opening : {
+          w: c.value.width + 2 * (m.mount_gap_side || 0),
+          h: c.value.height + (m.mount_gap_top || 0) + ((door ? m.mount_gap_door_bottom : m.mount_gap_bottom) || 0),
+        };
+      }
+      c.value.size_mode = mode;
+    }
+
+    /**
+     * Двойной щелчок по размеру на чертеже: общий габарит — размер изделия (в режиме проёма — проём),
+     * размер части — ищем деление, у которого часть ровно на этом отрезке, и меняем его.
+     */
+    function onEditDim(e) {
+      error.value = '';
+      if (e.total) {
+        const key = e.axis === 'x' ? 'width' : 'height';
+        if (c.value.size_mode === 'opening') {
+          const k = e.axis === 'x' ? 'w' : 'h';
+          c.value.opening = { ...c.value.opening, [k]: c.value.opening[k] + (e.value - c.value[key]) };
+        } else {
+          setSize(key, e.value);
+        }
+        return;
+      }
+      const rects = layout(c.value.root, c.value.width, c.value.height);
+      const dir = e.axis === 'x' ? 'v' : 'h';
+      const hits = Object.entries(rects).filter(([path, r]) => {
+        if (path === '') return false;
+        const pp = parentPath(path);
+        if (getNode(c.value.root, pp).split !== dir) return false;
+        const [from, len] = e.axis === 'x' ? [r.x, r.w] : [r.y, r.h];
+        return Math.round(from) === Math.round(e.a) && Math.round(from + len) === Math.round(e.b);
+      }).sort((x, y) => x[0].length - y[0].length);
+      if (!hits.length) {
+        error.value = 'Этот размер складывается из нескольких частей — выберите ячейку и задайте размеры частей справа';
+        return;
+      }
+      const path = hits[0][0];
+      const parent = getNode(c.value.root, parentPath(path));
+      const i = +path.split('.').pop();
+      const sizes = [...parent.sizes];
+      const total = sizes.reduce((a, b) => a + b, 0);
+      const absorb = i === sizes.length - 1 ? i - 1 : sizes.length - 1; // остаток забирает соседняя часть
+      sizes[i] = e.value;
+      sizes[absorb] = total - sizes.reduce((a, b, k) => (k === absorb ? a : a + b), 0);
+      if (sizes.some((v) => v < 150)) {
+        error.value = 'Часть конструкции не может быть меньше 150 мм';
+        return;
+      }
+      parent.sizes = sizes;
+    }
+
+    function addAddon(side, skuPrefix) {
+      const list = catalog.value.addons || [];
+      const art = list.find((a) => skuPrefix && a.sku.startsWith(skuPrefix)) || list[0];
+      if (!art) return;
+      c.value.addons = [...(c.value.addons || []), { side, article_id: art.id }];
+    }
+
+    /** Выбрали дверной тип в оконной системе — переключаем на дверную систему и ставим порог. */
+    function onTypeChange() {
+      if (isDoor(selNode.value.sash) && !isDoorSystem.value) {
+        const door = catalog.value.systems.find((s) => s.id === catalog.value.settings.default_door_system_id) || catalog.value.systems.find((s) => s.kind === 'door');
+        if (door) {
+          c.value.system_id = door.id;
+          c.value.extras.threshold ??= 'alu';
+          if (!c.value.extras.threshold) c.value.extras.threshold = 'alu';
+        }
+      }
+      if (isDoor(selNode.value.sash)) delete selNode.value.mosquito;
+      if (selNode.value.sash === 'fixed') delete selNode.value.inner;
+    }
+
+    function addInner(dir) {
+      selNode.value.inner = { split: dir, sizes: [0, dir === 'h' ? 700 : 0], children: [{}, dir === 'h' ? { glass_id: catalog.value.settings.default_panel_id || undefined } : {}] };
+      if (dir === 'v') selNode.value.inner.sizes = [];
+    }
+    const innerLabel = (i) => {
+      const n = selNode.value.inner.children.length;
+      return selNode.value.inner.split === 'h' ? (i === 0 ? 'Верх' : i === n - 1 ? 'Низ' : `Часть ${i + 1}`) : (i === 0 ? 'Лево' : i === n - 1 ? 'Право' : `Часть ${i + 1}`);
+    };
+    function setInner(i, value) {
+      const inner = selNode.value.inner;
+      const sizes = inner.children.map((_, k) => +(inner.sizes?.[k] || 0));
+      sizes[i] = Math.max(0, Math.round(+value || 0));
+      if (!sizes.includes(0)) sizes[i === sizes.length - 1 ? 0 : sizes.length - 1] = 0; // одна часть всегда «авто»
+      inner.sizes = sizes;
+    }
+
+    function setSize(key, value) {
+      const v = Math.round(+value);
+      if (!(v >= 300 && v <= 6000)) return;
+      const kx = key === 'width' ? v / c.value.width : 1;
+      const ky = key === 'height' ? v / c.value.height : 1;
+      rescale(c.value.root, kx, ky);
+      c.value[key] = v;
+    }
+
+    function spanOf(path) {
+      const r = layout(c.value.root, c.value.width, c.value.height)[path];
+      return r;
+    }
+
+    function doSplit(dir, n) {
+      const r = spanOf(selected.value);
+      c.value.root = splitCell(c.value.root, selected.value, dir, n, dir === 'v' ? r.w : r.h);
+      selected.value = (selected.value === '' ? '' : selected.value + '.') + '0';
+    }
+
+    function doMerge() {
+      const pp = parentPath(selected.value);
+      c.value.root = mergeParent(c.value.root, selected.value);
+      selected.value = pp;
+    }
+
+    // ---------- Импосты: перетаскивание, положение, удаление ----------
+    /** Границы, между которыми ходит импост: начало его части и конец следующей (в координатах изделия). */
+    function mullionLimits(m) {
+      const rects = layout(c.value.root, c.value.width, c.value.height);
+      const node = getNode(c.value.root, m.path);
+      const r = rects[m.path];
+      if (!node?.split || !r) return null;
+      const s = node.sizes;
+      const start = (node.split === 'v' ? r.x : r.y) + s.slice(0, m.i).reduce((a, b) => a + b, 0);
+      return { a: start, b: start + s[m.i] + s[m.i + 1] };
+    }
+    function moveMullion(path, i, delta) {
+      const node = getNode(c.value.root, path);
+      const s = [...node.sizes];
+      if (s[i] + delta < 150 || s[i + 1] - delta < 150) { error.value = 'Часть конструкции не может быть меньше 150 мм'; return false; }
+      s[i] += delta; s[i + 1] -= delta;
+      node.sizes = s;
+      return true;
+    }
+    function onMoveMullion({ path, i, delta }) {
+      error.value = '';
+      if (moveMullion(path, i, delta)) selected.value = `m:${path}:${i}`;
+    }
+    const selMullion = computed(() => {
+      const sel = String(selected.value ?? '');
+      if (!sel.startsWith('m:') || !result.value) return null;
+      const m = result.value.geometry.mullions.find((x) => `m:${x.path}:${x.i}` === sel);
+      if (!m) return null;
+      const node = getNode(c.value.root, m.path);
+      return { m, node, s1: node.sizes[m.i], s2: node.sizes[m.i + 1] };
+    });
+    function setMullionPart(v) {
+      const sm = selMullion.value;
+      if (sm) moveMullion(sm.m.path, sm.m.i, Math.round(+v) - sm.s1);
+    }
+    function centerMullion() {
+      const sm = selMullion.value;
+      if (sm) moveMullion(sm.m.path, sm.m.i, Math.round((sm.s1 + sm.s2) / 2) - sm.s1);
+    }
+    /** Убрать один импост: соседние части сливаются (остаётся левая/верхняя ячейка). */
+    function removeMullion() {
+      const sm = selMullion.value;
+      if (!sm) return;
+      const { m, node } = sm;
+      if (node.children.length <= 2) {
+        const keep = node.children[0];
+        c.value.root = mergeParent(c.value.root, m.path === '' ? '0' : `${m.path}.0`);
+        if (keep && !keep.split) Object.assign(getNode(c.value.root, m.path), { sash: keep.sash, glass_id: keep.glass_id });
+        selected.value = m.path;
+      } else {
+        const s = [...node.sizes];
+        s[m.i] += s[m.i + 1];
+        s.splice(m.i + 1, 1);
+        node.children.splice(m.i + 1, 1);
+        node.sizes = s;
+        selected.value = m.path === '' ? String(m.i) : `${m.path}.${m.i}`;
+      }
+    }
+
+    // ---------- Тип открывания и сторона петель ----------
+    const sideIcon = (base) => (side) => {
+      const L = 2, R = 28, T = 2, B = 34, cy = 18, cx = 15;
+      const turnPath = side === 'l' ? `M${L} ${T} L${R} ${cy} L${L} ${B}` : `M${R} ${T} L${L} ${cy} L${R} ${B}`;
+      if (base === 'fixed') return 'M8 18 H22 M15 11 V25';
+      if (base === 'tilt') return `M${L} ${B} L${cx} ${T} L${R} ${B}`;
+      if (base === 'tilt_turn') return `${turnPath} M${L} ${B} L${cx} ${T} L${R} ${B}`;
+      return turnPath;
+    };
+    const OPEN_KINDS = [
+      { base: 'fixed', label: 'Глухая', title: 'Глухое остекление' },
+      { base: 'turn', label: 'Поворот', title: 'Поворотная створка' },
+      { base: 'tilt_turn', label: 'Пов.-отк.', title: 'Поворотно-откидная створка' },
+      { base: 'tilt', label: 'Откидная', title: 'Откидная (фрамуга)' },
+      { base: 'door_in', label: 'Дверь ↘', title: 'Дверь, открывается внутрь' },
+      { base: 'door_out', label: 'Дверь ↗', title: 'Дверь, открывается наружу' },
+    ].map((o) => ({ ...o, icon: sideIcon(o.base.startsWith('door') ? 'turn' : o.base) }));
+    const sashBase = computed(() => String(selNode.value?.sash || 'fixed').replace(/_[lr]$/, ''));
+    const sashSide = computed(() => (String(selNode.value?.sash || '').endsWith('_l') ? 'l' : 'r'));
+    const sashHasSide = computed(() => !['fixed', 'tilt'].includes(sashBase.value));
+    function setSash(base, side = sashSide.value) {
+      if (!selNode.value) return;
+      selNode.value.sash = ['fixed', 'tilt'].includes(base) ? base : `${base}_${side}`;
+      onTypeChange();
+    }
+    function setAllHinges(side) {
+      (function walk(n) {
+        if (n.split) return n.children.forEach(walk);
+        if (/_[lr]$/.test(n.sash || '')) n.sash = n.sash.replace(/_[lr]$/, '_' + side);
+      })(c.value.root);
+    }
+
+    // ---------- Составные изделия: блоки и соединители ----------
+    const CONN_LABELS = { strip: 'Соединительный профиль', h: 'H-профиль', plate: 'Накладная планка', pipe: 'Соединительная труба', bay: 'Эркер', corner: 'Соединительный угол' };
+    const connectors = computed(() => (catalog.value?.addons || []).filter((a) => a.conn_kind && a.conn_kind !== 'adapter'));
+    const adapters = computed(() => (catalog.value?.addons || []).filter((a) => a.conn_kind === 'adapter'));
+    const connectorGroups = computed(() => {
+      const out = {};
+      for (const a of connectors.value) (out[a.conn_kind] ??= []).push(a);
+      return out;
+    });
+    const joinConn = reactive({ article_id: null, adapter_id: 0 });
+    watch(connectors, (l) => { if (!joinConn.article_id) joinConn.article_id = l[0]?.id ?? null; }, { immediate: true });
+    function makeUnits(dir, n) {
+      error.value = '';
+      joinUnits(catalog.value, c.value, dir, n, { article_id: joinConn.article_id, adapter_id: joinConn.adapter_id || 0 });
+      selected.value = 'j::0';
+    }
+    const selJoint = computed(() => {
+      const sel = String(selected.value ?? '');
+      if (!sel.startsWith('j:') || !result.value) return null;
+      const g = (result.value.geometry.connectors || []).find((j) => `j:${j.path}:${j.i}` === sel);
+      if (!g) return null;
+      const node = getNode(c.value.root, g.path);
+      if (!node?.join) return null;
+      node.connectors ??= [];
+      node.connectors[g.i] ??= {};
+      return { g, node, i: g.i, conn: node.connectors[g.i] };
+    });
+    const selJointKind = computed(() => connectors.value.find((a) => a.id === selJoint.value?.conn.article_id)?.conn_kind || '');
+    function setConn(key, v) {
+      const sj = selJoint.value;
+      if (!sj) return;
+      sj.node.connectors[sj.i] = { ...sj.conn, [key]: v };
+      refreshGaps(catalog.value, sj.node);
+      // Сумма блоков = пролёт − соединители: последний блок забирает разницу
+      const span = (sj.node.split === 'v' ? c.value.width : c.value.height);
+      const gaps = sj.node.gaps.reduce((a, b) => a + b, 0);
+      const s = [...sj.node.sizes];
+      s[s.length - 1] = span - gaps - s.slice(0, -1).reduce((a, b) => a + b, 0);
+      if (s[s.length - 1] < 300) { error.value = 'Блок не может быть меньше 300 мм'; return; }
+      sj.node.sizes = s;
+    }
+    function setUnitSize(v) {
+      const sj = selJoint.value;
+      if (!sj) return;
+      const s = [...sj.node.sizes];
+      const d = Math.round(+v) - s[sj.i];
+      if (s[sj.i] + d < 300 || s[sj.i + 1] - d < 300) { error.value = 'Блок не может быть меньше 300 мм'; return; }
+      s[sj.i] += d; s[sj.i + 1] -= d;
+      sj.node.sizes = s;
+    }
+    function unjoin() {
+      const sj = selJoint.value;
+      if (!sj) return;
+      const first = sj.node.children[0];
+      if (sj.g.path === '') c.value.root = first;
+      else {
+        const pp = sj.g.path.split('.');
+        const parent = getNode(c.value.root, pp.slice(0, -1).join('.'));
+        parent.children[+pp[pp.length - 1]] = first;
+      }
+      selected.value = '*';
+    }
+
+    // ---------- Отмена и повтор изменений ----------
+    const past = ref([]);
+    const future = ref([]);
+    let lastSnap = null;
+    let restoring = false;
+    let snapTimer = null;
+    watch(c, (v) => {
+      if (!v) return;
+      clearTimeout(snapTimer);
+      // Серия быстрых правок (ввод числа, перетаскивание) — один шаг истории
+      snapTimer = setTimeout(() => {
+        const snap = JSON.stringify(v);
+        if (restoring) { restoring = false; lastSnap = snap; return; }
+        if (lastSnap !== null && snap !== lastSnap) {
+          past.value.push(lastSnap);
+          if (past.value.length > 60) past.value.shift();
+          future.value = [];
+        }
+        lastSnap = snap;
+      }, 350);
+    }, { deep: true });
+    const canUndo = computed(() => past.value.length > 0);
+    const canRedo = computed(() => future.value.length > 0);
+    function restore(snap) {
+      restoring = true;
+      c.value = JSON.parse(snap);
+      if (selected.value !== '*') selected.value = c.value.root.split ? '0' : '';
+    }
+    function undo() {
+      if (!past.value.length) return;
+      clearTimeout(snapTimer);
+      future.value.push(lastSnap ?? JSON.stringify(c.value));
+      const snap = past.value.pop();
+      lastSnap = snap;
+      restore(snap);
+    }
+    function redo() {
+      if (!future.value.length) return;
+      clearTimeout(snapTimer);
+      past.value.push(lastSnap ?? JSON.stringify(c.value));
+      const snap = future.value.pop();
+      lastSnap = snap;
+      restore(snap);
+    }
+    function onKey(e) {
+      if (!(e.ctrlKey || e.metaKey) || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      const k = e.key.toLowerCase();
+      if ((k === 'z' || k === 'я') && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if (k === 'y' || k === 'н' || ((k === 'z' || k === 'я') && e.shiftKey)) { e.preventDefault(); redo(); }
+    }
+    onMounted(() => window.addEventListener('keydown', onKey));
+    onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+
+    // ---------- Окно соединителя и изменение размера перетаскиванием рамы ----------
+    const jointModal = ref(false);
+    function openJointModal(key) {
+      selected.value = key;
+      jointModal.value = true;
+    }
+    /** Значения лица соединителя из справочника — подсказка для ручной правки. */
+    const jointDefaults = computed(() => {
+      const a = connectors.value.find((x) => x.id === selJoint.value?.conn.article_id);
+      return { in: a?.conn_face_in ?? a?.addon_size ?? 0, out: a?.conn_face_out ?? a?.addon_size ?? 0 };
+    });
+    /** Значки видов соединителей: две рамы (серые) и профиль между ними. */
+    const CONN_ICONS = {
+      strip: '<rect x="2" y="6" width="24" height="28" class="ci-fr"/><rect x="38" y="6" width="24" height="28" class="ci-fr"/><rect x="26" y="6" width="12" height="28" class="ci-pr"/>',
+      h: '<rect x="2" y="6" width="28" height="28" class="ci-fr"/><rect x="34" y="6" width="28" height="28" class="ci-fr"/><rect x="22" y="4" width="20" height="32" class="ci-pr ci-pr--h"/><line x1="30" y1="4" x2="30" y2="36" class="ci-l"/><line x1="34" y1="4" x2="34" y2="36" class="ci-l"/>',
+      plate: '<rect x="2" y="6" width="30" height="28" class="ci-fr"/><rect x="32" y="6" width="30" height="28" class="ci-fr"/><rect x="25" y="5" width="14" height="30" class="ci-pr ci-pr--thin"/>',
+      pipe: '<rect x="2" y="6" width="22" height="28" class="ci-fr"/><rect x="40" y="6" width="22" height="28" class="ci-fr"/><rect x="24" y="6" width="16" height="28" rx="8" class="ci-pipe"/>',
+      bay: '<path d="M4 34 L26 10 L26 34 Z" class="ci-fr"/><path d="M60 34 L38 10 L38 34 Z" class="ci-fr"/><rect x="26" y="10" width="12" height="24" class="ci-pr"/><line x1="32" y1="10" x2="32" y2="34" class="ci-l"/>',
+      corner: '<rect x="2" y="20" width="30" height="14" class="ci-fr"/><rect x="40" y="2" width="14" height="30" class="ci-fr"/><path d="M32 20 H40 V34 H32 Z" class="ci-pr"/>',
+    };
+    function onResize({ axis, value }) {
+      onEditDim({ total: true, axis, value: Math.round(value) });
+    }
+
+    /**
+     * Растягивание одного блока составного изделия.
+     * Поперёк деления (у блоков «рядом» — верх/низ) меняется только высота этого блока — блоки получаются разной высоты;
+     * если блок выходит за габарит — габарит растёт, остальные блоки остаются как были.
+     * Вдоль деления — граница с соседним блоком (или внешний край — тогда растёт габарит).
+     */
+    function onResizeUnit({ path, side, w, h, dw, dh }) {
+      error.value = '';
+      const pp = parentPath(path);
+      if (pp === null) return;
+      const J = getNode(c.value.root, pp);
+      if (!J?.join) return;
+      const i = +path.split('.').pop();
+      const n = J.children.length;
+      const v = J.split === 'v';
+      const isRoot = pp === '';
+      const frames = result.value?.geometry.frames || [];
+      const rects = layout(c.value.root, c.value.width, c.value.height);
+      const pr = rects[pp];
+      const across = v ? pr.h : pr.w;
+      const perpSide = v ? (side === 'top' || side === 'bottom') : (side === 'left' || side === 'right');
+      if (perpSide) {
+        // Текущие поперечные размеры всех блоков — по фактическим рамам
+        const cur = J.children.map((_, k) => {
+          const fr = frames.find((f) => f.path === (pp === '' ? String(k) : `${pp}.${k}`));
+          return fr ? { s: v ? fr.h : fr.w, o: (v ? fr.y - pr.y : fr.x - pr.x) } : { s: across, o: 0 };
+        });
+        let s = v ? h : w;
+        let o = cur[i].o;
+        if (side === 'top' || side === 'left') o = cur[i].o + cur[i].s - s;
+        let grow = 0, shift = 0;
+        if (o < 0) { if (!isRoot) { s += o; o = 0; } else { grow += -o; shift = -o; o = 0; } }
+        if (o + s > across + grow) { if (!isRoot) s = across - o; else grow += o + s - (across + grow); }
+        if (s < 300) { error.value = 'Блок не может быть меньше 300 мм'; return; }
+        J.perp = cur.map((p, k) => (k === i ? { s: Math.round(s), o: Math.round(o) } : { s: Math.round(p.s), o: Math.round(p.o + shift) }));
+        if (grow) c.value[v ? 'height' : 'width'] = Math.round(across + grow);
+        // Все блоки снова на весь пролёт — поперечные размеры не нужны
+        const full = v ? c.value.height : c.value.width;
+        if (isRoot && J.perp.every((p) => p.o === 0 && Math.abs(p.s - full) < 1)) delete J.perp;
+        return;
+      }
+      // Вдоль деления
+      const d = v ? dw : dh;
+      const s = [...J.sizes];
+      const growsOuter = (side === 'right' || side === 'bottom') ? i === n - 1 : i === 0;
+      if (growsOuter) {
+        if (!isRoot) { error.value = 'Внешний край вложенного блока меняется вместе с изделием'; return; }
+        s[i] += d;
+        if (s[i] < 300) { error.value = 'Блок не может быть меньше 300 мм'; return; }
+        J.sizes = s;
+        c.value[v ? 'width' : 'height'] += d;
+        return;
+      }
+      const nb = (side === 'right' || side === 'bottom') ? i + 1 : i - 1;
+      s[i] += d; s[nb] -= d;
+      if (s[i] < 300 || s[nb] < 300) { error.value = 'Блок не может быть меньше 300 мм'; return; }
+      J.sizes = s;
+    }
+
+    /** Выбранный блок (u:путь): его рама и номер. */
+    const selBlock = computed(() => {
+      const sel = String(selected.value ?? '');
+      if (!sel.startsWith('u:')) return null;
+      const f = (result.value?.geometry.frames || []).find((x) => 'u:' + x.path === sel);
+      return f ? { f, path: f.path, n: (result.value.geometry.frames.indexOf(f) + 1) } : null;
+    });
+    const blockNode = computed(() => (selBlock.value ? getNode(c.value.root, selBlock.value.path) : null));
+    function setBlockSystem(id) {
+      const n = blockNode.value;
+      if (!n) return;
+      if (id && id !== c.value.system_id) n.system_id = id; else delete n.system_id;
+    }
+    function resetBlock() {
+      const b = selBlock.value;
+      if (!b) return;
+      const J = getNode(c.value.root, parentPath(b.path));
+      const i = +b.path.split('.').pop();
+      if (J?.perp) {
+        J.perp[i] = null;
+        if (J.perp.every((p) => !p)) delete J.perp;
+      }
+    }
+
+    /** Импост в створке перетащили: пересчитываем размеры частей заполнения по фактическим границам. */
+    function onMoveInner({ path, i, delta }) {
+      error.value = '';
+      const cell = result.value?.geometry.cells.find((x) => x.path === path);
+      const node = getNode(c.value.root, path);
+      if (!cell || !node?.inner) return;
+      const v = node.inner.split === 'v', gz = cell.glazing;
+      const pts = [v ? gz.x : gz.y, ...cell.inner_mullions.map((m) => (v ? m.x1 : m.y1)), v ? gz.x + gz.w : gz.y + gz.h];
+      const sizes = pts.slice(1).map((p, k) => p - pts[k]);
+      sizes[i] += delta; sizes[i + 1] -= delta;
+      if (sizes.some((x) => x < 100)) { error.value = 'Часть заполнения не может быть меньше 100 мм'; return; }
+      node.inner.sizes = sizes.map((x) => Math.round(x));
+    }
+
+    // ---------- Контекстное меню: разделить раму через соединитель ----------
+    const ctx = ref(null);
+    function openCtx(e) {
+      const cell = result.value?.geometry.cells.find((x) => e.x >= x.x && e.x <= x.x + x.w && e.y >= x.y && e.y <= x.y + x.h);
+      const mw = 470, mh = 430;
+      ctx.value = { ...e, cell: cell?.path ?? null, adapter: false,
+        left: Math.max(8, Math.min(e.clientX, window.innerWidth - mw - 8)), top: Math.max(8, Math.min(e.clientY, window.innerHeight - mh - 8)) };
+    }
+    function ctxSplit(dir, articleId) {
+      const e = ctx.value;
+      ctx.value = null;
+      error.value = '';
+      const unit = unitAt(c.value.root, c.value.width, c.value.height, e.x, e.y);
+      if (unit === null) { error.value = 'Щёлкните по раме или ячейке, а не по соединителю'; return; }
+      try {
+        const conn = { article_id: articleId, adapter_id: e.adapter ? adapters.value[0]?.id || 0 : 0 };
+        selected.value = splitFrameAt(catalog.value, c.value, unit, dir, dir === 'v' ? e.x : e.y, conn);
+      } catch (err) {
+        error.value = err.message;
+      }
+    }
+
+    // ---------- Окно настроек ячейки (двойной щелчок на плоском чертеже) ----------
+    const cellModal = ref(false);
+    const cmBox = ref(null);
+    function openCellModal(path) {
+      // Двойной щелчок по одной из выбранных ячеек — правим все выбранные, иначе только эту
+      if (!multi.value.includes(path)) multi.value = [];
+      selected.value = path;
+      cellModal.value = true;
+      setTimeout(() => cmBox.value?.focus(), 0);
+    }
+    const onEscModal = (e) => { if (e.key === 'Escape') { cellModal.value = false; ctx.value = null; jointModal.value = false; } };
+    onMounted(() => window.addEventListener('keydown', onEscModal));
+    onBeforeUnmount(() => window.removeEventListener('keydown', onEscModal));
+
+    // ---------- Открывание створок ----------
+    const openMode = ref(null);       // null | 'turn' | 'tilt' — для всех створок
+    const openCells = ref({});         // path → 'turn' | 'tilt'
+    const cellMode = (cell, mode) => {
+      const kind = cell.type.replace(/_[lr]$/, '');
+      if (kind === 'fixed') return null;
+      if (kind === 'tilt') return 'tilt';
+      if (mode === 'tilt') return kind === 'tilt_turn' ? 'tilt' : null;
+      return 'turn';
+    };
+    function applyOpen(mode) {
+      const out = {};
+      for (const cell of result.value?.geometry.cells || []) {
+        const m = mode && cellMode(cell, mode);
+        if (m) out[cell.path] = m;
+      }
+      openCells.value = out;
+    }
+    function cycleOpen() {
+      openMode.value = openMode.value ? null : 'turn';
+      applyOpen(openMode.value);
+    }
+    function toggleOpen(path) {
+      const cell = result.value?.geometry.cells.find((x) => x.path === path);
+      if (!cell) return;
+      const cur = openCells.value[path];
+      const kind = cell.type.replace(/_[lr]$/, '');
+      const next = !cur ? cellMode(cell, 'turn') : cur === 'turn' && kind === 'tilt_turn' ? 'tilt' : null;
+      const o = { ...openCells.value };
+      if (next) o[path] = next; else delete o[path];
+      openCells.value = o;
+    }
+
+    // ---------- Свои шаблоны изделий ----------
+    const ownRows = ref([]);
+    const myTemplates = computed(() => ownRows.value.map((r) => {
+      let con = r.construction;
+      try { if (typeof con === 'string') con = JSON.parse(con); } catch { con = null; }
+      return con ? { id: r.id, name: r.name, con, tpl: { w: con.width, h: con.height, root: () => JSON.parse(JSON.stringify(con.root)) } } : null;
+    }).filter(Boolean));
+    async function loadOwn() {
+      try { ownRows.value = (await api.adminList('product_templates')).data; } catch { /* таблицы может не быть до миграции */ }
+    }
+    async function saveOwn() {
+      const name = prompt('Название шаблона (например: «Эркер 3 створки», «Окно с фрамугой 3 части»):', meta.name || '');
+      if (!name) return;
+      try {
+        await api.adminCreate('product_templates', { name: name.slice(0, 120), grp: 'Мои шаблоны', sort: 100,
+          construction: JSON.parse(JSON.stringify({ ...c.value, quantity: 1 })) });
+        await loadOwn();
+        saveOk.value = true; saveMsg.value = `Шаблон «${name}» сохранён — он в списке шаблонов слева`;
+      } catch (e) { saveOk.value = false; saveMsg.value = e.message; }
+    }
+    function applyOwn(t) {
+      const keep = c.value;
+      c.value = { ...JSON.parse(JSON.stringify(t.con)), ...pick(keep, ['color_out_id', 'color_in_id', 'markup_pct', 'acc']), quantity: 1 };
+      selected.value = '*';
+    }
+    async function removeOwn(t) {
+      if (!confirm(`Удалить шаблон «${t.name}»?`)) return;
+      await api.adminDelete('product_templates', t.id);
+      loadOwn();
+    }
+    onMounted(loadOwn);
+    // Цель для шаблонов в заголовке появляется в документе после монтирования страницы
+    const topReady = ref(false);
+    onMounted(() => (topReady.value = !!document.getElementById('topbar-slot')));
+
+    // ---------- Объёмный поворот ----------
+    const ay = ref(0);
+    const ax = ref(-8);
+    const free3d = ref(false);
+    const sysDepth = computed(() => +(catalog.value?.systems.find((s) => s.id === c.value?.system_id)?.depth_mm) || 70);
+    function enter3d() { ay.value = view.value === 'out' ? 180 : 0; ax.value = -12; ay.value += 25; free3d.value = true; }
+    function exit3d() {
+      const a = ((ay.value % 360) + 360) % 360;
+      view.value = a > 90 && a < 270 ? 'out' : 'in';
+      free3d.value = false;
+    }
+
+    function setPart(i, value) {
+      const p = parent.value;
+      const sizes = [...p.sizes];
+      sizes[i] = Math.round(+value);
+      const total = p.sizes.reduce((a, b) => a + b, 0);
+      sizes[sizes.length - 1] = total - sizes.slice(0, -1).reduce((a, b) => a + b, 0);
+      if (sizes.some((s) => s < 150)) {
+        error.value = 'Часть конструкции не может быть меньше 150 мм';
+        return;
+      }
+      p.sizes = sizes;
+    }
+
+    /** Сохранение позиции. В заказе — в заказ; в быстром расчёте — отдельно или в выбранный/новый заказ. */
+    async function save(asNew = false, back = false) {
+      if (!meta.name) {
+        saveOk.value = false;
+        saveMsg.value = 'Укажите название позиции';
+        return;
+      }
+      saving.value = true;
+      saveMsg.value = '';
+      try {
+        let target = orderId.value || meta.order_id || null;
+        if (target === 'new') {
+          target = (await api.createOrder({ status: dealStatus.value, ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data.id;
+        } else if (target) {
+          // у существующего заказа — статус и (если не было) контрагент
+          const cur = orderId.value ? orderInfo.value : orders.value.find((o) => o.id == target);
+          const upd = {};
+          if (cur && cur.status !== dealStatus.value) upd.status = dealStatus.value;
+          if (cur && !cur.client_id && dealClient.value) upd.client_id = dealClient.value.id;
+          if (Object.keys(upd).length) {
+            await api.updateOrder(target, upd);
+            if (orderId.value) orderInfo.value = (await api.order(orderId.value)).data;
+          }
+        }
+        const payload = { name: meta.name, construction: c.value, order_id: target ? Number(target) : null };
+        let id = calcId.value;
+        if (id && asNew !== true) {
+          await api.updateCalculation(id, payload);
+        } else {
+          id = (await api.createCalculation(payload)).data.id;
+        }
+        saveOk.value = true;
+        saveMsg.value = 'Сохранено';
+        if (back || (target && !orderId.value)) {
+          router.push(`/orders/${target}`);
+          return;
+        }
+        if (id !== calcId.value) {
+          calcId.value = id;
+          router.replace(orderId.value ? `/orders/${orderId.value}/items/${id}` : `/calc/${id}`);
+        }
+      } catch (e) {
+        saveOk.value = false;
+        saveMsg.value = e.errors?.name || e.message;
+      } finally {
+        saving.value = false;
+      }
+    }
+
+    async function load() {
+      try {
+        catalog.value ??= await api.catalog();
+        saveMsg.value = '';
+        if (orderId.value) {
+          const r = await api.order(orderId.value);
+          orderInfo.value = r.data;
+          statuses.value = r.statuses;
+          dealStatus.value = r.data.status;
+        } else {
+          const r = await api.orders();
+          statuses.value = r.statuses;
+          orders.value = r.data.filter((o) => !['done', 'lost'].includes(o.status));
+        }
+        if (route.params.id) {
+          const { data } = await api.getCalculation(route.params.id);
+          calcId.value = data.id;
+          meta.name = data.name;
+          meta.order_id = data.order_id || '';
+          c.value = data.construction;
+        } else {
+          calcId.value = null;
+          meta.order_id = '';
+          meta.name = orderInfo.value ? `Окно ${(orderInfo.value.items?.length || 0) + 1}` : '';
+          c.value = newConstruction(catalog.value);
+        }
+        selected.value = c.value.root.split ? '0' : '';
+        past.value = []; future.value = []; lastSnap = null;
+        openMode.value = null; openCells.value = {};
+      } catch (e) {
+        loadError.value = e.message;
+      }
+    }
+
+    onMounted(load);
+    // Переход между расчётами (или на «новый») внутри конструктора; после сохранения id уже совпадает.
+    watch(() => route.params.id, (id) => {
+      if (String(id ?? '') !== String(calcId.value ?? '')) load();
+    });
+
+    return {
+      catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
+      orderId, orderInfo, orders, sysGroups, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
+      isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
+      reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
+      view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
+      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, centerMullion, removeMullion,
+      OPEN_KINDS, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
+      SECTION_SHORT, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
+      CONN_LABELS, connectors, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, setConn, setUnitSize, unjoin,
+      jointModal, openJointModal, jointDefaults, CONN_ICONS, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
+      fillLegend, profileChange, legendFlash,
+      cellModal, cmBox, openCellModal, multi, targets, setAll, setSashAll, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, shortName: (n) => String(n).split(' (')[0],
+      canUndo, canRedo, undo, redo, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
+      select, applyTemplate, setSize, doSplit, doMerge, setPart,
+      save: () => save(false), saveAsNew: () => save(true), saveAndBack: () => save(false, true),
+    };
+  },
+};
+
+const SECTION_SHORT = { product: 'Изделие', glass: 'Стеклопакеты', assembly: 'Сборка', install: 'Монтаж' };
+const SECTIONS = { product: 'Изделие (профиль, фурнитура, комплектующие)', glass: 'Стеклопакеты и остекление', assembly: 'Сборка', install: 'Монтаж (работа и материалы)' };
+
+function pick(obj, keys) {
+  return obj ? Object.fromEntries(keys.filter((k) => k in obj).map((k) => [k, obj[k]])) : {};
+}

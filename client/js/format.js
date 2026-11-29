@@ -1,0 +1,20 @@
+const nf = (d) => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+export const num = (v, digits = 0) => nf(digits).format(Number(v) || 0);
+export const money = (v) => `${nf(0).format(Math.round(Number(v) || 0))} ₸`;
+
+/** '2026-11-29' или '2026-11-29 10:00:00' → '29.11.2026' */
+export const date = (v) => {
+  if (!v) return '—';
+  const [y, m, d] = String(v).slice(0, 10).split('-');
+  return `${d}.${m}.${y}`;
+};
+
+/** Сегодня по местному времени (toISOString дал бы дату по UTC — в Казахстане до 5 утра это «вчера»). */
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** Цвет статуса заказа в воронке. */
+export const STATUS_TONE = {
+  new: 'blue', measure: 'violet', measured: 'violet', offer: 'amber', contract: 'teal',
+  prepaid: 'teal', production: 'orange', ready: 'green', installing: 'green', done: 'gray', lost: 'red',
+};

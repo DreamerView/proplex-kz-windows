@@ -125,7 +125,7 @@ export default {
         </details>
 
         <details class="fold" :open="folds.addons || !!c.addons?.length" @toggle="folds.addons = $event.target.open">
-          <summary>Доборы и соединители <small>{{ c.addons?.length ? c.addons.length + ' шт' : 'нет' }}</small></summary>
+          <summary>Доборы, пилястры, соединители <small>{{ addonsSummary }}</small></summary>
           <div v-for="(a, i) in c.addons" :key="i" class="addon-row">
             <select v-model="a.side"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select>
             <select v-model.number="a.article_id"><option v-for="ad in addonOpts(a.article_id)" :key="ad.id" :value="ad.id">{{ ad.name }}{{ ad.addon_size ? ' (+' + ad.addon_size + ')' : '' }}</option></select>
@@ -137,6 +137,18 @@ export default {
             <button class="btn btn--ghost btn--xs" @click="addAddon('right', '')">+ Другой</button>
           </div>
           <p class="muted small" v-if="result?.geometry.addons?.length">С доборами: {{ result.geometry.outer.w }}×{{ result.geometry.outer.h }} мм</p>
+          <!-- Пилястры: усиление снаружи, на импост — отметьте импосты галочкой -->
+          <div class="pil-list">
+            <div class="pil-list__head"><b>Пилястры</b> <small class="muted">с уличной стороны, крепятся к импосту</small></div>
+            <p v-if="!mullionList.length" class="muted small">Импостов нет — сначала разделите изделие (‖2, ═2…): пилястра ставится снаружи на импост.</p>
+            <label v-for="m in mullionList" :key="m.key" class="pil-list__row" :class="{ 'is-on': m.pil }">
+              <input type="checkbox" :checked="!!m.pil" @change="togglePilaster(m, $event.target.checked)">
+              <span class="pil-list__ico" :class="m.dir === 'v' ? 'is-v' : 'is-h'"></span>
+              <span>{{ m.label }} <small class="muted">L {{ m.len }} мм</small><small v-if="!m.pil && m.warn" class="pil-box__hint"> · рекомендуется</small></span>
+              <button type="button" class="link-btn" @click.prevent="selected = m.key" title="Выделить импост на чертеже и открыть его настройки">показать</button>
+            </label>
+            <p v-if="mullionList.length" class="muted small">Отмеченные импосты получают пилястру снаружи (на чертеже «Снаружи» и в 3D). Вид пилястры — в настройках импоста (щелчок по импосту).</p>
+          </div>
         </details>
 
         <details class="fold" :open="folds.extras" @toggle="folds.extras = $event.target.open">
@@ -1664,6 +1676,26 @@ export default {
       return (kit?.removed || []).map((id) => rows.find((x) => +x.id === id)?.sku).filter(Boolean);
     });
     // ---------- Пилястра на импост ----------
+    /** Импосты изделия для списка пилястр: вертикальные слева направо, затем горизонтальные сверху вниз. */
+    const mullionList = computed(() => {
+      const ms = (result.value?.geometry.mullions || []).filter((m) => m.path !== undefined && !m.inner);
+      const v = ms.filter((m) => m.dir === 'v').sort((a, b) => a.x1 - b.x1), h = ms.filter((m) => m.dir === 'h').sort((a, b) => a.y1 - b.y1 || a.x1 - b.x1);
+      const lim = pilasterFrom.value;
+      const row = (m, k, name) => ({ key: `m:${m.path}:${m.i}`, m, dir: m.dir, len: m.len, label: `${name} ${k + 1}`,
+        pil: getNode(c.value.root, m.path)?.pilasters?.[m.i] || null, warn: lim > 0 && m.len >= lim });
+      return [...v.map((m, k) => row(m, k, 'Вертикальный импост')), ...h.map((m, k) => row(m, k, 'Горизонтальный импост'))];
+    });
+    function togglePilaster(row, on) {
+      const node = getNode(c.value.root, row.m.path);
+      if (!node) return;
+      const p = { ...(node.pilasters || {}) };
+      if (on) p[row.m.i] = p[row.m.i] || pilasterOpts.value[0]?.id || 1; else delete p[row.m.i];
+      if (Object.keys(p).length) node.pilasters = p; else delete node.pilasters;
+    }
+    const addonsSummary = computed(() => {
+      const a = c.value?.addons?.length || 0, p = mullionList.value.filter((m) => m.pil).length;
+      return [a ? a + ' добор.' : '', p ? p + ' пиляст.' : ''].filter(Boolean).join(', ') || 'нет';
+    });
     const pilasterOpts = computed(() => (catalog.value?.addons || []).filter((a) => a.conn_kind === 'pilaster'));
     const pilasterFrom = computed(() => +(catalog.value?.settings?.pilaster_from ?? 2500) || 0);
     function setPilaster(v) {
@@ -2258,7 +2290,7 @@ export default {
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
-      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, centerMullion, removeMullion,
+      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, togglePilaster, addonsSummary, centerMullion, removeMullion,
       OPEN_KINDS, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, setConn, setUnitSize, unjoin,

@@ -1854,10 +1854,10 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .s3d__glass--back { opacity: .5; }
 .b3d.s3d-step { box-sizing: border-box; border-style: solid; background: transparent; filter: brightness(.78); backface-visibility: visible; }
 .b3d.s3d-seal { box-sizing: border-box; border-style: solid; border-color: #1c2024; background: transparent; border-radius: 1px; backface-visibility: visible; }
-.s3d__face--body { inset: auto; }
+.s3d__face--body { right: auto; bottom: auto; }
 
 /* 3D: четверть рамы (L-профиль) и фрамужные ножницы */
-.b3d.f-rebate { filter: brightness(.7); }
+.b3d.f-rebate { filter: none; box-shadow: inset 0 0 0 1.2px #1c2024; } /* четверть в цвет рамы, по кромке — уплотнитель */
 .b3d.s3d-stay { background: linear-gradient(90deg, #7d858e, #d7dbe0 45%, #a3abb4 60%, #6f7780); border-radius: 2px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .35);
   backface-visibility: visible; animation: s3dStay .9s ease both; animation-delay: .5s; }
 @keyframes s3dStay { from { opacity: 0; } to { opacity: 1; } }
@@ -1883,3 +1883,18 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 
 .shape-sides { margin-bottom: 8px; }
 .shape-note { color: #92400e; }
+
+/* Список пилястр в «Доборах» */
+.pil-list { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--c-border, #e3e7ec); display: grid; gap: 4px; }
+.pil-list__head { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.pil-list__row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.pil-list__row:hover { background: var(--c-soft, #f3f6f9); }
+.pil-list__row.is-on { background: #eef4ff; }
+.pil-list__row > span:nth-of-type(2) { flex: 1; }
+.pil-list__ico { width: 14px; height: 14px; border: 1.5px solid #8a96a3; border-radius: 2px; position: relative; flex: none; }
+.pil-list__ico::after { content: ''; position: absolute; background: #2563eb; }
+.pil-list__ico.is-v::after { left: 5px; top: -2px; width: 3px; height: 16px; }
+.pil-list__ico.is-h::after { top: 5px; left: -2px; height: 3px; width: 16px; }
+.pil-list .link-btn { background: none; border: 0; padding: 0; color: var(--c-accent, #2563eb); cursor: pointer; font-size: 12px; }
+/* 3D: рисунок створки и рамы — на всю грань, без полосы снизу */
+.s3d__face > .drawing-wrap, .turn3d__face > .drawing-wrap { height: 100%; display: block; }

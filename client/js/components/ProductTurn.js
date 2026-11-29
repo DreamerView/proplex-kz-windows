@@ -411,7 +411,7 @@ export default {
           style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: '50% 100% 0', transform: `translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
           turn: { transformOrigin: hingeLeft ? '0 50% 0' : '100% 50% 0', transform: `rotateY(${turnDeg}deg)` },
           front: { transform: 'translateZ(0.5px)' },
-          back: { left: OV + 'px', top: OV + 'px', width: S.w - 2 * OV + 'px', height: S.h - 2 * OV + 'px', inset: 'auto', transform: `translateZ(${-T}px) rotateY(180deg)` },
+          back: { left: OV + 'px', top: OV + 'px', width: S.w - 2 * OV + 'px', height: S.h - 2 * OV + 'px', right: 'auto', bottom: 'auto', transform: `translateZ(${-T}px) rotateY(180deg)` },
           // Торцы створки: изнутри цвет внутренний, снаружи — наружный
           // Торцы створки — сечение профиля: наружная часть, паз уплотнителя, тело, паз, внутренний нахлёст
           // Сечение створки — буква Z: нахлёст со стороны комнаты (во всю створку) и тело в проёме рамы (уже на нахлёст)
@@ -454,7 +454,7 @@ export default {
           const L = { x: c.light.x * K, y: c.light.y * K, w: c.light.w * K, h: c.light.h * K };
           const zs = -D / 2 + mm(6);
           const bx = S.x + OV, by = S.y + OV, bw = S.w - 2 * OV, bh = S.h - 2 * OV; // тело створки
-          const lip = Math.max(2, bx - L.x) + mm(8);
+          const lip = Math.max(1.5, bx - L.x) + 1.2; // до тела створки и чуть под него — без видимого зазора
           item.rebate.push(
             { cls: 's3d-step f-rebate', style: { left: L.x + 'px', top: L.y + 'px', width: L.w + 'px', height: L.h + 'px', borderWidth: lip + 'px', borderColor: core.value, transform: `translateZ(${zs}px)` } },
             { cls: 's3d-seal', style: { left: bx - SW + 'px', top: by - SW + 'px', width: bw + 2 * SW + 'px', height: bh + 2 * SW + 'px', borderWidth: SW + 'px', transform: `translateZ(${zs + 0.8}px)` } },

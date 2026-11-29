@@ -355,7 +355,7 @@ export default {
         </g>
 
         <!-- Пилястры на импостах: снаружи — профиль в цвете снаружи, изнутри не видны — пунктир -->
-        <g v-for="(m, i) in layer === 'sash' || compact ? [] : g.mullions.filter((x) => x.pilaster)" :key="'pil' + i" class="pilaster" :class="{ 'pilaster--in': !outside }" :transform="offsetOf(m)">
+        <g v-for="(m, i) in layer === 'sash' || compact || (bare && !outside) ? [] : g.mullions.filter((x) => x.pilaster)" :key="'pil' + i" class="pilaster" :class="{ 'pilaster--in': !outside }" :transform="offsetOf(m)">
           <rect v-bind="pilRect(m)" :fill="outside ? (g.color_out || '#fff') : 'none'" rx="2"/>
           <line v-if="outside" v-bind="pilAxis(m)" class="pilaster__line"/>
           <title>{{ m.pilaster.name }} · {{ m.pilaster.w }}×{{ m.pilaster.d }} мм · L {{ m.pilaster.len }} мм{{ m.pilaster.metal ? ' · металл ' + m.pilaster.metal : '' }}</title>

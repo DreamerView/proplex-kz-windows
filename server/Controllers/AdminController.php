@@ -39,11 +39,12 @@ final class AdminController
             'handle_id' => 'in', 'handle_qty' => 'i', 'size_add' => 'i', 'labor' => 'f', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
         'mosq_meshes' => ['name' => 's', 'price_m2' => 'f', 'waste_pct' => 'f', 'note' => 'so', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
         'hw_items' => ['hardware_id' => 'i', 'opening' => 's', 'sku' => 'so', 'name' => 's', 'unit' => 's', 'qty' => 'f', 'price' => 'f',
-            'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in', 'screws' => 'i', 'locks' => 'i', 'lock_side' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+            'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in', 'screws' => 'i', 'locks' => 'i', 'lock_side' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b',
+            'part_len' => 'in', 'part_len2' => 'in', 'part_from' => 'in', 'cam_pos' => 'so', 'per' => 's', 'strike_own' => 'b'],
         'hardware' => [
             'name' => 's', 'kind' => 's', 'supplier_id' => 'in', 'price_turn' => 'f', 'price_tilt_turn' => 'f', 'price_tilt' => 'f', 'price_handle' => 'f', 'price_mid_lock' => 'f',
             'price_lock' => 'f', 'price_cylinder' => 'f', 'price_hinge' => 'f', 'price_closer' => 'f', 'hinge_4_from' => 'i',
-            'mid_lock_from' => 'i', 'mid_lock_step' => 'i', 'max_sash_kg' => 'i', 'active' => 'b',
+            'mid_lock_from' => 'i', 'mid_lock_step' => 'i', 'max_sash_kg' => 'i', 'falz_deduct' => 'i', 'active' => 'b',
         ],
         'colors' => ['name' => 's', 'code' => 'so', 'hex' => 'hex', 'texture' => 's', 'base' => 's', 'price_per_m' => 'f', 'active' => 'b'],
         'sash_limits' => [
@@ -181,6 +182,8 @@ final class AdminController
                 throw new HttpException('Артикул используется в правилах комплектации — сначала удалите правило или отключите артикул', 409);
             }
         }
+        // Фурнитура — вместе с её составом
+        if ($p['table'] === 'hardware') Database::pdo()->prepare('DELETE FROM ' . self::table('hw_items') . ' WHERE hardware_id = ?')->execute([$id]);
         Database::pdo()->prepare('DELETE FROM ' . self::table($p['table']) . ' WHERE id = ?')->execute([$id]);
         return ['deleted' => $id];
     }

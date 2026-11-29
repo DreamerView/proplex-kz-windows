@@ -1359,3 +1359,8 @@ tr.is-noprice td { background: #fff1f1; }
 .clone-line input { width: 150px; }
 .fitlbl.is-click, .cell-render.is-click .fitlbl { cursor: pointer; text-decoration: underline dotted; }
 .match__acts { display: flex; align-items: center; gap: 6px; }
+
+/* ---------- Детали фурнитуры по фальцу створки ---------- */
+.drawing .hw-part line { stroke: #7d8894; stroke-width: 10; stroke-linecap: butt; opacity: .55; }
+.drawing .hw-part:hover line { stroke: #3f72b8; opacity: .9; }
+.drawing .hw-part-label { font-size: 30px; font-weight: 600; fill: #5d6875; text-anchor: middle; dominant-baseline: middle; pointer-events: none; paint-order: stroke; stroke: rgb(255 255 255 / .8); stroke-width: 6px; }

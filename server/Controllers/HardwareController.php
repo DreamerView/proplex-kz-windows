@@ -16,11 +16,14 @@ use App\Xlsx;
 final class HardwareController
 {
     private const OPENING = ['any' => 'любая', 'tilt_turn' => 'поворотно-откидная', 'turn' => 'поворотная', 'tilt' => 'откидная'];
-    private const SIDE = ['handle' => 'сторона ручки', 'hinge' => 'сторона петель', 'top' => 'верх', 'bottom' => 'низ'];
+    private const SIDE = ['handle' => 'сторона ручки', 'hinge' => 'сторона петель', 'top' => 'верх', 'bottom' => 'низ',
+        'corner_th' => 'угол верх ручка', 'corner_bh' => 'угол низ ручка', 'corner_tp' => 'угол верх петли', 'corner_bp' => 'угол низ петли'];
+    private const PER = ['item' => 'шт', 'lock' => 'на цапфу'];
     private const HEAD = [
         'opening' => 'Тип открывания', 'sku' => 'Артикул', 'name' => 'Наименование детали', 'unit' => 'Ед.', 'qty' => 'Кол-во на створку',
         'price' => 'Цена за ед., ₸', 'w_from' => 'Ширина по фальцу от, мм', 'w_to' => 'Ширина до, мм', 'h_from' => 'Высота по фальцу от, мм',
         'h_to' => 'Высота до, мм', 'screws' => 'Саморезов на 1 деталь', 'locks' => 'Запорных цапф на 1 деталь', 'lock_side' => 'Где стоят цапфы', 'note' => 'Примечание',
+        'part_len' => 'Длина детали L, мм', 'part_len2' => 'Плечо 2 (угол), мм', 'part_from' => 'Отступ от угла, мм', 'cam_pos' => 'Цапфы на детали, мм', 'per' => 'Считать', 'strike_own' => 'Своя ответная планка', 'active' => 'Вкл',
     ];
 
     private static function hw(int $id): array
@@ -57,7 +60,9 @@ final class HardwareController
         foreach ($items as $it) {
             $rows[] = [self::OPENING[$it['opening']] ?? $it['opening'], (string)$it['sku'], $it['name'], $it['unit'], $num($it['qty']), ['v' => $num($it['price']), 's' => 'money'],
                 $num($it['w_from']), $num($it['w_to']), $num($it['h_from']), $num($it['h_to']), (int)$it['screws'], (int)$it['locks'],
-                self::SIDE[$it['lock_side']] ?? $it['lock_side'], (string)($it['note'] ?? '')];
+                self::SIDE[$it['lock_side']] ?? $it['lock_side'], (string)($it['note'] ?? ''),
+                $num($it['part_len'] ?? null), $num($it['part_len2'] ?? null), $num($it['part_from'] ?? null), (string)($it['cam_pos'] ?? ''),
+                self::PER[$it['per'] ?? 'item'] ?? 'шт', !empty($it['strike_own']) ? 'да' : '', ($it['active'] ?? 1) ? 'да' : 'нет'];
         }
         $help = [
             ['Как заполнять состав фурнитуры'], [''],
@@ -69,12 +74,19 @@ final class HardwareController
             ['Ширина / высота от–до', 'Диапазон размера створки по фальцу, мм, для которого нужна деталь. Пусто — любой размер', 'например 401 и 800'],
             ['Саморезов на 1 деталь', 'Сколько саморезов крепит одну деталь', 'целое число'],
             ['Запорных цапф на 1 деталь', 'Сколько точек прижима (цапф) даёт деталь', 'целое число, 0 — нет'],
-            ['Где стоят цапфы', 'На какой стороне створки', implode(', ', self::SIDE)],
+            ['Где стоят цапфы', 'На какой стороне створки или в каком углу стоит деталь', implode(', ', self::SIDE)],
+            ['Длина детали L', 'Длина привода, ножниц, планки; у угла — плечо по вертикали. Пусто — деталь не рисуется', 'мм'],
+            ['Плечо 2 (угол)', 'Угловой переключатель: плечо по горизонтали', 'мм'],
+            ['Отступ от угла', 'Начало детали от угла её стороны. Пусто у привода — по центру ручки', 'мм'],
+            ['Цапфы на детали', 'Где цапфы — мм от начала детали через запятую; у угла v:100 — на вертикали, h:60 — на горизонтали. Пусто — равномерно', 'например 120,640'],
+            ['Считать', 'шт — количество как указано; на цапфу — количество × число цапф комплекта (ответные планки)', implode(', ', self::PER)],
+            ['Своя ответная планка', 'да — цапфы детали не считаются в «на цапфу»', 'да или пусто'],
+            ['Вкл', 'нет — деталь в составе, но не используется (вариант на замену)', 'да или нет; пусто — да'],
             [''],
             ['Пример: ножницы для створок шириной 401–800 мм — одна строка, для 801–1200 мм — другая строка с другим артикулом.'],
         ];
         Xlsx::download('sostav-furnitury-' . preg_replace('/[^\w-]+/u', '-', mb_strtolower($hw['name'])) . '.xlsx', [
-            ['name' => 'Состав', 'cols' => [20, 14, 38, 7, 10, 12, 12, 11, 12, 11, 12, 12, 16, 30], 'rows' => $rows, 'styles' => [0 => 'title', 2 => 'head'], 'freeze' => 3],
+            ['name' => 'Состав', 'cols' => [20, 14, 38, 7, 10, 12, 12, 11, 12, 11, 12, 12, 16, 30, 12, 12, 12, 18, 12, 12, 8], 'rows' => $rows, 'styles' => [0 => 'title', 2 => 'head'], 'freeze' => 3],
             ['name' => 'Как заполнять', 'cols' => [28, 62, 44], 'rows' => $help, 'styles' => [0 => 'title', 2 => 'head']],
         ]);
     }
@@ -135,6 +147,12 @@ final class HardwareController
                 'w_from' => $dim('w_from'), 'w_to' => $dim('w_to'), 'h_from' => $dim('h_from'), 'h_to' => $dim('h_to'),
                 'screws' => max(0, (int)($numOrNull($get('screws')) ?? 0)), 'locks' => max(0, (int)($numOrNull($get('locks')) ?? 0)),
                 'lock_side' => $ls, 'note' => mb_substr($get('note'), 0, 255) ?: null,
+                'part_len' => $dim('part_len'), 'part_len2' => $dim('part_len2'),
+                'part_from' => ($v = $numOrNull($get('part_from'))) === null ? null : (int)round($v),
+                'cam_pos' => mb_substr(preg_replace('/\s+/', '', $get('cam_pos')), 0, 120) ?: null,
+                'per' => array_search(mb_strtolower($get('per')), array_map('mb_strtolower', self::PER), true) ?: (isset(self::PER[$get('per')]) ? $get('per') : 'item'),
+                'strike_own' => in_array(mb_strtolower($get('strike_own')), ['да', '1', 'yes', '+'], true) ? 1 : 0,
+                'active' => in_array(mb_strtolower($get('active')), ['нет', '0', 'no', '-'], true) ? 0 : 1,
             ];
         }
         if ($errors) throw new HttpException('В файле есть ошибки — исправьте и загрузите снова', 422, ['rows' => implode("\n", array_slice($errors, 0, 20))]);
@@ -144,11 +162,12 @@ final class HardwareController
         $pdo->beginTransaction();
         try {
             $pdo->prepare('DELETE FROM ' . Database::table('hw_items') . ' WHERE hardware_id = ?')->execute([$hw['id']]);
-            $ins = $pdo->prepare('INSERT INTO ' . Database::table('hw_items') . ' (hardware_id, opening, sku, name, unit, qty, price, w_from, w_to, h_from, h_to, screws, locks, lock_side, note, sort)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $ins = $pdo->prepare('INSERT INTO ' . Database::table('hw_items') . ' (hardware_id, opening, sku, name, unit, qty, price, w_from, w_to, h_from, h_to, screws, locks, lock_side, note, sort, part_len, part_len2, part_from, cam_pos, per, strike_own, active)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             foreach ($items as $i => $it) {
                 $ins->execute([$hw['id'], $it['opening'], $it['sku'], $it['name'], $it['unit'], $it['qty'], $it['price'], $it['w_from'], $it['w_to'],
-                    $it['h_from'], $it['h_to'], $it['screws'], $it['locks'], $it['lock_side'], $it['note'], ($i + 1) * 10]);
+                    $it['h_from'], $it['h_to'], $it['screws'], $it['locks'], $it['lock_side'], $it['note'], ($i + 1) * 10,
+                    $it['part_len'], $it['part_len2'], $it['part_from'], $it['cam_pos'], $it['per'], $it['strike_own'], $it['active']]);
             }
             $pdo->commit();
         } catch (\Throwable $e) {

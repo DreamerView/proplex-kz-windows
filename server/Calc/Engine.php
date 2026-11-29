@@ -839,26 +839,48 @@ final class Engine
             default => ['price_tilt', 'откидная'],
         };
         $this->lockPlan = null;
+        $this->hwParts = [];
         $items = $this->catalog->hwItems((int)$hw['id']);
         if ($items) {
             // Состав от поставщика: детали по типу открывания и размеру створки (по фальцу)
             $this->hwItems = true;
-            $w = (float)$sash['w']; $h = (float)$sash['h'];
+            // Размер по фальцу = размер створки − вычет фурнитуры (если задан)
+            $fd = (float)($hw['falz_deduct'] ?? 0);
+            $w = (float)$sash['w'] - $fd; $h = (float)$sash['h'] - $fd;
             $in = fn($v, $a, $b) => ($a === null || $a === '' || $v >= (float)$a) && ($b === null || $b === '' || (float)$b == 0 || $v <= (float)$b);
             $plan = [];
-            $used = 0;
+            $matched = [];
             foreach ($items as $it) {
                 if ($it['opening'] !== 'any' && $it['opening'] !== $kind) continue;
                 if (!$in($w, $it['w_from'], $it['w_to']) || !$in($h, $it['h_from'], $it['h_to'])) continue;
-                $q = (float)$it['qty'];
+                $matched[] = $it;
+            }
+            // Цапфы комплекта: всего и те, что ответными планками «на каждую цапфу» (без деталей со своей планкой)
+            $cams = 0; $camsStrike = 0;
+            foreach ($matched as $it) {
+                if (($it['per'] ?? 'item') === 'lock') continue;
+                $n = (int)$it['locks'] * (int)ceil((float)$it['qty']);
+                $cams += $n;
+                if (empty($it['strike_own'])) $camsStrike += $n;
+            }
+            $used = 0;
+            foreach ($matched as $it) {
+                $q = ($it['per'] ?? 'item') === 'lock' ? (float)$it['qty'] * $camsStrike : (float)$it['qty'];
+                if ($q <= 0) continue;
                 $this->line('hwi_' . $it['id'], 'Фурнитура', (string)$it['sku'], $it['name'] . " ({$hw['name']})", $it['unit'], (float)$it['price'], $q, $q, 40);
                 $this->count['hw_screw'] += (int)$it['screws'] * $q;
-                if ((int)$it['locks'] > 0) $plan[$it['lock_side']] = ($plan[$it['lock_side']] ?? 0) + (int)$it['locks'] * (int)ceil($q);
+                if (($it['per'] ?? 'item') !== 'lock' && (int)$it['locks'] > 0) {
+                    // С длиной детали / положением цапф — точно на чертёж; без них — равномерно по стороне
+                    if (!empty($it['part_len']) || trim((string)($it['cam_pos'] ?? '')) !== '') $this->hwParts[] = $it;
+                    else $plan[$it['lock_side']] = ($plan[$it['lock_side']] ?? 0) + (int)$it['locks'] * (int)ceil($q);
+                } elseif (!empty($it['part_len'])) {
+                    $this->hwParts[] = $it; // деталь без цапф — только рисунок
+                }
                 $used++;
             }
             if ($used) {
-                $this->lockPlan = $plan;
-                $this->count['lock_point'] += array_sum($plan);
+                $this->lockPlan = $plan ?: null;
+                $this->count['lock_point'] += $cams;
                 return;
             }
             $this->warnings[] = "Створка $n: в составе фурнитуры {$hw['name']} нет деталей для «{$label}» размером " . round($w) . '×' . round($h) . ' — посчитано по цене комплекта';
@@ -1135,7 +1157,113 @@ final class Engine
      * Поворотно-откидная: прижимы по стороне ручки ≈ каждые 650 мм, по низу и верху у угла ручки (+ ножницы при ширине > 900).
      * Поворотная — только сторона ручки и углы. Откидная — по верху у углов. Дверь — многозапорный замок 3–5 точек.
      */
+    /** Детали фурнитуры створки с геометрией (длина, цапфы) — для чертежа; заполняет hardware(), забирает sashFittings(). */
+    private array $hwParts = [];
+
+    /** Фурнитура на чертеже: базовая схема + детали состава с точными цапфами. */
     private function sashFittings(string $type, array $s): array
+    {
+        $parts = $this->hwParts;
+        $this->hwParts = [];
+        $hadPlan = !empty($this->lockPlan);
+        $base = $this->sashFittingsBase($type, $s);
+        if (!$parts || self::kind($type) === 'door') return $base;
+        [$locks, $segs] = $this->placeParts($type, $s, $parts);
+        // Цапфы деталей без геометрии (равномерно по стороне) остаются, эвристика без состава — заменяется
+        $all = $hadPlan ? array_merge($base['locks'], $locks) : $locks;
+        return ['locks' => $all, 'parts' => $segs] + $base;
+    }
+
+    /**
+     * Детали состава на створке: отрезки деталей (привод, ножницы, углы…) и цапфы на них.
+     * Стороны — от углов: ручки (снизу вверх), петель (снизу вверх), верх (от петель к ручке), низ (от ручки к петлям);
+     * углы — со стороны ручки / петель, плечо v — по вертикали, h — по горизонтали. У фрамуги ручка сверху.
+     * → [[x, y] цапф, [[x1, y1, x2, y2, артикул] отрезков]]
+     */
+    private function placeParts(string $type, array $s, array $parts): array
+    {
+        $kind = self::kind($type);
+        $in = 14.0;
+        $L = $s['x'] + $in; $R = $s['x'] + $s['w'] - $in; $T = $s['y'] + $in; $B = $s['y'] + $s['h'] - $in;
+        $hingeLeft = str_ends_with($type, '_l');
+        $hx = $hingeLeft ? $R : $L;
+        $px = $hingeLeft ? $L : $R;
+        $dir = $px > $hx ? 1 : -1;                 // от ручки к петлям по горизонтали
+        $hy = $s['y'] + $s['h'] / 2;               // ручка по центру высоты
+        $cx = $s['x'] + $s['w'] / 2;
+        $tilt = $kind === 'tilt';
+        $W = $R - $L; $H = $B - $T;
+        // Прямые стороны: [x0, y0, dx, dy, длина стороны]
+        $edge = $tilt ? [
+            'top' => [$L, $T, 1, 0, $W], 'handle' => [$L, $T, 1, 0, $W], 'bottom' => [$L, $B, 1, 0, $W], 'hinge' => [$L, $B, 0, -1, $H],
+        ] : [
+            'handle' => [$hx, $B, 0, -1, $H], 'hinge' => [$px, $B, 0, -1, $H], 'top' => [$px, $T, -$dir, 0, $W], 'bottom' => [$hx, $B, $dir, 0, $W],
+        ];
+        // Углы: [[x, y, vx, vy, hx, hy], …] — у фрамуги углы одной кромки парные (левый и правый)
+        $corner = $tilt ? [
+            'corner_th' => [[$L, $T, 0, 1, 1, 0], [$R, $T, 0, 1, -1, 0]], 'corner_tp' => [[$R, $T, 0, 1, -1, 0], [$L, $T, 0, 1, 1, 0]],
+            'corner_bh' => [[$L, $B, 0, -1, 1, 0], [$R, $B, 0, -1, -1, 0]], 'corner_bp' => [[$R, $B, 0, -1, -1, 0], [$L, $B, 0, -1, 1, 0]],
+        ] : [
+            'corner_th' => [[$hx, $T, 0, 1, $dir, 0]], 'corner_bh' => [[$hx, $B, 0, -1, $dir, 0]],
+            'corner_tp' => [[$px, $T, 0, 1, -$dir, 0]], 'corner_bp' => [[$px, $B, 0, -1, -$dir, 0]],
+        ];
+        $span = fn(float $a, float $b, int $n) => $n <= 1 ? [($a + $b) / 2] : array_map(fn($i) => $a + ($b - $a) * $i / ($n - 1), range(0, $n - 1));
+        $locks = [];
+        $segs = [];
+        foreach ($parts as $it) {
+            $side = (string)$it['lock_side'];
+            $n = (int)$it['locks'];
+            $len = (float)($it['part_len'] ?? 0);
+            $len2 = (float)($it['part_len2'] ?? 0);
+            $pos = array_values(array_filter(array_map('trim', explode(',', (string)($it['cam_pos'] ?? ''))), fn($v) => $v !== ''));
+            $sku = (string)$it['sku'];
+            if (isset($corner[$side])) {
+                $copies = $corner[$side];
+                $k = $tilt ? min(count($copies), max(1, (int)ceil((float)$it['qty']))) : 1;
+                if (!$pos && $n > 0) $pos = array_fill(0, $n, 'v:100');
+                for ($c = 0; $c < $k; $c++) {
+                    [$x0, $y0, $vx, $vy, $ux, $uy] = $copies[$c];
+                    $lv = min($len ?: 155, $H / 2);
+                    $lh = min($len2 ?: 130, $W);
+                    $segs[] = [$x0, $y0, $x0 + $vx * $lv, $y0 + $vy * $lv, $sku];
+                    $segs[] = [$x0, $y0, $x0 + $ux * $lh, $y0 + $uy * $lh, $sku];
+                    foreach ($pos as $p) {
+                        $leg = str_starts_with($p, 'v:') ? 'v' : 'h';
+                        $d = (float)preg_replace('/^[vh]:/', '', $p);
+                        $locks[] = $leg === 'v' ? [$x0 + $vx * min($d, $lv), $y0 + $vy * min($d, $lv)] : [$x0 + $ux * min($d, $lh), $y0 + $uy * min($d, $lh)];
+                    }
+                }
+                continue;
+            }
+            if (!isset($edge[$side])) continue;
+            [$x0, $y0, $dx, $dy, $sideLen] = $edge[$side];
+            $centered = $it['part_from'] === null || $it['part_from'] === '';
+            // Привод по центру ручки — между угловыми переключателями (~140 мм с каждого угла). Длина L в каталоге —
+            // под наибольший размер диапазона; на створке меньше привод «садится» короче, цапфы — пропорционально.
+            $avail = $centered ? max(100, $sideLen - 280) : $sideLen;
+            $k = $len > $avail ? $avail / $len : 1.0;
+            $len = $len > 0 ? min($len, $avail) : $sideLen;
+            if ($centered && !$tilt && $side === 'handle') $from = ($B - $hy) - $len / 2;
+            elseif ($centered && $tilt && in_array($side, ['top', 'handle'], true)) $from = ($cx - $L) - $len / 2;
+            else $from = (float)($it['part_from'] ?? 0);
+            $from = max(0, min($from, $sideLen - $len));
+            if (!empty($it['part_len'])) $segs[] = [$x0 + $dx * $from, $y0 + $dy * $from, $x0 + $dx * ($from + $len), $y0 + $dy * ($from + $len), $sku];
+            if ($n <= 0) continue;
+            $ps = $pos ? array_map(fn($p) => (float)$p * $k, $pos) : $span(60, max(60, $len - 60), $n);
+            if (!$pos && $centered) {
+                // Цапфы привода — в стороне от ручки
+                $mid = $len / 2;
+                $ps = array_map(fn($p) => abs($p - $mid) < 90 ? $p + ($p <= $mid ? -110 : 110) : $p, $ps);
+            }
+            foreach ($ps as $p) {
+                $p = max(0, min($p, $len));
+                $locks[] = [$x0 + $dx * ($from + $p), $y0 + $dy * ($from + $p)];
+            }
+        }
+        return [$locks, $segs];
+    }
+
+    private function sashFittingsBase(string $type, array $s): array
     {
         $kind = self::kind($type);
         $in = 14.0; // точки — на кромке створки

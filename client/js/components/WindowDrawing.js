@@ -321,6 +321,12 @@ export default {
           </template>
           <g v-if="c.sash && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
           <template v-if="c.sash && c.sash.locks && showLocks && !outside && !compact && !bare && !openK(c)">
+            <!-- Детали фурнитуры по фальцу створки: привод, ножницы, углы, промежуточное запирание (по составу фурнитуры) -->
+            <g v-for="(p, i) in c.sash.parts || []" :key="'pt' + i" class="hw-part">
+              <line :x1="p[0]" :y1="p[1]" :x2="p[2]" :y2="p[3]"/>
+              <title>{{ p[4] }}</title>
+            </g>
+            <text v-for="(p, i) in partLabels(c)" :key="'ptl' + i" :x="p.x" :y="p.y" :transform="p.rot ? 'rotate(-90 ' + p.x + ' ' + p.y + ')' : ''" class="hw-part-label">{{ p.t }}</text>
             <circle v-for="(p, i) in c.sash.locks" :key="'l' + i" :cx="p[0]" :cy="p[1]" r="15" class="lock-point" :class="{ 'lock-point--burglar': (c.hw_codes || []).includes('burglar') }">
               <title>Точка прижима (запорная цапфа)</title>
             </circle>
@@ -482,6 +488,24 @@ export default {
       triplex: 'g-triplex', single: 'g-single', frost: 'g-frost', pattern: 'g-pattern', panel: 'panel' };
     /** Сэндвич-панель — в цвет профиля своей стороны (или белая), стекло — по виду. */
     const panelColor = () => (outside.value ? g.value.panel_out : g.value.panel_in) || null;
+    /** Подписи деталей фурнитуры (артикул) — по одной на деталь, у длинных отрезков, внутрь створки. */
+    function partLabels(c) {
+      const out = [], seen = new Set();
+      const sx = c.sash.x + c.sash.w / 2, sy = c.sash.y + c.sash.h / 2;
+      for (const p of c.sash.parts || []) {
+        const len = Math.hypot(p[2] - p[0], p[3] - p[1]);
+        if (len < 180 || seen.has(p[4])) continue;
+        seen.add(p[4]);
+        const vert = Math.abs(p[2] - p[0]) < Math.abs(p[3] - p[1]);
+        // у вертикальных деталей — ближе к низу (по центру стороны ручки — ручка)
+        const t = vert ? 0.22 : 0.5;
+        const mx = p[0] + (p[2] - p[0]) * t, my = p[1] + (p[3] - p[1]) * t;
+        // смещение внутрь створки, чтобы подпись не легла на цапфы
+        const x = vert ? mx + (mx < sx ? 42 : -30) : mx, y = vert ? my : my + (my < sy ? 48 : -30);
+        out.push({ x, y, t: p[4], rot: vert });
+      }
+      return out;
+    }
     const glassFill = (gl) => (glassLook(gl) === 'panel' && panelColor() ? panelColor() : `url(#${uid}${LOOK_FILL[glassLook(gl)]})`);
 
     // ---------- Открывание створок (анимация) ----------
@@ -822,6 +846,6 @@ export default {
     return { uid, g, outside, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
-      frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf };
+      frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };
   },
 };

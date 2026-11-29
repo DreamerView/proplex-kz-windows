@@ -28,6 +28,11 @@ const GLASS_GROUPS = ['Стандартные', 'Энергосберегающ�
 /** Внутри группы: по виду стекла, затем по толщине. */
 const glassSort = (a, b) => String(a.subgroup || '').localeCompare(String(b.subgroup || ''), 'ru') || a.thickness - b.thickness || a.chambers - b.chambers;
 const SYSTEM_BRANDS = ['ПРОПЛЕКС', 'Funke', 'REHAU', 'VEKA', 'Exprof', 'ARtec'];
+/** Где стоит деталь фурнитуры: стороны створки и углы (от стороны ручки / петель). */
+const HW_SIDES = [
+  { v: 'handle', t: 'сторона ручки' }, { v: 'hinge', t: 'сторона петель' }, { v: 'top', t: 'верх' }, { v: 'bottom', t: 'низ' },
+  { v: 'corner_th', t: 'угол верх · ручка' }, { v: 'corner_bh', t: 'угол низ · ручка' }, { v: 'corner_tp', t: 'угол верх · петли' }, { v: 'corner_bp', t: 'угол низ · петли' },
+];
 const REINF_ROLES = [{ v: 'reinf_frame', t: 'Рама' }, { v: 'reinf_sash', t: 'Створка' }, { v: 'reinf_mullion', t: 'Импост' }];
 
 export default {
@@ -595,9 +600,17 @@ export default {
       { f: 'h_to', label: 'до', type: 'int', w: 65, placeholder: '—' },
       { f: 'screws', label: 'Саморезов', type: 'int', w: 70, hint: 'На одну деталь — идут в комплектацию' },
       { f: 'locks', label: 'Цапф', type: 'int', w: 55, hint: 'Запорных цапф (точек прижима) на одну деталь' },
-      { f: 'lock_side', label: 'Где цапфы', type: 'select', w: 130,
-        options: [{ v: 'handle', t: 'сторона ручки' }, { v: 'hinge', t: 'сторона петель' }, { v: 'top', t: 'верх' }, { v: 'bottom', t: 'низ' }] },
+      { f: 'lock_side', label: 'Где стоит', type: 'select', w: 130, hint: 'Сторона створки (или угол), на которой стоит деталь и её цапфы',
+        options: HW_SIDES },
+      { f: 'part_len', label: 'Длина L', type: 'int', w: 60, placeholder: '—', hint: 'Длина детали, мм (у угла — плечо по вертикали). Пусто — деталь не рисуется, цапфы равномерно по стороне' },
+      { f: 'cam_pos', label: 'Цапфы, мм', type: 'text', w: 100, placeholder: 'равномерно', hint: 'Где на детали цапфы — мм от начала детали через запятую. У угла: v:100 — на вертикальном плече, h:60 — на горизонтальном. Пусто — равномерно' },
+      { f: 'per', label: 'Считать', type: 'select', w: 95, options: [{ v: 'item', t: 'шт' }, { v: 'lock', t: 'на цапфу' }],
+        hint: '«на цапфу» — количество × число цапф комплекта (ответные планки)' },
       { f: 'active', label: 'Вкл', type: 'bool' },
+      { f: 'part_len2', label: 'Плечо 2', type: 'int', w: 60, placeholder: '—', more: true, hint: 'Угловой переключатель: плечо по горизонтали, мм' },
+      { f: 'part_from', label: 'Отступ', type: 'int', w: 60, placeholder: 'авто', more: true, hint: 'Отступ начала детали от угла стороны, мм. Пусто у привода — по центру ручки' },
+      { f: 'strike_own', label: 'Своя планка', type: 'bool', more: true, hint: 'У цапф детали своя ответная планка — не считать в «на цапфу»' },
+      { f: 'note', label: 'Примечание', type: 'text', w: 160, more: true },
     ];
     // Состав фурнитуры
     const windowHw = computed(() => lookups.hardware.filter((h) => h.kind !== 'door'));
@@ -641,6 +654,7 @@ export default {
       { f: 'price_turn', label: 'Поворотная', type: 'num' }, { f: 'price_tilt_turn', label: 'Пов.-откидная', type: 'num' }, { f: 'price_tilt', label: 'Откидная', type: 'num' },
       { f: 'price_handle', label: 'Ручка', type: 'num' }, { f: 'price_mid_lock', label: 'Доп. прижим', type: 'num' },
       { f: 'mid_lock_from', label: 'Прижим от, мм', type: 'int' }, { f: 'mid_lock_step', label: 'Шаг, мм', type: 'int' }, { f: 'max_sash_kg', label: 'Макс. кг', type: 'int' },
+      { f: 'falz_deduct', label: 'Вычет до фальца, мм', type: 'int', hint: 'Размер по фальцу для подбора деталей = размер створки − это значение. 0 — по размеру створки' },
       { f: 'price_lock', label: 'Дверь: замок', type: 'num' }, { f: 'price_cylinder', label: 'Цилиндр', type: 'num' },
       { f: 'price_hinge', label: 'Петля', type: 'num' }, { f: 'price_closer', label: 'Доводчик', type: 'num' },
       { f: 'hinge_4_from', label: '4 петли от, мм', type: 'int' }, { f: 'active', label: 'Вкл', type: 'bool' },

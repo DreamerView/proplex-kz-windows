@@ -125,10 +125,18 @@ final class Engine
         $this->count['area_m2'] = $W * $H / 1e6;
         $root = $c['root'] ?? ['sash' => 'fixed'];
         $this->productH = $H;
-        // Составное изделие (блоки со своими рамами и соединителями) или одна рама
-        $this->unit($root, 0, 0, $W, $H, '', $defaultGlass);
-        // Площадь — по рамам блоков (у составного изделия блоки могут быть разной высоты)
-        $this->count['area_m2'] = array_sum(array_map(fn($f) => $f['w'] * $f['h'], $this->geo['frames'])) / 1e6;
+        // Нестандартная форма (трапеция, треугольник, арка) — глухое окно одной рамой; иначе — составное изделие или одна рама
+        $shape = (string)($c['shape']['type'] ?? 'rect');
+        if ($shape !== 'rect') {
+            if (!empty($root['split']) || !empty($root['join']) || ($root['sash'] ?? 'fixed') !== 'fixed') {
+                throw new HttpException('Фигурное окно (трапеция, треугольник, арка) — пока только глухое, без деления и створок. Сделайте створки отдельным блоком рядом или уберите деление', 422);
+            }
+            $this->shaped((array)$c['shape'], $W, $H, (int)($root['glass_id'] ?? 0) ?: $defaultGlass);
+        } else {
+            $this->unit($root, 0, 0, $W, $H, '', $defaultGlass);
+        }
+        // Площадь — по рамам блоков (у составного изделия блоки могут быть разной высоты; у фигурного — по контуру)
+        $this->count['area_m2'] = array_sum(array_map(fn($f) => $f['area'] ?? $f['w'] * $f['h'], $this->geo['frames'])) / 1e6;
         $this->resolveCrosses();
 
         $this->extras($extras, $W, $H);
@@ -497,6 +505,252 @@ final class Engine
         return $mesh['name'] ?? '';
     }
 
+    /**
+     * Контур фигурного изделия: стороны (line / arc) по часовой стрелке от левого нижнего угла.
+     * trapezoid: hl, hr — высота слева и справа; triangle: apex — положение вершины 0…1 по ширине; arch: rise — подъём арки.
+     * → [edges, polygonForArea, archInfo]
+     */
+    private function shapeEdges(array $sh, float $W, float $H): array
+    {
+        $type = (string)($sh['type'] ?? 'rect');
+        if ($type === 'trapezoid') {
+            $hl = max(150, min($H, (float)($sh['hl'] ?? $H)));
+            $hr = max(150, min($H, (float)($sh['hr'] ?? $H * 0.6)));
+            $pts = [[0, $H], [0, $H - $hl], [$W, $H - $hr], [$W, $H]];
+            return [array_map(fn($i) => ['type' => 'line', 'a' => $pts[$i], 'b' => $pts[($i + 1) % 4]], range(0, 3)), null];
+        }
+        if ($type === 'triangle') {
+            $ax = max(0, min(1, (float)($sh['apex'] ?? 0.5))) * $W;
+            $pts = [[0, $H], [$ax, 0], [$W, $H]];
+            return [array_map(fn($i) => ['type' => 'line', 'a' => $pts[$i], 'b' => $pts[($i + 1) % 3]], range(0, 2)), null];
+        }
+        // Арка: прямые стенки, дуга сверху с подъёмом rise (не больше половины ширины)
+        $rise = max(50, min($W / 2, $H - 150, (float)($sh['rise'] ?? $W / 4)));
+        $R = ($W * $W / 4 + $rise * $rise) / (2 * $rise);
+        $arc = ['cx' => $W / 2, 'cy' => $R, 'r' => $R, 'rise' => $rise];
+        return [[
+            ['type' => 'line', 'a' => [0, $H], 'b' => [0, $rise]],
+            ['type' => 'arc', 'a' => [0, $rise], 'b' => [$W, $rise]] + $arc,
+            ['type' => 'line', 'a' => [$W, $rise], 'b' => [$W, $H]],
+            ['type' => 'line', 'a' => [$W, $H], 'b' => [0, $H]],
+        ], $arc];
+    }
+
+    /** Длина стороны (у дуги — по дуге). */
+    private static function edgeLen(array $e): float
+    {
+        if ($e['type'] === 'arc') {
+            $chord = hypot($e['b'][0] - $e['a'][0], $e['b'][1] - $e['a'][1]);
+            return 2 * $e['r'] * asin(min(1, $chord / (2 * $e['r'])));
+        }
+        return hypot($e['b'][0] - $e['a'][0], $e['b'][1] - $e['a'][1]);
+    }
+
+    /** Направление стороны в её начале / конце (у дуги — касательная), единичный вектор. */
+    private static function edgeDir(array $e, bool $atStart): array
+    {
+        if ($e['type'] === 'arc') {
+            $p = $atStart ? $e['a'] : $e['b'];
+            // Касательная к окружности, обход по часовой (в экранных координатах y вниз): (−dy, dx) от радиуса
+            $rx = $p[0] - $e['cx'];
+            $ry = $p[1] - $e['cy'];
+            $l = hypot($rx, $ry) ?: 1;
+            return [-$ry / $l, $rx / $l];
+        }
+        $dx = $e['b'][0] - $e['a'][0];
+        $dy = $e['b'][1] - $e['a'][1];
+        $l = hypot($dx, $dy) ?: 1;
+        return [$dx / $l, $dy / $l];
+    }
+
+    /** Внутренний угол в вершине между стороной prev (приходит) и next (уходит), градусы. */
+    private static function cornerAngle(array $prev, array $next): float
+    {
+        $in = self::edgeDir($prev, false);
+        $out = self::edgeDir($next, true);
+        // угол между обратным входящим и исходящим
+        $dot = -$in[0] * $out[0] - $in[1] * $out[1];
+        return rad2deg(acos(max(-1, min(1, $dot))));
+    }
+
+    /** Контур, сдвинутый внутрь на d (прямые — параллельно, дуга — меньшим радиусом). Только выпуклые контуры. */
+    private function offsetEdges(array $edges, float $d): array
+    {
+        $n = count($edges);
+        // Прямые смещаем по внутренней нормали (обход по часовой в экранных координатах: нормаль внутрь = (−dy, dx))
+        $lines = [];
+        foreach ($edges as $i => $e) {
+            if ($e['type'] === 'arc') { $lines[$i] = null; continue; }
+            [$dx, $dy] = self::edgeDir($e, true);
+            $nx = -$dy; $ny = $dx;
+            $lines[$i] = [[$e['a'][0] + $nx * $d, $e['a'][1] + $ny * $d], [$dx, $dy]];
+        }
+        $meet = function (int $i, int $j) use ($edges, $lines, $d) {
+            // точка пересечения смещённых сторон i (конец) и j (начало)
+            foreach ([[$i, $j], [$j, $i]] as [$p, $q]) {
+                if ($lines[$p] === null) {
+                    // дуга p и прямая q: пересечение окружности радиуса r−d с прямой q
+                    $arc = $edges[$p];
+                    [$o, $v] = $lines[$q];
+                    $r = $arc['r'] - $d;
+                    $fx = $o[0] - $arc['cx']; $fy = $o[1] - $arc['cy'];
+                    $b = 2 * ($fx * $v[0] + $fy * $v[1]);
+                    $cc = $fx * $fx + $fy * $fy - $r * $r;
+                    $disc = max(0, $b * $b - 4 * $cc);
+                    $ts = [(-$b - sqrt($disc)) / 2, (-$b + sqrt($disc)) / 2];
+                    // ближняя к вершине исходного контура
+                    $vx = $p === $i ? $edges[$i]['b'] : $edges[$j]['a'];
+                    $best = null;
+                    foreach ($ts as $t) {
+                        $pt = [$o[0] + $v[0] * $t, $o[1] + $v[1] * $t];
+                        if ($best === null || hypot($pt[0] - $vx[0], $pt[1] - $vx[1]) < hypot($best[0] - $vx[0], $best[1] - $vx[1])) $best = $pt;
+                    }
+                    return $best;
+                }
+            }
+            [$p1, $d1] = $lines[$i];
+            [$p2, $d2] = $lines[$j];
+            $den = $d1[0] * $d2[1] - $d1[1] * $d2[0];
+            if (abs($den) < 1e-9) return $p2;
+            $t = (($p2[0] - $p1[0]) * $d2[1] - ($p2[1] - $p1[1]) * $d2[0]) / $den;
+            return [$p1[0] + $d1[0] * $t, $p1[1] + $d1[1] * $t];
+        };
+        $pts = [];
+        for ($i = 0; $i < $n; $i++) $pts[$i] = $meet(($i - 1 + $n) % $n, $i); // начало стороны i
+        $out = [];
+        for ($i = 0; $i < $n; $i++) {
+            $e = ['type' => $edges[$i]['type'], 'a' => $pts[$i], 'b' => $pts[($i + 1) % $n]];
+            if ($e['type'] === 'arc') $e += ['cx' => $edges[$i]['cx'], 'cy' => $edges[$i]['cy'], 'r' => $edges[$i]['r'] - $d];
+            $out[] = $e;
+        }
+        return $out;
+    }
+
+    /** SVG-путь контура. */
+    private static function edgesPath(array $edges): string
+    {
+        $f = fn($v) => round($v, 1);
+        $d = 'M' . $f($edges[0]['a'][0]) . ' ' . $f($edges[0]['a'][1]);
+        foreach ($edges as $e) {
+            $d .= $e['type'] === 'arc'
+                ? ' A' . $f($e['r']) . ' ' . $f($e['r']) . ' 0 0 1 ' . $f($e['b'][0]) . ' ' . $f($e['b'][1])
+                : ' L' . $f($e['b'][0]) . ' ' . $f($e['b'][1]);
+        }
+        return $d . ' Z';
+    }
+
+    /** Площадь контура, мм²: многоугольник + сегменты дуг. */
+    private static function edgesArea(array $edges): float
+    {
+        $s = 0.0;
+        foreach ($edges as $e) $s += $e['a'][0] * $e['b'][1] - $e['b'][0] * $e['a'][1];
+        $area = abs($s) / 2;
+        foreach ($edges as $e) {
+            if ($e['type'] !== 'arc') continue;
+            $chord = hypot($e['b'][0] - $e['a'][0], $e['b'][1] - $e['a'][1]);
+            $th = 2 * asin(min(1, $chord / (2 * $e['r'])));
+            $area += $e['r'] * $e['r'] / 2 * ($th - sin($th));
+        }
+        return $area;
+    }
+
+    /** Габарит контура [x, y, w, h]. */
+    private static function edgesBox(array $edges): array
+    {
+        $xs = $ys = [];
+        foreach ($edges as $e) {
+            $xs[] = $e['a'][0]; $ys[] = $e['a'][1];
+            if ($e['type'] === 'arc') $ys[] = $e['cy'] - $e['r']; // верх дуги
+        }
+        return [min($xs), min($ys), max($xs) - min($xs), max($ys) - min($ys)];
+    }
+
+    /**
+     * Фигурное глухое окно: рама по контуру (брусья по сторонам, углы реза — половина угла в вершине, дуга — по длине дуги),
+     * армирование, штапик и уплотнитель по внутреннему контуру, стеклопакет — фигурный: в цену — по габариту, площадь — по контуру.
+     * Арка: гибка рамы и штапика — отдельной работой (цена за м — «Параметры расчёта»).
+     */
+    private function shaped(array $sh, int $W, int $H, int $glassId): void
+    {
+        $s = $this->sys;
+        [$edges, $arc] = $this->shapeEdges($sh, $W, $H);
+        $type = (string)$sh['type'];
+        $n = count($edges);
+        $fh = (float)$s['frame_h'];
+        $weld = (float)$s['weld_allow'];
+        $names = ['trapezoid' => 'Трапеция', 'triangle' => 'Треугольник', 'arch' => 'Арка'];
+        [$keep, $keepCell] = [$this->ctx, $this->ctxCell];
+        [$this->ctx, $this->ctxCell] = ['frame', false];
+        $bendM = 0.0;
+        $frameM = 0.0;
+        foreach ($edges as $i => $e) {
+            $len = self::edgeLen($e);
+            $a1 = self::cornerAngle($edges[($i - 1 + $n) % $n], $e) / 2;
+            $a2 = self::cornerAngle($e, $edges[($i + 1) % $n]) / 2;
+            $ang = abs($a1 - 45) < 0.5 && abs($a2 - 45) < 0.5 ? 45 : (string)round($a1, 1) . '/' . round($a2, 1);
+            if ($a1 < 15 || $a2 < 15) $this->warn("Острый угол рамы (" . round($a1 * 2) . "°) — проверьте возможность сварки");
+            $label = 'Рама ' . ($e['type'] === 'arc' ? 'арка' : 'сторона ' . ($i + 1));
+            $this->profile('frame', $len + 2 * $weld, $label, true, $ang, 'frame');
+            $this->reinf('reinf_frame', $len);
+            $frameM += $len / 1000;
+            if ($e['type'] === 'arc') $bendM += $len / 1000;
+        }
+        $this->count['frame_m'] += $frameM;
+        $this->count['joint_corner_frame'] += $n;
+        $this->count['fixed']++;
+        [$this->ctx, $this->ctxCell] = ['', true];
+        // Световой проём (внутренний контур рамы) и стеклопакет (заход в фальц)
+        $light = $this->offsetEdges($edges, $fh);
+        $bite = (float)$s['glass_bite'] - (float)$s['glass_gap'];
+        $glassE = $this->offsetEdges($edges, $fh - $bite);
+        $glass = $this->glassById[$glassId] ?? $this->catalog->glass($glassId) ?? throw new HttpException('Заполнение не найдено', 422);
+        if ($glass['thickness'] < $s['glass_min'] || $glass['thickness'] > $s['glass_max']) {
+            $this->warn("Заполнение {$glass['formula']} ({$glass['thickness']} мм) не входит в диапазон системы {$s['glass_min']}–{$s['glass_max']} мм");
+        }
+        [$gx, $gy, $gw, $gh] = self::edgesBox($glassE);
+        $area = self::edgesArea($glassE) / 1e6;
+        $this->glassLimits($glass, $gw, $gh, $area);
+        $billed = max($gw * $gh / 1e6, (float)$glass['min_area']); // фигурный стеклопакет — по габариту
+        $this->count['glass']++;
+        $this->fillArea += $area;
+        $own = (float)($this->c['glass_price_m2'] ?? 0);
+        $price = $glass['kind'] !== 'panel' && $own > 0 ? $own : (float)$glass['price_m2'];
+        $this->line('glass_' . $glass['id'] . '_shape', $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
+            $glass['name'] . ' — фигурный (' . mb_strtolower($names[$type] ?? $type) . '), по габариту ' . round($gw) . '×' . round($gh), 'м²', $price, $billed, $area, 30);
+        // Штапик и уплотнитель — по внутреннему контуру
+        $bead = $this->pick('bead', (int)$glass['thickness']);
+        $perim = 0.0;
+        foreach ($light as $i => $e) {
+            $len = self::edgeLen($e);
+            $perim += $len;
+            $this->profileArticle($bead, $len, 'Штапик ' . ($e['type'] === 'arc' ? 'арка' : 'сторона ' . ($i + 1)), false, 45, null, ($this->set['lam_bead'] ?? '1') !== '0' ? 'in' : null);
+            $this->beadM += $len / 1000;
+            if ($e['type'] === 'arc') $bendM += $len / 1000;
+        }
+        $this->add($this->pick('seal_glass'), 2 * $perim / 1000);
+        if ($bendM > 0) {
+            $this->line('lab_arch', 'Работа: сборка', '', 'Гибка арки (рама и штапик)', 'м', (float)($this->set['arch_bend_m'] ?? 0), $bendM, $bendM, 61);
+        }
+        if (in_array($type, ['trapezoid', 'triangle'], true) && (float)($this->set['shape_labor'] ?? 0) > 0) {
+            $this->line('lab_shape', 'Работа: сборка', '', 'Сборка фигурного окна', 'шт', (float)$this->set['shape_labor'], 1, 1, 61);
+        }
+        $this->fillsInfo[] = [self::edgesArea($light) / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
+        [$lx, $ly, $lw, $lh] = self::edgesBox($light);
+        $this->geo['frames'][] = ['x' => 0, 'y' => 0, 'w' => $W, 'h' => $H, 'threshold' => false, 'path' => '', 'frame_h' => $fh,
+            'system_id' => (int)$s['id'], 'depth' => (int)$s['depth_mm'], 'area' => self::edgesArea($edges)];
+        $rect = ['x' => $lx, 'y' => $ly, 'w' => $lw, 'h' => $lh];
+        $this->geo['cells'][] = ['path' => '', 'x' => 0, 'y' => 0, 'w' => $W, 'h' => $H, 'light' => $rect, 'glazing' => $rect, 'type' => 'fixed', 'sash' => null,
+            'sash_h' => (float)$s['sash_h'], 'mullion_h' => (float)$s['mullion_h'],
+            'parts' => [['rect' => $rect, 'kg' => (float)$glass['weight_m2'] * $area,
+                'glass' => ['id' => (int)$glass['id'], 'w' => round($gw), 'h' => round($gh), 'formula' => $glass['formula'], 'name' => $glass['name'] . ' (фигурный)',
+                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3), 'opts' => [], 'shape' => $type]]],
+            'glass' => ['id' => (int)$glass['id'], 'formula' => $glass['formula'], 'thickness' => (int)$glass['thickness'], 'w' => round($gw), 'h' => round($gh)]];
+        $this->geo['shape'] = ['type' => $type, 'outer' => self::edgesPath($edges), 'inner' => self::edgesPath($light), 'glass' => self::edgesPath($glassE),
+            'arc' => $arc ? ['rise' => round($arc['rise']), 'r' => round($arc['r'])] : null,
+            'hl' => $type === 'trapezoid' ? round($H - $edges[1]['a'][1]) : null, 'hr' => $type === 'trapezoid' ? round($H - $edges[2]['a'][1]) : null];
+        [$this->ctx, $this->ctxCell] = [$keep, $keepCell];
+    }
+
     /** Блоки со своей системой профиля и желание порога (extras.threshold). */
     private array $unitSystems = [];
     private bool $wantThreshold = false;
@@ -849,6 +1103,7 @@ final class Engine
             $this->warn("Заполнение " . round($gw) . '×' . round($gh) . " мм: соотношение сторон больше $ratio");
         }
         $area = $gw * $gh / 1e6;
+        $this->glassLimits($glass, $gw, $gh, $area);
         $billed = max($area, (float)$glass['min_area']);
         $this->fillArea += $area;
         $own = (float)($this->c['glass_price_m2'] ?? 0);
@@ -875,6 +1130,19 @@ final class Engine
                 'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                 'opts' => $this->glassOptions($glass, $area)],
         ];
+    }
+
+    /** Крупные стеклопакеты: сторона, площадь и масса — не больше пределов («Параметры расчёта»), иначе — предупреждение. */
+    private function glassLimits(array $glass, float $gw, float $gh, float $area): void
+    {
+        $side = (float)($this->set['glass_max_side'] ?? 0);
+        $maxA = (float)($this->set['glass_max_area'] ?? 0);
+        $maxKg = (float)($this->set['glass_max_kg'] ?? 0);
+        $kg = (float)$glass['weight_m2'] * $area;
+        $size = round($gw) . '×' . round($gh);
+        if ($side > 0 && max($gw, $gh) > $side) $this->warn("Стеклопакет $size мм: сторона больше " . (int)$side . " мм — уточните у стекольщика, разделите импостом");
+        if ($maxA > 0 && $area > $maxA) $this->warn("Стеклопакет $size мм: площадь " . round($area, 2) . " м² больше $maxA м² — разделите импостом или возьмите стекло толще");
+        if ($maxKg > 0 && $kg > $maxKg) $this->warn("Стеклопакет $size мм: масса ≈" . round($kg) . " кг больше $maxKg кг — нужен монтаж вдвоём / подъёмник, проверьте фальц и подкладки");
     }
 
     /** Стороны текущего заполнения: к какому профилю прилегает (верх, низ, лево, право). */

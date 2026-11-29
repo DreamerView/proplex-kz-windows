@@ -1720,3 +1720,50 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
   .cxp-times { font-size: 7.5pt; font-weight: 700; color: #000; }
   .cxp-mk { color: #333; }
 }
+
+/* ---------- Левая панель: строки «подпись — поле» одной высоты ---------- */
+.kv { display: grid; gap: 4px; }
+.kv__row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 6px; min-height: 28px; }
+.kv__row > span:first-child { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: #4a5563; font-weight: 600; line-height: 1.15; min-width: 0; }
+.kv__row select, .kv__row input:not([type=checkbox]) { height: 28px; padding: 2px 6px; font-size: 12.5px; min-width: 0; }
+.kv__row--check .kv__check { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.kv__dot { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgb(0 0 0 / .25); font-style: normal; }
+.kv .acc-auto { margin-left: auto; font-style: normal; }
+.kv-note { margin: 0 0 6px; font-size: 11px; color: var(--c-muted); line-height: 1.3; }
+.kv-note .acc-auto { font-style: normal; }
+
+/* ---------- Фурнитура изделия под чертежом ---------- */
+.hwl { margin-top: 8px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface); }
+.hwl > summary { display: flex; align-items: baseline; gap: 8px; padding: 7px 10px; cursor: pointer; font-weight: 600; font-size: 13px; list-style: none; }
+.hwl > summary::-webkit-details-marker { display: none; }
+.hwl > summary small { color: var(--c-muted); font-weight: 400; font-size: 11.5px; }
+.hwl[open] > summary { border-bottom: 1px solid var(--c-border); }
+.hwl__table { width: calc(100% - 16px); margin: 6px 8px 8px; border-collapse: collapse; font-size: 12px; }
+.hwl__table th { font-size: 10.5px; font-weight: 600; color: var(--c-muted); text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--c-border); }
+.hwl__table th.r, .hwl__table td.r { text-align: right; }
+.hwl__table td { padding: 2px 6px; border-bottom: 1px solid #eef1f5; }
+.hwl__table tbody tr:hover td { background: #f6f9fe; }
+.hwl__mount { padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; }
+.hwl__sub { margin: 2px 14px 0; font-size: 11px; font-weight: 700; color: #3c4858; text-transform: uppercase; letter-spacing: .03em; }
+.hwl > p { margin: 0 14px 8px; }
+
+/* ---------- Форма изделия ---------- */
+.shape-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 0 2px; font-size: 12px; color: var(--c-muted); }
+.shape-row__lbl { font-size: 11px; font-weight: 600; color: #4a5563; }
+.shape-pick { display: inline-flex; border: 1px solid var(--c-border); border-radius: 7px; overflow: hidden; }
+.shape-pick button { display: grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-right: 1px solid var(--c-border); background: var(--c-surface); cursor: pointer; }
+.shape-pick button:last-child { border-right: 0; }
+.shape-pick button svg { width: 17px; height: 17px; }
+.shape-pick button svg path { fill: #eef2f6; stroke: #5b6675; stroke-width: 1.6; stroke-linejoin: round; }
+.shape-pick button.is-active { background: var(--c-primary-soft); }
+.shape-pick button.is-active svg path { fill: #d6e6ff; stroke: var(--c-primary); }
+.shape-row label { display: inline-flex; align-items: center; gap: 3px; }
+.shape-row input { width: 62px; height: 26px; padding: 2px 5px; font-size: 12.5px; font-weight: 600; text-align: right; }
+.drawing .shape-win__frame { stroke: #4a5361; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.drawing .shape-win__bead { fill: none; stroke: #8b96a3; stroke-width: 10; stroke-opacity: .55; }
+.drawing .shape-win__edge { fill: none; stroke: #2d3640; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.drawing .shape-win.is-selected .shape-win__edge { stroke: var(--c-primary); stroke-width: 3; }
+.drawing .shape-win.is-problem .shape-win__edge { stroke: #d92d20; stroke-width: 3; }
+.kv__row--check .kv__check { white-space: nowrap; }
+.kv__row--check .kv__check input { width: auto !important; height: auto; margin: 0; flex: none; }
+.kv__row { grid-template-columns: 104px minmax(0, 1fr); }

@@ -189,6 +189,14 @@ export default {
           <rect :x="a.x" :y="a.y" :width="a.w" :height="a.h" :fill="'url(#' + uid + (a.side === 'left' || a.side === 'right' ? 'mv' : 'mh') + ')'"/>
         </g>
 
+        <!-- Фигурное окно (трапеция, треугольник, арка): рама по контуру, штапик, стеклопакет -->
+        <g v-if="g.shape" class="shape-win" :class="{ 'is-selected': selected === '*', 'is-problem': !bare && !compact && problems.includes('frame') }" @click.stop="$emit('select', '*')">
+          <path v-if="!noGlass" :d="g.shape.glass" :fill="glassFill(g.cells[0].parts[0].glass)" class="glass"/>
+          <path :d="g.shape.outer + ' ' + g.shape.inner" fill-rule="evenodd" :fill="color" class="face shape-win__frame"/>
+          <path v-if="wood" :d="g.shape.outer + ' ' + g.shape.inner" fill-rule="evenodd" :fill="'url(#' + uid + 'woodh)'" class="face"/>
+          <path :d="g.shape.inner" class="shape-win__bead"/>
+          <path :d="g.shape.outer" class="shape-win__edge"/>
+        </g>
         <!-- Рамы (у составного изделия — по блоку): цельный контур, щелчок — выбрать изделие целиком -->
         <template v-for="(fr, fi) in layer === 'sash' ? [] : frames" :key="'fr' + fi">
           <rect v-if="!layer" :x="fr.outer.x" :y="fr.outer.y" :width="fr.outer.w" :height="fr.outer.h" class="hole"/>
@@ -517,11 +525,12 @@ export default {
     const frame = computed(() => bandSides({ x: 0, y: 0, w: g.value.width, h: g.value.height }, g.value.frame_h, !!g.value.threshold));
     // Рамы: у составного изделия — по блоку; у старых снимков — одна на весь габарит
     const frames = computed(() => {
+      if (g.value.shape) return []; // фигурное окно рисуется своим контуром
       const list = g.value.frames?.length ? g.value.frames : [{ x: 0, y: 0, w: g.value.width, h: g.value.height, threshold: !!g.value.threshold }];
       return list.map((f) => ({ ...bandSides({ x: f.x, y: f.y, w: f.w, h: f.h }, f.frame_h ?? g.value.frame_h, !!f.threshold), path: f.path, multi: list.length > 1 }));
     });
     /** Ячейки текущего слоя: рама — только глухие; створка — только выбранная. */
-    const layerCells = computed(() => (props.layer === 'frame' ? g.value.cells.filter((c) => !c.sash)
+    const layerCells = computed(() => (g.value.shape ? [] : props.layer === 'frame' ? g.value.cells.filter((c) => !c.sash)
       : props.layer === 'sash' ? g.value.cells.filter((c) => c.path === props.only) : g.value.cells));
     const thresholds = computed(() => (g.value.thresholds?.length ? g.value.thresholds : g.value.threshold ? [g.value.threshold] : []));
     const jkey = (j) => `j:${j.path}:${j.i}`;

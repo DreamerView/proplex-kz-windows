@@ -52,6 +52,20 @@ export default {
             <input type="number" min="400" max="7000" step="10" v-model.lazy.number="c.opening.h" title="Высота проёма, мм">
           </template>
         </div>
+        <!-- Форма изделия: прямоугольник или фигурное окно (глухое) -->
+        <div class="shape-row">
+          <span class="shape-row__lbl">Форма</span>
+          <div class="shape-pick">
+            <button v-for="sh in SHAPES" :key="sh.v" type="button" :class="{ 'is-active': (c.shape?.type || 'rect') === sh.v }" :title="sh.t" @click="setShape(sh.v)">
+              <svg viewBox="0 0 24 24"><path :d="sh.icon"/></svg></button>
+          </div>
+          <template v-if="c.shape?.type === 'trapezoid'">
+            <label title="Высота слева, мм">⟵ <input type="number" min="150" step="10" v-model.lazy.number="c.shape.hl"></label>
+            <label title="Высота справа, мм"><input type="number" min="150" step="10" v-model.lazy.number="c.shape.hr"> ⟶</label>
+          </template>
+          <label v-if="c.shape?.type === 'triangle'" title="Положение вершины по ширине, % (50 — по центру)">вершина <input type="number" min="0" max="100" step="5" :value="Math.round((c.shape.apex ?? 0.5) * 100)" @change="c.shape.apex = Math.max(0, Math.min(100, +$event.target.value)) / 100"> %</label>
+          <label v-if="c.shape?.type === 'arch'" title="Подъём арки, мм (не больше половины ширины)">подъём <input type="number" min="50" step="10" v-model.lazy.number="c.shape.rise"> мм</label>
+        </div>
         <p class="calc-note" v-if="c.size_mode === 'opening' && result?.geometry.opening">
           Изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − зазоры {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template>
         </p>
@@ -114,45 +128,39 @@ export default {
         </details>
 
         <details class="fold" :open="folds.extras" @toggle="folds.extras = $event.target.open">
-          <summary>Подоконник, отлив, монтаж <small>{{ extrasSummary }}</small></summary>
-          <div class="cf">
-            <label class="cf__row"><span>Подоконник</span>
+          <summary>Подоконник, отлив, сетки <small>{{ extrasSummary }}</small></summary>
+          <div class="kv">
+            <label class="kv__row"><span>Подоконник</span>
               <select v-model.number="c.extras.sill_depth"><option :value="0">нет</option><option v-for="d in [150,200,250,300,350,400,450,500,600]" :key="d" :value="d">{{ d }} мм</option></select></label>
-            <label class="cf__row"><span>Отлив</span>
+            <label class="kv__row"><span>Отлив</span>
               <select v-model.number="c.extras.drip_depth"><option :value="0">нет</option><option v-for="d in [100,150,200,250,300]" :key="d" :value="d">{{ d }} мм</option></select></label>
-          </div>
-          <label class="check check--sm"><input type="checkbox" v-model="c.extras.mosquito_all"> Москитные сетки на все окна</label>
-          <div class="cf" v-if="catalog.mosq_systems?.length">
-            <label class="cf__row cf__row--wide"><span>Москитная система</span>
-              <select :value="c.mosq_system_id || ''" @change="c.mosq_system_id = +$event.target.value || undefined">
-                <option value="">по умолчанию</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
-            <label class="cf__row cf__row--wide"><span>Полотно сетки</span>
-              <select :value="c.mosq_mesh_id || ''" @change="c.mosq_mesh_id = +$event.target.value || undefined">
-                <option value="">по умолчанию</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
+            <label class="kv__row kv__row--check"><span>Сетки</span>
+              <span class="kv__check"><input type="checkbox" v-model="c.extras.mosquito_all"> на все окна</span></label>
+            <template v-if="catalog.mosq_systems?.length">
+              <label class="kv__row"><span>Система сетки</span>
+                <select :value="c.mosq_system_id || ''" @change="c.mosq_system_id = +$event.target.value || undefined">
+                  <option value="">по умолчанию</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
+              <label class="kv__row"><span>Полотно</span>
+                <select :value="c.mosq_mesh_id || ''" @change="c.mosq_mesh_id = +$event.target.value || undefined">
+                  <option value="">по умолчанию</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
+            </template>
           </div>
         </details>
 
         <details class="fold" :open="folds.acc" @toggle="folds.acc = $event.target.open">
           <summary>Цвета комплектующих <small>{{ accSummary }}</small></summary>
-          <p class="muted small acc-note">Подбираются под цвет профиля автоматически (изнутри — ручки, накладки, подоконник; снаружи — отлив), пока вы не выберете вручную.
-            <button v-if="Object.keys(c.acc_manual || {}).length" type="button" class="link-btn" @click="resetAcc">↺ снова авто</button></p>
-          <div class="cf">
-            <label class="cf__row">
-              <span>Сэндвич-панели</span>
+          <p class="kv-note">Под цвет профиля — сами (<i class="acc-auto">авто</i>), пока не выберете вручную.
+            <button v-if="Object.keys(c.acc_manual || {}).length" type="button" class="link-btn" @click="resetAcc">↺ всё авто</button></p>
+          <div class="kv">
+            <label class="kv__row"><span>Сэндвич-панели</span>
               <select :value="c.panel_color || 'profile'" @change="c.panel_color = $event.target.value">
                 <option value="profile">в цвет профиля</option><option value="white">белые</option>
-              </select>
-            </label>
-            <label v-for="(label, el) in ACC_LABELS" :key="el" class="cf__row">
-              <span>{{ label }}</span>
+              </select></label>
+            <label v-for="(label, el) in ACC_LABELS" :key="el" class="kv__row">
+              <span><i class="kv__dot" :style="{ background: result?.geometry.acc?.[el] || '#fff' }"></i>{{ label }}<i v-if="AUTO_ACC.includes(el) && !c.acc_manual?.[el]" class="acc-auto" title="Подобрано под цвет профиля">авто</i></span>
               <select :value="c.acc?.[el] || ''" @change="setAcc(el, $event.target.value)">
                 <option v-for="a in accList(el)" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
-              </select>
-              <small v-if="AUTO_ACC.includes(el) && !c.acc_manual?.[el]" class="acc-auto" title="Подобрано под цвет профиля">авто</small>
-            </label>
-          </div>
-          <div class="acc-swatches">
-            <span v-for="(label, el) in ACC_LABELS" :key="el" class="swatch" :style="{ background: result?.geometry.acc?.[el] }" :title="label"></span>
+              </select></label>
           </div>
         </details>
 
@@ -423,6 +431,29 @@ export default {
           <li v-for="w in result.warnings" :key="w" :class="{ 'is-link': issueSel(w) !== null }" @click="goIssue(w)"
               :title="issueSel(w) !== null ? 'Показать элемент на чертеже' : ''">⚠ {{ w }}<span v-if="issueSel(w) !== null" class="warn-go">показать →</span></li>
         </ul>
+
+        <!-- Фурнитура этого изделия: все детали, сколько на каждую створку и всего -->
+        <details v-if="hwList.rows.length || hwList.extra.length" class="hwl" :open="folds.hwl" @toggle="folds.hwl = $event.target.open">
+          <summary>🔩 Фурнитура изделия <small>{{ hwList.rows.length }} наим. · {{ hwList.total }} дет.{{ hwList.extra.length ? ' · крепёж и прочее ' + hwList.extra.length : '' }}</small></summary>
+          <table v-if="hwList.rows.length" class="hwl__table">
+            <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
+            <tbody>
+              <tr v-for="r in hwList.rows" :key="r.key">
+                <td class="muted">{{ SLOT_NAMES[r.slot] || '' }}</td><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td>
+                <td v-for="n in hwList.sashes" :key="n" class="r">{{ r.per[n] ? +r.per[n] : '' }}</td>
+                <td class="r"><b>{{ +r.total.toFixed(2) }}</b></td><td class="muted">{{ r.unit }}</td>
+                <td><small :class="'kit-mount--' + r.mount" class="hwl__mount">{{ r.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
+              </tr>
+            </tbody>
+          </table>
+          <template v-if="hwList.extra.length">
+            <div class="hwl__sub">Крепёж, ручки и прочее по фурнитуре</div>
+            <table class="hwl__table">
+              <tbody><tr v-for="b in hwList.extra" :key="b.key"><td class="muted">{{ b.group.replace('Фурнитура: ', '') }}</td><td><b>{{ b.sku }}</b></td><td>{{ b.name }}</td><td class="r"><b>{{ +(+b.qty).toFixed(2) }}</b></td><td class="muted">{{ b.unit }}</td></tr></tbody>
+            </table>
+          </template>
+          <p v-if="hwList.noHw.length" class="muted small">Без фурнитуры: {{ hwList.noHw.map((n) => 'С' + n).join(', ') }}</p>
+        </details>
       </section>
 
       <!-- Правая панель: итог сверху, ячейка, сохранение -->
@@ -1240,6 +1271,51 @@ export default {
       parent.sizes = sizes;
     }
 
+    // ----- Форма изделия: прямоугольник / трапеция / треугольник / арка (фигурные — только глухие) -----
+    const SHAPES = [
+      { v: 'rect', t: 'Прямоугольник', icon: 'M4 5h16v14H4z' },
+      { v: 'trapezoid', t: 'Трапеция (скос сверху)', icon: 'M4 4l16 6v9H4z' },
+      { v: 'triangle', t: 'Треугольник', icon: 'M12 4l8 15H4z' },
+      { v: 'arch', t: 'Арка', icon: 'M4 19V11a8 6 0 0 1 16 0v8z' },
+    ];
+    function setShape(type) {
+      if (type === 'rect') { delete c.value.shape; return; }
+      const root = c.value.root || {};
+      if (root.split || root.join || (root.sash && root.sash !== 'fixed')) {
+        if (!confirm('Фигурное окно — пока только глухое, без деления и створок. Сбросить деление и створки?')) return;
+        c.value.root = { sash: 'fixed', ...(root.glass_id ? { glass_id: root.glass_id } : {}) };
+        selected.value = '';
+      }
+      const H = +c.value.height || 1400, W = +c.value.width || 1200;
+      c.value.shape = { type, hl: H, hr: Math.round(H * 0.65 / 10) * 10, apex: 0.5, rise: Math.round(Math.min(W / 4, H / 3) / 10) * 10, ...(c.value.shape?.type === type ? c.value.shape : {}) };
+    }
+    // ----- Фурнитура изделия: детали по створкам (из составов) + крепёж и прочее из спецификации -----
+    const hwList = computed(() => {
+      const r = result.value;
+      const out = { rows: [], extra: [], sashes: [], total: 0, noHw: [] };
+      if (!r) return out;
+      const map = new Map();
+      for (const cell of r.geometry.cells || []) {
+        if (!cell.sash) continue;
+        const n = cell.sash.n;
+        if (cell.no_hw) { out.noHw.push(n); continue; }
+        if (!cell.hw_kit) continue;
+        out.sashes.push(n);
+        for (const it of cell.hw_kit.items) {
+          const key = it.id + '|' + it.name;
+          if (!map.has(key)) map.set(key, { key, sku: it.sku, name: it.name, unit: it.unit, slot: it.slot, mount: it.mount || 'sash', per: {}, total: 0 });
+          const row = map.get(key);
+          row.per[n] = (row.per[n] || 0) + +it.qty;
+          row.total += +it.qty;
+        }
+      }
+      const order = Object.keys(SLOT_NAMES);
+      out.rows = [...map.values()].sort((a, b) => (order.indexOf(a.slot) - order.indexOf(b.slot)) || String(a.sku).localeCompare(String(b.sku)));
+      out.total = Math.round(out.rows.reduce((t, x) => t + (x.unit === 'шт' ? x.total : 0), 0));
+      out.sashes = [...new Set(out.sashes)].sort((a, b) => a - b);
+      out.extra = (r.bom || []).filter((b) => String(b.group).startsWith('Фурнитура') && !String(b.key).startsWith('hwi_'));
+      return out;
+    });
     // ----- Предупреждения с элементом: красная подсветка и переход -----
     const issueSel = (text) => { const it = (result.value?.issues || []).find((x) => x.text === text); return it ? it.sel : null; };
     const problemSels = computed(() => [...new Set((result.value?.issues || []).map((x) => x.sel))]);
@@ -2048,7 +2124,7 @@ export default {
 
     return {
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

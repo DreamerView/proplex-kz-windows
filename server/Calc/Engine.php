@@ -1163,6 +1163,12 @@ final class Engine
         // По умолчанию — подходящее к профилю (по списку или размеру камеры) и достаточно жёсткое
         if ($profile) {
             $ok = array_values(array_filter($this->roles[$role] ?? [], fn($a) => Section::fits($a, $profile)[0]));
+            // Толщина по умолчанию для роли (рама, створка — 1,5; импост — 2,0): ближайшая — первой
+            $def = (float)($this->set['reinf_t_' . $key] ?? 0);
+            if ($def > 0) {
+                $order = array_flip(array_column($ok, 'id'));
+                usort($ok, fn($x, $y) => [abs((float)$x['thickness_mm'] - $def), $order[$x['id']]] <=> [abs((float)$y['thickness_mm'] - $def), $order[$y['id']]]);
+            }
             if ($ok) {
                 if ($need <= 0) return $ok[0];
                 foreach ($ok as $a) {

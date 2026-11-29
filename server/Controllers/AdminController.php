@@ -126,6 +126,7 @@ final class AdminController
             Database::pdo()->prepare('UPDATE ' . self::table('reinf_catalog') . ' c JOIN (SELECT code, MAX(fit_profiles) f FROM ' . self::table('reinf_catalog') . ' WHERE fit_profiles IS NOT NULL GROUP BY code) x ON x.code = c.code SET c.fit_profiles = x.f WHERE c.id = ?')->execute([$newId]);
         }
         if ($p['table'] === 'articles' && !empty($data['reinf_cat_id'])) \App\Calc\ReinfCatalog::linkProfile((int)$data['reinf_cat_id'], $newId);
+        if ($p['table'] === 'reinf_catalog') \App\Calc\ReinfCatalog::syncSystems();
         http_response_code(201);
         return self::row($p['table'], $newId);
     }
@@ -154,6 +155,7 @@ final class AdminController
         if ($p['table'] === 'reinf_catalog' && array_key_exists('fit_profiles', $data)) \App\Calc\ReinfCatalog::setFit($id, $data['fit_profiles']);
         elseif ($p['table'] === 'reinf_catalog' && $data) \App\Calc\ReinfCatalog::sync($id);
         if ($p['table'] === 'articles' && !empty($data['reinf_cat_id'])) \App\Calc\ReinfCatalog::linkProfile((int)$data['reinf_cat_id'], $id);
+        if ($p['table'] === 'reinf_catalog') \App\Calc\ReinfCatalog::syncSystems();
         return self::row($p['table'], $id);
     }
 
@@ -173,8 +175,17 @@ final class AdminController
                 throw new HttpException('Запись используется в сохранённых расчётах — отключите её (переключатель «Вкл») вместо удаления', 409);
             }
         }
-        if ($p['table'] === 'reinf_catalog' && ($used = \App\Calc\ReinfCatalog::usage($id)) > 0) {
-            throw new HttpException("Армирование используется в системах ($used арт.) — сначала замените его там или отключите", 409);
+        if ($p['table'] === 'reinf_catalog') {
+            // Артикулы систем, созданные по таблице, удаляются вместе со строкой — если ни один расчёт их не выбрал
+            $pdo = Database::pdo();
+            $arts = $pdo->prepare('SELECT id FROM ' . Database::table('articles') . ' WHERE reinf_cat_id = ?');
+            $arts->execute([$id]);
+            foreach ($arts->fetchAll(\PDO::FETCH_COLUMN) as $aid) {
+                $u = $pdo->prepare('SELECT COUNT(*) FROM ' . Database::table('calculations') . " WHERE JSON_CONTAINS(JSON_EXTRACT(construction, '$.reinf.*'), CAST(? AS JSON))");
+                $u->execute([(string)(int)$aid]);
+                if ($u->fetchColumn() > 0) throw new HttpException('Эта толщина выбрана в сохранённых расчётах — выключите её вместо удаления', 409);
+            }
+            $pdo->prepare('DELETE FROM ' . Database::table('articles') . ' WHERE reinf_cat_id = ?')->execute([$id]);
         }
         if ($p['table'] === 'articles') {
             $used = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('kit_rules') . ' WHERE article_id = ?');

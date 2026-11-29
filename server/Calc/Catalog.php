@@ -210,11 +210,14 @@ final class Catalog
             $p = $prof[$a['system_id']][$key] ?? null;
             [$fit, $why] = $p ? Section::fits($a, $p) : [true, ''];
             $out[$a['system_id']][$key][] = [
-                'id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'],
+                'id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'], 'code' => explode(' · ', (string)$a['name'])[0],
                 'thickness' => $a['thickness_mm'] !== null ? (float)$a['thickness_mm'] : null, 'price' => (float)$a['price'],
                 'shape' => $a['shape'] ?? null, 'dims' => $a['dims'] ?? null, 'fit' => $fit, 'why' => $fit ? '' : $why,
             ];
         }
+        // По толщине стенки, затем по артикулу
+        foreach ($out as &$roles) foreach ($roles as &$list) usort($list, fn($x, $y) => [(float)$x['thickness'], $x['code']] <=> [(float)$y['thickness'], $y['code']]);
+        unset($roles, $list);
         return $out;
     }
 

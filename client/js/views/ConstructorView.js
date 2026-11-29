@@ -91,7 +91,8 @@ export default {
             <label v-for="(label, key) in { frame: 'Арм. рамы', sash: 'Арм. створки', mullion: 'Арм. импоста' }" :key="key" class="cf__col">
               <span>{{ label }}</span>
               <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!reinfOptions[key]?.length">
-                <option v-for="(o, i) in reinfOptions[key] || []" :key="o.id" :value="i === 0 ? '' : o.id" :title="o.name + (o.dims ? ' · ' + o.dims : '') + (o.fit === false ? ' — не подходит: ' + o.why : '')">{{ o.thickness ? o.thickness.toFixed(1) : o.sku }}{{ o.dims ? ' ' + o.dims : '' }}{{ i === 0 ? ' ст.' : '' }}{{ o.fit === false ? ' ✗ не подходит' : '' }}</option>
+                <option value="" title="Толщина по умолчанию (рама и створка 1,5, импост 2,0 мм — «Параметры расчёта»); для длинных брусков — жёстче, если нужно">авто</option>
+                <option v-for="o in reinfOptions[key] || []" :key="o.id" :value="o.id" :title="o.name + (o.fit === false ? ' — не подходит: ' + o.why : '')">{{ o.thickness ? o.thickness.toFixed(1).replace('.', ',') + ' мм · ' : '' }}{{ o.code || o.sku }}{{ o.fit === false ? ' ✗ не подходит' : '' }}</option>
               </select>
             </label>
           </div>
@@ -1056,8 +1057,8 @@ export default {
       if (c.value.glass_price_m2 > 0) parts.push(`стекло ${c.value.glass_price_m2} ₸/м²`);
       const th = ['frame', 'sash', 'mullion'].map((k) => {
         const list = reinfOptions.value[k] || [];
-        const o = list.find((x) => x.id === c.value.reinf?.[k]) || list[0];
-        return o?.thickness ? o.thickness.toFixed(1) : '—';
+        const o = list.find((x) => x.id === c.value.reinf?.[k]);
+        return o?.thickness ? o.thickness.toFixed(1) : (list.length ? 'авто' : '—');
       });
       parts.push('арм. ' + th.join('/'));
       return parts.join(' · ');

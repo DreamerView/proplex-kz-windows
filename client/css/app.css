@@ -1471,3 +1471,64 @@ a.rule-tag:hover { background: var(--c-primary); color: #fff; }
 .chk-row--ok .chk-row__ico { color: #1f7a3d; }
 .chk-row--ok .chk-row__text { color: var(--c-muted); }
 .chk-row__area { font-weight: 600; color: #3c4858; }
+
+/* ---------- Армирование: таблица «сечение × профили» ---------- */
+.rm__hint { margin: 0 0 8px; }
+.rm__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.rm__bar .chip { padding: 3px 10px; border: 1px solid var(--c-border); border-radius: 999px; background: var(--c-surface); font-size: 12px; cursor: pointer; }
+.rm__bar .chip.is-on { background: var(--c-primary-soft); border-color: var(--c-primary); color: var(--c-primary); font-weight: 600; }
+.rm__search { width: 190px; margin-left: auto; padding: 4px 8px; font-size: 12.5px; }
+.rm__wrap { overflow: auto; max-height: calc(100vh - 260px); border: 1px solid var(--c-border); border-radius: 10px; }
+.rm__table { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.rm__table th, .rm__table td { border-bottom: 1px solid var(--c-border); background: var(--c-surface); }
+.rm__table thead th { position: sticky; z-index: 2; background: var(--c-surface-2); font-weight: 600; text-align: center; padding: 3px 4px; }
+.rm__table thead tr:nth-child(1) th { top: 0; }
+.rm__table thead tr:nth-child(2) th { top: 23px; }
+.rm__table thead tr:nth-child(3) th { top: 58px; }
+.rm__table thead th.rm__sticky, .rm__table thead th.rm__sticky2 { top: 0; z-index: 4; }
+.rm__sticky { position: sticky; left: 0; z-index: 3; min-width: 190px; max-width: 190px; }
+.rm__sticky2 { position: sticky; left: 190px; z-index: 3; min-width: 214px; max-width: 214px; border-right: 2px solid var(--c-border) !important; }
+.rm__brand { border-left: 2px solid #b9cde8; color: #3c4858; }
+.rm__sys { height: 35px; min-width: 72px; max-width: 90px; font-size: 11px; line-height: 1.15; white-space: normal; border-left: 2px solid #b9cde8; }
+.rm__sys.is-off { color: var(--c-muted); font-style: italic; }
+.rm__role { width: 24px; min-width: 24px; font-size: 11px; color: var(--c-muted); }
+.rm__first { border-left: 2px solid #b9cde8 !important; }
+.rm__sec { cursor: pointer; padding: 3px 6px !important; }
+td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
+.rm__pic { flex: none; display: inline-flex; }
+.rm__name { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.rm__name b { white-space: nowrap; }
+.rm__name small { color: var(--c-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm__arr { margin-left: auto; color: var(--c-muted); }
+.rm__ts { padding: 3px 6px !important; white-space: nowrap; }
+.rm__t { padding: 1px 4px; margin: 1px; border: 1px solid var(--c-border); border-radius: 5px; background: var(--c-surface); color: var(--c-muted); font-size: 11px; cursor: pointer; }
+.rm__t.is-def { border-style: dashed; }
+.rm__t.is-on { background: #e6f6ec; border-color: #49a36b; border-style: solid; color: #1f6b3a; font-weight: 700; }
+.rm__t.is-nop { background: #fff4dc; border-color: #d9a43a; color: #8a5a00; }
+.rm__cell { text-align: center; padding: 0 !important; height: 28px; }
+.rm__cell input { margin: 0; cursor: pointer; }
+.rm__cell.is-on { background: #eef6ff; }
+.rm__cell.is-warn { background: #fff1e6; }
+.rm__cell.is-none { background: repeating-linear-gradient(135deg, var(--c-surface-2) 0 4px, var(--c-surface) 4px 8px); }
+.rm__bad { color: #c2410c; font-weight: 800; font-size: 11px; margin-left: 1px; }
+.rm__table tbody tr:hover td { background: #f6f9fe; }
+.rm__table tbody tr.is-open td { background: #eef4ff; }
+.rm__detail-td { padding: 0 !important; background: var(--c-surface-2) !important; }
+.rm__det { position: sticky; left: 0; width: min(900px, calc(100vw - 340px)); padding: 8px 10px 10px; }
+.rm__det-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; font-size: 12.5px; }
+.rm__det-head input { width: 140px; padding: 3px 6px; }
+.rm__del { margin-left: auto; color: #b42318; }
+.rm__tt { border-collapse: collapse; font-size: 12px; }
+.rm__tt th { padding: 3px 6px; color: var(--c-muted); font-weight: 600; text-align: left; }
+.rm__tt td { padding: 2px 4px; background: transparent !important; border: 0 !important; }
+.rm__tt input, .rm__tt select { padding: 2px 5px; font-size: 12px; width: 100px; }
+.rm__tt input[type=checkbox] { width: auto; }
+.rm__tt tr.is-off td { opacity: .55; }
+.rm__tt input.is-bad { border-color: #d9a43a; background: #fff8e6; }
+.rm__add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 12.5px; }
+.rm__add input, .rm__add select { width: auto; padding: 3px 6px; font-size: 12.5px; }
+.rm__add-dims { width: 170px !important; }
+.rm__add-code { width: 160px !important; }
+.rm__add-price { width: 100px !important; }
+.rm__cell { position: relative; }
+.rm__cell .rm__bad { position: absolute; top: 0; right: 2px; line-height: 1; }

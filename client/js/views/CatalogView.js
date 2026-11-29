@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import EditableTable from '../components/EditableTable.js';
 import SystemTree, { sysMatch } from '../components/SystemTree.js';
 import { SHAPES, fits, reinfSvg, profileSvg, catLabel, inertia, stiffness } from '../section.js';
+import ReinfMatrix from '../components/ReinfMatrix.js';
 import SettingsForm from '../components/SettingsForm.js';
 import { lookups, loadLookups, opt, ROLES } from '../lookups.js';
 import { money } from '../format.js';
@@ -43,7 +44,7 @@ const REINF_ROLES = [{ v: 'reinf_frame', t: 'Рама' }, { v: 'reinf_sash', t: 
 
 export default {
   name: 'CatalogView',
-  components: { EditableTable, SettingsForm, SystemTree },
+  components: { EditableTable, SettingsForm, SystemTree, ReinfMatrix },
   template: `
     <div class="tabs tabs--big">
       <router-link v-for="(title, key) in TABS" :key="key" :to="'/catalog/' + key" :class="{ 'is-active': key === table }">{{ title }}</router-link>
@@ -52,15 +53,16 @@ export default {
       <template v-if="table === 'articles'">
         <div class="nom">
         <!-- Дерево: бренд → системы; щелчок — фильтр -->
-        <system-tree v-model="sysFilter" :systems="lookups.systems" :items="lookups.articles"/>
+        <system-tree v-model="sysFilter" :systems="lookups.systems" :items="lookups.articles.filter((a) => !String(a.role).startsWith('reinf_'))"/>
         <div class="nom-main">
         <div class="toolbar toolbar--inline">
-          <select v-model="roleFilter"><option value="">Все роли</option><option v-for="r in ROLES" :key="r.v" :value="r.v">{{ r.t }}</option></select>
+          <select v-model="roleFilter"><option value="">Все роли</option><option v-for="r in ROLES.filter((x) => !x.v.startsWith('reinf_'))" :key="r.v" :value="r.v">{{ r.t }}</option></select>
           <select v-model="supFilter"><option value="">Все поставщики</option><option v-for="o in suppliersOpt()" :key="o.v" :value="o.v">{{ o.t }}</option></select>
           <input class="search" v-model.trim="q" placeholder="Поиск по артикулу или названию">
         </div>
         <p class="muted small">Цена — себестоимость за единицу. Поставщик и группа определяют, в какой заказ поставщику попадёт позиция.
-          Кратность — упаковка/хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).</p>
+          Кратность — упаковка/хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
+          Армирование — во вкладке <router-link to="/catalog/reinf">«Армирование»</router-link>.</p>
         <div class="role-chips">
           <button v-for="r in roleChips" :key="r.v" type="button" class="chip" :class="{ 'is-active': roleFilter === r.v }" @click="roleFilter = roleFilter === r.v ? '' : r.v">{{ r.t }}</button>
         </div>
@@ -69,102 +71,7 @@ export default {
         </div>
       </template>
       <template v-else-if="table === 'reinf'">
-        <div class="reinf-mode">
-          <div class="seg">
-            <button type="button" :class="{ 'is-active': reinfMode === 'systems' }" @click="reinfMode = 'systems'">По системам</button>
-            <button type="button" :class="{ 'is-active': reinfMode === 'catalog' }" @click="reinfMode = 'catalog'">Каталог армирования <small>{{ catRows.length }}</small></button>
-          </div>
-          <span class="muted small" v-if="reinfMode === 'catalog'">Сечения и толщины. Правка строки сразу обновляет армирование во всех системах, где оно выбрано.</span>
-          <span class="muted small" v-else>В системе армирование выбирается из каталога по наименованию — форма, сечение, толщина и цена подтягиваются сами.</span>
-        </div>
-
-        <!-- Каталог: артикул (сечение) → толщины -->
-        <template v-if="reinfMode === 'catalog'">
-          <p class="muted small">Артикул — короткий номер сечения (у Funke — последние три цифры кода: 81804207 → <b>207</b>), код поставщика — полный. Одно сечение — несколько строк по толщине стенки.
-            Стороны — по порядку обхода, как в каталоге: П — полка×спинка×полка, труба — все четыре стороны a×b×a×b (30×20×30×20), С — загиб×полка×спинка×полка×загиб, штрипс — ширина. Нет нужного — «+ Добавить строку» или «+ добавить» в строке артикула (новая толщина).</p>
-          <form class="clone-line" @submit.prevent="cloneCode">
-            <b>Новый артикул по образцу</b>
-            <input v-model.trim="clone.code" placeholder="артикул, напр. 245">
-            <select v-model="clone.from"><option value="">— сечение-образец —</option><option v-for="g in catCodes" :key="g.code" :value="g.code">{{ g.label }}</option></select>
-            <select v-model="clone.supplier"><option value="">поставщик как у образца</option><option v-for="o in suppliersOpt()" :key="o.v" :value="o.v">{{ o.t }}</option></select>
-            <button class="btn btn--sm" :disabled="!clone.code || !clone.from">Создать</button>
-            <span class="muted small">форма, стороны, толщины, кг и цены копируются; затем поправьте код поставщика и цену и отметьте «Подходит к» — профили своего бренда</span>
-          </form>
-          <editable-table ref="catTable" table="reinf_catalog" :cols="catCols" group-by="code" collapsible @changed="loadLookups('reinf_catalog', 'articles')"
-            :defaults="{ code: 'НОВЫЙ', sku: 'НОВЫЙ-' + Date.now().toString().slice(-5), shape: 'U', thickness_mm: 1.5, price: 0, whip_len: 6000 }"/>
-        </template>
-
-        <!-- К каким профилям подходит сечение — вручную, на все толщины артикула -->
-        <div v-if="fitEdit" class="modal-back" @click.self="fitEdit = null">
-          <div class="modal fit-modal">
-            <div class="modal__head"><b>Артикул {{ fitEdit.code }} — к каким профилям подходит</b>
-              <button type="button" class="icon-btn" @click="fitEdit = null">✕</button></div>
-            <div class="fit-modal__sec"><span v-html="reinfSvg(fitEdit.row, 40)"></span>{{ catLabel(fitEdit.row) }}
-              <span class="muted small">· список общий для всех толщин артикула</span></div>
-            <div class="fit-modal__list">
-              <template v-for="b in fitTree" :key="b.name">
-                <div class="fit-modal__brand">{{ b.name }}</div>
-                <div v-for="sy in b.systems" :key="sy.id" class="fit-modal__sys">
-                  <span class="fit-modal__name">{{ sy.name }}</span>
-                  <label v-for="p in sy.profiles" :key="p.id" class="check check--sm" :title="p.sku + ' · ' + p.name + (p.chamber_w ? ' · камера ' + p.chamber_w + '×' + p.chamber_h : '')">
-                    <input type="checkbox" :checked="fitEdit.ids.has(+p.id)" @change="toggleFitId(+p.id, $event.target.checked)">
-                    {{ ROLE_SHORT[p.role] }}<small v-if="sizeHint(fitEdit.row, p) === false" class="text-danger" title="По размеру камеры не проходит">!</small>
-                  </label>
-                </div>
-              </template>
-            </div>
-            <div class="modal__foot">
-              <span class="muted small">Отмечено: {{ fitEdit.ids.size }}. «!» — по размеру камеры профиля сечение не проходит (если камера задана).</span>
-              <button type="button" class="btn btn--ghost btn--sm" @click="fitEdit = null">Отмена</button>
-              <button type="button" class="btn btn--sm" @click="saveFit">Сохранить</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- По системам: дерево, сопоставление с профилем, артикулы системы -->
-        <div v-else class="nom">
-          <system-tree v-model="reinfSys" :systems="lookups.systems" :items="reinfItems" :general="false" all-label="Всё армирование"/>
-          <div class="nom-main">
-            <div v-if="reinfSystem" class="match">
-              <div class="match__head">
-                <b>{{ reinfSystem.name }}</b>
-                <div class="seg seg--xs">
-                  <button v-for="r in MATCH_ROLES" :key="r.v" type="button" :class="{ 'is-active': matchRole === r.v }" @click="matchRole = r.v; matchPreview = null">{{ r.t }}</button>
-                </div>
-              </div>
-              <div class="match__body">
-                <div class="match__profile">
-                  <div v-html="matchSvg"></div>
-                  <div v-if="matchProfile" class="match__ch">
-                    <span class="muted small">{{ matchProfile.sku }} · {{ matchProfile.name }}</span>
-                    <label>камера <input type="number" step="0.5" :value="matchProfile.chamber_w" @change="saveChamber('chamber_w', $event.target.value)"> ×
-                      <input type="number" step="0.5" :value="matchProfile.chamber_h" @change="saveChamber('chamber_h', $event.target.value)"> мм</label>
-                  </div>
-                  <p v-else class="muted small">В системе нет профиля этой роли.</p>
-                </div>
-                <div class="match__list">
-                  <div class="muted small match__hint">Только сечения, которые по каталогу подходят к этому профилю. «В системе» — добавить со всеми толщинами (выбор толщины — в конструкторе). «✕ не подходит» — убрать из списка.</div>
-                  <div v-for="g in matchList" :key="g.code" class="match__row" :class="{ 'is-sel': previewCode === g.code, 'is-on': g.inSys, 'is-bad': !g.linked }" @mouseenter="matchPreview = g.code">
-                    <span class="match__pic" v-html="reinfSvg(g.rows[0], 34)"></span>
-                    <div class="match__txt"><b>{{ g.code }} · {{ secName(g.rows[0]) }}</b>
-                      <small>стенка {{ g.rows.map((r) => (+r.thickness_mm).toFixed(1).replace('.', ',')).join(' / ') }} мм · J {{ g.rows.map((r) => String(stiffness(r) ?? '—').replace('.', ',')).join(' / ') }} см⁴ · {{ g.rows[0].sku }}
-                        · <span :class="g.linked ? 'text-ok' : 'text-danger'">{{ g.linked ? '✓ подходит по каталогу' : '✗ не отмечено в каталоге' }}</span></small></div>
-                    <span class="match__acts">
-                      <button v-if="!g.linked && matchProfile" type="button" class="btn btn--ghost btn--xs" title="Отметить в каталоге: сечение подходит к этому профилю" @click="linkFit(g)">✓ подходит</button>
-                      <button v-else-if="g.linked && !g.inSys && matchProfile" type="button" class="btn btn--ghost btn--xs" title="Снять отметку в каталоге: сечение не подходит к этому профилю — пропадёт из списка" @click="unlinkFit(g)">✕ не подходит</button>
-                      <label class="check check--sm"><input type="checkbox" :checked="g.inSys" @change="toggleInSystem(g, $event.target.checked)"> в системе</label>
-                    </span>
-                  </div>
-                  <p v-if="!matchList.length" class="muted small">К этому профилю в каталоге ничего не отмечено. Нажмите «показать все сечения» или отметьте в «Каталоге армирования» → «Подходит к».</p>
-                  <button type="button" class="link-btn small" @click="matchAll = !matchAll">{{ matchAll ? 'только подходящие' : 'показать все сечения (' + matchHidden + ')' }}</button>
-                </div>
-              </div>
-            </div>
-            <p v-else class="hint-line">Выберите систему в дереве слева — появится схема профиля с камерой и подбор армирования из каталога.</p>
-            <editable-table ref="reinfTable" table="articles" :cols="reinfCols" :filter="reinfFilter" @changed="loadLookups('articles')"
-              :defaults="{ role: 'reinf_' + matchRole, unit: 'м', waste_pct: 5, pack_qty: 6, system_id: reinfSystem ? reinfSystem.id : (lookups.systems[0] && lookups.systems[0].id), reinf_cat_id: catRows[0] && catRows[0].id }"/>
-          </div>
-        </div>
+        <reinf-matrix/>
       </template>
       <template v-else-if="table === 'addons'">
         <div class="nom">
@@ -334,7 +241,8 @@ export default {
     // Значения фильтров читаются здесь (а не внутри функции) — иначе таблица не узнает, что фильтр сменился
     const articleFilter = computed(() => {
       const sf = sysFilter.value, rf = roleFilter.value, sup = supFilter.value, qq = q.value.toLowerCase();
-      return (a) => sysOk(a, sf) && (!rf || a.role === rf) && (!sup || String(a.supplier_id) === String(sup))
+      // Армирование систем заполняется по таблице «Армирование» — здесь его не показываем
+      return (a) => !String(a.role).startsWith('reinf_') && sysOk(a, sf) && (!rf || a.role === rf) && (!sup || String(a.supplier_id) === String(sup))
         && (!qq || `${a.sku} ${a.name}`.toLowerCase().includes(qq));
     });
     /** Новая строка — в выбранную систему (если выбрана конкретная система). */
@@ -354,7 +262,7 @@ export default {
     const toggleBrand = (b) => (brandOpen[b] = !brandOpen[b]);
     const pickBrand = (b) => { sysFilter.value = 'brand:' + b; brandOpen[b] = true; };
     /** Быстрые роли (главное в профиле) — кнопками над таблицей. */
-    const roleChips = ROLES.filter((r) => ['frame', 'sash', 'mullion', 'bead', 'reinf_frame', 'reinf_sash', 'reinf_mullion', 'seal_contour', 'seal_glass', 'addon', 'kit'].includes(r.v));
+    const roleChips = ROLES.filter((r) => ['frame', 'sash', 'mullion', 'bead', 'seal_contour', 'seal_glass', 'addon', 'kit'].includes(r.v));
 
     const articleCols = [
       { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, empty: '— общая —', w: 150 },

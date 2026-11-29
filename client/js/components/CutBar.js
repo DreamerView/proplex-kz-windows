@@ -14,10 +14,15 @@ export default {
     whip: { type: Number, required: true },
     kerf: { type: Number, default: 4 },
     trim: { type: Number, default: 0 },
+    /** Кант в конце хлыста (null — как в начале). */
+    trimEnd: { type: Number, default: null },
+    /** Компактно (ниже, мельче подписи); print — для печатной формы. */
+    compact: { type: Boolean, default: false },
+    print: { type: Boolean, default: false },
     color: { type: Function, required: true },
   },
   template: `
-    <div class="cbar">
+    <div class="cbar" :class="{ 'cbar--compact': compact, 'cbar--print': print }">
       <svg class="cbar__svg" :viewBox="'0 0 ' + whip + ' 100'" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient :id="id + 'g'" x1="0" y1="0" x2="0" y2="1">
@@ -46,11 +51,13 @@ export default {
         </g>
         <!-- Остаток -->
         <rect v-if="layout.free > 0" :x="layout.end" y="8" :width="layout.free" height="84" :fill="'url(#' + id + (bar.remnant ? 'r' : 'h') + ')'"/>
+        <!-- Кант в конце -->
+        <rect v-if="tEnd > 0" :x="whip - tEnd" y="8" :width="tEnd" height="84" :fill="'url(#' + id + 'h)'"/>
       </svg>
       <div class="cbar__labels">
         <span v-for="(p, i) in layout.pieces" :key="i" class="cbar__lbl" :style="{ left: pct(p.x), width: pct(p.len) }"
               :title="p.mark + ' · ' + p.label + ' · ' + p.len + ' мм · рез ' + angleText(p.angle)">
-          <b>{{ Math.round(p.len) }}</b><small>{{ p.mark }}<template v-if="p.angle !== 45"> · {{ angleText(p.angle) }}</template></small>
+          <b>{{ Math.round(p.len) }}</b><small v-if="!print">{{ p.mark }}<template v-if="p.angle !== 45"> · {{ angleText(p.angle) }}</template></small>
         </span>
         <span v-if="layout.free > 0" class="cbar__lbl cbar__lbl--free" :class="{ 'is-remnant': bar.remnant }" :style="{ left: pct(layout.end), width: pct(layout.free) }"
               :title="bar.remnant ? 'Деловой остаток — на склад' : 'Отход'">
@@ -61,6 +68,7 @@ export default {
   `,
   data: () => ({ id: 'cb' + (++seq) }),
   computed: {
+    tEnd() { return this.trimEnd ?? this.trim; },
     layout() {
       let x = this.trim;
       const pieces = this.bar.pieces.map((p, i) => {
@@ -82,8 +90,8 @@ export default {
         x += len + this.kerf;
         return out;
       });
-      const end = Math.min(this.whip, x);
-      return { pieces, end, free: Math.max(0, this.whip - end) };
+      const end = Math.min(this.whip - this.tEnd, x);
+      return { pieces, end, free: Math.max(0, this.whip - this.tEnd - end) };
     },
   },
   methods: {

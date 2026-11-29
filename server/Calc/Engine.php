@@ -1909,7 +1909,9 @@ final class Engine
             $a = $entry['article'];
             $pieces = $entry['pieces'];
             $whip = (float)($a['whip_len'] ?: (str_starts_with((string)$a['role'], 'reinf_') ? ($this->set['whip_len_reinf'] ?? 6000) : $this->set['whip_len']));
-            $r = CutOptimizer::plan($pieces, $whip, $kerf, (float)$this->set['bar_trim'], (float)($this->set['remnant_min'] ?? 0), CutOptimizer::pairedRole($this->set, $a['role'] ?? null));
+            $isReinf = str_starts_with((string)($a['role'] ?? ''), 'reinf_');
+            $r = CutOptimizer::plan($pieces, $whip, $isReinf ? (float)($this->set['saw_kerf_reinf'] ?? $kerf) : $kerf, (float)$this->set['bar_trim'],
+                (float)($this->set['remnant_min'] ?? 0), CutOptimizer::pairedRole($this->set, $a['role'] ?? null), (float)($this->set['bar_trim_end'] ?? $this->set['bar_trim']));
             foreach ($r['oversize'] as $p) {
                 $this->warn("{$a['sku']}: отрезок {$p['len']} мм длиннее хлыста");
             }

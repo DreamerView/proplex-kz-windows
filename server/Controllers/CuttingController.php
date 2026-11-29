@@ -32,6 +32,8 @@ final class CuttingController
         $opt = [
             'kerf' => self::param($r, 'kerf', (float)$set['saw_kerf']),
             'trim' => self::param($r, 'trim', (float)$set['bar_trim']),
+            'trim_end' => self::param($r, 'trim_end', (float)($set['bar_trim_end'] ?? $set['bar_trim'])),
+            'kerf_reinf' => self::param($r, 'kerf_reinf', (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf'])),
             'remnant_min' => self::param($r, 'remnant_min', (float)($set['remnant_min'] ?? 0)),
             'whip' => self::param($r, 'whip', 0), // 0 — по справочнику (у артикула или общая)
             // Резать парами (рама, створка, армирование — по настройке cut_pairs); pairs=0 — по одному хлысту
@@ -93,9 +95,19 @@ final class CuttingController
         }
 
         $out = [];
+        $remnants = [];
         $sum = ['bars' => 0, 'whip_m' => 0.0, 'used_m' => 0.0, 'remnant_m' => 0.0, 'waste_m' => 0.0, 'pieces' => 0];
         foreach ($groups as $g) {
-            $r = CutOptimizer::plan($g['pieces'], $g['whip'], $opt['kerf'], $opt['trim'], $opt['remnant_min'], ($opt['pairs'] ?? trim((string)($set['cut_pairs'] ?? '')) !== '') && CutOptimizer::pairedRole($set, $g['role']));
+            // Армирование режется болгаркой — свой пропил
+            $kerf = str_starts_with((string)$g['role'], 'reinf_') ? (float)($opt['kerf_reinf'] ?? $opt['kerf']) : $opt['kerf'];
+            $r = CutOptimizer::plan($g['pieces'], $g['whip'], $kerf, $opt['trim'], $opt['remnant_min'], ($opt['pairs'] ?? trim((string)($set['cut_pairs'] ?? '')) !== '') && CutOptimizer::pairedRole($set, $g['role']), $opt['trim_end'] ?? null);
+            // Деловые остатки — список на склад
+            foreach ($r['bars'] as $b) {
+                if (!$b['remnant']) continue;
+                $rk = $g['sku'] . '|' . (int)$b['free'];
+                $remnants[$rk] ??= ['sku' => $g['sku'], 'name' => $g['name'], 'len' => (int)$b['free'], 'qty' => 0];
+                $remnants[$rk]['qty'] += $b['count'];
+            }
             $whipM = $r['whips'] * $g['whip'] / 1000;
             $usedM = array_sum(array_column($g['pieces'], 'len')) / 1000;
             $remnM = array_sum(array_map(fn($b) => $b['remnant'] ? $b['free'] * $b['count'] : 0, $r['bars'])) / 1000;
@@ -110,7 +122,7 @@ final class CuttingController
             }
             $out[] = [
                 'sku' => $g['sku'], 'name' => $g['name'], 'group' => $g['group'], 'role' => $g['role'], 'whip' => $g['whip'],
-                'algo' => $r['algo'], 'pieces' => count($g['pieces']), 'bars' => $bars, 'whips' => $r['whips'], 'paired' => $r['paired'],
+                'algo' => $r['algo'], 'pieces' => count($g['pieces']), 'bars' => $bars, 'kerf' => $kerf, 'whips' => $r['whips'], 'paired' => $r['paired'],
                 'oversize' => array_map(fn($p) => "{$p['mark']} {$p['label']}: {$p['len']} мм", $r['oversize']),
                 'whip_m' => round($whipM, 3), 'used_m' => round($usedM, 3), 'remnant_m' => round($remnM, 3), 'waste_m' => round($wasteM, 3),
                 'waste_pct' => $whipM > 0 ? round($wasteM / $whipM * 100, 1) : 0,
@@ -132,6 +144,7 @@ final class CuttingController
         return [
             'orders' => array_values($orders), 'order_ids' => array_keys($orders), 'items' => count($items),
             'options' => $opt, 'articles' => $out, 'summary' => $sum, 'legend' => $legend, 'errors' => $errors, 'date' => date('Y-m-d'),
+            'remnants' => array_values($remnants),
         ];
     }
 
@@ -145,7 +158,7 @@ final class CuttingController
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, \App\Csv::safe(['Раскрой по заказам: ' . implode(', ', $d['orders']) . ', дата ' . $d['date']
-            . ", пропил {$d['options']['kerf']} мм, обрезка {$d['options']['trim']} мм"]), ';');
+            . ", кант {$d['options']['trim']}/{$d['options']['trim_end']} мм, пила {$d['options']['kerf']} мм, болгарка {$d['options']['kerf_reinf']} мм"]), ';');
         fputcsv($out, \App\Csv::safe(['Артикул', 'Наименование', 'Хлыст №', 'Длина хлыста', 'Отрезок №', 'Длина, мм', 'Угол', 'Элемент', 'Заказ/позиция', 'Остаток хлыста, мм', 'Деловой остаток']), ';');
         foreach ($d['articles'] as $a) {
             foreach ($a['bars'] as $b) {

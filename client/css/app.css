@@ -1636,3 +1636,87 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .price-bar__file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .price-bar__sup { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
 .price-bar__sup select { width: auto; padding: 3px 6px; font-size: 12.5px; }
+
+/* ---------- Раскрой: компактный экран ---------- */
+.cx-head { padding: 8px 10px !important; }
+.cx-head__row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.cx-head__tools { margin-left: auto; display: flex; gap: 6px; }
+.cx-params { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--c-border); }
+.cx-params label { display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 3px; font-size: 11.5px; color: var(--c-muted); }
+.cx-params label span { grid-column: 1 / -1; }
+.cx-params input[type=number] { width: 64px; padding: 3px 5px; font-size: 13px; font-weight: 600; text-align: right; }
+.cx-params i { font-style: normal; font-size: 11px; }
+.cx-params .cx-params__chk { display: flex; gap: 4px; align-items: center; color: var(--c-text); font-size: 12.5px; padding-bottom: 4px; }
+.cx-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 10px 0 8px; padding: 8px 12px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface); }
+.cx-sum__title { display: grid; min-width: 260px; flex: 1; }
+.cx-kpi { display: grid; line-height: 1.1; text-align: right; }
+.cx-kpi span { font-size: 10.5px; color: var(--c-muted); text-transform: uppercase; letter-spacing: .03em; }
+.cx-kpi b { font-size: 17px; }
+.cx-kpi small { font-size: 11px; color: var(--c-muted); }
+.cx-kpi--ok b { color: #1f7a3d; }
+.cx-kpi--bad b { color: var(--c-danger, #c62828); }
+.cx-sum__btns { display: flex; gap: 6px; align-items: center; }
+.cx-total { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cx-total th { padding: 4px 6px; font-size: 10.5px; font-weight: 600; color: var(--c-muted); text-transform: uppercase; letter-spacing: .03em; border-bottom: 1px solid var(--c-border); text-align: left; }
+.cx-total th.r, .cx-total td.r { text-align: right; }
+.cx-total td { padding: 3px 6px; border-bottom: 1px solid #eef1f5; }
+.cx-total tbody tr:not(.cx-total__grp):not(.cx-total__sum) { cursor: pointer; }
+.cx-total tbody tr:not(.cx-total__grp):not(.cx-total__sum):hover td, .cx-total tr.is-open td { background: #f2f7ff; }
+.cx-total__grp td { padding-top: 8px; font-size: 11px; font-weight: 700; color: #3c4858; text-transform: uppercase; letter-spacing: .04em; border-bottom: 0; }
+.cx-total__sum td { border-top: 2px solid var(--c-border); font-weight: 700; }
+.cx-total__name { color: #3c4858; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-total__arr { color: var(--c-primary); font-size: 11.5px; white-space: nowrap; }
+.cx-total__tools { display: flex; gap: 6px; margin-top: 6px; }
+.cx-big { font-size: 15px; }
+.cx-card { padding: 8px 10px !important; }
+.cx-card__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 6px; font-size: 13px; }
+.cx-map { display: grid; gap: 3px; }
+.cx-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 38px; gap: 6px; align-items: center; }
+.cx-row__n { font-weight: 700; color: var(--c-muted); text-align: right; font-size: 12px; display: grid; justify-items: end; line-height: 1.05; }
+.cx-row__n.is-pair { color: var(--c-primary); }
+.cx-row__n small { font-size: 9.5px; background: var(--c-primary-soft); border-radius: 5px; padding: 0 3px; }
+.cx-row__pct { font-size: 11px; color: var(--c-muted); text-align: right; }
+.cx-row__pct.is-low { color: var(--c-danger, #c62828); font-weight: 600; }
+.cbar--compact { height: 30px; }
+.cbar--compact .cbar__lbl b { font-size: 11px; }
+.cbar--compact .cbar__lbl small { font-size: 8.5px; }
+.cx-bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+@media (max-width: 1100px) { .cx-bottom { grid-template-columns: 1fr; } }
+.cx-h { margin: 0 0 6px; font-size: 13px; }
+.cx-small { width: 100%; border-collapse: collapse; font-size: 12px; }
+.cx-small th { font-size: 10.5px; color: var(--c-muted); font-weight: 600; text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--c-border); }
+.cx-small th.r, .cx-small td.r { text-align: right; }
+.cx-small td { padding: 2px 6px; border-bottom: 1px solid #eef1f5; }
+.cx-legend { display: grid; gap: 2px; font-size: 12px; max-height: 260px; overflow: auto; }
+
+/* ---------- Раскрой: форма для печати / PDF ---------- */
+.cx-print { display: none; }
+@page cutmap { size: A4 landscape; margin: 8mm; }
+@media print {
+  .cx-print { display: block; page: cutmap; font: 9pt/1.25 var(--font); color: #000; }
+  .cx-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .cx-print__head { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; padding-bottom: 4px; margin-bottom: 6px; border-bottom: 2px solid #000; }
+  .cx-print__head b { font-size: 13pt; }
+  .cxp-table { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
+  .cxp-table th { font-size: 7.5pt; font-weight: 700; text-align: left; padding: 2px 4px; border-bottom: 1px solid #000; background: #f0f0f0; }
+  .cxp-table td { padding: 2px 4px; border-bottom: 1px solid #bbb; vertical-align: top; }
+  .cxp-table tr { break-inside: avoid; }
+  .cxp-total { margin-bottom: 8px; }
+  .cxp-sum td { border-top: 1.5px solid #000; font-weight: 700; }
+  .cxp-art { margin-top: 6px; break-inside: auto; }
+  .cxp-art__head { font-size: 10pt; margin: 4px 0 2px; }
+  .cxp-art__head span { font-size: 8.5pt; color: #333; }
+  .cxp-n { width: 15mm; text-align: center; font-size: 9.5pt; white-space: nowrap; }
+  .cxp-rest { width: 16mm; text-align: right; }
+  .cxp-ok { width: 7mm; text-align: center; font-size: 11pt; }
+  .cxp-bar.cbar { height: 18px; margin-bottom: 2px; }
+  .cxp-bar .cbar__lbl b { font-size: 7pt; }
+  .cxp-pieces { display: flex; flex-wrap: wrap; gap: 1px 10px; font-size: 8pt; }
+  .cxp-p i { font-style: normal; display: inline-block; min-width: 3.5mm; margin-right: 2px; padding: 0 2px; border: 0.5px solid #888; border-radius: 2px; text-align: center; font-size: 7pt; }
+  .cxp-p b { font-size: 9pt; }
+  .cxp-legend { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px 14px; font-size: 8pt; }
+}
+@media print {
+  .cxp-times { font-size: 7.5pt; font-weight: 700; color: #000; }
+  .cxp-mk { color: #333; }
+}

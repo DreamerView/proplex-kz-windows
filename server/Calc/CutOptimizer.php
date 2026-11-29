@@ -23,10 +23,10 @@ final class CutOptimizer
      * так обычно режут раму, створку и армирование. Пара считается одним отрезком, карта хлыста — общая на два
      * (count = 2). Непарные остатки режутся обычным порядком.
      */
-    public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false): array
+    public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false, ?float $trimEnd = null): array
     {
         if (!$paired) {
-            $r = self::run($pieces, $whip, $kerf, $trim, $remnantMin);
+            $r = self::run($pieces, $whip, $kerf, $trim, $remnantMin, $trimEnd);
             foreach ($r['bars'] as &$b) $b['count'] = 1;
             unset($b);
             return $r + ['whips' => count($r['bars']), 'paired' => false];
@@ -42,8 +42,8 @@ final class CutOptimizer
             }
             if (count($list) % 2) $singles[] = $list[count($list) - 1];
         }
-        $r1 = self::run($pairs, $whip, $kerf, $trim, $remnantMin);
-        $r2 = self::run($singles, $whip, $kerf, $trim, $remnantMin);
+        $r1 = self::run($pairs, $whip, $kerf, $trim, $remnantMin, $trimEnd);
+        $r2 = self::run($singles, $whip, $kerf, $trim, $remnantMin, $trimEnd);
         $bars = [];
         foreach ($r1['bars'] as $b) $bars[] = $b + ['count' => 2];
         foreach ($r2['bars'] as $b) $bars[] = $b + ['count' => 1];
@@ -67,10 +67,11 @@ final class CutOptimizer
         return $role !== null && in_array($role, $list, true);
     }
 
-    public static function run(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0): array
+    /** $trim — кант в начале хлыста, $trimEnd — в конце (null — как в начале). */
+    public static function run(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, ?float $trimEnd = null): array
     {
         if (!$pieces) return ['bars' => [], 'oversize' => [], 'algo' => ''];
-        $usable = $whip - 2 * $trim;
+        $usable = $whip - $trim - ($trimEnd ?? $trim);
         $oversize = array_values(array_filter($pieces, fn($p) => $p['len'] > $usable));
         $fit = array_values(array_filter($pieces, fn($p) => $p['len'] <= $usable));
         usort($fit, fn($p, $q) => $q['len'] <=> $p['len']);

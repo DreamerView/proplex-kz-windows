@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { money, num, STATUS_TONE } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import ProductTurn from '../components/ProductTurn.js';
+import PhotoView from '../components/PhotoView.js';
 import FillSelect from '../components/FillSelect.js';
 import ClientPicker from '../components/ClientPicker.js';
 import JointIcon from '../components/JointIcon.js';
@@ -14,7 +15,7 @@ import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, p
 
 export default {
   name: 'ConstructorView',
-  components: { WindowDrawing, ProductTurn, FillSelect, JointIcon, TplIcon, ClientPicker },
+  components: { WindowDrawing, ProductTurn, PhotoView, FillSelect, JointIcon, TplIcon, ClientPicker },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -203,7 +204,8 @@ export default {
             <button type="button" :class="{ 'is-active': view === 'in' }" @click="turn('in')">Изнутри</button>
             <button type="button" :class="{ 'is-active': view === 'out' }" @click="turn('out')">Снаружи</button>
           </div>
-          <button type="button" class="tool tool--turn" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="free3d ? exit3d() : enter3d()">3D</button>
+          <button type="button" class="tool tool--turn" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
+          <button type="button" class="tool tool--turn" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой вид</button>
           <span class="undo">
             <button type="button" class="tool" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo">↶</button>
             <button type="button" class="tool" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo">↷</button>
@@ -215,7 +217,8 @@ export default {
           <span class="busy-tag" :class="{ 'is-on': busy }">расчёт…</span>
         </div>
         <div class="stage__canvas" @click.self="select(null)">
-          <product-turn v-if="result && (turning || free3d)" :geometry="result.geometry" :depth="sysDepth"
+          <photo-view v-if="result && photo" :geometry="result.geometry" :view="view"/>
+          <product-turn v-else-if="result && (turning || free3d)" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
           <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" editable
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
@@ -2453,6 +2456,7 @@ export default {
     const ay = ref(0);
     const ax = ref(-8);
     const free3d = ref(false);
+    const photo = ref(false);
     const sysDepth = computed(() => +(catalog.value?.systems.find((s) => s.id === c.value?.system_id)?.depth_mm) || 70);
     function enter3d() { ay.value = view.value === 'out' ? 180 : 0; ax.value = -12; ay.value += 25; free3d.value = true; }
     function exit3d() {
@@ -2604,7 +2608,7 @@ export default {
       if (String(id ?? '') !== String(calcId.value ?? '')) load();
     });
 
-    return { shtulpOf, setShtulp, setShtulpActive,
+    return { photo, shtulpOf, setShtulp, setShtulpActive,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,

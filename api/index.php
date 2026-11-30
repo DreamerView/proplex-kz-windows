@@ -21,6 +21,7 @@ use App\Backup;
 use App\Migrator;
 use App\Env;
 use App\HttpException;
+use App\Installer;
 use App\Request;
 use App\Response;
 use App\Router;
@@ -168,11 +169,27 @@ $router->add('GET', '/system', fn() => SystemController::status(), 'system');
 $router->add('POST', '/system/migrate', fn() => SystemController::migrate(), 'system');
 $router->add('POST', '/system/backup', fn() => SystemController::backup(), 'system');
 $router->add('GET', '/system/download', SystemController::download(...), 'system');
+// Выгрузка всех данных (для переноса и новой установки) и загрузка из файла / из копии
+$router->add('GET', '/system/export', fn() => SystemController::export(), 'system');
+$router->add('POST', '/system/restore', SystemController::restore(...), 'system');
+
+// Мастер установки: база данных → с нуля или из выгрузки → администратор (/auth/setup) → вход. Без входа: работает, пока программа не установлена
+$router->add('GET', '/install/status', fn() => Installer::state());
+$router->add('POST', '/install/db', fn(Request $r) => Installer::saveDb($r->json()));
+$router->add('POST', '/install/fresh', fn() => Installer::fresh());
+$router->add('POST', '/install/restore', fn() => Installer::restore());
 
 try {
     $request = Request::capture();
-    // Автообновление базы: новые файлы database/migrations применяются один раз (с копией перед этим)
-    if ($request->path !== '/health') Migrator::ensure();
+    if (str_starts_with($request->path, '/install/')) {
+        if ($request->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') throw new HttpException('Запрос отклонён: обновите страницу', 403);
+        $router->dispatch($request);
+    }
+    if ($request->path !== '/health') {
+        // Не установлена — 503 и шаг мастера; иначе автообновление базы: новые файлы database/migrations — один раз (с копией перед этим)
+        Installer::guard();
+        Migrator::ensure();
+    }
     Auth::check($request);
     // Ежедневная резервная копия — после ответа, при первом запросе дня
     register_shutdown_function(function () {

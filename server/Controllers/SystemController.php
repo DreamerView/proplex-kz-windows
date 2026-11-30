@@ -114,6 +114,39 @@ final class SystemController
         return ['name' => $name, 'status' => self::status()];
     }
 
+    /** Скачать свежую выгрузку всех данных программы (файл для новой установки или переноса на другой сервер). */
+    public static function export(): never
+    {
+        $name = Backup::export();
+        Audit::log('system', null, 'export', 'Выгрузка базы ' . $name);
+        $path = Backup::path($name);
+        header('Content-Type: application/octet-stream');
+        header('Content-Disposition: attachment; filename="proplex-windows_' . date('Y-m-d_Hi') . substr($name, strpos($name, '.sql')) . '"');
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: no-store');
+        readfile($path);
+        exit;
+    }
+
+    /**
+     * Загрузить базу: из файла (тело запроса) или из копии на сервере (?name=). Все данные заменяются данными файла,
+     * перед этим — резервная копия текущих. После загрузки — выход (пользователи теперь из файла).
+     */
+    public static function restore(Request $r): array
+    {
+        $name = (string)($r->query['name'] ?? '');
+        $tmp = $name === '' ? \App\Installer::upload() : null;
+        try {
+            $rep = Backup::restore($tmp ?? Backup::path($name));
+        } finally {
+            if ($tmp) @unlink($tmp);
+        }
+        Audit::log('system', null, 'restore', 'Загружена база ' . ($name !== '' ? "из копии $name" : 'из файла') . ($rep['created'] ? ' (выгрузка от ' . $rep['created'] . ')' : '')
+            . ($rep['backup'] ? "; прежние данные — в копии {$rep['backup']}" : ''));
+        Auth::logout();
+        return ['report' => $rep];
+    }
+
     /** Скачать копию (файл .sql.gz — восстанавливается импортом в phpMyAdmin). */
     public static function download(Request $r): never
     {

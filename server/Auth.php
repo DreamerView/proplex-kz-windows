@@ -203,6 +203,8 @@ final class Auth
         if ($app !== '' && !hash_equals($app, (string)($in['app_password'] ?? ''))) throw new HttpException('Неверный пароль программы (APP_PASSWORD из .env)', 403);
         $id = Users::create(['login' => $in['login'] ?? '', 'name' => $in['name'] ?? '', 'role' => 'admin', 'password' => $in['password'] ?? '']);
         self::$hasUsers = true;
+        // Мастер установки: создать и перейти к входу (no_login) — иначе сразу войти
+        if (!empty($in['no_login'])) return ['ok' => true, 'id' => $id];
         return self::login((string)$in['login'], (string)$in['password']);
     }
 

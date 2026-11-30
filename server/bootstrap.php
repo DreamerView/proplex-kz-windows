@@ -12,6 +12,7 @@ require __DIR__ . '/Audit.php';
 require __DIR__ . '/Users.php';
 require __DIR__ . '/Backup.php';
 require __DIR__ . '/Migrator.php';
+require __DIR__ . '/Installer.php';
 require __DIR__ . '/Orders.php';
 foreach (['Calc', 'Controllers'] as $dir) {
     foreach (glob(__DIR__ . "/$dir/*.php") ?: [] as $file) {

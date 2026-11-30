@@ -19,6 +19,14 @@ async function request(method, path, body) {
   return data;
 }
 
+/** Отправить файл как есть (тело запроса) — выгрузка базы может быть большой, без кодирования в JSON. */
+async function upload(path, file) {
+  const res = await fetch(`/api${path}`, { method: 'POST', headers: { 'X-Requested-With': 'pw', 'Content-Type': 'application/octet-stream' }, body: file, credentials: 'same-origin' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error || (res.status === 413 ? 'Файл слишком большой для сервера' : `Ошибка ${res.status}`), res.status, data.errors);
+  return data;
+}
+
 const qs = (params) => {
   const p = new URLSearchParams(Object.entries(params || {}).filter(([, v]) => v !== '' && v != null));
   return p.toString() ? `?${p}` : '';
@@ -39,6 +47,13 @@ export const api = {
   system: () => request('GET', '/system'),
   migrate: () => request('POST', '/system/migrate', {}),
   backup: () => request('POST', '/system/backup', {}),
+  restoreFile: (file) => upload('/system/restore', file),
+  restoreBackup: (name) => request('POST', `/system/restore?name=${encodeURIComponent(name)}`, {}),
+  // Мастер установки
+  installStatus: () => request('GET', '/install/status'),
+  installDb: (data) => request('POST', '/install/db', data),
+  installFresh: () => request('POST', '/install/fresh', {}),
+  installRestore: (file) => upload('/install/restore', file),
   refreshSpec: (orderId) => request('PUT', `/orders/${orderId}`, { refresh_spec: true }),
   catalog: () => request('GET', '/catalog'),
   calc: (construction) => request('POST', '/calc', construction),

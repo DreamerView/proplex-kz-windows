@@ -28,12 +28,12 @@ export function handleSvg2d(x, y, angle, col, uid, codes = []) {
     // тень розетки и рычага на створке — рычаг «висит» над ней
     + `<path d="${ROSE_PATH}" fill="#000" fill-opacity=".18" filter="${sh}" transform="translate(3 5)"/>`
     + `<path d="${LEVER_PATH}" fill="#000" fill-opacity=".32" filter="${sh}" transform="translate(10 13)"/>`
-    + `<path d="${ROSE_PATH}" fill="${col}" ${st}/><path d="${ROSE_PATH}" fill="${metal}"/>`
+    + `<path d="${ROSE_PATH}" fill="${col}" ${st}/><path d="${ROSE_PATH}" fill="${metal}" class="sheen"/>`
     + `<path d="${roundRect(ROSE.w - 7, ROSE.h - 7, ROSE.r - 3)}" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.1" vector-effect="non-scaling-stroke"/>`
     + key
-    + `<path d="${LEVER_PATH}" fill="${col}" ${st}/><path d="${LEVER_PATH}" fill="${metal}"/>`
+    + `<path d="${LEVER_PATH}" fill="${col}" ${st}/><path d="${LEVER_PATH}" fill="${metal}" class="sheen"/>`
     + `<path d="${LEVER_GLINT}" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`
-    + `<circle cx="0" cy="0" r="${BOSS_R}" fill="${col}" ${st}/><circle cx="0" cy="0" r="${BOSS_R}" fill="url(#${uid}hboss)"/>`
+    + `<circle cx="0" cy="0" r="${BOSS_R}" fill="${col}" ${st}/><circle cx="0" cy="0" r="${BOSS_R}" fill="url(#${uid}hboss)" class="sheen"/>`
     + `<circle cx="0" cy="0" r="${BOSS_R - 5}" fill="none" stroke="#000" stroke-opacity=".12" vector-effect="non-scaling-stroke"/>`
     + btn + '</g>';
 }

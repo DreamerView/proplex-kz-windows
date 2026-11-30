@@ -1942,6 +1942,26 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .login__field input { font-size: 15px; padding: 9px 11px; }
 .login__btn { justify-content: center; padding: 10px; font-size: 15px; }
 .login__skip, .login__hint { text-align: center; font-size: 12px; }
+/* Мастер установки */
+.install__card { width: min(560px, 100%); }
+.install__steps { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-size: 12px; color: var(--c-muted); }
+.install__steps li { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.install__steps li span { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--c-border); font-size: 11px; font-weight: 700; background: #fff; }
+.install__steps li.is-now { color: var(--c-text, #111); font-weight: 600; }
+.install__steps li.is-now span { background: #2563eb; border-color: #2563eb; color: #fff; }
+.install__steps li.is-done span { background: #e7f6ec; border-color: #9dd3ad; color: #1f7a3a; }
+.install__form { display: grid; gap: 12px; }
+.install__row { display: grid; grid-template-columns: 1fr 110px; gap: 10px; }
+.install__check { display: flex; gap: 8px; align-items: center; justify-content: flex-start; font-size: 13px; }
+.install__check input, .sys-restore__ok input { width: auto; flex: none; margin: 0; }
+.install__choice { display: grid; gap: 10px; }
+.install__opt { text-align: left; display: grid; gap: 4px; padding: 12px 14px; border: 1.5px solid var(--c-border); border-radius: 10px; background: #fff; cursor: pointer; font: inherit; }
+.install__opt b { font-size: 15px; }
+.install__opt small { color: var(--c-muted); font-size: 12.5px; line-height: 1.4; }
+.install__opt:hover { border-color: #93b4ff; }
+.install__opt.is-on { border-color: #2563eb; background: #f3f7ff; box-shadow: 0 0 0 3px rgb(37 99 235 / .12); }
+.install__env textarea { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+@media (max-width: 520px) { .install__steps { grid-template-columns: repeat(2, 1fr); } .install__row { grid-template-columns: 1fr 90px; } }
 .side-user { margin-top: auto; padding: 12px 14px; border-top: 1px solid rgb(255 255 255 / .08); display: grid; gap: 6px; }
 .side-user__who { display: flex; gap: 8px; align-items: center; color: #e6ebf2; font-size: 13px; }
 .side-user__who small { display: block; color: #93a1b2; font-size: 11px; }
@@ -2084,3 +2104,23 @@ tr.is-off td { opacity: .55; }
 .bases__import { justify-self: stretch; text-align: center; margin-bottom: 6px; cursor: pointer; }
 .bases__export { display: inline-flex; gap: 10px; align-items: center; margin-bottom: 8px; }
 .pw-modal.bases__imp { width: min(760px, 100%); max-height: 90vh; overflow: auto; }
+.drawing .prof-strip { pointer-events: none; }
+
+/* ---------- Цветной профиль и ламинация: светотень мягким светом — оттенок не выцветает ---------- */
+.drawing.is-colored .prof-edge, .drawing.is-colored .prof-strip, .drawing.is-colored .mf-light, .drawing.is-colored .mf-dark,
+.drawing.is-colored .mf-face, .drawing.is-colored .mf-rebate, .drawing.is-colored .mf-shadow { mix-blend-mode: soft-light; }
+.drawing.is-colored .prof-strip { opacity: 1; }
+.drawing.is-wood .face { filter: saturate(1.08); }
+/* Ручки: блеск металла мягким светом — цвет ручки насыщенный, блик остаётся */
+.drawing .handle .sheen { mix-blend-mode: soft-light; }
+
+/* ---------- Живой вид (WebGL) ---------- */
+.photo3d { position: relative; width: 100%; min-height: 520px; height: min(72vh, 760px); border-radius: 10px; overflow: hidden; background: #e9e6e1; }
+.stage.is-full .photo3d { height: calc(100vh - 140px); }
+.photo3d canvas { display: block; cursor: grab; }
+.photo3d canvas:active { cursor: grabbing; }
+.photo3d__msg { position: absolute; inset: 0; display: grid; place-items: center; color: #5d6977; font-size: 14px; }
+.photo3d__msg--err { color: var(--c-danger); }
+.photo3d__hint { position: absolute; left: 10px; bottom: 8px; background: rgb(255 255 255 / .7); padding: 2px 8px; border-radius: 6px; pointer-events: none; }
+.sys-restore { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 12px; border: 1px dashed var(--c-border); border-radius: 8px; }
+.sys-restore__ok { display: flex; gap: 6px; align-items: center; }

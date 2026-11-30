@@ -22,6 +22,7 @@ import LoginView from './views/LoginView.js';
 import UsersView from './views/UsersView.js';
 import SystemView from './views/SystemView.js';
 import HistoryView from './views/HistoryView.js';
+import InstallView from './views/InstallView.js';
 import { auth, loadMe, can } from './auth.js';
 
 // History API: красивые URL без #. Apache (.htaccess) отдаёт index.html на любой путь.
@@ -53,6 +54,7 @@ export const router = createRouter({
     { path: '/bases', component: BasesView, meta: { title: 'Профильные и фурнитурные базы', caps: ['catalog', 'rules'] } },
     { path: '/catalog/:table?', component: CatalogView, meta: { title: 'Материалы и цены', caps: ['catalog'] } },
     { path: '/company', component: CompanyView, meta: { title: 'Компания и КП', caps: ['company'] } },
+    { path: '/install', component: InstallView, meta: { title: 'Установка', bare: true, public: true } },
     { path: '/login', component: LoginView, meta: { title: 'Вход', bare: true, public: true } },
     { path: '/users', component: UsersView, meta: { title: 'Пользователи', caps: ['users'] } },
     { path: '/system', component: SystemView, meta: { title: 'Обновления и копии', caps: ['system'] } },
@@ -66,7 +68,11 @@ export const router = createRouter({
 const HOME = [['/', ['orders', 'orders.view']], ['/jobs', ['jobs', 'jobs.view']], ['/calc', ['calc']], ['/catalog', ['catalog']], ['/rules', ['rules']]];
 router.beforeEach(async (to) => {
   if (!auth.loaded) {
-    try { await loadMe(); } catch { /* сервер недоступен — покажем страницу как есть */ return true; }
+    try { await loadMe(); } catch (e) {
+      // Программа не установлена (нет базы / база пустая) — мастер установки; иначе сервер недоступен — страница как есть
+      if (e.errors && e.errors.install) return to.path === '/install' ? true : '/install';
+      return true;
+    }
   }
   if (to.meta.public) return true;
   if (!auth.user) return { path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} };

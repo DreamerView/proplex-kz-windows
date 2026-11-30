@@ -14,6 +14,13 @@ namespace App;
 final class Migrator
 {
     private const LOCK = 'pw_migrate';
+    private static bool $journalOk = false;
+
+    /** Забыть проверку журнала (после загрузки базы из файла журнал другой). */
+    public static function reset(): void
+    {
+        self::$journalOk = false;
+    }
 
     /** Применить ожидающие обновления (если есть). → ['applied' => [...], 'backup' => ?string]. */
     public static function ensure(): array
@@ -71,8 +78,7 @@ final class Migrator
     /** Журнал обновлений; для рабочей базы без журнала — отметить уже применённые по структуре. */
     private static function journal(): void
     {
-        static $ok = false;
-        if ($ok) return;
+        if (self::$journalOk) return;
         $pdo = Database::pdo();
         if (!self::tableExists('schema_migrations')) {
             $pdo->exec('CREATE TABLE IF NOT EXISTS ' . Database::table('schema_migrations') . ' (
@@ -92,7 +98,7 @@ final class Migrator
                 for ($i = 0; $i <= $cut; $i++) $ins->execute([$files[$i]]);
             }
         }
-        $ok = true;
+        self::$journalOk = true;
     }
 
     /** Признак применённого файла: последний CREATE TABLE или ALTER TABLE … ADD [COLUMN] в нём. */

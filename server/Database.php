@@ -29,6 +29,20 @@ final class Database
         return self::$pdo;
     }
 
+    /** Сбросить подключение (после смены настроек базы). */
+    public static function reset(): void
+    {
+        self::$pdo = null;
+    }
+
+    /** Есть ли таблица программы (с префиксом). */
+    public static function hasTable(string $name): bool
+    {
+        $q = self::pdo()->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?');
+        $q->execute([Env::get('DB_PREFIX', '') . $name]);
+        return (int)$q->fetchColumn() > 0;
+    }
+
     /** Имя таблицы с префиксом DB_PREFIX — чтобы не конфликтовать на общей базе хостинга. */
     public static function table(string $name): string
     {

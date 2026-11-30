@@ -1,5 +1,5 @@
 import { ref, computed, onMounted } from 'vue';
-import { can } from '../auth.js';
+import { auth, can } from '../auth.js';
 import { api } from '../api.js';
 import { money, date, STATUS_TONE } from '../format.js';
 
@@ -7,7 +7,8 @@ export default {
   name: 'DashboardView',
   template: `
     <p v-if="error" class="alert alert--error">{{ error }}</p>
-    <p v-if="unprotected" class="alert alert--error">⚠ Программа открыта без пароля. На хостинге задайте APP_PASSWORD в файле .env — иначе клиенты, цены и маржа доступны всем, кто знает адрес.</p>
+    <p v-if="unprotected" class="alert alert--error">⚠ Программа открыта без пароля: клиенты, цены и маржа доступны всем, кто знает адрес.
+      <router-link to="/login" class="btn btn--xs">Создать администратора</router-link> — после этого вход только по логину и паролю.</p>
     <!-- Сегодня: что сделать — замеры, монтажи, просрочки, оплаты -->
     <section class="card today">
       <div class="card__head"><h2 class="card__title">Сегодня, {{ todayText }}</h2><span v-if="loading" class="muted small">загрузка…</span></div>
@@ -91,7 +92,8 @@ export default {
       try {
         const h = await fetch('/api/health').then((r) => r.json());
         const local = /\.local$|^localhost$|^127\./.test(location.hostname);
-        unprotected.value = !h.protected && !local;
+        // Опасно, только пока нет пользователей (вход по логинам не включён) и не задан общий пароль APP_PASSWORD
+        unprotected.value = auth.setup && !h.protected && !local;
         const r = await api.orders();
         orders.value = r.data;
         statuses.value = r.statuses;

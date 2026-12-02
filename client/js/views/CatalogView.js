@@ -112,9 +112,23 @@ export default {
         </details>
       </template>
       <template v-else-if="table === 'hardware'">
-        <!-- Номенклатура фурнитуры: каталоги по бренду / отделу и товары -->
+        <!-- Главное — переход в конструктор комплектаций; остальное — по подвкладкам, без длинной ленты -->
+        <div class="hw-go">
+          <div class="hw-go__txt">
+            <b>🔩 Комплектации фурнитуры — что ставится на створку</b>
+            <span>Приводы, ножницы, петли, цапфы, варианты (11 / 8 мм, грибок…), цена на створку — с картинками, по брендам.</span>
+          </div>
+          <router-link to="/hw-kits" class="btn">Открыть настройку →</router-link>
+        </div>
+        <div class="hw-go__kits">
+          <span class="muted small">Сразу к набору:</span>
+          <router-link v-for="h in windowHw" :key="h.id" :to="'/hw-kits/' + h.id" class="chip">⚙ {{ h.name }}</router-link>
+        </div>
+        <div class="seg hw-part">
+          <button v-for="(t, k) in HW_PARTS" :key="k" type="button" :class="{ 'is-active': hwPart === k }" @click="hwPart = k">{{ t }}</button>
+        </div>
+        <template v-if="hwPart === 'nom'">
         <div class="hw-nom">
-          <h3 class="card__title">Номенклатура фурнитуры</h3>
           <p class="muted small">Перечень товаров по каталогам (бренд или отдел: VHS, Roto, ручки, прочая фурнитура…): артикул, наименование, цена, упаковка,
             саморезы (сколько и каким артикулом), цапфы, ось 9/13, диапазоны по фальцу (FFB — ширина, FFH — высота), масса створки.
             Состав наборов и опции створки ссылаются на эти товары — цену и наименование меняете здесь, расчёт и закупка берут их отсюда.</p>
@@ -131,10 +145,13 @@ export default {
           <editable-table v-if="hwCat" :key="'hc' + hwCat" table="hw_articles" :query="'catalog_id=' + hwCat" :cols="hwArtCols" :filter="hwArtFilter"
                           group-by="grp" collapsible :defaults="{ catalog_id: hwCat, grp: 'Прочее', unit: 'шт', mount_on: 'sash', sort: 100 }" @changed="loadLookups('hw_articles')"/>
         </div>
-        <p class="muted small">Оконная фурнитура — цена комплекта на створку по типу открывания (если состав не загружен). Дверная — замок, цилиндр, гарнитур (поле «Ручка»), петли и доводчик.</p>
-        <editable-table table="hardware" :cols="hardwareCols" @changed="loadLookups('hardware')"/>
-        <div class="hw-items">
-          <h3 class="card__title">Опции фурнитуры (карточки в конструкторе)</h3>
+        </template>
+        <template v-else-if="hwPart === 'sets'">
+          <p class="muted small">Наборы фурнитуры и бренд. Оконная — цена комплекта на створку по типу открывания (когда у набора нет состава по деталям).
+            Дверная — замок, цилиндр, гарнитур (поле «Ручка»), петли и доводчик. Состав по деталям настраивается в «Комплектациях фурнитуры».</p>
+          <editable-table table="hardware" :cols="hardwareCols" @changed="loadLookups('hardware')"/>
+        </template>
+        <template v-else-if="hwPart === 'opts'">
           <p class="muted small">Что можно выбрать для створки: петли, прижимы, ручку, замок, сердцевину, доп. функции. Описание — простыми словами, его видит менеджер и клиент.
             «Выбор»: одно — одна опция в группе (как переключатель), несколько — галочки. «Для»: window — все окна, door — двери или виды открывания через запятую (turn, tilt_turn, tilt).
             Цена — за створку, за каждый прижим или за каждую петлю. «По умолч.» — что стоит, пока не выбрали другое.</p>
@@ -144,46 +161,24 @@ export default {
             на створку, на каждую цапфу или на каждую петлю. Цена опции тогда = сумма товаров (поле «Цена» опции — надбавка сверху, обычно 0).
             Свою фурнитуру: добавьте товар в каталог «Прочая фурнитура», создайте опцию (где ставится, для каких створок, размеры) и привяжите товар здесь.</p>
           <editable-table table="hw_option_items" :cols="hwOptItemCols" group-by="option_id" :group-labels="hwOptLabels" :defaults="{ option_id: lookups.hw_options[0]?.id, qty: 1, per: 'sash', sort: 100 }" @changed="loadHwOptItems"/>
-        </div>
-        <div class="hw-items">
+        </template>
+        <template v-else>
+          <p class="muted small">Состав набора можно получить от поставщика в Excel: скачайте шаблон, отправьте поставщику, загрузите заполненный файл.
+            Детали появятся в «Комплектациях фурнитуры» — там их и проверяйте (сборка, узлы, проверка размеров).</p>
           <div class="hw-items__head">
-            <div>
-              <h3 class="card__title">Состав фурнитуры (детали от поставщика)</h3>
-              <p class="muted small">Если состав загружен, программа считает фурнитуру по деталям: подбирает их по типу открывания и размеру створки,
-                считает саморезы и расставляет точки прижима на чертеже по количеству цапф. Без состава — по цене комплекта из таблицы выше.</p>
-            </div>
             <select v-model.number="hwId" class="hw-items__pick">
               <option v-for="h in windowHw" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select>
+            <router-link v-if="hwId" :to="'/hw-kits/' + hwId" class="btn btn--sm btn--ghost">⚙ Открыть набор</router-link>
           </div>
           <ol class="hw-steps">
             <li><a class="btn btn--sm" :href="'/api/hardware/' + hwId + '/template'" :class="{ 'is-disabled': !hwId }">⬇ Шаблон Excel для поставщика</a>
-              <span class="muted small">— отправьте поставщику: в файле лист с колонками и лист «Как заполнять».</span></li>
+              <span class="muted small">— в файле лист с колонками и лист «Как заполнять».</span></li>
             <li><label class="btn btn--sm btn--ghost">⬆ Загрузить заполненный файл<input type="file" accept=".xlsx,.csv" hidden @change="importHw"></label>
-              <span class="muted small">— .xlsx или .csv; состав этой фурнитуры будет заменён.</span></li>
-            <li><span class="muted small">Проверьте и поправьте детали в таблице ниже — изменения сохраняются сразу.</span></li>
+              <span class="muted small">— .xlsx или .csv; состав этого набора будет заменён.</span></li>
           </ol>
           <p v-if="hwMsg" class="alert" :class="hwOk ? 'alert--ok' : 'alert--error'" style="white-space: pre-line">{{ hwMsg }}</p>
-          <!-- Примерка: какие детали подберутся на створку такого размера -->
-          <div v-if="hwId" class="kit-try">
-            <b>Примерка состава</b>
-            <select v-model="tryF.opening"><option value="tilt_turn">пов.-откидная</option><option value="turn">поворотная</option><option value="tilt">откидная</option></select>
-            <label>фальц <input type="number" v-model.number="tryF.w" step="10"> × <input type="number" v-model.number="tryF.h" step="10"> мм</label>
-            <label>масса <input type="number" v-model.number="tryF.kg" step="5"> кг</label>
-            <select v-model="tryF.codes" multiple class="kit-try__opts" title="Опции створки (Ctrl — несколько)">
-              <option v-for="o in hwOptCodes" :key="o.code" :value="o.code">{{ o.name }}</option>
-            </select>
-            <button class="btn btn--sm" @click="runTry">Подобрать</button>
-            <div v-if="tryRes" class="kit-try__res">
-              <span v-for="(r, k) in tryRes.items" :key="k" class="kit-try__chip" :title="r.name">{{ r.sku }}<small v-if="+r.qty !== 1"> ×{{ +r.qty }}</small></span>
-              <span class="muted small">· цапф {{ tryRes.cams }}</span>
-              <span v-if="!tryRes.items.length" class="text-danger small">ничего не подобрано — проверьте диапазоны</span>
-            </div>
-          </div>
-          <editable-table v-if="hwId" :key="hwId + '-' + hwVer" table="hw_items" :query="'hardware_id=' + hwId" :cols="hwItemCols"
-                          group-by="slot" :group-labels="SLOT_LABELS" :groups="Object.keys(SLOT_LABELS)" collapsible
-                          :defaults="{ hardware_id: hwId, opening: 'tilt_turn', unit: 'шт', qty: 1, lock_side: 'handle', slot: 'extra' }" @changed="tryRes = null"/>
-        </div>
+        </template>
       </template>
       <template v-else-if="table === 'colors'">
         <div class="explain">
@@ -764,6 +759,8 @@ export default {
     // Состав фурнитуры
     const windowHw = computed(() => lookups.hardware.filter((h) => h.kind !== 'door'));
     const hwId = ref(null);
+    const HW_PARTS = { nom: 'Номенклатура и цены', sets: 'Наборы', opts: 'Опции створки', excel: 'Состав из Excel' };
+    const hwPart = ref('nom');
     const hwVer = ref(0);
     const hwMsg = ref('');
     const hwOk = ref(false);
@@ -896,7 +893,7 @@ export default {
       { f: 'notes', label: 'Что поставляет', type: 'text', w: 260 }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
 
-    return { supImport, shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
+    return { HW_PARTS, hwPart, supImport, shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
       reinfMode, reinfSys, matchRole, matchPreview, matchAll, matchHidden, previewCode, secName,
       ROLE_SHORT, linkFit, unlinkFit, stiffness, sysCheck, runCheck, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
       catRows, catCols, catLabel, money,

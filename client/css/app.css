@@ -2387,3 +2387,13 @@ tr.is-off td { opacity: .55; }
   .hwk-val select { grid-column: 2 / -1; }
   .hwk-pick__in, .hwk-where { grid-template-columns: 1fr; }
 }
+
+/* «Материалы и цены → Фурнитура»: вход в конструктор комплектаций и подвкладки */
+.hw-go { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 14px 16px; border-radius: 12px;
+  background: linear-gradient(135deg, #eef4ff, #f5f0ff); border: 1px solid #c9d8fb; }
+.hw-go__txt { display: grid; gap: 3px; }
+.hw-go__txt b { font-size: 16px; }
+.hw-go__txt span { color: var(--c-muted, #6b7785); font-size: 13px; }
+.hw-go__kits { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 14px; }
+.hw-go__kits .chip { text-decoration: none; }
+.hw-part { margin-bottom: 12px; }

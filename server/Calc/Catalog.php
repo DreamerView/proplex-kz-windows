@@ -124,6 +124,20 @@ final class Catalog
         return $by[$optionId] ?? [];
     }
 
+    /** Параметры комплектации набора фурнитуры (цапфы, петли, низ створки…) — pw_hw_params. */
+    public function hwParams(int $hardwareId): array
+    {
+        $by = $this->cache['hw_params#by'] ??= (function () {
+            $out = [];
+            try {
+                foreach ($this->rows('hw_params', '1 = 1', 'sort, id') as $r) $out[(int)$r['hardware_id']][] = $r;
+            } catch (\Throwable) {
+            }
+            return $out;
+        })();
+        return $by[$hardwareId] ?? [];
+    }
+
     public function generalArticle(string $role): ?array
     {
         foreach ($this->rows('articles') as $a) {
@@ -300,6 +314,17 @@ final class Catalog
             'mass_colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => !empty($c['mass']))), ['id', 'name', 'code', 'hex', 'mass_pct']),
             'acc_colors' => $pick($this->accColors(), ['id', 'element', 'name', 'hex', 'price_add', 'is_default']),
             'hw_options' => $pick($this->hwOptions(), ['id', 'grp', 'choice', 'code', 'name', 'descr', 'icon', 'applies', 'per', 'price', 'is_default']),
+            // Параметры комплектации наборов, выбираемые на створке: hardware_id → [{code, name, vals: {код: название}, def}]
+            'hw_params' => (function () {
+                $out = [];
+                foreach ($this->rows('hardware') as $h) {
+                    foreach ($this->hwParams((int)$h['id']) as $p) {
+                        if (!(int)$p['per_sash']) continue;
+                        $out[(int)$h['id']][] = ['code' => $p['code'], 'name' => $p['name'], 'vals' => HwKit::vals((string)$p['vals']), 'def' => $p['def'], 'from_opt' => $p['from_opt']];
+                    }
+                }
+                return (object)$out;
+            })(),
             'glass_options' => $pick($this->rows('glass_options', 'active = 1', 'sort, id'), ['id', 'code', 'name', 'descr', 'icon', 'price_m2', 'price_pcs', 'panel']),
             'mosq_systems' => $pick($this->rows('mosq_systems', 'active = 1', 'sort, id'), ['id', 'name', 'size_add', 'is_default']),
             'mosq_meshes' => $pick($this->rows('mosq_meshes', 'active = 1', 'sort, id'), ['id', 'name', 'price_m2', 'is_default']),

@@ -380,6 +380,19 @@ export default {
               </div>
             </div>
 
+            <!-- Комплектация створки: параметры набора фурнитуры (цапфы, петли, низ створки…) — из «Комплектаций фурнитуры» -->
+            <div class="cm__sec" v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash) && !selNode.no_hw && sashHwParams.length">
+              <span class="cm__label">Комплектация фурнитуры <small class="muted">· {{ catalog.hardware.find((h) => h.id === sashHwId)?.name }}</small></span>
+              <div class="cm__grid hwp-grid">
+                <label v-for="p in sashHwParams" :key="p.code"><span class="cm__label">{{ p.name }}</span>
+                  <select :value="selNode.hw_params?.[p.code] ?? ''" @change="setHwParam(p.code, $event.target.value)">
+                    <option value="">авто: {{ hwParamAuto(p) }}</option>
+                    <option v-for="(label, k) in p.vals" :key="k" :value="k">{{ label }}</option>
+                  </select></label>
+              </div>
+              <small v-if="selCell?.hw_kit?.params" class="muted">Сейчас: {{ hwParamNow }}</small>
+            </div>
+
             <!-- Детали фурнитуры этой створки: заменить, убрать, добавить -->
             <div class="cm__sec" v-if="selCell && selCell.hw_kit && multi.length <= 1">
               <span class="cm__label">Детали фурнитуры этой створки
@@ -1198,6 +1211,29 @@ export default {
       else list = list.includes(o.id) ? list.filter((id) => id !== o.id) : list.concat(o.id);
       setAll('hw_opts', list);
     }
+    // ----- Параметры комплектации набора фурнитуры на створке (node.hw_params) -----
+    const sashHwId = computed(() => +(selNode.value?.hardware_id || c.value?.hardware_id || 0));
+    const sashHwParams = computed(() => (catalog.value?.hw_params || {})[sashHwId.value] || []);
+    /** «Авто»: что будет без выбора — из опций клиента (from_opt) или по умолчанию. */
+    function hwParamAuto(p) {
+      const codes = (catalog.value?.hw_options || []).filter((o) => effOpts.value.includes(o.id) && o.code).map((o) => o.code);
+      for (const t of String(p.from_opt || '').split(/\s+/)) {
+        const m = t.match(/^(\w+)=(.+)$/);
+        if (m && codes.includes(m[1]) && p.vals[m[2]]) return p.vals[m[2]].split(/ \(|: /)[0] + ' (по опции)';
+      }
+      return String(p.vals[p.def] || Object.values(p.vals)[0] || '').split(/ \(|: /)[0];
+    }
+    const hwParamNow = computed(() => {
+      const v = selCell.value?.hw_kit?.params || {};
+      return sashHwParams.value.map((p) => String(p.vals[v[p.code]] || v[p.code] || '').split(/ \(|: /)[0]).filter(Boolean).join(' · ');
+    });
+    function setHwParam(code, value) {
+      for (const n of targetNodes()) {
+        const next = { ...(n.hw_params || {}) };
+        if (value === '') delete next[code]; else next[code] = value;
+        if (Object.keys(next).length) n.hw_params = next; else delete n.hw_params;
+      }
+    }
     const effGlassOpts = computed(() => selNode.value?.glass_opts ?? c.value?.glass_opts ?? []);
     function toggleGlassOpt(o) {
       let list = [...effGlassOpts.value];
@@ -1858,7 +1894,8 @@ export default {
     }
     // ----- Детали фурнитуры створки (node.hw_edit: swap / remove / add) -----
     const SLOT_NAMES = { drive: 'Привод', corner: 'Угол', scissors: 'Ножницы', mid_lock: 'Промеж.', v_lock: 'Верт. замок', microlift: 'Микролифт',
-      hinge_top: 'Петли верх', hinge_bottom: 'Петли низ', hinge_mid: 'Ср. петля', cover: 'Декоры', striker: 'Ответные', handle: 'Ручка', extra: 'Доп.' };
+      hinge_top: 'Петли верх', hinge_bottom: 'Петли низ', hinge_mid: 'Ср. петля', cover: 'Декоры', striker: 'Ответные', handle: 'Ручка', extra: 'Доп.',
+      bolt: 'Шпингалет', scissors_drive: 'Задн. прижим', ext: 'Удлинитель', aux_drive: 'Вспом. привод', mid_press: 'Ср. прижим' };
     const hwItemsAll = ref({});   // hardware_id → все детали состава (для «добавить»)
     async function loadHwItems(id) {
       if (!id || hwItemsAll.value[id]) return;
@@ -2608,7 +2645,7 @@ export default {
       if (String(id ?? '') !== String(calcId.value ?? '')) load();
     });
 
-    return { photo, shtulpOf, setShtulp, setShtulpActive,
+    return { photo, shtulpOf, setShtulp, setShtulpActive, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,

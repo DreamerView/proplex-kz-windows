@@ -40,7 +40,9 @@ final class AdminController
         'hw_catalogs' => ['name' => 's', 'brand' => 'so', 'brand_id' => 'in', 'kind' => 's', 'supplier_id' => 'in', 'currency' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
         'hw_articles' => ['catalog_id' => 'i', 'grp' => 's', 'slot' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'pack_qty' => 'fn',
             'screws' => 'i', 'screw_id' => 'in', 'locks' => 'i', 'axis' => 'so', 'ffb_from' => 'in', 'ffb_to' => 'in', 'ffh_from' => 'in', 'ffh_to' => 'in',
-            'part_len' => 'in', 'max_kg' => 'in', 'mount_on' => 's', 'color' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+            'part_len' => 'in', 'max_kg' => 'in', 'mount_on' => 's', 'color' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b', 'cam' => 'so', 'hand' => 'so'],
+        // Параметры комплектации набора фурнитуры (конфигуратор): код, значения «код=название|…», по умолчанию, связь с опциями
+        'hw_params' => ['hardware_id' => 'i', 'code' => 's', 'name' => 's', 'vals' => 't', 'def' => 'so', 'from_opt' => 'so', 'per_sash' => 'b', 'note' => 'so', 'sort' => 'i'],
         'hw_option_items' => ['option_id' => 'i', 'article_id' => 'i', 'qty' => 'f', 'per' => 's', 'note' => 'so', 'sort' => 'i'],
         'glass_options' => ['code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'price_m2' => 'f', 'price_pcs' => 'f', 'min_area' => 'f', 'panel' => 'b', 'sort' => 'i', 'active' => 'b'],
         'mosq_systems' => ['name' => 's', 'placement' => 's', 'frame_w' => 'i', 'cut_angle' => 'i', 'corner_deduct' => 'i', 'profile_id' => 'in', 'corner_id' => 'in', 'cord_id' => 'in', 'mount_id' => 'in', 'mount_qty' => 'i',
@@ -55,7 +57,7 @@ final class AdminController
         'hardware' => [
             'name' => 's', 'brand_id' => 'in', 'kind' => 's', 'supplier_id' => 'in', 'price_turn' => 'f', 'price_tilt_turn' => 'f', 'price_tilt' => 'f', 'price_handle' => 'f', 'price_mid_lock' => 'f',
             'price_lock' => 'f', 'price_cylinder' => 'f', 'price_hinge' => 'f', 'price_closer' => 'f', 'hinge_4_from' => 'i',
-            'mid_lock_from' => 'i', 'mid_lock_step' => 'i', 'max_sash_kg' => 'i', 'falz_deduct' => 'i', 'active' => 'b',
+            'mid_lock_from' => 'i', 'mid_lock_step' => 'i', 'max_sash_kg' => 'i', 'falz_deduct' => 'i', 'active' => 'b', 'note' => 'so',
         ],
         'colors' => ['name' => 's', 'code' => 'so', 'hex' => 'hex', 'texture' => 's', 'base' => 's', 'price_per_m' => 'f', 'lam_pct' => 'f', 'mass' => 'b', 'mass_pct' => 'f', 'active' => 'b'],
         'sash_limits' => [
@@ -98,8 +100,11 @@ final class AdminController
         'hw_catalogs.currency' => ['KZT', 'RUB'],
         'hw_articles.mount_on' => ['sash', 'frame'],
         'hw_option_items.per' => ['sash', 'lock', 'hinge'],
-        'hw_items.opening' => ['any', 'turn', 'tilt_turn', 'tilt'],
-        'hw_items.lock_side' => ['handle', 'hinge', 'top', 'bottom'],
+        'hw_items.lock_side' => ['handle', 'hinge', 'top', 'bottom', 'corner_th', 'corner_bh', 'corner_tp', 'corner_bp'],
+        'hw_items.per' => ['item', 'lock'],
+        'hw_items.mount_on' => ['sash', 'frame'],
+        'hw_articles.cam' => ['11', '8', 'v'],
+        'hw_articles.hand' => ['L', 'R'],
         'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter', 'pilaster', 'pilaster_metal', 'shtulp', 'shtulp_lock', 'slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush'],
         'kit_rules.cond' => ['any', 'white', 'colored', 'install', 'mosquito', 'door', 'hw_plain'],
     ];
@@ -109,7 +114,7 @@ final class AdminController
     {
         return match (true) {
             $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders'], true) ? ['company'] : ['rules'],
-            in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hardware', 'hw_options', 'colors', 'acc_colors',
+            in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors',
                 'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'reinf_catalog'], true) => ['catalog'],
             $table === 'product_templates' => ['rules', 'calc'],
             $table === 'doc_templates' => ['company'],
@@ -140,7 +145,7 @@ final class AdminController
     {
         $t = ['articles' => 'Материал', 'hw_articles' => 'Фурнитура', 'hw_items' => 'Состав фурнитуры', 'colors' => 'Цвет', 'glass' => 'Заполнение', 'systems' => 'Система',
             'settings' => 'Настройка', 'hardware' => 'Набор фурнитуры', 'hw_options' => 'Опция фурнитуры', 'kit_rules' => 'Правило комплектации', 'reinf_catalog' => 'Армирование',
-            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки'][$table] ?? $table;
+            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки'][$table] ?? $table;
         $name = trim(implode(' ', array_filter([$row['sku'] ?? $row['code'] ?? null, $row['name'] ?? $row['label'] ?? $row['formula'] ?? null], fn($v) => $v !== null && $v !== ''))) ?: ('#' . ($row['id'] ?? ''));
         return "$t: " . mb_substr($name, 0, 120);
     }
@@ -158,6 +163,7 @@ final class AdminController
             'glass' => 'sort, id',
             'reinf_catalog' => 'code, thickness_mm, id',
             'hw_items' => 'hardware_id, sort, id',
+            'hw_params' => 'hardware_id, sort, id',
             'hw_catalogs' => 'sort, id',
             'hw_articles' => 'catalog_id, sort, grp, sku, id',
             'hw_option_items' => 'option_id, sort, id',
@@ -165,7 +171,7 @@ final class AdminController
             default => 'id',
         };
         $where = isset($r->query['grp']) && $p['table'] === 'settings' ? ' WHERE grp = ' . Database::pdo()->quote((string)$r->query['grp']) : '';
-        if ($p['table'] === 'hw_items' && isset($r->query['hardware_id'])) $where = ' WHERE hardware_id = ' . (int)$r->query['hardware_id'];
+        if (in_array($p['table'], ['hw_items', 'hw_params'], true) && isset($r->query['hardware_id'])) $where = ' WHERE hardware_id = ' . (int)$r->query['hardware_id'];
         if ($p['table'] === 'hw_articles' && isset($r->query['catalog_id'])) $where = ' WHERE catalog_id = ' . (int)$r->query['catalog_id'];
         if ($p['table'] === 'hw_option_items' && isset($r->query['option_id'])) $where = ' WHERE option_id = ' . (int)$r->query['option_id'];
         $rows = Database::pdo()->query("SELECT * FROM $table$where ORDER BY $order")->fetchAll();
@@ -287,7 +293,10 @@ final class AdminController
         }
         if ($p['table'] === 'hw_options') Database::pdo()->prepare('DELETE FROM ' . self::table('hw_option_items') . ' WHERE option_id = ?')->execute([$id]);
         // Фурнитура — вместе с её составом
-        if ($p['table'] === 'hardware') Database::pdo()->prepare('DELETE FROM ' . self::table('hw_items') . ' WHERE hardware_id = ?')->execute([$id]);
+        if ($p['table'] === 'hardware') {
+            Database::pdo()->prepare('DELETE FROM ' . self::table('hw_items') . ' WHERE hardware_id = ?')->execute([$id]);
+            Database::pdo()->prepare('DELETE FROM ' . self::table('hw_params') . ' WHERE hardware_id = ?')->execute([$id]);
+        }
         Database::pdo()->prepare('DELETE FROM ' . self::table($p['table']) . ' WHERE id = ?')->execute([$id]);
         $aid = \App\Audit::log($p['table'], $id, 'delete', 'Удалено — ' . self::label($p['table'], $gone), $gone);
         return ['deleted' => $id, 'audit_id' => $aid];
@@ -359,6 +368,30 @@ final class AdminController
             $enum = self::ENUMS["$table.$col"] ?? null;
             if ($enum && $out[$col] !== null && !in_array($out[$col], $enum, true)) {
                 $errors[$col] = 'Недопустимое значение';
+            }
+        }
+        // Состав фурнитуры: открывание — any или список; условие — коды опций и параметры (проверка синтаксиса)
+        if ($table === 'hw_items' && isset($out['opening'])) {
+            $ops = array_values(array_unique(array_filter(array_map('trim', explode(',', str_replace(' ', '', (string)$out['opening']))))));
+            if (!$ops || array_diff($ops, ['any', 'turn', 'tilt_turn', 'tilt']) || (in_array('any', $ops, true) && count($ops) > 1)) $errors['opening'] = 'any или список: tilt_turn, turn, tilt';
+            else $out['opening'] = implode(',', $ops);
+        }
+        if ($table === 'hw_items' && isset($out['opt']) && $out['opt'] !== null) {
+            $out['opt'] = preg_replace('/\s+/', ' ', $out['opt']);
+            foreach (preg_split('/[\s|]+/', $out['opt']) as $a) {
+                if (!preg_match('/^(!?[A-Za-z_]\w*|[A-Za-z_]\w*!?=[\w.,\-]+)$/u', $a)) { $errors['opt'] = "Условие: «{$a}» — пишите код, !код, параметр=значение или параметр!=a,b"; break; }
+            }
+        }
+        if ($table === 'hw_params') {
+            if (isset($out['code']) && (!preg_match('/^[a-z_][a-z0-9_]{0,19}$/', (string)$out['code']) || in_array($out['code'], ['hand', 'opening'], true))) {
+                $errors['code'] = 'Код: латиница в нижнем регистре, цифры, «_»; hand и opening заняты';
+            }
+            if (isset($out['vals'])) {
+                $vals = \App\Calc\HwKit::vals((string)$out['vals']);
+                if (!$vals) $errors['vals'] = 'Значения: код=название|код=название';
+                elseif (array_filter(array_keys($vals), fn($k) => !preg_match('/^[\w.\-]{1,20}$/u', (string)$k))) $errors['vals'] = 'Коды значений — без пробелов, до 20 знаков';
+                elseif (mb_strlen((string)$out['vals']) > 600) $errors['vals'] = 'Не длиннее 600 знаков';
+                if (isset($out['def']) && $out['def'] !== null && $vals && !isset($vals[$out['def']])) $errors['def'] = 'По умолчанию — один из кодов значений';
             }
         }
         if ($errors) {

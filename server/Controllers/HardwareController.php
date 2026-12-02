@@ -24,7 +24,7 @@ final class HardwareController
         'price' => 'Цена за ед., ₸', 'w_from' => 'Ширина по фальцу от, мм', 'w_to' => 'Ширина до, мм', 'h_from' => 'Высота по фальцу от, мм',
         'h_to' => 'Высота до, мм', 'screws' => 'Саморезов на 1 деталь', 'locks' => 'Запорных цапф на 1 деталь', 'lock_side' => 'Где стоят цапфы', 'note' => 'Примечание',
         'part_len' => 'Длина детали L, мм', 'part_len2' => 'Плечо 2 (угол), мм', 'part_from' => 'Отступ от угла, мм', 'cam_pos' => 'Цапфы на детали, мм', 'per' => 'Считать', 'strike_own' => 'Своя ответная планка', 'active' => 'Вкл',
-        'slot' => 'Узел', 'kg_from' => 'Масса створки от, кг', 'kg_to' => 'Масса до, кг', 'opt' => 'Опция (код, !код — без неё)',
+        'slot' => 'Узел', 'kg_from' => 'Масса створки от, кг', 'kg_to' => 'Масса до, кг', 'opt' => 'Условие (опция, параметр)',
         'mount_on' => 'Крепить', 'color_by' => 'Цвет детали',
     ];
 
@@ -60,7 +60,7 @@ final class HardwareController
             ['Заполните по строке на каждую деталь. Размеры — створки по фальцу; пустой диапазон — для любого размера. Не меняйте шапку таблицы.'],
             array_values(self::HEAD)];
         foreach ($items as $it) {
-            $rows[] = [self::OPENING[$it['opening']] ?? $it['opening'], (string)$it['sku'], $it['name'], $it['unit'], $num($it['qty']), ['v' => $num($it['price']), 's' => 'money'],
+            $rows[] = [implode(', ', array_map(fn($o) => self::OPENING[$o] ?? $o, explode(',', (string)$it['opening']))), (string)$it['sku'], $it['name'], $it['unit'], $num($it['qty']), ['v' => $num($it['price']), 's' => 'money'],
                 $num($it['w_from']), $num($it['w_to']), $num($it['h_from']), $num($it['h_to']), (int)$it['screws'], (int)$it['locks'],
                 self::SIDE[$it['lock_side']] ?? $it['lock_side'], (string)($it['note'] ?? ''),
                 $num($it['part_len'] ?? null), $num($it['part_len2'] ?? null), $num($it['part_from'] ?? null), (string)($it['cam_pos'] ?? ''),
@@ -71,7 +71,7 @@ final class HardwareController
         $help = [
             ['Как заполнять состав фурнитуры'], [''],
             ['Колонка', 'Что указать', 'Допустимые значения'],
-            ['Тип открывания', 'Для какой створки деталь', implode(', ', self::OPENING)],
+            ['Тип открывания', 'Для какой створки деталь; несколько — через запятую', implode(', ', self::OPENING)],
             ['Артикул, Наименование', 'Как в вашем каталоге', ''],
             ['Кол-во на створку', 'Сколько деталей ставится на одну створку', 'число, например 1 или 2'],
             ['Цена за ед.', 'Цена для нас, тенге', 'число'],
@@ -88,7 +88,7 @@ final class HardwareController
             ['Вкл', 'нет — деталь в составе, но не используется (вариант на замену)', 'да или нет; пусто — да'],
             ['Узел', 'Привод, ножницы, угол, петли… — по нему подбирается замена детали в створке', implode(', ', \App\Calc\HwKit::SLOTS)],
             ['Масса створки от–до', 'Деталь только для створок такой массы, кг; пусто — любая', 'например 101 и пусто'],
-            ['Опция', 'Код опции створки: деталь только с ней; !код — только без неё; пусто — всегда', 'например strong_hinge или !strong_hinge'],
+            ['Условие (опция, параметр)', 'Код опции створки: деталь только с ней; !код — только без неё; параметр=значение (параметры набора — в «Комплектациях фурнитуры»); hand=L/R — сторона петель. Через пробел — все условия сразу, через | — любое. Пусто — всегда', 'например strong_hinge, !strong_hinge, cam=v hand=L, burglar|cam=v'],
             ['Крепить', 'Куда ставится деталь — цех получает раздельные списки', 'на створку, на раму'],
             ['Цвет детали', 'Декоры, накладки — в цвет накладок петель или ручки изделия', 'как накладки, как ручка или пусто'],
             [''],
@@ -108,8 +108,12 @@ final class HardwareController
         $kind = in_array($in['opening'] ?? '', ['tilt_turn', 'turn', 'tilt'], true) ? $in['opening'] : 'tilt_turn';
         $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('hw_items') . ' WHERE hardware_id = ? ORDER BY sort, id');
         $s->execute([$hw['id']]);
-        $res = \App\Calc\HwKit::match($s->fetchAll(), $kind, (float)($in['w'] ?? 0), (float)($in['h'] ?? 0), (float)($in['kg'] ?? 0),
-            array_values(array_filter(array_map('strval', (array)($in['codes'] ?? [])))));
+        $codes = array_values(array_filter(array_map('strval', (array)($in['codes'] ?? []))));
+        $ps = Database::pdo()->prepare('SELECT * FROM ' . Database::table('hw_params') . ' WHERE hardware_id = ? ORDER BY sort, id');
+        $ps->execute([$hw['id']]);
+        $params = \App\Calc\HwKit::resolve($ps->fetchAll(), array_map('strval', array_filter((array)($in['params'] ?? []), 'is_scalar')), $codes)
+            + ['hand' => in_array($in['hand'] ?? '', ['L', 'R'], true) ? $in['hand'] : 'L'];
+        $res = \App\Calc\HwKit::match($s->fetchAll(), $kind, (float)($in['w'] ?? 0), (float)($in['h'] ?? 0), (float)($in['kg'] ?? 0), $codes, [], $params);
         return ['data' => [
             'items' => array_map(fn($x) => ['id' => (int)$x['item']['id'], 'sku' => (string)$x['item']['sku'], 'name' => $x['item']['name'], 'qty' => $x['qty'], 'slot' => $x['item']['slot'] ?? ''], $res['items']),
             'cams' => $res['cams'],
@@ -159,7 +163,9 @@ final class HardwareController
             $get = fn($key) => isset($map[$key]) ? trim((string)($row[$map[$key]] ?? '')) : '';
             $name = $get('name');
             if ($name === '') continue;
-            $op = $opening[mb_strtolower($get('opening'))] ?? ($get('opening') === '' ? 'any' : null);
+            // Открывание: одно или несколько через запятую («поворотно-откидная, поворотная»)
+            $ops = array_map(fn($o) => $opening[mb_strtolower(trim($o))] ?? null, array_filter(explode(',', $get('opening')), fn($o) => trim($o) !== ''));
+            $op = !$ops ? 'any' : (in_array(null, $ops, true) ? null : (in_array('any', $ops, true) ? 'any' : implode(',', array_unique($ops))));
             $ls = $side[mb_strtolower($get('lock_side'))] ?? ($get('lock_side') === '' ? 'handle' : null);
             if ($op === null) { $errors[] = "Строка $line: тип открывания «{$get('opening')}» — укажите: " . implode(', ', self::OPENING); continue; }
             if ($ls === null) { $errors[] = "Строка $line: «{$get('lock_side')}» — укажите: " . implode(', ', self::SIDE); continue; }
@@ -179,7 +185,7 @@ final class HardwareController
                 'strike_own' => in_array(mb_strtolower($get('strike_own')), ['да', '1', 'yes', '+'], true) ? 1 : 0,
                 'active' => in_array(mb_strtolower($get('active')), ['нет', '0', 'no', '-'], true) ? 0 : 1,
                 'slot' => ($sl = array_search($get('slot'), \App\Calc\HwKit::SLOTS, true)) !== false ? $sl : (isset(\App\Calc\HwKit::SLOTS[$get('slot')]) ? $get('slot') : null),
-                'kg_from' => $dim('kg_from'), 'kg_to' => $dim('kg_to'), 'opt' => mb_substr($get('opt'), 0, 30) ?: null,
+                'kg_from' => $dim('kg_from'), 'kg_to' => $dim('kg_to'), 'opt' => mb_substr(preg_replace('/\s+/', ' ', $get('opt')), 0, 200) ?: null,
                 'mount_on' => str_contains(mb_strtolower($get('mount_on')), 'рам') ? 'frame' : 'sash',
                 'color_by' => ['как накладки' => 'hinge_cover', 'накладки' => 'hinge_cover', 'как ручка' => 'handle', 'ручка' => 'handle'][mb_strtolower($get('color_by'))] ?? null,
             ];

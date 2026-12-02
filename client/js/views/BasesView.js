@@ -112,6 +112,7 @@ export default {
           <p class="muted small">Фурнитурная база — отдельно от профилей. Набор подключается к системам галочками: в конструкторе у системы будут только подключённые наборы.</p>
           <div v-for="h in hwBrand.sets" :key="h.id" class="hw-set">
             <div class="hw-set__head"><b>{{ h.name }}</b> <span class="muted small">{{ h.kind === 'door' ? 'дверной' : 'оконный' }} · деталей в составе {{ h.items }}</span>
+              <router-link v-if="h.kind !== 'door'" :to="'/hw-kits/' + h.id" class="btn btn--ghost btn--xs">⚙ комплектация</router-link>
               <span class="pill" :class="+h.systems ? 'pill--green' : 'pill--gray'">систем: {{ hwSys[h.id]?.length ?? h.systems }}</span></div>
             <div class="hw-set__systems">
               <template v-for="b in tree.profile.filter((x) => x.systems.some((s) => (s.kind === 'door') === (h.kind === 'door')))" :key="h.id + 'b' + b.id">

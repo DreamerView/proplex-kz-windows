@@ -8,6 +8,7 @@ use App\Controllers\CrmController;
 use App\Controllers\CuttingController;
 use App\Controllers\DocumentController;
 use App\Controllers\HardwareController;
+use App\Controllers\HwKitController;
 use App\Controllers\HealthController;
 use App\Controllers\ObjectController;
 use App\Controllers\PriceController;
@@ -94,6 +95,12 @@ $router->add('GET', '/orders/{id}/kp', CrmController::kp(...), 'orders|orders.vi
 $router->add('GET', '/hardware/{id}/template', HardwareController::template(...), 'catalog');
 $router->add('POST', '/hardware/{id}/import', HardwareController::import(...), 'catalog');
 $router->add('POST', '/hardware/{id}/preview', HardwareController::preview(...), 'catalog');
+// Комплектации фурнитуры: конфигуратор наборов (правила и параметры — через /admin/hw_items и /admin/hw_params)
+$router->add('GET', '/hw-kits', fn() => HwKitController::index(), 'catalog');
+$router->add('GET', '/hw-kits/{id}', HwKitController::show(...), 'catalog');
+$router->add('POST', '/hw-kits/{id}/try', HwKitController::tryOn(...), 'catalog');
+$router->add('POST', '/hw-kits/{id}/coverage', HwKitController::coverage(...), 'catalog');
+$router->add('POST', '/hw-kits/{id}/copy', HwKitController::copy(...), 'catalog');
 
 // Прайс номенклатуры: выгрузить / загрузить Excel; назначить поставщика отмеченным
 $router->add('GET', '/prices/export', PriceController::export(...), 'catalog');

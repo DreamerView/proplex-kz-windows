@@ -473,6 +473,12 @@ final class Engine
                 continue;
             }
             $qty = $per((string)$o['per']);
+            // Опцию собирает сам набор фурнитуры (условия его правил) — её детали и цена уже в составе створки
+            if ($o['code'] && in_array($o['code'], $this->hwCovered, true)) {
+                if (!(int)$o['is_default']) $this->optNames[] = mb_strtolower($o['name']);
+                $codes[] = $o['code'];
+                continue;
+            }
             if ((float)$o['price'] > 0 && $qty > 0) {
                 $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', (float)$o['price'], $qty, $qty, 45);
             }
@@ -1165,11 +1171,12 @@ final class Engine
                 if ($own['kind'] !== 'door') $this->hw = $own;
             }
             $this->hwKit = null;
+            $this->hwCovered = [];
             // «Без фурнитуры» (своя фурнитура клиента, сборка без неё) — створка считается без фурнитуры
             if (!empty($node['no_hw'])) $cell['no_hw'] = true;
             elseif ($kind === 'door') $this->doorHardware($sash, $n);
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
-            else $this->hardware($kind, $sash, $n, $node, $glassId);
+            else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
             $this->hw = $hwKeep;
             if ($passive) $cell += $this->shtulpParts($passive, $sash, $n, $kind);
             $this->passive = false;
@@ -1459,7 +1466,23 @@ final class Engine
     /** Детали фурнитуры текущей створки (для правки в окне ячейки). */
     private ?array $hwKit = null;
 
-    private function hardware(string $kind, array $sash, int $n, array $node = [], int $glassId = 0): void
+    /** Коды опций, детали которых считает набор фурнитуры створки (цена и общий состав опции тогда не добавляются). */
+    private array $hwCovered = [];
+
+    /**
+     * Параметры комплектации створки: выбор на створке (node.hw_params) → на изделии (c.hw_params) → из опций клиента → по умолчанию;
+     * плюс hand — сторона петель (L — слева, R — справа, вид изнутри).
+     */
+    private function hwParamValues(array $hw, array $node, array $codes, string $type): array
+    {
+        $defs = $this->catalog->hwParams((int)$hw['id']);
+        $chosen = array_merge(array_filter((array)($this->c['hw_params'] ?? []), 'is_scalar'), array_filter((array)($node['hw_params'] ?? []), 'is_scalar'));
+        $vals = HwKit::resolve($defs, array_map('strval', $chosen), $codes, $this->acc['hinge_cover']['name'] ?? null);
+        $vals['hand'] = str_ends_with($type, '_l') ? 'L' : (str_ends_with($type, '_r') ? 'R' : '');
+        return $vals;
+    }
+
+    private function hardware(string $kind, array $sash, int $n, array $node = [], int $glassId = 0, string $type = ''): void
     {
         $hw = $this->hw;
         if ($hw['kind'] === 'door') {
@@ -1485,7 +1508,9 @@ final class Engine
             $kg = ($g ? (float)$g['weight_m2'] * max(0, $sash['w'] - 2 * $sh) * max(0, $sash['h'] - 2 * $sh) / 1e6 : 0)
                 + (float)($this->set['profile_kg_m'] ?? 1.2) * 2 * ($sash['w'] + $sash['h']) / 1000;
             $codes = $this->optionCodes($node, $kind);
-            $res = HwKit::match($items, $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []));
+            $params = $this->hwParamValues($hw, $node, $codes, $type);
+            $this->hwCovered = HwKit::coveredCodes($items, $this->catalog->hwParams((int)$hw['id']));
+            $res = HwKit::match($items, $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []), $params);
             $plan = [];
             $cams = $res['cams'];
             $used = 0;
@@ -1516,7 +1541,7 @@ final class Engine
             if ($used) {
                 $this->lockPlan = $plan ?: null;
                 $this->count['lock_point'] += $cams;
-                $this->hwKit = ['hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit,
+                $this->hwKit = ['hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit, 'params' => $params,
                     'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? []))];
                 return;
             }
@@ -2086,6 +2111,8 @@ final class Engine
             $len = $len > 0 ? min($len, $avail) : $sideLen;
             if ($centered && !$tilt && $side === 'handle') $from = ($B - $hy) - $len / 2;
             elseif ($centered && $tilt && in_array($side, ['top', 'handle'], true)) $from = ($cx - $L) - $len / 2;
+            // Отрицательный отступ — от дальнего конца стороны (привод ножниц и удлинители висят от верхнего угла петель)
+            elseif ((float)$it['part_from'] < 0) $from = $sideLen - $len + (float)$it['part_from'];
             else $from = (float)($it['part_from'] ?? 0);
             $from = max(0, min($from, $sideLen - $len));
             if (!empty($it['part_len'])) $segs[] = [$x0 + $dx * $from, $y0 + $dy * $from, $x0 + $dx * ($from + $len), $y0 + $dy * ($from + $len), $sku];

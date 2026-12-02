@@ -102,7 +102,9 @@ final class BaseExchangeController
             $sets->execute([$b['id']]);
             foreach ($sets->fetchAll() as $h) {
                 $items = $pdo->query('SELECT * FROM ' . self::t('hw_items') . ' WHERE hardware_id = ' . (int)$h['id'] . ' ORDER BY sort, id')->fetchAll();
-                $out['sets'][] = ['set' => self::strip($h, $prices), 'items' => array_map(fn($i) => self::strip($i, $prices) + ['ref' => $artSku[(int)$i['article_id']] ?? null], $items)];
+                $params = $pdo->query('SELECT * FROM ' . self::t('hw_params') . ' WHERE hardware_id = ' . (int)$h['id'] . ' ORDER BY sort, id')->fetchAll();
+                $out['sets'][] = ['set' => self::strip($h, $prices), 'items' => array_map(fn($i) => self::strip($i, $prices) + ['ref' => $artSku[(int)$i['article_id']] ?? null], $items),
+                    'params' => array_map(fn($x) => array_diff_key($x, ['id' => 1, 'hardware_id' => 1]), $params)];
             }
         }
         return $out;
@@ -301,6 +303,11 @@ final class BaseExchangeController
                 unset($it['ref']);
                 if ($ref) $it['article_id'] = $artId[$ref['catalog'] . '|' . $ref['sku']] ?? null;
                 self::upsert('hw_items', null, $keep($it) + ['hardware_id' => $hid], $apply);
+            }
+            // Параметры комплектации (конфигуратор) — тоже целиком, если есть в файле
+            if (isset($H['params'])) {
+                if ($apply) $pdo->prepare('DELETE FROM ' . self::t('hw_params') . ' WHERE hardware_id = ?')->execute([$hid]);
+                foreach ((array)$H['params'] as $pr) self::upsert('hw_params', null, (array)$pr + ['hardware_id' => $hid], $apply);
             }
         }
     }

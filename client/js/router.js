@@ -23,6 +23,7 @@ import UsersView from './views/UsersView.js';
 import SystemView from './views/SystemView.js';
 import HistoryView from './views/HistoryView.js';
 import InstallView from './views/InstallView.js';
+import HwKitsView from './views/HwKitsView.js';
 import { auth, loadMe, can } from './auth.js';
 
 // History API: красивые URL без #. Apache (.htaccess) отдаёт index.html на любой путь.
@@ -52,6 +53,7 @@ export const router = createRouter({
     { path: '/clients/:id(\\d+)', component: ClientView, meta: { title: 'Клиент', caps: ['clients', 'orders', 'orders.view'] } },
     { path: '/rules/:tab?', component: RulesView, meta: { title: 'Настройки конструктора', caps: ['rules'] } },
     { path: '/bases', component: BasesView, meta: { title: 'Профильные и фурнитурные базы', caps: ['catalog', 'rules'] } },
+    { path: '/hw-kits/:id(\\d+)?', component: HwKitsView, meta: { title: 'Комплектации фурнитуры', caps: ['catalog'] } },
     { path: '/catalog/:table?', component: CatalogView, meta: { title: 'Материалы и цены', caps: ['catalog'] } },
     { path: '/company', component: CompanyView, meta: { title: 'Компания и КП', caps: ['company'] } },
     { path: '/install', component: InstallView, meta: { title: 'Установка', bare: true, public: true } },

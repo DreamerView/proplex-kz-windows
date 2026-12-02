@@ -15,6 +15,7 @@ const NAV = [
   ] },
   { group: 'Настройки', items: [
     { to: '/bases', label: 'Профильные базы', icon: '⌘', match: (p) => p.startsWith('/bases'), caps: ['catalog', 'rules'] },
+    { to: '/hw-kits', label: 'Комплектации фурнитуры', icon: '🔩', match: (p) => p.startsWith('/hw-kits'), caps: ['catalog'] },
     { to: '/rules', label: 'Настройки конструктора', icon: '⚙', match: (p) => p.startsWith('/rules'), caps: ['rules'] },
     { to: '/catalog', label: 'Материалы и цены', icon: '▦', match: (p) => p.startsWith('/catalog'), caps: ['catalog'] },
     { to: '/company', label: 'Компания и КП', icon: '✎', match: (p) => p.startsWith('/company'), caps: ['company'] },

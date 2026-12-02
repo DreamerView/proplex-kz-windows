@@ -1,0 +1,53 @@
+<?php
+/**
+ * Страница программы (Vue без сборки).
+ *
+ * JS и CSS подключаются по адресу с версией: /v/<версия>/client/… (.htaccess отдаёт по нему тот же файл из client/).
+ * Версия считается сама — по именам, размерам и времени изменения файлов client/. После обновления программы
+ * (git pull, загрузка файлов) версия меняется, у файлов новый адрес, и браузер сразу берёт свежие —
+ * даже если хостинг (nginx в Plesk) велит хранить JS/CSS годами. Ничего вручную менять не нужно.
+ */
+declare(strict_types=1);
+
+$ver = (static function (): string {
+    $root = __DIR__ . '/client';
+    $sig = '';
+    try {
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $f) {
+            if ($f->isFile()) $sig .= substr($f->getPathname(), strlen($root)) . ':' . $f->getSize() . ':' . $f->getMTime() . "\n";
+        }
+    } catch (Throwable $e) {
+        return 'v' . date('YmdH'); // не смогли прочитать папку — хотя бы раз в час новый адрес
+    }
+    return substr(md5($sig), 0, 10);
+})();
+
+header('Content-Type: text/html; charset=UTF-8');
+header('Cache-Control: no-cache');
+$v = '/v/' . $ver;
+?><!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proplex Windows</title>
+  <base href="/">
+  <link rel="stylesheet" href="<?= $v ?>/client/css/app.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "vue": "https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js",
+      "vue-router": "https://cdn.jsdelivr.net/npm/vue-router@4.5.0/dist/vue-router.esm-browser.prod.js",
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <noscript>Включите JavaScript.</noscript>
+  <script type="module" src="<?= $v ?>/client/js/main.js"></script>
+</body>
+</html>

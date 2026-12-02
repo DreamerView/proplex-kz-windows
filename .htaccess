@@ -3,7 +3,7 @@
 
 AddDefaultCharset UTF-8
 Options -Indexes -MultiViews
-DirectoryIndex index.html
+DirectoryIndex index.php
 
 # Скрытые файлы (.env, .git, .htaccess, .osp) и исходники/служебные расширения
 <FilesMatch "^\.|\.(?:sql|md|ini|log|sh|bak|lock)$|^composer\.json$">
@@ -31,13 +31,18 @@ DirectoryIndex index.html
     # API: /api/* → api/index.php (PHP backend)
     RewriteRule ^api(?:/.*)?$ api/index.php [L,QSA]
 
+    # Версия в адресе: /v/57/client/js/main.js → client/js/main.js (тот же файл).
+    # Хостинг (nginx в Plesk) отдаёт JS/CSS с «хранить до 2037 года» — с новым номером версии
+    # у файлов новый адрес, и браузер берёт свежие сам, без Ctrl+F5. Номер считает index.php по файлам client/.
+    RewriteRule ^v/[\w.-]+/(client/.+)$ $1 [L]
+
     # Реальные файлы (css, js, картинки) отдаём как есть
     RewriteCond %{REQUEST_FILENAME} -f [OR]
     RewriteCond %{REQUEST_FILENAME} -d
     RewriteRule ^ - [L]
 
-    # Vue History API: всё остальное → index.html
-    RewriteRule ^ index.html [L]
+    # Vue History API: всё остальное → index.php (страница программы с версией файлов)
+    RewriteRule ^ index.php [L]
 </IfModule>
 
 <IfModule mod_headers.c>

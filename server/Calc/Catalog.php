@@ -320,7 +320,7 @@ final class Catalog
                 foreach ($this->rows('hardware') as $h) {
                     foreach ($this->hwParams((int)$h['id']) as $p) {
                         if (!(int)$p['per_sash']) continue;
-                        $out[(int)$h['id']][] = ['code' => $p['code'], 'name' => $p['name'], 'vals' => HwKit::vals((string)$p['vals']), 'def' => $p['def'], 'from_opt' => $p['from_opt']];
+                        $out[(int)$h['id']][] = ['code' => $p['code'], 'name' => $p['name'], 'vals' => HwKit::vals((string)$p['vals']), 'def' => $p['def'], 'from_opt' => $p['from_opt'], 'raw' => (string)$p['vals']];
                     }
                 }
                 return (object)$out;

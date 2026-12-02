@@ -10,12 +10,13 @@ import FillSelect from '../components/FillSelect.js';
 import ClientPicker from '../components/ClientPicker.js';
 import JointIcon from '../components/JointIcon.js';
 import TplIcon from '../components/TplIcon.js';
+import ParamTiles from '../hwkit/ParamTiles.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
   joinUnits, refreshGaps, unitAt, splitFrameAt } from '../construction.js';
 
 export default {
   name: 'ConstructorView',
-  components: { WindowDrawing, ProductTurn, PhotoView, FillSelect, JointIcon, TplIcon, ClientPicker },
+  components: { WindowDrawing, ProductTurn, PhotoView, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -381,14 +382,12 @@ export default {
             </div>
 
             <!-- Комплектация створки: параметры набора фурнитуры (цапфы, петли, низ створки…) — из «Комплектаций фурнитуры» -->
-            <div class="cm__sec" v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash) && !selNode.no_hw && sashHwParams.length">
-              <span class="cm__label">Комплектация фурнитуры <small class="muted">· {{ catalog.hardware.find((h) => h.id === sashHwId)?.name }}</small></span>
-              <div class="cm__grid hwp-grid">
-                <label v-for="p in sashHwParams" :key="p.code"><span class="cm__label">{{ p.name }}</span>
-                  <select :value="selNode.hw_params?.[p.code] ?? ''" @change="setHwParam(p.code, $event.target.value)">
-                    <option value="">авто: {{ hwParamAuto(p) }}</option>
-                    <option v-for="(label, k) in p.vals" :key="k" :value="k">{{ label }}</option>
-                  </select></label>
+            <div class="cm__sec hwp-sec" v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash) && !selNode.no_hw && sashHwParams.length">
+              <span class="cm__label">Комплектация фурнитуры <small class="muted">· {{ catalog.hardware.find((h) => h.id === sashHwId)?.name }} · «Авто» — по умолчанию или по опции</small>
+                <router-link v-if="canCatalog" :to="'/hw-kits/' + sashHwId" class="btn btn--ghost btn--xs" title="Настроить набор">⚙</router-link></span>
+              <div v-for="p in sashHwParams" :key="p.code" class="hwk__var">
+                <div class="hwk__var-hd"><b>{{ p.name.split(' (')[0] }}</b></div>
+                <ParamTiles :param="{ code: p.code, vals: p.raw || p.vals }" compact auto :auto-text="hwParamAuto(p)" :model-value="selNode.hw_params?.[p.code] ?? ''" @update:model-value="setHwParam(p.code, $event)" />
               </div>
               <small v-if="selCell?.hw_kit?.params" class="muted">Сейчас: {{ hwParamNow }}</small>
             </div>

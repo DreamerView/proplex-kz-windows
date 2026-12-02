@@ -1,0 +1,139 @@
+import { computed } from 'vue';
+import { SLOT_INFO } from './icons.js';
+
+/**
+ * Створка изнутри: рама, створка, места узлов фурнитуры.
+ * Режим «выбор» — по месту щёлкают, на месте — число деталей; режим «результат» (parts) — подобранные детали и цапфы.
+ * Петли слева (hand L) или справа (R) — картинка зеркалится.
+ */
+export default {
+  name: 'SashMap',
+  props: {
+    w: { type: Number, default: 700 }, h: { type: Number, default: 1400 },
+    hand: { type: String, default: 'L' }, opening: { type: String, default: 'tilt_turn' },
+    parts: { type: Array, default: null }, counts: { type: Object, default: null },
+    selected: { type: String, default: '' }, hover: { type: String, default: '' },
+    maxW: { type: Number, default: 230 }, maxH: { type: Number, default: 300 },
+  },
+  emits: ['pick', 'hover'],
+  template: `
+    <svg :viewBox="'0 0 ' + g.VW + ' ' + g.VH" class="hwm" :class="{ 'hwm--result': parts }">
+      <rect :x="g.x0 - g.m" :y="g.y0 - g.m" :width="g.sw + 2 * g.m" :height="g.sh + 2 * g.m" rx="4" class="hwm__frame" />
+      <rect :x="g.x0" :y="g.y0" :width="g.sw" :height="g.sh" rx="2" class="hwm__sash" />
+      <rect :x="g.x0 + 14" :y="g.y0 + 14" :width="g.sw - 28" :height="g.sh - 28" class="hwm__glass" />
+      <path :d="openPath" class="hwm__open" />
+      <rect v-if="opening !== 'tilt'" :x="mx(g.x1 - 30, 10)" :y="g.y0 + g.sh / 2 - 16" width="10" height="32" rx="4" class="hwm__handle" />
+      <rect v-else :x="g.x0 + g.sw / 2 - 16" :y="g.y0 + 18" width="32" height="10" rx="4" class="hwm__handle" />
+      <text :x="g.x0 + g.sw / 2" :y="g.VH - 4" class="hwm__dim">FFB {{ w }}</text>
+      <text :x="12" :y="g.y0 + g.sh / 2" class="hwm__dim" :transform="'rotate(-90 12 ' + (g.y0 + g.sh / 2) + ')'">FFH {{ h }}</text>
+
+      <g v-if="parts">
+        <g v-for="(p, i) in drawn" :key="i" :class="{ 'is-hl': hover === p.slot || selected === p.slot }">
+          <line :x1="p.x1" :y1="p.y1" :x2="p.x2" :y2="p.y2" class="hwm__part" :class="'hwm__part--' + p.cls" />
+          <circle v-for="(c, j) in p.cams" :key="j" :cx="c[0]" :cy="c[1]" r="4.2" class="hwm__cam" />
+        </g>
+      </g>
+
+      <g v-for="z in zones" :key="z.key" class="hwm__z" :class="{ 'is-sel': selected === z.slot, 'is-hov': hover === z.slot, 'is-has': counts && counts[z.slot], 'is-empty': counts && !counts[z.slot] }"
+        @click="$emit('pick', z.slot)" @mouseenter="$emit('hover', z.slot)" @mouseleave="$emit('hover', '')">
+        <title>{{ SLOT_INFO[z.slot]?.name }}</title>
+        <rect :x="z.x" :y="z.y" :width="z.w" :height="z.h" rx="5" />
+        <g v-if="counts && counts[z.slot] && z.badge">
+          <circle :cx="z.bx" :cy="z.by" r="8.5" class="hwm__badge" />
+          <text :x="z.bx" :y="z.by + 3.5" class="hwm__badge-t">{{ counts[z.slot] }}</text>
+        </g>
+      </g>
+    </svg>`,
+  setup(props) {
+    const g = computed(() => {
+      const W = Math.max(150, props.w || 700), H = Math.max(150, props.h || 1400);
+      const k = Math.min(props.maxW / W, props.maxH / H);
+      const sw = Math.min(props.maxW, Math.max(130, W * k)), sh = Math.min(props.maxH, Math.max(130, H * k));
+      const m = 22, pad = 18;
+      const x0 = pad + m, y0 = pad + m;
+      return { W, H, sw, sh, m, pad, x0, y0, x1: x0 + sw, y1: y0 + sh, VW: sw + 2 * (pad + m), VH: sh + 2 * (pad + m), kx: sw / W, ky: sh / H };
+    });
+    const right = computed(() => props.hand === 'R');
+    const mx = (x, w = 0) => (right.value ? g.value.VW - x - w : x);
+
+    const openPath = computed(() => {
+      const { x0, y0, sw, sh } = g.value;
+      const a = x0 + 14, b = y0 + 14, c = x0 + sw - 14, d = y0 + sh - 14;
+      const hx = right.value ? c : a, ox = right.value ? a : c;
+      const turn = 'M' + ox + ' ' + b + ' L' + hx + ' ' + (b + d) / 2 + ' L' + ox + ' ' + d;
+      const tilt = 'M' + a + ' ' + b + ' L' + (a + c) / 2 + ' ' + d + ' L' + c + ' ' + b;
+      return props.opening === 'turn' ? turn : props.opening === 'tilt' ? tilt : turn + ' ' + tilt;
+    });
+
+    /** Места узлов (для петель слева; справа — зеркально). */
+    const zones = computed(() => {
+      const { x0, y0, x1, y1, sw, sh, m } = g.value;
+      const t = 18, c = 30;
+      const list = [
+        ['hinge_top', x0 - 11, y0 - 11, c, c], ['hinge_bottom', x0 - 11, y1 - c + 11, c, c],
+        ['cover', x0 - m + 2, y0 + c + 2, m - 5, 26],
+        ['scissors_drive', x0, y0 + c + 4, t, sh * 0.26], ['mid_press', x0, y0 + sh * 0.47, t, sh * 0.11], ['hinge_mid', x0 - 11, y0 + sh * 0.62, c, 22],
+        ['scissors', x0 + c, y0, sw * 0.5, t], ['aux_drive', x0 + c + sw * 0.5 + 4, y0, Math.max(14, sw - 2 * c - sw * 0.5 - 8), t],
+        ['corner', x1 - c, y0, c, c], ['corner', x1 - c, y1 - c, c, c],
+        ['ext', x1 - t, y0 + c + 4, t, sh * 0.2], ['drive', x1 - t, y0 + sh * 0.34, t, sh * 0.32],
+        ['handle', x1 - t - 34, y0 + sh * 0.43, 26, sh * 0.14],
+        ['v_lock', x1 - t, y0 + sh * 0.68, t, sh * 0.07], ['microlift', x1 - t, y0 + sh * 0.77, t, Math.max(14, sh * 0.1)],
+        ['bolt', x1 - c - sw * 0.3, y1 - t, sw * 0.3 - 4, t], ['mid_lock', x0 + c + 4, y1 - t, sw * 0.34, t],
+        ['striker', x1 + 3, y0 + sh * 0.12, m - 6, sh * 0.76],
+      ];
+      const seen = {};
+      return list.map(([slot, x, y, w, h]) => {
+        const first = !seen[slot]; seen[slot] = true;
+        const X = mx(x, w);
+        return { key: slot + x + y, slot, x: X, y, w, h, badge: first, bx: X + w / 2, by: y + h / 2 };
+      });
+    });
+
+    /** Подобранные детали: по сторонам створки с длиной и отступом, цапфы — точками. */
+    const drawn = computed(() => {
+      if (!props.parts) return [];
+      const { x0, y0, x1, y1, kx, ky, W, H } = g.value;
+      const out = [];
+      const used = { handle: 0, hinge: 0, top: 0, bottom: 0 };
+      const sideOf = (s) => (s.startsWith('corner_') ? (s[7] === 't' ? 'top' : 'bottom') : s);
+      for (const r of props.parts) {
+        if (['handle', 'cover', 'striker'].includes(r.slot) || r.mount === 'frame') continue;
+        const side = sideOf(r.side || 'handle');
+        if (!(side in used)) continue;
+        const vert = side === 'handle' || side === 'hinge';
+        const L = vert ? H : W;
+        const len = Math.min(L, +r.part_len || (String(r.slot).startsWith('hinge') ? 70 : 140));
+        let from = r.part_from == null ? null : +r.part_from;
+        if (from == null) {
+          if ((r.side || '').startsWith('corner_')) from = r.side[8] === 'h' ? L - len : 0;
+          else if (r.slot === 'drive' || r.slot === 'aux_drive') from = Math.max(0, (L - len) / 2);
+          else if (r.slot === 'hinge_top') from = L - len;
+          else if (r.slot === 'hinge_bottom') from = 0;
+          else from = used[side];
+        } else if (from < 0) from = L - len + from;
+        used[side] = Math.min(L, Math.max(used[side], from + len));
+        const n = out.filter((p) => p.side === side).length;
+        const off = 7 + (n % 3) * 4;
+        let a, b, c, d;
+        if (vert) {
+          const isHinge = side === 'hinge';
+          const x = isHinge ? x0 + off : x1 - off;
+          a = c = x; b = y1 - from * ky; d = y1 - (from + len) * ky;
+        } else {
+          // по горизонтали отсчёт — от стороны петель
+          const y = side === 'top' ? y0 + off : y1 - off;
+          a = x0 + from * kx; c = x0 + (from + len) * kx; b = d = y;
+        }
+        if (right.value) { a = g.value.VW - a; c = g.value.VW - c; }
+        const cams = [];
+        const q = Math.max(1, Math.round(+r.qty || 1));
+        for (let k = 0; k < q; k++) for (let i = 0; i < (r.locks || 0); i++) { const t = (i + 0.5) / r.locks; cams.push([a + (c - a) * t, b + (d - b) * t]); }
+        const cls = String(r.slot).startsWith('hinge') || r.slot === 'mid_press' ? 'hinge' : String(r.slot).startsWith('scissors') ? 'sc' : r.slot === 'drive' ? 'drive' : 'other';
+        out.push({ side, slot: r.slot, x1: a, y1: b, x2: c, y2: d, cams, cls });
+      }
+      return out;
+    });
+
+    return { g, mx, openPath, zones, drawn, SLOT_INFO };
+  },
+};

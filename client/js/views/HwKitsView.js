@@ -3,602 +3,801 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
 import { money } from '../format.js';
+import { vals, valsObj, short, hint, evalCond, openingOk, parseCond, buildCond, condWords, estimateKg, OPENING_NAMES } from '../hwkit/cond.js';
+import { paramIcon, slotIcon, openingIcon, handIcon, mountIcon, SLOT_INFO } from '../hwkit/icons.js';
+import SashMap from '../hwkit/SashMap.js';
+import ParamTiles from '../hwkit/ParamTiles.js';
 
-const TABS = { rules: 'Правила состава', params: 'Параметры набора', try: 'Примерка', coverage: 'Покрытие размеров' };
-const SIDE_SHORT = { handle: 'ручка', hinge: 'петли', top: 'верх', bottom: 'низ', corner_th: '⌜ верх·ручка', corner_bh: '⌞ низ·ручка', corner_tp: '⌝ верх·петли', corner_bp: '⌟ низ·петли' };
-const CAM_NAMES = { 11: '11 мм', 8: '8 мм', v: 'грибок' };
-
-/** «k=Метка|k2=Метка2» → [[k, Метка], …] */
-function parseVals(s) {
-  return String(s || '').split('|').map((x) => x.trim()).filter(Boolean).map((x) => { const i = x.indexOf('='); return i > 0 ? [x.slice(0, i).trim(), x.slice(i + 1).trim()] : [x, x]; });
-}
-const valsObj = (s) => Object.fromEntries(parseVals(s));
-/** Короткая метка значения: без пояснения в скобках / после двоеточия. */
-const short = (l) => String(l || '').split(/ \(|: /)[0];
-
-/**
- * Условие правила ↔ конструктор. Термы через пробел — «И»; «|» внутри терма — «ИЛИ».
- * В конструктор разбираются: «p=a,b» (параметр), «hand=L», «code» / «!code» (опции). Остальное — «прочие термы», сохраняются как есть.
- */
-function parseCond(text, paramCodes) {
-  const st = { params: {}, hand: '', opts: {}, extra: [] };
-  for (const t of String(text || '').trim().split(/\s+/).filter(Boolean)) {
-    let m;
-    if (t.includes('|')) st.extra.push(t);
-    else if ((m = t.match(/^hand=([LR])$/))) st.hand = m[1];
-    else if ((m = t.match(/^(\w+)=([\w.,-]+)$/)) && paramCodes.includes(m[1]) && !st.params[m[1]]) st.params[m[1]] = m[2].split(',').filter(Boolean);
-    else if ((m = t.match(/^(!?)([A-Za-z_]\w*)$/)) && !paramCodes.includes(m[2])) st.opts[m[2]] = m[1] ? 'no' : 'yes';
-    else st.extra.push(t);
-  }
-  return st;
-}
-function buildCond(st) {
-  const out = [];
-  for (const [p, v] of Object.entries(st.params)) if (v?.length) out.push(p + '=' + v.join(','));
-  if (st.hand) out.push('hand=' + st.hand);
-  for (const [c, v] of Object.entries(st.opts)) if (v === 'yes') out.push(c); else if (v === 'no') out.push('!' + c);
-  return [...out, ...st.extra].join(' ');
-}
-
-const EMPTY_RULE = { opening: 'tilt_turn,turn', slot: 'drive', lock_side: 'handle', mount_on: 'sash', qty: 1, per: 'item', unit: 'шт', price: 0, screws: 0, locks: 0,
+const TABS = [
+  { k: 'build', icon: '🧩', name: 'Собрать', about: 'Окно и варианты → детали, цапфы, цена' },
+  { k: 'nodes', icon: '🔧', name: 'Узлы и детали', about: 'Что ставится в каждом месте створки' },
+  { k: 'vars', icon: '🎛', name: 'Варианты', about: 'Какие выборы есть у набора' },
+  { k: 'catalog', icon: '📚', name: 'Номенклатура', about: 'Товары бренда по группам и цены' },
+  { k: 'check', icon: '✓', name: 'Проверка', about: 'Все ли размеры собираются' },
+];
+const SLOT_ORDER = ['drive', 'corner', 'ext', 'bolt', 'scissors', 'scissors_drive', 'aux_drive', 'mid_lock', 'mid_press', 'v_lock', 'microlift',
+  'hinge_top', 'hinge_bottom', 'hinge_mid', 'cover', 'striker', 'handle', 'extra'];
+const SIDES = { handle: 'сторона ручки', hinge: 'сторона петель', top: 'верх', bottom: 'низ', corner_th: 'угол: верх, у ручки', corner_bh: 'угол: низ, у ручки', corner_tp: 'угол: верх, у петель', corner_bp: 'угол: низ, у петель' };
+// Места на маленькой створке для выбора стороны (петли слева): код, x, y, w, h
+const SIDE_SPOTS = [
+  ['top', 34, 8, 52, 14], ['bottom', 34, 118, 52, 14], ['hinge', 8, 34, 14, 72], ['handle', 98, 34, 14, 72],
+  ['corner_tp', 6, 6, 22, 22], ['corner_th', 92, 6, 22, 22], ['corner_bp', 6, 112, 22, 22], ['corner_bh', 92, 112, 22, 22],
+];
+const SLOT_SAMPLE = { drive: 'PO', corner: 'XU', scissors: 'NO', hinge_top: 'RV', hinge_bottom: 'RN', cover: 'N.', striker: 'Z.', ext: 'XU', bolt: 'USP', microlift: 'MBU', mid_press: 'PN' };
+const EMPTY_RULE = { opening: 'any', slot: 'drive', lock_side: 'handle', mount_on: 'sash', qty: 1, per: 'item', unit: 'шт', price: 0, screws: 0, locks: 0,
   strike_own: 0, active: 1, sort: 100, sku: '', name: '', article_id: null, w_from: null, w_to: null, h_from: null, h_to: null, kg_from: null, kg_to: null,
   part_len: null, part_len2: null, part_from: null, cam_pos: '', opt: '', color_by: '', note: '' };
+const slotOf = (s) => (SLOT_INFO[s] ? s : 'extra');
+const range = (a, b) => (a == null && b == null ? 'любой' : a != null && b != null ? a + '–' + b : a != null ? 'от ' + a : 'до ' + b);
+const hasRange = (a, b) => a != null || b != null;
 
 /**
- * «Комплектации фурнитуры» — общий конфигуратор наборов любых брендов (VHS, ФУТУРУСС…):
- * параметры набора (цапфы, петли, низ створки…), правила состава по узлам и сторонам, примерка с ценой и схемой, проверка покрытия размеров.
+ * «Комплектации фурнитуры» — конфигуратор наборов любых брендов.
+ * Всё крутится вокруг одной «комплектации» (окно + выбранные варианты): по ней собирается состав,
+ * в «Узлах» показываются детали, подходящие ей, по ней же проверяются размеры.
  */
 export default {
   name: 'HwKitsView',
+  components: { SashMap, ParamTiles },
   template: `
-    <div class="hwk">
-      <aside class="card hwk__list">
-        <div class="bases__hd"><b>Наборы оконной фурнитуры</b></div>
-        <template v-for="g in groups" :key="g.brand">
-          <div class="muted small hwk__brand">🔩 {{ g.brand }}</div>
-          <button v-for="h in g.sets" :key="h.id" class="bt-sys" :class="{ 'is-active': h.id === id, 'is-off': !+h.active }" @click="go(h.id)">
-            {{ h.name }} <small class="muted">{{ h.rules }} пр. · {{ h.params }} пар.</small></button>
-        </template>
-        <p class="muted small">Набор — это правила «какая деталь, на какую сторону, в каком диапазоне размеров, при каких параметрах». Создать новый проще всего копией готового.</p>
+    <div class="hwk" :class="{ 'hwk--noside': !sideOpen && kit }">
+      <!-- ===== Бренды и наборы ===== -->
+      <aside v-if="sideOpen || !kit" class="card hwk__side">
+        <input v-model="listQ" type="search" class="hwk__side-q" placeholder="Найти набор…">
+        <div v-for="b in brands" :key="b.brand" class="hwk__folder">
+          <button class="hwk__folder-hd" @click="openBrand[b.brand] = !isOpen(b)">
+            <span class="hwk__caret">{{ isOpen(b) ? '▾' : '▸' }}</span> 📁 <b>{{ b.brand }}</b> <small class="muted">{{ b.sets.length }}</small></button>
+          <template v-if="isOpen(b)">
+            <button v-for="h in b.sets" :key="h.id" class="hwk__set" :class="{ 'is-active': h.id === id, 'is-off': !+h.active }" @click="go(h.id)">
+              <span>🔩 {{ h.name }}</span><small>{{ +h.rules ? h.rules + ' дет.' : 'пусто' }}</small></button>
+          </template>
+        </div>
+        <div class="hwk__help">
+          <b>Как устроено</b>
+          <ol><li><b>Бренд</b> → <b>набор</b> фурнитуры.</li><li>В наборе — <b>узлы</b> створки: привод, углы, ножницы, петли…</li>
+            <li>В узле — <b>детали</b>: какая ставится при каком размере и выборе.</li><li><b>Варианты</b> — что можно выбрать: цапфы, петли, низ створки…</li></ol>
+          Своя комплектация — «Копия набора», потом правка.
+        </div>
       </aside>
 
       <section class="hwk__main">
         <p v-if="error" class="alert alert--error">{{ error }}</p>
-        <div v-if="!kit" class="card muted">{{ id ? 'Загружаем…' : 'Выберите набор слева.' }}</div>
+        <div v-if="!kit" class="card muted">{{ id ? 'Загружаем набор…' : 'Выберите набор слева.' }}</div>
         <template v-else>
-          <div class="card hwk__head">
-            <div>
-              <h2 class="card__title">{{ kit.hardware.name }} <span class="muted small">· {{ kit.hardware.brand || 'без бренда' }}</span></h2>
-              <p class="muted small">Правил: {{ kit.items.length }} (вкл. {{ kit.items.filter((i) => +i.active).length }}) · параметров: {{ kit.params.length }}
-                <template v-if="+kit.hardware.max_sash_kg"> · до {{ kit.hardware.max_sash_kg }} кг</template>
-                <template v-if="kit.hardware.note"> · {{ kit.hardware.note }}</template></p>
-            </div>
-            <div class="btn-row">
-              <button class="btn btn--sm" @click="copyKit">⧉ Копия набора</button>
-              <router-link to="/bases" class="btn btn--ghost btn--sm">Системы →</router-link>
-            </div>
+          <div class="hwk__top">
+            <div class="hwk__crumbs"><button class="btn btn--ghost btn--sm" :title="sideOpen ? 'Скрыть список наборов' : 'Все бренды и наборы'" @click="toggleSide">📁 {{ sideOpen ? '◂' : 'Наборы ▸' }}</button>
+              <span class="muted">{{ kit.hardware.brand || 'Без бренда' }} ›</span> <b>🔩 {{ kit.hardware.name }}</b>
+              <small class="muted">· деталей {{ kit.items.length }} · вариантов выбора {{ kit.params.length }}<template v-if="+kit.hardware.max_sash_kg"> · створка до {{ kit.hardware.max_sash_kg }} кг</template></small></div>
+            <div class="btn-row"><button class="btn btn--ghost btn--sm" @click="copyKit" title="Своя комплектация на основе этой">⧉ Копия набора</button>
+              <router-link to="/bases" class="btn btn--ghost btn--sm" title="К каким системам подключён набор">Системы →</router-link></div>
           </div>
-          <div class="tabs">
-            <button v-for="(l, k) in TABS" :key="k" :class="{ 'is-active': tab === k }" @click="tab = k">{{ l }}</button>
+          <nav class="hwk__tabs">
+            <button v-for="t in TABS" :key="t.k" :class="{ 'is-active': tab === t.k }" @click="tab = t.k"><span class="hwk__tab-i">{{ t.icon }}</span><span><b>{{ t.name }}</b><small>{{ t.about }}</small></span></button>
+          </nav>
+
+          <!-- ===== Строка комплектации ===== -->
+          <div v-if="tab === 'nodes' || tab === 'check'" class="hwk__cfgbar">
+            <span class="hwk__cfgbar-i" v-html="openingIcon(cfg.opening, cfg.hand)"></span>
+            <span><b>Комплектация:</b> {{ OPENING_NAMES[cfg.opening] }}<template v-if="cfg.opening !== 'tilt'">, петли {{ cfg.hand === 'R' ? 'справа' : 'слева' }}</template>, {{ cfg.w }} × {{ cfg.h }} мм, {{ kgNow }} кг
+              <span v-for="c in cfgChips" :key="c" class="hwk__chip">{{ c }}</span></span>
+            <button class="btn btn--ghost btn--xs" @click="tab = 'build'">изменить</button>
           </div>
 
-          <!-- ======== Правила ======== -->
-          <div v-if="tab === 'rules'" class="card">
-            <div class="hwk__filters">
-              <select v-model="f.opening"><option value="">все открывания</option><option v-for="(l, k) in kit.openings" :key="k" :value="k">{{ l }}</option></select>
-              <select v-model="f.slot"><option value="">все узлы</option><option v-for="(l, k) in kit.slots" :key="k" :value="k">{{ l }}</option></select>
-              <select v-model="f.param"><option value="">любые параметры</option>
-                <optgroup v-for="p in kit.params" :key="p.code" :label="p.name"><option v-for="[k, l] in parseVals(p.vals)" :key="k" :value="p.code + '=' + k">{{ p.name }}: {{ l }}</option></optgroup></select>
-              <input v-model="f.q" type="search" placeholder="Артикул, название, условие…">
-              <label class="check check--sm"><input type="checkbox" v-model="f.off"> выключенные</label>
-              <button class="btn btn--sm" @click="editRule(null)">＋ Правило</button>
+          <!-- ================= СОБРАТЬ ================= -->
+          <div v-if="tab === 'build'" class="hwk__build">
+            <div class="hwk__steps">
+              <div class="card hwk__step"><h3><span class="hwk__n">1</span> Какое окно</h3>
+                <div class="hwt">
+                  <button v-for="(l, k) in OPENING_NAMES" :key="k" class="hwt__tile" :class="{ 'is-on': cfg.opening === k }" @click="cfg.opening = k">
+                    <span class="hwt__ico" v-html="openingIcon(k, cfg.hand)"></span><span class="hwt__l">{{ l }}</span></button>
+                </div>
+                <div v-if="cfg.opening !== 'tilt'" class="hwk__row"><span class="muted small">Петли (вид из комнаты):</span>
+                  <div class="hwt hwt--compact">
+                    <button v-for="hd in ['L', 'R']" :key="hd" class="hwt__tile" :class="{ 'is-on': cfg.hand === hd }" @click="cfg.hand = hd">
+                      <span class="hwt__ico" v-html="handIcon(hd)"></span><span class="hwt__l">{{ hd === 'L' ? 'слева' : 'справа' }}</span></button>
+                  </div></div>
+              </div>
+              <div class="card hwk__step"><h3><span class="hwk__n">2</span> Размер створки</h3>
+                <div class="hwk__dims">
+                  <label class="field"><span>Ширина FFB, мм</span><input type="number" v-model.number="cfg.w" min="200" step="10"></label>
+                  <label class="field"><span>Высота FFH, мм</span><input type="number" v-model.number="cfg.h" min="200" step="10"></label>
+                  <label class="field"><span>Масса, кг</span><input type="number" :value="cfg.kg ?? ''" :placeholder="'≈ ' + estimateKg(cfg.w, cfg.h)" @input="cfg.kg = $event.target.value === '' ? null : +$event.target.value"></label>
+                </div>
+                <p class="muted small">FFB и FFH — размер створки по фальцу, там где стоит фурнитура. Массу можно не вводить: для стеклопакета 4-16-4 это примерно {{ estimateKg(cfg.w, cfg.h) }} кг.</p>
+              </div>
+              <div v-if="kit.params.length" class="card hwk__step"><h3><span class="hwk__n">3</span> Варианты комплектации</h3>
+                <p class="muted small">«Авто» — как будет у створки, если ничего не выбирать (по умолчанию или по опции клиента).</p>
+                <div v-for="p in sashParams" :key="p.code" class="hwk__var">
+                  <div class="hwk__var-hd"><b>{{ short(p.name) }}</b> <small class="muted">{{ hint(p.name) }}</small></div>
+                  <ParamTiles :param="p" v-model="cfg.params[p.code]" auto :auto-text="autoText(p)" />
+                </div>
+                <details v-if="kitParams.length" class="hwk__more">
+                  <summary>Профиль, ось паза, цвет накладок <small class="muted">— одни на весь набор</small></summary>
+                  <div v-for="p in kitParams" :key="p.code" class="hwk__var">
+                    <div class="hwk__var-hd"><b>{{ short(p.name) }}</b></div>
+                    <ParamTiles :param="p" v-model="cfg.params[p.code]" auto compact :auto-text="autoText(p)" />
+                  </div>
+                </details>
+              </div>
+              <div v-if="winOptions.length" class="card hwk__step"><h3><span class="hwk__n">{{ kit.params.length ? 4 : 3 }}</span> Что заказал клиент</h3>
+                <div class="hwk__opts">
+                  <label v-for="o in winOptions" :key="o.code" class="hwk__opt" :class="{ 'is-on': cfg.codes.includes(o.code) }">
+                    <input type="checkbox" :value="o.code" v-model="cfg.codes"> {{ o.name }}</label>
+                </div>
+              </div>
             </div>
-            <div v-for="g in ruleGroups" :key="g.slot" class="hwk__grp">
-              <div class="hwk__grp-hd"><b>{{ kit.slots[g.slot] || 'Без узла' }}</b> <span class="muted small">{{ g.items.length }}</span>
-                <button class="btn btn--ghost btn--xs" @click="editRule(null, g.slot)">＋</button></div>
-              <table class="table table--dense hwk__rules">
-                <thead><tr><th>Артикул</th><th>Деталь</th><th>Открывание</th><th>Сторона</th><th class="r">Кол.</th><th>Ш (FFB)</th><th>В (FFH)</th><th>Масса</th><th>Условие</th><th class="r">Цапф</th><th v-if="canCost" class="r">Цена</th><th></th></tr></thead>
+
+            <div class="hwk__result">
+              <div class="card hwk__res-card">
+                <div class="hwk__res-map">
+                  <SashMap :w="cfg.w" :h="cfg.h" :hand="cfg.opening === 'tilt' ? 'L' : cfg.hand" :opening="cfg.opening" :parts="res?.items || []" :hover="hov" @hover="hov = $event" @pick="openNode" />
+                  <p class="muted small hwk__legend"><i class="hwk__dot"></i> цапфа <i class="hwk__ln hwk__ln--drive"></i> привод <i class="hwk__ln hwk__ln--sc"></i> ножницы <i class="hwk__ln hwk__ln--hinge"></i> петли</p>
+                </div>
+                <div class="hwk__totals">
+                  <div class="hwk__big"><span>Цапф</span><b>{{ res?.cams ?? '—' }}</b><small class="muted">зацепов на раме: {{ res?.cams_strike ?? 0 }}</small></div>
+                  <div class="hwk__big"><span>Деталей</span><b>{{ res ? res.items.reduce((s, r) => s + +r.qty, 0) : '—' }}</b><small class="muted">саморезов: {{ res?.screws ?? 0 }}</small></div>
+                  <div v-if="canCost" class="hwk__big hwk__big--sum"><span>Стоимость на створку</span><b>{{ res ? money(res.total) : '—' }}</b></div>
+                </div>
+              </div>
+              <p v-if="res?.warn" class="alert alert--error">{{ res.warn }}</p>
+              <p v-for="m in missing" :key="m" class="alert alert--error">⚠ Для такого размера нет детали «{{ SLOT_INFO[m].name }}». <button class="btn btn--ghost btn--xs" @click="openNode(m)">открыть узел</button></p>
+              <div class="card hwk__parts">
+                <p class="muted small">Щелчок по детали — изменить её; по узлу — все его детали.</p>
+                <div v-for="g in resGroups" :key="g.slot" class="hwk__pg" :class="{ 'is-hl': hov === g.slot }" @mouseenter="hov = g.slot" @mouseleave="hov = ''">
+                  <div class="hwk__pg-hd" @click="openNode(g.slot)"><span class="hwk__si" v-html="slotIcon(g.slot)"></span><b>{{ SLOT_INFO[g.slot].name }}</b>
+                    <small class="muted">{{ g.cams ? g.cams + ' цапф' : '' }}</small><span v-if="canCost" class="hwk__pg-sum">{{ money(g.sum) }}</span></div>
+                  <div v-for="r in g.rows" :key="r.id" class="hwk__pr" @click="editById(r.id)">
+                    <span class="hwk__sku">{{ r.sku || '—' }}</span><span class="hwk__pr-n">{{ r.name }}</span>
+                    <span class="muted small nowrap">{{ +r.qty }} {{ r.unit || 'шт' }}{{ r.locks ? ' · ' + r.locks + ' ц.' : '' }}{{ r.mount === 'frame' ? ' · рама' : '' }}</span>
+                    <span v-if="canCost" class="hwk__pr-p">{{ money(r.sum) }}</span></div>
+                </div>
+                <p v-if="res && !res.items.length" class="muted">Для такой комплектации деталей не подобрано.</p>
+                <p v-if="!res" class="muted">Считаем…</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- ================= УЗЛЫ ================= -->
+          <div v-if="tab === 'nodes'" class="hwk__nodes">
+            <div class="card hwk__nodemap">
+              <SashMap :w="cfg.w" :h="cfg.h" :hand="cfg.opening === 'tilt' ? 'L' : cfg.hand" :opening="cfg.opening" :counts="nodeCounts" :selected="node" :hover="hov" :max-w="170" :max-h="210" @hover="hov = $event" @pick="node = $event" />
+              <p class="muted small">Щёлкните место на створке или узел ниже. Число — сколько деталей {{ showAll ? 'в узле' : 'подходит комплектации' }}.</p>
+              <div class="hwk__nodelist">
+                <button v-for="s in SLOT_ORDER" :key="s" class="hwk__nl" :class="{ 'is-active': node === s, 'is-hl': hov === s, 'is-empty': !allCounts[s] }" @click="node = s" @mouseenter="hov = s" @mouseleave="hov = ''">
+                  <span class="hwk__si" v-html="slotIcon(s)"></span><span>{{ SLOT_INFO[s].name }}</span><small>{{ nodeCounts[s] || '' }}</small></button>
+              </div>
+            </div>
+            <div class="card hwk__node">
+              <div class="hwk__node-hd">
+                <span class="hwk__node-i" v-html="slotIcon(node)"></span>
+                <div><h2 class="card__title">{{ SLOT_INFO[node].name }}</h2><p class="muted small">{{ SLOT_INFO[node].about }}</p></div>
+              </div>
+              <div class="hwk__node-bar">
+                <div class="seg seg--sm"><button :class="{ 'is-active': !showAll }" @click="showAll = false">Для этой комплектации ({{ nodeCountFit }})</button><button :class="{ 'is-active': showAll }" @click="showAll = true">Все варианты ({{ allCounts[node] || 0 }})</button></div>
+                <button class="btn btn--sm" @click="newRule()">＋ Добавить деталь</button>
+              </div>
+              <div v-if="showAll && nodeFilters.length" class="hwk__nf">
+                <span class="muted small">Показать для:</span>
+                <label v-for="f in nodeFilters" :key="f.code" class="hwk__nf-s"><span>{{ f.name }}</span>
+                  <select v-model="nf[f.code]"><option value="">все</option><option v-for="[k, l] in f.vals" :key="k" :value="k">{{ short(l) }}</option></select></label>
+              </div>
+              <p v-if="!showAll && nodeRules.length" class="muted small">Детали узла для выбранной комплектации — по порядку размеров. Зелёным — что стоит для {{ cfg.w }} × {{ cfg.h }}.</p>
+              <div class="hwk__rl">
+                <div v-for="it in nodeRules" :key="it.id" class="hwk__r" :class="{ 'is-now': nowIds.has(+it.id), 'is-off': !+it.active }" @click="editRule(it)">
+                  <div class="hwk__r-main">
+                    <span v-if="it.a_cam" class="hwk__r-cam" :title="'Цапфы: ' + it.a_cam" v-html="paramIcon('cam', it.a_cam)"></span>
+                    <span class="hwk__sku">{{ it.sku || '—' }}</span><span class="hwk__r-n">{{ it.name }}</span>
+                    <span v-if="nowIds.has(+it.id)" class="pill pill--green">сейчас</span><span v-if="!+it.active" class="pill pill--gray">выключена</span>
+                    <span v-if="canCost" class="hwk__r-p">{{ priceOf(it) }}</span>
+                  </div>
+                  <div class="hwk__r-meta">
+                    <span v-if="SLOT_INFO[node].dim" class="hwk__bar" :title="dimName(node) + ' ' + range(rf(it), rt(it))">
+                      <span class="hwk__bar-t"><i :style="barStyle(it)"></i><b v-if="cfgDim(node)" :style="{ left: Math.min(100, cfgDim(node) / dimMax * 100) + '%' }"></b></span>
+                      <small>{{ dimName(node) }} {{ range(rf(it), rt(it)) }}</small></span>
+                    <small v-else-if="hasRange(it.w_from, it.w_to) || hasRange(it.h_from, it.h_to)" class="muted">ширина {{ range(it.w_from, it.w_to) }} · высота {{ range(it.h_from, it.h_to) }}</small>
+                    <small v-if="hasRange(it.kg_from, it.kg_to)" class="muted">масса {{ range(it.kg_from, it.kg_to) }} кг</small>
+                    <small class="muted">{{ +it.qty }} {{ it.per === 'lock' ? 'на цапфу' : 'шт' }}{{ +it.locks ? ' · цапф ' + it.locks : '' }} · {{ SIDES[it.lock_side] || it.lock_side }}{{ it.mount_on === 'frame' ? ', на раму' : '' }}</small>
+                  </div>
+                  <div v-if="it.opt || (it.opening && it.opening !== 'any')" class="hwk__r-cond">
+                    <span v-if="it.opening && it.opening !== 'any'" class="hwk__cw">{{ it.opening.split(',').map((x) => OPENING_NAMES[x] || x).join(' / ') }}</span>
+                    <span v-for="(w, i) in condWords(it.opt, kit.params, kit.options)" :key="i" class="hwk__cw" :class="{ 'is-neg': w.neg }">{{ w.text }}</span>
+                  </div>
+                </div>
+                <p v-if="!nodeRules.length" class="muted">{{ showAll ? 'В этом узле деталей нет.' : 'Для этой комплектации в узле ничего не ставится.' }}</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- ================= ВАРИАНТЫ ================= -->
+          <div v-if="tab === 'vars'" class="hwk__vars">
+            <p class="card muted small hwk__intro">Вариант — выбор, от которого зависят детали. Например, «Цапфы»: 11 мм, 8 мм или грибовидные. На створке в конструкторе выбирают значение,
+              а у деталей в «Узлах» указано, при каком значении они ставятся. Вариант может включаться сам — по опции клиента (⚡) или по цвету накладок.</p>
+            <div v-for="p in kit.params" :key="p.id" class="card hwk__vc" @click="editParam(p)">
+              <div class="hwk__vc-hd"><b>{{ short(p.name) }}</b><span class="pill" :class="+p.per_sash ? 'pill--blue' : 'pill--gray'">{{ +p.per_sash ? 'на каждой створке' : 'один на набор' }}</span>
+                <small class="muted">деталей: {{ usedBy(p.code) }}</small></div>
+              <ParamTiles :param="p" :model-value="p.def" readonly compact :mark="p.def" />
+              <p v-for="l in autoLines(p)" :key="l" class="small hwk__vc-l">⚡ {{ l }}</p>
+            </div>
+            <button class="card hwk__vc hwk__vc--add" @click="editParam(null)">＋ Новый вариант выбора</button>
+          </div>
+
+          <!-- ================= НОМЕНКЛАТУРА ================= -->
+          <div v-if="tab === 'catalog'" class="hwk__cat">
+            <div class="card hwk__groups">
+              <select v-if="brandCatalogs.length > 1" v-model="cat.id">
+                <option v-for="c in brandCatalogs" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+              <p v-else-if="brandCatalogs.length" class="small"><b>{{ brandCatalogs[0].name }}</b></p>
+              <button class="hwk__grp" :class="{ 'is-active': !cat.grp }" @click="cat.grp = ''">Все товары <small>{{ catList.length }}</small></button>
+              <button v-for="g in catGroups" :key="g[0]" class="hwk__grp" :class="{ 'is-active': cat.grp === g[0] }" @click="cat.grp = g[0]">{{ g[0] || 'Без группы' }} <small>{{ g[1] }}</small></button>
+            </div>
+            <div class="card hwk__cat-main">
+              <div class="hwk__nf">
+                <input v-model="cat.q" type="search" placeholder="Артикул или название" class="hwk__cat-q">
+                <div class="seg seg--sm"><button v-for="c in ['', '11', '8', 'v']" :key="c" :class="{ 'is-active': cat.cam === c }" @click="cat.cam = c">{{ CAMS[c] }}</button></div>
+                <div class="seg seg--sm"><button v-for="c in ['', 'L', 'R']" :key="'h' + c" :class="{ 'is-active': cat.hand === c }" @click="cat.hand = c">{{ c || 'L и R' }}</button></div>
+                <label class="check check--sm"><input type="checkbox" v-model="cat.unused"> не в наборе</label>
+              </div>
+              <p class="muted small">Номенклатура — все товары каталога бренда. В комплектацию товар попадает, когда его добавили деталью в узел («＋ в узел»).{{ canCost ? ' Цену можно поправить прямо в таблице.' : '' }}</p>
+              <table class="table table--dense hwk__ct">
+                <thead><tr><th>Товар</th><th>Для размеров</th><th class="r">Цапф</th><th v-if="canCost" class="r">Цена, ₸</th><th class="r" title="Сколько деталей набора используют товар">В наборе</th><th></th></tr></thead>
                 <tbody>
-                  <tr v-for="it in g.items" :key="it.id" class="is-link" :class="{ 'hwk__off': !+it.active }" @click="editRule(it)">
-                    <td class="nowrap"><b>{{ it.sku || '—' }}</b><span v-if="it.a_hand" class="pill pill--gray hwk__tag">{{ it.a_hand }}</span><span v-if="it.a_cam" class="pill pill--violet hwk__tag">{{ CAM_NAMES[it.a_cam] }}</span></td>
-                    <td>{{ it.name }}<small v-if="it.note" class="muted"> · {{ it.note }}</small></td>
-                    <td class="small">{{ openingText(it.opening) }}</td>
-                    <td class="small nowrap">{{ SIDE_SHORT[it.lock_side] || it.lock_side }}<span v-if="it.mount_on === 'frame'" class="muted"> · рама</span></td>
-                    <td class="r nowrap">{{ +it.qty }}{{ it.per === 'lock' ? ' / цапф.' : '' }}</td>
-                    <td class="small nowrap">{{ range(it.w_from, it.w_to) }}</td>
-                    <td class="small nowrap">{{ range(it.h_from, it.h_to) }}</td>
-                    <td class="small nowrap">{{ range(it.kg_from, it.kg_to) }}</td>
-                    <td><code v-if="it.opt" class="hwk__cond">{{ it.opt }}</code></td>
-                    <td class="r">{{ +it.locks || '' }}<span v-if="+it.strike_own" class="muted" title="Свой зацеп — ответная планка не нужна">*</span></td>
-                    <td v-if="canCost" class="r nowrap">{{ +it.price ? money(it.price) : (it.a_price != null ? money(it.a_price) : '') }}<small v-if="!+it.price && it.a_price != null" class="muted"> кат.</small></td>
-                    <td class="nowrap" @click.stop><button class="btn btn--ghost btn--xs" title="Копия правила" @click="editRule(it, null, true)">⧉</button></td>
+                  <tr v-for="a in catRows" :key="a.id">
+                    <td><div class="hwk__ct-art"><span class="hwk__r-cam" v-html="a.cam ? paramIcon('cam', a.cam) : ''"></span>
+                      <div><b>{{ a.sku }}</b><span v-if="a.hand" class="pill pill--gray hwk__tag">{{ a.hand }}</span><br><span class="small">{{ a.name }}</span><small v-if="a.grp && !cat.grp" class="muted"> · {{ a.grp }}</small></div></div></td>
+                    <td class="small nowrap"><div v-if="hasRange(a.ffb_from, a.ffb_to)">ширина {{ range(a.ffb_from, a.ffb_to) }}</div><div v-if="hasRange(a.ffh_from, a.ffh_to)">высота {{ range(a.ffh_from, a.ffh_to) }}</div></td>
+                    <td class="r">{{ +a.locks || '' }}</td>
+                    <td v-if="canCost" class="r"><input type="number" class="hwk__price" :value="+a.price" min="0" @change="savePrice(a, $event.target.value)"></td>
+                    <td class="r">{{ artUse[a.id] || '' }}</td>
+                    <td><button class="btn btn--ghost btn--xs nowrap" @click="newRule(a)">＋ в узел</button></td>
                   </tr>
                 </tbody>
               </table>
-            </div>
-            <p v-if="!ruleGroups.length" class="muted">Ничего не найдено.</p>
-          </div>
-
-          <!-- ======== Параметры ======== -->
-          <div v-if="tab === 'params'" class="card">
-            <p class="muted small">Параметры — выбор комплектации: цапфы, петли, низ створки, тип привода… На створке в конструкторе выбирается значение «на створку» (или «авто» — по опции клиента / по умолчанию).
-              В правилах условие пишется как <code>код=значение</code>. «Из опции»: <code>burglar=v</code> — опция клиента с кодом burglar включает значение v; <code>@hinge_cover</code> — по цвету накладок изделия.</p>
-            <table class="table table--dense">
-              <thead><tr><th>Код</th><th>Название</th><th>Значения</th><th>По умолч.</th><th>Из опции</th><th>На створку</th><th>Правил</th><th></th></tr></thead>
-              <tbody>
-                <tr v-for="p in kit.params" :key="p.id" class="is-link" @click="editParam(p)">
-                  <td><code>{{ p.code }}</code></td><td><b>{{ p.name }}</b><small v-if="p.note" class="muted"> · {{ p.note }}</small></td>
-                  <td class="small"><span v-for="[k, l] in parseVals(p.vals)" :key="k" class="pill pill--gray hwk__tag">{{ k }} — {{ l }}</span></td>
-                  <td><code>{{ p.def }}</code></td><td class="small"><code v-if="p.from_opt">{{ p.from_opt }}</code></td>
-                  <td>{{ +p.per_sash ? 'да' : 'нет (на набор)' }}</td>
-                  <td class="r">{{ usedBy(p.code) }}</td>
-                  <td></td>
-                </tr>
-              </tbody>
-            </table>
-            <div class="btn-row"><button class="btn btn--sm" @click="editParam(null)">＋ Параметр</button></div>
-          </div>
-
-          <!-- ======== Примерка ======== -->
-          <div v-if="tab === 'try'" class="hwk__try">
-            <div class="card hwk__try-in">
-              <label class="field"><span>Открывание</span><select v-model="tr.opening"><option v-for="(l, k) in kit.openings" :key="k" :value="k">{{ l }}</option></select></label>
-              <label v-if="tr.opening !== 'tilt'" class="field"><span>Петли (вид изнутри)</span><select v-model="tr.hand"><option value="L">слева (L)</option><option value="R">справа (R)</option></select></label>
-              <div class="hwk__dims">
-                <label class="field"><span>FFB, мм</span><input type="number" v-model.number="tr.w" min="100" step="10"></label>
-                <label class="field"><span>FFH, мм</span><input type="number" v-model.number="tr.h" min="100" step="10"></label>
-                <label class="field"><span>Масса, кг</span><input type="number" v-model.number="tr.kg" min="0" step="1"></label>
-              </div>
-              <label v-for="p in kit.params" :key="p.code" class="field"><span>{{ p.name }}</span>
-                <select v-model="tr.params[p.code]"><option value="">авто ({{ short(valsObj(p.vals)[p.def] || p.def) }})</option><option v-for="[k, l] in parseVals(p.vals)" :key="k" :value="k">{{ l }}</option></select></label>
-              <div v-if="kit.options.length" class="field"><span>Опции клиента</span>
-                <label v-for="o in kit.options" :key="o.id" class="check check--sm"><input type="checkbox" :value="o.code" v-model="tr.codes"> {{ o.name }} <code class="muted">{{ o.code }}</code></label></div>
-            </div>
-            <div class="card hwk__try-out">
-              <p v-if="trRes?.warn" class="alert alert--error">{{ trRes.warn }}</p>
-              <div v-if="trRes" class="hwk__try-top">
-                <svg :viewBox="scheme.vb" class="hwk__svg">
-                  <rect :x="scheme.x0" :y="scheme.y0" :width="scheme.w" :height="scheme.h" class="hwk__sash" />
-                  <line v-if="tr.opening !== 'tilt'" :x1="scheme.hingeX" :y1="scheme.y0" :x2="scheme.hingeX" :y2="scheme.y0 + scheme.h" class="hwk__hingeline" />
-                  <g v-for="(p, i) in scheme.parts" :key="i">
-                    <line :x1="p.x1" :y1="p.y1" :x2="p.x2" :y2="p.y2" class="hwk__part" :class="'hwk__part--' + p.cls"><title>{{ p.title }}</title></line>
-                    <circle v-for="(c, j) in p.cams" :key="j" :cx="c[0]" :cy="c[1]" r="5" class="hwk__cam"><title>{{ p.title }}</title></circle>
-                  </g>
-                  <text :x="scheme.x0 + scheme.w / 2" :y="scheme.y0 + scheme.h / 2" class="hwk__svg-t">{{ tr.w }} × {{ tr.h }}</text>
-                  <text :x="scheme.handleX" :y="scheme.y0 + scheme.h / 2 + 4" class="hwk__svg-h">⊸</text>
-                </svg>
-                <div class="hwk__sum">
-                  <div><span class="muted small">Цапф</span><b>{{ trRes.cams }}</b><small class="muted"> (зацепов {{ trRes.cams_strike }})</small></div>
-                  <div><span class="muted small">Саморезов</span><b>{{ trRes.screws }}</b></div>
-                  <div v-if="trRes.total != null"><span class="muted small">Итого на створку</span><b>{{ money(trRes.total) }}</b></div>
-                  <div class="small muted">Параметры: <span v-for="(v, k) in trRes.params" :key="k" class="pill pill--gray hwk__tag">{{ paramLabel(k, v) }}</span></div>
-                </div>
-              </div>
-              <table v-if="trRes" class="table table--dense">
-                <thead><tr><th>Узел</th><th>Артикул</th><th>Деталь</th><th>Сторона</th><th class="r">Кол.</th><th class="r">Цапф</th><th class="r">Саморезов</th><th v-if="canCost" class="r">Цена</th><th v-if="canCost" class="r">Сумма</th></tr></thead>
-                <tbody>
-                  <tr v-for="r in trRes.items" :key="r.id" class="is-link" @click="editRule(kit.items.find((i) => +i.id === r.id))">
-                    <td class="small">{{ kit.slots[r.slot] || r.slot }}</td><td class="nowrap"><b>{{ r.sku }}</b></td><td>{{ r.name }}</td>
-                    <td class="small nowrap">{{ SIDE_SHORT[r.side] }}{{ r.mount === 'frame' ? ' · рама' : '' }}</td><td class="r">{{ +r.qty }}</td>
-                    <td class="r">{{ r.locks || '' }}</td><td class="r">{{ r.screws ? r.screws * r.qty : '' }}</td>
-                    <td v-if="canCost" class="r">{{ money(r.price) }}</td><td v-if="canCost" class="r">{{ money(r.sum) }}</td></tr>
-                </tbody>
-              </table>
-              <details v-if="trRes" class="hwk__why">
-                <summary>Почему не вошли правила этого открывания ({{ whyRows.length }})</summary>
-                <input v-model="whyQ" type="search" placeholder="Фильтр по артикулу / узлу" class="hwk__why-q">
-                <table class="table table--dense">
-                  <tbody><tr v-for="w in whyRows" :key="w.id" class="is-link" @click="editRule(w.it)">
-                    <td class="small">{{ kit.slots[w.it.slot] || w.it.slot }}</td><td class="nowrap"><b>{{ w.it.sku }}</b></td><td class="small">{{ w.it.name }}</td><td class="small muted">{{ w.text }}</td></tr></tbody>
-                </table>
-              </details>
-              <p v-if="!trRes" class="muted">Считаем…</p>
+              <p v-if="catRows.length >= 300" class="muted small">Показаны первые 300 — уточните поиск или группу.</p>
+              <p v-if="!brandCatalogs.length" class="muted">У бренда нет каталога номенклатуры.</p>
             </div>
           </div>
 
-          <!-- ======== Покрытие ======== -->
-          <div v-if="tab === 'coverage'" class="card">
-            <p class="muted small">Сетка размеров по фальцу: в каждой клетке должен быть ровно один привод (и одни ножницы для поворотно-откидной). Красное — ничего не подобрано, жёлтое — два правила перекрываются.</p>
-            <div class="hwk__filters">
-              <select v-model="cv.opening"><option v-for="(l, k) in kit.openings" :key="k" :value="k">{{ l }}</option></select>
-              <label class="small">FFB <input type="number" v-model.number="cv.w_from" class="hwk__num"> – <input type="number" v-model.number="cv.w_to" class="hwk__num"></label>
-              <label class="small">FFH <input type="number" v-model.number="cv.h_from" class="hwk__num"> – <input type="number" v-model.number="cv.h_to" class="hwk__num"></label>
+          <!-- ================= ПРОВЕРКА ================= -->
+          <div v-if="tab === 'check'" class="card hwk__check">
+            <p class="small">Проверяем все размеры створки для этой комплектации: в каждой клетке должен быть привод{{ cfg.opening === 'tilt_turn' ? ' и ножницы' : '' }} — ровно по одному.</p>
+            <div class="hwk__nf">
+              <label class="small">Ширина от <input type="number" v-model.number="cv.w_from" class="hwk__num"> до <input type="number" v-model.number="cv.w_to" class="hwk__num"></label>
+              <label class="small">Высота от <input type="number" v-model.number="cv.h_from" class="hwk__num"> до <input type="number" v-model.number="cv.h_to" class="hwk__num"></label>
               <label class="small">шаг <input type="number" v-model.number="cv.step" class="hwk__num" step="25"></label>
-              <label class="small">кг <input type="number" v-model.number="cv.kg" class="hwk__num"></label>
-              <select v-for="p in kit.params.filter((x) => +x.per_sash)" :key="p.code" v-model="cv.params[p.code]" :title="p.name">
-                <option value="">{{ p.name }}: авто</option><option v-for="[k, l] in parseVals(p.vals)" :key="k" :value="k">{{ p.name }}: {{ l }}</option></select>
-              <button class="btn btn--sm" :disabled="cvBusy" @click="runCoverage">Проверить</button>
+              <button class="btn btn--sm" :disabled="cvBusy" @click="runCoverage">{{ cvBusy ? 'Проверяем…' : 'Проверить' }}</button>
             </div>
             <template v-if="cvRes">
-              <p class="small"><span class="pill" :class="cvRes.gaps ? 'pill--red' : 'pill--green'">пробелов: {{ cvRes.gaps }}</span>
-                <span class="pill" :class="cvRes.overlaps ? 'pill--amber' : 'pill--green'">перекрытий: {{ cvRes.overlaps }}</span></p>
+              <p class="small hwk__legend"><span class="hwk__sw hwk__c--ok"></span> всё на месте <span class="hwk__sw hwk__c--gap"></span> нет детали ({{ cvRes.gaps }})
+                <span class="hwk__sw hwk__c--overlap"></span> две детали сразу ({{ cvRes.overlaps }})</p>
               <div class="hwk__grid-wrap">
                 <table class="hwk__grid">
-                  <thead><tr><th>FFH \\ FFB</th><th v-for="w in cvRes.ws" :key="w">{{ w }}</th></tr></thead>
+                  <thead><tr><th>высота ↓ ширина →</th><th v-for="w in cvRes.ws" :key="w">{{ w }}</th></tr></thead>
                   <tbody><tr v-for="h in cvRes.hs.slice().reverse()" :key="h"><th>{{ h }}</th>
-                    <td v-for="w in cvRes.ws" :key="w" :class="'hwk__c--' + cell(w, h)[2]" :title="w + '×' + h + ': ' + cell(w, h)[3]" @click="tryCell(w, h)"></td></tr></tbody>
+                    <td v-for="w in cvRes.ws" :key="w" :class="'hwk__c--' + cell(w, h)[2]" :title="w + ' × ' + h + ': ' + cell(w, h)[3]" @click="tryCell(w, h)"></td></tr></tbody>
                 </table>
               </div>
-              <p class="muted small">Клик по клетке — открыть её в «Примерке».</p>
+              <p class="muted small">Щелчок по клетке — собрать комплектацию этого размера. Пробелы бывают и у производителя: например, ножницы выпускаются только для определённой ширины.</p>
             </template>
           </div>
         </template>
       </section>
 
-      <!-- ======== Редактор правила ======== -->
-      <div v-if="rule" class="modal-back" @click.self="rule = null">
-        <div class="pw-modal hwk__modal">
-          <div class="pim__head"><h3 class="card__title">{{ rule.id ? 'Правило #' + rule.id : 'Новое правило' }}</h3><button class="doc-chip__x" @click="rule = null">✕</button></div>
-          <p v-if="ruleErr" class="alert alert--error">{{ ruleErr }}</p>
-
-          <fieldset class="hwk__fs"><legend>Деталь</legend>
-            <div class="hwk__pick">
-              <select v-model="pick.catalog" @change="loadArticles"><option v-for="c in kit.catalogs" :key="c.id" :value="c.id">{{ c.name }}</option></select>
-              <input v-model="pick.q" type="search" placeholder="Найти товар в каталоге: артикул или название">
-            </div>
-            <div v-if="pick.q && pickList.length" class="hwk__pick-list">
-              <button v-for="a in pickList" :key="a.id" type="button" class="hwk__pick-row" @click="takeArticle(a)">
-                <b>{{ a.sku }}</b> {{ a.name }} <small class="muted">{{ a.grp }} · FFB {{ range(a.ffb_from, a.ffb_to) }} · FFH {{ range(a.ffh_from, a.ffh_to) }}<template v-if="+a.locks"> · цапф {{ a.locks }}</template><template v-if="canCost"> · {{ money(a.price) }}</template></small></button>
-            </div>
-            <div class="hwk__fgrid">
-              <label class="field"><span>Артикул</span><input v-model="rule.sku"></label>
-              <label class="field field--wide"><span>Название</span><input v-model="rule.name"></label>
-              <label class="field"><span>Товар каталога</span><span class="small">{{ rule.article_id ? '#' + rule.article_id : 'нет — цена из правила' }}
-                <button v-if="rule.article_id" type="button" class="btn btn--ghost btn--xs" @click="rule.article_id = null">отвязать</button></span></label>
-              <button v-if="pickedArticle" type="button" class="btn btn--ghost btn--xs" @click="takeRanges(pickedArticle)">⇣ взять диапазоны и цапфы из товара</button>
-            </div>
-          </fieldset>
-
-          <fieldset class="hwk__fs"><legend>Где и сколько</legend>
-            <div class="hwk__fgrid">
-              <label class="field"><span>Узел</span><select v-model="rule.slot"><option v-for="(l, k) in kit.slots" :key="k" :value="k">{{ l }}</option></select></label>
-              <div class="field"><span>Открывания</span>
-                <div class="check-line"><label v-for="(l, k) in kit.openings" :key="k" class="check check--sm"><input type="checkbox" :checked="ruleOpenings.includes(k)" @change="toggleOpening(k, $event.target.checked)"> {{ l }}</label></div></div>
-              <label class="field"><span>Сторона створки</span><select v-model="rule.lock_side"><option v-for="(l, k) in kit.sides" :key="k" :value="k">{{ l }}</option></select></label>
-              <label class="field"><span>Ставится на</span><select v-model="rule.mount_on"><option value="sash">створку</option><option value="frame">раму</option></select></label>
-              <label class="field"><span>Количество</span><input type="number" v-model.number="rule.qty" step="0.5" min="0"></label>
-              <label class="field"><span>Считать</span><select v-model="rule.per"><option value="item">штук на створку</option><option value="lock">на каждую цапфу (зацепы)</option></select></label>
-              <label class="field"><span>Цапф на детали</span><input type="number" v-model.number="rule.locks" min="0"></label>
-              <label class="field"><span>Саморезов на шт.</span><input type="number" v-model.number="rule.screws" min="0"></label>
-              <label class="check check--sm"><input type="checkbox" v-model="rule.strike_own" :true-value="1" :false-value="0"> цапфы со своим зацепом (не нужны ответные)</label>
-              <label class="field"><span>Цена, ₸ <small class="muted">0 — из каталога</small></span><input type="number" v-model.number="rule.price" min="0"></label>
-            </div>
-          </fieldset>
-
-          <fieldset class="hwk__fs"><legend>Диапазоны (пусто — без ограничения)</legend>
-            <div class="hwk__fgrid hwk__fgrid--4">
-              <label class="field"><span>FFB от</span><input type="number" v-model.number="rule.w_from"></label><label class="field"><span>FFB до</span><input type="number" v-model.number="rule.w_to"></label>
-              <label class="field"><span>FFH от</span><input type="number" v-model.number="rule.h_from"></label><label class="field"><span>FFH до</span><input type="number" v-model.number="rule.h_to"></label>
-              <label class="field"><span>Масса от, кг</span><input type="number" v-model.number="rule.kg_from"></label><label class="field"><span>Масса до, кг</span><input type="number" v-model.number="rule.kg_to"></label>
-            </div>
-          </fieldset>
-
-          <fieldset class="hwk__fs"><legend>Условие</legend>
-            <div class="hwk__cond-b">
-              <div v-for="p in kit.params" :key="p.code" class="hwk__cond-row"><span class="small"><b>{{ p.name }}</b></span>
-                <label v-for="[k, l] in parseVals(p.vals)" :key="k" class="check check--sm"><input type="checkbox" :checked="(cst.params[p.code] || []).includes(k)" @change="toggleCondParam(p.code, k, $event.target.checked)"> {{ l }}</label></div>
-              <div class="hwk__cond-row"><span class="small"><b>Сторона петель</b></span>
-                <select v-model="cst.hand" @change="syncCond"><option value="">любая</option><option value="L">L — петли слева</option><option value="R">R — петли справа</option></select></div>
-              <div v-if="kit.options.length" class="hwk__cond-row"><span class="small"><b>Опции клиента</b></span>
-                <label v-for="o in kit.options" :key="o.id" class="hwk__opt3 small">{{ o.name }}
-                  <select :value="cst.opts[o.code] || ''" @change="cst.opts[o.code] = $event.target.value; syncCond()"><option value="">—</option><option value="yes">есть</option><option value="no">нет</option></select></label></div>
-            </div>
-            <label class="field"><span>Текст условия <small class="muted">пробел — «и», «|» — «или», «!» — «нет»: <code>cam=11,8 hinges!=hidden burglar|strong</code></small></span>
-              <input v-model="rule.opt" @input="cst = parseCond(rule.opt, paramCodes)" class="hwk__cond-in"></label>
-          </fieldset>
-
-          <details class="hwk__fs"><summary>Геометрия для схемы и раскроя</summary>
-            <div class="hwk__fgrid hwk__fgrid--4">
-              <label class="field"><span>Длина детали, мм</span><input type="number" v-model.number="rule.part_len"></label>
-              <label class="field"><span>Длина 2-го плеча</span><input type="number" v-model.number="rule.part_len2"></label>
-              <label class="field"><span>Отступ от угла, мм <small class="muted">&lt; 0 — от дальнего конца</small></span><input type="number" v-model.number="rule.part_from"></label>
-              <label class="field"><span>Положение цапф</span><input v-model="rule.cam_pos" placeholder="h:90 или 120,560"></label>
-            </div>
-          </details>
-          <div class="hwk__fgrid">
-            <label class="field field--wide"><span>Примечание</span><input v-model="rule.note"></label>
-            <label class="field"><span>Порядок</span><input type="number" v-model.number="rule.sort"></label>
-            <label class="check"><input type="checkbox" v-model="rule.active" :true-value="1" :false-value="0"> правило включено</label>
+      <!-- ===== Редактор детали ===== -->
+      <div v-if="rule" class="hwk-drawer-back" @click.self="rule = null">
+        <aside class="hwk-drawer">
+          <div class="hwk-drawer__hd">
+            <span class="hwk__node-i" v-html="slotIcon(rule.slot)"></span>
+            <div><h3 class="card__title">{{ rule.id ? 'Деталь' : 'Новая деталь' }} · {{ SLOT_INFO[slotOf(rule.slot)].name }}</h3>
+              <p class="muted small">{{ condSummary }}</p></div>
+            <button class="doc-chip__x" @click="rule = null">✕</button>
           </div>
-          <div class="btn-row">
+          <div class="hwk-drawer__body">
+            <p v-if="ruleErr" class="alert alert--error">{{ ruleErr }}</p>
+
+            <section class="hwk-st"><h4><span class="hwk__n">1</span> Что ставим</h4>
+              <div v-if="rule.sku || rule.name" class="hwk-art">
+                <span class="hwk__r-cam" v-html="artNow?.cam ? paramIcon('cam', artNow.cam) : slotIcon(rule.slot)"></span>
+                <div><b>{{ rule.sku || '—' }}</b> {{ rule.name }}
+                  <small v-if="artNow" class="muted"><br>из каталога{{ hasRange(artNow.ffh_from, artNow.ffh_to) ? ' · высота ' + range(artNow.ffh_from, artNow.ffh_to) : '' }}{{ hasRange(artNow.ffb_from, artNow.ffb_to) ? ' · ширина ' + range(artNow.ffb_from, artNow.ffb_to) : '' }}{{ +artNow.locks ? ' · цапф ' + artNow.locks : '' }}{{ canCost ? ' · ' + money(artNow.price) : '' }}</small>
+                  <small v-else-if="!rule.article_id" class="muted"><br>своя деталь, не из каталога</small></div>
+                <button class="btn btn--ghost btn--xs" @click="pick.open = !pick.open">{{ pick.open ? 'скрыть' : 'другой товар' }}</button>
+              </div>
+              <div v-if="pick.open || !(rule.sku || rule.name)" class="hwk-pick">
+                <div class="hwk-pick__in">
+                  <select v-model="pick.catalog" @change="loadArticles(pick.catalog)"><option v-for="c in kit.catalogs" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+                  <input v-model="pick.q" type="search" placeholder="Найти: артикул или название">
+                </div>
+                <div class="hwk-pick__list">
+                  <button v-for="a in pickList" :key="a.id" class="hwk-pick__row" @click="takeArticle(a)">
+                    <span class="hwk__r-cam" v-html="a.cam ? paramIcon('cam', a.cam) : slotIcon(a.slot || rule.slot)"></span>
+                    <span><b>{{ a.sku }}</b> {{ a.name }}<br><small class="muted">{{ a.grp }}{{ hasRange(a.ffh_from, a.ffh_to) ? ' · высота ' + range(a.ffh_from, a.ffh_to) : '' }}{{ hasRange(a.ffb_from, a.ffb_to) ? ' · ширина ' + range(a.ffb_from, a.ffb_to) : '' }}{{ +a.locks ? ' · цапф ' + a.locks : '' }}{{ canCost ? ' · ' + money(a.price) : '' }}</small></span></button>
+                  <p v-if="pick.q && !pickList.length" class="muted small">Не найдено.</p>
+                  <p v-if="!pick.q" class="muted small">Начните вводить артикул — например «{{ SLOT_SAMPLE[rule.slot] || 'PO' }}».</p>
+                </div>
+                <details class="hwk__more"><summary>Своя деталь без каталога</summary>
+                  <div class="hwk-f2"><label class="field"><span>Артикул</span><input v-model="rule.sku"></label><label class="field"><span>Название</span><input v-model="rule.name"></label></div></details>
+              </div>
+            </section>
+
+            <section class="hwk-st"><h4><span class="hwk__n">2</span> Где на створке</h4>
+              <div class="hwk-where">
+                <svg viewBox="0 0 120 140" class="hwk-side">
+                  <rect x="2" y="2" width="116" height="136" rx="4" class="hwk-side__frame" /><rect x="14" y="14" width="92" height="112" rx="2" class="hwk-side__sash" />
+                  <text x="30" y="74" class="hwk-side__t" transform="rotate(-90 30 74)">петли</text><text x="90" y="66" class="hwk-side__t" transform="rotate(90 90 66)">ручка</text>
+                  <rect v-for="s in SIDE_SPOTS" :key="s[0]" :x="s[1]" :y="s[2]" :width="s[3]" :height="s[4]" rx="4" class="hwk-side__spot" :class="{ 'is-on': rule.lock_side === s[0] }" @click="rule.lock_side = s[0]"><title>{{ SIDES[s[0]] }}</title></rect>
+                </svg>
+                <div class="hwk-where__r">
+                  <p class="small">Сторона: <b>{{ SIDES[rule.lock_side] }}</b><br><span class="muted">щёлкните место на рисунке</span></p>
+                  <div class="hwt hwt--compact">
+                    <button v-for="m in ['sash', 'frame']" :key="m" class="hwt__tile" :class="{ 'is-on': rule.mount_on === m }" @click="rule.mount_on = m">
+                      <span class="hwt__ico" v-html="mountIcon(m)"></span><span class="hwt__l">{{ m === 'frame' ? 'на раму' : 'на створку' }}</span></button>
+                  </div>
+                  <label class="field"><span>Узел</span><select v-model="rule.slot"><option v-for="s in SLOT_ORDER" :key="s" :value="s">{{ SLOT_INFO[s].name }}</option></select></label>
+                </div>
+              </div>
+            </section>
+
+            <section class="hwk-st"><h4><span class="hwk__n">3</span> Для какого окна</h4>
+              <div class="hwt hwt--compact">
+                <button v-for="(l, k) in OPENING_NAMES" :key="k" class="hwt__tile" :class="{ 'is-on': ruleOpenings.includes(k) }" @click="toggleOpening(k)">
+                  <span class="hwt__ico" v-html="openingIcon(k)"></span><span class="hwt__l">{{ l }}</span></button>
+              </div>
+              <div class="hwk__row"><span class="muted small">Петли:</span>
+                <div class="seg seg--sm"><button v-for="hd in ['', 'L', 'R']" :key="'hd' + hd" :class="{ 'is-active': cst.hand === hd }" @click="setHand(hd)">{{ HANDS[hd] }}</button></div></div>
+            </section>
+
+            <section class="hwk-st"><h4><span class="hwk__n">4</span> Для каких размеров <small class="muted">пусто — для любых</small></h4>
+              <div class="hwk-f3">
+                <span class="small">Ширина FFB</span><input type="number" v-model.number="rule.w_from" placeholder="от"><input type="number" v-model.number="rule.w_to" placeholder="до">
+                <span class="small">Высота FFH</span><input type="number" v-model.number="rule.h_from" placeholder="от"><input type="number" v-model.number="rule.h_to" placeholder="до">
+                <span class="small">Масса, кг</span><input type="number" v-model.number="rule.kg_from" placeholder="от"><input type="number" v-model.number="rule.kg_to" placeholder="до">
+              </div>
+              <button v-if="artNow" class="btn btn--ghost btn--xs" @click="takeRanges(artNow)">⇣ взять размеры и цапфы из каталога</button>
+            </section>
+
+            <section class="hwk-st"><h4><span class="hwk__n">5</span> При каком выборе <small class="muted">ничего не отмечено — всегда</small></h4>
+              <div v-for="p in shownParams" :key="p.code" class="hwk__var">
+                <div class="hwk__var-hd"><b>{{ short(p.name) }}</b> <small class="muted">{{ (cst.params[p.code] || []).length ? 'только при отмеченных' : 'отметьте значения' }}</small>
+                  <button class="doc-chip__x" title="Убрать условие" @click="dropParam(p.code)">✕</button></div>
+                <ParamTiles :param="p" multi compact :model-value="cst.params[p.code] || []" @update:model-value="setParamCond(p.code, $event)" />
+              </div>
+              <div v-for="(v, code) in cst.opts" :key="'o' + code" class="hwk__row hwk-optc">
+                <span class="small">Опция «{{ optName(code) }}»</span>
+                <div class="seg seg--sm"><button :class="{ 'is-active': v === 'yes' }" @click="setOpt(code, 'yes')">заказана</button><button :class="{ 'is-active': v === 'no' }" @click="setOpt(code, 'no')">не заказана</button></div>
+                <button class="doc-chip__x" @click="setOpt(code, '')">✕</button>
+              </div>
+              <div v-if="cst.extra.length" class="hwk__row"><span class="small muted">Ещё:</span>
+                <span v-for="(t, i) in cst.extra" :key="t" class="hwk__cw">{{ condWords(t, kit.params, kit.options)[0]?.text }} <button class="doc-chip__x" @click="dropExtra(i)">✕</button></span></div>
+              <div class="hwk-add">
+                <span class="muted small">Добавить условие:</span>
+                <button v-for="p in hiddenParams" :key="p.code" class="hwk__chip hwk__chip--btn" @click="extraShown.push(p.code)">＋ {{ short(p.name) }}</button>
+                <select v-if="freeOptions.length" class="hwk-add__opt" @change="setOpt($event.target.value, 'yes'); $event.target.value = ''">
+                  <option value="">＋ опция клиента…</option><option v-for="o in freeOptions" :key="o.code" :value="o.code">{{ o.name }}</option></select>
+              </div>
+            </section>
+
+            <section class="hwk-st"><h4><span class="hwk__n">6</span> Сколько</h4>
+              <div class="hwk-f4">
+                <label class="field"><span>Количество</span><span class="hwk-qty"><button class="btn btn--ghost btn--xs" @click="rule.qty = Math.max(0, (+rule.qty || 0) - 1)">−</button><input type="number" v-model.number="rule.qty" min="0" step="0.5"><button class="btn btn--ghost btn--xs" @click="rule.qty = (+rule.qty || 0) + 1">＋</button></span></label>
+                <label class="field"><span>Считать</span><select v-model="rule.per"><option value="item">штук на створку</option><option value="lock">по одной на цапфу</option></select></label>
+                <label class="field"><span>Цапф на детали</span><input type="number" v-model.number="rule.locks" min="0"></label>
+                <label class="field"><span>Саморезов на шт.</span><input type="number" v-model.number="rule.screws" min="0"></label>
+                <label v-if="canCost" class="field"><span>Цена, ₸ <small class="muted">0 — из каталога</small></span><input type="number" v-model.number="rule.price" min="0"></label>
+              </div>
+              <p v-if="rule.per === 'lock'" class="muted small">«По одной на цапфу» — для зацепов на раме: их столько, сколько цапф у привода, углов и удлинителей.</p>
+              <label class="check check--sm"><input type="checkbox" v-model="rule.strike_own" :true-value="1" :false-value="0"> у цапф этой детали свой зацеп — планки на раме под них не нужны</label>
+              <p v-if="canCost && !+rule.price && artNow" class="muted small">Цена берётся из каталога: {{ money(artNow.price) }}.</p>
+            </section>
+
+            <details class="hwk-st hwk__more"><summary>Ещё: длина, положение, текст условия</summary>
+              <div class="hwk-f4">
+                <label class="field"><span>Длина детали, мм</span><input type="number" v-model.number="rule.part_len"></label>
+                <label class="field"><span>Отступ от угла, мм</span><input type="number" v-model.number="rule.part_from" title="Меньше 0 — от дальнего конца стороны"></label>
+                <label class="field"><span>Порядок</span><input type="number" v-model.number="rule.sort"></label>
+                <label class="field"><span>Примечание</span><input v-model="rule.note"></label>
+              </div>
+              <label class="field"><span>Условие текстом <small class="muted">пробел — «и», «|» — «или», «!» — «нет»</small></span>
+                <input v-model="rule.opt" class="hwk__mono" @input="reparse"></label>
+            </details>
+          </div>
+          <div class="hwk-drawer__ft">
             <button class="btn" :disabled="saving" @click="saveRule">{{ saving ? 'Сохраняем…' : 'Сохранить' }}</button>
             <button class="btn btn--ghost" @click="rule = null">Отмена</button>
-            <button v-if="rule.id" class="btn btn--ghost btn--danger hwk__del" @click="deleteRule">Удалить</button>
+            <label class="check check--sm"><input type="checkbox" v-model="rule.active" :true-value="1" :false-value="0"> включена</label>
+            <button v-if="rule.id" class="btn btn--ghost btn--xs" title="Копия детали — например, для другого размера" @click="dupRule">⧉ копия</button>
+            <button v-if="rule.id" class="btn btn--ghost btn--xs hwk__del" @click="deleteRule">Удалить</button>
           </div>
-        </div>
+        </aside>
       </div>
 
-      <!-- ======== Редактор параметра ======== -->
-      <div v-if="param" class="modal-back" @click.self="param = null">
-        <div class="pw-modal hwk__modal hwk__modal--sm">
-          <div class="pim__head"><h3 class="card__title">{{ param.id ? 'Параметр «' + param.name + '»' : 'Новый параметр' }}</h3><button class="doc-chip__x" @click="param = null">✕</button></div>
-          <p v-if="ruleErr" class="alert alert--error">{{ ruleErr }}</p>
-          <div class="hwk__fgrid">
-            <label class="field"><span>Код <small class="muted">латиница; в условиях</small></span><input v-model="param.code" :disabled="!!param.id && usedBy(param.code) > 0"></label>
-            <label class="field field--wide"><span>Название</span><input v-model="param.name"></label>
+      <!-- ===== Редактор варианта ===== -->
+      <div v-if="param" class="hwk-drawer-back" @click.self="param = null">
+        <aside class="hwk-drawer">
+          <div class="hwk-drawer__hd"><div><h3 class="card__title">{{ param.id ? 'Вариант «' + short(param.name) + '»' : 'Новый вариант выбора' }}</h3>
+            <p class="muted small">Например «Цапфы»: 11 мм, 8 мм, грибовидные. Детали в узлах ставятся при нужном значении.</p></div>
+            <button class="doc-chip__x" @click="param = null">✕</button></div>
+          <div class="hwk-drawer__body">
+            <p v-if="ruleErr" class="alert alert--error">{{ ruleErr }}</p>
+            <section class="hwk-st"><h4><span class="hwk__n">1</span> Название</h4>
+              <input v-model="param.name" placeholder="Например: Цапфы"></section>
+            <section class="hwk-st"><h4><span class="hwk__n">2</span> Значения <small class="muted">★ — по умолчанию, ⚡ — включается опцией клиента</small></h4>
+              <div v-for="(v, i) in param.list" :key="i" class="hwk-val">
+                <span class="hwk-val__i" v-html="paramIcon(param.code, v.k, v.l)"></span>
+                <input v-model="v.l" placeholder="Название значения">
+                <input v-model="v.k" class="hwk__num" placeholder="код" title="Короткий код латиницей или цифрами — по нему детали узнают значение">
+                <button class="hwk-val__def" :class="{ 'is-on': param.def === v.k }" title="По умолчанию" @click="param.def = v.k">★</button>
+                <select v-model="v.opt" title="Включать это значение, если клиент заказал опцию"><option value="">⚡ —</option>
+                  <option v-for="o in optionsWithCode" :key="o.code" :value="o.code">⚡ {{ o.name }}</option></select>
+                <button class="doc-chip__x" @click="param.list.splice(i, 1)">✕</button>
+              </div>
+              <button class="btn btn--ghost btn--xs" @click="param.list.push({ k: '', l: '', opt: '' })">＋ значение</button>
+              <label class="check check--sm"><input type="checkbox" v-model="param.byCover"> выбирать по цвету накладок изделия (названия значений — как цвета)</label>
+            </section>
+            <section class="hwk-st"><h4><span class="hwk__n">3</span> Где выбирается</h4>
+              <div class="seg"><button :class="{ 'is-active': +param.per_sash }" @click="param.per_sash = 1">на каждой створке</button><button :class="{ 'is-active': !+param.per_sash }" @click="param.per_sash = 0">один на весь набор</button></div>
+              <p class="muted small">{{ +param.per_sash ? 'В конструкторе у створки появится этот выбор (или «авто»).' : 'Меняется только здесь — например, ось паза или профиль, одинаковые для всей системы.' }}</p>
+            </section>
+            <details class="hwk-st hwk__more" :open="!param.id"><summary>Код для условий</summary>
+              <label class="field"><span>Код латиницей <small class="muted">у деталей: «код=значение»</small></span><input v-model="param.code" :disabled="!!param.id && usedBy(param.code) > 0" placeholder="например cam"></label>
+              <label class="field"><span>Примечание</span><input v-model="param.note"></label>
+              <label class="field"><span>Порядок</span><input type="number" v-model.number="param.sort"></label>
+            </details>
           </div>
-          <div class="field"><span>Значения</span>
-            <div v-for="(v, i) in param.list" :key="i" class="hwk__val">
-              <input v-model="v[0]" placeholder="код" class="hwk__num"><input v-model="v[1]" placeholder="название">
-              <label class="check check--sm"><input type="radio" :value="v[0]" v-model="param.def"> по умолч.</label>
-              <button class="btn btn--ghost btn--xs" @click="param.list.splice(i, 1)">✕</button></div>
-            <button class="btn btn--ghost btn--xs" @click="param.list.push(['', ''])">＋ значение</button>
-          </div>
-          <label class="field"><span>Из опции клиента <small class="muted">«код_опции=значение …» или «@hinge_cover» (по цвету накладок)</small></span><input v-model="param.from_opt"></label>
-          <label class="check"><input type="checkbox" v-model="param.per_sash" :true-value="1" :false-value="0"> выбирается на каждой створке (иначе — общий для набора, меняется только здесь)</label>
-          <div class="hwk__fgrid">
-            <label class="field field--wide"><span>Примечание</span><input v-model="param.note"></label>
-            <label class="field"><span>Порядок</span><input type="number" v-model.number="param.sort"></label>
-          </div>
-          <div class="btn-row">
+          <div class="hwk-drawer__ft">
             <button class="btn" :disabled="saving" @click="saveParam">{{ saving ? 'Сохраняем…' : 'Сохранить' }}</button>
             <button class="btn btn--ghost" @click="param = null">Отмена</button>
-            <button v-if="param.id" class="btn btn--ghost btn--danger hwk__del" :title="usedBy(param.code) ? 'Используется в правилах: ' + usedBy(param.code) : ''" @click="deleteParam">Удалить</button>
+            <button v-if="param.id" class="btn btn--ghost btn--xs hwk__del" @click="deleteParam">Удалить</button>
           </div>
-        </div>
+        </aside>
       </div>
     </div>`,
 
   setup() {
     const route = useRoute();
     const router = useRouter();
+    const canCost = computed(() => can('cost'));
+    const CAMS = { '': 'все цапфы', 11: '11 мм', 8: '8 мм', v: 'грибок' };
+    const HANDS = { '': 'любые', L: 'слева', R: 'справа' };
     const list = ref([]);
+    const listQ = ref('');
+    const openBrand = reactive({});
     const kit = ref(null);
     const error = ref('');
-    const tab = ref('rules');
     const id = computed(() => +route.params.id || 0);
-    const canCost = computed(() => can('cost'));
+    const tab = ref(TABS.some((t) => t.k === route.query.tab) ? route.query.tab : 'build');
+    const node = ref(SLOT_INFO[route.query.node] ? route.query.node : 'drive');
+    const hov = ref('');
+    // Список наборов: открыт на широком экране, на узком — по кнопке «📁 Наборы» (запоминаем выбор)
+    const sideOpen = ref((() => { try { const v = localStorage.getItem('pw.hwk.side'); return v === null ? window.innerWidth >= 1500 : v === '1'; } catch { return window.innerWidth >= 1500; } })());
+    function toggleSide() { sideOpen.value = !sideOpen.value; try { localStorage.setItem('pw.hwk.side', sideOpen.value ? '1' : '0'); } catch { /* без хранилища */ } }
 
-    const groups = computed(() => {
+    // ---------- бренды и наборы ----------
+    const brands = computed(() => {
+      const q = listQ.value.trim().toLowerCase();
       const m = new Map();
-      for (const h of list.value) { const b = h.brand || 'Без бренда'; if (!m.has(b)) m.set(b, []); m.get(b).push(h); }
+      for (const h of list.value) {
+        if (q && !(h.name + ' ' + (h.brand || '')).toLowerCase().includes(q)) continue;
+        const b = h.brand || 'Без бренда';
+        if (!m.has(b)) m.set(b, []);
+        m.get(b).push(h);
+      }
       return [...m].map(([brand, sets]) => ({ brand, sets }));
     });
-    const paramCodes = computed(() => (kit.value?.params || []).map((p) => p.code));
-
+    const isOpen = (b) => openBrand[b.brand] ?? (listQ.value !== '' || b.sets.some((h) => h.id === id.value));
     async function loadList() {
       try { list.value = (await api.hwKits()).data; } catch (e) { error.value = e.message; }
-      if (!id.value && list.value.length) router.replace('/hw-kits/' + (list.value.find((h) => +h.active && +h.rules) || list.value[0]).id);
+      if (!id.value && list.value.length) router.replace({ path: '/hw-kits/' + (list.value.find((h) => +h.active && +h.params) || list.value.find((h) => +h.rules) || list.value[0]).id, query: route.query });
     }
-    async function loadKit() {
-      if (!id.value) { kit.value = null; return; }
-      error.value = '';
-      try {
-        kit.value = (await api.hwKit(id.value)).data;
-        for (const p of kit.value.params) if (!(p.code in tr.params)) tr.params[p.code] = '';
-        for (const p of kit.value.params) if (!(p.code in cv.params)) cv.params[p.code] = '';
-        if (!pick.catalog || !kit.value.catalogs.some((c) => c.id === pick.catalog)) { pick.catalog = kit.value.catalogs[0]?.id || 0; articles.value = []; }
-        if (tab.value === 'try') runTry();
-      } catch (e) { error.value = e.message; kit.value = null; }
-    }
-    const go = (hid) => router.push('/hw-kits/' + hid);
+    const go = (hid) => router.push({ path: '/hw-kits/' + hid, query: { tab: tab.value } });
+    watch([tab, node], () => router.replace({ query: { tab: tab.value, ...(tab.value === 'nodes' ? { node: node.value } : {}) } }));
 
-    // ----- правила -----
-    const f = reactive({ opening: '', slot: '', param: '', q: '', off: true });
-    const openingText = (o) => (!o || o === 'any' ? 'любое' : o.split(',').map((x) => ({ tilt_turn: 'ПО', turn: 'П', tilt: 'О' })[x.trim()] || x).join(' + '));
-    const range = (a, b) => (a == null && b == null ? '' : (a ?? '…') + '–' + (b ?? '…'));
-    const ruleGroups = computed(() => {
-      if (!kit.value) return [];
-      const q = f.q.trim().toLowerCase();
-      const [fp, fv] = f.param ? f.param.split('=') : [];
-      const rows = kit.value.items.filter((i) => {
-        if (!f.off && !+i.active) return false;
-        if (f.slot && (i.slot || 'extra') !== f.slot) return false;
-        if (f.opening && !(i.opening === 'any' || !i.opening || i.opening.split(',').includes(f.opening))) return false;
-        if (fp) { const st = parseCond(i.opt, paramCodes.value); if (st.params[fp] && !st.params[fp].includes(fv)) return false; }
-        if (q && !((i.sku || '') + ' ' + i.name + ' ' + (i.opt || '') + ' ' + (i.note || '')).toLowerCase().includes(q)) return false;
-        return true;
-      });
-      const order = Object.keys(kit.value.slots);
-      const m = new Map(order.map((s) => [s, []]));
-      for (const r of rows) { const s = m.has(r.slot) ? r.slot : 'extra'; m.get(s).push(r); }
-      return [...m].filter(([, items]) => items.length).map(([slot, items]) => ({ slot, items }));
+    // ---------- комплектация (общая для всех вкладок) ----------
+    const cfg = reactive({ opening: 'tilt_turn', hand: 'L', w: 700, h: 1400, kg: null, params: {}, codes: [] });
+    const kgNow = computed(() => cfg.kg ?? estimateKg(cfg.w, cfg.h));
+    const sashParams = computed(() => (kit.value?.params || []).filter((p) => +p.per_sash));
+    const kitParams = computed(() => (kit.value?.params || []).filter((p) => !+p.per_sash));
+    const optionsWithCode = computed(() => (kit.value?.options || []).filter((o, i, a) => o.code && a.findIndex((x) => x.code === o.code) === i));
+    const winOptions = computed(() => (kit.value?.options || []).filter((o, i, a) => o.code && o.applies !== 'door' && a.findIndex((x) => x.code === o.code && x.applies !== 'door') === i));
+    const res = ref(null);
+    let timer = 0, seq = 0;
+    async function runTry() {
+      if (!kit.value) return;
+      const my = ++seq;
+      const params = Object.fromEntries(Object.entries(cfg.params).filter(([, v]) => v));
+      try {
+        const r = (await api.hwKitTry(kit.value.hardware.id, { opening: cfg.opening, hand: cfg.hand, w: cfg.w, h: cfg.h, kg: kgNow.value, params, codes: cfg.codes })).data;
+        if (my === seq) res.value = r;
+      } catch (e) { error.value = e.message; }
+    }
+    watch(cfg, () => { clearTimeout(timer); timer = setTimeout(runTry, 200); }, { deep: true });
+    /** Значения вариантов, как их понял сервер (с «авто»), + открывание и петли. */
+    const resolved = computed(() => ({ ...(res.value?.params || {}), opening: cfg.opening, hand: cfg.opening === 'tilt' ? '' : cfg.hand }));
+    function autoText(p) {
+      const v = res.value?.params?.[p.code];
+      return v ? short(valsObj(p.vals)[v] || v) : '';
+    }
+    const cfgChips = computed(() => sashParams.value.map((p) => {
+      const v = resolved.value[p.code];
+      return v ? short(p.name) + ': ' + short(valsObj(p.vals)[v] || v) : '';
+    }).filter(Boolean));
+    const nowIds = computed(() => new Set((res.value?.items || []).map((r) => +r.id)));
+    const resGroups = computed(() => {
+      const m = new Map();
+      for (const r of res.value?.items || []) {
+        const s = slotOf(r.slot);
+        if (!m.has(s)) m.set(s, { slot: s, rows: [], sum: 0, cams: 0 });
+        const g = m.get(s); g.rows.push(r); g.sum += +r.sum || 0; g.cams += (r.locks || 0) * (+r.qty || 0);
+      }
+      return SLOT_ORDER.filter((s) => m.has(s)).map((s) => m.get(s));
+    });
+    const missing = computed(() => {
+      if (!res.value || !kit.value?.items.length) return [];
+      const need = ['drive', ...(cfg.opening === 'tilt_turn' ? ['scissors'] : [])];
+      return need.filter((s) => kit.value.items.some((i) => i.slot === s) && !res.value.items.some((r) => r.slot === s));
     });
 
+    // ---------- узлы ----------
+    const showAll = ref(false);
+    const nf = reactive({});
+    const fits = (it) => openingOk(it.opening, cfg.opening) && evalCond(it.opt, cfg.codes, resolved.value);
+    const allCounts = computed(() => {
+      const c = {};
+      for (const it of kit.value?.items || []) { const s = slotOf(it.slot); c[s] = (c[s] || 0) + 1; }
+      return c;
+    });
+    const nodeCounts = computed(() => {
+      if (showAll.value) return allCounts.value;
+      const c = {};
+      for (const it of kit.value?.items || []) if (+it.active && fits(it)) { const s = slotOf(it.slot); c[s] = (c[s] || 0) + 1; }
+      return c;
+    });
+    const nodeCountFit = computed(() => (kit.value?.items || []).filter((it) => slotOf(it.slot) === node.value && +it.active && fits(it)).length);
+    /** Фильтры узла — варианты, которые встречаются в условиях его деталей. */
+    const nodeFilters = computed(() => {
+      const used = new Set();
+      for (const it of kit.value?.items || []) if (slotOf(it.slot) === node.value) for (const m of String(it.opt || '').matchAll(/(?:^|[\s|])(\w+)!?=/g)) used.add(m[1]);
+      return (kit.value?.params || []).filter((p) => used.has(p.code)).map((p) => ({ code: p.code, name: short(p.name), vals: vals(p.vals) }));
+    });
+    watch(node, () => { for (const k of Object.keys(nf)) nf[k] = ''; });
+    const dimOf = (s) => SLOT_INFO[s]?.dim || '';
+    const dimName = (s) => (dimOf(s) === 'w' ? 'ширина' : 'высота');
+    const rf = (it) => (dimOf(node.value) === 'w' ? it.w_from : it.h_from);
+    const rt = (it) => (dimOf(node.value) === 'w' ? it.w_to : it.h_to);
+    const cfgDim = (s) => (dimOf(s) === 'w' ? cfg.w : dimOf(s) === 'h' ? cfg.h : 0);
+    const nodeRules = computed(() => {
+      const items = (kit.value?.items || []).filter((it) => slotOf(it.slot) === node.value).filter((it) => {
+        if (!showAll.value) return +it.active && fits(it);
+        for (const [code, v] of Object.entries(nf)) {
+          if (!v) continue;
+          // проверяем только термы с этим вариантом
+          const terms = String(it.opt || '').split(/\s+/).filter((t) => new RegExp('(^|\\|)' + code + '!?=').test(t));
+          if (terms.length && !evalCond(terms.join(' '), cfg.codes, { ...resolved.value, [code]: v })) return false;
+        }
+        return true;
+      });
+      const key = (it) => +(rf(it) ?? rt(it) ?? 0);
+      return items.sort((a, b) => key(a) - key(b) || String(a.sku).localeCompare(String(b.sku)) || a.id - b.id);
+    });
+    const dimMax = computed(() => Math.max(cfgDim(node.value) * 1.1, ...nodeRules.value.map((it) => +(rt(it) ?? rf(it) ?? 0)), 1000));
+    function barStyle(it) {
+      const a = +(rf(it) ?? 0), b = rt(it) == null ? dimMax.value : +rt(it);
+      return { left: (a / dimMax.value * 100) + '%', width: Math.max(2, (b - a) / dimMax.value * 100) + '%' };
+    }
+    function openNode(s) { node.value = slotOf(s); showAll.value = false; tab.value = 'nodes'; }
+    const priceOf = (it) => (+it.price ? money(it.price) : it.a_price != null ? money(it.a_price) : '');
+
+    // ---------- товары каталогов ----------
+    const artCache = reactive({}); // catalog_id → [товары]
+    const artById = computed(() => { const m = {}; for (const l of Object.values(artCache)) for (const a of l) m[a.id] = a; return m; });
+    async function loadArticles(cid) {
+      if (!cid || artCache[cid]) return;
+      try { artCache[cid] = (await api.adminList('hw_articles?catalog_id=' + cid)).data; } catch (e) { error.value = e.message; }
+    }
+
+    // ---------- редактор детали ----------
     const rule = ref(null);
     const ruleErr = ref('');
     const saving = ref(false);
     const cst = ref(parseCond('', []));
-    const ruleOpenings = computed(() => { const o = rule.value?.opening || ''; return !o || o === 'any' ? Object.keys(kit.value.openings) : o.split(','); });
-    function editRule(it, slot = null, dup = false) {
-      if (!it && !kit.value) return;
+    const extraShown = ref([]);
+    const pick = reactive({ open: false, catalog: 0, q: '' });
+    const artNow = computed(() => (rule.value?.article_id ? artById.value[rule.value.article_id] || null : null));
+    const ruleOpenings = computed(() => { const o = rule.value?.opening || ''; return !o || o === 'any' ? Object.keys(OPENING_NAMES) : o.split(','); });
+    const shownParams = computed(() => (kit.value?.params || []).filter((p) => (cst.value.params[p.code] || []).length || extraShown.value.includes(p.code)));
+    const hiddenParams = computed(() => (kit.value?.params || []).filter((p) => !shownParams.value.includes(p)));
+    const freeOptions = computed(() => optionsWithCode.value.filter((o) => !(o.code in cst.value.opts)));
+    const optName = (code) => optionsWithCode.value.find((o) => o.code === code)?.name || code;
+    const condSummary = computed(() => {
+      if (!rule.value) return '';
+      const w = condWords(rule.value.opt, kit.value.params, kit.value.options).map((x) => x.text);
+      return 'Ставится ' + (w.length ? 'когда: ' + w.join('; ') : 'всегда') + '.';
+    });
+    function openEditor(row, catalogId = 0) {
       ruleErr.value = '';
-      const base = it ? { ...it } : { ...EMPTY_RULE, slot: slot || f.slot || 'drive', opening: f.opening || EMPTY_RULE.opening };
-      for (const k of Object.keys(base)) if (k.startsWith('a_')) delete base[k];
-      if (dup) { delete base.id; base.note = (base.note ? base.note + ' ' : '') + '(копия)'; }
-      base.hardware_id = kit.value.hardware.id;
-      rule.value = base;
-      cst.value = parseCond(base.opt, paramCodes.value);
-      pick.q = '';
-      if (base.article_id && it?.a_catalog) pick.catalog = +it.a_catalog;
-      if (pick.catalog) loadArticles();
+      for (const k of Object.keys(row)) if (k.startsWith('a_')) delete row[k];
+      row.hardware_id = kit.value.hardware.id;
+      rule.value = row;
+      cst.value = parseCond(row.opt, kit.value.params);
+      extraShown.value = [];
+      pick.q = ''; pick.open = false;
+      const a = row.article_id ? artById.value[row.article_id] : null;
+      pick.catalog = +catalogId || a?.catalog_id || brandCatalogs.value[0]?.id || kit.value.catalogs[0]?.id || 0;
+      loadArticles(pick.catalog);
     }
-    function toggleOpening(k, on) {
-      const all = Object.keys(kit.value.openings);
-      let cur = ruleOpenings.value.filter((x) => x !== k);
-      if (on) cur.push(k);
+    const editRule = (it) => openEditor({ ...it }, it.a_catalog);
+    function editById(rid) { const it = kit.value.items.find((i) => +i.id === +rid); if (it) editRule(it); }
+    /** Новая деталь: узел и сторона — по текущему узлу (или по товару), открывание и фильтры — по комплектации. */
+    function newRule(article = null) {
+      const s = article?.slot && SLOT_INFO[article.slot] ? article.slot : tab.value === 'nodes' ? node.value : 'drive';
+      const row = { ...EMPTY_RULE, slot: s, lock_side: SLOT_INFO[s].side, mount_on: SLOT_INFO[s].mount || 'sash', opening: cfg.opening === 'tilt' ? 'tilt' : 'any' };
+      const st = { params: {}, hand: '', opts: {}, extra: [] };
+      if (tab.value === 'nodes' && showAll.value) for (const [code, v] of Object.entries(nf)) if (v) st.params[code] = [v];
+      row.opt = buildCond(st, kit.value.params);
+      openEditor(row, article?.catalog_id);
+      if (article) takeArticle(article, true); else pick.open = true;
+    }
+    function dupRule() { const r = { ...rule.value }; delete r.id; r.note = ((r.note || '') + ' (копия)').trim(); openEditor(r, pick.catalog); }
+    function toggleOpening(k) {
+      const all = Object.keys(OPENING_NAMES);
+      let cur = ruleOpenings.value.includes(k) ? ruleOpenings.value.filter((x) => x !== k) : [...ruleOpenings.value, k];
       cur = all.filter((x) => cur.includes(x));
+      if (!cur.length) return;
       rule.value.opening = cur.length === all.length ? 'any' : cur.join(',');
     }
-    function syncCond() { rule.value.opt = buildCond(cst.value); }
-    function toggleCondParam(code, v, on) {
-      const cur = (cst.value.params[code] || []).filter((x) => x !== v);
-      if (on) cur.push(v);
-      const p = kit.value.params.find((x) => x.code === code);
-      const all = parseVals(p.vals).map((x) => x[0]);
-      cst.value.params[code] = all.filter((x) => cur.includes(x));
-      if (cst.value.params[code].length === all.length) cst.value.params[code] = [];
-      syncCond();
-    }
-    async function saveRule() {
-      if (!rule.value.opening) { ruleErr.value = 'Отметьте хотя бы одно открывание'; return; }
-      saving.value = true; ruleErr.value = '';
-      const row = { ...rule.value };
-      for (const k of ['w_from', 'w_to', 'h_from', 'h_to', 'kg_from', 'kg_to', 'part_len', 'part_len2', 'part_from']) if (row[k] === '' || row[k] === undefined) row[k] = null;
-      try {
-        if (row.id) await api.adminUpdate('hw_items', row.id, row); else await api.adminCreate('hw_items', row);
-        rule.value = null;
-        await Promise.all([loadKit(), loadList()]);
-      } catch (e) { ruleErr.value = e.message; } finally { saving.value = false; }
-    }
-    async function deleteRule() {
-      if (!confirm('Удалить правило «' + (rule.value.sku || rule.value.name) + '»? Можно вместо этого выключить его.')) return;
-      try { await api.adminDelete('hw_items', rule.value.id); rule.value = null; await Promise.all([loadKit(), loadList()]); } catch (e) { ruleErr.value = e.message; }
-    }
-
-    // ----- подбор товара из каталога -----
-    const pick = reactive({ catalog: 0, q: '' });
-    const articles = ref([]);
-    let loadedCat = 0;
-    async function loadArticles() {
-      if (!pick.catalog || loadedCat === pick.catalog) return;
-      try { articles.value = (await api.adminList('hw_articles?catalog_id=' + pick.catalog)).data; loadedCat = pick.catalog; } catch (e) { ruleErr.value = e.message; }
-    }
+    function syncCond() { rule.value.opt = buildCond(cst.value, kit.value.params); }
+    function reparse() { cst.value = parseCond(rule.value.opt, kit.value.params); }
+    function setHand(hd) { cst.value.hand = hd; syncCond(); }
+    function setParamCond(code, v) { cst.value.params[code] = v; syncCond(); }
+    function setOpt(code, v) { if (!code) return; if (v) cst.value.opts[code] = v; else delete cst.value.opts[code]; syncCond(); }
+    function dropParam(code) { delete cst.value.params[code]; extraShown.value = extraShown.value.filter((c) => c !== code); syncCond(); }
+    function dropExtra(i) { cst.value.extra.splice(i, 1); syncCond(); }
     const pickList = computed(() => {
       const q = pick.q.trim().toLowerCase();
       if (!q) return [];
-      return articles.value.filter((a) => (a.sku + ' ' + a.name).toLowerCase().includes(q)).slice(0, 40);
+      return (artCache[pick.catalog] || []).filter((a) => (a.sku + ' ' + a.name).toLowerCase().includes(q)).slice(0, 40);
     });
-    const pickedArticle = computed(() => (rule.value?.article_id ? articles.value.find((a) => +a.id === +rule.value.article_id) : null));
-    function takeArticle(a) {
+    function takeArticle(a, fresh = false) {
       Object.assign(rule.value, { article_id: +a.id, sku: a.sku, name: a.name, unit: a.unit || 'шт' });
-      if (!rule.value.id) takeRanges(a);
-      pick.q = '';
+      if (!rule.value.id || fresh) takeRanges(a);
+      if (!rule.value.id && a.slot && SLOT_INFO[a.slot]) rule.value.slot = a.slot;
+      if (!artCache[a.catalog_id]) artCache[a.catalog_id] = [a];
+      pick.open = false; pick.q = '';
     }
     function takeRanges(a) {
       const n = (v) => (v === null || v === '' || v === undefined ? null : +v);
       Object.assign(rule.value, { w_from: n(a.ffb_from), w_to: n(a.ffb_to), h_from: n(a.ffh_from), h_to: n(a.ffh_to), locks: +a.locks || 0, screws: +a.screws || 0 });
       if (a.part_len) rule.value.part_len = +a.part_len;
       if (a.mount_on) rule.value.mount_on = a.mount_on;
-      if (+a.max_kg && !rule.value.kg_to) rule.value.kg_to = +a.max_kg;
+      if (+a.max_kg) rule.value.kg_to = +a.max_kg;
+    }
+    async function reloadKit() { await Promise.all([loadKit(false), loadList()]); }
+    async function saveRule() {
+      if (!rule.value.sku && !rule.value.name) { ruleErr.value = 'Выберите товар или впишите название детали'; return; }
+      saving.value = true; ruleErr.value = '';
+      const row = { ...rule.value };
+      for (const k of ['w_from', 'w_to', 'h_from', 'h_to', 'kg_from', 'kg_to', 'part_len', 'part_len2', 'part_from']) if (row[k] === '' || row[k] === undefined) row[k] = null;
+      if (!row.name) row.name = row.sku;
+      try {
+        if (row.id) await api.adminUpdate('hw_items', row.id, row); else await api.adminCreate('hw_items', row);
+        rule.value = null; saving.value = false;
+      } catch (e) { saving.value = false; ruleErr.value = e.message + (e.errors && Object.keys(e.errors).length ? ': ' + Object.values(e.errors).join('; ') : ''); return; }
+      await reloadKit();
+    }
+    async function deleteRule() {
+      if (!confirm('Удалить деталь «' + (rule.value.sku || rule.value.name) + '» из набора? Можно вместо этого снять галочку «включена».')) return;
+      try { await api.adminDelete('hw_items', rule.value.id); rule.value = null; await reloadKit(); } catch (e) { ruleErr.value = e.message; }
     }
 
-    // ----- параметры -----
+    // ---------- варианты ----------
     const param = ref(null);
-    const usedBy = (code) => (kit.value?.items || []).filter((i) => new RegExp('(^|[\\s|])!?' + code + '!?=').test(i.opt || '')).length;
+    const usedBy = (code) => (kit.value?.items || []).filter((i) => new RegExp('(^|[\\s|])' + code + '!?=').test(i.opt || '')).length;
+    function autoLines(p) {
+      const out = [];
+      const o = valsObj(p.vals);
+      for (const t of String(p.from_opt || '').split(/\s+/).filter(Boolean)) {
+        const m = t.match(/^(\w+)=(.+)$/);
+        if (m) out.push('Клиент заказал «' + optName(m[1]) + '» → ' + short(o[m[2]] || m[2]));
+        else if (t === '@hinge_cover') out.push('Значение выбирается по цвету накладок изделия');
+      }
+      return out;
+    }
     function editParam(p) {
       ruleErr.value = '';
-      param.value = p ? { ...p, list: parseVals(p.vals) } : { hardware_id: kit.value.hardware.id, code: '', name: '', list: [['', '']], def: '', from_opt: '', per_sash: 1, note: '', sort: (kit.value.params.length + 1) * 10 };
+      if (!p) { param.value = { hardware_id: kit.value.hardware.id, code: '', name: '', list: [{ k: '', l: '', opt: '' }], def: '', per_sash: 1, byCover: false, note: '', sort: (kit.value.params.length + 1) * 10 }; return; }
+      const opt = {};
+      for (const t of String(p.from_opt || '').split(/\s+/)) { const m = t.match(/^(\w+)=(.+)$/); if (m && !opt[m[2]]) opt[m[2]] = m[1]; }
+      param.value = { ...p, list: vals(p.vals).map(([k, l]) => ({ k, l, opt: opt[k] || '' })), byCover: String(p.from_opt || '').includes('@hinge_cover') };
     }
     async function saveParam() {
       const p = param.value;
-      const list2 = p.list.map(([k, l]) => [String(k).trim(), String(l).trim()]).filter(([k]) => k);
-      if (!list2.length) { ruleErr.value = 'Нужно хотя бы одно значение'; return; }
-      const row = { hardware_id: p.hardware_id, code: p.code.trim(), name: p.name.trim(), vals: list2.map(([k, l]) => k + '=' + (l || k)).join('|'),
-        def: list2.some(([k]) => k === p.def) ? p.def : list2[0][0], from_opt: p.from_opt || '', per_sash: p.per_sash ? 1 : 0, note: p.note || '', sort: +p.sort || 0 };
+      const list2 = p.list.map((v) => ({ ...v, k: String(v.k).trim(), l: String(v.l).trim() })).filter((v) => v.k);
+      if (!String(p.name).trim()) { ruleErr.value = 'Впишите название'; return; }
+      if (!list2.length) { ruleErr.value = 'Нужно хотя бы одно значение с кодом'; return; }
+      const from = [...list2.filter((v) => v.opt).map((v) => v.opt + '=' + v.k), ...(p.byCover ? ['@hinge_cover'] : [])].join(' ');
+      const row = { hardware_id: p.hardware_id, code: String(p.code).trim(), name: String(p.name).trim(), vals: list2.map((v) => v.k + '=' + (v.l || v.k)).join('|'),
+        def: list2.some((v) => v.k === p.def) ? p.def : list2[0].k, from_opt: from, per_sash: +p.per_sash ? 1 : 0, note: p.note || '', sort: +p.sort || 0 };
       saving.value = true; ruleErr.value = '';
       try {
         if (p.id) await api.adminUpdate('hw_params', p.id, row); else await api.adminCreate('hw_params', row);
-        param.value = null;
-        await Promise.all([loadKit(), loadList()]);
-      } catch (e) { ruleErr.value = e.message; } finally { saving.value = false; }
+        param.value = null; saving.value = false;
+      } catch (e) { saving.value = false; ruleErr.value = e.message + (e.errors && Object.keys(e.errors).length ? ': ' + Object.values(e.errors).join('; ') : ''); return; }
+      await reloadKit();
     }
     async function deleteParam() {
       const n = usedBy(param.value.code);
-      if (!confirm('Удалить параметр «' + param.value.name + '»?' + (n ? ' Он используется в ' + n + ' правилах — их условия перестанут выполняться.' : ''))) return;
-      try { await api.adminDelete('hw_params', param.value.id); param.value = null; await Promise.all([loadKit(), loadList()]); } catch (e) { ruleErr.value = e.message; }
+      if (!confirm('Удалить вариант «' + param.value.name + '»?' + (n ? ' Он указан у ' + n + ' деталей — их условия перестанут выполняться.' : ''))) return;
+      try { await api.adminDelete('hw_params', param.value.id); param.value = null; await reloadKit(); } catch (e) { ruleErr.value = e.message; }
     }
 
-    // ----- примерка -----
-    const tr = reactive({ opening: 'tilt_turn', hand: 'L', w: 700, h: 1400, kg: 40, params: {}, codes: [] });
-    const trRes = ref(null);
-    const whyQ = ref('');
-    let trTimer = 0;
-    async function runTry() {
-      if (!kit.value) return;
-      const params = Object.fromEntries(Object.entries(tr.params).filter(([, v]) => v));
-      try { trRes.value = (await api.hwKitTry(kit.value.hardware.id, { opening: tr.opening, hand: tr.hand, w: tr.w, h: tr.h, kg: tr.kg, params, codes: tr.codes })).data; }
-      catch (e) { error.value = e.message; }
-    }
-    watch(tr, () => { clearTimeout(trTimer); trTimer = setTimeout(runTry, 250); }, { deep: true });
-    watch(tab, (t) => { if (t === 'try' && !trRes.value) runTry(); });
-    const WHY = { off: 'выключено', opening: 'другое открывание', w: 'ширина вне диапазона', h: 'высота вне диапазона', kg: 'масса вне диапазона', cond: 'условие не выполнено', removed: 'убрано вручную' };
-    const whyRows = computed(() => {
-      if (!trRes.value || !kit.value) return [];
-      const q = whyQ.value.trim().toLowerCase();
-      const byId = new Map(kit.value.items.map((i) => [+i.id, i]));
-      return Object.entries(trRes.value.why || {}).map(([k, v]) => {
-        const it = byId.get(+k);
-        const why = typeof v === 'string' ? v : (v?.reason || v?.[0] || '');
-        return it && why && why !== 'off' && why !== 'opening' ? { id: +k, it, text: (WHY[why] || why) + (why === 'cond' && it.opt ? ': ' + it.opt : '') } : null;
-      }).filter((x) => x && (!q || ((x.it.sku || '') + ' ' + x.it.name + ' ' + (kit.value.slots[x.it.slot] || '')).toLowerCase().includes(q)));
+    // ---------- номенклатура ----------
+    const cat = reactive({ id: 0, grp: '', q: '', cam: '', hand: '', unused: false });
+    const brandCatalogs = computed(() => (kit.value?.catalogs || []).filter((c) => +c.brand_id === +kit.value.hardware.brand_id));
+    const catList = computed(() => artCache[cat.id] || []);
+    const catGroups = computed(() => {
+      const m = new Map();
+      for (const a of catList.value) m.set(a.grp || '', (m.get(a.grp || '') || 0) + 1);
+      return [...m].sort((a, b) => a[0].localeCompare(b[0], 'ru'));
     });
-    function paramLabel(k, v) {
-      if (k === 'hand') return v ? 'петли ' + v : 'фрамуга';
-      if (k === 'opening') return kit.value.openings[v] || v;
-      const p = kit.value.params.find((x) => x.code === k);
-      return p ? p.name.split(' (')[0] + ': ' + short(valsObj(p.vals)[v] || v) : k + '=' + v;
-    }
-    /** Схема створки изнутри: детали по сторонам с длиной и отступом, цапфы — точками. */
-    const scheme = computed(() => {
-      const W = Math.max(100, +tr.w || 0), H = Math.max(100, +tr.h || 0);
-      const k = 300 / Math.max(W, H);
-      const w = W * k, h = H * k, x0 = 30, y0 = 20;
-      const hingeLeft = tr.hand !== 'R';
-      const parts = [];
-      const per = { handle: 0, hinge: 0, top: 0, bottom: 0 };
-      const sideOf = (s) => (s.startsWith('corner_') ? (s[7] === 't' ? 'top' : 'bottom') : s);
-      for (const r of trRes.value?.items || []) {
-        if (r.slot === 'handle' || r.slot === 'cover' || r.slot === 'striker' || r.mount === 'frame') continue;
-        const side = sideOf(r.side);
-        if (!(side in per)) continue;
-        const vert = side === 'handle' || side === 'hinge';
-        const sideLen = vert ? H : W;
-        let len = Math.min(sideLen, +r.part_len || (r.slot.startsWith('hinge') ? 60 : 120));
-        let from = r.part_from == null ? null : +r.part_from;
-        if (from == null) {
-          if (r.side.startsWith('corner_')) from = 0;
-          else if (r.slot === 'drive' || r.slot === 'aux_drive') from = Math.max(0, (sideLen - len) / 2);
-          else if (r.slot === 'hinge_top') from = sideLen - len;
-          else if (r.slot === 'hinge_bottom') from = 0;
-          else { from = per[side]; }
-        } else if (from < 0) from = sideLen - len + from;
-        per[side] = Math.min(sideLen, Math.max(per[side], from + len));
-        const off = 7 + (parts.filter((p) => p.side === side).length % 3) * 5;
-        const isLeft = (side === 'hinge') === hingeLeft;
-        let x1, y1, x2, y2;
-        if (vert) { const x = isLeft ? x0 + off : x0 + w - off; y1 = y0 + h - from * k; y2 = y0 + h - (from + len) * k; x1 = x2 = x; }
-        else { const y = side === 'top' ? y0 + off : y0 + h - off; const dir = hingeLeft ? 1 : -1; const start = hingeLeft ? x0 : x0 + w;
-          x1 = start + dir * from * k; x2 = start + dir * (from + len) * k; y1 = y2 = y; }
-        const cams = [];
-        const qty = Math.max(1, Math.round(+r.qty || 1));
-        if (r.locks) for (let q = 0; q < qty; q++) for (let i = 0; i < r.locks; i++) { const t = (i + 0.5) / r.locks; cams.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]); }
-        const cls = r.slot.startsWith('hinge') || r.slot === 'mid_press' ? 'hinge' : r.slot === 'scissors' || r.slot === 'scissors_drive' ? 'sc' : r.slot === 'drive' ? 'drive' : 'other';
-        parts.push({ side, x1, y1, x2, y2, cams, cls, title: r.sku + ' — ' + r.name + (r.locks ? ' · цапф ' + r.locks : '') });
-      }
-      return { vb: '0 0 ' + (w + 60) + ' ' + (h + 40), x0, y0, w, h, parts, hingeX: hingeLeft ? x0 : x0 + w, handleX: hingeLeft ? x0 + w - 22 : x0 + 10 };
+    const artUse = computed(() => { const m = {}; for (const i of kit.value?.items || []) if (i.article_id) m[i.article_id] = (m[i.article_id] || 0) + 1; return m; });
+    const catRows = computed(() => {
+      const q = cat.q.trim().toLowerCase();
+      return catList.value.filter((a) => (!cat.grp || (a.grp || '') === cat.grp) && (!cat.cam || a.cam === cat.cam) && (!cat.hand || a.hand === cat.hand)
+        && (!cat.unused || !artUse.value[a.id]) && (!q || (a.sku + ' ' + a.name).toLowerCase().includes(q))).slice(0, 300);
     });
+    watch(() => cat.id, (v) => { cat.grp = ''; loadArticles(v); });
+    const initCat = () => { if (tab.value === 'catalog' && !cat.id && brandCatalogs.value.length) cat.id = brandCatalogs.value[0].id; };
+    watch(tab, initCat);
+    async function savePrice(a, v) {
+      try { await api.adminUpdate('hw_articles', a.id, { price: +v || 0 }); a.price = +v || 0; runTry(); } catch (e) { error.value = e.message; }
+    }
 
-    // ----- покрытие -----
-    const cv = reactive({ opening: 'tilt_turn', w_from: 300, w_to: 1600, h_from: 300, h_to: 2400, step: 100, kg: 40, params: {} });
+    // ---------- проверка ----------
+    const cv = reactive({ w_from: 300, w_to: 1600, h_from: 300, h_to: 2400, step: 100 });
     const cvRes = ref(null);
     const cvBusy = ref(false);
     async function runCoverage() {
       cvBusy.value = true;
-      const params = Object.fromEntries(Object.entries(cv.params).filter(([, v]) => v));
-      try { cvRes.value = (await api.hwKitCoverage(kit.value.hardware.id, { ...cv, params, hand: 'L' })).data; } catch (e) { error.value = e.message; } finally { cvBusy.value = false; }
+      const params = Object.fromEntries(Object.entries(cfg.params).filter(([, v]) => v));
+      try { cvRes.value = (await api.hwKitCoverage(kit.value.hardware.id, { ...cv, opening: cfg.opening, hand: cfg.hand, kg: kgNow.value, params, codes: cfg.codes })).data; }
+      catch (e) { error.value = e.message; } finally { cvBusy.value = false; }
     }
     const cellMap = computed(() => new Map((cvRes.value?.cells || []).map((c) => [c[0] + 'x' + c[1], c])));
     const cell = (w, h) => cellMap.value.get(w + 'x' + h) || [w, h, 'ok', ''];
-    function tryCell(w, h) {
-      Object.assign(tr, { opening: cv.opening, w, h, kg: cv.kg });
-      for (const [k, v] of Object.entries(cv.params)) tr.params[k] = v;
-      tab.value = 'try';
-    }
+    function tryCell(w, h) { Object.assign(cfg, { w, h, kg: null }); tab.value = 'build'; }
 
+    // ---------- загрузка ----------
+    async function loadKit(resetCfg = true) {
+      if (!id.value) { kit.value = null; return; }
+      error.value = '';
+      try {
+        const k = (await api.hwKit(id.value)).data;
+        kit.value = k;
+        if (resetCfg) { cfg.params = Object.fromEntries(k.params.map((p) => [p.code, ''])); cfg.codes = []; cvRes.value = null; cat.id = 0; }
+        else for (const p of k.params) if (!(p.code in cfg.params)) cfg.params[p.code] = '';
+        initCat();
+        await runTry();
+      } catch (e) { error.value = e.message; kit.value = null; }
+    }
     async function copyKit() {
-      const name = prompt('Название копии набора', kit.value.hardware.name + ' (копия)');
+      const name = prompt('Название новой комплектации (копия «' + kit.value.hardware.name + '»)', kit.value.hardware.name + ' — моя');
       if (!name) return;
       try { const r = await api.hwKitCopy(kit.value.hardware.id, { name }); await loadList(); go(r.data.id); } catch (e) { error.value = e.message; }
     }
-
-    watch(id, () => { trRes.value = null; cvRes.value = null; loadKit(); });
+    watch(id, () => { res.value = null; loadKit(); });
     onMounted(async () => { await loadList(); loadKit(); });
 
-    return { TABS, SIDE_SHORT, CAM_NAMES, list, groups, kit, error, tab, id, canCost, go, money, parseVals, valsObj, short, parseCond, paramCodes,
-      f, openingText, range, ruleGroups, rule, ruleErr, saving, cst, ruleOpenings, editRule, toggleOpening, syncCond, toggleCondParam, saveRule, deleteRule,
-      pick, pickList, pickedArticle, loadArticles, takeArticle, takeRanges,
-      param, usedBy, editParam, saveParam, deleteParam,
-      tr, trRes, whyQ, whyRows, paramLabel, scheme, cv, cvRes, cvBusy, runCoverage, cell, tryCell, copyKit };
+    return {
+      TABS, SLOT_ORDER, SLOT_INFO, SIDES, SIDE_SPOTS, SLOT_SAMPLE, OPENING_NAMES, CAMS, HANDS, canCost, money, short, hint, vals, range, hasRange, slotOf,
+      paramIcon, slotIcon, openingIcon, handIcon, mountIcon, condWords, estimateKg,
+      list, listQ, openBrand, brands, isOpen, kit, error, id, tab, node, hov, go, sideOpen, toggleSide,
+      cfg, kgNow, sashParams, kitParams, winOptions, optionsWithCode, res, autoText, cfgChips, nowIds, resGroups, missing,
+      showAll, nf, nodeCounts, allCounts, nodeCountFit, nodeFilters, nodeRules, dimName, rf, rt, cfgDim, dimMax, barStyle, openNode, priceOf,
+      rule, ruleErr, saving, cst, extraShown, pick, artNow, ruleOpenings, shownParams, hiddenParams, freeOptions, optName, condSummary,
+      editRule, editById, newRule, dupRule, toggleOpening, syncCond, reparse, setHand, setParamCond, setOpt, dropParam, dropExtra,
+      pickList, takeArticle, takeRanges, loadArticles, saveRule, deleteRule,
+      param, usedBy, autoLines, editParam, saveParam, deleteParam,
+      cat, catList, brandCatalogs, catGroups, catRows, artUse, savePrice,
+      cv, cvRes, cvBusy, runCoverage, cell, tryCell, copyKit,
+    };
   },
 };

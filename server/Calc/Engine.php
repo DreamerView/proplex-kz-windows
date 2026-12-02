@@ -1393,7 +1393,7 @@ final class Engine
             if (!$hit) $missing[$role] = true;
         }
         foreach (array_keys($missing) as $role) {
-            $this->warnOnce("Не настроено прилегание заполнения {$glass['thickness']} мм к профилю «{$names[$role]}» системы {$this->sys['name']} — «Настройки конструктора → Прилегания заполнений»");
+            $this->warnOnce("Не настроено прилегание заполнения {$glass['thickness']} мм к профилю «{$names[$role]}» системы {$this->sys['name']} — «Настройки конструктора → Прилегания»");
         }
         return $out;
     }

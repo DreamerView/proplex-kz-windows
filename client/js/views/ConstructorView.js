@@ -11,19 +11,20 @@ import ClientPicker from '../components/ClientPicker.js';
 import JointIcon from '../components/JointIcon.js';
 import TplIcon from '../components/TplIcon.js';
 import ParamTiles from '../hwkit/ParamTiles.js';
+import SplitPicker from '../components/SplitPicker.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
   joinUnits, refreshGaps, unitAt, splitFrameAt } from '../construction.js';
 
 export default {
   name: 'ConstructorView',
-  components: { WindowDrawing, ProductTurn, PhotoView, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles },
+  components: { WindowDrawing, ProductTurn, PhotoView, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, SplitPicker },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
     <div v-else class="ctor">
       <!-- Левая панель: параметры изделия (компактно, редкие параметры — свёрнуты) -->
       <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
-      <teleport to="#topbar-slot" v-if="topReady">
+      <teleport to="#topbar-slot" v-if="topReady && vis.tpl">
         <div class="tpl-bar">
           <button v-for="t in TEMPLATES" :key="t.id" type="button" class="tpl-btn" @click="applyTemplate(t)" :title="t.group + ': ' + t.name">
             <tpl-icon :tpl="t" :catalog="catalog"/><span>{{ t.name }}</span>
@@ -37,9 +38,10 @@ export default {
           </template>
         </div>
       </teleport>
-      <aside class="panel panel--compact">
-
-        <div class="size-line">
+      <!-- Рецепт изделия: строка сверху — размер, форма, система, стеклопакет, фурнитура; редкое — в чипах с окошками -->
+      <header class="ctor-bar">
+        <div class="ctor-bar__main">
+          <div class="size-line">
           <div class="seg seg--xs" title="Размер проёма: изделие = проём − монтажные зазоры − доборы">
             <button type="button" :class="{ 'is-active': c.size_mode !== 'opening' }" @click="setMode('product')">Изделие</button>
             <button type="button" :class="{ 'is-active': c.size_mode === 'opening' }" @click="setMode('opening')">Проём</button>
@@ -55,7 +57,6 @@ export default {
             <input type="number" min="400" max="7000" step="10" v-model.lazy.number="c.opening.h" title="Высота проёма, мм">
           </template>
         </div>
-        <!-- Форма изделия: прямоугольник или фигурное окно (глухое) -->
         <div class="shape-row">
           <span class="shape-row__lbl">Форма</span>
           <div class="shape-pick">
@@ -72,47 +73,67 @@ export default {
           <label v-if="c.shape?.type === 'triangle'" title="Положение вершины по ширине, % (50 — по центру)">вершина <input type="number" min="0" max="100" step="5" :value="Math.round((c.shape.apex ?? 0.5) * 100)" @change="c.shape.apex = Math.max(0, Math.min(100, +$event.target.value)) / 100"> %</label>
           <label v-if="c.shape?.type === 'arch'" title="Подъём арки, мм (не больше половины ширины)">подъём <input type="number" min="50" step="10" v-model.lazy.number="c.shape.rise"> мм</label>
         </div>
-        <p class="calc-note" v-if="c.size_mode === 'opening' && result?.geometry.opening">
-          Изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − зазоры {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template>
-        </p>
-
-        <div class="cf">
-          <label class="cf__row cf__row--wide"><span>Система</span>
+          <label class="bar-f bar-f--sys" title="Профильная система"><span>Система</span>
             <select v-model.number="c.system_id">
               <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ s.chambers }} кам.</option></optgroup>
             </select></label>
-          <label class="cf__row cf__row--wide"><span>Стеклопакет</span>
-            <fill-select :value="c.glass_id" :glass="glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></label>
-          <label class="cf__row cf__row--wide" v-if="hasWindowSash"><span>Фурнитура</span>
+          <div class="bar-f bar-f--glass" title="Стеклопакет изделия (отдельной ячейке можно задать свой)"><span>Стеклопакет</span>
+            <fill-select :value="c.glass_id" :glass="glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
+          <label class="bar-f bar-f--hw" v-if="hasWindowSash" title="Оконная фурнитура"><span>Фурнитура</span>
             <select v-model.number="c.hardware_id">
               <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select></label>
-          <label class="cf__row cf__row--wide" v-if="hasDoorSash"><span>Дверная фурн.</span>
+          <label class="bar-f bar-f--hw" v-if="hasDoorSash" title="Дверная фурнитура"><span>Дверная фурнитура</span>
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select></label>
-          <label class="cf__row" title="Цвет самого ПВХ-профиля: белый или окрашенный в массе (коричневый, антрацит, чёрный)"><span>Профиль</span>
-            <select :value="c.mass_color_id || ''" @change="c.mass_color_id = +$event.target.value || undefined">
-              <option value="">белый</option><option v-for="m in catalog.mass_colors || []" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
-          <label class="cf__row" title="Ламинация плёнкой: с одной стороны, с двух одинаковой или разной"><span>Ламинация</span>
-            <select :value="lamMode" @change="setLamMode($event.target.value)">
-              <option value="none">нет</option><option value="out">снаружи</option><option value="in">изнутри</option>
-              <option value="both">с двух сторон</option><option value="diff">с двух, разная</option></select></label>
-          <label v-if="lamMode === 'out' || lamMode === 'both' || lamMode === 'diff'" class="cf__row"><span>{{ lamMode === 'both' ? 'Плёнка' : 'Плёнка снаружи' }}</span>
-            <select :value="c.color_out_id" @change="setFilm('out', +$event.target.value)"><option v-for="col in films" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
-          <label v-if="lamMode === 'in' || lamMode === 'diff'" class="cf__row"><span>Плёнка внутри</span>
-            <select :value="c.color_in_id" @change="setFilm('in', +$event.target.value)"><option v-for="col in films" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
-          <label class="check check--sm cf__seal" :title="'Уплотнитель уже протянут в профиль: отдельный уплотнитель не считается, профиль дороже' + (curSys?.seal_pulled_pct ? ' на ' + curSys.seal_pulled_pct + '%' : '')">
-            <input type="checkbox" :checked="sealPulled" @change="setSealPulled($event.target.checked)"> протянутый уплотнитель</label>
           <template v-if="isDoorSystem">
-            <label class="cf__row"><span>Низ рамы</span>
+            <label class="bar-f bar-f--sm"><span>Низ рамы</span>
               <select v-model="c.extras.threshold"><option value="alu">Порог алюм.</option><option value="">Рама ПВХ</option></select></label>
-            <label class="check check--sm"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
+            <label class="check check--sm bar-check"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
           </template>
         </div>
-
-        <details class="fold" :open="folds.glass" @toggle="folds.glass = $event.target.open">
-          <summary>Стекло и армирование <small>{{ glassSummary }}</small></summary>
+        <div class="ctor-bar__chips">
+          <div class="bar-drop" :class="{ 'is-open': pop === 'color' }" @click.stop>
+            <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'color' }" @click="pop = pop === 'color' ? '' : 'color'">
+              <span class="bar-chip__i">🎨</span><span class="bar-chip__t">Цвет</span><small>{{ colorSummary }}</small><span class="bar-chip__c">▾</span></button>
+            <div v-if="pop === 'color'" class="bar-drop__body">
+              <div class="bar-drop__head"><b>Цвет</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
+              <div class="kv">
+                <label class="kv__row" title="Цвет самого ПВХ-профиля: белый или окрашенный в массе (коричневый, антрацит, чёрный)"><span>Профиль</span>
+                  <select :value="c.mass_color_id || ''" @change="c.mass_color_id = +$event.target.value || undefined">
+                    <option value="">белый</option><option v-for="m in catalog.mass_colors || []" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
+                <label class="kv__row" title="Ламинация плёнкой: с одной стороны, с двух одинаковой или разной"><span>Ламинация</span>
+                  <select :value="lamMode" @change="setLamMode($event.target.value)">
+                    <option value="none">нет</option><option value="out">снаружи</option><option value="in">изнутри</option>
+                    <option value="both">с двух сторон</option><option value="diff">с двух, разная</option></select></label>
+                <label v-if="lamMode === 'out' || lamMode === 'both' || lamMode === 'diff'" class="kv__row"><span>{{ lamMode === 'both' ? 'Плёнка' : 'Плёнка снаружи' }}</span>
+                  <select :value="c.color_out_id" @change="setFilm('out', +$event.target.value)"><option v-for="col in films" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
+                <label v-if="lamMode === 'in' || lamMode === 'diff'" class="kv__row"><span>Плёнка внутри</span>
+                  <select :value="c.color_in_id" @change="setFilm('in', +$event.target.value)"><option v-for="col in films" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
+              </div>
+              <div class="bar-drop__sub">Комплектующие <small class="muted">{{ accSummary }}</small></div>
+          <p class="kv-note">Под цвет профиля — сами (<i class="acc-auto">авто</i>), пока не выберете вручную.
+            <button v-if="Object.keys(c.acc_manual || {}).length" type="button" class="link-btn" @click="resetAcc">↺ всё авто</button></p>
+          <div class="kv">
+            <label class="kv__row"><span>Сэндвич-панели</span>
+              <select :value="c.panel_color || 'profile'" @change="c.panel_color = $event.target.value">
+                <option value="profile">в цвет профиля</option><option value="white">белые</option>
+              </select></label>
+            <label v-for="(label, el) in ACC_LABELS" :key="el" class="kv__row">
+              <span><i class="kv__dot" :style="{ background: result?.geometry.acc?.[el] || '#fff' }"></i>{{ label }}<i v-if="AUTO_ACC.includes(el) && !c.acc_manual?.[el]" class="acc-auto" title="Подобрано под цвет профиля">авто</i></span>
+              <select :value="c.acc?.[el] || ''" @change="setAcc(el, $event.target.value)">
+                <option v-for="a in accList(el)" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
+              </select></label>
+          </div>
+        
+            </div>
+          </div>
+          <div class="bar-drop" :class="{ 'is-open': pop === 'glass' }" @click.stop>
+            <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass' }" @click="pop = pop === 'glass' ? '' : 'glass'">
+              <span class="bar-chip__i">◫</span><span class="bar-chip__t">Стекло и армирование</span><small>{{ glassSummary }}</small><span class="bar-chip__c">▾</span></button>
+            <div v-if="pop === 'glass'" class="bar-drop__body">
+              <div class="bar-drop__head"><b>Стекло и армирование</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <label class="cf__row cf__row--wide" title="Если стеклопакеты заказываются на стороне — цена за м² заменит цену из справочника для этого изделия">
             <span>Стекло, ₸/м²</span>
             <input type="number" min="0" step="100" v-model.number="c.glass_price_m2" placeholder="по справочнику"></label>
@@ -125,10 +146,14 @@ export default {
               </select>
             </label>
           </div>
-        </details>
-
-        <details class="fold" :open="folds.addons || !!c.addons?.length" @toggle="folds.addons = $event.target.open">
-          <summary>Доборы, пилястры, соединители <small>{{ addonsSummary }}</small></summary>
+        
+            </div>
+          </div>
+          <div class="bar-drop" :class="{ 'is-open': pop === 'addons' }" @click.stop>
+            <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'addons' }" @click="pop = pop === 'addons' ? '' : 'addons'">
+              <span class="bar-chip__i">⊞</span><span class="bar-chip__t">Доборы и пилястры</span><small>{{ addonsSummary }}</small><span class="bar-chip__c">▾</span></button>
+            <div v-if="pop === 'addons'" class="bar-drop__body bar-drop__body--wide">
+              <div class="bar-drop__head"><b>Доборы и пилястры</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <div v-for="(a, i) in c.addons" :key="i" class="addon-row">
             <select v-model="a.side"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select>
             <select v-model.number="a.article_id"><option v-for="ad in addonOpts(a.article_id)" :key="ad.id" :value="ad.id">{{ ad.name }}{{ ad.addon_size ? ' (+' + ad.addon_size + ')' : '' }}</option></select>
@@ -142,20 +167,23 @@ export default {
           <p class="muted small" v-if="result?.geometry.addons?.length">С доборами: {{ result.geometry.outer.w }}×{{ result.geometry.outer.h }} мм</p>
           <!-- Пилястры: усиление снаружи, на импост — отметьте импосты галочкой -->
           <div class="pil-list">
-            <div class="pil-list__head"><b>Пилястры</b> <small class="muted">с уличной стороны, крепятся к импосту</small></div>
-            <p v-if="!mullionList.length" class="muted small">Импостов нет — сначала разделите изделие (‖2, ═2…): пилястра ставится снаружи на импост.</p>
+            <div class="pil-list__head" title="Пилястра идёт снаружи одним куском от края до края изделия вдоль линии импостов — через все пересечения. Видна на чертеже «Снаружи» и в 3D. Вид пилястры — в настройках импоста (щелчок по импосту)."><b>Пилястры</b> <small class="muted">снаружи, на импост ⓘ</small></div>
+            <p v-if="!mullionList.length" class="muted small">Импостов нет — сначала разделите изделие импостами (справа, «Разделить импостами»).</p>
             <label v-for="m in mullionList" :key="m.key" class="pil-list__row" :class="{ 'is-on': m.pil }">
               <input type="checkbox" :checked="!!m.pil" @change="togglePilaster(m, $event.target.checked)">
               <span class="pil-list__ico" :class="m.dir === 'v' ? 'is-v' : 'is-h'"></span>
-              <span>{{ m.label }} <small class="muted">· пилястра {{ m.len }} мм{{ m.count > 1 ? ' · импостов ' + m.count : '' }}</small><small v-if="!m.pil && m.warn" class="pil-box__hint"> · рекомендуется</small></span>
-              <button type="button" class="link-btn" @click.prevent="showLine(m)" title="Выделить импосты этой линии на чертеже">показать</button>
+              <span>{{ m.label }} <small class="muted">пилястра {{ m.len }} мм{{ m.count > 1 ? ' · импостов ' + m.count : '' }}</small><small v-if="!m.pil && m.warn" class="pil-box__hint"> · рекомендуется</small></span>
+              <button type="button" class="pil-list__show" @click.prevent="showLine(m)" title="Выделить импосты этой линии на чертеже">◎</button>
             </label>
-            <p v-if="mullionList.length" class="muted small">Пилястра идёт снаружи одним куском от края до края изделия вдоль линии импостов — по ширине (горизонталь) или по высоте (вертикаль), через все пересечения. Видна на чертеже «Снаружи» и в 3D. Вид пилястры — в настройках импоста (щелчок по импосту).</p>
           </div>
-        </details>
-
-        <details class="fold" :open="folds.extras" @toggle="folds.extras = $event.target.open">
-          <summary>Подоконник, отлив, сетки <small>{{ extrasSummary }}</small></summary>
+        
+            </div>
+          </div>
+          <div class="bar-drop" :class="{ 'is-open': pop === 'extras' }" @click.stop>
+            <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'extras' }" @click="pop = pop === 'extras' ? '' : 'extras'">
+              <span class="bar-chip__i">▭</span><span class="bar-chip__t">Подоконник, отлив, сетки</span><small>{{ extrasSummary }}</small><span class="bar-chip__c">▾</span></button>
+            <div v-if="pop === 'extras'" class="bar-drop__body">
+              <div class="bar-drop__head"><b>Подоконник, отлив, сетки</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <div class="kv">
             <label class="kv__row"><span>Подоконник</span>
               <select v-model.number="c.extras.sill_depth"><option :value="0">нет</option><option v-for="d in [150,200,250,300,350,400,450,500,600]" :key="d" :value="d">{{ d }} мм</option></select></label>
@@ -172,31 +200,16 @@ export default {
                   <option value="">по умолчанию</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
             </template>
           </div>
-        </details>
-
-        <details class="fold" :open="folds.acc" @toggle="folds.acc = $event.target.open">
-          <summary>Цвета комплектующих <small>{{ accSummary }}</small></summary>
-          <p class="kv-note">Под цвет профиля — сами (<i class="acc-auto">авто</i>), пока не выберете вручную.
-            <button v-if="Object.keys(c.acc_manual || {}).length" type="button" class="link-btn" @click="resetAcc">↺ всё авто</button></p>
-          <div class="kv">
-            <label class="kv__row"><span>Сэндвич-панели</span>
-              <select :value="c.panel_color || 'profile'" @change="c.panel_color = $event.target.value">
-                <option value="profile">в цвет профиля</option><option value="white">белые</option>
-              </select></label>
-            <label v-for="(label, el) in ACC_LABELS" :key="el" class="kv__row">
-              <span><i class="kv__dot" :style="{ background: result?.geometry.acc?.[el] || '#fff' }"></i>{{ label }}<i v-if="AUTO_ACC.includes(el) && !c.acc_manual?.[el]" class="acc-auto" title="Подобрано под цвет профиля">авто</i></span>
-              <select :value="c.acc?.[el] || ''" @change="setAcc(el, $event.target.value)">
-                <option v-for="a in accList(el)" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
-              </select></label>
+        
+            </div>
           </div>
-        </details>
-
-        <div class="price-line">
-          <label class="check check--sm"><input type="checkbox" v-model="c.extras.install"> Монтаж</label>
-          <label title="Наценка, %">Наценка <input type="number" min="0" step="1" v-model.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
-          <label title="Количество изделий">× <input type="number" min="1" step="1" v-model.number="c.quantity"> шт</label>
+          <label class="check check--sm bar-check" :title="'Уплотнитель уже протянут в профиль: отдельный уплотнитель не считается, профиль дороже' + (curSys?.seal_pulled_pct ? ' на ' + curSys.seal_pulled_pct + '%' : '')">
+            <input type="checkbox" :checked="sealPulled" @change="setSealPulled($event.target.checked)"> протянутый уплотнитель</label>
+          <p class="calc-note bar-note" v-if="c.size_mode === 'opening' && result?.geometry.opening">
+          Изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − зазоры {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template>
+        </p>
         </div>
-      </aside>
+      </header>
 
       <!-- Центр: чертёж -->
       <section class="stage" :class="{ 'is-full': fullView }">
@@ -205,19 +218,48 @@ export default {
             <button type="button" :class="{ 'is-active': view === 'in' }" @click="turn('in')">Изнутри</button>
             <button type="button" :class="{ 'is-active': view === 'out' }" @click="turn('out')">Снаружи</button>
           </div>
-          <button type="button" class="tool tool--turn" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
-          <button type="button" class="tool tool--turn" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой вид</button>
-          <span class="undo">
-            <button type="button" class="tool" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo">↶</button>
-            <button type="button" class="tool" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo">↷</button>
+          <div class="seg seg--xs">
+            <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
+            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой</button>
+          </div>
+          <span class="stage__grp">
+            <button type="button" class="tool tool--ico" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo">↶</button>
+            <button type="button" class="tool tool--ico" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo">↷</button>
           </span>
-          <label class="check check--sm" title="Красные точки — запорные цапфы (точки прижима) фурнитуры"><input type="checkbox" v-model="showLocks"> <span class="lock-dot"></span> Прижимы<template v-if="lockCount"> ({{ lockCount }})</template></label>
-          <button type="button" class="btn btn--ghost btn--xs refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Заново загрузить цены и справочники (материалы, фурнитура, доборы, настройки) и пересчитать изделие и спецификацию">⟳ Обновить расчёт</button><span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
-          <button type="button" class="stage-zoom" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView">{{ fullView ? '✕' : '🔍' }}</button>
-          <span class="muted small stage__hint">щелчок — выбрать ячейку, импост или раму · правая кнопка — разделить раму · импост можно тянуть · двойной по размеру — изменить · двойной по ячейке — настройки</span>
-          <span class="busy-tag" :class="{ 'is-on': busy }">расчёт…</span>
+          <button type="button" class="tool stage__locks" :class="{ 'is-active': showLocks }" @click="showLocks = !showLocks" :title="(showLocks ? 'Скрыть' : 'Показать') + ' прижимы — красные точки запорных цапф фурнитуры'"><span class="lock-dot"></span>{{ lockCount || '' }}</button>
+          <span class="stage__sp"></span>
+          <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
+          <button type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие">⟳</button>
+          <span class="stage__pops">
+            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'help' }" @click.stop="pop = pop === 'help' ? '' : 'help'" title="Как работать с чертежом">?</button>
+            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Что показывать на экране">⚙</button>
+            <div v-if="pop === 'help'" class="stage-pop" @click.stop>
+              <b>Как работать с чертежом</b>
+              <ul>
+                <li><kbd>щелчок</kbd> — выбрать ячейку, импост или раму; настройки — справа</li>
+                <li><kbd>двойной щелчок</kbd> по ячейке — все настройки створки</li>
+                <li><kbd>Ctrl</kbd> / <kbd>Shift</kbd> + щелчок — выбрать несколько</li>
+                <li>импост можно <b>тянуть</b>; двойной щелчок по размеру — ввести число</li>
+                <li><kbd>правая кнопка</kbd> по раме — разделить на блоки</li>
+                <li><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> — отменить / повторить</li>
+              </ul>
+            </div>
+            <div v-if="pop === 'vis'" class="stage-pop" @click.stop>
+              <b>Показывать</b>
+              <label class="check check--sm"><input type="checkbox" v-model="vis.tpl"> Шаблоны в шапке</label>
+              <label class="check check--sm"><input type="checkbox" v-model="vis.legend"> Профиль и заполнения под чертежом</label>
+              <label class="check check--sm"><input type="checkbox" v-model="vis.breakdown"> Разбивку цены</label>
+              <label class="check check--sm"><input type="checkbox" v-model="vis.tips"> Пояснения в панели справа</label>
+              <span class="stage-pop__sub">Детали расчёта внизу</span>
+              <label v-for="tb in SPEC_TABS" :key="tb.k" class="check check--sm"><input type="checkbox" v-model="vis.tabs[tb.k]"> {{ tb.t }}</label>
+              <small class="muted">Запоминается в этом браузере.</small>
+            </div>
+          </span>
         </div>
         <div class="stage__canvas" @click.self="select(null)">
+          <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
+          <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView">{{ fullView ? '✕' : '⤢' }}</button>
+
           <photo-view v-if="result && photo" :geometry="result.geometry" :view="view"/>
           <product-turn v-else-if="result && (turning || free3d)" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
@@ -225,7 +267,7 @@ export default {
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
-        <div v-if="result" class="stage-legend" :class="{ 'is-flash': legendFlash }">
+        <div v-if="result && vis.legend" class="stage-legend" :class="{ 'is-flash': legendFlash }">
           <span>Профиль: <b>{{ result.system.name }}</b>, {{ result.system.depth_mm }} мм, {{ result.system.chambers }}-кам.</span>
           <span>рама <b>{{ result.geometry.frame_h }}</b> · створка <b>{{ result.geometry.sash_h }}</b> · импост <b>{{ result.geometry.mullion_h }}</b> мм
             <span v-if="profileChange" class="chg"> ({{ profileChange }})</span></span>
@@ -233,7 +275,11 @@ export default {
             блок {{ (result.geometry.frames.indexOf(fr)) + 1 }}: {{ catalog.systems.find((x) => x.id === fr.system_id)?.name }}, рама {{ fr.frame_h }} мм</span>
           <span v-for="f in fillLegend" :key="f.key" class="fill-chip" :title="f.cells.join(', ')"><i :style="{ background: f.color }"></i>{{ f.label }} — {{ f.cells.join(', ') }}</span>
         </div>
-        <p v-if="error" class="alert alert--error">{{ error }}</p>
+        <p v-if="error" class="alert alert--error stage-err">{{ error }}
+          <button v-if="lastGood" type="button" class="btn btn--sm btn--ghost" @click="restoreGood" title="Вернуть последнюю конструкцию, которая рассчиталась">↺ Вернуть как было</button>
+          <button v-else-if="draftRestored" type="button" class="btn btn--sm btn--ghost" @click="dropDraft">↺ Вернуть сохранённый</button>
+          <button v-else type="button" class="btn btn--sm btn--ghost" @click="applyTemplate(TEMPLATES[0])">Начать с простого окна</button></p>
+        <p v-else-if="hint" class="alert stage-err stage-hint">{{ hint }} <button type="button" class="link-btn" @click="hint = ''">понятно</button></p>
 
         <!-- Правая кнопка: разделить раму в этой точке через соединитель -->
         <div v-if="ctx" class="ctx-back" @mousedown.self="ctx = null" @contextmenu.prevent="ctx = null">
@@ -453,14 +499,9 @@ export default {
               </template>
             </div>
 
-            <div class="cm__sec" v-if="targets.length === 1">
-              <span class="cm__label">Разделить ячейку</span>
-              <div class="tool-row">
-                <button class="tool" @click="doSplit('v', 2); cellModal = false">‖2</button>
-                <button class="tool" @click="doSplit('v', 3); cellModal = false">‖3</button>
-                <button class="tool" @click="doSplit('h', 2); cellModal = false">═2</button>
-                <button class="tool" @click="doSplit('h', 3); cellModal = false">═3</button>
-              </div>
+            <div class="cm__sec">
+              <span class="cm__label">Разделить импостами</span>
+              <split-picker @pick="applySplit"/>
             </div>
 
             <div class="cm__foot">
@@ -474,65 +515,12 @@ export default {
               :title="issueSel(w) !== null ? 'Показать элемент на чертеже' : ''">⚠ {{ w }}<span v-if="issueSel(w) !== null" class="warn-go">показать →</span></li>
         </ul>
 
-        <!-- Фурнитура этого изделия: все детали, сколько на каждую створку и всего -->
-        <details v-if="hwList.rows.length || hwList.extra.length" class="hwl" :open="folds.hwl" @toggle="folds.hwl = $event.target.open">
-          <summary>🔩 Фурнитура изделия <small>{{ hwList.rows.length }} наим. · {{ hwList.total }} дет.{{ hwList.extra.length ? ' · крепёж и прочее ' + hwList.extra.length : '' }}</small></summary>
-          <table v-if="hwList.rows.length" class="hwl__table">
-            <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
-            <tbody>
-              <tr v-for="r in hwList.rows" :key="r.key">
-                <td class="muted">{{ SLOT_NAMES[r.slot] || '' }}</td><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td>
-                <td v-for="n in hwList.sashes" :key="n" class="r">{{ r.per[n] ? +r.per[n] : '' }}</td>
-                <td class="r"><b>{{ +r.total.toFixed(2) }}</b></td><td class="muted">{{ r.unit }}</td>
-                <td><small :class="'kit-mount--' + r.mount" class="hwl__mount">{{ r.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
-              </tr>
-            </tbody>
-          </table>
-          <template v-if="hwList.extra.length">
-            <div class="hwl__sub">Крепёж, ручки и прочее по фурнитуре</div>
-            <table class="hwl__table">
-              <tbody><tr v-for="b in hwList.extra" :key="b.key"><td class="muted">{{ b.group.replace('Фурнитура: ', '') }}</td><td><b>{{ b.sku }}</b></td><td>{{ b.name }}</td><td class="r"><b>{{ +(+b.qty).toFixed(2) }}</b></td><td class="muted">{{ b.unit }}</td></tr></tbody>
-            </table>
-          </template>
-          <p v-if="hwList.noHw.length" class="muted small">Без фурнитуры: {{ hwList.noHw.map((n) => 'С' + n).join(', ') }}</p>
-        </details>
       </section>
 
       <!-- Правая панель: итог сверху, ячейка, сохранение -->
-      <aside class="panel panel--compact">
-        <!-- Контрагент, заказ и статус — видны сразу -->
-        <div class="deal-box">
-          <div class="deal-box__row">
-            <span class="deal-box__k">Контрагент</span>
-            <template v-if="orderId && orderInfo">
-              <router-link v-if="orderInfo.client" :to="'/clients/' + orderInfo.client.id" class="deal-box__v">{{ orderInfo.client.name }}</router-link>
-              <button v-else-if="!pickClient" type="button" class="client-empty client-empty--sm" @click="pickClient = true">👤 не выбран — найти или создать</button>
-              <button v-if="orderInfo.client || pickClient" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
-            </template>
-            <template v-else>
-              <b v-if="dealClient" class="deal-box__v" :title="dealClient.phone">{{ dealClient.name }}</b>
-              <button v-else-if="!pickClient" type="button" class="client-empty client-empty--sm" @click="pickClient = true">👤 не выбран — найти или создать</button>
-              <button v-if="dealClient || pickClient" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
-              <button v-if="dealClient" class="link-btn link-btn--muted" title="Без контрагента" @click="setDealClient(null)">✕</button>
-            </template>
-          </div>
-          <client-picker v-if="pickClient" class="picker--mini" @pick="setDealClient" @cancel="pickClient = false"/>
-          <div class="deal-box__row">
-            <span class="deal-box__k">Заказ</span>
-            <router-link v-if="orderId && orderInfo" :to="'/orders/' + orderId" class="deal-box__v">№ {{ orderInfo.number }}</router-link>
-            <select v-else v-model="meta.order_id" title="Куда сохранить расчёт">
-              <option value="">— без заказа (только расчёт) —</option>
-              <option value="new">+ новый заказ{{ dealClient ? ' для ' + dealClient.name : '' }}</option>
-              <option v-for="o in dealOrders" :key="o.id" :value="o.id">№ {{ o.number }} · {{ o.client_name || 'без клиента' }}</option>
-            </select>
-          </div>
-          <div class="deal-box__row" v-if="orderId || meta.order_id">
-            <span class="deal-box__k">Статус</span>
-            <select class="status-select status-select--sm" :class="'pill--' + STATUS_TONE[dealStatus]" v-model="dealStatus">
-              <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
-            </select>
-          </div>
-        </div>
+      <aside class="panel panel--compact ctor-side" :class="{ 'panel--notips': !vis.tips }">
+          <p v-if="draftRestored" class="alert alert--info draft-note">↺ Восстановлен несохранённый расчёт (после обновления страницы).
+            <button type="button" class="link-btn" @click="dropDraft">Вернуть сохранённый</button></p>
         <div v-if="result" class="price-card">
           <div class="price-card__main"><span>Цена{{ t.quantity > 1 ? ' за 1 шт' : '' }}</span><b>{{ money(t.price) }}</b></div>
           <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="tab = 'bom'"
@@ -542,8 +530,13 @@ export default {
             <span v-if="catalog.settings.show_weight" title="Масса изделия: профиль, армирование, стекло, фурнитура">≈ {{ num(t.weight_kg, 1) }} кг</span>
             <span v-if="t.ro && catalog.settings.show_thermal" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
           </div>
+          <div class="price-card__ctl">
+            <label class="check check--sm"><input type="checkbox" v-model="c.extras.install"> Монтаж</label>
+            <label title="Количество изделий">× <input type="number" min="1" step="1" v-model.number="c.quantity"> шт</label>
+            <label title="Наценка на себестоимость, %">нац. <input type="number" min="0" step="1" v-model.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
+          </div>
           <div v-if="t.quantity > 1" class="price-card__total">Итого × {{ t.quantity }}: <b>{{ money(t.price_total) }}</b></div>
-          <details class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
+          <details v-if="vis.breakdown" class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
             <summary>Разбивка цены</summary>
             <div class="pb" v-if="t.breakdown">
               <div v-for="(label, key) in SECTIONS" :key="key" class="pb__row" v-show="t.breakdown[key]?.cost > 0 || t.breakdown[key]?.price > 0" :title="label">
@@ -742,8 +735,12 @@ export default {
             <label>{{ selMullion.m.dir === 'v' ? 'Справа' : 'Снизу' }}, мм <input type="number" :value="selMullion.s2" disabled></label>
           </div>
           <div class="tool-row">
-            <button class="tool" @click="centerMullion" title="Разделить поровну">⇔ Поровну</button>
-            <button class="tool tool--danger" @click="removeMullion" title="Убрать этот импост">✕ Убрать импост</button>
+            <button class="tool" @click="centerMullion" title="Две соседние части — поровну">⇔ Поровну</button>
+            <button class="tool tool--danger" @click="removeMullion" title="Убрать этот импост">✕ Убрать</button>
+          </div>
+          <div class="tool-row" v-if="!selMullion.node.join">
+            <button class="tool" @click="addPart(selMullion.node)" title="Ещё один импост в этом ряду — все части станут одинаковыми">＋ ещё импост</button>
+            <button class="tool" @click="equalizeParts(selMullion.node)" :title="'Все ' + selMullion.node.children.length + ' части ряда — одинаковые'">⇔ все поровну</button>
             <button v-if="shtulpOf(selMullion.node)" class="tool" @click="setShtulp(selMullion.node, true)"
                     title="Две створки без импоста: на пассивной — штульп и задвижки, ручка — на активной">⇄ Штульп вместо импоста</button>
           </div>
@@ -770,18 +767,19 @@ export default {
 
         <template v-else-if="selCell">
           <div class="cell-head">
-            <b>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Ячейка ' + (selected || '') }}</b>
-            <span class="muted small">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }}</span>
+            <b>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Глухая часть' }}</b>
+            <span class="muted small" title="Световой проём ячейки, мм">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }}</span>
           </div>
-          <div class="sash-pick" title="Тип открывания">
+          <p v-if="cellDims" class="muted small cell-dims">{{ cellDims }}</p>
+          <div class="sash-pick" :class="{ 'sash-pick--many': openKinds.length > 5 }" title="Тип открывания">
             <button v-for="o in openKinds" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSash(o.base)">
               <svg viewBox="0 0 30 36" class="sash-ico"><rect x="2" y="2" width="26" height="32" rx="1.5"/><path :d="o.icon(sashSide)"/></svg>
               <span>{{ o.label }}</span>
             </button>
           </div>
-          <div v-if="sashHasSide" class="side-pick">
-            <span class="muted small">{{ sashBase === 'slide' ? 'Сдвигается (вид изнутри):' : 'Петли (вид изнутри):' }}</span>
-            <div class="seg seg--xs">
+          <div class="side-pick sash-cap">
+            <span class="small"><b>{{ sashKindTitle }}</b></span>
+            <div v-if="sashHasSide" class="seg seg--xs" :title="(sashBase === 'slide' ? 'Куда сдвигается' : 'Где петли') + ' — вид изнутри'">
               <button type="button" :class="{ 'is-active': sashSide === 'l' }" @click="setSash(sashBase, 'l')">◧ слева</button>
               <button type="button" :class="{ 'is-active': sashSide === 'r' }" @click="setSash(sashBase, 'r')">справа ◨</button>
             </div>
@@ -804,16 +802,21 @@ export default {
             <label v-if="['turn', 'tilt_turn'].some((k) => String(selNode.sash || '').startsWith(k))" class="check check--sm" title="Балконная защёлка и ручка-ракушка">
               <input type="checkbox" v-model="selNode.balcony"> Балконная дверь</label>
           </div>
-          <div class="tool-row" title="Деление ячейки импостом">
-            <button class="tool" @click="doSplit('v', 2)" title="Разделить вертикально на 2">‖2</button>
-            <button class="tool" @click="doSplit('v', 3)" title="Разделить вертикально на 3">‖3</button>
-            <button class="tool" @click="doSplit('h', 2)" title="Разделить горизонтально на 2">═2</button>
-            <button class="tool" @click="doSplit('h', 3)" title="Разделить горизонтально на 3">═3</button>
-            <button v-if="parent" class="tool tool--danger" @click="doMerge" title="Убрать деление">✕</button>
+          <div class="insp-sec">
+            <span class="insp-sec__t">Разделить импостами</span>
+            <split-picker compact @pick="applySplit"/>
           </div>
-          <div v-if="parent" class="sizes" :title="'Размеры частей (' + (parent.split === 'v' ? 'ширины' : 'высоты') + '), последняя — автоматически'">
-            <input v-for="(s, i) in parent.sizes" :key="i" type="number" step="10" :value="s"
-                   :disabled="i === parent.sizes.length - 1" @change="setPart(i, $event.target.value)">
+          <div v-if="parent" class="insp-sec">
+            <span class="insp-sec__t">{{ parent.split === 'v' ? 'Ширины частей' : 'Высоты частей' }}, мм <small>последняя — остаток</small></span>
+            <div class="sizes">
+              <input v-for="(s, i) in parent.sizes" :key="i" type="number" step="10" :value="s"
+                     :disabled="i === parent.sizes.length - 1" @change="setPart(i, $event.target.value)">
+            </div>
+            <div class="tool-row" v-if="!parent.join">
+              <button class="tool" @click="addPart(parent)" :title="'Ещё один ' + (parent.split === 'v' ? 'вертикальный' : 'горизонтальный') + ' импост в этом ряду, части — поровну'">＋ импост</button>
+              <button class="tool" @click="equalizeParts(parent)" title="Все части этого ряда — одинаковые">⇔ поровну</button>
+              <button class="tool tool--danger" @click="doMerge" title="Убрать деление — ячейка снова одна">✕ убрать</button>
+            </div>
           </div>
           <details v-if="selNode.sash !== 'fixed'" class="fold" :open="!!selNode.inner">
             <summary>Импост в створке <small>{{ selNode.inner ? 'есть' : 'нет' }}</small></summary>
@@ -831,34 +834,82 @@ export default {
               <button class="btn btn--ghost btn--xs" @click="delete selNode.inner">Убрать импост</button>
             </template>
           </details>
-          <p class="muted small cell-dims">
-            <template v-if="selCell.sash">створка {{ Math.round(selCell.sash.w) }}×{{ Math.round(selCell.sash.h) }}</template>
-            <template v-for="(p, i) in selCell.parts" :key="i"> · {{ p.glass.kind === 'panel' ? 'панель' : 'СП' }} {{ p.glass.w }}×{{ p.glass.h }}</template>
-          </p>
         </template>
         <p v-else class="muted small">Выберите ячейку, импост или раму на чертеже.</p>
 
         <div class="save-box">
-          <input v-model.trim="meta.name" placeholder="Название позиции: Кухня, окно 1">
-          <button type="button" class="btn btn--ghost btn--xs" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в списке шаблонов">☆ Сохранить как шаблон</button>
-          <div class="btn-row btn-row--xs">
+        <div class="deal-box">
+          <div class="deal-box__row">
+            <span class="deal-box__k">Контрагент</span>
+            <template v-if="orderId && orderInfo">
+              <router-link v-if="orderInfo.client" :to="'/clients/' + orderInfo.client.id" class="deal-box__v">{{ orderInfo.client.name }}</router-link>
+              <button v-else-if="!pickClient" type="button" class="client-empty client-empty--sm" @click="pickClient = true" title="Найти контрагента или создать нового">👤 выбрать…</button>
+              <button v-if="orderInfo.client || pickClient" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
+            </template>
+            <template v-else>
+              <b v-if="dealClient" class="deal-box__v" :title="dealClient.phone">{{ dealClient.name }}</b>
+              <button v-else-if="!pickClient" type="button" class="client-empty client-empty--sm" @click="pickClient = true" title="Найти контрагента или создать нового">👤 выбрать…</button>
+              <button v-if="dealClient || pickClient" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
+              <button v-if="dealClient" class="link-btn link-btn--muted" title="Без контрагента" @click="setDealClient(null)">✕</button>
+            </template>
+          </div>
+          <client-picker v-if="pickClient" class="picker--mini" @pick="setDealClient" @cancel="pickClient = false"/>
+          <div class="deal-box__row">
+            <span class="deal-box__k">Заказ</span>
+            <router-link v-if="orderId && orderInfo" :to="'/orders/' + orderId" class="deal-box__v">№ {{ orderInfo.number }}</router-link>
+            <select v-else v-model="meta.order_id" title="Куда сохранить расчёт">
+              <option value="">— без заказа (только расчёт) —</option>
+              <option value="new">+ новый заказ{{ dealClient ? ' для ' + dealClient.name : '' }}</option>
+              <option v-for="o in dealOrders" :key="o.id" :value="o.id">№ {{ o.number }} · {{ o.client_name || 'без клиента' }}</option>
+            </select>
+          </div>
+          <div class="deal-box__row" v-if="orderId || meta.order_id">
+            <span class="deal-box__k">Статус</span>
+            <select class="status-select status-select--sm" :class="'pill--' + STATUS_TONE[dealStatus]" v-model="dealStatus">
+              <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
+            </select>
+          </div>
+        </div>
+          <div class="save-box__name">
+            <input v-model.trim="meta.name" placeholder="Название: Кухня, окно 1" title="Название позиции в заказе и КП">
+            <button type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button class="btn btn--sm" @click="save" :disabled="!result || saving">Сохранить</button>
-            <button v-if="orderId" class="btn btn--ghost btn--sm" @click="saveAndBack" :disabled="!result || saving">и к заказу</button>
-            <button v-if="calcId" class="btn btn--ghost btn--sm" @click="saveAsNew" :disabled="saving">Копия</button>
+          </div>
+          <div v-if="orderId || calcId" class="save-box__more">
+            <button v-if="orderId" class="link-btn" @click="saveAndBack" :disabled="!result || saving">Сохранить и вернуться к заказу</button>
+            <button v-if="calcId" class="link-btn" @click="saveAsNew" :disabled="saving" title="Сохранить как новый расчёт, этот не меняется">Сохранить копией</button>
           </div>
           <p v-if="saveMsg" class="alert" :class="saveOk ? 'alert--ok' : 'alert--error'">{{ saveMsg }}</p>
-          <p v-if="draftRestored" class="alert alert--info draft-note">↺ Восстановлен несохранённый расчёт (после обновления страницы).
-            <button type="button" class="link-btn" @click="dropDraft">Вернуть сохранённый</button></p>
         </div>
       </aside>
 
-      <!-- Спецификация -->
-      <section v-if="result" class="spec">
-        <div class="tabs">
-          <button :class="{ 'is-active': tab === 'bom' }" @click="tab = 'bom'">Спецификация</button>
-          <button :class="{ 'is-active': tab === 'cuts' }" @click="tab = 'cuts'">Раскрой профиля</button>
-          <button :class="{ 'is-active': tab === 'joints' }" @click="tab = 'joints'">Стыковки и крепёж</button>
-          <button :class="{ 'is-active': tab === 'glass' }" @click="tab = 'glass'">Заполнения</button>
+      <!-- Детали расчёта: свёрнуто в строку-итог, вкладка открывается щелчком -->
+      <section v-if="result && specTabs.length" class="spec" :class="{ 'is-open': !!tab }">
+        <div class="spec__bar">
+          <span class="spec__title">Детали расчёта</span>
+          <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tab === tb.k ? '' : tb.k">
+            <b>{{ tb.t }}</b><small>{{ tb.n }}</small></button>
+          <button v-if="tab" type="button" class="spec__close" title="Свернуть" @click="tab = ''">⌃</button>
+        </div>
+        <div v-if="tab === 'hw'" class="hwl hwl--tab">
+          <table v-if="hwList.rows.length" class="hwl__table">
+            <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
+            <tbody>
+              <tr v-for="r in hwList.rows" :key="r.key">
+                <td class="muted">{{ SLOT_NAMES[r.slot] || '' }}</td><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td>
+                <td v-for="n in hwList.sashes" :key="n" class="r">{{ r.per[n] ? +r.per[n] : '' }}</td>
+                <td class="r"><b>{{ +r.total.toFixed(2) }}</b></td><td class="muted">{{ r.unit }}</td>
+                <td><small :class="'kit-mount--' + r.mount" class="hwl__mount">{{ r.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
+              </tr>
+            </tbody>
+          </table>
+          <template v-if="hwList.extra.length">
+            <div class="hwl__sub">Крепёж, ручки и прочее по фурнитуре</div>
+            <table class="hwl__table">
+              <tbody><tr v-for="b in hwList.extra" :key="b.key"><td class="muted">{{ b.group.replace('Фурнитура: ', '') }}</td><td><b>{{ b.sku }}</b></td><td>{{ b.name }}</td><td class="r"><b>{{ +(+b.qty).toFixed(2) }}</b></td><td class="muted">{{ b.unit }}</td></tr></tbody>
+            </table>
+          </template>
+          <p v-if="hwList.noHw.length" class="muted small">Без фурнитуры: {{ hwList.noHw.map((n) => 'С' + n).join(', ') }}</p>
         </div>
         <div v-if="tab === 'joints'" class="joints">
           <div class="joint-cards">
@@ -954,10 +1005,13 @@ export default {
     const c = ref(null);
     const result = ref(null);
     const error = ref('');
+    /** Подсказка «так нельзя» — изделие не менялось, поэтому без кнопок отката. */
+    const hint = ref('');
     const loadError = ref('');
     const busy = ref(false);
     const selected = ref(null);
-    const tab = ref('bom');
+    watch(() => selected.value, () => { hint.value = ''; });
+    const tab = ref(''); // вкладка «Деталей расчёта»; '' — свёрнуто
     const meta = reactive({ name: '', order_id: '' });
     const calcId = ref(null);
     const orderId = computed(() => route.params.orderId || null);
@@ -1023,6 +1077,14 @@ export default {
     const isCellSel = (s) => s !== null && s !== '*' && !/^[mju]:/.test(String(s));
     const selNode = computed(() => (c.value && isCellSel(selected.value) ? getNode(c.value.root, selected.value) : null));
     const selCell = computed(() => (isCellSel(selected.value) && result.value?.geometry.cells.find((x) => x.path === selected.value)) || null);
+    /** Подпись под заголовком ячейки: размеры створки и стеклопакетов / панелей. */
+    const cellDims = computed(() => {
+      const cl = selCell.value;
+      if (!cl) return '';
+      const out = cl.sash ? ['створка ' + Math.round(cl.sash.w) + '×' + Math.round(cl.sash.h)] : [];
+      for (const p of cl.parts || []) out.push((p.glass.kind === 'panel' ? 'панель ' : 'СП ') + p.glass.w + '×' + p.glass.h);
+      return out.join(' · ');
+    });
     const parent = computed(() => {
       if (!c.value || !isCellSel(selected.value)) return null;
       const pp = parentPath(selected.value);
@@ -1088,6 +1150,13 @@ export default {
         refreshing.value = false;
       }
     }
+    /** Последняя конструкция, которая рассчиталась: к ней можно вернуться одной кнопкой после ошибки. */
+    const lastGood = ref('');
+    function restoreGood() {
+      if (!lastGood.value) return;
+      c.value = JSON.parse(lastGood.value);
+      error.value = '';
+    }
     async function recalc() {
       layout(c.value.root, c.value.width, c.value.height); // нормализует размеры частей
       const my = ++seq;
@@ -1096,6 +1165,7 @@ export default {
         const r = await api.calc(c.value);
         if (my !== seq) return;
         result.value = r;
+        lastGood.value = JSON.stringify(c.value);
         // Размер «по проёму»: сервер вычислил изделие — подстраиваем размеры частей пропорционально.
         if (c.value.size_mode === 'opening' && (r.geometry.width !== c.value.width || r.geometry.height !== c.value.height)) {
           rescale(c.value.root, r.geometry.width / (c.value.width || r.geometry.width), r.geometry.height / (c.value.height || r.geometry.height));
@@ -1477,6 +1547,15 @@ export default {
       const lo = o && o !== w, li = i && i !== w;
       return !lo && !li ? 'none' : lo && !li ? 'out' : !lo && li ? 'in' : o === i ? 'both' : 'diff';
     });
+    /** Чип «Цвет»: цвет профиля и плёнка — коротко. */
+    const colorSummary = computed(() => {
+      if (!c.value) return '';
+      const mc = (catalog.value.mass_colors || []).find((m) => m.id === c.value.mass_color_id)?.name || 'белый';
+      const film = (id) => (catalog.value.colors || []).find((x) => x.id === id)?.name || '';
+      const lm = lamMode.value;
+      const f = lm === 'none' ? '' : lm === 'in' ? film(c.value.color_in_id) + ' внутри' : lm === 'diff' ? film(c.value.color_out_id) + ' / ' + film(c.value.color_in_id) : film(c.value.color_out_id) + (lm === 'both' ? '' : ' снаружи');
+      return f ? mc + ' · ' + f : mc;
+    });
     function setLamMode(m) {
       const w = whiteId.value, first = films.value[0]?.id ?? w;
       const o = c.value.color_out_id !== w ? c.value.color_out_id : null, i = c.value.color_in_id !== w ? c.value.color_in_id : null;
@@ -1537,6 +1616,40 @@ export default {
       out.sashes = [...new Set(out.sashes)].sort((a, b) => a - b);
       out.extra = (r.bom || []).filter((b) => String(b.group).startsWith('Фурнитура') && !String(b.key).startsWith('hwi_'));
       return out;
+    });
+
+    // ----- Что показывать на экране (настройка пользователя в браузере) -----
+    const SPEC_TABS = [
+      { k: 'bom', t: 'Спецификация' }, { k: 'hw', t: 'Фурнитура' }, { k: 'cuts', t: 'Раскрой' },
+      { k: 'glass', t: 'Заполнения' }, { k: 'joints', t: 'Стыки и крепёж' },
+    ];
+    const vis = reactive((() => {
+      const d = { tpl: true, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, glass: true, joints: true } };
+      try { const v = JSON.parse(localStorage.getItem('ctor.vis')) || {}; return { ...d, ...v, tabs: { ...d.tabs, ...(v.tabs || {}) } }; } catch { return d; }
+    })());
+    watch(vis, (v) => { try { localStorage.setItem('ctor.vis', JSON.stringify(v)); } catch { /* приватный режим */ } }, { deep: true });
+    const pop = ref('');
+    const closePop = () => { pop.value = ''; };
+    onMounted(() => document.addEventListener('click', closePop));
+    onBeforeUnmount(() => document.removeEventListener('click', closePop));
+    if (folds.specTab) tab.value = folds.specTab;
+    watch(tab, (v) => { folds.specTab = v; });
+    /** Вкладки деталей расчёта с короткими итогами — видно главное, не открывая. */
+    const specTabs = computed(() => {
+      const r = result.value;
+      if (!r) return [];
+      const fmt = (x, d = 1) => num(x, d);
+      const parts = (r.geometry.cells || []).flatMap((x) => x.parts || []);
+      const area = parts.reduce((a, x) => a + (+x.glass.area || 0), 0);
+      const whips = (r.cuts || []).reduce((a, x) => a + (x.whips ?? x.bars.length), 0);
+      const n = {
+        bom: r.bom.length + ' поз.' + (can('cost') ? ' · ' + money(t.value.cost) : ''),
+        hw: hwList.value.rows.length ? hwList.value.rows.length + ' наим. · ' + hwList.value.total + ' дет.' : (hwList.value.extra.length ? hwList.value.extra.length + ' поз.' : ''),
+        cuts: whips ? whips + ' хлыст.' : '',
+        glass: parts.length ? parts.length + ' шт · ' + fmt(area, 2) + ' м²' : '',
+        joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length + ' видов',
+      };
+      return SPEC_TABS.filter((x) => vis.tabs[x.k] && n[x.k] !== '').map((x) => ({ ...x, n: n[x.k] }));
     });
     // ----- Предупреждения с элементом: красная подсветка и переход -----
     const issueSel = (text) => { const it = (result.value?.issues || []).find((x) => x.text === text); return it ? it.sel : null; };
@@ -1654,16 +1767,71 @@ export default {
         if (y) setSize('height', Math.round(H - y));
       } else if (key === 'spring') sh.rise = Math.round(y);
     }
-    function doSplit(dir, n) {
+    function doSplit(dir, n) { applySplit(dir === 'v' ? { kind: 'grid', cols: n, rows: 1 } : { kind: 'grid', cols: 1, rows: n }); }
+    /**
+     * Деление ячейки (или всех выбранных) по схеме из SplitPicker:
+     * сетка столбцов × рядов, фрамуга сверху / снизу, Т (фрамуга над двумя), ⊥ (две над одной).
+     */
+    function applySplit(p) {
+      hint.value = '';
       const list = targets.value.length ? [...targets.value] : [selected.value];
-      for (const p of list) {
-        const r = spanOf(p);
+      const sub = (path, i) => (path === '' ? '' : path + '.') + i;
+      const cut = (path, dir, n) => { const r = spanOf(path); if (r) c.value.root = splitCell(c.value.root, path, dir, n, dir === 'v' ? r.w : r.h); };
+      // Проверка до деления: иначе изделие не рассчитается (световой проём < 120 мм)
+      const MIN = 230;
+      const fanOf = (h) => Math.min(Math.round(h / 2), Math.max(300, Math.round(h * 0.3)));
+      for (const path of list) {
+        const r = spanOf(path);
         if (!r) continue;
-        c.value.root = splitCell(c.value.root, p, dir, n, dir === 'v' ? r.w : r.h);
+        const w = p.kind === 'grid' ? r.w / p.cols : (p.kind === 'T' || p.kind === 'iT' ? r.w / 2 : r.w);
+        const h = p.kind === 'grid' ? r.h / p.rows : Math.min(fanOf(r.h), r.h - fanOf(r.h));
+        if (Math.min(w, h) < MIN) {
+          hint.value = `Слишком мелко: часть получится ${Math.round(Math.min(w, h))} мм, а нужно не меньше ${MIN} мм. Выберите меньше делений.`;
+          return;
+        }
       }
-      const sub = (p) => (p === '' ? '' : p + '.') + '0';
-      selected.value = sub(list[0]);
-      multi.value = list.length > 1 ? list.map(sub) : [];
+      for (const path of list) {
+        const r = spanOf(path);
+        if (!r) continue;
+        if (p.kind === 'grid') {
+          if (p.cols > 1) cut(path, 'v', p.cols);
+          if (p.rows > 1) {
+            if (p.cols > 1) for (let i = 0; i < p.cols; i++) cut(sub(path, i), 'h', p.rows);
+            else cut(path, 'h', p.rows);
+          }
+          continue;
+        }
+        // Фрамуга — треть высоты, но не меньше 300 мм и не больше половины
+        const fan = Math.min(Math.round(r.h / 2), Math.max(300, Math.round(r.h * 0.3)));
+        cut(path, 'h', 2);
+        const node = getNode(c.value.root, path);
+        const small = p.kind === 'top' || p.kind === 'T';
+        node.sizes = small ? [fan, r.h - fan] : [r.h - fan, fan];
+        // Створка остаётся в большой части, фрамуга — глухая (её можно сделать откидной)
+        if (small) [node.children[0].sash, node.children[1].sash] = ['fixed', node.children[0].sash];
+        if (p.kind === 'T') cut(sub(path, 1), 'v', 2);
+        if (p.kind === 'iT') cut(sub(path, 0), 'v', 2);
+      }
+      selected.value = sub(list[0], 0);
+      multi.value = list.length > 1 ? list.map((x) => sub(x, 0)) : [];
+      cellModal.value = false;
+    }
+    /** Ещё одна часть в том же делении (ещё один импост), все части — поровну. */
+    function addPart(node) {
+      hint.value = '';
+      if (!node?.split || node.join) return;
+      const each = node.sizes.reduce((a, b) => a + b, 0) / (node.children.length + 1);
+      if (each < 230) { hint.value = `Ещё один импост не поместится: части будут по ${Math.round(each)} мм, нужно не меньше 230 мм.`; return; }
+      const last = node.children[node.children.length - 1];
+      node.children.push({ sash: 'fixed', ...(last && !last.split && last.glass_id ? { glass_id: last.glass_id } : {}) });
+      equalizeParts(node, node.sizes.reduce((a, b) => a + b, 0));
+    }
+    /** Все части деления — одинаковые (последняя добирает остаток). */
+    function equalizeParts(node, total = node?.sizes?.reduce((a, b) => a + b, 0)) {
+      if (!node?.split || node.join || !total) return;
+      const n = node.children.length, base = Math.round(total / n);
+      if (base < 150) { error.value = 'Часть конструкции не может быть меньше 150 мм'; return; }
+      node.sizes = Array.from({ length: n }, (_, i) => (i < n - 1 ? base : total - base * (n - 1)));
     }
 
     function doMerge() {
@@ -1965,7 +2133,7 @@ export default {
       const pilOf = (m) => getNode(c.value.root, m.path)?.pilasters?.[m.i] || null;
       return [...lines.values()].sort((a, b) => (a.dir === b.dir ? (a.dir === 'v' ? a.axis - b.axis : b.axis - a.axis) : a.dir === 'v' ? -1 : 1)).map((l) => ({
         ...l, m: l.ms[0], keys: l.ms.map((m) => `m:${m.path}:${m.i}`),
-        label: l.dir === 'v' ? `Вертикаль — ${Math.round(l.axis)} мм от левого края` : `Горизонталь — ${Math.round(H - l.axis)} мм от низа`,
+        label: l.dir === 'v' ? `${Math.round(l.axis)} мм от левого края` : `${Math.round(H - l.axis)} мм от низа`,
         len: l.dir === 'v' ? H : W, count: l.ms.length,
         pil: l.ms.map(pilOf).find(Boolean) || null, warn: lim > 0 && l.ms.some((m) => m.len >= lim),
       }));
@@ -2097,6 +2265,8 @@ export default {
       return (catalog.value?.hardware || []).filter((h) => (kind === 'door') === (h.kind === 'door') && (!a?.hardware.length || a.hardware.includes(h.id) || cur.includes(h.id)));
     };
     const glassList = computed(() => (catalog.value?.glass || []).filter((g) => !sysAccess.value?.glass_off.includes(g.id) || g.id === c.value?.glass_id));
+    /** Название выбранного типа открывания — под рядом значков. */
+    const sashKindTitle = computed(() => (OPEN_KINDS.find((o) => o.base === sashBase.value)?.title || '').split(':')[0].replace(' створка', ''));
     const openKinds = computed(() => {
       const a = sysAccess.value?.openings;
       return OPEN_KINDS.filter((o) => o.base === 'fixed' || !a?.length || a.includes(o.base) || o.base === sashBase.value);
@@ -2644,16 +2814,16 @@ export default {
       if (String(id ?? '') !== String(calcId.value ?? '')) load();
     });
 
-    return { photo, shtulpOf, setShtulp, setShtulpActive, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
-      catalog, c, result, error, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
+      catalog, c, result, error, hint, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
-      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, togglePilaster, showLine, addonsSummary, centerMullion, removeMullion,
+      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, setConn, setUnitSize, unjoin,

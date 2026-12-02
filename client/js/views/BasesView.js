@@ -4,11 +4,20 @@ import { api } from '../api.js';
 import { money } from '../format.js';
 
 const TABS = { params: 'Параметры', profiles: 'Профили', reinf: 'Армирование', glass: 'Штапики и заполнения', openings: 'Открывания', hardware: 'Фурнитура', addons: 'Доборы', colors: 'Цвета' };
-const PARAMS = [
-  ['depth_mm', 'Монтажная глубина, мм'], ['chambers', 'Камер'], ['frame_h', 'Рама (видимая), мм'], ['sash_h', 'Створка, мм'], ['mullion_h', 'Импост, мм'],
-  ['sash_overlap', 'Нахлёст створки, мм'], ['glass_min', 'Заполнение от, мм'], ['glass_max', 'Заполнение до, мм'], ['glass_bite', 'Заход СП, мм'],
-  ['weld_allow', 'Припуск на сварку, мм'], ['mullion_add', '+ импост, мм'], ['reinf_inset', 'Недолив армирования, мм'],
-  ['max_sash_w', 'Макс. ширина створки'], ['max_sash_h', 'Макс. высота створки'], ['max_sash_kg', 'Макс. масса створки, кг'],
+/** Все параметры системы — в одном месте, по смыслу (раньше часть была только в «Настройках конструктора» и «Материалах»). */
+const PARAM_GROUPS = [
+  { t: 'Профили', hint: 'Видимые высоты профилей из технического каталога системы', f: [
+    ['frame_h', 'Рама, мм'], ['sash_h', 'Створка, мм'], ['mullion_h', 'Импост, мм'], ['sash_overlap', 'Нахлёст створки, мм']] },
+  { t: 'Резка и сварка', hint: 'Брус = наружный размер + 2 × припуск; армирование = брус − 2 × недолив; импост = между кромками + 2 × прибавка', f: [
+    ['weld_allow', 'Припуск на сварку, мм'], ['mullion_add', 'Прибавка импоста, мм'], ['reinf_inset', 'Недолив армирования, мм']] },
+  { t: 'Заполнение', hint: 'Стеклопакет = световой проём + 2 × (заход − зазор)', f: [
+    ['glass_min', 'Толщина от, мм'], ['glass_max', 'Толщина до, мм'], ['glass_bite', 'Заход СП, мм'], ['glass_gap', 'Зазор до дна фальца, мм']] },
+  { t: 'Створки', hint: 'Больше — программа предупредит в расчёте', f: [
+    ['max_sash_w', 'Макс. ширина, мм'], ['max_sash_h', 'Макс. высота, мм'], ['max_sash_kg', 'Макс. масса, кг']] },
+  { t: 'Порог (дверные системы)', door: true, f: [
+    ['threshold_h', 'Высота порога, мм'], ['threshold_add', 'Прибавка к длине порога, мм']] },
+  { t: 'Тепло и уплотнитель', f: [
+    ['depth_mm', 'Монтажная глубина, мм'], ['chambers', 'Камер'], ['r_value', 'R₀ профиля, м²·°С/Вт', 0.01], ['seal_pulled_pct', 'Доплата за протянутый уплотнитель, %', 0.1]] },
 ];
 const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штульп.', pilaster: 'Пилястра', pilaster_metal: 'Металл пилястры', strip: 'Соединитель', h: 'H-профиль', plate: 'Планка',
   pipe: 'Труба', bay: 'Эркер', corner: 'Угол', adapter: 'Адаптер', slide_rail: 'Раздв.: направляющая', slide_interlock: 'Раздв.: зацеп', slide_roller: 'Раздв.: ролик',
@@ -149,11 +158,22 @@ export default {
           <section class="card">
             <!-- Параметры -->
             <template v-if="tab === 'params'">
-              <div class="bases__params">
-                <label v-for="[f, l] in PARAMS" :key="f">{{ l }}<input type="number" :value="base.system[f]" @change="saveSys({ [f]: +$event.target.value })"></label>
-                <label>Стыковка импоста<select :value="base.system.mullion_joint" @change="saveSys({ mullion_joint: $event.target.value })"><option value="mech">механическая</option><option value="weld">сварная</option></select></label>
+              <div class="bases__namerow">
+                <label class="bases__name">Название системы<input :value="base.system.name" @change="saveSys({ name: $event.target.value.trim() || base.system.name })"></label>
+                <label class="bases__name">Вид системы<select :value="base.system.kind" @change="saveSys({ kind: $event.target.value })"><option value="window">оконная</option><option value="door">дверная</option></select></label>
+                <label class="check check--sm bases__chk" title="Профиль с протянутым уплотнителем по умолчанию (в изделии можно снять): отдельный уплотнитель не считается">
+                  <input type="checkbox" :checked="!!+base.system.seal_pulled" @change="saveSys({ seal_pulled: $event.target.checked ? 1 : 0 })"> протянутый уплотнитель</label>
               </div>
-              <p class="muted small">Подробные настройки (вычеты, порог, протянутый уплотнитель) — в <router-link to="/rules">«Настройках конструктора»</router-link>.</p>
+              <div v-for="g in PARAM_GROUPS.filter((x) => !x.door || base.system.kind === 'door')" :key="g.t" class="bases__pgrp">
+                <h4 class="cx-h">{{ g.t }} <small v-if="g.hint" class="muted">{{ g.hint }}</small></h4>
+                <div class="bases__params">
+                  <label v-for="[f, l, st] in g.f" :key="f">{{ l }}<input type="number" :step="st || 1" :value="base.system[f]" @change="saveSys({ [f]: +$event.target.value })"></label>
+                  <template v-if="g.t === 'Резка и сварка'">
+                    <label>Стыковка импоста<select :value="base.system.mullion_joint" @change="saveSys({ mullion_joint: $event.target.value })"><option value="mech">механическая</option><option value="weld">сварная</option></select></label>
+                  </template>
+                </div>
+              </div>
+              <p class="muted small">Сравнить и поправить сразу все системы — таблицей в <router-link to="/rules/geometry">«Настройках конструктора → Геометрия»</router-link>.</p>
             </template>
 
             <!-- Профили -->
@@ -314,7 +334,7 @@ export default {
       try {
         await api.adminUpdate('systems', base.value.system.id, data);
         await loadSys(base.value.system.id);
-        if ('brand_id' in data || 'active' in data) await loadTree();
+        if (['brand_id', 'active', 'name', 'kind'].some((k) => k in data)) await loadTree();
         flash('Сохранено');
       } catch (e) { fail(e); }
     }
@@ -370,7 +390,7 @@ export default {
       else if (route.query.hw !== undefined) pickHw(+route.query.hw);
       else if (route.query.brand) { const b = brands.value.find((x) => x.id === +route.query.brand); if (b) pickBrand(b); }
     });
-    return { exportPrices, imp, pickBaseFile, applyImport, TABS, PARAMS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
-      saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money };
+    return { exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+      PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money };
   },
 };

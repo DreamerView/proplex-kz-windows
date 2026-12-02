@@ -7,13 +7,13 @@ import JointIcon from '../components/JointIcon.js';
 import { lookups, loadLookups, opt, SASH_KINDS } from '../lookups.js';
 
 const TABS = {
-  geometry: { title: 'Геометрия и вычеты', icon: '📐' },
-  joints: { title: 'Стыковки профилей', icon: '🔗' },
-  glass: { title: 'Стеклопакеты и зазоры', icon: '▦' },
-  opening: { title: 'Проём и монтажные зазоры', icon: '⬚' },
-  limits: { title: 'Ограничения створок', icon: '⛶' },
-  beads: { title: 'Подбор штапика', icon: '▭' },
-  glazing: { title: 'Прилегания заполнений', icon: '🧩' },
+  geometry: { title: 'Геометрия', icon: '📐' },
+  joints: { title: 'Стыковки', icon: '🔗' },
+  glass: { title: 'Стеклопакеты', icon: '▦' },
+  opening: { title: 'Проём', icon: '⬚' },
+  limits: { title: 'Размеры створок', icon: '⛶' },
+  beads: { title: 'Штапик', icon: '▭' },
+  glazing: { title: 'Прилегания', icon: '🧩' },
   kit: { title: 'Комплектация и крепёж', icon: '🔩' },
   labor: { title: 'Работы и монтаж', icon: '🛠' },
   stages: { title: 'Этапы производства', icon: '⚒' },
@@ -21,13 +21,27 @@ const TABS = {
   defaults: { title: 'По умолчанию', icon: '★' },
 };
 
+const TAB_GROUPS = [
+  { t: 'Размеры', k: ['geometry', 'joints', 'glass', 'opening', 'limits', 'beads', 'glazing'] },
+  { t: 'Комплектация и цена', k: ['kit', 'labor', 'calc'] },
+  { t: 'Производство и начало расчёта', k: ['stages', 'defaults'] },
+];
+
 export default {
   name: 'RulesView',
   components: { EditableTable, SettingsForm, KitRulesEditor, JointIcon },
   template: `
-    <div class="tabs tabs--big">
-      <router-link v-for="(t, key) in TABS" :key="key" :to="'/rules/' + key" :class="{ 'is-active': key === tab }">{{ t.icon }} {{ t.title }}</router-link>
+    <!-- 12 вкладок — тремя группами по смыслу: размеры, комплектация и цена, производство -->
+    <div class="rtabs">
+      <div v-for="g in TAB_GROUPS" :key="g.t" class="rtabs__grp">
+        <span class="rtabs__t">{{ g.t }}</span>
+        <div class="tabs tabs--big">
+          <router-link v-for="key in g.k" :key="key" :to="'/rules/' + key" :class="{ 'is-active': key === tab }">{{ TABS[key].icon }} {{ TABS[key].title }}</router-link>
+        </div>
+      </div>
     </div>
+    <p v-if="['geometry', 'glass', 'joints'].includes(tab)" class="muted small rtabs__note">Здесь — все системы рядом, для сравнения. Одна система целиком (профили, армирование, штапики, фурнитура, цвета) —
+      в <router-link to="/bases">«Профильных базах»</router-link>.</p>
 
     <section class="card">
       <template v-if="tab === 'geometry'">
@@ -229,6 +243,6 @@ export default {
       { code: 'sash_mullion', name: 'Импост в створке', text: 'Делит заполнение створки (стекло + панель у двери или балконной двери). Крепится соединителями к створке.' },
     ];
 
-    return { glazingCols, sysLabels, TABS, tab, geometryCols, limitCols, beadCols, jointCols, glassGapCols, stageCols, JOINT_INFO, lookups };
+    return { glazingCols, sysLabels, TABS, TAB_GROUPS, tab, geometryCols, limitCols, beadCols, jointCols, glassGapCols, stageCols, JOINT_INFO, lookups };
   },
 };

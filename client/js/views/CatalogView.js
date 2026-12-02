@@ -221,7 +221,8 @@ export default {
       </template>
       <template v-else>
         <p class="muted small">Дерево: <b>бренд → его системы</b>. Щёлкните по бренду, чтобы раскрыть. Новую систему добавляйте кнопкой «+ добавить» в строке бренда;
-          новый бренд — «+ Добавить строку» и название бренда в колонке «Бренд» (галочка «все колонки»). Высоты рамы, створки и импоста и вычеты — в «Настройках конструктора».</p>
+          новый бренд — «+ Добавить строку» и название бренда в колонке «Бренд» (галочка «все колонки»). Все параметры одной системы (профили, вычеты, заполнение, порог) — в
+          <router-link to="/bases">«Профильных базах»</router-link> → система → «Параметры».</p>
         <editable-table table="systems" :cols="systemCols" group-by="brand" :groups="SYSTEM_BRANDS" collapsible
           :defaults="{ kind: 'window', depth_mm: 70, chambers: 5, glass_min: 24, glass_max: 42, frame_h: 63, sash_h: 57, mullion_h: 82, sash_overlap: 8, glass_bite: 14, sort: 200 }"
           @changed="loadLookups('systems')"/>
@@ -844,10 +845,10 @@ export default {
       { f: 'seal_pulled_pct', label: 'Доплата, %', type: 'num', w: 65, hint: 'На сколько % дороже рама, створка, импост и штапик с протянутым уплотнителем' },
       { f: 'kind', label: 'Тип', type: 'select', options: [{ v: 'window', t: 'Оконная' }, { v: 'door', t: 'Дверная' }], w: 90 },
       { f: 'depth_mm', label: 'Глубина', type: 'int', w: 60 }, { f: 'chambers', label: 'Камер', type: 'int', w: 55 },
-      { f: 'glass_min', label: 'СП от', type: 'int', w: 55 }, { f: 'glass_max', label: 'СП до', type: 'int', w: 55 },
-      { f: 'frame_h', label: 'Рама', type: 'int', w: 55, hint: 'Высота профиля рамы, мм' },
-      { f: 'sash_h', label: 'Створка', type: 'int', w: 60, hint: 'Высота профиля створки, мм (видимая часть = створка − нахлёст)' },
-      { f: 'mullion_h', label: 'Импост', type: 'int', w: 60, hint: 'Высота импоста, мм' },
+      { f: 'glass_min', label: 'СП от', type: 'int', w: 55, more: true }, { f: 'glass_max', label: 'СП до', type: 'int', w: 55, more: true },
+      { f: 'frame_h', label: 'Рама', type: 'int', w: 55, hint: 'Высота профиля рамы, мм', more: true },
+      { f: 'sash_h', label: 'Створка', type: 'int', w: 60, hint: 'Высота профиля створки, мм (видимая часть = створка − нахлёст)', more: true },
+      { f: 'mullion_h', label: 'Импост', type: 'int', w: 60, hint: 'Высота импоста, мм', more: true },
       { f: 'r_value', label: 'R₀', type: 'num', w: 55, hint: 'Приведённое сопротивление теплопередаче профиля, м²·°С/Вт' },
       { f: 'brand', label: 'Бренд', type: 'text', w: 110, more: true },
       { f: 'code', label: 'Код', type: 'text', w: 120, more: true },

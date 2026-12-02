@@ -27,10 +27,14 @@ const NAV = [
   ] },
 ];
 
+function readRail() {
+  try { return localStorage.getItem('ui.rail') || 'auto'; } catch (e) { return 'auto'; }
+}
+
 export default {
   name: 'App',
   template: `
-    <div class="shell" :class="{ 'shell--bare': bare }">
+    <div class="shell" :class="{ 'shell--bare': bare, 'shell--rail': rail }">
       <aside v-if="!bare" class="sidebar" :class="{ 'is-open': menuOpen }">
         <router-link to="/" class="brand" @click="menuOpen = false">
           <span class="brand__mark">P</span>
@@ -39,10 +43,13 @@ export default {
         <nav v-for="g in nav" :key="g.group" class="side-nav">
           <div class="side-nav__title">{{ g.group }}</div>
           <router-link v-for="i in g.items" :key="i.to" :to="i.to" class="side-nav__link"
-                       :class="{ 'is-active': i.match($route.path) }" @click="menuOpen = false">
-            <span class="side-nav__icon">{{ i.icon }}</span>{{ i.label }}
+                       :class="{ 'is-active': i.match($route.path) }" :title="rail ? i.label : null" @click="menuOpen = false">
+            <span class="side-nav__icon">{{ i.icon }}</span><span class="side-nav__txt">{{ i.label }}</span>
           </router-link>
         </nav>
+        <!-- Узкое меню: на ноутбуке и планшете само, на широком экране — по кнопке -->
+        <button type="button" class="side-rail" @click="toggleRail" :title="rail ? 'Развернуть меню' : 'Свернуть меню в иконки — больше места для работы'">
+          <span class="side-nav__icon">{{ rail ? '»' : '«' }}</span><span class="side-nav__txt">{{ rail ? 'Развернуть меню' : 'Свернуть меню' }}</span></button>
         <!-- Кто вошёл -->
         <div v-if="auth.user" class="side-user">
           <div class="side-user__who"><span class="side-user__ava">{{ initials }}</span>
@@ -82,8 +89,18 @@ export default {
       </div>
     </div>
   `,
-  data: () => ({ auth, menuOpen: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false } }),
+  data: () => ({ auth, menuOpen: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth }),
+  mounted() {
+    this.onResize = () => { this.vw = window.innerWidth; };
+    window.addEventListener('resize', this.onResize);
+  },
+  unmounted() { window.removeEventListener('resize', this.onResize); },
   computed: {
+    /** Меню иконками: выбрано вручную или само на экранах 901–1439 px (ноутбук, планшет). */
+    rail() {
+      if (this.bare || this.vw <= 900) return false;
+      return this.railPref === 'rail' || (this.railPref !== 'full' && this.vw < 1440);
+    },
     bare() {
       return this.$route.meta.bare === true;
     },
@@ -101,6 +118,10 @@ export default {
   },
   methods: {
     can,
+    toggleRail() {
+      this.railPref = this.rail ? 'full' : 'rail';
+      try { localStorage.setItem('ui.rail', this.railPref); } catch (e) { /* без памяти браузера — до перезагрузки */ }
+    },
     async logout() {
       await api.logout().catch(() => {});
       await loadMe().catch(() => {});

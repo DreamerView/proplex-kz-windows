@@ -38,6 +38,19 @@ const NAV = [
   ] },
 ];
 
+/** Оформления: ключ (атрибут data-theme на <html>), название и образцы цвета для кнопки. */
+export const THEMES = [
+  { key: '', label: 'Классика', sw: ['#b5521d', '#f5f1eb'] },
+  { key: 'ocean', label: 'Океан', sw: ['#0a6cbd', '#22c3dc'] },
+];
+function readTheme() {
+  try { return localStorage.getItem('ui.theme') || ''; } catch (e) { return ''; }
+}
+export function applyTheme(key) {
+  const el = document.documentElement;
+  if (key) el.setAttribute('data-theme', key); else el.removeAttribute('data-theme');
+}
+
 function readRail() {
   try { return localStorage.getItem('ui.rail') || 'auto'; } catch (e) { return 'auto'; }
 }
@@ -61,6 +74,9 @@ export default {
         <!-- Узкое меню: на ноутбуке и планшете само, на широком экране — по кнопке -->
         <button type="button" class="side-rail" @click="toggleRail" :title="rail ? 'Развернуть меню' : 'Свернуть меню в иконки — больше места для работы'">
           <span class="side-nav__icon">{{ rail ? '»' : '«' }}</span><span class="side-nav__txt">{{ rail ? 'Развернуть меню' : 'Свернуть меню' }}</span></button>
+        <!-- Оформление: классическое тёплое или «Океан» — запоминается в этом браузере -->
+        <button type="button" class="side-theme" @click="nextTheme" :title="'Оформление: ' + themeLabel + '. Нажмите — ' + THEMES[(themeIdx + 1) % THEMES.length].label">
+          <span class="side-nav__icon side-theme__sw"><i v-for="c in THEMES[themeIdx].sw" :key="c" :style="{ background: c }"></i></span><span class="side-nav__txt">Тема: {{ themeLabel }}</span></button>
         <!-- Кто вошёл -->
         <div v-if="auth.user" class="side-user">
           <div class="side-user__who"><span class="side-user__ava">{{ initials }}</span>
@@ -104,8 +120,9 @@ export default {
       </div>
     </div>
   `,
-  data: () => ({ auth, menuOpen: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth }),
+  data: () => ({ auth, menuOpen: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth, theme: readTheme(), THEMES }),
   mounted() {
+    applyTheme(this.theme);
     this.onResize = () => { this.vw = window.innerWidth; };
     window.addEventListener('resize', this.onResize);
   },
@@ -145,12 +162,19 @@ export default {
       for (const g of this.nav) for (const i of g.items) if (i.active) return i;
       return null;
     },
+    themeIdx() { return Math.max(0, THEMES.findIndex((x) => x.key === this.theme)); },
+    themeLabel() { return THEMES[this.themeIdx].label; },
     initials() {
       return String(this.auth.user?.name || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
     },
   },
   methods: {
     can,
+    nextTheme() {
+      this.theme = THEMES[(this.themeIdx + 1) % THEMES.length].key;
+      applyTheme(this.theme);
+      try { localStorage.setItem('ui.theme', this.theme); } catch (e) { /* без памяти браузера — до перезагрузки */ }
+    },
     toggleRail() {
       this.railPref = this.rail ? 'full' : 'rail';
       try { localStorage.setItem('ui.rail', this.railPref); } catch (e) { /* без памяти браузера — до перезагрузки */ }

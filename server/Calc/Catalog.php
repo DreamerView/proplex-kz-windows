@@ -330,7 +330,7 @@ final class Catalog
             'mosq_meshes' => $pick($this->rows('mosq_meshes', 'active = 1', 'sort, id'), ['id', 'name', 'price_m2', 'is_default']),
             // Откосы: виды панелей (сэндвич, ПВХ…) — выбор в конструкторе
             'slopes' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'slope' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name', 'price']),
-            'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'fit_brand', 'fit_depth']),
+            'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in', 'fit_brand', 'fit_depth']),
             'reinf' => $this->reinfOptions(),
             // Профильные базы: что разрешено каждой системе (фурнитура, открывания, снятые заполнения и цвета)
             'access' => \App\Controllers\ProfileBaseController::accessMap(),

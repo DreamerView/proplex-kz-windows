@@ -177,11 +177,30 @@ export function rescale(node, kx, ky) {
 
 export const gapSum = (node) => (node.gaps || []).slice(0, node.children.length - 1).reduce((a, b) => a + (+b || 0), 0);
 
-/** Ширина зазора под соединитель: сам соединитель + адаптеры с двух сторон. */
+/** Угол между блоками внутри помещения: заданный (90…180) или по виду соединителя. Как Engine::connAngle. */
+export function connAngle(a, angle) {
+  if (+angle >= 90 && +angle <= 180) return +angle;
+  return a?.conn_kind === 'corner' ? 90 : a?.conn_kind === 'bay' ? 135 : 180;
+}
+
+/**
+ * Ширина зазора под соединитель (как Engine::connGap): эркерная труба/угол «на оси» — по углу и контуру замера
+ * (наружный 2·(a + q·ctg(Z/2)), внутренний 2·(a − p·ctg(Z/2)), по осям 2·a); иначе ширина − 2 × заход
+ * или «добавка к габариту», плюс адаптеры с двух сторон.
+ */
 export function connectorGap(catalog, conn) {
   const a = catalog.addons.find((x) => x.id === conn.article_id);
   const ad = conn.adapter_id ? catalog.addons.find((x) => x.id === conn.adapter_id) : null;
-  return (+a?.addon_size || 0) + (ad ? 2 * (+ad.addon_size || 0) : 0);
+  const ax = +a?.conn_axis || 0;
+  if (ax > 0) {
+    const z = connAngle(a, conn.angle);
+    const ct = z >= 180 ? 0 : 1 / Math.tan((z / 2) * Math.PI / 180);
+    const q = +a.conn_axis_out || ax, p = +a.conn_axis_in || ax;
+    const g = conn.measure === 'in' ? 2 * (ax - p * ct) : conn.measure === 'axis' ? 2 * ax : 2 * (ax + q * ct);
+    return Math.round(Math.max(0, g) * 10) / 10;
+  }
+  const own = +a?.conn_width > 0 ? Math.max(0, +a.conn_width - 2 * (+a.conn_engage || 0)) : (+a?.addon_size || 0);
+  return own + (ad ? 2 * (+ad.addon_size || 0) : 0);
 }
 
 /** Разделить изделие на n блоков. Первый блок — текущая конструкция, остальные — глухие. */
@@ -211,6 +230,28 @@ export function joinUnits(catalog, c, dir, n, conn) {
 /** Обновить зазоры составного узла после смены соединителя. */
 export function refreshGaps(catalog, node) {
   node.gaps = node.connectors.map((cn) => connectorGap(catalog, cn));
+}
+
+/**
+ * Сверить зазоры всех составных узлов со справочником (старые расчёты, новые размеры соединителя по каталогу):
+ * пролёт узла сохраняется, разницу забирает последний блок. Возвращает true, если что-то поменялось.
+ */
+export function syncGaps(catalog, node) {
+  if (!node || !catalog?.addons) return false;
+  let changed = false;
+  if (node.join && Array.isArray(node.connectors) && Array.isArray(node.sizes)) {
+    const n = node.children.length;
+    const fresh = node.connectors.slice(0, n - 1).map((cn) => connectorGap(catalog, cn || {}));
+    const old = (node.gaps || []).slice(0, n - 1);
+    if (fresh.length === n - 1 && fresh.some((g, i) => Math.abs(g - (+old[i] || 0)) > 0.05)) {
+      const span = node.sizes.slice(0, n).reduce((a, b) => a + (+b || 0), 0) + old.reduce((a, b) => a + (+b || 0), 0);
+      const s = node.sizes.slice(0, n).map(Number);
+      s[n - 1] = Math.round(span - fresh.reduce((a, b) => a + b, 0) - s.slice(0, -1).reduce((a, b) => a + b, 0));
+      if (s[n - 1] >= 300) { node.gaps = fresh; node.sizes = s; changed = true; }
+    }
+  }
+  for (const ch of node.children || []) changed = syncGaps(catalog, ch) || changed;
+  return changed;
 }
 
 const clone = (o) => JSON.parse(JSON.stringify(o));

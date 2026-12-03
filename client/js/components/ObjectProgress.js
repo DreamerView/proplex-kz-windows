@@ -31,6 +31,7 @@ export default {
         </div>
       </div>
       <!-- По изделиям -->
+      <div class="obj-scroll">
       <table class="table table--dense obj-table">
         <colgroup><col><col style="width: 48px"><col v-for="k in ALL" :key="k" style="width: 82px"></colgroup>
         <thead><tr><th>Изделие</th><th class="r">Кол.</th><th v-for="k in ALL" :key="k" class="c">{{ short[k] }}</th></tr></thead>
@@ -44,6 +45,7 @@ export default {
           </tr>
         </tbody>
       </table>
+      </div>
       <!-- Отметка -->
       <form v-if="f.open" class="obj-add" @submit.prevent="save">
         <b>{{ stages[f.stage] }}: {{ f.name }}</b>

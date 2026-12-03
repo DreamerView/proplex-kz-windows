@@ -23,7 +23,7 @@ final class AdminController
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
-            'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'currency' => 's', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'pack_qty' => 'fn',
+            'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'currency' => 's', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'conn_width' => 'fn', 'conn_engage' => 'fn', 'conn_axis' => 'fn', 'conn_axis_out' => 'fn', 'conn_axis_in' => 'fn', 'pack_qty' => 'fn',
             'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b',
             'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'fit_brand' => 'so', 'count_mode' => 's', 'ext_code' => 'so', 'fit_depth' => 'in', 'reinf_cat_id' => 'in',
         ],

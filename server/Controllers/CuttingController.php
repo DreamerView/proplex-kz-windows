@@ -17,9 +17,9 @@ use App\Request;
  */
 final class CuttingController
 {
-    private const ROLE_ORDER = ['frame' => 1, 'sash' => 2, 'mullion' => 3, 'threshold' => 4, 'bead' => 5, 'addon' => 6,
+    private const ROLE_ORDER = ['frame' => 1, 'sash' => 2, 'mullion' => 3, 'threshold' => 4, 'threshold_pvc' => 4, 'bead' => 5, 'addon' => 6,
         'reinf_frame' => 7, 'reinf_sash' => 8, 'reinf_mullion' => 9, 'mosq_profile' => 20];
-    private const ROLE_GROUP = ['frame' => 'Профиль', 'sash' => 'Профиль', 'mullion' => 'Профиль', 'threshold' => 'Профиль',
+    private const ROLE_GROUP = ['frame' => 'Профиль', 'sash' => 'Профиль', 'mullion' => 'Профиль', 'threshold' => 'Профиль', 'threshold_pvc' => 'Профиль',
         'bead' => 'Штапик', 'addon' => 'Доборы', 'reinf_frame' => 'Армирование', 'reinf_sash' => 'Армирование', 'reinf_mullion' => 'Армирование',
         'mosq_profile' => 'Москитная система'];
 

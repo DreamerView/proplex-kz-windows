@@ -136,6 +136,11 @@ export default {
         <linearGradient :id="uid + 'glass'" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stop-color="#dcedf9"/><stop offset=".55" stop-color="#b6d6ef"/><stop offset="1" stop-color="#8fbde3"/>
         </linearGradient>
+        <linearGradient :id="uid + 'hcylv'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".12"/><stop offset=".3" stop-color="#fff" stop-opacity=".75"/><stop offset=".55" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+        <linearGradient :id="uid + 'hcylh'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".12"/><stop offset=".3" stop-color="#fff" stop-opacity=".75"/><stop offset=".55" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+        <!-- Отражение неба в стекле: светлее вверху, «горизонт» и чуть темнее внизу; мягкое облако -->
+        <linearGradient :id="uid + 'gref'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".34"/><stop offset=".3" stop-color="#fff" stop-opacity=".08"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset=".64" stop-color="#0b2a44" stop-opacity=".045"/><stop offset="1" stop-color="#0b2a44" stop-opacity=".11"/></linearGradient>
+        <radialGradient :id="uid + 'gcloud'" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".6" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
         <linearGradient :id="uid + 'gsh-t'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1a2a" stop-opacity=".28"/><stop offset=".35" stop-color="#0b1a2a" stop-opacity=".08"/><stop offset="1" stop-color="#0b1a2a" stop-opacity="0"/></linearGradient>
         <linearGradient :id="uid + 'gsh-l'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0b1a2a" stop-opacity=".2"/><stop offset=".35" stop-color="#0b1a2a" stop-opacity=".05"/><stop offset="1" stop-color="#0b1a2a" stop-opacity="0"/></linearGradient>
         <linearGradient :id="uid + 'bt'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".6" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#000" stop-opacity=".06"/></linearGradient>
@@ -203,15 +208,27 @@ export default {
         <marker :id="uid + 'arr'" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
           <path d="M0,2 L10,5 L0,8 z" class="dim-arrow"/>
         </marker>
+        <!-- Откосы: у рамы тень, к стене светлее; верхний — светлее боковых -->
+        <linearGradient :id="uid + 'slopel'" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".16"/><stop offset="1" stop-color="#000" stop-opacity=".03"/></linearGradient>
+        <linearGradient :id="uid + 'sloper'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".2"/><stop offset="1" stop-color="#000" stop-opacity=".06"/></linearGradient>
+        <linearGradient :id="uid + 'slopet'" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".1"/><stop offset="1" stop-color="#fff" stop-opacity=".18"/></linearGradient>
         <filter :id="uid + 'shadow'" x="-5%" y="-5%" width="110%" height="115%">
           <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#1c2a38" flood-opacity=".18"/>
         </filter>
       </defs>
 
+      <!-- Откосы (вид изнутри): панели слева/справа/сверху в перспективе, у рамы — стартовый профиль, по краю — F-профиль -->
+      <g v-if="slopes" class="slopes">
+        <polygon v-for="p in slopes.panels" :key="p.k" :points="p.pts" :fill="acc.slope || '#f6f6f3'" class="slope-panel"/>
+        <polygon v-for="p in slopes.panels" :key="'s' + p.k" :points="p.pts" :fill="'url(#' + uid + 'slope' + p.k + ')'" class="slope-shade"/>
+        <line v-for="(l, i) in slopes.miters" :key="'m' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="slope-miter"/>
+        <polygon v-for="p in slopes.trims" :key="'f' + p.k" :points="p.pts" :fill="acc.slope || '#f6f6f3'" class="slope-trim"/>
+        <path :d="slopes.start" class="slope-start"/>
+      </g>
       <!-- Подоконник (изнутри) / отлив (снаружи) -->
       <g v-if="!compact && !bare && g.sill && !outside">
-        <rect :x="-50" :y="g.height + ext.b" :width="g.width + 100" height="34" rx="3" :fill="acc.sill || '#f7f7f5'" class="sill"/>
-        <rect :x="-50" :y="g.height + ext.b + 26" :width="g.width + 100" height="8" rx="2" fill="#000" fill-opacity=".1"/>
+        <rect :x="-50 - (slopes?.l || 0)" :y="g.height + ext.b" :width="g.width + 100 + (slopes?.l || 0) + (slopes?.r || 0)" height="34" rx="3" :fill="acc.sill || '#f7f7f5'" class="sill"/>
+        <rect :x="-50 - (slopes?.l || 0)" :y="g.height + ext.b + 26" :width="g.width + 100 + (slopes?.l || 0) + (slopes?.r || 0)" height="8" rx="2" fill="#000" fill-opacity=".1"/>
       </g>
       <g v-if="!compact && !bare && g.drip && outside">
         <polygon :points="dripPoints" :fill="acc.drip || '#f2f3f4'" class="drip"/>
@@ -258,7 +275,7 @@ export default {
             <path :d="fr.innerPath" class="prof-outline"/>
           </g>
         </template>
-        <rect v-for="(t, ti) in layer === 'sash' ? [] : thresholds" :key="'th' + ti" :x="t.x" :y="t.y" :width="t.w" :height="t.h" class="threshold"/>
+        <rect v-for="(t, ti) in layer === 'sash' ? [] : thresholds" :key="'th' + ti" :x="t.x" :y="t.y" :width="t.w" :height="t.h" class="threshold" :class="{ 'threshold--pvc': t.kind === 'pvc' }" :style="t.kind === 'pvc' ? { fill: color } : null"/>
 
         <!-- Соединители блоков: планка, труба, эркер, угол (+ адаптеры) -->
         <g v-for="(j, ji) in layer === 'sash' ? [] : g.connectors || []" :key="'j' + ji" class="connector" :class="['connector--' + j.kind, { 'is-selected': selected === jkey(j) }]"
@@ -361,6 +378,10 @@ export default {
               <rect v-else :x="p.rect.x - SEAL / 2" :y="p.rect.y - SEAL / 2" :width="p.rect.w + SEAL" :height="p.rect.h + SEAL" fill="none" :stroke="outside ? '#1d2126' : (acc.seal || '#24272b')" :stroke-width="SEAL"/>
               <rect v-if="!noGlass || p.glass.kind === 'panel'" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" :fill="glassFill(p.glass)" class="glass"/>
               <template v-if="!noGlass && p.glass.kind !== 'panel' && !compact">
+                <template v-if="glassLook(p.glass) !== 'frost' && glassLook(p.glass) !== 'pattern'">
+                  <rect :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" :fill="'url(#' + uid + 'gref)'" class="glass-ref"/>
+                  <ellipse :cx="p.rect.x + p.rect.w * 0.3" :cy="p.rect.y + Math.min(p.rect.h * 0.16, 260)" :rx="Math.min(p.rect.w * 0.34, 420)" :ry="Math.min(p.rect.h * 0.07, 90)" :fill="'url(#' + uid + 'gcloud)'" class="glass-ref"/>
+                </template>
                 <rect :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="Math.min(60, p.rect.h / 4)" :fill="'url(#' + uid + 'gsh-t)'"/>
                 <rect :x="p.rect.x" :y="p.rect.y" :width="Math.min(60, p.rect.w / 4)" :height="p.rect.h" :fill="'url(#' + uid + 'gsh-l)'"/>
               </template>
@@ -447,7 +468,12 @@ export default {
         <!-- Фурнитура: петли (изнутри), ручки, точки прижима -->
         <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'hw' + c.path" :transform="sashTf(c)">
           <template v-if="c.sash && c.sash.hinges && !outside && !(c.hw_codes || []).includes('hidden_hinge')">
-            <rect v-for="(h, i) in c.sash.hinges" :key="'h' + i" v-bind="hingeRect(c, h)" rx="6" :fill="acc.hinge_cover || '#f4f5f7'" class="hinge"/>
+            <g v-for="(h, i) in c.sash.hinges" :key="'h' + i">
+              <rect v-bind="hingeRect(c, h)" rx="6" :fill="acc.hinge_cover || '#f4f5f7'" class="hinge"/>
+              <!-- Накладка петли — цилиндр: блик и тень, стык рамной и створочной части -->
+              <rect v-if="!compact" v-bind="hingeRect(c, h)" rx="6" :fill="'url(#' + uid + (h.o === 'h' ? 'hcylh' : 'hcylv') + ')'" class="hinge-sh"/>
+              <line v-if="!compact" v-bind="hingeSplit(c, h)" class="hinge-split"/>
+            </g>
           </template>
           <g v-if="c.sash && !c.passive && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
           <template v-if="c.sash && c.sash.locks && showLocks && !outside && !compact && !bare && !openK(c)">
@@ -514,7 +540,17 @@ export default {
             <title>Москитная сетка</title>
           </g>
         </g>
-        <text :x="g.width / 2" :y="-14" class="view-label">{{ outside ? 'ВИД СНАРУЖИ' : 'ВИД ИЗНУТРИ' }}</text>
+        <!-- Задание цеху: подкладки под стеклопакет и отверстия (водоотвод, термокомпенсация, давление, импост) -->
+        <g v-if="g.packers?.length || g.holes?.length" class="drill">
+          <rect v-for="(p, k) in g.packers || []" :key="'pk' + k" v-bind="packerRect(p)" :class="'drill-pk drill-pk--' + p.kind">
+            <title>{{ p.el }}: подкладка {{ p.kind === 'bear' ? 'несущая' : p.kind === 'dist' ? 'дистанционная' : 'дополнительная' }}</title></rect>
+          <template v-for="(h, k) in g.holes || []" :key="'dh' + k">
+            <circle v-if="h.kind === 'd6'" :cx="mx(h.x)" :cy="h.y" r="6" class="drill-h drill-h--d6"><title>{{ h.el }}: Ø6 — {{ h.where }}</title></circle>
+            <rect v-else :x="mx(h.x) - holeSize(h)[0] / 2" :y="h.y - holeSize(h)[1] / 2" :width="holeSize(h)[0]" :height="holeSize(h)[1]" :rx="Math.min(holeSize(h)[0], holeSize(h)[1]) / 2"
+                  :class="'drill-h drill-h--' + h.kind"><title>{{ h.el }}: {{ h.kind === 's650' ? '6×50' : '5×25' }} {{ h.kind === 'n1' ? '№1 в фальце' : '' }} — {{ h.where }}</title></rect>
+          </template>
+        </g>
+        <text :x="g.width / 2" :y="-14 - ext.t - (slopes?.t || 0)" class="view-label">{{ outside ? 'ВИД СНАРУЖИ' : 'ВИД ИЗНУТРИ' }}</text>
       </template>
 
       <!-- Размеры -->
@@ -608,6 +644,38 @@ export default {
       return e;
     });
     const extra = computed(() => (!props.compact && (g.value.sill || g.value.drip) ? 60 : 0));
+    /**
+     * Откосы на виде изнутри: глубина в чертеже — около половины настоящей (перспектива), 60…200 мм.
+     * Панели — трапеции от наружного контура изделия (с доборами) к краю стены; верхние углы — на ус.
+     */
+    const slopes = computed(() => {
+      const d = +g.value.slope_depth || 0;
+      if (props.compact || props.bare || outside.value || !d || g.value.shape) return null;
+      const sides = Array.isArray(g.value.slope_sides) ? g.value.slope_sides : ['left', 'right', 'top'];
+      if (!sides.length) return null;
+      const s = Math.round(Math.min(200, Math.max(60, d * 0.45))), e = ext.value, F = 22;
+      const L = sides.includes('left') ? s : 0, R = sides.includes('right') ? s : 0, T = sides.includes('top') ? s : 0;
+      const x0 = -e.l, x1 = g.value.width + e.r, y0 = -e.t, y1 = g.value.height + e.b;
+      const P = (pts) => pts.map((p) => p.join(',')).join(' ');
+      const panels = [], trims = [], miters = [];
+      if (L) {
+        panels.push({ k: 'l', pts: P([[x0, y0], [x0 - L, y0 - T], [x0 - L, y1], [x0, y1]]) });
+        trims.push({ k: 'l', pts: P([[x0 - L, y0 - T], [x0 - L - F, y0 - T - (T ? F : 0)], [x0 - L - F, y1], [x0 - L, y1]]) });
+      }
+      if (R) {
+        panels.push({ k: 'r', pts: P([[x1, y0], [x1 + R, y0 - T], [x1 + R, y1], [x1, y1]]) });
+        trims.push({ k: 'r', pts: P([[x1 + R, y0 - T], [x1 + R + F, y0 - T - (T ? F : 0)], [x1 + R + F, y1], [x1 + R, y1]]) });
+      }
+      if (T) {
+        panels.push({ k: 't', pts: P([[x0, y0], [x1, y0], [x1 + R, y0 - T], [x0 - L, y0 - T]]) });
+        trims.push({ k: 't', pts: P([[x0 - L, y0 - T], [x1 + R, y0 - T], [x1 + R + (R ? F : 0), y0 - T - F], [x0 - L - (L ? F : 0), y0 - T - F]]) });
+        if (L) miters.push([x0, y0, x0 - L - F, y0 - T - F]);
+        if (R) miters.push([x1, y0, x1 + R + F, y0 - T - F]);
+      }
+      // Стартовый профиль — по контуру изделия там, где есть откос
+      const start = (L ? `M${x0} ${y1}V${y0}` : '') + (T ? `M${x0} ${y0}H${x1}` : '') + (R ? `M${x1} ${y0}V${y1}` : '');
+      return { panels, trims, miters, start, l: L ? L + F : 0, r: R ? R + F : 0, t: T ? T + F : 0 };
+    });
     const viewBox = computed(() => {
       const e = ext.value;
       if (props.crop) {
@@ -617,7 +685,10 @@ export default {
       if (props.bare) return `0 0 ${g.value.width} ${g.value.height}`;
       return props.compact
         ? `${-20 - e.l} ${-20 - e.t} ${g.value.width + 40 + e.l + e.r} ${g.value.height + 40 + e.t + e.b}`
-        : `${-PAD * dimK.value - e.l} ${-60 - e.t} ${g.value.width + PAD * dimK.value + 60 + e.l + e.r} ${g.value.height + 220 * dimK.value + e.t + e.b + extra.value}`;
+        : (() => {
+          const sl = slopes.value || { l: 0, r: 0, t: 0 };
+          return `${-PAD * dimK.value - e.l - sl.l} ${-60 - e.t - sl.t} ${g.value.width + PAD * dimK.value + 60 + e.l + e.r + sl.l + sl.r} ${g.value.height + 220 * dimK.value + e.t + e.b + extra.value + sl.t}`;
+        })();
     });
 
     const frame = computed(() => bandSides({ x: 0, y: 0, w: g.value.width, h: g.value.height }, g.value.frame_h, !!g.value.threshold));
@@ -654,7 +725,17 @@ export default {
       const v = j.dir === 'v', gap = Math.max(v ? j.w : j.h, 4), c = v ? j.x + j.w / 2 : j.y + j.h / 2;
       return [c - gap / 2, c + gap / 2].map((p) => (v ? { x1: p, x2: p, y1: j.y, y2: j.y + j.h } : { x1: j.x, x2: j.x + j.w, y1: p, y2: p }));
     };
-    const connLabelPos = (j) => (j.dir === 'v' ? { x: j.x + j.w / 2, y: j.y - 18 } : { x: j.x - 30, y: j.y + j.h / 2 });
+    /** Отверстие на эскизе: настоящий размер, но не тоньше 9 мм — чтобы было видно на целом окне. */
+    const holeSize = (h) => (h.kind === 's650' ? [9, 50] : [28, 9]);
+    /** Подкладка — полоска по кромке стеклопакета внутрь (у вида снаружи — зеркально). */
+    function packerRect(p) {
+      const t = 10, L = p.len || 90, o = outside.value;
+      if (p.side === 'b') return { x: mx(p.pos) - L / 2, y: p.y - t, width: L, height: t };
+      if (p.side === 't') return { x: mx(p.pos) - L / 2, y: p.y, width: L, height: t };
+      const X = mx(p.x), inward = (p.side === 'l') !== o;
+      return { x: inward ? X : X - t, y: p.pos - L / 2, width: t, height: L };
+    }
+    const connLabelPos = (j) => (j.dir === 'v' ? { x: j.x + j.w / 2, y: j.y + 56 } : { x: j.x - 30, y: j.y + j.h / 2 });
 
     /** Видимая часть створки: изнутри — целиком (с нахлёстом на раму), снаружи — без нахлёста, профиль уже. */
     const ov = () => (outside.value ? +(g.value.overlap ?? 8) : 0);
@@ -1072,6 +1153,13 @@ export default {
       return { x: (left ? s.x : s.x + s.w) - 11, y: h.y - 45, width: 22, height: 90 };
     }
 
+    /** Стык рамной и створочной частей петли — поперёк накладки. */
+    function hingeSplit(c, h) {
+      const r = hingeRect(c, h);
+      return h.o === 'h'
+        ? { x1: r.x + r.width * 0.42, y1: r.y + 2, x2: r.x + r.width * 0.42, y2: r.y + r.height - 2 }
+        : { x1: r.x + 2, y1: r.y + r.height * 0.42, x2: r.x + r.width - 2, y2: r.y + r.height * 0.42 };
+    }
     /** Ручка: старые снимки без данных фурнитуры — по типу створки. */
     /**
      * Ручка — по центру видимого профиля створки: между кромкой створки и штапиком стекла
@@ -1139,8 +1227,9 @@ export default {
       const H = g.value.height;
       const axes = [...g.value.mullions.filter((m) => m.dir === 'h').map((m) => m.y1), ...edges('y', 'h')];
       const k = dimK.value;
-      const out = [{ a: 0, b: H, x: -120 * k - ext.value.l, total: true }];
-      if (axes.length) out.push(...chain(axes, H).map((d) => ({ ...d, x: -60 * k - ext.value.l })));
+      const sl = slopes.value?.l || 0;
+      const out = [{ a: 0, b: H, x: -120 * k - ext.value.l - sl, total: true }];
+      if (axes.length) out.push(...chain(axes, H).map((d) => ({ ...d, x: -60 * k - ext.value.l - sl })));
       return out;
     });
 
@@ -1165,8 +1254,8 @@ export default {
       if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
-    return { woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
-      hingeRect, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
+    return { woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+      hingeRect, hingeSplit, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };
   },

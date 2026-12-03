@@ -130,7 +130,7 @@ final class Engine
         // Протянутый уплотнитель: по изделию (extras.seal_pulled) или по умолчанию системы
         $this->sealPulled = array_key_exists('seal_pulled', (array)($c['extras'] ?? [])) ? !empty($c['extras']['seal_pulled']) : !empty($this->sys['seal_pulled']);
         $this->acc = [];
-        foreach (['handle', 'seal', 'hinge_cover', 'sill', 'drip', 'mosquito'] as $el) {
+        foreach (['handle', 'seal', 'hinge_cover', 'sill', 'drip', 'mosquito', 'slope'] as $el) {
             $this->acc[$el] = $this->catalog->accColor($el, (int)($c['acc'][$el] ?? 0));
         }
         $defaultGlass = (int)($c['glass_id'] ?? 0);
@@ -138,9 +138,15 @@ final class Engine
             throw new HttpException('Не выбрано заполнение (стеклопакет)', 422);
         }
         $extras = $c['extras'] ?? [];
-        $this->wantThreshold = ($extras['threshold'] ?? '') === 'alu';
+        // Низ двери: alu — алюминиевый порог, pvc — порог ПВХ, пусто — рамный профиль (как у окна)
+        $this->thresholdKind = in_array($extras['threshold'] ?? '', ['alu', 'pvc'], true) ? $extras['threshold'] : '';
+        $this->wantThreshold = $this->thresholdKind !== '';
         $this->threshold = $this->wantThreshold;
-        if ($this->threshold && empty($this->roles['threshold']) && empty($c['root']['join'])) {
+        if ($this->thresholdKind === 'pvc' && !$this->thresholdArticle() && empty($c['root']['join'])) {
+            $this->warn('Порога ПВХ нет в справочнике (роль threshold_pvc) — взят алюминиевый');
+            $this->thresholdKind = 'alu';
+        }
+        if ($this->threshold && !$this->thresholdArticle() && empty($c['root']['join'])) {
             $this->warn("У системы {$this->sys['name']} нет порога в справочнике — низ рамы посчитан рамным профилем");
             $this->threshold = false;
         }
@@ -169,6 +175,7 @@ final class Engine
             [$this->ctx, $this->ctxCell] = [$k1, $k2];
         }
 
+        if (!empty($extras['holes']) && $shape === 'rect') $this->drillPlan();
         $this->extras($extras, $W, $H);
         $this->addonBars($W, $H);
         $this->lamination();
@@ -290,6 +297,34 @@ final class Engine
     public const CONN_KINDS = ['strip' => 'соединительный профиль', 'h' => 'H-профиль', 'plate' => 'накладная планка', 'pipe' => 'соединительная труба', 'bay' => 'эркер', 'corner' => 'соединительный угол', 'adapter' => 'адаптер'];
 
     /**
+     * Зазор между рамами у соединителя: ширина соединителя − 2 × заход рамы (если ширина задана), иначе «добавка к габариту».
+     * Пример: скрытый соединитель 26 мм, рамы заходят по 11 мм — между рамами 4 мм, каждая рама на 11 мм «длиннее» видимой части.
+     */
+    public static function connGap(array $art, int $angle = 0, string $measure = 'out'): float
+    {
+        // Эркерная труба / угол «на оси» (каталог PROPLEX): зазор по развёртке зависит от угла Z внутри помещения
+        // и от того, по какому контуру снят размер. a — ось→торец рамы, q — ось→улица, p — ось→комната.
+        $a = (float)($art['conn_axis'] ?? 0);
+        if ($a > 0) {
+            $z = self::connAngle($art, $angle);
+            $ct = $z >= 180 ? 0.0 : 1 / tan(deg2rad($z / 2));
+            $q = (float)($art['conn_axis_out'] ?? 0) ?: $a;
+            $p = (float)($art['conn_axis_in'] ?? 0) ?: $a;
+            $g = match ($measure) { 'in' => 2 * ($a - $p * $ct), 'axis' => 2 * $a, default => 2 * ($a + $q * $ct) };
+            return round(max(0.0, $g), 1);
+        }
+        $w = (float)($art['conn_width'] ?? 0);
+        return $w > 0 ? max(0.0, $w - 2 * (float)($art['conn_engage'] ?? 0)) : (float)($art['addon_size'] ?? 0);
+    }
+
+    /** Угол между блоками внутри помещения, °: заданный (90…180) или по виду — угол 90°, эркер 135°, прочие 180°. */
+    public static function connAngle(array $art, int $angle): int
+    {
+        if ($angle >= 90 && $angle <= 180) return $angle;
+        return match ($art['conn_kind'] ?? '') { 'corner' => 90, 'bay' => 135, default => 180 };
+    }
+
+    /**
      * Узел join — изделие из нескольких блоков (у каждого своя рама), между блоками — соединители:
      * { split: 'v'|'h', join: true, sizes: [ширины блоков], connectors: [{ article_id, adapter_id?, angle? }], children: [блоки] }.
      * Ширина зазора = «добавка к габариту» соединителя. Обычный узел — один блок: рама + заполнение.
@@ -307,7 +342,7 @@ final class Engine
             }
             // Порог — только у блока, который стоит на низу изделия, и если у его системы есть порог
             $keep = $this->threshold;
-            $this->threshold = $this->wantThreshold && abs($y + $h - $this->productH) < 1 && !empty($this->roles['threshold']);
+            $this->threshold = $this->wantThreshold && abs($y + $h - $this->productH) < 1 && $this->thresholdArticle() !== null;
             $this->count['frame_m'] += 2 * ($w + $h) / 1000;
             $this->frame((int)round($w), (int)round($h), $x, $y);
             $fi = count($this->geo['frames']) - 1;
@@ -339,10 +374,19 @@ final class Engine
                 $this->warn('Соединитель между блоками не выбран — взят соединительный профиль по умолчанию');
             }
             $adapter = !empty($cn['adapter_id']) ? $this->catalog->article((int)$cn['adapter_id']) : null;
-            $gap = (float)($art['addon_size'] ?? 0) + ($adapter ? 2 * (float)$adapter['addon_size'] : 0);
+            $measure = in_array($cn['measure'] ?? '', ['in', 'axis'], true) ? $cn['measure'] : 'out';
+            $axial = (float)($art['conn_axis'] ?? 0) > 0;
+            $angle = $axial || in_array($art['conn_kind'] ?? '', ['bay', 'corner'], true) ? self::connAngle($art, (int)($cn['angle'] ?? 0)) : 0;
+            $gap = self::connGap($art, $angle, $measure) + ($adapter && !$axial ? 2 * (float)$adapter['addon_size'] : 0);
+            // Труба эркера по каталогу ставится только с фирменным переходником — без него рама не держится на трубе
+            if ($axial && ($art['conn_kind'] ?? '') === 'bay' && !$adapter) {
+                $this->warn('Эркер «' . ($art['name'] ?? '') . '»: труба ставится с переходниками с двух сторон — выберите «Адаптеры» у соединителя');
+            }
             // Видимая ширина лица изнутри/снаружи: ручная правка в конструкторе или из справочника
             $face = fn($k) => isset($cn[$k]) && $cn[$k] !== '' && $cn[$k] !== null ? max(0, (float)$cn[$k]) : (float)($art['conn_' . $k] ?? $gap);
-            $conns[] = ['art' => $art, 'adapter' => $adapter, 'gap' => $gap, 'angle' => (int)($cn['angle'] ?? 0), 'face_in' => $face('face_in'), 'face_out' => $face('face_out')];
+            $conns[] = ['art' => $art, 'adapter' => $adapter, 'gap' => $gap, 'angle' => $angle, 'face_in' => $face('face_in'), 'face_out' => $face('face_out'),
+                'width' => (float)($art['conn_width'] ?? 0), 'engage' => (float)($art['conn_engage'] ?? 0), 'measure' => $axial ? $measure : '',
+                'axis' => $axial ? [(float)$art['conn_axis'], (float)($art['conn_axis_out'] ?? 0) ?: (float)$art['conn_axis'], (float)($art['conn_axis_in'] ?? 0) ?: (float)$art['conn_axis']] : null];
             $gapSum += $gap;
         }
         $sizes = $this->normalizeSizes($node['sizes'] ?? [], $n, ($vertical ? $w : $h) - $gapSum, $path, 300);
@@ -396,8 +440,10 @@ final class Engine
                     ? ['x' => $x + $pos, 'y' => $y + $from, 'w' => $cn['gap'], 'h' => $len, 'dir' => 'v']
                     : ['x' => $x + $from, 'y' => $y + $pos, 'w' => $len, 'h' => $cn['gap'], 'dir' => 'h'];
                 $this->geo['connectors'][] = $g + ['kind' => $kind, 'name' => $cn['art']['name'] ?? '', 'sku' => $cn['art']['sku'] ?? '',
-                    'adapter' => (bool)$cn['adapter'], 'angle' => $cn['angle'], 'face_in' => $cn['face_in'], 'face_out' => $cn['face_out'], 'path' => $path, 'i' => $i];
-                $this->connDesc[] = mb_strtolower($cn['art']['name'] ?? 'соединитель') . ($cn['adapter'] ? ' + 2 адаптера' : '') . ($cn['angle'] ? ", {$cn['angle']}°" : '');
+                    'adapter' => (bool)$cn['adapter'], 'angle' => $cn['angle'], 'face_in' => $cn['face_in'], 'face_out' => $cn['face_out'], 'path' => $path, 'i' => $i,
+                    'width' => $cn['width'], 'engage' => $cn['engage'], 'measure' => $cn['measure'], 'axis' => $cn['axis'], 'size' => (float)($cn['art']['addon_size'] ?? 0)];
+                $this->connDesc[] = mb_strtolower($cn['art']['name'] ?? 'соединитель') . ($cn['adapter'] ? ' + 2 адаптера' : '') . ($cn['angle'] && $cn['angle'] < 180 ? ", {$cn['angle']}°" : '')
+                    . ($cn['measure'] === 'in' ? ' (размер по внутреннему контуру)' : ($cn['measure'] === 'axis' ? ' (размер по осям)' : ''));
                 $pos += $cn['gap'];
             }
         }
@@ -877,6 +923,15 @@ final class Engine
     /** Блоки со своей системой профиля и желание порога (extras.threshold). */
     private array $unitSystems = [];
     private bool $wantThreshold = false;
+    /** Вид порога: alu | pvc. */
+    private string $thresholdKind = '';
+
+    /** Артикул порога текущей системы: ПВХ — своей системы или общий (threshold_pvc), алюминиевый — системы. */
+    private function thresholdArticle(): ?array
+    {
+        if ($this->thresholdKind === 'pvc') return $this->roles['threshold_pvc'][0] ?? $this->catalog->generalArticle('threshold_pvc');
+        return $this->roles['threshold'][0] ?? null;
+    }
 
     /** Описания соединителей для спецификации изделия. */
     private array $connDesc = [];
@@ -911,10 +966,11 @@ final class Engine
             $this->reinf('reinf_frame', $H);
         }
         $len = $W - 2 * (float)$s['frame_h'] + 2 * (float)$s['threshold_add'];
-        $this->profile('threshold', $len, 'Порог', false, 90, 'threshold');
+        $pvc = $this->thresholdKind === 'pvc';
+        $this->profileArticle($this->thresholdArticle(), $len, $pvc ? 'Порог ПВХ' : 'Порог', false, 90, 'threshold');
         $this->count['joint_corner_frame'] += 2;
         $this->count['joint_threshold'] += 2;
-        $this->geo['threshold'] = ['x' => $ox + (float)$s['frame_h'], 'y' => $oy + $H - (float)$s['threshold_h'], 'w' => $len, 'h' => (float)$s['threshold_h']];
+        $this->geo['threshold'] = ['x' => $ox + (float)$s['frame_h'], 'y' => $oy + $H - (float)$s['threshold_h'], 'w' => $len, 'h' => (float)$s['threshold_h'], 'kind' => $pvc ? 'pvc' : 'alu'];
         $this->geo['thresholds'][] = $this->geo['threshold'];
     }
 
@@ -1142,7 +1198,7 @@ final class Engine
             $this->warn('Дверная створка должна стоять внизу изделия');
         }
 
-        $cell = ['path' => $path, 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'light' => $light, 'type' => $type, 'sash' => null, 'parts' => [],
+        $cell = ['path' => $path, 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'light' => $light, 'type' => $type, 'sash' => null, 'parts' => [], 'b' => $b,
             'sash_h' => (float)$this->sys['sash_h'], 'mullion_h' => (float)$this->sys['mullion_h']];
         $glazing = $light;
 
@@ -1245,6 +1301,152 @@ final class Engine
             $this->checkSash($kind, $cell['sash'], $weight, $cell['sash']['n']);
         }
         $this->geo['cells'][] = $cell;
+    }
+
+    // ---------- Задание в цех: отверстия и подкладки (каталог PROPLEX 2024, разделы 7 и 9) ----------
+
+    /**
+     * Водоотводные, термокомпенсационные и вентиляционные отверстия + подкладки под стеклопакет.
+     * В каждом поле остекления (глухое поле рамы, створка):
+     *  низ — №1 5×25 в фальце в 25 мм от углов; №2 5×25 наружу (у створки — со стороны фурнитурного паза)
+     *        в 50…60 мм от углов, шаг не более 600 мм, не менее 2; поле над горизонтальным импостом —
+     *        наружу через импост 6×50: 2 шт до 1 м по фальцу, 3 шт шире (третье — не над импостом);
+     *  верх — компенсация ветрового давления: 2 отверстия до 1 м по фальцу, 3 — шире, в 50…60 мм от углов;
+     *        под горизонтальным импостом — Ø6 в 30 мм от углов;
+     *  вертикальный импост сверлится в двух местах — 80 мм от верха и низа;
+     *  рама под створкой — 5×25 наружу, как низ поля.
+     * Подкладки: несущие и дистанционные по схеме открывания (A/B — поворотная/поворотно-откидная,
+     * C — откидная, F — глухое), 50…80 мм от углов (шире 1,5 м — до 150 мм), длина 80…100 мм,
+     * ширина — не меньше толщины стеклопакета + 2 мм; у дверей — дополнительные в местах запирания.
+     */
+    private function drillPlan(): void
+    {
+        $holes = [];
+        $packers = [];
+        $rows = [];
+        $fH = (float)$this->sys['frame_h'];
+        $mH = (float)$this->sys['mullion_h'];
+        $sH = (float)$this->sys['sash_h'];
+        $field = 0;
+        $even = function (float $from, float $to, float $step, int $min): array {
+            $n = max($min, (int)ceil(max(0, $to - $from) / $step) + 1);
+            if ($n < 2) return [($from + $to) / 2];
+            $out = [];
+            for ($i = 0; $i < $n; $i++) $out[] = $from + ($to - $from) * $i / ($n - 1);
+            return $out;
+        };
+        $vMull = array_values(array_filter($this->geo['mullions'], fn($m) => $m['dir'] === 'v'));
+        $label = fn($c) => $c['sash'] ? 'Створка ' . ($c['sash']['n'] ?? '') : 'Глухое поле ' . $c['_f'];
+        foreach ($this->geo['cells'] as &$c) {
+            if (!empty($c['shape'])) continue;
+            $c['_f'] = empty($c['sash']) ? ++$field : 0;
+            $R = $c['glazing'];
+            $b = $c['b'] ?? ['t' => 'f', 'b' => 'f', 'l' => 'f', 'r' => 'f'];
+            $isSash = !empty($c['sash']);
+            $type = (string)$c['type'];
+            $el = $label($c);
+            $x0 = $R['x']; $x1 = $R['x'] + $R['w']; $yb = $R['y'] + $R['h']; $yt = $R['y'];
+            $wid = round($R['w']);
+            $memB = $isSash ? $sH : ($b['b'] === 'm' ? $mH : $fH);
+            $memT = $isSash ? $sH : ($b['t'] === 'm' ? $mH : $fH);
+            $add = function (string $kind, float $x, float $y, string $el, string $where) use (&$holes) {
+                [$w, $h] = match ($kind) { 'd6' => [6, 6], 's650' => [5, 50], 'vm' => [25, 5], default => [25, 5] };
+                $holes[] = ['kind' => $kind, 'x' => round($x, 1), 'y' => round($y, 1), 'w' => $w, 'h' => $h, 'el' => $el, 'where' => $where];
+            };
+            // ----- низ поля -----
+            if ($b['b'] !== 't' || $isSash) {
+                foreach ([$x0 + 37.5, $x1 - 37.5] as $x) $add('n1', $x, $yb + 7, $el, 'низ, в фальце');
+                if (!$isSash && $b['b'] === 'm') {
+                    // Вода уходит наружу через горизонтальный импост: 6×50, 2 или 3 шт; третье — не над вертикальным импостом
+                    $xs = [$x0 + 58, $x1 - 58];
+                    if ($R['w'] >= 1000) {
+                        $mid = ($x0 + $x1) / 2;
+                        foreach ($vMull as $m) if (abs($m['x1'] - $mid) < 60 && $m['y1'] >= $yb - 1) $mid = $m['x1'] + ($mid < $m['x1'] ? -80 : 80);
+                        $xs[] = $mid;
+                    }
+                    foreach ($xs as $x) $add('s650', $x, $yb + $mH * 0.55, $el, 'низ — импост, наружу');
+                    $rows[] = [$el, 'низ (импост)', '№1 5×25 в фальце — 2 шт, 25 мм от углов; 6×50 наружу через импост — ' . count($xs) . ' шт, 50…60 мм от углов' . (count($xs) > 2 ? ', третье — не над импостом' : '')];
+                } else {
+                    $xs = $even($x0 + 67.5, $x1 - 67.5, 600, 2);
+                    foreach ($xs as $x) $add('n2', $x, $yb + $memB * 0.58, $el, $isSash ? 'низ, со стороны фурнитурного паза' : 'низ, наружу');
+                    $rows[] = [$el, 'низ', '№1 5×25 в фальце — 2 шт, 25 мм от углов; №2 5×25 ' . ($isSash ? 'со стороны фурнитурного паза' : 'наружу') . ' — ' . count($xs) . ' шт, первое 50…60 мм от угла, шаг ≤ 600 мм'];
+                }
+            }
+            // ----- верх поля: компенсация ветрового давления -----
+            if ($b['t'] === 'm' && !$isSash) {
+                foreach ([$x0 + 30, $x1 - 30] as $x) $add('d6', $x, $yt - 6, $el, 'верх — под импостом');
+                $rows[] = [$el, 'верх (под импостом)', 'Ø6 — 2 шт, 30 мм от углов'];
+            } else {
+                foreach ([$x0 + 37.5, $x1 - 37.5] as $x) $add('n1', $x, $yt - 7, $el, 'верх, в фальце');
+                $xs = [$x0 + 67.5, $x1 - 67.5];
+                if ($R['w'] >= 1000) $xs[] = ($x0 + $x1) / 2;
+                foreach ($xs as $x) $add('n2', $x, $yt - $memT * 0.58, $el, 'верх, наружу');
+                $rows[] = [$el, 'верх', 'компенсация давления: №1 5×25 в фальце — 2 шт, 25 мм от углов; 5×25 наружу — ' . count($xs) . ' шт (' . ($R['w'] >= 1000 ? 'по фальцу ≥ 1 м' : 'по фальцу < 1 м') . '), 50…60 мм от углов'];
+            }
+            // ----- рама (импост) под створкой -----
+            if ($isSash && $b['b'] !== 't') {
+                $L = $c['light'];
+                $under = ($b['b'] === 'm' ? 'Импост' : 'Рама') . ' под створкой ' . ($c['sash']['n'] ?? '');
+                if ($b['b'] === 'm') {
+                    // Под створкой горизонтальный импост — вода уходит наружу через него: 6×50, 2 шт до 1 м, 3 — шире
+                    $xs = [$L['x'] + 58, $L['x'] + $L['w'] - 58];
+                    if ($L['w'] >= 1000) $xs[] = $L['x'] + $L['w'] / 2;
+                    foreach ($xs as $x) $add('s650', $x, $L['y'] + $L['h'] + $mH * 0.62, $under, 'наружу через импост');
+                    $rows[] = [$under, 'низ', '6×50 наружу — ' . count($xs) . ' шт, 50…60 мм от углов проёма'];
+                } else {
+                    $xs = $even($L['x'] + 67.5, $L['x'] + $L['w'] - 67.5, 600, 2);
+                    foreach ($xs as $x) $add('n2', $x, $L['y'] + $L['h'] + $fH * 0.72, $under, 'наружу');
+                    $rows[] = [$under, 'низ', '5×25 наружу — ' . count($xs) . ' шт, 50…60 мм от углов проёма, шаг ≤ 600 мм'];
+                }
+            }
+            // ----- подкладки -----
+            $hinge = str_ends_with($type, '_l') ? 'l' : (str_ends_with($type, '_r') ? 'r' : '');
+            $scheme = $type === 'fixed' || str_starts_with($type, 'slide') ? 'F' : ($type === 'tilt' ? 'C' : ($hinge ? 'A' : 'F'));
+            $door = str_starts_with($type, 'door');
+            foreach ($c['parts'] ?? [] as $pi => $p) {
+                $r = $p['rect'] ?? null;
+                if (!$r || $r['w'] < 150 || $r['h'] < 150) continue;
+                $o = $r['w'] > 1500 ? 150 : 65;
+                $L = 90;
+                $px0 = $r['x']; $px1 = $r['x'] + $r['w']; $py0 = $r['y']; $py1 = $r['y'] + $r['h'];
+                $list = [];
+                if ($scheme === 'F') {
+                    $list = [['bear', 'b', $px0 + $o + $L / 2], ['bear', 'b', $px1 - $o - $L / 2], ['dist', 'l', $py0 + $o + $L / 2], ['dist', 'r', $py0 + $o + $L / 2]];
+                } elseif ($scheme === 'C') {
+                    $list = [['bear', 'b', $px0 + $o + $L / 2], ['bear', 'b', $px1 - $o - $L / 2],
+                        ['dist', 'l', $py0 + $o + $L / 2], ['dist', 'r', $py0 + $o + $L / 2], ['dist', 'l', $py1 - $o - $L / 2], ['dist', 'r', $py1 - $o - $L / 2]];
+                } else {
+                    // A/B: несущие — по диагонали от нижней петли к верхнему углу у ручки, дистанционные — в другой паре углов
+                    $hs = $hinge; $gs = $hinge === 'l' ? 'r' : 'l';
+                    $topNearHandle = $gs === 'r' ? $px1 - $o - $L / 2 : $px0 + $o + $L / 2;
+                    $botNearHinge = $hs === 'l' ? $px0 + $o + $L / 2 : $px1 - $o - $L / 2;
+                    $botNearHandle = $gs === 'r' ? $px1 - $o - $L / 2 : $px0 + $o + $L / 2;
+                    $list = [['bear', 't', $topNearHandle], ['bear', $gs, $py0 + $o + $L / 2], ['bear', 'b', $botNearHinge], ['bear', $hs, $py1 - $o - $L / 2],
+                        ['dist', $hs, $py0 + $o + $L / 2], ['dist', 'b', $botNearHandle]];
+                    if ($door || $r['h'] > 1600) { $list[] = ['add', 'l', ($py0 + $py1) / 2]; $list[] = ['add', 'r', ($py0 + $py1) / 2]; }
+                }
+                foreach ($list as [$k, $sd, $pos]) {
+                    $packers[] = ['kind' => $k, 'side' => $sd, 'pos' => round($pos, 1), 'len' => $L,
+                        'x' => round($sd === 'l' ? $px0 : ($sd === 'r' ? $px1 : $pos), 1), 'y' => round($sd === 't' ? $py0 : ($sd === 'b' ? $py1 : $pos), 1), 'el' => $el];
+                }
+                $cnt = array_count_values(array_column($list, 0));
+                $thick = (float)($p['glass']['thickness'] ?? 0);
+                $rows[] = [$el . (count($c['parts']) > 1 ? ' · заполнение ' . ($pi + 1) : ''), 'подкладки (схема ' . ($scheme === 'A' ? 'A/B' : $scheme) . ')',
+                    'несущие — ' . ($cnt['bear'] ?? 0) . ', дистанционные — ' . ($cnt['dist'] ?? 0) . (!empty($cnt['add']) ? ', дополнительные — ' . $cnt['add'] : '')
+                    . "; {$o} мм от углов, длина 80…100 мм" . ($thick > 0 ? ', ширина ≥ ' . ($thick + 2) . ' мм' : '') . '; базовая подкладка — по ширине фальца'];
+            }
+            unset($c['_f']);
+        }
+        unset($c);
+        foreach ($vMull as $k => $m) {
+            if ($m['y2'] - $m['y1'] < 300) continue;
+            $nm = 'Импост вертик.' . (count($vMull) > 1 ? ' ' . ($k + 1) : '');
+            foreach ([$m['y1'] + 80, $m['y2'] - 80] as $y) $holes[] = ['kind' => 'vm', 'x' => round($m['x1'], 1), 'y' => round($y, 1), 'w' => 25, 'h' => 5, 'el' => $nm, 'where' => '80 мм от торца'];
+            $rows[] = [$nm, 'по высоте', 'сверлится в двух местах — 80 мм от верха и от низа'];
+        }
+        $this->geo['holes'] = $holes;
+        $this->geo['packers'] = $packers;
+        $this->geo['drill'] = array_map(fn($r) => ['el' => $r[0], 'where' => $r[1], 'what' => $r[2]], $rows);
     }
 
     /** Импост внутри створки: делит заполнение на части (стекло сверху, панель снизу и т.п.). */
@@ -1725,6 +1927,8 @@ final class Engine
      * Откосы внутри: панель по глубине откоса, стартовый профиль у рамы, F-профиль по наружному краю, утеплитель.
      * Стороны — слева, справа, сверху (снизу — подоконник); размеры — по габариту изделия с доборами.
      */
+    private float $slopeM2 = 0.0;
+
     private function slopes(array $e, int $W, int $H): void
     {
         $d = (float)($e['slope_depth'] ?? 0);
@@ -1739,7 +1943,8 @@ final class Engine
         if (!$panel || $panel['role'] !== 'slope') $panel = $this->catalog->generalArticle('slope');
         $names = ['left' => 'слева', 'right' => 'справа', 'top' => 'сверху'];
         $where = implode(', ', array_map(fn($x) => $names[$x], $sides));
-        $this->add($panel, $len * $d / 1e6, "× $d мм, $where, L=" . round($len));
+        $this->slopeM2 = round($len * $d / 1e6, 3);
+        $this->add($panel, $len * $d / 1e6, "× $d мм, $where, L=" . round($len) . (!empty($this->acc['slope']) && empty($this->acc['slope']['is_default']) ? ', цвет ' . $this->acc['slope']['name'] : ''));
         $this->add($this->catalog->generalArticle('slope_start'), $len / 1000, 'у рамы');
         // Наружный край длиннее на глубину откоса у каждого верхнего угла
         $corners = in_array('top', $sides, true) ? count(array_intersect($sides, ['left', 'right'])) : 0;
@@ -1923,7 +2128,10 @@ final class Engine
     private function reinfArticle(string $role, float $len = 0): ?array
     {
         $key = substr($role, 6); // reinf_frame → frame
-        $id = (int)($this->c['reinf'][$key] ?? 0);
+        // Дверной блок (дверная система) — своё армирование (door_frame, door_sash), иначе как у изделия
+        $id = ($this->sys['kind'] ?? '') === 'door'
+            ? ((int)($this->c['reinf']['door_' . $key] ?? 0) ?: (int)($this->c['reinf'][$key] ?? 0))
+            : (int)($this->c['reinf'][$key] ?? 0);
         $profile = $this->roles[$key][0] ?? null; // профиль, в который вставляется армирование
         $need = $len > 0 ? $this->reinfNeed($len) : 0.0;
         $fmt = fn($v) => str_replace('.', ',', rtrim(rtrim(number_format((float)$v, 2, '.', ''), '0'), '.'));
@@ -2046,9 +2254,10 @@ final class Engine
             'sill' => !empty($e['sill_depth']) ? $this->sillM * (float)$e['sill_depth'] / 1000 : 0,
             'drip' => !empty($e['drip_depth']) ? $this->count['drip_m'] : 0,
             'mosquito' => $this->count['mosq'] ?? 0,
+            'slope' => $this->slopeM2,
         ];
-        $names = ['handle' => 'ручки', 'hinge_cover' => 'накладки на петли', 'seal' => 'уплотнитель', 'sill' => 'подоконник', 'drip' => 'отлив', 'mosquito' => 'москитные сетки'];
-        $units = ['handle' => 'шт', 'hinge_cover' => 'компл', 'seal' => 'м', 'sill' => 'м²', 'drip' => 'м', 'mosquito' => 'шт'];
+        $names = ['handle' => 'ручки', 'hinge_cover' => 'накладки на петли', 'seal' => 'уплотнитель', 'sill' => 'подоконник', 'drip' => 'отлив', 'mosquito' => 'москитные сетки', 'slope' => 'откосы'];
+        $units = ['handle' => 'шт', 'hinge_cover' => 'компл', 'seal' => 'м', 'sill' => 'м²', 'drip' => 'м', 'mosquito' => 'шт', 'slope' => 'м²'];
         foreach ($this->acc as $el => $a) {
             if (!$a || $a['is_default'] || (float)$a['price_add'] <= 0 || $qty[$el] <= 0) continue;
             $this->line("acc_$el", 'Цвет комплектующих', '', "Доплата за цвет: {$names[$el]} — {$a['name']}", $units[$el], (float)$a['price_add'], $qty[$el], $qty[$el], 52);
@@ -2430,7 +2639,7 @@ final class Engine
             $cnt = array_count_values($this->optNames);
             $extras[] = implode(', ', array_map(fn($k, $v) => $v > 1 ? "$k × $v" : $k, array_keys($cnt), $cnt));
         }
-        if ($this->threshold) $extras[] = 'алюминиевый порог';
+        if ($this->threshold || $this->geo['thresholds']) $extras[] = $this->thresholdKind === 'pvc' ? 'порог ПВХ' : 'алюминиевый порог';
         if (!empty($e['closer'])) $extras[] = 'доводчик';
         if ($this->count['balcony_door']) $extras[] = 'балконная защёлка';
         if (!empty($e['sill_depth'])) $extras[] = "подоконник {$e['sill_depth']} мм";
@@ -2462,7 +2671,7 @@ final class Engine
 
     private const ROLE_META = [
         'frame' => ['Профиль', 10], 'sash' => ['Профиль', 11], 'mullion' => ['Профиль', 12], 'bead' => ['Профиль', 13],
-        'threshold' => ['Профиль', 14], 'addon' => ['Доборные элементы', 16],
+        'threshold' => ['Профиль', 14], 'threshold_pvc' => ['Профиль', 14], 'addon' => ['Доборные элементы', 16],
         'reinf_frame' => ['Армирование', 20], 'reinf_sash' => ['Армирование', 21], 'reinf_mullion' => ['Армирование', 22],
         'seal_contour' => ['Уплотнитель', 25], 'seal_glass' => ['Уплотнитель', 26],
         'sill' => ['Доп. элементы', 55], 'drip' => ['Доп. элементы', 56], 'mosquito' => ['Доп. элементы', 57],
@@ -2531,7 +2740,7 @@ final class Engine
     {
         if (!$a) return;
         // Профиль в массе и протянутый уплотнитель — доплата к цене и пометка в наименовании (отдельная строка в закупке)
-        if (in_array($a['role'], ['frame', 'sash', 'mullion', 'threshold', 'bead', 'addon'], true)) {
+        if (in_array($a['role'], ['frame', 'sash', 'mullion', 'threshold', 'threshold_pvc', 'bead', 'addon'], true)) {
             $mult = 1.0;
             $tags = [];
             if ($this->mass) {

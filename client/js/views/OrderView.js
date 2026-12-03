@@ -17,35 +17,55 @@ export default {
     <p v-if="error" class="alert alert--error">{{ error }}</p>
     <div v-if="!o" class="muted">Загрузка…</div>
     <template v-else>
-      <div class="order-head">
-        <div class="order-head__main">
-          <router-link to="/orders" class="back">← Заказы</router-link>
-          <h2 class="order-head__title">
-            <span :title="'Полный номер ' + o.number">Заказ № {{ shortNo(o.number) }}</span>
-            <template v-if="o.client"><span class="order-head__sep">·</span><router-link :to="'/clients/' + o.client.id" class="order-head__client">{{ o.client.name }}</router-link></template>
-            <small class="muted">от {{ date(o.created_at) }}</small>
-          </h2>
-          <div class="order-head__meta muted small">
-            <a v-if="o.client?.phone" :href="'tel:' + o.client.phone">{{ o.client.phone }}</a>
-            <span v-if="o.object_address">📍 {{ o.object_address }}</span>
-            <span v-if="o.install_date">монтаж {{ date(o.install_date) }}</span>
-            <label class="check check--sm obj-toggle" title="Объектовый заказ: учёт изготовления, отгрузок, монтажа, приёмки и брака по каждому изделию">
-              <input type="checkbox" :checked="+o.is_object" @change="patch({ is_object: $event.target.checked })"> объектовый заказ</label>
+      <!-- Шапка заказа: кто, где, когда и деньги — одним взглядом -->
+      <header class="ohero">
+        <div class="ohero__top">
+          <div class="ohero__id">
+            <router-link to="/orders" class="back">← Заказы</router-link>
+            <h2 class="ohero__title">
+              <span :title="'Полный номер ' + o.number">Заказ № {{ shortNo(o.number) }}</span>
+              <small class="muted">от {{ date(o.created_at) }}</small>
+              <span class="pill ohero__status" :class="'pill--' + tone[o.status]">{{ statuses[o.status] || o.status }}</span>
+            </h2>
+            <div class="ohero__who">
+              <router-link v-if="o.client" :to="'/clients/' + o.client.id" class="ohero__client"><span class="ohero__ava">{{ initials(o.client.name) }}</span>{{ o.client.name }}</router-link>
+              <button v-else type="button" class="link-btn" @click="pickClient = true; scrollTo('.oclient')">👤 выбрать клиента</button>
+              <a v-if="o.client?.phone" :href="'tel:' + o.client.phone" class="ohero__chip">📞 {{ o.client.phone }}</a>
+              <span v-if="o.object_address" class="ohero__chip">📍 {{ o.object_address }}</span>
+              <span v-if="o.manager" class="ohero__chip" title="Ответственный">👷 {{ o.manager }}</span>
+              <label class="check check--sm obj-toggle" title="Объектовый заказ: учёт изготовления, отгрузок, монтажа, приёмки и брака по каждому изделию">
+                <input type="checkbox" :checked="+o.is_object" @change="patch({ is_object: $event.target.checked })"> объектовый заказ</label>
+            </div>
+          </div>
+          <div class="ohero__acts">
+            <div class="btn-row btn-row--tight">
+              <select class="status-select" :class="'pill--' + tone[o.status]" :value="o.status" title="Статус заказа" @change="patch({ status: $event.target.value })">
+                <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
+              </select>
+              <!-- Следующий шаг по статусу — главная кнопка -->
+              <button v-if="next" type="button" class="btn btn--sm next-step" :title="next.hint" @click="next.go()">{{ next.label }} →</button>
+            </div>
+            <div class="btn-row btn-row--tight ohero__links">
+              <router-link :to="'/orders/' + o.id + '/kp'" class="btn btn--ghost btn--xs" :class="{ 'is-disabled': !o.items.length }">📄 КП</router-link>
+              <router-link :to="'/jobs?new=1&orders=' + o.id" class="btn btn--ghost btn--xs" :class="{ 'is-disabled': !o.items.length }">🏭 В цех</router-link>
+              <router-link :to="'/cutting?orders=' + o.id" class="btn btn--ghost btn--xs" :class="{ 'is-disabled': !o.items.length }">✂ Раскрой</router-link>
+              <router-link :to="'/purchase?orders=' + o.id" class="btn btn--ghost btn--xs" :class="{ 'is-disabled': !o.items.length }">🚚 Поставщикам</router-link>
+              <button class="icon-btn icon-btn--danger" title="Удалить заказ" @click="removeOrder">🗑</button>
+            </div>
           </div>
         </div>
-        <div class="btn-row btn-row--tight">
-          <select class="status-select" :class="'pill--' + tone[o.status]" :value="o.status" @change="patch({ status: $event.target.value })">
-            <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
-          </select>
-          <!-- Следующий шаг по статусу — главная кнопка -->
-          <button v-if="next" type="button" class="btn btn--sm next-step" :title="next.hint" @click="next.go()">{{ next.label }} →</button>
-          <router-link :to="'/orders/' + o.id + '/kp'" class="btn btn--ghost btn--sm" :class="{ 'is-disabled': !o.items.length }">КП</router-link>
-          <router-link :to="'/jobs?new=1&orders=' + o.id" class="btn btn--ghost btn--sm" :class="{ 'is-disabled': !o.items.length }">В цех</router-link>
-          <router-link :to="'/cutting?orders=' + o.id" class="btn btn--ghost btn--sm" :class="{ 'is-disabled': !o.items.length }">Раскрой</router-link>
-          <router-link :to="'/purchase?orders=' + o.id" class="btn btn--ghost btn--sm" :class="{ 'is-disabled': !o.items.length }">Поставщикам</router-link>
-          <button class="icon-btn icon-btn--danger" title="Удалить заказ" @click="removeOrder">🗑</button>
+        <div class="okpi">
+          <div class="okpi__t okpi__t--sum"><span>Сумма заказа</span><b>{{ money(o.total) }}</b><small>{{ num(o.items_qty, 0) }} шт<template v-if="area > 0"> · {{ num(area, 2) }} м²</template></small></div>
+          <button type="button" class="okpi__t okpi__t--paid" title="Внести оплату" @click="payOpen = true; scrollTo('.totals-card')">
+            <span>Оплачено</span><b>{{ money(o.paid) }}</b>
+            <div class="progress progress--thin"><i :style="{ width: paidPct + '%' }"></i></div><small>{{ num(paidPct, 0) }}% от суммы</small></button>
+          <div class="okpi__t" :class="o.debt > 0 ? 'okpi__t--debt' : 'okpi__t--ok'"><span>{{ o.debt > 0 ? 'Долг клиента' : 'Долга нет' }}</span><b>{{ money(Math.max(0, o.debt)) }}</b>
+            <small v-if="o.debt < 0">переплата {{ money(-o.debt) }}</small><small v-else-if="o.debt > 0 && o.total > 0">осталось {{ num(100 - paidPct, 0) }}%</small></div>
+          <div class="okpi__t"><span>Замер</span><b>{{ o.measure_date ? date(o.measure_date) : '—' }}</b><small>{{ when(o.measure_date) }}</small></div>
+          <div class="okpi__t" :class="{ 'okpi__t--soon': soon(o.install_date) }"><span>Монтаж</span><b>{{ o.install_date ? date(o.install_date) : '—' }}</b><small>{{ o.install_date ? when(o.install_date) : 'не назначен' }}</small></div>
+          <div v-if="canCost" class="okpi__t"><span>Прибыль</span><b :class="o.profit < 0 ? 'text-danger' : 'text-ok'">{{ money(o.profit) }}</b><small>{{ num(profitPct, 1) }}% от суммы</small></div>
         </div>
-      </div>
+      </header>
       <!-- Этапы заказа: где он сейчас и что дальше; щелчок по шагу — перевести на этот этап -->
       <stage-bar v-if="orderStages.length" class="order-stages" :stages="orderStages" :status="o.status" :label="statuses[o.status]" :editable="canEdit"
                  @pick="(st) => st !== o.status && confirm('Перевести заказ на этап «' + (statuses[st] || st) + '»?') && patch({ status: st })"/>
@@ -93,13 +113,48 @@ export default {
             </div>
           </section>
 
+          <order-documents :order="o" @changed="load"/>
           <object-progress v-if="+o.is_object && o.items.length" :order="o" :stages="stages" @update="apply"/>
           <order-costs :order="o" :kinds="costKinds" :risk-pct="riskDefault || 3" @update="apply"/>
         </div>
 
         <div class="stack stack--tight">
-          <!-- Итоги -->
+          <!-- Клиент и объект: контакты, адрес, сроки, ответственный -->
+          <section class="card card--tight oclient">
+            <div class="card__head"><h3 class="card__title">Клиент и объект</h3>
+              <button class="btn btn--ghost btn--xs" @click="pickClient = !pickClient">{{ pickClient ? 'Отмена' : o.client ? 'Сменить' : 'Выбрать' }}</button></div>
+            <client-picker v-if="pickClient" @pick="setClient" @cancel="pickClient = false"/>
+            <div v-else-if="o.client" class="oclient__who">
+              <span class="oclient__ava">{{ initials(o.client.name) }}</span>
+              <div class="oclient__info">
+                <router-link :to="'/clients/' + o.client.id"><b>{{ o.client.name }}</b></router-link>
+                <small v-if="o.client.contact_person || o.client.bin_iin" class="muted">{{ [o.client.contact_person, o.client.bin_iin ? 'БИН/ИИН ' + o.client.bin_iin : ''].filter(Boolean).join(' · ') }}</small>
+                <div class="oclient__links">
+                  <a v-if="o.client.phone" :href="'tel:' + o.client.phone">📞 {{ o.client.phone }}</a>
+                  <a v-if="o.client.phone" :href="'https://wa.me/' + digits(o.client.phone)" target="_blank" rel="noopener">WhatsApp</a>
+                  <a v-if="o.client.email" :href="'mailto:' + o.client.email">✉ {{ o.client.email }}</a>
+                  <span v-if="!o.client.phone && !o.client.email" class="muted small">нет телефона и e-mail — <router-link :to="'/clients/' + o.client.id">дополнить</router-link></span>
+                </div>
+              </div>
+            </div>
+            <button v-else type="button" class="client-empty" @click="pickClient = true">👤 Контрагент не выбран — нажмите, чтобы найти или создать</button>
+            <div class="oclient__obj">
+              <label class="oclient__addr"><span>📍 Адрес объекта</span><input :value="o.object_address" placeholder="улица, дом, квартира, этаж" @change="patch({ object_address: $event.target.value })"></label>
+              <label><span>📐 Замер</span><input type="date" :value="o.measure_date" @change="patch({ measure_date: $event.target.value })"></label>
+              <label><span>🔧 Монтаж</span><input type="date" :value="o.install_date" @change="patch({ install_date: $event.target.value })"></label>
+              <label v-if="team.length" class="oclient__addr"><span>👷 Ответственный</span>
+                <select :value="o.manager_id || ''" @change="patch({ manager_id: +$event.target.value || null })">
+                  <option value="">—</option><option v-for="u in team" :key="u.id" :value="u.id">{{ u.name }}</option></select></label>
+              <label v-else class="oclient__addr"><span>👷 Менеджер</span><input :value="o.manager" @change="patch({ manager: $event.target.value })"></label>
+            </div>
+            <details class="fold" :open="!!o.notes">
+              <summary>Заметки <small>{{ o.notes ? 'есть' : 'нет' }}</small></summary>
+              <textarea rows="3" :value="o.notes" placeholder="подъезд, домофон, особенности проёмов…" @change="patch({ notes: $event.target.value })"></textarea>
+            </details>
+          </section>
+          <!-- Смета и оплата -->
           <section class="card card--tight totals-card">
+            <div class="card__head"><h3 class="card__title">Смета и оплата</h3><span class="pill" :class="o.debt > 0 ? 'pill--amber' : 'pill--green'">{{ o.debt > 0 ? 'долг ' + money(o.debt) : 'оплачено' }}</span></div>
             <div class="totals__row"><span>Изделия</span><b>{{ money(o.items_sum) }}</b></div>
             <div v-if="sections.install > 0 || sections.glass > 0" class="breakdown breakdown--order">
               <div v-for="(label, key) in SECTIONS" :key="key" v-show="sections[key] > 0" class="breakdown__row"><span>в т.ч. {{ label }}</span><span></span><b>{{ money(sections[key]) }}</b></div>
@@ -145,32 +200,7 @@ export default {
             </div>
           </section>
 
-          <order-documents :order="o" @changed="load"/>
 
-          <!-- Клиент, объект, сроки — одной карточкой -->
-          <section class="card card--tight">
-            <div class="card__head"><h3 class="card__title">Клиент и объект</h3>
-              <button class="btn btn--ghost btn--xs" @click="pickClient = !pickClient">{{ o.client ? 'Сменить клиента' : 'Выбрать клиента' }}</button></div>
-            <client-picker v-if="pickClient" @pick="setClient" @cancel="pickClient = false"/>
-            <div v-else-if="o.client" class="client-box client-box--compact">
-              <router-link :to="'/clients/' + o.client.id"><b>{{ o.client.name }}</b></router-link>
-              <span class="muted small">{{ [o.client.contact_person, o.client.phone, o.client.email].filter(Boolean).join(' · ') }}</span>
-            </div>
-            <button v-else type="button" class="client-empty" @click="pickClient = true">👤 Контрагент не выбран — нажмите, чтобы найти или создать</button>
-            <div class="mini-form">
-              <label class="mini-form__wide">Адрес объекта<input :value="o.object_address" @change="patch({ object_address: $event.target.value })"></label>
-              <label>Замер<input type="date" :value="o.measure_date" @change="patch({ measure_date: $event.target.value })"></label>
-              <label>Монтаж<input type="date" :value="o.install_date" @change="patch({ install_date: $event.target.value })"></label>
-              <label v-if="team.length" class="mini-form__wide">Ответственный
-                <select :value="o.manager_id || ''" @change="patch({ manager_id: +$event.target.value || null })">
-                  <option value="">—</option><option v-for="u in team" :key="u.id" :value="u.id">{{ u.name }}</option></select></label>
-              <label v-else class="mini-form__wide">Менеджер<input :value="o.manager" @change="patch({ manager: $event.target.value })"></label>
-            </div>
-            <details class="fold" :open="!!o.notes">
-              <summary>Заметки <small>{{ o.notes ? 'есть' : 'нет' }}</small></summary>
-              <textarea rows="3" :value="o.notes" @change="patch({ notes: $event.target.value })"></textarea>
-            </details>
-          </section>
           <!-- История заказа: статусы, оплаты, документы, позиции, фиксация — кто и когда -->
           <section class="card order-hist">
             <details class="fold" @toggle="$event.target.open && loadHistory()">
@@ -213,6 +243,21 @@ export default {
       }
       return out;
     });
+    /** Площадь изделий заказа, м². */
+    const area = computed(() => (o.value?.items || []).reduce((t, it) => t + (+it.snapshot?.totals?.area_m2 || 0) * (+it.quantity || 1), 0));
+    const initials = (n) => String(n || '').replace(/^(ТОО|ИП|АО|ООО|ТДО)\s+/i, '').replace(/[«»"]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+    const digits = (p) => String(p || '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7');
+    /** Через сколько дней дата (или сколько прошло). */
+    const days = (d) => (d ? Math.round((new Date(d + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 86400000) : null);
+    const when = (d) => {
+      const n = days(d);
+      if (n === null) return 'не назначен';
+      if (n === 0) return 'сегодня';
+      if (n === 1) return 'завтра';
+      if (n === -1) return 'вчера';
+      return n > 0 ? 'через ' + n + ' дн.' : Math.abs(n) + ' дн. назад';
+    };
+    const soon = (d) => { const n = days(d); return n !== null && n >= 0 && n <= 3; };
     const profitPct = computed(() => (o.value?.total > 0 ? (o.value.profit / o.value.total) * 100 : 0));
     const marginPct = computed(() => (o.value?.total > 0 ? (o.value.margin / o.value.total) * 100 : 0));
 
@@ -295,13 +340,13 @@ export default {
       if (!x.items.length) return { label: 'Добавить изделие', hint: 'Рассчитать первое изделие заказа', go: go('/orders/' + id + '/items/new') };
       switch (x.status) {
         case 'draft':
-          return { label: 'Указать клиента', hint: 'Черновик станет заявкой, когда у заказа появится клиент', go: () => { pickClient.value = true; scrollTo('.client-empty, .order-client'); } };
+          return { label: 'Указать клиента', hint: 'Черновик станет заявкой, когда у заказа появится клиент', go: () => { pickClient.value = true; scrollTo('.oclient'); } };
         case 'new': case 'measure': case 'measured':
           return { label: 'Сделать КП', hint: 'Коммерческое предложение клиенту', go: go('/orders/' + id + '/kp') };
         case 'offer':
           return { label: 'Выдать договор', hint: 'Договор в «Документах» — заказ станет «Договор подписан», спецификация зафиксируется', go: () => scrollTo('.docs-card') };
         case 'contract':
-          return can('payments') ? { label: 'Внести предоплату', hint: 'Оплата переведёт заказ в «Предоплата получена»', go: () => { payOpen.value = true; scrollTo('.pay-pop, .totals'); } } : null;
+          return can('payments') ? { label: 'Внести предоплату', hint: 'Оплата переведёт заказ в «Предоплата получена»', go: () => { payOpen.value = true; scrollTo('.totals-card'); } } : null;
         case 'prepaid':
           return can('jobs') ? { label: 'Передать в цех', hint: 'Задание в цех — заказ станет «В производстве»', go: go('/jobs?new=1&orders=' + id) } : null;
         case 'production':
@@ -309,7 +354,7 @@ export default {
         case 'ready':
           return x.install_date
             ? { label: 'Начать монтаж', hint: 'Статус «Монтаж»', go: () => patch({ status: 'installing' }) }
-            : { label: 'Назначить монтаж', hint: 'Укажите дату монтажа', go: () => { scrollTo('input[type=date]'); } };
+            : { label: 'Назначить монтаж', hint: 'Укажите дату монтажа', go: () => { scrollTo('.oclient__obj'); } };
         case 'installing':
           return { label: 'Завершить заказ', hint: 'Монтаж выполнен — статус «Завершён»', go: () => { if (confirm('Заказ выполнен полностью?')) patch({ status: 'done' }); } };
         default:
@@ -317,7 +362,8 @@ export default {
       }
     });
     const canCost = computed(() => can('cost'));
-    return { team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost,
+    return { area, initials, digits, when, soon, scrollTo,
+      team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost,
       o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, marginPct, sections, SECTIONS,
       load, patch, setClient, addPayment, removePayment, duplicate, removeItem, removeOrder,
       money, num, date, shortNo, tone: STATUS_TONE, DESC,

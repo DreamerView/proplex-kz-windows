@@ -34,6 +34,7 @@ $v = '/v/' . $ver;
   <title>Proplex Windows</title>
   <base href="/">
   <link rel="stylesheet" href="<?= $v ?>/client/css/app.css">
+  <script>try { var t = localStorage.getItem('ui.theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
   <script type="importmap">
   {
     "imports": {

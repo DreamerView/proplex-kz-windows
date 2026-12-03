@@ -55,29 +55,6 @@ export const ADDON_ICONS = {
   other: wrap(frame(16, 8, 32, 16) + glass(29, 2, 6, 6) + '<rect x="12" y="26" width="40" height="4" rx="1" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/>'),
 };
 
-/** Соединители блоков: две рамы в разрезе (вид сверху) и соединитель между ними. */
-export const CONN_ICONS = {
-  // «Лапша»: узкая полоса, рамы почти вплотную
-  strip: wrap(frame(4, 12, 25, 16) + frame(35, 12, 25, 16)
-    + '<rect x="29" y="10" width="6" height="20" rx="1" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/>'),
-  // H-профиль: рамы заходят в пазы с двух сторон
-  h: wrap(frame(4, 12, 22, 16) + frame(38, 12, 22, 16)
-    + '<path d="M24 8h16v4h-5v16h5v4H24v-4h5V12h-5z" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/>'),
-  // Накладная планка: рамы стык в стык, планка поверх стыка
-  plate: wrap(frame(5, 14, 27, 16) + frame(32, 14, 27, 16)
-    + '<rect x="24" y="9" width="16" height="4" rx="1.2" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/><rect x="24" y="31" width="16" height="4" rx="1.2" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/>'),
-  // Труба: круглое сечение со сталью внутри
-  pipe: wrap(frame(2, 12, 20, 16) + frame(42, 12, 20, 16)
-    + '<circle cx="32" cy="20" r="10" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/><circle cx="32" cy="20" r="5.5" fill="url(#pfS)" stroke="#7b858f" stroke-width=".6"/>'),
-  // Эркер: рамы под углом, поворотный соединитель
-  bay: wrap('<g transform="rotate(-22 18 22)">' + frame(2, 14, 22, 15) + '</g><g transform="rotate(22 46 22)">' + frame(40, 14, 22, 15) + '</g>'
-    + '<circle cx="32" cy="22" r="7.5" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/><circle cx="32" cy="22" r="3" fill="url(#pfS)" stroke="#7b858f" stroke-width=".5"/>'),
-  // Угол 90°: одна рама вдоль, другая — поперёк, угловой профиль между ними
-  corner: wrap(frame(4, 22, 26, 14) + '<g transform="rotate(90 47 15)">' + frame(36, 8, 22, 14) + '</g>'
-    + '<path d="M30 20h10v16H30z" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/>'),
-  adapter: wrap(frame(6, 12, 24, 16) + '<rect x="30" y="12" width="10" height="16" rx="1" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/>' + frame(40, 12, 20, 16)),
-};
-
 /** Деление импостом (для меню чертежа): рама с импостом по вертикали / горизонтали. */
 export function splitIcon(dir, n = 2) {
   let s = '<rect x="3" y="3" width="34" height="26" rx="2" fill="url(#pfW)"' + LINE + '/><rect x="7" y="7" width="26" height="18" fill="url(#pfG)" stroke="#7fa8c4" stroke-width=".6"/>';
@@ -100,97 +77,238 @@ export function presetIcon(kind) {
 }
 
 /**
- * Узел соединения блоков в разрезе (вид сверху, в мм, в масштабе): две рамы со стеклом и соединитель между ними.
- * Улица — сверху, помещение — снизу. Размеры: зазор между рамами, видимая ширина лица снаружи и изнутри.
- * Эркер и угол — рамы повёрнуты на свой угол (угол внутри помещения = angle).
- * o: { kind, gap, fin, fout, depth, frame, angle }
+ * Узел соединения блоков в разрезе (вид сверху, в мм, в масштабе) — по чертежам каталога PROPLEX.
+ * Рама: многокамерный корпус с армированием, наплав с уплотнителем, стеклопакет (два стекла, рамка, герметик)
+ * на подкладке, штапик. Соединитель: скрытая «косточка» в пазах рам, H-профиль с полками, планка с губками,
+ * труба (камеры + стальная труба), эркерная труба с переходниками, угловой квадрат со сталью.
+ * Улица — сверху, помещение — снизу. Эркер/угол стоят «на оси»: a — от оси до торца рамы, q — до улицы, p — до комнаты.
+ * o: { kind, gap, fin, fout, depth, frame, angle, width, engage, axis: [a, q, p], size, adapter, chambers, measure, icon }
  */
 export function connSection(o) {
   const kind = o.kind || 'strip';
-  const G = Math.max(0, +o.gap || 0), D = Math.max(50, +o.depth || 70), Fw = Math.max(40, Math.min(+o.frame || 64, 90));
-  const angled = kind === 'bay' || kind === 'corner';
-  const ang = angled ? Math.max(90, Math.min(180, +o.angle || (kind === 'corner' ? 90 : 135))) : 180;
-  const th = (180 - ang) / 2;
+  const icon = !!o.icon;
+  const G = Math.max(0, +o.gap || 0), D = Math.max(50, +o.depth || 70), Fw = Math.max(44, Math.min(+o.frame || 64, 90));
+  const W = +o.width || 0, E = +o.engage || 0;
+  const round = kind === 'pipe' || kind === 'bay', square = kind === 'corner';
+  const axial = round || square;
+  const ax = Array.isArray(o.axis) && +o.axis[0] > 0 ? o.axis.map(Number) : null;
+  const Z = axial ? Math.max(60, Math.min(180, +o.angle || (square ? 90 : kind === 'bay' ? 135 : 180))) : 180;
+  const th = (180 - Z) / 2, ct = Z >= 180 ? 0 : 1 / Math.tan((Z / 2) * Math.PI / 180);
+  // Ось соединителя: a — до торца рамы, q — до улицы (y = 0), p — до комнаты (y = D)
+  const a = ax ? ax[0] : G / 2, q = ax ? ax[1] || ax[0] : D / 2, p = ax ? ax[2] || ax[0] : D - q;
   const fin = Math.max(0, +(o.fin ?? G) || 0), fout = Math.max(0, +(o.fout ?? G) || 0);
-  const ext = 24, lip = D * 0.2, gy = lip + 3, gt = Math.min(32, D * 0.42), Fm = Fw * 0.7;
+  const ext = icon ? 8 : 26;
+  const n = (v) => +(+v).toFixed(2);
   const T = ' font-family="Segoe UI, system-ui, sans-serif"';
   const st = (c = '#8d949b', w = 0.5) => ' stroke="' + c + '" stroke-width="' + w + '"';
-  // Рама в своих координатах: край у соединителя — x = 0, стекло — в сторону минуса
-  const fr = (() => {
-    const xb = 0, xm = -Fm, xa = -Fw;
-    let s = '<rect x="' + xm + '" y="0" width="' + Fm + '" height="' + D + '" rx="1.5" fill="url(#pfW)"' + st() + '/>';
-    s += '<path d="M' + xa + ' 0H' + (xm + 1) + 'V' + lip + 'H' + (xa + 1.5) + 'a1.5 1.5 0 0 1-1.5-1.5z" fill="url(#pfW)"' + st() + '/>';
-    // камеры и армирование
-    s += '<path d="M' + (xm + 1.5) + ' ' + (D * 0.26) + 'H' + (xb - 1.5) + 'M' + (xm + 1.5) + ' ' + (D * 0.74) + 'H' + (xb - 1.5) + 'M' + (xm + Fm * 0.5) + ' 1.5V' + (D * 0.26) + 'M' + (xm + Fm * 0.5) + ' ' + (D * 0.74) + 'V' + (D - 1.5) + '"' + st('#c4c9ce', 0.4) + '/>';
-    s += '<path d="M' + (xm + Fm * 0.2) + ' ' + (D * 0.32) + 'V' + (D * 0.68) + 'H' + (xm + Fm * 0.8) + 'V' + (D * 0.32) + '" fill="none" stroke="url(#pfS)" stroke-width="2.2"/>';
-    s += '<path d="M' + (xm + Fm * 0.2) + ' ' + (D * 0.32) + 'V' + (D * 0.68) + 'H' + (xm + Fm * 0.8) + 'V' + (D * 0.32) + '" fill="none"' + st('#6f7a84', 0.3) + '/>';
-    // стекло (с обрывом), уплотнители, штапик
-    const gx = xa - ext;
-    s += '<path d="M' + gx + ' ' + gy + 'H' + (xm - 1) + 'V' + (gy + gt) + 'H' + gx + 'l2 -' + (gt * 0.25) + '-4 -' + (gt * 0.25) + '4 -' + (gt * 0.25) + 'z" fill="url(#pfG)"' + st('#7fa8c4', 0.4) + '/>';
-    s += '<rect x="' + (xa + 2) + '" y="' + (lip) + '" width="3" height="2.6" rx=".6" fill="#3d4349"/><rect x="' + (xa + 2) + '" y="' + (gy + gt + 0.4) + '" width="3" height="2.6" rx=".6" fill="#3d4349"/>';
-    s += '<path d="M' + (xa + 1) + ' ' + (gy + gt + 3) + 'H' + (xm - 0.5) + 'V' + (D - 0.5) + 'H' + (xa + 4) + 'q-3 0-3-3z" fill="url(#pfW)"' + st() + '/>';
+  const rect = (x, y, w, h, extra) => '<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '"' + extra + '/>';
+  const A = '#f0dec6', sa = st('#a87a52', 0.55), inner = '#fbf3e8';
+
+  // ---------- Рама в своих координатах: торец у соединителя — x = 0, стекло — в сторону минуса ----------
+  const L = Math.max(5, D * 0.11);                 // толщина наплава (со стороны улицы)
+  const gt = D <= 60 ? 24 : 32;                     // стеклопакет
+  const gy = L + 3, Fm = Math.max(28, Fw - 20);     // корпус рамы до фальца; стекло заходит под наплав на 15 мм
+  const xe = -Fw + 15;                              // кромка стеклопакета
+  const slot = kind === 'strip' && W > 0 ? { y: D / 2, h: 8, d: E + 1 } : kind === 'plate' && W > 0 ? { y: D / 2, h: 6, d: E + 1 } : null;
+  const frameSec = (() => {
+    const wl = 2.2;
+    let s = '';
+    // стеклопакет: два стекла по 4 мм, дистанционная рамка, герметик; обрыв слева
+    const gx = -Fw - ext, brk = (y0, y1) => 'l2 -' + n((y1 - y0) / 4) + ' -4 -' + n((y1 - y0) / 4) + ' 4 -' + n((y1 - y0) / 4) + 'z';
+    s += '<path d="M' + n(gx) + ' ' + n(gy) + 'H' + n(xe) + 'V' + n(gy + gt) + 'H' + n(gx) + brk(gy, gy + gt) + '" fill="#e7f2f9" stroke="none" opacity=".75"/>';
+    s += '<path d="M' + n(gx) + ' ' + n(gy) + 'H' + n(xe) + 'V' + n(gy + 4) + 'H' + n(gx) + 'z" fill="url(#pfG)"' + st('#7fa8c4', 0.35) + '/>';
+    s += '<path d="M' + n(gx) + ' ' + n(gy + gt - 4) + 'H' + n(xe) + 'V' + n(gy + gt) + 'H' + n(gx) + 'z" fill="url(#pfG)"' + st('#7fa8c4', 0.35) + '/>';
+    if (!icon) {
+      s += rect(xe - 13, gy + 4, 8.5, gt - 8, ' rx=".6" fill="url(#pfS)"' + st('#7b858f', 0.35));
+      s += rect(xe - 4.5, gy + 4, 4.5, gt - 8, ' fill="#3b4046"');
+      // подкладка под стеклопакетом (на дне фальца)
+      s += rect(xe + 0.3, gy - 1, -Fm - xe - 0.6 + 0, gt + 2, ' fill="#6e7b88" opacity=".85"');
+    }
+    // корпус рамы
+    s += rect(-Fm, 0, Fm, D, ' rx="1.6" fill="url(#pfW)"' + st());
+    // наплав с уплотнителем к стеклу
+    s += '<path d="M' + n(-Fm + 0.5) + ' 0H' + n(-Fw + 1.6) + 'A1.6 1.6 0 0 0 ' + n(-Fw) + ' 1.6V' + n(L - 1.4) + 'A1.4 1.4 0 0 0 ' + n(-Fw + 1.4) + ' ' + n(L) + 'H' + n(-Fm + 0.5) + '" fill="url(#pfW)"' + st() + '/>';
+    s += rect(-Fw + 1.5, L, 3.2, gy - L, ' rx=".8" fill="#2f3439"');
+    // штапик (с камерой) и уплотнитель
+    const by = gy + gt + 2.6;
+    s += '<path d="M' + n(-Fm + 0.3) + ' ' + n(by) + 'H' + n(-Fw + 2) + 'Q' + n(-Fw) + ' ' + n(by) + ' ' + n(-Fw) + ' ' + n(by + 2) + 'V' + n(D - 4) + 'Q' + n(-Fw) + ' ' + n(D) + ' ' + n(-Fw + 4) + ' ' + n(D) + 'H' + n(-Fm + 0.3) + 'z" fill="url(#pfW)"' + st() + '/>';
+    if (!icon && D - by > 9) s += rect(-Fw + 3, by + 2.5, Fw - Fm - 6, D - by - 5, ' rx="1" fill="#f3f4f3"' + st('#c4c9ce', 0.35));
+    s += rect(-Fw + 1.5, gy + gt, 3.2, 2.6, ' rx=".8" fill="#2f3439"');
+    // камеры корпуса: средняя — с армированием
+    const ch = Math.max(3, Math.min(7, +o.chambers || 3));
+    const wts = ch === 3 ? [0.27, 0.46, 0.27] : (() => { const k = ch - 1, side = 0.6 / k; return [...Array(k / 2 | 0).fill(side), 0.4, ...Array(Math.ceil(k / 2)).fill(side)]; })();
+    const sum = wts.reduce((x, y) => x + y, 0);
+    let y = 0;
+    const mid = wts.indexOf(Math.max(...wts));
+    wts.forEach((w0, i) => {
+      const h = (D * w0) / sum;
+      const cy0 = y + (i === 0 ? wl : wl / 2), cy1 = y + h - (i === wts.length - 1 ? wl : wl / 2);
+      if (cy1 - cy0 > 1.2) s += rect(-Fm + wl, cy0, Fm - 2 * wl, cy1 - cy0, ' rx=".9" fill="#f4f5f4"' + st('#c2c7cc', 0.4));
+      if (i === mid && !icon) {
+        // сталь П-образная, открыта к фальцу
+        const x0 = -Fm + wl + 1.6, x1 = -wl - 1.6, y0 = cy0 + 1.4, y1 = cy1 - 1.4;
+        s += '<path d="M' + n(x0 + 3) + ' ' + n(y0) + 'H' + n(x1) + 'V' + n(y1) + 'H' + n(x0 + 3) + 'M' + n(x0 + 3) + ' ' + n(y0) + 'h-3M' + n(x0 + 3) + ' ' + n(y1) + 'h-3" fill="none" stroke="#7d8892" stroke-width="1.6" stroke-linejoin="round"/>';
+        s += '<path d="M' + n(x0 + 3) + ' ' + n(y0) + 'H' + n(x1) + 'V' + n(y1) + 'H' + n(x0 + 3) + '" fill="none" stroke="#c9d0d6" stroke-width=".45"/>';
+      } else if (i === mid) {
+        s += rect(-Fm + wl + 2, cy0 + 1.5, Fm - 2 * wl - 4, cy1 - cy0 - 3, ' fill="none" stroke="#7d8892" stroke-width="1.4"');
+      }
+      y += h;
+    });
+    // паз под соединитель на торце рамы
+    if (slot) s += rect(-slot.d, slot.y - slot.h / 2, slot.d + 0.4, slot.h, ' rx=".6" fill="#eef0f1"' + st('#8d949b', 0.45));
+    s += '<path d="M' + n(-Fm + 1.6) + ' 0.9H-1.6" stroke="#fff" stroke-width=".8" opacity=".9"/>';
     return s;
   })();
-  const place = (side) => {
-    const sx = side < 0 ? -G / 2 : G / 2, rot = side < 0 ? -th : th;
-    return '<g transform="rotate(' + rot + ' 0 ' + (D / 2) + ') translate(' + sx + ' 0)' + (side > 0 ? ' scale(-1 1)' : '') + '">' + fr + '</g>';
+
+  // Переходник эркерной трубы (седло): плоский к раме, вогнутый по трубе
+  const R = round ? (+o.size > 0 && +o.size / 2 <= a + 0.1 ? +o.size / 2 : Math.max(8, a - (o.adapter ? 6 : 0.5))) : 0;
+  const saddle = (() => {
+    if (!(round && o.adapter) || a - R < 1) return '';
+    const r = R + 0.3, yT = Math.max(1.2, q - r * 0.86), yB = Math.min(D - 1.2, q + r * 0.86);
+    const xT = a - Math.sqrt(Math.max(0, r * r - (q - yT) ** 2)), xB = a - Math.sqrt(Math.max(0, r * r - (q - yB) ** 2));
+    return '<path d="M0.2 ' + n(yT) + 'H' + n(xT) + 'A' + n(r) + ' ' + n(r) + ' 0 0 0 ' + n(xB) + ' ' + n(yB) + 'H0.2z" fill="' + A + '"' + sa + '/>'
+      + '<path d="M0.2 ' + n(yT) + 'h-2.4v2.4M0.2 ' + n(yB) + 'h-2.4v-2.4" fill="none" stroke="#a87a52" stroke-width=".9"/>';
+  })();
+  // Контуры замера (эркер/угол): продолжение наружной и внутренней плоскостей рам до пересечения
+  const contour = axial && !icon && Z < 180
+    ? '<path d="M0 0H' + n(a + q * ct) + '" stroke="#b5521d" stroke-width=".45" stroke-dasharray="2.2 1.4"/>'
+      + '<path d="M0 ' + n(D) + 'H' + n(a - p * ct) + '" stroke="#2f6fb0" stroke-width=".45" stroke-dasharray="2.2 1.4"/>'
+    : '';
+  const tf = (side) => (axial
+    ? 'rotate(' + n(side < 0 ? -th : th) + ' 0 ' + n(q) + ') translate(' + n(side < 0 ? -a : a) + ' 0)' + (side > 0 ? ' scale(-1 1)' : '')
+    : 'translate(' + n(side < 0 ? -G / 2 : G / 2) + ' 0)' + (side > 0 ? ' scale(-1 1)' : ''));
+  const place = (side) => '<g transform="' + tf(side) + '">' + frameSec + saddle + contour + '</g>';
+  // Перевод точки рамы (своих координат) в общие — для границ рисунка
+  const toG = (side, x, y) => {
+    let X = side < 0 ? x - (axial ? a : G / 2) : -x + (axial ? a : G / 2), Y = y;
+    if (!axial || !th) return [X, Y];
+    const r = ((side < 0 ? -th : th) * Math.PI) / 180, dy = Y - q;
+    return [X * Math.cos(r) - dy * Math.sin(r), X * Math.sin(r) + dy * Math.cos(r) + q];
   };
-  // Соединитель
-  const A = 'url(#pfA)', sa = st('#a87a52', 0.6);
+
+  // ---------- Соединитель ----------
   let c = '';
   if (kind === 'h') {
-    const t = 4, wo = Math.max(fout, G + 8), wi = Math.max(fin, G + 8), w = Math.max(G, 2.5);
-    c = '<path d="M' + (-wo / 2) + ' ' + (-t) + 'H' + (wo / 2) + 'V0H' + (w / 2) + 'V' + D + 'H' + (wi / 2) + 'V' + (D + t) + 'H' + (-wi / 2) + 'V' + D + 'H' + (-w / 2) + 'V0H' + (-wo / 2) + 'z" fill="' + A + '"' + sa + '/>';
+    const t = 3, wo = Math.max(W || fout, G + 8), wi = Math.max(W || fin, G + 8), w = Math.max(G, 3);
+    c += '<path d="M' + n(-wo / 2) + ' ' + (-t) + 'H' + n(wo / 2) + 'V1.6H' + n(wo / 2 - 1.4) + 'V0H' + n(w / 2) + 'V' + D + 'H' + n(wi / 2 - 1.4) + 'V' + n(D - 1.6) + 'H' + n(wi / 2) + 'V' + (D + t)
+      + 'H' + n(-wi / 2) + 'V' + n(D - 1.6) + 'H' + n(-wi / 2 + 1.4) + 'V' + D + 'H' + n(-w / 2) + 'V0H' + n(-wo / 2 + 1.4) + 'V1.6H' + n(-wo / 2) + 'z" fill="' + A + '"' + sa + '/>';
+    if (w > 6) c += rect(-w / 2 + 1.8, 1.8, w - 3.6, D - 3.6, ' rx="1" fill="' + inner + '"' + st('#d1b08c', 0.4)) + '<path d="M' + n(-w / 2 + 1.8) + ' ' + n(D / 2) + 'H' + n(w / 2 - 1.8) + '"' + st('#d1b08c', 0.5) + '/>';
+  } else if (kind === 'plate' && W > 0) {
+    // Соединительная планка: губки по лицу с двух сторон, перемычка в пазах рам
+    const t = 2.2;
+    c += rect(-W / 2, -t, W, t, ' rx=".8" fill="' + A + '"' + sa) + rect(-W / 2, D, W, t, ' rx=".8" fill="' + A + '"' + sa);
+    if (G > 0.5) c += rect(-G / 2, 0, G, D, ' fill="' + inner + '"' + sa);
+    c += rect(-W / 2, slot.y - 1.6, W, 3.2, ' rx=".6" fill="' + A + '"' + sa);
   } else if (kind === 'plate') {
     const t = 2.5;
-    if (G > 0.5) c += '<rect x="' + (-G / 2) + '" y="0" width="' + G + '" height="' + D + '" fill="' + A + '"' + sa + ' opacity=".8"/>';
-    if (fout > 0) c += '<rect x="' + (-fout / 2) + '" y="' + (-t) + '" width="' + fout + '" height="' + t + '" rx=".8" fill="' + A + '"' + sa + '/>';
-    if (fin > 0) c += '<rect x="' + (-fin / 2) + '" y="' + D + '" width="' + fin + '" height="' + t + '" rx=".8" fill="' + A + '"' + sa + '/>';
-    for (const x of [-Math.max(fin, 16) / 2 + 5, Math.max(fin, 16) / 2 - 5]) c += '<path d="M' + x + ' ' + (D + t) + 'v-9" stroke="#5f6a74" stroke-width="1.4"/><rect x="' + (x - 2) + '" y="' + (D + t) + '" width="4" height="1.2" rx=".4" fill="#5f6a74"/>';
-  } else if (kind === 'pipe') {
-    const r = Math.max(G, fin, fout, 20) / 2;
-    c = '<circle cx="0" cy="' + (D / 2) + '" r="' + r + '" fill="' + A + '"' + sa + '/><circle cx="0" cy="' + (D / 2) + '" r="' + (r * 0.62) + '" fill="url(#pfS)"' + st('#6f7a84', 0.5) + '/><circle cx="0" cy="' + (D / 2) + '" r="' + (r * 0.42) + '" fill="#fff"' + st('#9aa4ae', 0.4) + '/>';
-  } else if (angled) {
-    const r = Math.max(G / 2, 7);
-    if (kind === 'corner') c = '<rect x="' + (-r) + '" y="' + (D / 2 - r) + '" width="' + (2 * r) + '" height="' + (2 * r) + '" rx="1.2" transform="rotate(45 0 ' + (D / 2) + ')" fill="' + A + '"' + sa + '/><rect x="' + (-r * 0.45) + '" y="' + (D / 2 - r * 0.45) + '" width="' + (r * 0.9) + '" height="' + (r * 0.9) + '" transform="rotate(45 0 ' + (D / 2) + ')" fill="url(#pfS)"' + st('#6f7a84', 0.4) + '/>';
-    else c = '<circle cx="0" cy="' + (D / 2) + '" r="' + r + '" fill="' + A + '"' + sa + '/><circle cx="0" cy="' + (D / 2) + '" r="' + (r * 0.45) + '" fill="url(#pfS)"' + st('#6f7a84', 0.4) + '/>';
+    if (G > 0.5) c += rect(-G / 2, 0, G, D, ' fill="' + A + '"' + sa + ' opacity=".8"');
+    if (fout > 0) c += rect(-fout / 2, -t, fout, t, ' rx=".8" fill="' + A + '"' + sa);
+    if (fin > 0) c += rect(-fin / 2, D, fin, t, ' rx=".8" fill="' + A + '"' + sa);
+    for (const x of [-Math.max(fin, 16) / 2 + 5, Math.max(fin, 16) / 2 - 5]) c += '<path d="M' + n(x) + ' ' + n(D + t) + 'v-9" stroke="#5f6a74" stroke-width="1.4"/>' + rect(x - 2, D + t, 4, 1.2, ' rx=".4" fill="#5f6a74"');
+  } else if (kind === 'strip' && W > 0) {
+    // Скрытый соединитель: «косточка» с зацепами в пазах обеих рам, рамы почти встык
+    const h = 5.2, x = W / 2, y0 = D / 2 - h / 2;
+    c += '<path d="M' + n(-x) + ' ' + n(y0) + 'H' + n(x) + 'l-1.6 ' + n(h / 2) + ' 1.6 ' + n(h / 2) + 'H' + n(-x) + 'l1.6 -' + n(h / 2) + 'z" fill="' + A + '"' + sa + '/>';
+    if (G > 0.3) c += rect(-G / 2, 0, G, 2.2, ' fill="#2f3439"') + rect(-G / 2, D - 2.2, G, 2.2, ' fill="#2f3439"');
+  } else if (round) {
+    const cy = q;
+    c += '<circle cx="0" cy="' + n(cy) + '" r="' + n(R) + '" fill="' + A + '"' + sa + '/>';
+    c += '<circle cx="0" cy="' + n(cy) + '" r="' + n(R - 2.4) + '" fill="' + inner + '"' + st('#d1b08c', 0.4) + '/>';
+    if (!icon || R > 12) for (let k = 0; k < 8; k++) {
+      const an = (k * Math.PI) / 4 + Math.PI / 8, r1 = R - 2.4, r2 = R * 0.56;
+      c += '<path d="M' + n(r1 * Math.cos(an)) + ' ' + n(cy + r1 * Math.sin(an)) + 'L' + n(r2 * Math.cos(an)) + ' ' + n(cy + r2 * Math.sin(an)) + '"' + st('#c99f72', 1.1) + '/>';
+    }
+    c += '<circle cx="0" cy="' + n(cy) + '" r="' + n(R * 0.56) + '" fill="' + inner + '"' + st('#c99f72', 0.9) + '/>';
+    c += '<circle cx="0" cy="' + n(cy) + '" r="' + n(R * 0.4) + '" fill="#fff" stroke="#7d8892" stroke-width="' + n(Math.max(1.4, R * 0.07)) + '"/>';
+  } else if (square) {
+    const h = Math.min(a, (+o.size || 2 * a) / 2);
+    let sq = rect(-h, q - h, 2 * h, 2 * h, ' rx="1.6" fill="' + A + '"' + sa);
+    sq += rect(-h + 2.4, q - h + 2.4, 2 * h - 4.8, 2 * h - 4.8, ' rx="1" fill="' + inner + '"' + st('#d1b08c', 0.4));
+    sq += rect(-h * 0.5, q - h * 0.5, h, h, ' fill="none" stroke="#7d8892" stroke-width="' + n(Math.max(1.4, h * 0.07)) + '"');
+    sq += '<path d="M' + n(-h + 2.4) + ' ' + n(q - h + 2.4) + 'L' + n(-h * 0.5) + ' ' + n(q - h * 0.5) + 'M' + n(h - 2.4) + ' ' + n(q - h + 2.4) + 'L' + n(h * 0.5) + ' ' + n(q - h * 0.5)
+      + 'M' + n(-h + 2.4) + ' ' + n(q + h - 2.4) + 'L' + n(-h * 0.5) + ' ' + n(q + h * 0.5) + 'M' + n(h - 2.4) + ' ' + n(q + h - 2.4) + 'L' + n(h * 0.5) + ' ' + n(q + h * 0.5) + '"' + st('#c99f72', 0.9) + '/>';
+    c += '<g transform="rotate(' + n(-th) + ' 0 ' + n(q) + ')">' + sq + '</g>';
   } else {
-    // «Лапша» / соединительный профиль: вставка на всю глубину, лицо — полоса по ширине лица
+    // «Лапша» / соединительный профиль без размеров: вставка на всю глубину
     const w = Math.max(G, 2);
-    c = '<rect x="' + (-w / 2) + '" y="0" width="' + w + '" height="' + D + '" fill="' + A + '"' + sa + '/>';
-    if (w > 6) c += '<path d="M' + (-w / 2 + 1) + ' ' + (D * 0.33) + 'H' + (w / 2 - 1) + 'M' + (-w / 2 + 1) + ' ' + (D * 0.66) + 'H' + (w / 2 - 1) + '"' + st('#d1b08c', 0.5) + '/>';
-    if (fout > w + 0.5) c += '<rect x="' + (-fout / 2) + '" y="-2" width="' + fout + '" height="2" fill="' + A + '"' + sa + '/>';
-    if (fin > w + 0.5) c += '<rect x="' + (-fin / 2) + '" y="' + D + '" width="' + fin + '" height="2" fill="' + A + '"' + sa + '/>';
+    c += rect(-w / 2, 0, w, D, ' fill="' + A + '"' + sa);
+    if (w > 6) c += '<path d="M' + n(-w / 2 + 1) + ' ' + n(D * 0.33) + 'H' + n(w / 2 - 1) + 'M' + n(-w / 2 + 1) + ' ' + n(D * 0.66) + 'H' + n(w / 2 - 1) + '"' + st('#d1b08c', 0.5) + '/>';
+    if (fout > w + 0.5) c += rect(-fout / 2, -2, fout, 2, ' fill="' + A + '"' + sa);
+    if (fin > w + 0.5) c += rect(-fin / 2, D, fin, 2, ' fill="' + A + '"' + sa);
   }
-  // Размеры
-  const dim = (x1, x2, y, label, up) => {
+
+  // ---------- Границы рисунка ----------
+  const xs = [], ys = [];
+  for (const side of [-1, 1]) for (const [x, y] of [[-Fw - ext, -1], [-Fw - ext, D + 1], [0, -1], [0, D + 1]]) { const [X, Y] = toG(side, x, y); xs.push(X); ys.push(Y); }
+  if (round) { xs.push(-R, R); ys.push(q - R, q + R); }
+  if (square) { const h = Math.min(a, (+o.size || 2 * a) / 2) * Math.SQRT2; ys.push(q - h, q + h); }
+  if (kind === 'h' || kind === 'plate') ys.push(-3.5, D + 3.5);
+  let minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+
+  if (icon) {
+    const pad = 2;
+    const vb = [minX - pad, minY - pad, maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+    return '<svg viewBox="' + vb.map(n).join(' ') + '" class="pfi" aria-hidden="true">' + place(-1) + place(1) + c + '</svg>';
+  }
+
+  // ---------- Размеры и подписи ----------
+  const dim = (x1, x2, y, label, up, color = '#b5521d') => {
     if (!(x2 - x1 > 0.4)) return '';
     const ty = up ? y - 2.4 : y + 6.4;
-    return '<path d="M' + x1 + ' ' + (y - 2.5) + 'v5M' + x2 + ' ' + (y - 2.5) + 'v5M' + x1 + ' ' + y + 'H' + x2 + '" stroke="#b5521d" stroke-width=".45"/>'
-      + '<text x="' + ((x1 + x2) / 2) + '" y="' + ty + '" font-size="5.6" fill="#b5521d" text-anchor="middle"' + T + '>' + label + '</text>';
+    return '<path d="M' + n(x1) + ' ' + n(y - 2.5) + 'v5M' + n(x2) + ' ' + n(y - 2.5) + 'v5M' + n(x1) + ' ' + n(y) + 'H' + n(x2) + '" stroke="' + color + '" stroke-width=".45"/>'
+      + '<text x="' + n((x1 + x2) / 2) + '" y="' + n(ty) + '" font-size="5.4" fill="' + color + '" text-anchor="middle"' + T + '>' + label + '</text>';
   };
   let dims = '';
-  if (!angled) {
-    if (fout > 0) dims += dim(-fout / 2, fout / 2, -10, 'снаружи ' + fout, true);
-    if (fin > 0) dims += dim(-fin / 2, fin / 2, D + 10, 'изнутри ' + fin, false);
+  const r1 = (v) => Math.round(v * 10) / 10;
+  if (!axial) {
+    let yt = -8;
+    const hasW = W > 0 && (kind === 'h' || kind === 'plate' || kind === 'strip');
+    if (hasW) dims += dim(-W / 2, W / 2, yt - 11, 'ширина ' + r1(W) + ' (заход по ' + r1(E) + ')', true, '#6b5a48');
+    if (G > 0.4) dims += dim(-G / 2, G / 2, yt, 'зазор ' + r1(G), true);
+    else dims += '<text x="0" y="' + (yt - 2) + '" font-size="5.4" fill="#b5521d" text-anchor="middle"' + T + '>встык</text>';
+    if (!hasW && fout > 0 && Math.abs(fout - G) > 0.5) dims += dim(-fout / 2, fout / 2, yt - 11, 'лицо снаружи ' + fout, true, '#6b5a48');
+    if (fin > 0 && !(kind === 'strip' && hasW)) dims += dim(-fin / 2, fin / 2, D + 10, 'изнутри ' + fin, false);
+    minY = Math.min(minY, yt - 21); maxY = Math.max(maxY, D + 18);
+  } else {
+    // ось, расстояние a, контуры замера и угол
+    dims += '<circle cx="0" cy="' + n(q) + '" r="1.1" fill="#b5521d"/>';
+    const [ex, ey] = toG(-1, 0, q);
+    dims += '<path d="M' + n(ex) + ' ' + n(ey) + 'L0 ' + n(q) + '" stroke="#b5521d" stroke-width=".4" stroke-dasharray="1.2 1"/>';
+    dims += '<text x="' + n(ex / 2) + '" y="' + n((ey + q) / 2 - 2) + '" font-size="5" fill="#b5521d" text-anchor="middle"' + T + '>a ' + r1(a) + '</text>';
+    if (Z < 180) {
+      const ao = toG(-1, a + q * ct, 0), ai = toG(-1, a - p * ct, D);
+      dims += '<circle cx="' + n(ao[0]) + '" cy="' + n(ao[1]) + '" r="1" fill="#b5521d"/><text x="' + n(ao[0]) + '" y="' + n(ao[1] - 3) + '" font-size="5.2" fill="#b5521d" text-anchor="middle"' + T + '>наружный контур: ' + r1(2 * (a + q * ct)) + '</text>';
+      // Угол — дугой от вершины внутреннего контура (в помещении), под ним — размер по внутреннему контуру
+      const Ra = 15, rad = (th * Math.PI) / 180, cx = ai[0], cy = ai[1];
+      const x1 = -Ra * Math.cos(rad), y1 = cy + Ra * Math.sin(rad);
+      dims += '<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="1" fill="#2f6fb0"/>';
+      dims += '<path d="M' + n(cx + x1) + ' ' + n(y1) + 'A' + Ra + ' ' + Ra + ' 0 0 0 ' + n(cx - x1) + ' ' + n(y1) + '" fill="none" stroke="#b5521d" stroke-width=".6" stroke-dasharray="2 1.4"/>'
+        + '<text x="' + n(cx) + '" y="' + n(cy + Ra + 8) + '" font-size="8" font-weight="700" fill="#b5521d" text-anchor="middle"' + T + '>' + Z + '°</text>'
+        + '<text x="' + n(cx) + '" y="' + n(cy + Ra + 16) + '" font-size="5.2" fill="#2f6fb0" text-anchor="middle"' + T + '>внутренний контур: ' + r1(Math.max(0, 2 * (a - p * ct))) + '</text>';
+      minY = Math.min(minY, ao[1] - 10); maxY = Math.max(maxY, cy + Ra + 19);
+    } else {
+      dims += dim(-G / 2, G / 2, -8, 'зазор ' + r1(G), true);
+      minY = Math.min(minY, -18);
+    }
   }
-  const half = G / 2 + Fw + ext + 4;
-  // Границы рисунка: у эркера и угла рамы уходят вниз (к помещению), угол стойки — вверх (на улицу)
-  const rad = th * Math.PI / 180, rc = Math.max(G / 2, 7), reach = kind === 'corner' ? rc * Math.SQRT2 : rc;
-  const top = angled ? Math.min(-4, D / 2 - reach) : -12;
-  const bottom = angled ? Math.max(D / 2 + (D / 2) * Math.cos(rad) + half * Math.sin(rad), D / 2 + reach + 22) : D + 13;
-  const ulY = top - 9, poY = bottom + 13;
-  const vb = [-half - 4, ulY - 8, 2 * half + 8, poY + 4 - (ulY - 8)];
-  let s = '<svg viewBox="' + vb.map((v) => +v.toFixed(1)).join(' ') + '" class="conn-sec" role="img" aria-label="Разрез соединения блоков">';
-  s += '<text x="0" y="' + ulY.toFixed(1) + '" font-size="7" fill="#8a7d70" text-anchor="middle"' + T + '>улица</text>';
-  s += '<text x="0" y="' + poY.toFixed(1) + '" font-size="7" fill="#8a7d70" text-anchor="middle"' + T + '>помещение</text>';
+  const ulY = minY - 4, poY = maxY + 10;
+  const vb = [minX - 4, ulY - 8, maxX - minX + 8, poY + 4 - (ulY - 8)];
+  let s = '<svg viewBox="' + vb.map(n).join(' ') + '" class="conn-sec" role="img" aria-label="Разрез соединения блоков">';
+  s += '<text x="0" y="' + n(ulY) + '" font-size="7" fill="#8a7d70" text-anchor="middle"' + T + '>улица</text>';
+  s += '<text x="0" y="' + n(poY) + '" font-size="7" fill="#8a7d70" text-anchor="middle"' + T + '>помещение</text>';
   s += place(-1) + place(1) + c + dims;
-  if (angled) {
-    // Дуга угла со стороны помещения — от направления левой рамы к правой, ниже соединителя
-    const R = reach + 10, cy = D / 2;
-    const x1 = -R * Math.cos(rad), y1 = cy + R * Math.sin(rad), x2 = -x1;
-    s += '<path d="M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + 'A' + R + ' ' + R + ' 0 0 0 ' + x2.toFixed(1) + ' ' + y1.toFixed(1) + '" fill="none" stroke="#b5521d" stroke-width=".6" stroke-dasharray="2 1.4"/>'
-      + '<text x="0" y="' + (cy + R + 9) + '" font-size="8" font-weight="700" fill="#b5521d" text-anchor="middle"' + T + '>' + ang + '°</text>';
-  }
   return s + '</svg>';
 }
+
+/** Соединители блоков: те же разрезы, что в окне соединителя (две рамы сверху и соединитель), без подписей. */
+export const CONN_ICONS = {
+  strip: connSection({ kind: 'strip', gap: 2, width: 16, engage: 7, depth: 58, frame: 64, icon: true }),
+  h: connSection({ kind: 'h', gap: 18, width: 45, engage: 13.5, depth: 58, frame: 64, icon: true }),
+  plate: connSection({ kind: 'plate', gap: 9, width: 21, engage: 6, depth: 58, frame: 64, icon: true }),
+  pipe: connSection({ kind: 'pipe', gap: 40, size: 40, depth: 58, frame: 64, icon: true }),
+  bay: connSection({ kind: 'bay', angle: 135, axis: [36, 30, 28], size: 56, adapter: true, depth: 58, frame: 64, icon: true }),
+  corner: connSection({ kind: 'corner', angle: 90, axis: [29, 29, 29], size: 58, depth: 58, frame: 64, icon: true }),
+  adapter: wrap(frame(6, 12, 24, 16) + '<path d="M30 12h6a8 8 0 0 0 0 16h-6z" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/>'
+    + '<circle cx="44" cy="20" r="8" fill="#fbf1e4" stroke="#a87a52" stroke-width=".7" stroke-dasharray="1.6 1.2"/>'),
+};
+

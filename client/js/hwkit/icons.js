@@ -40,7 +40,8 @@ const hbar = (x, y, w, h) => '<rect x="' + x + '" y="' + y + '" width="' + w + '
 /** Грибковая цапфа (вид сверху): шляпка с бликом и тенью. */
 const cam = (x, y, r = 3.4) => '<circle cx="' + (x + 0.6) + '" cy="' + (y + 0.9) + '" r="' + r + '" fill="#000" opacity=".18"/>'
   + '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="url(#hwCam)" stroke="#66707b" stroke-width=".7"/>'
-  + '<circle cx="' + x + '" cy="' + y + '" r="' + (r * 0.36) + '" fill="#9aa3ad"/>';
+  + '<circle cx="' + (x + r * 0.16) + '" cy="' + (y + r * 0.1) + '" r="' + (r * 0.5) + '" fill="#aab3bc" stroke="#66707b" stroke-width=".4"/>'
+  + '<path d="M' + (x + r * 0.16 - r * 0.28) + ' ' + (y + r * 0.1) + 'h' + (r * 0.56) + '" stroke="#3d444c" stroke-width="' + Math.max(0.5, r * 0.17).toFixed(2) + '" stroke-linecap="round"/>';
 /** Винт под крестовую отвёртку. */
 const screw = (x, y) => '<circle cx="' + x + '" cy="' + y + '" r="1.55" fill="#4f5761"/>'
   + '<path d="M' + (x - 0.9) + ' ' + y + 'h1.8M' + x + ' ' + (y - 0.9) + 'v1.8" stroke="#c9d0d7" stroke-width=".45"/>';
@@ -54,14 +55,42 @@ const WIN = '<rect x="6" y="5" width="36" height="38" rx="2"/><rect x="11" y="10
 const COLORS = { B: '#ffffff', K: '#7a4a2b', A: '#3b4149', BLACK: '#121212', W: '#ffffff', S: '#c0c4ca', G: '#c9a44c' };
 const dimV = (x, y1, y2, t) => '<path d="M' + x + ' ' + y1 + 'V' + y2 + 'M' + (x - 2) + ' ' + y1 + 'h4M' + (x - 2) + ' ' + y2 + 'h4" stroke="#8a6a52" stroke-width=".8"/>'
   + '<text x="' + (x + 2.5) + '" y="' + ((y1 + y2) / 2 + 3) + '" font-size="8.5" font-weight="700" fill="#8a4b26">' + t + '</text>';
-/** Цапфа сбоку на планке: ролик (h — высота) или грибок. */
-const camSide = (h, mush) => hbar(4, 34, 40, 7) + '<rect x="9" y="36" width="4" height="3" rx="1" fill="#5d6670" opacity=".5"/>'
-  + (mush
-    ? '<rect x="20.5" y="' + (34 - h + 4) + '" width="7" height="' + (h - 4) + '" fill="url(#hwKn)" stroke="#66707b" stroke-width=".7"/>'
-      + '<path d="M13 ' + (34 - h + 5) + 'c0-6 22-6 22 0v1.6H13z" fill="url(#hwKn)" stroke="#66707b" stroke-width=".7"/>'
-    : '<rect x="18" y="' + (34 - h) + '" width="12" height="' + h + '" rx="1.2" fill="url(#hwKn)" stroke="#66707b" stroke-width=".7"/>'
-      + '<ellipse cx="24" cy="' + (34 - h) + '" rx="6" ry="1.8" fill="url(#hwCam)" stroke="#66707b" stroke-width=".6"/>'
-      + '<path d="M20.6 ' + (36 - h) + 'v' + (h - 3) + '" stroke="#fff" stroke-width="1" opacity=".8"/>');
+/** Цилиндр в лёгкой перспективе: тело (нижняя дуга видна) и верхний торец. */
+const cyl = (cx, yb, yt, rx, ry, fill = 'url(#hwKn)', topFill = 'url(#hwCam)') =>
+  '<path d="M' + (cx - rx) + ' ' + yb + 'V' + yt + 'h' + (2 * rx) + 'V' + yb + 'A' + rx + ' ' + ry + ' 0 0 1 ' + (cx - rx) + ' ' + yb + 'z" fill="' + fill + '" stroke="#5f6974" stroke-width=".7"/>'
+  + '<ellipse cx="' + cx + '" cy="' + yt + '" rx="' + rx + '" ry="' + ry + '" fill="' + topFill + '" stroke="#5f6974" stroke-width=".6"/>';
+/** Кольцевая канавка на цилиндре (передняя половина). */
+const ring = (cx, y, rx, ry) => '<path d="M' + (cx - rx) + ' ' + y + 'A' + rx + ' ' + ry + ' 0 0 0 ' + (cx + rx) + ' ' + y + '" fill="none" stroke="#56606b" stroke-width=".8" opacity=".75"/>'
+  + '<path d="M' + (cx - rx) + ' ' + (y + 0.9) + 'A' + rx + ' ' + ry + ' 0 0 0 ' + (cx + rx) + ' ' + (y + 0.9) + '" fill="none" stroke="#fff" stroke-width=".5" opacity=".7"/>';
+/** Эксцентрик на торце цапфы: смещённая шайба со шлицем под шестигранник — им регулируют прижим. */
+const ecc = (cx, y, rx) => '<ellipse cx="' + (cx + rx * 0.22) + '" cy="' + y + '" rx="' + (rx * 0.5) + '" ry="' + (rx * 0.19) + '" fill="#8e98a3" stroke="#5f6974" stroke-width=".45"/>'
+  + '<path d="M' + (cx + rx * 0.22 - rx * 0.24) + ' ' + y + 'h' + (rx * 0.48) + '" stroke="#3d444c" stroke-width=".9" stroke-linecap="round"/>'
+  + '<circle cx="' + (cx - rx * 0.55) + '" cy="' + (y - 0.15) + '" r=".55" fill="#b5521d"/>';
+/**
+ * Цапфа на планке привода (вид сбоку в перспективе), как на фото в каталоге:
+ * ролик — цилиндр с вращающейся втулкой (11 или 8 мм над планкой), грибок — ножка с конусом и шляпкой (антивзлом).
+ */
+const camSide = (h, mush) => {
+  const cx = 24, yb = 32.6, yt = yb - h;
+  const bar = '<path d="M4 34.2l3.4-3.3h37.4L44 34.2z" fill="#eef1f4" stroke="#8d97a2" stroke-width=".6"/>'
+    + '<rect x="4" y="34.2" width="40" height="7" rx="1.2" fill="url(#hwSV)" stroke="#717b86" stroke-width=".7"/>'
+    + '<path d="M7 36.6h34" stroke="#fff" stroke-width=".8" opacity=".85"/>'
+    + '<path d="M9.5 32.6h7M31.5 32.6h7" stroke="#5d6670" stroke-width="1.3" stroke-linecap="round" opacity=".5"/>'
+    + '<ellipse cx="12" cy="32.6" rx="1.7" ry=".75" fill="#4f5761"/><ellipse cx="36" cy="32.6" rx="1.7" ry=".75" fill="#4f5761"/>'
+    + '<ellipse cx="' + cx + '" cy="' + (yb + 0.5) + '" rx="7.5" ry="2" fill="#000" opacity=".16"/>';
+  if (mush) {
+    const yh = yt + 4.6;
+    return bar + cyl(cx, yb, yh + 3.6, 3, 1.1, 'url(#hwKn)', '#9aa3ad')
+      + '<path d="M' + (cx - 3) + ' ' + (yh + 3.8) + 'L' + (cx - 7) + ' ' + yh + 'h14L' + (cx + 3) + ' ' + (yh + 3.8) + 'A3 1.1 0 0 1 ' + (cx - 3) + ' ' + (yh + 3.8) + 'z" fill="url(#hwKn)" stroke="#5f6974" stroke-width=".7"/>'
+      + cyl(cx, yh, yt, 7, 2.3) + ecc(cx, yt, 7)
+      + '<path d="M' + (cx - 5.4) + ' ' + (yt + 1.2) + 'v' + (yh - yt - 0.6) + '" stroke="#fff" stroke-width=".9" opacity=".85"/>';
+  }
+  const rx = 5.6;
+  return bar + cyl(cx, yb, yt, rx, 1.9)
+    + ring(cx, yt + h * 0.3, rx, 1.9) + ring(cx, yb - h * 0.22, rx, 1.9)
+    + '<path d="M' + (cx - rx + 1.5) + ' ' + (yt + 1.6) + 'v' + (h - 2.6) + '" stroke="#fff" stroke-width="1.1" opacity=".85" stroke-linecap="round"/>'
+    + ecc(cx, yt, rx);
+};
 /** Угол окна (вид изнутри): рама и створка — белый ПВХ. */
 const corner = '<path d="M4 4h40v8H12v32H4z" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".8"/><path d="M12 12h32v8H20v24h-8z" fill="#fff" stroke="#c9ccd0" stroke-width=".8"/>'
   + '<rect x="20" y="20" width="24" height="24" fill="#e3f0f9"/>';
@@ -85,8 +114,8 @@ const midLock = (dash) => '<rect x="4" y="30" width="40" height="12" rx="1.5" fi
 
 const PARAM = {
   cam: {
-    11: real(camSide(19, false) + dimV(38, 15, 34, '11')),
-    8: real(camSide(13, false) + dimV(38, 21, 34, '8')),
+    11: real(camSide(19, false) + dimV(37, 13.6, 32.6, '11')),
+    8: real(camSide(12.5, false) + dimV(37, 20.1, 32.6, '8')),
     v: real(camSide(17, true) + shield),
   },
   hinges: {

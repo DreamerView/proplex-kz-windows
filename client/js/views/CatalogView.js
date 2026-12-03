@@ -737,7 +737,7 @@ export default {
       return sy ? { fit_brand: sy.brand || null, fit_depth: +sy.depth_mm || null } : {};
     });
     /** Колонки доборов — по выбранному виду: у соединителей — лицо и разница глубины, у подставочных — добавка к габариту. */
-    const CONN_ONLY = ['conn_face_in', 'conn_face_out', 'conn_depth_diff'];
+    const CONN_ONLY = ['conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in'];
     const addonCols = computed(() => {
       const k = addonKind.value;
       return addonColsAll.filter((c) => !(k === 'addon' && (CONN_ONLY.includes(c.f) || c.f === 'conn_kind')) && !(k === 'pilaster' && CONN_ONLY.includes(c.f))
@@ -765,6 +765,14 @@ export default {
         hint: 'Соединитель — ставится между блоками составного изделия (вид определяет рисунок). Пилястра — снаружи на импост: «Добавка к габариту» = вынос наружу, «Размеры» = лицо×вынос, металл — в «Подходит к». Пусто — добор по краю рамы' },
       { f: 'conn_face_in', label: 'Лицо изнутри, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'Видимая ширина соединителя изнутри (насколько «одевается» на рамы). 0 — изнутри не виден' },
       { f: 'conn_face_out', label: 'Лицо снаружи, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'То же снаружи' },
+      { f: 'conn_width', label: 'Ширина соед., мм', type: 'num', w: 80, placeholder: '—',
+        hint: 'Полная ширина соединителя в плоскости окна (вместе с частью, что уходит в пазы рам). Задана — зазор между рамами = ширина − 2 × заход, «Добавка к габариту» не нужна' },
+      { f: 'conn_engage', label: 'Заход рамы, мм', type: 'num', w: 75, placeholder: '0',
+        hint: 'На сколько мм каждая рама заходит в соединитель (в паз H-профиля, на косточку скрытого соединителя). Рамы блоков считаются с учётом захода' },
+      { f: 'conn_axis', label: 'Ось → торец рамы, мм', type: 'num', w: 85, placeholder: '—',
+        hint: 'Эркерная труба / угол по каталогу: от оси соединителя до торца рамы (a), вместе с переходником. Задано — зазор считается от угла: по наружному контуру 2·(a + q·ctg(Z/2)), по внутреннему 2·(a − p·ctg(Z/2))' },
+      { f: 'conn_axis_out', label: 'Ось → улица, мм', type: 'num', w: 75, placeholder: '= a', hint: 'От оси соединителя до наружной плоскости рам (q)' },
+      { f: 'conn_axis_in', label: 'Ось → комната, мм', type: 'num', w: 75, placeholder: '= a', hint: 'От оси соединителя до внутренней плоскости рам (p). q + p = глубина рамы' },
       { f: 'conn_depth_diff', label: 'Разница глубины, мм', type: 'int', w: 80, placeholder: '0', hint: 'Можно соединять блоки систем с разной монтажной глубиной не больше чем на столько мм (например, дверь 70 мм и окно 58 мм через H-профиль)' },
       { f: 'price', label: 'Цена за м', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Правила конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 },
@@ -981,7 +989,7 @@ export default {
     const loadAccColors = () => api.adminList('acc_colors').then((r) => (accList.value = r.data)).catch(() => {});
     watch(table, (t) => { if (t === 'colors') loadColors(); if (t === 'acc_colors') loadAccColors(); }, { immediate: true });
     const ACC_EL = [{ v: 'handle', t: 'Ручки', per: 'за шт' }, { v: 'hinge_cover', t: 'Накладки на петли', per: 'за комплект на створку' }, { v: 'seal', t: 'Уплотнитель', per: 'за п.м.' },
-      { v: 'sill', t: 'Подоконник', per: 'за м²' }, { v: 'drip', t: 'Отлив', per: 'за п.м.' }, { v: 'mosquito', t: 'Москитная сетка', per: 'за м²' }];
+      { v: 'sill', t: 'Подоконник', per: 'за м²' }, { v: 'drip', t: 'Отлив', per: 'за п.м.' }, { v: 'slope', t: 'Откосы', per: 'за м² панели' }, { v: 'mosquito', t: 'Москитная сетка', per: 'за м²' }];
     const accPalette = computed(() => ACC_EL.map((g) => ({ ...g, list: accList.value.filter((c) => c.element === g.v).sort((a, b) => (b.is_default - a.is_default) || (a.sort - b.sort)) })));
     // ----- Подоконники, отливы, откосы -----
     const sillNo = (role) => SILL_ROLES.find((r) => r.v === role)?.n || 9;
@@ -1024,7 +1032,7 @@ export default {
     ];
     const accCols = [
       { f: 'element', label: 'Элемент', type: 'select', w: 160,
-        options: [{ v: 'handle', t: 'Ручка' }, { v: 'hinge_cover', t: 'Накладки на петли' }, { v: 'seal', t: 'Уплотнитель' }, { v: 'sill', t: 'Подоконник' }, { v: 'drip', t: 'Отлив' }, { v: 'mosquito', t: 'Москитная сетка' }] },
+        options: [{ v: 'handle', t: 'Ручка' }, { v: 'hinge_cover', t: 'Накладки на петли' }, { v: 'seal', t: 'Уплотнитель' }, { v: 'sill', t: 'Подоконник' }, { v: 'drip', t: 'Отлив' }, { v: 'slope', t: 'Откосы' }, { v: 'mosquito', t: 'Москитная сетка' }] },
       { f: 'name', label: 'Цвет', type: 'text', w: 180 }, { f: 'hex', label: 'Образец', type: 'color', w: 60 },
       { f: 'price_add', label: 'Доплата за ед.', type: 'num', w: 100 },
       { f: 'is_default', label: 'Базовый', type: 'bool', hint: 'Базовый цвет группы — без доплаты, выбран по умолчанию' },

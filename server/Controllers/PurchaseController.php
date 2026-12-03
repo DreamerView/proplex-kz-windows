@@ -18,7 +18,7 @@ use App\Request;
 final class PurchaseController
 {
     private const ROLE_CATEGORY = [
-        'frame' => 'Профиль', 'sash' => 'Профиль', 'mullion' => 'Профиль', 'bead' => 'Профиль', 'threshold' => 'Профиль',
+        'frame' => 'Профиль', 'sash' => 'Профиль', 'mullion' => 'Профиль', 'bead' => 'Профиль', 'threshold' => 'Профиль', 'threshold_pvc' => 'Профиль',
         'addon' => 'Доборные элементы',
         'reinf_frame' => 'Армирование (металл)', 'reinf_sash' => 'Армирование (металл)', 'reinf_mullion' => 'Армирование (металл)',
         'seal_contour' => 'Уплотнители', 'seal_glass' => 'Уплотнители',

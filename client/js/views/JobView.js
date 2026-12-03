@@ -150,6 +150,14 @@ export default {
                     <td class="r">{{ b.n }}</td><td class="r"><b>{{ b.n * p.qty }}</b></td>
                   </tr></tbody>
                 </table>
+                <!-- Задание: отверстия (водоотвод, термокомпенсация, давление) и подкладки под стеклопакет — по каталогу системы -->
+                <template v-if="(p.geometry.drill || []).length">
+                  <h4 class="drill-title">Отверстия и подкладки <small class="muted">— на эскизе: ▭ №1 в фальце, ▬ наружу, ○ Ø6; подкладки ■ несущие, ▨ дистанционные</small></h4>
+                  <table class="table table--dense sheet-table drill-table">
+                    <thead><tr><th>Элемент</th><th>Где</th><th>Что сделать</th></tr></thead>
+                    <tbody><tr v-for="(d, i) in p.geometry.drill" :key="i"><td><b>{{ d.el }}</b></td><td>{{ d.where }}</td><td class="small">{{ d.what }}</td></tr></tbody>
+                  </table>
+                </template>
               </div>
             </div>
           </template>

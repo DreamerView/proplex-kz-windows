@@ -2697,3 +2697,5 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .stage-note__in { min-width: 0; max-width: 100%; padding: 3px 8px; font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   background: var(--c-primary-soft); border-radius: 999px; }
 .stage-note b { color: var(--c-text); }
+/* Обновление программы с GitHub */
+.sys-upd { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: baseline; padding: 10px 12px; border: 1px dashed var(--c-border); border-radius: 8px; font-size: 13px; }

@@ -14,6 +14,21 @@ export default {
         <div class="kpi"><span>Размер базы</span><b>{{ s.db_mb }} МБ</b><small>PHP {{ s.php }}</small></div>
       </div>
 
+      <div v-if="s && s.update" class="card">
+        <div class="card__head"><h2 class="card__title">Обновление программы с GitHub</h2>
+          <button class="btn btn--sm" :disabled="busy || !s.update.can_run" @click="updateApp">{{ busy ? 'Проверяю…' : 'Проверить и обновить сейчас' }}</button></div>
+        <p class="muted small">Программа сама проверяет GitHub ({{ s.update.repo }}, ветка {{ s.update.branch }}) раз в {{ s.update.every_min }} мин, пока ею пользуются.
+          Появился новый коммит — скачивает его и ставит поверх. Не трогает <code>.env</code> (пароли базы) и <code>storage/</code> (копии, журналы).
+          Обновления базы применяются сами, с резервной копией перед этим. Заходить в панель хостинга не нужно.</p>
+        <div class="sys-upd">
+          <span>Автообновление: <b :class="s.update.auto ? 'text-ok' : 'text-danger'">{{ s.update.auto ? 'включено' : 'выключено' }}</b><small v-if="!s.update.auto" class="muted"> — {{ s.update.off_reason }}</small></span>
+          <span>Версия: <a v-if="s.update.sha" :href="'https://github.com/' + s.update.repo + '/commit/' + s.update.sha" target="_blank" rel="noopener"><code>{{ s.update.sha.slice(0, 7) }}</code></a><span v-else class="muted">ещё не обновлялась отсюда</span>
+            <small v-if="s.update.deployed_at" class="muted"> · {{ when(s.update.deployed_at) }}</small></span>
+          <span v-if="s.update.checked_at">Проверка: <small class="muted">{{ when(s.update.checked_at) }}</small></span>
+        </div>
+        <p v-if="s.update.error" class="alert alert--error">Последняя попытка не удалась: {{ s.update.error }}</p>
+      </div>
+
       <div class="card">
         <div class="card__head"><h2 class="card__title">Обновления базы</h2>
           <button class="btn btn--sm" :disabled="busy || !s || !s.migrations.pending.length" @click="migrate">Применить обновления</button></div>
@@ -70,6 +85,9 @@ export default {
     }
     const migrate = () => run(api.migrate, (r) => (r.applied.length ? 'Применено: ' + r.applied.join(', ') + (r.backup ? ' · копия ' + r.backup : '') : 'Обновлений нет'));
     const backup = () => run(api.backup, (r) => 'Копия создана: ' + r.name);
+    // После обновления — перезагрузить страницу, чтобы открылась новая версия
+    const updateApp = () => run(api.updateApp, (r) => { if (r.updated) setTimeout(() => location.reload(), 1500); return r.message; });
+    const when = (t) => new Date(t * 1000).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     // Выгрузка формируется на сервере — список копий обновить чуть позже
     const later = () => setTimeout(load, 4000);
     const file = ref(null);
@@ -90,6 +108,6 @@ export default {
 Все текущие данные заменятся данными копии; перед этим будет сделана резервная копия текущих.`)) return;
       restore(() => api.restoreBackup(b.name));
     };
-    return { s, error, msg, busy, migrate, backup, later, file, agree, pick, restoreFile, restoreBackup };
+    return { s, error, msg, busy, migrate, backup, updateApp, when, later, file, agree, pick, restoreFile, restoreBackup };
   },
 };

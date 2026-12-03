@@ -97,7 +97,19 @@ final class SystemController
     public static function status(): array
     {
         $size = Database::pdo()->query('SELECT ROUND(SUM(data_length + index_length) / 1048576, 1) FROM information_schema.tables WHERE table_schema = DATABASE()')->fetchColumn();
-        return ['migrations' => Migrator::status(), 'backups' => Backup::list(), 'db_mb' => (float)$size, 'php' => PHP_VERSION];
+        return ['migrations' => Migrator::status(), 'backups' => Backup::list(), 'db_mb' => (float)$size, 'php' => PHP_VERSION, 'update' => \App\Updater::status()];
+    }
+
+    /** Проверить GitHub и обновить программу сейчас (не дожидаясь автоматической проверки). */
+    public static function update(): array
+    {
+        try {
+            $res = \App\Updater::run(false);
+        } catch (\RuntimeException $e) {
+            throw new HttpException($e->getMessage(), 422);
+        }
+        if ($res['updated']) Audit::log('system', null, 'update', $res['message']);
+        return $res + ['status' => self::status()];
     }
 
     public static function migrate(): array

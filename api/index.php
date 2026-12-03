@@ -175,6 +175,7 @@ $router->add('POST', '/audit/{id}/undo', SystemController::undo(...));
 $router->add('GET', '/system', fn() => SystemController::status(), 'system');
 $router->add('POST', '/system/migrate', fn() => SystemController::migrate(), 'system');
 $router->add('POST', '/system/backup', fn() => SystemController::backup(), 'system');
+$router->add('POST', '/system/update', fn() => SystemController::update(), 'system');
 $router->add('GET', '/system/download', SystemController::download(...), 'system');
 // Выгрузка всех данных (для переноса и новой установки) и загрузка из файла / из копии
 $router->add('GET', '/system/export', fn() => SystemController::export(), 'system');
@@ -202,6 +203,8 @@ try {
     register_shutdown_function(function () {
         if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
         Backup::daily();
+        // Обновление программы с GitHub — раз в минуту, если там новый коммит
+        try { \App\Updater::maybe(); } catch (\Throwable $e) { error_log('Updater: ' . $e->getMessage()); }
     });
     $router->dispatch($request);
 } catch (HttpException $e) {

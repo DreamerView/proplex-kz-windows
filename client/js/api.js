@@ -47,6 +47,7 @@ export const api = {
   system: () => request('GET', '/system'),
   migrate: () => request('POST', '/system/migrate', {}),
   backup: () => request('POST', '/system/backup', {}),
+  updateApp: () => request('POST', '/system/update', {}),
   restoreFile: (file) => upload('/system/restore', file),
   restoreBackup: (name) => request('POST', `/system/restore?name=${encodeURIComponent(name)}`, {}),
   // Мастер установки

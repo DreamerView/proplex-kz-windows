@@ -428,7 +428,8 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
 /* ---------- Редактирование размеров, разбивка цены ---------- */
 .drawing-wrap { position: relative; width: 100%; display: grid; justify-items: center; }
 .drawing .dim-edit { cursor: text; }
-.drawing .dim-edit:hover { fill: var(--c-primary); font-weight: 700; }
+/* при наведении — только цвет и подчёркивание: жирный шрифт менял ширину цифры, и на большом чертеже она дёргалась */
+.drawing .dim-edit:hover { fill: var(--c-primary); text-decoration: underline; }
 .dim-input { position: absolute; z-index: 5; width: 90px; padding: 5px 8px; font-size: 15px; font-weight: 600; text-align: center; border: 2px solid var(--c-primary); box-shadow: 0 4px 16px rgb(var(--c-primary-rgb) / 25%); }
 .drawing-hint { margin: 2px 0 0; font-size: 12px; color: var(--c-muted); }
 .breakdown { display: grid; gap: 3px; padding-bottom: 6px; border-bottom: 1px solid var(--c-border); margin-bottom: 4px; }
@@ -2617,12 +2618,14 @@ tr.is-off td { opacity: .55; }
 .ctor.ctor > .spec { grid-area: spec; align-self: start; }
 @media (min-width: 1600px) { .ctor.ctor { grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; } }
 @media (min-width: 901px) {
-  .ctor > .ctor-side { position: sticky; top: 72px; max-height: calc(100vh - 84px); overflow-y: auto; scrollbar-width: thin; }
+  .ctor > .ctor-side { position: sticky; top: 72px; max-height: calc(100vh - 84px); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
   .ctor .save-box { position: sticky; bottom: -10px; z-index: 2; margin: 4px -10px -10px; box-shadow: 0 -10px 18px -14px rgb(60 40 20 / 35%); }
 }
 @media (min-width: 901px) and (max-width: 1199px) { .ctor.ctor { grid-template-columns: minmax(0, 1fr) 272px; } }
 @media (max-width: 900px) { .ctor.ctor { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "stage" "side" "spec"; } }
 @media print { .ctor-bar { display: none !important; } }
+/* Списки выбора в правой панели — не шире самой панели: иначе панель уезжала вбок при выборе стеклопакета ячейки */
+.ctor-side .fsel__pop { width: 100%; max-width: 100%; }
 
 .ctor-bar { display: grid; gap: 8px; padding: 10px 14px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; box-shadow: var(--shadow); }
 .ctor-bar__main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
@@ -2674,3 +2677,23 @@ tr.is-off td { opacity: .55; }
 .bar-f--hw select { width: 170px; }
 .ctor-bar__main { gap: 8px 12px; }
 @media (min-width: 901px) { .ctor .stage__canvas { height: clamp(380px, calc(100vh - 290px), 820px); } }
+/* Наценка по разделам — в «Разбивке цены» */
+.pb__sub { align-items: center; gap: 6px; }
+.pb__sub > * { white-space: nowrap; }
+.pb__mk { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; white-space: nowrap; }
+.pb__mk input { width: 46px; padding: 1px 4px !important; font-size: 11.5px; text-align: center; }
+/* Детали расчёта: таблица — в окне по размеру экрана, листается внутри; шапка таблицы прилипает */
+.spec-dlg { position: fixed; inset: 0; z-index: 320; display: grid; place-items: center; padding: 3vh 3vw; background: rgb(30 20 12 / .45); }
+.spec-dlg__box { width: min(1280px, 100%); height: min(860px, 100%); display: flex; flex-direction: column; min-height: 0;
+  background: var(--c-surface); border-radius: 14px; box-shadow: 0 24px 70px rgb(0 0 0 / .32); overflow: hidden; }
+.spec-dlg__head { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--c-border); background: var(--c-surface-2); }
+.spec-dlg__body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; display: grid; align-content: start; gap: 12px; }
+.spec-dlg__body .table-wrap { overflow: visible; }
+.spec-dlg__body thead th { position: sticky; top: -12px; z-index: 1; background: var(--c-surface); box-shadow: 0 1px 0 var(--c-border); }
+html.is-dlg, html.is-dlg body { overflow: hidden; }
+@media (max-width: 700px) { .spec-dlg { padding: 0; } .spec-dlg__box { border-radius: 0; height: 100%; } }
+/* Пометка «изделие = проём − зазоры» — в строке чертежа, не сдвигает страницу */
+.stage-note { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; }
+.stage-note__in { min-width: 0; max-width: 100%; padding: 3px 8px; font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: var(--c-primary-soft); border-radius: 999px; }
+.stage-note b { color: var(--c-text); }

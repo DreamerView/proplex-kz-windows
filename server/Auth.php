@@ -228,7 +228,7 @@ final class Auth
         if (self::can('cost')) return $d;
         $strip = function (array $a, array $keys) { foreach ($keys as $k) if (array_key_exists($k, $a)) $a[$k] = null; return $a; };
         if (isset($d['totals']) && is_array($d['totals'])) {
-            $d['totals'] = $strip($d['totals'], ['materials', 'labor', 'cost', 'cost_m2', 'cost_total', 'markup_pct']);
+            $d['totals'] = $strip($d['totals'], ['materials', 'labor', 'cost', 'cost_m2', 'cost_total', 'markup_pct', 'markups', 'markup_avg_pct']);
             foreach ($d['totals']['breakdown'] ?? [] as $k => $b) $d['totals']['breakdown'][$k] = $strip($b, ['cost', 'cost_total']);
         }
         if (isset($d['bom']) && is_array($d['bom'])) $d['bom'] = array_map(fn($b) => $strip($b, ['price', 'cost']), $d['bom']);

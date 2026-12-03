@@ -336,6 +336,9 @@ final class Catalog
             'settings' => [
                 'currency' => $set['currency'] ?? '₸',
                 'markup_pct' => (float)($set['markup_pct'] ?? 0),
+                // Наценка разделов по умолчанию; null — как общая
+                'markups' => array_map(fn($k) => is_numeric($set['markup_' . $k . '_pct'] ?? null) ? (float)$set['markup_' . $k . '_pct'] : null,
+                    ['glass' => 'glass', 'assembly' => 'assembly', 'install' => 'install']),
                 'pilaster_from' => (float)($set['pilaster_from'] ?? 2500),
                 'default_system_id' => (int)($set['default_system_id'] ?? 0),
                 'default_glass_id' => (int)($set['default_glass_id'] ?? 0),

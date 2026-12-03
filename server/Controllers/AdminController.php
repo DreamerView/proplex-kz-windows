@@ -218,7 +218,11 @@ final class AdminController
             if (in_array($type, ['number', 'system', 'glass', 'hardware', 'color'], true) && !is_numeric(str_replace(',', '.', trim((string)$data['value'])))) {
                 throw new HttpException('Ошибка валидации', 422, ['value' => 'Нужно число']);
             }
-            if ($type === 'number') $data['value'] = str_replace(',', '.', trim((string)$data['value']));
+            // «Число или пусто» (например, наценка раздела: пусто — как общая)
+            if ($type === 'number_opt' && trim((string)$data['value']) !== '' && !is_numeric(str_replace(',', '.', trim((string)$data['value'])))) {
+                throw new HttpException('Ошибка валидации', 422, ['value' => 'Нужно число или пусто']);
+            }
+            if ($type === 'number' || $type === 'number_opt') $data['value'] = str_replace(',', '.', trim((string)$data['value']));
         }
         if ($data) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($data)));

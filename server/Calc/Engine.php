@@ -206,8 +206,17 @@ final class Engine
         $qty = min(1000, max(1, (int)($c['quantity'] ?? 1)));
         $markup = isset($c['markup_pct']) && $c['markup_pct'] !== '' && $c['markup_pct'] !== null
             ? (float)$c['markup_pct'] : (float)$this->set['markup_pct'];
+        // Наценка по разделам: изделие — общая; стеклопакеты, сборка, монтаж — своя (в расчёте → в настройках → как общая)
+        $markups = [];
+        foreach (array_keys($sections) as $sec) {
+            $k = 'markup_' . $sec . '_pct';
+            $own = $c[$k] ?? null;
+            $markups[$sec] = $sec === 'product' ? $markup
+                : (is_numeric($own) ? (float)$own : (is_numeric($this->set[$k] ?? null) ? (float)$this->set[$k] : $markup));
+        }
         $cost = $materials + $labor;
-        $price = $cost * (1 + $markup / 100);
+        $price = 0.0;
+        foreach ($sections as $sec => $v) $price += $v * (1 + $markups[$sec] / 100);
         $s = $this->sys;
 
         return [
@@ -239,6 +248,9 @@ final class Engine
                 'labor' => round($labor, 2),
                 'cost' => round($cost, 2),
                 'markup_pct' => $markup,
+                'markups' => $markups,
+                // Средняя наценка на всё изделие (если у разделов разная)
+                'markup_avg_pct' => $cost > 0 ? round(($price / $cost - 1) * 100, 1) : $markup,
                 'price' => round($price, 2),
                 'area_m2' => round($area, 3),
                 'cost_m2' => round($cost / $area, 2),
@@ -251,9 +263,10 @@ final class Engine
                 'fill_area_m2' => round($this->fillArea, 3),
                 'laminated' => $this->colored,
                 ...$this->physics($W, $H),
-                // Разбивка: себестоимость и цена (с той же наценкой) — изделие, стеклопакеты, сборка, монтаж
-                'breakdown' => array_map(fn($v) => ['cost' => round($v, 2), 'price' => round($v * (1 + $markup / 100), 2),
-                    'cost_total' => round($v * $qty, 2), 'price_total' => round($v * (1 + $markup / 100) * $qty, 2)], $sections),
+                // Разбивка: себестоимость и цена (с наценкой своего раздела) — изделие, стеклопакеты, сборка, монтаж
+                'breakdown' => array_combine(array_keys($sections), array_map(fn($v, $sec) => ['cost' => round($v, 2), 'price' => round($v * (1 + $markups[$sec] / 100), 2),
+                    'cost_total' => round($v * $qty, 2), 'price_total' => round($v * (1 + $markups[$sec] / 100) * $qty, 2)],
+                    $sections, array_keys($sections))),
             ],
             'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers']],
             'description' => $this->describe($c, $W, $H),

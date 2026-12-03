@@ -15,7 +15,8 @@ export default {
         <select v-else-if="SELECTS[s.type]" :value="+s.value" @change="save(s, $event.target.value)">
           <option v-for="o in lookups[SELECTS[s.type]]" :key="o.id" :value="o.id">{{ o.name }}{{ o.formula ? ' — ' + o.formula : '' }}</option>
         </select>
-        <input v-else :type="s.type === 'number' ? 'number' : 'text'" step="any" :value="s.value" @change="save(s, $event.target.value)">
+        <input v-else :type="s.type === 'number' || s.type === 'number_opt' ? 'number' : 'text'" step="any" :value="s.value"
+               :placeholder="s.type === 'number_opt' ? 'как общая' : null" @change="save(s, $event.target.value)">
       </label>
     </div>
   `,

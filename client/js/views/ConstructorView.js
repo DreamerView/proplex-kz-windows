@@ -205,9 +205,6 @@ export default {
           </div>
           <label class="check check--sm bar-check" :title="'Уплотнитель уже протянут в профиль: отдельный уплотнитель не считается, профиль дороже' + (curSys?.seal_pulled_pct ? ' на ' + curSys.seal_pulled_pct + '%' : '')">
             <input type="checkbox" :checked="sealPulled" @change="setSealPulled($event.target.checked)"> протянутый уплотнитель</label>
-          <p class="calc-note bar-note" v-if="c.size_mode === 'opening' && result?.geometry.opening">
-          Изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − зазоры {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template>
-        </p>
         </div>
       </header>
 
@@ -228,6 +225,9 @@ export default {
           </span>
           <button type="button" class="tool stage__locks" :class="{ 'is-active': showLocks }" @click="showLocks = !showLocks" :title="(showLocks ? 'Скрыть' : 'Показать') + ' прижимы — красные точки запорных цапф фурнитуры'"><span class="lock-dot"></span>{{ lockCount || '' }}</button>
           <span class="stage__sp"></span>
+          <span v-if="c.size_mode === 'opening' && result?.geometry.opening" class="stage-note"
+                :title="'Изделие = проём − монтажные зазоры (бок / верх / низ, мм)' + (c.addons?.length ? ' − доборы' : '')">
+            <span class="stage-note__in">изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template></span></span>
           <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
           <button type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие">⟳</button>
           <span class="stage__pops">
@@ -526,28 +526,32 @@ export default {
           <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="tab = 'bom'"
                   :title="result.no_price.join('; ')">⚠ Не проставлены цены: {{ result.no_price.length }} поз. — цена занижена. Показать</button>
           <div class="price-card__sub">
-            <template v-if="canCost"><span>себест. <b>{{ money(t.cost) }}</b></span><span>наценка {{ num(t.markup_pct) }}%</span></template><span>{{ money(t.price_m2) }}/м²</span>
+            <template v-if="canCost"><span>себест. <b>{{ money(t.cost) }}</b></span><span v-if="markupMixed" :title="markupTitle">наценка ср. {{ num(t.markup_avg_pct) }}%</span><span v-else>наценка {{ num(t.markup_pct) }}%</span></template><span>{{ money(t.price_m2) }}/м²</span>
             <span v-if="catalog.settings.show_weight" title="Масса изделия: профиль, армирование, стекло, фурнитура">≈ {{ num(t.weight_kg, 1) }} кг</span>
             <span v-if="t.ro && catalog.settings.show_thermal" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
           </div>
           <div class="price-card__ctl">
             <label class="check check--sm"><input type="checkbox" v-model="c.extras.install"> Монтаж</label>
             <label title="Количество изделий">× <input type="number" min="1" step="1" v-model.number="c.quantity"> шт</label>
-            <label title="Наценка на себестоимость, %">нац. <input type="number" min="0" step="1" v-model.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
+            <label title="Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»">нац. <input type="number" min="0" step="1" v-model.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
           </div>
           <div v-if="t.quantity > 1" class="price-card__total">Итого × {{ t.quantity }}: <b>{{ money(t.price_total) }}</b></div>
           <details v-if="vis.breakdown" class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
-            <summary>Разбивка цены</summary>
+            <summary>Разбивка цены<template v-if="canCost"> и наценка</template></summary>
             <div class="pb" v-if="t.breakdown">
               <div v-for="(label, key) in SECTIONS" :key="key" class="pb__row" v-show="t.breakdown[key]?.cost > 0 || t.breakdown[key]?.price > 0" :title="label">
                 <div class="pb__top"><span class="pb__name"><i class="pb__dot" :class="'pb__dot--' + key"></i>{{ SECTION_SHORT[key] }}</span><b>{{ money(t.breakdown[key].price) }}</b></div>
                 <div class="pb__bar"><i :class="'pb__fill--' + key" :style="{ width: share(key) + '%' }"></i></div>
-                <div class="pb__sub"><template v-if="canCost">себест. {{ money(t.breakdown[key].cost) }}</template><span>{{ num(share(key), 0) }}%</span></div>
+                <div class="pb__sub"><span v-if="canCost">себест. {{ money(t.breakdown[key].cost) }}</span>
+                  <label v-if="canCost" class="pb__mk" :title="key === 'product' ? 'Наценка на изделие (общая), %' : 'Наценка на ' + SECTIONS[key].toLowerCase() + ', %. Пусто — ' + (catalog.settings.markups?.[key] != null ? 'из настроек' : 'как общая')">нац.
+                    <input v-if="key === 'product'" type="number" min="0" step="1" v-model.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">
+                    <input v-else type="number" min="0" step="1" v-model.number="c['markup_' + key + '_pct']" :placeholder="markupDefault(key)">%</label>
+                  <span :title="'Доля в цене изделия'">{{ num(share(key), 0) }}%</span></div>
               </div>
               <div class="pb__foot">
                 <div><span>Материалы</span><b>{{ money(t.materials) }}</b></div>
                 <div><span>Работа</span><b>{{ money(t.labor) }}</b></div>
-                <small v-if="canCost">по себестоимости · наценка {{ num(t.markup_pct) }}% → цена {{ money(t.price) }}</small>
+                <small v-if="canCost">себест. {{ money(t.cost) }} · наценка {{ markupMixed ? 'в среднем ' + num(t.markup_avg_pct) : num(t.markup_pct) }}% → цена {{ money(t.price) }}</small>
               </div>
             </div>
           </details>
@@ -887,10 +891,18 @@ export default {
       <section v-if="result && specTabs.length" class="spec" :class="{ 'is-open': !!tab }">
         <div class="spec__bar">
           <span class="spec__title">Детали расчёта</span>
-          <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tab === tb.k ? '' : tb.k">
+          <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tb.k">
             <b>{{ tb.t }}</b><small>{{ tb.n }}</small></button>
-          <button v-if="tab" type="button" class="spec__close" title="Свернуть" @click="tab = ''">⌃</button>
         </div>
+        <!-- Таблица открывается в окне по размеру экрана: листается внутри, страницу крутить не нужно -->
+        <div v-if="tab" class="spec-dlg" @mousedown.self="tab = ''">
+        <div class="spec-dlg__box" role="dialog" aria-modal="true">
+        <div class="spec__bar spec-dlg__head">
+          <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tb.k">
+            <b>{{ tb.t }}</b><small>{{ tb.n }}</small></button>
+          <button type="button" class="spec__close" title="Закрыть (Esc)" @click="tab = ''">✕</button>
+        </div>
+        <div class="spec-dlg__body">
         <div v-if="tab === 'hw'" class="hwl hwl--tab">
           <table v-if="hwList.rows.length" class="hwl__table">
             <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
@@ -951,7 +963,7 @@ export default {
                   <div v-if="priceEdit && priceEdit.key === b.key" class="pe-pop" @click.stop>
                     <div class="pe-pop__title">{{ b.name }}</div>
                     <div class="pe-pop__row">
-                      <input type="number" autofocus step="any" min="0" v-model.number="priceEdit.value" @keydown.enter="savePrice('item')" @keydown.esc="priceEdit = null">
+                      <input type="number" autofocus step="any" min="0" v-model.number="priceEdit.value" @keydown.enter="savePrice('item')" @keydown.esc.prevent="priceEdit = null">
                       <span class="muted small">₸ за {{ b.unit }}</span>
                     </div>
                     <p v-if="b.over" class="muted small">В справочнике: {{ money(b.base_price) }}</p>
@@ -994,6 +1006,9 @@ export default {
               </template>
             </tbody>
           </table>
+        </div>
+        </div>
+        </div>
         </div>
       </section>
     </div>
@@ -1074,6 +1089,17 @@ export default {
     const saveOk = ref(false);
 
     const t = computed(() => result.value?.totals || {});
+    /** Наценка разделов: у стеклопакетов, сборки или монтажа своя (не как общая) — есть в этом изделии. */
+    const markupMixed = computed(() => {
+      const m = t.value.markups, b = t.value.breakdown;
+      return !!m && Object.keys(m).some((k) => (b?.[k]?.cost || 0) > 0 && m[k] !== t.value.markup_pct);
+    });
+    const markupTitle = computed(() => {
+      const m = t.value.markups || {}, b = t.value.breakdown || {};
+      return Object.keys(m).filter((k) => (b[k]?.cost || 0) > 0).map((k) => SECTION_SHORT[k] + ' — ' + m[k] + '%').join(', ');
+    });
+    /** Подсказка в пустом поле наценки раздела: из настроек или общая. */
+    const markupDefault = (key) => catalog.value.settings?.markups?.[key] ?? (c.value?.markup_pct ?? catalog.value.settings?.markup_pct);
     const isCellSel = (s) => s !== null && s !== '*' && !/^[mju]:/.test(String(s));
     const selNode = computed(() => (c.value && isCellSel(selected.value) ? getNode(c.value.root, selected.value) : null));
     const selCell = computed(() => (isCellSel(selected.value) && result.value?.geometry.cells.find((x) => x.path === selected.value)) || null);
@@ -1193,7 +1219,7 @@ export default {
     const multiM = ref([]);
     /** Лупа: изделие на весь экран (Esc — свернуть). */
     const fullView = ref(false);
-    const onFullEsc = (e) => { if (e.key === 'Escape' && fullView.value) fullView.value = false; };
+    const onFullEsc = (e) => { if (e.key === 'Escape' && fullView.value && !e.defaultPrevented && !tab.value) fullView.value = false; }; // Esc в поле размера — только отменить ввод
     onMounted(() => window.addEventListener('keydown', onFullEsc));
     onBeforeUnmount(() => window.removeEventListener('keydown', onFullEsc));
     /** Блоки (рамы составного изделия), выбранные вместе. */
@@ -1339,7 +1365,7 @@ export default {
       const sameKind = (tpl.kind === 'door') === (sysKind(keep.system_id) === 'door');
       c.value = {
         ...fresh,
-        ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'color_out_id', 'color_in_id', 'markup_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
+        ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
         ...(sameKind ? { system_id: keep.system_id, reinf: keep.reinf || {} } : {}),
         extras: { ...fresh.extras, ...pick(keep.extras, ['sill_depth', 'drip_depth', 'install']) },
       };
@@ -1632,8 +1658,11 @@ export default {
     const closePop = () => { pop.value = ''; };
     onMounted(() => document.addEventListener('click', closePop));
     onBeforeUnmount(() => document.removeEventListener('click', closePop));
-    if (folds.specTab) tab.value = folds.specTab;
-    watch(tab, (v) => { folds.specTab = v; });
+    // Окно с таблицей: Esc — закрыть; при открытии страница под ним не листается
+    const onSpecEsc = (e) => { if (e.key === 'Escape' && tab.value && !priceEdit.value && !e.defaultPrevented) tab.value = ''; };
+    onMounted(() => window.addEventListener('keydown', onSpecEsc));
+    onBeforeUnmount(() => { window.removeEventListener('keydown', onSpecEsc); document.documentElement.classList.remove('is-dlg'); });
+    watch(tab, (v) => document.documentElement.classList.toggle('is-dlg', !!v));
     /** Вкладки деталей расчёта с короткими итогами — видно главное, не открывая. */
     const specTabs = computed(() => {
       const r = result.value;
@@ -2645,7 +2674,7 @@ export default {
     }
     function applyOwn(t) {
       const keep = c.value;
-      c.value = { ...JSON.parse(JSON.stringify(t.con)), ...pick(keep, ['color_out_id', 'color_in_id', 'markup_pct', 'acc']), quantity: 1 };
+      c.value = { ...JSON.parse(JSON.stringify(t.con)), ...pick(keep, ['color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'acc']), quantity: 1 };
       selected.value = '*';
     }
     async function removeOwn(t) {
@@ -2825,7 +2854,7 @@ export default {
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
-      SECTION_SHORT, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
+      SECTION_SHORT, markupMixed, markupTitle, markupDefault, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, setConn, setUnitSize, unjoin,
       jointModal, openJointModal, jointDefaults, CONN_ICONS, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash,

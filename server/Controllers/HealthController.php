@@ -16,6 +16,7 @@ final class HealthController
         } catch (\Throwable $e) {
             $db = Env::get('APP_DEBUG') ? $e->getMessage() : 'error';
         }
+        $upd = \App\Updater::state();
         return [
             'app' => Env::get('APP_NAME'),
             'env' => Env::get('APP_ENV'),
@@ -24,6 +25,9 @@ final class HealthController
             'time' => date(DATE_ATOM),
             // Включена ли защита паролем (APP_PASSWORD) — интерфейс предупредит, если сайт открыт без неё
             'protected' => (string)Env::get('APP_PASSWORD', '') !== '',
+            // Какой коммит GitHub поставило автообновление (null — ещё не ставило) и была ли ошибка в последний раз
+            'version' => !empty($upd['sha']) ? substr((string)$upd['sha'], 0, 7) : null,
+            'update_error' => !empty($upd['error']),
         ];
     }
 }

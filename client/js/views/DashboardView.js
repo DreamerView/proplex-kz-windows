@@ -26,7 +26,7 @@ export default {
       <div class="kpi"><span>Заказы в работе</span><b>{{ active.length }}</b><small>без завершённых и отказов</small></div>
       <div class="kpi"><span>Сумма в работе</span><b>{{ money(sum(active, 'total')) }}</b><small v-if="canCost">маржа {{ money(sum(active, 'margin')) }}</small><small v-else>сумма заказов в работе</small></div>
       <div class="kpi kpi--warn"><span>Долги клиентов</span><b>{{ money(debt) }}</b><small>по заказам с договором и дальше</small></div>
-      <div class="kpi"><span>Оплачено всего</span><b>{{ money(sum(orders, 'paid')) }}</b><small>{{ orders.length }} заказов</small></div>
+      <div class="kpi kpi--blue"><span>Оплачено всего</span><b>{{ money(sum(orders, 'paid')) }}</b><small>{{ orders.length }} заказов</small></div>
     </div>
 
     <div class="grid-2">

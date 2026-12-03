@@ -205,6 +205,9 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
 .kpi b { font-size: 24px; letter-spacing: -.01em; }
 .kpi small { color: var(--c-muted); font-size: 12px; }
 .kpi--warn b { color: var(--c-danger); }
+.kpi--blue { background: #eef4ff; border-color: #c7d9fb; }
+.kpi--blue span, .kpi--blue small { color: #4a6fae; }
+.kpi--blue b { color: #1d5bd8; }
 .funnel { display: grid; gap: 6px; }
 .funnel__row { display: grid; grid-template-columns: 170px 1fr 36px; align-items: center; gap: 10px; color: inherit; text-decoration: none !important; padding: 3px 0; }
 .funnel__row b { text-align: right; }

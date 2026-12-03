@@ -131,7 +131,11 @@ export default {
               <div class="card hwk__res-card">
                 <div class="hwk__res-map">
                   <SashMap :w="cfg.w" :h="cfg.h" :hand="cfg.opening === 'tilt' ? 'L' : cfg.hand" :opening="cfg.opening" :parts="res?.items || []" :hover="hov" @hover="hov = $event" @pick="openNode" />
-                  <p class="muted small hwk__legend"><i class="hwk__dot"></i> цапфа <i class="hwk__ln hwk__ln--drive"></i> привод <i class="hwk__ln hwk__ln--sc"></i> ножницы <i class="hwk__ln hwk__ln--hinge"></i> петли</p>
+                  <p class="muted small hwk__legend">
+                    <svg viewBox="0 0 12 12" class="hwk__lg"><circle cx="6" cy="6" r="4" fill="url(#hwCam)" stroke="#66707b" stroke-width=".7"/><circle cx="6" cy="6" r="1.3" fill="#9aa3ad"/></svg> цапфа
+                    <svg viewBox="0 0 24 12" class="hwk__lg hwk__lg--w"><rect x="1" y="3.5" width="22" height="5" rx="2.5" fill="url(#hwSV)" stroke="#717b86" stroke-width=".6"/><rect x="8" y="1" width="8" height="10" rx="1.6" fill="url(#hwD)"/></svg> привод и тяги
+                    <svg viewBox="0 0 24 12" class="hwk__lg hwk__lg--w"><rect x="1" y="1" width="22" height="4" rx="2" fill="url(#hwSV)" stroke="#717b86" stroke-width=".6"/><path d="M5 3l11 7" stroke="#8a94a0" stroke-width="2.4" stroke-linecap="round"/></svg> ножницы
+                    <svg viewBox="0 0 24 12" class="hwk__lg hwk__lg--w"><rect x="1" y="2" width="22" height="8" rx="4" fill="url(#hwKn)" stroke="#66707b" stroke-width=".6"/></svg> петли</p>
                 </div>
                 <div class="hwk__totals">
                   <div class="hwk__big"><span>Цапф</span><b>{{ res?.cams ?? '—' }}</b><small class="muted">зацепов на раме: {{ res?.cams_strike ?? 0 }}</small></div>

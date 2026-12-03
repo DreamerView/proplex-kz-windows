@@ -1,46 +1,41 @@
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { date, today, STATUS_TONE } from '../format.js';
+import OrderPicker from '../components/OrderPicker.js';
 
 const JOB_TONE = { new: 'blue', in_work: 'orange', done: 'green' };
 
 export default {
   name: 'JobsView',
+  components: { OrderPicker },
   template: `
-    <div class="toolbar">
-      <p class="muted" style="margin: 0; flex: 1">Задание в цех объединяет заказы, даёт маркировку изделиям, документы для участков и доску выполнения по этапам.</p>
-      <button class="btn" @click="creating = !creating">+ Новое задание</button>
+    <!-- Шапка: фильтр по состоянию и новое задание -->
+    <div class="jobs-bar">
+      <div class="seg jobs-bar__seg">
+        <button type="button" :class="{ 'is-active': !jf }" @click="jf = ''">Все <i>{{ jobs.length }}</i></button>
+        <button v-for="(t, k) in JOB_NAMES" :key="k" type="button" :class="{ 'is-active': jf === k }" @click="jf = k">{{ t }} <i>{{ jobs.filter((j) => j.status === k).length }}</i></button>
+      </div>
+      <span class="muted small jobs-bar__about">Задание объединяет заказы: маркировка изделий, документы для участков и доска этапов.</span>
+      <button class="btn" @click="creating = !creating">{{ creating ? 'Скрыть' : '+ Новое задание' }}</button>
     </div>
 
-    <section v-if="creating" class="card card--accent">
-      <div class="card__head">
-        <h2 class="card__title">Новое задание в цех</h2>
-        <div class="btn-row">
-          <button class="btn btn--ghost btn--sm" @click="pickStatus(['contract', 'prepaid'])">Договор и предоплата</button>
-          <button class="btn btn--ghost btn--sm" @click="form.order_ids = []">Снять все</button>
-        </div>
+    <order-picker v-if="creating" v-model="form.order_ids" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" :work="['contract', 'prepaid']"
+                  title="Новое задание в цех" hint="отметьте заказы — изделия получат маркировку и попадут на доску этапов" action="Создать задание" @run="create">
+      <div class="opt-grid jobs-new">
+        <label class="opt-f"><span>Название (необязательно)</span><span class="ig"><input v-model.trim="form.title" placeholder="Партия на неделю, бригада 1…"></span></label>
+        <label class="opt-f"><span>Срок готовности</span><span class="ig"><input type="date" v-model="form.due_date"></span></label>
+        <label class="sw"><input type="checkbox" v-model="form.set_status"><span class="sw__track"></span>
+          <span class="sw__t">Заказы — «В производстве»<small>сменить статус заказов</small></span></label>
       </div>
-      <div class="order-picks">
-        <label v-for="o in candidates" :key="o.id" class="order-pick" :class="{ 'is-on': form.order_ids.includes(o.id) }">
-          <input type="checkbox" :value="o.id" v-model="form.order_ids">
-          <b>№ {{ o.number }}</b><span class="muted small">{{ o.client_name || 'без клиента' }} · {{ o.items_qty }} изд.<template v-if="o.jobs"> · <span class="text-danger">уже в {{ o.jobs }}</span></template></span>
-          <span class="pill" :class="'pill--' + tone[o.status]">{{ statuses[o.status] }}</span>
-        </label>
-      </div>
-      <div class="form__row">
-        <label class="field"><span>Название (необязательно)</span><input v-model.trim="form.title" placeholder="Партия на неделю, бригада 1…"></label>
-        <label class="field"><span>Срок готовности</span><input type="date" v-model="form.due_date"></label>
-      </div>
-      <label class="check"><input type="checkbox" v-model="form.set_status"> Перевести заказы в статус «В производстве»</label>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
-      <div class="btn-row"><button class="btn" :disabled="!form.order_ids.length || busy" @click="create">Создать задание ({{ form.order_ids.length }} зак.)</button></div>
-    </section>
+    </order-picker>
 
     <section class="card">
-      <p v-if="!jobs.length" class="muted empty">Заданий пока нет.</p>
+      <p v-if="!jobs.length" class="muted empty">Заданий пока нет — нажмите «+ Новое задание» и отметьте заказы.</p>
+      <p v-else-if="!shownJobs.length" class="muted empty">Нет заданий в этом состоянии.</p>
       <div v-else class="job-grid">
-        <router-link v-for="j in jobs" :key="j.id" :to="'/jobs/' + j.id" class="job-card" :class="['job-card--' + j.status, { 'is-late': overdue(j) }]">
+        <router-link v-for="j in shownJobs" :key="j.id" :to="'/jobs/' + j.id" class="job-card" :class="['job-card--' + j.status, { 'is-late': overdue(j) }]">
           <div class="job-card__head">
             <b class="job-card__no">{{ j.number }}</b>
             <span class="pill" :class="'pill--' + jobTone[j.status]">{{ j.status_label }}</span>
@@ -53,9 +48,9 @@ export default {
             <b>{{ j.progress }}%</b>
           </div>
           <div class="job-card__meta">
-            <span>🪟 <b>{{ j.units }}</b> изд.</span>
-            <span>📅 создано {{ date(j.created_at) }}</span>
-            <span :class="{ 'text-danger': overdue(j) }">⏱ {{ j.due_date ? 'срок ' + date(j.due_date) + (overdue(j) ? ' · просрочено' : '') : 'срок не задан' }}</span>
+            <span><svg class="job-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M8 2.5v11M2.5 8h5.5"/></svg><b>{{ j.units }}</b> изд.</span>
+            <span><svg class="job-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 7h11M5.5 2v3M10.5 2v3"/></svg>создано {{ date(j.created_at) }}</span>
+            <span :class="{ 'text-danger': overdue(j) }"><svg class="job-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.5v3l2 1.5"/></svg>{{ j.due_date ? 'срок ' + date(j.due_date) + (overdue(j) ? ' · просрочено' : '') : 'срок не задан' }}</span>
           </div>
         </router-link>
       </div>
@@ -75,6 +70,9 @@ export default {
       title: '', due_date: '', set_status: true,
     });
 
+    const jf = ref('');
+    const JOB_NAMES = { new: 'Новые', in_work: 'В работе', done: 'Готово' };
+    const shownJobs = computed(() => jobs.value.filter((j) => !jf.value || j.status === jf.value));
     const overdue = (j) => j.due_date && j.status !== 'done' && j.due_date < today();
     const pickStatus = (list) => (form.order_ids = candidates.value.filter((o) => list.includes(o.status)).map((o) => o.id));
 
@@ -98,6 +96,6 @@ export default {
       statuses.value = c.statuses;
     });
 
-    return { jobs, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create, date, tone: STATUS_TONE, jobTone: JOB_TONE };
+    return { jf, JOB_NAMES, shownJobs, jobs, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create, date, tone: STATUS_TONE, jobTone: JOB_TONE };
   },
 };

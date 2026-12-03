@@ -86,7 +86,7 @@ final class Engine
     private array $count = [
         'item' => 1, 'sash' => 0, 'sash_window' => 0, 'sash_turn' => 0, 'sash_tilt_turn' => 0, 'sash_tilt' => 0, 'sash_slide' => 0, 'door_leaf' => 0,
         'balcony_door' => 0, 'shtulp' => 0, 'fixed' => 0, 'glass' => 0, 'panel' => 0, 'mullion' => 0,
-        'frame_m' => 0.0, 'sash_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0,
+        'frame_m' => 0.0, 'sash_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0,
         'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_t_mech' => 0, 'joint_t_weld' => 0,
         'joint_cross' => 0, 'joint_threshold' => 0, 'joint_sash_mullion' => 0, 'hinge' => 0, 'hw_screw' => 0, 'lock_point' => 0,
     ];
@@ -235,7 +235,8 @@ final class Engine
                 'panel_out' => ($c['panel_color'] ?? 'profile') === 'white' ? '#f1f3f5' : $this->colors['out']['hex'],
                 'sill' => !empty($c['extras']['sill_depth']), 'drip' => !empty($c['extras']['drip_depth']),
                 'unit_sills' => $this->unitSills,
-                'sill_depth' => (int)($c['extras']['sill_depth'] ?? 0), 'drip_depth' => (int)($c['extras']['drip_depth'] ?? 0), 'sill_overhang' => (float)($this->set['sill_overhang'] ?? 50),
+                'sill_depth' => (int)($c['extras']['sill_depth'] ?? 0), 'drip_depth' => (int)($c['extras']['drip_depth'] ?? 0),
+                'slope_depth' => (int)($c['extras']['slope_depth'] ?? 0), 'slope_sides' => (array)($c['extras']['slope_sides'] ?? ['left', 'right', 'top']), 'sill_overhang' => (float)($this->set['sill_overhang'] ?? 50),
             ] + $this->geo,
             'bom' => $bom,
             'cuts' => $this->optimizeCuts(),
@@ -1406,7 +1407,7 @@ final class Engine
             if (!$hit) $missing[$role] = true;
         }
         foreach (array_keys($missing) as $role) {
-            $this->warnOnce("Не настроено прилегание заполнения {$glass['thickness']} мм к профилю «{$names[$role]}» системы {$this->sys['name']} — «Настройки конструктора → Прилегания»");
+            $this->warnOnce("Не настроено прилегание заполнения {$glass['thickness']} мм к профилю «{$names[$role]}» системы {$this->sys['name']} — «Правила конструктора → Прилегания»");
         }
         return $out;
     }
@@ -1700,6 +1701,7 @@ final class Engine
             $this->count['drip_m'] = $len / 1000;
             $this->add($this->catalog->generalArticle('drip'), $len / 1000, "× {$e['drip_depth']} мм");
         }
+        $this->slopes($e, (int)round($W), (int)round($H));
         // Подоконник / отлив под отдельный блок составного изделия
         foreach ((array)($e['unit_sills'] ?? []) as $us) {
             $f = $this->unitFrame((string)($us['unit'] ?? ''));
@@ -1717,6 +1719,32 @@ final class Engine
             }
             $this->unitSills[] = ['x' => $f['x'], 'y' => $f['y'], 'w' => $f['w'], 'h' => $f['h'], 'sill_depth' => (int)($us['sill_depth'] ?? 0), 'drip_depth' => (int)($us['drip_depth'] ?? 0), 'unit' => (string)$us['unit']];
         }
+    }
+
+    /**
+     * Откосы внутри: панель по глубине откоса, стартовый профиль у рамы, F-профиль по наружному краю, утеплитель.
+     * Стороны — слева, справа, сверху (снизу — подоконник); размеры — по габариту изделия с доборами.
+     */
+    private function slopes(array $e, int $W, int $H): void
+    {
+        $d = (float)($e['slope_depth'] ?? 0);
+        if ($d <= 0) return;
+        $o = $this->outerSize($W, $H);
+        $sides = array_values(array_intersect((array)($e['slope_sides'] ?? ['left', 'right', 'top']), ['left', 'right', 'top']));
+        if (!$sides) return;
+        $len = 0.0;
+        foreach ($sides as $sd) $len += $sd === 'top' ? $o['w'] : $o['h'];
+        $this->count['slope_m'] = $len / 1000;
+        $panel = !empty($e['slope_id']) ? $this->catalog->article((int)$e['slope_id']) : null;
+        if (!$panel || $panel['role'] !== 'slope') $panel = $this->catalog->generalArticle('slope');
+        $names = ['left' => 'слева', 'right' => 'справа', 'top' => 'сверху'];
+        $where = implode(', ', array_map(fn($x) => $names[$x], $sides));
+        $this->add($panel, $len * $d / 1e6, "× $d мм, $where, L=" . round($len));
+        $this->add($this->catalog->generalArticle('slope_start'), $len / 1000, 'у рамы');
+        // Наружный край длиннее на глубину откоса у каждого верхнего угла
+        $corners = in_array('top', $sides, true) ? count(array_intersect($sides, ['left', 'right'])) : 0;
+        $this->add($this->catalog->generalArticle('slope_f'), ($len + $corners * $d) / 1000, 'по наружному краю');
+        if (($e['slope_insul'] ?? true) !== false) $this->add($this->catalog->generalArticle('slope_insul'), $len * $d / 1e6, 'под панель');
     }
 
     /** Подоконники и отливы отдельных блоков — для чертежа. */
@@ -2227,6 +2255,7 @@ final class Engine
             str_starts_with($r['per'], 'joint_'), str_starts_with($r['per'], 'bar_') => ['Соединения и крепёж', 35],
             str_starts_with($r['per'], 'sash'), in_array($r['per'], ['door_leaf', 'balcony_door', 'hinge'], true) => ['Фурнитура: крепёж и аксессуары', 45],
             in_array($r['per'], ['sill', 'drip_m', 'addon_m'], true) => ['Доп. элементы', 56],
+            $r['per'] === 'slope_m' => ['Откосы', 58],
             default => ['Комплектующие и расходники', 46],
         };
     }
@@ -2315,6 +2344,9 @@ final class Engine
         if ($this->count['drip_m'] > 0 && (float)($set['install_drip_m'] ?? 0) > 0) {
             $this->line('lab_drip', $g, '', 'Монтаж отлива', 'м', (float)$set['install_drip_m'], $this->count['drip_m'], $this->count['drip_m'], 66);
         }
+        if ($this->count['slope_m'] > 0 && (float)($set['install_slope_m'] ?? 0) > 0) {
+            $this->line('lab_slope', $g, '', 'Монтаж откосов', 'м', (float)$set['install_slope_m'], $this->count['slope_m'], $this->count['slope_m'], 67);
+        }
     }
 
     /** Раздел цены для строки спецификации: изделие, стеклопакеты, сборка, монтаж. */
@@ -2322,7 +2354,7 @@ final class Engine
     {
         return match (true) {
             $group === 'Стеклопакеты' || $group === 'Панели' || $group === 'Работа: остекление' => 'glass',
-            $group === 'Работа: монтаж' || $group === 'Монтаж: материалы' => 'install',
+            $group === 'Работа: монтаж' || $group === 'Монтаж: материалы' || $group === 'Откосы' => 'install',
             str_starts_with($group, 'Работа') => 'assembly',
             default => 'product',
         };
@@ -2403,6 +2435,7 @@ final class Engine
         if ($this->count['balcony_door']) $extras[] = 'балконная защёлка';
         if (!empty($e['sill_depth'])) $extras[] = "подоконник {$e['sill_depth']} мм";
         if (!empty($e['drip_depth'])) $extras[] = "отлив {$e['drip_depth']} мм";
+        if (!empty($e['slope_depth'])) $extras[] = "откосы {$e['slope_depth']} мм";
         if ($this->hasMosquito) $extras[] = 'москитная сетка' . ($this->mosqNames ? ': ' . implode('; ', array_unique($this->mosqNames)) . (count($this->mosqNames) > 1 ? ' × ' . count($this->mosqNames) : '') : '');
         if (!empty($e['install'])) $extras[] = 'монтаж';
         $hw = [];
@@ -2419,7 +2452,7 @@ final class Engine
                 : 'снаружи ' . $col($this->colors['out']) . ', внутри ' . $col($this->colors['in']),
             'opening' => $opening,
             'extras' => implode(', ', $extras),
-            // Теплозащита и масса — по настройкам show_thermal / show_weight («Настройки конструктора → Расчёт»)
+            // Теплозащита и масса — по настройкам show_thermal / show_weight («Правила конструктора → Расчёт»)
             'thermal' => ($p = $this->physics($W, $H))['ro'] !== null && ($this->set['show_thermal'] ?? '0') === '1' ? 'R₀ ≈ ' . str_replace('.', ',', (string)$p['ro']) . ' м²·°С/Вт (оценка)' : '',
             'weight' => ($this->set['show_weight'] ?? '0') === '1' ? '≈ ' . str_replace('.', ',', (string)$p['weight_kg']) . ' кг' : '',
         ], fn($v) => $v !== '');
@@ -2433,6 +2466,7 @@ final class Engine
         'reinf_frame' => ['Армирование', 20], 'reinf_sash' => ['Армирование', 21], 'reinf_mullion' => ['Армирование', 22],
         'seal_contour' => ['Уплотнитель', 25], 'seal_glass' => ['Уплотнитель', 26],
         'sill' => ['Доп. элементы', 55], 'drip' => ['Доп. элементы', 56], 'mosquito' => ['Доп. элементы', 57],
+        'slope' => ['Откосы', 58], 'slope_start' => ['Откосы', 58], 'slope_f' => ['Откосы', 58], 'slope_insul' => ['Откосы', 58],
         'mosq_profile' => ['Москитные сетки', 57], 'mosq_kit' => ['Москитные сетки', 57],
     ];
 

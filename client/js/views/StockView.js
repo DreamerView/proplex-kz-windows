@@ -9,40 +9,55 @@ export default {
   template: `
     <div class="stock-page">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
-      <div class="kpis">
-        <div class="kpi"><span>Позиций на складе</span><b>{{ list.filter((s) => +s.qty > 0).length }}</b><small>с остатком больше нуля</small></div>
-        <div class="kpi kpi--warn"><span>В минусе</span><b>{{ list.filter((s) => +s.qty < 0).length }}</b><small>списано больше, чем пришло — докупить</small></div>
-        <div class="kpi"><span>В пути</span><b>{{ list.filter((s) => +s.transit > 0).length }}</b><small>заказано у поставщиков, не принято</small></div>
-        <div class="kpi"><span>Деловые остатки</span><b>{{ remTotal }}</b><small>шт профиля — режутся в раскрое первыми</small></div>
+      <!-- Сводка: щелчок по плитке — показать только эти строки -->
+      <div class="stk-kpis">
+        <button type="button" class="stk-kpi" :class="{ 'is-on': filter === '' }" @click="filter = ''">
+          <span class="stk-kpi__ico stk-kpi__ico--all">▣</span><span><b>{{ list.filter((s) => +s.qty > 0).length }}</b><small>позиций на складе</small></span></button>
+        <button type="button" class="stk-kpi stk-kpi--bad" :class="{ 'is-on': filter === 'neg' }" @click="filter = filter === 'neg' ? '' : 'neg'">
+          <span class="stk-kpi__ico">−</span><span><b>{{ cnt.neg }}</b><small>в минусе — докупить</small></span></button>
+        <button type="button" class="stk-kpi stk-kpi--warn" :class="{ 'is-on': filter === 'low' }" @click="filter = filter === 'low' ? '' : 'low'">
+          <span class="stk-kpi__ico">!</span><span><b>{{ cnt.low }}</b><small>ниже нормы</small></span></button>
+        <button type="button" class="stk-kpi stk-kpi--info" :class="{ 'is-on': filter === 'transit' }" @click="filter = filter === 'transit' ? '' : 'transit'">
+          <span class="stk-kpi__ico">⇢</span><span><b>{{ cnt.transit }}</b><small>в пути от поставщиков</small></span></button>
+        <a href="#stk-rem" class="stk-kpi stk-kpi--ok">
+          <span class="stk-kpi__ico">▭</span><span><b>{{ remTotal }}</b><small>деловых остатков профиля</small></span></a>
       </div>
-      <section class="card">
-        <div class="card__head"><h2 class="card__title">Остатки</h2>
-          <div class="stock-tools"><input v-model.trim="q" placeholder="Поиск: артикул, наименование"><label class="check check--sm"><input type="checkbox" v-model="onlyProblem"> только минус и ниже нормы</label></div></div>
-        <p class="muted small">Приход — по заказам поставщикам («Принять»), расход — списанием по заданию в цех. «Факт» — инвентаризация: впишите, сколько есть на самом деле.
-          «Норма» — неснижаемый остаток: ниже неё строка подсвечивается.</p>
-        <table class="table table--dense stock-table">
-          <thead><tr><th>Группа</th><th>Артикул</th><th>Наименование</th><th class="r">Остаток</th><th>Ед.</th><th class="r">В пути</th><th class="r">Норма</th><th class="r">Факт</th><th></th></tr></thead>
-          <tbody>
-            <tr v-for="s in shown" :key="s.item_key" :class="{ 'is-neg': +s.qty < 0, 'is-low': s.min_qty !== null && +s.qty >= 0 && +s.qty < +s.min_qty }">
-              <td class="small muted">{{ s.category }}</td><td><b>{{ s.sku }}</b></td><td>{{ s.name }}</td>
-              <td class="r"><b>{{ num(s.qty, dec(s)) }}</b></td><td>{{ s.unit }}</td>
-              <td class="r" :class="{ muted: !+s.transit }">{{ +s.transit ? num(s.transit, dec(s)) : '—' }}</td>
-              <td class="r"><input class="po-qty" type="number" step="any" min="0" :value="s.min_qty ?? ''" placeholder="—" :disabled="!canEdit" @change="adjust(s, { min_qty: $event.target.value })"></td>
-              <td class="r"><input class="po-qty" type="number" step="any" :placeholder="num(s.qty, dec(s))" :disabled="!canEdit" @change="fact(s, $event)"></td>
-              <td><button class="link-btn" @click="openMoves(s)">движения</button></td>
+
+      <section class="card stk">
+        <div class="stk__head">
+          <h2 class="card__title">Остатки</h2>
+          <input v-model.trim="q" type="search" class="stk__q" placeholder="Найти: артикул или наименование">
+          <span class="muted small stk__help" title="Приход — по заказам поставщикам («Принять»), расход — списанием по заданию в цех. «Факт» — инвентаризация: впишите, сколько есть на самом деле. «Норма» — неснижаемый остаток: ниже неё строка подсвечивается.">ⓘ как считается</span>
+        </div>
+        <table v-if="groups.length" class="spec-t stk__t">
+          <thead><tr><th class="stk__st"></th><th>Артикул</th><th>Наименование</th><th class="r">Остаток</th><th class="r">В пути</th><th class="r" title="Неснижаемый остаток: ниже — строка подсвечивается">Норма</th><th class="r" title="Инвентаризация: впишите, сколько есть на самом деле">Факт</th><th></th></tr></thead>
+          <tbody v-for="g in groups" :key="g.name">
+            <tr class="spec-t__grp"><td colspan="8">{{ g.name }} <small>{{ g.rows.length }}</small></td></tr>
+            <tr v-for="s in g.rows" :key="s.item_key" :class="'is-' + state(s)">
+              <td class="stk__st"><i :title="STATE_T[state(s)]"></i></td>
+              <td class="spec-t__sku">{{ s.sku }}</td><td>{{ s.name }}</td>
+              <td class="r nowrap"><b class="stk__qty">{{ num(s.qty, dec(s)) }}</b> <small class="muted">{{ s.unit }}</small></td>
+              <td class="r nowrap" :class="{ muted: !+s.transit }">{{ +s.transit ? '+' + num(s.transit, dec(s)) : '—' }}</td>
+              <td class="r"><input class="stk__in" type="number" step="any" min="0" :value="s.min_qty ?? ''" placeholder="—" :disabled="!canEdit" @change="adjust(s, { min_qty: $event.target.value })"></td>
+              <td class="r"><input class="stk__in" type="number" step="any" :placeholder="num(s.qty, dec(s))" :disabled="!canEdit" @change="fact(s, $event)"></td>
+              <td class="r"><button type="button" class="stk__mv" title="Движения: приход, списание, инвентаризация" @click="openMoves(s)">⇅</button></td>
             </tr>
           </tbody>
         </table>
-        <p v-if="!list.length" class="muted">Склад пуст. Позиции появятся после приёмки заказа поставщику.</p>
+        <p v-else-if="list.length" class="muted">Ничего не найдено.</p>
+        <p v-else class="muted">Склад пуст. Позиции появятся после приёмки заказа поставщику.</p>
       </section>
 
-      <section class="card">
-        <h3 class="card__title">Деловые остатки профиля</h3>
-        <p class="muted small">Обрезки хлыстов не короче «минимального делового остатка» (настройки раскроя). Попадают сюда из «Раскроя» (кнопка «Сохранить остатки на склад»)
-          и режутся в следующем раскрое первыми.</p>
-        <table class="table table--dense"><thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Длина, мм</th><th class="r">Шт</th></tr></thead>
-          <tbody><tr v-for="r in remnants" :key="r.sku + r.len"><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td><td class="r">{{ r.len }}</td><td class="r">{{ r.n }}</td></tr></tbody></table>
-        <p v-if="!remnants.length" class="muted small">Пока нет.</p>
+      <section id="stk-rem" class="card stk">
+        <div class="stk__head"><h2 class="card__title">Деловые остатки профиля</h2>
+          <span class="muted small">Обрезки не короче «делового остатка» — попадают сюда из «Раскроя» и режутся в следующем раскрое первыми.</span></div>
+        <div v-if="remnants.length" class="stk-rems">
+          <div v-for="r in remnants" :key="r.sku + r.len" class="stk-rem">
+            <span class="stk-rem__bar" :style="{ width: Math.min(100, r.len / 65) + '%' }"></span>
+            <b>{{ r.len }} мм</b><span class="spec-t__sku">{{ r.sku }}</span><span class="stk-rem__name">{{ r.name }}</span><span class="stk-rem__n">× {{ r.n }}</span>
+          </div>
+        </div>
+        <p v-else class="muted small">Пока нет.</p>
       </section>
 
       <div v-if="moves" class="modal-back" @click.self="moves = null">
@@ -62,18 +77,37 @@ export default {
     const remnants = ref([]);
     const error = ref('');
     const q = ref('');
-    const onlyProblem = ref(false);
+    const filter = ref('');
     const moves = ref(null);
     const canEdit = computed(() => can('purchase'));
     const KINDS = { receipt: 'Приход', issue: 'Списание', adjust: 'Инвентаризация' };
     const dec = (s) => (s.unit === 'шт' || s.unit === 'компл' ? 0 : 2);
     const load = async () => { try { const r = await api.stock(); list.value = r.data; remnants.value = r.remnants; } catch (e) { error.value = e.message; } };
     onMounted(load);
+    /** Состояние строки: минус, ниже нормы, в пути, есть, пусто. */
+    const state = (s) => (+s.qty < 0 ? 'neg' : s.min_qty !== null && s.min_qty !== '' && +s.qty < +s.min_qty ? 'low' : +s.qty > 0 ? 'ok' : 'zero');
+    const STATE_T = { neg: 'В минусе — списано больше, чем пришло', low: 'Ниже нормы', ok: 'Есть на складе', zero: 'Нет на складе' };
+    const cnt = computed(() => ({
+      neg: list.value.filter((s) => state(s) === 'neg').length,
+      low: list.value.filter((s) => state(s) === 'low').length,
+      transit: list.value.filter((s) => +s.transit > 0).length,
+    }));
     const shown = computed(() => list.value.filter((s) => {
-      if (onlyProblem.value && !(+s.qty < 0 || (s.min_qty !== null && +s.qty < +s.min_qty))) return false;
+      if (filter.value === 'neg' && state(s) !== 'neg') return false;
+      if (filter.value === 'low' && state(s) !== 'low') return false;
+      if (filter.value === 'transit' && !(+s.transit > 0)) return false;
       const t = q.value.toLowerCase();
       return !t || String(s.sku || '').toLowerCase().includes(t) || String(s.name).toLowerCase().includes(t);
     }));
+    const groups = computed(() => {
+      const m = new Map();
+      for (const s of shown.value) {
+        const g = s.category || 'Прочее';
+        if (!m.has(g)) m.set(g, { name: g, rows: [] });
+        m.get(g).rows.push(s);
+      }
+      return [...m.values()];
+    });
     const remTotal = computed(() => remnants.value.reduce((a, r) => a + +r.n, 0));
     async function adjust(s, data) {
       error.value = '';
@@ -89,6 +123,6 @@ export default {
     async function openMoves(s) {
       try { moves.value = { s, list: (await api.stockMoves(s.item_key)).data }; } catch (e) { error.value = e.message; }
     }
-    return { list, remnants, error, q, onlyProblem, moves, canEdit, KINDS, dec, shown, remTotal, adjust, fact, openMoves, num };
+    return { list, remnants, error, q, filter, state, STATE_T, cnt, groups, moves, canEdit, KINDS, dec, shown, remTotal, adjust, fact, openMoves, num };
   },
 };

@@ -18,7 +18,7 @@ final class Orders
     /** Статусы, с которых заказ зафиксирован. */
     public const FROZEN_FROM = ['contract', 'prepaid', 'production', 'ready', 'installing', 'done'];
     /** Статусы до договора: оплата переводит их в «Предоплата получена». */
-    private const BEFORE_PAY = ['new', 'measure', 'measured', 'offer', 'contract'];
+    private const BEFORE_PAY = ['draft', 'new', 'measure', 'measured', 'offer', 'contract'];
 
     private static function t(string $n): string
     {

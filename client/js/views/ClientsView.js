@@ -20,18 +20,18 @@ export default {
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <p v-else-if="!clients.length" class="muted empty">{{ q ? 'Никого не нашли.' : 'Клиентов пока нет.' }}</p>
       <div v-else class="table-wrap">
-        <table class="table table--hover">
-          <thead><tr><th>Клиент</th><th>Телефон</th><th>Адрес</th><th>Источник</th><th class="r">Заказов</th><th class="r">Сумма</th><th class="r">Долг</th><th>Последний заказ</th></tr></thead>
+        <table class="spec-t ord-t cl-t">
+          <thead><tr><th>Клиент</th><th>Телефон</th><th>Адрес</th><th>Источник</th><th>Заказов</th><th>Сумма</th><th>Долг</th><th>Последний заказ</th></tr></thead>
           <tbody>
             <tr v-for="c in clients" :key="c.id" @click="$router.push('/clients/' + c.id)">
-              <td><b>{{ c.name }}</b> <span v-if="c.type === 'company'" class="pill pill--gray">юрлицо</span><br><small class="muted">{{ c.contact_person || c.email }}</small></td>
-              <td>{{ c.phone }}</td>
-              <td><small>{{ c.address }}</small></td>
-              <td><small class="muted">{{ c.source }}</small></td>
-              <td class="r">{{ c.orders_count }}</td>
-              <td class="r">{{ money(c.total) }}</td>
-              <td class="r" :class="{ 'text-danger': c.debt > 0 }">{{ money(c.debt) }}</td>
-              <td>{{ c.last_order_at ? date(c.last_order_at) : '—' }}</td>
+              <td class="ord-t__cl"><b>{{ c.name }} <span v-if="c.type === 'company'" class="pill pill--xs pill--gray">юрлицо</span></b><small v-if="c.contact_person || c.email">{{ c.contact_person || c.email }}</small></td>
+              <td class="nowrap">{{ c.phone }}</td>
+              <td class="ord-t__obj"><span>{{ c.address || '—' }}</span></td>
+              <td class="muted small">{{ c.source || '—' }}</td>
+              <td class="c">{{ c.orders_count }}</td>
+              <td class="r ord-t__sum">{{ money(c.total) }}</td>
+              <td class="r nowrap"><span v-if="c.debt > 0" class="ord-debt">{{ money(c.debt) }}</span><span v-else class="ord-none">—</span></td>
+              <td class="c ord-t__date">{{ c.last_order_at ? date(c.last_order_at) : '—' }}</td>
             </tr>
           </tbody>
         </table>

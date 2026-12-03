@@ -15,7 +15,7 @@ export const today = () => { const d = new Date(); return `${d.getFullYear()}-${
 
 /** Цвет статуса заказа в воронке. */
 export const STATUS_TONE = {
-  new: 'blue', measure: 'violet', measured: 'violet', offer: 'amber', contract: 'teal',
+  draft: 'draft', new: 'blue', measure: 'violet', measured: 'violet', offer: 'amber', contract: 'teal',
   prepaid: 'teal', production: 'orange', ready: 'green', installing: 'green', done: 'gray', lost: 'red',
 };
 

@@ -9,19 +9,57 @@ import SettingsForm from '../components/SettingsForm.js';
 import PriceImport from '../components/PriceImport.js';
 import { lookups, loadLookups, opt, ROLES } from '../lookups.js';
 import { money } from '../format.js';
+import { ADDON_ICONS, CONN_ICONS } from '../profileIcons.js';
+import { SLOPE_PLAN, SILL_SECTION } from '../nodeFigs.js';
 
+/** Разделы: заголовок и одна строка — что здесь. Подробности «как считается» — в свёрнутом блоке раздела. */
 const TABS = {
-  articles: 'Номенклатура и цены',
-  reinf: 'Армирование',
-  addons: 'Доборы и соединители',
-  glass: 'Заполнения',
-  hardware: 'Фурнитура',
-  colors: 'Цвета и ламинация',
-  acc_colors: 'Цвета комплектующих',
-  mosquito: 'Москитные сетки',
-  systems: 'Профильные системы',
-  suppliers: 'Поставщики',
+  systems: { title: 'Профильные системы', lead: 'Бренды и системы профиля: глубина, камеры, размеры профилей, теплозащита. Начните отсюда.' },
+  articles: { title: 'Номенклатура и цены', lead: 'Профиль, штапики, уплотнители, комплектующие — цена за единицу, отход, кратность.' },
+  reinf: { title: 'Армирование', lead: 'Стальные вкладыши: какое сечение к какому профилю подходит и что стоит в системе.' },
+  addons: { title: 'Доборы и соединители', lead: 'Подставочные, расширители, пилястры, соединители блоков — по видам, с сечением.' },
+  colors: { title: 'Цвета и ламинация', lead: 'Плёнки и профиль в массе: палитра, цена ламинации одной стороны за метр.' },
+  acc_colors: { title: 'Цвета комплектующих', lead: 'Ручки, накладки, уплотнитель, подоконник, отлив, сетка — базовый цвет и доплаты.' },
+  glass: { title: 'Заполнения', lead: 'Стеклопакеты, стекло и панели: группа → вид → толщины. Опции стекла — ниже.' },
+  hardware: { title: 'Фурнитура', lead: 'Каталоги товаров, наборы, опции створки и состав из Excel.' },
+  sills: { title: 'Подоконники, отливы, откосы', lead: 'Что ставится вокруг окна при монтаже — с разрезом узла и ценой за м² или метр.' },
+  mosquito: { title: 'Москитные сетки', lead: 'Системы рамок, полотна и комплектующие сетки.' },
+  suppliers: { title: 'Поставщики', lead: 'Кому уходят заказы на материалы.' },
 };
+const TAB_GROUPS = [
+  { t: 'Профиль', k: ['systems', 'articles', 'reinf', 'addons'] },
+  { t: 'Цвет', k: ['colors', 'acc_colors'] },
+  { t: 'Стекло и фурнитура', k: ['glass', 'hardware'] },
+  { t: 'Монтаж и прочее', k: ['sills', 'mosquito', 'suppliers'] },
+];
+const ico = (d) => '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+const ICONS = {
+  systems: ico('<rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M6 3.5v9M10 3.5v9"/>'),
+  articles: ico('<path d="M8.5 2.5h5v5L7 14 2 9z"/><circle cx="11" cy="5" r="1"/>'),
+  reinf: ico('<path d="M3 4v8h10V4M5.5 4v5.5h5V4"/>'),
+  addons: ico('<rect x="3" y="2.5" width="10" height="8" rx="1"/><path d="M2 13.5h12M5 10.5v3M11 10.5v3"/>'),
+  colors: ico('<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none" opacity=".35"/>'),
+  acc_colors: ico('<path d="M5.5 2.5v11M5.5 6.5h7"/><circle cx="5.5" cy="6.5" r="1.7"/>'),
+  glass: ico('<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5.5 9.5l4-4M7.5 11l3-3"/>'),
+  hardware: ico('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6 5 5M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/>'),
+  sills: ico('<path d="M3.5 12V3h9v9"/><path d="M1.5 12.5h13"/><path d="M5.5 5h5v5h-5z"/>'),
+  mosquito: ico('<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11" opacity=".55"/>'),
+  suppliers: ico('<path d="M1.5 4.5h8v6h-8zM9.5 7h3l2 2v1.5h-5"/><circle cx="4.5" cy="11.5" r="1.3"/><circle cx="11.5" cy="11.5" r="1.3"/>'),
+};
+/** Подоконники, отливы, откосы: роли и номер на рисунке узла. */
+const SILL_ROLES = [
+  { v: 'sill', t: 'Подоконник', n: 1, unit: 'м²' }, { v: 'drip', t: 'Отлив', n: 2, unit: 'м' },
+  { v: 'slope', t: 'Откос: панель', n: 3, unit: 'м²' }, { v: 'slope_start', t: 'Откос: стартовый профиль', n: 4, unit: 'м' },
+  { v: 'slope_f', t: 'Откос: F-профиль', n: 5, unit: 'м' }, { v: 'slope_insul', t: 'Откос: утеплитель', n: 6, unit: 'м²' },
+];
+/** Виды доборов — карточками над таблицей (рисунок сечения, щелчок — показать только их). */
+const ADDON_KINDS = [
+  { k: 'addon', t: 'Подставочные и расширители', ico: 'exp', kinds: [null, '', undefined] },
+  { k: 'conn', t: 'Соединители блоков', ico: 'h', kinds: ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter'] },
+  { k: 'pilaster', t: 'Пилястры', ico: 'pilaster', kinds: ['pilaster', 'pilaster_metal'] },
+  { k: 'shtulp', t: 'Штульп', ico: 'other', kinds: ['shtulp', 'shtulp_lock'] },
+  { k: 'slide', t: 'Раздвижные', ico: 'other', kinds: ['slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush'] },
+];
 
 const CATEGORIES = ['Профиль', 'Доборные элементы', 'Армирование (металл)', 'Уплотнители', 'Фурнитура', 'Комплектующие и крепёж',
   'Подоконники, отливы, сетки', 'Прочее'].map((c) => ({ v: c, t: c }));
@@ -43,66 +81,121 @@ const SLOT_LABELS = {
 };
 const REINF_ROLES = [{ v: 'reinf_frame', t: 'Рама' }, { v: 'reinf_sash', t: 'Створка' }, { v: 'reinf_mullion', t: 'Импост' }];
 
+/**
+ * Сечение стеклопакета по формуле: «4-16-4i» — стекло, рамка, стекло с напылением; «3.3.1» — триплекс; Ar — аргон.
+ * Панель (сэндвич) — две пластины и сердцевина.
+ */
+function glassSvg(r) {
+  const H = 30, W = 46;
+  const parts = String(r.formula || '').toLowerCase().replace(/\s+/g, '').split('-').filter(Boolean);
+  const layers = [];
+  for (let i = 0; i < parts.length; i++) {
+    const t = parts[i];
+    const lam = /^(\d+)\.(\d+)\.(\d+)/.exec(t);
+    const n = lam ? +lam[1] + +lam[2] + 0.8 : parseFloat(t.replace(',', '.'));
+    if (!(n > 0)) return '';
+    layers.push(i % 2 === 0 ? { glass: true, n, low: /i/.test(t.replace(/\d/g, '')), lam: !!lam, tint: /бронз|голуб|зел|сер|тон/.test(t), mat: /сат|мат|криз/.test(t) }
+      : { glass: false, n, ar: /ar|арг/.test(t) });
+  }
+  const panel = r.kind === 'panel' || !layers.length;
+  const total = panel ? +r.thickness || 24 : layers.reduce((a, l) => a + l.n, 0);
+  const k = (W - 4) / Math.max(total, 10);
+  let x = 2, svg = '';
+  if (panel) {
+    const w = total * k;
+    svg = '<rect x="2" y="2" width="' + w + '" height="' + (H - 4) + '" fill="#f3efe6" stroke="#9a9184" stroke-width=".8"/><rect x="3.5" y="2" width="' + (w - 3) + '" height="' + (H - 4) + '" fill="#e9e1cf"/>'
+      + '<rect x="2" y="2" width="1.6" height="' + (H - 4) + '" fill="#fff" stroke="#9a9184" stroke-width=".5"/><rect x="' + (w + 0.4) + '" y="2" width="1.6" height="' + (H - 4) + '" fill="#fff" stroke="#9a9184" stroke-width=".5"/>';
+  } else {
+    for (const l of layers) {
+      const w = Math.max(l.glass ? 1.6 : 2, l.n * k);
+      if (l.glass) {
+        const fill = l.tint ? '#b9c7b4' : l.mat ? '#dfe7ec' : '#bfe0f2';
+        svg += '<rect x="' + x.toFixed(1) + '" y="2" width="' + w.toFixed(1) + '" height="' + (H - 4) + '" fill="' + fill + '" stroke="#6f9cbb" stroke-width=".6"/>';
+        if (l.lam) svg += '<path d="M' + (x + w / 2).toFixed(1) + ' 2v' + (H - 4) + '" stroke="#fff" stroke-width=".7"/>';
+        if (l.low) svg += '<path d="M' + x.toFixed(1) + ' 2v' + (H - 4) + '" stroke="#d99b2b" stroke-width=".9"/>';
+      } else {
+        svg += '<rect x="' + x.toFixed(1) + '" y="2" width="' + w.toFixed(1) + '" height="' + (H - 4) + '" fill="' + (l.ar ? '#eef3fb' : '#fbfcfd') + '"/>'
+          + '<rect x="' + x.toFixed(1) + '" y="' + (H - 7) + '" width="' + w.toFixed(1) + '" height="5" fill="#b8bfc6" stroke="#8d949b" stroke-width=".5"/>'
+          + '<rect x="' + x.toFixed(1) + '" y="2" width="' + w.toFixed(1) + '" height="2.5" fill="#cfd4d9"/>';
+      }
+      x += w;
+    }
+  }
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" class="glass-sec" aria-hidden="true">' + svg + '</svg>';
+}
+
 export default {
   name: 'CatalogView',
   components: { EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
   template: `
-    <div class="tabs tabs--big">
-      <router-link v-for="(title, key) in TABS" :key="key" :to="'/catalog/' + key" :class="{ 'is-active': key === table }">{{ title }}</router-link>
-    </div>
-    <section class="card">
+    <!-- Разделы — колонкой слева по группам (сначала профиль), как в «Правилах»; содержимое — справа -->
+    <div class="rules-l cat-l">
+    <nav class="card rules-nav" aria-label="Разделы материалов">
+      <div v-for="g in TAB_GROUPS" :key="g.t" class="rules-nav__grp">
+        <span class="rules-nav__t">{{ g.t }}</span>
+        <router-link v-for="key in g.k" :key="key" :to="'/catalog/' + key" class="rules-nav__a" :class="{ 'is-active': key === table }">
+          <span class="rules-nav__i cat-ico" v-html="ICONS[key]"></span>{{ TABS[key].title }}</router-link>
+      </div>
+    </nav>
+    <div class="rules-main">
+    <section class="card cat-card">
+      <header class="cat-head">
+        <span class="cat-head__i" v-html="ICONS[table]"></span>
+        <div class="cat-head__t"><h2>{{ TABS[table].title }}</h2><p>{{ TABS[table].lead }}</p></div>
+      </header>
+      <!-- Система — строкой сверху: бренды, под ними системы выбранного бренда -->
+      <system-tree v-if="table === 'articles' || table === 'addons'" bar v-model="sysFilter" :systems="lookups.systems" :items="sysItems"
+                   :all-label="table === 'addons' ? 'Все доборы' : 'Все'"/>
       <template v-if="table === 'articles'">
-        <div class="nom">
-        <!-- Дерево: бренд → системы; щелчок — фильтр -->
-        <system-tree v-model="sysFilter" :systems="lookups.systems" :items="lookups.articles.filter((a) => !String(a.role).startsWith('reinf_'))"/>
-        <div class="nom-main">
-        <div class="toolbar toolbar--inline">
+        <div class="cat-tools">
           <select v-model="roleFilter"><option value="">Все роли</option><option v-for="r in ROLES.filter((x) => !x.v.startsWith('reinf_'))" :key="r.v" :value="r.v">{{ r.t }}</option></select>
           <input class="search" v-model.trim="q" placeholder="Поиск по артикулу или названию">
-        </div>
-        <!-- Прайс и поставщик — для показанных строк (фильтры выше) -->
-        <div class="price-bar">
+          <span class="cat-tools__sp"></span>
           <span class="muted small">Показано: <b>{{ shownArticles.length }}</b></span>
           <a class="btn btn--ghost btn--xs" :href="'/api/prices/export' + (shownArticles.length < artTotal ? '?ids=' + shownArticles.map((a) => a.id).join(',') : '')"
              title="Excel с ценами показанных позиций: поменяйте цены, валюту, поставщика, код 1С и загрузите обратно">⬇ Прайс Excel</a>
           <label class="btn btn--ghost btn--xs price-bar__file" title="Загрузить прайс, выгруженный из программы: строки находятся по ID">⬆ Загрузить прайс
             <input type="file" accept=".xlsx" @change="importPrices"></label>
-          <button class="btn btn--xs" title="Прайс поставщика в любом виде (Excel или CSV): цены находятся по артикулу в номенклатуре и каталогах фурнитуры" @click="supImport = true">⬆ Прайс поставщика (Excel / CSV)</button>
+          <button class="btn btn--xs" title="Прайс поставщика в любом виде (Excel или CSV): цены находятся по артикулу в номенклатуре и каталогах фурнитуры" @click="supImport = true">⬆ Прайс поставщика</button>
           <price-import v-if="supImport" @close="supImport = false" @done="loadLookups('articles')"/>
         </div>
-        <p class="muted small">Цена — себестоимость за единицу. Поставщика выбирают при заявке — в таблицах его нет.
-          Кратность — упаковка/хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
-          Армирование — во вкладке <router-link to="/catalog/reinf">«Армирование»</router-link>.</p>
         <div class="role-chips">
           <button v-for="r in roleChips" :key="r.v" type="button" class="chip" :class="{ 'is-active': roleFilter === r.v }" @click="roleFilter = roleFilter === r.v ? '' : r.v">{{ r.t }}</button>
         </div>
+        <details class="fold cat-how"><summary>Как считается</summary>
+          <p>Цена — себестоимость за единицу. Поставщика выбирают при заявке — в таблицах его нет.
+          Кратность — упаковка или хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
+          Армирование — в разделе <router-link to="/catalog/reinf">«Армирование»</router-link>, доборы — в <router-link to="/catalog/addons">«Доборах»</router-link>,
+          подоконники и откосы — в <router-link to="/catalog/sills">«Подоконниках, отливах, откосах»</router-link>.</p></details>
         <editable-table table="articles" :cols="articleCols" :filter="articleFilter" :defaults="{ role: roleFilter || 'kit', system_id: sysIdFilter }" @changed="loadLookups('articles')"/>
-        </div>
-        </div>
       </template>
       <template v-else-if="table === 'reinf'">
         <reinf-matrix/>
       </template>
       <template v-else-if="table === 'addons'">
-        <div class="nom">
-          <system-tree v-model="addonSys" :systems="lookups.systems" :items="addonItems" all-label="Все доборы"/>
-          <div class="nom-main">
-            <p class="muted small">Доборы добавляются в конструкторе по сторонам изделия. «Добавка к габариту» — на сколько мм элемент увеличивает размер с этой стороны
-              (в режиме «по проёму» изделие уменьшается на эту величину; у нащельника — 0). Здесь же соединители блоков: трубы, эркеры, H-профили. «Бренд» и «Глубина» — добор только для систем этого бренда и монтажной глубины (например, ПРОПЛЕКС 58 мм); пусто — подходит ко всем.</p>
-            <editable-table table="articles" :cols="addonCols" :filter="addonFilter" @changed="loadLookups('articles')"
-              :defaults="{ role: 'addon', unit: 'м', waste_pct: 5, pack_qty: 6, addon_size: 20, ...addonFitDefaults }"/>
-          </div>
+        <!-- Виды доборов карточками: рисунок сечения, сколько позиций; щелчок — только этот вид -->
+        <div class="addon-kinds">
+          <button v-for="k in ADDON_KINDS" :key="k.k" type="button" class="addon-kind" :class="{ 'is-on': addonKind === k.k, 'is-empty': !addonKindCount(k) }"
+                  @click="addonKind = addonKind === k.k ? '' : k.k">
+            <span class="addon-kind__pic" v-html="kindIcon(k)"></span>
+            <span class="addon-kind__t"><b>{{ k.t }}</b><small>{{ addonKindCount(k) }} поз.</small></span>
+          </button>
         </div>
+        <details class="fold cat-how"><summary>Как считается</summary>
+          <p>Доборы добавляются в конструкторе по сторонам изделия. «Добавка к габариту» — на сколько мм элемент увеличивает размер с этой стороны
+            (в режиме «по проёму» изделие уменьшается на эту величину; у нащельника — 0). Соединители (труба, эркер, H-профиль, «лапша») ставятся между блоками составного изделия:
+            «Лицо изнутри / снаружи» — видимая ширина, «Разница глубины» — блоки разной монтажной глубины. Пилястра — снаружи на импост.
+            «Бренд» и «Глубина» — добор только для систем этого бренда и монтажной глубины (например, ПРОПЛЕКС 58 мм); пусто — подходит ко всем.</p></details>
+        <editable-table table="articles" :cols="addonCols" :filter="addonFilter" @changed="loadLookups('articles')"
+          :defaults="{ role: 'addon', unit: 'м', waste_pct: 5, pack_qty: 6, addon_size: 20, ...addonFitDefaults, ...addonKindDefaults }"/>
       </template>
       <template v-else-if="table === 'glass'">
-        <div class="fill-intro">
-          <div>
-            <h3 class="card__title">Стеклопакеты, стекло и панели</h3>
-            <p class="muted small">Дерево: <b>группа → вид стекла → толщины</b>. Так же они показываются в подборе конструктора. Щёлкните по группе, чтобы раскрыть.
+        <div class="cat-tools">
+          <span class="fill-stats"><b>{{ glassStats.on }}</b> из {{ glassStats.all }} включено</span>
+          <details class="fold cat-how cat-how--inline"><summary>Как устроено</summary>
+            <p>Дерево: <b>группа → вид стекла → толщины</b> — так же в подборе конструктора. Щёлкните по группе, чтобы раскрыть.
               Позиции одного вида (например, «Бронза» 24 / 32 / 40 мм) — с одинаковым «Видом». <b>Закалка — не отдельная позиция</b>, а опция ниже:
-              любой стеклопакет можно сделать калёным в ячейке конструктора.</p>
-          </div>
-          <div class="fill-stats"><b>{{ glassStats.on }}</b> из {{ glassStats.all }} включено</div>
+              любой стеклопакет можно сделать калёным в ячейке конструктора. «Сечение» рисуется по формуле: 4-16-4i — два стекла и рамка.</p></details>
         </div>
         <editable-table table="glass" :cols="glassCols" group-by="category" :groups="GLASS_GROUPS" collapsible :row-sort="glassSort"
           :defaults="{ kind: 'glass', thickness: 24, chambers: 1, min_area: 0.3, sort: 100, subgroup: null, tint: '#bcdcf0' }" @changed="loadGlassStats"/>
@@ -181,48 +274,92 @@ export default {
         </template>
       </template>
       <template v-else-if="table === 'colors'">
-        <div class="explain">
-          <h3>Ламинация</h3>
-          <div class="formula">
-            <div><b>Ламинация стороны</b> = (рама + створки + импосты [+ доборы]) [+ штапик — только внутри] × (1 + запас %) × цена за п.м.</div>
-            <div class="muted small">Если сумма меньше минимальной — берётся минимальная стоимость за сторону. Белый (цена 0) — без ламинации.</div>
+        <!-- Палитра: как цвета выглядят, что стоят -->
+        <div class="pal">
+          <div v-for="c in palette" :key="c.id" class="pal__c" :class="{ 'is-off': c.active == 0 }" :title="c.name + (c.code ? ' · ' + c.code : '')">
+            <span class="pal__sw" :class="{ 'pal__sw--wood': c.texture === 'wood' }" :style="{ '--sw': c.hex || '#ffffff' }"></span>
+            <b>{{ c.name }}</b>
+            <small>{{ c.mass == 1 ? 'в массе' + (+c.mass_pct ? ' +' + c.mass_pct + ' %' : '') : (+c.price_per_m ? money(c.price_per_m) + '/м' + (+c.lam_pct ? ' +' + c.lam_pct + ' %' : '') : 'без плёнки') }}</small>
           </div>
         </div>
-        <settings-form grp="lamination"/>
-        <h3 class="card__title" style="margin-top: 6px">Цвета профиля</h3>
-        <p class="muted small">Цена — ламинация одной стороны за погонный метр. «Текстура под дерево» рисуется на чертеже. Основа — цвет профиля в массе (для заметок производства).</p>
-        <editable-table table="colors" :cols="colorCols"/>
+        <details class="fold cat-how"><summary>Как считается ламинация</summary>
+          <div class="formula">
+            <div><b>Ламинация стороны</b> = (рама + створки + импосты [+ доборы]) [+ штапик — только внутри] × (1 + запас %) × цена за п.м.</div>
+            <div class="muted small">Если сумма меньше минимальной — берётся минимальная стоимость за сторону. Белый (цена 0) — без ламинации.
+              «Текстура под дерево» рисуется на чертеже. Основа — цвет профиля в массе (для заметок производства).</div>
+          </div>
+          <settings-form grp="lamination"/>
+        </details>
+        <h3 class="cat-h3">Цвета профиля</h3>
+        <editable-table table="colors" :cols="colorCols" @changed="loadColors"/>
         <!-- Ламинация по позициям: у каждого профиля своя цена (разная ширина плёнки) -->
-        <h3 class="card__title" style="margin-top: 14px">Ламинация по профилям — цена одной стороны за метр</h3>
+        <h3 class="cat-h3">Ламинация по профилям <small>цена одной стороны за метр</small></h3>
+        <system-tree bar v-model="sysFilter" :systems="lookups.systems" :items="lookups.articles.filter(lamFilter)"/>
         <p class="muted small">Рама, створка, импост, штапик, порог и каждый добор — отдельно (у них разная ширина). Ламинация изделия = Σ по профилям: метры × цена профиля × (1 + надбавка плёнки %).
           Пусто — цена плёнки из таблицы цветов. Начальные цены — 15 ₸ за мм видимой ширины (рама 63 мм → 950 ₸).</p>
-        <editable-table table="articles" edit-only :cols="lamCols" :filter="lamFilter" group-by="system_id" :group-labels="lamGroupLabels" collapsible :row-sort="lamSort" @changed="loadLookups('articles')"/>
+        <editable-table table="articles" edit-only :cols="lamCols" :filter="lamFilterSys" group-by="system_id" :group-labels="lamGroupLabels" collapsible :row-sort="lamSort" @changed="loadLookups('articles')"/>
       </template>
       <template v-else-if="table === 'acc_colors'">
-        <p class="muted small">Цвета ручек, накладок на петли, уплотнителя, подоконника и отлива. Один цвет в каждой группе — базовый (без доплаты).
-          Доплата за единицу: ручка — шт, накладки — комплект на створку, уплотнитель — п.м., подоконник — м², отлив — п.м.</p>
-        <editable-table table="acc_colors" :cols="accCols" :defaults="{ element: 'handle', hex: '#cccccc', price_add: 0, is_default: 0, sort: 90 }"/>
+        <div class="pal-g">
+          <div v-for="g in accPalette" :key="g.v" class="pal-g__row">
+            <b class="pal-g__t">{{ g.t }} <small>{{ g.per }}</small></b>
+            <span v-for="c in g.list" :key="c.id" class="pal-chip" :class="{ 'is-base': c.is_default == 1, 'is-off': c.active == 0 }" :title="c.is_default == 1 ? 'Базовый — без доплаты' : 'Доплата ' + money(c.price_add)">
+              <i :style="{ background: c.hex || '#ccc' }"></i>{{ c.name }}<small>{{ c.is_default == 1 ? 'базовый' : '+' + money(c.price_add) }}</small></span>
+            <span v-if="!g.list.length" class="muted small">нет цветов</span>
+          </div>
+        </div>
+        <p class="muted small">Один цвет в каждой группе — базовый (без доплаты). Доплата — за единицу: ручка — шт, накладки — комплект на створку, уплотнитель — п.м., подоконник — м², отлив — п.м.</p>
+        <editable-table table="acc_colors" :cols="accCols" :defaults="{ element: 'handle', hex: '#cccccc', price_add: 0, is_default: 0, sort: 90 }" @changed="loadAccColors"/>
       </template>
       <template v-else-if="table === 'mosquito'">
-        <p class="muted small">Москитная сетка считается из системы: рамка из профиля (режется в раскрое отдельной группой «Москитная система»), 4 уголка, шнур (резинка) по периметру,
-          крепления и ручки, сборка. Размер сетки = световой проём + «запас» с каждой стороны. Полотно — за м² с отходом. Систему и полотно выбирают в конструкторе (для изделия или створки).</p>
-        <h3 class="card__title">Системы</h3>
+        <details class="fold cat-how"><summary>Как считается</summary>
+          <p>Москитная сетка считается из системы: рамка из профиля (режется в раскрое отдельной группой «Москитная система»), 4 уголка, шнур (резинка) по периметру,
+          крепления и ручки, сборка. Размер сетки = световой проём + «запас» с каждой стороны. Полотно — за м² с отходом. Систему и полотно выбирают в конструкторе (для изделия или створки).
+          Цвета сеток и доплата за цвет — в <router-link to="/catalog/acc_colors">«Цветах комплектующих»</router-link>.</p></details>
+        <h3 class="cat-h3">Системы</h3>
         <editable-table table="mosq_systems" :cols="mosqSysCols" :defaults="{ mount_qty: 4, handle_qty: 2, size_add: 20, sort: 100 }"/>
-        <h3 class="card__title" style="margin-top: 8px">Полотна</h3>
+        <h3 class="cat-h3">Полотна</h3>
         <editable-table table="mosq_meshes" :cols="mosqMeshCols" :defaults="{ waste_pct: 10, sort: 100 }"/>
-        <h3 class="card__title" style="margin-top: 8px">Комплектующие (профиль, уголки, шнур, крепления, ручки)</h3>
+        <h3 class="cat-h3">Комплектующие <small>профиль, уголки, шнур, крепления, ручки</small></h3>
         <editable-table table="articles" :cols="mosqArtCols" :filter="(a) => a.role === 'mosq_profile' || a.role === 'mosq_kit'"
                         :defaults="{ role: 'mosq_kit', unit: 'шт', category: 'Москитные сетки', system_id: null }" @changed="loadLookups('articles')"/>
-        <p class="muted small">Цвета сеток (белая, коричневая, антрацит) и доплата за цвет — во вкладке «Цвета комплектующих», элемент «Москитная сетка».</p>
+      </template>
+      <template v-else-if="table === 'sills'">
+        <!-- Узел примыкания: где что стоит; номера — как в таблице -->
+        <div class="sill-fig">
+          <figure>
+            <div v-html="SILL_SVG_PLAN"></div>
+            <figcaption>Откос — разрез сбоку окна (вид сверху)</figcaption>
+          </figure>
+          <figure>
+            <div v-html="SILL_SVG_SECT"></div>
+            <figcaption>Подоконник и отлив — разрез по низу окна</figcaption>
+          </figure>
+          <ol class="sill-leg">
+            <li v-for="r in SILL_ROLES" :key="r.v"><span class="cat-num">{{ r.n }}</span><span><b>{{ r.t }}</b>
+              <small>{{ sillPrice(r.v) }}</small></span></li>
+          </ol>
+        </div>
+        <details class="fold cat-how"><summary>Как считается</summary>
+          <p><b>Подоконник</b> — длина × глубина, м² (+ отход); <b>отлив</b> — по длине, м. Глубину выбирают в конструкторе («Подоконник, отлив, откосы»).
+            <b>Откосы</b> — по сторонам (слева, справа, сверху): панель = длина сторон × глубина откоса, м²; стартовый профиль — у рамы по длине сторон;
+            F-профиль — по наружному краю (у верхних углов длиннее на глубину откоса); утеплитель — под панель, м².
+            Работа «Монтаж откосов» — за погонный метр, в <router-link to="/rules/labor">«Правилах → Работы и монтаж»</router-link>.
+            Цвет подоконника и отлива с доплатой — в <router-link to="/catalog/acc_colors">«Цветах комплектующих»</router-link>.</p></details>
+        <editable-table table="articles" :cols="sillCols" :filter="(a) => SILL_ROLES.some((r) => r.v === a.role)" :row-sort="sillSort"
+                        :defaults="{ role: 'slope', unit: 'м²', waste_pct: 10, category: 'Подоконники, отливы, сетки', system_id: null }" @changed="loadLookups('articles')"/>
       </template>
       <template v-else-if="table === 'suppliers'">
-        <p class="muted small">Поставщики для заказов: в «Заказах поставщикам» потребность разбивается по ним. Поставщика выбирают при заявке в «Заказах поставщикам».</p>
         <editable-table table="suppliers" :cols="supplierCols" @changed="loadLookups('suppliers')"/>
       </template>
       <template v-else>
-        <p class="muted small">Дерево: <b>бренд → его системы</b>. Щёлкните по бренду, чтобы раскрыть. Новую систему добавляйте кнопкой «+ добавить» в строке бренда;
-          новый бренд — «+ Добавить строку» и название бренда в колонке «Бренд» (галочка «все колонки»). Все параметры одной системы (профили, вычеты, заполнение, порог) — в
-          <router-link to="/bases">«Профильных базах»</router-link> → система → «Параметры».</p>
+        <div class="cat-go">
+          <span>Все параметры одной системы — профили, вычеты, заполнение, порог, фурнитура — на одной странице.</span>
+          <router-link to="/bases" class="btn btn--sm">Открыть систему →</router-link>
+        </div>
+        <details class="fold cat-how"><summary>Как добавить</summary>
+          <p>Дерево: <b>бренд → его системы</b>. Щёлкните по бренду, чтобы раскрыть. Новую систему добавляйте кнопкой «+ добавить» в строке бренда;
+          новый бренд — «+ Добавить строку» и название бренда в колонке «Бренд» (галочка «все колонки»). «Проверка» — всё ли настроено у системы.</p></details>
         <editable-table table="systems" :cols="systemCols" group-by="brand" :groups="SYSTEM_BRANDS" collapsible
           :defaults="{ kind: 'window', depth_mm: 70, chambers: 5, glass_min: 24, glass_max: 42, frame_h: 63, sash_h: 57, mullion_h: 82, sash_overlap: 8, glass_bite: 14, sort: 200 }"
           @changed="loadLookups('systems')"/>
@@ -250,6 +387,8 @@ export default {
           </div>
         </div>
     </section>
+    </div>
+    </div>
   `,
   setup() {
     const route = useRoute();
@@ -337,7 +476,7 @@ export default {
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 },
       { f: 'name', label: 'Наименование', type: 'text', w: 230 },
       { f: 'unit', label: 'Ед.', type: 'text', w: 55 },
-      { f: 'price', label: 'Цена', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Настройки конструктора → Параметры расчёта»)' },
+      { f: 'price', label: 'Цена', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Правила конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 },
       { f: 'category', label: 'Группа закупки', type: 'select', options: CATEGORIES, empty: 'по роли', w: 170 },
       { f: 'count_mode', label: 'Учёт', type: 'select', w: 110, options: [{ v: 'item', t: 'на изделие' }, { v: 'order', t: 'на заказ' }, { v: 'none', t: 'не учитывать' }],
@@ -570,9 +709,25 @@ export default {
       try { sysCheck.value.res = (await api.systemCheck(id)).data; } catch (e) { alert(e.message); sysCheck.value = null; }
     }
     // ----- Доборы: дерево -----
-    const addonSys = ref('');
+    const addonSys = sysFilter;
     const addonItems = computed(() => lookups.articles.filter((a) => a.role === 'addon'));
-    const addonFilter = computed(() => { const sf = addonSys.value; return (a) => a.role === 'addon' && sysMatch(a, sf, lookups.systems); });
+    const addonKind = ref('');
+    const kindOf = (k) => ADDON_KINDS.find((x) => x.k === k);
+    const inKind = (a, k) => k.kinds.includes(a.conn_kind);
+    const addonKindCount = (k) => addonItems.value.filter((a) => inKind(a, k) && sysMatch(a, addonSys.value, lookups.systems)).length;
+    const kindIcon = (k) => (k.k === 'conn' ? CONN_ICONS.h : ADDON_ICONS[k.ico] || ADDON_ICONS.other);
+    /** Новая строка в выбранном виде — сразу с этим видом. */
+    const addonKindDefaults = computed(() => {
+      const k = kindOf(addonKind.value);
+      if (!k || k.k === 'addon') return {};
+      return { conn_kind: k.kinds[0], ...(k.k === 'conn' ? { addon_size: 0 } : {}) };
+    });
+    const addonFilter = computed(() => {
+      const sf = addonSys.value, k = kindOf(addonKind.value);
+      return (a) => a.role === 'addon' && sysMatch(a, sf, lookups.systems) && (!k || inKind(a, k));
+    });
+    /** Позиции для счётчиков строки систем — по разделу. */
+    const sysItems = computed(() => (table.value === 'addons' ? addonItems.value : lookups.articles.filter((a) => !String(a.role).startsWith('reinf_'))));
     const addonSysId = computed(() => (lookups.systems.some((x) => String(x.id) === addonSys.value) ? +addonSys.value : null));
     /** Новый добор в выбранном бренде / системе — под этот бренд (и глубину системы). */
     const addonFitDefaults = computed(() => {
@@ -581,7 +736,15 @@ export default {
       const sy = lookups.systems.find((x) => String(x.id) === v);
       return sy ? { fit_brand: sy.brand || null, fit_depth: +sy.depth_mm || null } : {};
     });
-    const addonCols = [
+    /** Колонки доборов — по выбранному виду: у соединителей — лицо и разница глубины, у подставочных — добавка к габариту. */
+    const CONN_ONLY = ['conn_face_in', 'conn_face_out', 'conn_depth_diff'];
+    const addonCols = computed(() => {
+      const k = addonKind.value;
+      return addonColsAll.filter((c) => !(k === 'addon' && (CONN_ONLY.includes(c.f) || c.f === 'conn_kind')) && !(k === 'pilaster' && CONN_ONLY.includes(c.f))
+        && !(k === 'slide' || k === 'shtulp' ? CONN_ONLY.includes(c.f) || c.f === 'addon_size' : false))
+        .map((c) => (!k && CONN_ONLY.includes(c.f) ? { ...c, more: true } : c));
+    });
+    const addonColsAll = [
       { f: 'fit_brand', label: 'Бренд', type: 'select', w: 110, empty: '— любой —', options: () => [...new Set(lookups.systems.map((s) => s.brand).filter(Boolean))].map((b) => ({ v: b, t: b })),
         hint: 'Добор своего бренда: в конструкторе виден только для систем этого бренда' },
       { f: 'fit_depth', label: 'Глубина', type: 'select', w: 80, empty: 'любая', options: () => [...new Set(lookups.systems.map((s) => +s.depth_mm).filter(Boolean))].sort((a, b) => a - b).map((d) => ({ v: d, t: d + ' мм' })),
@@ -603,7 +766,7 @@ export default {
       { f: 'conn_face_in', label: 'Лицо изнутри, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'Видимая ширина соединителя изнутри (насколько «одевается» на рамы). 0 — изнутри не виден' },
       { f: 'conn_face_out', label: 'Лицо снаружи, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'То же снаружи' },
       { f: 'conn_depth_diff', label: 'Разница глубины, мм', type: 'int', w: 80, placeholder: '0', hint: 'Можно соединять блоки систем с разной монтажной глубиной не больше чем на столько мм (например, дверь 70 мм и окно 58 мм через H-профиль)' },
-      { f: 'price', label: 'Цена за м', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Настройки конструктора → Параметры расчёта»)' },
+      { f: 'price', label: 'Цена за м', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Правила конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 },
       { f: 'pack_qty', label: 'Кратность, м', type: 'num', w: 80 },
       { f: 'active', label: 'Вкл', type: 'bool' },
@@ -611,6 +774,7 @@ export default {
     const glassCols = [
       { f: 'active', label: 'Вкл', type: 'bool' },
       { f: 'tint', label: 'Цвет', type: 'color', w: 44, hint: 'Образец цвета в подборе' },
+      { f: '_sec', label: 'Сечение', type: 'render', w: 56, render: (r) => glassSvg(r), title: (r) => (r.formula || '') + (r.thickness ? ' · ' + r.thickness + ' мм' : '') },
       { f: 'subgroup', label: 'Вид', type: 'text', w: 150, hint: 'Вид стекла: Прозрачное, Бронза, Кризет… Одинаковый вид — одна строка в подборе, толщины кнопками' },
       { f: 'formula', label: 'Формула', type: 'text', w: 150, hint: 'Для стекольщика: 4-16-4i (i — энергосберегающее), 3.3.1 — триплекс, 4сат — матовое, 4бронза / 4голуб / 4зел — цветное, 4кризет — узорчатое, Ar — аргон' },
       { f: 'thickness', label: 'Толщ.', type: 'int', w: 55 }, { f: 'chambers', label: 'Камер', type: 'int', w: 55 },
@@ -796,7 +960,7 @@ export default {
     watch(table, (t) => { if (t === 'glass') loadGlassStats(); }, { immediate: true });
     const hardwareCols = [
       { f: 'name', label: 'Название', type: 'text', w: 200 },
-      { f: 'brand_id', label: 'Бренд', type: 'select', w: 120, empty: '—', options: hwBrandOpts, hint: 'Фурнитурный бренд; к каким системам подключён набор — в «Профильных базах»' },
+      { f: 'brand_id', label: 'Бренд', type: 'select', w: 120, empty: '—', options: hwBrandOpts, hint: 'Фурнитурный бренд; к каким системам подключён набор — в «Профильных системах»' },
       { f: 'kind', label: 'Тип', type: 'select', options: [{ v: 'window', t: 'Оконная' }, { v: 'door', t: 'Дверная' }], w: 110 },
       { f: 'price_turn', label: 'Поворотная', type: 'num' }, { f: 'price_tilt_turn', label: 'Пов.-откидная', type: 'num' }, { f: 'price_tilt', label: 'Откидная', type: 'num' },
       { f: 'price_handle', label: 'Ручка', type: 'num' }, { f: 'price_mid_lock', label: 'Доп. прижим', type: 'num' },
@@ -809,6 +973,35 @@ export default {
     // ----- Ламинация по профилям -----
     const LAM_ROLES = { frame: 'Рама', sash: 'Створка', mullion: 'Импост', bead: 'Штапик', threshold: 'Порог', addon: 'Добор / пилястра' };
     const lamFilter = (a) => LAM_ROLES[a.role] && !['adapter', 'pilaster_metal'].includes(a.conn_kind);
+    const lamFilterSys = computed(() => { const sf = sysFilter.value; return (a) => lamFilter(a) && sysMatch(a, sf, lookups.systems); });
+    // ----- Палитры -----
+    const palette = ref([]);
+    const loadColors = () => api.adminList('colors').then((r) => (palette.value = r.data)).catch(() => {});
+    const accList = ref([]);
+    const loadAccColors = () => api.adminList('acc_colors').then((r) => (accList.value = r.data)).catch(() => {});
+    watch(table, (t) => { if (t === 'colors') loadColors(); if (t === 'acc_colors') loadAccColors(); }, { immediate: true });
+    const ACC_EL = [{ v: 'handle', t: 'Ручки', per: 'за шт' }, { v: 'hinge_cover', t: 'Накладки на петли', per: 'за комплект на створку' }, { v: 'seal', t: 'Уплотнитель', per: 'за п.м.' },
+      { v: 'sill', t: 'Подоконник', per: 'за м²' }, { v: 'drip', t: 'Отлив', per: 'за п.м.' }, { v: 'mosquito', t: 'Москитная сетка', per: 'за м²' }];
+    const accPalette = computed(() => ACC_EL.map((g) => ({ ...g, list: accList.value.filter((c) => c.element === g.v).sort((a, b) => (b.is_default - a.is_default) || (a.sort - b.sort)) })));
+    // ----- Подоконники, отливы, откосы -----
+    const sillNo = (role) => SILL_ROLES.find((r) => r.v === role)?.n || 9;
+    const sillSort = (a, b) => sillNo(a.role) - sillNo(b.role) || String(a.sku).localeCompare(String(b.sku), 'ru');
+    const sillPrice = (role) => {
+      const l = lookups.articles.filter((a) => a.role === role && a.active != 0);
+      if (!l.length) return 'нет позиции — добавьте строку';
+      const u = SILL_ROLES.find((r) => r.v === role)?.unit || '';
+      return l.length === 1 ? money(l[0].price) + ' за ' + (l[0].unit || u) : l.length + ' вида, от ' + money(Math.min(...l.map((a) => +a.price))) + ' за ' + u;
+    };
+    const sillCols = [
+      { f: '_n', label: '№', type: 'render', w: 40, render: (a) => '<span class="cat-num">' + sillNo(a.role) + '</span>', title: () => 'Номер на рисунке узла' },
+      { f: 'role', label: 'Что это', type: 'select', w: 200, options: SILL_ROLES.map((r) => ({ v: r.v, t: r.t })) },
+      { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 280 },
+      { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 85 },
+      { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }] },
+      { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 }, { f: 'pack_qty', label: 'Кратность', type: 'num', w: 75, placeholder: '—' },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+      { f: 'ext_code', label: 'Код 1С', type: 'text', w: 90, more: true }, { f: 'weight_kg_m', label: 'кг/м', type: 'num', w: 65, more: true },
+    ];
     const lamSort = (a, b) => Object.keys(LAM_ROLES).indexOf(a.role) - Object.keys(LAM_ROLES).indexOf(b.role) || String(a.sku).localeCompare(String(b.sku), 'ru');
     const lamGroupLabels = computed(() => ({ ...Object.fromEntries(lookups.systems.map((s) => [s.id, s.name])), null: 'Общие (доборы, соединители, пилястры)', '': 'Общие (доборы, соединители, пилястры)' }));
     const lamCols = [
@@ -884,7 +1077,7 @@ export default {
     const mosqArtCols = [
       { f: 'role', label: 'Что это', type: 'select', options: [{ v: 'mosq_profile', t: 'Профиль рамки' }, { v: 'mosq_kit', t: 'Комплектующее' }], w: 150 },
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 260 },
-      { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 80 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Настройки конструктора → Параметры расчёта»)' },
+      { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 80 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Правила конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 }, { f: 'whip_len', label: 'Хлыст, мм', type: 'int', w: 80, placeholder: '—' },
       { f: 'active', label: 'Вкл', type: 'bool' },
     ];
@@ -894,7 +1087,9 @@ export default {
       { f: 'notes', label: 'Что поставляет', type: 'text', w: 260 }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
 
-    return { HW_PARTS, hwPart, supImport, shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
+    return { TAB_GROUPS, ICONS, SILL_ROLES, ADDON_KINDS, SILL_SVG_PLAN: SLOPE_PLAN, SILL_SVG_SECT: SILL_SECTION, sysItems, addonKind, addonKindCount, kindIcon, addonKindDefaults,
+      lamFilterSys, palette, loadColors, accPalette, loadAccColors, sillCols, sillSort, sillPrice,
+      HW_PARTS, hwPart, supImport, shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
       reinfMode, reinfSys, matchRole, matchPreview, matchAll, matchHidden, previewCode, secName,
       ROLE_SHORT, linkFit, unlinkFit, stiffness, sysCheck, runCheck, fitEdit, fitTree, openFit, toggleFitId, sizeHint, saveFit, clone, catCodes, cloneCode, reinfTable, catTable, reinfItems, reinfFilter, reinfSystem, matchProfile, matchList, matchSvg, saveChamber, toggleInSystem,
       catRows, catCols, catLabel, money,

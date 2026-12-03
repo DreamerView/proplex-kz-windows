@@ -27,10 +27,22 @@ export default {
       <text :x="g.x0 + g.sw / 2" :y="g.VH - 4" class="hwm__dim">FFB {{ w }}</text>
       <text :x="12" :y="g.y0 + g.sh / 2" class="hwm__dim" :transform="'rotate(-90 12 ' + (g.y0 + g.sh / 2) + ')'">FFH {{ h }}</text>
 
+      <!-- Подобранные детали — как настоящие: стальные планки с бликом, редуктор привода, петли, ножницы, грибковые цапфы -->
       <g v-if="parts">
-        <g v-for="(p, i) in drawn" :key="i" :class="{ 'is-hl': hover === p.slot || selected === p.slot }">
-          <line :x1="p.x1" :y1="p.y1" :x2="p.x2" :y2="p.y2" class="hwm__part" :class="'hwm__part--' + p.cls" />
-          <circle v-for="(c, j) in p.cams" :key="j" :cx="c[0]" :cy="c[1]" r="4.2" class="hwm__cam" />
+        <g v-for="(p, i) in drawn" :key="i" class="hwm__p" :class="['hwm__p--' + p.cls, { 'is-hl': hover === p.slot || selected === p.slot }]">
+          <rect :x="p.rx" :y="p.ry" :width="p.rw" :height="p.rh" :rx="p.rr" :fill="p.fill" class="hwm__strip" />
+          <path :d="p.shine" class="hwm__shine" />
+          <path v-if="p.arm" :d="p.arm" class="hwm__arm" />
+          <g v-if="p.box">
+            <rect :x="p.box[0]" :y="p.box[1]" :width="p.box[2]" :height="p.box[3]" rx="2" fill="url(#hwSH)" class="hwm__strip" />
+            <rect :x="p.box[0] + 2" :y="p.box[1] + 3" :width="p.box[2] - 4" :height="p.box[3] - 6" rx="1.4" fill="url(#hwD)" />
+            <rect :x="p.box[0] + p.box[2] / 2 - 1.6" :y="p.box[1] + p.box[3] / 2 - 1.6" width="3.2" height="3.2" fill="#c8ced4" :transform="'rotate(45 ' + (p.box[0] + p.box[2] / 2) + ' ' + (p.box[1] + p.box[3] / 2) + ')'" />
+          </g>
+          <g v-for="(c, j) in p.cams" :key="j">
+            <circle :cx="c[0] + 0.6" :cy="c[1] + 0.9" r="3.8" fill="#000" opacity=".2" />
+            <circle :cx="c[0]" :cy="c[1]" r="3.8" fill="url(#hwCam)" class="hwm__cam" />
+            <circle :cx="c[0]" :cy="c[1]" r="1.3" fill="#9aa3ad" />
+          </g>
         </g>
       </g>
 
@@ -125,11 +137,27 @@ export default {
           a = x0 + from * kx; c = x0 + (from + len) * kx; b = d = y;
         }
         if (right.value) { a = g.value.VW - a; c = g.value.VW - c; }
+        // Цапфы: по «Цапфы, мм» детали (мм от начала, у угла — v:/h:), иначе равномерно
         const cams = [];
         const q = Math.max(1, Math.round(+r.qty || 1));
-        for (let k = 0; k < q; k++) for (let i = 0; i < (r.locks || 0); i++) { const t = (i + 0.5) / r.locks; cams.push([a + (c - a) * t, b + (d - b) * t]); }
+        const pos = String(r.cam_pos || '').split(',').map((v) => parseFloat(String(v).replace(/^[vh]:/i, ''))).filter((v) => v >= 0 && v <= len);
+        const ts = pos.length ? pos.map((v) => v / len) : Array.from({ length: +r.locks || 0 }, (_, i) => (i + 0.5) / r.locks);
+        for (let k = 0; k < q; k++) for (const t of ts) cams.push([a + (c - a) * t, b + (d - b) * t]);
         const cls = String(r.slot).startsWith('hinge') || r.slot === 'mid_press' ? 'hinge' : String(r.slot).startsWith('scissors') ? 'sc' : r.slot === 'drive' ? 'drive' : 'other';
-        out.push({ side, slot: r.slot, x1: a, y1: b, x2: c, y2: d, cams, cls });
+        // Планка: ширина 5, петли — 9 (корпус шарнира)
+        const wd = cls === 'hinge' ? 9 : 5;
+        const x = Math.min(a, c), y = Math.min(b, d), lw = Math.abs(c - a), lh = Math.abs(d - b);
+        const geo = vert ? { rx: x - wd / 2, ry: y, rw: wd, rh: Math.max(wd, lh) } : { rx: x, ry: y - wd / 2, rw: Math.max(wd, lw), rh: wd };
+        const shine = vert ? 'M' + (geo.rx + wd * 0.32) + ' ' + (geo.ry + 2) + 'v' + Math.max(0, geo.rh - 4) : 'M' + (geo.rx + 2) + ' ' + (geo.ry + wd * 0.3) + 'h' + Math.max(0, geo.rw - 4);
+        const fill = cls === 'hinge' ? 'url(#hwKn)' : vert ? 'url(#hwSH)' : 'url(#hwSV)';
+        // Привод — редуктор под ручку посередине; ножницы — рычаг от петли вниз по диагонали
+        const box = cls === 'drive' && vert ? [geo.rx - 2.5, (b + d) / 2 - 9, wd + 5, 18] : null;
+        let arm = null;
+        if (cls === 'sc' && !vert) {
+          const hx = right.value ? Math.max(a, c) : Math.min(a, c), dir = right.value ? -1 : 1;
+          arm = 'M' + (hx + dir * 6) + ' ' + b + 'L' + (hx + dir * lw * 0.55) + ' ' + (b + Math.min(28, lw * 0.3));
+        }
+        out.push({ side, slot: r.slot, cams, cls, ...geo, rr: wd / 2, shine, fill, box, arm });
       }
       return out;
     });

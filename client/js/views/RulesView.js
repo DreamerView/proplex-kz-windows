@@ -1,10 +1,12 @@
-import { computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import EditableTable from '../components/EditableTable.js';
 import SettingsForm from '../components/SettingsForm.js';
 import KitRulesEditor from '../components/KitRulesEditor.js';
-import JointIcon from '../components/JointIcon.js';
 import { lookups, loadLookups, opt, SASH_KINDS } from '../lookups.js';
+import { api } from '../api.js';
+import { money } from '../format.js';
+import { JOINT_DETAIL, JOINT_MAP, beadSvg } from '../jointFigs.js';
 
 const TABS = {
   geometry: { title: 'Геометрия', icon: '📐' },
@@ -12,7 +14,7 @@ const TABS = {
   glass: { title: 'Стеклопакеты', icon: '▦' },
   opening: { title: 'Проём', icon: '⬚' },
   limits: { title: 'Размеры створок', icon: '⛶' },
-  beads: { title: 'Штапик', icon: '▭' },
+  beads: { title: 'Штапики и прилегания', icon: '▭' },
   glazing: { title: 'Прилегания', icon: '🧩' },
   kit: { title: 'Комплектация и крепёж', icon: '🔩' },
   labor: { title: 'Работы и монтаж', icon: '🛠' },
@@ -22,26 +24,27 @@ const TABS = {
 };
 
 const TAB_GROUPS = [
-  { t: 'Размеры', k: ['geometry', 'joints', 'glass', 'opening', 'limits', 'beads', 'glazing'] },
+  { t: 'Размеры', k: ['geometry', 'joints', 'glass', 'opening', 'limits', 'beads'] },
   { t: 'Комплектация и цена', k: ['kit', 'labor', 'calc'] },
-  { t: 'Производство и начало расчёта', k: ['stages', 'defaults'] },
+  { t: 'Производство и старт', k: ['stages', 'defaults'] },
 ];
 
 export default {
   name: 'RulesView',
-  components: { EditableTable, SettingsForm, KitRulesEditor, JointIcon },
+  components: { EditableTable, SettingsForm, KitRulesEditor },
   template: `
-    <!-- 12 вкладок — тремя группами по смыслу: размеры, комплектация и цена, производство -->
-    <div class="rtabs">
-      <div v-for="g in TAB_GROUPS" :key="g.t" class="rtabs__grp">
-        <span class="rtabs__t">{{ g.t }}</span>
-        <div class="tabs tabs--big">
-          <router-link v-for="key in g.k" :key="key" :to="'/rules/' + key" :class="{ 'is-active': key === tab }">{{ TABS[key].icon }} {{ TABS[key].title }}</router-link>
-        </div>
+    <!-- Разделы — колонкой слева, по группам: всё видно сразу, содержимое начинается сверху -->
+    <div class="rules-l">
+    <nav class="card rules-nav" aria-label="Разделы правил">
+      <div v-for="g in TAB_GROUPS" :key="g.t" class="rules-nav__grp">
+        <span class="rules-nav__t">{{ g.t }}</span>
+        <router-link v-for="key in g.k" :key="key" :to="'/rules/' + key" class="rules-nav__a" :class="{ 'is-active': key === tab }">
+          <span class="rules-nav__i">{{ TABS[key].icon }}</span>{{ TABS[key].title }}</router-link>
       </div>
-    </div>
+    </nav>
+    <div class="rules-main">
     <p v-if="['geometry', 'glass', 'joints'].includes(tab)" class="muted small rtabs__note">Здесь — все системы рядом, для сравнения. Одна система целиком (профили, армирование, штапики, фурнитура, цвета) —
-      в <router-link to="/bases">«Профильных базах»</router-link>.</p>
+      в <router-link to="/bases">«Профильных системах»</router-link>.</p>
 
     <section class="card">
       <template v-if="tab === 'geometry'">
@@ -92,21 +95,57 @@ export default {
       </template>
 
       <template v-else-if="tab === 'beads'">
-        <div class="explain"><h3>Подбор штапика по толщине стеклопакета</h3>
-          <p class="muted small">Для каждой системы задайте штапики и диапазон толщины стеклопакета, под который они подходят. Конструктор сам выберет нужный штапик для каждой ячейки.</p></div>
-        <editable-table table="articles" :cols="beadCols" :filter="(a) => a.role === 'bead'" :defaults="{ role: 'bead', unit: 'м', waste_pct: 10 }"/>
-      </template>
-
-      <template v-else-if="tab === 'glazing'">
-        <div class="explain"><h3>Прилегания заполнений</h3>
-          <p class="muted small">Что ставится вместе с заполнением на каждом профиле: штапик, уплотнитель остекления, подкладки, ленты.
-            Строка — система (или все), профиль, к которому прилегает заполнение (рама, створка, импост или любой), толщина заполнения от–до и материал.
-            «Считать»: <b>по длине</b> прилегания (длина стороны − «размер, мм», × коэф.), <b>шт на сторону</b> или <b>шт на заполнение</b>.
-            Штапик отсюда заменяет штапик по умолчанию, уплотнитель остекления — уплотнитель по умолчанию.
-            Если у системы есть хоть одна строка, а для толщины и профиля строки нет — расчёт предупредит «не настроено прилегание» и подсветит ячейку красным.
-            Нет строк у системы — считается как раньше (штапик по толщине, уплотнитель системы).</p></div>
-        <editable-table table="glazing_rules" :cols="glazingCols" group-by="system_id" :group-labels="sysLabels" collapsible
-          :defaults="{ profile: 'any', basis: 'length', qty: 1, size_mm: 0, glass_from: 24, glass_to: 32, sort: 100 }"/>
+        <!-- Штапики и прилегания: система → шкала толщин → штапики карточками → что ставится с заполнением -->
+        <div class="bd-sys">
+          <span class="bd-sys__t">Система</span>
+          <button v-for="sy in beadSystems" :key="sy.id" type="button" class="sys-chip" :class="{ 'is-on': String(sy.id) === beadSys, 'is-empty': !sy.n }"
+                  @click="beadSys = String(sy.id)">{{ sy.name }} <small>{{ sy.n }}</small></button>
+        </div>
+        <template v-if="curSys">
+          <!-- Шкала: какие толщины заполнения закрыты штапиками -->
+          <div class="bd-scale">
+            <div class="bd-scale__head"><b>Толщина заполнения, мм</b>
+              <span v-if="gaps.length" class="bd-warn">Нет штапика для: {{ gaps.join(', ') }} мм</span>
+              <span v-else-if="sysBeads.length" class="bd-ok">✓ все толщины системы {{ curSys.glass_min }}–{{ curSys.glass_max }} мм закрыты</span></div>
+            <div class="bd-scale__track">
+              <span class="bd-scale__sys" :style="span(+curSys.glass_min, +curSys.glass_max)" :title="'Система принимает ' + curSys.glass_min + '–' + curSys.glass_max + ' мм'"></span>
+              <span v-for="(b, i) in sysBeads" :key="b.id" class="bd-scale__bar" :class="{ 'is-off': b.active == 0 }" :style="{ ...span(+b.glass_from, +b.glass_to), top: (18 + i * 14) + 'px' }"
+                    :title="b.sku + ' — ' + b.name">{{ b.sku }} · {{ b.glass_from }}–{{ b.glass_to }}</span>
+              <span v-for="t in fillTicks" :key="'t' + t" class="bd-scale__tick" :class="{ 'is-gap': gaps.includes(t) }" :style="{ left: pos(t) + '%' }"><i></i>{{ t }}</span>
+            </div>
+            <div :style="{ height: (sysBeads.length * 14 + 10) + 'px' }"></div>
+            <small class="muted">Риски — толщины заполнений из «Материалов → Заполнения»; красным — нет штапика. Полоса — диапазон системы.</small>
+          </div>
+          <!-- Штапики карточками: разрез фальца с заполнением -->
+          <div class="bd-cards">
+            <div v-for="b in sysBeads" :key="b.id" class="bd-card" :class="{ 'is-off': b.active == 0 }">
+              <div class="bd-card__pic" v-html="beadSvg(Math.round((+b.glass_from + +b.glass_to) / 2), +curSys.depth_mm || 70)"></div>
+              <b>{{ b.sku }} <small>{{ b.name }}</small></b>
+              <span>заполнение <b>{{ b.glass_from }}–{{ b.glass_to }} мм</b> · {{ money(b.price) }}/м</span>
+            </div>
+            <p v-if="!sysBeads.length" class="muted small">У системы нет штапиков — добавьте строку в таблице ниже.</p>
+          </div>
+          <!-- Прилегания фразами -->
+          <h3 class="cat-h3">Что ставится с заполнением <small>штапик, уплотнитель, подкладки — по профилю и толщине</small></h3>
+          <ul v-if="sysRules.length" class="bd-rules">
+            <li v-for="r in sysRules" :key="r.id" :class="{ 'is-off': r.active == 0 }">
+              <span class="bd-rules__p">{{ PROFILE_T[r.profile] || r.profile }}</span>
+              <span>заполнение <b>{{ +r.glass_from }}–{{ +r.glass_to }} мм</b> → <b>{{ artName(r.article_id) }}</b> {{ basisText(r) }}<small v-if="!r.system_id" class="muted"> · для всех систем</small></span>
+            </li>
+          </ul>
+          <p v-else class="muted small">Своих правил нет — считается по умолчанию: штапик по толщине (карточки выше) и уплотнитель остекления системы.
+            Добавьте строку ниже, если нужно другое (подкладки, ленты, свой штапик на импосте).</p>
+          <details class="fold cat-how"><summary>Таблица штапиков системы — все поля</summary>
+            <editable-table :key="'bd' + beadSys" table="articles" :cols="beadCols" :filter="beadFilter" :defaults="{ role: 'bead', unit: 'м', waste_pct: 10, system_id: +beadSys }" @changed="loadLookups('articles')"/>
+          </details>
+          <details class="fold cat-how"><summary>Таблица прилеганий — все поля</summary>
+            <p>Строка — система (или все), профиль, к которому прилегает заполнение, толщина от–до и материал. «Считать»: <b>по длине</b> прилегания (длина стороны − «размер, мм», × коэф.),
+              <b>шт на сторону</b> или <b>шт на заполнение</b>. Штапик отсюда заменяет штапик по толщине, уплотнитель — уплотнитель системы.
+              Если у системы есть хоть одна строка, а для толщины и профиля строки нет — расчёт предупредит «не настроено прилегание».</p>
+            <editable-table :key="'gz' + beadSys" table="glazing_rules" :cols="glazingCols" :filter="gzFilter" @changed="loadGlazing"
+              :defaults="{ system_id: +beadSys, profile: 'any', basis: 'length', qty: 1, size_mm: 0, glass_from: 24, glass_to: 32, sort: 100 }"/>
+          </details>
+        </template>
       </template>
 
       <template v-else-if="tab === 'kit'">
@@ -116,15 +155,36 @@ export default {
       </template>
 
       <template v-else-if="tab === 'joints'">
-        <div class="explain"><h3>Стыковки профилей</h3>
-          <p class="muted small">Как программа соединяет брусья и что из этого следует для раскроя и комплектации. Крепёж на каждую стыковку настраивается во вкладке «Комплектация и крепёж».</p></div>
-        <div class="joint-cards">
-          <div v-for="j in JOINT_INFO" :key="j.code" class="joint-card joint-card--wide">
-            <joint-icon :code="j.code"/>
-            <div><b>{{ j.name }}</b><br><small class="muted">{{ j.text }}</small></div>
+        <!-- Схема окна: где какие стыки; ниже — каждый стык в разрезе и что на него идёт -->
+        <div class="jt">
+          <figure class="jt-map">
+            <div v-html="JOINT_MAP"></div>
+            <figcaption>Окно с импостом, фрамугой и створкой: <b>1</b> угол рамы ×4, <b>2</b> угол створки ×4, <b>3</b> Т-стык ×4 (импост к раме, фрамуга к раме и к импосту)</figcaption>
+          </figure>
+          <div class="jt-how">
+            <h3>Как читать</h3>
+            <ul>
+              <li><b>Сварные углы</b> (1, 2) — брусья режутся на ус 45° с припуском на сварку; крепёж не нужен.</li>
+              <li><b>Т-стык</b> (3) — импост упирается в раму или другой импост: механический (рез 90°, соединитель, прокладка, саморезы) или сварной (V-рез) — выбирается у системы в таблице ниже.</li>
+              <li><b>Крест</b> (4) — два импоста встречаются в одной точке: один сквозной, два с боков, крестовой соединитель.</li>
+              <li>Пунктир на рисунках — соединитель внутри профиля. Что ставится на каждый стык — берётся из <router-link to="/rules/kit">«Комплектации и крепежа»</router-link> (правила «на каждый стык…»).</li>
+            </ul>
           </div>
         </div>
-        <h3 class="card__title" style="margin-top: 8px">Параметры стыковок по системам</h3>
+        <div class="jt-cards">
+          <article v-for="(j, i) in JOINT_INFO" :key="j.code" class="jt-card">
+            <div class="jt-card__pic" v-html="JOINT_DETAIL[j.code]"></div>
+            <div class="jt-card__body">
+              <b><span class="cat-num">{{ j.n }}</span> {{ j.name }}</b>
+              <p>{{ j.text }}</p>
+              <ul v-if="jointKit(j.code).length" class="jt-kit">
+                <li v-for="r in jointKit(j.code)" :key="r.id"><b>{{ +r.qty }} {{ unitOf(r.article_id) }}</b> {{ artName(r.article_id) }}<small v-if="r.system_id" class="muted"> · {{ sysName(r.system_id) }}</small></li>
+              </ul>
+              <p v-else-if="j.kit" class="jt-kit jt-kit--none">Крепёж не задан — <router-link to="/rules/kit">добавить правило «{{ j.kitText }}»</router-link></p>
+            </div>
+          </article>
+        </div>
+        <h3 class="cat-h3">Параметры стыковок по системам</h3>
         <editable-table table="systems" :cols="jointCols" readonly/>
       </template>
       <template v-else-if="tab === 'labor'">
@@ -158,11 +218,55 @@ export default {
         <settings-form grp="defaults"/>
       </template>
     </section>
+    </div>
+    </div>
   `,
   setup() {
     const route = useRoute();
-    const tab = computed(() => (TABS[route.params.tab] ? route.params.tab : 'geometry'));
-    onMounted(() => loadLookups('systems', 'articles'));
+    // «Прилегания» — теперь внутри «Штапиков и прилеганий»
+    const tab = computed(() => (route.params.tab === 'glazing' ? 'beads' : TABS[route.params.tab] ? route.params.tab : 'geometry'));
+    onMounted(() => loadLookups('systems', 'articles', 'glass'));
+    // ----- Стыки: крепёж из правил комплектации -----
+    const kitRules = ref([]);
+    onMounted(() => api.adminList('kit_rules').then((r) => (kitRules.value = r.data)).catch(() => {}));
+    const art = (id) => lookups.articles.find((a) => +a.id === +id);
+    const artName = (id) => { const a = art(id); return a ? (a.sku ? a.sku + ' · ' : '') + a.name : '—'; };
+    const unitOf = (id) => art(id)?.unit || 'шт';
+    const sysName = (id) => lookups.systems.find((x) => +x.id === +id)?.name || '';
+    const jointKit = (code) => kitRules.value.filter((r) => r.per === 'joint_' + code && r.active != 0);
+    // ----- Штапики и прилегания -----
+    const beadSys = ref('');
+    const beadSystems = computed(() => lookups.systems.filter((x) => x.active != 0 || lookups.articles.some((a) => a.role === 'bead' && +a.system_id === +x.id))
+      .map((x) => ({ id: x.id, name: x.name, n: lookups.articles.filter((a) => a.role === 'bead' && +a.system_id === +x.id).length })));
+    watch(beadSystems, (l) => { if (!l.some((x) => String(x.id) === beadSys.value)) beadSys.value = String((l.find((x) => x.n) || l[0])?.id ?? ''); }, { immediate: true });
+    const curSys = computed(() => lookups.systems.find((x) => String(x.id) === beadSys.value) || null);
+    const sysBeads = computed(() => lookups.articles.filter((a) => a.role === 'bead' && String(a.system_id) === beadSys.value)
+      .sort((x, y) => +x.glass_from - +y.glass_from || +x.glass_to - +y.glass_to));
+    const beadFilter = computed(() => { const v = beadSys.value; return (a) => a.role === 'bead' && String(a.system_id) === v; });
+    /** Толщины заполнений, которые есть в справочнике и подходят системе. */
+    const fillTicks = computed(() => {
+      const sy = curSys.value;
+      if (!sy) return [];
+      const lo = +sy.glass_min || 0, hi = +sy.glass_max || 99;
+      return [...new Set(lookups.glass.filter((g) => g.active != 0).map((g) => +g.thickness).filter((t) => t >= lo && t <= hi))].sort((a, b) => a - b);
+    });
+    const gaps = computed(() => fillTicks.value.filter((t) => !sysBeads.value.some((b) => b.active != 0 && t >= +b.glass_from && t <= +b.glass_to)));
+    const scale = computed(() => {
+      const sy = curSys.value || {};
+      const vals = [+sy.glass_min || 20, +sy.glass_max || 40, ...sysBeads.value.flatMap((b) => [+b.glass_from, +b.glass_to])].filter((v) => v > 0);
+      return [Math.max(0, Math.min(...vals) - 4), Math.max(...vals) + 4];
+    });
+    const pos = (t) => ((t - scale.value[0]) / (scale.value[1] - scale.value[0])) * 100;
+    const span = (a, b) => ({ left: pos(a) + '%', width: Math.max(1.5, pos(b) - pos(a)) + '%' });
+    const glazing = ref([]);
+    const loadGlazing = () => api.adminList('glazing_rules').then((r) => (glazing.value = r.data)).catch(() => {});
+    onMounted(loadGlazing);
+    const sysRules = computed(() => glazing.value.filter((r) => !r.system_id || String(r.system_id) === beadSys.value)
+      .sort((x, y) => String(x.profile).localeCompare(String(y.profile)) || +x.glass_from - +y.glass_from));
+    const gzFilter = computed(() => { const v = beadSys.value; return (r) => !r.system_id || String(r.system_id) === v; });
+    const PROFILE_T = { frame: 'Рама', sash: 'Створка', mullion: 'Импост', any: 'Любой профиль' };
+    const basisText = (r) => (r.basis === 'piece' ? '— ' + +r.qty + ' шт на сторону' : r.basis === 'fill' ? '— ' + +r.qty + ' шт на заполнение'
+      : '— по длине прилегания' + (+r.size_mm ? ' минус ' + +r.size_mm + ' мм' : '') + (+r.qty !== 1 ? ' × ' + +r.qty : ''));
 
     const geometryCols = [
       { f: 'name', label: 'Система', type: 'label', w: 160 },
@@ -203,7 +307,7 @@ export default {
       { f: 'active', label: 'Вкл', type: 'bool' },
     ];
     const beadCols = [
-      { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, w: 170 },
+      { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, w: 170, more: true },
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 220 },
       { f: 'glass_from', label: 'СП от, мм', type: 'int' }, { f: 'glass_to', label: 'СП до, мм', type: 'int' },
       { f: 'price', label: 'Цена за м', type: 'num' }, { f: 'waste_pct', label: 'Отход %', type: 'num' },
@@ -234,15 +338,17 @@ export default {
       { f: 'threshold_add', label: '+ порог, мм', type: 'int', hint: 'Прибавка к длине порога на сторону (порог = ширина − 2 × рама + 2 × прибавка)' },
     ];
     const JOINT_INFO = [
-      { code: 'corner_frame', name: 'Угол рамы', text: 'Сварка на ус 45°. Брус = наружный размер + 2 × припуск на сварку.' },
-      { code: 'corner_sash', name: 'Угол створки', text: 'Сварка на ус 45°, так же как рама.' },
-      { code: 't_mech', name: 'Т-стык импоста (механический)', text: 'Импост режется под 90°, крепится импостным соединителем и саморезами, торец герметизируется прокладкой.' },
-      { code: 't_weld', name: 'Т-стык импоста (сварной)', text: 'V-образный рез, импост приваривается к раме. Соединитель не нужен.' },
-      { code: 'cross', name: 'Крестовой стык', text: 'Когда два импоста упираются в один импост с разных сторон в одной точке — вместо двух Т-стыков ставится крестовой соединитель.' },
-      { code: 'threshold', name: 'Порог — стойка рамы', text: 'Дверь с алюминиевым порогом: стойки рамы режутся 45° сверху и 90° снизу, порог крепится к ним соединителем порога.' },
-      { code: 'sash_mullion', name: 'Импост в створке', text: 'Делит заполнение створки (стекло + панель у двери или балконной двери). Крепится соединителями к створке.' },
+      { code: 'corner_frame', n: 1, name: 'Угол рамы', text: 'Сварка на ус 45°. Брус = наружный размер + 2 × припуск на сварку. Шов зачищается.' },
+      { code: 'corner_sash', n: 2, name: 'Угол створки', text: 'Сварка на ус 45°, как у рамы. Уплотнитель притвора идёт по периметру без разрыва.' },
+      { code: 't_mech', n: 3, kit: true, kitText: 'на каждый Т-стык импоста (механический)', name: 'Т-стык импоста — механический', text: 'Импост режется под 90° с прибавкой «+ импост», в торец — соединитель, на торец — прокладка; саморезы через раму в соединитель.' },
+      { code: 't_weld', n: 3, name: 'Т-стык импоста — сварной', text: 'V-образный рез торца, импост приваривается к раме. Соединитель и саморезы не нужны.' },
+      { code: 'cross', n: 4, kit: true, kitText: 'на каждый крестовой стык импостов', name: 'Крестовой стык', text: 'Два импоста упираются в один с разных сторон в одной точке: вместо двух Т-стыков — крестовой соединитель.' },
+      { code: 'threshold', n: 5, kit: true, kitText: 'на каждый стык порога со стойкой рамы', name: 'Порог — стойка рамы', text: 'Дверь с алюминиевым порогом: стойки режутся 45° сверху и 90° снизу, порог крепится соединителем порога и саморезами снизу.' },
+      { code: 'sash_mullion', n: 6, kit: true, kitText: 'на каждый стык импоста в створке', name: 'Импост в створке', text: 'Делит заполнение створки (стекло и панель у двери). Соединители с обоих концов, саморезы через створку.' },
     ];
 
-    return { glazingCols, sysLabels, TABS, TAB_GROUPS, tab, geometryCols, limitCols, beadCols, jointCols, glassGapCols, stageCols, JOINT_INFO, lookups };
+    return { glazingCols, sysLabels, TABS, TAB_GROUPS, tab, geometryCols, limitCols, beadCols, jointCols, glassGapCols, stageCols, JOINT_INFO, lookups, loadLookups,
+      JOINT_DETAIL, JOINT_MAP, beadSvg, money, artName, unitOf, sysName, jointKit,
+      beadSys, beadSystems, curSys, sysBeads, beadFilter, fillTicks, gaps, pos, span, sysRules, gzFilter, loadGlazing, PROFILE_T, basisText };
   },
 };

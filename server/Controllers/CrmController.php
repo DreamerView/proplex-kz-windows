@@ -10,8 +10,9 @@ use App\Request;
 /** Клиенты, заказы, оплаты и данные для коммерческого предложения. */
 final class CrmController
 {
-    /** Воронка заказа: от заявки до монтажа (как в оконных CRM). */
+    /** Воронка заказа: от расчёта и заявки до монтажа (как в оконных CRM). */
     public const STATUSES = [
+        'draft' => 'Черновик',
         'new' => 'Новая заявка',
         'measure' => 'Замер назначен',
         'measured' => 'Замер выполнен',
@@ -23,6 +24,15 @@ final class CrmController
         'installing' => 'Монтаж',
         'done' => 'Завершён',
         'lost' => 'Отказ',
+    ];
+    /** Этапы — крупные шаги воронки: фильтр списка заказов и шкала в заказе. */
+    public const STAGES = [
+        'sale' => ['Продажа', ['draft', 'new', 'measure', 'measured', 'offer']],
+        'deal' => ['Договор и оплата', ['contract', 'prepaid']],
+        'work' => ['Производство', ['production', 'ready']],
+        'install' => ['Монтаж', ['installing']],
+        'done' => ['Завершены', ['done']],
+        'lost' => ['Отказы', ['lost']],
     ];
     public const PAY_METHODS = ['cash' => 'Наличные', 'card' => 'Карта', 'transfer' => 'Перевод', 'kaspi' => 'Kaspi', 'invoice' => 'Безнал по счёту'];
 
@@ -201,6 +211,10 @@ final class CrmController
         if (!empty($r->query['status']) && isset(self::STATUSES[$r->query['status']])) {
             $where[] = 'o.status = ?';
             $args[] = $r->query['status'];
+        } elseif (!empty($r->query['stage']) && isset(self::STAGES[$r->query['stage']])) {
+            $list = self::STAGES[$r->query['stage']][1];
+            $where[] = 'o.status IN (' . implode(',', array_fill(0, count($list), '?')) . ')';
+            array_push($args, ...$list);
         }
         if (($q = trim((string)($r->query['q'] ?? ''))) !== '') {
             $where[] = '(o.number LIKE ? OR cl.name LIKE ? OR cl.phone LIKE ? OR o.object_address LIKE ?)';
@@ -212,7 +226,13 @@ final class CrmController
         $cq = Database::pdo()->prepare('SELECT status, COUNT(*) n FROM ' . Database::table('orders') . ' o' . ($own ? " WHERE $own" : '') . ' GROUP BY status');
         $cq->execute($ownArgs);
         $counts = $cq->fetchAll(\PDO::FETCH_KEY_PAIR);
-        return ['data' => $rows, 'statuses' => self::STATUSES, 'counts' => $counts];
+        return ['data' => $rows, 'statuses' => self::STATUSES, 'counts' => $counts, 'stages' => self::stages()];
+    }
+
+    /** Этапы для клиента: ключ, название, статусы. */
+    public static function stages(): array
+    {
+        return array_map(fn($k, $v) => ['k' => $k, 't' => $v[0], 'statuses' => $v[1]], array_keys(self::STAGES), self::STAGES);
     }
 
     /** Менеджер без права «все заказы» видит только свои (где он ответственный). */
@@ -247,7 +267,7 @@ final class CrmController
         $order['items'] = array_map(fn($it) => ['snapshot' => $it['snapshot'] ? \App\Auth::hideCost($it['snapshot']) : null] + \App\Auth::hideCost($it), $order['items']);
         $order = \App\Auth::hideCost($order);
         $order['frozen'] = !empty($order['frozen_at']);
-        return ['data' => $order, 'statuses' => self::STATUSES, 'pay_methods' => self::PAY_METHODS,
+        return ['data' => $order, 'statuses' => self::STATUSES, 'order_stages' => self::stages(), 'pay_methods' => self::PAY_METHODS,
             'cost_kinds' => ObjectController::KINDS, 'stages' => ObjectController::STAGES, 'tax_default' => (float)(self::setting('tax_pct') ?? 0), 'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1', 'risk_default' => (float)(self::setting('risk_pct') ?? 0)];
     }
 
@@ -268,6 +288,8 @@ final class CrmController
         $d = self::cleanOrder($in);
         $d['number'] = self::nextNumber();
         $d['status'] ??= 'new';
+        // Без клиента — пока только расчёт: черновик; станет заявкой, когда появится клиент
+        if ($d['status'] === 'new' && empty($d['client_id'])) $d['status'] = 'draft';
         // Ответственный — кто создал заказ (если не указан)
         if (!array_key_exists('manager_id', $d) && \App\Auth::id()) {
             $d['manager_id'] = \App\Auth::id();
@@ -291,6 +313,8 @@ final class CrmController
             return self::order($r, $p) + ['refresh' => $res];
         }
         $d = self::cleanOrder($in);
+        // У черновика появился клиент — это уже заявка
+        if ($before['status'] === 'draft' && !empty($d['client_id']) && !isset($d['status'])) $d['status'] = 'new';
         if ($d) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
             Database::pdo()->prepare('UPDATE ' . Database::table('orders') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);

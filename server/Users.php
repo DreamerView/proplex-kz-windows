@@ -8,7 +8,7 @@ final class Users
 {
     public static function list(): array
     {
-        return Database::pdo()->query('SELECT id, login, name, role, phone, active, last_login_at, created_at FROM ' . Database::table('users') . ' ORDER BY active DESC, name')->fetchAll();
+        return Database::pdo()->query('SELECT id, login, name, role, caps, phone, active, last_login_at, created_at FROM ' . Database::table('users') . ' ORDER BY active DESC, name')->fetchAll();
     }
 
     private static function check(array $in, bool $create, ?int $id = null): array
@@ -34,6 +34,12 @@ final class Users
             $r = (string)($in['role'] ?? 'manager');
             if (!isset(Auth::ROLES[$r])) $err['role'] = 'Неизвестная роль';
             $out['role'] = $r;
+        }
+        // Свои права: список из известных; null или пусто — как у роли. Администратору не нужны — у него всё
+        if (array_key_exists('caps', $in)) {
+            $list = is_array($in['caps']) ? $in['caps'] : ($in['caps'] === null ? [] : explode(',', (string)$in['caps']));
+            $list = array_values(array_unique(array_intersect(array_map('strval', $list), array_keys(Auth::CAPS))));
+            $out['caps'] = $list && ($out['role'] ?? $in['role'] ?? '') !== 'admin' ? implode(',', $list) : null;
         }
         if (array_key_exists('phone', $in)) $out['phone'] = trim((string)$in['phone']) ?: null;
         if (array_key_exists('active', $in)) $out['active'] = $in['active'] ? 1 : 0;

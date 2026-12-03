@@ -1,5 +1,4 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import DashboardView from './views/DashboardView.js';
 import ConstructorView from './views/ConstructorView.js';
 import OrdersView from './views/OrdersView.js';
 import OrderView from './views/OrderView.js';
@@ -30,7 +29,8 @@ import { auth, loadMe, can } from './auth.js';
 export const router = createRouter({
   history: createWebHistory('/'),
   routes: [
-    { path: '/', component: DashboardView, meta: { title: 'Обзор', caps: ['orders', 'orders.view'] } },
+    // «Обзор» убран: главное (деньги, напоминания на сегодня) — вверху списка заказов
+    { path: '/', redirect: '/orders' },
     { path: '/calc', component: ConstructorView, meta: { title: 'Быстрый расчёт', ctor: true, caps: ['calc'] } },
     { path: '/calc/:id(\\d+)', component: ConstructorView, meta: { title: 'Расчёт', ctor: true, caps: ['calc', 'orders', 'orders.view'] } },
     { path: '/orders', component: OrdersView, meta: { title: 'Заказы', caps: ['orders', 'orders.view'] } },
@@ -51,14 +51,14 @@ export const router = createRouter({
     { path: '/jobs/:id(\\d+)', component: JobView, meta: { title: 'Задание в цех', caps: ['jobs', 'jobs.view'] } },
     { path: '/clients', component: ClientsView, meta: { title: 'Клиенты', caps: ['clients', 'orders', 'orders.view'] } },
     { path: '/clients/:id(\\d+)', component: ClientView, meta: { title: 'Клиент', caps: ['clients', 'orders', 'orders.view'] } },
-    { path: '/rules/:tab?', component: RulesView, meta: { title: 'Настройки конструктора', caps: ['rules'] } },
-    { path: '/bases', component: BasesView, meta: { title: 'Профильные и фурнитурные базы', caps: ['catalog', 'rules'] } },
-    { path: '/hw-kits/:id(\\d+)?', component: HwKitsView, meta: { title: 'Комплектации фурнитуры', caps: ['catalog'] } },
+    { path: '/rules/:tab?', component: RulesView, meta: { title: 'Правила конструктора', caps: ['rules'] } },
+    { path: '/bases', component: BasesView, meta: { title: 'Профильные системы', caps: ['catalog', 'rules'] } },
+    { path: '/hw-kits/:id(\\d+)?', component: HwKitsView, meta: { title: 'Фурнитура', caps: ['catalog'] } },
     { path: '/catalog/:table?', component: CatalogView, meta: { title: 'Материалы и цены', caps: ['catalog'] } },
     { path: '/company', component: CompanyView, meta: { title: 'Компания и КП', caps: ['company'] } },
     { path: '/install', component: InstallView, meta: { title: 'Установка', bare: true, public: true } },
     { path: '/login', component: LoginView, meta: { title: 'Вход', bare: true, public: true } },
-    { path: '/users', component: UsersView, meta: { title: 'Пользователи', caps: ['users'] } },
+    { path: '/users', component: UsersView, meta: { title: 'Пользователи и права', caps: ['users'] } },
     { path: '/system', component: SystemView, meta: { title: 'Обновления и копии', caps: ['system'] } },
     { path: '/history', component: HistoryView, meta: { title: 'История изменений', caps: ['catalog', 'rules', 'users'] } },
     { path: '/:pathMatch(.*)*', component: NotFoundView, meta: { title: 'Страница не найдена' } },
@@ -67,7 +67,7 @@ export const router = createRouter({
 });
 
 /** Вход и права: без входа — на экран входа; без права на страницу — на первую доступную. */
-const HOME = [['/', ['orders', 'orders.view']], ['/jobs', ['jobs', 'jobs.view']], ['/calc', ['calc']], ['/catalog', ['catalog']], ['/rules', ['rules']]];
+const HOME = [['/orders', ['orders', 'orders.view']], ['/jobs', ['jobs', 'jobs.view']], ['/calc', ['calc']], ['/catalog', ['catalog']], ['/rules', ['rules']]];
 router.beforeEach(async (to) => {
   if (!auth.loaded) {
     try { await loadMe(); } catch (e) {

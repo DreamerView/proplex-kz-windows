@@ -28,7 +28,16 @@ final class Auth
         'payments' => 'оплаты', 'docs' => 'договоры и счета', 'catalog' => 'материалы, цены, фурнитура', 'rules' => 'настройки конструктора',
         'jobs' => 'задания в цех: создавать', 'jobs.view' => 'задания в цех: смотреть', 'jobs.progress' => 'отмечать этапы в цехе',
         'cutting' => 'раскрой', 'cutting.view' => 'раскрой: смотреть', 'purchase' => 'заказы поставщикам', 'purchase.view' => 'заказы поставщикам: смотреть',
-        'reports' => 'отчёты', 'company' => 'компания, документы, шаблоны', 'users' => 'пользователи', 'system' => 'обновления и резервные копии',
+        'reports' => 'отчёты', 'company' => 'компания, документы, шаблоны', 'users' => 'пользователи и права', 'system' => 'обновления и резервные копии',
+    ];
+    /** Права по разделам — для галочек на странице «Пользователи и права». */
+    public const CAP_GROUPS = [
+        ['Заказы и клиенты', ['orders', 'orders.view', 'orders.all', 'orders.delete', 'clients', 'calc']],
+        ['Деньги и документы', ['payments', 'docs', 'cost', 'reports']],
+        ['Производство', ['jobs', 'jobs.view', 'jobs.progress', 'cutting', 'cutting.view']],
+        ['Снабжение', ['purchase', 'purchase.view']],
+        ['Настройки', ['catalog', 'rules']],
+        ['Администрирование', ['company', 'users', 'system']],
     ];
     private static ?array $user = null;
     private static ?bool $hasUsers = null;
@@ -71,7 +80,7 @@ final class Auth
     {
         $id = (int)($_SESSION['uid'] ?? 0);
         if (!$id) return;
-        $q = Database::pdo()->prepare('SELECT id, login, name, role, phone FROM ' . Database::table('users') . ' WHERE id = ? AND active = 1');
+        $q = Database::pdo()->prepare('SELECT id, login, name, role, caps, phone FROM ' . Database::table('users') . ' WHERE id = ? AND active = 1');
         $q->execute([$id]);
         self::$user = $q->fetch() ?: null;
         // Сессию держим открытой только на время проверки — параллельные запросы не ждут друг друга
@@ -105,9 +114,18 @@ final class Auth
         return isset(self::$user['id']) ? (int)self::$user['id'] : null;
     }
 
-    public static function caps(?string $role = null): array
+    /**
+     * Права: у администратора — всё; у остальных — свои (если отмечены галочками) или по роли.
+     * Без аргументов — права текущего пользователя.
+     */
+    public static function caps(?string $role = null, ?string $own = null): array
     {
-        $role ??= self::$user['role'] ?? '';
+        if ($role === null) {
+            $role = (string)(self::$user['role'] ?? '');
+            $own = self::$user['caps'] ?? null;
+        }
+        if ($role === 'admin') return ['*'];
+        if ($own !== null && trim($own) !== '') return array_values(array_intersect(explode(',', $own), array_keys(self::CAPS)));
         return self::ROLES[$role][1] ?? [];
     }
 
@@ -144,11 +162,12 @@ final class Auth
         $u = self::$user;
         return [
             'user' => $u ? ['id' => $u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'role_label' => self::ROLES[$u['role']][0] ?? $u['role'],
-                'legacy' => !empty($u['legacy'])] : null,
-            'caps' => $u ? self::caps($u['role']) : [],
+                'legacy' => !empty($u['legacy']), 'own_caps' => !empty($u['caps']) && $u['role'] !== 'admin'] : null,
+            'caps' => $u ? self::caps() : [],
             'setup' => !self::hasUsers(),
             'roles' => array_map(fn($r, $k) => ['v' => $k, 't' => $r[0], 'caps' => $r[1]], self::ROLES, array_keys(self::ROLES)),
             'cap_names' => self::CAPS,
+            'cap_groups' => array_map(fn($g) => ['t' => $g[0], 'caps' => $g[1]], self::CAP_GROUPS),
         ];
     }
 
@@ -178,7 +197,7 @@ final class Auth
         session_regenerate_id(true);
         $_SESSION['uid'] = (int)$u['id'];
         session_write_close();
-        self::$user = ['id' => (int)$u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'phone' => $u['phone']];
+        self::$user = ['id' => (int)$u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'caps' => $u['caps'] ?? null, 'phone' => $u['phone']];
         Audit::log('users', (int)$u['id'], 'login', 'Вход в программу');
         return self::me();
     }

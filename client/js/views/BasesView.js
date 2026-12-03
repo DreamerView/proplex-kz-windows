@@ -2,9 +2,10 @@ import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money } from '../format.js';
+import ProfileSection from '../components/ProfileSection.js';
 
 const TABS = { params: 'Параметры', profiles: 'Профили', reinf: 'Армирование', glass: 'Штапики и заполнения', openings: 'Открывания', hardware: 'Фурнитура', addons: 'Доборы', colors: 'Цвета' };
-/** Все параметры системы — в одном месте, по смыслу (раньше часть была только в «Настройках конструктора» и «Материалах»). */
+/** Все параметры системы — в одном месте, по смыслу (раньше часть была только в «Правилах конструктора» и «Материалах»). */
 const PARAM_GROUPS = [
   { t: 'Профили', hint: 'Видимые высоты профилей из технического каталога системы', f: [
     ['frame_h', 'Рама, мм'], ['sash_h', 'Створка, мм'], ['mullion_h', 'Импост, мм'], ['sash_overlap', 'Нахлёст створки, мм']] },
@@ -29,6 +30,7 @@ const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штуль
  */
 export default {
   name: 'BasesView',
+  components: { ProfileSection },
   template: `
     <div class="bases">
       <aside class="card bases__tree">
@@ -164,16 +166,26 @@ export default {
                 <label class="check check--sm bases__chk" title="Профиль с протянутым уплотнителем по умолчанию (в изделии можно снять): отдельный уплотнитель не считается">
                   <input type="checkbox" :checked="!!+base.system.seal_pulled" @change="saveSys({ seal_pulled: $event.target.checked ? 1 : 0 })"> протянутый уплотнитель</label>
               </div>
+              <div class="bases__pwrap">
+              <div class="bases__pform">
               <div v-for="g in PARAM_GROUPS.filter((x) => !x.door || base.system.kind === 'door')" :key="g.t" class="bases__pgrp">
                 <h4 class="cx-h">{{ g.t }} <small v-if="g.hint" class="muted">{{ g.hint }}</small></h4>
                 <div class="bases__params">
-                  <label v-for="[f, l, st] in g.f" :key="f">{{ l }}<input type="number" :step="st || 1" :value="base.system[f]" @change="saveSys({ [f]: +$event.target.value })"></label>
+                  <label v-for="[f, l, st] in g.f" :key="f" :class="{ 'is-hl': hl === f }">{{ l }}<input type="number" :step="st || 1" :value="base.system[f]"
+                    @focus="hl = f" @blur="hl = ''" @input="live[f] = $event.target.value" @change="saveSys({ [f]: +$event.target.value }); delete live[f]"></label>
                   <template v-if="g.t === 'Резка и сварка'">
                     <label>Стыковка импоста<select :value="base.system.mullion_joint" @change="saveSys({ mullion_joint: $event.target.value })"><option value="mech">механическая</option><option value="weld">сварная</option></select></label>
                   </template>
                 </div>
               </div>
-              <p class="muted small">Сравнить и поправить сразу все системы — таблицей в <router-link to="/rules/geometry">«Настройках конструктора → Геометрия»</router-link>.</p>
+              </div>
+              <!-- Разрез профиля: размеры на рисунке меняются вместе с полями -->
+              <aside class="bases__psec">
+                <profile-section :sys="{ ...base.system, ...live }" :hl="hl"/>
+                <p class="muted small">Щёлкните в поле — размер подсветится на рисунке. Значения — из технического каталога системы.</p>
+              </aside>
+              </div>
+              <p class="muted small">Сравнить и поправить сразу все системы — таблицей в <router-link to="/rules/geometry">«Правила конструктора → Геометрия»</router-link>.</p>
             </template>
 
             <!-- Профили -->
@@ -210,7 +222,7 @@ export default {
 
             <!-- Открывания -->
             <template v-if="tab === 'openings'">
-              <p class="muted small">Что можно выбрать в конструкторе для этой системы. Пределы размеров створок — в «Настройках конструктора» (ограничения створок).</p>
+              <p class="muted small">Что можно выбрать в конструкторе для этой системы. Пределы размеров створок — в «Правилах конструктора» (ограничения створок).</p>
               <div class="bases__checks bases__checks--big">
                 <label v-for="o in base.openings" :key="o.code" class="check"><input type="checkbox" :checked="o.on" @change="o.on = $event.target.checked; dirty.openings = true"> {{ o.label }}</label>
               </div>
@@ -390,7 +402,9 @@ export default {
       else if (route.query.hw !== undefined) pickHw(+route.query.hw);
       else if (route.query.brand) { const b = brands.value.find((x) => x.id === +route.query.brand); if (b) pickBrand(b); }
     });
-    return { exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    const hl = ref('');
+    const live = reactive({});
+    return { hl, live, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money };
   },
 };

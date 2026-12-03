@@ -42,24 +42,26 @@ export default {
     <div class="turn3d" ref="box" :class="{ 'is-grab': grab }" @pointerdown="down" @dblclick="$emit('done')">
       <div class="turn3d__scene" :style="sceneStyle">
         <div class="turn3d__body" :style="bodyStyle">
-          <!-- Рама: лицо изнутри и снаружи (без створок), торцы и откосы проёмов -->
-          <div class="turn3d__face" :style="faceStyle(0)"><window-drawing :geometry="geometry" bare layer="frame" view="in"/></div>
-          <div class="turn3d__face" :style="faceStyle(180)"><window-drawing :geometry="geometry" bare layer="frame" view="out"/></div>
-          <div class="turn3d__side turn3d__side--v" :style="sideStyle(90)"></div>
-          <div class="turn3d__side turn3d__side--v" :style="sideStyle(-90)"></div>
-          <div class="turn3d__side turn3d__side--h" :style="capStyle(90)"></div>
-          <div class="turn3d__side turn3d__side--h" :style="capStyle(-90)"></div>
-          <div v-for="(w, i) in reveals" :key="'rv' + i" class="turn3d__reveal" :style="w"></div>
-          <div v-for="(f, i) in addons3d" :key="'ad' + i" class="b3d" :class="f.cls" :style="f.style" :title="f.title"></div>
+          <!-- Блоки изделия. Обычное окно — один блок без поворота. Составное через эркер или угол 90° —
+               блоки между такими соединителями повёрнуты вокруг оси соединителя на свой угол, соединитель — на половину -->
+          <div v-for="gr in view3d" :key="gr.id" class="turn3d__grp" :style="gr.style">
+          <template v-if="gr.crop">
+            <!-- Рама: лицо изнутри и снаружи (без створок), торцы и откосы проёмов -->
+            <div class="turn3d__face" :style="gr.faceIn"><window-drawing :geometry="geometry" bare layer="frame" view="in" :crop="gr.crop"/></div>
+            <div class="turn3d__face" :style="gr.faceOut"><window-drawing :geometry="geometry" bare layer="frame" view="out" :crop="gr.crop"/></div>
+            <div v-for="(sd, i) in gr.sides" :key="'sd' + i" class="turn3d__side" :class="sd.cls" :style="sd.style"></div>
+          </template>
+          <div v-for="(w, i) in gr.reveals" :key="'rv' + i" class="turn3d__reveal" :style="w"></div>
+          <div v-for="(f, i) in gr.addons" :key="'ad' + i" class="b3d" :class="f.cls" :style="f.style" :title="f.title"></div>
           <!-- Москитные сетки: наружная — на раме с улицы, внутренняя — со стороны комнаты; рамка, полотно, крепления -->
-          <div v-for="(f, i) in nets" :key="'mn' + i" class="b3d" :class="f.cls" :style="f.style" :title="f.title"></div>
+          <div v-for="(f, i) in gr.nets" :key="'mn' + i" class="b3d" :class="f.cls" :style="f.style" :title="f.title"></div>
 
           <!-- Створки -->
-          <template v-for="s in sashes" :key="'fx' + s.path">
+          <template v-for="s in gr.sashes" :key="'fx' + s.path">
             <div v-for="(f, i) in s.rebate" :key="'rb' + i" class="b3d" :class="f.cls" :style="f.style"></div>
             <div v-for="(f, i) in s.stays" :key="'sc' + i" class="b3d s3d-stay" :style="f"></div>
           </template>
-          <div v-for="s in sashes" :key="s.path" class="s3d-tilt" :style="s.style" @dblclick.stop="$emit('toggle', s.path)" title="Двойной щелчок — открыть, откинуть или закрыть створку">
+          <div v-for="s in gr.sashes" :key="s.path" class="s3d-tilt" :style="s.style" @dblclick.stop="$emit('toggle', s.path)" title="Двойной щелчок — открыть, откинуть или закрыть створку">
           <div class="s3d" :class="{ 'is-open': s.open }" :style="s.turn">
             <div class="s3d__face" :style="s.front"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="in" no-handles no-glass/></div>
             <div class="s3d__face s3d__face--body" :style="s.back"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="out" no-glass/></div>
@@ -74,6 +76,7 @@ export default {
                 <div v-for="(f, i) in s.handle.lever" :key="'l' + i" class="b3d" :class="f.cls" :style="f.style"></div>
               </div>
             </div>
+          </div>
           </div>
           </div>
         </div>
@@ -156,6 +159,21 @@ export default {
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${defs}${g}</svg>`;
     }
 
+    // ---------- Эркер и угол 90° в объёме ----------
+    // Изделие делится на блоки по вертикальным соединителям «эркер» / «угол» верхнего уровня; каждый блок поворачивается
+    // вокруг оси соединителя, дальние края уходят к помещению (эркер выпуклый на улицу), угол внутри = angle.
+    const hinges = computed(() => (g.value.connectors || [])
+      .filter((j) => (j.path ?? '') === '' && j.dir === 'v' && (j.kind === 'bay' || j.kind === 'corner'))
+      .map((j) => ({ j, x: j.x + j.w / 2, a: Math.max(90, Math.min(180, +j.angle || (j.kind === 'corner' ? 90 : 135))) }))
+      .sort((p, q) => p.x - q.x));
+    /** Блок по координате x (мм): 's0', 's1'… слева направо. */
+    const grpOf = (xmm) => 's' + hinges.value.filter((h) => h.x < xmm).length;
+    /** Отрезок [a, b] (мм) по блокам — для подоконника, отлива, доборов во всю ширину. */
+    const spans = (a, b) => {
+      const pts = [a, ...hinges.value.map((h) => h.x).filter((x) => x > a && x < b), b];
+      return pts.slice(0, -1).map((p, i) => ({ a: p, b: pts[i + 1], grp: grpOf((p + pts[i + 1]) / 2) }));
+    };
+
     const addons3d = computed(() => {
       const K = k.value, D = d.value, out = [];
       const face = (x, y, w, h, z0, depth, color, dark = 0.22) => {
@@ -172,16 +190,24 @@ export default {
         const v = m.dir === 'v', dep = mm(p.d);
         const x = v ? (m.x1 - p.w / 2) * K : p.from * K, y = v ? p.from * K : (m.y1 - p.w / 2) * K;
         const w = v ? p.w * K : (p.to - p.from) * K, h = v ? (p.to - p.from) * K : p.w * K;
-        out.push(...face(x, y, w, h, -D / 2 - dep, dep, filmOut.value, 0.28).map((f2) => ({ ...f2, title: p.name })));
+        const grp = grpOf(v ? m.x1 : (p.from + p.to) / 2);
+        out.push(...face(x, y, w, h, -D / 2 - dep, dep, filmOut.value, 0.28).map((f2) => ({ ...f2, title: p.name, grp })));
       }
       for (const a of g.value.addons || []) {
-        const w = Math.max(a.w, 4) * K, h = Math.max(a.h, 4) * K;
-        out.push(...face(a.x * K, a.y * K, w, h, -D / 2, D, colIn.value).map((f) => ({ ...f, title: a.name })));
+        const aw = Math.max(a.w, 4), h = Math.max(a.h, 4) * K;
+        // Добор сверху / снизу во всю ширину — по кускам на каждый блок эркера
+        const horiz = a.side === 'top' || a.side === 'bottom' || a.w > a.h * 3;
+        for (const sp of horiz ? spans(a.x, a.x + aw) : [{ a: a.x, b: a.x + aw, grp: grpOf(a.x + aw / 2) }]) {
+          out.push(...face(sp.a * K, a.y * K, (sp.b - sp.a) * K, h, -D / 2, D, colIn.value).map((f) => ({ ...f, title: a.name, grp: sp.grp })));
+        }
       }
       // Соединители блоков в объёме: вставка между рамами на всю глубину + накладки изнутри/снаружи
       // (планка — тонкая, H-профиль — полки потолще, труба — выпуклый цилиндр, эркер/угол — гранёный)
       for (const j of g.value.connectors || []) {
         const v = j.dir === 'v', title = j.name;
+        // Соединитель эркера / угла — в своей группе (повёрнут на половину угла), остальные — с блоком
+        const hi = hinges.value.findIndex((x) => x.j === j), n0 = out.length;
+        const jgrp = hi >= 0 ? 'j' + hi : grpOf(j.x + j.w / 2);
         const gap = Math.max(0, v ? j.w : j.h);                  // мм поперёк
         const fi = +(j.face_in ?? 0), fo = +(j.face_out ?? 0);
         // Толщина накладок изнутри/снаружи (px по глубине)
@@ -223,19 +249,24 @@ export default {
             : { left: e + 'px', top: cx - across / 2 + 'px', width: depthPx + 'px', height: across + 'px', transformOrigin: 'left center', transform: `translateZ(${-D / 2 - tOut}px) rotateY(-90deg)` };
           out.push({ cls: 'f-cap', style: { ...style, backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`, backgroundSize: '100% 100%' }, title: title + ' — сечение' });
         }
+        for (let q = n0; q < out.length; q++) out[q].grp = jgrp;
       }
-      const H = g.value.height * K, W = g.value.width * K;
+      const H = g.value.height * K;
       // Подоконник — под подставочным профилем, если он есть
       const bottomAdd = Math.max(0, ...(g.value.addons || []).filter((a) => a.side === 'bottom').map((a) => a.y + a.h - g.value.height));
       if (g.value.sill) {
-        const ov = (g.value.sill_overhang ?? 50) * K, th = Math.max(3, 20 * K), dep = (g.value.sill_depth || 250) * K;
-        out.push(...face(-ov, H + bottomAdd * K, W + 2 * ov, th, -D * 0.1, D * 0.6 + dep, g.value.acc?.sill || '#f7f7f5', 0.12)
-          .map((f) => ({ ...f, title: 'Подоконник' })));
+        const ovm = g.value.sill_overhang ?? 50, th = Math.max(3, 20 * K), dep = (g.value.sill_depth || 250) * K;
+        for (const sp of spans(-ovm, g.value.width + ovm)) {
+          out.push(...face(sp.a * K, H + bottomAdd * K, (sp.b - sp.a) * K, th, -D * 0.1, D * 0.6 + dep, g.value.acc?.sill || '#f7f7f5', 0.12)
+            .map((f) => ({ ...f, title: 'Подоконник', grp: sp.grp })));
+        }
       }
       if (g.value.drip) {
         const dep = (g.value.drip_depth || 150) * K, th = Math.max(2, 6 * K);
-        out.push(...face(-40 * K, H + bottomAdd * K, W + 80 * K, th, -D / 2 - dep, dep + D * 0.3, g.value.acc?.drip || '#eef0f2', 0.2)
-          .map((f) => ({ ...f, title: 'Отлив' })));
+        for (const sp of spans(-40, g.value.width + 40)) {
+          out.push(...face(sp.a * K, H + bottomAdd * K, (sp.b - sp.a) * K, th, -D / 2 - dep, dep + D * 0.3, g.value.acc?.drip || '#eef0f2', 0.2)
+            .map((f) => ({ ...f, title: 'Отлив', grp: sp.grp })));
+        }
       }
       return out;
     });
@@ -250,6 +281,49 @@ export default {
       width: size.value.w + 'px', height: d.value + 2 + 'px', top: (size.value.h - d.value) / 2 - 1 + 'px', left: 0,
       background: band(deg > 0 ? 180 : 0), transform: `rotateX(${deg}deg) translateZ(${size.value.h / 2 - 0.6}px)`,
     });
+    /** Торец блока у соединителя эркера (x — px): сечение профиля на всю глубину. */
+    const edgeSide = (x, deg) => ({ left: x - (d.value + 2) / 2 + 'px', top: 0, width: d.value + 2 + 'px', height: size.value.h + 'px',
+      background: band(deg > 0 ? 90 : 270), transform: `rotateY(${deg}deg)` });
+
+    /**
+     * Что рисуем: блоки (обрезка лица рамы, торцы, створки, сетки, доборы — каждый со своим поворотом) и соединители
+     * эркера / угла между ними. Поворот блока = цепочка поворотов вокруг осей соединителей слева от него;
+     * всё изделие развёрнуто так, чтобы крайние блоки смотрели симметрично. Обычное окно — один блок без поворота.
+     */
+    const view3d = computed(() => {
+      const K = k.value, W = g.value.width, hs = hinges.value;
+      const turns = hs.map((h) => -(180 - h.a));
+      const abs = [0];
+      turns.forEach((t, i) => abs.push(abs[i] + t));
+      const center = -(Math.min(...abs) + Math.max(...abs)) / 2;
+      const R = (xmm, t) => (t ? `translateX(${xmm * K}px) rotateY(${t}deg) translateX(${-xmm * K}px)` : '');
+      const chain = (n) => [R(W / 2, center), ...hs.slice(0, n).map((h, i) => R(h.x, turns[i]))].filter(Boolean);
+      const pick = (list, id) => list.filter((f) => (f.grp || 's0') === id);
+      const out = [];
+      for (let n = 0; n <= hs.length; n++) {
+        const id = 's' + n;
+        const x0 = n === 0 ? 0 : hs[n - 1].j.x + hs[n - 1].j.w, x1 = n === hs.length ? W : hs[n].j.x;
+        const L = x0 * K, Wd = Math.max(1, (x1 - x0) * K), span = { left: L + 'px', width: Wd + 'px', right: 'auto' };
+        out.push({
+          id, style: { transform: chain(n).join(' ') || 'none' },
+          crop: { x: x0, y: 0, w: Math.max(1, x1 - x0), h: g.value.height },
+          faceIn: { ...faceStyle(0), ...span }, faceOut: { ...faceStyle(180), ...span },
+          sides: [
+            { cls: 'turn3d__side--v', style: n === 0 ? sideStyle(-90) : edgeSide(L, -90) },
+            { cls: 'turn3d__side--v', style: n === hs.length ? sideStyle(90) : edgeSide(L + Wd, 90) },
+            { cls: 'turn3d__side--h', style: { ...capStyle(90), left: L + 'px', width: Wd + 'px' } },
+            { cls: 'turn3d__side--h', style: { ...capStyle(-90), left: L + 'px', width: Wd + 'px' } },
+          ],
+          reveals: pick(reveals.value, id).map((r) => r.style), addons: pick(addons3d.value, id), nets: pick(nets.value, id), sashes: pick(sashes.value, id),
+        });
+        if (n < hs.length) {
+          const jid = 'j' + n;
+          out.push({ id: jid, style: { transform: [...chain(n), R(hs[n].x, turns[n] / 2)].join(' ') || 'none' }, crop: null,
+            sides: [], reveals: [], addons: pick(addons3d.value, jid), nets: [], sashes: [] });
+        }
+      }
+      return out;
+    });
 
     /**
      * Москитные сетки в объёме: рамка из профиля (ширина frame_w) в цвете сетки, полотно-сетка, крепления и язычки ручек.
@@ -261,6 +335,7 @@ export default {
       for (const c of g.value.cells || []) {
         const m = c.mesh_geo;
         if (!m || !c.sash || !c.light) continue;
+        const n0 = out.length, grp = grpOf(c.light.x + c.light.w / 2);
         const add = +m.add || 0, fw = Math.max(4, (+m.frame_w || 25) * K), th = Math.max(5, mm(14));
         const R = { x: (c.light.x - add) * K, y: (c.light.y - add) * K, w: (c.light.w + 2 * add) * K, h: (c.light.h + 2 * add) * K };
         const inner = m.place === 'in';
@@ -331,6 +406,7 @@ export default {
               background: bevel('180deg'), transform: 'translateZ(' + (face - 0.8) + 'px)' } });
           }
         }
+        for (let q = n0; q < out.length; q++) out[q].grp = grp;
       }
       return out;
     });
@@ -342,11 +418,13 @@ export default {
       for (const c of g.value.cells || []) {
         if (!c.sash) continue;
         const L = { x: c.light.x * K, y: c.light.y * K, w: c.light.w * K, h: c.light.h * K };
+        const n0 = out.length, grp = grpOf(c.light.x + c.light.w / 2);
         out.push({ left: L.x - 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.82)' });
         out.push({ left: L.x + L.w + 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.7)' });
         out.push({ left: L.x + 'px', top: L.y - 0.6 - D / 2 + 'px', width: L.w + 'px', height: D + 'px', background: bg.replace('90deg', '0deg'), transform: 'rotateX(90deg)', filter: 'brightness(.65)' });
         // Что видно в открытом проёме: изнутри — улица, снаружи — комната
         out.push({ left: L.x + 'px', top: L.y + L.h + 0.6 - D / 2 + 'px', width: L.w + 'px', height: D + 'px', background: bg.replace('90deg', '0deg'), transform: 'rotateX(90deg)', filter: 'brightness(.9)' });
+        for (let q = n0; q < out.length; q++) out[q] = { grp, style: out[q] };
       }
       return out;
     });
@@ -409,7 +487,7 @@ export default {
         const slideX = slide && mode ? (hingeLeft ? -1 : 1) * S.w * 0.6 : 0;
         const z0 = D / 2 + P - (slide && c.rail === 0 ? T * 0.55 : 0); // лицо створки изнутри
         const item = {
-          path: c.path, open: !!mode,
+          path: c.path, open: !!mode, grp: grpOf(s.x + s.w / 2),
           crop: { x: s.x, y: s.y, w: s.w, h: s.h },
           style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: '50% 100% 0', transform: `translateX(${slideX}px) translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
           turn: { transformOrigin: hingeLeft ? '0 50% 0' : '100% 50% 0', transform: `rotateY(${turnDeg}deg)` },
@@ -602,6 +680,6 @@ export default {
       start = null;
       window.removeEventListener('pointermove', move);
     }
-    return { box, size, sceneStyle, addons3d, nets, bodyStyle, faceStyle, sideStyle, capStyle, reveals, sashes, grab, down };
+    return { box, size, sceneStyle, view3d, bodyStyle, grab, down };
   },
 };

@@ -1,29 +1,40 @@
 import { auth, can, loadMe } from './auth.js';
 import { api } from './api.js';
 
+// Меню: в боковой панели — крупные разделы, их части — вкладками в шапке страницы (ничего не потеряно, движений меньше)
+const t = (to, label, match, caps) => ({ to, label, match, caps });
 const NAV = [
   { group: 'Работа', items: [
-    { to: '/', label: 'Обзор', icon: '◧', match: (p) => p === '/', caps: ['orders', 'orders.view'] },
-    { to: '/orders', label: 'Заказы', icon: '▤', match: (p) => p.startsWith('/orders'), caps: ['orders', 'orders.view'] },
-    { to: '/clients', label: 'Клиенты', icon: '☺', match: (p) => p.startsWith('/clients'), caps: ['clients', 'orders'] },
-    { to: '/purchase', label: 'Закупка (потребность)', icon: '⇪', match: (p) => p === '/purchase', caps: ['purchase', 'purchase.view'] },
-    { to: '/purchase-orders', label: 'Заказы поставщикам', icon: '⇄', match: (p) => p.startsWith('/purchase-orders'), caps: ['purchase', 'purchase.view'] },
-    { to: '/stock', label: 'Склад', icon: '▣', match: (p) => p.startsWith('/stock'), caps: ['purchase', 'purchase.view', 'jobs', 'cutting'] },
-    { to: '/jobs', label: 'Задания в цех', icon: '⚒', match: (p) => p.startsWith('/jobs'), caps: ['jobs', 'jobs.view'] },
-    { to: '/cutting', label: 'Раскрой и оптимизация', icon: '✂', match: (p) => p.startsWith('/cutting'), caps: ['cutting', 'cutting.view'] },
-    { to: '/calc', label: 'Быстрый расчёт', icon: '⊞', match: (p) => p.startsWith('/calc'), caps: ['calc'] },
+    { label: 'Быстрый расчёт', icon: '⊞', tabs: [t('/calc', 'Быстрый расчёт', (p) => p.startsWith('/calc'), ['calc'])] },
+    { label: 'Заказы и клиенты', icon: '▤', tabs: [
+      t('/orders', 'Заказы', (p) => p.startsWith('/orders'), ['orders', 'orders.view']),
+      t('/clients', 'Клиенты', (p) => p.startsWith('/clients'), ['clients', 'orders']),
+    ] },
+    { label: 'Снабжение', icon: '⇄', tabs: [
+      t('/purchase', 'Потребность', (p) => p === '/purchase', ['purchase', 'purchase.view']),
+      t('/purchase-orders', 'Заказы поставщикам', (p) => p.startsWith('/purchase-orders'), ['purchase', 'purchase.view']),
+      t('/stock', 'Склад', (p) => p.startsWith('/stock'), ['purchase', 'purchase.view', 'jobs', 'cutting']),
+    ] },
+    { label: 'Производство', icon: '⚒', tabs: [
+      t('/jobs', 'Задания в цех', (p) => p.startsWith('/jobs'), ['jobs', 'jobs.view']),
+      t('/cutting', 'Раскрой', (p) => p.startsWith('/cutting'), ['cutting', 'cutting.view']),
+    ] },
   ] },
   { group: 'Настройки', items: [
-    { to: '/bases', label: 'Профильные базы', icon: '⌘', match: (p) => p.startsWith('/bases'), caps: ['catalog', 'rules'] },
-    { to: '/hw-kits', label: 'Комплектации фурнитуры', icon: '🔩', match: (p) => p.startsWith('/hw-kits'), caps: ['catalog'] },
-    { to: '/rules', label: 'Настройки конструктора', icon: '⚙', match: (p) => p.startsWith('/rules'), caps: ['rules'] },
-    { to: '/catalog', label: 'Материалы и цены', icon: '▦', match: (p) => p.startsWith('/catalog'), caps: ['catalog'] },
-    { to: '/company', label: 'Компания и КП', icon: '✎', match: (p) => p.startsWith('/company'), caps: ['company'] },
+    { label: 'Сборка окна', icon: '⌘', tabs: [
+      t('/bases', 'Профильные системы', (p) => p.startsWith('/bases'), ['catalog', 'rules']),
+      t('/hw-kits', 'Фурнитура', (p) => p.startsWith('/hw-kits'), ['catalog']),
+      t('/rules', 'Правила конструктора', (p) => p.startsWith('/rules'), ['rules']),
+    ] },
+    { label: 'Материалы и цены', icon: '▦', tabs: [t('/catalog', 'Материалы и цены', (p) => p.startsWith('/catalog'), ['catalog'])] },
   ] },
   { group: 'Администрирование', items: [
-    { to: '/users', label: 'Пользователи', icon: '👥', match: (p) => p.startsWith('/users'), caps: ['users'] },
-    { to: '/history', label: 'История изменений', icon: '🕘', match: (p) => p.startsWith('/history'), caps: ['catalog', 'rules', 'users'] },
-    { to: '/system', label: 'Обновления и копии', icon: '⛁', match: (p) => p.startsWith('/system'), caps: ['system'] },
+    { label: 'Администрирование', icon: '⛁', tabs: [
+      t('/users', 'Пользователи и права', (p) => p.startsWith('/users'), ['users']),
+      t('/company', 'Компания и КП', (p) => p.startsWith('/company'), ['company']),
+      t('/history', 'История изменений', (p) => p.startsWith('/history'), ['catalog', 'rules', 'users']),
+      t('/system', 'Обновления и копии', (p) => p.startsWith('/system'), ['system']),
+    ] },
   ] },
 ];
 
@@ -42,8 +53,8 @@ export default {
         </router-link>
         <nav v-for="g in nav" :key="g.group" class="side-nav">
           <div class="side-nav__title">{{ g.group }}</div>
-          <router-link v-for="i in g.items" :key="i.to" :to="i.to" class="side-nav__link"
-                       :class="{ 'is-active': i.match($route.path) }" :title="rail ? i.label : null" @click="menuOpen = false">
+          <router-link v-for="i in g.items" :key="i.label" :to="i.to" class="side-nav__link"
+                       :class="{ 'is-active': i.active }" :title="rail ? i.label : null" @click="menuOpen = false">
             <span class="side-nav__icon">{{ i.icon }}</span><span class="side-nav__txt">{{ i.label }}</span>
           </router-link>
         </nav>
@@ -63,7 +74,11 @@ export default {
       <div class="workspace">
         <header v-if="!bare" class="topbar">
           <button class="icon-btn burger" @click="menuOpen = !menuOpen" aria-label="Меню">☰</button>
-          <h1 class="topbar__title">{{ $route.meta.title }}</h1>
+          <h1 class="topbar__title">{{ title }}</h1>
+          <!-- Части раздела — вкладками (у раздела из одной страницы их нет) -->
+          <nav v-if="section && section.tabs.length > 1" class="subnav">
+            <router-link v-for="x in section.tabs" :key="x.to" :to="x.to" class="subnav__tab" :class="{ 'is-active': x.match($route.path) }">{{ x.label }}</router-link>
+          </nav>
           <!-- Сюда страницы выносят свою панель (конструктор — шаблоны изделий) -->
           <div id="topbar-slot" class="topbar__slot"></div>
         </header>
@@ -110,7 +125,25 @@ export default {
     },
     /** Меню — только разделы, на которые есть права. */
     nav() {
-      return NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.caps || can(...i.caps)) })).filter((g) => g.items.length);
+      const path = this.$route.path;
+      return NAV.map((g) => ({
+        ...g,
+        items: g.items.map((i) => {
+          const tabs = i.tabs.filter((x) => !x.caps || can(...x.caps));
+          return { ...i, tabs, to: tabs[0]?.to, active: tabs.some((x) => x.match(path)) };
+        }).filter((i) => i.tabs.length),
+      })).filter((g) => g.items.length);
+    },
+    /** Заголовок: на странице-вкладке — название раздела (вкладка и так видна), на карточке (заказ, задание) — её название. */
+    title() {
+      const s = this.section, p = this.$route.path;
+      if (s && s.tabs.length > 1 && !/^\/(orders|clients|jobs|purchase-orders)\/\d+/.test(p)) return s.label;
+      return this.$route.meta.title;
+    },
+    /** Раздел, в котором открыта страница. */
+    section() {
+      for (const g of this.nav) for (const i of g.items) if (i.active) return i;
+      return null;
     },
     initials() {
       return String(this.auth.user?.name || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();

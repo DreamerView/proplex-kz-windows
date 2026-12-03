@@ -29,10 +29,26 @@ export default {
     general: { type: Boolean, default: true },
     /** Подпись корня. */
     allLabel: { type: String, default: 'Все позиции' },
+    /** Строкой сверху (бренды, под ними — системы выбранного бренда) вместо колонки слева. */
+    bar: { type: Boolean, default: false },
   },
   emits: ['update:modelValue'],
   template: `
-    <aside class="nom-tree">
+    <div v-if="bar" class="sys-bar">
+      <div class="sys-bar__row">
+        <span class="sys-bar__t">Система</span>
+        <button type="button" class="sys-chip" :class="{ 'is-on': modelValue === '' }" @click="set('')">{{ allLabel }} <small>{{ count('') }}</small></button>
+        <button v-if="general" type="button" class="sys-chip" :class="{ 'is-on': modelValue === 'general' }" @click="set('general')">Общие <small>{{ count('general') }}</small></button>
+        <button v-for="b in brands" :key="b.name" type="button" class="sys-chip sys-chip--brand" :class="{ 'is-on': modelValue === 'brand:' + b.name, 'is-in': curBrand === b.name && modelValue !== 'brand:' + b.name, 'is-empty': !count('brand:' + b.name) }"
+                @click="set('brand:' + b.name)">{{ b.name }} <small>{{ count('brand:' + b.name) }}</small></button>
+      </div>
+      <div v-if="curBrand && brandSystems.length" class="sys-bar__row sys-bar__row--sys">
+        <span class="sys-bar__t">{{ curBrand }}</span>
+        <button v-for="sy in brandSystems" :key="sy.id" type="button" class="sys-chip sys-chip--sys" :class="{ 'is-on': modelValue === String(sy.id), 'is-off': sy.active == 0 }"
+                :title="sy.name" @click="set(String(sy.id))">{{ short(sy, curBrand) }} <small>{{ count(String(sy.id)) }}</small></button>
+      </div>
+    </div>
+    <aside v-else class="nom-tree">
       <button type="button" class="nom-tree__row" :class="{ 'is-on': modelValue === '' }" @click="set('')">{{ allLabel }} <small>{{ count('') }}</small></button>
       <button v-if="general" type="button" class="nom-tree__row" :class="{ 'is-on': modelValue === 'general' }" @click="set('general')">Общие (без системы) <small>{{ count('general') }}</small></button>
       <template v-for="b in brands" :key="b.name">
@@ -48,6 +64,14 @@ export default {
   `,
   data: () => ({ open: {} }),
   computed: {
+    /** Бренд выбранного узла (бренд или его система). */
+    curBrand() {
+      const v = this.modelValue || '';
+      if (v.startsWith('brand:')) return v.slice(6);
+      const sy = this.systems.find((s) => String(s.id) === v);
+      return sy ? sy.brand || 'Прочие' : '';
+    },
+    brandSystems() { return this.brands.find((b) => b.name === this.curBrand)?.systems || []; },
     brands() {
       const m = new Map();
       for (const sy of this.systems) {

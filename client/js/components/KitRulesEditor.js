@@ -12,7 +12,7 @@ export const PER = {
   door_leaf: 'на каждую дверную створку', balcony_door: 'на каждую балконную дверь', hinge: 'на каждую дверную петлю',
   hw_screw: 'на каждый саморез из состава фурнитуры', lock_point: 'на каждую запорную цапфу (по составу фурнитуры)',
   fixed: 'на каждую глухую ячейку', glass: 'на каждое заполнение (стеклопакет или панель)', panel: 'на каждую сэндвич-панель',
-  sill: 'на подоконник (если есть)', drip_m: 'на каждый метр отлива', addon_m: 'на каждый метр доборов (расширители, подставочный, эркер)',
+  sill: 'на подоконник (если есть)', drip_m: 'на каждый метр отлива', slope_m: 'на каждый метр откосов', addon_m: 'на каждый метр доборов (расширители, подставочный, эркер)',
   joint_corner_frame: 'на каждый сварной угол рамы', joint_corner_sash: 'на каждый сварной угол створки',
   joint_t_mech: 'на каждый Т-стык импоста (механический)', joint_t_weld: 'на каждый Т-стык импоста (сварной)',
   joint_cross: 'на каждый крестовой стык импостов', joint_threshold: 'на каждый стык порога со стойкой рамы',
@@ -27,7 +27,7 @@ const PER_GROUPS = [
   { t: 'Стыки', keys: ['joint_corner_frame', 'joint_corner_sash', 'joint_t_mech', 'joint_t_weld', 'joint_cross', 'joint_threshold', 'joint_sash_mullion'] },
   { t: 'Створки и фурнитура', keys: ['sash', 'sash_window', 'sash_turn', 'sash_tilt_turn', 'sash_tilt', 'door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point'] },
   { t: 'Заполнение', keys: ['glass', 'panel', 'fixed'] },
-  { t: 'Подоконник, отлив, доборы', keys: ['sill', 'drip_m', 'addon_m'] },
+  { t: 'Подоконник, отлив, откосы, доборы', keys: ['sill', 'drip_m', 'slope_m', 'addon_m'] },
 ];
 /** Для примера: «на одну …». */
 const PER_ONE = {
@@ -49,7 +49,7 @@ const GROUPS = [
   { key: 'bars', title: 'Крепление армирования и профилей', icon: '🔩', hint: 'Саморезы «по шагу»: на каждый брус считается ⌊(длина − 2×отступ) / шаг⌋ + 1, но не меньше минимума.', test: (r) => r.per.startsWith('bar_') && r.cond !== 'install', defaultPer: 'bar_frame', step: true },
   { key: 'hardware', title: 'Фурнитура: крепёж и аксессуары', icon: '🗝', hint: 'Саморезы фурнитуры, накладки, балконная защёлка, дренажные крышки двери.', test: (r) => (r.per.startsWith('sash') || ['door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point'].includes(r.per)) && r.cond !== 'install', defaultPer: 'sash_tilt_turn' },
   { key: 'fill', title: 'Заполнение и общие расходники', icon: '▦', hint: 'Подкладки под стеклопакет, заглушки дренажа и всё, что считается на изделие.', test: (r) => ['glass', 'panel', 'fixed', 'item', 'mullion', 'frame_m', 'sash_m', 'area_m2'].includes(r.per) && r.cond !== 'install', defaultPer: 'glass' },
-  { key: 'extras', title: 'Подоконник, отлив, доборы', icon: '▬', hint: 'Заглушки подоконника, саморезы отлива, крепёж соединительного профиля.', test: (r) => ['sill', 'drip_m', 'addon_m'].includes(r.per) && r.cond !== 'install', defaultPer: 'sill' },
+  { key: 'extras', title: 'Подоконник, отлив, откосы, доборы', icon: '▬', hint: 'Заглушки подоконника, саморезы отлива, крепёж соединительного профиля.', test: (r) => ['sill', 'drip_m', 'slope_m', 'addon_m'].includes(r.per) && r.cond !== 'install', defaultPer: 'sill' },
   { key: 'install', title: 'Монтаж: материалы', icon: '🏗', hint: 'Считается только когда в изделии отмечен «Монтаж»: пена, анкерные пластины, дюбели, лента, герметик.', test: (r) => r.cond === 'install', defaultPer: 'frame_m', cond: 'install' },
 ];
 

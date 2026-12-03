@@ -3,29 +3,24 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
 import { money, num, date, STATUS_TONE } from '../format.js';
+import OrderPicker from '../components/OrderPicker.js';
 
 export default {
   name: 'PurchaseView',
+  components: { OrderPicker },
   template: `
-    <!-- Какие заказы: одна компактная строка -->
-    <section class="card card--tight pu-orders no-print">
-      <div class="pu-orders__head">
-        <b>Заказы для закупки</b>
-        <span class="muted small">отмечено {{ picked.length }}</span>
-        <span class="pu-orders__tools">
-          <button class="btn btn--ghost btn--xs" @click="pickStatus(['contract', 'prepaid', 'production'])" title="Отметить заказы в статусах «Договор», «Предоплата», «В производстве»">договор → производство</button>
-          <button class="btn btn--ghost btn--xs" @click="picked = []">снять</button>
-          <button class="btn btn--sm" :disabled="!picked.length || loading" @click="build">Сформировать</button>
-        </span>
-      </div>
-      <div class="pu-picks">
-        <label v-for="o in candidates" :key="o.id" class="pu-pick" :class="{ 'is-on': picked.includes(o.id) }" :title="statuses[o.status]">
-          <input type="checkbox" :value="o.id" v-model="picked">
-          <i class="pu-dot" :class="'pill--' + tone[o.status]"></i>
-          <b>{{ o.number }}</b><span>{{ o.client_name || 'без клиента' }}</span><small>{{ o.items_qty }} изд.</small>
-        </label>
-        <p v-if="!candidates.length" class="muted small">Заказов пока нет.</p>
-      </div>
+    <!-- Какие заказы: карточки с галочкой -->
+    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build"
+                  title="Заказы для закупки" hint="материалы, стеклопакеты и ламинация по отмеченным заказам" action="Сформировать закупку"/>
+
+    <!-- Пока ничего не посчитано: как пользоваться -->
+    <section v-if="!d && !loading" class="card how no-print">
+      <div class="how__art" aria-hidden="true"><svg viewBox="0 0 96 80"><defs><linearGradient id="howBox" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6d9bf"/><stop offset="1" stop-color="#e2ad83"/></linearGradient></defs>
+        <path d="M14 30l34-14 34 14v32L48 76 14 62z" fill="url(#howBox)" stroke="#b5733f" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M14 30l34 14 34-14M48 44v32" fill="none" stroke="#b5733f" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M31 23l34 14v9" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".75"/>
+        <rect x="56" y="50" width="18" height="10" rx="2" fill="#fff" opacity=".85"/></svg></div>
+      <ol class="how__steps"><li><b>Отметьте заказы</b><span>щелчком по карточке или кнопкой «В работе» — договоры, предоплаты и заказы в производстве</span></li><li><b>Сформировать закупку</b><span>программа сложит профиль, армирование, фурнитуру, стеклопакеты и крепёж по всем изделиям</span></li><li><b>Закажите у поставщиков</b><span>по каждому — заказ, заявка PDF или Excel; при приёмке всё встанет на склад</span></li></ol>
     </section>
 
     <p v-if="error" class="alert alert--error">{{ error }}</p>

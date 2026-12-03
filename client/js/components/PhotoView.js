@@ -24,6 +24,7 @@ export default {
   setup(props) {
     const wrap = ref(null), loading = ref(true), error = ref('');
     let T, RBG, renderer, scene, camera, controls, raf = 0, ro, disposed = false, built = null;
+    let focus = null;   // габарит изделия для камеры у эркера / угла: центр, ширина, ближний к комнате край
     const disposables = [];
     const keep = (x) => (disposables.push(x), x);
 
@@ -88,11 +89,12 @@ export default {
     function frame(reset) {
       const g = props.geometry, W = g.width, H = g.height;
       const out = props.view === 'out';
-      const fit = Math.max(W / camera.aspect, H) * 1.25 / (2 * Math.tan((camera.fov * Math.PI) / 360));
-      const dist = Math.max(1300, fit * 0.86);
+      const f = focus || { x: 0, z: 0, w: W, near: 0, side: 0.18 };
+      const fit = Math.max(f.w / camera.aspect, H) * 1.25 / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      const dist = Math.max(1300, fit * 0.86) + f.near;
       if (reset) {
-        camera.position.set((out ? 1 : -1) * dist * 0.18, dist * 0.08, (out ? -1 : 1) * dist);
-        controls.target.set(0, -H * 0.03, 0);
+        camera.position.set(f.x + (out ? 1 : -1) * dist * f.side, dist * 0.08, f.z + (out ? -1 : 1) * dist);
+        controls.target.set(f.x, -H * 0.03, f.z);
         controls.minDistance = dist * 0.35;
         controls.maxDistance = dist * 2.5;
         controls.minAzimuthAngle = out ? Math.PI - 1.2 : -1.2;
@@ -136,6 +138,8 @@ export default {
       const X = (x) => x - W / 2, Y = (y) => H / 2 - y;
       const root = new T.Group();
       built = root;
+      focus = null;
+      let into = root;              // куда добавляются детали (у эркера — группа блока)
       const inMats = faceMats(g.color_in || '#f4f5f2', g.texture_in === 'wood');
       const outMats = faceMats(g.color_out || g.color_in || '#f4f5f2', g.texture_out === 'wood');
       const core = keep(new T.MeshPhysicalMaterial({ color: g.core_hex || '#f1f3f4', roughness: 0.45, clearcoat: 0.15 }));
@@ -163,7 +167,7 @@ export default {
         const m = new T.Mesh(geo, [mat, mat]); // видимые бока — тоже в плёнке (у ламинации) — без белой каймы у стекла
         m.position.z = z0 + bevel;
         m.castShadow = m.receiveShadow = true;
-        root.add(m);
+        into.add(m);
         return m;
       }
       const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -276,18 +280,76 @@ export default {
         }
       }
 
-      // Стена с откосами, подоконник, вид за окном
+      // Соединители блоков: эркер / угол верхнего уровня — ось поворота (как в «3D»), остальные — вставка между рамами
+      const hs = (g.connectors || [])
+        .filter((j) => (j.path ?? '') === '' && j.dir === 'v' && (j.kind === 'bay' || j.kind === 'corner'))
+        .map((j) => ({ j, x: j.x + j.w / 2, a: Math.max(90, Math.min(180, +j.angle || (j.kind === 'corner' ? 90 : 135))) }))
+        .sort((p, q) => p.x - q.x);
+      for (const j of g.connectors || []) {
+        if (hs.some((h) => h.j === j) || j.w <= 0 || j.h <= 0) continue;
+        const k = j.dir === 'v' ? 'v' : 'h', r = rect(X(j.x), Y(j.y), X(j.x + j.w), Y(j.y + j.h));
+        slab(r, 0, D / 2 - 2, inMats[k]);
+        slab(r, -D / 2 + 2, 0, outMats[k]);
+      }
+      // Повороты: угол внутри помещения = angle, эркер выпуклый на улицу (дальние края — к комнате), всё изделие симметрично
+      const turns = hs.map((h) => (-(180 - h.a) * Math.PI) / 180);
+      let blocks = null;
+      if (hs.length) {
+        const abs = [0];
+        turns.forEach((t, i) => abs.push(abs[i] + t));
+        const center = -(Math.min(...abs) + Math.max(...abs)) / 2;
+        const R = (xmm, t) => new T.Matrix4().makeTranslation(X(xmm), 0, 0)
+          .multiply(new T.Matrix4().makeRotationY(t)).multiply(new T.Matrix4().makeTranslation(-X(xmm), 0, 0));
+        const chain = (n) => hs.slice(0, n).reduce((m, h, i) => m.multiply(R(h.x, turns[i])), R(W / 2, center));
+        const group = (m) => { const o = new T.Group(); o.matrixAutoUpdate = false; o.matrix.copy(m); root.add(o); return o; };
+        // Каждая деталь — в блок по центру её габарита
+        const parts = root.children.slice(), bb = new T.Box3(), c = new T.Vector3();
+        blocks = hs.concat([null]).map((_, n) => group(chain(n)));
+        for (const o of parts) {
+          bb.setFromObject(o).getCenter(c);
+          blocks[hs.filter((h) => X(h.x) < c.x).length].add(o);
+        }
+        // Стойка соединителя на оси: полуцилиндры (изнутри / снаружи), закрывает стык повёрнутых рам
+        hs.forEach((h, n) => {
+          const j = h.j, o = group(chain(n).multiply(R(h.x, turns[n] / 2)));
+          const r = Math.hypot(Math.max(j.w, 20) / 2, D / 2) + 1;
+          for (const [mat, th0] of [[inMats.v, -Math.PI / 2], [outMats.v, Math.PI / 2]]) {
+            const m = new T.Mesh(keep(new T.CylinderGeometry(r, r, j.h, 40, 1, false, th0, Math.PI)), mat);
+            m.position.set(X(h.x), Y(j.y + j.h / 2), 0);
+            m.castShadow = m.receiveShadow = true;
+            o.add(m);
+          }
+        });
+        root.updateMatrixWorld(true);
+        const box = new T.Box3().setFromObject(root), mid = box.getCenter(new T.Vector3());
+        focus = { x: mid.x, z: mid.z, w: box.max.x - box.min.x, near: (box.max.z - box.min.z) / 2, side: 0.05 };
+      }
+
+      // Стена с откосами, подоконник, вид за окном. У эркера / угла стена и подоконник — по кускам в плоскости каждого блока
       const wallMat = keep(new T.MeshStandardMaterial({ color: '#efe9e1', roughness: 0.92 }));
-      const M = Math.max(W, H) * 1.6 + 2500, wz0 = -D / 2 - 140, wz1 = D / 2 + 140 + 120;
-      const wall = (x0, y0, x1, y1) => { const m = new T.Mesh(keep(new T.BoxGeometry(x1 - x0, y1 - y0, wz1 - wz0)), wallMat); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (wz0 + wz1) / 2); m.receiveShadow = m.castShadow = true; root.add(m); };
+      // Откос изнутри: у плоского окна 26 см; у эркера / угла — мелкий, иначе глубокая ниша в углу закрывает створки
+      const rv = hs.length ? 60 : 260;
+      const M = Math.max(W, H) * 1.6 + 2500, wz0 = -D / 2 - 140, wz1 = D / 2 + rv;
+      const wall = (x0, y0, x1, y1) => { const m = new T.Mesh(keep(new T.BoxGeometry(x1 - x0, y1 - y0, wz1 - wz0)), wallMat); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (wz0 + wz1) / 2); m.receiveShadow = m.castShadow = true; into.add(m); };
       const ox = W / 2 + 10, oy = H / 2 + 10;
-      wall(-ox - M, oy, ox + M, oy + M); wall(-ox - M, -oy - M, ox + M, -oy); wall(-ox - M, -oy, -ox, oy); wall(ox, -oy, ox + M, oy);
-      // Подоконник (изнутри)
       const sillMat = keep(new T.MeshPhysicalMaterial({ color: g.acc?.sill || '#f7f7f5', roughness: 0.3, clearcoat: 0.5 }));
-      const sill = new T.Mesh(keep(new RBG(W + 160, 22, 300, 3, 4)), sillMat);
-      sill.position.set(0, -H / 2 - 11, D / 2 + 140);
-      sill.castShadow = sill.receiveShadow = true;
-      root.add(sill);
+      // Снаружи у оси блоки расходятся клином — кусок стены продлеваем за ось на ус (изнутри куски перекрываются)
+      const miter = (i) => (i < 0 || i >= hs.length ? 0 : -wz0 * Math.tan(Math.abs(turns[i]) / 2) + 0.5);
+      for (let n = 0; n <= hs.length; n++) {
+        into = blocks ? blocks[n] : root;
+        const first = n === 0, last = n === hs.length, dy = (n % 2) * 0.6; // сдвиг на доли мм — без мерцания на стыке кусков
+        const xa = first ? -ox - M : X(hs[n - 1].x) - miter(n - 1), xb = last ? ox + M : X(hs[n].x) + miter(n);
+        wall(xa, oy + dy, xb, oy + M); wall(xa, -oy - M, xb, -oy - dy);
+        if (first) wall(-ox - M, -oy, -ox, oy);
+        if (last) wall(ox, -oy, ox + M, oy);
+        // Подоконник (изнутри)
+        const sx0 = first ? -W / 2 - 80 : X(hs[n - 1].x), sx1 = last ? W / 2 + 80 : X(hs[n].x);
+        const sill = new T.Mesh(keep(new RBG(sx1 - sx0, 22, rv + 40, 3, 4)), sillMat);
+        sill.position.set((sx0 + sx1) / 2, -H / 2 - 11 - dy, D / 2 - 10 + (rv + 40) / 2);
+        sill.castShadow = sill.receiveShadow = true;
+        into.add(sill);
+      }
+      into = root;
       // За окном — небо и дальний план (виден сквозь стекло)
       const sky = document.createElement('canvas');
       sky.width = 16; sky.height = 256;

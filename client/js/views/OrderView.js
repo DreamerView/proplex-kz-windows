@@ -8,10 +8,11 @@ import ClientPicker from '../components/ClientPicker.js';
 import OrderDocuments from '../components/OrderDocuments.js';
 import OrderCosts from '../components/OrderCosts.js';
 import ObjectProgress from '../components/ObjectProgress.js';
+import StageBar from '../components/StageBar.js';
 
 export default {
   name: 'OrderView',
-  components: { WindowDrawing, ClientPicker, OrderDocuments, OrderCosts, ObjectProgress },
+  components: { WindowDrawing, ClientPicker, OrderDocuments, OrderCosts, ObjectProgress, StageBar },
   template: `
     <p v-if="error" class="alert alert--error">{{ error }}</p>
     <div v-if="!o" class="muted">Загрузка…</div>
@@ -45,6 +46,9 @@ export default {
           <button class="icon-btn icon-btn--danger" title="Удалить заказ" @click="removeOrder">🗑</button>
         </div>
       </div>
+      <!-- Этапы заказа: где он сейчас и что дальше; щелчок по шагу — перевести на этот этап -->
+      <stage-bar v-if="orderStages.length" class="order-stages" :stages="orderStages" :status="o.status" :label="statuses[o.status]" :editable="canEdit"
+                 @pick="(st) => st !== o.status && confirm('Перевести заказ на этап «' + (statuses[st] || st) + '»?') && patch({ status: st })"/>
       <p v-if="saved" class="toast">Сохранено</p>
       <!-- Фиксация: с договора цех, раскрой и закупка считаются по зафиксированной спецификации -->
       <div v-if="o.frozen" class="frozen-bar">
@@ -186,6 +190,7 @@ export default {
     const router = useRouter();
     const o = ref(null);
     const statuses = ref({});
+    const orderStages = ref([]);
     const payMethods = ref({});
     const show = reactive({ weight: false, thermal: false });
     const costKinds = ref({});
@@ -214,6 +219,7 @@ export default {
     const apply = (r) => {
       o.value = r.data;
       statuses.value = r.statuses;
+      orderStages.value = r.order_stages || [];
       payMethods.value = r.pay_methods;
       show.weight = !!r.show_weight;
       show.thermal = !!r.show_thermal;
@@ -288,6 +294,8 @@ export default {
       const go = (path) => () => router.push(path);
       if (!x.items.length) return { label: 'Добавить изделие', hint: 'Рассчитать первое изделие заказа', go: go('/orders/' + id + '/items/new') };
       switch (x.status) {
+        case 'draft':
+          return { label: 'Указать клиента', hint: 'Черновик станет заявкой, когда у заказа появится клиент', go: () => { pickClient.value = true; scrollTo('.client-empty, .order-client'); } };
         case 'new': case 'measure': case 'measured':
           return { label: 'Сделать КП', hint: 'Коммерческое предложение клиенту', go: go('/orders/' + id + '/kp') };
         case 'offer':
@@ -310,7 +318,7 @@ export default {
     });
     const canCost = computed(() => can('cost'));
     return { team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost,
-      o, show, statuses, payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, marginPct, sections, SECTIONS,
+      o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, marginPct, sections, SECTIONS,
       load, patch, setClient, addPayment, removePayment, duplicate, removeItem, removeOrder,
       money, num, date, shortNo, tone: STATUS_TONE, DESC,
     };

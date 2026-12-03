@@ -14,25 +14,27 @@ export default {
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <!-- Список -->
       <section v-if="!id" class="card">
-        <div class="card__head"><h2 class="card__title">Заказы поставщикам</h2>
-          <router-link to="/purchase" class="btn btn--sm">Рассчитать закупку →</router-link></div>
-        <p class="muted small">Документ поставщику: черновик → отправлен → принят (частично или полностью). Принятое — на склад. Создаётся из «Закупки» (кнопка у поставщика):
-          в заказ идут строки «Докупить» — то, чего нет на складе и что ещё не заказано для этих заказов.</p>
-        <div class="seg seg--xs po-filter">
-          <button type="button" :class="{ 'is-active': !filter }" @click="filter = ''">Все</button>
-          <button v-for="(t, k) in statuses" :key="k" type="button" :class="{ 'is-active': filter === k }" @click="filter = k">{{ t }}</button>
+        <div class="jobs-bar">
+          <div class="seg jobs-bar__seg">
+            <button type="button" :class="{ 'is-active': !filter }" @click="filter = ''">Все <i>{{ list.length }}</i></button>
+            <button v-for="(t, k) in statuses" :key="k" type="button" :class="{ 'is-active': filter === k }" @click="filter = k">{{ t }} <i>{{ list.filter((p) => p.status === k).length }}</i></button>
+          </div>
+          <span class="muted small jobs-bar__about" title="Черновик → отправлен → принят (частично или полностью). Принятое — на склад. В заказ идут строки «Докупить» — то, чего нет на складе и что ещё не заказано.">черновик → отправлен → принят на склад</span>
+          <router-link to="/purchase" class="btn btn--sm">＋ Из потребности</router-link>
         </div>
-        <table class="table table--dense">
-          <thead><tr><th>№</th><th>Дата</th><th>Поставщик</th><th>Для заказов</th><th class="r">Поз.</th><th class="r">Сумма</th><th>Ожидается</th><th>Статус</th></tr></thead>
+        <table v-if="shown.length" class="spec-t po-list">
+          <thead><tr><th>№</th><th>Поставщик</th><th>Для заказов</th><th class="r">Поз.</th><th class="r">Сумма</th><th>Создан</th><th>Ожидается</th><th>Статус</th></tr></thead>
           <tbody>
             <tr v-for="p in shown" :key="p.id" class="is-link" @click="$router.push('/purchase-orders/' + p.id)">
-              <td><b>{{ p.number }}</b></td><td>{{ date(p.created_at) }}</td><td>{{ p.supplier_name || 'не указан' }}</td>
-              <td class="small muted">{{ p.order_numbers || '—' }}</td><td class="r">{{ p.line_count }}</td><td class="r">{{ p.total !== null ? money(p.total) : '—' }}</td>
-              <td :class="{ 'text-danger': late(p) }">{{ p.expected_date ? date(p.expected_date) : '—' }}</td>
-              <td><span class="pill" :class="'pill--' + TONE[p.status]">{{ p.status_label }}</span></td>
+              <td class="nowrap"><b>{{ p.number }}</b></td><td><b>{{ p.supplier_name || 'не указан' }}</b></td>
+              <td class="muted">{{ p.order_numbers || '—' }}</td><td class="r">{{ p.line_count }}</td><td class="r nowrap"><b>{{ p.total !== null ? money(p.total) : '—' }}</b></td>
+              <td class="nowrap muted">{{ date(p.created_at) }}</td>
+              <td class="nowrap" :class="{ 'text-danger': late(p) }">{{ p.expected_date ? date(p.expected_date) : '—' }}<template v-if="late(p)"> · опаздывает</template></td>
+              <td><span class="pill pill--xs" :class="'pill--' + TONE[p.status]">{{ p.status_label }}</span></td>
             </tr>
           </tbody>
         </table>
+        <p v-else-if="list.length" class="muted">Нет заказов в этом состоянии.</p>
         <p v-if="!list.length" class="muted">Заказов поставщикам пока нет.</p>
       </section>
 

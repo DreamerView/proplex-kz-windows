@@ -31,10 +31,10 @@ export default {
             <stop offset="1" stop-color="#000" stop-opacity=".28"/>
           </linearGradient>
           <pattern :id="id + 'h'" width="40" height="100" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)">
-            <rect width="40" height="100" fill="#eef1f4"/><rect width="14" height="100" fill="#d9dee4"/>
+            <rect width="40" height="100" fill="#f3f4f6"/><rect width="6" height="100" fill="#dfe3e8"/>
           </pattern>
           <pattern :id="id + 'r'" width="40" height="100" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)">
-            <rect width="40" height="100" fill="#e3f5e8"/><rect width="14" height="100" fill="#bfe5cb"/>
+            <rect width="40" height="100" fill="#f4faf6"/><rect width="6" height="100" fill="#d3e9db"/>
           </pattern>
         </defs>
         <!-- Тело хлыста (пустой профиль) -->
@@ -61,7 +61,7 @@ export default {
         </span>
         <span v-if="layout.free > 0" class="cbar__lbl cbar__lbl--free" :class="{ 'is-remnant': bar.remnant }" :style="{ left: pct(layout.end), width: pct(layout.free) }"
               :title="bar.remnant ? 'Деловой остаток — на склад' : 'Отход'">
-          <b>{{ Math.round(bar.free) }}</b><small>{{ bar.remnant ? 'ДО' : 'отход' }}</small>
+          <b>{{ Math.round(bar.free) }}</b><small>{{ bar.remnant ? 'деловой остаток' : 'отход' }}</small>
         </span>
       </div>
     </div>

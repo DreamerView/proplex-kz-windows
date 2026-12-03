@@ -139,7 +139,7 @@ final class DocumentController
 
         // Договор подписан — продвигаем заказ по воронке (если он ещё на ранних этапах)
         \App\Audit::log('documents', $id, 'create', self::TYPES[$type] . " № $number" . ($amount ? ' на ' . number_format((float)$amount, 0, ',', ' ') : ''), null, (int)$order['id']);
-        if ($type === 'contract' && !empty($in['set_status']) && in_array($order['status'], ['new', 'measure', 'measured', 'offer'], true)) {
+        if ($type === 'contract' && !empty($in['set_status']) && in_array($order['status'], ['draft', 'new', 'measure', 'measured', 'offer'], true)) {
             $pdo->prepare('UPDATE ' . self::t('orders') . " SET status = 'contract' WHERE id = ?")->execute([$order['id']]);
             \App\Orders::onStatus((int)$order['id'], (string)$order['status'], 'contract');
         } elseif ($type === 'contract' && !\App\Orders::isFrozen((int)$order['id'])) {

@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { can } from '../auth.js';
 import { num, STATUS_TONE } from '../format.js';
 import CutBar from '../components/CutBar.js';
+import OrderPicker from '../components/OrderPicker.js';
 
 // Цвет позиции (заказ/позиция) — чтобы на карте было видно, какие отрезки к какому изделию относятся.
 const PALETTE = ['#cfe0f7', '#d9f0d3', '#fde2c4', '#e6dcf7', '#fbd5d8', '#d3eef0', '#f3ecc2', '#e1e6ec', '#f7d9ef', '#d6e9c6'];
@@ -15,38 +16,36 @@ const PALETTE = ['#cfe0f7', '#d9f0d3', '#fde2c4', '#e6dcf7', '#fbd5d8', '#d3eef0
  */
 export default {
   name: 'CuttingView',
-  components: { CutBar },
+  components: { CutBar, OrderPicker },
   template: `
     <!-- Заказы и параметры раскроя -->
-    <section class="card card--tight cx-head no-print">
-      <div class="cx-head__row">
-        <b>Заказы</b><span class="muted small">отмечено {{ picked.length }}</span>
-        <span class="cx-head__tools">
-          <button class="btn btn--ghost btn--xs" @click="pickStatus(['contract', 'prepaid', 'production'])">договор → производство</button>
-          <button class="btn btn--ghost btn--xs" @click="picked = []">снять</button>
-        </span>
+    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build"
+                  title="Заказы для раскроя" hint="профиль, армирование, штапик и доборы — карты резки хлыстов" action="Рассчитать раскрой">
+      <div class="opt-grid">
+        <label class="opt-f" title="Обрезка торца в начале хлыста"><span>Кант в начале</span><span class="ig"><input type="number" min="0" step="1" v-model.number="opt.trim" placeholder="из настроек"><i>мм</i></span></label>
+        <label class="opt-f" title="Обрезка в конце хлыста"><span>Кант в конце</span><span class="ig"><input type="number" min="0" step="1" v-model.number="opt.trim_end" placeholder="из настроек"><i>мм</i></span></label>
+        <label class="opt-f" title="Толщина пилы — сколько съедает каждый рез профиля, штапика, доборов"><span>Пила, профиль</span><span class="ig"><input type="number" min="0" step="0.5" v-model.number="opt.kerf" placeholder="из настроек"><i>мм</i></span></label>
+        <label class="opt-f" title="Сколько съедает болгарка на каждом резе армирования"><span>Болгарка, армир.</span><span class="ig"><input type="number" min="0" step="0.5" v-model.number="opt.kerf_reinf" placeholder="из настроек"><i>мм</i></span></label>
+        <label class="opt-f" title="Остаток не короче — деловой (на склад), короче — в отход"><span>Деловой остаток от</span><span class="ig"><input type="number" min="0" step="50" v-model.number="opt.remnant_min" placeholder="из настроек"><i>мм</i></span></label>
+        <label class="opt-f" title="Пусто — длина хлыста из справочника (у артикула или общая)"><span>Длина хлыста</span><span class="ig"><input type="number" min="0" step="100" v-model.number="opt.whip" placeholder="как в справочнике"><i>мм</i></span></label>
+        <label class="sw" title="Одинаковые отрезки рамы, створки и армирования — из двух сложенных хлыстов (настройка cut_pairs)">
+          <input type="checkbox" :checked="opt.pairs !== false" @change="opt.pairs = $event.target.checked"><span class="sw__track"></span>
+          <span class="sw__t">Резать парами<small>два хлыста вместе</small></span></label>
+        <label class="sw" title="Сначала резать из деловых остатков склада (раздел «Склад»), потом — из новых хлыстов">
+          <input type="checkbox" :checked="opt.use_remnants !== false" @change="opt.use_remnants = $event.target.checked"><span class="sw__track"></span>
+          <span class="sw__t">Сначала остатки склада<small>деловые обрезки</small></span></label>
       </div>
-      <div class="pu-picks">
-        <label v-for="o in candidates" :key="o.id" class="pu-pick" :class="{ 'is-on': picked.includes(o.id) }" :title="statuses[o.status]">
-          <input type="checkbox" :value="o.id" v-model="picked">
-          <i class="pu-dot" :class="'pill--' + tone[o.status]"></i>
-          <b>{{ o.number }}</b><span>{{ o.client_name || 'без клиента' }}</span><small>{{ o.items_qty }} изд.</small>
-        </label>
-        <p v-if="!candidates.length" class="muted small">Заказов пока нет.</p>
-      </div>
-      <div class="cx-params">
-        <label title="Обрезка торца в начале хлыста"><span>Кант в начале</span><input type="number" min="0" step="1" v-model.number="opt.trim"><i>мм</i></label>
-        <label title="Обрезка в конце хлыста"><span>Кант в конце</span><input type="number" min="0" step="1" v-model.number="opt.trim_end"><i>мм</i></label>
-        <label title="Толщина пилы — сколько съедает каждый рез профиля, штапика, доборов"><span>Пила (профиль)</span><input type="number" min="0" step="0.5" v-model.number="opt.kerf"><i>мм</i></label>
-        <label title="Сколько съедает болгарка на каждом резе армирования"><span>Болгарка (армир.)</span><input type="number" min="0" step="0.5" v-model.number="opt.kerf_reinf"><i>мм</i></label>
-        <label title="Остаток не короче — деловой (на склад), короче — в отход"><span>Деловой от</span><input type="number" min="0" step="50" v-model.number="opt.remnant_min"><i>мм</i></label>
-        <label title="Пусто — длина хлыста из справочника (у артикула или общая)"><span>Хлыст</span><input type="number" min="0" step="100" v-model.number="opt.whip" placeholder="справ."><i>мм</i></label>
-        <label class="cx-params__chk" title="Одинаковые отрезки рамы, створки и армирования — из двух сложенных хлыстов (настройка cut_pairs)">
-          <input type="checkbox" :checked="opt.pairs !== false" @change="opt.pairs = $event.target.checked"> парами</label>
-        <label class="cx-params__chk" title="Сначала резать из деловых остатков склада (раздел «Склад»), потом — из новых хлыстов">
-          <input type="checkbox" :checked="opt.use_remnants !== false" @change="opt.use_remnants = $event.target.checked"> из остатков склада</label>
-        <button class="btn btn--sm" :disabled="!picked.length || loading" @click="build">Рассчитать ({{ picked.length }})</button>
-      </div>
+    </order-picker>
+
+    <!-- Пока ничего не посчитано: как пользоваться -->
+    <section v-if="!d && !loading" class="card how no-print">
+      <div class="how__art" aria-hidden="true"><svg viewBox="0 0 96 80"><defs><linearGradient id="howBar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#e8ecf1"/><stop offset="1" stop-color="#b9c3cf"/></linearGradient></defs>
+        <path d="M6 50h22l6-10h56v10l-6 10H6z" fill="url(#howBar)" stroke="#8592a2" stroke-width="1.4" stroke-linejoin="round"/>
+        <path d="M34 40l-6 10" stroke="#8592a2" stroke-width="1.4"/>
+        <circle cx="31" cy="22" r="16" fill="#f2f4f7" stroke="#8592a2" stroke-width="1.4"/>
+        <path d="M31 6l3 5 5-3 0 6 6 0-3 5 5 3-5 3 3 5-6 0 0 6-5-3-3 5-3-5-5 3 0-6-6 0 3-5-5-3 5-3-3-5 6 0 0-6 5 3z" fill="none" stroke="#b5521d" stroke-width="1.3" stroke-linejoin="round"/>
+        <circle cx="31" cy="22" r="4" fill="#b5521d"/></svg></div>
+      <ol class="how__steps"><li><b>Отметьте заказы</b><span>щелчком по карточке или кнопкой «В работе»</span></li><li><b>Проверьте параметры</b><span>пила, кант, деловой остаток — как на вашем станке; обычно трогать не нужно</span></li><li><b>Рассчитать раскрой</b><span>карты хлыстов по каждому профилю, печать для цеха, остатки — на склад</span></li></ol>
     </section>
 
     <p v-if="error" class="alert alert--error no-print">{{ error }}</p>

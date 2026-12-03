@@ -32,7 +32,7 @@ final class Catalog
             $r['price_src'] = (float)$r['price'];
             $rate = $this->rubRate();
             if ($rate > 0) $r['price'] = round((float)$r['price'] * $rate, 2);
-            else $this->notices['rate_rub'] = 'Не задан курс рубля («Настройки конструктора → Параметры расчёта») — цены в рублях посчитаны как тенге';
+            else $this->notices['rate_rub'] = 'Не задан курс рубля («Правила конструктора → Параметры расчёта») — цены в рублях посчитаны как тенге';
         }
         return $r;
     }
@@ -328,6 +328,8 @@ final class Catalog
             'glass_options' => $pick($this->rows('glass_options', 'active = 1', 'sort, id'), ['id', 'code', 'name', 'descr', 'icon', 'price_m2', 'price_pcs', 'panel']),
             'mosq_systems' => $pick($this->rows('mosq_systems', 'active = 1', 'sort, id'), ['id', 'name', 'size_add', 'is_default']),
             'mosq_meshes' => $pick($this->rows('mosq_meshes', 'active = 1', 'sort, id'), ['id', 'name', 'price_m2', 'is_default']),
+            // Откосы: виды панелей (сэндвич, ПВХ…) — выбор в конструкторе
+            'slopes' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'slope' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name', 'price']),
             'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'fit_brand', 'fit_depth']),
             'reinf' => $this->reinfOptions(),
             // Профильные базы: что разрешено каждой системе (фурнитура, открывания, снятые заполнения и цвета)
@@ -349,6 +351,9 @@ final class Catalog
                 'default_panel_id' => (int)($set['default_panel_id'] ?? 0),
                 'show_weight' => ($set['show_weight'] ?? '0') === '1',
                 'show_thermal' => ($set['show_thermal'] ?? '0') === '1',
+                // Раскрой в конструкторе: пропил пилы и обрезка торца хлыста, мм
+                'saw_kerf' => (float)($set['saw_kerf'] ?? 4),
+                'bar_trim' => (float)($set['bar_trim'] ?? 0),
             ],
         ];
     }

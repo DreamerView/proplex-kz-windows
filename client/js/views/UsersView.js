@@ -1,95 +1,193 @@
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { api } from '../api.js';
 import { auth, loadMe } from '../auth.js';
 import { date } from '../format.js';
 
-/** Пользователи и роли: кто входит в программу и что ему можно. */
+/** Что делает роль — одной строкой на плитке. */
+const ROLE_ABOUT = {
+  admin: 'всё, включая пользователей и обновления',
+  manager: 'заказы, клиенты, расчёт, оплаты, документы',
+  technologist: 'настройки, расчёт, цех, раскрой, закупка',
+  shop: 'задания в цех и отметки этапов',
+  accountant: 'оплаты, документы, себестоимость, закупка',
+  measurer: 'замеры и расчёт своих заказов',
+  installer: 'смотрит заказы и задания в цех',
+};
+const ROLE_TONE = { admin: 'red', manager: 'blue', technologist: 'violet', shop: 'orange', accountant: 'green', measurer: 'teal', installer: 'gray' };
+
+/**
+ * Пользователи и права: кто входит в программу и что ему можно.
+ * Роль задаёт права по умолчанию; галочками можно дать человеку свои — больше или меньше, чем у роли.
+ */
 export default {
   name: 'UsersView',
   template: `
-    <div class="users-page">
+    <div class="usr">
       <div v-if="auth.setup" class="card users-setup">
         <b>Пользователей ещё нет.</b> Сначала создайте администратора — <router-link to="/login">создать</router-link>. После этого вход по общему паролю отключится,
         каждый сотрудник войдёт под своим логином.
       </div>
-      <div class="card">
-        <div class="card__head"><h2 class="card__title">Пользователи</h2>
-          <button class="btn btn--sm" :disabled="auth.setup" @click="startNew">+ Пользователь</button></div>
-        <p v-if="error" class="alert alert--error">{{ error }}</p>
-        <table class="table table--dense">
-          <thead><tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Телефон</th><th>Последний вход</th><th>Вкл</th><th></th></tr></thead>
-          <tbody>
-            <tr v-for="u in list" :key="u.id" :class="{ 'is-off': u.active == 0 }">
-              <td><b>{{ u.name }}</b><span v-if="auth.user && auth.user.id === u.id" class="pill pill--blue">это вы</span></td>
-              <td>{{ u.login }}</td>
-              <td><select :value="u.role" @change="save(u, { role: $event.target.value })"><option v-for="r in roles" :key="r.v" :value="r.v">{{ r.t }}</option></select></td>
-              <td><input :value="u.phone || ''" placeholder="—" @change="save(u, { phone: $event.target.value })"></td>
-              <td class="muted small">{{ u.last_login_at ? date(u.last_login_at) + ' ' + u.last_login_at.slice(11, 16) : 'не входил' }}</td>
-              <td><label class="switch"><input type="checkbox" :checked="u.active == 1" @change="save(u, { active: $event.target.checked })"><span></span></label></td>
-              <td><button class="btn btn--ghost btn--xs" @click="pwFor = u; pw = ''">Сменить пароль</button></td>
-            </tr>
-          </tbody>
-        </table>
+      <p v-if="error" class="alert alert--error">{{ error }}</p>
+
+      <div class="usr__cols">
+        <!-- Список: кто есть -->
+        <section class="card usr-list">
+          <header class="usr-list__head">
+            <b>Сотрудники <small class="muted">{{ list.filter((u) => u.active == 1).length }}</small></b>
+            <button class="btn btn--sm" :disabled="auth.setup" @click="startNew">＋ Пользователь</button>
+          </header>
+          <button v-for="u in list" :key="u.id" type="button" class="usr-row" :class="{ 'is-on': ed && ed.id === u.id, 'is-off': u.active == 0 }" @click="pick(u)">
+            <span class="usr-ava" :class="'usr-ava--' + tone(u.role)">{{ initials(u.name) }}</span>
+            <span class="usr-row__main">
+              <b>{{ u.name }}<small v-if="auth.user && auth.user.id === u.id" class="usr-me">вы</small></b>
+              <small>{{ u.login }} · {{ u.last_login_at ? 'вход ' + date(u.last_login_at) : 'не входил' }}</small>
+            </span>
+            <span class="usr-row__role">
+              <span class="pill pill--xs" :class="'pill--' + tone(u.role)">{{ roleName(u.role) }}</span>
+              <small v-if="u.caps && u.role !== 'admin'" class="usr-own" title="У сотрудника свои права — не как у роли">свои права</small>
+              <small v-if="u.active == 0" class="usr-own usr-own--off">отключён</small>
+            </span>
+          </button>
+          <p v-if="!list.length && !auth.setup" class="muted small">Пока никого — добавьте первого сотрудника.</p>
+        </section>
+
+        <!-- Карточка: данные, роль, права -->
+        <section v-if="ed" class="card usr-ed">
+          <header class="usr-ed__head">
+            <span class="usr-ava usr-ava--lg" :class="'usr-ava--' + tone(ed.role)">{{ initials(ed.name) || '＋' }}</span>
+            <div><b>{{ ed.id ? ed.name : 'Новый сотрудник' }}</b><small class="muted">{{ ed.id ? 'логин ' + ed.login : 'заполните и нажмите «Создать»' }}</small></div>
+            <label v-if="ed.id" class="sw usr-ed__on" title="Отключённый не может войти; его заказы и история остаются">
+              <input type="checkbox" v-model="ed.active"><span class="sw__track"></span><span class="sw__t">{{ ed.active ? 'Может входить' : 'Отключён' }}</span></label>
+          </header>
+
+          <div class="usr-ed__grid">
+            <label class="opt-f"><span>Имя</span><input v-model.trim="ed.name" placeholder="Айгерим Сатпаева"></label>
+            <label class="opt-f"><span>Логин</span><input v-model.trim="ed.login" placeholder="aigerim" autocomplete="off"></label>
+            <label class="opt-f"><span>Телефон</span><input v-model.trim="ed.phone" placeholder="+7…"></label>
+            <label v-if="!ed.id || pwOpen" class="opt-f"><span>{{ ed.id ? 'Новый пароль' : 'Пароль' }}</span>
+              <input v-model="ed.password" type="password" autocomplete="new-password" placeholder="не короче 8 символов"></label>
+            <div v-else class="opt-f"><span>Пароль</span><button type="button" class="btn btn--ghost btn--sm" @click="pwOpen = true">Сменить пароль</button></div>
+          </div>
+
+          <h4 class="usr-h">Роль <small class="muted">— права по умолчанию; ниже их можно поправить</small></h4>
+          <div class="usr-roles">
+            <button v-for="r in roles" :key="r.v" type="button" class="usr-role" :class="{ 'is-on': ed.role === r.v }" @click="setRole(r.v)">
+              <span class="usr-ava usr-ava--sm" :class="'usr-ava--' + tone(r.v)">{{ r.t.slice(0, 1) }}</span>
+              <span><b>{{ r.t }}</b><small>{{ ROLE_ABOUT[r.v] || '' }}</small></span>
+            </button>
+          </div>
+
+          <h4 class="usr-h">Права
+            <small v-if="ed.role === 'admin'" class="muted">— у администратора всё</small>
+            <template v-else-if="ed.own"><small class="usr-own">свои права</small>
+              <button type="button" class="link-btn small" @click="ed.own = null">вернуть как у роли «{{ roleName(ed.role) }}»</button></template>
+            <small v-else class="muted">— как у роли «{{ roleName(ed.role) }}»; отметьте, чтобы дать больше или меньше</small>
+          </h4>
+          <div class="usr-caps" :class="{ 'is-ro': ed.role === 'admin' }">
+            <div v-for="g in groups" :key="g.t" class="usr-cap-g">
+              <b>{{ g.t }}</b>
+              <label v-for="cp in g.caps" :key="cp" class="usr-cap" :class="{ 'is-diff': ed.own && has(cp) !== roleHas(cp) }">
+                <input type="checkbox" :checked="has(cp)" :disabled="ed.role === 'admin'" @change="toggle(cp, $event.target.checked)">
+                <span>{{ auth.capNames[cp] || cp }}</span>
+              </label>
+            </div>
+          </div>
+          <p v-if="ed.role !== 'admin' && has('users')" class="alert usr-warn">Право «пользователи и права» позволяет назначать роли и права всем — по сути это администратор.</p>
+
+          <footer class="usr-ed__foot">
+            <span class="muted small">{{ dirty ? 'Есть несохранённые изменения' : (ed.id ? 'Сохранено' : '') }}</span>
+            <button class="btn btn--ghost btn--sm" @click="ed = null; pwOpen = false">Закрыть</button>
+            <button class="btn btn--sm" :disabled="busy || (!!ed.id && !dirty)" @click="save">{{ ed.id ? 'Сохранить' : 'Создать' }}</button>
+          </footer>
+        </section>
+        <section v-else class="card usr-ed usr-ed--empty">
+          <p class="muted">Выберите сотрудника слева, чтобы поменять роль, права или пароль — или добавьте нового.</p>
+        </section>
       </div>
 
-      <!-- Новый пользователь -->
-      <div v-if="form" class="card users-form">
-        <h3 class="card__title">Новый пользователь</h3>
-        <div class="users-form__grid">
-          <label>Имя<input v-model.trim="form.name" placeholder="Айгерим Сатпаева"></label>
-          <label>Логин<input v-model.trim="form.login" placeholder="aigerim"></label>
-          <label>Роль<select v-model="form.role"><option v-for="r in roles" :key="r.v" :value="r.v">{{ r.t }}</option></select></label>
-          <label>Телефон<input v-model.trim="form.phone" placeholder="+7…"></label>
-          <label>Пароль<input v-model="form.password" type="password" autocomplete="new-password" placeholder="не короче 8 символов"></label>
-        </div>
-        <p class="muted small">Может: {{ capsText(form.role) }}</p>
-        <div class="btn-row"><button class="btn btn--sm" @click="create">Создать</button><button class="btn btn--ghost btn--sm" @click="form = null">Отмена</button></div>
-      </div>
-
-      <!-- Пароль -->
-      <div v-if="pwFor" class="card users-form">
-        <h3 class="card__title">Новый пароль — {{ pwFor.name }}</h3>
-        <div class="users-form__grid"><label>Пароль<input v-model="pw" type="password" autocomplete="new-password" placeholder="не короче 8 символов"></label></div>
-        <div class="btn-row"><button class="btn btn--sm" @click="setPw">Сохранить</button><button class="btn btn--ghost btn--sm" @click="pwFor = null">Отмена</button></div>
-      </div>
-
-      <div class="card">
+      <!-- Матрица: что умеет каждая роль -->
+      <section class="card usr-mx">
         <h3 class="card__title">Роли — что видит и может каждая</h3>
-        <table class="table table--dense roles-table">
-          <tbody><tr v-for="r in roles" :key="r.v"><td><b>{{ r.t }}</b></td><td class="small">{{ capsText(r.v) }}</td></tr></tbody>
-        </table>
-        <p class="muted small">Себестоимость и прибыль видят администратор, технолог и бухгалтер. «Менеджер видит только свои заказы» — настройка в «Компания и КП»
-          (у заказа — ответственный).</p>
-      </div>
+        <div class="table-wrap">
+          <table class="spec-t usr-mx__t">
+            <thead><tr><th>Право</th><th v-for="r in roles" :key="r.v" class="c">{{ r.t }}</th></tr></thead>
+            <tbody v-for="g in groups" :key="g.t">
+              <tr class="spec-t__grp"><td :colspan="roles.length + 1"><b>{{ g.t }}</b></td></tr>
+              <tr v-for="cp in g.caps" :key="cp">
+                <td>{{ auth.capNames[cp] || cp }}</td>
+                <td v-for="r in roles" :key="r.v" class="c"><span :class="roleCaps(r.v).includes(cp) || roleCaps(r.v).includes('*') ? 'usr-dot' : 'usr-dot usr-dot--no'"></span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted small">Себестоимость и прибыль видят только с правом «видит себестоимость». «Менеджер видит только свои заказы» — настройка в «Компания и КП» (у заказа — ответственный).</p>
+      </section>
     </div>
   `,
   setup() {
     const list = ref([]);
     const roles = computed(() => auth.roles);
+    const groups = computed(() => auth.capGroups.length ? auth.capGroups : [{ t: 'Права', caps: Object.keys(auth.capNames) }]);
     const error = ref('');
-    const form = ref(null);
-    const pwFor = ref(null);
-    const pw = ref('');
+    const busy = ref(false);
+    const ed = ref(null);
+    const pwOpen = ref(false);
+    let orig = '';
     const load = async () => { try { list.value = (await api.users()).data; } catch (e) { error.value = e.message; } };
     onMounted(load);
-    const capsText = (role) => {
-      const caps = roles.value.find((r) => r.v === role)?.caps || [];
-      return caps.includes('*') ? 'всё' : caps.map((c) => auth.capNames[c] || c).join(', ');
-    };
+
+    const roleCaps = (role) => roles.value.find((r) => r.v === role)?.caps || [];
+    const roleName = (v) => roles.value.find((r) => r.v === v)?.t || v;
+    const tone = (v) => ROLE_TONE[v] || 'gray';
+    const initials = (n) => String(n || '').trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase();
+    const snap = (e) => JSON.stringify([e.name, e.login, e.phone, e.role, e.active, e.own, e.password]);
+    const dirty = computed(() => !!ed.value && snap(ed.value) !== orig);
+
+    function pick(u) {
+      error.value = '';
+      pwOpen.value = false;
+      ed.value = { id: u.id, name: u.name, login: u.login, phone: u.phone || '', role: u.role, active: u.active == 1, password: '',
+        own: u.caps && u.role !== 'admin' ? u.caps.split(',').filter(Boolean) : null };
+      orig = snap(ed.value);
+    }
+    function startNew() {
+      error.value = '';
+      ed.value = { id: null, name: '', login: '', phone: '', role: 'manager', active: true, password: '', own: null };
+      orig = snap(ed.value);
+    }
+    const roleHas = (cp) => roleCaps(ed.value.role).includes(cp) || roleCaps(ed.value.role).includes('*');
+    const has = (cp) => (ed.value.role === 'admin' ? true : ed.value.own ? ed.value.own.includes(cp) : roleHas(cp));
+    function toggle(cp, on) {
+      const cur = new Set(ed.value.own || roleCaps(ed.value.role));
+      if (on) cur.add(cp); else cur.delete(cp);
+      const next = Object.keys(auth.capNames).filter((k) => cur.has(k));
+      const base = roleCaps(ed.value.role);
+      // Совпало с ролью — снова «как у роли»
+      ed.value.own = next.length === base.length && next.every((k) => base.includes(k)) ? null : next;
+    }
+    function setRole(v) { ed.value.role = v; ed.value.own = null; }
+
     const msg = (e) => (e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message);
-    async function save(u, patch) {
+    async function save() {
       error.value = '';
-      try { await api.updateUser(u.id, patch); await load(); if (auth.user?.id === u.id) await loadMe(); } catch (e) { error.value = msg(e); await load(); }
+      busy.value = true;
+      const e = ed.value;
+      const data = { name: e.name, login: e.login, phone: e.phone, role: e.role, caps: e.role === 'admin' ? null : e.own };
+      try {
+        if (e.id) {
+          if (e.password) data.password = e.password;
+          data.active = e.active;
+          await api.updateUser(e.id, data);
+          if (auth.user?.id === e.id) await loadMe();
+        } else {
+          data.password = e.password;
+          e.id = (await api.createUser(data)).data?.id ?? null;
+        }
+        await load();
+        const u = list.value.find((x) => x.id === e.id) || list.value.find((x) => x.login === e.login);
+        if (u) pick(u); else ed.value = null;
+      } catch (err) { error.value = msg(err); } finally { busy.value = false; }
     }
-    const startNew = () => { form.value = { name: '', login: '', role: 'manager', phone: '', password: '' }; };
-    async function create() {
-      error.value = '';
-      try { await api.createUser(form.value); form.value = null; await load(); } catch (e) { error.value = msg(e); }
-    }
-    async function setPw() {
-      error.value = '';
-      try { await api.updateUser(pwFor.value.id, { password: pw.value }); pwFor.value = null; } catch (e) { error.value = msg(e); }
-    }
-    return { auth, list, roles, error, form, pwFor, pw, save, startNew, create, setPw, capsText, date };
+    return { auth, list, roles, groups, error, busy, ed, pwOpen, dirty, ROLE_ABOUT, roleCaps, roleName, tone, initials, pick, startNew, has, roleHas, toggle, setRole, save, date };
   },
 };

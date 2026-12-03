@@ -164,7 +164,7 @@ export default {
 
     /** Блоки по полю группировки: сначала группы из списка groups (в их порядке), затем остальные. */
     const grouped = computed(() => {
-      if (!props.groupBy) return [{ name: '', rows: visible.value }];
+      if (!props.groupBy) return [{ name: '', rows: props.rowSort ? [...visible.value].sort(props.rowSort) : visible.value }];
       const map = new Map(props.groups.map((g) => [g, []]));
       for (const r of visible.value) {
         const k = r[props.groupBy] || 'Без группы';

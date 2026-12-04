@@ -540,18 +540,23 @@ export default {
             <title>Москитная сетка</title>
           </g>
         </g>
-        <!-- Задание цеху: подкладки под стеклопакет и отверстия (водоотвод, термокомпенсация, давление, импост) -->
-        <g v-if="g.packers?.length || g.holes?.length" class="drill">
-          <rect v-for="(p, k) in g.packers || []" :key="'pk' + k" v-bind="packerRect(p)" :class="'drill-pk drill-pk--' + p.kind">
-            <title>{{ p.el }}: подкладка {{ p.kind === 'bear' ? 'несущая' : p.kind === 'dist' ? 'дистанционная' : 'дополнительная' }}</title></rect>
-          <template v-for="(h, k) in g.holes || []" :key="'dh' + k">
-            <circle v-if="h.kind === 'd6'" :cx="mx(h.x)" :cy="h.y" r="6" class="drill-h drill-h--d6"><title>{{ h.el }}: Ø6 — {{ h.where }}</title></circle>
-            <rect v-else :x="mx(h.x) - holeSize(h)[0] / 2" :y="h.y - holeSize(h)[1] / 2" :width="holeSize(h)[0]" :height="holeSize(h)[1]" :rx="Math.min(holeSize(h)[0], holeSize(h)[1]) / 2"
-                  :class="'drill-h drill-h--' + h.kind"><title>{{ h.el }}: {{ h.kind === 's650' ? '6×50' : '5×25' }} {{ h.kind === 'n1' ? '№1 в фальце' : '' }} — {{ h.where }}</title></rect>
-          </template>
-        </g>
         <text :x="g.width / 2" :y="-14 - ext.t - (slopes?.t || 0)" class="view-label">{{ outside ? 'ВИД СНАРУЖИ' : 'ВИД ИЗНУТРИ' }}</text>
       </template>
+
+      <!-- Задание цеху: подкладки под стеклопакет и отверстия (водоотвод, термокомпенсация, давление, импост).
+           Отверстия этой стороны (изнутри — в фальце и у створки, снаружи — на лицевой стороне) — сплошные, рядом —
+           расстояние от угла до паза, мм; отверстия другой стороны — пунктиром. В «3D» (bare + слой) — только свой слой. -->
+      <g v-if="!compact && (drillHoles.length || (!bare && g.packers?.length))" class="drill" :class="{ 'drill--bare': bare }">
+        <template v-if="!bare">
+          <rect v-for="(p, k) in g.packers || []" :key="'pk' + k" v-bind="packerRect(p)" :class="'drill-pk drill-pk--' + p.kind">
+            <title>{{ p.el }}: подкладка {{ p.kind === 'bear' ? 'несущая' : p.kind === 'dist' ? 'дистанционная' : 'дополнительная' }}</title></rect>
+        </template>
+        <template v-for="(h, k) in drillHoles" :key="'dh' + k">
+          <circle v-if="h.kind === 'd6'" :cx="mx(h.x)" :cy="h.y" :r="bare ? 4 : 6" :class="holeCls(h)"><title>{{ holeTitle(h) }}</title></circle>
+          <rect v-else v-bind="holeRect(h)" :class="holeCls(h)"><title>{{ holeTitle(h) }}</title></rect>
+          <text v-if="!bare && holeSeen(h) && h.from != null" v-bind="holeTag(h)" class="drill-tag" :style="{ fontSize: 24 * labelK + 'px' }">{{ h.from }}</text>
+        </template>
+      </g>
 
       <!-- Размеры -->
       <g v-if="!compact && !bare" class="dims" :style="{ fontSize: 38 * dimK + 'px' }">
@@ -725,8 +730,38 @@ export default {
       const v = j.dir === 'v', gap = Math.max(v ? j.w : j.h, 4), c = v ? j.x + j.w / 2 : j.y + j.h / 2;
       return [c - gap / 2, c + gap / 2].map((p) => (v ? { x1: p, x2: p, y1: j.y, y2: j.y + j.h } : { x1: j.x, x2: j.x + j.w, y1: p, y2: p }));
     };
-    /** Отверстие на эскизе: настоящий размер, но не тоньше 9 мм — чтобы было видно на целом окне. */
-    const holeSize = (h) => (h.kind === 's650' ? [9, 50] : [28, 9]);
+    /** Отверстия текущего слоя: «3D» рисует раму и каждую створку отдельно. */
+    const drillHoles = computed(() => {
+      const hs = g.value.holes || [];
+      if (props.layer === 'frame') return hs.filter((h) => h.on !== 'sash');
+      if (props.layer === 'sash') return hs.filter((h) => h.on === 'sash' && h.path === props.only);
+      return hs;
+    });
+    /** Отверстие на эскизе: настоящий размер, но не тоньше 9 мм (в «3D» — 6) — чтобы было видно на целом окне. */
+    const holeSize = (h) => {
+      const min = props.bare ? 6 : 9;
+      return [Math.max(+h.w || 25, min), Math.max(+h.h || 5, min)];
+    };
+    const holeRect = (h) => {
+      const [w, hh] = holeSize(h);
+      return { x: mx(h.x) - w / 2, y: h.y - hh / 2, width: w, height: hh, rx: Math.min(w, hh) / 2 };
+    };
+    /** Видно ли отверстие с этой стороны: снаружи — на лицевой стороне, изнутри — в фальце и у створки. */
+    const holeSeen = (h) => (outside.value ? h.face === 'out' : h.face !== 'out');
+    // В «3D» (bare) на лице профиля по-настоящему только наружные пазы (с улицы); остальные спрятаны в профиле —
+    // их показываем «насквозь», оранжевым, как в «Живом»
+    const holeCls = (h) => ['drill-h', 'drill-h--' + h.kind, { 'is-hidden': props.bare ? !(outside.value && h.face === 'out') : !holeSeen(h) }];
+    const HOLE_SIDE = { rebate: 'изнутри, в фальце', out: 'снаружи, на лицевой стороне', groove: 'створка, со стороны фурнитурного паза' };
+    const HOLE_KIND = { n1: '№1 5×25', n2: '№2 5×25', n2s: '№2 5×25', n3: '№3 5×50', s650: '6×50', d6: 'Ø6 (5×7)', vm: '5×65' };
+    const holeTitle = (h) => `${h.el}: ${HOLE_KIND[h.kind] || ''} — ${h.where}; ${HOLE_SIDE[h.face] || ''}`
+      + (h.from != null ? `; ${h.from} мм от ${h.kind === 'vm' ? 'торца' : 'угла'}` : '');
+    /** Подпись «от угла»: у низа — под пазом, у верха — над ним, у вертикального импоста — сбоку. */
+    const holeTag = (h) => {
+      const [w, hh] = holeSize(h), k = labelK.value;
+      if (h.side === 'v') return { x: mx(h.x) + w / 2 + 6 * k, y: h.y + 8 * k, 'text-anchor': 'start' };
+      if (h.side === 't') return { x: mx(h.x), y: h.y - hh / 2 - 6 * k };
+      return { x: mx(h.x), y: h.y + hh / 2 + 22 * k };
+    };
     /** Подкладка — полоска по кромке стеклопакета внутрь (у вида снаружи — зеркально). */
     function packerRect(p) {
       const t = 10, L = p.len || 90, o = outside.value;
@@ -1254,7 +1289,8 @@ export default {
       if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
-    return { woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+    return { woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
+      drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };

@@ -5,6 +5,7 @@ import { can } from '../auth.js';
 import { num, date } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { DESC } from './OrderView.js';
+import { DRILL_DOC, drillDocPage } from '../drillDoc.js';
 
 const TABS = {
   board: 'Доска выполнения',
@@ -152,10 +153,19 @@ export default {
                 </table>
                 <!-- Задание: отверстия (водоотвод, термокомпенсация, давление) и подкладки под стеклопакет — по каталогу системы -->
                 <template v-if="(p.geometry.drill || []).length">
-                  <h4 class="drill-title">Отверстия и подкладки <small class="muted">— на эскизе: ▭ №1 в фальце, ▬ наружу, ○ Ø6; подкладки ■ несущие, ▨ дистанционные</small></h4>
+                  <h4 class="drill-title">Отверстия и подкладки
+                    <a class="drill-doc no-print" :href="DRILL_DOC" target="_blank" rel="noopener" title="Выписка из каталога PROPLEX 2024: схемы отверстий и подкладок">📄 каталог</a>
+                    <small class="muted">— на эскизе: ▭ №1 в фальце, ▬ наружу, ▮ в наплаве / через импост, ○ Ø6; пунктир — с другой стороны; число — мм от угла; подкладки ■ несущие, ▨ дистанционные</small></h4>
                   <table class="table table--dense sheet-table drill-table">
-                    <thead><tr><th>Элемент</th><th>Где</th><th>Что сделать</th></tr></thead>
-                    <tbody><tr v-for="(d, i) in p.geometry.drill" :key="i"><td><b>{{ d.el }}</b></td><td>{{ d.where }}</td><td class="small">{{ d.what }}</td></tr></tbody>
+                    <thead><tr><th>Элемент</th><th>Где</th><th>Отверстие</th><th class="r">Шт</th><th>Сторона</th><th>От угла</th><th>На профиле (от края)</th><th class="no-print">Стр.</th></tr></thead>
+                    <tbody><tr v-for="(d, i) in p.geometry.drill" :key="i" :class="{ 'drill-row--pk': d.page === 54 }">
+                      <td><b>{{ d.el }}</b></td><td>{{ d.where }}</td>
+                      <template v-if="d.hole">
+                        <td>{{ d.hole }}</td><td class="r"><b>{{ d.n }}</b></td><td class="small">{{ d.side }}</td><td class="small">{{ d.corner }}</td><td class="small">{{ d.edge }}</td>
+                        <td class="no-print"><a :href="drillDocPage(d.page)" target="_blank" rel="noopener" :title="'Каталог, стр. ' + d.page">{{ d.page }}</a><template v-if="d.page2"> · <a :href="drillDocPage(d.page2)" target="_blank" rel="noopener" :title="'Каталог, стр. ' + d.page2">{{ d.page2 }}</a></template></td>
+                      </template>
+                      <td v-else colspan="6" class="small">{{ d.what }}</td>
+                    </tr></tbody>
                   </table>
                 </template>
               </div>
@@ -361,7 +371,7 @@ export default {
     const meshTotal = computed(() => (sheets.value?.meshes || []).reduce((n, m) => n + (+m.qty || 1), 0));
     const meshCount = (p) => (sheets.value?.meshes || []).filter((m) => m.place === p).reduce((n, m) => n + (+m.qty || 1), 0);
     const shapeName = (t) => ({ trapezoid: 'трапеция', triangle: 'треугольник', arch: 'арка' }[t] || t);
-    return { canIssue, issuing, issue, shapeName, TAB_ICONS, meshTotal, meshCount, TABS, job, statuses, sheets, error, tab, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
+    return { DRILL_DOC, drillDocPage, canIssue, issuing, issue, shapeName, TAB_ICONS, meshTotal, meshCount, TABS, job, statuses, sheets, error, tab, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       toggle, toggleStage, toggleAll, patch, groupBars, openTab, ordersReady, remove, num, date, DESC, jobTone: JOB_TONE, print: () => window.print() };
   },
 };

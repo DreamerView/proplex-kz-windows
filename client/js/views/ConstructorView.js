@@ -15,6 +15,7 @@ import { CONN_ICONS, ADDON_ICONS, splitIcon, presetIcon, connSection } from '../
 import { hwOptIcon, glassOptIcon } from '../optIcons.js';
 import { SLOPE_PLAN } from '../nodeFigs.js';
 import CutBar from '../components/CutBar.js';
+import { DRILL_DOC } from '../drillDoc.js';
 import { glassLook, LOOK_TONES } from '../glassKind.js';
 import { slotIcon } from '../hwkit/icons.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
@@ -234,8 +235,6 @@ export default {
             </template>
             <label class="kv__row kv__row--check"><span>Сетки</span>
               <span class="kv__check"><input type="checkbox" v-model="c.extras.mosquito_all"> на все окна</span></label>
-            <label class="kv__row kv__row--check" title="По каталогу системы: водоотводные и компенсационные отверстия, сверловка импоста, несущие и дистанционные подкладки — на эскизе и в задании цеху (Производство → Сварка и сборка)"><span>Для цеха</span>
-              <span class="kv__check"><input type="checkbox" :checked="!!c.extras.holes" @change="c.extras.holes = $event.target.checked || undefined"> отверстия и подкладки</span></label>
             <template v-if="catalog.mosq_systems?.length">
               <label class="kv__row"><span>Система сетки</span>
                 <select :value="c.mosq_system_id || ''" @change="c.mosq_system_id = +$event.target.value || undefined">
@@ -275,6 +274,12 @@ export default {
             <button type="button" class="tool tool--ico" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo">↷</button>
           </span>
           <button type="button" class="tool stage__locks" :class="{ 'is-active': showLocks }" @click="showLocks = !showLocks" :title="(showLocks ? 'Скрыть' : 'Показать') + ' прижимы — красные точки запорных цапф фурнитуры'"><span class="lock-dot"></span>{{ lockCount || '' }}</button>
+          <!-- Для цеха: водоотводные / компенсационные отверстия и подкладки — на чертеже, в «3D», «Живом» и в задании цеху -->
+          <span class="stage__grp">
+            <button type="button" class="tool stage__drill" :class="{ 'is-active': !!c.extras?.holes }" @click="toggleHoles"
+                    :title="(c.extras?.holes ? 'Убрать' : 'Показать') + ' отверстия (дренаж, компенсация давления) и подкладки под стеклопакет — по каталогу PROPLEX; на чертеже число — мм от угла до паза, пунктир — отверстия с другой стороны'"><span class="drill-ico"></span>Отверстия<b v-if="holeCount" class="drill-n">{{ holeCount }}</b></button>
+            <a v-if="c.extras?.holes" class="tool tool--ico stage__doc" :href="DRILL_DOC" target="_blank" rel="noopener" title="Каталог PROPLEX: схемы отверстий и подкладок (выписка, PDF)">📄</a>
+          </span>
           <span class="stage__sp"></span>
           <span v-if="c.size_mode === 'opening' && result?.geometry.opening" class="stage-note"
                 :title="'Изделие = проём − монтажные зазоры (бок / верх / низ, мм)' + (c.addons?.length ? ' − доборы' : '')">
@@ -2426,7 +2431,13 @@ export default {
       multiM.value = row.keys.length > 1 ? [...row.keys] : [];
     }
     const addonsCount = computed(() => (c.value?.addons?.length || 0) + mullionList.value.filter((m) => m.pil).length);
-    const extrasCount = computed(() => { const e = c.value?.extras || {}; return [e.sill_depth, e.drip_depth, e.slope_depth, e.mosquito_all, e.holes].filter(Boolean).length; });
+    const extrasCount = computed(() => { const e = c.value?.extras || {}; return [e.sill_depth, e.drip_depth, e.slope_depth, e.mosquito_all].filter(Boolean).length; });
+    const holeCount = computed(() => (c.value?.extras?.holes ? (result.value?.geometry?.holes || []).length : 0));
+    function toggleHoles() {
+      if (!c.value) return;
+      if (!c.value.extras) c.value.extras = {};
+      c.value.extras.holes = c.value.extras.holes ? undefined : true;
+    }
     /** Стекло по своей цене или армирование не «авто» — на чипе точка. */
     const glassSet = computed(() => c.value?.glass_price_m2 > 0 || ['frame', 'sash', 'mullion', 'door_frame', 'door_sash'].some((k) => c.value?.reinf?.[k]));
     const addonsSummary = computed(() => {
@@ -3154,7 +3165,7 @@ export default {
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
-      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, glassSet, centerMullion, removeMullion,
+      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,

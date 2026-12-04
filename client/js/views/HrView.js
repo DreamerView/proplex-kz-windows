@@ -1,0 +1,134 @@
+import { api } from '../api.js';
+import { can } from '../auth.js';
+import { date } from '../format.js';
+import SettingsForm from '../components/SettingsForm.js';
+
+const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+export const initials = (n) => String(n || '').trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase();
+export const MARK_HINT = {
+  bonus: 'Итоговый тест на высокий балл — можно поощрить',
+  ok: 'Итоговый тест сдан',
+  retry: 'Итоговый тест не сдан — назначить пересдачу',
+  risk: 'Низкий балл или не сдал в срок — решение за руководителем',
+  learning: 'Ещё учится — итоговый тест не сдавал',
+  none: 'Итоговый тест не задан',
+};
+
+/**
+ * Отдел кадров → Сотрудники: сборщики и монтажники (роль worker) — сегодня, месяц, документы, учёба, пометка по итоговому тесту.
+ * Пометки «к премии» / «под увольнение» — только подсказка руководителю, программа сама ничего не делает.
+ */
+export default {
+  name: 'HrView',
+  template: `
+    <div class="hr">
+      <div class="hr-bar">
+        <div class="chips">
+          <button v-for="a in areaChips" :key="a.k" type="button" class="chip" :class="{ 'is-active': area === a.k }" @click="area = a.k">{{ a.t }} <b>{{ a.n }}</b></button>
+        </div>
+        <input v-model.trim="q" class="hr-search" type="search" placeholder="Поиск по имени">
+        <label class="hr-month">Месяц <input type="month" v-model="month" @change="load"></label>
+        <router-link v-if="can('users')" to="/users?new=worker" class="btn btn--sm">＋ Сотрудник</router-link>
+      </div>
+      <p v-if="error" class="alert alert--error">{{ error }}</p>
+
+      <div v-if="d" class="hr-stats">
+        <div class="hr-stat hr-stat--ok"><b>{{ stat.now }}</b><small>сейчас на работе</small></div>
+        <div class="hr-stat hr-stat--warn"><b>{{ stat.late }}</b><small>опоздали сегодня</small></div>
+        <div class="hr-stat hr-stat--bonus"><b>{{ stat.bonus }}</b><small>к премии</small></div>
+        <div class="hr-stat hr-stat--risk"><b>{{ stat.risk }}</b><small>под увольнение / пересдача</small></div>
+        <div class="hr-stat"><b>{{ stat.nodoc }}</b><small>без удостоверения</small></div>
+      </div>
+
+      <div class="hr-grid">
+        <router-link v-for="p in rows" :key="p.id" :to="'/hr/staff/' + p.id + (month !== thisMonth ? '?month=' + month : '')" class="card hr-person" :class="{ 'is-off': !p.active }">
+          <div class="hr-person__head">
+            <span class="hr-ava"><img v-if="p.photo_url" :src="p.photo_url" alt="" loading="lazy"><span v-else>{{ initials(p.name) }}</span></span>
+            <div class="hr-person__who"><b>{{ p.name }}</b><small>{{ p.area_label }}{{ p.position ? ' · ' + p.position : '' }}{{ !p.active ? ' · отключён' : '' }}</small></div>
+          </div>
+          <div class="hr-person__today">
+            <span v-if="p.today && p.today.open" class="pill pill--green">на работе с {{ p.today.in }}</span>
+            <span v-else-if="p.today" class="pill pill--gray">был {{ p.today.in }}–{{ p.today.out }}</span>
+            <span v-else class="pill pill--draft">сегодня не отмечался</span>
+            <span v-if="p.today && p.today.late" class="pill pill--orange">опоздание</span>
+          </div>
+          <div class="hr-person__nums">
+            <span><b>{{ p.month.days }}</b> дн.</span><span><b>{{ num(p.month.hours) }}</b> ч</span>
+            <span :class="{ 'is-warn': p.month.late }"><b>{{ p.month.late }}</b> опозд.</span>
+            <span v-if="p.month.open" class="is-bad"><b>{{ p.month.open }}</b> без ухода</span>
+          </div>
+          <div class="hr-person__learn">
+            <div class="cab-bar"><i :style="{ width: (p.learn.lessons_total ? Math.round(p.learn.lessons_done * 100 / p.learn.lessons_total) : 0) + '%' }"></i></div>
+            <small>уроков {{ p.learn.lessons_done }}/{{ p.learn.lessons_total }} · тестов {{ p.learn.tests_passed }}/{{ p.learn.tests_total }}
+              · итоговый: {{ p.final && p.final.best != null ? p.final.best + '%' : '—' }}</small>
+          </div>
+          <div class="hr-person__foot">
+            <span class="pill" :class="'pill--' + p.mark.tone" :title="MARK_HINT[p.mark.code]">{{ p.mark.label }}</span>
+            <span v-if="!p.registered" class="pill pill--orange" title="Сотрудник ещё не прошёл регистрацию при первом входе: свой пароль, фото, данные, удостоверение">не зарегистрировался</span>
+            <span v-else-if="p.pw_temp" class="pill pill--orange" title="Выдан новый пароль — при входе сотрудник задаст свой">ждёт входа</span>
+            <span v-if="p.docs < 1" class="pill pill--red" title="Удостоверение не загружено">нет удостоверения</span>
+            <span v-else class="pill pill--gray" title="Загружено сторон удостоверения">удостоверение: {{ p.docs }} стор.</span>
+          </div>
+        </router-link>
+      </div>
+
+      <section v-if="d && !d.data.length" class="card hr-empty">
+        <b>Сборщиков и монтажников пока нет.</b>
+        <p class="muted">Создайте сотрудника в «Пользователи и права» с ролью <b>«Сборщик / монтажник»</b> и выберите участок (цех или монтаж).
+          При первом входе он задаёт свой пароль, фотографируется, заполняет данные и загружает удостоверение — после этого видит только личный кабинет:
+          «Пришёл / Ушёл», профиль, уроки и тесты.</p>
+        <router-link v-if="can('users')" to="/users?new=worker" class="btn btn--sm">＋ Создать сотрудника</router-link>
+      </section>
+      <p v-if="d && d.data.length" class="muted small">Пороги пометок: «к премии» — итоговый тест от {{ d.thresholds.bonus }}%, «под увольнение / на пересдачу» — ниже {{ d.thresholds.low }}%
+        или не сдал за {{ d.thresholds.days }} дн. с выхода на работу. Это подсказка, решение — за руководителем.
+        <router-link to="/hr/settings">Поменять пороги</router-link></p>
+    </div>
+  `,
+  data: () => ({ d: null, error: '', month: thisMonth(), area: '', q: '', thisMonth: thisMonth(), MARK_HINT }),
+  computed: {
+    areaChips() {
+      const all = this.d?.data || [];
+      return [{ k: '', t: 'Все', n: all.length }, { k: 'shop', t: 'Цех', n: all.filter((p) => p.area === 'shop').length }, { k: 'install', t: 'Монтаж', n: all.filter((p) => p.area === 'install').length }];
+    },
+    rows() {
+      const q = this.q.toLowerCase();
+      return (this.d?.data || []).filter((p) => (!this.area || p.area === this.area) && (!q || p.name.toLowerCase().includes(q) || p.login.toLowerCase().includes(q)));
+    },
+    stat() {
+      const a = (this.d?.data || []).filter((p) => p.active);
+      return {
+        now: a.filter((p) => p.today && p.today.open).length, late: a.filter((p) => p.today && p.today.late).length,
+        bonus: a.filter((p) => p.mark.code === 'bonus').length, risk: a.filter((p) => p.mark.code === 'risk' || p.mark.code === 'retry').length,
+        nodoc: a.filter((p) => p.docs < 1).length,
+      };
+    },
+  },
+  mounted() {
+    if (/^\d{4}-\d{2}$/.test(this.$route.query.month || '')) this.month = this.$route.query.month;
+    this.load();
+  },
+  methods: {
+    can, date, initials,
+    num: (v) => String(v).replace('.', ','),
+    async load() {
+      try { this.d = await api.hrStaff({ month: this.month }); this.error = ''; } catch (e) { this.error = e.message; }
+    },
+  },
+};
+
+/** Отдел кадров → Пороги и смена: настройки группы hr. */
+export const HrSettingsView = {
+  name: 'HrSettingsView',
+  components: { SettingsForm },
+  template: `
+    <div class="hr">
+      <section class="card">
+        <h3 class="card__title">Пороги пометок и начало смены</h3>
+        <p class="muted small">Пометка у сотрудника считается по <b>лучшему</b> результату итогового теста: от порога «к премии» — «К премии»,
+          ниже порога «под увольнение» — «Под увольнение / на пересдачу». Не сдал итоговый тест за указанное число дней с выхода на работу — тоже «под увольнение / на пересдачу».
+          Программа сама ничего не делает — это подсказка руководителю. Опоздание — приход позже начала смены больше чем на указанные минуты.</p>
+        <settings-form grp="hr" />
+      </section>
+    </div>
+  `,
+};

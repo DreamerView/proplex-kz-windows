@@ -23,6 +23,15 @@ import SystemView from './views/SystemView.js';
 import HistoryView from './views/HistoryView.js';
 import InstallView from './views/InstallView.js';
 import HwKitsView from './views/HwKitsView.js';
+import CabinetView from './views/CabinetView.js';
+import LessonView from './views/LessonView.js';
+import TestView from './views/TestView.js';
+import HrView, { HrSettingsView } from './views/HrView.js';
+import HrPersonView from './views/HrPersonView.js';
+import HrAttendanceView from './views/HrAttendanceView.js';
+import TrainingAdminView from './views/TrainingAdminView.js';
+import TrainingLessonView from './views/TrainingLessonView.js';
+import TrainingTestView from './views/TrainingTestView.js';
 import { auth, loadMe, can } from './auth.js';
 
 // History API: красивые URL без #. Apache (.htaccess) отдаёт index.html на любой путь.
@@ -61,13 +70,26 @@ export const router = createRouter({
     { path: '/users', component: UsersView, meta: { title: 'Пользователи и права', caps: ['users'] } },
     { path: '/system', component: SystemView, meta: { title: 'Обновления и копии', caps: ['system'] } },
     { path: '/history', component: HistoryView, meta: { title: 'История изменений', caps: ['catalog', 'rules', 'users'] } },
+    // Личный кабинет сборщика / монтажника — только он и открыт роли worker
+    { path: '/me', component: CabinetView, meta: { title: 'Мой кабинет', bare: true, worker: true } },
+    { path: '/me/lesson/:id(\\d+)', component: LessonView, meta: { title: 'Урок', bare: true, worker: true } },
+    { path: '/me/test/:id(\\d+)', component: TestView, meta: { title: 'Тест', bare: true, worker: true } },
+    // Отдел кадров: сотрудники, посещаемость, обучение, пороги
+    { path: '/hr', component: HrView, meta: { title: 'Сотрудники', caps: ['hr'] } },
+    { path: '/hr/staff/:id(\\d+)', component: HrPersonView, meta: { title: 'Сотрудник', caps: ['hr'] } },
+    { path: '/hr/attendance', component: HrAttendanceView, meta: { title: 'Посещаемость', caps: ['hr'] } },
+    { path: '/hr/training', component: TrainingAdminView, meta: { title: 'Обучение', caps: ['training', 'hr'] } },
+    { path: '/hr/training/lesson/:id(\\d+|new)', component: TrainingLessonView, meta: { title: 'Урок', caps: ['training', 'hr'] } },
+    { path: '/hr/training/test/:id(\\d+|new)', component: TrainingTestView, meta: { title: 'Итоговый тест', caps: ['training', 'hr'] } },
+    { path: '/hr/settings', component: HrSettingsView, meta: { title: 'Пороги и смена', caps: ['hr'] } },
     { path: '/:pathMatch(.*)*', component: NotFoundView, meta: { title: 'Страница не найдена' } },
   ],
   scrollBehavior: () => ({ top: 0 }),
 });
 
 /** Вход и права: без входа — на экран входа; без права на страницу — на первую доступную. */
-const HOME = [['/orders', ['orders', 'orders.view']], ['/jobs', ['jobs', 'jobs.view']], ['/calc', ['calc']], ['/catalog', ['catalog']], ['/rules', ['rules']]];
+const HOME = [['/orders', ['orders', 'orders.view']], ['/jobs', ['jobs', 'jobs.view']], ['/calc', ['calc']], ['/catalog', ['catalog']], ['/rules', ['rules']],
+  ['/hr', ['hr']], ['/hr/training', ['training']]];
 router.beforeEach(async (to) => {
   if (!auth.loaded) {
     try { await loadMe(); } catch (e) {
@@ -78,6 +100,13 @@ router.beforeEach(async (to) => {
   }
   if (to.meta.public) return true;
   if (!auth.user) return { path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} };
+  // Сборщик / монтажник — только в своём кабинете (пока не прошёл регистрацию — только её экран, /me);
+  // остальным кабинет не нужен (уроки видны в «Отдел кадров → Обучение»)
+  if (auth.user.role === 'worker') return to.meta.worker && (!auth.user.onboard || to.path === '/me') ? true : '/me';
+  if (to.meta.worker) {
+    const home = HOME.find(([, c]) => can(...c));
+    return home ? home[0] : '/login';
+  }
   if (to.meta.caps && !can(...to.meta.caps)) {
     const home = HOME.find(([p, c]) => !c || can(...c));
     return home && home[0] !== to.path ? home[0] : false;

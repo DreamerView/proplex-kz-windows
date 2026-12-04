@@ -113,6 +113,8 @@ final class AdminController
     public static function capsFor(string $table, ?string $settingGrp = null): array
     {
         return match (true) {
+            $table === 'settings' && $settingGrp === 'hr' => ['hr'],
+            $table === 'settings' && $settingGrp === 'internal' => ['system'],
             $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders'], true) ? ['company'] : ['rules'],
             in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors',
                 'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'reinf_catalog'], true) => ['catalog'],

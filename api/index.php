@@ -17,6 +17,10 @@ use App\Controllers\PurchaseController;
 use App\Controllers\StockController;
 use App\Controllers\ProfileBaseController;
 use App\Controllers\BaseExchangeController;
+use App\Controllers\CabinetController;
+use App\Controllers\FileController;
+use App\Controllers\HrController;
+use App\Controllers\TrainingController;
 use App\Controllers\SystemController;
 use App\Backup;
 use App\Migrator;
@@ -166,6 +170,40 @@ $router->add('GET', '/team', fn() => SystemController::team());
 $router->add('GET', '/users', fn() => SystemController::users(), 'users');
 $router->add('POST', '/users', SystemController::storeUser(...), 'users');
 $router->add('PUT', '/users/{id}', SystemController::updateUser(...), 'users');
+
+// Личный кабинет сборщика / монтажника (роль worker видит только /me и /files — см. Auth::WORKER_PATHS)
+$router->add('GET', '/me', fn() => CabinetController::show());
+$router->add('PUT', '/me/profile', CabinetController::profile(...));
+$router->add('POST', '/me/password', CabinetController::password(...));
+$router->add('POST', '/me/onboard', fn() => CabinetController::onboard());
+$router->add('POST', '/me/attendance', CabinetController::mark(...));
+$router->add('GET', '/me/lessons/{id}', CabinetController::lesson(...));
+$router->add('POST', '/me/lessons/{id}/done', CabinetController::lessonDone(...));
+$router->add('GET', '/me/tests/{id}', CabinetController::test(...));
+$router->add('POST', '/me/tests/{id}', CabinetController::submit(...));
+// Файлы: загрузка кусками (фото, удостоверение, медиа уроков) и выдача с проверкой прав
+$router->add('POST', '/files/chunk', FileController::chunk(...));
+$router->add('GET', '/files/{id}', FileController::show(...));
+$router->add('DELETE', '/files/{id}', FileController::destroy(...));
+// Отдел кадров: сотрудники, документы, посещаемость, результаты
+$router->add('GET', '/hr/staff', HrController::index(...), 'hr');
+$router->add('GET', '/hr/staff/{id}', HrController::show(...), 'hr');
+$router->add('PUT', '/hr/staff/{id}', HrController::update(...), 'hr');
+$router->add('GET', '/hr/attendance', HrController::attendance(...), 'hr');
+$router->add('POST', '/hr/attendance', HrController::storeEntry(...), 'hr');
+$router->add('PUT', '/hr/attendance/{id}', HrController::updateEntry(...), 'hr');
+$router->add('DELETE', '/hr/attendance/{id}', HrController::destroyEntry(...), 'hr');
+// Обучение: уроки и тесты (смотреть — отдел кадров, править — право «обучение»)
+$router->add('GET', '/training', fn() => TrainingController::index(), 'training|hr');
+$router->add('POST', '/training/seed', fn() => TrainingController::seedMissing(), 'training');
+$router->add('GET', '/training/lessons/{id}', TrainingController::showLesson(...), 'training|hr');
+$router->add('POST', '/training/lessons', TrainingController::storeLesson(...), 'training');
+$router->add('PUT', '/training/lessons/{id}', TrainingController::updateLesson(...), 'training');
+$router->add('DELETE', '/training/lessons/{id}', TrainingController::destroyLesson(...), 'training');
+$router->add('GET', '/training/tests/{id}', TrainingController::showTest(...), 'training|hr');
+$router->add('POST', '/training/tests', TrainingController::storeTest(...), 'training');
+$router->add('PUT', '/training/tests/{id}', TrainingController::updateTest(...), 'training');
+$router->add('DELETE', '/training/tests/{id}', TrainingController::destroyTest(...), 'training');
 
 // Журнал изменений и отмена правки справочника
 $router->add('GET', '/audit', SystemController::audit(...));

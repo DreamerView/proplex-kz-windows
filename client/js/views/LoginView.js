@@ -22,13 +22,14 @@ export default {
         </template>
         <template v-else>
           <h1 class="login__title">Вход</h1>
-          <label class="login__field">Логин<input v-model.trim="f.login" autocomplete="username" autofocus required></label>
-          <label class="login__field">Пароль<input v-model="f.password" type="password" autocomplete="current-password" required></label>
+          <!-- На телефоне: без заглавной первой буквы и автозамены в логине (iPhone их ставит сам) -->
+          <label class="login__field">Логин<input v-model.trim="f.login" autocomplete="username" autocapitalize="none" :autocorrect.attr="'off'" spellcheck="false" autofocus required></label>
+          <label class="login__field">Пароль<input v-model="f.password" type="password" autocomplete="current-password" autocapitalize="none" :autocorrect.attr="'off'" spellcheck="false" required></label>
         </template>
         <p v-if="error" class="alert alert--error">{{ error }}</p>
         <button class="btn login__btn" :disabled="busy">{{ busy ? '…' : setupMode ? 'Создать и войти' : 'Войти' }}</button>
         <router-link v-if="setupMode && auth.user" to="/" class="login__skip">Позже — продолжить без пользователей</router-link>
-        <p v-if="!setupMode" class="muted small login__hint">Забыли пароль — администратор задаст новый в «Пользователях».</p>
+        <p v-if="!setupMode" class="muted small login__hint">Забыли пароль — попросите администратора выдать новый.</p>
       </form>
     </div>
   `,

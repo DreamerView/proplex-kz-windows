@@ -20,7 +20,11 @@ final class Auth
         'accountant' => ['Бухгалтер', ['orders', 'orders.all', 'clients', 'payments', 'docs', 'cost', 'purchase', 'purchase.view', 'reports']],
         'measurer' => ['Замерщик', ['orders', 'clients', 'calc']],
         'installer' => ['Монтажник', ['orders.view', 'orders.all', 'jobs.view']],
+        // Исполнитель (сборщик в цеху или монтажник): только свой кабинет — отметки, профиль, обучение, тесты (см. WORKER_PATHS)
+        'worker' => ['Сборщик / монтажник', []],
     ];
+    /** Что открыто роли worker: вход, свой кабинет и файлы (права на файл проверяет FileController). */
+    public const WORKER_PATHS = ['/me', '/files'];
     /** Что значит каждое право — для страницы «Пользователи». */
     public const CAPS = [
         'orders' => 'заказы: смотреть и вести', 'orders.view' => 'заказы: только смотреть', 'orders.all' => 'видит все заказы, а не только свои',
@@ -29,6 +33,7 @@ final class Auth
         'jobs' => 'задания в цех: создавать', 'jobs.view' => 'задания в цех: смотреть', 'jobs.progress' => 'отмечать этапы в цехе',
         'cutting' => 'раскрой', 'cutting.view' => 'раскрой: смотреть', 'purchase' => 'заказы поставщикам', 'purchase.view' => 'заказы поставщикам: смотреть',
         'reports' => 'отчёты', 'company' => 'компания, документы, шаблоны', 'users' => 'пользователи и права', 'system' => 'обновления и резервные копии',
+        'hr' => 'отдел кадров: сотрудники, документы, посещаемость, результаты тестов', 'training' => 'обучение: править уроки и тесты',
     ];
     /** Права по разделам — для галочек на странице «Пользователи и права». */
     public const CAP_GROUPS = [
@@ -37,6 +42,7 @@ final class Auth
         ['Производство', ['jobs', 'jobs.view', 'jobs.progress', 'cutting', 'cutting.view']],
         ['Снабжение', ['purchase', 'purchase.view']],
         ['Настройки', ['catalog', 'rules']],
+        ['Кадры и обучение', ['hr', 'training']],
         ['Администрирование', ['company', 'users', 'system']],
     ];
     private static ?array $user = null;
@@ -71,9 +77,19 @@ final class Auth
         self::session();
         self::load();
         if (!self::$user) throw new HttpException('Войдите в программу', 401);
+        // Сборщик / монтажник видит только свой кабинет — остальная программа (расчёт, заказы, справочники) закрыта
+        if (self::$user['role'] === 'worker' && !self::workerPath($r->path)) {
+            throw new HttpException('Вам открыт только личный кабинет', 403);
+        }
         if ($r->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') {
             throw new HttpException('Запрос отклонён: обновите страницу', 403);
         }
+    }
+
+    private static function workerPath(string $path): bool
+    {
+        foreach (self::WORKER_PATHS as $p) if ($path === $p || str_starts_with($path, $p . '/')) return true;
+        return false;
     }
 
     private static function load(): void
@@ -85,6 +101,22 @@ final class Auth
         self::$user = $q->fetch() ?: null;
         // Сессию держим открытой только на время проверки — параллельные запросы не ждут друг друга
         if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    }
+
+    /** Перечитать вошедшего из базы (после смены своего имени, логина, телефона). */
+    public static function reload(): void
+    {
+        self::load();
+    }
+
+    /** Сборщик / монтажник ещё не прошёл регистрацию (или администратор сбросил пароль) — открыт только экран регистрации. */
+    private static function onboardPending(array $u): bool
+    {
+        if (($u['role'] ?? '') !== 'worker' || empty($u['id'])) return false;
+        $q = Database::pdo()->prepare('SELECT pw_temp, onboarded_at FROM ' . Database::table('staff') . ' WHERE user_id = ?');
+        $q->execute([(int)$u['id']]);
+        $s = $q->fetch();
+        return !$s || $s['pw_temp'] || !$s['onboarded_at'];
     }
 
     /** Прежний режим (пользователей нет): общий пароль APP_PASSWORD по HTTP Basic, если задан. */
@@ -125,6 +157,7 @@ final class Auth
             $own = self::$user['caps'] ?? null;
         }
         if ($role === 'admin') return ['*'];
+        if ($role === 'worker') return []; // только кабинет, свои галочки не действуют
         if ($own !== null && trim($own) !== '') return array_values(array_intersect(explode(',', $own), array_keys(self::CAPS)));
         return self::ROLES[$role][1] ?? [];
     }
@@ -162,7 +195,7 @@ final class Auth
         $u = self::$user;
         return [
             'user' => $u ? ['id' => $u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'role_label' => self::ROLES[$u['role']][0] ?? $u['role'],
-                'legacy' => !empty($u['legacy']), 'own_caps' => !empty($u['caps']) && $u['role'] !== 'admin'] : null,
+                'legacy' => !empty($u['legacy']), 'own_caps' => !empty($u['caps']) && $u['role'] !== 'admin', 'onboard' => self::onboardPending($u)] : null,
             'caps' => $u ? self::caps() : [],
             'setup' => !self::hasUsers(),
             'roles' => array_map(fn($r, $k) => ['v' => $k, 't' => $r[0], 'caps' => $r[1]], self::ROLES, array_keys(self::ROLES)),

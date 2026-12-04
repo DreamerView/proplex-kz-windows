@@ -32,8 +32,16 @@ $v = '/v/' . $ver;
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Proplex Windows</title>
+  <!-- Ярлык на главный экран телефона (кабинет сборщика / монтажника открывается как приложение) -->
+  <link rel="manifest" href="<?= $v ?>/client/manifest.json">
+  <link rel="icon" type="image/png" sizes="32x32" href="<?= $v ?>/client/img/app/favicon-32.png">
+  <link rel="apple-touch-icon" href="<?= $v ?>/client/img/app/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Proplex">
   <base href="/">
   <link rel="stylesheet" href="<?= $v ?>/client/css/app.css">
+  <link rel="stylesheet" href="<?= $v ?>/client/css/staff.css">
   <script>try { var t = localStorage.getItem('ui.theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
   <script type="importmap">
   {

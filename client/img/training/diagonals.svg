@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#2a241f">
+  <rect width="640" height="360" rx="16" fill="#fffdfa"/>
+  <defs>
+    <marker id="b" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f7d4a"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c62f3a"/></marker>
+  </defs>
+  <text x="30" y="34" font-weight="700" font-size="16" fill="#2f7d4a">✓ Прямоугольник</text>
+  <rect x="40" y="60" width="240" height="200" fill="#fff" stroke="#2a241f" stroke-width="4"/>
+  <rect x="58" y="78" width="204" height="164" fill="#eef6fb" stroke="#2a241f" stroke-width="2"/>
+  <path d="M48 68 L272 252" stroke="#2f7d4a" stroke-width="3" marker-start="url(#b)" marker-end="url(#b)"/>
+  <path d="M272 68 L48 252" stroke="#2f7d4a" stroke-width="3" marker-start="url(#b)" marker-end="url(#b)"/>
+  <text x="160" y="290" text-anchor="middle" font-weight="700">d1 = d2</text>
+  <text x="160" y="312" text-anchor="middle" font-size="13">разница ≤ 2 мм (стороны до 1,4 м)</text>
+  <text x="160" y="332" text-anchor="middle" font-size="13">≤ 3 мм (сторона больше 1,4 м)</text>
+  <text x="350" y="34" font-weight="700" font-size="16" fill="#c62f3a">✗ «Ромбик»</text>
+  <path d="M370 62 L600 74 L590 262 L360 250 Z" fill="#fff" stroke="#2a241f" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M378 70 L596 82" stroke="#e8dfd3" stroke-width="1"/>
+  <path d="M372 64 L586 258" stroke="#c62f3a" stroke-width="3" marker-start="url(#r)" marker-end="url(#r)"/>
+  <path d="M596 78 L366 246" stroke="#c62f3a" stroke-width="3" marker-start="url(#r)" marker-end="url(#r)"/>
+  <text x="480" y="290" text-anchor="middle" font-weight="700">d1 ≠ d2</text>
+  <text x="480" y="312" text-anchor="middle" font-size="13">створка трёт, дует, не закрывается</text>
+  <text x="480" y="332" text-anchor="middle" font-size="13">→ проверь пилу, упоры, сварку</text>
+</svg>

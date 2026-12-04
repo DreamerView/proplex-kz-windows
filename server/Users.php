@@ -8,7 +8,9 @@ final class Users
 {
     public static function list(): array
     {
-        return Database::pdo()->query('SELECT id, login, name, role, caps, phone, active, last_login_at, created_at FROM ' . Database::table('users') . ' ORDER BY active DESC, name')->fetchAll();
+        // area — участок сборщика / монтажника (профиль в pw_staff)
+        return Database::pdo()->query('SELECT u.id, u.login, u.name, u.role, u.caps, u.phone, u.active, u.last_login_at, u.created_at, s.area FROM ' . Database::table('users')
+            . ' u LEFT JOIN ' . Database::table('staff') . ' s ON s.user_id = u.id ORDER BY u.active DESC, u.name')->fetchAll();
     }
 
     private static function check(array $in, bool $create, ?int $id = null): array

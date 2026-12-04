@@ -19,6 +19,13 @@ const NAV = [
       t('/jobs', 'Задания в цех', (p) => p.startsWith('/jobs'), ['jobs', 'jobs.view']),
       t('/cutting', 'Раскрой', (p) => p.startsWith('/cutting'), ['cutting', 'cutting.view']),
     ] },
+    // Сборщики и монтажники: документы, посещаемость, обучение и тесты
+    { label: 'Отдел кадров', icon: '☺', tabs: [
+      t('/hr', 'Сотрудники', (p) => p === '/hr' || p.startsWith('/hr/staff'), ['hr']),
+      t('/hr/attendance', 'Посещаемость', (p) => p.startsWith('/hr/attendance'), ['hr']),
+      t('/hr/training', 'Обучение', (p) => p.startsWith('/hr/training'), ['training', 'hr']),
+      t('/hr/settings', 'Пороги и смена', (p) => p.startsWith('/hr/settings'), ['hr']),
+    ] },
   ] },
   { group: 'Настройки', items: [
     { label: 'Сборка окна', icon: '⌘', tabs: [
@@ -154,7 +161,7 @@ export default {
     /** Заголовок: на странице-вкладке — название раздела (вкладка и так видна), на карточке (заказ, задание) — её название. */
     title() {
       const s = this.section, p = this.$route.path;
-      if (s && s.tabs.length > 1 && !/^\/(orders|clients|jobs|purchase-orders)\/\d+/.test(p)) return s.label;
+      if (s && s.tabs.length > 1 && !/^\/(orders|clients|jobs|purchase-orders|hr\/staff)\/\d+|^\/hr\/training\/(lesson|test)\//.test(p)) return s.label;
       return this.$route.meta.title;
     },
     /** Раздел, в котором открыта страница. */

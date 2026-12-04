@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#2a241f">
+  <rect width="640" height="360" rx="16" fill="#fffdfa"/>
+  <defs>
+    <pattern id="h" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e3d2bf"/><path d="M0 0v10" stroke="#c9b199" stroke-width="3"/></pattern>
+    <marker id="m" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b5521d"/></marker>
+  </defs>
+  <text x="24" y="30" font-weight="700" font-size="15">Окно в проёме — вид из комнаты</text>
+  <rect x="60" y="44" width="400" height="300" fill="url(#h)"/>
+  <rect x="110" y="80" width="300" height="230" fill="#f7f1ea" stroke="#5b5047" stroke-width="2"/>
+  <rect x="140" y="104" width="240" height="180" fill="#fff" stroke="#2a241f" stroke-width="5"/>
+  <rect x="158" y="122" width="204" height="144" fill="#eef6fb" stroke="#2a241f" stroke-width="1.5"/>
+  <!-- зазоры -->
+  <path d="M112 190 H138" stroke="#b5521d" stroke-width="2.5" marker-start="url(#m)" marker-end="url(#m)"/>
+  <path d="M382 190 H408" stroke="#b5521d" stroke-width="2.5" marker-start="url(#m)" marker-end="url(#m)"/>
+  <path d="M260 82 V102" stroke="#b5521d" stroke-width="2.5" marker-start="url(#m)" marker-end="url(#m)"/>
+  <!-- опорные колодки -->
+  <rect x="170" y="286" width="34" height="22" fill="#5b5047"/><rect x="316" y="286" width="34" height="22" fill="#5b5047"/>
+  <!-- клинья временные -->
+  <path d="M112 130 l26 6 v-12 z" fill="#e08a1e" opacity=".6"/>
+  <text x="480" y="80" font-weight="700" fill="#b5521d">Зазор (белый ПВХ)</text>
+  <text x="480" y="100">окно до 2 м: 20–60 мм</text>
+  <text x="480" y="118">2–3,5 м: 25–60 мм</text>
+  <text x="480" y="136">максимум ≈ 60 мм</text>
+  <rect x="480" y="160" width="20" height="13" fill="#5b5047"/><text x="508" y="172">опорные колодки</text>
+  <text x="508" y="188">— остаются</text>
+  <path d="M480 206 l20 5 v-10 z" fill="#e08a1e" opacity=".6"/><text x="508" y="212">временные клинья —</text>
+  <text x="508" y="228">убрать перед пеной</text>
+  <text x="480" y="266" font-weight="700">Уровень:</text>
+  <text x="480" y="284">≤ 1,5 мм на 1 м,</text>
+  <text x="480" y="302">≤ 3 мм на всю высоту</text>
+</svg>

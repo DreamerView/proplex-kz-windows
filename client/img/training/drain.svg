@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#2a241f">
+  <rect width="640" height="360" rx="16" fill="#fffdfa"/>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f78c8"/></marker>
+  </defs>
+  <!-- Разрез низа рамы -->
+  <text x="24" y="30" font-weight="700" font-size="15">Разрез низа рамы</text>
+  <text x="24" y="330" fill="#7a6e63">← улица</text>
+  <text x="250" y="330" fill="#7a6e63">комната →</text>
+  <rect x="150" y="48" width="26" height="150" rx="3" fill="#cfe8f5" stroke="#2a241f" stroke-width="2"/>
+  <text x="182" y="70" fill="#5b5047">стеклопакет</text>
+  <path d="M60 150 h20 v50 h70 v0 h26 v0 h70 v-40 h20 v130 h-206 z" fill="#fff" stroke="#2a241f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M110 200 v90 M170 200 v90 M230 200 v90" stroke="#2a241f" stroke-width="2"/>
+  <rect x="180" y="220" width="40" height="44" fill="#b9c0c8" stroke="#5b5047" stroke-width="1.5"/>
+  <text x="200" y="246" text-anchor="middle" font-size="11">сталь</text>
+  <!-- пазы -->
+  <rect x="88" y="196" width="14" height="8" fill="#1f78c8"/>
+  <rect x="56" y="268" width="8" height="12" fill="#1f78c8"/>
+  <!-- путь воды -->
+  <path d="M148 100 q-10 40 -18 86" fill="none" stroke="#1f78c8" stroke-width="2.5" stroke-dasharray="5 4" marker-end="url(#a)"/>
+  <path d="M95 206 v40 q0 26 -26 28 h-10" fill="none" stroke="#1f78c8" stroke-width="2.5" stroke-dasharray="5 4" marker-end="url(#a)"/>
+  <path d="M52 274 h-22" fill="none" stroke="#1f78c8" stroke-width="2.5" marker-end="url(#a)"/>
+  <circle cx="146" cy="96" r="5" fill="#1f78c8"/>
+  <text x="196" y="125" font-size="12">1. вода под наплавом</text>
+  <text x="104" y="190" font-size="12" text-anchor="end">2. паз в фальце</text>
+  <text x="14" y="258" font-size="12">3. наружу</text>
+  <text x="200" y="306" text-anchor="middle" font-size="12" fill="#c62f3a">в камеру со сталью не сверлим!</text>
+
+  <!-- Вид снаружи: где пазы -->
+  <text x="340" y="30" font-weight="700" font-size="15">Низ рамы — вид с улицы</text>
+  <path d="M340 120 L620 120 L620 160 L380 160 Z" fill="#fff" stroke="#2a241f" stroke-width="3" stroke-linejoin="round"/>
+  <text x="340" y="182" font-size="12" fill="#7a6e63">угол</text>
+  <rect x="364" y="132" width="26" height="6" rx="3" fill="none" stroke="#1f78c8" stroke-width="2" stroke-dasharray="4 3"/>
+  <rect x="420" y="142" width="26" height="6" rx="3" fill="#1f78c8"/>
+  <rect x="580" y="142" width="26" height="6" rx="3" fill="#1f78c8"/>
+  <path d="M340 104 h24 M340 98 v12 M364 98 v12" stroke="#5b5047"/>
+  <text x="352" y="94" text-anchor="middle" font-size="12">25</text>
+  <path d="M340 80 h80 M420 74 v12" stroke="#5b5047"/>
+  <text x="430" y="78" font-size="12">≈105 мм от угла</text>
+  <path d="M433 200 h160 M433 194 v12 M593 194 v12" stroke="#5b5047"/>
+  <text x="513" y="222" text-anchor="middle" font-size="13" font-weight="700">шаг ≤ 600 мм</text>
+  <rect x="340" y="250" width="26" height="6" rx="3" fill="none" stroke="#1f78c8" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="374" y="257" font-size="12">паз 5×25 в фальце (изнутри)</text>
+  <rect x="340" y="274" width="26" height="6" rx="3" fill="#1f78c8"/>
+  <text x="374" y="281" font-size="12">наружный паз — смещён от внутреннего</text>
+  <text x="340" y="312" font-size="12" fill="#7a6e63">Размеры — по каталогу PROPLEX</text>
+</svg>

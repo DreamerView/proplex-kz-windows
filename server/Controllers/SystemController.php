@@ -48,13 +48,15 @@ final class SystemController
         $q->execute([$u['id']]);
         if (!password_verify((string)($in['current'] ?? ''), (string)$q->fetchColumn())) throw new HttpException('Текущий пароль неверный', 422);
         Users::update((int)$u['id'], ['password' => (string)($in['password'] ?? '')]);
+        // Сборщик / монтажник сам сменил пароль — выданный администратором больше не действует
+        if ($u['role'] === 'worker') Database::pdo()->prepare('UPDATE ' . Database::table('staff') . ' SET pw_temp = 0 WHERE user_id = ?')->execute([(int)$u['id']]);
         return ['ok' => true];
     }
 
-    /** Сотрудники для выбора ответственного (имя и роль) — любому вошедшему. */
+    /** Сотрудники для выбора ответственного (имя и роль) — любому вошедшему. Сборщики / монтажники с кабинетом заказы не ведут. */
     public static function team(): array
     {
-        return ['data' => Database::pdo()->query('SELECT id, name, role FROM ' . Database::table('users') . ' WHERE active = 1 ORDER BY name')->fetchAll()];
+        return ['data' => Database::pdo()->query('SELECT id, name, role FROM ' . Database::table('users') . " WHERE active = 1 AND role <> 'worker' ORDER BY name")->fetchAll()];
     }
 
     // ----- Пользователи -----
@@ -65,14 +67,34 @@ final class SystemController
 
     public static function storeUser(Request $r): array
     {
-        $id = Users::create($r->json());
+        $in = $r->json();
+        $id = Users::create($in);
+        // Сборщик / монтажник — сразу профиль с участком (цех или монтаж)
+        if (($in['role'] ?? '') === 'worker') {
+            HrController::ensureStaff($id, $in['area'] ?? null);
+            self::tempPassword($id); // при первом входе задаст свой пароль и заполнит профиль
+        }
         return ['data' => ['id' => $id]];
     }
 
     public static function updateUser(Request $r, array $p): array
     {
-        Users::update((int)$p['id'], $r->json());
+        $in = $r->json();
+        Users::update((int)$p['id'], $in);
+        if (($in['role'] ?? '') === 'worker') HrController::ensureStaff((int)$p['id'], $in['area'] ?? null);
+        // Администратор задал сборщику / монтажнику новый пароль (забыл свой) — при входе тот задаст свой
+        if (isset($in['password']) && $in['password'] !== '') self::tempPassword((int)$p['id']);
         return ['ok' => true];
+    }
+
+    /** Пароль сборщику / монтажнику выдал администратор: при входе сотрудник задаёт свой. */
+    private static function tempPassword(int $id): void
+    {
+        $q = Database::pdo()->prepare('SELECT role FROM ' . Database::table('users') . ' WHERE id = ?');
+        $q->execute([$id]);
+        if ($q->fetchColumn() !== 'worker') return;
+        HrController::ensureStaff($id);
+        Database::pdo()->prepare('UPDATE ' . Database::table('staff') . ' SET pw_temp = 1 WHERE user_id = ?')->execute([$id]);
     }
 
     // ----- Журнал -----

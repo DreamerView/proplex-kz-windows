@@ -357,7 +357,7 @@ export default {
                 <button type="button" :class="{ 'is-on': ctx.dir === 'h' }" @click="ctx.dir = 'h'" title="Соединитель горизонтально — верхний и нижний блок">═ друг над другом</button>
               </span></div>
             <div class="ctx__conns">
-              <button v-for="a in connectors" :key="a.id" type="button" class="ctx__conn" @click="ctxSplit(ctx.dir, a.id)" :title="a.name + (cgap(a) ? ' — зазор между рамами ' + cgap(a) + ' мм' : '') + (+a.conn_engage ? ', рама заходит на ' + +a.conn_engage + ' мм' : '')">
+              <button v-for="a in connectors" :key="a.id" type="button" class="ctx__conn" @click="ctxSplit(ctx.dir, a.id)" :title="a.name + (cgap(a) ? ' — зазор между рамами ' + cgap(a) + ' мм' : '') + (+a.conn_engage ? ', рама заходит на ' + +a.conn_engage + ' мм' : '') + (turnsBlocks(a) ? ' · ставится только между блоками рядом' : '')">
                 <span class="ctx__ci" v-html="CONN_ICONS[a.conn_kind] || CONN_ICONS.strip"></span>
                 <span class="ctx__cn"><b>{{ shortName(a.name) }}</b><small>{{ CONN_LABELS[a.conn_kind] || '' }}</small></span>
                 <span class="ctx__gap" v-if="cgap(a)">{{ cgap(a) }} мм</span>
@@ -396,6 +396,8 @@ export default {
                 <span v-if="jointNums.width && !jointNums.axis">Ширина соединителя <b>{{ jointNums.width }} мм</b>, рама заходит в него на <b>{{ jointNums.engage }} мм</b> с каждой стороны — блоки считаются с учётом захода</span>
                 <span>Видно изнутри <b>{{ jointNums.fin }} мм</b>, снаружи <b>{{ jointNums.fout }} мм</b></span>
                 <span v-if="jointNums.angle">Угол внутри помещения <b>{{ jointNums.angle }}°</b></span>
+                <span v-if="jointNums.angle && selJoint.g.dir === 'h' && ['bay', 'corner'].includes(selJointKind)"><b>Соединитель горизонтальный</b> — в объёме блоки не повернутся:
+                  эркер и угол ставят между блоками рядом (правая кнопка → «рядом»)</span>
                 <span v-if="jointNums.axis">По каталогу: от оси до торца рамы <b>{{ jointNums.axis[0] }} мм</b>, до улицы {{ jointNums.axis[1] }}, до комнаты {{ jointNums.axis[2] }} —
                   зазор {{ jointNums.measure === 'in' ? 'по внутреннему контуру' : jointNums.measure === 'axis' ? 'по осям' : 'по наружному контуру' }}</span>
                 <small class="muted">Разрез сверху в масштабе: глубина рамы {{ sysDepth }} мм, ширина рамы {{ result?.geometry.frame_h }} мм.</small>
@@ -656,7 +658,8 @@ export default {
               <div class="tool-row">
                 <button class="tool" @click="makeUnits('v', 2)" :disabled="!joinConn.article_id" title="Два блока рядом">▯▯ 2 блока</button>
                 <button class="tool" @click="makeUnits('v', 3)" :disabled="!joinConn.article_id" title="Три блока рядом">▯▯▯ 3</button>
-                <button class="tool" @click="makeUnits('h', 2)" :disabled="!joinConn.article_id" title="Блок над блоком">▭ над ▭</button>
+                <button class="tool" @click="makeUnits('h', 2)" :disabled="!joinConn.article_id || turnsBlocks(connectors.find((a) => a.id === joinConn.article_id))"
+                        :title="turnsBlocks(connectors.find((a) => a.id === joinConn.article_id)) ? 'Эркер и угол ставятся только между блоками рядом' : 'Блок над блоком'">▭ над ▭</button>
               </div>
             </template>
             <p v-else class="muted small sel-note">Изделие из {{ c.root.children.length }} блоков. Щёлкните по соединителю на чертеже, чтобы сменить его, или по ячейке блока, чтобы настроить.</p>
@@ -2848,7 +2851,8 @@ export default {
     const ctxBox = ref(null);
     function openCtx(e) {
       const cell = result.value?.geometry.cells.find((x) => e.x >= x.x && e.x <= x.x + x.w && e.y >= x.y && e.y <= x.y + x.h);
-      // Направление по умолчанию — по ближней кромке: щелчок ближе к боковой — вертикально
+      // Направление по умолчанию — где щелчок ближе к середине: у боковой кромки — «друг над другом» (иначе блок у края
+      // получится узким), у верхней / нижней — «рядом». Эркер и угол всё равно ставятся рядом (ctxSplit)
       const W = c.value.width, H = c.value.height;
       const dir = Math.min(e.x, W - e.x) / W <= Math.min(e.y, H - e.y) / H ? 'h' : 'v';
       // Положение щелчка внутри ячейки — для «Импост в этой точке» (кратно 10 мм)
@@ -2904,15 +2908,21 @@ export default {
       }
       multi.value = [];
     }
+    /** Эркер и угол 90° поворачивают блоки вокруг вертикальной оси — ставятся только между блоками рядом. */
+    const turnsBlocks = (a) => a?.conn_kind === 'bay' || a?.conn_kind === 'corner';
     function ctxSplit(dir, articleId) {
       const e = ctx.value;
       ctx.value = null;
       error.value = '';
+      const forced = dir === 'h' && turnsBlocks(connectors.value.find((a) => a.id === articleId));
+      if (forced) dir = 'v';
       const unit = unitAt(c.value.root, c.value.width, c.value.height, e.x, e.y);
       if (unit === null) { error.value = 'Щёлкните по раме или ячейке, а не по соединителю'; return; }
       try {
         const conn = { article_id: articleId, adapter_id: e.adapter ? adapters.value[0]?.id || 0 : 0 };
         selected.value = splitFrameAt(catalog.value, c.value, unit, dir, dir === 'v' ? e.x : e.y, conn);
+        // Подсказка — после смены выделения (оно стирает подсказки)
+        if (forced) nextTick(() => { hint.value = 'Эркер и угол ставятся только между блоками рядом — рама разделена вертикально.'; });
       } catch (err) {
         error.value = err.message;
       }
@@ -3169,7 +3179,7 @@ export default {
       OPEN_KINDS, openKinds, hwFor, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
-      jointModal, openJointModal, jointDefaults, jointNums, jointSection, CONN_ICONS, ADDON_ICONS, addonPic, splitIcon, SPLITS, ctxMullion, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
+      jointModal, openJointModal, jointDefaults, jointNums, jointSection, CONN_ICONS, ADDON_ICONS, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash,
       cellModal, cmBox, openCellModal, multi, targets, setAll, setSashAll, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,

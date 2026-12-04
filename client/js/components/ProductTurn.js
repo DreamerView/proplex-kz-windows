@@ -2,6 +2,7 @@ import { glassLook, LOOK_TONES } from '../glassKind.js';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import WindowDrawing from './WindowDrawing.js';
 import { ROSE, BOSS_R, layerImage, darken, centerHandle } from '../handleShape.js';
+import { bayLayout } from '../bayTurn.js';
 
 /**
  * Объёмный вид изделия (CSS 3D).
@@ -45,11 +46,11 @@ export default {
           <!-- Блоки изделия. Обычное окно — один блок без поворота. Составное через эркер или угол 90° —
                блоки между такими соединителями повёрнуты вокруг оси соединителя на свой угол, соединитель — на половину -->
           <div v-for="gr in view3d" :key="gr.id" class="turn3d__grp" :style="gr.style">
-          <template v-if="gr.crop">
+          <template v-for="(cr, ci) in gr.crops" :key="'cr' + ci">
             <!-- Рама: лицо изнутри и снаружи (без створок), торцы и откосы проёмов -->
-            <div class="turn3d__face" :style="gr.faceIn"><window-drawing :geometry="geometry" bare layer="frame" view="in" :crop="gr.crop"/></div>
-            <div class="turn3d__face" :style="gr.faceOut"><window-drawing :geometry="geometry" bare layer="frame" view="out" :crop="gr.crop"/></div>
-            <div v-for="(sd, i) in gr.sides" :key="'sd' + i" class="turn3d__side" :class="sd.cls" :style="sd.style"></div>
+            <div class="turn3d__face" :style="cr.faceIn"><window-drawing :geometry="geometry" bare layer="frame" view="in" :crop="cr.crop"/></div>
+            <div class="turn3d__face" :style="cr.faceOut"><window-drawing :geometry="geometry" bare layer="frame" view="out" :crop="cr.crop"/></div>
+            <div v-for="(sd, i) in cr.sides" :key="'sd' + i" class="turn3d__side" :class="sd.cls" :style="sd.style"></div>
           </template>
           <div v-for="(w, i) in gr.reveals" :key="'rv' + i" class="turn3d__reveal" :style="w"></div>
           <div v-for="(f, i) in gr.addons" :key="'ad' + i" class="b3d" :class="f.cls" :style="f.style" :title="f.title"></div>
@@ -160,19 +161,14 @@ export default {
     }
 
     // ---------- Эркер и угол 90° в объёме ----------
-    // Изделие делится на блоки по вертикальным соединителям «эркер» / «угол» верхнего уровня; каждый блок поворачивается
-    // вокруг оси соединителя, дальние края уходят к помещению (эркер выпуклый на улицу), угол внутри = angle.
-    const hinges = computed(() => (g.value.connectors || [])
-      .filter((j) => (j.path ?? '') === '' && j.dir === 'v' && (j.kind === 'bay' || j.kind === 'corner'))
-      .map((j) => ({ j, x: j.x + j.w / 2, a: Math.max(90, Math.min(180, +j.angle || (j.kind === 'corner' ? 90 : 135))) }))
-      .sort((p, q) => p.x - q.x));
-    /** Блок по координате x (мм): 's0', 's1'… слева направо. */
-    const grpOf = (xmm) => 's' + hinges.value.filter((h) => h.x < xmm).length;
-    /** Отрезок [a, b] (мм) по блокам — для подоконника, отлива, доборов во всю ширину. */
-    const spans = (a, b) => {
-      const pts = [a, ...hinges.value.map((h) => h.x).filter((x) => x > a && x < b), b];
-      return pts.slice(0, -1).map((p, i) => ({ a: p, b: pts[i + 1], grp: grpOf((p + pts[i + 1]) / 2) }));
-    };
+    // Изделие делится на блоки по вертикальным соединителям «эркер» / «угол» — между блоками рядом и внутри рядов
+    // «друг над другом» (bayTurn.js); блок поворачивается вокруг осей своего ряда левее него, дальние края уходят
+    // к помещению (эркер выпуклый на улицу), угол внутри = angle.
+    const bay = computed(() => bayLayout(g.value));
+    /** Группа детали по точке (мм): 's' + оси, на которые она повёрнута ('s' — без поворота). */
+    const grpOf = (xmm, ymm) => 's' + bay.value.keyOf(bay.value.chainAt(xmm, ymm));
+    /** Отрезок [a, b] (мм) на высоте y по блокам — для подоконника, отлива, доборов во всю ширину. */
+    const spans = (a, b, y) => bay.value.spans(a, b, y).map((s) => ({ ...s, grp: 's' + bay.value.keyOf(s.chain) }));
 
     const addons3d = computed(() => {
       const K = k.value, D = d.value, out = [];
@@ -190,24 +186,30 @@ export default {
         const v = m.dir === 'v', dep = mm(p.d);
         const x = v ? (m.x1 - p.w / 2) * K : p.from * K, y = v ? p.from * K : (m.y1 - p.w / 2) * K;
         const w = v ? p.w * K : (p.to - p.from) * K, h = v ? (p.to - p.from) * K : p.w * K;
-        const grp = grpOf(v ? m.x1 : (p.from + p.to) / 2);
+        const grp = grpOf(v ? m.x1 : (p.from + p.to) / 2, v ? (p.from + p.to) / 2 : m.y1);
         out.push(...face(x, y, w, h, -D / 2 - dep, dep, filmOut.value, 0.28).map((f2) => ({ ...f2, title: p.name, grp })));
       }
       for (const a of g.value.addons || []) {
         const aw = Math.max(a.w, 4), h = Math.max(a.h, 4) * K;
         // Добор сверху / снизу во всю ширину — по кускам на каждый блок эркера
         const horiz = a.side === 'top' || a.side === 'bottom' || a.w > a.h * 3;
-        for (const sp of horiz ? spans(a.x, a.x + aw) : [{ a: a.x, b: a.x + aw, grp: grpOf(a.x + aw / 2) }]) {
+        for (const sp of horiz ? spans(a.x, a.x + aw, a.y + a.h / 2) : [{ a: a.x, b: a.x + aw, grp: grpOf(a.x + aw / 2, a.y + a.h / 2) }]) {
           out.push(...face(sp.a * K, a.y * K, (sp.b - sp.a) * K, h, -D / 2, D, colIn.value).map((f) => ({ ...f, title: a.name, grp: sp.grp })));
         }
       }
       // Соединители блоков в объёме: вставка между рамами на всю глубину + накладки изнутри/снаружи
-      // (планка — тонкая, H-профиль — полки потолще, труба — выпуклый цилиндр, эркер/угол — гранёный)
+      // (планка — тонкая, H-профиль — полки потолще, труба — выпуклый цилиндр, эркер/угол — гранёный).
+      // Ось эркера / угла — в своей группе (повёрнута на половину угла), одним куском через ряды; горизонтальный
+      // соединитель между рядами с эркером — по кускам между осями (каждый с блоком), остальные — с блоком
+      const B = bay.value, conns = [];
+      for (const h of B.hinges) conns.push({ j: { ...h.line.j, y: h.y0, h: h.y1 - h.y0 }, jgrp: 'j' + B.keyOf(h.chain) + ':' + h.line.i });
       for (const j of g.value.connectors || []) {
-        const v = j.dir === 'v', title = j.name;
-        // Соединитель эркера / угла — в своей группе (повёрнут на половину угла), остальные — с блоком
-        const hi = hinges.value.findIndex((x) => x.j === j), n0 = out.length;
-        const jgrp = hi >= 0 ? 'j' + hi : grpOf(j.x + j.w / 2);
+        if (B.isHinge(j)) continue;
+        if (j.dir === 'h' && B.any) for (const p of B.pieces(j.x, j.x + j.w, j.y + j.h / 2)) conns.push({ j: { ...j, x: p.a, w: p.b - p.a }, jgrp: 's' + B.keyOf(p.chain) });
+        else conns.push({ j, jgrp: grpOf(j.x + j.w / 2, j.y + j.h / 2) });
+      }
+      for (const { j, jgrp } of conns) {
+        const v = j.dir === 'v', title = j.name, n0 = out.length;
         const gap = Math.max(0, v ? j.w : j.h);                  // мм поперёк
         const fi = +(j.face_in ?? 0), fo = +(j.face_out ?? 0);
         // Толщина накладок изнутри/снаружи (px по глубине)
@@ -256,14 +258,14 @@ export default {
       const bottomAdd = Math.max(0, ...(g.value.addons || []).filter((a) => a.side === 'bottom').map((a) => a.y + a.h - g.value.height));
       if (g.value.sill) {
         const ovm = g.value.sill_overhang ?? 50, th = Math.max(3, 20 * K), dep = (g.value.sill_depth || 250) * K;
-        for (const sp of spans(-ovm, g.value.width + ovm)) {
+        for (const sp of spans(-ovm, g.value.width + ovm, g.value.height)) {
           out.push(...face(sp.a * K, H + bottomAdd * K, (sp.b - sp.a) * K, th, -D * 0.1, D * 0.6 + dep, g.value.acc?.sill || '#f7f7f5', 0.12)
             .map((f) => ({ ...f, title: 'Подоконник', grp: sp.grp })));
         }
       }
       if (g.value.drip) {
         const dep = (g.value.drip_depth || 150) * K, th = Math.max(2, 6 * K);
-        for (const sp of spans(-40, g.value.width + 40)) {
+        for (const sp of spans(-40, g.value.width + 40, g.value.height)) {
           out.push(...face(sp.a * K, H + bottomAdd * K, (sp.b - sp.a) * K, th, -D / 2 - dep, dep + D * 0.3, g.value.acc?.drip || '#eef0f2', 0.2)
             .map((f) => ({ ...f, title: 'Отлив', grp: sp.grp })));
         }
@@ -272,57 +274,57 @@ export default {
     });
     const bodyStyle = computed(() => ({ transform: `rotateX(${props.ax}deg) rotateY(${props.ay}deg)` }));
     const faceStyle = (deg) => ({ transform: `rotateY(${deg}deg) translateZ(${d.value / 2}px)` });
-    const sideStyle = (deg) => ({
-      // на 1 px шире глубины и чуть внутри — заходит под лицевые грани, на углах нет светлой щели при повороте
-      width: d.value + 2 + 'px', height: size.value.h + 'px', left: (size.value.w - d.value) / 2 - 1 + 'px', top: 0,
-      background: band(deg > 0 ? 90 : 270), transform: `rotateY(${deg}deg) translateZ(${size.value.w / 2 - 0.6}px)`,
-    });
-    const capStyle = (deg) => ({
-      width: size.value.w + 'px', height: d.value + 2 + 'px', top: (size.value.h - d.value) / 2 - 1 + 'px', left: 0,
-      background: band(deg > 0 ? 180 : 0), transform: `rotateX(${deg}deg) translateZ(${size.value.h / 2 - 0.6}px)`,
-    });
-    /** Торец блока у соединителя эркера (x — px): сечение профиля на всю глубину. */
-    const edgeSide = (x, deg) => ({ left: x - (d.value + 2) / 2 + 'px', top: 0, width: d.value + 2 + 'px', height: size.value.h + 'px',
+    // Торцы рам: сечение профиля на всю глубину; на 1 px шире глубины и на 0,6 px внутри — заходят под лицевые грани,
+    // на углах нет светлой щели при повороте
+    /** Боковой торец (x — px): −90 — смотрит влево, 90 — вправо. */
+    const vside = (x, deg, top, h) => ({ left: x - (d.value + 2) / 2 + (deg < 0 ? 0.6 : -0.6) + 'px', top: top + 'px', width: d.value + 2 + 'px', height: h + 'px',
       background: band(deg > 0 ? 90 : 270), transform: `rotateY(${deg}deg)` });
+    /** Верхний / нижний торец (y — px): 90 — смотрит вверх, −90 — вниз. */
+    const hcap = (y, deg, left, w) => ({ left: left + 'px', top: y - (d.value + 2) / 2 + (deg > 0 ? 0.6 : -0.6) + 'px', width: w + 'px', height: d.value + 2 + 'px',
+      background: band(deg > 0 ? 180 : 0), transform: `rotateX(${deg}deg)` });
+    /** Рамы блоков (у старых снимков — одна на весь габарит). */
+    const frameRects = computed(() => (g.value.frames?.length ? g.value.frames : [{ x: 0, y: 0, w: g.value.width, h: g.value.height }]));
 
     /**
-     * Что рисуем: блоки (обрезка лица рамы, торцы, створки, сетки, доборы — каждый со своим поворотом) и соединители
-     * эркера / угла между ними. Поворот блока = цепочка поворотов вокруг осей соединителей слева от него;
-     * всё изделие развёрнуто так, чтобы крайние блоки смотрели симметрично. Обычное окно — один блок без поворота.
+     * Что рисуем: блоки (обрезка лица рамы, торцы, створки, сетки, доборы — каждый со своим поворотом) и оси
+     * эркера / угла между ними. Поворот блока = цепочка поворотов вокруг осей его ряда слева от него; всё изделие
+     * развёрнуто так, чтобы крайние блоки смотрели симметрично. Обычное окно — один блок без поворота.
+     * Блок с теми же поворотами в разных рядах — одна группа, лицо рамы — по кускам (ряд × блок).
      */
     const view3d = computed(() => {
-      const K = k.value, W = g.value.width, hs = hinges.value;
-      const turns = hs.map((h) => -(180 - h.a));
-      const abs = [0];
-      turns.forEach((t, i) => abs.push(abs[i] + t));
-      const center = -(Math.min(...abs) + Math.max(...abs)) / 2;
+      const K = k.value, W = g.value.width, B = bay.value;
       const R = (xmm, t) => (t ? `translateX(${xmm * K}px) rotateY(${t}deg) translateX(${-xmm * K}px)` : '');
-      const chain = (n) => [R(W / 2, center), ...hs.slice(0, n).map((h, i) => R(h.x, turns[i]))].filter(Boolean);
-      const pick = (list, id) => list.filter((f) => (f.grp || 's0') === id);
-      const out = [];
-      for (let n = 0; n <= hs.length; n++) {
-        const id = 's' + n;
-        const x0 = n === 0 ? 0 : hs[n - 1].j.x + hs[n - 1].j.w, x1 = n === hs.length ? W : hs[n].j.x;
-        const L = x0 * K, Wd = Math.max(1, (x1 - x0) * K), span = { left: L + 'px', width: Wd + 'px', right: 'auto' };
-        out.push({
-          id, style: { transform: chain(n).join(' ') || 'none' },
-          crop: { x: x0, y: 0, w: Math.max(1, x1 - x0), h: g.value.height },
-          faceIn: { ...faceStyle(0), ...span }, faceOut: { ...faceStyle(180), ...span },
-          sides: [
-            { cls: 'turn3d__side--v', style: n === 0 ? sideStyle(-90) : edgeSide(L, -90) },
-            { cls: 'turn3d__side--v', style: n === hs.length ? sideStyle(90) : edgeSide(L + Wd, 90) },
-            { cls: 'turn3d__side--h', style: { ...capStyle(90), left: L + 'px', width: Wd + 'px' } },
-            { cls: 'turn3d__side--h', style: { ...capStyle(-90), left: L + 'px', width: Wd + 'px' } },
-          ],
-          reveals: pick(reveals.value, id).map((r) => r.style), addons: pick(addons3d.value, id), nets: pick(nets.value, id), sashes: pick(sashes.value, id),
-        });
-        if (n < hs.length) {
-          const jid = 'j' + n;
-          out.push({ id: jid, style: { transform: [...chain(n), R(hs[n].x, turns[n] / 2)].join(' ') || 'none' }, crop: null,
-            sides: [], reveals: [], addons: pick(addons3d.value, jid), nets: [], sashes: [] });
+      const tf = (chain, extra = []) => [R(W / 2, B.center), ...chain.map((i) => R(B.lines[i].x, B.lines[i].t)), ...extra].filter(Boolean).join(' ') || 'none';
+      const pick = (list, id) => list.filter((f) => (f.grp || 's') === id);
+      const groups = new Map();
+      const group = (id, transform) => {
+        if (!groups.has(id)) {
+          groups.set(id, { id, style: { transform }, crops: [], reveals: pick(reveals.value, id).map((r) => r.style),
+            addons: pick(addons3d.value, id), nets: pick(nets.value, id), sashes: pick(sashes.value, id) });
+        }
+        return groups.get(id);
+      };
+      for (const b of B.bands) {
+        for (const s of B.segments(b)) {
+          const gr = group('s' + B.keyOf(s.chain), tf(s.chain));
+          const cr = { x: s.x0, y: b.y0, w: Math.max(1, s.x1 - s.x0), h: Math.max(1, b.y1 - b.y0) };
+          const box = { left: cr.x * K + 'px', top: cr.y * K + 'px', width: cr.w * K + 'px', height: cr.h * K + 'px', right: 'auto', bottom: 'auto' };
+          // Торцы — по краям рам в этом куске
+          const sides = [];
+          for (const f of frameRects.value) {
+            const x0 = Math.max(f.x, cr.x), x1 = Math.min(f.x + f.w, cr.x + cr.w), y0 = Math.max(f.y, cr.y), y1 = Math.min(f.y + f.h, cr.y + cr.h);
+            if (x1 - x0 < 0.5 || y1 - y0 < 0.5) continue;
+            if (Math.abs(x0 - f.x) < 0.5) sides.push({ cls: 'turn3d__side--v', style: vside(x0 * K, -90, y0 * K, (y1 - y0) * K) });
+            if (Math.abs(x1 - f.x - f.w) < 0.5) sides.push({ cls: 'turn3d__side--v', style: vside(x1 * K, 90, y0 * K, (y1 - y0) * K) });
+            if (Math.abs(y0 - f.y) < 0.5) sides.push({ cls: 'turn3d__side--h', style: hcap(y0 * K, 90, x0 * K, (x1 - x0) * K) });
+            if (Math.abs(y1 - f.y - f.h) < 0.5) sides.push({ cls: 'turn3d__side--h', style: hcap(y1 * K, -90, x0 * K, (x1 - x0) * K) });
+          }
+          gr.crops.push({ crop: cr, faceIn: { ...faceStyle(0), ...box }, faceOut: { ...faceStyle(180), ...box }, sides });
         }
       }
-      return out;
+      // Оси эркера / угла: повёрнуты на половину своего угла
+      for (const h of B.hinges) group('j' + B.keyOf(h.chain) + ':' + h.line.i, tf(h.chain, [R(h.line.x, h.line.t / 2)]));
+      return [...groups.values()];
     });
 
     /**
@@ -335,7 +337,7 @@ export default {
       for (const c of g.value.cells || []) {
         const m = c.mesh_geo;
         if (!m || !c.sash || !c.light) continue;
-        const n0 = out.length, grp = grpOf(c.light.x + c.light.w / 2);
+        const n0 = out.length, grp = grpOf(c.light.x + c.light.w / 2, c.light.y + c.light.h / 2);
         const add = +m.add || 0, fw = Math.max(4, (+m.frame_w || 25) * K), th = Math.max(5, mm(14));
         const R = { x: (c.light.x - add) * K, y: (c.light.y - add) * K, w: (c.light.w + 2 * add) * K, h: (c.light.h + 2 * add) * K };
         const inner = m.place === 'in';
@@ -418,7 +420,7 @@ export default {
       for (const c of g.value.cells || []) {
         if (!c.sash) continue;
         const L = { x: c.light.x * K, y: c.light.y * K, w: c.light.w * K, h: c.light.h * K };
-        const n0 = out.length, grp = grpOf(c.light.x + c.light.w / 2);
+        const n0 = out.length, grp = grpOf(c.light.x + c.light.w / 2, c.light.y + c.light.h / 2);
         out.push({ left: L.x - 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.82)' });
         out.push({ left: L.x + L.w + 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.7)' });
         out.push({ left: L.x + 'px', top: L.y - 0.6 - D / 2 + 'px', width: L.w + 'px', height: D + 'px', background: bg.replace('90deg', '0deg'), transform: 'rotateX(90deg)', filter: 'brightness(.65)' });
@@ -487,7 +489,7 @@ export default {
         const slideX = slide && mode ? (hingeLeft ? -1 : 1) * S.w * 0.6 : 0;
         const z0 = D / 2 + P - (slide && c.rail === 0 ? T * 0.55 : 0); // лицо створки изнутри
         const item = {
-          path: c.path, open: !!mode, grp: grpOf(s.x + s.w / 2),
+          path: c.path, open: !!mode, grp: grpOf(s.x + s.w / 2, s.y + s.h / 2),
           crop: { x: s.x, y: s.y, w: s.w, h: s.h },
           style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: '50% 100% 0', transform: `translateX(${slideX}px) translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
           turn: { transformOrigin: hingeLeft ? '0 50% 0' : '100% 50% 0', transform: `rotateY(${turnDeg}deg)` },

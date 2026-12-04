@@ -1,5 +1,6 @@
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import { woodTexture } from '../woodTexture.js';
+import { bayLayout } from '../bayTurn.js';
 
 /**
  * «Живой вид» — фотореалистичный 3D (WebGL, three.js): объёмные профили со скруглёнными кромками и усами 45°,
@@ -323,95 +324,106 @@ export default {
         }
       }
 
-      // Соединители блоков: эркер / угол верхнего уровня — ось поворота, остальные — вставка между рамами.
-      // Труба эркера и соединительный угол — по размерам каталога (обновление 054): axis = [a, q, p] — от оси до торца
-      // рамы, до уличной и до комнатной плоскости; width — диаметр трубы / сторона угла. Без размеров — как раньше.
-      const hs = (g.connectors || [])
-        .filter((j) => (j.path ?? '') === '' && j.dir === 'v' && (j.kind === 'bay' || j.kind === 'corner'))
-        .map((j) => {
-          const ax = Array.isArray(j.axis) && +j.axis[0] > 0 ? j.axis.map(Number) : null;
-          const ea = ax ? ax[0] : j.w / 2;                   // ось → торец рамы
-          return {
-            j, ax, x: j.x + j.w / 2,
-            l: j.x + ea, r: j.x + j.w - ea,                    // ось в координатах левого / правого блока (по развёртке)
-            z: ax ? -D / 2 + ax[1] : 0,                        // ось по глубине: q от уличной плоскости
-            a: Math.max(90, Math.min(180, +j.angle || (j.kind === 'corner' ? 90 : 135))),
-          };
-        })
-        .sort((p, q) => p.x - q.x);
-      for (const j of g.connectors || []) {
-        if (hs.some((h) => h.j === j) || j.w <= 0 || j.h <= 0) continue;
+      // Соединители блоков: эркер / угол — ось поворота (между блоками рядом и внутри рядов «друг над другом»,
+      // см. bayTurn.js), остальные — вставка между рамами. Труба эркера и соединительный угол — по размерам каталога
+      // (обновление 054): axis = [a, q, p] — от оси до торца рамы, до уличной и до комнатной плоскости;
+      // width — диаметр трубы / сторона угла. Без размеров — как раньше.
+      const B = bayLayout(g);
+      const LX = B.lines.map((l) => {
+        const j = l.j, ax = Array.isArray(j.axis) && +j.axis[0] > 0 ? j.axis.map(Number) : null;
+        const ea = ax ? ax[0] : j.w / 2;                     // ось → торец рамы
+        return {
+          ax, l: j.x + ea, r: j.x + j.w - ea,                // ось в координатах левого / правого блока (по развёртке)
+          z: ax ? -D / 2 + ax[1] : 0,                        // ось по глубине: q от уличной плоскости
+          t: (l.t * Math.PI) / 180,                          // поворот блока справа: эркер выпуклый на улицу
+        };
+      });
+      const insert = (j) => {
         const k = j.dir === 'v' ? 'v' : 'h', r = rect(X(j.x), Y(j.y), X(j.x + j.w), Y(j.y + j.h));
         slab(r, 0, D / 2 - 2, inMats[k]);
         slab(r, -D / 2 + 2, 0, outMats[k]);
+      };
+      for (const j of g.connectors || []) {
+        if (B.isHinge(j) || j.w <= 0 || j.h <= 0) continue;
+        // H-профиль между рядами с эркером — по кускам между осями (труба идёт сквозь него), каждый кусок — с блоком
+        if (j.dir === 'h' && B.any) for (const p of B.pieces(j.x, j.x + j.w, j.y + j.h / 2)) insert({ ...j, x: p.a, w: p.b - p.a });
+        else insert(j);
       }
       // Повороты: угол внутри помещения = angle, эркер выпуклый на улицу (дальние края — к комнате), всё изделие симметрично
-      const turns = hs.map((h) => (-(180 - h.a) * Math.PI) / 180);
-      let blocks = null;
-      if (hs.length) {
-        const abs = [0];
-        turns.forEach((t, i) => abs.push(abs[i] + t));
-        const center = -(Math.min(...abs) + Math.max(...abs)) / 2;
+      let blockOf = null;       // группа блока по осям, на которые он повёрнут
+      if (B.any) {
         /** Поворот вокруг вертикальной оси, проходящей через (px, pz). */
         const Ry = (px, pz, t) => new T.Matrix4().makeTranslation(px, 0, pz)
           .multiply(new T.Matrix4().makeRotationY(t)).multiply(new T.Matrix4().makeTranslation(-px, 0, -pz));
-        // Блок n: повороты на осях всех соединителей левее. Правый блок сначала сдвинут так, чтобы его торец встал
+        // Блок: повороты на осях своего ряда левее него. Правый блок сначала сдвинут так, чтобы его торец встал
         // в «a» от оси (на развёртке между рамами зазор по контуру, а в объёме рамы стоят в «a» от оси трубы)
-        const chain = (n) => hs.slice(0, n).reduce((m, h, i) => m.multiply(Ry(X(h.l), h.z, turns[i]))
-          .multiply(new T.Matrix4().makeTranslation(h.l - h.r, 0, 0)), Ry(0, 0, center));
+        const chain = (list) => list.reduce((m, i) => m.multiply(Ry(X(LX[i].l), LX[i].z, LX[i].t))
+          .multiply(new T.Matrix4().makeTranslation(LX[i].l - LX[i].r, 0, 0)), Ry(0, 0, (B.center * Math.PI) / 180));
         const group = (m) => { const o = new T.Group(); o.matrixAutoUpdate = false; o.matrix.copy(m); root.add(o); return o; };
+        const groups = new Map();
+        blockOf = (list) => {
+          const key = B.keyOf(list);
+          if (!groups.has(key)) groups.set(key, group(chain(list)));
+          return groups.get(key);
+        };
         // Каждая деталь — в блок по центру её габарита
         const parts = root.children.slice(), bb = new T.Box3(), c = new T.Vector3();
-        blocks = hs.concat([null]).map((_, n) => group(chain(n)));
         for (const o of parts) {
           bb.setFromObject(o).getCenter(c);
-          blocks[hs.filter((h) => X(h.x) < c.x).length].add(o);
+          blockOf(B.chainAt(c.x + W / 2, H / 2 - c.y)).add(o);
         }
-        hs.forEach((h, n) => {
-          const j = h.j, yc = Y(j.y + j.h / 2), len = j.h;
-          const add = (o, m) => { m.castShadow = m.receiveShadow = true; o.add(m); return m; };
-          if (!h.ax) {
+        const add = (o, m) => { m.castShadow = m.receiveShadow = true; o.add(m); return m; };
+        // Оси — одним куском на высоту ряда (у одинаковых рядов — через все ряды)
+        for (const h of B.hinges) {
+          const L = LX[h.line.i], j = h.line.j, yc = Y((h.y0 + h.y1) / 2), len = h.y1 - h.y0, t = L.t;
+          if (!L.ax) {
             // Соединитель без размеров по каталогу: полуцилиндры по оси закрывают стык повёрнутых рам
-            const o = group(chain(n).multiply(Ry(X(h.l), 0, turns[n] / 2)));
+            const o = group(chain(h.chain).multiply(Ry(X(L.l), 0, t / 2)));
             const r = Math.hypot(Math.max(j.w, 20) / 2, D / 2) + 1;
             for (const [mat, th0] of [[inMats.v, -Math.PI / 2], [outMats.v, Math.PI / 2]])
-              add(o, new T.Mesh(keep(new T.CylinderGeometry(r, r, len, 40, 1, false, th0, Math.PI)), mat)).position.set(X(h.l), yc, 0);
-            return;
+              add(o, new T.Mesh(keep(new T.CylinderGeometry(r, r, len, 40, 1, false, th0, Math.PI)), mat)).position.set(X(L.l), yc, 0);
+            continue;
           }
-          const [a, q, p] = h.ax, w = +j.width || +j.size || q + p;
+          const [, q, p] = L.ax, w = +j.width || +j.size || q + p;
           if (j.kind === 'corner') {
             // Соединительный угол 90°: стойка w×w на оси; рамы прилегают торцами к двум соседним граням (в «a» от оси)
-            add(blocks[n], new T.Mesh(keep(new RBG(w, len, w, 2, 2.5)), outMats.v)).position.set(X(h.l), yc, h.z);
-            return;
+            add(blockOf(h.chain), new T.Mesh(keep(new RBG(w, len, w, 2, 2.5)), outMats.v)).position.set(X(L.l), yc, L.z);
+            continue;
           }
           // Труба эркера: круглая, Ø w, на оси (в группе, повёрнутой на половину угла). Цвет снаружи — по дуге с улицы
           // от одной рамы до другой, изнутри — по дуге в комнату. Направление на раму в этой группе: правая — t/2,
           // левая — π − t/2 (угол φ: x = cos φ, z = −sin φ; у CylinderGeometry θ = φ + π/2)
-          const t = turns[n], o = group(chain(n).multiply(Ry(X(h.l), h.z, t / 2)));
+          const o = group(chain(h.chain).multiply(Ry(X(L.l), L.z, t / 2)));
           const rt = w / 2;
           for (const [mat, th0, thL] of [[outMats.v, t / 2 + Math.PI / 2, Math.PI - t], [inMats.v, 1.5 * Math.PI - t / 2, Math.PI + t]])
-            add(o, new T.Mesh(keep(new T.CylinderGeometry(rt, rt, len, 64, 1, false, th0, thL)), mat)).position.set(X(h.l), yc, h.z);
+            add(o, new T.Mesh(keep(new T.CylinderGeometry(rt, rt, len, 64, 1, false, th0, thL)), mat)).position.set(X(L.l), yc, L.z);
           // Пазы трубы под переходники — тонкие тёмные риски вдоль трубы, по две у каждой рамы
           const grooveMat = keep(new T.MeshStandardMaterial({ color: '#3b4046', roughness: 0.8 }));
           for (const base of [t / 2, Math.PI - t / 2]) for (const d of [-0.45, 0.45]) {
             const ang = base + d;
             const gm = new T.Mesh(keep(new T.BoxGeometry(1.6, len, 1.6)), grooveMat);
-            gm.position.set(X(h.l) + Math.cos(ang) * (rt - 0.3), yc, h.z - Math.sin(ang) * (rt - 0.3));
+            gm.position.set(X(L.l) + Math.cos(ang) * (rt - 0.3), yc, L.z - Math.sin(ang) * (rt - 0.3));
             o.add(gm);
           }
-          // Переходники (PR 5.022 / 5.015.70): от торца рамы до трубы по всей высоте, глубина — в пределах трубы
-          if (j.adapter) {
-            const t = a - rt + 3, half = Math.min(D / 2 - 3, rt - 5);
-            const z0 = Math.max(-D / 2 + 2, h.z - half), z1 = Math.min(D / 2 - 2, h.z + half);
-            for (const [o2, x0] of [[blocks[n], X(j.x)], [blocks[n + 1], X(j.x + j.w) - t]]) {
-              const r = rect(x0, Y(j.y), x0 + t, Y(j.y + j.h));
-              into = o2;
-              slab(r, z0, Math.max(z0 + 1, Math.min(z1, 0)), outMats.v, 1);
-              slab(r, Math.max(z0, 0), z1, inMats.v, 1);
-              into = root;
-            }
+        }
+        // Переходники (PR 5.022 / 5.015.70): у каждого соединителя-оси (по рядам) от торца рамы до трубы по его высоте,
+        // глубина — в пределах трубы
+        for (const j of g.connectors || []) {
+          if (!j.adapter || !B.isHinge(j)) continue;
+          const l = B.lines.find((x) => x.js.includes(j)), L = LX[l.i];
+          if (!L.ax || j.kind === 'corner') continue;
+          const rt = (+j.width || +j.size || L.ax[1] + L.ax[2]) / 2;
+          const t = L.ax[0] - rt + 3, half = Math.min(D / 2 - 3, rt - 5);
+          const z0 = Math.max(-D / 2 + 2, L.z - half), z1 = Math.min(D / 2 - 2, L.z + half);
+          const left = B.chainAt(j.x - 1, j.y + j.h / 2);
+          for (const [o2, x0] of [[blockOf(left), X(j.x)], [blockOf([...left, l.i]), X(j.x + j.w) - t]]) {
+            const r = rect(x0, Y(j.y), x0 + t, Y(j.y + j.h));
+            into = o2;
+            slab(r, z0, Math.max(z0 + 1, Math.min(z1, 0)), outMats.v, 1);
+            slab(r, Math.max(z0, 0), z1, inMats.v, 1);
+            into = root;
           }
-        });
+        }
         root.updateMatrixWorld(true);
         const box = new T.Box3().setFromObject(root), mid = box.getCenter(new T.Vector3());
         focus = { x: mid.x, z: mid.z, w: box.max.x - box.min.x, near: (box.max.z - box.min.z) / 2, side: 0.05 };
@@ -424,7 +436,7 @@ export default {
       const cutMat = keep(new T.MeshStandardMaterial({ color: '#c4ae94', roughness: 1 }));          // срез стены (кладка)
       const WALL = 400, M = 400;
       // Откос изнутри: у плоского окна 22 см (окно — в трети стены от улицы); у эркера / угла — мелкий, иначе ниша в углу закрывает створки
-      const rv = hs.length ? 60 : WALL - D - 120;
+      const rv = B.any ? 60 : WALL - D - 120;
       const wz1 = D / 2 + rv, wz0 = wz1 - WALL;
       /** Кусок стены; cut — грани по краю куска (срез): px, nx, py, ny. */
       const wall = (x0, y0, x1, y1, cut = {}) => {
@@ -437,7 +449,7 @@ export default {
       const ox = W / 2 + 10, oy = H / 2 + 10;
       const sillMat = keep(new T.MeshPhysicalMaterial({ color: g.acc?.sill || '#f7f7f5', roughness: 0.3, clearcoat: 0.5 }));
       // Снаружи у оси блоки расходятся клином — кусок стены продлеваем за ось на ус (изнутри куски перекрываются)
-      const miter = (i) => (i < 0 || i >= hs.length ? 0 : (hs[i].z - wz0) * Math.tan(Math.abs(turns[i]) / 2) + 0.5);
+      const miter = (i) => (LX[i].z - wz0) * Math.tan(Math.abs(LX[i].t) / 2) + 0.5;
       // За окном — небо (видно из комнаты сквозь стекло), с улицы сквозь стекло — комната: плоскости чуть за проёмом
       // (15 см от стены), видимые только с одной стороны, — при повороте модели вокруг они не торчат из-за стены
       const sky = document.createElement('canvas');
@@ -449,28 +461,38 @@ export default {
       const skyMat = keep(new T.MeshBasicMaterial({ map: skyTex }));
       const roomMat = keep(new T.MeshStandardMaterial({ color: '#e8e2d9', roughness: 1 }));
       const BEHIND = 150;
-      for (let n = 0; n <= hs.length; n++) {
-        into = blocks ? blocks[n] : root;
-        const first = n === 0, last = n === hs.length, dy = (n % 2) * 0.6; // сдвиг на доли мм — без мерцания на стыке кусков
-        const xa = first ? -ox - M : X(hs[n - 1].r) - miter(n - 1), xb = last ? ox + M : X(hs[n].l) + miter(n);
-        wall(xa, oy + dy, xb, oy + M, { py: 1, nx: first, px: last });
-        wall(xa, -oy - M, xb, -oy - dy, { ny: 1, nx: first, px: last });
-        if (first) wall(-ox - M, -oy, -ox, oy, { nx: 1 });
-        if (last) wall(ox, -oy, ox + M, oy, { px: 1 });
-        // Подоконник (изнутри)
-        const sx0 = first ? -W / 2 - 80 : X(hs[n - 1].r), sx1 = last ? W / 2 + 80 : X(hs[n].l);
-        const sill = new T.Mesh(keep(new RBG(sx1 - sx0, 22, rv + 40, 3, 4)), sillMat);
-        sill.position.set((sx0 + sx1) / 2, -H / 2 - 11 - dy, D / 2 - 10 + (rv + 40) / 2);
-        sill.castShadow = sill.receiveShadow = true;
-        into.add(sill);
-        // Небо за проёмом (лицом в комнату) и комната (лицом на улицу)
-        const px0 = first ? -ox - BEHIND : X(hs[n - 1].r), px1 = last ? ox + BEHIND : X(hs[n].l);
-        for (const [mat, z, rot] of [[skyMat, wz0 - BEHIND, 0], [roomMat, wz1 + BEHIND, Math.PI]]) {
-          const pl = new T.Mesh(keep(new T.PlaneGeometry(px1 - px0, 2 * (oy + BEHIND))), mat);
-          pl.position.set((px0 + px1) / 2, 0, z);
-          pl.rotation.y = rot;
-          into.add(pl);
-        }
+      // По полосам (рядам) и блокам: верх стены — над верхним рядом, низ и подоконник — под нижним, бока — у крайних блоков ряда
+      const topBand = B.bands[0], botBand = B.bands[B.bands.length - 1];
+      for (const b of B.bands) {
+        const segs = B.segments(b), isTop = b === topBand, isBot = b === botBand;
+        const yt = isTop ? oy : Y(b.y0), yb = isBot ? -oy : Y(b.y1);
+        segs.forEach((s, n) => {
+          into = blockOf ? blockOf(s.chain) : root;
+          const first = n === 0, last = n === segs.length - 1, dy = (n % 2) * 0.6; // сдвиг на доли мм — без мерцания на стыке кусков
+          const li = first ? -1 : b.act[n - 1], ri = last ? -1 : b.act[n];
+          const xa = first ? -ox - M : X(LX[li].r) - miter(li), xb = last ? ox + M : X(LX[ri].l) + miter(ri);
+          if (isTop) wall(xa, oy + dy, xb, oy + M, { py: 1, nx: first, px: last });
+          if (isBot) wall(xa, -oy - M, xb, -oy - dy, { ny: 1, nx: first, px: last });
+          if (first) wall(-ox - M, yb, -ox, yt, { nx: 1 });
+          if (last) wall(ox, yb, ox + M, yt, { px: 1 });
+          // Подоконник (изнутри)
+          if (isBot) {
+            const sx0 = first ? -W / 2 - 80 : X(LX[li].r), sx1 = last ? W / 2 + 80 : X(LX[ri].l);
+            const sill = new T.Mesh(keep(new RBG(sx1 - sx0, 22, rv + 40, 3, 4)), sillMat);
+            sill.position.set((sx0 + sx1) / 2, -H / 2 - 11 - dy, D / 2 - 10 + (rv + 40) / 2);
+            sill.castShadow = sill.receiveShadow = true;
+            into.add(sill);
+          }
+          // Небо за проёмом (лицом в комнату) и комната (лицом на улицу)
+          const px0 = first ? -ox - BEHIND : X(LX[li].r), px1 = last ? ox + BEHIND : X(LX[ri].l);
+          const py1 = isTop ? oy + BEHIND : yt, py0 = isBot ? -oy - BEHIND : yb;
+          for (const [mat, z, rot] of [[skyMat, wz0 - BEHIND, 0], [roomMat, wz1 + BEHIND, Math.PI]]) {
+            const pl = new T.Mesh(keep(new T.PlaneGeometry(px1 - px0, py1 - py0)), mat);
+            pl.position.set((px0 + px1) / 2, (py0 + py1) / 2, z);
+            pl.rotation.y = rot;
+            into.add(pl);
+          }
+        });
       }
       into = root;
 

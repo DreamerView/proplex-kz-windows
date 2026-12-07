@@ -1012,6 +1012,8 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
 .ctx__item { text-align: left; font: inherit; font-size: 12.5px; padding: 5px 8px; border: 0; border-radius: 5px; background: none; color: var(--c-text); cursor: pointer; }
 .ctx__item:hover { background: var(--c-primary-soft); color: var(--c-primary); }
 .ctx__item small { color: var(--c-muted); }
+.ctx__item--danger { color: var(--c-danger); font-weight: 600; }
+.ctx__item--danger:hover { background: color-mix(in srgb, var(--c-danger) 12%, transparent); color: var(--c-danger); }
 .ctx__sep { height: 1px; background: var(--c-border); margin: 2px 0; }
 
 /* Соединители блоков по видам */

@@ -342,7 +342,12 @@ export default {
           <div class="ctx" ref="ctxBox" :style="{ left: ctx.left + 'px', top: ctx.top + 'px' }" role="menu">
             <div class="ctx__head"><b>Здесь</b><small>{{ ctx.x }} мм слева · {{ ctx.y }} мм сверху</small>
               <button type="button" class="ctx__x" title="Закрыть (Esc)" @click="ctx = null">✕</button></div>
-            <template v-if="ctx.cell != null">
+            <template v-if="ctx.mull">
+              <div class="ctx__label">{{ ctx.mull.inner ? 'Импост в створке' : 'Импост' }} {{ ctx.mull.dir === 'v' ? 'вертикальный' : 'горизонтальный' }} · L = {{ ctx.mull.len }} мм</div>
+              <button type="button" class="ctx__item ctx__item--danger" @click="ctxRemoveMullion"
+                      :title="ctx.mull.inner ? 'Заполнение створки снова станет целым (или сольются две соседние части)' : 'Соседние части сольются в одну'">✕ Удалить импост</button>
+            </template>
+            <template v-if="ctx.cell != null && !ctx.mull">
               <div class="ctx__label">Импост в этой точке</div>
               <div class="ctx__pair">
                 <button type="button" class="ctx__tile" @click="ctxMullion('v')" :title="'Вертикальный импост: ячейка делится на ' + ctx.lx + ' и ' + (ctx.cw - ctx.lx) + ' мм'">
@@ -768,7 +773,8 @@ export default {
             <label>{{ selInner.m.dir === 'v' ? 'Слева' : 'Сверху' }}, мм <input type="number" step="5" :value="selInner.s1" @change="setInnerPart($event.target.value)"></label>
             <label>{{ selInner.m.dir === 'v' ? 'Справа' : 'Снизу' }}, мм <input type="number" :value="selInner.s2" disabled></label>
           </div>
-          <div class="tool-row"><button class="tool" @click="centerInner" title="Разделить поровну">⇔ Поровну</button></div>
+          <div class="tool-row"><button class="tool" @click="centerInner" title="Разделить поровну">⇔ Поровну</button>
+            <button class="tool tool--danger" @click="removeInner" title="Убрать этот импост в створке">✕ Убрать</button></div>
           <div v-if="selInner.m.dir === 'h' && alignTargets.length" class="align-box">
             <span class="cm__label">Выровнять по уровню</span>
             <select @change="alignTo(+$event.target.value); $event.target.value = ''">
@@ -2294,6 +2300,26 @@ export default {
       const si = selInner.value;
       if (si) onMoveInner({ path: si.cell.path, i: si.k, delta: Math.round((si.s1 + si.s2) / 2) - si.s1 });
     }
+    /** Убрать импост в створке: две части — заполнение снова целое, больше — соседние части сливаются. */
+    function removeInner() {
+      const si = selInner.value;
+      const node = si ? getNode(c.value.root, si.cell.path) : null;
+      if (!node?.inner) return;
+      const inn = node.inner, k = si.k;
+      if (inn.children.length <= 2) {
+        delete node.inner;
+        selected.value = si.cell.path;
+        return;
+      }
+      if (inn.sizes?.length === inn.children.length) {
+        const s = [...inn.sizes];
+        s[k] += s[k + 1];
+        s.splice(k + 1, 1);
+        inn.sizes = s;
+      } else delete inn.sizes;
+      inn.children.splice(k + 1, 1);
+      selected.value = si.cell.path;
+    }
     /** Выбранный горизонтальный импост (рамы или створки): ось, пролёт, края стекла над и под ним. */
     const alignSubject = computed(() => {
       const g = result.value?.geometry;
@@ -2849,6 +2875,34 @@ export default {
     // ---------- Контекстное меню: разделить раму через соединитель ----------
     const ctx = ref(null);
     const ctxBox = ref(null);
+    /**
+     * Импост под точкой щелчка (мм изделия): импосты рамы (m:путь:номер) и в створках (im:путь:номер).
+     * Попадание — в пределах ширины профиля (не меньше ±25 мм, чтобы узкий импост легко «поймать»), ближайший.
+     */
+    function mullionAt(x, y) {
+      const g = result.value?.geometry;
+      if (!g) return null;
+      let best = null;
+      const test = (m, key, inner) => {
+        const v = m.dir === 'v';
+        const d = Math.abs(v ? x - m.x1 : y - m.y1);
+        const a = v ? y : x, lo = Math.min(v ? m.y1 : m.x1, v ? m.y2 : m.x2), hi = Math.max(v ? m.y1 : m.x1, v ? m.y2 : m.x2);
+        if (a < lo - 5 || a > hi + 5 || d > Math.max(25, (+m.t || 0) / 2 + 5)) return;
+        if (!best || d < best.d) best = { d, key, inner, dir: m.dir, len: Math.round(+m.len || hi - lo) };
+      };
+      for (const m of g.mullions || []) if (m.path !== undefined && !m.inner) test(m, `m:${m.path}:${m.i}`, false);
+      for (const cl of g.cells || []) (cl.inner_mullions || []).forEach((m, k) => test(m, `im:${cl.path}:${k}`, true));
+      return best && { key: best.key, inner: best.inner, dir: best.dir, len: best.len };
+    }
+    /** «Удалить импост» из меню правой кнопки — так же, как кнопка «✕ Убрать» у выбранного импоста. */
+    function ctxRemoveMullion() {
+      const key = ctx.value?.mull?.key;
+      ctx.value = null;
+      if (!key) return;
+      error.value = '';
+      selected.value = key;
+      if (key.startsWith('im:')) removeInner(); else removeMullion();
+    }
     function openCtx(e) {
       const cell = result.value?.geometry.cells.find((x) => e.x >= x.x && e.x <= x.x + x.w && e.y >= x.y && e.y <= x.y + x.h);
       // Направление по умолчанию — где щелчок ближе к середине: у боковой кромки — «друг над другом» (иначе блок у края
@@ -2859,7 +2913,10 @@ export default {
       const r = cell ? spanOf(cell.path) : null;
       const snap = (v) => Math.round(v / 10) * 10;
       const geo = r ? { lx: snap(e.x - r.x), ly: snap(e.y - r.y), cw: Math.round(r.w), ch: Math.round(r.h) } : {};
-      ctx.value = { ...e, ...geo, cell: r ? cell.path : null, adapter: false, dir, left: e.clientX, top: e.clientY };
+      // Щелчок по импосту (рамы или в створке) — в меню «Удалить импост», сам импост подсвечивается выбором
+      const mull = mullionAt(e.x, e.y);
+      if (mull) select(mull.key);
+      ctx.value = { ...e, ...geo, cell: r ? cell.path : null, mull, adapter: false, dir, left: e.clientX, top: e.clientY };
       // После отрисовки — по реальному размеру меню, чтобы оно целиком помещалось в окне
       const fit = () => {
         const el = ctxBox.value;
@@ -3181,7 +3238,7 @@ export default {
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
       jointModal, openJointModal, jointDefaults, jointNums, jointSection, CONN_ICONS, ADDON_ICONS, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash,
-      cellModal, cmBox, openCellModal, multi, targets, setAll, setSashAll, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, shortName: (n) => String(n).split(' (')[0],
+      cellModal, cmBox, openCellModal, multi, targets, setAll, setSashAll, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
       select, applyTemplate, setSize, doSplit, doMerge, setPart,
       save: () => save(false), saveAsNew: () => save(true), saveAndBack: () => save(false, true),

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
+  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
+  <defs><pattern id="w" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e3d2bf"/><path d="M0 0v10" stroke="#c9b199" stroke-width="3"/></pattern></defs>
+  <text x="320" y="36" text-anchor="middle" font-weight="700" font-size="19">«Дует» — проверяем по порядку</text>
+  <!-- Окно в стене -->
+  <rect x="30" y="56" width="280" height="300" fill="url(#w)" stroke="#5b5047"/>
+  <rect x="62" y="80" width="216" height="232" fill="#fff" stroke="#2a241f" stroke-width="4"/>
+  <rect x="76" y="94" width="188" height="204" fill="#fff" stroke="#2a241f" stroke-width="4"/>
+  <rect x="92" y="110" width="156" height="172" fill="#dbeefa" stroke="#2a241f" stroke-width="2"/>
+  <rect x="256" y="184" width="6" height="26" rx="2" fill="#2a241f"/>
+  <rect x="46" y="312" width="248" height="16" fill="#fff" stroke="#2a241f" stroke-width="2"/>
+  <g font-size="15" font-weight="700" fill="#fff">
+    <circle cx="262" cy="150" r="14" fill="#2f9e5b"/><text x="262" y="155" text-anchor="middle">1</text>
+    <circle cx="80" cy="98" r="14" fill="#2f9e5b"/><text x="80" y="103" text-anchor="middle">2</text>
+    <circle cx="80" cy="290" r="14" fill="#2f9e5b"/><text x="80" y="295" text-anchor="middle">3</text>
+    <circle cx="170" cy="282" r="14" fill="#2f9e5b"/><text x="170" y="287" text-anchor="middle">4</text>
+    <circle cx="170" cy="322" r="14" fill="#c56a12"/><text x="170" y="327" text-anchor="middle">5</text>
+    <circle cx="46" cy="190" r="14" fill="#c56a12"/><text x="46" y="195" text-anchor="middle">6</text>
+  </g>
+  <!-- Легенда -->
+  <rect x="334" y="56" width="290" height="180" rx="10" fill="#e8f6ee"/>
+  <text x="350" y="82" font-weight="700" fill="#2f9e5b">Ключ и минута:</text>
+  <text x="350" y="110" font-size="16">1 — прижим, цапфы, ответки</text>
+  <text x="350" y="136" font-size="16">2 — резина: углы и стык</text>
+  <text x="350" y="162" font-size="16">3 — провис створки, петли</text>
+  <text x="350" y="188" font-size="16">4 — штапик, стекольная резина</text>
+  <text x="350" y="216" font-size="14" fill="#6b6058">тест бумагой по периметру</text>
+  <rect x="334" y="250" width="290" height="106" rx="10" fill="#fdf2e6"/>
+  <text x="350" y="276" font-weight="700" fill="#c56a12">Монтажный шов — вскрывать:</text>
+  <text x="350" y="304" font-size="16">5 — подоконник, отлив</text>
+  <text x="350" y="330" font-size="16">6 — откос: пена, ленты</text>
+  <text x="320" y="386" text-anchor="middle" font-size="15" fill="#6b6058">сначала то, что исправляется ключом, — потом вскрытие</text>
+</svg>

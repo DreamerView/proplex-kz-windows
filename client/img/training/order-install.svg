@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
+  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
+  <text x="320" y="36" text-anchor="middle" font-weight="700" font-size="19">Монтаж — по шагам, без перестановок</text>
+  <path d="M42 70 V370" stroke="#e5d9cc" stroke-width="3"/>
+  <path d="M342 70 V316" stroke="#e5d9cc" stroke-width="3"/>
+  <g font-size="14" font-weight="700" fill="#fff">
+    <circle cx="42" cy="70" r="14" fill="#6b6058"/><text x="42" y="75" text-anchor="middle">1</text>
+    <circle cx="42" cy="130" r="14" fill="#6b6058"/><text x="42" y="135" text-anchor="middle">2</text>
+    <circle cx="42" cy="190" r="14" fill="#6b6058"/><text x="42" y="195" text-anchor="middle">3</text>
+    <circle cx="42" cy="250" r="14" fill="#6b6058"/><text x="42" y="255" text-anchor="middle">4</text>
+    <circle cx="42" cy="310" r="14" fill="#6b6058"/><text x="42" y="315" text-anchor="middle">5</text>
+    <circle cx="42" cy="370" r="14" fill="#c56a12"/><text x="42" y="375" text-anchor="middle">6</text>
+    <circle cx="342" cy="70" r="14" fill="#6b6058"/><text x="342" y="75" text-anchor="middle">7</text>
+    <circle cx="342" cy="130" r="14" fill="#c56a12"/><text x="342" y="135" text-anchor="middle">8</text>
+    <circle cx="342" cy="190" r="14" fill="#6b6058"/><text x="342" y="195" text-anchor="middle">9</text>
+    <circle cx="342" cy="250" r="14" fill="#6b6058"/><text x="342" y="255" text-anchor="middle">10</text>
+    <circle cx="342" cy="310" r="14" fill="#2f9e5b"/><text x="342" y="315" text-anchor="middle">11</text>
+  </g>
+  <text x="66" y="76">Сборы: изделия, материал</text>
+  <text x="66" y="136">Осмотр и фото «до»</text>
+  <text x="66" y="196">Укрыть мебель, пол, проход</text>
+  <text x="66" y="256">Демонтаж старого окна</text>
+  <text x="66" y="316">Подготовка проёма</text>
+  <text x="66" y="376" font-weight="700" fill="#c56a12">Ленты и крепёж — на раму</text>
+  <text x="366" y="76">Установка: уровень, отвес</text>
+  <text x="366" y="136" font-weight="700" fill="#c56a12">Створки закрыты → пена</text>
+  <text x="366" y="196">Срезать, закрыть шов лентами</text>
+  <text x="366" y="256">Отлив, подоконник, откосы</text>
+  <text x="366" y="316" font-weight="700" fill="#2f9e5b">Регулировка, уборка, акт</text>
+  <rect x="330" y="342" width="294" height="44" rx="10" fill="#fdf2e6"/>
+  <text x="477" y="370" text-anchor="middle" font-size="15" fill="#c56a12">оранжевые шаги чаще всего путают</text>
+</svg>

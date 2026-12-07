@@ -132,6 +132,16 @@
 .lc-rule__do { background: #f2faf5; border-color: #cfe9d9 !important; }
 .lc-rule__dont { background: #fdf4f5; border-color: #f1d0d4 !important; }
 .lc-boom { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: #fdf6ec; border: 1px solid #f0dcc0; }
+/* Случай с объекта: что случилось → почему → как исправить → как не допустить */
+.lc-card--case { border-left-color: #c56a12; }
+.lc-tag--case { color: var(--warn-ink); } .lc-tag--case i { background: #c56a12; }
+.lc-case__what { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--c-wash); border: 1px solid var(--c-border); }
+.lc-case__k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--c-muted); }
+.lc-case { display: grid; gap: 8px; }
+.lc-case > div { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid; }
+.lc-case__cause { background: #fdf4f5; border-color: #f1d0d4 !important; }
+.lc-case__fix { background: #fdf6ec; border-color: #f0dcc0 !important; }
+.lc-case__ok { background: #f2faf5; border-color: #cfe9d9 !important; }
 .lc-check { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .lc-check li { position: relative; padding-left: 28px; }
 .lc-check li::before { content: ''; position: absolute; left: 0; top: 3px; width: 16px; height: 16px; border: 1.5px solid var(--c-faint); border-radius: 4px; background: var(--c-surface); }
@@ -329,6 +339,9 @@
 .tr-f--do textarea { background: #f2fbf5; }
 .tr-f--dont textarea { background: #fff5f6; }
 .tr-f--then textarea { background: #fffbea; }
+.tr-f--cause textarea { background: #fff5f6; }
+.tr-f--fix textarea { background: #fffbea; }
+.tr-f--prevent textarea { background: #f2fbf5; }
 .tr-media { display: grid; gap: 6px; }
 .tr-media__file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .tr-media__file .btn { cursor: pointer; }

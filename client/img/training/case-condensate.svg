@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
+  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
+  <defs>
+    <pattern id="w" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e3d2bf"/><path d="M0 0v10" stroke="#c9b199" stroke-width="3"/></pattern>
+    <linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9ebf7"/><stop offset="1" stop-color="#fbe9d7"/></linearGradient>
+  </defs>
+  <text x="320" y="32" text-anchor="middle" font-size="15" fill="#6b6058">Разрез стены сверху: улица вверху, комната внизу</text>
+  <!-- Так бывает -->
+  <rect x="16" y="44" width="296" height="38" rx="10" fill="#fdecee"/>
+  <text x="164" y="70" text-anchor="middle" font-weight="700" fill="#c62f3a">✕ Окно у улицы, без ленты</text>
+  <rect x="30" y="96" width="268" height="230" fill="url(#t)"/>
+  <rect x="40" y="120" width="120" height="180" fill="url(#w)" stroke="#5b5047"/>
+  <rect x="160" y="124" width="40" height="30" fill="#fff" stroke="#2a241f" stroke-width="3"/>
+  <rect x="200" y="134" width="96" height="10" fill="#dbeefa" stroke="#7fb3d9"/>
+  <path d="M30 250 C 100 252 150 240 160 236 C 200 224 240 150 298 152" fill="none" stroke="#3b82c4" stroke-width="2.5" stroke-dasharray="7 5"/>
+  <text x="44" y="244" font-size="14" fill="#3b82c4">0 °C</text>
+  <g fill="#4b4b4b"><circle cx="166" cy="170" r="4"/><circle cx="172" cy="184" r="3"/><circle cx="165" cy="196" r="5"/><circle cx="174" cy="206" r="3"/></g>
+  <g fill="#3b82c4"><path d="M214 150 q-4 7 0 9 q4 -2 0 -9z"/><path d="M232 152 q-4 7 0 9 q4 -2 0 -9z"/></g>
+  <text x="180" y="226" font-size="15" font-weight="700" fill="#c62f3a">плесень</text>
+  <text x="164" y="350" text-anchor="middle">откос в холодной зоне —</text>
+  <text x="164" y="372" text-anchor="middle" font-weight="700" fill="#c62f3a">сыреет и чернеет</text>
+  <!-- Как надо -->
+  <rect x="328" y="44" width="296" height="38" rx="10" fill="#e8f6ee"/>
+  <text x="476" y="70" text-anchor="middle" font-weight="700" fill="#2f9e5b">✓ Окно в тёплой зоне, лента</text>
+  <rect x="342" y="96" width="268" height="230" fill="url(#t)"/>
+  <rect x="352" y="120" width="120" height="180" fill="url(#w)" stroke="#5b5047"/>
+  <rect x="472" y="190" width="40" height="30" fill="#fff" stroke="#2a241f" stroke-width="3"/>
+  <rect x="512" y="200" width="96" height="10" fill="#dbeefa" stroke="#7fb3d9"/>
+  <rect x="468" y="220" width="10" height="16" fill="#3b82c4"/>
+  <path d="M342 150 C 420 152 460 150 472 160 C 500 178 560 168 610 166" fill="none" stroke="#3b82c4" stroke-width="2.5" stroke-dasharray="7 5"/>
+  <text x="356" y="144" font-size="14" fill="#3b82c4">0 °C</text>
+  <text x="560" y="262" text-anchor="middle" font-size="15" fill="#3b82c4">пароизоляция</text>
+  <path d="M520 250 L480 232" stroke="#3b82c4" stroke-width="1.5"/>
+  <text x="476" y="350" text-anchor="middle">откос тёплый и сухой,</text>
+  <text x="476" y="372" text-anchor="middle">пар в шов не идёт</text>
+</svg>

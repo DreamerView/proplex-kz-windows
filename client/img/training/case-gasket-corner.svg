@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
+  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
+  <!-- Так бывает: резину тянули — через полгода ушла из угла -->
+  <rect x="16" y="16" width="296" height="40" rx="10" fill="#fdecee"/>
+  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#c62f3a">✕ Резину тянули</text>
+  <path d="M56 96 H300 V140 H100 V330 H56 Z" fill="#fff" stroke="#2a241f" stroke-width="3"/>
+  <path d="M300 118 H146 L78 186 V330" fill="none" stroke="#3a3a3a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="92" cy="132" r="36" fill="none" stroke="#c62f3a" stroke-width="3" stroke-dasharray="7 5"/>
+  <path d="M128 150 L176 196" stroke="#c62f3a" stroke-width="2"/>
+  <text x="180" y="210" font-weight="700" fill="#c62f3a">щель в углу</text>
+  <path d="M170 76 H272" stroke="#c62f3a" stroke-width="2.5"/>
+  <path d="M272 76 l-10 -6 v12 z" fill="#c62f3a"/>
+  <text x="152" y="70" font-size="15" fill="#c62f3a">растянули</text>
+  <text x="164" y="362" text-anchor="middle">через полгода резина «села» —</text>
+  <text x="164" y="384" text-anchor="middle">ушла из угла и со стыка</text>
+  <!-- Как надо: с подачей, угол плотный -->
+  <rect x="328" y="16" width="296" height="40" rx="10" fill="#e8f6ee"/>
+  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#2f9e5b">✓ С подачей, без натяга</text>
+  <path d="M368 96 H612 V140 H412 V330 H368 Z" fill="#fff" stroke="#2a241f" stroke-width="3"/>
+  <path d="M612 118 H470 q6 -7 12 0 q6 7 12 0 H396 Q390 118 390 124 V330" fill="none" stroke="#3a3a3a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="400" cy="128" r="28" fill="none" stroke="#2f9e5b" stroke-width="3"/>
+  <path d="M556 106 v24" stroke="#2f9e5b" stroke-width="2.5"/>
+  <text x="556" y="86" text-anchor="middle" font-size="15" fill="#2f9e5b">стык вверху</text>
+  <text x="482" y="166" text-anchor="middle" font-size="15" fill="#2f9e5b">небольшой запас</text>
+  <text x="476" y="362" text-anchor="middle">вкатили роликом с подачей —</text>
+  <text x="476" y="384" text-anchor="middle">угол плотный, щелей нет</text>
+</svg>

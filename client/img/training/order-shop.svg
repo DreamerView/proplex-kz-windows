@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#2a241f">
+  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
+  <text x="320" y="36" text-anchor="middle" font-weight="700" font-size="19">Путь окна по цеху</text>
+  <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#9a8f86"/></marker></defs>
+  <g stroke="#9a8f86" stroke-width="2.5" fill="none" marker-end="url(#a)">
+    <path d="M152 92 H170"/><path d="M302 92 H320"/><path d="M452 92 H470"/>
+    <path d="M536 126 V146 H86 V168"/>
+    <path d="M152 202 H170"/><path d="M302 202 H320"/><path d="M452 202 H470"/>
+    <path d="M536 236 V256 H86 V278"/>
+    <path d="M152 312 H170"/><path d="M302 312 H320"/><path d="M452 312 H470"/>
+  </g>
+  <g fill="#fff" stroke="#d8cbbd" stroke-width="2">
+    <rect x="20" y="60" width="132" height="64" rx="10"/><rect x="170" y="60" width="132" height="64" rx="10"/><rect x="320" y="60" width="132" height="64" rx="10"/><rect x="470" y="60" width="132" height="64" rx="10"/>
+    <rect x="20" y="170" width="132" height="64" rx="10"/><rect x="170" y="170" width="132" height="64" rx="10"/><rect x="320" y="170" width="132" height="64" rx="10"/><rect x="470" y="170" width="132" height="64" rx="10"/>
+    <rect x="20" y="280" width="132" height="64" rx="10"/><rect x="170" y="280" width="132" height="64" rx="10"/><rect x="320" y="280" width="132" height="64" rx="10"/><rect x="470" y="280" width="132" height="64" rx="10"/>
+  </g>
+  <g font-size="13" font-weight="700" fill="#c56a12">
+    <text x="32" y="80">1</text><text x="182" y="80">2</text><text x="332" y="80">3</text><text x="482" y="80">4</text>
+    <text x="32" y="190">5</text><text x="182" y="190">6</text><text x="332" y="190">7</text><text x="482" y="190">8</text>
+    <text x="32" y="300">9</text><text x="182" y="300">10</text><text x="332" y="300">11</text><text x="482" y="300">12</text>
+  </g>
+  <g text-anchor="middle">
+    <text x="86" y="104">Задание</text><text x="236" y="104">Резка</text><text x="386" y="104">Армирование</text><text x="536" y="98">Фрезеровка</text><text x="536" y="116" font-size="13" fill="#6b6058">дренаж</text>
+    <text x="86" y="214">Сварка</text><text x="236" y="214">Зачистка</text><text x="386" y="214">Импост</text><text x="536" y="214">Резина</text>
+    <text x="86" y="324">Фурнитура</text><text x="236" y="324">Остекление</text><text x="386" y="324" font-weight="700" fill="#2f9e5b">ОТК</text><text x="536" y="324">Упаковка</text>
+  </g>
+  <text x="320" y="380" text-anchor="middle" font-size="15" fill="#6b6058">Бирка заказа — с первого шага до отгрузки. Следующий участок — твой клиент.</text>
+</svg>

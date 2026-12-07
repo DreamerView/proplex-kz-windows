@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
+  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
+  <!-- Так бывает: створка просела -->
+  <rect x="16" y="16" width="296" height="40" rx="10" fill="#fdecee"/>
+  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#c62f3a">✕ Подкладки не по схеме</text>
+  <rect x="64" y="76" width="200" height="250" fill="none" stroke="#2a241f" stroke-width="4"/>
+  <g transform="rotate(2.2 76 92)">
+    <rect x="78" y="92" width="172" height="220" fill="#fff" stroke="#2a241f" stroke-width="5"/>
+    <rect x="96" y="110" width="136" height="184" fill="#dbeefa" stroke="#2a241f" stroke-width="2"/>
+    <rect x="242" y="190" width="6" height="28" rx="2" fill="#2a241f"/>
+  </g>
+  <g fill="#6b6058"><rect x="68" y="112" width="10" height="24"/><rect x="68" y="266" width="10" height="24"/></g>
+  <circle cx="246" cy="318" r="18" fill="none" stroke="#c62f3a" stroke-width="3"/>
+  <text x="214" y="352" text-anchor="end" font-size="15" font-weight="700" fill="#c62f3a">трёт внизу</text>
+  <path d="M82 84 h20" stroke="#c62f3a" stroke-width="3"/>
+  <text x="108" y="70" font-size="14" font-weight="700" fill="#c62f3a">у петель щель — дует</text>
+  <text x="164" y="384" text-anchor="middle">вес стекла лёг на створку</text>
+  <!-- Как надо -->
+  <rect x="328" y="16" width="296" height="40" rx="10" fill="#e8f6ee"/>
+  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#2f9e5b">✓ Опорные — по диагонали</text>
+  <rect x="376" y="76" width="200" height="250" fill="none" stroke="#2a241f" stroke-width="4"/>
+  <rect x="390" y="90" width="172" height="222" fill="#fff" stroke="#2a241f" stroke-width="5"/>
+  <rect x="408" y="108" width="136" height="186" fill="#dbeefa" stroke="#2a241f" stroke-width="2"/>
+  <rect x="554" y="188" width="6" height="28" rx="2" fill="#2a241f"/>
+  <g fill="#6b6058"><rect x="380" y="110" width="10" height="24"/><rect x="380" y="266" width="10" height="24"/></g>
+  <g fill="#2f9e5b"><rect x="412" y="294" width="30" height="8"/><rect x="510" y="100" width="30" height="8"/></g>
+  <g fill="#a9c7a0"><rect x="510" y="294" width="30" height="8"/><rect x="412" y="100" width="30" height="8"/><rect x="400" y="150" width="8" height="30"/><rect x="544" y="230" width="8" height="30"/></g>
+  <path d="M427 290 L525 112" stroke="#2f9e5b" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="476" y="352" text-anchor="middle" font-size="15"><tspan fill="#2f9e5b" font-weight="700">■ опорные</tspan>  внизу у петли и вверху у ручки</text>
+  <text x="476" y="376" text-anchor="middle" font-size="15"><tspan fill="#7da374" font-weight="700">■ дистанционные</tspan>  — держат зазор</text>
+</svg>

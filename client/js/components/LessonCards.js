@@ -1,6 +1,7 @@
 /**
  * Карточки урока: шаг, «правильно / неправильно → последствия», опасно, норма (цифра), чек-лист, картинка,
- * видео (YouTube, Rutube или своё загруженное). Используется в кабинете и в предпросмотре редактора.
+ * видео (YouTube, Rutube или своё загруженное), случай с объекта (фото → причина → как исправить → как не допустить).
+ * Используется в кабинете и в предпросмотре редактора.
  */
 
 /** Текст карточки: экранируем HTML, **жирный** и переносы строк — единственная разметка. */
@@ -29,6 +30,7 @@ export const CARD_TYPES = [
   { t: 'check', label: 'Чек-лист' },
   { t: 'image', label: 'Картинка' },
   { t: 'video', label: 'Видео' },
+  { t: 'case', label: 'Случай с объекта' },
 ];
 
 const VideoBox = {
@@ -111,6 +113,18 @@ export default {
           <p v-if="c.text" v-html="md(c.text)"></p>
           <ul class="lc-check"><li v-for="(x, k) in c.items || []" :key="k" v-html="md(x)"></li></ul>
           <media-of :c="c" :files="files" />
+        </template>
+        <!-- Случай с объекта: фото / схема → что случилось → почему → как исправить → как не допустить -->
+        <template v-else-if="c.t === 'case'">
+          <span class="lc-tag lc-tag--case"><i>?</i>Случай с объекта</span>
+          <h3 v-if="c.title" class="lc-card__title">{{ c.title }}</h3>
+          <media-of :c="c" :files="files" />
+          <div v-if="c.text" class="lc-case__what"><b class="lc-case__k">Что случилось</b><p v-html="md(c.text)"></p></div>
+          <div class="lc-case">
+            <div v-if="c.cause" class="lc-case__cause"><span class="lc-tag lc-tag--bad"><i>✕</i>Почему так вышло</span><p v-html="md(c.cause)"></p></div>
+            <div v-if="c.fix" class="lc-case__fix"><span class="lc-tag lc-tag--warn"><i>!</i>Как исправить</span><p v-html="md(c.fix)"></p></div>
+            <div v-if="c.prevent" class="lc-case__ok"><span class="lc-tag lc-tag--ok"><i>✓</i>Как не допустить</span><p v-html="md(c.prevent)"></p></div>
+          </div>
         </template>
         <template v-else-if="c.t === 'video'">
           <span class="lc-tag"><i>▶</i>Видео</span>

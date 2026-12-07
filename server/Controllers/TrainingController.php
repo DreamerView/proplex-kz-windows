@@ -19,7 +19,7 @@ use App\Request;
 final class TrainingController
 {
     public const AREAS = ['shop' => 'Цех (сборка)', 'install' => 'Монтаж', 'common' => 'Общее для всех'];
-    public const CARDS = ['text', 'rule', 'danger', 'fact', 'check', 'image', 'video'];
+    public const CARDS = ['text', 'rule', 'danger', 'fact', 'check', 'image', 'video', 'case'];
 
     // ---------- Чтение ----------
 
@@ -309,7 +309,8 @@ final class TrainingController
             $t = (string)($c['t'] ?? 'text');
             if (!in_array($t, self::CARDS, true)) $t = 'text';
             $o = ['t' => $t];
-            foreach (['title' => 160, 'text' => 4000, 'do' => 1500, 'dont' => 1500, 'then' => 1500] as $k => $len) {
+            // case — случай с объекта: text — что случилось, cause — почему, fix — как исправить, prevent — как не допустить
+            foreach (['title' => 160, 'text' => 4000, 'do' => 1500, 'dont' => 1500, 'then' => 1500, 'cause' => 1500, 'fix' => 1500, 'prevent' => 1500] as $k => $len) {
                 $v = trim((string)($c[$k] ?? ''));
                 if ($v !== '') $o[$k] = mb_substr($v, 0, $len);
             }
@@ -460,21 +461,127 @@ final class TrainingController
 
     // ---------- Стартовое содержание ----------
 
-    /** Первое открытие обучения: загрузить стартовые уроки (один раз — удалённые сами не вернутся). */
+    /**
+     * Первое открытие обучения: загрузить стартовые уроки (один раз — удалённые сами не вернутся).
+     * Вышла новая версия seed.json (version больше записанной в training_seeded) — обновить один раз:
+     * новые уроки и тесты добавить, нетронутые уроки прошлой версии заменить, в нетронутые тесты дописать новые вопросы.
+     * То, что администратор правил или удалил, не трогаем: «нетронутость» — по отпечаткам прошлой версии (prev в seed.json).
+     */
     public static function ensureSeed(): void
     {
-        if (self::setting('training_seeded', '0') !== '0') return;
+        $data = self::seedData();
+        $ver = max(1, (int)($data['version'] ?? 1));
+        $cur = (int)self::setting('training_seeded', '0');
+        if ($cur >= $ver) return;
         $pdo = Database::pdo();
+        $S = Database::table('settings');
         // Отметка до загрузки: параллельный запрос не начнёт загружать второй раз
-        $u = $pdo->prepare('UPDATE ' . Database::table('settings') . " SET value = '1' WHERE skey = 'training_seeded' AND value = '0'");
-        $u->execute();
+        $u = $pdo->prepare("UPDATE $S SET value = ? WHERE skey = 'training_seeded' AND value = ?");
+        $u->execute([(string)$ver, (string)$cur]);
         if ($u->rowCount() !== 1) return;
         try {
-            self::seed();
+            if ($cur === 0) self::seed();
+            else self::upgrade($data, $cur, $ver);
         } catch (\Throwable $e) {
-            $pdo->prepare('UPDATE ' . Database::table('settings') . " SET value = '0' WHERE skey = 'training_seeded'")->execute();
+            $pdo->prepare("UPDATE $S SET value = ? WHERE skey = 'training_seeded'")->execute([(string)$cur]);
             throw $e;
         }
+    }
+
+    /** Обновление стартового содержания до новой версии — одной транзакцией. */
+    private static function upgrade(array $data, int $from, int $to): void
+    {
+        $pdo = Database::pdo();
+        $L = Database::table('lessons');
+        $T = Database::table('tests');
+        $Q = Database::table('test_questions');
+        $prev = $data['prev'] ?? [];
+        $known = ($prev['lessons'] ?? []) + ($prev['tests'] ?? []);
+        $pdo->beginTransaction();
+        try {
+            // 1. Новые уроки и тесты (их кодов не было в прошлой версии); удалённые администратором старые не возвращаем
+            $added = self::seedRows(fn(string $code) => !isset($known[$code]));
+            // 2. Уроки прошлой версии, которые никто не правил, — заменить новой версией (порядок и «включён» — как были)
+            $lessons = 0;
+            foreach ($data['lessons'] ?? [] as $l) {
+                $was = $prev['lessons'][$l['code']] ?? null;
+                if (!$was) continue;
+                $q = $pdo->prepare("SELECT id, title, intro, cards FROM $L WHERE code = ?");
+                $q->execute([$l['code']]);
+                $row = $q->fetch();
+                if (!$row || !in_array(self::printLesson((string)$row['title'], $row['intro'], (string)$row['cards']), (array)$was, true)) continue;
+                $cards = json_encode(self::cleanCards($l['cards'] ?? []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                if (self::printLesson($l['title'], $l['intro'] ?? null, $cards) === self::printLesson((string)$row['title'], $row['intro'], (string)$row['cards'])) continue;
+                $pdo->prepare("UPDATE $L SET block = ?, title = ?, emoji = ?, intro = ?, cards = ?, minutes = ? WHERE id = ?")
+                    ->execute([$l['block'] ?? '', $l['title'], $l['emoji'] ?? null, $l['intro'] ?? null, $cards, $l['minutes'] ?? null, (int)$row['id']]);
+                $lessons++;
+            }
+            // 3. Тесты прошлой версии без правок: дописать новые вопросы (старые остаются — на них ссылаются попытки)
+            $tests = [];
+            foreach ($data['lessons'] ?? [] as $l) if (!empty($l['test'])) $tests[$l['code'] . '-t'] = $l['test']['questions'] ?? [];
+            foreach ($data['finals'] ?? [] as $f) $tests[(string)$f['code']] = $f['questions'] ?? [];
+            $questions = 0;
+            foreach ($tests as $code => $list) {
+                $was = $prev['tests'][$code] ?? null;
+                if (!$was) continue;
+                $q = $pdo->prepare("SELECT id FROM $T WHERE code = ?");
+                $q->execute([$code]);
+                $tid = (int)$q->fetchColumn();
+                if (!$tid || !in_array(self::printTest($tid), (array)$was, true)) continue;
+                $have = $pdo->prepare("SELECT q, sort FROM $Q WHERE test_id = ?");
+                $have->execute([$tid]);
+                $texts = [];
+                $sort = 0;
+                foreach ($have->fetchAll() as $h) { $texts[$h['q']] = true; $sort = max($sort, (int)$h['sort']); }
+                $ins = $pdo->prepare("INSERT INTO $Q (test_id, q, options, correct, why, active, sort) VALUES (?, ?, ?, ?, ?, 1, ?)");
+                foreach (self::cleanQuestions($list) as $c) {
+                    if (isset($texts[$c['q']])) continue;
+                    $ins->execute([$tid, $c['q'], $c['options'], $c['correct'], $c['why'], $sort += 10]);
+                    $questions++;
+                }
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+        Audit::log('lessons', null, 'seed', "Стартовые уроки обновлены (версия $from → $to): новых уроков и тестов $added, обновлено уроков $lessons, новых вопросов в тестах $questions");
+    }
+
+    /** Отпечаток урока (название, вступление, карточки) — понять, правил ли его кто-то после загрузки. */
+    public static function printLesson(string $title, ?string $intro, string $cards): string
+    {
+        return md5($title . "\x1f" . ($intro ?? '') . "\x1f" . $cards);
+    }
+
+    /** Отпечаток вопросов теста из базы. */
+    private static function printTest(int $testId): string
+    {
+        $q = Database::pdo()->prepare('SELECT q, options, correct, why, active FROM ' . Database::table('test_questions') . ' WHERE test_id = ? ORDER BY sort, id');
+        $q->execute([$testId]);
+        return self::printQuestions($q->fetchAll());
+    }
+
+    /** Отпечаток списка вопросов в том виде, как они лежат в базе (q, options, correct, why, active). */
+    public static function printQuestions(array $rows): string
+    {
+        return md5(json_encode(array_map(fn($r) => [(string)$r['q'], (string)$r['options'], (string)$r['correct'], (string)($r['why'] ?? ''), (int)$r['active']], array_values($rows)), JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * Отпечатки стартового содержания — как его запишет загрузка (для prev следующей версии seed.json).
+     * Перед выпуском новой версии seed.json отпечатки прошлой версии кладут в её поле prev (считает эта функция).
+     */
+    public static function seedPrints(array $data): array
+    {
+        $out = ['lessons' => [], 'tests' => []];
+        foreach ($data['lessons'] ?? [] as $l) {
+            $cards = json_encode(self::cleanCards($l['cards'] ?? []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $out['lessons'][$l['code']] = self::printLesson($l['title'], $l['intro'] ?? null, $cards);
+            if (!empty($l['test'])) $out['tests'][$l['code'] . '-t'] = self::printQuestions(self::cleanQuestions($l['test']['questions'] ?? []));
+        }
+        foreach ($data['finals'] ?? [] as $f) $out['tests'][(string)$f['code']] = self::printQuestions(self::cleanQuestions($f['questions'] ?? []));
+        return $out;
     }
 
     /** Кнопка «Добавить стартовые уроки»: чего нет (по коду) — добавить. */
@@ -500,11 +607,19 @@ final class TrainingController
         }
     }
 
-    private static function seedRows(): int
+    /** Содержимое database/training/seed.json. */
+    private static function seedData(): array
     {
         $file = BASE_PATH . '/database/training/seed.json';
         $data = is_file($file) ? json_decode((string)file_get_contents($file), true) : null;
         if (!is_array($data)) throw new HttpException('Нет файла стартовых уроков database/training/seed.json', 500);
+        return $data;
+    }
+
+    /** Добавить уроки и тесты, которых нет (по коду); $only — какие коды вообще можно добавлять (при обновлении — только новые). */
+    private static function seedRows(?callable $only = null): int
+    {
+        $data = self::seedData();
         $pdo = Database::pdo();
         $L = Database::table('lessons');
         $T = Database::table('tests');
@@ -517,6 +632,7 @@ final class TrainingController
         foreach ($data['lessons'] ?? [] as $i => $l) {
             $code = (string)$l['code'];
             $lid = $has($L, $code);
+            if (!$lid && $only && !$only($code)) continue;
             if (!$lid) {
                 $pdo->prepare("INSERT INTO $L (code, area, block, title, emoji, intro, cards, minutes, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
                     ->execute([$code, $l['area'], $l['block'] ?? '', $l['title'], $l['emoji'] ?? null, $l['intro'] ?? null,
@@ -524,7 +640,7 @@ final class TrainingController
                 $lid = (int)$pdo->lastInsertId();
                 $added++;
             }
-            if (!empty($l['test']) && !$has($T, $code . '-t')) {
+            if (!empty($l['test']) && !$has($T, $code . '-t') && (!$only || $only($code . '-t'))) {
                 $pdo->prepare("INSERT INTO $T (code, lesson_id, area, kind, title, pass_pct, sort) VALUES (?, ?, ?, 'lesson', ?, ?, ?)")
                     ->execute([$code . '-t', $lid, $l['area'], $l['test']['title'] ?? 'Проверь себя', (int)($l['test']['pass_pct'] ?? 70), (int)($l['sort'] ?? 0)]);
                 self::saveQuestions((int)$pdo->lastInsertId(), $l['test']['questions'] ?? []);
@@ -532,7 +648,7 @@ final class TrainingController
             }
         }
         foreach ($data['finals'] ?? [] as $f) {
-            if ($has($T, (string)$f['code'])) continue;
+            if ($has($T, (string)$f['code']) || ($only && !$only((string)$f['code']))) continue;
             $pdo->prepare("INSERT INTO $T (code, lesson_id, area, kind, title, pass_pct, sort) VALUES (?, NULL, ?, 'final', ?, ?, ?)")
                 ->execute([$f['code'], $f['area'], $f['title'], (int)($f['pass_pct'] ?? 70), (int)($f['sort'] ?? 1000)]);
             self::saveQuestions((int)$pdo->lastInsertId(), $f['questions'] ?? []);

@@ -10,8 +10,13 @@ const k = () => 'c' + ++seq;
 const FIELDS = {
   text: ['title', 'text', 'media'], rule: ['title', 'do', 'dont', 'then', 'media'], danger: ['title', 'text', 'then', 'media'],
   fact: ['title', 'text', 'media'], check: ['title', 'text', 'items'], image: ['title', 'media', 'text'], video: ['title', 'video', 'text'],
+  case: ['title', 'media', 'text', 'cause', 'fix', 'prevent'],
 };
-const LABELS = { title: 'Заголовок', text: 'Текст', do: 'Правильно — как делать', dont: 'Неправильно — как не делать', then: 'Последствия ошибки', items: 'Пункты — каждый с новой строки' };
+const LABELS = { title: 'Заголовок', text: 'Текст', do: 'Правильно — как делать', dont: 'Неправильно — как не делать', then: 'Последствия ошибки', items: 'Пункты — каждый с новой строки',
+  cause: 'Почему так вышло — что сделали не так', fix: 'Как исправить', prevent: 'Как не допустить' };
+/** Подписи полей, которые у «случая с объекта» означают другое. */
+const CASE_LABELS = { title: 'Заголовок — коротко, что за беда', text: 'Что случилось — что увидел клиент или мастер' };
+const TEXT_FIELDS = ['text', 'do', 'dont', 'then', 'cause', 'fix', 'prevent'];
 
 /**
  * Редактор урока: поля, карточки (шаг, «делай / не делай → что будет», опасно, цифра, чек-лист, картинка, видео),
@@ -60,9 +65,9 @@ export default {
               </span>
             </div>
             <template v-for="f in FIELDS[c.t]" :key="f">
-              <label v-if="f === 'title'" class="opt-f"><span>{{ LABELS.title }}</span><input v-model="c.title" :readonly="ro" maxlength="160" @input="touch"></label>
+              <label v-if="f === 'title'" class="opt-f"><span>{{ label(c, 'title') }}</span><input v-model="c.title" :readonly="ro" maxlength="160" @input="touch"></label>
               <label v-else-if="f === 'items'" class="opt-f"><span>{{ LABELS.items }}</span><textarea v-model="c.itemsText" :readonly="ro" rows="4" @input="touch"></textarea></label>
-              <label v-else-if="['text', 'do', 'dont', 'then'].includes(f)" class="opt-f" :class="'tr-f--' + f"><span>{{ LABELS[f] }}</span>
+              <label v-else-if="TEXT_FIELDS.includes(f)" class="opt-f" :class="'tr-f--' + f"><span>{{ label(c, f) }}</span>
                 <textarea v-model="c[f]" :readonly="ro" :rows="f === 'text' ? 3 : 2" @input="touch"></textarea></label>
               <div v-else-if="f === 'video'" class="tr-media">
                 <label class="opt-f"><span>Ссылка на видео — YouTube или Rutube</span>
@@ -76,7 +81,7 @@ export default {
                 <div v-if="up[c._k] != null" class="sf-prog"><i :style="{ width: Math.round(up[c._k] * 100) + '%' }"></i><span>{{ Math.round(up[c._k] * 100) }}%</span></div>
               </div>
               <div v-else-if="f === 'media'" class="tr-media">
-                <label class="opt-f"><span>Картинка — ссылка <small class="muted">(или загрузите файл)</small></span>
+                <label class="opt-f"><span>{{ c.t === 'case' ? 'Фото с объекта или схема — ссылка' : 'Картинка — ссылка' }} <small class="muted">(или загрузите файл — можно сразу с камеры телефона)</small></span>
                   <input v-model.trim="c.img" :readonly="ro || !!c.file" placeholder="https://… или /client/img/training/…" @input="touch"></label>
                 <div class="tr-media__file">
                   <template v-if="c.file"><span>{{ isVideo(c.file) ? 'Видео' : 'Файл' }}: {{ fileName(c.file) }}</span><button v-if="!ro" type="button" class="link-btn small" @click="c.file = null; touch()">убрать</button></template>
@@ -136,7 +141,7 @@ export default {
     </div>
   `,
   data: () => ({ l: null, cards: [], test: null, files: {}, blocks: [], AREAS: { common: 'Общее для всех', shop: 'Цех (сборка)', install: 'Монтаж' },
-    error: '', qErrors: {}, busy: false, dirty: false, preview: false, up: {}, CARD_TYPES, FIELDS, LABELS, LIMITS }),
+    error: '', qErrors: {}, busy: false, dirty: false, preview: false, up: {}, CARD_TYPES, FIELDS, LABELS, TEXT_FIELDS, LIMITS }),
   computed: {
     ro() { return !can('training'); },
     previewCards() { return this.cards.map(toCard); },
@@ -163,6 +168,7 @@ export default {
   methods: {
     guard(e) { if (this.dirty && !this.ro) { e.preventDefault(); e.returnValue = ''; } },
     touch() { this.dirty = true; },
+    label(c, f) { return (c.t === 'case' && CASE_LABELS[f]) || LABELS[f]; },
     take(r) {
       const d = r.data;
       this.l = { id: d.id, title: d.title, area: d.area, block: d.block || '', minutes: d.minutes, sort: d.sort, active: !!+d.active, intro: d.intro || '' };
@@ -240,13 +246,14 @@ export default {
 /** Карточка с сервера → в редактор (пункты чек-листа — текстом по строкам). */
 function fromCard(c) {
   return { _k: k(), t: c.t || 'text', title: c.title || '', text: c.text || '', do: c.do || '', dont: c.dont || '', then: c.then || '',
+    cause: c.cause || '', fix: c.fix || '', prevent: c.prevent || '',
     url: c.url || '', img: c.img || '', file: c.file || null, itemsText: (c.items || []).join('\n') };
 }
 /** Из редактора → на сервер / в предпросмотр: только поля своего типа. */
 function toCard(c) {
   const o = { t: c.t };
   const f = FIELDS[c.t] || [];
-  for (const x of ['title', 'text', 'do', 'dont', 'then']) if (f.includes(x) && c[x]) o[x] = c[x];
+  for (const x of ['title', ...TEXT_FIELDS]) if (f.includes(x) && c[x]) o[x] = c[x];
   if (f.includes('items')) o.items = c.itemsText.split('\n').map((x) => x.trim()).filter(Boolean);
   if (f.includes('video') && c.url && !c.file) o.url = c.url;
   if (f.includes('media') && c.img && !c.file) o.img = c.img;

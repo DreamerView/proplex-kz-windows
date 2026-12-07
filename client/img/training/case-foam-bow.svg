@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
+  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
+  <defs><pattern id="w" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e3d2bf"/><path d="M0 0v10" stroke="#c9b199" stroke-width="3"/></pattern></defs>
+  <!-- Так бывает -->
+  <rect x="16" y="16" width="296" height="40" rx="10" fill="#fdecee"/>
+  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#c62f3a">✕ Пена «с горкой»</text>
+  <rect x="34" y="74" width="260" height="250" fill="url(#w)" stroke="#5b5047"/>
+  <rect x="64" y="100" width="200" height="200" fill="#f3d36b" stroke="#c9a227"/>
+  <ellipse cx="62" cy="200" rx="14" ry="40" fill="#f3d36b" stroke="#c9a227"/>
+  <ellipse cx="266" cy="200" rx="14" ry="40" fill="#f3d36b" stroke="#c9a227"/>
+  <path d="M84 118 H244 Q222 200 244 282 H84 Q106 200 84 118 Z" fill="#fff" stroke="#2a241f" stroke-width="6" stroke-linejoin="round"/>
+  <g fill="#2a241f"><rect x="80" y="126" width="10" height="16"/><rect x="80" y="258" width="10" height="16"/><rect x="238" y="126" width="10" height="16"/><rect x="238" y="258" width="10" height="16"/></g>
+  <path d="M50 200 h30" stroke="#c62f3a" stroke-width="4"/><path d="M84 200 l-10 -7 v14 z" fill="#c62f3a"/>
+  <path d="M278 200 h-30" stroke="#c62f3a" stroke-width="4"/><path d="M244 200 l10 -7 v14 z" fill="#c62f3a"/>
+  <text x="164" y="206" text-anchor="middle" font-weight="700" fill="#c62f3a">рама «бочкой»</text>
+  <text x="164" y="350" text-anchor="middle">крепёж редко, пена давит —</text>
+  <text x="164" y="374" text-anchor="middle" font-weight="700" fill="#c62f3a">створку не закрыть</text>
+  <!-- Как надо -->
+  <rect x="328" y="16" width="296" height="40" rx="10" fill="#e8f6ee"/>
+  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#2f9e5b">✓ Створки закрыты, пена на 2/3</text>
+  <rect x="346" y="74" width="260" height="250" fill="url(#w)" stroke="#5b5047"/>
+  <rect x="376" y="100" width="200" height="200" fill="#f3d36b" stroke="#c9a227"/>
+  <rect x="396" y="118" width="160" height="164" fill="#fff" stroke="#2a241f" stroke-width="6"/>
+  <rect x="412" y="134" width="128" height="132" fill="#dbeefa" stroke="#2a241f" stroke-width="3"/>
+  <rect x="530" y="190" width="6" height="26" rx="2" fill="#2a241f"/>
+  <g fill="#2f9e5b"><rect x="392" y="140" width="10" height="16"/><rect x="392" y="192" width="10" height="16"/><rect x="392" y="244" width="10" height="16"/><rect x="550" y="140" width="10" height="16"/><rect x="550" y="192" width="10" height="16"/><rect x="550" y="244" width="10" height="16"/></g>
+  <text x="476" y="350" text-anchor="middle">крепёж: от угла 150–180 мм,</text>
+  <text x="476" y="374" text-anchor="middle">шаг не больше 700 мм</text>
+</svg>

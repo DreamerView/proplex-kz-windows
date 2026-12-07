@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
+  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
+  <!-- Так бывает: трещина по шву -->
+  <rect x="16" y="16" width="296" height="40" rx="10" fill="#fdecee"/>
+  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#c62f3a">✕ Трещина по шву</text>
+  <path d="M50 90 H290 V140 H100 V330 H50 Z" fill="#fff" stroke="#2a241f" stroke-width="3"/>
+  <path d="M50 90 L100 140" stroke="#9aa3ad" stroke-width="2"/>
+  <path d="M54 94 l8 4 l2 8 l8 4 l2 8 l8 4 l2 8 l8 4 l2 8" fill="none" stroke="#c62f3a" stroke-width="3" stroke-linejoin="round"/>
+  <text x="122" y="176" font-size="15" font-weight="700" fill="#c62f3a">причины:</text>
+  <text x="122" y="198" font-size="15">• грязный торец, плёнка</text>
+  <text x="122" y="220" font-size="15">• тефлон грязный</text>
+  <text x="122" y="242" font-size="15">• режим не по карте</text>
+  <text x="122" y="264" font-size="15">• угол сломали горячим</text>
+  <text x="164" y="362" text-anchor="middle">не замазывать —</text>
+  <text x="164" y="384" text-anchor="middle" font-weight="700" fill="#c62f3a">створку переделать</text>
+  <!-- Как надо: контрольный угол -->
+  <rect x="328" y="16" width="296" height="40" rx="10" fill="#e8f6ee"/>
+  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#2f9e5b">✓ Контрольный угол на излом</text>
+  <path d="M362 90 H486 l-6 12 l8 12 l-6 12 l4 14 H412 V330 H362 Z" fill="#fff" stroke="#2a241f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M508 90 H604 V140 H510 l-4 -14 l6 -12 l-8 -12 l6 -12 z" fill="#fff" stroke="#2a241f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M362 90 L412 140" stroke="#2f9e5b" stroke-width="4"/>
+  <text x="450" y="186" font-size="15" fill="#2f9e5b">шов цел,</text>
+  <text x="450" y="208" font-size="15" fill="#2f9e5b">сломалось рядом —</text>
+  <text x="450" y="230" font-size="15" font-weight="700" fill="#2f9e5b">сварка в норме</text>
+  <text x="476" y="362" text-anchor="middle">в начале смены и после</text>
+  <text x="476" y="384" text-anchor="middle">смены тефлона или режима</text>
+</svg>

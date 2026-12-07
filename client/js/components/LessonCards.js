@@ -1,6 +1,7 @@
 /**
  * Карточки урока: шаг, «правильно / неправильно → последствия», опасно, норма (цифра), чек-лист, картинка,
- * видео (YouTube, Rutube или своё загруженное), случай с объекта (фото → причина → как исправить → как не допустить).
+ * видео (YouTube, Rutube или своё загруженное), случай с объекта (фото → причина → как исправить → как не допустить),
+ * документ (ГОСТ, норма РК, каталог: что в нём главное + ссылка на текст или свой PDF).
  * Используется в кабинете и в предпросмотре редактора.
  */
 
@@ -31,6 +32,7 @@ export const CARD_TYPES = [
   { t: 'image', label: 'Картинка' },
   { t: 'video', label: 'Видео' },
   { t: 'case', label: 'Случай с объекта' },
+  { t: 'doc', label: 'Документ (ГОСТ, норма)' },
 ];
 
 const VideoBox = {
@@ -125,6 +127,15 @@ export default {
             <div v-if="c.fix" class="lc-case__fix"><span class="lc-tag lc-tag--warn"><i>!</i>Как исправить</span><p v-html="md(c.fix)"></p></div>
             <div v-if="c.prevent" class="lc-case__ok"><span class="lc-tag lc-tag--ok"><i>✓</i>Как не допустить</span><p v-html="md(c.prevent)"></p></div>
           </div>
+        </template>
+        <!-- Документ: номер и название, действует ли, главное своими словами, ссылка на текст и / или свой PDF -->
+        <template v-else-if="c.t === 'doc'">
+          <span class="lc-tag lc-tag--doc"><i>§</i>Документ</span>
+          <h3 v-if="c.title" class="lc-card__title">{{ c.title }}</h3>
+          <p v-if="c.status" class="lc-doc__status">{{ c.status }}</p>
+          <p v-if="c.text" v-html="md(c.text)"></p>
+          <media-of v-if="c.file" :c="c" :files="files" />
+          <a v-if="c.url" :href="c.url" target="_blank" rel="noopener" class="btn btn--ghost btn--sm lc-doc__open">Открыть документ ↗</a>
         </template>
         <template v-else-if="c.t === 'video'">
           <span class="lc-tag"><i>▶</i>Видео</span>

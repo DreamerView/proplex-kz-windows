@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linejoin="round" stroke-linecap="round" viewBox="0 0 640 400" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="17" fill="#1e293b">
+  <defs><linearGradient id="bgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f5f7fb"/></linearGradient><linearGradient id="glassG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef7ff"/><stop offset=".55" stop-color="#d6ebfb"/><stop offset="1" stop-color="#c3e0f7"/></linearGradient><linearGradient id="pvcG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6ebf2"/></linearGradient><linearGradient id="foamG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#fcd34d"/></linearGradient><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity=".12"/></filter></defs><rect width="640" height="400" rx="20" fill="url(#bgG)"/><rect x=".5" y=".5" width="639" height="399" rx="19.5" fill="none" stroke="#e2e8f0"/>
+  <rect x="300" y="46" width="40" height="3" rx="1.5" fill="#4f46e5"/><text x="320" y="34" text-anchor="middle" font-weight="700" font-size="19">Откуда берётся ГОСТ</text>
+  <!-- шаги -->
+  <g font-size="14">
+    <rect x="16" y="58" width="140" height="124" rx="12" fill="#eef2ff" filter="url(#sh)" stroke="#c7d2fe"/>
+    <circle cx="40" cy="82" r="13" fill="#4f46e5"/><text x="40" y="87" text-anchor="middle" fill="#fff" font-weight="700">1</text>
+    <text x="60" y="87" font-weight="700">Проект</text>
+    <text x="28" y="114">институты и</text><text x="28" y="134">производители</text><text x="28" y="154">пишут проект</text><text x="28" y="174">стандарта</text>
+
+    <rect x="172" y="58" width="140" height="124" rx="12" fill="#eef2ff" filter="url(#sh)" stroke="#c7d2fe"/>
+    <circle cx="196" cy="82" r="13" fill="#4f46e5"/><text x="196" y="87" text-anchor="middle" fill="#fff" font-weight="700">2</text>
+    <text x="216" y="87" font-weight="700">МГС</text>
+    <text x="184" y="114">страны СНГ</text><text x="184" y="134">принимают</text><text x="184" y="154">межгосударст-</text><text x="184" y="174">венный стандарт</text>
+
+    <rect x="328" y="58" width="140" height="124" rx="12" fill="#eef2ff" filter="url(#sh)" stroke="#c7d2fe"/>
+    <circle cx="352" cy="82" r="13" fill="#4f46e5"/><text x="352" y="87" text-anchor="middle" fill="#fff" font-weight="700">3</text>
+    <text x="372" y="87" font-weight="700">Казахстан</text>
+    <text x="340" y="114">вводит приказом</text><text x="340" y="134">с даты: в каталоге</text><text x="340" y="154">КазСтандарта —</text><text x="340" y="174">«Действующий»</text>
+
+    <rect x="484" y="58" width="140" height="124" rx="12" fill="#f0fdf4" filter="url(#sh)" stroke="#bbf7d0"/>
+    <circle cx="508" cy="82" r="13" fill="#16a34a"/><text x="508" y="87" text-anchor="middle" fill="#fff" font-weight="700">4</text>
+    <text x="528" y="87" font-weight="700">Мы</text>
+    <text x="496" y="114">договор, проект,</text><text x="496" y="134">приёмка,</text><text x="496" y="154">экспертиза —</text><text x="496" y="174">всё по ГОСТу</text>
+  </g>
+  <g fill="#4f46e5"><path d="M169 120 l-10 -7 v14 z"/><path d="M325 120 l-10 -7 v14 z"/><path d="M481 120 l-10 -7 v14 z"/></g>
+  <!-- смена редакции -->
+  <text x="320" y="226" text-anchor="middle" font-weight="700">ГОСТ меняется: новая редакция заменяет старую</text>
+  <rect x="40" y="244" width="220" height="56" rx="10" fill="#fef2f2" filter="url(#sh)" stroke="#fecaca"/>
+  <text x="150" y="268" text-anchor="middle" font-weight="700" fill="#dc2626">ГОСТ 30674-99</text>
+  <text x="150" y="290" text-anchor="middle" font-size="14" fill="#dc2626">в РК — «Заменён»</text>
+  <path d="M270 272 H362" stroke="#4f46e5" stroke-width="3"/><path d="M372 272 l-12 -8 v16 z" fill="#4f46e5"/>
+  <text x="316" y="262" text-anchor="middle" font-size="13" fill="#64748b">20.06.2024</text>
+  <rect x="380" y="244" width="220" height="56" rx="10" fill="#f0fdf4" filter="url(#sh)" stroke="#bbf7d0"/>
+  <text x="490" y="268" text-anchor="middle" font-weight="700" fill="#15803d">ГОСТ 30674-2023</text>
+  <text x="490" y="290" text-anchor="middle" font-size="14" fill="#15803d">в РК — «Действующий»</text>
+  <rect x="16" y="322" width="608" height="62" rx="10" fill="#fff7ed" stroke="#fed7aa" filter="url(#sh)"/>
+  <text x="320" y="347" text-anchor="middle" font-size="15">Год в номере — год редакции. Работают и спорят только по <tspan font-weight="700">действующей</tspan>.</text>
+  <text x="320" y="370" text-anchor="middle" font-size="15">Проверить: каталог КазСтандарта, new-shop.ksm.kz</text>
+</svg>

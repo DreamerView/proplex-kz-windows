@@ -1,28 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
-  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
-  <defs><pattern id="w" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e3d2bf"/><path d="M0 0v10" stroke="#c9b199" stroke-width="3"/></pattern></defs>
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linejoin="round" stroke-linecap="round" viewBox="0 0 640 400" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="17" fill="#1e293b">
+  <defs><linearGradient id="bgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f5f7fb"/></linearGradient><linearGradient id="glassG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef7ff"/><stop offset=".55" stop-color="#d6ebfb"/><stop offset="1" stop-color="#c3e0f7"/></linearGradient><linearGradient id="pvcG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6ebf2"/></linearGradient><linearGradient id="foamG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#fcd34d"/></linearGradient><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity=".12"/></filter></defs><rect width="640" height="400" rx="20" fill="url(#bgG)"/><rect x=".5" y=".5" width="639" height="399" rx="19.5" fill="none" stroke="#e2e8f0"/>
+  <defs><pattern id="w" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e8ecf2"/><path d="M0 0v10" stroke="#dde3eb" stroke-width="1.6"/></pattern></defs>
   <!-- Так бывает: пустоты -->
-  <rect x="16" y="16" width="296" height="40" rx="10" fill="#fdecee"/>
-  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#c62f3a">✕ Пена «козырьком»</text>
-  <text x="164" y="84" text-anchor="middle" font-size="15" fill="#6b6058">снаружи</text>
-  <rect x="50" y="96" width="90" height="220" fill="url(#w)" stroke="#5b5047"/>
-  <rect x="210" y="96" width="44" height="220" fill="#fff" stroke="#2a241f" stroke-width="3"/>
-  <rect x="140" y="100" width="70" height="40" fill="#f3d36b" stroke="#c9a227"/>
-  <path d="M140 140 q20 30 0 60 z" fill="#f3d36b" stroke="#c9a227"/>
-  <path d="M210 200 q-24 26 0 52 z" fill="#f3d36b" stroke="#c9a227"/>
-  <rect x="140" y="276" width="70" height="36" fill="#f3d36b" stroke="#c9a227"/>
-  <g stroke="#3b82c4" stroke-width="3" fill="none" stroke-linecap="round"><path d="M175 150 v40"/><path d="M168 182 l7 10 l7 -10"/><path d="M172 214 v40"/><path d="M165 246 l7 10 l7 -10"/></g>
-  <text x="164" y="336" text-anchor="middle" font-size="15" fill="#6b6058">в комнате</text>
+  <rect x="16" y="16" width="296" height="40" rx="12" fill="#fef2f2" stroke="#fecaca"/>
+  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#dc2626">✕ Пена «козырьком»</text>
+  <text x="164" y="84" text-anchor="middle" font-size="15" fill="#64748b">снаружи</text>
+  <rect x="50" y="96" width="90" height="220" fill="url(#w)" stroke="#475569"/>
+  <rect x="210" y="96" width="44" height="220" fill="url(#pvcG)" stroke="#334155" stroke-width="3" filter="url(#sh)"/>
+  <rect x="140" y="100" width="70" height="40" fill="url(#foamG)" stroke="#f59e0b"/>
+  <path d="M140 140 q20 30 0 60 z" fill="url(#foamG)" stroke="#f59e0b"/>
+  <path d="M210 200 q-24 26 0 52 z" fill="url(#foamG)" stroke="#f59e0b"/>
+  <rect x="140" y="276" width="70" height="36" fill="url(#foamG)" stroke="#f59e0b"/>
+  <g stroke="#2563eb" stroke-width="3" fill="none" stroke-linecap="round"><path d="M175 150 v40"/><path d="M168 182 l7 10 l7 -10"/><path d="M172 214 v40"/><path d="M165 246 l7 10 l7 -10"/></g>
+  <text x="164" y="336" text-anchor="middle" font-size="15" fill="#64748b">в комнате</text>
   <text x="164" y="362" text-anchor="middle">внутри пустоты — холод идёт</text>
-  <text x="164" y="384" text-anchor="middle" font-weight="700" fill="#c62f3a">полосой по откосу</text>
+  <text x="164" y="384" text-anchor="middle" font-weight="700" fill="#dc2626">полосой по откосу</text>
   <!-- Как надо: на всю глубину -->
-  <rect x="328" y="16" width="296" height="40" rx="10" fill="#e8f6ee"/>
-  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#2f9e5b">✓ На всю глубину, без разрывов</text>
-  <text x="476" y="84" text-anchor="middle" font-size="15" fill="#6b6058">снаружи</text>
-  <rect x="362" y="96" width="90" height="220" fill="url(#w)" stroke="#5b5047"/>
-  <rect x="522" y="96" width="44" height="220" fill="#fff" stroke="#2a241f" stroke-width="3"/>
-  <rect x="452" y="100" width="70" height="212" fill="#f3d36b" stroke="#c9a227"/>
-  <text x="476" y="336" text-anchor="middle" font-size="15" fill="#6b6058">в комнате</text>
+  <rect x="328" y="16" width="296" height="40" rx="12" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#16a34a">✓ На всю глубину, без разрывов</text>
+  <text x="476" y="84" text-anchor="middle" font-size="15" fill="#64748b">снаружи</text>
+  <rect x="362" y="96" width="90" height="220" fill="url(#w)" stroke="#475569"/>
+  <rect x="522" y="96" width="44" height="220" fill="url(#pvcG)" stroke="#334155" stroke-width="3" filter="url(#sh)"/>
+  <rect x="452" y="100" width="70" height="212" fill="url(#foamG)" stroke="#f59e0b"/>
+  <text x="476" y="336" text-anchor="middle" font-size="15" fill="#64748b">в комнате</text>
   <text x="476" y="362" text-anchor="middle">снизу вверх, с двух сторон,</text>
   <text x="476" y="384" text-anchor="middle">основание без пыли, баллон тёплый</text>
 </svg>

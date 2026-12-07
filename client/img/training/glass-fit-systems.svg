@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linejoin="round" stroke-linecap="round" viewBox="0 0 640 400" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="17" fill="#1e293b">
+  <defs><linearGradient id="bgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f5f7fb"/></linearGradient><linearGradient id="glassG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef7ff"/><stop offset=".55" stop-color="#d6ebfb"/><stop offset="1" stop-color="#c3e0f7"/></linearGradient><linearGradient id="pvcG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6ebf2"/></linearGradient><linearGradient id="foamG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#fcd34d"/></linearGradient><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity=".12"/></filter></defs><rect width="640" height="400" rx="20" fill="url(#bgG)"/><rect x=".5" y=".5" width="639" height="399" rx="19.5" fill="none" stroke="#e2e8f0"/>
+  <rect x="300" y="46" width="40" height="3" rx="1.5" fill="#4f46e5"/><text x="320" y="34" text-anchor="middle" font-weight="700" font-size="18">Какое заполнение встаёт в профиль</text>
+  <text x="320" y="56" text-anchor="middle" font-size="14" fill="#64748b">по таблице штапиков каталога PROPLEX 2024 (стр. 29 и 40)</text>
+  <!-- шкала: x = 150 + 10*мм -->
+  <g stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 5">
+    <path d="M190 92 V300"/><path d="M390 92 V300"/><path d="M470 92 V300"/><path d="M550 92 V300"/><path d="M590 92 V300"/>
+  </g>
+  <g font-size="15" font-weight="700" text-anchor="middle">
+    <text x="190" y="86">4</text><text x="390" y="86">24</text><text x="470" y="86">32</text><text x="550" y="86">40</text><text x="590" y="86">44</text>
+  </g>
+  <!-- 58 мм: 6–34 -->
+  <text x="24" y="138" font-weight="700">58 мм</text>
+  <text x="24" y="158" font-size="13" fill="#64748b">Basis, Optima</text>
+  <rect x="210" y="118" width="280" height="40" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+  <text x="350" y="144" text-anchor="middle" font-size="15" fill="#15803d">6 … 34 мм</text>
+  <!-- 70 мм: 12–42 -->
+  <text x="24" y="228" font-weight="700">70 мм</text>
+  <text x="24" y="248" font-size="13" fill="#64748b">Comfort, HIT, Premium</text>
+  <rect x="270" y="208" width="300" height="40" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+  <text x="420" y="234" text-anchor="middle" font-size="15" fill="#15803d">12 … 42 мм</text>
+  <!-- отметки -->
+  <g font-size="20" font-weight="700" text-anchor="middle">
+    <text x="190" y="145" fill="#ea580c">?</text><text x="390" y="183" fill="#16a34a">✓</text><text x="470" y="183" fill="#16a34a">✓</text><text x="550" y="145" fill="#dc2626">✕</text><text x="590" y="145" fill="#dc2626">✕</text>
+    <text x="190" y="235" fill="#ea580c">?</text><text x="390" y="273" fill="#16a34a">✓</text><text x="470" y="273" fill="#16a34a">✓</text><text x="550" y="273" fill="#16a34a">✓</text><text x="590" y="235" fill="#dc2626">✕</text>
+  </g>
+  <!-- выводы -->
+  <rect x="16" y="300" width="608" height="88" rx="10" fill="#fff7ed" stroke="#fed7aa" filter="url(#sh)"/>
+  <text x="32" y="326" font-size="15"><tspan font-weight="700" fill="#dc2626">44 мм</tspan> — по таблице не встаёт ни в 58, ни в 70 мм: другой профиль или пакет 40 мм.</text>
+  <text x="32" y="350" font-size="15"><tspan font-weight="700" fill="#ea580c">4 мм</tspan> — в таблице нет: штапик и уплотнитель — по указанию технолога.</text>
+  <text x="32" y="374" font-size="15">Тот же штапик с уплотнителем <tspan font-weight="700">2 мм</tspan> берёт пакет на <tspan font-weight="700">2 мм толще</tspan>, чем с 4 мм.</text>
+</svg>

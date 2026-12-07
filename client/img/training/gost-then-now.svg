@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linejoin="round" stroke-linecap="round" viewBox="0 0 640 400" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="17" fill="#1e293b">
+  <defs><linearGradient id="bgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f5f7fb"/></linearGradient><linearGradient id="glassG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef7ff"/><stop offset=".55" stop-color="#d6ebfb"/><stop offset="1" stop-color="#c3e0f7"/></linearGradient><linearGradient id="pvcG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6ebf2"/></linearGradient><linearGradient id="foamG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#fcd34d"/></linearGradient><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity=".12"/></filter></defs><rect width="640" height="400" rx="20" fill="url(#bgG)"/><rect x=".5" y=".5" width="639" height="399" rx="19.5" fill="none" stroke="#e2e8f0"/>
+  <rect x="300" y="46" width="40" height="3" rx="1.5" fill="#4f46e5"/><text x="320" y="34" text-anchor="middle" font-weight="700" font-size="19">Окна выросли — ошибка стоит дороже</text>
+  <!-- раньше -->
+  <rect x="16" y="52" width="296" height="252" rx="12" fill="#f1f5f9" stroke="#e2e8f0" filter="url(#sh)"/>
+  <text x="164" y="80" text-anchor="middle" font-weight="700" fill="#64748b">Раньше: обычная створка</text>
+  <rect x="60" y="174" width="62" height="118" fill="url(#pvcG)" stroke="#334155" stroke-width="4" filter="url(#sh)"/>
+  <rect x="70" y="184" width="42" height="98" fill="url(#glassG)" stroke="#1e293b" stroke-width="1.5"/><path d="M74.2 280.5 L82.6 280.5 L101.5 185.5 L93.1 185.5 Z" fill="#ffffff" opacity="0.45" stroke="none"/><path d="M85.1 280.5 L87.6 280.5 L106.5 185.5 L104.0 185.5 Z" fill="#ffffff" opacity="0.35" stroke="none"/>
+  <g font-size="15"><text x="146" y="206">пакет 0,6 × 1,2 м</text><text x="146" y="230">4-16-4</text></g>
+  <text x="146" y="268" font-size="26" font-weight="700">≈ 14 кг</text>
+  <!-- сейчас -->
+  <rect x="328" y="52" width="296" height="252" rx="12" fill="#fff7ed" stroke="#fed7aa" filter="url(#sh)"/>
+  <text x="476" y="80" text-anchor="middle" font-weight="700" fill="#ea580c">Сейчас: створка в пол</text>
+  <rect x="352" y="96" width="82" height="196" fill="url(#pvcG)" stroke="#334155" stroke-width="5" filter="url(#sh)"/>
+  <rect x="363" y="107" width="60" height="174" fill="url(#glassG)" stroke="#1e293b" stroke-width="1.5"/><path d="M369.0 279.5 L381.0 279.5 L408.0 108.5 L396.0 108.5 Z" fill="#ffffff" opacity="0.45" stroke="none"/><path d="M384.6 279.5 L388.2 279.5 L415.2 108.5 L411.6 108.5 Z" fill="#ffffff" opacity="0.35" stroke="none"/>
+  <g font-size="15"><text x="452" y="140">пакет 0,8 × 2,1 м</text><text x="452" y="164">двухкамерный</text></g>
+  <text x="452" y="204" font-size="26" font-weight="700" fill="#ea580c">≈ 50 кг</text>
+  <text x="452" y="236" font-size="15">с триплексом</text>
+  <text x="452" y="262" font-size="22" font-weight="700" fill="#dc2626">до 70 кг</text>
+  <path d="M40 292 H300 M340 292 H612" stroke="#94a3b8" stroke-width="2"/>
+  <!-- выводы -->
+  <rect x="16" y="316" width="608" height="72" rx="10" fill="#fef2f2" stroke="#fecaca" filter="url(#sh)"/>
+  <text x="32" y="342" font-size="15">Тяжелее в 3–5 раз: провис, нагрузка на петли, подкладки и крепёж.</text>
+  <text x="32" y="368" font-size="15">Больше площадь — ветер и прогиб; стекло до пола — безопасное по ГОСТу.</text>
+</svg>

@@ -19,7 +19,7 @@ use App\Request;
 final class TrainingController
 {
     public const AREAS = ['shop' => 'Цех (сборка)', 'install' => 'Монтаж', 'common' => 'Общее для всех'];
-    public const CARDS = ['text', 'rule', 'danger', 'fact', 'check', 'image', 'video', 'case'];
+    public const CARDS = ['text', 'rule', 'danger', 'fact', 'check', 'image', 'video', 'case', 'doc'];
 
     // ---------- Чтение ----------
 
@@ -309,14 +309,15 @@ final class TrainingController
             $t = (string)($c['t'] ?? 'text');
             if (!in_array($t, self::CARDS, true)) $t = 'text';
             $o = ['t' => $t];
-            // case — случай с объекта: text — что случилось, cause — почему, fix — как исправить, prevent — как не допустить
-            foreach (['title' => 160, 'text' => 4000, 'do' => 1500, 'dont' => 1500, 'then' => 1500, 'cause' => 1500, 'fix' => 1500, 'prevent' => 1500] as $k => $len) {
+            // case — случай с объекта: text — что случилось, cause — почему, fix — как исправить, prevent — как не допустить;
+            // doc — документ (ГОСТ, норма РК, каталог): title — номер и название, status — действует ли, text — главное, url и/или file — сам текст
+            foreach (['title' => 160, 'status' => 160, 'text' => 4000, 'do' => 1500, 'dont' => 1500, 'then' => 1500, 'cause' => 1500, 'fix' => 1500, 'prevent' => 1500] as $k => $len) {
                 $v = trim((string)($c[$k] ?? ''));
                 if ($v !== '') $o[$k] = mb_substr($v, 0, $len);
             }
             foreach (['url', 'img'] as $k) {
                 $v = trim((string)($c[$k] ?? ''));
-                if ($v !== '' && (preg_match('#^https?://[^\s"<>]+$#i', $v) || preg_match('#^/client/[\w./-]+$#', $v))) $o[$k] = mb_substr($v, 0, 500);
+                if ($v !== '' && (preg_match('#^https?://[^\s"<>]+$#i', $v) || preg_match('~^/client/[\w./-]+(?:\#page=\d+)?$~', $v))) $o[$k] = mb_substr($v, 0, 500);
             }
             if (!empty($c['file']) && (int)$c['file'] > 0) $o['file'] = (int)$c['file'];
             if ($t === 'check') {

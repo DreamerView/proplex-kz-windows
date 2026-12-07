@@ -1,32 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
-  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
-  <defs><pattern id="w" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e3d2bf"/><path d="M0 0v10" stroke="#c9b199" stroke-width="3"/></pattern></defs>
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linejoin="round" stroke-linecap="round" viewBox="0 0 640 400" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="17" fill="#1e293b">
+  <defs><linearGradient id="bgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f5f7fb"/></linearGradient><linearGradient id="glassG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef7ff"/><stop offset=".55" stop-color="#d6ebfb"/><stop offset="1" stop-color="#c3e0f7"/></linearGradient><linearGradient id="pvcG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6ebf2"/></linearGradient><linearGradient id="foamG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#fcd34d"/></linearGradient><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity=".12"/></filter></defs><rect width="640" height="400" rx="20" fill="url(#bgG)"/><rect x=".5" y=".5" width="639" height="399" rx="19.5" fill="none" stroke="#e2e8f0"/>
+  <defs><pattern id="w" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e8ecf2"/><path d="M0 0v10" stroke="#dde3eb" stroke-width="1.6"/></pattern></defs>
   <!-- Так бывает: открытая пена снаружи -->
-  <rect x="16" y="16" width="296" height="40" rx="10" fill="#fdecee"/>
-  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#c62f3a">✕ Снаружи пена открыта</text>
-  <circle cx="74" cy="92" r="16" fill="#f2a03d"/>
-  <g stroke="#f2a03d" stroke-width="3" stroke-linecap="round"><path d="M74 66 v-8"/><path d="M48 92 h-8"/><path d="M56 74 l-6 -6"/><path d="M92 74 l6 -6"/><path d="M100 92 h8"/></g>
-  <path d="M96 106 L148 140" stroke="#f2a03d" stroke-width="3" stroke-dasharray="6 4"/>
-  <text x="250" y="96" text-anchor="middle" font-size="15" fill="#6b6058">снаружи</text>
-  <rect x="50" y="130" width="90" height="200" fill="url(#w)" stroke="#5b5047"/>
-  <rect x="210" y="130" width="44" height="200" fill="#fff" stroke="#2a241f" stroke-width="3"/>
-  <rect x="140" y="136" width="70" height="188" fill="#f3d36b" stroke="#c9a227"/>
-  <rect x="140" y="136" width="70" height="42" fill="#b9853a"/>
-  <path d="M150 140 l10 14 l-6 10 l12 10 M180 138 l-6 16 l10 8 M196 142 l-8 12 l6 14" fill="none" stroke="#6b4a1c" stroke-width="2"/>
-  <g fill="#3b82c4"><path d="M160 118 q-5 8 0 10 q5 -2 0 -10z"/><path d="M186 112 q-5 8 0 10 q5 -2 0 -10z"/><path d="M176 196 q-5 8 0 10 q5 -2 0 -10z"/></g>
+  <rect x="16" y="16" width="296" height="40" rx="12" fill="#fef2f2" stroke="#fecaca"/>
+  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#dc2626">✕ Снаружи пена открыта</text>
+  <circle cx="74" cy="92" r="16" fill="#fb923c"/>
+  <g stroke="#fb923c" stroke-width="3" stroke-linecap="round"><path d="M74 66 v-8"/><path d="M48 92 h-8"/><path d="M56 74 l-6 -6"/><path d="M92 74 l6 -6"/><path d="M100 92 h8"/></g>
+  <path d="M96 106 L148 140" stroke="#fb923c" stroke-width="3" stroke-dasharray="6 4"/>
+  <text x="250" y="96" text-anchor="middle" font-size="15" fill="#64748b">снаружи</text>
+  <rect x="50" y="130" width="90" height="200" fill="url(#w)" stroke="#475569"/>
+  <rect x="210" y="130" width="44" height="200" fill="url(#pvcG)" stroke="#334155" stroke-width="3" filter="url(#sh)"/>
+  <rect x="140" y="136" width="70" height="188" fill="url(#foamG)" stroke="#f59e0b"/>
+  <rect x="140" y="136" width="70" height="42" fill="#d97706"/>
+  <path d="M150 140 l10 14 l-6 10 l12 10 M180 138 l-6 16 l10 8 M196 142 l-8 12 l6 14" fill="none" stroke="#92400e" stroke-width="2"/>
+  <g fill="#2563eb"><path d="M160 118 q-5 8 0 10 q5 -2 0 -10z"/><path d="M186 112 q-5 8 0 10 q5 -2 0 -10z"/><path d="M176 196 q-5 8 0 10 q5 -2 0 -10z"/></g>
   <text x="164" y="352" text-anchor="middle">солнце и вода разрушают пену —</text>
-  <text x="164" y="376" text-anchor="middle" font-weight="700" fill="#c62f3a">через сезон — крошка</text>
+  <text x="164" y="376" text-anchor="middle" font-weight="700" fill="#dc2626">через сезон — крошка</text>
   <!-- Как надо: шов закрыт с двух сторон -->
-  <rect x="328" y="16" width="296" height="40" rx="10" fill="#e8f6ee"/>
-  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#2f9e5b">✓ Шов закрыт в день монтажа</text>
-  <circle cx="386" cy="92" r="16" fill="#f2a03d"/>
-  <g stroke="#f2a03d" stroke-width="3" stroke-linecap="round"><path d="M386 66 v-8"/><path d="M360 92 h-8"/><path d="M368 74 l-6 -6"/><path d="M404 74 l6 -6"/><path d="M412 92 h8"/></g>
-  <rect x="362" y="130" width="90" height="200" fill="url(#w)" stroke="#5b5047"/>
-  <rect x="522" y="130" width="44" height="200" fill="#fff" stroke="#2a241f" stroke-width="3"/>
-  <rect x="452" y="136" width="70" height="188" fill="#f3d36b" stroke="#c9a227"/>
-  <rect x="444" y="124" width="86" height="14" rx="3" fill="#2f9e5b"/>
-  <rect x="444" y="322" width="86" height="14" rx="3" fill="#3b82c4"/>
-  <text x="590" y="122" text-anchor="end" font-size="15" fill="#2f9e5b">лента снаружи</text>
-  <text x="590" y="356" text-anchor="end" font-size="15" fill="#3b82c4">пароизоляция</text>
+  <rect x="328" y="16" width="296" height="40" rx="12" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#16a34a">✓ Шов закрыт в день монтажа</text>
+  <circle cx="386" cy="92" r="16" fill="#fb923c"/>
+  <g stroke="#fb923c" stroke-width="3" stroke-linecap="round"><path d="M386 66 v-8"/><path d="M360 92 h-8"/><path d="M368 74 l-6 -6"/><path d="M404 74 l6 -6"/><path d="M412 92 h8"/></g>
+  <rect x="362" y="130" width="90" height="200" fill="url(#w)" stroke="#475569"/>
+  <rect x="522" y="130" width="44" height="200" fill="url(#pvcG)" stroke="#334155" stroke-width="3" filter="url(#sh)"/>
+  <rect x="452" y="136" width="70" height="188" fill="url(#foamG)" stroke="#f59e0b"/>
+  <rect x="444" y="124" width="86" height="14" rx="3" fill="#16a34a"/>
+  <rect x="444" y="322" width="86" height="14" rx="3" fill="#2563eb"/>
+  <text x="590" y="122" text-anchor="end" font-size="15" fill="#16a34a">лента снаружи</text>
+  <text x="590" y="356" text-anchor="end" font-size="15" fill="#2563eb">пароизоляция</text>
   <text x="476" y="384" text-anchor="middle">открытой пены после нас нет</text>
 </svg>

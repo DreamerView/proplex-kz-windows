@@ -1,30 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#2a241f">
-  <rect width="640" height="360" rx="16" fill="#fffdfa"/>
-  <defs><pattern id="w" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e3d2bf"/><path d="M0 0v10" stroke="#c9b199" stroke-width="3"/></pattern></defs>
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linejoin="round" stroke-linecap="round" viewBox="0 0 640 360" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="13" fill="#1e293b">
+  <defs><linearGradient id="bgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f5f7fb"/></linearGradient><linearGradient id="glassG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef7ff"/><stop offset=".55" stop-color="#d6ebfb"/><stop offset="1" stop-color="#c3e0f7"/></linearGradient><linearGradient id="pvcG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6ebf2"/></linearGradient><linearGradient id="foamG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#fcd34d"/></linearGradient><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity=".12"/></filter></defs><rect width="640" height="360" rx="20" fill="url(#bgG)"/><rect x=".5" y=".5" width="639" height="359" rx="19.5" fill="none" stroke="#e2e8f0"/>
+  <defs><pattern id="w" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#e8ecf2"/><path d="M0 0v10" stroke="#dde3eb" stroke-width="1.6"/></pattern></defs>
   <!-- Рамный дюбель -->
   <text x="160" y="32" text-anchor="middle" font-weight="700" font-size="15">Рамный дюбель (анкер)</text>
-  <rect x="30" y="60" width="110" height="220" fill="url(#w)" stroke="#5b5047"/>
-  <text x="85" y="300" text-anchor="middle" fill="#7a6e63">стена</text>
-  <rect x="180" y="90" width="80" height="160" fill="#fff" stroke="#2a241f" stroke-width="4"/>
-  <path d="M200 90 v160 M240 90 v160" stroke="#2a241f" stroke-width="1.5"/>
-  <text x="220" y="270" text-anchor="middle" fill="#7a6e63">рама</text>
-  <rect x="60" y="164" width="210" height="12" rx="3" fill="#b9c0c8" stroke="#2a241f" stroke-width="1.5"/>
-  <path d="M70 170 h190" stroke="#2a241f" stroke-dasharray="3 3"/>
-  <rect x="262" y="160" width="10" height="20" fill="#2a241f"/>
-  <rect x="146" y="238" width="30" height="16" fill="#5b5047"/>
+  <rect x="30" y="60" width="110" height="220" fill="url(#w)" stroke="#475569"/>
+  <text x="85" y="300" text-anchor="middle" fill="#64748b">стена</text>
+  <rect x="180" y="90" width="80" height="160" fill="url(#pvcG)" stroke="#334155" stroke-width="4" filter="url(#sh)"/>
+  <path d="M200 90 v160 M240 90 v160" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="220" y="270" text-anchor="middle" fill="#64748b">рама</text>
+  <rect x="60" y="164" width="210" height="12" rx="3" fill="#cbd5e1" stroke="#1e293b" stroke-width="1.5"/>
+  <path d="M70 170 h190" stroke="#1e293b" stroke-dasharray="3 3"/>
+  <rect x="262" y="160" width="10" height="20" fill="#1e293b"/>
+  <rect x="146" y="238" width="30" height="16" fill="#475569"/>
   <text x="161" y="232" text-anchor="middle" font-size="11">колодка</text>
   <text x="160" y="324" text-anchor="middle" font-size="12">через раму насквозь — тяжёлые окна, двери,</text>
   <text x="160" y="342" text-anchor="middle" font-size="12">бетон, полнотелый кирпич</text>
   <!-- Пластина -->
   <text x="480" y="32" text-anchor="middle" font-weight="700" font-size="15">Анкерная пластина</text>
-  <rect x="350" y="60" width="110" height="220" fill="url(#w)" stroke="#5b5047"/>
-  <text x="405" y="300" text-anchor="middle" fill="#7a6e63">стена</text>
-  <rect x="500" y="90" width="80" height="160" fill="#fff" stroke="#2a241f" stroke-width="4"/>
-  <path d="M520 90 v160 M560 90 v160" stroke="#2a241f" stroke-width="1.5"/>
-  <text x="540" y="270" text-anchor="middle" fill="#7a6e63">рама</text>
-  <path d="M540 86 V70 H440 V100" fill="none" stroke="#7d8790" stroke-width="5" stroke-linejoin="round"/>
-  <path d="M440 82 h-46" stroke="#2a241f" stroke-width="3"/>
-  <path d="M540 74 v20" stroke="#2a241f" stroke-width="3"/>
+  <rect x="350" y="60" width="110" height="220" fill="url(#w)" stroke="#475569"/>
+  <text x="405" y="300" text-anchor="middle" fill="#64748b">стена</text>
+  <rect x="500" y="90" width="80" height="160" fill="url(#pvcG)" stroke="#334155" stroke-width="4" filter="url(#sh)"/>
+  <path d="M520 90 v160 M560 90 v160" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="540" y="270" text-anchor="middle" fill="#64748b">рама</text>
+  <path d="M540 86 V70 H440 V100" fill="none" stroke="#64748b" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M440 82 h-46" stroke="#1e293b" stroke-width="3"/>
+  <path d="M540 74 v20" stroke="#1e293b" stroke-width="3"/>
   <text x="590" y="78" font-size="11">саморез</text>
   <text x="380" y="62" font-size="11">крепёж в стену</text>
   <text x="480" y="324" text-anchor="middle" font-size="12">сбоку, раму насквозь не сверлим — обычные окна,</text>

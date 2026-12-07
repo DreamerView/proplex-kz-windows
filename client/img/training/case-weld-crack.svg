@@ -1,27 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#2a241f">
-  <rect width="640" height="400" rx="16" fill="#fffdfa"/>
+<svg xmlns="http://www.w3.org/2000/svg" stroke-linejoin="round" stroke-linecap="round" viewBox="0 0 640 400" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="17" fill="#1e293b">
+  <defs><linearGradient id="bgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f5f7fb"/></linearGradient><linearGradient id="glassG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef7ff"/><stop offset=".55" stop-color="#d6ebfb"/><stop offset="1" stop-color="#c3e0f7"/></linearGradient><linearGradient id="pvcG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6ebf2"/></linearGradient><linearGradient id="foamG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#fcd34d"/></linearGradient><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity=".12"/></filter></defs><rect width="640" height="400" rx="20" fill="url(#bgG)"/><rect x=".5" y=".5" width="639" height="399" rx="19.5" fill="none" stroke="#e2e8f0"/>
   <!-- Так бывает: трещина по шву -->
-  <rect x="16" y="16" width="296" height="40" rx="10" fill="#fdecee"/>
-  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#c62f3a">✕ Трещина по шву</text>
-  <path d="M50 90 H290 V140 H100 V330 H50 Z" fill="#fff" stroke="#2a241f" stroke-width="3"/>
-  <path d="M50 90 L100 140" stroke="#9aa3ad" stroke-width="2"/>
-  <path d="M54 94 l8 4 l2 8 l8 4 l2 8 l8 4 l2 8 l8 4 l2 8" fill="none" stroke="#c62f3a" stroke-width="3" stroke-linejoin="round"/>
-  <text x="122" y="176" font-size="15" font-weight="700" fill="#c62f3a">причины:</text>
+  <rect x="16" y="16" width="296" height="40" rx="12" fill="#fef2f2" stroke="#fecaca"/>
+  <text x="164" y="43" text-anchor="middle" font-weight="700" fill="#dc2626">✕ Трещина по шву</text>
+  <path d="M50 90 H290 V140 H100 V330 H50 Z" fill="#fff" stroke="#1e293b" stroke-width="3"/>
+  <path d="M50 90 L100 140" stroke="#94a3b8" stroke-width="2"/>
+  <path d="M54 94 l8 4 l2 8 l8 4 l2 8 l8 4 l2 8 l8 4 l2 8" fill="none" stroke="#dc2626" stroke-width="3" stroke-linejoin="round"/>
+  <text x="122" y="176" font-size="15" font-weight="700" fill="#dc2626">причины:</text>
   <text x="122" y="198" font-size="15">• грязный торец, плёнка</text>
   <text x="122" y="220" font-size="15">• тефлон грязный</text>
   <text x="122" y="242" font-size="15">• режим не по карте</text>
   <text x="122" y="264" font-size="15">• угол сломали горячим</text>
   <text x="164" y="362" text-anchor="middle">не замазывать —</text>
-  <text x="164" y="384" text-anchor="middle" font-weight="700" fill="#c62f3a">створку переделать</text>
+  <text x="164" y="384" text-anchor="middle" font-weight="700" fill="#dc2626">створку переделать</text>
   <!-- Как надо: контрольный угол -->
-  <rect x="328" y="16" width="296" height="40" rx="10" fill="#e8f6ee"/>
-  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#2f9e5b">✓ Контрольный угол на излом</text>
-  <path d="M362 90 H486 l-6 12 l8 12 l-6 12 l4 14 H412 V330 H362 Z" fill="#fff" stroke="#2a241f" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M508 90 H604 V140 H510 l-4 -14 l6 -12 l-8 -12 l6 -12 z" fill="#fff" stroke="#2a241f" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M362 90 L412 140" stroke="#2f9e5b" stroke-width="4"/>
-  <text x="450" y="186" font-size="15" fill="#2f9e5b">шов цел,</text>
-  <text x="450" y="208" font-size="15" fill="#2f9e5b">сломалось рядом —</text>
-  <text x="450" y="230" font-size="15" font-weight="700" fill="#2f9e5b">сварка в норме</text>
+  <rect x="328" y="16" width="296" height="40" rx="12" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="476" y="43" text-anchor="middle" font-weight="700" fill="#16a34a">✓ Контрольный угол на излом</text>
+  <path d="M362 90 H486 l-6 12 l8 12 l-6 12 l4 14 H412 V330 H362 Z" fill="#fff" stroke="#1e293b" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M508 90 H604 V140 H510 l-4 -14 l6 -12 l-8 -12 l6 -12 z" fill="#fff" stroke="#1e293b" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M362 90 L412 140" stroke="#16a34a" stroke-width="4"/>
+  <text x="450" y="186" font-size="15" fill="#16a34a">шов цел,</text>
+  <text x="450" y="208" font-size="15" fill="#16a34a">сломалось рядом —</text>
+  <text x="450" y="230" font-size="15" font-weight="700" fill="#16a34a">сварка в норме</text>
   <text x="476" y="362" text-anchor="middle">в начале смены и после</text>
   <text x="476" y="384" text-anchor="middle">смены тефлона или режима</text>
 </svg>

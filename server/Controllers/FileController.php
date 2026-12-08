@@ -151,6 +151,12 @@ final class FileController
         if ($f['purpose'] !== 'lesson' && (int)$f['user_id'] !== (int)Auth::id() && !Auth::can('hr')) {
             throw new HttpException('Нет прав на этот файл', 403);
         }
+        self::send($f, isset($r->query['download']));
+    }
+
+    /** Отдать файл (права уже проверены): с докачкой Range — видео на iPhone иначе не играет. */
+    public static function send(array $f, bool $download = false): never
+    {
         $path = self::path($f);
         if (!is_file($path)) throw new HttpException('Файл потерян на сервере — загрузите заново', 404);
         $size = (int)filesize($path);
@@ -168,7 +174,7 @@ final class FileController
             http_response_code(206);
             header("Content-Range: bytes $start-$end/$size");
         }
-        $disp = isset($r->query['download']) ? 'attachment' : 'inline';
+        $disp = $download ? 'attachment' : 'inline';
         header('Content-Type: ' . $f['mime']);
         header('Content-Length: ' . ($end - $start + 1));
         header('Accept-Ranges: bytes');

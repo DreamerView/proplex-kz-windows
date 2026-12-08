@@ -1,0 +1,257 @@
+// Главный экран планшета: приветствие и итог дня, что сейчас в работе, задания участка карточками с кольцом прогресса, сделанные.
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { S, stationOf, toast, serverNow, clock, timer, hours, money, plural, due, hm, dayLong } from './store.js';
+import { get, post, act, onAct, net, pendingMine, queueBusy } from './net.js';
+import { Icon, StationIcon, Ring, Sheet, Avatar, PAUSE_ICON, buzz } from './ui.js';
+
+// Последний список заданий по участкам: из задания Home открывается сразу с ним (без скелета и повторного «въезда» карточек),
+// свежий подгружается следом. Только для вошедшего сотрудника — у другого свои отметки и начисления.
+const cache = new Map();
+let cacheUser = null;
+// Действия сотрудника, принятые сервером (и паузы отсюда): после них ответ списка, запрошенный раньше,
+// и запомненное «Сейчас в работе» уже неверны
+let acts = 0;
+onAct(() => { acts++; });
+
+/** Как обратиться: «Имя Фамилия» → имя; «Фамилия Имя Отчество» → имя. */
+export function callName(name) {
+  const w = String(name || '').trim().split(/\s+/).filter(Boolean);
+  return w.length >= 3 ? w[1] : w[0] || '';
+}
+
+export default {
+  name: 'HomeView',
+  components: { SxIcon: Icon, StationIcon, SxRing: Ring, SxSheet: Sheet, Avatar },
+  template: `
+    <div class="sx-home">
+      <header class="sx-hello">
+        <div>
+          <p class="sx-hello__day sx-cap">{{ dayLong(S.now) }}</p>
+          <h1>{{ greet }}{{ me ? ', ' + me : '' }}</h1>
+        </div>
+        <div v-if="today" class="sx-stats">
+          <div class="sx-stat"><span class="sx-stat__ico"><sx-icon name="checks"/></span><b>{{ today.count }}</b><small>{{ word(today.count) }} сегодня</small></div>
+          <div class="sx-stat"><span class="sx-stat__ico"><sx-icon name="clock"/></span><b>{{ hours(today.hours) }}</b><small>в работе</small></div>
+          <div v-if="today.amount != null && S.settings.show_pay" class="sx-stat sx-stat--money"><span class="sx-stat__ico"><sx-icon name="wallet"/></span><b>{{ money(today.amount) }}</b><small>начислено</small></div>
+        </div>
+      </header>
+
+      <!-- Сейчас в работе -->
+      <transition name="sx-pop">
+        <section v-if="cur" class="sx-now" @click="open(cur.job_id, cur.station)">
+          <div class="sx-now__live"><sx-icon :name="curSt && curSt.view ? 'st-' + curSt.view : 'play'"/></div>
+          <div class="sx-now__txt"><small>Сейчас в работе{{ cur.station !== S.station ? ' · ' + stName(cur.station) : '' }}</small><b>Задание {{ cur.number }}</b></div>
+          <div class="sx-now__timer">{{ timer((serverNow() - cur.started_ms) / 1000) }}</div>
+          <div class="sx-now__acts">
+            <button type="button" class="sx-btn sx-btn--glass sx-btn--lg" @click.stop="pause(cur)"><sx-icon name="pause"/>Пауза</button>
+            <button type="button" class="sx-btn sx-btn--light sx-btn--lg">Открыть<sx-icon name="arrow-r"/></button>
+          </div>
+        </section>
+      </transition>
+
+      <!-- Не отметил приход -->
+      <transition name="sx-pop">
+        <section v-if="S.user.attendance && !S.user.attendance.open" class="sx-banner">
+          <span class="sx-banner__ico"><sx-icon name="clock"/></span>
+          <span>Вы не отметили приход на работу</span>
+          <button type="button" class="sx-btn sx-btn--go" :disabled="busy" @click="arrive"><sx-icon name="check"/>Отметить приход</button>
+        </section>
+      </transition>
+
+      <div class="sx-sechead">
+        <h2><station-icon :st="st" size="sm"/>{{ st ? st.name : 'Задания' }}<span v-if="jobs" class="sx-count">{{ todo.length }}</span></h2>
+        <button type="button" class="sx-iconbtn sx-iconbtn--soft" :class="{ 'is-spin': loading }" :disabled="loading" @click="load(true)" aria-label="Обновить" title="Обновить"><sx-icon name="refresh"/></button>
+      </div>
+
+      <p v-if="error" class="sx-alert sx-alert--bad"><sx-icon name="wifi-off"/>{{ error }}</p>
+      <div v-if="!jobs && !error" class="sx-skel"><i></i><i></i><i></i></div>
+
+      <template v-if="jobs">
+        <div v-if="todo.length" class="sx-jobs">
+          <article v-for="(j, k) in todo" :key="j.id" class="sx-job" :class="['is-' + (j.my ? j.my.state : 'idle'), { 'is-late': j.overdue }]"
+            :style="rise ? { animationDelay: Math.min(k, 10) * 45 + 'ms' } : { animation: 'none' }" @click="open(j.id)">
+            <div class="sx-job__top">
+              <div class="sx-job__id"><small>Задание</small><b>{{ j.number }}</b></div>
+              <sx-ring :value="pct(j)" :size="58" :stroke="6"><b>{{ pct(j) }}%</b></sx-ring>
+            </div>
+            <ul class="sx-job__orders">
+              <li v-for="o in j.orders.slice(0, 3)" :key="o.number"><span class="sx-job__ono">№ {{ o.number }}</span><span v-if="o.client" class="sx-job__cl">{{ o.client }}</span></li>
+              <li v-if="j.orders.length > 3" class="sx-muted">и ещё {{ plural(j.orders.length - 3, 'заказ', 'заказа', 'заказов') }}</li>
+            </ul>
+            <p v-if="j.title" class="sx-job__title">{{ j.title }}</p>
+            <footer class="sx-job__foot">
+              <span class="sx-job__left"><b>{{ j.total - j.done }}</b> из {{ j.total }} осталось</span>
+              <span v-if="due(j.due_date)" class="sx-pill" :class="dueTone(j.due_date)"><sx-icon name="calendar"/>{{ due(j.due_date).text }}</span>
+              <span v-if="j.my && j.my.state === 'work'" class="sx-pill sx-pill--go"><i class="sx-live"></i>в работе</span>
+              <span v-else-if="j.my" class="sx-pill sx-pill--warm"><sx-icon name="pause"/>{{ j.my.reason }} {{ hm(j.my.at) }}</span>
+              <span v-else-if="j.working.length" class="sx-stack" :title="'Работает: ' + j.working.map((w) => w.name).join(', ')">
+                <avatar v-for="w in j.working.slice(0, 3)" :key="w.id" :name="w.name" size="sm"/>
+              </span>
+            </footer>
+          </article>
+        </div>
+        <section v-else class="sx-card sx-empty">
+          <div class="sx-empty__ico"><sx-icon name="checks"/></div>
+          <h2>Заданий для участка нет</h2>
+          <p class="sx-muted">Новые задания появятся здесь сами, как только технолог отправит заказы в цех.</p>
+        </section>
+
+        <details v-if="finished.length" class="sx-more">
+          <summary>Сделано на участке <span class="sx-count">{{ finished.length }}</span><sx-icon name="chev-d"/></summary>
+          <div class="sx-jobs">
+            <article v-for="j in finished" :key="j.id" class="sx-job is-done" @click="open(j.id)">
+              <div class="sx-job__top">
+                <div class="sx-job__id"><small>Задание</small><b>{{ j.number }}</b></div>
+                <span class="sx-pill sx-pill--ok"><sx-icon name="check"/>{{ j.total }} шт</span>
+              </div>
+              <ul class="sx-job__orders"><li v-for="o in j.orders.slice(0, 2)" :key="o.number"><span class="sx-job__ono">№ {{ o.number }}</span><span v-if="o.client" class="sx-job__cl">{{ o.client }}</span></li></ul>
+            </article>
+          </div>
+        </details>
+      </template>
+
+      <!-- Пауза: причина -->
+      <sx-sheet :open="!!pausing" label="Причина паузы" @close="pausing = null">
+        <div class="sx-modal__head"><h2>Пауза — почему?</h2><button type="button" class="sx-iconbtn" @click="pausing = null" aria-label="Закрыть"><sx-icon name="x"/></button></div>
+        <div class="sx-reasons">
+          <button v-for="(t, k) in S.pauses" :key="k" type="button" class="sx-reason" :class="{ 'sx-reason--end': k === 'shift_end' }" @click="choose(k)"><span class="sx-reason__ico"><sx-icon :name="PAUSE_ICON[k] || 'pause'"/></span>{{ t }}</button>
+        </div>
+      </sx-sheet>
+
+      <!-- Конец смены — переспросить: заодно отмечается уход -->
+      <sx-sheet :open="!!ask" size="sm" :label="askView ? askView.title : ''" @close="ask = null">
+        <template v-if="askView">
+          <div class="sx-modal__head"><h2>{{ askView.title }}</h2></div>
+          <p class="sx-muted" v-if="askView.text">{{ askView.text }}</p>
+          <div class="sx-row">
+            <button type="button" class="sx-btn sx-btn--lg" :class="askView.tone === 'bad' ? 'sx-btn--bad' : 'sx-btn--go'" :disabled="!ask" @click="confirm">{{ askView.ok }}</button>
+            <button type="button" class="sx-btn sx-btn--ghost sx-btn--lg" @click="ask = null">Отмена</button>
+          </div>
+        </template>
+      </sx-sheet>
+    </div>`,
+  setup() {
+    const router = useRouter();
+    if (cacheUser !== (S.user?.id || null)) { cache.clear(); cacheUser = S.user?.id || null; }
+    const jobs = ref(null);
+    const cur = ref(null);
+    const today = ref(null);
+    const rise = ref(true); // карточки «въезжают» по очереди — только когда список показывается впервые
+    const error = ref('');
+    const loading = ref(false);
+    const busy = ref(false);
+    const pausing = ref(null);
+    const ask = ref(null);
+    const askView = ref(null); // что показывать, пока окно плавно закрывается
+    watch(ask, (v) => { if (v) askView.value = v; });
+    // Начать с запомненного списка участка. «Сейчас в работе» из него — только если с тех пор сотрудник ничего не нажимал
+    function fromCache(code) {
+      const h = cache.get(code);
+      jobs.value = h ? h.jobs : null;
+      cur.value = h && h.acts === acts && !pendingMine() ? h.cur : null;
+      today.value = h ? h.today : null;
+      rise.value = !h;
+    }
+    fromCache(S.station);
+    const st = computed(() => stationOf(S.station));
+    const curSt = computed(() => (cur.value ? stationOf(cur.value.station) : null));
+    const stName = (code) => stationOf(code)?.name || code;
+    const todo = computed(() => (jobs.value || []).filter((j) => j.done < j.total));
+    const finished = computed(() => (jobs.value || []).filter((j) => j.done >= j.total).slice(0, 20));
+    const pct = (j) => (j.total ? Math.floor((j.done / j.total) * 100) : 0);
+    const me = computed(() => callName(S.user?.name));
+    const greet = computed(() => {
+      const h = new Date(serverNow()).getHours();
+      return h >= 5 && h < 12 ? 'Доброе утро' : h >= 12 && h < 17 ? 'Добрый день' : h >= 17 && h < 23 ? 'Добрый вечер' : 'Доброй ночи';
+    });
+    const word = (n) => plural(n, 'изделие', 'изделия', 'изделий').replace(/^\d+ /, '');
+    const dueTone = (s) => ({ bad: 'sx-pill--bad', warn: 'sx-pill--warm' })[due(s)?.tone] || '';
+
+    // Действия сотрудника ещё в очереди или уходят — сервер ответил бы без них (снятая пауза «вернулась» бы с тикающим таймером).
+    // Тогда список не трогаем: он обновится сам, когда они уйдут (наблюдение за очередью ниже). Пустой экран — всё же заполнить.
+    const busyQueue = () => !!jobs.value && queueBusy();
+    let again = false;
+    let alive = true; // экран закрыт — поздний ответ не пишем ни на экран, ни в запомненный список
+    async function load(manual) {
+      if (!S.station || !alive) return;
+      // Запрос уже идёт — повторить, когда он закончится (раньше такое обновление просто терялось)
+      if (loading.value) { again = true; return; }
+      if (!manual && busyQueue()) return; // ручное — идёт: успешный запрос заодно отправит очередь сразу, без ожидания повтора
+      const code = S.station, seen = acts, who = S.user?.id || null;
+      loading.value = true;
+      try {
+        const r = await get(`/shop/tasks?station=${encodeURIComponent(code)}`);
+        // Пока шёл запрос, экран закрыли или на планшет вошёл другой сотрудник — чужой список не запоминать
+        if (!alive || who !== (S.user?.id || null) || who !== cacheUser) { again = false; return; }
+        // Пока шёл запрос, сервер принял действие или сменили участок — ответ устарел, запросить заново
+        if (seen !== acts || code !== S.station) { again = true; return; }
+        // И ручное обновление тоже: успешный запрос сам отправил очередь (net.call), список придёт следом — уже с ней
+        if (busyQueue()) return;
+        cache.set(code, { jobs: r.jobs, cur: r.current, today: r.today, acts });
+        jobs.value = r.jobs;
+        cur.value = r.current;
+        today.value = r.today;
+        error.value = '';
+      } catch (e) {
+        // Нет связи — оставляем то, что уже на экране
+        if (alive && (manual || !jobs.value)) error.value = e.message;
+      } finally {
+        loading.value = false;
+        if (again && alive) { again = false; load(); }
+      }
+    }
+    const open = (id, station) => router.push({ path: `/shop/job/${id}`, query: station && station !== S.station ? { station } : {} });
+
+    function pause(c) { pausing.value = c; }
+    // «Конец смены» заодно отмечает уход — одним случайным касанием рядом с «Поломкой» его не нажать: сначала переспросить
+    function choose(reason) {
+      if (reason !== 'shift_end') { doPause(reason); return; }
+      const c = pausing.value;
+      pausing.value = null;
+      if (!c) return;
+      ask.value = {
+        title: 'Закончить смену?',
+        text: S.user.attendance?.open ? `Работа встанет на паузу, и будет отмечен уход в ${clock(serverNow())}.` : 'Работа встанет на паузу.',
+        ok: 'Закончить смену', tone: 'bad', yes: () => doPause(reason, c),
+      };
+    }
+    const confirm = () => { const a = ask.value; ask.value = null; a?.yes(); };
+    function doPause(reason, c = pausing.value) {
+      pausing.value = null;
+      if (!c) return;
+      acts++; // ответ списка, запрошенный до паузы, уже не показывать
+      act({ type: 'pause', job_id: c.job_id, station: c.station, reason });
+      buzz(15);
+      cur.value = null;
+      toast('Пауза: ' + S.pauses[reason]);
+      if (reason === 'shift_end') leave();
+      // Список обновится сам, когда пауза уйдёт на сервер (наблюдение за очередью ниже)
+    }
+    async function arrive() {
+      busy.value = true;
+      try {
+        await post('/me/attendance', { action: 'in' });
+        S.user = { ...S.user, attendance: { open: true } };
+        toast('Приход отмечен');
+      } catch (e) { toast(e.message, 'bad'); } finally { busy.value = false; }
+    }
+    // «Конец смены» у сборщика — заодно отметить уход
+    async function leave() {
+      if (!S.user.attendance?.open) return;
+      try { await post('/me/attendance', { action: 'out' }); S.user = { ...S.user, attendance: { open: false } }; toast('Уход отмечен — хорошего вечера'); } catch (e) { /* отметит в кабинете */ }
+    }
+
+    let poll = null;
+    onMounted(() => {
+      load();
+      poll = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30000);
+    });
+    onUnmounted(() => { alive = false; clearInterval(poll); });
+    watch(() => S.station, (c) => { fromCache(c); error.value = ''; load(); });
+    // Отметки, ушедшие после восстановления связи, — обновить список
+    watch(() => net.queue.length, (n, o) => { if (n < o) load(); });
+    return { S, PAUSE_ICON, jobs, cur, curSt, today, rise, error, loading, busy, pausing, ask, askView, st, stName, todo, finished, pct, me, greet, word, dueTone, load, open, pause,
+      choose, confirm, doPause, arrive, serverNow, timer, hours, money, plural, due, hm, dayLong };
+  },
+};

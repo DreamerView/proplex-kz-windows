@@ -499,3 +499,35 @@ label.cab-big { position: relative; margin-top: 0; }
 .ih__steps svg { width: 18px; height: 18px; vertical-align: -3px; color: var(--c-primary); }
 .ih__btn { justify-self: start; min-height: 44px; }
 .usr-note { margin: 6px 0 0; }
+
+/* ---------- Производство → Цех на планшетах (управление модулем) ---------- */
+.shopadm { display: grid; gap: 16px; }
+.shopadm-off { display: grid; gap: 12px; justify-items: start; max-width: 860px; }
+.shopadm-off__ico { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; font-size: 28px; background: var(--c-primary-soft, #f6e7dc); color: var(--c-primary); }
+.shopadm-off p { margin: 0; line-height: 1.55; }
+.shopadm-off__list { margin: 0; padding-left: 20px; color: var(--c-muted); display: grid; gap: 4px; }
+.shopadm-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.shopadm-n { margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--c-surface-2); color: var(--c-muted); font-size: 12px; }
+.shopadm-live { display: grid; gap: 6px; }
+.shopadm-live__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--c-border); background: var(--c-surface); }
+.shopadm-live__dot { width: 10px; height: 10px; border-radius: 50%; background: #b8bec6; flex: none; }
+.shopadm-live__row.is-work .shopadm-live__dot { background: var(--c-ok); box-shadow: 0 0 0 3px rgb(47 125 74 / 18%); }
+.shopadm-live__row.is-pause .shopadm-live__dot { background: #d08a2b; }
+.shopadm-live__row.is-done { opacity: .7; }
+.shopadm-live__st { margin-left: auto; font-weight: 600; font-size: 13.5px; }
+.shopadm-live__row.is-work .shopadm-live__st { color: var(--c-ok); }
+.shopadm-live__row.is-pause .shopadm-live__st { color: #a86512; }
+.shopadm-report .kpis { margin: 10px 0 14px; }
+.shopadm-st { display: inline-block; margin: 0 10px 2px 0; font-size: 13px; white-space: nowrap; }
+.shopadm-st small { color: var(--c-muted); }
+.shopadm-workers { display: grid; gap: 8px; }
+.shopadm-worker { display: grid; grid-template-columns: minmax(180px, 240px) auto 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: var(--radius-sm); }
+.shopadm-worker__who { display: grid; }
+.shopadm-worker__who small { font-size: 12px; }
+.chip--sm { padding: 4px 10px; font-size: 12.5px; }
+.chip:disabled { cursor: default; opacity: .8; }
+.shopadm-addterm { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--c-border); }
+.shopadm-addterm .field { min-width: 220px; }
+.shopadm-module { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--c-border); }
+@media (max-width: 900px) { .shopadm-worker { grid-template-columns: 1fr auto; } .shopadm-worker .chips { grid-column: 1 / -1; } }
+@media print { .shopadm-bar, .shopadm-report .no-print { display: none !important; } .shopadm-report { box-shadow: none; border: 0; } }

@@ -73,6 +73,8 @@ final class AdminController
         'suppliers' => ['name' => 's', 'contact' => 'so', 'phone' => 'so', 'email' => 'so', 'notes' => 'so', 'active' => 'b'],
         // Форматы листов стекла для раскроя (шаблоны)
         'glass_sheets' => ['name' => 's', 'w' => 'i', 'h' => 'i', 'glass' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+        // Цех на планшете: участки, что они видят, связанный этап доски и сдельная расценка
+        'shop_stations' => ['code' => 's', 'name' => 's', 'icon' => 'so', 'view' => 's', 'stage' => 'so', 'rate' => 'f', 'rate_per' => 's', 'sort' => 'i', 'active' => 'b'],
         'settings' => ['value' => 't'],
     ];
 
@@ -109,6 +111,8 @@ final class AdminController
         'hw_articles.hand' => ['L', 'R'],
         'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter', 'pilaster', 'pilaster_metal', 'shtulp', 'shtulp_lock', 'slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush'],
         'kit_rules.cond' => ['any', 'white', 'colored', 'install', 'mosquito', 'door', 'hw_plain'],
+        'shop_stations.view' => ['profile', 'reinf', 'mill', 'weld', 'mullion', 'seal', 'hardware', 'glass', 'glazing', 'mosquito', 'qc', 'general'],
+        'shop_stations.rate_per' => ['item', 'sash', 'pane', 'm2'],
     ];
 
     /** Какое право нужно, чтобы менять таблицу (для настроек — по группе настройки). */
@@ -120,6 +124,9 @@ final class AdminController
             // Раскрой стекла: параметры и форматы листов — технолог (право «раскрой»)
             $table === 'settings' && $settingGrp === 'glass_cut' => ['cutting', 'rules'],
             $table === 'glass_sheets' => ['cutting', 'catalog'],
+            // Цех на планшете: участки, расценки и настройки планшетов — право «цех на планшетах»; модули — администратор
+            $table === 'shop_stations', $table === 'settings' && $settingGrp === 'shop' => ['shop'],
+            $table === 'settings' && $settingGrp === 'modules' => ['system'],
             $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders'], true) ? ['company'] : ['rules'],
             in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors',
                 'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'reinf_catalog'], true) => ['catalog'],
@@ -152,7 +159,7 @@ final class AdminController
     {
         $t = ['articles' => 'Материал', 'hw_articles' => 'Фурнитура', 'hw_items' => 'Состав фурнитуры', 'colors' => 'Цвет', 'glass' => 'Заполнение', 'systems' => 'Система',
             'settings' => 'Настройка', 'hardware' => 'Набор фурнитуры', 'hw_options' => 'Опция фурнитуры', 'kit_rules' => 'Правило комплектации', 'reinf_catalog' => 'Армирование',
-            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'glass_sheets' => 'Формат листа стекла'][$table] ?? $table;
+            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'glass_sheets' => 'Формат листа стекла', 'shop_stations' => 'Участок цеха'][$table] ?? $table;
         $name = trim(implode(' ', array_filter([$row['sku'] ?? $row['code'] ?? null, $row['name'] ?? $row['label'] ?? $row['formula'] ?? null], fn($v) => $v !== null && $v !== ''))) ?: ('#' . ($row['id'] ?? ''));
         return "$t: " . mb_substr($name, 0, 120);
     }
@@ -176,6 +183,7 @@ final class AdminController
             'hw_option_items' => 'option_id, sort, id',
             'glazing_rules' => 'sort, id',
             'glass_sheets' => 'sort, w, h, id',
+            'shop_stations' => 'sort, id',
             default => 'id',
         };
         $where = isset($r->query['grp']) && $p['table'] === 'settings' ? ' WHERE grp = ' . Database::pdo()->quote((string)$r->query['grp']) : '';
@@ -387,6 +395,11 @@ final class AdminController
             foreach (['w' => 'Ширина', 'h' => 'Высота'] as $c => $t) {
                 if (isset($out[$c]) && !isset($errors[$c]) && ($out[$c] < 100 || $out[$c] > 9000)) $errors[$c] = "$t листа — от 100 до 9000 мм";
             }
+        }
+        // Участок цеха: код латиницей; этап — из «Этапов производства» (или пусто — только выработка)
+        if ($table === 'shop_stations') {
+            if (isset($out['code']) && !isset($errors['code']) && !preg_match('/^[a-z][a-z0-9_]{0,19}$/', (string)$out['code'])) $errors['code'] = 'Код: латиница в нижнем регистре, цифры, «_», до 20 знаков';
+            if (isset($out['stage']) && $out['stage'] !== null && !in_array($out['stage'], array_column(ProductionController::stages(), 'code'), true)) $errors['stage'] = 'Нет такого этапа цеха';
         }
         // Состав фурнитуры: открывание — any или список; условие — коды опций и параметры (проверка синтаксиса)
         if ($table === 'hw_items' && isset($out['opening'])) {

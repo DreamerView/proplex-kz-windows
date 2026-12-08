@@ -2,11 +2,11 @@ import { reactive } from 'vue';
 import { api } from './api.js';
 
 /** Кто вошёл и что ему можно. setup — пользователей ещё нет (вход по общему паролю, нужно создать администратора). */
-export const auth = reactive({ loaded: false, user: null, caps: [], setup: false, roles: [], capNames: {}, capGroups: [] });
+export const auth = reactive({ loaded: false, user: null, caps: [], setup: false, roles: [], capNames: {}, capGroups: [], modules: {} });
 
 export async function loadMe() {
   const r = await api.me();
-  Object.assign(auth, { loaded: true, user: r.user, caps: r.caps || [], setup: !!r.setup, roles: r.roles || [], capNames: r.cap_names || {}, capGroups: r.cap_groups || [] });
+  Object.assign(auth, { loaded: true, user: r.user, caps: r.caps || [], setup: !!r.setup, roles: r.roles || [], capNames: r.cap_names || {}, capGroups: r.cap_groups || [], modules: r.modules || {} });
   return auth;
 }
 

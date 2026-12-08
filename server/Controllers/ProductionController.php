@@ -132,6 +132,18 @@ final class ProductionController
         $stage = (string)($in['stage'] ?? '');
         $codes = array_column(self::stages(), 'code');
         $stages = $stage === '*' ? $codes : (in_array($stage, $codes, true) ? [$stage] : throw new HttpException('Неизвестный этап', 422));
+        self::mark($job, $marks, $stages, !empty($in['done']));
+        return self::show($r, $p);
+    }
+
+    /**
+     * Отметить этапы у изделий задания (или снять отметку) и пересчитать статус задания.
+     * Общая для доски выполнения и планшета цеха; неизвестные изделия и этапы пропускаются.
+     */
+    public static function mark(array $job, array $marks, array $stages, bool $on): void
+    {
+        $codes = array_column(self::stages(), 'code');
+        $stages = array_values(array_intersect($stages, $codes));
         $valid = array_column(self::units($job['id']), 'mark');
         $pdo = Database::pdo();
         $add = $pdo->prepare('INSERT IGNORE INTO ' . self::t('job_progress') . ' (job_id, mark, stage) VALUES (?, ?, ?)');
@@ -139,7 +151,7 @@ final class ProductionController
         foreach ($marks as $m) {
             if (!in_array($m, $valid, true)) continue;
             foreach ($stages as $st) {
-                !empty($in['done']) ? $add->execute([$job['id'], $m, $st]) : $del->execute([$job['id'], $m, $st]);
+                $on ? $add->execute([$job['id'], $m, $st]) : $del->execute([$job['id'], $m, $st]);
             }
         }
         // Статус задания по факту выполнения
@@ -151,10 +163,9 @@ final class ProductionController
             $oids = $pdo->query('SELECT order_id FROM ' . self::t('job_orders') . ' WHERE job_id = ' . (int)$job['id'])->fetchAll(\PDO::FETCH_COLUMN);
             \App\Orders::onProduction($oids, true);
         }
-        return self::show($r, $p);
     }
 
-    private static function find(int $id): array
+    public static function find(int $id): array
     {
         $s = Database::pdo()->prepare('SELECT * FROM ' . self::t('jobs') . ' WHERE id = ?');
         $s->execute([$id]);
@@ -164,7 +175,7 @@ final class ProductionController
     }
 
     /** Изделия задания поштучно: маркировка «заказ/позиция[#экземпляр]» — как в раскрое. */
-    private static function units(int $jobId): array
+    public static function units(int $jobId): array
     {
         $rows = Database::pdo()->query('SELECT c.id, c.order_id, c.position, c.name, c.quantity, c.snapshot, o.number order_number, cl.name client_name
             FROM ' . self::t('job_orders') . ' jo JOIN ' . self::t('calculations') . ' c ON c.order_id = jo.order_id
@@ -190,10 +201,17 @@ final class ProductionController
 
     public static function sheets(Request $r, array $p): array
     {
-        $job = self::find((int)$p['id']);
+        return ['data' => self::sheetsData(self::find((int)$p['id']))];
+    }
+
+    /** Документы для участков: изделия, стёкла, комплектация, сетки и (если нужен) групповой раскрой профиля. */
+    public static function sheetsData(array $job, bool $cutting = true): array
+    {
         $pdo = Database::pdo();
         $orderIds = $pdo->query('SELECT order_id FROM ' . self::t('job_orders') . ' WHERE job_id = ' . $job['id'])->fetchAll(\PDO::FETCH_COLUMN);
         $catalog = new Catalog();
+        // Роль артикула: армирование отдельно от профиля (участки «Раскрой профиля» и «Армирование» на планшете)
+        $roles = $pdo->query('SELECT id, role FROM ' . self::t('articles'))->fetchAll(\PDO::FETCH_KEY_PAIR);
         $set = $catalog->settings();
         $items = $pdo->query('SELECT c.*, o.number order_number, cl.name client_name FROM ' . self::t('calculations') . ' c
             JOIN ' . self::t('orders') . ' o ON o.id = c.order_id LEFT JOIN ' . self::t('clients') . ' cl ON cl.id = o.client_id
@@ -218,7 +236,8 @@ final class ProductionController
             $bars = [];
             foreach ($res['cuts'] as $cut) {
                 foreach (\App\Calc\CutOptimizer::pieces($cut) as $pc) {
-                    $bars[] = ['sku' => $cut['sku'], 'name' => $cut['name'], 'label' => $pc['label'], 'len' => $pc['len'], 'angle' => $pc['angle']];
+                    $bars[] = ['sku' => $cut['sku'], 'name' => $cut['name'], 'label' => $pc['label'], 'len' => $pc['len'], 'angle' => $pc['angle'],
+                        'reinf' => str_starts_with((string)($roles[(int)($cut['article_id'] ?? 0)] ?? ''), 'reinf_')];
                 }
             }
             usort($bars, fn($a, $b) => [$a['sku'], $a['label']] <=> [$b['sku'], $b['label']]);
@@ -248,8 +267,15 @@ final class ProductionController
             foreach ($res['meshes'] ?? [] as $m) {
                 $meshes[] = $m + ['mark' => $base, 'qty' => $qty, 'product' => $it['name']];
             }
+            // Уплотнитель на одно изделие — для участка «Уплотнитель» на планшете цеха
+            $seal = [];
+            foreach ($res['bom'] as $b) {
+                if ($b['group'] !== 'Уплотнитель' || ($b['count'] ?? 'item') !== 'item') continue;
+                $seal[] = ['sku' => $b['sku'], 'name' => $b['name'], 'qty' => round((float)$b['qty'], 2), 'unit' => $b['unit']];
+            }
             $products[] = [
                 'mark' => $base, 'qty' => $qty, 'name' => $it['name'], 'order_number' => $it['order_number'], 'client' => $it['client_name'],
+                'item_id' => (int)$it['id'], 'seal' => $seal,
                 'description' => $res['description'], 'geometry' => $g, 'joints' => $res['joints'], 'bars' => $bars,
                 'sashes' => $sashes, 'fills' => $fills, 'warnings' => $res['warnings'],
                 'instances' => array_map(fn($k) => $base . ($qty > 1 ? "#$k" : ''), range(1, $qty)),
@@ -266,14 +292,14 @@ final class ProductionController
         $glass = array_values($glass);
         usort($glass, fn($a, $b) => [$a['formula'], -$a['w'], -$a['h']] <=> [$b['formula'], -$b['w'], -$b['h']]);
 
-        $cutting = CuttingController::build(array_map('intval', $orderIds), $catalog, $set, [
+        $cutting = $cutting ? CuttingController::build(array_map('intval', $orderIds), $catalog, $set, [
             'kerf' => (float)$set['saw_kerf'], 'trim' => (float)$set['bar_trim'], 'remnant_min' => (float)($set['remnant_min'] ?? 0), 'whip' => 0,
-        ]);
+        ]) : null;
         $company = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE skey IN ('company_name', 'company_phone')")->fetchAll(\PDO::FETCH_KEY_PAIR);
-        return ['data' => [
+        return [
             'job' => $job, 'products' => $products, 'glass' => $glass, 'kit' => $kit, 'meshes' => $meshes, 'cutting' => $cutting,
             'errors' => $errors, 'company' => $company, 'date' => date('Y-m-d'),
-        ]];
+        ];
     }
 
     /** Створка для участка фурнитуры: тип, петли, ручка, размеры, комплект. */

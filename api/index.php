@@ -8,6 +8,7 @@ use App\Controllers\CrmController;
 use App\Controllers\CuttingController;
 use App\Controllers\DocumentController;
 use App\Controllers\GlassCutController;
+use App\Controllers\ShopController;
 use App\Controllers\HardwareController;
 use App\Controllers\HwKitController;
 use App\Controllers\HealthController;
@@ -158,6 +159,26 @@ $router->add('PUT', '/jobs/{id}', ProductionController::update(...), 'jobs');
 $router->add('DELETE', '/jobs/{id}', ProductionController::destroy(...), 'jobs');
 $router->add('POST', '/jobs/{id}/progress', ProductionController::progress(...), 'jobs|jobs.progress');
 $router->add('GET', '/jobs/{id}/sheets', ProductionController::sheets(...), 'jobs|jobs.view');
+
+// Цех на планшете (модуль): до входа — экран планшета, вход по PIN, фото (ключ планшета в X-Shop-Terminal, см. Auth::check)
+$router->add('GET', '/shop/public/boot', ShopController::boot(...));
+$router->add('POST', '/shop/public/pin', ShopController::pin(...));
+$router->add('GET', '/shop/public/photo/{id}', ShopController::photo(...));
+// Сотрудник у станка: задания участка, задание, действия (старт, пауза, сделано, отмена), свой PIN, своя выработка
+$router->add('GET', '/shop/tasks', ShopController::tasks(...));
+$router->add('GET', '/shop/jobs/{id}', ShopController::job(...));
+$router->add('GET', '/shop/jobs/{id}/state', ShopController::jobState(...));
+$router->add('POST', '/shop/act', ShopController::act(...));
+$router->add('POST', '/shop/pin', ShopController::setPin(...));
+$router->add('GET', '/shop/me', ShopController::mine(...));
+// Управление: модуль, сейчас в цеху, сотрудники и участки, планшеты, выработка за месяц (участки и расценки — /admin/shop_stations)
+$router->add('GET', '/shop/admin', fn() => ShopController::overview(), 'shop|hr|reports');
+$router->add('PUT', '/shop/module', ShopController::module(...), 'system');
+$router->add('POST', '/shop/terminals', ShopController::addTerminal(...), 'shop');
+$router->add('PUT', '/shop/terminals/{id}', ShopController::updateTerminal(...), 'shop');
+$router->add('DELETE', '/shop/terminals/{id}', ShopController::dropTerminal(...), 'shop');
+$router->add('PUT', '/shop/workers/{id}', ShopController::setWorker(...), 'shop');
+$router->add('GET', '/shop/report', ShopController::report(...), 'shop|hr|reports');
 
 // Справочники и настройки: systems, articles, glass, hardware, colors, sash_limits, kit_rules, settings
 $router->add('GET', '/admin/{table}', AdminController::index(...));

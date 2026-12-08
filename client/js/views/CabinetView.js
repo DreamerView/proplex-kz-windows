@@ -62,6 +62,11 @@ export default {
             <p class="cab-clock__hint">Время ставит сервер, а не телефон. Забыли отметиться — скажите в отдел кадров, там поправят.</p>
           </section>
 
+          <!-- Цех на планшетах (модуль включён): задания своего участка, работа и отметки сделанного -->
+          <a v-if="auth.modules.shop && d.staff.area === 'shop'" href="/shop" class="cab-next cab-shop">
+            <span class="cab-num">⚒</span><span><b>Задания цеха</b><small>карты, изделия, отметки сделанного — как на планшете у станка</small></span><span class="cab-next__go">›</span>
+          </a>
+
           <section v-if="d.learn.progress.lessons_total" class="card cab-card">
             <div class="cab-card__head"><b>Обучение</b><button type="button" class="link-btn small" @click="tab = 'learn'">все уроки</button></div>
             <div class="cab-bar"><i :style="{ width: lessonPct + '%' }"></i></div>

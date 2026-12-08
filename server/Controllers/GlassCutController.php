@@ -21,8 +21,18 @@ final class GlassCutController
     {
         $ids = array_values(array_filter(array_map('intval', explode(',', (string)($r->query['orders'] ?? '')))));
         $catalog = new Catalog();
-        $set = $catalog->settings();
-        $opt = [
+        $opt = self::options($catalog->settings());
+        // Вычет на этот раскрой (пусто — из настроек)
+        if (isset($r->query['deduct']) && is_numeric($r->query['deduct']) && (float)$r->query['deduct'] >= 0) $opt['deduct'] = min(50.0, (float)$r->query['deduct']);
+        $data = $ids ? self::build($ids, $catalog, $opt['deduct'], $opt['temper_one'] === 'наружное')
+            : ['orders' => [], 'order_ids' => [], 'items' => 0, 'groups' => [], 'legend' => [], 'errors' => [], 'skipped' => ['panels' => 0, 'shaped' => 0, 'tempered' => 0]];
+        return ['data' => $data + ['options' => $opt, 'date' => date('Y-m-d')]];
+    }
+
+    /** Параметры раскроя стекла из настроек (страница раскроя и планшет участка «Резка стекла»). */
+    public static function options(array $set): array
+    {
+        return [
             'trim' => self::num($set['glass_cut_trim'] ?? 10),
             'gap' => self::num($set['glass_cut_gap'] ?? 0),
             'remnant_min' => self::num($set['glass_remnant_min'] ?? 300),
@@ -30,11 +40,6 @@ final class GlassCutController
             // «Закалка одного стекла»: какое стекло пакета закаляют — наружное или внутреннее
             'temper_one' => self::outer($set['glass_temper_one'] ?? '') ? 'наружное' : 'внутреннее',
         ];
-        // Вычет на этот раскрой (пусто — из настроек)
-        if (isset($r->query['deduct']) && is_numeric($r->query['deduct']) && (float)$r->query['deduct'] >= 0) $opt['deduct'] = min(50.0, (float)$r->query['deduct']);
-        $data = $ids ? self::build($ids, $catalog, $opt['deduct'], $opt['temper_one'] === 'наружное')
-            : ['orders' => [], 'order_ids' => [], 'items' => 0, 'groups' => [], 'legend' => [], 'errors' => [], 'skipped' => ['panels' => 0, 'shaped' => 0, 'tempered' => 0]];
-        return ['data' => $data + ['options' => $opt, 'date' => date('Y-m-d')]];
     }
 
     /** Заказы для выбора — тем, кто видит раскрой (список закупки им недоступен). */

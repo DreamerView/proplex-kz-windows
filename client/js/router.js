@@ -17,6 +17,7 @@ import CuttingView from './views/CuttingView.js';
 import GlassCutView from './views/GlassCutView.js';
 import JobsView from './views/JobsView.js';
 import JobView from './views/JobView.js';
+import ShopAdminView from './views/ShopAdminView.js';
 import NotFoundView from './views/NotFoundView.js';
 import LoginView from './views/LoginView.js';
 import UsersView from './views/UsersView.js';
@@ -59,6 +60,7 @@ export const router = createRouter({
     { path: '/cutting', component: CuttingView, meta: { title: 'Раскрой и оптимизация', caps: ['cutting', 'cutting.view'] } },
     { path: '/cutting/glass', component: GlassCutView, meta: { title: 'Раскрой стекла', caps: ['cutting', 'cutting.view'] } },
     { path: '/jobs', component: JobsView, meta: { title: 'Задания в цех', caps: ['jobs', 'jobs.view'] } },
+    { path: '/jobs/floor', component: ShopAdminView, meta: { title: 'Цех на планшетах', caps: ['shop', 'hr', 'reports'] } },
     { path: '/jobs/:id(\\d+)', component: JobView, meta: { title: 'Задание в цех', caps: ['jobs', 'jobs.view'] } },
     { path: '/clients', component: ClientsView, meta: { title: 'Клиенты', caps: ['clients', 'orders', 'orders.view'] } },
     { path: '/clients/:id(\\d+)', component: ClientView, meta: { title: 'Клиент', caps: ['clients', 'orders', 'orders.view'] } },

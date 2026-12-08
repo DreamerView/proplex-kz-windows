@@ -16,9 +16,11 @@ const NAV = [
       t('/stock', 'Склад', (p) => p.startsWith('/stock'), ['purchase', 'purchase.view', 'jobs', 'cutting']),
     ] },
     { label: 'Производство', icon: '⚒', tabs: [
-      t('/jobs', 'Задания в цех', (p) => p.startsWith('/jobs'), ['jobs', 'jobs.view']),
+      t('/jobs', 'Задания в цех', (p) => p === '/jobs' || /^\/jobs\/\d/.test(p), ['jobs', 'jobs.view']),
       t('/cutting', 'Раскрой', (p) => p === '/cutting', ['cutting', 'cutting.view']),
       t('/cutting/glass', 'Раскрой стекла', (p) => p.startsWith('/cutting/glass'), ['cutting', 'cutting.view']),
+      // Дополнительный модуль: вкладка видна, когда он включён (администратору — всегда, чтобы включить)
+      { ...t('/jobs/floor', 'Цех на планшетах', (p) => p.startsWith('/jobs/floor'), ['shop', 'hr', 'reports']), when: () => auth.modules.shop || can('system') },
     ] },
     // Сборщики и монтажники: документы, посещаемость, обучение и тесты
     { label: 'Отдел кадров', icon: '☺', tabs: [
@@ -154,7 +156,7 @@ export default {
       return NAV.map((g) => ({
         ...g,
         items: g.items.map((i) => {
-          const tabs = i.tabs.filter((x) => !x.caps || can(...x.caps));
+          const tabs = i.tabs.filter((x) => (!x.caps || can(...x.caps)) && (!x.when || x.when()));
           return { ...i, tabs, to: tabs[0]?.to, active: tabs.some((x) => x.match(path)) };
         }).filter((i) => i.tabs.length),
       })).filter((g) => g.items.length);

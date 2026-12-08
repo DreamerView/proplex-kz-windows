@@ -23,8 +23,8 @@ final class Auth
         // Исполнитель (сборщик в цеху или монтажник): только свой кабинет — отметки, профиль, обучение, тесты (см. WORKER_PATHS)
         'worker' => ['Сборщик / монтажник', []],
     ];
-    /** Что открыто роли worker: вход, свой кабинет и файлы (права на файл проверяет FileController). */
-    public const WORKER_PATHS = ['/me', '/files'];
+    /** Что открыто роли worker: вход, свой кабинет, файлы (права на файл проверяет FileController) и планшет цеха (свои задания). */
+    public const WORKER_PATHS = ['/me', '/files', '/shop'];
     /** Что значит каждое право — для страницы «Пользователи». */
     public const CAPS = [
         'orders' => 'заказы: смотреть и вести', 'orders.view' => 'заказы: только смотреть', 'orders.all' => 'видит все заказы, а не только свои',
@@ -34,12 +34,13 @@ final class Auth
         'cutting' => 'раскрой', 'cutting.view' => 'раскрой: смотреть', 'purchase' => 'заказы поставщикам', 'purchase.view' => 'заказы поставщикам: смотреть',
         'reports' => 'отчёты', 'company' => 'компания, документы, шаблоны', 'users' => 'пользователи и права', 'system' => 'обновления и резервные копии',
         'hr' => 'отдел кадров: сотрудники, документы, посещаемость, результаты тестов', 'training' => 'обучение: править уроки и тесты',
+        'shop' => 'цех на планшетах: участки, расценки, планшеты, выработка',
     ];
     /** Права по разделам — для галочек на странице «Пользователи и права». */
     public const CAP_GROUPS = [
         ['Заказы и клиенты', ['orders', 'orders.view', 'orders.all', 'orders.delete', 'clients', 'calc']],
         ['Деньги и документы', ['payments', 'docs', 'cost', 'reports']],
-        ['Производство', ['jobs', 'jobs.view', 'jobs.progress', 'cutting', 'cutting.view']],
+        ['Производство', ['jobs', 'jobs.view', 'jobs.progress', 'cutting', 'cutting.view', 'shop']],
         ['Снабжение', ['purchase', 'purchase.view']],
         ['Настройки', ['catalog', 'rules']],
         ['Кадры и обучение', ['hr', 'training']],
@@ -69,6 +70,12 @@ final class Auth
         // Ссылки «для клиента» (КП, документ): только GET, доступ — по ключу в адресе
         if (str_starts_with($r->path, '/public/') && $r->method === 'GET') return;
         if (str_starts_with($r->path, '/auth/') && self::hasUsers()) { self::session(); self::load(); return; }
+        // Планшет цеха до входа: экран входа, вход по PIN, фото сотрудников — с ключом подключённого планшета (проверяет ShopController)
+        if (str_starts_with($r->path, '/shop/public/')) {
+            if (self::hasUsers()) { self::session(); self::load(); }
+            if ($r->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') throw new HttpException('Запрос отклонён: обновите страницу', 403);
+            return;
+        }
         if (!self::hasUsers()) {
             self::legacy();
             self::$user = ['id' => null, 'login' => 'admin', 'name' => 'Администратор', 'role' => 'admin', 'legacy' => true];
@@ -201,6 +208,8 @@ final class Auth
             'roles' => array_map(fn($r, $k) => ['v' => $k, 't' => $r[0], 'caps' => $r[1]], self::ROLES, array_keys(self::ROLES)),
             'cap_names' => self::CAPS,
             'cap_groups' => array_map(fn($g) => ['t' => $g[0], 'caps' => $g[1]], self::CAP_GROUPS),
+            // Дополнительные модули (включает администратор или поставщик программы)
+            'modules' => $u ? ['shop' => \App\Controllers\ShopController::enabled()] : [],
         ];
     }
 
@@ -214,25 +223,38 @@ final class Auth
             throw new HttpException('Слишком много неудачных попыток — подождите 5 минут', 429);
         }
         if (!$u || !password_verify($password, $u['password_hash'])) {
-            usleep(400000);
-            if ($u) {
-                $f = (int)$u['failed'] + 1;
-                $pdo->prepare('UPDATE ' . Database::table('users') . ' SET failed = ?, locked_until = ? WHERE id = ?')
-                    ->execute([$f >= 5 ? 0 : $f, $f >= 5 ? date('Y-m-d H:i:s', time() + 300) : null, $u['id']]);
-            }
+            $u ? self::failed($u) : usleep(400000);
             throw new HttpException('Неверный логин или пароль', 401);
         }
-        $pdo->prepare('UPDATE ' . Database::table('users') . ' SET failed = 0, locked_until = NULL, last_login_at = NOW() WHERE id = ?')->execute([$u['id']]);
         if (password_needs_rehash($u['password_hash'], PASSWORD_DEFAULT)) {
             $pdo->prepare('UPDATE ' . Database::table('users') . ' SET password_hash = ? WHERE id = ?')->execute([password_hash($password, PASSWORD_DEFAULT), $u['id']]);
         }
+        self::enter($u, 'Вход в программу');
+        return self::me();
+    }
+
+    /**
+     * Открыть сессию проверенному пользователю (после пароля или PIN на планшете цеха):
+     * сбросить счётчик неудачных попыток, новый идентификатор сессии, запись в журнал.
+     */
+    public static function enter(array $u, string $note): void
+    {
+        Database::pdo()->prepare('UPDATE ' . Database::table('users') . ' SET failed = 0, locked_until = NULL, last_login_at = NOW() WHERE id = ?')->execute([$u['id']]);
         self::session();
         session_regenerate_id(true);
         $_SESSION['uid'] = (int)$u['id'];
         session_write_close();
         self::$user = ['id' => (int)$u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'caps' => $u['caps'] ?? null, 'phone' => $u['phone']];
-        Audit::log('users', (int)$u['id'], 'login', 'Вход в программу');
-        return self::me();
+        Audit::log('users', (int)$u['id'], 'login', $note);
+    }
+
+    /** Неудачная попытка входа: после 5 подряд — пауза 5 минут (пароль и PIN считаются вместе). */
+    public static function failed(array $u): void
+    {
+        usleep(400000);
+        $f = (int)$u['failed'] + 1;
+        Database::pdo()->prepare('UPDATE ' . Database::table('users') . ' SET failed = ?, locked_until = ? WHERE id = ?')
+            ->execute([$f >= 5 ? 0 : $f, $f >= 5 ? date('Y-m-d H:i:s', time() + 300) : null, $u['id']]);
     }
 
     public static function logout(): void

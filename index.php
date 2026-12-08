@@ -26,23 +26,31 @@ $ver = (static function (): string {
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-cache');
 $v = '/v/' . $ver;
+// Цех на планшете (/shop) — отдельное лёгкое приложение: свой ярлык, свой вид, только нужные файлы
+$shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
 ?><!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Proplex Windows</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><?= $shop ? 'Цех — Proplex' : 'Proplex Windows' ?></title>
   <!-- Ярлык на главный экран телефона (кабинет сборщика / монтажника открывается как приложение) -->
-  <link rel="manifest" href="<?= $v ?>/client/manifest.json">
+  <link rel="manifest" href="<?= $v ?>/client/<?= $shop ? 'manifest-shop.json' : 'manifest.json' ?>">
   <link rel="icon" type="image/png" sizes="32x32" href="<?= $v ?>/client/img/app/favicon-32.png">
   <link rel="apple-touch-icon" href="<?= $v ?>/client/img/app/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Proplex">
+  <meta name="apple-mobile-web-app-title" content="<?= $shop ? 'Цех' : 'Proplex' ?>">
   <base href="/">
   <link rel="stylesheet" href="<?= $v ?>/client/css/app.css">
+<?php if ($shop): ?>
+  <link rel="stylesheet" href="<?= $v ?>/client/css/shop.css">
+  <meta name="theme-color" content="#ecebe7">
+  <script>try { if (localStorage.getItem('shop.theme') === 'dark') document.documentElement.classList.add('sx-dark'); } catch (e) {}</script>
+<?php else: ?>
   <link rel="stylesheet" href="<?= $v ?>/client/css/staff.css">
   <script>try { var t = localStorage.getItem('ui.theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+<?php endif; ?>
   <script type="importmap">
   {
     "imports": {
@@ -57,6 +65,6 @@ $v = '/v/' . $ver;
 <body>
   <div id="app"></div>
   <noscript>Включите JavaScript.</noscript>
-  <script type="module" src="<?= $v ?>/client/js/main.js"></script>
+  <script type="module" src="<?= $v ?>/client/js/<?= $shop ? 'shop/main.js' : 'main.js' ?>"></script>
 </body>
 </html>

@@ -293,7 +293,9 @@ final class ProductionController
         usort($glass, fn($a, $b) => [$a['formula'], -$a['w'], -$a['h']] <=> [$b['formula'], -$b['w'], -$b['h']]);
 
         $cutting = $cutting ? CuttingController::build(array_map('intval', $orderIds), $catalog, $set, [
-            'kerf' => (float)$set['saw_kerf'], 'trim' => (float)$set['bar_trim'], 'remnant_min' => (float)($set['remnant_min'] ?? 0), 'whip' => 0,
+            // Те же параметры пилы, что у карты раскроя в офисе (CuttingController::show): торцевой обрез и пропил армирования
+            'kerf' => (float)$set['saw_kerf'], 'trim' => (float)$set['bar_trim'], 'trim_end' => (float)($set['bar_trim_end'] ?? $set['bar_trim']),
+            'kerf_reinf' => (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf']), 'remnant_min' => (float)($set['remnant_min'] ?? 0), 'whip' => 0,
         ]) : null;
         $company = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE skey IN ('company_name', 'company_phone')")->fetchAll(\PDO::FETCH_KEY_PAIR);
         return [

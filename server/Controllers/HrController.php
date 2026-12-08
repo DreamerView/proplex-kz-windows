@@ -118,10 +118,67 @@ final class HrController
             'late' => self::isLate($rows[0]['in_at'], $shift), 'open' => $open, 'entries' => $rows];
     }
 
+    /** День ещё идёт: последняя отметка без ухода и не старше 20 часов, как у openShift (ночная смена после полуночи — тоже). */
+    private static function onShift(array $s): bool
+    {
+        $last = $s['entries'][count($s['entries']) - 1];
+        return $last['out_at'] === null && $last['in_at'] >= date('Y-m-d H:i:s', time() - 20 * 3600);
+    }
+
     private static function month(?string $m): array
     {
         $m = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string)$m) ? (string)$m : date('Y-m');
         return [$m, $m . '-01', date('Y-m-t', strtotime($m . '-01'))];
+    }
+
+    // ---------- Отметки «Пришёл / Ушёл»: общие для кабинета и планшета цеха ----------
+
+    /**
+     * Внутри транзакции: отметки сотрудника меняет только один запрос за раз (двойное нажатие, повтор с планшета
+     * не даст двух открытых смен).
+     */
+    public static function lockStaff(int $uid): void
+    {
+        $q = Database::pdo()->prepare('SELECT id FROM ' . Database::table('users') . ' WHERE id = ? FOR UPDATE');
+        $q->execute([$uid]);
+    }
+
+    /**
+     * Открытая смена: последняя отметка без ухода за 20 часов (может быть и вчерашняя — забыл отметить уход).
+     * at — смена, открытая в этот момент (действие с планшета, пришедшее позже); lock — в транзакции, FOR UPDATE.
+     */
+    public static function openShift(int $uid, bool $lock = false, ?int $at = null): ?array
+    {
+        $t = $at ?? time();
+        $sql = 'SELECT * FROM ' . Database::table('attendance') . ' WHERE user_id = ? AND out_at IS NULL AND in_at >= ?';
+        $args = [$uid, date('Y-m-d H:i:s', $t - 20 * 3600)];
+        if ($at !== null) { $sql .= ' AND in_at <= ?'; $args[] = date('Y-m-d H:i:s', $at + 120); }
+        $q = Database::pdo()->prepare($sql . ' ORDER BY in_at DESC LIMIT 1' . ($lock ? ' FOR UPDATE' : ''));
+        $q->execute($args);
+        return $q->fetch() ?: null;
+    }
+
+    /** «Пришёл»: новая отметка, день — по времени прихода. → id отметки. */
+    public static function clockIn(int $uid, string $at, ?string $geo = null, ?string $note = null): int
+    {
+        Database::pdo()->prepare('INSERT INTO ' . Database::table('attendance') . ' (user_id, day, in_at, in_geo, note) VALUES (?, ?, ?, ?, ?)')
+            ->execute([$uid, substr($at, 0, 10), $at, $geo, $note]);
+        return (int)Database::pdo()->lastInsertId();
+    }
+
+    /** «Ушёл»: закрыть открытую отметку (уход не раньше прихода). → время ухода. */
+    public static function clockOut(array $row, string $at, ?string $geo = null, ?string $note = null): string
+    {
+        $out = max($at, (string)$row['in_at']);
+        Database::pdo()->prepare('UPDATE ' . Database::table('attendance') . ' SET out_at = ?, out_geo = ?, note = COALESCE(?, note) WHERE id = ?')
+            ->execute([$out, $geo, $note, $row['id']]);
+        return $out;
+    }
+
+    /** Работа в цеху по дням — для отдела кадров: {день: {count, hours}} (пустой — {}). */
+    private static function shopCells(array $days): object
+    {
+        return (object)array_map(fn($x) => ['count' => $x['count'], 'hours' => $x['hours']], $days);
     }
 
     // ---------- Сотрудники ----------
@@ -138,10 +195,23 @@ final class HrController
         [$m, $from, $to] = self::month($r->query['month'] ?? null);
         $ent = self::entries($from, $to);
         $todayEnt = $m === date('Y-m') ? $ent : self::entries($today, $today);
+        // Работа в цеху (планшеты): по дням за месяц и сегодня — один запрос на весь список; дни как в табеле (ночная смена — в день прихода)
+        $shopOn = ShopController::enabled();
+        $ids = array_map(fn($u) => (int)$u['id'], $rows);
+        $shopMon = $shopOn ? ShopController::daily($ids, $from, $to, true) : [];
+        $shopDay = !$shopOn ? [] : ($m === date('Y-m') ? $shopMon : ShopController::daily($ids, $today, $today, true));
+        $pay = Auth::can('shop', 'hr', 'reports');
         $out = [];
         foreach ($rows as $u) {
             $id = (int)$u['id'];
             if (!$u['area']) { self::ensureStaff($id); $u['area'] = 'shop'; }
+            $shop = null;
+            if ($shopOn && ($u['area'] === 'shop' || !empty($shopMon[$id]))) {
+                $sm = ShopController::sumDays($shopMon[$id] ?? []);
+                $sd = $shopDay[$id][$today] ?? ['count' => 0, 'hours' => 0.0];
+                $shop = ['today' => ['count' => $sd['count'], 'hours' => $sd['hours']],
+                    'month' => ['count' => $sm['count'], 'hours' => $sm['hours'], 'amount' => $pay ? $sm['amount'] : null]];
+            }
             $days = $ent[$id] ?? [];
             $mon = ['days' => 0, 'hours' => 0.0, 'late' => 0, 'open' => 0];
             foreach ($days as $d => $list) {
@@ -149,7 +219,7 @@ final class HrController
                 $mon['days']++;
                 $mon['hours'] += $s['hours'];
                 if ($s['late']) $mon['late']++;
-                if ($s['open'] && $d < $today) $mon['open']++;
+                if ($s['open'] && $d < $today && !self::onShift($s)) $mon['open']++;
             }
             $mon['hours'] = round($mon['hours'], 1);
             $t = isset($todayEnt[$id][$today]) ? self::daySum($todayEnt[$id][$today], $shift) : null;
@@ -160,7 +230,7 @@ final class HrController
                 'registered' => !empty($u['onboarded_at']), 'pw_temp' => (bool)($u['pw_temp'] ?? 1),
                 'today' => $t ? ['in' => $t['in'], 'out' => $t['out'], 'open' => $t['open'], 'late' => $t['late'], 'hours' => $t['hours']] : null,
                 'month' => $mon, 'learn' => $learn['progress'], 'final' => $learn['final'] ? ['best' => $learn['final']['best'], 'attempts' => $learn['final']['attempts'], 'pass_pct' => $learn['final']['pass_pct']] : null,
-                'mark' => TrainingController::mark($u['hired_on'], $learn['final'])];
+                'mark' => TrainingController::mark($u['hired_on'], $learn['final']), 'shop' => $shop];
         }
         return ['data' => $out, 'month' => $m, 'shift' => $shift, 'areas' => self::AREAS,
             'thresholds' => ['bonus' => (int)TrainingController::setting('hr_bonus_pct', '90'), 'low' => (int)TrainingController::setting('hr_low_pct', '50'), 'days' => (int)TrainingController::setting('hr_final_days', '30')]];
@@ -174,7 +244,7 @@ final class HrController
         [$m, $from, $to] = self::month($r->query['month'] ?? null);
         $shift = self::shift();
         $days = [];
-        foreach (self::entries($from, $to, $u['id'])[$u['id']] ?? [] as $d => $list) $days[] = ['day' => $d] + self::daySum($list, $shift);
+        foreach (self::entries($from, $to, $u['id'])[$u['id']] ?? [] as $d => $list) { $ds = self::daySum($list, $shift); $days[] = ['day' => $d] + $ds + ['now' => self::onShift($ds)]; }
         $learn = TrainingController::overview($u['id'], $s['area']);
         $q = Database::pdo()->prepare('SELECT a.id, a.test_id, a.score, a.total, a.pct, a.passed, a.created_at, t.title, t.kind, l.title AS lesson FROM ' . Database::table('test_attempts') . ' a JOIN '
             . Database::table('tests') . ' t ON t.id = a.test_id LEFT JOIN ' . Database::table('lessons') . ' l ON l.id = t.lesson_id WHERE a.user_id = ? ORDER BY a.created_at DESC, a.id DESC LIMIT 200');
@@ -182,7 +252,25 @@ final class HrController
         $attempts = array_map(fn($a) => ['id' => (int)$a['id'], 'test_id' => (int)$a['test_id'], 'title' => $a['title'], 'kind' => $a['kind'], 'lesson' => $a['lesson'],
             'score' => (int)$a['score'], 'total' => (int)$a['total'], 'pct' => (int)$a['pct'], 'passed' => (bool)$a['passed'], 'at' => $a['created_at']], $q->fetchAll());
         return ['data' => ['user' => $u, 'staff' => $s, 'onboarding' => self::onboarding($u, $s), 'month' => $m, 'days' => $days, 'shift' => $shift, 'learn' => $learn, 'attempts' => $attempts,
-            'mark' => TrainingController::mark($s['hired_on'], $learn['final'])], 'areas' => self::AREAS];
+            'mark' => TrainingController::mark($s['hired_on'], $learn['final']), 'shop' => self::shopMonth($u['id'], $s['area'], $from, $to)], 'areas' => self::AREAS];
+    }
+
+    /**
+     * Работа в цеху за месяц карточки: изделий, часов, начислено, по участкам и по дням (null — модуль выключен
+     * или сотрудник не из цеха и в цеху не работал).
+     */
+    private static function shopMonth(int $uid, string $area, string $from, string $to): ?array
+    {
+        if (!ShopController::enabled()) return null;
+        $byDay = ShopController::daily([$uid], $from, $to, true)[$uid] ?? [];
+        if ($area !== 'shop' && !$byDay) return null;
+        $pay = Auth::can('shop', 'hr', 'reports');
+        $sum = ShopController::sumDays($byDay);
+        $st = ShopController::byStationShift($uid, $from, $to); // по дням табеля, как итог месяца
+        $days = [];
+        foreach ($byDay as $d => $x) $days[] = ['date' => $d, 'count' => $x['count'], 'hours' => $x['hours'], 'amount' => $pay ? $x['amount'] : null];
+        return ['month' => ['count' => $sum['count'], 'hours' => $sum['hours'], 'amount' => $pay ? $sum['amount'] : null,
+            'stations' => array_map(fn($x) => ['code' => $x['code'], 'name' => $x['name'], 'count' => $x['count'], 'amount' => $pay ? $x['amount'] : null], $st)], 'days' => $days];
     }
 
     public static function update(Request $r, array $p): array
@@ -241,17 +329,20 @@ final class HrController
             . " s ON s.user_id = u.id WHERE u.role = 'worker' ORDER BY u.active DESC, u.name")->fetchAll();
         $ent = self::entries($from, $to);
         $today = date('Y-m-d');
+        // Работа в цеху (планшеты) по дням — один запрос на весь журнал; дни как в табеле (ночная смена — в день прихода)
+        $shopOn = ShopController::enabled();
+        $shop = $shopOn ? ShopController::daily(array_map(fn($u) => (int)$u['id'], $people), $from, $to, true) : [];
         $rows = [];
         foreach ($people as $u) {
             $id = (int)$u['id'];
             if ($area !== '' && ($u['area'] ?? 'shop') !== $area) continue;
-            if (!$u['active'] && empty($ent[$id])) continue;
+            if (!$u['active'] && empty($ent[$id]) && empty($shop[$id])) continue;
             $cells = [];
             $tot = ['days' => 0, 'hours' => 0.0, 'late' => 0, 'open' => 0];
             foreach ($ent[$id] ?? [] as $d => $list) {
                 $s = self::daySum($list, $shift);
-                $s['open'] = $s['open'] && $d < $today; // сегодня — ещё на работе, не нарушение
-                $s['now'] = $d === $today && $s['entries'][count($s['entries']) - 1]['out_at'] === null; // сейчас на работе
+                $s['now'] = self::onShift($s); // сейчас на работе (и ночная смена после полуночи)
+                $s['open'] = $s['open'] && $d < $today && !$s['now']; // ещё на работе — не нарушение
                 $cells[$d] = $s;
                 $tot['days']++;
                 $tot['hours'] += $s['hours'];
@@ -259,11 +350,13 @@ final class HrController
                 if ($s['open']) $tot['open']++;
             }
             $tot['hours'] = round($tot['hours'], 1);
-            $rows[] = ['id' => $id, 'name' => $u['name'], 'area' => $u['area'] ?? 'shop', 'active' => (int)$u['active'], 'cells' => (object)$cells, 'totals' => $tot];
+            $sum = ShopController::sumDays($shop[$id] ?? []);
+            $rows[] = ['id' => $id, 'name' => $u['name'], 'area' => $u['area'] ?? 'shop', 'active' => (int)$u['active'], 'cells' => (object)$cells, 'totals' => $tot,
+                'shop' => self::shopCells($shop[$id] ?? []), 'shop_tot' => ['count' => $sum['count'], 'hours' => $sum['hours']]];
         }
         $days = [];
         for ($t = strtotime($from); $t <= strtotime($to); $t += 86400) $days[] = ['d' => date('Y-m-d', $t), 'n' => (int)date('j', $t), 'wd' => (int)date('N', $t)];
-        return ['month' => $m, 'days' => $days, 'today' => $today, 'shift' => $shift, 'rows' => $rows, 'areas' => self::AREAS];
+        return ['month' => $m, 'days' => $days, 'today' => $today, 'shift' => $shift, 'rows' => $rows, 'areas' => self::AREAS, 'shop_on' => $shopOn];
     }
 
     /** Добавить отметку вручную (забыл отметиться). */

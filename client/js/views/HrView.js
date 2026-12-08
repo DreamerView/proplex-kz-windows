@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { can } from '../auth.js';
-import { date } from '../format.js';
+import { date, money } from '../format.js';
 import SettingsForm from '../components/SettingsForm.js';
 
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
@@ -15,7 +15,8 @@ export const MARK_HINT = {
 };
 
 /**
- * Отдел кадров → Сотрудники: сборщики и монтажники (роль worker) — сегодня, месяц, документы, учёба, пометка по итоговому тесту.
+ * Отдел кадров → Сотрудники: сборщики и монтажники (роль worker) — сегодня, месяц, документы, учёба, пометка по итоговому тесту,
+ * работа в цеху на планшетах (изделия и часы за сегодня и месяц).
  * Пометки «к премии» / «под увольнение» — только подсказка руководителю, программа сама ничего не делает.
  */
 export default {
@@ -38,6 +39,7 @@ export default {
         <div class="hr-stat hr-stat--bonus"><b>{{ stat.bonus }}</b><small>к премии</small></div>
         <div class="hr-stat hr-stat--risk"><b>{{ stat.risk }}</b><small>под увольнение / пересдача</small></div>
         <div class="hr-stat"><b>{{ stat.nodoc }}</b><small>без удостоверения</small></div>
+        <div v-if="stat.shop != null" class="hr-stat hr-stat--shop"><b>{{ stat.shop }}</b><small>работали в цеху сегодня</small></div>
       </div>
 
       <div class="hr-grid">
@@ -56,6 +58,12 @@ export default {
             <span><b>{{ p.month.days }}</b> дн.</span><span><b>{{ num(p.month.hours) }}</b> ч</span>
             <span :class="{ 'is-warn': p.month.late }"><b>{{ p.month.late }}</b> опозд.</span>
             <span v-if="p.month.open" class="is-bad"><b>{{ p.month.open }}</b> без ухода</span>
+          </div>
+          <!-- Работа на планшетах цеха: изделия и часы между «Начать» и паузой -->
+          <div v-if="p.shop" class="hr-person__shop" :title="shopTitle(p)">
+            <span class="hr-person__shopi" aria-hidden="true">⚒</span>
+            <span v-if="month === thisMonth">сегодня <b>{{ p.shop.today.count }}</b> изд. · <b>{{ h1(p.shop.today.hours) }}</b> ч</span>
+            <span>за месяц <b>{{ p.shop.month.count }}</b> изд. · <b>{{ h1(p.shop.month.hours) }}</b> ч</span>
           </div>
           <div class="hr-person__learn">
             <div class="cab-bar"><i :style="{ width: (p.learn.lessons_total ? Math.round(p.learn.lessons_done * 100 / p.learn.lessons_total) : 0) + '%' }"></i></div>
@@ -100,6 +108,8 @@ export default {
         now: a.filter((p) => p.today && p.today.open).length, late: a.filter((p) => p.today && p.today.late).length,
         bonus: a.filter((p) => p.mark.code === 'bonus').length, risk: a.filter((p) => p.mark.code === 'risk' || p.mark.code === 'retry').length,
         nodoc: a.filter((p) => p.docs < 1).length,
+        // Цех: у кого сегодня есть работа на планшете (только за текущий месяц и если модуль включён)
+        shop: this.month === this.thisMonth && a.some((p) => p.shop) ? a.filter((p) => p.shop && (p.shop.today.count > 0 || p.shop.today.hours > 0)).length : null,
       };
     },
   },
@@ -110,6 +120,12 @@ export default {
   methods: {
     can, date, initials,
     num: (v) => String(v).replace('.', ','),
+    h1: (v) => String(Math.round((Number(v) || 0) * 10) / 10).replace('.', ','),
+    shopTitle(p) {
+      const m = p.shop.month;
+      return 'Работа на планшетах цеха: изделия, отмеченные сотрудником, и часы между «Начать» и паузой.'
+        + (m.amount != null ? ` За месяц по расценкам: ${money(m.amount)}.` : '');
+    },
     async load() {
       try { this.d = await api.hrStaff({ month: this.month }); this.error = ''; } catch (e) { this.error = e.message; }
     },

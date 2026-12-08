@@ -1,6 +1,6 @@
 // Общее состояние планшета цеха: кто вошёл, участок, планшет, настройки; подсказки внизу экрана; часы и форматы.
 import { reactive } from 'vue';
-import { get, post, net, terminal, setTerminal, flush } from './net.js';
+import { get, post, act, onAct, onActFail, net, terminal, setTerminal, flush, sent } from './net.js';
 
 export const S = reactive({
   ready: false, // первый ответ сервера получен
@@ -100,6 +100,56 @@ export async function logout() {
   await boot();
 }
 
+// ---------- Смена: приход и уход ----------
+// Ответ на любое действие несёт отметку прихода сотрудника ({open, in_at, out_at}) — табель на экране сразу как на сервере.
+// Следом в очереди ещё его действия (отметка, потом уход) — ответ на раннее уже устарел: смена «открылась» бы на миг
+onAct((r, it) => {
+  if (!r || !r.attendance || !S.user || it.user !== S.user.id || !S.user.attendance) return;
+  if (net.queue.some((x) => x.user === it.user)) return;
+  S.user = { ...S.user, attendance: { ...S.user.attendance, ...r.attendance } };
+});
+// Конец смены не принят (задание удалили, участок сняли) — смену всё равно закрыть: «ушёл» без задания, на то же время.
+// Не принят и уход — сказать, на экране смена — как на сервере, а сотрудник остаётся (может закончить смену в «Моя работа»)
+let endFailed = 0;
+onActFail((e, it) => {
+  const b = it.body;
+  if (b.type === 'pause' && b.reason === 'shift_end' && it.user === net.user) { act({ type: 'leave' }, b.at); return; }
+  if (b.type !== 'leave') return;
+  toast(`Смена не закрыта: ${e.message}`, 'bad', 6000);
+  if (it.user === net.user) { endFailed++; boot(); }
+});
+
+/** Отметить приход — сразу на сервер (без связи не получится, и это видно сразу). */
+export async function arrive() {
+  const r = await post('/me/attendance', { action: 'in' });
+  const a = S.user?.attendance || {};
+  const inAt = r?.attendance?.open?.in_at || stamp(serverNow());
+  if (S.user) S.user = { ...S.user, attendance: { ...a, open: true, in_at: inAt } };
+  toast(`Приход отмечен в ${hm(inAt)}`);
+}
+
+/**
+ * Конец смены — одно действие в очереди (уходит и без связи, по своему времени): идёт работа — пауза «Конец смены»,
+ * нет — «ушёл». Сервер заодно отмечает уход в табеле. cur — {job_id, station} идущей работы или null.
+ * На планшете участка — выход к плиткам сотрудников, как только уход дошёл до сервера; без связи сотрудник остаётся
+ * на экране (выйдет по простою), а уход уйдёт сам, когда появится сеть.
+ */
+export async function endShift(cur) {
+  const at = serverNow();
+  const f0 = endFailed;
+  act(cur ? { type: 'pause', reason: 'shift_end', job_id: cur.job_id, station: cur.station } : { type: 'leave' });
+  const a = S.user?.attendance;
+  if (a && a.open) S.user = { ...S.user, attendance: { ...a, open: false, out_at: stamp(at) } };
+  toast(`Смена закрыта в ${clock(at)} — хорошего вечера`);
+  if (!S.terminal) return;
+  const who = S.user?.id;
+  const ok = await sent(4000);
+  if (!S.user || S.user.id !== who) return; // уже вышел сам или по простою
+  if (endFailed !== f0) return; // сервер не принял уход — подсказка уже на экране, сотрудник остаётся
+  if (ok) logout();
+  else toast('Уход сохранится, когда появится сеть', 'warn', 6000);
+}
+
 // ---------- Подсказки ----------
 let seq = 0;
 export function toast(text, kind = 'ok', ms = 3500) {
@@ -117,6 +167,8 @@ const MON = ['января', 'февраля', 'марта', 'апреля', 'м
 const MON_S = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const WD = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
 const pad = (n) => String(n).padStart(2, '0');
+/** Метка времени как у сервера: «2026-12-08 18:05:00» (по часам планшета с поправкой). */
+export const stamp = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 export const clock = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 export const dayLong = (ms) => { const d = new Date(ms); return `${WD[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`; };
 /** «2026-12-08» → «8 дек». */

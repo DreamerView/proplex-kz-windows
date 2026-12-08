@@ -173,6 +173,9 @@ $router->add('POST', '/shop/pin', ShopController::setPin(...));
 $router->add('GET', '/shop/me', ShopController::mine(...));
 // Управление: модуль, сейчас в цеху, сотрудники и участки, планшеты, выработка за месяц (участки и расценки — /admin/shop_stations)
 $router->add('GET', '/shop/admin', fn() => ShopController::overview(), 'shop|hr|reports');
+// Сейчас в цеху: кто у станка, на паузе, на смене, ушёл; сделано и часы за сегодня (главная страница, кадры, мастер)
+$router->add('GET', '/shop/now', fn() => ShopController::now(), 'shop|hr|reports|jobs|jobs.view');
+$router->add('PUT', '/shop/settings', ShopController::saveSettings(...), 'shop');
 $router->add('PUT', '/shop/module', ShopController::module(...), 'system');
 $router->add('POST', '/shop/terminals', ShopController::addTerminal(...), 'shop');
 $router->add('PUT', '/shop/terminals/{id}', ShopController::updateTerminal(...), 'shop');

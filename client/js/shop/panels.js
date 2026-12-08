@@ -1,8 +1,8 @@
-// Что видит участок на планшете: по изделию (ProductDetail) и по заданию целиком (JobMaps — карты раскроя, листы стекла, сводки).
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import CutBar from '../components/CutBar.js';
-import GlassSheet from '../components/GlassSheet.js';
-import { cutGlass, groupSheets, ranges } from '../glassCut.js';
+// Что видит участок на планшете: по изделию (ProductDetail) и по заданию целиком (JobMaps — карты раскроя и листы стекла
+// в просмотре CutViewer, сводки фурнитуры, уплотнителя, остекления, сеток).
+import { computed } from 'vue';
+import CutViewer from './CutViewer.js';
+import { useTicks } from './ticks.js';
 import { num } from './store.js';
 
 const angle = (a) => (a === 'V' ? 'V' : `${a}°`);
@@ -142,66 +142,15 @@ export const ProductDetail = {
   },
 };
 
-/** Ключ отметок «нарезано» на этом планшете (хлысты, листы) — помогает не сбиться; на сервер не уходит. */
-function useTicks(key) {
-  const read = () => { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; } };
-  const ticks = ref(read());
-  watch(ticks, (v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* ничего */ } }, { deep: true });
-  const toggle = (k) => { ticks.value = { ...ticks.value, [k]: !ticks.value[k] }; };
-  return { ticks, toggle };
-}
-
-const normCode = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, '').replace(/,/g, '.');
-
 /** Задание целиком: карты раскроя профиля / армирования, листы стекла, сводки фурнитуры, уплотнителя, остекления, сеток. */
 export const JobMaps = {
   name: 'JobMaps',
-  components: { CutBar, GlassSheet },
+  components: { CutViewer },
   props: { d: { type: Object, required: true }, color: { type: Function, required: true } },
   template: `
-    <div class="sx-maps">
-      <!-- Раскрой профиля и армирования -->
-      <template v-if="view === 'profile' || view === 'reinf'">
-        <p v-if="!d.cutting || !d.cutting.articles.length" class="sx-muted sx-card">Раскраивать нечего.</p>
-        <section v-for="a in (d.cutting ? d.cutting.articles : [])" :key="a.sku" class="sx-card sx-art">
-          <header class="sx-art__head"><b>{{ a.sku }}</b><span>{{ a.name }}</span>
-            <small>хлыст {{ a.whip }} · {{ a.whips }} шт · исп. {{ num(a.use_pct) }}% · пропил {{ a.kerf }}</small>
-            <span class="sx-art__done sx-pill" :class="doneBars(a) >= barsOf(a).total ? 'sx-pill--ok' : 'sx-pill--go'">{{ doneBars(a) }} / {{ barsOf(a).total }} хл.</span></header>
-          <ul v-if="a.oversize && a.oversize.length" class="sx-warn"><li v-for="o in a.oversize" :key="o">Длиннее хлыста: {{ o }}</li></ul>
-          <!-- Подряд идущие хлысты с одинаковым раскроем — одной строкой: сколько хлыстов и для каких изделий -->
-          <div v-for="b in barsOf(a).rows" :key="b.n" class="sx-barrow" :class="{ 'is-done': ticks[a.sku + '|' + b.n] }" @click="toggle(a.sku + '|' + b.n)">
-            <span class="sx-barrow__n">{{ b.n }}<small v-if="b.count > 1">×{{ b.count }}</small></span>
-            <div class="sx-barrow__bar">
-              <cut-bar :bar="b" :whip="a.whip" :kerf="+a.kerf" :trim="+(d.cutting.options.trim || 0)" :color="color" compact/>
-              <small v-if="b.marks" class="sx-barrow__marks">{{ b.count }} хл. одинаково · изделия {{ b.marks }}</small>
-            </div>
-            <span class="sx-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
-          </div>
-        </section>
-        <p class="sx-small sx-muted">Нажмите на хлыст, когда нарежете, — отметка остаётся на этом планшете и помогает не сбиться.</p>
-      </template>
-
-      <!-- Листы стекла -->
-      <template v-else-if="view === 'glass'">
-        <p v-if="glassBusy" class="sx-card sx-muted sx-row"><span class="sx-loader"><i></i><i></i><i></i></span>Считаю раскрой листов…</p>
-        <p v-else-if="!glass.length" class="sx-card sx-muted">Стёкол для резки нет.</p>
-        <section v-for="g in glass" :key="g.code" class="sx-card sx-art">
-          <header class="sx-art__head"><b>{{ g.label }}</b><span>{{ g.pieces.length }} шт</span>
-            <small v-if="g.res">листов {{ g.res.sheets.length }} · полезно {{ num(g.res.totals.usedPct) }}%</small></header>
-          <ul v-if="g.notes.length" class="sx-warn"><li v-for="n in g.notes" :key="n">{{ n }}</li></ul>
-          <ul v-if="g.res && g.res.oversize.length" class="sx-warn"><li v-for="(o, i) in g.res.oversize" :key="i">Больше листа: {{ o.w }}×{{ o.h }} ({{ o.mark }})</li></ul>
-          <p v-if="!g.fmts.length" class="sx-alert sx-alert--bad">Нет формата листа для этого стекла — добавьте в «Раскрой стекла → справочник форматов».</p>
-          <div class="sx-sheets">
-            <!-- Одинаковые листы — одной картой «×N» -->
-            <figure v-for="(s, k) in g.grouped" :key="k" class="sx-sheet" :class="{ 'is-done': ticks[g.code + '|' + s.nums[0]] }" @click="toggle(g.code + '|' + s.nums[0])">
-              <figcaption><b>{{ s.count > 1 ? 'Листы ' + ranges(s.nums) : 'Лист ' + s.nums[0] }}</b><span v-if="s.count > 1" class="sx-tag sx-tag--warn">×{{ s.count }}</span>
-                {{ s.sheet.w }}×{{ s.sheet.h }} · {{ s.sheet.placed.length }} шт на листе</figcaption>
-              <span class="sx-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
-              <glass-sheet :sheet="s.sheet" :color="color"/>
-            </figure>
-          </div>
-        </section>
-      </template>
+    <div class="sx-maps sx-cutmaps" :class="cut ? 'sx-cutmaps--viewer' : 'sx-cutmaps--scroll'">
+      <!-- Раскрой профиля, армирования и листы стекла — просмотр карт во всю панель (листать, на весь экран) -->
+      <cut-viewer v-if="cut" :d="d" :color="color"/>
 
       <!-- Фурнитура: все створки задания и комплектация -->
       <template v-else-if="view === 'hardware'">
@@ -247,39 +196,8 @@ export const JobMaps = {
     </div>`,
   setup(props) {
     const view = computed(() => props.d.station.view);
-    const { ticks, toggle } = useTicks(`shop.ticks.${props.d.job.id}.${props.d.station.code}`);
-    // Строки карты: одинаковый раскрой подряд — одна строка (сотня одинаковых окон — не сотня строк)
-    const merged = computed(() => {
-      const out = {};
-      for (const a of props.d.cutting?.articles || []) {
-        const rows = [];
-        const sig = (b) => b.pieces.map((p) => `${p.len}/${p.angle}/${p.label}`).join(',') + `|${b.free}|${b.remnant ? 1 : 0}`;
-        for (const b of a.bars) {
-          const last = rows[rows.length - 1];
-          if (last && last.sig === sig(b)) { last.list.push(b); continue; }
-          rows.push({ sig: sig(b), list: [b] });
-        }
-        out[a.sku] = {
-          total: a.bars.reduce((t, b) => t + (b.count || 1), 0),
-          rows: rows.map(({ list }) => {
-            if (list.length === 1) return { ...list[0], count: list[0].count || 1, marks: '' };
-            const first = String(list[0].n).split('–')[0];
-            const last = String(list[list.length - 1].n).split('–').pop();
-            const byBase = new Map();
-            for (const b of list) for (const p of b.pieces) {
-              const [base, inst] = String(p.mark).split('#');
-              if (!byBase.has(base)) byBase.set(base, new Set());
-              if (inst) byBase.get(base).add(+inst);
-            }
-            const marks = [...byBase].map(([base, set]) => base + (set.size ? ' № ' + ranges([...set].sort((x, y) => x - y)) : '')).join('; ');
-            return { ...list[0], n: `${first}–${last}`, count: list.reduce((t, b) => t + (b.count || 1), 0), marks };
-          }),
-        };
-      }
-      return out;
-    });
-    const barsOf = (a) => merged.value[a.sku] || { total: 0, rows: [] };
-    const doneBars = (a) => barsOf(a).rows.filter((b) => ticks.value[a.sku + '|' + b.n]).reduce((t, b) => t + b.count, 0);
+    // Профиль, армирование и стекло — карты раскроя (свой просмотр); остальное — сводные таблицы, листаются внутри панели
+    const cut = computed(() => ['profile', 'reinf', 'glass'].includes(view.value));
     const sealTotal = computed(() => {
       const m = new Map();
       for (const p of props.d.products) for (const s of p.seal || []) {
@@ -289,41 +207,7 @@ export const JobMaps = {
       }
       return [...m.values()];
     });
-
-    // Листы стекла: форматы — шаблоны для этого стекла, иначе общие; раскрой считается на планшете
-    const glass = ref([]);
-    const glassBusy = ref(false);
-    // Карту закрыли — счёт остальных групп бросить: иначе он грузит слабый планшет впустую
-    let dead = false;
-    async function cutAll() {
-      const gc = props.d.glass_cut;
-      if (!gc) return;
-      glassBusy.value = true;
-      const fmts = (gc.formats || []).map((f) => ({ key: 't' + f.id, name: f.name, w: +f.w, h: +f.h, toks: String(f.glass || '').split(/[,;]+/).map(normCode).filter(Boolean) }));
-      const out = [];
-      for (const g of gc.groups || []) {
-        await new Promise((r) => setTimeout(r, 0)); // экран не замирает
-        if (dead) return;
-        const pieces = [];
-        for (const p of g.pieces) for (const m of p.marks) pieces.push({ w: p.w, h: p.h, mark: m, label: p.label, shape: p.shape, temper: p.temper });
-        const fit = fmts.filter((f) => f.toks.some((x) => x === g.code || (!g.triplex && /^\d+(\.\d+)?$/.test(x) && +x === +g.mm)));
-        const use = fit.length ? fit : fmts.filter((f) => !f.toks.length);
-        const notes = [];
-        if (g.tempered || pieces.some((x) => x.temper)) notes.push('Закалка: стекло режется до закалки — после закалки не режется.');
-        if (pieces.some((x) => x.shape)) notes.push('Фигурные: на карте прямоугольник по габариту — дальше по шаблону.');
-        if (g.pattern) notes.push('Узорчатое: узор у всех стёкол в одну сторону — без поворота.');
-        let res = null;
-        try {
-          res = use.length && pieces.length ? cutGlass(pieces, use, { trim: gc.options.trim, gap: gc.options.gap, remnantMin: gc.options.remnant_min, rotate: !g.pattern, effort: 1 }) : null;
-        } catch (e) { notes.push('Не удалось посчитать раскрой: ' + e.message); }
-        out.push({ ...g, pieces, fmts: use, notes, res, grouped: res ? groupSheets(res.sheets) : [] });
-      }
-      glass.value = out;
-      glassBusy.value = false;
-    }
-    onMounted(() => { if (view.value === 'glass') cutAll(); });
-    onUnmounted(() => { dead = true; });
-    return { view, ticks, toggle, barsOf, doneBars, sealTotal, glass, glassBusy, num, ranges };
+    return { view, cut, sealTotal, num };
   },
 };
 

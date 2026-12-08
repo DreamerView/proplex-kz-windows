@@ -20,9 +20,18 @@ export default {
     compact: { type: Boolean, default: false },
     print: { type: Boolean, default: false },
     color: { type: Function, required: true },
+    /**
+     * Крупно (планшет цеха): высокий хлыст, в отрезке — длина, элемент и изделие. Без big всё как раньше.
+     * height — высота хлыста, px; scale — сколько CSS-пикселей на 1 мм хлыста: подпись, которой не хватает места,
+     * мельчает, встаёт вертикально или прячется — число никогда не обрезается наполовину; markText — как показать метку изделия.
+     */
+    big: { type: Boolean, default: false },
+    height: { type: Number, default: null },
+    scale: { type: Number, default: null },
+    markText: { type: Function, default: null },
   },
   template: `
-    <div class="cbar" :class="{ 'cbar--compact': compact, 'cbar--print': print }">
+    <div class="cbar" :class="{ 'cbar--compact': compact && !big, 'cbar--print': print, 'cbar--big': big }" :style="big && height ? { height: height + 'px' } : null">
       <svg class="cbar__svg" :viewBox="'0 0 ' + whip + ' 100'" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient :id="id + 'g'" x1="0" y1="0" x2="0" y2="1">
@@ -54,7 +63,14 @@ export default {
         <!-- Кант в конце -->
         <rect v-if="tEnd > 0" :x="whip - tEnd" y="8" :width="tEnd" height="84" :fill="'url(#' + id + 'h)'"/>
       </svg>
-      <div class="cbar__labels">
+      <div v-if="big" class="cbar__labels">
+        <span v-for="(l, i) in bigLabels" :key="i" class="cbar__lbl cbar__lbl--big" :class="['is-' + l.mode, l.free && 'cbar__lbl--free', l.free && bar.remnant && 'is-remnant']"
+              :style="{ left: pct(l.x), width: pct(l.len) }" :title="l.title">
+          <b v-if="l.mode !== 'none'" :style="{ fontSize: l.fs + 'px' }">{{ l.text }}</b>
+          <small v-for="(s, k) in l.lines" :key="k" :style="{ fontSize: bigFs.sub + 'px' }">{{ s }}</small>
+        </span>
+      </div>
+      <div v-else class="cbar__labels">
         <span v-for="(p, i) in layout.pieces" :key="i" class="cbar__lbl" :style="{ left: pct(p.x), width: pct(p.len) }"
               :title="p.mark + ' · ' + p.label + ' · ' + p.len + ' мм · рез ' + angleText(p.angle)">
           <b>{{ Math.round(p.len) }}</b><small v-if="!print">{{ p.mark }}<template v-if="p.angle !== 45"> · {{ angleText(p.angle) }}</template></small>
@@ -92,6 +108,58 @@ export default {
       });
       const end = Math.min(this.whip - this.tEnd, x);
       return { pieces, end, free: Math.max(0, this.whip - this.tEnd - end) };
+    },
+    /** Крупный хлыст: шрифт длины и строк под ней — от высоты хлыста; сколько строк влезает по высоте. */
+    bigFs() {
+      const h = this.height || 60;
+      // Высокий хлыст (мало строк на странице) — и подписи крупнее: читаются от станка
+      const len = Math.max(15, Math.min(40, Math.round(h * 0.3)));
+      const sub = Math.max(12, Math.min(20, Math.round(h * 0.16)));
+      const room = h - 6;
+      return { h, len, sub, lines: room >= len * 1.15 + sub * 2.4 ? 2 : room >= len * 1.15 + sub * 1.2 ? 1 : 0 };
+    },
+    /**
+     * Подписи крупного хлыста. Длина — целиком или никак: крупно; мельче (13 px); вертикально; не влезла — только цвет отрезка
+     * (размер в подсказке). Под длиной — элемент (угол, если не 45°) и изделие, по ширине отрезка — с многоточием.
+     */
+    bigLabels() {
+      if (!this.big) return [];
+      const F = this.bigFs;
+      const out = [];
+      const fit = (len, text) => {
+        const px = this.scale ? len * this.scale : Infinity;
+        const w = (f) => text.length * f * 0.62 + 6;
+        if (px >= w(F.len)) return { mode: 'full', fs: F.len, px };
+        // Не влезает крупно — самый крупный шрифт, что влезает по ширине отрезка (не сразу мелкий)
+        const fs = Math.floor((px - 6) / (text.length * 0.62));
+        if (fs >= Math.max(15, F.len * 0.75)) return { mode: 'full', fs, px };
+        if (fs >= 13) return { mode: 'num', fs: Math.min(fs, F.len), px };
+        if (px >= F.len * 1.2 + 2 && F.h >= w(F.len)) return { mode: 'vert', fs: F.len, px };
+        if (px >= 13 * 1.2 + 2 && F.h >= w(13)) return { mode: 'vert', fs: 13, px };
+        return { mode: 'none', fs: 0, px };
+      };
+      for (const p of this.layout.pieces) {
+        const text = String(Math.round(p.len));
+        const f = fit(p.len, text);
+        const mark = p.mark ? (this.markText ? this.markText(p.mark) : String(p.mark)) : '';
+        const el = (p.label || '') + (p.angle !== 45 && p.angle !== '45' ? ` · ${this.angleText(p.angle)}` : '');
+        let lines = [];
+        if (f.mode === 'full' && f.px >= 40) {
+          if (F.lines >= 2) lines = [el, mark].filter(Boolean);
+          else if (F.lines === 1) lines = [[mark, el].filter(Boolean).join(' · ')].filter(Boolean);
+        }
+        out.push({ x: p.x, len: p.len, text, lines, ...f, title: `${mark} · ${p.label || ''} · ${text} мм · рез ${this.angleText(p.angle)}` });
+      }
+      const free = this.layout.free;
+      if (free > 0) {
+        const text = String(Math.round(this.bar.free ?? free));
+        const f = fit(free, text);
+        const word = this.bar.remnant ? 'деловой остаток' : 'отход';
+        // Остаток / отход — мельче отрезков: глаз сначала видит, что резать
+        out.push({ x: this.layout.end, len: free, text, free: true, lines: f.mode === 'full' && f.px >= 40 && F.lines ? [word] : [], ...f, fs: Math.min(f.fs, Math.round(F.len * 0.72)),
+          title: this.bar.remnant ? `Деловой остаток ${text} мм — на склад` : `Отход ${text} мм` });
+      }
+      return out;
     },
   },
   methods: {

@@ -1,9 +1,16 @@
-// Экран входа планшета цеха: на подключённом планшете — плитки сотрудников и PIN (крупные цифры),
-// на любом устройстве — логин и пароль. После первого входа по паролю на планшете — придумать PIN.
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
-import { S, take, boot, toast, clock, dayLong, rememberPw } from './store.js';
+// Экран входа планшета цеха — первая страница планшета участка: плитки сотрудников этого участка (кто уже работает,
+// на паузе, на смене, ушёл) во весь экран без прокрутки, касание — PIN — и сразу работа: приход отмечается сам,
+// незаконченное задание открывается. На любом устройстве — логин и пароль. После первого входа по паролю — придумать PIN.
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { useRouter } from 'vue-router';
+import { S, take, boot, toast, clock, dayLong, rememberPw, setStation } from './store.js';
 import { post } from './net.js';
 import { Icon, StationIcon, Sheet, Avatar, buzz } from './ui.js';
+
+// Состояние сотрудника сегодня — подпись на плитке
+const STATE = { work: 'работает', pause: 'пауза', left: 'ушёл' };
+// Плитка: не крупнее и не мельче этого (px); мельче — список листается внутри, а не сжимается до нечитаемого
+const TILE_MAX = 240, TILE_MIN = 132;
 
 export { Avatar };
 
@@ -95,7 +102,7 @@ export default {
   name: 'LoginScreen',
   components: { Avatar, PinPad, PinSetup, SxIcon: Icon, StationIcon, SxSheet: Sheet },
   template: `
-    <div class="sx-login">
+    <div class="sx-login" :class="{ 'sx-login--tiles': tiles }">
       <header class="sx-login__head">
         <div class="sx-brand"><span class="sx-logo"><sx-icon name="window"/></span><span><b>{{ S.company || 'Proplex' }}</b><small>Цех</small></span></div>
         <div class="sx-login__clock"><b>{{ clock(S.now) }}</b><span class="sx-cap">{{ dayLong(S.now) }}</span></div>
@@ -111,22 +118,26 @@ export default {
         <a class="sx-btn sx-btn--soft sx-btn--lg" href="/">Открыть программу<sx-icon name="arrow-r"/></a>
       </section>
 
-      <!-- Плитки сотрудников подключённого планшета -->
-      <template v-else-if="S.module && S.terminal && mode !== 'password'">
+      <!-- Плитки сотрудников подключённого планшета: размер — по месту на экране, чтобы все были видны сразу -->
+      <template v-else-if="tiles">
         <div class="sx-login__title">
           <h1>Кто работает?</h1>
           <p class="sx-login__where"><span><sx-icon name="tablet"/>Планшет «{{ S.terminal.name }}»</span><span v-if="termStation"><station-icon :st="termStation" size="xs"/>{{ termStation.name }}</span></p>
         </div>
-        <div v-if="shown.length" class="sx-people">
-          <button v-for="(w, k) in shown" :key="w.id" type="button" class="sx-person" :style="{ animationDelay: Math.min(k, 12) * 35 + 'ms' }" @click="choose(w)">
-            <avatar :id="w.id" :name="w.name" :photo="w.photo" size="xl"/>
-            <b>{{ w.name }}</b>
+        <div ref="grid" class="sx-people" :class="{ 'is-scroll': fit.scroll }" :style="{ '--cols': fit.cols, '--tw': fit.w + 'px', '--th': fit.h + 'px', '--ava': fit.ava + 'px' }">
+          <button v-for="(w, k) in shown" :key="w.id" type="button" class="sx-person" :class="w.state ? 'is-' + w.state : ''"
+            :style="{ animationDelay: Math.min(k, 12) * 35 + 'ms' }" :aria-label="w.name + (badge(w) ? ', ' + badge(w) : '')" @click="choose(w)">
+            <avatar :id="w.id" :name="w.name" :photo="w.photo"/>
+            <b class="sx-person__name">{{ w.name }}</b>
+            <!-- Строка состояния есть всегда (пустая — тоже): обновление после входа другого сотрудника не двигает плитки -->
+            <span class="sx-person__state"><span v-if="badge(w)" class="sx-person__badge"><i v-if="w.state === 'work'" class="sx-live"></i>{{ badge(w, fit.w < 150) }}</span></span>
           </button>
+          <section v-if="!shown.length" class="sx-card sx-empty sx-people__empty">
+            <div class="sx-empty__ico"><sx-icon name="users"/></div>
+            <p v-if="hiddenN" class="sx-muted">К участку этого планшета пока никто не назначен — нажмите «Все сотрудники» ниже.</p>
+            <p v-else class="sx-muted">Здесь появятся сотрудники, которые задали PIN. Первый раз войдите по логину и паролю — программа предложит придумать PIN.</p>
+          </section>
         </div>
-        <section v-else class="sx-card sx-empty">
-          <div class="sx-empty__ico"><sx-icon name="users"/></div>
-          <p class="sx-muted">Здесь появятся сотрудники, которые задали PIN. Первый раз войдите по логину и паролю — программа предложит придумать PIN.</p>
-        </section>
         <div class="sx-login__foot">
           <button v-if="hiddenN" type="button" class="sx-btn sx-btn--soft" @click="all = !all"><sx-icon name="users"/>{{ all ? 'Только этот участок' : 'Все сотрудники (+' + hiddenN + ')' }}</button>
           <button type="button" class="sx-btn sx-btn--ghost" @click="mode = 'password'"><sx-icon name="key"/>Войти по логину и паролю</button>
@@ -157,6 +168,7 @@ export default {
       </section>
     </div>`,
   setup() {
+    const router = useRouter();
     const mode = ref('tiles');
     const who = ref(null);
     const busy = ref(false);
@@ -164,18 +176,71 @@ export default {
     const login = ref('');
     const password = ref('');
     const all = ref(false);
+    const tiles = computed(() => S.module && !!S.terminal && mode.value !== 'password');
     const termStation = computed(() => S.stations.find((s) => s.code === S.terminal?.station) || null);
-    const shown = computed(() => S.workers.filter((w) => all.value || w.here));
+    // Сначала свои (назначены на участок планшета), по кнопке «Все сотрудники» — за ними остальные
+    const shown = computed(() => [...S.workers.filter((w) => w.here), ...(all.value ? S.workers.filter((w) => !w.here) : [])]);
     const hiddenN = computed(() => S.workers.filter((w) => !w.here).length);
+    // В узкой плитке время прихода — без «на смене» (полностью — в подписи для экранного диктора)
+    const badge = (w, short = false) => (w.state === 'here' ? (w.att_in ? `${short ? 'с' : 'на смене с'} ${w.att_in}` : 'на смене') : STATE[w.state] || '');
+
+    // Сетка плиток — под место на экране: перебираем число столбцов и берём то, при котором плитка крупнее всего.
+    // Плитка чуть выше ширины (фото, имя в две строки, состояние). Совсем много людей — плитки не мельче TILE_MIN, список листается
+    const grid = ref(null);
+    const fit = ref({ cols: 4, w: 180, h: 200, ava: 96, scroll: false });
+    function measure() {
+      const el = grid.value;
+      if (!el || !el.clientWidth || !el.clientHeight) return;
+      const n = Math.max(1, shown.value.length);
+      const W = el.clientWidth, H = el.clientHeight, G = W < 700 ? 10 : 14;
+      let best = null;
+      for (let c = 1; c <= n; c++) {
+        const r = Math.ceil(n / c);
+        const w = Math.min(TILE_MAX, (W - G * (c - 1)) / c), h = Math.min(TILE_MAX, (H - G * (r - 1)) / r);
+        const s = Math.min(w / 0.82, h); // размер плитки — по меньшему из «хватает ширины» и «хватает высоты»
+        if (!best || s >= best.s) best = { c, w, h, s };
+      }
+      let { c: cols, w, h } = best;
+      const scroll = h < TILE_MIN;
+      if (scroll) { cols = Math.max(1, Math.floor((W + G) / (TILE_MIN * 0.9 + G))); w = (W - G * (cols - 1)) / cols; h = TILE_MIN + 18; }
+      // Фото — что остаётся от плитки за вычетом полей и промежутков (42px), строки состояния (24px) и имени в две строки
+      // (2.4em при шрифте .95em — растёт со шрифтом экрана)
+      const em = parseFloat(getComputedStyle(el).fontSize) || 16;
+      const ava = Math.round(Math.max(44, Math.min(112, h - 66 - 2.3 * em, w - 28)));
+      fit.value = { cols, w: Math.floor(w), h: Math.floor(h), ava, scroll };
+    }
+    let ro = null;
+    function observe() {
+      ro?.disconnect();
+      if (!grid.value) return;
+      if (window.ResizeObserver) { ro = new ResizeObserver(() => measure()); ro.observe(grid.value); }
+      measure();
+    }
+    watch(grid, () => nextTick(observe));
+    watch(() => shown.value.length, () => nextTick(measure));
+    onMounted(() => nextTick(observe));
+    onUnmounted(() => ro?.disconnect());
 
     const choose = (w) => { who.value = w; error.value = ''; mode.value = 'pin'; };
     const cancelPin = () => { if (!busy.value) { mode.value = 'tiles'; error.value = ''; } };
+    // После входа по PIN: приход отмечен сам — сказать; было незаконченное задание — сразу в него,
+    // иначе — список заданий (а не экран, где остановился прежний сотрудник)
+    function afterPin(r) {
+      if (r.auto_in) toast(`Приход отмечен в ${clock(r.auto_in.in_ms)}`);
+      const res = r.resume;
+      const ok = res && res.job_id && (S.user?.stations || []).includes(res.station) && S.stations.some((x) => x.code === res.station);
+      if (ok) {
+        setStation(res.station);
+        router.replace({ path: `/shop/job/${res.job_id}`, query: { station: res.station } });
+      } else if (router.currentRoute.value.path !== '/shop') router.replace('/shop');
+    }
     async function pinLogin(pin) {
       busy.value = true; error.value = '';
       try {
         const r = await post('/shop/public/pin', { user_id: who.value.id, pin });
         take(r);
         mode.value = 'tiles';
+        afterPin(r);
       } catch (e) {
         error.value = e.message;
       } finally { busy.value = false; }
@@ -192,6 +257,6 @@ export default {
         error.value = e.status === 401 ? 'Неверный логин или пароль' : e.message;
       } finally { busy.value = false; }
     }
-    return { S, mode, who, busy, error, login, password, all, termStation, shown, hiddenN, choose, cancelPin, pinLogin, pwLogin, boot, clock, dayLong };
+    return { S, mode, who, busy, error, login, password, all, tiles, termStation, shown, hiddenN, badge, grid, fit, choose, cancelPin, pinLogin, pwLogin, boot, clock, dayLong };
   },
 };

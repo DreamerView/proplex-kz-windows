@@ -116,13 +116,15 @@ function retryLater(tries) {
 }
 
 /**
- * Действие сотрудника: {type, job_id, station, marks?, reason?}. Сразу в очередь (на планшете), потом на сервер.
- * Время — по часам сервера (с поправкой), чтобы отметка без связи легла на своё время.
+ * Действие сотрудника: {type, job_id, station, marks?, reason?} или уход со смены без работы {type: 'leave'} (без задания
+ * и участка). Сразу в очередь (на планшете), потом на сервер — по порядку, каким бы ни было действие.
+ * Время — по часам сервера (с поправкой), чтобы отметка без связи легла на своё время; at — своё время (повтор взамен
+ * непринятого действия ложится на время того).
  */
-export function act(body) {
+export function act(body, at = Date.now() + net.offset) {
   if (!net.user) throw new NetError('Войдите заново', 401);
   const uid = uuid();
-  const item = { uid, user: net.user, body: { ...body, uid, at: Date.now() + net.offset }, tries: 0 };
+  const item = { uid, user: net.user, body: { ...body, uid, at }, tries: 0 };
   net.queue.push(item);
   saveQueue();
   flush();
@@ -158,6 +160,19 @@ export async function flush() {
 /** Сколько действий ждут отправки: мои и чужие (другой сотрудник вышел, не дождавшись связи). */
 export const pendingMine = () => net.queue.filter((x) => x.user === net.user).length;
 export const pendingOthers = () => net.queue.filter((x) => x.user !== net.user).length;
+
+/** Дождаться, пока действия вошедшего сотрудника уйдут на сервер, — не дольше ms: true — ушли, false — ещё ждут (нет связи). */
+export function sent(ms = 4000) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const tick = () => {
+      if (!pendingMine()) resolve(true);
+      else if (Date.now() - t0 >= ms) resolve(false);
+      else setTimeout(tick, 150);
+    };
+    tick();
+  });
+}
 /**
  * Очередь «движется»: отметки сотрудника ждут отправки или уходят прямо сейчас — списки с сервера пока без них, не показывать.
  * Застрявшая (сервер отвечает, но раз за разом отказывает: 5xx, 429) не в счёт — иначе экраны перестанут обновляться до конца смены.

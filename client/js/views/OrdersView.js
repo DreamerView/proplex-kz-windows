@@ -5,6 +5,7 @@ import { auth, can } from '../auth.js';
 import { money, date, shortNo } from '../format.js';
 import ClientPicker from '../components/ClientPicker.js';
 import StageBar from '../components/StageBar.js';
+import ShopNow from '../components/ShopNow.js';
 
 /** Долг — с договора и дальше; у заявок и КП клиент ещё ничего не должен. */
 const DEBT_FROM = ['contract', 'prepaid', 'production', 'ready', 'installing', 'done'];
@@ -13,14 +14,17 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 /**
  * Заказы — главная страница работы: сверху что сделать сегодня, ниже — заказы по этапам
  * (продажа, договор и оплата, производство, монтаж, завершённые, отказы) со шкалой этапа и оплатой.
- * Сводка по деньгам (в работе, долги, оплачено) — по кнопке «Сводка».
+ * Сводка по деньгам (в работе, долги, оплачено) — по кнопке «Сводка». Сверху — строка «Цех сейчас» (если подключён цех на планшетах).
  */
 export default {
   name: 'OrdersView',
-  components: { ClientPicker, StageBar },
+  components: { ClientPicker, StageBar, ShopNow },
   template: `
     <p v-if="unprotected" class="alert alert--error">⚠ Программа открыта без пароля: клиенты, цены и маржа доступны всем, кто знает адрес.
       <router-link to="/login" class="btn btn--xs">Создать администратора</router-link> — после этого вход только по логину и паролю.</p>
+
+    <!-- Цех сейчас: кто работает на планшетах, сколько сделано за сегодня (модуль цеха включён) -->
+    <shop-now/>
 
     <!-- Сегодня: что требует внимания -->
     <div v-if="todo.length" class="ord-todo">

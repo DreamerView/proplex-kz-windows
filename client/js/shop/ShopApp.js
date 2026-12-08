@@ -1,5 +1,6 @@
 // Планшет цеха: оболочка — вход, выбор участка, верхняя панель (участок, часы, связь, сотрудник), подсказки,
 // выход сотрудника после простоя на планшете участка (следующий входит по своему PIN), связь и очередь отметок.
+// Оболочка ровно в высоту экрана: страница не прокручивается, экраны раскладываются во всю высоту, листаются списки внутри.
 // Экраны сменяют друг друга плавно: вперёд — сдвиг вправо, назад — влево; окна и подсказки появляются мягко.
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -51,29 +52,32 @@ export default {
         <login-screen v-else-if="!S.module || !S.user" key="login"/>
 
         <div v-else key="app" class="sx-shell">
+          <!-- Верхняя панель — одна низкая строка: участок, связь, часы, сотрудник, выход -->
           <header class="sx-top">
             <button type="button" class="sx-top__station" :disabled="myStations.length < 2 && !!S.station" @click="picking = true">
-              <station-icon :st="st"/>
+              <station-icon :st="st" size="sm"/>
               <span class="sx-top__st"><small>{{ S.terminal ? 'Планшет «' + S.terminal.name + '»' : 'Участок' }}</small><b>{{ st ? st.name : 'выберите' }}</b></span>
               <sx-icon v-if="myStations.length > 1" name="chev-d" class="sx-top__chev"/>
             </button>
-            <div class="sx-top__spacer"></div>
+            <!-- Нет связи, отметки ждут отправки — плашкой в середине панели (на телефоне — поверх экрана под панелью):
+                 появляется и исчезает, ничего не сдвигая -->
+            <div class="sx-top__mid">
+              <transition name="sx-drop">
+                <div v-if="netLong" class="sx-netbar" :class="netClass" :title="netLong">
+                  <sx-icon :name="net.online ? 'upload' : 'wifi-off'"/><span class="sx-netbar__t">{{ netLong }}</span>
+                  <button v-if="mine" type="button" class="sx-netbar__go" @click="flush">Отправить</button>
+                </div>
+              </transition>
+            </div>
             <div class="sx-net" :class="netClass" :title="netText" role="status"><sx-icon :name="netIcon"/><span>{{ netShort }}</span></div>
             <div class="sx-top__clock">{{ clock(S.now) }}</div>
             <router-link to="/shop/me" class="sx-top__me" :title="'Моя работа — ' + S.user.name" aria-label="Моя работа">
-              <avatar :id="S.user.id" :name="S.user.name" :photo="S.user.photo"/><span class="sx-top__name">{{ S.user.name }}</span>
+              <avatar :id="S.user.id" :name="S.user.name" :photo="S.user.photo" size="sm"/><span class="sx-top__name">{{ S.user.name }}</span>
             </router-link>
-            <button type="button" class="sx-iconbtn sx-iconbtn--soft" @click="logout" aria-label="Выйти" title="Выйти"><sx-icon name="logout"/></button>
+            <button type="button" class="sx-iconbtn sx-iconbtn--soft sx-top__out" @click="logout" aria-label="Выйти" title="Выйти"><sx-icon name="logout"/></button>
           </header>
 
-          <transition name="sx-drop">
-            <div v-if="netLong" class="sx-netbar" :class="netClass" role="status">
-              <sx-icon :name="net.online ? 'upload' : 'wifi-off'"/><span>{{ netLong }}</span>
-              <button v-if="mine" type="button" class="sx-btn sx-btn--sm sx-btn--soft" @click="flush">Отправить сейчас</button>
-            </div>
-          </transition>
-
-          <main class="sx-main">
+          <main ref="main" class="sx-main">
             <!-- Нельзя работать на планшете — объяснить -->
             <section v-if="!S.user.eligible" class="sx-card sx-hero">
               <div class="sx-hero__ico"><sx-icon name="lock"/></div>
@@ -93,7 +97,7 @@ export default {
 
             <station-picker v-else-if="!S.station || picking" @done="picked"/>
             <router-view v-else v-slot="{ Component, route }">
-              <transition :name="pageTr" mode="out-in">
+              <transition :name="pageTr" mode="out-in" @after-leave="toTop">
                 <component :is="Component" :key="route.path + '|' + S.station"/>
               </transition>
             </router-view>
@@ -121,6 +125,7 @@ export default {
     </div>`,
   setup() {
     const router = useRouter();
+    const main = ref(null);
     const picking = ref(false);
     const pinAsked = ref(false);
     const st = computed(() => stationOf(S.station));
@@ -131,6 +136,8 @@ export default {
     const pageTr = ref('sx-fwd');
     const depth = (p) => (/^\/shop\/?$/.test(p) ? 0 : 1);
     const offNav = router.beforeEach((to, from) => { pageTr.value = depth(to.path) < depth(from.path) ? 'sx-back' : 'sx-fwd'; });
+    // Прежний экран ушёл — новый начинается сверху (прокручивается только на телефоне, если не влез)
+    const toTop = () => { if (main.value) main.value.scrollTop = 0; };
 
     // Сменили участок, стоя в задании, — к списку нового участка (задание открыто для прежнего: отметки ушли бы туда).
     // Сначала уходим со страницы задания, потом убираем выбор участка — иначе задание успело бы открыться заново.
@@ -199,7 +206,11 @@ export default {
       window.removeEventListener('shop:401', on401);
       document.removeEventListener('visibilitychange', onVisible);
     });
-    watch(() => S.user?.id, () => { pinAsked.value = false; picking.value = false; touch(); });
-    return { S, net, once, picking, pinAsked, st, myStations, askPin, pageTr, mine, netClass, netIcon, netShort, netText, netLong, idleLeft, touch, logout, flush, clock, picked };
+    watch(() => S.user?.id, (id) => {
+      pinAsked.value = false; picking.value = false; touch();
+      // Сотрудник вышел — следующий начинает со списка заданий, а не с задания прежнего (экран входа закрывает всё, переход не виден)
+      if (!id && router.currentRoute.value.path !== '/shop') router.replace('/shop');
+    });
+    return { S, net, once, main, picking, pinAsked, st, myStations, askPin, pageTr, toTop, mine, netClass, netIcon, netShort, netText, netLong, idleLeft, touch, logout, flush, clock, picked };
   },
 };

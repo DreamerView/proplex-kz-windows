@@ -1,15 +1,28 @@
-// Экран задания на планшете: сначала — что за изделия и заказ (эскизы листаются пальцем), потом «Начать»,
-// пауза с причиной, другой заказ, «Сделано» по каждому изделию. Отметки сразу видны на экране, на сервер уходят очередью.
+// Экран задания на планшете — ровно в экран, без прокрутки страницы: одна строка шапки (задание, заказчик, срок, кольцо,
+// вкладки), под ней во всю оставшуюся высоту — изделия (листаются пальцем), карты раскроя или отметки, внизу — кнопки работы.
+// Пауза с причиной, другой заказ, «Сделано» по каждому изделию. Отметки сразу видны на экране, на сервер уходят очередью.
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { ProductDetail, JobMaps, MAPS_TAB } from './panels.js';
-import { S, stationOf, toast, serverNow, timer, due, hm, clock, plural, PALETTE } from './store.js';
-import { get, post, act, onAct, onActFail, net, queueBusy } from './net.js';
-import { Icon, StationIcon, Ring, Sheet, PAUSE_ICON, buzz, calm } from './ui.js';
+import { cutFull } from './ticks.js';
+import { S, stationOf, toast, serverNow, timer, due, hm, clock, plural, PALETTE, endShift } from './store.js';
+import { get, act, onAct, onActFail, net, queueBusy } from './net.js';
+import { Icon, StationIcon, Ring, Sheet, Avatar, PAUSE_ICON, buzz, calm } from './ui.js';
 
 const DESC = { size: 'Размер', system: 'Профиль', glass: 'Стеклопакет', hardware: 'Фурнитура', color: 'Цвет', opening: 'Открывание', extras: 'Дополнительно' };
 const MANY = 12; // больше — компактные номера
+const DOTS = 24; // больше изделий — вместо точек только «3 / 40»
+// Участки с картами раскроя: задание открывается сразу на картах, эскиз изделия по умолчанию спрятан
+const GRAPHIC = ['profile', 'reinf', 'glass'];
+const sketchKey = (view) => `shop.sketch.${view || 'general'}`;
+function readSketch(view) {
+  try {
+    const v = localStorage.getItem(sketchKey(view));
+    if (v === '1' || v === '0') return v === '1';
+  } catch (e) { /* хранилище закрыто */ }
+  return !GRAPHIC.includes(view);
+}
 
 /** Кнопка-отметка изделия: кружок с галочкой, которая «дорисовывается» при отметке. */
 const UnitBtn = {
@@ -41,100 +54,107 @@ const CONFETTI = Array.from({ length: 22 }, (_, i) => ({
 
 export default {
   name: 'JobScreen',
-  components: { WindowDrawing, ProductDetail, JobMaps, UnitBtn, WorkTimer, SxIcon: Icon, StationIcon, SxRing: Ring, SxSheet: Sheet },
+  components: { WindowDrawing, ProductDetail, JobMaps, UnitBtn, WorkTimer, SxIcon: Icon, StationIcon, SxRing: Ring, SxSheet: Sheet, Avatar },
   template: `
     <div class="sx-jobscreen">
-      <p v-if="error && !d" class="sx-alert sx-alert--bad"><sx-icon name="wifi-off"/>{{ error }} <button type="button" class="sx-btn sx-btn--sm sx-btn--soft" @click="load"><sx-icon name="refresh"/>Повторить</button></p>
-      <div v-if="!d && !error" class="sx-skel sx-skel--job"><i></i><i></i><i></i></div>
+      <!-- Пока грузится — заглушки ровно тех размеров, что у экрана: шапка, панель, кнопки (ничего не прыгает) -->
+      <template v-if="!d">
+        <p v-if="error" class="sx-alert sx-alert--bad"><sx-icon name="wifi-off"/>{{ error }} <button type="button" class="sx-btn sx-btn--sm sx-btn--soft" @click="load"><sx-icon name="refresh"/>Повторить</button></p>
+        <div v-else class="sx-skel sx-skel--job" aria-hidden="true"><i></i><i></i><i></i></div>
+      </template>
 
-      <template v-if="d">
-        <!-- Шапка задания -->
+      <template v-else>
+        <!-- Шапка задания — одна строка: назад, номер и заказчик, срок и пометки, кольцо, вкладки -->
         <header class="sx-jhead">
-          <button type="button" class="sx-iconbtn sx-iconbtn--soft sx-iconbtn--lg" @click="back" aria-label="К заданиям" title="К заданиям"><sx-icon name="arrow-l"/></button>
-          <div class="sx-jhead__main">
-            <p class="sx-jhead__kicker"><station-icon :st="st" size="xs"/>{{ st.name }}</p>
-            <h1>Задание {{ d.job.number }} <span v-if="dueTag" class="sx-pill" :class="dueTag.tone === 'bad' ? 'sx-pill--bad' : dueTag.tone === 'warn' ? 'sx-pill--warm' : ''"><sx-icon name="calendar"/>{{ dueTag.text }}</span></h1>
-            <p class="sx-jhead__orders"><span v-for="o in d.orders" :key="o.id" class="sx-ord"><b>№ {{ o.number }}</b><span v-if="o.client_name">{{ o.client_name }}</span></span></p>
+          <button type="button" class="sx-iconbtn sx-iconbtn--soft sx-jhead__back" @click="back" aria-label="К заданиям" title="К заданиям"><sx-icon name="arrow-l"/></button>
+          <div class="sx-jhead__t">
+            <h1>Задание {{ d.job.number }}</h1>
+            <p class="sx-jhead__orders" :title="ordersText"><span v-for="o in d.orders" :key="o.id"><b>№ {{ o.number }}</b>{{ o.client_name ? ' ' + o.client_name : '' }}</span></p>
           </div>
-          <sx-ring :value="pctDone" :size="84" :stroke="8"><b>{{ doneN }}</b><small>из {{ total }}</small></sx-ring>
+          <div class="sx-jhead__chips">
+            <span v-if="st.code && st.code !== S.station" class="sx-hchip" title="Задание другого участка"><station-icon :st="st" size="xs"/>{{ st.name }}</span>
+            <span v-if="dueTag" class="sx-hchip" :class="dueTag.tone === 'bad' ? 'sx-hchip--bad' : dueTag.tone === 'warn' ? 'sx-hchip--warm' : ''"><sx-icon name="calendar"/>{{ dueTag.text }}</span>
+            <button v-if="d.job.notes" type="button" class="sx-hchip sx-hchip--info" title="Примечание к заданию" @click="info = 'notes'"><sx-icon name="note"/><span class="sx-hchip__t">Примечание</span></button>
+            <button v-if="d.errors.length" type="button" class="sx-hchip sx-hchip--warm" title="Замечания к заданию" @click="info = 'errors'"><sx-icon name="alert"/><span class="sx-hchip__t">Внимание</span><b>{{ d.errors.length }}</b></button>
+          </div>
+          <sx-ring class="sx-jhead__ring" :value="pctDone" :size="38" :stroke="4" :title="'Сделано ' + doneN + ' из ' + total"><b>{{ pctDone }}<small>%</small></b></sx-ring>
+          <nav class="sx-seg" :style="{ '--n': tabs.length, '--i': tabIdx }" role="tablist">
+            <i class="sx-seg__pill" aria-hidden="true"></i>
+            <button v-for="t in tabs" :key="t.k" type="button" role="tab" :aria-selected="tab === t.k" :class="{ 'is-on': tab === t.k }" @click="setTab(t.k)">
+              <sx-icon :name="t.icon"/><span class="sx-seg__t">{{ t.label }}</span><small v-if="t.count !== ''">{{ t.count }}</small>
+            </button>
+          </nav>
         </header>
 
-        <p v-if="d.job.notes" class="sx-note"><sx-icon name="note"/><span>{{ d.job.notes }}</span></p>
-        <ul v-if="d.errors.length" class="sx-warn"><li v-for="e in d.errors" :key="e">{{ e }}</li></ul>
-        <p v-if="others.length" class="sx-banner sx-banner--soft"><span class="sx-banner__ico"><sx-icon name="users"/></span><span>Сейчас здесь же работает: <b>{{ others.map((w) => w.name).join(', ') }}</b></span></p>
-        <p v-if="elsewhere" class="sx-banner"><span class="sx-banner__ico"><sx-icon name="swap"/></span><span>Вы в работе над заданием <b>{{ elsewhere.number }}</b> — «Начать» здесь поставит его на паузу.</span></p>
-
-        <!-- Вкладки -->
-        <nav class="sx-seg" :style="{ '--n': tabs.length, '--i': tabIdx }" role="tablist">
-          <i class="sx-seg__pill" aria-hidden="true"></i>
-          <button v-for="t in tabs" :key="t.k" type="button" role="tab" :aria-selected="tab === t.k" :class="{ 'is-on': tab === t.k }" @click="tab = t.k">
-            <sx-icon :name="t.icon"/><span class="sx-seg__t">{{ t.label }}</span><small v-if="t.count !== ''">{{ t.count }}</small>
-          </button>
-        </nav>
-
-        <!-- Изделия: листаются пальцем -->
-        <section v-show="tab === 'items'" class="sx-carousel sx-pane">
-          <div class="sx-carousel__nav">
-            <button type="button" class="sx-iconbtn sx-iconbtn--soft" :disabled="idx === 0" @click="move(-1)" aria-label="Предыдущее"><sx-icon name="chev-l"/></button>
-            <div class="sx-dots"><i v-for="(p, k) in products" :key="p.mark" :class="{ 'is-on': k === idx, 'is-done': productDone(p) }" :title="p.mark + ' · ' + p.name" @click="go(k)"></i></div>
-            <span class="sx-carousel__count"><b>{{ idx + 1 }}</b> / {{ products.length }}</span>
-            <button type="button" class="sx-iconbtn sx-iconbtn--soft" :disabled="idx >= products.length - 1" @click="move(1)" aria-label="Следующее"><sx-icon name="chev-r"/></button>
-          </div>
-          <div ref="track" class="sx-track" @scroll.passive="onScroll" @scrollend="onScrollEnd">
-            <article v-for="(p, k) in products" :key="p.mark" class="sx-slide">
-              <div class="sx-slide__head">
-                <span class="sx-mark sx-mark--lg" :style="{ background: color(p.mark) }">{{ p.mark }}</span>
-                <h2>{{ p.name }}</h2>
-                <span class="sx-slide__size">{{ p.geometry.width }} × {{ p.geometry.height }}<small>мм</small><span class="sx-pill">{{ p.qty }} шт</span></span>
-              </div>
-              <div class="sx-slide__body">
-                <div class="sx-slide__drawing"><window-drawing v-if="near(k)" :geometry="p.geometry"/></div>
-                <div class="sx-slide__info">
-                  <dl class="sx-specs"><template v-for="(label, key) in DESC" :key="key"><template v-if="p.description[key]"><dt>{{ label }}</dt><dd>{{ p.description[key] }}</dd></template></template></dl>
-                  <ul v-if="warns(p).length" class="sx-warn"><li v-for="w in warns(p)" :key="w">{{ w }}</li></ul>
-                </div>
-              </div>
-              <product-detail :view="st.view" :p="p" :meshes="d.meshes" :hint="d.hint || ''"/>
-              <div class="sx-unitsblock">
-                <div class="sx-unitsblock__head">
-                  <h4>Отметить сделанное</h4><span>{{ unitsOf(p).length - leftOf(p).length }} / {{ unitsOf(p).length }}</span>
-                  <button v-if="leftOf(p).length > 1" type="button" class="sx-btn sx-btn--go" @click="markProduct(p)"><sx-icon name="checks"/>Все {{ leftOf(p).length }} готовы</button>
-                </div>
-                <!-- Много одинаковых изделий — компактные номера -->
-                <div class="sx-units" :class="{ 'sx-units--many': unitsOf(p).length > MANY }">
-                  <unit-btn v-for="u in unitsOf(p)" :key="u.mark" :label="unitsOf(p).length > MANY ? String(u.instance) : p.qty > 1 ? '№ ' + u.instance : 'Изделие'"
-                    :cls="unitClass(u.mark)" :who="unitWho(u.mark)" :compact="unitsOf(p).length > MANY" @tap="toggle(u.mark)"/>
-                </div>
-              </div>
-            </article>
-          </div>
-        </section>
-
-        <!-- По заданию целиком -->
-        <!-- Монтируется при первом открытии и остаётся: раскрой листов не пересчитывается при каждом переключении вкладок -->
-        <section v-if="mapsTab && mapsSeen" v-show="tab === 'maps'" class="sx-mapswrap sx-pane"><job-maps :d="d" :color="color"/></section>
-
-        <!-- Отметки: все изделия задания -->
-        <section v-show="tab === 'marks'" class="sx-card sx-grid-marks sx-pane">
-          <div class="sx-grid-marks__head">
-            <p><sx-icon name="info"/>Нажмите на изделие — «сделано»; на своё сделанное — отменить.</p>
-            <button v-if="left.length" type="button" class="sx-btn sx-btn--go" @click="markAll"><sx-icon name="checks"/>Отметить все оставшиеся ({{ left.length }})</button>
-          </div>
-          <div v-for="p in products" :key="p.mark" class="sx-grid-marks__group">
-            <div class="sx-grid-marks__ghead">
-              <span class="sx-mark" :style="{ background: color(p.mark) }">{{ p.mark }}</span>
-              <b>{{ p.name }}</b><span class="sx-muted">{{ p.geometry.width }} × {{ p.geometry.height }} мм</span>
-              <span class="sx-grid-marks__cnt" :class="{ 'is-full': !leftOf(p).length }">{{ unitsOf(p).length - leftOf(p).length }} / {{ unitsOf(p).length }}</span>
-              <button v-if="leftOf(p).length > 1" type="button" class="sx-btn sx-btn--soft sx-btn--sm" @click="markProduct(p)"><sx-icon name="checks"/>Все {{ leftOf(p).length }}</button>
+        <!-- Вкладки — во всю оставшуюся высоту; листается только то, что внутри -->
+        <div class="sx-jbody">
+          <!-- Изделия: листаются пальцем -->
+          <section v-show="tab === 'items'" class="sx-carousel sx-pane">
+            <div class="sx-carousel__nav">
+              <button type="button" class="sx-iconbtn sx-iconbtn--soft" :disabled="idx === 0" @click="move(-1)" aria-label="Предыдущее"><sx-icon name="chev-l"/></button>
+              <div class="sx-dots"><template v-if="products.length <= DOTS"><i v-for="(p, k) in products" :key="p.mark" :class="{ 'is-on': k === idx, 'is-done': productDone(p) }" :title="p.mark + ' · ' + p.name" @click="go(k)"></i></template></div>
+              <span class="sx-carousel__count"><b>{{ idx + 1 }}</b> / {{ products.length }}</span>
+              <button type="button" class="sx-iconbtn sx-iconbtn--soft" :disabled="idx >= products.length - 1" @click="move(1)" aria-label="Следующее"><sx-icon name="chev-r"/></button>
+              <!-- Эскиз изделия — по желанию: на участках раскроя он только занимает место -->
+              <button type="button" class="sx-chipbtn" :class="{ 'is-on': sketch }" :aria-pressed="sketch ? 'true' : 'false'" title="Показать или спрятать эскиз изделия" @click="toggleSketch"><sx-icon name="window"/><span>Эскиз</span></button>
             </div>
-            <div class="sx-units" :class="{ 'sx-units--many': unitsOf(p).length > MANY }">
-              <unit-btn v-for="u in unitsOf(p)" :key="u.mark" :label="unitsOf(p).length > MANY ? String(u.instance) : p.qty > 1 ? '№ ' + u.instance : 'Изделие'"
-                :cls="unitClass(u.mark)" :who="unitWho(u.mark)" :compact="unitsOf(p).length > MANY" @tap="toggle(u.mark)"/>
+            <div ref="track" class="sx-track" @scroll.passive="onScroll" @scrollend="onScrollEnd">
+              <article v-for="(p, k) in products" :key="p.mark" class="sx-slide" :class="{ 'has-sketch': sketch }">
+                <div class="sx-slide__head">
+                  <span class="sx-mark sx-mark--lg" :style="{ background: color(p.mark) }">{{ p.mark }}</span>
+                  <h2>{{ p.name }}</h2>
+                  <span class="sx-slide__size">{{ p.geometry.width }} × {{ p.geometry.height }}<small>мм</small><span class="sx-pill">{{ p.qty }} шт</span></span>
+                </div>
+                <div class="sx-slide__body">
+                  <!-- Место под эскиз постоянное: чертёж строится только у ближних изделий, рамка от этого не меняется -->
+                  <div v-if="sketch" class="sx-slide__drawing"><window-drawing v-if="near(k)" :geometry="p.geometry"/></div>
+                  <div class="sx-slide__info">
+                    <dl class="sx-specs"><template v-for="(label, key) in DESC" :key="key"><div v-if="p.description[key]"><dt>{{ label }}</dt><dd>{{ p.description[key] }}</dd></div></template></dl>
+                    <ul v-if="warns(p).length" class="sx-warn"><li v-for="w in warns(p)" :key="w">{{ w }}</li></ul>
+                    <product-detail :view="st.view" :p="p" :meshes="d.meshes" :hint="d.hint || ''"/>
+                  </div>
+                </div>
+                <div class="sx-unitsblock">
+                  <div class="sx-unitsblock__head">
+                    <h4>Сделано</h4><span>{{ unitsOf(p).length - leftOf(p).length }} / {{ unitsOf(p).length }}</span>
+                    <button v-if="leftOf(p).length > 1" type="button" class="sx-btn sx-btn--go sx-btn--sm" @click="markProduct(p)"><sx-icon name="checks"/>Все {{ leftOf(p).length }} готовы</button>
+                  </div>
+                  <!-- Много одинаковых изделий — компактные номера -->
+                  <div class="sx-units" :class="{ 'sx-units--many': unitsOf(p).length > MANY }">
+                    <unit-btn v-for="u in unitsOf(p)" :key="u.mark" :label="unitsOf(p).length > MANY ? String(u.instance) : p.qty > 1 ? '№ ' + u.instance : 'Изделие'"
+                      :cls="unitClass(u.mark)" :who="unitWho(u.mark)" :compact="unitsOf(p).length > MANY" @tap="toggle(u.mark)"/>
+                  </div>
+                </div>
+              </article>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <!-- Кнопки работы — всегда внизу -->
+          <!-- По заданию целиком: карты раскроя во всю панель (листы и хлысты — во весь экран по кнопке в самих картах).
+               Монтируется при первом открытии и остаётся: раскрой листов не пересчитывается при каждом переключении вкладок -->
+          <section v-if="mapsTab && mapsSeen" v-show="tab === 'maps'" class="sx-mapswrap sx-pane" :class="{ 'is-list': !graphic }"><job-maps :d="d" :color="color"/></section>
+
+          <!-- Отметки: все изделия задания -->
+          <section v-show="tab === 'marks'" class="sx-card sx-grid-marks sx-pane">
+            <div class="sx-grid-marks__head">
+              <p><sx-icon name="info"/>Нажмите на изделие — «сделано»; на своё сделанное — отменить.</p>
+              <button v-if="left.length" type="button" class="sx-btn sx-btn--go sx-btn--sm" @click="markAll"><sx-icon name="checks"/>Отметить все оставшиеся ({{ left.length }})</button>
+            </div>
+            <div v-for="p in products" :key="p.mark" class="sx-grid-marks__group">
+              <div class="sx-grid-marks__ghead">
+                <span class="sx-mark" :style="{ background: color(p.mark) }">{{ p.mark }}</span>
+                <b>{{ p.name }}</b><span class="sx-muted">{{ p.geometry.width }} × {{ p.geometry.height }} мм</span>
+                <span class="sx-grid-marks__cnt" :class="{ 'is-full': !leftOf(p).length }">{{ unitsOf(p).length - leftOf(p).length }} / {{ unitsOf(p).length }}</span>
+                <button v-if="leftOf(p).length > 1" type="button" class="sx-btn sx-btn--soft sx-btn--sm" @click="markProduct(p)"><sx-icon name="checks"/>Все {{ leftOf(p).length }}</button>
+              </div>
+              <div class="sx-units" :class="{ 'sx-units--many': unitsOf(p).length > MANY }">
+                <unit-btn v-for="u in unitsOf(p)" :key="u.mark" :label="unitsOf(p).length > MANY ? String(u.instance) : p.qty > 1 ? '№ ' + u.instance : 'Изделие'"
+                  :cls="unitClass(u.mark)" :who="unitWho(u.mark)" :compact="unitsOf(p).length > MANY" @tap="toggle(u.mark)"/>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Кнопки работы — одной строкой внизу; кто ещё здесь работает — значками рядом с таймером -->
         <footer class="sx-actbar" :class="{ 'sx-actbar--done': finished }">
           <div class="sx-actbar__state">
             <template v-if="working">
@@ -152,23 +172,36 @@ export default {
             </template>
             <template v-else>
               <span class="sx-orb"><sx-icon name="clock"/></span>
-              <span class="sx-actbar__label"><small>Задание</small><b>Не начато</b></span>
+              <span class="sx-actbar__label"><small>{{ elsewhere ? 'В работе задание ' + elsewhere.number : 'Задание' }}</small><b>Не начато</b></span>
             </template>
           </div>
+          <span v-if="others.length" class="sx-stack sx-actbar__others" role="note" :aria-label="othersText" :title="othersText">
+            <avatar v-for="w in others.slice(0, 3)" :key="w.id || w.name" :name="w.name" size="sm"/><small v-if="others.length > 3">+{{ others.length - 3 }}</small>
+          </span>
           <div class="sx-actbar__btns">
             <template v-if="working">
-              <button type="button" class="sx-btn sx-btn--soft sx-btn--lg" @click="switchJob"><sx-icon name="swap"/>Другой заказ</button>
-              <button type="button" class="sx-btn sx-btn--soft sx-btn--lg" @click="finish"><sx-icon name="stop"/>Закончить</button>
+              <button type="button" class="sx-btn sx-btn--soft sx-btn--lg" title="Другой заказ" aria-label="Другой заказ" @click="switchJob"><sx-icon name="swap"/><span class="sx-btn__t">Другой заказ</span></button>
+              <button type="button" class="sx-btn sx-btn--soft sx-btn--lg" title="Закончить" aria-label="Закончить" @click="finish"><sx-icon name="stop"/><span class="sx-btn__t">Закончить</span></button>
               <button type="button" class="sx-btn sx-btn--warm sx-btn--xl" @click="pausing = true"><sx-icon name="pause"/>Пауза</button>
             </template>
             <template v-else-if="finished">
-              <button type="button" class="sx-btn sx-btn--soft sx-btn--lg" @click="restart"><sx-icon name="play"/>Начать снова</button>
+              <button type="button" class="sx-btn sx-btn--soft sx-btn--lg" title="Начать снова" aria-label="Начать снова" @click="restart"><sx-icon name="play"/><span class="sx-btn__t">Начать снова</span></button>
               <button type="button" class="sx-btn sx-btn--go sx-btn--xl" @click="back"><sx-icon name="arrow-l"/>К заданиям</button>
             </template>
-            <button v-else type="button" class="sx-btn sx-btn--go sx-btn--xl" @click="start"><sx-icon name="play"/>{{ state.paused ? 'Продолжить' : 'Начать работу' }}</button>
+            <!-- Идёт работа над другим заданием — «Начать» здесь поставит его на паузу (подсказка — над кнопкой, в состоянии) -->
+            <button v-else type="button" class="sx-btn sx-btn--go sx-btn--xl" :title="elsewhere ? 'Задание ' + elsewhere.number + ' встанет на паузу' : null" @click="start"><sx-icon name="play"/>{{ state.paused ? 'Продолжить' : 'Начать работу' }}</button>
           </div>
         </footer>
       </template>
+
+      <!-- Примечание и замечания к заданию — по кнопкам в шапке -->
+      <sx-sheet :open="!!info && !!d" size="sm" :label="info === 'notes' ? 'Примечание к заданию' : 'Внимание'" @close="info = ''">
+        <template v-if="d">
+          <div class="sx-modal__head"><h2>{{ infoView === 'notes' ? 'Примечание к заданию' : 'Внимание' }}</h2><button type="button" class="sx-iconbtn" @click="info = ''" aria-label="Закрыть"><sx-icon name="x"/></button></div>
+          <p v-if="infoView === 'notes'" class="sx-note"><sx-icon name="note"/><span>{{ d.job.notes }}</span></p>
+          <ul v-else class="sx-warn"><li v-for="e in d.errors" :key="e">{{ e }}</li></ul>
+        </template>
+      </sx-sheet>
 
       <!-- Пауза: причина -->
       <sx-sheet :open="pausing" label="Причина паузы" @close="pausing = false">
@@ -218,7 +251,10 @@ export default {
     const state = ref({ done: {}, my: null, paused: null, working: [], total: 0, count: 0 });
     const pending = ref({}); // изделие → 'done' | 'undo' (ещё не подтверждено сервером)
     const error = ref('');
-    const tab = ref('items');
+    // Участок раскроя — сразу на картах (если вкладка есть), остальные — на изделиях
+    const firstTab = (view) => (GRAPHIC.includes(view) && MAPS_TAB[view] ? 'maps' : 'items');
+    const tab = ref(firstTab(stationOf(stCode)?.view));
+    let tabTouched = false; // сотрудник сам выбрал вкладку — после загрузки не переключать
     const idx = ref(0); // изделие на экране (при листании кнопкой — то, куда едем)
     const rest = ref(0); // где лента остановилась: рядом с ним чертежи остаются, пока лента едет к новому
     const track = ref(null);
@@ -228,11 +264,16 @@ export default {
     watch(ask, (v) => { if (v) askView.value = v; });
     const cele = ref(false);
     const celeBox = ref(null);
-    const mapsSeen = ref(false);
+    const mapsSeen = ref(tab.value === 'maps');
+    const info = ref(''); // 'notes' | 'errors' — окно из шапки
+    const infoView = ref('');
+    watch(info, (v) => { if (v) infoView.value = v; });
 
     const st = computed(() => d.value?.station || stationOf(stCode) || { code: stCode, name: '', icon: '', view: 'general' });
     const products = computed(() => d.value?.products || []);
     const mapsTab = computed(() => MAPS_TAB[st.value.view] || '');
+    const graphic = computed(() => GRAPHIC.includes(st.value.view));
+    const ordersText = computed(() => (d.value?.orders || []).map((o) => `№ ${o.number}${o.client_name ? ' ' + o.client_name : ''}`).join(' · '));
     // Срок пересчитывается раз в сутки: due() читает часы, и новый объект каждую секунду перерисовывал бы весь экран
     const dayKey = computed(() => new Date(serverNow()).toDateString());
     let dueMemo = null;
@@ -300,6 +341,16 @@ export default {
     const working = computed(() => state.value.my && state.value.my.job_id === id && state.value.my.station === st.value.code);
     const elsewhere = computed(() => (state.value.my && !working.value ? state.value.my : null));
     const others = computed(() => state.value.working || []);
+    const othersText = computed(() => (others.value.length ? 'Сейчас здесь же работает: ' + others.value.map((w) => w.name).join(', ') : ''));
+    function setTab(k) { tabTouched = true; tab.value = k; }
+
+    // Эскиз изделия: показать или спрятать — запоминается на планшете для вида участка
+    const sketch = ref(readSketch(st.value.view));
+    watch(() => st.value.view, (v) => { sketch.value = readSketch(v); });
+    function toggleSketch() {
+      sketch.value = !sketch.value;
+      try { localStorage.setItem(sketchKey(st.value.view), sketch.value ? '1' : '0'); } catch (e) { /* ничего */ }
+    }
     // Всё отмечено и работа не идёт — задание на участке сделано
     const finished = computed(() => total.value > 0 && !left.value.length && !working.value);
 
@@ -313,6 +364,8 @@ export default {
       const was = state.value;
       try {
         const r = await get(`/shop/jobs/${id}?station=${encodeURIComponent(stCode)}`, { timeout: 40000 });
+        // Участок стал известен только с ответом (список участков ещё не пришёл) — открыть его вкладку по умолчанию
+        if (!d.value && !tabTouched) tab.value = firstTab(r.data.station?.view);
         d.value = r.data;
         // Пока грузилось, пришёл ответ на действие из очереди по этому заданию — его состояние свежее
         if (state.value === was) state.value = norm(r.data.state);
@@ -349,13 +402,19 @@ export default {
     }
     function pause(reason) {
       pausing.value = false;
-      send({ type: 'pause', reason });
       buzz(15);
-      state.value = { ...state.value, my: null, paused: { reason: S.pauses[reason], at: nowStamp() } };
-      if (reason === 'shift_end' && S.user.attendance?.open) {
-        post('/me/attendance', { action: 'out' }).then(() => { S.user = { ...S.user, attendance: { open: false } }; toast('Уход отмечен — хорошего вечера'); }).catch(() => {});
+      if (reason === 'shift_end') {
+        // Конец смены — пауза «Конец смены» одним действием в очереди: сервер заодно отмечает уход,
+        // на планшете участка сотрудник выходит к плиткам, как только оно ушло
+        seq++;
+        endShift(base());
+        state.value = { ...state.value, my: null, paused: { reason: S.pauses[reason], at: nowStamp() } };
+        back();
+        return;
       }
-      if (reason === 'other_job' || reason === 'shift_end') back();
+      send({ type: 'pause', reason });
+      state.value = { ...state.value, my: null, paused: { reason: S.pauses[reason], at: nowStamp() } };
+      if (reason === 'other_job') back();
     }
     // «Конец смены» отмечает уход в табеле — случайное касание рядом с «Поломкой» не должно закрыть день
     function choose(reason) {
@@ -422,7 +481,8 @@ export default {
     const offFail = onActFail((e, it) => {
       if (it.body.job_id !== id) return;
       clear(it);
-      toast(e.message, 'bad', 6000);
+      // Конец смены не принят — смену закроет уход без задания (store), отказ по заданию сотруднику уже не нужен
+      if (it.body.reason !== 'shift_end') toast(e.message, 'bad', 6000);
       stale = true;
       refresh();
     });
@@ -488,29 +548,30 @@ export default {
     const move = (dir) => go((target !== null ? target : idx.value) + dir);
     // Чертёж — у текущего изделия, соседних и там, где лента стоит, пока едет к новому (промежуточные не строятся)
     const near = (k) => Math.abs(k - idx.value) <= 1 || Math.abs(k - rest.value) <= 1;
-    // Лента — по высоте текущего изделия (иначе под коротким изделием пустое место до высоты самого длинного)
+    // Изделие — во всю высоту панели (лента не меняет высоту при листании). Повернули планшет, изменилось окно —
+    // ширина изделия другая: встать ровно на текущее, а не между двумя
     let ro = null;
-    function fit() {
-      const el = track.value;
-      const s = el && el.children[idx.value];
-      if (s && s.offsetHeight) el.style.height = `${s.offsetHeight}px`;
-    }
+    let lastW = 0;
     function observe() {
       ro?.disconnect();
-      if (!track.value) return;
-      if (window.ResizeObserver) {
-        ro = new ResizeObserver(() => fit());
-        for (const c of track.value.children) ro.observe(c);
-      }
-      fit();
+      if (!track.value || !window.ResizeObserver) return;
+      lastW = track.value.clientWidth;
+      ro = new ResizeObserver(() => {
+        const w = track.value?.clientWidth || 0;
+        if (!w || w === lastW) return;
+        lastW = w;
+        if (target === null) go(idx.value, false);
+      });
+      ro.observe(track.value);
     }
-    watch(idx, () => nextTick(fit));
-    watch(() => products.value.length, () => nextTick(observe));
+    watch(track, () => nextTick(observe));
     // Стрелки клавиатуры (планшет с клавиатурой, компьютер мастера)
     function onKey(e) {
+      // Раскрой во весь экран — клавиши его (листать листы, Esc — выйти), а не ленты под ним
+      if (cutFull.value) return;
       // Праздник открыт: Esc закрывает его, стрелки не листают ленту под ним
       if (cele.value) { if (e.key === 'Escape') cele.value = false; return; }
-      if (tab.value !== 'items' || pausing.value || ask.value || /INPUT|SELECT|TEXTAREA/.test(e.target?.tagName || '')) return;
+      if (tab.value !== 'items' || pausing.value || ask.value || info.value || /INPUT|SELECT|TEXTAREA/.test(e.target?.tagName || '')) return;
       if (e.key === 'ArrowRight') move(1);
       else if (e.key === 'ArrowLeft') move(-1);
     }
@@ -541,8 +602,9 @@ export default {
       if (t === 'maps') mapsSeen.value = true;
       if (t === 'items') nextTick(() => go(idx.value, false));
     });
-    return { S, DESC, MANY, CONFETTI, PAUSE_ICON, calm, d, state, error, tab, tabs, tabIdx, idx, track, pausing, ask, askView, cele, celeBox, celeText, mapsSeen, st, products, mapsTab, dueTag, color, warns,
-      unitsOf, leftOf, left, total, doneN, pctDone, productDone, isDone, unitClass, unitWho, working, elsewhere, others, finished, load, start, restart, pause, choose, switchJob, finish,
+    return { S, DESC, MANY, DOTS, CONFETTI, PAUSE_ICON, calm, d, state, error, tab, tabs, tabIdx, setTab, idx, track, pausing, ask, askView, info, infoView, cele, celeBox, celeText, mapsSeen,
+      st, products, mapsTab, graphic, ordersText, dueTag, color, warns, sketch, toggleSketch,
+      unitsOf, leftOf, left, total, doneN, pctDone, productDone, isDone, unitClass, unitWho, working, elsewhere, others, othersText, finished, load, start, restart, pause, choose, switchJob, finish,
       markMany, markProduct, toggle, markAll, confirm, onScroll, onScrollEnd, go, move, near, back, hm };
   },
 };

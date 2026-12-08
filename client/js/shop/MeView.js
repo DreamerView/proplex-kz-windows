@@ -1,8 +1,9 @@
 // «Моя работа»: сегодня и за месяц (изделия, часы, начислено), по участкам, последние отметки с отменой, приход и уход,
-// PIN, светлый или тёмный экран, подключение планшета к участку (для мастера).
+// PIN, светлый или тёмный экран, подключение планшета к участку (для мастера). Всё на одном экране: итоги сверху,
+// ниже две колонки — работа (листается внутри) и смена с настройками.
 import { ref, computed, watch, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { S, once, toast, boot, money, hours, plural, hm, dateShort, stationOf } from './store.js';
+import { S, once, toast, boot, money, hours, plural, hm, dateShort, stationOf, serverNow, clock, arrive, endShift } from './store.js';
 import { get, post, act, setTerminal } from './net.js';
 import { PinSetup } from './LoginScreen.js';
 import { Icon, StationIcon, Sheet, Avatar, themeColor } from './ui.js';
@@ -16,9 +17,9 @@ export default {
   template: `
     <div class="sx-me">
       <header class="sx-mehead">
-        <button type="button" class="sx-iconbtn sx-iconbtn--soft sx-iconbtn--lg" @click="back" aria-label="К заданиям" title="К заданиям"><sx-icon name="arrow-l"/></button>
+        <button type="button" class="sx-iconbtn sx-iconbtn--soft" @click="back" aria-label="К заданиям" title="К заданиям"><sx-icon name="arrow-l"/></button>
         <div class="sx-mehead__who">
-          <avatar :id="S.user.id" :name="S.user.name" :photo="S.user.photo" size="lg"/>
+          <avatar :id="S.user.id" :name="S.user.name" :photo="S.user.photo"/>
           <div><h1>{{ S.user.name }}</h1><p class="sx-muted">{{ S.user.role_label || 'Моя работа' }}</p></div>
         </div>
         <div class="sx-month">
@@ -27,81 +28,90 @@ export default {
           <button type="button" class="sx-iconbtn" :disabled="isNow" @click="shift(1)" aria-label="Следующий месяц"><sx-icon name="chev-r"/></button>
         </div>
       </header>
-      <p v-if="error" class="sx-alert sx-alert--bad"><sx-icon name="wifi-off"/>{{ error }}</p>
-      <div v-if="!m && !error" class="sx-skel"><i style="height: 110px"></i><i style="height: 110px"></i><i style="height: 110px"></i></div>
 
-      <div v-if="m" class="sx-kpis" :key="month">
-        <div class="sx-kpi"><span class="sx-kpi__ico"><sx-icon name="checks"/></span><small>Сегодня</small><b>{{ m.today.count }}</b><span>{{ word(m.today.count) }} · {{ hours(m.today.hours) }}</span></div>
-        <div class="sx-kpi" style="animation-delay: 60ms"><span class="sx-kpi__ico"><sx-icon name="calendar"/></span><small>За {{ monthLabel.toLowerCase() }}</small><b>{{ m.total.count }}</b><span>{{ word(m.total.count) }} · {{ hours(m.total.hours) }}</span></div>
-        <div v-if="m.pay" class="sx-kpi sx-kpi--money" style="animation-delay: 120ms"><span class="sx-kpi__ico"><sx-icon name="wallet"/></span><small>Начислено за месяц</small><b>{{ money(m.total.amount) }}</b><span>по расценкам участков</span></div>
+      <!-- Итоги — карточки постоянного размера: пока грузится, на их месте заглушки -->
+      <div class="sx-kpis" :key="month">
+        <template v-if="m">
+          <div class="sx-kpi"><span class="sx-kpi__ico"><sx-icon name="checks"/></span><small>Сегодня</small><b>{{ m.today.count }}</b><span>{{ word(m.today.count) }} · {{ hours(m.today.hours) }}</span></div>
+          <div class="sx-kpi" style="animation-delay: 60ms"><span class="sx-kpi__ico"><sx-icon name="calendar"/></span><small>За {{ monthLabel.toLowerCase() }}</small><b>{{ m.total.count }}</b><span>{{ word(m.total.count) }} · {{ hours(m.total.hours) }}</span></div>
+          <div v-if="m.pay" class="sx-kpi sx-kpi--money" style="animation-delay: 120ms"><span class="sx-kpi__ico"><sx-icon name="wallet"/></span><small>Начислено за месяц</small><b>{{ money(m.total.amount) }}</b><span>по расценкам участков</span></div>
+        </template>
+        <template v-else><i v-for="n in 3" :key="n" class="sx-kpi sx-kpi--skel" aria-hidden="true"></i></template>
       </div>
 
-      <section v-if="m && m.total.stations.length" class="sx-card">
-        <h3><sx-icon name="layers"/>По участкам</h3>
-        <ul class="sx-bars" :key="month">
-          <li v-for="s in m.total.stations" :key="s.code">
-            <station-icon :st="stationOf(s.code) || { view: '', icon: '' }" size="sm"/>
-            <span class="sx-bars__name">{{ s.name }}</span>
-            <span class="sx-bars__val"><b>{{ s.count }}</b> шт<small v-if="m.pay">{{ money(s.amount) }}</small></span>
-            <span class="sx-bars__track"><i :style="{ width: (s.count / maxCount * 100) + '%' }"></i></span>
-          </li>
-        </ul>
-      </section>
+      <div class="sx-me__body">
+        <!-- Работа за месяц — листается внутри колонки -->
+        <div class="sx-me__col">
+          <p v-if="error" class="sx-alert sx-alert--bad"><sx-icon name="wifi-off"/>{{ error }}</p>
+          <section v-if="m && m.total.stations.length" class="sx-card">
+            <h3><sx-icon name="layers"/>По участкам</h3>
+            <ul class="sx-bars" :key="month">
+              <li v-for="s in m.total.stations" :key="s.code">
+                <station-icon :st="stationOf(s.code) || { view: '', icon: '' }" size="sm"/>
+                <span class="sx-bars__name">{{ s.name }}</span>
+                <span class="sx-bars__val"><b>{{ s.count }}</b> шт<small v-if="m.pay">{{ money(s.amount) }}</small></span>
+                <span class="sx-bars__track"><i :style="{ width: (s.count / maxCount * 100) + '%' }"></i></span>
+              </li>
+            </ul>
+          </section>
 
-      <section v-if="m" class="sx-card">
-        <h3><sx-icon name="list"/>Последние отметки</h3>
-        <p v-if="!m.recent.length" class="sx-muted" style="margin: 12px 0 0">За этот месяц отметок нет.</p>
-        <ul v-else class="sx-recent">
-          <li v-for="(x, i) in m.recent" :key="i">
-            <station-icon :st="stationOf(x.station) || { view: '', icon: '' }" size="sm"/>
-            <span class="sx-recent__main"><b>{{ x.mark }}</b><small>{{ x.station_name }} · задание {{ x.number }}</small></span>
-            <span class="sx-recent__side"><span v-if="x.amount != null && m.pay" class="sx-recent__sum">{{ money(x.amount) }}</span><span class="sx-recent__when">{{ dateShort(x.at) }}, {{ hm(x.at) }}</span></span>
-            <button v-if="x.undo" type="button" class="sx-btn sx-btn--soft" :aria-label="'Отменить отметку ' + x.mark" @click="undo(x)">Отменить</button>
-          </li>
-        </ul>
-      </section>
+          <section class="sx-card">
+            <h3><sx-icon name="list"/>Последние отметки</h3>
+            <div v-if="!m && !error" class="sx-skel sx-skel--rows" aria-hidden="true"><i></i><i></i><i></i></div>
+            <p v-else-if="m && !m.recent.length" class="sx-muted" style="margin: 12px 0 0">За этот месяц отметок нет.</p>
+            <ul v-else-if="m" class="sx-recent">
+              <li v-for="(x, i) in m.recent" :key="i">
+                <station-icon :st="stationOf(x.station) || { view: '', icon: '' }" size="sm"/>
+                <span class="sx-recent__main"><b>{{ x.mark }}</b><small>{{ x.station_name }} · задание {{ x.number }}</small></span>
+                <span class="sx-recent__side"><span v-if="x.amount != null && m.pay" class="sx-recent__sum">{{ money(x.amount) }}</span><span class="sx-recent__when">{{ dateShort(x.at) }}, {{ hm(x.at) }}</span></span>
+                <button v-if="x.undo" type="button" class="sx-btn sx-btn--soft sx-btn--sm" :aria-label="'Отменить отметку ' + x.mark" @click="undo(x)">Отменить</button>
+              </li>
+            </ul>
+          </section>
+        </div>
 
-      <div class="sx-me__grid">
-        <section v-if="S.user.attendance" class="sx-card">
-          <h3><sx-icon name="clock"/>Смена</h3>
-          <p class="sx-status" :class="{ 'sx-status--off': !S.user.attendance.open }"><i v-if="S.user.attendance.open" class="sx-live"></i>
-            {{ S.user.attendance.open ? 'Вы на работе' + (S.user.attendance.in_at ? ' с ' + hm(S.user.attendance.in_at) : '') : 'Приход сегодня не отмечен' }}</p>
-          <button type="button" class="sx-btn sx-btn--lg" :class="S.user.attendance.open ? 'sx-btn--warm' : 'sx-btn--go'" :disabled="busy" @click="mark">
-            <sx-icon :name="S.user.attendance.open ? 'logout' : 'login'"/>{{ S.user.attendance.open ? 'Отметить уход' : 'Отметить приход' }}</button>
-        </section>
+        <!-- Смена и настройки -->
+        <div class="sx-me__col sx-me__side">
+          <section v-if="att" class="sx-card">
+            <h3><sx-icon name="clock"/>Смена</h3>
+            <p class="sx-status" :class="{ 'sx-status--off': !att.open }"><i v-if="att.open" class="sx-live"></i>{{ attText }}</p>
+            <button v-if="att.open" type="button" class="sx-btn sx-btn--warm" :disabled="busy" @click="askOut"><sx-icon name="logout"/>Закончить смену</button>
+            <button v-else type="button" class="sx-btn sx-btn--go" :disabled="busy" @click="arriveIn"><sx-icon name="login"/>Отметить приход</button>
+          </section>
 
-        <section class="sx-card">
-          <h3><sx-icon name="key"/>Вход на планшете</h3>
-          <p class="sx-muted">{{ S.user.pin ? 'PIN задан — на планшете участка входите по фото и PIN.' : 'PIN не задан — на планшете входите по логину и паролю.' }}</p>
-          <button v-if="!pinOpen" type="button" class="sx-btn sx-btn--soft sx-btn--lg" @click="pinOpen = true">{{ S.user.pin ? 'Сменить PIN' : 'Задать PIN' }}</button>
-          <pin-setup v-else :password="once.pw" @done="pinOpen = false" @skip="pinOpen = false"/>
-        </section>
+          <section class="sx-card">
+            <h3><sx-icon name="key"/>Вход на планшете</h3>
+            <p class="sx-muted">{{ S.user.pin ? 'PIN задан — на планшете участка входите по фото и PIN.' : 'PIN не задан — на планшете входите по логину и паролю.' }}</p>
+            <button v-if="!pinOpen" type="button" class="sx-btn sx-btn--soft" @click="pinOpen = true">{{ S.user.pin ? 'Сменить PIN' : 'Задать PIN' }}</button>
+            <pin-setup v-else :password="once.pw" @done="pinOpen = false" @skip="pinOpen = false"/>
+          </section>
 
-        <section class="sx-card">
-          <h3><sx-icon :name="dark ? 'moon' : 'sun'"/>Экран</h3>
-          <div class="sx-toggle" role="radiogroup">
-            <button type="button" role="radio" :aria-checked="!dark" :class="{ 'is-on': !dark }" @click="setDark(false)"><sx-icon name="sun"/>Светлый</button>
-            <button type="button" role="radio" :aria-checked="dark" :class="{ 'is-on': dark }" @click="setDark(true)"><sx-icon name="moon"/>Тёмный</button>
-          </div>
-          <p class="sx-small sx-muted">Тёмный — для полутёмного цеха, меньше слепит.</p>
-        </section>
+          <section class="sx-card">
+            <h3><sx-icon :name="dark ? 'moon' : 'sun'"/>Экран</h3>
+            <div class="sx-toggle" role="radiogroup">
+              <button type="button" role="radio" :aria-checked="!dark" :class="{ 'is-on': !dark }" @click="setDark(false)"><sx-icon name="sun"/>Светлый</button>
+              <button type="button" role="radio" :aria-checked="dark" :class="{ 'is-on': dark }" @click="setDark(true)"><sx-icon name="moon"/>Тёмный</button>
+            </div>
+            <p class="sx-small sx-muted">Тёмный — для полутёмного цеха, меньше слепит.</p>
+          </section>
 
-        <!-- Подключение планшета к участку — мастер, технолог, администратор -->
-        <section v-if="S.user.manage" class="sx-card">
-          <h3><sx-icon name="tablet"/>Планшет участка</h3>
-          <template v-if="S.terminal">
-            <p>Этот планшет подключён: <b>«{{ S.terminal.name }}»</b><template v-if="S.terminal.station"> · {{ stationName(S.terminal.station) }}</template>.</p>
-            <p class="sx-small sx-muted">Отключить совсем (ключ перестанет действовать) — в программе: Производство → Цех на планшетах.</p>
-            <button type="button" class="sx-btn sx-btn--soft" @click="forget">Забыть ключ на этом планшете</button>
-          </template>
-          <template v-else>
-            <p class="sx-muted">Подключите — и сотрудники будут входить здесь по своему фото и PIN, без логина и пароля.</p>
-            <label class="sx-field"><span>Название</span><input v-model.trim="tName" class="sx-input" placeholder="Например: Планшет у пилы"></label>
-            <label class="sx-field"><span>Участок</span>
-              <select v-model="tStation" class="sx-input"><option value="">Любой участок</option><option v-for="s in S.stations" :key="s.code" :value="s.code">{{ s.name }}</option></select></label>
-            <button type="button" class="sx-btn sx-btn--go sx-btn--lg" :disabled="busy || !tName" @click="connect"><sx-icon name="tablet"/>Подключить этот планшет</button>
-          </template>
-        </section>
+          <!-- Подключение планшета к участку — мастер, технолог, администратор -->
+          <section v-if="S.user.manage" class="sx-card">
+            <h3><sx-icon name="tablet"/>Планшет участка</h3>
+            <template v-if="S.terminal">
+              <p>Этот планшет подключён: <b>«{{ S.terminal.name }}»</b><template v-if="S.terminal.station"> · {{ stationName(S.terminal.station) }}</template>.</p>
+              <p class="sx-small sx-muted">Отключить совсем (ключ перестанет действовать) — в программе: Производство → Цех на планшетах.</p>
+              <button type="button" class="sx-btn sx-btn--soft" @click="forget">Забыть ключ на этом планшете</button>
+            </template>
+            <template v-else>
+              <p class="sx-muted">Подключите — и сотрудники будут входить здесь по своему фото и PIN, без логина и пароля.</p>
+              <label class="sx-field"><span>Название</span><input v-model.trim="tName" class="sx-input" placeholder="Например: Планшет у пилы"></label>
+              <label class="sx-field"><span>Участок</span>
+                <select v-model="tStation" class="sx-input"><option value="">Любой участок</option><option v-for="s in S.stations" :key="s.code" :value="s.code">{{ s.name }}</option></select></label>
+              <button type="button" class="sx-btn sx-btn--go" :disabled="busy || !tName" @click="connect"><sx-icon name="tablet"/>Подключить этот планшет</button>
+            </template>
+          </section>
+        </div>
       </div>
 
       <!-- Отмена отметки — переспросить: снимается и отметка, и начисление за неё -->
@@ -115,6 +125,16 @@ export default {
           </div>
         </template>
       </sx-sheet>
+
+      <!-- Конец смены — переспросить: это уход в табеле -->
+      <sx-sheet :open="outAsk" size="sm" label="Закончить смену?" @close="outAsk = false">
+        <div class="sx-modal__head"><h2>Закончить смену?</h2></div>
+        <p class="sx-muted">Уход будет отмечен в {{ clock(serverNow()) }}. Если идёт работа над заданием, она встанет на паузу.</p>
+        <div class="sx-row">
+          <button type="button" class="sx-btn sx-btn--bad sx-btn--lg" :disabled="!outAsk" @click="doOut">Закончить смену</button>
+          <button type="button" class="sx-btn sx-btn--ghost sx-btn--lg" @click="outAsk = false">Отмена</button>
+        </div>
+      </sx-sheet>
     </div>`,
   setup() {
     const router = useRouter();
@@ -123,6 +143,7 @@ export default {
     const busy = ref(false);
     const pinOpen = ref(false);
     const ask = ref(null); // отметка, которую спрашиваем отменить
+    const outAsk = ref(false);
     const askView = ref(null); // что показывать, пока окно плавно закрывается
     watch(ask, (v) => { if (v) askView.value = v; });
     const month = ref(ym(new Date()));
@@ -134,6 +155,13 @@ export default {
     const isNow = computed(() => month.value >= ym(new Date()));
     const maxCount = computed(() => Math.max(1, ...(m.value?.total.stations || []).map((s) => s.count)));
     const word = (n) => plural(n, 'изделие', 'изделия', 'изделий').replace(/^\d+ /, '');
+    const att = computed(() => S.user?.attendance || null);
+    const attText = computed(() => {
+      const a = att.value;
+      if (!a) return '';
+      if (a.open) return 'Вы на работе' + (a.in_at ? ' с ' + hm(a.in_at) : '');
+      return a.out_at ? `Смена закрыта в ${hm(a.out_at)}` : 'Приход сегодня не отмечен';
+    });
 
     let seq = 0;
     async function load() {
@@ -167,14 +195,15 @@ export default {
       toast('Отметка отменяется…');
       setTimeout(load, 1200);
     }
-    async function mark() {
+    async function arriveIn() {
       busy.value = true;
-      const out = S.user.attendance.open;
-      try {
-        await post('/me/attendance', { action: out ? 'out' : 'in' });
-        await boot();
-        toast(out ? 'Уход отмечен' : 'Приход отмечен');
-      } catch (e) { toast(e.message, 'bad'); } finally { busy.value = false; }
+      try { await arrive(); } catch (e) { toast(e.message, 'bad'); } finally { busy.value = false; }
+    }
+    // Уход — очередью, как пауза «Конец смены»: дойдёт и без связи; идущую работу сервер ставит на паузу сам
+    const askOut = () => { outAsk.value = true; };
+    function doOut() {
+      outAsk.value = false;
+      endShift(null); // на планшете участка — выход к плиткам, на своём телефоне — остаёмся здесь, смена уже закрыта
     }
     function setDark(on) {
       dark.value = on;
@@ -197,7 +226,7 @@ export default {
       toast('Ключ планшета удалён с этого устройства');
     }
     onMounted(load);
-    return { S, once, m, error, busy, pinOpen, ask, askView, month, monthLabel, isNow, maxCount, word, dark, tName, tStation, stationName, stationOf, load, shift, back, undoTitle, undo,
-      doUndo, mark, setDark, connect, forget, money, hours, hm, dateShort };
+    return { S, once, m, error, busy, pinOpen, ask, askView, outAsk, month, monthLabel, isNow, maxCount, word, att, attText, dark, tName, tStation, stationName, stationOf, load, shift, back,
+      undoTitle, undo, doUndo, arriveIn, askOut, doOut, setDark, connect, forget, money, hours, hm, dateShort, clock, serverNow };
   },
 };

@@ -3,13 +3,17 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { date, today, STATUS_TONE } from '../format.js';
 import OrderPicker from '../components/OrderPicker.js';
+import ShopNow from '../components/ShopNow.js';
 
 const JOB_TONE = { new: 'blue', in_work: 'orange', done: 'green' };
 
 export default {
   name: 'JobsView',
-  components: { OrderPicker },
+  components: { OrderPicker, ShopNow },
   template: `
+    <!-- Цех сейчас: кто у станков и над каким заданием -->
+    <shop-now/>
+
     <!-- Шапка: фильтр по состоянию и новое задание -->
     <div class="jobs-bar">
       <div class="seg jobs-bar__seg">

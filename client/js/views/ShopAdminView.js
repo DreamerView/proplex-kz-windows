@@ -3,9 +3,12 @@ import { can, loadMe } from '../auth.js';
 import { money, num } from '../format.js';
 import EditableTable from '../components/EditableTable.js';
 import SettingsForm from '../components/SettingsForm.js';
+import { SHOP_STATE, hhmmMs, plural } from '../components/ShopNow.js';
 
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const pad = (n) => String(n).padStart(2, '0');
+const TABS = ['live', 'report', 'stations', 'workers', 'terminals', 'settings'];
+const LIVE_ORDER = { work: 0, pause: 1, here: 2, left: 3 };
 const TERM_KEY = 'shop.terminal';
 function myTerminal() {
   try { const t = JSON.parse(localStorage.getItem(TERM_KEY) || 'null'); return t && t.token ? t : null; } catch (e) { return null; }
@@ -14,6 +17,8 @@ function myTerminal() {
 /**
  * Производство → Цех на планшетах: включение модуля, кто сейчас в цеху, выработка за месяц (к расчёту зарплаты),
  * участки и сдельные расценки, сотрудники (участки, сброс PIN), планшеты участков, настройки.
+ * Вкладку можно открыть ссылкой: ?tab=report (&month=ГГГГ-ММ&user=ID — выработка сотрудника за месяц).
+ * «Сейчас в цеху» — GET /shop/now раз в 30 секунд, пока вкладка открыта и страница на экране.
  */
 export default {
   name: 'ShopAdminView',
@@ -51,26 +56,36 @@ export default {
           <a class="btn btn--sm" href="/shop" target="_blank" rel="noopener">Открыть цех ↗</a>
         </div>
 
-        <!-- Сейчас в цеху -->
+        <!-- Сейчас в цеху: работают, на паузе, на смене, ушли; приход и уход, сделано за сегодня -->
         <section v-if="tab === 'live'" class="card">
           <div class="card__head">
             <h3 class="card__title">Сейчас в цеху <small class="muted">· {{ clock }}</small></h3>
-            <button class="btn btn--ghost btn--xs" @click="load">Обновить</button>
+            <button class="btn btn--ghost btn--xs" @click="loadNow">Обновить</button>
           </div>
-          <p v-if="!d.live.length" class="muted empty">Сегодня на планшетах ещё никто не работал.</p>
+          <div v-if="totals" class="shopadm-tot">
+            <span class="is-work"><b>{{ totals.work }}</b> {{ plural(totals.work, 'работает', 'работают', 'работают') }}</span>
+            <span class="is-pause"><b>{{ totals.pause }}</b> на паузе</span>
+            <span><b>{{ totals.here }}</b> на смене</span>
+            <span><b>{{ num(totals.count) }}</b> изд. за сегодня</span>
+            <span><b>{{ num(totals.hours, 1) }}</b> ч работы</span>
+            <span v-if="totals.amount != null"><b>{{ money(totals.amount) }}</b> по расценкам</span>
+          </div>
+          <p v-if="!people.length" class="muted empty">Сегодня в цеху ещё никого не было.</p>
           <div v-else class="shopadm-live">
-            <div v-for="x in liveSorted" :key="x.user_id" class="shopadm-live__row" :class="'is-' + x.state">
+            <div v-for="x in people" :key="x.id" class="shopadm-live__row" :class="'is-' + x.state">
               <span class="shopadm-live__dot"></span>
-              <b>{{ x.name }}</b>
-              <span class="muted">{{ stationName(x.station) }}</span>
-              <router-link v-if="x.job_id" :to="'/jobs/' + x.job_id">задание {{ x.number || x.job_id }}</router-link>
-              <span class="shopadm-live__st">
-                <template v-if="x.state === 'work'">работает {{ since(x.since_ms) }}</template>
-                <template v-else-if="x.state === 'pause'">пауза{{ x.reason ? ': ' + x.reason : '' }} · {{ since(x.since_ms) }}</template>
-                <template v-else>закончил в {{ String(x.since).slice(11, 16) }}</template>
+              <b class="shopadm-live__name">{{ x.name }}</b>
+              <span v-if="x.station_name" class="muted">{{ x.station_name }}</span>
+              <router-link v-if="x.job_id && x.state !== 'left'" :to="'/jobs/' + x.job_id">задание {{ x.number || x.job_id }}</router-link>
+              <span class="shopadm-live__meta">
+                <span v-if="x.att_in">пришёл {{ x.att_in }}</span><span v-if="x.att_out">ушёл {{ x.att_out }}</span>
+                <span v-if="x.today">сегодня {{ x.today.count }} изд. · {{ num(x.today.hours, 1) }} ч</span>
               </span>
+              <span class="shopadm-live__st">{{ liveState(x) }}</span>
             </div>
           </div>
+          <p v-if="now" class="muted small">«На смене» — отметил приход, но сейчас без задания; «ушёл» — отметил уход или закрыл смену на планшете.
+            Время работы — между «Начать» и паузой; забытая работа сама закрывается через 12 часов.</p>
         </section>
 
         <!-- Выработка за месяц -->
@@ -209,7 +224,13 @@ export default {
         <!-- Настройки -->
         <section v-if="tab === 'settings'" class="card">
           <h3 class="card__title">Настройки планшетов</h3>
-          <settings-form grp="shop"/>
+          <div v-if="d.settings" class="shopadm-auto">
+            <label class="sw"><input type="checkbox" :checked="!!d.settings.auto_in" :disabled="!can('shop') || autoBusy" @change="saveAutoIn($event)"><span class="sw__track"></span>
+              <span class="sw__t">Отмечать приход при первом входе по PIN за день
+                <small>Сборщик нажимает на себя на планшете, вводит PIN — приход ставится сам и сразу виден в его кабинете и в отделе кадров. Уход — кнопкой «Конец смены».</small></span></label>
+            <small v-if="!can('shop')" class="muted">Менять может тот, у кого есть право «цех на планшетах».</small>
+          </div>
+          <settings-form grp="shop" :skip="d.settings ? ['shop_auto_in'] : []" :key="setKey"/>
           <div class="shopadm-module">
             <span>Модуль «Цех на планшетах» <span class="pill pill--green">включён</span></span>
             <button v-if="d.module.can_toggle" class="btn btn--ghost btn--xs" :disabled="busy" @click="toggle(false)">Выключить модуль</button>
@@ -217,16 +238,21 @@ export default {
           </div>
         </section>
       </template>
+      <p v-if="saved" class="toast" role="status">Сохранено</p>
     </div>
   `,
-  data: () => ({ d: null, error: '', busy: false, tab: 'live', month: thisMonth(), rep: null, person: null, pd: null, term: { name: '', station: '' },
-    local: myTerminal(), origin: location.origin, offset: 0, tick: Date.now(), loadedAt: 0, timer: null }),
+  data() {
+    const q = this.$route.query;
+    return { d: null, error: '', busy: false, tab: TABS.includes(q.tab) ? q.tab : 'live', month: /^\d{4}-\d{2}$/.test(q.month || '') ? q.month : thisMonth(),
+      rep: null, person: null, pd: null, term: { name: '', station: '' }, local: myTerminal(), origin: location.origin, offset: 0, tick: Date.now(), loadedAt: 0, timer: null,
+      now: null, nowAt: 0, nowOff: false, autoBusy: false, saved: false, setKey: 0 };
+  },
   computed: {
     manage() { return !!this.d?.manage; },
     tabs() {
       const d = this.d;
       return [
-        { k: 'live', t: 'Сейчас в цеху', n: d.live.filter((x) => x.state === 'work').length },
+        { k: 'live', t: 'Сейчас в цеху', n: this.now?.totals ? this.now.totals.work : d.live.filter((x) => x.state === 'work').length },
         { k: 'report', t: 'Выработка' },
         { k: 'stations', t: 'Участки и расценки' },
         { k: 'workers', t: 'Сотрудники', n: d.workers.length },
@@ -234,9 +260,13 @@ export default {
         ...(can('shop', 'system') ? [{ k: 'settings', t: 'Настройки' }] : []),
       ];
     },
-    liveSorted() {
-      const o = { work: 0, pause: 1, done: 2 };
-      return [...this.d.live].sort((a, b) => o[a.state] - o[b.state] || a.name.localeCompare(b.name));
+    totals() { return this.now?.totals || null; },
+    /** Люди: из /shop/now (с приходом, уходом и сделанным за сегодня), а на старом сервере — из общего обзора. */
+    people() {
+      if (this.now) return this.now.people || [];
+      return (this.d.live || []).map((x) => ({ id: x.user_id, name: x.name, state: x.state === 'done' ? 'left' : x.state, station: x.station, station_name: this.stationName(x.station),
+        job_id: x.job_id || null, number: x.number, since_ms: x.since_ms, reason: x.reason, today: null, att_in: null, att_out: null }))
+        .sort((a, b) => LIVE_ORDER[a.state] - LIVE_ORDER[b.state] || a.name.localeCompare(b.name));
     },
     clock() { const t = new Date(this.tick + this.offset); return `${pad(t.getHours())}:${pad(t.getMinutes())}`; },
     monthLabel() {
@@ -262,18 +292,42 @@ export default {
     },
   },
   watch: {
-    tab(t) { if (t === 'report' && !this.rep) this.loadReport(); if (t === 'live') this.load(); },
+    tab(t) {
+      if (t === 'report' && !this.rep) this.loadReport();
+      if (t === 'live') this.loadNow();
+      // Вкладка — в адресе: ссылкой можно открыть сразу нужную, «назад» не листает вкладки
+      if ((this.$route.query.tab || 'live') !== t) this.$router.replace({ query: t === 'live' ? {} : { tab: t } });
+    },
   },
   async mounted() {
     await this.load();
+    if (this.gone) return; // ушли со страницы, пока грузилось, — опрос не запускать
+    if (this.d?.module.on) {
+      if (!this.tabs.some((x) => x.k === this.tab)) this.tab = 'live'; // вкладки нет (нет права) — «Сейчас в цеху», загрузит наблюдатель
+      else if (this.tab === 'live') this.loadNow();
+      else if (this.tab === 'report') {
+        // Ссылка из отдела кадров: выработка одного сотрудника за месяц
+        const user = Number(this.$route.query.user) || 0;
+        if (user) this.person = { user_id: user };
+        this.loadReport();
+      }
+    }
+    const live = () => this.tab === 'live' && !!this.d?.module.on && document.visibilityState === 'visible';
     this.timer = setInterval(() => {
       this.tick = Date.now();
-      if (this.tab === 'live' && document.visibilityState === 'visible' && this.tick - this.loadedAt > 30000) this.load();
+      if (live() && this.tick - this.nowAt > 30000) this.loadNow();
     }, 1000);
+    this.onVis = () => { if (live() && Date.now() - this.nowAt > 5000) this.loadNow(); };
+    document.addEventListener('visibilitychange', this.onVis);
   },
-  unmounted() { clearInterval(this.timer); },
+  unmounted() {
+    this.gone = true;
+    clearInterval(this.timer);
+    document.removeEventListener('visibilitychange', this.onVis);
+    clearTimeout(this.savedTimer);
+  },
   methods: {
-    money, num,
+    money, num, can, plural,
     async load() {
       try {
         const t0 = Date.now();
@@ -289,8 +343,49 @@ export default {
       try {
         this.d = await api.shopModule(on);
         await loadMe().catch(() => {});
+        if (on) this.loadNow();
       } catch (e) { this.error = e.message; }
       this.busy = false;
+    },
+    /** Кто сейчас в цеху — лёгкий запрос; сервер без /shop/now (или без права) — общий обзор, как раньше. */
+    async loadNow() {
+      this.nowAt = Date.now();
+      if (this.nowOff || typeof api.shopNow !== 'function') { this.nowOff = true; return this.load(); }
+      try {
+        const t0 = Date.now();
+        const r = await api.shopNow();
+        if (r.on === false) { this.now = null; return this.load(); }
+        this.now = r;
+        if (r.now) this.offset = r.now - Math.round((t0 + Date.now()) / 2);
+        this.error = '';
+      } catch (e) {
+        if ([403, 404].includes(e.status)) { this.nowOff = true; this.now = null; return this.load(); }
+        this.error = e.message;
+      }
+    },
+    liveState(x) {
+      if (x.state === 'work') return 'работает ' + this.since(x.since_ms);
+      if (x.state === 'pause') return 'пауза' + (x.reason ? ': ' + x.reason : '') + (x.since_ms ? ' · ' + this.since(x.since_ms) : '');
+      if (x.state === 'here') return 'на смене, без задания';
+      const at = x.att_out || hhmmMs(x.since_ms);
+      return SHOP_STATE.left + (at ? ' в ' + at : '');
+    },
+    /** Приход при первом входе по PIN: 1 — отмечать, 0 — нет. */
+    async saveAutoIn(ev) {
+      const on = ev.target.checked;
+      this.autoBusy = true;
+      try {
+        const r = await api.shopSettings({ auto_in: on ? 1 : 0 });
+        this.d.settings = r.settings || { ...this.d.settings, auto_in: on };
+        this.setKey++; // та же настройка есть в общем списке ниже — перечитать его
+        this.saved = true;
+        clearTimeout(this.savedTimer);
+        this.savedTimer = setTimeout(() => { this.saved = false; }, 1600);
+        this.error = '';
+      } catch (e) {
+        ev.target.checked = !on;
+        this.error = e.message;
+      } finally { this.autoBusy = false; }
     },
     stationName(code) { return this.d.stations.find((s) => s.code === code)?.name || code || ''; },
     since(ms) {

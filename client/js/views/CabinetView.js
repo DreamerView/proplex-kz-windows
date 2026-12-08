@@ -1,12 +1,15 @@
 import { api } from '../api.js';
 import { auth, loadMe } from '../auth.js';
+import { money } from '../format.js';
 import StaffFiles from '../components/StaffFiles.js';
 import OnboardingFlow, { DateParts } from '../components/OnboardingFlow.js';
 import InstallHint from '../components/InstallHint.js';
+import { SHOP_STATE, hhmmMs } from '../components/ShopNow.js';
 
 const WD = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
 const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const WDS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 /** «2026-12-04 08:52:10» → Date по местному времени. */
 export const parseDT = (s) => (s ? new Date(String(s).replace(' ', 'T')) : null);
 export const hhmm = (s) => (s ? String(s).slice(11, 16) : '');
@@ -62,8 +65,21 @@ export default {
             <p class="cab-clock__hint">Время ставит сервер, а не телефон. Забыли отметиться — скажите в отдел кадров, там поправят.</p>
           </section>
 
-          <!-- Цех на планшетах (модуль включён): задания своего участка, работа и отметки сделанного -->
-          <a v-if="auth.modules.shop && d.staff.area === 'shop'" href="/shop" class="cab-next cab-shop">
+          <!-- Цех на планшетах (модуль включён): что сделал сегодня и за месяц, где сейчас; задания — на планшете -->
+          <section v-if="shop" class="card cab-card cab-floor" :class="shop.now ? 'is-' + shop.now.state : ''">
+            <div class="cab-card__head"><b>Цех</b><span v-if="shop.now" class="cab-floor__st" :class="'is-' + shop.now.state">{{ shopState(shop.now.state) }}</span></div>
+            <p v-if="shop.now" class="cab-floor__now">Сейчас: {{ shopNowLine }}</p>
+            <div class="cab-floor__nums">
+              <div><small>Сегодня</small><span><b>{{ shop.today.count }}</b> изд. · {{ dur(shop.today.hours) }}</span>
+                <b v-if="shop.today.amount != null" class="cab-floor__sum">{{ money(shop.today.amount) }}</b></div>
+              <div><small>{{ shopMonth }}</small><span><b>{{ shop.month.count }}</b> изд. · {{ dur(shop.month.hours) }}</span>
+                <b v-if="shop.month.amount != null" class="cab-floor__sum">{{ money(shop.month.amount) }}</b></div>
+            </div>
+            <a href="/shop" class="cab-next">
+              <span class="cab-num">⚒</span><span><b>Открыть планшет</b><small>задания участка, карты раскроя, отметки сделанного</small></span><span class="cab-next__go">›</span>
+            </a>
+          </section>
+          <a v-else-if="auth.modules.shop && d.staff.area === 'shop'" href="/shop" class="cab-next cab-shop">
             <span class="cab-num">⚒</span><span><b>Задания цеха</b><small>карты, изделия, отметки сделанного — как на планшете у станка</small></span><span class="cab-next__go">›</span>
           </a>
 
@@ -208,6 +224,19 @@ export default {
     /** Регистрация пройдена — открыты смена, обучение, профиль. */
     ready() { return !!this.d && !!this.d.onboarding?.done; },
     open() { return this.d?.attendance.open || null; },
+    /** Работа в цеху (модуль включён, сотрудник цеха): сегодня, месяц, что делает сейчас. */
+    shop() { return this.d?.shop || null; },
+    shopMonth() { const m = Number(String(this.shop?.month?.month || '').slice(5, 7)); return MONTHS[m - 1] || 'Месяц'; },
+    /** «работает — «Распил», задание Ц-2026-0012 с 10:15» */
+    shopNowLine() {
+      const x = this.shop?.now;
+      if (!x) return '';
+      let s = SHOP_STATE[x.state] || '';
+      if (x.station_name) s += ` — «${x.station_name}»`;
+      if (x.job_id) s += `, задание ${x.number || x.job_id}`;
+      if (x.since_ms) s += ` с ${hhmmMs(x.since_ms)}`;
+      return s;
+    },
     openHours() { return this.open ? (this.serverNow - parseDT(this.open.in_at)) / 3600000 : 0; },
     todaySum() { const t = this.d?.attendance.now.slice(0, 10); return this.d?.attendance.days.find((x) => x.day === t) || null; },
     lastToday() { return this.todaySum && !this.todaySum.open; },
@@ -225,11 +254,21 @@ export default {
   },
   async mounted() {
     await this.load();
-    this.timer = setInterval(() => { this.now = Date.now(); }, 15000);
+    if (this.gone) return; // ушли со страницы, пока грузилось, — таймер и слушатель не нужны
+    // Часы — раз в 15 секунд; смена и цех — раз в минуту и при возврате на экран (отметки с планшета видны сразу)
+    let n = 0;
+    this.timer = setInterval(() => { this.now = Date.now(); if (++n % 4 === 0) this.refresh(); }, 15000);
+    this.onVis = () => { if (document.visibilityState === 'visible') this.refresh(); };
+    document.addEventListener('visibilitychange', this.onVis);
   },
-  unmounted() { clearInterval(this.timer); },
+  unmounted() {
+    this.gone = true;
+    clearInterval(this.timer);
+    document.removeEventListener('visibilitychange', this.onVis);
+  },
   methods: {
-    hhmm, dur, dayLabel,
+    hhmm, dur, dayLabel, money,
+    shopState: (s) => SHOP_STATE[s] || '',
     dmy: (s) => (s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : ''),
     dayLine(x) { return x ? `${x.in}–${x.out || '…'}${x.hours ? ' · ' + dur(x.hours) : ''}` : ''; },
     async load() {
@@ -246,6 +285,18 @@ export default {
       if (auth.user) auth.user.name = this.d.user.name;
       // Регистрация пройдена или снова нужна (сброс пароля) — обновить вход, чтобы открылись уроки и тесты
       if (auth.user && !!auth.user.onboard === this.d.onboarding.done) loadMe().catch(() => {});
+    },
+    /** Тихо обновить смену и цех, не трогая профиль (поля могут быть в правке). */
+    async refresh() {
+      if (!this.ready || this.busy || document.visibilityState !== 'visible' || Date.now() - (this.refreshedAt || 0) < 5000) return;
+      this.refreshedAt = Date.now();
+      try {
+        const r = await api.cabinet();
+        if (this.busy || !this.d) return;
+        this.d.attendance = r.attendance;
+        this.d.shop = r.shop || null;
+        this.sync(r.attendance);
+      } catch (e) { /* нет сети — обновим в следующий раз */ }
     },
     /** Часы на экране — по серверу (у телефона время может убегать). */
     sync(att) { this.skew = parseDT(att.now) - Date.now(); this.now = Date.now(); },
@@ -264,17 +315,21 @@ export default {
       if (action === 'out' && !confirm(`Отметить уход в ${this.clock}?`)) return;
       this.busy = true;
       this.error = '';
+      let ok = false;
       try {
         const r = await api.cabinetMark({ action, note: this.note, geo: await this.geo() });
         this.d.attendance = r.attendance;
         this.sync(r.attendance);
         this.note = '';
         this.noteOpen = false;
+        ok = true;
         if (navigator.vibrate) navigator.vibrate(60);
       } catch (e) {
         this.error = e.message;
         await this.load();
       } finally { this.busy = false; }
+      // Уход закрывает и работу в цеху — обновить карточку «Цех»
+      if (ok && this.shop) { this.refreshedAt = 0; this.refresh(); }
     },
     async saveProfile() {
       this.busy = true;

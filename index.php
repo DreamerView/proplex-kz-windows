@@ -45,6 +45,7 @@ $shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_
   <link rel="stylesheet" href="<?= $v ?>/client/css/app.css">
 <?php if ($shop): ?>
   <link rel="stylesheet" href="<?= $v ?>/client/css/shop.css">
+  <link rel="stylesheet" href="<?= $v ?>/client/css/shop-cut.css">
   <meta name="theme-color" content="#ecebe7">
   <script>try { if (localStorage.getItem('shop.theme') === 'dark') document.documentElement.classList.add('sx-dark'); } catch (e) {}</script>
 <?php else: ?>

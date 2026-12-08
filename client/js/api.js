@@ -171,6 +171,9 @@ export const api = {
   deleteTest: (id) => request('DELETE', `/training/tests/${id}`),
   // Цех на планшетах: управление модулем, планшеты, сотрудники, выработка
   shopAdmin: () => request('GET', '/shop/admin'),
+  // Сейчас в цеху (главная, кадры, мастер) и настройки планшета: { auto_in: 0|1 }
+  shopNow: () => request('GET', '/shop/now'),
+  shopSettings: (data) => request('PUT', '/shop/settings', data),
   shopModule: (on) => request('PUT', '/shop/module', { on }),
   shopAddTerminal: (data) => request('POST', '/shop/terminals', data),
   shopUpdateTerminal: (id, data) => request('PUT', `/shop/terminals/${id}`, data),

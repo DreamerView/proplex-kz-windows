@@ -5,7 +5,8 @@ import { lookups, loadLookups } from '../lookups.js';
 /** Форма настроек одной группы (calc, defaults, company, kp). Каждое поле сохраняется при выходе из него. */
 export default {
   name: 'SettingsForm',
-  props: { grp: { type: String, required: true } },
+  // skip — ключи, которые страница показывает своим переключателем (чтобы одна настройка не была на экране дважды)
+  props: { grp: { type: String, required: true }, skip: { type: Array, default: () => [] } },
   template: `
     <div class="settings-form">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
@@ -28,7 +29,7 @@ export default {
 
     watch(() => props.grp, async (grp) => {
       try {
-        rows.value = (await api.adminList(`settings?grp=${grp}`)).data;
+        rows.value = (await api.adminList(`settings?grp=${grp}`)).data.filter((s) => !props.skip.includes(s.skey));
         if (grp === 'defaults') await loadLookups('systems', 'glass', 'hardware', 'colors');
       } catch (e) {
         error.value = e.message;

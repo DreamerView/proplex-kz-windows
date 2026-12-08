@@ -45,9 +45,7 @@ final class CabinetController
         $days = array_reverse($days);
         $todayRows = $ent[$today] ?? [];
         // Открытая смена: последняя отметка без ухода (может быть и вчерашняя — забыл отметить уход)
-        $q = Database::pdo()->prepare('SELECT id FROM ' . Database::table('attendance') . ' WHERE user_id = ? AND out_at IS NULL AND in_at >= ? ORDER BY in_at DESC LIMIT 1');
-        $q->execute([$uid, date('Y-m-d H:i:s', time() - 20 * 3600)]);
-        $openId = (int)$q->fetchColumn();
+        $openId = (int)(HrController::openShift($uid)['id'] ?? 0);
         $open = null;
         foreach ($ent as $list) foreach ($list as $e) if ($e['id'] === $openId) $open = $e;
         return ['today' => $todayRows, 'open' => $open, 'days' => $days, 'shift' => $shift, 'now' => date('Y-m-d H:i:s')];
@@ -59,7 +57,9 @@ final class CabinetController
         $uid = (int)$u['id'];
         unset($s['hr_note']); // заметка отдела кадров — не для сотрудника
         return ['user' => ['id' => $uid, 'name' => $u['name'], 'login' => $u['login'], 'phone' => $u['phone']], 'staff' => $s,
-            'onboarding' => HrController::onboarding($u, $s), 'attendance' => self::attendance($uid), 'learn' => TrainingController::overview($uid, $s['area'])];
+            'onboarding' => HrController::onboarding($u, $s), 'attendance' => self::attendance($uid), 'learn' => TrainingController::overview($uid, $s['area']),
+            // Работа в цеху (планшет участка): сегодня, за месяц и где сейчас — сразу после каждой отметки на планшете
+            'shop' => ShopController::cabinet($u, $s['area'])];
     }
 
     /**
@@ -143,7 +143,10 @@ final class CabinetController
         return self::show();
     }
 
-    /** «Пришёл» / «Ушёл»: {action: in|out, note, geo: {lat, lng, acc}}. */
+    /**
+     * «Пришёл» / «Ушёл»: {action: in|out, note, geo: {lat, lng, acc}}.
+     * «Ушёл» заканчивает и работу на планшете цеха (пауза «Конец смены») — в ту же секунду, одной транзакцией.
+     */
     public static function mark(Request $r): array
     {
         [$u, $s] = self::me();
@@ -151,22 +154,27 @@ final class CabinetController
         $uid = (int)$u['id'];
         $in = $r->json();
         $action = (string)($in['action'] ?? '');
+        if ($action !== 'in' && $action !== 'out') throw new HttpException('Неизвестная отметка', 422);
         $geo = self::geo($in['geo'] ?? null);
         $note = mb_substr(trim((string)($in['note'] ?? '')), 0, 255) ?: null;
         $now = date('Y-m-d H:i:s');
         $pdo = Database::pdo();
-        $A = Database::table('attendance');
-        $open = $pdo->prepare("SELECT * FROM $A WHERE user_id = ? AND out_at IS NULL AND in_at >= ? ORDER BY in_at DESC LIMIT 1");
-        $open->execute([$uid, date('Y-m-d H:i:s', time() - 20 * 3600)]);
-        $o = $open->fetch();
-        if ($action === 'in') {
-            if ($o) throw new HttpException('Приход уже отмечен в ' . substr($o['in_at'], 11, 5) . ($o['day'] !== date('Y-m-d') ? ' (' . date('d.m', strtotime($o['day'])) . ')' : '') . ' — отметьте уход', 409);
-            $pdo->prepare("INSERT INTO $A (user_id, day, in_at, in_geo, note) VALUES (?, ?, ?, ?, ?)")->execute([$uid, date('Y-m-d'), $now, $geo, $note]);
-        } elseif ($action === 'out') {
-            if (!$o) throw new HttpException('Сначала отметьте приход', 409);
-            $pdo->prepare("UPDATE $A SET out_at = ?, out_geo = ?, note = COALESCE(?, note) WHERE id = ?")->execute([$now, $geo, $note, $o['id']]);
-        } else {
-            throw new HttpException('Неизвестная отметка', 422);
+        $pdo->beginTransaction();
+        try {
+            HrController::lockStaff($uid);
+            $o = HrController::openShift($uid, true);
+            if ($action === 'in') {
+                if ($o) throw new HttpException('Приход уже отмечен в ' . substr($o['in_at'], 11, 5) . ($o['day'] !== date('Y-m-d') ? ' (' . date('d.m', strtotime($o['day'])) . ')' : '') . ' — отметьте уход', 409);
+                HrController::clockIn($uid, $now, $geo, $note);
+            } else {
+                if (!$o) throw new HttpException('Сначала отметьте приход', 409);
+                HrController::clockOut($o, $now, $geo, $note);
+                ShopController::close($uid, 'pause:shift_end', $now);
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
         }
         return ['attendance' => self::attendance($uid)];
     }

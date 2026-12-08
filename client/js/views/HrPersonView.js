@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { can } from '../auth.js';
-import { date } from '../format.js';
+import { date, money } from '../format.js';
 import StaffFiles from '../components/StaffFiles.js';
 import { AttendanceEditor } from './HrAttendanceView.js';
 import { initials, MARK_HINT } from './HrView.js';
@@ -9,7 +9,10 @@ const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${Str
 const WDS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const num = (v) => String(Math.round((Number(v) || 0) * 10) / 10).replace('.', ',');
 
-/** Отдел кадров → карточка сотрудника: профиль, фото и удостоверение, отметки за месяц, учёба и все попытки тестов. */
+/**
+ * Отдел кадров → карточка сотрудника: профиль, фото и удостоверение, отметки за месяц, работа в цеху на планшетах (рядом с отметками —
+ * сразу видно, где часов в цеху больше, чем по приходу и уходу), учёба и все попытки тестов.
+ */
 export default {
   name: 'HrPersonView',
   components: { StaffFiles, AttendanceEditor },
@@ -58,6 +61,7 @@ export default {
           </section>
         </div>
 
+        <div class="hr-split" :class="{ 'hr-split--one': !d.shop }">
         <section class="card">
           <div class="card__head">
             <h3 class="card__title">Посещаемость</h3>
@@ -81,7 +85,7 @@ export default {
                   <td class="nowrap">{{ x.day.slice(8, 10) }}.{{ x.day.slice(5, 7) }} <small class="muted">{{ wd(x.day) }}</small></td>
                   <td>{{ x.in }}</td><td>{{ x.out || '…' }}</td><td class="r">{{ num(x.hours) }}</td>
                   <td><span v-if="x.late" class="pill pill--xs pill--orange">опоздание</span>
-                    <span v-if="x.open && x.day < todayStr" class="pill pill--xs pill--red">нет ухода</span>
+                    <span v-if="x.open && !x.now && x.day < todayStr" class="pill pill--xs pill--red">нет ухода</span>
                     <span v-if="x.entries.length > 1" class="pill pill--xs pill--gray">{{ x.entries.length }} отметки</span>
                     <span v-if="x.entries.some((e) => e.edited)" class="pill pill--xs pill--gray" title="Поправлено отделом кадров">правка</span></td>
                   <td class="muted small">{{ x.entries.map((e) => e.note).filter(Boolean).join('; ') }}</td>
@@ -91,6 +95,38 @@ export default {
           </div>
           <p v-if="!d.days.length" class="muted small">В этом месяце отметок нет.</p>
         </section>
+
+        <!-- Работа в цеху за тот же месяц: изделия, часы на планшете, начислено по расценкам -->
+        <section v-if="d.shop" class="card hr-shop">
+          <div class="card__head">
+            <h3 class="card__title">Работа в цеху</h3>
+            <router-link v-if="can('shop', 'hr', 'reports')" :to="'/jobs/floor?tab=report&month=' + d.month + '&user=' + d.user.id" class="link-btn small">все отметки</router-link>
+          </div>
+          <div class="hr-nums">
+            <span><b>{{ d.shop.month.count }}</b> изделий</span><span><b>{{ num(d.shop.month.hours) }}</b> ч на планшете</span>
+            <span v-if="d.shop.month.amount != null"><b>{{ money(d.shop.month.amount) }}</b> по расценкам</span>
+          </div>
+          <div v-if="d.shop.month.stations.length" class="hr-shop__st">
+            <span v-for="s in d.shop.month.stations" :key="s.code" class="shopadm-st">{{ s.name }} <b>{{ s.count }}</b><small v-if="s.amount"> · {{ money(s.amount) }}</small></span>
+          </div>
+          <div v-if="d.shop.days.length" class="table-wrap">
+            <table class="spec-t hr-shop__t">
+              <thead><tr><th>Дата</th><th class="r">Изделий</th><th class="r">Часов</th><th v-if="shopPay" class="r">Сумма</th></tr></thead>
+              <tbody>
+                <tr v-for="x in d.shop.days" :key="x.date" :class="{ 'is-warn': shopWarn(x) }" :title="shopWarn(x) || null">
+                  <td class="nowrap">{{ x.date.slice(8, 10) }}.{{ x.date.slice(5, 7) }} <small class="muted">{{ wd(x.date) }}</small></td>
+                  <td class="r">{{ x.count }}</td>
+                  <td class="r"><span v-if="shopWarn(x)" class="hr-shop__warn" aria-hidden="true">!</span>{{ num(x.hours) }}</td>
+                  <td v-if="shopPay" class="r">{{ x.amount != null ? money(x.amount) : '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="muted small">В этом месяце работы на планшете не было.</p>
+          <p v-if="d.shop.days.some((x) => shopWarn(x))" class="muted small"><span class="hr-shop__warn" aria-hidden="true">!</span>
+            — в цеху больше часов, чем по отметкам «Пришёл / Ушёл», или в этот день нет отметки прихода. Поправьте отметку в таблице посещаемости.</p>
+        </section>
+        </div>
 
         <section class="card">
           <h3 class="card__title">Обучение</h3>
@@ -158,9 +194,11 @@ export default {
       const need = this.d?.onboarding.need || [];
       return 'Сотрудник проходит её сам при первом входе в кабинет. ' + (need.length ? 'Не хватает: ' + need.map((k) => names[k]).join(', ') : 'Всё заполнено — осталось нажать «Начать работу»');
     },
+    /** Сумма по расценкам видна (право на выработку или отдел кадров). */
+    shopPay() { return this.d?.shop?.month.amount != null; },
     tot() {
       const t = { days: 0, hours: 0, late: 0, open: 0 };
-      for (const x of this.d?.days || []) { t.days++; t.hours += x.hours; if (x.late) t.late++; if (x.open && x.day < this.todayStr) t.open++; }
+      for (const x of this.d?.days || []) { t.days++; t.hours += x.hours; if (x.late) t.late++; if (x.open && !x.now && x.day < this.todayStr) t.open++; }
       return t;
     },
   },
@@ -169,7 +207,15 @@ export default {
     this.load();
   },
   methods: {
-    can, date, initials, num,
+    can, date, money, initials, num,
+    /** Почему день в цеху не сходится с отметками (пусто — сходится). Сегодняшняя открытая смена — не нарушение. */
+    shopWarn(x) {
+      if (!(x.hours > 0) && !(x.count > 0)) return '';
+      const a = (this.d?.days || []).find((y) => y.day === x.date);
+      if (!a) return 'Работал в цеху, а отметки прихода в этот день нет';
+      if (a.now || (a.open && x.date >= this.todayStr)) return ''; // смена ещё идёт (и ночная после полуночи)
+      return x.hours > a.hours + 0.1 ? `В цеху ${num(x.hours)} ч, а по отметкам — ${num(a.hours)} ч` : '';
+    },
     dmy: (s) => (s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : ''),
     wd(d) { return WDS[new Date(d + 'T12:00:00').getDay()]; },
     take(r) {

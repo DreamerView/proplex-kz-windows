@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { auth } from '../auth.js';
 
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const nextDay = (d) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
@@ -70,7 +71,11 @@ export const AttendanceEditor = {
   },
 };
 
-/** Отдел кадров → Посещаемость: месяц — сотрудники × дни (приход, часы), опоздания, «не отметил уход». */
+/**
+ * Отдел кадров → Посещаемость: месяц — сотрудники × дни (приход, часы), опоздания, «не отметил уход».
+ * Цех на планшетах включён — в клетке ещё часы работы в цеху («цех 7,2»); жёлтым — цех без отметки прихода
+ * или в цеху дольше, чем по приходу и уходу.
+ */
 export default {
   name: 'HrAttendanceView',
   components: { AttendanceEditor },
@@ -88,24 +93,27 @@ export default {
       </div>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <p v-if="d" class="muted small">Смена с {{ d.shift.start }}, опоздание — позже чем на {{ d.shift.late_min }} мин. Нажмите на клетку, чтобы поправить или добавить отметку.
-        <span class="att-key att-key--late">опоздал</span> <span class="att-key att-key--open">не отметил уход</span> <span class="att-key att-key--now">сейчас на работе</span></p>
+        <span class="att-key att-key--late">опоздал</span> <span class="att-key att-key--open">не отметил уход</span> <span class="att-key att-key--now">сейчас на работе</span> <template v-if="shopOn"><span
+          class="att-key att-key--shop">цех 7,2 — часы на планшете</span> <span class="att-key att-key--shopwarn">цех без прихода или дольше смены</span></template></p>
 
       <div v-if="d && d.rows.length" class="card att-wrap">
         <div class="table-wrap">
-          <table class="att">
+          <table class="att" :class="{ 'att--shop': shopOn }">
             <thead><tr>
               <th class="att__name">Сотрудник</th>
               <th v-for="x in d.days" :key="x.d" :class="{ 'is-we': x.wd >= 6, 'is-today': x.d === d.today }"><b>{{ x.n }}</b><small>{{ WD[x.wd] }}</small></th>
-              <th class="att__tot">Дней</th><th class="att__tot">Часов</th><th class="att__tot">Опозд.</th><th class="att__tot">Без ухода</th>
+              <th class="att__tot">Дней</th><th class="att__tot">Часов</th><th v-if="shopOn" class="att__tot" title="Часы работы на планшетах цеха и отмеченные изделия">Цех, ч</th>
+              <th class="att__tot">Опозд.</th><th class="att__tot">Без ухода</th>
             </tr></thead>
             <tbody>
               <tr v-for="r in d.rows" :key="r.id" :class="{ 'is-off': !r.active }">
                 <th class="att__name"><router-link :to="'/hr/staff/' + r.id + '?month=' + d.month">{{ r.name }}</router-link><small>{{ d.areas[r.area] }}</small></th>
-                <td v-for="x in d.days" :key="x.d" class="att__c" :class="cellCls(r, x)" @click="edit(r, x)"
-                    :title="cell(r, x) ? cell(r, x).in + '–' + (cell(r, x).out || '…') + ' · ' + num(cell(r, x).hours) + ' ч' : (x.d <= d.today ? 'Нет отметки — нажмите, чтобы добавить' : '')">
+                <td v-for="x in d.days" :key="x.d" class="att__c" :class="cellCls(r, x)" @click="edit(r, x)" :title="cellTitle(r, x)">
                   <template v-if="cell(r, x)"><b>{{ cell(r, x).in }}</b><small>{{ cell(r, x).out ? num(cell(r, x).hours) : (cell(r, x).now ? 'тут' : '?') }}</small></template>
+                  <small v-if="shop(r, x)" class="att__shop">цех {{ num(shop(r, x).hours) }}</small>
                 </td>
                 <td class="att__tot">{{ r.totals.days }}</td><td class="att__tot">{{ num(r.totals.hours) }}</td>
+                <td v-if="shopOn" class="att__tot att__tot--shop" :title="r.shop_tot ? 'Изделий отмечено: ' + r.shop_tot.count : null">{{ r.shop_tot ? num(r.shop_tot.hours) : '—' }}<small v-if="r.shop_tot && r.shop_tot.count">{{ r.shop_tot.count }} изд.</small></td>
                 <td class="att__tot" :class="{ 'is-warn': r.totals.late }">{{ r.totals.late }}</td><td class="att__tot" :class="{ 'is-bad': r.totals.open }">{{ r.totals.open }}</td>
               </tr>
             </tbody>
@@ -119,6 +127,10 @@ export default {
   `,
   data: () => ({ d: null, error: '', month: thisMonth(), area: '', ed: null, WD,
     AREAS: [{ k: '', t: 'Все' }, { k: 'shop', t: 'Цех' }, { k: 'install', t: 'Монтаж' }] }),
+  computed: {
+    /** Цех на планшетах включён и сервер прислал часы цеха. */
+    shopOn() { return !!this.d && (this.d.shop_on ?? !!auth.modules.shop) && this.d.rows.some((r) => r.shop_tot); },
+  },
   mounted() { this.load(); },
   methods: {
     num,
@@ -134,9 +146,31 @@ export default {
       this.load();
     },
     cell(r, x) { return r.cells[x.d] || null; },
+    /** Работа в цеху за день: {count, hours} или null. */
+    shop(r, x) { const s = r.shop && r.shop[x.d]; return s && (s.hours > 0 || s.count > 0) ? s : null; },
+    /** Цех не сходится с отметками: работал без прихода или в цеху дольше, чем по приходу и уходу (сегодня, пока на работе, — не считается). */
+    shopWarn(r, x) {
+      const s = this.shop(r, x);
+      if (!s) return '';
+      const c = this.cell(r, x);
+      if (!c) return 'нет отметки прихода';
+      if (c.now) return '';
+      return s.hours > (Number(c.hours) || 0) + 0.1 ? 'в цеху дольше, чем по отметкам' : '';
+    },
     cellCls(r, x) {
       const c = this.cell(r, x);
-      return { 'is-we': x.wd >= 6, 'is-today': x.d === this.d.today, 'is-fut': x.d > this.d.today, 'is-in': !!c, 'is-late': c && c.late, 'is-open': c && c.open, 'is-now': c && c.now };
+      const w = this.shopWarn(r, x);
+      return { 'is-we': x.wd >= 6, 'is-today': x.d === this.d.today, 'is-fut': x.d > this.d.today, 'is-in': !!c, 'is-late': c && c.late, 'is-open': c && c.open, 'is-now': c && c.now,
+        'is-shop': !!this.shop(r, x), 'is-shopwarn': !!w && !!c, 'is-shopnoatt': !!w && !c };
+    },
+    cellTitle(r, x) {
+      const c = this.cell(r, x);
+      const s = this.shop(r, x);
+      let t = c ? c.in + '–' + (c.out || '…') + ' · ' + num(c.hours) + ' ч' : (x.d <= this.d.today ? 'Нет отметки — нажмите, чтобы добавить' : '');
+      if (s) t += (t ? '\n' : '') + 'Цех: ' + num(s.hours) + ' ч, изделий ' + s.count;
+      const w = this.shopWarn(r, x);
+      if (w) t += ' — ' + w;
+      return t || null;
     },
     edit(r, x) {
       if (x.d > this.d.today) return;

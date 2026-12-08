@@ -49,6 +49,7 @@ export default {
               <router-link :to="'/orders/' + o.id + '/kp'" class="btn btn--ghost btn--xs" :class="{ 'is-disabled': !o.items.length }">📄 КП</router-link>
               <router-link :to="'/jobs?new=1&orders=' + o.id" class="btn btn--ghost btn--xs" :class="{ 'is-disabled': !o.items.length }">🏭 В цех</router-link>
               <router-link :to="'/cutting?orders=' + o.id" class="btn btn--ghost btn--xs" :class="{ 'is-disabled': !o.items.length }">✂ Раскрой</router-link>
+              <router-link :to="'/cutting/glass?orders=' + o.id" class="btn btn--ghost btn--xs" :class="{ 'is-disabled': !o.items.length }" title="Раскрой стекла стеклопакетов по листам">▭ Стекло</router-link>
               <router-link :to="'/purchase?orders=' + o.id" class="btn btn--ghost btn--xs" :class="{ 'is-disabled': !o.items.length }">🚚 Поставщикам</router-link>
               <button class="icon-btn icon-btn--danger" title="Удалить заказ" @click="removeOrder">🗑</button>
             </div>

@@ -71,6 +71,8 @@ final class AdminController
         'doc_templates' => ['type' => 's', 'name' => 's', 'client_type' => 's', 'body' => 'lt', 'is_default' => 'b', 'active' => 'b'],
         'stages' => ['code' => 's', 'name' => 's', 'hint' => 'so', 'sort' => 'i', 'active' => 'b'],
         'suppliers' => ['name' => 's', 'contact' => 'so', 'phone' => 'so', 'email' => 'so', 'notes' => 'so', 'active' => 'b'],
+        // Форматы листов стекла для раскроя (шаблоны)
+        'glass_sheets' => ['name' => 's', 'w' => 'i', 'h' => 'i', 'glass' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
         'settings' => ['value' => 't'],
     ];
 
@@ -115,6 +117,9 @@ final class AdminController
         return match (true) {
             $table === 'settings' && $settingGrp === 'hr' => ['hr'],
             $table === 'settings' && $settingGrp === 'internal' => ['system'],
+            // Раскрой стекла: параметры и форматы листов — технолог (право «раскрой»)
+            $table === 'settings' && $settingGrp === 'glass_cut' => ['cutting', 'rules'],
+            $table === 'glass_sheets' => ['cutting', 'catalog'],
             $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders'], true) ? ['company'] : ['rules'],
             in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors',
                 'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'reinf_catalog'], true) => ['catalog'],
@@ -147,7 +152,7 @@ final class AdminController
     {
         $t = ['articles' => 'Материал', 'hw_articles' => 'Фурнитура', 'hw_items' => 'Состав фурнитуры', 'colors' => 'Цвет', 'glass' => 'Заполнение', 'systems' => 'Система',
             'settings' => 'Настройка', 'hardware' => 'Набор фурнитуры', 'hw_options' => 'Опция фурнитуры', 'kit_rules' => 'Правило комплектации', 'reinf_catalog' => 'Армирование',
-            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки'][$table] ?? $table;
+            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'glass_sheets' => 'Формат листа стекла'][$table] ?? $table;
         $name = trim(implode(' ', array_filter([$row['sku'] ?? $row['code'] ?? null, $row['name'] ?? $row['label'] ?? $row['formula'] ?? null], fn($v) => $v !== null && $v !== ''))) ?: ('#' . ($row['id'] ?? ''));
         return "$t: " . mb_substr($name, 0, 120);
     }
@@ -170,6 +175,7 @@ final class AdminController
             'hw_articles' => 'catalog_id, sort, grp, sku, id',
             'hw_option_items' => 'option_id, sort, id',
             'glazing_rules' => 'sort, id',
+            'glass_sheets' => 'sort, w, h, id',
             default => 'id',
         };
         $where = isset($r->query['grp']) && $p['table'] === 'settings' ? ' WHERE grp = ' . Database::pdo()->quote((string)$r->query['grp']) : '';
@@ -374,6 +380,12 @@ final class AdminController
             $enum = self::ENUMS["$table.$col"] ?? null;
             if ($enum && $out[$col] !== null && !in_array($out[$col], $enum, true)) {
                 $errors[$col] = 'Недопустимое значение';
+            }
+        }
+        // Формат листа стекла: размер в мм, от 100 до 9000
+        if ($table === 'glass_sheets') {
+            foreach (['w' => 'Ширина', 'h' => 'Высота'] as $c => $t) {
+                if (isset($out[$c]) && !isset($errors[$c]) && ($out[$c] < 100 || $out[$c] > 9000)) $errors[$c] = "$t листа — от 100 до 9000 мм";
             }
         }
         // Состав фурнитуры: открывание — any или список; условие — коды опций и параметры (проверка синтаксиса)

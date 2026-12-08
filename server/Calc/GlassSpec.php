@@ -40,6 +40,39 @@ final class GlassSpec
         return implode(' + ', $out) . (count($parts) === 1 ? ', одинарное' : '');
     }
 
+    /**
+     * Стёкла стеклопакета по формуле — для раскроя листов: снаружи внутрь, у каждого — код (группа раскроя:
+     * «4», «4i», «4бронза», «3.3.1»), подпись, толщина и признаки. Панель — пустой список.
+     * @return list<array{code:string,label:string,mm:float,triplex:bool,pattern:bool,tempered:bool}>
+     */
+    public static function panes(string $formula, string $kind = 'glass'): array
+    {
+        if ($kind === 'panel') return [];
+        $f = trim($formula);
+        if ($f === '') return [];
+        $out = [];
+        foreach (explode('-', $f) as $i => $t) {
+            if ($i % 2 === 1) continue; // рамка
+            // Марка М1 в код не входит: «М1 4», «М14», «м1 4зак», латинская M — стекло 4 (как в decode)
+            $t = trim((string)preg_replace('/^[МMмm]1\s*(?=\d)/u', '', trim($t)));
+            $code = mb_strtolower(preg_replace('/\s+/u', '', str_replace(',', '.', $t)));
+            // Толщина — первое число в стекле («4», «4i», «3.3.1», «SGG4»); без числа — стекло неизвестной толщины (0)
+            if ($code === '') continue;
+            if (!preg_match('/(\d+(?:\.\d+)*)/', $code, $m)) $m = [1 => '0'];
+            $nums = array_map('floatval', explode('.', $m[1]));
+            $triplex = count($nums) === 3;
+            $out[] = [
+                'code' => $code,
+                'label' => self::pane($t),
+                'mm' => $triplex ? $nums[0] + $nums[1] : (float)$m[1],
+                'triplex' => $triplex,
+                'pattern' => (bool)preg_match('/узор|рифл|кризет|шинш|флора|дельт|маруш/u', $code),
+                'tempered' => str_contains($code, 'зак'),
+            ];
+        }
+        return $out;
+    }
+
     /** Одно стекло: толщина + вид. 3.3.1 — триплекс (два стекла по 3 мм и плёнка). */
     private static function pane(string $t): string
     {

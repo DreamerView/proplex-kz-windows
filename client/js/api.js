@@ -109,6 +109,9 @@ export const api = {
   deleteRemnant: (id) => request('DELETE', `/remnants/${id}`),
   purchaseCandidates: () => request('GET', '/purchase/candidates'),
   cutting: (params) => request('GET', `/cutting${qs(params)}`),
+  // Заказы для выбора на страницах раскроя и стёкла заказов по видам (раскладку по листам считает страница)
+  cuttingCandidates: () => request('GET', '/cutting/candidates'),
+  glassCutting: (params) => request('GET', `/cutting/glass${qs(params)}`),
   jobs: () => request('GET', '/jobs'),
   job: (id) => request('GET', `/jobs/${id}`),
   createJob: (data) => request('POST', '/jobs', data),

@@ -203,7 +203,7 @@ export default {
 
           <!-- Остекление: стеклопакеты и панели по размерам + по изделиям -->
           <template v-if="tab === 'glazing'">
-            <h4>Сводный список заполнений</h4>
+            <h4>Сводный список заполнений <router-link class="no-print small" :to="'/cutting/glass?orders=' + job.orders.map((o) => o.id).join(',')">✂ Раскрой стекла по листам →</router-link></h4>
             <table class="table table--dense sheet-table">
               <thead><tr><th>№</th><th>Формула</th><th class="r">Ширина</th><th class="r">Высота</th><th class="r">Кол-во</th><th>Изделие / ячейка</th></tr></thead>
               <tbody><tr v-for="(g, i) in sheets.glass" :key="i">

@@ -90,10 +90,16 @@ export default {
     }
 
     onMounted(async () => {
-      const [j, c] = await Promise.all([api.jobs(), api.purchaseCandidates()]);
-      jobs.value = j.data;
-      candidates.value = c.data.filter((o) => +o.items_qty > 0);
-      statuses.value = c.statuses;
+      try { jobs.value = (await api.jobs()).data; } catch (e) { error.value = e.message; }
+      // Заказы для нового задания — по правам снабжения или раскроя (у цеха их нет — список заданий всё равно виден)
+      for (const list of [api.purchaseCandidates, api.cuttingCandidates]) {
+        try {
+          const c = await list();
+          candidates.value = c.data.filter((o) => +o.items_qty > 0);
+          statuses.value = c.statuses;
+          break;
+        } catch (e) { /* нет прав на этот список — следующий */ }
+      }
     });
 
     return { jf, JOB_NAMES, shownJobs, jobs, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create, date, tone: STATUS_TONE, jobTone: JOB_TONE };

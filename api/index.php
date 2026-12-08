@@ -7,6 +7,7 @@ use App\Controllers\CalcController;
 use App\Controllers\CrmController;
 use App\Controllers\CuttingController;
 use App\Controllers\DocumentController;
+use App\Controllers\GlassCutController;
 use App\Controllers\HardwareController;
 use App\Controllers\HwKitController;
 use App\Controllers\HealthController;
@@ -144,6 +145,10 @@ $router->add('DELETE', '/remnants/{id}', StockController::deleteRemnant(...), 'c
 
 // Раскрой и оптимизация по заказам: ?orders=1,2[&kerf=&trim=&remnant_min=&whip=&format=csv]
 $router->add('GET', '/cutting', CuttingController::show(...), 'cutting|cutting.view');
+// Заказы для выбора на страницах раскроя (список закупки виден не всем, кто видит раскрой)
+$router->add('GET', '/cutting/candidates', fn() => GlassCutController::candidates(), 'cutting|cutting.view');
+// Раскрой стекла: стёкла стеклопакетов заказов по видам стекла ?orders=1,2 (без заказов — только параметры)
+$router->add('GET', '/cutting/glass', GlassCutController::show(...), 'cutting|cutting.view');
 
 // Задания в цех: этапы, доска выполнения, документы для участков
 $router->add('GET', '/jobs', fn() => ProductionController::index(), 'jobs|jobs.view');

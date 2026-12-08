@@ -1816,6 +1816,74 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
   .cxp-mk { color: #333; }
 }
 
+/* ---------- Раскрой стекла ---------- */
+.gc-sel { height: 32px; padding: 2px 6px; font-size: 13px; }
+.gc-setup { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 10px 0; }
+@media (max-width: 1100px) { .gc-setup { grid-template-columns: 1fr; } }
+.gc-fmts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.gc-fmt { position: relative; display: grid; line-height: 1.15; padding: 5px 10px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface); }
+.gc-fmt b { font-size: 14px; }
+.gc-fmt small { font-size: 11px; color: var(--c-muted); }
+.gc-fmt--own { border-style: dashed; border-color: var(--c-primary); padding-right: 24px; }
+.gc-fmt__x { position: absolute; top: 3px; right: 4px; border: 0; background: none; color: var(--c-muted); cursor: pointer; font-size: 11px; padding: 2px; }
+.gc-fmt__x:hover { color: var(--c-danger, #c62828); }
+.gc-own { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gc-own .ig input { width: 76px; }
+.gc-tpl { margin-top: 8px; }
+.gc-defaults { margin-top: 6px; }
+.gc-manual input { box-sizing: border-box; }
+.gc-in { width: 74px; padding: 2px 5px; font-size: 12.5px; text-align: right; }
+.gc-in--code { width: 80px; text-align: left; font-weight: 600; }
+.gc-in--qty { width: 52px; }
+.gc-in--mark { width: 100%; min-width: 90px; text-align: left; }
+.gc-manual__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.gc-manual__run { margin-left: auto; }
+.gc-skip { margin: 4px 0; }
+.gc-group { margin-top: 10px; }
+.gc-group__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; }
+.gc-group__t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.gc-group__t b { font-size: 15px; }
+.gc-group__kpi { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--c-muted); }
+.gc-group__kpi b { color: var(--c-text); }
+.gc-group__kpi .is-ok b, .gc-map__pct .is-ok b { color: #1f7a3d; }
+.gc-group__kpi .is-bad b { color: var(--c-danger, #c62828); }
+.gc-group__cfg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; }
+.gc-group__lbl { font-size: 11px; font-weight: 600; color: var(--c-muted); text-transform: uppercase; letter-spacing: .03em; }
+.gc-chip { padding: 3px 10px; font-size: 12px; }
+.gc-chip.is-on { background: var(--c-primary-soft); border-color: var(--c-primary); color: var(--c-primary); font-weight: 600; }
+.gc-rot { margin-left: auto; align-self: center; min-height: 28px; }
+.gc-notes { margin: 0 0 6px; padding-left: 18px; font-size: 12px; color: #6a4d1d; }
+.gc-maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
+.gc-map { display: grid; gap: 4px; align-content: start; padding: 8px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface); }
+.gc-map__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; }
+.gc-map__pct { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11.5px; color: var(--c-muted); }
+.gc-map__pct b { color: var(--c-text); }
+.gc-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: #d5dbe2; }
+.gc-bar i { display: block; height: 100%; }
+.gc-bar__u { background: #5b8fd0; }
+.gc-bar__r { background: #4caf73; }
+.gc-bar__w { background: #b3bcc7; }
+.gc-list summary { cursor: pointer; font-size: 12px; color: var(--c-primary); }
+.gc-list ol { margin: 4px 0 0; padding-left: 22px; font-size: 12px; display: grid; gap: 2px; }
+.gc-rems { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; }
+.gsheet { display: block; width: 100%; height: auto; max-height: 520px; font-family: var(--font); }
+.gsheet text { text-anchor: middle; dominant-baseline: central; fill: #1c2a38; }
+.gsheet__size { font-weight: 700; }
+.gsheet__n { fill: #b5521d; }
+.gsheet__mark { fill: #3c4858; font-weight: 500; }
+.gsheet__rem { fill: #1f6b3c; font-weight: 700; }
+.gsheet__dim { fill: #6b7785 !important; font-weight: 600; }
+.gcp-sheet { break-inside: avoid; page-break-inside: avoid; margin-bottom: 6mm; }
+@media print {
+  .gc-print .gcp-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 4mm; align-items: start; }
+  .gc-print .gcp-map { max-height: 150mm; }
+  .gc-print .gcp-list { font-size: 8pt; }
+  .gc-print .gcp-rem td { color: #1f6b3c; font-weight: 600; }
+  .gsheet--print text { fill: #000; }
+  .gsheet--print .gsheet__n { fill: #b5521d; }
+  .gsheet--print .gsheet__rem { fill: #1f6b3c; }
+}
+
 /* ---------- Левая панель: строки «подпись — поле» одной высоты ---------- */
 .kv { display: grid; gap: 4px; }
 .kv__row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 6px; min-height: 28px; }

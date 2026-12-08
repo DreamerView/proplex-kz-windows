@@ -64,6 +64,7 @@ export default {
           <div class="cx-kpi cx-kpi--ok"><span>Деловые</span><b>{{ num(d.summary.remnant_m, 1) }} м</b><small>{{ remnantPcs }} шт</small></div>
           <div class="cx-kpi" :class="{ 'cx-kpi--bad': d.summary.waste_pct > 10 }"><span>Отход</span><b>{{ num(d.summary.waste_pct, 1) }}%</b><small>{{ num(d.summary.waste_m, 1) }} м</small></div>
           <div class="cx-sum__btns">
+            <router-link class="btn btn--ghost btn--xs" :to="'/cutting/glass?orders=' + d.order_ids.join(',')" title="Стёкла стеклопакетов этих заказов — по листам">Раскрой стекла</router-link>
             <a class="btn btn--ghost btn--xs" :href="csvUrl">CSV</a>
             <button class="btn btn--sm" @click="print" title="Форма для цеха; в окне печати выберите «Сохранить как PDF», чтобы получить файл">🖨 Печать / PDF</button>
           </div>
@@ -282,7 +283,7 @@ export default {
 
     onMounted(async () => {
       try {
-        const r = await api.purchaseCandidates();
+        const r = await api.cuttingCandidates();
         candidates.value = r.data;
         statuses.value = r.statuses;
         if (picked.value.length) build();

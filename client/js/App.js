@@ -17,7 +17,8 @@ const NAV = [
     ] },
     { label: 'Производство', icon: '⚒', tabs: [
       t('/jobs', 'Задания в цех', (p) => p.startsWith('/jobs'), ['jobs', 'jobs.view']),
-      t('/cutting', 'Раскрой', (p) => p.startsWith('/cutting'), ['cutting', 'cutting.view']),
+      t('/cutting', 'Раскрой', (p) => p === '/cutting', ['cutting', 'cutting.view']),
+      t('/cutting/glass', 'Раскрой стекла', (p) => p.startsWith('/cutting/glass'), ['cutting', 'cutting.view']),
     ] },
     // Сборщики и монтажники: документы, посещаемость, обучение и тесты
     { label: 'Отдел кадров', icon: '☺', tabs: [

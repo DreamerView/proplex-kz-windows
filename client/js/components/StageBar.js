@@ -1,7 +1,7 @@
 /**
  * Шкала этапов заказа: Продажа → Договор и оплата → Производство → Монтаж → Завершён.
  * mini — узкая полоска для списка; иначе — шаги с подписями (страница заказа), щелчок по шагу — его первый статус.
- * Отказ — шкала гаснет, подпись красным.
+ * Отказ — шкала гаснет, подпись красным. Слот #cur (только полный вид) — содержимое текущего шага; при отказе — в конце шкалы.
  */
 const FLOW = ['sale', 'deal', 'work', 'install', 'done'];
 
@@ -21,11 +21,15 @@ export default {
         <span v-for="(s, i) in flow" :key="s.k" class="stg__seg" :class="{ 'is-done': i < cur, 'is-cur': i === cur }"></span>
       </template>
       <template v-else>
-        <button v-for="(s, i) in flow" :key="s.k" type="button" class="stg__step" :class="{ 'is-done': i < cur, 'is-cur': i === cur }"
-                :disabled="!editable" :title="editable ? 'Перейти: ' + s.t : s.t" @click="$emit('pick', s.statuses[0])">
-          <i>{{ i < cur ? '✓' : i + 1 }}</i><span>{{ s.t }}<small v-if="i === cur && label">{{ label }}</small></span>
-        </button>
-        <span v-if="lost" class="stg__lost">Отказ</span>
+        <template v-for="(s, i) in flow" :key="s.k">
+          <!-- Слот cur: на текущем шаге — свой элемент (на странице заказа — выбор статуса) -->
+          <div v-if="i === cur && $slots.cur" class="stg__step is-cur stg__step--slot"><i>{{ i + 1 }}</i><span>{{ s.t }}</span><slot name="cur"/></div>
+          <button v-else type="button" class="stg__step" :class="{ 'is-done': i < cur, 'is-cur': i === cur }"
+                  :disabled="!editable" :title="editable ? 'Перейти: ' + s.t : s.t" @click="$emit('pick', s.statuses[0])">
+            <i>{{ i < cur ? '✓' : i + 1 }}</i><span>{{ s.t }}<small v-if="i === cur && label">{{ label }}</small></span>
+          </button>
+        </template>
+        <span v-if="lost" class="stg__lost"><slot name="cur">Отказ</slot></span>
       </template>
     </div>`,
   computed: {

@@ -1,35 +1,45 @@
 import { ref, reactive, computed, watch, onMounted } from 'vue';
 import { api } from '../api.js';
 import { money, date, today } from '../format.js';
+import Ico, { closeDd } from './Ico.js';
 
-/** Документы заказа: выдача договора и счетов, реестр с повторной печатью. */
+/** Документы заказа: выдача договора, счёта, акта и накладной одним меню, реестр с повторной печатью и отправкой клиенту. */
 export default {
   name: 'OrderDocuments',
+  components: { Ico },
   props: { order: { type: Object, required: true } },
   emits: ['changed'],
   template: `
-    <section class="card card--tight docs-card">
-      <div class="card__head"><h3 class="card__title">Документы</h3>
-        <div class="btn-row btn-row--tight" v-if="order.items.length">
-          <button class="btn btn--xs" :disabled="busy || !f.template_id" title="Выдать договор по шаблону и открыть для печати" @click="create('contract')">+ Договор</button>
-          <button class="btn btn--ghost btn--xs" :disabled="busy" :title="'Счёт: ' + modeLabel" @click="create('invoice')">+ Счёт</button>
-          <button class="btn btn--ghost btn--xs" :disabled="busy" title="Акт выполненных работ (оказанных услуг) на сумму заказа" @click="create('act')">+ Акт</button>
-          <button class="btn btn--ghost btn--xs" :disabled="busy" title="Накладная на отпуск изделий (форма З-2)" @click="create('waybill')">+ Накладная</button>
-          <button class="btn btn--xs doc-send-kp" :disabled="busy" title="Отправить клиенту ссылку на коммерческое предложение (WhatsApp, e-mail)" @click="openSend('kp')">📤 КП</button>
-          <button class="icon-btn icon-btn--xs" :class="{ 'is-active': opts }" title="Шаблон, вид счёта, дата" @click="opts = !opts">⚙</button>
-        </div>
+    <section class="ov-sec ov-docs">
+      <div class="ov-sec__head">
+        <h3 class="ov-h">Документы</h3>
+        <span class="ov-sp"></span>
+        <button v-if="order.items.length" type="button" class="ov-add ov-add--quiet" :disabled="busy" title="Отправить клиенту ссылку на коммерческое предложение (WhatsApp, e-mail)" @click="openSend('kp')"><ico n="send"/>КП</button>
+        <details v-if="order.items.length" ref="dd" class="ov-dd ov-dd--end">
+          <summary class="ov-add"><ico n="plus"/>Документ</summary>
+          <div class="ov-menu">
+            <button type="button" :disabled="busy || !f.template_id" @click="pick($event, 'contract')">Договор<small>{{ tplName || 'нет шаблона — настройте в «Шаблоны»' }}</small></button>
+            <button type="button" :disabled="busy" @click="pick($event, 'invoice')">Счёт<small>{{ invoiceHint }}</small></button>
+            <button type="button" :disabled="busy" @click="pick($event, 'act')">Акт выполненных работ<small>на сумму заказа</small></button>
+            <button type="button" :disabled="busy" @click="pick($event, 'waybill')">Накладная<small>отпуск изделий, форма З-2</small></button>
+            <hr>
+            <button type="button" @click="closeDd($event); opts = !opts"><ico n="sliders"/>Параметры: шаблон, вид счёта, дата</button>
+          </div>
+        </details>
       </div>
-      <div v-if="docs.length" class="doc-chips">
-        <span v-for="d in docs" :key="d.id" class="doc-chip" :title="d.title + ' · ' + money(d.amount)">
-          <router-link :to="'/documents/' + d.id" target="_blank">{{ ICON[d.type] || '📄' }} {{ SHORT[d.type] || d.type }} № {{ d.number }}</router-link>
-          <small class="muted">{{ date(d.doc_date) }}<template v-if="d.type === 'invoice'"> · {{ money(d.amount) }}</template></small>
-          <small v-if="d.sent_at" class="doc-chip__sent" :title="'Отправлен клиенту ' + d.sent_at">✓ отпр.</small>
-          <button class="doc-chip__send" title="Отправить клиенту (WhatsApp, e-mail, ссылка)" @click="openSend('doc', d)">📤</button>
-          <button class="doc-chip__x" title="Удалить из реестра" @click="remove(d)">✕</button>
-        </span>
-      </div>
-      <p v-else class="muted small">{{ order.items.length ? 'Пока не выдавались.' : 'Добавьте изделия, чтобы выдать договор или счёт.' }}</p>
-      <div v-if="opts && order.items.length" class="doc-opts-box">
+      <ul v-if="docs.length" class="ov-doclist">
+        <li v-for="d in docs" :key="d.id" :title="d.title + ' · ' + money(d.amount)">
+          <router-link :to="'/documents/' + d.id" target="_blank">{{ SHORT[d.type] || d.type }} № {{ d.number }}</router-link>
+          <small>{{ date(d.doc_date) }}<template v-if="d.type === 'invoice'"> · {{ money(d.amount) }}</template></small>
+          <small v-if="d.sent_at" class="ov-sent" :title="'Отправлен клиенту ' + d.sent_at"><ico n="check"/>отпр.</small>
+          <span class="ov-acts">
+            <button type="button" class="ov-ib ov-ib--xs" title="Отправить клиенту (WhatsApp, e-mail, ссылка)" @click="openSend('doc', d)"><ico n="send"/></button>
+            <button type="button" class="ov-ib ov-ib--xs ov-ib--danger" title="Удалить из реестра" @click="remove(d)"><ico n="x"/></button>
+          </span>
+        </li>
+      </ul>
+      <p v-else class="ov-empty">{{ order.items.length ? 'Пока не выдавались.' : 'Добавьте изделия, чтобы выдать договор или счёт.' }}</p>
+      <div v-if="opts && order.items.length" class="ov-form ov-docopts">
         <label>Шаблон договора<select v-model="f.template_id"><option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option></select></label>
         <label>Счёт на<select v-model="f.mode">
           <option value="prepay">предоплату {{ prepayPct }}% — {{ money(order.total * prepayPct / 100) }}</option>
@@ -37,24 +47,22 @@ export default {
           <option value="full">всю сумму — {{ money(order.total) }}</option>
           <option value="custom">свою сумму</option>
         </select></label>
-        <div v-if="f.mode === 'custom'" class="doc-line">
+        <div v-if="f.mode === 'custom'" class="ov-docopts__pair">
           <input type="number" step="any" min="0" v-model.number="f.amount" placeholder="Сумма, ₸">
           <input v-model.trim="f.purpose" placeholder="Назначение">
         </div>
-        <div class="doc-opts muted small">
-          <label>дата <input type="date" v-model="f.doc_date"></label>
-          <label class="check check--sm"><input type="checkbox" v-model="f.set_status"> договор → статус «Договор»</label>
-          <router-link to="/company?tab=templates">шаблоны</router-link>
-        </div>
+        <label>Дата документов<input type="date" v-model="f.doc_date"></label>
+        <label class="check check--sm"><input type="checkbox" v-model="f.set_status"> договор → статус «Договор подписан»</label>
+        <div class="ov-docopts__foot"><router-link to="/company?tab=templates">шаблоны документов</router-link><button type="button" class="ov-link" @click="opts = false">готово</button></div>
       </div>
-      <div v-if="send" class="doc-send">
-        <div class="doc-send__head"><b>Отправить: {{ send.label }}</b><button class="doc-chip__x" title="Закрыть" @click="send = null">✕</button></div>
-        <p class="muted small">Клиент откроет по ссылке без входа — только просмотр и печать. {{ send.client?.phone || send.client?.email ? 'Контакты — из карточки клиента.' : 'У клиента нет телефона и e-mail — WhatsApp спросит, кому отправить.' }}</p>
-        <textarea v-model="send.text" rows="3" class="doc-send__text"></textarea>
-        <div class="btn-row btn-row--tight">
-          <button class="btn btn--sm doc-send__wa" @click="sendVia('whatsapp')">WhatsApp{{ send.client?.phone ? ' · ' + send.client.phone : '' }}</button>
-          <button class="btn btn--ghost btn--sm" @click="sendVia('email')">E-mail{{ send.client?.email ? ' · ' + send.client.email : '' }}</button>
-          <button class="btn btn--ghost btn--sm" @click="copy">{{ copied ? '✓ скопировано' : 'Копировать ссылку' }}</button>
+      <div v-if="send" class="ov-form ov-send">
+        <div class="ov-send__head"><b>Отправить: {{ send.label }}</b><button type="button" class="ov-ib ov-ib--xs" title="Закрыть" @click="send = null"><ico n="x"/></button></div>
+        <p class="ov-faint">Клиент откроет по ссылке без входа — только просмотр и печать. {{ send.client?.phone || send.client?.email ? 'Контакты — из карточки клиента.' : 'У клиента нет телефона и e-mail — WhatsApp спросит, кому отправить.' }}</p>
+        <textarea v-model="send.text" rows="3"></textarea>
+        <div class="ov-send__go">
+          <button type="button" class="btn btn--sm ov-wa" @click="sendVia('whatsapp')">WhatsApp{{ send.client?.phone ? ' · ' + send.client.phone : '' }}</button>
+          <button type="button" class="btn btn--ghost btn--sm" @click="sendVia('email')">E-mail{{ send.client?.email ? ' · ' + send.client.email : '' }}</button>
+          <button type="button" class="btn btn--ghost btn--sm" @click="copy">{{ copied ? 'скопировано' : 'Копировать ссылку' }}</button>
           <a class="btn btn--ghost btn--sm" :href="send.url" target="_blank">Открыть как клиент</a>
         </div>
       </div>
@@ -65,6 +73,19 @@ export default {
     const docs = ref([]), templates = ref([]), error = ref(''), busy = ref(false), prepayPct = ref(70), opts = ref(false);
     const f = reactive({ template_id: null, set_status: true, mode: 'prepay', amount: null, purpose: '', doc_date: today() });
     const modeLabel = computed(() => ({ prepay: `предоплата ${prepayPct.value}%`, rest: 'остаток', full: 'вся сумма', custom: 'своя сумма' })[f.mode]);
+    /** Подсказки в меню: какой шаблон договора и на что будет счёт. */
+    const tplName = computed(() => templates.value.find((t) => t.id === f.template_id)?.name || '');
+    const invoiceHint = computed(() => {
+      const o = props.order;
+      if (f.mode === 'prepay') return `на предоплату ${prepayPct.value}% · ${money(o.total * prepayPct.value / 100)}`;
+      if (f.mode === 'rest') return `на остаток · ${money(Math.max(0, o.debt))}`;
+      if (f.mode === 'full') return `на всю сумму · ${money(o.total)}`;
+      return f.amount ? `на ${money(f.amount)}` : 'на свою сумму — укажите в настройках';
+    });
+    const dd = ref(null);
+    /** Открыть меню «+ Документ» (следующий шаг «Выдать договор»). */
+    const openMenu = () => { if (dd.value) dd.value.open = true; };
+    const pick = (e, type) => { closeDd(e); create(type); };
     const clientType = computed(() => props.order.client?.type || 'person');
 
     const pickTemplate = () => {
@@ -131,6 +152,6 @@ export default {
       load();
     }
     onMounted(load);
-    return { ICON, SHORT, send, copied, openSend, sendVia, copy, docs, templates, error, busy, f, prepayPct, opts, modeLabel, create, remove, money, date };
+    return { ICON, SHORT, send, copied, openSend, sendVia, copy, docs, templates, error, busy, f, prepayPct, opts, modeLabel, tplName, invoiceHint, dd, openMenu, pick, closeDd, create, remove, money, date };
   },
 };

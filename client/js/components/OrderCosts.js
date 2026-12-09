@@ -1,56 +1,51 @@
-import { reactive } from 'vue';
+import { reactive, computed } from 'vue';
 import { api } from '../api.js';
 import { money } from '../format.js';
+import Ico, { closeDd } from './Ico.js';
 
 /**
  * Доп. расходы заказа: доставка, разгрузка, брак, переделка, риски, налоги…
  * «В цене» — добавляется к сумме для клиента; «наш» — расход фирмы (уменьшает прибыль).
- * Сумма — количество × цена или процент от суммы заказа.
+ * Сумма — количество × цена или процент от суммы заказа. Виды — одним меню «+ Расход» (по умолчанию в цене / наши).
  */
 export default {
   name: 'OrderCosts',
+  components: { Ico },
   props: { order: { type: Object, required: true }, kinds: { type: Object, default: () => ({}) }, riskPct: { type: Number, default: 3 } },
   emits: ['update'],
   template: `
-    <section class="card card--tight costs-card">
-      <div class="card__head">
-        <h3 class="card__title">Доп. расходы и риски
-          <span class="muted small" v-if="order.costs.length">в цене {{ money(order.costs_bill) }} · наши {{ money(order.costs_own) }}</span></h3>
+    <section class="ov-sec ov-costs">
+      <div class="ov-sec__head">
+        <h3 class="ov-h">Доп. расходы
+          <small v-if="order.costs.length">в цене {{ money(order.costs_bill) }} · наши {{ money(order.costs_own) }}</small><small v-else>нет</small></h3>
+        <span class="ov-sp"></span>
+        <details class="ov-dd ov-dd--end">
+          <summary class="ov-add ov-add--quiet"><ico n="plus"/>Расход</summary>
+          <div class="ov-menu ov-menu--kinds">
+            <template v-for="g in groups" :key="g.t"><b class="ov-menu__group">{{ g.t }}</b>
+              <button v-for="key in g.keys" :key="key" type="button" @click="closeDd($event); add(key)">{{ kinds[key][0] }}</button></template>
+          </div>
+        </details>
       </div>
-      <div class="costs-quick">
-        <button v-for="(k, key) in kinds" :key="key" type="button" class="chip" @click="add(key)" :title="k[2] ? 'По умолчанию — в цене для клиента' : 'По умолчанию — наш расход'">{{ k[1] }} {{ k[0] }}</button>
+      <div v-if="order.costs.length" class="ov-costlist">
+        <div v-for="c in order.costs" :key="c.id" class="ov-cost" :class="{ 'is-own': !+c.billable }">
+          <input class="ov-in ov-cost__name" :value="c.name" :title="c.name" @change="save(c, { name: $event.target.value })">
+          <input class="ov-in ov-cost__note" :value="c.note" placeholder="примечание" @change="save(c, { note: $event.target.value })">
+          <span v-if="c.pct !== null" class="ov-cost__calc">
+            <input class="ov-in ov-in--num" type="number" step="0.1" min="0" :value="+c.pct" title="Процент от суммы заказа" @change="save(c, { pct: $event.target.value })"><span>% от заказа</span>
+            <button type="button" class="ov-link" title="Считать суммой" @click="save(c, { pct: null, qty: 1, price: c.sum })">₸</button>
+          </span>
+          <span v-else class="ov-cost__calc">
+            <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="+c.qty" title="Количество" @change="save(c, { qty: $event.target.value })"><span>×</span>
+            <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="+c.price" title="Цена" @change="save(c, { price: $event.target.value })">
+            <button type="button" class="ov-link" title="Считать процентом от суммы заказа" @click="save(c, { pct: riskPct })">%</button>
+          </span>
+          <b class="ov-num">{{ money(c.sum) }}</b>
+          <button type="button" class="ov-who" :class="+c.billable ? 'is-bill' : 'is-own'" @click="save(c, { billable: !+c.billable })"
+                  :title="+c.billable ? 'Добавлено к сумме заказа для клиента. Нажмите — сделать нашим расходом' : 'Наш расход: уменьшает прибыль. Нажмите — добавить в цену клиенту'">{{ +c.billable ? 'в цене' : 'наш' }}</button>
+          <button type="button" class="ov-ib ov-ib--xs ov-ib--danger ov-cost__x" title="Удалить" @click="remove(c)"><ico n="x"/></button>
+        </div>
       </div>
-      <table v-if="order.costs.length" class="table table--dense costs-table">
-        <colgroup><col><col style="width: 150px"><col style="width: 100px"><col style="width: 92px"><col style="width: 26px"></colgroup>
-        <tbody>
-          <tr v-for="c in order.costs" :key="c.id" :class="{ 'is-own': !+c.billable }">
-            <td>
-              <div class="costs-name"><span class="costs-ico">{{ kinds[c.kind]?.[1] || '•' }}</span>
-                <input :value="c.name" @change="save(c, { name: $event.target.value })"></div>
-              <input class="costs-note" :value="c.note" placeholder="примечание, дата, кто" @change="save(c, { note: $event.target.value })">
-            </td>
-            <td>
-              <div v-if="c.pct !== null" class="costs-calc">
-                <input type="number" step="0.1" min="0" :value="+c.pct" @change="save(c, { pct: $event.target.value })"><span>% от заказа</span>
-                <button type="button" class="link-btn" title="Считать суммой" @click="save(c, { pct: null, qty: 1, price: c.sum })">₸</button>
-              </div>
-              <div v-else class="costs-calc">
-                <input type="number" step="any" min="0" :value="+c.qty" @change="save(c, { qty: $event.target.value })" title="Количество"><span>×</span>
-                <input type="number" step="any" min="0" :value="+c.price" @change="save(c, { price: $event.target.value })" title="Цена">
-                <button type="button" class="link-btn" title="Считать процентом от суммы заказа" @click="save(c, { pct: riskPct })">%</button>
-              </div>
-            </td>
-            <td class="r"><b>{{ money(c.sum) }}</b></td>
-            <td>
-              <button type="button" class="costs-who" :class="+c.billable ? 'is-bill' : 'is-own'" @click="save(c, { billable: !+c.billable })"
-                      :title="+c.billable ? 'Добавлено к сумме заказа для клиента. Нажмите — сделать нашим расходом' : 'Наш расход: уменьшает прибыль. Нажмите — добавить в цену клиенту'">
-                {{ +c.billable ? 'в цене' : 'наш' }}</button>
-            </td>
-            <td><button class="icon-btn icon-btn--danger icon-btn--xs" title="Удалить" @click="remove(c)">✕</button></td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-else class="muted small">Нажмите вид расхода выше — добавится строка. «В цене» увеличивает сумму заказа, «наш» — уменьшает прибыль.</p>
       <p v-if="st.err" class="alert alert--error">{{ st.err }}</p>
     </section>
   `,
@@ -65,6 +60,14 @@ export default {
     }));
     const save = (c, data) => run(() => api.updateCost(c.id, data));
     const remove = (c) => confirm(`Удалить «${c.name}»?`) && run(() => api.deleteCost(c.id));
-    return { st, add, save, remove, money };
+    /** Меню видов: сначала те, что обычно в цене клиенту, потом наши расходы (эмодзи с сервера не показываем). */
+    const groups = computed(() => {
+      const keys = Object.keys(props.kinds || {});
+      return [
+        { t: 'Обычно в цене клиенту', keys: keys.filter((k) => props.kinds[k][2]) },
+        { t: 'Наши расходы', keys: keys.filter((k) => !props.kinds[k][2]) },
+      ].filter((g) => g.keys.length);
+    });
+    return { st, add, save, remove, money, groups, closeDd };
   },
 };

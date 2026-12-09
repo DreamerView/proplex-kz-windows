@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { can } from '../auth.js';
 import { num, date } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
+import { markColors } from '../markColors.js';
 import { DESC } from './OrderView.js';
 import { DRILL_DOC, drillDocPage } from '../drillDoc.js';
 
@@ -20,7 +21,6 @@ const TABS = {
 };
 const JOB_TONE = { new: 'blue', in_work: 'orange', done: 'green' };
 const TAB_ICONS = { board: '▦', summary: '📋', cutting: '✂', weld: '🔥', hardware: '🔩', glazing: '▭', mosquito: '🕸', kit: '📦', labels: '🏷' };
-const PALETTE = ['#cfe0f7', '#d9f0d3', '#fde2c4', '#e6dcf7', '#fbd5d8', '#d3eef0', '#f3ecc2', '#e1e6ec'];
 
 export default {
   name: 'JobView',
@@ -305,7 +305,8 @@ export default {
     });
     const readyUnits = computed(() => job.value.units.filter((u) => unitPct(u) === 100).length);
     const bases = computed(() => [...new Set(job.value.units.map((u) => u.base))]);
-    const color = (base) => PALETTE[Math.max(0, bases.value.indexOf(String(base).split('#')[0])) % PALETTE.length];
+    const colorOf = computed(() => markColors(bases.value));
+    const color = (base) => colorOf.value(base);
 
     /** Брусья изделия без штапика: одинаковые (профиль, элемент без стороны, длина, угол) — одной строкой с количеством. */
     function groupBars(bars) {

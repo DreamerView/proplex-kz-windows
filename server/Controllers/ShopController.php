@@ -27,7 +27,7 @@ final class ShopController
 {
     /** Что видит участок на планшете. */
     public const VIEWS = [
-        'profile' => 'Раскрой профиля', 'reinf' => 'Армирование (раскрой)', 'mill' => 'Фрезеровка и дренаж', 'weld' => 'Сварка и сборка',
+        'profile' => 'Раскрой профиля', 'reinf' => 'Армирование (раскрой)', 'bead' => 'Раскрой штапика', 'mill' => 'Фрезеровка и дренаж', 'weld' => 'Сварка и сборка',
         'mullion' => 'Импосты', 'seal' => 'Уплотнитель', 'hardware' => 'Фурнитура', 'glass' => 'Резка стекла (карты листов)',
         'glazing' => 'Остекление', 'mosquito' => 'Москитные сетки', 'qc' => 'Контроль и упаковка', 'general' => 'Изделия (общее)',
     ];
@@ -546,11 +546,20 @@ final class ShopController
         $st = self::station((string)($r->query['station'] ?? ''));
         self::allowed($s, $st);
         $job = ProductionController::find((int)$p['id']);
-        $cut = in_array($st['view'], ['profile', 'reinf'], true);
+        $cut = in_array($st['view'], ['profile', 'reinf', 'bead'], true);
         $sheets = ProductionController::sheetsData($job, $cut);
+        // Штапик режется потом и отдельно: есть включённый участок «Раскрой штапика» — у пилы профиля его карт нет,
+        // нет такого участка — штапик остаётся у пилы профиля последним разделом («режется отдельно»)
+        $beadApart = $st['view'] === 'profile' && in_array('bead', array_column(self::stations(), 'view'), true);
         if ($cut && $sheets['cutting']) {
-            $reinf = $st['view'] === 'reinf';
-            $sheets['cutting']['articles'] = array_values(array_filter($sheets['cutting']['articles'], fn($a) => str_starts_with((string)$a['role'], 'reinf_') === $reinf));
+            $isReinf = fn($a) => str_starts_with((string)$a['role'], 'reinf_');
+            $isBead = fn($a) => $a['role'] === 'bead';
+            $keep = match ($st['view']) {
+                'reinf' => $isReinf,
+                'bead' => $isBead,
+                default => fn($a) => !$isReinf($a) && !($beadApart && $isBead($a)),
+            };
+            $sheets['cutting']['articles'] = array_values(array_filter($sheets['cutting']['articles'], $keep));
             unset($sheets['cutting']['remnants'], $sheets['cutting']['from_remnants']);
         }
         $glassCut = null;
@@ -569,7 +578,7 @@ final class ShopController
             'orders' => $orders, 'station' => $st, 'units' => ProductionController::units($job['id']),
             'products' => $sheets['products'], 'glass' => $sheets['glass'], 'meshes' => $sheets['meshes'],
             'kit' => array_values(array_filter($sheets['kit'], fn($k) => in_array($k['group'], $kitGroups, true))),
-            'cutting' => $sheets['cutting'], 'glass_cut' => $glassCut, 'errors' => $sheets['errors'],
+            'cutting' => $sheets['cutting'], 'bead_apart' => $beadApart, 'glass_cut' => $glassCut, 'errors' => $sheets['errors'],
             'hint' => self::stageHint($st), 'state' => self::state($job, $st, (int)$u['id']),
         ]];
     }

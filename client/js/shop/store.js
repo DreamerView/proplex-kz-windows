@@ -205,4 +205,3 @@ export function due(s) {
   if (days === 1) return { text: 'срок завтра', tone: 'warn' };
   return { text: `срок ${dateShort(s)}`, tone: '' };
 }
-export const PALETTE = ['#cfe0f7', '#d9f0d3', '#fde2c4', '#e6dcf7', '#fbd5d8', '#d3eef0', '#f3ecc2', '#e1e6ec'];

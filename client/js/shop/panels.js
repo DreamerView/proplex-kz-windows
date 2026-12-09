@@ -27,12 +27,12 @@ export function groupBars(bars) {
 /** Участок по изделию: что именно сделать с этим изделием. */
 export const ProductDetail = {
   name: 'ProductDetail',
-  props: { view: { type: String, required: true }, p: { type: Object, required: true }, meshes: { type: Array, default: () => [] }, hint: { type: String, default: '' } },
+  props: { view: { type: String, required: true }, p: { type: Object, required: true }, meshes: { type: Array, default: () => [] }, hint: { type: String, default: '' }, beadApart: Boolean },
   template: `
     <div class="sx-detail">
-      <!-- Раскрой профиля / армирования: брусья изделия -->
-      <template v-if="view === 'profile' || view === 'reinf'">
-        <h4>{{ view === 'reinf' ? 'Армирование изделия' : 'Профиль изделия' }} <small>на 1 изделие · всего × {{ p.qty }}</small></h4>
+      <!-- Раскрой профиля / армирования / штапика: брусья изделия -->
+      <template v-if="view === 'profile' || view === 'reinf' || view === 'bead'">
+        <h4>{{ view === 'reinf' ? 'Армирование изделия' : view === 'bead' ? 'Штапик изделия' : 'Профиль изделия' }} <small>на 1 изделие · всего × {{ p.qty }}</small></h4>
         <table v-if="cutRows.length" class="sx-table">
           <thead><tr><th>Профиль</th><th>Элемент</th><th class="r">Длина</th><th>Угол</th><th class="r">Шт</th><th class="r">Всего</th></tr></thead>
           <tbody><tr v-for="(b, i) in cutRows" :key="i"><td class="sx-sku">{{ b.sku }}</td><td>{{ b.label }}</td><td class="r"><b>{{ b.len }}</b></td><td>{{ angle(b.angle) }}</td><td class="r">{{ b.n }}</td><td class="r"><b>{{ b.n * p.qty }}</b></td></tr></tbody>
@@ -123,7 +123,9 @@ export const ProductDetail = {
       </template>
     </div>`,
   setup(props) {
-    const own = (b) => (props.view === 'reinf' ? b.reinf : !b.reinf);
+    // Штапик — свой участок, если он заведён (beadApart): у пилы профиля его тогда нет
+    const bead = (b) => b.bead ?? isBead(b);
+    const own = (b) => (props.view === 'reinf' ? b.reinf : props.view === 'bead' ? !b.reinf && bead(b) : !b.reinf && !(props.beadApart && bead(b)));
     const cutRows = computed(() => groupBars((props.p.bars || []).filter(own)));
     const weldRows = computed(() => groupBars((props.p.bars || []).filter((b) => !b.reinf && !isBead(b))));
     const mullRows = computed(() => groupBars((props.p.bars || []).filter((b) => !b.reinf && isMullion(b))));
@@ -197,7 +199,7 @@ export const JobMaps = {
   setup(props) {
     const view = computed(() => props.d.station.view);
     // Профиль, армирование и стекло — карты раскроя (свой просмотр); остальное — сводные таблицы, листаются внутри панели
-    const cut = computed(() => ['profile', 'reinf', 'glass'].includes(view.value));
+    const cut = computed(() => ['profile', 'reinf', 'bead', 'glass'].includes(view.value));
     const sealTotal = computed(() => {
       const m = new Map();
       for (const p of props.d.products) for (const s of p.seal || []) {
@@ -223,4 +225,4 @@ export const KitTable = {
 JobMaps.components.KitTable = KitTable;
 
 /** Есть ли у участка вкладка «по заданию целиком». */
-export const MAPS_TAB = { profile: 'Карты раскроя', reinf: 'Карты раскроя', glass: 'Листы стекла', hardware: 'Все створки', seal: 'Всего на задание', glazing: 'Сводный список', mosquito: 'Все сетки' };
+export const MAPS_TAB = { profile: 'Карты раскроя', reinf: 'Карты раскроя', bead: 'Карты раскроя', glass: 'Листы стекла', hardware: 'Все створки', seal: 'Всего на задание', glazing: 'Сводный список', mosquito: 'Все сетки' };

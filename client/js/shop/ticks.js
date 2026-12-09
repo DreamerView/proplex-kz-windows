@@ -21,7 +21,10 @@ function write(key, v) {
   try { localStorage.setItem(key, JSON.stringify({ ...v, _t: Date.now() })); } catch (e) { /* память переполнена — отметка останется до перезагрузки */ }
 }
 
-/** Отметки по ключу: ticks — объект «что → true», toggle — переключить, set — поставить или снять. */
+/**
+ * Отметки по ключу: ticks — объект «что → true» (у счётчика одинаковых хлыстов — «что → сколько нарезано»),
+ * toggle — переключить, set — поставить или снять, put — записать значение (0 / пусто — снять).
+ */
 export function useTicks(key) {
   let t = store.get(key);
   if (!t) {
@@ -35,7 +38,13 @@ export function useTicks(key) {
     write(key, v);
   };
   const toggle = (k) => set(k, !t.value[k]);
-  return { ticks: t, toggle, set };
+  const put = (k, val) => {
+    const v = { ...t.value };
+    if (val) v[k] = val; else delete v[k];
+    t.value = v;
+    write(key, v);
+  };
+  return { ticks: t, toggle, set, put };
 }
 
 // Отметки поменяли в другой вкладке этого же планшета — подхватить

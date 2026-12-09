@@ -25,6 +25,8 @@ export default {
     markText: { type: Function, default: null },
     /** Подписи под размером по номеру стекла на листе (одинаковые листы ×N — метки всех листов группы). */
     subs: { type: Array, default: null },
+    /** Чьим цветом красить стекло по номеру на листе (×N: окно, если у всех листов группы одно, иначе '' — серый). */
+    shown: { type: Array, default: null },
   },
   template: `
     <svg class="gsheet" :class="{ 'gsheet--print': print }" :viewBox="box" preserveAspectRatio="xMidYMid meet" role="img"
@@ -101,7 +103,7 @@ export default {
         return {
           ...r, n, size, sub, fs, fsN: fsN >= this.minFs * 0.55 ? fsN : 0, cx: r.x + r.w / 2, cy,
           y1: cy - (sub ? fs * 0.42 : 0), y2: cy + fs * 0.72, subFs: fs * 0.62,
-          fill: this.color(mark),
+          fill: this.color(this.shown && this.shown[j] != null ? this.shown[j] : mark),
           title: `№ ${n} · ${size} мм${p.rot ? ' (повёрнуто)' : ''}${mark ? ' · ' + mark : ''}${p.piece.label ? ' · ' + p.piece.label : ''}`,
         };
       });
@@ -156,7 +158,7 @@ export default {
         return {
           ...r, n, size, sub: subFs ? subText : '', fs, fsN: fsN * kz >= 11 ? fsN : 0, cx, cy,
           y1: cy - (subFs ? subFs * 0.66 : 0), y2: cy + fs * 0.66, subFs,
-          fill: this.color(mark),
+          fill: this.color(this.shown && this.shown[j] != null ? this.shown[j] : mark),
           title: `№ ${n} · ${size} мм${p.rot ? ' (повёрнуто)' : ''}${mark ? ' · ' + mark : ''}${p.piece.label ? ' · ' + p.piece.label : ''}`,
         };
       });

@@ -4,10 +4,10 @@ import { api } from '../api.js';
 import { can } from '../auth.js';
 import { num, STATUS_TONE } from '../format.js';
 import CutBar from '../components/CutBar.js';
+import { markColors } from '../markColors.js';
 import OrderPicker from '../components/OrderPicker.js';
 
 // Цвет позиции (заказ/позиция) — чтобы на карте было видно, какие отрезки к какому изделию относятся.
-const PALETTE = ['#cfe0f7', '#d9f0d3', '#fde2c4', '#e6dcf7', '#fbd5d8', '#d3eef0', '#f3ecc2', '#e1e6ec', '#f7d9ef', '#d6e9c6'];
 
 /**
  * Раскрой и оптимизация по заказам. Экран — компактно: параметры в одну строку, итог хлыстов по артикулам,
@@ -245,7 +245,13 @@ export default {
           return [...cnt].map(([m, n]) => (n > 1 ? m + ' ×' + n : m)).join(', ');
         });
         const firstN = String(first.n).split('–')[0], lastN = String(lastBar.n).split('–').pop();
-        return { bar: first, whips, marks, label: list.length > 1 ? firstN + '–' + lastN : first.n,
+        // Цвет отрезка — окна; хлысты группы для разных окон — серый (а не цвет первого хлыста: он «прикидывался» одним окном)
+        const win = (m) => [...new Set(String(m || '').split(' + ').map((x) => x.split('#')[0]))].join(' + ');
+        const bar = list.length > 1 ? { ...first, pieces: first.pieces.map((p, j) => {
+          const ws = new Set(list.map((b) => win(b.pieces[j]?.mark)));
+          return ws.size === 1 ? { ...p, markShown: [...ws][0] } : { ...p, markShown: '', markList: marks[j] };
+        }) } : first;
+        return { bar, whips, marks, label: list.length > 1 ? firstN + '–' + lastN : first.n,
           title: list.length > 1 ? 'Одинаковая карта для ' + whips + ' хлыстов (№ ' + firstN + '–' + lastN + ')' : (first.count > 1 ? 'Два хлыста режутся вместе' : '') };
       });
       groupCache.set(a, res);
@@ -255,7 +261,8 @@ export default {
     const remnantPcs = computed(() => (d.value?.remnants || []).reduce((n, r) => n + r.qty, 0));
     const marks = computed(() => Object.keys(d.value?.legend || {}));
     // Цвет — по позиции (без номера экземпляра), чтобы все экземпляры одного изделия были одного цвета.
-    const color = (mark) => PALETTE[Math.max(0, marks.value.indexOf(String(mark).split('#')[0].split(' + ')[0])) % PALETTE.length];
+    const colorOf = computed(() => markColors(marks.value));
+    const color = (mark) => colorOf.value(mark);
     const angle = (a) => (a === 'V' ? 'V' : `${a}°`);
     const pickStatus = (list) => (picked.value = candidates.value.filter((o) => list.includes(o.status)).map((o) => o.id));
     const query = () => {

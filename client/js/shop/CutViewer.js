@@ -6,15 +6,17 @@ import { useRoute, useRouter } from 'vue-router';
 import CutBar from '../components/CutBar.js';
 import GlassSheet from '../components/GlassSheet.js';
 import { cutGlass, groupSheets, ranges } from '../glassCut.js';
-import { num } from './store.js';
-import { Icon, calm, buzz } from './ui.js';
+import { groupShown } from '../markColors.js';
+import { num, plural } from './store.js';
+import { Icon, Sheet, calm, buzz } from './ui.js';
 import { useTicks, cutFull } from './ticks.js';
 
 /**
  * Размеры строк хлыстов, px. Страницы и высоты строк считаются из них (без замеров DOM — ничего не прыгает);
  * в разметку они уходят переменными CSS, так что shop-cut.css и расчёт не расходятся.
  * pad — поля страницы, gap — между строками, py / px — поля строки, bar — высота хлыста (barN — на узком экране),
- * mk — строка «изделия …» под хлыстом, top — верхняя строка на узком экране, no — номер хлыста, tick — кнопка «нарезано», cg — промежуток колонок.
+ * mk — строка «изделия …» под хлыстом, top — верхняя строка на узком экране, no — номер хлыста,
+ * tick — кнопка «нарезано» (у строки из многих одинаковых хлыстов — круг «сколько нарезано», он открывает счёт), cg — промежуток колонок.
  */
 const R = { pad: 6, gap: 6, py: 5, px: 8, bar: 56, barN: 52, mk: 18, top: 20, no: 68, tick: 48, cg: 10, narrow: 560 };
 const GAP = 24; // промежуток между страницами при листании
@@ -25,6 +27,12 @@ const CHECK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>';
 
 const normCode = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, '').replace(/,/g, '.');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** Сколько хлыстов строки нарезано: галочка (true) — все, счётчик — сколько насчитали. */
+const cutOf = (ticks, r) => { const v = ticks[r.key]; return v === true ? r.count : clamp(Math.floor(+v || 0), 0, r.count); };
+const SUM_HEAD = 24 + 52; // сводка: поля и строка «Что резать… всего N хл.»
+const SUM_ROW = 30; // самая низкая строка сводки — мельче не читается
+/** Строк на странице сводки: профили и заголовки разделов. */
+const sumLines = (page) => page.groups.reduce((t, g) => t + g.list.length + (g.title ? 1 : 0), 0);
 const GLASS = new WeakMap(); // раскрой листов уже посчитан для этого задания — повторно не считать
 
 /** Высота строки хлыста. */
@@ -70,6 +78,11 @@ function barsLayout(page, w, h, full) {
  * длина самого короткого отрезка не влезет крупно (телефон): тогда страница вписана уменьшенной, щипок — и всё читается.
  */
 function fullBox(page, vw, vh) {
+  // Сводка выше экрана (страницы считались по панели, а экран ниже) — вписать уменьшенной, а не обрезать
+  if (page.kind === 'sum') {
+    const need = SUM_HEAD + sumLines(page) * SUM_ROW;
+    return need > vh ? { cw: Math.round(vw * need / vh), ch: need, f: vh / need } : { cw: vw, ch: vh, f: 1 };
+  }
   if (page.kind !== 'bars' || !page.rows.length) return { cw: vw, ch: vh, f: 1 };
   const fixed = R.pad * 2 + R.px * 2 + R.no + R.tick + R.cg * 2;
   // Отрезки короче 300 мм не уменьшают всю страницу: их длина встаёт вертикально или мельче
@@ -96,10 +109,7 @@ function swallowClick(ms = 600) {
 }
 
 /** «×3 одинаковых листа» / «×5 одинаковых листов». */
-function sameSheets(n) {
-  const a = n % 10, b = n % 100;
-  return `×${n} ${a === 1 && b !== 11 ? 'одинаковый лист' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'одинаковых листа' : 'одинаковых листов'}`;
-}
+const sameSheets = (n) => '×' + plural(n, 'одинаковый лист', 'одинаковых листа', 'одинаковых листов');
 
 /** Одна страница: хлысты артикула, лист стекла или заметка «карты нет». */
 const CutPage = {
@@ -110,28 +120,46 @@ const CutPage = {
     full: Boolean, zoom: { type: Number, default: 1 }, ticks: { type: Object, required: true },
     color: { type: Function, required: true }, markText: { type: Function, required: true },
   },
-  emits: ['tick'],
+  emits: ['tick', 'open'],
   template: `
     <div class="sx-cut__page" :class="'is-' + page.kind">
       <div v-if="page.kind === 'bars'" class="sx-cut__rows" :class="{ 'is-wide': L.wide }" :style="L.vars">
         <p v-if="!page.rows.length" class="sx-cut__empty">Хлыстов нет — все отрезки длиннее хлыста (список — под значком предупреждения вверху).</p>
-        <div v-for="x in L.rows" :key="x.r.key" class="sx-cut__row" :class="{ 'is-done': ticks[x.r.key], 'has-marks': !!x.r.marks }" :style="{ height: x.h + 'px' }">
+        <div v-for="x in L.rows" :key="x.r.key" class="sx-cut__row" :class="{ 'is-done': cut(x.r) >= x.r.count, 'has-marks': !!x.r.marks, 'is-pair': x.r.pair, 'is-cnt': x.r.cnt }"
+          :data-cnt="x.r.cnt ? x.r.key : null" :style="{ height: x.h + 'px' }">
           <template v-if="L.wide">
-            <span class="sx-cut__no"><b>{{ x.r.n }}</b><small v-if="x.r.count > 1">×{{ x.r.count }}</small></span>
+            <span class="sx-cut__no"><template v-if="x.r.to"><b><i>с</i> {{ x.r.from }}</b><b><i>по</i> {{ x.r.to }}</b></template><b v-else><i>№</i> {{ x.r.n }}</b><small v-if="kind(x.r)">{{ kind(x.r) }}</small></span>
             <cut-bar class="sx-cut__bar" big :height="L.bar" :scale="L.scale" :mark-text="markText" :bar="x.r" :whip="page.whip" :kerf="page.kerf" :trim="page.trim" :trim-end="page.trimEnd" :color="color"/>
-            <small v-if="x.r.marks" class="sx-cut__marks">{{ x.r.marks }}</small>
+            <small v-if="x.r.marks" class="sx-cut__marks"><b v-if="x.r.cnt && cut(x.r)" class="sx-cut__prog">{{ prog(x.r) }} · </b>{{ x.r.marks }}</small>
           </template>
           <template v-else>
-            <span class="sx-cut__top"><b>№ {{ x.r.n }}</b><small v-if="x.r.count > 1">×{{ x.r.count }}</small><span v-if="x.r.marks">{{ x.r.marks }}</span></span>
+            <span class="sx-cut__top"><b>{{ x.r.to ? 'с ' + x.r.from + ' по ' + x.r.to : '№ ' + x.r.n }}</b><small v-if="kind(x.r) && (x.r.pair || !x.r.marks)">{{ kind(x.r) }}</small><em v-if="x.r.cnt && cut(x.r)" class="sx-cut__prog">{{ prog(x.r, true) }}</em><span v-if="x.r.marks">{{ x.r.marks }}</span></span>
             <cut-bar class="sx-cut__bar" big :height="L.bar" :scale="L.scale" :mark-text="markText" :bar="x.r" :whip="page.whip" :kerf="page.kerf" :trim="page.trim" :trim-end="page.trimEnd" :color="color"/>
           </template>
-          <button type="button" class="sx-cut__tick" data-tick :aria-pressed="!!ticks[x.r.key]"
-            :aria-label="'Хлыст ' + x.r.n + (ticks[x.r.key] ? ' нарезан — снять отметку' : ' — отметить: нарезан')" @click.stop="$emit('tick', x.r.key)">
+          <!-- Много одинаковых хлыстов — круг: сколько нарезано (заполняется по кругу); касание — окно счёта -->
+          <button v-if="x.r.cnt" type="button" class="sx-cut__tick sx-cut__ring" data-tick :class="{ 'is-on': cut(x.r) > 0 }" :style="{ '--p': cut(x.r) / x.r.count }"
+            :aria-label="'Хлысты с ' + x.r.from + ' по ' + x.r.to + ': нарезано ' + cut(x.r) + ' из ' + x.r.count + ' — открыть счёт'" @click.stop="$emit('open', x.r.key)">
+            <svg v-if="cut(x.r) >= x.r.count" viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg>
+            <span v-else><b>{{ cut(x.r) }}</b><small>из {{ x.r.count }}</small></span></button>
+          <button v-else type="button" class="sx-cut__tick" data-tick :aria-pressed="cut(x.r) >= x.r.count"
+            :aria-label="(x.r.to ? 'Хлысты с ' + x.r.from + ' по ' + x.r.to : 'Хлыст ' + x.r.n) + (cut(x.r) >= x.r.count ? (x.r.to ? ' нарезаны' : ' нарезан') + ' — снять отметку' : ' — отметить: нарезано')" @click.stop="$emit('tick', x.r.key)">
             <svg viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg></button>
         </div>
       </div>
+      <div v-else-if="page.kind === 'sum'" class="sx-cut__sum" :class="{ 'is-narrow': w < 560 }" :style="S">
+        <div class="sx-cut__sumhead"><b>Что резать по заданию<small v-if="page.part"> · {{ page.part }}</small></b><span>всего <b>{{ page.total }}</b> хл.</span></div>
+        <template v-for="g in page.groups" :key="g.key">
+          <div v-if="g.title" class="sx-cut__sumsec"><b>{{ g.title }}</b><span><b>{{ g.total }}</b> хл.</span></div>
+          <div v-for="x in g.list" :key="x.a.sku" class="sx-cut__sumrow" :class="{ 'is-done': fin(x) }">
+            <span class="sx-cut__sumname"><b>{{ x.a.sku }}</b> {{ x.a.name }}</span>
+            <span class="sx-cut__sumwhip">хлыст {{ x.a.whip }}<template v-if="x.paired"> · парами</template></span>
+            <span class="sx-cut__sumn"><b>{{ x.total }}</b> хл.</span>
+            <span class="sx-cut__sumdone" :class="{ 'is-bad': !x.total }"><template v-if="!x.total">длиннее хлыста</template><template v-else-if="fin(x)"><svg viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg>нарезано</template><template v-else-if="doneOf(x)">нарезано {{ doneOf(x) }}</template></span>
+          </div>
+        </template>
+      </div>
       <div v-else-if="page.kind === 'glass'" class="sx-cut__sheet" :class="{ 'is-done': ticks[page.tick] }">
-        <glass-sheet :sheet="page.s.sheet" :color="color" :px="px" :zoom="zoom" :mark-text="markText" :subs="page.subs"/>
+        <glass-sheet :sheet="page.s.sheet" :color="color" :px="px" :zoom="zoom" :mark-text="markText" :subs="page.subs" :shown="page.shown"/>
         <span v-if="ticks[page.tick]" class="sx-cut__stamp"><svg viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg>Нарезано</span>
       </div>
       <div v-else class="sx-cut__note">
@@ -141,15 +169,33 @@ const CutPage = {
     </div>`,
   setup(props) {
     const L = computed(() => (props.page.kind === 'bars' ? barsLayout(props.page, props.w, props.h, props.full) : null));
+    // Сводка: высота строки и шрифт — от того, сколько строк влезает в страницу (профилей обычно 5–12)
+    const S = computed(() => {
+      if (props.page.kind !== 'sum') return null;
+      const rh = clamp(Math.floor((props.h - SUM_HEAD) / Math.max(1, sumLines(props.page))), SUM_ROW, props.full ? 64 : 56);
+      return { '--rh': rh + 'px', '--fs': clamp(Math.round(rh * 0.36), 13, props.full ? 22 : 19) + 'px' };
+    });
+    const cut = (r) => cutOf(props.ticks, r);
+    const doneOf = (x) => x.rows.reduce((t, r) => t + cut(r), 0);
+    // Профиль, у которого все отрезки длиннее хлыста (хлыстов 0), — не «нарезано»: резать его нечем
+    const fin = (x) => x.total > 0 && doneOf(x) >= x.total;
+    // Под строкой из многих одинаковых хлыстов — сколько нарезано и сколько осталось (narrow — короче, для телефона)
+    const prog = (r, narrow) => {
+      const c = cut(r);
+      if (c >= r.count) return 'все нарезаны';
+      return narrow ? `${c} из ${r.count}, ост. ${r.count - c}` : `нарезано ${c} из ${r.count}, осталось ${r.count - c}`;
+    };
+    // Подпись под номером: пара (2 хлыста вместе) или сколько хлыстов; одиночный хлыст среди пар — «1 хл.», чтобы не сложить два
+    const kind = (r) => (r.pair ? 'парами' : r.count > 1 ? r.count + ' хл.' : props.page.art?.paired ? '1 хл.' : '');
     // Один объект на размер: новый на каждую перерисовку заставил бы лист пересчитывать все подписи
     const px = computed(() => ({ w: props.w, h: props.h }));
-    return { L, px, CHECK };
+    return { L, S, cut, doneOf, fin, prog, kind, px, CHECK };
   },
 };
 
 export default {
   name: 'CutViewer',
-  components: { CutPage, SxIcon: Icon },
+  components: { CutPage, SxIcon: Icon, SxSheet: Sheet },
   props: { d: { type: Object, required: true }, color: { type: Function, required: true } },
   template: `
     <div ref="root" class="sx-cut" :class="{ 'is-glass': isGlass }">
@@ -174,19 +220,19 @@ export default {
         <p v-else-if="!pages.length" class="sx-cut__empty">{{ isGlass ? 'Стёкол для резки нет.' : 'Раскраивать нечего.' }}</p>
         <template v-else-if="!full && box.w">
           <div v-for="s in slots" :key="s.page.key" class="sx-cut__slot" :data-off="s.off" :style="{ '--off': s.off }" :aria-hidden="s.off ? 'true' : null" :inert="s.off ? '' : null">
-            <cut-page :page="s.page" :w="box.w" :h="box.h" :ticks="ticks" :color="color" :mark-text="markText" @tick="tick"/>
+            <cut-page :page="s.page" :w="box.w" :h="box.h" :ticks="ticks" :color="color" :mark-text="markText" @tick="tick" @open="openCnt"/>
           </div>
         </template>
       </div>
 
       <!-- На весь экран: тёмный просмотр поверх всего (в общем слое — смена экранов его не сдвигает) -->
       <Teleport to="#sx-layer" defer>
-        <div v-if="full" ref="fdlg" class="sx-cutfull" role="dialog" aria-modal="true" tabindex="-1" :aria-label="'Карта раскроя на весь экран: ' + head.t1">
+        <div v-if="full" ref="fdlg" class="sx-cutfull" @pointerdown.capture="clearTap" role="dialog" aria-modal="true" tabindex="-1" :aria-label="'Карта раскроя на весь экран: ' + head.t1">
           <div ref="fstage" class="sx-cutfull__stage" @pointerdown="fDown" @pointermove="fMove" @pointerup="fUp" @pointercancel="fUp" @wheel="fWheel">
             <template v-if="fbox.w">
               <div v-for="s in slots" :key="s.page.key" class="sx-cutfull__slot" :data-off="s.off" :style="{ '--off': s.off }" :aria-hidden="s.off ? 'true' : null" :inert="s.off ? '' : null">
                 <div class="sx-cutfull__content" :style="fitStyle(s.page)">
-                  <cut-page :page="s.page" :w="fitOf(s.page).cw" :h="fitOf(s.page).ch" full :zoom="s.off ? 1 : zoomLv" :ticks="ticks" :color="color" :mark-text="markText" @tick="tick"/>
+                  <cut-page :page="s.page" :w="fitOf(s.page).cw" :h="fitOf(s.page).ch" full :zoom="s.off ? 1 : zoomLv" :ticks="ticks" :color="color" :mark-text="markText" @tick="tick" @open="openCnt"/>
                 </div>
               </div>
             </template>
@@ -210,14 +256,51 @@ export default {
           </div>
         </div>
       </Teleport>
+
+      <!-- Счёт одинаковых хлыстов: клетка — рез (хлыст или пара), закрашено — нарезано. Поверх и обычного вида, и полного экрана -->
+      <sx-sheet :open="!!cr" kind="sx-modal--cnt" :label="cr ? cntTitle : ''" @close="cntBackdrop">
+        <div v-if="cr" class="sx-cnt" @click.capture="cntGuard">
+          <div class="sx-modal__head"><h2>{{ cntTitle }}</h2><button type="button" class="sx-iconbtn" @click="closeCnt" aria-label="Закрыть"><sx-icon name="x"/></button></div>
+          <p class="sx-cnt__sub"><b>{{ cr.x.a.sku }}</b> {{ cr.x.a.name }} · {{ cr.r.count }} хл. одинаково<template v-if="cr.r.pair"> · <em>парами: 2 хлыста за рез</em></template></p>
+          <div class="sx-cnt__now" :class="{ 'is-done': cDone >= cr.r.count }" aria-live="polite">
+            <b>{{ cDone }}</b><span>из {{ cr.r.count }} нарезано</span>
+            <em>{{ cDone >= cr.r.count ? 'все нарезаны' : 'осталось ' + (cr.r.count - cDone) }}</em>
+            <i><i :style="{ transform: 'scaleX(' + cDone / cr.r.count + ')' }"></i></i>
+          </div>
+          <div ref="cgrid" class="sx-cnt__grid" role="group" :aria-label="cr.r.pair ? 'Пары: клетка — 2 хлыста' : 'Хлысты: клетка — 1 хлыст'">
+            <button v-for="i in cr.r.count / cr.r.step" :key="i" type="button" class="sx-cnt__cell"
+              :class="{ 'is-on': i * cr.r.step <= cDone, 'is-last': i * cr.r.step === cDone, 'is-next': (i - 1) * cr.r.step === cDone }"
+              :aria-pressed="i * cr.r.step <= cDone" :aria-label="'Нарезано ' + i * cr.r.step" @click="cntCell(i)">{{ i * cr.r.step }}</button>
+          </div>
+          <div class="sx-cnt__ctl">
+            <button type="button" class="sx-btn sx-btn--soft sx-btn--lg" :disabled="!cDone" @click="cntAdd(-1)" :aria-label="'Минус ' + cr.r.step">−{{ cr.r.step }}</button>
+            <button type="button" class="sx-btn sx-btn--go sx-btn--lg" :disabled="cDone >= cr.r.count" @click="cntAdd(1)">+{{ cr.r.step }} · {{ cr.r.pair ? 'пара нарезана' : 'нарезан' }}</button>
+          </div>
+          <div class="sx-row sx-cnt__foot">
+            <button type="button" class="sx-btn sx-cnt__reset" :class="resetAsk ? 'sx-btn--bad' : 'sx-btn--ghost'" :disabled="!cDone" @click="cntReset"
+              :aria-label="resetAsk ? 'Точно сбросить счёт? Нажмите ещё раз' : 'Сбросить счёт'">
+              <span :class="{ 'is-off': resetAsk }" aria-hidden="true">Сбросить</span><span :class="{ 'is-off': !resetAsk }" aria-hidden="true">Точно сбросить?</span></button>
+            <button type="button" class="sx-btn sx-btn--soft" :disabled="cDone >= cr.r.count" @click="cntSet(cr.r.count)"><sx-icon name="checks"/>Все нарезаны</button>
+            <button type="button" class="sx-btn sx-btn--go" @click="closeCnt">Готово</button>
+          </div>
+        </div>
+      </sx-sheet>
     </div>`,
   setup(props) {
     const route = useRoute();
     const router = useRouter();
     const view = computed(() => props.d.station.view);
     const isGlass = computed(() => view.value === 'glass');
-    const { ticks, toggle } = useTicks(`shop.ticks.${props.d.job.id}.${props.d.station.code}`);
+    const { ticks, toggle, put } = useTicks(`shop.ticks.${props.d.job.id}.${props.d.station.code}`);
     const tick = (k) => { toggle(k); buzz(ticks.value[k] ? 14 : 8); };
+    // Сколько хлыстов строки нарезано: все — та же отметка, что галочка (true), иначе число
+    const setCut = (r, n) => {
+      const was = cutOf(ticks.value, r);
+      n = clamp(n, 0, r.count);
+      if (n === was) return;
+      put(r.key, n >= r.count ? true : n);
+      buzz(n >= r.count ? [18, 60, 18] : n > was ? 12 : 8);
+    };
 
     // ---------- Метки изделий: «2026-0004/3#2» → «Окно 3 №2» ----------
     const prodBy = computed(() => new Map((props.d.products || []).map((p) => [p.mark, p])));
@@ -241,6 +324,8 @@ export default {
       }
       return [...by].map(([b, is]) => baseName(b) + (is.length ? ' №' + is.join('+') : '')).join(' + ');
     }
+    /** Окно отрезка без номера экземпляра: «2026-0003/4#7» → «2026-0003/4», пара «A#1 + B#2» → «A + B» (одно окно — «A»). */
+    const winOf = (m) => [...new Set(String(m || '').split(' + ').map((x) => x.split('#')[0].trim()).filter(Boolean))].join(' + ');
     /** Список изделий: «Окно 3 № 1–3, 7; Окно 5». */
     function listMarks(marks) {
       const by = new Map();
@@ -259,24 +344,125 @@ export default {
     const arts = computed(() => (props.d.cutting?.articles || []).map((a) => {
       // Подряд идущие хлысты с одинаковым раскроем — одной строкой: сколько хлыстов и для каких изделий
       const groups = [];
-      const sig = (b) => b.pieces.map((p) => `${p.len}/${p.angle}/${p.label}`).join(',') + `|${b.free}|${b.remnant ? 1 : 0}`;
+      // Пара (два хлыста вместе) и одиночный хлыст с той же картой — разные строки: режутся по-разному.
+      // Хлысты для разных окон — тоже разные строки («с 3 по 66» — зал, «с 69 по 140» — другое окно): у отрезка
+      // честный цвет и подпись окна, по ним детали раскладывают по окнам
+      const sig = (b) => b.pieces.map((p) => `${p.len}/${p.angle}/${p.label}/${winOf(p.mark)}`).join(',') + `|${b.free}|${b.remnant ? 1 : 0}|${b.count || 1}`;
+      // Номер строки: «№ 7» или «с 3 по 140» (диапазон «3–140» читался как список «3, 140», а «×138» — как «Х на 138»)
+      const span = (n) => { const [from, to] = String(n).split('–'); return to ? { from, to } : { from: '', to: '' }; };
+      // Ключ строки, как был до v69 (без деления по окнам и пар от одиночных): её отметку «нарезано» перенести на части
+      const sig68 = (b) => b.pieces.map((p) => `${p.len}/${p.angle}/${p.label}`).join(',') + `|${b.free}|${b.remnant ? 1 : 0}`;
+      const old = new Map();
+      for (let i = 0; i < a.bars.length;) {
+        let j = i + 1;
+        while (j < a.bars.length && sig68(a.bars[j]) === sig68(a.bars[i])) j++;
+        const k = a.sku + '|' + (j - i === 1 ? a.bars[i].n : `${String(a.bars[i].n).split('–')[0]}–${String(a.bars[j - 1].n).split('–').pop()}`);
+        for (let t = i; t < j; t++) old.set(a.bars[t], k);
+        i = j;
+      }
       for (const b of a.bars) {
         const last = groups[groups.length - 1];
         if (last && last.sig === sig(b)) { last.list.push(b); continue; }
         groups.push({ sig: sig(b), list: [b] });
       }
       const rows = groups.map(({ list }) => {
-        if (list.length === 1) return { ...list[0], count: list[0].count || 1, marks: '', key: a.sku + '|' + list[0].n };
+        const pair = (list[0].count || 1) > 1; // два хлыста режутся вместе — у пары и у строки из пар
+        const legacy = old.get(list[0]);
+        if (list.length === 1) return { ...list[0], ...span(list[0].n), count: list[0].count || 1, pair, cnt: false, step: 1, marks: '', key: a.sku + '|' + list[0].n, legacy };
         const first = String(list[0].n).split('–')[0];
         const last = String(list[list.length - 1].n).split('–').pop();
         const n = `${first}–${last}`;
         const count = list.reduce((t, b) => t + (b.count || 1), 0);
-        const marks = `${count} хл. одинаково · ${listMarks(list.flatMap((b) => b.pieces.map((p) => p.mark)))}`;
-        return { ...list[0], n, count, marks, key: a.sku + '|' + n };
+        const pairs = pair ? ` (${plural(list.length, 'пара', 'пары', 'пар')})` : '';
+        const marks = `${count} хл. одинаково${pairs} · ${listMarks(list.flatMap((b) => b.pieces.map((p) => p.mark)))}`;
+        // Подпись и цвет отрезка — для всех хлыстов строки: окно (без номера экземпляра; у пары разных окон — «A + B»,
+        // отрезок двухцветный). Строки делятся по окнам, так что у всех хлыстов строки оно одно; иначе — без окна, серый
+        const pieces = list[0].pieces.map((p, i) => {
+          const ws = new Set(list.map((b) => winOf(b.pieces[i]?.mark)));
+          return { ...p, markShown: ws.size === 1 ? [...ws][0] : '' };
+        });
+        // Счётчик: шаг — один хлыст, у пар — два (одно нажатие — один рез)
+        return { ...list[0], pieces, n, from: first, to: last, count, pair, cnt: true, step: pair ? 2 : 1, marks, key: a.sku + '|' + n, legacy };
       });
-      return { a, rows, total: a.bars.reduce((t, b) => t + (b.count || 1), 0) };
-    }));
-    const barsDone = (x) => x.rows.reduce((t, r) => t + (ticks.value[r.key] ? r.count : 0), 0);
+      // sep — штапик у пилы профиля, пока нет своего участка: режется потом и отдельно — последним разделом, свой итог
+      return { a, rows, total: a.bars.reduce((t, b) => t + (b.count || 1), 0), paired: a.bars.some((b) => (b.count || 1) > 1),
+        sep: view.value === 'profile' && a.role === 'bead' };
+    }).sort((x, y) => x.sep - y.sep));
+    const barsDone = (x) => x.rows.reduce((t, r) => t + cutOf(ticks.value, r), 0);
+    // v68 → v69: прежняя строка одинаковых хлыстов разделилась (по окнам, пары отдельно) — её «нарезано» переходит на все
+    // части, прежний ключ удаляется (иначе задание, начатое до обновления, после перезагрузки показало бы «нарезано 0»)
+    watch(arts, (list) => {
+      const keys = new Set(list.flatMap((x) => x.rows.map((r) => r.key)));
+      const moved = new Set();
+      for (const x of list) for (const r of x.rows) {
+        if (!r.legacy || keys.has(r.legacy) || ticks.value[r.legacy] !== true) continue;
+        if (ticks.value[r.key] === undefined) put(r.key, true);
+        moved.add(r.legacy);
+      }
+      for (const k of moved) put(k, 0);
+    }, { immediate: true });
+
+    // ---------- Окно счёта строки из многих одинаковых хлыстов ----------
+    const cntKey = ref(null);
+    const cgrid = ref(null);
+    const resetAsk = ref(false);
+    let resetT = 0;
+    let cntAt = 0; // когда открылось окно счёта
+    let cntTap = null; // окно открыто касанием строки на полном экране: где было касание
+    // Строка ищется по ключу заново: задание обновилось — в окне те же хлысты (а пропала строка — окно закрывается)
+    const cr = computed(() => {
+      const k = cntKey.value;
+      if (!k) return null;
+      for (const x of arts.value) { const r = x.rows.find((y) => y.key === k); if (r) return { x, r }; }
+      return null;
+    });
+    const cDone = computed(() => (cr.value ? cutOf(ticks.value, cr.value.r) : 0));
+    const cntTitle = computed(() => (cr.value ? `Хлысты с ${cr.value.r.from} по ${cr.value.r.to}` : ''));
+    function openCnt(k, tap = null) {
+      clearTimeout(resetT);
+      cntAt = performance.now();
+      cntTap = tap;
+      resetAsk.value = false;
+      cntKey.value = k;
+      // Клетки прокручены к месту, где остановились
+      nextTick(() => {
+        const g = cgrid.value, c = g && (g.querySelector('.is-next') || g.querySelector('.is-last'));
+        if (g && c) g.scrollTop = Math.max(0, c.offsetTop - g.offsetTop - g.clientHeight / 2 + c.offsetHeight / 2);
+      });
+    }
+    function closeCnt() { cntKey.value = null; cntTap = null; clearTimeout(resetT); resetAsk.value = false; }
+    // Первые 0,4 с окно не принимает касаний: второе касание медленного двойного тапа (в перчатках — до 0,6 с) или «дребезг»
+    // попали бы в клетку или «+» и записали рез, которого не было. Касание там же, где открыли на полном экране, — это и был
+    // двойной тап: закрыть окно и выйти из полного экрана
+    const GUARD = 400;
+    function cntGuard(e) {
+      if (performance.now() - cntAt >= GUARD) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (cntTap && Math.hypot(e.clientX - cntTap.x, e.clientY - cntTap.y) < 40) { closeCnt(); close(); }
+    }
+    // Касание мимо окна (по затемнению) сразу после открытия — тоже второе касание, а не «закрыть»
+    function cntBackdrop() {
+      if (performance.now() - cntAt >= GUARD) { closeCnt(); return; }
+      if (cntTap) { closeCnt(); close(); }
+    }
+    const cntSet = (n) => { if (cr.value) setCut(cr.value.r, n); };
+    const cntAdd = (d) => { if (cr.value) setCut(cr.value.r, cDone.value + d * cr.value.r.step); };
+    // Клетка: незакрашенная — нарезано до неё; последняя закрашенная — снять её (ошибся на один рез)
+    const cntCell = (i) => { const c = cr.value; if (c) setCut(c.r, i * c.r.step === cDone.value ? (i - 1) * c.r.step : i * c.r.step); };
+    // «Сбросить» — вторым нажатием (за 3 с): случайно стереть счёт 60 резов обидно
+    function cntReset() {
+      clearTimeout(resetT);
+      if (!resetAsk.value) { resetAsk.value = true; resetT = setTimeout(() => { resetAsk.value = false; }, 3000); return; }
+      resetAsk.value = false;
+      cntSet(0);
+    }
+    // Сколько хлыстов резать по заданию: основной раздел и штапик отдельно
+    const totals = computed(() => {
+      const sum = (l) => l.reduce((t, x) => t + x.total, 0);
+      const main = arts.value.filter((x) => !x.sep), sep = arts.value.filter((x) => x.sep);
+      return { main, sep, nMain: sum(main), nSep: sum(sep) };
+    });
 
     // Размер панели (обычный вид) — от него, сколько хлыстов на странице
     const stage = ref(null);
@@ -284,7 +470,31 @@ export default {
     const box = ref({ w: 0, h: 0 });
     const barPages = computed(() => {
       const H = box.value.h || 480, wide = (box.value.w || 1000) >= R.narrow;
-      const out = [];
+      // Первые страницы — сводка «Что резать»: каждый профиль, сколько хлыстов, и всего по заданию.
+      // Профилей больше, чем строк по 30 px влезает, — сводка на нескольких страницах (раздел штапика — с заголовком на каждой)
+      const T = totals.value;
+      const secs = [
+        { key: 'main', title: '', list: T.main, total: T.nMain },
+        ...(T.sep.length ? [{ key: 'sep', title: 'Штапик — режется потом, отдельно', list: T.sep, total: T.nSep }] : []),
+      ].filter((g) => g.list.length);
+      const per = Math.max(3, Math.floor((H - SUM_HEAD) / SUM_ROW));
+      const sums = [[]];
+      const firsts = [0]; // номер первого профиля страницы сводки (по всей сводке) — по нему страница держится при пересчёте
+      let used = 0, row = 0;
+      for (const g of secs) {
+        for (let i = 0; i < g.list.length;) {
+          const head = g.title ? 1 : 0;
+          if (used && used + head + 1 > per) { sums.push([]); firsts.push(row); used = 0; }
+          const take = g.list.slice(i, i + Math.max(1, per - used - head));
+          sums[sums.length - 1].push({ ...g, key: g.key + i, list: take });
+          used += head + take.length;
+          i += take.length;
+          row += take.length;
+        }
+      }
+      const sumNotes = arts.value.flatMap((x) => (x.a.oversize || []).map((o) => `${x.a.sku}: длиннее хлыста ${o}`));
+      const out = arts.value.length ? sums.map((groups, k) => ({ kind: 'sum', key: k ? 'sum' + k : 'sum', first: firsts[k], notes: sumNotes,
+        total: T.main.length ? T.nMain : T.nSep, groups, part: sums.length > 1 ? `${k + 1} из ${sums.length}` : '' })) : [];
       for (const x of arts.value) {
         const a = x.a;
         const notes = (a.oversize || []).map((o) => `Длиннее хлыста: ${o}`);
@@ -342,7 +552,7 @@ export default {
         const total = g.res.sheets.length;
         for (const s of g.grouped) {
           out.push({ kind: 'glass', key: g.code + '|' + s.nums[0], tick: g.code + '|' + s.nums[0], g, s, total, notes,
-            subs: s.marks.map((list) => listMarks(list.map((p) => p.mark))), all: listMarks(s.marks.flat().map((p) => p.mark)) });
+            subs: s.marks.map((list) => listMarks(list.map((p) => p.mark))), shown: groupShown(s.marks), all: listMarks(s.marks.flat().map((p) => p.mark)) });
         }
       }
       return out;
@@ -353,7 +563,8 @@ export default {
     const cur = computed(() => pages.value[idx.value] || null);
     // Соседние страницы — рядом, за краем: палец тянет текущую, и следующая въезжает следом
     const slots = computed(() => [-1, 0, 1].map((off) => ({ off, page: pages.value[idx.value + off] })).filter((s) => s.page));
-    const pageDone = (p) => (p.kind === 'glass' ? !!ticks.value[p.tick] : p.kind === 'bars' ? p.rows.length > 0 && p.rows.every((r) => ticks.value[r.key]) : false);
+    const pageDone = (p) => (p.kind === 'glass' ? !!ticks.value[p.tick] : p.kind === 'bars' ? p.rows.length > 0 && p.rows.every((r) => cutOf(ticks.value, r) >= r.count)
+      : p.kind === 'sum' ? p.groups.every((g) => g.list.every((x) => x.total > 0 && barsDone(x) >= x.total)) : false);
     const notes = computed(() => (cur.value ? cur.value.notes || [] : []));
     const warnOpen = ref(false);
     watch(() => cur.value?.key, () => { warnOpen.value = false; });
@@ -363,13 +574,30 @@ export default {
       const p = cur.value;
       if (busy.value) return { t1: 'Листы стекла', t2: 'Считаю раскрой…' };
       if (!p) return { t1: isGlass.value ? 'Листы стекла' : 'Карты раскроя', t2: '' };
+      const T = totals.value;
+      if (p.kind === 'sum') {
+        // В задании только штапик (а своего участка нет) — итог по нему
+        const main = T.main.length ? T.main : T.sep, n = T.main.length ? T.nMain : T.nSep;
+        const done = main.reduce((t, x) => t + barsDone(x), 0);
+        return {
+          t1: 'Что резать по заданию' + (p.part ? ` (${p.part})` : ''),
+          t2: [`всего ${plural(n, 'хлыст', 'хлыста', 'хлыстов')}`, plural(main.length, 'профиль', 'профиля', 'профилей'),
+            T.main.length && T.nSep ? `штапик отдельно — ${T.nSep} хл.` : '', `нарезано ${done} из ${n}`].filter(Boolean).join(' · '),
+        };
+      }
       if (p.kind === 'bars') {
-        const a = p.a, tot = p.art.total;
+        const a = p.a, x = p.art, tot = x.total;
         const first = p.rows.length ? String(p.rows[0].n).split('–')[0] : '';
         const last = p.rows.length ? String(p.rows[p.rows.length - 1].n).split('–').pop() : '';
+        // Пары — по этой странице: одиночные хлысты (остались без пары) идут после пар, их не складывать
+        const pr = p.rows.filter((r) => r.pair).length;
+        const pairs = !x.paired ? '' : pr === p.rows.length ? 'парами — 2 хлыста вместе' : pr ? 'пары и по одному — см. строки' : 'здесь по одному хлысту';
+        // Строка не помещается — обрезается с конца: сначала то, что нужно у пилы (номера на странице, сколько нарезано)
         return {
           t1: `${a.sku} · ${a.name}`,
-          t2: [`хлыст ${a.whip}`, first ? `№ ${first === last ? first : first + '–' + last} из ${tot}` : '', `исп. ${num(a.use_pct, 1)}%`, `нарезано ${barsDone(p.art)} из ${tot}`].filter(Boolean).join(' · '),
+          t2: [first ? (first === last ? `здесь № ${first}` : `здесь с ${first} по ${last}`) : '', `нарезано ${barsDone(x)} из ${plural(tot, 'хлыста', 'хлыстов', 'хлыстов')}`,
+            x.sep ? `штапик режется потом, отдельно — всего ${T.nSep} хл.` : `всего по заданию ${T.nMain} хл.`, pairs,
+            `хлыст ${a.whip} мм`, `исп. ${num(a.use_pct, 1)}%`].filter(Boolean).join(' · '),
         };
       }
       if (p.kind === 'glass') {
@@ -384,7 +612,9 @@ export default {
 
     // Страница на экране держится при пересчёте (поворот планшета, другая высота панели): по первой строке на ней
     let anchor = null;
-    const anchorOf = (p) => (p ? (p.rows && p.rows.length ? p.rows[0].key : p.key) : null);
+    const anchorOf = (p) => (!p ? null : p.kind === 'sum' ? 'sum@' + p.first : p.rows && p.rows.length ? p.rows[0].key : p.key);
+    // Сводка: последняя её страница, где первый профиль не дальше того, что был наверху (страниц сводки стало больше или меньше)
+    const sumAt = (ps, n) => { let k = -1; ps.forEach((p, i) => { if (p.kind === 'sum' && p.first <= n) k = i; }); return k; };
     function setIdx(k) {
       idx.value = clamp(k, 0, Math.max(0, pages.value.length - 1));
       anchor = anchorOf(pages.value[idx.value]);
@@ -392,10 +622,13 @@ export default {
     watch(pages, (ps) => {
       settleNow(inl);
       settleNow(fx);
-      let k = anchor ? ps.findIndex((p) => p.key === anchor || (p.rows || []).some((r) => r.key === anchor)) : -1;
-      if (k < 0) k = Math.min(idx.value, Math.max(0, ps.length - 1));
+      let k = !anchor ? -1 : anchor.startsWith('sum@') ? sumAt(ps, +anchor.slice(4))
+        : ps.findIndex((p) => p.key === anchor || (p.rows || []).some((r) => r.key === anchor));
+      const found = k >= 0;
+      if (!found) k = Math.min(idx.value, Math.max(0, ps.length - 1));
       idx.value = k;
-      if (!anchor) anchor = anchorOf(ps[k]);
+      // Не нашли — держаться за то, что теперь на экране (а не за пропавшую страницу)
+      if (!anchor || !found) anchor = anchorOf(ps[k]);
       if (full.value) nextTick(() => { fitState(); paintZoom(); });
     });
 
@@ -501,7 +734,8 @@ export default {
     }
     function iClick(e) {
       if (performance.now() < quietUntil || isCtl(e.target) || busy.value || !cur.value) return;
-      open();
+      const k = e.target.closest?.('[data-cnt]')?.dataset.cnt;
+      if (k) openCnt(k); else open();
     }
 
     // ---------- Полный экран ----------
@@ -605,7 +839,9 @@ export default {
     const ptrs = new Map();
     let g = null;
     let lastTap = null;
+    let tapT = 0; // касание строки со счётом на полном экране: окно — если за ним не последует второе касание (двойной тап — выход)
     function fDown(e) {
+      clearTimeout(tapT);
       if ((e.pointerType === 'mouse' && e.button !== 0) || isCtl(e.target) || !cur.value) return;
       // Первый палец нового касания — прежние точно сняты (их «отпускание» могло потеряться): иначе щипок с пальцем-призраком
       if (e.isPrimary && ptrs.size) {
@@ -689,6 +925,9 @@ export default {
         // Двойной тап — обратно в обычный вид (увеличено или нет)
         if (lastTap && was.t0 - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) { lastTap = null; swallowClick(); close(); return; }
         lastTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+        const k = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-cnt]')?.dataset.cnt;
+        const i0 = idx.value, at = { x: e.clientX, y: e.clientY };
+        if (k) tapT = setTimeout(() => { if (full.value && idx.value === i0 && !g) { lastTap = null; openCnt(k, at); } }, 320);
       }
     }
     // Колёсико мыши — увеличить у курсора
@@ -702,7 +941,9 @@ export default {
       clearTimeout(wt);
       wt = setTimeout(() => { wt = 0; zoomEnd(); }, 180);
     }
+    const clearTap = () => clearTimeout(tapT);
     function fGo(dir) {
+      clearTap();
       if (idx.value + dir < 0 || idx.value + dir >= pages.value.length) return;
       settleNow(fx);
       if (isZoomed()) resetZoom(false);
@@ -738,6 +979,8 @@ export default {
     }
     function shut() {
       if (!full.value) return;
+      clearTimeout(tapT);
+      if (cntKey.value) closeCnt();
       settleNow(fx);
       ptrs.clear();
       g = null;
@@ -788,7 +1031,7 @@ export default {
     }
 
     function onKey(e) {
-      if (/INPUT|SELECT|TEXTAREA/.test(e.target?.tagName || '')) return;
+      if (cntKey.value || /INPUT|SELECT|TEXTAREA/.test(e.target?.tagName || '')) return;
       if (full.value) {
         const k = e.key;
         if (k === 'Escape') close();
@@ -819,7 +1062,7 @@ export default {
       measure();
       if (window.ResizeObserver) { ro = new ResizeObserver(measure); ro.observe(stage.value); }
       window.addEventListener('resize', onResize);
-      window.addEventListener('keydown', onKey);
+      window.addEventListener('keydown', onKey, true); // раньше окна счёта: его Escape не должен закрыть и полный экран
       // Перезагрузили страницу с открытым просмотром — адрес без «?full=1» (просмотр открывается касанием)
       if (route.query.full === '1') { const q = { ...route.query }; delete q.full; router.replace({ query: q }).catch(() => {}); }
       if (isGlass.value) cutAll();
@@ -830,7 +1073,7 @@ export default {
       ro?.disconnect();
       fro?.disconnect();
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       cancelAnimationFrame(inl.raf);
       cancelAnimationFrame(fx.raf);
       cancelAnimationFrame(zraf);
@@ -839,10 +1082,13 @@ export default {
       clearTimeout(fx.anim?.timer);
       clearTimeout(zt);
       clearTimeout(wt);
+      clearTimeout(tapT);
+      clearTimeout(resetT);
       if (full.value) cutFull.value = false;
     });
 
     return { CHECK, root, stage, box, isGlass, busy, pages, idx, cur, slots, head, notes, warnOpen, ticks, tick, markText, pageDone,
+      cr, cDone, cntTitle, cgrid, resetAsk, openCnt, closeCnt, cntGuard, cntBackdrop, cntSet, cntAdd, cntCell, cntReset, clearTap,
       go, iDown, iMove, iUp, iClick, full, fdlg, fstage, fbox, zoomed, zoomLv, fitOf, fitStyle, fDown, fMove, fUp, fWheel, fGo, open, close, resetZoom };
   },
 };

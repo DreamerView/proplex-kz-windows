@@ -6,7 +6,8 @@ import { useRoute, useRouter } from 'vue-router';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { ProductDetail, JobMaps, MAPS_TAB } from './panels.js';
 import { cutFull } from './ticks.js';
-import { S, stationOf, toast, serverNow, timer, due, hm, clock, plural, PALETTE, endShift } from './store.js';
+import { S, stationOf, toast, serverNow, timer, due, hm, clock, plural, endShift } from './store.js';
+import { markColors } from '../markColors.js';
 import { get, act, onAct, onActFail, net, queueBusy } from './net.js';
 import { Icon, StationIcon, Ring, Sheet, Avatar, PAUSE_ICON, buzz, calm } from './ui.js';
 
@@ -14,7 +15,7 @@ const DESC = { size: 'Размер', system: 'Профиль', glass: 'Стек�
 const MANY = 12; // больше — компактные номера
 const DOTS = 24; // больше изделий — вместо точек только «3 / 40»
 // Участки с картами раскроя: задание открывается сразу на картах, эскиз изделия по умолчанию спрятан
-const GRAPHIC = ['profile', 'reinf', 'glass'];
+const GRAPHIC = ['profile', 'reinf', 'bead', 'glass'];
 const sketchKey = (view) => `shop.sketch.${view || 'general'}`;
 function readSketch(view) {
   try {
@@ -111,7 +112,7 @@ export default {
                   <div class="sx-slide__info">
                     <dl class="sx-specs"><template v-for="(label, key) in DESC" :key="key"><div v-if="p.description[key]"><dt>{{ label }}</dt><dd>{{ p.description[key] }}</dd></div></template></dl>
                     <ul v-if="warns(p).length" class="sx-warn"><li v-for="w in warns(p)" :key="w">{{ w }}</li></ul>
-                    <product-detail :view="st.view" :p="p" :meshes="d.meshes" :hint="d.hint || ''"/>
+                    <product-detail :view="st.view" :p="p" :meshes="d.meshes" :hint="d.hint || ''" :bead-apart="!!d.bead_apart"/>
                   </div>
                 </div>
                 <div class="sx-unitsblock">
@@ -283,8 +284,10 @@ export default {
       if (dueMemo?.key !== key) dueMemo = { key, tag: due(s) };
       return dueMemo.tag;
     });
-    const bases = computed(() => products.value.map((p) => p.mark));
-    const color = (m) => PALETTE[Math.max(0, bases.value.indexOf(String(m).split('#')[0])) % PALETTE.length];
+    // Одно окно (позиция) — один цвет на всех картах и в списках задания; по порядку изделий
+    // Порядок окон — как в офисном листе задания (units), чтобы цвета совпадали; изделия, которых там нет, — после
+    const colorOf = computed(() => markColors([...(d.value?.units || []).map((u) => u.base), ...products.value.map((p) => p.mark)]));
+    const color = (m) => colorOf.value(m);
     const warns = (p) => (p.warnings || []).filter((w) => !/цен|₸/i.test(w));
 
     // Отметка изделия с учётом ещё не отправленного

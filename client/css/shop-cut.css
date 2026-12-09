@@ -62,9 +62,37 @@
 /* Узкий экран: номер и изделия — строкой сверху, хлыст — во всю ширину */
 .sx-cut__rows:not(.is-wide) .sx-cut__row { grid-template-columns: minmax(0, 1fr) var(--tick); grid-template-rows: var(--top) var(--bar); grid-template-areas: "top top" "bar tick"; }
 .sx-cut__no { grid-area: no; min-width: 0; display: grid; justify-items: center; line-height: 1.1; text-align: center; font-variant-numeric: tabular-nums; }
-.sx-cut__no b { font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
+.sx-cut__no b { font-size: 15px; font-weight: 800; white-space: nowrap; }
+/* «с 3 / по 140», «№ 7»: слово — мельче и бледнее, номер — крупно */
+.sx-cut__no b i { font-style: normal; font-size: .78em; font-weight: 600; opacity: .7; }
 .sx-cut__no small { font-size: 13px; font-weight: 700; color: #4f555c; }
 .sx-cut__bar { grid-area: bar; min-width: 0; }
+/* Сводка «Что резать»: профиль, хлыст, сколько хлыстов, нарезано; всего по заданию — крупно сверху.
+   Высота строки и шрифт (--rh, --fs) — из расчёта CutViewer: сколько профилей, столько строк во всю страницу */
+.sx-cut__sum { position: absolute; inset: 0; padding: 12px 18px; display: flex; flex-direction: column; overflow: hidden; font-size: var(--fs, 16px); line-height: 1.2; }
+.sx-cut__sumhead { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 44px; padding-bottom: 6px; border-bottom: 2px solid currentColor; }
+.sx-cut__sumhead > b { font-size: 1.1em; }
+.sx-cut__sumhead span { white-space: nowrap; }
+.sx-cut__sumhead span b { font-size: 1.7em; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sx-cut__sumrow, .sx-cut__sumsec { flex: none; height: var(--rh, 44px); display: grid; grid-template-columns: minmax(0, 1fr) auto 5.6em 7.4em; align-items: center; column-gap: 14px;
+  border-bottom: 1px solid rgba(38, 34, 26, .1); }
+.sx-cut__sumsec { grid-template-columns: minmax(0, 1fr) auto; color: #8a5a1f; }
+.sx-cut__sumsec span { text-align: right; white-space: nowrap; }
+.sx-cut__sumname { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sx-cut__sumname b { margin-right: .35em; }
+.sx-cut__sumwhip { font-size: .85em; color: #4f555c; white-space: nowrap; }
+.sx-cut__sumn { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sx-cut__sumn b, .sx-cut__sumsec span b { font-size: 1.3em; font-weight: 800; }
+.sx-cut__sumdone { display: inline-flex; align-items: center; gap: 4px; font-size: .8em; color: #2e8a56; white-space: nowrap; }
+.sx-cut__sumdone svg { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.sx-cut__sumrow.is-done > :not(.sx-cut__sumdone) { opacity: .45; }
+.sx-cut__sumdone.is-bad { color: #b0413a; font-weight: 700; }
+.sx-cutfull .sx-cut__sumdone.is-bad { color: #ef8a7a; }
+.sx-cut__sumhead > b small { font-size: .72em; font-weight: 700; opacity: .7; }
+/* Узко (телефон): без колонки хлыста — профиль, сколько, нарезано */
+.sx-cut__sum.is-narrow { padding: 8px 10px; }
+.sx-cut__sum.is-narrow .sx-cut__sumrow { grid-template-columns: minmax(0, 1fr) auto 6.4em; column-gap: 8px; }
+.sx-cut__sum.is-narrow .sx-cut__sumwhip { display: none; }
 .sx-cut__marks { grid-area: marks; min-width: 0; font-size: 12.5px; line-height: var(--mk); color: #4f555c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sx-cut__top { grid-area: top; min-width: 0; display: flex; align-items: baseline; gap: 6px; font-size: 12.5px; line-height: var(--top); color: #4f555c; white-space: nowrap; overflow: hidden; }
 .sx-cut__top b { font-size: 14px; color: #24272b; font-variant-numeric: tabular-nums; }
@@ -78,6 +106,20 @@
 .sx-cut__row.is-done { background: rgba(255, 255, 255, .5); }
 .sx-cut__row.is-done > :not(.sx-cut__tick) { opacity: .4; }
 .sx-cut__row.is-done > .sx-cut__tick { background: #2e8a56; border-color: #2e8a56; color: #fff; }
+/* Пара — «парами» под номером акцентом: два хлыста сложить вместе */
+.sx-cut__row.is-pair .sx-cut__no small, .sx-cut__row.is-pair .sx-cut__top small { color: #9a5b16; }
+/* Много одинаковых хлыстов: вместо галочки — круг «24 из 138», зелёная дуга — сколько нарезано; касание — окно счёта */
+.sx-cut__ring { position: relative; border: 0; background: conic-gradient(#2e8a56 calc(var(--p, 0) * 1turn), #8d877c 0); color: #24272b; }
+.sx-cut__ring::before { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #fff; }
+.sx-cut__ring > * { position: relative; }
+.sx-cut__ring span { display: grid; justify-items: center; line-height: 1; font-variant-numeric: tabular-nums; }
+.sx-cut__ring b { font-size: 15px; font-weight: 800; }
+.sx-cut__ring small { font-size: 9.5px; font-weight: 700; color: #4f555c; white-space: nowrap; }
+.sx-cut__ring.is-on b { color: #1f6e43; }
+.sx-cut__row.is-done > .sx-cut__ring::before { display: none; }
+.sx-cut__row.is-cnt { cursor: pointer; }
+/* «нарезано 24 из 138, осталось 114» — первым в строке под хлыстом (не обрежется) */
+.sx-cut__prog { font-weight: 800; font-style: normal; color: #1f6e43; }
 
 /* Крупный хлыст (CutBar big): длина — жирно, под ней элемент и изделие; не влезло — с многоточием, число — целиком или никак */
 :is(.sx-cut, .sx-cutfull) .cbar--big { height: 56px; }
@@ -102,7 +144,9 @@
 .sx-cut__note .sx-warn { text-align: left; max-width: 640px; background: #f6e8d6; color: #24272b; }
 
 /* ---------- На весь экран: всегда тёмный просмотр ---------- */
-.sx-cutfull { position: fixed; inset: 0; z-index: 66; overflow: hidden; overscroll-behavior: contain; background: #0e1013; color: #eceae5; outline: none; color-scheme: dark; }
+/* absolute внутри .sx (слой #sx-layer — последний в .sx), а не fixed: на iPad (Chrome, Safari) fixed-слой уезжал под панель
+   браузера и снизу оставалась полоса страницы; .sx — ровно видимая область, просмотр совпадает с ней */
+.sx-cutfull { position: absolute; inset: 0; z-index: 66; overflow: hidden; overscroll-behavior: contain; background: #0e1013; color: #eceae5; outline: none; color-scheme: dark; }
 .sx-cutfull:focus-visible { outline: 3px solid rgba(127, 211, 191, .75); outline-offset: -3px; }
 .sx-cutfull__stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .sx-cutfull__stage:active { cursor: grabbing; }
@@ -113,10 +157,20 @@
 .sx-cutfull .sx-cut__row.is-done { background: #15181c; }
 .sx-cutfull .sx-cut__no small, .sx-cutfull .sx-cut__marks, .sx-cutfull .sx-cut__top { color: #b9bec5; }
 .sx-cutfull .sx-cut__no b { font-size: 19px; }
+.sx-cutfull .sx-cut__sum { color: #eceae5; }
+.sx-cutfull .sx-cut__sumrow, .sx-cutfull .sx-cut__sumsec { border-color: rgba(255, 255, 255, .1); }
+.sx-cutfull .sx-cut__sumwhip { color: #b9bec5; }
+.sx-cutfull .sx-cut__sumsec { color: #e0a35f; }
+.sx-cutfull .sx-cut__sumdone { color: #5fc58a; }
 .sx-cutfull .sx-cut__no small, .sx-cutfull .sx-cut__marks { font-size: 15px; }
 .sx-cutfull .sx-cut__top b { color: #f3f1ec; }
 .sx-cutfull .sx-cut__tick { background: #23282e; border-color: #8a929c; color: #59616b; }
 .sx-cutfull .sx-cut__row.is-done > .sx-cut__tick { background: #2e8a56; border-color: #2e8a56; color: #fff; }
+.sx-cutfull .sx-cut__row.is-pair .sx-cut__no small, .sx-cutfull .sx-cut__row.is-pair .sx-cut__top small { color: #e0a35f; }
+.sx-cutfull .sx-cut__ring { background: conic-gradient(#5fc58a calc(var(--p, 0) * 1turn), #8a929c 0); color: #eceae5; }
+.sx-cutfull .sx-cut__ring::before { background: #23282e; }
+.sx-cutfull .sx-cut__ring small { color: #b9bec5; }
+.sx-cutfull .sx-cut__ring.is-on b, .sx-cutfull .sx-cut__prog { color: #8fdcae; }
 .sx-cutfull .sx-cut__empty, .sx-cutfull .sx-cut__note { color: #d6d3cd; }
 .sx-cutfull .gsheet__dim { fill: #b9c2cc !important; }
 
@@ -178,4 +232,59 @@
   .sx-cutfull__btn { padding: 0 10px; }
   .sx-cutfull__btn--done span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .sx-cutfull__count { min-width: 2.8em; }
+}
+
+/* ---------- Окно счёта одинаковых хлыстов ---------- */
+/* Поверх полного экрана карты (66) */
+.sx-modal.sx-modal--cnt { z-index: 68; }
+/* Окно — колонкой: ужимаются только клетки (прокручиваются внутри), кнопки «+» и «Готово» всегда на экране */
+.sx-modal--cnt .sx-modal__box { display: flex; flex-direction: column; }
+.sx-modal--cnt .sx-modal__box::before { align-self: center; }
+.sx-modal--cnt .sx-modal__box > *, .sx-cnt > * { flex: none; }
+.sx-cnt { display: contents; }
+.sx-modal--cnt .sx-cnt__grid { flex: 0 1 auto; min-height: 52px; }
+/* «Сбросить» и «Точно сбросить?» — в одной клетке: ширина кнопки одна, подвал не перестраивается между нажатиями */
+.sx-btn.sx-cnt__reset { display: inline-grid; place-items: center; }
+.sx-cnt__reset > span { grid-area: 1 / 1; }
+.sx-cnt__reset > .is-off { visibility: hidden; }
+.sx-cnt__sub { font-size: 15px; color: var(--sx-ink-2); line-height: 1.35; }
+.sx-cnt__sub em { font-style: normal; font-weight: 700; color: var(--sx-warm-ink); }
+.sx-cnt__now { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; column-gap: 10px; row-gap: 8px; font-variant-numeric: tabular-nums; }
+.sx-cnt__now > b { font-size: 46px; font-weight: 800; line-height: 1; }
+.sx-cnt__now > span { font-size: 18px; font-weight: 600; color: var(--sx-ink-2); }
+.sx-cnt__now > em { justify-self: end; font-style: normal; font-size: 18px; font-weight: 800; color: var(--sx-warm-ink); white-space: nowrap; }
+.sx-cnt__now.is-done > b, .sx-cnt__now.is-done > em { color: var(--sx-ok-ink); }
+.sx-cnt__now > i { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--sx-surface-3); overflow: hidden; }
+.sx-cnt__now > i > i { display: block; height: 100%; background: var(--sx-ok-fill); transform-origin: 0 50%; transition: transform .25s var(--sx-out); }
+/* Клетки: одна — один рез (у пар — 2 хлыста), число — сколько будет нарезано; закрашено — нарезано, пунктир — режется сейчас */
+.sx-cnt__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 6px; max-height: min(36vh, 296px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 2px; margin: -2px; }
+.sx-cnt__cell { height: 46px; padding: 0; border-radius: 12px; border: 1.5px solid var(--sx-line-2); background: var(--sx-surface); color: var(--sx-ink-2);
+  font: inherit; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation;
+  transition: background-color .15s, border-color .15s, color .15s, transform .12s var(--sx-out); }
+.sx-cnt__cell:active { transform: scale(.9); transition-duration: .06s; }
+.sx-cnt__cell.is-on { background: var(--sx-ok-fill); border-color: var(--sx-ok-fill); color: #fff; }
+.sx-cnt__cell.is-last { box-shadow: 0 0 0 3px var(--sx-ok-tint); }
+.sx-cnt__cell.is-next { border: 2px dashed var(--sx-ok); color: var(--sx-ok-ink); }
+.sx-cnt__ctl { display: grid; grid-template-columns: 1fr 2.4fr; gap: 10px; }
+.sx-cnt__ctl .sx-btn { min-height: 66px; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sx-cnt__foot { justify-content: space-between; }
+.sx-cnt__foot .sx-btn:last-child { min-width: 9em; }
+/* Низкий экран (телефон лёжа): всё мельче, подпись артикула — в заголовке окна */
+@media (max-height: 560px) {
+  .sx-modal--cnt .sx-modal__box { gap: 10px; padding-top: 14px; padding-bottom: 14px; }
+  .sx-cnt__sub { display: none; }
+  .sx-cnt__now { row-gap: 4px; }
+  .sx-cnt__now > b { font-size: 30px; }
+  .sx-cnt__now > span, .sx-cnt__now > em { font-size: 15px; }
+  .sx-cnt__now > i { height: 6px; }
+  .sx-cnt__ctl .sx-btn { min-height: 50px; font-size: 17px; }
+  .sx-cnt__foot .sx-btn { min-height: 44px; }
+}
+@media (max-width: 520px) {
+  .sx-cnt__now > b { font-size: 38px; }
+  .sx-cnt__now > span, .sx-cnt__now > em { font-size: 16px; }
+  .sx-cnt__grid { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); max-height: 30vh; }
+  .sx-cnt__ctl .sx-btn { min-height: 58px; font-size: 18px; }
+  .sx-cnt__foot .sx-btn { flex: 1 1 auto; padding: 0 .8em; }
 }

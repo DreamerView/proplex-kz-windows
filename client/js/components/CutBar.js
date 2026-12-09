@@ -5,6 +5,27 @@
  */
 const MITER = 55; // смещение уса на карте, мм (≈ ширина профиля)
 
+// Подписи узкого отрезка: сначала полностью, потом короче — «Створка 1 лево» → «Ств. 1 лево», «Окно 0004/1 №149» → «0004/1 №149» → «0004/1»
+const ABBR = { створка: 'Ств.', штапик: 'Шт.', импост: 'Имп.', армирование: 'Арм.', соединитель: 'Соед.', расширитель: 'Расш.', москитная: 'Моск.', порог: 'Пор.' };
+const SUB_MIN = 12; // мельче подпись не делаем — с многоточием
+const uniq = (a) => [...new Set(a.filter(Boolean))];
+/** Элемент: полностью; первое слово сокращено; все длинные слова сокращены. */
+function elVariants(el) {
+  const w = el.split(' ');
+  const first = ABBR[(w[0] || '').toLowerCase()] || (w[0].length > 6 ? w[0].slice(0, 4) + '.' : w[0]);
+  const all = w.map((x, i) => (i === 0 ? first : x.length > 5 && /^[А-Яа-яЁё]+$/.test(x) ? x.slice(0, 3) + '.' : x)).join(' ');
+  return uniq([el, [first, ...w.slice(1)].join(' '), all]);
+}
+/** Изделие: полностью; без названия, если номер с заказом («0004/1 №149»), иначе без номера экземпляра («Окно 3»); короче всего — номер. */
+function markVariants(m) {
+  if (!m || m.includes(' + ')) return uniq([m]);
+  const noNo = (x) => x.replace(/\s*№\S*$/, '');
+  const w = m.split(' ');
+  if (!(w.length > 1 && /^[A-Za-zА-Яа-яЁё.]+$/.test(w[0]))) return uniq([m, noNo(m)]);
+  const bare = w.slice(1).join(' ');
+  return bare.includes('/') ? uniq([m, bare, noNo(bare)]) : uniq([m, noNo(m), noNo(bare)]);
+}
+
 let seq = 0;
 
 export default {
@@ -45,6 +66,9 @@ export default {
           <pattern :id="id + 'r'" width="40" height="100" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)">
             <rect width="40" height="100" fill="#f4faf6"/><rect width="6" height="100" fill="#d3e9db"/>
           </pattern>
+          <!-- Пара хлыстов для двух разных изделий: верх отрезка — цвет одного, низ — другого -->
+          <template v-for="(f, i) in fills" :key="i"><linearGradient v-if="f.b" :id="id + 'p' + i" x1="0" y1="0" x2="0" y2="1">
+            <stop offset=".5" :stop-color="f.a"/><stop offset=".5" :stop-color="f.b"/></linearGradient></template>
         </defs>
         <!-- Тело хлыста (пустой профиль) -->
         <rect x="0" y="8" :width="whip" height="84" rx="0" fill="#f6f7f9" stroke="#c3cad3" stroke-width="1" vector-effect="non-scaling-stroke"/>
@@ -52,7 +76,7 @@ export default {
         <rect v-if="trim > 0" x="0" y="8" :width="trim" height="84" :fill="'url(#' + id + 'h)'"/>
         <!-- Отрезки -->
         <g v-for="(p, i) in layout.pieces" :key="i">
-          <polygon :points="p.points" :fill="color(p.mark)" stroke="#5f6b79" stroke-width="1" vector-effect="non-scaling-stroke"/>
+          <polygon :points="p.points" :fill="fills[i].b ? 'url(#' + id + 'p' + i + ')' : fills[i].a" stroke="#5f6b79" stroke-width="1" vector-effect="non-scaling-stroke"/>
           <polygon :points="p.points" :fill="'url(#' + id + 'g)'"/>
           <line :x1="p.x" :x2="p.x + p.len" y1="30" y2="30" stroke="#000" stroke-opacity=".12" stroke-width="1" vector-effect="non-scaling-stroke"/>
           <!-- Пропил -->
@@ -67,13 +91,13 @@ export default {
         <span v-for="(l, i) in bigLabels" :key="i" class="cbar__lbl cbar__lbl--big" :class="['is-' + l.mode, l.free && 'cbar__lbl--free', l.free && bar.remnant && 'is-remnant']"
               :style="{ left: pct(l.x), width: pct(l.len) }" :title="l.title">
           <b v-if="l.mode !== 'none'" :style="{ fontSize: l.fs + 'px' }">{{ l.text }}</b>
-          <small v-for="(s, k) in l.lines" :key="k" :style="{ fontSize: bigFs.sub + 'px' }">{{ s }}</small>
+          <small v-for="(s, k) in l.lines" :key="k" :style="{ fontSize: s.fs + 'px' }">{{ s.t }}</small>
         </span>
       </div>
       <div v-else class="cbar__labels">
         <span v-for="(p, i) in layout.pieces" :key="i" class="cbar__lbl" :style="{ left: pct(p.x), width: pct(p.len) }"
-              :title="p.mark + ' · ' + p.label + ' · ' + p.len + ' мм · рез ' + angleText(p.angle)">
-          <b>{{ Math.round(p.len) }}</b><small v-if="!print">{{ p.mark }}<template v-if="p.angle !== 45"> · {{ angleText(p.angle) }}</template></small>
+              :title="[p.markList || shown(p), p.label, p.len + ' мм', 'рез ' + angleText(p.angle)].filter(Boolean).join(' · ')">
+          <b>{{ Math.round(p.len) }}</b><small v-if="!print">{{ [shown(p) || (p.markList ? 'разные окна' : ''), p.angle !== 45 && p.angle !== '45' ? angleText(p.angle) : ''].filter(Boolean).join(' · ') }}</small>
         </span>
         <span v-if="layout.free > 0" class="cbar__lbl cbar__lbl--free" :class="{ 'is-remnant': bar.remnant }" :style="{ left: pct(layout.end), width: pct(layout.free) }"
               :title="bar.remnant ? 'Деловой остаток — на склад' : 'Отход'">
@@ -85,6 +109,17 @@ export default {
   data: () => ({ id: 'cb' + (++seq) }),
   computed: {
     tEnd() { return this.trimEnd ?? this.trim; },
+    /**
+     * Цвет отрезка — изделия: то, что на нём подписано (у строки одинаковых хлыстов — общее изделие, а если они для разных
+     * окон — без изделия, цвет «нескольких»). Пара «A#1 + B#2» для двух разных окон — два цвета, верх и низ.
+     */
+    fills() {
+      return this.bar.pieces.map((p) => {
+        const src = p.markShown !== undefined ? p.markShown : p.mark;
+        const cs = [...new Set(String(src ?? '').split(' + ').map((m) => this.color(m)))];
+        return { a: cs[0], b: cs.length > 1 ? cs[1] : '' };
+      });
+    },
     layout() {
       let x = this.trim;
       const pieces = this.bar.pieces.map((p, i) => {
@@ -120,7 +155,8 @@ export default {
     },
     /**
      * Подписи крупного хлыста. Длина — целиком или никак: крупно; мельче (13 px); вертикально; не влезла — только цвет отрезка
-     * (размер в подсказке). Под длиной — элемент (угол, если не 45°) и изделие, по ширине отрезка — с многоточием.
+     * (размер в подсказке). Под длиной — элемент (угол, если не 45°) и изделие: на узком отрезке — короче и мельче
+     * (не мельче 12 px), и только если не влезает и так — с многоточием.
      */
     bigLabels() {
       if (!this.big) return [];
@@ -138,17 +174,34 @@ export default {
         if (px >= 13 * 1.2 + 2 && F.h >= w(13)) return { mode: 'vert', fs: 13, px };
         return { mode: 'none', fs: 0, px };
       };
+      // Самый подробный вариант строки, что влезает в ширину отрезка шрифтом не мельче SUB_MIN
+      const pick = (vars, px) => {
+        const room = px - 8;
+        for (const t of vars) {
+          const fs = Math.min(F.sub, Math.floor(room / (t.length * 0.58)));
+          if (fs >= SUB_MIN) return { t, fs };
+        }
+        return vars.length ? { t: vars[vars.length - 1], fs: SUB_MIN } : null;
+      };
       for (const p of this.layout.pieces) {
         const text = String(Math.round(p.len));
         const f = fit(p.len, text);
-        const mark = p.mark ? (this.markText ? this.markText(p.mark) : String(p.mark)) : '';
-        const el = (p.label || '') + (p.angle !== 45 && p.angle !== '45' ? ` · ${this.angleText(p.angle)}` : '');
+        const src = p.markShown !== undefined ? p.markShown : p.mark; // общая строка одинаковых хлыстов — изделие для всех
+        const mark = src ? (this.markText ? this.markText(src) : String(src)) : '';
+        const ang = p.angle !== 45 && p.angle !== '45' ? ` · ${this.angleText(p.angle)}` : '';
+        const els = p.label ? elVariants(String(p.label)).map((x) => x + ang) : ang ? [ang.slice(3)] : [];
+        const marks = markVariants(mark);
         let lines = [];
         if (f.mode === 'full' && f.px >= 40) {
-          if (F.lines >= 2) lines = [el, mark].filter(Boolean);
-          else if (F.lines === 1) lines = [[mark, el].filter(Boolean).join(' · ')].filter(Boolean);
+          if (F.lines >= 2) lines = [pick(els, f.px), pick(marks, f.px)].filter(Boolean);
+          else if (F.lines === 1) {
+            // Все сочетания «изделие · деталь»: сначала короче деталь, потом изделие (без названия, без номера экземпляра)
+            const both = [];
+            for (const m of marks) for (const e of els) both.push(`${m} · ${e}`);
+            lines = [pick(uniq([...both, ...marks, ...els]), f.px)].filter(Boolean);
+          }
         }
-        out.push({ x: p.x, len: p.len, text, lines, ...f, title: `${mark} · ${p.label || ''} · ${text} мм · рез ${this.angleText(p.angle)}` });
+        out.push({ x: p.x, len: p.len, text, lines, ...f, title: [mark, p.label, `${text} мм`, `рез ${this.angleText(p.angle)}`].filter(Boolean).join(' · ') });
       }
       const free = this.layout.free;
       if (free > 0) {
@@ -156,13 +209,15 @@ export default {
         const f = fit(free, text);
         const word = this.bar.remnant ? 'деловой остаток' : 'отход';
         // Остаток / отход — мельче отрезков: глаз сначала видит, что резать
-        out.push({ x: this.layout.end, len: free, text, free: true, lines: f.mode === 'full' && f.px >= 40 && F.lines ? [word] : [], ...f, fs: Math.min(f.fs, Math.round(F.len * 0.72)),
+        out.push({ x: this.layout.end, len: free, text, free: true, lines: f.mode === 'full' && f.px >= 40 && F.lines ? [pick(uniq([word, this.bar.remnant ? 'остаток' : '']), f.px)].filter(Boolean) : [], ...f, fs: Math.min(f.fs, Math.round(F.len * 0.72)),
           title: this.bar.remnant ? `Деловой остаток ${text} мм — на склад` : `Отход ${text} мм` });
       }
       return out;
     },
   },
   methods: {
+    /** Метка на отрезке: у группы одинаковых хлыстов — общее окно (или пусто, если окна разные). */
+    shown(p) { return p.markShown !== undefined ? p.markShown : p.mark; },
     pct(v) { return (v / this.whip * 100) + '%'; },
     angleText(a) { return a === 'V' ? 'V-рез' : `${a}°`; },
   },

@@ -111,7 +111,7 @@ final class AdminController
         'hw_articles.hand' => ['L', 'R'],
         'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter', 'pilaster', 'pilaster_metal', 'shtulp', 'shtulp_lock', 'slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush'],
         'kit_rules.cond' => ['any', 'white', 'colored', 'install', 'mosquito', 'door', 'hw_plain'],
-        'shop_stations.view' => ['profile', 'reinf', 'mill', 'weld', 'mullion', 'seal', 'hardware', 'glass', 'glazing', 'mosquito', 'qc', 'general'],
+        'shop_stations.view' => ['profile', 'reinf', 'bead', 'mill', 'weld', 'mullion', 'seal', 'hardware', 'glass', 'glazing', 'mosquito', 'qc', 'general'],
         'shop_stations.rate_per' => ['item', 'sash', 'pane', 'm2'],
     ];
 

@@ -237,7 +237,8 @@ final class ProductionController
             foreach ($res['cuts'] as $cut) {
                 foreach (\App\Calc\CutOptimizer::pieces($cut) as $pc) {
                     $bars[] = ['sku' => $cut['sku'], 'name' => $cut['name'], 'label' => $pc['label'], 'len' => $pc['len'], 'angle' => $pc['angle'],
-                        'reinf' => str_starts_with((string)($roles[(int)($cut['article_id'] ?? 0)] ?? ''), 'reinf_')];
+                        'reinf' => str_starts_with((string)($roles[(int)($cut['article_id'] ?? 0)] ?? ''), 'reinf_'),
+                        'bead' => ($roles[(int)($cut['article_id'] ?? 0)] ?? '') === 'bead'];
                 }
             }
             usort($bars, fn($a, $b) => [$a['sku'], $a['label']] <=> [$b['sku'], $b['label']]);

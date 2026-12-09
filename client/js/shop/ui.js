@@ -58,6 +58,7 @@ const I = {
   // участки
   'st-profile': '<path d="M3 8.5h8.8l-4.4 7H3z"/><path d="M14.6 8.5H21v7h-10.8z"/>',
   'st-reinf': '<path d="M4 6v12h16V6"/><path d="M8.5 6v7.5h7V6"/>',
+  'st-bead': '<path d="M3 9.5h18l-3.5 5h-11z"/><path d="M7.5 12h9"/>',
   'st-mill': '<rect x="3" y="10" width="18" height="6.5" rx="1.6"/><circle cx="8" cy="13.25" r="1.3"/><circle cx="16" cy="13.25" r="1.3"/><path d="M12 2.5V7M10 5.2l2 2 2-2"/>',
   'st-weld': '<path d="M13.2 2.5L5.5 13.5h5.7l-1.2 8 8.5-11.7h-5.8z"/>',
   'st-mullion': '<rect x="4" y="3.5" width="16" height="17" rx="1.6"/><path d="M12 3.5v17M4 12h8"/>',
@@ -78,7 +79,7 @@ export const Icon = {
 
 // Участок: свой оттенок и знак по виду работы (код и вид — из «Участки и расценки»)
 const ST = {
-  profile: 212, reinf: 228, mill: 266, weld: 24, mullion: 246, seal: 174, hardware: 38, glass: 192, glazing: 202, mosquito: 136, qc: 154, general: 210,
+  profile: 212, reinf: 228, bead: 96, mill: 266, weld: 24, mullion: 246, seal: 174, hardware: 38, glass: 192, glazing: 202, mosquito: 136, qc: 154, general: 210,
 };
 export const stationHue = (st) => ST[st?.view] ?? ST.general;
 

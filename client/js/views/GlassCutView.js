@@ -5,12 +5,12 @@ import { can } from '../auth.js';
 import { num, STATUS_TONE } from '../format.js';
 import { cutGlass, groupSheets, ranges } from '../glassCut.js';
 import GlassSheet from '../components/GlassSheet.js';
+import { markColors, groupShown } from '../markColors.js';
 import OrderPicker from '../components/OrderPicker.js';
 import EditableTable from '../components/EditableTable.js';
 import SettingsForm from '../components/SettingsForm.js';
 
 // Цвет стекла — по позиции (заказ/изделие), как на карте раскроя профиля
-const PALETTE = ['#cfe0f7', '#d9f0d3', '#fde2c4', '#e6dcf7', '#fbd5d8', '#d3eef0', '#f3ecc2', '#e1e6ec', '#f7d9ef', '#d6e9c6'];
 // Запоминается в браузере: стёкла вручную и выбор листов по видам стекла; свой формат и параметры — только пока открыта вкладка
 const LS = { manual: 'gcut.manual', custom: 'gcut.custom', cfg: 'gcut.cfg', opt: 'gcut.opt' };
 const box = (t) => (t === 'session' ? sessionStorage : localStorage);
@@ -154,14 +154,14 @@ export default {
                 <b>{{ s.count > 1 ? 'Листы ' + ranges(s.nums) : 'Лист ' + s.nums[0] }}</b><span v-if="s.count > 1" class="pill pill--xs pill--blue">×{{ s.count }}</span>
                 <span class="muted small">{{ s.sheet.w }}×{{ s.sheet.h }} · {{ glassN(s.sheet.placed.length) }}</span>
               </div>
-              <glass-sheet :sheet="s.sheet" :color="color"/>
+              <glass-sheet :sheet="s.sheet" :color="color" :shown="groupShown(s.marks)"/>
               <div class="gc-bar" :title="'Полезно ' + s.sheet.usedPct + '%, деловой остаток ' + s.sheet.usefulPct + '%, отход ' + s.sheet.wastePct + '%'">
                 <i class="gc-bar__u" :style="{ width: s.sheet.usedPct + '%' }"></i><i class="gc-bar__r" :style="{ width: s.sheet.usefulPct + '%' }"></i><i class="gc-bar__w" :style="{ width: s.sheet.wastePct + '%' }"></i>
               </div>
               <div class="gc-map__pct"><span>полезно <b>{{ num(s.sheet.usedPct, 1) }}%</b></span><span class="is-ok">деловые <b>{{ num(s.sheet.usefulPct, 1) }}%</b></span><span>отход <b>{{ num(s.sheet.wastePct, 1) }}%</b></span></div>
               <details class="gc-list">
                 <summary>Стёкла на листе</summary>
-                <ol><li v-for="(p, j) in s.sheet.placed" :key="j"><b>{{ p.piece.w }}×{{ p.piece.h }}</b> <span class="mark" :style="{ background: color(p.piece.mark) }">{{ marksOf(s, j) }}</span> <span class="muted">{{ p.piece.label }}</span></li></ol>
+                <ol><li v-for="(p, j) in s.sheet.placed" :key="j"><b>{{ p.piece.w }}×{{ p.piece.h }}</b> <span class="mark" :style="{ background: color(groupShown(s.marks)[j] ?? p.piece.mark) }">{{ marksOf(s, j) }}</span> <span class="muted">{{ p.piece.label }}</span></li></ol>
               </details>
             </article>
           </div>
@@ -189,7 +189,7 @@ export default {
             <div class="cxp-art__head"><b>{{ g.label }}</b> · {{ s.count > 1 ? 'листы ' + ranges(s.nums) + ' (×' + s.count + ')' : 'лист ' + s.nums[0] }}
               <span>· {{ s.sheet.w }}×{{ s.sheet.h }} мм · полезно {{ p0(s.sheet).u }}% · деловые {{ p0(s.sheet).r }}% · отход {{ p0(s.sheet).w }}%</span></div>
             <div class="gcp-body">
-              <glass-sheet :sheet="s.sheet" :color="color" print class="gcp-map"/>
+              <glass-sheet :sheet="s.sheet" :color="color" :shown="groupShown(s.marks)" print class="gcp-map"/>
               <table class="cxp-table gcp-list">
                 <thead><tr><th>№</th><th>Размер</th><th>Заказ / изделие</th><th>Место</th><th class="cxp-ok">✓</th></tr></thead>
                 <tbody>
@@ -357,10 +357,8 @@ export default {
     const markBase = (m) => String(m || '').split('#')[0];
     const legend = ref({});
     const marks = computed(() => Object.keys(legend.value));
-    const color = (mark) => {
-      const i = marks.value.indexOf(markBase(mark));
-      return PALETTE[(i < 0 ? 0 : i) % PALETTE.length];
-    };
+    const colorOf = computed(() => markColors(marks.value));
+    const color = (mark) => colorOf.value(mark);
 
     /** Название вида стекла, вписанного вручную (стёкла заказов подписывает сервер по справочнику). */
     function labelOf(code) {
@@ -538,7 +536,7 @@ export default {
       if (picked.value.length) build();
     });
 
-    return { candidates, statuses, picked, opt, defaults, templates, custom, manual, own, ownOk, showTpl, res, groups, busy, progress, error,
+    return { groupShown, candidates, statuses, picked, opt, defaults, templates, custom, manual, own, ownOk, showTpl, res, groups, busy, progress, error,
       canSheets, canSettings, sheetCols, templatesChanged, allFormats, addCustom, dropCustom, saveTemplate, cfgOf, toggleFmt, setRotate,
       manualCount, useManual, saving, tplKey, unplaced, unplacedN, allN, knownCodes, legend, color, build, total, marksOf, csv, ranges, num, sqm, glassN, p0, tone: STATUS_TONE, print: () => window.print() };
   },

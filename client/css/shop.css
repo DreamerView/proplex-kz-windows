@@ -327,6 +327,8 @@ select.sx-input { appearance: none; -webkit-appearance: none; padding-right: 46p
 /* Окна и «Готово» переносятся в #sx-layer прямо под .sx (вне переходов экранов). Фон без размытия: blur на весь экран,
    да ещё и меняющийся при появлении, — самое тяжёлое для слабого планшета; плавно меняется только затемнение */
 .sx-modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: rgba(18, 20, 23, .5); }
+/* В слое #sx-layer — по .sx (видимая область), а не по окну: на iPad fixed-слой уезжал под панель браузера */
+#sx-layer > :is(.sx-modal, .sx-cele) { position: absolute; }
 /* «Вы здесь?» перед выходом по простою — поверх «Готово» (70), но под подсказками (80) */
 .sx-modal.sx-idle { z-index: 75; }
 .sx-modal__box { position: relative; width: min(560px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow: auto; overscroll-behavior: contain;
@@ -640,11 +642,13 @@ button.sx-hchip:active { transform: scale(.95); }
 .sx-units--many .sx-unit__box svg { width: 14px; height: 14px; }
 .sx-units--many .sx-unit__txt b { font-size: .95em; }
 /* Отметки всех изделий — листаются внутри вкладки */
-.sx-grid-marks { display: grid; gap: 12px; align-content: start; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px; }
+/* Столбик, а не сетка: в сетке с высотой экрана Safari/Chrome на iPad сжимали группы под высоту панели и обрезали кнопки */
+.sx-grid-marks { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px; }
+.sx-grid-marks > * { flex: none; }
 .sx-grid-marks__head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--sx-ink-2); }
 .sx-grid-marks__head p { margin: 0; display: flex; align-items: center; gap: 8px; }
 .sx-grid-marks__head p .sx-i { color: var(--sx-info); width: 20px; height: 20px; }
-.sx-grid-marks__group { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--sx-line); content-visibility: auto; contain-intrinsic-size: auto 160px; }
+.sx-grid-marks__group { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--sx-line); }
 .sx-grid-marks__ghead { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .sx-grid-marks__cnt { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--sx-ink-2); }
 .sx-grid-marks__cnt.is-full { color: var(--sx-ok-ink); }

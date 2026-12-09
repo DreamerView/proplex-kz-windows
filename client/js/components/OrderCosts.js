@@ -11,7 +11,7 @@ import Ico, { closeDd } from './Ico.js';
 export default {
   name: 'OrderCosts',
   components: { Ico },
-  props: { order: { type: Object, required: true }, kinds: { type: Object, default: () => ({}) }, riskPct: { type: Number, default: 3 } },
+  props: { order: { type: Object, required: true }, kinds: { type: Object, default: () => ({}) }, riskPct: { type: Number, default: 3 }, readonly: Boolean },
   emits: ['update'],
   template: `
     <section class="ov-sec ov-costs">
@@ -19,7 +19,7 @@ export default {
         <h3 class="ov-h">Доп. расходы
           <small v-if="order.costs.length">в цене {{ money(order.costs_bill) }} · наши {{ money(order.costs_own) }}</small><small v-else>нет</small></h3>
         <span class="ov-sp"></span>
-        <details class="ov-dd ov-dd--end">
+        <details v-if="!readonly" class="ov-dd ov-dd--end">
           <summary class="ov-add ov-add--quiet"><ico n="plus"/>Расход</summary>
           <div class="ov-menu ov-menu--kinds">
             <template v-for="g in groups" :key="g.t"><b class="ov-menu__group">{{ g.t }}</b>
@@ -27,7 +27,7 @@ export default {
           </div>
         </details>
       </div>
-      <div v-if="order.costs.length" class="ov-costlist">
+      <fieldset v-if="order.costs.length" class="ov-costlist" :disabled="readonly">
         <div v-for="c in order.costs" :key="c.id" class="ov-cost" :class="{ 'is-own': !+c.billable }">
           <input class="ov-in ov-cost__name" :value="c.name" :title="c.name" @change="save(c, { name: $event.target.value })">
           <input class="ov-in ov-cost__note" :value="c.note" placeholder="примечание" @change="save(c, { note: $event.target.value })">
@@ -43,9 +43,9 @@ export default {
           <b class="ov-num">{{ money(c.sum) }}</b>
           <button type="button" class="ov-who" :class="+c.billable ? 'is-bill' : 'is-own'" @click="save(c, { billable: !+c.billable })"
                   :title="+c.billable ? 'Добавлено к сумме заказа для клиента. Нажмите — сделать нашим расходом' : 'Наш расход: уменьшает прибыль. Нажмите — добавить в цену клиенту'">{{ +c.billable ? 'в цене' : 'наш' }}</button>
-          <button type="button" class="ov-ib ov-ib--xs ov-ib--danger ov-cost__x" title="Удалить" @click="remove(c)"><ico n="x"/></button>
+          <button v-if="!readonly" type="button" class="ov-ib ov-ib--xs ov-ib--danger ov-cost__x" title="Удалить" @click="remove(c)"><ico n="x"/></button>
         </div>
-      </div>
+      </fieldset>
       <p v-if="st.err" class="alert alert--error">{{ st.err }}</p>
     </section>
   `,

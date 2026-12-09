@@ -13,7 +13,7 @@ const FLOW = ['ready', 'shipped', 'installed', 'accepted'];
 export default {
   name: 'ObjectProgress',
   components: { Ico },
-  props: { order: { type: Object, required: true }, stages: { type: Object, default: () => ({}) } },
+  props: { order: { type: Object, required: true }, stages: { type: Object, default: () => ({}) }, readonly: Boolean },
   emits: ['update'],
   template: `
     <section class="ov-sec ov-obj" :class="{ 'is-open': open }">
@@ -37,14 +37,14 @@ export default {
               <tr v-for="it in order.progress.items" :key="it.calc_id">
                 <td class="ov-ellip" :title="it.name">{{ it.name }}</td><td class="r">{{ num(it.qty, 0) }}</td>
                 <td v-for="k in ALL" :key="k" class="c">
-                  <button type="button" class="ov-objcell" :class="cellClass(it, k)" @click="openAdd(it, k)" :title="'Отметить: ' + stages[k]">
+                  <button type="button" class="ov-objcell" :class="cellClass(it, k)" :disabled="readonly" @click="openAdd(it, k)" :title="readonly ? stages[k] : 'Отметить: ' + stages[k]">
                     {{ it[k] ? num(it[k], 0) : '·' }}<i>+</i></button>
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <form v-if="f.open" class="ov-form ov-objadd" @submit.prevent="save">
+        <form v-if="f.open && !readonly" class="ov-form ov-objadd" @submit.prevent="save">
           <b>{{ stages[f.stage] }}: {{ f.name }}</b>
           <label>кол-во <input type="number" step="1" v-model.number="f.qty"></label>
           <label>дата <input type="date" v-model="f.event_date"></label>
@@ -59,7 +59,7 @@ export default {
               <tr v-for="e in order.events" :key="e.id">
                 <td class="nw">{{ date(e.event_date) }}</td><td>{{ stages[e.stage] }}</td><td>{{ itemName(e.calc_id) }}</td>
                 <td class="r nw"><b>{{ num(e.qty, 0) }}</b> шт</td><td class="ov-faint">{{ e.note }}</td>
-                <td class="r"><button type="button" class="ov-ib ov-ib--xs ov-ib--danger" title="Удалить отметку" @click="remove(e)"><ico n="x"/></button></td>
+                <td class="r"><button v-if="!readonly" type="button" class="ov-ib ov-ib--xs ov-ib--danger" title="Удалить отметку" @click="remove(e)"><ico n="x"/></button></td>
               </tr>
             </tbody>
           </table>

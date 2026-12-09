@@ -31,7 +31,7 @@ export default {
           <span v-if="+o.is_object" class="ov-tag" title="Объектовый заказ: учёт изготовления, отгрузок, монтажа и приёмки по каждому изделию">объект</span>
           <label v-if="!orderStages.length" class="ov-status" title="Сменить статус">
             <i class="dot" :class="'dot--' + tone[o.status]"></i><span>{{ statuses[o.status] || o.status }}</span><ico n="chev"/>
-            <select :value="o.status" :disabled="!canEdit" @change="patch({ status: $event.target.value })">
+            <select :value="o.status" :disabled="!canEdit" @change="setStatus">
               <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option></select></label>
           <span class="ov-sp"></span>
           <nav v-if="o.items.length" class="ov-tools" aria-label="Работа с заказом">
@@ -59,7 +59,7 @@ export default {
           <template #cur>
             <label class="ov-status" title="Сменить статус">
               <i class="dot" :class="'dot--' + tone[o.status]"></i><span>{{ statuses[o.status] || o.status }}</span><ico n="chev"/>
-              <select :value="o.status" :disabled="!canEdit" @change="patch({ status: $event.target.value })">
+              <select :value="o.status" :disabled="!canEdit" @change="setStatus">
                 <optgroup v-for="g in orderStages" :key="g.k" :label="g.t">
                   <option v-for="s in g.statuses" :key="s" :value="s">{{ statuses[s] || s }}</option></optgroup>
               </select></label>
@@ -96,7 +96,7 @@ export default {
           <div v-for="d in DATES" :key="d.k" class="ov-cell ov-cell--date" :class="{ 'is-needed': d.k === 'install_date' && o.status === 'ready' && !o.install_date }">
             <span class="ov-k">{{ d.t }}</span>
             <input v-if="o[d.k] || dateEdit === d.k" :ref="(el) => (dateEls[d.k] = el)" class="ov-in" type="date" :value="o[d.k]" :disabled="!canEdit"
-                   @change="patch({ [d.k]: $event.target.value })" @blur="!$event.target.value && (dateEdit = null)">
+                   @change="patch({ [d.k]: $event.target.value })" @focus="dateEdit = d.k" @blur="!$event.target.value && (dateEdit = null)">
             <button v-else type="button" class="ov-v ov-set" :disabled="!canEdit" @click="openDate(d.k)">{{ canEdit ? 'назначить' : '—' }}</button>
             <small v-if="o[d.k]" class="ov-sub" :class="{ 'is-soon': soon(o[d.k]), 'is-past': days(o[d.k]) < 0 }">{{ when(o[d.k]) }}</small>
           </div>
@@ -129,11 +129,11 @@ export default {
                 </div>
               </details>
               <span class="ov-sp"></span>
-              <router-link v-if="canEdit" :to="'/orders/' + o.id + '/items/new'" class="ov-add"><ico n="plus"/>Изделие</router-link>
+              <router-link v-if="canCalc" :to="'/orders/' + o.id + '/items/new'" class="ov-add"><ico n="plus"/>Изделие</router-link>
             </div>
             <p v-if="refreshMsg" class="ov-note-line"><ico n="check"/><span>{{ refreshMsg }}</span>
               <button type="button" class="ov-ib ov-ib--xs" title="Скрыть" @click="refreshMsg = ''"><ico n="x"/></button></p>
-            <p v-if="!o.items.length" class="ov-empty">Изделий пока нет — «+ Изделие» откроет конструктор.</p>
+            <p v-if="!o.items.length" class="ov-empty">Изделий пока нет<template v-if="canCalc"> — «+ Изделие» откроет конструктор</template>.</p>
             <article v-for="(it, i) in o.items" :key="it.id" class="ov-item">
               <router-link :to="'/orders/' + o.id + '/items/' + it.id" class="ov-item__pic" :title="'Открыть «' + it.name + '» в конструкторе'">
                 <window-drawing v-if="it.snapshot" :geometry="it.snapshot.geometry" compact/>
@@ -156,7 +156,7 @@ export default {
                 <b class="ov-num">{{ money(it.total_price) }}</b>
                 <small v-if="+it.quantity > 1">{{ money(it.total_price / it.quantity) }} за шт</small>
                 <small v-if="canCost">себест. {{ money(it.total_cost) }}</small>
-                <div v-if="canEdit" class="ov-acts">
+                <div v-if="canCalc" class="ov-acts">
                   <router-link :to="'/orders/' + o.id + '/items/' + it.id" class="ov-ib ov-ib--xs" title="Изменить"><ico n="edit"/></router-link>
                   <button type="button" class="ov-ib ov-ib--xs" title="Копия" @click="duplicate(it)"><ico n="copy"/></button>
                   <button type="button" class="ov-ib ov-ib--xs ov-ib--danger" title="Удалить" @click="removeItem(it)"><ico n="trash"/></button>
@@ -165,8 +165,8 @@ export default {
             </article>
           </section>
 
-          <object-progress v-if="+o.is_object && o.items.length" :order="o" :stages="stages" @update="apply"/>
-          <order-costs :order="o" :kinds="costKinds" :risk-pct="riskDefault || 3" @update="apply"/>
+          <object-progress v-if="+o.is_object && o.items.length" :order="o" :stages="stages" :readonly="!canEdit" @update="apply"/>
+          <order-costs :order="o" :kinds="costKinds" :risk-pct="riskDefault || 3" :readonly="!canEdit" @update="apply"/>
 
           <!-- История: статусы, оплаты, документы, позиции, фиксация — кто и когда (загружается при открытии) -->
           <details class="ov-sec ov-fold" @toggle="$event.target.open && loadHistory()">
@@ -190,11 +190,11 @@ export default {
               <div v-for="(label, key) in SECTIONS" :key="key" v-show="sections[key] > 0 && (sections.install > 0 || sections.glass > 0)" class="ov-row ov-row--sub">
                 <span>в т.ч. {{ label }}</span><span>{{ money(sections[key]) }}</span></div>
               <label class="ov-row"><span>Скидка, %</span>
-                <input class="ov-in ov-in--num" type="number" min="0" max="100" step="0.5" :value="+o.discount_pct" @change="patch({ discount_pct: $event.target.value })"></label>
+                <input class="ov-in ov-in--num" type="number" min="0" max="100" step="0.5" :value="+o.discount_pct" :disabled="!canEdit" @change="patch({ discount_pct: $event.target.value })"></label>
               <div v-if="o.discount > 0" class="ov-row ov-row--sub"><span>скидка</span><span>− {{ money(o.discount) }}</span></div>
               <label class="ov-row"><span>Доп. услуги, ₸</span>
-                <input class="ov-in ov-in--num" type="number" min="0" step="100" :value="+o.extra_price" @change="patch({ extra_price: $event.target.value })"></label>
-              <input v-if="+o.extra_price > 0" class="ov-in ov-in--line" :value="o.extra_note" placeholder="что входит: доставка, демонтаж…" @change="patch({ extra_note: $event.target.value })">
+                <input class="ov-in ov-in--num" type="number" min="0" step="100" :value="+o.extra_price" :disabled="!canEdit" @change="patch({ extra_price: $event.target.value })"></label>
+              <input v-if="+o.extra_price > 0" class="ov-in ov-in--line" :value="o.extra_note" placeholder="что входит: доставка, демонтаж…" :disabled="!canEdit" @change="patch({ extra_note: $event.target.value })">
               <div v-if="o.costs_bill > 0" class="ov-row"><span>Доп. расходы в цене</span><span>+ {{ money(o.costs_bill) }}</span></div>
             </div>
             <div class="ov-bar" :title="'Оплачено ' + num(paidPct, 0) + '%'"><i :style="{ width: paidPct + '%' }"></i></div>
@@ -208,12 +208,12 @@ export default {
               <li v-for="p in o.payments" :key="p.id">
                 <span>{{ date(p.paid_at) }} · {{ payMethods[p.method] || p.method }}<small v-if="p.note"> · {{ p.note }}</small></span>
                 <b>{{ money(p.amount) }}</b>
-                <button type="button" class="ov-ib ov-ib--xs ov-ib--danger" title="Удалить оплату" @click="removePayment(p)"><ico n="x"/></button>
+                <button v-if="canPay" type="button" class="ov-ib ov-ib--xs ov-ib--danger" title="Удалить оплату" @click="removePayment(p)"><ico n="x"/></button>
               </li>
             </ul>
-            <form v-if="payOpen" class="ov-form ov-payform" @submit.prevent="addPayment">
+            <form v-if="payOpen && canPay" class="ov-form ov-payform" @submit.prevent="addPayment">
               <div v-if="o.debt > 0" class="ov-quick">
-                <button type="button" v-if="o.paid < o.total * 0.7" @click="pay.amount = Math.round(o.total * 0.7 - o.paid)">до 70%</button>
+                <button type="button" v-if="o.paid < o.total * prepayPct / 100" @click="pay.amount = Math.round(o.total * prepayPct / 100 - o.paid)">до {{ num(prepayPct, 0) }}%</button>
                 <button type="button" @click="pay.amount = Math.round(o.debt)">весь остаток</button>
               </div>
               <input ref="payAmount" type="number" step="any" v-model.number="pay.amount" placeholder="Сумма, ₸" class="ov-payform__sum">
@@ -223,7 +223,7 @@ export default {
               <div class="ov-payform__go"><button class="btn btn--sm" :disabled="!pay.amount">Внести оплату</button>
                 <button type="button" class="ov-link" @click="payOpen = false">отмена</button></div>
             </form>
-            <button v-else type="button" class="ov-add" @click="openPay()"><ico n="plus"/>Оплата</button>
+            <button v-else-if="canPay" type="button" class="ov-add" @click="openPay()"><ico n="plus"/>Оплата</button>
             <template v-if="canCost">
               <button type="button" class="ov-profit" :aria-expanded="econOpen" @click="econOpen = !econOpen">
                 <span>Прибыль</span><b :class="o.profit < 0 ? 'is-debt' : 'is-ok'">{{ money(o.profit) }} <small>· {{ num(profitPct, 1) }}%</small></b>
@@ -233,7 +233,7 @@ export default {
                 <div v-if="o.costs_bill > 0" class="ov-row"><span>Доп. расходы (в цене)</span><span>− {{ money(o.costs_bill) }}</span></div>
                 <div v-if="o.costs_own > 0" class="ov-row"><span>Наши доп. расходы, риски</span><span>− {{ money(o.costs_own) }}</span></div>
                 <label class="ov-row"><span>Налог, %
-                  <input class="ov-in ov-in--num ov-in--tax" type="number" step="0.5" min="0" max="50" :value="o.tax_pct ?? ''" :placeholder="taxDefault"
+                  <input class="ov-in ov-in--num ov-in--tax" type="number" step="0.5" min="0" max="50" :value="o.tax_pct ?? ''" :placeholder="taxDefault" :disabled="!canEdit"
                          title="Налог с выручки, %. Пусто — по умолчанию из «Компания и КП»" @change="patch({ tax_pct: $event.target.value })"></span>
                   <span>− {{ money(o.tax) }}</span></label>
               </div>
@@ -337,6 +337,15 @@ export default {
 
     const load = () => run(() => api.order(id), false);
     const patch = (data) => run(() => api.updateOrder(id, data));
+    // Статус сменился на другой этап — выбор переезжает на новый шаг шкалы; фокус клавиатуры — следом
+    async function setStatus(e) {
+      const sel = e.target;
+      await patch({ status: sel.value });
+      await nextTick();
+      // только если прежний выбор исчез вместе с шагом и фокус упал на страницу — пользователь мог уже уйти в другое поле
+      const a = document.activeElement;
+      if (!sel.isConnected && (!a || a === document.body)) document.querySelector('.ov-status select')?.focus({ preventScroll: true });
+    }
     const setClient = (c) => { pickClient.value = false; patch({ client_id: c.id, ...(o.value.object_address ? {} : { object_address: c.address || '' }) }); };
 
     async function addPayment() {
@@ -345,12 +354,12 @@ export default {
     }
     const removePayment = (p) => confirm(`Удалить оплату ${money(p.amount)}?`) && run(() => api.deletePayment(p.id));
     async function duplicate(it) {
-      try { await api.duplicateCalculation(it.id); } catch (e) { error.value = e.message; }
+      try { await api.duplicateCalculation(it.id); } catch (e) { error.value = e.message; return; }
       load();
     }
     async function removeItem(it) {
       if (!confirm(`Удалить изделие «${it.name}»?`)) return;
-      try { await api.deleteCalculation(it.id); } catch (e) { error.value = e.message; }
+      try { await api.deleteCalculation(it.id); } catch (e) { error.value = e.message; return; }
       load();
     }
     async function removeOrder() {
@@ -386,11 +395,12 @@ export default {
     const payAmount = ref(null);
     async function openPay(prefill = false) {
       payOpen.value = true;
-      if (prefill && !pay.amount && o.value) pay.amount = Math.max(0, Math.round(o.value.total * 0.7 - o.value.paid)) || null;
+      if (prefill && !pay.amount && o.value) pay.amount = Math.max(0, Math.round(o.value.total * prepayPct.value / 100 - o.value.paid)) || null;
       await nextTick();
       payAmount.value?.focus();
     }
     const docsRef = ref(null);
+    const prepayPct = computed(() => +docsRef.value?.prepayPct || 70);
 
     onMounted(load);
     // Меню на странице: щелчок мимо и Esc закрывают; заодно — окно выбора клиента
@@ -425,10 +435,12 @@ export default {
     /** Следующий шаг по статусу: что сделать дальше. */
     const next = computed(() => {
       const x = o.value;
-      if (!x || !can('orders')) return null;
+      if (!x) return null;
       const id = x.id;
       const go = (path) => () => router.push(path);
-      if (!x.items.length) return { label: 'Добавить изделие', hint: 'Рассчитать первое изделие заказа', go: go('/orders/' + id + '/items/new') };
+      // Изделия добавляет тот, у кого «расчёт изделий» (сервер проверяет calc)
+      if (!x.items.length) return can('calc') ? { label: 'Добавить изделие', hint: 'Рассчитать первое изделие заказа', go: go('/orders/' + id + '/items/new') } : null;
+      if (!can('orders')) return null;
       switch (x.status) {
         case 'draft':
           return { label: 'Указать клиента', hint: 'Черновик станет заявкой, когда у заказа появится клиент', go: () => { pickClient.value = true; scrollTo('.ov-pass'); } };
@@ -454,7 +466,9 @@ export default {
     });
     const canCost = computed(() => can('cost'));
     const canDelete = computed(() => can('orders.delete'));
-    return { canDelete, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
+    const canCalc = computed(() => can('calc'));
+    const canPay = computed(() => can('payments'));
+    return { canDelete, canCalc, canPay, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost,
       o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, sections, SECTIONS,
       DATES, dateEdit, dateEls, openDate, noteOpen, noteEl, toggleNote, warnOpen, calcOpen, econOpen, payAmount, openPay, docsRef, closeDd,

@@ -3397,7 +3397,7 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .ov-add--quiet .ico { color: currentColor; }
 .ov-add--quiet:hover, details[open] > .ov-add--quiet { border-color: transparent; background: var(--c-tint); color: var(--c-text); }
 .ov-link { border: 0; background: none; padding: 0 2px; font: inherit; font-size: 12px; color: var(--c-muted); cursor: pointer; }
-.ov-link:hover { color: var(--c-primary); text-decoration: underline; }
+.ov-link:not(:disabled):hover { color: var(--c-primary); text-decoration: underline; }
 
 /* выпадающие меню на <details> */
 .ov-dd { position: relative; }
@@ -3506,6 +3506,7 @@ a.ov-v { color: var(--c-text); white-space: nowrap; } a.ov-v:hover { color: var(
 .ov-sec { display: grid; gap: 6px; align-content: start; min-width: 0; margin: 0; padding: 10px 16px 12px; }
 .ov-sec + .ov-sec, .ov-side > * + * { border-top: 1px solid var(--c-border); }
 .ov-sec__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 26px; }
+.ov-sec__head > .ov-dd--end { margin-left: auto; }
 .ov-h { display: inline-flex; align-items: baseline; gap: 8px; margin: 0; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--c-ink-2); }
 .ov-h small { font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .ov-empty { margin: 0; font-size: 12.5px; color: var(--c-faint); }
@@ -3563,11 +3564,12 @@ a.ov-v { color: var(--c-text); white-space: nowrap; } a.ov-v:hover { color: var(
 .ov-objtable td { padding: 2px 4px; border-bottom: 1px solid var(--c-tint); }
 .ov-objcell { width: 100%; height: 24px; padding: 0 4px; border: 1px solid transparent; border-radius: 6px; background: none; font: inherit; font-weight: 600; color: var(--c-faint); cursor: pointer; font-variant-numeric: tabular-nums; }
 .ov-objcell i { margin-left: 3px; font-style: normal; font-weight: 400; opacity: 0; }
-.ov-objcell:hover { border-color: var(--c-primary-line); background: var(--c-surface-2); color: var(--c-primary); } .ov-objcell:hover i { opacity: 1; }
+.ov-objcell:disabled { cursor: default; }
+.ov-objcell:where(:not(:disabled)):hover { border-color: var(--c-primary-line); background: var(--c-surface-2); color: var(--c-primary); } .ov-objcell:where(:not(:disabled)):hover i { opacity: 1; }
 .ov-objcell.is-part { color: var(--c-primary); } .ov-objcell.is-done { color: var(--c-ok); } .ov-objcell.is-bad { color: var(--c-danger); }
-.ov-objadd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+.ov-form.ov-objadd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
 .ov-objadd label { display: inline-flex; align-items: center; gap: 4px; }
-.ov-objadd input[type=number] { width: 64px; } .ov-objadd > input:not([type]) { flex: 1; min-width: 180px; }
+.ov-objadd input[type=number] { width: 64px; } .ov-form.ov-objadd > input:not([type]) { flex: 1 1 180px; min-width: 180px; }
 .ov-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 26px; list-style: none; cursor: pointer; }
 .ov-fold > summary::-webkit-details-marker { display: none; }
 .ov-fold > summary small { color: var(--c-faint); font-size: 12px; }
@@ -3581,7 +3583,8 @@ a.ov-v { color: var(--c-text); white-space: nowrap; } a.ov-v:hover { color: var(
 /* доп. расходы — второстепенный блок: мелко и тихо */
 .ov-costs { gap: 2px; }
 .ov-costs .ov-h { color: var(--c-muted); }
-.ov-costlist { display: grid; }
+.ov-costlist { display: grid; min-width: 0; margin: 0; padding: 0; border: 0; }
+.ov-costlist:disabled .ov-link, .ov-costlist:disabled .ov-who { cursor: default; text-decoration: none; }
 .ov-cost { display: grid; grid-template-columns: minmax(110px, 1.1fr) minmax(70px, 1fr) auto 86px 46px 24px; gap: 6px; align-items: center; min-height: 28px; border-top: 1px solid var(--c-tint); font-size: 12.5px; color: var(--c-ink-3); }
 .ov-cost:first-child { border-top: 0; }
 .ov .ov-cost .ov-in { font-size: 12.5px; }
@@ -3667,7 +3670,8 @@ a.ov-v { color: var(--c-text); white-space: nowrap; } a.ov-v:hover { color: var(
 @media (hover: none) {
   .ov .ov-ib { width: 36px; height: 36px; }
   .ov .ov-in { border-bottom-color: var(--c-border); }
-  .ov-pays li, .ov-cost { grid-template-columns: minmax(0, 1fr) auto 36px; }
+  .ov-pays li { grid-template-columns: minmax(0, 1fr) auto 36px; }
+  .ov-cost { grid-template-columns: minmax(110px, 1.1fr) minmax(70px, 1fr) auto 86px 46px 36px; }
 }
 
 /* по ширине содержимого */
@@ -3681,7 +3685,7 @@ a.ov-v { color: var(--c-text); white-space: nowrap; } a.ov-v:hover { color: var(
 @container ov (max-width: 960px) {
   .ov-grid { grid-template-columns: minmax(0, 1fr); }
   .ov-side { order: -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ov-side > * + * { border-top: 0; border-left: 1px solid var(--c-border); }
+  .ov-side > * + *, .ov-side > .ov-sec + .ov-sec { border-top: 0; border-left: 1px solid var(--c-border); }
   .ov-rail .stg__step:not(.is-cur) > span { display: none; }
   .ov-rail .stg__step:not(.is-cur) { flex-grow: .35; }
   .ov-tools { order: 10; flex-basis: 100%; margin: -4px 0 0 -10px; }
@@ -3700,13 +3704,18 @@ a.ov-v { color: var(--c-text); white-space: nowrap; } a.ov-v:hover { color: var(
   .ov-tools a { padding: 4px 8px; }
   .ov-next { order: 11; flex: 1 1 100%; }
   .ov-side { grid-template-columns: minmax(0, 1fr); }
-  .ov-side > * + * { border-left: 0; border-top: 1px solid var(--c-border); }
+  .ov-side > * + *, .ov-side > .ov-sec + .ov-sec { border-left: 0; border-top: 1px solid var(--c-border); }
+  /* меню заголовков — от края раздела и не шире него (на телефоне не уходят за экран) */
+  .ov-sec__head { position: relative; }
+  .ov-sec__head > .ov-dd { position: static; }
+  .ov-sec__head .ov-menu { max-width: 100%; }
+  .ov-sec__head .ov-menu--text { width: 100%; }
   .ov-sec { padding: 10px 12px; }
   .ov-item { grid-template-columns: 52px minmax(0, 1fr); }
   .ov-item__pic { height: 52px; }
   .ov-item__price { grid-column: 2; justify-items: start; text-align: left; grid-template-columns: auto auto; justify-content: start; gap: 0 10px; }
   .ov-item__price .ov-acts { grid-column: 1 / -1; }
-  .ov-cost { grid-template-columns: minmax(0, 1fr) auto 24px; row-gap: 0; padding: 3px 0; }
+  .ov-cost { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 0; padding: 3px 0; }
   .ov-cost__note { grid-column: 1 / -1; grid-row: 2; }
   .ov-cost__calc { grid-column: 1; grid-row: 3; }
   .ov-cost > b { grid-column: 2; grid-row: 3; }

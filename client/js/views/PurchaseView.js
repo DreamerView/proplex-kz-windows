@@ -9,8 +9,8 @@ export default {
   name: 'PurchaseView',
   components: { OrderPicker },
   template: `
-    <!-- Какие заказы: карточки с галочкой -->
-    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build"
+    <!-- Какие заказы: по клиентам; после расчёта сворачивается в строку -->
+    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build" collapsible
                   title="Заказы для закупки" hint="материалы, стеклопакеты и ламинация по отмеченным заказам" action="Сформировать закупку"/>
 
     <!-- Пока ничего не посчитано: как пользоваться -->
@@ -20,7 +20,7 @@ export default {
         <path d="M14 30l34 14 34-14M48 44v32" fill="none" stroke="#b5733f" stroke-width="1.5" stroke-linejoin="round"/>
         <path d="M31 23l34 14v9" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".75"/>
         <rect x="56" y="50" width="18" height="10" rx="2" fill="#fff" opacity=".85"/></svg></div>
-      <ol class="how__steps"><li><b>Отметьте заказы</b><span>щелчком по карточке или кнопкой «В работе» — договоры, предоплаты и заказы в производстве</span></li><li><b>Сформировать закупку</b><span>программа сложит профиль, армирование, фурнитуру, стеклопакеты и крепёж по всем изделиям</span></li><li><b>Закажите у поставщиков</b><span>по каждому — заказ, заявка PDF или Excel; при приёмке всё встанет на склад</span></li></ol>
+      <ol class="how__steps"><li><b>Отметьте заказы</b><span>клиента целиком или по одному заказу</span></li><li><b>Сформировать закупку</b><span>профиль, армирование, фурнитура, стеклопакеты и крепёж по всем изделиям</span></li><li><b>Закажите у поставщиков</b><span>заказ, заявка PDF или Excel; при приёмке всё встанет на склад</span></li></ol>
     </section>
 
     <p v-if="error" class="alert alert--error">{{ error }}</p>
@@ -65,7 +65,7 @@ export default {
       <!-- Итог одной строкой -->
       <div class="pu-sum">
         <div class="pu-sum__title">
-          <b>Закупка по заказам {{ d.orders.join(', ') }}</b>
+          <b class="pu-sum__orders" :title="sumTitle">{{ sumTitle }}</b>
           <span class="muted small">{{ d.items }} поз. · {{ date(d.date) }}</span>
           <label class="check check--sm no-print" title="Вычесть остатки склада из «докупить» (иначе склад только показывается)">
             <input type="checkbox" :checked="useStock" @change="useStock = $event.target.checked; build()"> учесть остатки склада</label>
@@ -171,7 +171,7 @@ export default {
               <tbody>
                 <tr v-for="l in d.lamination.rows" :key="l.sku + l.color_out + l.color_in">
                   <td><b>{{ l.sku }}</b></td><td>{{ l.name }}</td><td class="r">{{ l.whip }}</td><td class="r"><b>{{ l.whips }}</b></td><td class="r">{{ num(l.whip_m, 1) }}</td>
-                  <td>{{ l.color_out || '—' }}</td><td>{{ l.color_in || '—' }}</td><td class="r">{{ money(l.sum) }}</td><td class="small muted">{{ l.orders.join(', ') }}</td>
+                  <td>{{ l.color_out || '—' }}</td><td>{{ l.color_in || '—' }}</td><td class="r">{{ money(l.sum) }}</td><td class="small muted" :title="ordersHint(l.orders)">{{ l.orders.join(', ') }}</td>
                 </tr>
               </tbody>
               <tfoot><tr><td colspan="3">Итого</td><td class="r"><b>{{ d.lamination.whips }}</b></td><td colspan="3"></td><td class="r"><b>{{ money(d.lamination.sum) }}</b></td><td></td></tr></tfoot>
@@ -205,6 +205,36 @@ export default {
       document.body.classList.add('printing-po');
       setTimeout(() => { window.print(); document.body.classList.remove('printing-po'); }, 80);
     }
+    // ----- Чьи заказы: клиент по номеру и id заказа (из списка заказов) -----
+    const cand = computed(() => {
+      const byId = new Map(), byNo = new Map();
+      candidates.value.forEach((o, i) => {
+        const c = { client: String(o.client_name ?? '').trim(), i };
+        byId.set(+o.id, c);
+        byNo.set(String(o.number), c);
+      });
+      return { byId, byNo };
+    });
+    /** Итог: «Закупка — ТОО Смарт: №0008, №0007 · ИП ТОР: №0006»; без данных о клиентах — номера, как раньше. */
+    const sumTitle = computed(() => {
+      if (!d.value) return '';
+      const list = (d.value.order_ids || []).map((id, k) => ({ no: String(d.value.orders[k] ?? id), c: cand.value.byId.get(+id) }));
+      if (!list.some((x) => x.c && x.c.client)) return 'Закупка по заказам ' + d.value.orders.join(', ');
+      // Клиенты — как в выборе: свежие заказы первыми, «без клиента» — в конце
+      list.sort((a, b) => (a.c ? a.c.i : 1e9) - (b.c ? b.c.i : 1e9));
+      // нет заказа в списке (старый или «потерян») — клиент неизвестен: просто номер, не «Без клиента»
+      const groups = new Map();
+      for (const x of list) {
+        const k = x.c ? x.c.client : null;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push('№' + x.no.replace(/^\d{4}-/, ''));
+      }
+      const last = (c) => (c === null ? 2 : c === '' ? 1 : 0);
+      return 'Закупка — ' + [...groups].sort(([a], [b]) => last(a) - last(b))
+        .map(([c, nos]) => (c === null ? '' : (c || 'Без клиента') + ': ') + nos.join(', ')).join(' · ');
+    });
+    /** Подсказка к колонке «Заказы» ламинации: номер — клиент. */
+    const ordersHint = (nums) => (nums || []).map((n) => { const c = cand.value.byNo.get(String(n))?.client; return n + (c ? ' — ' + c : ''); }).join('\n');
     const shown = computed(() => (only.value === null ? d.value.suppliers : d.value.suppliers.filter((s) => (s.id ?? 0) === only.value)));
     /** Что везёт поставщик: группы и стеклопакеты — коротко для списка слева. */
     const supplierInfo = (s) => [...s.categories.map((c) => c.name), s.glass.length ? `СП ${s.glass.reduce((a, g) => a + g.qty, 0)} шт` : ''].filter(Boolean).join(', ');
@@ -278,6 +308,6 @@ export default {
       }
       return [...out.values()];
     }
-    return { useStock, making, canBuy, PO_TONE, toBuyCount, makePo, printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => window.print() };
+    return { sumTitle, ordersHint, useStock, making, canBuy, PO_TONE, toBuyCount, makePo, printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => window.print() };
   },
 };

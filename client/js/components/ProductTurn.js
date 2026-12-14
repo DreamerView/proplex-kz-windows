@@ -92,7 +92,10 @@ export default {
     onMounted(() => {
       const measure = () => {
         const r = box.value?.getBoundingClientRect();
-        if (r) avail.value = { w: Math.max(200, r.width - 40), h: Math.max(220, Math.min(window.innerHeight * 0.62, 640)) };
+        if (!r) return;
+        // Высота сцены — по своему окну (в конструкторе оно ровно по чертежу): сцена ×0.8 + поля и подпись ≈ 104 px
+        const byBox = r.height > 0 ? (r.height - 104) / 0.8 : 640;
+        avail.value = { w: Math.max(200, r.width - 40), h: Math.max(160, Math.min(byBox, window.innerHeight * 0.62, 640)) };
       };
       measure();
       ro = new ResizeObserver(measure);

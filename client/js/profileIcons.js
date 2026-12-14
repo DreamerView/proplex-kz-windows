@@ -55,24 +55,29 @@ export const ADDON_ICONS = {
   other: wrap(frame(16, 8, 32, 16) + glass(29, 2, 6, 6) + '<rect x="12" y="26" width="40" height="4" rx="1" fill="url(#pfA)" stroke="#a87a52" stroke-width=".8"/>'),
 };
 
+/** Значки деления: рама с тёмным контуром, светло-голубое стекло, импосты — светлые с тёмным контуром (видно и в мелком размере). */
+const SPLIT_LINE = ' stroke="#5f6b77" stroke-width="1"';
+const splitBase = '<rect x="3" y="3" width="34" height="26" rx="2" fill="#f4f5f6"' + SPLIT_LINE + '/><rect x="7" y="7" width="26" height="18" fill="#d4e6f4" stroke="#7aa3c4" stroke-width=".8"/>';
+const splitBar = (x, y, w, h) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx=".5" fill="#f4f5f6"' + SPLIT_LINE + '/>';
 /** Деление импостом (для меню чертежа): рама с импостом по вертикали / горизонтали. */
 export function splitIcon(dir, n = 2) {
-  let s = '<rect x="3" y="3" width="34" height="26" rx="2" fill="url(#pfW)"' + LINE + '/><rect x="7" y="7" width="26" height="18" fill="url(#pfG)" stroke="#7fa8c4" stroke-width=".6"/>';
+  let s = splitBase;
   for (let i = 1; i < n; i++) {
     s += dir === 'v'
-      ? '<rect x="' + (7 + (26 / n) * i - 1.6).toFixed(1) + '" y="5" width="3.2" height="22" rx=".6" fill="url(#pfW)"' + LINE + '/>'
-      : '<rect x="5" y="' + (7 + (18 / n) * i - 1.6).toFixed(1) + '" width="30" height="3.2" rx=".6" fill="url(#pfW)"' + LINE + '/>';
+      ? splitBar((7 + (26 / n) * i - 1.8).toFixed(1), 5, 3.6, 22)
+      : splitBar(5, (7 + (18 / n) * i - 1.8).toFixed(1), 30, 3.6);
   }
   return '<svg viewBox="0 0 40 32" class="pfi" aria-hidden="true">' + s + '</svg>';
 }
 /** Готовые схемы: фрамуга сверху / снизу, Т, ⊥. */
 export function presetIcon(kind) {
-  const bar = (x, y, w, h) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx=".6" fill="url(#pfW)"' + LINE + '/>';
-  let s = '<rect x="3" y="3" width="34" height="26" rx="2" fill="url(#pfW)"' + LINE + '/><rect x="7" y="7" width="26" height="18" fill="url(#pfG)" stroke="#7fa8c4" stroke-width=".6"/>';
-  if (kind === 'top' || kind === 'T') s += bar(5, 11.5, 30, 3);
-  if (kind === 'bottom' || kind === 'iT') s += bar(5, 18, 30, 3);
-  if (kind === 'T') s += bar(18.5, 14, 3, 13);
-  if (kind === 'iT') s += bar(18.5, 5, 3, 13);
+  const bar = splitBar;
+  let s = splitBase;
+  // Вертикальный импост упирается в горизонтальный (Т-соединение), а не перекрывает его
+  if (kind === 'top' || kind === 'T') s += bar(5, 11.2, 30, 3.6);
+  if (kind === 'bottom' || kind === 'iT') s += bar(5, 17.7, 30, 3.6);
+  if (kind === 'T') s += bar(18.2, 14.8, 3.6, 12.2);
+  if (kind === 'iT') s += bar(18.2, 5, 3.6, 12.7);
   return '<svg viewBox="0 0 40 32" class="pfi" aria-hidden="true">' + s + '</svg>';
 }
 

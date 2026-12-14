@@ -3,9 +3,14 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { date, today, STATUS_TONE } from '../format.js';
 import OrderPicker from '../components/OrderPicker.js';
-import ShopNow from '../components/ShopNow.js';
+import ShopNow, { jobNo, plural } from '../components/ShopNow.js';
 
 const JOB_TONE = { new: 'blue', in_work: 'orange', done: 'green' };
+const MAX_CLIENTS = 3; // строк клиентов в строке задания; больше — «+N клиентов»
+/** Номер заказа без года: «2026-0012» → «0012» (полный — в подсказке). */
+const orderNo = (n) => { const m = /^\d{4}-(\d+)$/.exec(String(n ?? '')); return m ? m[1] : String(n ?? ''); };
+/** Строка для поиска: без «№», «ё» → «е», в нижнем регистре. */
+const norm = (s) => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/№/g, ' ');
 
 export default {
   name: 'JobsView',
@@ -14,14 +19,17 @@ export default {
     <!-- Цех сейчас: кто у станков и над каким заданием -->
     <shop-now/>
 
-    <!-- Шапка: фильтр по состоянию и новое задание -->
-    <div class="jobs-bar">
-      <div class="seg jobs-bar__seg">
-        <button type="button" :class="{ 'is-active': !jf }" @click="jf = ''">Все <i>{{ jobs.length }}</i></button>
-        <button v-for="(t, k) in JOB_NAMES" :key="k" type="button" :class="{ 'is-active': jf === k }" @click="jf = k">{{ t }} <i>{{ jobs.filter((j) => j.status === k).length }}</i></button>
+    <!-- Шапка: фильтр по состоянию, поиск и новое задание -->
+    <div class="jobs-bar jl-bar">
+      <div class="seg jobs-bar__seg" role="group" aria-label="Состояние заданий">
+        <button type="button" :class="{ 'is-active': !jf }" @click="jf = ''">Все <i>{{ matched.length }}</i></button>
+        <button v-for="(t, k) in JOB_NAMES" :key="k" type="button" :class="{ 'is-active': jf === k }" @click="jf = k">{{ t }} <i>{{ counts[k] }}</i></button>
       </div>
-      <span class="muted small jobs-bar__about">Задание объединяет заказы: маркировка изделий, документы для участков и доска этапов.</span>
-      <button class="btn" @click="creating = !creating">{{ creating ? 'Скрыть' : '+ Новое задание' }}</button>
+      <span class="jl-bar__about" title="Задание объединяет заказы: маркировка изделий, документы для участков и доска этапов.">маркировка · документы участкам · доска этапов</span>
+      <span class="jl-bar__tools">
+        <input v-model.trim="q" type="search" class="jl-bar__q" placeholder="Клиент, № заказа или задания" aria-label="Найти задание: клиент, номер заказа или задания">
+        <button class="btn" @click="creating = !creating">{{ creating ? 'Скрыть' : '+ Новое задание' }}</button>
+      </span>
     </div>
 
     <order-picker v-if="creating" v-model="form.order_ids" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" :work="['contract', 'prepaid']"
@@ -35,27 +43,40 @@ export default {
       <p v-if="error" class="alert alert--error">{{ error }}</p>
     </order-picker>
 
-    <section class="card">
-      <p v-if="!jobs.length" class="muted empty">Заданий пока нет — нажмите «+ Новое задание» и отметьте заказы.</p>
-      <p v-else-if="!shownJobs.length" class="muted empty">Нет заданий в этом состоянии.</p>
-      <div v-else class="job-grid">
-        <router-link v-for="j in shownJobs" :key="j.id" :to="'/jobs/' + j.id" class="job-card" :class="['job-card--' + j.status, { 'is-late': overdue(j) }]">
-          <div class="job-card__head">
-            <b class="job-card__no">{{ j.number }}</b>
-            <span class="pill" :class="'pill--' + jobTone[j.status]">{{ j.status_label }}</span>
-          </div>
-          <div class="job-card__title">{{ j.title || 'Без названия' }}</div>
-          <div class="job-card__orders"><span v-for="o in j.orders" :key="o" class="job-chip">№ {{ o }}</span></div>
-          <div class="job-card__ring">
-            <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" class="job-ring__bg"/>
-              <circle cx="18" cy="18" r="15.5" class="job-ring__fg" :stroke-dasharray="(j.progress * 0.974) + ' 100'"/></svg>
-            <b>{{ j.progress }}%</b>
-          </div>
-          <div class="job-card__meta">
-            <span><svg class="job-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M8 2.5v11M2.5 8h5.5"/></svg><b>{{ j.units }}</b> изд.</span>
-            <span><svg class="job-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 7h11M5.5 2v3M10.5 2v3"/></svg>создано {{ date(j.created_at) }}</span>
-            <span :class="{ 'text-danger': overdue(j) }"><svg class="job-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.5v3l2 1.5"/></svg>{{ j.due_date ? 'срок ' + date(j.due_date) + (overdue(j) ? ' · просрочено' : '') : 'срок не задан' }}</span>
-          </div>
+    <!-- Список заданий: строка — задание, главное — какие клиенты и заказы внутри -->
+    <section class="card jl">
+      <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
+      <p v-else-if="loading" class="muted empty">Загрузка…</p>
+      <p v-else-if="!jobs.length" class="muted empty">Заданий пока нет — нажмите «+ Новое задание» и отметьте заказы.</p>
+      <p v-else-if="!shownJobs.length" class="muted empty">{{ q ? 'Ничего не найдено по «' + q + '»' + (jf ? ' среди «' + JOB_NAMES[jf] + '»' : '') + '.' : 'Нет заданий в этом состоянии.' }}</p>
+      <div v-else class="jl-list">
+        <div class="jl-head" aria-hidden="true">
+          <span>Задание</span><span>Клиенты и заказы</span><span class="jl-r">Изделий</span><span>Готовность</span><span>Срок</span><span>Статус</span>
+        </div>
+        <router-link v-for="j in shownJobs" :key="j.id" :to="'/jobs/' + j.id" class="jl-row" :class="['jl-row--' + j.status, { 'is-late': j.late }]">
+          <span class="jl-job">
+            <b :title="'Задание ' + j.number">{{ j.short }}</b>
+            <small v-if="j.title" :title="j.title">{{ j.title }}</small>
+          </span>
+          <span class="jl-cl">
+            <span v-for="g in j.shown" :key="g.key" class="jl-cl__row">
+              <b v-if="g.client !== null" class="jl-cl__name" :class="{ 'is-none': g.client === '' }" :title="g.client || 'Заказ без клиента'">{{ g.client || 'без клиента' }}</b>
+              <span v-for="o in g.orders" :key="o.id" class="jl-ord" :title="'Заказ ' + o.number + (o.units !== null ? ' — ' + o.units + ' ' + plural(o.units, 'изделие', 'изделия', 'изделий') : '')">№{{ orderNo(o.number) }}<small v-if="o.units !== null"> · {{ o.units }} изд.</small></span>
+            </span>
+            <span v-if="j.more" class="jl-cl__more" :title="j.allClients">+{{ j.more }} {{ plural(j.more, 'клиент', 'клиента', 'клиентов') }}</span>
+            <span v-if="!j.shown.length" class="jl-none">нет заказов</span>
+          </span>
+          <span class="jl-units"><b>{{ j.units }}</b> изд.</span>
+          <span class="jl-prog" :title="'Готовность ' + j.pct + '% — доля отмеченных этапов по изделиям'">
+            <i class="jl-prog__bar"><i :style="{ width: j.pct + '%' }"></i></i><b>{{ j.pct }}%</b>
+          </span>
+          <span class="jl-due" :class="{ 'is-late': j.late, 'is-today': j.today, 'is-none': !j.due_date }" :title="j.due_date ? 'Срок готовности ' + date(j.due_date) : 'Срок готовности не задан'">
+            <template v-if="j.late"><b>просрочено {{ j.lateDays }} дн.</b><small>до {{ date(j.due_date) }}</small></template>
+            <template v-else-if="j.today"><b>срок сегодня</b></template>
+            <template v-else-if="j.due_date">до {{ date(j.due_date) }}</template>
+            <template v-else>не задан</template>
+          </span>
+          <span class="jl-st"><span class="pill pill--xs" :class="'pill--' + (jobTone[j.status] || 'gray')">{{ j.status_label }}</span></span>
         </router-link>
       </div>
     </section>
@@ -64,6 +85,8 @@ export default {
     const route = useRoute();
     const router = useRouter();
     const jobs = ref([]);
+    const loading = ref(true);
+    const loadError = ref('');
     const candidates = ref([]);
     const statuses = ref({});
     const creating = ref(route.query.new === '1');
@@ -75,10 +98,52 @@ export default {
     });
 
     const jf = ref('');
+    const q = ref('');
     const JOB_NAMES = { new: 'Новые', in_work: 'В работе', done: 'Готово' };
-    const shownJobs = computed(() => jobs.value.filter((j) => !jf.value || j.status === jf.value));
     const overdue = (j) => j.due_date && j.status !== 'done' && j.due_date < today();
     const pickStatus = (list) => (form.order_ids = candidates.value.filter((o) => list.includes(o.status)).map((o) => o.id));
+
+    /** Задания для списка: клиенты с их заказами, срок, строка для поиска. */
+    const rows = computed(() => {
+      const now = today();
+      return jobs.value.map((j) => {
+        // order_list — с сервера (заказ, клиент, изделий); без него — только номера заказов
+        const list = Array.isArray(j.order_list) ? j.order_list
+          : (j.orders || []).map((n) => ({ id: n, number: n, client: undefined, units: null }));
+        const by = new Map();
+        for (const o of list) {
+          const client = o.client === undefined ? null : String(o.client ?? '').trim();
+          const key = client === null ? '\u0000' : client;
+          if (!by.has(key)) by.set(key, { key, client, orders: [] });
+          by.get(key).orders.push({ id: o.id, number: o.number, units: o.units === null || o.units === undefined ? null : +o.units });
+        }
+        // Заказы без клиента — в конце
+        const groups = [...by.values()].sort((a, b) => (a.client === '') - (b.client === ''));
+        const cut = groups.length > MAX_CLIENTS;
+        const shown = cut ? groups.slice(0, MAX_CLIENTS - 1) : groups;
+        const due = j.due_date ? String(j.due_date).slice(0, 10) : '';
+        const late = !!overdue({ ...j, due_date: due });
+        return {
+          ...j, due_date: due, short: jobNo(j) || j.number, shown, late, pct: Math.min(100, Math.max(0, Math.round(+j.progress || 0))),
+          more: cut ? groups.length - shown.length : 0,
+          allClients: groups.map((g) => (g.client || 'без клиента') + ' — ' + g.orders.map((o) => '№' + orderNo(o.number)).join(', ')).join('\n'),
+          today: due !== '' && j.status !== 'done' && due === now,
+          lateDays: late ? Math.max(1, Math.round((Date.parse(now) - Date.parse(due)) / 864e5)) : 0,
+          hay: norm([j.number, jobNo(j), j.title, ...list.flatMap((o) => [o.number, orderNo(o.number), o.client])].filter((v) => v !== null && v !== undefined).join(' ')),
+        };
+      });
+    });
+    /** Поиск: все слова запроса должны найтись (клиент, № заказа или задания, название). */
+    const matched = computed(() => {
+      const words = norm(q.value).split(/\s+/).filter(Boolean);
+      return words.length ? rows.value.filter((j) => words.every((w) => j.hay.includes(w))) : rows.value;
+    });
+    const counts = computed(() => {
+      const c = { new: 0, in_work: 0, done: 0 };
+      for (const j of matched.value) if (j.status in c) c[j.status]++;
+      return c;
+    });
+    const shownJobs = computed(() => matched.value.filter((j) => !jf.value || j.status === jf.value));
 
     async function create() {
       busy.value = true;
@@ -94,7 +159,7 @@ export default {
     }
 
     onMounted(async () => {
-      try { jobs.value = (await api.jobs()).data; } catch (e) { error.value = e.message; }
+      try { jobs.value = (await api.jobs()).data; } catch (e) { loadError.value = e.message; } finally { loading.value = false; }
       // Заказы для нового задания — по правам снабжения или раскроя (у цеха их нет — список заданий всё равно виден)
       for (const list of [api.purchaseCandidates, api.cuttingCandidates]) {
         try {
@@ -106,6 +171,7 @@ export default {
       }
     });
 
-    return { jf, JOB_NAMES, shownJobs, jobs, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create, date, tone: STATUS_TONE, jobTone: JOB_TONE };
+    return { jf, q, JOB_NAMES, matched, counts, shownJobs, jobs, loading, loadError, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create,
+      date, orderNo, plural, tone: STATUS_TONE, jobTone: JOB_TONE };
   },
 };

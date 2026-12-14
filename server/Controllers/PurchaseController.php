@@ -29,15 +29,26 @@ final class PurchaseController
     private const CATEGORY_ORDER = ['Профиль', 'Доборные элементы', 'Армирование (металл)', 'Уплотнители', 'Фурнитура', 'Москитные сетки',
         'Комплектующие и крепёж', 'Стеклопакеты', 'Панели', 'Подоконники, отливы, сетки', 'Ламинация'];
 
-    /** Заказы, которые обычно отправляют в закупку. */
+    /**
+     * Заказы, которые обычно отправляют в закупку (и в раскрой, и в задание в цех).
+     * Клиент с телефоном — чтобы выбирать по клиенту; jobs — задания в цех «Ц-…»,
+     * po — заказы поставщикам «ЗП-…» (кроме отменённых), install_date — дата монтажа.
+     */
     public static function candidates(): array
     {
         $o = Database::table('orders');
-        $rows = Database::pdo()->query("SELECT o.id, o.number, o.status, o.created_at, c.name client_name,
+        $rows = Database::pdo()->query("SELECT o.id, o.number, o.status, o.created_at, o.install_date, o.client_id, c.name client_name, c.phone client_phone,
                 (SELECT COALESCE(SUM(quantity), 0) FROM " . Database::table('calculations') . " WHERE order_id = o.id) items_qty,
-                (SELECT GROUP_CONCAT(j.number ORDER BY j.id SEPARATOR ', ') FROM " . Database::table('job_orders') . " jo JOIN " . Database::table('jobs') . " j ON j.id = jo.job_id WHERE jo.order_id = o.id) jobs
+                (SELECT GROUP_CONCAT(j.number ORDER BY j.id SEPARATOR ', ') FROM " . Database::table('job_orders') . " jo JOIN " . Database::table('jobs') . " j ON j.id = jo.job_id WHERE jo.order_id = o.id) jobs,
+                (SELECT GROUP_CONCAT(p.number ORDER BY p.id SEPARATOR ', ') FROM " . Database::table('po_orders') . " x JOIN " . Database::table('purchase_orders') . " p ON p.id = x.po_id
+                    WHERE x.order_id = o.id AND p.status <> 'cancelled') po
             FROM $o o LEFT JOIN " . Database::table('clients') . " c ON c.id = o.client_id
             WHERE o.status <> 'lost' ORDER BY o.created_at DESC LIMIT 300")->fetchAll();
+        // Телефон клиента — только тем, кому открыты клиенты или заказы (цех видит раскрой, но не контакты)
+        if (!\App\Auth::can('clients', 'orders', 'orders.view', 'orders.all')) {
+            foreach ($rows as &$row) unset($row['client_phone']);
+            unset($row);
+        }
         return ['data' => $rows, 'statuses' => CrmController::STATUSES];
     }
 

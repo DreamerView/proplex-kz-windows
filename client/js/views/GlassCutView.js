@@ -9,6 +9,7 @@ import { markColors, groupShown } from '../markColors.js';
 import OrderPicker from '../components/OrderPicker.js';
 import EditableTable from '../components/EditableTable.js';
 import SettingsForm from '../components/SettingsForm.js';
+import { ordersByClient } from './CuttingView.js';
 
 // Цвет стекла — по позиции (заказ/изделие), как на карте раскроя профиля
 // Запоминается в браузере: стёкла вручную и выбор листов по видам стекла; свой формат и параметры — только пока открыта вкладка
@@ -31,7 +32,7 @@ export default {
   name: 'GlassCutView',
   components: { GlassSheet, OrderPicker, EditableTable, SettingsForm },
   template: `
-    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" @run="build"
+    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" @run="build" collapsible
                   title="Заказы для раскроя стекла" hint="стёкла стеклопакетов, которые собираете в цеху: формула 4-16-4i → стекло 4 и стекло 4i" action="Раскроить стекло">
       <div class="opt-grid">
         <label class="opt-f" title="Кромка листа обычно с дефектами — её обрезают с каждой стороны"><span>Обрезка кромки</span><span class="ig"><input type="number" min="0" step="1" v-model.number="opt.trim" :placeholder="String(defaults.trim ?? '')"><i>мм</i></span></label>
@@ -109,7 +110,7 @@ export default {
       <div class="no-print">
         <div class="cx-sum">
           <div class="cx-sum__title">
-            <b>Раскрой стекла{{ res.orders.length ? ': ' + res.orders.join(', ') : ' — вручную' }}</b>
+            <b :title="res.orders.length ? 'Заказы: ' + res.orders.join(', ') : ''">Раскрой стекла{{ res.orders.length ? ': ' + who(false) : ' — вручную' }}</b>
             <span class="muted small">{{ glassN(total.pieces) }}{{ unplacedN ? ' из ' + allN + ', не раскроено ' + unplacedN : '' }}{{ res.manualN ? ' (вручную ' + res.manualN + ')' : '' }} · кромка {{ res.opt.trim }} · зазор {{ res.opt.gap }} · деловой от {{ res.opt.remnant_min }} мм{{ res.opt.deduct ? ' · стекло меньше пакета на ' + res.opt.deduct + ' мм' : '' }}</span>
           </div>
           <div class="cx-kpi"><span>Листов</span><b>{{ total.sheets }}</b><small>{{ total.formats }}</small></div>
@@ -180,7 +181,7 @@ export default {
       <div class="cx-print gc-print">
         <div class="cx-print__head">
           <b>КАРТА РАСКРОЯ СТЕКЛА</b>
-          <span>{{ res.orders.length ? 'Заказы: ' + res.orders.join(', ') : 'Стёкла вручную' }} · {{ res.date }}</span>
+          <span>{{ res.orders.length ? 'Заказы: ' + who(true) : 'Стёкла вручную' }} · {{ res.date }}</span>
           <span>Кромка {{ res.opt.trim }} мм · зазор {{ res.opt.gap }} мм · деловой остаток от {{ res.opt.remnant_min }} мм</span>
           <span>Листов {{ total.sheets }} ({{ total.formats }}) · полезно {{ num(total.usedPct, 1) }}% · деловые {{ num(total.usefulPct, 1) }}% · отход {{ num(total.wastePct, 1) }}%</span>
         </div>
@@ -500,6 +501,8 @@ export default {
       ? g.res.oversize.map((piece) => ({ code: g.code, piece, why: 'не помещается ни на один выбранный лист' }))
       : g.pieces.map((piece) => ({ code: g.code, piece, why: 'не выбран ни один лист' })))));
     const unplacedN = computed(() => unplaced.value.length);
+    /** Чьи заказы в раскрое: клиенты с номерами (full — с годом, для печати). */
+    const who = (full) => ordersByClient(res.value?.orders, res.value?.order_ids, candidates.value, full);
     const allN = computed(() => groups.value.reduce((a, g) => a + g.pieces.length, 0));
     /** Метки стекла на группе одинаковых листов: «2026-0004/3 ×2, 2026-0005/1». */
     function marksOf(s, j) {
@@ -538,6 +541,6 @@ export default {
 
     return { groupShown, candidates, statuses, picked, opt, defaults, templates, custom, manual, own, ownOk, showTpl, res, groups, busy, progress, error,
       canSheets, canSettings, sheetCols, templatesChanged, allFormats, addCustom, dropCustom, saveTemplate, cfgOf, toggleFmt, setRotate,
-      manualCount, useManual, saving, tplKey, unplaced, unplacedN, allN, knownCodes, legend, color, build, total, marksOf, csv, ranges, num, sqm, glassN, p0, tone: STATUS_TONE, print: () => window.print() };
+      manualCount, useManual, saving, tplKey, unplaced, unplacedN, allN, who, knownCodes, legend, color, build, total, marksOf, csv, ranges, num, sqm, glassN, p0, tone: STATUS_TONE, print: () => window.print() };
   },
 };

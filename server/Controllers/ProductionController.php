@@ -35,6 +35,7 @@ final class ProductionController
         $pdo = Database::pdo();
         $jobs = $pdo->query('SELECT * FROM ' . self::t('jobs') . ' ORDER BY created_at DESC, id DESC LIMIT 300')->fetchAll();
         $stageCount = count(self::stages());
+        $orderLists = self::orderLists(array_column($jobs, 'id'));
         foreach ($jobs as &$j) {
             $units = self::units((int)$j['id']);
             $done = (int)$pdo->query('SELECT COUNT(*) FROM ' . self::t('job_progress') . ' WHERE job_id = ' . (int)$j['id'])->fetchColumn();
@@ -42,8 +43,28 @@ final class ProductionController
             $j['units'] = count($units);
             $j['progress'] = $units && $stageCount ? round(min(100, $done / (count($units) * $stageCount) * 100)) : 0;
             $j['status_label'] = self::STATUSES[$j['status']] ?? $j['status'];
+            // Заказы задания с клиентами (и заказы без изделий) — чтобы в списке было видно, чьи заказы в работе
+            $perOrder = array_count_values(array_column($units, 'order_id'));
+            $j['order_list'] = array_map(fn($o) => $o + ['units' => $perOrder[$o['id']] ?? 0], $orderLists[(int)$j['id']] ?? []);
+            $j['clients'] = array_values(array_unique(array_filter(array_column($j['order_list'], 'client'), fn($c) => trim((string)$c) !== '')));
         }
+        unset($j);
         return ['data' => $jobs, 'statuses' => self::STATUSES];
+    }
+
+    /** Заказы заданий одним запросом: id задания → [{id, number, client, status}] по порядку заказов. */
+    private static function orderLists(array $jobIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $jobIds))));
+        if (!$ids) return [];
+        $rows = Database::pdo()->query('SELECT jo.job_id, o.id, o.number, o.status, c.name client FROM ' . self::t('job_orders') . ' jo JOIN '
+            . self::t('orders') . ' o ON o.id = jo.order_id LEFT JOIN ' . self::t('clients') . ' c ON c.id = o.client_id
+            WHERE jo.job_id IN (' . implode(',', $ids) . ') ORDER BY jo.job_id, o.id')->fetchAll();
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int)$r['job_id']][] = ['id' => (int)$r['id'], 'number' => $r['number'], 'client' => $r['client'] !== null ? trim((string)$r['client']) : null, 'status' => $r['status']];
+        }
+        return $out;
     }
 
     public static function store(Request $r): array

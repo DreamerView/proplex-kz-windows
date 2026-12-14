@@ -10,6 +10,23 @@ import OrderPicker from '../components/OrderPicker.js';
 // Цвет позиции (заказ/позиция) — чтобы на карте было видно, какие отрезки к какому изделию относятся.
 
 /**
+ * Чьи заказы в раскрое: «ТОО Смарт №0008, №0007 · ИП ТОР №0006» (full — номера с годом, для печати).
+ * numbers и ids — из ответа раскроя (по порядку), клиент — из списка заказов для выбора; нет там — просто номер.
+ */
+export function ordersByClient(numbers, ids, list, full = false) {
+  const byId = new Map((list || []).map((o) => [+o.id, o]));
+  const byNo = new Map((list || []).map((o) => [String(o.number), o]));
+  const groups = new Map();
+  (numbers || []).forEach((n, k) => {
+    const o = byId.get(+(ids || [])[k]) || byNo.get(String(n));
+    const client = o ? String(o.client_name ?? '').trim() || 'без клиента' : '';
+    if (!groups.has(client)) groups.set(client, []);
+    groups.get(client).push(full ? '№ ' + n : '№' + String(n).replace(/^\d{4}-/, ''));
+  });
+  return [...groups].map(([client, nums]) => (client ? client + ' ' : '') + nums.join(', ')).join(' · ');
+}
+
+/**
  * Раскрой и оптимизация по заказам. Экран — компактно: параметры в одну строку, итог хлыстов по артикулам,
  * карты по артикулам, деловые остатки. Печать / PDF — отдельная форма для цеха (только при печати):
  * итог хлыстов, по каждому хлысту — отрезки с заказом, изделием, элементом и углом, остаток.
@@ -19,7 +36,7 @@ export default {
   components: { CutBar, OrderPicker },
   template: `
     <!-- Заказы и параметры раскроя -->
-    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build"
+    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build" collapsible
                   title="Заказы для раскроя" hint="профиль, армирование, штапик и доборы — карты резки хлыстов" action="Рассчитать раскрой">
       <div class="opt-grid">
         <label class="opt-f" title="Обрезка торца в начале хлыста"><span>Кант в начале</span><span class="ig"><input type="number" min="0" step="1" v-model.number="opt.trim" placeholder="из настроек"><i>мм</i></span></label>
@@ -45,7 +62,7 @@ export default {
         <circle cx="31" cy="22" r="16" fill="#f2f4f7" stroke="#8592a2" stroke-width="1.4"/>
         <path d="M31 6l3 5 5-3 0 6 6 0-3 5 5 3-5 3 3 5-6 0 0 6-5-3-3 5-3-5-5 3 0-6-6 0 3-5-5-3 5-3-3-5 6 0 0-6 5 3z" fill="none" stroke="#b5521d" stroke-width="1.3" stroke-linejoin="round"/>
         <circle cx="31" cy="22" r="4" fill="#b5521d"/></svg></div>
-      <ol class="how__steps"><li><b>Отметьте заказы</b><span>щелчком по карточке или кнопкой «В работе»</span></li><li><b>Проверьте параметры</b><span>пила, кант, деловой остаток — как на вашем станке; обычно трогать не нужно</span></li><li><b>Рассчитать раскрой</b><span>карты хлыстов по каждому профилю, печать для цеха, остатки — на склад</span></li></ol>
+      <ol class="how__steps"><li><b>Отметьте заказы</b><span>клиента целиком или по одному заказу</span></li><li><b>Проверьте параметры</b><span>пила, кант, деловой остаток — как на вашем станке; обычно трогать не нужно</span></li><li><b>Рассчитать раскрой</b><span>карты хлыстов по каждому профилю, печать для цеха, остатки — на склад</span></li></ol>
     </section>
 
     <p v-if="error" class="alert alert--error no-print">{{ error }}</p>
@@ -56,7 +73,7 @@ export default {
       <div class="no-print">
         <div class="cx-sum">
           <div class="cx-sum__title">
-            <b>Раскрой: {{ d.orders.join(', ') }}</b>
+            <b :title="'Заказы: ' + d.orders.join(', ')">Раскрой: {{ who(false) }}</b>
             <span class="muted small">{{ d.items }} поз. · {{ d.summary.pieces }} отрезков · кант {{ d.options.trim }}/{{ d.options.trim_end }} · пила {{ d.options.kerf }} · болгарка {{ d.options.kerf_reinf }} мм</span>
           </div>
           <div class="cx-kpi"><span>Хлыстов</span><b>{{ d.summary.bars }}</b><small>{{ num(d.summary.whip_m, 1) }} м</small></div>
@@ -147,7 +164,7 @@ export default {
       <div class="cx-print">
         <div class="cx-print__head">
           <b>КАРТА РАСКРОЯ</b>
-          <span>Заказы: {{ d.orders.join(', ') }}</span>
+          <span>Заказы: {{ who(true) }}</span>
           <span>Кант: начало {{ d.options.trim }} / конец {{ d.options.trim_end }} мм · пила {{ d.options.kerf }} мм · болгарка {{ d.options.kerf_reinf }} мм · деловой от {{ d.options.remnant_min }} мм</span>
         </div>
         <table class="cxp-table cxp-total">
@@ -265,6 +282,7 @@ export default {
     const color = (mark) => colorOf.value(mark);
     const angle = (a) => (a === 'V' ? 'V' : `${a}°`);
     const pickStatus = (list) => (picked.value = candidates.value.filter((o) => list.includes(o.status)).map((o) => o.id));
+    const who = (full) => ordersByClient(d.value?.orders, d.value?.order_ids, candidates.value, full);
     const query = () => {
       const q = { orders: picked.value.join(',') };
       for (const [k, v] of Object.entries(opt)) if (v !== null && v !== '') q[k] = typeof v === 'boolean' ? (v ? 1 : 0) : v;
@@ -300,6 +318,6 @@ export default {
     });
 
     return { canStore, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, open, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
-      num, tone: STATUS_TONE, print: () => window.print() };
+      who, num, tone: STATUS_TONE, print: () => window.print() };
   },
 };

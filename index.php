@@ -52,6 +52,8 @@ $shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_
   <script>try { if (localStorage.getItem('shop.theme') === 'dark') document.documentElement.classList.add('sx-dark'); } catch (e) {}</script>
 <?php else: ?>
   <link rel="stylesheet" href="<?= $v ?>/client/css/staff.css">
+  <!-- Тема «Apple»: все правила внутри html[data-theme="apple"], на «Классику» и «Океан» не влияют -->
+  <link rel="stylesheet" href="<?= $v ?>/client/css/theme-apple.css">
   <script>try { var t = localStorage.getItem('ui.theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
 <?php endif; ?>
   <script type="importmap">

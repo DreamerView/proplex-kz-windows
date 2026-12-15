@@ -45,10 +45,11 @@ final class AdminController
         'hw_params' => ['hardware_id' => 'i', 'code' => 's', 'name' => 's', 'vals' => 't', 'def' => 'so', 'from_opt' => 'so', 'per_sash' => 'b', 'note' => 'so', 'sort' => 'i'],
         'hw_option_items' => ['option_id' => 'i', 'article_id' => 'i', 'qty' => 'f', 'per' => 's', 'note' => 'so', 'sort' => 'i'],
         'glass_options' => ['code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'price_m2' => 'f', 'price_pcs' => 'f', 'min_area' => 'f', 'panel' => 'b', 'sort' => 'i', 'active' => 'b'],
-        'mosq_systems' => ['name' => 's', 'placement' => 's', 'frame_w' => 'i', 'cut_angle' => 'i', 'corner_deduct' => 'i', 'profile_id' => 'in', 'corner_id' => 'in', 'cord_id' => 'in', 'mount_id' => 'in', 'mount_qty' => 'i',
+        'mosq_systems' => ['name' => 's', 'placement' => 's', 'frame_w' => 'i', 'cut_angle' => 'i', 'corner_deduct' => 'i', 'cross_from' => 'in', 'cross_deduct' => 'in', 'cross_conn_id' => 'in', 'profile_id' => 'in', 'corner_id' => 'in', 'cord_id' => 'in', 'mount_id' => 'in', 'mount_qty' => 'i',
             'handle_id' => 'in', 'handle_qty' => 'i', 'size_add' => 'i', 'cloth_add' => 'in', 'labor' => 'f', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
         'glazing_rules' => ['system_id' => 'in', 'name' => 's', 'profile' => 's', 'glass_from' => 'fn', 'glass_to' => 'fn', 'article_id' => 'i', 'basis' => 's',
             'qty' => 'f', 'size_mm' => 'f', 'note' => 'so', 'active' => 'b', 'sort' => 'i'],
+        'mosq_kit' => ['system_id' => 'i', 'article_id' => 'i', 'per' => 's', 'qty' => 'f', 'note' => 'so', 'sort' => 'i'],
         'mosq_meshes' => ['name' => 's', 'price_m2' => 'f', 'waste_pct' => 'f', 'roll_w' => 'in', 'roll_len' => 'in', 'note' => 'so', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
         'hw_items' => ['hardware_id' => 'i', 'article_id' => 'in', 'opening' => 's', 'sku' => 'so', 'name' => 's', 'unit' => 's', 'qty' => 'f', 'price' => 'f',
             'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in', 'screws' => 'i', 'screw_id' => 'in', 'locks' => 'i', 'lock_side' => 's', 'mount_on' => 's', 'color_by' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b',
@@ -129,7 +130,7 @@ final class AdminController
             $table === 'settings' && $settingGrp === 'modules' => ['system'],
             $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders'], true) ? ['company'] : ['rules'],
             in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors',
-                'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'reinf_catalog'], true) => ['catalog'],
+                'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'mosq_kit', 'reinf_catalog'], true) => ['catalog'],
             $table === 'product_templates' => ['rules', 'calc'],
             $table === 'doc_templates' => ['company'],
             $table === 'suppliers' => ['catalog', 'purchase'],
@@ -159,7 +160,7 @@ final class AdminController
     {
         $t = ['articles' => 'Материал', 'hw_articles' => 'Фурнитура', 'hw_items' => 'Состав фурнитуры', 'colors' => 'Цвет', 'glass' => 'Заполнение', 'systems' => 'Система',
             'settings' => 'Настройка', 'hardware' => 'Набор фурнитуры', 'hw_options' => 'Опция фурнитуры', 'kit_rules' => 'Правило комплектации', 'reinf_catalog' => 'Армирование',
-            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'glass_sheets' => 'Формат листа стекла', 'shop_stations' => 'Участок цеха'][$table] ?? $table;
+            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'mosq_kit' => 'Комплект сетки', 'glass_sheets' => 'Формат листа стекла', 'shop_stations' => 'Участок цеха'][$table] ?? $table;
         $name = trim(implode(' ', array_filter([$row['sku'] ?? $row['code'] ?? null, $row['name'] ?? $row['label'] ?? $row['formula'] ?? null], fn($v) => $v !== null && $v !== ''))) ?: ('#' . ($row['id'] ?? ''));
         return "$t: " . mb_substr($name, 0, 120);
     }
@@ -398,6 +399,11 @@ final class AdminController
             foreach (['w' => 'Ширина', 'h' => 'Высота'] as $c => $t) {
                 if (isset($out[$c]) && !isset($errors[$c]) && ($out[$c] < 100 || $out[$c] > 9000)) $errors[$c] = "$t листа — от 100 до 9000 мм";
             }
+        }
+        // Комплект сетки: на что считать — из списка, количество не отрицательное
+        if ($table === 'mosq_kit') {
+            if (isset($out['per']) && !in_array($out['per'], ['net', 'corner', 'perim', 'cross'], true)) $errors['per'] = 'Считать: на сетку, на угол, на метр периметра или на поперечину';
+            if (isset($out['qty']) && !isset($errors['qty']) && $out['qty'] < 0) $errors['qty'] = 'Не меньше 0';
         }
         // Москитные: припуск полотна и размеры рулона — не отрицательные
         if ($table === 'mosq_systems' || $table === 'mosq_meshes') {

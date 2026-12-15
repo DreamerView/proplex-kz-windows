@@ -119,7 +119,7 @@ export const ProductDetail = {
       <template v-else-if="view === 'mosquito'">
         <div v-if="mine.length" class="sx-tablewrap"><table class="sx-table sx-mqt"><thead><tr><th>Ств.</th><th>Где</th><th class="r">Рамка</th><th>Нарезка профиля</th><th>Полотно</th><th>Цвет</th></tr></thead>
           <tbody><tr v-for="(m, i) in mine" :key="i"><td>С{{ m.n }}</td><td>{{ m.place === 'in' ? 'внутри' : 'снаружи' }}</td><td class="r"><b>{{ m.w }} × {{ m.h }}</b></td>
-            <td><template v-if="mqCut(m)"><b>2 × {{ mqCut(m).w }} · 2 × {{ mqCut(m).h }}</b> <small>{{ mqCut(m).a }}°{{ m.sku ? ' · ' + m.sku : '' }}</small></template><span v-else class="sx-muted">нет профиля рамки</span></td>
+            <td><template v-if="mqCut(m)"><b>2 × {{ mqCut(m).w }} · 2 × {{ mqCut(m).h }}<template v-if="m.cross"> + {{ m.cross_len }}</template></b> <small>{{ mqCut(m).a }}°{{ m.cross ? ' · поперечина' : '' }}{{ m.sku ? ' · ' + m.sku : '' }}</small></template><span v-else class="sx-muted">нет профиля рамки</span></td>
             <td>{{ m.mesh || '—' }}<template v-if="m.cloth_w"><br><b>{{ m.cloth_w }} × {{ m.cloth_h }}</b> <small>кусок</small></template></td><td>{{ m.color || '—' }}</td></tr></tbody></table></div>
         <p v-else class="sx-muted">Сеток в изделии нет.</p>
       </template>
@@ -240,7 +240,7 @@ export const MosqList = {
       <h3>Сетки задания</h3>
       <div class="sx-tablewrap" v-if="d.meshes.length"><table class="sx-table sx-mqt"><thead><tr><th>Изделие</th><th>Ств.</th><th class="r">Рамка</th><th>Нарезка профиля</th><th>Полотно</th><th>Цвет</th><th class="r">Шт</th></tr></thead>
         <tbody><tr v-for="(m, i) in d.meshes" :key="i"><td><span class="sx-mark" :style="{ background: color(m.mark) }">{{ m.mark }}</span></td><td>С{{ m.n }}</td><td class="r"><b>{{ m.w }} × {{ m.h }}</b></td>
-          <td><template v-if="mqCut(m)"><b>2 × {{ mqCut(m).w }} · 2 × {{ mqCut(m).h }}</b> <small>{{ mqCut(m).a }}°{{ m.sku ? ' · ' + m.sku : '' }}</small></template><span v-else class="sx-muted">нет профиля рамки</span></td>
+          <td><template v-if="mqCut(m)"><b>2 × {{ mqCut(m).w }} · 2 × {{ mqCut(m).h }}<template v-if="m.cross"> + {{ m.cross_len }}</template></b> <small>{{ mqCut(m).a }}°{{ m.cross ? ' · поперечина' : '' }}{{ m.sku ? ' · ' + m.sku : '' }}</small></template><span v-else class="sx-muted">нет профиля рамки</span></td>
           <td>{{ m.mesh || '—' }}<template v-if="m.cloth_w"><br><b>{{ m.cloth_w }} × {{ m.cloth_h }}</b> <small>кусок</small></template></td>
           <td>{{ m.color || '—' }}</td><td class="r">{{ m.qty }}</td></tr></tbody></table></div>
       <p v-else class="sx-muted">В задании нет сеток.</p>

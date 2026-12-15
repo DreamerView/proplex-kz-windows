@@ -55,11 +55,11 @@ export default {
                 <div class="group-row__in" :class="{ 'is-click': collapsible }" @click="collapsible && toggleGrp(grp.name)">
                   <span v-if="collapsible" class="group-row__arr">{{ isShut(grp.name) ? '▸' : '▾' }}</span>
                   <b>{{ groupLabels[grp.name] || grp.name }}</b>
-                  <span class="muted small">{{ grp.rows.length }} шт · включено {{ grp.rows.filter((r) => r.active != 0).length }}</span>
+                  <span class="muted small">{{ grp.rows.length }} шт<template v-if="hasActive"> · включено {{ grp.rows.filter((r) => r.active != 0).length }}</template></span>
                   <span v-if="collapsible && grp.subs" class="group-row__subs">{{ grp.subs }}</span>
                   <span class="group-row__tools" v-if="!readonly && !editOnly" @click.stop>
-                    <button class="btn btn--ghost btn--xs" @click="setAll(grp.rows, 1)">включить все</button>
-                    <button class="btn btn--ghost btn--xs" @click="setAll(grp.rows, 0)">выключить все</button>
+                    <template v-if="hasActive"><button class="btn btn--ghost btn--xs" @click="setAll(grp.rows, 1)">включить все</button>
+                    <button class="btn btn--ghost btn--xs" @click="setAll(grp.rows, 0)">выключить все</button></template>
                     <button class="btn btn--ghost btn--xs" @click="add({ [groupBy]: grp.name })">+ добавить</button>
                   </span>
                 </div>
@@ -182,6 +182,8 @@ export default {
     // Компактный вид: второстепенные колонки (more: true) — по галочке «все колонки»; группы сворачиваются
     const showMore = ref(false);
     const hasMore = computed(() => props.cols.some((c) => c.more));
+    // Таблица со столбцом «Вкл» — у групп кнопки «включить / выключить все» и счётчик включённых
+    const hasActive = computed(() => props.cols.some((c) => c.f === 'active'));
     const shownCols = computed(() => props.cols.filter((c) => !c.more || showMore.value));
     /** Естественная ширина колонки: из w, для переключателей и чисел — узкая. */
     const colW = (c) => Math.min(150, Math.max(c.type === 'num' ? 64 : c.type === 'int' ? 46 : 36, c.w || (c.type === 'bool' ? 40 : c.type === 'color' ? 40 : c.type === 'int' ? 56 : c.type === 'num' ? 70 : 90)));
@@ -232,6 +234,6 @@ export default {
     const oneLine = (v) => String(v).replace(/\s*\n\s*/g, ' ');
     const isLong = (c) => c.type === 'text' && (c.long || ['name'].includes(c.f)) && c.long !== false;
     const isLeft = (c) => !!c.left || c.f === 'system_id' || c.label === 'Система';
-    return { undoBar, undo, oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, shownCols, colPct, isShut, toggleGrp, expandAll };
+    return { undoBar, undo, oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, hasActive, shownCols, colPct, isShut, toggleGrp, expandAll };
   },
 };

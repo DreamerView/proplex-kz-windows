@@ -194,6 +194,12 @@ final class Catalog
         return $list[0] ?? null;
     }
 
+    /** Дополнительный комплект москитной системы: товар, сколько и на что (на сетку, угол, метр периметра, поперечину). */
+    public function mosqKit(int $systemId): array
+    {
+        return array_values(array_filter($this->rows('mosq_kit', '1 = 1', 'sort, id'), fn($r) => (int)$r['system_id'] === $systemId));
+    }
+
     /** Москитные системы списком ($all — и отключённые: для старых расчётов). */
     public function mosqSystems(bool $all = false): array
     {

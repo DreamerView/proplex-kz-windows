@@ -39,7 +39,7 @@ const DOCS = {
   hw: { t: 'Фурнитура' },
   glass: { t: 'Остекление' },
   mesh: { t: 'Москитные сетки', s: 'Сетки' },
-  mqcut: { t: 'Раскрой москитного профиля', s: 'Раскрой москиток' },
+  mqcut: { t: 'Москитные сетки: раскрой и комплектация', s: 'Раскрой москиток' },
   kit: { t: 'Комплектация' },
   // Этикетки печатаются своим окном на принтер этикеток — не в пакете A4
   labels: { t: 'Этикетки', own: true },
@@ -232,8 +232,25 @@ const JobDoc = {
 
       <!-- Раскрой москитного профиля: отдельный лист — отрезки по длинам и карты хлыстов по артикулу и цвету -->
       <template v-if="k === 'mqcut'">
-        <p v-if="!mosqArts.length" class="muted">Нет профиля рамок сеток для раскроя: в задании нет сеток или у системы сеток не задан профиль (роль «Москитный профиль» в каталоге).</p>
+        <p v-if="!(sheets.meshes || []).length" class="muted">В задании нет москитных сеток.</p>
         <template v-else>
+          <ul v-if="mqWarn.length" class="warnings"><li v-for="w in mqWarn" :key="w">⚠ {{ w }}</li></ul>
+          <!-- Рамки: что отрезать на каждую сетку (прямой рез под уголки, поперечина у высоких) -->
+          <table class="table table--dense sheet-table">
+            <thead><tr><th>Изделие</th><th>Ств.</th><th class="r">Рамка, мм</th><th>Нарезка профиля</th><th>Система</th><th class="r">Шт</th></tr></thead>
+            <tbody><tr v-for="(m, i) in sheets.meshes" :key="i">
+              <td><span class="mark" :style="{ background: color(m.mark) }">{{ m.mark }}</span> <span class="small">{{ m.product }}</span></td>
+              <td>С{{ m.n }}</td>
+              <td class="r"><b>{{ m.w }} × {{ m.h }}</b></td>
+              <td>{{ meshCutText(m) }}</td>
+              <td class="small">{{ m.system }}{{ m.color ? ' · ' + m.color : '' }}</td>
+              <td class="r"><b>{{ m.qty }}</b></td>
+            </tr></tbody>
+          </table>
+        </template>
+        <p v-if="(sheets.meshes || []).length && !mosqArts.length" class="muted small">Раскроя профиля нет: у системы сеток не выбран профиль рамки (роль «Москитный профиль» в каталоге).</p>
+        <template v-if="mosqArts.length">
+          <h4>Отрезки профиля</h4>
           <table class="table table--dense sheet-table jv-mqp">
             <thead><tr><th>Профиль</th><th>Цвет</th><th class="r">Длина, мм</th><th class="r">Угол</th><th class="r">Шт</th></tr></thead>
             <tbody><template v-for="a in mosqArts" :key="a.gkey || a.sku"><tr v-for="(pc, i) in mqPieces(a)" :key="i">
@@ -257,6 +274,19 @@ const JobDoc = {
               </div>
             </div>
           </template>
+        </template>
+        <!-- Комплектация сеток: на одну сетку (если у всех одинаково) и всего по заданию -->
+        <template v-if="mqKit.length">
+          <h4>Комплектация сеток</h4>
+          <table class="table table--dense sheet-table">
+            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">На сетку</th><th class="r">Всего</th><th>Ед.</th><th class="no-print">Взято</th></tr></thead>
+            <tbody><tr v-for="(x, i) in mqKit" :key="i">
+              <td class="small">{{ x.sku }}</td><td>{{ x.name }}</td>
+              <td class="r">{{ x.per != null ? num(x.per, x.unit === 'м' ? 2 : 0) : 'разное' }}</td>
+              <td class="r"><b>{{ num(x.qty, x.unit === 'м' ? 2 : 0) }}</b></td><td class="small">{{ x.unit }}</td>
+              <td class="no-print"><input type="checkbox"></td>
+            </tr></tbody>
+          </table>
         </template>
       </template>
 
@@ -690,7 +720,7 @@ export default {
       if (k === 'hw') return !s.products.some((p) => p.sashes.length);
       if (k === 'glass') return !s.glass.length;
       if (k === 'mesh') return !(s.meshes || []).length;
-      if (k === 'mqcut') return !canCut.value || !mosqArts.value.length;
+      if (k === 'mqcut') return !(s.meshes || []).length;
       if (k === 'kit') return !s.kit.length;
       return !s.products.length;
     }
@@ -835,7 +865,33 @@ export default {
       return [...m].map(([name, items]) => ({ name, items }));
     });
     // Москитные сетки: нарезка профиля рамки, раскрой профиля рамок (по артикулу и цвету) и полотна
-    const meshCutText = (m) => { const c = meshCut(m); return c ? '2 × ' + c.w + ' · 2 × ' + c.h + ' (' + c.a + '°)' + (m.sku ? ' ' + m.sku : '') : 'нет профиля рамки'; };
+    const meshCutText = (m) => {
+      const c = meshCut(m);
+      if (!c) return 'нет профиля рамки';
+      return '2 × ' + c.w + ' · 2 × ' + c.h + (m.cross ? ' · поперечина ' + m.cross_len : '') + ' (' + (+c.a === 90 ? 'прямой рез' : c.a + '°') + ')' + (m.sku ? ' ' + m.sku : '');
+    };
+    /** Комплектация сеток: из расчёта каждой сетки (kit), у старых расчётов — из комплектации задания (группа «Москитные сетки»). */
+    const mqKit = computed(() => {
+      const ms = sheets.value?.meshes || [];
+      if (!ms.length) return [];
+      if (ms.every((m) => Array.isArray(m.kit))) {
+        const out = new Map();
+        for (const m of ms) for (const x of m.kit) {
+          const k = x.sku + '|' + x.name;
+          const r = out.get(k) || { sku: x.sku, name: x.name, unit: x.unit, qty: 0, pers: new Set(), nets: 0 };
+          r.qty += x.qty * (m.qty || 1);
+          r.pers.add(+x.qty);
+          r.nets += m.qty || 1;
+          out.set(k, r);
+        }
+        const nets = ms.reduce((t, m) => t + (m.qty || 1), 0);
+        return [...out.values()].map((r) => ({ ...r, per: r.pers.size === 1 && r.nets === nets ? [...r.pers][0] : null }));
+      }
+      return (sheets.value?.kit || []).filter((y) => y.group === 'Москитные сетки').map((y) => ({ sku: y.sku, name: y.name, unit: y.unit, qty: +y.qty, per: null }));
+    });
+    /** Система режется на ус без уголков — у рамочных сеток обычно прямой рез под уголки: подсказка, где поправить. */
+    const mqWarn = computed(() => [...new Set((sheets.value?.meshes || []).filter((m) => +m.angle === 45 && m.sku).map((m) => m.system))]
+      .map((n) => `«${n}»: профиль режется на ус 45°. Если рамка собирается на уголках — поставьте рез 90° и вычет на уголок в «Справочники → Москитные системы».`));
     const mosqArts = computed(() => (sheets.value?.cutting?.articles || []).filter((a) => a.role === 'mosq_profile'));
     /** Отрезки профиля рамок по длине и углу (с повторами хлыстов) — список для нарезки, длинные сверху. */
     const mqPieces = (a) => {
@@ -866,7 +922,7 @@ export default {
     provide('jobLabels', { job, sheets, labelsPrint });
     // Документам (JobDoc) — данные задания и помощники
     provide(JV, { job, sheets, DOCS, DESC, color, zoom, zoomTo, folds, toggleFold, DRILL_DOC, drillDocPage, DRILL_LEGEND, HW_NOTE, groupBars, shapeName,
-      meshTotal, meshCount, kitGroups, num, date, meshCutText, mosqArts, mqPieces, cloth, clothOversize, clothUse, clothGroups, pieceLabel, pieceMarks, clothMark, cutInPack });
+      meshTotal, meshCount, kitGroups, num, date, meshCutText, mosqArts, mqPieces, mqKit, mqWarn, cloth, clothOversize, clothUse, clothGroups, pieceLabel, pieceMarks, clothMark, cutInPack });
     return { BOARD_HINT, MARKABLE, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,

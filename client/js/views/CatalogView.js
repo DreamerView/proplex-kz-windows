@@ -318,11 +318,17 @@ export default {
           крепления и ручки, сборка. Размер сетки = световой проём + «запас» с каждой стороны. Полотно — за м² с отходом. Систему и полотно выбирают в конструкторе (для изделия или створки).
           Цвета сеток и доплата за цвет — в <router-link to="/catalog/acc_colors">«Цветах комплектующих»</router-link>.</p>
           <p><b>Раскрой.</b> Профиль рамки режется в раскрое отдельной группой «Москитная система», каждый цвет — из своих хлыстов: отрезок = сторона рамки − 2 × «вычет на уголок»,
-          рез 45° или 90° — как у системы. Хлыст — у артикула, иначе длина хлыста москитного профиля из <router-link to="/rules/calc">«Параметров расчёта»</router-link> (6000 мм).
+          рез как у системы: рамочные сетки обычно режут прямо (90°) и собирают на уголках — тогда задайте «вычет на уголок»; на ус (45°) — без уголков.
+          Высокой рамке ставится поперечина (с высоты «поперечина с высоты»): отрезок = ширина − 2 × «вычет на соединитель», 2 соединителя. Хлыст — у артикула, иначе длина хлыста москитного профиля из <router-link to="/rules/calc">«Параметров расчёта»</router-link> (6000 мм).
           Полотно режется из рулона поперёк, рядами: кусок = рамка + «припуск полотна» с каждой стороны (пусто — из «Параметров расчёта», 30 мм);
           ширина и длина рулона — у полотна (пусто — из «Параметров расчёта»: 1400 мм и 30 м). Цена полотна от раскроя не меняется — по-прежнему за м² с отходом.</p></details>
         <h3 class="cat-h3">Системы</h3>
-        <editable-table table="mosq_systems" :cols="mosqSysCols" :defaults="{ mount_qty: 4, handle_qty: 2, size_add: 20, sort: 100 }"/>
+        <editable-table table="mosq_systems" :cols="mosqSysCols" :defaults="{ cut_angle: 90, mount_qty: 4, handle_qty: 2, size_add: 20, sort: 100 }" @changed="loadMosqSys"/>
+        <h3 class="cat-h3">Комплект системы <small>что ещё ставится на каждую сетку — сверх уголков, шнура, креплений и ручек</small></h3>
+        <p class="muted small">Фиксаторы, плунжеры, щётка, ручки-язычки, пружины и т. п.: товар из «Комплектующих» и сколько — на сетку, на угол (×4), на метр периметра рамки или на поперечину.
+          Всё попадает в цену сетки, в заказ поставщику и в документ цеха «Москитные сетки: раскрой и комплектация».</p>
+        <editable-table table="mosq_kit" :cols="mosqKitCols" group-by="system_id" :group-labels="mosqSysLabels"
+                        :defaults="{ system_id: mosqSys[0]?.id, qty: 1, per: 'net', sort: 100 }"/>
         <h3 class="cat-h3">Полотна</h3>
         <editable-table table="mosq_meshes" :cols="mosqMeshCols" :defaults="{ waste_pct: 10, sort: 100 }"/>
         <h3 class="cat-h3">Комплектующие <small>профиль, уголки, шнур, крепления, ручки</small></h3>
@@ -402,7 +408,7 @@ export default {
     const roleFilter = ref('');
     const supFilter = ref('');
     const q = ref('');
-    onMounted(() => loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_options'));
+    onMounted(() => { loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_options'); loadMosqSys(); });
     const hwOptItems = ref([]);
     const loadHwOptItems = () => api.adminList('hw_option_items').then((r) => (hwOptItems.value = r.data)).catch(() => {});
     // Номенклатура фурнитуры (~0,4 МБ) и состав опций нужны только на вкладке «Фурнитура» — грузим при первом заходе на неё
@@ -1114,6 +1120,11 @@ export default {
       { f: 'frame_w', label: 'Профиль, мм', type: 'int', w: 70, hint: 'Ширина профиля рамки — для рисунка и 3D' },
       { f: 'cut_angle', label: 'Рез', type: 'select', w: 90, options: [{ v: 45, t: '45° (на ус)' }, { v: 90, t: '90° (под уголки)' }], hint: 'Как режется профиль рамки: на ус 45° или под уголки 90°' },
       { f: 'corner_deduct', label: 'Вычет на уголок, мм', type: 'int', w: 80, hint: 'Сколько мм занимает уголок с каждого конца отрезка: отрезок = сторона рамки − 2 × вычет' },
+      { more: true, f: 'cross_from', label: 'Поперечина с высоты, мм', type: 'int', w: 90, placeholder: 'нет',
+        hint: 'Рамка выше этой высоты получает поперечину (импост сетки) из того же профиля, рез 90°. Пусто — без поперечины' },
+      { more: true, f: 'cross_deduct', label: 'Вычет на соединитель, мм', type: 'int', w: 90,
+        hint: 'Отрезок поперечины = ширина рамки − 2 × вычет (сколько занимают соединители / боковые профили с каждого конца)' },
+      { more: true, f: 'cross_conn_id', label: 'Соединитель поперечины (2 шт)', type: 'select', options: mosqArt('mosq_kit'), empty: '—', w: 200 },
       { f: 'profile_id', label: 'Профиль рамки', type: 'select', options: mosqArt('mosq_profile'), empty: '—', w: 220 },
       { f: 'corner_id', label: 'Уголок (4 шт)', type: 'select', options: mosqArt('mosq_kit'), empty: '—', w: 200 },
       { f: 'cord_id', label: 'Шнур (по периметру)', type: 'select', options: mosqArt('mosq_kit'), empty: '—', w: 200 },
@@ -1126,6 +1137,18 @@ export default {
         hint: 'Полотно больше рамки на столько мм с каждой стороны (заправка шнуром, обрезка). Пусто — из «Параметров расчёта» (30 мм)' },
       { f: 'labor', label: 'Сборка, ₸', type: 'num', w: 80 },
       { f: 'is_default', label: 'По умолч.', type: 'bool' }, { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
+    // Комплект системы сетки: товар и на что считать
+    const mosqSys = ref([]);
+    const loadMosqSys = () => api.adminList('mosq_systems').then((r) => (mosqSys.value = r.data || [])).catch(() => {});
+    const mosqSysLabels = computed(() => Object.fromEntries(mosqSys.value.map((x) => [x.id, x.name])));
+    const MOSQ_PER = [{ v: 'net', t: 'на сетку' }, { v: 'corner', t: 'на угол (×4)' }, { v: 'perim', t: 'на метр периметра' }, { v: 'cross', t: 'на поперечину' }];
+    const mosqKitCols = [
+      { f: 'system_id', label: 'Система', type: 'select', w: 220, options: () => mosqSys.value.map((x) => ({ v: x.id, t: x.name })) },
+      { f: 'article_id', label: 'Товар', type: 'select', w: 300, options: () => lookups.articles.filter((a) => ['mosq_kit', 'mosq_profile'].includes(a.role)).map((a) => ({ v: a.id, t: `${a.sku} — ${a.name}` })) },
+      { f: 'qty', label: 'Кол-во', type: 'num', w: 70 },
+      { f: 'per', label: 'Считать', type: 'select', w: 150, options: MOSQ_PER },
+      { f: 'note', label: 'Примечание', type: 'text', w: 200 },
     ];
     const mosqMeshCols = [
       { f: 'name', label: 'Полотно', type: 'text', w: 260 }, { f: 'price_m2', label: 'Цена м²', type: 'num', w: 90 },
@@ -1156,7 +1179,7 @@ export default {
       catRows, catCols, catLabel, money,
       MATCH_ROLES, shapeName, reinfSvg, addonSys, addonItems, addonFilter, addonSysId, addonFitDefaults,
       lamCols, lamFilter, lamSort, lamGroupLabels,
-      mosqSysCols, mosqMeshCols, mosqArtCols, hwOptCols, glassOptCols,
+      mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols,
       articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };

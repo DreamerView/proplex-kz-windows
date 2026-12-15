@@ -27,7 +27,7 @@ final class Backup
      */
     public const CATALOG = ['schema_migrations', 'settings', 'systems', 'articles', 'brands', 'sash_limits', 'kit_rules', 'glazing_rules',
         'system_hardware', 'system_off', 'reinf_catalog', 'glass', 'glass_options', 'glass_sheets', 'hardware', 'hw_catalogs', 'hw_articles',
-        'hw_items', 'hw_options', 'hw_option_items', 'hw_params', 'colors', 'acc_colors', 'mosq_systems', 'mosq_meshes', 'product_templates',
+        'hw_items', 'hw_options', 'hw_option_items', 'hw_params', 'colors', 'acc_colors', 'mosq_systems', 'mosq_meshes', 'mosq_kit', 'product_templates',
         'doc_templates', 'stages', 'shop_stations', 'suppliers'];
     /** Реквизиты фирмы в выгрузке справочника — как в новой базе (миграции 002, 010); прочие company_* — пустые. */
     private const COMPANY_SEED = ['company_name' => 'ТОО «Ваша компания»', 'company_bin' => '', 'company_address' => 'г. Алматы',

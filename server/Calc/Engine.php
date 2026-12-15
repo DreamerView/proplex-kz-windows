@@ -627,10 +627,36 @@ final class Engine
                 ['color' => $colName, 'mesh' => $n]);
         }
         if (!$prof) $this->warnOnce("Москитная система «{$sys['name']}»: не выбран профиль рамки — раскроя рамки сетки нет");
-        $this->add($this->catalog->article((int)$sys['corner_id']), 4, $cn, 'Москитные сетки', 57);
-        $this->add($this->catalog->article((int)$sys['cord_id']), 2 * ($W + $H) / 1000, '', 'Москитные сетки', 57);
-        $this->add($this->catalog->article((int)$sys['mount_id']), (float)$sys['mount_qty'], $cn, 'Москитные сетки', 57);
-        $this->add($this->catalog->article((int)$sys['handle_id']), (float)$sys['handle_qty'], $cn, 'Москитные сетки', 57);
+        // Поперечина (импост сетки): у высоких рамок, тот же профиль, прямой рез; отрезок = ширина − 2 × вычет на соединитель
+        $crossFrom = (int)($sys['cross_from'] ?? 0);
+        $cross = $crossFrom > 0 && $H >= $crossFrom ? 1 : 0;
+        $crossLen = $cross ? max(50, $W - 2 * max(0, (float)($sys['cross_deduct'] ?? 0))) : 0;
+        if ($cross) {
+            $this->profileArticle($prof, $crossLen, "Москитная поперечина С$n" . ($colName !== '' ? " · $colName" : ''), false, 90, null, null, $cn,
+                ['color' => $colName, 'mesh' => $n]);
+        }
+        // Комплект сетки: что и сколько — в спецификацию и в список цеха (на одну сетку)
+        $kit = [];
+        $put = function (?array $art, float $qty, string $note) use (&$kit) {
+            if (!$art || $qty <= 0) return;
+            $this->add($art, $qty, $note, 'Москитные сетки', 57);
+            $k = $art['id'] . '|' . $note;
+            $kit[$k] ??= ['sku' => (string)$art['sku'], 'name' => $art['name'] . ($note !== '' ? " $note" : ''), 'unit' => (string)$art['unit'], 'qty' => 0.0];
+            $kit[$k]['qty'] += $qty;
+        };
+        $perim = 2 * ($W + $H) / 1000;
+        $put($this->catalog->article((int)$sys['corner_id']), 4, $cn);
+        $put($this->catalog->article((int)$sys['cord_id']), $perim, '');
+        $put($this->catalog->article((int)$sys['mount_id']), (float)$sys['mount_qty'], $cn);
+        $put($this->catalog->article((int)$sys['handle_id']), (float)$sys['handle_qty'], $cn);
+        if ($cross) $put($this->catalog->article((int)($sys['cross_conn_id'] ?? 0)), 2 * $cross, $cn);
+        foreach ($this->catalog->mosqKit((int)$sys['id']) as $r) {
+            $per = (string)$r['per'];
+            $mult = $per === 'corner' ? 4 : ($per === 'perim' ? $perim : ($per === 'cross' ? $cross : 1));
+            $art = $this->catalog->article((int)$r['article_id']);
+            $put($art, (float)$r['qty'] * $mult, $art && ($art['unit'] ?? '') === 'м' ? '' : $cn);
+        }
+        $kit = array_map(fn($x) => ['qty' => round($x['qty'], 3)] + $x, array_values($kit));
         if ($mesh) {
             $area = $W * $H / 1e6;
             $this->line('mesh_' . $mesh['id'], 'Москитные сетки', '', 'Полотно: ' . $mesh['name'], 'м²', (float)$mesh['price_m2'],
@@ -655,6 +681,7 @@ final class Engine
             'mesh' => $mesh['name'] ?? '', 'color' => $this->acc['mosquito']['name'] ?? '', 'frame_w' => (int)($sys['frame_w'] ?? 25),
             'sys_id' => (int)$sys['id'], 'mesh_id' => $mesh ? (int)$mesh['id'] : null, 'sku' => $prof['sku'] ?? '',
             'angle' => $cut, 'deduct' => (float)$ded, 'cut_w' => round(max(50, $W - 2 * $ded), 1), 'cut_h' => round(max(50, $H - 2 * $ded), 1),
+            'cross' => $cross, 'cross_len' => round($crossLen, 1), 'kit' => $kit,
             'cloth_add' => $clothAdd, 'cloth_w' => round($W + 2 * $clothAdd), 'cloth_h' => round($H + 2 * $clothAdd)];
         return $mesh['name'] ?? '';
     }

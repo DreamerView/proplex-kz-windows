@@ -1,9 +1,10 @@
-// Карты раскроя на планшете цеха: хлысты профиля / армирования и листы стекла — по одной странице во всю панель задания.
+// Карты раскроя на планшете цеха: хлысты профиля / армирования, ряды полотна сеток и листы стекла — по одной странице во всю панель задания.
 // Страницы листаются пальцем (за пальцем, с доводкой), касание карты — на весь экран: тёмный просмотр, щипок — увеличить,
 // палец — двигать, листать — когда не увеличено, двойной тап — обратно. Всё движение — transform, без перестройки страницы.
 import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import CutBar from '../components/CutBar.js';
+import ClothRow, { groupRows } from '../components/ClothRow.js';
 import GlassSheet from '../components/GlassSheet.js';
 import { cutGlass, groupSheets, ranges } from '../glassCut.js';
 import { groupShown } from '../markColors.js';
@@ -34,6 +35,40 @@ const SUM_ROW = 30; // самая низкая строка сводки — м�
 /** Строк на странице сводки: профили и заголовки разделов. */
 const sumLines = (page) => page.groups.reduce((t, g) => t + g.list.length + (g.title ? 1 : 0), 0);
 const GLASS = new WeakMap(); // раскрой листов уже посчитан для этого задания — повторно не считать
+
+/**
+ * У пилы профиля — разделы, что режутся потом и отдельно (пока у них нет своего включённого участка): последними, со своим итогом.
+ * title — заголовок в сводке, short — в шапке сводки, bars — в шапке страницы хлыстов.
+ */
+const SECS = {
+  bead: { title: 'Штапик — режется потом, отдельно', short: 'штапик', bars: 'штапик режется потом, отдельно' },
+  mosq: { title: 'Москитный профиль — режется отдельно', short: 'москитный профиль', bars: 'москитный профиль режется отдельно' },
+};
+const secOf = (view, role) => (view !== 'profile' ? '' : role === 'bead' ? 'bead' : role === 'mosq_profile' ? 'mosq' : '');
+const SEC_N = { '': 0, bead: 1, mosq: 2 };
+
+/**
+ * Полотно сеток (участок «Москитные сетки»): ряды рулона на странице — слева направо, как разматывается рулон.
+ * pad — поля, head — номер и длина ряда, tick — кнопка «нарезано», inn — промежутки в колонке, gap — между рядами,
+ * minW — самая узкая колонка (подпись и кнопка), cap — высота рисунка на всю ширину рулона в панели (на полном экране — во всю высоту).
+ */
+const CL = { pad: 10, head: 38, tick: 48, inn: 6, gap: 14, minW: 112, cap: 300 };
+const clothH = (h) => h - CL.pad * 2 - CL.head - CL.tick - CL.inn * 2;
+/** Ряды одного полотна — по страницам: сколько влезает по ширине (хотя бы один). */
+function clothPaginate(rows, W, H, rollW) {
+  const k = Math.max(0.01, Math.min(clothH(H) / rollW, CL.cap / rollW));
+  const avail = W - CL.pad * 2;
+  const out = [];
+  let cur = [], acc = 0;
+  for (const r of rows) {
+    const w = Math.max(CL.minW, r.row.len * k);
+    if (cur.length && acc + CL.gap + w > avail) { out.push(cur); cur = []; acc = 0; }
+    acc += (cur.length ? CL.gap : 0) + w;
+    cur.push(r);
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
 
 /** Высота строки хлыста. */
 function rowH(row, wide, bar) {
@@ -114,7 +149,7 @@ const sameSheets = (n) => '×' + plural(n, 'одинаковый лист', 'о�
 /** Одна страница: хлысты артикула, лист стекла или заметка «карты нет». */
 const CutPage = {
   name: 'CutPage',
-  components: { CutBar, GlassSheet },
+  components: { CutBar, ClothRow, GlassSheet },
   props: {
     page: { type: Object, required: true }, w: { type: Number, required: true }, h: { type: Number, required: true },
     full: Boolean, zoom: { type: Number, default: 1 }, ticks: { type: Object, required: true },
@@ -147,16 +182,35 @@ const CutPage = {
         </div>
       </div>
       <div v-else-if="page.kind === 'sum'" class="sx-cut__sum" :class="{ 'is-narrow': w < 560 }" :style="S">
-        <div class="sx-cut__sumhead"><b>Что резать по заданию<small v-if="page.part"> · {{ page.part }}</small></b><span>всего <b>{{ page.total }}</b> хл.</span></div>
+        <div class="sx-cut__sumhead"><b>Что резать по заданию<small v-if="page.part"> · {{ page.part }}</small></b><span>всего <b>{{ page.total }}</b> {{ page.unit || 'хл.' }}</span></div>
         <template v-for="g in page.groups" :key="g.key">
-          <div v-if="g.title" class="sx-cut__sumsec"><b>{{ g.title }}</b><span><b>{{ g.total }}</b> хл.</span></div>
-          <div v-for="x in g.list" :key="x.a.sku" class="sx-cut__sumrow" :class="{ 'is-done': fin(x) }">
-            <span class="sx-cut__sumname"><b>{{ x.a.sku }}</b> {{ x.a.name }}</span>
-            <span class="sx-cut__sumwhip">хлыст {{ x.a.whip }}<template v-if="x.paired"> · парами</template></span>
-            <span class="sx-cut__sumn"><b>{{ x.total }}</b> хл.</span>
-            <span class="sx-cut__sumdone" :class="{ 'is-bad': !x.total }"><template v-if="!x.total">длиннее хлыста</template><template v-else-if="fin(x)"><svg viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg>нарезано</template><template v-else-if="doneOf(x)">нарезано {{ doneOf(x) }}</template></span>
+          <div v-if="g.title" class="sx-cut__sumsec"><b>{{ g.title }}</b><span><b>{{ g.total }}</b> {{ g.unit || 'хл.' }}</span></div>
+          <div v-for="x in g.list" :key="x.key" class="sx-cut__sumrow" :class="{ 'is-done': fin(x) }">
+            <!-- Полотно сеток: сколько метров рулона, сколько рядов нарезано -->
+            <template v-if="x.cloth">
+              <span class="sx-cut__sumname"><b>{{ x.m.name }}</b></span>
+              <span class="sx-cut__sumwhip">рулон {{ x.m.roll_w }} · {{ plural(x.total, 'ряд', 'ряда', 'рядов') }}</span>
+              <span class="sx-cut__sumn"><b>{{ num(x.m.len_m, 1) }}</b> м</span>
+              <span class="sx-cut__sumdone" :class="{ 'is-bad': !x.total }"><template v-if="!x.total">шире рулона</template><template v-else-if="fin(x)"><svg viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg>нарезано</template><template v-else-if="doneOf(x)">рядов {{ doneOf(x) }}</template></span>
+            </template>
+            <template v-else>
+              <span class="sx-cut__sumname"><b>{{ x.a.sku }}<template v-if="x.a.color"> · {{ x.a.color }}</template></b> {{ x.a.name }}</span>
+              <span class="sx-cut__sumwhip">хлыст {{ x.a.whip }}<template v-if="x.paired"> · парами</template></span>
+              <span class="sx-cut__sumn"><b>{{ x.total }}</b> хл.</span>
+              <span class="sx-cut__sumdone" :class="{ 'is-bad': !x.total }"><template v-if="!x.total">длиннее хлыста</template><template v-else-if="fin(x)"><svg viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg>нарезано</template><template v-else-if="doneOf(x)">нарезано {{ doneOf(x) }}</template></span>
+            </template>
           </div>
         </template>
+      </div>
+      <!-- Полотно сеток: ряды рулона слева направо, у каждого — «нарезано» -->
+      <div v-else-if="page.kind === 'cloth'" class="sx-cloth" :style="C.vars">
+        <div v-for="x in C.rows" :key="x.r.key" class="sx-cloth__row" :class="{ 'is-done': cut(x.r) >= x.r.count }" :style="{ width: x.w + 'px' }">
+          <span class="sx-cloth__no"><b>{{ x.r.count > 1 ? 'Ряды ' + x.r.n : 'Ряд ' + x.r.n }}</b><small>{{ Math.round(x.r.row.len) }} мм<template v-if="x.r.count > 1"> · {{ x.r.count }} одинаковых</template></small></span>
+          <cloth-row class="sx-cloth__pic" :rows="x.r.rows" :roll-w="page.rollW" :k="C.k" :color="color" :mark-text="markText" big/>
+          <button type="button" class="sx-cut__tick sx-cloth__tick" data-tick :aria-pressed="cut(x.r) >= x.r.count"
+            :aria-label="(x.r.count > 1 ? 'Ряды ' + x.r.n : 'Ряд ' + x.r.n) + (cut(x.r) >= x.r.count ? ' нарезан — снять отметку' : ' — отметить: нарезано')" @click.stop="$emit('tick', x.r.key)">
+            <svg viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg></button>
+        </div>
       </div>
       <div v-else-if="page.kind === 'glass'" class="sx-cut__sheet" :class="{ 'is-done': ticks[page.tick] }">
         <glass-sheet :sheet="page.s.sheet" :color="color" :px="px" :zoom="zoom" :mark-text="markText" :subs="page.subs" :shown="page.shown"/>
@@ -189,7 +243,17 @@ const CutPage = {
     const kind = (r) => (r.pair ? 'парами' : r.count > 1 ? r.count + ' хл.' : props.page.art?.paired ? '1 хл.' : '');
     // Один объект на размер: новый на каждую перерисовку заставил бы лист пересчитывать все подписи
     const px = computed(() => ({ w: props.w, h: props.h }));
-    return { L, S, cut, doneOf, fin, prog, kind, px, CHECK };
+    // Полотно: масштаб — ширина рулона во всю высоту (в панели — не выше CL.cap), все ряды страницы — по ширине
+    const C = computed(() => {
+      const p = props.page;
+      if (p.kind !== 'cloth') return null;
+      const lens = p.rows.map((r) => +r.row.len || 1);
+      const availW = props.w - CL.pad * 2 - CL.gap * Math.max(0, p.rows.length - 1);
+      const k = Math.max(0.01, Math.min(clothH(props.h) / p.rollW, props.full ? Infinity : CL.cap / p.rollW, availW / lens.reduce((a, b) => a + b, 0)));
+      return { k, rows: p.rows.map((r, i) => ({ r, w: Math.max(CL.minW, Math.round(lens[i] * k)) })),
+        vars: { '--pad': CL.pad + 'px', '--gap': CL.gap + 'px', '--head': CL.head + 'px', '--tick': CL.tick + 'px', '--inn': CL.inn + 'px' } };
+    });
+    return { L, S, C, cut, doneOf, fin, prog, kind, px, num, plural, CHECK };
   },
 };
 
@@ -261,7 +325,7 @@ export default {
       <sx-sheet :open="!!cr" kind="sx-modal--cnt" :label="cr ? cntTitle : ''" @close="cntBackdrop">
         <div v-if="cr" class="sx-cnt" @click.capture="cntGuard">
           <div class="sx-modal__head"><h2>{{ cntTitle }}</h2><button type="button" class="sx-iconbtn" @click="closeCnt" aria-label="Закрыть"><sx-icon name="x"/></button></div>
-          <p class="sx-cnt__sub"><b>{{ cr.x.a.sku }}</b> {{ cr.x.a.name }} · {{ cr.r.count }} хл. одинаково<template v-if="cr.r.pair"> · <em>парами: 2 хлыста за рез</em></template></p>
+          <p class="sx-cnt__sub"><b>{{ cr.x.a.sku }}<template v-if="cr.x.a.color"> · {{ cr.x.a.color }}</template></b> {{ cr.x.a.name }} · {{ cr.r.count }} хл. одинаково<template v-if="cr.r.pair"> · <em>парами: 2 хлыста за рез</em></template></p>
           <div class="sx-cnt__now" :class="{ 'is-done': cDone >= cr.r.count }" aria-live="polite">
             <b>{{ cDone }}</b><span>из {{ cr.r.count }} нарезано</span>
             <em>{{ cDone >= cr.r.count ? 'все нарезаны' : 'осталось ' + (cr.r.count - cDone) }}</em>
@@ -341,7 +405,12 @@ export default {
     // ---------- Хлысты: строки как раньше (те же номера — те же отметки «нарезано»), по страницам ----------
     const trim = computed(() => +(props.d.cutting?.options?.trim || 0));
     const trimEnd = computed(() => (props.d.cutting?.options?.trim_end != null ? +props.d.cutting.options.trim_end : null));
-    const arts = computed(() => (props.d.cutting?.articles || []).map((a) => {
+    const arts = computed(() => (props.d.cutting?.articles || []).map((a0) => {
+      // Москитный профиль — карта на свой цвет (он в шапке): «Москитная рамка С1 верт. · Коричневая» → «Москитная рамка С1 верт.»
+      const tail = a0.color ? ' · ' + a0.color : '';
+      const a = tail ? { ...a0, bars: a0.bars.map((b) => ({ ...b, pieces: b.pieces.map((p) => (String(p.label).endsWith(tail) ? { ...p, label: p.label.slice(0, -tail.length) } : p)) })) } : a0;
+      // Ключ профиля для отметок: артикул, у москитного профиля — «артикул|цвет» (белый и коричневый МП-25 — разные карты)
+      const gk = a.gkey || a.sku;
       // Подряд идущие хлысты с одинаковым раскроем — одной строкой: сколько хлыстов и для каких изделий
       const groups = [];
       // Пара (два хлыста вместе) и одиночный хлыст с той же картой — разные строки: режутся по-разному.
@@ -356,7 +425,7 @@ export default {
       for (let i = 0; i < a.bars.length;) {
         let j = i + 1;
         while (j < a.bars.length && sig68(a.bars[j]) === sig68(a.bars[i])) j++;
-        const k = a.sku + '|' + (j - i === 1 ? a.bars[i].n : `${String(a.bars[i].n).split('–')[0]}–${String(a.bars[j - 1].n).split('–').pop()}`);
+        const k = gk + '|' + (j - i === 1 ? a.bars[i].n : `${String(a.bars[i].n).split('–')[0]}–${String(a.bars[j - 1].n).split('–').pop()}`);
         for (let t = i; t < j; t++) old.set(a.bars[t], k);
         i = j;
       }
@@ -368,7 +437,7 @@ export default {
       const rows = groups.map(({ list }) => {
         const pair = (list[0].count || 1) > 1; // два хлыста режутся вместе — у пары и у строки из пар
         const legacy = old.get(list[0]);
-        if (list.length === 1) return { ...list[0], ...span(list[0].n), count: list[0].count || 1, pair, cnt: false, step: 1, marks: '', key: a.sku + '|' + list[0].n, legacy };
+        if (list.length === 1) return { ...list[0], ...span(list[0].n), count: list[0].count || 1, pair, cnt: false, step: 1, marks: '', key: gk + '|' + list[0].n, legacy };
         const first = String(list[0].n).split('–')[0];
         const last = String(list[list.length - 1].n).split('–').pop();
         const n = `${first}–${last}`;
@@ -382,12 +451,24 @@ export default {
           return { ...p, markShown: ws.size === 1 ? [...ws][0] : '' };
         });
         // Счётчик: шаг — один хлыст, у пар — два (одно нажатие — один рез)
-        return { ...list[0], pieces, n, from: first, to: last, count, pair, cnt: true, step: pair ? 2 : 1, marks, key: a.sku + '|' + n, legacy };
+        return { ...list[0], pieces, n, from: first, to: last, count, pair, cnt: true, step: pair ? 2 : 1, marks, key: gk + '|' + n, legacy };
       });
-      // sep — штапик у пилы профиля, пока нет своего участка: режется потом и отдельно — последним разделом, свой итог
-      return { a, rows, total: a.bars.reduce((t, b) => t + (b.count || 1), 0), paired: a.bars.some((b) => (b.count || 1) > 1),
-        sep: view.value === 'profile' && a.role === 'bead' };
-    }).sort((x, y) => x.sep - y.sep));
+      // sec — раздел у пилы профиля (штапик, москитный профиль), пока у него нет своего участка: режется потом и отдельно —
+      // последним разделом, свой итог (SECS); sep — профиль из такого раздела
+      const sec = secOf(view.value, a.role);
+      return { a, key: gk, rows, total: a.bars.reduce((t, b) => t + (b.count || 1), 0), paired: a.bars.some((b) => (b.count || 1) > 1), sec, sep: !!sec };
+    }).sort((x, y) => SEC_N[x.sec] - SEC_N[y.sec]));
+    // Полотно сеток (участок «Москитные сетки»): ряды рулона по видам полотна; одинаковые ряды подряд — одной строкой
+    const cloths = computed(() => (props.d.mesh_cloth || []).map((m) => {
+      const ck = 'cloth|' + (m.mesh_id || m.name);
+      const rows = groupRows(m.rows).map((g) => ({ ...g, key: ck + '|' + g.n }));
+      return { cloth: true, m, key: ck, rows, total: (m.rows || []).length, notes: m.oversize || [] };
+    }).filter((x) => x.rows.length || x.notes.length));
+    const clothSum = computed(() => {
+      const list = cloths.value;
+      return { m: num(list.reduce((t, x) => t + (+x.m.len_m || 0), 0), 1), n: list.reduce((t, x) => t + x.total, 0),
+        done: list.reduce((t, x) => t + x.rows.reduce((s, r) => s + cutOf(ticks.value, r), 0), 0) };
+    });
     const barsDone = (x) => x.rows.reduce((t, r) => t + cutOf(ticks.value, r), 0);
     // v68 → v69: прежняя строка одинаковых хлыстов разделилась (по окнам, пары отдельно) — её «нарезано» переходит на все
     // части, прежний ключ удаляется (иначе задание, начатое до обновления, после перезагрузки показало бы «нарезано 0»)
@@ -457,12 +538,14 @@ export default {
       resetAsk.value = false;
       cntSet(0);
     }
-    // Сколько хлыстов резать по заданию: основной раздел и штапик отдельно
+    // Сколько хлыстов резать по заданию: основной раздел и разделы «режется отдельно» (штапик, москитный профиль) — каждый своим итогом
     const totals = computed(() => {
       const sum = (l) => l.reduce((t, x) => t + x.total, 0);
       const main = arts.value.filter((x) => !x.sep), sep = arts.value.filter((x) => x.sep);
-      return { main, sep, nMain: sum(main), nSep: sum(sep) };
+      const secs = Object.keys(SECS).map((k) => ({ k, list: sep.filter((x) => x.sec === k) })).filter((s) => s.list.length).map((s) => ({ ...s, n: sum(s.list) }));
+      return { main, sep, secs, nMain: sum(main), nSep: sum(sep) };
     });
+    const secTotal = (k) => totals.value.secs.find((s) => s.k === k)?.n || 0;
 
     // Размер панели (обычный вид) — от него, сколько хлыстов на странице
     const stage = ref(null);
@@ -473,9 +556,12 @@ export default {
       // Первые страницы — сводка «Что резать»: каждый профиль, сколько хлыстов, и всего по заданию.
       // Профилей больше, чем строк по 30 px влезает, — сводка на нескольких страницах (раздел штапика — с заголовком на каждой)
       const T = totals.value;
+      const CS = clothSum.value;
       const secs = [
         { key: 'main', title: '', list: T.main, total: T.nMain },
-        ...(T.sep.length ? [{ key: 'sep', title: 'Штапик — режется потом, отдельно', list: T.sep, total: T.nSep }] : []),
+        ...T.secs.map((s) => ({ key: 'sec-' + s.k, title: SECS[s.k].title, list: s.list, total: s.n })),
+        // Полотно сеток — своим разделом: сколько метров рулона и рядов
+        { key: 'cloth', title: 'Полотно сеток — из рулона', list: cloths.value, total: CS.m, unit: 'м' },
       ].filter((g) => g.list.length);
       const per = Math.max(3, Math.floor((H - SUM_HEAD) / SUM_ROW));
       const sums = [[]];
@@ -492,18 +578,30 @@ export default {
           row += take.length;
         }
       }
-      const sumNotes = arts.value.flatMap((x) => (x.a.oversize || []).map((o) => `${x.a.sku}: длиннее хлыста ${o}`));
-      const out = arts.value.length ? sums.map((groups, k) => ({ kind: 'sum', key: k ? 'sum' + k : 'sum', first: firsts[k], notes: sumNotes,
-        total: T.main.length ? T.nMain : T.nSep, groups, part: sums.length > 1 ? `${k + 1} из ${sums.length}` : '' })) : [];
+      const sumNotes = [...arts.value.flatMap((x) => (x.a.oversize || []).map((o) => `${x.a.sku}${x.a.color ? ' · ' + x.a.color : ''}: длиннее хлыста ${o}`)),
+        ...cloths.value.flatMap((x) => x.notes.map((o) => `Полотно «${x.m.name}»: ${o}`))];
+      // Всего в шапке сводки: хлысты основного раздела (нет его — разделов «отдельно»), а если резать только полотно — метры
+      const bars = T.main.length || T.sep.length;
+      const out = bars || cloths.value.length ? sums.map((groups, k) => ({ kind: 'sum', key: k ? 'sum' + k : 'sum', first: firsts[k], notes: sumNotes,
+        total: T.main.length ? T.nMain : bars ? T.nSep : CS.m, unit: bars ? '' : 'м', groups, part: sums.length > 1 ? `${k + 1} из ${sums.length}` : '' })) : [];
       for (const x of arts.value) {
         const a = x.a;
         const notes = (a.oversize || []).map((o) => `Длиннее хлыста: ${o}`);
         const chunks = x.rows.length ? paginate(x.rows, H, wide) : [[]];
         chunks.forEach((rs) => {
           const minLen = Math.max(20, Math.min(...rs.flatMap((r) => r.pieces.map((p) => +p.len || 1e9)), 1e9));
-          out.push({ kind: 'bars', key: a.sku + '|' + (rs[0] ? rs[0].n : '-'), art: x, a, rows: rs, notes,
+          out.push({ kind: 'bars', key: x.key + '|' + (rs[0] ? rs[0].n : '-'), art: x, a, rows: rs, notes,
             whip: +a.whip || 6000, kerf: +a.kerf || 0, trim: trim.value, trimEnd: trimEnd.value, minLen });
         });
+      }
+      // Полотно: ряды по страницам (сколько влезает по ширине панели); не влезло в рулон ничего — заметка
+      const W = box.value.w || 1000;
+      for (const x of cloths.value) {
+        const notes = x.notes; // «2026-0004/1 С1: 1500×1500 — шире рулона 1400»
+        if (!x.rows.length) { out.push({ kind: 'note', key: x.key + '|-', g: { label: `Полотно · ${x.m.name}` }, notes }); continue; }
+        for (const rs of clothPaginate(x.rows, W, H, +x.m.roll_w || 1400)) {
+          out.push({ kind: 'cloth', key: x.key + '|' + rs[0].n, art: x, m: x.m, rows: rs, notes, rollW: +x.m.roll_w || 1400 });
+        }
       }
       return out;
     });
@@ -563,7 +661,7 @@ export default {
     const cur = computed(() => pages.value[idx.value] || null);
     // Соседние страницы — рядом, за краем: палец тянет текущую, и следующая въезжает следом
     const slots = computed(() => [-1, 0, 1].map((off) => ({ off, page: pages.value[idx.value + off] })).filter((s) => s.page));
-    const pageDone = (p) => (p.kind === 'glass' ? !!ticks.value[p.tick] : p.kind === 'bars' ? p.rows.length > 0 && p.rows.every((r) => cutOf(ticks.value, r) >= r.count)
+    const pageDone = (p) => (p.kind === 'glass' ? !!ticks.value[p.tick] : p.kind === 'bars' || p.kind === 'cloth' ? p.rows.length > 0 && p.rows.every((r) => cutOf(ticks.value, r) >= r.count)
       : p.kind === 'sum' ? p.groups.every((g) => g.list.every((x) => x.total > 0 && barsDone(x) >= x.total)) : false);
     const notes = computed(() => (cur.value ? cur.value.notes || [] : []));
     const warnOpen = ref(false);
@@ -576,13 +674,28 @@ export default {
       if (!p) return { t1: isGlass.value ? 'Листы стекла' : 'Карты раскроя', t2: '' };
       const T = totals.value;
       if (p.kind === 'sum') {
+        const CS = clothSum.value;
+        const cloth = CS.n ? `полотно ${CS.m} м, ${plural(CS.n, 'ряд', 'ряда', 'рядов')}` : '';
+        // Резать только полотно сеток (хлыстов нет) — итог по нему
+        if (!arts.value.length) {
+          return { t1: 'Что резать по заданию' + (p.part ? ` (${p.part})` : ''), t2: [cloth, `нарезано рядов ${CS.done} из ${CS.n}`].filter(Boolean).join(' · ') };
+        }
         // В задании только штапик (а своего участка нет) — итог по нему
         const main = T.main.length ? T.main : T.sep, n = T.main.length ? T.nMain : T.nSep;
         const done = main.reduce((t, x) => t + barsDone(x), 0);
         return {
           t1: 'Что резать по заданию' + (p.part ? ` (${p.part})` : ''),
           t2: [`всего ${plural(n, 'хлыст', 'хлыста', 'хлыстов')}`, plural(main.length, 'профиль', 'профиля', 'профилей'),
-            T.main.length && T.nSep ? `штапик отдельно — ${T.nSep} хл.` : '', `нарезано ${done} из ${n}`].filter(Boolean).join(' · '),
+            ...(T.main.length ? T.secs.map((s) => `${SECS[s.k].short} отдельно — ${s.n} хл.`) : []), cloth, `нарезано ${done} из ${n}`].filter(Boolean).join(' · '),
+        };
+      }
+      if (p.kind === 'cloth') {
+        const m = p.m, x = p.art;
+        const first = String(p.rows[0].n).split('–')[0], last = String(p.rows[p.rows.length - 1].n).split('–').pop();
+        return {
+          t1: `Полотно · ${m.name}`,
+          t2: [first === last ? `здесь ряд ${first}` : `здесь ряды с ${first} по ${last}`, `нарезано ${barsDone(x)} из ${plural(x.total, 'ряда', 'рядов', 'рядов')}`,
+            `рулон ${m.roll_w} мм`, `расход ${num(m.len_m, 2)} м`, m.add != null ? `припуск ${m.add} мм` : ''].filter(Boolean).join(' · '),
         };
       }
       if (p.kind === 'bars') {
@@ -594,9 +707,9 @@ export default {
         const pairs = !x.paired ? '' : pr === p.rows.length ? 'парами — 2 хлыста вместе' : pr ? 'пары и по одному — см. строки' : 'здесь по одному хлысту';
         // Строка не помещается — обрезается с конца: сначала то, что нужно у пилы (номера на странице, сколько нарезано)
         return {
-          t1: `${a.sku} · ${a.name}`,
+          t1: `${a.sku}${a.color ? ' · ' + a.color : ''} · ${a.name}`,
           t2: [first ? (first === last ? `здесь № ${first}` : `здесь с ${first} по ${last}`) : '', `нарезано ${barsDone(x)} из ${plural(tot, 'хлыста', 'хлыстов', 'хлыстов')}`,
-            x.sep ? `штапик режется потом, отдельно — всего ${T.nSep} хл.` : `всего по заданию ${T.nMain} хл.`, pairs,
+            x.sec ? `${SECS[x.sec].bars} — всего ${secTotal(x.sec)} хл.` : `всего по заданию ${T.nMain} хл.`, pairs,
             `хлыст ${a.whip} мм`, `исп. ${num(a.use_pct, 1)}%`].filter(Boolean).join(' · '),
         };
       }

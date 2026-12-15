@@ -1,4 +1,4 @@
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
@@ -9,6 +9,9 @@ export default {
   name: 'PurchaseView',
   components: { OrderPicker },
   template: `
+    <!-- Пришли из задания в цех — назад к его шагу «Материалы» -->
+    <router-link v-if="jobId" :to="'/jobs/' + jobId + '?step=kit'" class="back no-print" style="justify-self: start" title="Вернуться к заданию в цех">← к заданию {{ jobNum }}</router-link>
+
     <!-- Какие заказы: по клиентам; после расчёта сворачивается в строку -->
     <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build" collapsible
                   title="Заказы для закупки" hint="материалы, стеклопакеты и ламинация по отмеченным заказам" action="Сформировать закупку"/>
@@ -72,9 +75,11 @@ export default {
           <span v-if="d.po && d.po.length" class="pu-po-links no-print">Заказы поставщикам:
             <router-link v-for="p in d.po" :key="p.id" :to="'/purchase-orders/' + p.id" class="pill" :class="'pill--' + PO_TONE[p.status]">{{ p.number }}</router-link></span>
         </div>
-        <div class="pu-sum__kpi"><span>Материалы</span><b>{{ money(d.total) }}</b></div>
-        <div class="pu-sum__kpi"><span>Стеклопакеты</span><b>{{ d.glass_total.qty }} шт</b><small>{{ num(d.glass_total.area_m2, 1) }} м²</small></div>
-        <div v-if="d.lamination?.rows.length" class="pu-sum__kpi"><span>Ламинация</span><b>{{ d.lamination.whips }} хл.</b><small>{{ money(d.lamination.sum) }}</small></div>
+        <div class="statline">
+          <span title="Материалы — всего по поставщикам">материалы <b>{{ money(d.total) }}</b></span>
+          <span :title="'Стеклопакеты: ' + d.glass_total.qty + ' шт, ' + num(d.glass_total.area_m2, 1) + ' м²'">стеклопакеты <b>{{ d.glass_total.qty }} шт</b> / {{ num(d.glass_total.area_m2, 1) }} м²</span>
+          <span v-if="d.lamination?.rows.length" :title="'Ламинация: ' + d.lamination.whips + ' хл. на ' + money(d.lamination.sum)">ламинация <b>{{ d.lamination.whips }} хл.</b></span>
+        </div>
         <div class="pu-sum__btns no-print">
           <a class="btn btn--sm" :href="xlsxUrl()" title="Один файл: лист материалов по поставщикам, лист стеклопакетов, лист ламинации">⬇ Excel всё</a>
           <details class="pu-more">
@@ -200,11 +205,15 @@ export default {
     const printSuppliers = computed(() => (d.value?.suppliers || []).filter((s) => (printOnly.value === null || (s.id ?? 0) === printOnly.value) && (s.categories.length || s.glass.length)));
     const poLines = (s) => s.categories.flatMap((c) => c.lines);
     const poNumber = computed(() => (d.value ? d.value.orders.join(', ') : ''));
+    // На iPad и Android window.print() не ждёт окна печати — класс «печатаем только заявку» снимаем по 'afterprint', а не сразу
+    const unprintPo = () => document.body.classList.remove('printing-po');
     function printPo(id) {
       printOnly.value = id;
       document.body.classList.add('printing-po');
-      setTimeout(() => { window.print(); document.body.classList.remove('printing-po'); }, 80);
+      window.addEventListener('afterprint', unprintPo, { once: true });
+      setTimeout(() => window.print(), 80);
     }
+    onUnmounted(() => { window.removeEventListener('afterprint', unprintPo); unprintPo(); });
     // ----- Чьи заказы: клиент по номеру и id заказа (из списка заказов) -----
     const cand = computed(() => {
       const byId = new Map(), byNo = new Map();
@@ -273,7 +282,7 @@ export default {
       loading.value = true;
       error.value = '';
       try {
-        router.replace({ query: { orders: picked.value.join(',') } });
+        router.replace({ query: { orders: picked.value.join(','), ...(jobId ? { job: jobId } : {}) } });
         d.value = (await api.purchase(picked.value, useStock.value)).data;
         only.value = null;
       } catch (e) {
@@ -281,6 +290,13 @@ export default {
       } finally {
         loading.value = false;
       }
+    }
+
+    // ----- Из задания в цех (?job=ID): ссылка назад; номер задания — если можно смотреть задания -----
+    const jobId = /^\d+$/.test(String(route.query.job ?? '')) ? +route.query.job : null;
+    const jobNum = ref('');
+    if (jobId && can('jobs', 'jobs.view')) {
+      api.job(jobId).then((r) => { jobNum.value = String(r.data?.number || '').replace(/^(\D+)-\d{4}-/, '$1-'); }).catch(() => {});
     }
 
     onMounted(async () => {
@@ -308,6 +324,6 @@ export default {
       }
       return [...out.values()];
     }
-    return { sumTitle, ordersHint, useStock, making, canBuy, PO_TONE, toBuyCount, makePo, printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => window.print() };
+    return { jobId, jobNum, sumTitle, ordersHint, useStock, making, canBuy, PO_TONE, toBuyCount, makePo, printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => { unprintPo(); window.print(); } };
   },
 };

@@ -9,23 +9,20 @@ export default {
   template: `
     <div class="stock-page">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
-      <!-- Сводка: щелчок по плитке — показать только эти строки -->
-      <div class="stk-kpis">
-        <button type="button" class="stk-kpi" :class="{ 'is-on': filter === '' }" @click="filter = ''">
-          <span class="stk-kpi__ico stk-kpi__ico--all">▣</span><span><b>{{ list.filter((s) => +s.qty > 0).length }}</b><small>позиций на складе</small></span></button>
-        <button type="button" class="stk-kpi stk-kpi--bad" :class="{ 'is-on': filter === 'neg' }" @click="filter = filter === 'neg' ? '' : 'neg'">
-          <span class="stk-kpi__ico">−</span><span><b>{{ cnt.neg }}</b><small>в минусе — докупить</small></span></button>
-        <button type="button" class="stk-kpi stk-kpi--warn" :class="{ 'is-on': filter === 'low' }" @click="filter = filter === 'low' ? '' : 'low'">
-          <span class="stk-kpi__ico">!</span><span><b>{{ cnt.low }}</b><small>ниже нормы</small></span></button>
-        <button type="button" class="stk-kpi stk-kpi--info" :class="{ 'is-on': filter === 'transit' }" @click="filter = filter === 'transit' ? '' : 'transit'">
-          <span class="stk-kpi__ico">⇢</span><span><b>{{ cnt.transit }}</b><small>в пути от поставщиков</small></span></button>
-        <a href="#stk-rem" class="stk-kpi stk-kpi--ok">
-          <span class="stk-kpi__ico">▭</span><span><b>{{ remTotal }}</b><small>деловых остатков профиля</small></span></a>
-      </div>
 
       <section class="card stk">
         <div class="stk__head">
           <h2 class="card__title">Остатки</h2>
+          <!-- Фильтры: щелчок — только эти строки, ещё раз — все -->
+          <div class="stk__chips">
+            <button type="button" class="ord-todo__chip" :class="{ 'is-on': filter === '' }" title="Все позиции склада" @click="filter = ''">Все <b>{{ list.length }}</b></button>
+            <button type="button" class="ord-todo__chip stk__chip--neg" :class="{ 'is-on': filter === 'neg', 'is-zero': !cnt.neg }" title="В минусе: списано больше, чем пришло — докупить"
+                    @click="filter = filter === 'neg' ? '' : 'neg'"><i></i>В минусе <b>{{ cnt.neg }}</b></button>
+            <button type="button" class="ord-todo__chip stk__chip--low" :class="{ 'is-on': filter === 'low', 'is-zero': !cnt.low }" title="Остаток ниже нормы (неснижаемого остатка)"
+                    @click="filter = filter === 'low' ? '' : 'low'"><i></i>Ниже нормы <b>{{ cnt.low }}</b></button>
+            <button type="button" class="ord-todo__chip stk__chip--transit" :class="{ 'is-on': filter === 'transit', 'is-zero': !cnt.transit }" title="В пути от поставщиков: заказано, ещё не принято"
+                    @click="filter = filter === 'transit' ? '' : 'transit'"><i></i>В пути <b>{{ cnt.transit }}</b></button>
+          </div>
           <input v-model.trim="q" type="search" class="stk__q" placeholder="Найти: артикул или наименование">
           <span class="muted small stk__help" title="Приход — по заказам поставщикам («Принять»), расход — списанием по заданию в цех. «Факт» — инвентаризация: впишите, сколько есть на самом деле. «Норма» — неснижаемый остаток: ниже неё строка подсвечивается.">ⓘ как считается</span>
         </div>
@@ -49,7 +46,7 @@ export default {
       </section>
 
       <section id="stk-rem" class="card stk">
-        <div class="stk__head"><h2 class="card__title">Деловые остатки профиля</h2>
+        <div class="stk__head"><h2 class="card__title">Деловые остатки профиля <small v-if="remTotal" class="stk__n">{{ remTotal }} шт</small></h2>
           <span class="muted small">Обрезки не короче «делового остатка» — попадают сюда из «Раскроя» и режутся в следующем раскрое первыми.</span></div>
         <div v-if="remnants.length" class="stk-rems">
           <div v-for="r in remnants" :key="r.sku + r.len" class="stk-rem">

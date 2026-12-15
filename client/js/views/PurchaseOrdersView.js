@@ -1,4 +1,4 @@
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
@@ -160,7 +160,14 @@ export default {
       if (!confirm(`Удалить ${po.value.number}?`)) return;
       try { await api.deletePurchaseOrder(po.value.id); router.push('/purchase-orders'); } catch (e) { error.value = e.message; }
     }
-    const print = () => { document.body.classList.add('printing-po'); setTimeout(() => { window.print(); document.body.classList.remove('printing-po'); }, 80); };
+    // На iPad и Android window.print() не ждёт окна печати — класс «печатаем только заказ» снимаем по 'afterprint', а не сразу
+    const unprint = () => document.body.classList.remove('printing-po');
+    const print = () => {
+      document.body.classList.add('printing-po');
+      window.addEventListener('afterprint', unprint, { once: true });
+      setTimeout(() => window.print(), 80);
+    };
+    onUnmounted(() => { window.removeEventListener('afterprint', unprint); unprint(); });
     return { id, list, statuses, filter, shown, po, error, receiving, got, canEdit, late, dec, hint, patch, setStatus, setQty, receiveAll, receivePart, remove, print, money, num, date, TONE };
   },
 };

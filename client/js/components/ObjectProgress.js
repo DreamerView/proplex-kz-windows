@@ -94,7 +94,7 @@ export default {
       try {
         emit('update', await api.addEvent(props.order.id, { calc_id: f.calc_id, stage: f.stage, qty: f.qty, event_date: f.event_date, note: f.note }));
         f.open = false;
-      } catch (e) { f.err = e.errors ? Object.values(e.errors).join('; ') : e.message; }
+      } catch (e) { f.err = (e.errors && Object.values(e.errors).join('; ')) || e.message; }
     }
     async function remove(e) {
       if (!confirm('Удалить отметку?')) return;

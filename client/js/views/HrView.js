@@ -30,17 +30,16 @@ export default {
         <input v-model.trim="q" class="hr-search" type="search" placeholder="Поиск по имени">
         <label class="hr-month">Месяц <input type="month" v-model="month" @change="load"></label>
         <router-link v-if="can('users')" to="/users?new=worker" class="btn btn--sm">＋ Сотрудник</router-link>
+        <!-- Сводка по всем работающим (без учёта участка, поиска и месяца) -->
+        <p v-if="d && d.data.length" class="statline">
+          <span title="Сейчас на работе, опоздали сегодня, работали сегодня на планшетах цеха">сегодня: на работе <b :class="{ 'is-zero': !stat.now }">{{ stat.now }}</b>,
+            опоздали <b :class="stat.late ? 'is-warn' : 'is-zero'">{{ stat.late }}</b><template v-if="stat.shop != null">, в цеху <b :class="{ 'is-zero': !stat.shop }">{{ stat.shop }}</b></template></span>
+          <span :title="MARK_HINT.bonus">к премии <b :class="stat.bonus ? 'is-ok' : 'is-zero'">{{ stat.bonus }}</b></span>
+          <span :title="MARK_HINT.risk">под увольнение / пересдача <b :class="stat.risk ? 'is-bad' : 'is-zero'">{{ stat.risk }}</b></span>
+          <span title="Удостоверение не загружено">без удостоверения <b :class="{ 'is-zero': !stat.nodoc }">{{ stat.nodoc }}</b></span>
+        </p>
       </div>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
-
-      <div v-if="d" class="hr-stats">
-        <div class="hr-stat hr-stat--ok"><b>{{ stat.now }}</b><small>сейчас на работе</small></div>
-        <div class="hr-stat hr-stat--warn"><b>{{ stat.late }}</b><small>опоздали сегодня</small></div>
-        <div class="hr-stat hr-stat--bonus"><b>{{ stat.bonus }}</b><small>к премии</small></div>
-        <div class="hr-stat hr-stat--risk"><b>{{ stat.risk }}</b><small>под увольнение / пересдача</small></div>
-        <div class="hr-stat"><b>{{ stat.nodoc }}</b><small>без удостоверения</small></div>
-        <div v-if="stat.shop != null" class="hr-stat hr-stat--shop"><b>{{ stat.shop }}</b><small>работали в цеху сегодня</small></div>
-      </div>
 
       <div class="hr-grid">
         <router-link v-for="p in rows" :key="p.id" :to="'/hr/staff/' + p.id + (month !== thisMonth ? '?month=' + month : '')" class="card hr-person" :class="{ 'is-off': !p.active }">

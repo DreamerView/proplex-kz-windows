@@ -1,13 +1,20 @@
 // Что видит участок на планшете: по изделию (ProductDetail) и по заданию целиком (JobMaps — карты раскроя и листы стекла
-// в просмотре CutViewer, сводки фурнитуры, уплотнителя, остекления, сеток).
-import { computed } from 'vue';
+// в просмотре CutViewer, сводки фурнитуры, уплотнителя, остекления, сеток; у сеток — карты профиля рамок и полотна).
+import { computed, ref } from 'vue';
 import CutViewer from './CutViewer.js';
 import { useTicks } from './ticks.js';
 import { num } from './store.js';
+import { Icon } from './ui.js';
+import { meshCut } from '../components/ClothRow.js';
+import { DRILL_DOC } from '../drillDoc.js';
 
 const angle = (a) => (a === 'V' ? 'V' : `${a}°`);
 const isBead = (b) => /^Штапик/.test(b.label);
 const isMullion = (b) => /импост/i.test(b.label);
+// Брус москитной рамки: флаг с сервера (по роли артикула), у старых данных — по подписи
+const isMosq = (b) => b.mosq ?? /^Москитная рамка/.test(b.label);
+// Нарезка профиля рамки сетки: отрезки (с вычетом на уголки) и угол реза; без профиля рамки — null
+const mqCut = meshCut;
 
 /** Одинаковые брусья (профиль, элемент без стороны, длина, угол) — одной строкой с количеством. */
 export function groupBars(bars) {
@@ -27,7 +34,7 @@ export function groupBars(bars) {
 /** Участок по изделию: что именно сделать с этим изделием. */
 export const ProductDetail = {
   name: 'ProductDetail',
-  props: { view: { type: String, required: true }, p: { type: Object, required: true }, meshes: { type: Array, default: () => [] }, hint: { type: String, default: '' }, beadApart: Boolean },
+  props: { view: { type: String, required: true }, p: { type: Object, required: true }, meshes: { type: Array, default: () => [] }, hint: { type: String, default: '' }, beadApart: Boolean, mosqApart: Boolean },
   template: `
     <div class="sx-detail">
       <!-- Раскрой профиля / армирования / штапика: брусья изделия -->
@@ -55,13 +62,15 @@ export const ProductDetail = {
 
       <!-- Фрезеровка и дренаж: отверстия -->
       <template v-else-if="view === 'mill'">
+        <!-- Каталог — всегда, даже если отверстия в изделии не включены -->
+        <a class="sx-chip sx-doc" :href="DRILL_DOC" target="_blank" rel="noopener">📄 Каталог: отверстия и подкладки</a>
         <table v-if="drill.length" class="sx-table">
           <thead><tr><th>Элемент</th><th>Где</th><th>Отверстие</th><th class="r">Шт</th><th>Сторона</th><th>От угла</th></tr></thead>
           <tbody><tr v-for="(d, i) in drill" :key="i"><td><b>{{ d.el }}</b></td><td>{{ d.where }}</td>
             <template v-if="d.hole"><td>{{ d.hole }}</td><td class="r"><b>{{ d.n }}</b></td><td>{{ d.side }}</td><td>{{ d.corner }}</td></template>
             <td v-else colspan="4">{{ d.what }}</td></tr></tbody>
         </table>
-        <p v-else class="sx-muted">Отверстий по каталогу для изделия нет.</p>
+        <p v-else class="sx-muted">Отверстия в изделии не включены — смотрите схемы в каталоге.</p>
       </template>
 
       <!-- Импосты -->
@@ -106,11 +115,12 @@ export const ProductDetail = {
         <p v-if="view === 'glazing' && beads.length" class="sx-small"><b>Штапик:</b> {{ beads.join(', ') }} мм</p>
       </template>
 
-      <!-- Москитные сетки -->
+      <!-- Москитные сетки: рамка, нарезка профиля (с вычетом на уголки и углом реза), кусок полотна -->
       <template v-else-if="view === 'mosquito'">
-        <table v-if="mine.length" class="sx-table"><thead><tr><th>Ств.</th><th>Где</th><th class="r">Рамка</th><th>Нарезка (45°)</th><th>Полотно</th><th>Цвет</th></tr></thead>
+        <div v-if="mine.length" class="sx-tablewrap"><table class="sx-table sx-mqt"><thead><tr><th>Ств.</th><th>Где</th><th class="r">Рамка</th><th>Нарезка профиля</th><th>Полотно</th><th>Цвет</th></tr></thead>
           <tbody><tr v-for="(m, i) in mine" :key="i"><td>С{{ m.n }}</td><td>{{ m.place === 'in' ? 'внутри' : 'снаружи' }}</td><td class="r"><b>{{ m.w }} × {{ m.h }}</b></td>
-            <td>2 × {{ m.w }} · 2 × {{ m.h }}</td><td>{{ m.mesh || '—' }}</td><td>{{ m.color || '—' }}</td></tr></tbody></table>
+            <td><template v-if="mqCut(m)"><b>2 × {{ mqCut(m).w }} · 2 × {{ mqCut(m).h }}</b> <small>{{ mqCut(m).a }}°{{ m.sku ? ' · ' + m.sku : '' }}</small></template><span v-else class="sx-muted">нет профиля рамки</span></td>
+            <td>{{ m.mesh || '—' }}<template v-if="m.cloth_w"><br><b>{{ m.cloth_w }} × {{ m.cloth_h }}</b> <small>кусок</small></template></td><td>{{ m.color || '—' }}</td></tr></tbody></table></div>
         <p v-else class="sx-muted">Сеток в изделии нет.</p>
       </template>
 
@@ -123,11 +133,13 @@ export const ProductDetail = {
       </template>
     </div>`,
   setup(props) {
-    // Штапик — свой участок, если он заведён (beadApart): у пилы профиля его тогда нет
+    // Штапик — свой участок, если он заведён (beadApart): у пилы профиля его тогда нет; москитный профиль — так же (mosqApart)
     const bead = (b) => b.bead ?? isBead(b);
-    const own = (b) => (props.view === 'reinf' ? b.reinf : props.view === 'bead' ? !b.reinf && bead(b) : !b.reinf && !(props.beadApart && bead(b)));
+    const own = (b) => (props.view === 'reinf' ? b.reinf : props.view === 'bead' ? !b.reinf && bead(b)
+      : !b.reinf && !(props.beadApart && bead(b)) && !(props.mosqApart && isMosq(b)));
     const cutRows = computed(() => groupBars((props.p.bars || []).filter(own)));
-    const weldRows = computed(() => groupBars((props.p.bars || []).filter((b) => !b.reinf && !isBead(b))));
+    // Сварка: рамки сеток не свариваются (собираются на уголках) — их здесь нет
+    const weldRows = computed(() => groupBars((props.p.bars || []).filter((b) => !b.reinf && !isBead(b) && !isMosq(b))));
     const mullRows = computed(() => groupBars((props.p.bars || []).filter((b) => !b.reinf && isMullion(b))));
     const joints = computed(() => (props.p.joints || []).filter((j) => !String(j.code).startsWith('bar_')));
     const drill = computed(() => props.p.geometry?.drill || []);
@@ -140,17 +152,17 @@ export const ProductDetail = {
       return props.hint ? [props.hint, ...base] : base;
     });
     const { ticks: qc, toggle: qcToggle } = useTicks(`shop.qc.${props.p.mark}`);
-    return { angle, num, cutRows, weldRows, mullRows, joints, drill, fills, beads, mine, checklist, qc, qcToggle };
+    return { angle, num, cutRows, weldRows, mullRows, joints, drill, DRILL_DOC, fills, beads, mine, mqCut, checklist, qc, qcToggle };
   },
 };
 
 /** Задание целиком: карты раскроя профиля / армирования, листы стекла, сводки фурнитуры, уплотнителя, остекления, сеток. */
 export const JobMaps = {
   name: 'JobMaps',
-  components: { CutViewer },
+  components: { CutViewer, SxIcon: Icon },
   props: { d: { type: Object, required: true }, color: { type: Function, required: true } },
   template: `
-    <div class="sx-maps sx-cutmaps" :class="cut ? 'sx-cutmaps--viewer' : 'sx-cutmaps--scroll'">
+    <div class="sx-maps sx-cutmaps" :class="cut || mqCutting ? 'sx-cutmaps--viewer' : 'sx-cutmaps--scroll'">
       <!-- Раскрой профиля, армирования и листы стекла — просмотр карт во всю панель (листать, на весь экран) -->
       <cut-viewer v-if="cut" :d="d" :color="color"/>
 
@@ -185,21 +197,27 @@ export const JobMaps = {
         </section>
       </template>
 
-      <!-- Москитные сетки -->
+      <!-- Москитные сетки: есть что резать — переключатель «Раскрой» (профиль рамок по цветам и полотно из рулона — в просмотре карт)
+           и «Сетки и комплект» (список сеток и комплектующие); резать нечего — только список -->
       <template v-else-if="view === 'mosquito'">
-        <section class="sx-card">
-          <h3>Сетки задания</h3>
-          <div class="sx-tablewrap" v-if="d.meshes.length"><table class="sx-table"><thead><tr><th>Изделие</th><th>Ств.</th><th class="r">Рамка</th><th>Полотно</th><th>Цвет</th><th class="r">Шт</th></tr></thead>
-            <tbody><tr v-for="(m, i) in d.meshes" :key="i"><td><span class="sx-mark" :style="{ background: color(m.mark) }">{{ m.mark }}</span></td><td>С{{ m.n }}</td><td class="r"><b>{{ m.w }} × {{ m.h }}</b></td><td>{{ m.mesh || '—' }}</td><td>{{ m.color || '—' }}</td><td class="r">{{ m.qty }}</td></tr></tbody></table></div>
-          <p v-else class="sx-muted">В задании нет сеток.</p>
-        </section>
-        <section v-if="d.kit.length" class="sx-card"><h3>Комплектующие</h3><kit-table :kit="d.kit"/></section>
+        <div v-if="mqCutting" class="sx-mqsw" role="tablist" aria-label="Раскрой или список сеток">
+          <button type="button" role="tab" class="sx-chipbtn" :class="{ 'is-on': mq === 'cut' }" :aria-selected="mq === 'cut'" aria-label="Раскрой: профиль рамок и полотно" title="Раскрой: профиль рамок и полотно" @click="mq = 'cut'"><sx-icon name="layers"/><span>Раскрой</span></button>
+          <button type="button" role="tab" class="sx-chipbtn" :class="{ 'is-on': mq === 'list' }" :aria-selected="mq === 'list'" aria-label="Сетки задания и комплектующие" title="Сетки задания и комплектующие" @click="mq = 'list'"><sx-icon name="st-mosquito"/><span>Сетки и комплект</span></button>
+        </div>
+        <!-- Просмотр не пересоздаётся при переключении: страница и отметки остаются -->
+        <cut-viewer v-if="mqCutting" v-show="mq === 'cut'" :d="d" :color="color"/>
+        <div v-if="mqCutting" v-show="mq === 'list'" class="sx-mqlist"><mosq-list :d="d" :color="color"/></div>
+        <mosq-list v-else :d="d" :color="color"/>
       </template>
     </div>`,
   setup(props) {
     const view = computed(() => props.d.station.view);
     // Профиль, армирование и стекло — карты раскроя (свой просмотр); остальное — сводные таблицы, листаются внутри панели
     const cut = computed(() => ['profile', 'reinf', 'bead', 'glass'].includes(view.value));
+    // Сетки: профиль рамок (только москитный — его отдаёт сервер этому участку) и полотно из рулона — в том же просмотре карт
+    const mqCutting = computed(() => view.value === 'mosquito'
+      && ((props.d.cutting?.articles || []).length > 0 || (props.d.mesh_cloth || []).some((m) => (m.rows || []).length || (m.oversize || []).length)));
+    const mq = ref('cut');
     const sealTotal = computed(() => {
       const m = new Map();
       for (const p of props.d.products) for (const s of p.seal || []) {
@@ -209,8 +227,26 @@ export const JobMaps = {
       }
       return [...m.values()];
     });
-    return { view, cut, sealTotal, num };
+    return { view, cut, mqCutting, mq, sealTotal, num };
   },
+};
+
+/** Сетки задания (по изделиям: рамка, нарезка профиля, кусок полотна) и комплектующие — список участка «Москитные сетки». */
+export const MosqList = {
+  name: 'MosqList',
+  props: { d: { type: Object, required: true }, color: { type: Function, required: true } },
+  template: `
+    <section class="sx-card">
+      <h3>Сетки задания</h3>
+      <div class="sx-tablewrap" v-if="d.meshes.length"><table class="sx-table sx-mqt"><thead><tr><th>Изделие</th><th>Ств.</th><th class="r">Рамка</th><th>Нарезка профиля</th><th>Полотно</th><th>Цвет</th><th class="r">Шт</th></tr></thead>
+        <tbody><tr v-for="(m, i) in d.meshes" :key="i"><td><span class="sx-mark" :style="{ background: color(m.mark) }">{{ m.mark }}</span></td><td>С{{ m.n }}</td><td class="r"><b>{{ m.w }} × {{ m.h }}</b></td>
+          <td><template v-if="mqCut(m)"><b>2 × {{ mqCut(m).w }} · 2 × {{ mqCut(m).h }}</b> <small>{{ mqCut(m).a }}°{{ m.sku ? ' · ' + m.sku : '' }}</small></template><span v-else class="sx-muted">нет профиля рамки</span></td>
+          <td>{{ m.mesh || '—' }}<template v-if="m.cloth_w"><br><b>{{ m.cloth_w }} × {{ m.cloth_h }}</b> <small>кусок</small></template></td>
+          <td>{{ m.color || '—' }}</td><td class="r">{{ m.qty }}</td></tr></tbody></table></div>
+      <p v-else class="sx-muted">В задании нет сеток.</p>
+    </section>
+    <section v-if="d.kit.length" class="sx-card"><h3>Комплектующие</h3><kit-table :kit="d.kit"/></section>`,
+  setup: () => ({ mqCut }),
 };
 
 /** Комплектация (фурнитура, уплотнитель, сетки) — таблица. */
@@ -223,6 +259,8 @@ export const KitTable = {
   setup: () => ({ num }),
 };
 JobMaps.components.KitTable = KitTable;
+JobMaps.components.MosqList = MosqList;
+MosqList.components = { KitTable };
 
 /** Есть ли у участка вкладка «по заданию целиком». */
-export const MAPS_TAB = { profile: 'Карты раскроя', reinf: 'Карты раскроя', bead: 'Карты раскроя', glass: 'Листы стекла', hardware: 'Все створки', seal: 'Всего на задание', glazing: 'Сводный список', mosquito: 'Все сетки' };
+export const MAPS_TAB = { profile: 'Карты раскроя', reinf: 'Карты раскроя', bead: 'Карты раскроя', glass: 'Листы стекла', hardware: 'Все створки', seal: 'Всего на задание', glazing: 'Сводный список', mosquito: 'Раскрой и сетки' };

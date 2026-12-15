@@ -112,7 +112,7 @@ export default {
                   <div class="sx-slide__info">
                     <dl class="sx-specs"><template v-for="(label, key) in DESC" :key="key"><div v-if="p.description[key]"><dt>{{ label }}</dt><dd>{{ p.description[key] }}</dd></div></template></dl>
                     <ul v-if="warns(p).length" class="sx-warn"><li v-for="w in warns(p)" :key="w">{{ w }}</li></ul>
-                    <product-detail :view="st.view" :p="p" :meshes="d.meshes" :hint="d.hint || ''" :bead-apart="!!d.bead_apart"/>
+                    <product-detail :view="st.view" :p="p" :meshes="d.meshes" :hint="d.hint || ''" :bead-apart="!!d.bead_apart" :mosq-apart="!!d.mosq_apart"/>
                   </div>
                 </div>
                 <div class="sx-unitsblock">
@@ -273,7 +273,8 @@ export default {
     const st = computed(() => d.value?.station || stationOf(stCode) || { code: stCode, name: '', icon: '', view: 'general' });
     const products = computed(() => d.value?.products || []);
     const mapsTab = computed(() => MAPS_TAB[st.value.view] || '');
-    const graphic = computed(() => GRAPHIC.includes(st.value.view));
+    // Панель «по заданию» во всю высоту (листается сама внутри): карты раскроя; у сеток — карты профиля и полотна или список
+    const graphic = computed(() => GRAPHIC.includes(st.value.view) || st.value.view === 'mosquito');
     const ordersText = computed(() => (d.value?.orders || []).map((o) => `№ ${o.number}${o.client_name ? ' ' + o.client_name : ''}`).join(' · '));
     // Срок пересчитывается раз в сутки: due() читает часы, и новый объект каждую секунду перерисовывал бы весь экран
     const dayKey = computed(() => new Date(serverNow()).toDateString());

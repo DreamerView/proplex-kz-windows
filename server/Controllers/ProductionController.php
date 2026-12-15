@@ -17,6 +17,8 @@ use App\Request;
 final class ProductionController
 {
     public const STATUSES = ['new' => 'Новое', 'in_work' => 'В работе', 'done' => 'Выполнено'];
+    /** Шаги подготовки задания, которые отмечают вручную (pw_jobs.steps): состав, раскрой профиля, раскрой стекла, документы в цех */
+    public const STEPS = ['compose', 'cut', 'glass', 'docs'];
 
     private static function t(string $name): string
     {
@@ -35,17 +37,33 @@ final class ProductionController
         $pdo = Database::pdo();
         $jobs = $pdo->query('SELECT * FROM ' . self::t('jobs') . ' ORDER BY created_at DESC, id DESC LIMIT 300')->fetchAll();
         $stageCount = count(self::stages());
-        $orderLists = self::orderLists(array_column($jobs, 'id'));
+        $ids = array_map('intval', array_column($jobs, 'id'));
+        $orderLists = self::orderLists($ids);
+        // Изделия (штук) по заказам и отметки выполнения — двумя запросами на весь список, а не по запросу на каждое задание
+        $perOrder = []; // id задания → [id заказа → штук изделий]
+        $numbers = [];  // id задания → номера заказов, в которых есть изделия (по порядку заказов)
+        $done = [];     // id задания → отметок выполнения
+        if ($ids) {
+            $in = implode(',', $ids);
+            $rows = $pdo->query('SELECT jo.job_id, o.id, o.number, SUM(GREATEST(1, c.quantity)) units FROM ' . self::t('job_orders') . ' jo JOIN '
+                . self::t('calculations') . ' c ON c.order_id = jo.order_id JOIN ' . self::t('orders') . " o ON o.id = jo.order_id
+                WHERE jo.job_id IN ($in) GROUP BY jo.job_id, o.id, o.number ORDER BY jo.job_id, o.id")->fetchAll();
+            foreach ($rows as $r) {
+                $perOrder[(int)$r['job_id']][(int)$r['id']] = (int)$r['units'];
+                $numbers[(int)$r['job_id']][] = $r['number'];
+            }
+            $done = $pdo->query('SELECT job_id, COUNT(*) FROM ' . self::t('job_progress') . " WHERE job_id IN ($in) GROUP BY job_id")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        }
         foreach ($jobs as &$j) {
-            $units = self::units((int)$j['id']);
-            $done = (int)$pdo->query('SELECT COUNT(*) FROM ' . self::t('job_progress') . ' WHERE job_id = ' . (int)$j['id'])->fetchColumn();
-            $j['orders'] = array_values(array_unique(array_column($units, 'order_number')));
-            $j['units'] = count($units);
-            $j['progress'] = $units && $stageCount ? round(min(100, $done / (count($units) * $stageCount) * 100)) : 0;
+            $id = (int)$j['id'];
+            $units = array_sum($perOrder[$id] ?? []);
+            $j['steps'] = self::stepsOf($j['steps'] ?? null);
+            $j['orders'] = array_values(array_unique($numbers[$id] ?? []));
+            $j['units'] = $units;
+            $j['progress'] = $units && $stageCount ? round(min(100, (int)($done[$id] ?? 0) / ($units * $stageCount) * 100)) : 0;
             $j['status_label'] = self::STATUSES[$j['status']] ?? $j['status'];
             // Заказы задания с клиентами (и заказы без изделий) — чтобы в списке было видно, чьи заказы в работе
-            $perOrder = array_count_values(array_column($units, 'order_id'));
-            $j['order_list'] = array_map(fn($o) => $o + ['units' => $perOrder[$o['id']] ?? 0], $orderLists[(int)$j['id']] ?? []);
+            $j['order_list'] = array_map(fn($o) => $o + ['units' => $perOrder[$id][$o['id']] ?? 0], $orderLists[$id] ?? []);
             $j['clients'] = array_values(array_unique(array_filter(array_column($j['order_list'], 'client'), fn($c) => trim((string)$c) !== '')));
         }
         unset($j);
@@ -67,6 +85,26 @@ final class ProductionController
         return $out;
     }
 
+    /** Отметки шагов подготовки (pw_jobs.steps) → {шаг: 'ГГГГ-ММ-ДД ЧЧ:ММ:СС'}; нет отметок — пустой объект {} (не массив []). */
+    private static function stepsOf(?string $raw): object
+    {
+        $a = $raw !== null && $raw !== '' ? json_decode($raw, true) : null;
+        $a = is_array($a) ? array_filter($a, 'is_string') : [];
+        // По порядку шагов (MySQL хранит ключи JSON в своём порядке); чужие ключи — прочь
+        return (object)array_intersect_key(array_merge(array_flip(self::STEPS), $a), $a, array_flip(self::STEPS));
+    }
+
+    /** Дата «ГГГГ-ММ-ДД» из запроса: пусто → null, настоящая дата → она, иначе 422 (а не ошибка базы 500 на «2026-02-30»). */
+    private static function dateIn(mixed $v, string $field): ?string
+    {
+        $s = is_scalar($v) ? trim((string)$v) : ($v === null ? '' : '-');
+        if ($s === '') return null;
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $s, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+            throw new HttpException('Ошибка валидации', 422, [$field => 'Дата ГГГГ-ММ-ДД']);
+        }
+        return $s;
+    }
+
     public static function store(Request $r): array
     {
         $in = $r->json();
@@ -83,8 +121,7 @@ final class ProductionController
         $s = $pdo->prepare('SELECT MAX(CAST(SUBSTRING(number, 8) AS UNSIGNED)) FROM ' . self::t('jobs') . ' WHERE number LIKE ?');
         $s->execute(["Ц-$year-%"]);
         $number = sprintf('Ц-%s-%04d', $year, (int)$s->fetchColumn() + 1);
-        $due = (string)($in['due_date'] ?? '');
-        if ($due !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $due)) throw new HttpException('Ошибка валидации', 422, ['due_date' => 'Дата ГГГГ-ММ-ДД']);
+        $due = self::dateIn($in['due_date'] ?? null, 'due_date');
 
         $pdo->beginTransaction();
         $pdo->prepare('INSERT INTO ' . self::t('jobs') . ' (number, title, due_date, notes) VALUES (?, ?, ?, ?)')
@@ -107,6 +144,7 @@ final class ProductionController
     public static function show(Request $r, array $p): array
     {
         $job = self::find((int)$p['id']);
+        $job['steps'] = self::stepsOf($job['steps'] ?? null);
         $units = self::units($job['id']);
         $progress = [];
         $rows = Database::pdo()->prepare('SELECT mark, stage, done_at FROM ' . self::t('job_progress') . ' WHERE job_id = ?');
@@ -124,12 +162,25 @@ final class ProductionController
         $in = $r->json();
         $d = [];
         if (isset($in['status']) && isset(self::STATUSES[$in['status']])) $d['status'] = $in['status'];
-        if (array_key_exists('due_date', $in)) $d['due_date'] = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$in['due_date']) ? $in['due_date'] : null;
+        if (array_key_exists('due_date', $in)) $d['due_date'] = self::dateIn($in['due_date'], 'due_date');
         foreach (['title' => 160, 'notes' => 4000] as $k => $max) {
             if (array_key_exists($k, $in)) $d[$k] = mb_substr(trim((string)$in[$k]), 0, $max) ?: null;
         }
+        // Отметки шагов подготовки {шаг: true — сделан сейчас, null (или false) — снять}: добавляются к уже стоящим; чужие ключи пропускаются
+        if (isset($in['steps']) && is_array($in['steps'])) {
+            $steps = (array)self::stepsOf($job['steps'] ?? null);
+            $now = null;
+            foreach ($in['steps'] as $k => $v) {
+                if (!in_array($k, self::STEPS, true)) continue;
+                if ($v === true) $steps[$k] = $now ??= (string)Database::pdo()->query('SELECT NOW()')->fetchColumn();
+                elseif ($v === null || $v === false) unset($steps[$k]);
+            }
+            $d['steps'] = $steps ? json_encode($steps, JSON_UNESCAPED_UNICODE) : null;
+        }
         if ($d) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
+            // Только отметки шагов — время изменения задания не трогаем: по нему планшеты цеха показывают недавно выполненные задания
+            if (array_keys($d) === ['steps']) $set .= ', `updated_at` = `updated_at`';
             Database::pdo()->prepare('UPDATE ' . self::t('jobs') . " SET $set WHERE id = ?")->execute([...array_values($d), $job['id']]);
         }
         return self::show($r, $p);
@@ -198,20 +249,23 @@ final class ProductionController
     /** Изделия задания поштучно: маркировка «заказ/позиция[#экземпляр]» — как в раскрое. */
     public static function units(int $jobId): array
     {
-        $rows = Database::pdo()->query('SELECT c.id, c.order_id, c.position, c.name, c.quantity, c.snapshot, o.number order_number, cl.name client_name
+        // Из снимка расчёта нужен только размер: база отдаёт один кусок JSON, а не весь снимок (он большой — разбор тормозил список и планшеты)
+        $rows = Database::pdo()->query('SELECT c.id, c.order_id, c.position, c.name, c.quantity, JSON_EXTRACT(c.snapshot, \'$.description.size\') size_json,
+            o.number order_number, cl.name client_name
             FROM ' . self::t('job_orders') . ' jo JOIN ' . self::t('calculations') . ' c ON c.order_id = jo.order_id
             JOIN ' . self::t('orders') . ' o ON o.id = jo.order_id LEFT JOIN ' . self::t('clients') . ' cl ON cl.id = o.client_id
             WHERE jo.job_id = ' . $jobId . ' ORDER BY o.id, c.position, c.id')->fetchAll();
         $out = [];
         foreach ($rows as $it) {
             $qty = max(1, (int)$it['quantity']);
-            $snap = $it['snapshot'] ? json_decode($it['snapshot'], true) : [];
+            // Кусок JSON разбирается как раньше весь снимок: строка, число и null (→ '') — те же, что были
+            $size = $it['size_json'] !== null ? json_decode((string)$it['size_json'], true) : null;
             $base = $it['order_number'] . '/' . ($it['position'] ?: $it['id']);
             for ($k = 1; $k <= $qty; $k++) {
                 $out[] = [
                     'mark' => $base . ($qty > 1 ? "#$k" : ''), 'base' => $base, 'item_id' => (int)$it['id'],
                     'order_id' => (int)$it['order_id'], 'order_number' => $it['order_number'], 'client' => $it['client_name'],
-                    'name' => $it['name'], 'size' => $snap['description']['size'] ?? '', 'instance' => $k, 'qty' => $qty,
+                    'name' => $it['name'], 'size' => $size ?? '', 'instance' => $k, 'qty' => $qty,
                 ];
             }
         }
@@ -253,16 +307,18 @@ final class ProductionController
                 continue;
             }
             $g = $res['geometry'];
-            // Брусья по элементам (из карты раскроя изделия)
+            // Брусья по элементам (из карты раскроя изделия): роль — из справочника по артикулу (и у зафиксированных расчётов)
             $bars = [];
             foreach ($res['cuts'] as $cut) {
+                $role = (string)($roles[(int)($cut['article_id'] ?? 0)] ?? $cut['role'] ?? '');
                 foreach (\App\Calc\CutOptimizer::pieces($cut) as $pc) {
                     $bars[] = ['sku' => $cut['sku'], 'name' => $cut['name'], 'label' => $pc['label'], 'len' => $pc['len'], 'angle' => $pc['angle'],
-                        'reinf' => str_starts_with((string)($roles[(int)($cut['article_id'] ?? 0)] ?? ''), 'reinf_'),
-                        'bead' => ($roles[(int)($cut['article_id'] ?? 0)] ?? '') === 'bead'];
+                        'role' => $role, 'reinf' => str_starts_with($role, 'reinf_'), 'bead' => $role === 'bead', 'mosq' => $role === 'mosq_profile'];
                 }
             }
-            usort($bars, fn($a, $b) => [$a['sku'], $a['label']] <=> [$b['sku'], $b['label']]);
+            // Рама → створка → импост → … (CutOptimizer::ROLE_ORDER), внутри — по артикулу и подписи («Створка 2» раньше «Створка 10»)
+            usort($bars, fn($a, $b) => (\App\Calc\CutOptimizer::roleRank($a['role']) <=> \App\Calc\CutOptimizer::roleRank($b['role']))
+                ?: strcmp((string)$a['sku'], (string)$b['sku']) ?: strnatcmp((string)$a['label'], (string)$b['label']));
             $sashes = [];
             $fills = [];
             foreach ($g['cells'] as $cell) {
@@ -285,8 +341,8 @@ final class ProductionController
                 if (($b['count'] ?? 'item') === 'order') $kit[$k]['po'][$it['order_number']] = max($kit[$k]['po'][$it['order_number']] ?? 0, (float)$b['qty']);
                 else $kit[$k]['qty'] += $b['qty'] * $qty;
             }
-            // Москитные сетки: рамки по размерам, нарезка профиля (45°), крепления
-            foreach ($res['meshes'] ?? [] as $m) {
+            // Москитные сетки: рамки по размерам, нарезка профиля (cut_w × cut_h, угол), кусок полотна; у старых расчётов — из отрезков
+            foreach (CuttingController::meshList($res, $catalog, $set) as $m) {
                 $meshes[] = $m + ['mark' => $base, 'qty' => $qty, 'product' => $it['name']];
             }
             // Уплотнитель на одно изделие — для участка «Уплотнитель» на планшете цеха
@@ -321,7 +377,8 @@ final class ProductionController
         ]) : null;
         $company = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE skey IN ('company_name', 'company_phone')")->fetchAll(\PDO::FETCH_KEY_PAIR);
         return [
-            'job' => $job, 'products' => $products, 'glass' => $glass, 'kit' => $kit, 'meshes' => $meshes, 'cutting' => $cutting,
+            // Отметки шагов подготовки — в GET /jobs/{id}; документы (и планшеты) получают задание как раньше
+            'job' => array_diff_key($job, ['steps' => 0]), 'products' => $products, 'glass' => $glass, 'kit' => $kit, 'meshes' => $meshes, 'cutting' => $cutting,
             'errors' => $errors, 'company' => $company, 'date' => date('Y-m-d'),
         ];
     }

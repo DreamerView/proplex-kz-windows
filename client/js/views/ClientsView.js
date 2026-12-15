@@ -1,4 +1,4 @@
-import { ref, watch, onMounted } from 'vue';
+import { ref, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, date } from '../format.js';
@@ -18,7 +18,7 @@ export default {
     </section>
     <section class="card">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
-      <p v-else-if="!clients.length" class="muted empty">{{ q ? 'Никого не нашли.' : 'Клиентов пока нет.' }}</p>
+      <p v-else-if="!clients.length" class="muted empty">{{ !loaded ? 'Загрузка…' : q ? 'Никого не нашли.' : 'Клиентов пока нет.' }}</p>
       <div v-else class="table-wrap">
         <table class="spec-t ord-t cl-t">
           <thead><tr><th>Клиент</th><th>Телефон</th><th>Адрес</th><th>Источник</th><th>Заказов</th><th>Сумма</th><th>Долг</th><th>Последний заказ</th></tr></thead>
@@ -43,16 +43,26 @@ export default {
     const q = ref('');
     const error = ref('');
     const creating = ref(false);
+    const loaded = ref(false);
+    // Ответ на старую строку поиска (пришёл позже нового) не показываем — сверяем номер запроса
+    let seq = 0;
     const load = async () => {
+      const my = ++seq;
       try {
-        clients.value = (await api.clients({ q: q.value })).data;
+        const list = (await api.clients({ q: q.value })).data;
+        if (my !== seq) return;
+        clients.value = list;
+        error.value = '';
       } catch (e) {
-        error.value = e.message;
+        if (my === seq) error.value = e.message;
+      } finally {
+        if (my === seq) loaded.value = true;
       }
     };
     let t = null;
     watch(q, () => { clearTimeout(t); t = setTimeout(load, 250); });
     onMounted(load);
-    return { clients, q, error, creating, money, date };
+    onUnmounted(() => { clearTimeout(t); seq++; });
+    return { clients, q, error, creating, loaded, money, date };
   },
 };

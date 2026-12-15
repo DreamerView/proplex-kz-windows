@@ -194,6 +194,34 @@ final class Catalog
         return $list[0] ?? null;
     }
 
+    /** Москитные системы списком ($all — и отключённые: для старых расчётов). */
+    public function mosqSystems(bool $all = false): array
+    {
+        return $this->rows('mosq_systems', $all ? '1 = 1' : 'active = 1', 'sort, id');
+    }
+
+    /** Полотна москитных сеток списком ($all — и отключённые). */
+    public function mosqMeshes(bool $all = false): array
+    {
+        return $this->rows('mosq_meshes', $all ? '1 = 1' : 'active = 1', 'sort, id');
+    }
+
+    /** Москитная система по id или по названию (и отключённая) — для зафиксированных расчётов, где есть только название. */
+    public function mosqSystemFind(?int $id, string $name = ''): ?array
+    {
+        foreach ($this->mosqSystems(true) as $s) if ($id && (int)$s['id'] === $id) return $s;
+        foreach ($this->mosqSystems(true) as $s) if ($name !== '' && $s['name'] === $name) return $s;
+        return null;
+    }
+
+    /** Полотно по id или по названию (и отключённое). */
+    public function mosqMeshFind(?int $id, string $name = ''): ?array
+    {
+        foreach ($this->mosqMeshes(true) as $s) if ($id && (int)$s['id'] === $id) return $s;
+        foreach ($this->mosqMeshes(true) as $s) if ($name !== '' && $s['name'] === $name) return $s;
+        return null;
+    }
+
     /** Состав оконной фурнитуры (детали от поставщика), пусто — считается по цене комплекта. */
     /** Прилегания заполнений системы (и общие — без системы). */
     public function glazingRules(int $systemId): array

@@ -9,7 +9,11 @@ import OrderDocuments from '../components/OrderDocuments.js';
 import OrderCosts from '../components/OrderCosts.js';
 import ObjectProgress from '../components/ObjectProgress.js';
 import StageBar from '../components/StageBar.js';
-import Ico, { closeDd, dismissDd } from '../components/Ico.js';
+import Ico, { closeDd, dismissDd, lockTitle } from '../components/Ico.js';
+
+/** Задание в цех: «Ц-2026-0003» → «Ц-0003»; состояние — для подсказки. */
+const jobNo = (j) => String(j.number || '№ ' + j.id).replace(/^(\D+)-\d{4}-/, '$1-');
+const JOB_ST = { new: 'новое', in_work: 'в работе', done: 'выполнено' };
 
 /**
  * Страница заказа — «лист заказа»: каждый факт показан один раз.
@@ -28,6 +32,11 @@ export default {
           <router-link to="/orders" class="ov-ib ov-back" title="К списку заказов"><ico n="back"/></router-link>
           <h2 class="ov-title" :title="'Полный номер ' + o.number">Заказ {{ shortNo(o.number) }}</h2>
           <span class="ov-faint">от {{ date(o.created_at) }}</span>
+          <!-- Замок заказа: закрыт — состав и цены не меняются (сервер не даст), снять может тот, кто ведёт заказы -->
+          <button v-if="canLock" type="button" class="olock-btn" :class="{ 'is-on': locked }" aria-label="Замок заказа" :aria-pressed="locked ? 'true' : 'false'" :disabled="locking"
+                  :title="locked ? lockTitle(o) + ' — нажмите, чтобы снять замок' : 'Закрыть замком: состав, цены и скидка не будут меняться'" @click="toggleLock">
+            <ico :n="locked ? 'lockf' : 'unlock'"/><span v-if="locked">замок</span></button>
+          <span v-else-if="locked" class="olock-btn is-on is-static" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/><span>замок</span></span>
           <span v-if="+o.is_object" class="ov-tag" title="Объектовый заказ: учёт изготовления, отгрузок, монтажа и приёмки по каждому изделию">объект</span>
           <label v-if="!orderStages.length" class="ov-status" title="Сменить статус">
             <i class="dot" :class="'dot--' + tone[o.status]"></i><span>{{ statuses[o.status] || o.status }}</span><ico n="chev"/>
@@ -36,9 +45,14 @@ export default {
           <span class="ov-sp"></span>
           <nav v-if="o.items.length" class="ov-tools" aria-label="Работа с заказом">
             <router-link :to="'/orders/' + o.id + '/kp'" title="Коммерческое предложение">КП</router-link>
-            <router-link :to="'/jobs?new=1&orders=' + o.id" title="Задание в цех">В цех</router-link>
-            <router-link :to="'/cutting?orders=' + o.id" title="Раскрой профиля">Раскрой</router-link>
-            <router-link :to="'/cutting/glass?orders=' + o.id" title="Раскрой стекла по листам">Стекло</router-link>
+            <!-- Заказ уже в цехе: раскрой, стекло и документы — в задании -->
+            <router-link v-for="j in o.jobs || []" :key="'j' + j.id" :to="'/jobs/' + j.id"
+                         :title="'Задание в цех ' + j.number + (JOB_ST[j.status] ? ' — ' + JOB_ST[j.status] : '') + ': состав, раскрой, стекло, документы и доска этапов'">Задание {{ jobNo(j) }}</router-link>
+            <template v-if="!o.jobs?.length">
+              <router-link :to="'/jobs?new=1&orders=' + o.id" title="Задание в цех">В цех</router-link>
+              <router-link :to="'/cutting?orders=' + o.id" title="Раскрой профиля">Раскрой</router-link>
+              <router-link :to="'/cutting/glass?orders=' + o.id" title="Раскрой стекла по листам">Стекло</router-link>
+            </template>
             <router-link :to="'/purchase?orders=' + o.id" title="Заказ материалов поставщикам">Поставщикам</router-link>
           </nav>
           <button v-if="next" type="button" class="btn btn--sm ov-next" :title="next.hint" @click="next.go()">{{ next.label }}<ico n="arrow"/></button>
@@ -47,8 +61,10 @@ export default {
             <div class="ov-menu">
               <label class="ov-menu__check"><input type="checkbox" :checked="+o.is_object" :disabled="!canEdit" @change="closeDd($event); patch({ is_object: $event.target.checked })">
                 <span>Объектовый заказ<small>учёт изготовления, отгрузок, монтажа и приёмки по каждому изделию</small></span></label>
-              <template v-if="canDelete"><hr>
-              <button type="button" class="is-danger" @click="closeDd($event); removeOrder()"><ico n="trash"/>Удалить заказ</button></template>
+              <template v-if="canEdit"><hr>
+              <button type="button" :disabled="copying" @click="closeDd($event); copyOrder()"><ico n="copy"/>Создать копию<small>новый номер, те же изделия и цены; оплаты и документы не копируются</small></button></template>
+              <template v-if="mayDelete"><hr>
+              <button type="button" class="is-danger" :disabled="locked" @click="closeDd($event); removeOrder()"><ico n="trash"/>Удалить заказ<small v-if="locked">сначала снимите замок</small></button></template>
             </div>
           </details>
         </div>
@@ -73,9 +89,9 @@ export default {
             <div v-if="o.client" class="ov-v ov-client">
               <span class="ov-ava">{{ initials(o.client.name) }}</span>
               <router-link :to="'/clients/' + o.client.id" class="ov-ellip" :title="o.client.name">{{ o.client.name }}</router-link>
-              <button v-if="canEdit" type="button" class="ov-ib ov-ib--xs" :class="{ 'is-on': pickClient }" title="Сменить клиента" @click="pickClient = !pickClient"><ico n="chev"/></button>
+              <button v-if="canTerms" type="button" class="ov-ib ov-ib--xs" :class="{ 'is-on': pickClient }" title="Сменить клиента" @click="pickClient = !pickClient"><ico n="chev"/></button>
             </div>
-            <button v-else type="button" class="ov-v ov-set" :disabled="!canEdit" @click="pickClient = !pickClient">выбрать клиента</button>
+            <button v-else type="button" class="ov-v ov-set" :disabled="!canTerms" @click="pickClient = !pickClient">выбрать клиента</button>
             <small v-if="clientSub" class="ov-sub ov-ellip" :title="clientSub">{{ clientSub }}</small>
             <div v-if="pickClient" class="ov-pop"><client-picker @pick="setClient" @cancel="pickClient = false"/></div>
           </div>
@@ -92,7 +108,7 @@ export default {
             <span v-else class="ov-v ov-none">нет <router-link v-if="o.client" :to="'/clients/' + o.client.id">дополнить</router-link></span>
           </div>
           <label class="ov-cell ov-cell--addr"><span class="ov-k">Адрес объекта</span>
-            <input class="ov-in" :value="o.object_address" placeholder="указать адрес" :title="o.object_address || ''" :disabled="!canEdit" @change="patch({ object_address: $event.target.value })"></label>
+            <input class="ov-in" :value="o.object_address" placeholder="указать адрес" :title="o.object_address || ''" :disabled="!canTerms" @change="patch({ object_address: $event.target.value })"></label>
           <div v-for="d in DATES" :key="d.k" class="ov-cell ov-cell--date" :class="{ 'is-needed': d.k === 'install_date' && o.status === 'ready' && !o.install_date }">
             <span class="ov-k">{{ d.t }}</span>
             <input v-if="o[d.k] || dateEdit === d.k" :ref="(el) => (dateEls[d.k] = el)" class="ov-in" type="date" :value="o[d.k]" :disabled="!canEdit"
@@ -122,10 +138,11 @@ export default {
               <h3 class="ov-h">Изделия <span v-if="o.items.length" class="ov-count" title="Всего изделий в заказе">{{ num(o.items_qty, 0) }} шт</span>
                 <small v-if="o.items.length">{{ o.items.length }} {{ plural(o.items.length, 'позиция', 'позиции', 'позиций') }}<template v-if="area > 0"> · {{ num(area, 2) }} м²</template></small></h3>
               <details v-if="o.frozen" class="ov-dd">
-                <summary class="ov-lock" title="Спецификация зафиксирована"><ico n="lock"/>зафиксировано {{ o.frozen_at ? date(o.frozen_at) : '' }}</summary>
+                <summary class="ov-lock" title="Спецификация зафиксирована"><ico n="pin"/>зафиксировано {{ o.frozen_at ? date(o.frozen_at) : '' }}</summary>
                 <div class="ov-menu ov-menu--text">
                   <p>С договора цех, раскрой и закупка считаются по зафиксированной спецификации — новые цены и правила справочников на заказ не влияют.</p>
-                  <button v-if="canEdit" type="button" class="btn btn--ghost btn--sm" :disabled="refreshing" @click="closeDd($event); refreshSpec()">Обновить по текущим справочникам</button>
+                  <p v-if="locked">Заказ закрыт замком — обновить спецификацию можно после снятия замка.</p>
+                  <button v-else-if="canEdit" type="button" class="btn btn--ghost btn--sm" :disabled="refreshing" @click="closeDd($event); refreshSpec()">Обновить по текущим справочникам</button>
                 </div>
               </details>
               <span class="ov-sp"></span>
@@ -133,6 +150,8 @@ export default {
             </div>
             <p v-if="refreshMsg" class="ov-note-line"><ico n="check"/><span>{{ refreshMsg }}</span>
               <button type="button" class="ov-ib ov-ib--xs" title="Скрыть" @click="refreshMsg = ''"><ico n="x"/></button></p>
+            <p v-if="locked" class="olock-note" :title="lockTitle(o)"><ico n="lockf"/><span>Заказ закрыт замком — состав и цены не меняются.</span>
+              <button v-if="canLock" type="button" class="ov-link" :disabled="locking" @click="toggleLock">Снять замок</button></p>
             <p v-if="!o.items.length" class="ov-empty">Изделий пока нет<template v-if="canCalc"> — «+ Изделие» откроет конструктор</template>.</p>
             <article v-for="(it, i) in o.items" :key="it.id" class="ov-item">
               <router-link :to="'/orders/' + o.id + '/items/' + it.id" class="ov-item__pic" :title="'Открыть «' + it.name + '» в конструкторе'">
@@ -190,11 +209,11 @@ export default {
               <div v-for="(label, key) in SECTIONS" :key="key" v-show="sections[key] > 0 && (sections.install > 0 || sections.glass > 0)" class="ov-row ov-row--sub">
                 <span>в т.ч. {{ label }}</span><span>{{ money(sections[key]) }}</span></div>
               <label class="ov-row"><span>Скидка, %</span>
-                <input class="ov-in ov-in--num" type="number" min="0" max="100" step="0.5" :value="+o.discount_pct" :disabled="!canEdit" @change="patch({ discount_pct: $event.target.value })"></label>
+                <input class="ov-in ov-in--num" type="number" min="0" max="100" step="0.5" :value="+o.discount_pct" :disabled="!canTerms" @change="patch({ discount_pct: $event.target.value })"></label>
               <div v-if="o.discount > 0" class="ov-row ov-row--sub"><span>скидка</span><span>− {{ money(o.discount) }}</span></div>
               <label class="ov-row"><span>Доп. услуги, ₸</span>
-                <input class="ov-in ov-in--num" type="number" min="0" step="100" :value="+o.extra_price" :disabled="!canEdit" @change="patch({ extra_price: $event.target.value })"></label>
-              <input v-if="+o.extra_price > 0" class="ov-in ov-in--line" :value="o.extra_note" placeholder="что входит: доставка, демонтаж…" :disabled="!canEdit" @change="patch({ extra_note: $event.target.value })">
+                <input class="ov-in ov-in--num" type="number" min="0" step="100" :value="+o.extra_price" :disabled="!canTerms" @change="patch({ extra_price: $event.target.value })"></label>
+              <input v-if="+o.extra_price > 0" class="ov-in ov-in--line" :value="o.extra_note" placeholder="что входит: доставка, демонтаж…" :disabled="!canTerms" @change="patch({ extra_note: $event.target.value })">
               <div v-if="o.costs_bill > 0" class="ov-row"><span>Доп. расходы в цене</span><span>+ {{ money(o.costs_bill) }}</span></div>
             </div>
             <div class="ov-bar" :title="'Оплачено ' + num(paidPct, 0) + '%'"><i :style="{ width: paidPct + '%' }"></i></div>
@@ -233,7 +252,7 @@ export default {
                 <div v-if="o.costs_bill > 0" class="ov-row"><span>Доп. расходы (в цене)</span><span>− {{ money(o.costs_bill) }}</span></div>
                 <div v-if="o.costs_own > 0" class="ov-row"><span>Наши доп. расходы, риски</span><span>− {{ money(o.costs_own) }}</span></div>
                 <label class="ov-row"><span>Налог, %
-                  <input class="ov-in ov-in--num ov-in--tax" type="number" step="0.5" min="0" max="50" :value="o.tax_pct ?? ''" :placeholder="taxDefault" :disabled="!canEdit"
+                  <input class="ov-in ov-in--num ov-in--tax" type="number" step="0.5" min="0" max="50" :value="o.tax_pct ?? ''" :placeholder="taxDefault" :disabled="!canTerms"
                          title="Налог с выручки, %. Пусто — по умолчанию из «Компания и КП»" @change="patch({ tax_pct: $event.target.value })"></span>
                   <span>− {{ money(o.tax) }}</span></label>
               </div>
@@ -331,7 +350,8 @@ export default {
           savedT = setTimeout(() => (saved.value = false), 1200);
         }
       } catch (e) {
-        error.value = e.errors ? Object.values(e.errors).join('; ') : e.message;
+        // errors у ApiError всегда объект (часто пустой) — тогда текст ошибки (например, отказ из-за замка)
+        error.value = e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message;
       }
     };
 
@@ -363,6 +383,7 @@ export default {
       load();
     }
     async function removeOrder() {
+      if (!canDelete.value) return;
       if (!confirm(`Удалить заказ № ${o.value.number} вместе с изделиями и оплатами?`)) return;
       try { await api.deleteOrder(id); router.push('/orders'); } catch (e) { error.value = e.message; }
     }
@@ -418,6 +439,32 @@ export default {
     const history = ref(null);
     const loadHistory = async () => { try { history.value = (await api.audit({ order_id: route.params.id, limit: 200 })).data; } catch { history.value = []; } };
     const canEdit = computed(() => can('orders'));
+    // ----- Замок: состав, цены, скидка, клиент и адрес не меняются; статус, даты, оплаты, документы — можно -----
+    const locked = computed(() => !!o.value?.locked_at);
+    const canLock = computed(() => can('orders'));
+    /** Условия сделки (клиент, адрес, скидка, доп. услуги, налог) — правит тот, кто ведёт заказы, пока заказ не под замком. */
+    const canTerms = computed(() => canEdit.value && !locked.value);
+    const locking = ref(false);
+    async function toggleLock() {
+      if (locking.value || !o.value) return;
+      const on = !locked.value;
+      if (!on && !confirm('Снять замок? Состав, цены и скидку заказа снова можно будет менять; до договора спецификация опять считается по текущим справочникам.')) return;
+      locking.value = true;
+      pickClient.value = false;
+      await run(() => (on ? api.lockOrder(id) : api.unlockOrder(id)));
+      locking.value = false;
+      if (history.value) loadHistory();
+    }
+    const copying = ref(false);
+    async function copyOrder() {
+      if (copying.value) return;
+      copying.value = true;
+      error.value = '';
+      try {
+        const r = await api.copyOrder(id);
+        router.push('/orders/' + (r.data?.id ?? r.id));
+      } catch (e) { error.value = e.message; } finally { copying.value = false; }
+    }
     const refreshing = ref(false);
     const refreshMsg = ref('');
     async function refreshSpec() {
@@ -438,9 +485,12 @@ export default {
       if (!x) return null;
       const id = x.id;
       const go = (path) => () => router.push(path);
+      // Под замком: шаги, которым нужен состав или клиент, — только после снятия замка; остальное (КП, договор, оплата, цех, монтаж) идёт как обычно
+      const unlock = can('orders') ? { label: 'Снять замок', hint: 'Заказ закрыт замком — чтобы менять состав и клиента, снимите замок', go: toggleLock } : null;
       // Изделия добавляет тот, у кого «расчёт изделий» (сервер проверяет calc)
-      if (!x.items.length) return can('calc') ? { label: 'Добавить изделие', hint: 'Рассчитать первое изделие заказа', go: go('/orders/' + id + '/items/new') } : null;
+      if (!x.items.length) return locked.value ? (can('calc') ? unlock : null) : can('calc') ? { label: 'Добавить изделие', hint: 'Рассчитать первое изделие заказа', go: go('/orders/' + id + '/items/new') } : null;
       if (!can('orders')) return null;
+      if (x.status === 'draft' && locked.value) return unlock;
       switch (x.status) {
         case 'draft':
           return { label: 'Указать клиента', hint: 'Черновик станет заявкой, когда у заказа появится клиент', go: () => { pickClient.value = true; scrollTo('.ov-pass'); } };
@@ -452,8 +502,12 @@ export default {
           return can('payments') ? { label: 'Внести предоплату', hint: 'Оплата переведёт заказ в «Предоплата получена»', go: () => { scrollTo('.ov-money'); openPay(true); } } : null;
         case 'prepaid':
           return can('jobs') ? { label: 'Передать в цех', hint: 'Задание в цех — заказ станет «В производстве»', go: go('/jobs?new=1&orders=' + id) } : null;
-        case 'production':
-          return { label: 'Задание в цехе', hint: 'Когда цех отметит все этапы, заказ сам станет «Готов к монтажу»', go: go('/jobs') };
+        case 'production': {
+          // Заданий у заказа может быть несколько (сервер отдаёт старые сначала) — к последнему невыполненному, иначе к последнему
+          const j = [...(x.jobs || [])].reverse().find((y) => y.status !== 'done') || (x.jobs || []).at(-1);
+          return { label: 'Задание в цехе', hint: 'Когда цех отметит все этапы, заказ сам станет «Готов к монтажу»',
+            go: go(j ? '/jobs/' + j.id + '?step=shop' : '/jobs') };
+        }
         case 'ready':
           return x.install_date
             ? { label: 'Начать монтаж', hint: 'Статус «Монтаж»', go: () => patch({ status: 'installing' }) }
@@ -465,15 +519,17 @@ export default {
       }
     });
     const canCost = computed(() => can('cost'));
-    const canDelete = computed(() => can('orders.delete'));
-    const canCalc = computed(() => can('calc'));
+    // Удалить заказ и менять изделия под замком нельзя; оплаты — можно
+    const mayDelete = computed(() => can('orders.delete'));
+    const canDelete = computed(() => mayDelete.value && !locked.value);
+    const canCalc = computed(() => can('calc') && !locked.value);
     const canPay = computed(() => can('payments'));
-    return { canDelete, canCalc, canPay, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
+    return { canDelete, mayDelete, canCalc, canPay, locked, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost,
       o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, sections, SECTIONS,
       DATES, dateEdit, dateEls, openDate, noteOpen, noteEl, toggleNote, warnOpen, calcOpen, econOpen, payAmount, openPay, docsRef, closeDd,
       load, patch, setClient, addPayment, removePayment, duplicate, removeItem, removeOrder,
-      money, num, date, shortNo, tone: STATUS_TONE, DESC,
+      money, num, date, shortNo, tone: STATUS_TONE, DESC, jobNo, JOB_ST,
     };
   },
 };

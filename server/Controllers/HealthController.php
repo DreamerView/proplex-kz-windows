@@ -21,6 +21,8 @@ final class HealthController
             'app' => Env::get('APP_NAME'),
             'env' => Env::get('APP_ENV'),
             'php' => PHP_VERSION,
+            // Как PHP запущен: fpm-fcgi / litespeed — фоновая работа после ответа; cgi-fcgi, apache2handler — нужен bin/cron.php
+            'sapi' => PHP_SAPI,
             'database' => $db,
             'time' => date(DATE_ATOM),
             // Включена ли защита паролем (APP_PASSWORD) — интерфейс предупредит, если сайт открыт без неё

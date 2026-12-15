@@ -1,9 +1,10 @@
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
 import { num, STATUS_TONE } from '../format.js';
 import CutBar from '../components/CutBar.js';
+import ClothRow, { groupRows, pieceMarks, pieceLabel, clothMark } from '../components/ClothRow.js';
 import { markColors } from '../markColors.js';
 import OrderPicker from '../components/OrderPicker.js';
 
@@ -26,18 +27,8 @@ export function ordersByClient(numbers, ids, list, full = false) {
   return [...groups].map(([client, nums]) => (client ? client + ' ' : '') + nums.join(', ')).join(' · ');
 }
 
-/**
- * Раскрой и оптимизация по заказам. Экран — компактно: параметры в одну строку, итог хлыстов по артикулам,
- * карты по артикулам, деловые остатки. Печать / PDF — отдельная форма для цеха (только при печати):
- * итог хлыстов, по каждому хлысту — отрезки с заказом, изделием, элементом и углом, остаток.
- */
-export default {
-  name: 'CuttingView',
-  components: { CutBar, OrderPicker },
-  template: `
-    <!-- Заказы и параметры раскроя -->
-    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build" collapsible
-                  title="Заказы для раскроя" hint="профиль, армирование, штапик и доборы — карты резки хлыстов" action="Рассчитать раскрой">
+/** Параметры раскроя: на своей странице — в выборе заказов, внутри задания — в свёрнутом блоке. */
+const OPTS = `
       <div class="opt-grid">
         <label class="opt-f" title="Обрезка торца в начале хлыста"><span>Кант в начале</span><span class="ig"><input type="number" min="0" step="1" v-model.number="opt.trim" placeholder="из настроек"><i>мм</i></span></label>
         <label class="opt-f" title="Обрезка в конце хлыста"><span>Кант в конце</span><span class="ig"><input type="number" min="0" step="1" v-model.number="opt.trim_end" placeholder="из настроек"><i>мм</i></span></label>
@@ -51,11 +42,53 @@ export default {
         <label class="sw" title="Сначала резать из деловых остатков склада (раздел «Склад»), потом — из новых хлыстов">
           <input type="checkbox" :checked="opt.use_remnants !== false" @change="opt.use_remnants = $event.target.checked"><span class="sw__track"></span>
           <span class="sw__t">Сначала остатки склада<small>деловые обрезки</small></span></label>
-      </div>
+      </div>`;
+/** Параметры, которые сравниваются с настройками (внутри задания карта должна совпасть с картой на планшетах цеха). */
+const NORM = { kerf: 'пила', kerf_reinf: 'болгарка', trim: 'кант в начале', trim_end: 'кант в конце', remnant_min: 'деловой остаток', whip: 'длина хлыста' };
+
+/**
+ * Раскрой и оптимизация по заказам. Экран — компактно: параметры в одну строку, итог хлыстов по артикулам,
+ * карты по артикулам, деловые остатки. Печать / PDF — отдельная форма для цеха (только при печати):
+ * итог хлыстов, по каждому хлысту — отрезки с заказом, изделием, элементом и углом, остаток.
+ * embedded — внутри задания в цех: заказы задания (props.orders), без выбора заказов и адреса страницы,
+ * параметры свёрнуты, остатки склада по умолчанию не берутся — карта как на планшетах цеха.
+ */
+export default {
+  name: 'CuttingView',
+  components: { CutBar, ClothRow, OrderPicker },
+  inheritAttrs: false,
+  props: {
+    /** id заказов (внутри задания). */
+    orders: { type: Array, default: () => [] },
+    /** Встроен в страницу задания. */
+    embedded: { type: Boolean, default: false },
+  },
+  // busy — начал (пере)считать, ready — посчитал (успешно или с ошибкой): странице задания — для печати пакета
+  emits: ['busy', 'ready', 'stored'],
+  template: `
+    <!-- Своя страница: профиль или стекло — те же заказы -->
+    <div v-if="!embedded" class="seg seg--sm no-print" role="group" aria-label="Что раскраивать">
+      <button type="button" class="is-active" aria-pressed="true">Профиль</button>
+      <button type="button" aria-pressed="false" title="Раскрой стекла по листам — те же заказы" @click="toGlass">Стекло</button>
+    </div>
+
+    <!-- Заказы и параметры раскроя -->
+    <order-picker v-if="!embedded" v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build" collapsible
+                  title="Заказы для раскроя" hint="профиль, армирование, штапик, доборы и москитные сетки — карты резки хлыстов и полотна сеток" action="Рассчитать раскрой">${OPTS}
     </order-picker>
+    <!-- Внутри задания: заказы — задания, параметры свёрнуты -->
+    <details v-else class="fold no-print">
+      <summary>Параметры раскроя <small>{{ optLine }}</small></summary>${OPTS}
+      <div class="btn-row"><button type="button" class="btn btn--sm" :disabled="loading || !picked.length" @click="build">{{ loading ? 'Считаем…' : 'Пересчитать' }}</button>
+        <span class="muted small">по умолчанию — как в настройках и без остатков склада: так же режут по карте на планшетах цеха</span></div>
+    </details>
+    <ul v-if="offNorm.length" class="warnings no-print">
+      <li>⚠ Карта посчитана не по настройкам ({{ offNorm.join(', ') }}) — на планшетах цеха карта по настройкам и будет другой.
+        <button type="button" class="btn btn--ghost btn--xs" :disabled="loading" @click="resetOpt">Как в настройках</button></li>
+    </ul>
 
     <!-- Пока ничего не посчитано: как пользоваться -->
-    <section v-if="!d && !loading" class="card how no-print">
+    <section v-if="!d && !loading && !embedded" class="card how no-print">
       <div class="how__art" aria-hidden="true"><svg viewBox="0 0 96 80"><defs><linearGradient id="howBar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#e8ecf1"/><stop offset="1" stop-color="#b9c3cf"/></linearGradient></defs>
         <path d="M6 50h22l6-10h56v10l-6 10H6z" fill="url(#howBar)" stroke="#8592a2" stroke-width="1.4" stroke-linejoin="round"/>
         <path d="M34 40l-6 10" stroke="#8592a2" stroke-width="1.4"/>
@@ -76,20 +109,23 @@ export default {
             <b :title="'Заказы: ' + d.orders.join(', ')">Раскрой: {{ who(false) }}</b>
             <span class="muted small">{{ d.items }} поз. · {{ d.summary.pieces }} отрезков · кант {{ d.options.trim }}/{{ d.options.trim_end }} · пила {{ d.options.kerf }} · болгарка {{ d.options.kerf_reinf }} мм</span>
           </div>
-          <div class="cx-kpi"><span>Хлыстов</span><b>{{ d.summary.bars }}</b><small>{{ num(d.summary.whip_m, 1) }} м</small></div>
-          <div class="cx-kpi"><span>Использование</span><b>{{ num(d.summary.use_pct, 1) }}%</b><small>{{ num(d.summary.used_m, 1) }} м</small></div>
-          <div class="cx-kpi cx-kpi--ok"><span>Деловые</span><b>{{ num(d.summary.remnant_m, 1) }} м</b><small>{{ remnantPcs }} шт</small></div>
-          <div class="cx-kpi" :class="{ 'cx-kpi--bad': d.summary.waste_pct > 10 }"><span>Отход</span><b>{{ num(d.summary.waste_pct, 1) }}%</b><small>{{ num(d.summary.waste_m, 1) }} м</small></div>
+          <!-- Итог одной строкой; подробности — в подсказках и в строке «Итого» таблицы ниже -->
+          <div class="statline">
+            <span :title="'Хлыстов ' + d.summary.bars + ' — всего ' + num(d.summary.whip_m, 1) + ' м; использование ' + num(d.summary.use_pct, 1) + '% (в деле ' + num(d.summary.used_m, 1) + ' м)'">хлыстов <b>{{ d.summary.bars }}</b> ({{ num(d.summary.whip_m, 1) }} м)</span>
+            <span title="Деловые остатки: обрезки не короче «делового остатка» — уходят на склад и режутся первыми">деловые <b class="is-ok">{{ num(d.summary.remnant_m, 1) }} м</b> / {{ remnantPcs }} шт</span>
+            <span :title="'Отход ' + num(d.summary.waste_m, 1) + ' м' + (d.summary.waste_pct > 10 ? ' — больше 10%' : '')">отход <b :class="{ 'is-bad': d.summary.waste_pct > 10 }">{{ num(d.summary.waste_pct, 1) }}%</b></span>
+            <span v-if="cloth.length" :title="'Полотно москитных сеток: ' + cloth.map((m) => m.name + ' — ' + num(m.len_m, 2) + ' м').join('; ')">полотно сеток <b>{{ num(d.summary.cloth_m, 1) }} м</b> / {{ clothPcs }} шт</span>
+          </div>
           <div class="cx-sum__btns">
-            <router-link class="btn btn--ghost btn--xs" :to="'/cutting/glass?orders=' + d.order_ids.join(',')" title="Стёкла стеклопакетов этих заказов — по листам">Раскрой стекла</router-link>
+            <router-link v-if="!embedded" class="btn btn--ghost btn--xs" :to="'/cutting/glass?orders=' + d.order_ids.join(',')" title="Стёкла стеклопакетов этих заказов — по листам">Раскрой стекла</router-link>
             <a class="btn btn--ghost btn--xs" :href="csvUrl">CSV</a>
             <button class="btn btn--sm" @click="print" title="Форма для цеха; в окне печати выберите «Сохранить как PDF», чтобы получить файл">🖨 Печать / PDF</button>
           </div>
         </div>
         <section v-if="d.from_remnants && d.from_remnants.length" class="card card--tight">
           <h4 class="cx-h">Режется из деловых остатков склада <small class="muted">{{ d.remnants_used.length }} шт — возьмите их со склада первыми</small></h4>
-          <div v-for="g in d.from_remnants" :key="'fr' + g.sku" class="rem-used">
-            <b>{{ g.sku }}</b> <span class="muted small">{{ g.name }}</span>
+          <div v-for="g in d.from_remnants" :key="'fr' + g.sku + '|' + (g.color || '')" class="rem-used">
+            <b>{{ g.sku }}{{ g.color ? ' · ' + g.color : '' }}</b> <span class="muted small">{{ g.name }}</span>
             <div v-for="b in g.bars" :key="b.id" class="rem-used__bar"><span class="pill pill--teal">остаток {{ b.len }} мм</span>
               → {{ b.pieces.map((p) => p.len + (p.mark ? ' (' + p.mark + ')' : '')).join(' + ') }} <span class="muted">· останется {{ b.free }} мм</span></div>
           </div>
@@ -103,13 +139,13 @@ export default {
             <tbody>
               <template v-for="(list, g) in byGroup" :key="g">
                 <tr class="cx-total__grp"><td colspan="10">{{ g }}</td></tr>
-                <tr v-for="a in list" :key="a.sku" :class="{ 'is-open': open === a.sku }" @click="open = open === a.sku ? null : a.sku">
-                  <td><b>{{ a.sku }}</b></td><td class="cx-total__name">{{ a.name }}</td><td class="r">{{ a.whip }}</td>
+                <tr v-for="a in list" :key="akey(a)" :class="{ 'is-open': open === akey(a) }" @click="open = open === akey(a) ? null : akey(a)">
+                  <td><b>{{ a.sku }}</b><span v-if="a.color" class="cx-color"> · {{ a.color }}</span></td><td class="cx-total__name">{{ a.name }}</td><td class="r">{{ a.whip }}</td>
                   <td class="r"><b class="cx-big">{{ a.whips }}</b><small v-if="a.paired" class="muted"> парами</small></td>
                   <td class="r">{{ a.pieces }}</td><td class="r muted">{{ a.kerf }}</td>
                   <td class="r">{{ num(a.use_pct, 0) }}%</td><td class="r">{{ num(a.remnant_m, 2) }}</td>
                   <td class="r" :class="{ 'text-danger': a.waste_pct > 10 }">{{ num(a.waste_pct, 0) }}%</td>
-                  <td class="r cx-total__arr">{{ open === a.sku ? '▾' : 'карта ▸' }}</td>
+                  <td class="r cx-total__arr">{{ open === akey(a) ? '▾' : 'карта ▸' }}</td>
                 </tr>
               </template>
               <tr class="cx-total__sum"><td colspan="3">Итого</td><td class="r"><b class="cx-big">{{ d.summary.bars }}</b></td><td class="r">{{ d.summary.pieces }}</td><td></td>
@@ -122,10 +158,33 @@ export default {
           </div>
         </section>
 
+        <!-- Полотно москитных сеток: рулон режется поперёк рядами, по видам полотна -->
+        <section v-if="cloth.length" class="card card--tight">
+          <h4 class="cx-h">Полотно москитных сеток <small class="muted">рулон режется поперёк — рядами; кусок = рамка сетки + припуск с каждой стороны</small></h4>
+          <table class="cx-total">
+            <thead><tr><th>Полотно</th><th class="r">Рулон, мм</th><th class="r">Расход, м</th><th class="r">Рулонов</th><th class="r">Кусков</th><th class="r">Исп.</th><th class="r">Отход</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="(m, i) in cloth" :key="'cl' + i" :class="{ 'is-open': open === 'cl' + i }" @click="open = open === 'cl' + i ? null : 'cl' + i">
+                <td><b>{{ m.name }}</b> <small class="muted">{{ m.add == null ? 'припуск разный' : 'припуск ' + num(m.add, 0) + ' мм' }}</small></td>
+                <td class="r" :title="'Ширина рулона ' + num(m.roll_w, 0) + ' мм, длина ' + num(m.roll_len / 1000, 0) + ' м'">{{ num(m.roll_w, 0) }}</td>
+                <td class="r"><b class="cx-big">{{ num(m.len_m, 2) }}</b></td>
+                <td class="r" :title="(m.roll_use || []).map((u) => 'рулон ' + u.roll + ': ' + num(u.len / 1000, 2) + ' м, остаётся ' + num(u.free / 1000, 2) + ' м').join('; ')">{{ m.rolls }}</td>
+                <td class="r">{{ m.pieces }}</td>
+                <td class="r">{{ clothUse(m) }}%</td>
+                <td class="r" :class="{ 'text-danger': m.waste_pct > 30 }">{{ num(m.waste_pct, 0) }}%</td>
+                <td class="r cx-total__arr">{{ open === 'cl' + i ? '▾' : 'карта ▸' }}</td>
+              </tr>
+              <tr v-if="cloth.length > 1" class="cx-total__sum"><td colspan="2">Итого</td><td class="r"><b class="cx-big">{{ num(d.summary.cloth_m, 2) }}</b></td>
+                <td></td><td class="r">{{ clothPcs }}</td><td colspan="3"></td></tr>
+            </tbody>
+          </table>
+          <ul v-if="clothOversize.length" class="warnings"><li v-for="o in clothOversize" :key="o">⚠ {{ o }}</li></ul>
+        </section>
+
         <!-- Карты раскроя -->
-        <section v-for="a in d.articles.filter((x) => open === 'all' || open === x.sku)" :key="'m' + a.sku" class="card card--tight cx-card">
+        <section v-for="a in d.articles.filter((x) => open === 'all' || open === akey(x))" :key="'m' + akey(a)" class="card card--tight cx-card">
           <div class="cx-card__head">
-            <b>{{ a.sku }}</b><span>{{ a.name }}</span>
+            <b>{{ a.sku }}{{ a.color ? ' · ' + a.color : '' }}</b><span>{{ a.name }}</span>
             <span class="muted small">хлыст {{ a.whip }} · {{ a.whips }} шт{{ a.paired ? ' (парами)' : '' }} · исп. {{ num(a.use_pct, 0) }}% · пропил {{ a.kerf }} мм</span>
           </div>
           <ul v-if="a.oversize.length" class="warnings"><li v-for="o in a.oversize" :key="o">⚠ Длиннее хлыста: {{ o }}</li></ul>
@@ -137,6 +196,24 @@ export default {
             </div>
           </div>
         </section>
+
+        <!-- Карты полотна: ряды по порядку с начала рулона; одинаковые ряды подряд — одной картой «×N» -->
+        <template v-for="(m, i) in cloth" :key="'cm' + i">
+          <section v-if="open === 'all' || open === 'cl' + i" class="card card--tight cx-card">
+            <div class="cx-card__head">
+              <b>Полотно</b><span>{{ m.name }}</span>
+              <span class="muted small">рулон {{ num(m.roll_w, 0) }} мм · рядов {{ m.rows.length }} · расход {{ num(m.len_m, 2) }} м · исп. {{ clothUse(m) }}% · по горизонтали — длина по рулону, по вертикали — ширина рулона</span>
+            </div>
+            <ul v-if="m.oversize.length" class="warnings"><li v-for="o in m.oversize" :key="o">⚠ {{ o }}</li></ul>
+            <div class="clr-map">
+              <div v-for="g in clothGroups(m)" :key="g.n + '|' + g.roll" class="clr-cell">
+                <div class="clr-cell__n"><b>{{ g.count > 1 ? 'Ряды ' + g.n : 'Ряд ' + g.n }}</b><small v-if="g.count > 1">×{{ g.count }}</small>
+                  <span>{{ num(g.row.len, 0) }} мм</span><span v-if="m.rolls > 1" class="muted">рулон {{ g.roll }}</span></div>
+                <cloth-row :rows="g.rows" :roll-w="+m.roll_w" :height="132" :color="color"/>
+              </div>
+            </div>
+          </section>
+        </template>
 
         <!-- Деловые остатки и маркировка -->
         <div class="cx-bottom">
@@ -170,13 +247,19 @@ export default {
         <table class="cxp-table cxp-total">
           <thead><tr><th>Артикул</th><th>Наименование</th><th>Хлыст</th><th>Хлыстов</th><th>Отрезков</th><th>Исп.</th><th>Деловые</th></tr></thead>
           <tbody>
-            <tr v-for="a in d.articles" :key="'pt' + a.sku"><td><b>{{ a.sku }}</b></td><td>{{ a.name }}</td><td>{{ a.whip }}</td><td><b>{{ a.whips }}</b>{{ a.paired ? ' (пары)' : '' }}</td><td>{{ a.pieces }}</td><td>{{ num(a.use_pct, 0) }}%</td><td>{{ num(a.remnant_m, 2) }} м</td></tr>
+            <template v-for="(list, g) in byGroup" :key="'ptg' + g">
+              <tr class="cxp-grp"><td colspan="7">{{ g }}</td></tr>
+              <tr v-for="a in list" :key="'pt' + akey(a)"><td><b>{{ a.sku }}{{ a.color ? ' · ' + a.color : '' }}</b></td><td>{{ a.name }}</td><td>{{ a.whip }}</td><td><b>{{ a.whips }}</b>{{ a.paired ? ' (пары)' : '' }}</td><td>{{ a.pieces }}</td><td>{{ num(a.use_pct, 0) }}%</td><td>{{ num(a.remnant_m, 2) }} м</td></tr>
+            </template>
             <tr class="cxp-sum"><td colspan="3">ИТОГО</td><td><b>{{ d.summary.bars }}</b></td><td>{{ d.summary.pieces }}</td><td>{{ num(d.summary.use_pct, 0) }}%</td><td>{{ num(d.summary.remnant_m, 2) }} м</td></tr>
+            <tr v-if="cloth.length" class="cxp-sum"><td colspan="3">ПОЛОТНО СЕТОК</td><td colspan="4"><b>{{ num(d.summary.cloth_m, 2) }} м</b> · {{ clothPcs }} кусков ({{ cloth.map((m) => m.name + ' — ' + num(m.len_m, 2) + ' м').join('; ') }})</td></tr>
           </tbody>
         </table>
 
-        <div v-for="a in d.articles" :key="'pa' + a.sku" class="cxp-art">
-          <div class="cxp-art__head"><b>{{ a.sku }}</b> {{ a.name }} <span>· хлыст {{ a.whip }} мм · {{ a.whips }} шт{{ a.paired ? ' (режутся парами)' : '' }} · пропил {{ a.kerf }} мм</span></div>
+        <template v-for="(list, g) in byGroup" :key="'pag' + g">
+        <div class="cxp-sec">{{ g }}</div>
+        <div v-for="a in list" :key="'pa' + akey(a)" class="cxp-art">
+          <div class="cxp-art__head"><b>{{ a.sku }}{{ a.color ? ' · ' + a.color : '' }}</b> {{ a.name }} <span>· хлыст {{ a.whip }} мм · {{ a.whips }} шт{{ a.paired ? ' (режутся парами)' : '' }} · пропил {{ a.kerf }} мм</span></div>
           <table class="cxp-table">
             <thead><tr><th class="cxp-n">Хл.</th><th>Отрезки по порядку: длина · угол · заказ / изделие · элемент</th><th class="cxp-rest">Остаток</th><th class="cxp-ok">✓</th></tr></thead>
             <tbody>
@@ -194,6 +277,28 @@ export default {
             </tbody>
           </table>
         </div>
+        </template>
+
+        <!-- Полотно сеток: ряды с начала рулона; рисунок — длина по рулону × ширина рулона -->
+        <template v-if="cloth.length">
+          <div class="cxp-sec">Полотно сеток</div>
+          <div v-for="(m, i) in cloth" :key="'pc' + i" class="cxp-art">
+            <div class="cxp-art__head"><b>{{ m.name }}</b> <span>· рулон {{ num(m.roll_w, 0) }} мм · расход {{ num(m.len_m, 2) }} м{{ m.rolls > 1 ? ' (' + m.rolls + ' рулона)' : '' }} · кусков {{ m.pieces }} · {{ m.add == null ? 'припуск разный' : 'припуск ' + num(m.add, 0) + ' мм' }} · отход {{ num(m.waste_pct, 0) }}%</span></div>
+            <ul v-if="m.oversize.length" class="cxp-warn"><li v-for="o in m.oversize" :key="o">⚠ {{ o }}</li></ul>
+            <table class="cxp-table">
+              <thead><tr><th class="cxp-n">Ряд</th><th class="cxp-clr">Карта ряда</th><th>Куски: размер · сетка · изделие</th><th class="cxp-rest">Длина ряда</th><th class="cxp-ok">✓</th></tr></thead>
+              <tbody>
+                <tr v-for="g in clothGroups(m)" :key="'pcr' + g.n + '|' + g.roll">
+                  <td class="cxp-n"><b>{{ g.n }}</b><div v-if="g.count > 1" class="cxp-times">{{ g.count }} ряда</div><div v-if="m.rolls > 1" class="cxp-times">рулон {{ g.roll }}</div></td>
+                  <td class="cxp-clr"><cloth-row :rows="g.rows" :roll-w="+m.roll_w" :height="76" :color="color" print/></td>
+                  <td><div class="cxp-pieces"><span v-for="(p, j) in g.row.pieces" :key="j" class="cxp-p"><b>{{ p.size }}</b> · {{ pieceLabel(g.rows, j) }} · <span class="cxp-mk">{{ clothMark(pieceMarks(g.rows, j)) }}</span></span></div></td>
+                  <td class="cxp-rest"><b>{{ num(g.row.len, 0) }}</b></td>
+                  <td class="cxp-ok">☐</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
 
         <div v-if="d.remnants.length" class="cxp-art">
           <div class="cxp-art__head"><b>Деловые остатки — на склад</b></div>
@@ -209,13 +314,15 @@ export default {
       </div>
     </template>
   `,
-  setup() {
+  setup(props, { emit }) {
     const route = useRoute();
     const router = useRouter();
     const candidates = ref([]);
     const statuses = ref({});
-    const picked = ref((route.query.orders || '').split(',').filter(Boolean).map(Number));
-    const opt = reactive({ kerf: null, kerf_reinf: null, trim: null, trim_end: null, remnant_min: null, whip: null, pairs: null, use_remnants: null });
+    const idsOf = (list) => (list || []).map(Number).filter((x) => x > 0);
+    const picked = ref(props.embedded ? idsOf(props.orders) : (route.query.orders || '').split(',').filter(Boolean).map(Number));
+    // Внутри задания остатки склада по умолчанию не берутся: планшеты цеха режут без них
+    const opt = reactive({ kerf: null, kerf_reinf: null, trim: null, trim_end: null, remnant_min: null, whip: null, pairs: null, use_remnants: props.embedded ? false : null });
     const canStore = computed(() => can('cutting') || can('jobs'));
     const stored = ref(false);
     async function storeRem() {
@@ -224,6 +331,7 @@ export default {
       try {
         await api.storeRemnants({ remnants: d.value.remnants, used: d.value.remnants_used || [], source: 'Раскрой ' + d.value.orders.join(', ') });
         stored.value = true;
+        emit('stored');
       } catch (e) { error.value = e.message; }
     }
     const d = ref(null);
@@ -274,6 +382,15 @@ export default {
       groupCache.set(a, res);
       return res;
     }
+    // Ключ профиля: москитный профиль — по цвету (у белого и коричневого МП-25 свои карты)
+    const akey = (a) => a.gkey || a.sku;
+    // Полотно сеток: виды полотна, где есть что резать (или что не влезло в рулон)
+    const cloth = computed(() => (d.value?.mesh_cloth || []).filter((m) => (m.rows || []).length || (m.oversize || []).length));
+    const clothPcs = computed(() => cloth.value.reduce((n, m) => n + (+m.pieces || 0), 0));
+    const clothOversize = computed(() => cloth.value.flatMap((m) => m.oversize || []));
+    const clothUse = (m) => (+m.area_m2 > 0 ? Math.round(m.used_m2 / m.area_m2 * 100) : 0);
+    const clothCache = new WeakMap();
+    const clothGroups = (m) => { if (!clothCache.has(m)) clothCache.set(m, groupRows(m.rows)); return clothCache.get(m); };
     const remnantsSorted = computed(() => [...(d.value?.remnants || [])].sort((x, y) => x.sku.localeCompare(y.sku) || y.len - x.len));
     const remnantPcs = computed(() => (d.value?.remnants || []).reduce((n, r) => n + r.qty, 0));
     const marks = computed(() => Object.keys(d.value?.legend || {}));
@@ -289,24 +406,75 @@ export default {
       return q;
     };
     const csvUrl = computed(() => '/api/cutting?' + new URLSearchParams({ ...query(), format: 'csv' }));
+    /** Своя страница: к раскрою стекла — с теми же заказами. */
+    const toGlass = () => router.push({ path: '/cutting/glass', query: picked.value.length ? { orders: picked.value.join(',') } : {} });
 
+    // ----- Внутри задания: параметры как в настройках (первый расчёт — без своих значений) -----
+    const base = ref(null);
+    /** Чем карта отличается от настроек — тогда на планшетах цеха карта другая. */
+    const offNorm = computed(() => {
+      const o = d.value?.options, b = base.value;
+      if (!props.embedded || !o || !b) return [];
+      const out = Object.entries(NORM).filter(([k]) => +o[k] !== +b[k]).map(([, t]) => t);
+      if (!!o.pairs !== !!b.pairs) out.push(o.pairs ? 'резка парами' : 'без резки парами');
+      if (o.use_remnants) out.push('остатки склада');
+      return out;
+    });
+    /** Параметры одной строкой — в заголовке свёрнутого блока. */
+    const optLine = computed(() => {
+      const o = d.value?.options;
+      return o ? `пила ${o.kerf} · кант ${o.trim}/${o.trim_end} · деловой от ${o.remnant_min} мм` + (o.use_remnants ? ' · с остатками склада' : '') : '';
+    });
+    function resetOpt() {
+      for (const k of Object.keys(opt)) opt[k] = null;
+      opt.use_remnants = false;
+      build();
+    }
+
+    // Номер расчёта: ответ прежнего расчёта (состав задания поменялся, пока считали) не ложится поверх нового
+    let runNo = 0;
     async function build() {
+      const my = ++runNo;
       loading.value = true;
+      emit('busy');
       error.value = '';
       try {
-        router.replace({ query: { orders: picked.value.join(',') } });
-        d.value = (await api.cutting(query())).data;
+        // Внутри задания адрес страницы — задания (шаг), его не трогаем
+        if (!props.embedded) router.replace({ query: { orders: picked.value.join(',') } });
+        const plain = Object.keys(NORM).every((k) => opt[k] === null || opt[k] === '') && opt.pairs === null;
+        const r = (await api.cutting(query())).data;
+        if (my !== runNo) return;
+        d.value = r;
+        if (props.embedded && plain && !opt.use_remnants && !base.value) base.value = { ...d.value.options };
         for (const k of ['kerf', 'kerf_reinf', 'trim', 'trim_end', 'remnant_min', 'pairs']) opt[k] ??= d.value.options[k];
         open.value = null;
         stored.value = false;
       } catch (e) {
-        error.value = e.message;
+        if (my === runNo) error.value = e.message;
       } finally {
-        loading.value = false;
+        if (my === runNo) {
+          loading.value = false;
+          emit('ready');
+        }
       }
     }
 
+    // Внутри задания: состав задания поменялся — пересчитать
+    if (props.embedded) {
+      watch(() => idsOf(props.orders).join(','), (v, old) => {
+        if (v === old) return;
+        picked.value = v ? v.split(',').map(Number) : [];
+        if (picked.value.length) build(); else { runNo++; loading.value = false; d.value = null; emit('ready'); }
+      });
+    }
+
     onMounted(async () => {
+      if (props.embedded) {
+        // Раскрой — сразу; список заказов нужен только для подписи «чьи заказы» (нет прав — подпись номерами)
+        api.cuttingCandidates().then((r) => { candidates.value = r.data; statuses.value = r.statuses; }).catch(() => {});
+        if (picked.value.length) build(); else emit('ready');
+        return;
+      }
       try {
         const r = await api.cuttingCandidates();
         candidates.value = r.data;
@@ -318,6 +486,8 @@ export default {
     });
 
     return { canStore, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, open, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
+      toGlass, offNorm, optLine, resetOpt,
+      akey, cloth, clothPcs, clothOversize, clothUse, clothGroups, pieceMarks, pieceLabel, clothMark,
       who, num, tone: STATUS_TONE, print: () => window.print() };
   },
 };

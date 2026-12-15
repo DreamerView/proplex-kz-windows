@@ -52,7 +52,7 @@ final class DocumentController
         $type = (string)($in['type'] ?? '');
         if (!isset(self::TYPES[$type])) throw new HttpException('Неизвестный тип документа', 422);
         $date = (string)($in['doc_date'] ?? date('Y-m-d'));
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) throw new HttpException('Ошибка валидации', 422, ['doc_date' => 'Дата ГГГГ-ММ-ДД']);
+        if (!CrmController::isDate($date)) throw new HttpException('Ошибка валидации', 422, ['doc_date' => 'Неверная дата (ГГГГ-ММ-ДД)']);
 
         $order = CrmController::order($r, ['id' => (int)$p['id']])['data'];
         if (!$order['items']) throw new HttpException('В заказе нет изделий', 422);
@@ -110,6 +110,11 @@ final class DocumentController
             $title = self::TYPES[$type];
         } else {
             $mode = (string)($in['mode'] ?? 'full');
+            // auto — по оплатам: ничего не оплачено → предоплата; часть → остаток; всё → полная сумма
+            if ($mode === 'auto') {
+                $paid = round((float)$order['paid'], 2);
+                $mode = $paid <= 0 ? 'prepay' : ($paid < round($total, 2) ? 'rest' : 'full');
+            }
             if (!isset(self::MODES[$mode])) throw new HttpException('Неизвестный вид счёта', 422);
             $amount = match ($mode) {
                 'full' => $total,
@@ -118,6 +123,7 @@ final class DocumentController
                 'custom' => round((float)($in['amount'] ?? 0), 2),
             };
             if ($amount <= 0) throw new HttpException('Ошибка валидации', 422, ['amount' => $mode === 'rest' ? 'Заказ уже оплачен полностью' : 'Сумма счёта должна быть больше 0']);
+            if (!CrmController::isMoney($amount)) throw new HttpException('Ошибка валидации', 422, ['amount' => 'Слишком большая сумма']);
             $basis = $contract ? "по договору № {$contract['number']} от " . date('d.m.Y', strtotime($contract['doc_date'])) : "по заказу № {$order['number']}";
             $lines = $mode === 'full' ? $items : [[
                 'n' => 1, 'qty' => 1, 'unit' => 'усл.', 'price' => $amount, 'sum' => $amount, 'description' => [], 'geometry' => null,
@@ -127,6 +133,17 @@ final class DocumentController
                     default => trim((string)($in['purpose'] ?? '')) ?: "Оплата $basis за изделия из ПВХ-профиля",
                 },
             ]];
+            // reuse — такой счёт (вид и сумма) уже выдан: вернуть его, а не выдавать новый номер
+            if (!empty($in['reuse'])) {
+                $s = $pdo->prepare('SELECT id, number, payload FROM ' . self::t('documents') . " WHERE order_id = ? AND type = 'invoice' AND amount = ? ORDER BY id DESC");
+                $s->execute([$order['id'], number_format($amount, 2, '.', '')]);
+                foreach ($s->fetchAll() as $old) {
+                    $pl = json_decode((string)$old['payload'], true) ?: [];
+                    if (($pl['mode'] ?? 'full') !== $mode) continue;
+                    if ($mode === 'custom' && ($pl['lines'][0]['name'] ?? '') !== $lines[0]['name']) continue;
+                    return ['data' => ['id' => (int)$old['id'], 'number' => $old['number'], 'mode' => $mode, 'reused' => true]];
+                }
+            }
             $number = self::nextNumber('invoice', substr($date, 0, 4));
             $payload += ['mode' => $mode, 'lines' => $lines, 'basis' => $basis, 'contract' => $contract,
                 'vat' => $vat > 0 ? round($amount * $vat / (100 + $vat), 2) : 0];
@@ -146,7 +163,7 @@ final class DocumentController
             \App\Orders::freeze((int)$order['id'], 'выдан договор');
         }
         http_response_code(201);
-        return ['data' => ['id' => $id, 'number' => $number]];
+        return ['data' => ['id' => $id, 'number' => $number] + ($type === 'invoice' ? ['mode' => $mode, 'reused' => false] : [])];
     }
 
     /** Сквозной номер документа вида за год: 1, 2, 3… */

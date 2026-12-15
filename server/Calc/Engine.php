@@ -600,9 +600,12 @@ final class Engine
         // Уголки занимают длину: отрезок = сторона − 2 × вычет на уголок; под уголки режут на 90°, без них — на ус 45°
         $cut = (int)($sys['cut_angle'] ?? 45) === 90 ? 90 : 45;
         $ded = max(0, (float)($sys['corner_deduct'] ?? 0));
+        // Отрезок помнит цвет и номер сетки: в раскрое рамки разных цветов — на разных хлыстах
         foreach ([[$W, 'гор.'], [$W, 'гор.'], [$H, 'верт.'], [$H, 'верт.']] as [$len, $side]) {
-            $this->profileArticle($prof, max(50, $len - 2 * $ded), "Москитная рамка С$n $side" . ($colName !== '' ? " · $colName" : ''), false, $cut, null, null, $cn);
+            $this->profileArticle($prof, max(50, $len - 2 * $ded), "Москитная рамка С$n $side" . ($colName !== '' ? " · $colName" : ''), false, $cut, null, null, $cn,
+                ['color' => $colName, 'mesh' => $n]);
         }
+        if (!$prof) $this->warnOnce("Москитная система «{$sys['name']}»: не выбран профиль рамки — раскроя рамки сетки нет");
         $this->add($this->catalog->article((int)$sys['corner_id']), 4, $cn, 'Москитные сетки', 57);
         $this->add($this->catalog->article((int)$sys['cord_id']), 2 * ($W + $H) / 1000, '', 'Москитные сетки', 57);
         $this->add($this->catalog->article((int)$sys['mount_id']), (float)$sys['mount_qty'], $cn, 'Москитные сетки', 57);
@@ -624,9 +627,14 @@ final class Engine
             'w' => round($W), 'h' => round($H), 'system' => $sys['name'], 'mesh' => $mesh['name'] ?? '',
             'hex' => $this->acc['mosquito']['hex'] ?? '#f4f5f7',
         ];
-        // Цех: рамки сеток — отдельным списком (размер, система, цвет, полотно)
+        // Цех: рамки сеток — отдельным списком (размер, система, цвет, полотно); нарезка рамки и кусок полотна
+        // (полотно больше рамки на припуск с каждой стороны: система → настройка mosq_cloth_add → 30 мм)
+        $clothAdd = max(0.0, (float)(is_numeric($sys['cloth_add'] ?? null) ? $sys['cloth_add'] : (is_numeric($this->set['mosq_cloth_add'] ?? null) ? $this->set['mosq_cloth_add'] : 30)));
         $this->meshes[] = ['n' => $n, 'place' => $place, 'w' => round($W), 'h' => round($H), 'system' => $sys['name'],
-            'mesh' => $mesh['name'] ?? '', 'color' => $this->acc['mosquito']['name'] ?? '', 'frame_w' => (int)($sys['frame_w'] ?? 25)];
+            'mesh' => $mesh['name'] ?? '', 'color' => $this->acc['mosquito']['name'] ?? '', 'frame_w' => (int)($sys['frame_w'] ?? 25),
+            'sys_id' => (int)$sys['id'], 'mesh_id' => $mesh ? (int)$mesh['id'] : null, 'sku' => $prof['sku'] ?? '',
+            'angle' => $cut, 'deduct' => (float)$ded, 'cut_w' => round(max(50, $W - 2 * $ded), 1), 'cut_h' => round(max(50, $H - 2 * $ded), 1),
+            'cloth_add' => $clothAdd, 'cloth_w' => round($W + 2 * $clothAdd), 'cloth_h' => round($H + 2 * $clothAdd)];
         return $mesh['name'] ?? '';
     }
 
@@ -2749,13 +2757,13 @@ final class Engine
     }
 
     /** Профиль в метрах + отрезок для карты раскроя + брус для правил «на брус». */
-    private function profileArticle(?array $a, float $lenMm, string $label, bool $laminated, int|string $angle = 45, ?string $bar = null, ?string $lamSide = null, string $note = ''): void
+    private function profileArticle(?array $a, float $lenMm, string $label, bool $laminated, int|string $angle = 45, ?string $bar = null, ?string $lamSide = null, string $note = '', array $extra = []): void
     {
         if (!$a) return;
         $this->add($a, $lenMm / 1000, $note);
         $this->cuts[(int)$a['id']]['article'] = $a;
-        // lam: both — ламинируется с обеих (цветных) сторон, in — только изнутри (штапик)
-        $this->cuts[(int)$a['id']]['pieces'][] = ['len' => round($lenMm, 1), 'label' => $label, 'angle' => $angle, 'lam' => $laminated ? 'both' : $lamSide];
+        // lam: both — ламинируется с обеих (цветных) сторон, in — только изнутри (штапик); $extra — доп. поля отрезка (цвет, № сетки)
+        $this->cuts[(int)$a['id']]['pieces'][] = ['len' => round($lenMm, 1), 'label' => $label, 'angle' => $angle, 'lam' => $laminated ? 'both' : $lamSide] + $extra;
         if ($bar) $this->bars[$bar][] = $lenMm;
         if ($laminated) $this->laminatedM += $lenMm / 1000;
     }
@@ -2839,6 +2847,7 @@ final class Engine
         return $out;
     }
 
+    /** Раскрой изделия по артикулам; порядок — рама, створка, импост… (CutOptimizer::ROLE_ORDER), внутри роли — по артикулу. */
     private function optimizeCuts(): array
     {
         $kerf = (float)$this->set['saw_kerf'];
@@ -2846,15 +2855,16 @@ final class Engine
         foreach ($this->cuts as $entry) {
             $a = $entry['article'];
             $pieces = $entry['pieces'];
-            $whip = (float)($a['whip_len'] ?: (str_starts_with((string)$a['role'], 'reinf_') ? ($this->set['whip_len_reinf'] ?? 6000) : $this->set['whip_len']));
+            $whip = CutOptimizer::whipFor($a, $this->set);
             $isReinf = str_starts_with((string)($a['role'] ?? ''), 'reinf_');
             $r = CutOptimizer::plan($pieces, $whip, $isReinf ? (float)($this->set['saw_kerf_reinf'] ?? $kerf) : $kerf, (float)$this->set['bar_trim'],
                 (float)($this->set['remnant_min'] ?? 0), CutOptimizer::pairedRole($this->set, $a['role'] ?? null), (float)($this->set['bar_trim_end'] ?? $this->set['bar_trim']));
             foreach ($r['oversize'] as $p) {
                 $this->warn("{$a['sku']}: отрезок {$p['len']} мм длиннее хлыста");
             }
-            $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'], 'whip' => $whip, 'pieces' => count($pieces), 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'list' => $pieces];
+            $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'], 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces), 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'list' => $pieces];
         }
+        usort($out, [CutOptimizer::class, 'byRole']);
         return $out;
     }
 }

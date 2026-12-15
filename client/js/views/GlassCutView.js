@@ -1,9 +1,9 @@
-import { ref, reactive, computed, onMounted, watch } from 'vue';
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
 import { num, STATUS_TONE } from '../format.js';
-import { cutGlass, groupSheets, ranges } from '../glassCut.js';
+import { glassCutter, groupSheets, ranges } from '../glassCut.js';
 import GlassSheet from '../components/GlassSheet.js';
 import { markColors, groupShown } from '../markColors.js';
 import OrderPicker from '../components/OrderPicker.js';
@@ -23,17 +23,8 @@ const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const normCode = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, '').replace(/,/g, '.');
 const sqm = (mm2) => mm2 / 1e6;
 
-/**
- * Раскрой стекла по заказам и вручную: стёкла стеклопакетов (по формуле: 4-16-4i → стекло 4 и стекло 4i)
- * раскладываются по листам выбранных форматов (шаблоны из справочника или свой размер), карта каждого листа —
- * стёкла, деловые остатки и отход с процентами. Печать / PDF — форма для стекольщика.
- */
-export default {
-  name: 'GlassCutView',
-  components: { GlassSheet, OrderPicker, EditableTable, SettingsForm },
-  template: `
-    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" @run="build" collapsible
-                  title="Заказы для раскроя стекла" hint="стёкла стеклопакетов, которые собираете в цеху: формула 4-16-4i → стекло 4 и стекло 4i" action="Раскроить стекло">
+/** Параметры раскроя стекла: на своей странице — в выборе заказов, внутри задания — в свёрнутом блоке. */
+const GC_OPTS = `
       <div class="opt-grid">
         <label class="opt-f" title="Кромка листа обычно с дефектами — её обрезают с каждой стороны"><span>Обрезка кромки</span><span class="ig"><input type="number" min="0" step="1" v-model.number="opt.trim" :placeholder="String(defaults.trim ?? '')"><i>мм</i></span></label>
         <label class="opt-f" title="Сколько оставлять между стёклами на рез. Резец стекло не съедает — обычно 0"><span>Зазор на рез</span><span class="ig"><input type="number" min="0" step="0.5" v-model.number="opt.gap" :placeholder="String(defaults.gap ?? '')"><i>мм</i></span></label>
@@ -41,11 +32,9 @@ export default {
         <label class="opt-f" title="Стекло меньше стеклопакета с каждой стороны (обычно 0 — стекло режут в размер пакета)"><span>Стекло меньше пакета</span><span class="ig"><input type="number" min="0" step="0.5" v-model.number="opt.deduct" :placeholder="String(defaults.deduct ?? '')"><i>мм</i></span></label>
         <label class="opt-f" title="Сколько вариантов раскладки перебирать: максимум — дольше, иногда на лист меньше"><span>Тщательность</span>
           <select v-model.number="opt.effort" class="gc-sel"><option :value="1">быстро</option><option :value="2">обычно</option><option :value="3">максимум</option></select></label>
-      </div>
-    </order-picker>
-
-    <!-- Листы (шаблоны и свой формат) и стёкла вручную -->
-    <div class="gc-setup no-print">
+      </div>`;
+/** Форматы листов (шаблоны и свой формат) и стёкла вручную — там же: на странице открыто, внутри задания свёрнуто. */
+const GC_SETUP = `
       <section class="card card--tight">
         <h4 class="cx-h">Форматы листов <small class="muted">шаблоны — для всех; свой — пока не закроете вкладку</small></h4>
         <div class="gc-fmts">
@@ -89,10 +78,55 @@ export default {
           <span v-else class="muted small">0 шт</span>
           <button type="button" class="btn btn--sm gc-manual__run" :disabled="busy || (!manualCount && !picked.length)" @click="useManual = true; build()">{{ busy ? 'Считаем…' : 'Раскроить' }} →</button>
         </div>
-      </section>
+      </section>`;
+/** Внутри задания: карта как на планшетах цеха — параметры по умолчанию и «быстро» (планшет считает так же). */
+const SHOP_EFFORT = 1;
+
+/**
+ * Раскрой стекла по заказам и вручную: стёкла стеклопакетов (по формуле: 4-16-4i → стекло 4 и стекло 4i)
+ * раскладываются по листам выбранных форматов (шаблоны из справочника или свой размер), карта каждого листа —
+ * стёкла, деловые остатки и отход с процентами. Печать / PDF — форма для стекольщика.
+ */
+export default {
+  name: 'GlassCutView',
+  components: { GlassSheet, OrderPicker, EditableTable, SettingsForm },
+  inheritAttrs: false,
+  props: {
+    /** id заказов (внутри задания). */
+    orders: { type: Array, default: () => [] },
+    /** Встроен в страницу задания: без выбора заказов и адреса страницы, листы и параметры свёрнуты. */
+    embedded: { type: Boolean, default: false },
+  },
+  // busy — начал (пере)считать, ready — посчитал (успешно или с ошибкой): странице задания — для печати пакета
+  emits: ['busy', 'ready'],
+  template: `
+    <!-- Своя страница: профиль или стекло — те же заказы -->
+    <div v-if="!embedded" class="seg seg--sm no-print" role="group" aria-label="Что раскраивать">
+      <button type="button" aria-pressed="false" title="Раскрой профиля по хлыстам — те же заказы" @click="toProfile">Профиль</button>
+      <button type="button" class="is-active" aria-pressed="true">Стекло</button>
     </div>
 
-    <section v-if="!res && !busy" class="card how no-print">
+    <order-picker v-if="!embedded" v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" @run="build" collapsible
+                  title="Заказы для раскроя стекла" hint="стёкла стеклопакетов, которые собираете в цеху: формула 4-16-4i → стекло 4 и стекло 4i" action="Раскроить стекло">${GC_OPTS}
+    </order-picker>
+
+    <!-- Листы (шаблоны и свой формат) и стёкла вручную -->
+    <div v-if="!embedded" class="gc-setup no-print">${GC_SETUP}
+    </div>
+    <!-- Внутри задания: заказы — задания, листы и параметры свёрнуты -->
+    <details v-else class="fold no-print">
+      <summary>Листы, параметры и стёкла вручную <small>{{ optLine }}</small></summary>${GC_OPTS}
+      <div class="btn-row"><button type="button" class="btn btn--sm" :disabled="busy || !picked.length" @click="build">{{ busy ? 'Считаем…' : 'Пересчитать' }}</button>
+        <span class="muted small">по умолчанию — как на планшетах цеха: параметры из настроек, тщательность «быстро»</span></div>
+      <div class="gc-setup">${GC_SETUP}
+      </div>
+    </details>
+    <ul v-if="offNorm.length" class="warnings no-print">
+      <li>⚠ Карта не как на планшетах цеха ({{ offNorm.join(', ') }}) — там считают по настройкам.
+        <button v-if="offOpt" type="button" class="btn btn--ghost btn--xs" :disabled="busy" @click="resetOpt">Параметры как в настройках</button></li>
+    </ul>
+
+    <section v-if="!res && !busy && !embedded" class="card how no-print">
       <div class="how__art" aria-hidden="true"><svg viewBox="0 0 96 80"><rect x="8" y="10" width="80" height="58" rx="2" fill="#eef4fa" stroke="#8592a2" stroke-width="1.4"/>
         <rect x="12" y="14" width="30" height="40" fill="#cfe0f7" stroke="#5f6b79"/><rect x="44" y="14" width="22" height="26" fill="#d9f0d3" stroke="#5f6b79"/>
         <rect x="44" y="42" width="22" height="12" fill="#fde2c4" stroke="#5f6b79"/><rect x="68" y="14" width="16" height="50" fill="#e7f5ec" stroke="#3f9a62" stroke-dasharray="3 2"/>
@@ -113,12 +147,15 @@ export default {
             <b :title="res.orders.length ? 'Заказы: ' + res.orders.join(', ') : ''">Раскрой стекла{{ res.orders.length ? ': ' + who(false) : ' — вручную' }}</b>
             <span class="muted small">{{ glassN(total.pieces) }}{{ unplacedN ? ' из ' + allN + ', не раскроено ' + unplacedN : '' }}{{ res.manualN ? ' (вручную ' + res.manualN + ')' : '' }} · кромка {{ res.opt.trim }} · зазор {{ res.opt.gap }} · деловой от {{ res.opt.remnant_min }} мм{{ res.opt.deduct ? ' · стекло меньше пакета на ' + res.opt.deduct + ' мм' : '' }}</span>
           </div>
-          <div class="cx-kpi"><span>Листов</span><b>{{ total.sheets }}</b><small>{{ total.formats }}</small></div>
-          <div class="cx-kpi"><span>Полезно</span><b>{{ num(total.usedPct, 1) }}%</b><small>{{ num(sqm(total.used), 2) }} из {{ num(sqm(total.area), 2) }} м²</small></div>
-          <div class="cx-kpi cx-kpi--ok"><span>Деловые</span><b>{{ num(total.usefulPct, 1) }}%</b><small>{{ num(sqm(total.useful), 2) }} м² · {{ total.remnants }} шт</small></div>
-          <div class="cx-kpi" :class="{ 'cx-kpi--bad': total.wastePct > 12 }"><span>Отход</span><b>{{ num(total.wastePct, 1) }}%</b><small>{{ num(sqm(total.waste), 2) }} м²</small></div>
+          <!-- Итог по всем видам стекла одной строкой; при одном виде он равен строке этого вида ниже — не дублируем -->
+          <div v-if="groups.length > 1" class="statline">
+            <span :title="'Листы: ' + total.formats">листов <b>{{ total.sheets }}</b></span>
+            <span :title="'Полезно ' + num(sqm(total.used), 2) + ' из ' + num(sqm(total.area), 2) + ' м²'">полезно <b>{{ num(total.usedPct, 1) }}%</b></span>
+            <span :title="'Деловые остатки: ' + num(sqm(total.useful), 2) + ' м² · ' + total.remnants + ' шт'">деловые <b class="is-ok">{{ num(total.usefulPct, 1) }}%</b> · {{ total.remnants }} шт</span>
+            <span :title="'Отход ' + num(sqm(total.waste), 2) + ' м²' + (total.wastePct > 12 ? ' — больше 12%' : '')">отход <b :class="{ 'is-bad': total.wastePct > 12 }">{{ num(total.wastePct, 1) }}%</b></span>
+          </div>
           <div class="cx-sum__btns">
-            <router-link v-if="res.order_ids.length" class="btn btn--ghost btn--xs" :to="'/cutting?orders=' + res.order_ids.join(',')">Раскрой профиля</router-link>
+            <router-link v-if="res.order_ids.length && !embedded" class="btn btn--ghost btn--xs" :to="'/cutting?orders=' + res.order_ids.join(',')">Раскрой профиля</router-link>
             <button class="btn btn--ghost btn--xs" @click="csv">CSV</button>
             <button class="btn btn--sm" @click="print" title="Форма для стекольщика; в окне печати выберите «Сохранить как PDF», чтобы получить файл">🖨 Печать / PDF</button>
           </div>
@@ -218,13 +255,16 @@ export default {
       </div>
     </template>
   `,
-  setup() {
+  setup(props, { emit }) {
     const route = useRoute();
     const router = useRouter();
     const candidates = ref([]);
     const statuses = ref({});
-    const picked = ref((route.query.orders || '').split(',').filter(Boolean).map(Number));
-    const opt = reactive({ trim: null, gap: null, remnant_min: null, deduct: null, effort: 2, ...obj(load(LS.opt, {}, 'session')) });
+    const idsOf = (list) => (list || []).map(Number).filter((x) => x > 0);
+    const picked = ref(props.embedded ? idsOf(props.orders) : (route.query.orders || '').split(',').filter(Boolean).map(Number));
+    // Внутри задания — параметры по умолчанию, как у планшетов цеха (своя страница — как оставили в этой вкладке)
+    const opt = reactive(props.embedded ? { trim: null, gap: null, remnant_min: null, deduct: null, effort: SHOP_EFFORT }
+      : { trim: null, gap: null, remnant_min: null, deduct: null, effort: 2, ...obj(load(LS.opt, {}, 'session')) });
     const defaults = ref({});
     const templates = ref([]);
     const custom = ref(arr(load(LS.custom, [], 'session')).filter((c) => c && c.key && +c.w > 0 && +c.h > 0));
@@ -246,7 +286,8 @@ export default {
     const canSheets = computed(() => can('cutting') || can('catalog'));
     const canSettings = computed(() => can('cutting') || can('rules'));
 
-    watch(opt, (v) => keep(LS.opt, { ...v }, 'session'), { deep: true });
+    // Параметры внутри задания своей странице не передаются
+    watch(opt, (v) => { if (!props.embedded) keep(LS.opt, { ...v }, 'session'); }, { deep: true });
     // Правят список вручную — значит, он нужен в раскрое
     watch(manual, (v) => { keep(LS.manual, v); useManual.value = true; }, { deep: true });
     watch(custom, (v) => keep(LS.custom, v, 'session'), { deep: true });
@@ -380,13 +421,20 @@ export default {
       return n + ' ' + (a === 1 && b !== 11 ? 'стекло' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'стекла' : 'стёкол');
     };
 
-    /** Раскладка одного вида стекла (по его листам и повороту). */
-    function cutGroup(g) {
+    // Раскладка считается в фоновом потоке — на сотнях стёкол страница не «замирает».
+    // Номер расчёта: ответ для закрытой страницы (или прежнего расчёта) не ложится поверх нового.
+    const cutter = glassCutter();
+    let runNo = 0;
+    onBeforeUnmount(() => { runNo++; cutter.stop(); });
+    /** Раскладка одного вида стекла (по его листам и повороту). false — расчёт отменён (ушли со страницы). */
+    async function cutGroup(g, my) {
       const c = cfgOf(g);
       const fmts = allFormats.value.filter((f) => c.fmts.includes(f.key));
-      g.res = fmts.length && g.pieces.length
-        ? cutGlass(g.pieces, fmts, { trim: res.value.opt.trim, gap: res.value.opt.gap, remnantMin: res.value.opt.remnant_min, rotate: c.rotate, effort: res.value.opt.effort })
+      const r = fmts.length && g.pieces.length
+        ? await cutter.cut(g.pieces, fmts, { trim: res.value.opt.trim, gap: res.value.opt.gap, remnantMin: res.value.opt.remnant_min, rotate: c.rotate, effort: res.value.opt.effort })
         : null;
+      if (my !== runNo) return false;
+      g.res = r;
       g.grouped = g.res ? groupSheets(g.res.sheets) : [];
       // Деловые остатки: размеры с количеством (одинаковые листы — × число листов)
       const rem = new Map();
@@ -395,17 +443,27 @@ export default {
         rem.set(k, (rem.get(k) || 0) + 1);
       }
       g.remnants = [...rem].map(([size, qty]) => ({ size, qty })).sort((a, b) => parseInt(b.size) - parseInt(a.size));
+      return true;
     }
     const tick = () => new Promise((r) => setTimeout(r, 0));
     // Форматы поменяли, пока идёт расчёт, — пересчитать всё, когда он закончится
     let pending = false;
-    const done = () => { busy.value = false; if (pending) { pending = false; recutAll(); } };
+    // Пересчёт (раскрой, смена форматов) начался — «busy»; закончился и следующий не начат — «ready»
+    watch(busy, (b) => { if (b) emit('busy'); }, { flush: 'sync' });
+    const done = () => { busy.value = false; if (pending) { pending = false; recutAll(); } if (!busy.value) emit('ready'); };
     async function recut(g) {
       if (!res.value) return;
       if (busy.value) { pending = true; return; }
       busy.value = true;
+      const my = ++runNo;
       await tick();
-      try { cutGroup(g); groups.value = [...groups.value]; } catch (e) { error.value = e.message; }
+      try {
+        if (!(await cutGroup(g, my))) return; // ушли со страницы
+        groups.value = [...groups.value];
+      } catch (e) {
+        if (my !== runNo) return;
+        error.value = e.message;
+      }
       done();
     }
     /** Пересчитать все виды стекла (сменился набор форматов). */
@@ -413,24 +471,31 @@ export default {
       if (!res.value) return;
       if (busy.value) { pending = true; return; }
       busy.value = true;
+      const my = ++runNo;
       try {
-        for (const g of groups.value) { await tick(); cutGroup(g); }
+        for (const g of groups.value) { await tick(); if (!(await cutGroup(g, my))) return; }
         groups.value = [...groups.value];
-      } catch (e) { error.value = e.message; }
+      } catch (e) {
+        if (my !== runNo) return;
+        error.value = e.message;
+      }
       done();
     }
 
     async function build() {
       if (busy.value) return;
       busy.value = true;
+      const my = ++runNo;
       error.value = '';
       progress.value = '';
       try {
-        router.replace({ query: picked.value.length ? { orders: picked.value.join(',') } : {} });
+        // Внутри задания адрес страницы — задания (шаг), его не трогаем
+        if (!props.embedded) router.replace({ query: picked.value.length ? { orders: picked.value.join(',') } : {} });
         const params = picked.value.length ? { orders: picked.value.join(',') } : {};
         if (opt.deduct !== null && opt.deduct !== '' && +opt.deduct >= 0) params.deduct = +opt.deduct;
         const d = (await api.glassCutting(params)).data;
         defaults.value = d.options;
+        if (!base.value && !('deduct' in params)) base.value = { ...d.options };
         const o = { trim: eff('trim'), gap: eff('gap'), remnant_min: eff('remnant_min'), deduct: d.options.deduct, effort: +opt.effort || 2 };
         // Стёкла заказов — по одному на каждое стекло каждого экземпляра изделия
         const byCode = new Map();
@@ -471,15 +536,57 @@ export default {
         for (let k = 0; k < list.length; k++) {
           progress.value = `${k + 1} из ${list.length}: ${list[k].label}`;
           await tick();
-          cutGroup(list[k]);
+          if (!(await cutGroup(list[k], my))) return; // ушли со страницы
         }
         groups.value = [...list];
       } catch (e) {
-        error.value = e.message;
+        if (my === runNo) error.value = e.message;
       } finally {
-        progress.value = '';
-        done();
+        // ушли со страницы — ничего не трогаем и не запускаем отложенный пересчёт
+        // («ready» — из done(), если отложенный пересчёт форматов не начался)
+        if (my === runNo) {
+          progress.value = '';
+          done();
+        }
       }
+    }
+
+    // ----- Внутри задания: как на планшетах цеха -----
+    /** Настройки раскроя стекла (первый расчёт без своего «стекло меньше пакета»). */
+    const base = ref(null);
+    /** Параметры отличаются от настроек (кромка, зазор, деловой, стекло меньше пакета, тщательность). */
+    const offOpt = computed(() => {
+      const o = res.value?.opt, b = base.value;
+      return !!(props.embedded && o && b && (['trim', 'gap', 'remnant_min', 'deduct'].some((k) => +o[k] !== +b[k]) || +o.effort !== SHOP_EFFORT));
+    });
+    /** Чем карта внутри задания отличается от карты на планшетах цеха. */
+    const offNorm = computed(() => {
+      if (!props.embedded || !res.value) return [];
+      const out = [];
+      if (offOpt.value) out.push('параметры');
+      if (custom.value.length) out.push('свои форматы листов');
+      if (groups.value.some((g) => { const c = cfg[g.code]; return c && (c.on.length || c.off.length || typeof c.rotate === 'boolean'); })) out.push('выбор листов');
+      if (res.value.manualN) out.push('стёкла вручную');
+      return out;
+    });
+    /** Параметры одной строкой — в заголовке свёрнутого блока. */
+    const optLine = computed(() => {
+      const o = res.value?.opt;
+      return o ? `кромка ${o.trim} · зазор ${o.gap} · деловой от ${o.remnant_min} мм · ${['', 'быстро', 'обычно', 'максимум'][o.effort] || ''}` : '';
+    });
+    function resetOpt() {
+      Object.assign(opt, { trim: null, gap: null, remnant_min: null, deduct: null, effort: SHOP_EFFORT });
+      build();
+    }
+    /** Своя страница: к раскрою профиля — с теми же заказами. */
+    const toProfile = () => router.push({ path: '/cutting', query: picked.value.length ? { orders: picked.value.join(',') } : {} });
+    // Состав задания поменялся — пересчитать
+    if (props.embedded) {
+      watch(() => idsOf(props.orders).join(','), (v, old) => {
+        if (v === old) return;
+        picked.value = v ? v.split(',').map(Number) : [];
+        build();
+      });
     }
 
     // ----- Итоги -----
@@ -529,6 +636,12 @@ export default {
 
     onMounted(async () => {
       await loadTemplates();
+      if (props.embedded) {
+        // Внутри задания — раскрой сразу; список заказов нужен только для подписи «чьи заказы» (нет прав — номерами)
+        api.cuttingCandidates().then((c) => { candidates.value = c.data; statuses.value = c.statuses; }).catch(() => {});
+        if (picked.value.length) build(); else emit('ready');
+        return;
+      }
       try {
         // Заказы в адресе — сразу раскрой (он же вернёт параметры по умолчанию); иначе — только параметры
         const [c, d] = await Promise.all([api.cuttingCandidates(), picked.value.length ? null : api.glassCutting({})]);
@@ -541,6 +654,7 @@ export default {
 
     return { groupShown, candidates, statuses, picked, opt, defaults, templates, custom, manual, own, ownOk, showTpl, res, groups, busy, progress, error,
       canSheets, canSettings, sheetCols, templatesChanged, allFormats, addCustom, dropCustom, saveTemplate, cfgOf, toggleFmt, setRotate,
-      manualCount, useManual, saving, tplKey, unplaced, unplacedN, allN, who, knownCodes, legend, color, build, total, marksOf, csv, ranges, num, sqm, glassN, p0, tone: STATUS_TONE, print: () => window.print() };
+      manualCount, useManual, saving, tplKey, unplaced, unplacedN, allN, who, knownCodes, legend, color, build, total, marksOf, csv, ranges, num, sqm, glassN, p0, tone: STATUS_TONE, print: () => window.print(),
+      offOpt, offNorm, optLine, resetOpt, toProfile };
   },
 };

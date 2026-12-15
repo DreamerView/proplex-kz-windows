@@ -150,9 +150,9 @@ export default {
       error.value = '';
       try {
         const { data } = await api.createJob(form);
-        router.push(`/jobs/${data.id}`);
+        router.push(`/jobs/${data.id}?step=compose`);
       } catch (e) {
-        error.value = e.errors ? Object.values(e.errors).join('; ') : e.message;
+        error.value = (e.errors && Object.values(e.errors).join('; ')) || e.message;
       } finally {
         busy.value = false;
       }

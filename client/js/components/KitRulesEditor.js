@@ -270,17 +270,25 @@ export default {
         editId.value = null;
         await load();
       } catch (e) {
-        error.value = e.errors ? Object.values(e.errors).join('; ') : e.message;
+        error.value = (e.errors && Object.values(e.errors).join('; ')) || e.message;
       }
     }
+    // Ошибку показываем (раньше она терялась: переключатель оставался в новом положении, запись — нет)
+    const errText = (e) => (e.errors && Object.values(e.errors).join('; ')) || e.message;
     async function quick(r, data) {
-      Object.assign(r, (await api.adminUpdate('kit_rules', r.id, data)).data);
-      loadUsage();
+      error.value = '';
+      try {
+        Object.assign(r, (await api.adminUpdate('kit_rules', r.id, data)).data);
+        loadUsage().catch(() => { /* пример расчёта — не критично */ });
+      } catch (e) { error.value = errText(e); load(); }
     }
     async function remove(r) {
       if (!confirm(`Удалить правило «${r.name}»?`)) return;
-      await api.adminDelete('kit_rules', r.id);
-      load();
+      error.value = '';
+      try {
+        await api.adminDelete('kit_rules', r.id);
+        load();
+      } catch (e) { error.value = errText(e); }
     }
 
     return { targetId, GROUPS, SAMPLES, rules, articles, systems, usage, error, editId, draft, rulesOf, isBar, fmt, sentence, edit, startNew, save, quick, remove };

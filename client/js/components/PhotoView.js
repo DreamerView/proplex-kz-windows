@@ -1,108 +1,302 @@
-import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
+import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { woodTexture } from '../woodTexture.js';
 import { bayLayout } from '../bayTurn.js';
+import { birchBackdrop, leafCookie, oakMaps, vaseWithBranch } from '../interiorDecor.js';
 
 /**
  * «Живой вид» — фотореалистичный 3D (WebGL, three.js): объёмные профили со скруглёнными кромками и усами 45°,
  * материалы с физическим освещением (пластик с глянцем, ламинация с текстурой и рельефом волокон, стекло с преломлением
  * и отражением, металл ручек и петель), свет окружения, мягкие тени, окно в стене с откосом и подоконником.
+ * Плоское изделие — в стене дома: из комнаты — «в интерьере», как на фото (светлая комната, угол стены, дубовый
+ * подоконник с вазой, берёзы за окном, солнце и пятна света сквозь листву, размеры поверх), с улицы — фасад, небо,
+ * отлив. Камера обходит окно кругом одним движением: обстановка, фон и свет — по стороне стены, где камера.
+ * Эркер и угол — как раньше (кусок стены, вращение кругом).
+ * Рисуется только когда что-то меняется (камера, сборка, размер): в простое — ни одного кадра, не видно — пауза.
  * Библиотека грузится только при открытии режима. Вращение — мышью / пальцем, колесо — приближение.
  */
 const LIP = 16;      // губка створки изнутри, мм (как на чертеже)
 const BEAD = 22;     // штапик, мм
 const SEAL = 5;
+const CLR = 120;     // камера не ближе к плоскостям стены, мм (в толще стены не стоит)
+
+/** UV в долях плитки текстуры по миллиметрам граней коробки: волокна дерева вдоль X (на торцах — вдоль Z). */
+function mmUV(geo, tw, th) {
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    if (ay >= ax && ay >= az) uv.setXY(i, p.getX(i) / tw, p.getZ(i) / th);
+    else if (az >= ax) uv.setXY(i, p.getX(i) / tw, p.getY(i) / th);
+    else uv.setXY(i, p.getZ(i) / tw, p.getY(i) / th);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
 
 export default {
   name: 'PhotoView',
   props: { geometry: { type: Object, required: true }, view: { type: String, default: 'in' } },
+  emits: ['drawing', 'side'],
   template: `
     <div class="photo3d" ref="wrap">
       <div v-if="loading" class="photo3d__msg">Готовим живой вид…</div>
       <div v-if="error" class="photo3d__msg photo3d__msg--err">{{ error }}</div>
-      <div class="photo3d__hint muted small">тяните — повернуть кругом (с улицы и из комнаты) · колесо — ближе / дальше · двойной щелчок — прямо</div>
-      <div v-if="geometry.holes?.length" class="photo3d__legend small"><span><i class="lg-slot"></i>пазы снаружи, на лицевой стороне</span><span><i class="lg-xray"></i>в фальце и в профиле — видны насквозь</span></div>
+      <svg v-if="dims" class="photo3d__dims" aria-hidden="true">
+        <path :d="dims.lines" fill="none" stroke="#3b3b3b" stroke-width="1.2"/>
+        <path :d="dims.heads" fill="#3b3b3b"/>
+        <text v-if="dims.wOn" :x="dims.wx" :y="dims.wy" text-anchor="middle">{{ geometry.width }}</text>
+        <text v-if="dims.hOn" :x="dims.lx" :y="dims.ly" text-anchor="middle" :transform="'rotate(-90 ' + dims.lx + ' ' + dims.ly + ')'">{{ geometry.height }}</text>
+      </svg>
+      <div v-if="!touched && !loading && !error" class="photo3d__hint small">{{ hint }}</div>
+      <div v-if="geometry.holes?.length" class="photo3d__legend small"><span title="пазы снаружи, на лицевой стороне"><i class="lg-slot"></i>пазы снаружи</span><span title="в фальце и в профиле — видны насквозь"><i class="lg-xray"></i>в фальце и профиле — насквозь</span></div>
+      <div class="photo3d__mode" role="group" aria-label="Вид">
+        <button type="button" class="is-active" aria-pressed="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.6"/><circle cx="5.4" cy="6.2" r="1.2"/><path d="M2.2 12.2l3.5-3.4 2.6 2.3 2.2-2 3.3 3"/></svg>{{ interior ? 'В интерьере' : 'Живой вид' }}</button>
+        <button type="button" aria-pressed="false" title="Вернуться к чертежу" @click="$emit('drawing')"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11"/></svg>Чертёж</button>
+      </div>
     </div>
   `,
-  setup(props) {
-    const wrap = ref(null), loading = ref(true), error = ref('');
-    let T, RBG, renderer, scene, camera, controls, raf = 0, ro, disposed = false, built = null, swing = null;
+  setup(props, { emit }) {
+    const wrap = ref(null), loading = ref(true), error = ref(''), touched = ref(false);
+    const side = ref(props.view === 'out' ? 'out' : 'in');   // сторона стены, где камера (у плоского изделия)
+    let T, RBG, mergeGeos, renderer, scene, camera, controls, raf = 0, ro, io, disposed = false, built = null, swing = null;
     let focus = null;   // габарит изделия для камеры у эркера / угла: центр, ширина, ближний к комнате край
+    let room = null;    // плоское изделие в стене дома: размеры, обстановка сторон, ваза (null — эркер / угол)
+    let vw = 0, vh = 0; // размер холста, px
+    let tmpA, tmpB, lastPos, lastQuat;   // для расчётов каждый кадр (без новых объектов)
+    let envTex = null, prevTheta = null, ctlUpdate = null;
+    // Кадры по запросу: dirty — сколько кадров нарисовать; hidden / offscreen — пауза; inLoop — идёт кадр
+    let dirty = 0, inLoop = false, dimsDue = true, hidden = false, offscreen = false;
     const disposables = [];
     const keep = (x) => (disposables.push(x), x);
+    // Декор интерьера (берёзы, узор листвы, дуб, ваза с веткой) от изделия не зависит — рисуется раз за открытие,
+    // пересборка (размер, цвет, створки) его не перерисовывает; освобождается при закрытии
+    let decor = null;
+    const getDecor = () => (decor ||= {
+      birch: birchBackdrop(T, { seed: 11 }), cookie: leafCookie(T, { seed: 5 }), oak: oakMaps(T), vase: vaseWithBranch(T, { seed: 3 }),
+    });
+    const touchUI = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    // Плоское изделие — в стене дома с комнатой: изнутри «в интерьере», с улицы — фасад; эркер / угол — как раньше
+    const flat = computed(() => !props.geometry?.shape && !bayLayout(props.geometry).any);
+    const interior = computed(() => flat.value && side.value === 'in');
+    // Подсказка — коротко (мелко внизу слева, не на размерах), до первого касания
+    const hint = computed(() => (touchUI
+      ? `проведите — ${flat.value ? 'обойти, и на улицу' : 'повернуть'} · два пальца — ближе`
+      : `тяните — ${flat.value ? 'обойти, и на улицу' : 'повернуть'} · колесо — ближе · 2× щелчок — прямо`));
+    // Размерные линии поверх фото: пути и подписи в пикселях холста (меняются только при движении камеры)
+    const dims = shallowRef(null);
 
     async function init() {
       if (props.geometry?.shape) { loading.value = false; error.value = 'Живой вид пока строится для прямоугольных изделий — для фигурных (арка, трапеция) используйте «3D»'; return; }
       try {
         T = await import('three');
-        const [{ OrbitControls }, { RoomEnvironment }, { RoundedBoxGeometry }] = await Promise.all([
+        const [{ OrbitControls }, { RoomEnvironment }, { RoundedBoxGeometry }, { mergeGeometries }] = await Promise.all([
           import('three/addons/controls/OrbitControls.js'),
           import('three/addons/environments/RoomEnvironment.js'),
           import('three/addons/geometries/RoundedBoxGeometry.js'),
+          import('three/addons/utils/BufferGeometryUtils.js'),
         ]);
         if (disposed) return;
         RBG = RoundedBoxGeometry;
+        mergeGeos = mergeGeometries;
+        tmpA = new T.Vector3(); tmpB = new T.Vector3(); lastPos = new T.Vector3(); lastQuat = new T.Quaternion();
         const el = wrap.value;
-        renderer = new T.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
-        renderer.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio || 1)));
+        renderer = new T.WebGLRenderer({ antialias: true, alpha: false });
+        // Чёткость: на обычном экране — с запасом 1,5× (тонкие кромки профиля), не больше 2×; на сенсорных — до 1,5×
+        const dpr = window.devicePixelRatio || 1;
+        renderer.setPixelRatio(touchUI ? Math.min(1.5, dpr) : Math.min(2, Math.max(1.5, dpr)));
         renderer.outputColorSpace = T.SRGBColorSpace;
         renderer.toneMapping = T.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.92;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = T.PCFSoftShadowMap;
+        renderer.shadowMap.autoUpdate = false;    // сцена неподвижна: тени — после сборки, а не каждый кадр
         el.prepend(renderer.domElement);
         scene = new T.Scene();
         scene.background = new T.Color('#e9e6e1');
-        const pm = new T.PMREMGenerator(renderer);
-        scene.environment = keep(pm.fromScene(new RoomEnvironment(renderer), 0.04).texture);
-        scene.environmentIntensity = 0.5;
+        const pm = new T.PMREMGenerator(renderer), envScene = new RoomEnvironment(renderer);
+        envTex = pm.fromScene(envScene, 0.04).texture;   // живёт до закрытия (пересборка его не трогает)
+        envScene.dispose?.();
+        pm.dispose();
+        scene.environment = envTex;
         camera = new T.PerspectiveCamera(28, 1, 80, 30000);
-
         controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.08;
         controls.minPolarAngle = Math.PI * 0.12;
         controls.maxPolarAngle = Math.PI * 0.86;
-        renderer.domElement.addEventListener('dblclick', () => { swing = null; frame(true); });
-        controls.addEventListener('start', () => { swing = null; });
+        // Пределы и проход сквозь толщу стены — при каждом обновлении камеры (и от мыши, и в кадре)
+        const upd = ctlUpdate = controls.update;
+        controls.update = () => {
+          if (room) roomLimits();
+          const moved = upd.call(controls);
+          if (room) keepOutOfWall();
+          return moved;
+        };
+        renderer.domElement.addEventListener('dblclick', onDbl);
+        controls.addEventListener('start', () => { swing = null; touched.value = true; invalidate(); });
+        controls.addEventListener('change', () => { dimsDue = true; if (!inLoop) invalidate(); });
         ro = new ResizeObserver(resize);
         ro.observe(el);
-        await build();
+        // Холст не виден (прокручен, вкладка в фоне) — ни одного кадра
+        io = new IntersectionObserver((es) => { offscreen = !es[es.length - 1].isIntersecting; if (offscreen) stop(); else invalidate(); });
+        io.observe(el);
+        document.addEventListener('visibilitychange', onVis);
+        resize();               // до сборки: по пропорции холста — масштаб берёз за окном в интерьере
+        await (queue = build());
+        if (disposed) return;
         resize();
         frame(true);
+        fitVase();
         loading.value = false;
-        // Сразу показываем обе стороны: камера плавно обходит изделие с другой стороны на выбранную (тронули — стоп)
-        const end = camera.position.clone().sub(controls.target);
-        swing = { t0: performance.now(), dur: 2600, end };
-        const tick = () => {
-          raf = requestAnimationFrame(tick);
-          if (swing) {
-            const k = Math.min(1, (performance.now() - swing.t0) / swing.dur), e = 1 - Math.pow(1 - k, 3);
-            camera.position.copy(controls.target).add(swing.end.clone().applyAxisAngle(new T.Vector3(0, 1, 0), Math.PI * (1 - e)));
-            if (k >= 1) swing = null;
-          }
-          controls.update();
-          renderer.render(scene, camera);
-        };
-        tick();
+        dimsDue = true;
+        intro();
+        invalidate(2);
       } catch (e) {
         loading.value = false;
         error.value = 'Живой вид не загрузился: ' + e.message;
       }
     }
 
+    // ---------- Кадры по запросу ----------
+    /** Нарисовать n кадров (сборка, размер, текстура); пока камера движется (мышь, затухание, облёт) — цикл идёт сам. */
+    function invalidate(n = 1) {
+      dirty = Math.max(dirty, n);
+      if (!raf && renderer && !disposed && !hidden && !offscreen) raf = requestAnimationFrame(loop);
+    }
+    function stop() {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    function onVis() {
+      hidden = document.hidden;
+      if (hidden) stop(); else invalidate();
+    }
+    function onDbl() {
+      swing = null;
+      frame(true);
+      fitVase();
+      dimsDue = true;
+      invalidate();
+    }
+    function loop(now) {
+      raf = 0;
+      if (disposed || hidden || offscreen) return;
+      const active = !!swing;
+      inLoop = true;
+      if (swing) stepSwing(now);
+      controls.update();
+      inLoop = false;
+      // Сдвиг меньше ~0,1 px — камера встала (хвост затухания не рисуем)
+      const r = camera.position.distanceTo(controls.target);
+      const moved = camera.position.distanceToSquared(lastPos) > (r * 1e-4) ** 2 || 1 - Math.abs(camera.quaternion.dot(lastQuat)) > 1e-9;
+      if (!moved && !active && dirty <= 0) return;
+      lastPos.copy(camera.position);
+      lastQuat.copy(camera.quaternion);
+      if (moved || dimsDue) { dimsDue = false; updateDims(); }
+      renderer.render(scene, camera);
+      if (dirty > 0) dirty--;
+      raf = requestAnimationFrame(loop);   // ещё кадр: проверить, не движется ли камера дальше
+    }
+
+    // ---------- Камера ----------
+    /** Начало: наезд за секунду; у эркера / угла — камера плавно обходит изделие с другой стороны на выбранную. */
+    function intro() {
+      const s = new T.Spherical().setFromVector3(tmpA.subVectors(camera.position, controls.target));
+      swing = { t0: performance.now(), dur: room ? 1000 : 2600, r0: s.radius * (room ? 1.12 : 1), r1: s.radius, p0: s.phi, p1: s.phi, h0: s.theta + (room ? 0 : Math.PI), h1: s.theta };
+    }
+    /** Шаг облёта / наезда (тронули мышью — стоп). Сквозь толщу стены — сразу на ту сторону, куда идёт облёт. */
+    function stepSwing(now) {
+      const w = swing, k = Math.min(1, (now - w.t0) / w.dur), e = 1 - Math.pow(1 - k, 3), L = (a, b) => a + (b - a) * e;
+      const o = tmpA.setFromSphericalCoords(L(w.r0, w.r1), L(w.p0, w.p1), L(w.h0, w.h1));
+      camera.position.copy(controls.target).add(o);
+      camera.lookAt(controls.target);
+      if (room && w.to && inWall()) toWallSide(o, w.to === 'out');
+      if (k >= 1) {
+        swing = null;
+        if (w.to === 'in') fitVase();
+      }
+    }
+    /** Остаток инерции мыши — сразу (иначе он сдвинет камеру после облёта или исходного кадра). */
+    function settle() {
+      if (camera.position.distanceToSquared(controls.target) < 1) return;   // камера ещё не поставлена
+      inLoop = true;
+      controls.enableDamping = false;
+      ctlUpdate.call(controls);             // без смены стороны: камеру сразу ставят заново
+      controls.enableDamping = true;
+      inLoop = false;
+    }
+    /** «Изнутри / Снаружи» в конструкторе: облёт к исходному кадру той стороны — через открытую (правую) сторону комнаты. */
+    function flipTo(s) {
+      settle();
+      const k = s === 'out' ? -1 : 1, dist = homeDist(k);
+      const a = new T.Spherical().setFromVector3(tmpA.subVectors(camera.position, controls.target));
+      const b = new T.Spherical().setFromVector3(tmpB.set(k * dist * 0.08, dist * 0.035, k * dist));
+      // Азимут без скачка через −π: из комнаты (−π/2…π/2) на улицу (π/2…3π/2) и обратно — через +π/2
+      const n = (t) => (t < -Math.PI / 2 ? t + 2 * Math.PI : t);
+      swing = { t0: performance.now(), dur: 1500, r0: a.radius, r1: b.radius, p0: a.phi, p1: b.phi, h0: n(a.theta), h1: n(b.theta), to: s };
+      invalidate();
+    }
+
     function resize() {
       if (!renderer || !wrap.value) return;
       const w = wrap.value.clientWidth, h = Math.max(320, wrap.value.clientHeight);
+      if (w === vw && h === vh) return;
       renderer.setSize(w, h, false);
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = h + 'px';
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      vw = w; vh = h;
+      // Не трогали — исходный кадр под новый размер (идёт наезд — он продолжается к новому кадру)
+      if (room && !touched.value && !swing?.to) {
+        const w0 = swing;
+        frame(true);
+        fitVase();
+        if (w0) {
+          const s = new T.Spherical().setFromVector3(tmpA.subVectors(camera.position, controls.target));
+          Object.assign(w0, { r0: s.radius * (w0.r0 / w0.r1), r1: s.radius, p0: s.phi, p1: s.phi, h0: s.theta, h1: s.theta });
+        }
+      }
+      dimsDue = true;
+      invalidate();
     }
 
+    /**
+     * Удаление исходного кадра плоского изделия со стороны k (1 — комната, −1 — улица): окно с запасом, а на низком
+     * холсте — чуть дальше (до 30 %), чтобы подпись ширины над проёмом не срезал верх кадра. Камеру не двигает.
+     */
+    function homeDist(k) {
+      const dist = room.fit(camera.aspect), t = controls.target;
+      if (!vh) return dist;
+      const p0 = camera.position.clone(), q0 = camera.quaternion.clone(), need = 30;
+      let d = dist;
+      for (let i = 0; i < 3; i++) {
+        camera.position.set(t.x + k * d * 0.08, t.y + d * 0.035, t.z + k * d);
+        camera.lookAt(t);
+        const top = dimsGeom(k).hy;                 // линия ширины; подпись — на ~18 px выше
+        if (top >= need - 0.5 || d >= dist * 1.3) break;
+        d = Math.min(dist * 1.3, (d * (vh / 2 - top)) / (vh / 2 - need));
+      }
+      camera.position.copy(p0);
+      camera.quaternion.copy(q0);
+      return d;
+    }
     /** Камера — прямо на изделие (чуть сверху и сбоку), чтобы окно целиком помещалось. */
     function frame(reset) {
       const g = props.geometry, W = g.width, H = g.height;
+      if (room) {
+        // Плоское изделие: почти прямо, чуть правее и выше середины окна — из комнаты или с улицы (где сейчас камера)
+        const dist = room.fit(camera.aspect), ty = -H * 0.04, k = side.value === 'out' ? -1 : 1;
+        if (reset) {
+          settle();
+          controls.target.set(0, ty, 0);
+          const d = homeDist(k);
+          camera.position.set(k * d * 0.08, ty + d * 0.035, k * d);
+          Object.assign(controls, { minDistance: dist * 0.45, maxDistance: dist * 1.6, enablePan: false });
+          prevTheta = null;
+          controls.update();
+        }
+        return;
+      }
       const out = props.view === 'out';
       const f = focus || { x: 0, z: 0, w: W, near: 0, side: 0.18 };
       const fit = Math.max(f.w / camera.aspect, H) * 1.25 / (2 * Math.tan((camera.fov * Math.PI) / 360));
@@ -115,8 +309,192 @@ export default {
         // Крутится кругом: с улицы и из комнаты
         controls.minAzimuthAngle = -Infinity;
         controls.maxAzimuthAngle = Infinity;
+        controls.minPolarAngle = Math.PI * 0.12;
+        controls.maxPolarAngle = Math.PI * 0.86;
+        controls.enablePan = true;
         controls.update();
       }
+    }
+
+    /**
+     * Пределы камеры у плоского изделия (по текущему удалению): из комнаты — не за боковую стену (слева) и не под пол;
+     * с улицы — свободно. Кругом — через открытую сторону комнаты (справа); слева с улицы — не до самой плоскости стены.
+     */
+    function roomLimits() {
+      const t = controls.target, o = tmpA.subVectors(camera.position, t), r = Math.max(1, o.length()), hz = Math.max(1, Math.hypot(o.x, o.z));
+      const kx = (room.xs + 220 - t.x) / hz, k0 = (room.wz0 - CLR - 1 - t.z) / hz;
+      if (kx > -1 && k0 > -1) {
+        // Допустимо [у боковой стены … слева с улицы] через «прямо с улицы» (min > max — диапазон через ±π)
+        controls.minAzimuthAngle = Math.asin(Math.min(0.99, kx));
+        controls.maxAzimuthAngle = Math.min(-Math.acos(k0), -Math.PI / 2 - 0.3);   // с улицы — не вдоль фасада (пустой кадр)
+      } else {
+        controls.minAzimuthAngle = -Infinity;
+        controls.maxAzimuthAngle = Infinity;
+      }
+      if (camera.position.z > room.zMid) {
+        const c = Math.max(-1, Math.min(1, (room.floor + 300 - t.y) / r));
+        controls.minPolarAngle = Math.PI * 0.32;
+        controls.maxPolarAngle = Math.max(Math.PI / 2, Math.min(Math.PI * 0.62, Math.acos(c)));
+      } else {
+        controls.minPolarAngle = Math.PI * 0.3;
+        controls.maxPolarAngle = Math.PI * 0.6;
+      }
+    }
+    const inWall = () => camera.position.z > room.wz0 - CLR && camera.position.z < room.wz1 + CLR;
+    /** Камера (смещение o от цели) — к плоскости стены с улицы (out) или из комнаты, тем же удалением по горизонтали. */
+    function toWallSide(o, out) {
+      const t = controls.target, hz = Math.hypot(o.x, o.z), nz = (out ? room.wz0 - CLR - 1 : room.wz1 + CLR + 1) - t.z;
+      if (Math.abs(nz) >= hz) return;
+      o.set((o.x < 0 ? -1 : 1) * Math.sqrt(hz * hz - nz * nz), o.y, nz);
+      camera.position.copy(t).add(o);
+      camera.lookAt(t);
+    }
+    /**
+     * Камера не стоит в толще стены: поворотом — проходит на другую сторону, приближением / наклоном — остаётся на своей.
+     * Сторона сменилась — обстановка, фон и свет той стороны.
+     */
+    function keepOutOfWall() {
+      const t = controls.target, o = tmpA.subVectors(camera.position, t), th = Math.atan2(o.x, o.z);
+      if (!swing && inWall()) {
+        const turned = prevTheta !== null && Math.abs(th - prevTheta) > 1e-4;
+        toWallSide(o, turned ? Math.abs(th) > Math.abs(prevTheta) : side.value === 'out');
+      }
+      prevTheta = Math.atan2(camera.position.x - t.x, camera.position.z - t.z);
+      const s = camera.position.z > room.zMid ? 'in' : 'out';
+      if (s !== side.value) setSide(s);
+    }
+    /** Сторона стены: из комнаты — интерьер (берёзы за окном, тёплый фон и свет), с улицы — фасад, небо, свет улицы. */
+    function setSide(s) {
+      side.value = s;
+      emit('side', s);                         // «Изнутри / Снаружи» в конструкторе — по камере (обошли мышью — тоже)
+      const inside = s === 'in';
+      room.backdrop.visible = inside;          // с улицы плоскость берёз закрыла бы вид
+      scene.background = inside ? room.bgIn : room.bgOut;
+      renderer.toneMappingExposure = inside ? 1.1 : 0.95;
+      room.hemi.color.set(inside ? '#ffefdc' : '#eef3fb');
+      room.hemi.groundColor.set(inside ? '#d6bf9c' : '#b7aa96');
+      room.hemi.intensity = inside ? 1.7 : 1.05;
+      room.street.intensity = inside ? 0 : 0.6;
+      renderer.shadowMap.needsUpdate = true;
+      dimsDue = true;
+    }
+
+    /** Размерные линии: углы рамы и проёма на экране с той стороны стены, где камера (с улицы — зеркально). */
+    function dimsGeom(k = side.value === 'out' ? -1 : 1) {
+      camera.updateMatrixWorld();
+      const v = tmpB;
+      const P = (x, y, z) => { v.set(x, y, z).project(camera); return [((v.x + 1) / 2) * vw, ((1 - v.y) / 2) * vh]; };
+      const { W, H, D, ox, oy, wz0, wz1 } = room, zf = (k * D) / 2, zo = k > 0 ? wz1 : wz0;
+      const tl = P((-k * W) / 2, H / 2, zf), tr = P((k * W) / 2, H / 2, zf), bl = P((-k * W) / 2, -H / 2, zf);
+      const otl = P(-k * ox, oy, zo), otr = P(k * ox, oy, zo), obl = P(-k * ox, -oy, zo);
+      const r1 = (n) => Math.round(n * 10) / 10;
+      return {
+        x0: r1(tl[0]), x1: r1(tr[0]), hy: r1(Math.min(tl[1], tr[1], otl[1], otr[1]) - 22),
+        vx: r1(Math.min(tl[0], bl[0], otl[0], obl[0]) - 22), y0: r1(tl[1]), y1: r1(bl[1]),
+      };
+    }
+    /** Размерные линии поверх фото: ширина над проёмом, высота слева. Сбоку (круче 60°) — без размеров. */
+    function updateDims() {
+      if (!room || !camera || !vw || loading.value || error.value) { if (dims.value) dims.value = null; return; }
+      const o = tmpB.subVectors(camera.position, controls.target);
+      if (Math.abs(o.z) < 0.5 * o.length()) { if (dims.value) dims.value = null; return; }
+      const { x0, x1, hy, vx, y0, y1 } = dimsGeom(), r1 = (n) => Math.round(n * 10) / 10;
+      const key = [x0, x1, hy, vx, y0, y1].join();
+      if (dims.value?.key === key) return;
+      const t = 6, a = 7, b = 2.6;   // засечки, стрелки: длина и полуширина
+      dims.value = {
+        key,
+        lines: `M${x0} ${hy}H${x1}M${x0} ${hy - t}V${hy + t}M${x1} ${hy - t}V${hy + t}`
+          + `M${vx} ${y0}V${y1}M${vx - t} ${y0}H${vx + t}M${vx - t} ${y1}H${vx + t}`,
+        heads: `M${x0} ${hy}l${a} ${-b}v${2 * b}zM${x1} ${hy}l${-a} ${-b}v${2 * b}z`
+          + `M${vx} ${y0}l${-b} ${a}h${2 * b}zM${vx} ${y1}l${-b} ${-a}h${2 * b}z`,
+        wx: r1((x0 + x1) / 2), wy: r1(hy - 7), wOn: x1 - x0 >= 40,
+        lx: r1(vx - 7), ly: r1((y0 + y1) / 2), hOn: y1 - y0 >= 40,
+      };
+    }
+
+    /**
+     * Исходный кадр из комнаты: ваза с веткой на экране — не на размерных линиях, стрелках и подписях и не под плашками
+     * (легенда отверстий, переключатель) — иначе меньше; совсем тесно — без вазы.
+     */
+    function fitVase() {
+      const v = room?.vase;
+      if (!v || side.value !== 'in' || !vw) return;
+      v.group.visible = true;
+      v.group.scale.setScalar(v.s);
+      const d = dimsGeom(), p = 6;
+      const busy = [
+        [d.vx - 20 - p, Math.min(d.y0, d.y1) - 8, d.vx + 9 + p, Math.max(d.y0, d.y1) + 8],   // линия высоты с подписью
+        [Math.min(d.x0, d.x1) - 8, d.hy - 24 - p, Math.max(d.x0, d.x1) + 8, d.hy + 9 + p],   // линия ширины с подписью
+      ];
+      const wr = wrap.value?.getBoundingClientRect();
+      if (wr) for (const el of wrap.value.querySelectorAll('.photo3d__legend, .photo3d__mode')) {
+        const r = el.getBoundingClientRect();
+        if (r.width) busy.push([r.left - wr.left - p, r.top - wr.top - p, r.right - wr.left + p, r.bottom - wr.top + p]);
+      }
+      for (let i = 0; ; i++) {
+        v.group.updateMatrixWorld(true);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const q of v.pts) {
+          tmpB.copy(q).applyMatrix4(v.group.matrixWorld).project(camera);
+          const x = ((tmpB.x + 1) / 2) * vw, y = ((1 - tmpB.y) / 2) * vh;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        if (!busy.some(([a, b, c, e]) => x0 < c && x1 > a && y0 < e && y1 > b)) break;
+        if (i === 2) { v.group.visible = false; break; }
+        v.group.scale.multiplyScalar(0.82);
+      }
+      renderer.shadowMap.needsUpdate = true;
+    }
+
+    /** Детали с общим материалом — одним мешем: в разы меньше вызовов отрисовки (кадр, преломление в стекле, тени). */
+    function mergeStatic(root) {
+      root.updateMatrixWorld(true);
+      const groups = new Map(), inv = new T.Matrix4().copy(root.matrixWorld).invert(), m = new T.Matrix4();
+      root.traverse((o) => {
+        if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.material.transparent) return;
+        const key = [o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, Object.keys(o.geometry.attributes).sort()].join('|');
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(o);
+      });
+      for (const list of groups.values()) {
+        if (list.length < 2) continue;
+        const geos = list.map((o) => {
+          const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+          g.clearGroups();
+          return g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
+        });
+        const geo = mergeGeos(geos, false);
+        for (const g of geos) g.dispose();
+        if (!geo) continue;
+        const o0 = list[0], mesh = new T.Mesh(keep(geo), o0.material);
+        mesh.castShadow = o0.castShadow;
+        mesh.receiveShadow = o0.receiveShadow;
+        mesh.renderOrder = o0.renderOrder;
+        for (const o of list) { o.removeFromParent(); o.geometry.dispose(); }
+        root.add(mesh);
+      }
+    }
+
+    /** Точки вазы с веткой (мм, от центра дна, без поворота): контур вазы, стебли, листья — для места и поворота. */
+    function vasePoints(vase) {
+      const pts = [], m = new T.Matrix4();
+      vase.group.updateMatrixWorld(true);
+      vase.group.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.isInstancedMesh) {
+          for (let i = 0; i < o.count; i++) {
+            o.getMatrixAt(i, m);
+            for (const [x, y, z] of [[0, 0, 0], [0, 1, -0.11], [0.28, 0.45, 0.06], [-0.28, 0.45, 0.06]]) pts.push(new T.Vector3(x, y, z).applyMatrix4(m).applyMatrix4(o.matrixWorld));
+          }
+          return;
+        }
+        const a = o.geometry.attributes.position, step = Math.max(1, Math.floor(a.count / 60));
+        for (let i = 0; i < a.count; i += step) pts.push(new T.Vector3().fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld));
+      });
+      const r = vase.radius || 76;
+      for (let i = 0; i < 16; i++) pts.push(new T.Vector3(r * Math.cos((i * Math.PI) / 8), 79, r * Math.sin((i * Math.PI) / 8)));
+      return pts;
     }
 
     // ---------- Материалы ----------
@@ -124,7 +502,7 @@ export default {
     function woodMaps(hex) {
       const w = woodTexture(hex);
       const mk = (url, rx, ry) => {
-        const t = keep(texLoader().load(url));
+        const t = keep(texLoader().load(url, () => invalidate()));   // загрузилась — перерисовать
         t.colorSpace = T.SRGBColorSpace;
         t.wrapS = t.wrapT = T.RepeatWrapping;
         t.repeat.set(rx, ry);
@@ -179,7 +557,7 @@ export default {
         const sh = new T.Shape(pts.map(([x, y]) => new T.Vector2(x, y)));
         const depth = Math.max(0.5, z1 - z0 - 2 * bevel);
         const geo = keep(new T.ExtrudeGeometry(sh, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelOffset: -bevel * 0.8, bevelSegments: 4, curveSegments: 2 }));
-        const m = new T.Mesh(geo, [mat, mat]); // видимые бока — тоже в плёнке (у ламинации) — без белой каймы у стекла
+        const m = new T.Mesh(geo, mat); // видимые бока — тоже в плёнке (у ламинации) — без белой каймы у стекла
         m.position.z = z0 + bevel;
         m.castShadow = m.receiveShadow = true;
         into.add(m);
@@ -230,10 +608,15 @@ export default {
 
       // Заполнения: стекло, уплотнитель, штапик, дистанционная рамка
       const sealMat = keep(new T.MeshStandardMaterial({ color: g.acc?.seal || '#1f2226', roughness: 0.85 }));
-      const glassMat = (gl) => keep(new T.MeshPhysicalMaterial({
-        color: gl?.tint || '#dfeeea', metalness: 0, roughness: 0.02, transmission: 1, thickness: 6, ior: 1.5,
-        specularIntensity: 0.8, envMapIntensity: 0.45,
-      }));
+      const glassMats = new Map();   // один материал на оттенок — стёкла сливаются в один меш
+      const glassMat = (gl) => {
+        const tint = gl?.tint || '#dfeeea';
+        if (!glassMats.has(tint)) glassMats.set(tint, keep(new T.MeshPhysicalMaterial({
+          color: tint, metalness: 0, roughness: 0.02, transmission: 1, thickness: 6, ior: 1.5,
+          specularIntensity: 0.8, envMapIntensity: 0.45,
+        })));
+        return glassMats.get(tint);
+      };
       const panelMat = keep(new T.MeshPhysicalMaterial({ color: g.panel_in || '#f4f5f2', roughness: 0.4, clearcoat: 0.2 }));
       for (const c of g.cells || []) {
         const front = c.sash ? sashFront - 2 : D / 2 - 1;
@@ -428,10 +811,302 @@ export default {
         const box = new T.Box3().setFromObject(root), mid = box.getCenter(new T.Vector3());
         focus = { x: mid.x, z: mid.z, w: box.max.x - box.min.x, near: (box.max.z - box.min.z) / 2, side: 0.05 };
       }
+      // Габариты деталей — для места вазы у окна; затем детали с общим материалом — одним мешем
+      root.updateMatrixWorld(true);
+      const obst = B.any ? [] : root.children.map((o) => new T.Box3().setFromObject(o));
+      mergeStatic(root);
+
+      /**
+       * Плоское изделие в стене дома. Из комнаты — как на фото: стена с глубокими откосами (тот же откос, что и обычно),
+       * угол комнаты слева, дубовый пол, дубовый подоконник с вазой (если в заказе подоконник — он, ПВХ; у двери
+       * подоконника нет, ваза на полу), берёзы за окном, солнце с улицы сквозь стекло и тёплые пятна света сквозь листву.
+       * С улицы — фасад (во все стороны и до земли), отлив, небо; сквозь стекло видна комната.
+       * Стены — с запасом на любой допустимый ракурс (см. frame, roomLimits).
+       */
+      function interiorRoom({ WALL, wz0, wz1, ox, oy, wallMat, facadeMat, sillMat, obst }) {
+        const tan = Math.tan((camera.fov * Math.PI) / 360), tY = -H * 0.04;
+        const cornerGap = Math.min(900, Math.max(450, 0.4 * W));
+        const xs = -W / 2 - cornerGap;                       // лицо боковой стены (угол комнаты слева)
+        // До пола: дверная система или створка, порог, балконная дверь / французское окно (высокая ячейка до низа)
+        const low = (c) => c.y + c.h >= H - 2;
+        const floorStand = g.kind === 'door' || !!g.threshold || !!g.thresholds?.length
+          || (g.cells || []).some((c) => low(c) && (String(c.type || '').startsWith('door') || (H >= 1900 && c.h >= 1700)));
+        const yF = floorStand ? -H / 2 : -oy - 850;          // пол: по низу рамы, у окна — 85 см под проёмом
+        // Камера: в кадре окно с углом комнаты и вазой, по высоте — с местом под размеры и подоконник
+        const needW = W + 2 * (cornerGap + 150), needH = H * 1.4;
+        const fit = (a) => Math.max(needW / Math.max(0.6, a), needH) / (2 * tan) + wz1 * 0.3;
+        const rMax = 1.6 * fit(0.6);                         // дальше камера не отъедет ни при какой пропорции экрана
+
+        // Стена дома с проёмом: из комнаты — штукатурка, с улицы — фасад (во все стороны дальше камеры и до земли);
+        // боковая стена (угол комнаты слева), дальняя стена напротив окна (видна с улицы сквозь стекло), пол
+        const margin = Math.max(1500, 1.2 * Math.max(W, H), rMax + 300);
+        const xL = -ox - margin, xR = ox + margin, yT = oy + margin, yB = yF - 40 - margin;
+        const deep = Math.max(3000, rMax + 1500);            // боковая стена и пол — в комнату дальше камеры
+        const box = (x0, y0, x1, y1, z0, z1, mat) => {
+          const m = new T.Mesh(keep(new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0)), mat);
+          m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+          m.castShadow = m.receiveShadow = true;
+          root.add(m);
+          return m;
+        };
+        // Стена — одним телом с проёмом (без стыков кусков: сбоку сквозь щели на стыках не видно неба): с улицы — фасад,
+        // в комнату и откосы — штукатурка. Низ проёма у двери — под полом
+        const yO = floorStand ? yF - 30 : -oy;
+        const wsh = new T.Shape([new T.Vector2(xL, yB), new T.Vector2(xR, yB), new T.Vector2(xR, yT), new T.Vector2(xL, yT)]);
+        wsh.holes.push(new T.Path([new T.Vector2(-ox, yO), new T.Vector2(-ox, oy), new T.Vector2(ox, oy), new T.Vector2(ox, yO)]));
+        const wg = keep(new T.ExtrudeGeometry(wsh, { depth: wz1 - wz0, bevelEnabled: false, curveSegments: 1 }));
+        const lid = wg.groups[0].count / 2;                 // крышки: сначала нижняя (улица), затем верхняя (комната)
+        const sideStart = wg.groups[1].start;
+        wg.clearGroups();
+        wg.addGroup(0, lid, 0);
+        wg.addGroup(lid, lid, 1);
+        wg.addGroup(sideStart, wg.attributes.position.count - sideStart, 1);
+        const wallBody = new T.Mesh(wg, [facadeMat, wallMat]);
+        wallBody.position.z = wz0;
+        wallBody.castShadow = wallBody.receiveShadow = true;
+        root.add(wallBody);
+        // Боковая и дальняя стены — от комнатной плоскости стены дома (с фасадом не совпадают — без мерцания),
+        // заходят друг в друга (без щели в углу)
+        box(xs - 150, yF - 40, xs, yT, wz1 - 2, wz1 + deep + 100, wallMat);
+        box(xs - 150, yF - 40, xR, yT, wz1 + deep, wz1 + deep + 150, wallMat);
+        // Монтажный шов 10 мм между рамой и откосом заделан — сквозь щель не видно улицу
+        ring({ x: -10, y: -10, w: W + 20, h: H + 20 }, 10, -D / 2 + 1, D / 2 - 3, { h: wallMat, v: wallMat }, 0);
+
+        // Дубовый пол; подоконник: ПВХ из заказа, иначе дубовый (у двери — нет). Текстуры дуба — одни на пол и подоконник
+        const oakTex = getDecor().oak, tw = oakTex.tileW || 1000, th = oakTex.tileH || 250;
+        oakTex.map.repeat.set(1, 1);                         // UV — уже в долях плитки (mmUV)
+        oakTex.bumpMap?.repeat.set(1, 1);
+        const oakMats = [];
+        const oak = (roughness, clearcoat) => {
+          const m = keep(new T.MeshPhysicalMaterial({
+            map: oakTex.map, bumpMap: oakTex.bumpMap || null, bumpScale: 0.02, roughness, clearcoat, clearcoatRoughness: 0.35,
+          }));
+          oakMats.push(m);
+          return m;
+        };
+        // Пол — от комнатной плоскости стены (у двери — сквозь проём, порогом; торец с улицы — чуть глубже фасада)
+        const fz0 = floorStand ? wz0 + 0.5 : wz1 - 2, fx0 = xs - 50, fx1 = xR - 1, fz1 = wz1 + deep + 50;   // в стены — внахлёст
+        const floor = new T.Mesh(mmUV(keep(new T.BoxGeometry(fx1 - fx0, 30, fz1 - fz0)), tw, th), oak(0.5, 0.15));
+        floor.position.set((fx0 + fx1) / 2, yF - 15, (fz0 + fz1) / 2);
+        floor.receiveShadow = true;
+        root.add(floor);
+        const vase = getDecor().vase;
+        vase.group.removeFromParent();                       // с прошлой сборки — в исходное положение
+        vase.group.position.set(0, 0, 0);
+        vase.group.rotation.set(0, 0, 0);
+        vase.group.scale.setScalar(1);
+        vase.group.visible = true;
+        const s0 = Math.min(1.15, Math.max(0.75, H / 1400), (H - 80) / (vase.height || 530)), rs = (vase.radius || 80) * s0;
+        let x0 = -Infinity, front = wz1;                     // подоконник: левый край, передняя кромка (нет — ваза на полу)
+        if (!floorStand && g.sill && +g.sill_depth > 0) {
+          const dep = Math.max(120, +g.sill_depth);
+          x0 = -W / 2 - 80;
+          const m = new T.Mesh(keep(new RBG(W + 160, 22, dep, 3, 4)), sillMat);
+          m.position.set(0, -H / 2 - 11, D / 2 - 10 + dep / 2);
+          m.castShadow = m.receiveShadow = true;
+          root.add(m);
+          front = D / 2 - 10 + dep;
+        } else if (!floorStand) {
+          // Дуб 40 мм: от рамы до 17 см перед стеной (под вазу — не меньше), по 30 см за проём, не дальше боковой стены
+          const ahead = Math.max(170, Math.ceil(2 * rs + 30)), x1 = ox + 300;
+          x0 = Math.max(-ox - 300, xs);
+          const dep = wz1 + ahead - (D / 2 - 10);
+          const m = new T.Mesh(mmUV(keep(new RBG(x1 - x0, 40, dep, 2, 2)), tw, th), oak(0.45, 0.25));
+          m.position.set((x0 + x1) / 2, -H / 2 - 20, D / 2 - 10 + dep / 2);
+          m.castShadow = m.receiveShadow = true;
+          root.add(m);
+          front = wz1 + ahead;
+        }
+
+        // Ваза с веткой — на подоконнике в проёме у левого откоса, перед нижним левым углом окна: правее линии высоты
+        // и ниже линии ширины (что левее и выше проёма — закрывает стена). Поворот и размер — чтобы ветка не уходила
+        // в стекло, створку, ручку и откосы; у двери — на полу справа от проёма. Не помещается — меньше, тесно — без вазы
+        const pts = vasePoints(vase);
+        const zNeed = (x, y) => {                            // ближе к комнате, чем изделие и откосы в этой точке
+          if (x < -ox + 2 || x > ox - 2 || y > oy - 30) return wz1 + 6;
+          let z = -Infinity;
+          for (const b of obst) if (x > b.min.x - 4 && x < b.max.x + 4 && y > b.min.y - 4 && y < b.max.y + 4) z = Math.max(z, b.max.z + 6);
+          return z;
+        };
+        let best = null;
+        for (let k = 0; k < 8; k++) for (const s of [s0, s0 * 0.86, s0 * 0.74]) {
+          if (s < 0.55) continue;
+          const c = Math.cos((k * Math.PI) / 4), sn = Math.sin((k * Math.PI) / 4), r = (vase.radius || 80) * s;
+          const q = pts.map((p) => [s * (p.x * c + p.z * sn), s * p.y, s * (p.z * c - p.x * sn)]);
+          let minX = Infinity, maxX = -Infinity, maxZ = -Infinity;
+          for (const [px, , pz] of q) { minX = Math.min(minX, px); maxX = Math.max(maxX, px); maxZ = Math.max(maxZ, pz); }
+          let x, z, cost;
+          if (!floorStand) {
+            x = -ox + 14 - minX;
+            z = D / 2 - 10 + r + 4;
+            for (const [px, py, pz] of q) z = Math.max(z, zNeed(x + px, -H / 2 + py) - pz);
+            if (z + r > front - 8) continue;                 // ваза — целиком на подоконнике
+            cost = Math.max(0, z + maxZ - wz1) + 0.5 * (z - D / 2) + 0.1 * (maxX - minX) + 500 * (s0 - s);
+          } else {
+            x = ox + 40 - minX;
+            z = wz1 + r + 40;
+            for (const [, , pz] of q) z = Math.max(z, wz1 + 10 - pz);
+            cost = z + maxZ - wz1 + 0.2 * (maxX - minX) + 500 * (s0 - s);
+          }
+          if (!best || cost < best.cost) best = { k, s, x, z, cost };
+        }
+        if (best) {
+          vase.group.rotation.y = (best.k * Math.PI) / 4;
+          vase.group.scale.setScalar(best.s);
+          vase.group.position.set(best.x, floorStand ? yF : -H / 2, best.z);
+          root.add(vase.group);
+        }
+
+        // Берёзы в 3 м за окном — видны только из комнаты (с улицы скрыты: закрыли бы вид). Плоскость — чтобы проём был
+        // заполнен из любой точки комнаты; масштаб берёз — по тому, что видно сквозь окно из исходной точки. Картинка
+        // натянута «по углу» от окна: сбоку сквозь стекло не сжимается в полосы; за краями — зеркально (у шва стволов
+        // нет), выше и ниже — ровные небо и зелень (крайние строки картинки однотонны)
+        const birch = getDecor().birch;
+        const L = 3000, zB = wz0 - L, tube = [(2 * ox) / WALL, (2 * oy) / WALL];
+        const reach = (half, c, dz, k) => Math.max(0, Math.min((half + c) / dz, k)) * L;
+        const span = (C, acc) => {
+          const dz = C.z - wz0;
+          acc.l = Math.min(acc.l, -ox - reach(ox, C.x, dz, tube[0]));
+          acc.r = Math.max(acc.r, ox + reach(ox, -C.x, dz, tube[0]));
+          acc.b = Math.min(acc.b, -oy - reach(oy, C.y, dz, tube[1]));
+          acc.t = Math.max(acc.t, oy + reach(oy, -C.y, dz, tube[1]));
+          return acc;
+        };
+        const area = () => ({ l: Infinity, r: -Infinity, b: Infinity, t: -Infinity });
+        const d0 = fit(camera.aspect), dLo = fit(100);
+        const seen = span(new T.Vector3(0.08 * d0, tY + 0.035 * d0, d0), area());
+        const all = area(), C = new T.Vector3();
+        for (const r of [0.45 * dLo, dLo, 1.6 * dLo, (0.45 * rMax) / 1.6, rMax])
+          for (const azi of [-0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2, 1.45])
+            for (const ph of [0.32, 0.47, 0.62]) {
+              C.setFromSphericalCoords(r, ph * Math.PI, azi);
+              C.y += tY;
+              C.x = Math.max(C.x, xs + 220);                 // за боковую стену и под пол камера не заходит
+              C.y = Math.max(C.y, yF + 300);
+              C.z = Math.max(C.z, wz1 + CLR);                // и в толщу стены
+              span(C, all);
+            }
+        const tex = birch.texture, ta = birch.aspect || tex.image.width / tex.image.height;
+        const sw = seen.r - seen.l, sh = seen.t - seen.b;
+        const TW = Math.max(2 * sw, 1.5 * sh * ta), TH = TW / ta;                 // размер картинки в мм (у окна)
+        const tcx = (seen.l + seen.r) / 2, tcy = (seen.b + seen.t) / 2 + 0.1 * sh;   // центр картинки — чуть выше окна
+        const PW = (all.r - all.l) * 1.08 + 200, PH = (all.t - all.b) * 1.08 + 200;
+        const pcx = (all.l + all.r) / 2, pcy = (all.b + all.t) / 2;
+        if (tex.wrapS !== T.MirroredRepeatWrapping) {       // повторная сборка — та же текстура, без новой загрузки
+          tex.wrapS = T.MirroredRepeatWrapping;
+          tex.wrapT = T.ClampToEdgeWrapping;
+          tex.needsUpdate = true;
+        }
+        // UV «по углу» из проёма: у центра — как плоская картинка TW × TH, к краям — плотнее, как сжимает наклон
+        const pg = keep(new T.PlaneGeometry(PW, PH, 48, 24)), pp = pg.attributes.position, puv = pg.attributes.uv;
+        const ang = (v, c, size) => 0.5 + ((Math.atan(v / L) - Math.atan(c / L)) * L) / size;
+        for (let i = 0; i < pp.count; i++) puv.setXY(i, ang(pp.getX(i) + pcx, tcx, TW), ang(pp.getY(i) + pcy, tcy, TH));
+        const bg = new T.Mesh(pg, keep(new T.MeshBasicMaterial({ map: tex, toneMapped: false, color: new T.Color(1.08, 1.08, 1.08) })));
+        bg.position.set(pcx, pcy, zB);
+        root.add(bg);
+
+        // Отлив (если в заказе) — с улицы под рамой, с уклоном наружу и капельником
+        let zOut = wz0;
+        if (g.drip && !floorStand) {
+          const dep = Math.max(60, +g.drip_depth || 150);
+          const dm = keep(new T.MeshPhysicalMaterial({ color: g.acc?.drip || '#eef0f2', metalness: 0.3, roughness: 0.35, clearcoat: 0.4 }));
+          const grp = new T.Group();
+          const plate = new T.Mesh(keep(new RBG(2 * ox - 4, 2, dep, 1, 0.8)), dm);
+          plate.position.z = -dep / 2;
+          const lip = new T.Mesh(keep(new RBG(2 * ox - 4, 16, 2, 1, 0.8)), dm);
+          lip.position.set(0, -7, -dep + 1);
+          for (const m of [plate, lip]) { m.castShadow = m.receiveShadow = true; grp.add(m); }
+          grp.rotation.x = -0.14;
+          grp.position.set(0, -H / 2 - 1.5, -D / 2 + 14);
+          root.add(grp);
+          zOut = Math.min(wz0, -D / 2 + 14 - dep);
+        }
+
+        // Солнце с улицы сверху-справа: сквозь стекло на подоконник и левый откос. Тень — по комнате у окна
+        // (боковая стена и пол повёрнуты к солнцу — без тени были бы залиты светом сквозь стену)
+        const dir = new T.Vector3(-0.36, -0.6, 0.71).normalize(), aim = new T.Vector3(0, -H * 0.2, wz1);
+        const sun = keep(new T.DirectionalLight('#ffe7c7', 3));
+        sun.position.copy(aim).addScaledVector(dir, -16000);
+        sun.target.position.copy(aim);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(2048, 2048);
+        const ax = new T.Vector3(), ay = new T.Vector3(), az = new T.Vector3(), p = new T.Vector3();
+        new T.Matrix4().lookAt(sun.position, aim, new T.Vector3(0, 1, 0)).extractBasis(ax, ay, az);
+        const lb = area();
+        let far = 0;
+        for (const x of [xs - 20, ox + 500]) for (const y of [yF - 20, oy + 600]) for (const z of [zOut - 40, wz1 + 3500]) {
+          p.set(x, y, z).sub(sun.position);
+          lb.l = Math.min(lb.l, p.dot(ax)); lb.r = Math.max(lb.r, p.dot(ax));
+          lb.b = Math.min(lb.b, p.dot(ay)); lb.t = Math.max(lb.t, p.dot(ay));
+          far = Math.max(far, -p.dot(az));
+        }
+        Object.assign(sun.shadow.camera, { left: lb.l, right: lb.r, top: lb.t, bottom: lb.b, near: 100, far: far + 500 });
+        sun.shadow.camera.updateProjectionMatrix();
+        sun.shadow.bias = -0.0001;
+        sun.shadow.normalBias = 2.5;
+        root.add(sun, sun.target);
+
+        // Пятна света сквозь листву: прожектор с «узором листвы» спереди-справа — на боковую стену и левую часть стены
+        // (тень вазы — на стену за ней). Карта прожектора работает только с тенью
+        const cookie = getDecor().cookie;
+        const spot = keep(new T.SpotLight('#ffd9a6', 5, 0, 0.3, 0.3, 0));
+        spot.position.set(ox + 500, oy + 800, wz1 + Math.max(2600, 1.6 * W));
+        spot.target.position.set((xs - ox) / 2 - 60, -H * 0.08, wz1 + 220);
+        const sd = spot.position.distanceTo(spot.target.position);
+        spot.angle = Math.min(0.6, Math.max(0.22, Math.atan((0.6 * (cornerGap + 700) + 0.45 * H) / sd)));   // маска гаснет к краю — конус с запасом
+        spot.map = cookie.texture;
+        spot.castShadow = true;
+        spot.shadow.mapSize.set(1024, 1024);
+        spot.shadow.camera.near = 300;
+        spot.shadow.camera.far = sd + 6000;
+        spot.shadow.bias = -0.0002;
+        spot.shadow.normalBias = 2.5;
+        root.add(spot, spot.target);
+
+        // Рассеянный тёплый свет комнаты: стены — кремовые, не серые. Окружение (нейтрально-белое) у стен, дуба и вазы —
+        // слабее (в three r160 нет scene.environmentIntensity), иначе всё выцветает в белый; изделие — как обычно, белое
+        // Цвет и сила — по стороне стены, где камера (setSide)
+        const hemi = new T.HemisphereLight('#ffefdc', '#d6bf9c', 1.7);
+        root.add(hemi);
+        const fill = new T.DirectionalLight('#fff2e2', 0.35);
+        fill.position.set(W * 0.6 + 800, H * 0.6 + 800, wz1 + 5000);
+        root.add(fill);
+        // С улицы — мягкий дневной свет на фасад, сверху слева: блик от него в стекле уходит вниз вправо — камера
+        // туда не опускается (свет почти по нормали давал яркое пятно на стекле прямо в кадре)
+        const street = new T.DirectionalLight('#e9eefb', 0);
+        street.position.set(-4000, 6800, wz0 - 4000);
+        root.add(street);
+        const dim = new Set([wallMat, ...oakMats]);
+        vase.group.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => dim.add(m)); });
+        for (const m of dim) m.envMapIntensity = 0.3;
+
+        // Небо с улицы — фон-панорама: зенит, дымка у горизонта, ниже — зелень и земля
+        const sky = document.createElement('canvas');
+        sky.width = 4; sky.height = 256;
+        const sc = sky.getContext('2d'), gr = sc.createLinearGradient(0, 0, 0, 256);
+        [[0, '#5d97d3'], [0.3, '#92bde6'], [0.46, '#d3e3ee'], [0.5, '#e2e6dc'], [0.53, '#b7c2a4'], [0.62, '#8e9b7b'], [1, '#6e785f']]
+          .forEach(([o, c]) => gr.addColorStop(o, c));
+        sc.fillStyle = gr; sc.fillRect(0, 0, 4, 256);
+        const skyTex = keep(new T.CanvasTexture(sky));
+        skyTex.colorSpace = T.SRGBColorSpace;
+        skyTex.mapping = T.EquirectangularReflectionMapping;
+
+        return {
+          W, H, D, ox, oy, wz0, wz1, zMid: (wz0 + wz1) / 2, xs, floor: yF, fit,
+          backdrop: bg, hemi, street, bgIn: new T.Color('#efe7dc'), bgOut: skyTex,
+          vase: best ? { group: vase.group, pts, s: best.s } : null,
+        };
+      }
 
       // Стена — кусок 40 см толщиной с запасом 40 см вокруг изделия: модель можно крутить и смотреть с улицы и из комнаты.
-      // У эркера / угла стена и подоконник — по кускам в плоскости каждого блока
-      const wallMat = keep(new T.MeshStandardMaterial({ color: '#efe9e1', roughness: 0.92 }));      // штукатурка в комнате и откосы
+      // У эркера / угла стена и подоконник — по кускам в плоскости каждого блока. В интерьере — вся комната (ниже)
+      const inRoom = flat.value;
+      room = null;
+      if (!inRoom) {
+        scene.background = new T.Color('#e9e6e1');
+        renderer.toneMappingExposure = 0.92;
+      }
+      const wallMat = keep(new T.MeshStandardMaterial(inRoom ? { color: '#ebe0cf', roughness: 0.95 } : { color: '#efe9e1', roughness: 0.92 })); // штукатурка в комнате и откосы
       const facadeMat = keep(new T.MeshStandardMaterial({ color: '#d9d1c4', roughness: 0.95 }));    // фасад
       const cutMat = keep(new T.MeshStandardMaterial({ color: '#c4ae94', roughness: 1 }));          // срез стены (кладка)
       const WALL = 400, M = 400;
@@ -448,6 +1123,13 @@ export default {
       };
       const ox = W / 2 + 10, oy = H / 2 + 10;
       const sillMat = keep(new T.MeshPhysicalMaterial({ color: g.acc?.sill || '#f7f7f5', roughness: 0.3, clearcoat: 0.5 }));
+      if (inRoom) {
+        room = interiorRoom({ WALL, wz0, wz1, ox, oy, wallMat, facadeMat, sillMat, obst });
+        scene.add(root);
+        setSide(side.value);
+        renderer.shadowMap.needsUpdate = true;
+        return;
+      }
       // Снаружи у оси блоки расходятся клином — кусок стены продлеваем за ось на ус (изнутри куски перекрываются)
       const miter = (i) => (LX[i].z - wz0) * Math.tan(Math.abs(LX[i].t) / 2) + 0.5;
       // За окном — небо (видно из комнаты сквозь стекло), с улицы сквозь стекло — комната: плоскости чуть за проёмом
@@ -496,8 +1178,8 @@ export default {
       }
       into = root;
 
-      // Свет: окружение + солнце сверху-слева с мягкой тенью + рассеянный
-      const sun = new T.DirectionalLight('#fff1dc', 2.8);
+      // Свет: окружение + солнце сверху-слева с мягкой тенью + рассеянный (карта тени освобождается при пересборке)
+      const sun = keep(new T.DirectionalLight('#fff1dc', 2.8));
       const out = props.view === 'out';
       sun.position.set(-W * 1.5 - 800, H * 1.3 + 600, (out ? -1 : 1) * Math.max(W, H) * 0.9);
       sun.castShadow = true;
@@ -517,26 +1199,53 @@ export default {
       root.add(sun);
       root.add(new T.HemisphereLight('#f4f7ff', '#b9ab98', 0.16));
       scene.add(root);
+      renderer.shadowMap.needsUpdate = true;
     }
 
-    async function rebuild() {
-      if (!scene) return;
+    // Сборки — строго по очереди: смена изделия или стороны во время загрузки не собирает две сцены разом
+    let queue = Promise.resolve();
+    const rebuild = () => (queue = queue.then(rebuildNow, rebuildNow));
+    async function rebuildNow() {
+      if (!scene || !renderer || disposed) return;
+      swing = null;
+      if (!room) side.value = props.view === 'out' ? 'out' : 'in';   // плоское изделие после эркера — с выбранной стороны
       if (built) { scene.remove(built); built = null; }
-      for (const d of disposables.splice(0)) d.dispose?.();
+      for (const d of disposables.splice(0)) d.dispose?.();   // и декор интерьера: текстуры, ваза, карты теней
       await build();
+      if (disposed) return;
       frame(true);
+      fitVase();
+      dimsDue = true;
+      invalidate(2);
     }
-    watch(() => [props.geometry, props.view], rebuild);
+    watch(() => props.geometry, rebuild);
+    // «Изнутри / Снаружи»: у плоского изделия — облёт камеры на ту сторону (камера уже там — кнопка лишь догнала её);
+    // у эркера / угла — пересборка (как раньше)
+    watch(() => props.view, (v) => {
+      const s = v === 'out' ? 'out' : 'in';
+      if (room && !loading.value) { if (s !== side.value || (swing?.to && swing.to !== s)) flipTo(s); }
+      else { side.value = s; rebuild(); }
+    });
     onMounted(init);
     onBeforeUnmount(() => {
       disposed = true;
-      cancelAnimationFrame(raf);
+      stop();
       ro?.disconnect();
+      io?.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
+      renderer?.domElement?.removeEventListener('dblclick', onDbl);
       controls?.dispose();
-      for (const d of disposables) d.dispose?.();
+      if (built) scene.remove(built);
+      for (const d of disposables.splice(0)) d.dispose?.();
+      if (decor) for (const d of Object.values(decor)) d.dispose?.();
+      decor = null;
+      envTex?.dispose();
+      renderer?.renderLists?.dispose();
       renderer?.dispose();
+      renderer?.forceContextLoss();          // память видеокарты — сразу, не ждать сборщика
       renderer?.domElement?.remove();
+      renderer = scene = camera = controls = built = room = null;
     });
-    return { wrap, loading, error };
+    return { wrap, loading, error, touched, interior, dims, hint };
   },
 };

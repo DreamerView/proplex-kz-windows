@@ -3,29 +3,88 @@ export class ApiError extends Error {
   constructor(message, status, errors) {
     super(message);
     this.status = status;
-    this.errors = errors || {};
+    // Ошибки по полям — только если они есть: пустой {} прятал текст ошибки (e.errors ? Object.values(e.errors)… : e.message)
+    this.errors = errors && typeof errors === 'object' && Object.keys(errors).length ? errors : null;
   }
 }
+
+/**
+ * Сколько ждать ответа: обычный запрос — минуту (оборвалась связь — кнопка «Сохраняем…» не висит вечно).
+ * Обновление, копия, загрузка баз и прайсов — 5 минут; восстановление из копии — 15 (сервер даёт ему до 10 минут плюс загрузка файла).
+ */
+const LONG = /^\/(system\/(update|backup|migrate)|install\/|bases\/import|prices\/|hardware\/\d+\/import)/;
+const RESTORE = /^\/(system|install)\/restore/;
+const timeoutFor = (method, path) => (method === 'GET' ? 60000 : RESTORE.test(path) ? 900000 : LONG.test(path) ? 300000 : 60000);
+
+/** Запрос с ограничением по времени → {res, data}; data — разобранный JSON или undefined (тело пустое / не JSON). */
+async function send(method, path, init) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutFor(method, path));
+  let res, text;
+  try {
+    res = await fetch(`/api${path}`, { ...init, method, credentials: 'same-origin', signal: ctl.signal });
+    text = await res.text();
+  } catch (e) {
+    throw new ApiError(ctl.signal.aborted ? 'Сервер не отвечает — проверьте связь и повторите' : 'Нет связи с сервером — проверьте связь и повторите', 0);
+  } finally {
+    clearTimeout(timer);
+  }
+  let data;
+  if (text) {
+    try { data = JSON.parse(text); } catch (e) { data = undefined; }
+  }
+  return { res, data };
+}
+
+// Сессия закончилась: десяток запросов страницы получают 401 разом — проверка входа и переход ко входу один раз
+let unauthAt = 0;
+function unauthorized() {
+  if (Date.now() - unauthAt < 2000) return;
+  unauthAt = Date.now();
+  window.dispatchEvent(new CustomEvent('pw:unauthorized'));
+}
+
+/** Справочники для конструктора: один общий запрос на 5 минут (см. api.catalog). */
+let catP = null;
+let catAt = 0;
+// Записи, которые справочников не меняют, — не сбрасывают их (остальные: /admin, прайсы, базы, вход, права… — сбрасывают)
+const KEEP_CATALOG = /^\/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files)(\/|\?|$)/;
 
 async function request(method, path, body) {
   // X-Requested-With — защита от подделки запросов с чужих сайтов (сервер требует его у записывающих запросов)
   const headers = { 'X-Requested-With': 'pw' };
   if (body) headers['Content-Type'] = 'application/json';
-  const res = await fetch(`/api${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
-  const data = await res.json().catch(() => ({}));
+  let r;
+  try {
+    r = await send(method, path, { headers, body: body ? JSON.stringify(body) : undefined });
+  } finally {
+    if (method !== 'GET' && !KEEP_CATALOG.test(path)) catP = null;
+  }
+  const { res, data } = r;
   // Сессия закончилась / не вошли — на экран входа (кроме самих запросов входа)
-  if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new CustomEvent('pw:unauthorized'));
-  if (!res.ok) throw new ApiError(data.error || `Ошибка ${res.status}`, res.status, data.errors);
+  if (res.status === 401 && !path.startsWith('/auth/')) unauthorized();
+  if (!res.ok) throw new ApiError(data?.error || `Ошибка ${res.status}`, res.status, data?.errors);
+  // Ответ 200 без тела (сервер не смог собрать ответ) — ошибка, а не «пусто»: иначе экран молча показывает старое
+  if (data === undefined) throw new ApiError('Пустой ответ сервера', res.status);
   return data;
 }
 
 /** Отправить файл как есть (тело запроса) — выгрузка базы может быть большой, без кодирования в JSON. */
 async function upload(path, file) {
-  const res = await fetch(`/api${path}`, { method: 'POST', headers: { 'X-Requested-With': 'pw', 'Content-Type': 'application/octet-stream' }, body: file, credentials: 'same-origin' });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error || (res.status === 413 ? 'Файл слишком большой для сервера' : `Ошибка ${res.status}`), res.status, data.errors);
+  let r;
+  try {
+    r = await send('POST', path, { headers: { 'X-Requested-With': 'pw', 'Content-Type': 'application/octet-stream' }, body: file });
+  } finally {
+    catP = null;
+  }
+  const { res, data } = r;
+  if (!res.ok) throw new ApiError(data?.error || (res.status === 413 ? 'Файл слишком большой для сервера' : `Ошибка ${res.status}`), res.status, data?.errors);
+  if (data === undefined) throw new ApiError('Пустой ответ сервера', res.status);
   return data;
 }
+
+// Проверка входа: одновременные вызовы (переходы, 401 с нескольких запросов) ждут один и тот же запрос
+let meP = null;
 
 const qs = (params) => {
   const p = new URLSearchParams(Object.entries(params || {}).filter(([, v]) => v !== '' && v != null));
@@ -33,7 +92,7 @@ const qs = (params) => {
 };
 
 export const api = {
-  me: () => request('GET', '/auth/me'),
+  me: () => meP || (meP = request('GET', '/auth/me').finally(() => { meP = null; })),
   login: (login, password) => request('POST', '/auth/login', { login, password }),
   logout: () => request('POST', '/auth/logout', {}),
   setup: (data) => request('POST', '/auth/setup', data),
@@ -56,7 +115,16 @@ export const api = {
   installFresh: () => request('POST', '/install/fresh', {}),
   installRestore: (file) => upload('/install/restore', file),
   refreshSpec: (orderId) => request('PUT', `/orders/${orderId}`, { refresh_spec: true }),
-  catalog: () => request('GET', '/catalog'),
+  // Справочники (~100 КБ) — общий ответ на 5 минут, не при каждом открытии конструктора; fresh — взять заново.
+  // Сбрасывается при правке справочников, цен, входе/выходе (см. KEEP_CATALOG) и при ошибке. Ответ общий — не изменять.
+  catalog: (fresh) => {
+    if (fresh || !catP || Date.now() - catAt > 300000) {
+      catAt = Date.now();
+      const p = request('GET', '/catalog').catch((e) => { if (catP === p) catP = null; throw e; });
+      catP = p;
+    }
+    return catP;
+  },
   calc: (construction) => request('POST', '/calc', construction),
 
   listCalculations: () => request('GET', '/calculations'),
@@ -77,6 +145,11 @@ export const api = {
   createOrder: (data) => request('POST', '/orders', data),
   updateOrder: (id, data) => request('PUT', `/orders/${id}`, data),
   deleteOrder: (id) => request('DELETE', `/orders/${id}`),
+  // Замок заказа: состав и цены не меняются, пока не снят (ответ — как у order(id))
+  lockOrder: (id) => request('POST', `/orders/${id}/lock`, {}),
+  unlockOrder: (id) => request('DELETE', `/orders/${id}/lock`),
+  // Копия заказа: новый номер, те же изделия и цены (ответ — новый заказ, как у order(id))
+  copyOrder: (id) => request('POST', `/orders/${id}/copy`, {}),
   addPayment: (orderId, data) => request('POST', `/orders/${orderId}/payments`, data),
   deletePayment: (id) => request('DELETE', `/payments/${id}`),
   addCost: (orderId, data) => request('POST', `/orders/${orderId}/costs`, data),

@@ -1,40 +1,55 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import ConstructorView from './views/ConstructorView.js';
-import OrdersView from './views/OrdersView.js';
-import OrderView from './views/OrderView.js';
-import KpView from './views/KpView.js';
-import DocumentView from './views/DocumentView.js';
-import ClientsView from './views/ClientsView.js';
-import ClientView from './views/ClientView.js';
-import CatalogView from './views/CatalogView.js';
-import RulesView from './views/RulesView.js';
-import CompanyView from './views/CompanyView.js';
-import PurchaseView from './views/PurchaseView.js';
-import BasesView from './views/BasesView.js';
-import PurchaseOrdersView from './views/PurchaseOrdersView.js';
-import StockView from './views/StockView.js';
-import CuttingView from './views/CuttingView.js';
-import GlassCutView from './views/GlassCutView.js';
-import JobsView from './views/JobsView.js';
-import JobView from './views/JobView.js';
-import ShopAdminView from './views/ShopAdminView.js';
 import NotFoundView from './views/NotFoundView.js';
 import LoginView from './views/LoginView.js';
-import UsersView from './views/UsersView.js';
-import SystemView from './views/SystemView.js';
-import HistoryView from './views/HistoryView.js';
-import InstallView from './views/InstallView.js';
-import HwKitsView from './views/HwKitsView.js';
-import CabinetView from './views/CabinetView.js';
-import LessonView from './views/LessonView.js';
-import TestView from './views/TestView.js';
-import HrView, { HrSettingsView } from './views/HrView.js';
-import HrPersonView from './views/HrPersonView.js';
-import HrAttendanceView from './views/HrAttendanceView.js';
-import TrainingAdminView from './views/TrainingAdminView.js';
-import TrainingLessonView from './views/TrainingLessonView.js';
-import TrainingTestView from './views/TrainingTestView.js';
 import { auth, loadMe, can } from './auth.js';
+import { api } from './api.js';
+
+// Страницы грузятся, когда их открывают: список заказов не тянет за собой конструктор, раскрой и кадры (вся программа — 1,7 МБ JS)
+const ConstructorView = () => import('./views/ConstructorView.js');
+const OrdersView = () => import('./views/OrdersView.js');
+const OrderView = () => import('./views/OrderView.js');
+const KpView = () => import('./views/KpView.js');
+const DocumentView = () => import('./views/DocumentView.js');
+const ClientsView = () => import('./views/ClientsView.js');
+const ClientView = () => import('./views/ClientView.js');
+const CatalogView = () => import('./views/CatalogView.js');
+const RulesView = () => import('./views/RulesView.js');
+const CompanyView = () => import('./views/CompanyView.js');
+const PurchaseView = () => import('./views/PurchaseView.js');
+const BasesView = () => import('./views/BasesView.js');
+const PurchaseOrdersView = () => import('./views/PurchaseOrdersView.js');
+const StockView = () => import('./views/StockView.js');
+const CuttingView = () => import('./views/CuttingView.js');
+const GlassCutView = () => import('./views/GlassCutView.js');
+const JobsView = () => import('./views/JobsView.js');
+const JobView = () => import('./views/JobView.js');
+const ShopAdminView = () => import('./views/ShopAdminView.js');
+const UsersView = () => import('./views/UsersView.js');
+const SystemView = () => import('./views/SystemView.js');
+const HistoryView = () => import('./views/HistoryView.js');
+const InstallView = () => import('./views/InstallView.js');
+const HwKitsView = () => import('./views/HwKitsView.js');
+const CabinetView = () => import('./views/CabinetView.js');
+const LessonView = () => import('./views/LessonView.js');
+const TestView = () => import('./views/TestView.js');
+const HrView = () => import('./views/HrView.js');
+const HrSettingsView = () => import('./views/HrView.js').then((m) => m.HrSettingsView);
+const HrPersonView = () => import('./views/HrPersonView.js');
+const HrAttendanceView = () => import('./views/HrAttendanceView.js');
+const TrainingAdminView = () => import('./views/TrainingAdminView.js');
+const TrainingLessonView = () => import('./views/TrainingLessonView.js');
+const TrainingTestView = () => import('./views/TrainingTestView.js');
+
+// Вошёл, а ни одного раздела по правам нет (например, только «оплаты») — понятная страница вместо пустой
+const NoAccessView = {
+  name: 'NoAccessView',
+  template: `
+    <section class="card center">
+      <h1 class="title">Нет доступа</h1>
+      <p class="muted">У вашей учётной записи нет прав ни на один раздел программы. Попросите администратора добавить права.</p>
+    </section>
+  `,
+};
 
 // History API: красивые URL без #. Apache (.htaccess) отдаёт index.html на любой путь.
 export const router = createRouter({
@@ -86,19 +101,67 @@ export const router = createRouter({
     { path: '/hr/training/lesson/:id(\\d+|new)', component: TrainingLessonView, meta: { title: 'Урок', caps: ['training', 'hr'] } },
     { path: '/hr/training/test/:id(\\d+|new)', component: TrainingTestView, meta: { title: 'Итоговый тест', caps: ['training', 'hr'] } },
     { path: '/hr/settings', component: HrSettingsView, meta: { title: 'Пороги и смена', caps: ['hr'] } },
+    { path: '/no-access', component: NoAccessView, meta: { title: 'Нет доступа' } },
     { path: '/:pathMatch(.*)*', component: NotFoundView, meta: { title: 'Страница не найдена' } },
   ],
   scrollBehavior: () => ({ top: 0 }),
 });
 
-/** Вход и права: без входа — на экран входа; без права на страницу — на первую доступную. */
-const HOME = [['/orders', ['orders', 'orders.view']], ['/jobs', ['jobs', 'jobs.view']], ['/calc', ['calc']], ['/catalog', ['catalog']], ['/rules', ['rules']],
-  ['/hr', ['hr']], ['/hr/training', ['training']]];
+/**
+ * Вход и права: без входа — на экран входа; без права на страницу — на первую доступную.
+ * Здесь все разделы, которые открывает какое-нибудь право (права — как у маршрутов выше): иначе пользователь, скажем,
+ * только со снабжением после входа видел бы пустую страницу.
+ */
+const HOME = [['/orders', ['orders', 'orders.view']], ['/jobs', ['jobs', 'jobs.view']], ['/calc', ['calc']], ['/clients', ['clients']],
+  ['/purchase', ['purchase', 'purchase.view']], ['/cutting', ['cutting', 'cutting.view']], ['/catalog', ['catalog']], ['/rules', ['rules']],
+  ['/hr', ['hr']], ['/hr/training', ['training']], ['/jobs/floor', ['shop', 'reports']], ['/company', ['company']], ['/users', ['users']], ['/system', ['system']]];
+/** Первая доступная страница (кроме except); ни одной — «Нет доступа» (кабинет /me — только сборщикам, остальным сервер отвечает 403). */
+const homeFor = (except) => HOME.find(([p, c]) => p !== except && can(...c))?.[0] || '/no-access';
+
+/** Сервер или база временно недоступны: подсказка внизу экрана с кнопкой «Повторить» (страница остаётся); пусто — убрать. */
+function serverDown(text) {
+  let el = document.getElementById('pw-down');
+  if (!text) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'pw-down';
+    el.className = 'toast';
+    el.setAttribute('role', 'alert');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn--xs';
+    b.textContent = 'Повторить';
+    b.addEventListener('click', () => location.reload());
+    el.append(document.createElement('span'), ' ', b);
+    document.body.append(el);
+  }
+  el.firstChild.textContent = text;
+}
+
+/** Ответ «программа не установлена»: правда ли так (тогда мастер установки) или база работающей программы временно недоступна. */
+async function notInstalled(e) {
+  if (e.errors.install !== 'db') return true; // база пустая — мастер
+  try {
+    const s = await api.installStatus();
+    return s.step === 'data' || (s.step === 'db' && !!s.can_edit_db); // can_edit_db — программа ещё ни разу не работала
+  } catch (x) {
+    return false;
+  }
+}
+
 router.beforeEach(async (to) => {
+  // Ссылка для клиента (КП, документ) — без входа: не ждать проверки входа
+  if (to.meta.public && to.path.startsWith('/s/')) return true;
   if (!auth.loaded) {
-    try { await loadMe(); } catch (e) {
-      // Программа не установлена (нет базы / база пустая) — мастер установки; иначе сервер недоступен — страница как есть
-      if (e.errors && e.errors.install) return to.path === '/install' ? true : '/install';
+    try {
+      await loadMe();
+      serverDown('');
+    } catch (e) {
+      if (to.path === '/install') return true;
+      // Программа не установлена (нет базы / база пустая) — мастер установки
+      if (e.errors && e.errors.install && await notInstalled(e)) return '/install';
+      // Иначе сервер или база временно недоступны — страница как есть (её запросы покажут ошибку) и «Повторить»
+      serverDown(e.message || 'Сервер недоступен — повторите через минуту');
       return true;
     }
   }
@@ -107,21 +170,38 @@ router.beforeEach(async (to) => {
   // Сборщик / монтажник — только в своём кабинете (пока не прошёл регистрацию — только её экран, /me);
   // остальным кабинет не нужен (уроки видны в «Отдел кадров → Обучение»)
   if (auth.user.role === 'worker') return to.meta.worker && (!auth.user.onboard || to.path === '/me') ? true : '/me';
-  if (to.meta.worker) {
-    const home = HOME.find(([, c]) => can(...c));
-    return home ? home[0] : '/login';
-  }
-  if (to.meta.caps && !can(...to.meta.caps)) {
-    const home = HOME.find(([p, c]) => !c || can(...c));
-    return home && home[0] !== to.path ? home[0] : false;
-  }
+  if (to.meta.worker) return homeFor();
+  // «Нет доступа» — только если и правда некуда; права добавили — на свою страницу
+  if (to.path === '/no-access') { const h = homeFor(); return h === '/no-access' ? true : h; }
+  if (to.meta.caps && !can(...to.meta.caps)) return homeFor(to.path);
   return true;
 });
+
+// Страница не загрузилась: программу обновили, а вкладка открыта со старой версией, или оборвалась связь —
+// перезагрузить на нужный адрес, но не чаще раза в минуту (файл и правда сломан — не зациклиться, а сказать)
+router.onError((err, to) => {
+  const msg = String(err?.message || err);
+  if (err?.name !== 'SyntaxError' && !/dynamically imported module|Importing a module script failed|module script/i.test(msg)) return;
+  let last = 0;
+  try { last = +sessionStorage.getItem('pw.reloadAt') || 0; } catch (e) { /* хранилище закрыто */ }
+  if (Date.now() - last <= 60000) { serverDown('Страница не загрузилась — проверьте связь и обновите страницу'); return; }
+  // Сначала — отвечает ли сервер. Связи нет — перезагрузка открыла бы вместо программы страницу браузера «Нет интернета»,
+  // и пропало бы всё, что набрано на текущей странице; тогда — только подсказка, страница остаётся
+  fetch('/', { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' }).then((r) => r.ok, () => false).then((ok) => {
+    if (!ok) { serverDown('Нет связи с сервером — страница не открылась. Проверьте связь и повторите'); return; }
+    try { sessionStorage.setItem('pw.reloadAt', String(Date.now())); } catch (e) { serverDown('Страница не загрузилась — обновите страницу'); return; }
+    location.assign(to?.fullPath || location.href);
+  });
+});
+
+// Сессия закончилась: api.js шлёт событие не чаще раза в 2 с, а loadMe одновременных вызовов — один запрос (api.me)
 window.addEventListener('pw:unauthorized', async () => {
   await loadMe().catch(() => {});
   if (!auth.user && router.currentRoute.value.path !== '/login') router.push({ path: '/login', query: { next: router.currentRoute.value.fullPath } });
 });
 
-router.afterEach((to) => {
+router.afterEach((to, from, failure) => {
   document.title = `${to.meta.title} — Proplex Windows`;
+  // Страница открылась — подсказка «не загрузилась» больше не нужна (о недоступном сервере — пока вход не проверен, её снимает проверка входа)
+  if (!failure && auth.loaded) serverDown('');
 });

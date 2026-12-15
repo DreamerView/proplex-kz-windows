@@ -7,7 +7,8 @@ export class NetError extends Error {
   constructor(message, status, errors) {
     super(message);
     this.status = status;
-    this.errors = errors || {};
+    // Ошибки по полям — только если они есть (пустой {} прятал бы текст ошибки)
+    this.errors = errors && typeof errors === 'object' && Object.keys(errors).length ? errors : null;
   }
 }
 

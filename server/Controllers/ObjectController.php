@@ -82,8 +82,9 @@ final class ObjectController
     public static function storeCost(Request $r, array $p): array
     {
         $id = (int)$p['id'];
-        CrmController::order($r, $p);
+        CrmController::head($id); // доступ и наличие
         $d = self::cleanCost($r->json(), true);
+        if ($d['billable']) \App\Orders::assertUnlocked($id); // «в цене клиенту» меняет сумму заказа
         $d['order_id'] = $id;
         $cols = array_keys($d);
         Database::pdo()->prepare('INSERT INTO ' . Database::table('order_costs') . ' (`' . implode('`, `', $cols) . '`) VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')')
@@ -95,7 +96,9 @@ final class ObjectController
     public static function updateCost(Request $r, array $p): array
     {
         $orderId = self::ownerOf('order_costs', (int)$p['id'], 'Расход не найден');
+        CrmController::head($orderId); // доступ до записи: менеджер «только свои» не меняет чужой заказ
         $d = self::cleanCost($r->json(), false);
+        if (self::billable((int)$p['id']) || !empty($d['billable'])) \App\Orders::assertUnlocked($orderId);
         if ($d) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
             Database::pdo()->prepare('UPDATE ' . Database::table('order_costs') . " SET $set WHERE id = ?")->execute([...array_values($d), (int)$p['id']]);
@@ -106,6 +109,8 @@ final class ObjectController
     public static function destroyCost(Request $r, array $p): array
     {
         $orderId = self::ownerOf('order_costs', (int)$p['id'], 'Расход не найден');
+        CrmController::head($orderId); // доступ до удаления
+        if (self::billable((int)$p['id'])) \App\Orders::assertUnlocked($orderId);
         Database::pdo()->prepare('DELETE FROM ' . Database::table('order_costs') . ' WHERE id = ?')->execute([(int)$p['id']]);
         return CrmController::order($r, ['id' => $orderId]);
     }
@@ -122,6 +127,9 @@ final class ObjectController
         foreach (['qty' => 1, 'price' => 0] as $k => $def) {
             if ($create || array_key_exists($k, $in)) $d[$k] = round((float)($in[$k] ?? $def), $k === 'qty' ? 3 : 2);
         }
+        // Больше не помещается в базу (qty DECIMAL(10,3), price DECIMAL(12,2)) — отказ, а не ошибка 500
+        if (isset($d['qty']) && (!is_finite($d['qty']) || abs($d['qty']) >= 1e7)) $errors['qty'] = 'Слишком большое количество';
+        if (isset($d['price']) && !CrmController::isMoney($d['price'])) $errors['price'] = 'Слишком большая сумма';
         if ($create || array_key_exists('pct', $in)) {
             $v = $in['pct'] ?? null;
             $d['pct'] = $v === null || $v === '' ? null : round((float)$v, 3);
@@ -132,7 +140,7 @@ final class ObjectController
         }
         if (array_key_exists('cost_date', $in)) {
             $v = (string)$in['cost_date'];
-            if ($v !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) $errors['cost_date'] = 'Дата ГГГГ-ММ-ДД';
+            if ($v !== '' && !CrmController::isDate($v)) $errors['cost_date'] = 'Неверная дата (ГГГГ-ММ-ДД)';
             $d['cost_date'] = $v === '' ? null : $v;
         }
         if (array_key_exists('note', $in)) $d['note'] = ($v = mb_substr(trim((string)$in['note']), 0, 255)) === '' ? null : $v;
@@ -145,7 +153,7 @@ final class ObjectController
     public static function storeEvent(Request $r, array $p): array
     {
         $id = (int)$p['id'];
-        CrmController::order($r, $p);
+        CrmController::head($id); // доступ и наличие
         $in = $r->json();
         $stage = (string)($in['stage'] ?? '');
         $qty = round((float)($in['qty'] ?? 0), 2);
@@ -154,7 +162,8 @@ final class ObjectController
         $errors = [];
         if (!isset(self::STAGES[$stage])) $errors['stage'] = 'Выберите этап';
         if ($qty == 0.0) $errors['qty'] = 'Укажите количество (исправление — с минусом)';
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) $errors['event_date'] = 'Дата ГГГГ-ММ-ДД';
+        elseif (!is_finite($qty) || abs($qty) >= 1e8) $errors['qty'] = 'Слишком большое количество'; // qty DECIMAL(10,2)
+        if (!CrmController::isDate($date)) $errors['event_date'] = 'Неверная дата (ГГГГ-ММ-ДД)';
         if ($calc) {
             $s = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('calculations') . ' WHERE id = ? AND order_id = ?');
             $s->execute([$calc, $id]);
@@ -171,8 +180,17 @@ final class ObjectController
     public static function destroyEvent(Request $r, array $p): array
     {
         $orderId = self::ownerOf('order_events', (int)$p['id'], 'Запись не найдена');
+        CrmController::head($orderId); // доступ до удаления
         Database::pdo()->prepare('DELETE FROM ' . Database::table('order_events') . ' WHERE id = ?')->execute([(int)$p['id']]);
         return CrmController::order($r, ['id' => $orderId]);
+    }
+
+    /** Расход «в цене клиенту» (входит в сумму заказа). */
+    private static function billable(int $costId): bool
+    {
+        $s = Database::pdo()->prepare('SELECT billable FROM ' . Database::table('order_costs') . ' WHERE id = ?');
+        $s->execute([$costId]);
+        return (bool)$s->fetchColumn();
     }
 
     private static function ownerOf(string $table, int $id, string $err): int

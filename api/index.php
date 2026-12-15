@@ -87,6 +87,10 @@ $router->add('POST', '/orders', CrmController::storeOrder(...), 'orders');
 $router->add('GET', '/orders/{id}', CrmController::order(...), 'orders|orders.view');
 $router->add('PUT', '/orders/{id}', CrmController::updateOrder(...), 'orders');
 $router->add('DELETE', '/orders/{id}', CrmController::destroyOrder(...), 'orders.delete');
+// Копия заказа; замок на заказ (поставить / снять)
+$router->add('POST', '/orders/{id}/copy', CrmController::copyOrder(...), 'orders');
+$router->add('POST', '/orders/{id}/lock', CrmController::lockOrder(...), 'orders');
+$router->add('DELETE', '/orders/{id}/lock', CrmController::unlockOrder(...), 'orders');
 $router->add('POST', '/orders/{id}/payments', CrmController::storePayment(...), 'payments');
 $router->add('DELETE', '/payments/{id}', CrmController::destroyPayment(...), 'payments');
 // Доп. расходы заказа и ход объекта
@@ -256,21 +260,32 @@ $router->add('POST', '/install/restore', fn() => Installer::restore());
 
 try {
     $request = Request::capture();
+    // Идёт самообновление с GitHub (Updater раскладывает файлы, метка не старше 2 минут) — не выполнять смесь старого и нового кода.
+    // /health и страница/кнопка обновления работают.
+    if (!in_array($request->path, ['/health', '/system', '/system/update'], true) && (int)@filemtime(BASE_PATH . '/storage/.updating') > time() - 120) {
+        throw new HttpException('Идёт обновление программы, повторите через минуту', 503);
+    }
     if (str_starts_with($request->path, '/install/')) {
         if ($request->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') throw new HttpException('Запрос отклонён: обновите страницу', 403);
         $router->dispatch($request);
     }
     if ($request->path !== '/health') {
-        // Не установлена — 503 и шаг мастера; иначе автообновление базы: новые файлы database/migrations — один раз (с копией перед этим)
+        // Не установлена — 503 и шаг мастера; иначе автообновление базы: новые файлы database/migrations — один раз (с копией перед этим).
+        // Обычный запрос: без обращений к базе, если метка storage/.migrated совпадает; после ошибки — пауза 15 минут (Migrator)
         Installer::guard();
-        Migrator::ensure();
+        Migrator::ensure(true);
     }
     Auth::check($request);
-    // Ежедневная резервная копия — после ответа, при первом запросе дня
+    // После ответа: ежедневная резервная копия (при первом запросе дня) и обновление с GitHub (раз в минуту, если там новый коммит).
+    // Отдать ответ раньше умеют только PHP-FPM (fastcgi_finish_request) и LiteSpeed (litespeed_finish_request).
+    // Иначе (CGI/FastCGI через Apache, mod_php) эта работа задержала бы ответ пользователю — её делает планировщик хостинга:
+    // «php bin/cron.php» раз в минуту (он обновляет метку storage/.cron). Пока планировщика нет (метка старше 10 минут) —
+    // по-старому, в запросе: иначе копии и автообновление остановились бы незаметно. Какой PHP на сервере — sapi в /api/health.
     register_shutdown_function(function () {
         if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+        elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
+        elseif ((int)@filemtime(BASE_PATH . '/storage/.cron') > time() - 600) return;
         Backup::daily();
-        // Обновление программы с GitHub — раз в минуту, если там новый коммит
         try { \App\Updater::maybe(); } catch (\Throwable $e) { error_log('Updater: ' . $e->getMessage()); }
     });
     $router->dispatch($request);

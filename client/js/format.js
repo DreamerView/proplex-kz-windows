@@ -1,4 +1,6 @@
-const nf = (d) => new Intl.NumberFormat('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+// Форматтер на каждое число создавался заново (в 50 раз медленнее) — один на каждое число знаков после запятой
+const NF = {};
+const nf = (d) => NF[d] || (NF[d] = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }));
 
 export const num = (v, digits = 0) => nf(digits).format(Number(v) || 0);
 export const money = (v) => `${nf(0).format(Math.round(Number(v) || 0))} ₸`;

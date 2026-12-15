@@ -14,6 +14,33 @@ namespace App\Calc;
  */
 final class CutOptimizer
 {
+    /** Порядок профилей в картах раскроя: рама → створка → импост → порог → штапик → доборы → армирование → москитный профиль; прочее — в конце. */
+    public const ROLE_ORDER = ['frame' => 1, 'sash' => 2, 'mullion' => 3, 'threshold' => 4, 'threshold_pvc' => 4, 'bead' => 5, 'addon' => 6,
+        'reinf_frame' => 7, 'reinf_sash' => 8, 'reinf_mullion' => 9, 'mosq_profile' => 20];
+
+    /** Место роли в картах раскроя (неизвестная — 99). */
+    public static function roleRank(?string $role): int
+    {
+        return self::ROLE_ORDER[(string)$role] ?? 99;
+    }
+
+    /** Сравнение групп раскроя: по роли, потом по артикулу (для usort; PHP 8 сортирует устойчиво). */
+    public static function byRole(array $a, array $b): int
+    {
+        return [self::roleRank($a['role'] ?? null), (string)($a['sku'] ?? '')] <=> [self::roleRank($b['role'] ?? null), (string)($b['sku'] ?? '')];
+    }
+
+    /** Длина хлыста артикула: своя → по роли из настроек (армирование, москитный профиль) → общая ПВХ. */
+    public static function whipFor(array $a, array $set): float
+    {
+        $own = (float)($a['whip_len'] ?? 0);
+        if ($own > 0) return $own;
+        $role = (string)($a['role'] ?? '');
+        if (str_starts_with($role, 'reinf_')) return (float)($set['whip_len_reinf'] ?? 6000);
+        if ($role === 'mosq_profile') return (float)($set['whip_len_mosq'] ?? 6000) ?: 6000.0;
+        return (float)($set['whip_len'] ?? 6500);
+    }
+
     /**
      * @param list<array{len: float}> $pieces отрезки (можно с label, angle, mark)
      * @return array{bars: list<array>, oversize: list<array>, algo: string}

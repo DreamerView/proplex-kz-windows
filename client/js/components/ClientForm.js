@@ -1,4 +1,4 @@
-import { reactive, ref } from 'vue';
+import { reactive, ref, computed } from 'vue';
 import { api } from '../api.js';
 
 const EMPTY = { type: 'person', name: '', contact_person: '', phone: '', phone2: '', email: '', address: '', bin_iin: '', source: '', notes: '' };
@@ -33,6 +33,7 @@ export default {
           <input v-model.trim="f.source" list="client-sources"><datalist id="client-sources"><option v-for="s in SOURCES" :key="s" :value="s"/></datalist></label>
       </div>
       <label class="field"><span>Заметки</span><textarea v-model="f.notes" rows="2"></textarea></label>
+      <p v-if="otherErr" class="alert alert--error">{{ otherErr }}</p>
       <div class="btn-row">
         <button class="btn" :disabled="busy">{{ client ? 'Сохранить' : 'Создать клиента' }}</button>
         <button type="button" class="btn btn--ghost" @click="$emit('cancel')">Отмена</button>
@@ -54,11 +55,15 @@ export default {
         ok.value = true;
         emit('saved', data);
       } catch (err) {
-        e.value = err.errors || { name: err.message };
+        // Ошибки полей — у полей; остальное (нет прав, не найден, сервер недоступен…) — общей строкой
+        e.value = err.errors && Object.keys(err.errors).length ? err.errors : { _: err.message };
       } finally {
         busy.value = false;
       }
     }
-    return { f, e, busy, ok, submit, SOURCES };
+    /** Ошибки, которые не показаны у полей формы. */
+    const SHOWN = ['name', 'bin_iin', 'phone', 'email'];
+    const otherErr = computed(() => Object.entries(e.value || {}).filter(([k]) => !SHOWN.includes(k)).map(([, v]) => v).join('; '));
+    return { f, e, otherErr, busy, ok, submit, SOURCES };
   },
 };

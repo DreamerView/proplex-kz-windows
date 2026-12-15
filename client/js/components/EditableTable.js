@@ -116,7 +116,8 @@ export default {
     watch(() => props.filter, refresh);
 
     const opts = (c, row) => (typeof c.options === 'function' ? c.options(row) : c.options || []);
-    const errText = (e) => (e.errors ? Object.values(e.errors).join('; ') : e.message);
+    // errors бывает пустым объектом (ошибка не по полям: 409 «запись используется», 403…) — тогда текст ошибки
+    const errText = (e) => (e.errors && Object.values(e.errors).join('; ')) || e.message;
 
     // ----- Отмена последней правки (журнал изменений на сервере) -----
     const undoBar = ref(null);

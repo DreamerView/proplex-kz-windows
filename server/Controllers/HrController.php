@@ -21,6 +21,11 @@ final class HrController
     public static function ensureStaff(int $userId, ?string $area = null): void
     {
         $area = isset(self::AREAS[(string)$area]) ? (string)$area : null;
+        // Обычно профиль уже есть, а участок не меняется — тогда без записи в базу (вызывается на каждый запрос планшета цеха)
+        $q = Database::pdo()->prepare('SELECT area FROM ' . Database::table('staff') . ' WHERE user_id = ?');
+        $q->execute([$userId]);
+        $cur = $q->fetchColumn();
+        if ($cur !== false && ($area === null || $cur === $area)) return;
         Database::pdo()->prepare('INSERT INTO ' . Database::table('staff') . ' (user_id, area) VALUES (?, ?) ON DUPLICATE KEY UPDATE area = COALESCE(?, area)')
             ->execute([$userId, $area ?? 'shop', $area]);
     }

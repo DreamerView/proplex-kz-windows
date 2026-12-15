@@ -1,4 +1,4 @@
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { auth, can } from '../auth.js';
@@ -6,6 +6,8 @@ import { money, date, shortNo } from '../format.js';
 import ClientPicker from '../components/ClientPicker.js';
 import StageBar from '../components/StageBar.js';
 import ShopNow from '../components/ShopNow.js';
+import Ico, { lockTitle } from '../components/Ico.js';
+import RowMenu from '../components/RowMenu.js';
 
 /** Долг — с договора и дальше; у заявок и КП клиент ещё ничего не должен. */
 const DEBT_FROM = ['contract', 'prepaid', 'production', 'ready', 'installing', 'done'];
@@ -15,10 +17,11 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
  * Заказы — главная страница работы: сверху что сделать сегодня, ниже — заказы по этапам
  * (продажа, договор и оплата, производство, монтаж, завершённые, отказы) со шкалой этапа и оплатой.
  * Сводка по деньгам (в работе, долги, оплачено) — по кнопке «Сводка». Сверху — строка «Цех сейчас» (если подключён цех на планшетах).
+ * Правая кнопка по строке (или «⋯» в конце строки) — меню: открыть, копия, замок, печать КП и счёта.
  */
 export default {
   name: 'OrdersView',
-  components: { ClientPicker, StageBar, ShopNow },
+  components: { ClientPicker, StageBar, ShopNow, Ico, RowMenu },
   template: `
     <p v-if="unprotected" class="alert alert--error">⚠ Программа открыта без пароля: клиенты, цены и маржа доступны всем, кто знает адрес.
       <router-link to="/login" class="btn btn--xs">Создать администратора</router-link> — после этого вход только по логину и паролю.</p>
@@ -40,24 +43,22 @@ export default {
           <button v-for="s in stages" :key="s.k" type="button" :class="{ 'is-active': stage === s.k }" @click="setStage(s.k)">{{ s.t }} <i>{{ stageCount(s) }}</i></button>
         </div>
         <span class="ord__tools">
-          <input class="search ord__q" v-model.trim="q" placeholder="Поиск: номер, клиент, телефон, адрес">
+          <input class="search ord__q" v-model.trim="qIn" placeholder="Поиск: номер, клиент, телефон, адрес">
           <button type="button" class="btn btn--ghost ord__sumbtn" :class="{ 'is-on': showSum }" :aria-expanded="showSum" title="Деньги: в работе, долги, оплаты"
                   @click="toggleSum"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M4 11V7M8 11V3.5M12 11V5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Сводка</button>
           <button class="btn" @click="creating = !creating">＋ Новый заказ</button>
         </span>
       </header>
 
-      <!-- Сводка по деньгам — по кнопке; щелчок по ячейке — показать эти заказы -->
+      <!-- Сводка по деньгам — по кнопке, одной строкой; щелчок — показать эти заказы -->
       <div v-if="showSum" class="ord-sum">
-        <button type="button" class="ord-sum__i" :class="{ 'is-on': view === 'active' }" @click="setView(view === 'active' ? '' : 'active')">
-          <span>В работе</span><b>{{ active.length }}</b><small>заказов без завершённых и отказов</small></button>
-        <button type="button" class="ord-sum__i" :class="{ 'is-on': view === 'active' }" @click="setView(view === 'active' ? '' : 'active')">
-          <span>Сумма в работе</span><b>{{ money(sum(active, 'total')) }}</b>
-          <small v-if="canCost">маржа {{ money(sum(active, 'margin')) }}</small><small v-else>по заказам в работе</small></button>
-        <button type="button" class="ord-sum__i ord-sum__i--debt" :class="{ 'is-on': view === 'debt' }" @click="setView(view === 'debt' ? '' : 'debt')">
-          <span>Долги клиентов</span><b>{{ money(debtSum) }}</b><small>{{ debtList.length }} заказов с договором и остатком</small></button>
-        <button type="button" class="ord-sum__i ord-sum__i--paid" :class="{ 'is-on': view === 'paid' }" @click="setView(view === 'paid' ? '' : 'paid')">
-          <span>Оплачено всего</span><b>{{ money(sum(orders, 'paid')) }}</b><small>{{ paidList.length }} заказов с оплатой</small></button>
+        <button type="button" class="ord-todo__chip ord-todo__chip--blue" :class="{ 'is-on': view === 'active' }"
+                :title="'Заказы без завершённых и отказов' + (canCost ? ' · маржа ' + money(sum(active, 'margin')) : '')"
+                @click="setView(view === 'active' ? '' : 'active')"><i></i>В работе <b>{{ active.length }}</b> · <b>{{ money(sum(active, 'total')) }}</b></button>
+        <button type="button" class="ord-todo__chip ord-todo__chip--red" :class="{ 'is-on': view === 'debt' }" title="Заказы с договором и остатком"
+                @click="setView(view === 'debt' ? '' : 'debt')"><i></i>Долги <b>{{ money(debtSum) }}</b> · {{ debtList.length }}</button>
+        <button type="button" class="ord-todo__chip" :class="{ 'is-on': view === 'paid' }" title="Заказы с оплатой"
+                @click="setView(view === 'paid' ? '' : 'paid')"><i></i>Оплачено <b>{{ money(sum(orders, 'paid')) }}</b> · {{ paidList.length }}</button>
       </div>
 
       <div v-if="creating" class="ord__new">
@@ -72,10 +73,12 @@ export default {
       <p v-else-if="!shown.length" class="muted empty">Заказов не найдено.</p>
       <div v-else class="table-wrap">
         <table class="spec-t ord-t">
-          <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="r">Изд.</th><th class="r">Сумма</th><th class="r">Оплачено</th><th class="r">Остаток</th><th class="r">Создан</th></tr></thead>
+          <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="r">Изд.</th><th class="r">Сумма</th><th class="r">Оплачено</th><th class="r">Остаток</th><th class="r">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
           <tbody>
-            <tr v-for="o in shown" :key="o.id" @click="$router.push('/orders/' + o.id)" :title="'Заказ ' + o.number" :class="{ 'is-lost': o.status === 'lost' }">
-              <td class="ord-t__no"><b>{{ shortNo(o.number) }}</b></td>
+            <tr v-for="o in visible" :key="o.id" tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: копия, замок, печать'"
+                :class="{ 'is-lost': o.status === 'lost', 'is-menu': menu && menu.o.id === o.id, 'is-busy': busy === o.id }"
+                @click="go($event, o)" @auxclick="$event.button === 1 && openTab('/orders/' + o.id)" @keydown.enter.self="go($event, o)" @contextmenu="openMenu($event, o)">
+              <td class="ord-t__no"><b>{{ shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td>
               <td class="ord-t__cl"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small></td>
               <td class="ord-t__obj"><span>{{ o.object_address || '—' }}</span>
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
@@ -95,13 +98,23 @@ export default {
                 <span v-else class="ord-none" title="Договора ещё нет — клиент пока ничего не должен">до договора</span>
               </td>
               <td class="r ord-t__date">{{ date(o.created_at) }}</td>
+              <td class="ord-t__act"><button type="button" class="ov-ib ov-ib--xs ord-t__more" :title="'Действия с заказом ' + shortNo(o.number)" aria-haspopup="menu"
+                      :aria-expanded="!!(menu && menu.o.id === o.id)" @click.stop="openMenu($event, o, true)"><ico n="more"/></button></td>
             </tr>
           </tbody>
-          <tfoot v-if="shown.length > 1"><tr><td colspan="5">Показано {{ shown.length }}</td><td class="r">{{ money(sum(shown, 'total')) }}</td>
-            <td class="r">{{ money(sum(shown, 'paid')) }}</td><td class="r ord-debt">{{ money(shownDebt) }}</td><td></td></tr></tfoot>
+          <tfoot v-if="shown.length > 1"><tr><td colspan="5">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="r">{{ money(sum(shown, 'total')) }}</td>
+            <td class="r">{{ money(sum(shown, 'paid')) }}</td><td class="r ord-debt">{{ money(shownDebt) }}</td><td></td><td></td></tr></tfoot>
         </table>
       </div>
+      <!-- Длинный список рисуем частями — страница не тормозит при тысячах заказов -->
+      <p v-if="hidden && !error && !loading" class="ord__filter"><button type="button" class="btn btn--ghost btn--sm" @click="limit += PAGE">{{ hidden > PAGE ? 'Показать ещё ' + PAGE + ' (осталось ' + hidden + ')' : 'Показать ещё (' + hidden + ')' }}</button></p>
     </section>
+
+    <!-- Меню строки: правая кнопка или «⋯» -->
+    <row-menu :at="menu" :items="menuItems" :label="menu ? 'Заказ ' + menu.o.number : ''" @pick="onPick" @close="menu = null"/>
+    <p v-if="note" class="toast" role="status">{{ note }}</p>
+    <div v-if="actErr" class="toast ov-errtoast" role="alert"><span>{{ actErr }}</span>
+      <button type="button" class="ov-ib ov-ib--xs" title="Закрыть" @click="actErr = ''"><ico n="x"/></button></div>
   `,
   setup() {
     const route = useRoute();
@@ -109,7 +122,11 @@ export default {
     const orders = ref([]);
     const stages = ref([]);
     const statuses = ref({});
+    // q — то, по чему ищем; qIn — строка поиска: в q попадает через 200 мс после последней буквы
     const q = ref('');
+    const qIn = ref('');
+    let qT = null;
+    watch(qIn, (v) => { clearTimeout(qT); qT = setTimeout(() => (q.value = v), v ? 200 : 0); });
     const stage = ref(route.query.stage || '');
     const status = ref(route.query.status || '');
     const view = ref('');
@@ -167,6 +184,12 @@ export default {
       if (s) l = l.filter((o) => [o.number, o.client_name, o.client_phone, o.object_address].join(' ').toLowerCase().includes(s));
       return l;
     });
+    // В таблице — первые PAGE строк, дальше по кнопке «Показать ещё»; новый фильтр или поиск — снова с начала
+    const PAGE = 200;
+    const limit = ref(PAGE);
+    const visible = computed(() => (shown.value.length > limit.value ? shown.value.slice(0, limit.value) : shown.value));
+    const hidden = computed(() => shown.value.length - visible.value.length);
+    watch([q, stage, status, view], () => { limit.value = PAGE; });
     const filterText = computed(() => {
       if (status.value) return 'Статус: «' + (statuses.value[status.value] || status.value) + '»';
       if (view.value) return (VIEWS[view.value]?.t || todo.value.find((g) => g.key === view.value)?.title || '') + ':';
@@ -191,11 +214,13 @@ export default {
     }
     onMounted(async () => {
       load();
+      // Опасно, только пока нет пользователей (вход по логинам не включён) и не задан общий пароль APP_PASSWORD;
+      // при обычной работе (есть пользователи) и на своём компьютере лишний запрос не делаем
+      const local = /\.local$|^localhost$|^127\./.test(location.hostname);
+      if (!auth.setup || local) return;
       try {
         const h = await fetch('/api/health').then((r) => r.json());
-        const local = /\.local$|^localhost$|^127\./.test(location.hostname);
-        // Опасно, только пока нет пользователей (вход по логинам не включён) и не задан общий пароль APP_PASSWORD
-        unprotected.value = auth.setup && !h.protected && !local;
+        unprotected.value = !h.protected;
       } catch { /* не критично */ }
     });
 
@@ -204,11 +229,113 @@ export default {
         const { data } = await api.createOrder({ client_id: client?.id || null, object_address: client?.address || '' });
         router.push(`/orders/${data.id}`);
       } catch (e) {
-        error.value = e.message;
+        // ошибка создания — всплывающей строкой; список заказов остаётся на месте
+        actErr.value = (e.errors && Object.values(e.errors).join('; ')) || e.message;
       }
     }
-    return { DEBT_FROM, orders, stages, statuses, q, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
-      active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, filterText, setStage, setView, resetFilter, createOrder,
+
+    // ----- Меню строки: открыть, копия, замок, печать КП и счёта -----
+    const menu = ref(null);
+    const busy = ref(null);
+    const note = ref('');
+    const actErr = ref('');
+    let noteT = null;
+    const flash = (t) => { note.value = t; clearTimeout(noteT); noteT = setTimeout(() => (note.value = ''), 2500); };
+    /** Новая вкладка; не дали открыть (блокировка окон) — в этой же. */
+    const openTab = (url) => { if (!window.open(url, '_blank')) router.push(url); };
+    /** Щелчок по строке: с Ctrl / ⌘ — в новой вкладке. */
+    const go = (e, o) => (e.ctrlKey || e.metaKey ? openTab('/orders/' + o.id) : router.push('/orders/' + o.id));
+    function openMenu(e, o, btn = false) {
+      // выделен текст в строке — системное меню (копировать)
+      if (!btn && String(window.getSelection?.() || '').trim()) return;
+      e.preventDefault();
+      const el = e.currentTarget;
+      const r = el.getBoundingClientRect();
+      // с клавиатуры (клавиша меню, Shift+F10) координат нет — от строки
+      const kb = !btn && !e.clientX && !e.clientY;
+      menu.value = btn ? { x: r.right, y: r.bottom + 4, top: r.top - 4, end: true, from: el, o }
+        : kb ? { x: r.left + 24, y: r.top + r.height / 2, from: el, o }
+          : { x: e.clientX, y: e.clientY, from: el, o };
+    }
+    /** Счёт из меню: сервер сам выбирает — предоплата, остаток или вся сумма (по оплатам). */
+    const invoiceHint = (o) => (+o.paid > 0 ? (+o.paid >= +o.total ? 'на всю сумму заказа' : 'на остаток ' + money(rest(o))) : 'на предоплату');
+    const menuItems = computed(() => {
+      const o = menu.value?.o;
+      if (!o) return [];
+      const empty = !(+o.items_qty > 0) && 'В заказе нет изделий';
+      const out = [
+        { key: 'open', label: 'Открыть', icon: 'arrow' },
+        { key: 'tab', label: 'Открыть в новой вкладке', icon: 'ext' },
+      ];
+      if (can('orders')) {
+        out.push({ sep: true }, { key: 'copy', label: 'Создать копию', icon: 'copy', hint: 'новый номер, те же изделия и цены' });
+        out.push(o.locked_at
+          ? { key: 'unlock', label: 'Снять замок', icon: 'unlock', hint: lockTitle(o) }
+          : { key: 'lock', label: 'Закрыть замком', icon: 'lockf', hint: 'состав и цены не будут меняться' });
+      }
+      out.push({ sep: true }, { key: 'kp', label: 'Печать КП', icon: 'print', hint: 'коммерческое предложение', off: empty });
+      if (can('docs')) out.push({ key: 'invoice', label: 'Счёт на оплату', icon: 'doc', hint: invoiceHint(o), off: empty });
+      return out;
+    });
+    function onPick(it) {
+      const o = menu.value?.o;
+      if (!o) return;
+      if (it.key === 'open') router.push('/orders/' + o.id);
+      else if (it.key === 'tab') openTab('/orders/' + o.id);
+      else if (it.key === 'copy') copyOrder(o);
+      else if (it.key === 'lock' || it.key === 'unlock') setLock(o, it.key === 'lock');
+      // окно открывается сразу в обработчике щелчка — иначе Safari / iPad его не пустят
+      else if (it.key === 'kp') openTab('/orders/' + o.id + '/kp?print=1');
+      else if (it.key === 'invoice') printInvoice(o);
+    }
+    async function copyOrder(o) {
+      if (busy.value) return;
+      busy.value = o.id;
+      actErr.value = '';
+      try {
+        const r = await api.copyOrder(o.id);
+        router.push('/orders/' + (r.data?.id ?? r.id));
+      } catch (e) { actErr.value = e.message; } finally { busy.value = null; }
+    }
+    async function setLock(o, on) {
+      if (busy.value) return;
+      if (!on && !confirm(`Снять замок с заказа № ${o.number}? Состав, цены и скидку снова можно будет менять.`)) return;
+      busy.value = o.id;
+      actErr.value = '';
+      try {
+        const d = (await (on ? api.lockOrder(o.id) : api.unlockOrder(o.id))).data || {};
+        // ответ — заказ целиком; в строке меняем только замок
+        if ('locked_at' in d) Object.assign(o, { locked_at: d.locked_at, locked_by: d.locked_by ?? null });
+        else await load();
+        flash(on ? `Заказ № ${shortNo(o.number)} закрыт замком` : `Замок с заказа № ${shortNo(o.number)} снят`);
+      } catch (e) { actErr.value = e.message; } finally { busy.value = null; }
+    }
+    async function printInvoice(o) {
+      if (busy.value) return;
+      // вкладку открываем сразу (пока идёт щелчок), адрес счёта — когда сервер его выставит
+      const w = window.open('', '_blank');
+      try { w?.document.write('<title>Счёт на оплату</title><p style="font:15px system-ui,sans-serif;color:#777;padding:24px">Готовим счёт на оплату…</p>'); } catch { /* пустая вкладка — тоже ничего */ }
+      busy.value = o.id;
+      actErr.value = '';
+      try {
+        const r = await api.createDocument(o.id, { type: 'invoice', mode: 'auto', reuse: true });
+        const docId = r.data?.id ?? r.id;
+        if (!docId) throw new Error('Счёт не выставлен — откройте заказ и выставьте его в «Документах»');
+        const url = '/documents/' + docId + '?print=1';
+        // reused — такой же счёт уже был выставлен: печатаем его, новый номер не берём
+        if (r.data?.number) flash(r.data.reused ? 'Счёт № ' + r.data.number + ' уже был выставлен — открыт для печати' : 'Выставлен счёт № ' + r.data.number);
+        if (!w) router.push(url);
+        else if (!w.closed) w.location.href = url;
+      } catch (e) {
+        try { w?.close(); } catch { /* уже закрыта */ }
+        actErr.value = e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message;
+      } finally { busy.value = null; }
+    }
+    onUnmounted(() => { clearTimeout(noteT); clearTimeout(qT); });
+
+    return { DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+      active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
+      menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };
   },
 };

@@ -53,13 +53,13 @@ export default {
 
         <!-- 3. Предпросмотр -->
         <template v-else-if="!done">
-          <div class="kpis kpis--inline pim__kpis">
-            <div class="kpi"><span>Изменится</span><b>{{ res.changes.length }}</b><small>отмечено {{ picked.size }}</small></div>
-            <div class="kpi"><span>Без изменений</span><b>{{ res.same }}</b><small>цена та же</small></div>
-            <div class="kpi" :class="{ 'kpi--warn': res.missing_total }"><span>Не найдено</span><b>{{ res.missing_total }}</b><small>артикулов нет в программе</small></div>
-            <div v-if="res.bad.length" class="kpi kpi--warn"><span>Нет цены</span><b>{{ res.bad.length }}</b><small>строки пропущены</small></div>
-          </div>
           <div class="pim__filter">
+            <p class="statline">
+              <span>изменится <b>{{ res.changes.length }}</b></span>
+              <span title="цена та же">без изменений <b>{{ res.same }}</b></span>
+              <span title="артикулов нет в программе">не найдено <b :class="{ 'is-bad': res.missing_total }">{{ res.missing_total }}</b></span>
+              <span v-if="res.bad.length" title="строки без цены пропущены">нет цены <b class="is-bad">{{ res.bad.length }}</b></span>
+            </p>
             <label class="check check--sm"><input type="checkbox" :checked="picked.size === res.changes.length" @change="all($event.target.checked)"> все</label>
             <label class="check check--sm" title="Изменение больше 30% — проверьте, нет ли ошибки (другая единица, упаковка, валюта)"><input type="checkbox" v-model="onlyBig"> только резкие (±30% и больше)</label>
             <label class="check check--sm" title="Артикул совпал не буквально (без пробелов, точек, дефисов)"><input type="checkbox" v-model="onlyLoose"> только «похожие» артикулы</label>

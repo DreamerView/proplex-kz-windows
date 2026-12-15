@@ -372,3 +372,65 @@ export function ranges(nums) {
   }
   return out.join(', ');
 }
+
+/**
+ * Раскрой в фоновом потоке (Web Worker): на сотнях стёкол страница не «замирает» на секунды.
+ *   const cutter = glassCutter();
+ *   const r = await cutter.cut(pieces, formats, opt); // тот же результат, что cutGlass(pieces, formats, opt)
+ *   cutter.stop();                                     // закрыть поток насовсем (ушли со страницы)
+ * Отличие одно: стёкла в ответе (placed[].piece, oversize) — копии переданных, с теми же полями.
+ * Поток не создался или не загрузился (старый браузер) — считаем здесь же, как раньше.
+ * Поток создаётся отсюда: его файл лежит рядом, и адрес остаётся с той же версией /v/<версия>/.
+ */
+export function glassCutter() {
+  let worker = null, off = typeof Worker === 'undefined', closed = false, n = 0;
+  const wait = new Map(); // номер задания → { ok, fail, args }
+  const here = (args) => cutGlass(...args);
+  const cancelled = () => Object.assign(new Error('Раскрой отменён'), { cancelled: true });
+  /** Поток не работает: его задания досчитываем здесь же, дальше — без потока. */
+  function fallback() {
+    off = true;
+    worker?.terminate();
+    worker = null;
+    const left = [...wait.values()];
+    wait.clear();
+    for (const t of left) { try { t.ok(here(t.args)); } catch (e) { t.fail(e); } }
+  }
+  function cut(pieces, formats, opt = {}) {
+    if (closed) return Promise.reject(cancelled());
+    // В поток — простые копии: реактивные объекты Vue (Proxy) передать нельзя
+    const args = JSON.parse(JSON.stringify([pieces || [], formats || [], opt || {}]));
+    if (!off && !worker) {
+      try {
+        worker = new Worker(new URL('./glassCut.worker.js', import.meta.url), { type: 'module' });
+        worker.onmessage = (e) => {
+          const t = wait.get(e.data?.id);
+          if (!t) return;
+          wait.delete(e.data.id);
+          if (e.data.ok) t.ok(e.data.r); else t.fail(new Error(e.data.m));
+        };
+        worker.onerror = (e) => { e.preventDefault(); fallback(); };
+        worker.onmessageerror = () => fallback();
+      } catch (e) {
+        off = true;
+        worker = null;
+      }
+    }
+    if (off) return new Promise((ok) => ok(here(args)));
+    const id = ++n;
+    return new Promise((ok, fail) => {
+      wait.set(id, { ok, fail, args });
+      worker.postMessage({ id, args });
+    });
+  }
+  /** Закрыть поток; незаконченные задания получат ошибку с e.cancelled = true. */
+  function stop() {
+    closed = true;
+    worker?.terminate();
+    worker = null;
+    const left = [...wait.values()];
+    wait.clear();
+    for (const t of left) t.fail(cancelled());
+  }
+  return { cut, stop };
+}

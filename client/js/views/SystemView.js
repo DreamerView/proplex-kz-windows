@@ -8,11 +8,8 @@ export default {
     <div class="sys-page">
       <p v-if="error" class="alert alert--error" style="white-space: pre-line">{{ error }}</p>
       <p v-if="msg" class="alert alert--ok">{{ msg }}</p>
-      <div v-if="s" class="kpis">
-        <div class="kpi"><span>Обновления базы</span><b>{{ s.migrations.applied.length }} из {{ s.migrations.files }}</b><small>{{ s.migrations.pending.length ? 'ждут: ' + s.migrations.pending.length : 'всё применено' }}</small></div>
-        <div class="kpi"><span>Резервных копий</span><b>{{ s.backups.length }}</b><small>ежедневная — автоматически, хранятся 14 последних</small></div>
-        <div class="kpi"><span>Размер базы</span><b>{{ s.db_mb }} МБ</b><small>PHP {{ s.php }}</small></div>
-      </div>
+      <!-- без блока GitHub размер базы и PHP показать одной строкой -->
+      <p v-if="s && !s.update" class="statline"><span>база <b>{{ s.db_mb }} МБ</b></span><span>PHP <b>{{ s.php }}</b></span></p>
 
       <div v-if="s && s.update" class="card">
         <div class="card__head"><h2 class="card__title">Обновление программы с GitHub</h2>
@@ -25,12 +22,14 @@ export default {
           <span>Версия: <a v-if="s.update.sha" :href="'https://github.com/' + s.update.repo + '/commit/' + s.update.sha" target="_blank" rel="noopener"><code>{{ s.update.sha.slice(0, 7) }}</code></a><span v-else class="muted">ещё не обновлялась отсюда</span>
             <small v-if="s.update.deployed_at" class="muted"> · {{ when(s.update.deployed_at) }}</small></span>
           <span v-if="s.update.checked_at">Проверка: <small class="muted">{{ when(s.update.checked_at) }}</small></span>
+          <span>База: <b>{{ s.db_mb }} МБ</b><small class="muted"> · PHP {{ s.php }}</small></span>
         </div>
         <p v-if="s.update.error" class="alert alert--error">Последняя попытка не удалась: {{ s.update.error }}</p>
       </div>
 
       <div class="card">
-        <div class="card__head"><h2 class="card__title">Обновления базы</h2>
+        <div class="card__head"><h2 class="card__title">Обновления базы
+            <small v-if="s" class="muted" title="применено из файлов обновлений">{{ s.migrations.applied.length }} из {{ s.migrations.files }} · {{ s.migrations.pending.length ? 'ждут: ' + s.migrations.pending.length : 'всё применено' }}</small></h2>
           <button class="btn btn--sm" :disabled="busy || !s || !s.migrations.pending.length" @click="migrate">Применить обновления</button></div>
         <p class="muted small">Новые версии программы приносят файлы обновлений (папка <code>database/migrations</code>). Они применяются сами при первом
           обращении после загрузки файлов на хостинг — один раз, в порядке номеров, с резервной копией перед этим. Здесь — журнал и ручной запуск.</p>
@@ -57,10 +56,10 @@ export default {
       </div>
 
       <div class="card">
-        <div class="card__head"><h2 class="card__title">Резервные копии</h2>
+        <div class="card__head"><h2 class="card__title">Резервные копии <small v-if="s" class="muted" title="резервных копий">{{ s.backups.length }}</small></h2>
           <button class="btn btn--sm" :disabled="busy" @click="backup">Создать копию сейчас</button></div>
-        <p class="muted small">Копия — вся база программы (.sql.gz). Восстановить: phpMyAdmin → Импорт этого файла. Копии лежат на хостинге в <code>storage/backup</code> (закрыта от интернета);
-          скачивайте важные к себе.</p>
+        <p class="muted small">Копия — вся база программы (.sql.gz). Ежедневная делается автоматически, хранятся 14 последних. Восстановить: phpMyAdmin → Импорт этого файла.
+          Копии лежат на хостинге в <code>storage/backup</code> (закрыта от интернета); скачивайте важные к себе.</p>
         <table class="table table--dense">
           <thead><tr><th>Файл</th><th>Когда</th><th class="r">Размер</th><th></th></tr></thead>
           <tbody><tr v-for="b in (s ? s.backups : [])" :key="b.name">

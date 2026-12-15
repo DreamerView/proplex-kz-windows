@@ -1,5 +1,8 @@
 import { swatch } from '../glassKind.js';
 
+// Форматтер цен — один на всё дерево (toLocaleString создаёт его заново на каждую цену)
+const NF0 = new Intl.NumberFormat('ru-RU');
+
 /**
  * Компактный подбор заполнения деревом: группа → вид стекла (строка с образцом цвета) → толщины кнопками.
  * Сверху — поиск и фильтр по толщине. Пусто — «как у изделия». Эмитит pick(id | undefined).
@@ -82,7 +85,7 @@ export default {
   methods: {
     sw: swatch,
     fits(g) { return !this.range || (+g.thickness >= this.range[0] && +g.thickness <= this.range[1]); },
-    money: (v) => Math.round(+v).toLocaleString('ru-RU') + ' ₸',
+    money: (v) => NF0.format(Math.round(+v)) + ' ₸',
     short(g) { return g.kind === 'panel' ? g.name.replace(/\s*\d+\s*мм/, '') : `${g.subgroup || ''} ${g.formula}`.trim(); },
     isOpen(grp) { return this.q || this.th || this.opened[grp.name] || (this.opened[grp.name] === undefined && grp.subs.some((s) => s.items.some((g) => g.id == this.value))); },
     toggleGrp(name) {

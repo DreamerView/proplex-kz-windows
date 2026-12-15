@@ -1,13 +1,12 @@
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue';
 import { can } from '../auth.js';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
-import { money, num, STATUS_TONE } from '../format.js';
+import { money, num, STATUS_TONE, date as fmtDate } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
-import ProductTurn from '../components/ProductTurn.js';
-import PhotoView from '../components/PhotoView.js';
 import FillSelect from '../components/FillSelect.js';
 import ClientPicker from '../components/ClientPicker.js';
+import Ico from '../components/Ico.js';
 import JointIcon from '../components/JointIcon.js';
 import TplIcon from '../components/TplIcon.js';
 import ParamTiles from '../hwkit/ParamTiles.js';
@@ -21,9 +20,14 @@ import { slotIcon } from '../hwkit/icons.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
   joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps } from '../construction.js';
 
+// Объёмные виды (поворот / 3D и «Живой») — отдельными файлами, когда их открыли: страница расчёта грузится легче
+const loadTurn = () => import('../components/ProductTurn.js');
+const ProductTurn = defineAsyncComponent(loadTurn);
+const PhotoView = defineAsyncComponent(() => import('../components/PhotoView.js'));
+
 export default {
   name: 'ConstructorView',
-  components: { WindowDrawing, ProductTurn, PhotoView, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar },
+  components: { WindowDrawing, ProductTurn, PhotoView, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -146,7 +150,7 @@ export default {
               <div class="bar-drop__head"><b>Армирование и цена стекла</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <label class="cf__row cf__row--wide" title="Если стеклопакеты заказываются на стороне — цена за м² заменит цену из справочника для этого изделия">
             <span>Стекло, ₸/м²</span>
-            <input type="number" min="0" step="100" v-model.number="c.glass_price_m2" placeholder="по справочнику"></label>
+            <input type="number" min="0" step="100" v-model.lazy.number="c.glass_price_m2" placeholder="по справочнику"></label>
           <div class="reinf-grid">
             <label v-for="(label, key) in { frame: 'Арм. рамы', sash: 'Арм. створки', mullion: 'Арм. импоста' }" :key="key" class="cf__col">
               <span>{{ label }}</span>
@@ -275,8 +279,8 @@ export default {
       <section class="stage" :class="{ 'is-full': fullView }">
         <div class="stage__bar">
           <div class="seg seg--xs" title="Сторона просмотра">
-            <button type="button" :class="{ 'is-active': view === 'in' }" @click="turn('in')">Изнутри</button>
-            <button type="button" :class="{ 'is-active': view === 'out' }" @click="turn('out')">Снаружи</button>
+            <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
+            <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')">Снаружи</button>
           </div>
           <div class="seg seg--xs">
             <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
@@ -291,14 +295,15 @@ export default {
           <span class="stage__grp">
             <button type="button" class="tool stage__drill" :class="{ 'is-active': !!c.extras?.holes }" @click="toggleHoles"
                     :title="(c.extras?.holes ? 'Убрать' : 'Показать') + ' отверстия (дренаж, компенсация давления) и подкладки под стеклопакет — по каталогу PROPLEX; на чертеже число — мм от угла до паза, пунктир — отверстия с другой стороны'"><span class="drill-ico"></span>Отверстия<b v-if="holeCount" class="drill-n">{{ holeCount }}</b></button>
-            <a v-if="c.extras?.holes" class="tool tool--ico stage__doc" :href="DRILL_DOC" target="_blank" rel="noopener" title="Каталог PROPLEX: схемы отверстий и подкладок (выписка, PDF)">📄</a>
+            <a class="tool tool--ico stage__doc" :href="DRILL_DOC" target="_blank" rel="noopener"
+               :title="'Каталог PROPLEX: схемы отверстий и подкладок (выписка, PDF)' + (c.extras?.holes ? '' : ' — в изделии отверстия сейчас не показаны, включите «Отверстия»')">📄</a>
           </span>
           <span class="stage__sp"></span>
           <span v-if="c.size_mode === 'opening' && result?.geometry.opening" class="stage-note"
                 :title="'Изделие = проём − монтажные зазоры (бок / верх / низ, мм)' + (c.addons?.length ? ' − доборы' : '')">
             <span class="stage-note__in">изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template></span></span>
           <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
-          <button type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие">⟳</button>
+          <button v-if="!orderLocked" type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие">⟳</button>
           <span class="stage__pops">
             <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'help' }" @click.stop="pop = pop === 'help' ? '' : 'help'" title="Как работать с чертежом">?</button>
             <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Что показывать на экране">⚙</button>
@@ -330,10 +335,10 @@ export default {
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
           <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView">{{ fullView ? '✕' : '⤢' }}</button>
 
-          <photo-view v-if="result && photo" :geometry="result.geometry" :view="view"/>
+          <photo-view v-if="result && photo" :geometry="result.geometry" :view="view" @drawing="photo = false" @side="view = $event"/>
           <product-turn v-else-if="result && (turning || free3d)" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" editable
+          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
@@ -611,6 +616,13 @@ export default {
 
       <!-- Правая панель: итог сверху, ячейка, сохранение -->
       <aside class="panel panel--compact ctor-side" :class="{ 'panel--notips': !vis.tips }">
+          <!-- Заказ под замком: изделие можно смотреть и прикидывать, но не сохранять -->
+          <div v-if="orderLocked" class="ctor-lock" role="status" :title="lockTitle">
+            <ico n="lock" class="ctor-lock__ico"/>
+            <div class="ctor-lock__txt"><b>Заказ закрыт замком</b> — изменения не сохранятся.
+              <router-link v-if="lockOrderId" :to="'/orders/' + lockOrderId">Снимите замок в заказе</router-link><template v-else>Снимите замок в заказе</template>
+              <small v-if="savedItem">В заказе: <b>{{ money(savedItem.total) }}</b><template v-if="savedItem.qty > 1"> за {{ savedItem.qty }} шт</template></small></div>
+          </div>
           <p v-if="draftRestored" class="alert alert--info draft-note">↺ Восстановлен несохранённый расчёт (после обновления страницы).
             <button type="button" class="link-btn" @click="dropDraft">Вернуть сохранённый</button></p>
         <div v-if="result" class="price-card">
@@ -624,8 +636,8 @@ export default {
           </div>
           <div class="price-card__ctl">
             <label class="check check--sm"><input type="checkbox" v-model="c.extras.install"> Монтаж</label>
-            <label title="Количество изделий">× <input type="number" min="1" step="1" v-model.number="c.quantity"> шт</label>
-            <label title="Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»">нац. <input type="number" min="0" step="1" v-model.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
+            <label title="Количество изделий">× <input type="number" min="1" step="1" v-model.lazy.number="c.quantity"> шт</label>
+            <label title="Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»">нац. <input type="number" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
           </div>
           <div v-if="t.quantity > 1" class="price-card__total">Итого × {{ t.quantity }}: <b>{{ money(t.price_total) }}</b></div>
           <details v-if="vis.breakdown" class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
@@ -636,8 +648,8 @@ export default {
                 <div class="pb__bar"><i :class="'pb__fill--' + key" :style="{ width: share(key) + '%' }"></i></div>
                 <div class="pb__sub"><span v-if="canCost">себест. {{ money(t.breakdown[key].cost) }}</span>
                   <label v-if="canCost" class="pb__mk" :title="key === 'product' ? 'Наценка на изделие (общая), %' : 'Наценка на ' + SECTIONS[key].toLowerCase() + ', %. Пусто — ' + (catalog.settings.markups?.[key] != null ? 'из настроек' : 'как общая')">нац.
-                    <input v-if="key === 'product'" type="number" min="0" step="1" v-model.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">
-                    <input v-else type="number" min="0" step="1" v-model.number="c['markup_' + key + '_pct']" :placeholder="markupDefault(key)">%</label>
+                    <input v-if="key === 'product'" type="number" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">
+                    <input v-else type="number" min="0" step="1" v-model.lazy.number="c['markup_' + key + '_pct']" :placeholder="markupDefault(key)">%</label>
                   <span :title="'Доля в цене изделия'">{{ num(share(key), 0) }}%</span></div>
               </div>
               <div class="pb__foot">
@@ -949,27 +961,30 @@ export default {
             <span class="deal-box__k">Контрагент</span>
             <template v-if="orderId && orderInfo">
               <router-link v-if="orderInfo.client" :to="'/clients/' + orderInfo.client.id" class="deal-box__v">{{ orderInfo.client.name }}</router-link>
+              <span v-else-if="orderLocked" class="deal-box__v muted">—</span>
               <button v-else-if="!pickClient" type="button" class="client-empty client-empty--sm" @click="pickClient = true" title="Найти контрагента или создать нового">👤 выбрать…</button>
-              <button v-if="orderInfo.client || pickClient" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
+              <button v-if="(orderInfo.client || pickClient) && !orderLocked" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
             </template>
             <template v-else>
               <b v-if="dealClient" class="deal-box__v" :title="dealClient.phone">{{ dealClient.name }}</b>
+              <span v-else-if="orderLocked" class="deal-box__v muted">—</span>
               <button v-else-if="!pickClient" type="button" class="client-empty client-empty--sm" @click="pickClient = true" title="Найти контрагента или создать нового">👤 выбрать…</button>
-              <button v-if="dealClient || pickClient" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
-              <button v-if="dealClient" class="link-btn link-btn--muted" title="Без контрагента" @click="setDealClient(null)">✕</button>
+              <button v-if="(dealClient || pickClient) && !orderLocked" class="link-btn" @click="pickClient = !pickClient">{{ pickClient ? 'скрыть' : 'сменить' }}</button>
+              <button v-if="dealClient && !orderLocked" class="link-btn link-btn--muted" title="Без контрагента" @click="setDealClient(null)">✕</button>
             </template>
           </div>
-          <client-picker v-if="pickClient" class="picker--mini" @pick="setDealClient" @cancel="pickClient = false"/>
+          <client-picker v-if="pickClient && !orderLocked" class="picker--mini" @pick="setDealClient" @cancel="pickClient = false"/>
           <div class="deal-box__row">
             <span class="deal-box__k">Заказ</span>
             <router-link v-if="orderId && orderInfo" :to="'/orders/' + orderId" class="deal-box__v">№ {{ orderInfo.number }}</router-link>
+            <router-link v-else-if="orderLocked && lockOrderId" :to="'/orders/' + lockOrderId" class="deal-box__v">{{ calcOrder ? '№ ' + calcOrder.number : 'открыть заказ' }}</router-link>
             <select v-else v-model="meta.order_id" title="Куда сохранить расчёт">
               <option value="">— без заказа (только расчёт) —</option>
               <option value="new">+ новый заказ{{ dealClient ? ' для ' + dealClient.name : '' }}</option>
               <option v-for="o in dealOrders" :key="o.id" :value="o.id">№ {{ o.number }} · {{ o.client_name || 'без клиента' }}</option>
             </select>
           </div>
-          <div class="deal-box__row" v-if="orderId || meta.order_id">
+          <div class="deal-box__row" v-if="(orderId || meta.order_id) && !orderLocked">
             <span class="deal-box__k">Статус</span>
             <select class="status-select status-select--sm" :class="'pill--' + STATUS_TONE[dealStatus]" v-model="dealStatus">
               <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
@@ -977,11 +992,11 @@ export default {
           </div>
         </div>
           <div class="save-box__name">
-            <input v-model.trim="meta.name" placeholder="Название: Кухня, окно 1" title="Название позиции в заказе и КП">
+            <input v-model.trim="meta.name" placeholder="Название: Кухня, окно 1" title="Название позиции в заказе и КП" :disabled="orderLocked">
             <button type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
-            <button class="btn btn--sm" @click="save" :disabled="!result || saving">Сохранить</button>
+            <button class="btn btn--sm" @click="save" :disabled="!result || saving || orderLocked" :title="orderLocked ? 'Заказ закрыт замком — снимите замок в заказе' : null">Сохранить</button>
           </div>
-          <div v-if="orderId || calcId" class="save-box__more">
+          <div v-if="(orderId || calcId) && !orderLocked" class="save-box__more">
             <button v-if="orderId" class="link-btn" @click="saveAndBack" :disabled="!result || saving">Сохранить и вернуться к заказу</button>
             <button v-if="calcId" class="link-btn" @click="saveAsNew" :disabled="saving" title="Сохранить как новый расчёт, этот не меняется">Сохранить копией</button>
           </div>
@@ -1057,6 +1072,7 @@ export default {
                 <td class="r">{{ num(b.net, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }}</td><td class="r">{{ num(b.qty, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }}</td><td class="muted">{{ b.unit }}</td>
                 <td class="r pe-cell">
                   <span v-if="!canCost" class="muted">—</span>
+                  <span v-else-if="orderLocked" title="Заказ закрыт замком — цену не изменить"><span v-if="b.no_price" class="noprice-tag">нет цены</span><template v-else>{{ money(b.price) }}</template></span>
                   <button v-else type="button" class="pe-btn" :class="{ 'is-over': b.over }" title="Изменить цену" @click="openPrice(b)">
                     <span v-if="b.no_price" class="noprice-tag">нет цены</span><template v-else>{{ money(b.price) }}</template> <i>✎</i></button>
                   <div v-if="priceEdit && priceEdit.key === b.key" class="pe-pop" @click.stop>
@@ -1089,9 +1105,9 @@ export default {
             <span><i class="cutv__sw cutv__sw--waste"></i>отход</span>
             <span class="cutv__tot">хлыстов: <b>{{ cutView.whips }}</b> · в дело <b>{{ cutView.use }}%</b> · остаток <b>{{ num(cutView.rem / 1000, 1) }} м</b> · отход <b>{{ cutView.waste }}%</b></span>
           </div>
-          <section v-for="cut in cutView.list" :key="cut.sku + cut.name" class="cutv__item">
+          <section v-for="cut in cutView.list" :key="cut.article_id || cut.sku + cut.name" class="cutv__item">
             <header class="cutv__head">
-              <b>{{ cut.sku }}</b><span class="cutv__name">{{ cut.name }}</span>
+              <span v-if="cut.roleName" class="cutv__role">{{ cut.roleName }}</span><b>{{ cut.sku }}</b><span class="cutv__name">{{ cut.name }}</span>
               <span class="cutv__chips"><span>{{ cut.pieces }} отр.</span><span>{{ cut.whips }} × {{ cut.whip }} мм<template v-if="cut.paired"> · парами</template></span>
                 <span v-if="cut.rem" class="is-rem" title="Деловой остаток — уходит на склад и идёт в следующие заказы">остаток {{ num(cut.rem / 1000, 2) }} м</span>
                 <span :class="cut.waste > 20 ? 'is-bad' : cut.waste > 10 ? 'is-mid' : 'is-ok'" title="Отход — обрезки короче делового остатка и пропилы">отход {{ cut.waste }}%</span></span>
@@ -1142,6 +1158,34 @@ export default {
     const orderId = computed(() => route.params.orderId || null);
     const orderInfo = ref(null);
     const orders = ref([]);
+    // ----- Замок заказа: изделие можно смотреть и прикидывать, но не сохранять; снимают в заказе -----
+    /** Замок по ответу GET /calculations/{id} (order_locked), по строке заказа в быстром расчёте или по отказу 423. */
+    const calcLocked = ref(false);
+    /** Строка заказа этого расчёта в быстром расчёте: номер и клиент заказа под замком. */
+    const calcOrder = ref(null);
+    /** Сохранённая цена позиции: живой пересчёт под замком может отличаться от цены в заказе. */
+    const savedItem = ref(null);
+    // orderInfo — только в заказе: после перехода в быстрый расчёт (тот же экземпляр конструктора) он прежний
+    const orderLocked = computed(() => (!!orderId.value && !!orderInfo.value?.locked_at) || calcLocked.value);
+    const lockOrderId = computed(() => orderId.value || (orderLocked.value && meta.order_id && meta.order_id !== 'new' ? meta.order_id : null));
+    const lockTitle = computed(() => {
+      const o = orderId.value && orderInfo.value?.locked_at ? orderInfo.value : calcOrder.value;
+      return o?.locked_at ? `Замок: ${o.locked_by || '—'}, ${fmtDate(o.locked_at)}` : 'Заказ закрыт замком';
+    });
+    const LOCK_MSG = 'Заказ закрыт замком — снимите замок, чтобы изменить';
+    /** Сервер отказал из-за замка (поставили, пока изделие было открыто) — включить замок и на экране. */
+    function lockedNow(e) {
+      if (e?.status !== 423) return;
+      // быстрый расчёт: замок на другом заказе, куда сохраняли, — убрать его из списка и выбрать заново
+      const tgt = meta.order_id;
+      if (!orderId.value && tgt && tgt !== 'new' && String(tgt) !== String(calcOrder.value?.id ?? '')) {
+        orders.value = orders.value.filter((o) => String(o.id) !== String(tgt));
+        meta.order_id = '';
+        return;
+      }
+      calcLocked.value = true;
+      if (orderId.value) api.order(orderId.value).then((r) => (orderInfo.value = r.data)).catch(() => {});
+    }
     /** Диапазон толщин заполнения [от, до, название] для системы ячейки (своя система блока или изделия). */
     function glassRange(path) {
       if (!c.value || !catalog.value) return null;
@@ -1175,8 +1219,10 @@ export default {
     const dealOrders = computed(() => (dealClient.value ? orders.value.filter((o) => o.client_id == dealClient.value.id) : orders.value));
     function setDealClient(cl) {
       pickClient.value = false;
+      if (orderLocked.value) return; // под замком контрагента заказа не меняем
       if (orderId.value) {
-        if (cl) api.updateOrder(orderId.value, { client_id: cl.id }).then(async () => (orderInfo.value = (await api.order(orderId.value)).data));
+        if (cl) api.updateOrder(orderId.value, { client_id: cl.id }).then(async () => (orderInfo.value = (await api.order(orderId.value)).data))
+          .catch((e) => { saveOk.value = false; saveMsg.value = e.message; lockedNow(e); });
         return;
       }
       dealClient.value = cl;
@@ -1247,11 +1293,13 @@ export default {
     /** Куда писать постоянную цену: артикул, стеклопакет или цвет ламинации; иначе — только для изделия. */
     const priceTarget = (b) => ({ article: ['articles', 'price'], glass: ['glass', 'price_m2'], color: ['colors', 'price_per_m'] })[b.src?.type] || null;
     function openPrice(b) {
+      if (orderLocked.value) return;
       priceEdit.value = { key: b.key, value: +b.price || null, msg: '' };
     }
     async function savePrice(mode) {
       const pe = priceEdit.value, b = result.value?.bom.find((x) => x.key === pe?.key);
       if (!pe || !b) return;
+      if (orderLocked.value) { priceEdit.value = null; return; } // под замком цены не правим
       const over = { ...(c.value.price_over || {}) };
       try {
         if (mode === 'item') {
@@ -1263,13 +1311,13 @@ export default {
           if (!confirm(`Заменить цену «${b.name}» в справочнике на ${money(+pe.value)}? Она будет во всех новых расчётах.`)) return;
           await api.adminUpdate(t[0], b.src.id, { [t[1]]: +pe.value });
           delete over[b.key];
-          catalog.value = await api.catalog();
+          catalog.value = await api.catalog(true); // свежий справочник, не из памяти
         } else {
           delete over[b.key];
         }
         c.value.price_over = Object.keys(over).length ? over : undefined;
         priceEdit.value = null;
-        if (mode === 'catalog') recalc();
+        if (mode === 'catalog') recalc(true); // изделие то же, а цена в справочнике новая
       } catch (e) {
         pe.msg = e.errors ? Object.values(e.errors).join('; ') : e.message;
       }
@@ -1279,12 +1327,13 @@ export default {
     const refreshing = ref(false);
     const refreshMsg = ref('');
     async function refreshAll() {
+      if (orderLocked.value) return;
       refreshing.value = true;
       refreshMsg.value = '';
       try {
-        catalog.value = await api.catalog();
+        catalog.value = await api.catalog(true); // свежий справочник, не из памяти
         hwItemsAll.value = {};
-        await recalc();
+        await recalc(true);
         refreshMsg.value = '✓ цены и справочники обновлены';
         setTimeout(() => (refreshMsg.value = ''), 3000);
       } catch (e) {
@@ -1300,10 +1349,18 @@ export default {
       c.value = JSON.parse(lastGood.value);
       error.value = '';
     }
-    async function recalc() {
+    /** Тело последнего запроса расчёта: то же изделие второй раз не отправляем. */
+    let sentJson = '';
+    /** force = true — считать заново и то же изделие (цены в справочнике сменились). */
+    async function recalc(force) {
       calcDue = false;
       syncGaps(catalog.value, c.value.root); // зазоры соединителей — по справочнику (старые расчёты)
       layout(c.value.root, c.value.width, c.value.height); // нормализует размеры частей
+      // layout()/syncGaps() сами дописывают размеры в c — наблюдатель зовёт пересчёт ещё раз с тем же изделием:
+      // его не отправляем (если тот расчёт не упал)
+      const body = JSON.stringify(c.value);
+      if (force !== true && body === sentJson && !calcFailed) return;
+      sentJson = body;
       const my = ++seq;
       busy.value = true;
       try {
@@ -1544,9 +1601,18 @@ export default {
     const view = ref('in');
     const turning = ref(false);
     const showLocks = ref(true);
+    /** Файл объёмного вида грузится при первом повороте / 3D — до анимации, чтобы не мелькал пустой кадр. */
+    let turnReady = false, turnWait = false;
+    function withTurn(go, fail) {
+      if (turnReady) return go();
+      if (turnWait) return;
+      turnWait = true;
+      loadTurn().then(() => { turnReady = true; turnWait = false; go(); }, () => { turnWait = false; fail(); });
+    }
     /** Анимированный поворот в объёме: видно глубину профиля, затем — плоский вид другой стороны. */
     function turn(to) {
       if (to === view.value || turning.value) return;
+      if (!turnReady) return withTurn(() => turn(to), () => { free3d.value = false; view.value = to; }); // не загрузился — без анимации
       free3d.value = false;
       const from = view.value === 'out' ? 180 : 0;
       const target = from + 180;
@@ -1858,6 +1924,9 @@ export default {
     };
     const cutKerf = computed(() => +(catalog.value?.settings?.saw_kerf ?? 4));
     const cutTrim = computed(() => +(catalog.value?.settings?.bar_trim ?? 0));
+    // Подпись группы раскроя по роли профиля (role приходит с сервера; нет — без подписи)
+    const CUT_ROLES = { frame: 'Рама', sash: 'Створка', mullion: 'Импост', threshold: 'Порог', threshold_pvc: 'Порог', bead: 'Штапик', addon: 'Добор',
+      reinf_frame: 'Армирование', reinf_sash: 'Армирование', reinf_mullion: 'Армирование', mosq_profile: 'Москитная рамка' };
     const cutView = computed(() => {
       let used = 0, total = 0, whips = 0, remAll = 0;
       const list = (result.value?.cuts || []).map((c0) => {
@@ -1870,7 +1939,7 @@ export default {
           return { ...bar, use: Math.round(len / c0.whip * 100), pieces: bar.pieces.map((p) => ({ ...p, mark: p.mark || String(p.label || '').replace(/^(Рама|Створка|Импост|Штапик|Армирование|Порог)\s*/i, '') || '—' })) };
         });
         used += u; total += tot; remAll += rem; whips += c0.whips ?? c0.bars.length;
-        return { ...c0, bars, rem, whips: c0.whips ?? c0.bars.length, waste: tot ? Math.max(0, Math.round((1 - (u + rem) / tot) * 100)) : 0 };
+        return { ...c0, bars, rem, roleName: CUT_ROLES[c0.role] || '', whips: c0.whips ?? c0.bars.length, waste: tot ? Math.max(0, Math.round((1 - (u + rem) / tot) * 100)) : 0 };
       });
       return { list, whips, rem: remAll, use: total ? Math.round(used / total * 100) : 0, waste: total ? Math.max(0, Math.round((1 - (used + remAll) / total) * 100)) : 0 };
     });
@@ -2911,6 +2980,7 @@ export default {
     const typingIn = (el) => !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || !!el.isContentEditable);
     function onDelKey(e) {
       if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
+      if (orderLocked.value) return; // заказ под замком — чертёж только смотрим
       if (typingIn(e.target) || typingIn(document.activeElement)) return;
       // в выпадающих списках (стекло, клиент) и окнах Backspace правит их поиск, а не изделие
       if (e.target?.closest?.('.fsel, .cpick, .cm, .bar-drop, [role="dialog"]')) return;
@@ -3257,7 +3327,10 @@ export default {
     const free3d = ref(false);
     const photo = ref(false);
     const sysDepth = computed(() => +(catalog.value?.systems.find((s) => s.id === c.value?.system_id)?.depth_mm) || 70);
-    function enter3d() { ay.value = view.value === 'out' ? 180 : 0; ax.value = -12; ay.value += 25; free3d.value = true; }
+    function enter3d() {
+      if (!turnReady) return withTurn(enter3d, () => { hint.value = 'Не загрузился объёмный вид — проверьте интернет и нажмите «3D» ещё раз.'; });
+      ay.value = view.value === 'out' ? 180 : 0; ax.value = -12; ay.value += 25; free3d.value = true;
+    }
     function exit3d() {
       const a = ((ay.value % 360) + 360) % 360;
       view.value = a > 90 && a < 270 ? 'out' : 'in';
@@ -3279,6 +3352,11 @@ export default {
 
     /** Сохранение позиции. В заказе — в заказ; в быстром расчёте — отдельно или в выбранный/новый заказ. */
     async function save(asNew = false, back = false) {
+      if (orderLocked.value) { // ни статус, ни контрагент, ни позиция — до снятия замка
+        saveOk.value = false;
+        saveMsg.value = LOCK_MSG;
+        return;
+      }
       if (!meta.name) {
         saveOk.value = false;
         saveMsg.value = 'Укажите название позиции';
@@ -3310,6 +3388,7 @@ export default {
         }
         saveOk.value = true;
         saveMsg.value = 'Сохранено';
+        savedItem.value = { total: +t.value.price_total || 0, qty: +t.value.quantity || 1 };
         clearDraft();
         savedJson = JSON.stringify(c.value);
         draftBase = hashStr(savedJson);
@@ -3325,6 +3404,7 @@ export default {
       } catch (e) {
         saveOk.value = false;
         saveMsg.value = e.errors?.name || e.message;
+        lockedNow(e);
       } finally {
         saving.value = false;
       }
@@ -3341,7 +3421,7 @@ export default {
     const readDraft = () => { try { return JSON.parse(localStorage.getItem(draftKey())); } catch { return null; } };
     const clearDraft = () => { try { localStorage.removeItem(draftKey()); } catch { /* приватный режим */ } };
     function writeDraft() {
-      if (!c.value) return;
+      if (!c.value || orderLocked.value) return; // под замком черновик не пишем (прежний остаётся до снятия замка)
       const json = JSON.stringify(c.value);
       try {
         if (json === savedJson && !draftRestored.value) localStorage.removeItem(draftKey());
@@ -3360,6 +3440,7 @@ export default {
       try {
         catalog.value ??= await api.catalog();
         saveMsg.value = '';
+        let allOrders = [];
         if (orderId.value) {
           const r = await api.order(orderId.value);
           orderInfo.value = r.data;
@@ -3368,16 +3449,28 @@ export default {
         } else {
           const r = await api.orders();
           statuses.value = r.statuses;
-          orders.value = r.data.filter((o) => !['done', 'lost'].includes(o.status));
+          allOrders = r.data;
+          // куда сохранить: открытые заказы без замка
+          orders.value = r.data.filter((o) => !['done', 'lost'].includes(o.status) && !o.locked_at);
         }
         if (route.params.id) {
-          const { data } = await api.getCalculation(route.params.id);
+          const r = await api.getCalculation(route.params.id);
+          const data = r.data;
+          // замок заказа позиции: order_locked от сервера (рядом с data или внутри), в быстром расчёте — ещё и по строке заказа
+          const own = !orderId.value && data.order_id ? allOrders.find((o) => o.id == data.order_id) || null : null;
+          calcOrder.value = own;
+          calcLocked.value = !!(r.order_locked ?? data.order_locked) || !!own?.locked_at;
+          savedItem.value = { total: +data.total_price || 0, qty: +data.quantity || 1 };
+          if (calcLocked.value && !orderId.value) dealClient.value = own?.client_id ? { id: own.client_id, name: own.client_name, phone: own.client_phone } : null;
           calcId.value = data.id;
           meta.name = data.name;
           meta.order_id = data.order_id || '';
           c.value = data.construction;
-          
+
         } else {
+          calcLocked.value = false;
+          calcOrder.value = null;
+          savedItem.value = null;
           calcId.value = null;
           meta.order_id = '';
           meta.name = orderInfo.value ? `Окно ${(orderInfo.value.items?.length || 0) + 1}` : '';
@@ -3386,11 +3479,13 @@ export default {
         savedJson = JSON.stringify(c.value);
         draftBase = hashStr(savedJson);
         draftRestored.value = false;
-        const dr = readDraft();
+        // под замком черновик не подставляем (и не стираем — пригодится после снятия замка)
+        const dr = orderLocked.value ? null : readDraft();
         if (dr && dr.c && dr.base === draftBase && JSON.stringify(dr.c) !== savedJson) {
           c.value = dr.c;
           if (dr.name) meta.name = dr.name;
-          if (dr.order_id !== undefined && !route.params.id) meta.order_id = dr.order_id;
+          // заказ из черновика — если на нём с тех пор не поставили замок
+          if (dr.order_id !== undefined && !route.params.id && !allOrders.find((o) => o.id == dr.order_id)?.locked_at) meta.order_id = dr.order_id;
           draftRestored.value = true;
         } else if (dr) clearDraft();
         selected.value = c.value.root.split ? '0' : '';
@@ -3409,6 +3504,7 @@ export default {
 
     return { popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutColor, cutKerf, cutTrim, fillRows, fillTotals, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
+      orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,

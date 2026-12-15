@@ -42,6 +42,8 @@ $shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="<?= $shop ? 'Цех' : 'Proplex' ?>">
   <base href="/">
+  <!-- Vue берётся с CDN: соединение с ним — сразу, пока грузятся стили -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="<?= $v ?>/client/css/app.css">
 <?php if ($shop): ?>
   <link rel="stylesheet" href="<?= $v ?>/client/css/shop.css">
@@ -62,6 +64,9 @@ $shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_
     }
   }
   </script>
+  <!-- Vue и роутер — заранее, вместе с файлами программы (не после них). Строго после importmap: раньше — старые браузеры его не применят -->
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/vue-router@4.5.0/dist/vue-router.esm-browser.prod.js">
 </head>
 <body>
   <div id="app"></div>

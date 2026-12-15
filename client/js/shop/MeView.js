@@ -1,5 +1,5 @@
 // «Моя работа»: сегодня и за месяц (изделия, часы, начислено), по участкам, последние отметки с отменой, приход и уход,
-// PIN, светлый или тёмный экран, подключение планшета к участку (для мастера). Всё на одном экране: итоги сверху,
+// PIN, светлый или тёмный экран, подключение планшета к участку (для мастера). Всё на одном экране: итоги — плашками в шапке,
 // ниже две колонки — работа (листается внутри) и смена с настройками.
 import { ref, computed, watch, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
@@ -22,22 +22,21 @@ export default {
           <avatar :id="S.user.id" :name="S.user.name" :photo="S.user.photo"/>
           <div><h1>{{ S.user.name }}</h1><p class="sx-muted">{{ S.user.role_label || 'Моя работа' }}</p></div>
         </div>
+        <!-- Итоги — плашки в шапке, как на главном экране; пока грузится — заглушки того же размера -->
+        <div class="sx-stats sx-mehead__stats">
+          <template v-if="m">
+            <span v-if="isNow" class="sx-stat" :title="'Сегодня: ' + m.today.count + ' ' + word(m.today.count) + ' · ' + hours(m.today.hours)"><sx-icon name="checks"/><b>{{ m.today.count }}</b><small>сегодня · {{ hours(m.today.hours) }}</small></span>
+            <span class="sx-stat" :title="'За ' + monthLabel.toLowerCase() + ': ' + m.total.count + ' ' + word(m.total.count) + ' · ' + hours(m.total.hours)"><sx-icon name="calendar"/><b>{{ m.total.count }}</b><small>{{ word(m.total.count) }} · {{ hours(m.total.hours) }}</small></span>
+            <span v-if="m.pay" class="sx-stat sx-stat--money" title="Начислено за месяц по расценкам участков"><sx-icon name="wallet"/><b>{{ money(m.total.amount) }}</b></span>
+          </template>
+          <template v-else><i v-for="n in (isNow ? 3 : 2)" :key="n" class="sx-stat sx-stat--skel" aria-hidden="true"></i></template>
+        </div>
         <div class="sx-month">
           <button type="button" class="sx-iconbtn" @click="shift(-1)" aria-label="Предыдущий месяц"><sx-icon name="chev-l"/></button>
           <b>{{ monthLabel }}</b>
           <button type="button" class="sx-iconbtn" :disabled="isNow" @click="shift(1)" aria-label="Следующий месяц"><sx-icon name="chev-r"/></button>
         </div>
       </header>
-
-      <!-- Итоги — карточки постоянного размера: пока грузится, на их месте заглушки -->
-      <div class="sx-kpis" :key="month">
-        <template v-if="m">
-          <div class="sx-kpi"><span class="sx-kpi__ico"><sx-icon name="checks"/></span><small>Сегодня</small><b>{{ m.today.count }}</b><span>{{ word(m.today.count) }} · {{ hours(m.today.hours) }}</span></div>
-          <div class="sx-kpi" style="animation-delay: 60ms"><span class="sx-kpi__ico"><sx-icon name="calendar"/></span><small>За {{ monthLabel.toLowerCase() }}</small><b>{{ m.total.count }}</b><span>{{ word(m.total.count) }} · {{ hours(m.total.hours) }}</span></div>
-          <div v-if="m.pay" class="sx-kpi sx-kpi--money" style="animation-delay: 120ms"><span class="sx-kpi__ico"><sx-icon name="wallet"/></span><small>Начислено за месяц</small><b>{{ money(m.total.amount) }}</b><span>по расценкам участков</span></div>
-        </template>
-        <template v-else><i v-for="n in 3" :key="n" class="sx-kpi sx-kpi--skel" aria-hidden="true"></i></template>
-      </div>
 
       <div class="sx-me__body">
         <!-- Работа за месяц — листается внутри колонки -->

@@ -17,6 +17,33 @@ const scrollAt = new Map();
 let acts = 0;
 onAct(() => { acts++; });
 
+// Часы планшета (S.now) идут каждую секунду. Всё, что от них зависит, — в маленьких компонентах и вычисляемых строках:
+// каждую секунду перерисовывается только цифра таймера, а не весь экран с карточками заданий.
+
+/** Время в работе «Сейчас в работе»: раз в секунду меняется только эта цифра. */
+const NowTimer = {
+  name: 'NowTimer',
+  props: { from: [Number, String] },
+  template: `<div class="sx-now__timer">{{ text }}</div>`,
+  setup(props) {
+    return { text: computed(() => timer((serverNow() - +props.from) / 1000)) };
+  },
+};
+
+/** Срок задания на карточке. Пересчёт дешёвый, а перерисовка — только когда меняется текст (раз в сутки). */
+const DuePill = {
+  name: 'DuePill',
+  components: { SxIcon: Icon },
+  props: { s: { type: String, default: '' } },
+  template: `<span v-if="d.text" class="sx-pill" :class="d.cls"><sx-icon name="calendar"/>{{ d.text }}</span>`,
+  setup(props) {
+    // строка — одинаковая каждую секунду, поэтому d не меняется и карточка не перерисовывается
+    const key = computed(() => { const x = due(props.s); return x ? (({ bad: 'sx-pill--bad', warn: 'sx-pill--warm' })[x.tone] || '') + '\n' + x.text : ''; });
+    const d = computed(() => { const [cls, text] = key.value.split('\n'); return { cls, text: text || '' }; });
+    return { d };
+  },
+};
+
 /** Как обратиться: «Имя Фамилия» → имя; «Фамилия Имя Отчество» → имя. */
 export function callName(name) {
   const w = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -25,12 +52,12 @@ export function callName(name) {
 
 export default {
   name: 'HomeView',
-  components: { SxIcon: Icon, StationIcon, SxRing: Ring, SxSheet: Sheet, Avatar },
+  components: { SxIcon: Icon, StationIcon, SxRing: Ring, SxSheet: Sheet, Avatar, NowTimer, DuePill },
   template: `
     <div class="sx-home">
       <!-- Итог дня одной строкой. Пока цифры не пришли — заглушки того же размера: строка не дёргается -->
       <header class="sx-hello">
-        <p class="sx-hello__hi"><b>{{ greet }}{{ me ? ', ' + me : '' }}</b><span class="sx-cap">{{ dayLong(S.now) }}</span></p>
+        <p class="sx-hello__hi"><b>{{ greet }}{{ me ? ', ' + me : '' }}</b><span class="sx-cap">{{ dayText }}</span></p>
         <div class="sx-stats">
           <template v-if="today">
             <span class="sx-stat" :title="today.count + ' ' + word(today.count) + ' сегодня'"><sx-icon name="checks"/><b>{{ today.count }}</b><small>{{ word(today.count) }}</small></span>
@@ -58,7 +85,7 @@ export default {
             <section v-if="cur" key="now" class="sx-now" @click="open(cur.job_id, cur.station)">
               <div class="sx-now__live"><sx-icon :name="curSt && curSt.view ? 'st-' + curSt.view : 'play'"/></div>
               <div class="sx-now__txt"><small>Сейчас в работе{{ cur.station !== S.station ? ' · ' + stName(cur.station) : '' }}</small><b>Задание {{ cur.number }}</b></div>
-              <div class="sx-now__timer">{{ timer((serverNow() - cur.started_ms) / 1000) }}</div>
+              <now-timer :from="cur.started_ms"/>
               <div class="sx-now__acts">
                 <button type="button" class="sx-btn sx-btn--glass" @click.stop="pause(cur)"><sx-icon name="pause"/>Пауза</button>
                 <button type="button" class="sx-btn sx-btn--light">Открыть<sx-icon name="arrow-r"/></button>
@@ -89,7 +116,7 @@ export default {
               <p v-if="j.title" class="sx-job__title">{{ j.title }}</p>
               <footer class="sx-job__foot">
                 <span class="sx-job__left"><b>{{ j.total - j.done }}</b> из {{ j.total }} осталось</span>
-                <span v-if="due(j.due_date)" class="sx-pill" :class="dueTone(j.due_date)"><sx-icon name="calendar"/>{{ due(j.due_date).text }}</span>
+                <due-pill :s="j.due_date || ''"/>
                 <span v-if="j.my && j.my.state === 'work'" class="sx-pill sx-pill--go"><i class="sx-live"></i>в работе</span>
                 <span v-else-if="j.my" class="sx-pill sx-pill--warm"><sx-icon name="pause"/>{{ j.my.reason }} {{ hm(j.my.at) }}</span>
                 <span v-else-if="j.working.length" class="sx-stack" :title="'Работает: ' + j.working.map((w) => w.name).join(', ')">
@@ -178,7 +205,8 @@ export default {
       return h >= 5 && h < 12 ? 'Доброе утро' : h >= 12 && h < 17 ? 'Добрый день' : h >= 17 && h < 23 ? 'Добрый вечер' : 'Доброй ночи';
     });
     const word = (n) => plural(n, 'изделие', 'изделия', 'изделий').replace(/^\d+ /, '');
-    const dueTone = (s) => ({ bad: 'sx-pill--bad', warn: 'sx-pill--warm' })[due(s)?.tone] || '';
+    // Дата в шапке: строка меняется раз в сутки — экран из-за неё каждую секунду не перерисовывается
+    const dayText = computed(() => dayLong(S.now));
 
     // Действия сотрудника ещё в очереди или уходят — сервер ответил бы без них (снятая пауза «вернулась» бы с тикающим таймером).
     // Тогда список не трогаем: он обновится сам, когда они уйдут (наблюдение за очередью ниже). Пустой экран — всё же заполнить.
@@ -272,7 +300,7 @@ export default {
     watch(() => S.station, (c) => { fromCache(c); error.value = ''; load(); if (list.value) list.value.scrollTop = 0; });
     // Отметки, ушедшие после восстановления связи, — обновить список
     watch(() => net.queue.length, (n, o) => { if (n < o) load(); });
-    return { S, PAUSE_ICON, jobs, cur, curSt, today, rise, error, loading, busy, pausing, ask, askView, list, st, stName, att, canEnd, todo, finished, pct, me, greet, word, dueTone,
-      load, open, pause, choose, askEnd, confirm, doPause, arrive, askIn, serverNow, timer, hours, money, plural, due, hm, dayLong };
+    return { S, PAUSE_ICON, jobs, cur, curSt, today, rise, error, loading, busy, pausing, ask, askView, list, st, stName, att, canEnd, todo, finished, pct, me, greet, word, dayText,
+      load, open, pause, choose, askEnd, confirm, doPause, arrive, askIn, hours, money, plural, hm };
   },
 };

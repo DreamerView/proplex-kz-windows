@@ -35,6 +35,20 @@ final class CrmController
         'lost' => ['Отказы', ['lost']],
     ];
     public const PAY_METHODS = ['cash' => 'Наличные', 'card' => 'Карта', 'transfer' => 'Перевод', 'kaspi' => 'Kaspi', 'invoice' => 'Безнал по счёту'];
+    /** Предел суммы (по модулю): больше не помещается в поля сумм базы (DECIMAL(12,2)) — отказ 422, а не ошибка 500. */
+    public const MAX_MONEY = 1e10;
+
+    /** Дата ГГГГ-ММ-ДД, которая есть в календаре (2026-02-31 — нет). */
+    public static function isDate(string $v): bool
+    {
+        return (bool)preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m) && (int)$m[1] >= 1900 && checkdate((int)$m[2], (int)$m[3], (int)$m[1]);
+    }
+
+    /** Сумма помещается в базу: конечное число и по модулю меньше MAX_MONEY. */
+    public static function isMoney(float $v): bool
+    {
+        return is_finite($v) && abs($v) < self::MAX_MONEY;
+    }
 
     // ---------- Клиенты ----------
 
@@ -51,12 +65,10 @@ final class CrmController
             . Database::table('clients') . ' c LEFT JOIN ' . Database::table('orders') . " o ON o.client_id = c.id $where GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 500");
         $stmt->execute($args);
         $clients = $stmt->fetchAll();
-        // Суммы и долги по всем заказам клиента
+        // Суммы и долги по всем заказам клиента (кроме отказов) — одним запросом с группировкой, без предела в 1000 заказов
         $sums = [];
-        foreach (self::orderRows('o.client_id IS NOT NULL') as $o) {
-            $sums[$o['client_id']]['total'] = ($sums[$o['client_id']]['total'] ?? 0) + ($o['status'] === 'lost' ? 0 : $o['total']);
-            $sums[$o['client_id']]['debt'] = ($sums[$o['client_id']]['debt'] ?? 0) + ($o['status'] === 'lost' ? 0 : $o['debt']);
-        }
+        $ids = array_map(fn($c) => (int)$c['id'], $clients);
+        if ($ids) $sums = self::clientSums($ids);
         foreach ($clients as &$c) {
             $c['total'] = round($sums[$c['id']]['total'] ?? 0, 2);
             $c['debt'] = round($sums[$c['id']]['debt'] ?? 0, 2);
@@ -145,14 +157,18 @@ final class CrmController
 
     // ---------- Заказы ----------
 
-    /** Заказы с суммами: позиции − скидка + доп. услуги, оплачено, долг, маржа. */
-    private static function orderRows(string $where = '1 = 1', array $args = []): array
+    /**
+     * Заказы с суммами: позиции − скидка + доп. услуги, оплачено, долг, маржа.
+     * $only — один заказ: суммы по позициям, оплатам и расходам считаются только по нему, а не по всем таблицам.
+     */
+    private static function orderRows(string $where = '1 = 1', array $args = [], ?int $only = null): array
     {
         $o = Database::table('orders');
         $c = Database::table('calculations');
         $p = Database::table('payments');
         $cl = Database::table('clients');
         $oc = Database::table('order_costs');
+        $one = $only !== null ? ' AND order_id = ' . (int)$only : '';
         $stmt = Database::pdo()->prepare("SELECT o.*, cl.name AS client_name, cl.phone AS client_phone,
                 COALESCE(i.items_sum, 0) AS items_sum, COALESCE(i.items_cost, 0) AS items_cost, COALESCE(i.items_qty, 0) AS items_qty,
                 COALESCE(pay.paid, 0) AS paid,
@@ -162,12 +178,52 @@ final class CrmController
             LEFT JOIN (SELECT order_id,
                     SUM(CASE WHEN billable = 1 AND pct IS NULL THEN qty * price ELSE 0 END) bill_fix, SUM(CASE WHEN billable = 1 THEN COALESCE(pct, 0) ELSE 0 END) bill_pct,
                     SUM(CASE WHEN billable = 0 AND pct IS NULL THEN qty * price ELSE 0 END) own_fix, SUM(CASE WHEN billable = 0 THEN COALESCE(pct, 0) ELSE 0 END) own_pct
-                FROM $oc GROUP BY order_id) oc ON oc.order_id = o.id
-            LEFT JOIN (SELECT order_id, SUM(total_price) items_sum, SUM(total_cost) items_cost, SUM(quantity) items_qty FROM $c WHERE order_id IS NOT NULL GROUP BY order_id) i ON i.order_id = o.id
-            LEFT JOIN (SELECT order_id, SUM(amount) paid FROM $p GROUP BY order_id) pay ON pay.order_id = o.id
+                FROM $oc WHERE 1 = 1$one GROUP BY order_id) oc ON oc.order_id = o.id
+            LEFT JOIN (SELECT order_id, SUM(total_price) items_sum, SUM(total_cost) items_cost, SUM(quantity) items_qty FROM $c WHERE order_id IS NOT NULL$one GROUP BY order_id) i ON i.order_id = o.id
+            LEFT JOIN (SELECT order_id, SUM(amount) paid FROM $p WHERE 1 = 1$one GROUP BY order_id) pay ON pay.order_id = o.id
             WHERE $where ORDER BY o.created_at DESC, o.id DESC LIMIT 1000");
         $stmt->execute($args);
         return array_map(self::withTotals(...), $stmt->fetchAll());
+    }
+
+    /**
+     * Сумма и долг клиентов по всем их заказам, кроме отказов: client_id → ['total', 'debt'].
+     * Формула — как в withTotals (скидка и процент «в цене клиенту» округляются до копеек по заказу), считает база.
+     */
+    private static function clientSums(array $clientIds): array
+    {
+        $o = Database::table('orders');
+        $c = Database::table('calculations');
+        $p = Database::table('payments');
+        $oc = Database::table('order_costs');
+        $in = implode(',', array_fill(0, count($clientIds), '?'));
+        $stmt = Database::pdo()->prepare("SELECT y.client_id, SUM(y.total) total, SUM(y.total - y.paid) debt FROM (
+                SELECT x.client_id, x.paid, ROUND(x.base + ROUND(x.base * x.bill_pct / 100, 2), 2) total FROM (
+                    SELECT o.client_id, COALESCE(pay.paid, 0) paid, COALESCE(oc.bill_pct, 0) bill_pct,
+                        COALESCE(i.items_sum, 0) - ROUND(COALESCE(i.items_sum, 0) * o.discount_pct / 100, 2) + o.extra_price + COALESCE(oc.bill_fix, 0) base
+                    FROM $o o
+                    LEFT JOIN (SELECT order_id, SUM(CASE WHEN billable = 1 AND pct IS NULL THEN qty * price ELSE 0 END) bill_fix,
+                            SUM(CASE WHEN billable = 1 THEN COALESCE(pct, 0) ELSE 0 END) bill_pct
+                        FROM $oc GROUP BY order_id) oc ON oc.order_id = o.id
+                    LEFT JOIN (SELECT order_id, SUM(total_price) items_sum FROM $c WHERE order_id IS NOT NULL GROUP BY order_id) i ON i.order_id = o.id
+                    LEFT JOIN (SELECT order_id, SUM(amount) paid FROM $p GROUP BY order_id) pay ON pay.order_id = o.id
+                    WHERE o.client_id IN ($in) AND o.status <> 'lost'
+                ) x
+            ) y GROUP BY y.client_id");
+        $stmt->execute($clientIds);
+        $out = [];
+        foreach ($stmt->fetchAll() as $s) $out[(int)$s['client_id']] = ['total' => (float)$s['total'], 'debt' => (float)$s['debt']];
+        return $out;
+    }
+
+    /** Шапка заказа (поля заказа и имя клиента) — проверка доступа и наличия без сборки всего заказа; нет или не свой — 404. */
+    public static function head(int $id): array
+    {
+        [$own, $ownArgs] = self::scope();
+        $s = Database::pdo()->prepare('SELECT o.*, cl.name AS client_name FROM ' . Database::table('orders') . ' o LEFT JOIN ' . Database::table('clients')
+            . ' cl ON cl.id = o.client_id WHERE o.id = ?' . ($own ? " AND $own" : ''));
+        $s->execute([$id, ...$ownArgs]);
+        return $s->fetch() ?: throw new HttpException('Заказ не найден', 404);
     }
 
     /** Значение настройки (кэш на запрос). */
@@ -250,11 +306,17 @@ final class CrmController
     {
         $id = (int)$p['id'];
         [$own, $ownArgs] = self::scope();
-        $rows = self::orderRows('o.id = ?' . ($own ? " AND $own" : ''), [$id, ...$ownArgs]);
+        $rows = self::orderRows('o.id = ?' . ($own ? " AND $own" : ''), [$id, ...$ownArgs], $id);
         $order = $rows[0] ?? throw new HttpException('Заказ не найден', 404);
-        if (!self::$publicView && !$order['frozen_at'] && in_array($order['status'], \App\Orders::FROZEN_FROM, true) && $r->method === 'GET') {
-            \App\Orders::freeze($id, 'заказ уже в работе');
-            $order['frozen_at'] = date('Y-m-d H:i:s');
+        // Под замком не фиксируем: замок фиксирует сам, когда его ставят. Два одновременных открытия — фиксирует одно (freezeOnce).
+        if (!self::$publicView && !$order['frozen_at'] && empty($order['locked_at']) && in_array($order['status'], \App\Orders::FROZEN_FROM, true) && $r->method === 'GET') {
+            try {
+                \App\Orders::freezeOnce($id, 'заказ уже в работе');
+                $order['frozen_at'] = date('Y-m-d H:i:s');
+            } catch (\Throwable $e) {
+                // Позицию не посчитать (например, удалена её система) — заказ всё равно открывается, фиксация — при следующем открытии
+                error_log("Фиксация заказа $id при открытии: " . $e->getMessage());
+            }
         }
         $order['client'] = $order['client_id'] ? self::findClient((int)$order['client_id']) : null;
         $order['items'] = self::items($id);
@@ -267,6 +329,14 @@ final class CrmController
         $order['items'] = array_map(fn($it) => ['snapshot' => $it['snapshot'] ? \App\Auth::hideCost($it['snapshot']) : null] + \App\Auth::hideCost($it), $order['items']);
         $order = \App\Auth::hideCost($order);
         $order['frozen'] = !empty($order['frozen_at']);
+        $order['locked'] = !empty($order['locked_at']);
+        // Задания в цех с этим заказом (старые сначала) — со страницы заказа сразу к заданию; клиенту по ссылке не нужно
+        if (!self::$publicView) {
+            $jq = Database::pdo()->prepare('SELECT j.id, j.number, j.status FROM ' . Database::table('job_orders') . ' jo JOIN '
+                . Database::table('jobs') . ' j ON j.id = jo.job_id WHERE jo.order_id = ? ORDER BY j.id');
+            $jq->execute([$id]);
+            $order['jobs'] = array_map(fn($j) => ['id' => (int)$j['id'], 'number' => $j['number'], 'status' => $j['status']], $jq->fetchAll());
+        }
         return ['data' => $order, 'statuses' => self::STATUSES, 'order_stages' => self::stages(), 'pay_methods' => self::PAY_METHODS,
             'cost_kinds' => ObjectController::KINDS, 'stages' => ObjectController::STAGES, 'tax_default' => (float)(self::setting('tax_pct') ?? 0), 'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1', 'risk_default' => (float)(self::setting('risk_pct') ?? 0)];
     }
@@ -305,14 +375,24 @@ final class CrmController
     public static function updateOrder(Request $r, array $p): array
     {
         $id = (int)$p['id'];
-        $before = self::order($r, $p)['data'];
+        $before = self::head($id); // поля заказа «до» — для журнала изменений; заказ целиком соберётся в ответ
         $in = $r->json();
         // Обновить зафиксированную спецификацию / снять или поставить фиксацию — отдельные действия
         if (!empty($in['refresh_spec'])) {
+            \App\Orders::assertUnlocked($id);
             $res = \App\Orders::refresh($id);
             return self::order($r, $p) + ['refresh' => $res];
         }
         $d = self::cleanOrder($in);
+        // Под замком условия сделки не меняются: статус, даты, заметки, менеджер — можно
+        if (!empty($before['locked_at'])) {
+            $keys = ['discount_pct', 'extra_price', 'extra_note', 'client_id', 'object_address', 'tax_pct'];
+            $cur = Database::pdo()->prepare('SELECT `' . implode('`, `', $keys) . '` FROM ' . Database::table('orders') . ' WHERE id = ?');
+            $cur->execute([$id]);
+            if (\App\Audit::diff($cur->fetch() ?: [], array_intersect_key($d, array_flip($keys)))) {
+                throw new HttpException(\App\Orders::LOCKED_MSG, 423);
+            }
+        }
         // У черновика появился клиент — это уже заявка
         if ($before['status'] === 'draft' && !empty($d['client_id']) && !isset($d['status'])) $d['status'] = 'new';
         if ($d) {
@@ -333,7 +413,8 @@ final class CrmController
     public static function destroyOrder(Request $r, array $p): array
     {
         $id = (int)$p['id'];
-        $gone = self::order($r, $p)['data'];
+        $gone = self::head($id);
+        \App\Orders::assertUnlocked($id);
         \App\Audit::log('orders', $id, 'delete', 'Удалён заказ № ' . $gone['number'] . ($gone['client_name'] ? ' (' . $gone['client_name'] . ')' : ''), null, $id);
         $pdo = Database::pdo();
         $pdo->beginTransaction();
@@ -351,6 +432,66 @@ final class CrmController
         return ['deleted' => $id];
     }
 
+    /** Закрыть заказ замком. → как GET /orders/{id}. */
+    public static function lockOrder(Request $r, array $p): array
+    {
+        self::head((int)$p['id']); // доступ и наличие
+        \App\Orders::lock((int)$p['id']);
+        return self::order($r, $p);
+    }
+
+    /** Снять замок. → как GET /orders/{id}. */
+    public static function unlockOrder(Request $r, array $p): array
+    {
+        self::head((int)$p['id']);
+        \App\Orders::unlock((int)$p['id']);
+        return self::order($r, $p);
+    }
+
+    /**
+     * Копия заказа: шапка и изделия как есть (без пересчёта — цены те же), расходы «в цене клиенту».
+     * Не копируются: оплаты, документы, ход объекта, задания, закупки, ссылка на КП, даты, фиксация, замок.
+     */
+    public static function copyOrder(Request $r, array $p): array
+    {
+        $src = (int)$p['id'];
+        self::head($src); // доступ и наличие
+        $pdo = Database::pdo();
+        $s = $pdo->prepare('SELECT number, client_id, is_object, object_address, discount_pct, extra_price, extra_note, tax_pct, notes FROM ' . Database::table('orders') . ' WHERE id = ?');
+        $s->execute([$src]);
+        $d = $s->fetch() ?: throw new HttpException('Заказ не найден', 404);
+        $srcNumber = $d['number'];
+        $pdo->beginTransaction();
+        try {
+            $d['number'] = self::nextNumber();
+            $d['status'] = $d['client_id'] ? 'new' : 'draft';
+            // Ответственный — кто копирует
+            if (\App\Auth::id()) {
+                $d['manager_id'] = \App\Auth::id();
+                $d['manager'] = mb_substr((string)(\App\Auth::user()['name'] ?? ''), 0, 80) ?: null;
+            }
+            $cols = array_keys($d);
+            $pdo->prepare('INSERT INTO ' . Database::table('orders') . ' (`' . implode('`,`', $cols) . '`) VALUES ('
+                . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
+            $new = (int)$pdo->lastInsertId();
+            $c = Database::table('calculations');
+            $pdo->prepare("INSERT INTO $c (order_id, position, name, client, quantity, construction, snapshot, total_cost, total_price)
+                SELECT ?, position, name, client, quantity, construction, snapshot, total_cost, total_price FROM $c WHERE order_id = ? ORDER BY position, id")
+                ->execute([$new, $src]);
+            $oc = Database::table('order_costs');
+            $pdo->prepare("INSERT INTO $oc (order_id, kind, name, qty, price, pct, billable, note)
+                SELECT ?, kind, name, qty, price, pct, billable, note FROM $oc WHERE order_id = ? AND billable = 1 ORDER BY id")
+                ->execute([$new, $src]);
+            \App\Audit::log('orders', $new, 'create', 'Создан заказ № ' . $d['number'] . ' — копия заказа № ' . $srcNumber, null, $new);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        http_response_code(201);
+        return self::order($r, ['id' => $new]);
+    }
+
     /** Частичное обновление: меняются только переданные поля. */
     private static function cleanOrder(array $in): array
     {
@@ -362,7 +503,7 @@ final class CrmController
         foreach (['measure_date', 'install_date'] as $k) {
             if (!array_key_exists($k, $in)) continue;
             $v = (string)$in[$k];
-            if ($v !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) $errors[$k] = 'Дата в формате ГГГГ-ММ-ДД';
+            if ($v !== '' && !self::isDate($v)) $errors[$k] = 'Неверная дата (ГГГГ-ММ-ДД)';
             $d[$k] = $v === '' ? null : $v;
         }
         if (array_key_exists('manager_id', $in)) {
@@ -394,7 +535,9 @@ final class CrmController
         }
         if (array_key_exists('extra_price', $in)) {
             $v = (float)$in['extra_price'];
-            $v < 0 ? $errors['extra_price'] = 'Не может быть отрицательной' : $d['extra_price'] = round($v, 2);
+            if ($v < 0) $errors['extra_price'] = 'Не может быть отрицательной';
+            elseif (!self::isMoney($v)) $errors['extra_price'] = 'Слишком большая сумма';
+            else $d['extra_price'] = round($v, 2);
         }
         if ($errors) throw new HttpException('Ошибка валидации', 422, $errors);
         return $d;
@@ -414,14 +557,15 @@ final class CrmController
     public static function storePayment(Request $r, array $p): array
     {
         $id = (int)$p['id'];
-        self::order($r, $p);
+        self::head($id); // доступ и наличие
         $in = $r->json();
         $amount = round((float)($in['amount'] ?? 0), 2);
         $date = (string)($in['paid_at'] ?? date('Y-m-d'));
         $method = isset(self::PAY_METHODS[$in['method'] ?? '']) ? $in['method'] : 'cash';
         $errors = [];
         if ($amount == 0.0) $errors['amount'] = 'Укажите сумму (возврат — с минусом)';
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) $errors['paid_at'] = 'Дата в формате ГГГГ-ММ-ДД';
+        elseif (!self::isMoney($amount)) $errors['amount'] = 'Слишком большая сумма';
+        if (!self::isDate($date)) $errors['paid_at'] = 'Неверная дата (ГГГГ-ММ-ДД)';
         if ($errors) throw new HttpException('Ошибка валидации', 422, $errors);
         $note = mb_substr(trim((string)($in['note'] ?? '')), 0, 160) ?: null;
         Database::pdo()->prepare('INSERT INTO ' . Database::table('payments') . ' (order_id, amount, paid_at, method, note) VALUES (?, ?, ?, ?, ?)')
@@ -437,6 +581,7 @@ final class CrmController
         $s = Database::pdo()->prepare('SELECT order_id FROM ' . Database::table('payments') . ' WHERE id = ?');
         $s->execute([(int)$p['id']]);
         $orderId = $s->fetchColumn() ?: throw new HttpException('Оплата не найдена', 404);
+        self::head((int)$orderId); // доступ до удаления: менеджер «только свои» не трогает чужой заказ
         Database::pdo()->prepare('DELETE FROM ' . Database::table('payments') . ' WHERE id = ?')->execute([(int)$p['id']]);
         \App\Audit::log('payments', (int)$p['id'], 'delete', 'Удалена оплата', null, (int)$orderId);
         \App\Orders::onPayment((int)$orderId);
@@ -463,7 +608,7 @@ final class CrmController
     /** Ссылка на КП для клиента: создаёт ключ (один на заказ) и возвращает его; sent — записать «отправлено» в историю. */
     public static function kpShare(Request $r, array $p): array
     {
-        $order = self::order($r, $p)['data'];
+        $order = self::head((int)$p['id']);
         $token = $order['kp_token'] ?? null;
         if (!$token) {
             $token = bin2hex(random_bytes(16));
@@ -471,7 +616,8 @@ final class CrmController
         }
         $in = $r->json();
         if (!empty($in['sent'])) \App\Audit::log('orders', (int)$order['id'], 'send', 'КП отправлено клиенту' . (!empty($in['via']) ? ' (' . $in['via'] . ')' : ''), null, (int)$order['id']);
-        return ['token' => $token, 'label' => 'Коммерческое предложение по заказу № ' . $order['number']] + self::sendInfo($order['client'] ?? null);
+        return ['token' => $token, 'label' => 'Коммерческое предложение по заказу № ' . $order['number']]
+            + self::sendInfo($order['client_id'] ? self::findClient((int)$order['client_id']) : null);
     }
 
     /** Текст сообщения и контакты клиента для отправки. */

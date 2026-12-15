@@ -734,7 +734,7 @@ button.sx-hchip:active { transform: scale(.95); }
 .sx-tablewrap { overflow-x: auto; overscroll-behavior-x: contain; }
 
 /* ---------- Моя работа ---------- */
-/* Один экран: шапка, итоги (карточки постоянного размера), ниже две колонки — работа за месяц и смена с настройками;
+/* Один экран: шапка с итогами (плашки .sx-stat, как на главном), ниже две колонки — работа за месяц и смена с настройками;
    каждая колонка листается сама, страница — нет. В портрете колонки одна над другой */
 .sx-me { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .sx-mehead { flex: none; display: flex; align-items: center; gap: 10px; min-height: 48px; min-width: 0; }
@@ -746,18 +746,11 @@ button.sx-hchip:active { transform: scale(.95); }
 .sx-month { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: 14px; background: var(--sx-surface); border: 1px solid var(--sx-line); box-shadow: var(--sx-sh-1); }
 .sx-month b { min-width: 8.5em; text-align: center; font-weight: 700; }
 .sx-month .sx-iconbtn { width: 40px; height: 40px; border-radius: 11px; }
-.sx-kpis { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; }
-.sx-kpi { position: relative; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: center; min-height: 76px; padding: 8px 14px; border-radius: 18px;
-  background: var(--sx-surface); border: 1px solid var(--sx-line); box-shadow: var(--sx-sh-2); animation: sx-rise .45s var(--sx-out) both; line-height: 1.15; }
-.sx-kpi__ico { grid-row: 1 / 4; width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; background: var(--sx-surface-2); color: var(--sx-ink-2); }
-.sx-kpi__ico .sx-i { width: 22px; height: 22px; }
-.sx-kpi small { color: var(--sx-muted); font-weight: 600; font-size: .78em; }
-.sx-kpi b { font-size: 1.5em; font-variant-numeric: tabular-nums; line-height: 1.15; letter-spacing: -.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sx-kpi span { color: var(--sx-ink-2); font-size: .82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sx-kpi--money { color: #fff; border-color: transparent; background: var(--sx-hero-a); background: linear-gradient(125deg, var(--sx-hero-a), var(--sx-hero-b)); box-shadow: 0 14px 30px -20px rgba(29, 106, 93, .85); }
-.sx-kpi--money small, .sx-kpi--money span { color: rgba(255, 255, 255, .82); }
-.sx-kpi--money .sx-kpi__ico { background: rgba(255, 255, 255, .16); color: #fff; }
-.sx-kpi--skel { display: block; background: var(--sx-surface-2); box-shadow: none; animation: sx-pulse 1.4s ease-in-out infinite; }
+/* Итоги месяца — между именем и месяцем; где рядом не влезают (≤1100px) — своей строкой под шапкой, листаются вбок */
+@media (max-width: 1100px) {
+  .sx-mehead { flex-wrap: wrap; }
+  .sx-mehead__stats { order: 1; flex: 1 1 100%; overflow-x: auto; }
+}
 .sx-me__body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
 .sx-me__col { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 10px; align-content: start; padding: 1px; }
 .sx-me__side { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); align-items: start; }
@@ -952,8 +945,6 @@ button.sx-hchip:active { transform: scale(.95); }
 @media (max-height: 620px) {
   .sx-login__title h1 { font-size: 1.35em; }
   .sx-login__head { min-height: 40px; }
-  .sx-kpi { min-height: 64px; }
-  .sx-kpi b { font-size: 1.3em; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sx *, .sx *::before, .sx *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }

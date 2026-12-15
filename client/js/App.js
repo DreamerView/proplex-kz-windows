@@ -17,8 +17,8 @@ const NAV = [
     ] },
     { label: 'Производство', icon: '⚒', tabs: [
       t('/jobs', 'Задания в цех', (p) => p === '/jobs' || /^\/jobs\/\d/.test(p), ['jobs', 'jobs.view']),
-      t('/cutting', 'Раскрой', (p) => p === '/cutting', ['cutting', 'cutting.view']),
-      t('/cutting/glass', 'Раскрой стекла', (p) => p.startsWith('/cutting/glass'), ['cutting', 'cutting.view']),
+      // Раскрой профиля и стекла по заказам без задания (внутри задания они — его шаги); профиль ↔ стекло — переключателем на странице
+      t('/cutting', 'Раскрой без задания', (p) => p === '/cutting' || p.startsWith('/cutting/'), ['cutting', 'cutting.view']),
       // Дополнительный модуль: вкладка видна, когда он включён (администратору — всегда, чтобы включить)
       { ...t('/jobs/floor', 'Цех на планшетах', (p) => p.startsWith('/jobs/floor'), ['shop', 'hr', 'reports']), when: () => auth.modules.shop || can('system') },
     ] },
@@ -69,15 +69,15 @@ export default {
   name: 'App',
   template: `
     <div class="shell" :class="{ 'shell--bare': bare, 'shell--rail': rail }">
-      <aside v-if="!bare" class="sidebar" :class="{ 'is-open': menuOpen }">
-        <router-link to="/" class="brand" @click="menuOpen = false">
+      <aside v-if="!bare" class="sidebar" :class="{ 'is-open': menuOpen, 'is-peek': rail && peek }" @pointerenter="sideEnter" @pointerleave="sideLeave">
+        <router-link to="/" class="brand" @click="navClick">
           <span class="brand__mark">P</span>
           <span><b>Proplex</b> Windows<small>калькулятор окон</small></span>
         </router-link>
         <nav v-for="g in nav" :key="g.group" class="side-nav">
           <div class="side-nav__title">{{ g.group }}</div>
           <router-link v-for="i in g.items" :key="i.label" :to="i.to" class="side-nav__link"
-                       :class="{ 'is-active': i.active }" :title="rail ? i.label : null" @click="menuOpen = false">
+                       :class="{ 'is-active': i.active }" :title="rail ? i.label : null" @click="navClick">
             <span class="side-nav__icon">{{ i.icon }}</span><span class="side-nav__txt">{{ i.label }}</span>
           </router-link>
         </nav>
@@ -130,13 +130,13 @@ export default {
       </div>
     </div>
   `,
-  data: () => ({ auth, menuOpen: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth, theme: readTheme(), THEMES }),
+  data: () => ({ auth, menuOpen: false, peek: false, calm: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth, theme: readTheme(), THEMES }),
   mounted() {
     applyTheme(this.theme);
     this.onResize = () => { this.vw = window.innerWidth; };
     window.addEventListener('resize', this.onResize);
   },
-  unmounted() { window.removeEventListener('resize', this.onResize); },
+  unmounted() { window.removeEventListener('resize', this.onResize); clearTimeout(this.peekT); },
   computed: {
     /** Меню иконками: выбрано вручную или само на экранах 901–1439 px (ноутбук, планшет). */
     rail() {
@@ -188,6 +188,26 @@ export default {
     toggleRail() {
       this.railPref = this.rail ? 'full' : 'rail';
       try { localStorage.setItem('ui.rail', this.railPref); } catch (e) { /* без памяти браузера — до перезагрузки */ }
+      // Свернули — меню сразу узкое, хотя мышь ещё над ним; раскроется при следующем наведении
+      this.peek = false;
+      this.calm = this.rail;
+      clearTimeout(this.peekT);
+    },
+    /** Узкое меню раскрывается при наведении мыши — с задержкой (мышь просто прошла мимо — не раскрывается); на касание — нет. */
+    sideEnter(e) {
+      if (!this.rail || this.calm || e.pointerType !== 'mouse') return;
+      clearTimeout(this.peekT);
+      this.peekT = setTimeout(() => { this.peek = true; }, 220);
+    },
+    sideLeave() {
+      clearTimeout(this.peekT);
+      this.peek = false;
+      this.calm = false;
+    },
+    /** Выбрали раздел: меню на телефоне закрывается, раскрытое наведением узкое — сворачивается. */
+    navClick() {
+      this.menuOpen = false;
+      if (this.rail && this.peek) { this.peek = false; this.calm = true; clearTimeout(this.peekT); }
     },
     async logout() {
       await api.logout().catch(() => {});

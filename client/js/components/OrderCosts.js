@@ -28,22 +28,23 @@ export default {
         </details>
       </div>
       <fieldset v-if="order.costs.length" class="ov-costlist" :disabled="readonly">
-        <div v-for="c in order.costs" :key="c.id" class="ov-cost" :class="{ 'is-own': !+c.billable }">
-          <input class="ov-in ov-cost__name" :value="c.name" :title="c.name" @change="save(c, { name: $event.target.value })">
-          <input class="ov-in ov-cost__note" :value="c.note" placeholder="примечание" @change="save(c, { note: $event.target.value })">
+        <div v-for="c in order.costs" :key="c.id" class="ov-cost" :class="{ 'is-own': !+c.billable }" :title="off(c) ? LOCK_TIP : null">
+          <input class="ov-in ov-cost__name" :value="c.name" :title="c.name" :disabled="off(c)" @change="save(c, { name: $event.target.value })">
+          <input class="ov-in ov-cost__note" :value="c.note" placeholder="примечание" :disabled="off(c)" @change="save(c, { note: $event.target.value })">
           <span v-if="c.pct !== null" class="ov-cost__calc">
-            <input class="ov-in ov-in--num" type="number" step="0.1" min="0" :value="+c.pct" title="Процент от суммы заказа" @change="save(c, { pct: $event.target.value })"><span>% от заказа</span>
-            <button type="button" class="ov-link" title="Считать суммой" @click="save(c, { pct: null, qty: 1, price: c.sum })">₸</button>
+            <input class="ov-in ov-in--num" type="number" step="0.1" min="0" :value="+c.pct" title="Процент от суммы заказа" :disabled="off(c)" @change="save(c, { pct: $event.target.value })"><span>% от заказа</span>
+            <button type="button" class="ov-link" title="Считать суммой" :disabled="off(c)" @click="save(c, { pct: null, qty: 1, price: c.sum })">₸</button>
           </span>
           <span v-else class="ov-cost__calc">
-            <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="+c.qty" title="Количество" @change="save(c, { qty: $event.target.value })"><span>×</span>
-            <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="+c.price" title="Цена" @change="save(c, { price: $event.target.value })">
-            <button type="button" class="ov-link" title="Считать процентом от суммы заказа" @click="save(c, { pct: riskPct })">%</button>
+            <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="+c.qty" title="Количество" :disabled="off(c)" @change="save(c, { qty: $event.target.value })"><span>×</span>
+            <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="+c.price" title="Цена" :disabled="off(c)" @change="save(c, { price: $event.target.value })">
+            <button type="button" class="ov-link" title="Считать процентом от суммы заказа" :disabled="off(c)" @click="save(c, { pct: riskPct })">%</button>
           </span>
           <b class="ov-num">{{ money(c.sum) }}</b>
-          <button type="button" class="ov-who" :class="+c.billable ? 'is-bill' : 'is-own'" @click="save(c, { billable: !+c.billable })"
-                  :title="+c.billable ? 'Добавлено к сумме заказа для клиента. Нажмите — сделать нашим расходом' : 'Наш расход: уменьшает прибыль. Нажмите — добавить в цену клиенту'">{{ +c.billable ? 'в цене' : 'наш' }}</button>
-          <button v-if="!readonly" type="button" class="ov-ib ov-ib--xs ov-ib--danger ov-cost__x" title="Удалить" @click="remove(c)"><ico n="x"/></button>
+          <!-- под замком «в цене» ↔ «наш» не переключается: меняется сумма заказа -->
+          <button type="button" class="ov-who" :class="+c.billable ? 'is-bill' : 'is-own'" :disabled="locked" @click="save(c, { billable: !+c.billable })"
+                  :title="locked ? LOCK_TIP : +c.billable ? 'Добавлено к сумме заказа для клиента. Нажмите — сделать нашим расходом' : 'Наш расход: уменьшает прибыль. Нажмите — добавить в цену клиенту'">{{ +c.billable ? 'в цене' : 'наш' }}</button>
+          <button v-if="!readonly && !off(c)" type="button" class="ov-ib ov-ib--xs ov-ib--danger ov-cost__x" title="Удалить" @click="remove(c)"><ico n="x"/></button>
         </div>
       </fieldset>
       <p v-if="st.err" class="alert alert--error">{{ st.err }}</p>
@@ -53,21 +54,26 @@ export default {
     const st = reactive({ err: '' });
     const run = async (fn) => {
       st.err = '';
-      try { emit('update', await fn()); } catch (e) { st.err = e.errors ? Object.values(e.errors).join('; ') : e.message; }
+      // errors часто пустой объект — тогда текст ошибки (например, отказ из-за замка заказа)
+      try { emit('update', await fn()); } catch (e) { st.err = e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message; }
     };
     const add = (kind) => run(() => api.addCost(props.order.id, {
       kind, qty: 1, price: 0, ...(kind === 'risk' ? { pct: props.riskPct || 3 } : {}), cost_date: new Date().toISOString().slice(0, 10),
     }));
     const save = (c, data) => run(() => api.updateCost(c.id, data));
     const remove = (c) => confirm(`Удалить «${c.name}»?`) && run(() => api.deleteCost(c.id));
-    /** Меню видов: сначала те, что обычно в цене клиенту, потом наши расходы (эмодзи с сервера не показываем). */
+    // Заказ под замком: расходы «в цене клиенту» (входят в сумму заказа) не меняются; наши — можно
+    const LOCK_TIP = 'Заказ закрыт замком — расходы в цене клиенту не меняются';
+    const locked = computed(() => !!props.order?.locked_at);
+    const off = (c) => locked.value && !!+c.billable;
+    /** Меню видов: сначала те, что обычно в цене клиенту, потом наши расходы (эмодзи с сервера не показываем). Под замком — только наши. */
     const groups = computed(() => {
       const keys = Object.keys(props.kinds || {});
       return [
-        { t: 'Обычно в цене клиенту', keys: keys.filter((k) => props.kinds[k][2]) },
+        { t: 'Обычно в цене клиенту', keys: locked.value ? [] : keys.filter((k) => props.kinds[k][2]) },
         { t: 'Наши расходы', keys: keys.filter((k) => !props.kinds[k][2]) },
       ].filter((g) => g.keys.length);
     });
-    return { st, add, save, remove, money, groups, closeDd };
+    return { st, add, save, remove, money, groups, closeDd, LOCK_TIP, locked, off };
   },
 };

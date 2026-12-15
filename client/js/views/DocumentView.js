@@ -1,5 +1,5 @@
-import { ref, computed, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
+import { ref, computed, onMounted, nextTick } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, date, num } from '../format.js';
 import { amountInWords } from '../words.js';
@@ -137,6 +137,7 @@ export default {
   `,
   setup() {
     const route = useRoute();
+    const router = useRouter();
     const doc = ref(null), error = ref('');
     const p = computed(() => doc.value?.payload || {});
     const c = computed(() => p.value.company || {});
@@ -153,6 +154,12 @@ export default {
       try {
         doc.value = (route.params.token ? await api.publicDoc(route.params.token) : await api.document(route.params.id)).data;
         document.title = `${TITLES[doc.value.type] || 'Документ'} № ${doc.value.number}`;
+        // «Счёт на оплату» из меню списка (?print=1) — диалог печати, когда документ нарисован; в адресе метку убираем
+        if (route.query.print) {
+          await nextTick();
+          // заголовок вкладки (имя PDF) — после смены адреса вернуть свой
+          setTimeout(() => { window.print(); const t = document.title; router.replace({ query: {} }).then(() => { document.title = t; }, () => {}); }, 300);
+        }
       } catch (e) { error.value = e.message; }
     });
     return { TITLES, qtySum, workName, doc, error, p, c, cl, o, lineSum, contractHtml, money, date, num, amountInWords, vatPhrase, print: () => window.print() };

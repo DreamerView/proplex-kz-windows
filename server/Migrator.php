@@ -14,19 +14,35 @@ namespace App;
 final class Migrator
 {
     private const LOCK = 'pw_migrate';
+    /** Метка «база обновлена до файла …» (имя последнего файла + какая база): обычный запрос сверяет её с папкой без запросов к базе */
+    private const DONE = '/storage/.migrated';
+    /** Метку всё же сверять с базой раз в DONE_TTL секунд — базу могли загрузить в обход программы (phpMyAdmin) */
+    private const DONE_TTL = 600;
+    /** Метка неудачного обновления (файл, время, ошибка): обычные запросы не повторяют его FAIL_PAUSE секунд */
+    private const FAILED = '/storage/.migrate_failed';
+    private const FAIL_PAUSE = 900;
+    /** Копию перед обновлением не делать заново, если такая же есть за последние сутки (повтор после ошибки) */
+    private const BACKUP_REUSE = 86400;
     private static bool $journalOk = false;
 
     /** Забыть проверку журнала (после загрузки базы из файла журнал другой). */
     public static function reset(): void
     {
         self::$journalOk = false;
+        @unlink(BASE_PATH . self::DONE);
     }
 
-    /** Применить ожидающие обновления (если есть). → ['applied' => [...], 'backup' => ?string]. */
-    public static function ensure(): array
+    /**
+     * Применить ожидающие обновления (если есть). → ['applied' => [...], 'backup' => ?string].
+     * $auto — вызов из обычного запроса: по метке .migrated без запросов к базе; после неудачи — пауза FAIL_PAUSE
+     * (сайт работает, обновление повторит кнопка «Обновить базу» или запрос через 15 минут). Без $auto — всегда проверить и применить.
+     */
+    public static function ensure(bool $auto = false): array
     {
+        $none = ['applied' => [], 'backup' => null];
+        if ($auto && (self::isDone() || self::failedRecently())) return $none;
         $pending = self::pending();
-        if (!$pending) return ['applied' => [], 'backup' => null];
+        if (!$pending) { self::markDone(); return $none; }
         $pdo = Database::pdo();
         // Одновременно обновляет только один запрос; остальные ждут его (до 60 с)
         if ((int)$pdo->query("SELECT GET_LOCK('" . self::LOCK . "', 60)")->fetchColumn() !== 1) {
@@ -34,22 +50,85 @@ final class Migrator
         }
         try {
             $pending = self::pending(); // пока ждали, мог обновить другой запрос
-            if (!$pending) return ['applied' => [], 'backup' => null];
-            $fresh = !self::tableExists('settings');
-            $backup = $fresh ? null : Backup::create('before_' . preg_replace('/\.sql$/', '', $pending[0]));
-            $applied = [];
-            if ($fresh) {
-                foreach (['schema.sql', 'seed.sql'] as $base) self::run(BASE_PATH . '/database/' . $base, $base);
+            if (!$pending) { self::markDone(); return $none; }
+            @unlink(BASE_PATH . self::DONE);
+            $file = $pending[0];
+            try {
+                $fresh = !self::tableExists('settings');
+                // Одна копия на обновление: при повторе после ошибки на этом же файле — та, что сделана перед первой попыткой.
+                // Без метки неудачи — всегда новая (та же метка у другой базы или после загрузки копии — не та база)
+                $label = 'before_' . preg_replace('/\.sql$/', '', $pending[0]);
+                $reuse = (self::failed()['file'] ?? '') === $pending[0] ? Backup::recent($label, self::BACKUP_REUSE) : null;
+                $backup = $fresh ? null : ($reuse ?? Backup::create($label));
+                $applied = [];
+                if ($fresh) {
+                    foreach (['schema.sql', 'seed.sql'] as $file) self::run(BASE_PATH . '/database/' . $file, $file);
+                }
+                foreach ($pending as $file) {
+                    self::run(BASE_PATH . '/database/migrations/' . $file, $file);
+                    $pdo->prepare('INSERT INTO ' . Database::table('schema_migrations') . ' (name, applied_at) VALUES (?, NOW())')->execute([$file]);
+                    $applied[] = $file;
+                }
+            } catch (\Throwable $e) {
+                error_log('Migrator: ' . $file . ': ' . $e->getMessage());
+                @file_put_contents(BASE_PATH . self::FAILED, json_encode(['file' => $file, 'time' => date('Y-m-d H:i:s'), 'error' => $e->getMessage(),
+                    'sig' => self::filesSig($file)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX);
+                throw $e;
             }
-            foreach ($pending as $file) {
-                self::run(BASE_PATH . '/database/migrations/' . $file, $file);
-                $pdo->prepare('INSERT INTO ' . Database::table('schema_migrations') . ' (name, applied_at) VALUES (?, NOW())')->execute([$file]);
-                $applied[] = $file;
-            }
+            self::markDone();
             return ['applied' => $applied, 'backup' => $backup];
         } finally {
             $pdo->query("SELECT RELEASE_LOCK('" . self::LOCK . "')");
         }
+    }
+
+    /** Последняя неудача обновления (для страницы «Система») или null. */
+    public static function failed(): ?array
+    {
+        $raw = @file_get_contents(BASE_PATH . self::FAILED);
+        $f = $raw === false ? null : json_decode($raw, true);
+        return is_array($f) ? $f : null;
+    }
+
+    /** Недавняя неудача с теми же файлами: исправленный или новый файл обновления (пришёл с GitHub) пробуется сразу. */
+    private static function failedRecently(): bool
+    {
+        if ((int)@filemtime(BASE_PATH . self::FAILED) <= time() - self::FAIL_PAUSE) return false;
+        $f = self::failed();
+        return $f === null || ($f['sig'] ?? '') === self::filesSig((string)($f['file'] ?? ''));
+    }
+
+    /** Отпечаток папки обновлений: имена файлов и содержимое файла, на котором была ошибка. */
+    private static function filesSig(string $file): string
+    {
+        $file = basename($file);
+        $path = BASE_PATH . '/database/migrations/' . $file;
+        if (!is_file($path)) $path = BASE_PATH . '/database/' . $file;
+        return md5(implode('|', self::files()) . '|' . (is_file($path) ? md5_file($path) : ''));
+    }
+
+    /**
+     * Текст метки: последний файл обновлений, отпечаток всего списка файлов и база (другая база в .env или чужая копия метки — не совпадёт).
+     * Отпечаток списка — файл с меньшим номером, пришедший позже (064 после 065), тоже сбрасывает метку.
+     */
+    private static function doneText(): string
+    {
+        $files = self::files();
+        $db = implode('|', array_map(fn($k) => (string)Env::get($k, ''), ['DB_HOST', 'DB_PORT', 'DB_DATABASE', 'DB_PREFIX']));
+        return (end($files) ?: '') . "\n" . md5(implode('|', $files)) . "\n" . md5($db) . "\n";
+    }
+
+    private static function isDone(): bool
+    {
+        $f = BASE_PATH . self::DONE;
+        if ((int)@filemtime($f) <= time() - self::DONE_TTL) return false;
+        return @file_get_contents($f) === self::doneText();
+    }
+
+    private static function markDone(): void
+    {
+        @unlink(BASE_PATH . self::FAILED);
+        @file_put_contents(BASE_PATH . self::DONE, self::doneText(), LOCK_EX);
     }
 
     /** Файлы обновлений, которых нет в журнале (журнал создаётся и заполняется для существующей базы при первом вызове). */
@@ -65,7 +144,7 @@ final class Migrator
     {
         $pending = self::pending();
         $rows = Database::pdo()->query('SELECT name, applied_at FROM ' . Database::table('schema_migrations') . ' ORDER BY name')->fetchAll();
-        return ['files' => count(self::files()), 'applied' => $rows, 'pending' => $pending];
+        return ['files' => count(self::files()), 'applied' => $rows, 'pending' => $pending, 'failed' => $pending ? self::failed() : null];
     }
 
     private static function files(): array

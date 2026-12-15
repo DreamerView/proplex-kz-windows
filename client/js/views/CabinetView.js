@@ -69,11 +69,9 @@ export default {
           <section v-if="shop" class="card cab-card cab-floor" :class="shop.now ? 'is-' + shop.now.state : ''">
             <div class="cab-card__head"><b>Цех</b><span v-if="shop.now" class="cab-floor__st" :class="'is-' + shop.now.state">{{ shopState(shop.now.state) }}</span></div>
             <p v-if="shop.now" class="cab-floor__now">Сейчас: {{ shopNowLine }}</p>
-            <div class="cab-floor__nums">
-              <div><small>Сегодня</small><span><b>{{ shop.today.count }}</b> изд. · {{ dur(shop.today.hours) }}</span>
-                <b v-if="shop.today.amount != null" class="cab-floor__sum">{{ money(shop.today.amount) }}</b></div>
-              <div><small>{{ shopMonth }}</small><span><b>{{ shop.month.count }}</b> изд. · {{ dur(shop.month.hours) }}</span>
-                <b v-if="shop.month.amount != null" class="cab-floor__sum">{{ money(shop.month.amount) }}</b></div>
+            <div class="cab-floor__lines">
+              <p><span>Сегодня:</span> <b>{{ shop.today.count }}</b> изд. · {{ dur(shop.today.hours) }}<template v-if="shop.today.amount != null"> · <b>{{ money(shop.today.amount) }}</b></template></p>
+              <p><span>{{ shopMonth }}:</span> <b>{{ shop.month.count }}</b> изд. · {{ dur(shop.month.hours) }}<template v-if="shop.month.amount != null"> · <b>{{ money(shop.month.amount) }}</b></template></p>
             </div>
             <a href="/shop" class="cab-next">
               <span class="cab-num">⚒</span><span><b>Открыть планшет</b><small>задания участка, карты раскроя, отметки сделанного</small></span><span class="cab-next__go">›</span>
@@ -111,10 +109,10 @@ export default {
         <!-- ===== Учёба ===== -->
         <template v-if="ready && tab === 'learn'">
           <section class="card cab-card cab-prog">
-            <div class="cab-prog__nums">
-              <div><b>{{ d.learn.progress.lessons_done }}/{{ d.learn.progress.lessons_total }}</b><small>уроков</small></div>
-              <div><b>{{ d.learn.progress.tests_passed }}/{{ d.learn.progress.tests_total }}</b><small>тестов сдано</small></div>
-              <div><b>{{ d.learn.progress.tests_avg != null ? d.learn.progress.tests_avg + '%' : '—' }}</b><small>средний балл</small></div>
+            <div class="statline">
+              <span title="Изучено уроков из всех">Уроков <b>{{ d.learn.progress.lessons_done }}/{{ d.learn.progress.lessons_total }}</b></span>
+              <span title="Тестов сдано из всех">тестов <b>{{ d.learn.progress.tests_passed }}/{{ d.learn.progress.tests_total }}</b></span>
+              <span v-if="d.learn.progress.tests_avg != null" title="Средний балл по сданным тестам">средний балл <b>{{ d.learn.progress.tests_avg }}%</b></span>
             </div>
             <div class="cab-bar"><i :style="{ width: lessonPct + '%' }"></i></div>
             <small class="muted">Порядок: изучите урок и видео, отметьте урок изученным и сдайте тест по нему. После всех уроков — итоговый тест; его результат учитывается руководителем.</small>

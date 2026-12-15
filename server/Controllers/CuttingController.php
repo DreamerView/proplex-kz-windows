@@ -6,6 +6,7 @@ namespace App\Controllers;
 use App\Calc\Catalog;
 use App\Calc\CutOptimizer;
 use App\Calc\Engine;
+use App\Calc\MeshCloth;
 use App\Database;
 use App\HttpException;
 use App\Request;
@@ -14,11 +15,11 @@ use App\Request;
  * Раскрой и оптимизация по заказам: все отрезки профиля, армирования, штапика, порога и доборов
  * из выбранных заказов собираются по артикулам и раскладываются по хлыстам (групповой раскрой).
  * Каждый отрезок помечен: заказ/позиция[#экземпляр], элемент изделия, угол реза.
+ * Москитный профиль — по артикулу и цвету; полотно сеток — раскрой рулона по видам полотна (mesh_cloth).
+ * Порядок артикулов — CutOptimizer::ROLE_ORDER (рама → створка → импост → …).
  */
 final class CuttingController
 {
-    private const ROLE_ORDER = ['frame' => 1, 'sash' => 2, 'mullion' => 3, 'threshold' => 4, 'threshold_pvc' => 4, 'bead' => 5, 'addon' => 6,
-        'reinf_frame' => 7, 'reinf_sash' => 8, 'reinf_mullion' => 9, 'mosq_profile' => 20];
     private const ROLE_GROUP = ['frame' => 'Профиль', 'sash' => 'Профиль', 'mullion' => 'Профиль', 'threshold' => 'Профиль', 'threshold_pvc' => 'Профиль',
         'bead' => 'Штапик', 'addon' => 'Доборы', 'reinf_frame' => 'Армирование', 'reinf_sash' => 'Армирование', 'reinf_mullion' => 'Армирование',
         'mosq_profile' => 'Москитная система'];
@@ -63,7 +64,8 @@ final class CuttingController
             . " WHERE order_id IN ($in) ORDER BY order_id, position, id")->fetchAll();
         $articles = array_column($pdo->query('SELECT id, sku, name, role, whip_len FROM ' . Database::table('articles'))->fetchAll(), null, 'id');
 
-        $groups = [];   // sku → артикул + отрезки
+        $groups = [];   // sku (москитный профиль — sku|цвет) → артикул + отрезки
+        $cloth = [];    // полотно сеток: вид полотна → куски
         $errors = [];
         $legend = [];   // маркировка → описание позиции
         foreach ($items as $it) {
@@ -77,21 +79,34 @@ final class CuttingController
             }
             $legend[$mark] = $it['name'] . ' — ' . ($res['description']['size'] ?? '') . ($qty > 1 ? ", $qty шт" : '');
             foreach ($res['cuts'] as $cut) {
-                $a = $articles[$cut['article_id']] ?? ['sku' => $cut['sku'], 'name' => $cut['name'], 'role' => '', 'whip_len' => null];
-                $key = $a['sku'];
-                $groups[$key] ??= [
-                    'sku' => $a['sku'], 'name' => $a['name'], 'role' => $a['role'],
-                    'group' => self::ROLE_GROUP[$a['role']] ?? 'Профиль',
-                    'whip' => $opt['whip'] > 0 ? $opt['whip'] : (float)($a['whip_len'] ?: (str_starts_with((string)$a['role'], 'reinf_') ? ($set['whip_len_reinf'] ?? 6000) : $set['whip_len'])),
-                    'pieces' => [],
-                ];
+                $a = $articles[$cut['article_id'] ?? 0] ?? ['sku' => $cut['sku'], 'name' => $cut['name'], 'role' => $cut['role'] ?? '', 'whip_len' => null];
+                $role = (string)$a['role'];
                 for ($k = 1; $k <= $qty; $k++) {
                     foreach (CutOptimizer::pieces($cut) as $p) {
+                        // Москитный профиль — по цвету: белые и коричневые рамки не режутся из одного хлыста
+                        $color = $role === 'mosq_profile' ? self::pieceColor($p) : '';
+                        $key = $a['sku'] . ($color !== '' ? '|' . $color : '');
+                        $groups[$key] ??= [
+                            'sku' => $a['sku'], 'name' => $a['name'], 'role' => $role, 'color' => $color,
+                            'group' => self::ROLE_GROUP[$role] ?? 'Профиль',
+                            'whip' => $opt['whip'] > 0 ? $opt['whip'] : CutOptimizer::whipFor($a, $set),
+                            'pieces' => [],
+                        ];
                         $groups[$key]['pieces'][] = [
                             'len' => (float)$p['len'], 'angle' => $p['angle'] ?? 45, 'label' => $p['label'] ?? '',
                             'mark' => $mark . ($qty > 1 ? "#$k" : ''),
                         ];
                     }
+                }
+            }
+            // Полотно сеток: кусок на каждую сетку каждого экземпляра изделия, по видам полотна
+            foreach (self::meshList($res, $catalog, $set) as $m) {
+                if (empty($m['mesh_id']) && (string)($m['mesh'] ?? '') === '') continue; // сетка без полотна
+                $ck = $m['mesh_id'] ? 'id' . $m['mesh_id'] : 'name:' . $m['mesh'];
+                $cloth[$ck] ??= ['mesh_id' => $m['mesh_id'] ? (int)$m['mesh_id'] : null, 'name' => (string)$m['mesh'], 'adds' => [], 'pieces' => []];
+                $cloth[$ck]['adds'][(string)(0 + $m['cloth_add'])] = true;
+                for ($k = 1; $k <= $qty; $k++) {
+                    $cloth[$ck]['pieces'][] = ['w' => (float)$m['cloth_w'], 'h' => (float)$m['cloth_h'], 'mark' => $mark . ($qty > 1 ? "#$k" : ''), 'label' => 'С' . ($m['n'] ?? '')];
                 }
             }
         }
@@ -123,8 +138,11 @@ final class CuttingController
                         'used' => round(array_sum(array_column($x['cuts'], 'len')), 1)];
                 }
                 $g['pieces'] = $left;
+                // Взятый остаток — не предлагать другой группе того же артикула (москитный профиль другого цвета)
+                $taken = array_column($remUsed, 'id');
+                $stockRem[$g['sku']] = array_values(array_filter($stockRem[$g['sku']], fn($x) => !in_array($x['id'], $taken, true)));
             }
-            if ($remUsed) $fromRem[] = ['sku' => $g['sku'], 'name' => $g['name'], 'bars' => $remUsed];
+            if ($remUsed) $fromRem[] = ['sku' => $g['sku'], 'name' => $g['name'], 'role' => $g['role'], 'color' => $g['color'], 'bars' => $remUsed];
             // Что осталось от остатка — снова деловой остаток (если не короче минимума)
             foreach ($remUsed as $x) {
                 if ($opt['remnant_min'] <= 0 || $x['free'] < $opt['remnant_min']) continue;
@@ -157,7 +175,8 @@ final class CuttingController
                 $bars[] = $b + ['n' => $label, 'pct' => round($b['used'] / $g['whip'] * 100, 1)];
             }
             $out[] = [
-                'sku' => $g['sku'], 'name' => $g['name'], 'group' => $g['group'], 'role' => $g['role'], 'whip' => $g['whip'],
+                // gkey — ключ группы для отметок «нарезано»: артикул, у москитного профиля — артикул|цвет
+                'sku' => $g['sku'], 'gkey' => $g['sku'] . ($g['color'] !== '' ? '|' . $g['color'] : ''), 'name' => $g['name'], 'group' => $g['group'], 'role' => $g['role'], 'color' => $g['color'], 'whip' => $g['whip'],
                 'algo' => $r['algo'], 'pieces' => count($g['pieces']), 'bars' => $bars, 'kerf' => $kerf, 'whips' => $r['whips'], 'paired' => $r['paired'],
                 'oversize' => array_map(fn($p) => "{$p['mark']} {$p['label']}: {$p['len']} мм", $r['oversize']),
                 'whip_m' => round($whipM, 3), 'used_m' => round($usedM, 3), 'remnant_m' => round($remnM, 3), 'waste_m' => round($wasteM, 3),
@@ -171,11 +190,25 @@ final class CuttingController
             $sum['waste_m'] += $wasteM;
             $sum['pieces'] += count($g['pieces']);
         }
-        usort($out, fn($a, $b) => [self::ROLE_ORDER[$a['role']] ?? 99, $a['sku']] <=> [self::ROLE_ORDER[$b['role']] ?? 99, $b['sku']]);
+        // Рама → створка → импост → … (внутри роли — по артикулу; цвета москитного профиля — в порядке появления)
+        usort($out, [CutOptimizer::class, 'byRole']);
+        usort($fromRem, [CutOptimizer::class, 'byRole']);
         $sum = array_map(fn($v) => is_float($v) ? round($v, 3) : $v, $sum);
         $sum['waste_pct'] = $sum['whip_m'] > 0 ? round($sum['waste_m'] / $sum['whip_m'] * 100, 1) : 0;
         $sum['use_pct'] = $sum['whip_m'] > 0 ? round($sum['used_m'] / $sum['whip_m'] * 100, 1) : 0;
         ksort($legend, SORT_NATURAL);
+
+        // Полотно сеток: рулон — у полотна (roll_w, roll_len) → настройки mosq_roll_w / mosq_roll_len → 1400 × 30000 мм
+        $meshCloth = [];
+        foreach ($cloth as $c) {
+            $row = $catalog->mosqMeshFind($c['mesh_id'], $c['name']);
+            $rollW = (float)($row['roll_w'] ?? 0) ?: (float)($set['mosq_roll_w'] ?? 0) ?: 1400.0;
+            $rollLen = (float)($row['roll_len'] ?? 0) ?: (float)($set['mosq_roll_len'] ?? 0) ?: 30000.0;
+            $adds = array_keys($c['adds']);
+            $meshCloth[] = ['mesh_id' => $row ? (int)$row['id'] : $c['mesh_id'], 'name' => $c['name'],
+                'add' => count($adds) === 1 ? (float)$adds[0] : null] + MeshCloth::plan($c['pieces'], $rollW, $rollLen);
+        }
+        $sum['cloth_m'] = round(array_sum(array_column($meshCloth, 'len_m')), 3);
 
         return [
             'orders' => array_values($orders), 'order_ids' => array_keys($orders), 'items' => count($items),
@@ -184,7 +217,58 @@ final class CuttingController
             // Что режется из деловых остатков склада (id остатков — списать при сохранении раскроя)
             'from_remnants' => $fromRem,
             'remnants_used' => array_merge(...array_map(fn($g) => array_column($g['bars'], 'id'), $fromRem ?: [['bars' => []]])),
+            'mesh_cloth' => $meshCloth,
         ];
+    }
+
+    /** Цвет отрезка москитного профиля: поле color, у старых расчётов — хвост подписи «Москитная рамка С1 гор. · Коричневая». */
+    private static function pieceColor(array $p): string
+    {
+        $c = trim((string)($p['color'] ?? ''));
+        if ($c === '' && preg_match('/^Москитная рамка .* · (.+)$/u', (string)($p['label'] ?? ''), $m)) $c = trim($m[1]);
+        return $c;
+    }
+
+    /**
+     * Сетки изделия для цеха: нарезка рамки (cut_w, cut_h, angle, deduct, sku) и кусок полотна (cloth_w, cloth_h, cloth_add).
+     * У расчётов, зафиксированных до этих полей, длины и угол — из отрезков «Москитная рамка С{n} гор.|верт.» карты раскроя,
+     * система и полотно — по названию в справочнике (и отключённые), припуск — системы → настройки mosq_cloth_add → 30 мм.
+     */
+    public static function meshList(array $res, Catalog $catalog, array $set): array
+    {
+        $list = $res['meshes'] ?? [];
+        if (!array_filter($list, fn($m) => !isset($m['cut_w'], $m['cloth_w']))) return $list;
+        $cuts = [];
+        foreach ($res['cuts'] ?? [] as $cut) {
+            foreach (CutOptimizer::pieces($cut) as $p) {
+                if (!preg_match('/^Москитная рамка С(\d+) (гор|верт)\./u', (string)($p['label'] ?? ''), $mm)) continue;
+                $cuts[(int)$mm[1]][$mm[2]] ??= ['len' => (float)$p['len'], 'angle' => (int)($p['angle'] ?? 45), 'sku' => (string)($cut['sku'] ?? '')];
+            }
+        }
+        $addSet = is_numeric($set['mosq_cloth_add'] ?? null) ? (float)$set['mosq_cloth_add'] : 30.0;
+        foreach ($list as &$m) {
+            if (isset($m['cut_w'], $m['cloth_w'])) continue;
+            $sys = $catalog->mosqSystemFind(isset($m['sys_id']) ? (int)$m['sys_id'] : null, (string)($m['system'] ?? ''));
+            $c = $cuts[(int)($m['n'] ?? 0)] ?? [];
+            $w = (float)($m['w'] ?? 0);
+            $h = (float)($m['h'] ?? 0);
+            $ded = max(0, (float)($sys['corner_deduct'] ?? 0));
+            $m['sys_id'] ??= $sys ? (int)$sys['id'] : null;
+            if (!array_key_exists('mesh_id', $m)) {
+                $mesh = $catalog->mosqMeshFind(null, (string)($m['mesh'] ?? ''));
+                $m['mesh_id'] = $mesh ? (int)$mesh['id'] : null;
+            }
+            $m['sku'] ??= $c['гор']['sku'] ?? $c['верт']['sku'] ?? '';
+            $m['angle'] ??= $c['гор']['angle'] ?? $c['верт']['angle'] ?? ((int)($sys['cut_angle'] ?? 45) === 90 ? 90 : 45);
+            $m['cut_w'] ??= $c['гор']['len'] ?? round(max(50, $w - 2 * $ded), 1);
+            $m['cut_h'] ??= $c['верт']['len'] ?? round(max(50, $h - 2 * $ded), 1);
+            $m['deduct'] ??= max(0.0, round(($w - $m['cut_w']) / 2, 1));
+            $m['cloth_add'] ??= max(0.0, is_numeric($sys['cloth_add'] ?? null) ? (float)$sys['cloth_add'] : $addSet);
+            $m['cloth_w'] ??= round($w + 2 * $m['cloth_add']);
+            $m['cloth_h'] ??= round($h + 2 * $m['cloth_add']);
+        }
+        unset($m);
+        return $list;
     }
 
     /** CSV карты раскроя: строка на отрезок. */
@@ -202,9 +286,23 @@ final class CuttingController
         foreach ($d['articles'] as $a) {
             foreach ($a['bars'] as $b) {
                 foreach ($b['pieces'] as $i => $p) {
-                    fputcsv($out, \App\Csv::safe([$a['sku'], $a['name'], $b['n'], $a['whip'], $i + 1, $num($p['len']), $p['angle'] === 'V' ? 'V' : $p['angle'] . '°',
+                    fputcsv($out, \App\Csv::safe([$a['sku'], $a['name'] . (($a['color'] ?? '') !== '' ? ' · ' . $a['color'] : ''), $b['n'], $a['whip'], $i + 1, $num($p['len']), $p['angle'] === 'V' ? 'V' : $p['angle'] . '°',
                         $p['label'], $p['mark'], $i === count($b['pieces']) - 1 ? $b['free'] : '', $i === count($b['pieces']) - 1 && $b['remnant'] ? 'да' : '']), ';');
                 }
+            }
+        }
+        // Полотно сеток: строка на кусок (ряд — поперечный рез рулона; x — от края рулона, y — от начала ряда)
+        if (!empty($d['mesh_cloth'])) {
+            fputcsv($out, [], ';');
+            fputcsv($out, \App\Csv::safe(['Полотно', 'Рулон, мм', 'Рулон №', 'Ряд №', 'Длина ряда, мм', 'Кусок (поперёк × вдоль), мм', 'Повёрнут', 'Сетка', 'Заказ/позиция', 'От края, мм', 'От начала ряда, мм']), ';');
+            foreach ($d['mesh_cloth'] as $c) {
+                foreach ($c['rows'] as $row) {
+                    foreach ($row['pieces'] as $p) {
+                        fputcsv($out, \App\Csv::safe([$c['name'], $num($c['roll_w']), $row['roll'], $row['n'], $num($row['len']), $num($p['w']) . '×' . $num($p['h']),
+                            $p['rot'] ? 'да' : '', $p['label'], $p['mark'], $num($p['x']), $num($p['y'])]), ';');
+                    }
+                }
+                foreach ($c['oversize'] as $o) fputcsv($out, \App\Csv::safe([$c['name'], $num($c['roll_w']), '', '', '', $o, '', '', '', '', '']), ';');
             }
         }
         fclose($out);

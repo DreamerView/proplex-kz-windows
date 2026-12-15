@@ -71,6 +71,15 @@ final class Audit
         $ch = $e['changes'] ? json_decode($e['changes'], true) : null;
         $t = Database::table($e['entity']);
         $eid = (int)$e['entity_id'];
+        // Заказ под замком: его правки не отменяются; создание заказа отменой не удаляется (останутся изделия без заказа)
+        Orders::assertUnlocked((int)($e['order_id'] ?: ($e['entity'] === 'orders' ? $eid : 0)));
+        // Позиция могла переехать в другой заказ — проверяем и тот, где она сейчас
+        if ($e['entity'] === 'calculations' && $eid) {
+            $s = $pdo->prepare("SELECT order_id FROM $t WHERE id = ?");
+            $s->execute([$eid]);
+            Orders::assertUnlocked((int)$s->fetchColumn());
+        }
+        if ($e['entity'] === 'orders' && $e['action'] === 'create') throw new HttpException('Создание заказа не отменяется — удалите заказ', 422);
         switch ($e['action']) {
             case 'update':
                 if (!$ch) throw new HttpException('Нечего отменять', 422);

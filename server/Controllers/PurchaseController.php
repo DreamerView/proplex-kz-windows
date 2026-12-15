@@ -37,7 +37,7 @@ final class PurchaseController
     public static function candidates(): array
     {
         $o = Database::table('orders');
-        $rows = Database::pdo()->query("SELECT o.id, o.number, o.status, o.created_at, o.install_date, o.client_id, c.name client_name, c.phone client_phone,
+        $rows = Database::pdo()->query("SELECT o.id, o.number, o.status, o.created_at, o.install_date, o.client_id, o.locked_at, o.locked_by, c.name client_name, c.phone client_phone,
                 (SELECT COALESCE(SUM(quantity), 0) FROM " . Database::table('calculations') . " WHERE order_id = o.id) items_qty,
                 (SELECT GROUP_CONCAT(j.number ORDER BY j.id SEPARATOR ', ') FROM " . Database::table('job_orders') . " jo JOIN " . Database::table('jobs') . " j ON j.id = jo.job_id WHERE jo.order_id = o.id) jobs,
                 (SELECT GROUP_CONCAT(p.number ORDER BY p.id SEPARATOR ', ') FROM " . Database::table('po_orders') . " x JOIN " . Database::table('purchase_orders') . " p ON p.id = x.po_id
@@ -149,6 +149,7 @@ final class PurchaseController
                 $errors[] = "Позиция $mark «{$it['name']}»: " . $e->getMessage();
                 continue;
             }
+            $tailOf = []; // москитный профиль → цвет в наименовании его строки: отрезки — к этой строке (раскрой по хлыстам)
             foreach ($res['bom'] as $b) {
                 $src = $b['src'] ?? ['type' => 'labor'];
                 if (in_array($src['type'], ['labor', 'glass'], true)) continue; // стеклопакеты — отдельным списком по размерам
@@ -156,6 +157,7 @@ final class PurchaseController
                 if ($src['type'] === 'color' && (string)($set['lam_outsource'] ?? '0') === '1') continue;
                 // Цвет комплектующего (например, москитный профиль, уголки, крепления, ручки) — отдельной строкой и в наименовании
                 $colorTail = preg_match('/\s(\((?:цвет|протянутый)[^)]+\))$/u', (string)$b['name'], $cm) ? $cm[1] : '';
+                if ($src['type'] === 'article' && $b['unit'] === 'м' && ($articles[$src['id']]['role'] ?? '') === 'mosq_profile') $tailOf[(int)$src['id']] ??= $colorTail;
                 $key = match ($src['type']) {
                     'article' => 'A:' . ($articles[$src['id']]['sku'] ?? $src['id']) . '|' . $b['unit'] . ($colorTail !== '' ? '|' . $colorTail : ''),
                     'hw_article' => 'H:' . $src['id'] . ($colorTail !== '' ? '|' . $colorTail : ''),
@@ -205,11 +207,14 @@ final class PurchaseController
                     }
                 }
             }
-            // Отрезки профиля — для группового раскроя всего заказа
+            // Отрезки профиля — для группового раскроя всего заказа; ключ — как у строки закупки (с цветом, если он в наименовании)
             foreach ($res['cuts'] as $cut) {
+                $aid = (int)($cut['article_id'] ?? 0);
+                $tail = $tailOf[$aid] ?? '';
+                $pk = 'A:' . ($articles[$aid]['sku'] ?? $cut['sku']) . '|м' . ($tail !== '' ? '|' . $tail : '');
                 foreach (CutOptimizer::pieces($cut) as $p) {
                     for ($k = 0; $k < $qty; $k++) {
-                        $pieces['A:' . $cut['sku'] . '|м'][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"];
+                        $pieces[$pk][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"];
                     }
                 }
             }
@@ -248,7 +253,7 @@ final class PurchaseController
             $l['note'] = '';
             if ($l['article_id'] && isset($pieces[$l['key']])) {
                 $a = $articles[$l['article_id']];
-                $whip = (float)($a['whip_len'] ?: (str_starts_with((string)$a['role'], 'reinf_') ? ($set['whip_len_reinf'] ?? 6000) : $set['whip_len']));
+                $whip = CutOptimizer::whipFor($a, $set);
                 $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null));
                 $n = $cut['whips'];
                 $l['whips'] = $n;

@@ -1,5 +1,5 @@
-import { ref, computed, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
+import { ref, computed, onMounted, nextTick } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, date } from '../format.js';
 import { amountInWords } from '../words.js';
@@ -11,7 +11,7 @@ export default {
   components: { WindowDrawing },
   template: `
     <p v-if="error" class="alert alert--error">{{ error }}</p>
-    <div v-if="!kp" class="muted">Загрузка…</div>
+    <template v-if="!kp"><div v-if="!error" class="muted">Загрузка…</div></template>
     <template v-else>
       <div class="kp-toolbar no-print">
         <router-link v-if="!kp.public" :to="'/orders/' + o.id" class="btn btn--ghost">← К заказу</router-link>
@@ -100,6 +100,7 @@ export default {
   `,
   setup() {
     const route = useRoute();
+    const router = useRouter();
     const kp = ref(null);
     const error = ref('');
     const showUnit = ref(true);
@@ -116,6 +117,12 @@ export default {
         kp.value = (route.params.token ? await api.publicKp(route.params.token) : await api.kp(route.params.id)).data;
         showUnit.value = c.value.kp_show_unit_price !== '0';
         document.title = `КП № ${o.value.number} — ${o.value.client?.name || ''}`;
+        // Открыли «Печать КП» из меню списка (?print=1) — диалог печати, когда всё нарисовано; в адресе метку убираем
+        if (route.query.print) {
+          await nextTick();
+          // заголовок вкладки (имя PDF) — после смены адреса вернуть свой
+          setTimeout(() => { window.print(); const t = document.title; router.replace({ query: {} }).then(() => { document.title = t; }, () => {}); }, 300);
+        }
       } catch (e) {
         error.value = e.message;
       }

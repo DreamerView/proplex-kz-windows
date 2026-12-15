@@ -62,7 +62,7 @@ export default {
 
       <section class="hwk__main">
         <p v-if="error" class="alert alert--error">{{ error }}</p>
-        <div v-if="!kit" class="card muted">{{ id ? 'Загружаем набор…' : 'Выберите набор слева.' }}</div>
+        <template v-if="!kit"><div v-if="!(id && error)" class="card muted">{{ id ? 'Загружаем набор…' : 'Выберите набор слева.' }}</div></template>
         <template v-else>
           <div class="hwk__top">
             <div class="hwk__crumbs"><button class="btn btn--ghost btn--sm" :title="sideOpen ? 'Скрыть список наборов' : 'Все бренды и наборы'" @click="toggleSide">📁 {{ sideOpen ? '◂' : 'Наборы ▸' }}</button>
@@ -136,11 +136,12 @@ export default {
                     <svg viewBox="0 0 24 12" class="hwk__lg hwk__lg--w"><rect x="1" y="3.5" width="22" height="5" rx="2.5" fill="url(#hwSV)" stroke="#717b86" stroke-width=".6"/><rect x="8" y="1" width="8" height="10" rx="1.6" fill="url(#hwD)"/></svg> привод и тяги
                     <svg viewBox="0 0 24 12" class="hwk__lg hwk__lg--w"><rect x="1" y="1" width="22" height="4" rx="2" fill="url(#hwSV)" stroke="#717b86" stroke-width=".6"/><path d="M5 3l11 7" stroke="#8a94a0" stroke-width="2.4" stroke-linecap="round"/></svg> ножницы
                     <svg viewBox="0 0 24 12" class="hwk__lg hwk__lg--w"><rect x="1" y="2" width="22" height="8" rx="4" fill="url(#hwKn)" stroke="#66707b" stroke-width=".6"/></svg> петли</p>
-                </div>
-                <div class="hwk__totals">
-                  <div class="hwk__big"><span>Цапф</span><b>{{ res?.cams ?? '—' }}</b><small class="muted">зацепов на раме: {{ res?.cams_strike ?? 0 }}</small></div>
-                  <div class="hwk__big"><span>Деталей</span><b>{{ res ? res.items.reduce((s, r) => s + +r.qty, 0) : '—' }}</b><small class="muted">саморезов: {{ res?.screws ?? 0 }}</small></div>
-                  <div v-if="canCost" class="hwk__big hwk__big--sum"><span>Стоимость на створку</span><b>{{ res ? money(res.total) : '—' }}</b></div>
+                  <!-- итоги одной строкой под картой -->
+                  <p class="statline hwk__sum">
+                    <span title="цапф на створке; в скобках — зацепов на раме">цапф <b>{{ res?.cams ?? '—' }}</b> (зацепов {{ res?.cams_strike ?? 0 }})</span>
+                    <span title="деталей всего; в скобках — саморезов">деталей <b>{{ res ? res.items.reduce((s, r) => s + +r.qty, 0) : '—' }}</b> (саморезов {{ res?.screws ?? 0 }})</span>
+                    <span v-if="canCost">на створку <b class="is-ok">{{ res ? money(res.total) : '—' }}</b></span>
+                  </p>
                 </div>
               </div>
               <p v-if="res?.warn" class="alert alert--error">{{ res.warn }}</p>

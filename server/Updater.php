@@ -154,24 +154,34 @@ final class Updater
         // Сначала код сервера и клиента, страница программы — последней
         usort($files, fn($a, $b) => [$a === 'index.php', $a] <=> [$b === 'index.php', $b]);
 
-        $changed = 0;
-        foreach ($files as $rel) {
-            $from = $src . '/' . $rel;
-            $to = BASE_PATH . '/' . $rel;
-            if (is_file($to) && filesize($to) === filesize($from) && md5_file($to) === md5_file($from)) continue;
-            if (!is_dir(dirname($to)) && !@mkdir(dirname($to), 0775, true)) throw new \RuntimeException('Нет прав создать папку ' . dirname($rel));
-            $part = $to . '.upd-part';
-            if (!@copy($from, $part) || !@rename($part, $to)) { @unlink($part); throw new \RuntimeException('Нет прав записать ' . $rel); }
-            $changed++;
-        }
-
-        // Удалить то, что убрали из репозитория (только файлы прошлой установки)
-        $removed = 0;
-        if (is_array($oldFiles)) {
-            foreach (array_diff($oldFiles, $files) as $rel) {
-                if (self::kept((string)$rel) || str_contains((string)$rel, '..')) continue;
-                if (is_file(BASE_PATH . '/' . $rel) && @unlink(BASE_PATH . '/' . $rel)) $removed++;
+        // Пока файлы раскладываются, API отвечает 503 (метка storage/.updating, api/index.php) —
+        // чтобы запросы не выполнили смесь старого и нового кода. Метка старше 2 минут не действует (процесс оборвался).
+        $flag = BASE_PATH . '/storage/.updating';
+        @file_put_contents($flag, date('c') . ' ' . $sha . "\n");
+        try {
+            $changed = 0;
+            foreach ($files as $rel) {
+                $from = $src . '/' . $rel;
+                $to = BASE_PATH . '/' . $rel;
+                if (is_file($to) && filesize($to) === filesize($from) && md5_file($to) === md5_file($from)) continue;
+                if (!is_dir(dirname($to)) && !@mkdir(dirname($to), 0775, true)) throw new \RuntimeException('Нет прав создать папку ' . dirname($rel));
+                $part = $to . '.upd-part';
+                if (!@copy($from, $part) || !@rename($part, $to)) { @unlink($part); throw new \RuntimeException('Нет прав записать ' . $rel); }
+                $changed++;
             }
+
+            // Удалить то, что убрали из репозитория (только файлы прошлой установки)
+            $removed = 0;
+            if (is_array($oldFiles)) {
+                foreach (array_diff($oldFiles, $files) as $rel) {
+                    if (self::kept((string)$rel) || str_contains((string)$rel, '..')) continue;
+                    if (is_file(BASE_PATH . '/' . $rel) && @unlink(BASE_PATH . '/' . $rel)) $removed++;
+                }
+            }
+            // Новый код — сразу из файлов, а не из кэша OPcache (до снятия метки)
+            if ($changed + $removed > 0 && function_exists('opcache_reset')) @opcache_reset();
+        } finally {
+            @unlink($flag);
         }
         self::rmTree($tmp);
         return ['changed' => $changed, 'removed' => $removed, 'files' => $files];

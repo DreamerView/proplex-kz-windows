@@ -67,11 +67,7 @@
 .cab-day__d { min-width: 112px; color: var(--c-muted); }
 .cab-day__t { flex: 1; font-variant-numeric: tabular-nums; font-weight: 600; }
 
-/* Обучение: прогресс, темы, уроки */
-.cab-prog__nums { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
-.cab-prog__nums > div + div { border-left: 1px solid var(--c-tint); }
-.cab-prog__nums b { display: block; font-size: 20px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.cab-prog__nums small { color: var(--c-muted); font-size: 12px; }
+/* Обучение: прогресс (одной строкой .statline), темы, уроки */
 .cab-block { display: grid; gap: 0; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius); overflow: hidden; }
 .cab-block__t { margin: 0; padding: 10px 14px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--c-ink-2);
   background: var(--c-surface-2); border-bottom: 1px solid var(--c-border); }
@@ -240,14 +236,8 @@
 .hr-search { width: 200px; padding: 6px 10px; font-size: 13px; }
 .hr-month { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--c-muted); }
 .hr-month input, .hr-month-in { width: auto; padding: 5px 8px; font-size: 13px; }
-.hr-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
-.hr-stat { display: grid; padding: 10px 14px; border-radius: var(--radius); background: var(--c-surface); border: 1px solid var(--c-border); border-left: 4px solid var(--c-faint); }
-.hr-stat b { font-size: 24px; line-height: 1.1; }
-.hr-stat small { color: var(--c-muted); font-size: 12px; }
-.hr-stat--ok { border-left-color: var(--c-ok); }
-.hr-stat--warn { border-left-color: #e08a1e; }
-.hr-stat--bonus { border-left-color: #17803f; background: linear-gradient(90deg, #eaf8ef, var(--c-surface) 70%); }
-.hr-stat--risk { border-left-color: var(--c-danger); }
+/* сводка — отдельной строкой под фильтрами */
+.hr-bar > .statline { flex: 1 0 100%; }
 .hr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .hr-person { gap: 10px; color: var(--c-text); text-decoration: none !important; transition: border-color .15s, transform .15s; }
 .hr-person:hover { border-color: var(--c-primary-line); transform: translateY(-1px); }
@@ -517,7 +507,8 @@ label.cab-big { position: relative; margin-top: 0; }
 .shopadm-live__st { margin-left: auto; font-weight: 600; font-size: 13.5px; }
 .shopadm-live__row.is-work .shopadm-live__st { color: var(--c-ok); }
 .shopadm-live__row.is-pause .shopadm-live__st { color: #a86512; }
-.shopadm-report .kpis { margin: 10px 0 14px; }
+/* заголовок отчёта и итоги в одну строку (печатается) */
+.shopadm-report__head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; }
 .shopadm-st { display: inline-block; margin: 0 10px 2px 0; font-size: 13px; white-space: nowrap; }
 .shopadm-st small { color: var(--c-muted); }
 .shopadm-workers { display: grid; gap: 8px; }
@@ -585,15 +576,12 @@ a.shopnow__p:hover, a.shopnow__more:hover { border-color: var(--c-primary-line);
 .cab-floor__st.is-work { background: #e3f3e9; color: var(--ok-ink); }
 .cab-floor__st.is-pause { background: #fff0df; color: var(--warn-ink); }
 .cab-floor__now { margin: 0; font-size: 14px; line-height: 1.4; }
-.cab-floor__nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.cab-floor__nums > div { display: grid; gap: 1px; align-content: start; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--c-surface-2); border: 1px solid var(--c-tint);
-  font-size: 14px; font-variant-numeric: tabular-nums; }
-.cab-floor__nums small { color: var(--c-muted); font-size: 12px; }
-.cab-floor__sum { font-size: 15px; }
-@media (max-width: 340px) { .cab-floor__nums { grid-template-columns: 1fr; } }
+/* Сегодня и за месяц — две простые строки */
+.cab-floor__lines { display: grid; gap: 2px; }
+.cab-floor__lines p { margin: 0; font-size: 14px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.cab-floor__lines span { color: var(--c-muted); }
 
 /* ---------- Отдел кадров: работа в цеху рядом с отметками ---------- */
-.hr-stat--shop { border-left-color: var(--c-primary); }
 .hr-person__shop { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 5px 10px; border-radius: var(--radius-sm); font-size: 13px; color: var(--c-muted);
   background: var(--c-surface-2); border: 1px solid var(--c-tint); font-variant-numeric: tabular-nums; }
 .hr-person__shop b { color: var(--c-text); }

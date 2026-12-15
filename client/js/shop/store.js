@@ -186,8 +186,11 @@ export function hours(h) {
   const m = Math.max(0, Math.round((+h || 0) * 60));
   return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ''}`;
 }
-export const money = (v) => (v == null ? '' : `${Math.round(+v).toLocaleString('ru-RU')} ₸`);
-export const num = (v, d = 0) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+// Форматтеры чисел — один раз, а не на каждое число (toLocaleString с настройками создаёт их заново)
+const NF0 = new Intl.NumberFormat('ru-RU');
+const NF = {};
+export const money = (v) => (v == null ? '' : `${NF0.format(Math.round(+v))} ₸`);
+export const num = (v, d = 0) => (NF[d] || (NF[d] = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 }))).format(+v || 0);
 /** 1 изделие, 2 изделия, 5 изделий. */
 export function plural(n, one, few, many) {
   const a = Math.abs(n) % 10, b = Math.abs(n) % 100;

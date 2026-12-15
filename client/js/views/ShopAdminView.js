@@ -26,7 +26,7 @@ export default {
   template: `
     <div class="shopadm">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
-      <div v-if="!d" class="muted">Загрузка…</div>
+      <template v-if="!d"><div v-if="!error" class="muted">Загрузка…</div></template>
 
       <!-- Модуль выключен -->
       <section v-else-if="!d.module.on" class="card shopadm-off">
@@ -101,11 +101,13 @@ export default {
             </div>
           </div>
           <template v-if="!person">
-            <h3 class="card__title">Выработка за {{ monthLabel }}</h3>
-            <div v-if="rep" class="kpis">
-              <div class="kpi"><span>Изделий отмечено</span><b>{{ num(rep.total.count) }}</b></div>
-              <div class="kpi"><span>Часов работы</span><b>{{ num(rep.total.hours, 1) }}</b></div>
-              <div class="kpi kpi--blue"><span>Начислено по расценкам</span><b>{{ money(rep.total.amount) }}</b></div>
+            <div class="shopadm-report__head">
+              <h3 class="card__title">Выработка за {{ monthLabel }}</h3>
+              <p v-if="rep" class="statline statline--print">
+                <span>изделий отмечено <b>{{ num(rep.total.count) }}</b></span>
+                <span>часов работы <b>{{ num(rep.total.hours, 1) }}</b></span>
+                <span title="начислено по расценкам участков">начислено <b class="is-accent">{{ money(rep.total.amount) }}</b></span>
+              </p>
             </div>
             <p v-if="rep && !rep.rows.length" class="muted empty">За этот месяц отметок нет.</p>
             <div v-else-if="rep" class="table-wrap">
@@ -125,11 +127,13 @@ export default {
               Часы — время между «Начать» и паузой / «Закончить», не больше 12 часов подряд. Щёлкните сотрудника — все его отметки и работа по дням.</p>
           </template>
           <template v-else-if="pd">
-            <h3 class="card__title">{{ pd.user.name }} · {{ monthLabel }}</h3>
-            <div class="kpis">
-              <div class="kpi"><span>Изделий</span><b>{{ pd.total.count }}</b></div>
-              <div class="kpi"><span>Часов</span><b>{{ num(pd.total.hours, 1) }}</b></div>
-              <div class="kpi kpi--blue"><span>Начислено</span><b>{{ money(pd.total.amount) }}</b></div>
+            <div class="shopadm-report__head">
+              <h3 class="card__title">{{ pd.user.name }} · {{ monthLabel }}</h3>
+              <p class="statline statline--print">
+                <span>изделий <b>{{ pd.total.count }}</b></span>
+                <span>часов <b>{{ num(pd.total.hours, 1) }}</b></span>
+                <span title="начислено по расценкам участков">начислено <b class="is-accent">{{ money(pd.total.amount) }}</b></span>
+              </p>
             </div>
             <div class="grid-2 grid-2--wide-left">
               <div>
@@ -294,7 +298,7 @@ export default {
   watch: {
     tab(t) {
       if (t === 'report' && !this.rep) this.loadReport();
-      if (t === 'live') this.loadNow();
+      if (t === 'live') { this.tick = Date.now(); this.loadNow(); }
       // Вкладка — в адресе: ссылкой можно открыть сразу нужную, «назад» не листает вкладки
       if ((this.$route.query.tab || 'live') !== t) this.$router.replace({ query: t === 'live' ? {} : { tab: t } });
     },
@@ -312,12 +316,19 @@ export default {
         this.loadReport();
       }
     }
+    // Часы и «работает N мин» — раз в 15 секунд и только пока открыта «Сейчас в цеху» и страница на экране:
+    // каждое обновление tick перерисовывает весь экран, раньше это было каждую секунду
     const live = () => this.tab === 'live' && !!this.d?.module.on && document.visibilityState === 'visible';
     this.timer = setInterval(() => {
+      if (!live()) return;
       this.tick = Date.now();
-      if (live() && this.tick - this.nowAt > 30000) this.loadNow();
-    }, 1000);
-    this.onVis = () => { if (live() && Date.now() - this.nowAt > 5000) this.loadNow(); };
+      if (this.tick - this.nowAt > 25000) this.loadNow();
+    }, 15000);
+    this.onVis = () => {
+      if (!live()) return;
+      this.tick = Date.now();
+      if (Date.now() - this.nowAt > 5000) this.loadNow();
+    };
     document.addEventListener('visibilitychange', this.onVis);
   },
   unmounted() {
@@ -356,6 +367,7 @@ export default {
         const r = await api.shopNow();
         if (r.on === false) { this.now = null; return this.load(); }
         this.now = r;
+        this.tick = Date.now(); // свежие данные — со свежим временем
         if (r.now) this.offset = r.now - Math.round((t0 + Date.now()) / 2);
         this.error = '';
       } catch (e) {

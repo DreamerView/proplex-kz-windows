@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue';
+import Ico, { lockTitle } from './Ico.js';
 
 /** Статусы фильтров «Новые» и «Сданы» («В работе» — из props.work). */
 const NEW = ['draft', 'new', 'measure', 'measured', 'offer'];
@@ -27,6 +28,7 @@ const ckey = (o) => (cname(o) ? 'c' + (o.client_id ?? cname(o)) : '');
  */
 export default {
   name: 'OrderPicker',
+  components: { Ico },
   props: {
     orders: { type: Array, default: () => [] },
     statuses: { type: Object, default: () => ({}) },
@@ -82,7 +84,8 @@ export default {
                 <span class="opick__no">№ <small>{{ year(o.number) }}</small>{{ short(o.number) }}</span>
                 <span class="opick__qty">{{ +o.items_qty || 0 }} изд.</span>
                 <span class="pill pill--xs opick__st" :class="'pill--' + (tone[o.status] || 'gray')" :title="statuses[o.status] || o.status">{{ statuses[o.status] || o.status }}</span>
-                <span v-if="o.jobs || o.po || o.install_date" class="opick__tags">
+                <span v-if="o.jobs || o.po || o.install_date || o.locked_at" class="opick__tags">
+                  <small v-if="o.locked_at" class="opick__tag opick__tag--lock" :title="lockTitle(o) + ' — состав и цены не меняются'"><ico n="lockf"/>замок</small>
                   <small v-for="j in items(o.jobs)" :key="'j' + j" class="opick__tag opick__tag--job" :title="'Уже в задании в цех: ' + o.jobs">⚒ {{ short(j) }}</small>
                   <small v-for="p in items(o.po)" :key="'p' + p" class="opick__tag opick__tag--po" :title="'Есть заказ поставщику: ' + o.po">{{ short(p) }}</small>
                   <small v-if="dm(o.install_date)" class="opick__tag" :title="'Монтаж ' + full(o.install_date)">монтаж {{ dm(o.install_date) }}</small>
@@ -208,6 +211,6 @@ export default {
     watch(() => props.modelValue.length, (n) => { if (!n) collapsed.value = false; });
     watch(() => props.orders, () => { if (!props.modelValue.length) collapsed.value = false; });
 
-    return { CHIPS, q, f, fk, filters, collapsed, folded, sel, groups, addable, pickShown, toggle, toggleGroup, set, selText, chips, summary, run, short, year, items, dm, full };
+    return { CHIPS, q, f, fk, filters, collapsed, folded, sel, groups, addable, pickShown, toggle, toggleGroup, set, selText, chips, summary, run, short, year, items, dm, full, lockTitle };
   },
 };

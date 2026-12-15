@@ -1,4 +1,4 @@
-import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { api } from '../api.js';
 
 /**
@@ -39,6 +39,7 @@ export default {
         <input v-model.trim="form.phone" type="tel" placeholder="Телефон +7 7__ ___ __ __" :class="{ 'is-invalid': errors.phone }">
         <small v-if="errors.phone" class="error">{{ errors.phone }}</small>
         <input v-model.trim="form.address" placeholder="Адрес объекта (необязательно)">
+        <p v-if="otherErr" class="alert alert--error">{{ otherErr }}</p>
         <div class="cpick__foot">
           <button class="btn btn--sm" :disabled="busy">Создать и выбрать</button>
           <button type="button" class="link-btn link-btn--muted" @click="mode = 'find'">← к поиску</button>
@@ -56,10 +57,29 @@ export default {
     const busy = ref(false);
     const inp = ref(null);
 
+    // Поиск: ответ на старую строку (пришёл позже нового) не показываем — сверяем номер запроса.
+    // limit — сервер может отдать только нужные 7 (старый сервер его не знает — обрежем сами).
     let t = null;
-    const search = async () => (found.value = (await api.clients({ q: q.value })).data.slice(0, 7));
+    let seq = 0;
+    let lastQ = null; // строка, по которой найдено то, что сейчас в списке (null — поиск не удался)
+    let last = Promise.resolve(); // самый свежий запрос поиска
+    async function run() {
+      const my = ++seq;
+      const text = q.value;
+      try {
+        const list = (await api.clients({ q: text, limit: 7 })).data || [];
+        if (my !== seq) return;
+        found.value = list.slice(0, 7);
+        lastQ = text;
+        err.value = '';
+      } catch (e) {
+        if (my === seq) { found.value = []; lastQ = null; err.value = e.message; }
+      }
+    }
+    const search = () => (last = run());
     watch(q, () => { clearTimeout(t); t = setTimeout(search, 180); });
     onMounted(() => { search(); nextTick(() => inp.value?.focus()); });
+    onUnmounted(() => { clearTimeout(t); seq++; });
 
     // Из строки поиска: телефон — цифры (от 10), остальное — имя
     const quickPhone = computed(() => {
@@ -75,12 +95,24 @@ export default {
         const name = quickName.value || ('Клиент ' + quickPhone.value);
         emit('pick', (await api.createClient({ type: 'person', name, phone: quickPhone.value, address: '' })).data);
       } catch (e) {
-        err.value = e.errors ? Object.values(e.errors).join('; ') : e.message;
+        err.value = (e.errors && Object.values(e.errors).join('; ')) || e.message;
       } finally { busy.value = false; }
     }
-    function enter() {
-      if (found.value.length === 1) emit('pick', found.value[0]);
-      else if (q.value && !found.value.length) quick();
+    /** Enter: сначала свежий поиск по тому, что сейчас в строке, — иначе выбрали бы клиента по прошлой строке или создали дубль. */
+    let entering = false;
+    async function enter() {
+      if (entering || busy.value) return;
+      entering = true;
+      try {
+        await nextTick(); // наблюдатель строки успел поставить отложенный поиск — снимаем его, ищем сразу
+        clearTimeout(t);
+        let p = search();
+        // пока ждали ответ, начался поиск новее (строку дописали) — ждём и его
+        for (;;) { await p; if (p === last) break; p = last; }
+        if (lastQ === null || lastQ !== q.value) return; // поиск не удался или строку успели поменять
+        if (found.value.length === 1) emit('pick', found.value[0]);
+        else if (q.value && !found.value.length) await quick();
+      } finally { entering = false; }
     }
     function toForm() {
       Object.assign(form, { name: quickName.value, phone: quickPhone.value });
@@ -92,11 +124,14 @@ export default {
       try {
         emit('pick', (await api.createClient(form)).data);
       } catch (e) {
-        errors.value = e.errors || { name: e.message };
+        // Ошибки полей — у полей; остальное (нет прав, сервер недоступен…) — общей строкой
+        errors.value = e.errors && Object.keys(e.errors).length ? e.errors : { _: e.message };
       } finally {
         busy.value = false;
       }
     }
-    return { mode, q, found, form, errors, err, busy, inp, quickName, quickPhone, quick, enter, toForm, create };
+    /** Ошибки не у полей формы (имя и телефон показаны у самих полей). */
+    const otherErr = computed(() => Object.entries(errors.value || {}).filter(([k]) => k !== 'name' && k !== 'phone').map(([, v]) => v).join('; '));
+    return { mode, q, found, form, errors, otherErr, err, busy, inp, quickName, quickPhone, quick, enter, toForm, create };
   },
 };

@@ -42,12 +42,15 @@ final class CalcController
         $row['snapshot'] = null;
         $row['frozen'] = null; // зафиксированный расчёт большой — в конструктор не нужен
         $row = \App\Auth::hideCost($row);
-        return ['data' => $row];
+        // Заказ под замком — конструктор только для просмотра
+        $locked = $row['order_id'] ? \App\Orders::isLocked((int)$row['order_id']) : false;
+        $row['order_locked'] = $locked;
+        return ['data' => $row, 'order_locked' => $locked];
     }
 
     public static function store(Request $r): array
     {
-        $d = self::payload($r);
+        [$d, $result] = self::payload($r);
         if ($d['order_id']) {
             $s = Database::pdo()->prepare('SELECT COALESCE(MAX(position), 0) + 1 FROM ' . Database::table('calculations') . ' WHERE order_id = ?');
             $s->execute([$d['order_id']]);
@@ -58,7 +61,7 @@ final class CalcController
             . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
         http_response_code(201);
         $newId = (int)Database::pdo()->lastInsertId();
-        self::afterSave($newId, $d, 'create');
+        self::afterSave($newId, $d, 'create', null, $result);
         return ['data' => ['id' => $newId, 'order_id' => $d['order_id']]];
     }
 
@@ -66,10 +69,11 @@ final class CalcController
     {
         $id = (int)$p['id'];
         $old = self::find($id);
-        $d = self::payload($r, $old);
+        if ($old['order_id']) \App\Orders::assertUnlocked((int)$old['order_id']); // откуда (куда — в payload)
+        [$d, $result] = self::payload($r, $old);
         $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
         Database::pdo()->prepare('UPDATE ' . Database::table('calculations') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
-        self::afterSave($id, $d, 'update', $old);
+        self::afterSave($id, $d, 'update', $old, $result);
         return ['data' => ['id' => $id, 'order_id' => $d['order_id']]];
     }
 
@@ -77,6 +81,7 @@ final class CalcController
     {
         $id = (int)$p['id'];
         $gone = self::find($id);
+        if ($gone['order_id']) \App\Orders::assertUnlocked((int)$gone['order_id']);
         Database::pdo()->prepare('DELETE FROM ' . Database::table('calculations') . ' WHERE id = ?')->execute([$id]);
         if ($gone['order_id']) \App\Audit::log('calculations', $id, 'delete', 'Удалена позиция «' . $gone['name'] . '»', null, (int)$gone['order_id']);
         return ['deleted' => $id];
@@ -86,6 +91,7 @@ final class CalcController
     public static function duplicate(Request $r, array $p): array
     {
         $row = self::find((int)$p['id']);
+        if ($row['order_id']) \App\Orders::assertUnlocked((int)$row['order_id']);
         unset($row['id'], $row['created_at'], $row['updated_at']);
         $row['name'] .= ' (копия)';
         if ($row['order_id']) {
@@ -99,6 +105,7 @@ final class CalcController
         return ['data' => ['id' => (int)Database::pdo()->lastInsertId()]];
     }
 
+    /** Поля позиции для базы и полный результат расчёта (он же — фиксация в зафиксированном заказе). → [поля, результат]. */
     private static function payload(Request $r, ?array $old = null): array
     {
         $in = $r->json();
@@ -115,11 +122,12 @@ final class CalcController
             $s = Database::pdo()->prepare('SELECT id FROM ' . Database::table('orders') . ' WHERE id = ?');
             $s->execute([$orderId]);
             $s->fetchColumn() ?: throw new HttpException('Заказ не найден', 422);
+            \App\Orders::assertUnlocked((int)$orderId); // в заказ под замком — нельзя
         }
         // Пересчитываем на сервере — в базу попадают только корректные конструкции.
         $result = (new Engine(new Catalog()))->calculate($construction);
         $snapshot = array_intersect_key($result, array_flip(['geometry', 'totals', 'description', 'system', 'warnings']));
-        return [
+        return [[
             'order_id' => $orderId,
             'name' => $name,
             'client' => trim((string)($in['client'] ?? '')) ?: null,
@@ -128,18 +136,18 @@ final class CalcController
             'snapshot' => json_encode($snapshot, JSON_UNESCAPED_UNICODE),
             'total_cost' => $result['totals']['cost_total'],
             'total_price' => $result['totals']['price_total'],
-        ];
+        ], $result];
     }
 
-    /** После сохранения позиции: журнал заказа; в зафиксированном заказе — зафиксировать позицию заново. */
-    private static function afterSave(int $id, array $d, string $action, ?array $old = null): void
+    /** После сохранения позиции: журнал заказа; в зафиксированном заказе — зафиксировать позицию заново (тем же расчётом, без второго). */
+    private static function afterSave(int $id, array $d, string $action, ?array $old = null, ?array $result = null): void
     {
         $oid = $d['order_id'] ? (int)$d['order_id'] : null;
         if (!$oid) return;
         $price = number_format((float)$d['total_price'], 0, ',', ' ');
         $was = $old ? ' (было ' . number_format((float)$old['total_price'], 0, ',', ' ') . ')' : '';
         \App\Audit::log('calculations', $id, $action, ($action === 'create' ? 'Добавлена позиция «' : 'Изменена позиция «') . $d['name'] . "» — $price$was", null, $oid);
-        if (\App\Orders::isFrozen($oid)) \App\Orders::freezeItem($id);
+        if (\App\Orders::isFrozen($oid)) \App\Orders::freezeItem($id, null, $result);
     }
 
     private static function find(int $id): array

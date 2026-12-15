@@ -334,7 +334,7 @@ final class StockController
     {
         $v = (string)($v ?? '');
         if ($v === '') return null;
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) throw new HttpException('Дата в формате ГГГГ-ММ-ДД', 422);
+        if (!CrmController::isDate($v)) throw new HttpException('Неверная дата (ГГГГ-ММ-ДД)', 422);
         return $v;
     }
 }

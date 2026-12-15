@@ -53,7 +53,16 @@ final class Response
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
-        echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
+        // Битые байты UTF-8 (импорт из Excel/1С) — заменить на «�», а не терять весь ответ
+        $out = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($out === false) {
+            // Не кодируется (INF/NAN в числах и т. п.) — понятная ошибка 500 вместо пустого ответа 200
+            $msg = json_last_error_msg();
+            error_log('Response::json: ' . $msg . ' — ' . ($_SERVER['REQUEST_METHOD'] ?? '') . ' ' . ($_SERVER['REQUEST_URI'] ?? ''));
+            http_response_code(500);
+            $out = json_encode(['error' => 'Ошибка ответа сервера: ' . $msg], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        echo $out;
         exit;
     }
 }

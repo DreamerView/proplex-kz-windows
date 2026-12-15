@@ -13,7 +13,8 @@ namespace App;
  */
 final class Migrator
 {
-    private const LOCK = 'pw_migrate';
+    /** Имя блокировки MySQL — своё у каждой базы: блокировки общие на весь сервер MySQL, а копии программы разных фирм друг друга не ждут */
+    private const LOCK = "LEFT(CONCAT('pw_migrate:', DATABASE()), 64)";
     /** Метка «база обновлена до файла …» (имя последнего файла + какая база): обычный запрос сверяет её с папкой без запросов к базе */
     private const DONE = '/storage/.migrated';
     /** Метку всё же сверять с базой раз в DONE_TTL секунд — базу могли загрузить в обход программы (phpMyAdmin) */
@@ -45,7 +46,7 @@ final class Migrator
         if (!$pending) { self::markDone(); return $none; }
         $pdo = Database::pdo();
         // Одновременно обновляет только один запрос; остальные ждут его (до 60 с)
-        if ((int)$pdo->query("SELECT GET_LOCK('" . self::LOCK . "', 60)")->fetchColumn() !== 1) {
+        if ((int)$pdo->query('SELECT GET_LOCK(' . self::LOCK . ', 60)')->fetchColumn() !== 1) {
             throw new HttpException('База обновляется — повторите через минуту', 503);
         }
         try {
@@ -78,7 +79,7 @@ final class Migrator
             self::markDone();
             return ['applied' => $applied, 'backup' => $backup];
         } finally {
-            $pdo->query("SELECT RELEASE_LOCK('" . self::LOCK . "')");
+            $pdo->query('SELECT RELEASE_LOCK(' . self::LOCK . ')');
         }
     }
 

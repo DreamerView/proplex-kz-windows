@@ -107,6 +107,9 @@ export const api = {
   migrate: () => request('POST', '/system/migrate', {}),
   backup: () => request('POST', '/system/backup', {}),
   updateApp: () => request('POST', '/system/update', {}),
+  // Ручное обновление: проверить (версия на GitHub, что нового) и откатить последнее
+  updateCheck: () => request('GET', '/system/update/check'),
+  updateRollback: () => request('POST', '/system/update/rollback', {}),
   restoreFile: (file) => upload('/system/restore', file),
   restoreBackup: (name) => request('POST', `/system/restore?name=${encodeURIComponent(name)}`, {}),
   // Мастер установки

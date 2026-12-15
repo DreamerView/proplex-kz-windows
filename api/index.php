@@ -247,10 +247,15 @@ $router->add('GET', '/system', fn() => SystemController::status(), 'system');
 $router->add('POST', '/system/migrate', fn() => SystemController::migrate(), 'system');
 $router->add('POST', '/system/backup', fn() => SystemController::backup(), 'system');
 $router->add('POST', '/system/update', fn() => SystemController::update(), 'system');
+// Ручное обновление (UPDATE_AUTO=0): проверить — какая версия и что нового; откатить последнее обновление
+$router->add('GET', '/system/update/check', fn() => SystemController::updateCheck(), 'system');
+$router->add('POST', '/system/update/rollback', fn() => SystemController::updateRollback(), 'system');
 $router->add('GET', '/system/download', SystemController::download(...), 'system');
 // Выгрузка всех данных (для переноса и новой установки) и загрузка из файла / из копии
 $router->add('GET', '/system/export', fn() => SystemController::export(), 'system');
 $router->add('POST', '/system/restore', SystemController::restore(...), 'system');
+// Выгрузка справочника для новой фирмы (своя копия программы): без заказов, клиентов, пользователей
+$router->add('GET', '/system/export-catalog', fn() => SystemController::exportCatalog(), 'system');
 
 // Мастер установки: база данных → с нуля или из выгрузки → администратор (/auth/setup) → вход. Без входа: работает, пока программа не установлена
 $router->add('GET', '/install/status', fn() => Installer::state());
@@ -262,18 +267,24 @@ try {
     $request = Request::capture();
     // Идёт самообновление с GitHub (Updater раскладывает файлы, метка не старше 2 минут) — не выполнять смесь старого и нового кода.
     // /health и страница/кнопка обновления работают.
-    if (!in_array($request->path, ['/health', '/system', '/system/update'], true) && (int)@filemtime(BASE_PATH . '/storage/.updating') > time() - 120) {
+    $updating = (int)@filemtime(BASE_PATH . '/storage/.updating') > time() - 120;
+    if (!in_array($request->path, ['/health', '/system', '/system/update'], true) && $updating) {
         throw new HttpException('Идёт обновление программы, повторите через минуту', 503);
     }
     if (str_starts_with($request->path, '/install/')) {
         if ($request->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') throw new HttpException('Запрос отклонён: обновите страницу', 403);
+        // В .env задан пароль программы (APP_PASSWORD; копия для другой фирмы — docs/ВТОРАЯ-ФИРМА.md): загрузить данные
+        // в пустую базу (выгрузка — это команды SQL) может только знающий его — окно входа браузера. Нет пароля — как прежде
+        if ($request->method !== 'GET') Auth::legacy();
         $router->dispatch($request);
     }
     if ($request->path !== '/health') {
         // Не установлена — 503 и шаг мастера; иначе автообновление базы: новые файлы database/migrations — один раз (с копией перед этим).
         // Обычный запрос: без обращений к базе, если метка storage/.migrated совпадает; после ошибки — пауза 15 минут (Migrator)
         Installer::guard();
-        Migrator::ensure(true);
+        // Во время обновления (метка .updating) базу не трогать: опрос страницы «Обновления и копии» иначе применил бы новые файлы
+        // database/migrations посреди замены файлов, до проверки запуска; ручное обновление делает это само (Updater::apply)
+        if (!$updating) Migrator::ensure(true);
     }
     Auth::check($request);
     // После ответа: ежедневная резервная копия (при первом запросе дня) и обновление с GitHub (раз в минуту, если там новый коммит).

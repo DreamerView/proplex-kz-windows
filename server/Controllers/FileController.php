@@ -41,7 +41,10 @@ final class FileController
 
     private static function path(array $f): string
     {
-        return BASE_PATH . '/storage/uploads/' . ($f['purpose'] === 'lesson' ? 'lessons' : 'staff') . '/' . $f['stored'];
+        // Имя на диске — всегда 32 шестнадцатеричных знака (chunk): иное (../ из загруженной базы) — не отдавать
+        $name = (string)$f['stored'];
+        if (!preg_match('/^[a-f0-9]{32}$/D', $name)) throw new HttpException('Файл не найден', 404);
+        return BASE_PATH . '/storage/uploads/' . ($f['purpose'] === 'lesson' ? 'lessons' : 'staff') . '/' . $name;
     }
 
     public static function find(int $id): ?array
@@ -220,7 +223,7 @@ final class FileController
     {
         $f = self::find($id);
         if (!$f) return;
-        @unlink(self::path($f));
+        try { @unlink(self::path($f)); } catch (HttpException) {} // неверное имя на диске — удалить только запись
         Database::pdo()->prepare('DELETE FROM ' . Database::table('files') . ' WHERE id = ?')->execute([$id]);
     }
 

@@ -19,6 +19,36 @@ final class Backup
     private const KEEP_BEFORE = 10;                   // копий перед обновлениями базы и загрузками (before_*)
     public const FORMAT = 'proplex-windows-db';
 
+    /**
+     * Выгрузка справочника для новой фирмы (catalog): с данными — только эти таблицы (без префикса). Остальные — заказы, клиенты,
+     * расчёты, оплаты, документы, файлы, задания в цех, цех на планшетах, склад, заказы поставщикам, журнал, пользователи,
+     * сотрудники, обучение — только структура. Список «что взять», а не «что оставить»: таблица будущей версии, которой здесь нет,
+     * уйдёт пустой — чужая фирма не получит наших данных по ошибке. Уроки и тесты загрузятся у неё сами (training_seeded = 0).
+     */
+    public const CATALOG = ['schema_migrations', 'settings', 'systems', 'articles', 'brands', 'sash_limits', 'kit_rules', 'glazing_rules',
+        'system_hardware', 'system_off', 'reinf_catalog', 'glass', 'glass_options', 'glass_sheets', 'hardware', 'hw_catalogs', 'hw_articles',
+        'hw_items', 'hw_options', 'hw_option_items', 'hw_params', 'colors', 'acc_colors', 'mosq_systems', 'mosq_meshes', 'product_templates',
+        'doc_templates', 'stages', 'shop_stations', 'suppliers'];
+    /** Реквизиты фирмы в выгрузке справочника — как в новой базе (миграции 002, 010); прочие company_* — пустые. */
+    private const COMPANY_SEED = ['company_name' => 'ТОО «Ваша компания»', 'company_bin' => '', 'company_address' => 'г. Алматы',
+        'company_phone' => '+7 (700) 000-00-00', 'company_email' => '', 'company_site' => '', 'company_bank' => '', 'company_city' => 'Алматы',
+        'company_director' => 'Иванов И. И.', 'company_director_post' => 'Директор', 'company_basis' => 'Устава', 'company_accountant' => '',
+        'company_iik' => 'KZ000000000000000000', 'company_bank_name' => 'АО «Банк»', 'company_bik' => 'XXXXKZKA', 'company_kbe' => '17'];
+    /** Тексты КП, счёта и сообщения клиенту: если в них наше название, телефон, БИН… — вернуть исходный текст (миграции 002, 010, 042). */
+    private const TEXT_SEED = [
+        'kp_lead_time' => '10–14 рабочих дней с момента предоплаты',
+        'kp_payment_terms' => 'Предоплата 70% при заключении договора, остаток 30% — после монтажа.',
+        'kp_warranty' => 'Профиль и стеклопакеты — 5 лет, фурнитура — 2 года, монтажные работы — 3 года.',
+        'kp_footer' => 'Спасибо за обращение! Бесплатный замер и консультация — по телефону компании.',
+        'invoice_note' => 'Оплата данного счёта означает согласие с условиями договора и поставки. Уведомление об оплате обязательно, в противном случае не гарантируется наличие товара. Товар отпускается по факту прихода денег на р/с Поставщика.',
+        'send_text' => 'Здравствуйте{, имя}! {документ} от {компания}: {ссылка}',
+    ];
+    /** Всегда так в выгрузке справочника: модуль цеха новой фирме включает поставщик; уроки и тесты загрузятся из seed.json. */
+    private const CATALOG_SET = ['module_shop' => '0', 'training_seeded' => '0'];
+    /** Наши реквизиты в шаблонах договоров → подстановка (новая фирма увидит свои). */
+    private const TPL_KEYS = ['company_name' => '{компания.название}', 'company_bin' => '{компания.бин}', 'company_phone' => '{компания.телефон}',
+        'company_address' => '{компания.адрес}', 'company_director' => '{компания.руководитель}'];
+
     public static function dir(): string
     {
         $d = BASE_PATH . '/storage/backup';
@@ -33,13 +63,32 @@ final class Backup
      */
     public static function create(string $label = 'manual'): string
     {
+        $name = preg_replace('/[^\w.-]+/', '_', $label) . '_' . date('Ymd_His') . '.sql' . (function_exists('gzopen') ? '.gz' : '');
+        self::dump(self::dir() . '/' . $name, false);
+        self::prune();
+        return $name;
+    }
+
+    /**
+     * Выгрузка справочника для новой фирмы: файл того же формата, что копия (мастер установки «Загрузить выгрузку» и restore
+     * его принимают), но с данными только таблиц CATALOG; наши реквизиты — как в новой базе. → путь к временному файлу
+     * (не в списке копий: восстановить его поверх своей базы отсюда нельзя). Удалить после отдачи; забытый удалит prune через час.
+     */
+    public static function catalog(): string
+    {
+        $path = self::dir() . '/catalog_' . bin2hex(random_bytes(8)) . '.part';
+        self::dump($path, true);
+        return $path;
+    }
+
+    /** Записать базу в файл $path (через $path.part). $catalog — выгрузка справочника (см. catalog()). */
+    private static function dump(string $path, bool $catalog): void
+    {
         @set_time_limit(300);
         $pdo = Database::pdo();
         $prefix = (string)Env::get('DB_PREFIX', '');
-        $name = preg_replace('/[^\w.-]+/', '_', $label) . '_' . date('Ymd_His') . '.sql' . (function_exists('gzopen') ? '.gz' : '');
-        $path = self::dir() . '/' . $name;
         $part = $path . '.part';
-        $gz = str_ends_with($name, '.gz');
+        $gz = function_exists('gzopen');
         $fh = $gz ? @gzopen($part, 'wb6') : @fopen($part, 'wb');
         if (!$fh) throw new HttpException('Не удалось создать файл резервной копии в storage/backup', 500);
         $w = function (string $s) use ($gz, $fh): void {
@@ -56,11 +105,13 @@ final class Backup
                 $last = $pdo->query('SELECT MAX(name) FROM ' . Database::table('schema_migrations'))->fetchColumn() ?: null;
             }
             $passport = ['format' => self::FORMAT, 'version' => 1, 'prefix' => $prefix, 'last_migration' => $last, 'created' => date('Y-m-d H:i:s'),
-                'app' => (string)Env::get('APP_NAME', 'Proplex Windows')];
+                'app' => (string)Env::get('APP_NAME', 'Proplex Windows')] + ($catalog ? ['catalog' => true] : []);
             $w('-- ' . self::FORMAT . ' ' . json_encode($passport, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
-            $w("-- Proplex Windows: резервная копия базы " . date('Y-m-d H:i:s') . "\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\n\n");
+            $w('-- Proplex Windows: ' . ($catalog ? 'справочник для новой фирмы (без заказов, клиентов и пользователей) ' : 'резервная копия базы ') . date('Y-m-d H:i:s') . "\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\n\n");
             // Все таблицы на один момент (как mysqldump --single-transaction); внутри чужой транзакции — без снимка
             if (!$pdo->inTransaction()) { $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT'); $snapshot = true; }
+            $fix = !$catalog ? null : self::catalogFix(in_array($prefix . 'settings', $tables, true)
+                ? $pdo->query('SELECT skey, value FROM ' . Database::table('settings'))->fetchAll(\PDO::FETCH_KEY_PAIR) : []);
             // Потоковое чтение: каждый результат дочитывается до конца, прежде чем начать следующий запрос
             $pdo->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
             foreach ($tables as $t) {
@@ -68,10 +119,17 @@ final class Backup
                 $rows = $pdo->query("SHOW CREATE TABLE `$t`");
                 $create = $rows->fetch(\PDO::FETCH_NUM)[1];
                 $rows->closeCursor();
+                $short = substr($t, strlen($prefix));
+                if ($catalog && !in_array($short, self::CATALOG, true)) {
+                    // Справочник: только структура, без счётчика AUTO_INCREMENT — номера у новой фирмы с начала
+                    $w("DROP TABLE IF EXISTS `$t`;\n" . preg_replace('/ AUTO_INCREMENT=\d+/', '', $create) . ";\n\n");
+                    continue;
+                }
                 $w("DROP TABLE IF EXISTS `$t`;\n$create;\n");
-                $rows = $pdo->query("SELECT * FROM `$t`", \PDO::FETCH_NUM);
+                $rows = $pdo->query("SELECT * FROM `$t`", $fix ? \PDO::FETCH_ASSOC : \PDO::FETCH_NUM);
                 $batch = [];
                 foreach ($rows as $r) {
+                    if ($fix) $r = $fix($short, $r);
                     $batch[] = '(' . implode(',', array_map(fn($v) => $v === null ? 'NULL' : $pdo->quote((string)$v), $r)) . ')';
                     if (count($batch) >= 200) { $w("INSERT INTO `$t` VALUES\n" . implode(",\n", $batch) . ";\n"); $batch = []; }
                 }
@@ -93,8 +151,40 @@ final class Backup
             $pdo->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, $buffered);
             if ($snapshot) try { $pdo->exec('COMMIT'); } catch (\Throwable) {}
         }
-        self::prune();
-        return $name;
+    }
+
+    /**
+     * Справочник: строки настроек и шаблонов договоров без наших реквизитов. $set — наши настройки (skey → value).
+     * → fn(таблица без префикса, строка) → строка.
+     */
+    private static function catalogFix(array $set): \Closure
+    {
+        // Наши реквизиты, по которым узнаём их в текстах: заполненные (не заглушки новой базы) и не короче 4 знаков.
+        // Город, «Устава», должность, Кбе — общие слова, по ним текст не сбрасываем
+        $ours = [];
+        foreach ($set as $k => $v) {
+            $k = (string)$k;
+            $v = trim((string)$v);
+            if (!str_starts_with($k, 'company_') || in_array($k, ['company_city', 'company_basis', 'company_director_post', 'company_kbe'], true)) continue;
+            if (mb_strlen($v) >= 4 && $v !== (self::COMPANY_SEED[$k] ?? '')) $ours[$k] = $v;
+        }
+        // Название без формы собственности: ТОО «Окна» → «Окна» тоже узнаём
+        if (isset($ours['company_name']) && preg_match('/«([^»]{4,})»/u', $ours['company_name'], $m)) $ours['company_name_short'] = $m[1];
+        $has = function (string $s) use ($ours): bool {
+            foreach ($ours as $v) if (mb_stripos($s, $v) !== false) return true;
+            return false;
+        };
+        return function (string $table, array $r) use ($ours, $has): array {
+            if ($table === 'settings') {
+                $k = (string)$r['skey'];
+                if (str_starts_with($k, 'company_')) $r['value'] = self::COMPANY_SEED[$k] ?? '';
+                elseif (isset(self::CATALOG_SET[$k])) $r['value'] = self::CATALOG_SET[$k];
+                elseif (isset(self::TEXT_SEED[$k]) && $has((string)$r['value'])) $r['value'] = self::TEXT_SEED[$k];
+            } elseif ($table === 'doc_templates') {
+                foreach (self::TPL_KEYS as $k => $ph) if (isset($ours[$k])) $r['body'] = str_replace($ours[$k], $ph, (string)$r['body']);
+            }
+            return $r;
+        };
     }
 
     /** Копия с такой меткой не старше $maxAge секунд (новейшая) — чтобы не делать вторую такую же; → имя или null. */
@@ -144,11 +234,16 @@ final class Backup
     /**
      * Загрузить базу из файла: заменить все таблицы программы данными из файла, затем применить недостающие обновления.
      * Если в базе уже есть данные — перед этим резервная копия. → отчёт.
+     * $catalog = false — выгрузку справочника для новой фирмы (без заказов и пользователей) не принимать: она только для мастера установки.
      */
-    public static function restore(string $path): array
+    public static function restore(string $path, bool $catalog = true): array
     {
         @set_time_limit(600);
         [$sql, $pass] = self::read($path);
+        if (!$catalog && !empty($pass['catalog'])) {
+            throw new HttpException('Это выгрузка справочника для новой фирмы (без заказов, клиентов и пользователей) — она загружается только '
+                . 'в мастере установки новой копии программы. Здесь загрузите полную выгрузку или резервную копию', 422);
+        }
         $pdo = Database::pdo();
         $prefix = (string)Env::get('DB_PREFIX', '');
         $from = (string)$pass['prefix'];

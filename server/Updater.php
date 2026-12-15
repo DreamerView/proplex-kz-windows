@@ -14,6 +14,11 @@ namespace App;
  *
  * Работает только на рабочем сервере: APP_ENV=production и в папке нет .git (рабочая копия разработчика
  * обновляется через git). Выключить: UPDATE_AUTO=0 в .env. Репозиторий и ветка: UPDATE_REPO, UPDATE_BRANCH.
+ *
+ * Ручной режим (UPDATE_AUTO=0 — копии программы у других компаний, обычно с UPDATE_BRANCH=release): сама не обновляется.
+ * «Проверить» (check) — какая версия на GitHub и что в ней нового (разделы «Версия N» из README); «Обновить» (apply) —
+ * копия базы, копия заменяемых файлов (storage/update/prev), замена файлов, проверка запуска, обновление базы;
+ * ошибка на любом шаге — файлы и база возвращаются как были. «Откатить» (rollback) — вернуть последнее обновление вручную.
  */
 final class Updater
 {
@@ -64,8 +69,14 @@ final class Updater
     {
         $s = self::state();
         unset($s['files']);
+        // Ручной режим: установленная версия (по README), последнее обновление, которое можно откатить
+        $undo = self::snapshotToUndo();
+        $m = $undo ? self::manifest($undo) : null;
+        $s['installed'] = self::localVersion();
+        $s['rollback'] = $m ? ['from' => $m['from']['version'] ?? null, 'to' => $m['to']['version'] ?? null, 'at' => $m['at'] ?? null,
+            'db_backup' => $m['db_backup'] ?? null, 'status' => $m['status'] ?? null] : null;
         return $s + ['auto' => self::offReason() === '', 'off_reason' => self::offReason(), 'can_run' => self::blockReason() === '',
-            'repo' => self::repo(), 'branch' => self::branch(), 'every_min' => intdiv(self::EVERY, 60)];
+            'manual' => self::manual(), 'repo' => self::repo(), 'branch' => self::branch(), 'every_min' => intdiv(self::EVERY, 60)];
     }
 
     /** После ответа на запрос: пора проверить — проверить и при необходимости обновиться. Ошибки не мешают работе. */
@@ -99,7 +110,7 @@ final class Updater
             }
             $res = self::install($sha, $s['files'] ?? null);
             $s = ['sha' => $sha, 'deployed_at' => time(), 'checked_at' => time(), 'error' => null,
-                'changed' => $res['changed'], 'removed' => $res['removed'], 'files' => $res['files']];
+                'changed' => $res['changed'], 'removed' => $res['removed'], 'files' => $res['files']] + self::localVersion();
             self::save($s);
             if (function_exists('opcache_reset')) @opcache_reset();
             return ['updated' => true, 'message' => 'Обновлено до ' . substr($sha, 0, 7) . ': изменено файлов ' . $res['changed'] . ($res['removed'] ? ', удалено ' . $res['removed'] : '')];
@@ -113,11 +124,11 @@ final class Updater
         }
     }
 
-    /** Последний коммит ветки — через git-протокол GitHub (без лимитов API). */
+    /** Последний коммит ветки — через git-протокол GitHub (без лимитов API). Имя ветки — целиком (release, а не release-x). */
     private static function latestSha(): string
     {
         $body = self::http('https://github.com/' . self::repo() . '.git/info/refs?service=git-upload-pack');
-        if (!preg_match('~([0-9a-f]{40}) refs/heads/' . preg_quote(self::branch(), '~') . '\b~', $body, $m)) {
+        if (!preg_match('~([0-9a-f]{40}) refs/heads/' . preg_quote(self::branch(), '~') . '(?=[\x00\s])~', $body, $m)) {
             throw new \RuntimeException('На GitHub не найдена ветка ' . self::branch() . ' репозитория ' . self::repo());
         }
         return $m[1];
@@ -126,33 +137,8 @@ final class Updater
     /** @return array{changed: int, removed: int, files: list<string>} */
     private static function install(string $sha, ?array $oldFiles): array
     {
-        $dir = self::dir();
-        $zipFile = $dir . '/pkg.zip';
-        $tmp = $dir . '/new';
-        self::rmTree($tmp);
-        file_put_contents($zipFile, self::http('https://codeload.github.com/' . self::repo() . '/zip/' . $sha, 180));
-        $zip = new \ZipArchive();
-        if ($zip->open($zipFile) !== true) throw new \RuntimeException('Архив с GitHub не открылся');
-        if (!$zip->extractTo($tmp)) { $zip->close(); throw new \RuntimeException('Архив не распаковался (место на диске?)'); }
-        $zip->close();
-        @unlink($zipFile);
-
-        $roots = glob($tmp . '/*', GLOB_ONLYDIR) ?: [];
-        $src = $roots[0] ?? '';
-        if (count($roots) !== 1 || !is_file($src . '/index.php') || !is_file($src . '/server/bootstrap.php') || !is_file($src . '/api/index.php')) {
-            self::rmTree($tmp);
-            throw new \RuntimeException('В архиве нет программы — обновление отменено');
-        }
-
-        $files = [];
-        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($src, \FilesystemIterator::SKIP_DOTS));
-        foreach ($it as $f) {
-            if (!$f->isFile()) continue;
-            $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($src) + 1));
-            if (!self::kept($rel)) $files[] = $rel;
-        }
-        // Сначала код сервера и клиента, страница программы — последней
-        usort($files, fn($a, $b) => [$a === 'index.php', $a] <=> [$b === 'index.php', $b]);
+        [$src, $files] = self::package($sha);
+        $tmp = self::dir() . '/new';
 
         // Пока файлы раскладываются, API отвечает 503 (метка storage/.updating, api/index.php) —
         // чтобы запросы не выполнили смесь старого и нового кода. Метка старше 2 минут не действует (процесс оборвался).
@@ -185,6 +171,491 @@ final class Updater
         }
         self::rmTree($tmp);
         return ['changed' => $changed, 'removed' => $removed, 'files' => $files];
+    }
+
+    /**
+     * Скачать архив коммита с GitHub и распаковать в storage/update/new.
+     * → [папка программы в архиве, файлы программы (кроме KEEP): код сервера и клиента первыми, index.php — последним].
+     */
+    private static function package(string $sha): array
+    {
+        $dir = self::dir();
+        $zipFile = $dir . '/pkg.zip';
+        $tmp = $dir . '/new';
+        self::rmTree($tmp);
+        file_put_contents($zipFile, self::http('https://codeload.github.com/' . self::repo() . '/zip/' . $sha, 180));
+        $zip = new \ZipArchive();
+        if ($zip->open($zipFile) !== true) throw new \RuntimeException('Архив с GitHub не открылся');
+        if (!$zip->extractTo($tmp)) { $zip->close(); throw new \RuntimeException('Архив не распаковался (место на диске?)'); }
+        $zip->close();
+        @unlink($zipFile);
+
+        $roots = glob($tmp . '/*', GLOB_ONLYDIR) ?: [];
+        $src = $roots[0] ?? '';
+        if (count($roots) !== 1 || !is_file($src . '/index.php') || !is_file($src . '/server/bootstrap.php') || !is_file($src . '/api/index.php')) {
+            self::rmTree($tmp);
+            throw new \RuntimeException('В архиве нет программы — обновление отменено');
+        }
+
+        $files = [];
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($src, \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $f) {
+            if (!$f->isFile()) continue;
+            $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($src) + 1));
+            if (!self::kept($rel)) $files[] = $rel;
+        }
+        // Сначала код сервера и клиента, страница программы — последней
+        usort($files, fn($a, $b) => [$a === 'index.php', $a] <=> [$b === 'index.php', $b]);
+        return [$src, $files];
+    }
+
+    // ----- Ручное обновление (UPDATE_AUTO=0): проверить → «что нового» → обновить с копией и откатом -----
+
+    /** Сколько снимков заменённых файлов хранить (storage/update/prev) — для «Откатить». */
+    private const SNAPSHOTS = 2;
+    /** Обновление без движения дольше 15 минут — оборвалось (процесс убит): его можно откатить. */
+    private const STALE = 900;
+    /** Шаги обновления — для страницы «Обновления и копии». */
+    public const STEPS = ['download' => 'скачивание', 'backup' => 'копия базы', 'snapshot' => 'копия файлов', 'files' => 'замена файлов',
+        'smoke' => 'проверка запуска', 'migrate' => 'обновление базы'];
+
+    /** Обновлять только кнопкой «Обновить» (UPDATE_AUTO=0): с проверкой, «что нового», копией и откатом. */
+    public static function manual(): bool
+    {
+        return (string)Env::get('UPDATE_AUTO', '1') === '0';
+    }
+
+    /** Разделы README «**Версия N: заголовок.**» с пунктами «- …» → [N => ['title' => …, 'text' => пункты]], новые первыми. */
+    public static function versions(string $readme): array
+    {
+        $out = [];
+        if (preg_match_all('/^\*\*Версия (\d+): (.+?)\.?\*\*[ \t]*\r?\n((?:[ \t]*- [^\n]*(?:\n|$))*)/mu', $readme, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) $out[(int)$x[1]] ??= ['title' => trim($x[2]), 'text' => rtrim(str_replace("\r", '', $x[3]))];
+        }
+        krsort($out, SORT_NUMERIC);
+        return $out;
+    }
+
+    /** Установленная версия — наибольший номер «Версия N» в README.md программы: ['version' => N|null, 'title' => …]. */
+    public static function localVersion(): array
+    {
+        $v = self::versions((string)@file_get_contents(BASE_PATH . '/README.md'));
+        $n = array_key_first($v);
+        return ['version' => $n, 'title' => $n === null ? null : $v[$n]['title']];
+    }
+
+    /** Ветку на GitHub отодвинули назад: «обновление» поставило бы старый код на новую базу. '' — не назад. */
+    private static function downgrade(?int $from, ?int $to): string
+    {
+        return $from !== null && $to !== null && $to < $from
+            ? 'на GitHub (ветка ' . self::branch() . ") версия $to — старее установленной $from; обновление не нужно" : '';
+    }
+
+    /**
+     * Только проверить (кнопка «Проверить обновления»): последний коммит ветки и что нового —
+     * разделы «Версия N» README той версии, которых нет в установленном README. Программу не меняет.
+     */
+    public static function check(): array
+    {
+        $lock = self::lock();
+        if (!$lock) throw new \RuntimeException('Идёт обновление — проверьте позже');
+        try {
+            $s = self::state();
+            $local = self::versions((string)@file_get_contents(BASE_PATH . '/README.md'));
+            $n = array_key_first($local);
+            $installed = ['sha' => $s['sha'] ?? null, 'version' => $n, 'title' => $n === null ? null : $local[$n]['title'], 'deployed_at' => $s['deployed_at'] ?? null];
+            $sha = self::latestSha();
+            $available = null;
+            $news = [];
+            if ($sha !== ($s['sha'] ?? '')) {
+                $remote = self::versions(self::http('https://raw.githubusercontent.com/' . self::repo() . '/' . $sha . '/README.md', 30));
+                $v = array_key_first($remote);
+                foreach ($remote as $k => $x) if (!isset($local[$k])) $news[] = ['version' => $k] + $x;
+                $available = ['sha' => $sha, 'version' => $v, 'title' => $v === null ? null : $remote[$v]['title'], 'date' => self::commitDate($sha)];
+            }
+            unset($s['progress']);
+            $s['checked_at'] = time();
+            $s['available'] = $available ? $available + ['news' => $news] : null;
+            self::save($s);
+        } finally {
+            self::unlock($lock);
+        }
+        $reason = self::blockReason();
+        if ($reason === '' && $available) $reason = self::downgrade($installed['version'], $available['version']);
+        return ['installed' => $installed, 'available' => $available, 'news' => $news, 'auto' => self::offReason() === '', 'manual' => self::manual(),
+            'branch' => self::branch(), 'can_run' => self::blockReason() === '', 'reason' => $reason];
+    }
+
+    /** Дата коммита (API GitHub без ключа — 60 запросов в час; не ответил — без даты). */
+    private static function commitDate(string $sha): ?string
+    {
+        try {
+            $j = json_decode(self::http('https://api.github.com/repos/' . self::repo() . '/commits/' . $sha, 10), true);
+            $d = $j['commit']['committer']['date'] ?? null;
+            return is_string($d) && ($t = strtotime($d)) ? date('Y-m-d H:i', $t) : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Обновить вручную (кнопка «Обновить» при UPDATE_AUTO=0): последний коммит ветки, с защитой.
+     * Шаги: скачать и проверить архив → копия базы (before_update_…) → копия заменяемых и удаляемых файлов
+     * (storage/update/prev/…, со списком) → замена файлов → проверка запуска (/api/health) → обновление базы (Migrator).
+     * Ошибка на любом шаге — файлы возвращаются из снимка, база (если её успели менять) — из копии;
+     * исключение «Обновление не установлено, всё возвращено как было: причина».
+     * С копии базы и до конца программа отвечает «Идёт обновление» (метка storage/.updating) — данные в копии последние.
+     * @return array{updated: bool, message: string}
+     */
+    public static function apply(): array
+    {
+        if (($b = self::blockReason()) !== '') throw new \RuntimeException('Обновление с GitHub здесь не делается: ' . $b);
+        $lock = self::lock();
+        if (!$lock) return ['updated' => false, 'message' => 'Обновление уже идёт'];
+        @set_time_limit(900);
+        ignore_user_abort(true);
+        $s = self::state();
+        unset($s['progress']);
+        $step = '';
+        $snap = null;
+        $db = null;
+        $journal = null;
+        try {
+            $sha = self::latestSha();
+            if ($sha === ($s['sha'] ?? '')) {
+                $s['checked_at'] = time();
+                $s['available'] = null;
+                $s['error'] = null;
+                self::save($s);
+                return ['updated' => false, 'message' => 'Установлена последняя версия'];
+            }
+            $from = self::localVersion() + ['sha' => $s['sha'] ?? null];
+            self::step($s, $step = 'download');
+            [$src, $files] = self::package($sha);
+            $remote = self::versions((string)@file_get_contents($src . '/README.md'));
+            $v = array_key_first($remote);
+            $to = ['sha' => $sha, 'version' => $v, 'title' => $v === null ? null : $remote[$v]['title']];
+            if (($d = self::downgrade($from['version'], $to['version'])) !== '') throw new \RuntimeException($d);
+            // Архив неполный (сбой GitHub, обрезанная загрузка) — не ставить: файлы прошлой установки, иначе — файлы программы здесь
+            $base = is_array($s['files'] ?? null) ? count($s['files']) : self::countLocal();
+            if ($base > 0 && count($files) < 0.8 * $base) throw new \RuntimeException('в архиве с GitHub слишком мало файлов (' . count($files) . " вместо $base) — похоже, он неполный");
+
+            self::step($s, $step = 'backup');
+            $journal = self::journalSig();
+            $db = Backup::create('before_update_' . substr($sha, 0, 7));
+            self::step($s, $step = 'snapshot');
+            $snap = self::snapshot($s, $src, $files, $from, $to, $db);
+            self::step($s, $step = 'files');
+            self::copyFiles($snap, $src);
+            self::step($s, $step = 'smoke');
+            $note = self::smoke();
+            self::step($s, $step = 'migrate');
+            $mig = Migrator::ensure();
+
+            $m = self::manifest($snap);
+            $m['status'] = 'done';
+            $m['migrations'] = $mig['applied'];
+            self::writeManifest($snap, $m);
+            $msg = 'Обновлено до версии ' . ($to['version'] ?? substr($sha, 0, 7)) . ': изменено файлов ' . (count($m['replaced']) + count($m['created']))
+                . ($m['deleted'] ? ', удалено ' . count($m['deleted']) : '') . ($mig['applied'] ? ', база обновлена (' . count($mig['applied']) . ')' : '')
+                . '. Копия базы перед обновлением — ' . $db . ($note !== '' ? " ($note)" : '');
+            $date = ($s['available']['sha'] ?? '') === $sha ? ($s['available']['date'] ?? null) : null;
+            self::save(['sha' => $sha, 'deployed_at' => time(), 'checked_at' => time(), 'error' => null,
+                'changed' => count($m['replaced']) + count($m['created']), 'removed' => count($m['deleted']), 'files' => $files,
+                'version' => $to['version'], 'title' => $to['title'], 'date' => $date, 'available' => null,
+                'last' => ['ok' => true, 'message' => $msg, 'at' => time()]]);
+            self::pruneSnapshots();
+            return ['updated' => true, 'message' => $msg];
+        } catch (\Throwable $e) {
+            $why = $e->getMessage();
+            $msg = 'Обновление не установлено, всё возвращено как было: ' . ($step && isset(self::STEPS[$step]) ? 'шаг «' . self::STEPS[$step] . '» — ' : '') . $why;
+            if ($snap) {
+                try {
+                    self::touchFlag('undo');
+                    self::restoreFiles($snap);
+                    // Базу — из копии, если её меняли: шаг обновления базы или журнал изменился (запрос страницы «Система» успел применить)
+                    if ($db && ($step === 'migrate' || self::journalSig() !== $journal)) {
+                        self::touchFlag('undo');
+                        Backup::restore(Backup::path($db));
+                        $msg .= '. База — из копии ' . $db;
+                    }
+                    self::rmTree($snap);
+                } catch (\Throwable $e2) {
+                    $m = self::manifest($snap);
+                    $m['status'] = 'broken';
+                    self::writeManifest($snap, $m);
+                    $msg = 'Обновление не установлено: ' . $why . '. Вернуть всё автоматически не удалось (' . $e2->getMessage()
+                        . ') — нажмите «Откатить последнее обновление»' . ($db ? ' или восстановите копию базы ' . $db : '');
+                }
+            }
+            unset($s['progress']);
+            $s['error'] = $msg;
+            $s['last'] = ['ok' => false, 'message' => $msg, 'at' => time()];
+            self::save($s);
+            error_log('Updater::apply: ' . $msg);
+            throw new \RuntimeException($msg, 0, $e);
+        } finally {
+            @unlink(self::flag());
+            self::rmTree(self::dir() . '/new');
+            self::unlock($lock);
+        }
+    }
+
+    /**
+     * Откатить последнее ручное обновление: файлы — из снимка, база — из копии перед обновлением
+     * (данные, внесённые после обновления, пропадут; перед загрузкой копии Backup::restore сохраняет текущие в before_restore_…).
+     * @return array{message: string, backup: ?string}
+     */
+    public static function rollback(): array
+    {
+        if (($b = self::blockReason()) !== '') throw new \RuntimeException('Откат здесь не делается: ' . $b);
+        $lock = self::lock();
+        if (!$lock) throw new \RuntimeException('Идёт обновление — откат возможен после него');
+        @set_time_limit(900);
+        ignore_user_abort(true);
+        $dir = self::snapshotToUndo();
+        if (!$dir) {
+            self::unlock($lock);
+            throw new \RuntimeException('Нет обновления, которое можно откатить');
+        }
+        try {
+            $m = self::manifest($dir);
+            $dbPath = !empty($m['db_backup']) ? Backup::path((string)$m['db_backup']) : null; // копии нет — откат не начинать
+            self::touchFlag('rollback');
+            self::restoreFiles($dir);
+            $rep = null;
+            if ($dbPath) {
+                self::touchFlag('rollback');
+                $rep = Backup::restore($dbPath);
+            }
+            $msg = 'Возвращена версия ' . ($m['from']['version'] ?? '?') . ' (была ' . ($m['to']['version'] ?? '?') . ')'
+                . ($dbPath ? '; база — из копии ' . $m['db_backup'] : '') . (!empty($rep['backup']) ? '; данные на момент отката — в копии ' . $rep['backup'] : '');
+            $prev = is_array($m['state'] ?? null) ? $m['state'] : [];
+            self::save(array_merge($prev, ['checked_at' => time(), 'error' => null, 'available' => null,
+                'last' => ['ok' => true, 'message' => $msg, 'at' => time(), 'rollback' => true]]));
+            self::rmTree($dir);
+            return ['message' => $msg, 'backup' => $rep['backup'] ?? null];
+        } catch (\Throwable $e) {
+            if ($dir && is_file($dir . '/manifest.json')) {
+                $m = self::manifest($dir);
+                $m['status'] = 'broken'; // повторить откат можно снова
+                self::writeManifest($dir, $m);
+            }
+            $s = self::state();
+            $s['error'] = 'Откат не удался: ' . $e->getMessage();
+            self::save($s);
+            throw new \RuntimeException('Откат не удался: ' . $e->getMessage(), 0, $e);
+        } finally {
+            @unlink(self::flag());
+            self::unlock($lock);
+        }
+    }
+
+    /** Снимок файлов: что заменится, появится, удалится; копии заменяемых и удаляемых — до замены. → папка снимка. */
+    private static function snapshot(array $s, string $src, array $files, array $from, array $to, string $db): string
+    {
+        $dir = self::dir() . '/prev/' . date('Ymd_His') . '_' . substr((string)($s['sha'] ?? '') ?: 'none', 0, 7);
+        $replaced = $created = $deleted = [];
+        foreach ($files as $rel) {
+            $t = BASE_PATH . '/' . $rel;
+            if (!is_file($t)) $created[] = $rel;
+            elseif (!self::same($t, $src . '/' . $rel)) $replaced[] = $rel;
+        }
+        if (is_array($s['files'] ?? null)) {
+            foreach (array_diff($s['files'], $files) as $rel) {
+                $rel = (string)$rel;
+                if (!self::kept($rel) && !str_contains($rel, '..') && is_file(BASE_PATH . '/' . $rel)) $deleted[] = $rel;
+            }
+        }
+        $prev = $s;
+        unset($prev['progress'], $prev['available'], $prev['last']);
+        try {
+            foreach ([...$replaced, ...$deleted] as $rel) {
+                $c = $dir . '/files/' . $rel;
+                if ((!is_dir(dirname($c)) && !@mkdir(dirname($c), 0775, true)) || !@copy(BASE_PATH . '/' . $rel, $c)) {
+                    throw new \RuntimeException('не удалось сохранить копию файла ' . $rel . ' (место на диске?)');
+                }
+            }
+            self::writeManifest($dir, ['status' => 'running', 'at' => time(), 'from' => $from, 'to' => $to, 'db_backup' => $db,
+                'replaced' => $replaced, 'created' => $created, 'deleted' => $deleted, 'state' => $prev]);
+        } catch (\Throwable $e) {
+            self::rmTree($dir); // недоделанный снимок не должен заслонять прошлый (откат прошлого обновления)
+            throw $e;
+        }
+        return $dir;
+    }
+
+    /** Разложить новые файлы по снимку (index.php — последним) и удалить убранные из репозитория. */
+    private static function copyFiles(string $dir, string $src): void
+    {
+        $m = self::manifest($dir);
+        $todo = [...$m['replaced'], ...$m['created']];
+        usort($todo, fn($a, $b) => [$a === 'index.php', $a] <=> [$b === 'index.php', $b]);
+        foreach ($todo as $rel) self::put($src . '/' . $rel, BASE_PATH . '/' . $rel, $rel);
+        foreach ($m['deleted'] as $rel) {
+            if (is_file(BASE_PATH . '/' . $rel) && !@unlink(BASE_PATH . '/' . $rel)) throw new \RuntimeException('нет прав удалить ' . $rel);
+        }
+        if (function_exists('opcache_reset')) @opcache_reset();
+    }
+
+    /** Вернуть файлы из снимка: заменённые и удалённые — копиями, новые — удалить (и опустевшие папки). */
+    private static function restoreFiles(string $dir): void
+    {
+        $m = self::manifest($dir);
+        $err = [];
+        foreach ([...($m['replaced'] ?? []), ...($m['deleted'] ?? [])] as $rel) {
+            $c = $dir . '/files/' . $rel;
+            $t = BASE_PATH . '/' . $rel;
+            if (is_file($t) && self::same($t, $c)) continue; // не успели заменить
+            try { self::put($c, $t, $rel); } catch (\Throwable) { $err[] = $rel; }
+        }
+        foreach ($m['created'] ?? [] as $rel) {
+            $t = BASE_PATH . '/' . $rel;
+            if (is_file($t) && !@unlink($t)) { $err[] = $rel; continue; }
+            for ($d = dirname($t); strlen($d) > strlen(BASE_PATH) && @rmdir($d); $d = dirname($d));
+        }
+        if (function_exists('opcache_reset')) @opcache_reset();
+        if ($err) throw new \RuntimeException('не удалось вернуть файлы: ' . implode(', ', array_slice($err, 0, 5)) . (count($err) > 5 ? ' и ещё ' . (count($err) - 5) : ''));
+    }
+
+    /** Записать файл целиком (через .upd-part и переименование). */
+    private static function put(string $from, string $to, string $rel): void
+    {
+        if (!is_dir(dirname($to)) && !@mkdir(dirname($to), 0775, true)) throw new \RuntimeException('нет прав создать папку ' . dirname($rel));
+        $part = $to . '.upd-part';
+        if (!@copy($from, $part) || !@rename($part, $to)) { @unlink($part); throw new \RuntimeException('нет прав записать ' . $rel); }
+    }
+
+    private static function same(string $a, string $b): bool
+    {
+        return is_file($a) && is_file($b) && filesize($a) === filesize($b) && md5_file($a) === md5_file($b);
+    }
+
+    /**
+     * Новая версия запускается? Запрос к своему /api/health — это новый процесс PHP с новыми файлами.
+     * Ошибка 500 (или текст фатальной ошибки PHP) — исключение; сайт недоступен отсюда (нет APP_URL, DNS) — '' с заметкой.
+     */
+    private static function smoke(): string
+    {
+        $url = rtrim((string)Env::get('APP_URL', ''), '/');
+        if ($url === '' || !function_exists('curl_init')) return 'проверка запуска пропущена: нет APP_URL';
+        $ch = curl_init($url . '/api/health?u=' . time());
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_USERAGENT => 'proplex-windows-updater', CURLOPT_FOLLOWLOCATION => true]);
+        if (PHP_OS_FAMILY === 'Windows' && defined('CURLSSLOPT_NATIVE_CA')) curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+        $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if ($body === false || $code === 0) return 'проверка запуска пропущена: сайт не открылся по APP_URL';
+        $j = json_decode((string)$body, true);
+        if ($code === 500 || (!is_array($j) && preg_match('/(Parse|Fatal) error/i', (string)$body))) {
+            throw new \RuntimeException('новая версия не запускается (/api/health: ' . ($code === 500 ? 'ошибка 500' : 'ошибка PHP в ответе') . ')');
+        }
+        return is_array($j) && array_key_exists('app', $j) ? '' : 'проверка запуска: /api/health ответил ' . $code;
+    }
+
+    /** Отпечаток журнала обновлений базы — менялась ли база во время обновления. */
+    private static function journalSig(): string
+    {
+        try {
+            return md5(implode('|', Database::pdo()->query('SELECT name FROM ' . Database::table('schema_migrations') . ' ORDER BY name')->fetchAll(\PDO::FETCH_COLUMN)));
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    /** Файлов программы здесь (без KEEP) — для проверки полноты архива, когда списка прошлой установки нет. */
+    private static function countLocal(): int
+    {
+        $n = 0;
+        foreach (scandir(BASE_PATH) ?: [] as $e) {
+            if ($e === '.' || $e === '..' || self::kept($e)) continue;
+            $p = BASE_PATH . '/' . $e;
+            if (is_file($p)) { $n++; continue; }
+            if (!is_dir($p)) continue;
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($p, \FilesystemIterator::SKIP_DOTS)) as $f) if ($f->isFile()) $n++;
+        }
+        return $n;
+    }
+
+    /** Отметить шаг (страница видит его в status) и продлить метку «идёт обновление» (кроме скачивания — сайт ещё работает). */
+    private static function step(array &$s, string $step): void
+    {
+        $s['progress'] = ['step' => $step, 'at' => time()];
+        self::save($s);
+        if ($step !== 'download') self::touchFlag($step);
+    }
+
+    private static function flag(): string
+    {
+        return BASE_PATH . '/storage/.updating';
+    }
+
+    private static function touchFlag(string $what): void
+    {
+        @file_put_contents(self::flag(), date('c') . ' ' . $what . "\n");
+    }
+
+    /** Снимки, новые первыми. */
+    private static function snapshots(): array
+    {
+        $list = glob(self::dir() . '/prev/*', GLOB_ONLYDIR) ?: [];
+        rsort($list, SORT_STRING);
+        return $list;
+    }
+
+    private static function manifest(string $dir): array
+    {
+        $m = is_file($dir . '/manifest.json') ? json_decode((string)file_get_contents($dir . '/manifest.json'), true) : null;
+        return is_array($m) ? $m : [];
+    }
+
+    private static function writeManifest(string $dir, array $m): void
+    {
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true)) throw new \RuntimeException('нет прав создать папку storage/update/prev');
+        if (@file_put_contents($dir . '/manifest.json', json_encode($m, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) {
+            throw new \RuntimeException('не удалось записать storage/update/prev (место на диске?)');
+        }
+    }
+
+    /**
+     * Последнее обновление, которое можно откатить (папка снимка) или null: только самый новый снимок —
+     * завершённый, если программа сейчас той версии; неудачно возвращённый (broken); оборвавшийся (running без движения 15 минут).
+     */
+    private static function snapshotToUndo(): ?string
+    {
+        try {
+            $dir = self::snapshots()[0] ?? null;
+            if (!$dir) return null;
+            $m = self::manifest($dir);
+            $st = $m['status'] ?? '';
+            if ($st === 'done') return ($m['to']['sha'] ?? null) === (self::state()['sha'] ?? null) ? $dir : null;
+            if ($st === 'broken') return $dir;
+            if ($st === 'running' && (int)@filemtime($dir . '/manifest.json') < time() - self::STALE) return $dir;
+        } catch (\Throwable) {
+        }
+        return null;
+    }
+
+    /** Хранить SNAPSHOTS последних снимков. */
+    private static function pruneSnapshots(): void
+    {
+        foreach (array_slice(self::snapshots(), self::SNAPSHOTS) as $d) self::rmTree($d);
+    }
+
+    /** Замок обновления (тот же, что у автообновления) или null — уже идёт. */
+    private static function lock()
+    {
+        $h = @fopen(self::dir() . '/lock', 'c');
+        if (!$h) return null;
+        if (!flock($h, LOCK_EX | LOCK_NB)) { fclose($h); return null; }
+        return $h;
+    }
+
+    private static function unlock($h): void
+    {
+        flock($h, LOCK_UN);
+        fclose($h);
     }
 
     private static function kept(string $rel): bool

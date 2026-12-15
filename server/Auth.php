@@ -54,11 +54,29 @@ final class Auth
         return self::$hasUsers ??= (bool)Database::pdo()->query('SELECT COUNT(*) FROM ' . Database::table('users') . ' WHERE active = 1')->fetchColumn();
     }
 
+    /**
+     * Метка этой установки (папка программы + база). На одном сервере может стоять несколько копий программы
+     * (у каждой фирмы своя): сессия хранит метку, и сессия другой установки здесь не действует.
+     */
+    private static function iid(): string
+    {
+        return substr(hash('sha256', BASE_PATH . '|' . Env::get('DB_HOST') . '|' . Env::get('DB_DATABASE') . '|' . Env::get('DB_PREFIX')), 0, 16);
+    }
+
     private static function session(): void
     {
         if (session_status() === PHP_SESSION_ACTIVE) return;
         $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
         session_name('pwsid');
+        // Свои файлы сессий в storage/sessions (закрыта от веба): не общая папка сервера, где лежат сессии других сайтов.
+        // Чистка старых — сама PHP (на Debian она по умолчанию выключена — gc_probability=0)
+        $dir = BASE_PATH . '/storage/sessions';
+        if (ini_get('session.save_handler') === 'files' && (is_dir($dir) || @mkdir($dir, 0700, true)) && is_writable($dir)) {
+            session_save_path($dir);
+            ini_set('session.gc_probability', '1');
+            ini_set('session.gc_divisor', '1000');
+            ini_set('session.gc_maxlifetime', (string)(60 * 60 * 24 * 14));
+        }
         session_set_cookie_params(['lifetime' => 60 * 60 * 24 * 14, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
         @session_start();
     }
@@ -103,6 +121,8 @@ final class Auth
     {
         $id = (int)($_SESSION['uid'] ?? 0);
         if (!$id) return;
+        // Сессия другой установки (или старая, без метки) — не наша: как без входа
+        if (!hash_equals(self::iid(), (string)($_SESSION['iid'] ?? ''))) return;
         $q = Database::pdo()->prepare('SELECT id, login, name, role, caps, phone FROM ' . Database::table('users') . ' WHERE id = ? AND active = 1');
         $q->execute([$id]);
         self::$user = $q->fetch() ?: null;
@@ -126,8 +146,8 @@ final class Auth
         return !$s || $s['pw_temp'] || !$s['onboarded_at'];
     }
 
-    /** Прежний режим (пользователей нет): общий пароль APP_PASSWORD по HTTP Basic, если задан. */
-    private static function legacy(): void
+    /** Прежний режим (пользователей нет): общий пароль APP_PASSWORD по HTTP Basic, если задан. Также — мастер установки (api/index.php). */
+    public static function legacy(): void
     {
         $password = (string)Env::get('APP_PASSWORD', '');
         if ($password === '') return;
@@ -243,6 +263,7 @@ final class Auth
         self::session();
         session_regenerate_id(true);
         $_SESSION['uid'] = (int)$u['id'];
+        $_SESSION['iid'] = self::iid();
         session_write_close();
         self::$user = ['id' => (int)$u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'caps' => $u['caps'] ?? null, 'phone' => $u['phone']];
         Audit::log('users', (int)$u['id'], 'login', $note);

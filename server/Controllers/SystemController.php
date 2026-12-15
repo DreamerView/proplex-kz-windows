@@ -122,15 +122,42 @@ final class SystemController
         return ['migrations' => Migrator::status(), 'backups' => Backup::list(), 'db_mb' => (float)$size, 'php' => PHP_VERSION, 'update' => \App\Updater::status()];
     }
 
-    /** Проверить GitHub и обновить программу сейчас (не дожидаясь автоматической проверки). */
+    /**
+     * Проверить GitHub и обновить программу сейчас (не дожидаясь автоматической проверки).
+     * Ручной режим (UPDATE_AUTO=0) — с копией базы и файлов; при ошибке всё возвращается (Updater::apply).
+     */
     public static function update(): array
     {
+        $manual = \App\Updater::manual();
         try {
-            $res = \App\Updater::run(false);
+            $res = $manual ? \App\Updater::apply() : \App\Updater::run(false);
         } catch (\RuntimeException $e) {
+            if ($manual) Audit::log('system', null, 'update', $e->getMessage());
             throw new HttpException($e->getMessage(), 422);
         }
         if ($res['updated']) Audit::log('system', null, 'update', $res['message']);
+        return $res + ['status' => self::status()];
+    }
+
+    /** Только проверить: какая версия на GitHub и что в ней нового (ручной режим обновления). */
+    public static function updateCheck(): array
+    {
+        try {
+            return \App\Updater::check();
+        } catch (\RuntimeException $e) {
+            throw new HttpException($e->getMessage(), 422);
+        }
+    }
+
+    /** Откатить последнее обновление: файлы — из снимка, база — из копии перед обновлением. */
+    public static function updateRollback(): array
+    {
+        try {
+            $res = \App\Updater::rollback();
+        } catch (\RuntimeException $e) {
+            throw new HttpException($e->getMessage(), 422);
+        }
+        Audit::log('system', null, 'update', 'Откат обновления: ' . $res['message']);
         return $res + ['status' => self::status()];
     }
 
@@ -171,7 +198,7 @@ final class SystemController
         $name = (string)($r->query['name'] ?? '');
         $tmp = $name === '' ? \App\Installer::upload() : null;
         try {
-            $rep = Backup::restore($tmp ?? Backup::path($name));
+            $rep = Backup::restore($tmp ?? Backup::path($name), false); // справочник для новой фирмы сюда не загружать — стёр бы заказы
         } finally {
             if ($tmp) @unlink($tmp);
         }
@@ -190,6 +217,28 @@ final class SystemController
         header('Content-Length: ' . filesize($path));
         header('Cache-Control: no-store');
         readfile($path);
+        exit;
+    }
+
+    /**
+     * Выгрузка справочника для новой фирмы (отдельная установка программы): системы, материалы, цены, фурнитура, правила,
+     * настройки и шаблоны — без заказов, клиентов, пользователей, сотрудников, склада и журнала; наши реквизиты — заглушки.
+     * Загружается в мастере установки новой копии («Загрузить выгрузку»), дальше — шаг «администратор».
+     * Файл временный: в список копий не попадает и удаляется после отдачи.
+     */
+    public static function exportCatalog(): never
+    {
+        $path = Backup::catalog();
+        try {
+            Audit::log('system', null, 'export', 'Выгрузка справочника для новой фирмы');
+            header('Content-Type: application/octet-stream');
+            header('Content-Disposition: attachment; filename="katalog_' . date('Y-m-d') . (function_exists('gzopen') ? '.sql.gz' : '.sql') . '"');
+            header('Content-Length: ' . filesize($path));
+            header('Cache-Control: no-store');
+            readfile($path);
+        } finally {
+            @unlink($path);
+        }
         exit;
     }
 }

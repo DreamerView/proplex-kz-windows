@@ -7,6 +7,7 @@ import WindowDrawing from '../components/WindowDrawing.js';
 import CutBar from '../components/CutBar.js';
 import ClothRow, { groupRows, pieceMarks, pieceLabel, clothMark, meshCut } from '../components/ClothRow.js';
 import JobSteps from '../components/JobSteps.js';
+import JobLabels from '../components/JobLabels.js';
 import Ico, { closeDd, dismissDd } from '../components/Ico.js';
 import { markColors } from '../markColors.js';
 import { DESC } from './OrderView.js';
@@ -39,7 +40,8 @@ const DOCS = {
   glass: { t: 'Остекление' },
   mesh: { t: 'Москитные сетки', s: 'Сетки' },
   kit: { t: 'Комплектация' },
-  labels: { t: 'Этикетки' },
+  // Этикетки печатаются своим окном на принтер этикеток — не в пакете A4
+  labels: { t: 'Этикетки', own: true },
 };
 const DOC_KEYS = Object.keys(DOCS);
 // Документ в адресе (&doc=) — только те, что показываются в шаге «Документы»
@@ -69,7 +71,7 @@ const JV = Symbol('jobView');
  */
 const JobDoc = {
   name: 'JobDoc',
-  components: { WindowDrawing, CutBar, ClothRow },
+  components: { WindowDrawing, CutBar, ClothRow, JobLabels },
   props: { k: { type: String, required: true }, pack: { type: Boolean, default: false } },
   setup() { return inject(JV); },
   template: `
@@ -292,22 +294,8 @@ const JobDoc = {
         </table>
       </template>
 
-      <!-- Этикетки на изделия -->
-      <template v-if="k === 'labels'">
-        <div class="labels">
-          <template v-for="p in sheets.products" :key="p.mark">
-            <div v-for="m in p.instances" :key="m" class="label-card">
-              <div class="label-card__mark">{{ m }}</div>
-              <div class="label-card__name">{{ p.name }}</div>
-              <div><b>{{ p.geometry.width }} × {{ p.geometry.height }} мм</b></div>
-              <div class="small">{{ p.description.system }}</div>
-              <div class="small">{{ p.description.glass }}</div>
-              <div class="small">{{ p.description.color }} · {{ p.description.opening }}</div>
-              <div class="label-card__foot">{{ p.client || '' }} · заказ {{ p.order_number }} · {{ sheets.company.company_name }}</div>
-            </div>
-          </template>
-        </div>
-      </template>
+      <!-- Этикетки: отрезки, стеклопакеты, изделия, пачки — для термопринтера -->
+      <job-labels v-if="k === 'labels'"/>
     </article>`,
 };
 
@@ -413,8 +401,8 @@ export default {
       <div v-if="seen.docs" v-show="step === 'docs'" class="jv-pane jv-pane--docs">
         <div class="jdoc no-print" role="group" aria-label="Документы для цеха">
           <span v-for="d in docList" :key="d.k" class="jdoc__c" :class="{ 'is-cur': !d.step && doc === d.k, 'is-out': !d.on, 'is-empty': d.empty }">
-            <label class="jdoc__in" :title="d.empty ? 'Пусто — не печатается' : d.on ? 'В пакете печати — щёлкните, чтобы убрать' : 'Не в пакете — щёлкните, чтобы добавить'">
-              <input type="checkbox" :checked="d.on" :disabled="d.empty || !!preparing" :aria-label="'В пакет: ' + d.t" @change="togglePack(d.k)"></label>
+            <label class="jdoc__in" :title="d.empty ? 'Пусто — не печатается' : d.own ? 'Печатаются отдельно — кнопкой «Печать этикеток» на принтер этикеток' : d.on ? 'В пакете печати — щёлкните, чтобы убрать' : 'Не в пакете — щёлкните, чтобы добавить'">
+              <input type="checkbox" :checked="d.on" :disabled="d.empty || d.own || !!preparing" :aria-label="'В пакет: ' + d.t" @change="togglePack(d.k)"></label>
             <button type="button" class="jdoc__b" :title="d.step ? d.t + ' — в шаге «' + stepT(d.step) + '»' : d.t" @click="openDoc(d.k)">{{ d.s || d.t }}<small v-if="d.empty">нет</small><small v-else-if="d.step">шаг {{ stepNo(d.step) }}</small></button>
           </span>
         </div>
@@ -682,7 +670,7 @@ export default {
       if (k === 'kit') return !s.kit.length;
       return !s.products.length;
     }
-    const docList = computed(() => DOC_KEYS.map((k) => { const empty = docEmpty(k); return { k, ...DOCS[k], empty, on: !empty && !packOff.value.includes(k) }; }));
+    const docList = computed(() => DOC_KEYS.map((k) => { const empty = docEmpty(k); return { k, ...DOCS[k], empty, on: !empty && !DOCS[k].own && !packOff.value.includes(k) }; }));
     const packSet = computed(() => new Set(docList.value.filter((d) => d.on).map((d) => d.k)));
     const packHas = (k) => packSet.value.has(k);
     const packN = computed(() => packSet.value.size);
@@ -752,6 +740,7 @@ export default {
     }
     /** «🖨 Печать» в шапке — только открытый шаг (в «Документах» — открытый документ). */
     function print() {
+      if (step.value === 'docs' && doc.value === 'labels' && labelsPrint.fn) return labelsPrint.fn();
       printDone?.(false);
       window.print();
     }
@@ -837,6 +826,9 @@ export default {
     }
     const zoom = ref('');
     const zoomTo = (mark) => { zoom.value = zoom.value === mark ? '' : mark; };
+    // Этикеткам — задание, документы и место для их функции печати (кнопка «🖨 Печать» в шапке)
+    const labelsPrint = { fn: null };
+    provide('jobLabels', { job, sheets, labelsPrint });
     // Документам (JobDoc) — данные задания и помощники
     provide(JV, { job, sheets, DOCS, DESC, color, zoom, zoomTo, folds, toggleFold, DRILL_DOC, drillDocPage, DRILL_LEGEND, HW_NOTE, groupBars, shapeName,
       meshTotal, meshCount, kitGroups, num, date, meshCutText, mosqArts, cloth, clothOversize, clothUse, clothGroups, pieceLabel, pieceMarks, clothMark, cutInPack });

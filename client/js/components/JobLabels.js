@@ -1,0 +1,390 @@
+import { ref, computed, inject, nextTick, onUnmounted } from 'vue';
+import Barcode from './Barcode.js';
+
+/*
+ * Этикетки задания для термопринтера: отрезки профиля (по порядку резки), стеклопакеты, изделия, пачки профиля.
+ * Чёрно-белые, размер — 100×50, 75×50, 58×40 мм (каждая этикетка — своя страница) или лист A4 по 10 штук.
+ * Печать — своим окном: на время печати этикетки выносятся в корень страницы (body.printing-labels), остальное скрыто.
+ * Данные — документы задания (sheets): изделия с брусьями и стёклами, раскрой профиля (хлысты по порядку).
+ */
+const KEY = 'jv.labels';
+const SIZES = [
+  { k: '100x50', t: '100 × 50 мм', w: 100, h: 50 },
+  { k: '75x50', t: '75 × 50 мм', w: 75, h: 50 },
+  { k: '58x40', t: '58 × 40 мм', w: 58, h: 40 },
+  { k: 'a4', t: 'Лист A4 (100 × 50, по 10)', w: 100, h: 50, sheet: true },
+];
+const KINDS = [
+  { k: 'piece', t: 'Отрезки профиля' },
+  { k: 'glass', t: 'Стеклопакеты' },
+  { k: 'product', t: 'Изделия' },
+  { k: 'bundle', t: 'Пачки профиля' },
+];
+// Какие отрезки печатать: профиль (рама, створка, импост, порог, доборы) — всегда; штапик, армирование, москитный — по галочке
+const SETS = { bead: 'Штапик', reinf: 'Армирование', mosq: 'Москитный профиль' };
+const setOf = (role) => (role === 'bead' ? 'bead' : role.startsWith('reinf_') ? 'reinf' : role === 'mosq_profile' ? 'mosq' : 'profile');
+const ROLE_T = { frame: 'Рама', sash: 'Створка', mullion: 'Импост', threshold: 'Порог', threshold_pvc: 'Порог', bead: 'Штапик', addon: 'Добор',
+  reinf_frame: 'Арм. рамы', reinf_sash: 'Арм. створки', reinf_mullion: 'Арм. импоста', mosq_profile: 'Москитный профиль' };
+const REINF = { frame: 'reinf_frame', sash: 'reinf_sash', mullion: 'reinf_mullion' };
+const SIDE = { верх: 'ВЕРХ', низ: 'НИЗ', лево: 'ЛЕВО', право: 'ПРАВО' };
+
+const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
+const fmt = (v, d = 0) => (v == null || v === '' ? '' : Number(v).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }));
+// Длины и размеры — без разрядного пробела (1318, не 1 318), дробь — через запятую
+const mm = (v) => String(Math.round(Number(v) * 10) / 10).replace('.', ',');
+const shortMark = (m) => String(m || '').replace(/^\d{4}-/, '');
+const ddmm = (d) => (d ? String(d).slice(8, 10) + '.' + String(d).slice(5, 7) : '');
+const ascii = (s) => String(s).replace(/[^\x20-\x7e]/g, '');
+
+/** Сторона отрезка по подписи («Створка 1 лево», «Рама лево (низ 90°)» — первое слово стороны), импост — ИМПОСТ. */
+function sideOf(b) {
+  if (b.role === 'mullion') return 'ИМПОСТ';
+  const m = String(b.label || '').toLowerCase().match(/верх|низ|лево|право/);
+  if (m) return SIDE[m[0]];
+  if (/гор/i.test(b.label)) return 'ГОРИЗ.';
+  if (/верт/i.test(b.label)) return 'ВЕРТ.';
+  return '';
+}
+/** Что подсветить на эскизе: сторону рамы, створки (по номеру), импосты (по направлению). */
+function hlOf(b) {
+  const l = String(b.label || '').toLowerCase();
+  const side = (l.match(/верх|низ|лево|право/) || [])[0];
+  if (b.role === 'frame' && side) return { kind: 'frame', side };
+  if (b.role === 'sash' && side) return { kind: 'sash', side, n: +((b.label.match(/(\d+)/) || [])[1] || 1) };
+  if (b.role === 'mullion') return { kind: 'mullion', dir: /гор/.test(l) ? 'h' : /верт/.test(l) ? 'v' : '' };
+  return null;
+}
+const angleT = (a) => (a === 'V' ? 'V-рез' : a == null ? '' : `${a}°/${a}°`);
+/** Масса стеклопакета ≈ 2,5 кг на м² на мм стекла (стёкла — нечётные слои формулы; триплекс 33.1 — 3+3). */
+function glassKg(f) {
+  const layers = String(f.formula || '').split(/[-x×]/).filter((x, i) => i % 2 === 0);
+  const t = layers.reduce((s, x) => { const tr = x.match(/^(\d)(\d)\.\d/); return s + (tr ? +tr[1] + +tr[2] : parseFloat(x) || 0); }, 0);
+  return t && f.area ? Math.round(t * 2.5 * f.area * 10) / 10 : null;
+}
+
+/** Эскиз изделия для этикетки: контур рамы, импосты, створки со знаком открывания; подсветка стороны или ячейки. */
+const LabelSketch = {
+  name: 'LabelSketch',
+  props: { g: { type: Object, required: true }, hl: { type: Object, default: null } },
+  computed: {
+    W() { return Number(this.g.width) || 1000; },
+    H() { return Number(this.g.height) || 1000; },
+    pad() { return Math.max(this.W, this.H) * 0.03; },
+    th() { return Math.max(this.W, this.H) * 0.075; }, // толщина подсветки
+    frames() { return this.g.frames?.length ? this.g.frames : [{ x: 0, y: 0, w: this.W, h: this.H, frame_h: 60 }]; },
+    sashes() {
+      return (this.g.cells || []).filter((c) => c.sash).map((c) => {
+        const s = c.sash, x0 = s.x, y0 = s.y, x1 = s.x + s.w, y1 = s.y + s.h, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2, t = c.type || '';
+        const lines = [];
+        const right = t.endsWith('_r'), left = t.endsWith('_l');
+        if (t.startsWith('slide')) lines.push(right ? `M${x0 + s.w * 0.2} ${ym}H${x1 - s.w * 0.2}m${-s.w * 0.1} ${-s.w * 0.07}l${s.w * 0.1} ${s.w * 0.07}l${-s.w * 0.1} ${s.w * 0.07}`
+          : `M${x1 - s.w * 0.2} ${ym}H${x0 + s.w * 0.2}m${s.w * 0.1} ${-s.w * 0.07}l${-s.w * 0.1} ${s.w * 0.07}l${s.w * 0.1} ${s.w * 0.07}`);
+        else {
+          if (right) lines.push(`M${x1} ${y0}L${x0} ${ym}L${x1} ${y1}`);
+          if (left) lines.push(`M${x0} ${y0}L${x1} ${ym}L${x0} ${y1}`);
+          if (t === 'tilt' || t.startsWith('tilt_turn')) lines.push(`M${x0} ${y1}L${xm} ${y0}L${x1} ${y1}`);
+        }
+        return { key: c.path, n: s.n, x: x0, y: y0, w: s.w, h: s.h, lines };
+      });
+    },
+    mullions() {
+      return (this.g.mullions || []).map((m) => {
+        const t = Math.max(Number(m.t) || 70, 40);
+        return m.dir === 'v' ? { dir: 'v', x: m.x1 - t / 2, y: m.y1, w: t, h: m.y2 - m.y1 } : { dir: 'h', x: m.x1, y: m.y1 - t / 2, w: m.x2 - m.x1, h: t };
+      });
+    },
+    marks() {
+      const h = this.hl;
+      if (!h) return [];
+      const th = this.th, bar = (r, side) => ({ верх: { x: r.x, y: r.y, w: r.w, h: th }, низ: { x: r.x, y: r.y + r.h - th, w: r.w, h: th },
+        лево: { x: r.x, y: r.y, w: th, h: r.h }, право: { x: r.x + r.w - th, y: r.y, w: th, h: r.h } })[side];
+      if (h.kind === 'frame') return this.frames.map((f) => bar(f, h.side));
+      if (h.kind === 'sash') { const s = this.sashes.find((x) => x.n === h.n) || this.sashes[0]; return s ? [bar(s, h.side)] : []; }
+      if (h.kind === 'mullion') return this.mullions.filter((m) => !h.dir || m.dir === h.dir).map((m) => (m.dir === 'v' ? { ...m, x: m.x + m.w / 2 - th / 2, w: th } : { ...m, y: m.y + m.h / 2 - th / 2, h: th }));
+      return [];
+    },
+    cell() {
+      if (this.hl?.kind !== 'cell') return null;
+      const c = (this.g.cells || []).find((x) => x.path === this.hl.path);
+      const r = c?.light?.w ? c.light : c;
+      return r ? { x: r.x, y: r.y, width: r.w, height: r.h } : null;
+    },
+  },
+  template: `
+    <svg class="lb-sk" :viewBox="(-pad) + ' ' + (-pad) + ' ' + (W + 2 * pad) + ' ' + (H + 2 * pad)" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <rect v-if="cell" v-bind="cell" fill="#000" fill-opacity=".22"/>
+      <template v-for="(f, i) in frames" :key="'f' + i">
+        <rect :x="f.x" :y="f.y" :width="f.w" :height="f.h" fill="none" stroke="#000" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+        <rect :x="f.x + (f.frame_h || 60)" :y="f.y + (f.frame_h || 60)" :width="Math.max(0, f.w - 2 * (f.frame_h || 60))" :height="Math.max(0, f.h - 2 * (f.frame_h || 60))"
+              fill="none" stroke="#000" stroke-width=".8" vector-effect="non-scaling-stroke"/>
+      </template>
+      <rect v-for="(m, i) in mullions" :key="'m' + i" :x="m.x" :y="m.y" :width="m.w" :height="m.h" fill="#fff" stroke="#000" stroke-width=".8" vector-effect="non-scaling-stroke"/>
+      <template v-for="s in sashes" :key="s.key">
+        <rect :x="s.x" :y="s.y" :width="s.w" :height="s.h" fill="none" stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke"/>
+        <path v-for="(d, i) in s.lines" :key="i" :d="d" fill="none" stroke="#000" stroke-width=".7" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/>
+      </template>
+      <rect v-for="(r, i) in marks" :key="'h' + i" :x="r.x" :y="r.y" :width="r.w" :height="r.h" fill="#000"/>
+    </svg>`,
+};
+
+/** Одна этикетка (экран и печать — одна разметка). */
+const LabelCard = {
+  name: 'LabelCard',
+  components: { Barcode, LabelSketch },
+  props: { x: { type: Object, required: true }, cls: { type: Array, default: () => [] }, barcode: Boolean, small: Boolean, jobNo: { type: String, default: '' } },
+  template: `
+    <div class="lb" :class="[cls, 'lb--' + x.kind]">
+          <template v-if="x.kind === 'piece'">
+            <div class="lb__no">{{ x.no || '·' }}</div>
+            <div class="lb__top"><b>{{ x.mark }}</b> · {{ x.elem }}<span class="lb__sp"></span>{{ x.size }}</div>
+            <div class="lb__sub"><span>{{ x.client }} · {{ jobNo }}</span><span>{{ x.color }}</span></div>
+            <div class="lb__body"><label-sketch :g="x.g" :hl="x.hl"/>
+              <div class="lb__main">
+                <div class="lb__l1"><span class="lb__sku">{{ x.sku }}</span><b class="lb__big">{{ x.len }}</b></div>
+                <div class="lb__l2"><span v-if="x.side" class="lb__side">{{ x.side }}</span><span class="lb__sm">{{ x.angle }}<br>{{ x.name }}</span></div>
+                <div class="lb__sm lb__opt">{{ x.info }}</div>
+              </div></div>
+            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">{{ x.cut }}<span class="lb__x"><br>{{ x.reinf }}</span></span></div>
+          </template>
+          <template v-else-if="x.kind === 'glass'">
+            <div class="lb__no">{{ x.no }}</div>
+            <div class="lb__top"><b>{{ x.mark }}</b> · {{ x.cell || (x.panel ? 'панель' : 'стеклопакет') }}<span class="lb__sp"></span>{{ jobNo }}</div>
+            <div class="lb__sub"><span>{{ x.client }}<template v-if="x.address"> · {{ x.address }}</template></span></div>
+            <div class="lb__body"><label-sketch :g="x.g" :hl="{ kind: 'cell', path: x.hl.path }"/>
+              <div class="lb__main">
+                <b class="lb__big">{{ x.size }}</b>
+                <div class="lb__f2">{{ x.formula }}</div>
+                <div class="lb__sm"><span v-for="o in x.opts" :key="o" class="lb__inv">{{ o }}</span> {{ x.name }}</div>
+                <div class="lb__sm lb__opt">{{ x.area }} м²<template v-if="x.kg"> · <b>≈ {{ x.kg }} кг</b></template></div>
+              </div></div>
+            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">↑ ВЕРХ<br>не класть плашмя на угол</span></div>
+          </template>
+          <template v-else-if="x.kind === 'product'">
+            <div class="lb__no">{{ x.no }}</div>
+            <div class="lb__top lb__top--client"><b>{{ x.client || 'Без клиента' }}</b></div>
+            <div class="lb__sub"><span>{{ [x.address, x.phone].filter(Boolean).join(' · ') }}</span></div>
+            <div class="lb__body"><label-sketch :g="x.g"/>
+              <div class="lb__main">
+                <b class="lb__big">{{ x.size }}</b>
+                <div class="lb__f2">Заказ {{ x.order }}<template v-if="x.pos"> · поз. {{ x.pos }}</template></div>
+                <div class="lb__sm">{{ x.name }} · {{ x.system }}</div>
+                <div class="lb__sm lb__opt">{{ x.info }}</div>
+                <div class="lb__sm" v-if="x.kg || x.install"><template v-if="x.install">монтаж <b>{{ x.install }}</b></template><template v-if="x.kg && x.install"> · </template><b v-if="x.kg">≈ {{ x.kg }} кг</b></div>
+              </div></div>
+            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">↑ ВЕРХ · {{ jobNo }}<br>ОТК ______</span></div>
+          </template>
+          <template v-else>
+            <div class="lb__no lb__no--t" v-if="x.paired">ПАРЫ</div>
+            <div class="lb__top"><b>{{ x.sku }}</b><template v-if="x.color"> · {{ x.color }}</template></div>
+            <div class="lb__name">{{ x.name }}</div>
+            <div class="lb__rows">
+              <div><span>Хлыстов: <b>{{ x.whips }}</b> × {{ x.whip }} мм</span><span>Отрезков: <b>{{ x.pieces }}</b></span></div>
+              <div><span>Изделий: <b>{{ x.items }}</b> · заказы {{ x.orders }}</span><span>Остатков: <b>{{ x.rem }}</b></span></div>
+              <div class="lb__sm lb__opt"><span>{{ x.group }}</span><span>пила {{ x.kerf }} мм</span></div>
+            </div>
+            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr"><b>{{ jobNo }}</b><br>участок: резка</span></div>
+          </template>
+    </div>`,
+};
+
+export default {
+  name: 'JobLabels',
+  components: { LabelCard },
+  setup() {
+    const ctx = inject('jobLabels');
+    const { job, sheets } = ctx;
+    const saved = read();
+    const kind = ref(KINDS.some((k) => k.k === saved.kind) ? saved.kind : 'piece');
+    const size = ref(SIZES.some((s) => s.k === saved.size) ? saved.size : '100x50');
+    const barcode = ref(saved.barcode !== false);
+    const sets = ref(Array.isArray(saved.sets) ? saved.sets : []);
+    const order = ref(saved.order === 'product' ? 'product' : 'cut');
+    const only = ref(''); // одно изделие (марка) — перепечатать
+    const all = ref(false);
+    const SHOW = 24;
+    function save() {
+      try { localStorage.setItem(KEY, JSON.stringify({ kind: kind.value, size: size.value, barcode: barcode.value, sets: sets.value, order: order.value })); } catch (e) { /* приватный режим */ }
+    }
+    const sz = computed(() => SIZES.find((s) => s.k === size.value));
+    const toggleSet = (k) => { sets.value = sets.value.includes(k) ? sets.value.filter((x) => x !== k) : [...sets.value, k]; save(); };
+
+    const products = computed(() => sheets.value?.products || []);
+    const jobNo = computed(() => job.value?.number || '');
+    const jobId = computed(() => job.value?.id || 0);
+    const color = (p) => String(p.description?.color || '').replace(/\s*\(.*\)$/, '');
+
+    // ----- Отрезки профиля: из изделий; номер хлыста и порядок реза — из раскроя профиля задания -----
+    const pieces = computed(() => {
+      const list = [];
+      const pool = new Map();
+      products.value.forEach((p) => {
+        const reinf = {};
+        p.bars.forEach((b) => { if (b.reinf && !reinf[b.role]) reinf[b.role] = b; });
+        p.instances.forEach((inst, k) => {
+          p.bars.forEach((b, bi) => {
+            const x = { p, inst, k: k + 1, b, bi, set: setOf(b.role || ''), cut: null, reinf: reinf[REINF[b.role]] || null };
+            list.push(x);
+            const key = `${b.sku}|${Number(b.len).toFixed(1)}|${b.angle}|${inst}`;
+            if (!pool.has(key)) pool.set(key, []);
+            pool.get(key).push(x);
+          });
+        });
+      });
+      const ordered = [];
+      const c = sheets.value?.cutting;
+      const arts = [...(c?.articles || []).map((a) => [a, false]), ...(c?.from_remnants || []).map((a) => [a, true])];
+      arts.forEach(([a, rem]) => (a.bars || []).forEach((bar, bi) => (bar.pieces || []).forEach((pc, j) => {
+        const marks = String(pc.mark || '').split(' + ');
+        for (let n = 0; n < (pc.pair || 1); n++) {
+          const arr = pool.get(`${a.sku}|${Number(pc.len).toFixed(1)}|${pc.angle}|${marks[n] ?? marks[0]}`);
+          if (!arr?.length) continue;
+          const i = Math.max(0, n === 0 ? arr.findIndex((x) => x.b.label === pc.label) : -1);
+          const x = arr.splice(i, 1)[0];
+          x.cut = { whip: rem ? 'ост.' : String(bar.n ?? bi + 1), seq: j + 1, of: bar.pieces.length, pair: (bar.count || 1) > 1 };
+          ordered.push(x);
+        }
+      })));
+      const rest = list.filter((x) => !x.cut);
+      return order.value === 'cut' ? [...ordered, ...rest] : list;
+    });
+    const pieceItems = computed(() => pieces.value.filter((x) => (x.set === 'profile' || sets.value.includes(x.set)) && (!only.value || x.p.mark === only.value))
+      .map((x) => {
+        const { p, b } = x;
+        return {
+          id: `p${x.inst}-${x.bi}`, kind: 'piece', g: p.geometry, hl: hlOf(b),
+          mark: shortMark(x.inst), elem: b.role === 'sash' ? (b.label.match(/Створка \d+/) || [ROLE_T.sash])[0] : ROLE_T[b.role] || b.name,
+          size: `${p.geometry.width}×${p.geometry.height}`, client: p.client || '', color: color(p),
+          sku: b.sku, len: mm(b.len), side: sideOf(b), angle: angleT(b.angle), name: b.name,
+          info: [p.description?.glass, (p.sashes || []).length ? p.sashes.map((s) => s.label).join(', ') : ''].filter(Boolean).join(' · '),
+          no: x.cut ? x.cut.seq : '', cut: x.cut ? `${x.cut.whip === 'ост.' ? 'из остатка' : (x.cut.pair ? 'хлысты ' : 'хлыст ') + x.cut.whip} · ${x.cut.seq} из ${x.cut.of}` : '',
+          reinf: x.reinf ? `арм.: ${x.reinf.sku}` : '',
+          code: ascii(`P${jobId.value}-${p.item_id}-${x.k}-${x.bi + 1}`),
+        };
+      }));
+
+    // ----- Стеклопакеты: по ячейкам каждого экземпляра изделия -----
+    const glassItems = computed(() => {
+      const out = [];
+      products.value.filter((p) => !only.value || p.mark === only.value).forEach((p) => p.instances.forEach((inst, k) => (p.fills || []).forEach((f, i) => {
+        out.push({
+          id: `g${inst}-${i}`, kind: 'glass', g: p.geometry, hl: { kind: 'cell', path: f.cell },
+          mark: shortMark(inst), cell: f.cell ? 'ячейка ' + f.cell + (f.part ? '.' + f.part : '') : '', client: p.client || '', address: p.address || '',
+          no: `${i + 1}/${p.fills.length}`, size: `${mm(f.w)} × ${mm(f.h)}`, formula: f.formula + (f.thickness ? ` · ${f.thickness} мм` : ''),
+          name: f.name || '', opts: f.opts || [], area: fmt(f.area, 2), kg: fmt(glassKg(f), 1), panel: f.kind === 'panel',
+          code: ascii(`G${jobId.value}-${p.item_id}-${k + 1}-${i + 1}`),
+        });
+      })));
+      return out;
+    });
+
+    // ----- Изделия: на раму перед отгрузкой -----
+    const productItems = computed(() => {
+      const out = [];
+      const total = products.value.reduce((s, p) => s + p.instances.length, 0);
+      let n = 0;
+      products.value.forEach((p) => p.instances.forEach((inst, k) => {
+        n++;
+        if (only.value && p.mark !== only.value) return;
+        const d = p.description || {};
+        out.push({
+          id: `w${inst}`, kind: 'product', g: p.geometry, client: p.client || '', phone: p.phone || '', address: p.address || '',
+          no: `${n}/${total}`, size: `${p.geometry.width} × ${p.geometry.height}`, order: p.order_number, pos: shortMark(inst).split('/')[1] || '',
+          name: p.name, system: [String(d.system || '').split(',')[0], color(p)].filter(Boolean).join(' · '),
+          info: [d.glass, d.hardware, d.opening].filter(Boolean).join(' · '),
+          kg: p.weight ? fmt(p.weight, 0) : '', install: ddmm(p.install_date),
+          code: ascii(`W${p.item_id}-${k + 1}`),
+        });
+      }));
+      return out;
+    });
+
+    // ----- Пачки профиля: артикул раскроя целиком (хлысты, отрезки, для каких заказов) -----
+    const bundleItems = computed(() => {
+      const c = sheets.value?.cutting;
+      return (c?.articles || []).filter((a) => setOf(a.role || '') === 'profile' || sets.value.includes(setOf(a.role || ''))).map((a, i) => {
+        const marks = new Set();
+        (a.bars || []).forEach((b) => (b.pieces || []).forEach((pc) => String(pc.mark || '').split(' + ').forEach((m) => marks.add(m))));
+        const orders = [...new Set([...marks].map((m) => shortMark(m.split('/')[0])))];
+        return {
+          id: 'b' + i, kind: 'bundle', sku: a.sku, color: a.color || '', name: a.name, paired: a.paired, group: a.group,
+          whips: a.whips, whip: mm(a.whip), pieces: a.pieces, items: [...new Set([...marks].map((m) => m.split('#')[0]))].length, orders: orders.join(', '),
+          rem: (a.bars || []).reduce((s, b) => s + (b.remnant ? b.count || 1 : 0), 0), kerf: fmt(a.kerf, a.kerf % 1 ? 1 : 0),
+          code: ascii(`B${jobId.value}-${i + 1}`),
+        };
+      });
+    });
+
+    const items = computed(() => ({ piece: pieceItems, glass: glassItems, product: productItems, bundle: bundleItems })[kind.value].value);
+    const counts = computed(() => ({ piece: pieceItems.value.length, glass: glassItems.value.length, product: productItems.value.length, bundle: bundleItems.value.length }));
+    const shown = computed(() => (all.value ? items.value : items.value.slice(0, SHOW)));
+    const marksList = computed(() => products.value.map((p) => ({ k: p.mark, t: `${shortMark(p.mark)} · ${p.name} · ${p.geometry.width}×${p.geometry.height}` })));
+    const hasCut = computed(() => !!sheets.value?.cutting?.articles?.length);
+
+    // ----- Печать: этикетки — в корень страницы, остальное скрыто; каждая этикетка — своя страница нужного размера -----
+    const printing = ref(false);
+    let off = null;
+    async function print() {
+      if (!items.value.length) return;
+      printing.value = true;
+      await nextTick();
+      document.body.classList.add('printing-labels');
+      const done = () => {
+        window.removeEventListener('afterprint', done);
+        document.body.classList.remove('printing-labels');
+        printing.value = false;
+        off = null;
+      };
+      off = done;
+      window.addEventListener('afterprint', done);
+      setTimeout(() => window.print(), 50);
+    }
+    ctx.labelsPrint.fn = print;
+    onUnmounted(() => { off?.(); if (ctx.labelsPrint.fn === print) ctx.labelsPrint.fn = null; });
+
+    const style = computed(() => ({ '--lw': sz.value.w + 'mm', '--lh': sz.value.h + 'mm' }));
+    const lbCls = computed(() => ['lb--' + size.value, sz.value.w < 70 ? 'lb--s' : sz.value.w < 90 ? 'lb--m' : '']);
+    return { KINDS, SIZES, SETS, kind, size, barcode, sets, order, only, all, SHOW, save, toggleSet, items, shown, counts, marksList, hasCut,
+      printing, print, style, lbCls, jobNo, sz };
+  },
+  template: `
+    <div class="lbv">
+      <div class="lbv__bar no-print">
+        <div class="seg seg--sm" role="tablist">
+          <button v-for="k in KINDS" :key="k.k" type="button" :class="{ 'is-active': kind === k.k }" @click="kind = k.k; all = false; save()">{{ k.t }} <small class="muted">{{ counts[k.k] }}</small></button>
+        </div>
+        <label class="lbv__f">Размер
+          <select v-model="size" @change="save"><option v-for="s in SIZES" :key="s.k" :value="s.k">{{ s.t }}</option></select></label>
+        <label class="lbv__f" v-if="kind !== 'bundle'">Изделие
+          <select v-model="only"><option value="">все</option><option v-for="m in marksList" :key="m.k" :value="m.k">{{ m.t }}</option></select></label>
+        <label class="lbv__ck"><input type="checkbox" v-model="barcode" @change="save"> штрихкод</label>
+        <button type="button" class="btn btn--sm btn--primary" :disabled="!items.length" @click="print">🖨 Печать этикеток ({{ items.length }})</button>
+      </div>
+      <div class="lbv__bar lbv__bar--2 no-print" v-if="kind === 'piece' || kind === 'bundle'">
+        <span class="muted small">Кроме профиля (рама, створка, импост):</span>
+        <label v-for="(t, k) in SETS" :key="k" class="lbv__ck"><input type="checkbox" :checked="sets.includes(k)" @change="toggleSet(k)"> {{ t.toLowerCase() }}</label>
+        <template v-if="kind === 'piece'">
+          <span class="muted small lbv__sep">Порядок:</span>
+          <div class="seg seg--xs">
+            <button type="button" :class="{ 'is-active': order === 'cut' }" @click="order = 'cut'; save()" :disabled="!hasCut" :title="hasCut ? 'Как режут: хлыст за хлыстом' : 'Раскрой профиля не посчитан'">как режут</button>
+            <button type="button" :class="{ 'is-active': order === 'product' }" @click="order = 'product'; save()">по изделиям</button>
+          </div>
+        </template>
+      </div>
+      <p class="muted small no-print lbv__hint">В окне печати выберите принтер этикеток; поля — «нет», масштаб — 100 %.
+        <template v-if="sz.sheet">Лист A4 — для обычного принтера: 10 этикеток на листе, режутся по пунктиру.</template></p>
+      <p v-if="!items.length" class="muted no-print">Нет этикеток этого вида.</p>
+
+      <div class="lbv__grid no-print" :style="style">
+        <label-card v-for="x in shown" :key="x.id" :x="x" :cls="lbCls" :barcode="barcode" :small="sz.w < 70" :job-no="jobNo"/>
+      </div>
+      <p v-if="items.length > SHOW && !all" class="no-print"><button type="button" class="btn btn--ghost btn--sm" @click="all = true">Показать все ({{ items.length }})</button>
+        <span class="muted small"> — в печать идут все</span></p>
+
+      <!-- Печатная копия: в корне страницы, только на время печати -->
+      <teleport to="body">
+        <div v-if="printing" class="lb-print" :class="sz.sheet ? 'lb-print--a4' : 'lb-print--roll'" :style="style">
+          <label-card v-for="x in items" :key="x.id" :x="x" :cls="lbCls" :barcode="barcode" :small="sz.w < 70" :job-no="jobNo"/>
+        </div>
+      </teleport>
+    </div>`,
+};

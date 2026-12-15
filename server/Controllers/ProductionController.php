@@ -296,7 +296,7 @@ final class ProductionController
         // Роль артикула: армирование отдельно от профиля (участки «Раскрой профиля» и «Армирование» на планшете)
         $roles = $pdo->query('SELECT id, role FROM ' . self::t('articles'))->fetchAll(\PDO::FETCH_KEY_PAIR);
         $set = $catalog->settings();
-        $items = $pdo->query('SELECT c.*, o.number order_number, cl.name client_name FROM ' . self::t('calculations') . ' c
+        $items = $pdo->query('SELECT c.*, o.number order_number, o.object_address order_address, o.install_date order_install, cl.name client_name, cl.phone client_phone FROM ' . self::t('calculations') . ' c
             JOIN ' . self::t('orders') . ' o ON o.id = c.order_id LEFT JOIN ' . self::t('clients') . ' cl ON cl.id = o.client_id
             WHERE c.order_id IN (' . implode(',', array_map('intval', $orderIds)) . ') ORDER BY o.id, c.position, c.id')->fetchAll();
 
@@ -364,6 +364,9 @@ final class ProductionController
             $products[] = [
                 'mark' => $base, 'qty' => $qty, 'name' => $it['name'], 'order_number' => $it['order_number'], 'client' => $it['client_name'],
                 'item_id' => (int)$it['id'], 'seal' => $seal,
+                // Для этикеток: адрес объекта, телефон клиента, дата монтажа, масса изделия
+                'address' => (string)($it['order_address'] ?? ''), 'phone' => (string)($it['client_phone'] ?? ''),
+                'install_date' => $it['order_install'] ?? null, 'weight' => isset($res['totals']['weight_kg']) ? (float)$res['totals']['weight_kg'] : null,
                 'description' => $res['description'], 'geometry' => $g, 'joints' => $res['joints'], 'bars' => $bars,
                 'sashes' => $sashes, 'fills' => $fills, 'warnings' => $res['warnings'],
                 'instances' => array_map(fn($k) => $base . ($qty > 1 ? "#$k" : ''), range(1, $qty)),

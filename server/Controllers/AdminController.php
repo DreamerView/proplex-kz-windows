@@ -342,6 +342,9 @@ final class AdminController
         return match ($e->errorInfo[1] ?? 0) {
             1406 => new HttpException('Слишком длинное значение — сократите текст', 422),
             1062 => new HttpException('Такое значение уже есть (код должен быть уникальным)', 422),
+            // Число не влезает в столбец (отрицательное в беззнаковый, слишком большое) — по-русски и у поля
+            1264 => new HttpException('Число вне допустимого диапазона (отрицательное или слишком большое)', 422,
+                preg_match("/column '(\\w+)'/", $e->getMessage(), $m) ? [$m[1] => 'Число вне допустимого диапазона'] : []),
             default => new HttpException('Не удалось сохранить: ' . $e->getMessage(), 422),
         };
     }
@@ -394,6 +397,12 @@ final class AdminController
         if ($table === 'glass_sheets') {
             foreach (['w' => 'Ширина', 'h' => 'Высота'] as $c => $t) {
                 if (isset($out[$c]) && !isset($errors[$c]) && ($out[$c] < 100 || $out[$c] > 9000)) $errors[$c] = "$t листа — от 100 до 9000 мм";
+            }
+        }
+        // Москитные: припуск полотна и размеры рулона — не отрицательные
+        if ($table === 'mosq_systems' || $table === 'mosq_meshes') {
+            foreach (['cloth_add', 'roll_w', 'roll_len'] as $c) {
+                if (isset($out[$c]) && !isset($errors[$c]) && $out[$c] < 0) $errors[$c] = 'Не меньше 0';
             }
         }
         // Участок цеха: код латиницей; этап — из «Этапов производства» (или пусто — только выработка)

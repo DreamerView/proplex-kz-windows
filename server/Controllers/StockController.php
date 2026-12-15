@@ -39,7 +39,8 @@ final class StockController
         }
         $list = array_values($byKey);
         usort($list, fn($a, $b) => [(string)$a['category'], (string)$a['sku']] <=> [(string)$b['category'], (string)$b['sku']]);
-        $rem = $pdo->query('SELECT sku, MAX(name) name, len, COUNT(*) n FROM ' . self::t('remnants') . " WHERE status = 'free' GROUP BY sku, len ORDER BY sku, len DESC")->fetchAll();
+        // Москитный профиль — отдельно по цвету (у прочих артикулов цвет пуст)
+        $rem = $pdo->query('SELECT sku, MAX(name) name, color, len, COUNT(*) n FROM ' . self::t('remnants') . " WHERE status = 'free' GROUP BY sku, color, len ORDER BY sku, color, len DESC")->fetchAll();
         return ['data' => Auth::hidePrices($list), 'remnants' => $rem];
     }
 
@@ -295,16 +296,17 @@ final class StockController
 
     // ===================== Деловые остатки =====================
 
-    /** Сохранить деловые остатки раскроя на склад: [{sku, name, len, qty}]. */
+    /** Сохранить деловые остатки раскроя на склад: [{sku, name, color?, len, qty}] (color — у москитного профиля). */
     public static function storeRemnants(Request $r): array
     {
         $in = $r->json();
-        $ins = Database::pdo()->prepare('INSERT INTO ' . self::t('remnants') . ' (sku, name, len, source) VALUES (?, ?, ?, ?)');
+        $ins = Database::pdo()->prepare('INSERT INTO ' . self::t('remnants') . ' (sku, name, color, len, source) VALUES (?, ?, ?, ?, ?)');
         $n = 0;
         foreach ((array)($in['remnants'] ?? []) as $x) {
             $len = (int)($x['len'] ?? 0);
             if ($len <= 0 || empty($x['sku'])) continue;
-            for ($i = 0; $i < max(1, (int)($x['qty'] ?? 1)); $i++) { $ins->execute([(string)$x['sku'], $x['name'] ?? null, $len, mb_substr((string)($in['source'] ?? ''), 0, 120) ?: null]); $n++; }
+            $color = mb_substr(trim((string)($x['color'] ?? '')), 0, 60) ?: null;
+            for ($i = 0; $i < max(1, (int)($x['qty'] ?? 1)); $i++) { $ins->execute([(string)$x['sku'], $x['name'] ?? null, $color, $len, mb_substr((string)($in['source'] ?? ''), 0, 120) ?: null]); $n++; }
         }
         // Использованные в этом раскрое остатки — списать
         $used = array_values(array_filter(array_map('intval', (array)($in['used'] ?? []))));
@@ -322,11 +324,13 @@ final class StockController
         return ['ok' => true];
     }
 
-    /** Свободные деловые остатки по артикулу: sku → [[id, len]] (длинные первыми). */
+    /** Свободные деловые остатки по артикулу: sku (у москитного профиля с цветом — sku|цвет) → [[id, len]] (длинные первыми). */
     public static function freeRemnants(): array
     {
         $out = [];
-        foreach (Database::pdo()->query('SELECT id, sku, len FROM ' . self::t('remnants') . " WHERE status = 'free' ORDER BY len DESC, id")->fetchAll() as $x) $out[$x['sku']][] = ['id' => (int)$x['id'], 'len' => (int)$x['len']];
+        foreach (Database::pdo()->query('SELECT id, sku, color, len FROM ' . self::t('remnants') . " WHERE status = 'free' ORDER BY len DESC, id")->fetchAll() as $x) {
+            $out[$x['sku'] . ((string)$x['color'] !== '' ? '|' . $x['color'] : '')][] = ['id' => (int)$x['id'], 'len' => (int)$x['len']];
+        }
         return $out;
     }
 

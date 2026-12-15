@@ -224,7 +224,7 @@ export default {
             <p v-if="!d.remnants.length" class="muted small">Деловых остатков нет.</p>
             <table v-else class="cx-small">
               <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Длина, мм</th><th class="r">Шт</th></tr></thead>
-              <tbody><tr v-for="r in remnantsSorted" :key="r.sku + r.len"><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td><td class="r"><b>{{ r.len }}</b></td><td class="r">{{ r.qty }}</td></tr></tbody>
+              <tbody><tr v-for="r in remnantsSorted" :key="r.sku + '|' + (r.color || '') + '|' + r.len"><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td><td class="r"><b>{{ r.len }}</b></td><td class="r">{{ r.qty }}</td></tr></tbody>
             </table>
           </section>
           <section class="card card--tight">
@@ -304,7 +304,7 @@ export default {
           <div class="cxp-art__head"><b>Деловые остатки — на склад</b></div>
           <table class="cxp-table">
             <thead><tr><th>Артикул</th><th>Наименование</th><th>Длина, мм</th><th>Шт</th></tr></thead>
-            <tbody><tr v-for="r in remnantsSorted" :key="'pr' + r.sku + r.len"><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td><td><b>{{ r.len }}</b></td><td>{{ r.qty }}</td></tr></tbody>
+            <tbody><tr v-for="r in remnantsSorted" :key="'pr' + r.sku + '|' + (r.color || '') + '|' + r.len"><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td><td><b>{{ r.len }}</b></td><td>{{ r.qty }}</td></tr></tbody>
           </table>
         </div>
         <div class="cxp-art">

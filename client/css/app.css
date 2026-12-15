@@ -1554,10 +1554,6 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
   .jl-bar__q { flex: 1 1 auto; width: auto; }
 }
 
-/* Значки вкладок задания */
-.tab-ico { display: inline-block; width: 1.25em; margin-right: 4px; font-style: normal; text-align: center; opacity: .8; }
-.is-active > .tab-ico { opacity: 1; }
-
 /* Москитные сетки в задании (итоги — строкой tfoot, см. «Задание в цех — документы») */
 .mesh-place { padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
 .mesh-place--out { background: var(--c-primary-soft); color: var(--c-primary-hover); }
@@ -4042,15 +4038,6 @@ html[data-theme="ocean"] .jv-ord { border-radius: 4px; }
 .jv-ready:hover { background: color-mix(in srgb, var(--c-ok) 84%, #000); }
 .jv-issued { font-size: 12.5px; font-weight: 600; color: var(--c-ok); white-space: nowrap; cursor: help; }
 .jv-more .ov-menu { min-width: 200px; }
-/* вкладки: свой модификатор (.tabs--big — у «Цеха на планшетах»); 9 штук — в один ряд от 1024px */
-.tabs.jv-tabs { gap: 4px; padding: 0; border: 0; }
-.jv-tabs > button { display: inline-flex; align-items: center; padding: 4px 10px; font-size: 13px; line-height: 20px; white-space: nowrap; background: var(--c-surface); border: 1px solid var(--c-border); }
-.jv-tabs > button.is-active { background: var(--c-primary-soft); border-color: var(--c-primary-line); color: var(--c-primary); }
-@media (max-width: 900px) {
-  .tabs.jv-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .jv-tabs::-webkit-scrollbar { display: none; }
-  .jv-tabs > button { flex: none; }
-}
 /* доска: без подсказки и полей, одна строка на изделие, шапка и первый столбец закреплены */
 .jv-board { --jv-r: calc(var(--radius) - 1px); padding: 0; gap: 0; container: jvb / inline-size; }
 .jv-board .table-wrap { border-radius: var(--jv-r); }
@@ -4210,7 +4197,6 @@ html[data-theme="ocean"] .jv-legend-btn { border-radius: 4px; }
 
 /* ===== Сводки без плиток — сборка: «Задание в цех» на планшете — вкладки и кнопки шапки под палец (доска — в блоке «компактно») ===== */
 @media (pointer: coarse) {
-  .jv-tabs > button { padding-top: 7px; padding-bottom: 7px; }
   .jv-acts .btn--sm, .jv-due input { padding-top: 7px; padding-bottom: 7px; }
   .jv-more > .ov-ib { width: 36px; height: 36px; }
 }

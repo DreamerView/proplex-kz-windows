@@ -49,7 +49,7 @@ export default {
         <div class="stk__head"><h2 class="card__title">Деловые остатки профиля <small v-if="remTotal" class="stk__n">{{ remTotal }} шт</small></h2>
           <span class="muted small">Обрезки не короче «делового остатка» — попадают сюда из «Раскроя» и режутся в следующем раскрое первыми.</span></div>
         <div v-if="remnants.length" class="stk-rems">
-          <div v-for="r in remnants" :key="r.sku + r.len" class="stk-rem">
+          <div v-for="r in remnants" :key="r.sku + '|' + (r.color || '') + '|' + r.len" class="stk-rem">
             <span class="stk-rem__bar" :style="{ width: Math.min(100, r.len / 65) + '%' }"></span>
             <b>{{ r.len }} мм</b><span class="spec-t__sku">{{ r.sku }}</span><span class="stk-rem__name">{{ r.name }}</span><span class="stk-rem__n">× {{ r.n }}</span>
           </div>

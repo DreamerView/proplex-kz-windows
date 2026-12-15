@@ -20,6 +20,8 @@ Thumbs.db
 /storage/.migrate_failed
 /storage/.cron
 /storage/.updating
+# Метка автозакрытия забытых работ цеха (ShopController::closeStale — не чаще раза в 5 минут)
+/storage/.shop_stale
 
 # Фото и удостоверения сотрудников, видео уроков — только на сервере, не в репозиторий
 /storage/uploads/

@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router';
 import CutBar from '../components/CutBar.js';
 import ClothRow, { groupRows } from '../components/ClothRow.js';
 import GlassSheet from '../components/GlassSheet.js';
-import { cutGlass, groupSheets, ranges } from '../glassCut.js';
+import { glassCutter, groupSheets, ranges } from '../glassCut.js';
 import { groupShown } from '../markColors.js';
 import { num, plural } from './store.js';
 import { Icon, Sheet, calm, buzz } from './ui.js';
@@ -611,34 +611,46 @@ export default {
     const busy = ref(false);
     let dead = false; // карту закрыли — счёт остальных групп бросить: иначе он грузит слабый планшет впустую
     let run = 0; // задание перезагрузили, пока шёл счёт, — прежний счёт бросить
+    let cutter = null; // фоновый поток раскроя (планшет не замирает); нет потока — считается здесь же
     async function cutAll() {
       const gc = props.d.glass_cut;
       const my = ++run;
       if (!gc) { glass.value = []; busy.value = false; return; }
       if (GLASS.has(gc)) { glass.value = GLASS.get(gc); busy.value = false; return; }
       busy.value = true;
-      const fmts = (gc.formats || []).map((f) => ({ key: 't' + f.id, name: f.name, w: +f.w, h: +f.h, toks: String(f.glass || '').split(/[,;]+/).map(normCode).filter(Boolean) }));
-      const out = [];
-      for (const g of gc.groups || []) {
-        await new Promise((r) => setTimeout(r, 0)); // экран не замирает
-        if (dead || my !== run) return;
-        const pieces = [];
-        for (const p of g.pieces) for (const m of p.marks) pieces.push({ w: p.w, h: p.h, mark: m, label: p.label, shape: p.shape, temper: p.temper });
-        const fit = fmts.filter((f) => f.toks.some((x) => x === g.code || (!g.triplex && /^\d+(\.\d+)?$/.test(x) && +x === +g.mm)));
-        const use = fit.length ? fit : fmts.filter((f) => !f.toks.length);
-        const notes = [];
-        if (g.tempered || pieces.some((x) => x.temper)) notes.push('Закалка: стекло режется до закалки — после закалки не режется.');
-        if (pieces.some((x) => x.shape)) notes.push('Фигурные: на карте прямоугольник по габариту — дальше по шаблону.');
-        if (g.pattern) notes.push('Узорчатое: узор у всех стёкол в одну сторону — без поворота.');
-        let res = null;
-        try {
-          res = use.length && pieces.length ? cutGlass(pieces, use, { trim: gc.options.trim, gap: gc.options.gap, remnantMin: gc.options.remnant_min, rotate: !g.pattern, effort: 1 }) : null;
-        } catch (e) { notes.push('Не удалось посчитать раскрой: ' + e.message); }
-        out.push({ ...g, pieces, fmts: use, notes, res, grouped: res ? groupSheets(res.sheets) : [] });
+      // finally: сбой в подготовке данных не оставит «Считаю раскрой листов…» навсегда
+      try {
+        const fmts = (gc.formats || []).map((f) => ({ key: 't' + f.id, name: f.name, w: +f.w, h: +f.h, toks: String(f.glass || '').split(/[,;]+/).map(normCode).filter(Boolean) }));
+        const out = [];
+        for (const g of gc.groups || []) {
+          await new Promise((r) => setTimeout(r, 0)); // экран не замирает
+          if (dead || my !== run) return;
+          const pieces = [];
+          for (const p of g.pieces) for (const m of p.marks) pieces.push({ w: p.w, h: p.h, mark: m, label: p.label, shape: p.shape, temper: p.temper });
+          const fit = fmts.filter((f) => f.toks.some((x) => x === g.code || (!g.triplex && /^\d+(\.\d+)?$/.test(x) && +x === +g.mm)));
+          const use = fit.length ? fit : fmts.filter((f) => !f.toks.length);
+          const notes = [];
+          if (g.tempered || pieces.some((x) => x.temper)) notes.push('Закалка: стекло режется до закалки — после закалки не режется.');
+          if (pieces.some((x) => x.shape)) notes.push('Фигурные: на карте прямоугольник по габариту — дальше по шаблону.');
+          if (g.pattern) notes.push('Узорчатое: узор у всех стёкол в одну сторону — без поворота.');
+          let res = null;
+          try {
+            if (use.length && pieces.length) {
+              if (!cutter) cutter = glassCutter();
+              res = await cutter.cut(pieces, use, { trim: gc.options.trim, gap: gc.options.gap, remnantMin: gc.options.remnant_min, rotate: !g.pattern, effort: 1 });
+            }
+          } catch (e) {
+            if (dead || my !== run) return; // карту закрыли — поток остановлен
+            notes.push('Не удалось посчитать раскрой: ' + e.message);
+          }
+          if (dead || my !== run) return;
+          out.push({ ...g, pieces, fmts: use, notes, res, grouped: res ? groupSheets(res.sheets) : [] });
+        }
+        GLASS.set(gc, out);
+        glass.value = out;
+      } finally {
+        if (my === run && !dead) busy.value = false;
       }
-      GLASS.set(gc, out);
-      glass.value = out;
-      busy.value = false;
     }
     watch(() => props.d.glass_cut, () => { if (isGlass.value) cutAll(); });
     const glassPages = computed(() => {
@@ -1183,6 +1195,7 @@ export default {
     });
     onUnmounted(() => {
       dead = true;
+      cutter?.stop();
       ro?.disconnect();
       fro?.disconnect();
       window.removeEventListener('resize', onResize);

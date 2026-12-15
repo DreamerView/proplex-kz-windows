@@ -249,12 +249,20 @@ final class ProductionController
     /** Изделия задания поштучно: маркировка «заказ/позиция[#экземпляр]» — как в раскрое. */
     public static function units(int $jobId): array
     {
+        return self::unitsMany([$jobId])[$jobId] ?? [];
+    }
+
+    /** Изделия нескольких заданий одним запросом: id задания → изделия (как units). Заданий без изделий в ответе нет. */
+    public static function unitsMany(array $jobIds): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $jobIds)));
+        if (!$ids) return [];
         // Из снимка расчёта нужен только размер: база отдаёт один кусок JSON, а не весь снимок (он большой — разбор тормозил список и планшеты)
-        $rows = Database::pdo()->query('SELECT c.id, c.order_id, c.position, c.name, c.quantity, JSON_EXTRACT(c.snapshot, \'$.description.size\') size_json,
+        $rows = Database::pdo()->query('SELECT jo.job_id, c.id, c.order_id, c.position, c.name, c.quantity, JSON_EXTRACT(c.snapshot, \'$.description.size\') size_json,
             o.number order_number, cl.name client_name
             FROM ' . self::t('job_orders') . ' jo JOIN ' . self::t('calculations') . ' c ON c.order_id = jo.order_id
             JOIN ' . self::t('orders') . ' o ON o.id = jo.order_id LEFT JOIN ' . self::t('clients') . ' cl ON cl.id = o.client_id
-            WHERE jo.job_id = ' . $jobId . ' ORDER BY o.id, c.position, c.id')->fetchAll();
+            WHERE jo.job_id IN (' . implode(',', $ids) . ') ORDER BY jo.job_id, o.id, c.position, c.id')->fetchAll();
         $out = [];
         foreach ($rows as $it) {
             $qty = max(1, (int)$it['quantity']);
@@ -262,7 +270,7 @@ final class ProductionController
             $size = $it['size_json'] !== null ? json_decode((string)$it['size_json'], true) : null;
             $base = $it['order_number'] . '/' . ($it['position'] ?: $it['id']);
             for ($k = 1; $k <= $qty; $k++) {
-                $out[] = [
+                $out[(int)$it['job_id']][] = [
                     'mark' => $base . ($qty > 1 ? "#$k" : ''), 'base' => $base, 'item_id' => (int)$it['id'],
                     'order_id' => (int)$it['order_id'], 'order_number' => $it['order_number'], 'client' => $it['client_name'],
                     'name' => $it['name'], 'size' => $size ?? '', 'instance' => $k, 'qty' => $qty,
@@ -297,12 +305,14 @@ final class ProductionController
         $kit = [];
         $meshes = [];
         $errors = [];
+        $results = []; // id расчёта → результат (или ошибка) — раскрою ниже не считать позиции второй раз
         foreach ($items as $it) {
             $base = $it['order_number'] . '/' . ($it['position'] ?: $it['id']);
             $qty = max(1, (int)$it['quantity']);
             try {
-                $res = \App\Orders::result($it, $catalog);
+                $res = $results[(int)$it['id']] = \App\Orders::result($it, $catalog);
             } catch (\Throwable $e) {
+                $results[(int)$it['id']] = $e;
                 $errors[] = "Позиция $base «{$it['name']}»: " . $e->getMessage();
                 continue;
             }
@@ -374,7 +384,7 @@ final class ProductionController
             // Те же параметры пилы, что у карты раскроя в офисе (CuttingController::show): торцевой обрез и пропил армирования
             'kerf' => (float)$set['saw_kerf'], 'trim' => (float)$set['bar_trim'], 'trim_end' => (float)($set['bar_trim_end'] ?? $set['bar_trim']),
             'kerf_reinf' => (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf']), 'remnant_min' => (float)($set['remnant_min'] ?? 0), 'whip' => 0,
-        ]) : null;
+        ], $results) : null;
         $company = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE skey IN ('company_name', 'company_phone')")->fetchAll(\PDO::FETCH_KEY_PAIR);
         return [
             // Отметки шагов подготовки — в GET /jobs/{id}; документы (и планшеты) получают задание как раньше

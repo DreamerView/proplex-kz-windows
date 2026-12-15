@@ -54,13 +54,17 @@ final class CuttingController
         return isset($r->query[$k]) && is_numeric($r->query[$k]) && $r->query[$k] >= 0 ? (float)$r->query[$k] : $default;
     }
 
-    public static function build(array $ids, Catalog $catalog, array $set, array $opt): array
+    /**
+     * $results — уже посчитанные расчёты позиций (id расчёта → результат или ошибка расчёта), например из документов задания:
+     * тогда позиции не считаются второй раз и их снимки из базы не читаются. Ответ тот же.
+     */
+    public static function build(array $ids, Catalog $catalog, array $set, array $opt, array $results = []): array
     {
         $pdo = Database::pdo();
         $in = implode(',', $ids);
         $orders = $pdo->query('SELECT id, number FROM ' . Database::table('orders') . " WHERE id IN ($in) ORDER BY id")->fetchAll(\PDO::FETCH_KEY_PAIR);
         if (!$orders) throw new HttpException('Заказы не найдены', 404);
-        $items = $pdo->query('SELECT id, order_id, position, name, quantity, construction, frozen FROM ' . Database::table('calculations')
+        $items = $pdo->query('SELECT id, order_id, position, name, quantity' . ($results ? '' : ', construction, frozen') . ' FROM ' . Database::table('calculations')
             . " WHERE order_id IN ($in) ORDER BY order_id, position, id")->fetchAll();
         $articles = array_column($pdo->query('SELECT id, sku, name, role, whip_len FROM ' . Database::table('articles'))->fetchAll(), null, 'id');
 
@@ -72,7 +76,17 @@ final class CuttingController
             $mark = $orders[$it['order_id']] . '/' . ($it['position'] ?: $it['id']);
             $qty = max(1, (int)$it['quantity']);
             try {
-                $res = \App\Orders::result($it, $catalog);
+                $res = $results[(int)$it['id']] ?? null;
+                if ($res instanceof \Throwable) throw $res;
+                if ($res === null) {
+                    // Позиции нет среди готовых (добавили между запросами) — считаем как обычно
+                    if ($results) {
+                        $q = $pdo->prepare('SELECT construction, frozen FROM ' . Database::table('calculations') . ' WHERE id = ?');
+                        $q->execute([(int)$it['id']]);
+                        $it += $q->fetch() ?: ['construction' => null, 'frozen' => null];
+                    }
+                    $res = \App\Orders::result($it, $catalog);
+                }
             } catch (\Throwable $e) {
                 $errors[] = "Позиция $mark «{$it['name']}»: " . $e->getMessage();
                 continue;
@@ -121,8 +135,11 @@ final class CuttingController
             $kerf = str_starts_with((string)$g['role'], 'reinf_') ? (float)($opt['kerf_reinf'] ?? $opt['kerf']) : $opt['kerf'];
             // Деловые остатки склада этого артикула: самые длинные отрезки — в подходящий остаток (по наименьшему излишку)
             $remUsed = [];
-            if (!empty($stockRem[$g['sku']])) {
-                $rems = array_map(fn($x) => $x + ['free' => $x['len'] - $opt['trim'], 'cuts' => []], $stockRem[$g['sku']]);
+            // Москитный профиль — остатки только своего цвета (ключ sku|цвет); остальные артикулы — по sku, как раньше
+            $gk = $g['sku'] . ($g['color'] !== '' ? '|' . $g['color'] : '');
+            $remTag = $g['color'] !== '' ? ['name' => $g['name'] . ' · ' . $g['color'], 'color' => $g['color']] : ['name' => $g['name']];
+            if (!empty($stockRem[$gk])) {
+                $rems = array_map(fn($x) => $x + ['free' => $x['len'] - $opt['trim'], 'cuts' => []], $stockRem[$gk]);
                 usort($g['pieces'], fn($a, $b) => $b['len'] <=> $a['len']);
                 $left = [];
                 foreach ($g['pieces'] as $p) {
@@ -140,14 +157,14 @@ final class CuttingController
                 $g['pieces'] = $left;
                 // Взятый остаток — не предлагать другой группе того же артикула (москитный профиль другого цвета)
                 $taken = array_column($remUsed, 'id');
-                $stockRem[$g['sku']] = array_values(array_filter($stockRem[$g['sku']], fn($x) => !in_array($x['id'], $taken, true)));
+                $stockRem[$gk] = array_values(array_filter($stockRem[$gk], fn($x) => !in_array($x['id'], $taken, true)));
             }
             if ($remUsed) $fromRem[] = ['sku' => $g['sku'], 'name' => $g['name'], 'role' => $g['role'], 'color' => $g['color'], 'bars' => $remUsed];
             // Что осталось от остатка — снова деловой остаток (если не короче минимума)
             foreach ($remUsed as $x) {
                 if ($opt['remnant_min'] <= 0 || $x['free'] < $opt['remnant_min']) continue;
-                $rk = $g['sku'] . '|' . $x['free'];
-                $remnants[$rk] ??= ['sku' => $g['sku'], 'name' => $g['name'], 'len' => $x['free'], 'qty' => 0];
+                $rk = $gk . '|' . $x['free'];
+                $remnants[$rk] ??= ['sku' => $g['sku']] + $remTag + ['len' => $x['free'], 'qty' => 0];
                 $remnants[$rk]['qty']++;
             }
             if (!$g['pieces']) {
@@ -158,8 +175,8 @@ final class CuttingController
             // Деловые остатки — список на склад
             foreach ($r['bars'] as $b) {
                 if (!$b['remnant']) continue;
-                $rk = $g['sku'] . '|' . (int)$b['free'];
-                $remnants[$rk] ??= ['sku' => $g['sku'], 'name' => $g['name'], 'len' => (int)$b['free'], 'qty' => 0];
+                $rk = $gk . '|' . (int)$b['free'];
+                $remnants[$rk] ??= ['sku' => $g['sku']] + $remTag + ['len' => (int)$b['free'], 'qty' => 0];
                 $remnants[$rk]['qty'] += $b['count'];
             }
             $whipM = $r['whips'] * $g['whip'] / 1000;

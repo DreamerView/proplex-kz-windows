@@ -25,6 +25,23 @@ const loadTurn = () => import('../components/ProductTurn.js');
 const ProductTurn = defineAsyncComponent(loadTurn);
 const PhotoView = defineAsyncComponent(() => import('../components/PhotoView.js'));
 
+/** Черновики конструктора (ctor.draft:*) старше 14 дней — убрать, иначе копятся в браузере навсегда. Раз за загрузку страницы. */
+let draftsSwept = false;
+function sweepDrafts() {
+  if (draftsSwept) return;
+  draftsSwept = true;
+  try {
+    const old = Date.now() - 14 * 86400000;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('ctor.draft:')) continue;
+      let ts = 0;
+      try { ts = +JSON.parse(localStorage.getItem(k))?.ts || 0; } catch { /* битый черновик — тоже убрать */ }
+      if (ts < old) localStorage.removeItem(k);
+    }
+  } catch { /* хранилище недоступно */ }
+}
+
 export default {
   name: 'ConstructorView',
   components: { WindowDrawing, ProductTurn, PhotoView, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
@@ -3412,6 +3429,7 @@ export default {
 
     // ---------- Черновик: после обновления страницы — тот же расчёт с несохранёнными изменениями ----------
     const draftKey = () => `ctor.draft:${orderId.value || ''}:${route.params.id || 'new'}`;
+    sweepDrafts();
     const draftRestored = ref(false);
     let draftBase = 'new';
     let savedJson = '';

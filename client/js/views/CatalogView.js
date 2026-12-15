@@ -167,7 +167,7 @@ export default {
           Кратность — упаковка или хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
           Армирование — в разделе <router-link to="/catalog/reinf">«Армирование»</router-link>, доборы — в <router-link to="/catalog/addons">«Доборах»</router-link>,
           подоконники и откосы — в <router-link to="/catalog/sills">«Подоконниках, отливах, откосах»</router-link>.</p></details>
-        <editable-table table="articles" :cols="articleCols" :filter="articleFilter" :defaults="{ role: roleFilter || 'kit', system_id: sysIdFilter }" @changed="loadLookups('articles')"/>
+        <editable-table table="articles" :cols="articleCols" :filter="articleFilter" :defaults="{ role: roleFilter || 'kit', system_id: sysIdFilter }" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'reinf'">
         <reinf-matrix/>
@@ -186,7 +186,7 @@ export default {
             (в режиме «по проёму» изделие уменьшается на эту величину; у нащельника — 0). Соединители (труба, эркер, H-профиль, «лапша») ставятся между блоками составного изделия:
             «Лицо изнутри / снаружи» — видимая ширина, «Разница глубины» — блоки разной монтажной глубины. Пилястра — снаружи на импост.
             «Бренд» и «Глубина» — добор только для систем этого бренда и монтажной глубины (например, ПРОПЛЕКС 58 мм); пусто — подходит ко всем.</p></details>
-        <editable-table table="articles" :cols="addonCols" :filter="addonFilter" @changed="loadLookups('articles')"
+        <editable-table table="articles" :cols="addonCols" :filter="addonFilter" @changed="patchLookup('articles', $event)"
           :defaults="{ role: 'addon', unit: 'м', waste_pct: 5, pack_qty: 6, addon_size: 20, ...addonFitDefaults, ...addonKindDefaults }"/>
       </template>
       <template v-else-if="table === 'glass'">
@@ -236,7 +236,7 @@ export default {
           </details>
           <div class="hw-nom__search"><input v-model.trim="hwSearch" placeholder="Поиск: артикул или наименование"><span class="muted small">цены — за единицу в валюте каталога</span></div>
           <editable-table v-if="hwCat" :key="'hc' + hwCat" table="hw_articles" :query="'catalog_id=' + hwCat" :cols="hwArtCols" :filter="hwArtFilter"
-                          group-by="grp" collapsible :defaults="{ catalog_id: hwCat, grp: 'Прочее', unit: 'шт', mount_on: 'sash', sort: 100 }" @changed="loadLookups('hw_articles')"/>
+                          group-by="grp" collapsible :defaults="{ catalog_id: hwCat, grp: 'Прочее', unit: 'шт', mount_on: 'sash', sort: 100 }" @changed="patchLookup('hw_articles', $event)"/>
         </div>
         </template>
         <template v-else-if="hwPart === 'sets'">
@@ -297,7 +297,7 @@ export default {
         <system-tree bar v-model="sysFilter" :systems="lookups.systems" :items="lookups.articles.filter(lamFilter)"/>
         <p class="muted small">Рама, створка, импост, штапик, порог и каждый добор — отдельно (у них разная ширина). Ламинация изделия = Σ по профилям: метры × цена профиля × (1 + надбавка плёнки %).
           Пусто — цена плёнки из таблицы цветов. Начальные цены — 15 ₸ за мм видимой ширины (рама 63 мм → 950 ₸).</p>
-        <editable-table table="articles" edit-only :cols="lamCols" :filter="lamFilterSys" group-by="system_id" :group-labels="lamGroupLabels" collapsible :row-sort="lamSort" @changed="loadLookups('articles')"/>
+        <editable-table table="articles" edit-only :cols="lamCols" :filter="lamFilterSys" group-by="system_id" :group-labels="lamGroupLabels" collapsible :row-sort="lamSort" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'acc_colors'">
         <div class="pal-g">
@@ -325,8 +325,8 @@ export default {
         <h3 class="cat-h3">Полотна</h3>
         <editable-table table="mosq_meshes" :cols="mosqMeshCols" :defaults="{ waste_pct: 10, sort: 100 }"/>
         <h3 class="cat-h3">Комплектующие <small>профиль, уголки, шнур, крепления, ручки</small></h3>
-        <editable-table table="articles" :cols="mosqArtCols" :filter="(a) => a.role === 'mosq_profile' || a.role === 'mosq_kit'"
-                        :defaults="{ role: 'mosq_kit', unit: 'шт', category: 'Москитные сетки', system_id: null }" @changed="loadLookups('articles')"/>
+        <editable-table table="articles" :cols="mosqArtCols" :filter="mosqFilter"
+                        :defaults="{ role: 'mosq_kit', unit: 'шт', category: 'Москитные сетки', system_id: null }" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'sills'">
         <!-- Узел примыкания: где что стоит; номера — как в таблице -->
@@ -350,8 +350,8 @@ export default {
             F-профиль — по наружному краю (у верхних углов длиннее на глубину откоса); утеплитель — под панель, м².
             Работа «Монтаж откосов» — за погонный метр, в <router-link to="/rules/labor">«Правилах → Работы и монтаж»</router-link>.
             Цвет подоконника и отлива с доплатой — в <router-link to="/catalog/acc_colors">«Цветах комплектующих»</router-link>.</p></details>
-        <editable-table table="articles" :cols="sillCols" :filter="(a) => SILL_ROLES.some((r) => r.v === a.role)" :row-sort="sillSort"
-                        :defaults="{ role: 'slope', unit: 'м²', waste_pct: 10, category: 'Подоконники, отливы, сетки', system_id: null }" @changed="loadLookups('articles')"/>
+        <editable-table table="articles" :cols="sillCols" :filter="sillFilter" :row-sort="sillSort"
+                        :defaults="{ role: 'slope', unit: 'м²', waste_pct: 10, category: 'Подоконники, отливы, сетки', system_id: null }" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'suppliers'">
         <editable-table table="suppliers" :cols="supplierCols" @changed="loadLookups('suppliers')"/>
@@ -401,10 +401,34 @@ export default {
     const roleFilter = ref('');
     const supFilter = ref('');
     const q = ref('');
-    onMounted(() => loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_articles', 'hw_options'));
+    onMounted(() => loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_options'));
     const hwOptItems = ref([]);
-    const loadHwOptItems = () => api.adminList('hw_option_items').then((r) => (hwOptItems.value = r.data));
-    onMounted(loadHwOptItems);
+    const loadHwOptItems = () => api.adminList('hw_option_items').then((r) => (hwOptItems.value = r.data)).catch(() => {});
+    // Номенклатура фурнитуры (~0,4 МБ) и состав опций нужны только на вкладке «Фурнитура» — грузим при первом заходе на неё
+    let hwLoaded = false;
+    watch(table, (t) => {
+      if (t !== 'hardware' || hwLoaded) return;
+      hwLoaded = true;
+      loadLookups('hw_articles').catch(() => (hwLoaded = false));
+      loadHwOptItems();
+    }, { immediate: true });
+    // Сохранили строку в таблице — поправить справочник на месте, без перезагрузки всего списка (/admin/articles ~0,5 МБ).
+    // Добавление, отмена и правка полей, по которым сервер сортирует список, — полная перезагрузка (порядок как раньше).
+    const RELOAD_FIELDS = { articles: ['system_id', 'role', 'thickness_mm', 'reinf_cat_id'], hw_articles: ['catalog_id', 'sort', 'grp', 'sku'] };
+    function patchLookup(t, ev) {
+      const list = lookups[t];
+      if (ev?.op === 'update' && ev.row && !RELOAD_FIELDS[t].includes(ev.field)) {
+        const i = list.findIndex((a) => a.id === ev.row.id);
+        if (i >= 0) { list[i] = { ...list[i], ...ev.row }; return; }
+      } else if (ev?.op === 'delete') {
+        lookups[t] = list.filter((a) => a.id !== ev.id);
+        return;
+      }
+      return loadLookups(t);
+    }
+    // Фильтры таблиц — одни и те же функции (новая стрелка в шаблоне на каждой отрисовке заставляла таблицу пересчитываться)
+    const mosqFilter = (a) => a.role === 'mosq_profile' || a.role === 'mosq_kit';
+    const sillFilter = (a) => SILL_ROLES.some((r) => r.v === a.role);
     const systemsOpt = opt.systems();
     const suppliersOpt = () => lookups.suppliers.map((s) => ({ v: s.id, t: s.name }));
     const sup = { f: 'supplier_id', label: 'Поставщик', type: 'select', options: suppliersOpt, empty: '— не указан —', w: 170 };
@@ -926,8 +950,8 @@ export default {
       { f: 'note', label: 'Примечание', type: 'text', w: 160, more: true },
     ];
     // ----- Примерка состава фурнитуры -----
-    const hwOptCodes = ref([]);
-    api.adminList('hw_options').then((r) => (hwOptCodes.value = r.data.filter((o) => o.code).map((o) => ({ code: o.code, name: o.name })))).catch(() => {});
+    // Опции фурнитуры уже есть в справочнике (lookups.hw_options) — второй запрос того же списка не нужен
+    const hwOptCodes = computed(() => lookups.hw_options.filter((o) => o.code).map((o) => ({ code: o.code, name: o.name })));
     const tryF = reactive({ opening: 'tilt_turn', w: 700, h: 1300, kg: 30, codes: [] });
     const tryRes = ref(null);
     async function runTry() {
@@ -1114,6 +1138,7 @@ export default {
       lamCols, lamFilter, lamSort, lamGroupLabels,
       mosqSysCols, mosqMeshCols, mosqArtCols, hwOptCols, glassOptCols,
       articleCols, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
-      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw };
+      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
+      patchLookup, mosqFilter, sillFilter };
   },
 };

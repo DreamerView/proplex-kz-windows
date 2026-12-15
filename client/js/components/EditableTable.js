@@ -157,7 +157,8 @@ export default {
         Object.assign(row, data);
         savedId.value = row.id;
         setTimeout(() => (savedId.value = null), 700);
-        emit('changed');
+        // Что изменилось — чтобы родитель мог поправить свои справочники без перезагрузки
+        emit('changed', { op: 'update', row: data, field });
       } catch (e) {
         error.value = errText(e);
       }
@@ -207,7 +208,7 @@ export default {
         rows.value.push(data);
         offerUndo(res.audit_id, 'Строка добавлена');
         refresh();
-        emit('changed');
+        emit('changed', { op: 'create', row: data });
       } catch (e) {
         error.value = errText(e);
       }
@@ -220,7 +221,7 @@ export default {
         rows.value = rows.value.filter((r) => r.id !== row.id);
         offerUndo(res.audit_id, `Удалено: «${row.sku || row.name || '#' + row.id}»`);
         refresh();
-        emit('changed');
+        emit('changed', { op: 'delete', id: row.id });
       } catch (e) {
         error.value = errText(e);
       }

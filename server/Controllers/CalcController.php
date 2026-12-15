@@ -117,6 +117,13 @@ final class CalcController
         if (!is_array($construction)) {
             throw new HttpException('Нет данных конструкции', 422);
         }
+        // Наценки (общая и по разделам): пусто — по настройкам, иначе число 0…1000 %
+        foreach (['markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct'] as $k) {
+            $v = $construction[$k] ?? null;
+            if ($v !== null && $v !== '' && (!is_numeric($v) || (float)$v < 0 || (float)$v > 1000)) {
+                throw new HttpException('Наценка от 0 до 1000 %', 422, [$k => 'Наценка от 0 до 1000 %']);
+            }
+        }
         $orderId = array_key_exists('order_id', $in) ? ((int)$in['order_id'] ?: null) : ($old['order_id'] ?? null);
         if ($orderId) {
             $s = Database::pdo()->prepare('SELECT id FROM ' . Database::table('orders') . ' WHERE id = ?');

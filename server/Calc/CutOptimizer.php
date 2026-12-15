@@ -126,30 +126,40 @@ final class CutOptimizer
     private static function pack(array $pieces, float $usable, float $kerf, bool $bestFit): array
     {
         $bars = [];
+        $free = [];  // свободно в хлысте (те же вычитания, что и раньше — результат тот же до бита)
+        $open = [];  // хлысты, куда ещё влезает самый короткий отрезок (по порядку хлыстов — «первый подходящий» тот же)
+        // Отрезки идут от длинных к коротким: самый короткий — последний; хлыст, куда не влезает и он, больше не проверяется
+        $min = $pieces ? (float)end($pieces)['len'] : 0.0;
         foreach ($pieces as $p) {
             // Отрезок влезает, если свободно не меньше его длины; пропил вычитается после реза
             // (у последнего отрезка в торце хлыста пропил не нужен — остаток просто станет ≤ 0).
             $need = $p['len'] + $kerf;
             $target = null;
-            foreach ($bars as $i => $bar) {
-                if ($bar['free'] + 1e-6 < $p['len']) {
+            foreach ($open as $i => $_) {
+                if ($free[$i] + 1e-6 < $p['len']) {
                     continue;
                 }
                 if (!$bestFit) {
                     $target = $i;
                     break;
                 }
-                if ($target === null || $bar['free'] < $bars[$target]['free']) {
+                if ($target === null || $free[$i] < $free[$target]) {
                     $target = $i;
                 }
             }
             if ($target === null) {
-                $bars[] = ['pieces' => [$p], 'free' => $usable - $need];
+                $target = count($bars);
+                $bars[] = ['pieces' => [$p], 'free' => 0];
+                $free[$target] = $usable - $need;
+                $open[$target] = true;
             } else {
                 $bars[$target]['pieces'][] = $p;
-                $bars[$target]['free'] -= $need;
+                $free[$target] -= $need;
             }
+            if ($free[$target] + 1e-6 < $min) unset($open[$target]);
         }
+        foreach ($bars as $i => &$bar) $bar['free'] = $free[$i];
+        unset($bar);
         return $bars;
     }
 }

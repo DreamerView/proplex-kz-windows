@@ -106,6 +106,11 @@ final class ShopController
     {
         if (self::$staleDone) return;
         self::$staleDone = true;
+        // Не чаще раза в 5 минут на всю программу (метка storage/.shop_stale): опросы планшетов и экрана «Сейчас в цеху»
+        // идут каждые 20–30 секунд, а запись в таблицу работ мешает отметкам. Автозакрытие запаздывает не больше чем на 5 минут.
+        $mark = BASE_PATH . '/storage/.shop_stale';
+        if (@filemtime($mark) > time() - 300) return;
+        @touch($mark);
         $cut = time() - self::MAX_SESSION_H * 3600;
         try {
             Database::pdo()->prepare('UPDATE ' . self::t('shop_sessions') . ' SET ended_at = started_at + INTERVAL ' . self::MAX_SESSION_H . " HOUR, end_reason = 'auto'
@@ -213,12 +218,22 @@ final class ShopController
         self::need();
         $u = Auth::user();
         if (!$u || empty($u['id'])) throw new HttpException('Войдите в программу', 401);
-        if (!self::eligible($u)) throw new HttpException('Планшет цеха — для сотрудников цеха (сборщики, роль «Цех» и те, кто отмечает этапы)', 403);
-        if (($u['role'] ?? '') === 'worker' && (Auth::me()['user']['onboard'] ?? false)) {
+        $uid = (int)$u['id'];
+        // Профиль сотрудника и отметка регистрации — одним запросом (планшет спрашивает каждые 20–30 секунд;
+        // раньше здесь были полный Auth::me и запись в базу на каждый запрос)
+        $q = Database::pdo()->prepare('SELECT area, photo_id, pin_hash, stations, pw_temp, onboarded_at FROM ' . self::t('staff') . ' WHERE user_id = ?');
+        $q->execute([$uid]);
+        $row = $q->fetch() ?: null;
+        if (!self::eligible($u, $row['area'] ?? 'shop')) throw new HttpException('Планшет цеха — для сотрудников цеха (сборщики, роль «Цех» и те, кто отмечает этапы)', 403);
+        // Регистрация не пройдена — как Auth::onboardPending: нет профиля, временный пароль или нет даты регистрации
+        if (($u['role'] ?? '') === 'worker' && (!$row || $row['pw_temp'] || !$row['onboarded_at'])) {
             throw new HttpException('Сначала пройдите регистрацию в личном кабинете: свой пароль, фото, данные, удостоверение', 403);
         }
-        HrController::ensureStaff((int)$u['id']);
-        return [$u, self::staffRow((int)$u['id'])];
+        if (!$row) {
+            HrController::ensureStaff($uid); // профиля ещё нет — создаётся (участок «цех»)
+            return [$u, self::staffRow($uid)];
+        }
+        return [$u, ['area' => $row['area'], 'photo_id' => $row['photo_id'], 'pin_hash' => $row['pin_hash'], 'stations' => $row['stations']]];
     }
 
     /**
@@ -509,12 +524,16 @@ final class ShopController
         foreach ($open->fetchAll() as $o) $working[(int)$o['job_id']][] = ['id' => (int)$o['user_id'], 'name' => $o['name'], 'since_ms' => self::ms($o['started_at'])];
         $my = self::mySession($uid);
         $paused = self::myPaused($uid);
+        // Изделия и отметки всех заданий списка — несколькими запросами на весь список, а не по запросу на каждое задание
+        $jids = array_map('intval', array_column($jobs, 'id'));
+        $unitsAll = ProductionController::unitsMany($jids);
+        $doneAll = self::doneMaps(array_keys($unitsAll), $st, $uid);
         $out = [];
         foreach ($jobs as $j) {
             $jid = (int)$j['id'];
-            $units = ProductionController::units($jid);
+            $units = $unitsAll[$jid] ?? [];
             if (!$units) continue;
-            $done = self::doneMap($jid, $st, $uid);
+            $done = $doneAll[$jid] ?? [];
             $orders = [];
             foreach ($units as $un) $orders[$un['order_number']] ??= ['number' => $un['order_number'], 'client' => $un['client']];
             $mine = $my && $my['job_id'] === $jid && $my['station'] === $st['code'] ? ['state' => 'work', 'since_ms' => $my['started_ms']]
@@ -580,14 +599,15 @@ final class ShopController
         $orders = Database::pdo()->query('SELECT o.id, o.number, o.install_date, c.name client_name FROM ' . self::t('job_orders') . ' jo JOIN ' . self::t('orders')
             . ' o ON o.id = jo.order_id LEFT JOIN ' . self::t('clients') . ' c ON c.id = o.client_id WHERE jo.job_id = ' . $job['id'] . ' ORDER BY o.id')->fetchAll();
         $kitGroups = ['hardware' => ['Фурнитура', 'Фурнитура: крепёж и аксессуары'], 'seal' => ['Уплотнитель'], 'mosquito' => ['Москитные сетки'], 'qc' => ['Соединения и крепёж', 'Комплектующие и расходники']][$st['view']] ?? [];
+        $units = ProductionController::units($job['id']); // и для списка изделий, и для отметок (state) — один раз
         return ['data' => [
             'job' => ['id' => $job['id'], 'number' => $job['number'], 'title' => $job['title'], 'due_date' => $job['due_date'], 'status' => $job['status'], 'notes' => $job['notes']],
-            'orders' => $orders, 'station' => $st, 'units' => ProductionController::units($job['id']),
+            'orders' => $orders, 'station' => $st, 'units' => $units,
             'products' => $sheets['products'], 'glass' => $sheets['glass'], 'meshes' => $sheets['meshes'],
             'kit' => array_values(array_filter($sheets['kit'], fn($k) => in_array($k['group'], $kitGroups, true))),
             'cutting' => $sheets['cutting'], 'bead_apart' => $beadApart, 'mosq_apart' => $mosqApart, 'mesh_cloth' => $meshCloth,
             'glass_cut' => $glassCut, 'errors' => $sheets['errors'],
-            'hint' => self::stageHint($st), 'state' => self::state($job, $st, (int)$u['id']),
+            'hint' => self::stageHint($st), 'state' => self::state($job, $st, (int)$u['id'], $units),
         ]];
     }
 
@@ -891,22 +911,34 @@ final class ShopController
     /** Отметки участка в задании: изделие → кто и когда (с планшета) или «на доске» (галочка этапа без сотрудника). */
     private static function doneMap(int $jobId, array $st, int $uid): array
     {
+        return self::doneMaps([$jobId], $st, $uid)[$jobId] ?? [];
+    }
+
+    /** Отметки участка сразу в нескольких заданиях (два запроса на все): id задания → как doneMap. */
+    private static function doneMaps(array $jobIds, array $st, int $uid): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $jobIds)));
+        if (!$ids) return [];
+        $in = implode(',', $ids);
         $pdo = Database::pdo();
         $out = [];
         if ($stage = self::stageOf($st)) {
-            $q = $pdo->prepare('SELECT mark, done_at FROM ' . self::t('job_progress') . ' WHERE job_id = ? AND stage = ?');
-            $q->execute([$jobId, $stage]);
-            foreach ($q->fetchAll() as $x) $out[$x['mark']] = ['by' => null, 'at' => $x['done_at'], 'mine' => false, 'board' => true];
+            $q = $pdo->prepare('SELECT job_id, mark, done_at FROM ' . self::t('job_progress') . " WHERE job_id IN ($in) AND stage = ?");
+            $q->execute([$stage]);
+            foreach ($q->fetchAll() as $x) $out[(int)$x['job_id']][$x['mark']] = ['by' => null, 'at' => $x['done_at'], 'mine' => false, 'board' => true];
         }
-        $q = $pdo->prepare('SELECT d.mark, d.user_id, d.done_at, u.name FROM ' . self::t('shop_done') . ' d LEFT JOIN ' . self::t('users') . ' u ON u.id = d.user_id WHERE d.job_id = ? AND d.station = ?');
-        $q->execute([$jobId, $st['code']]);
-        foreach ($q->fetchAll() as $x) $out[$x['mark']] = ['by' => $x['name'], 'at' => $x['done_at'], 'mine' => (int)$x['user_id'] === $uid, 'board' => false];
+        // Отметка с планшета важнее галочки на доске — идёт второй и перекрывает её
+        $q = $pdo->prepare('SELECT d.job_id, d.mark, d.user_id, d.done_at, u.name FROM ' . self::t('shop_done') . ' d LEFT JOIN ' . self::t('users')
+            . " u ON u.id = d.user_id WHERE d.job_id IN ($in) AND d.station = ?");
+        $q->execute([$st['code']]);
+        foreach ($q->fetchAll() as $x) $out[(int)$x['job_id']][$x['mark']] = ['by' => $x['name'], 'at' => $x['done_at'], 'mine' => (int)$x['user_id'] === $uid, 'board' => false];
         return $out;
     }
 
-    private static function state(array $job, array $st, int $uid): array
+    /** $units — изделия задания, если уже прочитаны в этом запросе (не читать второй раз). */
+    private static function state(array $job, array $st, int $uid, ?array $units = null): array
     {
-        $units = ProductionController::units($job['id']);
+        $units ??= ProductionController::units($job['id']);
         $done = array_intersect_key(self::doneMap($job['id'], $st, $uid), array_flip(array_column($units, 'mark')));
         $q = Database::pdo()->prepare('SELECT ss.user_id, ss.started_at, u.name FROM ' . self::t('shop_sessions') . ' ss JOIN ' . self::t('users')
             . ' u ON u.id = ss.user_id WHERE ss.job_id = ? AND ss.station = ? AND ss.ended_at IS NULL');

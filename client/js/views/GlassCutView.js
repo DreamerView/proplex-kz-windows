@@ -267,13 +267,14 @@ export default {
       : { trim: null, gap: null, remnant_min: null, deduct: null, effort: 2, ...obj(load(LS.opt, {}, 'session')) });
     const defaults = ref({});
     const templates = ref([]);
-    const custom = ref(arr(load(LS.custom, [], 'session')).filter((c) => c && c.key && +c.w > 0 && +c.h > 0));
+    // Внутри задания свои форматы и выбор листов — с нуля, как на планшетах (правки там живут, пока открыта карта, и в браузер не пишутся)
+    const custom = ref(props.embedded ? [] : arr(load(LS.custom, [], 'session')).filter((c) => c && c.key && +c.w > 0 && +c.h > 0));
     const manual = ref(arr(load(LS.manual, [])).filter((m) => m && typeof m === 'object'));
     // Стёкла вручную идут в раскрой, только если их вписали или поправили сейчас, нажали «Раскроить» у списка
     // или отметили галочку: старый список из браузера сам к заказу не подмешивается
     const useManual = ref(false);
     /** Выбор листов по видам стекла: только то, что поменяли руками (вкл. / выкл.), — новые шаблоны подхватываются сами. */
-    const cfg = reactive(Object.fromEntries(Object.entries(obj(load(LS.cfg, {}))).filter(([, c]) => c && Array.isArray(c.on) && Array.isArray(c.off))));
+    const cfg = reactive(Object.fromEntries(Object.entries(props.embedded ? {} : obj(load(LS.cfg, {}))).filter(([, c]) => c && Array.isArray(c.on) && Array.isArray(c.off))));
     const saving = ref(false);
     const tplKey = ref(0);
     const own = reactive({ w: null, h: null });
@@ -290,8 +291,8 @@ export default {
     watch(opt, (v) => { if (!props.embedded) keep(LS.opt, { ...v }, 'session'); }, { deep: true });
     // Правят список вручную — значит, он нужен в раскрое
     watch(manual, (v) => { keep(LS.manual, v); useManual.value = true; }, { deep: true });
-    watch(custom, (v) => keep(LS.custom, v, 'session'), { deep: true });
-    watch(cfg, (v) => keep(LS.cfg, v), { deep: true });
+    watch(custom, (v) => { if (!props.embedded) keep(LS.custom, v, 'session'); }, { deep: true });
+    watch(cfg, (v) => { if (!props.embedded) keep(LS.cfg, v); }, { deep: true });
 
     const sheetCols = [
       { f: 'name', label: 'Название', type: 'text', w: 150 },

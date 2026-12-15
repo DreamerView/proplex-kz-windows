@@ -97,8 +97,28 @@ final class Engine
 
     public function __construct(private readonly Catalog $catalog) {}
 
+    /** Узел конструкции из запроса: не объект — глухая часть; дети не списком — пусто (дальше 422 «минимум 2 части»). */
+    private static function cleanNode(mixed $n): array
+    {
+        if (!is_array($n)) return ['sash' => 'fixed'];
+        if (array_key_exists('children', $n)) $n['children'] = is_array($n['children']) ? array_map([self::class, 'cleanNode'], $n['children']) : [];
+        if (isset($n['inner']) && is_array($n['inner'])) $n['inner'] = self::cleanNode($n['inner']);
+        return $n;
+    }
+
+    /** Наценка, %: от 0 до 1000 (отрицательная дала бы цену ниже себестоимости и даже минус). */
+    private static function clampMarkup(float $v): float
+    {
+        return max(0.0, min(1000.0, $v));
+    }
+
     public function calculate(array $c): array
     {
+        // Битая конструкция (корень, доборы, допы не объектом; дети не списком) — не ошибка 500
+        foreach (['extras', 'addons'] as $k) {
+            if (isset($c[$k]) && !is_array($c[$k])) unset($c[$k]);
+        }
+        if (array_key_exists('root', $c)) $c['root'] = self::cleanNode($c['root']);
         $this->c = $c;
         $this->sys = $this->catalog->system((int)($c['system_id'] ?? 0));
         $this->roles = $this->catalog->articlesForSystem((int)$this->sys['id']);
@@ -211,15 +231,15 @@ final class Engine
         usort($bom, fn($a, $b) => [$a['order'], $a['name']] <=> [$b['order'], $b['name']]);
 
         $qty = min(1000, max(1, (int)($c['quantity'] ?? 1)));
-        $markup = isset($c['markup_pct']) && $c['markup_pct'] !== '' && $c['markup_pct'] !== null
-            ? (float)$c['markup_pct'] : (float)$this->set['markup_pct'];
+        $markup = self::clampMarkup(isset($c['markup_pct']) && $c['markup_pct'] !== '' && $c['markup_pct'] !== null
+            ? (float)$c['markup_pct'] : (float)$this->set['markup_pct']);
         // Наценка по разделам: изделие — общая; стеклопакеты, сборка, монтаж — своя (в расчёте → в настройках → как общая)
         $markups = [];
         foreach (array_keys($sections) as $sec) {
             $k = 'markup_' . $sec . '_pct';
             $own = $c[$k] ?? null;
             $markups[$sec] = $sec === 'product' ? $markup
-                : (is_numeric($own) ? (float)$own : (is_numeric($this->set[$k] ?? null) ? (float)$this->set[$k] : $markup));
+                : self::clampMarkup(is_numeric($own) ? (float)$own : (is_numeric($this->set[$k] ?? null) ? (float)$this->set[$k] : $markup));
         }
         $cost = $materials + $labor;
         $price = 0.0;

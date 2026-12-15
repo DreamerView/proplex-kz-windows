@@ -123,19 +123,24 @@ final class Engine
         $this->sys = $this->catalog->system((int)($c['system_id'] ?? 0));
         $this->roles = $this->catalog->articlesForSystem((int)$this->sys['id']);
         $this->set = $this->catalog->settings();
-        $this->addons = $this->resolveAddons($c);
-        [$W, $H] = $this->productSize($c);
-        if ($W < 300 || $W > 6000 || $H < 300 || $H > 6000) {
+        // Отдельное изделие без окна: москитная сетка или стеклопакет по размеру (c.item)
+        $item = self::looseItem($c);
+        $this->addons = $item ? [] : $this->resolveAddons($c);
+        [$W, $H] = $item ? [(int)round((float)($c['width'] ?? 0)), (int)round((float)($c['height'] ?? 0))] : $this->productSize($c);
+        if ($item && ($W < 150 || $W > 6000 || $H < 150 || $H > 6000)) {
+            throw new HttpException(($item === 'mosq' ? 'Размер сетки' : 'Размер стеклопакета') . " $W × $H мм: допустимо 150–6000 мм", 422);
+        }
+        if (!$item && ($W < 300 || $W > 6000 || $H < 300 || $H > 6000)) {
             throw new HttpException("Габариты изделия $W × $H мм: допустимо 300–6000 мм", 422);
         }
         $this->glassById = $this->catalog->glassById();
-        $this->hw = $this->catalog->hardware((int)($c['hardware_id'] ?? 0));
+        $this->hw = $item ? ['id' => 0, 'name' => ''] : $this->catalog->hardware((int)($c['hardware_id'] ?? 0));
         $this->colors = [
             'out' => $this->catalog->color((int)($c['color_out_id'] ?? 0)),
             'in' => $this->catalog->color((int)($c['color_in_id'] ?? 0)),
         ];
         $this->colored = (float)$this->colors['out']['price_per_m'] > 0 || (float)$this->colors['in']['price_per_m'] > 0;
-        $this->checkAccess($c);
+        if (!$item) $this->checkAccess($c);
         // Профиль, окрашенный в массе (коричневый, антрацит, чёрный): доплата к профилю, цвет — на рисунке там, где нет плёнки
         $this->mass = null;
         if (!empty($c['mass_color_id'])) {
@@ -154,10 +159,15 @@ final class Engine
             $this->acc[$el] = $this->catalog->accColor($el, (int)($c['acc'][$el] ?? 0));
         }
         $defaultGlass = (int)($c['glass_id'] ?? 0);
-        if (!isset($this->glassById[$defaultGlass]) && !$this->catalog->glass($defaultGlass)) {
+        if ($item !== 'mosq' && !isset($this->glassById[$defaultGlass]) && !$this->catalog->glass($defaultGlass)) {
             throw new HttpException('Не выбрано заполнение (стеклопакет)', 422);
         }
-        $extras = $c['extras'] ?? [];
+        $extras = $item ? [] : ($c['extras'] ?? []);
+        if ($item) {
+            // замечания справочника по системе, фурнитуре и цветам окна к отдельной сетке / стеклопакету не относятся
+            $this->noticeSkip = array_keys($this->catalog->notices);
+            $this->looseBuild($c, $item, $W, $H, $defaultGlass);
+        } else {
         // Низ двери: alu — алюминиевый порог, pvc — порог ПВХ, пусто — рамный профиль (как у окна)
         $this->thresholdKind = in_array($extras['threshold'] ?? '', ['alu', 'pvc'], true) ? $extras['threshold'] : '';
         $this->wantThreshold = $this->thresholdKind !== '';
@@ -202,6 +212,7 @@ final class Engine
         $this->accessoryColors($extras);
         $this->kitRules($extras);
         $this->labor($W, $H, !empty($extras['install']));
+        }
 
         $area = max(0.01, $this->count['area_m2']);
         $materials = $labor = 0.0;
@@ -248,7 +259,7 @@ final class Engine
 
         return [
             'geometry' => [
-                'width' => $W, 'height' => $H, 'kind' => $s['kind'], 'addons' => $this->addonGeometry($W, $H),
+                'width' => $W, 'height' => $H, 'kind' => $s['kind'], 'item' => $item ?: null, 'addons' => $this->addonGeometry($W, $H),
                 'outer' => $this->outerSize($W, $H), 'opening' => $this->openingInfo($c),
                 'frame_h' => (float)$s['frame_h'], 'mullion_h' => (float)$s['mullion_h'], 'sash_h' => (float)$s['sash_h'], 'overlap' => (float)$s['sash_overlap'], 'depth' => (int)$s['depth_mm'],
                 'color_out' => $this->colors['out']['hex'], 'color_in' => $this->colors['in']['hex'],
@@ -302,7 +313,7 @@ final class Engine
             'lamination' => array_map(fn($col) => (float)$col['price_per_m'] > 0 ? ['id' => (int)$col['id'], 'name' => $col['name'], 'code' => $col['code'] ?? '', 'hex' => $col['hex'], 'price_per_m' => (float)$col['price_per_m'], 'lam_pct' => (float)($col['lam_pct'] ?? 0)] : null, $this->colors),
             'warnings' => array_values(array_unique(array_merge(
                 $this->noPrice ? ['Не проставлены цены (' . count($this->noPrice) . ' поз.) — посчитаны как 0 ₸: ' . implode('; ', $this->noPrice) . '. Укажите цену в «Материалы и цены»'] : [],
-                array_values($this->catalog->notices), $this->warnings))),
+                array_values(array_diff_key($this->catalog->notices, array_flip($this->noticeSkip))), $this->warnings))),
             'no_price' => $this->noPrice,
             'issues' => $this->issues,
         ];
@@ -1597,6 +1608,54 @@ final class Engine
         return $parts;
     }
 
+    /** Ключи замечаний справочника, не относящихся к отдельному изделию (сетка, стеклопакет). */
+    private array $noticeSkip = [];
+
+    /** Отдельное изделие: 'mosq' — москитная сетка, 'glass' — стеклопакет по размеру; иначе '' (окно, дверь). */
+    public static function looseItem(array $c): string
+    {
+        $i = (string)($c['item'] ?? '');
+        return in_array($i, ['mosq', 'glass'], true) ? $i : '';
+    }
+
+    /**
+     * Отдельная сетка или стеклопакет: одна «ячейка» во весь размер — без рамы, створок, комплектации окна и монтажа.
+     * Сетка: W × H — размер рамки сетки (как она получится), считается тем же расчётом, что и сетка окна.
+     * Стеклопакет: W × H — размер стеклопакета, цена за м² (не меньше минимальной площади) + опции стекла.
+     */
+    private function looseBuild(array $c, string $item, int $W, int $H, int $glassId): void
+    {
+        $rect = ['x' => 0, 'y' => 0, 'w' => $W, 'h' => $H];
+        $cell = ['path' => '', 'type' => $item === 'mosq' ? 'mosq' : 'fixed', 'sash' => null, 'parts' => [], 'glazing' => $rect, 'light' => $rect] + $rect;
+        if ($item === 'glass') {
+            $glass = $this->glassById[$glassId] ?? $this->catalog->glass($glassId) ?? throw new HttpException('Не выбран стеклопакет', 422);
+            $this->curGlassOpts = array_map('intval', (array)($c['glass_opts'] ?? []));
+            $area = $W * $H / 1e6;
+            $this->glassLimits($glass, $W, $H, $area);
+            $this->fillArea += $area;
+            $this->count['glass']++;
+            $this->line('glass_' . $glass['id'], $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'], $glass['name'], 'м²',
+                (float)$glass['price_m2'], max($area, (float)$glass['min_area']), $area, 30);
+            $this->fillsInfo[] = [$area, 0.0, (float)$glass['weight_m2'] * $area];
+            $cell['parts'][] = ['rect' => $rect, 'kg' => (float)$glass['weight_m2'] * $area,
+                'glass' => ['id' => (int)$glass['id'], 'w' => $W, 'h' => $H, 'formula' => $glass['formula'], 'name' => $glass['name'],
+                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
+                    'opts' => $this->glassOptions($glass, $area)]];
+        } else {
+            // Сетка W × H = световой проём + 2 × запас системы → проём для расчёта = размер − 2 × запас
+            $sys = $this->catalog->mosqSystem((int)($c['mosq_system_id'] ?? 0)) ?? throw new HttpException('Нет москитных систем в справочнике («Материалы и цены → Москитные сетки»)', 422);
+            $add = (float)$sys['size_add'];
+            $this->hasMosquito = true;
+            $this->meshGeo = null;
+            $cell['mosquito'] = true;
+            $cell['mesh'] = $this->mosquitoNet(['w' => $W - 2 * $add, 'h' => $H - 2 * $add], [], 1);
+            if ($this->meshGeo) $cell['mesh_geo'] = $this->meshGeo;
+            $cell['mesh_cross'] = (int)(end($this->meshes)['cross'] ?? 0);
+        }
+        $this->count['area_m2'] = $W * $H / 1e6;
+        $this->geo['cells'][] = $cell;
+    }
+
     /** Заполнение (стеклопакет или сэндвич-панель) + штапик и уплотнитель. */
     private function fill(array $r, int $glassId): array
     {
@@ -2737,6 +2796,16 @@ final class Engine
     /** Человекочитаемое описание изделия — для КП и списка позиций. */
     private function describe(array $c, int $W, int $H): array
     {
+        if ($item = self::looseItem($c)) {
+            $g = $this->geo['cells'][0]['parts'][0]['glass'] ?? null;
+            return array_filter([
+                'size' => "$W × $H мм",
+                'glass' => $g ? ($g['kind'] === 'panel' ? $g['name'] : "{$g['formula']} ({$g['thickness']} мм)") : '',
+                'extras' => $item === 'mosq' ? 'москитная сетка' . ($this->mosqNames ? ': ' . implode('; ', array_unique($this->mosqNames)) : '') . (($this->acc['mosquito']['name'] ?? '') !== '' ? ', цвет ' . $this->acc['mosquito']['name'] : '')
+                    : (($this->optNames) ? implode(', ', array_unique($this->optNames)) : ''),
+                'weight' => ($this->set['show_weight'] ?? '0') === '1' && $item === 'glass' ? '≈ ' . str_replace('.', ',', (string)$this->physics($W, $H)['weight_kg']) . ' кг' : '',
+            ], fn($v) => $v !== '');
+        }
         $fills = [];
         $openings = [];
         foreach ($this->geo['cells'] as $cell) {

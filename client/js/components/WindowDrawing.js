@@ -132,7 +132,37 @@ export default {
   emits: ['shape-drag', 'select', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
   template: `
     <div class="drawing-wrap" ref="wrap" @click.self="editable && $emit('select', null)">
-    <svg ref="svg" class="drawing" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'is-dragging': drag, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
+    <!-- Отдельное изделие: москитная сетка или стеклопакет по размеру — простой вид с размерами -->
+    <svg v-if="geometry.item" class="drawing drawing--item" :class="{ 'drawing--bare': bare }" :viewBox="itemBox" xmlns="http://www.w3.org/2000/svg" role="img"
+         :aria-label="(geometry.item === 'mosq' ? 'Москитная сетка ' : 'Стеклопакет ') + geometry.width + ' × ' + geometry.height + ' мм'">
+      <defs>
+        <linearGradient :id="uid + 'iglass'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dcedf9"/><stop offset=".55" stop-color="#b6d6ef"/><stop offset="1" stop-color="#8fbde3"/></linearGradient>
+        <pattern :id="uid + 'imesh'" :width="meshStep" :height="meshStep" patternUnits="userSpaceOnUse">
+          <path :d="'M0 0H' + meshStep + 'M0 0V' + meshStep" stroke="#5b6675" :stroke-width="meshStep / 9" stroke-opacity=".55" fill="none"/></pattern>
+      </defs>
+      <template v-if="geometry.item === 'glass'">
+        <rect x="0" y="0" :width="geometry.width" :height="geometry.height" :fill="'url(#' + uid + 'iglass)'" stroke="#4a6a86" :stroke-width="itemLine"/>
+        <rect :x="itemSpacer" :y="itemSpacer" :width="geometry.width - 2 * itemSpacer" :height="geometry.height - 2 * itemSpacer" fill="none" stroke="#7d8b99" :stroke-width="itemLine * .8" stroke-opacity=".7"/>
+      </template>
+      <template v-else-if="itemMesh">
+        <rect x="0" y="0" :width="geometry.width" :height="geometry.height" :fill="itemMesh.hex || '#f4f5f7'" stroke="#55606c" :stroke-width="itemLine"/>
+        <rect :x="itemMesh.frame_w" :y="itemMesh.frame_w" :width="geometry.width - 2 * itemMesh.frame_w" :height="geometry.height - 2 * itemMesh.frame_w"
+              :fill="'url(#' + uid + 'imesh)'" stroke="#55606c" :stroke-width="itemLine * .7"/>
+        <rect v-if="itemCross" :x="itemMesh.frame_w" :y="geometry.height / 2 - itemMesh.frame_w / 2" :width="geometry.width - 2 * itemMesh.frame_w" :height="itemMesh.frame_w"
+              :fill="itemMesh.hex || '#f4f5f7'" stroke="#55606c" :stroke-width="itemLine * .7"/>
+      </template>
+      <template v-if="!bare">
+        <g class="dim" :font-size="itemFont" text-anchor="middle" fill="currentColor">
+          <path :d="'M0 ' + (geometry.height + itemFont * .9) + 'V' + (geometry.height + itemFont * 2.1) + 'M' + geometry.width + ' ' + (geometry.height + itemFont * .9) + 'V' + (geometry.height + itemFont * 2.1) + 'M0 ' + (geometry.height + itemFont * 1.6) + 'H' + geometry.width"
+                stroke="currentColor" :stroke-width="itemLine * .6" fill="none"/>
+          <text :x="geometry.width / 2" :y="geometry.height + itemFont * 1.35">{{ geometry.width }}</text>
+          <path :d="'M' + (geometry.width + itemFont * .9) + ' 0H' + (geometry.width + itemFont * 2.1) + 'M' + (geometry.width + itemFont * .9) + ' ' + geometry.height + 'H' + (geometry.width + itemFont * 2.1) + 'M' + (geometry.width + itemFont * 1.6) + ' 0V' + geometry.height"
+                stroke="currentColor" :stroke-width="itemLine * .6" fill="none"/>
+          <text :transform="'translate(' + (geometry.width + itemFont * 1.35) + ' ' + geometry.height / 2 + ') rotate(-90)'">{{ geometry.height }}</text>
+        </g>
+      </template>
+    </svg>
+    <svg v-else ref="svg" class="drawing" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'is-dragging': drag, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
          xmlns="http://www.w3.org/2000/svg" role="img" :aria-label="'Чертёж изделия, вид ' + (outside ? 'снаружи' : 'изнутри')">
       <defs>
         <linearGradient :id="uid + 'glass'" x1="0" y1="0" x2="1" y2="1">
@@ -682,6 +712,18 @@ export default {
       // Стартовый профиль — по контуру изделия там, где есть откос
       const start = (L ? `M${x0} ${y1}V${y0}` : '') + (T ? `M${x0} ${y0}H${x1}` : '') + (R ? `M${x1} ${y0}V${y1}` : '');
       return { panels, trims, miters, start, l: L ? L + F : 0, r: R ? R + F : 0, t: T ? T + F : 0 };
+    });
+    // ----- Отдельное изделие (geometry.item): сетка или стеклопакет -----
+    const itemFont = computed(() => Math.max(40, Math.round(Math.max(props.geometry.width, props.geometry.height) * (props.compact ? .075 : .05))));
+    const itemLine = computed(() => Math.max(2, Math.max(props.geometry.width, props.geometry.height) / 300));
+    const itemSpacer = computed(() => Math.min(14, props.geometry.width / 10, props.geometry.height / 10));
+    const itemMesh = computed(() => props.geometry.cells?.[0]?.mesh_geo || (props.geometry.item === 'mosq' ? { frame_w: 25, hex: '#f4f5f7' } : null));
+    const itemCross = computed(() => !!props.geometry.cells?.[0]?.mesh_cross);
+    const meshStep = computed(() => Math.max(12, Math.round(Math.max(props.geometry.width, props.geometry.height) / 70)));
+    const itemBox = computed(() => {
+      const W = props.geometry.width, H = props.geometry.height, f = itemFont.value;
+      if (props.bare) return `0 0 ${W} ${H}`;
+      return `${-f * .6} ${-f * .6} ${W + f * 3} ${H + f * 3}`;
     });
     const viewBox = computed(() => {
       const e = ext.value;
@@ -1291,7 +1333,7 @@ export default {
       if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
-    return { woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
+    return { itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,

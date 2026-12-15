@@ -4626,3 +4626,10 @@ html[data-theme="ocean"] .jdoc__b { border-radius: 0 3px 3px 0; }
 .ord-x__side { display: grid; gap: 4px; justify-items: end; flex: none; font-size: 12.5px; color: var(--c-ink-2); white-space: nowrap; }
 .ord-x__btns { display: flex; gap: 6px; margin-top: 4px; }
 @media screen and (max-width: 760px) { .ord-x__in { flex-direction: column; } .ord-x__side { justify-items: start; } .ord-x__it { width: 100%; } }
+
+/* Отдельная сетка или стеклопакет в быстром расчёте */
+.size-line .item-kind { margin-right: 6px; }
+.size-line .item-note { white-space: nowrap; }
+.item-opts { display: grid; gap: 6px; margin-top: 8px; }
+.drawing--item { color: var(--c-text); }
+.drawing--item .dim text { font-weight: 500; }

@@ -51,7 +51,7 @@ export default {
           <div class="kp-item__num">{{ i + 1 }}</div>
           <div class="kp-item__drawing">
             <window-drawing v-if="it.snapshot" :geometry="it.snapshot.geometry" :compact="!showDims" :show-locks="false" clean/>
-            <small class="muted">вид изнутри</small>
+            <small v-if="!it.snapshot?.geometry?.item" class="muted">вид изнутри</small>
           </div>
           <div class="kp-item__info">
             <h3>{{ it.name }}</h3>

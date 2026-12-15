@@ -284,7 +284,7 @@ final class AdminController
             $arts = $pdo->prepare('SELECT id FROM ' . Database::table('articles') . ' WHERE reinf_cat_id = ?');
             $arts->execute([$id]);
             foreach ($arts->fetchAll(\PDO::FETCH_COLUMN) as $aid) {
-                $u = $pdo->prepare('SELECT COUNT(*) FROM ' . Database::table('calculations') . " WHERE JSON_CONTAINS(JSON_EXTRACT(construction, '$.reinf.*'), CAST(? AS JSON))");
+                $u = $pdo->prepare('SELECT COUNT(*) FROM ' . Database::table('calculations') . " WHERE JSON_CONTAINS(JSON_EXTRACT(construction, '$.reinf.*'), ?)");
                 $u->execute([(string)(int)$aid]);
                 if ($u->fetchColumn() > 0) throw new HttpException('Эта толщина выбрана в сохранённых расчётах — выключите её вместо удаления', 409);
             }

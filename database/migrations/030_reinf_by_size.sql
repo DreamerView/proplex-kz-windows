@@ -20,11 +20,12 @@ CREATE TEMPORARY TABLE t_head2 AS SELECT h.shape, h.dk, h.head_id, c.code head_c
 -- Объединённый список «подходит» по размеру
 DROP TEMPORARY TABLE IF EXISTS t_fit;
 CREATE TEMPORARY TABLE t_fit AS
-SELECT s.shape, s.dk, GROUP_CONCAT(DISTINCT j.v ORDER BY j.v + 0) ids
-FROM t_sz s
-JOIN JSON_TABLE(CONCAT('["', REPLACE(s.fit_profiles, ',', '","'), '"]'), '$[*]' COLUMNS (v VARCHAR(12) PATH '$')) j
-WHERE s.fit_profiles IS NOT NULL AND s.fit_profiles <> '' AND j.v <> ''
-GROUP BY s.shape, s.dk;
+SELECT j.shape, j.dk, GROUP_CONCAT(DISTINCT j.v ORDER BY j.v + 0) ids
+FROM (SELECT s.shape, s.dk, SUBSTRING_INDEX(SUBSTRING_INDEX(s.fit_profiles, ',', k.n), ',', -1) v
+      FROM t_sz s JOIN (SELECT d1.d + 10 * d2.d + 100 * d3.d + 1 n FROM (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) d1 CROSS JOIN (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) d2 CROSS JOIN (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) d3) k ON k.n <= 1 + LENGTH(s.fit_profiles) - LENGTH(REPLACE(s.fit_profiles, ',', ''))
+      WHERE s.fit_profiles IS NOT NULL AND s.fit_profiles <> '') j
+WHERE j.v <> ''
+GROUP BY j.shape, j.dk;
 
 -- Одна строка на размер × толщину: оставляем первую, остальные — на неё
 DROP TEMPORARY TABLE IF EXISTS t_grp;

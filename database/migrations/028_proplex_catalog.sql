@@ -40,7 +40,8 @@ WHERE c.code = '201';
 UPDATE pw_reinf_catalog c
 JOIN (SELECT r.id, GROUP_CONCAT(DISTINCT j.v ORDER BY j.v + 0) ids
       FROM pw_reinf_catalog r
-      JOIN JSON_TABLE(CONCAT('["', REPLACE(r.fit_profiles, ',', '","'), '"]'), '$[*]' COLUMNS (v VARCHAR(12) PATH '$')) j
+      JOIN (SELECT r0.id, SUBSTRING_INDEX(SUBSTRING_INDEX(r0.fit_profiles, ',', k.n), ',', -1) v FROM pw_reinf_catalog r0 JOIN (SELECT d1.d + 10 * d2.d + 100 * d3.d + 1 n FROM (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) d1 CROSS JOIN (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) d2 CROSS JOIN (SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) d3) k
+        ON k.n <= 1 + LENGTH(r0.fit_profiles) - LENGTH(REPLACE(r0.fit_profiles, ',', ''))) j ON j.id = r.id
       WHERE r.code IN ('200', '201', '203', '207') AND r.fit_profiles IS NOT NULL
       GROUP BY r.id) x ON x.id = c.id
 SET c.fit_profiles = x.ids;
@@ -67,7 +68,7 @@ ORDER BY p.system_id, p.role, c.code, c.thickness_mm;
 DELETE a FROM pw_articles a
 JOIN pw_articles b ON b.system_id = a.system_id AND b.role = a.role AND b.reinf_cat_id = a.reinf_cat_id AND b.id < a.id AND b.active = 1
 WHERE a.role LIKE 'reinf\_%' AND a.reinf_cat_id IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM pw_calculations k WHERE JSON_CONTAINS(JSON_EXTRACT(k.construction, '$.reinf.*'), CAST(a.id AS JSON)));
+  AND NOT EXISTS (SELECT 1 FROM pw_calculations k WHERE JSON_CONTAINS(JSON_EXTRACT(k.construction, '$.reinf.*'), CAST(a.id AS CHAR)));
 
 -- ---------- Доборы: к какому бренду и глубине профиля подходят ----------
 ALTER TABLE pw_articles

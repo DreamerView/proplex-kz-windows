@@ -200,6 +200,37 @@ final class Catalog
         return array_values(array_filter($this->rows('mosq_kit', '1 = 1', 'sort, id'), fn($r) => (int)$r['system_id'] === $systemId));
     }
 
+    /** Монтаж: типы стены, слои шва и услуги ($all — и отключённые: для старых расчётов). */
+    public function wallTypes(bool $all = false): array
+    {
+        return $this->safeRows('wall_types', $all ? '1 = 1' : 'active = 1', 'sort, id');
+    }
+
+    public function seamLayers(bool $all = false): array
+    {
+        return $this->safeRows('seam_layers', $all ? '1 = 1' : 'active = 1', 'sort, id');
+    }
+
+    public function mountFixings(bool $all = false): array
+    {
+        return $this->safeRows('mount_fixings', $all ? '1 = 1' : 'active = 1', 'grp, length_mm, sort, id');
+    }
+
+    public function installServices(bool $all = false): array
+    {
+        return $this->safeRows('install_services', $all ? '1 = 1' : 'active = 1', 'sort, id');
+    }
+
+    /** Таблица может ещё не появиться (обновление без миграции) — тогда пусто, а не ошибка расчёта. */
+    private function safeRows(string $table, string $where, string $order): array
+    {
+        try {
+            return $this->rows($table, $where, $order);
+        } catch (\PDOException) {
+            return [];
+        }
+    }
+
     /** Москитные системы списком ($all — и отключённые: для старых расчётов). */
     public function mosqSystems(bool $all = false): array
     {
@@ -362,6 +393,11 @@ final class Catalog
             'glass_options' => $pick($this->rows('glass_options', 'active = 1', 'sort, id'), ['id', 'code', 'name', 'descr', 'icon', 'price_m2', 'price_pcs', 'panel']),
             'mosq_systems' => $pick($this->rows('mosq_systems', 'active = 1', 'sort, id'), ['id', 'name', 'size_add', 'is_default']),
             'mosq_meshes' => $pick($this->rows('mosq_meshes', 'active = 1', 'sort, id'), ['id', 'name', 'price_m2', 'is_default']),
+            // Монтаж: окно «Монтаж» в конструкторе
+            'wall_types' => $pick($this->wallTypes(), ['id', 'name', 'rate_pct', 'fix_grp', 'embed_mm', 'note', 'is_default']),
+            'seam_layers' => $pick($this->seamLayers(), ['id', 'layer', 'name', 'is_default']),
+            'mount_fixings' => $pick($this->mountFixings(), ['id', 'grp', 'kind', 'length_mm']),
+            'install_services' => $pick($this->installServices(), ['id', 'name', 'unit', 'price', 'per', 'qty', 'note']),
             // Откосы: виды панелей (сэндвич, ПВХ…) — выбор в конструкторе
             'slopes' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'slope' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name', 'price']),
             'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in', 'fit_brand', 'fit_depth']),

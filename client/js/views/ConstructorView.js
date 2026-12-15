@@ -302,6 +302,8 @@ export default {
         
             </div>
           </div>
+          <button type="button" class="bar-chip" :class="{ 'is-set': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
+            <span class="bar-chip__t">Монтаж</span><small class="bar-chip__v">{{ c.extras.install ? mountShort : 'нет' }}</small></button>
           <label class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
                  :title="(sealPulled ? 'Уплотнитель протянут в профиль' : 'Отдельный уплотнитель: ' + sealSummary) + '. Нажмите — выбрать уплотнитель (протянутый или резина под прижим и под стеклопакет)'">
             <input type="checkbox" :checked="sealPulled" tabindex="-1"><span class="bar-chip__t">{{ sealPulled ? 'Протянутый уплотнитель' : 'Уплотнитель: ' + sealSummary }}</span></label>
@@ -682,7 +684,8 @@ export default {
             <span v-if="t.ro && catalog.settings.show_thermal" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
           </div>
           <div class="price-card__ctl">
-            <label v-if="!c.item" class="check check--sm"><input type="checkbox" v-model="c.extras.install"> Монтаж</label>
+            <span v-if="!c.item" class="mount-tgl"><label class="check check--sm"><input type="checkbox" :checked="!!c.extras.install" @change="setInstall($event.target.checked)"> Монтаж</label>
+              <button type="button" class="link-btn" title="Стена, монтажный шов, доставка, кран, манипулятор, демонтаж…" @click="openMount">{{ c.extras.install ? mountShort : 'настроить' }}</button></span>
             <label title="Количество изделий">× <input type="number" min="1" step="1" v-model.lazy.number="c.quantity"> шт</label>
             <label title="Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»">нац. <input type="number" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
           </div>
@@ -1072,6 +1075,84 @@ export default {
 
       <!-- Уплотнитель: протянутый в профиль или отдельная резина — под прижим (притвор) и под стеклопакет -->
       <teleport to="body">
+        <div v-if="mountDlg" class="modal-back" @click.self="mountDlg = false" @keydown.esc="mountDlg = false">
+          <div class="modal mount-dlg" role="dialog" aria-modal="true" aria-label="Монтаж">
+            <div class="modal__head"><b>Монтаж</b>
+              <label class="check check--sm mount-dlg__on"><input type="checkbox" :checked="!!c.extras.install" @change="setInstall($event.target.checked)"> считать монтаж</label>
+              <button type="button" class="icon-btn" title="Закрыть" @click="mountDlg = false">✕</button></div>
+            <div class="mount-dlg__body" :class="{ 'is-off': !c.extras.install }">
+              <div class="mount-dlg__main">
+                <section class="mount-sec">
+                  <h4>Стена и проём</h4>
+                  <div class="mount-chips">
+                    <button v-for="w in catalog.wall_types || []" :key="w.id" type="button" class="mount-chip" :class="{ 'is-on': mountWall === +w.id }" :title="w.note || ''" @click="setMount('wall', +w.id)">
+                      {{ w.name }}<small v-if="+w.rate_pct > 0">+{{ num(+w.rate_pct, 0) }}%</small></button>
+                  </div>
+                  <div class="mount-chips">
+                    <button type="button" class="mount-chip" :class="{ 'is-on': c.mount?.quarter === true }" @click="setMount('quarter', c.mount?.quarter === true ? undefined : true)">С четвертью</button>
+                    <button type="button" class="mount-chip" :class="{ 'is-on': c.mount?.quarter === false }" @click="setMount('quarter', c.mount?.quarter === false ? undefined : false)">Без четверти</button>
+                  </div>
+                </section>
+                <section v-if="fixGroups.length" class="mount-sec">
+                  <h4>Крепёж к стене</h4>
+                  <div class="mount-fix">
+                    <select :value="mountFix.grp" @change="setFix('grp', $event.target.value)" title="Чем крепится рама: анкерная пластина или шуруп через раму">
+                      <option v-for="g in fixGroups" :key="g" :value="g">{{ g }}</option></select>
+                    <select v-if="mountFix.lengths.length" :value="c.mount?.fix?.len || ''" @change="setFix('len', +$event.target.value || undefined)" title="Длина шурупа">
+                      <option value="">авто{{ mountFix.len ? ': ' + mountFix.len + ' мм' : '' }}</option>
+                      <option v-for="L in mountFix.lengths" :key="L" :value="L">{{ L }} мм</option></select>
+                    <b v-if="mountFix.qty" class="mount-fix__n">{{ mountFix.qty }} шт</b>
+                  </div>
+                  <small v-if="mountFix.need" class="muted">нужно ≥ {{ mountFix.need }} мм: рама {{ result?.system?.depth_mm }} + зазор + в стену {{ mountFix.embed }}</small>
+                </section>
+                <section class="mount-sec">
+                  <h4>Монтажный шов</h4>
+                  <div class="mount-seam">
+                    <label v-for="l in SEAM_LAYERS" :key="l.k" class="mount-seam__c"><span>{{ l.t }}</span>
+                      <select :value="mountSeam(l.k)" @change="setSeamLayer(l.k, +$event.target.value)">
+                        <option v-for="x in (catalog.seam_layers || []).filter((y) => y.layer === l.k)" :key="x.id" :value="+x.id">{{ x.name }}</option>
+                        <option :value="0">без слоя</option></select></label>
+                  </div>
+                </section>
+                <section class="mount-sec">
+                  <h4>Услуги</h4>
+                  <table class="mount-svc">
+                    <thead><tr><th></th><th>Услуга</th><th>Кол-во</th><th>Цена</th><th v-if="canCost">Сумма</th></tr></thead>
+                    <tbody>
+                      <tr v-for="sv in catalog.install_services || []" :key="sv.id" :class="{ 'is-on': svcOn(sv.id) }">
+                        <td><input type="checkbox" :checked="svcOn(sv.id)" @change="toggleSvc(sv.id, $event.target.checked)" :aria-label="sv.name"></td>
+                        <td class="mount-svc__n" @click="toggleSvc(sv.id, !svcOn(sv.id))">{{ sv.name }}<small v-if="sv.note">{{ sv.note }}</small></td>
+                        <td><template v-if="sv.per !== 'pct'"><input type="number" min="0" step="0.5" :value="c.mount?.svc?.[sv.id]?.qty ?? ''" :placeholder="svcAutoQty(sv)"
+                              @change="setSvc(sv.id, 'qty', $event.target.value)"> <small>{{ sv.unit }}</small></template><small v-else>—</small></td>
+                        <td><input type="number" min="0" step="1" :value="c.mount?.svc?.[sv.id]?.price ?? ''" :placeholder="num(+sv.price, 0)"
+                              @change="setSvc(sv.id, 'price', $event.target.value)"> <small>{{ sv.per === 'pct' ? '% монтажа' : '₸' }}</small></td>
+                        <td v-if="canCost" class="mount-svc__s">{{ svcSum(sv.id) }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <small class="muted">Кол-во и цена меняются только в этом изделии; пусто — как в справочнике. Кран, доставку на весь заказ ставьте в одно изделие.</small>
+                </section>
+                <section class="mount-sec">
+                  <h4>Подоконник, отлив, откосы</h4>
+                  <div class="mount-row"><span>{{ extrasSummary }}</span><button type="button" class="btn btn--sm btn--ghost" @click="mountDlg = false; pop = 'extras'">Настроить</button></div>
+                </section>
+              </div>
+              <aside class="mount-dlg__side">
+                <h4>Что посчитается</h4>
+                <p v-if="!c.extras.install" class="muted small">Монтаж выключен — включите «считать монтаж».</p>
+                <template v-else>
+                  <div v-for="g in mountRows" :key="g.group" class="mount-grp">
+                    <b>{{ g.group }}</b>
+                    <div v-for="r in g.rows" :key="r.key || r.name" class="mount-line"><span>{{ r.name }}</span><span>{{ num(r.qty, r.unit === 'шт' ? 0 : 2) }} {{ r.unit }}</span></div>
+                  </div>
+                  <div class="mount-total"><span>Монтаж в цене изделия</span><b>{{ money(t.breakdown?.install?.price || 0) }}</b></div>
+                  <small class="muted">С наценкой на монтаж. Цены крепежа, лент и услуг — «Материалы и цены → Монтаж».</small>
+                </template>
+              </aside>
+            </div>
+            <div class="modal__foot"><button type="button" class="btn btn--sm" @click="mountDlg = false">Готово</button></div>
+          </div>
+        </div>
         <div v-if="sealDlg" class="modal-back" @click.self="sealDlg = false" @keydown.esc="sealDlg = false">
           <div class="modal seal-dlg" role="dialog" aria-modal="true" aria-label="Уплотнитель">
             <div class="modal__head"><b>Уплотнитель — {{ curSys?.name || 'система' }}</b><button type="button" class="icon-btn" title="Закрыть" @click="sealDlg = false">✕</button></div>
@@ -1964,6 +2045,68 @@ export default {
     }
     // Окно «Уплотнитель»: резина притвора и остекления (extras.seal_contour_id / seal_glass_id; пусто — по системе / по толщине СП)
     const sealDlg = ref(false);
+    // ----- Окно «Монтаж»: стена, четверть, слои шва, услуги (c.mount; без него — как раньше, по правилам комплектации) -----
+    const mountDlg = ref(false);
+    const SEAM_LAYERS = [{ k: 'out', t: 'Снаружи' }, { k: 'mid', t: 'Середина' }, { k: 'in', t: 'Внутри' }];
+    const ensureMount = () => { if (!c.value.mount || typeof c.value.mount !== 'object') c.value.mount = {}; return c.value.mount; };
+    function setInstall(on) {
+      c.value.extras.install = !!on;
+      if (on) ensureMount();
+    }
+    function openMount() { if (c.value.extras.install) ensureMount(); mountDlg.value = true; pop.value = ''; }
+    function setMount(key, v) {
+      const m = ensureMount();
+      if (v === undefined) delete m[key]; else m[key] = v;
+      if (key === 'wall' && m.fix) delete m.fix; // у стены свой крепёж по умолчанию
+    }
+    const mountWall = computed(() => +(c.value?.mount?.wall || result.value?.mount?.wall || 0));
+    const mountSeam = (l) => { const own = c.value?.mount?.seam; return own && l in own ? +own[l] : +(result.value?.mount?.seam?.[l] ?? 0); };
+    const fixGroups = computed(() => [...new Set((catalog.value?.mount_fixings || []).map((x) => x.grp))]);
+    const mountFix = computed(() => {
+      const f = result.value?.mount?.fix || {};
+      const grp = c.value?.mount?.fix?.grp || f.grp || fixGroups.value[0] || '';
+      const lengths = [...new Set((catalog.value?.mount_fixings || []).filter((x) => x.grp === grp && +x.length_mm > 0).map((x) => +x.length_mm))].sort((a, b) => a - b);
+      const wall = (catalog.value?.wall_types || []).find((x) => +x.id === mountWall.value);
+      return { grp, lengths, len: f.grp === grp ? f.len : null, need: f.grp === grp ? f.need : null, qty: f.grp === grp ? f.qty : 0, embed: wall ? +wall.embed_mm : '' };
+    });
+    function setFix(key, v) {
+      const m = ensureMount();
+      const fix = { ...(m.fix || {}) };
+      if (v === undefined || v === '') delete fix[key]; else fix[key] = v;
+      if (key === 'grp') delete fix.len; // другая линейка — длина снова подбором
+      m.fix = fix;
+    }
+    function setSeamLayer(l, id) { const m = ensureMount(); m.seam = { ...(m.seam || {}), [l]: id }; }
+    const svcOn = (id) => !!c.value?.mount?.svc?.[id];
+    function toggleSvc(id, on) {
+      const m = ensureMount();
+      const svc = { ...(m.svc || {}) };
+      if (on) svc[id] = svc[id] || {}; else delete svc[id];
+      m.svc = svc;
+      if (on && !c.value.extras.install) setInstall(true);
+    }
+    function setSvc(id, key, val) {
+      const m = ensureMount();
+      const row = { ...(m.svc?.[id] || {}) };
+      if (val === '' || val === null || !(+val >= 0)) delete row[key]; else row[key] = +val;
+      m.svc = { ...(m.svc || {}), [id]: row };
+    }
+    const svcAutoQty = (sv) => {
+      const q = result.value?.mount?.svc?.[sv.id];
+      if (q !== undefined) return num(+q, 2);
+      const area = (c.value.width * c.value.height) / 1e6;
+      return num(+sv.qty * (sv.per === 'm2' ? area : 1), 2);
+    };
+    const svcSum = (id) => { const b = result.value?.bom.find((x) => x.key === 'svc_' + id); return b ? money(b.cost) : ''; };
+    const mountRows = computed(() => {
+      const groups = ['Работа: монтаж', 'Монтаж: материалы', 'Монтаж: услуги', 'Откосы'];
+      return groups.map((g) => ({ group: g.replace('Работа: монтаж', 'Работа'), rows: (result.value?.bom || []).filter((b) => b.group === g) })).filter((g) => g.rows.length);
+    });
+    const mountShort = computed(() => {
+      const w = (catalog.value?.wall_types || []).find((x) => +x.id === mountWall.value);
+      const n = Object.keys(c.value?.mount?.svc || {}).length;
+      return [w ? w.name.toLowerCase() : 'да', n ? '+' + n + ' усл.' : ''].filter(Boolean).join(' · ');
+    });
     const sealPick = computed(() => c.value?.extras || {});
     const sealGlassMm = computed(() => +(catalog.value?.glass || []).find((g) => +g.id === +c.value?.glass_id)?.thickness || 0);
     const sealsOf = (role) => (catalog.value?.seals || []).filter((a) => a.role === role && (a.system_id === null || +a.system_id === +c.value?.system_id))
@@ -3171,7 +3314,7 @@ export default {
       // в выпадающих списках (стекло, клиент) и окнах Backspace правит их поиск, а не изделие
       if (e.target?.closest?.('.fsel, .cpick, .cm, .bar-drop, [role="dialog"]')) return;
       const modalOpen = (cellModal.value && selNode.value && selCell.value) || (jointModal.value && selJoint.value);
-      if (!c.value || !result.value || modalOpen || sealDlg.value || ctx.value !== null || pop.value || tab.value || priceEdit.value !== null) return;
+      if (!c.value || !result.value || modalOpen || sealDlg.value || mountDlg.value || ctx.value !== null || pop.value || tab.value || priceEdit.value !== null) return;
       if (photo.value || turning.value || free3d.value || calcDue || calcFailed || busy.value) return;
       const sel = selected.value;
       if (sel === null || sel === '*') return;
@@ -3689,7 +3832,7 @@ export default {
       if (String(id ?? '') !== String(calcId.value ?? '')) load();
     });
 
-    return { ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutColor, cutKerf, cutTrim, fillRows, fillTotals, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutColor, cutKerf, cutTrim, fillRows, fillTotals, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,

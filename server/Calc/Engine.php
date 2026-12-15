@@ -123,6 +123,8 @@ final class Engine
         $this->sys = $this->catalog->system((int)($c['system_id'] ?? 0));
         $this->roles = $this->catalog->articlesForSystem((int)$this->sys['id']);
         $this->set = $this->catalog->settings();
+        // Окно «Монтаж» (c.mount): тип стены, слои шва, услуги — только при монтаже; без c.mount — как раньше (правила комплектации)
+        $this->mount = !self::looseItem($c) && !empty($c['extras']['install']) && is_array($c['mount'] ?? null) ? $this->resolveMount($c['mount']) : null;
         // Отдельное изделие без окна: москитная сетка или стеклопакет по размеру (c.item)
         $item = self::looseItem($c);
         $this->addons = $item ? [] : $this->resolveAddons($c);
@@ -212,6 +214,7 @@ final class Engine
         $this->accessoryColors($extras);
         $this->kitRules($extras);
         $this->labor($W, $H, !empty($extras['install']));
+        if ($this->mount) $this->mountParts($W, $H);
         }
 
         $area = max(0.01, $this->count['area_m2']);
@@ -234,7 +237,7 @@ final class Engine
             // Нет цены — позиция считается в 0: помечаем строку и собираем список для предупреждения
             $row['no_price'] = $row['qty'] > 0 && (float)$row['price'] <= 0;
             if ($row['no_price']) $this->noPrice[] = trim($row['group'] . ': ' . ($row['sku'] !== '' ? $row['sku'] . ' ' : '') . $row['name']);
-            str_starts_with($row['group'], 'Работа') ? $labor += $row['cost'] : $materials += $row['cost'];
+            str_starts_with($row['group'], 'Работа') || $row['group'] === 'Монтаж: услуги' ? $labor += $row['cost'] : $materials += $row['cost'];
             $row['section'] = self::section($row['group']);
             $sections[$row['section']] = ($sections[$row['section']] ?? 0) + $row['cost'];
             $bom[] = $row;
@@ -309,6 +312,13 @@ final class Engine
             ],
             'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers']],
             'description' => $this->describe($c, $W, $H),
+            // Окно «Монтаж»: что выбрано на самом деле (с учётом «по умолчанию») и количества услуг по изделию
+            'mount' => $this->mount ? [
+                'wall' => $this->mount['wall'] ? (int)$this->mount['wall']['id'] : null,
+                'seam' => array_map(fn($x) => $x ? (int)$x['id'] : 0, $this->mount['seam']),
+                'svc' => (object)$this->mountSvcQty,
+                'fix' => $this->fixInfo ?: null,
+            ] : null,
             // Цвета ламинации (для задания на ламинацию)
             'lamination' => array_map(fn($col) => (float)$col['price_per_m'] > 0 ? ['id' => (int)$col['id'], 'name' => $col['name'], 'code' => $col['code'] ?? '', 'hex' => $col['hex'], 'price_per_m' => (float)$col['price_per_m'], 'lam_pct' => (float)($col['lam_pct'] ?? 0)] : null, $this->colors),
             'warnings' => array_values(array_unique(array_merge(
@@ -486,6 +496,161 @@ final class Engine
     private array $mosqNames = [];
     /** Цвет профиля в массе (строка цвета) или null — белый. */
     private ?array $mass = null;
+    /** Окно «Монтаж»: wall, quarter, seam[out|mid|in], svc[id => [row, qty|null, price|null]], managed — артикулы, которые оно считает само. */
+    private ?array $mount = null;
+    /** Сумма работы «монтаж» (для услуг «% от монтажа»). */
+    private float $installWork = 0.0;
+    /** Количество каждой услуги в этом изделии (для окна). */
+    private array $mountSvcQty = [];
+
+    /** Разобрать c.mount: пусто — по умолчанию из справочника; seam[слой] = 0 — слоя нет. */
+    private function resolveMount(array $m): array
+    {
+        $walls = $this->catalog->wallTypes(true);
+        $wall = null;
+        foreach ($walls as $w) if ((int)$w['id'] === (int)($m['wall'] ?? 0)) $wall = $w;
+        if (!$wall) {
+            $act = array_values(array_filter($walls, fn($w) => (int)$w['active'] === 1));
+            $wall = array_values(array_filter($act, fn($w) => (int)$w['is_default'] === 1))[0] ?? $act[0] ?? null;
+        }
+        $layers = $this->catalog->seamLayers(true);
+        $seam = [];
+        foreach (['out', 'mid', 'in'] as $l) {
+            $own = array_values(array_filter($layers, fn($x) => $x['layer'] === $l));
+            if (is_array($m['seam'] ?? null) && array_key_exists($l, $m['seam'])) {
+                $id = (int)$m['seam'][$l];
+                $seam[$l] = $id ? (array_values(array_filter($own, fn($x) => (int)$x['id'] === $id))[0] ?? null) : null;
+            } else {
+                $seam[$l] = array_values(array_filter($own, fn($x) => (int)$x['active'] === 1 && (int)$x['is_default'] === 1))[0] ?? null;
+            }
+        }
+        $svc = [];
+        $all = $this->catalog->installServices(true);
+        foreach ((array)($m['svc'] ?? []) as $id => $v) {
+            $row = array_values(array_filter($all, fn($x) => (int)$x['id'] === (int)$id))[0] ?? null;
+            if (!$row) continue;
+            $v = is_array($v) ? $v : [];
+            $qty = isset($v['qty']) && is_numeric($v['qty']) ? max(0.0, (float)$v['qty']) : null;
+            $price = isset($v['price']) && is_numeric($v['price']) ? max(0.0, (float)$v['price']) : null;
+            $svc[(int)$id] = [$row, $qty, $price];
+        }
+        // Крепёж: линейка (пластина, шуруп по бетону, турбошуруп) — выбранная, иначе у стены, иначе первая; длина шурупа — своя или подбором
+        $fixAll = $this->catalog->mountFixings(true);
+        $grps = array_values(array_unique(array_map(fn($x) => $x['grp'], array_filter($fixAll, fn($x) => (int)$x['active'] === 1))));
+        $fm = is_array($m['fix'] ?? null) ? $m['fix'] : [];
+        $grp = (string)($fm['grp'] ?? '');
+        if ($grp === '' || !in_array($grp, array_column($fixAll, 'grp'), true)) $grp = in_array((string)($wall['fix_grp'] ?? ''), $grps, true) ? (string)$wall['fix_grp'] : ($grps[0] ?? '');
+        $managed = [];
+        foreach ($layers as $x) if ($x['article_id'] !== null) $managed[] = (int)$x['article_id'];
+        foreach ($fixAll as $x) {
+            $managed[] = (int)$x['article_id'];
+            if ($x['add_article_id'] !== null) $managed[] = (int)$x['add_article_id'];
+        }
+        return ['wall' => $wall, 'quarter' => array_key_exists('quarter', $m) ? (bool)$m['quarter'] : null, 'seam' => $seam, 'svc' => $svc,
+            'fix_grp' => $grp, 'fix_len' => isset($fm['len']) && is_numeric($fm['len']) ? (int)$fm['len'] : null,
+            'fix_rows' => array_values(array_filter($fixAll, fn($x) => $x['grp'] === $grp && ((int)$x['active'] === 1 || (int)($x['length_mm'] ?? 0) === (int)($fm['len'] ?? -1)))),
+            'managed' => array_values(array_unique($managed))];
+    }
+
+    /** Монтажный зазор проёма: у типа стены свой (если задан), иначе — из «Параметров расчёта». */
+    private function mountGap(string $side): float
+    {
+        $w = $this->mount['wall'] ?? null;
+        if ($w && $w['gap_' . $side] !== null) return (float)$w['gap_' . $side];
+        return (float)($this->set['mount_gap_' . $side] ?? 0);
+    }
+
+    /** Окно «Монтаж»: крепёж по типу стены, слои шва, услуги (доставка, кран, манипулятор…). */
+    private function mountParts(float $W, float $H): void
+    {
+        $m = $this->mount;
+        $g = 'Монтаж: материалы';
+        $frameM = (float)$this->count['frame_m'];
+        $this->mountFixing($g);
+        $names = ['out' => 'наружный', 'mid' => 'центральный', 'in' => 'внутренний'];
+        foreach ($m['seam'] as $l => $x) {
+            if (!$x || $x['article_id'] === null) continue;
+            $base = (float)($this->count[$x['per']] ?? 0);
+            if ($base <= 0 || (float)$x['qty'] <= 0) continue;
+            $this->add($this->catalog->article((int)$x['article_id']), $base * (float)$x['qty'], '', $g, 58, 'Шов, ' . $names[$l] . ' слой: ' . $x['name']);
+        }
+        $area = $W * $H / 1e6;
+        foreach ($m['svc'] as $id => [$row, $qty, $price]) {
+            $per = $row['per'];
+            if ($per === 'pct') {
+                $pct = $price ?? (float)$row['price'];
+                $sum = round($this->installWork * $pct / 100, 2);
+                $this->mountSvcQty[$id] = 1;
+                if ($sum > 0) $this->line('svc_' . $id, 'Монтаж: услуги', '', $row['name'] . ' (' . self::numStr($pct) . '% от монтажа)', 'усл.', $sum, 1, 1, 68);
+                continue;
+            }
+            $auto = (float)$row['qty'] * match ($per) { 'm2' => $area, 'frame_m' => $frameM, default => 1.0 };
+            $q = $qty ?? round($auto, 2);
+            $this->mountSvcQty[$id] = $q;
+            if ($q > 0) $this->line('svc_' . $id, 'Монтаж: услуги', '', $row['name'], (string)$row['unit'], $price ?? (float)$row['price'], $q, $q, 68);
+        }
+    }
+
+    /** Что подобрано по крепежу (для окна «Монтаж»): линейка, длина, нужная длина и из чего она. */
+    private array $fixInfo = [];
+
+    /**
+     * Крепёж рамы к стене. Количество — по брусьям рамы: у каждого края на отступе от угла, между ними не реже шага.
+     * Шуруп через раму: нужная длина = глубина рамы + монтажный зазор + заход в стену (у типа стены) → ближайшая длина не короче.
+     */
+    private function mountFixing(string $g): void
+    {
+        $m = $this->mount;
+        $rows = $m['fix_rows'];
+        if (!$rows) return;
+        usort($rows, fn($a, $b) => [(int)$a['length_mm'], (int)$a['sort']] <=> [(int)$b['length_mm'], (int)$b['sort']]);
+        $row = $rows[0];
+        $need = null;
+        if ($row['kind'] === 'screw') {
+            $depth = (float)($this->sys['depth_mm'] ?? 0);
+            $gap = $this->mountGap('side');
+            $embed = (float)($m['wall']['embed_mm'] ?? 40);
+            $need = (int)ceil($depth + $gap + $embed);
+            $fit = array_values(array_filter($rows, fn($r) => (int)$r['length_mm'] >= $need && (int)$r['active'] === 1));
+            $row = $fit[0] ?? end($rows);
+            if ($m['fix_len']) {
+                $own = array_values(array_filter($rows, fn($r) => (int)$r['length_mm'] === $m['fix_len']))[0] ?? null;
+                if ($own) $row = $own;
+            }
+            if ((int)$row['length_mm'] < $need) $this->warn("Крепёж: {$m['fix_grp']} {$row['length_mm']} мм короче нужного $need мм (рама " . round($depth) . " + зазор " . round($gap) . " + в стену " . round($embed) . ')');
+        }
+        $bars = $this->bars['frame'] ?? [];
+        $step = max(100, (float)$row['step_mm']);
+        $off = (float)$row['offset_mm'];
+        $n = 0;
+        foreach ($bars as $len) $n += self::stepCount((float)$len, $step, $off);
+        if (!$bars) $n = (int)ceil((float)$this->count['frame_m'] * 1000 / $step) + 4;
+        $this->fixInfo = ['grp' => $m['fix_grp'], 'kind' => $row['kind'], 'len' => $row['length_mm'] !== null ? (int)$row['length_mm'] : null, 'need' => $need,
+            'qty' => $n, 'auto' => $m['fix_len'] === null, 'lengths' => array_values(array_unique(array_filter(array_map(fn($r) => (int)$r['length_mm'], $rows))))];
+        if ($n <= 0) return;
+        $this->add($this->catalog->article((int)$row['article_id']), $n, '', $g, 58, 'Крепёж: ' . $m['fix_grp'] . ($m['wall'] ? ', ' . mb_strtolower($m['wall']['name']) : ''));
+        if ($row['add_article_id'] !== null && (float)$row['add_qty'] > 0) {
+            $this->add($this->catalog->article((int)$row['add_article_id']), $n * (float)$row['add_qty'], '', $g, 58, 'Крепёж: ' . $m['fix_grp']);
+        }
+    }
+
+    /** «монтаж: кирпич, с четвертью; доставка, кран» — для описания позиции и КП. */
+    private function mountDesc(): string
+    {
+        $m = $this->mount;
+        $a = [];
+        if ($m['wall']) $a[] = mb_strtolower($m['wall']['name']);
+        if ($this->fixInfo) $a[] = mb_strtolower($this->fixInfo['grp']) . ($this->fixInfo['len'] ? ' ×' . $this->fixInfo['len'] : '');
+        if ($m['quarter'] !== null) $a[] = $m['quarter'] ? 'с четвертью' : 'без четверти';
+        $svc = array_map(fn($x) => mb_strtolower($x[0]['name']), array_filter($m['svc'], fn($x, $id) => ($this->mountSvcQty[$id] ?? 0) > 0, ARRAY_FILTER_USE_BOTH));
+        $out = implode(', ', $a) . ($svc ? ($a ? '; ' : '') . implode(', ', $svc) : '');
+        return $out !== '' ? " ($out)" : '';
+    }
+
+    private static function numStr(float $v): string
+    {
+        return str_replace('.', ',', rtrim(rtrim(number_format($v, 2, '.', ''), '0'), '.'));
+    }
     /** Профиль с протянутым уплотнителем: отдельный уплотнитель не считается, профиль дороже на seal_pulled_pct. */
     private bool $sealPulled = false;
     /** Москитные сетки изделия для цеха: [{n, place, w, h, system, mesh, color, frame_w}]. */
@@ -2179,9 +2344,9 @@ final class Engine
         if ($ow <= 0 || $oh <= 0) throw new HttpException('Укажите размеры проёма', 422);
         $set = $this->set;
         $door = $this->sys['kind'] === 'door';
-        $side = (float)$set['mount_gap_side'];
+        $side = $this->mountGap('side');
         $W = $ow - 2 * $side - $this->addonSize('left') - $this->addonSize('right');
-        $H = $oh - (float)$set['mount_gap_top'] - (float)($door ? $set['mount_gap_door_bottom'] : $set['mount_gap_bottom'])
+        $H = $oh - $this->mountGap('top') - ($door ? (float)$set['mount_gap_door_bottom'] : $this->mountGap('bottom'))
             - $this->addonSize('top') - $this->addonSize('bottom');
         return [(int)floor($W), (int)floor($H)];
     }
@@ -2192,8 +2357,8 @@ final class Engine
         $door = $this->sys['kind'] === 'door';
         return [
             'w' => (float)$c['opening']['w'], 'h' => (float)$c['opening']['h'],
-            'gap_side' => (float)$this->set['mount_gap_side'], 'gap_top' => (float)$this->set['mount_gap_top'],
-            'gap_bottom' => (float)($door ? $this->set['mount_gap_door_bottom'] : $this->set['mount_gap_bottom']),
+            'gap_side' => $this->mountGap('side'), 'gap_top' => $this->mountGap('top'),
+            'gap_bottom' => $door ? (float)$this->set['mount_gap_door_bottom'] : $this->mountGap('bottom'),
         ];
     }
 
@@ -2662,6 +2827,8 @@ final class Engine
                 default => true,
             };
             if (!$ok) continue;
+            // Крепёж и слои шва из окна «Монтаж» — считаются там (тип стены, выбранный слой), правило не дублирует
+            if ($r['cond'] === 'install' && $this->mount && in_array((int)$r['article_id'], $this->mount['managed'], true)) continue;
             if (str_starts_with($r['per'], 'bar_')) {
                 $q = 0.0;
                 $bar = substr($r['per'], 4);
@@ -2717,10 +2884,16 @@ final class Engine
         $door = $this->sys['kind'] === 'door';
         $rate = (float)($door ? ($set['install_door_per_m2'] ?? $set['install_per_m2']) : $set['install_per_m2']);
         $min = (float)($set['install_min'] ?? 0);
+        // Тип стены: надбавка к работе (газоблок, дерево…)
+        $wall = $this->mount['wall'] ?? null;
+        $k = 1 + max(0.0, (float)($wall['rate_pct'] ?? 0)) / 100;
+        $tag = $wall && $k > 1 ? ' (' . mb_strtolower($wall['name']) . ' +' . self::numStr((float)$wall['rate_pct']) . '%)' : '';
         if ($rate * $area < $min && $rate > 0) {
-            $this->line('lab_install', $g, '', ($door ? 'Монтаж двери' : 'Монтаж окна') . ' (минимальная стоимость)', 'шт', $min, 1, 1, 63);
+            $this->line('lab_install', $g, '', ($door ? 'Монтаж двери' : 'Монтаж окна') . ' (минимальная стоимость)' . $tag, 'шт', round($min * $k, 2), 1, 1, 63);
+            $this->installWork = round($min * $k, 2);
         } else {
-            $this->line('lab_install', $g, '', ($door ? 'Монтаж двери' : 'Монтаж окна') . ' по площади', 'м²', $rate, $area, $area, 63);
+            $this->line('lab_install', $g, '', ($door ? 'Монтаж двери' : 'Монтаж окна') . ' по площади' . $tag, 'м²', round($rate * $k, 2), $area, $area, 63);
+            $this->installWork = round($rate * $k, 2) * $area;
         }
         if ($this->count['addon_m'] > 0 && (float)($set['install_addon_m'] ?? 0) > 0) {
             $this->line('lab_addon', $g, '', 'Монтаж доборов', 'м', (float)$set['install_addon_m'], $this->count['addon_m'], $this->count['addon_m'], 64);
@@ -2741,7 +2914,7 @@ final class Engine
     {
         return match (true) {
             $group === 'Стеклопакеты' || $group === 'Панели' || $group === 'Работа: остекление' => 'glass',
-            $group === 'Работа: монтаж' || $group === 'Монтаж: материалы' || $group === 'Откосы' => 'install',
+            $group === 'Работа: монтаж' || $group === 'Монтаж: материалы' || $group === 'Монтаж: услуги' || $group === 'Откосы' => 'install',
             str_starts_with($group, 'Работа') => 'assembly',
             default => 'product',
         };
@@ -2834,7 +3007,7 @@ final class Engine
         if (!empty($e['drip_depth'])) $extras[] = "отлив {$e['drip_depth']} мм";
         if (!empty($e['slope_depth'])) $extras[] = "откосы {$e['slope_depth']} мм";
         if ($this->hasMosquito) $extras[] = 'москитная сетка' . ($this->mosqNames ? ': ' . implode('; ', array_unique($this->mosqNames)) . (count($this->mosqNames) > 1 ? ' × ' . count($this->mosqNames) : '') : '');
-        if (!empty($e['install'])) $extras[] = 'монтаж';
+        if (!empty($e['install'])) $extras[] = 'монтаж' . ($this->mount ? $this->mountDesc() : '');
         $hw = [];
         if ($this->count['sash'] > $this->count['door_leaf']) $hw[] = $this->hw['name'];
         if ($this->doorHw) $hw[] = $this->doorHw['name'];

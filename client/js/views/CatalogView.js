@@ -24,13 +24,14 @@ const TABS = {
   hardware: { title: 'Фурнитура', lead: 'Каталоги товаров, наборы, опции створки и состав из Excel.' },
   sills: { title: 'Подоконники, отливы, откосы', lead: 'Что ставится вокруг окна при монтаже — с разрезом узла и ценой за м² или метр.' },
   mosquito: { title: 'Москитные сетки', lead: 'Системы рамок, полотна и комплектующие сетки.' },
+  mount: { title: 'Монтаж', lead: 'Тип стены, монтажный шов, крепёж и услуги: доставка, кран, манипулятор, демонтаж.' },
   suppliers: { title: 'Поставщики', lead: 'Кому уходят заказы на материалы.' },
 };
 const TAB_GROUPS = [
   { t: 'Профиль', k: ['systems', 'articles', 'reinf', 'addons'] },
   { t: 'Цвет', k: ['colors', 'acc_colors'] },
   { t: 'Стекло и фурнитура', k: ['glass', 'hardware'] },
-  { t: 'Монтаж и прочее', k: ['sills', 'mosquito', 'suppliers'] },
+  { t: 'Монтаж и прочее', k: ['mount', 'sills', 'mosquito', 'suppliers'] },
 ];
 const ico = (d) => '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 const ICONS = {
@@ -44,6 +45,7 @@ const ICONS = {
   hardware: ico('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6 5 5M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/>'),
   sills: ico('<path d="M3.5 12V3h9v9"/><path d="M1.5 12.5h13"/><path d="M5.5 5h5v5h-5z"/>'),
   mosquito: ico('<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11" opacity=".55"/>'),
+  mount: ico('<path d="M2.5 13.5h11M4 13.5V4.5h8v9"/><path d="M6 6.5h4v4H6z"/><path d="M12 2.5l1.5 1.5"/>'),
   suppliers: ico('<path d="M1.5 4.5h8v6h-8zM9.5 7h3l2 2v1.5h-5"/><circle cx="4.5" cy="11.5" r="1.3"/><circle cx="11.5" cy="11.5" r="1.3"/>'),
 };
 /** Подоконники, отливы, откосы: роли и номер на рисунке узла. */
@@ -312,6 +314,29 @@ export default {
         <p class="muted small">Один цвет в каждой группе — базовый (без доплаты). Доплата — за единицу: ручка — шт, накладки — комплект на створку, уплотнитель — п.м., подоконник — м², отлив — п.м.</p>
         <editable-table table="acc_colors" :cols="accCols" :defaults="{ element: 'handle', hex: '#cccccc', price_add: 0, is_default: 0, sort: 90 }" @changed="loadAccColors"/>
       </template>
+      <template v-else-if="table === 'mount'">
+        <details class="fold cat-how"><summary>Как считается</summary>
+          <p>Монтаж включают в расчёте галочкой «Монтаж»; кнопка рядом открывает окно «Монтаж»: тип стены, четверть, слои шва и услуги.
+          <b>Работа</b> — «Монтаж окна за м²» из <router-link to="/settings">«Параметров расчёта»</router-link>, плюс надбавка типа стены (%).
+          <b>Крепёж</b> — анкерная пластина или шуруп через раму (шуруп по бетону, турбошуруп): по умолчанию — у типа стены, в расчёте можно сменить; длина шурупа подбирается сама. Зазоры проёма у стены — если пусто, из «Параметров расчёта».
+          <b>Шов</b> — по слою на выбор: снаружи, середина, внутри; на метр рамы или на м² изделия.
+          <b>Услуги</b> — доставка, кран, манипулятор и т. п.: на изделие, на м², на метр рамы или % от работы «монтаж»; в расчёте у каждой услуги можно поменять количество и цену.</p>
+          <p>Пока в расчёте окно «Монтаж» не открывали, монтажные материалы считаются по-старому — правилами комплектации «при монтаже».
+          Когда окно открыто, крепёж и слои шва берутся отсюда, а правила с теми же товарами не дублируются. Наценка на монтаж применяется сверху.</p>
+        </details>
+        <h3 class="cat-h3">Типы стены</h3>
+        <editable-table table="wall_types" :cols="wallCols" :defaults="{ rate_pct: 0, fix_qty: 1.45, fix2_qty: 0, sort: 100 }"/>
+        <h3 class="cat-h3">Крепёж <small>анкерные пластины, шурупы по бетону, турбошурупы — по длинам</small></h3>
+        <p class="muted small">Шуруп через раму: нужная длина = глубина рамы системы + монтажный зазор + заход в стену (у типа стены); берётся ближайшая длина не короче. Количество — по сторонам рамы: у углов на отступе, между ними не реже шага.</p>
+        <editable-table table="mount_fixings" :cols="fixCols" group-by="grp" :group-labels="fixGrpLabels" :defaults="{ kind: 'screw', step_mm: 700, offset_mm: 150, add_qty: 0, sort: 100 }" @changed="loadFix"/>
+        <h3 class="cat-h3">Слои монтажного шва</h3>
+        <editable-table table="seam_layers" :cols="seamCols" group-by="layer" :group-labels="SEAM_LABELS" :defaults="{ layer: 'out', per: 'frame_m', qty: 1, sort: 100 }"/>
+        <h3 class="cat-h3">Услуги <small>доставка, кран, манипулятор, демонтаж…</small></h3>
+        <editable-table table="install_services" :cols="svcCols" :defaults="{ unit: 'шт', per: 'item', qty: 1, sort: 100 }"/>
+        <h3 class="cat-h3">Монтажные материалы <small>цены крепежа, лент, пены</small></h3>
+        <editable-table table="articles" :cols="mountArtCols" :filter="mountFilter"
+                        :defaults="{ role: 'kit', unit: 'шт', category: 'Монтаж', system_id: null }" @changed="patchLookup('articles', $event)"/>
+      </template>
       <template v-else-if="table === 'mosquito'">
         <details class="fold cat-how"><summary>Как считается</summary>
           <p>Москитная сетка считается из системы: рамка из профиля, 4 уголка, шнур (резинка) по периметру,
@@ -408,7 +433,7 @@ export default {
     const roleFilter = ref('');
     const supFilter = ref('');
     const q = ref('');
-    onMounted(() => { loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_options'); loadMosqSys(); });
+    onMounted(() => { loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_options'); loadMosqSys(); loadFix(); });
     const hwOptItems = ref([]);
     const loadHwOptItems = () => api.adminList('hw_option_items').then((r) => (hwOptItems.value = r.data)).catch(() => {});
     // Номенклатура фурнитуры (~0,4 МБ) и состав опций нужны только на вкладке «Фурнитура» — грузим при первом заходе на неё
@@ -1143,6 +1168,61 @@ export default {
     const loadMosqSys = () => api.adminList('mosq_systems').then((r) => (mosqSys.value = r.data || [])).catch(() => {});
     const mosqSysLabels = computed(() => Object.fromEntries(mosqSys.value.map((x) => [x.id, x.name])));
     const MOSQ_PER = [{ v: 'net', t: 'на сетку' }, { v: 'corner', t: 'на угол (×4)' }, { v: 'perim', t: 'на метр периметра' }, { v: 'cross', t: 'на поперечину' }];
+    // ----- Монтаж: типы стены, слои шва, услуги -----
+    const kitArts = () => [{ v: null, t: '— нет —' }, ...lookups.articles.filter((a) => a.role === 'kit' && !a.system_id).map((a) => ({ v: a.id, t: `${a.sku} — ${a.name}` }))];
+    const wallCols = [
+      { f: 'name', label: 'Стена', type: 'text', w: 170 },
+      { f: 'rate_pct', label: 'Надбавка, %', type: 'num', w: 80, hint: 'Надбавка к работе «монтаж» для этой стены' },
+      { f: 'fix_grp', label: 'Крепёж по умолчанию', type: 'select', w: 210, options: () => [{ v: null, t: '— первый в списке —' }, ...fixGrps.value.map((g) => ({ v: g, t: g }))] },
+      { f: 'embed_mm', label: 'В стену, мм', type: 'int', w: 80, hint: 'Заход шурупа в стену: бетон ≈ 40, кирпич ≈ 60, газоблок ≈ 80 мм. Длина шурупа = глубина рамы + зазор + заход' },
+      { f: 'gap_side', label: 'Зазор бок', type: 'int', w: 70, placeholder: 'общий', more: true, hint: 'Монтажный зазор проёма слева и справа, мм; пусто — из «Параметров расчёта»' },
+      { f: 'gap_top', label: 'Зазор верх', type: 'int', w: 70, placeholder: 'общий', more: true },
+      { f: 'gap_bottom', label: 'Зазор низ', type: 'int', w: 70, placeholder: 'общий', more: true },
+      { f: 'note', label: 'Примечание', type: 'text', w: 180, more: true },
+      { f: 'is_default', label: 'По умолч.', type: 'bool' },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
+    const fixRows = ref([]);
+    const fixGrps = computed(() => [...new Set(fixRows.value.map((x) => x.grp))]);
+    const fixGrpLabels = computed(() => Object.fromEntries(fixGrps.value.map((g) => [g, g])));
+    async function loadFix() { try { fixRows.value = (await api.adminList('mount_fixings')).data || []; } catch { fixRows.value = []; } }
+    const fixCols = [
+      { f: 'grp', label: 'Линейка', type: 'text', w: 180, hint: 'Одна линейка — один вид крепежа: в расчёте выбирают линейку, длина шурупа подбирается' },
+      { f: 'kind', label: 'Вид', type: 'select', w: 150, options: [{ v: 'screw', t: 'Шуруп через раму' }, { v: 'plate', t: 'Анкерная пластина' }] },
+      { f: 'article_id', label: 'Товар', type: 'select', w: 250, options: kitArts },
+      { f: 'length_mm', label: 'Длина, мм', type: 'int', w: 80, placeholder: '—' },
+      { f: 'step_mm', label: 'Шаг, мм', type: 'int', w: 70, hint: 'Между креплениями — не больше' },
+      { f: 'offset_mm', label: 'От угла, мм', type: 'int', w: 75 },
+      { f: 'add_article_id', label: 'К каждому', type: 'select', w: 200, options: kitArts, more: true, hint: 'Дюбели к пластине и т. п.' },
+      { f: 'add_qty', label: 'шт', type: 'num', w: 60, more: true },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
+    const SEAM_LABELS = { out: 'Снаружи', mid: 'Середина', in: 'Внутри' };
+    const seamCols = [
+      { f: 'layer', label: 'Слой', type: 'select', w: 110, options: [{ v: 'out', t: 'Снаружи' }, { v: 'mid', t: 'Середина' }, { v: 'in', t: 'Внутри' }] },
+      { f: 'name', label: 'Название', type: 'text', w: 220 },
+      { f: 'article_id', label: 'Товар', type: 'select', w: 260, options: kitArts },
+      { f: 'qty', label: 'Кол-во', type: 'num', w: 70 },
+      { f: 'per', label: 'Считать', type: 'select', w: 150, options: [{ v: 'frame_m', t: 'на метр рамы' }, { v: 'area_m2', t: 'на м² изделия' }] },
+      { f: 'is_default', label: 'По умолч.', type: 'bool', hint: 'Этот слой ставится, пока в расчёте не выбран другой' },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
+    const svcCols = [
+      { f: 'name', label: 'Услуга', type: 'text', w: 230 },
+      { f: 'unit', label: 'Ед.', type: 'text', w: 60 },
+      { f: 'price', label: 'Цена', type: 'num', w: 90, hint: 'Для «% от монтажа» — процент' },
+      { f: 'per', label: 'Считать', type: 'select', w: 170, options: [{ v: 'item', t: 'на изделие' }, { v: 'm2', t: 'на м² изделия' }, { v: 'frame_m', t: 'на метр рамы' }, { v: 'pct', t: '% от работы «монтаж»' }] },
+      { f: 'qty', label: 'Кол-во', type: 'num', w: 70, hint: 'Сколько по умолчанию: часов крана, рейсов… (в расчёте можно поменять)' },
+      { f: 'note', label: 'Примечание', type: 'text', w: 180 },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
+    const mountFilter = (a) => a.role === 'kit' && !a.system_id && (a.category === 'Монтаж' || /^(АП|ДГ|ПСУЛ|ЛПИ|ЛДИ|ЛБ|ПМ|ГС)/.test(a.sku || ''));
+    const mountArtCols = [
+      { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 300 },
+      { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 80 },
+      { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 }, { f: 'pack_qty', label: 'В упак.', type: 'num', w: 65, placeholder: '—' },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
     const mosqKitCols = [
       { f: 'system_id', label: 'Система', type: 'select', w: 220, options: () => mosqSys.value.map((x) => ({ v: x.id, t: x.name })) },
       { f: 'article_id', label: 'Товар', type: 'select', w: 300, options: () => lookups.articles.filter((a) => ['mosq_kit', 'mosq_profile'].includes(a.role)).map((a) => ({ v: a.id, t: `${a.sku} — ${a.name}` })) },
@@ -1179,6 +1259,7 @@ export default {
       catRows, catCols, catLabel, money,
       MATCH_ROLES, shapeName, reinfSvg, addonSys, addonItems, addonFilter, addonSysId, addonFitDefaults,
       lamCols, lamFilter, lamSort, lamGroupLabels,
+      wallCols, fixCols, fixGrpLabels, loadFix, SEAM_LABELS, seamCols, svcCols, mountFilter, mountArtCols,
       mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols,
       articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,

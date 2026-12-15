@@ -1640,7 +1640,7 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 .cx-params { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--c-border); }
 .cx-params label { display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 3px; font-size: 11.5px; color: var(--c-muted); }
 .cx-params label span { grid-column: 1 / -1; }
-.cx-params input[type=number] { width: 64px; padding: 3px 5px; font-size: 13px; font-weight: 600; text-align: right; }
+.cx-params input[type=number] { width: 64px; padding: 3px 5px; font-size: 13px; font-weight: 600; text-align: center; }
 .cx-params i { font-style: normal; font-size: 11px; }
 .cx-params .cx-params__chk { display: flex; gap: 4px; align-items: center; color: var(--c-text); font-size: 12.5px; padding-bottom: 4px; }
 .cx-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 10px 0 8px; padding: 8px 12px; border: 1px solid var(--c-border); border-radius: var(--radius-sm); background: var(--c-surface); }
@@ -4633,3 +4633,51 @@ html[data-theme="ocean"] .jdoc__b { border-radius: 0 3px 3px 0; }
 .item-opts { display: grid; gap: 6px; margin-top: 8px; }
 .drawing--item { color: var(--c-text); }
 .drawing--item .dim text { font-weight: 500; }
+
+/* Окно «Монтаж» в конструкторе: стена, шов, услуги; справа — что посчитается */
+.mount-tgl { display: inline-flex; align-items: center; gap: 6px; }
+.mount-dlg { width: min(940px, 100%); }
+.mount-dlg .modal__head { gap: 12px; }
+.mount-dlg__on { margin-left: auto; }
+.mount-dlg__body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; padding: 12px 14px; overflow: auto; }
+.mount-dlg__body.is-off .mount-dlg__main { opacity: .6; }
+.mount-dlg h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.mount-sec { padding: 0 0 12px; margin: 0 0 12px; border-bottom: 1px solid var(--c-border); }
+.mount-sec:last-child { border-bottom: 0; margin-bottom: 0; }
+.mount-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
+.mount-chip { display: inline-flex; align-items: baseline; gap: 4px; padding: 5px 10px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface); color: var(--c-text); font-size: 13px; cursor: pointer; }
+.mount-chip small { color: var(--c-muted); font-size: 11px; }
+.mount-chip.is-on { border-color: var(--c-primary); background: color-mix(in srgb, var(--c-primary) 10%, var(--c-surface)); color: var(--c-primary); }
+.mount-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 6px; font-size: 13px; }
+.mount-row > span { color: var(--c-muted); min-width: 70px; }
+.mount-row select { flex: 1; max-width: 340px; }
+.mount-svc { width: 100%; border-collapse: collapse; font-size: 13px; margin: 0 0 6px; }
+.mount-svc th { text-align: left; font-weight: 500; color: var(--c-muted); font-size: 12px; padding: 2px 4px; }
+.mount-svc td { padding: 3px 4px; border-top: 1px solid var(--c-border); vertical-align: middle; }
+.mount-svc tr:not(.is-on) td { color: var(--c-muted); }
+.mount-svc__n { cursor: pointer; }
+.mount-svc__n small { display: block; font-size: 11px; color: var(--c-muted); }
+.mount-svc input[type=number] { width: 64px; height: 30px; min-height: 30px; padding: 2px 6px; font-size: 13px; }
+.mount-svc td:nth-child(4) input[type=number] { width: 88px; }
+.mount-row select { height: 32px; min-height: 32px; padding-top: 2px; padding-bottom: 2px; font-size: 13px; }
+.mount-sec .btn--sm { flex: none; }
+.mount-svc__s { text-align: right; white-space: nowrap; }
+.mount-dlg__side { border-left: 1px solid var(--c-border); padding-left: 14px; font-size: 13px; }
+.mount-grp { margin: 0 0 8px; }
+.mount-grp > b { display: block; font-size: 12px; font-weight: 500; color: var(--c-muted); margin: 0 0 2px; }
+.mount-line { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.mount-line > span:last-child { white-space: nowrap; color: var(--c-muted); }
+.mount-total { display: flex; justify-content: space-between; padding: 8px 0 4px; margin-top: 6px; border-top: 1px solid var(--c-border); }
+@media (max-width: 760px) { .mount-dlg__body { grid-template-columns: 1fr; } .mount-dlg__side { border-left: 0; padding-left: 0; } }
+
+/* Правило: цифры в ячейках — всегда по центру, по ширине и по высоте ячейки */
+td input[type=number], td input[inputmode=decimal], td input[inputmode=numeric] { text-align: center; }
+td:has(> input[type=number]), td:has(> input[inputmode=decimal]), td:has(> input[inputmode=numeric]) { vertical-align: middle; }
+.mount-svc td, .mount-svc th { vertical-align: middle; }
+.mount-svc th:nth-child(3), .mount-svc th:nth-child(4), .mount-svc th:nth-child(5), .mount-svc td:nth-child(5) { text-align: center; }
+.mount-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; }
+.mount-fix select, .mount-seam select { height: 32px; min-height: 32px; padding-top: 2px; padding-bottom: 2px; font-size: 13px; width: auto; max-width: 230px; }
+.mount-fix__n { font-size: 13px; font-weight: 500; }
+.mount-seam { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mount-seam__c { display: grid; gap: 3px; font-size: 12px; color: var(--c-muted); }
+.mount-seam__c select { max-width: 100%; width: 100%; color: var(--c-text); }

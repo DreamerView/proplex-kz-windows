@@ -3225,6 +3225,8 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .psec__leg li.is-hl { background: color-mix(in srgb, var(--c-accent, #d4572a) 14%, transparent); font-weight: 600; }
 .psec__leg li.is-hl b { background: var(--c-accent, #d4572a); color: #fff; border-color: transparent; }
 @media (max-width: 1500px) { .psec__photo { grid-template-columns: 1fr; } .psec__pimg { max-width: 300px; margin: 0 auto; } }
+.psec__scr circle { fill: #2b2f33; stroke: #fff; stroke-width: .3; }
+.psec__scr.is-hl circle { fill: var(--c-accent, #d4572a); r: 1.5; }
 .psec__in { font-size: 3.4px !important; fill: #8a7e72 !important; font-weight: 600; }
 .psec__dim path { fill: none; stroke: #8a7e72; stroke-width: .45; }
 .psec__dim path.psec__ext { stroke-dasharray: 1.2 1.2; stroke-width: .3; }
@@ -4516,3 +4518,62 @@ html[data-theme="ocean"] .jdoc__b { border-radius: 0 3px 3px 0; }
   .lb-print--a4 { page: lbla4; font-size: 0; text-align: center; }
   .lb-print--a4 .lb { display: inline-flex; vertical-align: top; margin: 0 0 3mm; text-align: left; outline: .2mm dashed #999; outline-offset: 0; }
 }
+
+/* Окно «Уплотнитель» в конструкторе: протянутый / отдельная резина под прижим и под стеклопакет */
+.seal-dlg { width: min(560px, 100%); }
+.seal-dlg__body { padding: 12px 14px; overflow: auto; display: grid; gap: 8px; }
+.seal-dlg__mode { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--c-border); border-radius: 10px; cursor: pointer; }
+.seal-dlg__mode.is-on { border-color: var(--c-primary); background: color-mix(in srgb, var(--c-primary) 8%, transparent); }
+.seal-dlg__mode span, .seal-opt span { display: grid; gap: 2px; }
+.seal-dlg__mode small, .seal-opt small { color: var(--c-muted); font-size: 12px; }
+.seal-dlg__grp { border: 1px solid var(--c-border); border-radius: 10px; padding: 6px 10px 8px; margin: 0; display: grid; gap: 4px; }
+.seal-dlg__grp:disabled { opacity: .5; }
+.seal-dlg__grp legend { font-weight: 600; font-size: 13px; padding: 0 4px; }
+.seal-opt { display: flex; gap: 8px; align-items: flex-start; padding: 5px 6px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.seal-opt:hover { background: var(--c-surface-2); }
+.seal-opt.is-on { background: color-mix(in srgb, var(--c-primary) 10%, transparent); }
+.seal-opt.is-off { opacity: .65; }
+.seal-opt span { flex: 1; }
+.seal-opt__fit { font-style: normal; font-size: 11.5px; color: #2e7d32; white-space: nowrap; }
+.seal-opt__fit.is-bad { color: #c0392b; }
+
+
+/* «Правила конструктора → Крепёж»: саморезы по местам, − / + количество и шаг, итог на типовые изделия */
+.fx { display: grid; gap: 14px; }
+.fx-sum { border: 1px solid var(--c-border); border-radius: var(--radius); padding: 12px 14px; background: var(--c-surface-2); }
+.fx-sum h3 { margin: 0; font-size: 15px; }
+.fx-sum__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-top: 8px; }
+.fx-sum__card { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; align-content: start; }
+.fx-sum__t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.fx-sum__t td { padding: 2px 0; border-top: 1px dashed var(--c-border); vertical-align: top; }
+.fx-sum__t td.r { text-align: right; white-space: nowrap; padding-left: 8px; }
+.fx-grp { border: 1px solid var(--c-border); border-radius: var(--radius); overflow: hidden; }
+.fx-grp__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 14px; background: var(--c-surface-2); border-bottom: 1px solid var(--c-border); }
+.fx-grp__head h3 { margin: 0; font-size: 15px; }
+.fx-grp__head p { margin: 2px 0 0; }
+.fx-grp > .muted { padding: 10px 14px; margin: 0; }
+.fx-note { color: var(--c-text); }
+.fx-chip { display: inline-block; margin: 2px 4px 0 0; padding: 1px 8px; border-radius: 999px; background: var(--c-surface); border: 1px solid var(--c-border); font-size: 12px; }
+.fx-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: start; padding: 10px 14px; border-top: 1px solid var(--c-border); }
+.fx-row:first-of-type { border-top: 0; }
+.fx-row.is-off .fx-row__main { opacity: .5; }
+.fx-row__main { display: grid; gap: 6px; min-width: 0; }
+.fx-row__name { font-weight: 600; border: 1px solid transparent; background: transparent; padding: 2px 4px; border-radius: 6px; font: inherit; font-weight: 600; width: 100%; }
+.fx-row__name:hover, .fx-row__name:focus { border-color: var(--c-border); background: var(--c-surface); }
+.fx-row__line { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 13px; }
+.fx-row__line--soft select { font-size: 12px; padding: 3px 6px; }
+.fx-row__line--step { color: var(--c-muted); }
+.fx-row__art { max-width: 340px; }
+.fx-per { color: var(--c-muted); }
+.fx-num { display: inline-flex; align-items: stretch; border: 1px solid var(--c-border); border-radius: 8px; overflow: hidden; background: var(--c-surface); }
+.fx-num button { border: 0; background: var(--c-surface-2); width: 26px; font-size: 15px; cursor: pointer; color: var(--c-text); }
+.fx-num button:hover:not(:disabled) { background: color-mix(in srgb, var(--c-primary) 14%, transparent); }
+.fx-num button:disabled { opacity: .4; cursor: default; }
+.fx-num input { width: 58px; border: 0; text-align: center; font-weight: 700; padding: 4px 2px; background: transparent; color: var(--c-text); }
+.fx-sm { width: 58px; }
+.fx-ex { margin-left: 4px; color: var(--c-text); }
+.fx-row__use { display: flex; gap: 4px; padding-top: 4px; }
+@media (max-width: 900px) { .fx-row { grid-template-columns: auto minmax(0, 1fr) auto; } .fx-row__use { grid-column: 2; } }
+.seal-dlg input[type="radio"] { width: auto; flex: 0 0 auto; margin: 3px 0 0; padding: 0; }
+.fx-row__line select { width: auto; max-width: 100%; }
+.fx-row__line--step input.fx-sm { width: 64px; }

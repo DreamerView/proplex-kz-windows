@@ -38,6 +38,11 @@ const PER_ONE = {
   sash_tilt: 'одну фрамугу', door_leaf: 'одну дверь', balcony_door: 'одну балконную дверь', hinge: 'одну петлю', hw_screw: 'один саморез фурнитуры', lock_point: 'одну цапфу',
   glass: 'одно заполнение', panel: 'одну панель', fixed: 'одну глухую ячейку', sill: 'подоконник', drip_m: '1 м отлива', addon_m: '1 м добора',
 };
+/** Саморезов на брус длиной L: по одному у каждого края (отступ off), между ними — не реже шага (вверх). Как в расчёте (Engine::stepCount). */
+export const barScrews = (L, step, off) => {
+  const span = Math.max(0, L - 2 * off);
+  return span <= 0 ? 1 : Math.ceil(+(span / step).toFixed(6)) + 1;
+};
 export const COND = {
   any: '', white: 'только для белого профиля', colored: 'только для ламинированного профиля',
   install: 'только если заказан монтаж', mosquito: 'только если есть москитная сетка', door: 'только если в изделии есть дверь',
@@ -46,14 +51,14 @@ export const COND = {
 
 const GROUPS = [
   { key: 'joints', title: 'Стыковки профилей', icon: '🔗', hint: 'Соединители, прокладки и саморезы на каждый стык: импост к раме, крест импостов, порог к стойке, импост в створке.', test: (r) => r.per.startsWith('joint_') && r.cond !== 'install', defaultPer: 'joint_t_mech' },
-  { key: 'bars', title: 'Крепление армирования и профилей', icon: '🔩', hint: 'Саморезы «по шагу»: на каждый брус считается ⌊(длина − 2×отступ) / шаг⌋ + 1, но не меньше минимума.', test: (r) => r.per.startsWith('bar_') && r.cond !== 'install', defaultPer: 'bar_frame', step: true },
+  { key: 'bars', title: 'Крепление армирования и профилей', icon: '🔩', hint: 'Саморезы «по шагу»: у каждого края по саморезу, между ними — не реже шага: ⌈(длина − 2×отступ) / шаг⌉ + 1, но не меньше минимума. Шаг армирования рамы, створки и импоста можно задать у системы («Профильные системы → Параметры → Армирование»).', test: (r) => r.per.startsWith('bar_') && r.cond !== 'install', defaultPer: 'bar_frame', step: true },
   { key: 'hardware', title: 'Фурнитура: крепёж и аксессуары', icon: '🗝', hint: 'Саморезы фурнитуры, накладки, балконная защёлка, дренажные крышки двери.', test: (r) => (r.per.startsWith('sash') || ['door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point'].includes(r.per)) && r.cond !== 'install', defaultPer: 'sash_tilt_turn' },
   { key: 'fill', title: 'Заполнение и общие расходники', icon: '▦', hint: 'Подкладки под стеклопакет, заглушки дренажа и всё, что считается на изделие.', test: (r) => ['glass', 'panel', 'fixed', 'item', 'mullion', 'frame_m', 'sash_m', 'area_m2'].includes(r.per) && r.cond !== 'install', defaultPer: 'glass' },
   { key: 'extras', title: 'Подоконник, отлив, откосы, доборы', icon: '▬', hint: 'Заглушки подоконника, саморезы отлива, крепёж соединительного профиля.', test: (r) => ['sill', 'drip_m', 'slope_m', 'addon_m'].includes(r.per) && r.cond !== 'install', defaultPer: 'sill' },
   { key: 'install', title: 'Монтаж: материалы', icon: '🏗', hint: 'Считается только когда в изделии отмечен «Монтаж»: пена, анкерные пластины, дюбели, лента, герметик.', test: (r) => r.cond === 'install', defaultPer: 'frame_m', cond: 'install' },
 ];
 
-const SAMPLES = [
+export const SAMPLES = [
   { key: 'win', label: 'Окно 1300×1400', tpl: 'double', extras: { install: true, sill_depth: 300, drip_depth: 150 } },
   { key: 'door', label: 'Входная дверь', tpl: 'door', extras: { install: true } },
   { key: 'block', label: 'Балк. блок', tpl: 'balcony_block', extras: { install: true, couple_right: false } },
@@ -164,10 +169,10 @@ export default {
           const list = t ? props.articles.filter((x) => (x.sku + ' ' + x.name).toLowerCase().includes(t)) : props.articles;
           return art.value && !list.includes(art.value) ? [art.value, ...list] : list;
         });
-        /** Саморезы по шагу на брус длиной L: ⌊(L − 2×отступ) / шаг⌋ + 1, не меньше минимума, × «класть». */
+        /** Саморезы по шагу на брус длиной L: у краёв + не реже шага — ⌈(L − 2×отступ) / шаг⌉ + 1, не меньше минимума, × «класть». */
         const stepCount = (L) => {
           const r = props.rule, st = +r.step_mm || 1, off = +r.offset_mm || 0;
-          const n = Math.max(+r.min_qty || 0, Math.floor(Math.max(0, L - 2 * off) / st) + 1);
+          const n = Math.max(+r.min_qty || 0, barScrews(L, st, off));
           const v = n * (+r.qty || 1);
           return +r.round_up ? Math.ceil(v) : +v.toFixed(2);
         };

@@ -3,6 +3,7 @@ import { useRoute } from 'vue-router';
 import EditableTable from '../components/EditableTable.js';
 import SettingsForm from '../components/SettingsForm.js';
 import KitRulesEditor from '../components/KitRulesEditor.js';
+import FastenersEditor from '../components/FastenersEditor.js';
 import { lookups, loadLookups, opt, SASH_KINDS } from '../lookups.js';
 import { api } from '../api.js';
 import { money } from '../format.js';
@@ -16,7 +17,8 @@ const TABS = {
   limits: { title: 'Размеры створок', icon: '⛶' },
   beads: { title: 'Штапики и прилегания', icon: '▭' },
   glazing: { title: 'Прилегания', icon: '🧩' },
-  kit: { title: 'Комплектация и крепёж', icon: '🔩' },
+  kit: { title: 'Комплектация', icon: '📦' },
+  fasteners: { title: 'Крепёж (саморезы)', icon: '🔩' },
   labor: { title: 'Работы и монтаж', icon: '🛠' },
   stages: { title: 'Этапы производства', icon: '⚒' },
   calc: { title: 'Параметры расчёта', icon: '∑' },
@@ -25,13 +27,13 @@ const TABS = {
 
 const TAB_GROUPS = [
   { t: 'Размеры', k: ['geometry', 'joints', 'glass', 'opening', 'limits', 'beads'] },
-  { t: 'Комплектация и цена', k: ['kit', 'labor', 'calc'] },
+  { t: 'Комплектация и цена', k: ['kit', 'fasteners', 'labor', 'calc'] },
   { t: 'Производство и старт', k: ['stages', 'defaults'] },
 ];
 
 export default {
   name: 'RulesView',
-  components: { EditableTable, SettingsForm, KitRulesEditor },
+  components: { EditableTable, SettingsForm, KitRulesEditor, FastenersEditor },
   template: `
     <!-- Разделы — колонкой слева, по группам: всё видно сразу, содержимое начинается сверху -->
     <div class="rules-l">
@@ -154,6 +156,14 @@ export default {
         <kit-rules-editor/>
       </template>
 
+      <template v-else-if="tab === 'fasteners'">
+        <div class="explain"><h3>Крепёж: сколько и куда идут саморезы</h3>
+          <p class="muted small">Все саморезы, шурупы, дюбели и анкеры по местам: армирование, импосты и стыки, доборы, фурнитура, отлив, монтаж.
+            Кнопками − / + меняйте количество и шаг, «+ Саморез» — добавить. Правило «все системы» — общее; «только …» — для одной системы.
+            Это те же правила, что в «Комплектации», — здесь только крепёж.</p></div>
+        <fasteners-editor/>
+      </template>
+
       <template v-else-if="tab === 'joints'">
         <!-- Схема окна: где какие стыки; ниже — каждый стык в разрезе и что на него идёт -->
         <div class="jt">
@@ -167,7 +177,7 @@ export default {
               <li><b>Сварные углы</b> (1, 2) — брусья режутся на ус 45° с припуском на сварку; крепёж не нужен.</li>
               <li><b>Т-стык</b> (3) — импост упирается в раму или другой импост: механический (рез 90°, соединитель, прокладка, саморезы) или сварной (V-рез) — выбирается у системы в таблице ниже.</li>
               <li><b>Крест</b> (4) — два импоста встречаются в одной точке: один сквозной, два с боков, крестовой соединитель.</li>
-              <li>Пунктир на рисунках — соединитель внутри профиля. Что ставится на каждый стык — берётся из <router-link to="/rules/kit">«Комплектации и крепежа»</router-link> (правила «на каждый стык…»).</li>
+              <li>Пунктир на рисунках — соединитель внутри профиля. Что ставится на каждый стык — берётся из <router-link to="/rules/kit">«Комплектации»</router-link> и <router-link to="/rules/fasteners">«Крепежа»</router-link> (правила «на каждый стык…»).</li>
             </ul>
           </div>
         </div>

@@ -475,7 +475,7 @@ export default {
               <line v-if="!compact" v-bind="hingeSplit(c, h)" class="hinge-split"/>
             </g>
           </template>
-          <g v-if="c.sash && !c.passive && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
+          <g v-if="c.sash && !c.passive && !c.no_hw && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
           <template v-if="c.sash && c.sash.locks && showLocks && !outside && !compact && !bare && !openK(c)">
             <!-- Детали фурнитуры по фальцу створки: привод, ножницы, углы, промежуточное запирание (по составу фурнитуры) -->
             <g v-for="(p, i) in c.sash.parts || []" :key="'pt' + i" class="hw-part">

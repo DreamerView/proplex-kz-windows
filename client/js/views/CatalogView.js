@@ -167,7 +167,7 @@ export default {
           Кратность — упаковка или хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
           Армирование — в разделе <router-link to="/catalog/reinf">«Армирование»</router-link>, доборы — в <router-link to="/catalog/addons">«Доборах»</router-link>,
           подоконники и откосы — в <router-link to="/catalog/sills">«Подоконниках, отливах, откосах»</router-link>.</p></details>
-        <editable-table table="articles" :cols="articleCols" :filter="articleFilter" :defaults="{ role: roleFilter || 'kit', system_id: sysIdFilter }" @changed="patchLookup('articles', $event)"/>
+        <editable-table table="articles" :cols="articleColsAll" :filter="articleFilter" :defaults="{ role: roleFilter || 'kit', system_id: sysIdFilter }" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'reinf'">
         <reinf-matrix/>
@@ -499,7 +499,7 @@ export default {
     /** Быстрые роли (главное в профиле) — кнопками над таблицей. */
     const roleChips = ROLES.filter((r) => ['frame', 'sash', 'mullion', 'bead', 'seal_contour', 'seal_glass', 'addon', 'kit'].includes(r.v));
 
-    const articleCols = [
+    const articleColsBase = [
       { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, empty: '— общая —', w: 150 },
       { f: 'role', label: 'Роль', type: 'select', options: ROLES, w: 160, confirm: 'Сменить роль материала? Роль определяет, как он считается: рама, створка, штапик, армирование, комплектующее…' },
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 },
@@ -518,6 +518,18 @@ export default {
       { f: 'chamber_w', label: 'Камера арм., ширина', type: 'num', w: 70, more: true, hint: 'Профиль (рама, створка, импост): внутренний размер армирующей камеры, мм' },
       { f: 'chamber_h', label: 'Камера арм., высота', type: 'num', w: 70, more: true },
     ];
+    // Уплотнители и штапики: геометрия резины и под какой стеклопакет — видны сразу при фильтре по этим ролям, иначе — в «ещё»
+    const SEAL_COLS = [
+      { f: 'dims', label: 'Геометрия', type: 'text', w: 90, placeholder: '4 мм', hint: 'Уплотнитель: высота / профиль резины (например «4 мм», «2 мм») — видно в окне выбора уплотнителя в конструкторе' },
+      { f: 'glass_from', label: 'СП от, мм', type: 'int', w: 70, placeholder: '—', hint: 'Уплотнитель остекления и штапик: под стеклопакет от … мм. Пусто — под любой' },
+      { f: 'glass_to', label: 'СП до, мм', type: 'int', w: 70, placeholder: '—', hint: 'Уплотнитель остекления и штапик: под стеклопакет до … мм' },
+    ];
+    const articleColsAll = computed(() => {
+      const on = ['seal_contour', 'seal_glass', 'bead'].includes(roleFilter.value);
+      const i = articleColsBase.findIndex((c) => c.f === 'unit');
+      const extra = SEAL_COLS.map((c) => (on ? c : { ...c, more: true }));
+      return [...articleColsBase.slice(0, i + 1), ...extra, ...articleColsBase.slice(i + 1)];
+    });
     const shapeName = (v) => SHAPES.find((x) => x.v === v)?.t || '';
     const catRows = computed(() => lookups.reinf_catalog || []);
     /** Список каталога для выбора в системе: «207 · П 23×31,5×25 · 2,0 мм». */
@@ -1145,7 +1157,7 @@ export default {
       MATCH_ROLES, shapeName, reinfSvg, addonSys, addonItems, addonFilter, addonSysId, addonFitDefaults,
       lamCols, lamFilter, lamSort, lamGroupLabels,
       mosqSysCols, mosqMeshCols, mosqArtCols, hwOptCols, glassOptCols,
-      articleCols, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
+      articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };
   },

@@ -18,7 +18,7 @@ final class AdminController
         'systems' => [
             'code' => 's', 'brand' => 'so', 'brand_id' => 'in', 'openings' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
             'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'i', 'glass_gap' => 'i',
-            'mullion_add' => 'i', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'i', 'weld_allow' => 'i', 'reinf_inset' => 'i', 'reinf_inset_mullion' => 'i', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
+            'mullion_add' => 'i', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'i', 'weld_allow' => 'i', 'reinf_inset' => 'i', 'reinf_inset_mullion' => 'i', 'screw_step_frame' => 'in', 'screw_step_sash' => 'in', 'screw_step_mullion' => 'in', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
             'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f',
         ],
         'articles' => [

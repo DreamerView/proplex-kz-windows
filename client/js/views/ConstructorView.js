@@ -106,9 +106,10 @@ export default {
             </select></label>
           <div class="bar-f bar-f--glass" title="Стеклопакет изделия (отдельной ячейке можно задать свой)"><span>Стеклопакет</span>
             <fill-select :value="c.glass_id" :glass="glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
-          <label class="bar-f bar-f--hw" v-if="hasWindowSash" title="Оконная фурнитура"><span>Фурнитура</span>
-            <select v-model.number="c.hardware_id">
+          <label class="bar-f bar-f--hw" v-if="hasWindowSash" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
+            <select :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
               <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
+              <option :value="0">— без фурнитуры —</option>
             </select></label>
           <label class="bar-f bar-f--hw" v-if="hasDoorSash" title="Дверная фурнитура"><span>Дверная фурнитура</span>
             <select v-model.number="c.door_hardware_id">
@@ -277,8 +278,9 @@ export default {
         
             </div>
           </div>
-          <label class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" :title="'Уплотнитель уже протянут в профиль: отдельный уплотнитель не считается, профиль дороже' + (curSys?.seal_pulled_pct ? ' на ' + curSys.seal_pulled_pct + '%' : '')">
-            <input type="checkbox" :checked="sealPulled" @change="setSealPulled($event.target.checked)"><span class="bar-chip__t">Протянутый уплотнитель</span></label>
+          <label class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
+                 :title="(sealPulled ? 'Уплотнитель протянут в профиль' : 'Отдельный уплотнитель: ' + sealSummary) + '. Нажмите — выбрать уплотнитель (протянутый или резина под прижим и под стеклопакет)'">
+            <input type="checkbox" :checked="sealPulled" tabindex="-1"><span class="bar-chip__t">{{ sealPulled ? 'Протянутый уплотнитель' : 'Уплотнитель: ' + sealSummary }}</span></label>
           </div>
           <!-- Детали расчёта — справа в этой же строке: щелчок открывает окно с таблицей -->
           <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec" role="group" aria-label="Детали расчёта">
@@ -507,8 +509,8 @@ export default {
                   <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
                   <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
                 </select>
-                <span class="check check--sm cm__nohw" title="Своя фурнитура клиента или сборка без фурнитуры — в расчёт фурнитура створки не идёт">
-                  <input type="checkbox" :checked="!!selNode.no_hw" @change="setAll('no_hw', $event.target.checked || undefined)"> без фурнитуры</span></label>
+                <span class="check check--sm cm__nohw" :title="noHwAll ? 'У всего изделия выбрано «без фурнитуры» (панель сверху)' : 'Своя фурнитура клиента или сборка без фурнитуры — в расчёт фурнитура створки не идёт'">
+                  <input type="checkbox" :checked="noHwAll || !!selNode.no_hw" :disabled="noHwAll" @change="setAll('no_hw', $event.target.checked || undefined)"> без фурнитуры</span></label>
               <label v-if="isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
                 <select v-model.number="c.door_hardware_id"><option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
               <label v-if="selNode.sash !== 'fixed' && accList('handle').length"><span class="cm__label">Цвет ручки</span>
@@ -547,7 +549,7 @@ export default {
             </div>
 
             <!-- Комплектация створки: параметры набора фурнитуры (цапфы, петли, низ створки…) — из «Комплектаций фурнитуры» -->
-            <div class="cm__sec hwp-sec" v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash) && !selNode.no_hw && sashHwParams.length">
+            <div class="cm__sec hwp-sec" v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash) && !selNode.no_hw && !noHwAll && sashHwParams.length">
               <span class="cm__label">Комплектация фурнитуры <small class="muted">· {{ catalog.hardware.find((h) => h.id === sashHwId)?.name }} · «Авто» — по умолчанию или по опции</small>
                 <router-link v-if="canCatalog" :to="'/hw-kits/' + sashHwId" class="btn btn--ghost btn--xs" title="Настроить набор">⚙</router-link></span>
               <div v-for="p in sashHwParams" :key="p.code" class="hwk__var">
@@ -1021,6 +1023,43 @@ export default {
         </div>
       </aside>
 
+      <!-- Уплотнитель: протянутый в профиль или отдельная резина — под прижим (притвор) и под стеклопакет -->
+      <teleport to="body">
+        <div v-if="sealDlg" class="modal-back" @click.self="sealDlg = false" @keydown.esc="sealDlg = false">
+          <div class="modal seal-dlg" role="dialog" aria-modal="true" aria-label="Уплотнитель">
+            <div class="modal__head"><b>Уплотнитель — {{ curSys?.name || 'система' }}</b><button type="button" class="icon-btn" title="Закрыть" @click="sealDlg = false">✕</button></div>
+            <div class="seal-dlg__body">
+              <label class="seal-dlg__mode" :class="{ 'is-on': sealPulled }"><input type="radio" :checked="sealPulled" @change="setSealPulled(true)">
+                <span><b>Протянутый в профиль</b><small>отдельный уплотнитель не считается, рама, створка, импост и штапик дороже<template v-if="curSys?.seal_pulled_pct"> на {{ curSys.seal_pulled_pct }}%</template></small></span></label>
+              <label class="seal-dlg__mode" :class="{ 'is-on': !sealPulled }"><input type="radio" :checked="!sealPulled" @change="setSealPulled(false)">
+                <span><b>Отдельный уплотнитель</b><small>резина закладывается в паз — выберите под прижим и под стеклопакет</small></span></label>
+              <fieldset class="seal-dlg__grp" :disabled="sealPulled">
+                <legend>Притвор (рама + створка) — под прижим</legend>
+                <label class="seal-opt" :class="{ 'is-on': !sealPick.seal_contour_id }"><input type="radio" :checked="!sealPick.seal_contour_id" @change="setSeal('seal_contour_id', null)">
+                  <span>По умолчанию системы<small>{{ sealDefault('seal_contour')?.name || 'не задан в справочнике' }}</small></span></label>
+                <label v-for="a in sealsOf('seal_contour')" :key="a.id" class="seal-opt" :class="{ 'is-on': +sealPick.seal_contour_id === a.id }">
+                  <input type="radio" :checked="+sealPick.seal_contour_id === a.id" @change="setSeal('seal_contour_id', a.id)">
+                  <span><b>{{ a.sku }}</b> {{ a.name }}<small><template v-if="a.dims">геометрия {{ a.dims }} · </template>{{ money(a.price) }}/{{ a.unit || 'м' }}<template v-if="a.system_id === null"> · общий</template></small></span></label>
+                <p v-if="!sealsOf('seal_contour').length" class="muted small">Уплотнителей притвора нет — «Материалы и цены → Номенклатура», роль «Уплотнитель притвора».</p>
+              </fieldset>
+              <fieldset class="seal-dlg__grp" :disabled="sealPulled">
+                <legend>Остекление — под стеклопакет{{ sealGlassMm ? ' ' + sealGlassMm + ' мм' : '' }}</legend>
+                <label class="seal-opt" :class="{ 'is-on': !sealPick.seal_glass_id }"><input type="radio" :checked="!sealPick.seal_glass_id" @change="setSeal('seal_glass_id', null)">
+                  <span>Авто — по толщине стеклопакета<small>{{ sealDefault('seal_glass')?.name || 'не задан в справочнике' }}</small></span></label>
+                <label v-for="a in sealsOf('seal_glass')" :key="a.id" class="seal-opt" :class="{ 'is-on': +sealPick.seal_glass_id === a.id, 'is-off': sealFit(a) === false }">
+                  <input type="radio" :checked="+sealPick.seal_glass_id === a.id" @change="setSeal('seal_glass_id', a.id)">
+                  <span><b>{{ a.sku }}</b> {{ a.name }}
+                    <small><template v-if="a.dims">геометрия {{ a.dims }} · </template><template v-if="a.glass_from !== null || a.glass_to !== null">под СП {{ a.glass_from ?? '…' }}–{{ a.glass_to ?? '…' }} мм · </template>{{ money(a.price) }}/{{ a.unit || 'м' }}</small></span>
+                  <em v-if="sealFit(a) === true" class="seal-opt__fit">подходит</em><em v-else-if="sealFit(a) === false" class="seal-opt__fit is-bad">под другой СП</em></label>
+                <p v-if="!sealsOf('seal_glass').length" class="muted small">Уплотнителей остекления нет — «Материалы и цены → Номенклатура», роль «Уплотнитель остекления».</p>
+              </fieldset>
+              <p class="muted small">Геометрия резины и «СП от–до» задаются у артикула в «Материалах и ценах» (колонки «Геометрия», «СП от», «СП до»). Выбор сохраняется в изделии.</p>
+            </div>
+            <div class="modal__foot"><button type="button" class="btn btn--sm" @click="sealDlg = false">Готово</button></div>
+          </div>
+        </div>
+      </teleport>
+
       <!-- Детали расчёта: окно по размеру экрана, листается внутри; открывается кнопками над чертежом -->
       <div v-if="result && tab" class="spec-dlg" @mousedown.self="tab = ''">
         <div class="spec-dlg__box" role="dialog" aria-modal="true" aria-label="Детали расчёта">
@@ -1074,7 +1113,7 @@ export default {
             </tbody>
             <tfoot v-if="canCost"><tr><td colspan="3">Итого по правилам</td><td class="r"><b>{{ money(jointRows.rulesCost) }}</b></td></tr></tfoot>
           </table>
-          <p class="muted small">Сколько чего ставить — в <a href="/rules/kit" target="_blank">«Правила конструктора → Комплектация и крепёж»</a>.</p>
+          <p class="muted small">Сколько чего ставить — в <a href="/rules/kit" target="_blank">«Правила конструктора → Комплектация»</a>, саморезы — в <a href="/rules/fasteners" target="_blank">«Крепёж»</a>.</p>
         </div>
         <!-- Спецификация: строки по группам, у группы — сумма -->
         <div v-if="tab === 'bom'">
@@ -1843,6 +1882,42 @@ export default {
     const curSys = computed(() => (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id) || null);
     const sealPulled = computed(() => (c.value?.extras && 'seal_pulled' in c.value.extras ? !!c.value.extras.seal_pulled : !!+curSys.value?.seal_pulled));
     function setSealPulled(v) { c.value.extras = { ...(c.value.extras || {}), seal_pulled: v }; }
+    // Всё изделие без фурнитуры (оконные створки; двери и раздвижные — как были)
+    const noHwAll = computed(() => !!c.value?.extras?.no_hw);
+    function setHwAll(v) {
+      const e = { ...(c.value.extras || {}) };
+      if (v) { delete e.no_hw; c.value.hardware_id = v; } else e.no_hw = true;
+      c.value.extras = e;
+    }
+    // Окно «Уплотнитель»: резина притвора и остекления (extras.seal_contour_id / seal_glass_id; пусто — по системе / по толщине СП)
+    const sealDlg = ref(false);
+    const sealPick = computed(() => c.value?.extras || {});
+    const sealGlassMm = computed(() => +(catalog.value?.glass || []).find((g) => +g.id === +c.value?.glass_id)?.thickness || 0);
+    const sealsOf = (role) => (catalog.value?.seals || []).filter((a) => a.role === role && (a.system_id === null || +a.system_id === +c.value?.system_id))
+      .sort((x, y) => (x.system_id === null) - (y.system_id === null) || String(x.sku).localeCompare(String(y.sku)));
+    /** Подходит ли резина остекления под толщину стеклопакета: true / false; null — у артикула не задано «СП от–до». */
+    const sealFit = (a) => (a.glass_from === null && a.glass_to === null) || !sealGlassMm.value ? null
+      : sealGlassMm.value >= (a.glass_from ?? 0) && sealGlassMm.value <= (a.glass_to ?? 999);
+    /** Что возьмёт расчёт без выбора: системный (для остекления — подходящий по толщине). */
+    function sealDefault(role) {
+      const own = sealsOf(role).filter((a) => a.system_id !== null);
+      const list = own.length ? own : sealsOf(role);
+      if (role === 'seal_glass') return list.find((a) => sealFit(a) === true) || list.find((a) => sealFit(a) === null) || list[0];
+      return list[0];
+    }
+    function setSeal(key, id) {
+      const e = { ...(c.value.extras || {}) };
+      if (id) e[key] = id; else delete e[key];
+      c.value.extras = e;
+    }
+    const sealSummary = computed(() => {
+      const one = (role, key) => {
+        const id = +sealPick.value[key];
+        const a = (id && sealsOf(role).find((x) => x.id === id)) || sealDefault(role);
+        return a ? a.sku : '—';
+      };
+      return one('seal_contour', 'seal_contour_id') + ' + ' + one('seal_glass', 'seal_glass_id');
+    });
     // ----- Форма изделия: прямоугольник / трапеция / треугольник / арка (фигурные — только глухие) -----
     const SHAPES = [
       { v: 'rect', t: 'Прямоугольник', icon: 'M4 5h16v14H4z' },
@@ -3002,7 +3077,7 @@ export default {
       // в выпадающих списках (стекло, клиент) и окнах Backspace правит их поиск, а не изделие
       if (e.target?.closest?.('.fsel, .cpick, .cm, .bar-drop, [role="dialog"]')) return;
       const modalOpen = (cellModal.value && selNode.value && selCell.value) || (jointModal.value && selJoint.value);
-      if (!c.value || !result.value || modalOpen || ctx.value !== null || pop.value || tab.value || priceEdit.value !== null) return;
+      if (!c.value || !result.value || modalOpen || sealDlg.value || ctx.value !== null || pop.value || tab.value || priceEdit.value !== null) return;
       if (photo.value || turning.value || free3d.value || calcDue || calcFailed || busy.value) return;
       const sel = selected.value;
       if (sel === null || sel === '*') return;
@@ -3525,7 +3600,7 @@ export default {
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

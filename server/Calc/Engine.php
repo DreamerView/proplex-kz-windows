@@ -922,7 +922,7 @@ final class Engine
             $this->beadM += $len / 1000;
             if ($e['type'] === 'arc') $bendM += $len / 1000;
         }
-        if (!$this->sealPulled) $this->add($this->pick('seal_glass'), 2 * $perim / 1000);
+        if (!$this->sealPulled) $this->add($this->sealArt('seal_glass', (int)($this->catalog->glass($glassId)['thickness'] ?? 0)), 2 * $perim / 1000);
         if ($bendM > 0) {
             $this->line('lab_arch', 'Работа: сборка', '', 'Гибка арки (рама и штапик)', 'м', (float)($this->set['arch_bend_m'] ?? 0), $bendM, $bendM, 61);
         }
@@ -1254,8 +1254,12 @@ final class Engine
             $this->sashCount++;
             $n = $this->sashCount;
             $this->count['sash']++;
-            $this->count[$kind === 'door' ? 'door_leaf' : "sash_$kind"]++;
-            if ($kind !== 'door') $this->count['sash_window']++;
+            // «Без фурнитуры»: у створки (node.no_hw) или у всего изделия (extras.no_hw — кроме дверей и раздвижных).
+            // Такая створка не идёт в счётчики фурнитуры: саморезы фурнитуры, накладки на петли, ручки, масса фурнитуры
+            $noHw = !empty($node['no_hw']) || (!empty(($this->c['extras'] ?? [])['no_hw']) && $kind !== 'door' && $kind !== 'slide');
+            if ($kind === 'door') $this->count['door_leaf']++;
+            elseif (!$noHw) $this->count["sash_$kind"]++;
+            if ($kind !== 'door' && !$noHw) $this->count['sash_window']++;
             $this->count['joint_corner_sash'] += 4;
             foreach ([[$sash['w'], 'верх'], [$sash['w'], 'низ'], [$sash['h'], 'лево'], [$sash['h'], 'право']] as [$len, $side]) {
                 $this->profile('sash', $len + 2 * $s['weld_allow'], "Створка $n $side", true, 45, 'sash');
@@ -1264,7 +1268,7 @@ final class Engine
             $per = 2 * ($sash['w'] + $sash['h']);
             $this->count['sash_m'] += $per / 1000;
             if ($kind === 'slide') $this->slideSash($sash, $n, $b);
-            elseif (!$this->sealPulled) $this->add($this->pick('seal_contour'), 2 * $per / 1000);
+            elseif (!$this->sealPulled) $this->add($this->sealArt('seal_contour'), 2 * $per / 1000);
             // Фурнитура створки: своя (node.hardware_id) или изделия
             $hwKeep = $this->hw;
             if ($kind !== 'door' && !empty($node['hardware_id'])) {
@@ -1274,7 +1278,7 @@ final class Engine
             $this->hwKit = null;
             $this->hwCovered = [];
             // «Без фурнитуры» (своя фурнитура клиента, сборка без неё) — створка считается без фурнитуры
-            if (!empty($node['no_hw'])) $cell['no_hw'] = true;
+            if ($noHw) $cell['no_hw'] = true;
             elseif ($kind === 'door') $this->doorHardware($sash, $n);
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
@@ -1608,7 +1612,7 @@ final class Engine
             $this->profileArticle($bead, $len, "Штапик $side", false, 45, null, ($this->set['lam_bead'] ?? '1') !== '0' ? 'in' : null);
             $this->beadM += $len / 1000;
         }
-        if (empty($adj['seal']) && !$this->sealPulled) $this->add($this->pick('seal_glass'), 2 * 2 * ($gw + $gh) / 1000);
+        if (empty($adj['seal']) && !$this->sealPulled) $this->add($this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
         $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
         return [
             'rect' => $r,
@@ -2532,6 +2536,13 @@ final class Engine
         }
         return ['locks' => $locks, 'hinges' => $hinges, 'handle' => $handle];
     }
+    /** Саморезов на брус длиной $len: по одному у каждого края (отступ $off), между ними — не реже $step (вверх). */
+    public static function stepCount(float $len, float $step, float $off): int
+    {
+        $span = max(0, $len - 2 * $off);
+        return $span <= 0 ? 1 : (int)ceil(round($span / $step, 6)) + 1;
+    }
+
     /** Группа спецификации для правила — по тому, к чему оно привязано. */
     private static function ruleGroup(array $r): array
     {
@@ -2548,7 +2559,9 @@ final class Engine
     /**
      * Правила комплектации. Два режима:
      *  «на каждый X» — количество = счётчик X × N;
-     *  «на брус» (bar_*) — для каждого бруса: max(мин., ⌊(длина − 2×отступ) / шаг⌋ + 1) × N.
+     *  «на брус» (bar_*) — для каждого бруса: max(мин., ⌈(длина − 2×отступ) / шаг⌉ + 1) × N — саморезы у обоих краёв,
+     *  между ними — не реже шага (округление вверх). Шаг армирования рамы / створки / импоста можно задать у системы
+     *  (screw_step_*) — он заменяет шаг правил «на брус» этого профиля (кроме монтажных).
      */
     private function kitRules(array $e): void
     {
@@ -2565,9 +2578,12 @@ final class Engine
             if (!$ok) continue;
             if (str_starts_with($r['per'], 'bar_')) {
                 $q = 0.0;
-                foreach ($this->bars[substr($r['per'], 4)] ?? [] as $len) {
-                    $step = (float)$r['step_mm'];
-                    $each = $step > 0 ? floor(max(0, $len - 2 * (float)$r['offset_mm']) / $step) + 1 : 1;
+                $bar = substr($r['per'], 4);
+                $step = (float)$r['step_mm'];
+                $own = (float)($this->sys['screw_step_' . $bar] ?? 0);
+                if ($step > 0 && $own > 0 && $r['cond'] !== 'install' && in_array($bar, ['frame', 'sash', 'mullion'], true)) $step = $own;
+                foreach ($this->bars[$bar] ?? [] as $len) {
+                    $each = $step > 0 ? self::stepCount($len, $step, (float)$r['offset_mm']) : 1;
                     $q += max((float)$r['min_qty'], $each) * (float)$r['qty'];
                 }
             } else {
@@ -2754,6 +2770,29 @@ final class Engine
         'slope' => ['Откосы', 58], 'slope_start' => ['Откосы', 58], 'slope_f' => ['Откосы', 58], 'slope_insul' => ['Откосы', 58],
         'mosq_profile' => ['Москитные сетки', 57], 'mosq_kit' => ['Москитные сетки', 57],
     ];
+
+    /**
+     * Уплотнитель (не протянутый): выбранный в изделии (extras.seal_contour_id / seal_glass_id — окно «Уплотнитель»),
+     * иначе — уплотнитель системы, подходящий по толщине заполнения («СП от–до» у артикула), иначе — первый уплотнитель системы.
+     */
+    private function sealArt(string $role, ?int $glassMm = null): ?array
+    {
+        $id = (int)(($this->c['extras'] ?? [])[$role . '_id'] ?? 0);
+        if ($id) {
+            $a = $this->catalog->article($id);
+            // Уплотнитель другой системы (сменили систему после выбора) — молча берём уплотнитель этой системы
+            if ($a && $a['role'] === $role && ($a['system_id'] === null || (int)$a['system_id'] === (int)$this->sys['id'])) return $a;
+            if (!$a) $this->warnOnce('Выбранный уплотнитель не найден в справочнике — взят уплотнитель системы');
+        }
+        $list = $this->roles[$role] ?? [];
+        if ($glassMm && $list) {
+            foreach ($list as $a) {
+                if ($a['glass_from'] !== null && $a['glass_to'] !== null && $glassMm >= (int)$a['glass_from'] && $glassMm <= (int)$a['glass_to']) return $a;
+            }
+            foreach ($list as $a) if ($a['glass_from'] === null && $a['glass_to'] === null) return $a;
+        }
+        return $this->pick($role);
+    }
 
     /** Артикул системы по роли; для штапика — под толщину заполнения. */
     private function pick(string $role, ?int $glassMm = null): ?array

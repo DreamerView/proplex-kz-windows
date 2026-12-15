@@ -14,7 +14,10 @@ const PARAM_GROUPS = [
     ['mullion_add', 'Прибавка импоста, мм', 1, 'Импост длиннее расстояния между кромками рамы на столько мм с каждого торца']] },
   { t: 'Армирование', hint: 'Металл короче профиля: армирование = длина рамы (створки, импоста) − 2 × отступ — отступ с каждого торца', f: [
     ['reinf_inset', 'Отступ от торца: рама и створка, мм', 1, 'Армирование короче рамы и створки на столько мм с каждого конца — чтобы металл не попал под сварку'],
-    ['reinf_inset_mullion', 'Отступ от торца: импост, мм', 1, 'Армирование короче импоста на столько мм с каждого конца']] },
+    ['reinf_inset_mullion', 'Отступ от торца: импост, мм', 1, 'Армирование короче импоста на столько мм с каждого конца'],
+    ['screw_step_frame', 'Шаг саморезов: рама, мм', 1, 'Саморезы армирования рамы: по одному у каждого края, между ними — не реже этого шага (количество округляется вверх). Пусто — шаг общего правила «Крепёж»', 'frame'],
+    ['screw_step_sash', 'Шаг саморезов: створка, мм', 1, 'Саморезы армирования створки: у краёв и через шаг, вверх. Пусто — по общему правилу', 'sash'],
+    ['screw_step_mullion', 'Шаг саморезов: импост, мм', 1, 'Саморезы армирования импоста: у краёв и через шаг, вверх. Пусто — по общему правилу', 'mullion']] },
   { t: 'Заполнение', hint: 'Стеклопакет = световой проём + 2 × (заход − зазор)', f: [
     ['glass_min', 'Толщина от, мм'], ['glass_max', 'Толщина до, мм'], ['glass_bite', 'Заход СП, мм'], ['glass_gap', 'Зазор до дна фальца, мм']] },
   { t: 'Створки', hint: 'Больше — программа предупредит в расчёте', f: [
@@ -24,6 +27,7 @@ const PARAM_GROUPS = [
   { t: 'Тепло и уплотнитель', f: [
     ['depth_mm', 'Монтажная глубина, мм'], ['chambers', 'Камер'], ['r_value', 'R₀ профиля, м²·°С/Вт', 0.01], ['seal_pulled_pct', 'Доплата за протянутый уплотнитель, %', 0.1]] },
 ];
+const NULLABLE = new Set(['screw_step_frame', 'screw_step_sash', 'screw_step_mullion']);
 const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штульп.', pilaster: 'Пилястра', pilaster_metal: 'Металл пилястры', strip: 'Соединитель', h: 'H-профиль', plate: 'Планка',
   pipe: 'Труба', bay: 'Эркер', corner: 'Угол', adapter: 'Адаптер', slide_rail: 'Раздв.: направляющая', slide_interlock: 'Раздв.: зацеп', slide_roller: 'Раздв.: ролик',
   slide_handle: 'Раздв.: ручка', slide_brush: 'Раздв.: щётка' };
@@ -175,7 +179,8 @@ export default {
               <div v-for="g in PARAM_GROUPS.filter((x) => !x.door || base.system.kind === 'door')" :key="g.t" class="bases__pgrp">
                 <h4 class="cx-h">{{ g.t }} <small v-if="g.hint" class="muted">{{ g.hint }}</small></h4>
                 <div class="bases__params">
-                  <label v-for="[f, l, st, tip] in g.f" :key="f" :class="{ 'is-hl': hl === f }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
+                  <label v-for="[f, l, st, tip, bar] in g.f" :key="f" :class="{ 'is-hl': hl === f }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
+                    :placeholder="bar ? (ruleStep[bar] ? ruleStep[bar] + ' (общ.)' : 'общее') : null"
                     @focus="hl = f" @blur="hl = ''; flushParams()" @input="editParam(f, $event.target.value)" @keydown.enter="flushParams()"></label>
                   <template v-if="g.t === 'Резка и сварка'">
                     <label>Стыковка импоста<select :value="base.system.mullion_joint" @change="saveSys({ mullion_joint: $event.target.value })"><option value="mech">механическая</option><option value="weld">сварная</option></select></label>
@@ -185,7 +190,7 @@ export default {
               </div>
               <!-- Разрез профиля: размеры на рисунке меняются вместе с полями -->
               <aside class="bases__psec">
-                <profile-section :sys="{ ...base.system, ...live }" :hl="hl"/>
+                <profile-section :sys="{ ...base.system, ...live }" :hl="hl" :rule-step="ruleStep"/>
                 <p class="muted small">Щёлкните в поле — размер подсветится на рисунке. Значения — из технического каталога системы.</p>
               </aside>
               </div>
@@ -423,18 +428,30 @@ export default {
       clearTimeout(paramTimer);
       const sysId = base.value?.system?.id;
       const data = {};
-      for (const [f, v] of Object.entries(live)) if (v !== '' && Number.isFinite(+v) && +v !== +base.value.system[f]) data[f] = +v;
+      for (const [f, v] of Object.entries(live)) {
+        // Шаг саморезов можно стереть — тогда считается по общему правилу
+        if (v === '' && NULLABLE.has(f)) { if (base.value.system[f] !== null && base.value.system[f] !== undefined) data[f] = null; continue; }
+        if (v !== '' && Number.isFinite(+v) && +v !== +base.value.system[f]) data[f] = +v;
+      }
       if (!sysId || !Object.keys(data).length) return;
       error.value = '';
       try {
         await api.adminUpdate('systems', sysId, data);
         if (base.value?.system?.id !== sysId) return;
         Object.assign(base.value.system, data);
-        for (const f of Object.keys(data)) if (+live[f] === data[f]) delete live[f];
+        for (const f of Object.keys(data)) if (data[f] === null ? live[f] === '' : +live[f] === data[f]) delete live[f];
         flash('Сохранено');
       } catch (e) { fail(e); }
     }
-    return { hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    // Шаг саморезов армирования из общих правил «на брус» — подсказка в пустом поле системы
+    const ruleStep = reactive({});
+    api.adminList('kit_rules').then((r) => {
+      for (const bar of ['frame', 'sash', 'mullion']) {
+        const k = r.data.find((x) => x.per === 'bar_' + bar && +x.active && x.cond !== 'install' && +x.step_mm > 0 && x.system_id === null);
+        if (k) ruleStep[bar] = +k.step_mm;
+      }
+    }).catch(() => { /* подсказка — не критично */ });
+    return { ruleStep, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money };
   },
 };

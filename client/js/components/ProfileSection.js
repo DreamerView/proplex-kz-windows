@@ -33,6 +33,8 @@ export default {
   name: 'ProfileSection',
   props: {
     sys: { type: Object, required: true },
+    /** Шаг саморезов из общих правил «на брус», если у системы свой не задан: { frame, sash, mullion } */
+    ruleStep: { type: Object, default: () => ({}) },
     /** Поле формы в фокусе: frame_h, sash_h, sash_overlap, glass_bite, glass_gap, depth_mm, glass_min, glass_max, weld_allow, mullion_add, reinf_inset… */
     hl: { type: String, default: '' },
   },
@@ -139,7 +141,7 @@ export default {
       </svg>
 
       <!-- Вдоль профиля: откуда берутся длины -->
-      <svg viewBox="0 0 200 92" class="psec__len" role="img" aria-label="Рама, импост и армирование вдоль: припуск на сварку, прибавка импоста, отступы армирования">
+      <svg viewBox="0 0 200 104" class="psec__len" role="img" aria-label="Рама, импост и армирование вдоль: припуск на сварку, прибавка импоста, отступы армирования">
         <text x="2" y="7" class="psec__lt">Вдоль профиля (длины)</text>
         <!-- Рама / створка: усы 45°, припуск на сварку с торцов, армирование короче на отступ -->
         <text x="2" y="16" class="psec__lt2">рама и створка — рез 45°</text>
@@ -149,6 +151,7 @@ export default {
         </g>
         <path d="M14 26H186L176 38H24Z" fill="url(#psPvc)" stroke="#8f887d" stroke-width=".5"/>
         <rect :x="L.f0" y="29.5" :width="L.f1 - L.f0" height="5" rx=".6" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25"/>
+        <g class="psec__scr" :class="{ 'is-hl': hl === 'screw_step_frame' || hl === 'screw_step_sash' }"><circle v-for="x in L.fs" :key="x" :cx="x" cy="32" r="1.1"/></g>
         <g class="psec__dim" :class="{ 'is-hl': hl === 'reinf_inset' }">
           <path :d="'M14 40v4M' + L.f0 + ' 36v8M14 42H' + L.f0 + 'M186 40v4M' + L.f1 + ' 36v8M186 42H' + L.f1"/>
           <text x="100" y="49" text-anchor="middle">армирование = рама − 2 × {{ L.ri }} мм</text>
@@ -161,9 +164,13 @@ export default {
         </g>
         <rect x="14" y="70" width="172" height="10" fill="url(#psPvc)" stroke="#8f887d" stroke-width=".5"/>
         <rect :x="L.m0" y="72.5" :width="L.m1 - L.m0" height="5" rx=".6" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25"/>
+        <g class="psec__scr" :class="{ 'is-hl': hl === 'screw_step_mullion' }"><circle v-for="x in L.ms" :key="x" :cx="x" cy="75" r="1.1"/></g>
         <g class="psec__dim" :class="{ 'is-hl': hl === 'reinf_inset_mullion' }">
           <path :d="'M14 82v4M' + L.m0 + ' 79v7M14 84H' + L.m0 + 'M186 82v4M' + L.m1 + ' 79v7M186 84H' + L.m1"/>
           <text x="100" y="91" text-anchor="middle">армирование = импост − 2 × {{ L.rim }} мм</text>
+        </g>
+        <g class="psec__dim" :class="{ 'is-hl': String(hl).startsWith('screw_step') }">
+          <text x="100" y="101" text-anchor="middle">● саморезы: у краёв + шаг ≤ {{ L.sf }} / {{ L.ss }} / {{ L.sm }} мм (рама / створка / импост)</text>
         </g>
       </svg>
 
@@ -280,7 +287,15 @@ export default {
       const weld = n(s.weld_allow, 3), madd = n(s.mullion_add, 3), ri = n(s.reinf_inset, 60), rim = n(s.reinf_inset_mullion, 20);
       const k = 0.18; // мм → доли рисунка
       const off = (v) => Math.min(60, Math.max(3, v * k + 2));
-      return { weld, madd, ri, rim, f0: 24 + off(ri), f1: 176 - off(ri), m0: 14 + off(rim), m1: 186 - off(rim) };
+      const f0 = 24 + off(ri), f1 = 176 - off(ri), m0 = 14 + off(rim), m1 = 186 - off(rim);
+      const st = (bar) => +s['screw_step_' + bar] || +props.ruleStep[bar] || 300;
+      const sf = st('frame'), ss = st('sash'), sm = st('mullion');
+      // Саморезы на схеме: брус условно 1 м — у краёв (3 мм от торца металла) и между ними не реже шага
+      const marks = (a, b, step) => {
+        const n = Math.ceil(1000 / step) + 1;
+        return Array.from({ length: n }, (_, i) => +(a + 3 + ((b - a - 6) * i) / (n - 1)).toFixed(2));
+      };
+      return { weld, madd, ri, rim, f0, f1, m0, m1, sf, ss, sm, fs: marks(f0, f1, sf), ms: marks(m0, m1, sm) };
     });
     return { g, Y, L, view, setView, PHOTO, CALLOUTS };
   },

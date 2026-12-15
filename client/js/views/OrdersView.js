@@ -8,6 +8,7 @@ import StageBar from '../components/StageBar.js';
 import ShopNow from '../components/ShopNow.js';
 import Ico, { lockTitle } from '../components/Ico.js';
 import RowMenu from '../components/RowMenu.js';
+import WindowDrawing from '../components/WindowDrawing.js';
 
 /** Долг — с договора и дальше; у заявок и КП клиент ещё ничего не должен. */
 const DEBT_FROM = ['contract', 'prepaid', 'production', 'ready', 'installing', 'done'];
@@ -21,7 +22,7 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
  */
 export default {
   name: 'OrdersView',
-  components: { ClientPicker, StageBar, ShopNow, Ico, RowMenu },
+  components: { ClientPicker, StageBar, ShopNow, Ico, RowMenu, WindowDrawing },
   template: `
     <p v-if="unprotected" class="alert alert--error">⚠ Программа открыта без пароля: клиенты, цены и маржа доступны всем, кто знает адрес.
       <router-link to="/login" class="btn btn--xs">Создать администратора</router-link> — после этого вход только по логину и паролю.</p>
@@ -75,10 +76,12 @@ export default {
         <table class="spec-t ord-t">
           <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c">Изд.</th><th class="c">м²</th><th class="r">Сумма</th><th class="r">Оплачено</th><th class="r">Остаток</th><th class="r">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
           <tbody>
-            <tr v-for="o in visible" :key="o.id" tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: копия, замок, печать'"
+            <template v-for="o in visible" :key="o.id">
+            <tr tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: копия, замок, печать'"
                 :class="{ 'is-lost': o.status === 'lost', 'is-menu': menu && menu.o.id === o.id, 'is-busy': busy === o.id }"
                 @click="go($event, o)" @auxclick="$event.button === 1 && openTab('/orders/' + o.id)" @keydown.enter.self="go($event, o)" @contextmenu="openMenu($event, o)">
-              <td class="ord-t__no"><b>{{ shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td>
+              <td class="ord-t__no"><button type="button" class="ord-x__tg" :class="{ 'is-open': open[o.id] }" :aria-expanded="!!open[o.id]"
+                      :title="open[o.id] ? 'Скрыть изделия' : 'Показать изделия заказа'" @click.stop="toggleOpen(o)" @keydown.enter.stop>›</button><b>{{ shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td>
               <td class="ord-t__cl"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small></td>
               <td class="ord-t__obj"><span>{{ o.object_address || '—' }}</span>
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
@@ -102,6 +105,33 @@ export default {
               <td class="ord-t__act"><button type="button" class="ov-ib ov-ib--xs ord-t__more" :title="'Действия с заказом ' + shortNo(o.number)" aria-haspopup="menu"
                       :aria-expanded="!!(menu && menu.o.id === o.id)" @click.stop="openMenu($event, o, true)"><ico n="more"/></button></td>
             </tr>
+            <!-- Раскрытая строка: картинки изделий заказа, у каждой — количество и размер -->
+            <tr v-if="open[o.id]" class="ord-x">
+              <td colspan="11">
+                <p v-if="open[o.id].loading" class="muted small">Загрузка изделий…</p>
+                <p v-else-if="open[o.id].error" class="alert alert--error small">{{ open[o.id].error }}</p>
+                <p v-else-if="!open[o.id].items.length" class="muted small">В заказе пока нет изделий.</p>
+                <div v-else class="ord-x__in">
+                  <div class="ord-x__list">
+                    <router-link v-for="(it, i) in open[o.id].items" :key="it.id" :to="'/orders/' + o.id + '/items/' + it.id" class="ord-x__it" :title="'Открыть «' + it.name + '» в конструкторе'">
+                      <span class="ord-x__pic"><window-drawing v-if="it.snapshot" :geometry="it.snapshot.geometry" compact/></span>
+                      <span class="ord-x__qty" :class="{ 'is-many': +it.quantity > 1 }">{{ +it.quantity || 1 }} шт</span>
+                      <span class="ord-x__nm">{{ i + 1 }}. {{ it.name }}</span>
+                      <small>{{ it.snapshot?.description?.size || '' }}</small>
+                    </router-link>
+                  </div>
+                  <div class="ord-x__side">
+                    <span>Изделий <b>{{ +o.items_qty || 0 }}</b> шт · <b>{{ m2(o.items_m2) }}</b> м²</span>
+                    <span>Сумма <b>{{ money(o.total) }}</b></span>
+                    <span class="ord-x__btns">
+                      <router-link :to="'/orders/' + o.id" class="btn btn--ghost btn--xs">Открыть заказ</router-link>
+                      <a :href="'/orders/' + o.id + '/kp'" class="btn btn--ghost btn--xs" @click.prevent="openTab('/orders/' + o.id + '/kp')">КП</a>
+                    </span>
+                  </div>
+                </div>
+              </td>
+            </tr>
+            </template>
           </tbody>
           <tfoot v-if="shown.length > 1"><tr><td colspan="4">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="c">{{ sum(shown, 'items_qty') || '' }}</td><td class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td class="r">{{ money(sum(shown, 'total')) }}</td>
             <td class="r">{{ money(sum(shown, 'paid')) }}</td><td class="r ord-debt">{{ money(shownDebt) }}</td><td></td><td></td></tr></tfoot>
@@ -348,9 +378,21 @@ export default {
     onUnmounted(() => { clearTimeout(noteT); clearTimeout(qT); });
 
     const fOpen = ref(false);
+    /** Раскрытые строки: id заказа → { loading, items, error }; изделия грузятся при первом раскрытии. */
+    const open = ref({});
+    async function toggleOpen(o) {
+      if (open.value[o.id]) { const n = { ...open.value }; delete n[o.id]; open.value = n; return; }
+      open.value = { ...open.value, [o.id]: { loading: true, items: [], error: '' } };
+      try {
+        const r = await api.order(o.id);
+        if (open.value[o.id]) open.value = { ...open.value, [o.id]: { loading: false, items: r.data?.items || [], error: '' } };
+      } catch (e) {
+        if (open.value[o.id]) open.value = { ...open.value, [o.id]: { loading: false, items: [], error: e.message } };
+      }
+    }
     const stageTitle = computed(() => (stage.value ? stages.value.find((x) => x.k === stage.value)?.t || 'Этап' : status.value ? statuses.value[status.value] || 'Статус' : 'Все этапы'));
     const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2, minimumFractionDigits: 0 });
-    return { fOpen, stageTitle, m2, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { fOpen, stageTitle, m2, open, toggleOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

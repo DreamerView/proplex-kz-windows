@@ -24,13 +24,16 @@ CREATE TABLE IF NOT EXISTS `pw_reinf_catalog` (
 
 ALTER TABLE `pw_articles` ADD COLUMN `reinf_cat_id` INT UNSIGNED NULL AFTER `fit_ids`;
 
--- Каталог — из армирования, которое уже есть в системах (по полному коду, без повторов)
+-- Каталог — из армирования, которое уже есть в системах (по полному коду, без повторов).
+-- ORDER BY a.id — номера каталога в порядке артикулов (как MySQL 8 делал и без него): миграция 030 оставляет
+-- «первую» строку размера (MIN(id)), а MariaDB 11 без порядка вставляла по артикулу — и оставалась другая цена
 INSERT INTO `pw_reinf_catalog` (`code`,`sku`,`shape`,`dims`,`thickness_mm`,`weight_kg_m`,`price`,`supplier_id`,`whip_len`,`active`)
 SELECT CASE WHEN a.sku REGEXP '^[0-9]{8}$' THEN RIGHT(a.sku, 3) ELSE REGEXP_REPLACE(a.sku, '-(12|15|20)$', '') END,
        a.sku, a.shape, a.dims, a.thickness_mm, a.weight_kg_m, a.price, a.supplier_id, a.whip_len, 1
 FROM pw_articles a
 JOIN (SELECT MIN(id) id FROM pw_articles WHERE role LIKE 'reinf\_%' GROUP BY sku) f ON f.id = a.id
-WHERE NOT EXISTS (SELECT 1 FROM pw_reinf_catalog c WHERE c.sku = a.sku);
+WHERE NOT EXISTS (SELECT 1 FROM pw_reinf_catalog c WHERE c.sku = a.sku)
+ORDER BY a.id;
 
 -- Привязка артикулов систем к каталогу
 UPDATE pw_articles a JOIN pw_reinf_catalog c ON c.sku = a.sku SET a.reinf_cat_id = c.id WHERE a.role LIKE 'reinf\_%';

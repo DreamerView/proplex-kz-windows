@@ -252,6 +252,11 @@ final class Backup
         unset($sql);
         // Таблицы с другим префиксом (файл с другой установки) — переименовать в свои
         $fix = $from === $prefix ? null : fn(string $s) => preg_replace('/(^(?:DROP TABLE IF EXISTS|CREATE TABLE|INSERT INTO)\s+`|REFERENCES\s+`)' . preg_quote($from, '/') . '/i', '${1}' . $prefix, $s);
+        // Файл с другого сервера: MySQL 8 пишет utf8mb4_0900_ai_ci (MariaDB до 11.4 её не знает), MariaDB 11 — utf8mb4_uca1400_ai_ci
+        // (не знает MySQL). Незнакомое этому серверу сравнение в CREATE TABLE — на utf8mb4_unicode_ci; строки данных не трогаем
+        $known = array_flip(array_map('strtolower', $pdo->query('SELECT COLLATION_NAME FROM information_schema.COLLATIONS')->fetchAll(\PDO::FETCH_COLUMN)));
+        $coll = fn(string $s) => preg_replace_callback('/\b(COLLATE\s*=?\s*)(utf8mb4_\w+)/i',
+            fn($m) => $m[1] . (isset($known[strtolower($m[2])]) ? $m[2] : 'utf8mb4_unicode_ci'), $s);
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $tables = 0;
         try {
@@ -260,7 +265,7 @@ final class Backup
             }
             foreach ($stmts as $n => $s) {
                 if ($fix) $s = $fix($s);
-                if (preg_match('/^CREATE TABLE/i', $s)) $tables++;
+                if (preg_match('/^CREATE TABLE/i', $s)) { $tables++; $s = $coll($s); }
                 try {
                     $q = $pdo->query($s);
                     if ($q) $q->closeCursor();

@@ -38,10 +38,10 @@ export default {
 
     <section class="card ord">
       <header class="ord__bar">
-        <div class="seg ord__stages" role="tablist" aria-label="Этапы">
-          <button type="button" :class="{ 'is-active': !stage && !view && !status }" @click="setStage('')">Все <i>{{ orders.length }}</i></button>
-          <button v-for="s in stages" :key="s.k" type="button" :class="{ 'is-active': stage === s.k }" @click="setStage(s.k)">{{ s.t }} <i>{{ stageCount(s) }}</i></button>
-        </div>
+        <!-- Этап — кнопкой «Фильтр» и окном (вместо длинного ряда вкладок) -->
+        <button type="button" class="btn btn--ghost ord__fbtn" :class="{ 'is-on': stage || status }" aria-haspopup="dialog" @click="fOpen = true" title="Фильтр по этапу">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          {{ stageTitle }} <i>{{ stage ? stageCount(stages.find((x) => x.k === stage) || { statuses: [] }) : orders.length }}</i></button>
         <span class="ord__tools">
           <input class="search ord__q" v-model.trim="qIn" placeholder="Поиск: номер, клиент, телефон, адрес">
           <button type="button" class="btn btn--ghost ord__sumbtn" :class="{ 'is-on': showSum }" :aria-expanded="showSum" title="Деньги: в работе, долги, оплаты"
@@ -73,7 +73,7 @@ export default {
       <p v-else-if="!shown.length" class="muted empty">Заказов не найдено.</p>
       <div v-else class="table-wrap">
         <table class="spec-t ord-t">
-          <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="r">Изд.</th><th class="r">Сумма</th><th class="r">Оплачено</th><th class="r">Остаток</th><th class="r">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
+          <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c">Изд.</th><th class="c">м²</th><th class="r">Сумма</th><th class="r">Оплачено</th><th class="r">Остаток</th><th class="r">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
           <tbody>
             <tr v-for="o in visible" :key="o.id" tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: копия, замок, печать'"
                 :class="{ 'is-lost': o.status === 'lost', 'is-menu': menu && menu.o.id === o.id, 'is-busy': busy === o.id }"
@@ -84,7 +84,8 @@ export default {
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
                 <small v-else-if="o.install_date && !['done', 'lost'].includes(o.status)" :class="{ 'is-today': o.install_date === todayIso, 'is-late': o.install_date < todayIso && o.status !== 'installing' }">монтаж {{ date(o.install_date) }}</small></td>
               <td class="ord-t__st"><span class="ord-st" :class="'ord-st--' + stKind(o.status)">{{ o.status_label }}</span><stage-bar :stages="stages" :status="o.status" :label="o.status_label" mini/></td>
-              <td class="r">{{ o.items_qty || '—' }}</td>
+              <td class="c">{{ +o.items_qty || '—' }}</td>
+              <td class="c ord-t__m2">{{ +o.items_m2 ? m2(o.items_m2) : '—' }}</td>
               <td class="r ord-t__sum">{{ money(o.total) }}</td>
               <td class="r ord-t__paid">
                 <span v-if="+o.paid > 0 && o.status !== 'lost'" class="ord-paid" :title="'Оплачено ' + payPct(o) + ' %'">
@@ -102,13 +103,26 @@ export default {
                       :aria-expanded="!!(menu && menu.o.id === o.id)" @click.stop="openMenu($event, o, true)"><ico n="more"/></button></td>
             </tr>
           </tbody>
-          <tfoot v-if="shown.length > 1"><tr><td colspan="5">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="r">{{ money(sum(shown, 'total')) }}</td>
+          <tfoot v-if="shown.length > 1"><tr><td colspan="4">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="c">{{ sum(shown, 'items_qty') || '' }}</td><td class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td class="r">{{ money(sum(shown, 'total')) }}</td>
             <td class="r">{{ money(sum(shown, 'paid')) }}</td><td class="r ord-debt">{{ money(shownDebt) }}</td><td></td><td></td></tr></tfoot>
         </table>
       </div>
       <!-- Длинный список рисуем частями — страница не тормозит при тысячах заказов -->
       <p v-if="hidden && !error && !loading" class="ord__filter"><button type="button" class="btn btn--ghost btn--sm" @click="limit += PAGE">{{ hidden > PAGE ? 'Показать ещё ' + PAGE + ' (осталось ' + hidden + ')' : 'Показать ещё (' + hidden + ')' }}</button></p>
     </section>
+
+    <!-- Окно фильтра: этап заказа -->
+    <teleport to="body">
+      <div v-if="fOpen" class="modal-back" @click.self="fOpen = false" @keydown.esc="fOpen = false">
+        <div class="modal ord-fdlg" role="dialog" aria-modal="true" aria-label="Фильтр заказов">
+          <div class="modal__head"><b>Показать заказы</b><button type="button" class="icon-btn" title="Закрыть" @click="fOpen = false">✕</button></div>
+          <div class="ord-fdlg__body">
+            <button type="button" class="ord-fdlg__opt" :class="{ 'is-on': !stage && !view && !status }" @click="setStage(''); fOpen = false">Все этапы <i>{{ orders.length }}</i></button>
+            <button v-for="s in stages" :key="s.k" type="button" class="ord-fdlg__opt" :class="{ 'is-on': stage === s.k }" @click="setStage(s.k); fOpen = false">{{ s.t }} <i>{{ stageCount(s) }}</i></button>
+          </div>
+        </div>
+      </div>
+    </teleport>
 
     <!-- Меню строки: правая кнопка или «⋯» -->
     <row-menu :at="menu" :items="menuItems" :label="menu ? 'Заказ ' + menu.o.number : ''" @pick="onPick" @close="menu = null"/>
@@ -333,7 +347,10 @@ export default {
     }
     onUnmounted(() => { clearTimeout(noteT); clearTimeout(qT); });
 
-    return { DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    const fOpen = ref(false);
+    const stageTitle = computed(() => (stage.value ? stages.value.find((x) => x.k === stage.value)?.t || 'Этап' : status.value ? statuses.value[status.value] || 'Статус' : 'Все этапы'));
+    const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2, minimumFractionDigits: 0 });
+    return { fOpen, stageTitle, m2, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

@@ -39,13 +39,14 @@ const DOCS = {
   hw: { t: 'Фурнитура' },
   glass: { t: 'Остекление' },
   mesh: { t: 'Москитные сетки', s: 'Сетки' },
+  mqcut: { t: 'Раскрой москитного профиля', s: 'Раскрой москиток' },
   kit: { t: 'Комплектация' },
   // Этикетки печатаются своим окном на принтер этикеток — не в пакете A4
   labels: { t: 'Этикетки', own: true },
 };
 const DOC_KEYS = Object.keys(DOCS);
 // Документ в адресе (&doc=) — только те, что показываются в шаге «Документы»
-const DOC_URL = ['naryad', 'weld', 'hw', 'glass', 'mesh', 'kit', 'labels'];
+const DOC_URL = ['naryad', 'weld', 'hw', 'glass', 'mesh', 'mqcut', 'kit', 'labels'];
 // Старые ссылки ?tab=… → шаг (и документ)
 const OLD_TAB = { board: ['shop'], summary: ['compose'], cutting: ['cut'], kit: ['kit'], weld: ['docs', 'weld'], hardware: ['docs', 'hw'],
   glazing: ['docs', 'glass'], mosquito: ['docs', 'mesh'], labels: ['docs', 'labels'] };
@@ -224,9 +225,27 @@ const JobDoc = {
             </tr></tfoot>
           </table>
 
-          <!-- Раскрой профиля рамок: по артикулу и цвету (белый и коричневый МП-25 — разные хлысты) -->
-          <template v-if="mosqArts.length && !(pack && cutInPack)">
-            <h4>Раскрой профиля рамок</h4>
+          <p v-if="mosqArts.length" class="small muted">Раскрой профиля рамок — отдельным документом «Раскрой москитного профиля».</p>
+
+      </template>
+      </template>
+
+      <!-- Раскрой москитного профиля: отдельный лист — отрезки по длинам и карты хлыстов по артикулу и цвету -->
+      <template v-if="k === 'mqcut'">
+        <p v-if="!mosqArts.length" class="muted">Нет профиля рамок сеток для раскроя: в задании нет сеток или у системы сеток не задан профиль (роль «Москитный профиль» в каталоге).</p>
+        <template v-else>
+          <table class="table table--dense sheet-table jv-mqp">
+            <thead><tr><th>Профиль</th><th>Цвет</th><th class="r">Длина, мм</th><th class="r">Угол</th><th class="r">Шт</th></tr></thead>
+            <tbody><template v-for="a in mosqArts" :key="a.gkey || a.sku"><tr v-for="(pc, i) in mqPieces(a)" :key="i">
+              <td><template v-if="!i"><b>{{ a.sku }}</b> <span class="small">{{ a.name }}</span></template></td>
+              <td class="small">{{ !i ? (a.color || '—') : '' }}</td>
+              <td class="r"><b>{{ pc.len }}</b></td><td class="r">{{ pc.angle }}°</td><td class="r"><b>{{ pc.qty }}</b></td>
+            </tr></template></tbody>
+            <tfoot><tr><td colspan="5" class="jv-total">Итого: <template v-for="(a, i) in mosqArts" :key="'t' + i">{{ i ? '; ' : '' }}<b>{{ a.sku }}</b>{{ a.color ? ' ' + a.color : '' }} — <b>{{ a.pieces }}</b> отр., хлыстов <b>{{ a.bars.reduce((n, b) => n + (b.count || 1), 0) }}</b> × {{ a.whip }} мм</template></td></tr></tfoot>
+          </table>
+          <p v-if="pack && cutInPack" class="small muted jv-print-only">Карты хлыстов — в карте раскроя профиля, раздел «Москитная система».</p>
+          <template v-else>
+            <h4>Карты раскроя</h4>
             <div v-for="a in mosqArts" :key="a.gkey || a.sku" class="sheet-block jv-mq">
               <div class="jv-mq__h"><b>{{ a.sku }}{{ a.color ? ' · ' + a.color : '' }}</b> · {{ a.name }} <small class="muted">— {{ a.bars.length }} × {{ a.whip }} мм, {{ a.pieces }} отр., пропил {{ a.kerf }} мм</small></div>
               <div class="cx-map">
@@ -238,7 +257,11 @@ const JobDoc = {
               </div>
             </div>
           </template>
+        </template>
+      </template>
 
+      <template v-if="k === 'mesh'">
+        <template v-if="(sheets.meshes || []).length">
           <!-- Полотно сеток: рулон режется поперёк — рядами; кусок = рамка + припуск -->
           <template v-if="cloth.length">
             <h4>Полотно сеток</h4>
@@ -267,7 +290,7 @@ const JobDoc = {
               </div>
             </template>
           </template>
-          <p v-if="pack && cutInPack && (mosqArts.length || cloth.length)" class="small muted jv-print-only">Карты раскроя профиля рамок и полотна — в карте раскроя профиля (разделы «Москитная система» и «Полотно сеток»).</p>
+          <p v-if="pack && cutInPack && cloth.length" class="small muted jv-print-only">Карты раскроя полотна — в карте раскроя профиля (раздел «Полотно сеток»).</p>
 
           <h4>Комплектующие сеток</h4>
           <table class="table table--dense sheet-table">
@@ -667,6 +690,7 @@ export default {
       if (k === 'hw') return !s.products.some((p) => p.sashes.length);
       if (k === 'glass') return !s.glass.length;
       if (k === 'mesh') return !(s.meshes || []).length;
+      if (k === 'mqcut') return !canCut.value || !mosqArts.value.length;
       if (k === 'kit') return !s.kit.length;
       return !s.products.length;
     }
@@ -813,6 +837,17 @@ export default {
     // Москитные сетки: нарезка профиля рамки, раскрой профиля рамок (по артикулу и цвету) и полотна
     const meshCutText = (m) => { const c = meshCut(m); return c ? '2 × ' + c.w + ' · 2 × ' + c.h + ' (' + c.a + '°)' + (m.sku ? ' ' + m.sku : '') : 'нет профиля рамки'; };
     const mosqArts = computed(() => (sheets.value?.cutting?.articles || []).filter((a) => a.role === 'mosq_profile'));
+    /** Отрезки профиля рамок по длине и углу (с повторами хлыстов) — список для нарезки, длинные сверху. */
+    const mqPieces = (a) => {
+      const m = new Map();
+      for (const b of a.bars || []) for (const p of b.pieces || []) {
+        const len = Math.round(+p.len), angle = p.angle ?? 45, key = len + '|' + angle;
+        const r = m.get(key) || { len, angle, qty: 0 };
+        r.qty += b.count || 1;
+        m.set(key, r);
+      }
+      return [...m.values()].sort((x, y) => y.len - x.len);
+    };
     const cloth = computed(() => (sheets.value?.cutting?.mesh_cloth || []).filter((m) => (m.rows || []).length || (m.oversize || []).length));
     const clothOversize = computed(() => cloth.value.flatMap((m) => m.oversize || []));
     const clothUse = (m) => (+m.area_m2 > 0 ? Math.round(m.used_m2 / m.area_m2 * 100) : 0);
@@ -831,7 +866,7 @@ export default {
     provide('jobLabels', { job, sheets, labelsPrint });
     // Документам (JobDoc) — данные задания и помощники
     provide(JV, { job, sheets, DOCS, DESC, color, zoom, zoomTo, folds, toggleFold, DRILL_DOC, drillDocPage, DRILL_LEGEND, HW_NOTE, groupBars, shapeName,
-      meshTotal, meshCount, kitGroups, num, date, meshCutText, mosqArts, cloth, clothOversize, clothUse, clothGroups, pieceLabel, pieceMarks, clothMark, cutInPack });
+      meshTotal, meshCount, kitGroups, num, date, meshCutText, mosqArts, mqPieces, cloth, clothOversize, clothUse, clothGroups, pieceLabel, pieceMarks, clothMark, cutInPack });
     return { BOARD_HINT, MARKABLE, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,

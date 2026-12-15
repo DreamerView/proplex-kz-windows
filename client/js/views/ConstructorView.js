@@ -163,7 +163,7 @@ export default {
           </div>
           <div class="bar-drop" :class="{ 'is-open': pop === 'glass', 'is-flip': popFlip && pop === 'glass' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass', 'is-set': glassSet }" :title="'Армирование и цена стекла: ' + glassSummary" @click="pop = pop === 'glass' ? '' : 'glass'">
-              <span class="bar-chip__ico" v-html="CHIP_ICONS.reinf"></span><span class="bar-chip__t">Армирование</span><small v-if="reinfShort !== 'авто'" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__t">Армирование</span><small v-if="reinfShort !== 'авто'" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
               <div class="bar-drop__head"><b>Армирование и цена стекла</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <label class="cf__row cf__row--wide" title="Если стеклопакеты заказываются на стороне — цена за м² заменит цену из справочника для этого изделия">
@@ -193,7 +193,7 @@ export default {
           </div>
           <div class="bar-drop" :class="{ 'is-open': pop === 'addons', 'is-flip': popFlip && pop === 'addons' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'addons', 'is-set': addonsSummary !== 'нет' }" :title="'Доборы и пилястры: ' + addonsSummary" @click="pop = pop === 'addons' ? '' : 'addons'">
-              <span class="bar-chip__ico" v-html="CHIP_ICONS.addons"></span><span class="bar-chip__t">Доборы</span><b v-if="addonsCount" class="bar-chip__n">{{ addonsCount }}</b><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__t">Доборы</span><b v-if="addonsCount" class="bar-chip__n">{{ addonsCount }}</b><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'addons'" class="bar-drop__body bar-drop__body--wide">
               <div class="bar-drop__head"><b>Доборы и пилястры</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <!-- Добавить: подставочный, расширитель, другой добор, пилястра — картинки профилей в разрезе -->
@@ -234,7 +234,7 @@ export default {
           </div>
           <div class="bar-drop" :class="{ 'is-open': pop === 'extras', 'is-flip': popFlip && pop === 'extras' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'extras', 'is-set': extrasSummary !== 'нет' }" :title="'Подоконник, отлив, откосы, сетки: ' + extrasSummary + (extrasShort.includes('/') ? ' · на вкладке — подоконник / откосы, мм' : '')" @click="pop = pop === 'extras' ? '' : 'extras'">
-              <span class="bar-chip__ico" v-html="CHIP_ICONS.extras"></span><span class="bar-chip__t">Подоконник, откосы</span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__t">Подоконник, отлив, откосы</span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'extras'" class="bar-drop__body">
               <div class="bar-drop__head"><b>Подоконник, отлив, откосы, сетки</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <div class="kv">
@@ -874,8 +874,9 @@ export default {
           <div class="tool-row tool-row--xs" v-if="!selMullion.node.join">
             <button class="tool" @click="addPart(selMullion.node)" title="Ещё один импост в этом ряду — все части станут одинаковыми">＋ ещё импост</button>
             <button class="tool" @click="equalizeParts(selMullion.node)" :title="'Все ' + selMullion.node.children.length + ' части ряда — одинаковые'">⇔ все поровну</button>
-            <button v-if="shtulpOf(selMullion.node)" class="tool" @click="setShtulp(selMullion.node, true)"
-                    title="Две створки без импоста: на пассивной — штульп и задвижки, ручка — на активной">⇄ Штульп вместо импоста</button>
+            <button v-if="shtulpPossible(selMullion.node)" class="tool" :disabled="shtulpBlocked(selMullion.node)" @click="makeShtulp(selMullion.node)"
+                    :title="shtulpBlocked(selMullion.node) ? 'Штульп не разрешён этой системе — «Профильные системы → Открывания»'
+                      : 'Убрать импост: две створки сходятся на штульпе. Пассивная — со штульпом и задвижками, ручка — на активной. Глухие части станут створками'">⇄ Штульп вместо импоста</button>
           </div>
           <!-- Пилястра: усиление импоста снаружи (профиль + металл), ламинация — по наружному цвету -->
           <div class="pil-box">
@@ -1178,13 +1179,13 @@ export default {
         <!-- Заполнения: что за стекло, размер, масса и на что обратить внимание -->
         <div v-if="tab === 'glass'">
           <table class="spec-t">
-            <thead><tr><th>Где</th><th>Заполнение</th><th class="r">Размер, мм</th><th class="r">м²</th><th class="r">Масса</th><th>На что обратить внимание</th></tr></thead>
+            <thead><tr><th>Где</th><th>Заполнение</th><th class="r">Размер, мм</th><th class="r">м²</th><th class="r">Масса</th><th class="c">На что обратить внимание</th></tr></thead>
             <tbody>
               <tr v-for="f in fillRows" :key="f.key">
                 <td class="nowrap"><b>{{ f.place }}</b><br><small class="muted">{{ f.type }}</small></td>
                 <td><span class="fill-cut" v-html="f.cut" :title="'Разрез: ' + f.formula"></span><b class="fill-f">{{ f.formula }}</b> <small class="muted">{{ f.thick ? f.thick + ' мм' : '' }}</small><br><small class="muted">{{ f.about }}</small></td>
                 <td class="r nowrap"><b>{{ f.w }} × {{ f.h }}</b></td><td class="r">{{ num(f.area, 3) }}</td><td class="r nowrap">{{ f.kg ? num(f.kg, 1) + ' кг' : '—' }}</td>
-                <td><span v-for="n in f.notes" :key="n.x" class="fill-note" :class="'fill-note--' + n.t">{{ n.x }}</span><span v-if="!f.notes.length" class="muted small">—</span></td>
+                <td class="c"><span v-for="n in f.notes" :key="n.x" class="fill-note" :class="'fill-note--' + n.t">{{ n.x }}</span><span v-if="!f.notes.length" class="muted small">—</span></td>
               </tr>
             </tbody>
             <tfoot><tr><td colspan="3">Всего: {{ fillRows.length }} шт</td><td class="r"><b>{{ num(fillTotals.area, 2) }}</b></td><td class="r nowrap"><b>{{ fillTotals.kg ? num(fillTotals.kg, 1) + ' кг' : '' }}</b></td><td></td></tr></tfoot>
@@ -1577,6 +1578,8 @@ export default {
     function setSashAll(base, side = sashSide.value) {
       const v = ['fixed', 'tilt'].includes(base) ? base : `${base}_${side}`;
       for (const n of targetNodes()) {
+        if (base === 'nohw') { n.sash = nohwSash(n, side); n.no_hw = true; continue; }
+        delete n.no_hw;
         n.sash = v;
         if (isDoor(v)) delete n.mosquito;
         if (v === 'fixed') { delete n.inner; delete n.hardware_id; delete n.acc_handle; delete n.mosquito; }
@@ -2742,6 +2745,20 @@ export default {
     // ----- Штульп: вертикальное деление на 2 открывающиеся створки без импоста -----
     const shtulpOf = (node) => !!node && (!sysAccess.value?.openings.length || sysAccess.value.openings.includes('shtulp') || !!node.shtulp) && node.split === 'v' && (node.children || []).length === 2
       && node.children.every((ch) => !ch.split && ch.sash && ch.sash !== 'fixed');
+    /** Импост между двумя простыми частями (вертикальный, без вложенных делений, не двери-раздвижные) — его можно заменить штульпом. */
+    const shtulpPossible = (node) => !!node && node.split === 'v' && (node.children || []).length === 2 && !node.join
+      && node.children.every((ch) => !ch.split && !String(ch.sash || '').startsWith('slide'));
+    /** Почему штульп сейчас нельзя: система не разрешает — подсказка вместо кнопки. */
+    const shtulpBlocked = (node) => !!sysAccess.value?.openings.length && !sysAccess.value.openings.includes('shtulp') && !node?.shtulp;
+    /** «Штульп вместо импоста» из любых двух частей: глухие становятся створками (левая — поворотная, правая — поворотно-откидная). */
+    function makeShtulp(node) {
+      if (!shtulpPossible(node) || shtulpBlocked(node)) return;
+      node.children.forEach((ch, i) => {
+        if (!ch.sash || ch.sash === 'fixed') ch.sash = i === 0 ? 'turn_l' : 'tilt_turn_r';
+        delete ch.no_hw;
+      });
+      setShtulp(node, true);
+    }
     const baseOf = (t) => String(t).replace(/_(l|r)$/, '');
     /** Пассивная — поворотная (у двери — та же дверная), петли к краю; активная — петли к своему краю. */
     function shtulpSides(node) {
@@ -2872,6 +2889,7 @@ export default {
       const L = 2, R = 28, T = 2, B = 34, cy = 18, cx = 15;
       const turnPath = side === 'l' ? `M${L} ${T} L${R} ${cy} L${L} ${B}` : `M${R} ${T} L${L} ${cy} L${R} ${B}`;
       if (base === 'fixed') return 'M8 18 H22 M15 11 V25';
+      if (base === 'nohw') return 'M7 7 H23 V29 H7 Z';
       if (base === 'tilt') return `M${L} ${B} L${cx} ${T} L${R} ${B}`;
       if (base === 'tilt_turn') return `${turnPath} M${L} ${B} L${cx} ${T} L${R} ${B}`;
       if (base === 'slide') return side === 'l' ? 'M23 18 H7 M7 18 L12 14 M7 18 L12 22' : 'M7 18 H23 M23 18 L18 14 M23 18 L18 22';
@@ -2889,7 +2907,7 @@ export default {
     const sashKindTitle = computed(() => (OPEN_KINDS.find((o) => o.base === sashBase.value)?.title || '').split(':')[0].replace(' створка', ''));
     const openKinds = computed(() => {
       const a = sysAccess.value?.openings;
-      return OPEN_KINDS.filter((o) => o.base === 'fixed' || !a?.length || a.includes(o.base) || o.base === sashBase.value);
+      return OPEN_KINDS.filter((o) => o.base === 'fixed' || o.base === 'nohw' || !a?.length || a.includes(o.base) || o.base === sashBase.value);
     });
     // Сменили систему — фурнитура по умолчанию для неё, если прежняя не подключена
     watch(() => c.value?.system_id, () => {
@@ -2908,12 +2926,18 @@ export default {
       { base: 'slide', label: 'Раздвижн.', title: 'Раздвижная: все части деления — раздвижные → створки на полозьях без импостов' },
       { base: 'door_in', label: 'Дверь ↘', title: 'Дверь, открывается внутрь' },
       { base: 'door_out', label: 'Дверь ↗', title: 'Дверь, открывается наружу' },
+      { base: 'nohw', label: 'Без фурн.', title: 'Створка без фурнитуры: створка стоит, но не открывается — без фурнитуры, ручки и петель (фурнитуру можно поставить позже)' },
     ].map((o) => ({ ...o, icon: sideIcon(o.base.startsWith('door') ? 'turn' : o.base) }));
-    const sashBase = computed(() => String(selNode.value?.sash || 'fixed').replace(/_[lr]$/, ''));
+    // «Без фурн.» — створка (поворотная) с пометкой no_hw: профиль створки есть, фурнитуры нет
+    const sashBase = computed(() => (selNode.value?.no_hw && !['fixed', undefined].includes(selNode.value?.sash) ? 'nohw' : String(selNode.value?.sash || 'fixed').replace(/_[lr]$/, '')));
     const sashSide = computed(() => (String(selNode.value?.sash || '').endsWith('_l') ? 'l' : 'r'));
-    const sashHasSide = computed(() => !['fixed', 'tilt'].includes(sashBase.value));
+    const sashHasSide = computed(() => !['fixed', 'tilt', 'nohw'].includes(sashBase.value));
+    /** Тип створки для «Без фурн.»: оставить открывание, если уже створка, иначе поворотная. */
+    const nohwSash = (n, side) => (n.sash && n.sash !== 'fixed' && !isDoor(n.sash) && !String(n.sash).startsWith('slide') ? n.sash : `turn_${side}`);
     function setSash(base, side = sashSide.value) {
       if (!selNode.value) return;
+      if (base === 'nohw') { selNode.value.sash = nohwSash(selNode.value, side); selNode.value.no_hw = true; onTypeChange(); return; }
+      delete selNode.value.no_hw;
       selNode.value.sash = ['fixed', 'tilt'].includes(base) ? base : `${base}_${side}`;
       onTypeChange();
     }
@@ -3600,7 +3624,7 @@ export default {
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

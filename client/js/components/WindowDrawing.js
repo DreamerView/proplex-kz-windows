@@ -110,6 +110,8 @@ export default {
     editable: { type: Boolean, default: false },
     view: { type: String, default: 'in' },
     showLocks: { type: Boolean, default: true },
+    /** Для клиента (КП, печать): крупные размеры, без отверстий, подкладок и запоров. */
+    clean: { type: Boolean, default: false },
     /** Только изделие точно по габариту, без размеров и подписей — для объёмного поворота. */
     bare: { type: Boolean, default: false },
     /** (импост) → { a, b } — оси соседних границ, между которыми его можно двигать. */
@@ -420,7 +422,7 @@ export default {
                 <svg :x="c.glazing.x + c.glazing.w - 80" :y="c.glazing.y + c.glazing.h - 80" width="60" height="60" viewBox="0 0 100 100" class="mosq-bug mosq-bug--far"><g class="mosq-bug__g"><ellipse cx="50" cy="52" rx="7" ry="20" transform="rotate(-35 50 52)"/><circle cx="62" cy="34" r="5.5"/><path d="M65 30 L80 14" class="mosq-bug__line"/><path d="M48 46 C30 26 18 30 22 40 C26 50 40 50 48 50 Z M54 44 C58 20 70 14 72 24 C74 34 62 42 54 46 Z" class="mosq-bug__wing"/><path d="M46 56 L28 62 L18 78 M50 60 L38 76 L34 94 M56 58 L58 80 L66 96 M44 50 L26 48 L12 56 M58 50 L74 56 L88 66 M54 54 L70 70 L82 86" class="mosq-bug__line"/></g></svg>
               </template>
             </template>
-            <line v-for="(l, i) in openK(c) > 0 || bare ? [] : opening(c)" :key="'o' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="opening" :class="{ 'opening--out': c.type.startsWith('door_out') }"/>
+            <line v-for="(l, i) in openK(c) > 0 || bare || c.no_hw ? [] : opening(c)" :key="'o' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="opening" :class="{ 'opening--out': c.type.startsWith('door_out') }"/>
           </g>
           <rect v-if="!compact && !bare" :x="c.x" :y="c.y" :width="c.w" :height="c.h" class="hit" @dblclick.stop="$emit('toggle-open', c.path)"/>
           <!-- Предупреждение по этой ячейке — красная рамка -->
@@ -540,13 +542,13 @@ export default {
             <title>Москитная сетка</title>
           </g>
         </g>
-        <text :x="g.width / 2" :y="-14 - ext.t - (slopes?.t || 0)" class="view-label">{{ outside ? 'ВИД СНАРУЖИ' : 'ВИД ИЗНУТРИ' }}</text>
+        <text v-if="!clean" :x="g.width / 2" :y="-14 - ext.t - (slopes?.t || 0)" class="view-label">{{ outside ? 'ВИД СНАРУЖИ' : 'ВИД ИЗНУТРИ' }}</text>
       </template>
 
       <!-- Задание цеху: подкладки под стеклопакет и отверстия (водоотвод, термокомпенсация, давление, импост).
            Отверстия этой стороны (изнутри — в фальце и у створки, снаружи — на лицевой стороне) — сплошные, рядом —
            расстояние от угла до паза, мм; отверстия другой стороны — пунктиром. В «3D» (bare + слой) — только свой слой. -->
-      <g v-if="!compact && (drillHoles.length || (!bare && g.packers?.length))" class="drill" :class="{ 'drill--bare': bare }">
+      <g v-if="!compact && !clean && (drillHoles.length || (!bare && g.packers?.length))" class="drill" :class="{ 'drill--bare': bare }">
         <template v-if="!bare">
           <rect v-for="(p, k) in g.packers || []" :key="'pk' + k" v-bind="packerRect(p)" :class="'drill-pk drill-pk--' + p.kind">
             <title>{{ p.el }}: подкладка {{ p.kind === 'bear' ? 'несущая' : p.kind === 'dist' ? 'дистанционная' : 'дополнительная' }}</title></rect>
@@ -620,7 +622,7 @@ export default {
      */
     const labelK = computed(() => Math.max(1, Math.min(2.2, Math.max(g.value.width || 0, g.value.height || 0) / 1600)));
     /** Размерные линии и цифры — крупнее у больших изделий (отступы рядов растут вместе с цифрами). */
-    const dimK = computed(() => Math.min(1.6, labelK.value));
+    const dimK = computed(() => (props.clean ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
     const subSize = (w) => Math.min(44 * labelK.value, w / 6);
     const tagSize = (w) => Math.min(30 * labelK.value, w / 9);
     /** Пилястра: прямоугольник по оси импоста (ширина — лицо профиля) от рамы до рамы. */

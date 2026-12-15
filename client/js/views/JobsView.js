@@ -51,9 +51,10 @@ export default {
       <p v-else-if="!shownJobs.length" class="muted empty">{{ q ? 'Ничего не найдено по «' + q + '»' + (jf ? ' среди «' + JOB_NAMES[jf] + '»' : '') + '.' : 'Нет заданий в этом состоянии.' }}</p>
       <div v-else class="jl-list">
         <div class="jl-head" aria-hidden="true">
-          <span>Задание</span><span>Клиенты и заказы</span><span class="jl-r">Изделий</span><span>Готовность</span><span>Срок</span><span>Статус</span>
+          <span class="jl-no">№</span><span>Задание</span><span>Клиенты и заказы</span><span class="jl-r">Изделий</span><span>Готовность</span><span>Срок</span><span>Статус</span>
         </div>
-        <router-link v-for="j in shownJobs" :key="j.id" :to="'/jobs/' + j.id" class="jl-row" :class="['jl-row--' + j.status, { 'is-late': j.late }]">
+        <router-link v-for="(j, i) in shownJobs" :key="j.id" :to="'/jobs/' + j.id" class="jl-row" :class="['jl-row--' + j.status, { 'is-late': j.late }]">
+          <span class="jl-no">{{ i + 1 }}</span>
           <span class="jl-job">
             <b :title="'Задание ' + j.number">{{ j.short }}</b>
             <small v-if="j.title" :title="j.title">{{ j.title }}</small>

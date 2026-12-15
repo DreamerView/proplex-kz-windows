@@ -298,10 +298,10 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
 .kp__to { display: grid; gap: 3px; padding: 10px 12px; background: #f4f7fb; border-radius: 6px; }
 .kp__label { display: inline-block; min-width: 80px; color: #666; }
 .kp__intro { margin: 0; }
-.kp-item { display: grid; grid-template-columns: 22px 62mm minmax(0, 1fr) 34mm; gap: 12px; padding: 10px 0; border-bottom: 1px solid #e3e7ec; break-inside: avoid; }
+.kp-item { display: grid; grid-template-columns: 22px 76mm minmax(0, 1fr) 32mm; gap: 12px; padding: 10px 0; border-bottom: 1px solid #e3e7ec; break-inside: avoid; }
 .kp-item__num { font-weight: 700; color: #1f6feb; font-size: 15px; }
 .kp-item__drawing { display: grid; justify-items: center; gap: 2px; }
-.kp-item__drawing .drawing { max-height: 62mm; }
+.kp-item__drawing .drawing { max-height: 80mm; }
 .kp-item__info h3 { margin: 0 0 6px; font-size: 14px; }
 .specs--kp { font-size: 12px; }
 .kp-item__price { text-align: right; display: grid; align-content: start; gap: 4px; }
@@ -323,7 +323,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
 @media (max-width: 1280px) {
   .ctor { grid-template-columns: 280px minmax(0, 1fr); grid-template-areas: "left stage" "right stage" "spec spec"; }
 }
-@media (max-width: 900px) {
+@media screen and (max-width: 900px) {
   .shell { grid-template-columns: 1fr; }
   .sidebar { position: fixed; z-index: 30; left: 0; top: 0; width: 260px; transform: translateX(-100%); transition: transform .2s; }
   .sidebar.is-open { transform: none; box-shadow: 0 0 40px rgb(0 0 0 / 40%); }
@@ -1518,11 +1518,11 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .jl > .empty { margin: 0; padding: 28px 16px; }
 .jl > .alert { margin: 12px; }
 .jl-list { display: grid; font-size: 13px; }
-.jl-head, .jl-row { display: grid; grid-template-columns: minmax(110px, 150px) minmax(0, 1fr) 80px 150px 120px 110px; grid-template-areas: 'job cl units prog due st'; align-items: center; gap: 0 16px; padding: 0 14px 0 17px; }
+.jl-head, .jl-row { display: grid; grid-template-columns: 34px minmax(110px, 150px) minmax(0, 1fr) 80px 150px 120px 110px; grid-template-areas: 'no job cl units prog due st'; align-items: center; gap: 0 16px; padding: 0 14px 0 17px; }
 .jl-head { min-height: 32px; background: var(--c-surface-2); border-bottom: 1px solid var(--c-border); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--c-muted); white-space: nowrap; }
 .jl-r { text-align: right; }
 /* полоса слева — состояние: новое — синяя, в работе — акцент, готово — зелёная, просрочено — красная */
-.jl-row { --jl-tone: var(--c-faint); min-height: 52px; padding-top: 9px; padding-bottom: 9px; color: var(--c-text); text-decoration: none !important; box-shadow: inset 3px 0 0 var(--jl-stripe, var(--jl-tone)); transition: background-color .12s; }
+.jl-row { --jl-tone: var(--c-faint); min-height: 38px; padding-top: 4px; padding-bottom: 4px; color: var(--c-text); text-decoration: none !important; box-shadow: inset 3px 0 0 var(--jl-stripe, var(--jl-tone)); transition: background-color .12s; }
 .jl-row + .jl-row { border-top: 1px solid var(--c-tint); }
 .jl-row:hover { background: var(--c-wash); }
 .jl-row:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; background: var(--c-wash); }
@@ -1559,7 +1559,7 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 /* по ширине самого списка: открытое меню на ноутбуке или узкое окно — тоже строки в три яруса */
 @container jl (max-width: 880px) {
   .jl-head { display: none; }
-  .jl-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'job job st' 'cl cl cl' 'units prog due'; gap: 6px 12px; padding: 10px 12px 10px 15px; }
+  .jl-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'no job st' 'cl cl cl' 'units prog due'; gap: 6px 12px; padding: 10px 12px 10px 15px; }
   .jl-job { display: flex; align-items: baseline; gap: 8px; }
   .jl-st { justify-self: end; }
   .jl-units { text-align: left; }
@@ -3702,10 +3702,10 @@ a.ov-v { color: var(--c-text); white-space: nowrap; } a.ov-v:hover { color: var(
 .ov-note-line .ov-ib { margin-left: auto; }
 
 /* изделия */
-.ov-item { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 8px 0; border-top: 1px solid var(--c-tint-2); }
+.ov-item { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 8px 0; border-top: 1px solid var(--c-tint-2); }
 .ov-sec__head + .ov-item { border-top: 0; padding-top: 2px; }
-.ov-item__pic { display: grid; place-items: center; height: 64px; padding: 4px; border-radius: 8px; background: var(--c-surface-2); }
-.ov-item__pic .drawing { max-width: 100%; max-height: 56px; }
+.ov-item__pic { display: grid; place-items: center; height: 104px; padding: 4px; border-radius: 8px; background: var(--c-surface-2); }
+.ov-item__pic .drawing { max-width: 100%; max-height: 96px; }
 .ov-item__pic:hover { box-shadow: inset 0 0 0 1px var(--c-primary-line); }
 .ov-item__body { min-width: 0; }
 .ov-item__title { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; font-size: 14px; }
@@ -3891,7 +3891,8 @@ a.ov-v { color: var(--c-text); white-space: nowrap; } a.ov-v:hover { color: var(
   .ov-sec__head .ov-menu { max-width: 100%; }
   .ov-sec__head .ov-menu--text { width: 100%; }
   .ov-sec { padding: 10px 12px; }
-  .ov-item { grid-template-columns: 52px minmax(0, 1fr); }
+  .ov-item { grid-template-columns: 80px minmax(0, 1fr); }
+  .ov-item__pic { height: 80px; } .ov-item__pic .drawing { max-height: 72px; }
   .ov-item__pic { height: 52px; }
   .ov-item__price { grid-column: 2; justify-items: start; text-align: left; grid-template-columns: auto auto; justify-content: start; gap: 0 10px; }
   .ov-item__price .ov-acts { grid-column: 1 / -1; }
@@ -4577,3 +4578,32 @@ html[data-theme="ocean"] .jdoc__b { border-radius: 0 3px 3px 0; }
 .seal-dlg input[type="radio"] { width: auto; flex: 0 0 auto; margin: 3px 0 0; padding: 0; }
 .fx-row__line select { width: auto; max-width: 100%; }
 .fx-row__line--step input.fx-sm { width: 64px; }
+/* Детали расчёта (спецификация, фурнитура, стёкла…): числа и пометки — по центру столбца */
+.spec-dlg .spec-t th.r, .spec-dlg .spec-t td.r, .spec-dlg .spec-t .c { text-align: center; }
+
+/* Заказы: фильтр этапа — кнопкой и окном; строки ниже; изделия и м² по центру */
+.ord__fbtn { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.ord__fbtn svg { width: 15px; height: 15px; }
+.ord__fbtn i { font-style: normal; min-width: 20px; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; text-align: center; background: rgb(0 0 0 / 6%); color: var(--c-muted); }
+.ord__fbtn.is-on { border-color: var(--c-primary); color: var(--c-primary); }
+.ord__fbtn.is-on i { background: var(--c-primary-soft); color: var(--c-primary); }
+.ord-fdlg { width: min(360px, 100%); }
+.ord-fdlg__body { padding: 10px; display: grid; gap: 4px; overflow: auto; }
+.ord-fdlg__opt { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface); font: inherit; font-weight: 600; cursor: pointer; color: var(--c-text); text-align: left; }
+.ord-fdlg__opt i { font-style: normal; font-size: 12px; color: var(--c-muted); font-weight: 600; }
+.ord-fdlg__opt:hover { border-color: var(--c-primary-line); }
+.ord-fdlg__opt.is-on { border-color: var(--c-primary); background: var(--c-primary-soft); color: var(--c-primary); }
+.ord-t td { padding-top: 4px; padding-bottom: 4px; }
+.ord-t th, .ord-t th.r { padding-top: 6px; padding-bottom: 6px; }
+.ord-t .ord-t__cl small, .ord-t .ord-t__obj small { line-height: 1.2; }
+.ord-t__m2 { white-space: nowrap; color: var(--c-ink-2); }
+/* Задания в цех: номер строки и разделители между колонками */
+.jl-no { grid-area: no; text-align: center; font-size: 12px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+@container jl (min-width: 881px) {
+  .jl-head > span, .jl-row > span { align-self: stretch; display: flex; align-items: center; }
+  .jl-head > span + span, .jl-row > span + span { border-left: 1px solid var(--c-tint); padding-left: 10px; margin-left: -8px; }
+  .jl-row > .jl-job, .jl-row > .jl-cl, .jl-row > .jl-due { display: grid; align-content: center; }
+  .jl-row > .jl-no, .jl-head > .jl-no { justify-content: center; }
+  .jl-row > .jl-units { justify-content: flex-end; }
+}
+

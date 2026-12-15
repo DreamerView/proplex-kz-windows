@@ -170,7 +170,7 @@ final class CrmController
         $oc = Database::table('order_costs');
         $one = $only !== null ? ' AND order_id = ' . (int)$only : '';
         $stmt = Database::pdo()->prepare("SELECT o.*, cl.name AS client_name, cl.phone AS client_phone,
-                COALESCE(i.items_sum, 0) AS items_sum, COALESCE(i.items_cost, 0) AS items_cost, COALESCE(i.items_qty, 0) AS items_qty,
+                COALESCE(i.items_sum, 0) AS items_sum, COALESCE(i.items_cost, 0) AS items_cost, COALESCE(i.items_qty, 0) AS items_qty, ROUND(COALESCE(i.items_m2, 0), 2) AS items_m2,
                 COALESCE(pay.paid, 0) AS paid,
                 COALESCE(oc.bill_fix, 0) AS bill_fix, COALESCE(oc.bill_pct, 0) AS bill_pct, COALESCE(oc.own_fix, 0) AS own_fix, COALESCE(oc.own_pct, 0) AS own_pct
             FROM $o o
@@ -179,7 +179,9 @@ final class CrmController
                     SUM(CASE WHEN billable = 1 AND pct IS NULL THEN qty * price ELSE 0 END) bill_fix, SUM(CASE WHEN billable = 1 THEN COALESCE(pct, 0) ELSE 0 END) bill_pct,
                     SUM(CASE WHEN billable = 0 AND pct IS NULL THEN qty * price ELSE 0 END) own_fix, SUM(CASE WHEN billable = 0 THEN COALESCE(pct, 0) ELSE 0 END) own_pct
                 FROM $oc WHERE 1 = 1$one GROUP BY order_id) oc ON oc.order_id = o.id
-            LEFT JOIN (SELECT order_id, SUM(total_price) items_sum, SUM(total_cost) items_cost, SUM(quantity) items_qty FROM $c WHERE order_id IS NOT NULL$one GROUP BY order_id) i ON i.order_id = o.id
+            LEFT JOIN (SELECT order_id, SUM(total_price) items_sum, SUM(total_cost) items_cost, SUM(quantity) items_qty,
+                    SUM(quantity * COALESCE(JSON_EXTRACT(construction, '$.width'), 0) * COALESCE(JSON_EXTRACT(construction, '$.height'), 0)) / 1000000 items_m2
+                FROM $c WHERE order_id IS NOT NULL$one GROUP BY order_id) i ON i.order_id = o.id
             LEFT JOIN (SELECT order_id, SUM(amount) paid FROM $p WHERE 1 = 1$one GROUP BY order_id) pay ON pay.order_id = o.id
             WHERE $where ORDER BY o.created_at DESC, o.id DESC LIMIT 1000");
         $stmt->execute($args);

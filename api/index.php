@@ -132,7 +132,7 @@ $router->add('GET', '/public/kp/{token}', CrmController::publicKp(...));
 
 // Заказы поставщикам: ?orders=1,2[&format=csv&part=materials|glass&supplier=ID]
 $router->add('GET', '/purchase', PurchaseController::show(...), 'purchase|purchase.view');
-$router->add('GET', '/purchase/candidates', fn() => PurchaseController::candidates(), 'purchase|purchase.view');
+$router->add('GET', '/purchase/candidates', fn(Request $r) => PurchaseController::candidates($r), 'purchase|purchase.view');
 
 // Учёт материалов: заказы поставщикам, склад, списание по заданию, деловые остатки
 $router->add('GET', '/purchase-orders', StockController::pos(...), 'purchase|purchase.view');

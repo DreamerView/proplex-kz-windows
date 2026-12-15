@@ -34,10 +34,10 @@ final class PurchaseController
      * Клиент с телефоном — чтобы выбирать по клиенту; jobs — задания в цех «Ц-…»,
      * po — заказы поставщикам «ЗП-…» (кроме отменённых), install_date — дата монтажа.
      */
-    public static function candidates(): array
+    public static function candidates(?Request $r = null): array
     {
         $o = Database::table('orders');
-        $rows = Database::pdo()->query("SELECT o.id, o.number, o.status, o.created_at, o.install_date, o.client_id, o.locked_at, o.locked_by, c.name client_name, c.phone client_phone,
+        $rows = Database::pdo()->query("SELECT o.id, o.number, o.status, o.created_at, o.frozen_at, o.install_date, o.client_id, o.locked_at, o.locked_by, c.name client_name, c.phone client_phone,
                 (SELECT COALESCE(SUM(quantity), 0) FROM " . Database::table('calculations') . " WHERE order_id = o.id) items_qty,
                 (SELECT GROUP_CONCAT(j.number ORDER BY j.id SEPARATOR ', ') FROM " . Database::table('job_orders') . " jo JOIN " . Database::table('jobs') . " j ON j.id = jo.job_id WHERE jo.order_id = o.id) jobs,
                 (SELECT GROUP_CONCAT(p.number ORDER BY p.id SEPARATOR ', ') FROM " . Database::table('po_orders') . " x JOIN " . Database::table('purchase_orders') . " p ON p.id = x.po_id
@@ -49,7 +49,27 @@ final class PurchaseController
             foreach ($rows as &$row) unset($row['client_phone']);
             unset($row);
         }
+        // ?buy=1 — состояние закупки заказа (для экрана «Снабжение»): none — ничего не заказано; part — заказано не всё; full — всё заказано
+        if ($r && ($r->query['buy'] ?? '') === '1') {
+            foreach ($rows as &$row) $row['buy'] = $row['po'] ? (in_array($row['status'], ['done', 'lost'], true) ? 'full' : self::coverage((int)$row['id'])) : 'none';
+            unset($row);
+        }
         return ['data' => $rows, 'statuses' => CrmController::STATUSES];
+    }
+
+    /** Всё ли по заказу уже заказано у поставщиков (материалы и стеклопакеты; ламинация — отдельно, не учитывается). */
+    private static function coverage(int $orderId): string
+    {
+        try {
+            $d = self::withStock(self::build([$orderId]), [$orderId], false);
+        } catch (\Throwable $e) {
+            return 'part';
+        }
+        foreach ($d['suppliers'] as $s) {
+            foreach ($s['categories'] as $c) foreach ($c['lines'] as $l) if ((float)$l['to_buy'] > 0) return 'part';
+            foreach ($s['glass'] as $g) if ((int)$g['to_buy'] > 0) return 'part';
+        }
+        return 'full';
     }
 
     public static function show(Request $r): mixed

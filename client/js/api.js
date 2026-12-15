@@ -183,7 +183,7 @@ export const api = {
   issueJob: (id, again = false) => request('POST', `/jobs/${id}/issue`, { again }),
   storeRemnants: (data) => request('POST', '/remnants', data),
   deleteRemnant: (id) => request('DELETE', `/remnants/${id}`),
-  purchaseCandidates: () => request('GET', '/purchase/candidates'),
+  purchaseCandidates: (buy = false) => request('GET', '/purchase/candidates' + (buy ? '?buy=1' : '')),
   cutting: (params) => request('GET', `/cutting${qs(params)}`),
   // Заказы для выбора на страницах раскроя и стёкла заказов по видам (раскладку по листам считает страница)
   cuttingCandidates: () => request('GET', '/cutting/candidates'),

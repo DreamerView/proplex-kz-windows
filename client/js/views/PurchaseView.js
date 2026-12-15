@@ -3,18 +3,17 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
 import { money, num, date, STATUS_TONE } from '../format.js';
-import OrderPicker from '../components/OrderPicker.js';
+import PurchasePicker from '../components/PurchasePicker.js';
 
 export default {
   name: 'PurchaseView',
-  components: { OrderPicker },
+  components: { PurchasePicker },
   template: `
     <!-- Пришли из задания в цех — назад к его шагу «Материалы» -->
     <router-link v-if="jobId" :to="'/jobs/' + jobId + '?step=kit'" class="back no-print" style="justify-self: start" title="Вернуться к заданию в цех">← к заданию {{ jobNum }}</router-link>
 
-    <!-- Какие заказы: по клиентам. После расчёта прячется — «Изменить выбор» в строке итога открывает его снова -->
-    <order-picker v-if="editing || (!d && !loading)" v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build" :collapsible="!d"
-                  title="Заказы для закупки" hint="материалы, стеклопакеты и ламинация по отмеченным заказам" action="Сформировать закупку"/>
+    <!-- Какие заказы: таблица, строка — заказ. После расчёта прячется — «Изменить выбор» в строке итога открывает её снова -->
+    <purchase-picker v-if="editing || (!d && !loading)" v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build"/>
 
     <!-- Пока ничего не посчитано: как пользоваться -->
     <section v-if="!d && !loading" class="card how no-print">
@@ -348,7 +347,7 @@ export default {
 
     onMounted(async () => {
       try {
-        const r = await api.purchaseCandidates();
+        const r = await api.purchaseCandidates(true);
         candidates.value = r.data;
         statuses.value = r.statuses;
         if (picked.value.length) build();

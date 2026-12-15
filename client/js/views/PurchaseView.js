@@ -45,19 +45,19 @@ export default {
             <span v-if="s.contact || s.phone || s.email" class="po-to__c">{{ [s.contact, s.phone, s.email].filter(Boolean).join(' · ') }}</span></div>
           <p v-if="s.categories.length" class="po-intro">Просим поставить следующие материалы:</p>
           <table v-if="s.categories.length" class="po-table">
-            <thead><tr><th class="po-n">№</th><th>Артикул</th><th>Наименование</th><th class="r">Кол-во</th><th>Ед.</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
+            <thead><tr><th class="po-n">№</th><th>Артикул</th><th>Наименование</th><th class="c">Кол-во</th><th>Ед.</th><th class="c">Цена</th><th class="c">Сумма</th></tr></thead>
             <tbody>
               <tr v-for="(l, i) in poLines(s)" :key="l.key"><td class="po-n">{{ i + 1 }}</td><td><b>{{ l.sku }}</b></td><td>{{ l.name }}</td>
-                <td class="r"><b>{{ num(l.to_order, dec(l)) }}</b></td><td>{{ l.unit }}</td><td class="r">{{ money(l.price) }}</td><td class="r">{{ money(l.sum) }}</td></tr>
+                <td class="c"><b>{{ num(l.to_order, dec(l)) }}</b></td><td>{{ l.unit }}</td><td class="c">{{ money(l.price) }}</td><td class="c">{{ money(l.sum) }}</td></tr>
             </tbody>
-            <tfoot><tr><td colspan="6" class="r">Итого:</td><td class="r"><b>{{ money(s.sum) }}</b></td></tr></tfoot>
+            <tfoot><tr><td colspan="6" class="pu-lbl">Итого:</td><td class="c"><b>{{ money(s.sum) }}</b></td></tr></tfoot>
           </table>
           <template v-if="s.glass.length">
             <p class="po-intro">Стеклопакеты (ширина × высота — габарит, мм; состав — снаружи внутрь):</p>
             <table class="po-table">
-              <thead><tr><th class="po-n">№</th><th>Формула / состав</th><th class="r">Ширина</th><th class="r">Высота</th><th class="r">Кол-во</th><th class="r">м²</th><th>Маркировка</th></tr></thead>
+              <thead><tr><th class="po-n">№</th><th>Формула / состав</th><th class="c">Ширина</th><th class="c">Высота</th><th class="c">Кол-во</th><th class="c">м²</th><th>Маркировка</th></tr></thead>
               <tbody><tr v-for="(g, i) in s.glass" :key="'g' + i"><td class="po-n">{{ i + 1 }}</td><td><b>{{ g.formula }}</b><span v-if="g.opts?.length"> · {{ g.opts.join(', ') }}</span></td>
-                <td class="r"><b>{{ g.w }}</b></td><td class="r"><b>{{ g.h }}</b></td><td class="r">{{ g.qty }}</td><td class="r">{{ num(g.area_m2, 2) }}</td><td class="po-mk">{{ g.marks.join('; ') }}</td></tr></tbody>
+                <td class="c"><b>{{ g.w }}</b></td><td class="c"><b>{{ g.h }}</b></td><td class="c">{{ g.qty }}</td><td class="c">{{ num(g.area_m2, 2) }}</td><td class="po-mk">{{ g.marks.join('; ') }}</td></tr></tbody>
             </table>
           </template>
           <div class="po-sign"><span>Заявку составил: ____________________</span><span>Дата поставки: ____________________</span></div>
@@ -100,7 +100,7 @@ export default {
           <button type="button" class="pu-side__row" :class="{ 'is-on': only === null }" @click="only = null">
             <span>Все поставщики</span><b>{{ money(d.total) }}</b></button>
           <button v-for="(s, i) in d.suppliers" :key="s.id ?? 0" type="button" class="pu-side__row" :class="{ 'is-on': only === (s.id ?? 0) }" :style="{ '--acc': accent(s) }" @click="only = s.id ?? 0">
-            <i class="pu-ava">{{ initials(s.name) }}</i><span>{{ s.name }}<small>{{ supplierInfo(s) }}</small></span><b>{{ s.sum ? money(s.sum) : '' }}</b></button>
+            <i class="pu-ava">{{ initials(s.name) }}</i><span :title="s.name + (supplierInfo(s) ? ' — ' + supplierInfo(s) : '')"><em class="pu-side__n">{{ s.name }}</em><small>{{ supplierInfo(s) }}</small></span><b>{{ s.sum ? money(s.sum) : '' }}</b></button>
           <button v-if="d.lamination?.rows.length" type="button" class="pu-side__row" :class="{ 'is-on': only === 'lam' }" @click="only = 'lam'">
             <span>Ламинация<small>{{ d.lamination.supplier }} · {{ d.lamination.whips }} хл.</small></span><b>{{ money(d.lamination.sum) }}</b></button>
         </aside>
@@ -126,9 +126,9 @@ export default {
             <!-- Материалы: одна таблица, группы строками -->
             <table v-if="s.categories.length" class="table table--dense pu-table">
               <colgroup><col style="width: 11%"><col><col style="width: 6%"><col style="width: 9%"><col style="width: 8%"><col style="width: 8%"><col style="width: 10%"><col style="width: 9%"><col style="width: 11%"></colgroup>
-              <thead><tr><th>Артикул</th><th>Наименование</th><th class="c">Ед.</th><th class="c">К заказу</th><th class="c" title="Остаток на складе">Склад</th><th class="c" title="Уже заказано у поставщиков для этих заказов">Заказано</th><th class="c">Докупить</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
+              <thead><tr><th>Артикул</th><th>Наименование</th><th class="c">Ед.</th><th class="c">К заказу</th><th class="c" title="Остаток на складе">Склад</th><th class="c" title="Уже заказано у поставщиков для этих заказов">Заказано</th><th class="c">Докупить</th><th class="c">Цена</th><th class="c">Сумма</th></tr></thead>
               <tbody v-for="c in s.categories" :key="c.name">
-                <tr class="pu-grp"><td colspan="8">{{ c.name }} <span class="muted">· {{ c.lines.length }} поз.</span></td><td class="r">{{ money(c.sum) }}</td></tr>
+                <tr class="pu-grp"><td colspan="8">{{ c.name }} <span class="muted">· {{ c.lines.length }} поз.</span></td><td class="c">{{ money(c.sum) }}</td></tr>
                 <tr v-for="l in c.lines" :key="l.key" :class="{ 'pu-moved': moved === l.key }" @contextmenu="supMenu($event, l, s)" :title="l.note ? 'Упаковка / хлысты: ' + l.note + (+l.to_order !== +l.qty ? ' · нужно ' + num(l.qty, dec(l)) : '') : ''">
                   <td><b>{{ l.sku }}</b></td><td>{{ l.name }}</td>
                   <td class="c muted">{{ l.unit }}</td>
@@ -136,7 +136,7 @@ export default {
                   <td class="c" :class="{ 'text-danger': l.on_hand < 0, 'muted': !l.on_hand }">{{ l.on_hand ? num(l.on_hand, dec(l)) : '—' }}</td>
                   <td class="c" :class="{ 'muted': !l.ordered }">{{ l.ordered ? num(l.ordered, dec(l)) : '—' }}</td>
                   <td class="c"><b :class="l.to_buy > 0 ? '' : 'text-ok'">{{ l.to_buy > 0 ? num(l.to_buy, dec(l)) : '✓' }}</b><small v-if="l.to_buy_whips" class="muted pu-whips">{{ l.to_buy_whips }} хл.</small></td>
-                  <td class="r">{{ money(l.price) }}</td><td class="r">{{ money(l.sum) }}</td>
+                  <td class="c">{{ money(l.price) }}</td><td class="c">{{ money(l.sum) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -144,7 +144,7 @@ export default {
             <!-- Стеклопакеты по видам -->
             <table v-if="s.glass.length" class="table table--dense pu-table">
               <colgroup><col style="width: 5%"><col style="width: 10%"><col style="width: 10%"><col style="width: 8%"><col style="width: 8%"><col style="width: 7%"><col></colgroup>
-              <thead><tr><th>№</th><th class="r">Ширина</th><th class="r">Высота</th><th class="r">Кол-во</th><th class="r">м²</th><th class="r">кг</th><th>Маркировка (заказ / изделие / ячейка)</th></tr></thead>
+              <thead><tr><th>№</th><th class="c">Ширина</th><th class="c">Высота</th><th class="c">Кол-во</th><th class="c">м²</th><th class="c">кг</th><th>Маркировка (заказ / изделие / ячейка)</th></tr></thead>
               <tbody v-for="k in glassKinds(s.glass)" :key="k.key">
                 <tr class="pu-grp">
                   <td colspan="7">
@@ -156,8 +156,8 @@ export default {
                 </tr>
                 <tr v-for="g in k.list" :key="g.n">
                   <td class="muted">{{ g.n }}</td>
-                  <td class="r"><b>{{ g.w }}</b></td><td class="r"><b>{{ g.h }}</b></td><td class="r">{{ g.qty }}</td>
-                  <td class="r">{{ num(g.area_m2, 2) }}</td><td class="r">{{ num(g.weight_kg, 0) }}</td>
+                  <td class="c"><b>{{ g.w }}</b></td><td class="c"><b>{{ g.h }}</b></td><td class="c">{{ g.qty }}</td>
+                  <td class="c">{{ num(g.area_m2, 2) }}</td><td class="c">{{ num(g.weight_kg, 0) }}</td>
                   <td class="small muted">{{ g.marks.join('; ') }}</td>
                 </tr>
               </tbody>
@@ -173,14 +173,14 @@ export default {
               <div class="btn-row btn-row--tight no-print"><a class="btn btn--xs" :href="xlsxUrl(-1)">⬇ Excel задание</a></div>
             </div>
             <table class="table table--dense pu-table">
-              <thead><tr><th>Артикул</th><th>Профиль</th><th class="r">Хлыст</th><th class="r">Хлыстов</th><th class="r">Метров</th><th>Снаружи</th><th>Изнутри</th><th class="r">Сумма</th><th>Заказы</th></tr></thead>
+              <thead><tr><th>Артикул</th><th>Профиль</th><th class="c">Хлыст</th><th class="c">Хлыстов</th><th class="c">Метров</th><th>Снаружи</th><th>Изнутри</th><th class="c">Сумма</th><th>Заказы</th></tr></thead>
               <tbody>
                 <tr v-for="l in d.lamination.rows" :key="l.sku + l.color_out + l.color_in">
-                  <td><b>{{ l.sku }}</b></td><td>{{ l.name }}</td><td class="r">{{ l.whip }}</td><td class="r"><b>{{ l.whips }}</b></td><td class="r">{{ num(l.whip_m, 1) }}</td>
-                  <td>{{ l.color_out || '—' }}</td><td>{{ l.color_in || '—' }}</td><td class="r">{{ money(l.sum) }}</td><td class="small muted" :title="ordersHint(l.orders)">{{ l.orders.join(', ') }}</td>
+                  <td><b>{{ l.sku }}</b></td><td>{{ l.name }}</td><td class="c">{{ l.whip }}</td><td class="c"><b>{{ l.whips }}</b></td><td class="c">{{ num(l.whip_m, 1) }}</td>
+                  <td>{{ l.color_out || '—' }}</td><td>{{ l.color_in || '—' }}</td><td class="c">{{ money(l.sum) }}</td><td class="small muted" :title="ordersHint(l.orders)">{{ l.orders.join(', ') }}</td>
                 </tr>
               </tbody>
-              <tfoot><tr><td colspan="3">Итого</td><td class="r"><b>{{ d.lamination.whips }}</b></td><td colspan="3"></td><td class="r"><b>{{ money(d.lamination.sum) }}</b></td><td></td></tr></tfoot>
+              <tfoot><tr><td colspan="3">Итого</td><td class="c"><b>{{ d.lamination.whips }}</b></td><td colspan="3"></td><td class="c"><b>{{ money(d.lamination.sum) }}</b></td><td></td></tr></tfoot>
             </table>
           </section>
           <p v-if="canAssign" class="muted pu-hint">Правая кнопка мыши по строке (на планшете — долгое нажатие) — назначить другого поставщика.</p>

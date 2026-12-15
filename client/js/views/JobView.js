@@ -4,14 +4,14 @@ import { api } from '../api.js';
 import { can } from '../auth.js';
 import { num, date, today, shortNo } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
-import CutBar from '../components/CutBar.js';
-import ClothRow, { groupRows, pieceMarks, pieceLabel, clothMark, meshCut } from '../components/ClothRow.js';
+import { meshCut } from '../components/ClothRow.js';
 import JobSteps from '../components/JobSteps.js';
 import JobLabels from '../components/JobLabels.js';
 import Ico, { closeDd, dismissDd } from '../components/Ico.js';
 import { markColors } from '../markColors.js';
 import { DESC } from './OrderView.js';
 import { DRILL_DOC, drillDocPage } from '../drillDoc.js';
+import { glassType, GLASS_TYPES } from '../glassKind.js';
 
 /**
  * Задание в цех — шагами, по порядку работы технолога: 1 Состав → 2 Раскрой профиля → 3 Стекло → 4 Материалы →
@@ -20,33 +20,38 @@ import { DRILL_DOC, drillDocPage } from '../drillDoc.js';
  * Шаг и документ — в адресе: /jobs/5?step=docs&doc=weld; старые ссылки ?tab=… ведут на нужный шаг.
  */
 const STEPS = [
-  { k: 'compose', t: 'Состав', hint: 'изделия, эскизы и предупреждения — проверьте перед запуском' },
-  { k: 'cut', t: 'Раскрой профиля', hint: 'карта по настройкам цеха — такая же, как на планшетах; остатки — на склад, когда раскрой пошёл в работу' },
-  { k: 'glass', t: 'Стекло', hint: 'стёкла стеклопакетов — по листам' },
-  { k: 'kit', t: 'Материалы', hint: 'комплектация задания; недостающее — заказать поставщикам, затем списать со склада' },
-  { k: 'docs', t: 'Документы', hint: 'отметьте, что печатать, — весь пакет одним окном печати' },
+  { k: 'compose', t: 'Состав', hint: 'изделия с размерами — проверьте перед запуском' },
+  { k: 'cut', t: 'Раскрой профиля', hint: 'карты хлыстов по профилям — как на планшетах цеха; ⚙ — параметры раскроя задания' },
+  { k: 'glass', t: 'Стекло', hint: 'листы по видам стекла' },
+  { k: 'kit', t: 'Материалы', hint: 'комплектация; недостающее — заказать поставщикам, затем списать со склада' },
+  { k: 'docs', t: 'Документы', hint: 'сварка, фурнитура, остекление, сетки — на одной странице; галочки — что печатать пакетом' },
   { k: 'shop', t: 'Цех', hint: 'отметки этапов по изделиям; всё готово — заказы в «Готов к монтажу»' },
 ];
 const STEP_KEYS = STEPS.map((s) => s.k);
 // Шаги, которые отмечают вручную (сервер: steps.compose|cut|glass|docs); «Материалы» — по списанию, «Цех» — по доске
 const MARKABLE = ['compose', 'cut', 'glass', 'docs'];
 // Документы для цеха (порядок — как в пакете печати). step — документ живёт в своём шаге (карты раскроя)
+// Состав, карты раскроя и комплектация живут в своих шагах (в «Документах» — только галочка «в пакет»)
 const DOCS = {
-  naryad: { t: 'Наряд' },
+  naryad: { t: 'Наряд', s: 'Состав', step: 'compose' },
   cutmap: { t: 'Карта раскроя профиля', s: 'Раскрой профиля', step: 'cut' },
   glassmap: { t: 'Карта раскроя стекла', s: 'Раскрой стекла', step: 'glass' },
   weld: { t: 'Сварка и сборка', s: 'Сварка' },
   hw: { t: 'Фурнитура' },
   glass: { t: 'Остекление' },
   mesh: { t: 'Москитные сетки', s: 'Сетки' },
-  mqcut: { t: 'Москитные сетки: раскрой и комплектация', s: 'Раскрой москиток' },
-  kit: { t: 'Комплектация' },
+  kit: { t: 'Комплектация', step: 'kit' },
   // Этикетки печатаются своим окном на принтер этикеток — не в пакете A4
   labels: { t: 'Этикетки', own: true },
 };
 const DOC_KEYS = Object.keys(DOCS);
-// Документ в адресе (&doc=) — только те, что показываются в шаге «Документы»
-const DOC_URL = ['naryad', 'weld', 'hw', 'glass', 'mesh', 'mqcut', 'kit', 'labels'];
+// Документы на странице шага «Документы» — подряд; в пакете печати за ними — комплектация
+const PAGE_DOCS = ['weld', 'hw', 'glass', 'mesh'];
+// Документ в адресе (&doc=): документ страницы или этикетки; старый «Раскрой москиток» — теперь в «Москитных сетках»
+const DOC_URL = [...PAGE_DOCS, 'labels'];
+const DOC_ALIAS = { mqcut: 'mesh' };
+// Отрезок на «Сварке» рисунком: ус 45° — трапеция, 90° — прямоугольник, V — с вырезом
+const PC_SHAPE = { 45: '9,1 91,1 99,23 1,23', 90: '1,1 99,1 99,23 1,23', V: '1,1 99,1 93,12 99,23 1,23 7,12' };
 // Старые ссылки ?tab=… → шаг (и документ)
 const OLD_TAB = { board: ['shop'], summary: ['compose'], cutting: ['cut'], kit: ['kit'], weld: ['docs', 'weld'], hardware: ['docs', 'hw'],
   glazing: ['docs', 'glass'], mosquito: ['docs', 'mesh'], labels: ['docs', 'labels'] };
@@ -72,8 +77,9 @@ const JV = Symbol('jobView');
  */
 const JobDoc = {
   name: 'JobDoc',
-  components: { WindowDrawing, CutBar, ClothRow, JobLabels },
-  props: { k: { type: String, required: true }, pack: { type: Boolean, default: false } },
+  components: { WindowDrawing, JobLabels },
+  /** titled — заголовок документа на экране (на странице «Документы» их несколько подряд). */
+  props: { k: { type: String, required: true }, pack: { type: Boolean, default: false }, titled: { type: Boolean, default: false } },
   setup() { return inject(JV); },
   template: `
     <article class="sheet jv-sheet jv-doc" :class="'jv-doc--' + k">
@@ -83,65 +89,69 @@ const JobDoc = {
         <div class="sheet__title">{{ DOCS[k].t }}<br><small>Задание {{ job.number }} · {{ date(sheets.date) }}<template v-if="job.due_date"> · срок {{ date(job.due_date) }}</template></small></div>
         <div class="r small">Заказы: {{ job.orders.map((o) => o.number).join(', ') }}</div>
       </header>
-      <ul v-if="sheets.errors.length" class="warnings"><li v-for="e in sheets.errors" :key="e">⚠ {{ e }}</li></ul>
+      <h3 v-if="titled" class="jv-doc__t no-print">{{ DOCS[k].t }}</h3>
+      <ul v-if="sheets.errors.length && k !== 'labels'" class="warnings"><li v-for="e in sheets.errors" :key="e">⚠ {{ e }}</li></ul>
 
-      <!-- Наряд: все изделия с эскизами (на экране эскиз мельче — щелчок увеличивает, свойства — строкой) -->
+      <!-- Наряд: все изделия — эскиз с размерами (щелчок — крупнее), свойства столбиком: подпись слева, значение справа -->
       <template v-if="k === 'naryad'">
         <div v-for="p in sheets.products" :key="p.mark" class="sheet-item" :class="{ 'is-zoom': zoom === p.mark }">
-          <div class="sheet-item__drawing" :title="zoom === p.mark ? 'Щёлкните — уменьшить' : 'Щёлкните — крупнее'" @click="zoomTo(p.mark)"><window-drawing :geometry="p.geometry"/></div>
+          <div class="sheet-item__drawing" :title="zoom === p.mark ? 'Щёлкните — уменьшить' : 'Щёлкните — крупнее'" @click="zoomTo(p.mark)"><window-drawing :geometry="p.geometry" big-dims/></div>
           <div>
             <h3><span class="mark" :style="{ background: color(p.mark) }">{{ p.mark }}</span> {{ p.name }} <small class="muted">× {{ p.qty }} шт</small></h3>
-            <dl class="specs jv-specs"><template v-for="(label, dk) in DESC" :key="dk"><div v-if="p.description[dk]"><dt>{{ label }}</dt><dd>{{ p.description[dk] }}</dd></div></template></dl>
-            <p class="small muted" v-if="p.client">Клиент: {{ p.client }} · заказ {{ p.order_number }}</p>
+            <dl class="jv-specs"><template v-for="(label, dk) in DESC" :key="dk"><template v-if="p.description[dk]"><dt>{{ label }}</dt><dd>{{ p.description[dk] }}</dd></template></template>
+              <template v-if="p.client"><dt>Клиент</dt><dd>{{ p.client }} · заказ {{ p.order_number }}</dd></template></dl>
             <ul v-if="p.warnings.length" class="warnings"><li v-for="w in p.warnings" :key="w">⚠ {{ w }}</li></ul>
           </div>
         </div>
       </template>
 
-      <!-- Сварка и сборка: брусья по каждому изделию (без штапика и москитного профиля — они режутся отдельно) -->
+      <!-- Сварка и сборка: по изделию — эскиз с размерами и отрезки рисунками (ус 45° — трапеция, 90° — прямо); штапик и сетки — отдельно -->
       <template v-if="k === 'weld'">
         <div v-for="p in sheets.products" :key="p.mark" class="sheet-item sheet-item--weld" :class="{ 'is-zoom': zoom === p.mark }">
-          <div class="sheet-item__drawing" :title="zoom === p.mark ? 'Щёлкните — уменьшить' : 'Щёлкните — крупнее'" @click="zoomTo(p.mark)"><window-drawing :geometry="p.geometry"/></div>
+          <div class="sheet-item__drawing" :title="zoom === p.mark ? 'Щёлкните — уменьшить' : 'Щёлкните — крупнее'" @click="zoomTo(p.mark)"><window-drawing :geometry="p.geometry" big-dims/></div>
           <div>
             <h3><span class="mark" :style="{ background: color(p.mark) }">{{ p.mark }}</span> {{ p.name }} · {{ p.geometry.width }}×{{ p.geometry.height }} <small class="muted">× {{ p.qty }} шт</small></h3>
-            <p class="small">Стыки: <template v-for="j in p.joints.filter((x) => !x.code.startsWith('bar_'))" :key="j.code">{{ j.name }} ({{ j.method }}) ×{{ j.count }}; </template></p>
             <template v-if="p.geometry.shape && p.geometry.shape.frame_sides">
               <p class="small"><b>Фигурная рама ({{ shapeName(p.geometry.shape.type) }})</b> — стороны по наружному контуру, от левого нижнего угла по часовой. Угол реза на каждом торце — половина угла в вершине.</p>
               <table class="table table--dense sheet-table shape-sides">
-                <thead><tr><th>Сторона</th><th class="r">Длина (наруж.)</th><th class="r">Угол в начале</th><th class="r">Рез в начале</th><th class="r">Угол в конце</th><th class="r">Рез в конце</th></tr></thead>
+                <thead><tr><th>Сторона</th><th class="c">Длина (наруж.)</th><th class="c">Угол в начале</th><th class="c">Рез в начале</th><th class="c">Угол в конце</th><th class="c">Рез в конце</th></tr></thead>
                 <tbody><tr v-for="s in p.geometry.shape.frame_sides" :key="s.n">
-                  <td><b>{{ s.n }}</b>{{ s.arc ? ' · дуга R ' + s.r : '' }}</td><td class="r"><b>{{ s.len }}</b></td>
-                  <td class="r">{{ s.corner1 }}°</td><td class="r"><b>{{ s.cut1 }}°</b></td><td class="r">{{ s.corner2 }}°</td><td class="r"><b>{{ s.cut2 }}°</b></td>
+                  <td><b>{{ s.n }}</b>{{ s.arc ? ' · дуга R ' + s.r : '' }}</td><td class="c"><b>{{ s.len }}</b></td>
+                  <td class="c">{{ s.corner1 }}°</td><td class="c"><b>{{ s.cut1 }}°</b></td><td class="c">{{ s.corner2 }}°</td><td class="c"><b>{{ s.cut2 }}°</b></td>
                 </tr></tbody>
               </table>
             </template>
-            <table class="table table--dense sheet-table">
-              <thead><tr><th>Профиль</th><th>Элемент</th><th class="r">Длина</th><th>Угол</th><th class="r">На 1 изд.</th><th class="r">Всего</th></tr></thead>
-              <tbody><tr v-for="(b, i) in groupBars(p.bars)" :key="i">
-                <td class="small">{{ b.sku }}</td><td>{{ b.label }}</td><td class="r"><b>{{ b.len }}</b></td><td>{{ b.angle === 'V' ? 'V' : b.angle + '°' }}</td>
-                <td class="r">{{ b.n }}</td><td class="r"><b>{{ b.n * p.qty }}</b></td>
-              </tr></tbody>
-            </table>
-            <!-- Отверстия (водоотвод, термокомпенсация, давление) и подкладки под стеклопакет — по каталогу системы.
-                 Каталог — у каждого изделия; таблица — если в изделии включены «Отверстия»; без них заголовок и пометка не печатаются -->
-            <h4 class="drill-title jv-fold" :class="{ 'is-open': folds.legend, 'no-print': !(p.geometry.drill || []).length }">Отверстия и подкладки
-              <a class="drill-doc no-print" :href="DRILL_DOC" target="_blank" rel="noopener" title="Выписка из каталога PROPLEX 2024: схемы отверстий и подкладок">📄 Каталог: отверстия и подкладки</a>
-              <template v-if="(p.geometry.drill || []).length">
+            <!-- Элемент — строкой: отрезки рисунком с длиной; под ним — сколько (на все изделия позиции) и какие стороны -->
+            <div class="jw">
+              <div v-for="g in weldGroups(p)" :key="g.key" class="jw__row" :class="{ 'jw__row--reinf': g.reinf }">
+                <span class="jw__t">{{ g.t }}<small>{{ g.sku }}</small></span>
+                <span class="jw__pcs">
+                  <span v-for="(b, i) in g.items" :key="i" class="jw-pc" :title="g.t + ': ' + b.len + ' мм, рез ' + (b.angle === 'V' ? 'V' : b.angle + '°') + ', ' + b.n + ' шт на изделие' + (b.sides ? ' (' + b.sides + ')' : '')">
+                    <span class="jw-pc__bar"><svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polygon :points="PC_SHAPE[b.angle] || PC_SHAPE[90]"/></svg><b>{{ b.len }}</b></span>
+                    <small><b>×{{ b.n * p.qty }}</b>{{ (b.sides ? ' ' + b.sides : '') + (b.angle !== 45 && b.angle !== '45' ? ' · ' + (b.angle === 'V' ? 'V' : b.angle + '°') : '') }}</small>
+                  </span>
+                </span>
+              </div>
+            </div>
+            <p class="small jw__joints"><b>Стыки:</b> <template v-for="(j, ji) in p.joints.filter((x) => !x.code.startsWith('bar_'))" :key="j.code">{{ ji ? ' · ' : '' }}{{ j.name }} ({{ j.method }}) ×{{ j.count }}</template></p>
+            <!-- Отверстия и подкладки — только если в изделии включены «Отверстия» -->
+            <template v-if="(p.geometry.drill || []).length">
+              <h4 class="drill-title jv-fold" :class="{ 'is-open': folds.legend }">Отверстия и подкладки
+                <a class="drill-doc no-print" :href="DRILL_DOC" target="_blank" rel="noopener" title="Выписка из каталога PROPLEX 2024: схемы отверстий и подкладок">📄 Каталог</a>
                 <button type="button" class="jv-legend-btn no-print" :aria-expanded="!!folds.legend" :title="folds.legend ? 'Скрыть условные обозначения' : 'Условные обозначения — ' + DRILL_LEGEND" @click="toggleFold('legend')">обозначения</button>
-                <small class="muted jv-fold__body">— {{ DRILL_LEGEND }}</small>
-              </template></h4>
-            <table v-if="(p.geometry.drill || []).length" class="table table--dense sheet-table drill-table">
-              <thead><tr><th>Элемент</th><th>Где</th><th>Отверстие</th><th class="r">Шт</th><th>Сторона</th><th>От угла</th><th>На профиле (от края)</th><th class="no-print">Стр.</th></tr></thead>
-              <tbody><tr v-for="(d, i) in p.geometry.drill" :key="i" :class="{ 'drill-row--pk': d.page === 54 }">
-                <td><b>{{ d.el }}</b></td><td>{{ d.where }}</td>
-                <template v-if="d.hole">
-                  <td>{{ d.hole }}</td><td class="r"><b>{{ d.n }}</b></td><td class="small">{{ d.side }}</td><td class="small">{{ d.corner }}</td><td class="small">{{ d.edge }}</td>
-                  <td class="no-print"><a :href="drillDocPage(d.page)" target="_blank" rel="noopener" :title="'Каталог, стр. ' + d.page">{{ d.page }}</a><template v-if="d.page2"> · <a :href="drillDocPage(d.page2)" target="_blank" rel="noopener" :title="'Каталог, стр. ' + d.page2">{{ d.page2 }}</a></template></td>
-                </template>
-                <td v-else colspan="6" class="small">{{ d.what }}</td>
-              </tr></tbody>
-            </table>
-            <p v-else class="small muted no-print jv-nodrill">Отверстия в изделии не включены (кнопка «Отверстия» в конструкторе) — схемы смотрите в каталоге.</p>
+                <small class="muted jv-fold__body">— {{ DRILL_LEGEND }}</small></h4>
+              <table class="table table--dense sheet-table drill-table">
+                <thead><tr><th>Элемент</th><th>Где</th><th>Отверстие</th><th class="c">Шт</th><th>Сторона</th><th>От угла</th><th>На профиле (от края)</th><th class="no-print">Стр.</th></tr></thead>
+                <tbody><tr v-for="(d, i) in p.geometry.drill" :key="i" :class="{ 'drill-row--pk': d.page === 54 }">
+                  <td><b>{{ d.el }}</b></td><td>{{ d.where }}</td>
+                  <template v-if="d.hole">
+                    <td>{{ d.hole }}</td><td class="c"><b>{{ d.n }}</b></td><td class="small">{{ d.side }}</td><td class="small">{{ d.corner }}</td><td class="small">{{ d.edge }}</td>
+                    <td class="no-print"><a :href="drillDocPage(d.page)" target="_blank" rel="noopener" :title="'Каталог, стр. ' + d.page">{{ d.page }}</a><template v-if="d.page2"> · <a :href="drillDocPage(d.page2)" target="_blank" rel="noopener" :title="'Каталог, стр. ' + d.page2">{{ d.page2 }}</a></template></td>
+                  </template>
+                  <td v-else colspan="6" class="small">{{ d.what }}</td>
+                </tr></tbody>
+              </table>
+            </template>
           </div>
         </div>
       </template>
@@ -149,15 +159,15 @@ const JobDoc = {
       <!-- Фурнитура: по створкам -->
       <template v-if="k === 'hw'">
         <table class="table table--dense sheet-table">
-          <thead><tr><th>Изделие</th><th>Створка</th><th>Тип</th><th class="r">Ш × В</th><th>Петли</th><th>Ручка</th><th class="r jv-tip" :title="HW_NOTE.handle">Высота ручки</th><th class="jv-tip" :title="HW_NOTE.kit">Фурнитура</th><th class="r">Шт</th></tr></thead>
+          <thead><tr><th>Изделие</th><th>Створка</th><th>Тип</th><th class="c">Ш × В</th><th>Петли</th><th>Ручка</th><th class="c jv-tip" :title="HW_NOTE.handle">Высота ручки</th><th class="jv-tip" :title="HW_NOTE.kit">Фурнитура</th><th class="c">Шт</th></tr></thead>
           <tbody>
             <template v-for="p in sheets.products" :key="p.mark">
               <tr v-for="s in p.sashes" :key="p.mark + s.n">
                 <td><span class="mark" :style="{ background: color(p.mark) }">{{ p.mark }}</span> {{ p.name }}</td>
                 <td><b>{{ s.door ? 'Д' : 'С' }}{{ s.n }}</b></td><td>{{ s.label }}</td>
-                <td class="r"><b>{{ s.w }} × {{ s.h }}</b></td><td>{{ s.hinge }}<template v-if="s.hinges"> · {{ s.hinges }} шт</template></td>
-                <td>{{ s.handle }}</td><td class="r">{{ s.handle_h ? s.handle_h + ' мм от низа' : '—' }}</td>
-                <td class="small">{{ s.hardware }}</td><td class="r">{{ p.qty }}</td>
+                <td class="c"><b>{{ s.w }} × {{ s.h }}</b></td><td>{{ s.hinge }}<template v-if="s.hinges"> · {{ s.hinges }} шт</template></td>
+                <td>{{ s.handle }}</td><td class="c">{{ s.handle_h ? s.handle_h + ' мм от низа' : '—' }}</td>
+                <td class="small">{{ s.hardware }}</td><td class="c">{{ p.qty }}</td>
               </tr>
               <tr v-for="s in p.sashes.filter((x) => (x.parts_sash || []).length || (x.parts_frame || []).length)" :key="p.mark + s.n + 'parts'" class="hw-parts-row">
                 <td colspan="9">
@@ -176,159 +186,89 @@ const JobDoc = {
         <p class="small muted jv-print-only">Высота ручки: {{ HW_NOTE.handle.toLowerCase() }}. {{ HW_NOTE.kit }}.</p>
       </template>
 
-      <!-- Остекление: стеклопакеты и панели по размерам + штапик по изделиям (раскрой стекла по листам — шаг «Стекло») -->
+      <!-- Остекление: по формулам — вид стекла крупно и цветом (бронза, энергосберегающее…), чтобы в цеху не перепутали; штапик — ниже -->
       <template v-if="k === 'glass'">
-        <h4>Сводный список заполнений</h4>
-        <table class="table table--dense sheet-table">
-          <thead><tr><th>№</th><th>Формула</th><th class="r">Ширина</th><th class="r">Высота</th><th class="r">Кол-во</th><th>Изделие / ячейка</th></tr></thead>
-          <tbody><tr v-for="(g, i) in sheets.glass" :key="i">
-            <td>{{ i + 1 }}</td><td><b>{{ g.kind === 'panel' ? g.name : g.formula }}</b><div v-if="g.shape_note" class="small shape-note">▱ фигурный, по габариту: {{ g.shape_note }}</div></td><td class="r"><b>{{ g.w }}</b></td><td class="r"><b>{{ g.h }}</b></td>
-            <td class="r">{{ g.qty }}</td><td class="small">{{ g.marks.join('; ') }}</td>
-          </tr></tbody>
+        <table class="table table--dense sheet-table jv-gl">
+          <thead><tr><th class="c">№</th><th class="c">Ширина</th><th class="c">Высота</th><th class="c">Кол-во</th><th>Изделие / ячейка</th></tr></thead>
+          <tbody v-for="gr in glassGroups" :key="gr.key">
+            <tr class="jv-gl__h"><td colspan="5"><span class="gl-tag" :class="'gl-tag--' + gr.type">{{ gr.typeT }}</span> <b class="jv-gl__f">{{ gr.title }}</b> <span class="muted">· {{ gr.qty }} шт</span></td></tr>
+            <tr v-for="g in gr.items" :key="g.i"><td class="c">{{ g.i }}</td><td class="c"><b>{{ g.w }}</b></td><td class="c"><b>{{ g.h }}</b></td><td class="c">{{ g.qty }}</td>
+              <td class="small">{{ g.marks.join('; ') }}<div v-if="g.shape_note" class="shape-note">▱ фигурный, по габариту: {{ g.shape_note }}</div></td></tr>
+          </tbody>
         </table>
         <!-- Штапик: на экране свёрнут (щелчок по заголовку раскрывает), в печати — всегда -->
         <section class="jv-fold" :class="{ 'is-open': folds.bead }">
           <h4><button type="button" class="jv-fold__btn" :aria-expanded="!!folds.bead" :title="folds.bead ? 'Свернуть' : 'Показать длины штапика по изделиям'" @click="toggleFold('bead')">Штапик по изделиям</button> <small
               v-if="!folds.bead" class="muted no-print">— {{ sheets.products.length }} изд.</small></h4>
           <table class="table table--dense sheet-table jv-fold__body">
-            <thead><tr><th>Изделие</th><th>Штапик: длины, мм</th><th class="r">Шт</th></tr></thead>
+            <thead><tr><th>Изделие</th><th>Штапик: длины, мм</th><th class="c">Шт</th></tr></thead>
             <tbody><tr v-for="p in sheets.products" :key="p.mark">
               <td><span class="mark" :style="{ background: color(p.mark) }">{{ p.mark }}</span> {{ p.name }}</td>
               <td class="small">{{ p.bars.filter((b) => b.label.startsWith('Штапик')).map((b) => b.len).join(', ') }}</td>
-              <td class="r">{{ p.qty }}</td>
+              <td class="c">{{ p.qty }}</td>
             </tr></tbody>
           </table>
         </section>
       </template>
 
-      <!-- Москитные сетки: рамки по размерам, нарезка профиля, кусок полотна; карты раскроя рамок и полотна; комплектующие -->
+      <!-- Москитные сетки: рамки по размерам; что нарезать — профиль рамок и куски полотна списком; комплектация -->
       <template v-if="k === 'mesh'">
-        <p v-if="!(sheets.meshes || []).length" class="muted">В задании нет москитных сеток.</p>
-        <template v-else>
-          <table class="table table--dense sheet-table">
-            <thead><tr><th>Изделие</th><th>Ств.</th><th>Где</th><th class="r">Рамка, мм</th><th>Нарезка профиля</th><th>Полотно, кусок</th><th>Система</th><th>Полотно</th><th>Цвет</th><th class="r">Шт</th><th class="no-print">Готово</th></tr></thead>
-            <tbody><tr v-for="(m, i) in sheets.meshes" :key="i">
-              <td><span class="mark" :style="{ background: color(m.mark) }">{{ m.mark }}</span> <span class="small">{{ m.product }}</span></td>
-              <td>С{{ m.n }}</td>
-              <td><span class="mesh-place" :class="'mesh-place--' + m.place">{{ m.place === 'in' ? 'внутри' : 'снаружи' }}</span></td>
-              <td class="r"><b>{{ m.w }} × {{ m.h }}</b></td>
-              <td class="small">{{ meshCutText(m) }}</td>
-              <td class="small"><template v-if="m.cloth_w">{{ m.cloth_w }} × {{ m.cloth_h }} <span class="muted">(припуск {{ m.cloth_add }})</span></template><template v-else>—</template></td>
-              <td class="small">{{ m.system }}</td><td class="small">{{ m.mesh || '—' }}</td><td class="small">{{ m.color || '—' }}</td>
-              <td class="r"><b>{{ m.qty }}</b></td>
-              <td class="no-print"><input type="checkbox"></td>
-            </tr></tbody>
-            <!-- итоги — строкой под таблицей -->
-            <tfoot><tr>
-              <td colspan="10" class="jv-total">Итого: <b>{{ meshTotal }}</b> шт — наружных <b>{{ meshCount('out') }}</b>, внутренних <b>{{ meshCount('in') }}</b></td>
-              <td class="no-print"></td>
-            </tr></tfoot>
-          </table>
-
-          <p v-if="mosqArts.length" class="small muted">Раскрой профиля рамок — отдельным документом «Раскрой москитного профиля».</p>
-
-      </template>
-      </template>
-
-      <!-- Раскрой москитного профиля: отдельный лист — отрезки по длинам и карты хлыстов по артикулу и цвету -->
-      <template v-if="k === 'mqcut'">
         <p v-if="!(sheets.meshes || []).length" class="muted">В задании нет москитных сеток.</p>
         <template v-else>
           <ul v-if="mqWarn.length" class="warnings"><li v-for="w in mqWarn" :key="w">⚠ {{ w }}</li></ul>
-          <!-- Рамки: что отрезать на каждую сетку (прямой рез под уголки, поперечина у высоких) -->
           <table class="table table--dense sheet-table">
-            <thead><tr><th>Изделие</th><th>Ств.</th><th class="r">Рамка, мм</th><th>Нарезка профиля</th><th>Система</th><th class="r">Шт</th></tr></thead>
+            <thead><tr><th>Изделие</th><th class="c">Ств.</th><th class="c">Где</th><th class="c">Рамка, мм</th><th>Нарезка профиля</th><th class="c">Полотно, кусок</th><th>Система · цвет</th><th class="c">Шт</th><th class="no-print c">Готово</th></tr></thead>
             <tbody><tr v-for="(m, i) in sheets.meshes" :key="i">
               <td><span class="mark" :style="{ background: color(m.mark) }">{{ m.mark }}</span> <span class="small">{{ m.product }}</span></td>
-              <td>С{{ m.n }}</td>
-              <td class="r"><b>{{ m.w }} × {{ m.h }}</b></td>
-              <td>{{ meshCutText(m) }}</td>
+              <td class="c">{{ m.n ? 'С' + m.n : '—' }}</td>
+              <td class="c"><span class="mesh-place" :class="'mesh-place--' + m.place">{{ m.place === 'in' ? 'внутри' : 'снаружи' }}</span></td>
+              <td class="c"><b>{{ m.w }} × {{ m.h }}</b></td>
+              <td class="small">{{ meshCutText(m) }}</td>
+              <td class="c small"><template v-if="m.cloth_w">{{ m.cloth_w }} × {{ m.cloth_h }}</template><template v-else>—</template></td>
               <td class="small">{{ m.system }}{{ m.color ? ' · ' + m.color : '' }}</td>
-              <td class="r"><b>{{ m.qty }}</b></td>
+              <td class="c"><b>{{ m.qty }}</b></td>
+              <td class="no-print c"><input type="checkbox"></td>
             </tr></tbody>
+            <tfoot><tr>
+              <td colspan="8" class="jv-total">Итого: <b>{{ meshTotal }}</b> шт — наружных <b>{{ meshCount('out') }}</b>, внутренних <b>{{ meshCount('in') }}</b></td>
+              <td class="no-print"></td>
+            </tr></tfoot>
           </table>
-        </template>
-        <p v-if="(sheets.meshes || []).length && !mosqArts.length" class="muted small">Раскроя профиля нет: у системы сеток не выбран профиль рамки (роль «Москитный профиль» в каталоге).</p>
-        <template v-if="mosqArts.length">
-          <h4>Отрезки профиля</h4>
-          <table class="table table--dense sheet-table jv-mqp">
-            <thead><tr><th>Профиль</th><th>Цвет</th><th class="r">Длина, мм</th><th class="r">Угол</th><th class="r">Шт</th></tr></thead>
-            <tbody><template v-for="a in mosqArts" :key="a.gkey || a.sku"><tr v-for="(pc, i) in mqPieces(a)" :key="i">
-              <td><template v-if="!i"><b>{{ a.sku }}</b> <span class="small">{{ a.name }}</span></template></td>
-              <td class="small">{{ !i ? (a.color || '—') : '' }}</td>
-              <td class="r"><b>{{ pc.len }}</b></td><td class="r">{{ pc.angle }}°</td><td class="r"><b>{{ pc.qty }}</b></td>
-            </tr></template></tbody>
-            <tfoot><tr><td colspan="5" class="jv-total">Итого: <template v-for="(a, i) in mosqArts" :key="'t' + i">{{ i ? '; ' : '' }}<b>{{ a.sku }}</b>{{ a.color ? ' ' + a.color : '' }} — <b>{{ a.pieces }}</b> отр., хлыстов <b>{{ a.bars.reduce((n, b) => n + (b.count || 1), 0) }}</b> × {{ a.whip }} мм</template></td></tr></tfoot>
-          </table>
-          <p v-if="pack && cutInPack" class="small muted jv-print-only">Карты хлыстов — в карте раскроя профиля, раздел «Москитная система».</p>
-          <template v-else>
-            <h4>Карты раскроя</h4>
-            <div v-for="a in mosqArts" :key="a.gkey || a.sku" class="sheet-block jv-mq">
-              <div class="jv-mq__h"><b>{{ a.sku }}{{ a.color ? ' · ' + a.color : '' }}</b> · {{ a.name }} <small class="muted">— {{ a.bars.length }} × {{ a.whip }} мм, {{ a.pieces }} отр., пропил {{ a.kerf }} мм</small></div>
-              <div class="cx-map">
-                <div v-for="b in a.bars" :key="b.n" class="cx-row">
-                  <span class="cx-row__n" :class="{ 'is-pair': b.count > 1 }">{{ b.n }}<small v-if="b.count > 1">×{{ b.count }}</small></span>
-                  <cut-bar :bar="b" :whip="+a.whip" :kerf="+a.kerf" :trim="+sheets.cutting.options.trim" :trim-end="+sheets.cutting.options.trim_end" :color="color" compact/>
-                  <span class="cx-row__pct" :title="b.remnant ? 'Деловой остаток' : 'Отход'">{{ b.free }}<b v-if="b.remnant"> ДО</b></span>
-                </div>
-              </div>
-            </div>
-          </template>
-        </template>
-        <!-- Комплектация сеток: на одну сетку (если у всех одинаково) и всего по заданию -->
-        <template v-if="mqKit.length">
-          <h4>Комплектация сеток</h4>
-          <table class="table table--dense sheet-table">
-            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">На сетку</th><th class="r">Всего</th><th>Ед.</th><th class="no-print">Взято</th></tr></thead>
-            <tbody><tr v-for="(x, i) in mqKit" :key="i">
-              <td class="small">{{ x.sku }}</td><td>{{ x.name }}</td>
-              <td class="r">{{ x.per != null ? num(x.per, x.unit === 'м' ? 2 : 0) : 'разное' }}</td>
-              <td class="r"><b>{{ num(x.qty, x.unit === 'м' ? 2 : 0) }}</b></td><td class="small">{{ x.unit }}</td>
-              <td class="no-print"><input type="checkbox"></td>
-            </tr></tbody>
-          </table>
-        </template>
-      </template>
-
-      <template v-if="k === 'mesh'">
-        <template v-if="(sheets.meshes || []).length">
-          <!-- Полотно сеток: рулон режется поперёк — рядами; кусок = рамка + припуск -->
-          <template v-if="cloth.length">
-            <h4>Полотно сеток</h4>
+          <div class="jv-mq2">
+            <section v-if="mosqArts.length">
+              <h4>Профиль рамок — нарезать</h4>
+              <table class="table table--dense sheet-table jv-mqp">
+                <thead><tr><th>Профиль</th><th>Цвет</th><th class="c">Длина, мм</th><th class="c">Рез</th><th class="c">Шт</th></tr></thead>
+                <tbody><template v-for="a in mosqArts" :key="a.gkey || a.sku"><tr v-for="(pc, i) in mqPieces(a)" :key="i">
+                  <td><template v-if="!i"><b>{{ a.sku }}</b> <span class="small">{{ a.name }}</span></template></td>
+                  <td class="small">{{ !i ? (a.color || '—') : '' }}</td>
+                  <td class="c"><b>{{ pc.len }}</b></td><td class="c">{{ pc.angle }}°</td><td class="c"><b>{{ pc.qty }}</b></td>
+                </tr></template></tbody>
+                <tfoot><tr><td colspan="5" class="jv-total"><template v-for="(a, i) in mosqArts" :key="'t' + i">{{ i ? '; ' : '' }}<b>{{ a.sku }}</b>{{ a.color ? ' ' + a.color : '' }} — хлыстов <b>{{ a.bars.reduce((n, b) => n + (b.count || 1), 0) }}</b> × {{ a.whip }} мм</template> · карта — в раскрое профиля</td></tr></tfoot>
+              </table>
+            </section>
+            <p v-else class="muted small">Профиль рамок не нарезается: у системы сеток не выбран профиль рамки (роль «Москитный профиль» в каталоге).</p>
+            <section v-if="clothList.length">
+              <h4>Полотно — нарезать</h4>
+              <table class="table table--dense sheet-table">
+                <thead><tr><th>Полотно</th><th class="c">Кусок, мм</th><th class="c">Шт</th></tr></thead>
+                <tbody><tr v-for="(c, i) in clothList" :key="i"><td class="small">{{ i && clothList[i - 1].name === c.name ? '' : c.name }}</td><td class="c"><b>{{ c.w }} × {{ c.h }}</b></td><td class="c"><b>{{ c.qty }}</b></td></tr></tbody>
+                <tfoot><tr><td colspan="3" class="jv-total">Кусков <b>{{ clothList.reduce((n, c) => n + c.qty, 0) }}</b> · кусок = рамка + припуск</td></tr></tfoot>
+              </table>
+            </section>
+          </div>
+          <template v-if="mqKit.length">
+            <h4>Комплектация сеток</h4>
             <table class="table table--dense sheet-table">
-              <thead><tr><th>Полотно</th><th class="r">Рулон, мм</th><th class="r">Расход, м</th><th class="r">Рулонов</th><th class="r">Кусков</th><th class="r">Исп.</th><th class="r">Отход</th></tr></thead>
-              <tbody><tr v-for="(m, i) in cloth" :key="i">
-                <td><b>{{ m.name }}</b> <small class="muted">{{ m.add == null ? 'припуск разный' : 'припуск ' + num(m.add, 0) + ' мм' }}</small></td>
-                <td class="r">{{ num(m.roll_w, 0) }}</td><td class="r"><b>{{ num(m.len_m, 2) }}</b></td><td class="r">{{ m.rolls }}</td>
-                <td class="r">{{ m.pieces }}</td><td class="r">{{ clothUse(m) }}%</td><td class="r">{{ num(m.waste_pct, 0) }}%</td>
+              <thead><tr><th>Артикул</th><th>Наименование</th><th class="c">На сетку</th><th class="c">Всего</th><th class="c">Ед.</th><th class="no-print c">Взято</th></tr></thead>
+              <tbody><tr v-for="(x, i) in mqKit" :key="i">
+                <td class="small">{{ x.sku }}</td><td>{{ x.name }}</td>
+                <td class="c">{{ x.per != null ? num(x.per, x.unit === 'м' ? 2 : 0) : 'разное' }}</td>
+                <td class="c"><b>{{ num(x.qty, x.unit === 'м' ? 2 : 0) }}</b></td><td class="c small">{{ x.unit }}</td>
+                <td class="no-print c"><input type="checkbox"></td>
               </tr></tbody>
-              <tfoot v-if="cloth.length > 1"><tr><td colspan="2" class="jv-total">Итого</td><td class="r"><b>{{ num(sheets.cutting.summary.cloth_m, 2) }}</b></td><td colspan="4"></td></tr></tfoot>
             </table>
-            <ul v-if="clothOversize.length" class="warnings"><li v-for="o in clothOversize" :key="o">⚠ {{ o }}</li></ul>
-            <template v-if="!(pack && cutInPack)">
-              <div v-for="(m, i) in cloth" :key="'cm' + i" class="sheet-block jv-mq">
-                <div class="jv-mq__h"><b>{{ m.name }}</b> <small class="muted">— рулон {{ num(m.roll_w, 0) }} мм, рядов {{ m.rows.length }}; по горизонтали — длина по рулону, по вертикали — ширина рулона</small></div>
-                <div class="clr-map">
-                  <div v-for="g in clothGroups(m)" :key="g.n + '|' + g.roll" class="clr-cell">
-                    <div class="clr-cell__n"><b>{{ g.count > 1 ? 'Ряды ' + g.n : 'Ряд ' + g.n }}</b><small v-if="g.count > 1">×{{ g.count }}</small>
-                      <span>{{ num(g.row.len, 0) }} мм</span><span v-if="m.rolls > 1">рулон {{ g.roll }}</span></div>
-                    <cloth-row class="no-print" :rows="g.rows" :roll-w="+m.roll_w" :height="132" :color="color"/>
-                    <cloth-row class="jv-print-only" :rows="g.rows" :roll-w="+m.roll_w" :height="76" :color="color" print/>
-                    <small class="jv-print-only jv-mq__pcs"><template v-for="(pc, j) in g.row.pieces" :key="j">{{ j ? '; ' : '' }}<b>{{ pc.size }}</b> · {{ pieceLabel(g.rows, j) }} · {{ clothMark(pieceMarks(g.rows, j)) }}</template></small>
-                  </div>
-                </div>
-              </div>
-            </template>
           </template>
-          <p v-if="pack && cutInPack && cloth.length" class="small muted jv-print-only">Карты раскроя полотна — в карте раскроя профиля (раздел «Полотно сеток»).</p>
-
-          <h4>Комплектующие сеток</h4>
-          <table class="table table--dense sheet-table">
-            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Кол-во</th><th>Ед.</th></tr></thead>
-            <tbody><tr v-for="(x, i) in sheets.kit.filter((y) => y.group === 'Москитные сетки')" :key="i">
-              <td>{{ x.sku }}</td><td>{{ x.name }}</td><td class="r"><b>{{ num(x.qty, x.unit === 'шт' || x.unit === 'компл' ? 0 : 2) }}</b></td><td>{{ x.unit }}</td>
-            </tr></tbody>
-          </table>
         </template>
       </template>
 
@@ -336,12 +276,12 @@ const JobDoc = {
       <template v-if="k === 'kit'">
         <!-- на экране группа — строкой-заголовком над своими позициями; в печати — столбцом (лист не растёт) -->
         <table class="table table--dense sheet-table">
-          <thead><tr><th class="jv-print-only">Группа</th><th>Артикул</th><th>Наименование</th><th class="r">Кол-во</th><th>Ед.</th><th class="no-print">Выдано</th></tr></thead>
+          <thead><tr><th class="jv-print-only">Группа</th><th>Артикул</th><th>Наименование</th><th class="c">Кол-во</th><th class="c">Ед.</th><th class="no-print c">Выдано</th></tr></thead>
           <tbody v-for="g in kitGroups" :key="g.name">
             <tr class="jv-grp no-print"><td colspan="4">{{ g.name }} <span class="muted">· {{ g.items.length }} поз.</span></td><td></td></tr>
             <tr v-for="(x, i) in g.items" :key="i">
-              <td class="small muted jv-print-only">{{ x.group }}</td><td>{{ x.sku }}</td><td>{{ x.name }}</td><td class="r"><b>{{ num(x.qty, x.unit === 'шт' || x.unit === 'компл' ? 0 : 2) }}</b></td><td>{{ x.unit }}</td>
-              <td class="no-print"><input type="checkbox"></td>
+              <td class="small muted jv-print-only">{{ x.group }}</td><td>{{ x.sku }}</td><td>{{ x.name }}</td><td class="c"><b>{{ num(x.qty, x.unit === 'шт' || x.unit === 'компл' ? 0 : 2) }}</b></td><td class="c">{{ x.unit }}</td>
+              <td class="no-print c"><input type="checkbox"></td>
             </tr>
           </tbody>
         </table>
@@ -431,7 +371,8 @@ export default {
       <!-- 2 Раскрой профиля: страница «Раскрой», встроенная в шаг (без выбора заказов, параметры свёрнуты) -->
       <div v-if="seen.cut" v-show="step === 'cut'" class="jv-pane jv-pane--cut">
         <p v-if="!canCut" class="jv-na no-print">Нет доступа к раскрою — нужно право «раскрой: смотреть».</p>
-        <div v-else class="jv-embed"><cutting-view embedded :orders="orderIds" @busy="ready.cut = false" @ready="ready.cut = true" @stored="onStored"/></div>
+        <div v-else class="jv-embed"><cutting-view embedded :orders="orderIds" :job-opt="job.cut_opt" :can-save="canEdit" :pack="packing"
+            @busy="ready.cut = false" @ready="ready.cut = true" @stored="onStored" @save-opt="saveCutOpt"/></div>
       </div>
 
       <!-- 3 Стекло: раскрой стекла по листам; нет стёкол для резки (только панели) — шаг не нужен -->
@@ -450,18 +391,21 @@ export default {
         <job-doc v-else k="kit" class="jv-doc--dup"/>
       </div>
 
-      <!-- 5 Документы: по одному на экране; «в пакет» — что печатать одним окном (пустые — сами не печатаются) -->
+      <!-- 5 Документы: все документы цеха подряд на одной странице; галочки — что идёт в пакет печати (состав, карты и комплектация — из своих шагов) -->
       <div v-if="seen.docs" v-show="step === 'docs'" class="jv-pane jv-pane--docs">
         <div class="jdoc no-print" role="group" aria-label="Документы для цеха">
-          <span v-for="d in docList" :key="d.k" class="jdoc__c" :class="{ 'is-cur': !d.step && doc === d.k, 'is-out': !d.on, 'is-empty': d.empty }">
-            <label class="jdoc__in" :title="d.empty ? 'Пусто — не печатается' : d.own ? 'Печатаются отдельно — кнопкой «Печать этикеток» на принтер этикеток' : d.on ? 'В пакете печати — щёлкните, чтобы убрать' : 'Не в пакете — щёлкните, чтобы добавить'">
-              <input type="checkbox" :checked="d.on" :disabled="d.empty || d.own || !!preparing" :aria-label="'В пакет: ' + d.t" @change="togglePack(d.k)"></label>
-            <button type="button" class="jdoc__b" :title="d.step ? d.t + ' — в шаге «' + stepT(d.step) + '»' : d.t" @click="openDoc(d.k)">{{ d.s || d.t }}<small v-if="d.empty">нет</small><small v-else-if="d.step">шаг {{ stepNo(d.step) }}</small></button>
+          <span class="jdoc__lbl">В пакет:</span>
+          <span v-for="d in docList.filter((x) => !x.own)" :key="d.k" class="jdoc__c" :class="{ 'is-out': !d.on, 'is-empty': d.empty }">
+            <label class="jdoc__in" :title="d.empty ? 'Пусто — не печатается' : d.on ? 'В пакете печати — щёлкните, чтобы убрать' : 'Не в пакете — щёлкните, чтобы добавить'">
+              <input type="checkbox" :checked="d.on" :disabled="d.empty || !!preparing" :aria-label="'В пакет: ' + d.t" @change="togglePack(d.k)"></label>
+            <button type="button" class="jdoc__b" :title="d.step ? d.t + ' — в шаге «' + stepT(d.step) + '»' : d.t + ' — ниже на странице'" @click="openDoc(d.k)">{{ d.s || d.t }}<small v-if="d.empty">нет</small><small v-else-if="d.step">шаг {{ stepNo(d.step) }}</small></button>
           </span>
+          <button type="button" class="btn btn--ghost btn--sm jdoc__lb" :class="{ 'is-on': doc === 'labels' }" :aria-pressed="doc === 'labels'" @click="openDoc(doc === 'labels' ? 'weld' : 'labels')"
+                  :title="doc === 'labels' ? 'Вернуться к документам' : 'Этикетки со штрихкодом: отрезки, стеклопакеты, изделия, пачки — на принтер этикеток'">{{ doc === 'labels' ? '← Документы' : '🏷 Этикетки' }}</button>
         </div>
         <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
         <template v-else>
-          <job-doc v-for="x in docsShown" :key="x" :k="x" :pack="packing" :class="{ 'jv-doc--off': x !== doc, 'is-out': !packHas(x), 'jv-doc--dup': x === 'naryad' }"/>
+          <job-doc v-for="x in docsShown" :key="x" :id="'jd-' + x" :k="x" :pack="packing" titled :class="{ 'is-out': x !== 'labels' && !packHas(x) }"/>
         </template>
       </div>
 
@@ -509,7 +453,8 @@ export default {
     // Шаг и документ — из адреса (?step=&doc=); старые ссылки ?tab=… — на нужный шаг
     function fromQuery(q) {
       // Неизвестный документ (или его нет) в шаге «Документы» — адрес поправить (bad), документ остаётся прежним
-      if (STEP_KEYS.includes(q.step)) return { step: q.step, doc: DOC_URL.includes(q.doc) ? q.doc : null, bad: q.step === 'docs' && !DOC_URL.includes(q.doc) };
+      const qd = DOC_ALIAS[q.doc] || q.doc;
+      if (STEP_KEYS.includes(q.step)) return { step: q.step, doc: DOC_URL.includes(qd) ? qd : null, bad: q.step === 'docs' && (!DOC_URL.includes(qd) || qd !== q.doc) };
       const o = OLD_TAB[q.tab];
       return o ? { step: o[0], doc: o[1] || null, old: true } : null;
     }
@@ -662,10 +607,17 @@ export default {
       if (top && window.scrollY > 0) window.scrollTo({ top: 0 });
     }
     function openDoc(k) {
-      if (DOCS[k].step) return go(DOCS[k].step); // карты раскроя — в своих шагах
+      if (DOCS[k].step) return go(DOCS[k].step); // состав, карты раскроя, комплектация — в своих шагах
       doc.value = k;
       packing.value = false;
       syncUrl();
+      // документ страницы — прокрутить к нему
+      if (k !== 'labels') nextTick(() => document.getElementById('jd-' + k)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+    /** Свои параметры раскроя задания (⚙ в шаге «Раскрой профиля»): сохранить и обновить документы (этикетки, планшеты — по ним). */
+    async function saveCutOpt(o) {
+      await patch({ cut_opt: o });
+      loadSheets();
     }
     // Ссылка на этот же адрес с другим шагом (назад/вперёд браузера, ссылка изнутри страницы).
     // Уход на другую страницу (её ?tab= / ?step=) — не наше: иначе replace испортил бы чужой адрес
@@ -715,12 +667,11 @@ export default {
     function docEmpty(k) {
       const s = sheets.value;
       if (!s) return false;
-      if (k === 'cutmap') return !canCut.value || !((s.cutting?.articles || []).length || (s.cutting?.mesh_cloth || []).some((m) => (m.rows || []).length));
+      if (k === 'cutmap') return !canCut.value || !(s.cutting?.articles || []).length;
       if (k === 'glassmap') return !canCut.value || !glassNeed.value;
       if (k === 'hw') return !s.products.some((p) => p.sashes.length);
       if (k === 'glass') return !s.glass.length;
       if (k === 'mesh') return !(s.meshes || []).length;
-      if (k === 'mqcut') return !(s.meshes || []).length;
       if (k === 'kit') return !s.kit.length;
       return !s.products.length;
     }
@@ -736,7 +687,9 @@ export default {
     }
     // Пакет: на экране — только открытый документ, остальные документы пакета рисуются, но видны лишь в печати
     const packing = ref(false);
-    const docsShown = computed(() => (packing.value ? DOC_URL.filter((x) => x === doc.value || (x !== 'naryad' && packSet.value.has(x))) : [doc.value]));
+    // Страница «Документы»: все непустые документы подряд (или этикетки); в пакете печати — отмеченные, за ними комплектация
+    const docsShown = computed(() => (packing.value ? [...PAGE_DOCS, 'kit'].filter((x) => packSet.value.has(x))
+      : doc.value === 'labels' ? ['labels'] : PAGE_DOCS.filter((x) => !docEmpty(x))));
     const preparing = ref('');
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     /** После печати (afterprint; на iPad и Android — по смене media print) — один раз. Вернёт функцию «закончить сейчас». */
@@ -798,7 +751,7 @@ export default {
       printDone?.(false);
       window.print();
     }
-    const printWhat = computed(() => (step.value === 'docs' ? DOCS[doc.value]?.t : ({ compose: 'Наряд', cut: 'Карта раскроя профиля', glass: 'Карта раскроя стекла', kit: 'Комплектация', shop: 'Доска выполнения' })[step.value] || ''));
+    const printWhat = computed(() => (step.value === 'docs' ? (doc.value === 'labels' ? 'Этикетки' : 'Документы') : ({ compose: 'Наряд', cut: 'Карта раскроя профиля', glass: 'Карта раскроя стекла', kit: 'Комплектация', shop: 'Доска выполнения' })[step.value] || ''));
 
     // ----- Доска: отметка перерисовывает только свою строку -----
     const rowSig = (mark) => JSON.stringify(job.value.progress?.[mark] || 0);
@@ -904,11 +857,46 @@ export default {
       }
       return [...m.values()].sort((x, y) => y.len - x.len);
     };
-    const cloth = computed(() => (sheets.value?.cutting?.mesh_cloth || []).filter((m) => (m.rows || []).length || (m.oversize || []).length));
-    const clothOversize = computed(() => cloth.value.flatMap((m) => m.oversize || []));
-    const clothUse = (m) => (+m.area_m2 > 0 ? Math.round(m.used_m2 / m.area_m2 * 100) : 0);
-    const clothCache = new WeakMap();
-    const clothGroups = (m) => { if (!clothCache.has(m)) clothCache.set(m, groupRows(m.rows)); return clothCache.get(m); };
+    /** Полотно сеток — куски списком: вид полотна, размер (рамка + припуск), сколько. */
+    const clothList = computed(() => {
+      const m = new Map();
+      for (const x of sheets.value?.meshes || []) {
+        if (!x.cloth_w) continue;
+        const name = x.mesh || 'Полотно', k = name + '|' + x.cloth_w + '|' + x.cloth_h;
+        const r = m.get(k) || { name, w: x.cloth_w, h: x.cloth_h, qty: 0 };
+        r.qty += +x.qty || 1;
+        m.set(k, r);
+      }
+      return [...m.values()].sort((a, b) => a.name.localeCompare(b.name) || b.w * b.h - a.w * a.h);
+    });
+    /** Сварка: элементы изделия строками (рама, створка 1, импост, армирование…), в строке — отрезки по длинам со сторонами. */
+    function weldGroups(p) {
+      const m = new Map();
+      for (const r of groupBars(p.bars)) {
+        const t = r.label.replace(/\s*\(.*\)$/, '');
+        const key = t + '|' + r.sku;
+        if (!m.has(key)) m.set(key, { key, t, sku: r.sku, reinf: !!r.reinf, items: [] });
+        m.get(key).items.push({ len: r.len, angle: r.angle, n: r.n, sides: (r.sides || []).join(', ') });
+      }
+      return [...m.values()];
+    }
+    /** Остекление: строки по формуле (панели — по названию), у формулы — вид стекла словом и цветом; № — сквозной. */
+    const glassGroups = computed(() => {
+      const out = [];
+      let i = 0;
+      for (const g of sheets.value?.glass || []) {
+        const panel = g.kind === 'panel', key = panel ? 'p|' + g.name : g.formula;
+        let gr = out.find((x) => x.key === key);
+        if (!gr) {
+          const type = panel ? 'panel' : glassType(g.formula + ' ' + (g.name || ''));
+          gr = { key, title: panel ? g.name : g.formula, type, typeT: panel ? 'Панель' : GLASS_TYPES[type], qty: 0, items: [] };
+          out.push(gr);
+        }
+        gr.qty += +g.qty || 0;
+        gr.items.push({ ...g, i: ++i });
+      }
+      return out;
+    });
     // Свёрнутые разделы (штапик, обозначения отверстий) и крупный эскиз изделия — только на экране
     const folds = ref(readLs(FOLD_KEY, {}) || {});
     function toggleFold(k) {
@@ -922,12 +910,12 @@ export default {
     provide('jobLabels', { job, sheets, labelsPrint });
     // Документам (JobDoc) — данные задания и помощники
     provide(JV, { job, sheets, DOCS, DESC, color, zoom, zoomTo, folds, toggleFold, DRILL_DOC, drillDocPage, DRILL_LEGEND, HW_NOTE, groupBars, shapeName,
-      meshTotal, meshCount, kitGroups, num, date, meshCutText, mosqArts, mqPieces, mqKit, mqWarn, cloth, clothOversize, clothUse, clothGroups, pieceLabel, pieceMarks, clothMark, cutInPack });
+      meshTotal, meshCount, kitGroups, num, date, meshCutText, mosqArts, mqPieces, mqKit, mqWarn, clothList, weldGroups, glassGroups, PC_SHAPE, cutInPack });
     return { BOARD_HINT, MARKABLE, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,
       step, doc, seen, stepList, curStep, curHint, prevStep, nextStep, go, openDoc, stepT, stepNo, marks, marking, markStep, dm,
-      orderIds, ready, onStored, glassNeed, panelsN, purchaseLink, poRows,
+      orderIds, ready, onStored, saveCutOpt, glassNeed, panelsN, purchaseLink, poRows,
       docList, packHas, packN, packTitles, togglePack, packing, docsShown, preparing, printPack };
   },
 };

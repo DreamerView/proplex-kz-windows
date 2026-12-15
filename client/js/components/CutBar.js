@@ -60,27 +60,31 @@ export default {
             <stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset=".82" stop-color="#000" stop-opacity=".1"/>
             <stop offset="1" stop-color="#000" stop-opacity=".28"/>
           </linearGradient>
+          <!-- Отход и обрезка — светлой штриховкой, деловой остаток — зеленоватой; в печати — тонкие линии по белому (меньше краски) -->
           <pattern :id="id + 'h'" width="40" height="100" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)">
-            <rect width="40" height="100" fill="#f3f4f6"/><rect width="6" height="100" fill="#dfe3e8"/>
+            <rect width="40" height="100" :fill="print ? '#fff' : '#f3f4f6'"/><rect :width="print ? 3 : 6" height="100" :fill="print ? '#b5b5b5' : '#dfe3e8'"/>
           </pattern>
           <pattern :id="id + 'r'" width="40" height="100" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)">
-            <rect width="40" height="100" fill="#f4faf6"/><rect width="6" height="100" fill="#d3e9db"/>
+            <rect width="40" height="100" :fill="print ? '#fff' : '#f4faf6'"/><rect :width="print ? 7 : 6" height="100" :fill="print ? '#8a8a8a' : '#d3e9db'"/>
           </pattern>
           <!-- Пара хлыстов для двух разных изделий: верх отрезка — цвет одного, низ — другого -->
           <template v-for="(f, i) in fills" :key="i"><linearGradient v-if="f.b" :id="id + 'p' + i" x1="0" y1="0" x2="0" y2="1">
             <stop offset=".5" :stop-color="f.a"/><stop offset=".5" :stop-color="f.b"/></linearGradient></template>
         </defs>
         <!-- Тело хлыста (пустой профиль) -->
-        <rect x="0" y="8" :width="whip" height="84" rx="0" fill="#f6f7f9" stroke="#c3cad3" stroke-width="1" vector-effect="non-scaling-stroke"/>
+        <rect x="0" y="8" :width="whip" height="84" rx="0" :fill="print ? '#fff' : '#f6f7f9'" :stroke="print ? '#000' : '#c3cad3'" stroke-width="1" vector-effect="non-scaling-stroke"/>
         <!-- Обрезка торца -->
         <rect v-if="trim > 0" x="0" y="8" :width="trim" height="84" :fill="'url(#' + id + 'h)'"/>
         <!-- Отрезки -->
         <g v-for="(p, i) in layout.pieces" :key="i">
-          <polygon :points="p.points" :fill="fills[i].b ? 'url(#' + id + 'p' + i + ')' : fills[i].a" stroke="#5f6b79" stroke-width="1" vector-effect="non-scaling-stroke"/>
-          <polygon :points="p.points" :fill="'url(#' + id + 'g)'"/>
-          <line :x1="p.x" :x2="p.x + p.len" y1="30" y2="30" stroke="#000" stroke-opacity=".12" stroke-width="1" vector-effect="non-scaling-stroke"/>
+          <!-- В печати отрезок белый с чёрным контуром: изделие подписано в отрезке, цвет не нужен -->
+          <polygon :points="p.points" :fill="print ? '#fff' : fills[i].b ? 'url(#' + id + 'p' + i + ')' : fills[i].a" :stroke="print ? '#000' : '#5f6b79'" :stroke-width="print ? 1.3 : 1" vector-effect="non-scaling-stroke"/>
+          <template v-if="!print">
+            <polygon :points="p.points" :fill="'url(#' + id + 'g)'"/>
+            <line :x1="p.x" :x2="p.x + p.len" y1="30" y2="30" stroke="#000" stroke-opacity=".12" stroke-width="1" vector-effect="non-scaling-stroke"/>
+          </template>
           <!-- Пропил -->
-          <rect v-if="kerf > 0" :x="p.kerfX" y="4" :width="Math.max(kerf, whip / 900)" height="92" fill="#2b323a" opacity=".85"/>
+          <rect v-if="kerf > 0" :x="p.kerfX" y="4" :width="Math.max(kerf, whip / 900)" height="92" :fill="print ? '#000' : '#2b323a'" :opacity="print ? 1 : .85"/>
         </g>
         <!-- Остаток -->
         <rect v-if="layout.free > 0" :x="layout.end" y="8" :width="layout.free" height="84" :fill="'url(#' + id + (bar.remnant ? 'r' : 'h') + ')'"/>

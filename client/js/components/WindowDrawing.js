@@ -112,6 +112,8 @@ export default {
     showLocks: { type: Boolean, default: true },
     /** Для клиента (КП, печать): крупные размеры, без отверстий, подкладок и запоров. */
     clean: { type: Boolean, default: false },
+    /** Крупные размеры на маленьком эскизе (документы цеха), остальное — как обычно. */
+    bigDims: { type: Boolean, default: false },
     /** Только изделие точно по габариту, без размеров и подписей — для объёмного поворота. */
     bare: { type: Boolean, default: false },
     /** (импост) → { a, b } — оси соседних границ, между которыми его можно двигать. */
@@ -146,6 +148,8 @@ export default {
       </template>
       <template v-else-if="itemMesh">
         <rect x="0" y="0" :width="geometry.width" :height="geometry.height" :fill="itemMesh.hex || '#f4f5f7'" stroke="#55606c" :stroke-width="itemLine"/>
+        <!-- Полотно — своим серым цветом (не цветом профиля рамки), поверх — ячейки сетки -->
+        <rect :x="itemMesh.frame_w" :y="itemMesh.frame_w" :width="geometry.width - 2 * itemMesh.frame_w" :height="geometry.height - 2 * itemMesh.frame_w" fill="#c4cad1"/>
         <rect :x="itemMesh.frame_w" :y="itemMesh.frame_w" :width="geometry.width - 2 * itemMesh.frame_w" :height="geometry.height - 2 * itemMesh.frame_w"
               :fill="'url(#' + uid + 'imesh)'" stroke="#55606c" :stroke-width="itemLine * .7"/>
         <rect v-if="itemCross" :x="itemMesh.frame_w" :y="geometry.height / 2 - itemMesh.frame_w / 2" :width="geometry.width - 2 * itemMesh.frame_w" :height="itemMesh.frame_w"
@@ -428,6 +432,8 @@ export default {
             <template v-if="c.mosquito && c.sash && !bare">
               <!-- Сетка со своей стороны: рамка в цвете сетки по контуру, полотно, крепления -->
               <g v-if="c.mesh_geo && outside" class="mnet" :class="'mnet--' + c.mesh_geo.place">
+                <!-- Полотно — серым, поверх стекла (не цветом рамки сетки) -->
+                <rect :x="c.light.x - c.mesh_geo.add" :y="c.light.y - c.mesh_geo.add" :width="c.light.w + 2 * c.mesh_geo.add" :height="c.light.h + 2 * c.mesh_geo.add" class="mnet__cloth"/>
                 <rect :x="c.light.x - c.mesh_geo.add" :y="c.light.y - c.mesh_geo.add" :width="c.light.w + 2 * c.mesh_geo.add" :height="c.light.h + 2 * c.mesh_geo.add"
                       :fill="'url(#' + uid + 'mesh)'" class="mesh mesh--out"/>
                 <rect :x="c.light.x - c.mesh_geo.add + c.mesh_geo.frame_w / 2" :y="c.light.y - c.mesh_geo.add + c.mesh_geo.frame_w / 2"
@@ -652,7 +658,7 @@ export default {
      */
     const labelK = computed(() => Math.max(1, Math.min(2.2, Math.max(g.value.width || 0, g.value.height || 0) / 1600)));
     /** Размерные линии и цифры — крупнее у больших изделий (отступы рядов растут вместе с цифрами). */
-    const dimK = computed(() => (props.clean ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
+    const dimK = computed(() => (props.clean || props.bigDims ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
     const subSize = (w) => Math.min(44 * labelK.value, w / 6);
     const tagSize = (w) => Math.min(30 * labelK.value, w / 9);
     /** Пилястра: прямоугольник по оси импоста (ширина — лицо профиля) от рамы до рамы. */

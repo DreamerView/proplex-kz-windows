@@ -32,3 +32,27 @@ export const LOOK_TONES = {
 
 /** Цвет образца в подборе: свой оттенок позиции или по виду. */
 export const swatch = (gl) => gl.tint || LOOK_TONES[glassLook(gl)][1];
+
+/**
+ * Вид стекла по названию листа или формуле — для цеха: крупная цветная метка, чтобы не перепутать стекло при резке.
+ * «4 мм бронза» → bronze, «4 мм энергосберегающее (i)» и «4-16-4i» → lowe, «4 мм прозрачное М1» → clear.
+ */
+export function glassType(text) {
+  const f = String(text || '').toLowerCase();
+  if (PATTERN_RE.test(f)) return 'pattern';
+  if (/сатин|мат(ов|\b)/.test(f)) return 'frost';
+  if (/зерк|stopsol/.test(f)) return 'mirror';
+  if (/бронз/.test(f)) return 'bronze';
+  if (/граф|сер(ое|ый|ая)/.test(f)) return 'graphite';
+  if (/голуб|син/.test(f)) return 'blue';
+  if (/зел[её]н/.test(f)) return 'green';
+  if (/mf|мульти/.test(f)) return 'mf';
+  if (/триплекс|\d\.\d\.\d/.test(f)) return 'triplex';
+  if (/энерг|low-?e|[\d\s]i\b|\(i\)|ar\b|аргон/.test(f)) return 'lowe';
+  if (/закал/.test(f)) return 'tempered';
+  return 'clear';
+}
+export const GLASS_TYPES = {
+  clear: 'Прозрачное', lowe: 'Энергосберегающее', mf: 'Мультифункциональное', bronze: 'Бронза', graphite: 'Графит', blue: 'Голубое',
+  green: 'Зелёное', mirror: 'Зеркальное', triplex: 'Триплекс', frost: 'Матовое', pattern: 'Узорчатое', tempered: 'Закалённое',
+};

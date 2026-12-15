@@ -1692,7 +1692,7 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
   .cx-print__head { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; padding-bottom: 4px; margin-bottom: 6px; border-bottom: 2px solid #000; }
   .cx-print__head b { font-size: 13pt; }
   .cxp-table { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
-  .cxp-table th { font-size: 7.5pt; font-weight: 700; text-align: left; padding: 2px 4px; border-bottom: 1px solid #000; background: #f0f0f0; }
+  .cxp-table th { font-size: 7.5pt; font-weight: 700; text-align: left; padding: 2px 4px; border-bottom: 1px solid #000; background: none; }
   .cxp-table td { padding: 2px 4px; border-bottom: 1px solid #bbb; vertical-align: top; }
   .cxp-table tr { break-inside: avoid; }
   .cxp-total { margin-bottom: 8px; }
@@ -1703,8 +1703,6 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
   .cxp-n { width: 15mm; text-align: center; font-size: 9.5pt; white-space: nowrap; }
   .cxp-rest { width: 16mm; text-align: right; }
   .cxp-ok { width: 7mm; text-align: center; font-size: 11pt; }
-  .cxp-bar.cbar { height: 18px; margin-bottom: 2px; }
-  .cxp-bar .cbar__lbl b { font-size: 7pt; }
   .cxp-pieces { display: flex; flex-wrap: wrap; gap: 1px 10px; font-size: 8pt; }
   .cxp-p i { font-style: normal; display: inline-block; min-width: 3.5mm; margin-right: 2px; padding: 0 2px; border: 0.5px solid #888; border-radius: 2px; text-align: center; font-size: 7pt; }
   .cxp-p b { font-size: 9pt; }
@@ -1896,7 +1894,8 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
   .po-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
   .po-table th { background: #eef3fb !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-size: 8.5pt; text-align: left; padding: 4px 5px; border: 1px solid #b7c3d4; }
   .po-table td { padding: 3px 5px; border: 1px solid #c9d2de; font-size: 9pt; vertical-align: top; }
-  .po-table .r { text-align: right; white-space: nowrap; }
+  .po-table .r, .po-table .pu-lbl { text-align: right; white-space: nowrap; }
+  .po-table .c { text-align: center; vertical-align: middle; white-space: nowrap; }
   .po-table tfoot td { font-size: 10pt; border-top: 2px solid #000; }
   .po-table tr { break-inside: avoid; }
   .po-n { width: 7mm; text-align: center; color: #555; }
@@ -4282,7 +4281,7 @@ html[data-theme="ocean"] .jv-legend-btn { border-radius: 4px; }
 @media print {
   /* Печатная форма раскроя: разделы (Профиль, Штапик, Армирование, Москитная система, Полотно сеток) */
   .cxp-sec { margin: 8px 0 2px; padding-bottom: 1px; border-bottom: 1.5px solid #000; font-size: 10.5pt; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; break-after: avoid; }
-  .cxp-grp td { padding-top: 4px; font-size: 7.5pt; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; background: #f4f4f4; }
+  .cxp-grp td { padding-top: 4px; font-size: 7.5pt; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; background: none; }
   .cxp-clr { width: 1%; }
   .cxp-clr .clr { margin: 1px 0; }
   .cxp-warn { margin: 0 0 2px; padding-left: 14px; font-size: 8pt; }
@@ -4681,3 +4680,144 @@ td:has(> input[type=number]), td:has(> input[inputmode=decimal]), td:has(> input
 .mount-seam { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .mount-seam__c { display: grid; gap: 3px; font-size: 12px; color: var(--c-muted); }
 .mount-seam__c select { max-width: 100%; width: 100%; color: var(--c-text); }
+
+/* ===== Раскрой профиля: карты сразу, профили кнопками, хлысты крупно — подписи в отрезках (и на планшетах, и в офисе) ===== */
+.cbar--big { height: 50px; }
+.cbar__lbl--big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 3px; line-height: 1.12; }
+.cbar__lbl--big b { font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.05; color: #141b23; text-shadow: none; }
+.cbar__lbl--big small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #2b3440; }
+.cbar__lbl--big.is-vert b { writing-mode: vertical-rl; transform: rotate(180deg); }
+.cbar__lbl--big.is-none { visibility: hidden; }
+.cbar__lbl--big.cbar__lbl--free b { color: #4a5360; font-weight: 700; }
+.cbar__lbl--big.cbar__lbl--free.is-remnant b, .cbar__lbl--big.cbar__lbl--free.is-remnant small { color: #1b6b3a; }
+.cx-row--big { grid-template-columns: 64px minmax(0, 1fr) 44px; gap: 8px; }
+.cx-row--big .cx-row__n { font-size: 14px; color: var(--c-text); justify-items: center; text-align: center; }
+.cx-row--big .cx-row__pct { text-align: center; font-size: 12px; }
+.cx-maps { display: grid; gap: 10px; margin-top: 8px; }
+.cx-maps .cx-card { margin: 0; }
+.cx-card__role { padding: 1px 8px; border-radius: 6px; background: var(--c-primary); color: #fff; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; }
+.cx-arts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.cx-art { display: inline-flex; align-items: baseline; gap: 5px; padding: 5px 11px; border: 1px solid var(--c-border); border-radius: 999px; background: var(--c-surface); color: var(--c-text); font: inherit; font-size: 13px; cursor: pointer; }
+.cx-art span { font-weight: 600; }
+.cx-art i { font-style: normal; color: var(--c-muted); font-size: 12px; }
+.cx-art small { color: var(--c-muted); font-size: 11.5px; }
+.cx-art:hover { border-color: var(--c-primary); }
+.cx-art.is-on { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
+.cx-art.is-on i, .cx-art.is-on small { color: rgb(255 255 255 / 82%); }
+.cx-gear.is-own { border-color: var(--c-primary); color: var(--c-primary); font-weight: 600; }
+.cx-gear.is-on { background: var(--c-primary-soft); }
+.cx-opt { margin: 0 0 8px; }
+.cx-opt__t { margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.cx-opt .btn-row { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+.cx-fold { margin-top: 10px; }
+.cx-fold > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+.cx-fold[open] > summary { margin-bottom: 6px; }
+.cx-total th.c, .cx-total td.c, .cx-small th.c, .cx-small td.c { text-align: center; }
+@media print {
+  .cxp-art--map { margin-top: 8px; }
+  .cx-print--pages .cxp-art--map { break-before: page; }
+  .cxp-art--map .cxp-art__head { font-size: 11pt; padding-bottom: 3px; margin-bottom: 3px; border-bottom: 1.5px solid #000; }
+  .cxp-role { display: inline-block; padding: 0 6px; margin-right: 4px; border: 1.5px solid #000; border-radius: 3px; font-size: 12pt; text-transform: uppercase; letter-spacing: .03em; }
+  .cxp-barcell { padding: 3px 4px !important; vertical-align: middle !important; }
+  .cxp-art--map .cxp-n, .cxp-art--map .cxp-rest, .cxp-art--map .cxp-ok { vertical-align: middle; text-align: center; }
+  .cxp-bar .cbar__lbl--big b, .cxp-bar .cbar__lbl--big small, .cxp-bar .cbar__lbl--big.cbar__lbl--free b { color: #000; }
+}
+.drawing .mnet__cloth { fill: #8f98a2; fill-opacity: .24; }
+
+/* ===== Задание в цех: документы проще — эскизы крупнее с размерами, свойства столбиком, сварка рисунками, стекло по видам ===== */
+@media screen {
+  .jv-sheet .sheet-item { grid-template-columns: 260px minmax(0, 1fr); gap: 16px; padding: 10px 0; }
+  .jv-sheet .sheet-item__drawing .drawing { max-height: 300px; }
+  .jv-sheet .sheet-item.is-zoom { grid-template-columns: minmax(0, 520px) minmax(0, 1fr); }
+  .jv-sheet .sheet-item.is-zoom .sheet-item__drawing .drawing { max-height: 600px; }
+  .jv-doc__t { margin: 0 0 4px; font-size: 16px; }
+  .jv-pane--docs .jv-doc + .jv-doc { margin-top: 14px; }
+}
+@media screen and (max-width: 900px) { .jv-sheet .sheet-item { grid-template-columns: 180px minmax(0, 1fr); } }
+@media screen and (max-width: 600px) { .jv-sheet .sheet-item { grid-template-columns: 120px minmax(0, 1fr); } }
+/* Свойства изделия: подпись слева, значение справа — одна под другой с одинаковым отступом */
+.jv-specs { display: grid !important; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 14px; margin: 0; font-size: 13px; line-height: 1.45; }
+.jv-specs dt { color: var(--c-muted); }
+.jv-specs dd { margin: 0; min-width: 0; color: var(--c-text); }
+/* Сварка: элемент — строкой, отрезки — рисунками с длиной */
+.jw { display: grid; gap: 6px; margin: 4px 0 6px; }
+.jw__row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: start; }
+.jw__t { font-weight: 650; font-size: 13px; line-height: 1.25; padding-top: 4px; }
+.jw__t small { display: block; font-weight: 500; font-size: 11.5px; color: var(--c-muted); }
+.jw__row--reinf .jw__t { color: var(--c-muted); font-weight: 600; }
+.jw__pcs { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.jw-pc { display: inline-grid; justify-items: center; gap: 1px; }
+.jw-pc__bar { position: relative; display: grid; place-items: center; width: 104px; height: 28px; }
+.jw-pc__bar svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.jw-pc__bar polygon { fill: var(--c-surface); stroke: var(--c-text); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.jw__row--reinf .jw-pc__bar polygon { fill: var(--c-surface-2); stroke-dasharray: 4 3; }
+.jw-pc__bar b { position: relative; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.jw-pc small { font-size: 11.5px; color: var(--c-muted); white-space: nowrap; }
+.jw-pc small b { color: var(--c-text); }
+.jw__joints { color: var(--c-muted); margin: 2px 0 0; }
+.jw__joints b { color: var(--c-text); }
+@media (max-width: 700px) { .jw__row { grid-template-columns: 1fr; gap: 2px; } }
+/* Вид стекла: цветная метка — бронзу, энергосберегающее и прозрачное в цеху не перепутать */
+.gl-tag { display: inline-block; padding: 2px 9px; border-radius: 5px; color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; vertical-align: 1px; background: #4f7fae; }
+.gl-tag--clear { background: #3f7fbf; }
+.gl-tag--lowe { background: #0e8f6a; }
+.gl-tag--mf { background: #6d55b8; }
+.gl-tag--bronze { background: #8a5a2b; }
+.gl-tag--graphite { background: #444c55; }
+.gl-tag--blue { background: #1f63b5; }
+.gl-tag--green { background: #2c7d45; }
+.gl-tag--mirror { background: #5f7387; }
+.gl-tag--triplex { background: #c2410c; }
+.gl-tag--frost { background: #7b8794; }
+.gl-tag--pattern { background: #8b5fa8; }
+.gl-tag--tempered { background: #b45309; }
+.gl-tag--panel { background: #77736a; }
+.jv-gl__h td { padding-top: 8px !important; border-top: 2px solid var(--c-border); background: var(--c-surface-2); }
+.jv-gl__f { font-size: 15px; margin-left: 4px; }
+/* Сетки: что нарезать — профиль и полотно рядом */
+.jv-mq2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 18px; align-items: start; }
+/* Документы: галочки «в пакет» и этикетки — одной строкой */
+.jdoc { align-items: center; }
+.jdoc__lbl { font-size: 12.5px; color: var(--c-muted); margin-right: 2px; }
+.jdoc__lb { margin-left: auto; }
+.jdoc__lb.is-on { border-color: var(--c-primary); color: var(--c-primary); }
+@media print {
+  .jv-sheet .sheet-item { grid-template-columns: 62mm minmax(0, 1fr) !important; gap: 5mm; }
+  .jv-sheet .sheet-item__drawing .drawing { max-height: 75mm; }
+  .jv-specs { font-size: 9pt; gap: 0 4mm; }
+  .jw__row { grid-template-columns: 30mm minmax(0, 1fr); gap: 3mm; }
+  .jw__t { font-size: 9pt; }
+  .jw-pc__bar { width: 24mm; height: 7mm; }
+  .jw-pc__bar polygon { fill: #fff; stroke: #000; }
+  .jw-pc__bar b { font-size: 10.5pt; }
+  .jw-pc small { font-size: 7.5pt; color: #000; }
+  .gl-tag { border: 1.5px solid #000; background: #fff !important; color: #000; font-size: 9pt; }
+  .jv-gl__h td { background: none; border-top: 1.5px solid #000; }
+  .jv-gl__f { font-size: 12pt; }
+}
+/* Раскрой стекла: вид стекла — крупно, цветной полосой слева у карточки */
+.gc-type { display: inline-flex; align-items: center; gap: 8px; }
+.gc-type b { font-size: 18px !important; }
+.gc-group { border-left-width: 6px !important; border-left-style: solid !important; }
+.gc-group--clear { border-left-color: #3f7fbf !important; }
+.gc-group--lowe { border-left-color: #0e8f6a !important; }
+.gc-group--mf { border-left-color: #6d55b8 !important; }
+.gc-group--bronze { border-left-color: #8a5a2b !important; }
+.gc-group--graphite { border-left-color: #444c55 !important; }
+.gc-group--blue { border-left-color: #1f63b5 !important; }
+.gc-group--green { border-left-color: #2c7d45 !important; }
+.gc-group--mirror { border-left-color: #5f7387 !important; }
+.gc-group--triplex { border-left-color: #c2410c !important; }
+.gc-group--frost { border-left-color: #7b8794 !important; }
+.gc-group--pattern { border-left-color: #8b5fa8 !important; }
+.gc-group--tempered { border-left-color: #b45309 !important; }
+@media print {
+  .gcp-type { display: inline-block; padding: 0 6px; border: 1.5px solid #000; border-radius: 3px; font-size: 12.5pt; text-transform: uppercase; letter-spacing: .02em; }
+}
+/* Документы цеха и раскрой: столбцы с числами (.c) — по центру, по ширине и высоте */
+.sheet-table th.c, .sheet-table td.c, .cxp-table th.c, .cxp-table td.c, .table th.c, .table td.c { text-align: center; vertical-align: middle; }
+/* Снабжение: поставщик слева — одной строкой (полное имя — во всплывающей подсказке), суммы — по центру */
+.pu-side__row span { flex: 1; }
+.pu-side__n { display: block; font-style: normal; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pu-table td.c, .pu-table th.c { text-align: center; vertical-align: middle; white-space: nowrap; }
+.pu-table .pu-lbl { text-align: right; }

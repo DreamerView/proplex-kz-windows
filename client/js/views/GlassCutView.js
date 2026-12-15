@@ -8,6 +8,7 @@ import GlassSheet from '../components/GlassSheet.js';
 import { markColors, groupShown } from '../markColors.js';
 import OrderPicker from '../components/OrderPicker.js';
 import EditableTable from '../components/EditableTable.js';
+import { glassType, GLASS_TYPES } from '../glassKind.js';
 import SettingsForm from '../components/SettingsForm.js';
 import { ordersByClient } from './CuttingView.js';
 
@@ -165,9 +166,10 @@ export default {
         <p v-if="!groups.length" class="muted">Стёкол для раскроя нет: в заказах только панели или нет изделий, и вручную ничего не вписано.</p>
 
         <!-- Виды стекла -->
-        <section v-for="g in groups" :key="g.code" class="card card--tight gc-group">
+        <section v-for="g in groups" :key="g.code" class="card card--tight gc-group" :class="'gc-group--' + gType(g)">
           <header class="gc-group__head">
-            <div class="gc-group__t"><b>{{ g.label }}</b><span class="muted small">код «{{ g.code }}» · {{ glassN(g.pieces.length) }} · {{ num(sqm(g.pieceArea), 2) }} м²</span></div>
+            <!-- Вид стекла — крупно и цветом: бронзу, энергосберегающее и прозрачное в цеху не перепутать -->
+            <div class="gc-group__t"><span class="gc-type"><span class="gl-tag" :class="'gl-tag--' + gType(g)">{{ GLASS_TYPES[gType(g)] }}</span> <b>{{ g.label }}</b></span><span class="muted small">код «{{ g.code }}» · {{ glassN(g.pieces.length) }} · {{ num(sqm(g.pieceArea), 2) }} м²</span></div>
             <div class="gc-group__kpi" v-if="g.res && g.res.totals.sheets">
               <span><b>{{ g.res.totals.sheets }}</b> лист.</span>
               <span>полезно <b>{{ p0(g.res.totals).u }}%</b></span>
@@ -224,7 +226,7 @@ export default {
         </div>
         <template v-for="g in groups" :key="'pg' + g.code">
           <div v-for="(s, k) in g.grouped" :key="'ps' + g.code + k" class="gcp-sheet">
-            <div class="cxp-art__head"><b>{{ g.label }}</b> · {{ s.count > 1 ? 'листы ' + ranges(s.nums) + ' (×' + s.count + ')' : 'лист ' + s.nums[0] }}
+            <div class="cxp-art__head"><b class="gcp-type">{{ GLASS_TYPES[gType(g)] }} · {{ g.label }}</b> · {{ s.count > 1 ? 'листы ' + ranges(s.nums) + ' (×' + s.count + ')' : 'лист ' + s.nums[0] }}
               <span>· {{ s.sheet.w }}×{{ s.sheet.h }} мм · полезно {{ p0(s.sheet).u }}% · деловые {{ p0(s.sheet).r }}% · отход {{ p0(s.sheet).w }}%</span></div>
             <div class="gcp-body">
               <glass-sheet :sheet="s.sheet" :color="color" :shown="groupShown(s.marks)" print class="gcp-map"/>
@@ -653,7 +655,9 @@ export default {
       if (picked.value.length) build();
     });
 
-    return { groupShown, candidates, statuses, picked, opt, defaults, templates, custom, manual, own, ownOk, showTpl, res, groups, busy, progress, error,
+    /** Вид стекла группы — по названию листа и коду («4 мм бронза» → бронза). */
+    const gType = (g) => glassType((g.label || '') + ' ' + (g.code || ''));
+    return { gType, GLASS_TYPES, groupShown, candidates, statuses, picked, opt, defaults, templates, custom, manual, own, ownOk, showTpl, res, groups, busy, progress, error,
       canSheets, canSettings, sheetCols, templatesChanged, allFormats, addCustom, dropCustom, saveTemplate, cfgOf, toggleFmt, setRotate,
       manualCount, useManual, saving, tplKey, unplaced, unplacedN, allN, who, knownCodes, legend, color, build, total, marksOf, csv, ranges, num, sqm, glassN, p0, tone: STATUS_TONE, print: () => window.print(),
       offOpt, offNorm, optLine, resetOpt, toProfile };

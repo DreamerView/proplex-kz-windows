@@ -49,9 +49,7 @@ export default {
             <router-link v-for="j in o.jobs || []" :key="'j' + j.id" :to="'/jobs/' + j.id"
                          :title="'Задание в цех ' + j.number + (JOB_ST[j.status] ? ' — ' + JOB_ST[j.status] : '') + ': состав, раскрой, стекло, документы и доска этапов'">Задание {{ jobNo(j) }}</router-link>
             <template v-if="!o.jobs?.length">
-              <router-link :to="'/jobs?new=1&orders=' + o.id" title="Задание в цех">В цех</router-link>
-              <router-link :to="'/cutting?orders=' + o.id" title="Раскрой профиля">Раскрой</router-link>
-              <router-link :to="'/cutting/glass?orders=' + o.id" title="Раскрой стекла по листам">Стекло</router-link>
+              <router-link :to="'/jobs?new=1&orders=' + o.id" title="Задание в цех: состав, раскрой профиля и стекла, документы">В цех</router-link>
             </template>
             <router-link :to="'/purchase?orders=' + o.id" title="Заказ материалов поставщикам">Поставщикам</router-link>
           </nav>

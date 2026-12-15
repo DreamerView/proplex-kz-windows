@@ -145,6 +145,8 @@ final class ProductionController
     {
         $job = self::find((int)$p['id']);
         $job['steps'] = self::stepsOf($job['steps'] ?? null);
+        $own = json_decode((string)($job['cut_opt'] ?? ''), true);
+        $job['cut_opt'] = is_array($own) && $own ? $own : null;
         $units = self::units($job['id']);
         $progress = [];
         $rows = Database::pdo()->prepare('SELECT mark, stage, done_at FROM ' . self::t('job_progress') . ' WHERE job_id = ?');
@@ -176,6 +178,18 @@ final class ProductionController
                 elseif ($v === null || $v === false) unset($steps[$k]);
             }
             $d['steps'] = $steps ? json_encode($steps, JSON_UNESCAPED_UNICODE) : null;
+        }
+        // Свои параметры раскроя задания: {kerf, kerf_reinf, trim, trim_end, remnant_min, whip, pairs}; null — как в настройках цеха
+        if (array_key_exists('cut_opt', $in)) {
+            $own = [];
+            $lim = ['kerf' => 20, 'kerf_reinf' => 20, 'trim' => 200, 'trim_end' => 200, 'remnant_min' => 6000, 'whip' => 12000];
+            foreach (is_array($in['cut_opt']) ? $in['cut_opt'] : [] as $k => $v) {
+                if ($k === 'pairs' && is_bool($v)) { $own['pairs'] = $v; continue; }
+                if (!isset($lim[$k]) || $v === null || $v === '') continue;
+                if (!is_numeric($v) || $v < 0 || $v > $lim[$k]) throw new HttpException("Раскрой: неверное значение «{$k}»", 422);
+                $own[$k] = round((float)$v, 1);
+            }
+            $d['cut_opt'] = $own ? json_encode($own) : null;
         }
         if ($d) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
@@ -383,15 +397,13 @@ final class ProductionController
         $glass = array_values($glass);
         usort($glass, fn($a, $b) => [$a['formula'], -$a['w'], -$a['h']] <=> [$b['formula'], -$b['w'], -$b['h']]);
 
-        $cutting = $cutting ? CuttingController::build(array_map('intval', $orderIds), $catalog, $set, [
-            // Те же параметры пилы, что у карты раскроя в офисе (CuttingController::show): торцевой обрез и пропил армирования
-            'kerf' => (float)$set['saw_kerf'], 'trim' => (float)$set['bar_trim'], 'trim_end' => (float)($set['bar_trim_end'] ?? $set['bar_trim']),
-            'kerf_reinf' => (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf']), 'remnant_min' => (float)($set['remnant_min'] ?? 0), 'whip' => 0,
-        ], $results) : null;
+        // Параметры пилы — по настройкам цеха, а если у задания свои (шаг «Раскрой профиля», ⚙) — свои: карта та же, что в офисе
+        $cutting = $cutting ? CuttingController::build(array_map('intval', $orderIds), $catalog, $set,
+            CuttingController::jobOptions($set, $job['cut_opt'] ?? null), $results) : null;
         $company = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE skey IN ('company_name', 'company_phone')")->fetchAll(\PDO::FETCH_KEY_PAIR);
         return [
             // Отметки шагов подготовки — в GET /jobs/{id}; документы (и планшеты) получают задание как раньше
-            'job' => array_diff_key($job, ['steps' => 0]), 'products' => $products, 'glass' => $glass, 'kit' => $kit, 'meshes' => $meshes, 'cutting' => $cutting,
+            'job' => array_diff_key($job, ['steps' => 0, 'cut_opt' => 0]), 'products' => $products, 'glass' => $glass, 'kit' => $kit, 'meshes' => $meshes, 'cutting' => $cutting,
             'errors' => $errors, 'company' => $company, 'date' => date('Y-m-d'),
         ];
     }

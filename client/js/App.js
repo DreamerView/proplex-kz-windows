@@ -17,8 +17,8 @@ const NAV = [
     ] },
     { label: 'Производство', icon: '⚒', tabs: [
       t('/jobs', 'Задания в цех', (p) => p === '/jobs' || /^\/jobs\/\d/.test(p), ['jobs', 'jobs.view']),
-      // Раскрой профиля и стекла по заказам без задания (внутри задания они — его шаги); профиль ↔ стекло — переключателем на странице
-      t('/cutting', 'Раскрой без задания', (p) => p === '/cutting' || p.startsWith('/cutting/'), ['cutting', 'cutting.view']),
+      // Раскрой без задания — только тем, кто не видит заданий (у остальных раскрой профиля и стекла — шаги задания)
+      { ...t('/cutting', 'Раскрой', (p) => p === '/cutting' || p.startsWith('/cutting/'), ['cutting', 'cutting.view']), when: () => !can('jobs', 'jobs.view') },
       // Дополнительный модуль: вкладка видна, когда он включён (администратору — всегда, чтобы включить)
       { ...t('/jobs/floor', 'Цех на планшетах', (p) => p.startsWith('/jobs/floor'), ['shop', 'hr', 'reports']), when: () => auth.modules.shop || can('system') },
     ] },

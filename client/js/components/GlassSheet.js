@@ -32,11 +32,12 @@ export default {
     <svg class="gsheet" :class="{ 'gsheet--print': print }" :viewBox="box" preserveAspectRatio="xMidYMid meet" role="img"
          :aria-label="'Лист ' + sheet.w + '×' + sheet.h + ' мм, стёкол ' + sheet.placed.length">
       <defs>
+        <!-- Отход и деловой остаток — штриховкой; в печати — тонкие линии по белому (меньше краски) -->
         <pattern :id="id + 'w'" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="40" height="40" fill="#eef1f4"/><rect width="9" height="40" fill="#d5dbe2"/>
+          <rect width="40" height="40" :fill="print ? '#fff' : '#eef1f4'"/><rect :width="print ? 3 : 9" height="40" :fill="print ? '#b5b5b5' : '#d5dbe2'"/>
         </pattern>
         <pattern :id="id + 'r'" width="44" height="44" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="44" height="44" fill="#e7f5ec"/><rect width="10" height="44" fill="#bfe3cb"/>
+          <rect width="44" height="44" :fill="print ? '#fff' : '#e7f5ec'"/><rect :width="print ? 6 : 10" height="44" :fill="print ? '#8a8a8a' : '#bfe3cb'"/>
         </pattern>
         <linearGradient :id="id + 'g'" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".08"/>
@@ -50,8 +51,9 @@ export default {
         <text v-if="f.useful && f.fs" :x="f.x + f.w / 2" :y="f.y + f.h / 2" :font-size="f.fs" class="gsheet__rem">ДО {{ f.size }}</text>
       </g>
       <g v-for="(p, j) in pieces" :key="'p' + j">
-        <rect :x="p.x" :y="p.y" :width="p.w" :height="p.h" :fill="p.fill" stroke="#46515e" :stroke-width="sw"/>
-        <rect :x="p.x" :y="p.y" :width="p.w" :height="p.h" :fill="'url(#' + id + 'g)'" opacity=".55"/>
+        <!-- В печати стекло белое с чёрным контуром: номер и размер подписаны, цвет не нужен -->
+        <rect :x="p.x" :y="p.y" :width="p.w" :height="p.h" :fill="print ? '#fff' : p.fill" :stroke="print ? '#000' : '#46515e'" :stroke-width="print ? sw * 1.3 : sw"/>
+        <rect v-if="!print" :x="p.x" :y="p.y" :width="p.w" :height="p.h" :fill="'url(#' + id + 'g)'" opacity=".55"/>
         <title>{{ p.title }}</title>
         <template v-if="p.fs">
           <text :x="p.cx" :y="p.y1" :font-size="p.fs" class="gsheet__size"><tspan class="gsheet__n">{{ p.n }}</tspan> {{ p.size }}</text>

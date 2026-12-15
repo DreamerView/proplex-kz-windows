@@ -30,23 +30,45 @@ final class CuttingController
         if (!$ids) throw new HttpException('Выберите заказы', 422);
         $catalog = new Catalog();
         $set = $catalog->settings();
-        $opt = [
-            'kerf' => self::param($r, 'kerf', (float)$set['saw_kerf']),
-            'trim' => self::param($r, 'trim', (float)$set['bar_trim']),
-            'trim_end' => self::param($r, 'trim_end', (float)($set['bar_trim_end'] ?? $set['bar_trim'])),
-            'kerf_reinf' => self::param($r, 'kerf_reinf', (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf'])),
-            'remnant_min' => self::param($r, 'remnant_min', (float)($set['remnant_min'] ?? 0)),
-            'whip' => self::param($r, 'whip', 0), // 0 — по справочнику (у артикула или общая)
-            // Резать парами (рама, створка, армирование — по настройке cut_pairs); pairs=0 — по одному хлысту
-            'pairs' => isset($r->query['pairs']) ? $r->query['pairs'] === '1' : trim((string)($set['cut_pairs'] ?? '')) !== '',
-            // Сначала резать из деловых остатков склада (use_remnants=0 — не использовать)
-            'use_remnants' => ($r->query['use_remnants'] ?? '1') !== '0',
-        ];
-        $data = self::build($ids, $catalog, $set, $opt);
+        $def = self::defaults($set);
+        $opt = [];
+        foreach (['kerf', 'trim', 'trim_end', 'kerf_reinf', 'remnant_min', 'whip'] as $k) $opt[$k] = self::param($r, $k, $def[$k]);
+        // Резать парами (рама, створка, армирование — по настройке cut_pairs); pairs=0 — по одному хлысту
+        $opt['pairs'] = isset($r->query['pairs']) ? $r->query['pairs'] === '1' : $def['pairs'];
+        // Сначала резать из деловых остатков склада (use_remnants=0 — не использовать)
+        $opt['use_remnants'] = ($r->query['use_remnants'] ?? '1') !== '0';
+        // defaults — параметры по настройкам цеха: с ними сравнивают свои параметры задания
+        $data = self::build($ids, $catalog, $set, $opt) + ['defaults' => $def];
         if (($r->query['format'] ?? '') === 'csv') {
             self::csv($data);
         }
         return ['data' => $data];
+    }
+
+    /** Параметры пилы по настройкам цеха (whip 0 — длина хлыста по справочнику). */
+    public static function defaults(array $set): array
+    {
+        return [
+            'kerf' => (float)$set['saw_kerf'], 'trim' => (float)$set['bar_trim'], 'trim_end' => (float)($set['bar_trim_end'] ?? $set['bar_trim']),
+            'kerf_reinf' => (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf']), 'remnant_min' => (float)($set['remnant_min'] ?? 0), 'whip' => 0.0,
+            'pairs' => trim((string)($set['cut_pairs'] ?? '')) !== '',
+        ];
+    }
+
+    /**
+     * Свои параметры раскроя задания (pw_jobs.cut_opt, JSON) поверх настроек: так же режут на планшетах цеха.
+     * Неизвестные ключи и неверные значения пропускаются.
+     */
+    public static function jobOptions(array $set, ?string $raw): array
+    {
+        $opt = self::defaults($set);
+        $own = json_decode((string)$raw, true);
+        if (!is_array($own)) return $opt;
+        foreach (['kerf', 'trim', 'trim_end', 'kerf_reinf', 'remnant_min', 'whip'] as $k) {
+            if (isset($own[$k]) && is_numeric($own[$k]) && $own[$k] >= 0) $opt[$k] = (float)$own[$k];
+        }
+        if (isset($own['pairs']) && is_bool($own['pairs'])) $opt['pairs'] = $own['pairs'];
+        return $opt;
     }
 
     private static function param(Request $r, string $k, float $default): float

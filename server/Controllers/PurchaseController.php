@@ -180,6 +180,7 @@ final class PurchaseController
                     'sku' => $b['sku'], 'name' => $src['type'] === 'article' ? ($articles[$src['id']]['name'] ?? $b['name']) . ($colorTail !== '' ? ' ' . $colorTail : '') : $b['name'],
                     'unit' => $b['unit'], 'price' => (float)$b['price'], 'pack_qty' => $pack, 'qty' => 0.0, 'orders' => [],
                 ];
+                if ($src['type'] === 'article') $lines[$key]['article_ids'][(int)$src['id']] = true; // все позиции справочника в строке — для «Назначить поставщика»
                 if (($b['count'] ?? 'item') === 'none') { if (!$lines[$key]['qty'] && empty($lines[$key]['per_order'])) unset($lines[$key]); continue; }
                 if (($b['count'] ?? 'item') === 'order') {
                     $oid = $it['order_id'];
@@ -276,6 +277,7 @@ final class PurchaseController
         // Группировка: поставщик → категория → строки
         $bySupplier = [];
         foreach ($lines as $l) {
+            $l['article_ids'] = array_keys($l['article_ids'] ?? []);
             $sid = $l['supplier_id'] ?? 0;
             $bySupplier[$sid]['categories'][$l['category']][] = $l;
         }
@@ -345,6 +347,8 @@ final class PurchaseController
             'order_ids' => array_keys($orders),
             'items' => count($items),
             'suppliers' => $out,
+            // Все поставщики справочника — для меню «Назначить поставщика»
+            'supplier_list' => array_values(array_map(fn($x) => ['id' => (int)$x['id'], 'name' => (string)$x['name']], $suppliers)),
             'glass_total' => ['qty' => array_sum(array_column($glassList, 'qty')), 'area_m2' => round(array_sum(array_column($glassList, 'area_m2')), 3)],
             'total' => round(array_sum(array_column($out, 'sum')), 2),
             'errors' => $errors,

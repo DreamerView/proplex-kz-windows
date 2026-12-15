@@ -287,9 +287,27 @@ final class PriceController
         $in = $r->json();
         $ids = array_values(array_filter(array_map('intval', (array)($in['ids'] ?? []))));
         if (!$ids) throw new HttpException('Не выбраны позиции', 422);
-        $sup = $in['supplier_id'] === null || $in['supplier_id'] === '' ? null : (int)$in['supplier_id'];
-        $st = Database::pdo()->prepare('UPDATE ' . self::t('articles') . ' SET supplier_id = ? WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $sup = ($in['supplier_id'] ?? null) === null || $in['supplier_id'] === '' ? null : (int)$in['supplier_id'];
+        $pdo = Database::pdo();
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $supName = null;
+        if ($sup !== null) {
+            $q = $pdo->prepare('SELECT name FROM ' . self::t('suppliers') . ' WHERE id = ?');
+            $q->execute([$sup]);
+            $supName = $q->fetchColumn();
+            if ($supName === false) throw new HttpException('Поставщик не найден', 422);
+        }
+        $old = $pdo->prepare('SELECT id, sku, name, supplier_id FROM ' . self::t('articles') . " WHERE id IN ($marks)");
+        $old->execute($ids);
+        $old = $old->fetchAll();
+        $st = $pdo->prepare('UPDATE ' . self::t('articles') . " SET supplier_id = ? WHERE id IN ($marks)");
         $st->execute([$sup, ...$ids]);
+        // В журнал — по позиции (можно отменить в «Истории изменений»)
+        foreach ($old as $a) {
+            if (($a['supplier_id'] === null ? null : (int)$a['supplier_id']) === $sup) continue;
+            \App\Audit::log('articles', (int)$a['id'], 'update', 'Поставщик «' . trim($a['sku'] . ' ' . $a['name']) . '» → ' . ($supName ?: 'не указан'),
+                ['supplier_id' => [$a['supplier_id'] === null ? null : (int)$a['supplier_id'], $sup]]);
+        }
         return ['data' => ['updated' => $st->rowCount()]];
     }
 }

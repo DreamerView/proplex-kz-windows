@@ -12,8 +12,8 @@ export default {
     <!-- Пришли из задания в цех — назад к его шагу «Материалы» -->
     <router-link v-if="jobId" :to="'/jobs/' + jobId + '?step=kit'" class="back no-print" style="justify-self: start" title="Вернуться к заданию в цех">← к заданию {{ jobNum }}</router-link>
 
-    <!-- Какие заказы: по клиентам; после расчёта сворачивается в строку -->
-    <order-picker v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build" collapsible
+    <!-- Какие заказы: по клиентам. После расчёта прячется — «Изменить выбор» в строке итога открывает его снова -->
+    <order-picker v-if="editing || (!d && !loading)" v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build" :collapsible="!d"
                   title="Заказы для закупки" hint="материалы, стеклопакеты и ламинация по отмеченным заказам" action="Сформировать закупку"/>
 
     <!-- Пока ничего не посчитано: как пользоваться -->
@@ -69,7 +69,8 @@ export default {
       <div class="pu-sum">
         <div class="pu-sum__title">
           <b class="pu-sum__orders" :title="sumTitle">{{ sumTitle }}</b>
-          <span class="muted small">{{ d.items }} поз. · {{ date(d.date) }}</span>
+          <span class="pu-sum__meta"><span class="muted small">{{ d.items }} поз. · {{ date(d.date) }}</span>
+            <button type="button" class="btn btn--ghost btn--xs no-print" @click="editing = !editing">{{ editing ? 'Скрыть выбор' : 'Изменить выбор' }}</button></span>
           <label class="check check--sm no-print" title="Вычесть остатки склада из «докупить» (иначе склад только показывается)">
             <input type="checkbox" :checked="useStock" @change="useStock = $event.target.checked; build()"> учесть остатки склада</label>
           <span v-if="d.po && d.po.length" class="pu-po-links no-print">Заказы поставщикам:
@@ -125,16 +126,17 @@ export default {
 
             <!-- Материалы: одна таблица, группы строками -->
             <table v-if="s.categories.length" class="table table--dense pu-table">
-              <colgroup><col style="width: 12%"><col><col style="width: 11%"><col style="width: 9%"><col style="width: 9%"><col style="width: 11%"><col style="width: 9%"><col style="width: 11%"></colgroup>
-              <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">К заказу</th><th class="r" title="Остаток на складе">Склад</th><th class="r" title="Уже заказано у поставщиков для этих заказов">Заказано</th><th class="r">Докупить</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
+              <colgroup><col style="width: 11%"><col><col style="width: 6%"><col style="width: 9%"><col style="width: 8%"><col style="width: 8%"><col style="width: 10%"><col style="width: 9%"><col style="width: 11%"></colgroup>
+              <thead><tr><th>Артикул</th><th>Наименование</th><th class="c">Ед.</th><th class="c">К заказу</th><th class="c" title="Остаток на складе">Склад</th><th class="c" title="Уже заказано у поставщиков для этих заказов">Заказано</th><th class="c">Докупить</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
               <tbody v-for="c in s.categories" :key="c.name">
-                <tr class="pu-grp"><td colspan="7">{{ c.name }} <span class="muted">· {{ c.lines.length }} поз.</span></td><td class="r">{{ money(c.sum) }}</td></tr>
-                <tr v-for="l in c.lines" :key="l.key" :title="l.note ? 'Упаковка / хлысты: ' + l.note + (+l.to_order !== +l.qty ? ' · нужно ' + num(l.qty, dec(l)) : '') : ''">
+                <tr class="pu-grp"><td colspan="8">{{ c.name }} <span class="muted">· {{ c.lines.length }} поз.</span></td><td class="r">{{ money(c.sum) }}</td></tr>
+                <tr v-for="l in c.lines" :key="l.key" :class="{ 'pu-moved': moved === l.key }" @contextmenu="supMenu($event, l, s)" :title="l.note ? 'Упаковка / хлысты: ' + l.note + (+l.to_order !== +l.qty ? ' · нужно ' + num(l.qty, dec(l)) : '') : ''">
                   <td><b>{{ l.sku }}</b></td><td>{{ l.name }}</td>
-                  <td class="r"><b>{{ num(l.to_order, dec(l)) }}</b> <span class="muted">{{ l.unit }}</span></td>
-                  <td class="r" :class="{ 'text-danger': l.on_hand < 0, 'muted': !l.on_hand }">{{ l.on_hand ? num(l.on_hand, dec(l)) : '—' }}</td>
-                  <td class="r" :class="{ 'muted': !l.ordered }">{{ l.ordered ? num(l.ordered, dec(l)) : '—' }}</td>
-                  <td class="r"><b :class="l.to_buy > 0 ? '' : 'text-ok'">{{ l.to_buy > 0 ? num(l.to_buy, dec(l)) : '✓' }}</b><small v-if="l.to_buy_whips" class="muted"> {{ l.to_buy_whips }} хл.</small></td>
+                  <td class="c muted">{{ l.unit }}</td>
+                  <td class="c"><b>{{ num(l.to_order, dec(l)) }}</b></td>
+                  <td class="c" :class="{ 'text-danger': l.on_hand < 0, 'muted': !l.on_hand }">{{ l.on_hand ? num(l.on_hand, dec(l)) : '—' }}</td>
+                  <td class="c" :class="{ 'muted': !l.ordered }">{{ l.ordered ? num(l.ordered, dec(l)) : '—' }}</td>
+                  <td class="c"><b :class="l.to_buy > 0 ? '' : 'text-ok'">{{ l.to_buy > 0 ? num(l.to_buy, dec(l)) : '✓' }}</b><small v-if="l.to_buy_whips" class="muted pu-whips">{{ l.to_buy_whips }} хл.</small></td>
                   <td class="r">{{ money(l.price) }}</td><td class="r">{{ money(l.sum) }}</td>
                 </tr>
               </tbody>
@@ -182,6 +184,23 @@ export default {
               <tfoot><tr><td colspan="3">Итого</td><td class="r"><b>{{ d.lamination.whips }}</b></td><td colspan="3"></td><td class="r"><b>{{ money(d.lamination.sum) }}</b></td><td></td></tr></tfoot>
             </table>
           </section>
+          <p v-if="canAssign" class="muted pu-hint">Правая кнопка мыши по строке (на планшете — долгое нажатие) — назначить другого поставщика.</p>
+        </div>
+      </div>
+      <!-- Меню строки: назначить поставщика (меняется в справочнике — и в следующих закупках) -->
+      <div v-if="menu" class="pu-menu-bg" @click="menu = null" @contextmenu.prevent="menu = null">
+        <div class="pu-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @click.stop>
+          <div class="pu-menu__t"><b>{{ menu.line.sku }}</b> {{ menu.line.name }}</div>
+          <template v-if="menu.line.article_ids?.length">
+            <div class="pu-menu__h">Назначить поставщика</div>
+            <div class="pu-menu__list">
+              <button v-for="x in supList" :key="x.id" type="button" class="pu-menu__i" :class="{ 'is-on': x.id === menu.cur }" :disabled="assigning" @click="assign(x.id)">
+                <i class="pu-ava" :style="{ '--acc': accent(x) }">{{ initials(x.name) }}</i><span>{{ x.name }}</span><b v-if="x.id === menu.cur">✓</b></button>
+            </div>
+            <button type="button" class="pu-menu__i pu-menu__none" :class="{ 'is-on': !menu.cur }" :disabled="assigning" @click="assign(null)"><span>Без поставщика</span><b v-if="!menu.cur">✓</b></button>
+            <div class="pu-menu__note">Позиция будет у этого поставщика и в следующих закупках. Отменить — в «Истории изменений».</div>
+          </template>
+          <div v-else class="pu-menu__note">Поставщик фурнитуры задаётся для всего каталога фурнитуры — в «Материалах и ценах».</div>
         </div>
       </div>
     </template>
@@ -278,7 +297,35 @@ export default {
       } catch (e) { error.value = e.message; } finally { making.value = false; }
     }
 
+    // ----- Назначить поставщика строке (правая кнопка) -----
+    const canAssign = computed(() => can('catalog', 'purchase'));
+    const menu = ref(null);
+    const assigning = ref(false);
+    const moved = ref(null);
+    const supList = computed(() => [...(d.value?.supplier_list || [])].sort((a, b) => a.name.localeCompare(b.name, 'ru')));
+    function supMenu(e, l, s) {
+      if (!canAssign.value) return;
+      e.preventDefault();
+      const W = 300, H = 380;
+      menu.value = { line: l, cur: s.id || null, x: Math.max(8, Math.min(e.clientX, window.innerWidth - W - 8)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - H - 8)) };
+    }
+    async function assign(supId) {
+      const m = menu.value;
+      if (!m || supId === m.cur) { menu.value = null; return; }
+      assigning.value = true;
+      try {
+        await api.assignSupplier(m.line.article_ids, supId);
+        menu.value = null;
+        d.value = (await api.purchase(picked.value, useStock.value)).data; // тихо, без сброса выбранного поставщика
+        if (only.value !== null && only.value !== 'lam' && !(d.value.suppliers || []).some((x) => (x.id ?? 0) === only.value)) only.value = null;
+        moved.value = m.line.key;
+        setTimeout(() => { if (moved.value === m.line.key) moved.value = null; }, 2500);
+      } catch (e) { error.value = e.message; menu.value = null; } finally { assigning.value = false; }
+    }
+
+    const editing = ref(false);
     async function build() {
+      editing.value = false;
       loading.value = true;
       error.value = '';
       try {
@@ -324,6 +371,6 @@ export default {
       }
       return [...out.values()];
     }
-    return { jobId, jobNum, sumTitle, ordersHint, useStock, making, canBuy, PO_TONE, toBuyCount, makePo, printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => { unprintPo(); window.print(); } };
+    return { editing, canAssign, menu, assigning, moved, supList, supMenu, assign, jobId, jobNum, sumTitle, ordersHint, useStock, making, canBuy, PO_TONE, toBuyCount, makePo, printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => { unprintPo(); window.print(); } };
   },
 };

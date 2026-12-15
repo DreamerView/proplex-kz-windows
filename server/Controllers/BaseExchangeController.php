@@ -21,7 +21,7 @@ final class BaseExchangeController
     private const FORMAT = 'proplex-windows-base';
     private const PRICE_FIELDS = ['price', 'lam_price', 'price_turn', 'price_tilt_turn', 'price_tilt', 'price_handle', 'price_mid_lock', 'price_lock', 'price_cylinder', 'price_hinge', 'price_closer', 'currency'];
     /** Поля, которые не переносятся: id и ссылки на чужие записи (переводятся отдельно). */
-    private const SKIP = ['id', 'system_id', 'supplier_id', 'reinf_cat_id', 'fit_ids', 'brand_id', 'catalog_id', 'hardware_id', 'article_id', 'screw_id', 'created_at'];
+    private const SKIP = ['id', 'system_id', 'supplier_id', 'reinf_cat_id', 'reinf_id', 'fit_ids', 'brand_id', 'catalog_id', 'hardware_id', 'article_id', 'screw_id', 'created_at'];
 
     private static function t(string $n): string { return Database::table($n); }
 

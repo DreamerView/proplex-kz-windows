@@ -450,6 +450,7 @@ final class Engine
                 $kind = (string)($cn['art']['conn_kind'] ?? 'strip');
                 if ($cn['art']) {
                     $this->profileArticle($cn['art'], $len, 'Соединитель блоков: ' . $cn['art']['name'], $this->colored && ($this->set['lam_addon'] ?? '1') !== '0', 90, 'addon');
+                    $this->addonReinf($cn['art'], $len, 'Арм. соединителя');
                     $this->count['addon_m'] += $len / 1000;
                 }
                 if ($cn['adapter']) {
@@ -1108,7 +1109,7 @@ final class Engine
         $weld = $s['mullion_joint'] === 'weld';
         $bar = $to - $from + 2 * ($weld ? (float)$s['weld_allow'] : (float)$s['mullion_add']);
         $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion');
-        $this->reinf('reinf_mullion', $bar, 20);
+        $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
         $this->count['mullion']++;
         $this->count[$weld ? 'joint_t_weld' : 'joint_t_mech'] += 2; // оба торца — Т-стыки (кресты уточняются в resolveCrosses)
         $pg = $this->pilaster($vertical, $axis, $pil, $bar);
@@ -1152,7 +1153,9 @@ final class Engine
         $this->profileArticle($a, $len, 'Пилястра ' . ($vertical ? 'вертик.' : 'гориз.'), false, 90, 'addon', $lamOut ? 'out' : null);
         if ($lamOut) $this->lamOutOnlyM += $len / 1000;
         $this->count['addon_m'] += $len / 1000;
-        $metal = !empty($a['fit_ids']) ? $this->catalog->article((int)explode(',', (string)$a['fit_ids'])[0]) : null;
+        // Металл пилястры: «Армирование» в карточке добора; у старых записей — первый артикул из «Подходит к» (отступ 20 мм с торца)
+        $metal = !empty($a['reinf_id']) ? null : (!empty($a['fit_ids']) ? $this->catalog->article((int)explode(',', (string)$a['fit_ids'])[0]) : null);
+        if (!empty($a['reinf_id'])) $this->addonReinf($a, $len, 'Металл пилястры');
         if ($metal) {
             $ml = $len - 40;
             $this->add($metal, $ml / 1000);
@@ -1552,7 +1555,7 @@ final class Engine
             if ($i < $n - 1) {
                 $bar = ($vertical ? $g['h'] : $g['w']) + 2 * (float)$this->sys['mullion_add'];
                 $this->profile('mullion', $bar, 'Импост в створке', true, 90, 'mullion');
-                $this->reinf('reinf_mullion', $bar, 20);
+                $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
                 $this->count['joint_sash_mullion'] += 2;
                 $m = $vertical
                     ? ['x1' => $g['x'] + $pos, 'y1' => $g['y'], 'x2' => $g['x'] + $pos, 'y2' => $g['y'] + $g['h'], 'dir' => 'v']
@@ -1924,6 +1927,7 @@ final class Engine
         $face = 64.0;
         if ($a) {
             $this->profileArticle($a, $sash['h'], "Штульп створки $n", true, 90, 'shtulp');
+            $this->addonReinf($a, $sash['h'], 'Арм. штульпа');
             $this->reinf('reinf_sash', $sash['h']);
             [$fw] = array_map('floatval', preg_split('/[x×*]/u', (string)($a['dims'] ?: '64x30')));
             $face = $fw ?: 64.0;
@@ -2123,6 +2127,7 @@ final class Engine
                 : (in_array($a['side'], ['top', 'bottom'], true) ? $W : $H + $vExtra);
             $label = "Добор {$names[$a['side']]}" . ($f ? ' (блок ' . ((int)$f['n'] + 1) . ')' : '');
             $this->profileArticle($a['article'], $len, $label, $this->colored && ($this->set['lam_addon'] ?? '1') !== '0', 90, 'addon');
+            $this->addonReinf($a['article'], $len, 'Арм. добора');
             $this->count['addon_m'] += $len / 1000;
         }
     }
@@ -2805,6 +2810,26 @@ final class Engine
                 $this->cuts[(int)$a['id']]['pieces'][] = ['len' => round($len, 1), 'label' => $label, 'angle' => 90];
             }
         }
+    }
+
+    /**
+     * Армирование (металл) добора, соединителя, пилястры, штульпа — если задано в справочнике (reinf_id):
+     * длина = брус − 2 × отступ от торца (reinf_off, пусто — 20 мм), рез 90°, в карту раскроя.
+     */
+    private function addonReinf(?array $art, float $len, string $label): void
+    {
+        if (!$art || empty($art['reinf_id'])) return;
+        $m = $this->catalog->article((int)$art['reinf_id']);
+        if (!$m) {
+            $this->warnOnce('Армирование добора «' . ($art['name'] ?? '') . '» не найдено в справочнике — не посчитано');
+            return;
+        }
+        $off = $art['reinf_off'] !== null && $art['reinf_off'] !== '' ? (float)$art['reinf_off'] : 20.0;
+        $l = $len - 2 * $off;
+        if ($l <= 100) return;
+        $this->add($m, $l / 1000);
+        $this->cuts[(int)$m['id']]['article'] = $m;
+        $this->cuts[(int)$m['id']]['pieces'][] = ['len' => round($l, 1), 'label' => $label, 'angle' => 90];
     }
 
     private function add(?array $a, float $net, string $note = '', ?string $group = null, ?int $order = null, ?string $rule = null): void

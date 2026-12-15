@@ -185,6 +185,7 @@ export default {
           <p>Доборы добавляются в конструкторе по сторонам изделия. «Добавка к габариту» — на сколько мм элемент увеличивает размер с этой стороны
             (в режиме «по проёму» изделие уменьшается на эту величину; у нащельника — 0). Соединители (труба, эркер, H-профиль, «лапша») ставятся между блоками составного изделия:
             «Лицо изнутри / снаружи» — видимая ширина, «Разница глубины» — блоки разной монтажной глубины. Пилястра — снаружи на импост.
+            «Армирование» — металл внутри добора: выбран — считается и режется (длина = добор − 2 × «Отступ арм.»), пусто — добор без металла.
             «Бренд» и «Глубина» — добор только для систем этого бренда и монтажной глубины (например, ПРОПЛЕКС 58 мм); пусто — подходит ко всем.</p></details>
         <editable-table table="articles" :cols="addonCols" :filter="addonFilter" @changed="patchLookup('articles', $event)"
           :defaults="{ role: 'addon', unit: 'м', waste_pct: 5, pack_qty: 6, addon_size: 20, ...addonFitDefaults, ...addonKindDefaults }"/>
@@ -769,7 +770,7 @@ export default {
     const addonCols = computed(() => {
       const k = addonKind.value;
       return addonColsAll.filter((c) => !(k === 'addon' && (CONN_ONLY.includes(c.f) || c.f === 'conn_kind')) && !(k === 'pilaster' && CONN_ONLY.includes(c.f))
-        && !(k === 'slide' || k === 'shtulp' ? CONN_ONLY.includes(c.f) || c.f === 'addon_size' : false))
+        && !(k === 'slide' || k === 'shtulp' ? CONN_ONLY.includes(c.f) || c.f === 'addon_size' : false) && !(k === 'slide' && (c.f === 'reinf_id' || c.f === 'reinf_off')))
         .map((c) => (!k && CONN_ONLY.includes(c.f) ? { ...c, more: true } : c));
     });
     const addonColsAll = [
@@ -782,6 +783,13 @@ export default {
       { f: 'name', label: 'Наименование', type: 'text', w: 260 },
       { f: 'addon_size', label: 'Добавка к габариту, мм', type: 'int', w: 100 },
       { f: 'lam_price', label: 'Ламинация ₸/м', type: 'num', w: 90, placeholder: 'как плёнка', hint: 'Ламинация одной стороны за метр этого добора (по его ширине). Пусто — цена плёнки' },
+      { f: 'reinf_id', label: 'Армирование', type: 'select', w: 190, empty: '— без металла —',
+        // Одно и то же сечение заведено у каждой системы — в списке по одному разу (артикул + название)
+        options: () => { const seen = new Set(); return lookups.articles.filter((a) => +a.active && (String(a.role).startsWith('reinf_') || a.conn_kind === 'pilaster_metal'))
+          .map((a) => ({ v: a.id, t: (a.sku ? a.sku + ' · ' : '') + a.name })).filter((o) => !seen.has(o.t) && seen.add(o.t)); },
+        hint: 'Металл внутри этого добора (H-профиль, труба, эркер, расширитель, пилястра, штульп). Выбран — считается в спецификации и режется в карте раскроя; пусто — не армируется' },
+      { f: 'reinf_off', label: 'Отступ арм., мм', type: 'int', w: 80, placeholder: '20',
+        hint: 'Армирование короче добора на столько мм с каждого торца: длина металла = длина добора − 2 × отступ. Пусто — 20 мм' },
       { f: 'conn_kind', label: 'Вид', type: 'select', w: 170, empty: '— добор —',
         confirm: 'Сменить вид элемента? От вида зависит, где он ставится и как считается (соединитель, пилястра, металл, добор).',
         options: [{ v: 'strip', t: 'Соединительный профиль' }, { v: 'h', t: 'H-профиль' }, { v: 'plate', t: 'Накладная планка' },

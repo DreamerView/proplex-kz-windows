@@ -1,4 +1,4 @@
-import { ref, reactive, computed, onMounted, watch } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money } from '../format.js';
@@ -9,8 +9,12 @@ const TABS = { params: 'Параметры', profiles: 'Профили', reinf: 
 const PARAM_GROUPS = [
   { t: 'Профили', hint: 'Видимые высоты профилей из технического каталога системы', f: [
     ['frame_h', 'Рама, мм'], ['sash_h', 'Створка, мм'], ['mullion_h', 'Импост, мм'], ['sash_overlap', 'Нахлёст створки, мм']] },
-  { t: 'Резка и сварка', hint: 'Брус = наружный размер + 2 × припуск; армирование = брус − 2 × недолив; импост = между кромками + 2 × прибавка', f: [
-    ['weld_allow', 'Припуск на сварку, мм'], ['mullion_add', 'Прибавка импоста, мм'], ['reinf_inset', 'Недолив армирования, мм']] },
+  { t: 'Резка и сварка', hint: 'Рама и створка = наружный размер + 2 × припуск; импост = между кромками + 2 × прибавка', f: [
+    ['weld_allow', 'Припуск на сварку, мм', 1, 'Сколько профиля уходит в сварной шов с каждого торца рамы и створки'],
+    ['mullion_add', 'Прибавка импоста, мм', 1, 'Импост длиннее расстояния между кромками рамы на столько мм с каждого торца']] },
+  { t: 'Армирование', hint: 'Металл короче профиля: армирование = длина рамы (створки, импоста) − 2 × отступ — отступ с каждого торца', f: [
+    ['reinf_inset', 'Отступ от торца: рама и створка, мм', 1, 'Армирование короче рамы и створки на столько мм с каждого конца — чтобы металл не попал под сварку'],
+    ['reinf_inset_mullion', 'Отступ от торца: импост, мм', 1, 'Армирование короче импоста на столько мм с каждого конца']] },
   { t: 'Заполнение', hint: 'Стеклопакет = световой проём + 2 × (заход − зазор)', f: [
     ['glass_min', 'Толщина от, мм'], ['glass_max', 'Толщина до, мм'], ['glass_bite', 'Заход СП, мм'], ['glass_gap', 'Зазор до дна фальца, мм']] },
   { t: 'Створки', hint: 'Больше — программа предупредит в расчёте', f: [
@@ -171,8 +175,8 @@ export default {
               <div v-for="g in PARAM_GROUPS.filter((x) => !x.door || base.system.kind === 'door')" :key="g.t" class="bases__pgrp">
                 <h4 class="cx-h">{{ g.t }} <small v-if="g.hint" class="muted">{{ g.hint }}</small></h4>
                 <div class="bases__params">
-                  <label v-for="[f, l, st] in g.f" :key="f" :class="{ 'is-hl': hl === f }">{{ l }}<input type="number" :step="st || 1" :value="base.system[f]"
-                    @focus="hl = f" @blur="hl = ''" @input="live[f] = $event.target.value" @change="saveSys({ [f]: +$event.target.value }); delete live[f]"></label>
+                  <label v-for="[f, l, st, tip] in g.f" :key="f" :class="{ 'is-hl': hl === f }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
+                    @focus="hl = f" @blur="hl = ''; flushParams()" @input="editParam(f, $event.target.value)" @keydown.enter="flushParams()"></label>
                   <template v-if="g.t === 'Резка и сварка'">
                     <label>Стыковка импоста<select :value="base.system.mullion_joint" @change="saveSys({ mullion_joint: $event.target.value })"><option value="mech">механическая</option><option value="weld">сварная</option></select></label>
                   </template>
@@ -307,6 +311,8 @@ export default {
       } catch (e) { fail(e); }
     }
     async function loadSys(id) {
+      // Недосохранённые числа — в свою систему, потом очистить
+      if (Object.keys(live).length) { await flushParams(); Object.keys(live).forEach((k) => delete live[k]); }
       error.value = '';
       try { base.value = (await api.systemBase(id)).data; Object.keys(dirty).forEach((k) => delete dirty[k]); } catch (e) { fail(e); }
     }
@@ -403,8 +409,32 @@ export default {
       else if (route.query.brand) { const b = brands.value.find((x) => x.id === +route.query.brand); if (b) pickBrand(b); }
     });
     const hl = ref('');
+    // Числа параметров: правка видна сразу (и на рисунке), сохраняется через 0,6 с после последнего изменения или при выходе из поля —
+    // без перезагрузки карточки (раньше каждый щелчок стрелки сохранял и перезагружал всё, и поле «прыгало» на старое значение)
     const live = reactive({});
-    return { hl, live, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    let paramTimer = null;
+    function editParam(f, v) {
+      live[f] = v;
+      clearTimeout(paramTimer);
+      paramTimer = setTimeout(flushParams, 600);
+    }
+    onUnmounted(() => { if (Object.keys(live).length) flushParams(); });
+    async function flushParams() {
+      clearTimeout(paramTimer);
+      const sysId = base.value?.system?.id;
+      const data = {};
+      for (const [f, v] of Object.entries(live)) if (v !== '' && Number.isFinite(+v) && +v !== +base.value.system[f]) data[f] = +v;
+      if (!sysId || !Object.keys(data).length) return;
+      error.value = '';
+      try {
+        await api.adminUpdate('systems', sysId, data);
+        if (base.value?.system?.id !== sysId) return;
+        Object.assign(base.value.system, data);
+        for (const f of Object.keys(data)) if (+live[f] === data[f]) delete live[f];
+        flash('Сохранено');
+      } catch (e) { fail(e); }
+    }
+    return { hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money };
   },
 };

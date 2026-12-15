@@ -1,6 +1,7 @@
 /**
  * Обстановка «Живого вида» из комнаты — в духе интерьерного фото. Всё рисуется в браузере (canvas), без картинок:
- *  birchBackdrop — берёзовая роща за окном: светлое небо, стволы с чечевичками и чёрными пятнами, листва, «вне фокуса»;
+ *  windowBackdrop — вид за окном на выбор (BACKDROPS): берёзы на лугу, город, горы, двор; чуть «вне фокуса»;
+ *  outdoorSky — небо-панорама с улицы под тот же вид (горы, дома или зелень у горизонта);
  *  leafCookie — маска прожектора (SpotLight.map): солнечное пятно с тенями листьев и веток, к краю гаснет;
  *  oakMaps — светлый дуб подоконника: цвет и рельеф, волокна вдоль X, ламели, поры, сердцевинные лучи; бесшовно;
  *  vaseWithBranch — матовая керамическая ваза с веткой (оливка / эвкалипт).
@@ -102,177 +103,27 @@ function fillBuckets(ctx, pal, paths, alpha = 1) {
   ctx.globalAlpha = 1;
 }
 
-/**
- * Ствол берёзы. Рисуется в своей системе: u — поперёк (вправо), v — вверх от низа холста; наклон lean, рад.
- * Свет — слева. Возвращает точки для листвы на концах веток (в координатах холста без поля).
- */
-function birchTrunk(ctx, sc, o, R, P, H) {
-  const { x, w, lean, far } = o;
-  const top = -P - 90, bot = H + P + 90;
-  const cs = Math.cos(lean), sn = Math.sin(lean);
-  const len = (bot - top) / cs;
-  const bx = x - Math.tan(lean) * (bot - H / 2);
-  const toCanvas = (u, v) => [bx + u * cs + v * sn, bot + u * sn - v * cs];
-  ctx.setTransform(sc * cs, sc * sn, sc * sn, -sc * cs, sc * (bx + P), sc * (bot + P));
-  const hw = (v) => (w / 2) * (1 - 0.17 * v / len);
-  const k = w / 60;                                      // масштаб деталей коры
+// ---------- Вид за окном: четыре фона ----------
+/** Фоны за окном (порядок — как в переключателе «Живого вида»). */
+export const BACKDROPS = [
+  { id: 'birch', name: 'Берёзы' }, { id: 'city', name: 'Город' }, { id: 'mountains', name: 'Горы' }, { id: 'yard', name: 'Двор' },
+];
+// Картинка 2048×1280 с полем BP под размытие. Масштаб — «как глаз видит из комнаты»: картинка ≈ 55° по ширине,
+// окно из исходной точки — средние ≈ 40 % ширины и строки ≈ 0,23…0,9 высоты. Горизонт — на уровне глаз (HZ)
+const BW = 2048, BH = 1280, BP = 40, HZ = Math.round(0.55 * BH);
+const mixc = (a, b, t) => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t));
+const css = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+// Середина картинки — за импостом двустворчатого окна, края — шов зеркального повтора: там прямых вертикалей нет
+const freeX = (x) => Math.abs(x / BW - 0.5) > 0.035 && x > 0.05 * BW && x < 0.95 * BW;
 
-  // Контур с лёгкими неровностями коры
-  const shape = new Path2D();
-  const N = Math.ceil(len / 26), jl = [], jr = [];
-  for (let i = 0; i <= N; i++) { jl.push(R.r(-0.7, 0.7) * k); jr.push(R.r(-0.7, 0.7) * k); }
-  shape.moveTo(-hw(0) + jl[0], 0);
-  for (let i = 1; i <= N; i++) { const v = (len * i) / N; shape.lineTo(-hw(v) + jl[i], v); }
-  for (let i = N; i >= 0; i--) { const v = (len * i) / N; shape.lineTo(hw(v) + jr[i], v); }
-  shape.closePath();
-
-  // Ветки — заранее: у их основания на коре тёмные «брови»
-  const br = [];
-  if (!far) {
-    const nb = 4 + R.i(4);
-    for (let i = 0; i < nb; i++) {
-      br.push({ v: len * R.r(0.4, 0.95), side: i % 2 ? -1 : 1, th: R.r(0.35, 0.85), L: R.r(150, 320) * Math.sqrt(k), w0: R.r(1.8, 3.4) * k });
-    }
-  }
-
-  ctx.fillStyle = far ? '#e2e4d8' : '#f2efe6';
-  ctx.fill(shape);
-  ctx.save();
-  ctx.clip(shape);
-  // Серые разводы и тонкие поперечные полоски бересты
-  for (let i = 0; i < 9; i++) blob(ctx, R.r(-0.5, 0.5) * w, R.r(0, len), R.r(0.3, 0.8) * w, R.r(20, 90) * k, [146, 142, 132], far ? 0.08 : 0.15);
-  const stri = new Path2D();
-  for (let v = 0; v < len; v += R.r(3, 9)) { const L = R.r(0.3, 1) * w, u = R.r(-0.7, 0.3) * w; stri.moveTo(u, v); stri.lineTo(u + L, v + R.r(-1, 1)); }
-  ctx.strokeStyle = far ? 'rgba(130,126,118,0.08)' : 'rgba(120,114,104,0.13)';
-  ctx.lineWidth = 0.7;
-  ctx.stroke(stri);
-  // Чечевички — короткие тёмные чёрточки поперёк ствола, гуще к комлю
-  const lent = [new Path2D(), new Path2D(), new Path2D()];
-  for (let v = R.r(0, 10); v < len; v += R.r(7, 24) * (0.55 + (0.75 * v) / len) * Math.max(0.75, k)) {
-    const L = R.r(0.1, 0.5) * w, u = R.r(-0.6, 0.6) * w, t = R.r(0.9, 2.8) * Math.max(0.6, k);
-    leafPath(lent[R.i(3)], u - L / 2, v, 0, L, t, 0.5);
-  }
-  const dark = far ? '92,90,84' : '36,32,29';
-  [0.3, 0.55, 0.85].forEach((a, i) => { ctx.fillStyle = `rgba(${dark},${a * (far ? 0.55 : 1)})`; ctx.fill(lent[i]); });
-  // Чёрные пятна — с края внутрь, клином; у комля крупнее
-  const patches = new Path2D();
-  const np = far ? 4 + R.i(3) : 6 + R.i(5);
-  for (let i = 0; i < np; i++) {
-    const v0 = len * R.r(0.03, 0.97), h = R.r(5, 22) * k * (v0 < len * 0.2 ? 1.7 : 1);
-    const side = R() < 0.5 ? -1 : 1, span = R.r(0.25, 0.95) * w;
-    const uE = side * (w / 2 + 4), uI = side * (w / 2 - span), st = 6;
-    patches.moveTo(uE, v0 + h / 2);
-    for (let s = 1; s <= st; s++) patches.lineTo(lerp(uE, uI, s / st), v0 + (h / 2) * (1 - (0.6 * s) / st) + R.r(-0.22, 0.22) * h);
-    for (let s = st; s >= 0; s--) patches.lineTo(lerp(uE, uI, s / st), v0 - (h / 2) * (1 - (0.6 * s) / st) + R.r(-0.22, 0.22) * h);
-    patches.closePath();
-  }
-  // Трещины у комля
-  for (let i = 0; i < (far ? 6 : 14); i++) {
-    const v = len * R.r(0, 0.17), L = R.r(20, 70) * k, u = R.r(-0.5, 0.5) * w, t = R.r(1.5, 5) * k;
-    patches.moveTo(u, v);
-    patches.quadraticCurveTo(u + t, v + L / 2, u, v + L);
-    patches.quadraticCurveTo(u - t, v + L / 2, u, v);
-  }
-  ctx.fillStyle = far ? 'rgba(96,94,88,0.5)' : 'rgba(30,27,24,0.88)';
-  ctx.fill(patches);
-  // «Брови» над ветками
-  if (br.length) {
-    ctx.strokeStyle = 'rgba(30,27,24,0.8)';
-    ctx.lineJoin = 'round';
-    for (const b of br) {
-      const ub = b.side * hw(b.v) * 0.6;
-      ctx.lineWidth = R.r(1.8, 3.2) * k;
-      ctx.beginPath();
-      ctx.moveTo(ub - 0.3 * w, b.v - 0.02 * w);
-      ctx.lineTo(ub - b.side * 0.04 * w, b.v + 0.11 * w);
-      ctx.lineTo(ub + 0.3 * w, b.v - 0.02 * w);
-      ctx.stroke();
-    }
-  }
-  // Объём: тень на правой стороне (умножением — темнеют и пятна), блик слева, зелёный рефлекс от листвы справа
-  ctx.globalCompositeOperation = 'multiply';
-  const sh = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
-  (far ? [[0, '#ffffff'], [0.5, '#f2f0ea'], [1, '#c8c5bb']]
-    : [[0, '#ffffff'], [0.3, '#fbfaf6'], [0.58, '#e5e2da'], [0.8, '#bcb7ac'], [0.93, '#9c978c'], [1, '#8e897f']])
-    .forEach(([o2, c]) => sh.addColorStop(o2, c));
-  ctx.fillStyle = sh;
-  ctx.fillRect(-w, 0, 2 * w, len);
-  ctx.globalCompositeOperation = 'source-over';
-  if (!far) {
-    const hl = ctx.createLinearGradient(-w / 2, 0, -0.05 * w, 0);
-    hl.addColorStop(0, 'rgba(255,255,250,0)'); hl.addColorStop(0.4, 'rgba(255,255,250,0.35)'); hl.addColorStop(1, 'rgba(255,255,250,0)');
-    ctx.fillStyle = hl;
-    ctx.fillRect(-w / 2, 0, w * 0.45, len);
-    const rf = ctx.createLinearGradient(0.32 * w, 0, w / 2, 0);
-    rf.addColorStop(0, 'rgba(160,186,110,0)'); rf.addColorStop(1, 'rgba(160,186,110,0.22)');
-    ctx.fillStyle = rf;
-    ctx.fillRect(0.32 * w, 0, w * 0.2, len);
-  }
-  ctx.restore();
-
-  // Ветки: тонкие, вверх-в сторону, к концу тоньше; развилки вверх, с них свисают тонкие веточки (берёза «плачет»).
-  // Листва — пучками вдоль веток и на концах (возвращается наружу)
-  const out = [];
-  const leaf = (u, v, r, n) => { const [cx, cy] = toCanvas(u, v); out.push({ x: cx, y: cy, r, n }); };
-  const bezAt = (a, c, e) => (t) => [lerp(lerp(a[0], c[0], t), lerp(c[0], e[0], t), t), lerp(lerp(a[1], c[1], t), lerp(c[1], e[1], t), t)];
-  const tapered = (at, w0, w1, n) => {
-    let [px, pv] = at(0);
-    for (let i = 1; i <= n; i++) {
-      const [qx, qv] = at(i / n);
-      ctx.lineWidth = lerp(w0, w1, i / n);
-      ctx.beginPath(); ctx.moveTo(px, pv); ctx.lineTo(qx, qv); ctx.stroke();
-      px = qx; pv = qv;
-    }
-  };
-  const hang = new Path2D();
-  ctx.lineCap = 'round';
-  for (const b of br) {
-    const u0 = b.side * hw(b.v) * 0.7;
-    const dx = b.side * Math.sin(b.th), dv = Math.cos(b.th);
-    const E = [u0 + dx * b.L, b.v + dv * b.L - R.r(0, 0.15) * b.L];
-    const at = bezAt([u0, b.v], [u0 + dx * b.L * 0.45, b.v + dv * b.L * 0.75], E);
-    ctx.strokeStyle = 'rgba(78,70,62,0.82)';
-    tapered(at, b.w0, 0.7, 8);
-    // Развилки
-    ctx.strokeStyle = 'rgba(82,74,66,0.7)';
-    for (let j = 0, nj = 2 + R.i(2); j < nj; j++) {
-      const t = R.r(0.3, 0.85), [qx, qv] = at(t), a = b.th + R.r(-0.5, 0.35), L2 = b.L * R.r(0.3, 0.5);
-      const ddx = b.side * Math.sin(a), ddv = Math.cos(a);
-      const e2 = [qx + ddx * L2, qv + ddv * L2 - R.r(0, 0.12) * L2];
-      const at2 = bezAt([qx, qv], [qx + ddx * L2 * 0.5, qv + ddv * L2 * 0.7], e2);
-      tapered(at2, lerp(b.w0, 0.7, t) * 0.8, 0.6, 4);
-      leaf(e2[0], e2[1], R.r(30, 50), 26 + R.i(16));
-      leaf(...at2(0.5), R.r(22, 36), 14 + R.i(10));
-    }
-    // Свисающие веточки с листиками
-    for (let j = 0, nj = 3 + R.i(4); j < nj; j++) {
-      const [qx, qv] = at(R.r(0.4, 1)), L2 = R.r(40, 130) * Math.sqrt(k);
-      const tx = qx + b.side * R.r(4, 24), tv = qv - L2;
-      hang.moveTo(qx, qv);
-      hang.quadraticCurveTo(qx + b.side * R.r(8, 26), qv - L2 * 0.15 + 4, tx, tv);
-      leaf(lerp(qx, tx, 0.6), lerp(qv, tv, 0.6), R.r(14, 26), 9 + R.i(8));
-    }
-    leaf(...at(R.r(0.45, 0.7)), R.r(26, 44), 20 + R.i(14));
-    leaf(E[0], E[1], R.r(40, 66), 34 + R.i(22));
-  }
-  ctx.strokeStyle = 'rgba(86,78,66,0.5)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke(hang);
-  ctx.setTransform(sc, 0, 0, sc, sc * P, sc * P);
-  return out;
-}
-
-/**
- * Берёзовая роща за окном — фон для плоскости за стеклом. CanvasTexture 2048×1280 (sRGB), уже размыта «вне фокуса».
- * Небо — верхняя треть, стволы — на всю высоту (2–3 в средней половине), листва ближнего плана частично их закрывает.
- */
-export function birchBackdrop(T, { seed = 1 } = {}) {
-  const R = rng(seed * 9973 + 17);
-  const W = 2048, H = 1280, P = 48, FW = W + 2 * P, FH = H + 2 * P;   // поле P — чтобы размытие не темнило края
+/** Холст с полем, слои (в долю разрешения — для размытых планов) и наложение слоя с размытием. */
+function stage(seed) {
+  const FW = BW + 2 * BP, FH = BH + 2 * BP;
   const main = canvas(FW, FH), m = main.getContext('2d');
-  const layer = (s) => {
+  m.setTransform(1, 0, 0, 1, BP, BP);
+  const layer = (s = 0.5) => {
     const cv = canvas(Math.round(FW * s), Math.round(FH * s)), c = cv.getContext('2d');
-    c.setTransform(s, 0, 0, s, P * s, P * s);
+    c.setTransform(s, 0, 0, s, BP * s, BP * s);
     return { cv, c };
   };
   const put = (L, r = 0, alpha = 1, op = 'source-over') => {
@@ -283,131 +134,176 @@ export function birchBackdrop(T, { seed = 1 } = {}) {
     drawBlurred(m, L.cv, r, 0, 0, FW, FH);
     m.restore();
   };
-  m.setTransform(1, 0, 0, 1, P, P);
+  return { main, m, layer, put, R: rng(seed), FW, FH };
+}
 
-  // 1. Небо и светлая дымка к низу
-  const sky = m.createLinearGradient(0, -P, 0, H + P);
-  [[0, '#c4dbeb'], [0.16, '#d6e5ee'], [0.3, '#e7eeea'], [0.42, '#e8eed6'], [0.65, '#d6e3b6'], [1, '#c3d69e']].forEach(([o, c]) => sky.addColorStop(o, c));
-  m.fillStyle = sky;
-  m.fillRect(-P, -P, FW, FH);
-
-  // 2. Дальний план (полразмера): облака, мягкие массы листвы, просветы солнца
-  const far = layer(0.5), f = far.c;
-  for (let i = 0; i < 7; i++) blob(f, R.r(-100, W + 100), R.r(-60, 0.28 * H), R.r(160, 360), R.r(50, 110), [255, 255, 255], R.r(0.45, 0.8), R.r(-0.15, 0.15));
-  const farCols = ['#9bbd62', '#acca72', '#8ab052', '#bdd682', '#7ca44a', '#a4c66a'].map(rgbOf);
-  for (let i = 0; i < 230; i++) {
-    const y = H * (0.12 + 0.95 * Math.pow(R(), 0.6)), r = R.r(60, 170) * (y < 0.35 * H ? 0.65 : 1);
-    blob(f, R.r(-80, W + 80), y, r * R.r(0.8, 1.5), r, farCols[R.i(farCols.length)], R.r(0.6, 0.95), R.r(-0.6, 0.6));
-  }
-  // Освещённые солнцем массы
-  for (let i = 0; i < 50; i++) {
-    const r = R.r(40, 110);
-    blob(f, R.r(-40, W + 40), H * R.r(0.15, 0.85), r * R.r(0.9, 1.6), r, [206, 226, 128], R.r(0.35, 0.6), R.r(-1, 1));
-  }
-  put(far, 2);
-
-  // 3. Листва вне фокуса: множество листьев, сильно размытых, — пятнистая «боке»-фактура кроны
-  const bk = layer(0.5);
-  const bkPal = ['#5e8c38', '#77a144', '#90b852', '#abcd62', '#cae282'], bkP = bkPal.map(() => new Path2D());
-  for (let i = 0; i < 110; i++) {
-    const y = H * (0.1 + 0.98 * Math.pow(R(), 0.75));
-    leafCluster(bkP, R, R.r(-60, W + 60), y, R.r(55, 140) * (y < 0.35 * H ? 0.7 : 1), 50 + R.i(40), 16, 30);
-  }
-  fillBuckets(bk.c, bkPal, bkP, 0.9);
-  for (let i = 0; i < 40; i++) { const r = R.r(8, 24); blob(bk.c, R.r(0, W), H * R.r(0.06, 0.75), r, r, [252, 252, 232], R.r(0.4, 0.75)); }
-  put(bk, 6);
-
-  // 4. Дальние стволы — бледные, мягкие, с наклоном и не у середины: прямая светлая полоса рядом с импостом
-  //    читалась как «просвечивающий импост»; у краёв (шов зеркального повтора) — тоже нет
-  const ft = layer(0.5);
-  const farX = [0.2, 0.34, 0.69, 0.84];
-  farX.splice(R.i(farX.length), 1);
-  for (const fx of farX) {
-    const lean = (R() < 0.5 ? -1 : 1) * R.r(2.5, 5) * DEG;
-    birchTrunk(ft.c, 0.5, { x: (fx + R.r(-0.02, 0.02)) * W, w: R.r(14, 22), lean, far: true }, R, P, H);
-  }
-  put(ft, 3.2, 0.55);
-  // Воздушная дымка — дальнее бледнее
-  m.fillStyle = 'rgba(236,242,224,0.08)';
-  m.fillRect(-P, -P, FW, FH);
-
-  // 5. Средний план листвы — плотные пучки
-  const mid = layer(0.5);
-  const midPal = ['#557f33', '#6a963e', '#82ab4a', '#9cc257', '#bdd96e'], midP = midPal.map(() => new Path2D());
-  for (let i = 0; i < 52; i++) {
-    const canopy = R() < 0.62;
-    leafCluster(midP, R, R.r(-40, W + 40), canopy ? H * R.r(0.12, 0.6) : H * R.r(0.55, 1.03), R.r(40, 100), 80 + R.i(60), 11, 18);
-  }
-  fillBuckets(mid.c, midPal, midP, 0.95);
-  put(mid, 2.6);
-
-  // 6. Главные стволы: два ближних широких — по сторонам от середины (середину закроет импост), один заметно наклонён;
-  //    у левого и правого краёв (шов зеркального повтора) стволов нет
-  const tr = layer(1);
-  const slots = [0.1, 0.29, 0.445, 0.64, 0.86], nearIdx = [1, 3], leanBig = R.i(slots.length);
-  const clusters = [], xs = [];
-  slots.forEach((sx, i) => {
-    const near = nearIdx.includes(i);
-    const lean = (i === leanBig ? (R() < 0.5 ? -1 : 1) * R.r(4, 7) : R.r(-2.2, 2.2)) * DEG;
-    xs.push((sx + R.r(-0.022, 0.022)) * W);
-    clusters.push(...birchTrunk(tr.c, 1, { x: xs[i], w: near ? R.r(66, 84) : R.r(40, 54), lean, far: false }, R, P, H));
-  });
-  put(tr, 1.3);
-
-  // 7. Листва у веток (перед стволами), отдельные пучки со свисающими веточками
-  const nr = layer(0.5), nc = nr.c;
-  const nearPal = ['#557d33', '#6a943d', '#80a946', '#9cc355', '#bedb70'], nearP = nearPal.map(() => new Path2D());
-  const twigs = new Path2D();
-  const twig = (x, y, r) => {
-    for (let j = 0, nj = 1 + R.i(3); j < nj; j++) {
-      const x0 = x + R.r(-0.6, 0.6) * r, y0 = y - r * R.r(0.6, 1.1), L = r * R.r(1.2, 2.2);
-      twigs.moveTo(x0, y0);
-      twigs.quadraticCurveTo(x0 + R.r(-20, 20), y0 + L * 0.4, x0 + R.r(-25, 25), y0 + L);
+/** Небо: зенит → дымка у горизонта; кучевые облака (у горизонта — мельче и бледнее). */
+function paintSky(S, { top, mid, low, clouds = 7, cloudY = 0.36 }) {
+  const { m, R } = S;
+  const g = m.createLinearGradient(0, -BP, 0, HZ);
+  g.addColorStop(0, top); g.addColorStop(0.6, mid); g.addColorStop(1, low);
+  m.fillStyle = g;
+  m.fillRect(-BP, -BP, BW + 2 * BP, HZ + BP + 4);
+  const L = S.layer(0.5), c = L.c;
+  for (let i = 0; i < clouds; i++) {
+    const cy = R.r(0.03, cloudY) * BH, k = 1 - (0.75 * cy) / HZ, w = R.r(140, 330) * k, cx = R.r(-0.05, 1.05) * BW;
+    for (let j = 0; j < 9; j++) {
+      blob(c, cx + R.g() * w * 0.7, cy - Math.abs(R.g()) * w * 0.22, w * R.r(0.2, 0.42), w * R.r(0.14, 0.26), [255, 255, 255], R.r(0.5, 0.85) * (0.55 + 0.45 * k));
     }
-  };
-  for (const cl of clusters) leafCluster(nearP, R, cl.x, cl.y, cl.r, cl.n, 11, 18);
-  for (let i = 0; i < 8; i++) {
-    const x = R.r(0, W), y = H * R.r(0.15, 0.6), r = R.r(40, 80);
-    twig(x, y, r);
-    leafCluster(nearP, R, x, y, r, 40 + R.i(30), 11, 18);
+    blob(c, cx, cy + w * 0.05, w * 0.75, w * 0.08, [214, 224, 236], 0.4 * k);   // плоское затенённое дно
   }
-  nc.strokeStyle = 'rgba(70,64,52,0.55)';
-  nc.lineWidth = 1.3;
-  nc.stroke(twigs);
-  fillBuckets(nc, nearPal, nearP);
-  put(nr, 1.8);
+  for (let i = 0; i < 4; i++) blob(c, R.r(0, 1) * BW, R.r(0.02, 0.2) * BH, R.r(300, 600), R.r(14, 30), [255, 255, 255], R.r(0.25, 0.45), R.r(-0.08, 0.08));
+  S.put(L, 4);
+}
 
-  // 8. Передний план — крупные размытые ветки с листьями: углы сверху, одна — поперёк ближнего ствола
-  const fg = layer(0.5), gc = fg.c;
-  const fgPal = ['#4c772d', '#659138', '#7ea843', '#a0c656', '#c8e27c'], fgP = fgPal.map(() => new Path2D());
-  const fgTw = new Path2D();
-  const spots = [[R.r(0, 0.08) * W, R.r(0, 0.12) * H, 150], [R.r(0.92, 1) * W, R.r(0.04, 0.18) * H, 140],
-    [xs[3] + 0.035 * W, R.r(0.3, 0.42) * H, 90], [R.r(0.16, 0.24) * W, R.r(0.84, 0.95) * H, 115]];
-  for (const [x, y, r] of spots) {
-    for (let j = 0; j < 3; j++) {
-      const x0 = x + R.r(-0.8, 0.8) * r, y0 = y - r * 1.2;
-      fgTw.moveTo(x0, y0);
-      fgTw.quadraticCurveTo(x0 + R.r(-40, 40), y0 + r, x0 + R.r(-50, 50), y0 + r * R.r(1.8, 2.4));
+/** Земля от y0 вниз: градиент и трава штрихами (к низу — длиннее, по корзинам цвета — одной заливкой на цвет). */
+function paintGround(S, y0, near, far, pal, { n = 26000, maxLen = 26, stripes = 0, flowers = 0 } = {}) {
+  const { m, R } = S;
+  const g = m.createLinearGradient(0, y0, 0, BH + BP);
+  g.addColorStop(0, far); g.addColorStop(1, near);
+  m.fillStyle = g;
+  m.fillRect(-BP, y0, BW + 2 * BP, BH + BP - y0);
+  // Пятна травы светлее и темнее — сплюснутые перспективой (у горизонта — мельче)
+  const sp = S.layer(0.5);
+  for (let i = 0; i < 90; i++) {
+    const t = Math.pow(R(), 0.9), y = y0 + 6 + t * (BH - y0), r = 30 + 260 * t;
+    blob(sp.c, R.r(-80, BW + 80), y, r * R.r(1.2, 2.4), r * R.r(0.12, 0.22), R() < 0.55 ? [70, 104, 40] : [196, 214, 140], R.r(0.18, 0.32));
+  }
+  S.put(sp, 3);
+  if (flowers) {                                          // полевые цветы — белые и жёлтые точки, к низу крупнее
+    const fp = [new Path2D(), new Path2D()];
+    for (let i = 0; i < flowers; i++) {
+      const t = Math.pow(R(), 0.7), y = y0 + 8 + t * (BH - y0), r = 0.5 + 2.6 * t, x = R.r(0, BW);
+      const p = fp[R() < 0.6 ? 0 : 1];
+      p.moveTo(x + r, y); p.arc(x, y, r, 0, TAU);
     }
-    leafCluster(fgP, R, x, y, r, 110 + R.i(50), 18, 30);
+    m.fillStyle = 'rgba(250,250,244,0.85)'; m.fill(fp[0]);
+    m.fillStyle = 'rgba(244,214,92,0.85)'; m.fill(fp[1]);
   }
-  gc.strokeStyle = 'rgba(66,60,48,0.6)';
-  gc.lineWidth = 2.4;
-  gc.stroke(fgTw);
-  fillBuckets(gc, fgPal, fgP);
-  put(fg, 5);
+  if (stripes) {                                          // полосы стрижки газона — в перспективе, у горизонта уже
+    for (let i = 0; i < stripes; i++) {
+      const a = y0 + (BH + BP - y0) * Math.pow(i / stripes, 1.8), b = y0 + (BH + BP - y0) * Math.pow((i + 0.5) / stripes, 1.8);
+      m.fillStyle = 'rgba(255,255,220,0.07)';
+      m.fillRect(-BP, a, BW + 2 * BP, b - a);
+    }
+  }
+  const L = S.layer(1), c = L.c, ps = pal.map(() => new Path2D());
+  for (let i = 0; i < n; i++) {
+    const t = Math.pow(R(), 0.8), y = y0 + 4 + t * (BH + BP - y0), len = 1.5 + maxLen * t * t, x = R.r(-BP, BW + BP);
+    const p = ps[R.i(ps.length)];
+    p.moveTo(x, y);
+    p.quadraticCurveTo(x + R.g() * len * 0.2, y - len * 0.6, x + R.g() * len * 0.45, y - len);
+  }
+  c.lineCap = 'round';
+  pal.forEach((col, i) => { c.strokeStyle = col; c.lineWidth = 1 + 0.4 * (i % 2); c.stroke(ps[i]); });
+  S.put(L, 0.9, 0.85);
+}
 
-  // 9. Солнечное свечение (мягкий «ореол» светлых мест) и общий светлый тон
-  const glow = canvas(FW / 2, FH / 2);
-  glow.getContext('2d').drawImage(main, 0, 0, FW / 2, FH / 2);
-  put({ cv: glow }, 18, 0.2, 'screen');
-  m.fillStyle = 'rgba(255,253,240,0.05)';
-  m.fillRect(-P, -P, FW, FH);
+/** Крона лиственного дерева: мягкие массы (в тени — темнее) и мелкие пятна листвы, свет — сверху слева. */
+function crown(c, R, cx, cy, rx, ry, pal, hazeRgb, haze, { dots = 500, dot = 3, airy = 0 } = {}) {
+  const cols = pal.map((h) => mixc(rgbOf(h), hazeRgb, haze));
+  const lobes = [];
+  for (let i = 0, n = 6 + R.i(5); i < n; i++) {
+    const a = R() * TAU, d = Math.sqrt(R()) * 0.55;
+    lobes.push([cx + Math.cos(a) * d * rx, cy + Math.sin(a) * d * ry, rx * R.r(0.35, 0.55), ry * R.r(0.35, 0.6) * (1 + airy * 0.4)]);
+  }
+  for (const [x, y, a, b] of lobes) blob(c, x, y + b * 0.15, a * 1.15, b * 1.1, cols[0], 0.8 - 0.35 * airy);
+  for (const [x, y, a, b] of lobes) blob(c, x - a * 0.15, y - b * 0.2, a * 0.8, b * 0.75, cols[2], 0.55 - 0.2 * airy);
+  const ps = cols.map(() => new Path2D());
+  for (let i = 0; i < dots; i++) {
+    const [lx, ly, a, b] = lobes[R.i(lobes.length)];
+    const x = lx + R.g() * a, y = ly + R.g() * b * (1 + airy * 0.5);
+    const lit = 0.5 + 0.38 * (-(x - cx) / rx - 1.2 * (y - cy) / ry) + R.r(-0.3, 0.3);
+    const r = dot * R.r(0.6, 1.3);
+    const p = ps[clamp(Math.floor(lit * cols.length), 0, cols.length - 1)];
+    p.moveTo(x + r, y);
+    if (airy) p.ellipse(x, y, r * 0.8, r * 1.25, 0, 0, TAU); else p.arc(x, y, r, 0, TAU);
+  }
+  cols.forEach((col, i) => { c.fillStyle = css(col, 0.92); c.fill(ps[i]); });
+}
 
-  // 10. Верх и низ — плавно в ровный цвет (средний цвет края): за краями картинка тянется крайней строкой —
-  //     ровное небо сверху и зелень снизу, без вертикальных полос
+/** Берёза вдали: тонкий белый ствол с чёрными чёрточками, ветви, ажурная поникшая крона. */
+function birchTree(c, R, x, base, h, hazeRgb, haze) {
+  const w = Math.max(2.5, h * 0.026), lean = R.r(-0.04, 0.04), ph = R() * TAU;
+  const at = (t) => x + lean * h * t + Math.sin(t * 4 + ph) * w * 0.35;
+  const hw = (t) => (w / 2) * (1 - 0.7 * t);
+  const N = 14, p = new Path2D();
+  for (let i = 0; i <= N; i++) { const t = (0.9 * i) / N; p[i ? 'lineTo' : 'moveTo'](at(t) - hw(t), base - h * t); }
+  for (let i = N; i >= 0; i--) { const t = (0.9 * i) / N; p.lineTo(at(t) + hw(t), base - h * t); }
+  p.closePath();
+  const bark = mixc([238, 236, 228], hazeRgb, haze * 0.7), dark = mixc([40, 38, 34], hazeRgb, haze);
+  // Ветви — тонкие, вверх и в стороны (под крону)
+  c.strokeStyle = css(mixc([92, 84, 74], hazeRgb, haze), 0.8);
+  c.lineCap = 'round';
+  for (let i = 0, n = 5 + R.i(4); i < n; i++) {
+    const t = R.r(0.42, 0.85), s = R() < 0.5 ? -1 : 1, L = h * R.r(0.1, 0.2);
+    c.lineWidth = Math.max(0.7, w * 0.22);
+    c.beginPath();
+    c.moveTo(at(t), base - h * t);
+    c.quadraticCurveTo(at(t) + s * L * 0.6, base - h * t - L * 0.5, at(t) + s * L * 0.8, base - h * t - L * R.r(0.5, 1.1));
+    c.stroke();
+  }
+  c.fillStyle = css(bark);
+  c.fill(p);
+  // Тень справа и чёрные отметины (к комлю — гуще)
+  c.save();
+  c.clip(p);
+  c.fillStyle = css(mixc([150, 150, 146], hazeRgb, haze), 0.55);
+  for (let i = 0; i <= 8; i++) { const t = (0.9 * i) / 8; c.fillRect(at(t) + hw(t) * 0.2, base - h * t - h * 0.06, hw(t) * 1.2, h * 0.07); }
+  c.fillStyle = css(dark, 0.85);
+  for (let i = 0, n = Math.round(h / 9); i < n; i++) {
+    const t = Math.pow(R(), 1.4) * 0.85, y = base - h * t, ww = hw(t) * 2 * R.r(0.35, 0.9);
+    c.fillRect(at(t) - hw(t) + R.r(0, hw(t) * 2 - ww), y, ww, Math.max(1, w * R.r(0.12, 0.35)));
+  }
+  c.globalAlpha = 0.5;
+  c.fillRect(at(0) - hw(0), base - h * 0.04, hw(0) * 2, h * 0.04);   // темнее у комля
+  c.globalAlpha = 1;
+  c.restore();
+}
+
+/** Тополь (пирамидальный) — узкая высокая крона: классика алматинских улиц. */
+function poplar(c, R, x, base, h, hazeRgb, haze) {
+  const pal = ['#3f5f2c', '#527a35', '#6a9142', '#86aa55'];
+  c.fillStyle = css(mixc([84, 74, 60], hazeRgb, haze));
+  c.fillRect(x - h * 0.012, base - h * 0.2, h * 0.024, h * 0.2);
+  for (let i = 0; i < 4; i++) crown(c, R, x + R.g() * h * 0.015, base - h * (0.3 + 0.17 * i), h * 0.075, h * 0.16, pal, hazeRgb, haze, { dots: 120, dot: Math.max(1.6, h * 0.008), airy: 0.6 });
+}
+
+/** Круглое лиственное дерево вдали (карагач, клён): ствол, крона, тень на траве. */
+function roundTree(c, R, x, base, h, hazeRgb, haze, pal = ['#3d5d2a', '#507a34', '#679340', '#83ad52', '#a3c66c']) {
+  blob(c, x + h * 0.08, base, h * 0.32, h * 0.04, mixc([40, 60, 30], hazeRgb, haze), 0.45);
+  c.fillStyle = css(mixc([78, 66, 52], hazeRgb, haze));
+  c.beginPath();
+  c.moveTo(x - h * 0.03, base); c.lineTo(x - h * 0.015, base - h * 0.45); c.lineTo(x + h * 0.015, base - h * 0.45); c.lineTo(x + h * 0.03, base);
+  c.fill();
+  crown(c, R, x, base - h * 0.62, h * R.r(0.3, 0.4), h * R.r(0.3, 0.36), pal, hazeRgb, haze, { dots: Math.round(h * 4), dot: Math.max(1.5, h * 0.012) });
+}
+
+/** Ряд зелени у горизонта (лес, сады): мягкие купы, к краю дымки — бледнее. */
+function treeLine(S, y, hMin, hMax, pal, hazeRgb, haze, n = 70, blur = 2.5) {
+  const L = S.layer(0.5), c = L.c, R = S.R;
+  const cols = pal.map((h) => mixc(rgbOf(h), hazeRgb, haze));
+  c.fillStyle = css(cols[0]);
+  c.fillRect(-BP, y - hMin * 0.4, BW + 2 * BP, hMin * 0.4 + 30);
+  for (let i = 0; i < n; i++) {
+    const x = R.r(-60, BW + 60), h = R.r(hMin, hMax);
+    blob(c, x, y - h * 0.5, h * R.r(0.5, 0.9), h * 0.55, cols[R.i(cols.length - 1)], 0.95);
+    blob(c, x - h * 0.15, y - h * 0.65, h * 0.4, h * 0.3, cols[cols.length - 1], 0.45);
+  }
+  S.put(L, blur);
+}
+
+/** Края: верх и низ — плавно в средний цвет (за краями картинка тянется крайней строкой — без вертикальных полос);
+ *  лёгкое свечение светлых мест; текстура с зеркальным повтором по горизонтали. */
+function finishBackdrop(T, S, { glow = 0.16 } = {}) {
+  const { m, main, FW, FH } = S;
+  if (glow) {
+    const gl = canvas(FW / 2, FH / 2);
+    gl.getContext('2d').drawImage(main, 0, 0, FW / 2, FH / 2);
+    S.put({ cv: gl }, 14, glow, 'screen');
+  }
   const avg = (y, h) => {
-    const d = m.getImageData(P, P + y, W, h).data;
+    const d = m.getImageData(BP, BP + y, BW, h).data;
     let r = 0, g = 0, b = 0, n = 0;
     for (let i = 0; i < d.length; i += 28) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
     return `${Math.round(r / n)},${Math.round(g / n)},${Math.round(b / n)}`;
@@ -416,19 +312,360 @@ export function birchBackdrop(T, { seed = 1 } = {}) {
     const gr = m.createLinearGradient(0, y0, 0, y1);
     gr.addColorStop(0, `rgba(${rgb},0)`); gr.addColorStop(0.6, `rgba(${rgb},0.75)`); gr.addColorStop(1, `rgba(${rgb},1)`);
     m.fillStyle = gr;
-    m.fillRect(-P, Math.min(y0, y1), FW, Math.abs(y1 - y0));
+    m.fillRect(-BP, Math.min(y0, y1), FW, Math.abs(y1 - y0));
   };
-  const topRgb = avg(0, Math.round(0.04 * H)), botRgb = avg(Math.round(0.94 * H), Math.round(0.06 * H));
-  edge(0.07 * H, 0, topRgb);
-  m.fillStyle = `rgb(${topRgb})`; m.fillRect(-P, -P, FW, P);
-  edge(0.9 * H, H, botRgb);
-  m.fillStyle = `rgb(${botRgb})`; m.fillRect(-P, H, FW, P);
-
-  const out = canvas(W, H);
-  out.getContext('2d').drawImage(main, -P, -P);
+  const topRgb = avg(0, Math.round(0.04 * BH)), botRgb = avg(Math.round(0.94 * BH), Math.round(0.06 * BH));
+  edge(0.07 * BH, 0, topRgb);
+  m.fillStyle = `rgb(${topRgb})`; m.fillRect(-BP, -BP, FW, BP);
+  edge(0.9 * BH, BH, botRgb);
+  m.fillStyle = `rgb(${botRgb})`; m.fillRect(-BP, BH, FW, BP);
+  const out = canvas(BW, BH);
+  out.getContext('2d').drawImage(main, -BP, -BP);
   const texture = new T.CanvasTexture(out);
   texture.colorSpace = T.SRGBColorSpace;
-  return { texture, aspect: W / H, dispose: () => texture.dispose() };
+  texture.wrapS = T.MirroredRepeatWrapping;   // за краями — зеркально (у шва прямых вертикалей нет)
+  texture.wrapT = T.ClampToEdgeWrapping;
+  texture.anisotropy = 4;
+  return { texture, aspect: BW / BH, dispose: () => texture.dispose() };
+}
+
+const SKY = { top: '#9fc4e6', mid: '#c9dcea', low: '#e6ecea' };
+
+/** «Берёзы»: луг и берёзовые колки в 40–90 м, за ними лес у горизонта; небо с облаками. */
+function birchScene(S) {
+  const { R } = S, haze = rgbOf('#dfe7e4');
+  paintSky(S, SKY);
+  treeLine(S, HZ + 6, 40, 100, ['#5f8160', '#6d8d68', '#7c9a74', '#98b08a'], haze, 0.3, 110, 2.6);
+  paintGround(S, HZ, '#6a9640', '#a9c27c', ['#5f8a38', '#7aa447', '#93b957', '#a9c86a', '#c7d98a'], { maxLen: 30, flowers: 2600 });
+  // Колки: две группы и одиночки; дальние — меньше и в дымке. Близость n: 1 — ≈ 70 м, 2 — ≈ 35 м
+  // (окно из исходной точки — средние ≈ 30 % ширины картинки и строки ≈ 0,3…0,8 высоты)
+  const trees = [];
+  const group = (x0, x1, k, n0, n1) => {
+    for (let i = 0; i < k; i++) {
+      let x = R.r(x0, x1) * BW;
+      for (let j = 0; j < 6 && !freeX(x); j++) x = R.r(x0, x1) * BW;
+      if (freeX(x)) trees.push({ x, n: R.r(n0, n1) });
+    }
+  };
+  group(0.05, 0.95, 14, 0.45, 0.8);
+  group(0.22, 0.47, 13, 0.8, 1.55);
+  group(0.53, 0.8, 14, 0.8, 1.7);
+  trees.push({ x: R.r(0.36, 0.42) * BW, n: 1.9 }, { x: R.r(0.12, 0.18) * BW, n: 2.3 }, { x: R.r(0.83, 0.88) * BW, n: 2.1 });   // ближе
+  trees.sort((a, b) => a.n - b.n);
+  const L = S.layer(1), c = L.c;
+  for (const t of trees) {
+    const h = 0.25 * BH * t.n, base = HZ + 0.03 * BH * t.n, hz = clamp(0.55 - 0.32 * t.n, 0, 0.45);
+    blob(c, t.x + h * 0.06, base, h * 0.12, h * 0.016, mixc([50, 72, 34], haze, hz), 0.5);
+    birchTree(c, R, t.x, base, h, haze, hz);
+    // Ажурная крона: вверху ствола, поникшие пряди
+    const cx = t.x + R.r(-0.03, 0.03) * h;
+    crown(c, R, cx, base - h * 0.7, h * R.r(0.16, 0.22), h * 0.26, ['#4f7a33', '#6a9540', '#86ae4f', '#a2c463', '#c2da82'], haze, hz,
+      { dots: Math.round(h * 3.2), dot: Math.max(1.4, h * 0.009), airy: 1 });
+  }
+  S.put(L, 1.1);
+}
+
+/** «Город»: жилые дома в 5–9 этажей в 150–300 м, тополя и карагачи перед ними, газон на переднем плане. */
+function cityScene(S) {
+  const { R } = S, haze = rgbOf('#dfe5ea');
+  paintSky(S, { top: '#97bde2', mid: '#c4d7e7', low: '#e3e8ea', clouds: 6 });
+  // Дальние кварталы — силуэты в дымке
+  const far = S.layer(0.5), fc = far.c;
+  for (let x = -60; x < BW + 60;) {
+    const w = R.r(50, 160), h = R.r(0.03, 0.1) * BH;
+    fc.fillStyle = css(mixc(rgbOf(R() < 0.5 ? '#9aa6b2' : '#a9b2b8'), haze, 0.55));
+    fc.fillRect(x, HZ - h, w, h + 20);
+    x += w + R.r(-10, 30);
+  }
+  S.put(far, 2.2);
+  paintGround(S, HZ, '#6f9445', '#a6b58e', ['#5d8737', '#76a046', '#8fb555', '#a8c76a'], { maxLen: 22, n: 22000 });
+  const L = S.layer(1), c = L.c;
+  // Дома: фасад — сетка окон с балконами, торец — темнее, крыша — тёмная кромка
+  const nearMid = (x) => Math.abs(x / BW - 0.5) < 0.035;
+  const faces = ['#e9dcc4', '#ddc7a6', '#efe7d7', '#d5bfa2', '#e6d6bb', '#d9d3c8', '#cfa88c', '#e2cfa8'];
+  const blds = [];
+  for (let x = R.r(-0.04, 0.02) * BW; x < BW;) {
+    const n = R.r(0.7, 1.25), floors = 5 + R.i(5), fh = 30 * n;
+    let w = R.r(240, 520) * n;
+    if (nearMid(x)) x += 0.08 * BW;                         // угол дома — не за импостом
+    if (nearMid(x + w)) w += 0.08 * BW;
+    blds.push({ x, n, floors, fh, w });
+    x += w + R.r(40, 170) * n;
+  }
+  blds.sort((a, b) => a.n - b.n);
+  for (const b of blds) {
+    const hz = clamp(0.5 - 0.35 * b.n, 0.05, 0.3), base = HZ + 0.035 * BH * b.n, top = base - b.floors * b.fh - b.fh * 0.4;
+    const face = mixc(rgbOf(faces[R.i(faces.length)]), haze, hz), side = mixc(face, [70, 76, 90], 0.28);
+    const sw = b.w * R.r(0.12, 0.22), left = R() < 0.5;
+    const sx = left ? b.x - sw : b.x + b.w;
+    c.fillStyle = css(side);                               // торец (к горизонту — уже)
+    c.beginPath();
+    c.moveTo(left ? b.x : sx, top); c.lineTo(left ? sx : sx + sw, top + (HZ - top) * 0.04);
+    c.lineTo(left ? sx : sx + sw, base - (base - HZ) * 0.15); c.lineTo(left ? b.x : sx, base);
+    c.fill();
+    c.fillStyle = css(face);
+    c.fillRect(b.x, top, b.w, base - top);
+    const lg = c.createLinearGradient(b.x, 0, b.x + b.w, 0);  // свет слева — правый край чуть темнее
+    lg.addColorStop(0, 'rgba(255,250,235,0.12)'); lg.addColorStop(1, 'rgba(60,60,70,0.08)');
+    c.fillStyle = lg; c.fillRect(b.x, top, b.w, base - top);
+    c.fillStyle = css(mixc([96, 88, 82], haze, hz));       // парапет
+    c.fillRect(b.x - 2, top - 3, b.w + 4, b.fh * 0.22);
+    const ww = b.fh * 0.42, step = ww * 2.1, cols = Math.max(2, Math.floor((b.w - ww) / step)), x0 = b.x + (b.w - (cols - 1) * step - ww) / 2;
+    const glass = mixc([76, 92, 112], haze, hz), sky = mixc([170, 196, 218], haze, hz), frame = mixc([245, 245, 240], haze, hz);
+    const balc = R() < 0.6, bcol = mixc(rgbOf(R() < 0.5 ? '#f2eee6' : '#c9bfae'), haze, hz);
+    for (let f = 0; f < b.floors; f++) {
+      const y = base - (f + 1) * b.fh + b.fh * 0.25;
+      if (f === 0 && R() < 0.5) continue;
+      for (let k = 0; k < cols; k++) {
+        const x = x0 + k * step;
+        c.fillStyle = css(frame); c.fillRect(x - 1.5, y - 1.5, ww + 3, b.fh * 0.55 + 3);
+        c.fillStyle = css(R() < 0.15 ? sky : glass); c.fillRect(x, y, ww, b.fh * 0.55);
+        c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(x, y, ww, b.fh * 0.12);   // отблеск неба вверху стекла
+        if (balc && f > 0 && k % 3 === 1) {
+          c.fillStyle = css(bcol); c.fillRect(x - ww * 0.5, y + b.fh * 0.38, ww * 2, b.fh * 0.36);
+          c.fillStyle = 'rgba(40,40,50,0.16)'; c.fillRect(x - ww * 0.5, y + b.fh * 0.72, ww * 2, b.fh * 0.06);
+        }
+      }
+    }
+  }
+  // Зелень перед домами: сплошь кусты и молодые деревья у цоколей, карагачи и тополя, ниже — кусты
+  for (let i = 0; i < 46; i++) {
+    const x = R.r(-0.02, 1.02) * BW, r = R.r(36, 80);
+    crown(c, R, x, HZ + 0.045 * BH - r * 0.3, r, r * 0.55, ['#4a6b36', '#5d8040', '#73964c', '#8eae62'], haze, 0.25, { dots: 140, dot: 2.6 });
+  }
+  const trees = [];
+  for (let i = 0; i < 26; i++) trees.push({ x: R.r(-0.02, 1.02) * BW, n: R.r(0.9, 1.5), pop: R() < 0.35 });
+  trees.sort((a, b) => a.n - b.n);
+  for (const t of trees) {
+    const base = HZ + 0.06 * BH * t.n, hz = clamp(0.4 - 0.25 * t.n, 0, 0.3);
+    if (t.pop) { if (freeX(t.x)) poplar(c, R, t.x, base, 0.2 * BH * t.n, haze, hz); }
+    else roundTree(c, R, t.x, base, 0.11 * BH * t.n, haze, hz);
+  }
+  for (let i = 0; i < 30; i++) crown(c, R, R.r(0, BW), HZ + 0.1 * BH + R.r(-6, 10), R.r(30, 70), R.r(16, 26), ['#3e6129', '#557f35', '#6f9a43', '#8db45a'], haze, 0.1, { dots: 120, dot: 2.4 });
+  // Тротуар на переднем плане
+  c.fillStyle = css(mixc([196, 190, 178], haze, 0.1));
+  c.beginPath();
+  c.moveTo(-BP, HZ + 0.27 * BH); c.lineTo(BW + BP, HZ + 0.25 * BH); c.lineTo(BW + BP, HZ + 0.3 * BH); c.lineTo(-BP, HZ + 0.33 * BH);
+  c.fill();
+  S.put(L, 1.1);
+}
+
+/** Ломаная хребта (средняя точка со смещением): h[i] — высота над основанием в px. */
+function ridge(R, n, rough, peaks, amp0) {
+  const h = new Float32Array(n + 1);
+  const rec = (a, b, amp) => {
+    if (b - a < 2) return;
+    const mI = (a + b) >> 1;
+    h[mI] = (h[a] + h[b]) / 2 + R.g() * amp;
+    rec(a, mI, amp * rough); rec(mI, b, amp * rough);
+  };
+  rec(0, n, amp0);
+  for (let i = 0; i <= n; i++) for (const [px, ph, pw] of peaks) h[i] += ph * Math.max(0, 1 - Math.abs(i - px) / pw);
+  return h;
+}
+
+/** Хребет со снегом: силуэт, грани (свет слева — склоны вправо вниз в тени), снег выше линии, кулуары. */
+function range(S, { y0, peaks, snow, rock, shade, haze, hazeT, snowLine, blur, rough = 0.55, step = 2, amp = 0.04 * BH }) {
+  const L = S.layer(1), c = L.c, R = S.R, n = Math.ceil((BW + 2 * BP) / step);
+  const h = ridge(R, n, rough, peaks, amp), X = (i) => -BP + i * step, Y = (i) => y0 - h[i];
+  const sil = new Path2D();
+  sil.moveTo(X(0), y0 + 60);
+  for (let i = 0; i <= n; i++) sil.lineTo(X(i), Y(i));
+  sil.lineTo(X(n), y0 + 60);
+  sil.closePath();
+  const rk = mixc(rgbOf(rock), haze, hazeT), sh = mixc(rgbOf(shade), haze, hazeT * 0.8), sn = mixc(rgbOf(snow), haze, hazeT * 0.4);
+  const gr = c.createLinearGradient(0, y0 - Math.max(...h), 0, y0 + 30);
+  gr.addColorStop(0, css(rk)); gr.addColorStop(1, css(mixc(rk, haze, 0.35)));
+  c.fillStyle = gr;
+  c.fill(sil);
+  c.save();
+  c.clip(sil);
+  // Снег: выше неровной линии снега, у вершин — глубже
+  const sp = new Path2D(), sl = [];
+  for (let i = 0; i <= n; i++) sl.push(Math.max(Y(i) + 4, y0 - snowLine + Math.sin(i * 0.21) * 8 + R.g() * 10 - (h[i] - snowLine) * 0.25));
+  sp.moveTo(X(0), Y(0));
+  for (let i = 0; i <= n; i++) sp.lineTo(X(i), Y(i));
+  for (let i = n; i >= 0; i--) sp.lineTo(X(i), sl[i]);
+  sp.closePath();
+  c.fillStyle = css(sn);
+  c.fill(sp);
+  // Грани: по уклону хребта — светлые и теневые полосы вниз по склону, к основанию гаснут
+  for (let i = 0; i < n; i++) {
+    const s = (h[Math.max(0, i - 5)] - h[Math.min(n, i + 6)]) / 11;   // уклон, сглаженный: > 0 — вниз вправо, склон в тени
+    const len = (h[i] + 20) * (0.75 + 0.25 * Math.sin(i * 0.07)), a = clamp((Math.abs(s) / step) * 0.9, 0, 0.7);
+    if (a < 0.04) continue;
+    const g2 = c.createLinearGradient(0, Y(i), 0, Y(i) + len);
+    const col = s > 0 ? sh : [255, 255, 255], k = 0.4 * Math.sign(-s);
+    g2.addColorStop(0, css(col, s > 0 ? a : a * 0.4)); g2.addColorStop(1, css(col, 0));
+    c.fillStyle = g2;
+    c.beginPath();
+    c.moveTo(X(i), Y(i)); c.lineTo(X(i + 1) + 0.6, Y(i + 1)); c.lineTo(X(i + 1) + 0.6 + len * k, Y(i + 1) + len);
+    c.lineTo(X(i) + len * k, Y(i) + len);
+    c.fill();
+  }
+  // Кулуары и скальные рёбра — тонкие извилистые линии вниз
+  c.lineCap = 'round';
+  for (let k = 0; k < n / 6; k++) {
+    const i = R.i(n), dark = R() < 0.6;
+    let x = X(i), y = Y(i) + 3;
+    c.strokeStyle = dark ? css(sh, 0.5) : 'rgba(255,255,255,0.55)';
+    c.lineWidth = R.r(0.8, 2.2);
+    c.beginPath(); c.moveTo(x, y);
+    for (let j = 0, m = 4 + R.i(6); j < m; j++) { x += R.g() * 5 + (dark ? 2 : -2); y += R.r(6, 16); c.lineTo(x, y); }
+    c.stroke();
+  }
+  c.restore();
+  S.put(L, blur);
+  return h;
+}
+
+/** «Горы»: снежный хребет, как Заилийский Алатау, — ниже еловые склоны и адыры, у горизонта — зелень города. */
+function mountainScene(S) {
+  const { R } = S, haze = rgbOf('#cfdcea');
+  paintSky(S, { top: '#7fb0de', mid: '#b5d0e8', low: '#dfe8ee', clouds: 5, cloudY: 0.22 });
+  const n = Math.ceil((BW + 2 * BP) / 2);
+  // Дальний хребет: главные вершины видны в окне (середина картинки), у шва — ниже
+  range(S, {
+    y0: HZ + 0.01 * BH, rock: '#7e8ea6', shade: '#4f6283', snow: '#f4f7fb', haze, hazeT: 0.3, snowLine: 0.15 * BH, blur: 1.2,
+    peaks: [[n * 0.3, 0.17 * BH, n * 0.1], [n * 0.4, 0.21 * BH, n * 0.09], [n * 0.48, 0.16 * BH, n * 0.07], [n * 0.58, 0.22 * BH, n * 0.1],
+      [n * 0.7, 0.17 * BH, n * 0.09], [n * 0.85, 0.13 * BH, n * 0.11], [n * 0.14, 0.14 * BH, n * 0.11]],
+  });
+  // Передний хребет — ниже, без снега, с ельником
+  const L = S.layer(1), c = L.c;
+  const fr = range(S, {
+    y0: HZ - 0.012 * BH, rock: '#5f7a6c', shade: '#3e5654', snow: '#c9d6dc', haze, hazeT: 0.3, snowLine: 0.2 * BH, blur: 1.2, rough: 0.6, amp: 0.02 * BH,
+    peaks: [[n * 0.15, 0.05 * BH, n * 0.25], [n * 0.55, 0.035 * BH, n * 0.3], [n * 0.9, 0.055 * BH, n * 0.2]],
+  });
+  const spruce = mixc([46, 72, 58], haze, 0.3), ps = new Path2D();
+  for (let k = 0; k < 2600; k++) {
+    const i = R.i(n), x = -BP + i * 2, top = HZ - 0.012 * BH - fr[i], y = top + R.r(4, Math.max(6, fr[i] * 0.9) + 10), s = R.r(2, 4.5);
+    ps.moveTo(x, y - s * 2.2); ps.lineTo(x + s * 0.7, y); ps.lineTo(x - s * 0.7, y); ps.closePath();
+  }
+  c.fillStyle = css(spruce, 0.75);
+  c.fill(ps);
+  S.put(L, 0.9);
+  // Адыры — мягкие холмы в выгоревшей траве
+  const ad = S.layer(0.5), ac = ad.c;
+  for (let i = 0; i < 9; i++) {
+    const x = R.r(-0.1, 1.1) * BW, w = R.r(220, 480), hh = R.r(0.03, 0.06) * BH;
+    blob(ac, x, HZ + 10, w, hh * 1.6, mixc(rgbOf(R() < 0.5 ? '#a8ac78' : '#98a36c'), haze, 0.3), 0.95);
+  }
+  S.put(ad, 2);
+  // Город в зелени у подножия и луг ближе
+  treeLine(S, HZ + 0.03 * BH, 18, 46, ['#5d7f48', '#6d8f52', '#7e9e5c', '#9ab675'], haze, 0.2, 110, 1.8);
+  paintGround(S, HZ + 0.03 * BH, '#6b9342', '#9fb47e', ['#5a8536', '#739e45', '#8cb354', '#a6c468'], { maxLen: 24, n: 20000 });
+  const T2 = S.layer(1), tc = T2.c;
+  // Частный сектор у подножия: дома с крышами среди деревьев, ближе — тополя
+  const roofs = ['#9a5a44', '#7f6a5a', '#8d4f3f', '#6f7a84', '#a36d4d'];
+  for (let i = 0; i < 16; i++) {
+    const x = R.r(-0.02, 1.02) * BW, w = R.r(70, 130), y = HZ + 0.045 * BH + R.r(0, 0.03) * BH, hh = w * 0.32;
+    tc.fillStyle = css(mixc(rgbOf(R() < 0.5 ? '#e7dcc8' : '#d8cdb8'), haze, 0.15)); tc.fillRect(x, y - hh, w, hh);
+    tc.fillStyle = css(mixc(rgbOf(roofs[R.i(roofs.length)]), haze, 0.15));
+    tc.beginPath(); tc.moveTo(x - 8, y - hh + 2); tc.lineTo(x + w * 0.5, y - hh - w * 0.22); tc.lineTo(x + w + 8, y - hh + 2); tc.fill();
+    tc.fillStyle = css(mixc([84, 96, 110], haze, 0.15)); tc.fillRect(x + w * 0.2, y - hh * 0.65, w * 0.14, hh * 0.4); tc.fillRect(x + w * 0.62, y - hh * 0.65, w * 0.14, hh * 0.4);
+  }
+  for (let i = 0; i < 22; i++) roundTree(tc, R, R.r(0, 1) * BW, HZ + R.r(0.06, 0.09) * BH, R.r(0.08, 0.13) * BH, haze, 0.1);
+  for (let i = 0; i < 9; i++) { const x = R.r(0, 1) * BW; if (freeX(x)) poplar(tc, R, x, HZ + 0.1 * BH, R.r(0.16, 0.24) * BH, haze, 0.05); }
+  S.put(T2, 1);
+}
+
+/** «Двор»: газон, низкий штакетник с кустами, за ним — несколько деревьев и крыша соседей. */
+function yardScene(S) {
+  const { R } = S, haze = rgbOf('#e0e8e6');
+  paintSky(S, SKY);
+  treeLine(S, HZ + 4, 30, 90, ['#6f8e62', '#7f9c70', '#8ea97c', '#a8bd94'], haze, 0.3, 70, 3);
+  paintGround(S, HZ, '#5f9038', '#9fbd70', ['#558432', '#6c9a3f', '#86b24d', '#9cc15e', '#b8d47a'], { maxLen: 34, n: 32000, stripes: 7 });
+  const L = S.layer(1), c = L.c;
+  // Крыша соседнего дома за деревьями
+  const rx = R.r(0.55, 0.7) * BW, rw = 300, ry = HZ - 0.02 * BH;
+  c.fillStyle = css(mixc([226, 214, 194], haze, 0.3)); c.fillRect(rx, ry, rw, 70);
+  c.fillStyle = css(mixc([150, 74, 56], haze, 0.3));
+  c.beginPath(); c.moveTo(rx - 20, ry + 2); c.lineTo(rx + rw * 0.5, ry - 75); c.lineTo(rx + rw + 20, ry + 2); c.fill();
+  c.fillStyle = css(mixc([90, 100, 116], haze, 0.3)); c.fillRect(rx + 50, ry + 22, 34, 30); c.fillRect(rx + 210, ry + 22, 34, 30);
+  // Несколько деревьев за забором
+  const trees = [{ x: R.r(0.08, 0.2), n: 1.5 }, { x: R.r(0.3, 0.42), n: 1.15 }, { x: R.r(0.6, 0.72), n: 1 }, { x: R.r(0.8, 0.93), n: 1.6 }, { x: R.r(0.44, 0.465), n: 0.8 }];
+  for (const t of trees.sort((a, b) => a.n - b.n)) roundTree(c, R, t.x * BW, HZ + 0.03 * BH * t.n, 0.28 * BH * t.n, haze, clamp(0.4 - 0.2 * t.n, 0, 0.3));
+  // Штакетник: две прожилины, штакетины с острым верхом, тень на траве
+  const fTop = HZ + 0.06 * BH, fBot = HZ + 0.15 * BH, pw = 13, gap = 27;
+  c.fillStyle = 'rgba(40,60,25,0.22)';
+  c.fillRect(-BP, fBot - 4, BW + 2 * BP, 16);
+  const wood = [222, 208, 182], woodSh = [176, 160, 132];
+  c.fillStyle = css(woodSh);
+  c.fillRect(-BP, fTop + 18, BW + 2 * BP, 9); c.fillRect(-BP, fBot - 30, BW + 2 * BP, 9);
+  for (let x = -BP + 4; x < BW + BP; x += gap) {
+    c.fillStyle = css(mixc(wood, [255, 255, 255], R.r(0, 0.12)));
+    c.beginPath(); c.moveTo(x, fBot); c.lineTo(x, fTop + 6); c.lineTo(x + pw / 2, fTop); c.lineTo(x + pw, fTop + 6); c.lineTo(x + pw, fBot); c.fill();
+    c.fillStyle = 'rgba(90,70,40,0.25)';
+    c.fillRect(x + pw * 0.66, fTop + 6, pw * 0.34, fBot - fTop - 6);
+  }
+  // Кусты у забора (часть — в цвету), ниже — клумба
+  for (let i = 0; i < 16; i++) {
+    const x = R.r(-0.02, 1.02) * BW, r = R.r(40, 90), y = fBot - r * 0.35;
+    crown(c, R, x, y, r, r * 0.62, ['#3a5f27', '#4d7a31', '#66963f', '#82b04f'], haze, 0.05, { dots: Math.round(r * 5), dot: 3 });
+    if (R() < 0.4) {
+      const fl = R() < 0.5 ? 'rgba(240,170,196,0.9)' : 'rgba(250,246,236,0.9)', p = new Path2D();
+      for (let j = 0; j < 60; j++) { const a = R() * TAU, d = Math.sqrt(R()); const px = x + Math.cos(a) * d * r * 0.9, py = y + Math.sin(a) * d * r * 0.55; p.moveTo(px + 3, py); p.arc(px, py, R.r(1.6, 3.2), 0, TAU); }
+      c.fillStyle = fl; c.fill(p);
+    }
+  }
+  // Дорожка из плит к калитке — в перспективе
+  c.fillStyle = 'rgba(205,198,184,0.95)';
+  for (let k = 0; k < 7; k++) {
+    const t = k / 7, y = fBot + 30 + Math.pow(t, 1.6) * (BH - fBot), s = 0.35 + 1.6 * t, x = BW * (0.2 - 0.12 * t);
+    c.beginPath(); c.ellipse(x, y, 36 * s, 10 * s, 0, 0, TAU); c.fill();
+  }
+  S.put(L, 1.1);
+}
+
+/** Вид за окном — CanvasTexture 2048×1280 (sRGB), чуть «вне фокуса»; kind — id из BACKDROPS. */
+export function windowBackdrop(T, kind = 'birch', { seed = 11 } = {}) {
+  const S = stage(seed * 9973 + 17);
+  ({ city: cityScene, mountains: mountainScene, yard: yardScene }[kind] || birchScene)(S);
+  return finishBackdrop(T, S);
+}
+
+/** Небо с улицы (фон-панорама, equirect 1024×512, горизонт посередине): под выбранный вид — горы, дома или зелень у горизонта.
+ *  Силуэты — суммы синусов с целым числом периодов: шва по кругу нет. */
+export function outdoorSky(T, kind = 'birch') {
+  const W = 1024, H = 512, cv = canvas(W, H), c = cv.getContext('2d'), R = rng(77);
+  const PAL = {
+    birch: ['#5d97d3', '#92bde6', '#d3e3ee', '#e2e6dc', '#9fb28a', '#7f9468', '#66745a'],
+    city: ['#5f95cf', '#95bbe2', '#d6e2ea', '#e3e5e2', '#a9ada6', '#8b918a', '#6d736c'],
+    mountains: ['#4f8bcf', '#86b6e4', '#cfe0ee', '#e0e7e8', '#9cab86', '#808f6a', '#66725a'],
+    yard: ['#5d97d3', '#92bde6', '#d3e3ee', '#e2e6dc', '#93ad78', '#78935f', '#627354'],
+  }, pal = PAL[kind] || PAL.birch;
+  const gr = c.createLinearGradient(0, 0, 0, H);
+  [[0, pal[0]], [0.3, pal[1]], [0.46, pal[2]], [0.5, pal[3]], [0.53, pal[4]], [0.62, pal[5]], [1, pal[6]]].forEach(([o, col]) => gr.addColorStop(o, col));
+  c.fillStyle = gr; c.fillRect(0, 0, W, H);
+  const wave = (amp, ks) => {
+    const ph = ks.map(() => R() * TAU);
+    return (x) => ks.reduce((s, k, i) => s + Math.sin((x / W) * TAU * k + ph[i]) / (1 + i * 0.6), 0) * amp;
+  };
+  const band = (f, base, col) => {
+    c.fillStyle = col; c.beginPath(); c.moveTo(0, H / 2 + 6);
+    for (let x = 0; x <= W; x += 2) c.lineTo(x, base - f(x));
+    c.lineTo(W, H / 2 + 6); c.fill();
+  };
+  const y0 = H / 2;
+  if (kind === 'mountains') {
+    const f = wave(5, [3, 7, 13, 23, 37]), g = (x) => 16 + f(x) + 6 * Math.abs(Math.sin((x / W) * TAU * 5));
+    band(g, y0, '#93a3bb');
+    c.fillStyle = '#eef3f8';                                  // снег — выше 12° над горизонтом
+    for (let x = 0; x <= W; x += 2) { const t = y0 - g(x), sl = y0 - 13 + Math.sin(x * 0.3) * 1.5; if (t < sl) c.fillRect(x, t, 2, sl - t); }
+    band(wave(3, [4, 9, 17]), y0 + 1, '#7f9479');
+  } else if (kind === 'city') {
+    for (let i = 0; i < 64; i++) {
+      const x = (i / 64) * W, w = W / 64 - 2, h = 3 + R() * 12;
+      c.fillStyle = R() < 0.5 ? '#b7b6b0' : '#a9aaa8'; c.fillRect(x, y0 - h, w, h + 2);
+    }
+    band(wave(2, [6, 15, 29]), y0 + 2, '#7d9467');
+  } else {
+    band(wave(kind === 'yard' ? 3 : 2.5, [5, 11, 23, 41]), y0 + (kind === 'yard' ? -4 : -3), kind === 'yard' ? '#6f8a5c' : '#7e9774');
+  }
+  const texture = new T.CanvasTexture(cv);
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.mapping = T.EquirectangularReflectionMapping;
+  return { texture, dispose: () => texture.dispose() };
 }
 
 /**
@@ -841,4 +1078,44 @@ export function vaseWithBranch(T, { seed = 9 } = {}) {
       own.length = 0;
     },
   };
+}
+
+/**
+ * Лён штор — тёплый песочный: нити основы и утка, утолщения нитей (узелки), лёгкие продольные полосы.
+ * CanvasTexture 512 × 512 (sRGB), бесшовная плитка tile × tile мм; repeat задают UV (в долях плитки).
+ */
+export function curtainMaps(T, { seed = 21, hue = 34, sat = 30, lig = 69 } = {}) {
+  const N = 512, R = rng(seed), cv = canvas(N, N), c = cv.getContext('2d');
+  const hsl = (dl, a = 1, ds = 0) => `hsla(${hue},${sat + ds}%,${lig + dl}%,${a})`;
+  c.fillStyle = hsl(0);
+  c.fillRect(0, 0, N, N);
+  // Продольные полосы (разная плотность нитей) — широкие и мягкие, по кругу через край
+  for (let i = 0; i < 14; i++) {
+    const x = R.r(0, N), w = R.r(6, 26);
+    c.fillStyle = hsl(R.r(-1, 1) > 0 ? 3 : -4, 0.07);
+    c.fillRect(x, 0, w, N);
+    c.fillRect(x - N, 0, w, N);
+  }
+  // Основа: каждая нить — своя светлота
+  for (let x = 0; x < N; x++) {
+    c.fillStyle = hsl(R.g() * 6, 0.45);
+    c.fillRect(x, 0, 1, N);
+  }
+  // Уток: через нить чуть темнее (переплетение)
+  for (let y = 0; y < N; y += 2) {
+    c.fillStyle = hsl(-6 + R.g() * 3, 0.16);
+    c.fillRect(0, y, N, 1);
+  }
+  // Узелки — утолщения нитей вдоль основы, светлее или темнее
+  for (let i = 0; i < 320; i++) {
+    const x = R.i(N), y = R.r(0, N), w = R.r(1, 2.6), h = R.r(14, 70);
+    c.fillStyle = hsl(R() < 0.6 ? R.r(4, 9) : R.r(-9, -4), R.r(0.18, 0.4), R.r(-4, 3));
+    c.fillRect(x, y, w, h);
+    c.fillRect(x, y - N, w, h);
+  }
+  const map = new T.CanvasTexture(cv);
+  map.colorSpace = T.SRGBColorSpace;
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.anisotropy = 4;
+  return { map, tile: 180, dispose: () => map.dispose() };
 }

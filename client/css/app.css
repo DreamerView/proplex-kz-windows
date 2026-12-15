@@ -2161,7 +2161,7 @@ tr.is-off td { opacity: .55; }
 .photo3d__msg { position: absolute; inset: 0; display: grid; place-items: center; color: #5d6977; font-size: 14px; }
 .photo3d__msg--err { color: var(--c-danger); }
 /* Подсказка — внизу слева, мелко (не на размерах и не на кнопке «на весь экран»), до первого касания */
-.photo3d__hint { position: absolute; left: 10px; bottom: 14px; max-width: min(260px, calc(50% - 145px)); background: rgb(255 255 255 / .8); color: #46525e; font-size: 11px; line-height: 1.35; padding: 3px 8px; border-radius: 6px; pointer-events: none; }
+.photo3d__hint { position: absolute; left: 10px; bottom: 14px; max-width: min(260px, calc(50% - var(--pv-pill, 196px))); background: rgb(255 255 255 / .8); color: #46525e; font-size: 11px; line-height: 1.35; padding: 3px 8px; border-radius: 6px; pointer-events: none; }
 /* Размеры поверх фото: тонкие линии со стрелками, подпись с мягким светлым ореолом */
 .photo3d__dims { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .photo3d__dims text { fill: #262626; font-family: var(--font); font-size: 14.5px; font-weight: 500; paint-order: stroke; stroke: rgb(255 255 255 / .7); stroke-width: 3px; stroke-linejoin: round; }
@@ -2172,11 +2172,34 @@ tr.is-off td { opacity: .55; }
 .photo3d__mode button.is-active { background: #2f5e3f; color: #fff; cursor: default; }
 .photo3d__mode button:focus-visible { outline: 2px solid #2f5e3f; outline-offset: 2px; }
 .photo3d__mode svg { flex: none; }
+/* Вид за окном: кнопка в конце переключателя, меню — над ней (Берёзы · Город · Горы · Двор) */
+.photo3d__bg { position: relative; display: flex; align-items: center; gap: 2px; }
+.photo3d__bg::before { content: ''; align-self: stretch; width: 1px; margin: 7px 2px; background: rgb(47 58 51 / .16); }
+.photo3d__mode .photo3d__bg-btn { padding: 0 13px; gap: 6px; }
+.photo3d__mode .photo3d__bg-btn[aria-expanded="true"] { background: rgb(47 94 63 / .1); }
+.photo3d__bg-menu { position: absolute; right: -4px; bottom: calc(100% + 10px); display: grid; gap: 2px; min-width: 148px; padding: 5px; border-radius: 14px; background: rgb(255 255 255 / .97); box-shadow: 0 10px 28px rgb(0 0 0 / .2); }
+.photo3d__mode .photo3d__bg-menu button { justify-content: flex-start; gap: 10px; height: 34px; padding: 0 12px; border-radius: 10px; font-size: 13.5px; }
+.photo3d__mode .photo3d__bg-menu button.is-on { background: rgb(47 94 63 / .12); color: #2f5e3f; font-weight: 600; cursor: pointer; }
+.bg-sw { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .14); }
+.bg-sw--birch { background: linear-gradient(#b7d3ea 0 44%, #f4f2ea 44% 50%, #8fb35a 50%); }
+.bg-sw--city { background: linear-gradient(#b7d3ea 0 34%, #dcc8a8 34% 72%, #7aa04c 72%); }
+.bg-sw--mountains { background: linear-gradient(#9cc2e8 0 26%, #f2f5f9 26% 42%, #7f90a8 42% 66%, #7a9a55 66%); }
+.bg-sw--yard { background: linear-gradient(#b7d3ea 0 38%, #5f8f3a 38% 54%, #dccaa6 54% 66%, #79a548 66%); }
+@media (pointer: coarse) {
+  .photo3d__mode .photo3d__bg-btn { height: 36px; min-width: 40px; }
+  .photo3d__mode .photo3d__bg-menu button { height: 42px; }
+}
+/* Подсказка и легенда — по сторонам переключателя: --pv-pill — его полширины с зазором (с подписью вида / без) */
+@container (max-width: 760px) {
+  .photo3d__bg-name { display: none; }
+  .photo3d__mode .photo3d__bg-btn { padding: 0 10px; }
+  .photo3d__hint, .photo3d__legend { --pv-pill: 168px; }
+}
 @media (max-width: 700px) {
   .photo3d__mode button { height: 30px; padding: 0 12px; font-size: 13px; }
 }
 /* Легенда отверстий — внизу справа (не на линии ширины над окном) */
-.photo3d__legend { position: absolute; right: 10px; bottom: 14px; max-width: min(260px, calc(50% - 145px)); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: rgb(255 255 255 / .82); color: #1f2933; padding: 3px 9px; border-radius: 6px; pointer-events: none; }
+.photo3d__legend { position: absolute; right: 10px; bottom: 14px; max-width: min(260px, calc(50% - var(--pv-pill, 196px))); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: rgb(255 255 255 / .82); color: #1f2933; padding: 3px 9px; border-radius: 6px; pointer-events: none; }
 .photo3d__legend span { display: inline-flex; align-items: center; gap: 6px; }
 .photo3d__legend i { flex: none; }
 /* Узкий холст (телефон): переключатель чуть выше; подсказка — одной строкой под ним, легенда — над ним справа */

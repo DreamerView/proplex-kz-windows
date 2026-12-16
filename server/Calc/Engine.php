@@ -2041,6 +2041,7 @@ final class Engine
         };
         $this->lockPlan = null;
         $this->hwParts = [];
+        $this->hwKeepers = [];
         $items = $this->catalog->hwItems((int)$hw['id']);
         if ($items) {
             // Состав от поставщика: детали по типу открывания и размеру створки (по фальцу)
@@ -2082,6 +2083,9 @@ final class Engine
                 } elseif (!empty($it['part_len'])) {
                     $this->hwParts[] = $it; // деталь без цапф — только рисунок
                 }
+                // Ответные планки на раме — подписать на чертеже у цапф, в которые они ставятся
+                if (($it['slot'] ?? '') === 'striker') $this->hwKeepers[] = ['sku' => (string)$it['sku'], 'name' => (string)$it['name'],
+                    'side' => (string)($it['lock_side'] ?? ''), 'per' => (string)($it['per'] ?? 'item')];
                 $used++;
             }
             if ($used) {
@@ -2607,26 +2611,75 @@ final class Engine
      */
     /** Детали фурнитуры створки с геометрией (длина, цапфы) — для чертежа; заполняет hardware(), забирает sashFittings(). */
     private array $hwParts = [];
+    /** Ответные планки (зацепы) створки из состава: [sku, name, side, per] — для подписи у цапф. */
+    private array $hwKeepers = [];
 
     /** Фурнитура на чертеже: базовая схема + детали состава с точными цапфами. */
     private function sashFittings(string $type, array $s): array
     {
         $parts = $this->hwParts;
+        $keepers = $this->hwKeepers;
         $this->hwParts = [];
+        $this->hwKeepers = [];
         $hadPlan = !empty($this->lockPlan);
         $base = $this->sashFittingsBase($type, $s);
         if (!$parts || self::kind($type) === 'door') return $base;
-        [$locks, $segs] = $this->placeParts($type, $s, $parts);
+        [$locks, $segs, $hand] = $this->placeParts($type, $s, $parts);
         // Цапфы деталей без геометрии (равномерно по стороне) остаются, эвристика без состава — заменяется
         $all = $hadPlan ? array_merge($base['locks'], $locks) : $locks;
-        return ['locks' => $all, 'parts' => $segs] + $base;
+        // Ручка — на высоте G2 привода (у ФУТУРУСС и др. она задана в каталоге, не по центру створки)
+        if ($hand && !empty($base['handle'])) {
+            if (($base['handle']['o'] ?? 'v') === 'v') $base['handle']['y'] = round($hand[1], 1);
+            else $base['handle']['x'] = round($hand[0], 1);
+        }
+        return ['locks' => self::lockInfo($all, $s, $keepers, self::kind($type)), 'parts' => $segs] + $base;
+    }
+
+    /**
+     * Какая ответная планка стоит против цапфы. Откидной зацеп (и зацеп шпингалета) — у нижнего угла со стороны ручки поворотно-откидной:
+     * вокруг него створка откидывается (схемы 7.1–7.3 каталога ФУТУРУСС); остальные цапфы — в периметральные зацепы.
+     */
+    private static function keeperFor(array $keepers, string $side, string $kind): ?array
+    {
+        if (!$keepers) return null;
+        $isTilt = fn($k) => (bool)preg_match('/зацеп\s+откидн|шпингалет/ui', $k['name']);
+        $tilt = array_values(array_filter($keepers, $isTilt));
+        $perim = array_values(array_filter($keepers, fn($k) => !$isTilt($k)));
+        if ($kind === 'tilt_turn' && $side === 'corner_bh' && $tilt) {
+            foreach ($tilt as $k) if ($k['side'] === $side) return $k;
+            return $tilt[0];
+        }
+        foreach ($perim as $k) if ($k['side'] === $side) return $k;
+        foreach ($perim as $k) if ($k['per'] === 'lock') return $k;
+        return $perim[0] ?? null;
+    }
+
+    /**
+     * Подпись к каждой цапфе: артикул детали и расстояние по фальцу от ближнего угла створки — где ставить ответную планку.
+     * → [x, y, ['sku' => …, 'd' => мм, 'at' => 'от низа' | 'от верха' | 'от левого края' | 'от правого края', 'd2' => от другого угла,
+     *    'k' => артикул ответной планки, 'kn' => её название]]
+     */
+    private static function lockInfo(array $locks, array $s, array $keepers = [], string $kind = ''): array
+    {
+        $in = 14.0;
+        $L = $s['x'] + $in; $R = $s['x'] + $s['w'] - $in; $T = $s['y'] + $in; $B = $s['y'] + $s['h'] - $in;
+        foreach ($locks as &$p) {
+            [$x, $y] = $p;
+            $vert = min(abs($x - $L), abs($x - $R)) <= min(abs($y - $T), abs($y - $B));
+            [$a, $b, $ta, $tb] = $vert ? [$B - $y, $y - $T, 'от низа', 'от верха'] : [$x - $L, $R - $x, 'от левого края', 'от правого края'];
+            $near = $a <= $b;
+            $k = self::keeperFor($keepers, (string)($p[3] ?? ''), $kind);
+            $p = [round($x, 1), round($y, 1), ['sku' => (string)($p[2] ?? ''), 'd' => (int)round($near ? $a : $b), 'at' => $near ? $ta : $tb,
+                'd2' => (int)round($near ? $b : $a), 'at2' => $near ? $tb : $ta, 'k' => $k['sku'] ?? '', 'kn' => $k['name'] ?? '']];
+        }
+        return $locks;
     }
 
     /**
      * Детали состава на створке: отрезки деталей (привод, ножницы, углы…) и цапфы на них.
      * Стороны — от углов: ручки (снизу вверх), петель (снизу вверх), верх (от петель к ручке), низ (от ручки к петлям);
      * углы — со стороны ручки / петель, плечо v — по вертикали, h — по горизонтали. У фрамуги ручка сверху.
-     * → [[x, y] цапф, [[x1, y1, x2, y2, артикул] отрезков]]
+     * → [[x, y, артикул] цапф, [[x1, y1, x2, y2, артикул] отрезков], [x, y] ручки по приводу (G2) или null]
      */
     private function placeParts(string $type, array $s, array $parts): array
     {
@@ -2658,6 +2711,7 @@ final class Engine
         $span = fn(float $a, float $b, int $n) => $n <= 1 ? [($a + $b) / 2] : array_map(fn($i) => $a + ($b - $a) * $i / ($n - 1), range(0, $n - 1));
         $locks = [];
         $segs = [];
+        $handleAt = null;
         foreach ($parts as $it) {
             $side = (string)$it['lock_side'];
             $n = (int)$it['locks'];
@@ -2678,13 +2732,41 @@ final class Engine
                     foreach ($pos as $p) {
                         $leg = str_starts_with($p, 'v:') ? 'v' : 'h';
                         $d = (float)preg_replace('/^[vh]:/', '', $p);
-                        $locks[] = $leg === 'v' ? [$x0 + $vx * min($d, $lv), $y0 + $vy * min($d, $lv)] : [$x0 + $ux * min($d, $lh), $y0 + $uy * min($d, $lh)];
+                        $locks[] = $leg === 'v' ? [$x0 + $vx * min($d, $lv), $y0 + $vy * min($d, $lv), $sku, $side] : [$x0 + $ux * min($d, $lh), $y0 + $uy * min($d, $lh), $sku, $side];
                     }
                 }
                 continue;
             }
             if (!isset($edge[$side])) continue;
             [$x0, $y0, $dx, $dy, $sideLen] = $edge[$side];
+            // Цапфы от оси ручки (как в каталоге): «g:400» — ручка в 400 мм от начала стороны (G2), «+118» / «-349» — цапфа дальше / ближе по стороне
+            $grip = null; $rel = []; $abs = [];
+            foreach ($pos as $p) {
+                if (preg_match('/^g:\s*([\d.]+)$/i', $p, $m)) $grip = (float)$m[1];
+                elseif ($p[0] === '+' || $p[0] === '-') $rel[] = (float)$p;
+                else $abs[] = (float)$p;
+            }
+            if ($grip !== null || $rel) {
+                if ($grip !== null) {
+                    // Привод — от угловой передачи внизу (плечо ≈ 108 мм) вверх, верх рубится по высоте створки; ручка — на G2
+                    $from = $it['part_from'] === null || $it['part_from'] === '' ? 108.0 : (float)$it['part_from'];
+                    $from = max(0, min($from, $sideLen / 3));
+                    $len = $len > 0 ? max(50, min($len, $sideLen - $from - 108)) : 0;   // верх рубится под верхнюю угловую
+                    $hp = max(40, min($grip, $sideLen - 40));
+                    $handleAt = [$x0 + $dx * $hp, $y0 + $dy * $hp];
+                } else {
+                    $hp = !$tilt && $side === 'handle' ? $B - $hy : ($tilt && in_array($side, ['top', 'handle'], true) ? $cx - $L : $sideLen / 2);
+                    $len = $len > 0 ? min($len, $sideLen - 40) : 0;
+                    $from = max(0, min($hp - $len / 2, $sideLen - $len));
+                }
+                if ($len > 0) $segs[] = [$x0 + $dx * $from, $y0 + $dy * $from, $x0 + $dx * ($from + $len), $y0 + $dy * ($from + $len), $sku];
+                // Цапфа на отрубленной части привода (створка меньше наибольшей в диапазоне) или за стороной не ставится
+                foreach (array_merge(array_map(fn($o) => $hp + $o, $rel), array_map(fn($p) => $from + $p, $abs)) as $p) {
+                    if ($p < 15 || $p > $sideLen - 15 || ($len > 0 && ($p < $from - 1 || $p > $from + $len + 1))) continue;
+                    $locks[] = [$x0 + $dx * $p, $y0 + $dy * $p, $sku, $side];
+                }
+                continue;
+            }
             $centered = $it['part_from'] === null || $it['part_from'] === '';
             // Привод по центру ручки — между угловыми переключателями (~140 мм с каждого угла). Длина L в каталоге —
             // под наибольший размер диапазона; на створке меньше привод «садится» короче, цапфы — пропорционально.
@@ -2699,18 +2781,21 @@ final class Engine
             $from = max(0, min($from, $sideLen - $len));
             if (!empty($it['part_len'])) $segs[] = [$x0 + $dx * $from, $y0 + $dy * $from, $x0 + $dx * ($from + $len), $y0 + $dy * ($from + $len), $sku];
             if ($n <= 0) continue;
-            $ps = $pos ? array_map(fn($p) => (float)$p * $k, $pos) : $span(60, max(60, $len - 60), $n);
+            // Цапфы по чертежу: у привода по центру — пропорционально укорочению; у детали от угла (ножницы, удлинители) — на месте,
+            // а за обрезанным концом — нет (деталь рубится с дальнего конца)
+            $ps = $pos ? array_map(fn($p) => (float)$p * ($centered ? $k : 1.0), $pos) : $span(60, max(60, $len - 60), $n);
             if (!$pos && $centered) {
                 // Цапфы привода — в стороне от ручки
                 $mid = $len / 2;
                 $ps = array_map(fn($p) => abs($p - $mid) < 90 ? $p + ($p <= $mid ? -110 : 110) : $p, $ps);
             }
             foreach ($ps as $p) {
+                if ($pos && !$centered && $p > $len + 1) continue;
                 $p = max(0, min($p, $len));
-                $locks[] = [$x0 + $dx * ($from + $p), $y0 + $dy * ($from + $p)];
+                $locks[] = [$x0 + $dx * ($from + $p), $y0 + $dy * ($from + $p), $sku, $side];
             }
         }
-        return [$locks, $segs];
+        return [$locks, $segs, $handleAt];
     }
 
     private function sashFittingsBase(string $type, array $s): array

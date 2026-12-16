@@ -1307,6 +1307,8 @@ tr.is-noprice td { background: #fff1f1; }
 .drawing .hw-part line { stroke: #7d8894; stroke-width: 10; stroke-linecap: butt; opacity: .55; }
 .drawing .hw-part:hover line { stroke: var(--c-primary-hover); opacity: .9; }
 .drawing .hw-part-label { font-size: 30px; font-weight: 600; fill: #5d6875; text-anchor: middle; dominant-baseline: middle; pointer-events: none; paint-order: stroke; stroke: rgb(255 255 255 / .8); stroke-width: 6px; }
+/* Расстояние до цапфы от ближнего угла створки (мм по фальцу) — рядом с красной точкой прижима */
+.drawing .lock-dist { font-size: 26px; font-weight: 700; fill: #c2242c; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: rgb(255 255 255 / .9); stroke-width: 6px; cursor: help; }
 
 /* ---------- Меню «Разделить раму» ---------- */
 /* Меню правой кнопки — компактное: импост в точке щелчка, деление на блоки, соединители списком с разрезом профиля */

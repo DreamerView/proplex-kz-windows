@@ -369,7 +369,7 @@ export default {
           <template v-if="c.sash && openK(c) > 0">
             <rect :x="c.light.x" :y="c.light.y" :width="c.light.w" :height="c.light.h" :fill="'url(#' + uid + (outside ? 'room' : 'sky') + ')'"/>
             <rect :x="c.light.x + 3" :y="c.light.y + 3" :width="c.light.w - 6" :height="c.light.h - 6" class="rebate-seal"/>
-            <rect v-for="(p, i) in c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"/>
+            <rect v-for="(p, i) in c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"><title>{{ keeperTitle(p) }}</title></rect>
           </template>
           <g :transform="sashTf(c)" :class="{ 'sash-open': openK(c) > 0 }">
             <template v-if="c.sash">
@@ -514,7 +514,7 @@ export default {
             </g>
           </template>
           <g v-if="c.sash && !c.passive && !c.no_hw && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
-          <template v-if="c.sash && c.sash.locks && showLocks && !outside && !compact && !bare && !openK(c)">
+          <template v-if="c.sash && c.sash.locks && !c.no_hw && showLocks && !outside && !compact && !bare && !openK(c)">
             <!-- Детали фурнитуры по фальцу створки: привод, ножницы, углы, промежуточное запирание (по составу фурнитуры) -->
             <g v-for="(p, i) in c.sash.parts || []" :key="'pt' + i" class="hw-part">
               <line :x1="p[0]" :y1="p[1]" :x2="p[2]" :y2="p[3]"/>
@@ -522,8 +522,10 @@ export default {
             </g>
             <text v-for="(p, i) in partLabels(c)" :key="'ptl' + i" :x="p.x" :y="p.y" :transform="p.rot ? 'rotate(-90 ' + p.x + ' ' + p.y + ')' : ''" class="hw-part-label">{{ p.t }}</text>
             <circle v-for="(p, i) in c.sash.locks" :key="'l' + i" :cx="p[0]" :cy="p[1]" r="15" class="lock-point" :class="{ 'lock-point--burglar': (c.hw_codes || []).includes('burglar') }">
-              <title>Точка прижима (запорная цапфа)</title>
+              <title>{{ lockTitle(p) }}</title>
             </circle>
+            <!-- Где цапфа: мм по фальцу от ближнего угла створки (стрелка — от какого) и какая ответная планка на раме против неё -->
+            <text v-for="(l, i) in lockLabels(c)" :key="'ld' + i" :x="l.x" :y="l.y" class="lock-dist" :style="{ textAnchor: l.a, fontSize: l.fs + 'px', strokeWidth: l.fs / 5 + 'px' }">{{ l.t }}<tspan v-if="l.k" :x="l.x" :dy="l.fk * 1.15" :style="{ fontSize: l.fk + 'px', fontWeight: 600, fill: '#4d5866' }">{{ l.k }}</tspan><title>{{ l.title }}</title></text>
           </template>
         </g>
       </g>
@@ -871,6 +873,40 @@ export default {
       triplex: 'g-triplex', single: 'g-single', frost: 'g-frost', pattern: 'g-pattern', panel: 'panel' };
     /** Сэндвич-панель — в цвет профиля своей стороны (или белая), стекло — по виду. */
     const panelColor = () => (outside.value ? g.value.panel_out : g.value.panel_in) || null;
+    /** Подсказка цапфы: деталь, расстояние от углов (считает сервер — по положению цапф на детали из каталога) и ответная планка. */
+    function lockTitle(p) {
+      const i = p[2];
+      if (!i) return 'Точка прижима (запорная цапфа)';
+      return 'Цапфа' + (i.sku ? ' ' + i.sku : '') + ': ' + i.d + ' мм ' + i.at + ' (' + i.d2 + ' мм ' + i.at2 + ') — по фальцу створки'
+        + (i.k ? '\nОтветная планка на раме: ' + i.k + ' — ' + i.kn : '');
+    }
+    /** Подсказка ответной планки на раме (видна за открытой створкой). */
+    function keeperTitle(p) {
+      const i = p[2];
+      return i?.k ? 'Ответная планка ' + i.k + ' — ' + i.kn + '\nпротив цапфы ' + (i.sku || '') + ', ' + i.d + ' мм ' + i.at : 'Ответная планка (зацеп) на раме';
+    }
+    const ARROW = { 'от верха': '↑', 'от низа': '↓', 'от левого края': '←', 'от правого края': '→' };
+    /** Подписи у цапф: «↑344» — мм от верхнего угла по фальцу, ниже — артикул ответной планки; внутрь створки от кромки. */
+    function lockLabels(c) {
+      const out = [];
+      if (c.no_hw) return out;
+      const sx = c.sash.x + c.sash.w / 2, sy = c.sash.y + c.sash.h / 2;
+      // Размер — как у подписей отверстий: крупнее на больших изделиях, чтобы читалось при любом масштабе
+      const fs = 32 * labelK.value, fk = 24 * labelK.value, gap = 22 * labelK.value;
+      for (const p of c.sash.locks || []) {
+        const i = p[2];
+        if (!i || !(i.d >= 0)) continue;
+        const vert = i.at in ARROW && /низа|верха/.test(i.at);
+        const left = p[0] < sx, top = p[1] < sy;
+        out.push({
+          x: vert ? p[0] + (left ? gap : -gap) : p[0],
+          y: vert ? p[1] - (i.k ? fk * 0.55 : 0) : p[1] + (top ? gap + fs * 0.6 : -gap - fs * 0.4 - (i.k ? fk * 1.15 : 0)),
+          a: vert ? (left ? 'start' : 'end') : 'middle', fs, fk,
+          t: (ARROW[i.at] || '') + i.d, k: i.k || '', title: lockTitle(p),
+        });
+      }
+      return out;
+    }
     /** Подписи деталей фурнитуры (артикул) — по одной на деталь, у длинных отрезков, внутрь створки. */
     function partLabels(c) {
       const out = [], seen = new Set();
@@ -880,8 +916,11 @@ export default {
         if (len < 180 || seen.has(p[4])) continue;
         seen.add(p[4]);
         const vert = Math.abs(p[2] - p[0]) < Math.abs(p[3] - p[1]);
-        // у вертикальных деталей — ближе к низу (по центру стороны ручки — ручка)
-        const t = vert ? 0.22 : 0.5;
+        // у вертикальных деталей — ближе к низу (по центру стороны ручки — ручка); место — подальше от цапф и их подписей
+        const near = (c.sash.locks || []).filter((l) => (vert ? Math.abs(l[0] - p[0]) : Math.abs(l[1] - p[1])) < 40).map((l) => (vert ? l[1] : l[0]));
+        const at = (k) => (vert ? p[1] + (p[3] - p[1]) * k : p[0] + (p[2] - p[0]) * k);
+        const room = (k) => Math.min(Infinity, ...near.map((v) => Math.abs(v - at(k))));
+        const t = (vert ? [0.22, 0.35, 0.65, 0.5, 0.8] : [0.5, 0.35, 0.65, 0.25, 0.75]).reduce((best, k) => (room(best) >= 160 || room(k) <= room(best) ? best : k));
         const mx = p[0] + (p[2] - p[0]) * t, my = p[1] + (p[3] - p[1]) * t;
         // смещение внутрь створки, чтобы подпись не легла на цапфы
         const x = vert ? mx + (mx < sx ? 42 : -30) : mx, y = vert ? my : my + (my < sy ? 48 : -30);
@@ -1343,6 +1382,6 @@ export default {
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
-      frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels };
+      frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },
 };

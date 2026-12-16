@@ -137,10 +137,14 @@ export default {
           a = x0 + from * kx; c = x0 + (from + len) * kx; b = d = y;
         }
         if (right.value) { a = g.value.VW - a; c = g.value.VW - c; }
-        // Цапфы: по «Цапфы, мм» детали (мм от начала, у угла — v:/h:), иначе равномерно
+        // Цапфы: по «Цапфы, мм» детали (мм от начала, у угла — v:/h:, у привода — g: и ±от ручки), иначе равномерно
         const cams = [];
         const q = Math.max(1, Math.round(+r.qty || 1));
-        const pos = String(r.cam_pos || '').split(',').map((v) => parseFloat(String(v).replace(/^[vh]:/i, ''))).filter((v) => v >= 0 && v <= len);
+        // «g:400» — ручка в 400 мм от начала стороны, «+118» / «-349» — цапфа от оси ручки (как в каталоге); иначе — мм от начала детали
+        const toks = String(r.cam_pos || '').split(',').map((v) => v.trim()).filter(Boolean);
+        const grip = toks.find((v) => /^g:/i.test(v));
+        const hp = grip ? parseFloat(grip.slice(2)) - from : len / 2;
+        const pos = toks.filter((v) => !/^g:/i.test(v)).map((v) => (/^[+-]/.test(v) ? hp + parseFloat(v) : parseFloat(v.replace(/^[vh]:/i, '')))).filter((v) => v >= 0 && v <= len);
         const ts = pos.length ? pos.map((v) => v / len) : Array.from({ length: +r.locks || 0 }, (_, i) => (i + 0.5) / r.locks);
         for (let k = 0; k < q; k++) for (const t of ts) cams.push([a + (c - a) * t, b + (d - b) * t]);
         const cls = String(r.slot).startsWith('hinge') || r.slot === 'mid_press' ? 'hinge' : String(r.slot).startsWith('scissors') ? 'sc' : r.slot === 'drive' ? 'drive' : 'other';

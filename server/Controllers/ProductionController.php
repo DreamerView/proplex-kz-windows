@@ -43,14 +43,17 @@ final class ProductionController
         $perOrder = []; // id задания → [id заказа → штук изделий]
         $numbers = [];  // id задания → номера заказов, в которых есть изделия (по порядку заказов)
         $done = [];     // id задания → отметок выполнения
+        $m2 = [];       // id задания → м² изделий (ширина × высота × штук — как у заказа в «Заказах»)
         if ($ids) {
             $in = implode(',', $ids);
-            $rows = $pdo->query('SELECT jo.job_id, o.id, o.number, SUM(GREATEST(1, c.quantity)) units FROM ' . self::t('job_orders') . ' jo JOIN '
-                . self::t('calculations') . ' c ON c.order_id = jo.order_id JOIN ' . self::t('orders') . " o ON o.id = jo.order_id
+            $rows = $pdo->query('SELECT jo.job_id, o.id, o.number, SUM(GREATEST(1, c.quantity)) units,
+                    SUM(GREATEST(1, c.quantity) * COALESCE(JSON_EXTRACT(c.construction, \'$.width\'), 0) * COALESCE(JSON_EXTRACT(c.construction, \'$.height\'), 0)) / 1000000 m2 FROM '
+                . self::t('job_orders') . ' jo JOIN ' . self::t('calculations') . ' c ON c.order_id = jo.order_id JOIN ' . self::t('orders') . " o ON o.id = jo.order_id
                 WHERE jo.job_id IN ($in) GROUP BY jo.job_id, o.id, o.number ORDER BY jo.job_id, o.id")->fetchAll();
             foreach ($rows as $r) {
                 $perOrder[(int)$r['job_id']][(int)$r['id']] = (int)$r['units'];
                 $numbers[(int)$r['job_id']][] = $r['number'];
+                $m2[(int)$r['job_id']] = ($m2[(int)$r['job_id']] ?? 0) + (float)$r['m2'];
             }
             $done = $pdo->query('SELECT job_id, COUNT(*) FROM ' . self::t('job_progress') . " WHERE job_id IN ($in) GROUP BY job_id")->fetchAll(\PDO::FETCH_KEY_PAIR);
         }
@@ -60,6 +63,7 @@ final class ProductionController
             $j['steps'] = self::stepsOf($j['steps'] ?? null);
             $j['orders'] = array_values(array_unique($numbers[$id] ?? []));
             $j['units'] = $units;
+            $j['m2'] = round($m2[$id] ?? 0, 2);
             $j['progress'] = $units && $stageCount ? round(min(100, (int)($done[$id] ?? 0) / ($units * $stageCount) * 100)) : 0;
             $j['status_label'] = self::STATUSES[$j['status']] ?? $j['status'];
             // Заказы задания с клиентами (и заказы без изделий) — чтобы в списке было видно, чьи заказы в работе
@@ -114,6 +118,12 @@ final class ProductionController
         $in_ = implode(',', $ids);
         $found = $pdo->query('SELECT id FROM ' . self::t('orders') . " WHERE id IN ($in_)")->fetchAll(\PDO::FETCH_COLUMN);
         if (count($found) !== count($ids)) throw new HttpException('Некоторые заказы не найдены', 422);
+        // Заказ уже в задании в цех — второй раз не берём: изделия получили бы вторую маркировку и попали бы в цех дважды
+        $taken = $pdo->query('SELECT o.number, j.number job FROM ' . self::t('job_orders') . ' jo JOIN ' . self::t('jobs') . ' j ON j.id = jo.job_id JOIN '
+            . self::t('orders') . " o ON o.id = jo.order_id WHERE jo.order_id IN ($in_) ORDER BY o.id, j.id")->fetchAll();
+        if ($taken) {
+            throw new HttpException('Ошибка валидации', 422, ['order_ids' => 'Уже в цеху: ' . implode(', ', array_map(fn($t) => "заказ №{$t['number']} — задание {$t['job']}", $taken))]);
+        }
         $items = (int)$pdo->query('SELECT COUNT(*) FROM ' . self::t('calculations') . " WHERE order_id IN ($in_)")->fetchColumn();
         if (!$items) throw new HttpException('В выбранных заказах нет изделий', 422);
 
@@ -336,7 +346,8 @@ final class ProductionController
             foreach ($res['cuts'] as $cut) {
                 $role = (string)($roles[(int)($cut['article_id'] ?? 0)] ?? $cut['role'] ?? '');
                 foreach (\App\Calc\CutOptimizer::pieces($cut) as $pc) {
-                    $bars[] = ['sku' => $cut['sku'], 'name' => $cut['name'], 'label' => $pc['label'], 'len' => $pc['len'], 'angle' => $pc['angle'],
+                    // Москитный профиль — всегда прямой рез 90° (и у расчётов, зафиксированных раньше «на ус»)
+                    $bars[] = ['sku' => $cut['sku'], 'name' => $cut['name'], 'label' => $pc['label'], 'len' => $pc['len'], 'angle' => $role === 'mosq_profile' ? 90 : $pc['angle'],
                         'role' => $role, 'reinf' => str_starts_with($role, 'reinf_'), 'bead' => $role === 'bead', 'mosq' => $role === 'mosq_profile'];
                 }
             }

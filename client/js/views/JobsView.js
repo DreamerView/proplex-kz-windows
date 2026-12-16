@@ -3,7 +3,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { date, today, STATUS_TONE } from '../format.js';
 import OrderPicker from '../components/OrderPicker.js';
-import ShopNow, { jobNo, plural } from '../components/ShopNow.js';
+import { jobNo, plural } from '../components/ShopNow.js';
 
 const JOB_TONE = { new: 'blue', in_work: 'orange', done: 'green' };
 const MAX_CLIENTS = 3; // строк клиентов в строке задания; больше — «+N клиентов»
@@ -14,26 +14,23 @@ const norm = (s) => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/
 
 export default {
   name: 'JobsView',
-  components: { OrderPicker, ShopNow },
+  components: { OrderPicker },
   template: `
-    <!-- Цех сейчас: кто у станков и над каким заданием -->
-    <shop-now/>
-
-    <!-- Шапка: фильтр по состоянию, поиск и новое задание -->
+    <!-- Шапка: фильтр по состоянию, поиск и новое задание (строка «Цех сейчас» — на доске цеха, здесь не нужна) -->
     <div class="jobs-bar jl-bar">
       <div class="seg jobs-bar__seg" role="group" aria-label="Состояние заданий">
         <button type="button" :class="{ 'is-active': !jf }" @click="jf = ''">Все <i>{{ matched.length }}</i></button>
         <button v-for="(t, k) in JOB_NAMES" :key="k" type="button" :class="{ 'is-active': jf === k }" @click="jf = k">{{ t }} <i>{{ counts[k] }}</i></button>
       </div>
-      <span class="jl-bar__about" title="Задание объединяет заказы: маркировка изделий, документы для участков и доска этапов.">маркировка · документы участкам · доска этапов</span>
       <span class="jl-bar__tools">
         <input v-model.trim="q" type="search" class="jl-bar__q" placeholder="Клиент, № заказа или задания" aria-label="Найти задание: клиент, номер заказа или задания">
         <button class="btn" @click="creating = !creating">{{ creating ? 'Скрыть' : '+ Новое задание' }}</button>
       </span>
     </div>
 
-    <order-picker v-if="creating" v-model="form.order_ids" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" :work="['contract', 'prepaid']"
-                  title="Новое задание в цех" hint="отметьте заказы — изделия получат маркировку и попадут на доску этапов" action="Создать задание" @run="create">
+    <!-- Новое задание: заказы строками по дате; заказы, которые уже в цеху (в другом задании), сюда не попадают -->
+    <order-picker v-if="creating" v-model="form.order_ids" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" :work="['contract', 'prepaid']" flat
+                  title="Новое задание в цех" hint="заказы, которые уже в цеху, сюда не попадают" action="Создать задание" @run="create">
       <div class="opt-grid jobs-new">
         <label class="opt-f"><span>Название (необязательно)</span><span class="ig"><input v-model.trim="form.title" placeholder="Партия на неделю, бригада 1…"></span></label>
         <label class="opt-f"><span>Срок готовности</span><span class="ig"><input type="date" v-model="form.due_date"></span></label>
@@ -51,7 +48,7 @@ export default {
       <p v-else-if="!shownJobs.length" class="muted empty">{{ q ? 'Ничего не найдено по «' + q + '»' + (jf ? ' среди «' + JOB_NAMES[jf] + '»' : '') + '.' : 'Нет заданий в этом состоянии.' }}</p>
       <div v-else class="jl-list">
         <div class="jl-head" aria-hidden="true">
-          <span class="jl-no">№</span><span>Задание</span><span>Клиенты и заказы</span><span class="jl-r">Изделий</span><span>Готовность</span><span>Срок</span><span>Статус</span>
+          <span class="jl-no">№</span><span>Задание</span><span>Клиенты и заказы</span><span class="jl-c">Изделий</span><span class="jl-c">м²</span><span class="jl-c">Передано</span><span>Готовность</span><span>Срок</span><span>Статус</span>
         </div>
         <router-link v-for="(j, i) in shownJobs" :key="j.id" :to="'/jobs/' + j.id" class="jl-row" :class="['jl-row--' + j.status, { 'is-late': j.late }]">
           <span class="jl-no">{{ i + 1 }}</span>
@@ -68,6 +65,8 @@ export default {
             <span v-if="!j.shown.length" class="jl-none">нет заказов</span>
           </span>
           <span class="jl-units"><b>{{ j.units }}</b> изд.</span>
+          <span class="jl-m2" :title="'Площадь изделий задания: ' + m2(j.m2) + ' м²'"><b>{{ +j.m2 ? m2(j.m2) : '—' }}</b><small class="jl-narrow"> м²</small></span>
+          <span class="jl-date" :title="'Передано в цех ' + dateTime(j.created_at)"><small class="jl-narrow">передано </small>{{ date(j.created_at) }}</span>
           <span class="jl-prog" :title="'Готовность ' + j.pct + '% — доля отмеченных этапов по изделиям'">
             <i class="jl-prog__bar"><i :style="{ width: j.pct + '%' }"></i></i><b>{{ j.pct }}%</b>
           </span>
@@ -165,14 +164,24 @@ export default {
       for (const list of [api.purchaseCandidates, api.cuttingCandidates]) {
         try {
           const c = await list();
-          candidates.value = c.data.filter((o) => +o.items_qty > 0);
+          // Заказ уже в задании (в цеху) — второй раз не предлагаем
+          candidates.value = c.data.filter((o) => +o.items_qty > 0 && !String(o.jobs ?? '').trim());
           statuses.value = c.statuses;
+          // Заказы из ссылки («В цех» у заказа), которых нет в списке, — не отмечаем: уже в цеху или без изделий
+          const ok = new Set(candidates.value.map((o) => o.id));
+          if (form.order_ids.some((id) => !ok.has(id))) {
+            form.order_ids = form.order_ids.filter((id) => ok.has(id));
+            error.value = 'Заказ из ссылки не добавлен: он уже в задании в цех или в нём нет изделий.';
+          }
           break;
         } catch (e) { /* нет прав на этот список — следующий */ }
       }
     });
 
+    const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 1, minimumFractionDigits: 0 });
+    /** «2026-12-17 10:05:00» → «17.12.2026 10:05» — когда задание создано (передано в цех). */
+    const dateTime = (v) => { const t = String(v ?? '').slice(11, 16); return date(v) + (t ? ' ' + t : ''); };
     return { jf, q, JOB_NAMES, matched, counts, shownJobs, jobs, loading, loadError, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create,
-      date, orderNo, plural, tone: STATUS_TONE, jobTone: JOB_TONE };
+      date, dateTime, m2, orderNo, plural, tone: STATUS_TONE, jobTone: JOB_TONE };
   },
 };

@@ -10,7 +10,7 @@ import Ico from '../components/Ico.js';
 import JointIcon from '../components/JointIcon.js';
 import TplIcon from '../components/TplIcon.js';
 import ParamTiles from '../hwkit/ParamTiles.js';
-import { CONN_ICONS, ADDON_ICONS, splitIcon, presetIcon, connSection } from '../profileIcons.js';
+import { CONN_ICONS, ADDON_ICONS, splitIcon, connSection } from '../profileIcons.js';
 import { hwOptIcon, glassOptIcon } from '../optIcons.js';
 import { SLOPE_PLAN } from '../nodeFigs.js';
 import CutBar from '../components/CutBar.js';
@@ -187,7 +187,7 @@ export default {
           </div>
           <div class="bar-drop" :class="{ 'is-open': pop === 'glass', 'is-flip': popFlip && pop === 'glass' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass', 'is-set': glassSet }" :title="'Армирование и цена стекла: ' + glassSummary" @click="pop = pop === 'glass' ? '' : 'glass'">
-              <span class="bar-chip__t">Армирование</span><small v-if="reinfShort !== 'авто'" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__t">Армирование</span><small v-if="reinfShort" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
               <div class="bar-drop__head"><b>Армирование и цена стекла</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <label class="cf__row cf__row--wide" title="Если стеклопакеты заказываются на стороне — цена за м² заменит цену из справочника для этого изделия">
@@ -197,18 +197,19 @@ export default {
             <label v-for="(label, key) in { frame: 'Арм. рамы', sash: 'Арм. створки', mullion: 'Арм. импоста' }" :key="key" class="cf__col">
               <span>{{ label }}</span>
               <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!reinfOptions[key]?.length">
-                <option value="" title="Толщина по умолчанию (рама и створка 1,5, импост 2,0 мм — «Параметры расчёта»); для длинных брусков — жёстче, если нужно">авто</option>
-                <option v-for="o in reinfOptions[key] || []" :key="o.id" :value="o.id" :title="o.name + (o.fit === false ? ' — не подходит: ' + o.why : '')">{{ o.thickness ? o.thickness.toFixed(1).replace('.', ',') + ' мм · ' : '' }}{{ o.code || o.sku }}{{ o.fit === false ? ' ✗ не подходит' : '' }}</option>
+                <option value="" title="Толщина по умолчанию (рама и створка 1,5, импост 2,0 мм — «Параметры расчёта»); для длинных брусков — жёстче, если нужно">авто{{ reinfAutoText(key, reinfOptions[key]) ? ' — ' + reinfAutoText(key, reinfOptions[key]) : '' }}</option>
+                <option v-for="o in reinfOptions[key] || []" :key="o.id" :value="o.id" :title="o.name + (o.fit === false ? ' — не подходит: ' + o.why : '')">{{ reinfText(o) }}{{ o.fit === false ? ' ✗ не подходит' : '' }}</option>
               </select>
             </label>
           </div>
+          <p class="reinf-now" title="Какой металл сейчас в расчёте: «авто» подбирает сам по профилю и длине бруска; выберите вручную, чтобы поменять">Сейчас: <template v-for="(r, i) in reinfNowList" :key="r.k">{{ i ? ' · ' : '' }}{{ r.t }} <b>{{ r.v }}</b><small v-if="r.auto"> авто</small></template></p>
           <!-- Дверной блок своей (дверной) системы рядом с окном — армирование двери отдельно -->
           <div v-if="doorReinf" class="reinf-grid reinf-grid--door">
             <label v-for="(label, key) in { door_frame: 'Дверь: арм. рамы', door_sash: 'Дверь: арм. створки' }" :key="key" class="cf__col">
               <span>{{ label }}</span>
               <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!doorReinf[key.slice(5)]?.length">
-                <option value="">авто</option>
-                <option v-for="o in doorReinf[key.slice(5)] || []" :key="o.id" :value="o.id" :title="o.name">{{ o.thickness ? o.thickness.toFixed(1).replace('.', ',') + ' мм · ' : '' }}{{ o.code || o.sku }}</option>
+                <option value="">авто{{ reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) ? ' — ' + reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) : '' }}</option>
+                <option v-for="o in doorReinf[key.slice(5)] || []" :key="o.id" :value="o.id" :title="o.name">{{ reinfText(o) }}</option>
               </select>
             </label>
           </div>
@@ -672,8 +673,6 @@ export default {
               <router-link v-if="lockOrderId" :to="'/orders/' + lockOrderId">Снимите замок в заказе</router-link><template v-else>Снимите замок в заказе</template>
               <small v-if="savedItem">В заказе: <b>{{ money(savedItem.total) }}</b><template v-if="savedItem.qty > 1"> за {{ savedItem.qty }} шт</template></small></div>
           </div>
-          <p v-if="draftRestored" class="alert alert--info draft-note">↺ Восстановлен несохранённый расчёт (после обновления страницы).
-            <button type="button" class="link-btn" @click="dropDraft">Вернуть сохранённый</button></p>
         <div v-if="result" class="price-card">
           <div class="price-card__main"><span>Цена{{ t.quantity > 1 ? ' за 1 шт' : '' }}</span><b>{{ money(t.price) }}</b></div>
           <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="tab = 'bom'"
@@ -985,12 +984,12 @@ export default {
             <label v-if="['turn', 'tilt_turn'].some((k) => String(selNode.sash || '').startsWith(k))" class="check check--sm" title="Балконная защёлка и ручка-ракушка">
               <input type="checkbox" v-model="selNode.balcony"> Балконная дверь</label>
           </div>
-          <!-- Деление импостами: готовые схемы одной строкой, ниже — размеры частей ряда и инструменты -->
+          <!-- Деление импостом: вертикально или горизонтально; ниже — размеры частей ряда и инструменты -->
           <div class="insp-sec split-sec">
-            <span class="insp-sec__t split-sec__t">Деление
-              <i class="split-sec__q" title="Кнопки делят выбранную ячейку (или все выбранные) поровну. Импост точно в нужном месте — правой кнопкой по чертежу → «Импост в этой точке». Импост можно тянуть мышью; выбранный импост удаляется клавишей Delete.">?</i></span>
-            <div class="split-row">
-              <button v-for="s in SPLITS" :key="s.k" type="button" class="split-btn" :title="s.t" @click="applySplit(s.p)" v-html="s.ico"></button>
+            <span class="insp-sec__t split-sec__t">Импост
+              <i class="split-sec__q" title="Кнопки делят выбранную ячейку (или все выбранные) пополам. Ещё часть — «＋» ниже. Импост точно в нужном месте — правой кнопкой по чертежу → «Импост в этой точке». Импост можно тянуть мышью; выбранный импост удаляется клавишей Delete.">?</i></span>
+            <div class="split-row split-row--two">
+              <button v-for="s in SPLITS" :key="s.k" type="button" class="split-btn split-btn--l" :title="s.t" @click="applySplit(s.p)"><span class="split-btn__i" v-html="s.ico"></span>{{ s.l }}</button>
             </div>
             <div v-if="parent" class="split-parts">
               <span class="split-parts__t" :title="(parent.split === 'v' ? 'Ширины' : 'Высоты') + ' частей ряда, мм — последняя часть добирает остаток'">{{ parent.split === 'v' ? 'Ширины' : 'Высоты' }}</span>
@@ -1065,6 +1064,9 @@ export default {
             <button type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button class="btn btn--sm" @click="save" :disabled="!result || saving || orderLocked" :title="orderLocked ? 'Заказ закрыт замком — снимите замок в заказе' : null">Сохранить</button>
           </div>
+          <!-- После обновления страницы открылся несохранённый вариант — тихой строкой у «Сохранить», а не плашкой над ценой -->
+          <p v-if="draftRestored" class="draft-note" title="Страницу обновили до сохранения — открыт последний несохранённый вариант этого расчёта">↺ не сохранено
+            <button type="button" class="link-btn" @click="dropDraft">вернуть сохранённый</button></p>
           <div v-if="(orderId || calcId) && !orderLocked" class="save-box__more">
             <button v-if="orderId" class="link-btn" @click="saveAndBack" :disabled="!result || saving">Сохранить и вернуться к заказу</button>
             <button v-if="calcId" class="link-btn" @click="saveAsNew" :disabled="saving" title="Сохранить как новый расчёт, этот не меняется">Сохранить копией</button>
@@ -1154,34 +1156,40 @@ export default {
           </div>
         </div>
         <div v-if="sealDlg" class="modal-back" @click.self="sealDlg = false" @keydown.esc="sealDlg = false">
+          <!-- Компактно: переключатель «Протянутый / Отдельный»; у отдельного — резина притвора и остекления мелкими строками -->
           <div class="modal seal-dlg" role="dialog" aria-modal="true" aria-label="Уплотнитель">
-            <div class="modal__head"><b>Уплотнитель — {{ curSys?.name || 'система' }}</b><button type="button" class="icon-btn" title="Закрыть" @click="sealDlg = false">✕</button></div>
+            <div class="modal__head"><b>Уплотнитель <small class="muted">{{ curSys?.name || '' }}</small></b><button type="button" class="icon-btn" title="Закрыть" @click="sealDlg = false">✕</button></div>
             <div class="seal-dlg__body">
-              <label class="seal-dlg__mode" :class="{ 'is-on': sealPulled }"><input type="radio" :checked="sealPulled" @change="setSealPulled(true)">
-                <span><b>Протянутый в профиль</b><small>отдельный уплотнитель не считается, рама, створка, импост и штапик дороже<template v-if="curSys?.seal_pulled_pct"> на {{ curSys.seal_pulled_pct }}%</template></small></span></label>
-              <label class="seal-dlg__mode" :class="{ 'is-on': !sealPulled }"><input type="radio" :checked="!sealPulled" @change="setSealPulled(false)">
-                <span><b>Отдельный уплотнитель</b><small>резина закладывается в паз — выберите под прижим и под стеклопакет</small></span></label>
-              <fieldset class="seal-dlg__grp" :disabled="sealPulled">
-                <legend>Притвор (рама + створка) — под прижим</legend>
-                <label class="seal-opt" :class="{ 'is-on': !sealPick.seal_contour_id }"><input type="radio" :checked="!sealPick.seal_contour_id" @change="setSeal('seal_contour_id', null)">
-                  <span>По умолчанию системы<small>{{ sealDefault('seal_contour')?.name || 'не задан в справочнике' }}</small></span></label>
-                <label v-for="a in sealsOf('seal_contour')" :key="a.id" class="seal-opt" :class="{ 'is-on': +sealPick.seal_contour_id === a.id }">
-                  <input type="radio" :checked="+sealPick.seal_contour_id === a.id" @change="setSeal('seal_contour_id', a.id)">
-                  <span><b>{{ a.sku }}</b> {{ a.name }}<small><template v-if="a.dims">геометрия {{ a.dims }} · </template>{{ money(a.price) }}/{{ a.unit || 'м' }}<template v-if="a.system_id === null"> · общий</template></small></span></label>
-                <p v-if="!sealsOf('seal_contour').length" class="muted small">Уплотнителей притвора нет — «Материалы и цены → Номенклатура», роль «Уплотнитель притвора».</p>
-              </fieldset>
-              <fieldset class="seal-dlg__grp" :disabled="sealPulled">
-                <legend>Остекление — под стеклопакет{{ sealGlassMm ? ' ' + sealGlassMm + ' мм' : '' }}</legend>
-                <label class="seal-opt" :class="{ 'is-on': !sealPick.seal_glass_id }"><input type="radio" :checked="!sealPick.seal_glass_id" @change="setSeal('seal_glass_id', null)">
-                  <span>Авто — по толщине стеклопакета<small>{{ sealDefault('seal_glass')?.name || 'не задан в справочнике' }}</small></span></label>
-                <label v-for="a in sealsOf('seal_glass')" :key="a.id" class="seal-opt" :class="{ 'is-on': +sealPick.seal_glass_id === a.id, 'is-off': sealFit(a) === false }">
-                  <input type="radio" :checked="+sealPick.seal_glass_id === a.id" @change="setSeal('seal_glass_id', a.id)">
-                  <span><b>{{ a.sku }}</b> {{ a.name }}
-                    <small><template v-if="a.dims">геометрия {{ a.dims }} · </template><template v-if="a.glass_from !== null || a.glass_to !== null">под СП {{ a.glass_from ?? '…' }}–{{ a.glass_to ?? '…' }} мм · </template>{{ money(a.price) }}/{{ a.unit || 'м' }}</small></span>
-                  <em v-if="sealFit(a) === true" class="seal-opt__fit">подходит</em><em v-else-if="sealFit(a) === false" class="seal-opt__fit is-bad">под другой СП</em></label>
-                <p v-if="!sealsOf('seal_glass').length" class="muted small">Уплотнителей остекления нет — «Материалы и цены → Номенклатура», роль «Уплотнитель остекления».</p>
-              </fieldset>
-              <p class="muted small">Геометрия резины и «СП от–до» задаются у артикула в «Материалах и ценах» (колонки «Геометрия», «СП от», «СП до»). Выбор сохраняется в изделии.</p>
+              <div class="seg seg--xs seal-dlg__seg" role="radiogroup" aria-label="Какой уплотнитель">
+                <button type="button" role="radio" :aria-checked="sealPulled" :class="{ 'is-active': sealPulled }" @click="setSealPulled(true)"
+                        :title="'Протянутый в профиль: отдельный уплотнитель не считается, рама, створка, импост и штапик дороже' + (+curSys?.seal_pulled_pct ? ' на ' + +curSys.seal_pulled_pct + '%' : '')">Протянутый<small v-if="+curSys?.seal_pulled_pct"> +{{ +curSys.seal_pulled_pct }}%</small></button>
+                <button type="button" role="radio" :aria-checked="!sealPulled" :class="{ 'is-active': !sealPulled }" @click="setSealPulled(false)"
+                        title="Отдельная резина закладывается в паз — под прижим и под стеклопакет">Отдельный</button>
+              </div>
+              <p v-if="sealPulled" class="seal-dlg__note">Резина уже в профиле — отдельно не считается.</p>
+              <template v-else>
+                <div class="seal-dlg__grp" role="radiogroup" aria-label="Притвор — под прижим">
+                  <span class="seal-dlg__h">Притвор <small>под прижим</small></span>
+                  <label class="seal-opt" :class="{ 'is-on': !sealPick.seal_contour_id }" :title="sealDefault('seal_contour')?.name || 'не задан в справочнике'"><input type="radio" :checked="!sealPick.seal_contour_id" @change="setSeal('seal_contour_id', null)">
+                    <span class="seal-opt__n">по системе</span><small>{{ sealDefault('seal_contour')?.sku || '—' }}</small></label>
+                  <label v-for="a in sealsOf('seal_contour')" :key="a.id" class="seal-opt" :class="{ 'is-on': +sealPick.seal_contour_id === a.id }"
+                         :title="a.name + (a.dims ? ' · геометрия ' + a.dims : '') + (a.system_id === null ? ' · общий' : '')">
+                    <input type="radio" :checked="+sealPick.seal_contour_id === a.id" @change="setSeal('seal_contour_id', a.id)">
+                    <span class="seal-opt__n"><b>{{ a.sku }}</b> {{ a.name }}</span><small>{{ money(a.price) }}/{{ a.unit || 'м' }}</small></label>
+                  <p v-if="!sealsOf('seal_contour').length" class="seal-dlg__note">Нет в «Материалах и ценах» (роль «Уплотнитель притвора»).</p>
+                </div>
+                <div class="seal-dlg__grp" role="radiogroup" aria-label="Остекление — под стеклопакет">
+                  <span class="seal-dlg__h">Остекление <small>под СП{{ sealGlassMm ? ' ' + sealGlassMm + ' мм' : '' }}</small></span>
+                  <label class="seal-opt" :class="{ 'is-on': !sealPick.seal_glass_id }" :title="sealDefault('seal_glass')?.name || 'не задан в справочнике'"><input type="radio" :checked="!sealPick.seal_glass_id" @change="setSeal('seal_glass_id', null)">
+                    <span class="seal-opt__n">авто по толщине СП</span><small>{{ sealDefault('seal_glass')?.sku || '—' }}</small></label>
+                  <label v-for="a in sealsOf('seal_glass')" :key="a.id" class="seal-opt" :class="{ 'is-on': +sealPick.seal_glass_id === a.id, 'is-off': sealFit(a) === false }"
+                         :title="a.name + (a.dims ? ' · геометрия ' + a.dims : '') + (a.glass_from !== null || a.glass_to !== null ? ' · под СП ' + (a.glass_from ?? '…') + '–' + (a.glass_to ?? '…') + ' мм' : '') + (sealFit(a) === false ? ' — под другой стеклопакет' : '')">
+                    <input type="radio" :checked="+sealPick.seal_glass_id === a.id" @change="setSeal('seal_glass_id', a.id)">
+                    <span class="seal-opt__n"><b>{{ a.sku }}</b> {{ a.name }}</span>
+                    <small><i v-if="sealFit(a) === true" class="seal-opt__fit">✓</i><i v-else-if="sealFit(a) === false" class="seal-opt__fit is-bad">✗</i>{{ money(a.price) }}/{{ a.unit || 'м' }}</small></label>
+                  <p v-if="!sealsOf('seal_glass').length" class="seal-dlg__note">Нет в «Материалах и ценах» (роль «Уплотнитель остекления»).</p>
+                </div>
+              </template>
             </div>
             <div class="modal__foot"><button type="button" class="btn btn--sm" @click="sealDlg = false">Готово</button></div>
           </div>
@@ -1297,7 +1305,7 @@ export default {
                 <span :class="cut.waste > 20 ? 'is-bad' : cut.waste > 10 ? 'is-mid' : 'is-ok'" title="Отход — обрезки короче делового остатка и пропилы">отход {{ cut.waste }}%</span></span>
             </header>
             <div v-for="(bar, i) in cut.bars" :key="i" class="cutv__row">
-              <span class="cutv__n" :title="bar.count === 2 ? 'Два хлыста сложены вместе — режутся парой' : 'Хлыст ' + (i + 1)">{{ bar.count === 2 ? '2×' : i + 1 }}</span>
+              <span class="cutv__n" :class="{ 'is-pair': bar.count === 2 }" :title="bar.count === 2 ? 'Два хлыста сложены вместе — режутся парой' : 'Хлыст ' + (i + 1)">{{ bar.count === 2 ? '2 хл.' : i + 1 }}</span>
               <cut-bar :bar="bar" :whip="cut.whip" :kerf="cutKerf" :trim="cutTrim" :color="cutColor" compact/>
               <span class="cutv__use" :title="'В дело ушло ' + bar.use + '% хлыста'"><i :style="{ width: bar.use + '%' }"></i>{{ bar.use }}%</span>
             </div>
@@ -1794,10 +1802,40 @@ export default {
       if (e.drip_depth) return 'отлив ' + e.drip_depth;
       return e.mosquito_all ? 'сетки' : 'нет';
     });
-    /** Коротко на вкладке «Армирование»: авто или выбрано вручную (+ своя цена стекла). */
+    /** Армирование в списке: «1,5 мм · 81804207-15». */
+    const reinfText = (o) => (o ? (o.thickness ? (+o.thickness).toFixed(1).replace('.', ',') + ' мм · ' : '') + (o.code || o.sku || '') : '');
+    /** Что «авто» взяло на самом деле: артикулы армирования из раскроя изделия — роль reinf_frame / reinf_sash / reinf_mullion → [id]. */
+    const reinfAuto = computed(() => {
+      const out = {};
+      for (const ct of result.value?.cuts || []) {
+        const m = /^reinf_(frame|sash|mullion)$/.exec(String(ct.role || ''));
+        if (m && !(out[m[1]] ||= []).includes(+ct.article_id)) out[m[1]].push(+ct.article_id);
+      }
+      return out;
+    });
+    /** «авто — 1,5 мм · 81804207-15» в списке выбора: только артикулы этого списка (окно и дверь — свои). */
+    const reinfAutoText = (key, list) => (reinfAuto.value[key] || []).map((id) => reinfText((list || []).find((o) => o.id === id))).filter(Boolean).join(', ');
+    /** Строка «Сейчас: рама 1,5 мм · 207-15 авто · …» — какой металл стоит (выбранный вручную или подобранный). */
+    const reinfNowList = computed(() => {
+      const out = [];
+      for (const [k, t] of [['frame', 'рама'], ['sash', 'створка'], ['mullion', 'импост']]) {
+        const list = reinfOptions.value[k] || [];
+        if (!list.length) continue;
+        const man = list.find((o) => o.id === c.value?.reinf?.[k]);
+        const auto = reinfAutoText(k, list);
+        out.push({ k, t, v: man ? reinfText(man) : auto || 'нет', auto: !man && !!auto });
+      }
+      return out;
+    });
+    /** Коротко на кнопке «Армирование»: толщины металла рамы / створки / импоста, как сейчас в расчёте (+ своя цена стекла). */
     const reinfShort = computed(() => {
-      const manual = ['frame', 'sash', 'mullion', 'door_frame', 'door_sash'].some((k) => c.value?.reinf?.[k]);
-      return (manual ? 'вручную' : 'авто') + (c.value?.glass_price_m2 > 0 ? ' · стекло' : '');
+      const th = ['frame', 'sash', 'mullion'].map((k) => {
+        const list = reinfOptions.value[k] || [];
+        const o = list.find((x) => x.id === c.value?.reinf?.[k]) || list.find((x) => (reinfAuto.value[k] || []).includes(x.id));
+        return o?.thickness ? (+o.thickness).toFixed(1).replace('.', ',') : '';
+      });
+      const s = th.some(Boolean) ? th.map((x) => x || '—').join('/') : '';
+      return [s, c.value?.glass_price_m2 > 0 ? 'стекло' : ''].filter(Boolean).join(' · ');
     });
     /** Откосы: стороны проёма (снизу — подоконник). По умолчанию — все три. */
     const SLOPE_SIDES = [{ k: 'left', t: 'слева' }, { k: 'top', t: 'сверху' }, { k: 'right', t: 'справа' }];
@@ -2477,16 +2515,10 @@ export default {
         if (y) setSize('height', Math.round(H - y));
       } else if (key === 'spring') sh.rise = Math.round(y);
     }
-    /** Готовые схемы деления для кнопок «Импосты»: неподвижные значки, без всплывающих подсказок. */
+    /** Деление импостом — две кнопки: вертикальный и горизонтальный (ещё части — «＋», фрамуги — делением частей). */
     const SPLITS = [
-      { k: 'v2', t: 'Две части по ширине (вертикальный импост)', p: { kind: 'grid', cols: 2, rows: 1 }, ico: splitIcon('v', 2) },
-      { k: 'v3', t: 'Три части по ширине', p: { kind: 'grid', cols: 3, rows: 1 }, ico: splitIcon('v', 3) },
-      { k: 'h2', t: 'Две части по высоте (горизонтальный импост)', p: { kind: 'grid', cols: 1, rows: 2 }, ico: splitIcon('h', 2) },
-      { k: 'h3', t: 'Три части по высоте', p: { kind: 'grid', cols: 1, rows: 3 }, ico: splitIcon('h', 3) },
-      { k: 'top', t: 'Фрамуга сверху', p: { kind: 'top' }, ico: presetIcon('top') },
-      { k: 'bottom', t: 'Фрамуга снизу', p: { kind: 'bottom' }, ico: presetIcon('bottom') },
-      { k: 'T', t: 'Фрамуга над двумя частями (Т)', p: { kind: 'T' }, ico: presetIcon('T') },
-      { k: 'iT', t: 'Две части над одной (⊥)', p: { kind: 'iT' }, ico: presetIcon('iT') },
+      { k: 'v2', l: 'Вертикально', t: 'Вертикальный импост: две части по ширине', p: { kind: 'grid', cols: 2, rows: 1 }, ico: splitIcon('v', 2) },
+      { k: 'h2', l: 'Горизонтально', t: 'Горизонтальный импост: две части по высоте', p: { kind: 'grid', cols: 1, rows: 2 }, ico: splitIcon('h', 2) },
     ];
     function doSplit(dir, n) { applySplit(dir === 'v' ? { kind: 'grid', cols: n, rows: 1 } : { kind: 'grid', cols: 1, rows: n }); }
     /**
@@ -3840,7 +3872,7 @@ export default {
       orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
-      reinfOptions, doorReinf, setReinf, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
+      reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,

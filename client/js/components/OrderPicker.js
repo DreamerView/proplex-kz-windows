@@ -25,6 +25,7 @@ const ckey = (o) => (cname(o) ? 'c' + (o.client_id ?? cname(o)) : '');
  * фильтр по статусу, щелчок по клиенту — все его заказы. Внизу — что отмечено и главная кнопка.
  * В слот по умолчанию страница кладёт свои параметры (раскрой — пила, кант, хлыст), в слот foot — кнопки у главной.
  * collapsible: после нажатия главной кнопки выбор сворачивается в одну строку («Изменить выбор» — развернуть).
+ * flat: без колонок по клиентам — один список строками по дате заказа (новые сверху): дата, №, клиент, изделий, статус.
  */
 export default {
   name: 'OrderPicker',
@@ -42,6 +43,8 @@ export default {
     work: { type: Array, default: () => ['contract', 'prepaid', 'production'] },
     /** Сворачивать выбор в строку после нажатия главной кнопки. */
     collapsible: { type: Boolean, default: false },
+    /** Один список строками по дате заказа (новые сверху) — вместо колонок по клиентам. */
+    flat: { type: Boolean, default: false },
   },
   emits: ['update:modelValue', 'run'],
   template: `
@@ -68,6 +71,26 @@ export default {
 
         <p v-if="!orders.length" class="muted small">Заказов пока нет — они появятся здесь, когда в «Заказах» будут изделия.</p>
         <p v-else-if="!groups.length" class="opick__none">Ничего не найдено <button type="button" class="opick__act" @click="q = ''; f = 'all'">показать все заказы</button></p>
+        <!-- Строками по дате: одна строка — один заказ, клиенты не перемешиваются с колонками -->
+        <div v-else-if="flat" class="opick__scroll">
+          <div class="opick__flat">
+            <div class="opick__fhead" aria-hidden="true"><span></span><span>Дата</span><span>№ заказа</span><span>Клиент</span><span>Изд.</span><span>Статус</span><span></span></div>
+            <button v-for="o in flatList" :key="o.id" type="button" class="opick__frow" :class="{ 'is-on': sel.has(o.id) }" :aria-pressed="sel.has(o.id)" @click="toggle(o.id)">
+              <span class="opick__box" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span class="opick__fd" :title="'Заказ от ' + full(o.created_at)">{{ full(o.created_at) || '—' }}</span>
+              <span class="opick__no">№ <small>{{ year(o.number) }}</small>{{ short(o.number) }}</span>
+              <span class="opick__fc" :class="{ 'is-none': !cname(o) }" :title="cname(o) + (o.client_phone ? ' · ' + o.client_phone : '')">{{ cname(o) || 'Без клиента' }}<small v-if="o.client_phone"> · {{ o.client_phone }}</small></span>
+              <span class="opick__fq">{{ +o.items_qty || 0 }}</span>
+              <span class="opick__fst"><span class="pill pill--xs opick__st" :class="'pill--' + (tone[o.status] || 'gray')" :title="statuses[o.status] || o.status">{{ statuses[o.status] || o.status }}</span></span>
+              <span class="opick__tags opick__ftags">
+                <small v-if="o.locked_at" class="opick__tag opick__tag--lock" :title="lockTitle(o) + ' — состав и цены не меняются'"><ico n="lockf"/>замок</small>
+                <small v-for="j in items(o.jobs)" :key="'j' + j" class="opick__tag opick__tag--job" :title="'Уже в задании в цех: ' + o.jobs">⚒ {{ short(j) }}</small>
+                <small v-for="p in items(o.po)" :key="'p' + p" class="opick__tag opick__tag--po" :title="'Есть заказ поставщику: ' + o.po">{{ short(p) }}</small>
+                <small v-if="dm(o.install_date)" class="opick__tag" :title="'Монтаж ' + full(o.install_date)">монтаж {{ dm(o.install_date) }}</small>
+              </span>
+            </button>
+          </div>
+        </div>
         <div v-else class="opick__scroll">
           <div class="opick__cols">
             <div v-for="g in groups" :key="g.key" class="opick__grp" :class="{ 'is-on': g.n > 0 }">
@@ -165,6 +188,8 @@ export default {
       }
       return [...m.entries()].sort(([a], [b]) => last(a, b) || (rank.value.get(a) ?? 0) - (rank.value.get(b) ?? 0)).map(([, g]) => g);
     });
+    /** Строками по дате заказа: новые сверху (при равной дате — больший номер выше). */
+    const flatList = computed(() => [...shown.value].sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')) || (+b.id || 0) - (+a.id || 0)));
     function toggleGroup(g) {
       const ids = g.list.map((o) => o.id);
       if (g.n === ids.length) set(props.modelValue.filter((id) => !ids.includes(id)));
@@ -175,7 +200,7 @@ export default {
     const picked = computed(() => props.modelValue.map((id) => byId.value.get(id)).filter(Boolean));
     const selText = computed(() => {
       const n = props.modelValue.length;
-      if (!n) return 'Отметьте заказы: строка — один заказ, имя клиента — все его заказы';
+      if (!n) return props.flat ? 'Отметьте заказы: строка — один заказ' : 'Отметьте заказы: строка — один заказ, имя клиента — все его заказы';
       const cl = new Set(picked.value.map(ckey).filter(Boolean)).size;
       const it = picked.value.reduce((a, o) => a + (+o.items_qty || 0), 0);
       return 'Отмечено: ' + n + ' ' + plural(n, 'заказ', 'заказа', 'заказов')
@@ -211,6 +236,6 @@ export default {
     watch(() => props.modelValue.length, (n) => { if (!n) collapsed.value = false; });
     watch(() => props.orders, () => { if (!props.modelValue.length) collapsed.value = false; });
 
-    return { CHIPS, q, f, fk, filters, collapsed, folded, sel, groups, addable, pickShown, toggle, toggleGroup, set, selText, chips, summary, run, short, year, items, dm, full, lockTitle };
+    return { CHIPS, q, f, fk, filters, collapsed, folded, sel, groups, flatList, cname, addable, pickShown, toggle, toggleGroup, set, selText, chips, summary, run, short, year, items, dm, full, lockTitle };
   },
 };

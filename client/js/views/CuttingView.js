@@ -160,8 +160,11 @@ export default {
             </div>
             <ul v-if="a.oversize.length" class="warnings"><li v-for="o in a.oversize" :key="o">⚠ Длиннее хлыста: {{ o }}</li></ul>
             <div class="cx-map">
-              <div v-for="(g, gi) in grouped(a)" :key="gi" class="cx-row cx-row--big">
-                <span class="cx-row__n" :class="{ 'is-pair': g.bar.count > 1 }" :title="g.title">{{ g.label }}<small v-if="g.whips > 1">×{{ g.whips }}</small></span>
+              <div v-for="(g, gi) in grouped(a)" :key="gi" class="cx-row cx-row--big" :class="{ 'is-pair': g.bar.count > 1, 'is-solo': a.paired && g.bar.count === 1 }">
+                <!-- Пара (два хлыста сложены вместе) — красной плашкой «2 хлыста»; одиночный среди пар — «1 хлыст» -->
+                <span class="cx-row__n" :class="{ 'is-pair': g.bar.count > 1 }" :title="g.title">{{ g.label }}<small v-if="g.whips > 1 && g.bar.count === 1">×{{ g.whips }}</small>
+                  <em v-if="g.bar.count > 1" class="cx-pair">{{ g.bar.count }} хлыста</em>
+                  <em v-else-if="a.paired" class="cx-solo">1 хлыст</em></span>
                 <cut-bar :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+d.options.trim" :trim-end="+d.options.trim_end" :color="color" big :height="50" :scale="scaleOf(a)" :mark-text="shortMark"/>
                 <span class="cx-row__pct" :class="{ 'is-low': g.bar.pct < 70 }">{{ num(g.bar.pct, 0) }}%</span>
               </div>
@@ -234,8 +237,9 @@ export default {
           <table class="cxp-table">
             <thead><tr><th class="cxp-n">Хл.</th><th>Отрезки по порядку — на каждом длина, деталь и изделие</th><th class="cxp-rest">Остаток</th><th class="cxp-ok">✓</th></tr></thead>
             <tbody>
-              <tr v-for="(g, gi) in grouped(a)" :key="'pb' + gi">
-                <td class="cxp-n"><b>{{ g.label }}</b><div v-if="g.whips > 1" class="cxp-times">{{ g.whips }} хл.</div></td>
+              <tr v-for="(g, gi) in grouped(a)" :key="'pb' + gi" :class="{ 'is-pair': g.bar.count > 1 }">
+                <td class="cxp-n"><b>{{ g.label }}</b><div v-if="g.bar.count > 1" class="cxp-pair">{{ g.bar.count }} хлыста</div><div v-else-if="a.paired" class="cxp-times">1 хлыст</div>
+                  <div v-if="g.whips > 1 && g.bar.count === 1" class="cxp-times">{{ g.whips }} хл.</div></td>
                 <td class="cxp-barcell"><cut-bar class="cxp-bar" :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+d.options.trim" :trim-end="+d.options.trim_end" :color="color" big print :height="46" :scale="(pack ? 520 : 860) / a.whip" :mark-text="shortMark"/></td>
                 <td class="cxp-rest"><b>{{ g.bar.free }}</b><br><small>{{ g.bar.remnant ? 'ДО' : 'отход' }}</small></td>
                 <td class="cxp-ok">☐</td>

@@ -18,8 +18,8 @@ export default {
   emits: ['update:modelValue'],
   template: `
     <div class="hwt" :class="{ 'hwt--compact': compact, 'hwt--ro': readonly }">
-      <button v-if="auto" type="button" class="hwt__tile hwt__tile--auto" :class="{ 'is-on': modelValue === '' }" @click="set('')">
-        <span class="hwt__auto">A</span><span class="hwt__l">Авто</span><small v-if="autoText && !compact" class="hwt__h">{{ autoText }}</small></button>
+      <button v-if="auto" type="button" class="hwt__tile hwt__tile--auto" :class="{ 'is-on': modelValue === '', 'hwt__tile--2': !!autoText }" :title="autoText ? 'Авто — ' + autoText : 'Авто'" @click="set('')">
+        <span class="hwt__auto">A</span><span class="hwt__l">Авто</span><small v-if="autoText" class="hwt__h">{{ autoText }}</small></button>
       <button v-for="[k, l] in list" :key="k" type="button" class="hwt__tile" :class="{ 'is-on': on(k) }" :title="l" @click="set(k)">
         <span class="hwt__ico" v-html="paramIcon(param.code, k, l)"></span>
         <span class="hwt__l">{{ short(l) }}</span>

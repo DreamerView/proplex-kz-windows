@@ -5,7 +5,6 @@ import { can } from '../auth.js';
 import { num, date, today, shortNo } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { meshCut } from '../components/ClothRow.js';
-import JobSteps from '../components/JobSteps.js';
 import JobLabels from '../components/JobLabels.js';
 import Ico, { closeDd, dismissDd } from '../components/Ico.js';
 import { markColors } from '../markColors.js';
@@ -14,54 +13,40 @@ import { DRILL_DOC, drillDocPage } from '../drillDoc.js';
 import { glassType, GLASS_TYPES } from '../glassKind.js';
 
 /**
- * Задание в цех — шагами, по порядку работы технолога: 1 Состав → 2 Раскрой профиля → 3 Стекло → 4 Материалы →
- * 5 Документы (весь пакет — одним окном печати) → 6 Цех (доска выполнения). «← Назад» / «Далее →», у шага — статус.
- * Раскрой профиля и стекла — те же страницы «Раскрой», встроенные в шаг (считаются при первом заходе и остаются).
- * Шаг и документ — в адресе: /jobs/5?step=docs&doc=weld; старые ссылки ?tab=… ведут на нужный шаг.
+ * Задание в цех — одна строка вкладок: Состав · Раскрой профиля · Сварка · Фурнитура · Стекло · Сетки · Материалы · Этикетки · Цех.
+ * У вкладки с документом для цеха — галочка «в пакет»; «🖨 Пакет (N)» в конце строки печатает отмеченное одним окном
+ * (каждый документ с нового листа), «🖨 Печать» в шапке — только открытую вкладку. Каждая вещь — в одном месте:
+ * карты хлыстов (и профиль сеток) — только в «Раскрое профиля», стекло и его раскрой — в «Стекле», материалы — спецификацией
+ * (заказ поставщикам — в «Снабжении»). Раскрой профиля и стекла — те же страницы «Раскрой», встроенные во вкладку
+ * (считаются при первом заходе и остаются). Вкладка — в адресе: /jobs/5?step=weld; старые ссылки (?step=docs&doc=…, ?tab=…) — на нужную.
  */
-const STEPS = [
-  { k: 'compose', t: 'Состав', hint: 'изделия с размерами — проверьте перед запуском' },
-  { k: 'cut', t: 'Раскрой профиля', hint: 'карты хлыстов по профилям — как на планшетах цеха; ⚙ — параметры раскроя задания' },
-  { k: 'glass', t: 'Стекло', hint: 'листы по видам стекла' },
-  { k: 'kit', t: 'Материалы', hint: 'комплектация; недостающее — заказать поставщикам, затем списать со склада' },
-  { k: 'docs', t: 'Документы', hint: 'сварка, фурнитура, остекление, сетки — на одной странице; галочки — что печатать пакетом' },
-  { k: 'shop', t: 'Цех', hint: 'отметки этапов по изделиям; всё готово — заказы в «Готов к монтажу»' },
+const TABS = [
+  { k: 'compose', t: 'Состав', pack: true, hint: 'Наряд: изделия с эскизами и свойствами — проверьте перед запуском' },
+  { k: 'cut', t: 'Раскрой профиля', pack: true, hint: 'Карты хлыстов по профилям (и профиль москитных сеток) — как на планшетах цеха; ⚙ — параметры раскроя задания' },
+  { k: 'weld', t: 'Сварка', pack: true, hint: 'По изделиям: отрезки рисунками, стыки, отверстия и подкладки' },
+  { k: 'hw', t: 'Фурнитура', pack: true, hint: 'По створкам: петли, ручка и её высота, комплект на створку и на раму' },
+  { k: 'glass', t: 'Стекло', pack: true, hint: 'Стеклопакеты по видам стекла и штапик; ниже — раскрой стекла по листам' },
+  { k: 'mesh', t: 'Сетки', pack: true, hint: 'Москитные сетки: что нарезать — профиль (прямой рез 90°) и полотно, комплектация' },
+  { k: 'kit', t: 'Материалы', pack: true, hint: 'Спецификация материалов задания; заказ поставщикам — в «Снабжении», списание со склада — здесь' },
+  { k: 'labels', t: 'Этикетки', hint: 'Этикетки со штрихкодом: отрезки, стеклопакеты, изделия, пачки — на принтер этикеток (не в пакете A4)' },
+  { k: 'shop', t: 'Цех', hint: 'Отметки этапов по изделиям; всё готово — заказы в «Готов к монтажу»' },
 ];
-const STEP_KEYS = STEPS.map((s) => s.k);
-// Шаги, которые отмечают вручную (сервер: steps.compose|cut|glass|docs); «Материалы» — по списанию, «Цех» — по доске
-const MARKABLE = ['compose', 'cut', 'glass', 'docs'];
-// Документы для цеха (порядок — как в пакете печати). step — документ живёт в своём шаге (карты раскроя)
-// Состав, карты раскроя и комплектация живут в своих шагах (в «Документах» — только галочка «в пакет»)
-const DOCS = {
-  naryad: { t: 'Наряд', s: 'Состав', step: 'compose' },
-  cutmap: { t: 'Карта раскроя профиля', s: 'Раскрой профиля', step: 'cut' },
-  glassmap: { t: 'Карта раскроя стекла', s: 'Раскрой стекла', step: 'glass' },
-  weld: { t: 'Сварка и сборка', s: 'Сварка' },
-  hw: { t: 'Фурнитура' },
-  glass: { t: 'Остекление' },
-  mesh: { t: 'Москитные сетки', s: 'Сетки' },
-  kit: { t: 'Комплектация', step: 'kit' },
-  // Этикетки печатаются своим окном на принтер этикеток — не в пакете A4
-  labels: { t: 'Этикетки', own: true },
-};
-const DOC_KEYS = Object.keys(DOCS);
-// Документы на странице шага «Документы» — подряд; в пакете печати за ними — комплектация
-const PAGE_DOCS = ['weld', 'hw', 'glass', 'mesh'];
-// Документ в адресе (&doc=): документ страницы или этикетки; старый «Раскрой москиток» — теперь в «Москитных сетках»
-const DOC_URL = [...PAGE_DOCS, 'labels'];
-const DOC_ALIAS = { mqcut: 'mesh' };
+const TAB_KEYS = TABS.map((t) => t.k);
+// Заголовки документов (шапка листа в печати)
+const DOCS = { naryad: { t: 'Наряд' }, weld: { t: 'Сварка и сборка' }, hw: { t: 'Фурнитура' }, glass: { t: 'Остекление' },
+  mesh: { t: 'Москитные сетки' }, kit: { t: 'Комплектация (спецификация материалов)' }, labels: { t: 'Этикетки' } };
 // Отрезок на «Сварке» рисунком: ус 45° — трапеция, 90° — прямоугольник, V — с вырезом
 const PC_SHAPE = { 45: '9,1 91,1 99,23 1,23', 90: '1,1 99,1 99,23 1,23', V: '1,1 99,1 93,12 99,23 1,23 7,12' };
-// Старые ссылки ?tab=… → шаг (и документ)
-const OLD_TAB = { board: ['shop'], summary: ['compose'], cutting: ['cut'], kit: ['kit'], weld: ['docs', 'weld'], hardware: ['docs', 'hw'],
-  glazing: ['docs', 'glass'], mosquito: ['docs', 'mesh'], labels: ['docs', 'labels'] };
+// Старые ссылки → вкладка: шаги до версии 91 (?step=docs&doc=weld) и ещё более старые ?tab=…
+const OLD_DOC = { weld: 'weld', hw: 'hw', glass: 'glass', mesh: 'mesh', mqcut: 'mesh', labels: 'labels' };
+const OLD_TAB = { board: 'shop', summary: 'compose', cutting: 'cut', kit: 'kit', weld: 'weld', hardware: 'hw', glazing: 'glass', mosquito: 'mesh', labels: 'labels' };
 const BOARD_HINT = 'Отметьте этап у изделия щелчком. Заголовок этапа — отметить у всех изделий, кнопка ✓✓ в строке — все этапы изделия.';
 // Условные обозначения эскиза отверстий: на экране — по кнопке «обозначения», в печати — всегда
 const DRILL_LEGEND = 'на эскизе: ▭ №1 в фальце, ▬ наружу, ▮ в наплаве / через импост, ○ Ø6; пунктир — с другой стороны; число — мм от угла; подкладки ■ несущие, ▨ дистанционные';
 // Свёрнутые на экране разделы документов (в печати раскрыты всегда) — запоминаются в браузере
 const FOLD_KEY = 'jv.folds';
-// Документы, убранные из пакета печати, — запоминаются в браузере
-const PACK_KEY = 'jv.pack.off';
+// Вкладки, убранные из пакета печати, — запоминаются в браузере
+const PACK_KEY = 'jv.pack.tabs.off';
 // Фурнитура: подсказки у заголовков столбцов (в печати — сноской под таблицей)
 const HW_NOTE = {
   handle: 'Окно — середина створки, дверь — ≈1000 мм от низа створки',
@@ -211,52 +196,43 @@ const JobDoc = {
         </section>
       </template>
 
-      <!-- Москитные сетки: рамки по размерам; что нарезать — профиль рамок и куски полотна списком; комплектация -->
+      <!-- Москитные сетки: у каждой рамки — сразу что нарезать: профиль (прямой рез 90°) и кусок полотна;
+           карта хлыстов профиля — только в «Раскрое профиля» (здесь не повторяется) -->
       <template v-if="k === 'mesh'">
         <p v-if="!(sheets.meshes || []).length" class="muted">В задании нет москитных сеток.</p>
         <template v-else>
           <ul v-if="mqWarn.length" class="warnings"><li v-for="w in mqWarn" :key="w">⚠ {{ w }}</li></ul>
-          <table class="table table--dense sheet-table">
-            <thead><tr><th>Изделие</th><th class="c">Ств.</th><th class="c">Где</th><th class="c">Рамка, мм</th><th>Нарезка профиля</th><th class="c">Полотно, кусок</th><th>Система · цвет</th><th class="c">Шт</th><th class="no-print c">Готово</th></tr></thead>
+          <table class="table table--dense sheet-table jv-mq">
+            <thead><tr><th>Изделие</th><th class="c">Ств.</th><th class="c">Где</th><th class="c">Рамка, мм</th>
+              <th class="c jv-mq__prof">Профиль — нарезать, мм <small>рез 90°</small></th><th class="c jv-mq__cloth">Сетка (полотно) — кусок, мм</th>
+              <th>Система · цвет</th><th class="c">Шт</th><th class="no-print c">Готово</th></tr></thead>
             <tbody><tr v-for="(m, i) in sheets.meshes" :key="i">
               <td><span class="mark" :style="{ background: color(m.mark) }">{{ m.mark }}</span> <span class="small">{{ m.product }}</span></td>
               <td class="c">{{ m.n ? 'С' + m.n : '—' }}</td>
               <td class="c"><span class="mesh-place" :class="'mesh-place--' + m.place">{{ m.place === 'in' ? 'внутри' : 'снаружи' }}</span></td>
-              <td class="c"><b>{{ m.w }} × {{ m.h }}</b></td>
-              <td class="small">{{ meshCutText(m) }}</td>
-              <td class="c small"><template v-if="m.cloth_w">{{ m.cloth_w }} × {{ m.cloth_h }}</template><template v-else>—</template></td>
+              <td class="c">{{ m.w }} × {{ m.h }}</td>
+              <td class="c jv-mq__prof"><template v-if="meshCut(m)"><b>{{ meshCut(m).w }}</b><small> × 2</small> · <b>{{ meshCut(m).h }}</b><small> × 2</small><template v-if="m.cross"> · <b>{{ m.cross_len }}</b><small> поперечина</small></template></template>
+                <span v-else class="muted small">нет профиля рамки</span></td>
+              <td class="c jv-mq__cloth"><b v-if="m.cloth_w">{{ m.cloth_w }} × {{ m.cloth_h }}</b><template v-else>—</template></td>
               <td class="small">{{ m.system }}{{ m.color ? ' · ' + m.color : '' }}</td>
               <td class="c"><b>{{ m.qty }}</b></td>
               <td class="no-print c"><input type="checkbox"></td>
             </tr></tbody>
             <tfoot><tr>
-              <td colspan="8" class="jv-total">Итого: <b>{{ meshTotal }}</b> шт — наружных <b>{{ meshCount('out') }}</b>, внутренних <b>{{ meshCount('in') }}</b></td>
+              <td colspan="8" class="jv-total">Итого: <b>{{ meshTotal }}</b> шт — наружных <b>{{ meshCount('out') }}</b>, внутренних <b>{{ meshCount('in') }}</b>
+                <template v-for="(a, i) in mosqArts" :key="'t' + i"> · профиль <b>{{ a.sku }}</b>{{ a.color ? ' ' + a.color : '' }} — хлыстов <b>{{ a.bars.reduce((n, b) => n + (b.count || 1), 0) }}</b> × {{ a.whip }} мм</template>
+                <template v-if="mosqArts.length"> (карта — в «Раскрой профиля»)</template></td>
               <td class="no-print"></td>
             </tr></tfoot>
           </table>
-          <div class="jv-mq2">
-            <section v-if="mosqArts.length">
-              <h4>Профиль рамок — нарезать</h4>
-              <table class="table table--dense sheet-table jv-mqp">
-                <thead><tr><th>Профиль</th><th>Цвет</th><th class="c">Длина, мм</th><th class="c">Рез</th><th class="c">Шт</th></tr></thead>
-                <tbody><template v-for="a in mosqArts" :key="a.gkey || a.sku"><tr v-for="(pc, i) in mqPieces(a)" :key="i">
-                  <td><template v-if="!i"><b>{{ a.sku }}</b> <span class="small">{{ a.name }}</span></template></td>
-                  <td class="small">{{ !i ? (a.color || '—') : '' }}</td>
-                  <td class="c"><b>{{ pc.len }}</b></td><td class="c">{{ pc.angle }}°</td><td class="c"><b>{{ pc.qty }}</b></td>
-                </tr></template></tbody>
-                <tfoot><tr><td colspan="5" class="jv-total"><template v-for="(a, i) in mosqArts" :key="'t' + i">{{ i ? '; ' : '' }}<b>{{ a.sku }}</b>{{ a.color ? ' ' + a.color : '' }} — хлыстов <b>{{ a.bars.reduce((n, b) => n + (b.count || 1), 0) }}</b> × {{ a.whip }} мм</template> · карта — в раскрое профиля</td></tr></tfoot>
-              </table>
-            </section>
-            <p v-else class="muted small">Профиль рамок не нарезается: у системы сеток не выбран профиль рамки (роль «Москитный профиль» в каталоге).</p>
-            <section v-if="clothList.length">
-              <h4>Полотно — нарезать</h4>
-              <table class="table table--dense sheet-table">
-                <thead><tr><th>Полотно</th><th class="c">Кусок, мм</th><th class="c">Шт</th></tr></thead>
-                <tbody><tr v-for="(c, i) in clothList" :key="i"><td class="small">{{ i && clothList[i - 1].name === c.name ? '' : c.name }}</td><td class="c"><b>{{ c.w }} × {{ c.h }}</b></td><td class="c"><b>{{ c.qty }}</b></td></tr></tbody>
-                <tfoot><tr><td colspan="3" class="jv-total">Кусков <b>{{ clothList.reduce((n, c) => n + c.qty, 0) }}</b> · кусок = рамка + припуск</td></tr></tfoot>
-              </table>
-            </section>
-          </div>
+          <section v-if="clothList.length" class="jv-mq-cloth">
+            <h4>Полотно — нарезать всего</h4>
+            <table class="table table--dense sheet-table">
+              <thead><tr><th>Полотно</th><th class="c">Кусок, мм</th><th class="c">Шт</th></tr></thead>
+              <tbody><tr v-for="(c, i) in clothList" :key="i"><td class="small">{{ i && clothList[i - 1].name === c.name ? '' : c.name }}</td><td class="c"><b>{{ c.w }} × {{ c.h }}</b></td><td class="c"><b>{{ c.qty }}</b></td></tr></tbody>
+              <tfoot><tr><td colspan="3" class="jv-total">Кусков <b>{{ clothList.reduce((n, c) => n + c.qty, 0) }}</b> · кусок = рамка + припуск</td></tr></tfoot>
+            </table>
+          </section>
           <template v-if="mqKit.length">
             <h4>Комплектация сеток</h4>
             <table class="table table--dense sheet-table">
@@ -295,8 +271,8 @@ const JobDoc = {
 export default {
   name: 'JobView',
   components: {
-    WindowDrawing, Ico, JobSteps, JobDoc,
-    // Раскрой профиля и стекла — те же страницы, встроенные в шаг; модули грузятся при первом заходе на шаг
+    WindowDrawing, Ico, JobDoc,
+    // Раскрой профиля и стекла — те же страницы, встроенные во вкладку; модули грузятся при первом заходе на вкладку
     CuttingView: defineAsyncComponent(() => import('./CuttingView.js')),
     GlassCutView: defineAsyncComponent(() => import('./GlassCutView.js')),
   },
@@ -306,7 +282,7 @@ export default {
     <template v-if="job">
       <!-- Шапка одной строкой: номер, ход работ, заказы, срок; справа — действия. Назад — вкладка «Задания в цех» вверху -->
       <header class="jv-bar no-print" :class="'is-' + job.status">
-        <h2 class="jv-no" :title="'Задание ' + job.number + ' · создано ' + date(job.created_at)">{{ job.number }}<small v-if="job.title">{{ job.title }}</small></h2>
+        <h2 class="jv-no" :title="'Задание ' + job.number + ' · передано в цех ' + date(job.created_at)">{{ job.number }}<small v-if="job.title">{{ job.title }}</small></h2>
         <span class="statline">
           <span class="jv-prog" :title="'Готовность задания ' + totalPct + '% — доля отмеченных этапов'"><span class="jv-st">{{ statuses[job.status] || job.status }}</span><span class="statline__bar"><i :style="{ width: totalPct + '%' }"></i></span><b class="statline__pct">{{ totalPct }}%</b></span>
           <span title="Изделий готово: все этапы пройдены">готово <b :class="{ 'is-ok': readyUnits > 0 && readyUnits === job.units.length }">{{ readyUnits }}</b> из <b>{{ job.units.length }}</b> изд.</span>
@@ -317,11 +293,9 @@ export default {
         <label v-if="canEdit" class="jv-due" :class="dueCls" :title="dueHint">срок<input type="date" :value="job.due_date" @change="patch({ due_date: $event.target.value })"></label>
         <span v-else-if="job.due_date" class="jv-due" :class="dueCls" :title="dueHint">срок <b>{{ date(job.due_date) }}</b></span>
         <span class="jv-acts">
-          <button v-if="canReady && step !== 'shop'" type="button" class="btn btn--sm jv-ready" :disabled="readying" @click="ordersReady"
+          <button v-if="canReady" type="button" class="btn btn--sm jv-ready" :disabled="readying" @click="ordersReady"
                   title="Все изделия прошли все этапы — перевести заказы из «В производстве» в «Готов к монтажу»">✓ Всё готово → «Готов к монтажу»</button>
-          <!-- «Списать материалы» — в шаге «Материалы»; здесь — только отметка, что списано -->
-          <span v-if="job.issued_at" class="jv-issued" :title="'Материалы списаны со склада ' + job.issued_at">✓ списано {{ date(job.issued_at).slice(0, 5) }}</span>
-          <button type="button" class="btn btn--ghost btn--sm" :title="'Печать: ' + printWhat + ' (весь пакет документов — в шаге «Документы»)'" @click="print">🖨 Печать</button>
+          <button type="button" class="btn btn--ghost btn--sm" :title="'Печать открытой вкладки: ' + printWhat + ' (несколько документов сразу — «Пакет» в строке вкладок)'" @click="print">🖨 Печать</button>
           <details v-if="canEdit" class="ov-dd ov-dd--end jv-more">
             <summary class="ov-ib" title="Ещё"><ico n="more"/></summary>
             <div class="ov-menu">
@@ -331,85 +305,89 @@ export default {
         </span>
       </header>
 
-      <!-- Шаги задания одной строкой; ниже — что делать на шаге, его отметка и «← Назад» / «Далее →» -->
-      <job-steps :model-value="step" :steps="stepList" @update:model-value="go"/>
-      <div class="jstep-head no-print">
-        <p class="jstep-head__t"><b>{{ curStep.n }}. {{ curStep.t }}</b> <span class="muted" :title="curHint">— {{ curHint }}</span></p>
-        <span class="jstep-acts">
-          <template v-if="step === 'kit'">
-            <router-link v-if="canPurchase" class="btn btn--ghost btn--sm" :to="purchaseLink"
-                         title="Снабжение: потребность заказов этого задания, остатки склада и заказ поставщикам">Потребность и заказ поставщикам →</router-link>
-            <button v-if="!job.issued_at && canIssue" type="button" class="btn btn--sm" :disabled="issuing" @click="issue(false)"
-                    title="Списать со склада профиль (хлыстами по раскрою), армирование, фурнитуру, уплотнители и расходники этого задания">Списать материалы</button>
-          </template>
-          <button v-if="step === 'docs'" type="button" class="btn btn--sm" :disabled="!!preparing || !sheets || !packN" @click="printPack"
-                  :title="'Одним окном печати: ' + packTitles">{{ preparing ? 'Готовим пакет… ' + preparing : '🖨 Печать пакета (' + packN + ')' }}</button>
-          <button v-if="step === 'shop' && canReady" type="button" class="btn btn--sm jv-ready" :disabled="readying" @click="ordersReady"
-                  title="Все изделия прошли все этапы — перевести заказы из «В производстве» в «Готов к монтажу»">✓ Всё готово → «Готов к монтажу»</button>
-          <!-- Отметка шага: ставит и снимает «Задания в цех»; остальные видят её только для чтения -->
-          <template v-if="MARKABLE.includes(step) && curStep.st !== 'na' && curStep.st !== 'off'">
-            <span v-if="marks[step]" class="jstep-ok" :title="'Отмечено ' + marks[step]">✓ готово {{ dm(marks[step]) }}<button v-if="canEdit" type="button" class="jstep-x" :disabled="marking"
-                  title="Снять отметку" aria-label="Снять отметку" @click="markStep(step, false)">✕</button></span>
-            <button v-else-if="canEdit" type="button" class="btn btn--ghost btn--sm" :disabled="marking" @click="markStep(step, true)" title="Шаг сделан — отметить (видно всем в задании)">✓ Отметить готовым</button>
-          </template>
-          <span v-else-if="step === 'kit' && job.issued_at" class="jstep-ok" :title="'Материалы списаны со склада ' + job.issued_at">✓ списано {{ dm(job.issued_at) }}</span>
-          <span v-else-if="step === 'shop' && totalPct === 100" class="jstep-ok">✓ всё готово</span>
-          <span class="jstep-nav">
-            <button type="button" class="btn btn--ghost btn--sm" :disabled="!prevStep" :title="prevStep ? 'Назад: ' + prevStep.t : ''" @click="go(prevStep.k)">← Назад</button>
-            <button v-if="nextStep" type="button" class="btn btn--sm" :class="{ 'btn--ghost': curStep.st !== 'done' && curStep.st !== 'na' && curStep.st !== 'off' }"
-                    :title="'Далее: ' + nextStep.t" @click="go(nextStep.k, true)">Далее: {{ nextStep.t }} →</button>
+      <!-- Вкладки — одной строкой; у документа для цеха — галочка «в пакет»; в конце — печать пакета одним окном -->
+      <nav class="jtab no-print" aria-label="Разделы задания">
+        <span ref="tabsEl" class="jtab__list" role="tablist">
+          <span v-for="t in tabsShown" :key="t.k" class="jtab__t" :class="{ 'is-cur': t.k === step, 'has-pk': t.pack, 'is-out': t.pack && !t.on, 'is-empty': t.empty }">
+            <label v-if="t.pack" class="jtab__pk" :title="t.empty ? t.t + ': пусто — в пакет не идёт' : t.on ? t.t + ': в пакете печати — щёлкните, чтобы убрать' : t.t + ': не в пакете — щёлкните, чтобы добавить'">
+              <input type="checkbox" :checked="t.on" :disabled="t.empty || !!preparing" :aria-label="'В пакет печати: ' + t.t" @change="togglePack(t.k)"></label>
+            <button type="button" role="tab" class="jtab__b" :aria-selected="t.k === step" :title="t.hint" @click="go(t.k)">{{ t.t }}<small v-if="t.sub" :class="t.subCls">{{ t.sub }}</small></button>
           </span>
         </span>
-      </div>
+        <button type="button" class="btn btn--sm jtab__print" :disabled="!!preparing || !sheets || !packN" @click="printPack"
+                :title="packN ? 'Пакет одним окном печати, каждый документ с нового листа: ' + packTitles : 'Отметьте галочками вкладки, которые печатать пакетом'">{{ preparing ? 'Готовим… ' + preparing : '🖨 Пакет (' + packN + ')' }}</button>
+      </nav>
 
-      <!-- 1 Состав: наряд — все изделия с эскизами и предупреждениями -->
-      <div v-if="seen.compose" v-show="step === 'compose'" class="jv-pane jv-pane--compose">
+      <!-- Состав: наряд — все изделия с эскизами, свойствами и предупреждениями -->
+      <div v-if="seen.compose" v-show="step === 'compose'" class="jv-pane jv-pane--compose" :class="paneOut('compose')">
         <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
-        <job-doc v-else k="naryad" :class="{ 'is-out': !packHas('naryad') }"/>
+        <job-doc v-else k="naryad"/>
       </div>
 
-      <!-- 2 Раскрой профиля: страница «Раскрой», встроенная в шаг (без выбора заказов, параметры свёрнуты) -->
-      <div v-if="seen.cut" v-show="step === 'cut'" class="jv-pane jv-pane--cut">
+      <!-- Раскрой профиля: страница «Раскрой», встроенная во вкладку (без выбора заказов, параметры свёрнуты) -->
+      <div v-if="seen.cut" v-show="step === 'cut'" class="jv-pane jv-pane--cut" :class="paneOut('cut')">
         <p v-if="!canCut" class="jv-na no-print">Нет доступа к раскрою — нужно право «раскрой: смотреть».</p>
         <div v-else class="jv-embed"><cutting-view embedded :orders="orderIds" :job-opt="job.cut_opt" :can-save="canEdit" :pack="packing"
-            @busy="ready.cut = false" @ready="ready.cut = true" @stored="onStored" @save-opt="saveCutOpt"/></div>
+            @busy="ready.cut = false" @ready="ready.cut = true" @save-opt="saveCutOpt"/></div>
       </div>
 
-      <!-- 3 Стекло: раскрой стекла по листам; нет стёкол для резки (только панели) — шаг не нужен -->
-      <div v-if="seen.glass" v-show="step === 'glass'" class="jv-pane jv-pane--glass">
-        <p v-if="!canCut" class="jv-na no-print">Нет доступа к раскрою — нужно право «раскрой: смотреть».</p>
-        <p v-else-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
-        <p v-else-if="!glassNeed" class="jv-na no-print">Стекло резать не нужно: в задании нет стёкол для резки{{ panelsN ? ' — только панели (' + panelsN + ' шт)' : '' }}.</p>
-        <div v-else class="jv-embed"><glass-cut-view embedded :orders="orderIds" @busy="ready.glass = false" @ready="ready.glass = true"/></div>
-      </div>
-
-      <!-- 4 Материалы: комплектация задания, заказы поставщикам по заказам, списание со склада -->
-      <div v-if="seen.kit" v-show="step === 'kit'" class="jv-pane jv-pane--kit">
-        <p v-if="poRows.length" class="jv-po no-print"><span class="muted">Поставщикам:</span>
-          <span v-for="r in poRows" :key="r.id" class="jv-po__i" :class="{ 'is-ok': r.po }" :title="r.po ? 'Заказы поставщикам: ' + r.po : 'Для этого заказа ещё нет заказа поставщику'">№{{ r.no }} — {{ r.po || 'не заказано' }}</span></p>
+      <!-- Сварка и сборка -->
+      <div v-if="seen.weld" v-show="step === 'weld'" class="jv-pane jv-pane--weld" :class="paneOut('weld')">
         <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
-        <job-doc v-else k="kit" class="jv-doc--dup"/>
+        <job-doc v-else k="weld"/>
       </div>
 
-      <!-- 5 Документы: все документы цеха подряд на одной странице; галочки — что идёт в пакет печати (состав, карты и комплектация — из своих шагов) -->
-      <div v-if="seen.docs" v-show="step === 'docs'" class="jv-pane jv-pane--docs">
-        <div class="jdoc no-print" role="group" aria-label="Документы для цеха">
-          <span class="jdoc__lbl">В пакет:</span>
-          <span v-for="d in docList.filter((x) => !x.own)" :key="d.k" class="jdoc__c" :class="{ 'is-out': !d.on, 'is-empty': d.empty }">
-            <label class="jdoc__in" :title="d.empty ? 'Пусто — не печатается' : d.on ? 'В пакете печати — щёлкните, чтобы убрать' : 'Не в пакете — щёлкните, чтобы добавить'">
-              <input type="checkbox" :checked="d.on" :disabled="d.empty || !!preparing" :aria-label="'В пакет: ' + d.t" @change="togglePack(d.k)"></label>
-            <button type="button" class="jdoc__b" :title="d.step ? d.t + ' — в шаге «' + stepT(d.step) + '»' : d.t + ' — ниже на странице'" @click="openDoc(d.k)">{{ d.s || d.t }}<small v-if="d.empty">нет</small><small v-else-if="d.step">шаг {{ stepNo(d.step) }}</small></button>
-          </span>
-          <button type="button" class="btn btn--ghost btn--sm jdoc__lb" :class="{ 'is-on': doc === 'labels' }" :aria-pressed="doc === 'labels'" @click="openDoc(doc === 'labels' ? 'weld' : 'labels')"
-                  :title="doc === 'labels' ? 'Вернуться к документам' : 'Этикетки со штрихкодом: отрезки, стеклопакеты, изделия, пачки — на принтер этикеток'">{{ doc === 'labels' ? '← Документы' : '🏷 Этикетки' }}</button>
-        </div>
+      <!-- Фурнитура по створкам -->
+      <div v-if="seen.hw" v-show="step === 'hw'" class="jv-pane jv-pane--hw" :class="paneOut('hw')">
+        <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
+        <job-doc v-else k="hw"/>
+      </div>
+
+      <!-- Стекло: стеклопакеты по видам стекла и штапик, ниже — раскрой стекла по листам (если есть что резать) -->
+      <div v-if="seen.glass" v-show="step === 'glass'" class="jv-pane jv-pane--glass" :class="paneOut('glass')">
         <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
         <template v-else>
-          <job-doc v-for="x in docsShown" :key="x" :id="'jd-' + x" :k="x" :pack="packing" titled :class="{ 'is-out': x !== 'labels' && !packHas(x) }"/>
+          <job-doc k="glass"/>
+          <template v-if="glassNeed">
+            <h3 class="jv-sub no-print">Раскрой стекла по листам</h3>
+            <p v-if="!canCut" class="jv-na no-print">Нет доступа к раскрою — нужно право «раскрой: смотреть».</p>
+            <div v-else class="jv-embed"><glass-cut-view embedded :orders="orderIds" @busy="ready.glass = false" @ready="ready.glass = true"/></div>
+          </template>
+          <p v-else class="jv-na no-print">Стекло резать не нужно: в задании нет стёкол для резки{{ panelsN ? ' — только панели (' + panelsN + ' шт)' : '' }}.</p>
         </template>
       </div>
 
-      <!-- 6 Цех: доска выполнения; отмечать могут только «Задания в цех» и «Отметки в цеху» -->
+      <!-- Москитные сетки: что нарезать — профиль и полотно; комплектация -->
+      <div v-if="seen.mesh" v-show="step === 'mesh'" class="jv-pane jv-pane--mesh" :class="paneOut('mesh')">
+        <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
+        <job-doc v-else k="mesh"/>
+      </div>
+
+      <!-- Материалы: спецификация задания; заказ поставщикам — в «Снабжении», списание со склада — здесь -->
+      <div v-if="seen.kit" v-show="step === 'kit'" class="jv-pane jv-pane--kit" :class="paneOut('kit')">
+        <div class="jv-kitbar no-print">
+          <span v-if="poRows.length" class="jv-po"><span class="muted">Поставщикам:</span>
+            <span v-for="r in poRows" :key="r.id" class="jv-po__i" :class="{ 'is-ok': r.po }" :title="r.po ? 'Заказы поставщикам: ' + r.po : 'Для этого заказа ещё нет заказа поставщику'">№{{ r.no }} — {{ r.po || 'не заказано' }}</span></span>
+          <span v-else class="muted small">Спецификация материалов задания. Заказ поставщикам — в «Снабжении»: там же остатки склада.</span>
+          <span class="jv-kitbar__acts">
+            <router-link v-if="canPurchase" class="btn btn--sm" :to="purchaseLink"
+                         title="Снабжение: потребность заказов этого задания, остатки склада и заказ поставщикам">Заказать в «Снабжении» →</router-link>
+            <button v-if="!job.issued_at && canIssue" type="button" class="btn btn--ghost btn--sm" :disabled="issuing" @click="issue(false)"
+                    title="Списать со склада профиль (хлыстами по раскрою), армирование, фурнитуру, уплотнители и расходники этого задания">Списать материалы</button>
+            <span v-else-if="job.issued_at" class="jstep-ok" :title="'Материалы списаны со склада ' + job.issued_at">✓ списано {{ dm(job.issued_at) }}</span>
+          </span>
+        </div>
+        <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
+        <job-doc v-else k="kit"/>
+      </div>
+
+      <!-- Этикетки: на принтер этикеток своим окном печати (в пакет A4 не входят) -->
+      <div v-if="seen.labels" v-show="step === 'labels'" class="jv-pane jv-pane--labels">
+        <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
+        <job-doc v-else k="labels"/>
+      </div>
+
+      <!-- Цех: доска выполнения; отмечать могут только «Задания в цех» и «Отметки в цеху» -->
       <div v-if="seen.shop" v-show="step === 'shop'" class="jv-pane jv-pane--shop">
       <section class="card jv-board" :class="{ 'is-ro': !canTick, 'jv-board--many': job.stages.length > 8 }">
         <div class="table-wrap">
@@ -435,11 +413,6 @@ export default {
       </section>
       </div>
 
-      <!-- Внизу шага — снова «← Назад» / «Далее →»: после длинной карты не надо листать вверх -->
-      <div v-if="prevStep || nextStep" class="jstep-foot no-print">
-        <button v-if="prevStep" type="button" class="btn btn--ghost btn--sm" @click="go(prevStep.k, true)">← {{ prevStep.t }}</button>
-        <button v-if="nextStep" type="button" class="btn btn--sm" :class="{ 'btn--ghost': curStep.st !== 'done' && curStep.st !== 'na' && curStep.st !== 'off' }" @click="go(nextStep.k, true)">Далее: {{ nextStep.t }} →</button>
-      </div>
     </template>
   `,
   setup() {
@@ -450,22 +423,18 @@ export default {
     const sheets = ref(null);
     const error = ref('');
     const id = route.params.id;
-    // Шаг и документ — из адреса (?step=&doc=); старые ссылки ?tab=… — на нужный шаг
+    // Вкладка — из адреса (?step=); старые ссылки (?step=docs&doc=…, ?tab=…) — на нужную вкладку, адрес поправить (fix)
     function fromQuery(q) {
-      // Неизвестный документ (или его нет) в шаге «Документы» — адрес поправить (bad), документ остаётся прежним
-      const qd = DOC_ALIAS[q.doc] || q.doc;
-      if (STEP_KEYS.includes(q.step)) return { step: q.step, doc: DOC_URL.includes(qd) ? qd : null, bad: q.step === 'docs' && (!DOC_URL.includes(qd) || qd !== q.doc) };
+      if (TAB_KEYS.includes(q.step)) return { step: q.step, fix: q.doc != null || q.tab != null };
+      if (q.step === 'docs') return { step: OLD_DOC[q.doc] || 'weld', fix: true };
       const o = OLD_TAB[q.tab];
-      return o ? { step: o[0], doc: o[1] || null, old: true } : null;
+      return o ? { step: o, fix: true } : null;
     }
     const q0 = fromQuery(route.query);
     const step = ref(q0?.step || '');
-    const doc = ref(q0?.doc || 'weld');
-    // Шаг не задан в адресе — выбираем сами (у «Заданий в цех» — первый несделанный), пока человек сам никуда не перешёл
-    let auto = !q0;
     let dead = false;
-    // Шаги показываются при первом заходе и дальше остаются (раскрой не пересчитывается при каждом переключении)
-    const seen = reactive({ compose: false, cut: false, glass: false, kit: false, docs: false, shop: false });
+    // Вкладки показываются при первом заходе и дальше остаются (раскрой не пересчитывается при каждом переключении)
+    const seen = reactive(Object.fromEntries(TAB_KEYS.map((k) => [k, false])));
 
     const doneAt = (mark, stage) => job.value.progress?.[mark]?.[stage] || null;
     const stageDone = (code) => job.value.units.filter((u) => doneAt(u.mark, code)).length;
@@ -519,12 +488,12 @@ export default {
     async function load() {
       try {
         apply(await api.job(id));
-        // шаг из адреса — показать; не задан — первый несделанный (пока без документов — уточним, когда придут)
-        if (!step.value) show(defStep());
+        // вкладка из адреса — показать; не задана — «Задания в цех» у нового задания начинают с «Состава», остальные — доска «Цех»
+        if (!step.value) show(canEdit.value && job.value.status === 'new' ? 'compose' : 'shop');
         else if (!seen[step.value]) show(step.value);
       } catch (e) { error.value = e.message; }
     }
-    // Документы задания (изделия, стёкла, комплектация, сетки, раскрой) — сразу за заданием: по ним статусы шагов
+    // Документы задания (изделия, стёкла, комплектация, сетки, раскрой) — сразу за заданием: по ним видно, каких вкладок нет
     const sheetsBusy = ref(false);
     async function loadSheets() {
       sheetsBusy.value = true;
@@ -543,49 +512,59 @@ export default {
       }
     }
 
-    // ----- Шаги: статусы, порядок, переходы -----
+    // ----- Вкладки: что показать, переходы, адрес -----
     const canCut = computed(() => can('cutting', 'cutting.view'));
     const canPurchase = computed(() => can('purchase', 'purchase.view'));
-    // Отметки шагов с сервера: { compose, cut, glass, docs } → 'YYYY-MM-DD HH:MM:SS'
-    const marks = computed(() => { const s = job.value?.steps; return s && typeof s === 'object' && !Array.isArray(s) ? s : {}; });
     const warnN = computed(() => (sheets.value ? sheets.value.errors.length + sheets.value.products.reduce((n, p) => n + (p.warnings || []).length, 0) : 0));
     // Стекло режем, только если есть стёкла (панели не режутся)
     const glassNeed = computed(() => !!sheets.value && sheets.value.glass.some((g) => (g.kind || 'glass') !== 'panel'));
     const panelsN = computed(() => (sheets.value?.glass || []).filter((g) => g.kind === 'panel').reduce((n, g) => n + (+g.qty || 0), 0));
-    function state(k) {
-      const j = job.value, n = j.units.length;
-      if (k === 'compose') return marks.value.compose ? { st: 'done' } : warnN.value ? { st: 'warn', sub: '⚠ ' + warnN.value } : { st: 'todo' };
-      if (k === 'cut') {
-        if (!canCut.value) return { st: 'off', sub: 'нет доступа' };
-        // Раскрой сделан: отмечен (или остатки сохранены на склад) — или в цеху у всех изделий отмечен этап «Раскрой»
-        const inShop = j.stages.some((s) => s.code === 'cut') ? stageDone('cut') : 0;
-        if (marks.value.cut || (n && inShop === n)) return { st: 'done', sub: marks.value.cut ? '' : 'в цеху' };
-        const errs = (sheets.value?.cutting?.errors || []).length;
-        if (errs) return { st: 'warn', sub: '⚠ ' + errs };
-        return { st: 'todo', sub: inShop ? 'в цеху ' + inShop + '/' + n : '' };
-      }
-      if (k === 'glass') {
-        if (!canCut.value) return { st: 'off', sub: 'нет доступа' };
-        if (sheets.value && !glassNeed.value) return { st: 'na', sub: '— не нужно' };
-        return { st: marks.value.glass ? 'done' : 'todo' };
-      }
-      if (k === 'kit') return j.issued_at ? { st: 'done', sub: 'списано' } : { st: 'todo' };
-      if (k === 'docs') return { st: marks.value.docs ? 'done' : 'todo' };
-      return totalPct.value === 100 ? { st: 'done' } : { st: 'todo', sub: readyUnits.value + ' из ' + n };
+    /** Документ вкладки пустой — в пакет не идёт (нет сеток, нет створок…); вкладки без своего документа (этикетки, цех) — не пустые. */
+    function tabEmpty(k) {
+      const s = sheets.value;
+      if (!s) return false;
+      if (k === 'cut') return !canCut.value || !(s.cutting?.articles || []).length;
+      if (k === 'hw') return !s.products.some((p) => p.sashes.length);
+      if (k === 'glass') return !s.glass.length;
+      if (k === 'mesh') return !(s.meshes || []).length;
+      if (k === 'kit') return !s.kit.length;
+      if (k === 'compose' || k === 'weld') return !s.products.length;
+      return false;
     }
-    const stepList = computed(() => (job.value ? STEPS.map((s, i) => ({ ...s, n: i + 1, sub: '', ...state(s.k) })) : []));
-    const curStep = computed(() => stepList.value.find((s) => s.k === step.value) || stepList.value[0] || { n: 1, t: '', st: 'todo' });
-    const curHint = computed(() => (curStep.value.st === 'na' ? 'стекло резать не нужно' : curStep.value.st === 'off' ? 'нет доступа' : curStep.value.hint || ''));
-    // «Назад» / «Далее» — через ненужные шаги и шаги без доступа
-    const usable = (s) => s.st !== 'na' && s.st !== 'off';
-    const stepAt = () => stepList.value.findIndex((s) => s.k === step.value);
-    const nextStep = computed(() => stepList.value.slice(stepAt() + 1).find(usable) || null);
-    const prevStep = computed(() => { const i = stepAt(); return i > 0 ? stepList.value.slice(0, i).reverse().find(usable) || null : null; });
-    // С чего начать: «Задания в цех» — первый несделанный шаг, пока цех не начал (задание «Новое»);
-    // цех уже отмечает, а также цех, менеджер, монтажник — доска
-    const defStep = () => (canEdit.value && job.value.status === 'new' ? (stepList.value.find((s) => s.st !== 'done' && usable(s)) || { k: 'shop' }).k : 'shop');
-    const stepT = (k) => STEPS.find((s) => s.k === k)?.t || '';
-    const stepNo = (k) => STEP_KEYS.indexOf(k) + 1;
+    /** Короткая пометка у вкладки: замечания, «нет доступа», «списано», сколько изделий готово в цеху. */
+    function tabSub(k) {
+      const s = sheets.value, j = job.value;
+      if (k === 'compose' && warnN.value) return ['⚠ ' + warnN.value, 'is-warn'];
+      if (k === 'cut') {
+        if (!canCut.value) return ['нет доступа', ''];
+        const errs = (s?.cutting?.errors || []).length;
+        return errs ? ['⚠ ' + errs, 'is-warn'] : ['', ''];
+      }
+      if (k === 'mesh' && s) { const n = (s.meshes || []).reduce((t, m) => t + (+m.qty || 1), 0); return n ? [String(n), ''] : ['', '']; }
+      if (k === 'kit' && j.issued_at) return ['✓ списано', 'is-ok'];
+      if (k === 'shop' && j.units.length) return totalPct.value === 100 ? ['✓ готово', 'is-ok'] : [readyUnits.value + '/' + j.units.length, ''];
+      return ['', ''];
+    }
+    const packOff = ref(readLs(PACK_KEY, []));
+    if (!Array.isArray(packOff.value)) packOff.value = [];
+    const tabList = computed(() => (job.value ? TABS.map((t) => {
+      const empty = tabEmpty(t.k);
+      const [sub, subCls] = tabSub(t.k);
+      // Нет створок, сеток, стекла — вкладки нет (открытую по ссылке не прячем)
+      const hidden = !!sheets.value && empty && ['hw', 'mesh', 'glass'].includes(t.k);
+      return { ...t, empty, sub, subCls, hidden, pack: !!t.pack, on: !!t.pack && !empty && !packOff.value.includes(t.k) };
+    }) : []));
+    const tabsShown = computed(() => tabList.value.filter((t) => !t.hidden || t.k === step.value));
+    const packSet = computed(() => new Set(tabList.value.filter((t) => t.on).map((t) => t.k)));
+    const packN = computed(() => packSet.value.size);
+    const packTitles = computed(() => tabList.value.filter((t) => t.on).map((t) => t.t).join(', '));
+    function togglePack(k) {
+      packOff.value = packOff.value.includes(k) ? packOff.value.filter((x) => x !== k) : [...packOff.value, k];
+      try { localStorage.setItem(PACK_KEY, JSON.stringify(packOff.value)); } catch (e) { /* приватный режим — не запоминаем */ }
+    }
+    // Печать пакетом: вкладки не из пакета (и этикетки с доской — всегда) не печатаются
+    const packing = ref(false);
+    const paneOut = (k) => ({ 'is-out': packing.value && !packSet.value.has(k) });
 
     function show(k) {
       step.value = k;
@@ -595,38 +574,35 @@ export default {
     }
     function syncUrl() {
       const q = { step: step.value };
-      if (step.value === 'docs') q.doc = doc.value;
-      if (route.query.step !== q.step || route.query.doc !== q.doc || route.query.tab) router.replace({ query: q });
+      if (route.query.step !== q.step || route.query.doc != null || route.query.tab != null) router.replace({ query: q });
     }
-    /** Перейти к шагу (top — снизу страницы: вернуться к началу шага). */
-    function go(k, top = false) {
-      if (!STEP_KEYS.includes(k)) return;
-      auto = false;
+    /** Перейти на вкладку. */
+    function go(k) {
+      if (!TAB_KEYS.includes(k)) return;
       show(k);
       syncUrl();
-      if (top && window.scrollY > 0) window.scrollTo({ top: 0 });
     }
-    function openDoc(k) {
-      if (DOCS[k].step) return go(DOCS[k].step); // состав, карты раскроя, комплектация — в своих шагах
-      doc.value = k;
-      packing.value = false;
-      syncUrl();
-      // документ страницы — прокрутить к нему
-      if (k !== 'labels') nextTick(() => document.getElementById('jd-' + k)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    // Строка вкладок шире экрана — открытая вкладка всегда видна (страницу по вертикали не двигаем)
+    const tabsEl = ref(null);
+    function revealTab() {
+      const nav = tabsEl.value, b = nav && nav.querySelector('.is-cur');
+      if (!b || nav.scrollWidth <= nav.clientWidth) return;
+      if (b.offsetLeft < nav.scrollLeft) nav.scrollLeft = Math.max(0, b.offsetLeft - 24);
+      else if (b.offsetLeft + b.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = b.offsetLeft + b.offsetWidth - nav.clientWidth + 24;
     }
-    /** Свои параметры раскроя задания (⚙ в шаге «Раскрой профиля»): сохранить и обновить документы (этикетки, планшеты — по ним). */
+    watch(step, () => nextTick(revealTab));
+    /** Свои параметры раскроя задания (⚙ во вкладке «Раскрой профиля»): сохранить и обновить документы (этикетки, планшеты — по ним). */
     async function saveCutOpt(o) {
       await patch({ cut_opt: o });
       loadSheets();
     }
-    // Ссылка на этот же адрес с другим шагом (назад/вперёд браузера, ссылка изнутри страницы).
+    // Ссылка на этот же адрес с другой вкладкой (назад/вперёд браузера, ссылка изнутри страницы).
     // Уход на другую страницу (её ?tab= / ?step=) — не наше: иначе replace испортил бы чужой адрес
     watch(() => [route.query.step, route.query.doc, route.query.tab], () => {
       const q = fromQuery(route.query);
       if (!q || dead || route.path !== '/jobs/' + id) return;
-      if (q.doc) doc.value = q.doc;
-      if (q.step !== step.value) { auto = false; show(q.step); }
-      if (q.old || q.bad) syncUrl();
+      if (q.step !== step.value) show(q.step);
+      if (q.fix) syncUrl();
     });
 
     // Заказы задания для встроенного раскроя — тот же массив, пока набор заказов не изменился (иначе раскрой пересчитывался бы на каждой отметке)
@@ -635,18 +611,6 @@ export default {
     const purchaseLink = computed(() => ({ path: '/purchase', query: { orders: orderIds.value.join(','), job: String(id) } }));
     // Раскрой посчитан (успешно или с ошибкой) — для печати пакета; встроенный раскрой начал пересчёт (busy) — снова не готов
     const ready = reactive({ cut: false, glass: false });
-
-    // Отметка шага «готово»: на сервере, видна всем; ставят и снимают «Задания в цех»
-    const marking = ref(false);
-    async function markStep(k, on) {
-      if (!canEdit.value || marking.value) return;
-      auto = false;
-      marking.value = true;
-      error.value = '';
-      try { apply(await api.updateJob(id, { steps: { [k]: on ? true : null } })); } catch (e) { error.value = e.message; } finally { marking.value = false; }
-    }
-    // Деловые остатки ушли на склад — раскрой пошёл в работу
-    const onStored = () => { if (canEdit.value && !marks.value.cut) markStep('cut', true); };
     /** «2026-12-15 14:30:00» → «15.12 14:30». */
     const dm = (ts) => { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d))?/.exec(String(ts || '')); return m ? m[3] + '.' + m[2] + (m[4] ? ' ' + m[4] + ':' + m[5] : '') : ''; };
 
@@ -660,36 +624,7 @@ export default {
     }
     const poRows = computed(() => (po.value && job.value ? job.value.orders.map((o) => ({ id: o.id, no: shortNo(o.number), po: po.value[+o.id] || '' })) : []));
 
-    // ----- Документы и пакет печати -----
-    const packOff = ref(readLs(PACK_KEY, []));
-    if (!Array.isArray(packOff.value)) packOff.value = [];
-    /** Документ пустой — в пакет не идёт (нет сеток, нет стёкол для резки…). */
-    function docEmpty(k) {
-      const s = sheets.value;
-      if (!s) return false;
-      if (k === 'cutmap') return !canCut.value || !(s.cutting?.articles || []).length;
-      if (k === 'glassmap') return !canCut.value || !glassNeed.value;
-      if (k === 'hw') return !s.products.some((p) => p.sashes.length);
-      if (k === 'glass') return !s.glass.length;
-      if (k === 'mesh') return !(s.meshes || []).length;
-      if (k === 'kit') return !s.kit.length;
-      return !s.products.length;
-    }
-    const docList = computed(() => DOC_KEYS.map((k) => { const empty = docEmpty(k); return { k, ...DOCS[k], empty, on: !empty && !DOCS[k].own && !packOff.value.includes(k) }; }));
-    const packSet = computed(() => new Set(docList.value.filter((d) => d.on).map((d) => d.k)));
-    const packHas = (k) => packSet.value.has(k);
-    const packN = computed(() => packSet.value.size);
-    const packTitles = computed(() => docList.value.filter((d) => d.on).map((d) => d.t).join(', '));
-    const cutInPack = computed(() => packSet.value.has('cutmap'));
-    function togglePack(k) {
-      packOff.value = packOff.value.includes(k) ? packOff.value.filter((x) => x !== k) : [...packOff.value, k];
-      try { localStorage.setItem(PACK_KEY, JSON.stringify(packOff.value)); } catch (e) { /* приватный режим — не запоминаем */ }
-    }
-    // Пакет: на экране — только открытый документ, остальные документы пакета рисуются, но видны лишь в печати
-    const packing = ref(false);
-    // Страница «Документы»: все непустые документы подряд (или этикетки); в пакете печати — отмеченные, за ними комплектация
-    const docsShown = computed(() => (packing.value ? [...PAGE_DOCS, 'kit'].filter((x) => packSet.value.has(x))
-      : doc.value === 'labels' ? ['labels'] : PAGE_DOCS.filter((x) => !docEmpty(x))));
+    // ----- Печать: открытая вкладка или пакет (отмеченные галочкой вкладки) одним окном -----
     const preparing = ref('');
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     /** После печати (afterprint; на iPad и Android — по смене media print) — один раз. Вернёт функцию «закончить сейчас». */
@@ -711,20 +646,18 @@ export default {
     }
     let printDone = null;
     /**
-     * Печать пакета одним окном: наряд, карта раскроя профиля, карта раскроя стекла, затем документы шага (каждый — с новой страницы).
-     * Раскрой ещё не открывали — считаем его сейчас и ждём готовности; в печать — то, что отмечено «в пакет».
+     * Печать пакета одним окном: отмеченные вкладки по порядку строки (наряд, карты раскроя профиля, сварка, фурнитура,
+     * стекло с картой раскроя, сетки, материалы) — каждый документ с нового листа. Вкладку ещё не открывали — рисуем её сейчас,
+     * раскрой профиля и стекла — ждём, пока посчитаются (не дождались за 2 минуты — печатаем, что есть).
      */
     async function printPack() {
       if (preparing.value || !sheets.value || !packN.value) return;
-      const needCut = packSet.value.has('cutmap'), needGlass = packSet.value.has('glassmap');
-      seen.compose = true;
-      if (needCut) seen.cut = true;
-      if (needGlass) seen.glass = true;
+      for (const k of packSet.value) seen[k] = true;
+      const needCut = packSet.value.has('cut') && canCut.value, needGlass = packSet.value.has('glass') && canCut.value && glassNeed.value;
       printDone?.(false);
       preparing.value = '…';
       try {
         const t0 = Date.now();
-        // не дождались за 2 минуты — печатаем, что есть
         while (((needCut && !ready.cut) || (needGlass && !ready.glass)) && Date.now() - t0 < 120000) {
           preparing.value = [needCut && !ready.cut ? 'раскрой профиля' : '', needGlass && !ready.glass ? 'стекло' : ''].filter(Boolean).join(', ');
           await sleep(200);
@@ -732,26 +665,25 @@ export default {
         }
         packing.value = true;
         await nextTick();
-        const cls = ['jv-pack', needCut ? '' : 'jv-pack--nocut', needGlass ? '' : 'jv-pack--noglass'].filter(Boolean);
-        document.body.classList.add(...cls);
-        printDone = afterPrint((printed) => {
+        document.body.classList.add('jv-pack');
+        printDone = afterPrint(() => {
           printDone = null;
-          document.body.classList.remove('jv-pack', 'jv-pack--nocut', 'jv-pack--noglass');
+          document.body.classList.remove('jv-pack');
           packing.value = false;
-          if (printed && !dead && canEdit.value && !marks.value.docs) markStep('docs', true);
         });
         await sleep(60);
         if (dead) return;
         window.print();
       } finally { preparing.value = ''; }
     }
-    /** «🖨 Печать» в шапке — только открытый шаг (в «Документах» — открытый документ). */
+    /** «🖨 Печать» в шапке — только открытая вкладка (этикетки — своим окном на принтер этикеток). */
     function print() {
-      if (step.value === 'docs' && doc.value === 'labels' && labelsPrint.fn) return labelsPrint.fn();
+      if (step.value === 'labels' && labelsPrint.fn) return labelsPrint.fn();
       printDone?.(false);
       window.print();
     }
-    const printWhat = computed(() => (step.value === 'docs' ? (doc.value === 'labels' ? 'Этикетки' : 'Документы') : ({ compose: 'Наряд', cut: 'Карта раскроя профиля', glass: 'Карта раскроя стекла', kit: 'Комплектация', shop: 'Доска выполнения' })[step.value] || ''));
+    const printWhat = computed(() => ({ compose: 'Наряд', cut: 'Карта раскроя профиля', weld: 'Сварка и сборка', hw: 'Фурнитура', glass: 'Остекление и раскрой стекла',
+      mesh: 'Москитные сетки', kit: 'Комплектация', labels: 'Этикетки', shop: 'Доска выполнения' })[step.value] || '');
 
     // ----- Доска: отметка перерисовывает только свою строку -----
     const rowSig = (mark) => JSON.stringify(job.value.progress?.[mark] || 0);
@@ -791,14 +723,11 @@ export default {
     }
 
     onMounted(async () => {
-      const sp = loadSheets();
+      loadSheets();
       await load();
       if (!job.value || dead) return;
-      if (q0?.old || q0?.bad) syncUrl(); // старая ссылка ?tab= или неизвестный &doc= — в адресе сразу новый вид
-      await sp;
-      // документы пришли — статусы шагов точные: первый несделанный мог оказаться «не нужно» (стекло без стёкол)
-      if (auto && !dead && job.value) { const k = defStep(); if (k !== step.value) show(k); }
-      auto = false;
+      if (q0?.fix) syncUrl(); // старая ссылка (?tab=, ?step=docs&doc=) — в адресе сразу новый вид
+      nextTick(revealTab);
     });
     // Меню «⋯»: щелчок мимо и Esc закрывают
     let undismiss = null;
@@ -817,12 +746,7 @@ export default {
       }
       return [...m].map(([name, items]) => ({ name, items }));
     });
-    // Москитные сетки: нарезка профиля рамки, раскрой профиля рамок (по артикулу и цвету) и полотна
-    const meshCutText = (m) => {
-      const c = meshCut(m);
-      if (!c) return 'нет профиля рамки';
-      return '2 × ' + c.w + ' · 2 × ' + c.h + (m.cross ? ' · поперечина ' + m.cross_len : '') + ' (' + (+c.a === 90 ? 'прямой рез' : c.a + '°') + ')' + (m.sku ? ' ' + m.sku : '');
-    };
+    // Москитные сетки: нарезка профиля рамки (meshCut — прямой рез 90°), раскрой профиля рамок (по артикулу и цвету) и полотна
     /** Комплектация сеток: из расчёта каждой сетки (kit), у старых расчётов — из комплектации задания (группа «Москитные сетки»). */
     const mqKit = computed(() => {
       const ms = sheets.value?.meshes || [];
@@ -842,21 +766,10 @@ export default {
       }
       return (sheets.value?.kit || []).filter((y) => y.group === 'Москитные сетки').map((y) => ({ sku: y.sku, name: y.name, unit: y.unit, qty: +y.qty, per: null }));
     });
-    /** Система режется на ус без уголков — у рамочных сеток обычно прямой рез под уголки: подсказка, где поправить. */
-    const mqWarn = computed(() => [...new Set((sheets.value?.meshes || []).filter((m) => +m.angle === 45 && m.sku).map((m) => m.system))]
-      .map((n) => `«${n}»: профиль режется на ус 45°. Если рамка собирается на уголках — поставьте рез 90° и вычет на уголок в «Справочники → Москитные системы».`));
+    /** Рез прямой, на уголках: без вычета на уголок отрезок равен стороне — рамка выйдет больше. Подсказка, где поправить. */
+    const mqWarn = computed(() => [...new Set((sheets.value?.meshes || []).filter((m) => m.sku && m.deduct != null && +m.deduct === 0).map((m) => m.system))]
+      .map((n) => `«${n}»: вычет на уголок 0 мм — отрезок профиля равен стороне рамки. Если рамка собирается на уголках, укажите вычет в «Материалы и цены → Москитные системы».`));
     const mosqArts = computed(() => (sheets.value?.cutting?.articles || []).filter((a) => a.role === 'mosq_profile'));
-    /** Отрезки профиля рамок по длине и углу (с повторами хлыстов) — список для нарезки, длинные сверху. */
-    const mqPieces = (a) => {
-      const m = new Map();
-      for (const b of a.bars || []) for (const p of b.pieces || []) {
-        const len = Math.round(+p.len), angle = p.angle ?? 45, key = len + '|' + angle;
-        const r = m.get(key) || { len, angle, qty: 0 };
-        r.qty += b.count || 1;
-        m.set(key, r);
-      }
-      return [...m.values()].sort((x, y) => y.len - x.len);
-    };
     /** Полотно сеток — куски списком: вид полотна, размер (рамка + припуск), сколько. */
     const clothList = computed(() => {
       const m = new Map();
@@ -910,12 +823,11 @@ export default {
     provide('jobLabels', { job, sheets, labelsPrint });
     // Документам (JobDoc) — данные задания и помощники
     provide(JV, { job, sheets, DOCS, DESC, color, zoom, zoomTo, folds, toggleFold, DRILL_DOC, drillDocPage, DRILL_LEGEND, HW_NOTE, groupBars, shapeName,
-      meshTotal, meshCount, kitGroups, num, date, meshCutText, mosqArts, mqPieces, mqKit, mqWarn, clothList, weldGroups, glassGroups, PC_SHAPE, cutInPack });
-    return { BOARD_HINT, MARKABLE, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
+      meshTotal, meshCount, kitGroups, num, date, meshCut, mosqArts, mqKit, mqWarn, clothList, weldGroups, glassGroups, PC_SHAPE });
+    return { BOARD_HINT, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,
-      step, doc, seen, stepList, curStep, curHint, prevStep, nextStep, go, openDoc, stepT, stepNo, marks, marking, markStep, dm,
-      orderIds, ready, onStored, saveCutOpt, glassNeed, panelsN, purchaseLink, poRows,
-      docList, packHas, packN, packTitles, togglePack, packing, docsShown, preparing, printPack };
+      step, seen, tabsShown, tabsEl, go, dm, orderIds, ready, saveCutOpt, glassNeed, panelsN, purchaseLink, poRows,
+      packN, packTitles, togglePack, packing, paneOut, preparing, printPack };
   },
 };

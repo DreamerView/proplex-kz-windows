@@ -106,8 +106,12 @@
 .sx-cut__row.is-done { background: rgba(255, 255, 255, .5); }
 .sx-cut__row.is-done > :not(.sx-cut__tick) { opacity: .4; }
 .sx-cut__row.is-done > .sx-cut__tick { background: #2e8a56; border-color: #2e8a56; color: #fff; }
-/* Пара — «парами» под номером акцентом: два хлыста сложить вместе */
-.sx-cut__row.is-pair .sx-cut__no small, .sx-cut__row.is-pair .sx-cut__top small { color: #9a5b16; }
+/* Пара — «2 хлыста» под номером: крупно, белым по красному, и красная полоса слева — сложить два хлыста вместе
+   (одиночный хлыст среди пар подписан «1 хлыст» обычным цветом — не перепутать) */
+.sx-cut__row.is-pair { box-shadow: inset 5px 0 0 #d4252e, 0 0 0 1px rgba(212, 37, 46, .35); }
+.sx-cut__row.is-pair .sx-cut__no small, .sx-cut__row.is-pair .sx-cut__top small { margin-top: 3px; padding: 1px 7px; border-radius: 6px; background: #d4252e; color: #fff;
+  font-size: 14px; font-weight: 800; letter-spacing: .01em; white-space: nowrap; }
+.sx-cut__row.is-pair .sx-cut__top small { margin-top: 0; font-size: 13px; }
 /* Много одинаковых хлыстов: вместо галочки — круг «24 из 138», зелёная дуга — сколько нарезано; касание — окно счёта */
 .sx-cut__ring { position: relative; border: 0; background: conic-gradient(#2e8a56 calc(var(--p, 0) * 1turn), #8d877c 0); color: #24272b; }
 .sx-cut__ring::before { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #fff; }
@@ -166,7 +170,8 @@
 .sx-cutfull .sx-cut__top b { color: #f3f1ec; }
 .sx-cutfull .sx-cut__tick { background: #23282e; border-color: #8a929c; color: #59616b; }
 .sx-cutfull .sx-cut__row.is-done > .sx-cut__tick { background: #2e8a56; border-color: #2e8a56; color: #fff; }
-.sx-cutfull .sx-cut__row.is-pair .sx-cut__no small, .sx-cutfull .sx-cut__row.is-pair .sx-cut__top small { color: #e0a35f; }
+.sx-cutfull .sx-cut__row.is-pair { box-shadow: inset 5px 0 0 #ff4a52, 0 0 0 1px rgba(255, 74, 82, .4); }
+.sx-cutfull .sx-cut__row.is-pair .sx-cut__no small, .sx-cutfull .sx-cut__row.is-pair .sx-cut__top small { background: #e5333b; color: #fff; font-size: 16px; }
 .sx-cutfull .sx-cut__ring { background: conic-gradient(#5fc58a calc(var(--p, 0) * 1turn), #8a929c 0); color: #eceae5; }
 .sx-cutfull .sx-cut__ring::before { background: #23282e; }
 .sx-cutfull .sx-cut__ring small { color: #b9bec5; }

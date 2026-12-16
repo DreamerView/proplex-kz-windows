@@ -499,6 +499,8 @@ export default {
         case 'contract':
           return can('payments') ? { label: 'Внести предоплату', hint: 'Оплата переведёт заказ в «Предоплата получена»', go: () => { scrollTo('.ov-money'); openPay(true); } } : null;
         case 'prepaid':
+          // Уже в задании (статус не сменили при создании) — к заданию, второй раз в цех не передаём
+          if (x.jobs?.length) return { label: 'Задание в цехе', hint: 'Заказ уже в задании в цех', go: go('/jobs/' + x.jobs.at(-1).id) };
           return can('jobs') ? { label: 'Передать в цех', hint: 'Задание в цех — заказ станет «В производстве»', go: go('/jobs?new=1&orders=' + id) } : null;
         case 'production': {
           // Заданий у заказа может быть несколько (сервер отдаёт старые сначала) — к последнему невыполненному, иначе к последнему

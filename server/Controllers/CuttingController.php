@@ -129,7 +129,8 @@ final class CuttingController
                             'pieces' => [],
                         ];
                         $groups[$key]['pieces'][] = [
-                            'len' => (float)$p['len'], 'angle' => $p['angle'] ?? 45, 'label' => $p['label'] ?? '',
+                            // Москитный профиль — всегда прямой рез (и у расчётов, зафиксированных раньше «на ус»)
+                            'len' => (float)$p['len'], 'angle' => $role === 'mosq_profile' ? 90 : ($p['angle'] ?? 45), 'label' => $p['label'] ?? '',
                             'mark' => $mark . ($qty > 1 ? "#$k" : ''),
                         ];
                     }
@@ -276,7 +277,8 @@ final class CuttingController
     public static function meshList(array $res, Catalog $catalog, array $set): array
     {
         $list = $res['meshes'] ?? [];
-        if (!array_filter($list, fn($m) => !isset($m['cut_w'], $m['cloth_w']))) return $list;
+        // Москитный профиль режут всегда прямо, под 90° — и у расчётов, зафиксированных раньше с резом «на ус»
+        if (!array_filter($list, fn($m) => !isset($m['cut_w'], $m['cloth_w']))) return array_map(fn($m) => ['angle' => 90] + $m, $list);
         $cuts = [];
         foreach ($res['cuts'] ?? [] as $cut) {
             foreach (CutOptimizer::pieces($cut) as $p) {
@@ -298,7 +300,7 @@ final class CuttingController
                 $m['mesh_id'] = $mesh ? (int)$mesh['id'] : null;
             }
             $m['sku'] ??= $c['гор']['sku'] ?? $c['верт']['sku'] ?? '';
-            $m['angle'] ??= $c['гор']['angle'] ?? $c['верт']['angle'] ?? ((int)($sys['cut_angle'] ?? 45) === 90 ? 90 : 45);
+            $m['angle'] = 90;
             $m['cut_w'] ??= $c['гор']['len'] ?? round(max(50, $w - 2 * $ded), 1);
             $m['cut_h'] ??= $c['верт']['len'] ?? round(max(50, $h - 2 * $ded), 1);
             $m['deduct'] ??= max(0.0, round(($w - $m['cut_w']) / 2, 1));

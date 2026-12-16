@@ -109,7 +109,7 @@ export default {
                 <p class="muted small">«Авто» — как будет у створки, если ничего не выбирать (по умолчанию или по опции клиента).</p>
                 <div v-for="p in sashParams" :key="p.code" class="hwk__var">
                   <div class="hwk__var-hd"><b>{{ short(p.name) }}</b> <small class="muted">{{ hint(p.name) }}</small></div>
-                  <ParamTiles :param="p" v-model="cfg.params[p.code]" auto :auto-text="autoText(p)" />
+                  <ParamTiles :param="p" v-model="cfg.params[p.code]" auto compact :auto-text="autoText(p)" />
                 </div>
                 <details v-if="kitParams.length" class="hwk__more">
                   <summary>Профиль, ось паза, цвет накладок <small class="muted">— одни на весь набор</small></summary>

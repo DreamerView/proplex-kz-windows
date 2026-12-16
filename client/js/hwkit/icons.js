@@ -15,6 +15,7 @@ const DEFS = '<defs>'
   + '<radialGradient id="hwCam" cx=".38" cy=".35" r=".7"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#dce1e6"/><stop offset="1" stop-color="#7b8590"/></radialGradient>'
   + '<linearGradient id="hwW" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f1f0ec"/><stop offset="1" stop-color="#d9d7d0"/></linearGradient>'
   + '<linearGradient id="hwD" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6c7580"/><stop offset="1" stop-color="#363c44"/></linearGradient>'
+  + '<linearGradient id="hwSD" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f6f8"/><stop offset=".45" stop-color="#cfd5dc"/><stop offset=".8" stop-color="#9aa4ae"/><stop offset="1" stop-color="#bcc3ca"/></linearGradient>'
   + '<linearGradient id="hwKn" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8f99a4"/><stop offset=".35" stop-color="#f6f8fa"/><stop offset=".7" stop-color="#c2c9d1"/><stop offset="1" stop-color="#7d8792"/></linearGradient>'
   + '</defs>';
 (function defsOnce() {
@@ -91,9 +92,6 @@ const camSide = (h, mush) => {
     + '<path d="M' + (cx - rx + 1.5) + ' ' + (yt + 1.6) + 'v' + (h - 2.6) + '" stroke="#fff" stroke-width="1.1" opacity=".85" stroke-linecap="round"/>'
     + ecc(cx, yt, rx);
 };
-/** Угол окна (вид изнутри): рама и створка — белый ПВХ. */
-const corner = '<path d="M4 4h40v8H12v32H4z" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".8"/><path d="M12 12h32v8H20v24h-8z" fill="#fff" stroke="#c9ccd0" stroke-width=".8"/>'
-  + '<rect x="20" y="20" width="24" height="24" fill="#e3f0f9"/>';
 /** Накладка петли (белый пластик или цвет). */
 const capV = (x, y, w, h, fill = 'url(#hwW)') => '<rect x="' + (x + 0.6) + '" y="' + (y + 0.9) + '" width="' + w + '" height="' + h + '" rx="' + (w / 2) + '" fill="#000" opacity=".12"/>'
   + '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + (w / 2) + '" fill="' + fill + '" stroke="#b6b2a9" stroke-width=".8"/>'
@@ -101,16 +99,46 @@ const capV = (x, y, w, h, fill = 'url(#hwW)') => '<rect x="' + (x + 0.6) + '" y=
 const no = '<circle cx="38" cy="10" r="6.5" fill="#fff" stroke="#b0533f" stroke-width="1.2"/><path d="M35 7l6 6M41 7l-6 6" stroke="#b0533f" stroke-width="1.5" stroke-linecap="round"/>';
 const yes = '<circle cx="38" cy="10" r="6.5" fill="#fff" stroke="#4b8a64" stroke-width="1.2"/><path d="M35 10l2.2 2.2L41.5 8" fill="none" stroke="#4b8a64" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
 const shield = '<path d="M38 3.5l5 2v4.2c0 3.2-2.2 5.4-5 6.6-2.8-1.2-5-3.4-5-6.6V5.5z" fill="#fbede3" stroke="#b5521d" stroke-width="1"/><path d="M36 9.6l1.6 1.6 2.8-3" fill="none" stroke="#b5521d" stroke-width="1.2" stroke-linecap="round"/>';
-const kg = (t) => '<rect x="25" y="2" width="21" height="11" rx="5.5" fill="#fbede3" stroke="#e2c0a4" stroke-width=".7"/><text x="35.5" y="10.3" text-anchor="middle" font-size="7.5" font-weight="700" fill="#8a4b26">' + t + '</text>';
-/** Микролифт: рама снизу, створка и колодка-подъёмник. */
-const lift = '<rect x="3" y="34" width="42" height="9" rx="1.5" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".8"/>'
-  + '<rect x="3" y="14" width="42" height="15" rx="1.5" fill="#fff" stroke="#c9ccd0" stroke-width=".8"/>'
-  + '<path d="M20 34l10-5h8v5z" fill="url(#hwSH)" stroke="#717b86" stroke-width=".7"/><circle cx="34" cy="27.5" r="3" fill="url(#hwD)"/><circle cx="33.4" cy="26.8" r="1" fill="#aeb6be"/>';
-/** Средний запор: тяга на створке и цапфа, ответная планка на раме. */
-const midLock = (dash) => '<rect x="4" y="30" width="40" height="12" rx="1.5" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".8"/>'
-  + '<rect x="4" y="10" width="40" height="17" rx="1.5" fill="#fff" stroke="#c9ccd0" stroke-width=".8"/>'
-  + '<rect x="6" y="22" width="36" height="5" rx="2.5" fill="url(#hwSV)" stroke="#717b86" stroke-width=".6"' + (dash ? ' stroke-dasharray="2 1.5"' : '') + '/>'
-  + '<rect x="17" y="30" width="14" height="6" rx="1.5" fill="url(#hwD)"/>' + cam(24, 26, 3);
+/** Бейдж с текстом в правом верхнем углу — ширина по тексту. */
+const kg = (t) => {
+  const w = Math.max(18, Math.round(String(t).length * 4.3 + 5)), x = 46.5 - w;
+  return '<rect x="' + x + '" y="2" width="' + w + '" height="11" rx="5.5" fill="#fbede3" stroke="#e2c0a4" stroke-width=".7"/><text x="' + (x + w / 2) + '" y="10.3" text-anchor="middle" font-size="7.5" font-weight="700" fill="#8a4b26">' + esc(t) + '</text>';
+};
+/** Накладка петли крупно: белый пластик, скруглённый прямоугольник с тенью и бликом. */
+const cap = (x, y, w, h, r = 3.5) => '<rect x="' + (x + 0.7) + '" y="' + (y + 1) + '" width="' + w + '" height="' + h + '" rx="' + r + '" fill="#000" opacity=".13"/>'
+  + '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + r + '" fill="url(#hwW)" stroke="#aba69c" stroke-width=".8"/>'
+  + '<path d="M' + (x + 2.3) + ' ' + (y + r) + 'v' + (h - 2 * r) + '" stroke="#fff" stroke-width="1.3" stroke-linecap="round" opacity=".9"/>';
+/** Петля, как её видно из комнаты: накладка на створке, стальная ось, накладка на раме. */
+const hinge = (x, w, y = 4, h1 = 15, h2 = 21) => {
+  const cx = x + w / 2, py = y + h1 - 1.5;
+  return cap(x, py + 5.5, w, h2)
+    + '<rect x="' + (cx - 3.4) + '" y="' + py + '" width="6.8" height="7" rx="1.2" fill="url(#hwSH)" stroke="#6f7983" stroke-width=".7"/>'
+    + '<path d="M' + (cx - 3.4) + ' ' + (py + 3.5) + 'h6.8" stroke="#5d6670" stroke-width=".6"/>'
+    + cap(x, y, w, h1, 4);
+};
+/** Микролифт: колодка с роликом на планке створки и пластиковая горка на раме — ролик заезжает на неё и поддерживает створку. */
+const lift = hbar(4, 16.5, 40, 6.5)
+  + '<rect x="23" y="22" width="12" height="6" rx="1.4" fill="url(#hwD)"/>'
+  + '<circle cx="29" cy="30.5" r="3.6" fill="url(#hwCam)" stroke="#66707b" stroke-width=".7"/><circle cx="29" cy="30.5" r="1.2" fill="#5d6670"/>'
+  + '<path d="M13 43.5l8.5-9H42v9z" fill="url(#hwW)" stroke="#aba69c" stroke-width=".8" stroke-linejoin="round"/>'
+  + screw(31, 39.5) + screw(38, 39.5);
+/** Средний прижим: планка с цапфой на створке, ответная планка с зацепом на раме; скрытый — всё в фальце (пунктиром). */
+const midLock = (dash) => {
+  const d = dash ? ' stroke-dasharray="2.2 1.6" opacity=".7"' : '';
+  return '<rect x="3" y="39" width="42" height="5" rx="1" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".7"/>'
+    + '<path d="M12 28h24v8a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2z" fill="url(#hwSV)" stroke="#6f7983" stroke-width=".8"' + d + '/>'
+    + '<rect x="19" y="28" width="10" height="3.6" rx="1" fill="url(#hwD)"' + (dash ? ' opacity=".7"' : '') + '/>'
+    + (dash ? '' : screw(15.5, 34) + screw(32.5, 34))
+    + '<rect x="4" y="15" width="40" height="6.5" rx="3.25" fill="url(#hwSV)" stroke="#717b86" stroke-width=".8"' + d + '/>'
+    + '<path d="M7 17h34" stroke="#fff" stroke-width=".9" stroke-opacity=".85" stroke-linecap="round"/>'
+    + cam(24, 24, 3.2);
+};
+/** Поворотная створка: белый ПВХ со стеклом, ручка; запирающие цапфы — по периметру. */
+const sashT = (cams) => '<rect x="8" y="4" width="32" height="40" rx="2" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".8"/>'
+  + '<rect x="13" y="9" width="22" height="30" fill="#e3f0f9" stroke="#c9ccd0" stroke-width=".8"/><path d="M17 34L30 13" stroke="#fff" stroke-width="2" opacity=".7"/>'
+  + '<rect x="36.6" y="7" width="2.4" height="34" rx="1.2" fill="url(#hwSH)" stroke="#8d97a2" stroke-width=".4"/>'
+  + cams.map(([x, y]) => cam(x, y, 2.3)).join('')
+  + '<rect x="34.3" y="19" width="6.4" height="9" rx="2.2" fill="url(#hwW)" stroke="#aba69c" stroke-width=".7"/><rect x="36" y="24.5" width="3" height="13" rx="1.5" fill="url(#hwW)" stroke="#aba69c" stroke-width=".7"/>';
 
 const PARAM = {
   cam: {
@@ -119,27 +147,37 @@ const PARAM = {
     v: real(camSide(17, true) + shield),
   },
   hinges: {
-    std: real(corner + capV(5, 30, 7, 13) + capV(13, 31, 7, 12)),
-    strong: real(corner + capV(4, 28, 9, 15) + capV(13, 29, 9, 14) + kg('130 кг')),
-    falz: real(corner + '<rect x="10.5" y="28" width="3" height="15" rx="1" fill="url(#hwSH)" stroke="#717b86" stroke-width=".6"/><path d="M12 30v11" stroke="#5d6670" stroke-width=".6"/>'),
-    hidden: real(corner + '<rect x="6" y="28" width="12" height="15" rx="3" fill="none" stroke="#8d949b" stroke-width=".9" stroke-dasharray="2 1.6"/>'
-      + '<path d="M30 7c3-3 9-3 12 0M30 7c3 3 9 3 12 0" fill="none" stroke="#8d949b" stroke-width="1"/><path d="M29 10l14-6" stroke="#b0533f" stroke-width="1.2"/>'),
+    std: real(hinge(17, 14)),
+    strong: real(hinge(7, 19, 5, 15, 22) + kg('130 кг')),
+    // Фальцевая SF: стальной уголок в фальце с осью, без накладок
+    falz: real('<path d="M15 4.5h9v29h17v9.5H15z" fill="url(#hwSH)" stroke="#6f7983" stroke-width=".8" stroke-linejoin="round"/>'
+      + '<path d="M17.6 6.5v34.5h21.5" fill="none" stroke="#fff" stroke-width=".9" stroke-opacity=".75"/>'
+      + screw(19.5, 10) + screw(19.5, 20) + screw(36, 38.3) + cyl(29.5, 33.5, 26.5, 2.8, 1)),
+    // Скрытые: две стальные планки и ножничные рычаги между ними — снаружи их не видно
+    hidden: real('<rect x="7" y="5" width="9" height="37" rx="2" fill="url(#hwSH)" stroke="#6f7983" stroke-width=".8"/>'
+      + '<rect x="32" y="5" width="9" height="37" rx="2" fill="url(#hwSH)" stroke="#6f7983" stroke-width=".8"/>'
+      + '<path d="M11.5 15L36.5 31M11.5 31L36.5 15" stroke="#5f6974" stroke-width="4.4" stroke-linecap="round"/>'
+      + '<path d="M11.5 15L36.5 31M11.5 31L36.5 15" stroke="url(#hwSV)" stroke-width="3" stroke-linecap="round"/>'
+      + [[11.5, 15], [36.5, 31], [11.5, 31], [36.5, 15], [24, 23]].map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r="1.5" fill="#4f5761"/>').join('')
+      + screw(11.5, 8.5) + screw(11.5, 38) + screw(36.5, 8.5) + screw(36.5, 38)),
   },
   bottom: {
-    latch: real('<rect x="4" y="34" width="40" height="9" rx="1.5" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".8"/><rect x="4" y="10" width="40" height="21" rx="1.5" fill="#fff" stroke="#c9ccd0" stroke-width=".8"/>'
-      + hbar(8, 24, 26, 6) + '<rect x="27" y="27" width="6" height="11" rx="2" fill="url(#hwSH)" stroke="#717b86" stroke-width=".6"/><rect x="25" y="35" width="10" height="5" rx="1" fill="url(#hwD)"/>' + screw(12, 27) + screw(20, 27)),
-    // Угол низ · ручка: угловая передача огибает угол створки, цапфы на обоих плечах
-    corner: real('<path d="M36 4h8v40H4v-8h32z" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".8"/><path d="M28 4h8v32H4v-8h24z" fill="#fff" stroke="#c9ccd0" stroke-width=".8"/>'
-      + '<rect x="4" y="4" width="24" height="24" fill="#e3f0f9"/>'
-      + '<path d="M32 6v22a4 4 0 0 1-4 4H6" fill="none" stroke="#8a94a0" stroke-width="5.6" stroke-linecap="round"/><path d="M32 6v22a4 4 0 0 1-4 4H6" fill="none" stroke="url(#hwSH)" stroke-width="4.2" stroke-linecap="round"/>'
-      + '<path d="M28.6 28.6l2.6 2.6" stroke="#363c44" stroke-width="3" stroke-linecap="round"/>' + cam(32, 12, 3) + cam(12, 32, 3)),
+    // Шпингалет откидной: стальной корпус, белый откидной рычаг, засов выходит в раму
+    latch: real(hbar(4, 21, 33, 8)
+      + '<rect x="36" y="22.5" width="9" height="5" rx="1.6" fill="url(#hwKn)" stroke="#5f6974" stroke-width=".7"/>'
+      + '<rect x="11.7" y="15.7" width="19" height="13" rx="3.5" fill="#000" opacity=".12"/>'
+      + '<rect x="11" y="15" width="19" height="13" rx="3.5" fill="url(#hwW)" stroke="#aba69c" stroke-width=".8"/>'
+      + '<path d="M14.5 19.5h12M14.5 22.5h12" stroke="#d2cdc3" stroke-width=".8" stroke-linecap="round"/><circle cx="14" cy="25" r="1.1" fill="#9aa3ad"/>'
+      + screw(7.5, 25) + screw(33.5, 25)),
+    // Угловая передача: стальной уголок огибает угол створки, цапфы на обоих плечах
+    corner: real('<path d="M31 4h7v29a7 7 0 0 1-7 7H4v-7h27z" fill="url(#hwSD)" stroke="#6f7983" stroke-width=".8" stroke-linejoin="round"/>'
+      + '<path d="M33 6v26.5M6 35h24.5" stroke="#fff" stroke-width=".9" stroke-opacity=".75" stroke-linecap="round"/>'
+      + '<path d="M34.5 30.5a4 4 0 0 1-4 4" fill="none" stroke="#4f5761" stroke-width="1.1"/>'
+      + cam(34.5, 11, 3.2) + cam(11, 36.5, 3.2) + screw(34.5, 22) + screw(21, 36.5)),
   },
   turn: {
-    simple: real('<rect x="5" y="4" width="38" height="40" rx="2" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".8"/><rect x="11" y="10" width="26" height="28" fill="#e3f0f9" stroke="#c9ccd0" stroke-width=".8"/>'
-      + '<path d="M36 11L12 24l24 13" fill="none" stroke="#9aa7b2" stroke-width=".9" stroke-dasharray="3 2"/>' + '<rect x="37" y="20" width="4" height="9" rx="1.6" fill="#fff" stroke="#b6b2a9" stroke-width=".7"/>' + cam(39, 33, 2.4)),
-    improved: real('<rect x="5" y="4" width="38" height="40" rx="2" fill="url(#hwW)" stroke="#b9bdc2" stroke-width=".8"/><rect x="11" y="10" width="26" height="28" fill="#e3f0f9" stroke="#c9ccd0" stroke-width=".8"/>'
-      + '<path d="M36 11L12 24l24 13" fill="none" stroke="#9aa7b2" stroke-width=".9" stroke-dasharray="3 2"/>' + '<rect x="37" y="20" width="4" height="9" rx="1.6" fill="#fff" stroke="#b6b2a9" stroke-width=".7"/>'
-      + cam(39, 9, 2.4) + cam(39, 39, 2.4) + cam(24, 41, 2.4) + cam(24, 7, 2.4)),
+    simple: real(sashT([[37.8, 10], [37.8, 40.5]])),
+    improved: real(sashT([[37.8, 10], [37.8, 40.5], [19, 6.5], [29, 6.5], [19, 41.5], [29, 41.5]])),
   },
   lift: {
     auto: real(lift + kg('от 60')),

@@ -608,8 +608,10 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
 /* Кнопка «Отверстия» над чертежом (рядом с прижимами) и ссылка на каталог */
 .stage__drill { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; white-space: nowrap; }
 .stage__drill .drill-ico { width: 15px; height: 7px; border-radius: 4px; border: 1.5px solid currentColor; position: relative; }
-.stage__drill .drill-ico::after { content: ''; position: absolute; left: 3px; right: 3px; top: 1px; height: 2px; border-radius: 1px; background: #c2410c; }
-.stage__drill.is-active .drill-ico::after { background: #fff; }
+/* Красное — отверстия показаны (как красные точки прижимов); выключено — паз серый и бледный */
+.stage__drill .drill-ico::after { content: ''; position: absolute; left: 3px; right: 3px; top: 1px; height: 2px; border-radius: 1px; background: currentColor; opacity: .35; }
+.stage__drill.is-active .drill-ico::after { background: #e5262f; opacity: 1; }
+.stage__drill.is-active .drill-ico { border-color: #e5262f; }
 .stage__doc { text-decoration: none; }
 .stage__drill .drill-n { font-weight: 700; margin-left: 1px; }
 .drawing .slope-start { fill: none; stroke: #6f7780; stroke-width: 2.5; vector-effect: non-scaling-stroke; opacity: .55; }
@@ -1511,16 +1513,16 @@ td.rm__sec { display: flex; align-items: center; gap: 6px; text-align: left; }
 .drawing .mnet__mount { stroke: #22272d; stroke-width: 3; rx: 3; }
 
 /* ---------- Задания в цех: список — строка на задание, главное в ней — клиенты и их заказы ---------- */
-.jl-bar__about { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--c-faint); cursor: help; }
 .jl-bar__tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .jl-bar__q { width: 270px; min-width: 140px; }
 .jl { padding: 0; gap: 0; overflow: hidden; container: jl / inline-size; }
 .jl > .empty { margin: 0; padding: 28px 16px; }
 .jl > .alert { margin: 12px; }
 .jl-list { display: grid; font-size: 13px; }
-.jl-head, .jl-row { display: grid; grid-template-columns: 34px minmax(110px, 150px) minmax(0, 1fr) 80px 150px 120px 110px; grid-template-areas: 'no job cl units prog due st'; align-items: center; gap: 0 16px; padding: 0 14px 0 17px; }
+.jl-head, .jl-row { display: grid; grid-template-columns: 34px minmax(110px, 150px) minmax(0, 1fr) 72px 64px 88px 140px 120px 110px; grid-template-areas: 'no job cl units m2 date prog due st'; align-items: center; gap: 0 16px; padding: 0 14px 0 17px; }
 .jl-head { min-height: 32px; background: var(--c-surface-2); border-bottom: 1px solid var(--c-border); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--c-muted); white-space: nowrap; }
 .jl-r { text-align: right; }
+.jl-c { text-align: center; }
 /* полоса слева — состояние: новое — синяя, в работе — акцент, готово — зелёная, просрочено — красная */
 .jl-row { --jl-tone: var(--c-faint); min-height: 38px; padding-top: 4px; padding-bottom: 4px; color: var(--c-text); text-decoration: none !important; box-shadow: inset 3px 0 0 var(--jl-stripe, var(--jl-tone)); transition: background-color .12s; }
 .jl-row + .jl-row { border-top: 1px solid var(--c-tint); }
@@ -1542,7 +1544,14 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 .jl-ord small { font-size: inherit; font-weight: 500; color: var(--c-muted); }
 .jl-cl__more { justify-self: start; font-size: 12px; color: var(--c-muted); border-bottom: 1px dotted var(--c-faint); cursor: help; }
 .jl-none { font-size: 12.5px; color: var(--c-faint); }
-.jl-units { grid-area: units; text-align: right; white-space: nowrap; font-size: 12px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.jl-units { grid-area: units; text-align: center; white-space: nowrap; font-size: 12px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+/* м² изделий и дата передачи в цех (создания задания) — числа по центру */
+.jl-m2 { grid-area: m2; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.jl-m2 b { font-size: 13px; font-weight: 600; }
+.jl-m2 small { font-size: 12px; color: var(--c-muted); }
+.jl-date { grid-area: date; text-align: center; white-space: nowrap; font-size: 12.5px; color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
+.jl-date small { color: var(--c-muted); }
+.jl-narrow { display: none; }
 .jl-units b { font-size: 14px; color: var(--c-text); }
 .jl-prog { grid-area: prog; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .jl-prog__bar { display: block; flex: 1 1 auto; height: 6px; border-radius: 3px; background: var(--c-tint-2); overflow: hidden; }
@@ -1555,11 +1564,12 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 .jl-due.is-none { color: var(--c-faint); }
 .jl-st { grid-area: st; justify-self: start; }
 /* планшет и телефон: задание и статус сверху, клиенты, затем изделия · готовность · срок */
-@media (max-width: 900px) { .jl-bar__about { display: none; } }
 /* по ширине самого списка: открытое меню на ноутбуке или узкое окно — тоже строки в три яруса */
 @container jl (max-width: 880px) {
   .jl-head { display: none; }
-  .jl-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'no job st' 'cl cl cl' 'units prog due'; gap: 6px 12px; padding: 10px 12px 10px 15px; }
+  .jl-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'no job st' 'cl cl cl' 'units prog due' 'm2 date date'; gap: 6px 12px; padding: 10px 12px 10px 15px; }
+  .jl-m2, .jl-date { text-align: left; }
+  .jl-narrow { display: inline; }
   .jl-job { display: flex; align-items: baseline; gap: 8px; }
   .jl-st { justify-self: end; }
   .jl-units { text-align: left; }
@@ -1710,6 +1720,10 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 }
 @media print {
   .cxp-times { font-size: 7.5pt; font-weight: 700; color: #000; }
+  /* пара на печати: «2 хлыста» белым по красному (на ч/б принтере — чёрная плашка), рамка строки толще */
+  .cxp-pair { display: inline-block; margin-top: 1mm; padding: .3mm 1.2mm; border-radius: 1mm; background: #d4252e; color: #fff; font-size: 8.5pt; font-weight: 800;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .cxp-table tr.is-pair > td { border-top: .6mm solid #d4252e; border-bottom: .6mm solid #d4252e; }
   .cxp-mk { color: #333; }
 }
 
@@ -1934,7 +1948,7 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 .drawing .pilaster__line { stroke: #000; stroke-opacity: .18; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .drawing .pilaster--in rect { stroke-dasharray: 6 4; stroke-opacity: .7; }
 
-.draft-note { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.draft-note { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; font-size: 11.5px; color: var(--c-muted); }
 .draft-note .link-btn { background: none; border: 0; padding: 0; color: var(--c-primary); cursor: pointer; text-decoration: underline; font: inherit; }
 .alert--info { background: var(--c-primary-soft); color: var(--c-primary-hover); border-color: var(--c-primary-line); }
 
@@ -2283,10 +2297,16 @@ tr.is-off td { opacity: .55; }
 .hwt__h { font-size: 11px; color: var(--c-muted); line-height: 1.2; }
 .hwt__auto { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 2px dashed currentColor; font-weight: 700; font-size: 18px; opacity: .7; }
 .hwt__mark { position: absolute; top: 4px; right: 6px; color: #e0a100; font-size: 13px; }
-.hwt--compact .hwt__tile { width: auto; min-width: 84px; min-height: 0; grid-template-columns: 30px auto; align-items: center; justify-items: start; text-align: left; padding: 5px 10px 5px 6px; gap: 6px; }
-.hwt--compact .hwt__ico, .hwt--compact .hwt__auto { width: 30px; height: 30px; font-size: 13px; }
-.hwt--compact .hwt__h { grid-column: 2; }
-.hwt--compact .hwt__mark { position: static; }
+/* Компактно — плитка-чип: значок слева, подпись и (у «Авто») что сейчас — мелко справа */
+.hwt--compact { gap: 5px; }
+.hwt--compact .hwt__tile { width: auto; min-width: 0; min-height: 36px; grid-template-columns: 30px auto; align-items: center; justify-items: start; text-align: left; padding: 3px 10px 3px 4px; gap: 0 6px; border-radius: 8px; }
+.hwt--compact .hwt__ico, .hwt--compact .hwt__auto { width: 30px; height: 30px; font-size: 12px; }
+/* Вторая строка (подсказка «Авто — …») — только у «Авто»; у остальных подпись по центру плитки */
+.hwt--compact .hwt__tile--2 > .hwt__auto { grid-row: span 2; }
+.hwt--compact .hwt__auto { border-width: 1.5px; }
+.hwt--compact .hwt__l { font-size: 12px; }
+.hwt--compact .hwt__h { grid-column: 2; font-size: 10.5px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hwt--compact .hwt__mark { position: static; grid-row: 1; grid-column: 3; }
 .hwt--ro .hwt__tile { cursor: inherit; }
 .hwt--ro .hwt__tile:not(.is-on):hover { border-color: var(--c-border); }
 
@@ -2926,6 +2946,16 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .ctor-side .split-sec .split-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
 .ctor-side .split-sec .split-btn { width: auto; min-width: 0; height: 26px; padding: 1px 2px; border-radius: 6px; }
 .ctor-side .split-sec .split-btn:is(:hover, :active) { border-color: var(--c-primary-line); background: var(--c-primary-soft); }
+/* Импост — две кнопки с подписью: «Вертикально» / «Горизонтально» */
+.ctor-side .split-sec .split-row--two { grid-template-columns: 1fr 1fr; gap: 4px; }
+.split-btn--l { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: auto; padding: 1px 8px; color: var(--c-text); font: 600 12px/1 var(--font); }
+.ctor-side .split-sec .split-btn--l { padding: 1px 6px; }
+.split-btn__i { display: block; flex: none; width: 26px; height: 20px; }
+.split-btn__i svg { width: 100%; height: 100%; display: block; }
+/* Армирование: какой металл сейчас в расчёте (под списками выбора) */
+.reinf-now { margin: 2px 0 0; font-size: 11.5px; color: var(--c-muted); line-height: 1.45; }
+.reinf-now b { color: var(--c-text); font-weight: 600; }
+.reinf-now small { font-size: 10.5px; }
 .split-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .split-parts__t { flex: none; font-size: 11px; font-weight: 600; color: var(--c-muted); cursor: help; }
 .split-parts__in { display: flex; flex-wrap: wrap; flex: 1 1 110px; gap: 3px; }
@@ -2997,8 +3027,9 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .cutv__chips .is-ok { color: #1b6b3a; border-color: #bfe5cb; background: #effaf2; }
 .cutv__chips .is-mid { color: #8a5a00; border-color: #f2d9a6; background: #fff8e8; }
 .cutv__chips .is-bad { color: #b4231a; border-color: #f3c3bd; background: #fff2f0; }
-.cutv__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 54px; align-items: center; gap: 8px; }
+.cutv__row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 54px; align-items: center; gap: 8px; }
 .cutv__n { font-size: 11px; font-weight: 700; color: var(--c-muted); text-align: center; }
+.cutv__n.is-pair { padding: 1px 3px; border-radius: 5px; background: #d4252e; color: #fff; font-weight: 800; white-space: nowrap; }
 .cutv__use { position: relative; height: 18px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--c-ink-4); border-radius: 5px; background: var(--c-tint); overflow: hidden; }
 .cutv__use i { position: absolute; left: 0; top: 0; bottom: 0; background: rgb(var(--c-primary-rgb) / 22%); }
 .cutv .cbar--compact { height: 34px; }
@@ -3017,7 +3048,7 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
   .cutv__tot { margin-left: 0; }
   .cutv__chips { margin-left: 0; justify-content: flex-start; }
   .cutv__item { padding: 7px 8px 8px; }
-  .cutv__row { grid-template-columns: 20px minmax(0, 1fr) 42px; gap: 6px; }
+  .cutv__row { grid-template-columns: 30px minmax(0, 1fr) 42px; gap: 6px; }
 }
 .fill-cut { display: inline-block; width: 46px; height: 21px; margin-right: 8px; vertical-align: -6px; }
 .fill-cut svg { width: 100%; height: 100%; display: block; }
@@ -3071,7 +3102,33 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .opick__box { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid color-mix(in srgb, var(--c-faint) 75%, var(--c-surface)); border-radius: 4px; background: var(--c-surface); color: transparent; transition: background .12s, border-color .12s; }
 .opick__box svg { display: block; width: 12px; height: 12px; }
 .opick__row:hover .opick__box, .opick__ch:hover .opick__box { border-color: var(--c-primary); }
-.opick__row.is-on .opick__box, .opick__box.is-on { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
+.opick__row.is-on .opick__box, .opick__frow.is-on .opick__box, .opick__box.is-on { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
+/* строками по дате (задание в цех): дата · № · клиент · изделий · статус · отметки */
+.opick__flat { display: grid; border: 1px solid var(--c-border); border-radius: var(--radius-sm); background: var(--c-surface); overflow: hidden; }
+.opick__fhead, .opick__frow { display: grid; grid-template-columns: 16px 82px 96px minmax(140px, 1fr) 44px 150px minmax(0, 1.2fr); align-items: center; gap: 0 10px; padding: 4px 10px; }
+.opick__fhead { position: sticky; top: 0; z-index: 1; min-height: 26px; background: var(--c-surface-2); border-bottom: 1px solid var(--c-border);
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--c-muted); white-space: nowrap; }
+.opick__fhead > span:nth-child(2), .opick__fhead > span:nth-child(5) { text-align: center; }
+.opick__frow { width: 100%; min-height: 32px; border: 0; background: none; font: inherit; font-size: 13px; color: var(--c-text); text-align: left; cursor: pointer; }
+.opick__frow + .opick__frow { border-top: 1px solid var(--c-tint); }
+.opick__frow:hover { background: var(--c-surface-2); }
+.opick__frow:hover .opick__box { border-color: var(--c-primary); }
+.opick__frow.is-on { background: var(--c-primary-soft); }
+.opick__fd { text-align: center; font-variant-numeric: tabular-nums; color: var(--c-ink-3); white-space: nowrap; }
+.opick__fc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.opick__fc small { font-size: 11.5px; font-weight: 400; color: var(--c-muted); }
+.opick__fc.is-none { font-style: italic; font-weight: 500; color: var(--c-faint); }
+.opick__fq { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.opick__fst { min-width: 0; }
+.opick__fst .opick__st { justify-self: start; }
+.opick__tags.opick__ftags { grid-column: auto; min-width: 0; }
+@media (max-width: 700px) {
+  .opick__fhead { display: none; }
+  .opick__frow { grid-template-columns: 16px auto minmax(0, 1fr) auto; grid-template-areas: 'b no c q' '. d st st' '. t t t'; gap: 2px 8px; padding: 6px 10px; }
+  .opick__frow > .opick__box { grid-area: b; } .opick__frow > .opick__no { grid-area: no; } .opick__frow > .opick__fc { grid-area: c; }
+  .opick__frow > .opick__fq { grid-area: q; } .opick__frow > .opick__fd { grid-area: d; text-align: left; } .opick__frow > .opick__fst { grid-area: st; }
+  .opick__frow > .opick__ftags { grid-area: t; }
+}
 .opick__box.is-part { background: var(--c-primary-soft); border-color: var(--c-primary); color: var(--c-primary); }
 /* низ: что отмечено и главная кнопка — прилипает к низу экрана */
 .opick__foot { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 -14px; padding: 9px 14px 11px; border-top: 1px solid var(--c-border); border-radius: 0 0 var(--radius) var(--radius); background: var(--c-surface); }
@@ -4305,38 +4362,36 @@ html[data-theme="ocean"] .jv-legend-btn { border-radius: 4px; }
 .sx-cutfull .sx-cloth__no small { color: #b9bec5; font-size: 15px; }
 .sx-cutfull .sx-cloth__row.is-done > .sx-cut__tick { background: #2e8a56; border-color: #2e8a56; color: #fff; }
 
-/* ===== Задание в цех — шагами (JobView + JobSteps): строка шагов, «что делать» и «Назад / Далее», документы и пакет печати ===== */
-/* Строка шагов: номер (у готового — ✓), название, короткий статус; текущий — подчёркнут. Не влезает — листается вбок */
-.jstep { position: relative; display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -1px 0 var(--c-border); }
-.jstep::-webkit-scrollbar { display: none; }
-.jstep__s { position: relative; flex: 1 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 9px 6px; border: 0; border-radius: 8px 8px 0 0; background: none; color: var(--c-muted); font: 600 13px/1.25 var(--font); text-align: left; white-space: nowrap; cursor: pointer; }
-.jstep__s::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; height: 3px; border-radius: 2px; background: transparent; }
-.jstep__s > i { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--c-tint); color: var(--c-ink-2); font: 700 11px/1 var(--font); font-style: normal; }
-.jstep__s > small { font-size: 11.5px; font-weight: 600; color: var(--c-faint); font-variant-numeric: tabular-nums; }
-.jstep__s:hover { background: var(--c-wash); color: var(--c-text); }
-.jstep__s:focus-visible { outline: 2px solid var(--c-primary-line); outline-offset: -2px; }
-.jstep__s.is-done > i { background: color-mix(in srgb, var(--c-ok) 15%, var(--c-surface)); color: var(--c-ok); }
-.jstep__s.is-done > small { color: var(--c-ok); }
-.jstep__s.is-warn > small { color: var(--c-warn); }
-.jstep__s.is-na, .jstep__s.is-off { color: var(--c-faint); }
-.jstep__s.is-na > i, .jstep__s.is-off > i { background: none; box-shadow: inset 0 0 0 1px var(--c-border); color: var(--c-faint); }
-.jstep__s.is-cur { color: var(--c-text); }
-.jstep__s.is-cur::after { background: var(--c-primary); }
-.jstep__s.is-cur > i { background: var(--c-primary); color: #fff; }
-.jstep__s.is-cur.is-done > i { background: var(--c-ok); }
-/* Под строкой шагов: номер и название шага, что на нём делать; справа — действие шага, отметка «готово», «Назад / Далее» */
-.jstep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 30px; }
-.jstep-head__t { flex: 1 1 240px; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
-.jstep-head__t .muted { font-size: 13px; }
-.jstep-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
-.jstep-acts .btn--sm, .jstep-foot .btn--sm { padding: 4px 10px; }
-.jstep-nav { display: inline-flex; gap: 6px; }
+/* ===== Задание в цех (JobView): одна строка вкладок с галочками «в пакет», панели вкладок и печать пакетом ===== */
+/* Задание в цех: одна строка вкладок. У вкладки с документом для цеха — галочка «в пакет» перед названием;
+   в конце строки — «🖨 Пакет (N)». Строка шире экрана — листается вбок, открытая вкладка всегда видна */
+.jtab { display: flex; align-items: flex-end; gap: 10px; min-width: 0; box-shadow: inset 0 -1px 0 var(--c-border); }
+.jtab__list { flex: 1 1 auto; display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.jtab__list::-webkit-scrollbar { display: none; }
+.jtab__t { position: relative; flex: none; display: inline-flex; align-items: center; border-radius: 8px 8px 0 0; }
+.jtab__t::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; height: 3px; border-radius: 2px; background: transparent; pointer-events: none; }
+.jtab__t:hover { background: var(--c-wash); }
+.jtab__t.is-cur::after { background: var(--c-primary); }
+.jtab__pk { display: grid; place-items: center; align-self: stretch; padding: 0 0 2px 9px; cursor: pointer; }
+.jtab__pk input { width: 14px; height: 14px; margin: 0; cursor: pointer; accent-color: var(--c-primary); }
+.jtab__t.is-empty .jtab__pk { cursor: default; opacity: .4; }
+.jtab__b { display: inline-flex; align-items: center; gap: 5px; min-height: 38px; padding: 4px 11px 6px; border: 0; background: none; color: var(--c-muted);
+  font: 600 13.5px/1.25 var(--font); white-space: nowrap; cursor: pointer; }
+.jtab__t.has-pk .jtab__b { padding-left: 6px; }
+.jtab__b:focus-visible { outline: 2px solid var(--c-primary-line); outline-offset: -2px; border-radius: 6px; }
+.jtab__t.is-cur .jtab__b { color: var(--c-text); }
+.jtab__b small { font-size: 11px; font-weight: 600; color: var(--c-faint); font-variant-numeric: tabular-nums; }
+.jtab__b small.is-warn { color: var(--c-warn); }
+.jtab__b small.is-ok { color: var(--c-ok); }
+.jtab__print { flex: none; margin-bottom: 5px; white-space: nowrap; }
 .jstep-ok { display: inline-flex; align-items: center; gap: 2px; padding: 0 9px; border-radius: 999px; background: color-mix(in srgb, var(--c-ok) 11%, var(--c-surface)); color: var(--c-ok); font-size: 12.5px; font-weight: 650; line-height: 26px; white-space: nowrap; cursor: default; }
-.jstep-ok:has(.jstep-x) { padding-right: 3px; }
-.jstep-x { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; font: 700 10.5px/1 var(--font); cursor: pointer; opacity: .65; }
-.jstep-x:hover { opacity: 1; background: color-mix(in srgb, var(--c-ok) 20%, var(--c-surface)); }
-.jstep-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px; }
-.jstep-foot > .btn--ghost:first-child { margin-right: auto; }
+/* Материалы: заказы поставщикам по заказам задания и действия — строкой над спецификацией */
+.jv-kitbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 32px; }
+.jv-kitbar__acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.jv-sub { margin: 6px 0 0; font-size: 14px; }
+/* Раскрой во вкладке задания: профили-фильтры — одной строкой (листается вбок), без второго ряда вкладок */
+.jv-embed .cx-arts { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.jv-embed .cx-art { flex: none; padding: 4px 10px; font-size: 12.5px; }
 /* Панель шага (показывается при первом заходе и остаётся); «не нужно» / «нет доступа» — тихой плашкой */
 .jv-pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; min-width: 0; }
 .jv-na { margin: 0; padding: 12px 16px; border: 1px dashed var(--c-border); border-radius: var(--radius); background: var(--c-surface); color: var(--c-muted); font-size: 13.5px; }
@@ -4344,54 +4399,29 @@ html[data-theme="ocean"] .jv-legend-btn { border-radius: 4px; }
 .jv-po { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; font-size: 12.5px; }
 .jv-po__i { padding: 0 8px; border-radius: 999px; background: var(--c-tint); color: var(--c-ink-3); font-weight: 600; line-height: 22px; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default; }
 .jv-po__i.is-ok { background: color-mix(in srgb, var(--c-ok) 12%, var(--c-surface)); color: var(--c-ok); }
-/* Документы: «☑ в пакет» + название (щелчок — показать); пустой — пунктиром и без галочки */
-.jdoc { display: flex; flex-wrap: wrap; gap: 4px; }
-.jdoc__c { display: inline-flex; align-items: stretch; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface); }
-.jdoc__in { display: grid; place-items: center; padding: 0 1px 0 8px; cursor: pointer; }
-.jdoc__in input { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--c-primary); }
-.jdoc__b { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 6px; border: 0; border-radius: 0 7px 7px 0; background: none; color: var(--c-text); font: 600 13px/20px var(--font); white-space: nowrap; cursor: pointer; }
-.jdoc__b small { font-size: 11px; font-weight: 600; color: var(--c-faint); }
-.jdoc__c:hover { border-color: var(--c-primary-line); }
-.jdoc__c.is-cur { border-color: var(--c-primary-line); background: var(--c-primary-soft); }
-.jdoc__c.is-cur .jdoc__b { color: var(--c-primary); }
-.jdoc__c.is-out:not(.is-cur) .jdoc__b { color: var(--c-muted); }
-.jdoc__c.is-empty { border-style: dashed; }
-.jdoc__c.is-empty .jdoc__in { cursor: default; opacity: .45; }
-.jdoc__in:has(input:focus-visible) { outline: 2px solid var(--c-primary-line); outline-offset: -2px; border-radius: 7px 0 0 7px; }
-html[data-theme="ocean"] .jdoc__c, html[data-theme="ocean"] .jstep-ok, html[data-theme="ocean"] .jv-po__i { border-radius: 4px; }
-html[data-theme="ocean"] .jdoc__b { border-radius: 0 3px 3px 0; }
+html[data-theme="ocean"] .jstep-ok, html[data-theme="ocean"] .jv-po__i { border-radius: 4px; }
 /* Сетки: раскрой профиля рамок и полотна внутри документа; у сварки — каталог отверстий у каждого изделия */
 .jv-mq__h { margin: 4px 0 3px; font-size: 13px; }
 .jv-mq .cx-map { max-width: 1000px; }
 .jv-mq .clr-map { margin-bottom: 4px; }
 .jv-nodrill { margin: 2px 0 0; }
-/* Документы пакета, кроме открытого, на экране не видны (рисуются только для печати) */
-@media screen { .jv-doc--off { display: none !important; } }
 /* Планшеты цеха: шаги, кнопки и галочки «в пакет» — под палец */
 @media (pointer: coarse) {
-  .jstep__s { min-height: 44px; }
-  .jstep-acts .btn--sm, .jstep-foot .btn--sm { min-height: 40px; padding-top: 7px; padding-bottom: 7px; }
+  .jtab__b { min-height: 46px; }
+  .jtab__pk { min-width: 34px; padding-left: 10px; }
+  .jtab__pk input { width: 18px; height: 18px; }
+  .jtab__print, .jv-kitbar .btn--sm { min-height: 40px; }
   .jstep-ok { line-height: 34px; }
-  .jstep-x { width: 30px; height: 30px; }
-  .jdoc__in { min-width: 34px; padding: 0 2px 0 10px; }
-  .jdoc__in input { width: 18px; height: 18px; }
-  .jdoc__b { min-height: 40px; padding-top: 8px; padding-bottom: 8px; }
 }
-@media (max-width: 600px) {
-  .jstep-head__t .muted { display: none; }
-}
-/* Печать. Шаг — только открытый (скрытые шаги не печатаются); у встроенного раскроя — только его печатная форма.
-   Пакет (body.jv-pack): наряд → карта раскроя профиля → карта раскроя стекла → документы; каждый — с новой страницы, поля 10 мм */
+/* Печать. Вкладка — только открытая (скрытые не печатаются); у встроенного раскроя — только его печатная форма.
+   Пакет (body.jv-pack): отмеченные вкладки по порядку строки, каждый документ — с новой страницы, поля 10 мм */
 @page jvdoc { size: A4; margin: 10mm; }
 @media print {
   .jv-pane { display: block; }
   .jv-doc, .jv-board { page: jvdoc; }
   .jv-embed > :not(.cx-print) { display: none !important; }
-  body:not(.jv-pack) .jv-doc--off { display: none !important; }
   body.jv-pack .jv-pane { display: block !important; }
-  body.jv-pack .jv-pane--kit, body.jv-pack .jv-pane--shop,
-  body.jv-pack.jv-pack--nocut .jv-pane--cut, body.jv-pack.jv-pack--noglass .jv-pane--glass,
-  body.jv-pack .jv-doc.is-out, body.jv-pack .jv-doc--dup { display: none !important; }
+  body.jv-pack .jv-pane.is-out, body.jv-pack .jv-pane--labels, body.jv-pack .jv-pane--shop { display: none !important; }
   body.jv-pack .jv-doc { break-before: page; }
   /* карты раскроя в пакете — тоже на книжных листах: Chrome раскладывает весь пакет по ширине первой (книжной) страницы,
      и на альбомном листе карта заняла бы лишь две трети ширины; отдельно (шаг 2 или 3) карты печатаются альбомно, как раньше */
@@ -4519,22 +4549,28 @@ html[data-theme="ocean"] .jdoc__b { border-radius: 0 3px 3px 0; }
   .lb-print--a4 .lb { display: inline-flex; vertical-align: top; margin: 0 0 3mm; text-align: left; outline: .2mm dashed #999; outline-offset: 0; }
 }
 
-/* Окно «Уплотнитель» в конструкторе: протянутый / отдельная резина под прижим и под стеклопакет */
-.seal-dlg { width: min(560px, 100%); }
-.seal-dlg__body { padding: 12px 14px; overflow: auto; display: grid; gap: 8px; }
-.seal-dlg__mode { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--c-border); border-radius: 10px; cursor: pointer; }
-.seal-dlg__mode.is-on { border-color: var(--c-primary); background: color-mix(in srgb, var(--c-primary) 8%, transparent); }
-.seal-dlg__mode span, .seal-opt span { display: grid; gap: 2px; }
-.seal-dlg__mode small, .seal-opt small { color: var(--c-muted); font-size: 12px; }
-.seal-dlg__grp { border: 1px solid var(--c-border); border-radius: 10px; padding: 6px 10px 8px; margin: 0; display: grid; gap: 4px; }
-.seal-dlg__grp:disabled { opacity: .5; }
-.seal-dlg__grp legend { font-weight: 600; font-size: 13px; padding: 0 4px; }
-.seal-opt { display: flex; gap: 8px; align-items: flex-start; padding: 5px 6px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+/* Окно «Уплотнитель» в конструкторе — маленькое: переключатель «Протянутый / Отдельный», резина — мелкими строками */
+.seal-dlg { width: min(340px, 100%); }
+.seal-dlg .modal__head { padding: 7px 10px; }
+.seal-dlg .modal__head b { font-size: 13.5px; }
+.seal-dlg .modal__head small { font-size: 11.5px; font-weight: 500; }
+.seal-dlg .modal__foot { padding: 6px 10px; }
+.seal-dlg__body { padding: 8px 10px; overflow: auto; display: grid; gap: 6px; max-height: min(62vh, 460px); }
+.seal-dlg__seg { display: flex; }
+.seal-dlg__seg > button { flex: 1; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+.seal-dlg__seg small { font-size: 10.5px; opacity: .75; }
+.seal-dlg__note { margin: 0; color: var(--c-muted); font-size: 11.5px; }
+.seal-dlg__grp { display: grid; gap: 1px; }
+.seal-dlg__h { font-weight: 650; font-size: 11.5px; padding: 2px 2px 1px; }
+.seal-dlg__h small { font-weight: 400; color: var(--c-muted); }
+.seal-opt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 2px 5px; border-radius: 6px; cursor: pointer; font-size: 11.5px; line-height: 1.3; }
 .seal-opt:hover { background: var(--c-surface-2); }
 .seal-opt.is-on { background: color-mix(in srgb, var(--c-primary) 10%, transparent); }
-.seal-opt.is-off { opacity: .65; }
-.seal-opt span { flex: 1; }
-.seal-opt__fit { font-style: normal; font-size: 11.5px; color: #2e7d32; white-space: nowrap; }
+.seal-opt.is-off { opacity: .6; }
+.seal-opt__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seal-opt__n b { font-weight: 650; }
+.seal-opt small { color: var(--c-muted); font-size: 10.5px; white-space: nowrap; }
+.seal-opt__fit { font-style: normal; font-weight: 700; color: #2e7d32; margin-right: 4px; }
 .seal-opt__fit.is-bad { color: #c0392b; }
 
 
@@ -4574,7 +4610,7 @@ html[data-theme="ocean"] .jdoc__b { border-radius: 0 3px 3px 0; }
 .fx-ex { margin-left: 4px; color: var(--c-text); }
 .fx-row__use { display: flex; gap: 4px; padding-top: 4px; }
 @media (max-width: 900px) { .fx-row { grid-template-columns: auto minmax(0, 1fr) auto; } .fx-row__use { grid-column: 2; } }
-.seal-dlg input[type="radio"] { width: auto; flex: 0 0 auto; margin: 3px 0 0; padding: 0; }
+.seal-dlg input[type="radio"] { width: 13px; height: 13px; flex: 0 0 auto; margin: 0; padding: 0; }
 .fx-row__line select { width: auto; max-width: 100%; }
 .fx-row__line--step input.fx-sm { width: 64px; }
 /* Детали расчёта (спецификация, фурнитура, стёкла…): числа и пометки — по центру столбца */
@@ -4586,6 +4622,13 @@ html[data-theme="ocean"] .jdoc__b { border-radius: 0 3px 3px 0; }
 .ord__fbtn i { font-style: normal; min-width: 20px; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; text-align: center; background: rgb(0 0 0 / 6%); color: var(--c-muted); }
 .ord__fbtn.is-on { border-color: var(--c-primary); color: var(--c-primary); }
 .ord__fbtn.is-on i { background: var(--c-primary-soft); color: var(--c-primary); }
+/* «Развернуть все / Свернуть все» — изделия у всех заказов списка */
+.ord__xall { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.ord__xall.is-on { border-color: var(--c-primary); color: var(--c-primary); }
+.ord__xall-i { display: inline-block; font-size: 16px; line-height: 1; transition: transform .15s; }
+.ord__xall-i.is-open { transform: rotate(90deg); }
+/* Этап — словом, без шкалы под ним */
+.ord-t .ord-st { margin-bottom: 0; }
 .ord-fdlg { width: min(360px, 100%); }
 .ord-fdlg__body { padding: 10px; display: grid; gap: 4px; overflow: auto; }
 .ord-fdlg__opt { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface); font: inherit; font-weight: 600; cursor: pointer; color: var(--c-text); text-align: left; }
@@ -4603,7 +4646,7 @@ html[data-theme="ocean"] .jdoc__b { border-radius: 0 3px 3px 0; }
   .jl-head > span + span, .jl-row > span + span { border-left: 1px solid var(--c-tint); padding-left: 10px; margin-left: -8px; }
   .jl-row > .jl-job, .jl-row > .jl-cl, .jl-row > .jl-due { display: grid; align-content: center; }
   .jl-row > .jl-no, .jl-head > .jl-no { justify-content: center; }
-  .jl-row > .jl-units { justify-content: flex-end; }
+  .jl-row > .jl-units, .jl-row > .jl-m2, .jl-row > .jl-date, .jl-head > .jl-c { justify-content: center; gap: 3px; }
 }
 
 
@@ -4693,6 +4736,12 @@ td:has(> input[type=number]), td:has(> input[inputmode=decimal]), td:has(> input
 .cx-row--big { grid-template-columns: 64px minmax(0, 1fr) 44px; gap: 8px; }
 .cx-row--big .cx-row__n { font-size: 14px; color: var(--c-text); justify-items: center; text-align: center; }
 .cx-row--big .cx-row__pct { text-align: center; font-size: 12px; }
+/* Резка парами: строка пары — красная полоса слева и плашка «2 хлыста» у номера; одиночный хлыст среди пар — «1 хлыст» */
+.cx-row.is-pair { position: relative; padding: 3px 0; border-radius: 8px; background: color-mix(in srgb, #d4252e 7%, transparent); box-shadow: inset 4px 0 0 #d4252e; }
+.cx-pair, .cx-solo { display: block; margin-top: 3px; padding: 1px 6px; border-radius: 6px; font-style: normal; font-size: 12px; font-weight: 800; line-height: 1.35; white-space: nowrap; }
+.cx-pair { background: #d4252e; color: #fff; }
+.cx-solo { color: var(--c-muted); font-weight: 700; }
+.cx-row--big { grid-template-columns: 78px minmax(0, 1fr) 44px; }
 .cx-maps { display: grid; gap: 10px; margin-top: 8px; }
 .cx-maps .cx-card { margin: 0; }
 .cx-card__role { padding: 1px 8px; border-radius: 6px; background: var(--c-primary); color: #fff; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; }
@@ -4731,7 +4780,6 @@ td:has(> input[type=number]), td:has(> input[inputmode=decimal]), td:has(> input
   .jv-sheet .sheet-item.is-zoom { grid-template-columns: minmax(0, 520px) minmax(0, 1fr); }
   .jv-sheet .sheet-item.is-zoom .sheet-item__drawing .drawing { max-height: 600px; }
   .jv-doc__t { margin: 0 0 4px; font-size: 16px; }
-  .jv-pane--docs .jv-doc + .jv-doc { margin-top: 14px; }
 }
 @media screen and (max-width: 900px) { .jv-sheet .sheet-item { grid-template-columns: 180px minmax(0, 1fr); } }
 @media screen and (max-width: 600px) { .jv-sheet .sheet-item { grid-template-columns: 120px minmax(0, 1fr); } }
@@ -4775,12 +4823,12 @@ td:has(> input[type=number]), td:has(> input[inputmode=decimal]), td:has(> input
 .jv-gl__h td { padding-top: 8px !important; border-top: 2px solid var(--c-border); background: var(--c-surface-2); }
 .jv-gl__f { font-size: 15px; margin-left: 4px; }
 /* Сетки: что нарезать — профиль и полотно рядом */
-.jv-mq2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 18px; align-items: start; }
-/* Документы: галочки «в пакет» и этикетки — одной строкой */
-.jdoc { align-items: center; }
-.jdoc__lbl { font-size: 12.5px; color: var(--c-muted); margin-right: 2px; }
-.jdoc__lb { margin-left: auto; }
-.jdoc__lb.is-on { border-color: var(--c-primary); color: var(--c-primary); }
+/* Сетки в задании: у каждой рамки — что нарезать (профиль прямым резом, кусок полотна) крупно */
+.jv-mq .jv-mq__prof, .jv-mq .jv-mq__cloth { white-space: nowrap; }
+.jv-mq td.jv-mq__prof b, .jv-mq td.jv-mq__cloth b { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.jv-mq td.jv-mq__prof small { color: var(--c-muted); font-size: 11px; }
+.jv-mq th small { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.jv-mq-cloth { max-width: 460px; margin-top: 8px; }
 @media print {
   .jv-sheet .sheet-item { grid-template-columns: 62mm minmax(0, 1fr) !important; gap: 5mm; }
   .jv-sheet .sheet-item__drawing .drawing { max-height: 75mm; }
@@ -4821,3 +4869,11 @@ td:has(> input[type=number]), td:has(> input[inputmode=decimal]), td:has(> input
 .pu-side__n { display: block; font-style: normal; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pu-table td.c, .pu-table th.c { text-align: center; vertical-align: middle; white-space: nowrap; }
 .pu-table .pu-lbl { text-align: right; }
+
+/* Клиенты: № по порядку, реквизиты (БИН/ИИН), контактное лицо; фильтр «Все / Физлица / Юрлица» */
+.cl-kind button small { margin-left: 3px; font-size: 11px; opacity: .7; }
+.cl-t .cl-t__n { width: 36px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.cl-t .cl-t__bin { font-variant-numeric: tabular-nums; }
+.cl-t .cl-t__who b { display: block; font-weight: 600; }
+.cl-t .cl-t__who span { display: block; font-size: 12px; color: var(--c-ink-3); }
+.cl-t .ord-t__cl b { white-space: nowrap; }

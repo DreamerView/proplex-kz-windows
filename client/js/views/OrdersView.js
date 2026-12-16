@@ -4,7 +4,6 @@ import { api } from '../api.js';
 import { auth, can } from '../auth.js';
 import { money, date, shortNo } from '../format.js';
 import ClientPicker from '../components/ClientPicker.js';
-import StageBar from '../components/StageBar.js';
 import ShopNow from '../components/ShopNow.js';
 import Ico, { lockTitle } from '../components/Ico.js';
 import RowMenu from '../components/RowMenu.js';
@@ -15,14 +14,14 @@ const DEBT_FROM = ['contract', 'prepaid', 'production', 'ready', 'installing', '
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /**
- * Заказы — главная страница работы: сверху что сделать сегодня, ниже — заказы по этапам
- * (продажа, договор и оплата, производство, монтаж, завершённые, отказы) со шкалой этапа и оплатой.
+ * Заказы — главная страница работы: сверху что сделать сегодня, ниже — заказы (этап словом, без шкалы) и оплата;
+ * «Развернуть все» — изделия всех заказов списка сразу.
  * Сводка по деньгам (в работе, долги, оплачено) — по кнопке «Сводка». Сверху — строка «Цех сейчас» (если подключён цех на планшетах).
  * Правая кнопка по строке (или «⋯» в конце строки) — меню: открыть, копия, замок, печать КП и счёта.
  */
 export default {
   name: 'OrdersView',
-  components: { ClientPicker, StageBar, ShopNow, Ico, RowMenu, WindowDrawing },
+  components: { ClientPicker, ShopNow, Ico, RowMenu, WindowDrawing },
   template: `
     <p v-if="unprotected" class="alert alert--error">⚠ Программа открыта без пароля: клиенты, цены и маржа доступны всем, кто знает адрес.
       <router-link to="/login" class="btn btn--xs">Создать администратора</router-link> — после этого вход только по логину и паролю.</p>
@@ -43,6 +42,10 @@ export default {
         <button type="button" class="btn btn--ghost ord__fbtn" :class="{ 'is-on': stage || status }" aria-haspopup="dialog" @click="fOpen = true" title="Фильтр по этапу">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
           {{ stageTitle }} <i>{{ stage ? stageCount(stages.find((x) => x.k === stage) || { statuses: [] }) : orders.length }}</i></button>
+        <!-- Изделия всех заказов списка — одной кнопкой (у строки — своя стрелка ›) -->
+        <button type="button" class="btn btn--ghost ord__xall" :class="{ 'is-on': allOpen }" :aria-pressed="allOpen" :disabled="!visible.length"
+                :title="allOpen ? 'Свернуть изделия у всех заказов' : 'Показать изделия у всех заказов списка'" @click="toggleAllOpen">
+          <span class="ord__xall-i" :class="{ 'is-open': allOpen }" aria-hidden="true">›</span>{{ allOpen ? 'Свернуть все' : 'Развернуть все' }}</button>
         <span class="ord__tools">
           <input class="search ord__q" v-model.trim="qIn" placeholder="Поиск: номер, клиент, телефон, адрес">
           <button type="button" class="btn btn--ghost ord__sumbtn" :class="{ 'is-on': showSum }" :aria-expanded="showSum" title="Деньги: в работе, долги, оплаты"
@@ -74,7 +77,7 @@ export default {
       <p v-else-if="!shown.length" class="muted empty">Заказов не найдено.</p>
       <div v-else class="table-wrap">
         <table class="spec-t ord-t">
-          <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c">Изд.</th><th class="c">м²</th><th class="r">Сумма</th><th class="r">Оплачено</th><th class="r">Остаток</th><th class="r">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
+          <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c">Изд.</th><th class="c">м²</th><th class="c">Сумма</th><th class="c">Оплачено</th><th class="c">Остаток</th><th class="c">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
           <tbody>
             <template v-for="o in visible" :key="o.id">
             <tr tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: копия, замок, печать'"
@@ -86,22 +89,22 @@ export default {
               <td class="ord-t__obj"><span>{{ o.object_address || '—' }}</span>
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
                 <small v-else-if="o.install_date && !['done', 'lost'].includes(o.status)" :class="{ 'is-today': o.install_date === todayIso, 'is-late': o.install_date < todayIso && o.status !== 'installing' }">монтаж {{ date(o.install_date) }}</small></td>
-              <td class="ord-t__st"><span class="ord-st" :class="'ord-st--' + stKind(o.status)">{{ o.status_label }}</span><stage-bar :stages="stages" :status="o.status" :label="o.status_label" mini/></td>
+              <td class="ord-t__st"><span class="ord-st" :class="'ord-st--' + stKind(o.status)">{{ o.status_label }}</span></td>
               <td class="c">{{ +o.items_qty || '—' }}</td>
               <td class="c ord-t__m2">{{ +o.items_m2 ? m2(o.items_m2) : '—' }}</td>
-              <td class="r ord-t__sum">{{ money(o.total) }}</td>
-              <td class="r ord-t__paid">
+              <td class="c ord-t__sum">{{ money(o.total) }}</td>
+              <td class="c ord-t__paid">
                 <span v-if="+o.paid > 0 && o.status !== 'lost'" class="ord-paid" :title="'Оплачено ' + payPct(o) + ' %'">
                   <i class="ord-ring" :style="{ '--p': payPct(o) }"></i>{{ money(o.paid) }}</span>
                 <span v-else class="ord-none">—</span>
               </td>
-              <td class="r ord-t__rest">
+              <td class="c ord-t__rest">
                 <span v-if="o.status === 'lost' || !(+o.total > 0)" class="ord-none">—</span>
                 <span v-else-if="payPct(o) >= 100" class="ord-ok">✓ оплачен</span>
                 <span v-else-if="DEBT_FROM.includes(o.status)" class="ord-debt" title="Договор заключён — клиент должен">{{ money(rest(o)) }}</span>
                 <span v-else class="ord-none" title="Договора ещё нет — клиент пока ничего не должен">до договора</span>
               </td>
-              <td class="r ord-t__date">{{ date(o.created_at) }}</td>
+              <td class="c ord-t__date">{{ date(o.created_at) }}</td>
               <td class="ord-t__act"><button type="button" class="ov-ib ov-ib--xs ord-t__more" :title="'Действия с заказом ' + shortNo(o.number)" aria-haspopup="menu"
                       :aria-expanded="!!(menu && menu.o.id === o.id)" @click.stop="openMenu($event, o, true)"><ico n="more"/></button></td>
             </tr>
@@ -133,8 +136,8 @@ export default {
             </tr>
             </template>
           </tbody>
-          <tfoot v-if="shown.length > 1"><tr><td colspan="4">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="c">{{ sum(shown, 'items_qty') || '' }}</td><td class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td class="r">{{ money(sum(shown, 'total')) }}</td>
-            <td class="r">{{ money(sum(shown, 'paid')) }}</td><td class="r ord-debt">{{ money(shownDebt) }}</td><td></td><td></td></tr></tfoot>
+          <tfoot v-if="shown.length > 1"><tr><td colspan="4">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="c">{{ sum(shown, 'items_qty') || '' }}</td><td class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td class="c">{{ money(sum(shown, 'total')) }}</td>
+            <td class="c">{{ money(sum(shown, 'paid')) }}</td><td class="c ord-debt">{{ money(shownDebt) }}</td><td></td><td></td></tr></tfoot>
         </table>
       </div>
       <!-- Длинный список рисуем частями — страница не тормозит при тысячах заказов -->
@@ -380,9 +383,8 @@ export default {
     const fOpen = ref(false);
     /** Раскрытые строки: id заказа → { loading, items, error }; изделия грузятся при первом раскрытии. */
     const open = ref({});
-    async function toggleOpen(o) {
-      if (open.value[o.id]) { const n = { ...open.value }; delete n[o.id]; open.value = n; return; }
-      open.value = { ...open.value, [o.id]: { loading: true, items: [], error: '' } };
+    /** Изделия заказа — в раскрытую строку (строку успели свернуть — не трогаем). */
+    async function loadOpen(o) {
       try {
         const r = await api.order(o.id);
         if (open.value[o.id]) open.value = { ...open.value, [o.id]: { loading: false, items: r.data?.items || [], error: '' } };
@@ -390,9 +392,27 @@ export default {
         if (open.value[o.id]) open.value = { ...open.value, [o.id]: { loading: false, items: [], error: e.message } };
       }
     }
+    async function toggleOpen(o) {
+      if (open.value[o.id]) { const n = { ...open.value }; delete n[o.id]; open.value = n; return; }
+      open.value = { ...open.value, [o.id]: { loading: true, items: [], error: '' } };
+      await loadOpen(o);
+    }
+    /** «Развернуть все» — все заказы списка раскрыты; «Свернуть все» — ни одного. */
+    const allOpen = computed(() => visible.value.length > 0 && visible.value.every((o) => open.value[o.id]));
+    async function toggleAllOpen() {
+      if (allOpen.value) { open.value = {}; return; }
+      const list = visible.value.filter((o) => !open.value[o.id]);
+      const n = { ...open.value };
+      for (const o of list) n[o.id] = { loading: true, items: [], error: '' };
+      open.value = n;
+      // Изделия — по 4 заказа одновременно, чтобы длинный список не завалил сервер запросами
+      let i = 0;
+      const next = async () => { while (i < list.length) await loadOpen(list[i++]); };
+      await Promise.all([next(), next(), next(), next()]);
+    }
     const stageTitle = computed(() => (stage.value ? stages.value.find((x) => x.k === stage.value)?.t || 'Этап' : status.value ? statuses.value[status.value] || 'Статус' : 'Все этапы'));
     const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2, minimumFractionDigits: 0 });
-    return { fOpen, stageTitle, m2, open, toggleOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

@@ -1,4 +1,4 @@
-import { ref, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, date } from '../format.js';
@@ -10,6 +10,10 @@ export default {
   template: `
     <div class="toolbar">
       <input class="search" v-model.trim="q" placeholder="Поиск: имя, телефон, e-mail, БИН/ИИН">
+      <div class="seg seg--sm cl-kind" role="radiogroup" aria-label="Кого показать">
+        <button v-for="k in KINDS" :key="k.k" type="button" role="radio" :aria-checked="kind === k.k" :class="{ 'is-active': kind === k.k }"
+                @click="kind = k.k">{{ k.t }} <small>{{ kindCount(k.k) }}</small></button>
+      </div>
       <button class="btn" @click="creating = !creating">+ Новый клиент</button>
     </div>
     <section v-if="creating" class="card card--accent">
@@ -18,19 +22,25 @@ export default {
     </section>
     <section class="card">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
-      <p v-else-if="!clients.length" class="muted empty">{{ !loaded ? 'Загрузка…' : q ? 'Никого не нашли.' : 'Клиентов пока нет.' }}</p>
+      <p v-else-if="!list.length" class="muted empty">{{ !loaded ? 'Загрузка…' : q ? 'Никого не нашли.' : kind === 'company' ? 'Юрлиц пока нет.' : kind === 'person' ? 'Физлиц пока нет.' : 'Клиентов пока нет.' }}</p>
       <div v-else class="table-wrap">
+        <!-- Клиент, реквизиты (БИН/ИИН), контактное лицо и адрес — отдельными колонками; № — порядковый в списке -->
         <table class="spec-t ord-t cl-t">
-          <thead><tr><th>Клиент</th><th>Телефон</th><th>Адрес</th><th>Источник</th><th>Заказов</th><th>Сумма</th><th>Долг</th><th>Последний заказ</th></tr></thead>
+          <thead><tr><th class="c cl-t__n">№</th><th>Клиент</th><th class="c">БИН / ИИН</th><th>Контактное лицо</th><th>Адрес</th>
+            <th class="c">Заказов</th><th class="c">Сумма</th><th class="c">Долг</th><th class="c">Последний заказ</th></tr></thead>
           <tbody>
-            <tr v-for="c in clients" :key="c.id" @click="$router.push('/clients/' + c.id)">
-              <td class="ord-t__cl"><b>{{ c.name }} <span v-if="c.type === 'company'" class="pill pill--xs pill--gray">юрлицо</span></b><small v-if="c.contact_person || c.email">{{ c.contact_person || c.email }}</small></td>
-              <td class="nowrap">{{ c.phone }}</td>
-              <td class="ord-t__obj"><span>{{ c.address || '—' }}</span></td>
-              <td class="muted small">{{ c.source || '—' }}</td>
+            <tr v-for="(c, i) in list" :key="c.id" @click="$router.push('/clients/' + c.id)">
+              <td class="c cl-t__n">{{ i + 1 }}</td>
+              <td class="ord-t__cl"><b>{{ c.name }} <span v-if="c.type === 'company'" class="pill pill--xs pill--gray">юрлицо</span></b>
+                <small v-if="c.email || c.source">{{ [c.email, c.source].filter(Boolean).join(' · ') }}</small></td>
+              <td class="c nowrap cl-t__bin">{{ c.bin_iin || '—' }}</td>
+              <!-- Контактное лицо и его телефоны (у физлица обычно только телефон) -->
+              <td class="ord-t__cl cl-t__who"><b v-if="c.contact_person">{{ c.contact_person }}</b>
+                <span v-if="c.phone || c.phone2" class="nowrap">{{ [c.phone, c.phone2].filter(Boolean).join(', ') }}</span><span v-if="!c.contact_person && !c.phone && !c.phone2" class="ord-none">—</span></td>
+              <td class="ord-t__obj"><span :title="c.address || ''">{{ c.address || '—' }}</span></td>
               <td class="c">{{ c.orders_count }}</td>
-              <td class="r ord-t__sum">{{ money(c.total) }}</td>
-              <td class="r nowrap"><span v-if="c.debt > 0" class="ord-debt">{{ money(c.debt) }}</span><span v-else class="ord-none">—</span></td>
+              <td class="c ord-t__sum nowrap">{{ money(c.total) }}</td>
+              <td class="c nowrap"><span v-if="c.debt > 0" class="ord-debt">{{ money(c.debt) }}</span><span v-else class="ord-none">—</span></td>
               <td class="c ord-t__date">{{ c.last_order_at ? date(c.last_order_at) : '—' }}</td>
             </tr>
           </tbody>
@@ -63,6 +73,13 @@ export default {
     watch(q, () => { clearTimeout(t); t = setTimeout(load, 250); });
     onMounted(load);
     onUnmounted(() => { clearTimeout(t); seq++; });
-    return { clients, q, error, creating, loaded, money, date };
+    /** Все / физлица / юрлица — выбор помнится в браузере. */
+    const KINDS = [{ k: '', t: 'Все' }, { k: 'person', t: 'Физлица' }, { k: 'company', t: 'Юрлица' }];
+    const kind = ref(KINDS.some((k) => k.k === localStorage.getItem('cl.kind')) ? localStorage.getItem('cl.kind') : '');
+    watch(kind, (v) => localStorage.setItem('cl.kind', v));
+    const isCompany = (c) => c.type === 'company';
+    const kindCount = (k) => (k ? clients.value.filter((c) => isCompany(c) === (k === 'company')).length : clients.value.length);
+    const list = computed(() => (kind.value ? clients.value.filter((c) => isCompany(c) === (kind.value === 'company')) : clients.value));
+    return { clients, list, KINDS, kind, kindCount, q, error, creating, loaded, money, date };
   },
 };

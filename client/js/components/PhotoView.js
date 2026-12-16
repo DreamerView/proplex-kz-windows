@@ -701,7 +701,7 @@ export default {
       const handleMat = keep(new T.MeshPhysicalMaterial(metal(hHex)));
       const hingeMat = keep(new T.MeshPhysicalMaterial(metal(g.acc?.hinge_cover || '#eef0f2')));
       for (const c of sashes) {
-        if (c.passive || c.type === 'fixed') continue;
+        if (c.passive || c.no_hw || c.type === 'fixed') continue; // «без фурнитуры» — ни ручки, ни петель
         const s = c.sash, sh = c.sash_h ?? g.sash_h, k = lip(c);
         let h = s.handle;
         if (!h) h = c.type === 'tilt' ? { x: s.x + s.w / 2, y: s.y + sh / 2, o: 'h' } : { x: c.type.endsWith('_l') ? s.x + s.w - sh / 2 : s.x + sh / 2, y: s.y + s.h / 2, o: 'v' };

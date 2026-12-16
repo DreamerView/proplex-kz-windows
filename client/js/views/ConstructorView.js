@@ -147,22 +147,21 @@ export default {
           </template>
         </div>
         <div class="ctor-bar__chips">
-          <!-- Параметры изделия: на вкладке — название и что выбрано сейчас; щелчок — окошко с настройками -->
-          <div v-if="!c.item" class="ctor-bar__grp" role="group" aria-label="Параметры изделия">
-          <span class="ctor-bar__lbl">Параметры изделия</span>
+          <!-- Параметры изделия (без подписи): вкладка — название и что выбрано; щелчок — окошко с настройками -->
+          <div v-if="!c.item" class="ctor-bar__grp ctor-bar__grp--params" role="group" aria-label="Параметры изделия">
           <div class="bar-drop" :class="{ 'is-open': pop === 'color', 'is-flip': popFlip && pop === 'color' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'color' }" :title="'Цвет: ' + colorSummary" @click="pop = pop === 'color' ? '' : 'color'">
-              <span class="bar-chip__sw"><i :style="{ background: result?.geometry.color_out || '#fff' }"></i><i :style="{ background: result?.geometry.color_in || '#fff' }"></i></span><span class="bar-chip__t">Цвет</span><small class="bar-chip__v">{{ colorShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__sw"><i :style="{ background: geo?.color_out || '#fff' }"></i><i :style="{ background: geo?.color_in || '#fff' }"></i></span><span class="bar-chip__t">Цвет</span><small class="bar-chip__v">{{ colorShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'color'" class="bar-drop__body">
               <div class="bar-drop__head"><b>Цвет профиля и комплектующих</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
               <div class="kv">
                 <label class="kv__row" title="Цвет самого ПВХ-профиля: белый или окрашенный в массе (коричневый, антрацит, чёрный)"><span>Профиль</span>
                   <select :value="c.mass_color_id || ''" @change="c.mass_color_id = +$event.target.value || undefined">
-                    <option value="">белый</option><option v-for="m in catalog.mass_colors || []" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
+                    <option value="">белый</option><option v-for="m in massColors" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
                 <label class="kv__row" title="Ламинация плёнкой: с одной стороны, с двух одинаковой или разной"><span>Ламинация</span>
                   <select :value="lamMode" @change="setLamMode($event.target.value)">
-                    <option value="none">нет</option><option value="out">снаружи</option><option value="in">изнутри</option>
-                    <option value="both">с двух сторон</option><option value="diff">с двух, разная</option></select></label>
+                    <option value="none">нет</option><option value="out" :disabled="!films.length">снаружи</option><option value="in" :disabled="!films.length">изнутри</option>
+                    <option value="both" :disabled="!films.length">с двух сторон</option><option value="diff" :disabled="films.length < 2">с двух, разная</option></select></label>
                 <label v-if="lamMode === 'out' || lamMode === 'both' || lamMode === 'diff'" class="kv__row"><span>{{ lamMode === 'both' ? 'Плёнка' : 'Плёнка снаружи' }}</span>
                   <select :value="c.color_out_id" @change="setFilm('out', +$event.target.value)"><option v-for="col in films" :key="col.id" :value="col.id">{{ col.name }}</option></select></label>
                 <label v-if="lamMode === 'in' || lamMode === 'diff'" class="kv__row"><span>Плёнка внутри</span>
@@ -185,7 +184,7 @@ export default {
         
             </div>
           </div>
-          <div class="bar-drop" :class="{ 'is-open': pop === 'glass', 'is-flip': popFlip && pop === 'glass' }" @click.stop>
+          <div class="bar-drop bar-drop--reinf" :class="{ 'is-open': pop === 'glass', 'is-flip': popFlip && pop === 'glass' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass', 'is-set': glassSet }" :title="'Армирование и цена стекла: ' + glassSummary" @click="pop = pop === 'glass' ? '' : 'glass'">
               <span class="bar-chip__t">Армирование</span><small v-if="reinfShort" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
@@ -221,24 +220,44 @@ export default {
               <span class="bar-chip__t">Доборы</span><b v-if="addonsCount" class="bar-chip__n">{{ addonsCount }}</b><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'addons'" class="bar-drop__body bar-drop__body--wide">
               <div class="bar-drop__head"><b>Доборы и пилястры</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
+          <!-- Куда и с каких сторон: стороны — несколько сразу (схема окна), у составного изделия — всё изделие или один блок -->
+          <div class="addon-to">
+            <div class="addon-sides" role="group" aria-label="Стороны добора">
+              <button v-for="sd in ADD_SIDES" :key="sd.k" type="button" class="addon-side" :class="['addon-side--' + sd.k, { 'is-on': addSides.includes(sd.k) }]"
+                      :aria-pressed="addSides.includes(sd.k) ? 'true' : 'false'" :title="'Ставить ' + SIDE_NAMES[sd.k]" @click="toggleAddSide(sd.k)">{{ sd.t }}</button>
+              <span class="addon-sides__win" aria-hidden="true"></span>
+            </div>
+            <div class="addon-to__info">
+              <template v-if="addonUnits.length">
+                <span class="cm__label">Куда</span>
+                <div class="seg seg--sm addon-to__seg">
+                  <button type="button" :class="{ 'is-active': addTo === '' }" @click="addTo = ''">Всё изделие</button>
+                  <button v-for="u in addonUnits" :key="u.path" type="button" :class="{ 'is-active': addTo === u.path }" :title="u.w + '×' + u.h + ' мм'" @click="addTo = u.path">Блок {{ u.n }}</button>
+                </div>
+              </template>
+              <small class="muted">{{ addSidesText }}</small>
+            </div>
+          </div>
           <!-- Добавить: подставочный, расширитель, другой добор, пилястра — картинки профилей в разрезе -->
           <div class="addon-add addon-add--4">
-            <button type="button" class="addon-add__b" @click="addAddon('bottom', 'stand')" title="Подставочный профиль под раму — на нём стоит окно, под него заводят подоконник и отлив">
+            <button type="button" class="addon-add__b" @click="addAddon('stand')" title="Подставочный профиль под раму — на нём стоит окно, под него заводят подоконник и отлив. Ставится снизу">
               <span class="addon-add__pic" v-html="ADDON_ICONS.stand"></span><b>Подставочный</b><small>снизу</small></button>
-            <button type="button" class="addon-add__b" @click="addAddon('top', 'exp')" title="Расширитель — надставка к раме, увеличивает изделие с выбранной стороны">
-              <span class="addon-add__pic" v-html="ADDON_ICONS.exp"></span><b>Расширитель</b><small>сверху / сбоку</small></button>
-            <button type="button" class="addon-add__b" @click="addAddon('right', '')" title="Другой добор: нащельник, планка">
-              <span class="addon-add__pic" v-html="ADDON_ICONS.other"></span><b>Другой</b><small>нащельник, планка</small></button>
+            <button type="button" class="addon-add__b" @click="addAddon('exp')" title="Расширитель — надставка к раме: на отмеченные стороны (без отметок — сверху)">
+              <span class="addon-add__pic" v-html="ADDON_ICONS.exp"></span><b>Расширитель</b><small>{{ addSidesShort || 'сверху' }}</small></button>
+            <button type="button" class="addon-add__b" @click="addAddon('other')" title="Другой добор: нащельник, планка — на отмеченные стороны (без отметок — справа)">
+              <span class="addon-add__pic" v-html="ADDON_ICONS.other"></span><b>Другой</b><small>{{ addSidesShort || 'нащельник, планка' }}</small></button>
             <button type="button" class="addon-add__b" @click="addPilaster" title="Пилястра — усиление импоста снаружи: идёт одним куском от края до края изделия вдоль линии импостов, через все пересечения. Ставится на выбранный импост, иначе — на линию, где она рекомендуется. Видна на чертеже «Снаружи» и в 3D">
               <span class="addon-add__pic" v-html="ADDON_ICONS.pilaster"></span><b>Пилястра</b><small>на импост</small></button>
           </div>
           <p v-if="pilHint" class="addon-hint">{{ pilHint }}</p>
           <!-- Что добавлено: доборы и пилястры одним списком -->
           <div v-if="c.addons?.length || pilRows.length" class="addon-list">
-            <div v-for="(a, i) in c.addons" :key="'a' + i" class="addon-row addon-row--pic">
-              <span class="addon-row__pic" v-html="ADDON_ICONS[addonPic(a)]"></span>
-              <select v-model="a.side" title="С какой стороны изделия"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select>
-              <select v-model.number="a.article_id" title="Профиль добора"><option v-for="ad in addonOpts(a.article_id)" :key="ad.id" :value="ad.id">{{ ad.name }}{{ ad.addon_size ? ' (+' + ad.addon_size + ')' : '' }}</option></select>
+            <div v-for="(a, i) in c.addons" :key="'a' + i" class="addon-row addon-row--pic" :class="{ 'addon-row--unit': addonUnits.length }">
+              <span class="addon-row__pic" :data-side="a.side" v-html="ADDON_ICONS[addonPic(a)]"></span>
+              <select v-model="a.side" title="С какой стороны"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select>
+              <select v-if="addonUnits.length" :value="a.unit ?? ''" title="Куда: всё изделие или один блок" @change="setAddonUnit(a, $event.target.value)">
+                <option value="">изделие</option><option v-for="u in addonUnits" :key="u.path" :value="u.path">блок {{ u.n }}</option></select>
+              <select v-model.number="a.article_id" title="Профиль добора"><option v-for="ad in addonOpts(a.article_id)" :key="ad.id" :value="ad.id">{{ ad.name }}{{ +ad.addon_size ? ' (+' + ad.addon_size + ')' : ' (габарит 0)' }}</option></select>
               <button type="button" class="icon-btn icon-btn--danger" title="Убрать добор" @click="c.addons.splice(i, 1)">✕</button>
             </div>
             <div v-for="row in pilRows" :key="'p' + row.key" class="addon-row addon-row--pic addon-row--pil">
@@ -259,7 +278,7 @@ export default {
           </div>
           <div class="bar-drop" :class="{ 'is-open': pop === 'extras', 'is-flip': popFlip && pop === 'extras' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'extras', 'is-set': extrasSummary !== 'нет' }" :title="'Подоконник, отлив, откосы, сетки: ' + extrasSummary + (extrasShort.includes('/') ? ' · на вкладке — подоконник / откосы, мм' : '')" @click="pop = pop === 'extras' ? '' : 'extras'">
-              <span class="bar-chip__t">Подоконник, отлив, откосы</span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__t">Подоконник<span class="bar-chip__more">, отлив, откосы</span></span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'extras'" class="bar-drop__body">
               <div class="bar-drop__head"><b>Подоконник, отлив, откосы, сетки</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <div class="kv">
@@ -303,15 +322,14 @@ export default {
         
             </div>
           </div>
-          <button type="button" class="bar-chip" :class="{ 'is-set': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
+          <button type="button" class="bar-chip bar-chip--tgl" :class="{ 'is-set': !!c.extras.install, 'is-on': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
             <span class="bar-chip__t">Монтаж</span><small class="bar-chip__v">{{ c.extras.install ? mountShort : 'нет' }}</small></button>
           <label class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
                  :title="(sealPulled ? 'Уплотнитель протянут в профиль' : 'Отдельный уплотнитель: ' + sealSummary) + '. Нажмите — выбрать уплотнитель (протянутый или резина под прижим и под стеклопакет)'">
-            <input type="checkbox" :checked="sealPulled" tabindex="-1"><span class="bar-chip__t">{{ sealPulled ? 'Протянутый уплотнитель' : 'Уплотнитель: ' + sealSummary }}</span></label>
+            <input type="checkbox" :checked="sealPulled" tabindex="-1"><span class="bar-chip__t">Уплотнитель</span><small class="bar-chip__v">{{ sealPulled ? 'протянутый' : sealSummary }}</small></label>
           </div>
-          <!-- Детали расчёта — справа в этой же строке: щелчок открывает окно с таблицей -->
+          <!-- Детали расчёта — справа в этой же строке, не переносятся: щелчок открывает окно с таблицей -->
           <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec" role="group" aria-label="Детали расчёта">
-            <span class="ctor-bar__lbl">Детали расчёта</span>
             <span class="stage-spec">
               <button v-for="tb in specTabs" :key="tb.k" type="button" class="stage-spec__btn" :class="{ 'is-active': tab === tb.k, 'is-warn': tb.k === 'bom' && result.no_price?.length }"
                       :title="tb.t + ': ' + tb.n" @click="tab = tb.k">
@@ -388,7 +406,7 @@ export default {
           <photo-view v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" @drawing="photo = false" @side="view = $event"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="result.geometry" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :editable="!orderLocked"
+          <window-drawing v-else-if="result" :geometry="geo" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
@@ -526,41 +544,42 @@ export default {
               <div v-if="sashHasSide" class="side-pick">
                 <span class="muted small">{{ sashBase === 'slide' ? 'Сдвигается (вид изнутри):' : 'Петли (вид изнутри):' }}</span>
                 <div class="seg seg--xs">
-                  <button type="button" :class="{ 'is-active': sashSide === 'l' }" @click="setSashAll(sashBase, 'l')">◧ слева</button>
-                  <button type="button" :class="{ 'is-active': sashSide === 'r' }" @click="setSashAll(sashBase, 'r')">справа ◨</button>
+                  <button type="button" :class="{ 'is-active': sashSideShown === 'l' }" @click="setSideAll('l')">◧ слева</button>
+                  <button type="button" :class="{ 'is-active': sashSideShown === 'r' }" @click="setSideAll('r')">справа ◨</button>
                 </div>
               </div>
             </div>
 
             <div class="cm__grid">
-              <label v-if="!selNode.inner"><span class="cm__label">Заполнение</span>
-                <fill-select :value="selNode.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => setAll('glass_id', v)"/></label>
-              <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)"><span class="cm__label">Фурнитура створки</span>
-                <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined)">
+              <label v-if="multiSel || !selNode.inner"><span class="cm__label">Заполнение</span>
+                <fill-select :value="multiSel ? multiSel.glassId : selNode.glass_id" :mixed="!!multiSel?.glassMixed" :glass="glassList"
+                             :range="multiSel ? multiSel.range : glassRange(selected)" @pick="setFillAll"/></label>
+              <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)"><span class="cm__label">Фурнитура створки</span>
+                <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined, isWinSash)">
                   <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
                   <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
                 </select>
                 <span class="check check--sm cm__nohw" :title="noHwAll ? 'У всего изделия выбрано «без фурнитуры» (панель сверху)' : 'Своя фурнитура клиента или сборка без фурнитуры — в расчёт фурнитура створки не идёт'">
-                  <input type="checkbox" :checked="noHwAll || !!selNode.no_hw" :disabled="noHwAll" @change="setAll('no_hw', $event.target.checked || undefined)"> без фурнитуры</span></label>
+                  <input type="checkbox" :checked="noHwAll || !!selNode.no_hw" :disabled="noHwAll" @change="setAll('no_hw', $event.target.checked || undefined, isWinSash)"> без фурнитуры</span></label>
               <label v-if="isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
                 <select v-model.number="c.door_hardware_id"><option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
-              <label v-if="selNode.sash !== 'fixed' && accList('handle').length"><span class="cm__label">Цвет ручки</span>
-                <select :value="selNode.acc_handle || ''" @change="setAll('acc_handle', +$event.target.value || undefined)">
+              <label v-if="(multiSel ? selNodes.some(isSashNode) : isSashNode(selNode)) && accList('handle').length"><span class="cm__label">Цвет ручки</span>
+                <select :value="selNode.acc_handle || ''" @change="setAll('acc_handle', +$event.target.value || undefined, isSashNode)">
                   <option value="">как у изделия</option>
                   <option v-for="a in accList('handle')" :key="a.id" :value="a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
                 </select></label>
             </div>
 
             <div class="check-line">
-              <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)" class="check check--sm"><input type="checkbox" :checked="!!selNode.mosquito" @change="setAll('mosquito', $event.target.checked || undefined)"> Москитная сетка</label>
-              <label v-if="['turn', 'tilt_turn'].some((k) => String(selNode.sash || '').startsWith(k))" class="check check--sm"><input type="checkbox" :checked="!!selNode.balcony" @change="setAll('balcony', $event.target.checked || undefined)"> Балконная дверь</label>
+              <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)" class="check check--sm"><input type="checkbox" :checked="multiSel ? multiSel.mosq === true : !!selNode.mosquito" :indeterminate="multiSel?.mosq === null" @change="setAll('mosquito', $event.target.checked || undefined, isWinSash)"> Москитная сетка</label>
+              <label v-if="multiSel ? multiSel.anyTurn : isTurnSash(selNode)" class="check check--sm"><input type="checkbox" :checked="multiSel ? multiSel.balcony === true : !!selNode.balcony" :indeterminate="multiSel?.balcony === null" @change="setAll('balcony', $event.target.checked || undefined, isTurnSash)"> Балконная дверь</label>
             </div>
-            <div class="cm__grid cm__grid--2" v-if="selNode.mosquito && catalog.mosq_meshes?.length">
+            <div class="cm__grid cm__grid--2" v-if="(multiSel ? multiSel.mosq !== false : selNode.mosquito) && catalog.mosq_meshes?.length">
               <label><span class="cm__label">Москитная система</span>
-                <select :value="selNode.mosq_system_id || ''" @change="setAll('mosq_system_id', +$event.target.value || undefined)">
+                <select :value="selNode.mosq_system_id || ''" @change="setAll('mosq_system_id', +$event.target.value || undefined, (n) => !!n.mosquito)">
                   <option value="">как у изделия</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
               <label><span class="cm__label">Полотно сетки</span>
-                <select :value="selNode.mosq_mesh_id || ''" @change="setAll('mosq_mesh_id', +$event.target.value || undefined)">
+                <select :value="selNode.mosq_mesh_id || ''" @change="setAll('mosq_mesh_id', +$event.target.value || undefined, (n) => !!n.mosquito)">
                   <option value="">как у изделия</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
             </div>
 
@@ -673,24 +692,39 @@ export default {
               <router-link v-if="lockOrderId" :to="'/orders/' + lockOrderId">Снимите замок в заказе</router-link><template v-else>Снимите замок в заказе</template>
               <small v-if="savedItem">В заказе: <b>{{ money(savedItem.total) }}</b><template v-if="savedItem.qty > 1"> за {{ savedItem.qty }} шт</template></small></div>
           </div>
-        <div v-if="result" class="price-card">
-          <div class="price-card__main"><span>Цена{{ t.quantity > 1 ? ' за 1 шт' : '' }}</span><b>{{ money(t.price) }}</b></div>
+        <div v-if="result" class="price-card" :class="{ 'is-stale': stale }" :aria-busy="stale ? 'true' : 'false'">
+          <!-- Крупно — итог за все штуки (так он ляжет в заказ), мелко под ним — за 1 шт -->
+          <div class="price-card__main">
+            <span>{{ qtyNow > 1 ? 'Итого за ' + qtyNow + ' шт' : 'Цена' }}<i v-if="stale" class="calc-wait" title="Пересчитываем — цена и спецификация обновятся через мгновение">пересчёт</i></span>
+            <b :title="qtyNow > 1 ? money(t.price) + ' × ' + qtyNow + ' шт' : null">{{ money(sumAll) }}</b>
+          </div>
+          <div v-if="qtyNow > 1" class="price-card__unit"><b>{{ money(t.price) }}</b> за 1 шт</div>
           <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="tab = 'bom'"
                   :title="result.no_price.join('; ')">⚠ Не проставлены цены: {{ result.no_price.length }} поз. — цена занижена. Показать</button>
           <div class="price-card__sub">
-            <template v-if="canCost"><span>себест. <b>{{ money(t.cost) }}</b></span><span v-if="markupMixed" :title="markupTitle">наценка ср. {{ num(t.markup_avg_pct) }}%</span><span v-else>наценка {{ num(t.markup_pct) }}%</span></template><span>{{ money(t.price_m2) }}/м²</span>
+            <template v-if="canCost"><span :title="qtyNow > 1 ? 'Себестоимость за ' + qtyNow + ' шт' : null">себест. <b>{{ money(costAll) }}</b></span><span v-if="markupMixed" :title="markupTitle">наценка ср. {{ num(t.markup_avg_pct) }}%</span><span v-else>наценка {{ num(t.markup_pct) }}%</span></template><span>{{ money(t.price_m2) }}/м²</span>
             <span v-if="catalog.settings.show_weight" title="Масса изделия: профиль, армирование, стекло, фурнитура">≈ {{ num(t.weight_kg, 1) }} кг</span>
             <span v-if="t.ro && catalog.settings.show_thermal" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
           </div>
+          <!-- Одна строка: количество (− / +, пересчёт сразу при наборе), монтаж, наценка; на узкой карточке переносится -->
           <div class="price-card__ctl">
-            <span v-if="!c.item" class="mount-tgl"><label class="check check--sm"><input type="checkbox" :checked="!!c.extras.install" @change="setInstall($event.target.checked)"> Монтаж</label>
-              <button type="button" class="link-btn" title="Стена, монтажный шов, доставка, кран, манипулятор, демонтаж…" @click="openMount">{{ c.extras.install ? mountShort : 'настроить' }}</button></span>
-            <label title="Количество изделий">× <input type="number" min="1" step="1" v-model.lazy.number="c.quantity"> шт</label>
-            <label title="Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»">нац. <input type="number" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
+            <div class="pc-qty" title="Количество одинаковых изделий. Сумма вверху — за все штуки">
+              <div class="qty-step">
+                <button type="button" class="qty-step__b" :disabled="qtyNow <= 1" @click="setQty(qtyNow - 1)" aria-label="На одно меньше">−</button>
+                <input type="number" inputmode="numeric" min="1" max="1000" step="1" aria-label="Количество, шт"
+                       :value="qtyNow" @input="setQty($event.target.value)" @change="$event.target.value = qtyNow" @focus="$event.target.select()" @keydown.enter="$event.target.blur()">
+                <button type="button" class="qty-step__b" :disabled="qtyNow >= 1000" @click="setQty(qtyNow + 1)" aria-label="На одно больше">+</button>
+              </div><span class="pc-qty__u">шт</span>
+            </div>
+            <span v-if="!c.item" class="mount-tgl" :class="{ 'is-on': !!c.extras.install }">
+              <label class="check check--sm" :title="c.extras.install ? 'Монтаж: ' + mountShort : 'Монтаж не считается'"><input type="checkbox" :checked="!!c.extras.install" @change="setInstall($event.target.checked)">Монтаж</label>
+              <button type="button" class="mount-tgl__set" @click="openMount" aria-label="Настроить монтаж"
+                      :title="(c.extras.install ? 'Монтаж: ' + mountShort + '. ' : '') + 'Настроить: стена, монтажный шов, доставка, кран, манипулятор, демонтаж…'"><ico n="sliders" class="mount-tgl__ico"/></button>
+            </span>
+            <label class="pc-mk" title="Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»">нац.<input type="number" inputmode="decimal" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
           </div>
-          <div v-if="t.quantity > 1" class="price-card__total">Итого × {{ t.quantity }}: <b>{{ money(t.price_total) }}</b></div>
           <details v-if="vis.breakdown" class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
-            <summary>Разбивка цены<template v-if="canCost"> и наценка</template></summary>
+            <summary>Разбивка цены<template v-if="canCost"> и наценка</template><small v-if="qtyNow > 1" class="muted">за 1 шт</small></summary>
             <div class="pb" v-if="t.breakdown">
               <div v-for="(label, key) in SECTIONS" :key="key" class="pb__row" v-show="t.breakdown[key]?.cost > 0 || t.breakdown[key]?.price > 0" :title="label">
                 <div class="pb__top"><span class="pb__name"><i class="pb__dot" :class="'pb__dot--' + key"></i>{{ SECTION_SHORT[key] }}</span><b>{{ money(t.breakdown[key].price) }}</b></div>
@@ -866,7 +900,8 @@ export default {
             <label>{{ selInner.m.dir === 'v' ? 'Слева' : 'Сверху' }}, мм <input type="number" step="5" :value="selInner.s1" @change="setInnerPart($event.target.value)"></label>
             <label>{{ selInner.m.dir === 'v' ? 'Справа' : 'Снизу' }}, мм <input type="number" :value="selInner.s2" disabled></label>
           </div>
-          <div class="tool-row"><button class="tool" @click="centerInner" title="Разделить поровну">⇔ Поровну</button>
+          <div class="tool-row"><button class="tool" @click="centerInner" title="Две соседние части — поровну">{{ selInner.m.dir === 'v' ? '⇔' : '⇕' }} Поровну</button>
+            <button v-if="selInner.cell.inner_mullions.length > 1" class="tool" @click="equalizeInner(selInner.cell.path)" title="Все части заполнения — одинаковые">все поровну</button>
             <button class="tool tool--danger" @click="removeInner" title="Убрать этот импост в створке">✕ Убрать</button></div>
           <div v-if="selInner.m.dir === 'h' && alignTargets.length" class="align-box">
             <span class="cm__label">Выровнять по уровню</span>
@@ -883,11 +918,13 @@ export default {
           <div class="cell-head"><b>Импостов выбрано: {{ multiInfo.n }}</b><span class="muted small">{{ multiInfo.dir === 'h' ? 'горизонтальные' : multiInfo.dir === 'v' ? 'вертикальные' : 'разные' }}</span></div>
           <p class="muted small sel-note">Shift или Ctrl + щелчок — добавить / убрать импост. Перетаскивание любого из них двигает все выбранные того же направления.
             Синяя полоса на чертеже — импосты на одном уровне.</p>
-          <div class="mullion-pos">
-            <label>{{ multiInfo.dir === 'v' ? 'От левого края' : 'От низа изделия' }}, мм
-              <input type="number" step="5" :value="multiInfo.level ?? ''" :placeholder="multiInfo.levels.join(' / ')" @change="setMultiLevel($event.target.value); $event.target.value = multiInfo?.level ?? ''"></label>
-            <label>Сдвинуть на ± мм
-              <input type="number" step="5" placeholder="+50 / −50" @change="shiftMulti($event.target.value); $event.target.value = ''"></label>
+          <!-- Положение — отдельно для горизонтальных (от низа, вверх/вниз) и вертикальных (от края, вправо/влево): двигаются все выбранные вместе -->
+          <div v-for="g in multiInfo.groups" :key="g.dir" class="mullion-pos mullion-pos--grp">
+            <span v-if="multiInfo.dir === 'mix'" class="mullion-pos__t">{{ g.dir === 'h' ? 'Горизонтальные' : 'Вертикальные' }} · {{ g.n }}</span>
+            <label :title="g.dir === 'v' ? 'Ось от левого края изделия, мм. Импосты одного ряда сдвигаются вместе, сохраняя расстояние между собой' : 'Ось от низа изделия, мм. Импосты одного ряда сдвигаются вместе, сохраняя расстояние между собой'">{{ g.dir === 'v' ? 'От левого края' : 'От низа' }}, мм
+              <input type="number" step="5" :value="g.level ?? ''" :placeholder="g.levels.join(' / ')" @change="setMultiLevel($event.target.value, g.dir); $event.target.value = multiInfo?.groups.find((x) => x.dir === g.dir)?.level ?? ''"></label>
+            <label :title="g.dir === 'v' ? 'Сдвинуть все выбранные вертикальные: плюс — вправо, минус — влево' : 'Сдвинуть все выбранные горизонтальные: плюс — вверх, минус — вниз'">{{ g.dir === 'v' ? 'Вправо +/влево −' : 'Вверх +/вниз −' }}
+              <input type="number" step="5" placeholder="±50" @change="shiftMulti($event.target.value, g.dir); $event.target.value = ''"></label>
           </div>
           <div class="align-tools">
             <span class="cm__label">Выровнять в один уровень</span>
@@ -911,17 +948,19 @@ export default {
         <template v-else-if="selMullion">
           <div class="cell-head"><b>Импост {{ selMullion.m.dir === 'v' ? 'вертикальный' : 'горизонтальный' }}</b><span class="muted small">L = {{ selMullion.m.len }} мм</span></div>
           <p class="muted small sel-note">Положение можно задать числом или перетащить импост на чертеже (шаг 5 мм).</p>
-          <div class="mullion-pos">
-            <label>{{ selMullion.m.dir === 'v' ? 'Слева' : 'Сверху' }}, мм <input type="number" step="5" :value="selMullion.s1" @change="setMullionPart($event.target.value)"></label>
-            <label>{{ selMullion.m.dir === 'v' ? 'Справа' : 'Снизу' }}, мм <input type="number" :value="selMullion.s2" disabled></label>
+          <div class="mullion-pos mullion-pos--3">
+            <label>{{ selMullion.m.dir === 'v' ? 'Слева' : 'Сверху' }}, мм <input type="number" step="5" :value="selMullion.s1" @change="setMullionPart($event.target.value); $event.target.value = selMullion?.s1 ?? ''"></label>
+            <label>{{ selMullion.m.dir === 'v' ? 'Справа' : 'Снизу' }}, мм <input type="number" step="5" :value="selMullion.s2" @change="setMullionPart(selMullion.s1 + selMullion.s2 - Math.round(+$event.target.value)); $event.target.value = selMullion?.s2 ?? ''"></label>
+            <label :title="selMullion.m.dir === 'v' ? 'Ось импоста от левого края изделия, мм' : 'Ось импоста от низа изделия, мм'">{{ selMullion.m.dir === 'v' ? 'От края' : 'От низа' }}, мм
+              <input type="number" step="5" :value="levelOf(selMullion.m)" @change="setMullionLevel($event.target.value)"></label>
           </div>
           <div class="tool-row tool-row--xs">
-            <button class="tool" @click="centerMullion" title="Две соседние части — поровну">⇔ Поровну</button>
+            <button class="tool" @click="centerMullion" title="Две соседние части — поровну (импост посередине)">{{ selMullion.m.dir === 'v' ? '⇔' : '⇕' }} Поровну</button>
             <button class="tool tool--danger" @click="removeMullion" title="Убрать этот импост (клавиша Delete)">✕ Убрать</button>
           </div>
           <div class="tool-row tool-row--xs" v-if="!selMullion.node.join">
             <button class="tool" @click="addPart(selMullion.node)" title="Ещё один импост в этом ряду — все части станут одинаковыми">＋ ещё импост</button>
-            <button class="tool" @click="equalizeParts(selMullion.node)" :title="'Все ' + selMullion.node.children.length + ' части ряда — одинаковые'">⇔ все поровну</button>
+            <button class="tool" @click="equalizeParts(selMullion.node)" :title="'Все ' + selMullion.node.children.length + ' части ряда — одинаковые'">{{ selMullion.m.dir === 'v' ? '⇔' : '⇕' }} все поровну</button>
             <button v-if="shtulpPossible(selMullion.node)" class="tool" :disabled="shtulpBlocked(selMullion.node)" @click="makeShtulp(selMullion.node)"
                     :title="shtulpBlocked(selMullion.node) ? 'Штульп не разрешён этой системе — «Профильные системы → Открывания»'
                       : 'Убрать импост: две створки сходятся на штульпе. Пассивная — со штульпом и задвижками, ручка — на активной. Глухие части станут створками'">⇄ Штульп вместо импоста</button>
@@ -948,13 +987,32 @@ export default {
         </template>
 
         <template v-else-if="selCell">
-          <div class="cell-head">
-            <b>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Глухая часть' }}</b>
-            <span class="muted small" title="Световой проём ячейки, мм">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }}</span>
-          </div>
-          <p v-if="cellDims" class="muted small cell-dims">{{ cellDims }}</p>
+          <!-- Несколько ячеек (Ctrl/Shift+щелчок или «⊞ несколько»): открывание, заполнение, галочки и импосты — во всех выбранных -->
+          <template v-if="multiSel">
+            <div class="cell-head">
+              <b>Выбрано ячеек: {{ multiSel.n }}</b>
+              <button type="button" class="many-tgl" :class="{ 'is-on': manyMode }" @click="manyMode = !manyMode"
+                      title="Щелчок по ячейке добавляет или убирает её (то же — Ctrl/Shift+щелчок)">⊞ несколько</button>
+            </div>
+            <div class="multi-chips">
+              <button v-for="x in multiSel.list" :key="x.path" type="button" class="multi-chip" :title="'Убрать ' + x.label + ' из выбранных'" @click="select(x.path, { add: true })">{{ x.label }}<i aria-hidden="true">✕</i></button>
+              <button type="button" class="link-btn link-btn--muted" title="Оставить одну ячейку" @click="multi = []; manyMode = false">сбросить</button>
+            </div>
+            <p class="muted small sel-note">Всё ниже меняется во всех выбранных ячейках.</p>
+          </template>
+          <template v-else>
+            <div class="cell-head">
+              <b>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Глухая часть' }}</b>
+              <span class="cell-head__r">
+                <span class="muted small" title="Световой проём ячейки, мм">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }}</span>
+                <button type="button" class="many-tgl" :class="{ 'is-on': manyMode }" @click="manyMode = !manyMode"
+                        title="Выбрать несколько ячеек: щелчок по ячейке добавляет или убирает её (то же — Ctrl/Shift+щелчок). Изменения — во всех выбранных">⊞ несколько</button>
+              </span>
+            </div>
+            <p v-if="cellDims" class="muted small cell-dims">{{ cellDims }}</p>
+          </template>
           <div class="sash-pick" :class="{ 'sash-pick--many': openKinds.length > 5 }" title="Тип открывания">
-            <button v-for="o in openKinds" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSash(o.base)">
+            <button v-for="o in openKinds" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSashAll(o.base)">
               <svg viewBox="0 0 30 36" class="sash-ico"><rect x="2" y="2" width="26" height="32" rx="1.5"/><path :d="o.icon(sashSide)"/></svg>
               <span>{{ o.label }}</span>
             </button>
@@ -962,12 +1020,33 @@ export default {
           <div class="side-pick sash-cap">
             <span class="small"><b>{{ sashKindTitle }}</b></span>
             <div v-if="sashHasSide" class="seg seg--xs" :title="(sashBase === 'slide' ? 'Куда сдвигается' : 'Где петли') + ' — вид изнутри'">
-              <button type="button" :class="{ 'is-active': sashSide === 'l' }" @click="setSash(sashBase, 'l')">◧ слева</button>
-              <button type="button" :class="{ 'is-active': sashSide === 'r' }" @click="setSash(sashBase, 'r')">справа ◨</button>
+              <button type="button" :class="{ 'is-active': sashSideShown === 'l' }" @click="setSideAll('l')">◧ слева</button>
+              <button type="button" :class="{ 'is-active': sashSideShown === 'r' }" @click="setSideAll('r')">справа ◨</button>
+            </div>
+          </div>
+          <!-- Деление импостом: кнопки делят ячейку; ниже — части по ширине (вертикальные импосты) и по высоте (горизонтальные), у каждой «поровну» -->
+          <div class="insp-sec split-sec">
+            <span class="insp-sec__t split-sec__t">Импост
+              <i class="split-sec__q" title="Кнопки делят выбранную ячейку (или все выбранные) пополам. Ширины — части по вертикальным импостам, Высоты — по горизонтальным; ⇔ / ⇕ — все части поровну (импосты симметрично), ＋ — ещё импост. Импост точно в нужном месте — правой кнопкой по чертежу → «Импост в этой точке». Импост можно тянуть мышью или выбрать щелчком и задать положение числом; выбранный импост удаляется клавишей Delete.">?</i></span>
+            <div class="split-row split-row--two">
+              <button v-for="s in SPLITS" :key="s.k" type="button" class="split-btn split-btn--l" :title="s.t" @click="applySplit(s.p)"><span class="split-btn__i" v-html="s.ico"></span>{{ s.l }}</button>
+            </div>
+            <div v-for="row in (multiSel ? [] : splitRows)" :key="row.dir" class="split-parts">
+              <span class="split-parts__t" :title="(row.dir === 'v' ? 'Ширины частей — по вертикальным импостам' : 'Высоты частей — по горизонтальным импостам') + ', мм; последняя часть добирает остаток'">{{ row.dir === 'v' ? 'Ширины' : 'Высоты' }}</span>
+              <span class="split-parts__in">
+                <input v-for="(s, i) in row.node.sizes" :key="i" type="number" step="10" :value="Math.round(s * 10) / 10" :class="{ 'is-cur': i === row.cur }"
+                       :title="(i === row.cur ? 'Эта ячейка · ' : '') + (i === row.node.sizes.length - 1 ? 'последняя часть — остаток, мм' : 'часть ' + (i + 1) + ', мм')"
+                       :disabled="i === row.node.sizes.length - 1" @change="setPart(i, $event.target.value, row.node); $event.target.value = Math.round(row.node.sizes[i] * 10) / 10"></span>
+              <span v-if="!row.node.join" class="split-parts__tools">
+                <button type="button" class="tool tool--ico tool--xs" @click="addPart(row.node)" :title="'＋ импост: ещё один ' + (row.dir === 'v' ? 'вертикальный' : 'горизонтальный') + ' импост в этом ряду, части — поровну'">＋</button>
+                <button type="button" class="tool tool--ico tool--xs" :class="{ 'is-active': isEven(row.node) }" @click="equalizeParts(row.node)"
+                        :title="isEven(row.node) ? 'Части уже одинаковые' : (row.dir === 'v' ? '⇔ поровну по ширине' : '⇕ поровну по высоте') + ': все части этого ряда — одинаковые, импосты симметрично'">{{ row.dir === 'v' ? '⇔' : '⇕' }}</button>
+                <button v-if="row.direct" type="button" class="tool tool--ico tool--xs tool--danger" @click="doMerge" title="✕ убрать: убрать деление — ячейка снова одна">✕</button>
+              </span>
             </div>
           </div>
           <!-- Штульп: две створки рядом без импоста -->
-          <div v-if="shtulpOf(parent)" class="pil-box shtulp-box">
+          <div v-if="!multiSel && shtulpOf(parent)" class="pil-box shtulp-box">
             <label class="check check--sm" title="Створки сходятся без импоста; на пассивной — штульповый профиль и задвижки, ручка — на активной">
               <input type="checkbox" :checked="!!parent.shtulp" @change="setShtulp(parent, $event.target.checked)"> Штульп с соседней створкой (без импоста)</label>
             <div v-if="parent.shtulp" class="side-pick">
@@ -978,33 +1057,19 @@ export default {
               </div>
             </div>
           </div>
-          <fill-select v-if="!selNode.inner" :value="selNode.glass_id" :glass="glassList" @pick="(v) => (selNode.glass_id = v)" title="Заполнение"/>
+          <fill-select v-if="multiSel || !selNode.inner" :value="multiSel ? multiSel.glassId : selNode.glass_id" :mixed="!!multiSel?.glassMixed" :glass="glassList"
+                       :range="multiSel ? multiSel.range : glassRange(selected)" @pick="setFillAll" title="Заполнение"/>
+          <small v-if="multiSel?.anyInner" class="muted">В створках с импостом внутри: стеклопакет меняет стёкла, сэндвич — панели.</small>
           <div class="check-line">
-            <label v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash)" class="check check--sm"><input type="checkbox" v-model="selNode.mosquito"> Сетка</label>
-            <label v-if="['turn', 'tilt_turn'].some((k) => String(selNode.sash || '').startsWith(k))" class="check check--sm" title="Балконная защёлка и ручка-ракушка">
-              <input type="checkbox" v-model="selNode.balcony"> Балконная дверь</label>
+            <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)" class="check check--sm">
+              <input type="checkbox" :checked="multiSel ? multiSel.mosq === true : !!selNode.mosquito" :indeterminate="multiSel?.mosq === null"
+                     @change="setAll('mosquito', $event.target.checked || undefined, isWinSash)"> Сетка</label>
+            <label v-if="multiSel ? multiSel.anyTurn : isTurnSash(selNode)" class="check check--sm" title="Балконная защёлка и ручка-ракушка">
+              <input type="checkbox" :checked="multiSel ? multiSel.balcony === true : !!selNode.balcony" :indeterminate="multiSel?.balcony === null"
+                     @change="setAll('balcony', $event.target.checked || undefined, isTurnSash)"> Балконная дверь</label>
+            <button v-if="multiSel" type="button" class="link-btn" title="Фурнитура створки, ручка, закалка стекла, москитная система — сразу для всех выбранных" @click="openCellModal(selected)">⚙ ещё для всех…</button>
           </div>
-          <!-- Деление импостом: вертикально или горизонтально; ниже — размеры частей ряда и инструменты -->
-          <div class="insp-sec split-sec">
-            <span class="insp-sec__t split-sec__t">Импост
-              <i class="split-sec__q" title="Кнопки делят выбранную ячейку (или все выбранные) пополам. Ещё часть — «＋» ниже. Импост точно в нужном месте — правой кнопкой по чертежу → «Импост в этой точке». Импост можно тянуть мышью; выбранный импост удаляется клавишей Delete.">?</i></span>
-            <div class="split-row split-row--two">
-              <button v-for="s in SPLITS" :key="s.k" type="button" class="split-btn split-btn--l" :title="s.t" @click="applySplit(s.p)"><span class="split-btn__i" v-html="s.ico"></span>{{ s.l }}</button>
-            </div>
-            <div v-if="parent" class="split-parts">
-              <span class="split-parts__t" :title="(parent.split === 'v' ? 'Ширины' : 'Высоты') + ' частей ряда, мм — последняя часть добирает остаток'">{{ parent.split === 'v' ? 'Ширины' : 'Высоты' }}</span>
-              <span class="split-parts__in">
-                <input v-for="(s, i) in parent.sizes" :key="i" type="number" step="10" :value="Math.round(s * 10) / 10"
-                       :title="i === parent.sizes.length - 1 ? 'Последняя часть — остаток, мм' : 'Часть ' + (i + 1) + ', мм'"
-                       :disabled="i === parent.sizes.length - 1" @change="setPart(i, $event.target.value)"></span>
-              <span v-if="!parent.join" class="split-parts__tools">
-                <button type="button" class="tool tool--ico tool--xs" @click="addPart(parent)" :title="'＋ импост: ещё один ' + (parent.split === 'v' ? 'вертикальный' : 'горизонтальный') + ' импост в этом ряду, части — поровну'">＋</button>
-                <button type="button" class="tool tool--ico tool--xs" @click="equalizeParts(parent)" title="⇔ поровну: все части этого ряда — одинаковые">⇔</button>
-                <button type="button" class="tool tool--ico tool--xs tool--danger" @click="doMerge" title="✕ убрать: убрать деление — ячейка снова одна">✕</button>
-              </span>
-            </div>
-          </div>
-          <details v-if="selNode.sash !== 'fixed'" class="fold" :open="!!selNode.inner">
+          <details v-if="!multiSel && selNode.sash !== 'fixed'" class="fold" :open="!!selNode.inner">
             <summary>Импост в створке <small>{{ selNode.inner ? 'есть' : 'нет' }}</small></summary>
             <div class="btn-row btn-row--xs" v-if="!selNode.inner">
               <button class="btn btn--ghost btn--xs" @click="addInner('h')">═ Горизонтальный</button>
@@ -1017,7 +1082,10 @@ export default {
                 <input type="number" step="10" :value="selNode.inner.sizes[i] || ''" placeholder="авто" title="Размер по заполнению, мм (пусто — остаток)"
                        @change="setInner(i, $event.target.value)">
               </div>
-              <button class="btn btn--ghost btn--xs" @click="delete selNode.inner">Убрать импост</button>
+              <div class="tool-row tool-row--xs">
+                <button type="button" class="tool" @click="equalizeInner(selected)" :title="'Все ' + selNode.inner.children.length + ' части заполнения — одинаковые'">{{ selNode.inner.split === 'v' ? '⇔' : '⇕' }} поровну</button>
+                <button type="button" class="tool tool--danger" @click="delete selNode.inner">✕ Убрать импост</button>
+              </div>
             </template>
           </details>
         </template>
@@ -1147,7 +1215,7 @@ export default {
                     <b>{{ g.group }}</b>
                     <div v-for="r in g.rows" :key="r.key || r.name" class="mount-line"><span>{{ r.name }}</span><span>{{ num(r.qty, r.unit === 'шт' ? 0 : 2) }} {{ r.unit }}</span></div>
                   </div>
-                  <div class="mount-total"><span>Монтаж в цене изделия</span><b>{{ money(t.breakdown?.install?.price || 0) }}</b></div>
+                  <div class="mount-total" :class="{ 'is-stale': stale }"><span>Монтаж в цене изделия<i v-if="stale" class="calc-wait">пересчёт</i></span><b>{{ money(t.breakdown?.install?.price || 0) }}</b></div>
                   <small class="muted">С наценкой на монтаж. Цены крепежа, лент и услуг — «Материалы и цены → Монтаж».</small>
                 </template>
               </aside>
@@ -1198,12 +1266,13 @@ export default {
 
       <!-- Детали расчёта: окно по размеру экрана, листается внутри; открывается кнопками над чертежом -->
       <div v-if="result && tab" class="spec-dlg" @mousedown.self="tab = ''">
-        <div class="spec-dlg__box" role="dialog" aria-modal="true" aria-label="Детали расчёта">
+        <div class="spec-dlg__box" :class="{ 'is-stale': stale }" role="dialog" aria-modal="true" aria-label="Детали расчёта" :aria-busy="stale ? 'true' : 'false'">
           <div class="spec-dlg__head">
             <div class="spec-dlg__tabs">
               <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec-dlg__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tb.k">
                 <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span><b>{{ tb.t }}</b><small>{{ tb.n }}</small></span></button>
             </div>
+            <i v-if="stale" class="calc-wait">пересчёт</i>
             <button type="button" class="spec__close" title="Закрыть (Esc)" @click="tab = ''">✕</button>
           </div>
           <div class="spec-dlg__body">
@@ -1286,7 +1355,8 @@ export default {
                 </td><td class="r"><b>{{ canCost ? money(b.cost) : '—' }}</b></td>
               </tr>
             </tbody>
-            <tfoot v-if="canCost"><tr><td colspan="6">Себестоимость изделия</td><td class="r"><b>{{ money(t.cost) }}</b></td></tr></tfoot>
+            <tfoot v-if="canCost"><tr><td colspan="6">Себестоимость изделия<template v-if="qtyNow > 1">, 1 шт</template></td><td class="r"><b>{{ money(t.cost) }}</b></td></tr>
+              <tr v-if="qtyNow > 1"><td colspan="6">Себестоимость за {{ qtyNow }} шт</td><td class="r"><b>{{ money(costAll) }}</b></td></tr></tfoot>
           </table>
         </div>
         <!-- Раскрой: хлыст как профиль, рез 45°/90°, пропил, остаток; справа — сколько хлыста ушло в дело -->
@@ -1300,7 +1370,13 @@ export default {
           <section v-for="cut in cutView.list" :key="cut.article_id || cut.sku + cut.name" class="cutv__item">
             <header class="cutv__head">
               <span v-if="cut.roleName" class="cutv__role">{{ cut.roleName }}</span><b>{{ cut.sku }}</b><span class="cutv__name">{{ cut.name }}</span>
-              <span class="cutv__chips"><span>{{ cut.pieces }} отр.</span><span>{{ cut.whips }} × {{ cut.whip }} мм<template v-if="cut.paired"> · парами</template></span>
+              <!-- Как резать профиль этого изделия: по одному хлысту или два хлыста вместе; по умолчанию — как в настройках цеха -->
+              <span v-if="cut.article_id && cut.pieces > 1" class="seg seg--xs cutv__pair" :class="{ 'is-own': cutPairOwn(cut) }" role="group" aria-label="Резать по одному хлысту или два вместе"
+                :title="'По настройкам цеха: ' + (cut.pair_def ? '2 хлыста вместе' : '1 хлыст') + (cutPairOwn(cut) ? ' · для этого изделия выбрано своё' : '') + '. Карта раскроя пересчитывается сразу'">
+                <button v-for="n in [1, 2]" :key="n" type="button" :class="{ 'is-active': cutPairNow(cut) === n, 'is-two': n === 2 }" :aria-pressed="cutPairNow(cut) === n"
+                  :disabled="orderLocked" @click="setCutPair(cut, n)">{{ n === 2 ? '2 хлыста' : '1 хлыст' }}</button>
+              </span>
+              <span class="cutv__chips"><span>{{ cut.pieces }} отр.</span><span>{{ cut.whips }} × {{ cut.whip }} мм</span>
                 <span v-if="cut.rem" class="is-rem" title="Деловой остаток — уходит на склад и идёт в следующие заказы">остаток {{ num(cut.rem / 1000, 2) }} м</span>
                 <span :class="cut.waste > 20 ? 'is-bad' : cut.waste > 10 ? 'is-mid' : 'is-ok'" title="Отход — обрезки короче делового остатка и пропилы">отход {{ cut.waste }}%</span></span>
             </header>
@@ -1311,19 +1387,37 @@ export default {
             </div>
           </section>
         </div>
-        <!-- Заполнения: что за стекло, размер, масса и на что обратить внимание -->
+        <!-- Заполнения: одинаковые (заполнение, размер, опции) — одной строкой с количеством и ячейками; стеклопакеты и сэндвич-панели — отдельно -->
         <div v-if="tab === 'glass'">
-          <table class="spec-t">
-            <thead><tr><th>Где</th><th>Заполнение</th><th class="r">Размер, мм</th><th class="r">м²</th><th class="r">Масса</th><th class="c">На что обратить внимание</th></tr></thead>
-            <tbody>
-              <tr v-for="f in fillRows" :key="f.key">
-                <td class="nowrap"><b>{{ f.place }}</b><br><small class="muted">{{ f.type }}</small></td>
+          <table class="spec-t spec-t--fill">
+            <thead><tr>
+              <th class="c">№</th><th>Заполнение</th><th class="r">Ширина × высота, мм</th><th v-if="!c.item">Где</th>
+              <th v-if="qtyN > 1" class="r" title="Штук в одном изделии">На 1 изд.</th>
+              <th class="r" :title="qtyN > 1 ? 'Сколько делать на ' + qtyN + ' изд.' : 'Сколько делать'">{{ qtyN > 1 ? 'Всего, шт' : 'Кол-во, шт' }}</th>
+              <th class="r" title="Площадь всех штук строки">м²{{ qtyN > 1 ? ' всего' : '' }}</th>
+              <th class="r">Масса 1 шт</th><th class="c">На что обратить внимание</th></tr></thead>
+            <tbody v-for="gr in fillGroups" :key="gr.k">
+              <tr class="spec-t__grp"><td :colspan="(c.item ? 7 : 8) + (qtyN > 1 ? 1 : 0)">{{ gr.name }}
+                <small>{{ gr.rows.length }} разм. · {{ gr.n * qtyN }} шт<template v-if="qtyN > 1"> ({{ gr.n }} × {{ qtyN }} изд.)</template> · {{ num(gr.area * qtyN, 2) }} м²</small></td></tr>
+              <tr v-for="f in gr.rows" :key="f.key">
+                <td class="c"><b>{{ f.no }}</b></td>
                 <td><span class="fill-cut" v-html="f.cut" :title="'Разрез: ' + f.formula"></span><b class="fill-f">{{ f.formula }}</b> <small class="muted">{{ f.thick ? f.thick + ' мм' : '' }}</small><br><small class="muted">{{ f.about }}</small></td>
-                <td class="r nowrap"><b>{{ f.w }} × {{ f.h }}</b></td><td class="r">{{ num(f.area, 3) }}</td><td class="r nowrap">{{ f.kg ? num(f.kg, 1) + ' кг' : '—' }}</td>
+                <td class="r nowrap"><b>{{ f.w }} × {{ f.h }}</b><br><small class="muted">{{ num(f.area, 3) }} м² / шт</small></td>
+                <td v-if="!c.item" class="fill-where" :title="f.placeTitle">{{ f.place }}</td>
+                <td v-if="qtyN > 1" class="r">{{ f.n }}</td>
+                <td class="r"><b class="fill-qty">{{ f.n * qtyN }}</b></td>
+                <td class="r">{{ num(f.area * f.n * qtyN, 2) }}</td>
+                <td class="r nowrap">{{ f.kg ? num(f.kg, 1) + ' кг' : '—' }}</td>
                 <td class="c"><span v-for="n in f.notes" :key="n.x" class="fill-note" :class="'fill-note--' + n.t">{{ n.x }}</span><span v-if="!f.notes.length" class="muted small">—</span></td>
               </tr>
             </tbody>
-            <tfoot><tr><td colspan="3">Всего: {{ fillRows.length }} шт</td><td class="r"><b>{{ num(fillTotals.area, 2) }}</b></td><td class="r nowrap"><b>{{ fillTotals.kg ? num(fillTotals.kg, 1) + ' кг' : '' }}</b></td><td></td></tr></tfoot>
+            <tfoot><tr>
+              <td :colspan="c.item ? 3 : 4">Итого: {{ fillTotals.sizes }} разм.</td>
+              <td v-if="qtyN > 1" class="r"><b>{{ fillTotals.n }}</b></td>
+              <td class="r"><b>{{ fillTotals.n * qtyN }}</b></td>
+              <td class="r"><b>{{ num(fillTotals.area * qtyN, 2) }}</b></td>
+              <td class="r nowrap" :title="'Масса всех штук' + (qtyN > 1 ? ' на ' + qtyN + ' изд.' : '')"><b>{{ fillTotals.kg ? 'Σ ' + num(fillTotals.kg * qtyN, 1) + ' кг' : '' }}</b></td>
+              <td></td></tr></tfoot>
           </table>
         </div>
           </div>
@@ -1342,6 +1436,8 @@ export default {
     const hint = ref('');
     const loadError = ref('');
     const busy = ref(false);
+    /** На экране цена и детали не для текущего изделия: изменение ждёт ответа расчёта. */
+    const stale = ref(false);
     const selected = ref(null);
     watch(() => selected.value, () => { hint.value = ''; });
     const tab = ref(''); // вкладка «Деталей расчёта»; '' — свёрнуто
@@ -1384,7 +1480,7 @@ export default {
       let id = c.value.system_id;
       if (path != null && path !== '*' && typeof path === 'string' && !path.includes(':')) {
         const p = path.split('.').filter((x) => x !== '');
-        let n = c.value;
+        let n = c.value.root;
         for (const i of p) {
           n = n?.children?.[+i];
           if (n?.system_id) id = n.system_id;
@@ -1437,6 +1533,19 @@ export default {
     const saveOk = ref(false);
 
     const t = computed(() => result.value?.totals || {});
+    // ----- Количество: крупно в карточке — итог за все штуки; ввод пересчитывает сразу, не по уходу из поля -----
+    const QTY_MAX = 1000; // как на сервере: Engine — min(1000, max(1, quantity))
+    const qtyNow = computed(() => Math.min(QTY_MAX, Math.max(1, Math.floor(+c.value?.quantity) || 1)));
+    /** Пустое поле или 0 во время набора изделие не трогают (иначе пересчёт на «1» посреди ввода «12»). */
+    function setQty(v) {
+      const n = Math.floor(+v);
+      if (!Number.isFinite(n) || n < 1) return;
+      const q = Math.min(QTY_MAX, n);
+      if (c.value.quantity !== q) c.value.quantity = q;
+    }
+    /** Итог за все штуки. Пока сервер не ответил на новое количество — как Engine (цена × кол-во), чтобы сумма менялась сразу. */
+    const sumAll = computed(() => (+t.value.quantity === qtyNow.value && t.value.price_total != null ? +t.value.price_total : Math.round((+t.value.price || 0) * qtyNow.value * 100) / 100));
+    const costAll = computed(() => (+t.value.quantity === qtyNow.value && t.value.cost_total != null ? +t.value.cost_total : Math.round((+t.value.cost || 0) * qtyNow.value * 100) / 100));
     /** Наценка разделов: у стеклопакетов, сборки или монтажа своя (не как общая) — есть в этом изделии. */
     const markupMixed = computed(() => {
       const m = t.value.markups, b = t.value.breakdown;
@@ -1448,7 +1557,7 @@ export default {
     });
     /** Подсказка в пустом поле наценки раздела: из настроек или общая. */
     const markupDefault = (key) => catalog.value.settings?.markups?.[key] ?? (c.value?.markup_pct ?? catalog.value.settings?.markup_pct);
-    const isCellSel = (s) => s !== null && s !== '*' && !/^[mju]:/.test(String(s));
+    const isCellSel = (s) => s != null && s !== '*' && !/^(?:[mjup]|im):/.test(String(s));
     const selNode = computed(() => (c.value && isCellSel(selected.value) ? getNode(c.value.root, selected.value) : null));
     const selCell = computed(() => (isCellSel(selected.value) && result.value?.geometry.cells.find((x) => x.path === selected.value)) || null);
     /** Подпись под заголовком ячейки: размеры створки и стеклопакетов / панелей. */
@@ -1464,6 +1573,25 @@ export default {
       const pp = parentPath(selected.value);
       return pp === null ? null : getNode(c.value.root, pp);
     });
+    /**
+     * Деления над выбранной ячейкой: ближайшее по ширине (вертикальные импосты) и ближайшее по высоте (горизонтальные).
+     * direct — деление, где стоит сама ячейка (только его убирает ✕); cur — номер части, в которой ячейка; выше составного (join) не идём.
+     */
+    const splitRows = computed(() => {
+      const sel = selected.value;
+      if (!c.value || !isCellSel(sel)) return [];
+      const own = parentPath(sel), rows = [];
+      for (let path = sel, pp = own; pp !== null && rows.length < 2; path = pp, pp = parentPath(pp)) {
+        const node = getNode(c.value.root, pp);
+        if (!node?.split) continue;
+        const row = { dir: node.split, node, direct: pp === own, cur: +String(path).split('.').pop() };
+        if (node.join) { if (pp === own) rows.push(row); break; }
+        if (!rows.some((r) => r.dir === node.split)) rows.push(row);
+      }
+      return rows.sort((a, b) => (a.dir === b.dir ? 0 : a.dir === 'v' ? -1 : 1));
+    });
+    /** Части деления уже одинаковые (±1 мм — последняя добирает остаток). */
+    const isEven = (node) => !!node?.sizes?.length && Math.max(...node.sizes) - Math.min(...node.sizes) <= 1;
 
     // Пересчёт при любом изменении конструкции (с задержкой, чтобы не дёргать API на каждый символ).
     let timer = null;
@@ -1476,6 +1604,7 @@ export default {
     let calcFailed = false;
     watch(c, () => {
       calcDue = true;
+      stale.value = true;
       clearTimeout(timer);
       timer = setTimeout(recalc, 180);
     }, { deep: true });
@@ -1534,6 +1663,19 @@ export default {
         refreshing.value = false;
       }
     }
+    // В другой вкладке поменяли справочники или цены — свежие списки и цена здесь сразу, без ⟳ (под замком refreshAll ничего не делает)
+    let catTimer = null;
+    const onCatalogChanged = () => {
+      clearTimeout(catTimer);
+      // Идёт обновление — не теряем событие, проверяем ещё раз через полсекунды
+      catTimer = setTimeout(function tick() {
+        if (!c.value || !result.value) return;
+        if (refreshing.value) { catTimer = setTimeout(tick, 500); return; }
+        refreshAll();
+      }, 500);
+    };
+    onMounted(() => window.addEventListener('pw:catalog', onCatalogChanged));
+    onBeforeUnmount(() => { window.removeEventListener('pw:catalog', onCatalogChanged); clearTimeout(catTimer); });
     /** Последняя конструкция, которая рассчиталась: к ней можно вернуться одной кнопкой после ошибки. */
     const lastGood = ref('');
     function restoreGood() {
@@ -1543,6 +1685,8 @@ export default {
     }
     /** Тело последнего запроса расчёта: то же изделие второй раз не отправляем. */
     let sentJson = '';
+    /** Номер запроса, чей ответ сейчас на экране: более новый ответ показываем сразу, даже если ушёл ещё запрос. */
+    let shownSeq = 0;
     /** force = true — считать заново и то же изделие (цены в справочнике сменились). */
     async function recalc(force) {
       calcDue = false;
@@ -1553,16 +1697,24 @@ export default {
       // layout()/syncGaps() сами дописывают размеры в c — наблюдатель зовёт пересчёт ещё раз с тем же изделием:
       // его не отправляем (если тот расчёт не упал)
       const body = JSON.stringify(c.value);
-      if (force !== true && body === sentJson && !calcFailed) return;
+      if (force !== true && body === sentJson && !calcFailed) {
+        if (!busy.value) stale.value = false; // считать нечего — на экране уже это изделие
+        return;
+      }
       sentJson = body;
       const my = ++seq;
       busy.value = true;
       try {
         const r = await api.calc(c.value);
-        if (my !== seq) return;
-        result.value = r;
+        if (my < shownSeq) return;   // опоздал: уже показан ответ на более новое изделие
+        shownSeq = my;
+        // Цена, спецификация, окна деталей — сразу, не дожидаясь последнего запроса; чертёж — только по последнему
+        // (промежуточный ответ иначе вернул бы только что перетащенный импост на старое место)
+        result.value = my === seq || !result.value ? r : { ...r, geometry: result.value.geometry };
+        if (my !== seq) return;      // изделие уже снова поменяли: размеры по проёму и выбор — по последнему ответу
         calcFailed = false;
-        lastGood.value = JSON.stringify(c.value);
+        lastGood.value = body;       // ровно то, что посчитано
+        stale.value = calcDue;       // за время запроса поменяли ещё — ждём следующий
         // Размер «по проёму»: сервер вычислил изделие — подстраиваем размеры частей пропорционально.
         if (!c.value.item && c.value.size_mode === 'opening' && (r.geometry.width !== c.value.width || r.geometry.height !== c.value.height)) {
           rescale(c.value.root, r.geometry.width / (c.value.width || r.geometry.width), r.geometry.height / (c.value.height || r.geometry.height));
@@ -1577,8 +1729,13 @@ export default {
           : String(sel).startsWith('p:') ? r.geometry.cells.some((x) => (x.parts || []).some((_, k) => `p:${x.path}:${k}` === sel))
           : r.geometry.cells.some((x) => x.path === sel));
         if (sel !== null && !ok) selected.value = r.geometry.cells[0]?.path ?? null;
+        // Выбранные вместе ячейки, которых больше нет (объединили, отменили) — убрать из набора
+        if (multi.value.length) {
+          const live = multi.value.filter((p) => { const n = getNode(c.value.root, p); return n && !n.split; }); // по изделию, а не по ответу
+          if (live.length !== multi.value.length) multi.value = live.length > 1 ? live : [];
+        }
       } catch (e) {
-        if (my === seq) { error.value = e.message; calcFailed = true; }
+        if (my === seq) { error.value = e.message; calcFailed = true; stale.value = false; }
       } finally {
         if (my === seq) busy.value = false;
       }
@@ -1595,7 +1752,14 @@ export default {
     onBeforeUnmount(() => window.removeEventListener('keydown', onFullEsc));
     /** Блоки (рамы составного изделия), выбранные вместе. */
     const multiU = ref([]);
+    /** «⊞ несколько»: щелчок по ячейке добавляет / убирает её из выбранных — на планшете нет Ctrl и Shift. */
+    const manyMode = ref(false);
+    /** Ячейка выбранного заполнения створки «p:путь:номер»; undefined — это не заполнение. */
+    const partCell = (s) => /^p:(.*):\d+$/.exec(String(s ?? ''))?.[1];
     function select(path, opts = {}) {
+      // Ctrl/Shift+щелчок (или «несколько») по заполнению створки из частей (дверь: стекло + панель) — выбирается вся ячейка
+      if ((opts.add || manyMode.value) && partCell(path) !== undefined) path = partCell(path);
+      if (manyMode.value && isCellSel(path)) opts = { ...opts, add: true };
       const isU = String(path ?? '').startsWith('u:');
       if (opts.add && isU) {
         const cur = String(selected.value ?? '');
@@ -1622,7 +1786,8 @@ export default {
       }
       if (!multiM.value.includes(path)) multiM.value = [];
       if (opts.add && isCellSel(path)) {
-        const list = multi.value.length ? [...multi.value] : (isCellSel(selected.value) ? [selected.value] : []);
+        const cur = isCellSel(selected.value) ? selected.value : partCell(selected.value); // было выбрано заполнение — берём его ячейку
+        const list = multi.value.length ? [...multi.value] : (cur !== undefined ? [cur] : []);
         const k = list.indexOf(path);
         if (k >= 0) list.splice(k, 1); else list.push(path);
         multi.value = list.length > 1 ? list : [];
@@ -1633,16 +1798,79 @@ export default {
       if (!multi.value.includes(path)) multi.value = [];
       selected.value = path;
     }
-    /** Ячейки, к которым применяются изменения в окне настроек. */
+    // «Несколько» гаснет, когда выбрана не ячейка (импост, рама, пустое место)
+    watch(selected, (s) => { if (!isCellSel(s)) manyMode.value = false; });
+    /** Ячейки, к которым применяются изменения (панель справа и окно настроек). */
     const targets = computed(() => (multi.value.length > 1 ? multi.value : selected.value !== null && isCellSel(selected.value) ? [selected.value] : []));
     const targetNodes = () => targets.value.map((p) => getNode(c.value.root, p)).filter((n) => n && !n.split);
-    function setAll(key, value) {
+    /** Узлы выбранных ячеек: несколько (Ctrl/Shift, «⊞ несколько») или одна. */
+    const selNodes = computed(() => (multi.value.length > 1 ? targetNodes() : selNode.value ? [selNode.value] : []));
+    const isSashNode = (n) => !!n?.sash && n.sash !== 'fixed';
+    /** Оконная створка (не дверь): сетка, фурнитура створки, «без фурнитуры». */
+    const isWinSash = (n) => isSashNode(n) && !isDoor(n.sash);
+    /** Поворотная или поворотно-откидная — может быть «балконной дверью». */
+    const isTurnSash = (n) => ['turn', 'tilt_turn'].some((k) => String(n?.sash || '').startsWith(k));
+    /** only(n) — менять только подходящие ячейки (сетку — оконным створкам, балкон — поворотным). */
+    function setAll(key, value, only) {
       for (const n of targetNodes()) {
+        if (only && !only(n)) continue;
         if (value === undefined || value === null || value === false) delete n[key];
         else n[key] = value;
         if (key === 'mosquito' && !value) { delete n.mosq_mesh_id; delete n.mosq_system_id; }
       }
     }
+    const fillKind = (id) => ((catalog.value?.glass || []).find((g) => +g.id === +id)?.kind === 'panel' ? 'panel' : 'glass');
+    /**
+     * Заполнение всем выбранным. Створка с импостом внутри (дверь: стекло сверху, панель снизу) — меняются части
+     * того же вида: стеклопакет — стёкла, сэндвич — панели. «Как у изделия» (v = undefined) — снимает своё у ячейки.
+     */
+    function setFillAll(v) {
+      const k = v ? fillKind(v) : null;
+      for (const n of targetNodes()) {
+        const kids = n.inner?.children || [];
+        if (k && kids.length) {
+          const same = kids.filter((ch) => fillKind(ch.glass_id || n.glass_id || c.value.glass_id) === k);
+          if (same.length) {
+            let viaNode = false;
+            for (const ch of same) { if (ch.glass_id) ch.glass_id = v; else viaNode = true; }
+            if (viaNode) n.glass_id = v; // части без своего заполнения берут его у створки
+            continue;
+          }
+        }
+        if (v) n.glass_id = v; else delete n.glass_id;
+      }
+    }
+    /** Сторона петель (сдвига) у всех выбранных створок; открывание у каждой остаётся своё. */
+    function setSideAll(side) {
+      for (const n of targetNodes()) if (/_[lr]$/.test(n.sash || '')) n.sash = n.sash.replace(/_[lr]$/, '_' + side);
+    }
+    /** Несколько выбранных ячеек: что у них общее — для панели справа и окна настроек (null — выбрана одна). */
+    const multiSel = computed(() => {
+      if (multi.value.length < 2 || !c.value) return null;
+      const cells = result.value?.geometry.cells || [];
+      // ячейка может на миг не найтись (пересчёт после деления) — панель всё равно остаётся «несколько»
+      const list = multi.value.map((p) => ({ path: p, node: getNode(c.value.root, p), cell: cells.find((x) => x.path === p) }))
+        .filter((x) => x.node && !x.node.split);
+      if (list.length < 2) return null;
+      const nodes = list.map((x) => x.node);
+      /** У всех — true, ни у кого — false, у части — null (галочка «частично»). */
+      const all = (arr, f) => (arr.every(f) ? true : arr.some(f) ? null : false);
+      const win = nodes.filter(isWinSash), turn = nodes.filter(isTurnSash);
+      const fills = [...new Set(nodes.map((n) => +n.glass_id || 0))];
+      const rs = list.map((x) => glassRange(x.path)).filter(Boolean);
+      return {
+        n: list.length,
+        list: list.map((x) => ({ path: x.path, label: !x.cell ? 'ячейка' : x.cell.sash ? (isDoor(x.cell.type) ? 'Д' : 'С') + x.cell.sash.n : 'глух. ' + Math.round(x.cell.light.w) + '×' + Math.round(x.cell.light.h) })),
+        glassId: fills.length === 1 ? fills[0] || undefined : undefined,
+        glassMixed: fills.length > 1,
+        // Толщины, которые примут все выбранные (у блоков бывают разные системы)
+        range: rs.length ? [Math.max(...rs.map((r) => r[0])), Math.min(...rs.map((r) => r[1])), [...new Set(rs.map((r) => r[2]))].join(' + ')] : null,
+        anyInner: nodes.some((n) => n.inner),
+        anyPanel: list.some((x) => (x.cell?.parts || []).some((p) => p.glass?.kind === 'panel')),
+        anyWin: win.length > 0, anyTurn: turn.length > 0,
+        mosq: win.length ? all(win, (n) => !!n.mosquito) : false, balcony: turn.length ? all(turn, (n) => !!n.balcony) : false,
+      };
+    });
     // ---------- Опции фурнитуры и стекла ----------
     const sashKind = computed(() => {
       const t = String(selNode.value?.sash || 'fixed');
@@ -1675,7 +1903,7 @@ export default {
       let list = [...effOpts.value];
       if (grp.choice === 'one') list = list.filter((id) => !grp.list.some((x) => x.id === id)).concat(o.id);
       else list = list.includes(o.id) ? list.filter((id) => id !== o.id) : list.concat(o.id);
-      setAll('hw_opts', list);
+      setAll('hw_opts', list, isSashNode);
     }
     // ----- Параметры комплектации набора фурнитуры на створке (node.hw_params) -----
     const sashHwId = computed(() => +(selNode.value?.hardware_id || c.value?.hardware_id || 0));
@@ -1700,28 +1928,40 @@ export default {
         if (Object.keys(next).length) n.hw_params = next; else delete n.hw_params;
       }
     }
-    const effGlassOpts = computed(() => selNode.value?.glass_opts ?? c.value?.glass_opts ?? []);
-    /** whole = true — опции всего изделия (отдельный стеклопакет), иначе — выбранных ячеек. */
+    const glassOptsOf = (n) => n?.glass_opts ?? c.value?.glass_opts ?? [];
+    /** Опции стекла выбранных: у нескольких горят только те, что есть у всех. */
+    const effGlassOpts = computed(() => {
+      const ns = selNodes.value;
+      return ns.length > 1 ? glassOptsOf(ns[0]).filter((id) => ns.every((n) => glassOptsOf(n).includes(id))) : glassOptsOf(selNode.value);
+    });
+    /** whole = true — опции всего изделия (отдельный стеклопакет), иначе — выбранных ячеек: у всех есть — снять у всех, иначе поставить всем (свои прочие опции у каждой остаются). */
     function toggleGlassOpt(o, whole = false) {
-      let list = [...(whole === true ? c.value.glass_opts || [] : effGlassOpts.value)];
-      // Закалка одного или всех — взаимоисключающие
-      if (!list.includes(o.id) && /^tempered/.test(o.code || '')) {
-        const other = (catalog.value.glass_options || []).filter((x) => /^tempered/.test(x.code || '')).map((x) => x.id);
-        list = list.filter((id) => !other.includes(id));
+      // Закалка одного или всех стёкол — взаимоисключающие
+      const tempered = /^tempered/.test(o.code || '') ? (catalog.value.glass_options || []).filter((x) => x.id !== o.id && /^tempered/.test(x.code || '')).map((x) => x.id) : [];
+      const next = (cur, on) => (on ? cur.filter((id) => id !== o.id && !tempered.includes(id)).concat(o.id) : cur.filter((id) => id !== o.id));
+      if (whole === true) {
+        const cur = c.value.glass_opts || [];
+        const list = next(cur, !cur.includes(o.id));
+        if (list.length) c.value.glass_opts = list; else delete c.value.glass_opts;
+        return;
       }
-      list = list.includes(o.id) ? list.filter((id) => id !== o.id) : list.concat(o.id);
-      if (whole === true) { if (list.length) c.value.glass_opts = list; else delete c.value.glass_opts; return; }
-      setAll('glass_opts', list.length ? list : undefined);
+      const on = !effGlassOpts.value.includes(o.id);
+      for (const n of targetNodes()) {
+        const list = next(glassOptsOf(n), on);
+        if (list.length) n.glass_opts = list; else delete n.glass_opts;
+      }
     }
 
-    function setSashAll(base, side = sashSide.value) {
-      const v = ['fixed', 'tilt'].includes(base) ? base : `${base}_${side}`;
+    /** Открывание всем выбранным; сторона у каждой створки своя (у бывшей глухой — как у выбранных, иначе справа). */
+    function setSashAll(base, side) {
+      if (base === 'fixed') { makeFixed(targets.value); return; } // как Delete: снять створочные свойства и штульп у пары
       for (const n of targetNodes()) {
-        if (base === 'nohw') { n.sash = nohwSash(n, side); n.no_hw = true; continue; }
+        const sd = side || (/_[lr]$/.test(n.sash || '') ? n.sash.slice(-1) : sashSide.value);
+        if (base === 'nohw') { n.sash = nohwSash(n, sd); n.no_hw = true; continue; }
         delete n.no_hw;
-        n.sash = v;
-        if (isDoor(v)) delete n.mosquito;
-        if (v === 'fixed') { delete n.inner; delete n.hardware_id; delete n.acc_handle; delete n.mosquito; }
+        n.sash = base === 'tilt' ? 'tilt' : `${base}_${sd}`;
+        if (isDoor(n.sash)) { delete n.mosquito; delete n.mosq_mesh_id; delete n.mosq_system_id; }
+        if (!isTurnSash(n)) delete n.balcony; // балконная защёлка — только у поворотных
       }
       onTypeChange();
     }
@@ -1764,6 +2004,8 @@ export default {
         ...(sameKind ? { system_id: keep.system_id, reinf: keep.reinf || {} } : {}),
         extras: { ...fresh.extras, ...pick(keep.extras, ['sill_depth', 'drip_depth', 'install', 'slope_depth', 'slope_id', 'slope_sides', 'slope_insul', 'holes']) },
       };
+      // Доборы отдельных блоков к новой схеме не относятся
+      if (c.value.addons?.length) c.value.addons = c.value.addons.filter((a) => a.unit == null);
       selected.value = c.value.root.split ? '0' : '';
     }
 
@@ -1875,7 +2117,7 @@ export default {
         else { view.value = to; turning.value = false; ax.value = -8; }
       })(t0);
     }
-    const lockCount = computed(() => (result.value?.geometry.cells || []).reduce((a, cell) => a + (cell.sash?.locks?.length || 0), 0));
+    const lockCount = computed(() => (result.value?.geometry.cells || []).reduce((a, cell) => a + (cell.no_hw ? 0 : cell.sash?.locks?.length || 0), 0));
 
     // Цвета комплектующих
     const ACC_LABELS = { handle: 'Ручки', hinge_cover: 'Накладки петель', seal: 'Уплотнитель', sill: 'Подоконник', drip: 'Отлив', slope: 'Откосы', mosquito: 'Москитные сетки' };
@@ -1971,7 +2213,13 @@ export default {
       else delete c.value.reinf[key];
     }
     // Смена системы — сбрасываем армирование другой системы.
-    watch(() => c.value?.system_id, (n, o) => { if (o && n !== o && c.value.reinf) c.value.reinf = {}; });
+    // Сменили систему у этого же изделия — своё армирование и резка «1/2 хлыста» к ней не относятся.
+    // Загрузка, отмена (Ctrl+Z) и «вернуть сохранённый» подменяют изделие целиком — их выбор не трогаем.
+    watch(() => [c.value, c.value?.system_id], ([cv, n], [cvOld, o] = []) => {
+      if (!cv || cv !== cvOld || !o || n === o) return;
+      if (cv.reinf) cv.reinf = {};
+      if (cv.cut_pairs) delete cv.cut_pairs;
+    });
 
     /** Режим размеров: изделие или проём (изделие = проём − зазоры − доборы, считает сервер). */
     function setMode(mode) {
@@ -2034,6 +2282,8 @@ export default {
     /** Белый (без плёнки) — цвет без цены за метр; плёнки — остальные. */
     const whiteId = computed(() => (catalog.value?.colors || []).find((x) => !(+x.price_per_m > 0))?.id ?? null);
     const films = computed(() => (catalog.value?.colors || []).filter((x) => +x.price_per_m > 0 && (!sysAccess.value?.color_off.includes(x.id) || [c.value?.color_out_id, c.value?.color_in_id].includes(x.id))));
+    /** Цвет профиля в массе: без запрещённых системой (Профильные базы); выбранный остаётся в списке. */
+    const massColors = computed(() => (catalog.value?.mass_colors || []).filter((m) => !sysAccess.value?.color_off?.includes(m.id) || m.id === c.value?.mass_color_id));
     const lamMode = computed(() => {
       const w = whiteId.value, o = c.value?.color_out_id, i = c.value?.color_in_id;
       const lo = o && o !== w, li = i && i !== w;
@@ -2049,6 +2299,28 @@ export default {
       return f ? mc + ' · ' + f : mc;
     });
     /** Коротко на вкладке «Цвет»: снаружи / изнутри (одинаковые — одним словом): «белый», «Золотой дуб / белый». */
+    /**
+     * Чертёж и образцы цвета — сразу после выбора, не дожидаясь ответа (как в Engine: плёнка; без плёнки — цвет
+     * профиля в массе, иначе белый). Цена и спецификация приходят с пересчётом. 3D и «Живой» — по ответу.
+     */
+    const geom = computed(() => result.value?.geometry); // та же геометрия — чертёж не перерисовывается
+    const geo = computed(() => {
+      const g = geom.value;
+      if (!g || !c.value || c.value.item) return g || null;
+      const cols = catalog.value?.colors || [];
+      const mass = (catalog.value?.mass_colors || []).find((m) => +m.id === +c.value.mass_color_id) || null;
+      const side = (id) => {
+        const col = cols.find((x) => +x.id === +id);
+        if (!col) return null; // цвета нет в справочнике — как посчитал сервер
+        return { hex: +col.price_per_m > 0 || !mass ? col.hex : mass.hex, tex: col.texture || 'plain' };
+      };
+      const o = side(c.value.color_out_id), i = side(c.value.color_in_id);
+      if (!o || !i) return g;
+      const white = c.value.panel_color === 'white';
+      const pOut = white ? '#f1f3f5' : o.hex, pIn = white ? '#f1f3f5' : i.hex;
+      if (o.hex === g.color_out && i.hex === g.color_in && o.tex === g.texture_out && i.tex === g.texture_in && pOut === g.panel_out && pIn === g.panel_in) return g;
+      return { ...g, color_out: o.hex, color_in: i.hex, texture_out: o.tex, texture_in: i.tex, panel_out: pOut, panel_in: pIn };
+    });
     const colorShort = computed(() => {
       if (!c.value) return '';
       const mc = (catalog.value.mass_colors || []).find((m) => m.id === c.value.mass_color_id)?.name || 'белый';
@@ -2086,7 +2358,7 @@ export default {
     // ----- Окно «Монтаж»: стена, четверть, слои шва, услуги (c.mount; без него — как раньше, по правилам комплектации) -----
     const mountDlg = ref(false);
     const SEAM_LAYERS = [{ k: 'out', t: 'Снаружи' }, { k: 'mid', t: 'Середина' }, { k: 'in', t: 'Внутри' }];
-    const ensureMount = () => { if (!c.value.mount || typeof c.value.mount !== 'object') c.value.mount = {}; return c.value.mount; };
+    const ensureMount = () => { if (!c.value.mount || typeof c.value.mount !== 'object' || Array.isArray(c.value.mount)) c.value.mount = {}; return c.value.mount; };
     function setInstall(on) {
       c.value.extras.install = !!on;
       if (on) ensureMount();
@@ -2289,6 +2561,16 @@ export default {
       });
       return { list, whips, rem: remAll, use: total ? Math.round(used / total * 100) : 0, waste: total ? Math.max(0, Math.round((1 - (used + remAll) / total) * 100)) : 0 };
     });
+    /** Резка профиля этого изделия: 1 — по одному хлысту, 2 — два хлыста вместе (c.cut_pairs: id артикула → 1 | 2; как в настройках — ключа нет). */
+    const cutPairOwn = (cut) => { const v = +(c.value?.cut_pairs?.[cut.article_id] || 0); return v === 1 || v === 2 ? v : 0; };
+    // Выбор виден сразу, карта хлыстов — после пересчёта (watch(c) → recalc)
+    const cutPairNow = (cut) => cutPairOwn(cut) || (cut.pair_def ? 2 : 1);
+    function setCutPair(cut, n) {
+      if (orderLocked.value || !cut.article_id) return;
+      const own = { ...(c.value.cut_pairs || {}) };
+      if ((n === 2) === !!cut.pair_def) delete own[cut.article_id]; else own[cut.article_id] = n;
+      if (Object.keys(own).length) c.value.cut_pairs = own; else delete c.value.cut_pairs;
+    }
     /** Заполнения: что это, размер, масса и подсказки для заказа стеклопакетов. */
     const LOOK_NAMES = { clear: 'прозрачное', lowe: 'энергосберегающее (i-стекло)', mf: 'мультифункциональное', triplex: 'безопасное (триплекс / закалка)',
       single: 'одинарное стекло', frost: 'матовое', pattern: 'узорчатое', mirror: 'зеркальное', bronze: 'тонированное бронза', graphite: 'тонированное графит',
@@ -2325,36 +2607,73 @@ export default {
       }
       return '<svg viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">' + out + '</svg>';
     }
-    const fillRows = computed(() => {
-      const out = [];
+    /** Сколько изделий — то же, что в карточке цены (1…1000); таблица заполнений меняется сразу, без ожидания пересчёта. */
+    const qtyN = qtyNow;
+    /** «С1, С2, глух. ×2» — где стоит заполнение; одинаковые ячейки — с числом. */
+    const placeList = (arr) => {
+      const m = new Map();
+      for (const x of arr) m.set(x, (m.get(x) || 0) + 1);
+      return [...m].map(([x, k]) => (k > 1 ? x + ' ×' + k : x)).join(', ');
+    };
+    /** Подсказки для заказа: по размеру, массе, виду стекла и опциям (у группы — одна на все одинаковые). */
+    function fillNotes(e) {
+      const { w, h, kg, look } = e, notes = [];
+      if (Math.min(w, h) < 250) notes.push({ t: 'warn', x: 'малый размер — уточните у поставщика' });
+      if (Math.max(w, h) / Math.max(1, Math.min(w, h)) > 6) notes.push({ t: 'warn', x: 'узкий и длинный — риск трещины, лучше закалка' });
+      if (e.area > 3) notes.push({ t: 'warn', x: 'крупный — стекло толще или закалка' });
+      if (e.inSash && kg > 60) notes.push({ t: 'warn', x: 'тяжёлый для створки — усиленные петли' });
+      else if (kg > 90) notes.push({ t: 'info', x: 'тяжёлый — ставить вдвоём' });
+      if (look === 'lowe' || look === 'mf') notes.push({ t: 'info', x: 'покрытие — по маркировке на рамке' });
+      if (look === 'triplex') notes.push({ t: 'info', x: 'безопасное стекло — отметить в заказе' });
+      if (look === 'pattern' || look === 'frost') notes.push({ t: 'info', x: 'сторона рисунка — внутрь' });
+      if (e.shape) notes.push({ t: 'warn', x: 'фигурный — нужен шаблон' });
+      for (const o of e.opts) notes.push({ t: 'opt', x: '+ ' + o });
+      return notes;
+    }
+    /**
+     * Заполнения для заказа стекольщику: одинаковые (то же заполнение, размер, опции, форма — ключ как в «Закупке»: id:w×h:опции)
+     * — одной строкой с количеством и списком ячеек. Стеклопакеты и сэндвич-панели — отдельно.
+     * n — штук в ОДНОМ изделии (геометрия с сервера — на одно изделие); всего = n × qtyN.
+     */
+    const fillGroups = computed(() => {
+      const map = new Map();
       for (const cell of result.value?.geometry?.cells || []) {
         const sashN = cell.sash?.n;
-        cell.parts.forEach((p, i) => {
+        (cell.parts || []).forEach((p, i) => {
           const g = p.glass;
-          const { look, text } = aboutFill(g);
-          const w = +g.w, h = +g.h, kg = +p.kg || 0;
-          const notes = [];
-          if (Math.min(w, h) < 250) notes.push({ t: 'warn', x: 'малый размер — уточните у поставщика' });
-          if (Math.max(w, h) / Math.max(1, Math.min(w, h)) > 6) notes.push({ t: 'warn', x: 'узкий и длинный — риск трещины, лучше закалка' });
-          if (+g.area > 3) notes.push({ t: 'warn', x: 'крупный — стекло толще или закалка' });
-          if (sashN && kg > 60) notes.push({ t: 'warn', x: 'тяжёлый для створки — усиленные петли' });
-          else if (kg > 90) notes.push({ t: 'info', x: 'тяжёлый — ставить вдвоём' });
-          if (look === 'lowe' || look === 'mf') notes.push({ t: 'info', x: 'покрытие — по маркировке на рамке' });
-          if (look === 'triplex') notes.push({ t: 'info', x: 'безопасное стекло — отметить в заказе' });
-          if (look === 'pattern' || look === 'frost') notes.push({ t: 'info', x: 'сторона рисунка — внутрь' });
-          if (g.shape) notes.push({ t: 'warn', x: 'фигурный — нужен шаблон' });
-          for (const o of g.opts || []) notes.push({ t: 'opt', x: '+ ' + o });
-          out.push({
-            key: cell.path + '-' + i,
-            place: (sashN ? (isDoor(cell.type) ? 'Д' : 'С') + sashN : 'Глухая') + (cell.parts.length > 1 ? ' · ' + (i + 1) : ''),
-            type: SASH_TYPES[cell.type] || '', formula: g.kind === 'panel' ? g.name : g.formula, thick: g.thickness, about: text,
-            cut: fillSection(g, look), w, h, area: +g.area || 0, kg, notes,
-          });
+          if (!g) return;
+          const w = +g.w, h = +g.h;
+          const opts = (g.opts || []).map(String).sort();
+          const key = g.id + ':' + w + 'x' + h + ':' + opts.join('|') + ':' + (g.shape || '');
+          if (!map.has(key)) {
+            const { look, text } = aboutFill(g);
+            map.set(key, { key, panel: g.kind === 'panel', look, formula: g.kind === 'panel' ? g.name : g.formula, thick: g.thickness, about: text,
+              cut: fillSection(g, look), w, h, area: +g.area || 0, kg: +p.kg || 0, opts, shape: g.shape || '', n: 0, places: [], types: [], inSash: false });
+          }
+          const e = map.get(key);
+          const place = (sashN ? (isDoor(cell.type) ? 'Д' : 'С') + sashN : 'глух.') + (cell.parts.length > 1 ? '·' + (i + 1) : '');
+          e.n++;
+          if (sashN) e.inSash = true;
+          e.places.push(place);
+          e.types.push(place + ' — ' + (SASH_TYPES[cell.type] || 'глухая'));
         });
       }
-      return out;
+      const rows = [...map.values()].map((e) => ({ ...e, notes: fillNotes(e), place: placeList(e.places), placeTitle: [...new Set(e.types)].join('\n') }));
+      const bySize = (a, b) => String(a.formula).localeCompare(String(b.formula), 'ru') || (b.w * b.h - a.w * a.h) || (b.w - a.w);
+      let no = 0;
+      return [
+        { k: 'glass', name: 'Стеклопакеты', rows: rows.filter((x) => !x.panel).sort(bySize) },
+        { k: 'panel', name: 'Сэндвич-панели', rows: rows.filter((x) => x.panel).sort(bySize) },
+      ].filter((gr) => gr.rows.length).map((gr) => ({
+        ...gr, rows: gr.rows.map((x) => ({ ...x, no: ++no })),
+        n: gr.rows.reduce((a, x) => a + x.n, 0), area: gr.rows.reduce((a, x) => a + x.area * x.n, 0),
+      }));
     });
-    const fillTotals = computed(() => ({ area: fillRows.value.reduce((a, x) => a + x.area, 0), kg: fillRows.value.reduce((a, x) => a + x.kg, 0) }));
+    /** Итого на ОДНО изделие (в таблице умножается на qtyN): размеров, штук, м², кг. */
+    const fillTotals = computed(() => {
+      const all = fillGroups.value.flatMap((gr) => gr.rows);
+      return { sizes: all.length, n: all.reduce((a, x) => a + x.n, 0), area: all.reduce((a, x) => a + x.area * x.n, 0), kg: all.reduce((a, x) => a + x.kg * x.n, 0) };
+    });
     const vis = reactive((() => {
       const d = { tpl: true, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, glass: true, joints: true } };
       try { const v = JSON.parse(localStorage.getItem('ctor.vis')) || {}; return { ...d, ...v, tabs: { ...d.tabs, ...(v.tabs || {}) } }; } catch { return d; }
@@ -2379,16 +2698,17 @@ export default {
       const parts = (r.geometry.cells || []).flatMap((x) => x.parts || []);
       const area = parts.reduce((a, x) => a + (+x.glass.area || 0), 0);
       const whips = (r.cuts || []).reduce((a, x) => a + (x.whips ?? x.bars.length), 0);
+      const q = qtyN.value;
       const n = {
         bom: r.bom.length + ' поз.' + (can('cost') ? ' · ' + money(t.value.cost) : ''),
         hw: hwList.value.rows.length ? hwList.value.rows.length + ' наим. · ' + hwList.value.total + ' дет.' : (hwList.value.extra.length ? hwList.value.extra.length + ' поз.' : ''),
         cuts: whips ? whips + ' хлыст.' : '',
-        glass: parts.length ? parts.length + ' шт · ' + fmt(area, 2) + ' м²' : '',
+        glass: parts.length ? (q > 1 ? parts.length * q + ' шт (' + parts.length + ' × ' + q + ' изд.)' : parts.length + ' шт') + ' · ' + fmt(area * q, 2) + ' м²' : '',
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length + ' видов',
       };
       // Число на кнопке — коротко (подробно — в подсказке и в окне)
       const cnt = {
-        bom: r.bom.length, hw: hwList.value.rows.length || hwList.value.extra.length, cuts: whips, glass: parts.length,
+        bom: r.bom.length, hw: hwList.value.rows.length || hwList.value.extra.length, cuts: whips, glass: parts.length * q,
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length,
       };
       return SPEC_TABS.filter((x) => vis.tabs[x.k] && n[x.k] !== '' && (!c.value.item || ['bom', 'cuts', 'glass'].includes(x.k))).map((x) => ({ ...x, n: n[x.k], c: cnt[x.k] || '' }));
@@ -2424,9 +2744,15 @@ export default {
       return cur ? [cur, ...l] : l;
     };
     const blockAddons = computed(() => (selBlock.value ? (c.value.addons || []).map((a, i) => ({ a, i })).filter((x) => x.a.unit === selBlock.value.path) : []));
-    function addBlockAddon(side) {
+    /** Профиль добора по виду: свой бренд первым; подставочный / расширитель — с «добавкой к габариту» (без неё размер и чертёж не меняются). */
+    function pickAddon(kind) {
       const list = plainAddons.value;
-      const art = (side === 'bottom' && list.find((a) => /подстав|донн/i.test(a.name))) || list[0];
+      const re = kind === 'stand' ? /подстав|донн/i : kind === 'exp' ? /расшир/i : null;
+      if (!re) return list.find((a) => !/подстав|донн|расшир/i.test(a.name)) || list[0];
+      return list.find((a) => re.test(a.name) && +a.addon_size > 0) || list.find((a) => re.test(a.name)) || list[0];
+    }
+    function addBlockAddon(side) {
+      const art = pickAddon(side === 'bottom' ? 'stand' : 'exp');
       if (!art || !selBlock.value) return;
       c.value.addons = [...(c.value.addons || []), { side, article_id: art.id, unit: selBlock.value.path }];
     }
@@ -2449,17 +2775,41 @@ export default {
       const n = String((catalog.value?.addons || []).find((x) => x.id === a.article_id)?.name || '');
       return /подстав|донн/i.test(n) ? 'stand' : /расшир/i.test(n) ? 'exp' : 'other';
     }
-    function addAddon(side, kind) {
-      const list = plainAddons.value;
-      const re = kind === 'stand' ? /подстав|донн/i : kind === 'exp' ? /расшир/i : null;
-      // «Другой» — нащельник, планка: не подставочный и не расширитель
-      const art = (re ? list.find((a) => re.test(a.name)) : list.find((a) => !/подстав|донн|расшир/i.test(a.name))) || list[0];
+    // ----- Добавление доборов: стороны (несколько сразу) и куда — всё изделие или блок составного изделия -----
+    const ADD_SIDES = [{ k: 'top', t: 'Верх' }, { k: 'left', t: 'Лево' }, { k: 'right', t: 'Право' }, { k: 'bottom', t: 'Низ' }];
+    const KIND_SIDE = { stand: 'bottom', exp: 'top', other: 'right' };
+    const addSides = ref([]);
+    const addTo = ref('');
+    /** Блоки составного изделия (рамы) — для «Куда»; у изделия из одной рамы список пуст. */
+    const addonUnits = computed(() => {
+      const fr = result.value?.geometry?.frames || [];
+      return fr.length > 1 ? fr.map((f, i) => ({ path: f.path, n: i + 1, w: Math.round(f.w), h: Math.round(f.h) })) : [];
+    });
+    const addSidesShort = computed(() => addSides.value.map((s) => SIDE_NAMES[s]).join(', '));
+    const addSidesText = computed(() => {
+      const u = addonUnits.value.find((x) => x.path === addTo.value);
+      return (addSides.value.length ? 'Расширитель и другой добор встанут ' + addSidesShort.value
+        : 'Отметьте стороны — добор встанет на каждую; без отметок расширитель — сверху, другой — справа')
+        + (u ? ' · только блок ' + u.n : '') + '. Подставочный — всегда снизу.';
+    });
+    function toggleAddSide(sd) {
+      addSides.value = addSides.value.includes(sd) ? addSides.value.filter((x) => x !== sd) : [...addSides.value, sd];
+    }
+    function addAddon(kind) {
+      const art = pickAddon(kind);
       if (!art) return;
-      c.value.addons = [...(c.value.addons || []), { side, article_id: art.id }];
+      const sides = kind === 'stand' ? ['bottom'] : (addSides.value.length ? addSides.value : [KIND_SIDE[kind]]);
+      const unit = addonUnits.value.some((u) => u.path === addTo.value) ? addTo.value : null;
+      c.value.addons = [...(c.value.addons || []), ...sides.map((side) => (unit !== null ? { side, article_id: art.id, unit } : { side, article_id: art.id }))];
+    }
+    /** Строка добора: всё изделие или блок. */
+    function setAddonUnit(a, v) {
+      if (v === '') delete a.unit; else a.unit = v;
     }
 
     /** Выбрали дверной тип в оконной системе — переключаем на дверную систему и ставим порог. */
     function onTypeChange() {
+      if (!selNode.value) return;
       if (isDoor(selNode.value.sash) && !isDoorSystem.value) {
         const door = catalog.value.systems.find((s) => s.id === catalog.value.settings.default_door_system_id) || catalog.value.systems.find((s) => s.kind === 'door');
         if (door) {
@@ -2580,11 +2930,15 @@ export default {
       equalizeParts(node, node.sizes.reduce((a, b) => a + b, 0));
     }
     /** Все части деления — одинаковые (последняя добирает остаток). */
+    /** Все части деления — одинаковые (последняя добирает остаток). Уже одинаковые — подсказка, а не «тишина». */
     function equalizeParts(node, total = node?.sizes?.reduce((a, b) => a + b, 0)) {
       if (!node?.split || node.join || !total) return;
       const n = node.children.length, base = Math.round(total / n);
       if (base < 150) { error.value = 'Часть конструкции не может быть меньше 150 мм'; return; }
-      node.sizes = Array.from({ length: n }, (_, i) => (i < n - 1 ? base : total - base * (n - 1)));
+      const next = Array.from({ length: n }, (_, i) => (i < n - 1 ? base : total - base * (n - 1)));
+      if (next.length === node.sizes.length && next.every((v, i) => Math.abs(v - node.sizes[i]) < 0.5)) { hint.value = 'Части уже одинаковые: ' + next.join(' / ') + ' мм'; return; }
+      error.value = '';
+      node.sizes = next;
     }
 
     function doMerge() {
@@ -2632,17 +2986,20 @@ export default {
     });
     /** Сдвинуть несколько импостов (каждый — на свой сдвиг); если хоть одна часть станет меньше 150 мм — ничего не меняется. */
     function moveMany(list) {
-      const snap = list.map(([x]) => [x.node, [...x.node.sizes]]);
+      // Сначала все сдвиги вместе (импосты одного ряда двигаются разом), потом проверка, потом запись
+      const next = new Map();
       for (const [x, d] of list) {
         if (!d) continue;
-        const s = x.node.sizes;
-        if (s[x.m.i] + d < 150 || s[x.m.i + 1] - d < 150) {
-          for (const [node, sizes] of snap) node.sizes = sizes;
-          error.value = 'Часть конструкции не может быть меньше 150 мм — импосты не сдвинуты';
-          return false;
-        }
-        x.node.sizes = s.map((v, k) => (k === x.m.i ? v + d : k === x.m.i + 1 ? v - d : v));
+        const s = next.get(x.node) || [...x.node.sizes];
+        s[x.m.i] += d; s[x.m.i + 1] -= d;
+        next.set(x.node, s);
       }
+      for (const [x, d] of list) {
+        if (!d) continue;
+        const s = next.get(x.node);
+        if (s[x.m.i] < 150 || s[x.m.i + 1] < 150) { error.value = 'Часть конструкции не может быть меньше 150 мм — импосты не сдвинуты'; return false; }
+      }
+      for (const [node, s] of next) node.sizes = s;
       error.value = '';
       return true;
     }
@@ -2653,13 +3010,28 @@ export default {
       if (!l.length) return null;
       const dirs = [...new Set(l.map((x) => x.m.dir))];
       const levels = [...new Set(l.map((x) => levelOf(x.m)))];
-      return { n: l.length, dir: dirs.length === 1 ? dirs[0] : 'mix', level: levels.length === 1 ? levels[0] : null, levels };
+      // По направлениям: у горизонтальных — уровень от низа, у вертикальных — от левого края
+      const groups = ['h', 'v'].filter((d) => dirs.includes(d)).map((dir) => {
+        const g = l.filter((x) => x.m.dir === dir), lv = [...new Set(g.map((x) => levelOf(x.m)))];
+        return { dir, n: g.length, level: lv.length === 1 ? lv[0] : null, levels: lv };
+      });
+      return { n: l.length, dir: dirs.length === 1 ? dirs[0] : 'mix', level: levels.length === 1 ? levels[0] : null, levels, groups };
     });
-    /** Все выбранные импосты — на один уровень (мм от низа / от левого края). */
-    function setMultiLevel(v) {
+    /**
+     * Выбранные импосты направления dir — на уровень v (мм от низа / от левого края). Импосты из разных рядов встают на один
+     * уровень; несколько выбранных в одном ряду (их на один уровень не поставить) сдвигаются вместе — на сдвиг первого из них.
+     */
+    function setMultiLevel(v, dir) {
       const lv = Math.round(+v);
-      if (!Number.isFinite(lv)) return;
-      moveMany(selMullions.value.map((x) => [x, x.m.dir === 'h' ? (levelOf(x.m) - lv) : (lv - levelOf(x.m))]));
+      if (v === '' || !Number.isFinite(lv)) return;
+      const moves = [], byNode = new Map();
+      for (const x of selMullions.value) {
+        if (dir && x.m.dir !== dir) continue;
+        let d = byNode.get(x.node);
+        if (d === undefined) { d = x.m.dir === 'h' ? levelOf(x.m) - lv : lv - levelOf(x.m); byNode.set(x.node, d); }
+        moves.push([x, d]);
+      }
+      moveMany(moves);
     }
     /**
      * Выровнять выбранные импосты: first — по выбранному первым, min / max — по крайнему (низ / верх у горизонтальных,
@@ -2721,10 +3093,11 @@ export default {
     }
 
     /** Сдвинуть все выбранные на ± мм (вверх / вправо — плюс). */
-    function shiftMulti(v) {
+    /** Сдвинуть все выбранные импосты (направления dir) вместе: плюс — вверх / вправо, минус — вниз / влево. */
+    function shiftMulti(v, dir) {
       const d = Math.round(+v);
       if (!d) return;
-      moveMany(selMullions.value.map((x) => [x, x.m.dir === 'h' ? -d : d]));
+      moveMany(selMullions.value.filter((x) => !dir || x.m.dir === dir).map((x) => [x, x.m.dir === 'h' ? -d : d]));
     }
     const selMullion = computed(() => {
       const sel = String(selected.value ?? '');
@@ -2767,6 +3140,17 @@ export default {
     function centerInner() {
       const si = selInner.value;
       if (si) onMoveInner({ path: si.cell.path, i: si.k, delta: Math.round((si.s1 + si.s2) / 2) - si.s1 });
+    }
+    /** Все части заполнения створки — одинаковые (по полю заполнения, как при перетаскивании импоста в створке). */
+    function equalizeInner(path) {
+      error.value = '';
+      const cell = result.value?.geometry.cells.find((x) => x.path === path);
+      const node = getNode(c.value.root, path);
+      if (!cell?.glazing || !node?.inner) return;
+      const v = node.inner.split === 'v', total = v ? cell.glazing.w : cell.glazing.h, n = node.inner.children.length;
+      const base = Math.round(total / n);
+      if (base < 120) { error.value = 'Часть заполнения не может быть меньше 120 мм'; return; }
+      node.inner.sizes = Array.from({ length: n }, (_, i) => (i < n - 1 ? base : Math.round(total - base * (n - 1))));
     }
     /** Убрать импост в створке: две части — заполнение снова целое, больше — соседние части сливаются. */
     function removeInner() {
@@ -2950,6 +3334,8 @@ export default {
       pilHint.value = '';
       popFlip.value = false;
       if (!v) return;
+      // Доборы: открыли при выбранном блоке — «Куда» = этот блок, иначе всё изделие
+      if (v === 'addons') addTo.value = selBlock.value?.path ?? '';
       await nextTick();
       const body = document.querySelector('.ctor-bar__chips .bar-drop.is-open > .bar-drop__body');
       if (!body || window.innerWidth <= 900) return;
@@ -3063,6 +3449,13 @@ export default {
       const sm = selMullion.value;
       if (sm) moveMullion(sm.m.path, sm.m.i, Math.round((sm.s1 + sm.s2) / 2) - sm.s1);
     }
+    /** Ось выбранного импоста — на заданном расстоянии от левого края (вертикальный) или от низа изделия (горизонтальный), мм. */
+    function setMullionLevel(v) {
+      const sm = selMullion.value, lv = Math.round(+v);
+      if (!sm || v === '' || !Number.isFinite(lv)) return;
+      const d = sm.m.dir === 'h' ? levelOf(sm.m) - lv : lv - levelOf(sm.m);
+      if (d) { error.value = ''; moveMullion(sm.m.path, sm.m.i, d); }
+    }
     /**
      * Убрать импост i деления path: соседние части сливаются (остаётся левая/верхняя ячейка).
      * Узел берётся заново по пути — можно вызывать несколько раз подряд. Возвращает путь оставшейся ячейки или null.
@@ -3149,7 +3542,7 @@ export default {
     };
     const glassList = computed(() => (catalog.value?.glass || []).filter((g) => !sysAccess.value?.glass_off.includes(g.id) || g.id === c.value?.glass_id));
     /** Название выбранного типа открывания — под рядом значков. */
-    const sashKindTitle = computed(() => (OPEN_KINDS.find((o) => o.base === sashBase.value)?.title || '').split(':')[0].replace(' створка', ''));
+    const sashKindTitle = computed(() => (sashBase.value === '' ? 'Разное открывание' : (OPEN_KINDS.find((o) => o.base === sashBase.value)?.title || '').split(':')[0].replace(' створка', '')));
     const openKinds = computed(() => {
       const a = sysAccess.value?.openings;
       return OPEN_KINDS.filter((o) => o.base === 'fixed' || o.base === 'nohw' || !a?.length || a.includes(o.base) || o.base === sashBase.value);
@@ -3174,9 +3567,18 @@ export default {
       { base: 'nohw', label: 'Без фурн.', title: 'Створка без фурнитуры: створка стоит, но не открывается — без фурнитуры, ручки и петель (фурнитуру можно поставить позже)' },
     ].map((o) => ({ ...o, icon: sideIcon(o.base.startsWith('door') ? 'turn' : o.base) }));
     // «Без фурн.» — створка (поворотная) с пометкой no_hw: профиль створки есть, фурнитуры нет
-    const sashBase = computed(() => (selNode.value?.no_hw && !['fixed', undefined].includes(selNode.value?.sash) ? 'nohw' : String(selNode.value?.sash || 'fixed').replace(/_[lr]$/, '')));
-    const sashSide = computed(() => (String(selNode.value?.sash || '').endsWith('_l') ? 'l' : 'r'));
-    const sashHasSide = computed(() => !['fixed', 'tilt', 'nohw'].includes(sashBase.value));
+    const sashBaseOf = (n) => (n?.no_hw && !['fixed', undefined].includes(n?.sash) ? 'nohw' : String(n?.sash || 'fixed').replace(/_[lr]$/, ''));
+    /** Открывание выбранных: у всех одно — оно, разное — '' (ни одна кнопка не подсвечена). */
+    const sashBase = computed(() => { const b = [...new Set(selNodes.value.map(sashBaseOf))]; return b.length > 1 ? '' : b[0] || 'fixed'; });
+    /** Сторона петель: у всех створок одна — 'l' / 'r', разная или створок нет — ''. */
+    const sashSideShown = computed(() => {
+      const sd = [...new Set(selNodes.value.filter((n) => /_[lr]$/.test(n.sash || '')).map((n) => n.sash.slice(-1)))];
+      return sd.length === 1 ? sd[0] : '';
+    });
+    const sashSide = computed(() => sashSideShown.value || 'r');
+    const sashHasSide = computed(() => (sashBase.value === ''
+      ? selNodes.value.some((n) => /_[lr]$/.test(n.sash || '') && !n.no_hw)
+      : !['fixed', 'tilt', 'nohw'].includes(sashBase.value)));
     /** Тип створки для «Без фурн.»: оставить открывание, если уже створка, иначе поворотная. */
     const nohwSash = (n, side) => (n.sash && n.sash !== 'fixed' && !isDoor(n.sash) && !String(n.sash).startsWith('slide') ? n.sash : `turn_${side}`);
     function setSash(base, side = sashSide.value) {
@@ -3669,7 +4071,7 @@ export default {
     }
     function applyOwn(t) {
       const keep = c.value;
-      c.value = { ...JSON.parse(JSON.stringify(t.con)), ...pick(keep, ['color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'acc']), quantity: 1 };
+      c.value = { ...fixDicts(JSON.parse(JSON.stringify(t.con))), ...pick(keep, ['color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'acc']), quantity: 1 };
       selected.value = '*';
     }
     async function removeOwn(t) {
@@ -3698,8 +4100,9 @@ export default {
       free3d.value = false;
     }
 
-    function setPart(i, value) {
-      const p = parent.value;
+    function setPart(i, value, node = parent.value) {
+      const p = node;
+      if (!p?.sizes) return;
       const sizes = [...p.sizes];
       sizes[i] = Math.round(+value);
       const total = p.sizes.reduce((a, b) => a + b, 0);
@@ -3798,6 +4201,17 @@ export default {
       load();
     }
 
+    /**
+     * PHP хранит пустой словарь {} как [] — свойства массива (стена, крепёж, шов…) наблюдатель не видит, а при отправке
+     * они пропадают: расчёт их не получает, цена не меняется. Словари изделия — всегда объекты.
+     */
+    const DICT_KEYS = ['mount', 'extras', 'acc', 'acc_manual', 'reinf', 'price_over', 'cut_pairs'];
+    function fixDicts(con) {
+      if (con && typeof con === 'object') for (const k of DICT_KEYS) if (Array.isArray(con[k])) con[k] = {};
+      return con;
+    }
+    let rawBase = null; // отпечаток версии как в базе (до fixDicts) — черновики, записанные до этой правки
+
     async function load() {
       try {
         catalog.value ??= await api.catalog();
@@ -3827,7 +4241,8 @@ export default {
           calcId.value = data.id;
           meta.name = data.name;
           meta.order_id = data.order_id || '';
-          c.value = data.construction;
+          rawBase = hashStr(JSON.stringify(data.construction));
+          c.value = fixDicts(data.construction);
 
         } else {
           calcLocked.value = false;
@@ -3836,6 +4251,7 @@ export default {
           calcId.value = null;
           meta.order_id = '';
           meta.name = orderInfo.value ? `Окно ${(orderInfo.value.items?.length || 0) + 1}` : '';
+          rawBase = null;
           c.value = newConstruction(catalog.value);
         }
         savedJson = JSON.stringify(c.value);
@@ -3843,8 +4259,9 @@ export default {
         draftRestored.value = false;
         // под замком черновик не подставляем (и не стираем — пригодится после снятия замка)
         const dr = orderLocked.value ? null : readDraft();
-        if (dr && dr.c && dr.base === draftBase && JSON.stringify(dr.c) !== savedJson) {
-          c.value = dr.c;
+        const dc = dr?.c ? fixDicts(dr.c) : null;
+        if (dc && (dr.base === draftBase || dr.base === rawBase) && JSON.stringify(dc) !== savedJson) {
+          c.value = dc;
           if (dr.name) meta.name = dr.name;
           // заказ из черновика — если на нём с тех пор не поставили замок
           if (dr.order_id !== undefined && !route.params.id && !allOrders.find((o) => o.id == dr.order_id)?.locked_at) meta.order_id = dr.order_id;
@@ -3864,24 +4281,25 @@ export default {
       if (String(id ?? '') !== String(calcId.value ?? '')) load();
     });
 
-    return { fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutColor, cutKerf, cutTrim, fillRows, fillTotals, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
-      catalog, c, result, error, hint, loadError, busy, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
+      catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
-      reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
+      reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
-      SECTION_SHORT, markupMixed, markupTitle, markupDefault, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
+      SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
       jointModal, openJointModal, jointDefaults, jointNums, jointSection, CONN_ICONS, ADDON_ICONS, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
-      cellModal, cmBox, openCellModal, multi, targets, setAll, setSashAll, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
+      cellModal, cmBox, openCellModal, multi, manyMode, targets, setAll, setSashAll,
+      multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
       select, applyTemplate, setSize, doSplit, doMerge, setPart,
       save: () => save(false), saveAsNew: () => save(true), saveAndBack: () => save(false, true),

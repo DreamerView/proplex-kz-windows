@@ -10,15 +10,17 @@ const NF0 = new Intl.NumberFormat('ru-RU');
 export default {
   name: 'FillSelect',
   props: { value: { default: null }, glass: { type: Array, required: true }, inherit: { type: Boolean, default: true },
+    /** У выбранных ячеек разные заполнения — показать «разные», а не «как у изделия». */
+    mixed: { type: Boolean, default: false },
     /** [мин, макс, система] — толщины, которые принимает система; остальные видны, но неактивны. */
     range: { type: Array, default: null } },
   emits: ['pick'],
   template: `
     <div class="fsel" :class="{ 'is-open': open }" @click.prevent>
-      <button type="button" class="fsel__btn" :class="{ 'is-bad': cur && !fits(cur) }" :title="cur ? cur.formula + ' — ' + cur.name + (fits(cur) ? '' : ' — ' + why) : ''" @click="toggle">
+      <button type="button" class="fsel__btn" :class="{ 'is-bad': cur && !fits(cur) }" :title="cur ? cur.formula + ' — ' + cur.name + (fits(cur) ? '' : ' — ' + why) : (mixed ? 'У выбранных ячеек разные заполнения — выберите одно для всех' : '')" @click="toggle">
         <i class="fsel__sw" :style="{ background: cur ? sw(cur) : 'transparent' }" :class="{ 'is-empty': !cur }"></i>
         <span class="fsel__txt" v-if="cur"><b>{{ cur.thickness }} мм</b> {{ short(cur) }}</span>
-        <span class="fsel__txt muted" v-else>как у изделия</span>
+        <span class="fsel__txt muted" v-else>{{ mixed ? 'разные' : 'как у изделия' }}</span>
         <span class="fsel__caret">▾</span>
       </button>
       <div v-if="open" class="fsel__pop" @keydown.esc="open = false">
@@ -29,7 +31,7 @@ export default {
           </div>
         </div>
         <div class="fsel__list">
-          <button type="button" v-if="inherit" class="fsel__inherit" :class="{ 'is-cur': !value }" @click="pick(undefined)">↺ как у изделия</button>
+          <button type="button" v-if="inherit" class="fsel__inherit" :class="{ 'is-cur': !value && !mixed }" @click="pick(undefined)">↺ как у изделия</button>
           <template v-for="grp in tree" :key="grp.name">
             <button type="button" class="fsel__grp" @click="toggleGrp(grp.name)">
               <span class="fsel__arr">{{ isOpen(grp) ? '▾' : '▸' }}</span>{{ grp.name }}

@@ -42,25 +42,31 @@ final class CutOptimizer
     }
 
     /**
-     * @param list<array{len: float}> $pieces отрезки (можно с label, angle, mark)
-     * @return array{bars: list<array>, oversize: list<array>, algo: string}
-     */
-    /**
      * Раскрой «парами»: одинаковые отрезки (длина + угол) режутся сразу из двух хлыстов, сложенных вместе —
      * так обычно режут раму, створку и армирование. Пара считается одним отрезком, карта хлыста — общая на два
      * (count = 2). Непарные остатки режутся обычным порядком.
+     * Свой выбор у отрезка — ключ pp (1 — по одному хлысту, 2 — парой; из окна «Раскрой» расчёта) — сильнее $paired.
+     * @param list<array{len: float}> $pieces отрезки (можно с label, angle, mark, pp)
+     * @return array{bars: list<array>, oversize: list<array>, algo: string, whips: int, paired: bool}
      */
     public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false, ?float $trimEnd = null): array
     {
-        if (!$paired) {
-            $r = self::run($pieces, $whip, $kerf, $trim, $remnantMin, $trimEnd);
+        $two = $one = [];
+        foreach ($pieces as $p) {
+            $pp = $p['pp'] ?? null;
+            unset($p['pp']); // в карту хлыстов ключ не уходит
+            if ($pp === null ? $paired : (int)$pp === 2) $two[] = $p; else $one[] = $p;
+        }
+        if (!$two) {
+            $r = self::run($one, $whip, $kerf, $trim, $remnantMin, $trimEnd);
             foreach ($r['bars'] as &$b) $b['count'] = 1;
             unset($b);
             return $r + ['whips' => count($r['bars']), 'paired' => false];
         }
         $groups = [];
-        foreach ($pieces as $p) $groups[sprintf('%.1f|%s', $p['len'], $p['angle'] ?? '')][] = $p;
-        $pairs = $singles = [];
+        foreach ($two as $p) $groups[sprintf('%.1f|%s', $p['len'], $p['angle'] ?? '')][] = $p;
+        $pairs = [];
+        $singles = $one;
         foreach ($groups as $list) {
             for ($i = 0; $i + 1 < count($list); $i += 2) {
                 $a = $list[$i];
@@ -78,7 +84,6 @@ final class CutOptimizer
             'whips' => 2 * count($r1['bars']) + count($r2['bars']), 'paired' => true];
     }
 
-    /** Роли, которые режутся парами (настройка cut_pairs: frame,sash,reinf_frame,reinf_sash). */
     /** Все отрезки изделия: исходный список (list) или из карты хлыстов (старые расчёты). */
     public static function pieces(array $cut): array
     {
@@ -88,6 +93,7 @@ final class CutOptimizer
         return $out;
     }
 
+    /** Роли, которые режутся парами (настройка cut_pairs: frame,sash,reinf_frame,reinf_sash). */
     public static function pairedRole(array $set, ?string $role): bool
     {
         $list = array_filter(array_map('trim', explode(',', (string)($set['cut_pairs'] ?? ''))));

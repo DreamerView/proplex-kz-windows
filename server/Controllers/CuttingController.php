@@ -51,7 +51,8 @@ final class CuttingController
         return [
             'kerf' => (float)$set['saw_kerf'], 'trim' => (float)$set['bar_trim'], 'trim_end' => (float)($set['bar_trim_end'] ?? $set['bar_trim']),
             'kerf_reinf' => (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf']), 'remnant_min' => (float)($set['remnant_min'] ?? 0), 'whip' => 0.0,
-            'pairs' => trim((string)($set['cut_pairs'] ?? '')) !== '',
+            // Главный выключатель резки парами; какие роли — решает cut_pairs (пусто — ни одной), своё — у изделия (окно «Раскрой» расчёта)
+            'pairs' => true,
         ];
     }
 
@@ -117,6 +118,8 @@ final class CuttingController
             foreach ($res['cuts'] as $cut) {
                 $a = $articles[$cut['article_id'] ?? 0] ?? ['sku' => $cut['sku'], 'name' => $cut['name'], 'role' => $cut['role'] ?? '', 'whip_len' => null];
                 $role = (string)$a['role'];
+                // Своя резка изделия (окно «Раскрой» расчёта; Engine отдаёт pair_own 1 | 2) — у каждого его отрезка
+                $pp = in_array($cut['pair_own'] ?? null, [1, 2], true) ? ['pp' => (int)$cut['pair_own']] : [];
                 for ($k = 1; $k <= $qty; $k++) {
                     foreach (CutOptimizer::pieces($cut) as $p) {
                         // Москитный профиль — по цвету: белые и коричневые рамки не режутся из одного хлыста
@@ -132,7 +135,7 @@ final class CuttingController
                             // Москитный профиль — всегда прямой рез (и у расчётов, зафиксированных раньше «на ус»)
                             'len' => (float)$p['len'], 'angle' => $role === 'mosq_profile' ? 90 : ($p['angle'] ?? 45), 'label' => $p['label'] ?? '',
                             'mark' => $mark . ($qty > 1 ? "#$k" : ''),
-                        ];
+                        ] + $pp;
                     }
                 }
             }
@@ -169,7 +172,7 @@ final class CuttingController
                     $best = null;
                     foreach ($rems as $i => $x) if ($x['free'] + 1e-6 >= $p['len'] && ($best === null || $x['free'] < $rems[$best]['free'])) $best = $i;
                     if ($best === null) { $left[] = $p; continue; }
-                    $rems[$best]['cuts'][] = $p;
+                    $rems[$best]['cuts'][] = array_diff_key($p, ['pp' => 0]);
                     $rems[$best]['free'] -= $p['len'] + $kerf;
                 }
                 foreach ($rems as $x) {
@@ -194,7 +197,11 @@ final class CuttingController
                 $sum['pieces'] += array_sum(array_map(fn($x) => count($x['pieces']), $remUsed));
                 continue;
             }
-            $r = CutOptimizer::plan($g['pieces'], $g['whip'], $kerf, $opt['trim'], $opt['remnant_min'], ($opt['pairs'] ?? trim((string)($set['cut_pairs'] ?? '')) !== '') && CutOptimizer::pairedRole($set, $g['role']), $opt['trim_end'] ?? null);
+            // «Резать парами» у задания / страницы выключено — всё по одному хлысту (выбор изделий тоже);
+            // включено — роли из настройки cut_pairs парами, а свой выбор изделия (pp у отрезка) сильнее
+            $pairsOn = (bool)($opt['pairs'] ?? true);
+            $toCut = $pairsOn ? $g['pieces'] : array_map(fn($p) => array_diff_key($p, ['pp' => 0]), $g['pieces']);
+            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $opt['trim'], $opt['remnant_min'], $pairsOn && CutOptimizer::pairedRole($set, $g['role']), $opt['trim_end'] ?? null);
             // Деловые остатки — список на склад
             foreach ($r['bars'] as $b) {
                 if (!$b['remnant']) continue;

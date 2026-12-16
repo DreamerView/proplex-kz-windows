@@ -856,7 +856,7 @@ final class Engine
         $clothAdd = max(0.0, (float)(is_numeric($sys['cloth_add'] ?? null) ? $sys['cloth_add'] : (is_numeric($this->set['mosq_cloth_add'] ?? null) ? $this->set['mosq_cloth_add'] : 30)));
         $this->meshes[] = ['n' => $n, 'place' => $place, 'w' => round($W), 'h' => round($H), 'system' => $sys['name'],
             'mesh' => $mesh['name'] ?? '', 'color' => $this->acc['mosquito']['name'] ?? '', 'frame_w' => (int)($sys['frame_w'] ?? 25),
-            'sys_id' => (int)$sys['id'], 'mesh_id' => $mesh ? (int)$mesh['id'] : null, 'sku' => $prof['sku'] ?? '',
+            'handles' => (int)$sys['handle_qty'], 'sys_id' => (int)$sys['id'], 'mesh_id' => $mesh ? (int)$mesh['id'] : null, 'sku' => $prof['sku'] ?? '',
             'angle' => $cut, 'deduct' => (float)$ded, 'cut_w' => round(max(50, $W - 2 * $ded), 1), 'cut_h' => round(max(50, $H - 2 * $ded), 1),
             'cross' => $cross, 'cross_len' => round($crossLen, 1), 'kit' => $kit,
             'cloth_add' => $clothAdd, 'cloth_w' => round($W + 2 * $clothAdd), 'cloth_h' => round($H + 2 * $clothAdd)];
@@ -2314,22 +2314,34 @@ final class Engine
                 $this->warn('Добор не найден в каталоге или отключён');
                 continue;
             }
+            // Подставочный / донный / расширитель без «добавки к габариту» — размер изделия и чертёж без него
+            if ((float)$art['addon_size'] <= 0 && self::addonKind($art) !== 'other') {
+                $this->warnOnce("Добор «{$art['name']}»: не указана «Добавка к габариту» — размер изделия и чертёж без него. Впишите её в «Материалы и цены → Доборы»");
+            }
             $list[] = ['side' => $side, 'article' => $art, 'size' => (float)$art['addon_size'], 'unit' => isset($a['unit']) && $a['unit'] !== '' && $a['unit'] !== null ? (string)$a['unit'] : null];
         }
         $map = ['couple_left' => 'left', 'couple_right' => 'right', 'couple_top' => 'top'];
         foreach ($map as $k => $side) {
             if (empty($c['extras'][$k])) continue;
             $art = $this->catalog->generalArticle('addon');
-            if ($art) $list[] = ['side' => $side, 'article' => $art, 'size' => (float)$art['addon_size']];
+            if ($art) $list[] = ['side' => $side, 'article' => $art, 'size' => (float)$art['addon_size'], 'unit' => null];
         }
         return $list;
     }
 
-    private function addonSize(string $side): float
+    /** Вид добора по названию (рисунок, подсказки): подставочный / донный, расширитель, прочее (нащельник, планка). */
+    private static function addonKind(array $art): string
+    {
+        $n = mb_strtolower((string)($art['name'] ?? ''));
+        return preg_match('/подстав|донн/u', $n) ? 'stand' : (preg_match('/расшир/u', $n) ? 'exp' : 'other');
+    }
+
+    /** Сумма доборов стороны: изделия целиком (unit = null) или одного блока. */
+    private function addonSize(string $side, ?string $unit = null): float
     {
         $sum = 0.0;
         foreach ($this->addons as $a) {
-            if ($a['side'] === $side && $a['unit'] === null) $sum += $a['size'];
+            if ($a['side'] === $side && ($a['unit'] ?? null) === $unit) $sum += $a['size'];
         }
         return $sum;
     }
@@ -2375,16 +2387,16 @@ final class Engine
         ];
     }
 
-    /** Брусья доборов: верх/низ — по ширине рамы, бока — по высоте рамы плюс верхний и нижний доборы. Рез 90°. */
+    /** Брусья доборов: верх/низ — по ширине рамы (блока), бока — по высоте рамы (блока) плюс её верхний и нижний доборы. Рез 90°. */
     private function addonBars(int $W, int $H): void
     {
-        $vExtra = $this->addonSize('top') + $this->addonSize('bottom');
         $names = ['left' => 'слева', 'right' => 'справа', 'top' => 'сверху', 'bottom' => 'снизу'];
         foreach ($this->addons as $a) {
-            $f = $a['unit'] !== null ? $this->unitFrame($a['unit']) : null;
-            if ($a['unit'] !== null && !$f) { $this->warn('Добор блока: блок не найден — добор не посчитан'); continue; }
-            $len = $f ? (in_array($a['side'], ['top', 'bottom'], true) ? $f['w'] : $f['h'])
-                : (in_array($a['side'], ['top', 'bottom'], true) ? $W : $H + $vExtra);
+            $unit = $a['unit'] ?? null;
+            $f = $unit !== null ? $this->unitFrame($unit) : null;
+            if ($unit !== null && !$f) { $this->warn('Добор блока: блок не найден — добор не посчитан'); continue; }
+            $vExtra = $this->addonSize('top', $unit) + $this->addonSize('bottom', $unit);
+            $len = in_array($a['side'], ['top', 'bottom'], true) ? ($f ? $f['w'] : $W) : ($f ? $f['h'] : $H) + $vExtra;
             $label = "Добор {$names[$a['side']]}" . ($f ? ' (блок ' . ((int)$f['n'] + 1) . ')' : '');
             $this->profileArticle($a['article'], $len, $label, $this->colored && ($this->set['lam_addon'] ?? '1') !== '0', 90, 'addon');
             $this->addonReinf($a['article'], $len, 'Арм. добора');
@@ -2392,40 +2404,37 @@ final class Engine
         }
     }
 
-    /** Прямоугольники доборов для чертежа (снаружи рамы). */
+    /**
+     * Прямоугольники доборов для чертежа: снаружи рамы (блока), от рамы наружу, ширина в масштабе («Добавка к габариту»).
+     * Без добавки (нащельник, донный без размера) — «плоский»: полоса видимой ширины («Лицо изнутри», иначе 12 мм)
+     * снаружи остальных, в размеры не входит. kind — вид для рисунка (stand / exp / other).
+     */
     private function addonGeometry(int $W, int $H): array
     {
         $out = [];
-        $off = ['left' => 0.0, 'right' => 0.0, 'top' => 0.0, 'bottom' => 0.0];
-        $top = $this->addonSize('top');
-        $bottom = $this->addonSize('bottom');
-        $uoff = [];
-        foreach ($this->addons as $a) {
-            $sz = $a['size'] ?: 10; // нащельник и т.п. рисуем тонкой полосой
-            if ($a['unit'] !== null) {
-                $f = $this->unitFrame($a['unit']);
-                if (!$f) continue;
-                $k = $a['unit'] . '|' . $a['side'];
-                $o = $uoff[$k] ?? 0.0;
-                $r = match ($a['side']) {
-                    'top' => ['x' => $f['x'], 'y' => $f['y'] - $o - $sz, 'w' => $f['w'], 'h' => $sz],
-                    'bottom' => ['x' => $f['x'], 'y' => $f['y'] + $f['h'] + $o, 'w' => $f['w'], 'h' => $sz],
-                    'left' => ['x' => $f['x'] - $o - $sz, 'y' => $f['y'], 'w' => $sz, 'h' => $f['h']],
-                    'right' => ['x' => $f['x'] + $f['w'] + $o, 'y' => $f['y'], 'w' => $sz, 'h' => $f['h']],
-                };
-                $uoff[$k] = $o + $a['size'];
-                $out[] = $r + ['side' => $a['side'], 'sku' => $a['article']['sku'], 'name' => $a['article']['name'], 'size' => $a['size'], 'unit' => $a['unit']];
-                continue;
-            }
-            $o = $off[$a['side']];
+        $off = [];
+        $order = array_keys($this->addons);
+        usort($order, fn($i, $j) => [(int)($this->addons[$i]['size'] <= 0), $i] <=> [(int)($this->addons[$j]['size'] <= 0), $j]);
+        foreach ($order as $i) {
+            $a = $this->addons[$i];
+            $unit = $a['unit'] ?? null;
+            $f = $unit !== null ? $this->unitFrame($unit) : ['x' => 0, 'y' => 0, 'w' => $W, 'h' => $H];
+            if (!$f) continue;
+            $flat = $a['size'] <= 0;
+            $sz = $flat ? ((float)($a['article']['conn_face_in'] ?? 0) ?: 12.0) : $a['size'];
+            $k = ($unit ?? '*') . '|' . $a['side'];
+            $o = $off[$k] ?? 0.0;
+            $t = $this->addonSize('top', $unit);                       // бока — во всю высоту с верхним и нижним доборами
+            $vh = $f['h'] + $t + $this->addonSize('bottom', $unit);
             $r = match ($a['side']) {
-                'top' => ['x' => 0, 'y' => -$o - $sz, 'w' => $W, 'h' => $sz],
-                'bottom' => ['x' => 0, 'y' => $H + $o, 'w' => $W, 'h' => $sz],
-                'left' => ['x' => -$o - $sz, 'y' => -$top, 'w' => $sz, 'h' => $H + $top + $bottom],
-                'right' => ['x' => $W + $o, 'y' => -$top, 'w' => $sz, 'h' => $H + $top + $bottom],
+                'top' => ['x' => $f['x'], 'y' => $f['y'] - $o - $sz, 'w' => $f['w'], 'h' => $sz],
+                'bottom' => ['x' => $f['x'], 'y' => $f['y'] + $f['h'] + $o, 'w' => $f['w'], 'h' => $sz],
+                'left' => ['x' => $f['x'] - $o - $sz, 'y' => $f['y'] - $t, 'w' => $sz, 'h' => $vh],
+                'right' => ['x' => $f['x'] + $f['w'] + $o, 'y' => $f['y'] - $t, 'w' => $sz, 'h' => $vh],
             };
-            $off[$a['side']] += $a['size'];
-            $out[] = $r + ['side' => $a['side'], 'sku' => $a['article']['sku'], 'name' => $a['article']['name'], 'size' => $a['size']];
+            $off[$k] = $o + $sz;
+            $out[] = $r + ['side' => $a['side'], 'sku' => $a['article']['sku'], 'name' => $a['article']['name'], 'size' => $a['size'],
+                'kind' => self::addonKind($a['article']), 'flat' => $flat] + ($unit !== null ? ['unit' => $unit] : []);
         }
         return $out;
     }
@@ -3290,18 +3299,26 @@ final class Engine
     private function optimizeCuts(): array
     {
         $kerf = (float)$this->set['saw_kerf'];
+        // Своя резка у изделия (окно «Раскрой»: c.cut_pairs = {id артикула: 1 | 2}); нет ключа — по настройке cut_pairs (роли)
+        $own = is_array($this->c['cut_pairs'] ?? null) ? $this->c['cut_pairs'] : [];
         $out = [];
         foreach ($this->cuts as $entry) {
             $a = $entry['article'];
             $pieces = $entry['pieces'];
             $whip = CutOptimizer::whipFor($a, $this->set);
             $isReinf = str_starts_with((string)($a['role'] ?? ''), 'reinf_');
+            $def = CutOptimizer::pairedRole($this->set, $a['role'] ?? null);
+            $v = $own[(int)$a['id']] ?? null;
+            $pp = is_numeric($v) && in_array((int)$v, [1, 2], true) ? (int)$v : null;
             $r = CutOptimizer::plan($pieces, $whip, $isReinf ? (float)($this->set['saw_kerf_reinf'] ?? $kerf) : $kerf, (float)$this->set['bar_trim'],
-                (float)($this->set['remnant_min'] ?? 0), CutOptimizer::pairedRole($this->set, $a['role'] ?? null), (float)($this->set['bar_trim_end'] ?? $this->set['bar_trim']));
+                (float)($this->set['remnant_min'] ?? 0), $pp !== null ? $pp === 2 : $def, (float)($this->set['bar_trim_end'] ?? $this->set['bar_trim']));
             foreach ($r['oversize'] as $p) {
                 $this->warn("{$a['sku']}: отрезок {$p['len']} мм длиннее хлыста");
             }
-            $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'], 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces), 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'list' => $pieces];
+            // pair_def — парами ли по настройкам (для переключателя «как в настройках»); pair_own — свой выбор изделия 1 | 2 | null:
+            // он попадает в зафиксированный снимок, и по нему режут раскрой заказов, задание в цех и снабжение
+            $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'], 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces),
+                'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces];
         }
         usort($out, [CutOptimizer::class, 'byRole']);
         return $out;

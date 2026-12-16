@@ -231,11 +231,13 @@ final class PurchaseController
             // Отрезки профиля — для группового раскроя всего заказа; ключ — как у строки закупки (с цветом, если он в наименовании)
             foreach ($res['cuts'] as $cut) {
                 $aid = (int)($cut['article_id'] ?? 0);
+                // Своя резка изделия (1 хлыст / 2 хлыста из окна «Раскрой» расчёта) — у его отрезков
+                $pp = in_array($cut['pair_own'] ?? null, [1, 2], true) ? ['pp' => (int)$cut['pair_own']] : [];
                 $tail = $tailOf[$aid] ?? '';
                 $pk = 'A:' . ($articles[$aid]['sku'] ?? $cut['sku']) . '|м' . ($tail !== '' ? '|' . $tail : '');
                 foreach (CutOptimizer::pieces($cut) as $p) {
                     for ($k = 0; $k < $qty; $k++) {
-                        $pieces[$pk][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"];
+                        $pieces[$pk][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"] + $pp;
                     }
                 }
             }

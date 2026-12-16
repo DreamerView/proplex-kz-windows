@@ -581,7 +581,7 @@ export default {
         }
         // Ручка
         // по центру видимого профиля — как на плоском чертеже
-        const h = c.passive ? null : centerHandle(s.handle, s, (c.parts || []).map((p) => p.rect).filter(Boolean));
+        const h = c.passive || c.no_hw ? null : centerHandle(s.handle, s, (c.parts || []).map((p) => p.rect).filter(Boolean));
         if (h) {
           const col = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : handleCol.value;
           const door = !!h.door || c.type.startsWith('door');

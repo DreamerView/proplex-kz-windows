@@ -251,6 +251,10 @@ export default {
         <filter :id="uid + 'shadow'" x="-5%" y="-5%" width="110%" height="115%">
           <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#1c2a38" flood-opacity=".18"/>
         </filter>
+        <!-- Добор «не в габарите» (нащельник, донный без размера): косая штриховка -->
+        <pattern :id="uid + 'adflat'" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="10" stroke="#4a5361" stroke-opacity=".35" stroke-width="3"/>
+        </pattern>
       </defs>
 
       <!-- Откосы (вид изнутри): панели слева/справа/сверху в перспективе, у рамы — стартовый профиль, по краю — F-профиль -->
@@ -282,10 +286,13 @@ export default {
 
       <!-- Изделие: при виде снаружи — зеркально -->
       <g :transform="outside ? 'matrix(-1 0 0 1 ' + g.width + ' 0)' : ''" :filter="compact || bare ? null : 'url(#' + uid + 'shadow)'">
-        <!-- Доборы -->
-        <g v-for="(a, i) in bare ? [] : g.addons || []" :key="'ad' + i">
+        <!-- Доборы: каждый на своей стороне, ширина в масштабе; камеры — линиями вдоль; «не в габарите» — штриховкой и пунктиром -->
+        <g v-for="(a, i) in bare ? [] : g.addons || []" :key="'ad' + i" class="addon" :class="['addon--' + (a.kind || 'other'), { 'addon--flat': +a.size <= 0 }]">
           <rect :x="a.x" :y="a.y" :width="a.w" :height="a.h" :fill="color" class="prof"/>
-          <rect :x="a.x" :y="a.y" :width="a.w" :height="a.h" :fill="'url(#' + uid + (a.side === 'left' || a.side === 'right' ? 'mv' : 'mh') + ')'"/>
+          <rect :x="a.x" :y="a.y" :width="a.w" :height="a.h" :fill="'url(#' + uid + (addonVert(a) ? 'mv' : 'mh') + ')'" class="prof-edge"/>
+          <rect v-if="+a.size <= 0" :x="a.x" :y="a.y" :width="a.w" :height="a.h" :fill="'url(#' + uid + 'adflat)'" class="prof-edge"/>
+          <line v-for="(l, k) in addonLines(a)" :key="k" v-bind="l" class="prof-line"/>
+          <title>{{ addonTitle(a) }}</title>
         </g>
 
         <!-- Фигурное окно (трапеция, треугольник, арка): рама по контуру, штапик, стеклопакет -->
@@ -369,7 +376,7 @@ export default {
           <template v-if="c.sash && openK(c) > 0">
             <rect :x="c.light.x" :y="c.light.y" :width="c.light.w" :height="c.light.h" :fill="'url(#' + uid + (outside ? 'room' : 'sky') + ')'"/>
             <rect :x="c.light.x + 3" :y="c.light.y + 3" :width="c.light.w - 6" :height="c.light.h - 6" class="rebate-seal"/>
-            <rect v-for="(p, i) in c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"><title>{{ keeperTitle(p) }}</title></rect>
+            <rect v-for="(p, i) in c.no_hw ? [] : c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"><title>{{ keeperTitle(p) }}</title></rect>
           </template>
           <g :transform="sashTf(c)" :class="{ 'sash-open': openK(c) > 0 }">
             <template v-if="c.sash">
@@ -466,7 +473,7 @@ export default {
           <!-- Створка из нескольких заполнений (дверь: стекло + панель): щелчок по заполнению — выбрать только его -->
           <template v-if="editable && !compact && !bare && (c.parts || []).length > 1">
             <rect v-for="(p, k) in c.parts" :key="'ph' + k" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" class="part-hit"
-                  :class="{ 'is-selected': selected === 'p:' + c.path + ':' + k }" @click.stop="$emit('select', 'p:' + c.path + ':' + k)" @dblclick.stop="$emit('toggle-open', c.path)">
+                  :class="{ 'is-selected': selected === 'p:' + c.path + ':' + k }" @click.stop="$emit('select', 'p:' + c.path + ':' + k, { add: $event.ctrlKey || $event.shiftKey || $event.metaKey })" @dblclick.stop="$emit('toggle-open', c.path)">
               <title>Заполнение {{ k + 1 }}: щелчок — выбрать только его</title>
             </rect>
           </template>
@@ -503,9 +510,9 @@ export default {
         <rect v-if="selUnit && String(selected).startsWith('u:') && !compact && !bare" :x="selUnit.x - 10" :y="selUnit.y - 10" :width="selUnit.w + 20" :height="selUnit.h + 20" rx="8" class="sel-product"/>
         <rect v-if="selected === '*' && !compact && !bare" x="-14" y="-14" :width="g.width + 28" :height="g.height + 28" rx="10" class="sel-product"/>
 
-        <!-- Фурнитура: петли (изнутри), ручки, точки прижима -->
+        <!-- Фурнитура: петли (изнутри), ручки, точки прижима. У створки «без фурнитуры» (c.no_hw) — ни петель, ни ручки -->
         <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'hw' + c.path" :transform="sashTf(c)">
-          <template v-if="c.sash && c.sash.hinges && !outside && !(c.hw_codes || []).includes('hidden_hinge')">
+          <template v-if="c.sash && c.sash.hinges && !c.no_hw && !outside && !(c.hw_codes || []).includes('hidden_hinge')">
             <g v-for="(h, i) in c.sash.hinges" :key="'h' + i">
               <rect v-bind="hingeRect(c, h)" rx="6" :fill="acc.hinge_cover || '#f4f5f7'" class="hinge"/>
               <!-- Накладка петли — цилиндр: блик и тень, стык рамной и створочной части -->
@@ -580,6 +587,8 @@ export default {
             <title>Москитная сетка</title>
           </g>
         </g>
+        <!-- Подписи доборов: артикул и +мм по центру полосы (если влезает) -->
+        <text v-for="(t, i) in addonTags" :key="'adt' + i" :x="t.x" :y="t.y" :transform="t.rot" class="addon-label" :style="{ fontSize: t.fs + 'px' }">{{ t.t }}</text>
         <text v-if="!clean" :x="g.width / 2" :y="-14 - ext.t - (slopes?.t || 0)" class="view-label">{{ outside ? 'ВИД СНАРУЖИ' : 'ВИД ИЗНУТРИ' }}</text>
       </template>
 
@@ -600,17 +609,18 @@ export default {
 
       <!-- Размеры -->
       <g v-if="!compact && !bare" class="dims" :style="{ fontSize: 38 * dimK + 'px' }">
-        <g v-for="(d, i) in dimsX" :key="'dx' + i">
+        <!-- Доли доборов в цепочке и габарит с доборами — серым, не правятся -->
+        <g v-for="(d, i) in dimsX" :key="'dx' + i" :class="{ 'dim-add': d.addon || d.outer }">
           <line :x1="d.a" :y1="d.y" :x2="d.b" :y2="d.y" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
-          <line :x1="d.a" :y1="g.height + 10" :x2="d.a" :y2="d.y + 15" class="ext"/>
-          <line :x1="d.b" :y1="g.height + 10" :x2="d.b" :y2="d.y + 15" class="ext"/>
-          <text :x="(d.a + d.b) / 2" :y="d.y - 14" :class="{ 'dim-edit': editable }" @dblclick.stop="startEdit($event, 'x', d)">{{ Math.round(d.b - d.a) }}</text>
+          <line :x1="d.a" :y1="g.height + ext.b + 10" :x2="d.a" :y2="d.y + 15" class="ext"/>
+          <line :x1="d.b" :y1="g.height + ext.b + 10" :x2="d.b" :y2="d.y + 15" class="ext"/>
+          <text :x="d.tx ?? (d.a + d.b) / 2" :y="d.y - 14" :class="{ 'dim-edit': editable && !d.ro }" @dblclick.stop="!d.ro && startEdit($event, 'x', d)">{{ Math.round(d.b - d.a) }}</text>
         </g>
-        <g v-for="(d, i) in dimsY" :key="'dy' + i">
+        <g v-for="(d, i) in dimsY" :key="'dy' + i" :class="{ 'dim-add': d.addon || d.outer }">
           <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
-          <line :x1="-10" :y1="d.a" :x2="d.x - 15" :y2="d.a" class="ext"/>
-          <line :x1="-10" :y1="d.b" :x2="d.x - 15" :y2="d.b" class="ext"/>
-          <text :x="d.x - 14" :y="(d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.a + d.b) / 2 + ')'" :class="{ 'dim-edit': editable }" @dblclick.stop="startEdit($event, 'y', d)">{{ Math.round(d.b - d.a) }}</text>
+          <line :x1="-10 - ext.l" :y1="d.a" :x2="d.x - 15" :y2="d.a" class="ext"/>
+          <line :x1="-10 - ext.l" :y1="d.b" :x2="d.x - 15" :y2="d.b" class="ext"/>
+          <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :class="{ 'dim-edit': editable && !d.ro }" @dblclick.stop="!d.ro && startEdit($event, 'y', d)">{{ Math.round(d.b - d.a) }}</text>
         </g>
       </g>
     </svg>
@@ -679,15 +689,43 @@ export default {
     const woodTex = computed(() => (wood.value ? woodTexture(color.value) : null));
     const colored = computed(() => isColored(color.value));
 
-    const ext = computed(() => {
+    /** Выступы доборов за раму (вид снаружи — лево/право меняются местами). */
+    const extOf = (list) => {
       const e = { l: 0, r: 0, t: 0, b: 0 };
-      for (const a of g.value.addons || []) {
+      for (const a of list) {
         e.l = Math.max(e.l, -a.x); e.t = Math.max(e.t, -a.y);
         e.r = Math.max(e.r, a.x + a.w - g.value.width); e.b = Math.max(e.b, a.y + a.h - g.value.height);
       }
       if (outside.value) [e.l, e.r] = [e.r, e.l];
       return e;
-    });
+    };
+    const ext = computed(() => extOf(g.value.addons || []));
+    /** То же только для доборов «в габарите» — для размеров (нащельник, донный без добавки в размеры не входят). */
+    const extDim = computed(() => extOf((g.value.addons || []).filter((a) => +a.size > 0)));
+    const ADDON_SIDE = { top: 'сверху', bottom: 'снизу', left: 'слева', right: 'справа' };
+    const addonVert = (a) => a.side === 'left' || a.side === 'right';
+    /** Камеры добора вдоль длины — две тонкие линии (у полос от 20 мм; у «не в габарите» — нет). */
+    const addonLines = (a) => {
+      const v = addonVert(a), t = v ? a.w : a.h;
+      if (+a.size <= 0 || t < 20) return [];
+      return [0.3, 0.7].map((f) => (v
+        ? { x1: a.x + a.w * f, y1: a.y + 4, x2: a.x + a.w * f, y2: a.y + a.h - 4 }
+        : { x1: a.x + 4, y1: a.y + a.h * f, x2: a.x + a.w - 4, y2: a.y + a.h * f }));
+    };
+    const addonTitle = (a) => {
+      const n = a.unit != null ? (g.value.frames || []).findIndex((f) => f.path === a.unit) + 1 : 0;
+      return `${a.name}${a.sku ? ' (' + a.sku + ')' : ''} — ${ADDON_SIDE[a.side] || ''}${n ? ', блок ' + n : ''}: `
+        + (+a.size > 0 ? '+' + a.size + ' мм к габариту' : 'габарит не меняет');
+    };
+    /** Подписи доборов (не зеркалятся): по центру полосы, вдоль неё; только если читаемо и влезает по длине. */
+    const addonTags = computed(() => (props.compact || props.bare || props.clean ? [] : (g.value.addons || []).flatMap((a) => {
+      const v = addonVert(a), t = v ? a.w : a.h, len = v ? a.h : a.w;
+      const fs = Math.min(t * 0.72, 26 * labelK.value);
+      const text = (a.sku || '') + (+a.size > 0 ? ' · +' + a.size : '');
+      if (fs < 18 || !text || len < text.length * fs * 0.62 + 40) return [];
+      const cx = mx(a.x + a.w / 2), cy = a.y + a.h / 2;
+      return [{ x: cx, y: cy, t: text, fs, rot: v ? `rotate(-90 ${cx} ${cy})` : null }];
+    })));
     const extra = computed(() => (!props.compact && (g.value.sill || g.value.drip) ? 60 : 0));
     /**
      * Откосы на виде изнутри: глубина в чертеже — около половины настоящей (перспектива), 60…200 мм.
@@ -743,8 +781,12 @@ export default {
       return props.compact
         ? `${-20 - e.l} ${-20 - e.t} ${g.value.width + 40 + e.l + e.r} ${g.value.height + 40 + e.t + e.b}`
         : (() => {
-          const sl = slopes.value || { l: 0, r: 0, t: 0 };
-          return `${-PAD * dimK.value - e.l - sl.l} ${-60 - e.t - sl.t} ${g.value.width + PAD * dimK.value + 60 + e.l + e.r + sl.l + sl.r} ${g.value.height + 220 * dimK.value + e.t + e.b + extra.value + sl.t}`;
+          const sl = slopes.value || { l: 0, r: 0, t: 0 }, k = dimK.value, ed = extDim.value;
+          // Ряд «габарит с доборами»: по ширине — ниже (+60·k), по высоте — левее (+60·k)
+          const rx = ed.l + ed.r > 0.5 ? 60 * k : 0, ry = ed.t + ed.b > 0.5 ? 60 * k : 0;
+          // Цифры мелких доборов сверху и справа вынесены наружу — место под них
+          const pt = ed.t > 0.5 ? 60 * k : 0, pr = ed.r > 0.5 ? 60 * k : 0;
+          return `${-PAD * k - e.l - sl.l - ry} ${-60 - e.t - sl.t - pt} ${g.value.width + PAD * k + 60 + e.l + e.r + sl.l + sl.r + ry + pr} ${g.value.height + 220 * k + e.t + e.b + extra.value + sl.t + rx + pt}`;
         })();
     });
 
@@ -1338,22 +1380,37 @@ export default {
     /** Границы блоков составного изделия — тоже в цепочку размеров. */
     const edges = (p, d) => (g.value.frames?.length > 1 ? g.value.frames.flatMap((fr) => [fr[p], fr[p] + fr[d]]) : [])
       .filter((v) => v > 1 && v < (p === 'x' ? g.value.width : g.value.height) - 1);
+    /** Мелкий отрезок добора — цифра снаружи, чтобы не налезала на соседнюю. */
+    const outTx = (d, k) => (d.b - d.a < 90 * k ? (d.a < 0 ? d.a - 30 * k : d.b + 30 * k) : undefined);
     const dimsX = computed(() => {
-      const H = g.value.height;
+      const H = g.value.height, w = W(), e = extDim.value, k = dimK.value;
       const yb = ext.value.b + extra.value;
       const axes = [...g.value.mullions.filter((m) => m.dir === 'v').map((m) => m.x1), ...edges('x', 'w')].map((v) => mx(v));
-      const k = dimK.value;
-      const out = [{ a: 0, b: W(), y: H + 120 * k + yb, total: true }];
-      if (axes.length) out.push(...chain(axes, W()).map((d) => ({ ...d, y: H + 60 * k + yb })));
+      const out = [{ a: 0, b: w, y: H + 120 * k + yb, total: true }];
+      const add = e.l > 0.5 || e.r > 0.5;
+      if (axes.length || add) {
+        const row = axes.length ? chain(axes, w) : [{ a: 0, b: w, ro: true }];
+        if (e.l > 0.5) row.unshift({ a: -Math.round(e.l), b: 0, ro: true, addon: true });
+        if (e.r > 0.5) row.push({ a: w, b: w + Math.round(e.r), ro: true, addon: true });
+        out.push(...row.map((d) => ({ ...d, tx: d.addon ? outTx(d, k) : undefined, y: H + 60 * k + yb })));
+      }
+      // Габарит с доборами — отдельным рядом снизу (только просмотр)
+      if (add) out.push({ a: -Math.round(e.l), b: w + Math.round(e.r), y: H + 180 * k + yb, total: true, ro: true, outer: true });
       return out;
     });
     const dimsY = computed(() => {
-      const H = g.value.height;
+      const H = g.value.height, e = extDim.value, k = dimK.value;
       const axes = [...g.value.mullions.filter((m) => m.dir === 'h').map((m) => m.y1), ...edges('y', 'h')];
-      const k = dimK.value;
-      const sl = slopes.value?.l || 0;
-      const out = [{ a: 0, b: H, x: -120 * k - ext.value.l - sl, total: true }];
-      if (axes.length) out.push(...chain(axes, H).map((d) => ({ ...d, x: -60 * k - ext.value.l - sl })));
+      const x0 = -ext.value.l - (slopes.value?.l || 0);
+      const out = [{ a: 0, b: H, x: -120 * k + x0, total: true }];
+      const add = e.t > 0.5 || e.b > 0.5;
+      if (axes.length || add) {
+        const row = axes.length ? chain(axes, H) : [{ a: 0, b: H, ro: true }];
+        if (e.t > 0.5) row.unshift({ a: -Math.round(e.t), b: 0, ro: true, addon: true });
+        if (e.b > 0.5) row.push({ a: H, b: H + Math.round(e.b), ro: true, addon: true });
+        out.push(...row.map((d) => ({ ...d, ty: d.addon ? outTx(d, k) : undefined, x: -60 * k + x0 })));
+      }
+      if (add) out.push({ a: -Math.round(e.t), b: H + Math.round(e.b), x: -180 * k + x0, total: true, ro: true, outer: true });
       return out;
     });
 
@@ -1379,7 +1436,7 @@ export default {
     }
 
     return { itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
-      drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+      drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };

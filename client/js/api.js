@@ -48,7 +48,18 @@ function unauthorized() {
 let catP = null;
 let catAt = 0;
 // Записи, которые справочников не меняют, — не сбрасывают их (остальные: /admin, прайсы, базы, вход, права… — сбрасывают)
-const KEEP_CATALOG = /^\/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files)(\/|\?|$)/;
+const KEEP_CATALOG = /^\/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files|hw-kits\/\d+\/(?:try|coverage)|hardware\/\d+\/preview|prices\/parse|system\/backup)(\/|\?|$)/;
+/** Справочники изменились: забыть общий ответ и сказать другим вкладкам (их конструктор сразу пересчитает цену). */
+const CAT_KEY = 'pw.catalog';
+function dropCatalog(tell = true) {
+  catP = null;
+  if (tell) try { localStorage.setItem(CAT_KEY, String(Date.now())); } catch { /* приватный режим */ }
+}
+window.addEventListener('storage', (e) => {
+  if (e.key !== CAT_KEY) return;
+  catP = null;
+  window.dispatchEvent(new CustomEvent('pw:catalog'));
+});
 
 async function request(method, path, body) {
   // X-Requested-With — защита от подделки запросов с чужих сайтов (сервер требует его у записывающих запросов)
@@ -58,7 +69,8 @@ async function request(method, path, body) {
   try {
     r = await send(method, path, { headers, body: body ? JSON.stringify(body) : undefined });
   } finally {
-    if (method !== 'GET' && !KEEP_CATALOG.test(path)) catP = null;
+    // Другим вкладкам — только об удачной записи (ошибка ничего не поменяла)
+    if (method !== 'GET' && !KEEP_CATALOG.test(path)) dropCatalog(!!r?.res?.ok);
   }
   const { res, data } = r;
   // Сессия закончилась / не вошли — на экран входа (кроме самих запросов входа)
@@ -75,7 +87,7 @@ async function upload(path, file) {
   try {
     r = await send('POST', path, { headers: { 'X-Requested-With': 'pw', 'Content-Type': 'application/octet-stream' }, body: file });
   } finally {
-    catP = null;
+    dropCatalog(!!r?.res?.ok);
   }
   const { res, data } = r;
   if (!res.ok) throw new ApiError(data?.error || (res.status === 413 ? 'Файл слишком большой для сервера' : `Ошибка ${res.status}`), res.status, data?.errors);

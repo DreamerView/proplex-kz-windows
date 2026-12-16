@@ -6,6 +6,7 @@ import { num, date, today, shortNo } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { meshCut } from '../components/ClothRow.js';
 import JobLabels from '../components/JobLabels.js';
+import MeshSketch from '../components/MeshSketch.js';
 import Ico, { closeDd, dismissDd } from '../components/Ico.js';
 import { markColors } from '../markColors.js';
 import { DESC } from './OrderView.js';
@@ -62,7 +63,7 @@ const JV = Symbol('jobView');
  */
 const JobDoc = {
   name: 'JobDoc',
-  components: { WindowDrawing, JobLabels },
+  components: { WindowDrawing, JobLabels, MeshSketch },
   /** titled — заголовок документа на экране (на странице «Документы» их несколько подряд). */
   props: { k: { type: String, required: true }, pack: { type: Boolean, default: false }, titled: { type: Boolean, default: false } },
   setup() { return inject(JV); },
@@ -82,8 +83,12 @@ const JobDoc = {
         <div v-for="p in sheets.products" :key="p.mark" class="sheet-item" :class="{ 'is-zoom': zoom === p.mark }">
           <div class="sheet-item__drawing" :title="zoom === p.mark ? 'Щёлкните — уменьшить' : 'Щёлкните — крупнее'" @click="zoomTo(p.mark)"><window-drawing :geometry="p.geometry" big-dims/></div>
           <div>
-            <h3><span class="mark" :style="{ background: color(p.mark) }">{{ p.mark }}</span> {{ p.name }} <small class="muted">× {{ p.qty }} шт</small></h3>
+            <h3><span class="mark" :style="{ background: color(p.mark) }">{{ p.mark }}</span> {{ p.name }} <small class="muted">× {{ p.qty }} шт</small>
+              <span v-if="meshesOf(p.mark).length" class="jv-meshtag" :title="'Москитные сетки: ' + meshesOf(p.mark).length + ' на изделие — вкладка «Сетки»'">сетка{{ meshesOf(p.mark).length > 1 ? ' ×' + meshesOf(p.mark).length : '' }}</span></h3>
             <dl class="jv-specs"><template v-for="(label, dk) in DESC" :key="dk"><template v-if="p.description[dk]"><dt>{{ label }}</dt><dd>{{ p.description[dk] }}</dd></template></template>
+              <template v-if="p.geometry?.item !== 'glass'"><dt>Москитная сетка</dt>
+                <dd v-if="meshesOf(p.mark).length" class="jv-specs__mesh"><template v-for="(m, j) in meshesOf(p.mark)" :key="j">{{ j ? ' · ' : '' }}<b>{{ m.n ? 'С' + m.n : 'сетка' }}</b> — {{ m.w }}×{{ m.h }}, {{ m.place === 'in' ? 'внутри' : 'снаружи' }}</template></dd>
+                <dd v-else class="muted">нет</dd></template>
               <template v-if="p.client"><dt>Клиент</dt><dd>{{ p.client }} · заказ {{ p.order_number }}</dd></template></dl>
             <ul v-if="p.warnings.length" class="warnings"><li v-for="w in p.warnings" :key="w">⚠ {{ w }}</li></ul>
           </div>
@@ -196,35 +201,51 @@ const JobDoc = {
         </section>
       </template>
 
-      <!-- Москитные сетки: у каждой рамки — сразу что нарезать: профиль (прямой рез 90°) и кусок полотна;
-           карта хлыстов профиля — только в «Раскрое профиля» (здесь не повторяется) -->
+      <!-- Москитные сетки: каждая сетка рисунком с размерами (одинаковые — одной карточкой), справа — что нарезать из профиля
+           (прямой рез 90°), кусок полотна и комплект на сетку; ниже — итоги. Карта хлыстов профиля — в «Раскрое профиля» -->
       <template v-if="k === 'mesh'">
         <p v-if="!(sheets.meshes || []).length" class="muted">В задании нет москитных сеток.</p>
         <template v-else>
           <ul v-if="mqWarn.length" class="warnings"><li v-for="w in mqWarn" :key="w">⚠ {{ w }}</li></ul>
-          <table class="table table--dense sheet-table jv-mq">
-            <thead><tr><th>Изделие</th><th class="c">Ств.</th><th class="c">Где</th><th class="c">Рамка, мм</th>
-              <th class="c jv-mq__prof">Профиль — нарезать, мм <small>рез 90°</small></th><th class="c jv-mq__cloth">Сетка (полотно) — кусок, мм</th>
-              <th>Система · цвет</th><th class="c">Шт</th><th class="no-print c">Готово</th></tr></thead>
-            <tbody><tr v-for="(m, i) in sheets.meshes" :key="i">
-              <td><span class="mark" :style="{ background: color(m.mark) }">{{ m.mark }}</span> <span class="small">{{ m.product }}</span></td>
-              <td class="c">{{ m.n ? 'С' + m.n : '—' }}</td>
-              <td class="c"><span class="mesh-place" :class="'mesh-place--' + m.place">{{ m.place === 'in' ? 'внутри' : 'снаружи' }}</span></td>
-              <td class="c">{{ m.w }} × {{ m.h }}</td>
-              <td class="c jv-mq__prof"><template v-if="meshCut(m)"><b>{{ meshCut(m).w }}</b><small> × 2</small> · <b>{{ meshCut(m).h }}</b><small> × 2</small><template v-if="m.cross"> · <b>{{ m.cross_len }}</b><small> поперечина</small></template></template>
-                <span v-else class="muted small">нет профиля рамки</span></td>
-              <td class="c jv-mq__cloth"><b v-if="m.cloth_w">{{ m.cloth_w }} × {{ m.cloth_h }}</b><template v-else>—</template></td>
-              <td class="small">{{ m.system }}{{ m.color ? ' · ' + m.color : '' }}</td>
-              <td class="c"><b>{{ m.qty }}</b></td>
-              <td class="no-print c"><input type="checkbox"></td>
-            </tr></tbody>
-            <tfoot><tr>
-              <td colspan="8" class="jv-total">Итого: <b>{{ meshTotal }}</b> шт — наружных <b>{{ meshCount('out') }}</b>, внутренних <b>{{ meshCount('in') }}</b>
-                <template v-for="(a, i) in mosqArts" :key="'t' + i"> · профиль <b>{{ a.sku }}</b>{{ a.color ? ' ' + a.color : '' }} — хлыстов <b>{{ a.bars.reduce((n, b) => n + (b.count || 1), 0) }}</b> × {{ a.whip }} мм</template>
-                <template v-if="mosqArts.length"> (карта — в «Раскрой профиля»)</template></td>
-              <td class="no-print"></td>
-            </tr></tfoot>
-          </table>
+          <div class="jv-mqc-list">
+            <section v-for="(m, i) in meshCards" :key="i" class="jv-mqc">
+              <div class="jv-mqc__pic"><mesh-sketch :w="+m.w" :h="+m.h" :frame-w="+m.frame_w || 25" :cross="+m.cross || 0" :cross-len="+m.cross_len || 0"
+                  :cut-w="m.cut ? +m.cut.w : 0" :cut-h="m.cut ? +m.cut.h : 0" :handles="m.handles ?? 2"/></div>
+              <div class="jv-mqc__info">
+                <header class="jv-mqc__head">
+                  <b class="jv-mqc__size">{{ m.w }} × {{ m.h }}</b>
+                  <span class="jv-mqc__qty">× {{ m.qty }} шт</span>
+                  <span class="mesh-place" :class="'mesh-place--' + m.place">{{ m.place === 'in' ? 'внутри' : 'снаружи' }}</span>
+                  <label class="jv-mqc__done no-print" title="Отметка для себя: сетка готова"><input type="checkbox"> готово</label>
+                </header>
+                <p class="jv-mqc__where">
+                  <template v-for="(x, j) in m.where" :key="j">{{ j ? ', ' : '' }}<span class="mark" :style="{ background: color(x.mark) }">{{ x.mark }}</span>{{ x.n ? ' С' + x.n : '' }}<small v-if="x.qty > 1"> ×{{ x.qty }}</small></template>
+                  <small class="muted"> · {{ m.system }}{{ m.color ? ' · ' + m.color : '' }}</small></p>
+                <table class="jv-mqc__t">
+                  <tbody>
+                    <tr class="jv-mqc__sec"><th colspan="3">Профиль {{ m.sku || 'рамки' }} — нарезать <small>рез 90°</small></th></tr>
+                    <template v-if="m.cut">
+                      <tr><td>горизонталь</td><td class="c"><b>{{ m.cut.w }}</b> мм</td><td class="c">× <b>{{ 2 * m.qty }}</b></td></tr>
+                      <tr><td>вертикаль</td><td class="c"><b>{{ m.cut.h }}</b> мм</td><td class="c">× <b>{{ 2 * m.qty }}</b></td></tr>
+                      <tr v-if="+m.cross"><td>поперечина</td><td class="c"><b>{{ m.cross_len }}</b> мм</td><td class="c">× <b>{{ m.qty }}</b></td></tr>
+                    </template>
+                    <tr v-else><td colspan="3" class="muted small">нет профиля рамки в москитной системе</td></tr>
+                    <tr class="jv-mqc__sec"><th colspan="3">Полотно{{ m.mesh ? ' — ' + m.mesh : '' }}</th></tr>
+                    <tr v-if="m.cloth_w"><td>кусок</td><td class="c"><b>{{ m.cloth_w }} × {{ m.cloth_h }}</b> мм</td><td class="c">× <b>{{ m.qty }}</b></td></tr>
+                    <tr v-else><td colspan="3" class="muted small">размер куска не задан</td></tr>
+                    <template v-if="(m.kit || []).length">
+                      <tr class="jv-mqc__sec"><th colspan="3">Комплект <small>на сетку · всего</small></th></tr>
+                      <tr v-for="(x, j) in m.kit" :key="'k' + j"><td>{{ kitName(x.name) }}<small v-if="x.sku" class="jv-mqc__sku">{{ x.sku }}</small></td>
+                        <td class="c"><b>{{ num(x.qty, x.unit === 'м' ? 2 : 0) }}</b> {{ x.unit }}</td><td class="c">{{ num(x.qty * m.qty, x.unit === 'м' ? 2 : 0) }}</td></tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+          <p class="jv-total jv-mqc-total">Итого: <b>{{ meshTotal }}</b> шт — наружных <b>{{ meshCount('out') }}</b>, внутренних <b>{{ meshCount('in') }}</b>
+            <template v-for="(a, i) in mosqArts" :key="'t' + i"> · профиль <b>{{ a.sku }}</b>{{ a.color ? ' ' + a.color : '' }} — хлыстов <b>{{ a.bars.reduce((n, b) => n + (b.count || 1), 0) }}</b> × {{ a.whip }} мм</template>
+            <template v-if="mosqArts.length"> (карта хлыстов — в «Раскрое профиля»)</template></p>
           <section v-if="clothList.length" class="jv-mq-cloth">
             <h4>Полотно — нарезать всего</h4>
             <table class="table table--dense sheet-table">
@@ -770,6 +791,23 @@ export default {
     const mqWarn = computed(() => [...new Set((sheets.value?.meshes || []).filter((m) => m.sku && m.deduct != null && +m.deduct === 0).map((m) => m.system))]
       .map((n) => `«${n}»: вычет на уголок 0 мм — отрезок профиля равен стороне рамки. Если рамка собирается на уголках, укажите вычет в «Материалы и цены → Москитные системы».`));
     const mosqArts = computed(() => (sheets.value?.cutting?.articles || []).filter((a) => a.role === 'mosq_profile'));
+    /** Сетки карточками: одинаковые (система, цвет, полотно, размер, нарезка) — одной, с перечнем, где стоят. */
+    const meshCards = computed(() => {
+      const out = new Map();
+      for (const m of sheets.value?.meshes || []) {
+        const cut = meshCut(m);
+        const key = [m.system, m.color, m.mesh, m.place, m.w, m.h, +m.cross || 0, m.cross_len, m.sku, cut?.w, cut?.h, m.cloth_w, m.cloth_h].join('|');
+        const r = out.get(key) || { ...m, cut, qty: 0, where: [] };
+        r.qty += +m.qty || 1;
+        r.where.push({ mark: m.mark, n: m.n, qty: +m.qty || 1 });
+        out.set(key, r);
+      }
+      return [...out.values()];
+    });
+    /** Наименование в комплекте сетки — без «(цвет: …)»: цвет уже в шапке карточки. */
+    const kitName = (n) => String(n || '').replace(/\s*\(цвет:[^)]*\)/u, '');
+    /** Сетки изделия (для «Состава»): «С1 — 586×1314, снаружи». */
+    const meshesOf = (mark) => (sheets.value?.meshes || []).filter((m) => m.mark === mark);
     /** Полотно сеток — куски списком: вид полотна, размер (рамка + припуск), сколько. */
     const clothList = computed(() => {
       const m = new Map();
@@ -823,7 +861,7 @@ export default {
     provide('jobLabels', { job, sheets, labelsPrint });
     // Документам (JobDoc) — данные задания и помощники
     provide(JV, { job, sheets, DOCS, DESC, color, zoom, zoomTo, folds, toggleFold, DRILL_DOC, drillDocPage, DRILL_LEGEND, HW_NOTE, groupBars, shapeName,
-      meshTotal, meshCount, kitGroups, num, date, meshCut, mosqArts, mqKit, mqWarn, clothList, weldGroups, glassGroups, PC_SHAPE });
+      meshTotal, meshCount, kitGroups, num, date, meshCut, mosqArts, mqKit, mqWarn, clothList, meshCards, meshesOf, kitName, weldGroups, glassGroups, PC_SHAPE });
     return { BOARD_HINT, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,

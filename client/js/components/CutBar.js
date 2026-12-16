@@ -8,6 +8,8 @@ const MITER = 55; // смещение уса на карте, мм (≈ шири
 // Подписи узкого отрезка: сначала полностью, потом короче — «Створка 1 лево» → «Ств. 1 лево», «Окно 0004/1 №149» → «0004/1 №149» → «0004/1»
 const ABBR = { створка: 'Ств.', штапик: 'Шт.', импост: 'Имп.', армирование: 'Арм.', соединитель: 'Соед.', расширитель: 'Расш.', москитная: 'Моск.', порог: 'Пор.' };
 const SUB_MIN = 12; // мельче подпись не делаем — с многоточием
+// Номер заказа на коротком отрезке важнее детали: не влез обычным шрифтом — мельче, но виден (в печати — до 8 px)
+const MARK_MIN = 10, MARK_MIN_PRINT = 8;
 const uniq = (a) => [...new Set(a.filter(Boolean))];
 /** Элемент: полностью; первое слово сокращено; все длинные слова сокращены. */
 function elVariants(el) {
@@ -16,14 +18,27 @@ function elVariants(el) {
   const all = w.map((x, i) => (i === 0 ? first : x.length > 5 && /^[А-Яа-яЁё]+$/.test(x) ? x.slice(0, 3) + '.' : x)).join(' ');
   return uniq([el, [first, ...w.slice(1)].join(' '), all]);
 }
-/** Изделие: полностью; без названия, если номер с заказом («0004/1 №149»), иначе без номера экземпляра («Окно 3»); короче всего — номер. */
+/**
+ * Изделие: полностью; без названия, если номер с заказом («0004/1 №149»), иначе без номера экземпляра («Окно 3»);
+ * короче всего — номер заказа/позиции без номера отрезка («0008/2#1» → «0008/2»).
+ * Пара хлыстов на два изделия («0008/2#1 + 0008/2#2»): «0008/2 #1+#2» → «0008/2»; разные заказы — «0008/2 + 0009/1».
+ */
 function markVariants(m) {
-  if (!m || m.includes(' + ')) return uniq([m]);
+  if (!m) return uniq([m]);
+  const noPc = (x) => x.replace(/#\S*$/, '');
+  if (m.includes(' + ')) {
+    const parts = m.split(' + ').map((x) => x.trim()).filter(Boolean);
+    const bases = uniq(parts.map(noPc));
+    const pcs = parts.map((x) => (/#\S+$/.test(x) ? x.slice(x.lastIndexOf('#')) : '')).filter(Boolean);
+    return bases.length === 1
+      ? uniq([m, pcs.length === parts.length ? bases[0] + ' ' + pcs.join('+') : '', bases[0]])
+      : uniq([m, bases.join(' + '), bases.join('+')]);
+  }
   const noNo = (x) => x.replace(/\s*№\S*$/, '');
   const w = m.split(' ');
-  if (!(w.length > 1 && /^[A-Za-zА-Яа-яЁё.]+$/.test(w[0]))) return uniq([m, noNo(m)]);
+  if (!(w.length > 1 && /^[A-Za-zА-Яа-яЁё.]+$/.test(w[0]))) return uniq([m, noNo(m), noPc(noNo(m))]);
   const bare = w.slice(1).join(' ');
-  return bare.includes('/') ? uniq([m, bare, noNo(bare)]) : uniq([m, noNo(m), noNo(bare)]);
+  return bare.includes('/') ? uniq([m, bare, noNo(bare), noPc(noNo(bare))]) : uniq([m, noNo(m), noNo(bare)]);
 }
 
 let seq = 0;
@@ -178,34 +193,48 @@ export default {
         if (px >= 13 * 1.2 + 2 && F.h >= w(13)) return { mode: 'vert', fs: 13, px };
         return { mode: 'none', fs: 0, px };
       };
-      // Самый подробный вариант строки, что влезает в ширину отрезка шрифтом не мельче SUB_MIN
-      const pick = (vars, px) => {
+      // Самый подробный вариант строки, что влезает в ширину отрезка шрифтом не мельче min (k — ширина знака в долях шрифта)
+      const fitAt = (vars, px, min, k = 0.58) => {
         const room = px - 8;
         for (const t of vars) {
-          const fs = Math.min(F.sub, Math.floor(room / (t.length * 0.58)));
-          if (fs >= SUB_MIN) return { t, fs };
+          const fs = Math.min(F.sub, Math.floor(room / (t.length * k)));
+          if (fs >= min) return { t, fs };
         }
-        return vars.length ? { t: vars[vars.length - 1], fs: SUB_MIN } : null;
+        return null;
       };
+      const pick = (vars, px) => fitAt(vars, px, SUB_MIN) || (vars.length ? { t: vars[vars.length - 1], fs: SUB_MIN } : null);
+      // Номер заказа: обычным шрифтом не влез — мельче (короткий вариант), и только потом деталь с многоточием
+      const markMin = this.print ? MARK_MIN_PRINT : MARK_MIN;
+      const pickMark = (marks, px) => (marks.length ? fitAt(marks, px, markMin, 0.6) : null);
       for (const p of this.layout.pieces) {
         const text = String(Math.round(p.len));
         const f = fit(p.len, text);
         const src = p.markShown !== undefined ? p.markShown : p.mark; // общая строка одинаковых хлыстов — изделие для всех
-        const mark = src ? (this.markText ? this.markText(src) : String(src)) : '';
+        // Пара «A + B» — целиком: markText сам сводит «X#1 + X#2» в «X №1+2» (планшет) и убирает год у обеих (раскрой)
+        const mt = (x) => (this.markText ? this.markText(x) : x);
+        const mark = src ? mt(String(src)) : '';
         const ang = p.angle !== 45 && p.angle !== '45' ? ` · ${this.angleText(p.angle)}` : '';
         const els = p.label ? elVariants(String(p.label)).map((x) => x + ang) : ang ? [ang.slice(3)] : [];
-        const marks = markVariants(mark);
+        // Строка одинаковых хлыстов для разных окон: окна списком («0003/1, 0004/1 ×2»), короче — без «×n», короче всего — номера заказов
+        const list = !mark && p.markList ? String(p.markList).split(', ').map((x) => { const [m, n] = x.split(' ×'); return [mt(m), n]; }) : null;
+        const marks = list ? uniq([list.map(([m, n]) => m + (n ? ' ×' + n : '')).join(', '), list.map(([m]) => m).join(', '),
+          uniq(list.map(([m]) => m.replace(/\/.*$/, ''))).join(', '), uniq(list.map(([m]) => m.replace(/\/.*$/, ''))).join(',')]) : markVariants(mark);
+        const ms = marks.filter(Boolean);
         let lines = [];
         if (f.mode === 'full' && f.px >= 40) {
-          if (F.lines >= 2) lines = [pick(els, f.px), pick(marks, f.px)].filter(Boolean);
+          if (F.lines >= 2) lines = [pick(els, f.px), fitAt(ms, f.px, SUB_MIN) || pickMark(ms, f.px) || pick(ms, f.px)].filter(Boolean);
           else if (F.lines === 1) {
             // Все сочетания «изделие · деталь»: сначала короче деталь, потом изделие (без названия, без номера экземпляра)
             const both = [];
-            for (const m of marks) for (const e of els) both.push(`${m} · ${e}`);
-            lines = [pick(uniq([...both, ...marks, ...els]), f.px)].filter(Boolean);
+            for (const m of ms) for (const e of els) both.push(`${m} · ${e}`);
+            // Номер заказа — раньше детали: «изделие · деталь» → изделие → изделие мельче → только деталь
+            lines = [fitAt(uniq([...both, ...ms]), f.px, SUB_MIN) || pickMark(ms, f.px) || pick(uniq([...ms, ...els]), f.px)].filter(Boolean);
           }
+        } else if (f.mode === 'num' && f.px >= 30 && F.lines >= 1) {
+          // Длина уже мельче — под ней хотя бы номер заказа, мелко
+          lines = [pickMark(ms, f.px)].filter(Boolean);
         }
-        out.push({ x: p.x, len: p.len, text, lines, ...f, title: [mark, p.label, `${text} мм`, `рез ${this.angleText(p.angle)}`].filter(Boolean).join(' · ') });
+        out.push({ x: p.x, len: p.len, text, lines, ...f, title: [mark || p.markList, p.label, `${text} мм`, `рез ${this.angleText(p.angle)}`].filter(Boolean).join(' · ') });
       }
       const free = this.layout.free;
       if (free > 0) {

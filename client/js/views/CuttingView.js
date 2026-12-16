@@ -393,7 +393,7 @@ export default {
     /** Параметры одной строкой — под заголовком итога. */
     const optLine = computed(() => {
       const o = d.value?.options;
-      return o ? `кант ${o.trim}/${o.trim_end} · пила ${o.kerf} · болгарка ${o.kerf_reinf} · деловой от ${o.remnant_min} мм${o.pairs ? ' · парами' : ''}` + (o.use_remnants ? ' · с остатками склада' : '') : '';
+      return o ? `кант ${o.trim}/${o.trim_end} · пила ${o.kerf} · болгарка ${o.kerf_reinf} · деловой от ${o.remnant_min} мм${o.pairs && d.value.articles?.some((a) => a.paired) ? ' · парами' : ''}` + (o.use_remnants ? ' · с остатками склада' : '') : '';
     });
     /** Вернуть сохранённые параметры задания и пересчитать. */
     function resetOpt() {

@@ -48,20 +48,27 @@ export function standardKit(o = {}) {
 }
 
 /** Схема сборки: SVG и список деталей (номер, название, количество). */
-export function assemblyScheme({ W, H, kit }) {
+export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: kdef = {} }, o = {}) {
   const g = 24, gf = 92;
   const placed = [];
+  // номера: по списку комплекта (номер строки), без списка — по каталогу рисунков
+  const noOf = (sku) => (given ? given.findIndex((r) => r.sku === sku) + 1 : 0);
   const put = (key, m, opt, side, extra = {}) => {
-    const sc = partScene(key, opt);
+    const sc = partScene(key, { ...opt, flipText: flip });
     const [x0, y0, x1, y1] = sc.b;
     const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ap(m, x, y));
     const bb = [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))];
-    const no = extra.no ?? PART[key].no;
+    const no = extra.no ?? (given ? noOf(extra.sku) : PART[key].no);
     placed.push({ key, no, side, bb, m, sc, ...extra });
     return sc;
   };
-  const cams = []; // { x, y, side, kind }
+  const cams = []; // { x, y, side, kind, of, k }
   const sideOf = (x, y, vx, vy) => (Math.abs(vx) > Math.abs(vy) ? (y < H / 2 ? 'top' : 'bottom') : (x < W / 2 ? 'left' : 'right'));
+  // ответная планка цапфы: как в расчёте (k), иначе — откидной зацеп или периметральный из комплекта
+  const keeperOf = (it, c, d, leg) => {
+    const k = (it.keepers || []).find((q) => (leg ? q.leg === leg : true) && Math.abs(q.d - d) < 3);
+    return k?.k || (c.kind === 'tilt' ? kdef.tilt : kdef.perim) || '';
+  };
   for (const it of kit) {
     if (it.side) {
       const s = it.side, L = it.L;
@@ -69,30 +76,39 @@ export function assemblyScheme({ W, H, kit }) {
         : s === 'bottom' ? mul(tr(it.at + L, H + g), rt(180))
           : s === 'left' ? mul(tr(-g, it.at + L), rt(-90))
             : mul(tr(W + g, it.at), rt(90));
-      const sc = put(it.key, m, it.opt, s);
-      for (const c of sc.cams) { const [x, y] = ap(m, c.x, 0); cams.push({ x, y, side: s, kind: c.kind, of: it.key }); }
+      const sc = put(it.key, m, it.opt, s, { sku: it.sku });
+      for (const c of sc.cams) { const [x, y] = ap(m, c.x, 0); cams.push({ x, y, side: s, kind: c.kind, of: it.key, k: keeperOf(it, c, c.x) }); }
     } else if (it.corner) {
       const m = { tr: tr(W + g, -g), tl: mul(tr(-g, -g), rt(-90)), bl: mul(tr(-g, H + g), rt(180)), br: mul(tr(W + g, H + g), rt(90)) }[it.corner];
-      const sc = put(it.key, m, it.opt, it.corner);
-      const o = ap(m, 0, 0);
+      const sc = put(it.key, m, it.opt, it.corner, { sku: it.sku });
+      const p0 = ap(m, 0, 0);
       for (const c of sc.cams) {
         const [x, y] = c.leg === 'a' ? ap(m, -c.d, 0) : ap(m, 0, c.d);
-        cams.push({ x, y, side: sideOf(x, y, x - o[0], y - o[1]), kind: c.kind, of: it.key });
+        cams.push({ x, y, side: sideOf(x, y, x - p0[0], y - p0[1]), kind: c.kind, of: it.key, k: keeperOf(it, c, c.d, c.leg) });
       }
     } else if (it.hinge) {
       const m = it.hinge === 'top' ? tr(W + it.dx, it.dy) : tr(W + it.dx, H + it.dy);
-      put(it.key, m, it.opt, it.hinge === 'top' ? 'hinge-top' : 'hinge-bottom');
+      put(it.key, m, it.opt, it.hinge === 'top' ? 'hinge-top' : 'hinge-bottom', { sku: it.sku });
+    } else if (it.place) {
+      // rot — повернуть деталь и поставить её серединой в точку place
+      let m = tr(it.place[0], it.place[1]);
+      if (it.rot != null) {
+        const b = partScene(it.key, { ...it.opt, flipText: flip }).b;
+        m = mul(m, mul(rt(it.rot), tr(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2)));
+      }
+      put(it.key, m, it.opt, it.at || 'right', { sku: it.sku });
     }
   }
   // ответные части на раме — напротив каждой цапфы
   for (const c of cams) {
-    const key = c.of === 'mid_press' ? 'mid_press' : c.kind === 'tilt' ? 'keeper_tilt' : 'keeper';
+    const tilt = given ? isTiltKeeper(c.k, given.find((r) => r.sku === c.k)?.name) : c.kind === 'tilt';
+    const key = c.of === 'mid_press' ? 'mid_press' : tilt ? 'keeper_tilt' : 'keeper';
     const opt = key === 'mid_press' ? { part: 'frame' } : {};
     const sc = partScene(key, opt);
     const cx = (sc.b[0] + sc.b[2]) / 2;
     const at = c.side === 'top' ? [c.x, -gf] : c.side === 'bottom' ? [c.x, H + gf] : c.side === 'left' ? [-gf, c.y] : [W + gf, c.y];
     const m = mul(tr(at[0], at[1]), mul(rt(IN[c.side]), tr(-cx, 0)));
-    put(key, m, opt, c.side, { frame: true });
+    put(key, m, opt, c.side, { frame: true, sku: c.k });
   }
   // номера: один на номер — у первой детали, снаружи; если место занято — сдвигаем вдоль стороны
   const seen = new Set(), badges = [];
@@ -121,23 +137,32 @@ export function assemblyScheme({ W, H, kit }) {
   const all = placed.map((p) => p.bb).concat(badges.map((b) => [b.at[0] - 16, b.at[1] - 16, b.at[0] + 16, b.at[1] + 16]), [[0, 0, W, H]]);
   const X0 = Math.min(...all.map((b) => b[0])) - 10, Y0 = Math.min(...all.map((b) => b[1])) - 10;
   const X1 = Math.max(...all.map((b) => b[2])) + 10, Y1 = Math.max(...all.map((b) => b[3])) + 10;
-  // список по номерам
+  // список по номерам: из комплекта расчёта — как есть (все строки, и без рисунка), иначе — по нарисованным деталям
   const count = new Map();
   for (const p of placed) if (p.no) count.set(p.no, (count.get(p.no) || 0) + 1);
-  // строка списка: название, артикул ФУТУРУСС (серия), количество
-  const list = [...count.entries()].sort((a, b) => a[0] - b[0]).map(([no, qty]) => {
-    const p = Object.values(PART).find((q) => q.no === no);
-    return { no, qty, name: p?.name || '', sku: p?.sku || '' };
-  });
+  const list = given ? given.map((r, i) => ({ ...r, no: i + 1, drawn: count.has(i + 1) }))
+    : [...count.entries()].sort((a, b) => a[0] - b[0]).map(([no, qty]) => {
+      const p = Object.values(PART).find((q) => q.no === no);
+      return { no, qty, name: p?.name || '', sku: p?.sku || '' };
+    });
   const rowText = (r) => r.name + (r.sku ? ' · ' + r.sku : '') + (r.qty > 1 ? ' — ' + r.qty + ' шт' : '');
 
   const pw = 64; // профиль створки
-  let svg = '<svg class="asm" viewBox="' + [X0, Y0, X1 - X0, Y1 - Y0].map(R).join(' ') + '">'
+  // левая створка — зеркально: детали отражаются целиком, номера и выноски — только местом
+  const fx = (x) => (flip ? W - x : x);
+  const vb = flip ? [W - X1, Y0, X1 - X0, Y1 - Y0] : [X0, Y0, X1 - X0, Y1 - Y0];
+  let svg = '<svg class="asm" viewBox="' + vb.map(R).join(' ') + '">'
     + '<rect class="asm-sash" x="0" y="0" width="' + W + '" height="' + H + '" rx="2"/>'
     + '<rect class="asm-glass" x="' + pw + '" y="' + pw + '" width="' + (W - 2 * pw) + '" height="' + (H - 2 * pw) + '"/>';
-  for (const b of badges) svg += '<line class="asm-lead" data-no="' + b.no + '" x1="' + R(b.at[0]) + '" y1="' + R(b.at[1]) + '" x2="' + R(b.near[0]) + '" y2="' + R(b.near[1]) + '"/>';
+  for (const b of badges) svg += '<line class="asm-lead" data-no="' + b.no + '" x1="' + R(fx(b.at[0])) + '" y1="' + R(b.at[1]) + '" x2="' + R(fx(b.near[0])) + '" y2="' + R(b.near[1]) + '"/>';
+  if (flip) svg += '<g transform="matrix(-1 0 0 1 ' + W + ' 0)">';
   for (const p of placed) svg += '<g class="asm-part' + (p.frame ? ' asm-frame' : '') + '" data-no="' + p.no + '" transform="matrix(' + p.m.map(R).join(' ') + ')">' + p.sc.svg() + '</g>';
-  for (const b of badges) svg += '<g class="asm-badge" data-no="' + b.no + '"><circle cx="' + R(b.at[0]) + '" cy="' + R(b.at[1]) + '" r="14"/><text x="' + R(b.at[0]) + '" y="' + R(b.at[1] + 5.4) + '">' + b.no + '</text></g>';
+  if (flip) svg += '</g>';
+  for (const b of badges) svg += '<g class="asm-badge" data-no="' + b.no + '"><circle cx="' + R(fx(b.at[0])) + '" cy="' + R(b.at[1]) + '" r="14"/><text x="' + R(fx(b.at[0])) + '" y="' + R(b.at[1] + 5.4) + '">' + b.no + '</text></g>';
+  const glass = { x: pw, y: pw, w: W - 2 * pw, h: H - 2 * pw };
+  // место под список поверх рисунка — вся створка внутри, с отступом от кромки (снаружи детали, внутри пусто)
+  const area = { x: 20, y: 20, w: W - 40, h: H - 40 };
+  if (o.listInSvg === false) return { svg: svg + '</svg>', list, vb, glass, area, W, H };
   // список — в середине створки
   // кегль — чтобы самое длинное название уместилось в стекло
   const avail = W - 2 * pw - 70, longest = Math.max(...list.map((r) => rowText(r).length));
@@ -151,5 +176,148 @@ export function assemblyScheme({ W, H, kit }) {
       + '<text class="t" style="font-size:' + fs + 'px" x="' + (lx + 26) + '" y="' + (y + 6) + '">' + esc(r.name) + (r.sku ? '<tspan class="sku" fill-opacity=".6"> · ' + esc(r.sku) + '</tspan>' : '') + (r.qty > 1 ? ' — ' + r.qty + ' шт' : '') + '</text></g>';
   });
   svg += '</g></svg>';
-  return { svg, list };
+  return { svg, list, vb, glass, area, W, H };
+}
+
+// ---------- схема по расчёту: настоящие детали створки ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** Откидной зацеп (XZSP, ZVO — «Зацеп откидной…»); зацеп шпингалета («откидного шпингалета») — обычный. */
+const isTiltKeeper = (sku, name) => /^(XZSP|ZVO)/i.test(sku || '') || /зацеп\s+откидной/i.test(name || '');
+/** Узел комплекта → рисунок; угловые — отдельно (по углу, к которому примыкают отрезки). */
+const EDGE_KEY = { drive: 'drive', scissors: 'scissors', ext: 'ext', mid_lock: 'mid_lock', aux_drive: 'ext', v_lock: 'drive', mid_press: 'mid_press' };
+const CORNER_KEY = { corner: 'corner', bolt: 'corner_tilt', scissors_drive: 'corner_stay' };
+/** Плечо углового рисунка по вертикали: в каноническом виде (правый верхний) A — влево, B — вниз; поворот меняет роли. */
+const V_LEG = { tr: 'b', bl: 'b', tl: 'a', br: 'a' };
+const LEG_MIN = { corner: 64, corner_tilt: 64, corner_stay: 46 };
+const LEG_DEF = { corner: [108, 108], corner_tilt: [108, 130], corner_stay: [62, 190] };
+
+/**
+ * Комплект для схемы из ячейки расчёта (geometry.cells[i]): отрезки деталей по фальцу (sash.parts), цапфы с ответными
+ * планками (sash.locks), петли, ручка и состав комплекта (hw_kit.items — список с номерами).
+ * Створка сжимается до схемы, углы (≈130 мм от угла) — в натуральную величину. Левая — строится как правая и отражается.
+ */
+export function sashKit(cell) {
+  const s = cell?.sash;
+  if (!s) return null;
+  const IN = 14;
+  const L0 = s.x + IN, T0 = s.y + IN, wr = s.w - 2 * IN, hr = s.h - 2 * IN;
+  const flip = /_l$/.test(cell.type || '');
+  // схема ниже и шире настоящей створки — чтобы на экране хватило места списку в середине
+  const W = Math.round(clamp(wr, 560, 680)), H = Math.round(clamp(hr, 560, Math.max(560, W * 1.3)));
+  const Z = 130;
+  const lin = (t, real, sch) => {
+    if (sch >= real || real <= 2 * Z + 60) return (t * sch) / real;
+    if (t <= Z) return t;
+    if (t >= real - Z) return sch - (real - t);
+    return Z + ((t - Z) * (sch - 2 * Z)) / (real - 2 * Z);
+  };
+  const X = (x) => { const u = clamp(x - L0, 0, wr); return lin(flip ? wr - u : u, wr, W); };
+  const Y = (y) => lin(clamp(y - T0, 0, hr), hr, H);
+  const items = cell.hw_kit?.items || [];
+  const bySku = new Map(items.map((i) => [i.sku, i]));
+  // список: строки комплекта, ручка «HANDLE» — без артикула
+  const list = items.map((i) => ({ sku: i.sku, name: i.name, qty: +i.qty || 0, unit: i.unit || 'шт', slot: i.slot, mount: i.mount }));
+  const tiltK = items.find((i) => i.slot === 'striker' && isTiltKeeper(i.sku, i.name));
+  const perimK = items.filter((i) => i.slot === 'striker' && i !== tiltK).sort((a, b) => (+b.qty || 0) - (+a.qty || 0))[0];
+  const locks = (s.locks || []).map((l) => ({ x: X(l[0]), y: Y(l[1]), sku: l[2]?.sku || '', k: l[2]?.k || '' }));
+  const kit = [];
+  const near = (a, b, d = 3) => Math.abs(a - b) < d;
+  const cornerOf = (x, y) => (near(x, 0, 4) || near(x, W, 4)) && (near(y, 0, 4) || near(y, H, 4)) ? (y < H / 2 ? 't' : 'b') + (x < W / 2 ? 'l' : 'r') : null;
+  // отрезки деталей → в координаты схемы
+  const segs = (s.parts || []).map(([x1, y1, x2, y2, sku]) => ({ a: [X(x1), Y(y1)], b: [X(x2), Y(y2)], v: Math.abs(x1 - x2) < 1, sku, slot: bySku.get(sku)?.slot || '' }));
+  // угловые: отрезки одного артикула у одного угла
+  const corners = new Map();
+  for (const sg of segs) {
+    if (!CORNER_KEY[sg.slot]) continue;
+    const c = cornerOf(...sg.a) || cornerOf(...sg.b);
+    if (!c) { sg.edge = true; continue; }
+    const id = sg.sku + '|' + c;
+    if (!corners.has(id)) corners.set(id, { sku: sg.sku, slot: sg.slot, corner: c, segs: [] });
+    corners.get(id).segs.push(sg);
+  }
+  for (const cg of corners.values()) {
+    const key = CORNER_KEY[cg.slot];
+    const cx = cg.corner[1] === 'l' ? 0 : W, cy = cg.corner[0] === 't' ? 0 : H;
+    const len = (sg) => Math.hypot(sg.a[0] - sg.b[0], sg.a[1] - sg.b[1]);
+    const vLen = Math.max(0, ...cg.segs.filter((q) => q.v).map(len)), hLen = Math.max(0, ...cg.segs.filter((q) => !q.v).map(len));
+    const vl = V_LEG[cg.corner], [da, db] = LEG_DEF[key];
+    let La = vl === 'a' ? vLen : hLen, Lb = vl === 'b' ? vLen : hLen;
+    La = Math.max(LEG_MIN[key], La || da); Lb = Math.max(LEG_MIN[key], Lb || db);
+    const ca = [], cb = [], keepers = [];
+    for (const l of locks) {
+      if (l.sku !== cg.sku) continue;
+      const onV = near(l.x, cx, 4), d = onV ? Math.abs(l.y - cy) : Math.abs(l.x - cx);
+      if (!onV && !near(l.y, cy, 4)) continue;
+      const leg = (onV ? vl : vl === 'a' ? 'b' : 'a');
+      if (d > (leg === 'a' ? La : Lb) + 4) continue;
+      (leg === 'a' ? ca : cb).push(d);
+      keepers.push({ leg, d, k: l.k });
+    }
+    kit.push({ key, corner: cg.corner, sku: cg.sku, keepers, opt: { La, Lb, ca, cb, sku: cg.sku } });
+  }
+  // прямые детали вдоль стороны
+  for (const sg of segs) {
+    if (CORNER_KEY[sg.slot] && !sg.edge) continue;
+    const key = EDGE_KEY[sg.slot] || (CORNER_KEY[sg.slot] ? 'ext' : 'ext');
+    const side = sg.v ? (sg.a[0] < W / 2 ? 'left' : 'right') : (sg.a[1] < H / 2 ? 'top' : 'bottom');
+    const along = (p) => (sg.v ? p[1] : p[0]);
+    const at = Math.min(along(sg.a), along(sg.b)), L = Math.abs(along(sg.a) - along(sg.b));
+    if (L < 20) continue;
+    const loc = (a) => (side === 'top' || side === 'right' ? a - at : at + L - a);
+    const cams = [], keepers = [];
+    for (const l of locks) {
+      if (l.sku !== sg.sku) continue;
+      const off = sg.v ? Math.abs(l.x - sg.a[0]) : Math.abs(l.y - sg.a[1]);
+      const a = sg.v ? l.y : l.x;
+      if (off > 4 || a < at - 2 || a > at + L + 2) continue;
+      cams.push(loc(a)); keepers.push({ d: loc(a), k: l.k });
+    }
+    const opt = { L, cams, sku: sg.sku };
+    if (key === 'drive' && s.handle) {
+      const h = s.handle.o === 'h' ? X(s.handle.x) : Y(s.handle.y);
+      opt.c = clamp(loc(h), 40, L - 40);
+    }
+    if (key === 'mid_lock') opt.both = true;
+    if (key === 'mid_press') opt.part = 'sash';
+    kit.push({ key, side, at, L: key === 'mid_press' ? 96 : L, sku: sg.sku, keepers, opt });
+  }
+  // средний прижим без места в расчёте — посередине стороны петель; против его цапфы — своя ответная часть (PN.R / PS.R)
+  const mpS = items.find((i) => i.slot === 'mid_press' && i.mount !== 'frame'), mpF = items.find((i) => i.slot === 'mid_press' && i.mount === 'frame');
+  if (mpS && !segs.some((q) => q.sku === mpS.sku)) {
+    kit.push({ key: 'mid_press', side: 'right', at: H / 2 - 48, L: 96, sku: mpS.sku, keepers: [{ d: 56, k: mpF?.sku || '' }], opt: { part: 'sash' } });
+  }
+  // петли: группы у верхнего и нижнего угла стороны петель (после отражения — справа)
+  const hingeItems = items.filter((i) => /^hinge_/.test(i.slot));
+  // откидная (фрамуга): петли на горизонтальной стороне — у каждой петли под (над) створкой, лёжа
+  const hz = (s.hinges || []).filter((h) => h.o === 'h');
+  if (hz.length && hz.length === (s.hinges || []).length) {
+    const bot = Y(hz[0].y) > H / 2;
+    for (const i of hingeItems) {
+      const frame = i.mount === 'frame';
+      for (const h of hz) {
+        const off = frame ? 150 : 72;
+        kit.push({ key: frame ? 'hinge_frame_bottom' : 'hinge_sash_bottom', place: [X(h.x), bot ? H + off : -off], rot: 90, at: bot ? 'bottom' : 'top', sku: i.sku });
+      }
+    }
+    hingeItems.length = 0;
+  }
+  for (const i of hingeItems) {
+    const top = i.slot === 'hinge_top', frame = i.mount === 'frame';
+    if (i.slot === 'hinge_mid') { kit.push({ key: frame ? 'hinge_frame_top' : 'hinge_sash_top', place: [W + 40, H / 2 - 20], sku: i.sku }); continue; }
+    if (top && frame) {
+      kit.push({ key: 'hinge_frame_top', hinge: 'top', dx: 116, dy: -48, sku: i.sku });
+      kit.push({ key: 'pin', hinge: 'top', dx: 78, dy: -50, sku: i.sku });
+    } else if (top) kit.push({ key: 'hinge_sash_top', hinge: 'top', dx: 30, dy: -62, sku: i.sku });
+    else if (frame) kit.push({ key: 'hinge_frame_bottom', hinge: 'bottom', dx: 92, dy: 118, sku: i.sku });
+    else kit.push({ key: 'hinge_sash_bottom', hinge: 'bottom', dx: 30, dy: 96, sku: i.sku });
+  }
+  const cover = items.find((i) => i.slot === 'cover');
+  if (cover && hingeItems.length) kit.push({ key: 'covers', hinge: 'bottom', dx: 150, dy: 70, sku: cover.sku });
+  // ручка — снаружи стороны ручки, на её высоте
+  const hd = items.find((i) => i.slot === 'handle');
+  if (hd && s.handle && s.handle.o !== 'h') kit.push({ key: 'handle', place: [-190, Y(s.handle.y)], at: 'left', sku: hd.sku });
+  // микролифт: места в расчёте нет — у нижнего угла стороны ручки, под створкой
+  const ml = items.find((i) => i.slot === 'microlift' && i.mount !== 'frame');
+  if (ml) kit.push({ key: 'microlift', place: [150, H + 150], at: 'bottom', sku: ml.sku });
+  return { W, H, kit, list, flip, keepers: { tilt: tiltK?.sku || '', perim: perimK?.sku || '' } };
 }

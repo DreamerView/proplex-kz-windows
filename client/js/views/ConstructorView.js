@@ -24,6 +24,8 @@ import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, p
 const loadTurn = () => import('../components/ProductTurn.js');
 const ProductTurn = defineAsyncComponent(loadTurn);
 const PhotoView = defineAsyncComponent(() => import('../components/PhotoView.js'));
+// Схема сборки фурнитуры створки (вкладка «Фурнитура») — рисунки деталей грузятся, только когда её открыли
+const SashAssembly = defineAsyncComponent(() => import('../components/SashAssembly.js'));
 
 /** Черновики конструктора (ctor.draft:*) старше 14 дней — убрать, иначе копятся в браузере навсегда. Раз за загрузку страницы. */
 let draftsSwept = false;
@@ -44,7 +46,7 @@ function sweepDrafts() {
 
 export default {
   name: 'ConstructorView',
-  components: { WindowDrawing, ProductTurn, PhotoView, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: { WindowDrawing, ProductTurn, PhotoView, SashAssembly, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -1277,6 +1279,12 @@ export default {
           </div>
           <div class="spec-dlg__body">
         <div v-if="tab === 'hw'" class="hwl hwl--tab">
+          <div v-if="hwList.rows.length" class="hwl__view" role="tablist" aria-label="Вид">
+            <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
+            <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
+          </div>
+          <SashAssembly v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"/>
+          <template v-else>
           <table v-if="hwList.rows.length" class="spec-t">
             <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
             <tbody>
@@ -1293,6 +1301,7 @@ export default {
             <tbody><tr v-for="b in hwList.extra" :key="b.key"><td class="muted">{{ b.group.replace('Фурнитура: ', '').replace(/^./, (x) => x.toUpperCase()) }}</td><td class="spec-t__sku">{{ b.sku }}</td><td>{{ b.name }}</td><td class="r"><b>{{ +(+b.qty).toFixed(2) }}</b></td><td class="muted">{{ b.unit }}</td><td class="r">{{ canCost ? money(b.cost) : '—' }}</td></tr></tbody>
           </table>
           <p v-if="hwList.noHw.length" class="muted small">Без фурнитуры: {{ hwList.noHw.map((n) => 'С' + n).join(', ') }}</p>
+          </template>
         </div>
         <!-- Стыки и крепёж: соединения и брусья рядом, ниже — что добавили правила -->
         <div v-if="tab === 'joints'" class="jnt">
@@ -1441,6 +1450,7 @@ export default {
     const selected = ref(null);
     watch(() => selected.value, () => { hint.value = ''; });
     const tab = ref(''); // вкладка «Деталей расчёта»; '' — свёрнуто
+    const hwView = ref('table'); // вкладка «Фурнитура»: таблица или схема сборки по створкам
     const meta = reactive({ name: '', order_id: '' });
     const calcId = ref(null);
     const orderId = computed(() => route.params.orderId || null);
@@ -4281,7 +4291,7 @@ export default {
       if (String(id ?? '') !== String(calcId.value ?? '')) load();
     });
 
-    return { fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { hwView, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,

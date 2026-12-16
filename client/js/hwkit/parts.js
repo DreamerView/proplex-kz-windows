@@ -25,6 +25,9 @@ const VIEW = unit([0, -1, K]);
 const LIGHT = unit([-0.5, -0.62, 1]);
 const HALF = unit([LIGHT[0] + VIEW[0], LIGHT[1] + VIEW[1], LIGHT[2] + VIEW[2]]);
 const proj = (p) => [p[0], -p[2] - K * p[1]];
+/** Деталь рисуется для зеркальной схемы (левая створка): надписи зеркалим обратно, чтобы читались. */
+let FLIP = false;
+const flipT = () => (FLIP ? ' scale(-1 1)' : '');
 
 // ---------- материалы ----------
 const M = {
@@ -181,7 +184,7 @@ function stamp(sc, x, text, o = {}) {
   const y = o.y ?? 8, z = o.z ?? T, s = o.size ?? 4.4;
   const [ca, sa] = sc.rot([1, 0, 0]), q = proj(sc.rot([x, y, z]));
   const t = String(text).replace(/[&<>"]/g, '');
-  const tr = 'matrix(' + [ca, -K * sa, sa, K * ca, q[0], q[1]].map(R).join(' ') + ')';
+  const tr = 'matrix(' + [ca, -K * sa, sa, K * ca, q[0], q[1]].map(R).join(' ') + ')' + flipT();
   sc.raw('<text transform="' + tr + '" y="' + R(s * 0.36) + '" font-size="' + s + '" font-family="Arial, sans-serif" font-weight="700" text-anchor="middle" fill="#fff" fill-opacity=".7" dx=".2" dy=".25">' + t + '</text>'
     + '<text transform="' + tr + '" y="' + R(s * 0.36) + '" font-size="' + s + '" font-family="Arial, sans-serif" font-weight="700" text-anchor="middle" fill="#59626c" fill-opacity=".85">' + t + '</text>');
 }
@@ -215,7 +218,7 @@ function stampV(sc, o, d, u, z, w, text, size = 3.6) {
   const q = P(u, z), qz = P(u, z + 1), qu = P(u + 1, z);
   let m = [qz[0] - q[0], qz[1] - q[1], qu[0] - q[0], qu[1] - q[1]];
   if (m[0] * m[3] - m[1] * m[2] < 0) m = [m[0], m[1], -m[2], -m[3]];
-  const tr = 'matrix(' + [...m, q[0], q[1]].map(R).join(' ') + ')';
+  const tr = 'matrix(' + [...m, q[0], q[1]].map(R).join(' ') + ')' + flipT();
   const s = String(text).replace(/[&<>"]/g, '');
   sc.raw('<text transform="' + tr + '" y="' + R(size * 0.36) + '" font-size="' + size + '" font-family="Arial, sans-serif" font-weight="700" text-anchor="middle" fill="#59626c" fill-opacity=".85">' + s + '</text>');
 }
@@ -394,13 +397,16 @@ function cornerDrive(o = {}) {
     slot(sc, 22, L - 34, 8, T, 4);
     cut(sc, 12, 17); stamp(sc, L - 16, o.sku || 'XU', { size: 3.8 });
     sink(sc, L - 27);
+    for (const d of o.ca || []) cam(sc, L - d, { kind: o.kind });
   }, (sc, L) => {
+    const cb = o.cb ?? [55];
     comb(sc, L, 1);
     plate(sc, 0, L, { el: 'flat' });
-    sink(sc, 14); sink(sc, 34);
-    slot(sc, 42, 70);
+    sink(sc, 14);
+    if (cb.every((d) => Math.abs(d - 34) > 16)) sink(sc, 34);
+    for (const d of cb) slot(sc, d - 13, d + 15);
     cut(sc, L - 22, L - 16);
-    cam(sc, 55, { kind: o.kind });
+    for (const d of cb) cam(sc, d, { kind: o.kind });
   });
 }
 /** 3. Угловая передача поворотно-откидная (низ со стороны ручки): у угла — опорная цапфа откидывания. */
@@ -410,14 +416,19 @@ function cornerTilt(o = {}) {
     comb(sc, 0, -1);
     plate(sc, 0, L, { er: 'flat' });
     pz(sc, rrect(L - 44, 1.2, L - 8, 14.8, 1.2), T, T + 1.6, M.zinc);
-    sink(sc, 10); sink(sc, 34); cut(sc, 18, 24);
+    if (L > 60) { sink(sc, 10); cut(sc, 18, 24); }
+    if (L > 78) sink(sc, 34);
     cam(sc, L - 26, { kind: 'tilt', h: 10, z: T + 1.6 });
+    for (const d of o.ca || []) if (d > 50) cam(sc, L - d, { kind: o.kind });
   }, (sc, L) => {
+    const cb = o.cb ?? [54];
     comb(sc, L, 1);
     plate(sc, 0, L, { el: 'flat' });
-    sink(sc, 16); slot(sc, 40, 68); sink(sc, L - 26);
-    stamp(sc, 84, o.sku || 'XU', { size: 3.8 });
-    cam(sc, 54, { kind: o.kind });
+    sink(sc, 16);
+    for (const d of cb) slot(sc, d - 14, d + 14);
+    if (L > 90) sink(sc, L - 26);
+    if (L > 110) stamp(sc, Math.min(84, L - 40), o.sku || 'XU', { size: 3.8 });
+    for (const d of cb) cam(sc, d, { kind: o.kind });
   });
 }
 /** 4. Ножницы на створке: планка с направляющей, рычаги (створка приоткрыта), гребёнка к угловой передаче. */
@@ -431,7 +442,8 @@ function scissors(o = {}) {
   onZ(sc, rrect(L * 0.12 + 3, 6.8, L * 0.78 - 3, 9.2, 0.6), T + 1.21, '#3a4148');
   stamp(sc, L * 0.9, o.sku || 'NO', { size: 3.8 });
   sink(sc, 8); sink(sc, L - 8); sink(sc, L * 0.84);
-  cam(sc, 26, { h: 9 });
+  // цапфа ножниц — по каталогу (B от петли), над направляющей — выше
+  for (const x of o.cams ?? [26]) cam(sc, x, { h: 9, z: x > L * 0.12 && x < L * 0.78 ? T + 1.2 : T });
   const t = T + 1.2, cx = L * 0.64, cy = 8;
   pz(sc, rrect(bx - 10, 2.4, bx + 10, 13.6, 1.6), t, t + 3, M.black);
   pz(sc, circ(cx, cy, 6.2, 28), T, t + 3, M.zinc, { smooth: true });
@@ -457,14 +469,15 @@ function cornerStay(o = {}) {
     hexSock(sc, L - 20, 8, T + 9, 1.6);
     sink(sc, 8); cut(sc, 13, 18);
   }, (sc, L) => {
+    const cb = o.cb ?? [62, L - 26];
     comb(sc, L, 1);
     plate(sc, 0, L, { el: 'flat' });
-    sink(sc, 18); sink(sc, L - 60); cut(sc, 34, 40);
-    stamp(sc, L * 0.5, o.sku || 'XPNB', { size: 3.8 });
-    slot(sc, L - 48, L - 20);
-    cam(sc, L - 26, { kind: o.kind });
-    cam(sc, 62, { kind: o.kind });
-    slot(sc, 48, 76);
+    sink(sc, 18); cut(sc, 34, 40);
+    if (cb.every((d) => Math.abs(d - (L - 60)) > 20)) sink(sc, L - 60);
+    const sx = cb.length > 1 ? (cb[0] + cb[1]) / 2 : L * 0.5;
+    stamp(sc, sx, o.sku || 'XPNB', { size: 3.8 });
+    for (const d of cb) slot(sc, d - 14, d + 14);
+    for (const d of cb) cam(sc, d, { kind: o.kind });
   });
 }
 /** 11 — средний запор, 38 — средний прижим скрытый (створка + ответная на раме). */
@@ -675,7 +688,7 @@ function hingeSashTop() {
   return sc;
 }
 function stampY(sc, x, z, text) {
-  sc.raw('<text transform="translate(' + R(x) + ' ' + R(-z) + ') rotate(-90)" font-size="3.6" font-family="Arial, sans-serif" font-weight="700" fill="#59626c" fill-opacity=".85" text-anchor="middle">' + text + '</text>');
+  sc.raw('<text transform="translate(' + R(x) + ' ' + R(-z) + ') rotate(-90)' + flipT() + '" font-size="3.6" font-family="Arial, sans-serif" font-weight="700" fill="#59626c" fill-opacity=".85" text-anchor="middle">' + text + '</text>');
 }
 /**
  * 9. Петля створки нижняя SN: Г-образная пластина — крыло на саморезах с двумя пальцами (входят в нижнюю петлю рамы)
@@ -811,7 +824,50 @@ export const PART = Object.fromEntries(PARTS.map((p) => [p.key, p]));
 /** Тело детали (SVG-разметка) и её границы — для схем сборки. */
 export function partScene(key, o = {}) {
   const p = PART[key];
-  return p ? p.build(o) : null;
+  if (!p) return null;
+  FLIP = !!o.flipText;
+  try { return p.build(o); } finally { FLIP = false; }
+}
+
+/**
+ * Значок узла фурнитуры (настройки, списки): сама деталь — короткая, длинные планки — наискосок, чтобы заполняли квадрат.
+ * slot — узел из «Состава фурнитуры»; null — для узла нет рисунка.
+ */
+const ICON = {
+  drive: ['drive', { L: 150, c: 75, cams: [24, 126], sku: '' }, -38],
+  corner: ['corner', { La: 72, Lb: 72, cb: [44], sku: ' ' }, 0],
+  bolt: ['corner_tilt', { La: 72, Lb: 72, cb: [44], sku: ' ' }, 0],
+  scissors: ['scissors', { L: 150 }, -30],
+  scissors_drive: ['corner_stay', { La: 46, Lb: 104, cb: [70], sku: ' ' }, 0],
+  ext: ['ext', { L: 118, cams: [74], sku: ' ' }, -38],
+  mid_lock: ['mid_lock', { L: 118, cams: [60], sku: ' ' }, -38],
+  mid_press: ['mid_press', {}, -24],
+  microlift: ['microlift', { part: 'sash' }, -24],
+  hinge_top: ['hinge_sash_top', {}, 0],
+  hinge_bottom: ['hinge_frame_bottom', {}, 0],
+  cover: ['covers', {}, 0],
+  striker: ['keeper', {}, -18],
+  handle: ['handle', {}, 0],
+};
+const iconCache = new Map();
+export function partIcon(slot) {
+  if (iconCache.has(slot)) return iconCache.get(slot);
+  const d = ICON[slot];
+  let out = null;
+  if (d) {
+    const sc = partScene(d[0], d[1]);
+    const a = (d[2] * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    const [x0, y0, x1, y1] = sc.b;
+    const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => [x * c - y * s, x * s + y * c]);
+    const bx0 = Math.min(...q.map((p) => p[0])), by0 = Math.min(...q.map((p) => p[1]));
+    const bw = Math.max(...q.map((p) => p[0])) - bx0, bh = Math.max(...q.map((p) => p[1])) - by0;
+    // квадрат с полями — деталь по центру
+    const side = Math.max(bw, bh) * 1.08, cx = bx0 + bw / 2, cy = by0 + bh / 2;
+    const vb = [cx - side / 2, cy - side / 2, side, side].map(R).join(' ');
+    out = '<svg viewBox="' + vb + '" class="hwi hwi--real hwi--part" aria-hidden="true"><g transform="rotate(' + d[2] + ')">' + sc.svg() + '</g></svg>';
+  }
+  iconCache.set(slot, out);
+  return out;
 }
 
 /** Готовая картинка детали: <svg> по её размеру, с мягкой тенью. */

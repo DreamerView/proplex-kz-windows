@@ -1,6 +1,8 @@
 // Картинки фурнитуры (SVG-строки для v-html): варианты комплектации, узлы створки, открывания.
 // Цвет — currentColor, заливка — полупрозрачная, поэтому иконки работают на любом фоне и в выбранной плитке.
 
+import { partIcon } from './parts.js';
+
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const svg = (body) => '<svg viewBox="0 0 48 48" class="hwi" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
 const F = ' fill="currentColor" fill-opacity=".18"';
@@ -305,7 +307,8 @@ const SLOT = {
   extra: '<path d="M8 17l16-8 16 8v18l-16 8-16-8z" fill="url(#hwSV)"' + ST + '/><path d="M8 17l16 8 16-8M24 25v18" fill="none" stroke="#717b86" stroke-width=".8"/>'
     + cam(24, 15, 2.6) + screw(16, 30) + screw(32, 30),
 };
-export const slotIcon = (slot) => real(SLOT[slot] || SLOT.extra);
+/** Значок узла: рисунок самой детали (parts.js); узлам без рисунка — схематичный значок. */
+export const slotIcon = (slot) => partIcon(slot) || real(SLOT[slot] || SLOT.extra);
 
 /** Узлы створки: понятное название, что это, где на створке, по какому размеру подбирается. */
 export const SLOT_INFO = {

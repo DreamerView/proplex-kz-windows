@@ -1361,7 +1361,7 @@ tr.is-noprice td { background: #fff1f1; }
 
 /* ---------- Меню «Разделить раму» ---------- */
 /* Меню правой кнопки — компактное: импост в точке щелчка, деление на блоки, соединители списком с разрезом профиля */
-.ctx { width: 318px; gap: 6px; padding: 8px; border-radius: 10px; }
+.ctx { width: 360px; gap: 6px; padding: 8px; border-radius: 10px; }
 .ctx__head { display: flex; align-items: baseline; gap: 6px; padding: 0 2px; font-size: 12.5px; }
 .ctx__head b { font-size: 12.5px; }
 .ctx__head small { font-size: 11px; color: var(--c-muted); font-weight: 400; }
@@ -1380,21 +1380,50 @@ tr.is-noprice td { background: #fff1f1; }
 .ctx__tile small { display: block; font-size: 10px; font-weight: 400; color: var(--c-muted); }
 .ctx__pic { flex: none; width: 30px; height: 24px; display: block; }
 .ctx__pic svg { width: 100%; height: 100%; display: block; }
-.ctx__conns { display: grid; gap: 2px; max-height: min(44vh, 300px); overflow: auto; }
-.ctx__conn { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 3px 6px 3px 3px; font: inherit; text-align: left;
+/* «Как встанет»: узел в разрезе для соединителя под курсором — постоянной высоты, меню не прыгает при наведении */
+.ctx__prev { display: grid; grid-template-rows: auto 150px auto; gap: 3px; padding: 5px 8px 6px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface-2); }
+.ctx__prev-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--c-muted); }
+.ctx__prev-h b { font-weight: 700; color: var(--c-ink-3); white-space: nowrap; }
+.ctx__prev-h small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; text-transform: none; letter-spacing: 0; }
+.ctx__prev-h small.is-warn { color: var(--c-warn); font-weight: 600; }
+.ctx__fig { min-height: 0; overflow: hidden; border-radius: 6px; background: var(--c-surface); }
+.ctx__fig .conn-sec { width: 100%; height: 100%; display: block; }
+.ctx__cap { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 11.5px; line-height: 1.3; }
+.ctx__cap span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ctx__cap b { flex: none; color: var(--c-primary); font-variant-numeric: tabular-nums; }
+/* Соединители: сам элемент в разрезе, название целиком (до двух строк), справа — зазор */
+.ctx__conns { display: grid; gap: 2px; max-height: min(38vh, 290px); overflow: auto; overscroll-behavior: contain; }
+.ctx__conn { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; font: inherit; text-align: left;
   border: 1px solid transparent; border-radius: 7px; background: none; color: var(--c-text); cursor: pointer; }
-.ctx__conn:hover { border-color: var(--c-primary-line, var(--c-primary)); background: var(--c-primary-soft); }
-.ctx__ci { width: 42px; height: 26px; display: block; border-radius: 5px; background: var(--c-surface-2); }
-.ctx__ci svg { width: 100%; height: 100%; display: block; }
-.ctx__cn { min-width: 0; }
-.ctx__cn b { display: block; font-size: 11.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ctx__cn small { display: block; font-size: 10px; color: var(--c-muted); line-height: 1.2; }
-.ctx__gap { font-size: 10.5px; color: var(--c-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ctx__conn.is-prev { border-color: var(--c-primary-line, var(--c-primary)); }
+.ctx__conn:hover, .ctx__conn:focus-visible { border-color: var(--c-primary-line, var(--c-primary)); background: var(--c-primary-soft); outline: none; }
+.ctx__conn:focus-visible { box-shadow: 0 0 0 2px var(--c-primary-line); }
+.ctx__ci { width: 46px; height: 32px; display: grid; place-items: center; border: 1px solid var(--c-border); border-radius: 6px; background: var(--c-surface-2); }
+.ctx__ci svg { width: 42px; height: 28px; display: block; }
+.ctx__conn:is(:hover, :focus-visible, .is-prev) .cei { color: var(--c-primary); }
+.ctx__cn { display: grid; gap: 1px; min-width: 0; }
+.ctx__cn b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12px; font-weight: 600; line-height: 1.25; }
+.ctx__note { font-weight: 400; color: var(--c-muted); }
+.ctx__cn small { font-size: 10.5px; color: var(--c-muted); line-height: 1.25; }
+.ctx__only { font-style: normal; font-weight: 600; color: var(--c-warn); }
+.ctx__gap { display: grid; justify-items: end; align-content: center; min-width: 44px; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--c-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.ctx__gap small { font-size: 9.5px; font-weight: 400; color: var(--c-muted); }
 .ctx__adapter { font-size: 11.5px; }
 .ctx__foot { display: flex; flex-wrap: wrap; gap: 2px; border-top: 1px solid var(--c-border); padding-top: 5px; }
 .ctx__foot .ctx__item { padding: 3px 7px; font-size: 11.5px; }
-.conn-card__pic { display: block; width: 64px; height: 40px; }
+.conn-card__pic { display: block; width: 54px; height: 36px; }
 .conn-card__pic svg { width: 100%; height: 100%; display: block; }
+.conn-card:is(:hover, .is-active) .cei { color: var(--c-primary); }
+/* Соединитель в разрезе (connElementIcon): чёткий контур цветом текста, заливка — фоном темы, сталь — серым */
+.cei { color: var(--c-ink-4); }
+.cei .ce-b { fill: var(--c-surface); stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.cei .ce-w { fill: none; stroke: currentColor; stroke-width: .9; stroke-linejoin: round; }
+.cei .ce-s { fill: var(--c-faint); stroke: currentColor; stroke-width: 1; stroke-linejoin: round; }
+.cei .ce-st { fill: none; stroke: var(--c-faint); stroke-width: 2.6; }
+.cei .ce-h { fill: var(--c-surface); stroke: currentColor; stroke-width: .8; }
+.cei .ce-a { fill: color-mix(in srgb, var(--c-primary) 16%, var(--c-surface)); stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+.cei .ce-l { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.cei .ce-d { fill: none; stroke: currentColor; stroke-width: 1; stroke-dasharray: 2.2 1.8; }
 /* Кнопки «Импосты» в панели справа — неподвижные значки рамы с импостами */
 .split-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .split-btn { width: 38px; height: 31px; padding: 2px; border: 1px solid var(--c-border); border-radius: 7px; background: var(--c-surface); cursor: pointer; }
@@ -3053,42 +3082,85 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .ctor-bar .bar-drop__body .reinf-grid { gap: 4px; }
 .ctor-bar .bar-drop__sub { margin-top: 2px; padding-top: 6px; }
 .ctor-bar .bar-drop__body .kv-note { margin: 0; }
-/* Доборы и пилястры: четыре плитки в ряд, ниже — один список добавленного */
-.ctor-bar .addon-add--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-.ctor-bar .addon-add--4 .addon-add__b { min-width: 0; padding: 3px 2px 4px; border-radius: var(--radius-sm); }
-.ctor-bar .addon-add--4 .addon-add__pic { width: 46px; height: 29px; }
-.ctor-bar .addon-add--4 .addon-add__b b { font-size: 11px; }
-.ctor-bar .addon-add--4 .addon-add__b small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; }
-.addon-list { display: grid; gap: 4px; }
-.ctor-bar .addon-row--pic { grid-template-columns: 34px 92px minmax(0, 1fr) 26px; gap: 5px; }
-.ctor-bar .addon-row--pil { grid-template-columns: 34px minmax(0, 1.2fr) minmax(0, 1fr) 24px 26px; }
-.ctor-bar .addon-row__pic { width: 34px; height: 22px; }
+/* Доборы и пилястры: схема со сторонами, кнопки «+ …» надписями (2 × 2), ниже — один список добавленного.
+   Цвет вида одинаковый на схеме, у кнопки и у строки: подставочный, расширитель, другой, пилястра */
+.addon-k--stand { --k: var(--c-warn); }
+.addon-k--exp { --k: var(--c-ok); }
+.addon-k--other { --k: var(--c-muted); }
+.addon-k--pil { --k: #7356b8; }
+.ctor-bar .addon-add--txt { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.ctor-bar .addon-add--txt .addon-add__b { min-width: 0; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; padding: 5px 9px 5px 10px; text-align: left;
+  border-left: 3px solid var(--k, var(--c-border)); border-radius: var(--radius-sm); }
+.ctor-bar .addon-add--txt .addon-add__b b { font-size: 12.5px; font-weight: 600; line-height: 1.25; }
+.addon-add__b b i { font-style: normal; font-weight: 800; color: var(--c-primary); }
+.ctor-bar .addon-add--txt .addon-add__b small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; line-height: 1.3; }
+.ctor-bar .addon-add--txt .addon-add__b:is(:hover, :focus-visible) { border-color: var(--c-primary); border-left-color: var(--k, var(--c-primary)); background: var(--c-primary-soft); outline: none; }
+.addon-list { display: grid; gap: 5px; }
+/* Строка списка — карточка в две линии: вид, сторона (блок), ✕; ниже — профиль во всю ширину (название и размер видны целиком) */
+.ctor-bar .addon-row--tag { grid-template-columns: minmax(0, 1fr) 88px 26px; grid-template-areas: "tag side x" "prof prof prof"; gap: 4px 5px; padding: 4px 4px 5px 8px;
+  border: 1px solid var(--c-border); border-left: 3px solid var(--k, var(--c-muted)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--k, var(--c-muted)) 5%, var(--c-surface)); }
+.ctor-bar .addon-row--tag.addon-row--unit { grid-template-columns: minmax(0, 1fr) 88px 88px 26px; grid-template-areas: "tag side unit x" "prof prof prof prof"; }
+.ctor-bar .addon-row--tag.addon-row--pil { grid-template-columns: auto minmax(0, 1fr) 24px 26px; grid-template-areas: "tag line show x" "prof prof prof prof"; }
+.ctor-bar .addon-row--tag select { padding: 4px 6px; }
+.addon-row--tag > .addon-tag { grid-area: tag; }
+.addon-row--tag > .addon-row__side { grid-area: side; }
+.addon-row--tag > .addon-row__unit { grid-area: unit; }
+.addon-row--tag > .addon-row__line { grid-area: line; }
+.addon-row--tag > .addon-row__prof { grid-area: prof; }
+.addon-row--tag > .addon-row__show { grid-area: show; }
+.addon-row--tag > .addon-row__x { grid-area: x; }
+.addon-tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 700; line-height: 1.2; color: var(--c-text); }
 .ctor-bar .addon-row .icon-btn { width: 26px; height: 26px; font-size: 12px; }
 .addon-row__show { width: 24px; height: 24px; padding: 0; border: 1px solid var(--c-border); border-radius: 6px; background: var(--c-surface); color: var(--c-muted); cursor: pointer; }
 .addon-row__show:hover { color: var(--c-primary); border-color: var(--c-primary); }
 .addon-sugg { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 11.5px; color: var(--c-muted); }
 .addon-sugg .link-btn { font-size: 11.5px; font-weight: 600; text-decoration: none; }
 .addon-hint { margin: 0; padding: 5px 8px; font-size: 11.5px; line-height: 1.35; color: var(--c-warn); background: color-mix(in srgb, var(--c-warn) 9%, var(--c-surface)); border-radius: var(--radius-sm); }
-/* Доборы: выбор сторон — схема окна с кнопками по краям; «Куда» — изделие или блок; значок строки повёрнут к своей стороне */
-.addon-to { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center; }
-.addon-sides { display: grid; grid-template-columns: 46px 58px 46px; grid-template-rows: 28px 40px 28px; gap: 3px; }
-.addon-sides__win { grid-area: 2 / 2; border: 2px solid #9aa6b4; border-radius: 3px; background: linear-gradient(135deg, #e3f0fa, #b9d7ee); }
-.addon-side { display: grid; place-items: center; padding: 0; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--c-muted); background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 6px; cursor: pointer; }
-.addon-side--top { grid-area: 1 / 2; } .addon-side--left { grid-area: 2 / 1; } .addon-side--right { grid-area: 2 / 3; } .addon-side--bottom { grid-area: 3 / 2; }
-.addon-side:hover { border-color: var(--c-primary); color: var(--c-text); }
+/* Доборы: схема изделия — доборы полосами на своих сторонах с подписью, пилястры по импостам, кнопки сторон у краёв;
+   «Куда» — изделие или блок (блок — цветом темы) */
+.addon-to { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+.addon-map { position: relative; width: 252px; height: 172px; border-radius: var(--radius-sm); background: var(--c-surface-2); }
+.addon-map__fig, .addon-map__fig > .am { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.addon-side { position: absolute; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0 3px; font: inherit; font-size: 11.5px; font-weight: 600; line-height: 1; white-space: nowrap;
+  color: var(--c-ink-3); background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 6px; cursor: pointer; }
+.addon-side__ck { flex: none; display: grid; place-items: center; width: 13px; height: 13px; font-size: 10px; font-weight: 800; line-height: 1; border: 1.5px solid var(--c-faint); border-radius: 3px; background: var(--c-surface); }
+.addon-side:is(:hover, :focus-visible) { border-color: var(--c-primary); color: var(--c-text); outline: none; }
+.addon-side:focus-visible { box-shadow: 0 0 0 2px var(--c-primary-line); }
 .addon-side.is-on { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
-.addon-to__info { display: grid; gap: 4px; min-width: 0; }
+.addon-side.is-on .addon-side__ck { color: var(--c-primary); border-color: #fff; background: #fff; }
+.addon-to__info { display: grid; gap: 5px; min-width: 0; align-content: center; }
 .addon-to__seg { flex-wrap: wrap; }
 .addon-to__info small { font-size: 11px; line-height: 1.35; }
-.ctor-bar .addon-row--pic.addon-row--unit { grid-template-columns: 34px 84px 78px minmax(0, 1fr) 26px; }
-.addon-row__pic svg { transition: transform .15s; }
-.addon-row__pic[data-side="top"] svg { transform: rotate(180deg); }
-.addon-row__pic[data-side="left"] svg { transform: rotate(90deg) scale(.62); }
-.addon-row__pic[data-side="right"] svg { transform: rotate(-90deg) scale(.62); }
-@media (pointer: coarse) {
-  .addon-sides { grid-template-columns: 56px 64px 56px; grid-template-rows: 40px 44px 40px; gap: 4px; }
-  .addon-side { font-size: 13px; }
+.addon-to__size { color: var(--c-ink-3); }
+.addon-to__size b { font-variant-numeric: tabular-nums; }
+/* рисунок схемы (SVG строкой) — цветами темы */
+.am text { font-family: var(--font); }
+.am-frame { fill: var(--c-surface); stroke: var(--c-ink-3); stroke-width: 1.3; }
+.am-frame.is-target { stroke: var(--c-primary); stroke-width: 2.4; }
+.am-glass { fill: color-mix(in srgb, #4f97d1 16%, var(--c-surface)); stroke: color-mix(in srgb, var(--c-ink-3) 45%, var(--c-surface)); stroke-width: .8; }
+.am-mull { fill: var(--c-surface); stroke: var(--c-ink-3); stroke-width: 1; }
+.am-bar { fill: color-mix(in srgb, var(--k) 20%, var(--c-surface)); stroke: var(--k); stroke-width: 1.2; }
+.am-bar--stand { --k: var(--c-warn); }
+.am-bar--exp { --k: var(--c-ok); }
+.am-bar--other { --k: var(--c-muted); }
+.am-bar--flat { stroke-dasharray: 3 2; }
+.am-pil { fill: color-mix(in srgb, #7356b8 26%, var(--c-surface)); stroke: #7356b8; stroke-width: 1.2; }
+.am-rec { fill: none; stroke: var(--c-warn); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.am-ghost { fill: color-mix(in srgb, var(--c-primary) 22%, var(--c-surface)); stroke: var(--c-primary); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.am-ghost--hint { fill: var(--c-surface); }
+.am-hit { fill: transparent; cursor: pointer; }
+.am [data-side] { cursor: pointer; }
+.am-t { font-size: 8.5px; font-weight: 600; fill: var(--c-text); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.am-t--pil { fill: #5a3f9e; paint-order: stroke; stroke: var(--c-surface); stroke-width: 3px; stroke-linejoin: round; }
+.am-blk { font-size: 9.5px; fill: var(--c-muted); text-anchor: middle; dominant-baseline: central; pointer-events: none; paint-order: stroke; stroke: var(--c-surface); stroke-width: 3px; stroke-linejoin: round; }
+.am-blk.is-target { fill: var(--c-primary); font-weight: 700; }
+@media (max-width: 480px) {
+  .addon-to { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .addon-to__info { justify-self: stretch; }
+  /* пилястра на телефоне: линия импостов шире (◎ — во второй строке под ✕) */
+  .ctor-bar .addon-row--tag.addon-row--pil { grid-template-columns: auto minmax(0, 1fr) 26px; grid-template-areas: "tag line x" "prof prof show"; }
 }
+@media (pointer: coarse) { .addon-side { font-size: 12.5px; } }
 /* Детали расчёта: сегменты */
 .ctor-bar__chips .stage-spec { margin: 0; padding: 2px; gap: 2px; border: 0; border-radius: var(--radius-sm); background: var(--c-tint); }
 .ctor-bar__chips .stage-spec__btn { height: 24px; gap: 5px; padding: 0 8px; border-radius: calc(var(--radius-sm) - 2px); font-size: 12px; color: var(--c-ink-4); }
@@ -3833,16 +3905,12 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .bd-rules li { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--c-surface-2); font-size: 13px; }
 .bd-rules li.is-off { opacity: .5; }
 .bd-rules__p { flex: none; min-width: 92px; font-weight: 700; color: var(--c-ink-2); }
-/* Доборы и пилястры: плитки «добавить» с разрезом профиля, строки с рисунком */
-.addon-add { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+/* Доборы и пилястры: кнопки «добавить» надписями */
+.addon-add { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
 .addon-add__b { display: grid; justify-items: center; gap: 1px; padding: 5px 4px 6px; font: inherit; color: var(--c-text); background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 8px; cursor: pointer; }
 .addon-add__b:hover { border-color: var(--c-primary); background: var(--c-primary-soft); }
 .addon-add__b b { font-size: 11.5px; font-weight: 600; }
 .addon-add__b small { font-size: 10px; color: var(--c-muted); }
-.addon-add__pic { display: block; width: 54px; height: 34px; }
-.addon-add__pic svg, .addon-row__pic svg { width: 100%; height: 100%; display: block; }
-.addon-row--pic { grid-template-columns: 38px 84px minmax(0, 1fr) 30px; }
-.addon-row__pic { display: inline-block; width: 38px; height: 24px; flex: none; border-radius: 5px; background: var(--c-surface-2); }
 .pil-list__head { align-items: center; }
 .pil-list__head b { font-size: 12.5px; }
 .pil-list__head small { font-size: 11px; }

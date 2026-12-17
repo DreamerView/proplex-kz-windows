@@ -9,7 +9,7 @@ import SettingsForm from '../components/SettingsForm.js';
 import PriceImport from '../components/PriceImport.js';
 import { lookups, loadLookups, opt, ROLES } from '../lookups.js';
 import { money } from '../format.js';
-import { ADDON_ICONS, CONN_ICONS } from '../profileIcons.js';
+import { ADDON_ICONS, connElementIcon } from '../profileIcons.js';
 import { SLOPE_PLAN, SILL_SECTION } from '../nodeFigs.js';
 
 /** Разделы: заголовок и одна строка — что здесь. Подробности «как считается» — в свёрнутом блоке раздела. */
@@ -788,7 +788,7 @@ export default {
     const kindOf = (k) => ADDON_KINDS.find((x) => x.k === k);
     const inKind = (a, k) => k.kinds.includes(a.conn_kind);
     const addonKindCount = (k) => addonItems.value.filter((a) => inKind(a, k) && sysMatch(a, addonSys.value, lookups.systems)).length;
-    const kindIcon = (k) => (k.k === 'conn' ? CONN_ICONS.h : ADDON_ICONS[k.ico] || ADDON_ICONS.other);
+    const kindIcon = (k) => (k.k === 'conn' ? connElementIcon('h') : ADDON_ICONS[k.ico] || ADDON_ICONS.other);
     /** Новая строка в выбранном виде — сразу с этим видом. */
     const addonKindDefaults = computed(() => {
       const k = kindOf(addonKind.value);

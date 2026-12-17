@@ -87,7 +87,9 @@ export function presetIcon(kind) {
  * на подкладке, штапик. Соединитель: скрытая «косточка» в пазах рам, H-профиль с полками, планка с губками,
  * труба (камеры + стальная труба), эркерная труба с переходниками, угловой квадрат со сталью.
  * Улица — сверху, помещение — снизу. Эркер/угол стоят «на оси»: a — от оси до торца рамы, q — до улицы, p — до комнаты.
- * o: { kind, gap, fin, fout, depth, frame, angle, width, engage, axis: [a, q, p], size, adapter, chambers, measure, icon }
+ * o: { kind, gap, fin, fout, depth, frame, angle, width, engage, axis: [a, q, p], size, adapter, chambers, measure, icon, turn,
+ *      brief — только зазор (у эркера и угла — наружный контур и угол), fs — во сколько раз крупнее подписи, ext — сколько рамы видно, мм,
+ *      turn — кратко, блоки друг над другом: узел повёрнут на 90° (рамы сверху и снизу, улица слева) }
  */
 export function connSection(o) {
   const kind = o.kind || 'strip';
@@ -102,7 +104,8 @@ export function connSection(o) {
   // Ось соединителя: a — до торца рамы, q — до улицы (y = 0), p — до комнаты (y = D)
   const a = ax ? ax[0] : G / 2, q = ax ? ax[1] || ax[0] : D / 2, p = ax ? ax[2] || ax[0] : D - q;
   const fin = Math.max(0, +(o.fin ?? G) || 0), fout = Math.max(0, +(o.fout ?? G) || 0);
-  const ext = icon ? 8 : 26;
+  const ext = +o.ext > 0 ? +o.ext : icon ? 8 : 26;
+  const brief = !!o.brief, fs = +o.fs > 0 ? +o.fs : 1;
   const n = (v) => +(+v).toFixed(2);
   const T = ' font-family="Segoe UI, system-ui, sans-serif"';
   const st = (c = '#8d949b', w = 0.5) => ' stroke="' + c + '" stroke-width="' + w + '"';
@@ -256,51 +259,82 @@ export function connSection(o) {
     return '<svg viewBox="' + vb.map(n).join(' ') + '" class="pfi" aria-hidden="true">' + place(-1) + place(1) + c + '</svg>';
   }
 
+  // ---------- Кратко, блоки друг над другом (o.turn): тот же узел, повёрнутый на 90° — рамы сверху и снизу,
+  //            улица слева, помещение справа; надписи и размер зазора прямо ----------
+  if (brief && o.turn && Z >= 180) {
+    const Fs = 5.4 * fs, Ls = 7 * fs, rr = (v) => Math.round(v * 10) / 10;
+    const tx = (x, y, t, size, color, anchor, extra = '') => '<text x="' + n(x) + '" y="' + n(y) + '" font-size="' + n(size) + '" fill="' + color + '" text-anchor="' + anchor + '"' + T + extra + '>' + t + '</text>';
+    // поворот (x, y) → (y, −x): улица (y < 0) — слева, рамы — сверху и снизу
+    const bx0 = minY, bx1 = maxY, by0 = -maxX, by1 = -minX;
+    const dx = Math.min(bx0, 0) - 5;                       // размерная линия зазора — со стороны улицы
+    const gl = G > 0.4 ? 'зазор ' + rr(G) : 'встык';
+    let t = '<g transform="rotate(-90)">' + place(-1) + place(1) + c + (axial ? '<circle cx="0" cy="' + n(q) + '" r="1.1" fill="#b5521d"/>' : '') + '</g>';
+    if (G > 0.4) t += '<path d="M' + n(dx - 2.5) + ' ' + n(-G / 2) + 'h5M' + n(dx - 2.5) + ' ' + n(G / 2) + 'h5M' + n(dx) + ' ' + n(-G / 2) + 'V' + n(G / 2) + '" stroke="#b5521d" stroke-width=".7"/>';
+    t += tx(dx - 4, Fs * 0.36, gl, Fs, '#b5521d', 'end', ' font-weight="600"');
+    const ly = (by0 - G / 2) / 2 + Ls * 0.36;               // посередине верхней рамы
+    t += tx(dx - 4, ly, 'улица', Ls, '#8a7d70', 'end') + tx(bx1 + 4, ly, 'помещение', Ls, '#8a7d70', 'start');
+    const left = Math.min(dx - 4 - 0.6 * Fs * gl.length, dx - 4 - 0.6 * Ls * 5) - 2, right = bx1 + 4 + 0.6 * Ls * 9 + 2;
+    const vb = [left, by0 - 2, right - left, by1 - by0 + 4];
+    return '<svg viewBox="' + vb.map(n).join(' ') + '" class="conn-sec" role="img" aria-label="Разрез соединения блоков друг над другом">' + t + '</svg>';
+  }
+
   // ---------- Размеры и подписи ----------
+  const F = n(5.4 * fs);
   const dim = (x1, x2, y, label, up, color = '#b5521d') => {
     if (!(x2 - x1 > 0.4)) return '';
-    const ty = up ? y - 2.4 : y + 6.4;
-    return '<path d="M' + n(x1) + ' ' + n(y - 2.5) + 'v5M' + n(x2) + ' ' + n(y - 2.5) + 'v5M' + n(x1) + ' ' + n(y) + 'H' + n(x2) + '" stroke="' + color + '" stroke-width=".45"/>'
-      + '<text x="' + n((x1 + x2) / 2) + '" y="' + n(ty) + '" font-size="5.4" fill="' + color + '" text-anchor="middle"' + T + '>' + label + '</text>';
+    const ty = up ? y - (brief ? 3.8 : 2.4) : y + 1 + F;
+    return '<path d="M' + n(x1) + ' ' + n(y - 2.5) + 'v5M' + n(x2) + ' ' + n(y - 2.5) + 'v5M' + n(x1) + ' ' + n(y) + 'H' + n(x2) + '" stroke="' + color + '" stroke-width="' + (brief ? '.7' : '.45') + '"/>'
+      + '<text x="' + n((x1 + x2) / 2) + '" y="' + n(ty) + '" font-size="' + F + '" fill="' + color + '" text-anchor="middle"' + T + (brief ? ' font-weight="600"' : '') + '>' + label + '</text>';
   };
   let dims = '';
   const r1 = (v) => Math.round(v * 10) / 10;
   if (!axial) {
     let yt = -8;
     const hasW = W > 0 && (kind === 'h' || kind === 'plate' || kind === 'strip');
-    if (hasW) dims += dim(-W / 2, W / 2, yt - 11, 'ширина ' + r1(W) + ' (заход по ' + r1(E) + ')', true, '#6b5a48');
+    if (hasW && !brief) dims += dim(-W / 2, W / 2, yt - 11, 'ширина ' + r1(W) + ' (заход по ' + r1(E) + ')', true, '#6b5a48');
     if (G > 0.4) dims += dim(-G / 2, G / 2, yt, 'зазор ' + r1(G), true);
-    else dims += '<text x="0" y="' + (yt - 2) + '" font-size="5.4" fill="#b5521d" text-anchor="middle"' + T + '>встык</text>';
-    if (!hasW && fout > 0 && Math.abs(fout - G) > 0.5) dims += dim(-fout / 2, fout / 2, yt - 11, 'лицо снаружи ' + fout, true, '#6b5a48');
-    if (fin > 0 && !(kind === 'strip' && hasW)) dims += dim(-fin / 2, fin / 2, D + 10, 'изнутри ' + fin, false);
-    minY = Math.min(minY, yt - 21); maxY = Math.max(maxY, D + 18);
+    else dims += '<text x="0" y="' + (yt - 2) + '" font-size="' + F + '" fill="#b5521d" text-anchor="middle"' + T + '>встык</text>';
+    if (!brief && !hasW && fout > 0 && Math.abs(fout - G) > 0.5) dims += dim(-fout / 2, fout / 2, yt - 11, 'лицо снаружи ' + fout, true, '#6b5a48');
+    if (!brief && fin > 0 && !(kind === 'strip' && hasW)) dims += dim(-fin / 2, fin / 2, D + 10, 'изнутри ' + fin, false);
+    if (brief) { minY = Math.min(minY, yt - 5.8 - F); maxY = Math.max(maxY, D + 4); } else { minY = Math.min(minY, yt - 21); maxY = Math.max(maxY, D + 18); }
   } else {
     // ось, расстояние a, контуры замера и угол
     dims += '<circle cx="0" cy="' + n(q) + '" r="1.1" fill="#b5521d"/>';
     const [ex, ey] = toG(-1, 0, q);
-    dims += '<path d="M' + n(ex) + ' ' + n(ey) + 'L0 ' + n(q) + '" stroke="#b5521d" stroke-width=".4" stroke-dasharray="1.2 1"/>';
-    dims += '<text x="' + n(ex / 2) + '" y="' + n((ey + q) / 2 - 2) + '" font-size="5" fill="#b5521d" text-anchor="middle"' + T + '>a ' + r1(a) + '</text>';
+    if (!brief) {
+      dims += '<path d="M' + n(ex) + ' ' + n(ey) + 'L0 ' + n(q) + '" stroke="#b5521d" stroke-width=".4" stroke-dasharray="1.2 1"/>';
+      dims += '<text x="' + n(ex / 2) + '" y="' + n((ey + q) / 2 - 2) + '" font-size="5" fill="#b5521d" text-anchor="middle"' + T + '>a ' + r1(a) + '</text>';
+    }
     if (Z < 180) {
       const ao = toG(-1, a + q * ct, 0), ai = toG(-1, a - p * ct, D);
-      dims += '<circle cx="' + n(ao[0]) + '" cy="' + n(ao[1]) + '" r="1" fill="#b5521d"/><text x="' + n(ao[0]) + '" y="' + n(ao[1] - 3) + '" font-size="5.2" fill="#b5521d" text-anchor="middle"' + T + '>наружный контур: ' + r1(2 * (a + q * ct)) + '</text>';
+      // Кратко «зазор» у наружного контура — только если это и есть зазор (оси из справочника, замер по наружному контуру);
+      // без осей контур на рисунке условный — число не пишем, зазор в подписи под рисунком
+      const outGap = brief && ax && (o.measure || 'out') === 'out', outLbl = !brief || outGap;
+      if (outLbl) dims += '<circle cx="' + n(ao[0]) + '" cy="' + n(ao[1]) + '" r="1" fill="#b5521d"/><text x="' + n(ao[0]) + '" y="' + n(ao[1] - 3) + '" font-size="' + n(5.2 * fs) + '" fill="#b5521d" text-anchor="middle"' + T + (brief ? ' font-weight="600"' : '') + '>' + (brief ? 'зазор ' + r1(G) : 'наружный контур: ' + r1(2 * (a + q * ct))) + '</text>';
       // Угол — дугой от вершины внутреннего контура (в помещении), под ним — размер по внутреннему контуру
       const Ra = 15, rad = (th * Math.PI) / 180, cx = ai[0], cy = ai[1];
       const x1 = -Ra * Math.cos(rad), y1 = cy + Ra * Math.sin(rad);
       dims += '<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="1" fill="#2f6fb0"/>';
       dims += '<path d="M' + n(cx + x1) + ' ' + n(y1) + 'A' + Ra + ' ' + Ra + ' 0 0 0 ' + n(cx - x1) + ' ' + n(y1) + '" fill="none" stroke="#b5521d" stroke-width=".6" stroke-dasharray="2 1.4"/>'
-        + '<text x="' + n(cx) + '" y="' + n(cy + Ra + 8) + '" font-size="8" font-weight="700" fill="#b5521d" text-anchor="middle"' + T + '>' + Z + '°</text>'
-        + '<text x="' + n(cx) + '" y="' + n(cy + Ra + 16) + '" font-size="5.2" fill="#2f6fb0" text-anchor="middle"' + T + '>внутренний контур: ' + r1(Math.max(0, 2 * (a - p * ct))) + '</text>';
-      minY = Math.min(minY, ao[1] - 10); maxY = Math.max(maxY, cy + Ra + 19);
+        + '<text x="' + n(cx) + '" y="' + n(cy + Ra + 8 * fs) + '" font-size="' + n(8 * fs) + '" font-weight="700" fill="#b5521d" text-anchor="middle"' + T + '>' + Z + '°</text>'
+        + (brief ? '' : '<text x="' + n(cx) + '" y="' + n(cy + Ra + 16) + '" font-size="5.2" fill="#2f6fb0" text-anchor="middle"' + T + '>внутренний контур: ' + r1(Math.max(0, 2 * (a - p * ct))) + '</text>');
+      minY = Math.min(minY, !outLbl ? ao[1] - 2 : brief ? ao[1] - 4 - 5.2 * fs : ao[1] - 10); maxY = Math.max(maxY, brief ? cy + Ra + 8 * fs + 2 : cy + Ra + 19);
     } else {
       dims += dim(-G / 2, G / 2, -8, 'зазор ' + r1(G), true);
-      minY = Math.min(minY, -18);
+      minY = Math.min(minY, brief ? -13.8 - F : -18);
     }
   }
-  const ulY = minY - 4, poY = maxY + 10;
-  const vb = [minX - 4, ulY - 8, maxX - minX + 8, poY + 4 - (ulY - 8)];
+  const L7 = 7 * fs;
+  // Кратко (прямой узел): «улица» и «помещение» — слева над и под рамой, рисунок ниже и крупнее; иначе — по центру сверху и снизу
+  const side = brief && !axial;
+  const ulY = side ? -2.5 : minY - 4, poY = side ? D + 2 + L7 : maxY + 3 + L7;
+  if (side) { minY = Math.min(minY, -L7 - 4); maxY = Math.max(maxY, poY); }
+  const top = side ? minY - 2 : ulY - L7 - 1, bot = side ? maxY + 3 : poY + 4;
+  const vb = [minX - 4, top, maxX - minX + 8, bot - top];
+  const lx = side ? ' x="' + n(minX + 1) + '" text-anchor="start"' : ' x="0" text-anchor="middle"';
   let s = '<svg viewBox="' + vb.map(n).join(' ') + '" class="conn-sec" role="img" aria-label="Разрез соединения блоков">';
-  s += '<text x="0" y="' + n(ulY) + '" font-size="7" fill="#8a7d70" text-anchor="middle"' + T + '>улица</text>';
-  s += '<text x="0" y="' + n(poY) + '" font-size="7" fill="#8a7d70" text-anchor="middle"' + T + '>помещение</text>';
+  s += '<text' + lx + ' y="' + n(ulY) + '" font-size="' + n(L7) + '" fill="#8a7d70"' + T + '>улица</text>';
+  s += '<text' + lx + ' y="' + n(poY) + '" font-size="' + n(L7) + '" fill="#8a7d70"' + T + '>помещение</text>';
   s += place(-1) + place(1) + c + dims;
   return s + '</svg>';
 }
@@ -317,3 +351,59 @@ export const CONN_ICONS = {
     + '<circle cx="44" cy="20" r="8" fill="#fbf1e4" stroke="#a87a52" stroke-width=".7" stroke-dasharray="1.6 1.2"/>'),
 };
 
+/**
+ * Сам соединитель в разрезе — без рам, крупно и чётко (строки меню, карточки, справочник).
+ * Как в разрезе узла: улица сверху, помещение снизу, рамы встают слева и справа.
+ * Цвета — классами .cei в app.css (контур currentColor, заливка — фон темы), без полупрозрачных градиентов.
+ */
+const CE = (() => {
+  const ring = (cx, cy, r, cls) => '<circle class="' + cls + '" cx="' + cx + '" cy="' + cy + '" r="' + r + '"/>';
+  // Труба в разрезе: корпус, камеры (перемычки), стальная труба внутри
+  const tube = (cx, cy, r, spokes) => {
+    let s = ring(cx, cy, r, 'ce-b') + ring(cx, cy, +(r * 0.78).toFixed(2), 'ce-w');
+    if (spokes) {
+      for (let k = 0; k < 4; k++) {
+        const an = Math.PI / 4 + (k * Math.PI) / 2, r1 = r * 0.78, r2 = r * 0.5;
+        s += '<path class="ce-w" d="M' + (cx + r1 * Math.cos(an)).toFixed(2) + ' ' + (cy + r1 * Math.sin(an)).toFixed(2) + 'L' + (cx + r2 * Math.cos(an)).toFixed(2) + ' ' + (cy + r2 * Math.sin(an)).toFixed(2) + '"/>';
+      }
+      s += ring(cx, cy, +(r * 0.5).toFixed(2), 'ce-w');
+    }
+    return s + ring(cx, cy, +(r * 0.33).toFixed(2), 'ce-st');
+  };
+  // Адаптер (седло): плоский к раме, вогнутый по трубе радиуса r; ось трубы — начало координат, адаптер — вправо
+  const saddle = (r, len, half) => {
+    const x0 = Math.sqrt(r * r - half * half).toFixed(2);
+    return '<path class="ce-a" d="M' + x0 + ' ' + (-half) + 'H' + len + 'V' + half + 'H' + x0 + 'A' + r + ' ' + r + ' 0 0 0 ' + x0 + ' ' + (-half) + 'Z"/>';
+  };
+  return {
+    // H-профиль: полки по лицу с двух сторон (с губками), стенка с камерой между рамами
+    h: '<path class="ce-b" d="M5 4.5H43V11.5H40.2V8.6H29.2V23.4H40.2V20.5H43V27.5H5V20.5H7.8V23.4H18.8V8.6H7.8V11.5H5Z"/>'
+      + '<rect class="ce-w" x="21.4" y="11.4" width="5.2" height="9.2" rx="1"/>',
+    // Скрытый соединитель («косточка»): полоса с замками-«ласточкиными хвостами» в пазы обеих рам
+    strip: '<path class="ce-b" d="M3.5 9.5L12 13.2H36L44.5 9.5V22.5L36 18.8H12L3.5 22.5Z"/>'
+      + '<path class="ce-w" d="M24 13.2V18.8"/>',
+    // Соединительная планка: тонкая накладка по лицу с губками и язычком в зазор
+    plate: '<path class="ce-b" d="M4 9H44V15.6H41.2V12.4H26.4V22.5Q24 25 21.6 22.5V12.4H6.8V15.6H4Z"/>',
+    // Соединительная труба: камеры и стальная труба внутри
+    pipe: tube(24, 16, 13.5, true),
+    // Эркерная труба с адаптерами с двух сторон — рамы расходятся под углом (135°)
+    bay: '<g transform="translate(24 12) rotate(22.5)">' + saddle(9.1, 18.5, 5.2) + '</g>'
+      + '<g transform="translate(24 12) rotate(157.5)">' + saddle(9.1, 18.5, 5.2) + '</g>' + tube(24, 12, 8.8, false),
+    // Угловой квадрат 90°: квадрат на ребре, камеры и стальной квадрат внутри
+    corner: '<path class="ce-b" d="M24 2L38 16L24 30L10 16Z"/><path class="ce-w" d="M24 5.4L34.6 16L24 26.6L13.4 16Z"/>'
+      + '<path class="ce-w" d="M24 5.4V9.8M34.6 16H30.2M24 26.6V22.2M13.4 16H17.8"/>'
+      + '<path class="ce-s" d="M24 9.8L30.2 16L24 22.2L17.8 16Z"/><path class="ce-h" d="M24 13L27 16L24 19L21 16Z"/>',
+    // Адаптер трубы: седло к раме, вогнутое по трубе (труба — пунктиром)
+    adapter: '<g transform="translate(31 16) rotate(180)">' + saddle(9.1, 24, 7.5) + '</g>'
+      + '<path class="ce-l" d="M7 8.5H4.6V11.6M7 23.5H4.6V20.4"/>' + ring(31, 16, 9.1, 'ce-d'),
+    // Соединительный профиль без размеров: вставка на всю глубину с камерами
+    insert: '<rect class="ce-b" x="18.5" y="3.5" width="11" height="25" rx="1.6"/><path class="ce-w" d="M20.6 11.6H27.4M20.6 20.4H27.4"/>',
+  };
+})();
+const CE_CACHE = {};
+/** Значок соединителя по виду; «лапша» без ширины (art.conn_width) — вставка на всю глубину. */
+export function connElementIcon(kind, art) {
+  let k = CE[kind] ? kind : 'insert';
+  if (k === 'strip' && art && !(+art.conn_width > 0)) k = 'insert';
+  return (CE_CACHE[k] ??= '<svg viewBox="0 0 48 32" class="pfi cei cei--' + k + '" aria-hidden="true">' + CE[k] + '</svg>');
+}

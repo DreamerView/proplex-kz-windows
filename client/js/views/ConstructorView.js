@@ -10,7 +10,7 @@ import Ico from '../components/Ico.js';
 import JointIcon from '../components/JointIcon.js';
 import TplIcon from '../components/TplIcon.js';
 import ParamTiles from '../hwkit/ParamTiles.js';
-import { CONN_ICONS, ADDON_ICONS, splitIcon, connSection } from '../profileIcons.js';
+import { splitIcon, connSection, connElementIcon } from '../profileIcons.js';
 import { hwOptIcon, glassOptIcon } from '../optIcons.js';
 import { SLOPE_PLAN } from '../nodeFigs.js';
 import CutBar from '../components/CutBar.js';
@@ -18,7 +18,7 @@ import { DRILL_DOC } from '../drillDoc.js';
 import { glassLook, LOOK_TONES } from '../glassKind.js';
 import { slotIcon, kitIcon, kitIconKey } from '../hwkit/icons.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
-  joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps } from '../construction.js';
+  joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps, connAngle } from '../construction.js';
 
 // Объёмные виды (поворот / 3D и «Живой») — отдельными файлами, когда их открыли: страница расчёта грузится легче
 const loadTurn = () => import('../components/ProductTurn.js');
@@ -226,12 +226,15 @@ export default {
               <span class="bar-chip__t">Доборы</span><b v-if="addonsCount" class="bar-chip__n">{{ addonsCount }}</b><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'addons'" class="bar-drop__body bar-drop__body--wide">
               <div class="bar-drop__head"><b>Доборы и пилястры</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
-          <!-- Куда и с каких сторон: стороны — несколько сразу (схема окна), у составного изделия — всё изделие или один блок -->
+          <!-- Куда и с каких сторон: схема изделия — доборы на своих сторонах с подписями, пилястры; кнопки сторон у краёв (несколько сразу).
+               У составного изделия — всё изделие или один блок -->
           <div class="addon-to">
-            <div class="addon-sides" role="group" aria-label="Стороны добора">
-              <button v-for="sd in ADD_SIDES" :key="sd.k" type="button" class="addon-side" :class="['addon-side--' + sd.k, { 'is-on': addSides.includes(sd.k) }]"
-                      :aria-pressed="addSides.includes(sd.k) ? 'true' : 'false'" :title="'Ставить ' + SIDE_NAMES[sd.k]" @click="toggleAddSide(sd.k)">{{ sd.t }}</button>
-              <span class="addon-sides__win" aria-hidden="true"></span>
+            <div class="addon-map" role="group" aria-label="Стороны добора" @click="onMapClick">
+              <div class="addon-map__fig" v-html="addonMap.svg"></div>
+              <button v-for="sd in addonMap.btns" :key="sd.k" type="button" class="addon-side" :class="{ 'is-on': addSides.includes(sd.k) }" :style="sd.style"
+                      :aria-pressed="addSides.includes(sd.k) ? 'true' : 'false'" :title="'Расширитель и другой добор — ' + SIDE_NAMES[sd.k] + (addSides.includes(sd.k) ? ' (снять отметку)' : '')"
+                      @click.stop="toggleAddSide(sd.k)" @mouseenter="sideHover = sd.k" @mouseleave="sideHover = ''" @focus="sideHover = sd.k" @blur="sideHover = ''">
+                <span class="addon-side__ck" aria-hidden="true">{{ addSides.includes(sd.k) ? '✓' : '' }}</span>{{ sd.t }}</button>
             </div>
             <div class="addon-to__info">
               <template v-if="addonUnits.length">
@@ -242,43 +245,48 @@ export default {
                 </div>
               </template>
               <small class="muted">{{ addSidesText }}</small>
+              <small v-if="result?.geometry.addons?.length" class="addon-to__size">С доборами: <b>{{ result.geometry.outer.w }}×{{ result.geometry.outer.h }}</b> мм</small>
             </div>
           </div>
-          <!-- Добавить: подставочный, расширитель, другой добор, пилястра — картинки профилей в разрезе -->
-          <div class="addon-add addon-add--4">
-            <button type="button" class="addon-add__b" @click="addAddon('stand')" title="Подставочный профиль под раму — на нём стоит окно, под него заводят подоконник и отлив. Ставится снизу">
-              <span class="addon-add__pic" v-html="ADDON_ICONS.stand"></span><b>Подставочный</b><small>снизу</small></button>
-            <button type="button" class="addon-add__b" @click="addAddon('exp')" title="Расширитель — надставка к раме: на отмеченные стороны (без отметок — сверху)">
-              <span class="addon-add__pic" v-html="ADDON_ICONS.exp"></span><b>Расширитель</b><small>{{ addSidesShort || 'сверху' }}</small></button>
-            <button type="button" class="addon-add__b" @click="addAddon('other')" title="Другой добор: нащельник, планка — на отмеченные стороны (без отметок — справа)">
-              <span class="addon-add__pic" v-html="ADDON_ICONS.other"></span><b>Другой</b><small>{{ addSidesShort || 'нащельник, планка' }}</small></button>
-            <button type="button" class="addon-add__b" @click="addPilaster" title="Пилястра — усиление импоста снаружи: идёт одним куском от края до края изделия вдоль линии импостов, через все пересечения. Ставится на выбранный импост, иначе — на линию, где она рекомендуется. Видна на чертеже «Снаружи» и в 3D">
-              <span class="addon-add__pic" v-html="ADDON_ICONS.pilaster"></span><b>Пилястра</b><small>на импост</small></button>
+          <!-- Добавить: подставочный, расширитель, другой добор, пилястра — надписями; наведение показывает на схеме, куда встанет -->
+          <div class="addon-add addon-add--txt">
+            <button type="button" class="addon-add__b addon-k--stand" @click="addAddon('stand')" @mouseenter="addHover = 'stand'" @mouseleave="addHover = ''" @focus="addHover = 'stand'" @blur="addHover = ''"
+                    title="Подставочный профиль под раму — на нём стоит окно, под него заводят подоконник и отлив. Ставится снизу">
+              <b><i aria-hidden="true">+</i> Подставочный</b><small>снизу</small></button>
+            <button type="button" class="addon-add__b addon-k--exp" @click="addAddon('exp')" @mouseenter="addHover = 'exp'" @mouseleave="addHover = ''" @focus="addHover = 'exp'" @blur="addHover = ''"
+                    title="Расширитель — надставка к раме: на отмеченные стороны (без отметок — сверху)">
+              <b><i aria-hidden="true">+</i> Расширитель</b><small>{{ addSidesShort || 'сверху' }}</small></button>
+            <button type="button" class="addon-add__b addon-k--other" @click="addAddon('other')" @mouseenter="addHover = 'other'" @mouseleave="addHover = ''" @focus="addHover = 'other'" @blur="addHover = ''"
+                    title="Другой добор: нащельник, планка — на отмеченные стороны (без отметок — справа)">
+              <b><i aria-hidden="true">+</i> Другой добор</b><small>{{ addSidesShort || 'нащельник, планка' }}</small></button>
+            <button type="button" class="addon-add__b addon-k--pil" @click="addPilaster" @mouseenter="addHover = 'pil'" @mouseleave="addHover = ''" @focus="addHover = 'pil'" @blur="addHover = ''"
+                    title="Пилястра — усиление импоста снаружи: идёт одним куском от края до края изделия вдоль линии импостов, через все пересечения. Ставится на выбранный импост, иначе — на линию, где она рекомендуется. Видна на чертеже «Снаружи» и в 3D">
+              <b><i aria-hidden="true">+</i> Пилястра</b><small>на импост</small></button>
           </div>
           <p v-if="pilHint" class="addon-hint">{{ pilHint }}</p>
           <!-- Что добавлено: доборы и пилястры одним списком -->
           <div v-if="c.addons?.length || pilRows.length" class="addon-list">
-            <div v-for="(a, i) in c.addons" :key="'a' + i" class="addon-row addon-row--pic" :class="{ 'addon-row--unit': addonUnits.length }">
-              <span class="addon-row__pic" :data-side="a.side" v-html="ADDON_ICONS[addonPic(a)]"></span>
-              <select v-model="a.side" title="С какой стороны"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select>
-              <select v-if="addonUnits.length" :value="a.unit ?? ''" title="Куда: всё изделие или один блок" @change="setAddonUnit(a, $event.target.value)">
+            <!-- Строка — карточка в две линии: вид, сторона (блок) и ✕; ниже профиль во всю ширину, чтобы название и размер читались -->
+            <div v-for="(a, i) in c.addons" :key="'a' + i" class="addon-row addon-row--tag" :class="['addon-k--' + addonPic(a), { 'addon-row--unit': addonUnits.length }]">
+              <span class="addon-tag">{{ ADDON_TAGS[addonPic(a)] }}</span>
+              <select v-model="a.side" class="addon-row__side" title="С какой стороны"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select>
+              <select v-if="addonUnits.length" class="addon-row__unit" :value="a.unit ?? ''" title="Куда: всё изделие или один блок" @change="setAddonUnit(a, $event.target.value)">
                 <option value="">изделие</option><option v-for="u in addonUnits" :key="u.path" :value="u.path">блок {{ u.n }}</option></select>
-              <select v-model.number="a.article_id" title="Профиль добора"><option v-for="ad in addonOpts(a.article_id)" :key="ad.id" :value="ad.id">{{ ad.name }}{{ +ad.addon_size ? ' (+' + ad.addon_size + ')' : ' (габарит 0)' }}</option></select>
-              <button type="button" class="icon-btn icon-btn--danger" title="Убрать добор" @click="c.addons.splice(i, 1)">✕</button>
+              <select v-model.number="a.article_id" class="addon-row__prof" title="Профиль добора"><option v-for="ad in addonOpts(a.article_id)" :key="ad.id" :value="ad.id">{{ ad.name }}{{ +ad.addon_size ? ' (+' + ad.addon_size + ')' : ' (габарит 0)' }}</option></select>
+              <button type="button" class="icon-btn icon-btn--danger addon-row__x" title="Убрать добор" @click="c.addons.splice(i, 1)">✕</button>
             </div>
-            <div v-for="row in pilRows" :key="'p' + row.key" class="addon-row addon-row--pic addon-row--pil">
-              <span class="addon-row__pic" v-html="ADDON_ICONS.pilaster"></span>
-              <select :value="row.key" @change="movePilaster(row, $event.target.value)" :title="'Линия импостов: ' + row.label + ', пилястра ' + row.len + ' мм' + (row.count > 1 ? ', импостов на линии ' + row.count : '')">
+            <div v-for="row in pilRows" :key="'p' + row.key" class="addon-row addon-row--tag addon-row--pil addon-k--pil">
+              <span class="addon-tag">Пилястра</span>
+              <select class="addon-row__line" :value="row.key" @change="movePilaster(row, $event.target.value)" :title="'Линия импостов: ' + row.label + ', пилястра ' + row.len + ' мм' + (row.count > 1 ? ', импостов на линии ' + row.count : '')">
                 <option v-for="m in mullionList" :key="m.key" :value="m.key" :disabled="!!m.pil && m.key !== row.key">{{ m.label }} · {{ m.len }} мм</option></select>
-              <select :value="row.pil" @change="togglePilaster(row, true, +$event.target.value)" title="Профиль пилястры">
+              <select class="addon-row__prof" :value="row.pil" @change="togglePilaster(row, true, +$event.target.value)" title="Профиль пилястры">
                 <option v-for="p in pilOpts(row.pil)" :key="p.id" :value="p.id">{{ p.name }}</option></select>
               <button type="button" class="addon-row__show" @click="showLine(row)" title="Показать импосты этой линии на чертеже">◎</button>
-              <button type="button" class="icon-btn icon-btn--danger" title="Убрать пилястру" @click="togglePilaster(row, false)">✕</button>
+              <button type="button" class="icon-btn icon-btn--danger addon-row__x" title="Убрать пилястру" @click="togglePilaster(row, false)">✕</button>
             </div>
           </div>
           <p v-for="row in mullionList.filter((m) => m.warn && !m.pil)" :key="'s' + row.key" class="addon-sugg">
             Рекомендуется пилястра: {{ row.label }}, {{ row.len }} мм <button type="button" class="link-btn" @click="togglePilaster(row, true)">+ добавить</button></p>
-          <p class="muted small" v-if="result?.geometry.addons?.length">С доборами: {{ result.geometry.outer.w }}×{{ result.geometry.outer.h }} мм</p>
 
             </div>
           </div>
@@ -487,11 +495,19 @@ export default {
                 <button type="button" :class="{ 'is-on': ctx.dir === 'v' }" @click="ctx.dir = 'v'" title="Соединитель вертикально — левый и правый блок">‖ рядом</button>
                 <button type="button" :class="{ 'is-on': ctx.dir === 'h' }" @click="ctx.dir = 'h'" title="Соединитель горизонтально — верхний и нижний блок">═ друг над другом</button>
               </span></div>
+            <!-- Как встанет: узел в разрезе (в масштабе) для соединителя под курсором или в фокусе; по умолчанию — первый -->
+            <div v-if="ctxPrevArt" class="ctx__prev" aria-live="polite">
+              <div class="ctx__prev-h"><b>Как встанет</b><small :class="{ 'is-warn': ctx.dir === 'h' && turnsBlocks(ctxPrevArt) }">{{ ctxCut }}</small></div>
+              <div class="ctx__fig" v-html="ctxPrevSvg"></div>
+              <div class="ctx__cap"><span :title="ctxPrevArt.name">{{ connMeta(ctxPrevArt).name }}</span><b>{{ pgap(ctxPrevArt) ? 'зазор ' + pgap(ctxPrevArt) + ' мм' : 'встык' }}</b></div>
+            </div>
             <div class="ctx__conns">
-              <button v-for="a in connectors" :key="a.id" type="button" class="ctx__conn" @click="ctxSplit(ctx.dir, a.id)" :title="a.name + (cgap(a) ? ' — зазор между рамами ' + cgap(a) + ' мм' : '') + (+a.conn_engage ? ', рама заходит на ' + +a.conn_engage + ' мм' : '') + (turnsBlocks(a) ? ' · ставится только между блоками рядом' : '')">
-                <span class="ctx__ci" v-html="CONN_ICONS[a.conn_kind] || CONN_ICONS.strip"></span>
-                <span class="ctx__cn"><b>{{ shortName(a.name) }}</b><small>{{ CONN_LABELS[a.conn_kind] || '' }}</small></span>
-                <span class="ctx__gap" v-if="cgap(a)">{{ cgap(a) }} мм</span>
+              <button v-for="a in connectors" :key="a.id" type="button" class="ctx__conn" :class="{ 'is-prev': ctxPrevArt === a }" @click="ctxSplit(ctx.dir, a.id)" @mouseenter="ctxPrev = a.id" @focus="ctxPrev = a.id"
+                      :title="a.name + (pgap(a) ? ' — зазор между рамами ' + pgap(a) + ' мм' : '') + (+a.conn_engage ? ', рама заходит на ' + +a.conn_engage + ' мм' : '') + (turnsBlocks(a) ? ' · ставится только между блоками рядом' : '')">
+                <span class="ctx__ci" v-html="connElementIcon(a.conn_kind, a)"></span>
+                <span class="ctx__cn"><b>{{ connMeta(a).name }}<span v-if="connMeta(a).note" class="ctx__note">{{ ' ' + connMeta(a).note }}</span></b>
+                  <small><template v-if="connMeta(a).brand">{{ connMeta(a).brand }} · </template>{{ CONN_LABELS[a.conn_kind] || '' }}<em v-if="ctx.dir === 'h' && turnsBlocks(a)" class="ctx__only"> · только рядом</em></small></span>
+                <span class="ctx__gap"><small>{{ pgap(a) ? 'зазор' : '' }}</small>{{ pgap(a) ? pgap(a) + ' мм' : 'встык' }}</span>
               </button>
               <p v-if="!connectors.length" class="muted small">Соединителей нет — добавьте их в «Материалы и цены → Доборы и соединители».</p>
             </div>
@@ -514,7 +530,7 @@ export default {
             <div class="conn-pick">
               <button v-for="a in connectors" :key="a.id" type="button" class="conn-card" :class="{ 'is-active': selJoint.conn.article_id === a.id }"
                       @click="setConn('article_id', a.id)" :title="a.name">
-                <span class="conn-card__pic" v-html="CONN_ICONS[a.conn_kind] || CONN_ICONS.strip"></span>
+                <span class="conn-card__pic" v-html="connElementIcon(a.conn_kind, a)"></span>
                 <b>{{ shortName(a.name) }}</b>
                 <small class="muted">зазор {{ cgap(a, selJoint.conn) }} мм<template v-if="+a.conn_engage"> · заход {{ +a.conn_engage }}</template><template v-if="+a.conn_axis"> · ось {{ +a.conn_axis }}</template> · лицо {{ a.conn_face_in ?? cgap(a, selJoint.conn) }}/{{ a.conn_face_out ?? cgap(a, selJoint.conn) }}</small>
               </button>
@@ -2951,7 +2967,7 @@ export default {
       return /подстав|донн/i.test(n) ? 'stand' : /расшир/i.test(n) ? 'exp' : 'other';
     }
     // ----- Добавление доборов: стороны (несколько сразу) и куда — всё изделие или блок составного изделия -----
-    const ADD_SIDES = [{ k: 'top', t: 'Верх' }, { k: 'left', t: 'Лево' }, { k: 'right', t: 'Право' }, { k: 'bottom', t: 'Низ' }];
+    const ADD_SIDES = [{ k: 'top', t: 'Сверху' }, { k: 'left', t: 'Слева' }, { k: 'right', t: 'Справа' }, { k: 'bottom', t: 'Снизу' }];
     const KIND_SIDE = { stand: 'bottom', exp: 'top', other: 'right' };
     const addSides = ref([]);
     const addTo = ref('');
@@ -2964,22 +2980,181 @@ export default {
     const addSidesText = computed(() => {
       const u = addonUnits.value.find((x) => x.path === addTo.value);
       return (addSides.value.length ? 'Расширитель и другой добор встанут ' + addSidesShort.value
-        : 'Отметьте стороны — добор встанет на каждую; без отметок расширитель — сверху, другой — справа')
-        + (u ? ' · только блок ' + u.n : '') + '. Подставочный — всегда снизу.';
+        : 'Отметьте стороны на схеме. Без отметок расширитель — сверху, другой — справа')
+        + (u ? ', только блок ' + u.n : '') + '. Подставочный — снизу.';
     });
     function toggleAddSide(sd) {
       addSides.value = addSides.value.includes(sd) ? addSides.value.filter((x) => x !== sd) : [...addSides.value, sd];
     }
+    /** Куда встанет новый добор этого вида: подставочный — снизу, остальные — на отмеченные стороны (без отметок — по виду). */
+    const sidesFor = (kind) => (kind === 'stand' ? ['bottom'] : (addSides.value.length ? addSides.value : [KIND_SIDE[kind]]));
     function addAddon(kind) {
       const art = pickAddon(kind);
       if (!art) return;
-      const sides = kind === 'stand' ? ['bottom'] : (addSides.value.length ? addSides.value : [KIND_SIDE[kind]]);
+      const sides = sidesFor(kind);
       const unit = addonUnits.value.some((u) => u.path === addTo.value) ? addTo.value : null;
       c.value.addons = [...(c.value.addons || []), ...sides.map((side) => (unit !== null ? { side, article_id: art.id, unit } : { side, article_id: art.id }))];
     }
     /** Строка добора: всё изделие или блок. */
     function setAddonUnit(a, v) {
       if (v === '') delete a.unit; else a.unit = v;
+    }
+    // ----- Схема в «Доборы и пилястры»: изделие (блоки, импосты), доборы полосами на своих сторонах с подписью,
+    //       пилястры по линии импостов; кнопки сторон у краёв; «сюда встанет» — пунктиром цвета темы -----
+    const ADDON_TAGS = { stand: 'Подставочный', exp: 'Расширитель', other: 'Другой добор' };
+    const sideHover = ref('');
+    const addHover = ref('');
+    const addonMap = computed(() => {
+      const VW = 252, VH = 172, BW = 70, BWH = 80, BH = 24, GH = 8, GAP = 3, FR = 5;
+      const g = result.value?.geometry;
+      const W = +g?.width || +c.value?.width || 1000, H = +g?.height || +c.value?.height || 1000;
+      const cat = catalog.value?.addons || [];
+      const frames = (g?.frames || []).length > 1 ? g.frames : [];
+      const units = new Map(frames.map((f, i) => [f.path, { x: +f.x, y: +f.y, w: +f.w, h: +f.h, n: i + 1 }]));
+      const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      // Доборы: вид, толщина полосы (примерно по «добавке к габариту», не тоньше 10 px), подписи от длинной к короткой
+      const items = [];
+      for (const a of c.value?.addons || []) {
+        if (!['top', 'bottom', 'left', 'right'].includes(a.side)) continue;
+        if (a.unit != null && !units.has(a.unit)) continue;        // блока уже нет — расчёт его не рисует
+        const art = cat.find((x) => +x.id === +a.article_id);
+        const size = +art?.addon_size || 0, kind = addonPic(a);
+        // «Другой»: первое слово названия без бренда (ПРОПЛЕКС …) — первое слово со строчными буквами
+        let nm = String(art?.name || '').trim();
+        const brand = String(art?.fit_brand || '').trim();
+        if (brand && nm.toLowerCase().startsWith(brand.toLowerCase() + ' ')) nm = nm.slice(brand.length + 1);
+        const word = kind === 'stand' ? 'подставочный' : kind === 'exp' ? 'расширитель' : (nm.split(/[\s(«,]+/).find((w) => /[a-zа-яё]/.test(w)) || 'добор').toLowerCase();
+        const short = kind === 'stand' ? 'подст.' : kind === 'exp' ? 'расш.' : word.length > 6 ? word.slice(0, 5) + '.' : word;
+        items.push({ side: a.side, unit: a.unit ?? null, kind, size, name: art?.name || '',
+          t: size > 0 ? Math.min(18, Math.max(10, 8 + size * 0.08)) : 9,
+          labels: size > 0 ? [word + ' ' + size, short + ' ' + size, String(size)] : [word, short] });
+      }
+      // Стопки полос: у блока — от его рамы; у всего изделия — снаружи стопок блоков, стоящих на том же краю изделия
+      const SIDES4 = ['top', 'bottom', 'left', 'right'];
+      const stackOf = (u, sd, flat) => items.filter((x) => x.unit === u && x.side === sd && (flat === undefined || (x.size <= 0) === flat)).reduce((acc, x) => acc + x.t, 0);
+      const fl = [...units.values()];
+      const ex = fl.length ? { left: Math.min(...fl.map((f) => f.x)), top: Math.min(...fl.map((f) => f.y)),
+        right: Math.max(...fl.map((f) => f.x + f.w)), bottom: Math.max(...fl.map((f) => f.y + f.h)) } : null;
+      const onEdge = (f, sd) => (sd === 'left' ? f.x - ex.left : sd === 'top' ? f.y - ex.top : sd === 'right' ? ex.right - f.x - f.w : ex.bottom - f.y - f.h) < 1;
+      // «Сюда встанет»: при наведении на «+ Подставочный / Расширитель» (с добавкой к габариту) — между такими полосами и нулевыми (нащельник),
+      // как поставит расчёт; нулевые на эти стороны на время наведения сдвигаются наружу
+      const target = units.has(addTo.value) ? addTo.value : null;
+      const hovKind = addHover.value && addHover.value !== 'pil' ? addHover.value : '';
+      const hovSized = !!hovKind && +pickAddon(hovKind)?.addon_size > 0;
+      const ghosts = hovKind ? sidesFor(hovKind) : [...new Set([...addSides.value, ...(sideHover.value ? [sideHover.value] : [])])];
+      const tk = (target ?? '*') + '|';
+      const shift = new Set(hovSized ? ghosts.filter((sd) => stackOf(target, sd, true) > 0).map((sd) => tk + sd) : []);
+      // full — внешний край стопки (sh — с местом под «сюда встанет»: у блока «Куда» стопка изделия отходит наружу,
+      // нулевые на время наведения сдвигаются), base — откуда стопка начинается
+      const gx = (u, sd) => ((u != null && u === target && ghosts.includes(sd)) || shift.has((u ?? '*') + '|' + sd) ? GH : 0);
+      const full = (u, sd, sh = true) => base(u, sd, sh) + stackOf(u, sd) + (sh ? gx(u, sd) : 0);
+      const base = (u, sd, sh = true) => (u != null || !ex ? 0 : Math.max(0, ...[...units].filter(([, f]) => onEdge(f, sd)).map(([p]) => full(p, sd, sh))));
+      // Поля под полосы, «сюда встанет» и кнопки — по самой толстой стопке у края изделия
+      // (без сдвига: место под «сюда встанет» уже оставлено — схема при наведении не прыгает)
+      const st = Object.fromEntries(SIDES4.map((sd) => [sd, Math.max(full(null, sd, false), ...[...units.keys()].map((p) => full(p, sd, false)))]));
+      const rT = BH + GAP + GH + st.top + 2, rB = BH + GAP + GH + st.bottom + 2, rL = BW + GAP + GH + st.left + 2, rR = BW + GAP + GH + st.right + 2;
+      const aw = Math.max(40, VW - rL - rR), ah = Math.max(30, VH - rT - rB);
+      const k0 = Math.min(aw / W, ah / H);
+      const dw = Math.max(W * k0, Math.min(aw, 84)), dh = Math.max(H * k0, Math.min(ah, 56));
+      const x0 = rL + (aw - dw) / 2, y0 = rT + (ah - dh) / 2, sx = dw / W, sy = dh / H;
+      const r1 = (v) => Math.round(v * 10) / 10;
+      const X = (v) => r1(x0 + v * sx), Y = (v) => r1(y0 + v * sy);
+      const box = (u) => (u == null ? { x: x0, y: y0, w: dw, h: dh } : (() => { const f = units.get(u); return { x: X(f.x), y: Y(f.y), w: r1(f.w * sx), h: r1(f.h * sy) }; })());
+      const rect = (x, y, w, h, cls, extra = '') => '<rect class="' + cls + '" x="' + r1(x) + '" y="' + r1(y) + '" width="' + r1(Math.max(0, w)) + '" height="' + r1(Math.max(0, h)) + '"' + extra;
+      const text = (x, y, t, cls, rot) => '<text class="' + cls + '" x="' + r1(x) + '" y="' + r1(y) + '"' + (rot ? ' transform="rotate(-90 ' + r1(x) + ' ' + r1(y) + ')"' : '') + '>' + esc(t) + '</text>';
+      let svg = '';
+      // Щелчок у края схемы (по полосам и «сюда встанет» тоже) — та же отметка стороны, что и кнопкой
+      const hit = { top: [x0, y0 - st.top - GH - GAP, dw, st.top + GH + GAP + FR], bottom: [x0, y0 + dh - FR, dw, st.bottom + GH + GAP + FR],
+        left: [x0 - st.left - GH - GAP, y0, st.left + GH + GAP + FR, dh], right: [x0 + dw - FR, y0, st.right + GH + GAP + FR, dh] };
+      for (const sd of SIDES4) svg += rect(...hit[sd], 'am-hit', ' data-side="' + sd + '"/>');
+      // Рамы: изделие или блоки составного изделия (блок «Куда» — цветом темы)
+      const frameSvg = (b, cls) => rect(b.x, b.y, b.w, b.h, 'am-frame' + cls, ' rx="1.5"/>') + rect(b.x + FR, b.y + FR, b.w - 2 * FR, b.h - 2 * FR, 'am-glass', '/>');
+      if (frames.length) for (const path of units.keys()) svg += frameSvg(box(path), path === target ? ' is-target' : '');
+      else svg += frameSvg(box(null), '');
+      // Импосты рамы
+      for (const m of g?.mullions || []) {
+        if (m.path === undefined || m.inner) continue;
+        svg += m.dir === 'v'
+          ? rect(X(m.x1) - 1.6, Math.min(Y(m.y1), Y(m.y2)), 3.2, Math.abs(Y(m.y2) - Y(m.y1)), 'am-mull', '/>')
+          : rect(Math.min(X(m.x1), X(m.x2)), Y(m.y1) - 1.6, Math.abs(X(m.x2) - X(m.x1)), 3.2, 'am-mull', '/>');
+      }
+      // Пилястры — по линии импостов от края до края; рекомендованные — пунктиром; «сюда встанет» — при наведении на «+ Пилястра».
+      // Сначала все полосы, потом подписи — в самом длинном куске между поперечными пилястрами (поперечная полоса их не закрывает)
+      const pils = [];
+      for (const row of mullionList.value) {
+        if (row.pil) pils.push([row, 'am-pil', 'Пилястра: ' + row.label + ', ' + row.len + ' мм']);
+        else if (row.warn) pils.push([row, 'am-rec', 'Рекомендуется пилястра: ' + row.label]);
+      }
+      if (addHover.value === 'pil') { const row = pilTarget(); if (row) pils.push([row, 'am-ghost', 'Сюда встанет пилястра']); }
+      for (const [row, cls, label] of pils) {
+        svg += row.dir === 'v'
+          ? rect(X(row.axis) - 3.5, y0 - 3, 7, dh + 6, cls, ' rx="1.5"><title>' + esc(label) + '</title></rect>')
+          : rect(x0 - 3, Y(row.axis) - 3.5, dw + 6, 7, cls, ' rx="1.5"><title>' + esc(label) + '</title></rect>');
+      }
+      const longest = (from, to, cuts) => {
+        const pts = [from, ...cuts.filter((v) => v > from && v < to).sort((p1, p2) => p1 - p2), to];
+        let best = [from, from];
+        for (let i = 1; i < pts.length; i++) if (pts[i] - pts[i - 1] > best[1] - best[0]) best = [pts[i - 1], pts[i]];
+        return best;
+      };
+      for (const [row, cls] of pils) {
+        if (cls !== 'am-pil') continue;
+        const cross = pils.filter(([r]) => r.dir !== row.dir).map(([r]) => (r.dir === 'v' ? X(r.axis) : Y(r.axis)));
+        if (row.dir === 'v') {
+          const [s0, s1] = longest(y0, y0 + dh, cross);
+          if (s1 - s0 > 52) svg += text(X(row.axis) + 10, (s0 + s1) / 2, 'пилястра', 'am-t am-t--pil', true);
+        } else {
+          const [s0, s1] = longest(x0, x0 + dw, cross);
+          if (s1 - s0 > 52) svg += text((s0 + s1) / 2, Y(row.axis) - 9, 'пилястра', 'am-t am-t--pil');
+        }
+      }
+      // Доборы: полосы наружу от рамы (изделия или блока), друг за другом, как в расчёте; бока — во всю высоту с верхом и низом
+      const off = {}, shifted = new Set();
+      const band = (b, u, sd, o, t) => {
+        const tt = full(u, 'top'), tb = full(u, 'bottom');
+        return sd === 'top' ? [b.x, b.y - o - t, b.w, t] : sd === 'bottom' ? [b.x, b.y + b.h + o, b.w, t]
+          : sd === 'left' ? [b.x - o - t, b.y - tt, t, b.h + tt + tb] : [b.x + b.w + o, b.y - tt, t, b.h + tt + tb];
+      };
+      // Подставочные и с «добавкой» — ближе к раме, нулевые (нащельник) — снаружи (как в расчёте)
+      const order = items.map((x, i) => [x, i]).sort((p1, p2) => ((p1[0].size <= 0) - (p2[0].size <= 0)) || p1[1] - p2[1]).map((p1) => p1[0]);
+      for (const it of order) {
+        const key = (it.unit ?? '*') + '|' + it.side;
+        let o = off[key] ?? base(it.unit, it.side);
+        if (it.size <= 0 && shift.has(key) && !shifted.has(key)) { o += GH; shifted.add(key); }
+        const [x, y, w, h] = band(box(it.unit), it.unit, it.side, o, it.t);
+        off[key] = o + it.t;
+        svg += rect(x, y, w, h, 'am-bar am-bar--' + it.kind + (it.size <= 0 ? ' am-bar--flat' : ''), ' rx="1.5" data-side="' + it.side + '"><title>' + esc(it.name + (it.size > 0 ? ' · +' + it.size + ' мм к габариту' : ' · габарит не меняет')) + '</title></rect>');
+        // Полоса блока между блоками (не на краю изделия) — подпись ниже середины, чтобы не сойтись с «Блок N»
+        const vert = it.side === 'left' || it.side === 'right', mid = vert && it.unit != null && !onEdge(units.get(it.unit), it.side);
+        const len = mid ? h * 0.72 - 6 : (vert ? h : w) - 6;
+        const lab = it.labels.find((l) => l.length * 4.9 <= len);
+        if (lab) svg += text(x + w / 2, mid ? y + h * 0.64 : y + h / 2, lab, 'am-t', vert);
+      }
+      // «Сюда встанет»: отмеченные стороны (наведённая — светлее), при наведении на «+ …» — стороны этого добора
+      const tb = box(target);
+      for (const sd of ghosts) {
+        const o = base(target, sd) + (hovSized ? stackOf(target, sd, false) : stackOf(target, sd)) + 1;
+        const [x, y, w, h] = band(tb, target, sd, o, GH - 1);
+        svg += rect(x, y, w, h, 'am-ghost' + (addSides.value.includes(sd) || addHover.value ? '' : ' am-ghost--hint'), ' rx="1.5" data-side="' + sd + '"/>');
+      }
+      // Подписи блоков — поверх полос, в верхней части блока (полоса между блоками их не закрывает)
+      if (frames.length) for (const [path, f] of units) { const b = box(path); svg += text(b.x + b.w / 2, b.y + b.h * 0.28, 'Блок ' + f.n, 'am-blk' + (path === target ? ' is-target' : '')); }
+      // Кнопки сторон — вплотную к полосам
+      const cx = x0 + dw / 2, cy = y0 + dh / 2;
+      const pos = {
+        top: [cx - BWH / 2, y0 - st.top - GH - GAP - BH, BWH], bottom: [cx - BWH / 2, y0 + dh + st.bottom + GH + GAP, BWH],
+        left: [x0 - st.left - GH - GAP - BW, cy - BH / 2, BW], right: [x0 + dw + st.right + GH + GAP, cy - BH / 2, BW],
+      };
+      const btns = ADD_SIDES.map((sd) => {
+        const [l, t, w] = pos[sd.k];
+        return { ...sd, style: { left: r1(Math.max(0, Math.min(VW - w, l))) + 'px', top: r1(Math.max(0, Math.min(VH - BH, t))) + 'px', width: w + 'px', height: BH + 'px' } };
+      });
+      return { btns, svg: '<svg viewBox="0 0 ' + VW + ' ' + VH + '" width="' + VW + '" height="' + VH + '" class="am" aria-hidden="true">' + svg + '</svg>' };
+    });
+    /** Щелчок по полосе у края схемы — отметить / снять сторону. */
+    function onMapClick(e) {
+      const sd = e.target?.closest?.('[data-side]')?.getAttribute('data-side');
+      if (sd) toggleAddSide(sd);
     }
 
     /** Выбрали дверной тип в оконной системе — переключаем на дверную систему и ставим порог. */
@@ -3538,6 +3713,8 @@ export default {
     watch(pop, async (v) => {
       pilHint.value = '';
       popFlip.value = false;
+      addHover.value = '';
+      sideHover.value = '';
       if (!v) return;
       // Доборы: открыли при выбранном блоке — «Куда» = этот блок, иначе всё изделие
       if (v === 'addons') addTo.value = selBlock.value?.path ?? '';
@@ -3547,14 +3724,19 @@ export default {
       const b = body.getBoundingClientRect(), host = body.parentElement.getBoundingClientRect();
       if (b.right > document.documentElement.clientWidth - 8 && host.right - b.width >= 8) popFlip.value = true;
     });
+    /** Линия для новой пилястры: выбранного импоста, иначе где рекомендуется, иначе первая свободная (и для подсказки на схеме). */
+    function pilTarget() {
+      const rows = mullionList.value;
+      const sm = selMullion.value;
+      const key = sm ? `m:${sm.m.path}:${sm.m.i}` : null;
+      return (key !== null && rows.find((r) => r.keys.includes(key) && !r.pil)) || rows.find((r) => r.warn && !r.pil) || rows.find((r) => !r.pil) || null;
+    }
     function addPilaster() {
       pilHint.value = '';
       const rows = mullionList.value;
       if (!rows.length) { pilHint.value = 'Пилястра ставится на импост — сначала разделите окно импостом'; return; }
       if (!pilasterOpts.value.length) { pilHint.value = 'В справочнике нет пилястр — добавьте их в «Материалы и цены → Доборы и соединители»'; return; }
-      const sm = selMullion.value;
-      const key = sm ? `m:${sm.m.path}:${sm.m.i}` : null;
-      const row = (key !== null && rows.find((r) => r.keys.includes(key) && !r.pil)) || rows.find((r) => r.warn && !r.pil) || rows.find((r) => !r.pil);
+      const row = pilTarget();
       if (!row) { pilHint.value = 'На всех импостах уже есть пилястры'; return; }
       togglePilaster(row, true);
     }
@@ -4139,6 +4321,7 @@ export default {
       const mull = mullionAt(e.x, e.y);
       if (mull) select(mull.key);
       ctx.value = { ...e, ...geo, cell: r ? cell.path : null, mull, adapter: false, dir, left: e.clientX, top: e.clientY };
+      ctxPrev.value = null;
       // После отрисовки — по реальному размеру меню, чтобы оно целиком помещалось в окне
       const fit = () => {
         const el = ctxBox.value;
@@ -4189,6 +4372,45 @@ export default {
     }
     /** Эркер и угол 90° поворачивают блоки вокруг вертикальной оси — ставятся только между блоками рядом. */
     const turnsBlocks = (a) => a?.conn_kind === 'bay' || a?.conn_kind === 'corner';
+    // ----- Соединители в меню: название целиком (бренд и пояснение в скобках — мельче), «Как встанет» — разрез узла -----
+    const connMetaMap = computed(() => new Map(connectors.value.map((a) => {
+      let name = String(a.name || '').trim(), brand = '';
+      const b = String(a.fit_brand || '').trim();
+      if (b && name.toLowerCase().startsWith(b.toLowerCase() + ' ')) { brand = name.slice(0, b.length); name = name.slice(b.length + 1); }
+      const m = name.match(/^(.*\S)\s+(\([^()]*\))$/);
+      return [a.id, { brand, name: m ? m[1] : name, note: m ? m[2] : '' }];
+    })));
+    const connMeta = (a) => connMetaMap.value.get(a?.id) || { brand: '', name: String(a?.name || ''), note: '' };
+    /** Зазор соединителя в меню — с адаптерами, если отмечено (у трубы «на оси» адаптеры зазор не меняют — как в расчёте). */
+    const pgap = (a) => (a ? cgap(a, ctx.value?.adapter && !(+a.conn_axis > 0) && adapters.value[0] ? { adapter_id: adapters.value[0].id } : null) : 0);
+    /** Соединитель для «Как встанет»: под курсором / в фокусе, иначе первый. */
+    const ctxPrev = ref(null);
+    const ctxPrevArt = computed(() => connectors.value.find((a) => a.id === ctxPrev.value) || connectors.value[0] || null);
+    /** Угол узла для разреза: у эркера, угла и соединителей «на оси» — по справочнику, иначе прямой. */
+    const ctxAngle = (a) => (a && (+a.conn_axis > 0 || a.conn_kind === 'bay' || a.conn_kind === 'corner') ? connAngle(a, 0) : 0);
+    /** Блоки друг над другом и прямой узел — разрез сбоку: рисунок повёрнут (рамы сверху и снизу, улица слева). */
+    const ctxTurn = computed(() => {
+      const a = ctxPrevArt.value, z = ctxAngle(a);
+      return ctx.value?.dir === 'h' && !!a && !turnsBlocks(a) && !(z > 0 && z < 180);
+    });
+    const ctxCut = computed(() => {
+      if (ctx.value?.dir !== 'h') return 'разрез сверху · блоки рядом';
+      if (turnsBlocks(ctxPrevArt.value)) return 'разрез сверху · ставится только рядом';
+      return ctxTurn.value ? 'разрез сбоку · блоки друг над другом' : 'разрез сверху';
+    });
+    /** Узел в разрезе по данным справочника — так же, как его посчитает расчёт (зазор, ширина и заход, ось, угол по виду). */
+    const ctxPrevSvg = computed(() => {
+      const a = ctxPrevArt.value;
+      if (!a || !ctx.value) return '';
+      const gap = pgap(a), ax = +a.conn_axis || 0, kind = a.conn_kind;
+      const face = (v) => (v !== null && v !== undefined && v !== '' ? Math.max(0, +v || 0) : gap);
+      const turn = ctxTurn.value;
+      return connSection({ kind, gap, fin: face(a.conn_face_in), fout: face(a.conn_face_out),
+        angle: ctxAngle(a), depth: sysDepth.value, frame: result.value?.geometry.frame_h,
+        width: +a.conn_width || 0, engage: +a.conn_engage || 0, adapter: !!(ctx.value.adapter && adapters.value.length), chambers: result.value?.system?.chambers || 3,
+        axis: ax > 0 ? [ax, +a.conn_axis_out || ax, +a.conn_axis_in || ax] : null, size: +a.addon_size || 0, measure: ax > 0 ? 'out' : '',
+        brief: true, turn, fs: turn ? 2.4 : ax > 0 || kind === 'bay' || kind === 'corner' ? 1.9 : 1.3, ext: turn ? 8 : 22 });
+    });
     function ctxSplit(dir, articleId) {
       const e = ctx.value;
       ctx.value = null;
@@ -5322,7 +5544,7 @@ export default {
       OPEN_KINDS, openKinds, hwFor, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
-      jointModal, openJointModal, jointDefaults, jointNums, jointSection, CONN_ICONS, ADDON_ICONS, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
+      jointModal, openJointModal, jointDefaults, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,

@@ -155,6 +155,8 @@ $router->add('GET', '/cutting', CuttingController::show(...), 'cutting|cutting.v
 $router->add('GET', '/cutting/candidates', fn() => GlassCutController::candidates(), 'cutting|cutting.view');
 // Раскрой стекла: стёкла стеклопакетов заказов по видам стекла ?orders=1,2 (без заказов — только параметры)
 $router->add('GET', '/cutting/glass', GlassCutController::show(...), 'cutting|cutting.view');
+// Параметры раскроя стекла (кромка, зазор, какое стекло закаляют) — и для карты раскроя в «Заполнениях» быстрого расчёта
+$router->add('GET', '/cutting/glass/options', fn() => GlassCutController::settings(), 'cutting|cutting.view|calc');
 
 // Задания в цех: этапы, доска выполнения, документы для участков
 $router->add('GET', '/jobs', fn() => ProductionController::index(), 'jobs|jobs.view');

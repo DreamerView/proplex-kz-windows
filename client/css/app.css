@@ -1874,6 +1874,11 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 .gsheet__mark { fill: #3c4858; font-weight: 500; }
 .gsheet__rem { fill: #1f6b3c; font-weight: 700; }
 .gsheet__dim { fill: #6b7785 !important; font-weight: 600; }
+/* Закалка: рамка пунктиром и «ЗАК» в углу стекла */
+.gsheet__zakb { stroke: #d9480f; }
+.gsheet text.gsheet__zak { text-anchor: start; fill: #c2410c; font-weight: 800; letter-spacing: .02em; paint-order: stroke; stroke: rgb(255 255 255 / .85); stroke-width: .18em; }
+.gsheet--print .gsheet__zakb { stroke: #000; }
+.gsheet--print text.gsheet__zak { fill: #000; }
 .gcp-sheet { break-inside: avoid; page-break-inside: avoid; margin-bottom: 6mm; }
 @media print {
   .gc-print .gcp-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 4mm; align-items: start; }
@@ -1883,6 +1888,8 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
   .gsheet--print text { fill: #000; }
   .gsheet--print .gsheet__n { fill: #b5521d; }
   .gsheet--print .gsheet__rem { fill: #1f6b3c; }
+  .gsheet--print .gsheet__zakb { stroke: #000; }
+  .gsheet--print text.gsheet__zak { fill: #000; }
 }
 
 /* ---------- Левая панель: строки «подпись — поле» одной высоты ---------- */

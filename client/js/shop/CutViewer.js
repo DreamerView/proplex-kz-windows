@@ -631,7 +631,7 @@ export default {
           const fit = fmts.filter((f) => f.toks.some((x) => x === g.code || (!g.triplex && /^\d+(\.\d+)?$/.test(x) && +x === +g.mm)));
           const use = fit.length ? fit : fmts.filter((f) => !f.toks.length);
           const notes = [];
-          if (g.tempered || pieces.some((x) => x.temper)) notes.push('Закалка: стекло режется до закалки — после закалки не режется.');
+          if (g.tempered || pieces.some((x) => x.temper)) notes.push('Закалка: на карте — красная рамка и «ЗАК». Стекло режется до закалки — после закалки не режется.');
           if (pieces.some((x) => x.shape)) notes.push('Фигурные: на карте прямоугольник по габариту — дальше по шаблону.');
           if (g.pattern) notes.push('Узорчатое: узор у всех стёкол в одну сторону — без поворота.');
           let res = null;

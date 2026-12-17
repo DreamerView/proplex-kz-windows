@@ -24,6 +24,19 @@ export function panes(formula) {
       pattern: /узор|рифл|кризет|шинш|флора|дельт|маруш/.test(code), tempered: code.includes('зак') };
   }).filter(Boolean);
 }
+/**
+ * Закалка по опциям стеклопакета — как в раскрое заказов (GlassCutController::temper): 'all' — все стёкла пакета,
+ * 'one' — одно, null — нет. Опция приходит кодом (tempered / tempered2) или названием.
+ */
+export function temperOf(opts) {
+  let one = false;
+  for (const x of opts || []) {
+    const o = String(x).trim().toLowerCase();
+    if (o === 'tempered2' || (/закал|калён|кален/u.test(o) && /всех|оба|обоих|двух/u.test(o))) return 'all';
+    if (o.startsWith('tempered') || /закал|калён|кален/u.test(o)) one = true;
+  }
+  return one ? 'one' : null;
+}
 const normCode = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, '').replace(/,/g, '.');
 const keep = (v) => { try { localStorage.setItem(LS, JSON.stringify(v)); } catch { /* приватный режим */ } };
 const loadSaved = () => { try { return JSON.parse(localStorage.getItem(LS) || 'null') || {}; } catch { return {}; } };
@@ -59,7 +72,7 @@ export default {
               <template v-for="f in g.res.totals.byFormat" :key="f.w + 'x' + f.h"> · {{ f.w }}×{{ f.h }}{{ g.res.totals.byFormat.length > 1 ? ' ×' + f.count : '' }}</template>
               · в дело {{ g.res.totals.usedPct }}% · деловой {{ g.res.totals.usefulPct }}% · отход {{ g.res.totals.wastePct }}%</small></h5>
           <p v-if="g.res.oversize.length" class="gcm__warn">Не помещаются на лист: {{ g.res.oversize.map((p) => p.w + '×' + p.h).join(', ') }}</p>
-          <p v-if="g.pattern || g.tempered" class="muted small">{{ g.pattern ? 'Узорчатое — без поворота. ' : '' }}{{ g.tempered ? 'Закалённое режется до закалки.' : '' }}</p>
+          <p v-if="g.pattern || g.zak" class="muted small">{{ g.pattern ? 'Узорчатое — без поворота. ' : '' }}<template v-if="g.zak">Закалка{{ g.tempered ? '' : ' (' + g.zak + ' шт)' }}: на карте — красная рамка и «ЗАК»; режется до закалки, после закалки не режется.<template v-if="g.zakOne"> «Закалка одного стекла» — {{ o.temper_one || 'внутреннее' }} стекло пакета.</template></template></p>
           <div class="gcm__maps">
             <figure v-for="(s, k) in g.grouped" :key="k" class="gcm__map">
               <glass-sheet :sheet="s.sheet" :color="color" :shown="groupShown(s.marks)"/>
@@ -76,7 +89,7 @@ export default {
     const fmt = reactive({ key: saved.key || 'auto', w: saved.w || null, h: saved.h || null, rotate: saved.rotate !== false });
     watch(fmt, (v) => keep({ ...v }), { deep: true });
     const templates = ref([]);
-    const o = reactive({ trim: 10, gap: 0, remnant_min: 300, deduct: 0 });
+    const o = reactive({ trim: 10, gap: 0, remnant_min: 300, deduct: 0, temper_one: 'внутреннее' });
     const err = ref('');
     let loaded = false;
     watch(open, async (v) => {
@@ -86,7 +99,7 @@ export default {
         templates.value = (await api.adminList('glass_sheets')).data.filter((t) => +t.active && +t.w > 0 && +t.h > 0)
           .map((t) => ({ key: 't' + t.id, name: t.name, w: +t.w, h: +t.h, glass: t.glass || '' }));
       } catch { err.value = 'Справочник форматов недоступен — выберите «свой формат».'; }
-      try { Object.assign(o, (await api.glassCutting({})).data.options || {}); } catch { /* параметры по умолчанию */ }
+      try { Object.assign(o, (await api.glassCutOptions()).data.options || {}); } catch { /* параметры по умолчанию */ }
     });
     // стёкла изделия по видам стекла
     const groups = computed(() => {
@@ -99,12 +112,20 @@ export default {
           const list = panes(g.formula);
           const w = Math.round(+g.w - 2 * (+o.deduct || 0)), h = Math.round(+g.h - 2 * (+o.deduct || 0));
           if (!(w > 0 && h > 0)) return;
+          // Закалка опцией стеклопакета: всех стёкол или одного (наружного / внутреннего — по настройке раскроя стекла);
+          // если в формуле уже есть закалённое стекло — «одно» и есть оно
+          const temper = temperOf(g.opts), n = list.length;
+          const oneAt = temper === 'one' && !list.some((p) => p.tempered) ? (/^нар|^out/i.test(String(o.temper_one || '')) ? 0 : n - 1) : -1;
           list.forEach((p, k) => {
-            if (!by.has(p.code)) by.set(p.code, { ...p, pieces: [] });
-            const pos = list.length === 1 ? '' : k === 0 ? ' · наружное' : k === list.length - 1 ? ' · внутреннее' : ' · среднее';
+            if (!by.has(p.code)) by.set(p.code, { ...p, pieces: [], zak: 0, zakOne: false });
+            const pos = n === 1 ? '' : k === 0 ? ' · наружное' : k === n - 1 ? ' · внутреннее' : ' · среднее';
+            const t = p.tempered || temper === 'all' ? 'all' : k === oneAt ? 'one' : null;
+            const grp = by.get(p.code);
             for (let q = 1; q <= Math.max(1, props.qty); q++) {
-              by.get(p.code).pieces.push({ w, h, mark: where, label: where + ((cell.parts || []).length > 1 ? '.' + (pi + 1) : '') + ' · ' + g.formula + pos });
+              grp.pieces.push({ w, h, mark: where, label: where + ((cell.parts || []).length > 1 ? '.' + (pi + 1) : '') + ' · ' + g.formula + pos, temper: t });
+              if (t) grp.zak++;
             }
+            if (t === 'one') grp.zakOne = true;
           });
         });
       }
@@ -134,7 +155,8 @@ export default {
       if (!n) return '';
       if (!open.value) return n + ' стёкол · нажмите, чтобы показать';
       const sheets = cut.value.reduce((a, g) => a + g.res.totals.sheets, 0);
-      return n + ' стёкол · ' + sheets + ' лист.';
+      const zak = groups.value.reduce((a, g) => a + g.zak, 0);
+      return n + ' стёкол · ' + sheets + ' лист.' + (zak ? ' · закалка ' + zak + ' шт' : '');
     });
     return { open, fmt, templates, o, err, groups, cut, formatsOk, color: (m) => color.value(m), summary, groupShown };
   },

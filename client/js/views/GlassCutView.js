@@ -529,7 +529,7 @@ export default {
         const list = [...byCode.values()].sort((a, b) => a.mm - b.mm || a.code.localeCompare(b.code)).map((g) => {
           const notes = [];
           const shaped = g.pieces.filter((p) => p.shape).length, temper = g.pieces.filter((p) => p.temper).length;
-          if (g.tempered || temper) notes.push(`Закалка${temper && !g.tempered ? ` (${temper} шт)` : ''}: стекло режется до закалки — после закалки не режется и не подрезается.`);
+          if (g.tempered || temper) notes.push(`Закалка${temper && !g.tempered ? ` (${temper} шт)` : ''}: на карте — красная рамка и «ЗАК». Стекло режется до закалки — после закалки не режется и не подрезается.`);
           if (shaped) notes.push(`Фигурные (${shaped} шт): на карте — прямоугольник по габариту, дальше вырезать по шаблону.`);
           if (g.pattern) notes.push('Узорчатое: узор у всех стёкол — в одну сторону, поэтому по умолчанию без поворота.');
           if (g.triplex) notes.push('Триплекс режется с двух сторон и разрезанием плёнки — проверьте, что стол это умеет.');

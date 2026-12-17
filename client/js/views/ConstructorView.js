@@ -2660,7 +2660,8 @@ export default {
       if (look === 'triplex') notes.push({ t: 'info', x: 'безопасное стекло — отметить в заказе' });
       if (look === 'pattern' || look === 'frost') notes.push({ t: 'info', x: 'сторона рисунка — внутрь' });
       if (e.shape) notes.push({ t: 'warn', x: 'фигурный — нужен шаблон' });
-      for (const o of e.opts) notes.push({ t: 'opt', x: '+ ' + o });
+      // опция стекла приходит кодом (tempered) или названием — показываем название из справочника
+      for (const o of e.opts) notes.push({ t: 'opt', x: '+ ' + ((catalog.value.glass_options || []).find((g) => g.code === o)?.name || o) });
       return notes;
     }
     /**

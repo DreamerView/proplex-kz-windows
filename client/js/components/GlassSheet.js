@@ -2,6 +2,8 @@
  * Карта раскроя одного листа стекла (SVG в миллиметрах): стёкла с номером и размером, деловые остатки —
  * зелёной штриховкой с размером, отход (кромка, полоски) — серой, тонкие линии — резы от края до края заготовки.
  * Высокий лист рисуется лёжа (поворот на 90°) — так карта крупнее; размеры стёкол подписаны как в заказе (Ш×В).
+ * Закалённое стекло (piece.temper: 'all' | 'one') — красная пунктирная рамка внутри и «ЗАК» в углу (в печати — чёрным):
+ * режется до закалки, после закалки не режется.
  */
 let seq = 0;
 
@@ -54,12 +56,16 @@ export default {
         <!-- В печати стекло белое с чёрным контуром: номер и размер подписаны, цвет не нужен -->
         <rect :x="p.x" :y="p.y" :width="p.w" :height="p.h" :fill="print ? '#fff' : p.fill" :stroke="print ? '#000' : '#46515e'" :stroke-width="print ? sw * 1.3 : sw"/>
         <rect v-if="!print" :x="p.x" :y="p.y" :width="p.w" :height="p.h" :fill="'url(#' + id + 'g)'" opacity=".55"/>
+        <!-- Закалка: рамка пунктиром внутри стекла (под подписью) и «ЗАК» в левом верхнем углу -->
+        <rect v-if="p.temper" :x="p.x + p.ti" :y="p.y + p.ti" :width="Math.max(0, p.w - 2 * p.ti)" :height="Math.max(0, p.h - 2 * p.ti)" fill="none" class="gsheet__zakb"
+              :stroke-width="sw * (print ? 1.2 : 1.6)" :stroke-dasharray="(sw * 7) + ' ' + (sw * 4)"/>
         <title>{{ p.title }}</title>
         <template v-if="p.fs">
           <text :x="p.cx" :y="p.y1" :font-size="p.fs" class="gsheet__size"><tspan class="gsheet__n">{{ p.n }}</tspan> {{ p.size }}</text>
           <text v-if="p.sub" :x="p.cx" :y="p.y2" :font-size="p.subFs" class="gsheet__mark">{{ p.sub }}</text>
         </template>
         <text v-else-if="p.fsN" :x="p.cx" :y="p.cy" :font-size="p.fsN" class="gsheet__size"><tspan class="gsheet__n">{{ p.n }}</tspan></text>
+        <text v-if="p.temper && p.tfs" :x="p.x + p.ti * 2.2" :y="p.y + p.ti * 2 + p.tfs * 0.62" :font-size="p.tfs" class="gsheet__zak">ЗАК</text>
       </g>
       <!-- Резы -->
       <g v-if="showCuts" class="gsheet__cuts">
@@ -102,11 +108,13 @@ export default {
         if (fs < this.minFs) fs = 0;
         const fsN = fs ? 0 : Math.min(r.w * 0.8 / (n.length * 0.6), r.h * 0.6, this.minFs * 1.2);
         const cy = r.y + r.h / 2;
+        const fsN2 = fsN >= this.minFs * 0.55 ? fsN : 0, y1 = cy - (sub ? fs * 0.42 : 0);
+        const z = this.zak(p, r, fs ? fs * 0.7 : this.minFs, this.minFs * 0.6, fs ? y1 - fs * 0.5 : fsN2 ? cy - fsN2 * 0.5 : r.y + r.h);
         return {
-          ...r, n, size, sub, fs, fsN: fsN >= this.minFs * 0.55 ? fsN : 0, cx: r.x + r.w / 2, cy,
-          y1: cy - (sub ? fs * 0.42 : 0), y2: cy + fs * 0.72, subFs: fs * 0.62,
-          fill: this.color(this.shown && this.shown[j] != null ? this.shown[j] : mark),
-          title: `№ ${n} · ${size} мм${p.rot ? ' (повёрнуто)' : ''}${mark ? ' · ' + mark : ''}${p.piece.label ? ' · ' + p.piece.label : ''}`,
+          ...r, n, size, sub, fs, fsN: fsN2, cx: r.x + r.w / 2, cy,
+          y1, y2: cy + fs * 0.72, subFs: fs * 0.62,
+          fill: this.color(this.shown && this.shown[j] != null ? this.shown[j] : mark), ...z,
+          title: `№ ${n} · ${size} мм${p.rot ? ' (повёрнуто)' : ''}${mark ? ' · ' + mark : ''}${p.piece.label ? ' · ' + p.piece.label : ''}${z.zt}`,
         };
       });
     },
@@ -128,6 +136,18 @@ export default {
     },
   },
   methods: {
+    /**
+     * Пометка закалки: отступ рамки (ti — у узкого стекла меньше, чтобы рамка была видна всегда), шрифт «ЗАК»
+     * (tfs: want — желаемый, не мельче min; в левом верхнем углу между рамкой и подписью номера — top, верх подписи;
+     * не влезает — только рамка: «ЗАК» не закрывает номер стекла), текст для подсказки (zt).
+     */
+    zak(p, r, want, min, top) {
+      const t = p.piece.temper;
+      if (!t) return { temper: null, ti: 0, tfs: 0, zt: '' };
+      const ti = Math.min(this.sw * 3, r.w * 0.12, r.h * 0.12);
+      const tfs = Math.min(want, (r.w - ti * 4) / (3 * 0.68), r.h * 0.24, (top - r.y - ti * 2) / 1.15);
+      return { temper: t, ti, tfs: tfs >= min ? tfs : 0, zt: t === 'one' ? ' · закалка (одно стекло пакета)' : ' · закалка' };
+    },
     tr(r) { return this.T ? { x: r.y, y: r.x, w: r.h, h: r.w } : { x: r.x, y: r.y, w: r.w, h: r.h }; },
     /**
      * Подписи от размера на экране: «N  Ш×В» не мельче 13 px (при увеличении щипком порог ниже — подписи появляются
@@ -157,11 +177,13 @@ export default {
         }
         const fsN = fs ? 0 : Math.min(r.w * 0.8 / (n.length * 0.6), r.h * 0.6, cap);
         const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+        const fsN2 = fsN * kz >= 11 ? fsN : 0, y1 = cy - (subFs ? subFs * 0.66 : 0);
+        const z = this.zak(p, r, Math.min(cap * 0.62, Math.max(fs * 0.7, 12 / kz)), 10 / kz, fs ? y1 - fs * 0.5 : fsN2 ? cy - fsN2 * 0.5 : r.y + r.h);
         return {
-          ...r, n, size, sub: subFs ? subText : '', fs, fsN: fsN * kz >= 11 ? fsN : 0, cx, cy,
-          y1: cy - (subFs ? subFs * 0.66 : 0), y2: cy + fs * 0.66, subFs,
-          fill: this.color(this.shown && this.shown[j] != null ? this.shown[j] : mark),
-          title: `№ ${n} · ${size} мм${p.rot ? ' (повёрнуто)' : ''}${mark ? ' · ' + mark : ''}${p.piece.label ? ' · ' + p.piece.label : ''}`,
+          ...r, n, size, sub: subFs ? subText : '', fs, fsN: fsN2, cx, cy,
+          y1, y2: cy + fs * 0.66, subFs,
+          fill: this.color(this.shown && this.shown[j] != null ? this.shown[j] : mark), ...z,
+          title: `№ ${n} · ${size} мм${p.rot ? ' (повёрнуто)' : ''}${mark ? ' · ' + mark : ''}${p.piece.label ? ' · ' + p.piece.label : ''}${z.zt}`,
         };
       });
     },

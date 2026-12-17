@@ -29,6 +29,12 @@ final class GlassCutController
         return ['data' => $data + ['options' => $opt, 'date' => date('Y-m-d')]];
     }
 
+    /** Только параметры — карте раскроя в «Заполнениях» быстрого расчёта (тем, кто считает, а раскрой не видит). */
+    public static function settings(): array
+    {
+        return ['data' => ['options' => self::options((new Catalog())->settings())]];
+    }
+
     /** Параметры раскроя стекла из настроек (страница раскроя и планшет участка «Резка стекла»). */
     public static function options(array $set): array
     {

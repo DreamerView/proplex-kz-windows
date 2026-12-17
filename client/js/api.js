@@ -202,6 +202,7 @@ export const api = {
   // Заказы для выбора на страницах раскроя и стёкла заказов по видам (раскладку по листам считает страница)
   cuttingCandidates: () => request('GET', '/cutting/candidates'),
   glassCutting: (params) => request('GET', `/cutting/glass${qs(params)}`),
+  glassCutOptions: () => request('GET', '/cutting/glass/options'),
   jobs: () => request('GET', '/jobs'),
   job: (id) => request('GET', `/jobs/${id}`),
   createJob: (data) => request('POST', '/jobs', data),

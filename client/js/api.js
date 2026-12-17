@@ -299,6 +299,8 @@ export const api = {
   adminDelete: (table, id) => request('DELETE', `/admin/${table}/${id}`),
   // Дилеры (администрирование): список, карточка со входами, создать, изменить; входы — users с ролью dealer
   dealers: () => request('GET', '/dealers'),
+  /** Уведомление менеджеру: заказы дилеров, отправленные и ещё не принятые. */
+  dealerInbox: () => request('GET', '/dealer-orders/new'),
   dealerCard: (id) => request('GET', `/dealers/${id}`),
   createDealer: (data) => request('POST', '/dealers', data),
   updateDealer: (id, data) => request('PUT', `/dealers/${id}`, data),

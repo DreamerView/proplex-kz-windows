@@ -215,6 +215,8 @@ $router->add('POST', '/users', SystemController::storeUser(...), 'users');
 $router->add('PUT', '/users/{id}', SystemController::updateUser(...), 'users');
 
 // Дилеры: администрирование (входы дилера — /users с ролью dealer и dealer_id)
+// Уведомление менеджеру: заказы дилеров, отправленные и ещё не принятые (адрес не «/dealer/…» — дилеру закрыт)
+$router->add('GET', '/dealer-orders/new', fn() => DealerController::inbox(), 'orders|orders.view');
 $router->add('GET', '/dealers', fn() => DealerController::index(), 'users');
 $router->add('GET', '/dealers/{id}', DealerController::show(...), 'users');
 $router->add('POST', '/dealers', DealerController::store(...), 'users');

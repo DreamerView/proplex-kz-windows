@@ -1,5 +1,6 @@
 import { auth, can, loadMe } from './auth.js';
 import { api } from './api.js';
+import { money } from './format.js';
 
 // Меню: в боковой панели — крупные разделы, их части — вкладками в шапке страницы (ничего не потеряно, движений меньше)
 const t = (to, label, match, caps) => ({ to, label, match, caps });
@@ -88,6 +89,7 @@ export default {
           <router-link v-for="i in g.items" :key="i.label" :to="i.to" class="side-nav__link"
                        :class="{ 'is-active': i.active }" :title="rail ? i.label : null" @click="navClick">
             <span class="side-nav__icon">{{ i.icon }}</span><span class="side-nav__txt">{{ i.label }}</span>
+            <b v-if="i.badge" class="side-nav__badge" :title="i.badgeTitle">{{ i.badge }}</b>
           </router-link>
         </nav>
         <!-- Узкое меню: на ноутбуке и планшете само, на широком экране — по кнопке -->
@@ -112,7 +114,7 @@ export default {
           <h1 class="topbar__title">{{ title }}</h1>
           <!-- Части раздела — вкладками (у раздела из одной страницы их нет) -->
           <nav v-if="section && section.tabs.length > 1" class="subnav">
-            <router-link v-for="x in section.tabs" :key="x.to" :to="x.to" class="subnav__tab" :class="{ 'is-active': x.match($route.path) }">{{ x.label }}</router-link>
+            <router-link v-for="x in section.tabs" :key="x.to" :to="x.to" class="subnav__tab" :class="{ 'is-active': x.match($route.path) }">{{ x.label }}<b v-if="x.to === '/orders' && inbox.length" class="subnav__badge" :title="inboxTitle">{{ inbox.length }}</b></router-link>
           </nav>
           <!-- Сюда страницы выносят свою панель (конструктор — шаблоны изделий) -->
           <div id="topbar-slot" class="topbar__slot"></div>
@@ -139,6 +141,18 @@ export default {
         </main>
       </div>
 
+      <!-- Уведомление менеджеру: дилер отправил заказ на завод (висит, пока не закроют; счётчик в меню — пока заказ не принят) -->
+      <div v-if="dToast && !bare" class="dlr-toast" role="status" aria-live="polite">
+        <div class="dlr-toast__head"><b>🔔 {{ dToast.length === 1 ? 'Новый заказ от дилера' : 'Новые заказы от дилеров: ' + dToast.length }}</b>
+          <button type="button" class="dlr-toast__x" aria-label="Закрыть" title="Закрыть" @click="dToast = null">×</button></div>
+        <router-link v-for="o in dToast.slice(0, 3)" :key="o.id" :to="'/orders/' + o.id" class="dlr-toast__row" @click="dToast = null">
+          <span><span><b>№ {{ o.number }}</b> · {{ o.dealer }}</span><small v-if="o.end_client">для клиента: {{ o.end_client }}</small></span><b class="dlr-toast__sum">{{ money(o.total) }}</b></router-link>
+        <div class="dlr-toast__foot">
+          <router-link v-if="dToast.length > 3" :to="{ path: '/orders', query: { dealer: 'all' } }" @click="dToast = null">и ещё {{ dToast.length - 3 }} — все заказы дилеров</router-link>
+          <button v-if="notifCanAsk" type="button" class="link-btn" @click="askNotif" title="Браузер покажет уведомление, даже когда программа свёрнута или открыта другая вкладка">Уведомлять и в фоне</button>
+        </div>
+      </div>
+
       <!-- Смена своего пароля -->
       <div v-if="pwOpen" class="modal-back" @click.self="pwOpen = false">
         <form class="pw-modal" @submit.prevent="changePw">
@@ -151,13 +165,26 @@ export default {
       </div>
     </div>
   `,
-  data: () => ({ auth, menuOpen: false, peek: false, calm: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth, theme: readTheme(), THEMES }),
+  data: () => ({ inbox: [], dToast: null, notifCanAsk: false, auth, menuOpen: false, peek: false, calm: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth, theme: readTheme(), THEMES }),
   mounted() {
     applyTheme(this.theme);
     this.onResize = () => { this.vw = window.innerWidth; };
     window.addEventListener('resize', this.onResize);
+    // Заказы дилеров: раз в минуту и когда вкладку снова открыли
+    this.inboxT = setInterval(() => this.pollInbox(), 60000);
+    this.onVis = () => { if (!document.hidden) this.pollInbox(); };
+    document.addEventListener('visibilitychange', this.onVis);
+    this.pollInbox();
   },
-  unmounted() { window.removeEventListener('resize', this.onResize); clearTimeout(this.peekT); },
+  watch: {
+    // Вошли / сменили пользователя — сразу проверить; перешли на другую страницу (например, приняли заказ) — обновить счётчик
+    'auth.user.id'() { this.inbox = []; this.dToast = null; this.pollInbox(); },
+    '$route.path'() { if (Date.now() - (this.inboxAt || 0) > 5000) this.pollInbox(); },
+  },
+  unmounted() {
+    window.removeEventListener('resize', this.onResize); clearTimeout(this.peekT);
+    clearInterval(this.inboxT); document.removeEventListener('visibilitychange', this.onVis);
+  },
   computed: {
     /** Меню иконками: выбрано вручную или само на экранах 901–1439 px (ноутбук, планшет). */
     rail() {
@@ -180,7 +207,8 @@ export default {
         ...g,
         items: g.items.map((i) => {
           const tabs = i.tabs.filter((x) => (!x.caps || can(...x.caps)) && (!x.when || x.when()));
-          return { ...i, tabs, to: tabs[0]?.to, active: tabs.some((x) => x.match(path)) };
+          const badge = this.inbox.length && tabs.some((x) => x.to === '/orders') ? this.inbox.length : 0;
+          return { ...i, tabs, to: tabs[0]?.to, active: tabs.some((x) => x.match(path)), badge, badgeTitle: badge ? this.inboxTitle : null };
         }).filter((i) => i.tabs.length),
       })).filter((g) => g.items.length);
     },
@@ -225,12 +253,53 @@ export default {
     licStop() {
       return this.auth.licence?.mode === 'suspended' && !(can('system') && this.$route.path.startsWith('/system')) && !this.bare;
     },
+    inboxTitle() { return 'Заказы дилеров ждут приёма: ' + this.inbox.length; },
     initials() {
       return String(this.auth.user?.name || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
     },
   },
   methods: {
     can,
+    money,
+    /** Можно ли этому входу получать уведомления о заказах дилеров (менеджер, директор — не дилер, не цех). */
+    inboxOn() {
+      const u = this.auth.user;
+      return !!u && !u.legacy && u.role !== 'dealer' && u.role !== 'worker' && can('orders', 'orders.view');
+    },
+    /** Заказы дилеров, ждущие приёма: счётчик в меню; новые (ещё не показанные на этом устройстве) — сообщением и уведомлением браузера. */
+    async pollInbox() {
+      if (!this.inboxOn() || this.inboxBusy) { if (!this.inboxOn()) this.inbox = []; return; }
+      this.inboxBusy = true;
+      this.inboxAt = Date.now();
+      try {
+        const list = (await api.dealerInbox()).data || [];
+        this.inbox = list;
+        const key = 'pw.dealer.seen.' + this.auth.user.id;
+        let seen = [];
+        try { seen = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { seen = []; }
+        const fresh = list.filter((o) => !seen.includes(o.id));
+        if (!fresh.length) return;
+        try { localStorage.setItem(key, JSON.stringify([...fresh.map((o) => o.id), ...seen].slice(0, 300))); } catch (e) { /* без памяти браузера — покажем ещё раз */ }
+        const ids = new Set(fresh.map((o) => o.id));
+        this.dToast = [...fresh, ...(this.dToast || []).filter((o) => !ids.has(o.id))];
+        this.notifCanAsk = 'Notification' in window && Notification.permission === 'default';
+        if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+          const o = fresh[0];
+          const n = new Notification(fresh.length === 1 ? 'Новый заказ от дилера' : 'Новые заказы от дилеров: ' + fresh.length, {
+            body: '№ ' + o.number + ' · ' + o.dealer + ' · ' + money(o.total), tag: 'pw-dealer-' + o.id });
+          n.onclick = () => { window.focus(); this.$router.push(fresh.length === 1 ? '/orders/' + o.id : { path: '/orders', query: { dealer: 'all' } }); n.close(); };
+        }
+      } catch (e) {
+        /* нет связи — проверим в следующий раз */
+      } finally {
+        this.inboxBusy = false;
+      }
+    },
+    /** Разрешить уведомления браузера (по нажатию — иначе браузер не спросит). */
+    async askNotif() {
+      try { await Notification.requestPermission(); } catch (e) { /* старый браузер */ }
+      this.notifCanAsk = 'Notification' in window && Notification.permission === 'default';
+    },
     nextTheme() {
       this.theme = THEMES[(this.themeIdx + 1) % THEMES.length].key;
       applyTheme(this.theme);

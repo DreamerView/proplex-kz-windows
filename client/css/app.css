@@ -5751,3 +5751,29 @@ a.dlo-item__pic:hover { box-shadow: inset 0 0 0 1px var(--c-primary-line); }
 html[data-theme="ocean"] .ov-pass.ov-dealer { background: linear-gradient(90deg, #eef0ff, transparent 70%); }
 html[data-theme="ocean"] .dlr-card, html[data-theme="ocean"] .dlr-tile, html[data-theme="ocean"] .dlr-ib { border-radius: 6px; }
 html[data-theme="ocean"] .dlr-card:hover { box-shadow: 0 0 0 1px var(--c-primary-line), var(--shadow); }
+
+/* ===== v113: уведомление менеджеру о заказе дилера — счётчик в меню и сообщение ===== */
+.side-nav__link { position: relative; }
+.side-nav__badge, .subnav__badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--c-danger); color: #fff;
+  font-size: 11.5px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.side-nav__badge { margin-left: auto; }
+.subnav__badge { display: inline-block; margin-left: 6px; vertical-align: 1px; }
+/* Меню иконками: счётчик — точкой с числом на иконке */
+.shell--rail .sidebar:not(.is-peek) .side-nav__badge { position: absolute; top: 2px; left: 30px; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10.5px; line-height: 17px; }
+.dlr-toast { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: grid; gap: 6px; width: min(400px, calc(100vw - 32px)); padding: 12px 14px;
+  background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-border); border-left: 4px solid var(--c-primary); border-radius: var(--radius-sm);
+  box-shadow: 0 10px 32px rgb(0 0 0 / 22%); animation: dlr-toast-in .22s ease-out; }
+@keyframes dlr-toast-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.dlr-toast__head { display: flex; align-items: center; gap: 8px; }
+.dlr-toast__head b { flex: 1 1 auto; font-size: 14.5px; }
+.dlr-toast__x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--c-muted); font-size: 22px; line-height: 1; cursor: pointer; }
+.dlr-toast__x:hover { background: var(--c-surface-2); color: var(--c-text); }
+.dlr-toast__row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--c-surface-2); color: var(--c-text); text-decoration: none !important; }
+.dlr-toast__row:hover { background: var(--c-primary-soft); }
+.dlr-toast__row > span { display: grid; flex: 1 1 auto; min-width: 0; font-size: 13.5px; }
+.dlr-toast__row small { color: var(--c-muted); font-size: 12px; }
+.dlr-toast__sum { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dlr-toast__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.dlr-toast__foot:empty { display: none; }
+@media print { .dlr-toast { display: none; } }
+@media (max-width: 600px) { .dlr-toast { left: 10px; right: 10px; bottom: 10px; width: auto; } }

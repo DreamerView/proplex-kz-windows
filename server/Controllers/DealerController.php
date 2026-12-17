@@ -731,6 +731,21 @@ final class DealerController
         return array_map(fn($x) => self::adminRow($x, $sums), $rows);
     }
 
+    /**
+     * GET /dealer-orders/new — уведомление менеджеру: заказы дилеров, отправленные на завод и ещё не принятые (статус «новый»).
+     * Кому: менеджеру заказа (менеджер дилера); заказ без менеджера — тем, кто видит все заказы. Принял заказ (сменил статус) — уведомление ушло.
+     */
+    public static function inbox(): array
+    {
+        $uid = (int)(Auth::id() ?? 0);
+        $where = 'o.manager_id = ?';
+        if (Auth::allOrders()) $where = '(o.manager_id = ? OR o.manager_id IS NULL)';
+        $rows = CrmController::dealerNewRows($where, [$uid]);
+        usort($rows, fn($x, $y) => strcmp((string)$y['sent_at'], (string)$x['sent_at']) ?: $y['id'] <=> $x['id']);
+        return ['data' => array_map(fn($o) => ['id' => (int)$o['id'], 'number' => $o['number'], 'sent_at' => $o['sent_at'], 'total' => (float)$o['total'],
+            'end_client' => $o['end_client'], 'dealer' => (string)($o['client_name'] ?? '')], array_slice($rows, 0, 50))];
+    }
+
     /** GET /dealers — все дилеры; общая скидка и монтаж — из настроек «Дилеры». */
     public static function index(): array
     {

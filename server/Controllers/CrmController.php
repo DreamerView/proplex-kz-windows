@@ -234,6 +234,12 @@ final class CrmController
         return $orderId ? self::orderRows('o.dealer_id = ? AND o.id = ?', [$dealerId, $orderId], $orderId) : self::orderRows('o.dealer_id = ?', [$dealerId]);
     }
 
+    /** Заказы дилеров, отправленные и ещё не принятые (статус «новый»), с суммами — для уведомления менеджеру. */
+    public static function dealerNewRows(string $where, array $args): array
+    {
+        return self::orderRows("o.dealer_id IS NOT NULL AND o.sent_at IS NOT NULL AND o.status = 'new' AND $where", $args);
+    }
+
     /** Шапка заказа (поля заказа и имя клиента) — проверка доступа и наличия без сборки всего заказа; нет или не свой — 404. */
     public static function head(int $id): array
     {

@@ -26,3 +26,11 @@ try {
 } catch (\Throwable $e) {
     error_log('cron Updater: ' . $e->getMessage());
 }
+// Связь с панелью копий, напоминания об оплате (только у панели), архив заказов в PDF (если включён)
+foreach ([[App\Control::class, 'tick'], [App\Control::class, 'remindAll'], [App\OrderArchive::class, 'tick']] as $job) {
+    try {
+        $job();
+    } catch (\Throwable $e) {
+        error_log('cron ' . $job[0] . ': ' . $e->getMessage());
+    }
+}

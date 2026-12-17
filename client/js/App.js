@@ -44,6 +44,8 @@ const NAV = [
       t('/company', 'Компания и КП', (p) => p.startsWith('/company'), ['company']),
       t('/history', 'История изменений', (p) => p.startsWith('/history'), ['catalog', 'rules', 'users']),
       t('/system', 'Обновления и копии', (p) => p.startsWith('/system'), ['system']),
+      // Панель копий других фирм: лицензии, места, оплата — только владельцу главной программы
+      { ...t('/control', 'Панель копий', (p) => p.startsWith('/control'), ['system']), when: () => auth.control },
     ] },
   ] },
 ];
@@ -113,8 +115,20 @@ export default {
           Программа открыта для всех по общему паролю. Создайте администратора — дальше каждый входит под своим логином, а права зависят от роли.
           <router-link to="/login" class="btn btn--xs">Создать администратора</router-link>
         </div>
+        <!-- Лицензия копии: скоро платить (администратору), просрочено, «только просмотр», приостановлено (всем) -->
+        <div v-if="!bare && licBanner" class="lic-banner" :class="'lic-banner--' + licBanner.tone" role="status">
+          <span>{{ licBanner.text }}</span>
+          <router-link v-if="licBanner.data && can('system')" to="/system" class="btn btn--xs">Скачать свои данные</router-link>
+        </div>
+        <div v-if="!bare && licNotice" class="lic-banner lic-banner--info" role="status"><span>{{ licNotice }}</span></div>
         <main class="page">
-          <router-view :key="viewKey" />
+          <section v-if="licStop" class="card center">
+            <h1 class="title">Доступ приостановлен</h1>
+            <p class="muted">Доступ к программе приостановлен поставщиком. Чтобы продолжить работу, свяжитесь с ним{{ auth.licence.contact ? ': ' + auth.licence.contact : '' }}.</p>
+            <p v-if="can('system')" class="muted">Ваши данные остаются вашими: полную копию базы и архив заказов в PDF можно скачать в «Обновления и копии».</p>
+            <router-link v-if="can('system')" to="/system" class="btn btn--sm" style="justify-self: start">Обновления и копии</router-link>
+          </section>
+          <router-view v-else :key="viewKey" />
         </main>
       </div>
 
@@ -174,6 +188,34 @@ export default {
     },
     themeIdx() { return Math.max(0, THEMES.findIndex((x) => x.key === this.theme)); },
     themeLabel() { return THEMES[this.themeIdx].label; },
+    /** Плашка лицензии: tone — warn / hot / danger; data — показать ссылку на скачивание данных. */
+    licBanner() {
+      const l = this.auth.licence;
+      if (!l || l.mode === 'free' || l.mode === 'ok') return null;
+      const d = (v) => String(v || '').replace(/^(\d{4})-(\d\d)-(\d\d)$/, '$3.$2.$1');
+      const who = l.contact ? ' Поставщик программы: ' + l.contact + '.' : '';
+      if (l.mode === 'warn') {
+        if (!can('system')) return null;
+        return { tone: l.days_left <= 3 ? 'hot' : 'warn',
+          text: (l.days_left === 0 ? 'Сегодня последний оплаченный день программы.' : 'Программа оплачена до ' + d(l.paid_until) + ' — осталось дней: ' + l.days_left + '.') + ' Продлите оплату заранее.' + who };
+      }
+      if (l.mode === 'grace') {
+        return { tone: 'danger', text: 'Оплата программы закончилась ' + d(l.paid_until) + '. С ' + d(l.readonly_from) + ' программа будет работать только для просмотра.' + who };
+      }
+      if (l.mode === 'readonly') {
+        return { tone: 'danger', data: true, text: 'Оплата программы просрочена — она работает только для просмотра: смотреть и скачивать можно, изменять нельзя.' + who };
+      }
+      return { tone: 'danger', data: true, text: 'Доступ к программе приостановлен поставщиком.' + who };
+    },
+    /** Сообщение поставщика программы — администратору. */
+    licNotice() {
+      const l = this.auth.licence;
+      return l && l.notice && can('system') ? l.notice : '';
+    },
+    /** Приостановлено: вместо страниц — объяснение (кроме «Обновления и копии» у администратора). */
+    licStop() {
+      return this.auth.licence?.mode === 'suspended' && !(can('system') && this.$route.path.startsWith('/system')) && !this.bare;
+    },
     initials() {
       return String(this.auth.user?.name || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
     },

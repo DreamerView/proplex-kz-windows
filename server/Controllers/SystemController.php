@@ -62,7 +62,8 @@ final class SystemController
     // ----- Пользователи -----
     public static function users(): array
     {
-        return ['data' => Users::list(), 'roles' => Auth::me()['roles'], 'cap_names' => Auth::CAPS];
+        // seats — места по лицензии копии (панель копий); null — лицензии нет, мест без ограничения
+        return ['data' => Users::list(), 'roles' => Auth::me()['roles'], 'cap_names' => Auth::CAPS, 'seats' => \App\Licence::seats()];
     }
 
     public static function storeUser(Request $r): array
@@ -119,7 +120,10 @@ final class SystemController
     public static function status(): array
     {
         $size = Database::pdo()->query('SELECT ROUND(SUM(data_length + index_length) / 1048576, 1) FROM information_schema.tables WHERE table_schema = DATABASE()')->fetchColumn();
-        return ['migrations' => Migrator::status(), 'backups' => Backup::list(), 'db_mb' => (float)$size, 'php' => PHP_VERSION, 'update' => \App\Updater::status()];
+        // Лицензия и связь с панелью копий (копия фирмы), архив заказов в PDF
+        $link = \App\Licence::managed() ? \App\Control::link() : null;
+        return ['migrations' => Migrator::status(), 'backups' => Backup::list(), 'db_mb' => (float)$size, 'php' => PHP_VERSION, 'update' => \App\Updater::status(),
+            'licence' => \App\Licence::state(), 'control_link' => $link, 'archive' => \App\OrderArchive::stats()];
     }
 
     /**

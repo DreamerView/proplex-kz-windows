@@ -64,6 +64,8 @@ final class ShopController
     public static function enabled(): bool
     {
         if (self::$on !== null) return self::$on;
+        // Лицензия копии (панель копий) выключила модуль — выключен, что бы ни стояло в настройках
+        if (!\App\Licence::module('shop')) return self::$on = false;
         if (self::locked()) {
             return self::$on = in_array('shop', array_map('trim', explode(',', mb_strtolower((string)Env::get('MODULES')))), true);
         }

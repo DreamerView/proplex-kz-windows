@@ -32,6 +32,14 @@ export default {
         каждый сотрудник войдёт под своим логином.
       </div>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
+      <!-- Места по лицензии (копия программы, подключённая к панели копий): занято из лимита по группам -->
+      <div v-if="seats" class="lic-seats">
+        <span class="muted small">Места по лицензии:</span>
+        <span v-for="x in seats" :key="x.g" class="lic-seat" :class="{ 'is-full': x.limit !== null && x.used >= x.limit, 'is-over': x.limit !== null && x.used > x.limit }"
+              :title="x.limit === null ? 'без ограничения' : (x.used > x.limit ? 'больше лимита — новых в эту группу добавить нельзя' : x.used >= x.limit ? 'мест больше нет' : 'свободно: ' + (x.limit - x.used))">
+          {{ x.t }} <b>{{ x.used }}</b><template v-if="x.limit !== null"> из <b>{{ x.limit }}</b></template><template v-else> · без ограничения</template></span>
+        <span class="muted small">Уволенный (выключенный) сотрудник место освобождает. Больше мест — у поставщика программы.</span>
+      </div>
 
       <div class="usr__cols">
         <!-- Список: кто есть -->
@@ -147,7 +155,8 @@ export default {
     const pwOpen = ref(false);
     let orig = '';
     const route = useRoute();
-    const load = async () => { try { list.value = (await api.users()).data; } catch (e) { error.value = e.message; } };
+    const seats = ref(null);
+    const load = async () => { try { const r = await api.users(); list.value = r.data; seats.value = r.seats || null; } catch (e) { error.value = e.message; } };
     // Из «Отдел кадров → ＋ Сотрудник»: сразу новая карточка с ролью «Сборщик / монтажник»;
     // из карточки сотрудника (?id=) — его карточка, чтобы сбросить пароль или отключить
     onMounted(async () => {
@@ -210,6 +219,6 @@ export default {
         if (u) pick(u); else ed.value = null;
       } catch (err) { error.value = msg(err); } finally { busy.value = false; }
     }
-    return { auth, list, roles, groups, error, busy, ed, pwOpen, dirty, ROLE_ABOUT, AREAS, roleCaps, roleName, tone, initials, pick, startNew, has, roleHas, toggle, setRole, save, date };
+    return { auth, list, seats, roles, groups, error, busy, ed, pwOpen, dirty, ROLE_ABOUT, AREAS, roleCaps, roleName, tone, initials, pick, startNew, has, roleHas, toggle, setRole, save, date };
   },
 };

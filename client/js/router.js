@@ -26,6 +26,7 @@ const JobView = () => import('./views/JobView.js');
 const ShopAdminView = () => import('./views/ShopAdminView.js');
 const UsersView = () => import('./views/UsersView.js');
 const SystemView = () => import('./views/SystemView.js');
+const ControlView = () => import('./views/ControlView.js');
 const HistoryView = () => import('./views/HistoryView.js');
 const InstallView = () => import('./views/InstallView.js');
 const HwKitsView = () => import('./views/HwKitsView.js');
@@ -90,6 +91,8 @@ export const router = createRouter({
     { path: '/login', component: LoginView, meta: { title: 'Вход', bare: true, public: true } },
     { path: '/users', component: UsersView, meta: { title: 'Пользователи и права', caps: ['users'] } },
     { path: '/system', component: SystemView, meta: { title: 'Обновления и копии', caps: ['system'] } },
+    // Панель копий других фирм — только владелец главной программы (сервер проверяет сам)
+    { path: '/control', component: ControlView, meta: { title: 'Панель копий', caps: ['system'] } },
     { path: '/history', component: HistoryView, meta: { title: 'История изменений', caps: ['catalog', 'rules', 'users'] } },
     // Личный кабинет сборщика / монтажника — только он и открыт роли worker
     { path: '/me', component: CabinetView, meta: { title: 'Мой кабинет', bare: true, worker: true } },

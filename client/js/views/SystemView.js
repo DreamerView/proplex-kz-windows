@@ -8,6 +8,23 @@ export default {
     <div class="sys-page">
       <p v-if="error" class="alert alert--error" style="white-space: pre-line">{{ error }}</p>
       <p v-if="msg" class="alert alert--ok">{{ msg }}</p>
+      <!-- Лицензия копии (подключена к панели копий поставщика): тариф, оплата, места, связь -->
+      <div v-if="s && s.licence && s.licence.managed" class="card">
+        <div class="card__head"><h2 class="card__title">Лицензия программы<small v-if="s.licence.plan" class="muted"> · {{ s.licence.plan }}</small></h2></div>
+        <div v-if="s.licence.mode !== 'free'" class="sys-upd">
+          <span>Оплачено до: <b :class="licTone">{{ s.licence.paid_until ? ymd(s.licence.paid_until) : 'без срока' }}</b>
+            <small v-if="s.licence.days_left !== null" class="muted"> · {{ s.licence.days_left >= 0 ? 'осталось дней: ' + s.licence.days_left : 'просрочено на ' + (-s.licence.days_left) + ' дн.' }}</small></span>
+          <span v-if="s.licence.mode === 'grace'" class="text-danger">С {{ ymd(s.licence.readonly_from) }} программа станет «только для просмотра»</span>
+          <span v-if="s.licence.mode === 'readonly'" class="text-danger">Режим «только просмотр»: смотреть и скачивать можно, изменять — нет</span>
+          <span v-if="s.licence.mode === 'suspended'" class="text-danger">Доступ приостановлен поставщиком</span>
+          <span v-if="s.licence.contact">Поставщик: <b>{{ s.licence.contact }}</b></span>
+        </div>
+        <p v-else class="muted small">Лицензия ещё не получена — программа работает без ограничений, пока не свяжется с поставщиком.</p>
+        <p v-if="s.licence.notice" class="alert alert--info">{{ s.licence.notice }}</p>
+        <p class="muted small">Места по ролям — на странице «Пользователи и права».
+          <template v-if="s.control_link">Связь с поставщиком: <span v-if="s.control_link.ok_at">{{ when(Date.parse(s.control_link.ok_at) / 1000) }}</span><span v-else>ещё не было</span><span v-if="s.control_link.error" class="text-danger"> · ошибка: {{ s.control_link.error }}</span>.</template></p>
+      </div>
+
       <!-- без блока GitHub размер базы и PHP показать одной строкой -->
       <p v-if="s && !s.update" class="statline"><span>база <b>{{ s.db_mb }} МБ</b></span><span>PHP <b>{{ s.php }}</b></span></p>
 
@@ -106,6 +123,30 @@ export default {
           пользователей, сотрудников и склада; реквизиты компании — пустые. Загружается в мастере установки новой копии («Загрузить выгрузку»).</p>
       </div>
 
+      <!-- Архив заказов в PDF: каждый заказ — свой PDF, открывается без программы -->
+      <div v-if="s && s.archive && s.archive.ready" class="card">
+        <div class="card__head"><h2 class="card__title">Архив заказов в PDF
+            <small v-if="s.archive.count" class="muted">{{ s.archive.count }} из {{ s.archive.orders }} · {{ mb(s.archive.bytes) }}</small></h2>
+          <span class="btn-row">
+            <button v-if="s.archive.enabled" class="btn btn--sm btn--ghost" :disabled="busy" @click="archiveRun">{{ archBusy ? 'Собираю…' : 'Собрать сейчас' }}</button>
+            <a v-if="s.archive.count" class="btn btn--sm" href="/api/archive/zip">⬇ Скачать весь архив (ZIP)</a>
+          </span></div>
+        <p class="muted small">Каждый заказ сохраняется отдельным PDF: клиент, изделия с чертежами и размерами, суммы, оплаты, этапы и история изменений.
+          Заказ изменился — его PDF пересобирается сам (раз в 10 минут, понемногу). PDF открывается любым просмотрщиком без программы — на случай,
+          если программа или сервер будут недоступны. Удалённый заказ остаётся в архиве. В ZIP — PDF по месяцам и таблица всех заказов (Excel).</p>
+        <label class="sys-arch__on"><input type="checkbox" :checked="s.archive.enabled" :disabled="busy" @change="archiveToggle($event.target.checked)">
+          Вести архив заказов в PDF</label>
+        <p v-if="s.archive.enabled && s.archive.pending" class="muted small">Ждут сборки: {{ s.archive.pending }} — соберутся сами за несколько минут или кнопкой «Собрать сейчас».</p>
+        <p v-if="s.archive.errors" class="text-danger small">Не удалось собрать: {{ s.archive.errors }} — смотрите журнал ошибок PHP.</p>
+        <table v-if="s.archive.months && s.archive.months.length" class="table table--dense">
+          <thead><tr><th>Месяц</th><th class="c">Заказов</th><th class="c">Размер</th><th></th></tr></thead>
+          <tbody><tr v-for="m in s.archive.months" :key="m.month">
+            <td>{{ monthName(m.month) }}</td><td class="c">{{ m.count }}</td><td class="c">{{ mb(m.bytes) }}</td>
+            <td class="nowrap"><a class="btn btn--ghost btn--xs" :href="'/api/archive/zip?month=' + m.month">⬇ ZIP за месяц</a></td>
+          </tr></tbody>
+        </table>
+      </div>
+
       <div class="card">
         <div class="card__head"><h2 class="card__title">Резервные копии <small v-if="s" class="muted" title="резервных копий">{{ s.backups.length }}</small></h2>
           <button class="btn btn--sm" :disabled="busy" @click="backup">Создать копию сейчас</button></div>
@@ -133,6 +174,22 @@ export default {
       busy.value = true; error.value = ''; msg.value = '';
       try { const r = await fn(); s.value = r.status; msg.value = ok(r); } catch (e) { error.value = e.message; } finally { busy.value = false; }
     }
+    // Архив заказов в PDF
+    const archBusy = ref(false);
+    const mb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' МБ' : Math.max(1, Math.round(b / 1024)) + ' КБ');
+    const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+    const monthName = (m) => { const [y, n] = String(m).split('-'); return (MONTHS[+n - 1] || n) + ' ' + y; };
+    async function archiveToggle(on) {
+      busy.value = true; error.value = ''; msg.value = '';
+      try { s.value = { ...s.value, archive: (await api.archiveSettings(on)).data }; msg.value = on ? 'Архив включён — заказы соберутся в PDF за несколько минут' : 'Архив выключен (собранные PDF остаются)'; }
+      catch (e) { error.value = e.message; } finally { busy.value = false; }
+    }
+    async function archiveRun() {
+      busy.value = true; archBusy.value = true; error.value = ''; msg.value = '';
+      try { const r = await api.archiveRun(); s.value = { ...s.value, archive: r.data }; msg.value = r.made ? 'Собрано заказов: ' + r.made : 'Все заказы уже в архиве'; if (r.errors && r.errors.length) error.value = r.errors.join('\n'); }
+      catch (e) { error.value = e.message; } finally { busy.value = false; archBusy.value = false; }
+    }
+    const licTone = computed(() => ({ warn: 'text-warn', grace: 'text-danger', readonly: 'text-danger', suspended: 'text-danger' })[s.value?.licence?.mode] || 'text-ok');
     const migrate = () => run(api.migrate, (r) => (r.applied.length ? 'Применено: ' + r.applied.join(', ') + (r.backup ? ' · копия ' + r.backup : '') : 'Обновлений нет'));
     const backup = () => run(api.backup, (r) => 'Копия создана: ' + r.name);
     // После обновления — перезагрузить страницу, чтобы открылась новая версия
@@ -245,7 +302,7 @@ export default {
 Все текущие данные заменятся данными копии; перед этим будет сделана резервная копия текущих.`)) return;
       restore(() => api.restoreBackup(b.name));
     };
-    return { s, error, msg, busy, migrate, backup, updateApp, when, later, file, agree, pick, restoreFile, restoreBackup,
+    return { s, error, msg, busy, migrate, backup, updateApp, when, later, file, agree, pick, restoreFile, restoreBackup, archBusy, mb, monthName, archiveToggle, archiveRun, licTone,
       checking, updating, rollingBack, avail, news, installedV, availReason, checkedNone, ymd, stepName, stepText, broken, lines, checkUpd, doUpdate, rollbackUpd };
   },
 };

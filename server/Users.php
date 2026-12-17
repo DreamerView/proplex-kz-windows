@@ -57,6 +57,8 @@ final class Users
     public static function create(array $in): int
     {
         $d = self::check($in, true);
+        // Места по лицензии (панель копий): группа полна — отказ 409
+        Licence::checkSeat($d['role'], ($d['role'] === 'worker' ? (string)($in['area'] ?? '') : null) ?: null);
         $cols = array_keys($d);
         Database::pdo()->prepare('INSERT INTO ' . Database::table('users') . ' (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
         $id = (int)Database::pdo()->lastInsertId();
@@ -69,9 +71,17 @@ final class Users
         $d = self::check($in, false, $id);
         if (!$d) return;
         // Не оставить программу без администратора
-        $cur = Database::pdo()->prepare('SELECT role, active, name FROM ' . Database::table('users') . ' WHERE id = ?');
+        $cur = Database::pdo()->prepare('SELECT u.role, u.active, u.name, s.area FROM ' . Database::table('users') . ' u LEFT JOIN ' . Database::table('staff')
+            . ' s ON s.user_id = u.id WHERE u.id = ?');
         $cur->execute([$id]);
         $was = $cur->fetch() ?: throw new HttpException('Пользователь не найден', 404);
+        // Места по лицензии: включают уволенного или переводят в другую группу мест (офис, монтаж, цех, администраторы)
+        $role = $d['role'] ?? $was['role'];
+        $area = $role === 'worker' ? ((string)($in['area'] ?? '') ?: $was['area']) : null;
+        if ((isset($d['active']) ? $d['active'] : (int)$was['active'])
+            && (!(int)$was['active'] || Licence::groupOf($role, $area) !== Licence::groupOf((string)$was['role'], $was['area']))) {
+            Licence::checkSeat($role, $area, $id);
+        }
         $losesAdmin = $was['role'] === 'admin' && (($d['role'] ?? 'admin') !== 'admin' || (isset($d['active']) && !$d['active']));
         if ($losesAdmin) {
             $n = (int)Database::pdo()->query('SELECT COUNT(*) FROM ' . Database::table('users') . " WHERE role = 'admin' AND active = 1 AND id <> $id")->fetchColumn();

@@ -350,6 +350,21 @@ final class CrmController
             'obj_discount_auto' => !$obj && !self::$publicView ? self::objAutoDiscount($id, $order) : null];
     }
 
+    /**
+     * Заказ для архива PDF (OrderArchive): как его видит страница заказа, но без входа (из планировщика) и без
+     * ограничения «только свои»; заказ не фиксируется, себестоимость скрыта (как клиенту).
+     */
+    public static function archiveOrder(int $id): array
+    {
+        $was = self::$publicView;
+        self::$publicView = true;
+        try {
+            return self::order(new Request('GET', "/orders/$id", []), ['id' => $id])['data'];
+        } finally {
+            self::$publicView = $was;
+        }
+    }
+
     private static function items(int $orderId): array
     {
         $s = Database::pdo()->prepare('SELECT id, name, position, quantity, total_cost, total_price, snapshot, updated_at FROM '

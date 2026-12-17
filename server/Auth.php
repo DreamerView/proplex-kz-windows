@@ -85,6 +85,8 @@ final class Auth
     public static function check(Request $r): void
     {
         if ($r->path === '/health') return;
+        // Копия сообщает о себе панели копий: без входа, проверка — подпись ключом копии (Control::receive)
+        if ($r->path === '/control/ping' && $r->method === 'POST') return;
         // Ссылки «для клиента» (КП, документ): только GET, доступ — по ключу в адресе
         if (str_starts_with($r->path, '/public/') && $r->method === 'GET') return;
         if (str_starts_with($r->path, '/auth/') && self::hasUsers()) { self::session(); self::load(); return; }
@@ -230,6 +232,9 @@ final class Auth
             'cap_groups' => array_map(fn($g) => ['t' => $g[0], 'caps' => $g[1]], self::CAP_GROUPS),
             // Дополнительные модули (включает администратор или поставщик программы)
             'modules' => $u ? ['shop' => \App\Controllers\ShopController::enabled()] : [],
+            // Лицензия копии (места, оплата, «только просмотр»): free — без лицензии; панель копий — только владельцу
+            'licence' => $u ? \App\Licence::state() : null,
+            'control' => $u ? \App\Control::owner() : false,
         ];
     }
 

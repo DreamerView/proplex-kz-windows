@@ -28,3 +28,16 @@ Thumbs.db
 
 # Файлы сессий входа — у каждой копии программы свои (Auth::session)
 /storage/sessions/
+
+# Архив заказов в PDF и служебные файлы панели копий — у каждой копии программы свои (OrderArchive, Licence, Control)
+/storage/archive/
+/storage/control/
+/storage/licence.json
+/storage/licence.json.tmp
+/storage/control.json
+/storage/control-heads.json
+/storage/.ctl_ping
+/storage/.ctl_remind
+/storage/.archive
+/storage/.provision
+/storage/.provision.lock

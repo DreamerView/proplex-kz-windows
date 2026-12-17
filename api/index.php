@@ -24,6 +24,8 @@ use App\Controllers\FileController;
 use App\Controllers\HrController;
 use App\Controllers\TrainingController;
 use App\Controllers\SystemController;
+use App\Controllers\ControlController;
+use App\Controllers\ArchiveController;
 use App\Backup;
 use App\Migrator;
 use App\Env;
@@ -260,6 +262,26 @@ $router->add('POST', '/system/restore', SystemController::restore(...), 'system'
 // Выгрузка справочника для новой фирмы (своя копия программы): без заказов, клиентов, пользователей
 $router->add('GET', '/system/export-catalog', fn() => SystemController::exportCatalog(), 'system');
 
+// Архив заказов в PDF (OrderArchive): включить, собрать сейчас, скачать ZIP; PDF одного заказа — кто видит заказ
+$router->add('GET', '/archive', fn() => ArchiveController::status(), 'system');
+$router->add('POST', '/archive/settings', ArchiveController::settings(...), 'system');
+$router->add('POST', '/archive/run', fn() => ArchiveController::run(), 'system');
+$router->add('GET', '/archive/zip', ArchiveController::zip(...), 'system');
+$router->add('GET', '/archive/orders/{id}', ArchiveController::order(...), 'orders|orders.view');
+
+// Панель копий (главная программа, CONTROL_PANEL=1; только владелец — проверка внутри). /control/ping — копии сообщают о себе (подпись ключом)
+$router->add('POST', '/control/ping', ControlController::ping(...));
+$router->add('GET', '/control', fn() => ControlController::index());
+$router->add('POST', '/control/copies', ControlController::store(...));
+$router->add('GET', '/control/copies/{id}', ControlController::show(...));
+$router->add('PUT', '/control/copies/{id}', ControlController::update(...));
+$router->add('POST', '/control/copies/{id}/payments', ControlController::addPayment(...));
+$router->add('DELETE', '/control/payments/{id}', ControlController::destroyPayment(...));
+$router->add('POST', '/control/copies/{id}/command', ControlController::command(...));
+$router->add('POST', '/control/copies/{id}/remind', ControlController::remind(...));
+$router->add('POST', '/control/copies/{id}/delete', ControlController::remove(...));
+$router->add('POST', '/control/tasks/{id}/cancel', ControlController::cancelTask(...));
+
 // Мастер установки: база данных → с нуля или из выгрузки → администратор (/auth/setup) → вход. Без входа: работает, пока программа не установлена
 $router->add('GET', '/install/status', fn() => Installer::state());
 $router->add('POST', '/install/db', fn(Request $r) => Installer::saveDb($r->json()));
@@ -290,6 +312,8 @@ try {
         if (!$updating) Migrator::ensure(true);
     }
     Auth::check($request);
+    // Лицензия копии (панель копий): «только просмотр» после неоплаты, «приостановлено». Без лицензии — как прежде
+    \App\Licence::gate($request);
     // После ответа: ежедневная резервная копия (при первом запросе дня) и обновление с GitHub (раз в минуту, если там новый коммит).
     // Отдать ответ раньше умеют только PHP-FPM (fastcgi_finish_request) и LiteSpeed (litespeed_finish_request).
     // Иначе (CGI/FastCGI через Apache, mod_php) эта работа задержала бы ответ пользователю — её делает планировщик хостинга:
@@ -301,6 +325,10 @@ try {
         elseif ((int)@filemtime(BASE_PATH . '/storage/.cron') > time() - 600) return;
         Backup::daily();
         try { \App\Updater::maybe(); } catch (\Throwable $e) { error_log('Updater: ' . $e->getMessage()); }
+        // Связь с панелью копий (раз в 5 минут), напоминания об оплате (панель, раз в час), архив заказов в PDF (раз в 10 минут)
+        foreach ([[\App\Control::class, 'tick'], [\App\Control::class, 'remindAll'], [\App\OrderArchive::class, 'tick']] as $job) {
+            try { $job(); } catch (\Throwable $e) { error_log($job[0] . ': ' . $e->getMessage()); }
+        }
     });
     $router->dispatch($request);
 } catch (HttpException $e) {

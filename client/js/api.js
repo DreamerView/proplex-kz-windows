@@ -12,7 +12,7 @@ export class ApiError extends Error {
  * Сколько ждать ответа: обычный запрос — минуту (оборвалась связь — кнопка «Сохраняем…» не висит вечно).
  * Обновление, копия, загрузка баз и прайсов — 5 минут; восстановление из копии — 15 (сервер даёт ему до 10 минут плюс загрузка файла).
  */
-const LONG = /^\/(system\/(update|backup|migrate)|install\/|bases\/import|prices\/|hardware\/\d+\/import)/;
+const LONG = /^\/(system\/(update|backup|migrate)|install\/|bases\/import|prices\/|hardware\/\d+\/import|archive\/run)/;
 const RESTORE = /^\/(system|install)\/restore/;
 const timeoutFor = (method, path) => (method === 'GET' ? 60000 : RESTORE.test(path) ? 900000 : LONG.test(path) ? 300000 : 60000);
 
@@ -123,6 +123,21 @@ export const api = {
   updateCheck: () => request('GET', '/system/update/check'),
   updateRollback: () => request('POST', '/system/update/rollback', {}),
   restoreFile: (file) => upload('/system/restore', file),
+  // Архив заказов в PDF
+  archive: () => request('GET', '/archive'),
+  archiveSettings: (enabled) => request('POST', '/archive/settings', { enabled }),
+  archiveRun: () => request('POST', '/archive/run', {}),
+  // Панель копий (владелец главной программы)
+  control: () => request('GET', '/control'),
+  controlCopy: (id) => request('GET', `/control/copies/${id}`),
+  createCopy: (data) => request('POST', '/control/copies', data),
+  updateCopy: (id, data) => request('PUT', `/control/copies/${id}`, data),
+  addCopyPayment: (id, data) => request('POST', `/control/copies/${id}/payments`, data),
+  deleteCopyPayment: (id) => request('DELETE', `/control/payments/${id}`),
+  copyCommand: (id, data) => request('POST', `/control/copies/${id}/command`, data),
+  copyRemind: (id) => request('POST', `/control/copies/${id}/remind`, {}),
+  deleteCopy: (id, data) => request('POST', `/control/copies/${id}/delete`, data),
+  cancelCtlTask: (id) => request('POST', `/control/tasks/${id}/cancel`, {}),
   restoreBackup: (name) => request('POST', `/system/restore?name=${encodeURIComponent(name)}`, {}),
   // Мастер установки
   installStatus: () => request('GET', '/install/status'),

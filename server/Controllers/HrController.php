@@ -286,6 +286,11 @@ final class HrController
         if (array_key_exists('area', $in)) {
             if (!isset(self::AREAS[(string)$in['area']])) throw new HttpException('Участок: цех или монтаж', 422, ['area' => 'Участок: цех или монтаж']);
             $d['area'] = (string)$in['area'];
+            // Места по лицензии: цех и монтаж — разные группы мест
+            $q = Database::pdo()->prepare('SELECT area FROM ' . Database::table('staff') . ' WHERE user_id = ?');
+            $q->execute([$u['id']]);
+            $old = (string)($q->fetchColumn() ?: 'shop');
+            if ((int)$u['active'] && \App\Licence::groupOf('worker', $old) !== \App\Licence::groupOf('worker', $d['area'])) \App\Licence::checkSeat('worker', $d['area'], $u['id']);
         }
         if (array_key_exists('position', $in)) $d['position'] = mb_substr(trim((string)$in['position']), 0, 80) ?: null;
         if (array_key_exists('hr_note', $in)) $d['hr_note'] = mb_substr(trim((string)$in['hr_note']), 0, 500) ?: null;

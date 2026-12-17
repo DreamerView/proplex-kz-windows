@@ -1,7 +1,7 @@
 // Картинки фурнитуры (SVG-строки для v-html): варианты комплектации, узлы створки, открывания.
 // Цвет — currentColor, заливка — полупрозрачная, поэтому иконки работают на любом фоне и в выбранной плитке.
 
-import { partIcon } from './parts.js';
+import { partIcon, keeperLook } from './parts.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const svg = (body) => '<svg viewBox="0 0 48 48" class="hwi" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
@@ -336,6 +336,8 @@ export const isTiltKeeper = (sku, name) => /^(XZSP|ZVO)/i.test(sku || '') || /з
 export const kitIconKey = (r) => {
   if (/^(hinge_|mid_press|microlift)/.test(r.slot || '')) return r.slot + ':' + (r.mount === 'frame' ? 'frame' : 'sash');
   if (r.slot === 'striker' && isTiltKeeper(r.sku, r.name)) return 'striker:tilt';
+  // AGB: своя противовзломная ответная планка и заглушка винтов к ней
+  if (r.slot === 'striker' && keeperLook(r.sku)) return 'striker:' + keeperLook(r.sku);
   return r.slot || 'extra';
 };
 /** Значок строки комплекта — та же деталь, что на схеме сборки. */

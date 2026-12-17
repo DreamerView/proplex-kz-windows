@@ -5,7 +5,7 @@
  * Детали берутся из parts.js в своём «каноническом» виде (деталь створки — как на верхней стороне,
  * цапфами наружу; угловая — как правый верхний угол) и ставятся на свою сторону поворотом.
  */
-import { partScene, PART } from './parts.js';
+import { partScene, PART, keeperLook } from './parts.js';
 
 const R = (n) => Math.round(n * 100) / 100;
 // аффинные матрицы [a b c d e f], как у SVG matrix()
@@ -101,17 +101,25 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
       put(it.key, m, it.opt, it.at || 'right', { sku: it.sku });
     }
   }
-  // ответные части на раме — напротив каждой цапфы
+  // ответные части на раме — напротив каждой цапфы; у AGB — своя противовзломная планка (keeperLook)
+  // и одна заглушка винтов (kdef.cap) — у планки сверху (там свободно; у ручки тесно), ещё дальше от створки
+  const agbAt = (side) => cams.find((c) => (!side || c.side === side) && keeperLook(c.k) === 'agb');
+  const capAt = kdef.cap ? agbAt('top') || agbAt('bottom') || agbAt('') : null;
   for (const c of cams) {
     if (c.k === null) continue;
     const tilt = given ? isTiltKeeper(c.k, given.find((r) => r.sku === c.k)?.name) : c.kind === 'tilt';
-    const key = c.of === 'mid_press' ? 'mid_press' : tilt ? 'keeper_tilt' : 'keeper';
+    const key = c.of === 'mid_press' ? 'mid_press' : tilt ? 'keeper_tilt' : keeperLook(c.k) === 'agb' ? 'keeper_agb' : 'keeper';
     const opt = key === 'mid_press' ? { part: 'frame' } : {};
     const sc = partScene(key, opt);
     const cx = (sc.b[0] + sc.b[2]) / 2;
     const at = c.side === 'top' ? [c.x, -gf] : c.side === 'bottom' ? [c.x, H + gf] : c.side === 'left' ? [-gf, c.y] : [W + gf, c.y];
     const m = mul(tr(at[0], at[1]), mul(rt(IN[c.side]), tr(-cx, 0)));
     put(key, m, opt, c.side, { frame: true, sku: c.k });
+    if (c === capAt) {
+      const cs = partScene('keeper_cap_agb', {}), ccx = (cs.b[0] + cs.b[2]) / 2, d = gf + 46;
+      const at2 = c.side === 'top' ? [c.x, -d] : c.side === 'bottom' ? [c.x, H + d] : c.side === 'left' ? [-d, c.y] : [W + d, c.y];
+      put('keeper_cap_agb', mul(tr(at2[0], at2[1]), mul(rt(IN[c.side]), tr(-ccx, 0))), {}, c.side, { frame: true, sku: kdef.cap });
+    }
   }
   // номера: один на номер — у первой детали, снаружи; если место занято — сдвигаем вдоль стороны
   const seen = new Set(), badges = [];
@@ -235,7 +243,9 @@ export function sashKit(cell, colors = {}) {
   const list = items.map((i) => ({ sku: i.sku, name: i.name, qty: +i.qty || 0, unit: i.unit || 'шт', slot: i.slot, mount: i.mount,
     id: i.id, edited: i.edited || '', from: i.from ?? null, alts: i.alts || [] }));
   const tiltK = items.find((i) => i.slot === 'striker' && isTiltKeeper(i.sku, i.name));
-  const perimK = items.filter((i) => i.slot === 'striker' && i !== tiltK).sort((a, b) => (+b.qty || 0) - (+a.qty || 0))[0];
+  // заглушка винтов AGB — не ответная планка: не подставлять её к цапфам
+  const capK = items.find((i) => i.slot === 'striker' && keeperLook(i.sku) === 'agb_cap');
+  const perimK = items.filter((i) => i.slot === 'striker' && i !== tiltK && i !== capK).sort((a, b) => (+b.qty || 0) - (+a.qty || 0))[0];
   const locks = (s.locks || []).map((l) => ({ x: X(l[0]), y: Y(l[1]), sku: l[2]?.sku || '', k: l[2]?.k || '' }));
   const kit = [];
   const near = (a, b, d = 3) => Math.abs(a - b) < d;
@@ -341,5 +351,5 @@ export function sashKit(cell, colors = {}) {
   if (ml && mlOff !== null) kit.push({ key: 'microlift', place: [-120, Y(s.handle.y - mlOff)], at: 'left', sku: ml.sku });
   else if (ml) kit.push({ key: 'microlift', place: [150, H + 150], at: 'bottom', sku: ml.sku });
   const falz = [Math.round(cell.hw_kit?.w || s.w), Math.round(cell.hw_kit?.h || s.h)];
-  return { W, H, kit, list, flip, falz, keepers: { tilt: tiltK?.sku || '', perim: perimK?.sku || '' } };
+  return { W, H, kit, list, flip, falz, keepers: { tilt: tiltK?.sku || '', perim: perimK?.sku || '', cap: capK?.sku || '' } };
 }

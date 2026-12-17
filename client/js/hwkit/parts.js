@@ -95,7 +95,8 @@ function solid(sc, bot0, top0, m, o = {}) {
   let N = [0, 0, 0];
   for (let i = 0; i < n; i++) { const c = cross(bot[i], bot[(i + 1) % n]); N = [N[0] + c[0], N[1] + c[1], N[2] + c[2]]; }
   const sg = dot(N, e) >= 0 ? 1 : -1;
-  const hp = halfAcross(e);
+  // o.axis — ось тела для блика, если срезы сдвинуты вверх-вниз (спуски литья), а не идут ровно вдоль оси
+  const hp = halfAcross(o.axis ? unit(sc.rot(o.axis)) : e);
   const faces = [];
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, a = bot[i], b = bot[j], c = top[j], d = top[i];
@@ -616,6 +617,87 @@ function keeperTilt(o = {}) {
   py(sc, [[cx - 15, 8.6], [cx + 3, 8.6], [cx - 1, 13], [cx - 15, 13]], 0.6, 6, M.steel);
   return sc;
 }
+/** Серебристый пластик заглушек AGB. */
+const SILVER = { d: [92, 98, 106], l: [224, 228, 232], a: 0.42, s: 0.5, p: 12 };
+/**
+ * Ответная планка противовзломная AGB ARTech (A52300.35.76 / A52300.BA.76) — у AGB все ответные такие.
+ * Литая, как на фото каталога AGB: симметричная, все кромки скруглены, углы концов срезаны. На каждом конце — два
+ * «пальца» с закруглёнными кончиками, между ними сквозной паз с расширенным заходом и скруглённым концом; под пальцами
+ * паз шире — Т-образный подрез держит грибовидную цапфу, у входа снизу — язычок. Пальцы плавно спускаются в ложбину
+ * (перехват планки); в ложбине два отверстия с зенковкой поперёк планки (саморезы закрывает заглушка A52102.03.44).
+ * Строится сечениями поперёк планки (y–z) вдоль её длины — так спуски и скругления плавные.
+ */
+function keeperAgb(o = {}) {
+  const sc = scene({ yaw: o.yaw ?? YAW });
+  const L = 46, D = 24, c = L / 2, P = Math.PI;
+  const h = 10.2, fl = 4.0, base = 1.6, zs = 5.2; // верх пальцев, верх подреза, дно подреза, дно ложбины
+  const rf = 2.4, rl = 1.1, ch = 3.8; // скругления верха и губ паза, срез угла
+  const sw = 3.3, xs = 7.6, hy = 5.8, rm = 1.0; // паз: полуширина и центр скруглённого конца; подрез; заход
+  const x1 = c - 7.4, x2 = c - 2.8; // спуск пальцев в ложбину
+  const smax = (u, k) => (u > k ? u : u > -k ? ((u + k) * (u + k)) / (4 * k) : 0);
+  const yfAt = (x) => smax(ch - x, 1.2);
+  const ztAt = (x) => (x < 3 ? h - 1.6 * (1 - x / 3) ** 2 : x < x1 ? h : x < x2 ? zs + ((h - zs) * (1 + Math.cos((P * (x - x1)) / (x2 - x1)))) / 2 : zs);
+  const gAt = (x) => (x < rm ? sw + rm - Math.sqrt(Math.max(0, rm * rm - (rm - x) ** 2)) : x <= xs ? sw : x < xs + sw ? Math.sqrt(sw * sw - (x - xs) ** 2) : 0);
+  const guAt = (x) => (x <= xs ? hy : x < xs + sw ? hy * Math.sqrt(Math.max(0, 1 - ((x - xs) / sw) ** 2)) : 0);
+  // сечение (y, z) левой половины; за концом паза точки паза стянуты на верх — число точек одно
+  const sec = (x) => {
+    const yf = yfAt(x), yb = D - yf, zt = ztAt(x), g = gAt(x), gu = guAt(x);
+    const p = [[yf, 0], ...arc(yf + rf, zt - rf, rf, P, P / 2, 3)];
+    if (g > 0.001) {
+      p.push(...arc(D / 2 - g - rl, zt - rl, rl, P / 2, 0, 2));
+      p.push([D / 2 - g, fl], [D / 2 - gu, fl], [D / 2 - gu, base], [D / 2 + gu, base], [D / 2 + gu, fl], [D / 2 + g, fl]);
+      p.push(...arc(D / 2 + g + rl, zt - rl, rl, P, P / 2, 2));
+    } else for (let i = 0; i < 12; i++) p.push([D / 2, zt]);
+    p.push(...arc(yb - rf, zt - rf, rf, P / 2, 0, 3), [yb, 0]);
+    return p;
+  };
+  const X = [0, 0.45, 1.1, 2, 3, 4, 5, xs];
+  for (const t of [0.35, 0.65, 0.88]) X.push(xs + sw * Math.sin((t * P) / 2));
+  X.push(xs + sw - 0.04, xs + sw + 0.02, x1);
+  for (let i = 1; i <= 4; i++) X.push(x1 + ((x2 - x1) * i) / 4);
+  const all = [...X, c, ...X.slice().reverse().map((x) => L - x)];
+  const tongue = (m) => {
+    const pts = rrect(-1.1, D / 2 - hy + 0.8, 0.4, D / 2 + hy - 0.8, 0.5);
+    pz(sc, m ? pts.map(([x, y]) => [L - x, y]).reverse() : pts, 0, base, M.steel, { sheen: true });
+  };
+  tongue(true);
+  // от дальнего конца к ближнему: ближние срезы рисуются поверх
+  const endCol = shade(M.steel, unit(sc.rot([-1, 0, 0])));
+  for (let i = all.length - 1; i > 0; i--) {
+    const xa = all[i], xb = all[i - 1];
+    solid(sc, YZ(sec(xa > c ? L - xa : xa), xa), YZ(sec(xb > c ? L - xb : xb), xb), M.steel, { smooth: true, caps: i === 1, cap: endCol, axis: [1, 0, 0] });
+  }
+  // в глубине входа паза — темнее
+  const g0 = gAt(0), z0 = ztAt(0);
+  sc.face([[-0.02, D / 2 - hy, base], [-0.02, D / 2 + hy, base], [-0.02, D / 2 + hy, fl], [-0.02, D / 2 + g0, fl], [-0.02, D / 2 + g0, z0 - rl], [-0.02, D / 2 - g0, z0 - rl], [-0.02, D / 2 - g0, fl], [-0.02, D / 2 - hy, fl]], 'rgba(16,20,24,.42)');
+  // ложбина: два отверстия с зенковкой, клеймо
+  for (const y of [D / 2 - 5.2, D / 2 + 5.2]) {
+    onZ(sc, circ(c, y, 2.6, 28), zs + 0.01, 'url(#hpSink)');
+    onZ(sc, circ(c, y, 1.25, 18), zs + 0.02, '#171b1f');
+  }
+  stamp(sc, c, 'AGB', { y: D / 2, z: zs, size: 1.9 });
+  tongue(false);
+  return sc;
+}
+/**
+ * Заглушка винтов AGB (A52102.03.44, серебристая): гнутая скоба — пластина с вогнутыми боками и загнутыми вниз
+ * концами; защёлкивается на перемычку ответной планки поперёк и закрывает саморезы.
+ */
+function keeperCapAgb(o = {}) {
+  const sc = scene({ yaw: o.yaw ?? YAW });
+  const Lc = 21, W = 12.4, H = 5.2, t = 0.7, rb = 1.6, dip = 1.7, n = 14, P = Math.PI;
+  // загиб и ножка — профиль x–z, по всей ширине
+  const leg = [[0, 0], ...arc(rb, H - rb, rb, P, P / 2, 6), ...arc(rb, H - rb, rb - t, P / 2, P, 6), [t, 0]];
+  const far = leg.map(([x, z]) => [Lc - x, z]).reverse();
+  py(sc, far, 0, W, SILVER, { smooth: true });
+  const top = [];
+  for (let i = 0; i <= n; i++) { const x = rb + ((Lc - 2 * rb) * i) / n; top.push([x, dip * Math.sin((P * x) / Lc)]); }
+  pz(sc, [...top, ...top.map(([x, y]) => [x, W - y]).reverse()], H - t, H, SILVER, { sheen: true, smooth: true });
+  py(sc, leg, 0, W, SILVER, { smooth: true });
+  return sc;
+}
+/** Вид ответной планки по артикулу: AGB — своя противовзломная и заглушка винтов; '' — обычный зацеп. */
+export const keeperLook = (sku) => (/^A52102/i.test(sku || '') ? 'agb_cap' : /^A52300(?!BF)/i.test(sku || '') ? 'agb' : '');
 /** 15. Балконная защёлка: литой корпус на раме с подпружиненным захватом и цапфа на створке. */
 function latch() {
   const sc = scene({ yaw: YAW }), L = 90;
@@ -825,6 +907,8 @@ export const PARTS = [
   { key: 'mid_lock', no: 11, sku: 'XUF', name: 'Средний запор (удлинитель)', about: 'Удлинитель с цапфой на длинной стороне — дополнительная точка запирания.', mount: 'sash', slot: 'mid_lock', view: 'edge', build: (o) => extension({ L: 240, both: true, sku: 'XUF.400-1', ...o }) },
   { key: 'keeper_tilt', no: 12, sku: 'XZSP', name: 'Зацеп откидной', about: 'Ответная планка у нижнего угла со стороны ручки: держит цапфу, когда створку откидывают.', mount: 'frame', slot: 'striker', view: 'edge', build: keeperTilt },
   { key: 'keeper', no: 13, sku: 'Z.K', name: 'Зацеп периметральный', about: 'Ответная планка: цапфа идёт по желобу и набегает на горку — створка прижимается к раме.', mount: 'frame', slot: 'striker', view: 'edge', build: keeper },
+  { key: 'keeper_agb', no: 0, sku: 'A52300.35.76', name: 'Ответная планка противовзломная AGB', about: 'AGB ARTech: литая, все кромки скруглены — на концах по два пальца с пазом, под ними Т-образный подрез держит грибовидную цапфу, заход с обеих сторон; посередине перемычка с перехватом на двух саморезах.', mount: 'frame', slot: 'striker', view: 'edge', build: keeperAgb },
+  { key: 'keeper_cap_agb', no: 0, sku: 'A52102.03.44', name: 'Заглушка винтов ответной планки AGB', about: 'Серебристая гнутая скоба с вогнутыми боками — защёлкивается на перемычку ответной планки и закрывает саморезы.', mount: 'frame', slot: 'striker', view: 'edge', build: keeperCapAgb },
   { key: 'misop', no: 14, sku: 'MBU', name: 'Блокировщик откидывания с ответной частью', about: 'Приподниматель-блокиратор: не даёт повернуть ручку при открытой створке.', mount: 'sash', slot: 'extra', view: 'edge', build: misop },
   { key: 'latch', no: 15, sku: 'BZ', name: 'Балконная защёлка с цапфой', about: 'Держит закрытую балконную дверь без поворота ручки.', mount: 'frame', slot: 'extra', view: 'edge', build: latch },
   { key: 'stay_extra', no: 16, sku: 'ON', name: 'Дополнительные ножницы', about: 'Второй рычаг для широких створок — меньше прогиб при откидывании.', mount: 'sash', slot: 'aux_drive', view: 'edge', build: stayExtra },
@@ -870,6 +954,8 @@ const ICON = {
   'mid_press:frame': ['mid_press', { part: 'frame' }, -18],
   'microlift:frame': ['microlift', { part: 'frame' }, -18],
   'striker:tilt': ['keeper_tilt', {}, -18],
+  'striker:agb': ['keeper_agb', {}, -18],
+  'striker:agb_cap': ['keeper_cap_agb', {}, 0],
   cover: ['covers', {}, 0],
   striker: ['keeper', {}, -18],
   handle: ['handle', {}, 0],

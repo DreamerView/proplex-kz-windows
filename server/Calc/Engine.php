@@ -2829,7 +2829,8 @@ final class Engine
         $keepers = array_values(array_filter($keepers, fn($k) => $k['side'] !== 'mid_press'));
         $isTilt = fn($k) => (bool)preg_match('/зацеп\s+откидн|шпингалет/ui', $k['name']);
         $tilt = array_values(array_filter($keepers, $isTilt));
-        $perim = array_values(array_filter($keepers, fn($k) => !$isTilt($k)));
+        // Заглушка винтов (AGB A52102.03.44) — к планке, а не к цапфе
+        $perim = array_values(array_filter($keepers, fn($k) => !$isTilt($k) && !preg_match('/^заглушк/ui', (string)$k['name'])));
         $fits = fn($k) => $cam === '' || empty($k['cams']) || in_array($cam, $k['cams'], true);
         if (in_array($kind, ['tilt_turn', 'turn'], true) && $side === 'corner_bh' && $main && $tilt) {
             // Откидной зацеп под вид цапфы (грибовидная — противовзломный ZVO, HwKit::match)

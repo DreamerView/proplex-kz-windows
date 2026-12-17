@@ -14,11 +14,16 @@ import { curtainMaps } from '../interiorDecor.js';
  * Эркер и угол — как раньше (кусок стены, вращение кругом).
  * Рисуется только когда что-то меняется (камера, сборка, размер): в простое — ни одного кадра, не видно — пауза.
  * Библиотека грузится только при открытии режима. Вращение — мышью / пальцем, колесо — приближение.
+ * Створки открываются двойным щелчком (как в «3D», состояние общее): сначала ручка, затем створка на петлях
+ * (поворот — вокруг стороны петель, откид — вокруг низа); за открытой створкой видны ответные планки на раме,
+ * на кромке створки — планка привода и цапфы.
  */
 const LIP = 16;      // губка створки изнутри, мм (как на чертеже)
 const BEAD = 22;     // штапик, мм
 const SEAL = 5;
 const CLR = 120;     // камера не ближе к плоскостям стены, мм (в толще стены не стоит)
+const OPEN_TURN = (65 * Math.PI) / 180;   // поворотная створка открыта на 65°
+const OPEN_MS = 1100;                      // открыть / закрыть створку (ручка, затем створка), мс
 
 /** UV в долях плитки текстуры по миллиметрам граней коробки: волокна дерева вдоль X (на торцах — вдоль Z). */
 function mmUV(geo, tw, th) {
@@ -35,8 +40,13 @@ function mmUV(geo, tw, th) {
 
 export default {
   name: 'PhotoView',
-  props: { geometry: { type: Object, required: true }, view: { type: String, default: 'in' } },
-  emits: ['drawing', 'side'],
+  props: {
+    geometry: { type: Object, required: true },
+    view: { type: String, default: 'in' },
+    /** Открытые створки: { путь: 'turn' | 'tilt' } — те же, что в «3D». */
+    open: { type: Object, default: () => ({}) },
+  },
+  emits: ['drawing', 'side', 'toggle'],
   template: `
     <div class="photo3d" ref="wrap">
       <div v-if="loading" class="photo3d__msg">Готовим живой вид…</div>
@@ -70,6 +80,8 @@ export default {
     let vw = 0, vh = 0; // размер холста, px
     let tmpA, tmpB, lastPos, lastQuat;   // для расчётов каждый кадр (без новых объектов)
     let envTex = null, prevTheta = null, ctlUpdate = null;
+    // Створки: группы с осями открывания (путь → объект), показанное состояние { путь: { mode, k } }, идёт анимация
+    let sashObjs = new Map(), openState = {}, openBusy = false, openT = 0, raycaster = null, ndc = null, vaseHidden = false;
     // Кадры по запросу: dirty — сколько кадров нарисовать; hidden / offscreen — пауза; inLoop — идёт кадр
     let dirty = 0, inLoop = false, dimsDue = true, hidden = false, offscreen = false;
     const disposables = [];
@@ -115,8 +127,8 @@ export default {
     const interior = computed(() => flat.value && side.value === 'in');
     // Подсказка — коротко (мелко внизу слева, не на размерах), до первого касания
     const hint = computed(() => (touchUI
-      ? `проведите — ${flat.value ? 'обойти, и на улицу' : 'повернуть'} · два пальца — ближе`
-      : `тяните — ${flat.value ? 'обойти, и на улицу' : 'повернуть'} · колесо — ближе · 2× щелчок — прямо`));
+      ? `проведите — ${flat.value ? 'обойти, и на улицу' : 'повернуть'} · два пальца — ближе · 2× по створке — открыть`
+      : `тяните — ${flat.value ? 'обойти, и на улицу' : 'повернуть'} · колесо — ближе · 2× щелчок по створке — открыть, по фону — прямо`));
     // Размерные линии поверх фото: пути и подписи в пикселях холста (меняются только при движении камеры)
     const dims = shallowRef(null);
 
@@ -134,6 +146,7 @@ export default {
         RBG = RoundedBoxGeometry;
         mergeGeos = mergeGeometries;
         tmpA = new T.Vector3(); tmpB = new T.Vector3(); lastPos = new T.Vector3(); lastQuat = new T.Quaternion();
+        raycaster = new T.Raycaster(); ndc = new T.Vector2();
         const el = wrap.value;
         renderer = new T.WebGLRenderer({ antialias: true, alpha: false });
         // Чёткость: на обычном экране — с запасом 1,5× (тонкие кромки профиля), не больше 2×; на сенсорных — до 1,5×
@@ -177,8 +190,11 @@ export default {
         io.observe(el);
         document.addEventListener('visibilitychange', onVis);
         resize();               // до сборки: по пропорции холста — масштаб берёз за окном в интерьере
+        // Створки, открытые в «3D», — сразу открыты
+        for (const [path, mode] of Object.entries(props.open || {})) if (mode) openState[path] = { mode, k: 1 };
         await (queue = build());
         if (disposed) return;
+        poseSashes();
         resize();
         frame(true);
         fitVase();
@@ -206,7 +222,10 @@ export default {
       hidden = document.hidden;
       if (hidden) stop(); else invalidate();
     }
-    function onDbl() {
+    function onDbl(e) {
+      // По створке — открыть / откинуть / закрыть (как в «3D»), по фону — исходный кадр
+      const path = e && sashAt(e);
+      if (path) { touched.value = true; emit('toggle', path); return; }
       swing = null;
       frame(true);
       fitVase();
@@ -216,9 +235,10 @@ export default {
     function loop(now) {
       raf = 0;
       if (disposed || hidden || offscreen) return;
-      const active = !!swing;
+      const active = !!swing || openBusy;
       inLoop = true;
       if (swing) stepSwing(now);
+      if (openBusy) stepOpen(now);
       controls.update();
       inLoop = false;
       // Сдвиг меньше ~0,1 px — камера встала (хвост затухания не рисуем)
@@ -456,6 +476,7 @@ export default {
     function fitVase() {
       const v = room?.vase;
       if (!v || side.value !== 'in' || !vw) return;
+      if (vaseHidden) { v.group.visible = false; return; }   // открытая створка — ваза убрана с её пути
       v.group.visible = true;
       v.group.scale.setScalar(v.s);
       const d = dimsGeom(), p = 6;
@@ -483,16 +504,25 @@ export default {
       renderer.shadowMap.needsUpdate = true;
     }
 
-    /** Детали с общим материалом — одним мешем: в разы меньше вызовов отрисовки (кадр, преломление в стекле, тени). */
+    /**
+     * Детали с общим материалом — одним мешем: в разы меньше вызовов отрисовки (кадр, преломление в стекле, тени).
+     * Створка (группа с userData.own) — отдельно, своим набором мешей: она двигается на петлях.
+     */
     function mergeStatic(root) {
       root.updateMatrixWorld(true);
-      const groups = new Map(), inv = new T.Matrix4().copy(root.matrixWorld).invert(), m = new T.Matrix4();
-      root.traverse((o) => {
-        if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.material.transparent) return;
-        const key = [o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, Object.keys(o.geometry.attributes).sort()].join('|');
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(o);
-      });
+      const groups = new Map(), inv = new T.Matrix4().copy(root.matrixWorld).invert(), m = new T.Matrix4(), own = [];
+      const walk = (o) => {
+        for (const ch of o.children) {
+          if (ch.userData.own) { own.push(ch); continue; }
+          walk(ch);
+          if (!ch.isMesh || ch.isInstancedMesh || Array.isArray(ch.material) || ch.material.transparent) continue;
+          const key = [ch.material.uuid, ch.castShadow, ch.receiveShadow, ch.renderOrder, Object.keys(ch.geometry.attributes).sort()].join('|');
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(ch);
+        }
+      };
+      walk(root);
+      for (const g of own) mergeStatic(g);
       for (const list of groups.values()) {
         if (list.length < 2) continue;
         const geos = list.map((o) => {
@@ -632,28 +662,67 @@ export default {
       };
       const sashFront = D / 2 + 12;
       const gapMat = keep(new T.MeshStandardMaterial({ color: '#2a2d31', roughness: 0.9 }));
+      /**
+       * Створка — своя группа с двумя осями (как у настоящей фурнитуры): откид — вокруг низа, поворот — вокруг стороны
+       * петель (у двери наружу — у уличной плоскости), раздвижная — сдвиг вбок. Всё, что на створке (профиль, стекло,
+       * штапик, импосты в ней, ручка, цапфы), — в её группе content.
+       */
+      sashObjs = new Map();
+      const sashObj = (c) => {
+        if (sashObjs.has(c.path)) return sashObjs.get(c.path);
+        const s = c.sash, k = lip(c);
+        const vx0 = s.x - (k.l ? LIP : 0), vx1 = s.x + s.w + (k.r ? LIP : 0), vy1 = s.y + s.h + (k.b ? LIP : 0);
+        const vh = (s.hinges || []).filter((h) => h.o !== 'h');
+        const hingeLeft = vh.length ? vh[0].x < s.x + s.w / 2 : c.type.endsWith('_l');
+        const doorOut = c.type.startsWith('door_out');
+        const zP = doorOut ? -D / 2 - 2 : D / 2 + 9;            // ось петель по глубине
+        const Ay = Y(vy1), Bx = X(hingeLeft ? vx0 : vx1);
+        const tilt = new T.Group(), turn = new T.Group(), content = new T.Group();
+        tilt.position.set(0, Ay, zP);
+        turn.position.set(Bx, 0, 0);
+        content.position.set(-Bx, -Ay, -zP);
+        content.userData.own = true;
+        tilt.userData.path = c.path;
+        tilt.add(turn); turn.add(content); root.add(tilt);
+        // Откид: верх отходит ≈ на 150 мм (у низкой фрамуги — до 30°)
+        const tiltA = (Math.min(30, Math.max(6, (Math.asin(Math.min(1, 150 / Math.max(1, s.h))) * 180) / Math.PI)) * Math.PI) / 180;
+        const o = { path: c.path, tilt, turn, content, lever: null, hingeLeft, slide: c.type.startsWith('slide'),
+          turnA: (hingeLeft ? -1 : 1) * (doorOut ? -1 : 1) * OPEN_TURN, tiltA, slideX: (hingeLeft ? -1 : 1) * s.w * 0.6 };
+        sashObjs.set(c.path, o);
+        return o;
+      };
+      /** Детали ячейки — в группу её створки (у глухой — как были). */
+      const onSash = (c, fn) => {
+        const prev = into;
+        if (c.sash) into = sashObj(c).content;
+        try { fn(); } finally { into = prev; }
+      };
       for (const c of sashes) {
         const s = c.sash, sh = c.sash_h ?? g.sash_h, k = lip(c);
         const v = { x: s.x - (k.l ? LIP : 0), y: s.y - (k.t ? LIP : 0) };
         v.w = s.x + s.w + (k.r ? LIP : 0) - v.x; v.h = s.y + s.h + (k.b ? LIP : 0) - v.y;
         const t = [s.y + sh - v.y, v.y + v.h - (s.y + s.h - sh), s.x + sh - v.x, v.x + v.w - (s.x + s.w - sh)];
-        ring(v, t, sashFront - 24, sashFront, inMats, 4);                 // губка и лицо створки
-        ring({ x: v.x - 2, y: v.y - 2, w: v.w + 4, h: v.h + 4 }, 3, D / 2 + 0.6, sashFront - 3, { h: gapMat, v: gapMat }, 0);
-        ring(s, sh, -D / 2 + 6, sashFront - 24, outMats, 1.5);            // тело створки в проёме
+        onSash(c, () => {
+          ring(v, t, sashFront - 24, sashFront, inMats, 4);                 // губка и лицо створки
+          ring({ x: v.x - 2, y: v.y - 2, w: v.w + 4, h: v.h + 4 }, 3, D / 2 + 0.6, sashFront - 3, { h: gapMat, v: gapMat }, 0);
+          ring(s, sh, -D / 2 + 6, sashFront - 24, outMats, 1.5);            // тело створки в проёме
+        });
       }
 
       // Импосты внутри ячейки (стекло сверху, панель снизу и т. п.) — в створке и в глухой части: сплошной профиль,
       // изнутри и снаружи в своём цвете
       for (const c of g.cells || []) {
-        for (const m of c.inner_mullions || []) {
-          const t = m.t ?? g.mullion_h;
-          const r = m.dir === 'v' ? { x: m.x1 - t / 2, y: m.y1 - 1, w: t, h: m.y2 - m.y1 + 2 } : { x: m.x1 - 1, y: m.y1 - t / 2, w: m.x2 - m.x1 + 2, h: t };
-          const pts = rect(X(r.x), Y(r.y), X(r.x + r.w), Y(r.y + r.h));
-          // Граница цветов — как у тела створки (за стеклом): с улицы до стекла всё в цвете снаружи
-          const zs = c.sash ? sashFront - 24 : 0;
-          slab(pts, zs, c.sash ? sashFront - 4 : D / 2 - 2, m.dir === 'v' ? inMats.v : inMats.h);
-          slab(pts, c.sash ? -D / 2 + 8 : -D / 2 + 2, zs, m.dir === 'v' ? outMats.v : outMats.h);
-        }
+        onSash(c, () => {
+          for (const m of c.inner_mullions || []) {
+            const t = m.t ?? g.mullion_h;
+            const r = m.dir === 'v' ? { x: m.x1 - t / 2, y: m.y1 - 1, w: t, h: m.y2 - m.y1 + 2 } : { x: m.x1 - 1, y: m.y1 - t / 2, w: m.x2 - m.x1 + 2, h: t };
+            const pts = rect(X(r.x), Y(r.y), X(r.x + r.w), Y(r.y + r.h));
+            // Граница цветов — как у тела створки (за стеклом): с улицы до стекла всё в цвете снаружи
+            const zs = c.sash ? sashFront - 24 : 0;
+            slab(pts, zs, c.sash ? sashFront - 4 : D / 2 - 2, m.dir === 'v' ? inMats.v : inMats.h);
+            slab(pts, c.sash ? -D / 2 + 8 : -D / 2 + 2, zs, m.dir === 'v' ? outMats.v : outMats.h);
+          }
+        });
       }
 
       // Заполнения: стекло, уплотнитель, штапик, дистанционная рамка
@@ -674,18 +743,20 @@ export default {
       for (const c of g.cells || []) {
         const front = c.sash ? sashFront - 2 : D / 2 - 1;
         const zG = c.sash ? sashFront - 30 : 2;
-        for (const p of c.parts || []) {
-          const r = p.rect;
-          if (!r) continue;
-          const panel = p.glass?.kind === 'panel';
-          const geo = keep(new T.BoxGeometry(r.w + 2 * SEAL - 1, r.h + 2 * SEAL - 1, 22));
-          const pane = new T.Mesh(geo, panel ? panelMat : glassMat(p.glass));
-          pane.position.set(X(r.x + r.w / 2), Y(r.y + r.h / 2), zG);
-          pane.receiveShadow = true;
-          root.add(pane);
-          ring({ x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, SEAL + 1, zG + 14, front - 1.5, { h: sealMat, v: sealMat }, 0.8);
-          ring({ x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD }, BEAD - SEAL, zG + 14, front, inMats, 2.5);
-        }
+        onSash(c, () => {
+          for (const p of c.parts || []) {
+            const r = p.rect;
+            if (!r) continue;
+            const panel = p.glass?.kind === 'panel';
+            const geo = keep(new T.BoxGeometry(r.w + 2 * SEAL - 1, r.h + 2 * SEAL - 1, 22));
+            const pane = new T.Mesh(geo, panel ? panelMat : glassMat(p.glass));
+            pane.position.set(X(r.x + r.w / 2), Y(r.y + r.h / 2), zG);
+            pane.receiveShadow = true;
+            into.add(pane);
+            ring({ x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, SEAL + 1, zG + 14, front - 1.5, { h: sealMat, v: sealMat }, 0.8);
+            ring({ x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD }, BEAD - SEAL, zG + 14, front, inMats, 2.5);
+          }
+        });
       }
 
       // Фурнитура: ручки и петли
@@ -708,17 +779,19 @@ export default {
         // По центру видимого профиля створки (с губкой)
         const vis = h.o === 'v' ? (h.x < s.x + s.w / 2 ? -(k.l ? LIP : 0) : (k.r ? LIP : 0)) / 2 : -(k.t ? LIP : 0) / 2;
         const hx = h.o === 'v' ? h.x + vis : h.x, hy = h.o === 'v' ? h.y : h.y + vis;
-        const grp = new T.Group();
+        const grp = new T.Group(), turnGrp = new T.Group();   // рычаг с шейкой поворачивается вокруг оси ручки
         const rose = new T.Mesh(keep(new RBG(30, 78, 11, 4, 4)), handleMat);
         rose.position.z = 5.5;
         const neck = new T.Mesh(keep(new T.CylinderGeometry(12, 13, 26, 24)), handleMat);
         neck.rotation.x = Math.PI / 2; neck.position.z = 22;
         const lever = new T.Mesh(keep(new T.CapsuleGeometry(9, 104, 6, 16)), handleMat);
         lever.position.set(0, -52, 36); lever.scale.set(1.15, 1, 0.8);
-        for (const m of [rose, neck, lever]) { m.castShadow = true; grp.add(m); }
+        for (const m of [rose, neck, lever]) m.castShadow = true;
+        grp.add(rose); turnGrp.add(neck, lever); grp.add(turnGrp);
+        turnGrp.userData.own = true;                       // не сливать со створкой: рычаг поворачивается
         grp.position.set(X(hx), Y(hy), sashFront);
         if (h.o === 'h') grp.rotation.z = Math.PI / 2;
-        if (!c.type.startsWith('door')) root.add(grp);
+        if (!c.type.startsWith('door')) { const o = sashObj(c); o.content.add(grp); o.lever = turnGrp; }
         const vx0 = s.x - (k.l ? LIP : 0), vx1 = s.x + s.w + (k.r ? LIP : 0), vy1 = s.y + s.h + (k.b ? LIP : 0);
         for (const hn of s.hinges || []) {
           const vert = hn.o !== 'h';
@@ -728,6 +801,50 @@ export default {
           m.position.set(X(ex), Y(ey), D / 2 + 9);       // на стыке: половина на раме, половина на створке
           m.castShadow = m.receiveShadow = true;
           root.add(m);
+        }
+      }
+
+      // Ответные планки на раме — под губкой створки (видны, когда створка открыта): пластина на лице рамы у кромки
+      // проёма и зацеп, свисающий в фальц; против каждой цапфы (откидной зацеп у нижнего угла — длиннее). На кромке
+      // тела створки — планка привода по деталям фурнитуры и цапфы на ней (двигаются со створкой).
+      const steelMat = keep(new T.MeshPhysicalMaterial({ color: '#c6cbd1', metalness: 0.9, roughness: 0.32, clearcoat: 0.25, clearcoatRoughness: 0.3 }));
+      const camGeo = keep(new T.CylinderGeometry(5, 5, 8, 16));
+      const zc = D / 2 - 20;                                       // ось паза фурнитуры по глубине
+      for (const c of sashes) {
+        const s = c.sash, Lt = c.light;
+        if (c.no_hw || !Lt || !(s.locks?.length || s.parts?.length)) continue;
+        const o = sashObj(c);
+        // Сторона створки у точки (как у подписи цапфы): ближняя кромка
+        const sideOf = (x, y) => {
+          const L = s.x + 14, R = s.x + s.w - 14, Tp = s.y + 14, Bm = s.y + s.h - 14;
+          const dx = Math.min(Math.abs(x - L), Math.abs(x - R)), dy = Math.min(Math.abs(y - Tp), Math.abs(y - Bm));
+          return dx <= dy ? (Math.abs(x - L) < Math.abs(x - R) ? 'l' : 'r') : (Math.abs(y - Tp) < Math.abs(y - Bm) ? 't' : 'b');
+        };
+        const lightEdge = { l: Lt.x, r: Lt.x + Lt.w, t: Lt.y, b: Lt.y + Lt.h };
+        const sashEdge = { l: s.x, r: s.x + s.w, t: s.y, b: s.y + s.h };
+        const outOf = { l: -1, t: -1, r: 1, b: 1 };                // от проёма к раме, мм изделия
+        const put = (parent, geo, u, along, z, vert) => {
+          const m = new T.Mesh(geo, steelMat);
+          m.position.set(X(vert ? u : along), Y(vert ? along : u), z);
+          m.receiveShadow = true;
+          parent.add(m);
+          return m;
+        };
+        for (const p of s.locks || []) {
+          const [x, y, info] = p, sd = sideOf(x, y), vert = sd === 'l' || sd === 'r', out = outOf[sd], e = lightEdge[sd];
+          const len = /зацеп\s+откидн|шпингалет/i.test(info?.kn || '') ? 64 : 46, along = vert ? y : x;
+          put(into, keep(new RBG(vert ? 18 : len, vert ? len : 18, 5.5, 2, 1.2)), e + out * 5, along, D / 2 + 0.75, vert);       // пластина
+          put(into, keep(new RBG(vert ? 6 : len - 10, vert ? len - 10 : 6, 24, 2, 1.5)), e - out * 3, along, D / 2 - 12, vert); // зацеп
+          const cam = put(o.content, camGeo, sashEdge[sd] + out * 3, along, zc, vert);                                          // цапфа
+          if (vert) cam.rotation.z = Math.PI / 2;
+        }
+        for (const pt of s.parts || []) {
+          const [x1, y1, x2, y2] = pt, vert = Math.abs(x2 - x1) < Math.abs(y2 - y1);
+          const sd = vert ? (Math.abs(x1 - s.x) < Math.abs(x1 - s.x - s.w) ? 'l' : 'r') : (Math.abs(y1 - s.y) < Math.abs(y1 - s.y - s.h) ? 't' : 'b');
+          const a = vert ? Math.max(s.y + 6, Math.min(y1, y2)) : Math.max(s.x + 6, Math.min(x1, x2));
+          const b = vert ? Math.min(s.y + s.h - 6, Math.max(y1, y2)) : Math.min(s.x + s.w - 6, Math.max(x1, x2));
+          if (b - a < 10) continue;
+          put(o.content, keep(new T.BoxGeometry(vert ? 2 : b - a, vert ? b - a : 2, 16)), sashEdge[sd] + outOf[sd], (a + b) / 2, zc, vert);
         }
       }
 
@@ -756,7 +873,9 @@ export default {
           const m = new T.Mesh(slotGeo(+h.w || 25, +h.h || 5, h.kind === 'd6'), outer ? slotMat : xrayMat);
           if (outer) m.position.set(X(h.x), Y(h.y), (h.on === 'mull' ? -D / 2 + 2 : -D / 2) - 0.3);
           else { m.position.set(X(h.x), Y(h.y), h.on === 'sash' ? sashFront - 24 : 0); m.renderOrder = 20; }
-          root.add(m);
+          // Паз в створке — со створкой (открывается вместе с ней)
+          const hc = h.on === 'sash' && sashes.find((c) => h.x >= c.sash.x - 1 && h.x <= c.sash.x + c.sash.w + 1 && h.y >= c.sash.y - 1 && h.y <= c.sash.y + c.sash.h + 1);
+          (hc ? sashObj(hc).content : root).add(m);
         }
       }
 
@@ -1315,6 +1434,68 @@ export default {
       renderer.shadowMap.needsUpdate = true;
     }
 
+    // ---------- Открывание створок ----------
+    /** Положение створки по состоянию: k 0…1 — первая треть ручка (вниз → вбок / вверх), дальше створка на петлях. */
+    function poseSash(o, st) {
+      const k = st?.k || 0, mode = st?.mode, hk = Math.min(1, k / 0.3), e = Math.max(0, (k - 0.3) / 0.7), sk = e * e * (3 - 2 * e);
+      const tilt = mode === 'tilt';
+      if (o.lever) o.lever.rotation.z = (tilt ? Math.PI : mode ? (o.hingeLeft ? -Math.PI / 2 : Math.PI / 2) : 0) * hk;
+      o.tilt.rotation.x = tilt ? o.tiltA * sk : 0;
+      o.turn.rotation.y = !tilt && !o.slide ? o.turnA * sk : 0;
+      o.tilt.position.x = o.slide && !tilt ? o.slideX * sk : 0;
+    }
+    function poseSashes() {
+      for (const o of sashObjs.values()) poseSash(o, openState[o.path]);
+      openBusy = Object.keys({ ...openState, ...props.open }).some((p) => sashObjs.has(p) && !settled(p));
+      if (renderer) renderer.shadowMap.needsUpdate = true;
+      vaseClear();
+    }
+    const settled = (p) => {
+      const want = props.open?.[p] || null, st = openState[p];
+      return want ? st?.mode === want && st.k >= 1 : !st || st.k <= 0;
+    };
+    /** Шаг анимации: из поворота в откид (и обратно) — через закрытие, как у настоящей фурнитуры. */
+    function stepOpen(now) {
+      const dt = openT ? Math.min(64, now - openT) : 16, dk = dt / OPEN_MS;
+      openT = now;
+      for (const p of new Set([...Object.keys(openState), ...Object.keys(props.open || {})])) {
+        const want = props.open?.[p] || null, st = openState[p] || { mode: want, k: 0 };
+        if (want && st.mode !== want && st.k > 0) st.k = Math.max(0, st.k - dk);
+        else {
+          if (want) st.mode = want;
+          st.k = want ? Math.min(1, st.k + dk) : Math.max(0, st.k - dk);
+        }
+        if (!want && st.k <= 0) delete openState[p]; else openState[p] = st;
+      }
+      poseSashes();
+      if (!openBusy) openT = 0;
+    }
+    /** Ваза на подоконнике — убрать, пока открытая створка проходит через неё; закрыли — вернуть. */
+    function vaseClear() {
+      const v = room?.vase;
+      if (!v) return;
+      const box = new T.Box3().setFromObject(v.group), sb = new T.Box3();
+      const hit = [...sashObjs.values()].some((o) => (openState[o.path]?.k || 0) > 0.3 && sb.setFromObject(o.tilt).intersectsBox(box));
+      if (hit === vaseHidden) return;
+      vaseHidden = hit;
+      if (hit) v.group.visible = false; else fitVase();
+    }
+    /** Створка под курсором (путь) или null. */
+    function sashAt(e) {
+      if (!raycaster || !sashObjs.size) return null;
+      const r = renderer.domElement.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hit = raycaster.intersectObjects([...sashObjs.values()].map((o) => o.tilt), true)[0];
+      for (let o = hit?.object; o; o = o.parent) if (o.userData.path) return o.userData.path;
+      return null;
+    }
+    watch(() => ({ ...props.open }), () => {
+      if (!renderer || disposed) return;
+      openBusy = true;
+      invalidate();
+    });
+
     // Сборки — строго по очереди: смена изделия или стороны во время загрузки не собирает две сцены разом
     let queue = Promise.resolve();
     const rebuild = () => (queue = queue.then(rebuildNow, rebuildNow));
@@ -1326,6 +1507,7 @@ export default {
       for (const d of disposables.splice(0)) d.dispose?.();   // и декор интерьера: текстуры, ваза, карты теней
       await build();
       if (disposed) return;
+      poseSashes();
       frame(true);
       fitVase();
       dimsDue = true;

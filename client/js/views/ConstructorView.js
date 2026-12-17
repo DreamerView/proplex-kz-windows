@@ -405,7 +405,7 @@ export default {
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
           <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView">{{ fullView ? '✕' : '⤢' }}</button>
 
-          <photo-view v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" @drawing="photo = false" @side="view = $event"/>
+          <photo-view v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="toggleOpen"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
           <window-drawing v-else-if="result" :geometry="geo" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :editable="!orderLocked"

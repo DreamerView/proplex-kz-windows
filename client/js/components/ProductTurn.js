@@ -10,6 +10,7 @@ import { bayLayout } from '../bayTurn.js';
  * Створки — отдельные коробки: изнутри выступают над рамой, снаружи утоплены в проём; открываются на петлях
  * (поворот вокруг стороны петель, откид — вокруг низа). Ручка: розетка, шейка с зазором, рычаг; при открывании
  * сначала поворачивается ручка (вниз — закрыто, вбок — поворот, вверх — откид), затем створка.
+ * За открытой створкой на раме видны ответные планки — против каждой цапфы (подсказка — артикул и название).
  */
 const PROTRUDE = 9;   // насколько створка выступает над рамой изнутри, мм
 const DEPTH_K = 1.15; // глубину показываем чуть крупнее реальной, чтобы торцы читались
@@ -61,6 +62,7 @@ export default {
           <template v-for="s in gr.sashes" :key="'fx' + s.path">
             <div v-for="(f, i) in s.rebate" :key="'rb' + i" class="b3d" :class="f.cls" :style="f.style"></div>
             <div v-for="(f, i) in s.stays" :key="'sc' + i" class="b3d s3d-stay" :style="f"></div>
+            <div v-for="(f, i) in s.keepers" :key="'kp' + i" class="b3d" :class="f.cls" :style="f.style" :title="f.title"></div>
           </template>
           <div v-for="s in gr.sashes" :key="s.path" class="s3d-tilt" :style="s.style" @dblclick.stop="$emit('toggle', s.path)" title="Двойной щелчок — открыть, откинуть или закрыть створку">
           <div class="s3d" :class="{ 'is-open': s.open }" :style="s.turn">
@@ -527,6 +529,7 @@ export default {
           handle: null,
           rebate: [],
           stays: [],
+          keepers: [],
         };
         // Стенки вокруг стекла в толще створки: от заднего стекла до лица — у кромки стекла нет просвета
         for (const p of (c.parts || []).filter((q) => q.glass.kind !== 'panel')) {
@@ -546,6 +549,28 @@ export default {
             { cls: 's3d-seal', style: { left: bx - SW + 'px', top: by - SW + 'px', width: bw + 2 * SW + 'px', height: bh + 2 * SW + 'px', borderWidth: SW + 'px', transform: `translateZ(${zs + 0.8}px)` } },
           );
         }
+        // Ответные планки на лице рамы у кромки проёма, под нахлёстом створки — против каждой цапфы; видны, когда створка
+        // открыта. Откидной зацеп (у нижнего угла) — длиннее. На лице — два винта
+        if (!c.no_hw && c.light) {
+          const Lt = c.light, edge = { l: Lt.x, r: Lt.x + Lt.w, t: Lt.y, b: Lt.y + Lt.h }, outOf = { l: -1, t: -1, r: 1, b: 1 };
+          for (const p of s.locks || []) {
+            const [x, y, info] = p;
+            const L = s.x + 14, R = s.x + s.w - 14, Tp = s.y + 14, Bm = s.y + s.h - 14;
+            const vert = Math.min(Math.abs(x - L), Math.abs(x - R)) <= Math.min(Math.abs(y - Tp), Math.abs(y - Bm));
+            const sd = vert ? (Math.abs(x - L) < Math.abs(x - R) ? 'l' : 'r') : (Math.abs(y - Tp) < Math.abs(y - Bm) ? 't' : 'b');
+            const len = /зацеп\s+откидн|шпингалет/i.test(info?.kn || '') ? 64 : 46, across = 18;
+            const u = edge[sd] + outOf[sd] * 5;              // середина планки поперёк кромки, мм
+            const r = vert ? { x: u - across / 2, y: y - len / 2, w: across, h: len } : { x: x - len / 2, y: u - across / 2, w: len, h: across };
+            const f2 = boxFaces(r.x * K, r.y * K, r.w * K, r.h * K, D / 2 + 0.4, Math.max(1.5, mm(4)), { color: '#c3c8ce', dark: 0.3 });
+            const at = vert ? ['50% 26%', '50% 74%'] : ['26% 50%', '74% 50%'];
+            const scr = Math.max(1, Math.min(r.w, r.h) * K * 0.22);
+            f2[0].style.background = at.map((a) => `radial-gradient(circle at ${a}, #59636e 0 ${scr}px, rgb(0 0 0 / 0) ${scr + 0.6}px)`).join(', ')
+              + `, linear-gradient(${vert ? 90 : 180}deg, #eef1f4, #c3c8ce 45%, #9aa3ad)`;
+            f2[0].style.boxShadow = 'inset 0 0 0 0.8px #5b6673';   // обводка — планка читается и на белой раме
+            const title = info?.k ? 'Ответная планка ' + info.k + ' — ' + info.kn + '\nпротив цапфы ' + (info.sku || '') + ', ' + info.d + ' мм ' + info.at : 'Ответная планка (зацеп) на раме';
+            item.keepers.push(...f2.map((f) => ({ ...f, cls: f.cls + ' k3d', title })));
+          }
+        }
         // Ножницы при откидывании: у фрамуги — по боковинам (сколько в составе фурнитуры: 1 или 2), у поворотно-откидной — верхняя
         if (mode === 'tilt' || (mode && tilt)) {
           const th = (tiltDeg * Math.PI) / 180;
@@ -562,7 +587,7 @@ export default {
           };
           const inset = Math.max(1.5, OV - 3 * K); // в зазоре между телом створки и рамой
           if (c.type === 'tilt') {
-            const kitN = (c.hw_kit || []).filter((it) => it.slot === 'scissors').reduce((a, it) => a + (+it.qty || 0), 0);
+            const kitN = (Array.isArray(c.hw_kit) ? c.hw_kit : c.hw_kit?.items || []).filter((it) => it.slot === 'scissors').reduce((a, it) => a + (+it.qty || 0), 0);
             const n = kitN > 0 ? Math.min(2, Math.round(kitN)) : 2;
             const sides = n === 1 ? [S.w - inset] : [inset, S.w - inset];
             const fy = Math.min(S.h * 0.45, Math.max(S.h * 0.22, 220 * K));

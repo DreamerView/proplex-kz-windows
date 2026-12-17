@@ -531,8 +531,8 @@ export default {
             <circle v-for="(p, i) in c.sash.locks" :key="'l' + i" :cx="p[0]" :cy="p[1]" r="15" class="lock-point" :class="{ 'lock-point--burglar': (c.hw_codes || []).includes('burglar') }">
               <title>{{ lockTitle(p) }}</title>
             </circle>
-            <!-- Где цапфа: мм по фальцу от ближнего угла створки (стрелка — от какого) и какая ответная планка на раме против неё -->
-            <text v-for="(l, i) in lockLabels(c)" :key="'ld' + i" :x="l.x" :y="l.y" class="lock-dist" :style="{ textAnchor: l.a, fontSize: l.fs + 'px', strokeWidth: l.fs / 5 + 'px' }">{{ l.t }}<tspan v-if="l.k" :x="l.x" :dy="l.fk * 1.15" :style="{ fontSize: l.fk + 'px', fontWeight: 600, fill: '#4d5866' }">{{ l.k }}</tspan><title>{{ l.title }}</title></text>
+            <!-- Где цапфа: мм по фальцу от ближнего угла створки (стрелка — от какого); ответная планка — в подсказке -->
+            <text v-for="(l, i) in lockLabels(c)" :key="'ld' + i" :x="l.x" :y="l.y" class="lock-dist" :style="{ textAnchor: l.a, fontSize: l.fs + 'px', strokeWidth: l.fs / 5 + 'px' }">{{ l.t }}<title>{{ l.title }}</title></text>
           </template>
         </g>
       </g>
@@ -621,6 +621,13 @@ export default {
           <line :x1="-10 - ext.l" :y1="d.a" :x2="d.x - 15" :y2="d.a" class="ext"/>
           <line :x1="-10 - ext.l" :y1="d.b" :x2="d.x - 15" :y2="d.b" class="ext"/>
           <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :class="{ 'dim-edit': editable && !d.ro }" @dblclick.stop="!d.ro && startEdit($event, 'y', d)">{{ Math.round(d.b - d.a) }}</text>
+        </g>
+        <!-- Высота импостов в створках — справа: от верха до оси импоста и до низа -->
+        <g v-for="(d, i) in dimsR" :key="'dr' + i">
+          <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
+          <line :x1="g.width + ext.r + 10" :y1="d.a" :x2="d.x + 15" :y2="d.a" class="ext"/>
+          <line :x1="g.width + ext.r + 10" :y1="d.b" :x2="d.x + 15" :y2="d.b" class="ext"/>
+          <text :x="d.x + 14 + 28 * dimK" :y="(d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x + 14 + 28 * dimK) + ' ' + (d.a + d.b) / 2 + ')'" :class="{ 'dim-edit': editable && !d.ro }" @dblclick.stop="!d.ro && startEdit($event, 'y', d)"><title v-if="d.inner">Высота до оси импоста в створке — двойной щелчок, чтобы ввести</title>{{ Math.round(d.b - d.a) }}</text>
         </g>
       </g>
     </svg>
@@ -785,7 +792,7 @@ export default {
           // Ряд «габарит с доборами»: по ширине — ниже (+60·k), по высоте — левее (+60·k)
           const rx = ed.l + ed.r > 0.5 ? 60 * k : 0, ry = ed.t + ed.b > 0.5 ? 60 * k : 0;
           // Цифры мелких доборов сверху и справа вынесены наружу — место под них
-          const pt = ed.t > 0.5 ? 60 * k : 0, pr = ed.r > 0.5 ? 60 * k : 0;
+          const pt = ed.t > 0.5 ? 60 * k : 0, pr = (ed.r > 0.5 ? 60 * k : 0) + (dimsR.value.length ? 30 + 70 * k : 0); // справа — высота импостов в створках
           return `${-PAD * k - e.l - sl.l - ry} ${-60 - e.t - sl.t - pt} ${g.value.width + PAD * k + 60 + e.l + e.r + sl.l + sl.r + ry + pr} ${g.value.height + 220 * k + e.t + e.b + extra.value + sl.t + rx + pt}`;
         })();
     });
@@ -928,13 +935,13 @@ export default {
       return i?.k ? 'Ответная планка ' + i.k + ' — ' + i.kn + '\nпротив цапфы ' + (i.sku || '') + ', ' + i.d + ' мм ' + i.at : 'Ответная планка (зацеп) на раме';
     }
     const ARROW = { 'от верха': '↑', 'от низа': '↓', 'от левого края': '←', 'от правого края': '→' };
-    /** Подписи у цапф: «↑344» — мм от верхнего угла по фальцу, ниже — артикул ответной планки; внутрь створки от кромки. */
+    /** Подписи у цапф: «↑344» — мм от верхнего угла по фальцу (артикул ответной планки — только в подсказке); внутрь створки от кромки. */
     function lockLabels(c) {
       const out = [];
       if (c.no_hw) return out;
       const sx = c.sash.x + c.sash.w / 2, sy = c.sash.y + c.sash.h / 2;
       // Размер — как у подписей отверстий: крупнее на больших изделиях, чтобы читалось при любом масштабе
-      const fs = 32 * labelK.value, fk = 24 * labelK.value, gap = 22 * labelK.value;
+      const fs = 32 * labelK.value, gap = 22 * labelK.value;
       for (const p of c.sash.locks || []) {
         const i = p[2];
         if (!i || !(i.d >= 0)) continue;
@@ -942,9 +949,9 @@ export default {
         const left = p[0] < sx, top = p[1] < sy;
         out.push({
           x: vert ? p[0] + (left ? gap : -gap) : p[0],
-          y: vert ? p[1] - (i.k ? fk * 0.55 : 0) : p[1] + (top ? gap + fs * 0.6 : -gap - fs * 0.4 - (i.k ? fk * 1.15 : 0)),
-          a: vert ? (left ? 'start' : 'end') : 'middle', fs, fk,
-          t: (ARROW[i.at] || '') + i.d, k: i.k || '', title: lockTitle(p),
+          y: vert ? p[1] + fs * 0.35 : p[1] + (top ? gap + fs * 0.6 : -gap - fs * 0.4),
+          a: vert ? (left ? 'start' : 'end') : 'middle', fs,
+          t: (ARROW[i.at] || '') + i.d, title: lockTitle(p),
         });
       }
       return out;
@@ -1413,6 +1420,33 @@ export default {
       if (add) out.push({ a: -Math.round(e.t), b: H + Math.round(e.b), x: -180 * k + x0, total: true, ro: true, outer: true });
       return out;
     });
+    /**
+     * Высота импостов в створках (горизонтальных, делят заполнение) — цепочкой справа от изделия: от верха до оси импоста
+     * и дальше до низа; в цепочке и импосты рамы в той же колонке. Отрезок у оси импоста створки правится двойным щелчком.
+     */
+    const dimsR = computed(() => {
+      const H = g.value.height, k = dimK.value, pts = new Map([[0, null], [H, null]]);
+      const cols = [];
+      for (const c of g.value.cells || []) {
+        (c.inner_mullions || []).forEach((m, i) => {
+          if (m.dir !== 'h') return;
+          pts.set(Math.round(m.y1), { path: c.path, i });
+          cols.push([c.light?.x ?? c.x, (c.light?.x ?? c.x) + (c.light?.w ?? c.w)]);
+        });
+      }
+      if (!cols.length) return [];
+      for (const m of g.value.mullions || []) {
+        const y = Math.round(m.y1);
+        if (m.dir === 'h' && !pts.has(y) && cols.some(([a, b]) => Math.min(b, m.x2) - Math.max(a, m.x1) > 1)) pts.set(y, null);
+      }
+      const ys = [...pts.keys()].sort((a, b) => a - b);
+      const x = W() + ext.value.r + (slopes.value?.r || 0) + 60 * k;
+      return ys.slice(1).map((b, n) => {
+        const a = ys[n], ib = pts.get(b), ia = pts.get(a);
+        const inner = ib ? { ...ib, end: 'b' } : ia ? { ...ia, end: 'a' } : null;
+        return { a, b, x, inner, ro: !inner };
+      });
+    });
 
     // Редактирование размера: поле ввода в точке щелчка. В виде снаружи отрезок пересчитывается обратно.
     const wrap = ref(null);
@@ -1422,7 +1456,7 @@ export default {
       if (!props.editable) return;
       const box = wrap.value.getBoundingClientRect();
       const [a, b] = axis === 'x' && outside.value && !d.total ? [W() - d.b, W() - d.a] : [d.a, d.b];
-      edit.value = { axis, a, b, total: !!d.total, value: Math.round(d.b - d.a),
+      edit.value = { axis, a, b, total: !!d.total, inner: d.inner || null, value: Math.round(d.b - d.a),
         left: Math.max(0, ev.clientX - box.left - 45), top: Math.max(0, ev.clientY - box.top - 16) };
       await nextTick();
       input.value?.focus();
@@ -1432,12 +1466,19 @@ export default {
       const e = edit.value;
       if (!e) return;
       edit.value = null;
-      if (e.value > 0 && Math.round(e.value) !== Math.round(e.b - e.a)) emit('edit-dim', { ...e, value: Math.round(e.value) });
+      if (!(e.value > 0) || Math.round(e.value) === Math.round(e.b - e.a)) return;
+      // Импост в створке: отрезок до его оси — сдвинуть импост (другая сторона отрезка стоит на месте)
+      if (e.inner) {
+        const v = Math.round(e.value), delta = e.inner.end === 'b' ? e.a + v - e.b : e.b - v - e.a;
+        emit('move-inner', { path: e.inner.path, i: e.inner.i, delta: Math.round(delta) });
+        return;
+      }
+      emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
     return { itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
-      hingeRect, hingeSplit, handleOf, handleSvg, glare, dimsX, dimsY, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
+      hingeRect, hingeSplit, handleOf, handleSvg, glare, dimsX, dimsY, dimsR, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },

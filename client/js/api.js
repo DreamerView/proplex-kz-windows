@@ -173,8 +173,8 @@ export const api = {
   addEvent: (orderId, data) => request('POST', `/orders/${orderId}/events`, data),
   deleteEvent: (id) => request('DELETE', `/order-events/${id}`),
   kp: (orderId) => request('GET', `/orders/${orderId}/kp`),
-  /** Шапка КП (реквизиты, сроки) для несохранённого быстрого расчёта. */
-  kpDraft: () => request('GET', '/calc/kp'),
+  /** Шапка КП (реквизиты, сроки) для несохранённого быстрого расчёта; object — КП объекта (свой срок действия). */
+  kpDraft: (object = false) => request('GET', '/calc/kp' + (object ? '?object=1' : '')),
   documents: (orderId) => request('GET', `/orders/${orderId}/documents`),
   createDocument: (orderId, data) => request('POST', `/orders/${orderId}/documents`, data),
   document: (id) => request('GET', `/documents/${id}`),

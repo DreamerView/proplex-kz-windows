@@ -27,7 +27,11 @@ final class DocumentController
         $s->execute([(int)$p['id']]);
         $templates = Database::pdo()->query('SELECT id, name, client_type, is_default FROM ' . self::t('doc_templates') . " WHERE type = 'contract' AND active = 1 ORDER BY id")->fetchAll();
         $pct = Database::pdo()->query('SELECT value FROM ' . self::t('settings') . " WHERE skey = 'prepay_pct'")->fetchColumn();
-        return ['data' => $s->fetchAll(), 'templates' => $templates, 'prepay_pct' => (float)($pct ?: 70), 'types' => self::TYPES, 'modes' => self::MODES];
+        // Объект: предоплата — аванс по графику оплаты объекта (первый платёж)
+        $o = Database::pdo()->prepare('SELECT is_object, pay_schedule FROM ' . self::t('orders') . ' WHERE id = ?');
+        $o->execute([(int)$p['id']]);
+        $adv = ($row = $o->fetch()) ? ObjectController::advancePct($row) : null;
+        return ['data' => $s->fetchAll(), 'templates' => $templates, 'prepay_pct' => $adv ?? (float)($pct ?: 70), 'types' => self::TYPES, 'modes' => self::MODES];
     }
 
     public static function show(Request $r, array $p): array
@@ -74,8 +78,15 @@ final class DocumentController
             $items[] = ['n' => count($items) + 1, 'name' => $order['extra_note'] ?: 'Дополнительные услуги', 'qty' => 1, 'unit' => 'усл.',
                 'price' => (float)$order['extra_price'], 'sum' => (float)$order['extra_price'], 'description' => [], 'geometry' => null];
         }
-        $prepayPct = max(0.0, min(100.0, (float)($in['prepay_pct'] ?? $set['prepay_pct'] ?? 70)));
+        // Объект: предоплата по умолчанию — аванс по графику оплаты объекта
+        $prepayPct = max(0.0, min(100.0, (float)($in['prepay_pct'] ?? ObjectController::advancePct($order) ?? $set['prepay_pct'] ?? 70)));
         $prepay = round($total * $prepayPct / 100, 2);
+        // График платежей для договора ({график.платежей}): у объекта — свой (с суммами), иначе предоплата и остаток
+        $objTerms = !empty($order['is_object']) ? ObjectController::terms($order) : null;
+        // Аванс объекта — та же сумма, что в графике КП и договора (платежи графика — до тенге)
+        if ($objTerms && $objTerms['schedule'] && !isset($in['prepay_pct']) && abs((float)$objTerms['schedule'][0]['pct'] - $prepayPct) < 0.001) $prepay = (float)$objTerms['schedule'][0]['sum'];
+        $schedule = $objTerms && $objTerms['schedule'] ? $objTerms['schedule']
+            : array_values(array_filter([['t' => 'Предоплата', 'pct' => $prepayPct, 'sum' => $prepay], ['t' => 'Остаток', 'pct' => 100 - $prepayPct, 'sum' => round($total - $prepay, 2)]], fn($x) => $x['pct'] > 0));
 
         $contract = self::lastContract((int)$order['id']);
         $payload = [
@@ -87,6 +98,8 @@ final class DocumentController
             'prepay_pct' => $prepayPct,
             'prepay' => $prepay,
             'rest' => round($total - $prepay, 2),
+            'schedule' => $schedule,
+            'object' => $objTerms,
             'install' => (bool)array_filter($order['items'], fn($it) => (float)($it['snapshot']['totals']['breakdown']['install']['price_total'] ?? 0) > 0 || str_contains($it['snapshot']['description']['extras'] ?? '', 'монтаж')),
         ];
 

@@ -88,10 +88,13 @@ export default {
     const pick = (e, type) => { closeDd(e); create(type); };
     const clientType = computed(() => props.order.client?.type || 'person');
 
+    const isObj = computed(() => !!+props.order.is_object);
     const pickTemplate = () => {
       const list = templates.value;
-      const t = list.find((x) => x.client_type === clientType.value && +x.is_default) || list.find((x) => x.client_type === clientType.value)
-        || list.find((x) => x.client_type === 'any') || list[0];
+      // Объектовый заказ — сначала шаблон «для объекта», затем по типу клиента
+      const t = (isObj.value && (list.find((x) => x.client_type === 'object' && +x.is_default) || list.find((x) => x.client_type === 'object')))
+        || list.find((x) => x.client_type === clientType.value && +x.is_default) || list.find((x) => x.client_type === clientType.value)
+        || list.find((x) => x.client_type === 'any') || list.find((x) => x.client_type !== 'object') || list[0];
       f.template_id = t?.id ?? null;
     };
     async function load() {
@@ -104,7 +107,9 @@ export default {
         if (props.order.paid > 0 && f.mode === 'prepay' && props.order.paid >= props.order.total * prepayPct.value / 100) f.mode = 'rest';
       } catch (e) { error.value = e.message; }
     }
-    watch(clientType, pickTemplate);
+    watch([clientType, isObj], pickTemplate);
+    // Стал объектом / перестал — предоплата по графику объекта (сервер отдаёт аванс графика)
+    watch(() => [props.order.is_object, props.order.pay_schedule], (v, old) => { if (old && String(v) !== String(old)) load(); });
 
     async function create(type) {
       error.value = '';

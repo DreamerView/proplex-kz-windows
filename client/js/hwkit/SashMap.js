@@ -22,7 +22,9 @@ export default {
       <rect :x="g.x0" :y="g.y0" :width="g.sw" :height="g.sh" rx="2" class="hwm__sash" />
       <rect :x="g.x0 + 14" :y="g.y0 + 14" :width="g.sw - 28" :height="g.sh - 28" class="hwm__glass" />
       <path :d="openPath" class="hwm__open" />
-      <rect v-if="opening !== 'tilt'" :x="mx(g.x1 - 30, 10)" :y="g.y0 + g.sh / 2 - 16" width="10" height="32" rx="4" class="hwm__handle" />
+      <rect v-if="opening === 'door'" :x="mx(g.x1 - 30, 10)" :y="g.y0 + g.sh * 0.52 - 16" width="10" height="32" rx="4" class="hwm__handle" />
+      <rect v-else-if="opening === 'door_passive'" :x="mx(g.x1 - 9, 9)" :y="g.y0" width="9" :height="g.sh" rx="2" class="hwm__handle" />
+      <rect v-else-if="opening !== 'tilt'" :x="mx(g.x1 - 30, 10)" :y="g.y0 + g.sh / 2 - 16" width="10" height="32" rx="4" class="hwm__handle" />
       <rect v-else :x="g.x0 + g.sw / 2 - 16" :y="g.y0 + 18" width="32" height="10" rx="4" class="hwm__handle" />
       <text :x="g.x0 + g.sw / 2" :y="g.VH - 4" class="hwm__dim">FFB {{ w }}</text>
       <text :x="12" :y="g.y0 + g.sh / 2" class="hwm__dim" :transform="'rotate(-90 12 ' + (g.y0 + g.sh / 2) + ')'">FFH {{ h }}</text>
@@ -66,6 +68,7 @@ export default {
       return { W, H, sw, sh, m, pad, x0, y0, x1: x0 + sw, y1: y0 + sh, VW: sw + 2 * (pad + m), VH: sh + 2 * (pad + m), kx: sw / W, ky: sh / H };
     });
     const right = computed(() => props.hand === 'R');
+    const door = computed(() => String(props.opening).startsWith('door'));
     const mx = (x, w = 0) => (right.value ? g.value.VW - x - w : x);
 
     const openPath = computed(() => {
@@ -74,14 +77,20 @@ export default {
       const hx = right.value ? c : a, ox = right.value ? a : c;
       const turn = 'M' + ox + ' ' + b + ' L' + hx + ' ' + (b + d) / 2 + ' L' + ox + ' ' + d;
       const tilt = 'M' + a + ' ' + b + ' L' + (a + c) / 2 + ' ' + d + ' L' + c + ' ' + b;
-      return props.opening === 'turn' ? turn : props.opening === 'tilt' ? tilt : turn + ' ' + tilt;
+      return props.opening === 'turn' || door.value ? turn : props.opening === 'tilt' ? tilt : turn + ' ' + tilt;
     });
 
     /** Места узлов (для петель слева; справа — зеркально). */
     const zones = computed(() => {
       const { x0, y0, x1, y1, sw, sh, m } = g.value;
       const t = 18, c = 30;
-      const list = [
+      // Дверь: петли по стороне петель, замок по стороне ручки, гарнитур и цилиндр — у ручки, доводчик — вверху, порог и прочее — внизу
+      const list = door.value ? [
+        ['door_hinge', x0 - 11, y0 + sh * 0.06, c, sh * 0.88], ['closer', x0 + c, y0, sw - 2 * c, t],
+        ['drive', x1 - t, y0 + sh * 0.1, t, sh * 0.8], ['handle', x1 - t - 34, y0 + sh * 0.38, 26, sh * 0.12],
+        ['cylinder', x1 - t - 34, y0 + sh * 0.52, 26, sh * 0.08], ['extra', x0 + c, y1 - t, sw - 2 * c, t],
+        ['striker', x1 + 3, y0 + sh * 0.12, m - 6, sh * 0.76],
+      ] : [
         ['hinge_top', x0 - 11, y0 - 11, c, c], ['hinge_bottom', x0 - 11, y1 - c + 11, c, c],
         ['cover', x0 - m + 2, y0 + c + 2, m - 5, 26],
         ['scissors_drive', x0, y0 + c + 4, t, sh * 0.26], ['mid_press', x0, y0 + sh * 0.66, t, sh * 0.1], ['hinge_mid', x0 - 11, y0 + sh * 0.5, c, 22],

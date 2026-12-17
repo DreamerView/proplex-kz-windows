@@ -3,8 +3,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
 import { money } from '../format.js';
-import { vals, valsObj, short, hint, evalCond, openingOk, parseCond, buildCond, condWords, estimateKg, OPENING_NAMES } from '../hwkit/cond.js';
-import { paramIcon, slotIcon, openingIcon, handIcon, mountIcon, SLOT_INFO } from '../hwkit/icons.js';
+import { vals, valsObj, short, hint, evalCond, fitsOpening, parseCond, buildCond, condWords, estimateKg, OPENING_NAMES, WINDOW_OPENINGS, DOOR_OPENINGS } from '../hwkit/cond.js';
+import { paramIcon, slotIcon, openingIcon, handIcon, mountIcon, SLOT_INFO as WIN_SLOT_INFO, DOOR_SLOT_INFO } from '../hwkit/icons.js';
 import SashMap from '../hwkit/SashMap.js';
 import ParamTiles from '../hwkit/ParamTiles.js';
 
@@ -15,8 +15,12 @@ const TABS = [
   { k: 'catalog', icon: '📚', name: 'Номенклатура', about: 'Товары бренда по группам и цены' },
   { k: 'check', icon: '✓', name: 'Проверка', about: 'Все ли размеры собираются' },
 ];
-const SLOT_ORDER = ['drive', 'corner', 'ext', 'bolt', 'scissors', 'scissors_drive', 'aux_drive', 'mid_lock', 'mid_press', 'v_lock', 'microlift',
+const WIN_SLOTS = ['drive', 'corner', 'ext', 'bolt', 'scissors', 'scissors_drive', 'aux_drive', 'mid_lock', 'mid_press', 'v_lock', 'microlift',
   'hinge_top', 'hinge_bottom', 'hinge_mid', 'cover', 'striker', 'handle', 'extra'];
+// Дверь: замок (привод), цилиндр, гарнитур, петли, ответные планки, доводчик, прочее (порог, доборы)
+const DOOR_SLOTS = ['drive', 'cylinder', 'handle', 'door_hinge', 'striker', 'closer', 'extra'];
+/** Узлы обоих видов — для чужих деталей (оконный узел в дверном наборе и наоборот) названия тоже есть. */
+const ALL_SLOT_INFO = { ...WIN_SLOT_INFO };
 const SIDES = { handle: 'сторона ручки', hinge: 'сторона петель', top: 'верх', bottom: 'низ', corner_th: 'угол: верх, у ручки', corner_bh: 'угол: низ, у ручки', corner_tp: 'угол: верх, у петель', corner_bp: 'угол: низ, у петель' };
 // Места на маленькой створке для выбора стороны (петли слева): код, x, y, w, h
 const SIDE_SPOTS = [
@@ -24,10 +28,11 @@ const SIDE_SPOTS = [
   ['corner_tp', 6, 6, 22, 22], ['corner_th', 92, 6, 22, 22], ['corner_bp', 6, 112, 22, 22], ['corner_bh', 92, 112, 22, 22],
 ];
 const SLOT_SAMPLE = { drive: 'PO', corner: 'XU', scissors: 'NO', hinge_top: 'RV', hinge_bottom: 'RN', cover: 'N.', striker: 'Z.', ext: 'XU', bolt: 'USP', microlift: 'MBU', mid_press: 'PN' };
+const DOOR_SAMPLE = { drive: 'XPD', striker: 'OD' };
 const EMPTY_RULE = { opening: 'any', slot: 'drive', lock_side: 'handle', mount_on: 'sash', qty: 1, per: 'item', unit: 'шт', price: 0, screws: 0, locks: 0,
   strike_own: 0, active: 1, sort: 100, sku: '', name: '', article_id: null, w_from: null, w_to: null, h_from: null, h_to: null, kg_from: null, kg_to: null,
   part_len: null, part_len2: null, part_from: null, cam_pos: '', opt: '', color_by: '', note: '' };
-const slotOf = (s) => (SLOT_INFO[s] ? s : 'extra');
+const slotOf = (s) => (ALL_SLOT_INFO[s] ? s : 'extra');
 const range = (a, b) => (a == null && b == null ? 'любой' : a != null && b != null ? a + '–' + b : a != null ? 'от ' + a : 'до ' + b);
 const hasRange = (a, b) => a != null || b != null;
 
@@ -49,7 +54,7 @@ export default {
             <span class="hwk__caret">{{ isOpen(b) ? '▾' : '▸' }}</span> 📁 <b>{{ b.brand }}</b> <small class="muted">{{ b.sets.length }}</small></button>
           <template v-if="isOpen(b)">
             <button v-for="h in b.sets" :key="h.id" class="hwk__set" :class="{ 'is-active': h.id === id, 'is-off': !+h.active }" @click="go(h.id)">
-              <span>🔩 {{ h.name }}</span><small>{{ +h.rules ? h.rules + ' дет.' : 'пусто' }}</small></button>
+              <span>{{ h.kind === 'door' ? '🚪' : '🔩' }} {{ h.name }}</span><small>{{ +h.rules ? h.rules + ' дет.' : 'пусто' }}</small></button>
           </template>
         </div>
         <div class="hwk__help">
@@ -66,7 +71,7 @@ export default {
         <template v-else>
           <div class="hwk__top">
             <div class="hwk__crumbs"><button class="btn btn--ghost btn--sm" :title="sideOpen ? 'Скрыть список наборов' : 'Все бренды и наборы'" @click="toggleSide">📁 {{ sideOpen ? '◂' : 'Наборы ▸' }}</button>
-              <span class="muted">{{ kit.hardware.brand || 'Без бренда' }} ›</span> <b>🔩 {{ kit.hardware.name }}</b>
+              <span class="muted">{{ kit.hardware.brand || 'Без бренда' }} ›</span> <b>{{ isDoor ? '🚪' : '🔩' }} {{ kit.hardware.name }}</b>
               <small class="muted">· деталей {{ kit.items.length }} · вариантов выбора {{ kit.params.length }}<template v-if="+kit.hardware.max_sash_kg"> · створка до {{ kit.hardware.max_sash_kg }} кг</template></small></div>
             <div class="btn-row"><button class="btn btn--ghost btn--sm" @click="copyKit" title="Своя комплектация на основе этой">⧉ Копия набора</button>
               <router-link to="/bases" class="btn btn--ghost btn--sm" title="К каким системам подключён набор">Системы →</router-link></div>
@@ -78,7 +83,7 @@ export default {
           <!-- ===== Строка комплектации ===== -->
           <div v-if="tab === 'nodes' || tab === 'check'" class="hwk__cfgbar">
             <span class="hwk__cfgbar-i" v-html="openingIcon(cfg.opening, cfg.hand)"></span>
-            <span><b>Комплектация:</b> {{ OPENING_NAMES[cfg.opening] }}<template v-if="cfg.opening !== 'tilt'">, петли {{ cfg.hand === 'R' ? 'справа' : 'слева' }}</template>, {{ cfg.w }} × {{ cfg.h }} мм, {{ kgNow }} кг
+            <span><b>Комплектация:</b> {{ OPENING_NAMES[cfg.opening] }}<template v-if="cfg.opening !== 'tilt'">, петли {{ cfg.hand === 'R' ? 'справа' : 'слева' }}</template><template v-if="isDoor">, {{ cfg.dir === 'out' ? 'наружу' : 'внутрь' }}</template>, {{ cfg.w }} × {{ cfg.h }} мм, {{ kgNow }} кг
               <span v-for="c in cfgChips" :key="c" class="hwk__chip">{{ c }}</span></span>
             <button class="btn btn--ghost btn--xs" @click="tab = 'build'">изменить</button>
           </div>
@@ -86,11 +91,14 @@ export default {
           <!-- ================= СОБРАТЬ ================= -->
           <div v-if="tab === 'build'" class="hwk__build">
             <div class="hwk__steps">
-              <div class="card hwk__step"><h3><span class="hwk__n">1</span> Какое окно</h3>
+              <div class="card hwk__step"><h3><span class="hwk__n">1</span> {{ isDoor ? 'Какая дверь' : 'Какое окно' }}</h3>
                 <div class="hwt">
-                  <button v-for="(l, k) in OPENING_NAMES" :key="k" class="hwt__tile" :class="{ 'is-on': cfg.opening === k }" @click="cfg.opening = k">
-                    <span class="hwt__ico" v-html="openingIcon(k, cfg.hand)"></span><span class="hwt__l">{{ l }}</span></button>
+                  <button v-for="k in openings" :key="k" class="hwt__tile" :class="{ 'is-on': cfg.opening === k }" @click="cfg.opening = k">
+                    <span class="hwt__ico" v-html="openingIcon(k, cfg.hand)"></span><span class="hwt__l">{{ OPENING_NAMES[k] }}</span></button>
                 </div>
+                <div v-if="isDoor" class="hwk__row"><span class="muted small">Открывается:</span>
+                  <div class="seg seg--sm"><button :class="{ 'is-active': cfg.dir !== 'out' }" @click="cfg.dir = 'in'">внутрь</button><button :class="{ 'is-active': cfg.dir === 'out' }" @click="cfg.dir = 'out'">наружу</button></div>
+                  <small class="muted">условие у деталей: «dir=in» / «dir=out»</small></div>
                 <div v-if="cfg.opening !== 'tilt'" class="hwk__row"><span class="muted small">Петли (вид из комнаты):</span>
                   <div class="hwt hwt--compact">
                     <button v-for="hd in ['L', 'R']" :key="hd" class="hwt__tile" :class="{ 'is-on': cfg.hand === hd }" @click="cfg.hand = hd">
@@ -103,7 +111,7 @@ export default {
                   <label class="field"><span>Высота FFH, мм</span><input type="number" v-model.number="cfg.h" min="200" step="10"></label>
                   <label class="field"><span>Масса, кг</span><input type="number" :value="cfg.kg ?? ''" :placeholder="'≈ ' + estimateKg(cfg.w, cfg.h)" @input="cfg.kg = $event.target.value === '' ? null : +$event.target.value"></label>
                 </div>
-                <p class="muted small">FFB и FFH — размер створки по фальцу, там где стоит фурнитура. Массу можно не вводить: для стеклопакета 4-16-4 это примерно {{ estimateKg(cfg.w, cfg.h) }} кг.</p>
+                <p class="muted small">FFB и FFH — размер створки по фальцу, там где стоит фурнитура{{ isDoor ? ' (у двери по нему выбирается длина замка-привода)' : '' }}. Массу можно не вводить: для стеклопакета 4-16-4 это примерно {{ estimateKg(cfg.w, cfg.h) }} кг.</p>
               </div>
               <div v-if="kit.params.length" class="card hwk__step"><h3><span class="hwk__n">3</span> Варианты комплектации</h3>
                 <p class="muted small">«Авто» — как будет у створки, если ничего не выбирать (по умолчанию или по опции клиента).</p>
@@ -112,7 +120,7 @@ export default {
                   <ParamTiles :param="p" v-model="cfg.params[p.code]" auto compact :auto-text="autoText(p)" />
                 </div>
                 <details v-if="kitParams.length" class="hwk__more">
-                  <summary>Профиль, ось паза, цвет накладок <small class="muted">— одни на весь набор</small></summary>
+                  <summary>{{ isDoor ? 'Общие для набора' : 'Профиль, ось паза, цвет накладок' }} <small class="muted">— одни на весь набор</small></summary>
                   <div v-for="p in kitParams" :key="p.code" class="hwk__var">
                     <div class="hwk__var-hd"><b>{{ short(p.name) }}</b></div>
                     <ParamTiles :param="p" v-model="cfg.params[p.code]" auto compact :auto-text="autoText(p)" />
@@ -120,6 +128,7 @@ export default {
                 </details>
               </div>
               <div v-if="winOptions.length" class="card hwk__step"><h3><span class="hwk__n">{{ kit.params.length ? 4 : 3 }}</span> Что заказал клиент</h3>
+                <p v-if="isDoor" class="muted small">Опции двери: доводчик — галочка «Доводчик» у изделия (код «closer»).</p>
                 <div class="hwk__opts">
                   <label v-for="o in winOptions" :key="o.code" class="hwk__opt" :class="{ 'is-on': cfg.codes.includes(o.code) }">
                     <input type="checkbox" :value="o.code" v-model="cfg.codes"> {{ o.name }}</label>
@@ -264,7 +273,7 @@ export default {
 
           <!-- ================= ПРОВЕРКА ================= -->
           <div v-if="tab === 'check'" class="card hwk__check">
-            <p class="small">Проверяем все размеры створки для этой комплектации: в каждой клетке должен быть привод{{ cfg.opening === 'tilt_turn' ? ' и ножницы' : '' }} — ровно по одному.</p>
+            <p class="small">Проверяем все размеры створки для этой комплектации: в каждой клетке должен быть {{ isDoor ? (cfg.opening === 'door_passive' ? 'набор без обязательных узлов — пассивная створка' : 'замок (привод)') : 'привод' + (cfg.opening === 'tilt_turn' ? ' и ножницы' : '') }} — ровно по одному.</p>
             <div class="hwk__nf">
               <label class="small">Ширина от <input type="number" v-model.number="cv.w_from" class="hwk__num"> до <input type="number" v-model.number="cv.w_to" class="hwk__num"></label>
               <label class="small">Высота от <input type="number" v-model.number="cv.h_from" class="hwk__num"> до <input type="number" v-model.number="cv.h_to" class="hwk__num"></label>
@@ -342,11 +351,12 @@ export default {
               </div>
             </section>
 
-            <section class="hwk-st"><h4><span class="hwk__n">3</span> Для какого окна</h4>
+            <section class="hwk-st"><h4><span class="hwk__n">3</span> {{ isDoor ? 'Для какой створки двери' : 'Для какого окна' }}</h4>
               <div class="hwt hwt--compact">
-                <button v-for="(l, k) in OPENING_NAMES" :key="k" class="hwt__tile" :class="{ 'is-on': ruleOpenings.includes(k) }" @click="toggleOpening(k)">
-                  <span class="hwt__ico" v-html="openingIcon(k)"></span><span class="hwt__l">{{ l }}</span></button>
+                <button v-for="k in openings" :key="k" class="hwt__tile" :class="{ 'is-on': ruleOpenings.includes(k) }" @click="toggleOpening(k)">
+                  <span class="hwt__ico" v-html="openingIcon(k)"></span><span class="hwt__l">{{ OPENING_NAMES[k] }}</span></button>
               </div>
+              <p v-if="isDoor && ['drive', 'cylinder', 'handle'].includes(rule.slot)" class="muted small">Замок, цилиндр и гарнитур на пассивную створку ставятся, только если она отмечена.</p>
               <div class="hwk__row"><span class="muted small">Петли:</span>
                 <div class="seg seg--sm"><button v-for="hd in ['', 'L', 'R']" :key="'hd' + hd" :class="{ 'is-active': cst.hand === hd }" @click="setHand(hd)">{{ HANDS[hd] }}</button></div></div>
             </section>
@@ -472,7 +482,7 @@ export default {
     const error = ref('');
     const id = computed(() => +route.params.id || 0);
     const tab = ref(TABS.some((t) => t.k === route.query.tab) ? route.query.tab : 'build');
-    const node = ref(SLOT_INFO[route.query.node] ? route.query.node : 'drive');
+    const node = ref(ALL_SLOT_INFO[route.query.node] ? route.query.node : 'drive');
     const hov = ref('');
     // Список наборов: открыт на широком экране, на узком — по кнопке «📁 Наборы» (запоминаем выбор)
     const sideOpen = ref((() => { try { const v = localStorage.getItem('pw.hwk.side'); return v === null ? window.innerWidth >= 1500 : v === '1'; } catch { return window.innerWidth >= 1500; } })());
@@ -499,12 +509,31 @@ export default {
     watch([tab, node], () => router.replace({ query: { tab: tab.value, ...(tab.value === 'nodes' ? { node: node.value } : {}) } }));
 
     // ---------- комплектация (общая для всех вкладок) ----------
-    const cfg = reactive({ opening: 'tilt_turn', hand: 'L', w: 700, h: 1400, kg: null, params: {}, codes: [] });
+    const cfg = reactive({ opening: 'tilt_turn', hand: 'L', dir: 'in', w: 700, h: 1400, kg: null, params: {}, codes: [] });
+    // Дверной набор: свои открывания (активная / пассивная створка), узлы и их названия
+    const isDoor = computed(() => kit.value?.hardware?.kind === 'door');
+    const openings = computed(() => (isDoor.value ? DOOR_OPENINGS : WINDOW_OPENINGS));
+    const SLOT_INFO = computed(() => (isDoor.value ? { ...ALL_SLOT_INFO, ...DOOR_SLOT_INFO } : ALL_SLOT_INFO));
+    const SLOT_ORDER = computed(() => (isDoor.value ? DOOR_SLOTS : WIN_SLOTS));
+    const SLOT_SAMPLE_NOW = computed(() => (isDoor.value ? DOOR_SAMPLE : SLOT_SAMPLE));
     const kgNow = computed(() => cfg.kg ?? estimateKg(cfg.w, cfg.h));
     const sashParams = computed(() => (kit.value?.params || []).filter((p) => +p.per_sash));
     const kitParams = computed(() => (kit.value?.params || []).filter((p) => !+p.per_sash));
-    const optionsWithCode = computed(() => (kit.value?.options || []).filter((o, i, a) => o.code && a.findIndex((x) => x.code === o.code) === i));
-    const winOptions = computed(() => (kit.value?.options || []).filter((o, i, a) => o.code && o.applies !== 'door' && a.findIndex((x) => x.code === o.code && x.applies !== 'door') === i));
+    const optionsWithCode = computed(() => {
+      const list = (kit.value?.options || []).filter((o, i, a) => o.code && a.findIndex((x) => x.code === o.code) === i);
+      return isDoor.value && !list.some((o) => o.code === 'closer') ? [...list, { code: 'closer', name: 'Доводчик', applies: 'door' }] : list;
+    });
+    const winOptions = computed(() => {
+      const door = isDoor.value;
+      // как Engine::pickOptions: «Для» — список через запятую (door, window, turn…); дверному набору — где есть door
+      const fit = (o) => {
+        if (!o.code) return false;
+        const ap = String(o.applies ?? '').split(',').map((x) => x.trim());
+        return door ? ap.includes('door') : ap.some((x) => x !== 'door');
+      };
+      const list = (kit.value?.options || []).filter((o, i, a) => fit(o) && a.findIndex((x) => x.code === o.code && fit(x)) === i);
+      return door && !list.some((o) => o.code === 'closer') ? [...list, { code: 'closer', name: 'Доводчик (галочка у изделия)', applies: 'door' }] : list;
+    });
     const res = ref(null);
     let timer = 0, seq = 0;
     async function runTry() {
@@ -512,13 +541,13 @@ export default {
       const my = ++seq;
       const params = Object.fromEntries(Object.entries(cfg.params).filter(([, v]) => v));
       try {
-        const r = (await api.hwKitTry(kit.value.hardware.id, { opening: cfg.opening, hand: cfg.hand, w: cfg.w, h: cfg.h, kg: kgNow.value, params, codes: cfg.codes })).data;
+        const r = (await api.hwKitTry(kit.value.hardware.id, { opening: cfg.opening, hand: cfg.hand, dir: cfg.dir, w: cfg.w, h: cfg.h, kg: kgNow.value, params, codes: cfg.codes })).data;
         if (my === seq) res.value = r;
       } catch (e) { error.value = e.message; }
     }
     watch(cfg, () => { clearTimeout(timer); timer = setTimeout(runTry, 200); }, { deep: true });
     /** Значения вариантов, как их понял сервер (с «авто»), + открывание и петли. */
-    const resolved = computed(() => ({ ...(res.value?.params || {}), opening: cfg.opening, hand: cfg.opening === 'tilt' ? '' : cfg.hand }));
+    const resolved = computed(() => ({ ...(res.value?.params || {}), opening: cfg.opening, hand: cfg.opening === 'tilt' ? '' : cfg.hand, ...(isDoor.value ? { dir: cfg.dir } : {}) }));
     function autoText(p) {
       const v = res.value?.params?.[p.code];
       return v ? short(valsObj(p.vals)[v] || v) : '';
@@ -535,18 +564,21 @@ export default {
         if (!m.has(s)) m.set(s, { slot: s, rows: [], sum: 0, cams: 0 });
         const g = m.get(s); g.rows.push(r); g.sum += +r.sum || 0; g.cams += (r.locks || 0) * (+r.qty || 0);
       }
-      return SLOT_ORDER.filter((s) => m.has(s)).map((s) => m.get(s));
+      // сначала узлы этого вида набора, потом чужие (если такие детали в наборе есть)
+      return [...SLOT_ORDER.value, ...Object.keys(ALL_SLOT_INFO).filter((s) => !SLOT_ORDER.value.includes(s))].filter((s) => m.has(s)).map((s) => m.get(s));
     });
     const missing = computed(() => {
       if (!res.value || !kit.value?.items.length) return [];
-      const need = ['drive', ...(cfg.opening === 'tilt_turn' ? ['scissors'] : [])];
+      const need = cfg.opening === 'door_passive' ? [] : ['drive', ...(cfg.opening === 'tilt_turn' ? ['scissors'] : [])];
       return need.filter((s) => kit.value.items.some((i) => i.slot === s) && !res.value.items.some((r) => r.slot === s));
     });
 
     // ---------- узлы ----------
     const showAll = ref(false);
     const nf = reactive({});
-    const fits = (it) => openingOk(it.opening, cfg.opening) && evalCond(it.opt, cfg.codes, resolved.value);
+    // Как в расчёте: на пассивную створку двери замок, цилиндр, ручка и доводчик — только явно; кода «closer» у неё нет
+    const fitCodes = computed(() => (cfg.opening === 'door_passive' ? cfg.codes.filter((c) => c !== 'closer') : cfg.codes));
+    const fits = (it) => fitsOpening(it, cfg.opening) && evalCond(it.opt, fitCodes.value, resolved.value);
     const allCounts = computed(() => {
       const c = {};
       for (const it of kit.value?.items || []) { const s = slotOf(it.slot); c[s] = (c[s] || 0) + 1; }
@@ -566,7 +598,7 @@ export default {
       return (kit.value?.params || []).filter((p) => used.has(p.code)).map((p) => ({ code: p.code, name: short(p.name), vals: vals(p.vals) }));
     });
     watch(node, () => { for (const k of Object.keys(nf)) nf[k] = ''; });
-    const dimOf = (s) => SLOT_INFO[s]?.dim || '';
+    const dimOf = (s) => SLOT_INFO.value[s]?.dim || '';
     const dimName = (s) => (dimOf(s) === 'w' ? 'ширина' : 'высота');
     const rf = (it) => (dimOf(node.value) === 'w' ? it.w_from : it.h_from);
     const rt = (it) => (dimOf(node.value) === 'w' ? it.w_to : it.h_to);
@@ -578,7 +610,7 @@ export default {
           if (!v) continue;
           // проверяем только термы с этим вариантом
           const terms = String(it.opt || '').split(/\s+/).filter((t) => new RegExp('(^|\\|)' + code + '!?=').test(t));
-          if (terms.length && !evalCond(terms.join(' '), cfg.codes, { ...resolved.value, [code]: v })) return false;
+          if (terms.length && !evalCond(terms.join(' '), fitCodes.value, { ...resolved.value, [code]: v })) return false;
         }
         return true;
       });
@@ -609,7 +641,7 @@ export default {
     const extraShown = ref([]);
     const pick = reactive({ open: false, catalog: 0, q: '' });
     const artNow = computed(() => (rule.value?.article_id ? artById.value[rule.value.article_id] || null : null));
-    const ruleOpenings = computed(() => { const o = rule.value?.opening || ''; return !o || o === 'any' ? Object.keys(OPENING_NAMES) : o.split(','); });
+    const ruleOpenings = computed(() => { const o = rule.value?.opening || ''; return !o || o === 'any' ? [...openings.value] : o.split(','); });
     const shownParams = computed(() => (kit.value?.params || []).filter((p) => (cst.value.params[p.code] || []).length || extraShown.value.includes(p.code)));
     const hiddenParams = computed(() => (kit.value?.params || []).filter((p) => !shownParams.value.includes(p)));
     const freeOptions = computed(() => optionsWithCode.value.filter((o) => !(o.code in cst.value.opts)));
@@ -635,8 +667,11 @@ export default {
     function editById(rid) { const it = kit.value.items.find((i) => +i.id === +rid); if (it) editRule(it); }
     /** Новая деталь: узел и сторона — по текущему узлу (или по товару), открывание и фильтры — по комплектации. */
     function newRule(article = null) {
-      const s = article?.slot && SLOT_INFO[article.slot] ? article.slot : tab.value === 'nodes' ? node.value : 'drive';
-      const row = { ...EMPTY_RULE, slot: s, lock_side: SLOT_INFO[s].side, mount_on: SLOT_INFO[s].mount || 'sash', opening: cfg.opening === 'tilt' ? 'tilt' : 'any' };
+      const s = article?.slot && SLOT_INFO.value[article.slot] ? article.slot : tab.value === 'nodes' ? node.value : 'drive';
+      const info = SLOT_INFO.value[s];
+      // дверь: замок, цилиндр, гарнитур и доводчик — на активную створку, остальное — на обе
+      const opening = isDoor.value ? (['drive', 'cylinder', 'handle', 'closer'].includes(s) ? 'door' : 'door,door_passive') : cfg.opening === 'tilt' ? 'tilt' : 'any';
+      const row = { ...EMPTY_RULE, slot: s, lock_side: info.side, mount_on: info.mount || 'sash', opening };
       const st = { params: {}, hand: '', opts: {}, extra: [] };
       if (tab.value === 'nodes' && showAll.value) for (const [code, v] of Object.entries(nf)) if (v) st.params[code] = [v];
       row.opt = buildCond(st, kit.value.params);
@@ -645,11 +680,12 @@ export default {
     }
     function dupRule() { const r = { ...rule.value }; delete r.id; r.note = ((r.note || '') + ' (копия)').trim(); openEditor(r, pick.catalog); }
     function toggleOpening(k) {
-      const all = Object.keys(OPENING_NAMES);
+      const all = openings.value;
       let cur = ruleOpenings.value.includes(k) ? ruleOpenings.value.filter((x) => x !== k) : [...ruleOpenings.value, k];
       cur = all.filter((x) => cur.includes(x));
       if (!cur.length) return;
-      rule.value.opening = cur.length === all.length ? 'any' : cur.join(',');
+      // у двери «любая» не пишем: замок с «any» на пассивную створку не ставится — пусть видно явно
+      rule.value.opening = cur.length === all.length && !isDoor.value ? 'any' : cur.join(',');
     }
     function syncCond() { rule.value.opt = buildCond(cst.value, kit.value.params); }
     function reparse() { cst.value = parseCond(rule.value.opt, kit.value.params); }
@@ -666,7 +702,7 @@ export default {
     function takeArticle(a, fresh = false) {
       Object.assign(rule.value, { article_id: +a.id, sku: a.sku, name: a.name, unit: a.unit || 'шт' });
       if (!rule.value.id || fresh) takeRanges(a);
-      if (!rule.value.id && a.slot && SLOT_INFO[a.slot]) rule.value.slot = a.slot;
+      if (!rule.value.id && a.slot && SLOT_INFO.value[a.slot]) rule.value.slot = a.slot;
       if (!artCache[a.catalog_id]) artCache[a.catalog_id] = [a];
       pick.open = false; pick.q = '';
     }
@@ -765,7 +801,7 @@ export default {
     async function runCoverage() {
       cvBusy.value = true;
       const params = Object.fromEntries(Object.entries(cfg.params).filter(([, v]) => v));
-      try { cvRes.value = (await api.hwKitCoverage(kit.value.hardware.id, { ...cv, opening: cfg.opening, hand: cfg.hand, kg: kgNow.value, params, codes: cfg.codes })).data; }
+      try { cvRes.value = (await api.hwKitCoverage(kit.value.hardware.id, { ...cv, opening: cfg.opening, hand: cfg.hand, dir: cfg.dir, kg: kgNow.value, params, codes: cfg.codes })).data; }
       catch (e) { error.value = e.message; } finally { cvBusy.value = false; }
     }
     const cellMap = computed(() => new Map((cvRes.value?.cells || []).map((c) => [c[0] + 'x' + c[1], c])));
@@ -779,7 +815,14 @@ export default {
       try {
         const k = (await api.hwKit(id.value)).data;
         kit.value = k;
-        if (resetCfg) { cfg.params = Object.fromEntries(k.params.map((p) => [p.code, ''])); cfg.codes = []; cvRes.value = null; cat.id = 0; }
+        if (resetCfg) {
+          cfg.params = Object.fromEntries(k.params.map((p) => [p.code, ''])); cfg.codes = []; cvRes.value = null; cat.id = 0;
+          // дверь — своё открывание и размер по умолчанию; окно — прежние
+          const door = k.hardware.kind === 'door';
+          if (door !== DOOR_OPENINGS.includes(cfg.opening)) Object.assign(cfg, door ? { opening: 'door', w: 900, h: 2000, kg: null } : { opening: 'tilt_turn', w: 700, h: 1400, kg: null });
+          if (door) Object.assign(cv, { w_from: 600, w_to: 1200, h_from: 1400, h_to: 2400 }); else Object.assign(cv, { w_from: 300, w_to: 1600, h_from: 300, h_to: 2400 });
+          if (!SLOT_ORDER.value.includes(node.value)) node.value = 'drive';
+        }
         else for (const p of k.params) if (!(p.code in cfg.params)) cfg.params[p.code] = '';
         initCat();
         await runTry();
@@ -794,7 +837,8 @@ export default {
     onMounted(async () => { await loadList(); loadKit(); });
 
     return {
-      TABS, SLOT_ORDER, SLOT_INFO, SIDES, SIDE_SPOTS, SLOT_SAMPLE, OPENING_NAMES, CAMS, HANDS, canCost, money, short, hint, vals, range, hasRange, slotOf,
+      TABS, SLOT_ORDER, SLOT_INFO, SIDES, SIDE_SPOTS, SLOT_SAMPLE: SLOT_SAMPLE_NOW, OPENING_NAMES, CAMS, HANDS, canCost, money, short, hint, vals, range, hasRange, slotOf,
+      isDoor, openings,
       paramIcon, slotIcon, openingIcon, handIcon, mountIcon, condWords, estimateKg,
       list, listQ, openBrand, brands, isOpen, kit, error, id, tab, node, hov, go, sideOpen, toggleSide,
       cfg, kgNow, sashParams, kitParams, winOptions, optionsWithCode, res, autoText, cfgChips, nowIds, resGroups, missing,

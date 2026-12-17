@@ -251,6 +251,7 @@ final class CrmController
         $o['discount'] = $discount;
         $o['total'] = $total;
         $o['costs_bill'] = round((float)($o['bill_fix'] ?? 0) + $billPct, 2);
+        $o['bill_base'] = round($base, 2); // от неё — проценты расходов «в цене клиенту»
         $o['costs_own'] = $own;
         $o['tax_pct_eff'] = $taxPct;
         $o['tax'] = $tax;
@@ -325,7 +326,7 @@ final class CrmController
         $pay = Database::pdo()->prepare('SELECT * FROM ' . Database::table('payments') . ' WHERE order_id = ? ORDER BY paid_at, id');
         $pay->execute([$id]);
         $order['payments'] = $pay->fetchAll();
-        $order['costs'] = ObjectController::costs($id, (float)$order['total']);
+        $order['costs'] = ObjectController::costs($id, (float)$order['total'], (float)$order['bill_base']);
         $order['events'] = ObjectController::events($id);
         $order['progress'] = ObjectController::progress($order['items'], $order['events']);
         $order['items'] = array_map(fn($it) => ['snapshot' => $it['snapshot'] ? \App\Auth::hideCost($it['snapshot']) : null] + \App\Auth::hideCost($it), $order['items']);
@@ -339,8 +340,14 @@ final class CrmController
             $jq->execute([$id]);
             $order['jobs'] = array_map(fn($j) => ['id' => (int)$j['id'], 'number' => $j['number'], 'status' => $j['status']], $jq->fetchAll());
         }
+        // Объект: риски — свой процент объектов; тексты условий из настроек — подсказкой в блоке «Условия объекта»
+        $obj = !empty($order['is_object']);
+        $risk = $obj ? (ObjectController::num('obj_risk_pct') ?? (float)(self::setting('risk_pct') ?? 0)) : (float)(self::setting('risk_pct') ?? 0);
         return ['data' => $order, 'statuses' => self::STATUSES, 'order_stages' => self::stages(), 'pay_methods' => self::PAY_METHODS,
-            'cost_kinds' => ObjectController::KINDS, 'stages' => ObjectController::STAGES, 'tax_default' => (float)(self::setting('tax_pct') ?? 0), 'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1', 'risk_default' => (float)(self::setting('risk_pct') ?? 0)];
+            'cost_kinds' => ObjectController::KINDS, 'stages' => ObjectController::STAGES, 'tax_default' => (float)(self::setting('tax_pct') ?? 0), 'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1', 'risk_default' => $risk,
+            'object_texts' => $obj && !self::$publicView ? ObjectController::texts() : null,
+            // Скидка объектов, если отметить заказ объектом сейчас (null — не будет): заказ спросит, применять ли её
+            'obj_discount_auto' => !$obj && !self::$publicView ? self::objAutoDiscount($id, $order) : null];
     }
 
     private static function items(int $orderId): array
@@ -358,6 +365,10 @@ final class CrmController
     {
         $in = $r->json();
         $d = self::cleanOrder($in);
+        // Новый объект без своей скидки — скидка объектов из настроек (если задана)
+        if (!empty($d['is_object']) && empty($d['discount_pct']) && ($objDisc = ObjectController::num('obj_discount_pct')) !== null && $objDisc > 0 && $objDisc <= 100) {
+            $d['discount_pct'] = round($objDisc, 2);
+        }
         $d['number'] = self::nextNumber();
         $d['status'] ??= 'new';
         // Без клиента — пока только расчёт: черновик; станет заявкой, когда появится клиент
@@ -374,6 +385,23 @@ final class CrmController
         return self::order($r, ['id' => (int)Database::pdo()->lastInsertId()]);
     }
 
+    /**
+     * Скидка объектов, которую заказ получит, став объектом (null — не ставится). Только пока сделка не началась:
+     * этап «Продажа» (черновик … КП отправлено), без замка, без оплат и без выписанных документов (договор, счёт, акт,
+     * накладная), и своей скидки у заказа нет. Иначе сумма заказа с договором, счетом или оплатой молча стала бы меньше.
+     */
+    private static function objAutoDiscount(int $id, array $o): ?float
+    {
+        if (!empty($o['is_object']) || !empty($o['locked_at']) || (float)($o['discount_pct'] ?? 0) != 0.0
+            || !in_array((string)$o['status'], self::STAGES['sale'][1], true)) return null;
+        $pct = ObjectController::num('obj_discount_pct');
+        if ($pct === null || $pct <= 0 || $pct > 100) return null;
+        $s = Database::pdo()->prepare('SELECT (SELECT COUNT(*) FROM ' . Database::table('payments') . ' WHERE order_id = ?)'
+            . ' + (SELECT COUNT(*) FROM ' . Database::table('documents') . ' WHERE order_id = ?)');
+        $s->execute([$id, $id]);
+        return (int)$s->fetchColumn() > 0 ? null : round($pct, 2);
+    }
+
     public static function updateOrder(Request $r, array $p): array
     {
         $id = (int)$p['id'];
@@ -386,9 +414,15 @@ final class CrmController
             return self::order($r, $p) + ['refresh' => $res];
         }
         $d = self::cleanOrder($in);
+        // Стал объектом, а скидки нет — скидка объектов из настроек, но только пока сделка не началась (см. objAutoDiscount).
+        // Свою скидку не трогаем; прислали discount_pct (заказ спросил «применить скидку?») — как прислали.
+        if (!empty($d['is_object']) && empty($before['is_object']) && !array_key_exists('discount_pct', $d)
+            && ($auto = self::objAutoDiscount($id, $before)) !== null) {
+            $d['discount_pct'] = $auto;
+        }
         // Под замком условия сделки не меняются: статус, даты, заметки, менеджер — можно
         if (!empty($before['locked_at'])) {
-            $keys = ['discount_pct', 'extra_price', 'extra_note', 'client_id', 'object_address', 'tax_pct'];
+            $keys = ['discount_pct', 'extra_price', 'extra_note', 'client_id', 'object_address', 'tax_pct', 'pay_schedule', 'obj_warranty', 'obj_risks'];
             $cur = Database::pdo()->prepare('SELECT `' . implode('`, `', $keys) . '` FROM ' . Database::table('orders') . ' WHERE id = ?');
             $cur->execute([$id]);
             if (\App\Audit::diff($cur->fetch() ?: [], array_intersect_key($d, array_flip($keys)))) {
@@ -404,7 +438,8 @@ final class CrmController
             $other = array_diff(array_keys($d), ['status']);
             if ($other) {
                 $names = ['discount_pct' => 'скидка', 'extra_price' => 'доп. услуги', 'tax_pct' => 'налог', 'client_id' => 'клиент', 'measure_date' => 'дата замера',
-                    'install_date' => 'дата монтажа', 'object_address' => 'адрес', 'manager' => 'менеджер', 'manager_id' => 'менеджер', 'notes' => 'заметки', 'is_object' => 'объектовый'];
+                    'install_date' => 'дата монтажа', 'object_address' => 'адрес', 'manager' => 'менеджер', 'manager_id' => 'менеджер', 'notes' => 'заметки', 'is_object' => 'объектовый',
+                    'pay_schedule' => 'график оплаты', 'obj_warranty' => 'гарантия объекта', 'obj_risks' => 'риски объекта'];
                 $diff = \App\Audit::diff($before, array_intersect_key($d, array_flip($other)));
                 if ($diff) \App\Audit::log('orders', $id, 'update', 'Изменено: ' . implode(', ', array_unique(array_map(fn($k) => $names[$k] ?? $k, array_keys($diff)))), $diff, $id);
             }
@@ -459,7 +494,7 @@ final class CrmController
         $src = (int)$p['id'];
         self::head($src); // доступ и наличие
         $pdo = Database::pdo();
-        $s = $pdo->prepare('SELECT number, client_id, is_object, object_address, discount_pct, extra_price, extra_note, tax_pct, notes FROM ' . Database::table('orders') . ' WHERE id = ?');
+        $s = $pdo->prepare('SELECT number, client_id, is_object, object_address, discount_pct, extra_price, extra_note, tax_pct, pay_schedule, obj_warranty, obj_risks, notes FROM ' . Database::table('orders') . ' WHERE id = ?');
         $s->execute([$src]);
         $d = $s->fetch() ?: throw new HttpException('Заказ не найден', 404);
         $srcNumber = $d['number'];
@@ -528,6 +563,16 @@ final class CrmController
             $v < 0 || $v > 100 ? $errors['discount_pct'] = 'Скидка 0–100%' : $d['discount_pct'] = round($v, 2);
         }
         if (array_key_exists('is_object', $in)) $d['is_object'] = $in['is_object'] ? 1 : 0;
+        // Условия объекта: пусто — из настроек «Объекты»; график — строка «Аванс — 50%», всего 100%
+        foreach (['pay_schedule' => 2000, 'obj_warranty' => 4000, 'obj_risks' => 4000] as $k => $max) {
+            if (!array_key_exists($k, $in)) continue;
+            $v = trim(str_replace("\r", '', (string)$in[$k]));
+            if ($v !== '' && mb_strlen($v) > $max) { $errors[$k] = "Не длиннее $max знаков"; continue; }
+            if ($k === 'pay_schedule' && $v !== '') {
+                try { ObjectController::schedule($v); } catch (HttpException $e) { $errors[$k] = $e->errors[$k] ?? $e->getMessage(); continue; }
+            }
+            $d[$k] = $v === '' ? null : $v;
+        }
         if (array_key_exists('tax_pct', $in)) {
             if ($in['tax_pct'] === null || $in['tax_pct'] === '') $d['tax_pct'] = null;
             else {
@@ -595,27 +640,33 @@ final class CrmController
     public static function kp(Request $r, array $p): array
     {
         $order = self::order($r, $p)['data'];
-        return ['data' => ['order' => $order] + self::kpHead()];
+        return ['data' => ['order' => $order] + self::kpHead(!empty($order['is_object']))];
     }
 
-    /** Шапка КП: реквизиты компании и тексты КП, дата, срок действия, что показывать в описании. */
-    private static function kpHead(): array
+    /**
+     * Шапка КП: реквизиты компании и тексты КП, дата, срок действия, что показывать в описании.
+     * object — тексты объекта (заголовок, вступление, этапы, график оплаты, гарантия, риски, исключения); у объекта — свой срок действия КП.
+     */
+    private static function kpHead(bool $obj = false): array
     {
         $set = Database::pdo()->query('SELECT skey, value FROM ' . Database::table('settings') . " WHERE grp IN ('company', 'kp') OR skey = 'lam_lead_days'")
             ->fetchAll(\PDO::FETCH_KEY_PAIR);
         $date = date('Y-m-d');
+        $days = (int)($set['kp_validity_days'] ?? 14);
+        if ($obj && ($objDays = ObjectController::num('obj_kp_validity_days')) !== null && $objDays >= 1) $days = (int)$objDays;
         return [
             'company' => $set,
+            'object' => ObjectController::texts(),
             'date' => $date,
-            'valid_until' => date('Y-m-d', strtotime("$date +" . max(1, (int)($set['kp_validity_days'] ?? 14)) . ' days')),
+            'valid_until' => date('Y-m-d', strtotime("$date +" . max(1, min(3650, $days)) . ' days')),
             'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1',
         ];
     }
 
-    /** КП по несохранённому быстрому расчёту: только шапка — изделие, цену и заказчика («Частное лицо») страница берёт из расчёта. */
+    /** КП по несохранённому быстрому расчёту: только шапка — изделие, цену и заказчика («Частное лицо») страница берёт из расчёта. ?object=1 — КП объекта. */
     public static function kpDraft(Request $r): array
     {
-        return ['data' => self::kpHead()];
+        return ['data' => self::kpHead(!empty($r->query['object']))];
     }
 
     /** Ссылка на КП для клиента: создаёт ключ (один на заказ) и возвращает его; sent — записать «отправлено» в историю. */
@@ -651,7 +702,11 @@ final class CrmController
         try { $kp = self::kp($r, ['id' => $id])['data']; } finally { self::$publicView = false; }
         $o = $kp['order'];
         $part = fn($b) => ['price_total' => $b['price_total'] ?? null];
-        $kp['order'] = array_intersect_key($o, array_flip(['id', 'number', 'object_address', 'manager', 'items_qty', 'items_sum', 'discount', 'discount_pct', 'extra_price', 'extra_note', 'total']))
+        $kp['order'] = array_intersect_key($o, array_flip(['id', 'number', 'object_address', 'manager', 'items_qty', 'items_sum', 'discount', 'discount_pct', 'extra_price', 'extra_note', 'total',
+                'is_object', 'pay_schedule', 'obj_warranty', 'obj_risks']))
+            // Расходы «в цене клиенту» — строками в итогах КП (только название и сумма; наши расходы клиенту не видны)
+            + ['costs' => array_values(array_map(fn($c) => ['name' => (string)$c['name'], 'sum' => (float)$c['sum'], 'billable' => 1, 'calc' => $c['pct'] !== null ? 1 : 0],
+                array_filter($o['costs'] ?? [], fn($c) => (int)$c['billable'] === 1)))]
             + ['client' => $o['client'] ? array_intersect_key($o['client'], array_flip(['name', 'contact_person', 'phone', 'type'])) : null,
                'items' => array_map(fn($it) => array_intersect_key($it, array_flip(['id', 'name', 'quantity', 'total_price'])) + ['snapshot' => $it['snapshot'] ? [
                    'description' => $it['snapshot']['description'] ?? [], 'geometry' => $it['snapshot']['geometry'] ?? null,

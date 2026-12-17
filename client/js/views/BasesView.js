@@ -20,8 +20,10 @@ const PARAM_GROUPS = [
     ['screw_step_mullion', 'Шаг саморезов: импост, мм', 1, 'Саморезы армирования импоста: у краёв и через шаг, вверх. Пусто — по общему правилу', 'mullion']] },
   { t: 'Заполнение', hint: 'Стеклопакет = световой проём + 2 × (заход − зазор)', f: [
     ['glass_min', 'Толщина от, мм'], ['glass_max', 'Толщина до, мм'], ['glass_bite', 'Заход СП, мм'], ['glass_gap', 'Зазор до дна фальца, мм']] },
-  { t: 'Фурнитура', hint: 'Ось фурнитурного паза: 9 или 13 мм. По ней набор фурнитуры подбирает ответные планки и зацепы; пусто — по набору', f: [
-    ['hw_axis', 'Ось фурнитурного паза, мм (9 / 13)', 1, 'Пусто — ось берётся из набора фурнитуры (параметр «Ось паза»)']] },
+  { t: 'Фурнитура', hint: 'Ось фурнитурного паза: 9 или 13 мм — по ней набор подбирает ответные планки и зацепы. У двери — дорнмасс замка: по нему подбирается замок (привод). Пусто — по набору', f: [
+    ['hw_axis', 'Ось фурнитурного паза, мм (9 / 13)', 1, 'Пусто — ось берётся из набора фурнитуры (параметр «Ось паза»)'],
+    // 6-й элемент — только у дверных систем
+    ['door_backset', 'Дорнмасс замка, мм (25 / 30 / 35)', 5, 'От лицевой планки замка до оси цилиндра — по профилю створки двери. Пусто — по набору дверной фурнитуры (вариант «Дорнмасс»); выбор на створке важнее', null, true]] },
   { t: 'Створки', hint: 'Больше — программа предупредит в расчёте', f: [
     ['max_sash_w', 'Макс. ширина, мм'], ['max_sash_h', 'Макс. высота, мм'], ['max_sash_kg', 'Макс. масса, кг']] },
   { t: 'Порог (дверные системы)', door: true, f: [
@@ -29,7 +31,7 @@ const PARAM_GROUPS = [
   { t: 'Тепло и уплотнитель', f: [
     ['depth_mm', 'Монтажная глубина, мм'], ['chambers', 'Камер'], ['r_value', 'R₀ профиля, м²·°С/Вт', 0.01], ['seal_pulled_pct', 'Доплата за протянутый уплотнитель, %', 0.1]] },
 ];
-const NULLABLE = new Set(['screw_step_frame', 'screw_step_sash', 'screw_step_mullion', 'hw_axis']);
+const NULLABLE = new Set(['screw_step_frame', 'screw_step_sash', 'screw_step_mullion', 'hw_axis', 'door_backset']);
 const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штульп.', pilaster: 'Пилястра', pilaster_metal: 'Металл пилястры', strip: 'Соединитель', h: 'H-профиль', plate: 'Планка',
   pipe: 'Соединительная труба', bay: 'Труба с адаптером', corner: 'Угловой квадрат 90°', adapter: 'Адаптер', slide_rail: 'Раздв.: направляющая', slide_interlock: 'Раздв.: зацеп', slide_roller: 'Раздв.: ролик',
   slide_handle: 'Раздв.: ручка', slide_brush: 'Раздв.: щётка' };
@@ -133,7 +135,7 @@ export default {
           <p class="muted small">Фурнитурная база — отдельно от профилей. Набор подключается к системам галочками: в конструкторе у системы будут только подключённые наборы.</p>
           <div v-for="h in hwBrand.sets" :key="h.id" class="hw-set">
             <div class="hw-set__head"><b>{{ h.name }}</b> <span class="muted small">{{ h.kind === 'door' ? 'дверной' : 'оконный' }} · деталей в составе {{ h.items }}</span>
-              <router-link v-if="h.kind !== 'door'" :to="'/hw-kits/' + h.id" class="btn btn--ghost btn--xs">⚙ комплектация</router-link>
+              <router-link :to="'/hw-kits/' + h.id" class="btn btn--ghost btn--xs">⚙ комплектация</router-link>
               <span class="pill" :class="+h.systems ? 'pill--green' : 'pill--gray'">систем: {{ hwSys[h.id]?.length ?? h.systems }}</span></div>
             <div class="hw-set__systems">
               <template v-for="b in tree.profile.filter((x) => x.systems.some((s) => (s.kind === 'door') === (h.kind === 'door')))" :key="h.id + 'b' + b.id">
@@ -183,7 +185,7 @@ export default {
               <div v-for="g in PARAM_GROUPS.filter((x) => !x.door || base.system.kind === 'door')" :key="g.t" class="bases__pgrp">
                 <h4 class="cx-h">{{ g.t }} <small v-if="g.hint" class="muted">{{ g.hint }}</small></h4>
                 <div class="bases__params">
-                  <label v-for="[f, l, st, tip, bar] in g.f" :key="f" :class="{ 'is-hl': hl === f }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
+                  <label v-for="[f, l, st, tip, bar] in g.f.filter((x) => !x[5] || base.system.kind === 'door')" :key="f" :class="{ 'is-hl': hl === f }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
                     :placeholder="bar ? (ruleStep[bar] ? ruleStep[bar] + ' (общ.)' : 'общее') : null"
                     @focus="hl = f" @blur="hl = ''; flushParams()" @input="editParam(f, $event.target.value)" @keydown.enter="flushParams()"></label>
                   <template v-if="g.t === 'Резка и сварка'">

@@ -15,7 +15,8 @@ use App\Xlsx;
  */
 final class HardwareController
 {
-    private const OPENING = ['any' => 'любая', 'tilt_turn' => 'поворотно-откидная', 'turn' => 'поворотная', 'tilt' => 'откидная'];
+    private const OPENING = ['any' => 'любая', 'tilt_turn' => 'поворотно-откидная', 'turn' => 'поворотная', 'tilt' => 'откидная',
+        'door' => 'дверь', 'door_passive' => 'дверь пассивная'];
     private const SIDE = ['handle' => 'сторона ручки', 'hinge' => 'сторона петель', 'top' => 'верх', 'bottom' => 'низ',
         'corner_th' => 'угол верх ручка', 'corner_bh' => 'угол низ ручка', 'corner_tp' => 'угол верх петли', 'corner_bp' => 'угол низ петли'];
     private const PER = ['item' => 'шт', 'lock' => 'на цапфу'];
@@ -32,9 +33,7 @@ final class HardwareController
     {
         $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('hardware') . ' WHERE id = ?');
         $s->execute([$id]);
-        $hw = $s->fetch() ?: throw new HttpException('Фурнитура не найдена', 404);
-        if ($hw['kind'] === 'door') throw new HttpException('Состав загружается для оконной фурнитуры', 422);
-        return $hw;
+        return $s->fetch() ?: throw new HttpException('Фурнитура не найдена', 404);
     }
 
     /** Excel-шаблон: лист «Состав» (текущие детали или пример) и лист «Как заполнять». */
@@ -46,7 +45,19 @@ final class HardwareController
         $s->execute([$hw['id']]);
         $items = $s->fetchAll();
         $example = !$items;
-        if ($example) {
+        if ($example && $hw['kind'] === 'door') {
+            // Дверной набор: замок по дорнмассу / межосевому и высоте по фальцу, цилиндр, гарнитур — на активную створку, петли — на обе
+            $ex = fn(string $op, string $slot, string $sku, string $name, $qty, $price, $hFrom, $hTo, int $screws, string $opt, string $note = '') => ['opening' => $op, 'slot' => $slot,
+                'sku' => $sku, 'name' => $name, 'unit' => 'шт', 'qty' => $qty, 'price' => $price, 'w_from' => null, 'w_to' => null, 'h_from' => $hFrom, 'h_to' => $hTo,
+                'screws' => $screws, 'locks' => 0, 'lock_side' => $slot === 'door_hinge' ? 'hinge' : 'handle', 'opt' => $opt, 'note' => $note];
+            $items = [
+                $ex('door', 'drive', 'XX-101', 'Замок многозапорный, дорнмасс 35, межосевое 92', 1, 9000, 1800, 2199, 8, 'backset=35 pz=92', 'пример — замените своими данными'),
+                $ex('door', 'cylinder', 'XX-102', 'Цилиндр 30/40 с ключами', 1, 2500, null, null, 1, ''),
+                $ex('door', 'handle', 'XX-103', 'Гарнитур нажимной, межосевое 92', 1, 3500, null, null, 4, 'pz=92'),
+                $ex('door,door_passive', 'door_hinge', 'XX-104', 'Петля дверная', 3, 2200, null, 2099, 8, ''),
+                $ex('door,door_passive', 'door_hinge', 'XX-104', 'Петля дверная', 4, 2200, 2100, null, 8, ''),
+            ];
+        } elseif ($example) {
             $items = [
                 ['opening' => 'tilt_turn', 'sku' => 'XX-001', 'name' => 'Основной запор с ручкой (привод)', 'unit' => 'шт', 'qty' => 1, 'price' => 4200, 'w_from' => null, 'w_to' => null, 'h_from' => 400, 'h_to' => 1000, 'screws' => 6, 'locks' => 2, 'lock_side' => 'handle', 'note' => 'пример — замените своими данными'],
                 ['opening' => 'tilt_turn', 'sku' => 'XX-002', 'name' => 'Угловой переключатель', 'unit' => 'шт', 'qty' => 2, 'price' => 900, 'w_from' => null, 'w_to' => null, 'h_from' => null, 'h_to' => null, 'screws' => 4, 'locks' => 1, 'lock_side' => 'bottom', 'note' => ''],
@@ -105,7 +116,8 @@ final class HardwareController
     {
         $hw = self::hw((int)$p['id']);
         $in = $r->json();
-        $kind = in_array($in['opening'] ?? '', ['tilt_turn', 'turn', 'tilt'], true) ? $in['opening'] : 'tilt_turn';
+        $door = $hw['kind'] === 'door';
+        $kind = isset(\App\Calc\HwKit::OPENINGS[$in['opening'] ?? '']) && str_starts_with((string)$in['opening'], 'door') === $door ? $in['opening'] : ($door ? 'door' : 'tilt_turn');
         $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('hw_items') . ' WHERE hardware_id = ? ORDER BY sort, id');
         $s->execute([$hw['id']]);
         $codes = array_values(array_filter(array_map('strval', (array)($in['codes'] ?? []))));

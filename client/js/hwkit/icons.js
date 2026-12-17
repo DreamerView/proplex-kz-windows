@@ -216,9 +216,16 @@ export function paramIcon(code, val, label = '') {
 }
 
 // ---------- открывания ----------
-/** Схема открывания (вид изнутри): треугольник — вершиной к петлям. */
+/** Схема открывания (вид изнутри): треугольник — вершиной к петлям. Дверь — высокая створка; пассивная — со штульпом, без ручки. */
 export function openingIcon(kind, hand = 'L') {
   const r = hand === 'R';
+  if (String(kind).startsWith('door')) {
+    const pas = kind === 'door_passive';
+    const tri = r ? '<path d="M15 7l18 17-18 17" stroke-dasharray="3 2"/>' : '<path d="M33 7L15 24l18 17" stroke-dasharray="3 2"/>';
+    const knob = pas ? '<rect x="' + (r ? 10 : 34) + '" y="5" width="4" height="38" rx="1" fill="currentColor" fill-opacity=".45" stroke="none"/>'
+      : '<rect x="' + (r ? 13 : 32) + '" y="22" width="3.5" height="8" rx="1" fill="currentColor"/>';
+    return svg('<rect x="10" y="3" width="28" height="42" rx="2"/><rect x="14" y="7" width="20" height="34" rx="1"' + F + '/>' + tri + knob);
+  }
   const turn = r ? '<path d="M11 10l26 14-26 14" stroke-dasharray="3 2"/>' : '<path d="M37 10L11 24l26 14" stroke-dasharray="3 2"/>';
   const tilt = '<path d="M11 10l13 28 13-28" stroke-dasharray="3 2"/>';
   const handle = kind === 'tilt' ? '<rect x="21" y="7" width="6" height="4" rx="1" fill="currentColor"/>'
@@ -297,6 +304,20 @@ const SLOT = {
   striker: '<rect x="9" y="13" width="28" height="22" rx="3" fill="url(#hwSV)"' + ST + '/>'
     + '<path d="M22 17h11a7 7 0 0 1 0 14H22v-4h10.5a3 3 0 0 0 0-6H22z" fill="url(#hwD)"/>'
     + screw(14, 18) + screw(14, 30) + cam(36.5, 24, 2.6),
+  // Цилиндр (личинка): корпус-«ключик» с вращающимся сердечником и кулачком
+  cylinder: '<path d="M10 17a7 7 0 0 1 14 0v4h14v6H24v4a7 7 0 0 1-14 0z" fill="url(#hwSV)"' + ST + '/>'
+    + '<circle cx="17" cy="17" r="4.2" fill="url(#hwSH)" stroke="#66707b" stroke-width=".7"/><rect x="16.2" y="13.6" width="1.6" height="5.2" rx=".6" fill="#363c44"/>'
+    + '<path d="M28 27v6h4v-6" fill="url(#hwD)"/>' + screw(34, 24),
+  // Дверная петля: две карты на оси (бочонок)
+  door_hinge: '<rect x="6" y="12" width="15" height="24" rx="2.5" fill="url(#hwSH)"' + ST + '/>'
+    + '<rect x="27" y="12" width="15" height="24" rx="2.5" fill="url(#hwSH)"' + ST + '/>'
+    + '<rect x="19" y="5" width="10" height="38" rx="5" fill="url(#hwKn)" stroke="#66707b" stroke-width=".8"/><path d="M19.5 24h9" stroke="#66707b" stroke-width=".7"/>'
+    + screw(13.5, 18) + screw(13.5, 30) + screw(34.5, 18) + screw(34.5, 30),
+  // Доводчик: корпус и рычаг с коленом
+  closer: '<rect x="4" y="16" width="26" height="12" rx="4" fill="url(#hwSV)"' + ST + '/>'
+    + '<path d="M24 22l9-9 10 6" fill="none" stroke="#8a94a0" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '<path d="M24 22l9-9 10 6" fill="none" stroke="#e6eaee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '<circle cx="24" cy="22" r="2.6" fill="url(#hwCam)" stroke="#66707b" stroke-width=".6"/>' + screw(9, 22) + screw(17, 22),
   // Ручка: белая розетка и рычаг
   handle: '<rect x="16" y="3" width="16" height="22" rx="8" fill="url(#hwW)" stroke="#bdbab2" stroke-width=".9"/>'
     + '<rect x="20.6" y="11" width="7.8" height="34" rx="3.9" fill="#000" opacity=".1"/>'
@@ -340,4 +361,15 @@ export const SLOT_INFO = {
   striker: { name: 'Зацепы на раме', side: 'handle', dim: '', about: 'Ответные планки на раме — по одной на каждую цапфу. Зависят от профиля.', mount: 'frame' },
   handle: { name: 'Ручка', side: 'handle', dim: '', about: 'Оконная ручка.' },
   extra: { name: 'Дополнительно', side: 'handle', dim: '', about: 'Микропроветривание, ограничитель, детский замок, балконная защёлка — по опциям клиента.' },
+  // Дверь
+  cylinder: { name: 'Цилиндр', side: 'handle', dim: '', about: 'Личинка замка: ключ–ключ, ключ–барашек, противовзломный. Длина — по толщине двери.' },
+  door_hinge: { name: 'Дверные петли', side: 'hinge', dim: 'h', about: 'Петли двери: накладные, усиленные, скрытые. Сколько — по высоте и массе створки (3 или 4).' },
+  closer: { name: 'Доводчик', side: 'top', dim: '', about: 'Доводчик двери — ставится, если у изделия отмечен «Доводчик» (условие «closer»).' },
+};
+/** Те же узлы у двери: другие названия и пояснения. */
+export const DOOR_SLOT_INFO = {
+  drive: { name: 'Замок (привод)', side: 'handle', dim: 'h', about: 'Многозапорный привод с замком: по дорнмассу, межосевому, ригелю и высоте створки по фальцу (FFH). На пассивную створку — только если она отмечена.' },
+  handle: { name: 'Гарнитур (ручки)', side: 'handle', dim: '', about: 'Нажимной гарнитур, ручка-скоба, ручка-кноб. На пассивную створку — только если она отмечена.' },
+  striker: { name: 'Ответные планки', side: 'handle', dim: '', about: 'На раме (у штульповой двери — на пассивной створке): под защёлку, ригель и запорные точки замка.', mount: 'frame' },
+  extra: { name: 'Дополнительно', side: 'handle', dim: '', about: 'Порог, доборы, защёлка, ограничитель, глазок — по опциям клиента или всегда.' },
 };

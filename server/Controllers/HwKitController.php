@@ -10,7 +10,7 @@ use App\HttpException;
 use App\Request;
 
 /**
- * «Комплектации фурнитуры» — общий конфигуратор наборов любых брендов (VHS, ФУТУРУСС…):
+ * «Комплектации фурнитуры» — общий конфигуратор наборов любых брендов (VHS, ФУТУРУСС…), оконных и дверных:
  * параметры набора, правила состава по узлам и сторонам створки, примерка с ценой и цапфами, проверка покрытия размеров, копия набора.
  * Правила и параметры правятся через общий API справочников (/admin/hw_items, /admin/hw_params).
  */
@@ -20,9 +20,7 @@ final class HwKitController
     {
         $s = Database::pdo()->prepare('SELECT h.*, b.name AS brand FROM ' . Database::table('hardware') . ' h LEFT JOIN ' . Database::table('brands') . ' b ON b.id = h.brand_id WHERE h.id = ?');
         $s->execute([$id]);
-        $hw = $s->fetch() ?: throw new HttpException('Набор фурнитуры не найден', 404);
-        if ($hw['kind'] === 'door') throw new HttpException('Конфигуратор — для оконной фурнитуры', 422);
-        return $hw;
+        return $s->fetch() ?: throw new HttpException('Набор фурнитуры не найден', 404);
     }
 
     private static function items(int $id): array
@@ -41,14 +39,14 @@ final class HwKitController
         return $s->fetchAll();
     }
 
-    /** Наборы оконной фурнитуры с брендом и числом правил / параметров. */
+    /** Наборы оконной и дверной фурнитуры с брендом и числом правил / параметров. */
     public static function index(): array
     {
         $t = fn($n) => Database::table($n);
-        $rows = Database::pdo()->query("SELECT h.id, h.name, h.active, h.brand_id, b.name AS brand, h.note,
+        $rows = Database::pdo()->query("SELECT h.id, h.name, h.kind, h.active, h.brand_id, b.name AS brand, h.note,
             (SELECT COUNT(*) FROM {$t('hw_items')} i WHERE i.hardware_id = h.id) AS rules,
             (SELECT COUNT(*) FROM {$t('hw_params')} p WHERE p.hardware_id = h.id) AS params
-            FROM {$t('hardware')} h LEFT JOIN {$t('brands')} b ON b.id = h.brand_id WHERE h.kind = 'window' ORDER BY b.name IS NULL, b.name, h.name")->fetchAll();
+            FROM {$t('hardware')} h LEFT JOIN {$t('brands')} b ON b.id = h.brand_id WHERE h.kind IN ('window', 'door') ORDER BY b.name IS NULL, b.name, h.kind = 'door', h.name")->fetchAll();
         return ['data' => $rows];
     }
 
@@ -68,14 +66,22 @@ final class HwKitController
         ]];
     }
 
-    /** Входные данные примерки: открывание, размер по фальцу, масса, опции, параметры, сторона петель. */
-    private static function input(array $in, array $defs): array
+    /**
+     * Входные данные примерки: открывание, размер по фальцу, масса, опции, параметры, сторона петель.
+     * Дверной набор — открывания двери (активная / пассивная створка) и направление: dir = in (внутрь) | out (наружу).
+     */
+    private static function input(array $in, array $defs, array $hw): array
     {
-        $kind = isset(HwKit::OPENINGS[$in['opening'] ?? '']) ? $in['opening'] : 'tilt_turn';
+        $door = ($hw['kind'] ?? '') === 'door';
+        $ok = fn($k) => isset(HwKit::OPENINGS[$k]) && str_starts_with($k, 'door') === $door;
+        $kind = $ok($in['opening'] ?? '') ? $in['opening'] : ($door ? 'door' : 'tilt_turn');
         $codes = array_values(array_filter(array_map('strval', (array)($in['codes'] ?? []))));
+        // Доводчик — один на изделие, на активной створке (как в расчёте): у пассивной кода «closer» нет
+        if ($kind === 'door_passive') $codes = array_values(array_diff($codes, ['closer']));
         $chosen = array_map('strval', array_filter((array)($in['params'] ?? []), 'is_scalar'));
         $params = HwKit::resolve($defs, $chosen, $codes, isset($in['cover']) ? (string)$in['cover'] : null);
         $params['hand'] = $kind === 'tilt' ? '' : (in_array($in['hand'] ?? '', ['L', 'R'], true) ? $in['hand'] : 'L');
+        if ($door) $params['dir'] = ($in['dir'] ?? '') === 'out' ? 'out' : 'in';
         return [$kind, $codes, $params];
     }
 
@@ -85,7 +91,7 @@ final class HwKitController
         $hw = self::hw((int)$p['id']);
         $in = $r->json();
         $items = self::items((int)$hw['id']);
-        [$kind, $codes, $params] = self::input($in, self::params((int)$hw['id']));
+        [$kind, $codes, $params] = self::input($in, self::params((int)$hw['id']), $hw);
         $w = (float)($in['w'] ?? 0); $h = (float)($in['h'] ?? 0); $kg = (float)($in['kg'] ?? 0);
         $why = [];
         $res = HwKit::match($items, $kind, $w, $h, $kg, $codes, [], $params, $why);
@@ -119,7 +125,7 @@ final class HwKitController
     {
         $hw = self::hw((int)$p['id']);
         $in = $r->json();
-        [$kind, $codes, $params] = self::input($in, self::params((int)$hw['id']));
+        [$kind, $codes, $params] = self::input($in, self::params((int)$hw['id']), $hw);
         $rng = function ($a, $b, $step) {
             $a = max(100, (int)$a); $b = min(4000, max($a, (int)$b)); $step = max(25, (int)$step);
             if (($b - $a) / $step > 40) $step = (int)ceil(($b - $a) / 40 / 25) * 25;

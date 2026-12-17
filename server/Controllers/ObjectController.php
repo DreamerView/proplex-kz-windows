@@ -39,12 +39,17 @@ final class ObjectController
         'redo' => 'Переделано / заменено',
     ];
 
-    public static function costs(int $orderId, float $total): array
+    /**
+     * Расходы заказа с суммой (sum). Процент «в цене клиенту» — от суммы без процентных расходов ($billBase, как в сумме заказа),
+     * наш процент — от суммы заказа. Так строки «в цене» в КП складываются в «Итого».
+     */
+    public static function costs(int $orderId, float $total, ?float $billBase = null): array
     {
         $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('order_costs') . ' WHERE order_id = ? ORDER BY billable DESC, cost_date IS NULL, cost_date, id');
         $s->execute([$orderId]);
-        return array_map(function ($c) use ($total) {
-            $c['sum'] = $c['pct'] !== null ? round($total * (float)$c['pct'] / 100, 2) : round((float)$c['qty'] * (float)$c['price'], 2);
+        return array_map(function ($c) use ($total, $billBase) {
+            $base = (int)$c['billable'] && $billBase !== null ? $billBase : $total;
+            $c['sum'] = $c['pct'] !== null ? round($base * (float)$c['pct'] / 100, 2) : round((float)$c['qty'] * (float)$c['price'], 2);
             return $c;
         }, $s->fetchAll());
     }
@@ -198,5 +203,93 @@ final class ObjectController
         $s = Database::pdo()->prepare('SELECT order_id FROM ' . Database::table($table) . ' WHERE id = ?');
         $s->execute([$id]);
         return (int)($s->fetchColumn() ?: throw new HttpException($err, 404));
+    }
+
+    // ---------- Объектовый режим: условия объекта (настройки «Объекты», КП, договор) ----------
+
+    /** Тексты объекта из настроек — то, что можно показать клиенту (без наценки и скидки). */
+    public const TEXT_KEYS = ['obj_kp_title', 'obj_kp_intro', 'obj_stages', 'obj_pay_schedule', 'obj_warranty', 'obj_risks', 'obj_exclusions'];
+
+    /** Тексты объекта из настроек: ключ → текст (нет настройки — пусто). */
+    public static function texts(): array
+    {
+        $out = [];
+        foreach (self::TEXT_KEYS as $k) $out[$k] = (string)(CrmController::setting($k) ?? '');
+        return $out;
+    }
+
+    /** Число из настройки объекта (наценка, скидка, риски); пусто или не число — null. */
+    public static function num(string $key): ?float
+    {
+        $v = str_replace(',', '.', trim((string)(CrmController::setting($key) ?? '')));
+        return $v !== '' && is_numeric($v) ? (float)$v : null;
+    }
+
+    /**
+     * График оплаты из текста: строка — платёж «Аванс — 50%» (процент в конце строки). → [['t' => название, 'pct' => процент], …].
+     * Пустой текст — пустой график. Строка без процента или сумма не 100% — отказ 422 с текстом для поля $field.
+     */
+    public static function schedule(string $text, string $field = 'pay_schedule'): array
+    {
+        $rows = [];
+        $bad = fn(string $msg) => new HttpException('Ошибка валидации', 422, [$field => $msg]);
+        foreach (preg_split('/\r\n|\r|\n/', $text) ?: [] as $ln) {
+            $ln = trim($ln);
+            if ($ln === '') continue;
+            if (!preg_match('/^(.*?)[\s:—–-]*(\d+(?:[.,]\d+)?)\s*%?$/u', $ln, $m)) throw $bad("«{$ln}»: в конце строки нужен процент, например «Аванс — 50%»");
+            $pct = (float)str_replace(',', '.', $m[2]);
+            if ($pct <= 0 || $pct > 100) throw $bad("«{$ln}»: процент платежа — от 0 до 100");
+            $rows[] = ['t' => mb_substr(trim($m[1]), 0, 120) ?: 'Платёж ' . (count($rows) + 1), 'pct' => $pct];
+        }
+        if (count($rows) > 12) throw $bad('Не больше 12 платежей');
+        $sum = array_sum(array_column($rows, 'pct'));
+        if ($rows && abs($sum - 100) > 0.001) throw $bad('Сумма платежей — ' . round($sum, 2) . '%, а нужно 100%');
+        return $rows;
+    }
+
+    /** Платежи графика с суммами от $total: все, кроме последнего, — до тенге; последний — остаток (строки в сумме = $total). */
+    public static function amounts(array $rows, float $total): array
+    {
+        $out = [];
+        $acc = 0.0;
+        $last = count($rows) - 1;
+        foreach ($rows as $i => $r) {
+            $sum = $i === $last ? round($total - $acc, 2) : round($total * $r['pct'] / 100);
+            $acc += $sum;
+            $out[] = $r + ['sum' => $sum];
+        }
+        return $out;
+    }
+
+    /** График объекта для заказа: свой у заказа или из настроек; битый (правили в базе) — пустой. */
+    public static function orderSchedule(array $order): array
+    {
+        $text = trim((string)($order['pay_schedule'] ?? '')) ?: (string)(CrmController::setting('obj_pay_schedule') ?? '');
+        try {
+            return self::schedule($text);
+        } catch (HttpException) {
+            return [];
+        }
+    }
+
+    /** Условия объекта для договора: график с суммами, гарантия, риски, этапы, исключения (свои у заказа или из настроек). */
+    public static function terms(array $order): array
+    {
+        $t = self::texts();
+        return [
+            'schedule' => self::amounts(self::orderSchedule($order), (float)$order['total']),
+            'warranty' => trim((string)($order['obj_warranty'] ?? '')) ?: ($t['obj_warranty'] ?: (string)(CrmController::setting('kp_warranty') ?? '')),
+            'risks' => trim((string)($order['obj_risks'] ?? '')) ?: $t['obj_risks'],
+            'stages' => $t['obj_stages'],
+            'exclusions' => $t['obj_exclusions'],
+        ];
+    }
+
+    /** Аванс объекта (процент первого платежа графика) — для счёта на предоплату; не объект или графика нет — null. */
+    public static function advancePct(array $order): ?float
+    {
+        if (empty($order['is_object'])) return null;
+        $rows = self::orderSchedule($order);
+        return $rows ? (float)$rows[0]['pct'] : null;
     }
 }

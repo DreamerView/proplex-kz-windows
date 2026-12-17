@@ -150,8 +150,8 @@ final class PurchaseController
             foreach ($pdo->query('SELECT code, name FROM ' . Database::table('glass_options'))->fetchAll() as $o) if ($o['code']) $gOptNames[$o['code']] = $o['name'];
         } catch (\Throwable) {}
         $hwAll = array_column($pdo->query('SELECT * FROM ' . Database::table('hardware'))->fetchAll(), null, 'id');
-        // Номенклатура фурнитуры: товар → поставщик каталога, упаковка
-        $hwArts = array_column($pdo->query('SELECT a.*, c.supplier_id, c.name catalog_name FROM ' . Database::table('hw_articles') . ' a JOIN ' . Database::table('hw_catalogs') . ' c ON c.id = a.catalog_id')->fetchAll(), null, 'id');
+        // Номенклатура фурнитуры: товар → свой поставщик товара, иначе поставщик каталога; упаковка
+        $hwArts = array_column($pdo->query('SELECT a.*, COALESCE(a.supplier_id, c.supplier_id) AS supplier_id, c.name catalog_name FROM ' . Database::table('hw_articles') . ' a JOIN ' . Database::table('hw_catalogs') . ' c ON c.id = a.catalog_id')->fetchAll(), null, 'id');
         $suppliers = array_column($pdo->query('SELECT * FROM ' . Database::table('suppliers'))->fetchAll(), null, 'id');
 
         $lamGroups = [];  // задание на ламинацию: артикул + цвета → отрезки

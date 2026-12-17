@@ -283,7 +283,9 @@ final class Catalog
     public function hwItems(int $hardwareId): array
     {
         return $this->cache["hw_items#$hardwareId"] ??= (function () use ($hardwareId) {
-            $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('hw_items') . ' WHERE hardware_id = ? ORDER BY sort, id');
+            // art_cam — вид цапф артикула (11, 8, v): по нему замененной на схеме детали подбираются ответные планки и рисуются цапфы
+            $s = Database::pdo()->prepare('SELECT i.*, a.cam AS art_cam FROM ' . Database::table('hw_items') . ' i LEFT JOIN ' . Database::table('hw_articles')
+                . ' a ON a.id = i.article_id WHERE i.hardware_id = ? ORDER BY i.sort, i.id');
             $s->execute([$hardwareId]);
             return $s->fetchAll();
         })();
@@ -382,7 +384,7 @@ final class Catalog
         $pick = fn(array $rows, array $keys) => array_map(fn($r) => array_intersect_key($r, array_flip($keys)), $rows);
         $set = $this->settings();
         return [
-            'systems' => $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'bead_table']),
+            'systems' => $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'bead_table', 'hw_axis', 'door_backset']),
             // Таблица «штапик × уплотнитель → толщина» (окно «Уплотнитель»: какой штапик встанет с каким уплотнителем)
             'bead_fit' => array_map(fn($r) => ['system_id' => (int)$r['system_id'], 'bead_id' => (int)$r['bead_id'], 'seal_id' => (int)$r['seal_id'],
                 'from' => (float)$r['glass_from'], 'to' => (float)$r['glass_to'], 'bead' => $this->article((int)$r['bead_id'])['sku'] ?? null],
@@ -393,7 +395,7 @@ final class Catalog
             'mass_colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => !empty($c['mass']))), ['id', 'name', 'code', 'hex', 'mass_pct']),
             'acc_colors' => $pick($this->accColors(), ['id', 'element', 'name', 'hex', 'price_add', 'is_default']),
             'hw_options' => $pick($this->hwOptions(), ['id', 'grp', 'choice', 'code', 'name', 'descr', 'icon', 'applies', 'per', 'price', 'is_default']),
-            // Параметры комплектации наборов, выбираемые на створке: hardware_id → [{code, name, vals: {код: название}, def}]
+            // Параметры комплектации наборов (оконных и дверных: дорнмасс, межосевое…), выбираемые на створке: hardware_id → [{code, name, vals: {код: название}, def}]
             'hw_params' => (function () {
                 $out = [];
                 foreach ($this->rows('hardware') as $h) {

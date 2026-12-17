@@ -1,6 +1,7 @@
-import { ref, watch } from 'vue';
+import { ref, reactive, watch } from 'vue';
 import { api } from '../api.js';
 import { lookups, loadLookups } from '../lookups.js';
+import { parseSchedule } from '../objectTerms.js';
 
 /** Форма настроек одной группы (calc, defaults, company, kp). Каждое поле сохраняется при выходе из него. */
 export default {
@@ -10,14 +11,18 @@ export default {
   template: `
     <div class="settings-form">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
-      <label v-for="s in rows" :key="s.id" class="setting" :class="{ 'is-saved': savedId === s.id, 'setting--wide': s.type === 'textarea' }">
+      <label v-for="s in rows" :key="s.id" class="setting" :class="{ 'is-saved': savedId === s.id, 'setting--wide': AREAS.includes(s.type) }">
         <span class="setting__label">{{ s.label }}</span>
-        <textarea v-if="s.type === 'textarea'" rows="3" :value="s.value" @change="save(s, $event.target.value)"></textarea>
+        <!-- Многострочные тексты (и график оплаты объекта — строка на платёж): высота по числу строк. Пока сервер
+             не принял правку (ошибка проверки) — в поле набранное, а не прежнее сохранённое -->
+        <textarea v-if="AREAS.includes(s.type)" :rows="areaRows(fieldVal(s))" :value="fieldVal(s)" :class="{ 'is-invalid': errs[s.id] }"
+                  @input="onInput(s, $event.target.value)" @change="save(s, $event.target.value)"></textarea>
         <select v-else-if="SELECTS[s.type]" :value="+s.value" @change="save(s, $event.target.value)">
           <option v-for="o in lookups[SELECTS[s.type]]" :key="o.id" :value="o.id">{{ o.name }}{{ o.formula ? ' — ' + o.formula : '' }}</option>
         </select>
-        <input v-else :type="s.type === 'number' || s.type === 'number_opt' ? 'number' : 'text'" step="any" :value="s.value"
-               :placeholder="s.type === 'number_opt' ? 'как общая' : null" @change="save(s, $event.target.value)">
+        <input v-else :type="s.type === 'number' || s.type === 'number_opt' ? 'number' : 'text'" step="any" :value="fieldVal(s)" :class="{ 'is-invalid': errs[s.id] }"
+               :placeholder="s.type === 'number_opt' ? (OPT_PH[s.skey] || 'как общая') : null" @input="onInput(s, $event.target.value)" @change="save(s, $event.target.value)">
+        <small v-if="errs[s.id]" class="error setting__err" role="alert">{{ errs[s.id] }}</small>
       </label>
     </div>
   `,
@@ -25,7 +30,20 @@ export default {
     const rows = ref([]);
     const error = ref('');
     const savedId = ref(null);
+    /** Ошибка поля — под самим полем (карточка длинная: общее сообщение сверху не видно); набранное до сохранения — drafts. */
+    const errs = reactive({});
+    const drafts = reactive({});
+    const fieldVal = (s) => (s.id in drafts ? drafts[s.id] : s.value);
+    function onInput(s, v) {
+      drafts[s.id] = v;
+      // ошибку графика снимаем, как только график снова верный; у остальных — с первой правкой
+      if (errs[s.id] && (s.type !== 'schedule' || !parseSchedule(v).error)) delete errs[s.id];
+    }
     const SELECTS = { system: 'systems', glass: 'glass', hardware: 'hardware', color: 'colors' };
+    const AREAS = ['textarea', 'schedule'];
+    /** Подсказка пустого «числа или пусто», если «как общая» не подходит по смыслу. */
+    const OPT_PH = { obj_markup_pct: 'обычная', obj_discount_pct: 'без скидки' };
+    const areaRows = (v) => Math.min(8, Math.max(3, String(v || '').split('\n').length));
 
     watch(() => props.grp, async (grp) => {
       try {
@@ -37,19 +55,28 @@ export default {
     }, { immediate: true });
 
     async function save(s, value) {
-      error.value = '';
+      delete errs[s.id];
       if (s.type === 'number' && value !== '' && isNaN(Number(value))) {
-        error.value = `«${s.label}»: нужно число`;
+        drafts[s.id] = value;
+        errs[s.id] = 'Нужно число';
         return;
+      }
+      // График оплаты проверяем сразу (как сервер): неверный не отправляем, набранное остаётся в поле
+      if (s.type === 'schedule') {
+        const p = parseSchedule(value);
+        if (p.error) { drafts[s.id] = value; errs[s.id] = p.error; return; }
       }
       try {
         Object.assign(s, (await api.adminUpdate('settings', s.id, { value })).data);
+        if (drafts[s.id] === value || !(s.id in drafts)) delete drafts[s.id]; // пока сохраняли, могли набрать ещё — это не стираем
         savedId.value = s.id;
         setTimeout(() => (savedId.value = null), 800);
       } catch (e) {
-        error.value = e.message;
+        // Ошибка проверки (например, сумма графика не 100%) — под полем, набранное не теряется
+        drafts[s.id] ??= value;
+        errs[s.id] = e.errors?.value || (e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message);
       }
     }
-    return { rows, error, savedId, save, lookups, SELECTS };
+    return { rows, error, errs, savedId, save, fieldVal, onInput, lookups, SELECTS, AREAS, OPT_PH, areaRows };
   },
 };

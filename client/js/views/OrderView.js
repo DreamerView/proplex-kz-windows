@@ -10,6 +10,7 @@ import OrderCosts from '../components/OrderCosts.js';
 import ObjectProgress from '../components/ObjectProgress.js';
 import StageBar from '../components/StageBar.js';
 import Ico, { closeDd, dismissDd, lockTitle } from '../components/Ico.js';
+import { parseSchedule, scheduleAmounts, pctText } from '../objectTerms.js';
 
 /** Задание в цех: «Ц-2026-0003» → «Ц-0003»; состояние — для подсказки. */
 const jobNo = (j) => String(j.number || '№ ' + j.id).replace(/^(\D+)-\d{4}-/, '$1-');
@@ -57,8 +58,8 @@ export default {
           <details class="ov-dd ov-dd--end">
             <summary class="ov-ib" title="Ещё"><ico n="more"/></summary>
             <div class="ov-menu">
-              <label class="ov-menu__check"><input type="checkbox" :checked="+o.is_object" :disabled="!canEdit" @change="closeDd($event); patch({ is_object: $event.target.checked })">
-                <span>Объектовый заказ<small>учёт изготовления, отгрузок, монтажа и приёмки по каждому изделию</small></span></label>
+              <label class="ov-menu__check"><input type="checkbox" :checked="+o.is_object" :disabled="!canEdit" @change="closeDd($event); setObject($event.target.checked)">
+                <span>Объектовый заказ<small>свои условия в КП (этапы, график оплаты, гарантии, риски); наценка объектов — новым изделиям, скидка объектов — пока нет договора и оплат; учёт изготовления, отгрузок, монтажа и приёмки</small></span></label>
               <template v-if="canEdit"><hr>
               <button type="button" :disabled="copying" @click="closeDd($event); copyOrder()"><ico n="copy"/>Создать копию<small>новый номер, те же изделия и цены; оплаты и документы не копируются</small></button></template>
               <template v-if="mayDelete"><hr>
@@ -183,6 +184,34 @@ export default {
           </section>
 
           <object-progress v-if="+o.is_object && o.items.length" :order="o" :stages="stages" :readonly="!canEdit" @update="apply"/>
+          <!-- Условия объекта: свой график оплаты, гарантия и риски (пусто — из настроек «Объекты»); всё это — в КП объекта -->
+          <details v-if="+o.is_object" class="ov-sec ov-fold ov-oterms" :open="termsOpen" @toggle="termsOpen = $event.target.open">
+            <summary><ico n="chev"/><span class="ov-h">Условия объекта</span><small>{{ termsSum }}</small></summary>
+            <div class="ov-oterms__body">
+              <!-- Поле правится в своём черновике: ошибка (график не на 100%, замок) не стирает набранное; пусто — текст из настроек -->
+              <div v-for="f in TERM_FIELDS" :key="f.k" class="ov-oterms__f" :class="{ 'ov-oterms__f--wide': f.wide }">
+                <div class="ov-oterms__kr">
+                  <label class="ov-oterms__k" :for="'ov-t-' + f.k">{{ f.t }} <small v-if="f.hint">{{ f.hint }}</small></label>
+                  <button v-if="canTerms && !termVal(f.k) && objTexts[TERM_SRC[f.k]]" type="button" class="link-btn ov-oterms__take"
+                          title="Вставить текст из настроек «Объекты» в поле — поправить его для этого заказа" @click="takeTerm(f.k)">взять из настроек</button>
+                </div>
+                <textarea :id="'ov-t-' + f.k" :ref="(el) => (termEls[f.k] = el)" class="ov-oterms__ta" :class="{ 'is-invalid': termErr[f.k] }" :rows="f.rows"
+                          :value="termVal(f.k)" :placeholder="objTexts[TERM_SRC[f.k]] || ''" :disabled="!canTerms"
+                          @input="termInput(f.k, $event.target.value)" @change="saveTerm(f.k, $event.target.value)" @blur="termBlur(f.k)"></textarea>
+                <p v-if="termErr[f.k]" class="error ov-oterms__err" role="alert">{{ termErr[f.k] }}</p>
+                <table v-else-if="f.k === 'pay_schedule' && sched.rows.length" class="ov-oterms__sched" :title="sched.own ? 'Свой график заказа' : 'График из настроек «Объекты»'">
+                  <tr v-for="(x, i) in sched.rows" :key="i"><td>{{ x.t }}</td><td class="c">{{ pctText(x.pct) }}%</td><td class="c">{{ money(x.sum) }}</td></tr>
+                </table>
+              </div>
+              <p v-if="o.items.length && !hasInstall" class="ov-oterms__warn">В заказе нет монтажа — в КП объекта не будет этапа «Монтаж», во вступлении — «изготовить и поставить». Гарантию и риски про монтаж поправьте выше.</p>
+              <div class="ov-oterms__foot">
+                <span class="ov-faint">Пусто — текст из настроек «Компания и КП → Объекты»; этапы работ и исключения — оттуда же.</span>
+                <button v-if="canTerms && riskDefault > 0 && !o.costs.some((x) => x.kind === 'risk')" type="button" class="ov-add" :title="'Строка «Резерв на риски» в доп. расходах: ' + num(riskDefault, 1) + '% от суммы заказа, в цене клиенту — видна в КП'"
+                        @click="addRiskReserve"><ico n="plus"/>Резерв на риски {{ num(riskDefault, riskDefault % 1 ? 1 : 0) }}% в цене</button>
+                <router-link :to="'/orders/' + o.id + '/kp'" class="ov-link">КП объекта</router-link>
+              </div>
+            </div>
+          </details>
           <order-costs :order="o" :kinds="costKinds" :risk-pct="riskDefault || 3" :readonly="!canEdit" @update="apply"/>
 
           <!-- История: статусы, оплаты, документы, позиции, фиксация — кто и когда (загружается при открытии) -->
@@ -276,6 +305,10 @@ export default {
     const stages = ref({});
     const taxDefault = ref(0);
     const riskDefault = ref(0);
+    /** Тексты «Объектов» из настроек — подсказкой в пустых полях «Условий объекта». */
+    const objTexts = ref({});
+    /** Скидка объектов, если отметить заказ объектом сейчас (сервер: только пока нет договора, счетов и оплат); null — не будет. */
+    const objDiscAuto = ref(null);
     const error = ref('');
     const saved = ref(false);
     const pickClient = ref(false);
@@ -336,6 +369,8 @@ export default {
       stages.value = r.stages || {};
       taxDefault.value = r.tax_default ?? 0;
       riskDefault.value = r.risk_default ?? 0;
+      objTexts.value = r.object_texts || {};
+      objDiscAuto.value = r.obj_discount_auto ?? null;
     };
     let savedT = null;
     const run = async (fn, flash = true) => {
@@ -409,8 +444,85 @@ export default {
     const mem = (k, v) => { try { if (v === undefined) return localStorage.getItem('ov.' + k) === '1'; localStorage.setItem('ov.' + k, v ? '1' : '0'); } catch (e) { return false; } };
     const calcOpen = ref(mem('calc'));
     const econOpen = ref(mem('econ'));
+    const termsOpen = ref(mem('oterms'));
     watch(calcOpen, (v) => mem('calc', v));
     watch(econOpen, (v) => mem('econ', v));
+    watch(termsOpen, (v) => mem('oterms', v));
+    // ----- Объект: отметка, условия (свой график оплаты, гарантия, риски), резерв на риски -----
+    /** Отметить объектом. Заказ получит скидку объектов (своей нет, сделка не началась) — спросить; «Отмена» — без скидки. */
+    function setObject(on) {
+      const d = +objDiscAuto.value || 0;
+      if (!on || !(d > 0)) return patch({ is_object: on });
+      const ok = confirm(`Заказ станет объектовым. Применить скидку объектов ${pctText(d)}%? Своей скидки у заказа нет.\n\nОК — со скидкой ${pctText(d)}%, Отмена — без скидки.`);
+      return patch(ok ? { is_object: true } : { is_object: true, discount_pct: 0 });
+    }
+    const TERM_FIELDS = [
+      { k: 'pay_schedule', t: 'График оплаты', hint: 'строка — платёж «Аванс — 50%», всего 100%', rows: 3 },
+      { k: 'obj_warranty', t: 'Гарантия', hint: '', rows: 4 },
+      { k: 'obj_risks', t: 'Риски и условия', hint: 'строка — пункт', rows: 4, wide: true },
+    ];
+    /** Поле заказа → его текст в настройках «Объекты». */
+    const TERM_SRC = { pay_schedule: 'obj_pay_schedule', obj_warranty: 'obj_warranty', obj_risks: 'obj_risks' };
+    /** Набранное, но ещё не принятое сервером (null — показываем сохранённое); ошибки — под полем. */
+    const termDraft = reactive({ pay_schedule: null, obj_warranty: null, obj_risks: null });
+    const termErr = reactive({ pay_schedule: '', obj_warranty: '', obj_risks: '' });
+    const termEls = {};
+    const termVal = (k) => termDraft[k] ?? (o.value?.[k] || '');
+    function termInput(k, v) {
+      termDraft[k] = v;
+      if (termErr[k] && (k !== 'pay_schedule' || !parseSchedule(v).error)) termErr[k] = '';
+    }
+    /** «Взять из настроек»: текст настроек — в поле, курсор в конец; поправить и выйти из поля — сохранится как свой. */
+    async function takeTerm(k) {
+      termDraft[k] = objTexts.value[TERM_SRC[k]] || '';
+      termErr[k] = '';
+      await nextTick();
+      const el = termEls[k];
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      el.scrollTop = el.scrollHeight;
+    }
+    /** Взяли текст из настроек и не поменяли — не сохраняем: пустое поле и так значит «из настроек». */
+    function termBlur(k) {
+      const v = termDraft[k];
+      if (v === null || termErr[k] || o.value?.[k]) return;
+      if (v.trim() === '' || v.trim() === String(objTexts.value[TERM_SRC[k]] || '').trim()) termDraft[k] = null;
+    }
+    async function saveTerm(k, v) {
+      termErr[k] = '';
+      if (k === 'pay_schedule') {
+        const p = parseSchedule(v);
+        if (p.error) { termErr[k] = p.error; return; } // на сервер не шлём: набранное остаётся в поле
+      }
+      if (v === (o.value?.[k] || '')) { termDraft[k] = null; return; }
+      try {
+        apply(await api.updateOrder(id, { [k]: v }));
+        if (termDraft[k] === v) termDraft[k] = null; // пока сохраняли, могли набрать ещё — это не стираем
+        saved.value = true;
+        clearTimeout(savedT);
+        savedT = setTimeout(() => (saved.value = false), 1200);
+      } catch (e) {
+        termErr[k] = e.errors?.[k] || (e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message);
+      }
+    }
+    /** График с суммами от суммы заказа: набранный (если он верный), иначе свой сохранённый, иначе из настроек. */
+    const sched = computed(() => {
+      const ok = (t) => { const p = parseSchedule(t); return p.rows.length && !p.error ? p : null; };
+      const own = ok(termVal('pay_schedule')) || ok(o.value?.pay_schedule);
+      const p = own || parseSchedule(objTexts.value.obj_pay_schedule);
+      return { rows: p.error ? [] : scheduleAmounts(p.rows, +o.value?.total || 0), own: !!own };
+    });
+    /** Монтаж есть хотя бы у одного изделия — как в КП. */
+    const hasInstall = computed(() => (o.value?.items || []).some((it) => it.snapshot?.description?.extras?.includes('монтаж')));
+    const termsSum = computed(() => {
+      const x = o.value;
+      if (!x) return '';
+      const pay = sched.value.rows.length ? 'оплата ' + sched.value.rows.map((r) => pctText(r.pct)).join(' / ') + '%' : 'без графика оплаты';
+      const own = [x.pay_schedule && 'график', x.obj_warranty && 'гарантия', x.obj_risks && 'риски'].filter(Boolean);
+      return pay + ' · ' + (own.length ? 'свои: ' + own.join(', ') : 'по настройкам');
+    });
+    const addRiskReserve = () => run(() => api.addCost(id, { kind: 'risk', name: 'Резерв на риски', qty: 1, price: 0, pct: riskDefault.value, billable: 1 }));
     const payAmount = ref(null);
     async function openPay(prefill = false) {
       payOpen.value = true;
@@ -527,6 +639,7 @@ export default {
     return { canDelete, mayDelete, canCalc, canPay, locked, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost,
       o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, sections, SECTIONS,
+      objTexts, termsOpen, sched, termsSum, addRiskReserve, pctText, setObject, TERM_FIELDS, TERM_SRC, termErr, termEls, termVal, termInput, takeTerm, termBlur, saveTerm, hasInstall,
       DATES, dateEdit, dateEls, openDate, noteOpen, noteEl, toggleNote, warnOpen, calcOpen, econOpen, payAmount, openPay, docsRef, closeDd,
       load, patch, setClient, addPayment, removePayment, duplicate, removeItem, removeOrder,
       money, num, date, shortNo, tone: STATUS_TONE, DESC, jobNo, JOB_ST,

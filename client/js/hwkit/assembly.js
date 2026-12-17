@@ -65,8 +65,10 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
   const cams = []; // { x, y, side, kind, of, k }
   const sideOf = (x, y, vx, vy) => (Math.abs(vx) > Math.abs(vy) ? (y < H / 2 ? 'top' : 'bottom') : (x < W / 2 ? 'left' : 'right'));
   // ответная планка цапфы: как в расчёте (k), иначе — откидной зацеп или периметральный из комплекта
+  // (по расчёту пусто, а планки в составе есть — под эту цапфу планки нет, например убрана на схеме: не подставлять чужую)
   const keeperOf = (it, c, d, leg) => {
     const k = (it.keepers || []).find((q) => (leg ? q.leg === leg : true) && Math.abs(q.d - d) < 3);
+    if (k && given && !k.k && (kdef.tilt || kdef.perim)) return null;
     return k?.k || (c.kind === 'tilt' ? kdef.tilt : kdef.perim) || '';
   };
   for (const it of kit) {
@@ -101,6 +103,7 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
   }
   // ответные части на раме — напротив каждой цапфы
   for (const c of cams) {
+    if (c.k === null) continue;
     const tilt = given ? isTiltKeeper(c.k, given.find((r) => r.sku === c.k)?.name) : c.kind === 'tilt';
     const key = c.of === 'mid_press' ? 'mid_press' : tilt ? 'keeper_tilt' : 'keeper';
     const opt = key === 'mid_press' ? { part: 'frame' } : {};
@@ -205,8 +208,9 @@ const LEG_DEF = { corner: [108, 108], corner_tilt: [108, 130], corner_stay: [62,
  * Комплект для схемы из ячейки расчёта (geometry.cells[i]): отрезки деталей по фальцу (sash.parts), цапфы с ответными
  * планками (sash.locks), петли, ручка и состав комплекта (hw_kit.items — список с номерами).
  * Створка сжимается до схемы, углы (≈130 мм от угла) — в натуральную величину. Левая — строится как правая и отражается.
+ * colors: { handle, cover } — #RRGGBB ручки и накладок петель (пусто — белые).
  */
-export function sashKit(cell) {
+export function sashKit(cell, colors = {}) {
   const s = cell?.sash;
   if (!s) return null;
   const IN = 14;
@@ -225,6 +229,8 @@ export function sashKit(cell) {
   const Y = (y) => lin(clamp(y - T0, 0, hr), hr, H);
   const items = cell.hw_kit?.items || [];
   const bySku = new Map(items.map((i) => [i.sku, i]));
+  // Вид цапф детали — по её артикулу (cam: 11, 8, v); без артикула — по параметру «Цапфы» створки. v — грибовидные (противовзломные)
+  const camKind = (sku) => ((bySku.get(sku)?.cam || cell.hw_kit?.params?.cam || '') === 'v' ? 'mushroom' : undefined);
   // список: строки комплекта, ручка «HANDLE» — без артикула
   const list = items.map((i) => ({ sku: i.sku, name: i.name, qty: +i.qty || 0, unit: i.unit || 'шт', slot: i.slot, mount: i.mount,
     id: i.id, edited: i.edited || '', from: i.from ?? null, alts: i.alts || [] }));
@@ -264,7 +270,8 @@ export function sashKit(cell) {
       (leg === 'a' ? ca : cb).push(d);
       keepers.push({ leg, d, k: l.k });
     }
-    kit.push({ key, corner: cg.corner, sku: cg.sku, keepers, opt: { La, Lb, ca, cb, sku: cg.sku } });
+    // шпингалет (низ у ручки) — опорная цапфа откидывания
+    kit.push({ key, corner: cg.corner, sku: cg.sku, keepers, opt: { La, Lb, ca, cb, sku: cg.sku, kind: key === 'corner_tilt' ? 'tilt' : camKind(cg.sku) } });
   }
   // прямые детали вдоль стороны
   for (const sg of segs) {
@@ -283,7 +290,7 @@ export function sashKit(cell) {
       if (off > 4 || a < at - 2 || a > at + L + 2) continue;
       cams.push(loc(a)); keepers.push({ d: loc(a), k: l.k });
     }
-    const opt = { L, cams, sku: sg.sku };
+    const opt = { L, cams, sku: sg.sku, kind: camKind(sg.sku) };
     if (key === 'drive' && s.handle) {
       const h = s.handle.o === 'h' ? X(s.handle.x) : Y(s.handle.y);
       opt.c = clamp(loc(h), 40, L - 40);
@@ -323,10 +330,10 @@ export function sashKit(cell) {
     else kit.push({ key: 'hinge_sash_bottom', hinge: 'bottom', dx: 30, dy: 96, sku: i.sku });
   }
   const cover = items.find((i) => i.slot === 'cover');
-  if (cover && hingeItems.length) kit.push({ key: 'covers', hinge: 'bottom', dx: 150, dy: 70, sku: cover.sku });
+  if (cover && hingeItems.length) kit.push({ key: 'covers', hinge: 'bottom', dx: 150, dy: 70, sku: cover.sku, opt: { hex: colors.cover || '' } });
   // ручка — снаружи стороны ручки, на её высоте
   const hd = items.find((i) => i.slot === 'handle');
-  if (hd && s.handle && s.handle.o !== 'h') kit.push({ key: 'handle', place: [-190, Y(s.handle.y)], at: 'left', sku: hd.sku });
+  if (hd && s.handle && s.handle.o !== 'h') kit.push({ key: 'handle', place: [-190, Y(s.handle.y)], at: 'left', sku: hd.sku, opt: { hex: colors.handle || '' } });
   // микролифт: места в расчёте нет — у нижнего угла стороны ручки, под створкой
   const ml = items.find((i) => i.slot === 'microlift' && i.mount !== 'frame');
   if (ml) kit.push({ key: 'microlift', place: [150, H + 150], at: 'bottom', sku: ml.sku });

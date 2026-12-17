@@ -310,7 +310,8 @@ final class Engine
                     'cost_total' => round($v * $qty, 2), 'price_total' => round($v * (1 + $markups[$sec] / 100) * $qty, 2)],
                     $sections, array_keys($sections))),
             ],
-            'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers'], 'hw_axis' => (int)($s['hw_axis'] ?? 0) ?: null],
+            'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers'], 'hw_axis' => (int)($s['hw_axis'] ?? 0) ?: null,
+                'door_backset' => (int)($s['door_backset'] ?? 0) ?: null],
             'description' => $this->describe($c, $W, $H),
             // Окно «Монтаж»: что выбрано на самом деле (с учётом «по умолчанию») и количества услуг по изделию
             'mount' => $this->mount ? [
@@ -1484,7 +1485,7 @@ final class Engine
             $this->hwCovered = [];
             // «Без фурнитуры» (своя фурнитура клиента, сборка без неё) — створка считается без фурнитуры
             if ($noHw) $cell['no_hw'] = true;
-            elseif ($kind === 'door') $this->doorHardware($sash, $n);
+            elseif ($kind === 'door') $this->doorHardware($sash, $n, $node, $glassId, $type);
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
             $this->hw = $hwKeep;
@@ -2025,18 +2026,68 @@ final class Engine
     {
         $defs = $this->catalog->hwParams((int)$hw['id']);
         $chosen = array_merge(array_filter((array)($this->c['hw_params'] ?? []), 'is_scalar'), array_filter((array)($node['hw_params'] ?? []), 'is_scalar'));
-        // Ось фурнитурного паза — из профильной системы (если задана), пока её не выбрали на изделии / створке;
-        // у паза 9 мм и зацепы — под KBE 9 (если профиль зацепов не выбран)
-        $axis = (int)($this->sys['hw_axis'] ?? 0);
-        if ($axis > 0) {
-            $byCode = array_column($defs, null, 'code');
-            if (!isset($chosen['axis']) && isset($byCode['axis']) && isset(HwKit::vals((string)$byCode['axis']['vals'])[(string)$axis])) $chosen['axis'] = (string)$axis;
-            if ((string)($chosen['axis'] ?? '') === '9' && !isset($chosen['prof']) && isset($byCode['prof']) && isset(HwKit::vals((string)$byCode['prof']['vals'])['k9'])) $chosen['prof'] = 'k9';
+        // Ось фурнитурного паза: выбор на створке → на изделии (кнопка «паз 9 / 13» у системы) → у профильной системы → по набору.
+        // Выбор, которого у набора нет, не мешает оси системы; у паза 9 мм и зацепы — под KBE 9 (если профиль зацепов не выбран).
+        $byCode = array_column($defs, null, 'code');
+        $has = fn(string $code, string $v) => isset($byCode[$code]) && isset(HwKit::vals((string)$byCode[$code]['vals'])[$v]);
+        $want = (string)($chosen['axis'] ?? '');
+        foreach (['axis', 'prof', 'backset'] as $k) if (isset($chosen[$k]) && !$has($k, (string)$chosen[$k])) unset($chosen[$k]);
+        // Дверные ответные планки — универсальные 9/13: дверному набору ось не нужна
+        if ($want !== '' && !isset($chosen['axis']) && ($hw['kind'] ?? '') !== 'door') {
+            $this->warnOnce("Набор фурнитуры «{$hw['name']}» не различает ось паза $want мм — детали подобраны по набору");
         }
+        $axis = (int)($this->sys['hw_axis'] ?? 0);
+        if ($axis > 0 && !isset($chosen['axis']) && $has('axis', (string)$axis)) $chosen['axis'] = (string)$axis;
+        if ((string)($chosen['axis'] ?? '') === '9' && !isset($chosen['prof']) && $has('prof', 'k9')) $chosen['prof'] = 'k9';
+        // Дорнмасс замка двери: выбор на створке → на изделии → у дверной системы (зависит от ширины профиля створки) → по набору
+        $backset = (int)($this->sys['door_backset'] ?? 0);
+        if ($backset > 0 && !isset($chosen['backset']) && $has('backset', (string)$backset)) $chosen['backset'] = (string)$backset;
         // Цвет накладок («@hinge_cover»): свой цвет ручки створки → накладки петель изделия → цвет ручки изделия
         $vals = HwKit::resolve($defs, array_map('strval', $chosen), $codes, $this->sashHandleColor($node)['name'] ?? $this->acc['hinge_cover']['name'] ?? $this->acc['handle']['name'] ?? null);
         $vals['hand'] = str_ends_with($type, '_l') ? 'L' : (str_ends_with($type, '_r') ? 'R' : '');
+        // Дверь: открывание внутрь / наружу — для условий «dir=in» / «dir=out»
+        if (str_starts_with($type, 'door')) $vals['dir'] = str_starts_with($type, 'door_out') ? 'out' : 'in';
         return $vals;
+    }
+
+    /** Масса створки для подбора фурнитуры (оценка до расчёта заполнения): стекло по площади внутри створки + профиль. */
+    private function sashKgEstimate(array $sash, int $glassId): float
+    {
+        $g = $glassId ? ($this->catalog->glassById()[$glassId] ?? null) : null;
+        $sh = (float)$this->sys['sash_h'];
+        return ($g ? (float)$g['weight_m2'] * max(0, $sash['w'] - 2 * $sh) * max(0, $sash['h'] - 2 * $sh) / 1e6 : 0)
+            + (float)($this->set['profile_kg_m'] ?? 1.2) * 2 * ($sash['w'] + $sash['h']) / 1000;
+    }
+
+    /** @var array<int, array<string, string>> цвета накладок по кодам параметра «cover» — по набору фурнитуры */
+    private array $coverHexCache = [];
+
+    /**
+     * Цвета накладок петель по кодам параметра «cover» набора (B, K, A…) → #RRGGBB цвета справочника комплектующих
+     * (накладки, иначе ручка), название которого совпадает с названием кода по первым 4 буквам — обратное правилу «@hinge_cover»
+     * (HwKit::resolve). Для схемы сборки и чертежа: накладки — тем же цветом, что ручка и накладки изделия. Кода без цвета в справочнике нет в ответе.
+     */
+    private function coverHexes(int $hwId): array
+    {
+        if (isset($this->coverHexCache[$hwId])) return $this->coverHexCache[$hwId];
+        $def = null;
+        foreach ($this->catalog->hwParams($hwId) as $p) if ((string)$p['code'] === 'cover') { $def = $p; break; }
+        $out = [];
+        if ($def) {
+            $norm = fn(string $s) => str_replace('ё', 'е', mb_strtolower(trim($s)));
+            $colors = $this->catalog->accColors();
+            $colors = array_merge(array_filter($colors, fn($a) => $a['element'] === 'hinge_cover'), array_filter($colors, fn($a) => $a['element'] === 'handle'));
+            foreach (HwKit::vals((string)$def['vals']) as $code => $label) {
+                foreach ($colors as $a) {
+                    $c = mb_substr($norm((string)$a['name']), 0, 4);
+                    if (mb_strlen($c) >= 3 && preg_match('/^#[0-9a-f]{6}$/i', (string)($a['hex'] ?? '')) && str_contains($norm((string)$label), $c)) {
+                        $out[(string)$code] = (string)$a['hex'];
+                        break;
+                    }
+                }
+            }
+        }
+        return $this->coverHexCache[$hwId] = $out;
     }
 
     /** Свой цвет ручки створки (node.acc_handle) или null. */
@@ -2066,11 +2117,7 @@ final class Engine
             // Размер по фальцу = размер створки − вычет фурнитуры (если задан)
             $fd = (float)($hw['falz_deduct'] ?? 0);
             $w = (float)$sash['w'] - $fd; $h = (float)$sash['h'] - $fd;
-            // Масса створки (оценка до расчёта заполнения): стекло по площади внутри створки + профиль
-            $g = $glassId ? ($this->catalog->glassById()[$glassId] ?? null) : null;
-            $sh = (float)$this->sys['sash_h'];
-            $kg = ($g ? (float)$g['weight_m2'] * max(0, $sash['w'] - 2 * $sh) * max(0, $sash['h'] - 2 * $sh) / 1e6 : 0)
-                + (float)($this->set['profile_kg_m'] ?? 1.2) * 2 * ($sash['w'] + $sash['h']) / 1000;
+            $kg = $this->sashKgEstimate($sash, $glassId);
             $codes = $this->optionCodes($node, $kind);
             $params = $this->hwParamValues($hw, $node, $codes, $type);
             $this->hwCovered = HwKit::coveredCodes($items, $this->catalog->hwParams((int)$hw['id']));
@@ -2087,11 +2134,17 @@ final class Engine
                 $col = in_array($it['color_by'] ?? '', ['hinge_cover', 'handle'], true) ? ($this->acc[$it['color_by']] ?? null) : null;
                 if (($it['color_by'] ?? '') === 'handle') $col = $this->sashHandleColor($node) ?? $col;
                 $colNote = $col ? " (цвет: {$col['name']})" : '';
+                // cam — вид цапф артикула (11, 8, v — грибовидные): схема сборки рисует цапфы детали по нему.
+                // Зацеп под цапфы другого вида, чем у створки (деталь заменена на схеме), — замены того же вида (ZVP.K/45 → ZVP.K/40)
+                $rc = array_map('strval', (array)($row['cams'] ?? []));
+                $altParams = $rc && !in_array((string)($params['cam'] ?? ''), $rc, true) ? ['cam' => $rc[0]] + $params : $params;
                 $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
-                    'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
-                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params)];
+                    'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash', 'cam' => (string)($it['_art']['cam'] ?? $it['art_cam'] ?? ''),
+                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams)];
                 $this->line(($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']) . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
                     $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 40);
+                // Вид цапф детали под ответные планки (у замененной на схеме — по артикулу) — к цапфам на чертеже
+                $it['_kcam'] = (string)($row['kcam'] ?? '');
                 // Саморезы детали: свой артикул — сразу в спецификацию; иначе — общим правилом «саморезы по составу комплекта»
                 $this->hwScrews($it, $q);
                 if (($it['per'] ?? 'item') !== 'lock' && (int)$it['locks'] > 0) {
@@ -2106,14 +2159,14 @@ final class Engine
                     'name' => (string)$it['name'], 'side' => 'mid_press', 'per' => 'item'];
                 // Ответные планки на раме — подписать на чертеже у цапф, в которые они ставятся
                 if (($it['slot'] ?? '') === 'striker') $this->hwKeepers[] = ['sku' => (string)$it['sku'], 'name' => (string)$it['name'],
-                    'side' => (string)($it['lock_side'] ?? ''), 'per' => (string)($it['per'] ?? 'item')];
+                    'side' => (string)($it['lock_side'] ?? ''), 'per' => (string)($it['per'] ?? 'item'), 'cams' => (array)($row['cams'] ?? [])];
                 $used++;
             }
             if ($used) {
                 $this->lockPlan = $plan ?: null;
                 $this->count['lock_point'] += $cams;
                 $this->hwKit = ['hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit, 'params' => $params,
-                    'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? []))];
+                    'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? [])), 'cover_hexes' => (object)$this->coverHexes((int)$hw['id'])];
                 return;
             }
             $this->warn("Створка $n: в составе фурнитуры {$hw['name']} нет деталей для «{$label}» размером " . round($w) . '×' . round($h) . ' — посчитано по цене комплекта');
@@ -2224,27 +2277,120 @@ final class Engine
         return ['passive' => true, 'shtulp' => ['x' => round($x, 1), 'y' => round($sash['y'], 1), 'w' => $face, 'h' => round($sash['h'], 1), 'side' => $p['side']]];
     }
 
-    /** Дверная фурнитура: замок, цилиндр, гарнитур, петли (3 или 4), доводчик. */
-    private function doorHardware(array $sash, int $n): void
+    /**
+     * Дверная фурнитура: замок, цилиндр, гарнитур, петли (3 или 4), доводчик — по ценам набора.
+     * Набор с правилами состава (pw_hw_items) подбирает детали на каждую створку, как у окон (doorKit). По ценам набора тогда
+     * считаются узлы, которые правила этой створки не дали: правил для узла нет (например, петли, пока их артикулов нет
+     * в номенклатуре) или ни одно не подошло (дорнмасс / межосевое без своих артикулов, высота вне диапазонов) — с предупреждением.
+     */
+    private function doorHardware(array $sash, int $n, array $node = [], int $glassId = 0, string $type = ''): void
     {
         if (!$this->doorHw) {
             $id = (int)($this->c['door_hardware_id'] ?? 0) ?: (int)($this->set['default_door_hardware_id'] ?? 0);
             $this->doorHw = $this->catalog->doorHardware($id);
         }
         $hw = $this->doorHw;
+        $items = $this->catalog->hwItems((int)$hw['id']);
+        $byRules = $items ? $this->doorKit($hw, $items, $sash, $n, $node, $glassId, $type) : [];
+        $fixed = fn(string $g) => !in_array($g, $byRules, true);
         $hinges = $sash['h'] >= (float)$hw['hinge_4_from'] ? 4 : 3;
-        $this->count['hinge'] += $hinges;
+        if ($fixed('hinge')) $this->count['hinge'] += $hinges;
         if ($this->passive) {
-            $this->line('dhw_hinge', 'Фурнитура', '', 'Петля дверная', 'шт', (float)$hw['price_hinge'], $hinges, $hinges, 44);
+            if ($fixed('hinge')) $this->line('dhw_hinge', 'Фурнитура', '', 'Петля дверная', 'шт', (float)$hw['price_hinge'], $hinges, $hinges, 44);
             return; // пассивная створка двери со штульпом: замок и ручки — на активной
         }
-        $this->line('dhw_lock', 'Фурнитура', '', "Замок дверной многозапорный ({$hw['name']})", 'шт', (float)$hw['price_lock'], 1, 1, 43);
-        $this->line('dhw_cyl', 'Фурнитура', '', 'Цилиндр (личинка) с ключами', 'шт', (float)$hw['price_cylinder'], 1, 1, 44);
-        $this->line('dhw_handle', 'Фурнитура', '', 'Гарнитур нажимной (ручки)', 'компл', (float)$hw['price_handle'], 1, 1, 44);
-        $this->line('dhw_hinge', 'Фурнитура', '', 'Петля дверная', 'шт', (float)$hw['price_hinge'], $hinges, $hinges, 44);
-        if (!empty($this->c['extras']['closer'])) {
+        if ($fixed('drive')) $this->line('dhw_lock', 'Фурнитура', '', "Замок дверной многозапорный ({$hw['name']})", 'шт', (float)$hw['price_lock'], 1, 1, 43);
+        if ($fixed('cylinder')) $this->line('dhw_cyl', 'Фурнитура', '', 'Цилиндр (личинка) с ключами', 'шт', (float)$hw['price_cylinder'], 1, 1, 44);
+        if ($fixed('handle')) $this->line('dhw_handle', 'Фурнитура', '', 'Гарнитур нажимной (ручки)', 'компл', (float)$hw['price_handle'], 1, 1, 44);
+        if ($fixed('hinge')) $this->line('dhw_hinge', 'Фурнитура', '', 'Петля дверная', 'шт', (float)$hw['price_hinge'], $hinges, $hinges, 44);
+        if (!empty($this->c['extras']['closer']) && $fixed('closer')) {
             $this->line('dhw_closer', 'Фурнитура', '', 'Доводчик дверной', 'шт', (float)$hw['price_closer'], 1, 1, 44);
         }
+    }
+
+    /** Узлы двери, которые набор может считать по правилам, — группа для замены строк «по цене набора». */
+    private const DOOR_GROUPS = ['drive' => 'drive', 'cylinder' => 'cylinder', 'handle' => 'handle', 'closer' => 'closer',
+        'door_hinge' => 'hinge', 'hinge_top' => 'hinge', 'hinge_bottom' => 'hinge', 'hinge_mid' => 'hinge'];
+
+    /** Узел двери — в предупреждении «… посчитан по цене набора». */
+    private const DOOR_GROUP_LABELS = ['drive' => 'замок (привод)', 'cylinder' => 'цилиндр', 'handle' => 'гарнитур (ручки)',
+        'hinge' => 'петли', 'closer' => 'доводчик'];
+
+    /**
+     * Дверная створка по правилам набора: открывание door (активная) или door_passive (пассивная штульповой двери — без замка,
+     * цилиндра, ручки и доводчика, если правило не указывает её явно); размер по фальцу, масса, параметры (дорнмасс, межосевое,
+     * ригель, цапфы…), hand и dir (внутрь / наружу), «closer» — у изделия заказан доводчик (только активная створка).
+     * Строки — артикулы номенклатуры (цена, поставщик), состав — в cell.hw_kit.
+     * Саморезы деталей здесь не считаются: крепёж дверной фурнитуры — правилом комплектации «на дверную створку»;
+     * флаг hwItems (саморезы «hw_plain» оконных створок) дверной набор не трогает.
+     * → узлы (drive, cylinder, handle, hinge, closer), которые на этой створке дали правила (или их детали убраны вручную, hw_edit):
+     *   остальные — по ценам набора.
+     */
+    private function doorKit(array $hw, array $items, array $sash, int $n, array $node, int $glassId, string $type): array
+    {
+        $kind = $this->passive ? 'door_passive' : 'door';
+        // Узлы, для которых в наборе есть правила (для любой створки двери), — без подходящего правила будет предупреждение
+        $ruled = [];
+        foreach ($items as $it) {
+            $g = self::DOOR_GROUPS[(string)($it['slot'] ?? '')] ?? null;
+            if ($g && !empty($it['active']) && (HwKit::openingOk((string)$it['opening'], 'door') || HwKit::openingOk((string)$it['opening'], 'door_passive'))) $ruled[$g] = true;
+        }
+        $fd = (float)($hw['falz_deduct'] ?? 0);
+        $w = (float)$sash['w'] - $fd; $h = (float)$sash['h'] - $fd;
+        $kg = $this->sashKgEstimate($sash, $glassId);
+        $codes = $this->optionCodes($node, 'door');
+        $closer = !empty($this->c['extras']['closer']);
+        // Доводчик — один на изделие, на активную створку
+        if ($closer && !$this->passive) $codes[] = 'closer';
+        $params = $this->hwParamValues($hw, $node, $codes, $type);
+        $this->hwCovered = HwKit::coveredCodes($items, $this->catalog->hwParams((int)$hw['id']));
+        $why = [];
+        $res = HwKit::match($items, $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []), $params, $why);
+        $kit = [];
+        $hinges = 0.0;
+        $got = [];
+        foreach ($res['items'] as $row) {
+            $it = $this->withArticle($row['item']);
+            $q = $row['qty'];
+            $slot = (string)($it['slot'] ?? '');
+            // Цвет детали — по цвету накладок петель или ручки (гарнитур, накладки петель)
+            $col = in_array($it['color_by'] ?? '', ['hinge_cover', 'handle'], true) ? ($this->acc[$it['color_by']] ?? null) : null;
+            if (($it['color_by'] ?? '') === 'handle') $col = $this->sashHandleColor($node) ?? $col;
+            $colNote = $col ? " (цвет: {$col['name']})" : '';
+            $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => $slot,
+                'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
+                'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params)];
+            $this->line(($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']) . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
+                $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 43);
+            $g = self::DOOR_GROUPS[$slot] ?? null;
+            if ($g) $got[$g] = true;
+            if ($g === 'hinge') $hinges += $q;
+        }
+        // Деталь узла убрана на створке вручную (hw_edit.remove) — узел не возвращается строкой «по цене набора»
+        $byId = array_column($items, null, 'id');
+        foreach ($why as $id => $reason) {
+            $g = $reason === 'removed' ? (self::DOOR_GROUPS[(string)($byId[$id]['slot'] ?? '')] ?? null) : null;
+            if ($g) $got[$g] = true;
+        }
+        if (isset($got['hinge'])) $this->count['hinge'] += (int)ceil($hinges);
+        $this->count['lock_point'] += $res['cams'];
+        // Узлы створки: активная — замок, цилиндр, гарнитур, петли (+ доводчик, если заказан); пассивная — петли
+        $need = $this->passive ? ['hinge'] : ['drive', 'cylinder', 'handle', 'hinge', ...($closer ? ['closer'] : [])];
+        $fixed = array_values(array_diff($need, array_keys($got)));
+        $miss = array_values(array_filter($fixed, fn($g) => isset($ruled[$g])));
+        if ($miss) {
+            $what = ' (высота по фальцу ' . round($h) . ' мм';
+            foreach (['backset' => 'дорнмасс', 'pz' => 'межосевое'] as $k => $l) if (($params[$k] ?? '') !== '') $what .= ", $l {$params[$k]} мм";
+            $what .= ')';
+            $names = implode(', ', array_map(fn($g) => self::DOOR_GROUP_LABELS[$g], $miss));
+            $this->warn("Створка $n (дверная" . ($this->passive ? ', пассивная' : '') . "): в наборе «{$hw['name']}» нет подходящего правила$what — "
+                . "$names посчитан" . (count($miss) > 1 || $miss === ['hinge'] ? 'ы' : '') . ' по цене набора. Проверьте правила в «Комплектациях фурнитуры»');
+        }
+        $this->hwKit = ['hardware_id' => (int)$hw['id'], 'door' => true, 'passive' => $this->passive, 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h),
+            'codes' => $codes, 'items' => $kit, 'params' => $params, 'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? [])),
+            // Узлы по ценам набора на этой створке (правил нет или ни одно не подошло): замок, цилиндр, гарнитур, петли, доводчик
+            'fixed' => $fixed];
+        return array_keys($got);
     }
 
     private function extras(array $e, float $W, float $H): void
@@ -2667,9 +2813,11 @@ final class Engine
 
     /**
      * Какая ответная планка стоит против цапфы. Откидной зацеп (и зацеп шпингалета) — у нижнего угла со стороны ручки поворотно-откидной:
-     * вокруг него створка откидывается (схемы 7.1–7.3 каталога ФУТУРУСС); остальные цапфы — в периметральные зацепы.
+     * вокруг него створка откидывается (схемы 7.1–7.3 каталога ФУТУРУСС), у поворотной с улучшенным низом (схема 7.10) — зацеп шпингалета;
+     * в него входит одна цапфа детали угла ($main), остальные цапфы — в периметральные зацепы.
+     * $cam — вид цапф детали (HwKit::match, kcam): планка «на цапфу» — того же вида (грибовидная — противовзломная).
      */
-    private static function keeperFor(array $keepers, string $side, string $kind): ?array
+    private static function keeperFor(array $keepers, string $side, string $kind, string $cam = '', bool $main = true): ?array
     {
         if (!$keepers) return null;
         if ($side === 'mid_press') {
@@ -2680,10 +2828,18 @@ final class Engine
         $isTilt = fn($k) => (bool)preg_match('/зацеп\s+откидн|шпингалет/ui', $k['name']);
         $tilt = array_values(array_filter($keepers, $isTilt));
         $perim = array_values(array_filter($keepers, fn($k) => !$isTilt($k)));
-        if ($kind === 'tilt_turn' && $side === 'corner_bh' && $tilt) {
+        $fits = fn($k) => $cam === '' || empty($k['cams']) || in_array($cam, $k['cams'], true);
+        if (in_array($kind, ['tilt_turn', 'turn'], true) && $side === 'corner_bh' && $main && $tilt) {
+            // Откидной зацеп под вид цапфы (грибовидная — противовзломный ZVO, HwKit::match)
+            foreach ($tilt as $k) if ($k['side'] === $side && $fits($k)) return $k;
+            foreach ($tilt as $k) if ($fits($k)) return $k;
             foreach ($tilt as $k) if ($k['side'] === $side) return $k;
             return $tilt[0];
         }
+        foreach ($perim as $k) if ($k['side'] === $side && $fits($k)) return $k;
+        foreach ($perim as $k) if ($k['per'] === 'lock' && $fits($k)) return $k;
+        // Планки «на цапфу» подобраны по видам цапф, под этот вид их нет (убраны на схеме) — без подписи, а не чужая планка
+        if ($cam !== '' && array_filter($perim, fn($k) => $k['per'] === 'lock' && !empty($k['cams']))) return null;
         foreach ($perim as $k) if ($k['side'] === $side) return $k;
         foreach ($perim as $k) if ($k['per'] === 'lock') return $k;
         return $perim[0] ?? null;
@@ -2703,7 +2859,7 @@ final class Engine
             $vert = min(abs($x - $L), abs($x - $R)) <= min(abs($y - $T), abs($y - $B));
             [$a, $b, $ta, $tb] = $vert ? [$B - $y, $y - $T, 'от низа', 'от верха'] : [$x - $L, $R - $x, 'от левого края', 'от правого края'];
             $near = $a <= $b;
-            $k = self::keeperFor($keepers, (string)($p[3] ?? ''), $kind);
+            $k = self::keeperFor($keepers, (string)($p[3] ?? ''), $kind, (string)($p[4] ?? ''), (bool)($p[5] ?? true));
             $p = [round($x, 1), round($y, 1), ['sku' => (string)($p[2] ?? ''), 'd' => (int)round($near ? $a : $b), 'at' => $near ? $ta : $tb,
                 'd2' => (int)round($near ? $b : $a), 'at2' => $near ? $tb : $ta, 'k' => $k['sku'] ?? '', 'kn' => $k['name'] ?? '']];
         }
@@ -2756,20 +2912,25 @@ final class Engine
             $len2 = (float)($it['part_len2'] ?? 0);
             $pos = array_values(array_filter(array_map('trim', explode(',', (string)($it['cam_pos'] ?? ''))), fn($v) => $v !== ''));
             $sku = (string)$it['sku'];
+            $kcam = (string)($it['_kcam'] ?? ''); // вид цапф под ответные планки (HwKit::match)
             if (isset($corner[$side])) {
                 $copies = $corner[$side];
                 $k = $tilt ? min(count($copies), max(1, (int)ceil((float)$it['qty']))) : 1;
                 if (!$pos && $n > 0) $pos = array_fill(0, $n, 'v:100');
+                // В откидной зацеп (keeperFor) идёт одна цапфа детали угла: на нижнем (горизонтальном) плече, иначе — первая
+                $main = 0;
+                foreach ($pos as $i => $p) if (str_starts_with($p, 'h:')) { $main = $i; break; }
                 for ($c = 0; $c < $k; $c++) {
                     [$x0, $y0, $vx, $vy, $ux, $uy] = $copies[$c];
                     $lv = min($len ?: 155, $H / 2);
                     $lh = min($len2 ?: 130, $W);
                     $segs[] = [$x0, $y0, $x0 + $vx * $lv, $y0 + $vy * $lv, $sku];
                     $segs[] = [$x0, $y0, $x0 + $ux * $lh, $y0 + $uy * $lh, $sku];
-                    foreach ($pos as $p) {
+                    foreach ($pos as $i => $p) {
                         $leg = str_starts_with($p, 'v:') ? 'v' : 'h';
                         $d = (float)preg_replace('/^[vh]:/', '', $p);
-                        $locks[] = $leg === 'v' ? [$x0 + $vx * min($d, $lv), $y0 + $vy * min($d, $lv), $sku, $side] : [$x0 + $ux * min($d, $lh), $y0 + $uy * min($d, $lh), $sku, $side];
+                        $locks[] = $leg === 'v' ? [$x0 + $vx * min($d, $lv), $y0 + $vy * min($d, $lv), $sku, $side, $kcam, $i === $main]
+                            : [$x0 + $ux * min($d, $lh), $y0 + $uy * min($d, $lh), $sku, $side, $kcam, $i === $main];
                     }
                 }
                 continue;
@@ -2785,7 +2946,7 @@ final class Engine
                 $plen = $len > 0 ? $len : 96.0;
                 $p = max($plen / 2 + 20, min($sideLen - $plen / 2 - 20, $p));
                 $segs[] = [$x0 + $dx * ($p - $plen / 2), $y0 + $dy * ($p - $plen / 2), $x0 + $dx * ($p + $plen / 2), $y0 + $dy * ($p + $plen / 2), $sku];
-                $locks[] = [$x0 + $dx * $p, $y0 + $dy * $p, $sku, 'mid_press'];
+                $locks[] = [$x0 + $dx * $p, $y0 + $dy * $p, $sku, 'mid_press', $kcam];
                 continue;
             }
             if (!isset($edge[$side])) continue;
@@ -2821,7 +2982,7 @@ final class Engine
                 // Цапфа на отрубленной части привода (створка меньше наибольшей в диапазоне) или за стороной не ставится
                 foreach (array_merge(array_map(fn($o) => $hp + $o, $rel), array_map(fn($p) => $from + $p, $abs)) as $p) {
                     if ($p < 15 || $p > $sideLen - 15 || ($len > 0 && ($p < $from - 1 || $p > $from + $len + 1))) continue;
-                    $locks[] = [$x0 + $dx * $p, $y0 + $dy * $p, $sku, $side];
+                    $locks[] = [$x0 + $dx * $p, $y0 + $dy * $p, $sku, $side, $kcam];
                 }
                 continue;
             }
@@ -2874,7 +3035,7 @@ final class Engine
                 foreach ($ps as $p) {
                     if ($pos && !$centered && ($p > $len + 1 || $p < -1)) continue;
                     $p = max(0, min($p, $len));
-                    $locks[] = [$x0 + $dx * ($from + $p), $y0 + $dy * ($from + $p), $sku, $side];
+                    $locks[] = [$x0 + $dx * ($from + $p), $y0 + $dy * ($from + $p), $sku, $side, $kcam];
                 }
             }
         }

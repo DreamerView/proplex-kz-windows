@@ -46,6 +46,9 @@ export default {
         <button type="button" class="btn btn--ghost ord__xall" :class="{ 'is-on': allOpen }" :aria-pressed="allOpen" :disabled="!visible.length"
                 :title="allOpen ? 'Свернуть изделия у всех заказов' : 'Показать изделия у всех заказов списка'" @click="toggleAllOpen">
           <span class="ord__xall-i" :class="{ 'is-open': allOpen }" aria-hidden="true">›</span>{{ allOpen ? 'Свернуть все' : 'Развернуть все' }}</button>
+        <!-- Объектовые заказы — отдельным фильтром (вместе с этапом и поиском) -->
+        <button v-if="objCount || objOnly" type="button" class="ord-todo__chip ord__objchip" :class="{ 'is-on': objOnly }" :aria-pressed="objOnly"
+                :title="objOnly ? 'Показать все заказы' : 'Только объектовые заказы'" @click="objOnly = !objOnly"><i></i>Объекты <b>{{ objCount }}</b></button>
         <span class="ord__tools">
           <input class="search ord__q" v-model.trim="qIn" placeholder="Поиск: номер, клиент, телефон, адрес">
           <button type="button" class="btn btn--ghost ord__sumbtn" :class="{ 'is-on': showSum }" :aria-expanded="showSum" title="Деньги: в работе, долги, оплаты"
@@ -86,7 +89,7 @@ export default {
               <td class="ord-t__no"><button type="button" class="ord-x__tg" :class="{ 'is-open': open[o.id] }" :aria-expanded="!!open[o.id]"
                       :title="open[o.id] ? 'Скрыть изделия' : 'Показать изделия заказа'" @click.stop="toggleOpen(o)" @keydown.enter.stop>›</button><b>{{ shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td>
               <td class="ord-t__cl"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small></td>
-              <td class="ord-t__obj"><span>{{ o.object_address || '—' }}</span>
+              <td class="ord-t__obj"><span><em v-if="+o.is_object" class="ord-objtag" title="Объектовый заказ: свои условия в КП, график оплаты, ход работ по изделиям">объект</em>{{ o.object_address || (+o.is_object ? '' : '—') }}</span>
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
                 <small v-else-if="o.install_date && !['done', 'lost'].includes(o.status)" :class="{ 'is-today': o.install_date === todayIso, 'is-late': o.install_date < todayIso && o.status !== 'installing' }">монтаж {{ date(o.install_date) }}</small></td>
               <td class="ord-t__st"><span class="ord-st" :class="'ord-st--' + stKind(o.status)">{{ o.status_label }}</span></td>
@@ -175,6 +178,8 @@ export default {
     let qT = null;
     watch(qIn, (v) => { clearTimeout(qT); qT = setTimeout(() => (q.value = v), v ? 200 : 0); });
     const stage = ref(route.query.stage || '');
+    /** Только объектовые заказы (?obj=1). */
+    const objOnly = ref(route.query.obj === '1');
     const status = ref(route.query.status || '');
     const view = ref('');
     const loading = ref(true);
@@ -225,6 +230,7 @@ export default {
     const stageCount = (s) => orders.value.filter((o) => s.statuses.includes(o.status)).length;
     const shown = computed(() => {
       let l = viewList.value || orders.value;
+      if (objOnly.value) l = l.filter((o) => +o.is_object);
       if (status.value) l = l.filter((o) => o.status === status.value);
       else if (stage.value) { const s = stages.value.find((x) => x.k === stage.value); if (s) l = l.filter((o) => s.statuses.includes(o.status)); }
       const s = q.value.toLowerCase();
@@ -236,16 +242,18 @@ export default {
     const limit = ref(PAGE);
     const visible = computed(() => (shown.value.length > limit.value ? shown.value.slice(0, limit.value) : shown.value));
     const hidden = computed(() => shown.value.length - visible.value.length);
-    watch([q, stage, status, view], () => { limit.value = PAGE; });
+    watch([q, stage, status, view, objOnly], () => { limit.value = PAGE; });
+    const objCount = computed(() => orders.value.filter((o) => +o.is_object).length);
     const filterText = computed(() => {
-      if (status.value) return 'Статус: «' + (statuses.value[status.value] || status.value) + '»';
-      if (view.value) return (VIEWS[view.value]?.t || todo.value.find((g) => g.key === view.value)?.title || '') + ':';
-      return '';
+      const obj = objOnly.value ? 'Объекты · ' : '';
+      if (status.value) return obj + 'Статус: «' + (statuses.value[status.value] || status.value) + '»';
+      if (view.value) return obj + (VIEWS[view.value]?.t || todo.value.find((g) => g.key === view.value)?.title || '') + ':';
+      return objOnly.value ? 'Только объектовые заказы' : '';
     });
     function setStage(k) { stage.value = k; status.value = ''; view.value = ''; }
     function setView(k) { view.value = k; stage.value = ''; status.value = ''; }
-    function resetFilter() { view.value = ''; stage.value = ''; status.value = ''; }
-    watch([stage, status], () => router.replace({ query: status.value ? { status: status.value } : stage.value ? { stage: stage.value } : {} }));
+    function resetFilter() { view.value = ''; stage.value = ''; status.value = ''; objOnly.value = false; }
+    watch([stage, status, objOnly], () => router.replace({ query: { ...(status.value ? { status: status.value } : stage.value ? { stage: stage.value } : {}), ...(objOnly.value ? { obj: '1' } : {}) } }));
 
     async function load() {
       try {
@@ -412,7 +420,7 @@ export default {
     }
     const stageTitle = computed(() => (stage.value ? stages.value.find((x) => x.k === stage.value)?.t || 'Этап' : status.value ? statuses.value[status.value] || 'Статус' : 'Все этапы'));
     const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2, minimumFractionDigits: 0 });
-    return { fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { objOnly, objCount, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

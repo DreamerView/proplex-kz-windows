@@ -80,6 +80,7 @@ const SLOT_LABELS = {
   drive: 'Привод (запор с ручкой)', corner: 'Угловой переключатель', scissors: 'Ножницы', mid_lock: 'Промежуточное запирание', v_lock: 'Вертикальный замок',
   microlift: 'Микролифт', hinge_top: 'Верхние петли', hinge_bottom: 'Нижние петли', hinge_mid: 'Средняя петля', cover: 'Декоры петель',
   striker: 'Ответные планки', handle: 'Ручка', extra: 'Дополнительно',
+  cylinder: 'Цилиндр (дверь)', door_hinge: 'Дверные петли', closer: 'Доводчик',
 };
 const REINF_ROLES = [{ v: 'reinf_frame', t: 'Рама' }, { v: 'reinf_sash', t: 'Створка' }, { v: 'reinf_mullion', t: 'Импост' }];
 
@@ -218,7 +219,7 @@ export default {
         </div>
         <div class="hw-go__kits">
           <span class="muted small">Сразу к набору:</span>
-          <router-link v-for="h in windowHw" :key="h.id" :to="'/hw-kits/' + h.id" class="chip">⚙ {{ h.name }}</router-link>
+          <router-link v-for="h in kitHw" :key="h.id" :to="'/hw-kits/' + h.id" class="chip">{{ h.kind === 'door' ? '🚪' : '⚙' }} {{ h.name }}</router-link>
         </div>
         <div class="seg hw-part">
           <button v-for="(t, k) in HW_PARTS" :key="k" type="button" :class="{ 'is-active': hwPart === k }" @click="hwPart = k">{{ t }}</button>
@@ -263,7 +264,7 @@ export default {
             Детали появятся в «Комплектациях фурнитуры» — там их и проверяйте (сборка, узлы, проверка размеров).</p>
           <div class="hw-items__head">
             <select v-model.number="hwId" class="hw-items__pick">
-              <option v-for="h in windowHw" :key="h.id" :value="h.id">{{ h.name }}</option>
+              <option v-for="h in kitHw" :key="h.id" :value="h.id">{{ h.kind === 'door' ? '🚪 ' : '' }}{{ h.name }}</option>
             </select>
             <router-link v-if="hwId" :to="'/hw-kits/' + hwId" class="btn btn--sm btn--ghost">⚙ Открыть набор</router-link>
           </div>
@@ -922,7 +923,8 @@ export default {
     const hwArtOpts = () => lookups.hw_articles.map((a) => ({ v: a.id, t: hwArtLabel(a) }));
     const hwOptLabels = computed(() => Object.fromEntries(lookups.hw_options.map((o) => [o.id, `${o.icon || ''} ${o.name} (${o.grp})`])));
     const HW_GRPS = ['Запоры (приводы)', 'Угловые переключатели', 'Ножницы', 'Средние запоры', 'Вертикальные запоры', 'Микролифт', 'Петли', 'Декоративные накладки',
-      'Ответные планки', 'Ручки', 'Защёлки', 'Ограничители', 'Микропроветривание', 'Детские замки', 'Подъёмники', 'Фрамужные приводы', 'Противовзлом', 'Крепёж', 'Прочее'];
+      'Ответные планки', 'Ручки', 'Защёлки', 'Ограничители', 'Микропроветривание', 'Детские замки', 'Подъёмники', 'Фрамужные приводы', 'Противовзлом', 'Крепёж', 'Прочее',
+      'Дверные многозапорные приводы', 'Дверные ответные части', 'Дверные цилиндры', 'Дверные петли', 'Дверные ручки', 'Доводчики'];
     const hwBrandOpts = () => (lookups.brands || []).filter((b) => b.kind === 'hardware').map((b) => ({ v: b.id, t: b.name }));
     const hwCatCols = [
       { f: 'name', label: 'Каталог', type: 'text', w: 220 },
@@ -943,6 +945,8 @@ export default {
       { f: 'locks', label: 'Цапф', type: 'int', w: 55, hint: 'Запорных цапф на 1 шт' },
       { f: 'mount_on', label: 'Крепить', type: 'select', w: 95, options: [{ v: 'sash', t: 'на створку' }, { v: 'frame', t: 'на раму' }] },
       { f: 'pack_qty', label: 'В упак.', type: 'num', w: 65, placeholder: '—', hint: 'Штук в упаковке — заказ поставщику округляется до упаковки' },
+      { f: 'supplier_id', label: 'Поставщик', type: 'select', w: 150, empty: 'как у каталога', options: () => lookups.suppliers.map((s) => ({ v: s.id, t: s.name })),
+        hint: 'Свой поставщик товара — заказ уйдёт ему. Пусто — поставщик каталога (петли, ручки, цилиндры одного набора могут идти от разных поставщиков)' },
       { f: 'active', label: 'Вкл', type: 'bool' },
       { f: 'slot', label: 'Узел', type: 'select', w: 120, empty: '—', more: true, options: Object.entries(SLOT_LABELS).map(([v, t]) => ({ v, t })) },
       { f: 'axis', label: 'Ось', type: 'text', w: 55, more: true, hint: 'Ось / паз: 9, 13, 9/13' },
@@ -1009,19 +1013,20 @@ export default {
       try { tryRes.value = (await api.hwPreview(hwId.value, { ...tryF })).data; } catch (e) { alert(e.message); }
     }
     // Состав фурнитуры
-    const windowHw = computed(() => lookups.hardware.filter((h) => h.kind !== 'door'));
+    // Наборы для конфигуратора и состава из Excel — оконные, затем дверные
+    const kitHw = computed(() => [...lookups.hardware.filter((h) => h.kind !== 'door'), ...lookups.hardware.filter((h) => h.kind === 'door')]);
     const hwId = ref(null);
     const HW_PARTS = { nom: 'Номенклатура и цены', sets: 'Наборы', opts: 'Опции створки', excel: 'Состав из Excel' };
     const hwPart = ref('nom');
     const hwVer = ref(0);
     const hwMsg = ref('');
     const hwOk = ref(false);
-    watch(windowHw, (list) => { if (!list.some((h) => h.id === hwId.value)) hwId.value = list[0]?.id ?? null; }, { immediate: true });
+    watch(kitHw, (list) => { if (!list.some((h) => h.id === hwId.value)) hwId.value = list[0]?.id ?? null; }, { immediate: true });
     async function importHw(ev) {
       const file = ev.target.files?.[0];
       ev.target.value = '';
       if (!file) return;
-      const name = windowHw.value.find((h) => h.id === hwId.value)?.name;
+      const name = kitHw.value.find((h) => h.id === hwId.value)?.name;
       if (!confirm(`Заменить состав фурнитуры «${name}» данными из файла «${file.name}»?`)) return;
       hwMsg.value = 'Загрузка…'; hwOk.value = true;
       try {
@@ -1127,6 +1132,7 @@ export default {
       { f: 'depth_mm', label: 'Глубина', type: 'int', w: 60 }, { f: 'chambers', label: 'Камер', type: 'int', w: 55 },
       { f: 'glass_min', label: 'СП от', type: 'int', w: 55, more: true }, { f: 'glass_max', label: 'СП до', type: 'int', w: 55, more: true },
       { f: 'hw_axis', label: 'Паз фурн.', type: 'int', w: 60, hint: 'Ось фурнитурного паза, мм: 9 или 13 — по ней подбираются ответные планки и зацепы; пусто — по набору фурнитуры', more: true },
+      { f: 'door_backset', label: 'Дорнмасс', type: 'int', w: 65, hint: 'Дверь: дорнмасс замка, мм (25 / 30 / 35) — по нему подбирается замок (привод); пусто — по набору дверной фурнитуры', more: true },
       { f: 'frame_h', label: 'Рама', type: 'int', w: 55, hint: 'Высота профиля рамы, мм', more: true },
       { f: 'sash_h', label: 'Створка', type: 'int', w: 60, hint: 'Высота профиля створки, мм (видимая часть = створка − нахлёст)', more: true },
       { f: 'mullion_h', label: 'Импост', type: 'int', w: 60, hint: 'Высота импоста, мм', more: true },
@@ -1263,7 +1269,7 @@ export default {
       wallCols, fixCols, fixGrpLabels, loadFix, SEAM_LABELS, seamCols, svcCols, mountFilter, mountArtCols,
       mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols,
       articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
-      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, windowHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
+      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };
   },
 };

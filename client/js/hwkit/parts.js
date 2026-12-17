@@ -37,6 +37,17 @@ const M = {
   black: { d: [12, 14, 17], l: [84, 90, 97], a: 0.28, s: 0.55, p: 24 },
   white: { d: [196, 194, 186], l: [255, 255, 253], a: 0.55, s: 0.25, p: 9 },
 };
+/**
+ * Пластик по цвету #RRGGBB (ручка, накладки петель): почти белый — M.white, иначе тень темнее цвета, свет — светлее.
+ * Цвет приходит из расчёта (цвет ручки, код накладок) — в разметку попадает только посчитанный по нему #RRGGBB.
+ */
+function plastic(h) {
+  if (!/^#[0-9a-f]{6}$/i.test(h || '')) return M.white;
+  const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const lum = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
+  if (lum > 0.88) return M.white;
+  return { d: c.map((v) => v * 0.5), l: c.map((v) => v + (255 - v) * 0.18), a: 0.42, s: lum < 0.25 ? 0.55 : 0.4, p: 14 };
+}
 const hex = (c) => '#' + c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
 function shade(m, n, hv = HALF) {
   const d = Math.max(0, dot(n, LIGHT));
@@ -416,7 +427,8 @@ function cornerTilt(o = {}) {
     comb(sc, 0, -1);
     plate(sc, 0, L, { er: 'flat' });
     pz(sc, rrect(L - 44, 1.2, L - 8, 14.8, 1.2), T, T + 1.6, M.zinc);
-    if (L > 60) { sink(sc, 10); cut(sc, 18, 24); }
+    // окно — не под цапфой нижнего плеча (опорная цапфа шпингалета в 59 мм от угла)
+    if (L > 60) { sink(sc, 10); if ((o.ca || []).every((d) => Math.abs(L - d - 21) > 12)) cut(sc, 18, 24); }
     if (L > 78) sink(sc, 34);
     // опорная цапфа откидывания — на рисунке детали; на схеме по расчёту цапфы только свои (o.ca / o.cb)
     if (!o.ca && !o.cb) cam(sc, L - 26, { kind: 'tilt', h: 10, z: T + 1.6 });
@@ -457,18 +469,20 @@ function scissors(o = {}) {
   onZ(sc, circ(ax, ay + 0.4, 2.8, 20), u + 3.02, '#111518');
   rivet(sc, dx, dy, u + 3, 2.8); rivet(sc, bx, by, u + 3, 3);
   // цапфа ножниц — по каталогу (B от петли); под рычагами её не видно — рисуется последней, поверх них
-  for (const x of o.cams ?? [26]) cam(sc, x, { h: 9, z: x > L * 0.12 - 8 ? u + 3 : T });
+  for (const x of o.cams ?? [26]) cam(sc, x, { kind: o.kind, h: 9, z: x > L * 0.12 - 8 ? u + 3 : T });
   return sc;
 }
-/** 5. Привод ножниц (угол у петель): втулка под верхнюю петлю створки, цапфы на стороне петель. */
+/**
+ * 5. Привод ножниц (угол у петель): по верху — сцепка с ножницами, цапфы — на стороне петель.
+ * Цапфы — только из расчёта (o.ca / o.cb): втулку верхней петли створки (SV) рисует своя деталь, на углу цапфы нет.
+ */
 function cornerStay(o = {}) {
   const La = o.La ?? 62, Lb = o.Lb ?? 190;
   return corner(La, Lb, (sc, L) => {
+    comb(sc, 0, -1);
     plate(sc, 0, L, { er: 'flat' });
-    pz(sc, rrect(L - 40, 0.6, L - 4, 15.4, 1.2), T, T + 2.2, M.zinc);
-    pz(sc, circ(L - 20, 8, 5.6, 30), T + 2.2, T + 9, M.steel, { smooth: true });
-    hexSock(sc, L - 20, 8, T + 9, 1.6);
-    sink(sc, 8); cut(sc, 13, 18);
+    sink(sc, Math.max(22, L - 22)); cut(sc, 13, 18);
+    for (const d of o.ca || []) cam(sc, L - d, { kind: o.kind });
   }, (sc, L) => {
     const cb = o.cb ?? [62, L - 26];
     comb(sc, L, 1);
@@ -734,49 +748,49 @@ function hingeFrameBottom() {
   return sc;
 }
 /**
- * Накладки петель — белый пластик, D-профиль: верхняя N.RV (узкая, со скошенным скруглённым верхом)
+ * Накладки петель — пластик (o.hex — цвет накладок, иначе белый), D-профиль: верхняя N.RV (узкая, со скошенным скруглённым верхом)
  * и нижняя N.RN — длинная со скруглённым верхом и малая колпачок-заглушка корпуса регулировки.
  */
-function covers() {
-  const sc = scene({ yaw: HY });
+function covers(o = {}) {
+  const sc = scene({ yaw: HY }), P = plastic(o.hex);
   const D = (w, d) => [[-w / 2, 3], ...arc(0, 3 - (d - w / 2), w / 2, Math.PI, TAU, 16), [w / 2, 3]];
   const at = (pts, z, dx = 0) => pts.map(([x, y]) => [x + dx, y, z]);
   // нижняя N.RN (справа, дальше от зрителя)
   const rn = D(11, 9.5), rx = 22;
-  pz(sc, rn.map(([x, y]) => [x + rx, y]), -20, -6, M.white, { smooth: true });
+  pz(sc, rn.map(([x, y]) => [x + rx, y]), -20, -6, P, { smooth: true });
   onY(sc, rrect(rx - 2.4, -16, rx + 2.4, -8, 0.6), 3 - 9.5 - 0.02, 'rgba(0,0,0,.18)');
-  pz(sc, rn.map(([x, y]) => [x + rx, y]), 0, 56, M.white, { smooth: true, caps: false });
+  pz(sc, rn.map(([x, y]) => [x + rx, y]), 0, 56, P, { smooth: true, caps: false });
   const top1 = [];
   for (let i = 0; i <= 6; i++) {
     const a = (i / 6) * Math.PI / 2, s = Math.max(0.02, Math.cos(a));
     top1.push(rn.map(([x, y]) => [x * s + rx, y, 56 + 5.5 * Math.sin(a)]));
   }
-  loft(sc, top1, M.white);
+  loft(sc, top1, P);
   // верхняя N.RV (слева, ближе): верх скошен к лицу и скруглён
   const rv = D(13, 11);
-  pz(sc, rv, 0, 44, M.white, { smooth: true, caps: false });
+  pz(sc, rv, 0, 44, P, { smooth: true, caps: false });
   const top2 = [];
   for (let i = 0; i <= 7; i++) {
     const a = (i / 7) * Math.PI / 2, s = Math.max(0.02, Math.cos(a));
     top2.push(rv.map(([x, y]) => [x * (1 - 0.1 * (1 - s)), 3 + (y - 3) * s, 44 + 9 * Math.sin(a)]));
   }
-  loft(sc, top2, M.white);
+  loft(sc, top2, P);
   return sc;
 }
 /**
  * Ручка оконная — объёмная: розетка с фаской и поворотной крышкой, шейка, рычаг с лёгким сужением и скруглённым концом;
- * белый пластик со своим светом и бликом.
+ * пластик цвета ручки (o.hex, иначе белый) со своим светом и бликом.
  */
-function handle() {
-  const sc = scene({ yaw: 0.16 });
+function handle(o = {}) {
+  const sc = scene({ yaw: 0.16 }), P = plastic(o.hex);
   const ros = rrect(-15, -40, 15, 40, 15, 10), ros2 = rrect(-13, -38, 13, 38, 13, 10);
-  py(sc, ros, 0, -7, M.white, { smooth: true });
-  solid(sc, XZ(ros, -7), XZ(ros2, -9.2), M.white, { smooth: true });
+  py(sc, ros, 0, -7, P, { smooth: true });
+  solid(sc, XZ(ros, -7), XZ(ros2, -9.2), P, { smooth: true });
   // тень рычага на розетке
   onY(sc, circ(0, 0, 1, 30).map(([x, z]) => [4 + x * 9, -14 + z * 22]), -9.21, 'url(#hpShadow)');
   const hz = 14;
-  py(sc, circ(0, hz, 12.6, 40), -9.2, -10.6, M.white, { smooth: true });
-  py(sc, circ(0, hz, 10.2, 40), -10.6, -16, M.white, { smooth: true });
+  py(sc, circ(0, hz, 12.6, 40), -9.2, -10.6, P, { smooth: true });
+  py(sc, circ(0, hz, 10.2, 40), -10.6, -16, P, { smooth: true });
   const lev = (k) => {
     const pts = [...arc(0, hz, 10.4 - k, 0, Math.PI, 16)];
     const n = 12;
@@ -785,8 +799,8 @@ function handle() {
     for (let i = n; i >= 0; i--) { const u = i / n; pts.push([10.4 - 2.6 * u - k, hz - u * 104]); }
     return pts;
   };
-  py(sc, lev(0), -16, -24, M.white, { smooth: true });
-  solid(sc, XZ(lev(0), -24), XZ(lev(1.8), -26.2), M.white, { smooth: true });
+  py(sc, lev(0), -16, -24, P, { smooth: true });
+  solid(sc, XZ(lev(0), -24), XZ(lev(1.8), -26.2), P, { smooth: true });
   sc.face(XZ(lev(1.8), -26.21), 'url(#hpGloss)');
   sc.face(XZ(circ(0, hz, 6.5, 28), -26.22), 'rgba(255,255,255,.35)');
   return sc;
@@ -802,7 +816,7 @@ export const PARTS = [
   { key: 'corner', no: 2, sku: 'XU', name: 'Угловая передача', about: 'Угловая передача: ведёт движение тяги за угол, цапфа на плече.', mount: 'sash', slot: 'corner', view: 'corner', build: cornerDrive },
   { key: 'corner_tilt', no: 3, sku: 'XUSP', name: 'Шпингалет откидной (нижний угол)', about: 'Нижний угол со стороны ручки: опорная цапфа держит створку при откидывании.', mount: 'sash', slot: 'bolt', view: 'corner', build: cornerTilt },
   { key: 'scissors', no: 4, sku: 'XNO', name: 'Ножницы поворотно-откидные', about: 'Верхний механизм: держит створку при откидывании, ограничивает угол.', mount: 'sash', slot: 'scissors', view: 'edge', build: scissors },
-  { key: 'corner_stay', no: 5, sku: 'XPNB', name: 'Привод ножниц', about: 'Привод ножниц у петель: втулка верхней петли створки, цапфы на стороне петель.', mount: 'sash', slot: 'scissors_drive', view: 'corner', build: cornerStay },
+  { key: 'corner_stay', no: 5, sku: 'XPNB', name: 'Привод ножниц', about: 'Привод ножниц у петель: сцепка с ножницами по верху, цапфы на стороне петель.', mount: 'sash', slot: 'scissors_drive', view: 'corner', build: cornerStay },
   { key: 'hinge_frame_top', no: 6, sku: 'RV', name: 'Петля рамы верхняя (ножницы на раме)', about: 'Пластина-швеллер: две проушины под штифт держат рычаг ножниц, две бобышки под саморезы.', mount: 'frame', slot: 'hinge_top', view: 'up', build: hingeFrameTop },
   { key: 'pin', no: 7, sku: 'ST', name: 'Штифт петли рамы верхней', about: 'Ось верхней петли: соединяет ножницы с петлёй рамы.', mount: 'frame', slot: 'hinge_top', view: 'up', build: pin },
   { key: 'hinge_sash_top', no: 8, sku: 'SV', name: 'Петля створки верхняя', about: 'Гнутая пластина на три самореза и втулка оси — соединяется с ножницами.', mount: 'sash', slot: 'hinge_top', view: 'up', build: hingeSashTop },

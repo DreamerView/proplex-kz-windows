@@ -2,6 +2,7 @@ import { glassLook } from '../glassKind.js';
 import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue';
 import { handleSvg2d, centerHandle } from '../handleShape.js';
 import { woodTexture, isColored } from '../woodTexture.js';
+import { coverHex } from '../hwkit/colors.js';
 
 /*
  * Реалистичный SVG-чертёж изделия в миллиметрах.
@@ -516,7 +517,7 @@ export default {
         <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'hw' + c.path" :transform="sashTf(c)">
           <template v-if="c.sash && c.sash.hinges && !c.no_hw && !outside && !(c.hw_codes || []).includes('hidden_hinge')">
             <g v-for="(h, i) in c.sash.hinges" :key="'h' + i">
-              <rect v-bind="hingeRect(c, h)" rx="6" :fill="acc.hinge_cover || '#f4f5f7'" class="hinge"/>
+              <rect v-bind="hingeRect(c, h)" rx="6" :fill="coverFill(c)" class="hinge"/>
               <!-- Накладка петли — цилиндр: блик и тень, стык рамной и створочной части -->
               <rect v-if="!compact" v-bind="hingeRect(c, h)" rx="6" :fill="'url(#' + uid + (h.o === 'h' ? 'hcylh' : 'hcylv') + ')'" class="hinge-sh"/>
               <line v-if="!compact" v-bind="hingeSplit(c, h)" class="hinge-split"/>
@@ -1358,6 +1359,11 @@ export default {
       return { x: left ? s.x + s.w - sh / 2 : s.x + sh / 2, y: s.y + s.h / 2, o: 'v', door: c.type.startsWith('door') };
     }
 
+    /** Накладки петель створки: как в её комплекте фурнитуры (код накладок — как на схеме сборки), иначе — накладки изделия. */
+    function coverFill(c) {
+      return coverHex(c, acc.value) || '#f4f5f7';
+    }
+
     /** Ручка: розетка + рычаг (вниз — закрыто), металлический блеск. Дверь — нажимной гарнитур с цилиндром. */
     function handleSvg(c) {
       const h = handleOf(c);
@@ -1480,7 +1486,7 @@ export default {
 
     return { itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
-      hingeRect, hingeSplit, handleOf, handleSvg, glare, dimsX, dimsY, dimsR, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
+      hingeRect, hingeSplit, coverFill, handleOf, handleSvg, glare, dimsX, dimsY, dimsR, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },

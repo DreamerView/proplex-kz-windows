@@ -14,7 +14,29 @@ final class CalcController
 {
     public static function catalog(): array
     {
-        return \App\Auth::hidePrices((new Catalog())->forClient());
+        $cat = (new Catalog())->forClient();
+        // Объекты: своя наценка (пусто — обычная) и скидка нового объекта — конструктор показывает их, когда сохраняет в объект
+        $cat['settings']['obj_markup_pct'] = ObjectController::num('obj_markup_pct');
+        $cat['settings']['obj_discount_pct'] = ObjectController::num('obj_discount_pct');
+        return \App\Auth::hidePrices($cat);
+    }
+
+    /**
+     * Объект: новое в заказе изделие без своей наценки считается по наценке объектов (настройка «Наценка для объектов»;
+     * пусто — как обычно). Наценка записывается в конструкцию — пересчёты позиции (фиксация, цех, закупка) дают ту же цену.
+     * Позиция, которая уже лежит в этом заказе ($old), остаётся по своей прежней наценке: пересохранение (переименовать,
+     * поправить размер) не меняет молча её цену; наценку объектов ей ставят явно («Применить» в конструкторе).
+     */
+    private static function objectMarkup(array $construction, ?int $orderId, ?array $old = null): array
+    {
+        $own = $construction['markup_pct'] ?? null;
+        if (!$orderId || ($own !== null && $own !== '')) return $construction;
+        if ($old && (int)($old['order_id'] ?? 0) === $orderId) return $construction;
+        $s = Database::pdo()->prepare('SELECT is_object FROM ' . Database::table('orders') . ' WHERE id = ?');
+        $s->execute([$orderId]);
+        $mk = ObjectController::num('obj_markup_pct');
+        if ((int)$s->fetchColumn() === 1 && $mk !== null && $mk >= 0 && $mk <= 1000) $construction['markup_pct'] = $mk == floor($mk) ? (int)$mk : $mk;
+        return $construction;
     }
 
     /** «Проверить систему»: всё ли настроено (профили, армирование и его жёсткость, штапики, уплотнители, ограничения, доборы, цены). */
@@ -131,6 +153,7 @@ final class CalcController
             $s->fetchColumn() ?: throw new HttpException('Заказ не найден', 422);
             \App\Orders::assertUnlocked((int)$orderId); // в заказ под замком — нельзя
         }
+        $construction = self::objectMarkup($construction, $orderId ? (int)$orderId : null, $old);
         // Пересчитываем на сервере — в базу попадают только корректные конструкции.
         $result = (new Engine(new Catalog()))->calculate($construction);
         $snapshot = array_intersect_key($result, array_flip(['geometry', 'totals', 'description', 'system', 'warnings']));

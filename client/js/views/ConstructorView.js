@@ -1,4 +1,4 @@
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, shallowRef, triggerRef, toRaw } from 'vue';
 import { can, auth } from '../auth.js';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
@@ -69,7 +69,7 @@ export default {
         </div>
       </teleport>
       <!-- Рецепт изделия: строка сверху — размер, форма, система, стеклопакет, фурнитура; редкое — в чипах с окошками -->
-      <header class="ctor-bar">
+      <header class="ctor-bar" :style="rowHold.bar ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
           <div class="size-line">
           <div class="seg seg--xs item-kind" title="Что считаем: окно или дверь, отдельную москитную сетку или отдельный стеклопакет по размеру">
@@ -131,6 +131,9 @@ export default {
             <select v-model.number="c.system_id">
               <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ s.chambers }} кам.</option></optgroup>
             </select></label>
+          <!-- Ось фурнитурного паза изделия: щелчок — 9 ↔ 13 мм, фурнитура всех створок подбирается под неё -->
+          <button v-if="axisBtn" type="button" class="bar-axis" :class="{ 'is-own': axisBtn.own, 'is-mixed': axisBtn.mixed }"
+                  :disabled="!axisBtn.can" :title="axisBtn.title" @click="toggleAxis">паз <b>{{ axisBtn.text }}</b></button>
           <div v-if="c.item !== 'mosq'" class="bar-f bar-f--glass" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
           <label class="bar-f bar-f--hw" v-if="hasWindowSash && !c.item" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
@@ -344,7 +347,7 @@ export default {
 
       <!-- Центр: чертёж -->
       <section class="stage" :class="{ 'is-full': fullView }">
-        <div class="stage__bar">
+        <div class="stage__bar" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
           <template v-if="!c.item">
           <div class="seg seg--xs" title="Сторона просмотра">
             <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
@@ -402,6 +405,32 @@ export default {
             </div>
           </span>
         </div>
+        <div class="stage__body" :class="{ 'has-strip': stripOn }">
+        <!-- Быстрый расчёт: изделия расчёта карточками слева от чертежа; щелчок — открыть, «+» — окно, сетка или стеклопакет -->
+        <nav v-if="stripOn" class="prod-strip no-print" aria-label="Изделия расчёта">
+          <div class="prod-strip__list" ref="stripList">
+            <div v-for="(p, i) in strip" :key="p.uid" class="prod-card" :class="{ 'is-on': p.on, 'is-wait': p.wait, 'is-err': !!p.err }" role="button" tabindex="0"
+                 :aria-current="p.on ? 'true' : null" :title="p.title" @click="switchProd(i)" @keydown.enter.self.prevent="switchProd(i)" @keydown.space.self.prevent="switchProd(i)">
+              <span class="prod-card__pic">
+                <window-drawing v-if="p.geo" :geometry="p.geo" compact :bare="!!p.geo.item" :show-locks="false"/>
+                <tpl-icon v-else-if="p.tpl" :tpl="p.tpl" :catalog="catalog"/>
+              </span>
+              <span class="prod-card__qty" :class="{ 'is-many': p.qty > 1 }">{{ p.qty }} шт</span>
+              <span class="prod-card__nm" :class="{ 'is-auto': !p.named }">{{ p.name }}</span>
+              <span class="prod-card__acts">
+                <button type="button" class="prod-card__btn" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(i)">⧉</button>
+                <button v-if="strip.length > 1" type="button" class="prod-card__btn prod-card__btn--x" title="Убрать из списка (сохранённый расчёт на сервере не удаляется)" aria-label="Убрать из списка" @click.stop="removeProd(i)">✕</button>
+              </span>
+            </div>
+          </div>
+          <div class="prod-add">
+            <button type="button" class="prod-add__btn" :class="{ 'is-open': pop === 'add' }" :disabled="adding" @click.stop="pop = pop === 'add' ? '' : 'add'"
+                    title="Добавить изделие в расчёт: окно, москитную сетку или стеклопакет" aria-label="Добавить изделие">+</button>
+            <div v-if="pop === 'add'" class="prod-add__menu" role="menu" @click.stop>
+              <button v-for="k in ITEM_KINDS" :key="k.v" type="button" role="menuitem" @click="addProd(k.v)">{{ ITEM_NAMES[k.v] }}</button>
+            </div>
+          </div>
+        </nav>
         <div class="stage__canvas" @click.self="select(null)" @pointerdown.capture="blurField">
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
           <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView">{{ fullView ? '✕' : '⤢' }}</button>
@@ -412,8 +441,9 @@ export default {
           <window-drawing v-else-if="result" :geometry="geo" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
+        </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
-        <div v-if="result && vis.legend && !c.item" class="stage-legend" :class="{ 'is-flash': legendFlash }">
+        <div v-if="result && vis.legend && !c.item" class="stage-legend" :class="{ 'is-flash': legendFlash }" :style="rowHold.leg ? { minHeight: rowHold.leg + 'px' } : null">
           <span>Профиль: <b>{{ result.system.name }}</b>, {{ result.system.depth_mm }} мм, {{ result.system.chambers }}-кам.</span>
           <span>рама <b>{{ result.geometry.frame_h }}</b> · створка <b>{{ result.geometry.sash_h }}</b> · импост <b>{{ result.geometry.mullion_h }}</b> мм
             · <component :is="canCatalog ? 'router-link' : 'span'" :to="canCatalog ? '/bases?sys=' + c.system_id + '&tab=params' : undefined" class="legend-axis" :title="axisTitle">паз фурн. <b>{{ axisNow || 'по набору' }}</b><template v-if="axisNow"> мм</template></component>
@@ -422,9 +452,14 @@ export default {
             блок {{ (result.geometry.frames.indexOf(fr)) + 1 }}: {{ catalog.systems.find((x) => x.id === fr.system_id)?.name }}, рама {{ fr.frame_h }} мм</span>
           <span v-for="f in fillLegend" :key="f.key" class="fill-chip" :title="f.cells.join(', ')"><i :style="{ background: f.color }"></i>{{ f.label }} — {{ f.cells.join(', ') }}</span>
         </div>
+        <!-- Быстрый расчёт: у сетки и стеклопакета — своя строка под чертежом (высотой как у окна), чтобы чертёж не менял высоту при смене -->
+        <div v-else-if="result && vis.legend && c.item && stripOn" class="stage-legend" :style="rowHold.leg ? { minHeight: rowHold.leg + 'px' } : null">
+          <span>{{ c.item === 'mosq' ? 'Москитная сетка' : 'Стеклопакет' }} <b>{{ c.width }}×{{ c.height }}</b> мм<template v-if="result.geometry?.cells?.[0]?.parts?.[0]?.glass?.formula"> · <b>{{ result.geometry.cells[0].parts[0].glass.formula }}</b></template></span>
+          <span>{{ qtyNow }} шт</span>
+        </div>
         <p v-if="error" class="alert alert--error stage-err">{{ error }}
           <button v-if="lastGood" type="button" class="btn btn--sm btn--ghost" @click="restoreGood" title="Вернуть последнюю конструкцию, которая рассчиталась">↺ Вернуть как было</button>
-          <button v-else-if="draftRestored" type="button" class="btn btn--sm btn--ghost" @click="dropDraft">↺ Вернуть сохранённый</button>
+          <button v-else-if="draftRestored && !multiSave" type="button" class="btn btn--sm btn--ghost" @click="dropDraft">↺ Вернуть сохранённый</button>
           <button v-else type="button" class="btn btn--sm btn--ghost" @click="applyTemplate(TEMPLATES[0])">Начать с простого окна</button></p>
         <p v-else-if="hint" class="alert stage-err stage-hint">{{ hint }} <button type="button" class="link-btn" @click="hint = ''">понятно</button></p>
 
@@ -622,7 +657,7 @@ export default {
                   </div>
                 </div>
 
-                <details class="cm-det hwp-sec" v-if="!isDoor(selNode.sash) && !selNode.no_hw && !noHwAll && sashHwParams.length" :open="cmOpen.par" @toggle="cmOpen.par = $event.target.open">
+                <details class="cm-det hwp-sec" v-if="!selNode.no_hw && !noHwAll && sashHwParams.length" :open="cmOpen.par" @toggle="cmOpen.par = $event.target.open">
                   <summary><b>Комплектация набора</b> <small class="muted">· {{ catalog.hardware.find((h) => h.id === sashHwId)?.name }}<template v-if="hwParamNow"> · {{ hwParamNow }}</template></small>
                     <router-link v-if="canCatalog" :to="'/hw-kits/' + sashHwId" class="btn btn--ghost btn--xs cm-det__set" title="Настроить набор" @click.stop>⚙</router-link></summary>
                   <small class="muted">«Авто» — по умолчанию или по выбранной опции</small>
@@ -661,6 +696,7 @@ export default {
                     </select>
                     <button v-if="selNode.hw_edit" type="button" class="btn btn--ghost btn--xs" @click="delete selNode.hw_edit" title="Вернуть детали по составу фурнитуры">↺ как в составе</button>
                   </div>
+                  <small v-if="selCell.hw_kit.door && selCell.hw_kit.fixed?.length" class="muted">По ценам набора, без артикулов: {{ selCell.hw_kit.fixed.map((g) => ({ drive: 'замок', cylinder: 'цилиндр', handle: 'гарнитур', hinge: 'петли', closer: 'доводчик' })[g] || g).join(', ') }}</small>
                   <small v-if="kitRemovedNames.length" class="muted">Убрано: {{ kitRemovedNames.join(', ') }}</small>
                 </details>
               </template>
@@ -693,10 +729,12 @@ export default {
             </div>
           </div>
         </div>
-        <ul v-if="result?.warnings?.length" class="warnings">
+        <ul v-if="result?.warnings?.length" class="warnings" :style="rowHold.warn ? { minHeight: rowHold.warn + 'px' } : null">
           <li v-for="w in result.warnings" :key="w" :class="{ 'is-link': issueSel(w) !== null }" @click="goIssue(w)"
               :title="issueSel(w) !== null ? 'Показать элемент на чертеже' : ''">⚠ {{ w }}<span v-if="issueSel(w) !== null" class="warn-go">показать →</span></li>
         </ul>
+        <!-- Несколько изделий: у этого предупреждений нет, у другого есть — место под них держим, чертёж не прыгает -->
+        <div v-else-if="rowHold.warn" class="warn-hold" aria-hidden="true" :style="{ height: rowHold.warn + 'px' }"></div>
 
       </section>
 
@@ -738,8 +776,11 @@ export default {
               <button type="button" class="mount-tgl__set" @click="openMount" aria-label="Настроить монтаж"
                       :title="(c.extras.install ? 'Монтаж: ' + mountShort + '. ' : '') + 'Настроить: стена, монтажный шов, доставка, кран, манипулятор, демонтаж…'"><ico n="sliders" class="mount-tgl__ico"/></button>
             </span>
-            <label class="pc-mk" title="Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»">нац.<input type="number" inputmode="decimal" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">%</label>
+            <label class="pc-mk" :title="'Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»' + (objMarkup != null && !activeIn ? '. Пусто — наценка объектов ' + objMarkup + '%' : '')">нац.<input type="number" inputmode="decimal" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="mkPh">%</label>
           </div>
+          <!-- Изделие уже в заказе-объекте и без своей наценки: наценка объектов — только новым изделиям, его цена в заказе прежняя -->
+          <p v-if="objMkSkipped" class="pc-objmk">Объект: наценка объектов {{ objMarkup }}% — для новых изделий. Это изделие сохранено по общей наценке{{ catalog.settings?.markup_pct != null ? ' ' + catalog.settings.markup_pct + '%' : '' }} — цена в заказе прежняя.
+            <button v-if="!orderLocked" type="button" class="link-btn" title="Поставить изделию наценку объектов; сохраните — цена в заказе изменится" @click="applyObjMk">Применить {{ objMarkup }}%</button></p>
           <details v-if="vis.breakdown" class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
             <summary>Разбивка цены<template v-if="canCost"> и наценка</template><small v-if="qtyNow > 1" class="muted">за 1 шт</small></summary>
             <div class="pb" v-if="t.breakdown">
@@ -748,7 +789,7 @@ export default {
                 <div class="pb__bar"><i :class="'pb__fill--' + key" :style="{ width: share(key) + '%' }"></i></div>
                 <div class="pb__sub"><span v-if="canCost">себест. {{ money(t.breakdown[key].cost) }}</span>
                   <label v-if="canCost" class="pb__mk" :title="key === 'product' ? 'Наценка на изделие (общая), %' : 'Наценка на ' + SECTIONS[key].toLowerCase() + ', %. Пусто — ' + (catalog.settings.markups?.[key] != null ? 'из настроек' : 'как общая')">нац.
-                    <input v-if="key === 'product'" type="number" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="catalog.settings.markup_pct">
+                    <input v-if="key === 'product'" type="number" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="mkPh">
                     <input v-else type="number" min="0" step="1" v-model.lazy.number="c['markup_' + key + '_pct']" :placeholder="markupDefault(key)">%</label>
                   <span :title="'Доля в цене изделия'">{{ num(share(key), 0) }}%</span></div>
               </div>
@@ -1126,14 +1167,20 @@ export default {
           <div class="deal-box__row">
             <span class="deal-box__k">Заказ</span>
             <router-link v-if="orderId && orderInfo" :to="'/orders/' + orderId" class="deal-box__v">№ {{ orderInfo.number }}</router-link>
-            <router-link v-else-if="orderLocked && lockOrderId" :to="'/orders/' + lockOrderId" class="deal-box__v">{{ calcOrder ? '№ ' + calcOrder.number : 'открыть заказ' }}</router-link>
-            <select v-else v-model="meta.order_id" title="Куда сохранить расчёт">
-              <option value="">— без заказа (только расчёт) —</option>
+            <router-link v-else-if="orderLocked && lockOrderId && !multiSave" :to="'/orders/' + lockOrderId" class="deal-box__v">{{ calcOrder ? '№ ' + calcOrder.number : 'открыть заказ' }}</router-link>
+            <select v-else v-model="meta.order_id" :title="multiSave ? 'Куда сохранить все изделия расчёта: новый заказ или открытый заказ' : 'Куда сохранить расчёт'">
+              <option v-if="!multiSave" value="">— без заказа (только расчёт) —</option>
               <option value="new">+ новый заказ{{ dealClient ? ' для ' + dealClient.name : '' }}</option>
-              <option v-for="o in dealOrders" :key="o.id" :value="o.id">№ {{ o.number }} · {{ o.client_name || 'без клиента' }}</option>
+              <option v-for="o in dealOrders" :key="o.id" :value="o.id">№ {{ o.number }} · {{ o.client_name || 'без клиента' }}{{ +o.is_object ? ' · объект' : '' }}</option>
             </select>
+            <!-- метка — только у ссылки на заказ; в списке выбора объект и так подписан «· объект» (метка рядом сжимала бы список) -->
+            <span v-if="objMode && (orderId && orderInfo || orderLocked && lockOrderId && !multiSave)" class="deal-box__tag" :title="'Объектовый заказ: КП объекта' + (objMarkup != null ? ', наценка объектов ' + objMarkup + '% — новым изделиям' : '')">объект</span>
           </div>
-          <div class="deal-box__row" v-if="(orderId || meta.order_id) && !orderLocked">
+          <!-- Новый заказ — объектовый: КП объекта (этапы, график оплаты, гарантии, риски), наценка и скидка объектов -->
+          <label v-if="!orderId && meta.order_id === 'new' && (!orderLocked || multiSave)" class="deal-box__row deal-box__obj check check--sm"
+                 title="Новый заказ — объектовый: в КП этапы работ, график оплаты, гарантии и риски; наценка и скидка — для объектов (настройки «Компания и КП → Объекты»)">
+            <input type="checkbox" v-model="objNew"><span>объект</span><small v-if="objHint" class="muted">{{ objHint }}</small></label>
+          <div class="deal-box__row" v-if="(orderId || meta.order_id) && (!orderLocked || multiSave)">
             <span class="deal-box__k">Статус</span>
             <select class="status-select status-select--sm" :class="'pill--' + STATUS_TONE[dealStatus]" v-model="dealStatus">
               <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
@@ -1141,17 +1188,23 @@ export default {
           </div>
         </div>
           <div class="save-box__name">
-            <input v-model.trim="meta.name" placeholder="Название: Кухня, окно 1" title="Название позиции в заказе и КП" :disabled="orderLocked">
+            <input v-model.trim="meta.name" :placeholder="multiSave ? 'Название: ' + (strip[prodIdx]?.name || '') : 'Название: Кухня, окно 1'"
+                   :title="multiSave ? 'Название выбранного изделия (карточка слева) — в заказе и КП' : 'Название позиции в заказе и КП'" :disabled="orderLocked">
             <button type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button type="button" class="btn btn--sm btn--ghost" @click="openKp" :disabled="!result" :title="kpTitle">КП</button>
-            <button class="btn btn--sm" @click="save" :disabled="!result || saving || orderLocked" :title="orderLocked ? 'Заказ закрыт замком — снимите замок в заказе' : null">Сохранить</button>
+            <button class="btn btn--sm" @click="save" :disabled="!result || saving || (orderLocked && !multiSave)"
+                    :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? 'Заказ закрыт замком — снимите замок в заказе' : null">Сохранить</button>
           </div>
+          <!-- Несколько изделий: итог по всем карточкам; «Сохранить» кладёт их все в один заказ -->
+          <p v-if="multiTotal" class="multi-total" :title="multiTotal.miss ? 'Ещё считаются: ' + multiTotal.miss + ' — сумма уточнится' : 'Сумма всех изделий расчёта с количеством'">
+            Всего: <b>{{ multiTotal.n }}</b> {{ multiTotal.nWord }} · <b>{{ multiTotal.qty }}</b> шт · <b>{{ money(multiTotal.sum) }}</b><i v-if="multiTotal.miss || multiTotal.wait" class="calc-wait">считаем</i></p>
+          <p v-if="saveStep" class="save-step" role="status">{{ saveStep }}</p>
           <!-- После обновления страницы открылся несохранённый вариант — тихой строкой у «Сохранить», а не плашкой над ценой -->
-          <p v-if="draftRestored" class="draft-note" title="Страницу обновили до сохранения — открыт последний несохранённый вариант этого расчёта">↺ не сохранено
+          <p v-if="draftRestored && !multiSave" class="draft-note" title="Страницу обновили до сохранения — открыт последний несохранённый вариант этого расчёта">↺ не сохранено
             <button type="button" class="link-btn" @click="dropDraft">вернуть сохранённый</button></p>
-          <div v-if="(orderId || calcId) && !orderLocked" class="save-box__more">
+          <div v-if="(orderId || (calcId && !multiSave)) && !orderLocked" class="save-box__more">
             <button v-if="orderId" class="link-btn" @click="saveAndBack" :disabled="!result || saving">Сохранить и вернуться к заказу</button>
-            <button v-if="calcId" class="link-btn" @click="saveAsNew" :disabled="saving" title="Сохранить как новый расчёт, этот не меняется">Сохранить копией</button>
+            <button v-if="calcId && !multiSave" class="link-btn" @click="saveAsNew" :disabled="saving" title="Сохранить как новый расчёт, этот не меняется">Сохранить копией</button>
           </div>
           <p v-if="saveMsg" class="alert" :class="saveOk ? 'alert--ok' : 'alert--error'">{{ saveMsg }}</p>
         </div>
@@ -1296,7 +1349,7 @@ export default {
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
           </div>
           <SashAssembly v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
-            :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :node-at="asmNode" @edit="asmEdit"/>
+            :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :node-at="asmNode" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
           <template v-else>
           <table v-if="hwList.rows.length" class="spec-t">
             <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
@@ -1552,6 +1605,61 @@ export default {
         if (o.client_id && (!dealClient.value || dealClient.value.id != o.client_id)) dealClient.value = { id: o.client_id, name: o.client_name, phone: o.client_phone };
       } else if (v === 'new') dealStatus.value = 'new';
     });
+    // ----- Объект: новый заказ с галочкой «объект» или выбран объектовый заказ — наценка объектов и КП объекта -----
+    const objNew = ref(false);
+    /** Заказ, куда сохраняем: в заказе — он сам; в быстром расчёте — выбранный открытый (или заказ этого расчёта). */
+    const dealOrder = computed(() => {
+      if (orderId.value) return orderInfo.value;
+      const tg = meta.order_id;
+      if (!tg || tg === 'new') return null;
+      return orders.value.find((o) => String(o.id) === String(tg)) || (calcOrder.value && String(calcOrder.value.id) === String(tg) ? calcOrder.value : null);
+    });
+    const objMode = computed(() => (!orderId.value && meta.order_id === 'new' ? objNew.value : !!+dealOrder.value?.is_object));
+    /** Наценка объектов из настроек (null — обычная), пока сохраняем в объект. */
+    const objMarkup = computed(() => (objMode.value && catalog.value?.settings?.obj_markup_pct != null ? +catalog.value.settings.obj_markup_pct : null));
+    /** Заказ, куда сохраняем: в заказе — он сам; в быстром расчёте — выбранный (не «новый» и не «без заказа»). */
+    const targetOrd = computed(() => orderId.value || (meta.order_id && meta.order_id !== 'new' ? meta.order_id : null));
+    /**
+     * Заказ, где уже лежит открытое изделие (его сохранённая позиция), — null у нового и у расчёта без заказа.
+     * Изделие уже в заказе-объекте — наценку объектов к нему сами не применяем: цена в заказе как сохранена.
+     */
+    const calcHome = ref(null);
+    const inTarget = (id, home) => !!id && home != null && home !== '' && targetOrd.value != null && String(home) === String(targetOrd.value);
+    const noMk = (con) => !!con && (con.markup_pct === '' || con.markup_pct == null);
+    /** Наценка объектов для изделия (null — не ставим): сохраняем в объект, своей наценки нет и в этом заказе его ещё нет. */
+    const effMk = (con, existing) => (objMarkup.value != null && noMk(con) && !existing ? objMarkup.value : null);
+    /** Тело запроса расчёта: изделие без своей наценки — по наценке mk (наценка объектов), иначе как есть. */
+    const withMk = (con, mk) => (mk != null ? { ...con, markup_pct: mk } : con);
+    const activeIn = computed(() => inTarget(calcId.value, calcHome.value));
+    const activeMk = computed(() => effMk(c.value, activeIn.value));
+    /** Изделие списка: его наценка объектов (как activeMk у открытого). */
+    const prodMk = (p) => effMk(p.c, inTarget(p.calcId, p.home));
+    /** Открытое изделие уже в заказе-объекте и без своей наценки: наценка объектов к нему не применена — предложить. */
+    const objMkSkipped = computed(() => objMarkup.value != null && activeIn.value && noMk(c.value));
+    function applyObjMk() { if (objMkSkipped.value) c.value.markup_pct = objMarkup.value; }
+    /** Подсказка в пустом поле наценки изделия: наценка объектов (если она к нему применяется) или общая из настроек. */
+    const mkPh = computed(() => (objMarkup.value != null && !activeIn.value ? objMarkup.value : catalog.value?.settings?.markup_pct));
+    /** Подпись у галочки «объект»: что поменяется (наценка, скидка из настроек «Объекты») — коротко, чтобы помещалась. */
+    const objHint = computed(() => {
+      const st = catalog.value?.settings || {};
+      return [st.obj_markup_pct != null ? 'нац. ' + st.obj_markup_pct + '%' : '', st.obj_discount_pct > 0 ? 'ск. ' + st.obj_discount_pct + '%' : ''].filter(Boolean).join(' · ');
+    });
+    /**
+     * КП по экрану для объекта: разделы объекта, скидка (своя у заказа или скидка объектов), свои график, гарантия и риски
+     * заказа, заказчик и адрес объекта (выбранный заказ или контрагент нового).
+     */
+    const objDraft = () => {
+      if (!objMode.value) return {};
+      const o = dealOrder.value;
+      const cl = orderId.value ? orderInfo.value?.client : dealClient.value;
+      return { is_object: 1, discount_pct: o ? +o.discount_pct || 0 : +catalog.value?.settings?.obj_discount_pct || 0,
+        pay_schedule: o?.pay_schedule || '', obj_warranty: o?.obj_warranty || '', obj_risks: o?.obj_risks || '',
+        client: cl?.name || o?.client_name || '', address: o?.object_address || cl?.address || '' };
+    };
+    // Сменили «куда сохранить» (объект ↔ обычный, другой объект) — у изделий другая наценка: пересчитать открытое и остальные
+    watch(() => (objMarkup.value == null ? '' : objMarkup.value + '|' + String(targetOrd.value ?? '')), (v, old) => {
+      if (v !== old && c.value && catalog.value) { recalc(true); staleOthers(); }
+    });
     const saving = ref(false);
     const saveMsg = ref('');
     const saveOk = ref(false);
@@ -1580,7 +1688,7 @@ export default {
       return Object.keys(m).filter((k) => (b[k]?.cost || 0) > 0).map((k) => SECTION_SHORT[k] + ' — ' + m[k] + '%').join(', ');
     });
     /** Подсказка в пустом поле наценки раздела: из настроек или общая. */
-    const markupDefault = (key) => catalog.value.settings?.markups?.[key] ?? (c.value?.markup_pct ?? catalog.value.settings?.markup_pct);
+    const markupDefault = (key) => catalog.value.settings?.markups?.[key] ?? (c.value?.markup_pct ?? mkPh.value);
     const isCellSel = (s) => s != null && s !== '*' && !/^(?:[mjup]|im):/.test(String(s));
     const selNode = computed(() => (c.value && isCellSel(selected.value) ? getNode(c.value.root, selected.value) : null));
     const selCell = computed(() => (isCellSel(selected.value) && result.value?.geometry.cells.find((x) => x.path === selected.value)) || null);
@@ -1626,7 +1734,13 @@ export default {
      */
     let calcDue = false;
     let calcFailed = false;
+    /**
+     * Смена изделия в списке быстрого расчёта (карточки слева): наблюдатели не трогают пришедшее изделие
+     * (автоподбор цветов, фурнитура под систему, вспышка «рама X→Y», шаг отмены) — пересчёт решает сама смена.
+     */
+    let swapping = false;
     watch(c, () => {
+      if (swapping) return;
       calcDue = true;
       stale.value = true;
       clearTimeout(timer);
@@ -1662,7 +1776,7 @@ export default {
         }
         c.value.price_over = Object.keys(over).length ? over : undefined;
         priceEdit.value = null;
-        if (mode === 'catalog') recalc(true); // изделие то же, а цена в справочнике новая
+        if (mode === 'catalog') { staleOthers(); recalc(true); } // изделие то же, а цена в справочнике новая
       } catch (e) {
         pe.msg = e.errors ? Object.values(e.errors).join('; ') : e.message;
       }
@@ -1678,6 +1792,7 @@ export default {
       try {
         catalog.value = await api.catalog(true); // свежий справочник, не из памяти
         hwItemsAll.value = {};
+        staleOthers(); // другие изделия списка — тоже по свежим ценам (в фоне)
         await recalc(true);
         refreshMsg.value = '✓ цены и справочники обновлены';
         setTimeout(() => (refreshMsg.value = ''), 3000);
@@ -1711,6 +1826,10 @@ export default {
     let sentJson = '';
     /** Номер запроса, чей ответ сейчас на экране: более новый ответ показываем сразу, даже если ушёл ещё запрос. */
     let shownSeq = 0;
+    /** Тело запроса, по которому посчитан result на экране ('' — промежуточный ответ или нет ответа). */
+    let resBody = '';
+    /** Наценка объектов, с которой посчитан result на экране (null — без неё): ответ без неё после смены «куда» — устаревший. */
+    let resMk = null;
     /** force = true — считать заново и то же изделие (цены в справочнике сменились). */
     async function recalc(force) {
       calcDue = false;
@@ -1727,14 +1846,20 @@ export default {
       }
       sentJson = body;
       const my = ++seq;
+      const owner = activeProd();
+      const mk = activeMk.value;
       busy.value = true;
       try {
-        const r = await api.calc(c.value);
+        const r = await api.calc(withMk(c.value, mk));
+        // Пока считали, открыли другое изделие списка — ответ в его карточку, на экран не выводим
+        if (owner !== activeProd()) { if (owner) cacheRes(owner, r, body, mk); return; }
         if (my < shownSeq) return;   // опоздал: уже показан ответ на более новое изделие
         shownSeq = my;
         // Цена, спецификация, окна деталей — сразу, не дожидаясь последнего запроса; чертёж — только по последнему
         // (промежуточный ответ иначе вернул бы только что перетащенный импост на старое место)
         result.value = my === seq || !result.value ? r : { ...r, geometry: result.value.geometry };
+        resBody = my === seq ? body : '';
+        resMk = mk;
         if (my !== seq) return;      // изделие уже снова поменяли: размеры по проёму и выбор — по последнему ответу
         calcFailed = false;
         lastGood.value = body;       // ровно то, что посчитано
@@ -1759,7 +1884,7 @@ export default {
           if (live.length !== multi.value.length) multi.value = live.length > 1 ? live : [];
         }
       } catch (e) {
-        if (my === seq) { error.value = e.message; calcFailed = true; stale.value = false; }
+        if (my === seq && owner === activeProd()) { error.value = e.message; calcFailed = true; stale.value = false; }
       } finally {
         if (my === seq) busy.value = false;
       }
@@ -1904,8 +2029,13 @@ export default {
     const optGroups = computed(() => {
       const k = sashKind.value;
       const fits = (o) => { const ap = String(o.applies).split(',').map((x) => x.trim()); return ap.includes(k) || (ap.includes('window') && k !== 'door') || (ap.includes('door') && k === 'door'); };
+      // Дверной набор по правилам сам выбирает замок (дорнмасс, межосевое) и сердцевину — те же группы опций с доплатой не показываем,
+      // иначе замок или цилиндр посчитались бы дважды
+      const kit = k === 'door' ? new Set(sashHwParams.value.map((p) => p.code)) : null;
+      const covered = (o) => kit && ((o.grp === 'Замок' && kit.has('backset')) || (o.grp === 'Сердцевина' && kit.has('cyl')));
       const map = new Map();
       for (const o of (catalog.value?.hw_options || []).filter(fits)) {
+        if (covered(o)) continue;
         if (!map.has(o.grp)) map.set(o.grp, { name: o.grp, choice: o.choice, list: [] });
         map.get(o.grp).list.push(o);
       }
@@ -1930,10 +2060,20 @@ export default {
       setAll('hw_opts', list, isSashNode);
     }
     // ----- Параметры комплектации набора фурнитуры на створке (node.hw_params) -----
-    const sashHwId = computed(() => +(selNode.value?.hardware_id || c.value?.hardware_id || 0));
+    // Дверная створка — набор дверной фурнитуры изделия (он один на изделие); окно — свой у створки или у изделия
+    const sashHwId = computed(() => {
+      const n = selNode.value;
+      if (n && isDoor(n.sash)) return +(c.value?.door_hardware_id || catalog.value?.settings?.default_door_hardware_id || 0);
+      return +(n?.hardware_id || c.value?.hardware_id || 0);
+    });
     const sashHwParams = computed(() => (catalog.value?.hw_params || {})[sashHwId.value] || []);
     /** «Авто»: что будет без выбора — из опций клиента (from_opt) или по умолчанию. */
     function hwParamAuto(p) {
+      // дорнмасс двери: у профильной системы может быть свой («Профильные системы» → «Параметры» → «Фурнитура»)
+      if (p.code === 'backset') {
+        const sys = (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id);
+        if (sys?.door_backset && p.vals[sys.door_backset]) return p.vals[sys.door_backset] + ' (по системе)';
+      }
       const codes = (catalog.value?.hw_options || []).filter((o) => effOpts.value.includes(o.id) && o.code).map((o) => o.code);
       for (const t of String(p.from_opt || '').split(/\s+/)) {
         const m = t.match(/^(\w+)=(.+)$/);
@@ -2024,7 +2164,7 @@ export default {
       const sameKind = (tpl.kind === 'door') === (sysKind(keep.system_id) === 'door');
       c.value = {
         ...fresh,
-        ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
+        ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'hw_params', 'color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
         ...(sameKind ? { system_id: keep.system_id, reinf: keep.reinf || {} } : {}),
         extras: { ...fresh.extras, ...pick(keep.extras, ['sill_depth', 'drip_depth', 'install', 'slope_depth', 'slope_id', 'slope_sides', 'slope_insul', 'holes']) },
       };
@@ -2174,7 +2314,7 @@ export default {
     let lastProf = null;
     watch(() => result.value?.geometry && [result.value.system.name, result.value.geometry.frame_h, result.value.geometry.sash_h, result.value.geometry.mullion_h], (now) => {
       if (!now) return;
-      if (lastProf && lastProf[0] !== now[0]) {
+      if (lastProf && lastProf[0] !== now[0] && !swapping) {
         const d = (i, label) => (lastProf[i] !== now[i] ? `${label} ${lastProf[i]} → ${now[i]}` : '');
         profileChange.value = [d(1, 'рама'), d(2, 'створка'), d(3, 'импост')].filter(Boolean).join(', ') || 'ширины те же';
         legendFlash.value = false;
@@ -2210,6 +2350,7 @@ export default {
       autoAcc();
     }
     watch(() => [c.value?.color_in_id, c.value?.color_out_id], (now, before) => {
+      if (swapping) return; // открыли другое изделие списка — у него свои комплектующие
       if (before && (now[0] !== before[0] || now[1] !== before[1])) autoAcc();
     });
     const accSummary = computed(() => {
@@ -2716,7 +2857,7 @@ export default {
     const pop = ref('');
     const closePop = () => { pop.value = ''; };
     // Чертёж гасит click (выбор ячеек), поэтому закрываем и по нажатию мыши вне окошка
-    const closePopOutside = (e) => { if (pop.value && !e.target.closest?.('.bar-drop, .stage__pops')) pop.value = ''; };
+    const closePopOutside = (e) => { if (pop.value && !e.target.closest?.('.bar-drop, .stage__pops, .prod-add')) pop.value = ''; };
     onMounted(() => { document.addEventListener('click', closePop); document.addEventListener('pointerdown', closePopOutside, true); });
     onBeforeUnmount(() => { document.removeEventListener('click', closePop); document.removeEventListener('pointerdown', closePopOutside, true); });
     // Окно с таблицей: Esc — закрыть; при открытии страница под ним не листается
@@ -3253,7 +3394,8 @@ export default {
     // ----- Детали фурнитуры створки (node.hw_edit: swap / remove / add) -----
     const SLOT_NAMES = { drive: 'Привод', corner: 'Угол', scissors: 'Ножницы', mid_lock: 'Промеж.', v_lock: 'Верт. замок', microlift: 'Микролифт',
       hinge_top: 'Петли верх', hinge_bottom: 'Петли низ', hinge_mid: 'Ср. петля', cover: 'Декоры', striker: 'Ответные', handle: 'Ручка', extra: 'Доп.',
-      bolt: 'Шпингалет', scissors_drive: 'Задн. прижим', ext: 'Удлинитель', aux_drive: 'Вспом. привод', mid_press: 'Ср. прижим' };
+      bolt: 'Шпингалет', scissors_drive: 'Задн. прижим', ext: 'Удлинитель', aux_drive: 'Вспом. привод', mid_press: 'Ср. прижим',
+      cylinder: 'Цилиндр', door_hinge: 'Петли двери', closer: 'Доводчик' };
     /** Узел строки комплекта: у петель и прижима — рамная или створочная часть, у зацепов — откидной или периметральный. */
     const KIT_SLOT_NAMES = { 'hinge_top:frame': 'Петля рамы, верх', 'hinge_top:sash': 'Петля створки, верх', 'hinge_bottom:frame': 'Петля рамы, низ',
       'hinge_bottom:sash': 'Петля створки, низ', 'hinge_mid:frame': 'Ср. петля рамы', 'hinge_mid:sash': 'Ср. петля створки', 'mid_press:frame': 'Ср. прижим, рама',
@@ -3613,7 +3755,7 @@ export default {
     // Сменили систему — фурнитура по умолчанию для неё, если прежняя не подключена
     watch(() => c.value?.system_id, () => {
       const a = sysAccess.value;
-      if (!a?.hardware.length || !c.value) return;
+      if (!a?.hardware.length || !c.value || swapping) return;
       const hw = catalog.value.hardware;
       const pick = (kind, cur) => (a.hardware.includes(cur) ? cur : (hw.find((h) => h.id === a.default_hw && (h.kind === 'door') === (kind === 'door')) || hw.find((h) => a.hardware.includes(h.id) && (h.kind === 'door') === (kind === 'door')))?.id ?? cur);
       if (c.value.hardware_id) c.value.hardware_id = pick('window', c.value.hardware_id);
@@ -3753,7 +3895,7 @@ export default {
     let restoring = false;
     let snapTimer = null;
     watch(c, (v) => {
-      if (!v) return;
+      if (!v || swapping) return; // смена изделия списка: история — своя у каждого изделия
       clearTimeout(snapTimer);
       // Серия быстрых правок (ввод числа, перетаскивание) — один шаг истории
       snapTimer = setTimeout(() => {
@@ -4085,18 +4227,60 @@ export default {
     /** Ось фурнитурного паза, по которой посчитаны створки (своя у створки / изделия — важнее системы). */
     const axisUsed = computed(() => [...new Set((result.value?.geometry?.cells || []).map((x) => x.hw_kit?.params?.axis).filter(Boolean))]);
     const axisNow = computed(() => axisUsed.value.join(' / ') || result.value?.system?.hw_axis || '');
+    /** Ось паза профильной системы изделия (пусто — не задана, по набору фурнитуры). */
+    const sysAxis = computed(() => String((catalog.value?.systems || []).find((s) => s.id === c.value?.system_id)?.hw_axis || ''));
     const axisTitle = computed(() => {
       const sys = result.value?.system?.hw_axis;
-      return 'Ось фурнитурного паза: по ней подбираются ответные планки и зацепы.'
+      return 'Ось фурнитурного паза: по ней подбираются ответные планки, петли, ножницы и зацепы.'
         + (sys ? ' У системы — ' + sys + ' мм.' : ' У системы не задана — берётся из набора фурнитуры (параметр «Ось паза»).')
-        + (axisUsed.value.length && String(axisUsed.value.join()) !== String(sys || '') && sys ? ' В расчёте другая: выбрана в комплектации изделия или створки.' : '')
-        + '\nГде задать: «Сборка окна» → «Профильные системы» → система → вкладка «Параметры» → группа «Фурнитура»'
+        + (c.value?.hw_params?.axis ? ' На изделии выбрана ' + c.value.hw_params.axis + ' мм — кнопкой «паз» рядом с системой.'
+          : axisUsed.value.length && String(axisUsed.value.join()) !== String(sys || '') && sys ? ' В расчёте другая: выбрана в комплектации створки.' : '')
+        + '\nСменить на изделии — кнопка «паз» рядом с профильной системой. По умолчанию для системы: «Сборка окна» → «Профильные системы» → система → «Параметры» → «Фурнитура»'
         + (can('catalog') ? ' (щелчок — открыть).' : '.');
     });
+    /**
+     * Кнопка «паз 9 / 13» у профильной системы: ось изделия (своя — выделена), у створок разная — «9/13».
+     * Набор фурнитуры не различает ось (в расчёте её нет) — кнопка неактивна.
+     */
+    const axisBtn = computed(() => {
+      const x = c.value;
+      if (!x || x.item || !hasWindowSash.value || noHwAll.value || !result.value) return null;
+      if (!(result.value.geometry?.cells || []).some((cl) => cl.hw_kit)) return null;
+      const used = axisUsed.value, own = String(x.hw_params?.axis || ''), sys = sysAxis.value;
+      if (!used.length) {
+        return { text: own || sys || '—', own: !!own, mixed: false, can: false, sys,
+          title: 'Набор фурнитуры не различает ось паза 9 / 13 мм — детали одни для любого паза.' };
+      }
+      const mixed = used.length > 1;
+      const eff = mixed ? '' : used[0];
+      const next = mixed ? (sys || '13') : eff === '9' ? '13' : '9';
+      return { text: mixed ? used.join('/') : eff, own: !!own, mixed, can: true, sys, next,
+        title: 'Ось фурнитурного паза изделия: ' + (mixed ? 'у створок разная (' + used.join(' и ') + ' мм)' : eff + ' мм')
+          + (own ? ' — выбрана на изделии' : sys ? ' — как у профильной системы' : ' — по набору фурнитуры') + '.'
+          + '\nЩелчок — ' + next + ' мм для всех створок: ответные планки, петли, ножницы, прижимы и зацепы подберутся под этот паз.' };
+    });
+    function toggleAxis() {
+      const b = axisBtn.value;
+      if (!b?.can) return;
+      const hp = { ...(c.value.hw_params || {}) };
+      // Как у системы — своё не храним (сменят ось системы — изделие пойдёт за ней)
+      if (b.next === b.sys) delete hp.axis; else hp.axis = b.next;
+      // Профиль зацепов KBE 9 / 13 идёт за осью; другой профиль (REHAU, VEKA…) — выбор пользователя, не трогаем
+      if (['k9', 'k13'].includes(hp.prof)) delete hp.prof;
+      if (Object.keys(hp).length) c.value.hw_params = hp; else delete c.value.hw_params;
+      // Ось — на всё изделие: своя ось у створок снимается
+      (function walk(n) {
+        if (n.split) return n.children.forEach(walk);
+        if (!n.hw_params) return;
+        delete n.hw_params.axis;
+        if (['k9', 'k13'].includes(n.hw_params.prof)) delete n.hw_params.prof;
+        if (!Object.keys(n.hw_params).length) delete n.hw_params;
+      })(c.value.root);
+    }
     const cmHwOn = computed(() => {
       const n = selNode.value;
       if (!n || !n.sash || n.sash === 'fixed') return false;
-      return !!(optGroups.value.length || (!isDoor(n.sash) && !n.no_hw && !noHwAll.value && sashHwParams.value.length) || (selCell.value?.hw_kit && multi.value.length <= 1));
+      return !!(optGroups.value.length || (!n.no_hw && !noHwAll.value && sashHwParams.value.length) || (selCell.value?.hw_kit && multi.value.length <= 1));
     });
     /** Выбранные опции, кроме «по умолчанию» (что изменено против стандарта). */
     const cmHwPicked = computed(() => optGroups.value.flatMap((g) => g.list).filter((o) => effOpts.value.includes(o.id) && !+o.is_default));
@@ -4230,24 +4414,97 @@ export default {
      * иначе — КП по тому, что на экране: изделие, цена и описание — из расчёта, заказчик «Частное лицо» (страница /calc/kp).
      */
     const kpOrder = () => (calcId.value && JSON.stringify(c.value) === savedJson ? orderId.value || calcOrder.value?.id || null : null);
-    const kpTitle = computed(() => (orderId.value || calcOrder.value ? 'Коммерческое предложение по заказу — на клиента. Есть несохранённые правки — КП по экрану, «Частное лицо»'
-      : 'Коммерческое предложение по этому расчёту. Пока расчёт не сохранён в заказ клиента — заказчик «Частное лицо»'));
+    const kpTitle = computed(() => {
+      // КП по экрану: заказчик «Частное лицо»; в объект — КП объекта на заказчика выбранного заказа (контрагента нового)
+      const cl = objMode.value ? objDraft().client : '';
+      const who = objMode.value ? 'КП объекта, заказчик ' + (cl ? '«' + cl + '»' : '«Частное лицо»') : 'заказчик «Частное лицо»';
+      return multiSave.value ? 'Коммерческое предложение по всем изделиям расчёта (' + prods.value.length + '). Пока они не сохранены в заказ — КП по экрану, ' + who
+        : orderId.value || calcOrder.value ? 'Коммерческое предложение по заказу — на клиента. Есть несохранённые правки — КП по экрану, ' + who
+          : 'Коммерческое предложение по этому расчёту. Пока расчёт не сохранён в заказ — КП по экрану, ' + who;
+    });
+    /** Позиция КП по ответу расчёта: название, количество, сумма и эскиз с описанием. */
+    function kpItem(name, r) {
+      const tt = r.totals || {};
+      return { name: name || 'Изделие', quantity: +tt.quantity || 1, total_price: +tt.price_total || 0,
+        snapshot: { geometry: r.geometry, description: r.description, totals: { breakdown: tt.breakdown || {}, laminated: !!tt.laminated } } };
+    }
     function openKp() {
       if (!result.value) return;
+      // цена на экране ещё по прежней наценке (только что отметили «объект» или сменили заказ) — дождаться пересчёта
+      if (resMk !== activeMk.value) {
+        saveOk.value = false;
+        saveMsg.value = 'Цена пересчитывается по наценке ' + (activeMk.value != null ? 'объектов' : 'заказа') + ' — откройте КП через секунду';
+        return;
+      }
+      if (multiSave.value) { openKpMulti(); return; }
       const oid = kpOrder();
       if (oid) { window.open(router.resolve(`/orders/${oid}/kp`).href, '_blank'); return; }
-      const r = result.value, tt = r.totals || {};
-      const item = { name: meta.name || 'Изделие', quantity: +tt.quantity || 1, total_price: +tt.price_total || 0,
-        snapshot: { geometry: r.geometry, description: r.description, totals: { breakdown: tt.breakdown || {}, laminated: !!tt.laminated } } };
-      try { localStorage.setItem('kp.draft', JSON.stringify({ item, manager: auth.user?.name || '', ts: Date.now() })); } catch {
+      const item = kpItem(meta.name, result.value);
+      try { localStorage.setItem('kp.draft', JSON.stringify({ item, manager: auth.user?.name || '', ts: Date.now(), ...objDraft() })); } catch {
         saveOk.value = false;
         saveMsg.value = 'Не хватило памяти браузера для КП';
         return;
       }
       window.open(router.resolve('/calc/kp').href, '_blank');
     }
+    /** КП по всем изделиям списка (несохранённый расчёт): недосчитанные — досчитать, вкладку открыть сразу (иначе браузер её заблокирует). */
+    async function openKpMulti() {
+      const url = router.resolve('/calc/kp').href;
+      const need = prods.value.filter((p, i) => i !== prodIdx.value && !resFresh(p));
+      const win = need.length ? window.open('', '_blank') : null;
+      for (const p of need) {
+        // ждали запрос, отправленный до смены наценки (галочка «объект», другой заказ), — посчитать ещё раз по нынешней
+        for (let n = 0; n < 3; n++) {
+          await calcProd(p);
+          if (resFresh(p) || (p.failKey && p.failKey === JSON.stringify(p.c))) break;
+        }
+      }
+      const miss = [];
+      const items = prods.value.map((p, i) => {
+        const on = i === prodIdx.value, r = on ? result.value : p.res;
+        // нет ответа или последний расчёт этой конструкции не удался (в карточке — прежняя цена)
+        if (!r || (!on && ((p.failKey && p.failKey === JSON.stringify(p.c)) || !resFresh(p)))) { miss.push((on ? meta.name : p.name) || defaultName(i)); return null; }
+        return kpItem((on ? meta.name : p.name) || defaultName(i), r);
+      });
+      if (miss.length) {
+        win?.close();
+        saveOk.value = false;
+        saveMsg.value = 'Не рассчитано: ' + miss.map((n) => '«' + (n || 'без названия') + '»').join(', ') + ' — исправьте и откройте КП ещё раз';
+        return;
+      }
+      try { localStorage.setItem('kp.draft', JSON.stringify({ items, manager: auth.user?.name || '', ts: Date.now(), ...objDraft() })); } catch {
+        win?.close();
+        saveOk.value = false;
+        saveMsg.value = 'Не хватило памяти браузера для КП';
+        return;
+      }
+      if (win && !win.closed) win.location.href = url; else window.open(url, '_blank');
+    }
+
+    /**
+     * Куда сохранять: 'new' — создать заказ (статус и контрагент из блока «Контрагент / Заказ»); у существующего —
+     * обновить статус и (если не было) контрагента. Возвращает номер заказа или null (без заказа).
+     */
+    async function saveTarget(target) {
+      if (target === 'new') {
+        return (await api.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data.id;
+      }
+      if (target) {
+        // у существующего заказа — статус и (если не было) контрагент
+        const cur = orderId.value ? orderInfo.value : orders.value.find((o) => o.id == target);
+        const upd = {};
+        if (cur && cur.status !== dealStatus.value) upd.status = dealStatus.value;
+        if (cur && !cur.client_id && dealClient.value) upd.client_id = dealClient.value.id;
+        if (Object.keys(upd).length) {
+          await api.updateOrder(target, upd);
+          if (orderId.value) orderInfo.value = (await api.order(orderId.value)).data;
+        }
+      }
+      return target;
+    }
 
     async function save(asNew = false, back = false) {
+      if (multiSave.value) return saveMulti();
       if (orderLocked.value) { // ни статус, ни контрагент, ни позиция — до снятия замка
         saveOk.value = false;
         saveMsg.value = LOCK_MSG;
@@ -4260,28 +4517,22 @@ export default {
       }
       saving.value = true;
       saveMsg.value = '';
+      const objMk = objMarkup.value; // куда сохраняем решено до создания заказа
       try {
-        let target = orderId.value || meta.order_id || null;
-        if (target === 'new') {
-          target = (await api.createOrder({ status: dealStatus.value, ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data.id;
-        } else if (target) {
-          // у существующего заказа — статус и (если не было) контрагент
-          const cur = orderId.value ? orderInfo.value : orders.value.find((o) => o.id == target);
-          const upd = {};
-          if (cur && cur.status !== dealStatus.value) upd.status = dealStatus.value;
-          if (cur && !cur.client_id && dealClient.value) upd.client_id = dealClient.value.id;
-          if (Object.keys(upd).length) {
-            await api.updateOrder(target, upd);
-            if (orderId.value) orderInfo.value = (await api.order(orderId.value)).data;
-          }
-        }
-        const payload = { name: meta.name, construction: c.value, order_id: target ? Number(target) : null };
+        const target = await saveTarget(orderId.value || meta.order_id || null);
         let id = calcId.value;
-        if (id && asNew !== true) {
+        const upd = !!id && asNew !== true;
+        // В объект: изделию без своей наценки, которого в этом заказе ещё нет, — наценка объектов (сервер делает так же).
+        // Только в тело запроса: не сохранится (замок, ошибка) — в изделии она не останется «своей» для другого заказа
+        const mk = target && objMk != null && noMk(c.value) && !(upd && calcHome.value != null && String(calcHome.value) === String(target)) ? objMk : null;
+        const payload = { name: meta.name, construction: withMk(c.value, mk), order_id: target ? Number(target) : null };
+        if (upd) {
           await api.updateCalculation(id, payload);
         } else {
           id = (await api.createCalculation(payload)).data.id;
         }
+        if (mk != null) c.value.markup_pct = mk; // как в сохранённом
+        calcHome.value = target || null;
         saveOk.value = true;
         saveMsg.value = 'Сохранено';
         savedItem.value = { total: +t.value.price_total || 0, qty: +t.value.quantity || 1 };
@@ -4295,6 +4546,7 @@ export default {
         }
         if (id !== calcId.value) {
           calcId.value = id;
+          entryCalcId = id; // адрес сменим сами — загружать заново не нужно, черновик — уже под новым номером
           router.replace(orderId.value ? `/orders/${orderId.value}/items/${id}` : `/calc/${id}`);
         }
       } catch (e) {
@@ -4307,25 +4559,39 @@ export default {
     }
 
     // ---------- Черновик: после обновления страницы — тот же расчёт с несохранёнными изменениями ----------
-    const draftKey = () => `ctor.draft:${orderId.value || ''}:${route.params.id || 'new'}`;
+    /**
+     * С какого адреса открыт конструктор (/calc/:id → id, заказ — orderId). Ключи черновиков и «перешли на другой расчёт» —
+     * по нему, а не по открытой карточке списка и не по адресу: после перехода адрес уже новый, а на экране ещё прежнее.
+     * Меняется в load() и там, где конструктор сам меняет адрес (сохранили новый расчёт, в списке осталось одно изделие).
+     */
+    let entryCalcId = null;
+    let entryOrderId = null;
+    const draftKey = () => `ctor.draft:${entryOrderId || ''}:${entryCalcId || 'new'}`;
     sweepDrafts();
     const draftRestored = ref(false);
     let draftBase = 'new';
     let savedJson = '';
     let draftTimer = null;
+    /** Пока загружается другой расчёт (и после сохранения списка) черновик не пишем: на экране ещё прежнее изделие. */
+    let draftOff = false;
+    /** Заказ расчёта с адреса под замком при открытии: его прежний черновик не трогаем (пригодится после снятия замка). */
+    let entryLocked = false;
     /** Отпечаток сохранённой версии: черновик применяется только поверх той же версии. */
     const hashStr = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); };
     const readDraft = () => { try { return JSON.parse(localStorage.getItem(draftKey())); } catch { return null; } };
     const clearDraft = () => { try { localStorage.removeItem(draftKey()); } catch { /* приватный режим */ } };
     function writeDraft() {
-      if (!c.value || orderLocked.value) return; // под замком черновик не пишем (прежний остаётся до снятия замка)
+      if (draftOff || !c.value) return;
+      // несколько изделий — черновик всего списка (черновик расчёта под замком не стираем: его в списке нет)
+      if (multiSave.value) { writeMulti(); if (!entryLocked) clearDraft(); return; }
+      if (orderLocked.value) return; // под замком черновик не пишем (прежний остаётся до снятия замка)
       const json = JSON.stringify(c.value);
       try {
         if (json === savedJson && !draftRestored.value) localStorage.removeItem(draftKey());
         else if (json !== savedJson) localStorage.setItem(draftKey(), JSON.stringify({ base: draftBase, c: c.value, name: meta.name, order_id: meta.order_id, ts: Date.now() }));
       } catch { /* приватный режим или нет места */ }
     }
-    watch([c, () => meta.name], () => { clearTimeout(draftTimer); draftTimer = setTimeout(writeDraft, 300); }, { deep: true });
+    watch([c, () => meta.name], () => queueDraft(), { deep: true });
     /** «Вернуть сохранённый»: забыть черновик и загрузить расчёт заново. */
     function dropDraft() {
       clearDraft();
@@ -4343,26 +4609,38 @@ export default {
       return con;
     }
     let rawBase = null; // отпечаток версии как в базе (до fixDicts) — черновики, записанные до этой правки
+    let loadTok = 0; // номер загрузки: ответы прежней (адрес уже сменили) не применяем
 
     async function load() {
+      draftOff = true; // до конца загрузки: отложенная запись прежнего изделия не ляжет под ключ нового адреса
+      clearTimeout(draftTimer);
+      entryCalcId = route.params.id || null;
+      entryOrderId = route.params.orderId || null;
+      entryLocked = false;
+      const tok = ++loadTok;
       try {
         catalog.value ??= await api.catalog();
+        if (tok !== loadTok) return; // пока грузили, открыли другой адрес — его загрузка и покажет
         saveMsg.value = '';
         let allOrders = [];
         if (orderId.value) {
           const r = await api.order(orderId.value);
+          if (tok !== loadTok) return;
           orderInfo.value = r.data;
           statuses.value = r.statuses;
           dealStatus.value = r.data.status;
         } else {
           const r = await api.orders();
+          if (tok !== loadTok) return;
+          orderInfo.value = null; // пришли из заказа в быстрый расчёт — название и итоги уже не по заказу
           statuses.value = r.statuses;
           allOrders = r.data;
           // куда сохранить: открытые заказы без замка
           orders.value = r.data.filter((o) => !['done', 'lost'].includes(o.status) && !o.locked_at);
         }
-        if (route.params.id) {
-          const r = await api.getCalculation(route.params.id);
+        if (entryCalcId) {
+          const r = await api.getCalculation(entryCalcId);
+          if (tok !== loadTok) return;
           const data = r.data;
           // замок заказа позиции: order_locked от сервера (рядом с data или внутри), в быстром расчёте — ещё и по строке заказа
           const own = !orderId.value && data.order_id ? allOrders.find((o) => o.id == data.order_id) || null : null;
@@ -4371,6 +4649,7 @@ export default {
           savedItem.value = { total: +data.total_price || 0, qty: +data.quantity || 1 };
           if (calcLocked.value && !orderId.value) dealClient.value = own?.client_id ? { id: own.client_id, name: own.client_name, phone: own.client_phone } : null;
           calcId.value = data.id;
+          calcHome.value = data.order_id || null;
           meta.name = data.name;
           meta.order_id = data.order_id || '';
           rawBase = hashStr(JSON.stringify(data.construction));
@@ -4381,6 +4660,7 @@ export default {
           calcOrder.value = null;
           savedItem.value = null;
           calcId.value = null;
+          calcHome.value = null;
           meta.order_id = '';
           meta.name = orderInfo.value ? `Окно ${(orderInfo.value.items?.length || 0) + 1}` : '';
           rawBase = null;
@@ -4396,21 +4676,636 @@ export default {
           c.value = dc;
           if (dr.name) meta.name = dr.name;
           // заказ из черновика — если на нём с тех пор не поставили замок
-          if (dr.order_id !== undefined && !route.params.id && !allOrders.find((o) => o.id == dr.order_id)?.locked_at) meta.order_id = dr.order_id;
+          if (dr.order_id !== undefined && !entryCalcId && !allOrders.find((o) => o.id == dr.order_id)?.locked_at) meta.order_id = dr.order_id;
           draftRestored.value = true;
         } else if (dr) clearDraft();
         selected.value = c.value.root.split ? '0' : '';
         past.value = []; future.value = []; lastSnap = null;
         openMode.value = null; openCells.value = {};
+        entryLocked = orderLocked.value;
+        initProds(); // список изделий быстрого расчёта: это изделие или черновик всего списка
+        draftOff = false;
       } catch (e) {
-        loadError.value = e.message;
+        if (tok === loadTok) loadError.value = e.message;
+      }
+    }
+
+    // ---------- Несколько изделий в быстром расчёте: карточки слева от чертежа ----------
+    /**
+     * Изделия расчёта по порядку (так они лягут в заказ). Открытое изделие живёт, как и раньше, в c / result /
+     * meta.name / calcId — его запись в списке обновляется при смене; остальные хранят своё: конструкцию, последний
+     * ответ расчёта (resKey — тело запроса, по которому он посчитан), историю отмены, номер сохранённого расчёта.
+     * Список — только в быстром расчёте: в заказе изделия — строки заказа.
+     */
+    const prods = shallowRef([]);
+    const prodIdx = ref(0);
+    let prodSeq = 0;
+    const mkProd = (o) => ({ uid: ++prodSeq, name: '', c: null, res: null, resKey: '', resMk: null, calcId: null, orderOf: null, home: null, saved: '', base: '', ver: '', hist: null,
+      locked: false, lockOrder: null, savedItem: null, pending: null, failKey: '', wait: false, err: '', ...o });
+    /**
+     * Отпечаток содержимого сохранённого расчёта так, как его вернёт сервер: PHP хранит {} как [], {"0":…,"1":…} — как
+     * список, порядок ключей не важен. Сравнить «та же ли версия на сервере» без ложных расхождений из-за этого.
+     */
+    function phpNorm(v) {
+      if (Array.isArray(v)) return v.map(phpNorm);
+      if (!v || typeof v !== 'object') return v;
+      const ks = Object.keys(v);
+      if (ks.every((k, i) => k === String(i))) return ks.map((k) => phpNorm(v[k]));
+      return Object.fromEntries(ks.sort().map((k) => [k, phpNorm(v[k])]));
+    }
+    const verOf = (json) => { try { return json ? hashStr(JSON.stringify(phpNorm(JSON.parse(json)))) : ''; } catch { return ''; } };
+    const touchProds = () => triggerRef(prods);
+    const stripOn = computed(() => !orderId.value && !!c.value && prods.value.length > 0);
+    /** Два и больше изделия: «Сохранить» кладёт их все в один заказ, «КП» — по всем. */
+    const multiSave = computed(() => !orderId.value && prods.value.length > 1);
+    function activeProd() { return orderId.value ? null : prods.value[prodIdx.value] || null; }
+    const kindOf = (con) => con?.item || '';
+    const conOf = (i) => (i === prodIdx.value ? c.value : prods.value[i]?.c);
+    const qtyOf = (con) => Math.min(QTY_MAX, Math.max(1, Math.floor(+con?.quantity) || 1));
+    /** Название по умолчанию: «Окно 2», «Москитная сетка 1» — номер среди изделий того же вида до этого места. */
+    function defaultName(i) {
+      const k = kindOf(conOf(i));
+      let n = 0;
+      for (let j = 0; j <= i && j < prods.value.length; j++) if (kindOf(conOf(j)) === k) n++;
+      return ITEM_NAMES[k] + ' ' + Math.max(1, n);
+    }
+    /** Название нового изделия вида kind: следующий номер, не занятый в списке. */
+    function nextName(kind) {
+      const names = new Set(prods.value.map((p, i) => String((i === prodIdx.value ? meta.name : p.name) || '').trim().toLowerCase()));
+      let n = prods.value.filter((_, i) => kindOf(conOf(i)) === kind).length + 1;
+      while (names.has((ITEM_NAMES[kind] + ' ' + n).toLowerCase())) n++;
+      return ITEM_NAMES[kind] + ' ' + n;
+    }
+    /** Ответ расчёта ещё про эту конструкцию (её не меняли после запроса) и с той же наценкой объектов (не сменили «куда»). */
+    const resFresh = (p) => !!p.res && p.resKey !== '' && p.resKey === JSON.stringify(p.c) && (p.resMk ?? null) === prodMk(p);
+    /** Сумма изделия за все штуки по его ответу — как sumAll у открытого. */
+    function resSum(p) {
+      const tt = p.res?.totals;
+      if (!tt) return null;
+      const q = qtyOf(p.c);
+      return +tt.quantity === q && tt.price_total != null ? +tt.price_total : Math.round((+tt.price || 0) * q * 100) / 100;
+    }
+    /** Карточки: эскиз (по ответу расчёта, пока его нет — по дереву конструкции), название, количество. */
+    const strip = computed(() => prods.value.map((p, i) => {
+      const on = i === prodIdx.value;
+      const con = on ? c.value : p.c;
+      const kind = kindOf(con);
+      const g = on ? geo.value : p.res?.geometry;
+      const nm = String((on ? meta.name : p.name) || '').trim();
+      const name = nm || defaultName(i);
+      const qty = on ? qtyNow.value : qtyOf(con);
+      const sum = on ? (result.value ? sumAll.value : null) : resSum(p);
+      return {
+        uid: p.uid, on, wait: p.wait, err: p.err, named: !!nm, name, qty,
+        geo: g || (kind && con ? { item: kind, width: con.width, height: con.height, cells: [] } : null),
+        tpl: !g && !kind && con?.root ? { w: con.width, h: con.height, root: () => con.root } : null,
+        title: name + ' — ' + qty + ' шт' + (con ? ', ' + con.width + '×' + con.height + ' мм' : '') + (sum != null ? ', ' + money(sum) : '')
+          + (p.err ? '\nНе сохранено: ' + p.err : '') + (on ? '' : '\nЩелчок — открыть'),
+      };
+    }));
+    const nWord = (n) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'изделие' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'изделия' : 'изделий'; };
+    /** «Всего: 3 изделия · 5 шт · 250 000 ₸» — по всем карточкам (у открытой — как в карточке цены). */
+    const multiTotal = computed(() => {
+      if (!multiSave.value) return null;
+      let qty = 0, sum = 0, miss = 0, wait = stale.value;
+      prods.value.forEach((p, i) => {
+        const on = i === prodIdx.value;
+        qty += on ? qtyNow.value : qtyOf(p.c);
+        const v = on ? (result.value ? sumAll.value : null) : resSum(p);
+        if (v == null) miss++; else sum += v;
+        if (!on && (p.pending || (p.res && !resFresh(p)))) wait = true;
+      });
+      const n = prods.value.length;
+      return { n, nWord: nWord(n), qty, sum: Math.round(sum * 100) / 100, miss, wait };
+    });
+    /** Ответ на запрос изделия, которое уже не на экране, — в его карточку (если с тех пор его не меняли). */
+    function cacheRes(p, r, body, mk) {
+      if (!prods.value.includes(p) || p === activeProd() || JSON.stringify(p.c) !== body) return;
+      p.res = r;
+      p.resKey = body;
+      p.resMk = mk ?? null;
+      p.failKey = '';
+      touchProds();
+      if (!resFresh(p)) warmUp(); // пока считали, сменили «куда» — наценка уже другая
+    }
+    /** Расчёт изделия, которое не на экране (в фоне или перед тем, как его открыть): ответ — в его карточку. */
+    function calcProd(p) {
+      if (p.pending) return p.pending;
+      const con = p.c;
+      if (!con || !catalog.value) return Promise.resolve();
+      if (!con.item) { syncGaps(catalog.value, con.root); layout(con.root, con.width, con.height); } // как recalc — то же тело запроса
+      const body = JSON.stringify(con);
+      const mk = prodMk(p);
+      let stale = false;
+      p.pending = api.calc(withMk(con, mk)).then((r) => {
+        if (p.c !== con || JSON.stringify(con) !== body) return;
+        p.res = r;
+        p.resKey = body;
+        p.resMk = mk; // наценку сменили, пока считали (галочка «объект», другой заказ) — ответ не свежий, warmUp досчитает
+        stale = mk !== prodMk(p);
+        p.failKey = '';
+        // Размер «по проёму»: изделие вычислил сервер — части пропорционально (как recalc у открытого); пересчёт — по новым размерам
+        if (!con.item && con.size_mode === 'opening' && (r.geometry.width !== con.width || r.geometry.height !== con.height)) {
+          rescale(con.root, r.geometry.width / (con.width || r.geometry.width), r.geometry.height / (con.height || r.geometry.height));
+          con.width = r.geometry.width;
+          con.height = r.geometry.height;
+        }
+      }, () => { if (p.c === con) p.failKey = body; })
+        .finally(() => { p.pending = null; touchProds(); if (stale) warmUp(); });
+      touchProds();
+      return p.pending;
+    }
+    /** Фоном досчитать изделия без свежего ответа: эскизы, «Всего», КП. По одному запросу за раз. */
+    let warming = false;
+    async function warmUp() {
+      if (warming || orderId.value) return;
+      warming = true;
+      const tries = new Map();
+      try {
+        for (;;) {
+          const p = prods.value.find((x, i) => i !== prodIdx.value && x.c && !x.pending && !resFresh(x) && x.failKey !== JSON.stringify(x.c) && (tries.get(x.uid) || 0) < 3);
+          if (!p) break;
+          tries.set(p.uid, (tries.get(p.uid) || 0) + 1);
+          await calcProd(p);
+        }
+      } finally {
+        warming = false;
+      }
+    }
+    /** Цены в справочнике сменились: ответы остальных изделий устарели — досчитать заново. */
+    function staleOthers() {
+      prods.value.forEach((p, i) => { if (i !== prodIdx.value) { p.resKey = ''; p.failKey = ''; } });
+      warmUp();
+    }
+    /** Открытое изделие — в его запись: конструкция, ответ, название, история отмены (недосчитанный шаг — тоже). */
+    function stashActive() {
+      const p = activeProd();
+      if (!p || !c.value) return;
+      clearTimeout(snapTimer);
+      const snap = JSON.stringify(c.value);
+      if (!restoring && lastSnap !== null && snap !== lastSnap) {
+        past.value.push(lastSnap);
+        if (past.value.length > 60) past.value.shift();
+        future.value = [];
+      }
+      restoring = false;
+      lastSnap = snap;
+      p.hist = { past: past.value, future: future.value, lastSnap: snap };
+      p.c = toRaw(c.value);
+      p.res = result.value ? toRaw(result.value) : null;
+      p.resKey = resBody; // правку за миг до смены ещё не считали — resKey не совпадёт, warmUp досчитает
+      p.resMk = resMk;
+      p.home = calcHome.value;
+      p.name = meta.name;
+      p.ver = verNow(p); // версия на сервере, на которой основаны правки (до обновления calcId / saved)
+      p.calcId = calcId.value;
+      p.saved = savedJson;
+      p.base = draftBase;
+      p.locked = calcLocked.value;
+      p.lockOrder = calcOrder.value;
+      p.savedItem = savedItem.value;
+    }
+    const stripList = ref(null);
+    /**
+     * Строки вокруг чертежа — параметры сверху, строка над чертежом («Изнутри / Снаружи», 3D…), подпись и предупреждения
+     * под ним — у окна выше, чем у сетки или стеклопакета, и у разных окон разные. Чтобы чертёж не прыгал при смене
+     * изделия, держим их высоту — наибольшую из виденных (min-height). Высоты окна запоминаются при каждом его показе
+     * (и в браузере — после обновления страницы первой может открыться сетка): одной сетке или стеклопакету — сразу
+     * высоты окна, тогда добавленное потом окно встанет на то же место. Сменилась ширина — меряем заново.
+     */
+    const rowHold = reactive({ bar: 0, sbar: 0, leg: 0, warn: 0 });
+    const ROW_SEL = { bar: '.ctor > .ctor-bar', sbar: '.ctor > .stage > .stage__bar', leg: '.ctor > .stage > .stage-legend', warn: '.ctor > .stage > .warnings' };
+    /**
+     * Собственные высоты строк — без удержания: min-height на миг снимаем у всех сразу (одна перекладка, на экран это
+     * не попадает). С долями пикселя: округлённая вверх высота сдвигала бы чертёж на полпикселя.
+     */
+    function natRows() {
+      const els = {}, held = {}, nat = {};
+      for (const k in ROW_SEL) els[k] = document.querySelector(ROW_SEL[k]);
+      for (const k in els) if (els[k]?.style.minHeight) { held[k] = els[k].style.minHeight; els[k].style.minHeight = ''; }
+      for (const k in els) nat[k] = els[k] ? els[k].getBoundingClientRect().height : 0;
+      for (const k in held) els[k].style.minHeight = held[k];
+      return nat;
+    }
+    const WIN_ROWS = 'ctor.rows';
+    /** Высоты строк окна по ширине строки параметров: [{ w, bar, sbar, leg }], последние — первыми. */
+    let winRows = (() => { try { const a = JSON.parse(localStorage.getItem(WIN_ROWS)); return Array.isArray(a) ? a : []; } catch { return []; } })();
+    function rememberWin(w, nat) {
+      const old = winRows.find((x) => x.w === w);
+      if (old && old.bar === nat.bar && old.sbar === nat.sbar && old.leg === nat.leg) return;
+      winRows = [{ w, bar: nat.bar, sbar: nat.sbar, leg: nat.leg }, ...winRows.filter((x) => x.w !== w)].slice(0, 8);
+      try { localStorage.setItem(WIN_ROWS, JSON.stringify(winRows)); } catch { /* приватный режим */ }
+    }
+    let rowsW = 0;
+    function measureRows() {
+      const set = (k, v) => { if (rowHold[k] !== v) rowHold[k] = v; };
+      if (!stripOn.value || !c.value) { for (const k in rowHold) set(k, 0); return; }
+      const w = document.querySelector(ROW_SEL.bar)?.clientWidth || 0;
+      if (!w) return;
+      if (w !== rowsW) { rowsW = w; for (const k in rowHold) set(k, 0); } // другая ширина — прежние высоты не годятся
+      const nat = natRows();
+      const win = !c.value.item;
+      if (win && result.value) rememberWin(w, nat);
+      const seen = winRows.find((x) => x.w === w);
+      if (multiSave.value) {
+        for (const k of ['bar', 'sbar', 'leg']) set(k, Math.max(rowHold[k], nat[k], seen?.[k] || 0));
+        set('warn', Math.max(rowHold.warn, nat.warn));
+      } else {
+        // одно изделие: окно — как есть; сетка или стеклопакет — высоты окна (добавят окно — чертёж на месте)
+        for (const k of ['bar', 'sbar', 'leg']) set(k, win ? 0 : seen?.[k] || 0);
+        set('warn', 0);
+      }
+    }
+    // после отрисовки: пришёл ответ расчёта, открыли другое изделие, сменили вид изделия, список стал больше одного…
+    watch([result, () => c.value?.item, prodIdx, multiSave, stripOn], measureRows, { flush: 'post' });
+    // сменили, что показывать (подпись под чертежом, кнопки деталей расчёта) — высоты другие, меряем заново
+    watch(() => vis, () => { rowsW = 0; measureRows(); }, { deep: true, flush: 'post' });
+    let barTimer = null;
+    const onBarResize = () => { clearTimeout(barTimer); barTimer = setTimeout(measureRows, 150); };
+    onMounted(() => window.addEventListener('resize', onBarResize));
+    onBeforeUnmount(() => { window.removeEventListener('resize', onBarResize); clearTimeout(barTimer); });
+    function scrollCard(i) {
+      nextTick(() => stripList.value?.children[i]?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    }
+    /**
+     * Открыть изделие i списка (запись прежнего уже обновлена stashActive). Ответы на запросы прежнего на экран не
+     * попадут (seq), вид — с чистого листа, наблюдатели пришедшее изделие не трогают (swapping), пересчёт — только
+     * если ответ в карточке не про эту конструкцию.
+     */
+    function activate(i) {
+      const p = prods.value[i];
+      if (!p) return;
+      swapping = true;
+      clearTimeout(timer);
+      clearTimeout(snapTimer);
+      seq++;
+      shownSeq = seq;
+      busy.value = false;
+      calcDue = false;
+      calcFailed = false;
+      prodIdx.value = i;
+      // вид — с чистого листа: выбор, открытые створки, окна, 3D и «Живой», ошибки
+      selected.value = null;
+      multi.value = []; multiM.value = []; multiU.value = []; manyMode.value = false;
+      openMode.value = null; openCells.value = {};
+      photo.value = false; free3d.value = false;
+      cellModal.value = false; ctx.value = null; jointModal.value = false; priceEdit.value = null; mountDlg.value = false; sealDlg.value = false;
+      tab.value = ''; pop.value = '';
+      error.value = ''; hint.value = ''; saveMsg.value = '';
+      profileChange.value = ''; legendFlash.value = false; lastProf = null;
+      // изделие
+      c.value = p.c;
+      result.value = p.res;
+      resBody = p.res ? p.resKey : '';
+      resMk = p.res ? p.resMk ?? null : null;
+      meta.name = p.name;
+      calcId.value = p.calcId;
+      calcHome.value = p.home ?? null;
+      // ответ в карточке с другой наценкой объектов (сменили «куда») — тот же запрос не пропускать: пересчитать
+      sentJson = resMk === activeMk.value ? resBody : '';
+      lastGood.value = resBody;
+      savedJson = p.saved;
+      draftBase = p.base || hashStr(p.saved);
+      rawBase = null;
+      calcLocked.value = !!p.locked;
+      calcOrder.value = p.lockOrder || null;
+      savedItem.value = p.savedItem || null;
+      past.value = p.hist?.past || [];
+      future.value = p.hist?.future || [];
+      lastSnap = p.hist?.lastSnap ?? JSON.stringify(p.c);
+      restoring = false;
+      selected.value = p.c.item ? '' : p.c.root?.split ? '0' : '';
+      stale.value = false;
+      recalc(); // ответ в карточке про эту же конструкцию — запроса не будет
+      if (busy.value && result.value) stale.value = true;
+      touchProds();
+      // после смены — наблюдатели этого же такта пропускают (снятие флага — после их очереди: nextTick в конце, когда она уже есть)
+      nextTick(() => { swapping = false; });
+      scrollCard(i);
+      warmUp();
+    }
+    /** Номер последнего щелчка по карточке: пока досчитывали одно изделие, выбрали другое — первое не открываем. */
+    let switchTok = 0;
+    async function switchProd(i) {
+      const p = prods.value[i];
+      if (!p || i === prodIdx.value || saving.value) return;
+      pop.value = '';
+      const tok = ++switchTok;
+      // Ещё ни разу не считали (после обновления страницы) — сначала расчёт, чтобы чертёж и цена не пропадали
+      if (!p.res && p.c) {
+        p.wait = true;
+        touchProds();
+        await calcProd(p);
+        p.wait = false;
+        touchProds();
+        if (tok !== switchTok) return;
+      }
+      const j = prods.value.indexOf(p);
+      if (j < 0 || j === prodIdx.value) return;
+      stashActive();
+      activate(j);
+    }
+    /** Новое изделие: окно — как «новый расчёт», но система, цвета, стеклопакет и фурнитура — как у окна рядом; сетка и стеклопакет — как в setItem. */
+    function freshProd(kind) {
+      const con = newConstruction(catalog.value);
+      const list = prods.value.map((_, i) => conOf(i)).filter(Boolean);
+      const act = c.value;
+      const win = act && !kindOf(act) ? act : [...list].reverse().find((x) => !kindOf(x));
+      if (win) {
+        const keys = ['glass_id', 'color_out_id', 'color_in_id', 'mass_color_id', 'panel_color', 'acc', 'acc_manual', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct'];
+        if (sysKind(win.system_id) !== 'door') keys.push('system_id', 'hardware_id', 'hw_params'); // дверную систему новому окну не берём
+        Object.assign(con, JSON.parse(JSON.stringify(pick(win, keys))));
+      }
+      if (kind) {
+        const same = act && kindOf(act) === kind ? act : [...list].reverse().find((x) => kindOf(x) === kind);
+        if (same) Object.assign(con, JSON.parse(JSON.stringify(pick(same, kind === 'mosq' ? ['mosq_system_id', 'mosq_mesh_id', 'acc'] : ['glass_id', 'glass_opts']))));
+        con.item_size = { '': { w: con.width, h: con.height } };
+        con.item = kind;
+        if (kind === 'mosq') { con.width = 700; con.height = 1400; } else { con.width = 1000; con.height = 1000; }
+      }
+      con.quantity = 1;
+      return con;
+    }
+    /** Первое изделие без названия — «Окно 1», как только рядом появилось второе. */
+    function nameFirst() {
+      if (prods.value.length === 1 && !String(meta.name || '').trim()) meta.name = defaultName(0);
+    }
+    const adding = ref(false);
+    /** «+»: окно, сетка или стеклопакет — карточка сразу, открывается, когда посчитано (без пустого чертежа). */
+    async function addProd(kind) {
+      pop.value = '';
+      if (adding.value || saving.value || !catalog.value || !c.value) return;
+      nameFirst();
+      const p = mkProd({ c: freshProd(kind), name: nextName(kind), wait: true });
+      prods.value = [...prods.value, p];
+      scrollCard(prods.value.length - 1);
+      adding.value = true;
+      const tok = ++switchTok;
+      try {
+        await calcProd(p);
+      } finally {
+        adding.value = false;
+        p.wait = false;
+      }
+      p.saved = JSON.stringify(p.c); // «не меняли» — после выравнивания размеров расчётом
+      p.base = hashStr(p.saved);
+      touchProds();
+      const j = prods.value.indexOf(p);
+      if (tok !== switchTok || j < 0) { queueDraft(); return; } // пока считали, открыли другое — не перескакиваем
+      stashActive();
+      activate(j);
+    }
+    /** «Копия»: та же конструкция и тот же ответ расчёта — открывается сразу, без запроса. */
+    function dupProd(i) {
+      if (adding.value || saving.value) return;
+      const on = i === prodIdx.value, src = conOf(i), from = prods.value[i];
+      if (!src || !from) return;
+      nameFirst();
+      const name0 = String((on ? meta.name : from.name) || '').trim() || defaultName(i);
+      const copy = JSON.parse(JSON.stringify(src));
+      const p = mkProd({ c: copy, name: /^(Окно|Москитная сетка|Стеклопакет)( \d+)?$/.test(name0) ? nextName(kindOf(src)) : name0 + ' (копия)',
+        res: on ? (result.value ? toRaw(result.value) : null) : from.res, resKey: on ? resBody : from.resKey, resMk: on ? resMk : from.resMk });
+      p.saved = JSON.stringify(copy);
+      p.base = hashStr(p.saved);
+      switchTok++;
+      stashActive();
+      const list = [...prods.value];
+      list.splice(i + 1, 0, p);
+      prods.value = list;
+      activate(i + 1);
+    }
+    /** ✕ — убрать из списка (на сервере ничего не удаляется). Спрашиваем, только если в изделии есть несохранённое. */
+    async function removeProd(i) {
+      const p = prods.value[i];
+      if (!p || prods.value.length < 2 || saving.value || adding.value) return;
+      const on = i === prodIdx.value;
+      const nm = String((on ? meta.name : p.name) || '').trim() || defaultName(i);
+      const edited = JSON.stringify(conOf(i)) !== (on ? savedJson : p.saved);
+      if (edited && !confirm(`Убрать «${nm}» из расчёта? ` + (p.calcId || (on && calcId.value) ? 'Несохранённые изменения пропадут, сохранённый расчёт останется.' : 'Изделие не сохранено — оно пропадёт.'))) return;
+      pop.value = '';
+      const tok = ++switchTok;
+      if (!on) {
+        const act = prods.value[prodIdx.value];
+        prods.value = prods.value.filter((x) => x !== p);
+        prodIdx.value = prods.value.indexOf(act);
+        listChanged();
+        return;
+      }
+      // Убираем открытое — открыть соседнее (ниже, иначе выше); не считанное — сначала посчитать
+      const next = prods.value[i + 1] || prods.value[i - 1];
+      if (!next.res) {
+        next.wait = true;
+        touchProds();
+        await calcProd(next);
+        next.wait = false;
+        if (tok !== switchTok || !prods.value.includes(p)) { touchProds(); return; }
+      }
+      prods.value = prods.value.filter((x) => x !== p);
+      activate(prods.value.indexOf(next));
+      listChanged();
+    }
+    /** Список сменился: черновик; осталось одно изделие — дальше как обычный расчёт (адрес — по нему). */
+    function listChanged() {
+      touchProds();
+      if (prods.value.length !== 1) { queueDraft(); return; }
+      clearMulti();
+      // «новый заказ» ставили сами, когда стало два изделия, и с тех пор его не меняли — как было у одного изделия
+      if (prevTarget !== null && meta.order_id === 'new') meta.order_id = prevTarget;
+      prevTarget = null;
+      if (!calcId.value) { // как у «нового расчёта»: черновик по адресу /calc ложится поверх пустого изделия
+        savedJson = JSON.stringify(newConstruction(catalog.value));
+        draftBase = hashStr(savedJson);
+      }
+      // адрес меняем сами — загружать заново не нужно; черновик дальше — по этому изделию
+      entryCalcId = calcId.value || null;
+      entryLocked = orderLocked.value;
+      const want = calcId.value ? `/calc/${calcId.value}` : '/calc';
+      if (route.path !== want) router.replace(want).then(queueDraft, queueDraft);
+      else queueDraft();
+    }
+    /** Куда сохранялся расчёт, пока изделие было одно, — если «новый заказ» при втором изделии поставили сами. */
+    let prevTarget = null;
+    // Стало два изделия и больше: без заказа их не сохранить — по умолчанию «новый заказ»
+    watch(multiSave, (on) => {
+      if (!on) return;
+      draftRestored.value = false;
+      const tg = meta.order_id;
+      if (!tg || (tg !== 'new' && !orders.value.some((o) => o.id == tg))) {
+        prevTarget = tg ?? '';
+        meta.order_id = 'new';
+      }
+    });
+
+    /** С какого адреса начат список: черновик подставляется на том же (/calc или /calc/:id). */
+    const entryKey = () => String(entryCalcId || 'new');
+    // Черновик списка: ctor.draft::multi:new (или :multi:<id>) — все изделия и какое открыто (обновили страницу — список на месте).
+    // Свой у каждого адреса: список, начатый с сохранённого расчёта, не затирает список «нового расчёта».
+    const multiKey = () => `ctor.draft:${entryOrderId || ''}:multi:${entryKey()}`;
+    const readMulti = () => { try { return JSON.parse(localStorage.getItem(multiKey())); } catch { return null; } };
+    const clearMulti = () => { try { localStorage.removeItem(multiKey()); } catch { /* приватный режим */ } };
+    function queueDraft() {
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => { draftTimer = null; writeDraft(); }, 300);
+    }
+    /** Отпечаток сохранённой версии открытого изделия (тот же расчёт и тот же сохранённый текст — прежний, без пересчёта). */
+    const verNow = (p) => (!calcId.value ? '' : p?.ver && p.calcId === calcId.value && p.saved === savedJson ? p.ver : verOf(savedJson));
+    function writeMulti() {
+      const items = prods.value.map((p, i) => {
+        const on = i === prodIdx.value;
+        return { name: on ? meta.name : p.name, c: on ? c.value : p.c, calcId: on ? calcId.value : p.calcId, orderOf: p.orderOf,
+          home: on ? calcHome.value : p.home, base: on ? draftBase : p.base, ver: on ? verNow(p) : p.ver };
+      });
+      try {
+        localStorage.setItem(multiKey(), JSON.stringify({ entry: entryKey(), idx: prodIdx.value, order_id: meta.order_id, order_was: prevTarget, ts: Date.now(), items }));
+      } catch { /* приватный режим или нет места */ }
+    }
+    /** После load(): список из одного изделия; черновик списка с этого же адреса — весь список. */
+    function initProds() {
+      switchTok++;
+      saveStep.value = '';
+      prevTarget = null;
+      if (orderId.value) { prods.value = []; prodIdx.value = 0; return; }
+      prods.value = [mkProd({ name: meta.name, calcId: calcId.value, orderOf: calcId.value && meta.order_id && meta.order_id !== 'new' ? meta.order_id : null, home: calcId.value ? calcHome.value : null,
+        saved: savedJson, base: draftBase, ver: calcId.value ? verOf(savedJson) : '', locked: calcLocked.value, lockOrder: calcOrder.value, savedItem: savedItem.value })];
+      prodIdx.value = 0;
+      const md = readMulti();
+      if (md && Array.isArray(md.items) && md.items.length > 1 && md.entry === entryKey()) restoreMulti(md);
+    }
+    function restoreMulti(md) {
+      const list = md.items.filter((x) => x && x.c && typeof x.c === 'object' && x.c.root)
+        .map((x) => mkProd({ name: String(x.name || ''), c: fixDicts(x.c), calcId: x.calcId || null, orderOf: x.orderOf || null, home: x.calcId ? x.home ?? x.orderOf ?? null : null, base: x.base || '', ver: x.ver || '' }));
+      if (list.length < 2) return;
+      // расчёт с адреса уже загружен: его замок и сохранённая версия — из ответа сервера
+      const own = calcId.value && list.find((p) => String(p.calcId) === String(calcId.value));
+      let outdated = false;
+      if (own) {
+        const v = verOf(savedJson);
+        // Список записан поверх другой версии: расчёт с тех пор сохранили в другом месте (в заказе, на другом компьютере) —
+        // копия из черновика устарела, берём с сервера (как черновик одного изделия: применяется только к той же версии)
+        outdated = own.ver ? own.ver !== v : own.base !== draftBase && own.base !== rawBase;
+        if (outdated) Object.assign(own, { c: toRaw(c.value), name: meta.name });
+        Object.assign(own, { locked: calcLocked.value, lockOrder: calcOrder.value, savedItem: savedItem.value, saved: savedJson, base: draftBase, ver: v, home: calcHome.value });
+      }
+      prods.value = list;
+      prevTarget = md.order_was ?? null;
+      const tg = md.order_id;
+      meta.order_id = tg === 'new' || (tg && orders.value.some((o) => o.id == tg)) ? tg : 'new';
+      draftRestored.value = false;
+      activate(Math.min(Math.max(0, Math.floor(+md.idx) || 0), list.length - 1));
+      if (outdated) {
+        saveOk.value = false;
+        saveMsg.value = `«${own.name || 'Расчёт'}» после этого изменили в другом месте — в его карточке сохранённая версия, несохранённые правки этого изделия не применены`;
+      }
+    }
+
+    // ----- «Сохранить» с несколькими изделиями: заказ (новый или выбранный) и все изделия в него по порядку -----
+    const saveStep = ref('');
+    async function saveMulti() {
+      if (saving.value) return;
+      stashActive();
+      const list = prods.value, n = list.length;
+      list.forEach((p, i) => { if (!String(p.name || '').trim()) p.name = defaultName(i); });
+      meta.name = list[prodIdx.value].name;
+      const t0 = meta.order_id;
+      if (t0 && t0 !== 'new' && !orders.value.some((o) => o.id == t0)) {
+        saveOk.value = false;
+        saveMsg.value = 'Этот заказ закрыт или под замком — выберите другой заказ или «+ новый заказ»';
+        return;
+      }
+      saving.value = true;
+      saveMsg.value = '';
+      list.forEach((p) => { p.err = ''; });
+      touchProds();
+      const objMk = objMarkup.value; // в объект: изделия без своей наценки — по наценке объектов
+      let target = null, k = -1;
+      try {
+        if (!t0 || t0 === 'new') {
+          saveStep.value = 'Создаю заказ…';
+          const o = (await api.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data;
+          target = o.id;
+          // заказ уже есть: сбой на изделии — повторное «Сохранить» допишет в него же, второй заказ не создаётся
+          orders.value = [{ id: o.id, number: o.number, status: o.status || dealStatus.value, is_object: o.is_object ?? (objNew.value ? 1 : 0), discount_pct: o.discount_pct ?? 0, client_id: o.client_id ?? dealClient.value?.id ?? null,
+            client_name: o.client?.name || o.client_name || dealClient.value?.name || '', client_phone: o.client?.phone || dealClient.value?.phone || '' }, ...orders.value];
+          meta.order_id = o.id;
+        } else {
+          saveStep.value = 'Заказ…';
+          target = await saveTarget(t0);
+        }
+        for (k = 0; k < n; k++) {
+          const p = list[k], on = k === prodIdx.value;
+          const con = on ? c.value : p.c;
+          saveStep.value = `Сохраняю ${k + 1} из ${n}: «${p.name}»…`;
+          let home = null; // заказ, где расчёт уже лежит (по серверу)
+          // свой расчёт этого заказа (или ещё без заказа) — обновить; расчёт другого заказа — копия в этот
+          let put = !!p.calcId && !p.locked && (!p.orderOf || String(p.orderOf) === String(target));
+          if (put) {
+            // Сохранённый расчёт могли изменить в другом месте, пока висел список (черновик живёт до 14 дней) — не затирать молча
+            const r = await api.getCalculation(p.calcId).catch((e) => { if (e?.status === 404) return null; throw e; });
+            const srv = r?.data;
+            if (!srv || (srv.order_id && String(srv.order_id) !== String(target))) put = false; // удалён или уже в другом заказе — копией в этот
+            else if (p.ver && verOf(JSON.stringify(srv.construction)) !== p.ver) {
+              const fresh = fixDicts(srv.construction);
+              Object.assign(p, { c: fresh, name: srv.name || p.name, saved: JSON.stringify(fresh), res: null, resKey: '', failKey: '', hist: null });
+              p.base = hashStr(p.saved);
+              p.ver = verOf(p.saved);
+              if (on) activate(k); else warmUp();
+              throw new Error('его изменили в другом месте — в карточке теперь сохранённая версия, проверьте и нажмите «Сохранить» ещё раз');
+            }
+            if (put) home = srv.order_id || null;
+          }
+          // В объект: изделию без своей наценки, которого в этом заказе ещё нет, — наценка объектов (как на экране и на сервере).
+          // Только в тело запроса; в изделие — после сохранения (сбой или замок не оставят её «своей»)
+          const mk = objMk != null && noMk(con) && !(put && home != null && String(home) === String(target)) ? objMk : null;
+          const payload = { name: p.name, construction: withMk(con, mk), order_id: Number(target) };
+          if (put) await api.updateCalculation(p.calcId, payload);
+          else {
+            p.calcId = (await api.createCalculation(payload)).data.id;
+            p.locked = false;
+            if (on) { calcId.value = p.calcId; calcLocked.value = false; }
+          }
+          if (mk != null) con.markup_pct = mk;
+          p.orderOf = target;
+          p.home = target;
+          if (on) calcHome.value = target;
+          p.saved = JSON.stringify(con);
+          p.base = hashStr(p.saved);
+          p.ver = verOf(p.saved);
+          if (on) { savedJson = p.saved; draftBase = p.base; }
+        }
+        draftOff = true;
+        clearTimeout(draftTimer);
+        clearMulti();
+        if (!entryLocked) clearDraft();
+        saveOk.value = true;
+        saveMsg.value = 'Сохранено: ' + n + ' ' + nWord(n);
+        router.push(`/orders/${target}`);
+      } catch (e) {
+        saveOk.value = false;
+        const msg = e.errors ? Object.values(e.errors).join('; ') : e.message;
+        const p = k >= 0 ? list[k] : null;
+        if (p) p.err = msg;
+        saveMsg.value = (p ? `Не сохранено «${p.name}» (${k + 1} из ${n}): ` : t0 && t0 !== 'new' ? 'Заказ не обновлён: ' : 'Заказ не создан: ') + msg
+          + (k > 0 ? '. ' + (k === 1 ? 'Первое изделие уже в заказе' : `Первые ${k} ${nWord(k)} уже в заказе`) + ' — «Сохранить» ещё раз допишет остальные' : '');
+        if (e?.status === 423 && target) { // заказ закрыли замком, пока сохраняли — выбрать другой
+          orders.value = orders.value.filter((o) => String(o.id) !== String(target));
+          meta.order_id = 'new';
+        }
+        queueDraft();
+      } finally {
+        saving.value = false;
+        saveStep.value = '';
+        touchProds();
       }
     }
 
     onMounted(load);
-    // Переход между расчётами (или на «новый») внутри конструктора; после сохранения id уже совпадает.
-    watch(() => route.params.id, (id) => {
-      if (String(id ?? '') !== String(calcId.value ?? '')) load();
+    // Переход между расчётами (или на «новый», в заказ) внутри конструктора. Сравниваем с адресом, с которого открыт
+    // конструктор (не с открытой карточкой списка); адрес, сменённый самим конструктором, entryCalcId уже совпадает.
+    watch(() => [route.params.id, route.params.orderId], ([id, oid]) => {
+      if (String(id ?? '') === String(entryCalcId ?? '') && String(oid ?? '') === String(entryOrderId ?? '')) return;
+      // правка за миг до перехода — в черновик прежнего адреса (ключи ещё по нему), потом загрузка нового
+      if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; writeDraft(); }
+      load();
     });
 
     return { beadFor, inFit, openKp, kpTitle, hwView, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
@@ -4418,7 +5313,7 @@ export default {
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
@@ -4430,11 +5325,12 @@ export default {
       jointModal, openJointModal, jointDefaults, jointNums, jointSection, CONN_ICONS, ADDON_ICONS, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
-      cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, multi, manyMode, targets, setAll, setSashAll,
+      cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
       select, applyTemplate, setSize, doSplit, doMerge, setPart,
       save: () => save(false), saveAsNew: () => save(true), saveAndBack: () => save(false, true),
+      ITEM_NAMES, rowHold, prods, prodIdx, strip, stripOn, stripList, multiSave, multiTotal, saveStep, adding, switchProd, addProd, dupProd, removeProd,
     };
   },
 };

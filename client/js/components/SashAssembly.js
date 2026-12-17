@@ -9,6 +9,7 @@
  */
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { sashKit, assemblyScheme } from '../hwkit/assembly.js';
+import { COVER_HEX, coverHex } from '../hwkit/colors.js';
 
 const OPEN = { tilt_turn: 'поворотно-откидная', turn: 'поворотная', tilt: 'откидная', slide: 'раздвижная' };
 const kindOf = (type) => Object.keys(OPEN).find((k) => String(type || '').startsWith(k)) || '';
@@ -22,7 +23,6 @@ const SIDE_NAMES = { handle: 'Сторона ручки', hinge: 'Сзади (п
 const CORNER_NAMES = { corner_th: 'Угол: верх у ручки', corner_bh: 'Угол: низ у ручки', corner_tp: 'Угол: верх у петель', corner_bp: 'Угол: низ у петель' };
 /** Узлы, которых на створке бывает только по одному. */
 const ONE = { drive: 'привод', scissors: 'ножницы', handle: 'ручка', bolt: 'шпингалет / низ створки' };
-const COVER_HEX = { B: '#ffffff', W: '#ffffff', K: '#7a4a2b', A: '#3b4149', BLACK: '#121212', S: '#c0c4ca', G: '#c9a44c' };
 /** Детали без места на стороне (ставятся как в составе). */
 const NO_GEO = ['striker', 'cover', 'handle', 'hinge_top', 'hinge_bottom', 'hinge_mid', 'microlift', 'extra'];
 const SLOT_LABEL = { drive: 'Привод', corner: 'Угловые передачи', bolt: 'Шпингалет / низ', scissors: 'Ножницы', scissors_drive: 'Привод ножниц (прижим)',
@@ -57,6 +57,8 @@ export default {
     hwParams: { type: Object, default: () => ({}) },
     /** Узел створки по пути — что выбрано на ней (цвет ручки, накладки). */
     nodeAt: { type: Function, default: null },
+    /** Цвета комплектующих изделия по расчёту (geometry.acc: handle, hinge_cover → #RRGGBB) — ручка и накладки на схеме. */
+    acc: { type: Object, default: () => ({}) },
   },
   emits: ['edit'],
   template: `
@@ -92,8 +94,8 @@ export default {
               <small class="asm-pop__lbl">Заменить на<span v-if="popRow.edited === 'swap'" class="muted"> · сейчас заменено</span></small>
               <div class="asm-pop__cells">
                 <button v-for="a in popRow.alts" :key="a.id" type="button" class="asm-cell" :class="{ 'is-var': !a.active }"
-                        :title="a.sku + ' — ' + a.name + (a.locks ? ' · цапф: ' + a.locks : '') + (a.part_len ? ' · ' + a.part_len + ' мм' : '') + (a.active ? '' : ' (вариант)')"
-                        @click="swap(popRow, a.id)"><b>{{ a.sku }}</b><small v-if="a.locks">{{ a.locks }} ц.</small></button>
+                        :title="a.sku + ' — ' + a.name + (a.locks ? ' · цапф: ' + a.locks + (a.cam === 'v' ? ', грибовидные' : a.cam ? ', роликовые' : '') : '') + (a.part_len ? ' · ' + a.part_len + ' мм' : '') + (a.active ? '' : ' (вариант)')"
+                        @click="swap(popRow, a.id)"><b>{{ a.sku }}</b><small v-if="a.locks">{{ a.locks }} ц.<template v-if="a.cam === 'v'"> гриб.</template></small></button>
               </div>
             </template>
             <small v-else-if="popRow.slot !== 'handle' && popRow.slot !== 'cover'" class="asm-pop__lbl muted">Замен в составе нет — добавьте детали в «Комплектации фурнитуры».</small>
@@ -110,7 +112,7 @@ export default {
               <div class="asm-pop__cells">
                 <button type="button" class="asm-cell" :class="{ 'is-on': !nowNode.cover }" @click="act('cover', { code: '' })" title="Авто: в тон ручке створки или по накладкам изделия">авто</button>
                 <button v-for="v in coverVals" :key="v.k" type="button" class="asm-cell" :class="{ 'is-on': nowNode.cover === v.k }" :title="v.t"
-                        @click="act('cover', { code: v.k })"><i class="asm-sw" :style="{ background: COVER_HEX[v.k] || '#ddd' }"></i>{{ v.t }}</button>
+                        @click="act('cover', { code: v.k })"><i class="asm-sw" :style="{ background: coverSw(v.k) || '#ddd' }"></i>{{ v.t }}</button>
               </div>
             </template>
             <div class="asm-pop__ft"><button type="button" class="btn btn--danger btn--xs" @click="remove(popRow)">Убрать из створки</button></div>
@@ -156,8 +158,46 @@ export default {
     const cur = ref(props.start);
     const now = computed(() => sashes.value.find((s) => s.path === cur.value) || sashes.value[0] || {});
     watch(sashes, (l) => { if (!l.some((s) => s.path === cur.value)) cur.value = l[0]?.path || ''; }, { immediate: true });
+    const nowNode = computed(() => {
+      const n = props.nodeAt ? props.nodeAt(now.value.path) : null;
+      return { acc_handle: n?.acc_handle ?? null, cover: n?.hw_params?.cover ?? null };
+    });
+    /**
+     * Цвет ручки и накладок на схеме. Свой выбор створки (цвет ручки, код накладок) — сразу, до пересчёта;
+     * накладки «авто» при своём цвете ручки — в тон ей, как подберёт расчёт (HwKit::resolve, «@hinge_cover»: первые 4 буквы
+     * цвета ручки в названии цвета накладок); иначе — по расчёту: накладки — как в комплекте створки, ручка и накладки
+     * без набора — цвета изделия (acc).
+     */
+    const norm = (s) => String(s || '').trim().toLowerCase().replace(/ё/g, 'е');
+    // Цвета — строками: схема (сотни КБ SVG) перестраивается, только когда цвет сменился, а не при каждой отрисовке родителя
+    // (список цветов ручек приходит новым массивом)
+    const ownHandle = computed(() => {
+      const id = props.nodeAt ? nowNode.value.acc_handle : null;
+      const h = id ? props.handleColors.find((x) => +x.id === +id) : null;
+      return h ? (h.hex || '') + '|' + (h.name || '') : id ? '|' : '';
+    });
+    const handleHex = computed(() => {
+      const cell = now.value.cell;
+      if (!cell) return '';
+      const own = !props.nodeAt ? cell.handle_hex || '' : ownHandle.value ? ownHandle.value.split('|')[0] || cell.handle_hex || '' : '';
+      return own || props.acc?.handle || '';
+    });
+    /** #RRGGBB накладок по коду параметра «cover»: цвет справочника из расчёта (hw_kit.cover_hexes), иначе — палитра схемы. */
+    const coverSw = (k) => now.value.cell?.hw_kit?.cover_hexes?.[k] || COVER_HEX[k] || '';
+    const coverHexNow = computed(() => {
+      const cell = now.value.cell;
+      if (!cell) return '';
+      let code = props.nodeAt ? nowNode.value.cover || '' : '';
+      const hName = ownHandle.value.split('|')[1] || '';
+      if (!code && hName && cell.hw_kit?.items?.some((i) => i.slot === 'cover')) {
+        const c = norm(hName).slice(0, 4);
+        if (c.length >= 3) code = coverVals.value.find((v) => norm(v.t).includes(c))?.k || '';
+      }
+      return (code && coverSw(code)) || coverHex(cell, props.acc || {});
+    });
     const scheme = computed(() => {
-      const kit = now.value.cell ? sashKit(now.value.cell) : null;
+      const cell = now.value.cell;
+      const kit = cell ? sashKit(cell, { handle: handleHex.value, cover: coverHexNow.value }) : null;
       return kit ? assemblyScheme(kit, { listInSvg: false }) : null;
     });
     /** Список — поверх створки схемы: проценты от рамки рисунка (у рамки те же пропорции, что у viewBox). */
@@ -232,10 +272,6 @@ export default {
       sel.value = no;
       pop.value = { no, ...place(e) };
     }
-    const nowNode = computed(() => {
-      const n = props.nodeAt ? props.nodeAt(now.value.path) : null;
-      return { acc_handle: n?.acc_handle ?? null, cover: n?.hw_params?.cover ?? null };
-    });
     const emit = (op, extra = {}) => send('edit', { path: now.value.path, op, ...extra });
     const act = (op, extra) => { emit(op, extra); pop.value = null; };
     const swap = (row, to) => act('swap', { it: row, to });
@@ -359,7 +395,7 @@ export default {
     watch(cur, () => { adding.value = null; undo.value = null; });
     return {
       sashes, cur, now, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
-      coverVals, COVER_HEX, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
+      coverVals, coverSw, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };
   },
 };

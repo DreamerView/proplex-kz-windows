@@ -5,7 +5,7 @@ import SettingsForm from '../components/SettingsForm.js';
 import { PLACEHOLDERS, renderTemplate, contractValues, sampleDoc } from '../docs.js';
 
 const TABS = { requisites: 'Реквизиты и КП', templates: 'Договоры и счета' };
-const CLIENT_TYPES = { person: 'физлицо', company: 'юрлицо / ИП', any: 'любой' };
+const CLIENT_TYPES = { person: 'физлицо', company: 'юрлицо / ИП', object: 'объект', any: 'любой' };
 
 export default {
   name: 'CompanyView',
@@ -30,6 +30,12 @@ export default {
         <h2 class="card__title">Налоги и риски</h2>
         <p class="muted small">Подставляются в экономику каждого заказа: налог — с выручки (в заказе можно поставить свой процент), риски — процент для строки «Риски, резерв» в доп. расходах.</p>
         <settings-form grp="orders"/>
+      </section>
+      <section class="card">
+        <h2 class="card__title">Объекты</h2>
+        <p class="muted small">Для объектовых заказов (стройка, офис, школа): своя наценка и скидка, резерв на риски, а в КП — этапы работ, график оплаты с суммами,
+          гарантии, риски и обязанности заказчика. График, гарантию и риски можно поменять в самом заказе («Условия объекта»).</p>
+        <settings-form grp="object"/>
       </section>
     </div>
 
@@ -100,14 +106,14 @@ export default {
     }
     async function loadCompany() {
       const out = {};
-      for (const g of ['company', 'kp', 'docs']) for (const r of (await api.adminList(`settings?grp=${g}`)).data) out[r.skey] = r.value;
+      for (const g of ['company', 'kp', 'docs', 'object']) for (const r of (await api.adminList(`settings?grp=${g}`)).data) out[r.skey] = r.value;
       company.value = out;
     }
     watch(tab, (t) => { if (t === 'templates') { loadTemplates(cur.value?.id); loadCompany(); } }, { immediate: true });
 
     const previewHtml = computed(() => {
       if (!cur.value) return '';
-      const doc = sampleDoc(company.value, cur.value.client_type === 'company' ? 'company' : 'person');
+      const doc = sampleDoc(company.value, ['company', 'object'].includes(cur.value.client_type) ? cur.value.client_type : 'person');
       return renderTemplate(cur.value.body, contractValues(doc));
     });
 

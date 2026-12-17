@@ -218,7 +218,7 @@ final class PriceController
             foreach ($pdo->query($q)->fetchAll() as $a) $cand[] = ['table' => 'articles', 'kind' => 'Номенклатура · ' . ($a['sys'] ?? 'общая')] + $a;
         }
         if ($where !== 'articles') {
-            $q = 'SELECT a.id, a.sku, a.name, a.price, c.currency, a.unit, c.name catalog FROM ' . self::t('hw_articles') . ' a JOIN ' . self::t('hw_catalogs') . " c ON c.id = a.catalog_id WHERE a.sku <> ''" . ($sup ? ' AND c.supplier_id = ' . $sup : '');
+            $q = 'SELECT a.id, a.sku, a.name, a.price, c.currency, a.unit, c.name catalog FROM ' . self::t('hw_articles') . ' a JOIN ' . self::t('hw_catalogs') . " c ON c.id = a.catalog_id WHERE a.sku <> ''" . ($sup ? ' AND COALESCE(a.supplier_id, c.supplier_id) = ' . $sup : '');
             foreach ($pdo->query($q)->fetchAll() as $a) $cand[] = ['table' => 'hw_articles', 'kind' => 'Фурнитура: ' . $a['catalog']] + $a;
         }
         $exact = $loose = [];

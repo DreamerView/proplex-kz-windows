@@ -19,7 +19,7 @@ final class AdminController
             'code' => 's', 'brand' => 'so', 'brand_id' => 'in', 'openings' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
             'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'i', 'glass_gap' => 'i',
             'mullion_add' => 'i', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'i', 'weld_allow' => 'i', 'reinf_inset' => 'i', 'reinf_inset_mullion' => 'i', 'screw_step_frame' => 'in', 'screw_step_sash' => 'in', 'screw_step_mullion' => 'in', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
-            'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f', 'hw_axis' => 'in', 'bead_table' => 'b',
+            'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f', 'hw_axis' => 'in', 'door_backset' => 'in', 'bead_table' => 'b',
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
@@ -40,7 +40,9 @@ final class AdminController
         'hw_catalogs' => ['name' => 's', 'brand' => 'so', 'brand_id' => 'in', 'kind' => 's', 'supplier_id' => 'in', 'currency' => 's', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
         'hw_articles' => ['catalog_id' => 'i', 'grp' => 's', 'slot' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'pack_qty' => 'fn',
             'screws' => 'i', 'screw_id' => 'in', 'locks' => 'i', 'axis' => 'so', 'ffb_from' => 'in', 'ffb_to' => 'in', 'ffh_from' => 'in', 'ffh_to' => 'in',
-            'part_len' => 'in', 'max_kg' => 'in', 'mount_on' => 's', 'color' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b', 'cam' => 'so', 'hand' => 'so'],
+            'part_len' => 'in', 'max_kg' => 'in', 'mount_on' => 's', 'color' => 'so', 'note' => 'so', 'sort' => 'i', 'active' => 'b', 'cam' => 'so', 'hand' => 'so',
+            // Свой поставщик товара (пусто — поставщик каталога): петли, ручки, цилиндры одного набора — у разных поставщиков
+            'supplier_id' => 'in'],
         // Параметры комплектации набора фурнитуры (конфигуратор): код, значения «код=название|…», по умолчанию, связь с опциями
         'hw_params' => ['hardware_id' => 'i', 'code' => 's', 'name' => 's', 'vals' => 't', 'def' => 'so', 'from_opt' => 'so', 'per_sash' => 'b', 'note' => 'so', 'sort' => 'i'],
         'hw_option_items' => ['option_id' => 'i', 'article_id' => 'i', 'qty' => 'f', 'per' => 's', 'note' => 'so', 'sort' => 'i'],
@@ -96,7 +98,7 @@ final class AdminController
         'colors.texture' => ['plain', 'wood'],
         'colors.base' => ['white', 'brown', 'caramel'],
         'doc_templates.type' => ['contract'],
-        'doc_templates.client_type' => ['any', 'person', 'company'],
+        'doc_templates.client_type' => ['any', 'person', 'company', 'object'],
         'acc_colors.element' => ['handle', 'seal', 'hinge_cover', 'sill', 'drip', 'mosquito'],
         'systems.mullion_joint' => ['mech', 'weld'],
         'glass.kind' => ['glass', 'panel'],
@@ -137,7 +139,7 @@ final class AdminController
             // Цех на планшете: участки, расценки и настройки планшетов — право «цех на планшетах»; модули — администратор
             $table === 'shop_stations', $table === 'settings' && $settingGrp === 'shop' => ['shop'],
             $table === 'settings' && $settingGrp === 'modules' => ['system'],
-            $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders'], true) ? ['company'] : ['rules'],
+            $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders', 'object'], true) ? ['company'] : ['rules'],
             in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors',
                 'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'mosq_kit', 'reinf_catalog', 'wall_types', 'mount_fixings', 'seam_layers', 'install_services'], true) => ['catalog'],
             $table === 'product_templates' => ['rules', 'calc'],
@@ -250,6 +252,16 @@ final class AdminController
                 throw new HttpException('Ошибка валидации', 422, ['value' => 'Нужно число или пусто']);
             }
             if ($type === 'number' || $type === 'number_opt') $data['value'] = str_replace(',', '.', trim((string)$data['value']));
+            // График оплаты объекта: строка — платёж «Аванс — 50%», всего 100% (пусто — без графика)
+            if ($type === 'schedule') {
+                $data['value'] = trim(str_replace("\r", '', (string)$data['value']));
+                if ($data['value'] !== '') ObjectController::schedule($data['value'], 'value');
+            }
+            // Объекты: наценка 0–1000 %, скидка и риски 0–100 %
+            $lim = ['obj_markup_pct' => 1000, 'obj_discount_pct' => 100, 'obj_risk_pct' => 100][$before['skey'] ?? ''] ?? null;
+            if ($lim !== null && $data['value'] !== '' && ((float)$data['value'] < 0 || (float)$data['value'] > $lim)) {
+                throw new HttpException('Ошибка валидации', 422, ['value' => "От 0 до $lim %"]);
+            }
         }
         if ($data) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($data)));
@@ -407,6 +419,10 @@ final class AdminController
                 $errors[$col] = 'Недопустимое значение';
             }
         }
+        // Дорнмасс замка двери у системы: пусто или 15–100 мм (25, 30, 35, 40, 45…)
+        if ($table === 'systems' && isset($out['door_backset']) && !isset($errors['door_backset']) && ($out['door_backset'] < 15 || $out['door_backset'] > 100)) {
+            $errors['door_backset'] = 'Дорнмасс — от 15 до 100 мм или пусто';
+        }
         // Формат листа стекла: размер в мм, от 100 до 9000
         if ($table === 'glass_sheets') {
             foreach (['w' => 'Ширина', 'h' => 'Высота'] as $c => $t) {
@@ -446,11 +462,16 @@ final class AdminController
             if (isset($out['code']) && !isset($errors['code']) && !preg_match('/^[a-z][a-z0-9_]{0,19}$/', (string)$out['code'])) $errors['code'] = 'Код: латиница в нижнем регистре, цифры, «_», до 20 знаков';
             if (isset($out['stage']) && $out['stage'] !== null && !in_array($out['stage'], array_column(ProductionController::stages(), 'code'), true)) $errors['stage'] = 'Нет такого этапа цеха';
         }
-        // Состав фурнитуры: открывание — any или список; условие — коды опций и параметры (проверка синтаксиса)
+        // Состав фурнитуры: открывание — any или список (окна: tilt_turn, turn, tilt; дверь: door, door_passive — не вперемешку);
+        // условие — коды опций и параметры (проверка синтаксиса)
         if ($table === 'hw_items' && isset($out['opening'])) {
             $ops = array_values(array_unique(array_filter(array_map('trim', explode(',', str_replace(' ', '', (string)$out['opening']))))));
-            if (!$ops || array_diff($ops, ['any', 'turn', 'tilt_turn', 'tilt']) || (in_array('any', $ops, true) && count($ops) > 1)) $errors['opening'] = 'any или список: tilt_turn, turn, tilt';
-            else $out['opening'] = implode(',', $ops);
+            $doorOps = array_filter($ops, fn($o) => str_starts_with($o, 'door'));
+            if (!$ops || array_diff($ops, ['any', ...array_keys(\App\Calc\HwKit::OPENINGS)]) || (in_array('any', $ops, true) && count($ops) > 1)) {
+                $errors['opening'] = 'any или список: tilt_turn, turn, tilt (окна) либо door, door_passive (дверь)';
+            } elseif ($doorOps && count($doorOps) < count($ops)) {
+                $errors['opening'] = 'Оконные и дверные открывания в одном правиле не смешиваются';
+            } else $out['opening'] = implode(',', $ops);
         }
         if ($table === 'hw_items' && isset($out['opt']) && $out['opt'] !== null) {
             $out['opt'] = preg_replace('/\s+/', ' ', $out['opt']);

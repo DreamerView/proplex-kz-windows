@@ -6,11 +6,13 @@ namespace App\Calc;
 /**
  * Подбор деталей фурнитуры для одной створки по составу (pw_hw_items) — общий для расчёта, «примерки» и конфигуратора.
  *
- * Деталь входит в комплект, если подходит по типу открывания (any или список через запятую), размеру створки по фальцу
+ * Деталь входит в комплект, если подходит по типу открывания (any или список через запятую; дверь — door, пассивная створка
+ * штульповой двери — door_passive: замок, цилиндр, ручка и доводчик ставятся на неё, только если она указана явно), размеру створки по фальцу
  * (ширина/высота от–до), массе створки (кг от–до) и условию (opt):
  *   «code» — выбрана опция клиента; «!code» — не выбрана;
  *   «param=v» / «param=a,b» / «param!=v» — параметр комплектации набора (pw_hw_params: цапфы, петли, низ, ось паза…);
- *   «hand=L» / «hand=R» — сторона петель створки (L — петли слева, вид изнутри);
+ *   «hand=L» / «hand=R» — сторона петель створки (L — петли слева, вид изнутри); у двери ещё «dir=in» / «dir=out» — открывание внутрь / наружу;
+ *   «closer» — у изделия заказан доводчик (дверь; код есть только у активной створки — доводчик один на изделие);
  *   термы через пробел — все сразу (И), варианты внутри терма через «|» — любой (ИЛИ): «cam=v|burglar hinges!=hidden».
  * Правка конкретной створки (node.hw_edit): remove — убрать детали, swap — заменить деталь другой из состава,
  * add — добавить детали (id, qty).
@@ -24,6 +26,8 @@ final class HwKit
         'mid_lock' => 'Промежуточное запирание', 'mid_press' => 'Средний прижим (петли)', 'v_lock' => 'Вертикальный замок / штульп',
         'microlift' => 'Микролифт', 'hinge_top' => 'Верхние петли', 'hinge_bottom' => 'Нижние петли', 'hinge_mid' => 'Средняя петля',
         'cover' => 'Накладки петель', 'striker' => 'Зацепы (ответные планки)', 'handle' => 'Ручка', 'extra' => 'Дополнительно',
+        // Дверь: замок / многозапорный привод — «drive», гарнитур — «handle», ответные планки — «striker», порог и доборы — «extra»
+        'cylinder' => 'Цилиндр (личинка)', 'door_hinge' => 'Дверные петли', 'closer' => 'Доводчик',
     ];
 
     /** Стороны створки, где стоит деталь / её цапфы (для рисунка и схемы). */
@@ -32,7 +36,12 @@ final class HwKit
         'corner_th' => 'угол верх — ручка', 'corner_bh' => 'угол низ — ручка', 'corner_tp' => 'угол верх — петли', 'corner_bp' => 'угол низ — петли',
     ];
 
-    public const OPENINGS = ['tilt_turn' => 'поворотно-откидная', 'turn' => 'поворотная', 'tilt' => 'откидная (фрамуга)'];
+    public const OPENINGS = ['tilt_turn' => 'поворотно-откидная', 'turn' => 'поворотная', 'tilt' => 'откидная (фрамуга)',
+        'door' => 'дверь (активная створка)', 'door_passive' => 'дверь: пассивная створка (штульп)'];
+
+    /** Узлы активной створки двери (замок, цилиндр, гарнитур, доводчик): на пассивную створку штульповой двери — только по правилу,
+     *  где она указана явно (не «any»). Так же — fitsOpening в client/js/hwkit/cond.js. */
+    public const DOOR_LOCK_SLOTS = ['drive', 'cylinder', 'handle', 'closer'];
 
     /** Подходит ли деталь к типу открывания: any или список «tilt_turn,turn». */
     public static function openingOk(string $opening, string $kind): bool
@@ -40,6 +49,14 @@ final class HwKit
         $o = trim($opening);
         if ($o === '' || $o === 'any') return true;
         return in_array($kind, array_map('trim', explode(',', $o)), true);
+    }
+
+    /** Правило подходит створке: по открыванию; замок, цилиндр, ручка и доводчик на пассивную дверную — только если она в списке открываний. */
+    private static function fitsOpening(array $it, string $kind): bool
+    {
+        if (!self::openingOk((string)$it['opening'], $kind)) return false;
+        if ($kind !== 'door_passive' || !in_array((string)($it['slot'] ?? ''), self::DOOR_LOCK_SLOTS, true)) return true;
+        return in_array('door_passive', array_map('trim', explode(',', (string)$it['opening'])), true);
     }
 
     /**
@@ -128,7 +145,8 @@ final class HwKit
     }
 
     /**
-     * → ['items' => [[item, qty, edited], …], 'cams' => всего цапф, 'camsStrike' => цапф под ответные планки «на цапфу"]
+     * → ['items' => [['item', 'qty', 'edited', 'from', 'kcam' — вид цапф детали для ответных планок, 'cams' — у планки «на цапфу»: для каких видов], …],
+     *    'cams' => всего цапф, 'camsStrike' => цапф под ответные планки «на цапфу"]
      * $codes — опции клиента; $params — значения параметров (+ hand => L|R); $edit: ['remove' => [id…], 'swap' => [fromId => toId], 'add' => [['id' => , 'qty' => ], …]]
      * $explain — для конфигуратора: по каждому правилу причина, почему оно не вошло.
      */
@@ -148,7 +166,7 @@ final class HwKit
             $id = (int)$it['id'];
             $reason = match (true) {
                 empty($it['active']) => 'off',
-                !self::openingOk((string)$it['opening'], $kind) => 'opening',
+                !self::fitsOpening($it, $kind) => 'opening',
                 !$in($w, $it['w_from'], $it['w_to']) => 'w',
                 !$in($h, $it['h_from'], $it['h_to']) => 'h',
                 !$in($kg, $it['kg_from'] ?? null, $it['kg_to'] ?? null) => 'kg',
@@ -173,24 +191,104 @@ final class HwKit
             $chosen[] = [$it, (float)($a['qty'] ?? $it['qty']), 'add', null];
         }
         // Цапфы: всего и под ответные планки «на цапфу» (без деталей со своей планкой).
-        // У поворотно-откидной с откидным зацепом цапфа нижнего угла стороны ручки входит в него — как на чертеже (Engine::keeperFor).
-        $tiltKeeper = $kind === 'tilt_turn' && (bool)array_filter($chosen, fn($c) => ($c[0]['slot'] ?? '') === 'striker'
-            && ($c[0]['per'] ?? 'item') !== 'lock' && preg_match('/зацеп\s+откидн/ui', (string)($c[0]['name'] ?? '')));
-        $cams = 0; $camsStrike = 0;
-        foreach ($chosen as [$it, $q]) {
+        // У поворотно-откидной с откидным зацепом и у поворотной с зацепом откидного шпингалета (улучшенный низ, схема 7.10)
+        // в него входит одна цапфа детали нижнего угла стороны ручки — как на чертеже (Engine::keeperFor);
+        // вторая цапфа угловой передачи с двумя цапфами — в периметральный зацеп.
+        $isTilt = fn(array $it) => ($it['slot'] ?? '') === 'striker' && ($it['per'] ?? 'item') !== 'lock'
+            && preg_match('/зацеп\s+откидн/ui', (string)($it['name'] ?? ''));
+        $tiltKeeper = in_array($kind, ['tilt_turn', 'turn'], true) && (bool)array_filter($chosen, fn($c) => $isTilt($c[0]));
+        // Вид цапф под ответные планки — по параметру «Цапфы» створки; грибовидные цапфы детали, замененной или добавленной на схеме
+        // в роликовую створку, — в противовзломные зацепы (keeperCam)
+        $sashCam = (string)($params['cam'] ?? '');
+        $cams = 0; $camsStrike = 0; $byCam = [];
+        $tiltCams = []; // виды цапф, которые входят в откидной зацеп
+        foreach ($chosen as [$it, $q, $how]) {
             if (($it['per'] ?? 'item') === 'lock') continue;
             $n = (int)$it['locks'] * (int)ceil($q);
             $cams += $n;
-            if (empty($it['strike_own']) && !($tiltKeeper && ($it['lock_side'] ?? '') === 'corner_bh')) $camsStrike += $n;
+            $k = self::keeperCam($it, $how, $sashCam);
+            $bh = $tiltKeeper && ($it['lock_side'] ?? '') === 'corner_bh' && $n > 0;
+            if ($bh) $tiltCams[$k] = $k;
+            if (!empty($it['strike_own'])) continue;
+            if ($bh) $n -= 1;
+            $camsStrike += $n;
+            $byCam[$k] = ($byCam[$k] ?? 0) + $n;
         }
         $out = [];
         foreach ($chosen as [$it, $q, $how, $from]) {
-            $qty = ($it['per'] ?? 'item') === 'lock' ? $q * $camsStrike : $q;
+            $perLock = ($it['per'] ?? 'item') === 'lock';
+            $qty = $perLock ? $q * ($byCam[$sashCam] ?? 0) : $q;
             if ($qty <= 0) continue;
-            $out[] = ['item' => $it, 'qty' => $qty, 'edited' => $how, 'from' => $from];
+            $out[] = ['item' => $it, 'qty' => $qty, 'edited' => $how, 'from' => $from,
+                'kcam' => $perLock ? '' : self::keeperCam($it, $how, $sashCam), 'cams' => $perLock ? [$sashCam] : []];
+        }
+        // Строка состава подходит створке при другом виде цапф: включена, не убрана, по открыванию, размеру, массе и условию
+        $fitsRow = fn(array $it, array $p) => !empty($it['active']) && !in_array((int)$it['id'], $remove, true) && self::fitsOpening($it, $kind)
+            && $in($w, $it['w_from'], $it['w_to']) && $in($h, $it['h_from'], $it['h_to']) && $in($kg, $it['kg_from'] ?? null, $it['kg_to'] ?? null)
+            && self::cond((string)($it['opt'] ?? ''), $codes, $p);
+        // В состав — с заменой на схеме (swap: строка → другая), количество — кол-во строки × $n; строка уже в составе — к ней
+        // вид цапф (и количество — у планок «на цапфу», $sum; откидной зацеп — один на створку)
+        $put = function (array $it, float $n, string $cam, bool $sum) use (&$out, $swap, $byId) {
+            $from = null; $how = '';
+            if (isset($swap[(int)$it['id']]) && isset($byId[$swap[(int)$it['id']]])) {
+                $from = (int)$it['id'];
+                $it = $byId[$swap[$from]];
+                $how = 'swap';
+            }
+            $qty = (float)$it['qty'] * $n;
+            foreach ($out as $i => $o) {
+                if ((int)$o['item']['id'] !== (int)$it['id']) continue;
+                if ($sum) $out[$i]['qty'] += $qty;
+                if (!in_array($cam, $out[$i]['cams'], true)) $out[$i]['cams'][] = $cam;
+                return;
+            }
+            $out[] = ['item' => $it, 'qty' => $qty, 'edited' => $how, 'from' => $from, 'kcam' => '', 'cams' => [$cam]];
+        };
+        // Цапфы другого вида (деталь заменена на схеме): ответные планки «на цапфу» — строки, подходящие этому виду цапф
+        foreach ($byCam as $cam => $n) {
+            $cam = (string)$cam;
+            if ($cam === $sashCam || $n <= 0) continue;
+            foreach ($items as $it) {
+                if (($it['per'] ?? 'item') !== 'lock' || !$fitsRow($it, ['cam' => $cam] + $params)) continue;
+                $put($it, (float)$n, $cam, true);
+            }
+        }
+        // Откидной зацеп — по виду цапфы, которая в него входит: грибовидная цапфа детали, замененной или добавленной на схеме
+        // в роликовую створку (угловая передача U2, U22…), — противовзломный откидной зацеп (ZVO) вместо роликового (XZSP).
+        // Зацепу — виды цапф, к которым он подходит по условию (Engine::keeperFor выбирает по ним).
+        $tiltCams = array_values(array_map('strval', $tiltCams));
+        if (array_diff($tiltCams, [$sashCam])) {
+            $camsOf = function (array $it) use ($codes, $params, $tiltCams, $sashCam): array {
+                $c = [];
+                foreach (array_unique([$sashCam, ...$tiltCams]) as $cam) if (self::cond((string)($it['opt'] ?? ''), $codes, ['cam' => $cam] + $params)) $c[] = $cam;
+                return $c;
+            };
+            foreach ($out as $i => $o) if ($isTilt($o['item'])) $out[$i]['cams'] = $camsOf($o['item']);
+            // В составе есть откидной зацеп под этот вид цапф (без видов — правленый на схеме: любой)
+            $has = fn(array $rows, string $cam) => (bool)array_filter($rows, fn($o) => $isTilt($o['item']) && (!$o['cams'] || in_array($cam, $o['cams'], true)));
+            foreach (array_diff($tiltCams, [$sashCam]) as $cam) {
+                if ($has($out, $cam)) continue;
+                foreach ($items as $it) if ($isTilt($it) && $fitsRow($it, ['cam' => $cam] + $params)) $put($it, 1.0, $cam, false);
+            }
+            // Ни одна цапфа вида створки в откидной зацеп не входит, а у каждого вида есть свой зацеп — зацеп створки не нужен
+            $rows = $out;
+            if (!in_array($sashCam, $tiltCams, true) && count(array_filter($tiltCams, fn($c) => $has($rows, $c))) === count($tiltCams)) {
+                $out = array_values(array_filter($out, fn($o) => !($isTilt($o['item']) && $o['edited'] === '' && $o['cams']
+                    && !array_intersect($o['cams'], $tiltCams))));
+            }
         }
         $explain = $why;
         return ['items' => $out, 'cams' => $cams, 'camsStrike' => $camsStrike];
+    }
+
+    /**
+     * Вид цапф детали для ответных планок — как у створки (параметр «Цапфы»). Деталь с грибовидными цапфами, замененная или добавленная
+     * в створку с роликовыми, — «v»: её цапфам нужны противовзломные зацепы. Роликовые цапфы в противовзломной створке
+     * идут в её зацепы (как XPP в наборе), поэтому вид створки не меняют.
+     */
+    private static function keeperCam(array $it, string $how, string $sashCam): string
+    {
+        return $how !== '' && (string)($it['art_cam'] ?? '') === 'v' && $sashCam !== '' && $sashCam !== 'v' ? 'v' : $sashCam;
     }
 
     /**
@@ -206,7 +304,7 @@ final class HwKit
         $out = [];
         foreach ($items as $x) {
             if ((int)$x['id'] === (int)$it['id'] || ($x['slot'] ?? '') !== $slot) continue;
-            if (!self::openingOk((string)$x['opening'], $kind)) continue;
+            if (!self::fitsOpening($x, $kind)) continue;
             if ($params !== null) {
                 if ((string)$x['sku'] === (string)$it['sku']) continue;
                 if ($slot === 'striker') {
@@ -215,7 +313,8 @@ final class HwKit
                 if (!self::condOn((string)($x['opt'] ?? ''), $params, ['hand', 'axis', 'prof', 'cam'])) continue;
             }
             $out[] = ['id' => (int)$x['id'], 'sku' => (string)$x['sku'], 'name' => $x['name'], 'active' => (int)$x['active'],
-                'locks' => (int)($x['locks'] ?? 0), 'part_len' => $x['part_len'] !== null ? (int)$x['part_len'] : null];
+                'locks' => (int)($x['locks'] ?? 0), 'part_len' => $x['part_len'] !== null ? (int)$x['part_len'] : null,
+                'cam' => (string)($x['art_cam'] ?? '')];
         }
         if ($params === null) return $out;
         // Один артикул — одна строка (рабочая раньше варианта)
@@ -251,7 +350,8 @@ final class HwKit
      */
     public static function coverage(array $items, string $kind, array $codes, array $params, array $ws, array $hs, float $kg = 30): array
     {
-        $need = $kind === 'tilt_turn' ? ['drive', 'scissors'] : ['drive'];
+        // Пассивная створка двери — без замка: обязательных узлов нет
+        $need = match ($kind) { 'tilt_turn' => ['drive', 'scissors'], 'door_passive' => [], default => ['drive'] };
         $cells = [];
         $gaps = 0; $over = 0;
         foreach ($hs as $h) {
@@ -268,7 +368,7 @@ final class HwKit
                 }
                 if ($state === 'gap') $gaps++;
                 if ($state === 'overlap') $over++;
-                $cells[] = [$w, $h, $state, $msg ? implode('; ', $msg) : implode(', ', array_merge($by['drive'] ?? [], $by['scissors'] ?? [])) . ' · цапф ' . $res['cams']];
+                $cells[] = [$w, $h, $state, $msg ? implode('; ', $msg) : implode(', ', array_merge($by['drive'] ?? [], $by['scissors'] ?? [], $by['door_hinge'] ?? [])) . ' · цапф ' . $res['cams']];
             }
         }
         return ['ws' => $ws, 'hs' => $hs, 'cells' => $cells, 'gaps' => $gaps, 'overlaps' => $over];

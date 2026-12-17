@@ -20,11 +20,24 @@ export function hint(l) {
   return m ? m[1] : '';
 }
 
-export const OPENING_NAMES = { tilt_turn: 'поворотно-откидная', turn: 'поворотная', tilt: 'откидная (фрамуга)' };
+export const OPENING_NAMES = { tilt_turn: 'поворотно-откидная', turn: 'поворотная', tilt: 'откидная (фрамуга)', door: 'дверь', door_passive: 'дверь: пассивная створка' };
+/** Открывания окна и двери — в конфигураторе показываются те, что подходят набору (оконный / дверной). */
+export const WINDOW_OPENINGS = ['tilt_turn', 'turn', 'tilt'];
+export const DOOR_OPENINGS = ['door', 'door_passive'];
 
 export function openingOk(o, kind) {
   const v = String(o ?? '').trim();
   return v === '' || v === 'any' || v.split(',').map((x) => x.trim()).includes(kind);
+}
+
+/** Узлы активной створки двери: на пассивную — только по правилу, где она указана явно (как HwKit::DOOR_LOCK_SLOTS). */
+export const DOOR_LOCK_SLOTS = ['drive', 'cylinder', 'handle', 'closer'];
+
+/** Правило подходит створке (как HwKit::fitsOpening): по открыванию; замок, цилиндр, ручка и доводчик на пассивную дверную — только явно. */
+export function fitsOpening(it, kind) {
+  if (!openingOk(it?.opening, kind)) return false;
+  if (kind !== 'door_passive' || !DOOR_LOCK_SLOTS.includes(String(it?.slot ?? ''))) return true;
+  return String(it?.opening ?? '').split(',').map((x) => x.trim()).includes('door_passive');
 }
 
 /** Выполняется ли условие при опциях codes и значениях параметров params (включая hand, opening). */

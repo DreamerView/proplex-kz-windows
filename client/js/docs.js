@@ -1,6 +1,7 @@
 // Печатные формы: подстановка данных в шаблон договора и разметка «лёгкий markdown».
 import { money, date, today } from './format.js';
 import { amountInWords } from './words.js';
+import { parseSchedule, scheduleAmounts } from './objectTerms.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -18,8 +19,23 @@ export const PLACEHOLDERS = {
   'сумма': 'Сумма договора', 'сумма.прописью': 'Сумма прописью', 'ндс.фраза': '«, в т.ч. НДС 16% — …» или «, без НДС»',
   'предоплата.процент': 'Процент предоплаты', 'предоплата.сумма': 'Сумма предоплаты', 'остаток.сумма': 'Остаток к оплате',
   'срок.изготовления': 'Срок изготовления (из настроек КП)', 'гарантия': 'Гарантия (из настроек КП)',
+  'график.платежей': 'Таблица платежей: у объекта — график оплаты с суммами, иначе предоплата и остаток',
+  'этапы': 'Этапы работ объекта (из настроек «Объекты»)', 'гарантия.объект': 'Гарантия объекта (своя в заказе или из настроек «Объекты»)',
+  'риски': 'Риски и условия объекта (свои в заказе или из настроек «Объекты»)', 'исключения': 'Исключения и обязанности заказчика (из настроек «Объекты»)',
   'спецификация': 'Таблица изделий', 'подписи': 'Реквизиты и подписи сторон',
 };
+
+const textLines = (t) => String(t || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+/** Многострочный текст — строками (в абзаце договора): «— пункт» или «1. этап». */
+const linesHtml = (t, num = false) => ({ html: textLines(t).map((x, i) => (num ? `${i + 1}. ` : '— ') + esc(x)).join('<br>') });
+const pctStr = (v) => String(Math.round(+v * 100) / 100).replace('.', ',');
+
+/** Таблица платежей договора: № · платёж · % · сумма · итого. */
+function scheduleTable(rows, total) {
+  const body = rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td>${esc(r.t)}</td><td class="c nw">${pctStr(r.pct)}%</td><td class="c nw">${money(r.sum)}</td></tr>`).join('');
+  return `<table class="doc-table"><thead><tr><th>№</th><th>Платёж</th><th>%</th><th>Сумма</th></tr></thead>`
+    + `<tbody>${body}</tbody><tfoot><tr><td colspan="3" class="r">Итого:</td><td class="c nw">${money(total)}</td></tr></tfoot></table>`;
+}
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 export const longDate = (v) => {
@@ -72,7 +88,7 @@ export function signatures(c, cl, roles = ['Исполнитель', 'Заказ
 
 /** Подстановочные значения из снимка документа. */
 export function contractValues(doc) {
-  const p = doc.payload, c = p.company || {}, cl = p.client || {}, o = p.order || {};
+  const p = doc.payload, c = p.company || {}, cl = p.client || {}, o = p.order || {}, ob = p.object || {};
   const total = +doc.amount;
   const roles = cl.type === 'company' ? ['Поставщик', 'Покупатель'] : ['Исполнитель', 'Заказчик'];
   return {
@@ -88,6 +104,10 @@ export function contractValues(doc) {
     'сумма': money(total), 'сумма.прописью': amountInWords(total).toLowerCase(), 'ндс.фраза': vatPhrase(total, +p.vat_rate),
     'предоплата.процент': String(+p.prepay_pct), 'предоплата.сумма': money(p.prepay), 'остаток.сумма': money(p.rest),
     'срок.изготовления': c.kp_lead_time || '10–14 рабочих дней', 'гарантия': c.kp_warranty || '',
+    // Условия объекта (снимок при выдаче); документы, выданные раньше, — предоплата и остаток из снимка
+    'график.платежей': { html: scheduleTable(p.schedule || [{ t: 'Предоплата', pct: +p.prepay_pct, sum: p.prepay }, { t: 'Остаток', pct: 100 - +p.prepay_pct, sum: p.rest }].filter((x) => x.pct > 0), total) },
+    'этапы': linesHtml(ob.stages, true), 'гарантия.объект': ob.warranty || c.kp_warranty || '',
+    'риски': linesHtml(ob.risks), 'исключения': linesHtml(ob.exclusions),
     'спецификация': { html: specTable(p.items || []) }, 'подписи': { html: signatures(c, cl, roles) },
   };
 }
@@ -119,12 +139,18 @@ export function renderTemplate(body, values) {
 
 /** Демо-документ для предпросмотра шаблона. */
 export function sampleDoc(company, clientType = 'person') {
-  const total = 486500, pct = +company.prepay_pct || 70;
+  const total = 486500, obj = clientType === 'object';
+  // Объект (шаблон «для объекта»): график оплаты, гарантия, риски — из настроек «Объекты»
+  const sched = obj ? parseSchedule(company.obj_pay_schedule) : null;
+  const rows = sched && !sched.error ? scheduleAmounts(sched.rows, total) : [];
+  const pct = rows.length ? rows[0].pct : +company.prepay_pct || 70;
   return {
     number: (company.contract_prefix || 'Д-') + '2026-015', doc_date: today(), amount: total,
     payload: {
       company, vat_rate: +company.vat_rate || 0, prepay_pct: pct, prepay: total * pct / 100, rest: total * (100 - pct) / 100, install: true,
-      client: clientType === 'company'
+      ...(obj ? { schedule: rows.length ? rows : undefined, object: { schedule: rows, warranty: company.obj_warranty || '', risks: company.obj_risks || '',
+        stages: company.obj_stages || '', exclusions: company.obj_exclusions || '' } } : {}),
+      client: clientType === 'company' || obj
         ? { type: 'company', name: 'ТОО «Пример»', bin_iin: '123456789012', contact_person: 'директора Сериккалиева А. Б., действующего на основании Устава', address: 'г. Алматы, ул. Абая, 1', phone: '+7 701 000 00 00' }
         : { type: 'person', name: 'Ахметов Ерлан Серикович', bin_iin: '850101300123', address: 'г. Алматы, мкр. Самал-2, 15', phone: '+7 701 000 00 00' },
       order: { number: '2026-015', object_address: 'г. Алматы, мкр. Самал-2, д. 15, кв. 40', install_date: null },

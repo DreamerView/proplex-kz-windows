@@ -310,7 +310,7 @@ final class Engine
                     'cost_total' => round($v * $qty, 2), 'price_total' => round($v * (1 + $markups[$sec] / 100) * $qty, 2)],
                     $sections, array_keys($sections))),
             ],
-            'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers']],
+            'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers'], 'hw_axis' => (int)($s['hw_axis'] ?? 0) ?: null],
             'description' => $this->describe($c, $W, $H),
             // Окно «Монтаж»: что выбрано на самом деле (с учётом «по умолчанию») и количества услуг по изделию
             'mount' => $this->mount ? [

@@ -25,6 +25,16 @@ const CLR = 120;     // камера не ближе к плоскостям с�
 const OPEN_TURN = (65 * Math.PI) / 180;   // поворотная створка открыта на 65°
 const OPEN_MS = 1100;                      // открыть / закрыть створку (ручка, затем створка), мс
 
+/** Выступы доборов (расширитель, подставочный…) за раму, мм: проём в стене — по раме с доборами. */
+function addonExt(g) {
+  const e = { l: 0, r: 0, t: 0, b: 0 };
+  for (const a of g?.addons || []) {
+    e.l = Math.max(e.l, -a.x); e.t = Math.max(e.t, -a.y);
+    e.r = Math.max(e.r, a.x + a.w - g.width); e.b = Math.max(e.b, a.y + a.h - g.height);
+  }
+  return e;
+}
+
 /** UV в долях плитки текстуры по миллиметрам граней коробки: волокна дерева вдоль X (на торцах — вдоль Z). */
 function mmUV(geo, tw, th) {
   const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
@@ -54,8 +64,8 @@ export default {
       <svg v-if="dims" class="photo3d__dims" aria-hidden="true">
         <path :d="dims.lines" fill="none" stroke="#3b3b3b" stroke-width="1.2"/>
         <path :d="dims.heads" fill="#3b3b3b"/>
-        <text v-if="dims.wOn" :x="dims.wx" :y="dims.wy" text-anchor="middle">{{ geometry.width }}</text>
-        <text v-if="dims.hOn" :x="dims.lx" :y="dims.ly" text-anchor="middle" :transform="'rotate(-90 ' + dims.lx + ' ' + dims.ly + ')'">{{ geometry.height }}</text>
+        <text v-if="dims.wOn" :x="dims.wx" :y="dims.wy" text-anchor="middle">{{ dims.tw }}</text>
+        <text v-if="dims.hOn" :x="dims.lx" :y="dims.ly" text-anchor="middle" :transform="'rotate(-90 ' + dims.lx + ' ' + dims.ly + ')'">{{ dims.th }}</text>
       </svg>
       <div v-if="!touched && !loading && !error" class="photo3d__hint small">{{ hint }}</div>
       <div v-if="geometry.holes?.length" class="photo3d__legend small"><span title="пазы снаружи, на лицевой стороне"><i class="lg-slot"></i>пазы снаружи</span><span title="в фальце и в профиле — видны насквозь"><i class="lg-xray"></i>в фальце и профиле — насквозь</span></div>
@@ -338,7 +348,8 @@ export default {
     }
     /** Камера — прямо на изделие (чуть сверху и сбоку), чтобы окно целиком помещалось. */
     function frame(reset) {
-      const g = props.geometry, W = g.width, H = g.height;
+      const g = props.geometry, E = flat.value ? addonExt(g) : { l: 0, r: 0, t: 0, b: 0 };
+      const W = g.width + E.l + E.r, H = g.height + E.t + E.b;
       if (room) {
         // Плоское изделие: почти прямо, чуть правее и выше середины окна — из комнаты или с улицы (где сейчас камера)
         const dist = room.fit(camera.aspect), ty = -H * 0.04, k = side.value === 'out' ? -1 : 1;
@@ -455,7 +466,8 @@ export default {
       const o = tmpB.subVectors(camera.position, controls.target);
       if (Math.abs(o.z) < 0.5 * o.length()) { if (dims.value) dims.value = null; return; }
       const { x0, x1, hy, vx, y0, y1 } = dimsGeom(), r1 = (n) => Math.round(n * 10) / 10;
-      const key = [x0, x1, hy, vx, y0, y1].join();
+      const g = props.geometry, tw = g.outer?.w ?? g.width, th = g.outer?.h ?? g.height;
+      const key = [x0, x1, hy, vx, y0, y1, tw, th].join();
       if (dims.value?.key === key) return;
       const t = 6, a = 7, b = 2.6;   // засечки, стрелки: длина и полуширина
       dims.value = {
@@ -466,6 +478,8 @@ export default {
           + `M${vx} ${y0}l${-b} ${a}h${2 * b}zM${vx} ${y1}l${-b} ${-a}h${2 * b}z`,
         wx: r1((x0 + x1) / 2), wy: r1(hy - 7), wOn: x1 - x0 >= 40,
         lx: r1(vx - 7), ly: r1((y0 + y1) / 2), hOn: y1 - y0 >= 40,
+        // габарит с доборами, как на чертеже (плоские доборы без «добавки к габариту» в размер не входят)
+        tw, th,
       };
     }
 
@@ -593,8 +607,10 @@ export default {
     // ---------- Геометрия ----------
     async function build() {
       const g = props.geometry;
-      const W = g.width, H = g.height, D = +g.depth || 58;
-      const X = (x) => x - W / 2, Y = (y) => H / 2 - y;
+      // Плоское изделие с доборами: сцена — по габариту с доборами (проём в стене, подоконник, размеры), рама сдвинута внутри
+      const E = flat.value ? addonExt(g) : { l: 0, r: 0, t: 0, b: 0 };
+      const W = g.width + E.l + E.r, H = g.height + E.t + E.b, D = +g.depth || 58;
+      const X = (x) => x + E.l - W / 2, Y = (y) => H / 2 - E.t - y;
       const root = new T.Group();
       built = root;
       focus = null;
@@ -645,6 +661,14 @@ export default {
         const matsO = m.dir === 'v' ? { h: outMats.v, v: outMats.v } : { h: outMats.h, v: outMats.h };
         slab(rect(X(r.x), Y(r.y), X(r.x + r.w), Y(r.y + r.h)), 0, D / 2 - 2, (m.dir === 'v' ? mats.v : mats.h));
         slab(rect(X(r.x), Y(r.y), X(r.x + r.w), Y(r.y + r.h)), -D / 2 + 2, 0, (m.dir === 'v' ? matsO.v : matsO.h));
+      }
+
+      // Доборы (расширитель, подставочный профиль…) — бруски по раме на всю её глубину, цвет изнутри / снаружи как у рамы
+      if (flat.value) for (const a of g.addons || []) {
+        if (!(a.w > 0 && a.h > 0)) continue;
+        const r = rect(X(a.x), Y(a.y), X(a.x + a.w), Y(a.y + a.h)), k = a.w >= a.h ? 'h' : 'v';
+        slab(r, 0, D / 2 - 2, inMats[k], 1.5);
+        slab(r, -D / 2 + 2, 0, outMats[k], 1.5);
       }
 
       // Створки: губка изнутри шире расчётного размера (как на чертеже), стоят перед рамой
@@ -1000,9 +1024,9 @@ export default {
         const cornerGap = Math.min(900, Math.max(450, 0.4 * W));
         const xs = -W / 2 - cornerGap;                       // лицо боковой стены (угол комнаты слева)
         // До пола: дверная система или створка, порог, балконная дверь / французское окно (высокая ячейка до низа)
-        const low = (c) => c.y + c.h >= H - 2;
+        const low = (c) => c.y + c.h >= g.height - 2;   // ячейки — в координатах рамы (без доборов)
         const floorStand = g.kind === 'door' || !!g.threshold || !!g.thresholds?.length
-          || (g.cells || []).some((c) => low(c) && (String(c.type || '').startsWith('door') || (H >= 1900 && c.h >= 1700)));
+          || (g.cells || []).some((c) => low(c) && (String(c.type || '').startsWith('door') || (g.height >= 1900 && c.h >= 1700)));
         const yF = floorStand ? -H / 2 : -oy - 850;          // пол: по низу рамы, у окна — 85 см под проёмом
         // Камера: в кадре окно с углом комнаты и вазой, по высоте — с местом под размеры и подоконник
         const needW = W + 2 * (cornerGap + 150), needH = H * 1.4;
@@ -1042,7 +1066,7 @@ export default {
         box(xs - 150, yF - 40, xs, yT, wz1 - 2, wz1 + deep + 100, wallMat);
         box(xs - 150, yF - 40, xR, yT, wz1 + deep, wz1 + deep + 150, wallMat);
         // Монтажный шов 10 мм между рамой и откосом заделан — сквозь щель не видно улицу
-        ring({ x: -10, y: -10, w: W + 20, h: H + 20 }, 10, -D / 2 + 1, D / 2 - 3, { h: wallMat, v: wallMat }, 0);
+        ring({ x: -E.l - 10, y: -E.t - 10, w: W + 20, h: H + 20 }, 10, -D / 2 + 1, D / 2 - 3, { h: wallMat, v: wallMat }, 0);
 
         // Дубовый пол; подоконник: ПВХ из заказа, иначе дубовый (у двери — нет). Текстуры дуба — одни на пол и подоконник
         const oakTex = getDecor().oak, tw = oakTex.tileW || 1000, th = oakTex.tileH || 250;

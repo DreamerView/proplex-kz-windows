@@ -130,6 +130,8 @@ export default {
     only: { type: String, default: '' },
     /** Обрезка viewBox (мм, в координатах изделия) — для слоя створки. */
     crop: { type: Object, default: null },
+    /** Подписи «↑130» у цапф (мм по фальцу). В быстром расчёте выключены — расстояние в подсказке у точки. */
+    lockDist: { type: Boolean, default: true },
   },
   emits: ['shape-drag', 'select', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
   template: `
@@ -938,7 +940,7 @@ export default {
     /** Подписи у цапф: «↑344» — мм от верхнего угла по фальцу (артикул ответной планки — только в подсказке); внутрь створки от кромки. */
     function lockLabels(c) {
       const out = [];
-      if (c.no_hw) return out;
+      if (c.no_hw || !props.lockDist) return out;
       const sx = c.sash.x + c.sash.w / 2, sy = c.sash.y + c.sash.h / 2;
       // Размер — как у подписей отверстий: крупнее на больших изделиях, чтобы читалось при любом масштабе
       const fs = 32 * labelK.value, gap = 22 * labelK.value;

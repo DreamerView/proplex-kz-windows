@@ -409,13 +409,14 @@ export default {
           <photo-view v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="toggleOpen"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="geo" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :editable="!orderLocked"
+          <window-drawing v-else-if="result" :geometry="geo" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
         <div v-if="result && vis.legend && !c.item" class="stage-legend" :class="{ 'is-flash': legendFlash }">
           <span>Профиль: <b>{{ result.system.name }}</b>, {{ result.system.depth_mm }} мм, {{ result.system.chambers }}-кам.</span>
           <span>рама <b>{{ result.geometry.frame_h }}</b> · створка <b>{{ result.geometry.sash_h }}</b> · импост <b>{{ result.geometry.mullion_h }}</b> мм
+            · <component :is="canCatalog ? 'router-link' : 'span'" :to="canCatalog ? '/bases?sys=' + c.system_id + '&tab=params' : undefined" class="legend-axis" :title="axisTitle">паз фурн. <b>{{ axisNow || 'по набору' }}</b><template v-if="axisNow"> мм</template></component>
             <span v-if="profileChange" class="chg"> ({{ profileChange }})</span></span>
           <span v-for="(fr, k) in (result.geometry.frames || []).filter((x) => x.system_id && x.system_id !== c.system_id)" :key="'us' + k" class="chg">
             блок {{ (result.geometry.frames.indexOf(fr)) + 1 }}: {{ catalog.systems.find((x) => x.id === fr.system_id)?.name }}, рама {{ fr.frame_h }} мм</span>
@@ -525,157 +526,170 @@ export default {
           </div>
         </div>
 
-        <!-- Настройки ячейки / нескольких ячеек (двойной щелчок; Ctrl/Shift+щелчок — выбрать несколько) -->
+        <!-- Настройки ячейки / нескольких ячеек (двойной щелчок; Ctrl/Shift+щелчок — выбрать несколько).
+             Шапка с вкладками и «Готово» не уезжает; разделы — по вкладкам: створка, фурнитура, стекло, импост -->
         <div v-if="cellModal && selNode && selCell" class="cm-back" @mousedown.self="cellModal = false">
-          <div class="cm" role="dialog" aria-modal="true" tabindex="-1" ref="cmBox">
-            <div class="cm__head">
-              <b v-if="targets.length > 1">Выбрано ячеек: {{ targets.length }}</b>
-              <b v-else>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Глухая ячейка' }}</b>
-              <span class="muted small" v-if="targets.length === 1">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }} мм в свету</span>
-              <span class="muted small" v-else>изменения — во всех выбранных</span>
-              <button class="icon-btn" title="Закрыть (Esc)" @click="cellModal = false">✕</button>
+          <div class="cm cm--tabs" role="dialog" aria-modal="true" tabindex="-1" ref="cmBox">
+            <div class="cm__top">
+              <div class="cm__head">
+                <b v-if="targets.length > 1">Выбрано ячеек: {{ targets.length }}</b>
+                <b v-else>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Глухая ячейка' }}</b>
+                <span class="muted small" v-if="targets.length === 1">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }} мм в свету</span>
+                <span class="muted small" v-else>изменения — во всех выбранных</span>
+                <i class="cm__q" title="Ctrl/Shift+щелчок по чертежу — выбрать несколько ячеек · Ctrl+Z — отменить · Delete — удалить выбранный импост или створку · Esc — закрыть">?</i>
+                <button class="btn btn--sm cm__done" @click="cellModal = false">Готово</button>
+                <button class="icon-btn" title="Закрыть (Esc)" @click="cellModal = false">✕</button>
+              </div>
+              <div v-if="cmTabs.length > 1" class="cm-tabs" role="tablist">
+                <button v-for="t in cmTabs" :key="t.k" type="button" role="tab" :aria-selected="cmTabNow === t.k" :class="{ 'is-active': cmTabNow === t.k }" :title="t.title" @click="cmTab = t.k">
+                  {{ t.l }}<small v-if="t.b" class="cm-tabs__b">{{ t.b }}</small></button>
+              </div>
             </div>
 
-            <div class="cm__sec">
-              <span class="cm__label">Открывание</span>
-              <div class="sash-pick">
-                <button v-for="o in openKinds" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSashAll(o.base)">
-                  <svg viewBox="0 0 30 36" class="sash-ico"><rect x="2" y="2" width="26" height="32" rx="1.5"/><path :d="o.icon(sashSide)"/></svg>
-                  <span>{{ o.label }}</span>
-                </button>
-              </div>
-              <div v-if="sashHasSide" class="side-pick">
-                <span class="muted small">{{ sashBase === 'slide' ? 'Сдвигается (вид изнутри):' : 'Петли (вид изнутри):' }}</span>
-                <div class="seg seg--xs">
-                  <button type="button" :class="{ 'is-active': sashSideShown === 'l' }" @click="setSideAll('l')">◧ слева</button>
-                  <button type="button" :class="{ 'is-active': sashSideShown === 'r' }" @click="setSideAll('r')">справа ◨</button>
+            <div class="cm__body">
+              <!-- Створка: открывание, заполнение, фурнитура, ручка, сетка -->
+              <template v-if="cmTabNow === 'main'">
+                <div class="cm__sec">
+                  <div class="cm__row">
+                    <span class="cm__label">Открывание</span>
+                    <div v-if="sashHasSide" class="seg seg--xs" :title="(sashBase === 'slide' ? 'Куда сдвигается' : 'Где петли') + ' — вид изнутри'">
+                      <button type="button" :class="{ 'is-active': sashSideShown === 'l' }" @click="setSideAll('l')">◧ слева</button>
+                      <button type="button" :class="{ 'is-active': sashSideShown === 'r' }" @click="setSideAll('r')">справа ◨</button>
+                    </div>
+                  </div>
+                  <div class="sash-pick">
+                    <button v-for="o in openKinds" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSashAll(o.base)">
+                      <svg viewBox="0 0 30 36" class="sash-ico"><rect x="2" y="2" width="26" height="32" rx="1.5"/><path :d="o.icon(sashSide)"/></svg>
+                      <span>{{ o.label }}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </div>
 
-            <div class="cm__grid">
-              <label v-if="multiSel || !selNode.inner"><span class="cm__label">Заполнение</span>
-                <fill-select :value="multiSel ? multiSel.glassId : selNode.glass_id" :mixed="!!multiSel?.glassMixed" :glass="glassList"
-                             :range="multiSel ? multiSel.range : glassRange(selected)" @pick="setFillAll"/></label>
-              <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)"><span class="cm__label">Фурнитура створки</span>
-                <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined, isWinSash)">
-                  <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
-                  <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
-                </select>
-                <span class="check check--sm cm__nohw" :title="noHwAll ? 'У всего изделия выбрано «без фурнитуры» (панель сверху)' : 'Своя фурнитура клиента или сборка без фурнитуры — в расчёт фурнитура створки не идёт'">
-                  <input type="checkbox" :checked="noHwAll || !!selNode.no_hw" :disabled="noHwAll" @change="setAll('no_hw', $event.target.checked || undefined, isWinSash)"> без фурнитуры</span></label>
-              <label v-if="isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
-                <select v-model.number="c.door_hardware_id"><option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
-              <label v-if="(multiSel ? selNodes.some(isSashNode) : isSashNode(selNode)) && accList('handle').length"><span class="cm__label">Цвет ручки</span>
-                <select :value="selNode.acc_handle || ''" @change="setAll('acc_handle', +$event.target.value || undefined, isSashNode)">
-                  <option value="">как у изделия</option>
-                  <option v-for="a in accList('handle')" :key="a.id" :value="a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
-                </select></label>
-            </div>
+                <div class="cm__grid cm__grid--2">
+                  <label v-if="multiSel || !selNode.inner" class="cm__wide"><span class="cm__label">Заполнение</span>
+                    <fill-select :value="multiSel ? multiSel.glassId : selNode.glass_id" :mixed="!!multiSel?.glassMixed" :glass="glassList"
+                                 :range="multiSel ? multiSel.range : glassRange(selected)" @pick="setFillAll"/></label>
+                  <!-- Створка с импостом внутри (дверь: стекло над панелью) — заполнение по частям -->
+                  <div v-else class="cm__wide cm-inner-fill"><span class="cm__label">Заполнение <small class="muted">· по частям (импост внутри)</small></span>
+                    <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
+                      <b>{{ innerLabel(i) }}</b>
+                      <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
+                    </div></div>
+                  <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)"><span class="cm__label">Фурнитура створки</span>
+                    <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined, isWinSash)">
+                      <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
+                      <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
+                    </select></label>
+                  <label v-if="isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
+                    <select v-model.number="c.door_hardware_id"><option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
+                  <label v-if="(multiSel ? selNodes.some(isSashNode) : isSashNode(selNode)) && accList('handle').length"><span class="cm__label">Цвет ручки</span>
+                    <select :value="selNode.acc_handle || ''" @change="setAll('acc_handle', +$event.target.value || undefined, isSashNode)">
+                      <option value="">как у изделия</option>
+                      <option v-for="a in accList('handle')" :key="a.id" :value="a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
+                    </select></label>
+                </div>
 
-            <div class="check-line">
-              <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)" class="check check--sm"><input type="checkbox" :checked="multiSel ? multiSel.mosq === true : !!selNode.mosquito" :indeterminate="multiSel?.mosq === null" @change="setAll('mosquito', $event.target.checked || undefined, isWinSash)"> Москитная сетка</label>
-              <label v-if="multiSel ? multiSel.anyTurn : isTurnSash(selNode)" class="check check--sm"><input type="checkbox" :checked="multiSel ? multiSel.balcony === true : !!selNode.balcony" :indeterminate="multiSel?.balcony === null" @change="setAll('balcony', $event.target.checked || undefined, isTurnSash)"> Балконная дверь</label>
-            </div>
-            <div class="cm__grid cm__grid--2" v-if="(multiSel ? multiSel.mosq !== false : selNode.mosquito) && catalog.mosq_meshes?.length">
-              <label><span class="cm__label">Москитная система</span>
-                <select :value="selNode.mosq_system_id || ''" @change="setAll('mosq_system_id', +$event.target.value || undefined, (n) => !!n.mosquito)">
-                  <option value="">как у изделия</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
-              <label><span class="cm__label">Полотно сетки</span>
-                <select :value="selNode.mosq_mesh_id || ''" @change="setAll('mosq_mesh_id', +$event.target.value || undefined, (n) => !!n.mosquito)">
-                  <option value="">как у изделия</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
-            </div>
+                <div class="check-line">
+                  <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)" class="check check--sm" :title="noHwAll ? 'У всего изделия выбрано «без фурнитуры» (панель сверху)' : 'Своя фурнитура клиента или сборка без фурнитуры — в расчёт фурнитура створки не идёт'">
+                    <input type="checkbox" :checked="noHwAll || !!selNode.no_hw" :disabled="noHwAll" @change="setAll('no_hw', $event.target.checked || undefined, isWinSash)"> Без фурнитуры</label>
+                  <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)" class="check check--sm"><input type="checkbox" :checked="multiSel ? multiSel.mosq === true : !!selNode.mosquito" :indeterminate="multiSel?.mosq === null" @change="setAll('mosquito', $event.target.checked || undefined, isWinSash)"> Москитная сетка</label>
+                  <label v-if="multiSel ? multiSel.anyTurn : isTurnSash(selNode)" class="check check--sm"><input type="checkbox" :checked="multiSel ? multiSel.balcony === true : !!selNode.balcony" :indeterminate="multiSel?.balcony === null" @change="setAll('balcony', $event.target.checked || undefined, isTurnSash)"> Балконная дверь</label>
+                </div>
+                <div class="cm__grid cm__grid--2" v-if="(multiSel ? multiSel.mosq !== false : selNode.mosquito) && catalog.mosq_meshes?.length">
+                  <label><span class="cm__label">Москитная система</span>
+                    <select :value="selNode.mosq_system_id || ''" @change="setAll('mosq_system_id', +$event.target.value || undefined, (n) => !!n.mosquito)">
+                      <option value="">как у изделия</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
+                  <label><span class="cm__label">Полотно сетки</span>
+                    <select :value="selNode.mosq_mesh_id || ''" @change="setAll('mosq_mesh_id', +$event.target.value || undefined, (n) => !!n.mosquito)">
+                      <option value="">как у изделия</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
+                </div>
+                <!-- Что выбрано на других вкладках — одной строкой, щелчок открывает вкладку -->
+                <div v-if="cmSummary.length" class="cm-sum">
+                  <button v-for="s in cmSummary" :key="s.k" type="button" class="cm-sum__i" :title="'Открыть вкладку «' + s.tab + '»'" @click="cmTab = s.k"><span class="muted">{{ s.tab }}:</span> {{ s.t }}</button>
+                </div>
+              </template>
 
-            <!-- Опции фурнитуры: карточки по группам (петли, прижимы, ручка, замок…) -->
-            <div class="cm__sec" v-if="selNode.sash !== 'fixed' && optGroups.length">
-              <span class="cm__label">Фурнитура: что умеет створка</span>
-              <div v-for="grp in optGroups" :key="grp.name" class="opt-grp">
-                <div class="opt-grp__head">{{ grp.name }} <small class="muted">{{ grp.choice === 'one' ? 'выберите одно' : 'можно несколько' }}</small></div>
-                <div class="opt-cards">
-                  <button v-for="o in grp.list" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': effOpts.includes(o.id) }" @click="toggleOpt(o, grp)" :title="o.descr">
-                    <span class="opt-card__icon" v-html="hwOptIcon(o)"></span>
-                    <span class="opt-card__body"><b>{{ o.name }}</b><small>{{ o.descr }}</small></span>
-                    <span class="opt-card__price">{{ +o.price > 0 ? '+' + money(o.price) + (o.per === 'lock' ? ' / прижим' : o.per === 'hinge' ? ' / петля' : '') : 'входит' }}</span>
+              <!-- Фурнитура: опции (петли, прижимы…), комплектация набора, детали створки -->
+              <template v-else-if="cmTabNow === 'hw'">
+                <div v-for="grp in optGroups" :key="grp.name" class="opt-grp">
+                  <div class="opt-grp__head">{{ grp.name }} <small class="muted">{{ grp.choice === 'one' ? 'одно' : 'можно несколько' }}</small></div>
+                  <div class="opt-cards opt-cards--chips">
+                    <button v-for="o in grp.list" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': effOpts.includes(o.id) }" @click="toggleOpt(o, grp)" :title="o.name + (o.descr ? '\\n' + o.descr : '')">
+                      <span class="opt-card__icon" v-html="hwOptIcon(o)"></span>
+                      <span class="opt-card__body"><b>{{ o.name }}</b><small v-if="o.descr" class="opt-card__d">{{ o.descr }}</small></span>
+                      <span class="opt-card__price">{{ +o.price > 0 ? '+' + money(o.price) + (o.per === 'lock' ? ' / приж.' : o.per === 'hinge' ? ' / петля' : '') : 'входит' }}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <details class="cm-det hwp-sec" v-if="!isDoor(selNode.sash) && !selNode.no_hw && !noHwAll && sashHwParams.length" :open="cmOpen.par" @toggle="cmOpen.par = $event.target.open">
+                  <summary><b>Комплектация набора</b> <small class="muted">· {{ catalog.hardware.find((h) => h.id === sashHwId)?.name }}<template v-if="hwParamNow"> · {{ hwParamNow }}</template></small>
+                    <router-link v-if="canCatalog" :to="'/hw-kits/' + sashHwId" class="btn btn--ghost btn--xs cm-det__set" title="Настроить набор" @click.stop>⚙</router-link></summary>
+                  <small class="muted">«Авто» — по умолчанию или по выбранной опции</small>
+                  <div v-for="p in sashHwParams" :key="p.code" class="hwk__var">
+                    <div class="hwk__var-hd"><b>{{ p.name.split(' (')[0] }}</b></div>
+                    <ParamTiles :param="{ code: p.code, vals: p.raw || p.vals }" compact auto :auto-text="hwParamAuto(p)" :model-value="selNode.hw_params?.[p.code] ?? ''" @update:model-value="setHwParam(p.code, $event)" />
+                  </div>
+                </details>
+
+                <details class="cm-det" v-if="selCell.hw_kit && multi.length <= 1" :open="cmOpen.kit" @toggle="cmOpen.kit = $event.target.open">
+                  <summary><b>Детали фурнитуры</b> <small class="muted">· {{ selCell.hw_kit.items.length }} шт · фальц {{ selCell.hw_kit.w }}×{{ selCell.hw_kit.h }} мм · ≈ {{ selCell.hw_kit.kg }} кг<template v-if="selNode.hw_edit"> · <b class="cm-det__ed">изменено</b></template></small></summary>
+                  <table class="kit-table">
+                    <tbody>
+                      <tr v-for="(it, k) in selCell.hw_kit.items" :key="k" :class="{ 'is-edited': it.edited }">
+                        <td class="kit-slot">{{ SLOT_NAMES[it.slot] || '' }}</td>
+                        <td>
+                          <select v-if="it.alts.length && it.edited !== 'add'" :value="it.id" @change="kitSwap(it, +$event.target.value)" :title="it.name">
+                            <option :value="it.id">{{ it.sku }} — {{ it.name }}</option>
+                            <option v-for="a in it.alts" :key="a.id" :value="a.id">{{ a.sku }} — {{ a.name }}{{ a.active ? '' : ' (вариант)' }}</option>
+                          </select>
+                          <span v-else :title="it.name"><b>{{ it.sku }}</b> {{ it.name }}</span>
+                        </td>
+                        <td class="kit-qty">{{ +it.qty }} {{ it.unit }}</td>
+                        <td class="kit-mount"><small :class="'kit-mount--' + (it.mount || 'sash')" :title="it.mount === 'frame' ? 'Крепится на раму' : 'Крепится на створку'">{{ it.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
+                        <td class="kit-tag"><small v-if="it.edited === 'swap'">заменено</small><small v-else-if="it.edited === 'add'">добавлено</small></td>
+                        <td><button type="button" class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать из этой створки" @click="kitRemove(it)">✕</button></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div class="kit-foot">
+                    <select @change="kitAdd(+$event.target.value); $event.target.value = ''">
+                      <option value="">+ добавить деталь из состава…</option>
+                      <optgroup v-for="g in kitAddGroups" :key="g.slot" :label="g.label">
+                        <option v-for="x in g.list" :key="x.id" :value="x.id">{{ x.sku }} — {{ x.name }}</option>
+                      </optgroup>
+                    </select>
+                    <button v-if="selNode.hw_edit" type="button" class="btn btn--ghost btn--xs" @click="delete selNode.hw_edit" title="Вернуть детали по составу фурнитуры">↺ как в составе</button>
+                  </div>
+                  <small v-if="kitRemovedNames.length" class="muted">Убрано: {{ kitRemovedNames.join(', ') }}</small>
+                </details>
+              </template>
+
+              <!-- Стекло: закалка, плёнки, аргон… -->
+              <template v-else-if="cmTabNow === 'glass'">
+                <div class="opt-cards opt-cards--chips">
+                  <button v-for="o in catalog.glass_options" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': effGlassOpts.includes(o.id) }" @click="toggleGlassOpt(o)" :title="o.name + (o.descr ? '\\n' + o.descr : '')">
+                    <span class="opt-card__icon" v-html="glassOptIcon(o)"></span>
+                    <span class="opt-card__body"><b>{{ o.name }}</b><small v-if="o.descr" class="opt-card__d">{{ o.descr }}</small></span>
+                    <span class="opt-card__price">{{ +o.price_m2 > 0 ? '+' + money(o.price_m2) + '/м²' : '' }}{{ +o.price_pcs > 0 ? '+' + money(o.price_pcs) + '/шт' : '' }}</span>
                   </button>
                 </div>
-              </div>
-            </div>
-
-            <!-- Комплектация створки: параметры набора фурнитуры (цапфы, петли, низ створки…) — из «Комплектаций фурнитуры» -->
-            <div class="cm__sec hwp-sec" v-if="selNode.sash !== 'fixed' && !isDoor(selNode.sash) && !selNode.no_hw && !noHwAll && sashHwParams.length">
-              <span class="cm__label">Комплектация фурнитуры <small class="muted">· {{ catalog.hardware.find((h) => h.id === sashHwId)?.name }} · «Авто» — по умолчанию или по опции</small>
-                <router-link v-if="canCatalog" :to="'/hw-kits/' + sashHwId" class="btn btn--ghost btn--xs" title="Настроить набор">⚙</router-link></span>
-              <div v-for="p in sashHwParams" :key="p.code" class="hwk__var">
-                <div class="hwk__var-hd"><b>{{ p.name.split(' (')[0] }}</b></div>
-                <ParamTiles :param="{ code: p.code, vals: p.raw || p.vals }" compact auto :auto-text="hwParamAuto(p)" :model-value="selNode.hw_params?.[p.code] ?? ''" @update:model-value="setHwParam(p.code, $event)" />
-              </div>
-              <small v-if="selCell?.hw_kit?.params" class="muted">Сейчас: {{ hwParamNow }}</small>
-            </div>
-
-            <!-- Детали фурнитуры этой створки: заменить, убрать, добавить -->
-            <div class="cm__sec" v-if="selCell && selCell.hw_kit && multi.length <= 1">
-              <span class="cm__label">Детали фурнитуры этой створки
-                <small class="muted">· фальц {{ selCell.hw_kit.w }}×{{ selCell.hw_kit.h }} мм · ≈ {{ selCell.hw_kit.kg }} кг</small></span>
-              <table class="kit-table">
-                <tbody>
-                  <tr v-for="(it, k) in selCell.hw_kit.items" :key="k" :class="{ 'is-edited': it.edited }">
-                    <td class="kit-slot">{{ SLOT_NAMES[it.slot] || '' }}</td>
-                    <td>
-                      <select v-if="it.alts.length && it.edited !== 'add'" :value="it.id" @change="kitSwap(it, +$event.target.value)" :title="it.name">
-                        <option :value="it.id">{{ it.sku }} — {{ it.name }}</option>
-                        <option v-for="a in it.alts" :key="a.id" :value="a.id">{{ a.sku }} — {{ a.name }}{{ a.active ? '' : ' (вариант)' }}</option>
-                      </select>
-                      <span v-else :title="it.name"><b>{{ it.sku }}</b> {{ it.name }}</span>
-                    </td>
-                    <td class="kit-qty">{{ +it.qty }} {{ it.unit }}</td>
-                    <td class="kit-mount"><small :class="'kit-mount--' + (it.mount || 'sash')" :title="it.mount === 'frame' ? 'Крепится на раму' : 'Крепится на створку'">{{ it.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
-                    <td class="kit-tag"><small v-if="it.edited === 'swap'">заменено</small><small v-else-if="it.edited === 'add'">добавлено</small></td>
-                    <td><button type="button" class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать из этой створки" @click="kitRemove(it)">✕</button></td>
-                  </tr>
-                </tbody>
-              </table>
-              <div class="kit-foot">
-                <select @change="kitAdd(+$event.target.value); $event.target.value = ''">
-                  <option value="">+ добавить деталь из состава…</option>
-                  <optgroup v-for="g in kitAddGroups" :key="g.slot" :label="g.label">
-                    <option v-for="x in g.list" :key="x.id" :value="x.id">{{ x.sku }} — {{ x.name }}</option>
-                  </optgroup>
-                </select>
-                <button v-if="selNode.hw_edit" type="button" class="btn btn--ghost btn--xs" @click="delete selNode.hw_edit" title="Вернуть детали по составу фурнитуры">↺ как в составе</button>
-              </div>
-              <small v-if="kitRemovedNames.length" class="muted">Убрано: {{ kitRemovedNames.join(', ') }}</small>
-            </div>
-
-            <!-- Опции стекла: закалка, плёнки, аргон… -->
-            <div class="cm__sec" v-if="catalog.glass_options?.length">
-              <span class="cm__label">Стекло: закалка и другое</span>
-              <div class="opt-cards">
-                <button v-for="o in catalog.glass_options" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': effGlassOpts.includes(o.id) }" @click="toggleGlassOpt(o)" :title="o.descr">
-                  <span class="opt-card__icon" v-html="glassOptIcon(o)"></span>
-                  <span class="opt-card__body"><b>{{ o.name }}</b><small>{{ o.descr }}</small></span>
-                  <span class="opt-card__price">{{ +o.price_m2 > 0 ? '+' + money(o.price_m2) + '/м²' : '' }}{{ +o.price_pcs > 0 ? '+' + money(o.price_pcs) + '/шт' : '' }}</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="cm__sec" v-if="selNode.sash !== 'fixed' && targets.length === 1">
-              <span class="cm__label">Импост в створке</span>
-              <div class="btn-row btn-row--xs" v-if="!selNode.inner">
-                <button class="btn btn--ghost btn--xs" @click="addInner('h')">═ Горизонтальный</button>
-                <button class="btn btn--ghost btn--xs" @click="addInner('v')">‖ Вертикальный</button>
-              </div>
-              <template v-else>
-                <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
-                  <b>{{ innerLabel(i) }}</b>
-                  <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
-                </div>
-                <button class="btn btn--ghost btn--xs" @click="delete selNode.inner">Убрать импост</button>
               </template>
-            </div>
 
-            <div class="cm__foot">
-              <span class="muted small">Ctrl/Shift+щелчок — выбрать несколько · Ctrl+Z — отменить · Delete — удалить выбранный импост или створку</span>
-              <button class="btn btn--sm" @click="cellModal = false">Готово</button>
+              <!-- Импост внутри створки -->
+              <template v-else-if="cmTabNow === 'inner'">
+                <div class="btn-row btn-row--xs" v-if="!selNode.inner">
+                  <button class="btn btn--ghost btn--xs" @click="addInner('h')">═ Горизонтальный</button>
+                  <button class="btn btn--ghost btn--xs" @click="addInner('v')">‖ Вертикальный</button>
+                </div>
+                <template v-else>
+                  <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
+                    <b>{{ innerLabel(i) }}</b>
+                    <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
+                  </div>
+                  <button class="btn btn--ghost btn--xs" @click="delete selNode.inner">Убрать импост</button>
+                </template>
+              </template>
             </div>
           </div>
         </div>
@@ -1027,20 +1041,16 @@ export default {
               <button type="button" :class="{ 'is-active': sashSideShown === 'r' }" @click="setSideAll('r')">справа ◨</button>
             </div>
           </div>
-          <!-- Деление импостом: кнопки делят ячейку; ниже — части по ширине (вертикальные импосты) и по высоте (горизонтальные), у каждой «поровну» -->
+          <!-- Деление импостом: кнопки делят ячейку; ниже — ряды импостов: ＋ ещё импост, ⇔ / ⇕ поровну, ✕ убрать (размеры частей — на чертеже) -->
           <div class="insp-sec split-sec">
             <span class="insp-sec__t split-sec__t">Импост
-              <i class="split-sec__q" title="Кнопки делят выбранную ячейку (или все выбранные) пополам. Ширины — части по вертикальным импостам, Высоты — по горизонтальным; ⇔ / ⇕ — все части поровну (импосты симметрично), ＋ — ещё импост. Импост точно в нужном месте — правой кнопкой по чертежу → «Импост в этой точке». Импост можно тянуть мышью или выбрать щелчком и задать положение числом; выбранный импост удаляется клавишей Delete.">?</i></span>
+              <i class="split-sec__q" title="Кнопки делят выбранную ячейку (или все выбранные) пополам. Ниже — ряды импостов: ⇔ / ⇕ — все части поровну (импосты симметрично), ＋ — ещё импост, ✕ — убрать. Размер части — щелчком по размеру на чертеже. Импост точно в нужном месте — правой кнопкой по чертежу → «Импост в этой точке». Импост можно тянуть мышью или выбрать щелчком и задать положение числом; выбранный импост удаляется клавишей Delete.">?</i></span>
             <div class="split-row split-row--two">
               <button v-for="s in SPLITS" :key="s.k" type="button" class="split-btn split-btn--l" :title="s.t" @click="applySplit(s.p)"><span class="split-btn__i" v-html="s.ico"></span>{{ s.l }}</button>
             </div>
-            <div v-for="row in (multiSel ? [] : splitRows)" :key="row.dir" class="split-parts">
-              <span class="split-parts__t" :title="(row.dir === 'v' ? 'Ширины частей — по вертикальным импостам' : 'Высоты частей — по горизонтальным импостам') + ', мм; последняя часть добирает остаток'">{{ row.dir === 'v' ? 'Ширины' : 'Высоты' }}</span>
-              <span class="split-parts__in">
-                <input v-for="(s, i) in row.node.sizes" :key="i" type="number" step="10" :value="Math.round(s * 10) / 10" :class="{ 'is-cur': i === row.cur }"
-                       :title="(i === row.cur ? 'Эта ячейка · ' : '') + (i === row.node.sizes.length - 1 ? 'последняя часть — остаток, мм' : 'часть ' + (i + 1) + ', мм')"
-                       :disabled="i === row.node.sizes.length - 1" @change="setPart(i, $event.target.value, row.node); $event.target.value = Math.round(row.node.sizes[i] * 10) / 10"></span>
-              <span v-if="!row.node.join" class="split-parts__tools">
+            <div v-for="row in (multiSel ? [] : splitRows)" :key="row.dir" class="split-parts split-parts--tools" v-show="!row.node.join">
+              <span class="split-parts__t" :title="'Размеры частей — числом прямо на чертеже (щелчок по размеру)'">{{ row.dir === 'v' ? 'Вертикальные' : 'Горизонтальные' }} <small class="muted">· {{ row.node.sizes.length }} {{ row.node.sizes.length < 5 ? 'части' : 'частей' }}</small></span>
+              <span class="split-parts__tools">
                 <button type="button" class="tool tool--ico tool--xs" @click="addPart(row.node)" :title="'＋ импост: ещё один ' + (row.dir === 'v' ? 'вертикальный' : 'горизонтальный') + ' импост в этом ряду, части — поровну'">＋</button>
                 <button type="button" class="tool tool--ico tool--xs" :class="{ 'is-active': isEven(row.node) }" @click="equalizeParts(row.node)"
                         :title="isEven(row.node) ? 'Части уже одинаковые' : (row.dir === 'v' ? '⇔ поровну по ширине' : '⇕ поровну по высоте') + ': все части этого ряда — одинаковые, импосты симметрично'">{{ row.dir === 'v' ? '⇔' : '⇕' }}</button>
@@ -2274,7 +2284,7 @@ export default {
         return Math.round(from) === Math.round(e.a) && Math.round(from + len) === Math.round(e.b);
       }).sort((x, y) => x[0].length - y[0].length);
       if (!hits.length) {
-        error.value = 'Этот размер складывается из нескольких частей — выберите ячейку и задайте размеры частей справа';
+        error.value = 'Этот размер складывается из частей разных рядов — щёлкните размер отдельной части на чертеже или выберите импост и задайте его положение числом справа';
         return;
       }
       const path = hits[0][0];
@@ -4061,9 +4071,56 @@ export default {
       // Двойной щелчок по одной из выбранных ячеек — правим все выбранные, иначе только эту
       if (!multi.value.includes(path)) multi.value = [];
       selected.value = path;
+      cmTab.value = 'main';
+      // разделы «Комплектация» и «Детали» открыты, если на створке уже что-то изменено; дальше — как оставил пользователь
+      cmOpen.par = !!selNode.value?.hw_params;
+      cmOpen.kit = !!selNode.value?.hw_edit;
       cellModal.value = true;
       setTimeout(() => cmBox.value?.focus(), 0);
     }
+    // Вкладки окна: «Створка» (открывание, заполнение, ручка, сетка), «Фурнитура», «Стекло», «Импост» — только нужные
+    const cmTab = ref('main');
+    const cmOpen = reactive({ par: false, kit: false });
+    /** Ось фурнитурного паза, по которой посчитаны створки (своя у створки / изделия — важнее системы). */
+    const axisUsed = computed(() => [...new Set((result.value?.geometry?.cells || []).map((x) => x.hw_kit?.params?.axis).filter(Boolean))]);
+    const axisNow = computed(() => axisUsed.value.join(' / ') || result.value?.system?.hw_axis || '');
+    const axisTitle = computed(() => {
+      const sys = result.value?.system?.hw_axis;
+      return 'Ось фурнитурного паза: по ней подбираются ответные планки и зацепы.'
+        + (sys ? ' У системы — ' + sys + ' мм.' : ' У системы не задана — берётся из набора фурнитуры (параметр «Ось паза»).')
+        + (axisUsed.value.length && String(axisUsed.value.join()) !== String(sys || '') && sys ? ' В расчёте другая: выбрана в комплектации изделия или створки.' : '')
+        + '\nГде задать: «Сборка окна» → «Профильные системы» → система → вкладка «Параметры» → группа «Фурнитура»'
+        + (can('catalog') ? ' (щелчок — открыть).' : '.');
+    });
+    const cmHwOn = computed(() => {
+      const n = selNode.value;
+      if (!n || !n.sash || n.sash === 'fixed') return false;
+      return !!(optGroups.value.length || (!isDoor(n.sash) && !n.no_hw && !noHwAll.value && sashHwParams.value.length) || (selCell.value?.hw_kit && multi.value.length <= 1));
+    });
+    /** Выбранные опции, кроме «по умолчанию» (что изменено против стандарта). */
+    const cmHwPicked = computed(() => optGroups.value.flatMap((g) => g.list).filter((o) => effOpts.value.includes(o.id) && !+o.is_default));
+    const cmGlassPicked = computed(() => (catalog.value.glass_options || []).filter((o) => effGlassOpts.value.includes(o.id)));
+    const cmTabs = computed(() => {
+      const n = selNode.value;
+      if (!n) return [];
+      const sash = !!n.sash && n.sash !== 'fixed';
+      const t = [{ k: 'main', l: sash ? (isDoor(n.sash) ? 'Дверь' : 'Створка') : 'Ячейка', title: 'Открывание, заполнение, ручка, москитная сетка' }];
+      if (cmHwOn.value) t.push({ k: 'hw', l: 'Фурнитура', b: cmHwPicked.value.length + (n.hw_edit ? 1 : 0) || '', title: 'Петли, прижимы и другие опции, комплектация набора, детали створки' });
+      if (catalog.value.glass_options?.length) t.push({ k: 'glass', l: 'Стекло', b: cmGlassPicked.value.length || '', title: 'Закалка, плёнки и другое' });
+      if (sash && targets.value.length === 1) t.push({ k: 'inner', l: 'Импост', b: n.inner ? n.inner.children.length : '', title: 'Импост внутри створки' });
+      return t;
+    });
+    const cmTabNow = computed(() => (cmTabs.value.some((t) => t.k === cmTab.value) ? cmTab.value : 'main'));
+    /** Что выбрано на других вкладках — строкой на первой. */
+    const cmSummary = computed(() => {
+      const n = selNode.value, out = [];
+      if (!n) return out;
+      const has = (k) => cmTabs.value.some((t) => t.k === k);
+      if (has('hw') && (cmHwPicked.value.length || n.hw_edit)) out.push({ k: 'hw', tab: 'Фурнитура', t: [...cmHwPicked.value.map((o) => o.name), ...(n.hw_edit ? ['детали изменены'] : [])].join(', ') });
+      if (has('glass') && cmGlassPicked.value.length) out.push({ k: 'glass', tab: 'Стекло', t: cmGlassPicked.value.map((o) => o.name).join(', ') });
+      if (has('inner') && n.inner) out.push({ k: 'inner', tab: 'Импост', t: (n.inner.split === 'v' ? 'вертикальный' : 'горизонтальный') + ', ' + n.inner.children.length + ' части' });
+      return out;
+    });
     const onEscModal = (e) => { if (e.key === 'Escape') { cellModal.value = false; ctx.value = null; jointModal.value = false; pop.value = ''; } };
     onMounted(() => window.addEventListener('keydown', onEscModal));
     onBeforeUnmount(() => window.removeEventListener('keydown', onEscModal));
@@ -4372,7 +4429,7 @@ export default {
       jointModal, openJointModal, jointDefaults, jointNums, jointSection, CONN_ICONS, ADDON_ICONS, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
-      cellModal, cmBox, openCellModal, multi, manyMode, targets, setAll, setSashAll,
+      cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
       select, applyTemplate, setSize, doSplit, doMerge, setPart,

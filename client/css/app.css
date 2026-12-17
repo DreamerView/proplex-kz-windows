@@ -1022,6 +1022,7 @@ html[data-theme="ocean"] .many-tgl, html[data-theme="ocean"] .multi-chip { borde
 .stage-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--c-muted); padding: 2px 4px; }
 .stage-legend b { color: var(--c-text); font-weight: 600; }
 .stage-legend .chg { color: #b45309; font-weight: 600; }
+.stage-legend .legend-axis { cursor: help; border-bottom: 1px dotted currentColor; }
 .stage-legend.is-flash { animation: legend-flash 1.6s ease-out; border-radius: 6px; }
 @keyframes legend-flash { 0% { background: #fff3cd; } 100% { background: transparent; } }
 .fill-chip { display: inline-flex; align-items: center; gap: 4px; }
@@ -1653,6 +1654,72 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 .warnings li.is-link:hover { background: #fff1e6; }
 .warn-go { margin-left: 8px; color: var(--c-primary); font-size: 11.5px; white-space: nowrap; }
 .cm__nohw { margin-top: 4px; font-size: 12px; }
+/* Окно ячейки / створки с вкладками: шапка, вкладки и «Готово» не уезжают — прокручивается только содержимое */
+.cm.cm--tabs { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; width: min(540px, 100%); }
+/* окно — от верха экрана: при смене вкладки высота меняется, а шапка и «Готово» стоят на месте */
+.cm-back:has(> .cm--tabs) { align-items: start; padding-top: max(16px, 7vh); }
+.cm.cm--tabs { max-height: calc(100vh - max(16px, 7vh) - 16px); }
+.cm--tabs .cm__top { flex: none; padding: 10px 12px 0; border-bottom: 1px solid var(--c-border); background: var(--c-surface); }
+.cm--tabs .cm__head { gap: 8px; min-width: 0; }
+.cm--tabs .cm__head > b { white-space: nowrap; }
+.cm--tabs .cm__head > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm--tabs .cm__head .icon-btn { margin-left: 0; }
+.cm--tabs .cm__done { margin-left: auto; flex: none; }
+.cm__q { flex: none; display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; border: 1px solid var(--c-border); color: var(--c-muted); font-size: 11px; font-weight: 600; line-height: 1; font-style: normal; cursor: help; }
+.cm--tabs .cm__body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 12px 12px; display: grid; gap: 10px; align-content: start; }
+.cm-tabs { display: flex; gap: 2px; margin-top: 6px; padding-bottom: 1px; margin-bottom: -1px; overflow-x: auto; scrollbar-width: none; }
+.cm-tabs::-webkit-scrollbar { display: none; }
+.cm-tabs button { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px 7px; font: inherit; font-size: 13px; font-weight: 600; color: var(--c-muted); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.cm-tabs button:hover { color: var(--c-text); }
+.cm-tabs button.is-active { color: var(--c-primary); border-bottom-color: var(--c-primary); }
+.cm-tabs__b { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--c-primary-soft); color: var(--c-primary); font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; }
+.cm__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.cm .cm__wide { grid-column: 1 / -1; }
+.cm--tabs .cm__grid { gap: 8px 10px; }
+.cm--tabs .cm__grid select { min-width: 0; }
+.cm.cm--tabs .sash-pick { display: flex; gap: 4px; }
+.cm.cm--tabs .sash-pick__btn { flex: 1 1 0; min-width: 0; padding: 4px 1px 3px; }
+.cm.cm--tabs .sash-pick__btn .sash-ico { width: 22px; height: 26px; }
+.cm.cm--tabs .sash-pick__btn span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.cm--tabs .check-line { gap: 4px 14px; }
+/* Список заполнений в окне — в потоке: окно растёт (до высоты экрана), список не обрезается прокруткой */
+.cm--tabs .fsel__pop { position: static; width: auto; max-width: none; margin-top: 4px; box-shadow: none; }
+.cm--tabs .fsel__list { max-height: min(330px, 45vh); }
+.cm-inner-fill { display: grid; gap: 4px; }
+.cm--tabs .inner-part { grid-template-columns: 52px minmax(0, 1fr); }
+/* описание опции — в подсказке; на сенсорных экранах подсказок нет — там строкой под названием */
+.opt-cards--chips .opt-card__d { display: none; }
+.cm-sum { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 8px; border-top: 1px dashed var(--c-border); }
+.cm-sum__i { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 12px; padding: 3px 9px; border: 1px solid var(--c-border); border-radius: 999px; background: var(--c-surface); color: var(--c-text); cursor: pointer; }
+.cm-sum__i:hover { border-color: var(--c-primary); color: var(--c-primary); }
+/* Опции — компактные плитки: значок, название, цена; описание — в подсказке (наведите) */
+.opt-cards.opt-cards--chips { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+.opt-cards--chips .opt-card { grid-template-columns: 22px minmax(0, 1fr); gap: 0 6px; padding: 5px 7px; align-items: center; border-width: 1px; border-radius: 8px; }
+.opt-cards--chips .opt-card__icon, .opt-cards--chips .opt-card__icon .oi { width: 22px; height: 22px; }
+.opt-cards--chips .opt-card__icon { font-size: 15px; line-height: 22px; }
+.opt-cards--chips .oi-txt { font-size: 15px; line-height: 22px; }
+.opt-cards--chips .opt-card__body b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12px; line-height: 1.2; }
+.opt-cards--chips .opt-card__price { font-size: 10.5px; margin-top: 0; }
+.cm--tabs .opt-grp + .opt-grp { margin-top: 2px; }
+/* Сворачиваемые разделы окна: комплектация набора, детали фурнитуры */
+.cm-det { border: 1px solid var(--c-border); border-radius: var(--radius-sm); padding: 0 8px; }
+.cm-det[open] { padding-bottom: 8px; }
+.cm-det > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 7px 0; font-size: 12.5px; list-style: none; cursor: pointer; }
+.cm-det > summary::-webkit-details-marker { display: none; }
+.cm-det > summary::before { content: '▸'; color: var(--c-muted); transition: transform .15s; }
+.cm-det[open] > summary::before { transform: rotate(90deg); }
+.cm-det__set { margin-left: auto; }
+.cm-det__ed { color: #b26b00; }
+@media (max-width: 560px) {
+  .cm--tabs .cm__grid--2 { grid-template-columns: 1fr; }
+  .cm--tabs .cm__head > .muted { display: none; }
+  .cm.cm--tabs .sash-pick__btn span { display: none; }
+}
+@media (pointer: coarse) {
+  .cm-tabs button { padding: 9px 12px 10px; }
+  .opt-cards--chips .opt-card { padding: 8px 9px; }
+  .opt-cards--chips .opt-card__d { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 10.5px; line-height: 1.25; color: var(--c-muted); }
+}
 .kit-mount small { padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; }
 .kit-mount--sash { background: var(--c-primary-soft); color: var(--c-primary-hover); }
 .kit-mount--frame { background: #fdf0e1; color: #9a4b0a; }

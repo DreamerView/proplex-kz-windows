@@ -358,7 +358,11 @@ final class HwKit
             foreach ($ws as $w) {
                 $res = self::match($items, $kind, (float)$w, (float)$h, $kg, $codes, [], $params);
                 $by = [];
-                foreach ($res['items'] as $r) $by[(string)($r['item']['slot'] ?? '')][] = (string)($r['item']['sku'] ?: $r['item']['name']);
+                // Считаются детали створки: рамная часть узла (ножницы на раме AGB) — ответная, не вторая деталь
+                foreach ($res['items'] as $r) {
+                    if (($r['item']['mount_on'] ?? 'sash') === 'frame') continue;
+                    $by[(string)($r['item']['slot'] ?? '')][] = (string)($r['item']['sku'] ?: $r['item']['name']);
+                }
                 $state = 'ok';
                 $msg = [];
                 foreach ($need as $slot) {

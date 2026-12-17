@@ -390,7 +390,12 @@ final class Catalog
                 'from' => (float)$r['glass_from'], 'to' => (float)$r['glass_to'], 'bead' => $this->article((int)$r['bead_id'])['sku'] ?? null],
                 array_values(array_filter($this->rows('bead_fit', 'active = 1', 'sort, id'), fn($r) => $this->article((int)$r['bead_id']) && $this->article((int)$r['seal_id'])))),
             'glass' => $pick($this->rows('glass', 'active = 1', 'sort, id'), ['id', 'name', 'kind', 'category', 'subgroup', 'tint', 'formula', 'thickness', 'chambers', 'price_m2', 'note']),
-            'hardware' => $pick($this->rows('hardware'), ['id', 'name', 'kind']),
+            // country — страна бренда набора: флажок рядом с фурнитурой в конструкторе (AGB — Италия)
+            'hardware' => (function () use ($pick) {
+                $country = [];
+                try { foreach ($this->rows('brands', '1 = 1') as $b) $country[(int)$b['id']] = (string)($b['country'] ?? ''); } catch (\Throwable) {}
+                return $pick(array_map(fn($h) => $h + ['country' => $country[(int)($h['brand_id'] ?? 0)] ?? ''], $this->rows('hardware')), ['id', 'name', 'kind', 'country']);
+            })(),
             'colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => empty($c['mass']))), ['id', 'name', 'code', 'hex', 'texture', 'price_per_m']),
             'mass_colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => !empty($c['mass']))), ['id', 'name', 'code', 'hex', 'mass_pct']),
             'acc_colors' => $pick($this->accColors(), ['id', 'element', 'name', 'hex', 'price_add', 'is_default']),

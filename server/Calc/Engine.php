@@ -2140,7 +2140,9 @@ final class Engine
                 $altParams = $rc && !in_array((string)($params['cam'] ?? ''), $rc, true) ? ['cam' => $rc[0]] + $params : $params;
                 $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash', 'cam' => (string)($it['_art']['cam'] ?? $it['art_cam'] ?? ''),
-                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams)];
+                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams),
+                    // «Цапфы, мм» строки: у детали без цапф (блокиратор DSS AGB «+150») — место на схеме сборки от оси ручки
+                    'pos' => (string)($it['cam_pos'] ?? '')];
                 $this->line(($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']) . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
                     $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 40);
                 // Вид цапф детали под ответные планки (у замененной на схеме — по артикулу) — к цапфам на чертеже

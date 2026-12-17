@@ -17,6 +17,7 @@ import CutBar from '../components/CutBar.js';
 import { DRILL_DOC } from '../drillDoc.js';
 import { glassLook, LOOK_TONES } from '../glassKind.js';
 import { slotIcon, kitIcon, kitIconKey } from '../hwkit/icons.js';
+import { countryFlag } from '../flags.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
   joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps, connAngle } from '../construction.js';
 
@@ -140,7 +141,7 @@ export default {
             <select :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
               <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
               <option :value="0">— без фурнитуры —</option>
-            </select></label>
+            </select><i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.hardware_id).title"></i></label>
           <label class="bar-f bar-f--hw" v-if="hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
@@ -626,7 +627,9 @@ export default {
                       <b>{{ innerLabel(i) }}</b>
                       <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
                     </div></div>
-                  <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)"><span class="cm__label">Фурнитура створки</span>
+                  <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)"><span class="cm__label">Фурнитура створки
+                      <i v-if="hwFlag(selNode.hardware_id || c.hardware_id)" :style="hwFlag(selNode.hardware_id || c.hardware_id).style"
+                         :title="'Фурнитура: ' + hwFlag(selNode.hardware_id || c.hardware_id).title"></i></span>
                     <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined, isWinSash)">
                       <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
                       <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
@@ -1365,7 +1368,7 @@ export default {
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
           </div>
           <SashAssembly v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
-            :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :node-at="asmNode" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
+            :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :hw-flag="hwFlag" :node-at="asmNode" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
           <template v-else>
           <table v-if="hwList.rows.length" class="spec-t">
             <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
@@ -3923,6 +3926,8 @@ export default {
     // ----- Профильная база: что разрешено выбранной системе -----
     const sysAccess = computed(() => catalog.value?.access?.[c.value?.system_id] || null);
     /** Наборы фурнитуры, подключённые к системе (не настроено — все); выбранный остаётся в списке. */
+    /** Флаг страны бренда набора (AGB — Италия) — рядом с выбором фурнитуры и на схеме сборки; null — без флага. */
+    const hwFlag = (id) => countryFlag((catalog.value?.hardware || []).find((h) => h.id === +id)?.country);
     const hwFor = (kind) => {
       const a = sysAccess.value, cur = [c.value?.hardware_id, c.value?.door_hardware_id];
       return (catalog.value?.hardware || []).filter((h) => (kind === 'door') === (h.kind === 'door') && (!a?.hardware.length || a.hardware.includes(h.id) || cur.includes(h.id)));
@@ -5541,7 +5546,7 @@ export default {
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
-      OPEN_KINDS, openKinds, hwFor, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
+      OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
       jointModal, openJointModal, jointDefaults, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,

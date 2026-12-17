@@ -334,9 +334,12 @@ export function sashKit(cell, colors = {}) {
   // ручка — снаружи стороны ручки, на её высоте
   const hd = items.find((i) => i.slot === 'handle');
   if (hd && s.handle && s.handle.o !== 'h') kit.push({ key: 'handle', place: [-190, Y(s.handle.y)], at: 'left', sku: hd.sku, opt: { hex: colors.handle || '' } });
-  // микролифт: места в расчёте нет — у нижнего угла стороны ручки, под створкой
+  // микролифт: места в расчёте нет — у нижнего угла стороны ручки, под створкой;
+  // с «Цапфы, мм» ±N в составе (блокиратор DSS AGB) — у стороны ручки, на N мм выше (ниже) оси ручки
   const ml = items.find((i) => i.slot === 'microlift' && i.mount !== 'frame');
-  if (ml) kit.push({ key: 'microlift', place: [150, H + 150], at: 'bottom', sku: ml.sku });
+  const mlOff = ml && /^[+-]\d+$/.test(String(ml.pos || '').trim()) && s.handle && s.handle.o !== 'h' ? parseFloat(ml.pos) : null;
+  if (ml && mlOff !== null) kit.push({ key: 'microlift', place: [-120, Y(s.handle.y - mlOff)], at: 'left', sku: ml.sku });
+  else if (ml) kit.push({ key: 'microlift', place: [150, H + 150], at: 'bottom', sku: ml.sku });
   const falz = [Math.round(cell.hw_kit?.w || s.w), Math.round(cell.hw_kit?.h || s.h)];
   return { W, H, kit, list, flip, falz, keepers: { tilt: tiltK?.sku || '', perim: perimK?.sku || '' } };
 }

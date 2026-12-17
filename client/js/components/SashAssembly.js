@@ -55,6 +55,8 @@ export default {
     handleColors: { type: Array, default: () => [] },
     /** hardware_id → параметры набора (для цветов накладок). */
     hwParams: { type: Object, default: () => ({}) },
+    /** hardware_id → флаг страны бренда ({ title, style }) или null — у подписи створки. */
+    hwFlag: { type: Function, default: null },
     /** Узел створки по пути — что выбрано на ней (цвет ручки, накладки). */
     nodeAt: { type: Function, default: null },
     /** Цвета комплектующих изделия по расчёту (geometry.acc: handle, hinge_cover → #RRGGBB) — ручка и накладки на схеме. */
@@ -70,7 +72,7 @@ export default {
             <button v-for="s in sashes" :key="s.path" type="button" role="tab" class="asm-v__tab" :class="{ 'is-active': s.path === cur }"
                     :aria-selected="s.path === cur" @click="cur = s.path"><b>С{{ s.n }}</b><small>{{ s.dims }}</small></button>
           </div>
-          <span class="asm-v__about"><b v-if="sashes.length === 1">С{{ now.n }} · </b>{{ now.dims }} мм по фальцу · {{ now.kind }}</span>
+          <span class="asm-v__about"><b v-if="sashes.length === 1">С{{ now.n }} · </b>{{ now.dims }} мм по фальцу · {{ now.kind }}<i v-if="nowFlag" :style="{ ...nowFlag.style, marginLeft: '8px' }" :title="'Фурнитура: ' + nowFlag.title"></i></span>
           <span v-if="editable" class="asm-v__tools">
             <button type="button" class="btn btn--ghost btn--xs" @click.stop="openAdd" title="Добавить деталь из состава фурнитуры на эту створку">＋ деталь</button>
             <button v-if="edited" type="button" class="btn btn--ghost btn--xs" @click="emit('reset')" title="Вернуть детали этой створки как в составе фурнитуры">↺ как в составе</button>
@@ -157,6 +159,7 @@ export default {
     })));
     const cur = ref(props.start);
     const now = computed(() => sashes.value.find((s) => s.path === cur.value) || sashes.value[0] || {});
+    const nowFlag = computed(() => (props.hwFlag && now.value.cell ? props.hwFlag(now.value.cell.hw_kit?.hardware_id) : null));
     watch(sashes, (l) => { if (!l.some((s) => s.path === cur.value)) cur.value = l[0]?.path || ''; }, { immediate: true });
     const nowNode = computed(() => {
       const n = props.nodeAt ? props.nodeAt(now.value.path) : null;
@@ -394,7 +397,7 @@ export default {
     watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
     watch(cur, () => { adding.value = null; undo.value = null; });
     return {
-      sashes, cur, now, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
+      sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       coverVals, coverSw, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };
   },

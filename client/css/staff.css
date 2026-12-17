@@ -604,3 +604,17 @@ a.shopnow__p:hover, a.shopnow__more:hover { border-color: var(--c-primary-line);
 .att__tot--shop small { display: block; font-size: 10.5px; font-weight: 400; color: var(--c-muted); }
 .att-key--shop { background: var(--c-tint); color: var(--c-ink-2); }
 .att-key--shopwarn { background: #fff4dc; color: #8a5a00; box-shadow: inset 0 0 0 1px #e3a33a; }
+
+/* ---------- Обучение дилера (внутри окна программы, меню дилера; планшет прежде всего) ---------- */
+.cab--dlr { min-height: 0; max-width: 760px; background: transparent; }
+.cab--dlr .cab-top { position: static; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius); margin: 12px 14px 0; }
+.cab--dlr .cab-main { padding-bottom: 24px; }
+.dtr-lead { margin: 0; }
+.dtr-chips .chip { padding: 7px 14px; font-size: 14px; } /* крупнее — под палец на планшете */
+.dtr-area { margin: 8px 2px 0; font-size: 17px; font-weight: 700; color: var(--c-text); }
+.dtr-empty { text-align: center; padding: 22px 16px; }
+.dtr-empty p { margin: 0; }
+/* Редактор обучения: результаты дилеров */
+.tr-dlr th.c, .tr-dlr td.c { text-align: center; vertical-align: middle; white-space: nowrap; }
+.tr-dlr tr.is-off td { opacity: .6; }
+.tr-dlr__t { margin: 1px 4px 1px 0; }

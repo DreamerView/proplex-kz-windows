@@ -22,8 +22,9 @@ export default {
             <label class="opt-f"><span>Для кого</span><select v-model="t.area" :disabled="ro" @change="dirty = true"><option v-for="(x, a) in AREAS" :key="a" :value="a">{{ x }}</option></select></label>
             <label class="opt-f"><span>Сдан от, %</span><input type="number" min="1" max="100" v-model.number="t.pass_pct" :readonly="ro" @input="dirty = true"></label>
             <label class="sw tr-ed__on"><input type="checkbox" v-model="t.active" :disabled="ro" @change="dirty = true"><span class="sw__track"></span><span class="sw__t">{{ t.active ? 'Тест включён' : 'Выключен' }}</span></label>
+            <label class="sw tr-ed__on" title="Тест появится у дилеров в разделе «Обучение»"><input type="checkbox" v-model="t.for_dealers" :disabled="ro" @change="dirty = true"><span class="sw__track"></span><span class="sw__t">{{ t.for_dealers ? 'Открыт дилерам' : 'Дилерам не виден' }}</span></label>
           </div>
-          <p class="muted small">Сотрудник видит один итоговый тест — своего участка (если его нет — общий). После итогового теста показываем только, где ошибся, без верных ответов.</p>
+          <p class="muted small">Сотрудник видит один итоговый тест — своего участка (если его нет — общий). Дилер видит все итоговые тесты, открытые дилерам. После итогового теста показываем только, где ошибся, без верных ответов.</p>
         </section>
         <section class="card">
           <h3 class="card__title">Вопросы <small class="muted">{{ t.questions.filter((q) => q.active).length }} в тесте</small></h3>
@@ -41,7 +42,7 @@ export default {
   async mounted() {
     try {
       if (this.$route.params.id === 'new') {
-        this.t = { id: null, title: 'Итоговый тест', area: 'shop', pass_pct: 70, active: true, questions: [] };
+        this.t = { id: null, title: 'Итоговый тест', area: 'shop', pass_pct: 70, active: true, for_dealers: false, questions: [] };
         this.dirty = true;
       } else this.take((await api.trainingTest(this.$route.params.id)).data);
     } catch (e) { this.error = e.message; }
@@ -52,14 +53,14 @@ export default {
   },
   methods: {
     take(d) {
-      this.t = { id: d.id, title: d.title, area: d.area, pass_pct: d.pass_pct, active: !!d.active, questions: toEditor(d.questions) };
+      this.t = { id: d.id, title: d.title, area: d.area, pass_pct: d.pass_pct, active: !!d.active, for_dealers: !!d.for_dealers, questions: toEditor(d.questions) };
       this.dirty = false;
     },
     async save() {
       this.busy = true;
       this.error = '';
       this.qErrors = {};
-      const body = { title: this.t.title, area: this.t.area, pass_pct: this.t.pass_pct, active: this.t.active, questions: fromEditor(this.t.questions) };
+      const body = { title: this.t.title, area: this.t.area, pass_pct: this.t.pass_pct, active: this.t.active, for_dealers: this.t.for_dealers, questions: fromEditor(this.t.questions) };
       try {
         const isNew = !this.t.id;
         const r = isNew ? await api.createTest({ ...body, kind: 'final' }) : await api.updateTest(this.t.id, body);

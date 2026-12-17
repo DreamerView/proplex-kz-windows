@@ -47,9 +47,17 @@ final class DealerController
     /** Поля заказа, которые меняет дилер: самовывоз и оплата — пока заказ не выдан и не отменён; остальные — только в черновике. */
     private const EDIT_ALWAYS = ['pickup_date', 'pickup_time', 'pay_intent', 'pay_note'];
     private const EDIT_DRAFT = ['end_client', 'end_phone', 'end_address', 'dealer_markup_pct', 'dealer_ref', 'dealer_note'];
+    /** Упаковка перед отгрузкой (заказ целиком): в черновике и после отправки — пока заказ не в цеху. */
+    private const EDIT_PACK = ['glaze_sash', 'glaze_fixed'];
     private const FIELD_NAMES = ['pickup_date' => 'дата самовывоза', 'pickup_time' => 'время самовывоза', 'pay_intent' => 'как будет платить',
         'pay_note' => 'оплата: примечание', 'end_client' => 'клиент дилера', 'end_phone' => 'телефон клиента', 'end_address' => 'адрес клиента',
-        'dealer_markup_pct' => 'наценка дилера', 'dealer_ref' => 'номер дилера', 'dealer_note' => 'заметка дилера'];
+        'dealer_markup_pct' => 'наценка дилера', 'dealer_ref' => 'номер дилера', 'dealer_note' => 'заметка дилера',
+        'glaze_sash' => 'растахозить', 'glaze_fixed' => 'запакетить'];
+    /** Изменение отправленного заказа: состояние словами. */
+    public const CHANGE_STATES = ['requested' => 'Просьба изменить — ждёт ответа завода', 'offered' => 'Завод предлагает вернуть на правку с доплатой',
+        'returned' => 'Возвращён на правку', 'declined' => 'Изменить нельзя'];
+    /** Строка доплаты за изменение заказа в цеху (pw_order_costs.kind) — дилер её не удаляет. */
+    private const FEE_NAME = 'Доплата за изменение заказа в производстве';
     /** Не больше N неотправленных черновиков у дилера (каждый берёт номер заказа завода). */
     private const DRAFTS_MAX = 50;
     /** Строки до N знаков. */
@@ -89,6 +97,25 @@ final class DealerController
     private static function installOn(): bool
     {
         return CrmController::setting('dealer_install') === '1';
+    }
+
+    /** Срок изготовления сейчас, дней (настройка «Дилеры», ориентир; ставит менеджер): 0…365. */
+    public static function leadDays(): int
+    {
+        return max(0, min(365, (int)round((float)(CrmController::setting('dealer_lead_days') ?? 10))));
+    }
+
+    /** За сколько дней до готовности предупредить дилера (настройка «Дилеры»): 0…30. */
+    private static function warnDays(): int
+    {
+        $v = CrmController::setting('dealer_ready_warn_days');
+        return max(0, min(30, (int)round((float)($v ?? 2))));
+    }
+
+    /** Ориентировочная готовность, если отправить сегодня: сегодня + срок изготовления (ГГГГ-ММ-ДД). */
+    private static function readyIfToday(): string
+    {
+        return date('Y-m-d', strtotime('+' . self::leadDays() . ' days'));
     }
 
     /** Справочник «ключ → название» списком [{v, t}] — для выбора на экране. */
@@ -153,7 +180,11 @@ final class DealerController
             'currency' => $set['currency'] ?? '₸',
             'install' => self::installOn(),
             'show_weight' => ($set['show_weight'] ?? '0') === '1', 'show_thermal' => ($set['show_thermal'] ?? '0') === '1',
+            // Загрузка цеха: срок изготовления сейчас (ориентир) и готовность, если отправить заказ сегодня
+            'lead_days' => self::leadDays(), 'ready_if_today' => self::readyIfToday(), 'ready_if_today_text' => date('d.m', strtotime(self::readyIfToday())),
+            'ready_warn_days' => self::warnDays(),
             'pay_intents' => self::opts(self::PAY_INTENTS),
+            'change_states' => self::CHANGE_STATES,
             'statuses' => self::STATUS_LABELS,
             'steps' => self::steps(),
         ]];
@@ -316,8 +347,20 @@ final class DealerController
         return $o['dealer_markup_pct'] !== null && $o['dealer_markup_pct'] !== '' ? (float)$o['dealer_markup_pct'] : $d['markup'];
     }
 
-    /** Строка заказа для дилера (список и шапка заказа): только эти поля. */
-    private static function orderHead(array $o, array $d): array
+    /** Изменение отправленного заказа: просьба дилера и ответ завода (для дилера и менеджера). */
+    public static function changeBlock(array $o): array
+    {
+        $st = (string)($o['change_state'] ?? '');
+        return ['change_req' => $o['change_req'] ?? null, 'change_req_at' => $o['change_req_at'] ?? null, 'change_state' => $st !== '' ? $st : null,
+            'change_state_label' => self::CHANGE_STATES[$st] ?? null, 'change_fee' => isset($o['change_fee']) ? (float)$o['change_fee'] : null,
+            'change_note' => $o['change_note'] ?? null, 'change_at' => $o['change_at'] ?? null];
+    }
+
+    /**
+     * Строка заказа для дилера (список и шапка заказа): только эти поля.
+     * $inShop — заказ в цеху (в задании или с отметками цеха); $kit — итог комплектации {count, picked, sum}.
+     */
+    private static function orderHead(array $o, array $d, bool $inShop = false, ?array $kit = null): array
     {
         $items = round((float)$o['items_sum'] - (float)$o['discount'], 2);
         $m = self::orderMarkup($o, $d);
@@ -332,9 +375,17 @@ final class DealerController
             'pickup_date' => $o['pickup_date'], 'pickup_time' => $o['pickup_time'], 'pay_intent' => $intent ?: null, 'pay_intent_label' => self::PAY_INTENTS[$intent] ?? null,
             'pay_note' => $o['pay_note'], 'end_client' => $o['end_client'], 'end_phone' => $o['end_phone'], 'end_address' => $o['end_address'],
             'dealer_ref' => $o['dealer_ref'], 'dealer_note' => $o['dealer_note'],
-            'can_edit' => $draft && empty($o['locked_at']), 'can_delete' => $draft && empty($o['locked_at']),
+            'can_edit' => $draft && empty($o['locked_at']), 'can_delete' => $draft && empty($o['locked_at']) && ($o['change_state'] ?? null) !== 'returned',
             'can_edit_pickup' => !in_array($o['status'], ['done', 'lost'], true),
-        ];
+            // Срок (ориентир при отправке, менеджер может поправить), упаковка, комплектация, изменение после отправки
+            'ready_estimate' => $o['ready_estimate'] ?? null,
+            'glaze_sash' => isset($o['glaze_sash']) ? (int)$o['glaze_sash'] : null, 'glaze_fixed' => isset($o['glaze_fixed']) ? (int)$o['glaze_fixed'] : null,
+            'packing' => CrmController::packing($o),
+            'can_edit_packing' => empty($o['locked_at']) && ($draft || (!$inShop && !in_array($o['status'], ['done', 'lost'], true))),
+            'in_shop' => $inShop,
+            'kit_count' => $kit['count'] ?? 0, 'kit_picked' => $kit['picked'] ?? 0, 'kit_sum' => $kit['sum'] ?? 0.0,
+            'can_request_change' => !$draft && !in_array($o['status'], ['done', 'lost'], true) && ($o['change_state'] ?? null) !== 'offered',
+        ] + self::changeBlock($o);
     }
 
     /** GET /dealer/orders — свои заказы (новые сверху); ?step=draft|sent|accepted|production|ready|done|lost — только этот шаг. */
@@ -353,8 +404,10 @@ final class DealerController
             $q->execute($ids);
             $due = $q->fetchAll(\PDO::FETCH_KEY_PAIR);
         }
+        $kits = KitController::summaries($ids);
         foreach ($rows as $o) {
-            $row = self::orderHead($o, $d) + ['planned_ready' => $due[(int)$o['id']] ?? null];
+            // В цеху (для списка) — заказ в задании в цех
+            $row = self::orderHead($o, $d, array_key_exists((int)$o['id'], $due), $kits[(int)$o['id']] ?? null) + ['planned_ready' => $due[(int)$o['id']] ?? null];
             if ($step === '' || $row['step'] === $step) $out[] = $row;
         }
         return ['data' => $out, 'steps' => self::steps(), 'pay_intents' => self::opts(self::PAY_INTENTS)];
@@ -404,7 +457,10 @@ final class DealerController
     private static function orderOut(array $d, int $id, ?float $markup = null): array
     {
         $o = self::findOrder($d, $id);
-        $head = self::orderHead($o, $d);
+        $shop = CrmController::inShop($id, (string)$o['number']);
+        $kit = array_map(fn($l) => array_diff_key($l, ['picked_by_name' => 0, 'note' => 0]), KitController::lines($id));
+        $kitSum = KitController::summary($kit);
+        $head = self::orderHead($o, $d, $shop['in_shop'], $kitSum);
         $k = 1 - (float)$o['discount_pct'] / 100;
         $m = $markup ?? $head['markup_pct'];
         $s = Database::pdo()->prepare('SELECT id, position, name, quantity, total_price, snapshot FROM ' . self::t('calculations') . ' WHERE order_id = ? ORDER BY position, id');
@@ -429,7 +485,8 @@ final class DealerController
         $extras = [];
         if ((float)$o['extra_price'] > 0) $extras[] = ['name' => $o['extra_note'] ?: 'Доп. услуги', 'sum' => (float)$o['extra_price']];
         foreach (ObjectController::costs($id, (float)$o['total'], (float)$o['bill_base']) as $c) {
-            if ((int)$c['billable'] === 1) $extras[] = ['name' => (string)$c['name'], 'sum' => (float)$c['sum']];
+            // Комплектация — своим списком (kit); доплата за изменение заказа — строкой здесь
+            if ((int)$c['billable'] === 1 && $c['kind'] !== 'kit') $extras[] = ['name' => (string)$c['name'], 'sum' => (float)$c['sum'], 'kind' => (string)$c['kind']];
         }
         $pq = Database::pdo()->prepare('SELECT amount, paid_at, method FROM ' . self::t('payments') . ' WHERE order_id = ? ORDER BY paid_at, id');
         $pq->execute([$id]);
@@ -437,7 +494,11 @@ final class DealerController
             'method_label' => CrmController::PAY_METHODS[$p['method']] ?? $p['method']], $pq->fetchAll());
         // markup_pct и retail_total — по изделиям (и по наценке этого КП, если её передали): поверх шапки
         return ['data' => array_merge($head, ['markup_pct' => $m, 'items' => $items, 'retail_total' => round($retailSum, 2), 'extras' => $extras, 'payments' => $pays,
-                'manager' => self::person($o['manager_id'] !== null ? (int)$o['manager_id'] : null), 'production' => self::production($o, $units)]),
+                'manager' => self::person($o['manager_id'] !== null ? (int)$o['manager_id'] : null), 'production' => self::production($o, $units),
+                // Комплектация: строки с ценами и «собрано на складе N из M»; в цеху ли заказ (коротко — где)
+                'kit' => $kit, 'kit_summary' => $kitSum, 'shop_started' => $shop['started'],
+                'shop_text' => $shop['in_shop'] ? ($shop['started'] ? 'Заказ в цеху — изготовление начато: изменения возможны только с доплатой' : 'Заказ уже передан в цех') : null,
+                'can_edit_kit' => self::isDraft($o) && empty($o['locked_at'])]),
             'steps' => self::steps(), 'pay_intents' => self::opts(self::PAY_INTENTS)];
     }
 
@@ -467,6 +528,8 @@ final class DealerController
                 $s = (string)$v;
                 if ($s !== '' && !isset(self::PAY_INTENTS[$s])) $err[$k] = 'Выберите, как будете платить';
                 $out[$k] = $s === '' ? null : $s;
+            } elseif (in_array($k, self::EDIT_PACK, true)) {
+                $out[$k] = $v === null || $v === '' ? null : ($v && $v !== '0' ? 1 : 0);
             } elseif ($k === 'dealer_markup_pct') {
                 try { $out[$k] = self::markupIn($v); } catch (HttpException $e) { $err[$k] = $e->errors[$k] ?? $e->getMessage(); }
             }
@@ -479,7 +542,7 @@ final class DealerController
     public static function storeOrder(Request $r): array
     {
         $d = self::current();
-        $f = self::fields($r->json(), [...self::EDIT_ALWAYS, ...self::EDIT_DRAFT]);
+        $f = self::fields($r->json(), [...self::EDIT_ALWAYS, ...self::EDIT_DRAFT, ...self::EDIT_PACK]);
         $n = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . self::t('orders') . " WHERE dealer_id = ? AND status = 'draft' AND sent_at IS NULL");
         $n->execute([(int)$d['id']]);
         if ((int)$n->fetchColumn() >= self::DRAFTS_MAX) {
@@ -505,13 +568,17 @@ final class DealerController
     {
         $d = self::current();
         $o = self::findOrder($d, (int)$p['id']);
-        $f = self::fields($r->json(), [...self::EDIT_ALWAYS, ...self::EDIT_DRAFT]);
+        $f = self::fields($r->json(), [...self::EDIT_ALWAYS, ...self::EDIT_DRAFT, ...self::EDIT_PACK]);
         $same = fn($a, $b, $k) => $k === 'dealer_markup_pct' ? ($a === null || $a === '' ? null : round((float)$a, 2)) === $b : (string)($a ?? '') === (string)($b ?? '');
         $ch = array_filter($f, fn($v, $k) => !$same($o[$k] ?? null, $v, $k), ARRAY_FILTER_USE_BOTH);
         $draft = self::isDraft($o);
         foreach (array_keys($ch) as $k) {
             if (in_array($k, self::EDIT_DRAFT, true) && !$draft) throw new HttpException('Заказ уже отправлен — менять можно только самовывоз и оплату. Остальное — через менеджера', 409);
             if (in_array($o['status'], ['done', 'lost'], true)) throw new HttpException('Заказ закрыт — его уже не изменить', 409);
+            // Упаковку после отправки — пока заказ не ушёл в цех
+            if (in_array($k, self::EDIT_PACK, true) && !$draft && CrmController::inShop((int)$o['id'], (string)$o['number'])['in_shop']) {
+                throw new HttpException('Заказ уже в цеху — упаковку меняет менеджер', 409);
+            }
         }
         if ($ch && !empty($o['locked_at'])) throw new HttpException(\App\Orders::LOCKED_MSG, 423);
         if ($ch) {
@@ -532,6 +599,7 @@ final class DealerController
         $o = self::findOrder($d, (int)$p['id']);
         $id = (int)$o['id'];
         if (!self::isDraft($o)) throw new HttpException('Отправленный заказ удалить нельзя — напишите менеджеру', 409);
+        if (($o['change_state'] ?? null) === 'returned') throw new HttpException('Заказ уже был отправлен заводу — отменить его может менеджер', 409);
         \App\Orders::assertUnlocked($id);
         $pdo = Database::pdo();
         $n = $pdo->prepare('SELECT (SELECT COUNT(*) FROM ' . self::t('job_orders') . ' WHERE order_id = ?) + (SELECT COUNT(*) FROM ' . self::t('payments')
@@ -554,7 +622,8 @@ final class DealerController
     /** Скидка черновика — нынешняя скидка дилера (её могли поменять, пока черновик лежал). */
     private static function syncDiscount(array $d, array $o): void
     {
-        if (!self::isDraft($o) || abs((float)$o['discount_pct'] - $d['discount']) < 0.005) return;
+        // Возвращённый на правку — скидку заказа мог поставить менеджер: не трогаем
+        if (!self::isDraft($o) || ($o['change_state'] ?? null) === 'returned' || abs((float)$o['discount_pct'] - $d['discount']) < 0.005) return;
         Database::pdo()->prepare('UPDATE ' . self::t('orders') . ' SET discount_pct = ? WHERE id = ? AND dealer_id = ?')->execute([$d['discount'], (int)$o['id'], (int)$d['id']]);
     }
 
@@ -594,8 +663,12 @@ final class DealerController
             Database::pdo()->prepare('UPDATE ' . self::t('orders') . " SET sent_at = NULL WHERE id = ? AND dealer_id = ? AND status = 'draft' AND sent_at = ?")->execute([$id, (int)$d['id'], $now]);
             throw $e;
         }
-        Database::pdo()->prepare("UPDATE " . self::t('orders') . " SET status = 'new', discount_pct = ? WHERE id = ? AND dealer_id = ?")
-            ->execute([$d['discount'], $id, (int)$d['id']]);
+        // Комплектация — по сегодняшней цене продажи; ориентир готовности — сегодня + срок изготовления;
+        // заказ, возвращённый на правку, отправлен снова — изменение закрыто
+        KitController::reprice($id);
+        Database::pdo()->prepare("UPDATE " . self::t('orders') . " SET status = 'new', discount_pct = CASE WHEN change_state = 'returned' THEN discount_pct ELSE ? END, ready_estimate = ?,
+                change_state = CASE WHEN change_state = 'returned' THEN NULL ELSE change_state END WHERE id = ? AND dealer_id = ?")
+            ->execute([$d['discount'], self::readyIfToday(), $id, (int)$d['id']]);
         \App\Orders::onStatus($id, 'draft', 'new');
         $out = self::orderOut($d, $id);
         Audit::log('orders', $id, 'dealer_send', 'Дилер ' . $d['name'] . ' отправил заказ № ' . $o['number'] . ' — ' . number_format((float)$out['data']['total'], 0, ',', ' '), null, $id);
@@ -628,15 +701,315 @@ final class DealerController
         ]];
     }
 
+    // ---------- Комплектация заказа дилера ----------
+
+    /** GET /dealer/kit-catalog — товары для комплектации (пена, ленты, анкеры, ручки…): id, артикул, название, единица, группа, цена. */
+    public static function kitCatalog(): array
+    {
+        self::current();
+        return ['data' => KitController::catalog(), 'currency' => CrmController::setting('currency') ?? '₸'];
+    }
+
+    /** Своя строка комплектации (в своём заказе, добавил сам дилер — строки менеджера ему не менять) с полями заказа — иначе 404. */
+    private static function findKit(array $d, int $id): array
+    {
+        $s = Database::pdo()->prepare('SELECT k.*, o.status, o.sent_at, o.locked_at FROM ' . self::t('order_costs') . ' k JOIN ' . self::t('orders')
+            . " o ON o.id = k.order_id WHERE k.id = ? AND k.kind = 'kit' AND k.by_dealer = 1 AND o.dealer_id = ?");
+        $s->execute([$id, (int)$d['id']]);
+        return $s->fetch() ?: throw new HttpException('Строка комплектации не найдена', 404);
+    }
+
+    /** Комплектацию дилер меняет только в своём черновике без замка (и в заказе, возвращённом на правку). */
+    private static function assertKitEditable(array $o): void
+    {
+        if (!self::isDraft($o)) throw new HttpException('Заказ уже отправлен — комплектацию меняет менеджер завода', 409);
+        if (!empty($o['locked_at'])) throw new HttpException(\App\Orders::LOCKED_MSG, 423);
+    }
+
+    /**
+     * Правка комплектации под замком строки заказа (SELECT … FOR UPDATE): отправка заказа ждёт, черновик проверяется
+     * заново — строка не попадёт в уже отправленный заказ, лимит строк не обойти параллельными запросами.
+     * $fn(заказ). Заказ, возвращённый на правку (его уже видит менеджер), — правка в журнал заказа.
+     */
+    private static function kitTx(array $d, int $orderId, callable $fn): void
+    {
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $s = $pdo->prepare('SELECT id, number, status, sent_at, locked_at, change_state FROM ' . self::t('orders') . ' WHERE id = ? AND dealer_id = ? FOR UPDATE');
+            $s->execute([$orderId, (int)$d['id']]);
+            $o = $s->fetch() ?: throw new HttpException('Заказ не найден', 404);
+            self::assertKitEditable($o);
+            $fn($o);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    /** Возвращённый на правку заказ: правка дилера — в журнал заказа. */
+    private static function kitLog(array $d, array $o, int $lineId, string $action, string $text, ?array $diff = null): void
+    {
+        if (($o['change_state'] ?? null) !== 'returned') return;
+        Audit::log('order_costs', $lineId, $action, 'Дилер ' . $d['name'] . ' (заказ на правке): ' . $text, $diff, (int)$o['id']);
+    }
+
+    /** POST /dealer/orders/{id}/kit — {article_id, qty}: товар в комплектацию (цена — из номенклатуры; есть — количество прибавится). → как GET /dealer/orders/{id}. */
+    public static function storeKit(Request $r, array $p): array
+    {
+        $d = self::current();
+        $o = self::findOrder($d, (int)$p['id']);
+        self::assertKitEditable($o);
+        $in = $r->json();
+        self::kitTx($d, (int)$o['id'], function (array $o) use ($d, $in) {
+            $lid = KitController::add((int)$o['id'], ['article_id' => $in['article_id'] ?? null, 'qty' => $in['qty'] ?? 1], true);
+            $l = KitController::find($lid);
+            self::kitLog($d, $o, $lid, 'create', 'комплектация — ' . $l['name'] . ', всего ' . (float)$l['qty'] . ' ' . ($l['unit'] ?: 'шт'));
+        });
+        http_response_code(201);
+        return self::orderOut($d, (int)$o['id']);
+    }
+
+    /** PUT /dealer/kit/{id} — {qty}. → как GET /dealer/orders/{id}. */
+    public static function updateKit(Request $r, array $p): array
+    {
+        $d = self::current();
+        $l = self::findKit($d, (int)$p['id']);
+        self::assertKitEditable($l);
+        $in = $r->json();
+        if (array_key_exists('qty', $in)) {
+            self::kitTx($d, (int)$l['order_id'], function (array $o) use ($d, $l, $in) {
+                $diff = KitController::change($l, ['qty' => $in['qty']], true);
+                if ($diff) self::kitLog($d, $o, (int)$l['id'], 'update', 'комплектация — ' . $l['name'] . ', количество ' . (float)$l['qty'] . ' → ' . (float)$diff['qty'][1], $diff);
+            });
+        }
+        return self::orderOut($d, (int)$l['order_id']);
+    }
+
+    /** DELETE /dealer/kit/{id} → как GET /dealer/orders/{id}. */
+    public static function destroyKit(Request $r, array $p): array
+    {
+        $d = self::current();
+        $l = self::findKit($d, (int)$p['id']);
+        self::assertKitEditable($l);
+        self::kitTx($d, (int)$l['order_id'], function (array $o) use ($d, $l) {
+            KitController::remove($l);
+            self::kitLog($d, $o, (int)$l['id'], 'delete', 'убрано из комплектации — ' . $l['name']);
+        });
+        return self::orderOut($d, (int)$l['order_id']);
+    }
+
+    /** GET /dealer/orders/{id}/kit-invoice — накладная на комплектацию своего заказа (как GET /orders/{id}/kit-invoice, без того, кто собирал). */
+    public static function kitInvoice(Request $r, array $p): array
+    {
+        $d = self::current();
+        $o = self::findOrder($d, (int)$p['id']);
+        return ['data' => KitController::invoice($o, true)];
+    }
+
+    // ---------- Изменение отправленного заказа ----------
+
+    /** Текст до N знаков (переводы строк — как есть); пусто — null. */
+    private static function textIn(mixed $v, int $max): ?string
+    {
+        $s = is_scalar($v) ? trim(str_replace("\r", '', (string)$v)) : '';
+        return $s === '' ? null : mb_substr($s, 0, $max);
+    }
+
+    /**
+     * POST /dealer/orders/{id}/change-request — {comment}: дилер просит изменить отправленный заказ (менеджеру — уведомление).
+     * Пока завод не ответил, можно дописать просьбу. На предложение завода (вернуть с доплатой) сначала ответить. → как GET /dealer/orders/{id}.
+     */
+    public static function changeRequest(Request $r, array $p): array
+    {
+        $d = self::current();
+        $o = self::findOrder($d, (int)$p['id']);
+        $id = (int)$o['id'];
+        if (self::isDraft($o)) throw new HttpException('Заказ ещё не отправлен — измените его сами', 409);
+        if (in_array($o['status'], ['done', 'lost'], true)) throw new HttpException('Заказ закрыт — его уже не изменить', 409);
+        if (($o['change_state'] ?? null) === 'offered') throw new HttpException('Завод уже предложил вернуть заказ на правку — ответьте на предложение', 409);
+        $text = self::textIn($r->json()['comment'] ?? null, 2000) ?? throw new HttpException('Напишите, что нужно изменить', 422, ['comment' => 'Напишите, что нужно изменить']);
+        $s = Database::pdo()->prepare('UPDATE ' . self::t('orders') . " SET change_req = ?, change_req_at = CASE WHEN change_state = 'requested' AND change_req_at IS NOT NULL THEN change_req_at ELSE NOW() END, change_state = 'requested', change_fee = NULL, change_note = NULL,
+                change_at = NULL, change_admin = NULL
+            WHERE id = ? AND dealer_id = ? AND sent_at IS NOT NULL AND status NOT IN ('done', 'lost') AND (change_state IS NULL OR change_state <> 'offered')");
+        $s->execute([$text, $id, (int)$d['id']]);
+        if ($s->rowCount() !== 1) throw new HttpException('Заказ изменился — обновите страницу', 409);
+        $shop = CrmController::inShop($id, (string)$o['number']);
+        Audit::log('orders', $id, 'dealer_change', 'Дилер ' . $d['name'] . ' просит изменить заказ' . ($shop['in_shop'] ? ' (' . $shop['text'] . ')' : '') . ': ' . mb_substr($text, 0, 150),
+            ['change_req' => [$o['change_req'] ?? null, $text]], $id);
+        return self::orderOut($d, $id);
+    }
+
+    /**
+     * Снять заказ с производства: убрать из заданий в цех, отметки этапов его изделий в этих заданиях — тоже (иначе
+     * задание считало бы их выполненными); статус задания — по оставшимся отметкам. Выработка цеха на планшетах
+     * (pw_shop_done — по ней платят) не удаляется. → номера заданий, откуда снят.
+     */
+    private static function takeOffProduction(int $orderId, string $number): array
+    {
+        $pdo = Database::pdo();
+        $q = $pdo->prepare('SELECT j.* FROM ' . self::t('job_orders') . ' jo JOIN ' . self::t('jobs') . ' j ON j.id = jo.job_id WHERE jo.order_id = ? ORDER BY j.id');
+        $q->execute([$orderId]);
+        $jobs = $q->fetchAll();
+        $like = addcslashes($number, '%_\\') . '/%';
+        foreach ($jobs as $j) {
+            $pdo->prepare('DELETE FROM ' . self::t('job_progress') . ' WHERE job_id = ? AND mark LIKE ?')->execute([(int)$j['id'], $like]);
+            $pdo->prepare('DELETE FROM ' . self::t('job_orders') . ' WHERE job_id = ? AND order_id = ?')->execute([(int)$j['id'], $orderId]);
+            $j['id'] = (int)$j['id'];
+            ProductionController::mark($j, [], [], false); // статус задания по оставшимся изделиям
+            // Материалы задания уже списаны со склада — списание не откатывается: остатки заказа вернуть на склад вручную
+            // (иначе при новом задании материалы заказа спишутся второй раз)
+            $issued = !empty($j['issued_at']) ? ' (материалы задания списаны — верните остатки заказа на склад вручную)' : '';
+            Audit::log('jobs', $j['id'], 'update', "Заказ № $number снят с задания {$j['number']} — возвращён дилеру на правку$issued", null, $orderId);
+        }
+        return array_map(fn($j) => $j['number'] . (!empty($j['issued_at']) ? ' (материалы задания списаны — верните остатки заказа на склад вручную)' : ''), $jobs);
+    }
+
+    /**
+     * Вернуть заказ дилеру на правку: черновик (sent_at — пусто, номер тот же), снять с производства, доплата — строкой
+     * заказа. Условие «как было» ($from — статус, $state — состояние изменения или null — любое) — гонка с другим
+     * запросом: изменилось — 409. $matchFee — и доплата та же, на которую согласился дилер. $notInShop — вернуть можно,
+     * только если заказ не в цеху (вернул не администратор): проверка ещё раз внутри транзакции. Закрытый заказ не возвращается.
+     * Всё — одной транзакцией; журнал статуса и фиксация — после.
+     */
+    private static function returnToDealer(array $o, ?string $state, float $fee, ?string $note, bool $matchFee = false, bool $notInShop = false): array
+    {
+        $id = (int)$o['id'];
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $s = $pdo->prepare('UPDATE ' . self::t('orders') . " SET status = 'draft', sent_at = NULL, change_state = 'returned', change_fee = ?, change_note = COALESCE(?, change_note),
+                    change_at = NOW(), change_admin = NULL WHERE id = ? AND dealer_id IS NOT NULL AND sent_at IS NOT NULL AND status = ? AND status NOT IN ('done', 'lost')"
+                . ($state !== null ? ' AND change_state = ?' : '') . ($matchFee ? ' AND change_fee = ?' : ''));
+            $s->execute([$fee > 0 ? $fee : null, $note, $id, (string)$o['status'], ...($state !== null ? [$state] : []), ...($matchFee ? [$fee] : [])]);
+            if ($s->rowCount() !== 1) throw new HttpException('Заказ изменился — обновите страницу', 409);
+            // Строка заказа уже под замком: заказ тем временем ушёл в цех — вернуть может только администратор
+            if ($notInShop && CrmController::inShop($id, (string)$o['number'])['in_shop']) {
+                throw new HttpException('Заказ уже ушёл в цех — вернуть может администратор', 409);
+            }
+            $jobs = self::takeOffProduction($id, (string)$o['number']);
+            if ($fee > 0) {
+                $pdo->prepare('INSERT INTO ' . self::t('order_costs') . " (order_id, kind, name, qty, price, pct, billable, note) VALUES (?, 'change_fee', ?, 1, ?, NULL, 1, ?)")
+                    ->execute([$id, self::FEE_NAME, $fee, $note !== null ? mb_substr($note, 0, 255) : null]);
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        \App\Orders::onStatus($id, (string)$o['status'], 'draft');
+        return $jobs;
+    }
+
+    /**
+     * POST /dealer/orders/{id}/change-accept — дилер согласен вернуть заказ на правку с доплатой (предложение завода):
+     * заказ снимается с производства, доплата — строкой заказа (дилер её не удаляет), заказ снова черновик. → как GET /dealer/orders/{id}.
+     */
+    public static function changeAccept(Request $r, array $p): array
+    {
+        $d = self::current();
+        $o = self::findOrder($d, (int)$p['id']);
+        $id = (int)$o['id'];
+        if (($o['change_state'] ?? null) !== 'offered' || self::isDraft($o)) throw new HttpException('Предложения вернуть заказ нет', 409);
+        if (in_array($o['status'], ['done', 'lost'], true)) throw new HttpException('Заказ закрыт — его уже не изменить', 409);
+        \App\Orders::assertUnlocked($id);
+        // Дилер согласился на ту доплату, что видел: завод её поменял — пусть посмотрит заново
+        $fee = round((float)$o['change_fee'], 2);
+        $seen = $r->json()['fee'] ?? null;
+        if (!is_numeric($seen) || abs(round((float)$seen, 2) - $fee) >= 0.005) throw new HttpException('Условия изменились — обновите страницу', 409);
+        // Предложил не администратор, а заказ тем временем ушёл в цех — снять с производства может только администратор
+        $notInShop = empty($o['change_admin']);
+        if ($notInShop && CrmController::inShop($id, (string)$o['number'])['in_shop']) {
+            throw new HttpException('Заказ уже ушёл в цех — согласуйте изменение с менеджером заново', 409);
+        }
+        $jobs = self::returnToDealer($o, 'offered', $fee, null, true, $notInShop);
+        Audit::log('orders', $id, 'dealer_change', 'Дилер ' . $d['name'] . ' согласился вернуть заказ на правку' . ($fee > 0 ? ' с доплатой ' . number_format($fee, 0, ',', ' ') : '')
+            . ($jobs ? ' — снят с задания ' . implode(', ', $jobs) : ''), ['change_state' => ['offered', 'returned']], $id);
+        return self::orderOut($d, $id);
+    }
+
+    /** POST /dealer/orders/{id}/change-decline — дилер не согласен на доплату: заказ остаётся как есть. → как GET /dealer/orders/{id}. */
+    public static function changeDecline(Request $r, array $p): array
+    {
+        $d = self::current();
+        $o = self::findOrder($d, (int)$p['id']);
+        $id = (int)$o['id'];
+        $s = Database::pdo()->prepare('UPDATE ' . self::t('orders') . " SET change_state = 'declined', change_at = NOW() WHERE id = ? AND dealer_id = ? AND change_state = 'offered'");
+        $s->execute([$id, (int)$d['id']]);
+        if ($s->rowCount() !== 1) throw new HttpException('Предложения вернуть заказ нет', 409);
+        Audit::log('orders', $id, 'dealer_change', 'Дилер ' . $d['name'] . ' отказался от доплаты — заказ остаётся как есть', ['change_state' => ['offered', 'declined']], $id);
+        return self::orderOut($d, $id);
+    }
+
+    // ---------- Уведомления дилеру ----------
+
+    /**
+     * GET /dealer/inbox — события по своим заказам: готов (можно забирать), скоро готов (за dealer_ready_warn_days дней до
+     * плановой или ориентировочной готовности), возвращён на правку, завод предлагает вернуть с доплатой, изменить нельзя.
+     * Каждое событие: {id — постоянный ключ события (показать один раз), order_id, number, kind, text, date, end_client}.
+     */
+    public static function dealerInbox(): array
+    {
+        $d = self::current();
+        $o = self::t('orders');
+        $q = Database::pdo()->prepare("SELECT o.id, o.number, o.status, o.sent_at, o.ready_estimate, o.change_state, o.change_fee, o.change_note, o.change_at, o.end_client,
+                (SELECT MAX(j.due_date) FROM " . self::t('job_orders') . ' jo JOIN ' . self::t('jobs') . " j ON j.id = jo.job_id WHERE jo.order_id = o.id) due,
+                (SELECT MAX(a.created_at) FROM " . self::t('audit') . " a WHERE a.entity = 'orders' AND a.entity_id = o.id AND a.action = 'status') status_at
+            FROM $o o WHERE o.dealer_id = ? AND (o.sent_at IS NOT NULL OR o.change_state IS NOT NULL) AND o.status <> 'lost' ORDER BY o.id DESC LIMIT 300");
+        $q->execute([(int)$d['id']]);
+        $today = date('Y-m-d');
+        $warn = date('Y-m-d', strtotime('+' . self::warnDays() . ' days'));
+        $old = date('Y-m-d H:i:s', strtotime('-30 days'));
+        $cur = CrmController::setting('currency') ?? '₸';
+        $out = [];
+        $add = function (array $x, string $kind, string $key, string $text, ?string $date) use (&$out): void {
+            $out[] = ['id' => "$kind:{$x['id']}" . ($key !== '' ? ":$key" : ''), 'order_id' => (int)$x['id'], 'number' => $x['number'], 'kind' => $kind,
+                'text' => $text, 'date' => $date, 'end_client' => $x['end_client']];
+        };
+        foreach ($q->fetchAll() as $x) {
+            $n = '№ ' . $x['number'];
+            $st = (string)($x['change_state'] ?? '');
+            $chAt = $x['change_at'] ? (string)$x['change_at'] : '';
+            if ($st === 'returned' && empty($x['sent_at']) && $x['status'] === 'draft') {
+                $add($x, 'returned', $chAt, "Заказ $n возвращён вам на правку" . ($x['change_note'] ? ': ' . $x['change_note'] : ' — исправьте и отправьте снова'), $chAt ?: null);
+                continue;
+            }
+            if (empty($x['sent_at'])) continue;
+            if ($st === 'offered') {
+                $add($x, 'offered', $chAt, "Заказ $n уже в цеху: вернуть на правку можно с доплатой " . number_format((float)$x['change_fee'], 0, ',', ' ') . " $cur — ответьте в заказе", $chAt ?: null);
+            } elseif ($st === 'declined' && $chAt >= $old) {
+                $add($x, 'declined', $chAt, "Заказ $n изменить нельзя" . ($x['change_note'] ? ': ' . $x['change_note'] : ''), $chAt ?: null);
+            }
+            if ($x['status'] === 'ready') {
+                $add($x, 'ready', '', "Заказ $n готов — можно забирать", $x['status_at'] ?: null);
+            } elseif (!in_array($x['status'], ['installing', 'done', 'lost', 'draft'], true)) {
+                // Скоро готов: плановая готовность цеха (срок задания), а пока задания нет — ориентир при отправке
+                $est = (string)($x['due'] ?: $x['ready_estimate'] ?: '');
+                if ($est !== '' && $est >= $today && $est <= $warn) {
+                    $when = $est === $today ? 'сегодня' : ($est === date('Y-m-d', strtotime('+1 day')) ? 'завтра' : date('d.m', strtotime($est)));
+                    $add($x, 'soon', $est, "Заказ $n будет готов ориентировочно $when", $est);
+                }
+            }
+        }
+        return ['data' => $out];
+    }
+
     // ---------- Изделия в заказе дилера ----------
 
     /** Своя позиция (в своём заказе) с полями заказа для проверки — иначе 404. */
     private static function findItem(array $d, int $id): array
     {
-        $s = Database::pdo()->prepare('SELECT c.id, c.order_id, c.position, c.name, c.quantity, c.construction, o.status, o.sent_at, o.locked_at FROM ' . self::t('calculations')
+        $s = Database::pdo()->prepare('SELECT c.id, c.order_id, c.position, c.name, c.quantity, c.construction, o.status, o.sent_at, o.locked_at, o.change_state FROM ' . self::t('calculations')
             . ' c JOIN ' . self::t('orders') . ' o ON o.id = c.order_id WHERE c.id = ? AND o.dealer_id = ?');
         $s->execute([$id, (int)$d['id']]);
         return $s->fetch() ?: throw new HttpException('Изделие не найдено', 404);
+    }
+
+    /** Заказ, возвращённый на правку (его уже видит менеджер): правка изделий дилером — в журнал заказа. */
+    private static function itemLog(array $d, array $o, int $orderId, string $text): void
+    {
+        if (($o['change_state'] ?? null) === 'returned') Audit::log('orders', $orderId, 'dealer_edit', 'Дилер ' . $d['name'] . ' (заказ на правке): ' . $text, null, $orderId);
     }
 
     /** Менять состав можно только в своём черновике без замка. */
@@ -670,8 +1043,10 @@ final class DealerController
         $d = self::current();
         $o = self::findOrder($d, (int)$p['id']);
         self::assertDraft($o);
-        $saved = CalcController::saveItem(self::itemIn($r->json(), (int)$o['id']), null, fn(Catalog $cat, array $res) => self::assertActive($cat, $res));
+        $in = $r->json();
+        $saved = CalcController::saveItem(self::itemIn($in, (int)$o['id']), null, fn(Catalog $cat, array $res) => self::assertActive($cat, $res));
         self::syncDiscount($d, $o);
+        self::itemLog($d, $o, (int)$o['id'], 'добавил изделие «' . mb_substr((string)($in['name'] ?? ''), 0, 80) . '»');
         http_response_code(201);
         return ['data' => $saved];
     }
@@ -684,6 +1059,7 @@ final class DealerController
         self::assertDraft($it);
         $saved = CalcController::saveItem(self::itemIn($r->json(), (int)$it['order_id']), (int)$it['id'], fn(Catalog $cat, array $res) => self::assertActive($cat, $res));
         self::syncDiscount($d, self::findOrder($d, (int)$it['order_id']));
+        self::itemLog($d, $it, (int)$it['order_id'], 'изменил изделие «' . mb_substr((string)$it['name'], 0, 80) . '»');
         return ['data' => $saved];
     }
 
@@ -693,7 +1069,9 @@ final class DealerController
         $d = self::current();
         $it = self::findItem($d, (int)$p['id']);
         self::assertDraft($it);
-        return CalcController::destroy($r, ['id' => (int)$it['id']]);
+        $out = CalcController::destroy($r, ['id' => (int)$it['id']]);
+        self::itemLog($d, $it, (int)$it['order_id'], 'убрал изделие «' . mb_substr((string)$it['name'], 0, 80) . '»');
+        return $out;
     }
 
     // ---------- Администрирование: дилеры ----------
@@ -740,10 +1118,75 @@ final class DealerController
         $uid = (int)(Auth::id() ?? 0);
         $where = 'o.manager_id = ?';
         if (Auth::allOrders()) $where = '(o.manager_id = ? OR o.manager_id IS NULL)';
-        $rows = CrmController::dealerNewRows($where, [$uid]);
-        usort($rows, fn($x, $y) => strcmp((string)$y['sent_at'], (string)$x['sent_at']) ?: $y['id'] <=> $x['id']);
+        // kind: new — новый заказ, change — дилер просит изменить отправленный заказ; key — постоянный ключ события (показать один раз)
+        $rows = array_merge(array_map(fn($o) => $o + ['kind' => 'new', 'at' => (string)$o['sent_at']], CrmController::dealerNewRows($where, [$uid])),
+            array_map(fn($o) => $o + ['kind' => 'change', 'at' => (string)$o['change_req_at']], CrmController::dealerChangeRows($where, [$uid])));
+        usort($rows, fn($x, $y) => strcmp($y['at'], $x['at']) ?: $y['id'] <=> $x['id']);
         return ['data' => array_map(fn($o) => ['id' => (int)$o['id'], 'number' => $o['number'], 'sent_at' => $o['sent_at'], 'total' => (float)$o['total'],
-            'end_client' => $o['end_client'], 'dealer' => (string)($o['client_name'] ?? '')], array_slice($rows, 0, 50))];
+            'end_client' => $o['end_client'], 'dealer' => (string)($o['client_name'] ?? ''), 'kind' => $o['kind'],
+            'key' => $o['kind'] === 'new' ? 'new:' . $o['id'] . ':' . $o['sent_at'] : 'change:' . $o['id'] . ':' . $o['change_req_at'],
+            'change_req' => $o['kind'] === 'change' ? $o['change_req'] : null, 'change_req_at' => $o['kind'] === 'change' ? $o['change_req_at'] : null], array_slice($rows, 0, 50))];
+    }
+
+    // ---------- Менеджер: изменение заказа дилера ----------
+
+    /** Заказ дилера для менеджера (доступ — как к заказу; не дилера — 422). */
+    private static function managerOrder(int $id): array
+    {
+        $o = CrmController::head($id);
+        if (empty($o['dealer_id'])) throw new HttpException('Это не заказ дилера', 422);
+        return $o;
+    }
+
+    /**
+     * POST /orders/{id}/return-edit — {fee?, note?}: вернуть отправленный заказ дилеру на правку (право «заказы»).
+     * Заказ не в цеху — менеджер возвращает сам: заказ снова черновик дилера (номер тот же), дилер исправит и отправит снова.
+     * В цеху (в задании, с отметками цеха) — только администратор: заказ снимается с производства. fee > 0 — сначала
+     * предложение дилеру вернуть с доплатой (change_state = offered): согласится — заказ вернётся, доплата встанет строкой
+     * заказа; откажется — заказ остаётся как есть. → как GET /orders/{id}.
+     */
+    public static function returnForEdit(Request $r, array $p): array
+    {
+        $o = self::managerOrder((int)$p['id']);
+        $id = (int)$o['id'];
+        if (empty($o['sent_at'])) throw new HttpException('Заказ и так у дилера — ещё не отправлен', 409);
+        if (in_array($o['status'], ['done', 'lost'], true)) throw new HttpException('Заказ закрыт — вернуть на правку нельзя', 409);
+        \App\Orders::assertUnlocked($id);
+        $in = $r->json();
+        $fee = is_numeric($in['fee'] ?? null) ? round((float)$in['fee'], 2) : 0.0;
+        if ($fee < 0 || !CrmController::isMoney($fee)) throw new HttpException('Проверьте доплату', 422, ['fee' => 'Доплата — число от 0']);
+        $note = self::textIn($in['note'] ?? null, 2000);
+        $shop = CrmController::inShop($id, (string)$o['number']);
+        $admin = Auth::can('system');
+        if ($shop['in_shop'] && !$admin) throw new HttpException('Заказ уже в цеху (' . $shop['text'] . ') — вернуть может администратор', 403);
+        if ($fee > 0) {
+            $s = Database::pdo()->prepare('UPDATE ' . self::t('orders') . " SET change_state = 'offered', change_fee = ?, change_note = ?, change_at = NOW(), change_admin = ?
+                WHERE id = ? AND dealer_id IS NOT NULL AND sent_at IS NOT NULL AND status = ? AND status NOT IN ('done', 'lost')");
+            $s->execute([$fee, $note, $admin && $shop['in_shop'] ? 1 : null, $id, (string)$o['status']]);
+            if ($s->rowCount() !== 1) throw new HttpException('Заказ изменился — обновите страницу', 409);
+            Audit::log('orders', $id, 'dealer_offer', 'Дилеру предложено вернуть заказ на правку с доплатой ' . number_format($fee, 0, ',', ' ')
+                . ($shop['in_shop'] ? ' (' . $shop['text'] . ')' : ''), ['change_state' => [$o['change_state'] ?? null, 'offered'], 'change_fee' => [$o['change_fee'] ?? null, $fee]], $id);
+        } else {
+            $jobs = self::returnToDealer($o, null, 0.0, $note, false, !$admin);
+            Audit::log('orders', $id, 'dealer_return', 'Заказ возвращён дилеру на правку' . ($jobs ? ' — снят с задания ' . implode(', ', $jobs) : '')
+                . ($note !== null ? ': ' . mb_substr($note, 0, 120) : ''), ['change_state' => [$o['change_state'] ?? null, 'returned']], $id);
+        }
+        return CrmController::order($r, ['id' => $id]);
+    }
+
+    /** POST /orders/{id}/change-decline — {note}: отказать дилеру в изменении (или отозвать предложение с доплатой). → как GET /orders/{id}. */
+    public static function declineChange(Request $r, array $p): array
+    {
+        $o = self::managerOrder((int)$p['id']);
+        $id = (int)$o['id'];
+        $note = self::textIn($r->json()['note'] ?? null, 2000);
+        $s = Database::pdo()->prepare('UPDATE ' . self::t('orders') . " SET change_state = 'declined', change_note = ?, change_fee = NULL, change_at = NOW(), change_admin = NULL
+            WHERE id = ? AND change_state IN ('requested', 'offered')");
+        $s->execute([$note, $id]);
+        if ($s->rowCount() !== 1) throw new HttpException('Просьбы изменить заказ нет', 409);
+        Audit::log('orders', $id, 'dealer_change', 'Дилеру отказано в изменении заказа' . ($note !== null ? ': ' . mb_substr($note, 0, 150) : ''),
+            ['change_state' => [$o['change_state'] ?? null, 'declined']], $id);
+        return CrmController::order($r, ['id' => $id]);
     }
 
     /** GET /dealers — все дилеры; общая скидка и монтаж — из настроек «Дилеры». */

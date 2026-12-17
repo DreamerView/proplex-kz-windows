@@ -8,7 +8,10 @@ final class Audit
 {
     /** Поля — по-русски (для журнала). */
     public const FIELDS = ['price' => 'цена','name' => 'наименование','sku' => 'артикул','unit' => 'ед.','lam_price' => 'ламинация ₸/м','price_per_m' => 'цена плёнки','lam_pct' => 'надбавка плёнки','mass' => 'в массе','mass_pct' => 'доплата за массу','active' => 'вкл','conn_kind' => 'вид','addon_size' => 'добавка к габариту','role' => 'роль','value' => 'значение','qty' => 'кол-во','screws' => 'саморезы','screw_id' => 'саморез','locks' => 'цапфы','grp' => 'группа','slot' => 'узел','dims' => 'размеры','whip_len' => 'хлыст','waste_pct' => 'отход','supplier_id' => 'поставщик','system_id' => 'система','price_m2' => 'цена м²','thickness' => 'толщина','formula' => 'формула','fit_ok' => 'подтверждение металла','fit_profiles' => 'профили','is_default' => 'по умолчанию','sort' => 'порядок','note' => 'примечание','code' => 'код','hex' => 'цвет','category' => 'категория','pack_qty' => 'упаковка','article_id' => 'товар','w_from' => 'шир. от','w_to' => 'шир. до','h_from' => 'выс. от','h_to' => 'выс. до','place' => 'где ставится','per' => 'считать','currency' => 'валюта','brand' => 'бренд','kind' => 'вид','status' => 'статус','discount_pct' => 'скидка',
-        'spacer_w' => 'ширина рамки', 'spacer_kind' => 'вид рамки', 'spacer_butyl' => 'с бутилом', 'spacer_build' => 'сборка рамки', 'igu_own' => 'своя сборка'];
+        'spacer_w' => 'ширина рамки', 'spacer_kind' => 'вид рамки', 'spacer_butyl' => 'с бутилом', 'spacer_build' => 'сборка рамки', 'igu_own' => 'своя сборка',
+        'dealer_sale' => 'продаётся дилерам', 'dealer_price' => 'цена дилеру', 'ready_estimate' => 'готовность (ориентир)', 'glaze_sash' => 'растахозить',
+        'glaze_fixed' => 'запакетить', 'picked' => 'собрано на складе', 'change_req' => 'просьба дилера', 'change_state' => 'изменение заказа',
+        'change_fee' => 'доплата за изменение', 'change_note' => 'ответ дилеру'];
 
     public static function fieldNames(array $keys): string
     {

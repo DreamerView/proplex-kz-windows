@@ -46,6 +46,12 @@ const DealerOrdersView = () => import('./views/DealerOrdersView.js');
 const DealerOrderView = () => import('./views/DealerOrderView.js');
 const DealerKpView = () => import('./views/DealerKpView.js');
 const DealersView = () => import('./views/DealersView.js');
+const KitSheetView = () => import('./views/KitSheetView.js');
+const KitPickingView = () => import('./views/KitPickingView.js');
+// Обучение дилера: список, урок и тест — экраны сотрудника с данными раздела дилера
+const DealerTrainingView = () => import('./views/DealerTrainingView.js');
+const DealerLessonView = () => import('./views/DealerTrainingView.js').then((m) => m.DealerLessonView);
+const DealerTestView = () => import('./views/DealerTrainingView.js').then((m) => m.DealerTestView);
 
 // Вошёл, а ни одного раздела по правам нет (например, только «оплаты») — понятная страница вместо пустой
 const NoAccessView = {
@@ -74,6 +80,8 @@ export const router = createRouter({
     { path: '/orders/:orderId(\\d+)/items/new', component: ConstructorView, meta: { title: 'Новое изделие', ctor: true } },
     { path: '/orders/:orderId(\\d+)/items/:id(\\d+)', component: ConstructorView, meta: { title: 'Изделие', ctor: true } },
     { path: '/orders/:id(\\d+)/kp', component: KpView, meta: { title: 'Коммерческое предложение', bare: true } },
+    // Комплектация заказа: накладная (?check=1 — чек-лист склада)
+    { path: '/orders/:id(\\d+)/kit-invoice', component: KitSheetView, meta: { title: 'Накладная на комплектацию', bare: true, caps: ['orders', 'orders.view', 'docs', 'purchase', 'purchase.view'] } },
     { path: '/documents/:id(\\d+)', component: DocumentView, meta: { title: 'Документ', bare: true } },
     // Для клиента по ссылке — без входа
     { path: '/s/d/:token([a-f0-9]{32})', component: DocumentView, meta: { title: 'Документ', bare: true, public: true } },
@@ -82,6 +90,8 @@ export const router = createRouter({
     { path: '/purchase-orders', component: PurchaseOrdersView, meta: { title: 'Заказы поставщикам', caps: ['purchase', 'purchase.view'] } },
     { path: '/purchase-orders/:id(\\d+)', component: PurchaseOrdersView, meta: { title: 'Заказ поставщику', caps: ['purchase', 'purchase.view'] } },
     { path: '/stock', component: StockView, meta: { title: 'Склад', caps: ['purchase', 'purchase.view', 'jobs', 'cutting'] } },
+    // Комплектация к выдаче (пена, ленты, анкеры… к заказам): чек-лист склада
+    { path: '/stock/kit', component: KitPickingView, meta: { title: 'Комплектация к выдаче', caps: ['purchase', 'purchase.view', 'jobs', 'jobs.view', 'orders', 'orders.view'] } },
     { path: '/cutting', component: CuttingView, meta: { title: 'Раскрой и оптимизация', caps: ['cutting', 'cutting.view'] } },
     { path: '/cutting/glass', component: GlassCutView, meta: { title: 'Раскрой стекла', caps: ['cutting', 'cutting.view'] } },
     { path: '/cutting/spacers', component: SpacerCutView, meta: { title: 'Раскрой рамок стеклопакетов', caps: ['cutting', 'cutting.view'] } },
@@ -106,8 +116,13 @@ export const router = createRouter({
     { path: '/dealer/orders/:orderId(\\d+)/items/new', component: ConstructorView, meta: { title: 'Новое изделие', ctor: true, dealer: true } },
     { path: '/dealer/orders/:orderId(\\d+)/items/:id(\\d+)', component: ConstructorView, meta: { title: 'Изделие', ctor: true, dealer: true } },
     { path: '/dealer/orders/:id(\\d+)/kp', component: DealerKpView, meta: { title: 'КП для клиента', bare: true, dealer: true } },
+    { path: '/dealer/orders/:id(\\d+)/kit-invoice', component: KitSheetView, meta: { title: 'Накладная на комплектацию', bare: true, dealer: true } },
     // КП по расчёту, ещё не сохранённому в заказ (изделия и цены для клиента — из памяти браузера)
     { path: '/dealer/kp', component: DealerKpView, meta: { title: 'КП для клиента', bare: true, dealer: true } },
+    // Обучение дилера: уроки и тесты по цеху и монтажу, которые завод открыл дилерам
+    { path: '/dealer/training', component: DealerTrainingView, meta: { title: 'Обучение', dealer: true } },
+    { path: '/dealer/training/lesson/:id(\\d+)', component: DealerLessonView, meta: { title: 'Урок', dealer: true } },
+    { path: '/dealer/training/test/:id(\\d+)', component: DealerTestView, meta: { title: 'Тест', dealer: true } },
     { path: '/system', component: SystemView, meta: { title: 'Обновления и копии', caps: ['system'] } },
     // Панель копий других фирм — только владелец главной программы (сервер проверяет сам)
     { path: '/control', component: ControlView, meta: { title: 'Панель копий', caps: ['system'] } },

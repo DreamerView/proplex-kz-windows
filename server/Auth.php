@@ -370,7 +370,7 @@ final class Auth
             foreach ($d['totals']['breakdown'] ?? [] as $k => $b) $d['totals']['breakdown'][$k] = $strip($b, ['cost', 'cost_total']);
         }
         if (isset($d['bom']) && is_array($d['bom'])) $d['bom'] = array_map(fn($b) => $strip($b, ['price', 'cost']), $d['bom']);
-        $d = $strip($d, ['items_cost', 'margin', 'profit', 'total_cost', 'costs_own', 'own_fix', 'own_pct']);
+        $d = $strip($d, ['items_cost', 'margin', 'profit', 'total_cost', 'costs_own', 'own_fix', 'own_pct', 'kit_cost']);
         return $d;
     }
 }

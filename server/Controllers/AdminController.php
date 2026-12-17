@@ -27,6 +27,8 @@ final class AdminController
             'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b',
             // Спейсер стеклопакета и его соединители: ширина рамки, вид, бутил нанесён, сборка рамки
             'spacer_w' => 'fn', 'spacer_kind' => 'so', 'spacer_butyl' => 'b', 'spacer_build' => 'so',
+            // Комплектация дилерам: продаётся дилерам, цена продажи (тенге; пусто — не предлагается)
+            'dealer_sale' => 'b', 'dealer_price' => 'fn',
             'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'fit_brand' => 'so', 'count_mode' => 's', 'ext_code' => 'so', 'fit_depth' => 'in', 'reinf_cat_id' => 'in', 'reinf_id' => 'in', 'reinf_off' => 'in',
         ],
         'reinf_catalog' => [
@@ -250,7 +252,9 @@ final class AdminController
     {
         $id = (int)$p['id'];
         $before = self::row($p['table'], $id)['data'];
-        \App\Auth::need(...self::capsFor($p['table'], $before['grp'] ?? null));
+        // Срок изготовления для дилеров (ориентир загрузки цеха) и предупреждение о готовности — ставит и менеджер (право «заказы»)
+        $orders = $p['table'] === 'settings' && in_array($before['skey'] ?? '', ['dealer_lead_days', 'dealer_ready_warn_days'], true) ? ['orders'] : [];
+        \App\Auth::need(...self::capsFor($p['table'], $before['grp'] ?? null), ...$orders);
         // Общая скидка дилерам — это цена: только право «компания» (одного права «пользователи» мало)
         if ($p['table'] === 'settings' && ($before['skey'] ?? '') === 'dealer_discount_pct') \App\Auth::need('company');
         // Запас спейсера идёт только в цену изделия (своя сборка), не в раскрой — как прочие цены: право «правила»

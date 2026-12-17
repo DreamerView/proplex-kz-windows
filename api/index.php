@@ -217,6 +217,17 @@ $router->add('PUT', '/users/{id}', SystemController::updateUser(...), 'users');
 // Дилеры: администрирование (входы дилера — /users с ролью dealer и dealer_id)
 // Уведомление менеджеру: заказы дилеров, отправленные и ещё не принятые (адрес не «/dealer/…» — дилеру закрыт)
 $router->add('GET', '/dealer-orders/new', fn() => DealerController::inbox(), 'orders|orders.view');
+// Заказ дилера у менеджера: вернуть на правку (в цеху — администратор; с доплатой — предложение дилеру), отказать в изменении
+$router->add('POST', '/orders/{id}/return-edit', DealerController::returnForEdit(...), 'orders');
+$router->add('POST', '/orders/{id}/change-decline', DealerController::declineChange(...), 'orders');
+// Комплектация заказа (пена, ленты, анкеры…): товары для дилеров, строки заказа, сборка на складе, накладная
+$router->add('GET', '/kit-articles', fn() => \App\Controllers\KitController::articles(), 'orders|orders.view|purchase|purchase.view');
+$router->add('POST', '/orders/{id}/kit', \App\Controllers\KitController::store(...), 'orders');
+$router->add('PUT', '/order-kit/{id}', \App\Controllers\KitController::update(...), 'orders');
+$router->add('DELETE', '/order-kit/{id}', \App\Controllers\KitController::destroy(...), 'orders');
+$router->add('POST', '/order-kit/{id}/pick', \App\Controllers\KitController::pick(...), 'purchase|jobs|orders');
+$router->add('GET', '/kit-picking', \App\Controllers\KitController::picking(...), 'purchase|purchase.view|jobs|jobs.view|orders|orders.view');
+$router->add('GET', '/orders/{id}/kit-invoice', \App\Controllers\KitController::orderInvoice(...), 'orders|orders.view|docs|purchase|purchase.view');
 $router->add('GET', '/dealers', fn() => DealerController::index(), 'users');
 $router->add('GET', '/dealers/{id}', DealerController::show(...), 'users');
 $router->add('POST', '/dealers', DealerController::store(...), 'users');
@@ -236,6 +247,23 @@ $router->add('POST', '/dealer/orders/{id}/items', DealerController::storeItem(..
 $router->add('GET', '/dealer/items/{id}', DealerController::item(...));
 $router->add('PUT', '/dealer/items/{id}', DealerController::updateItem(...));
 $router->add('DELETE', '/dealer/items/{id}', DealerController::destroyItem(...));
+// Дилер: комплектация заказа, изменение отправленного заказа, уведомления
+$router->add('GET', '/dealer/kit-catalog', fn() => DealerController::kitCatalog());
+$router->add('POST', '/dealer/orders/{id}/kit', DealerController::storeKit(...));
+$router->add('PUT', '/dealer/kit/{id}', DealerController::updateKit(...));
+$router->add('DELETE', '/dealer/kit/{id}', DealerController::destroyKit(...));
+$router->add('GET', '/dealer/orders/{id}/kit-invoice', DealerController::kitInvoice(...));
+$router->add('POST', '/dealer/orders/{id}/change-request', DealerController::changeRequest(...));
+$router->add('POST', '/dealer/orders/{id}/change-accept', DealerController::changeAccept(...));
+$router->add('POST', '/dealer/orders/{id}/change-decline', DealerController::changeDecline(...));
+$router->add('GET', '/dealer/inbox', fn() => DealerController::dealerInbox());
+// Обучение дилера: уроки и тесты, открытые дилерам (проверка роли и отметки «Открыт дилерам» — в TrainingController)
+$router->add('GET', '/dealer/training', fn() => TrainingController::dealerIndex());
+$router->add('GET', '/dealer/training/lessons/{id}', TrainingController::dealerLesson(...));
+$router->add('POST', '/dealer/training/lessons/{id}/done', TrainingController::dealerLessonDone(...));
+$router->add('GET', '/dealer/training/tests/{id}', TrainingController::dealerTest(...));
+$router->add('POST', '/dealer/training/tests/{id}', TrainingController::dealerSubmit(...));
+$router->add('GET', '/dealer/training/files/{id}', TrainingController::dealerFile(...));
 
 // Личный кабинет сборщика / монтажника (роль worker видит только /me и /files — см. Auth::WORKER_PATHS)
 $router->add('GET', '/me', fn() => CabinetController::show());

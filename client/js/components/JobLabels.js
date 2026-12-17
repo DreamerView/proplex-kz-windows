@@ -181,7 +181,7 @@ const LabelCard = {
                 <div class="lb__f2">Заказ {{ x.order }}<template v-if="x.pos"> · поз. {{ x.pos }}</template></div>
                 <div class="lb__sm">{{ x.name }} · {{ x.system }}</div>
                 <div class="lb__sm lb__opt">{{ x.info }}</div>
-                <div class="lb__sm" v-if="x.kg || x.install"><template v-if="x.install">монтаж <b>{{ x.install }}</b></template><template v-if="x.kg && x.install"> · </template><b v-if="x.kg">≈ {{ x.kg }} кг</b></div>
+                <div class="lb__sm" v-if="x.kg || x.install || x.pack"><span v-if="x.pack" class="lb__inv">{{ x.pack }}</span><template v-if="x.install">монтаж <b>{{ x.install }}</b></template><template v-if="x.kg && x.install"> · </template><b v-if="x.kg">≈ {{ x.kg }} кг</b></div>
               </div></div>
             <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">↑ ВЕРХ · {{ jobNo }}<br>ОТК ______<span class="lb__dt" :class="{ 'is-ph': !at }">Готово: <b>{{ dt }}</b></span></span></div>
           </template>
@@ -304,6 +304,8 @@ export default {
           name: p.name, system: [String(d.system || '').split(',')[0], color(p)].filter(Boolean).join(' · '),
           info: [d.glass, d.hardware, d.opening].filter(Boolean).join(' · '),
           kg: p.weight ? fmt(p.weight, 0) : '', install: ddmm(p.install_date),
+          // Упаковка заказа дилера: только когда отмечено «растахозить» / «запакетить»
+          pack: [+p.glaze_sash === 1 && 'РАСТАХ.', +p.glaze_fixed === 1 && 'ЗАПАК.'].filter(Boolean).join(' · '),
           code: ascii(`W${p.item_id}-${k + 1}`),
         });
       }));

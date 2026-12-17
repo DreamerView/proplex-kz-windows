@@ -5777,3 +5777,243 @@ html[data-theme="ocean"] .dlr-card:hover { box-shadow: 0 0 0 1px var(--c-primary
 .dlr-toast__foot:empty { display: none; }
 @media print { .dlr-toast { display: none; } }
 @media (max-width: 600px) { .dlr-toast { left: 10px; right: 10px; bottom: 10px; width: auto; } }
+
+/* ===== v114: дилеры — срок изготовления, упаковка, комплектация (накладная, склад), изменение отправленного заказа, уведомления дилеру ===== */
+/* Срок изготовления сейчас — спокойная подсказка (ориентир), плановая готовность цеха — зелёной чертой */
+.dlr-lead { margin: 0; padding: 9px 14px; border-radius: 10px; border-left: 4px solid var(--c-primary-line); background: var(--c-surface-2); color: var(--c-ink-2); font-size: 14px; line-height: 1.4; }
+.dlr-lead.is-plan { border-left-color: var(--c-ok); color: var(--c-text); font-weight: 600; }
+/* Предупреждение (заказ в производстве, возвращён на правку) */
+.dlr-warn { display: grid; gap: 4px; padding: 10px 14px; border-radius: 10px; border: 1px solid #ecd28a; background: #fff6e0; color: #5e4300; font-size: 14px; line-height: 1.4; }
+.dlr-warn b { color: #6a4a00; }
+.dlo-ret { border-left: 4px solid var(--c-warn); }
+/* Карточка заказа: состояние изменения и комплектация */
+.dlr-card__chg { justify-self: start; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--c-tint); color: var(--c-ink-2); }
+.dlr-card__chg.is-requested { background: var(--c-primary-soft); color: var(--c-primary-hover); }
+.dlr-card__chg.is-offered, .dlr-card__chg.is-returned { background: #fff1cc; color: #6a4a00; }
+.dlr-card__chg.is-declined { background: #fdecee; color: var(--c-danger); }
+.dlr-card__kit { font-size: 12.5px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.dlr-card__kit.is-all { color: var(--c-ok); font-weight: 600; }
+/* Изменения в заказе */
+.dlo-chg { gap: 10px; }
+.dlo-chg.is-offered { border-color: #ecd28a; }
+.dlo-chg.is-requested { border-color: var(--c-primary-line); }
+.dlo-chg p { margin: 0; }
+.dlo-chg__st { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; font-size: 15px; }
+.dlo-chg__st small { color: var(--c-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.dlo-chg.is-declined .dlo-chg__st b { color: var(--c-danger); }
+.dlo-chg__txt { padding: 8px 12px; border-radius: 8px; background: var(--c-surface-2); font-size: 14px; overflow-wrap: anywhere; }
+/* Упаковка: две большие кнопки-переключателя под палец */
+.dlo-pack { gap: 8px; }
+.dlo-pack p { margin: 0; }
+.dlr-tog { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; font: inherit; color: var(--c-text); text-align: left;
+  background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 12px; cursor: pointer; touch-action: manipulation; }
+.dlr-tog:hover:not(:disabled) { border-color: var(--c-primary-line); }
+.dlr-tog.is-on { border-color: var(--c-primary); background: var(--c-primary-soft); box-shadow: 0 0 0 1px var(--c-primary) inset; }
+.dlr-tog:disabled { cursor: default; opacity: .7; }
+.dlr-tog__sw { position: relative; flex: none; width: 48px; height: 28px; border-radius: 999px; background: var(--c-tint-2); transition: background .15s; }
+.dlr-tog__sw i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 25%); transition: transform .15s; }
+.dlr-tog.is-on .dlr-tog__sw { background: var(--c-primary); }
+.dlr-tog.is-on .dlr-tog__sw i { transform: translateX(20px); }
+.dlr-tog__t { display: grid; gap: 1px; flex: 1 1 auto; min-width: 0; }
+.dlr-tog__t b { font-size: 15.5px; }
+.dlr-tog__t small { font-size: 12.5px; color: var(--c-muted); line-height: 1.3; }
+.dlr-tog__v { flex: none; min-width: 34px; font-size: 13px; font-weight: 700; color: var(--c-muted); text-align: center; text-transform: uppercase; }
+.dlr-tog.is-on .dlr-tog__v { color: var(--c-primary-hover); }
+.dlr-tog.is-unset .dlr-tog__sw i { transform: translateX(10px); opacity: .75; }
+.dlr-tog.is-unset .dlr-tog__v { font-weight: 600; text-transform: none; }
+/* Комплектация в заказе дилера */
+.dlo-kit { gap: 10px; }
+.dlo-kit p { margin: 0; }
+.dlo-kit__got { padding: 7px 12px; border-radius: 8px; background: var(--c-surface-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+.dlo-kit__got.is-all { background: #e7f6ed; color: var(--c-ok); }
+.dlo-kit__wrap { overflow-x: auto; }
+.dlo-kit__t { width: 100%; border-collapse: collapse; font-size: 14px; }
+.dlo-kit__t th { padding: 6px 6px; font-size: 11px; font-weight: 700; color: var(--c-muted); text-transform: uppercase; letter-spacing: .05em; text-align: left; border-bottom: 1px solid var(--c-border); }
+.dlo-kit__t td { padding: 7px 6px; border-bottom: 1px solid var(--c-tint-2); vertical-align: middle; }
+.dlo-kit__t th.c, .dlo-kit__t td.c { text-align: center; vertical-align: middle; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dlo-kit__t tfoot td { border-bottom: 0; border-top: 2px solid var(--c-text); font: 700 15px/1.3 var(--font-head); }
+.dlo-kit__t tr.is-picked td { background: #f0f9f3; }
+.dlo-kit__name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dlo-kit__name > span { display: grid; min-width: 0; }
+.dlo-kit__name small { color: var(--c-muted); font-size: 12px; }
+.dlo-kit__ok { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--c-tint-2); font-style: normal; font-weight: 800; font-size: 13px; color: #fff; }
+.dlo-kit__t tr.is-picked .dlo-kit__ok { background: var(--c-ok); border-color: var(--c-ok); }
+.dlo-kit__u { display: block; font-size: 11.5px; color: var(--c-muted); }
+/* Выбор товаров комплектации (дилер и менеджер): поиск, группы, количество − / + */
+.kpk { display: grid; gap: 8px; padding: 10px; border: 1px dashed var(--c-primary-line); border-radius: 12px; background: var(--c-surface-2); }
+.kpk__bar { display: flex; gap: 8px; align-items: center; }
+.kpk__q { flex: 1 1 auto; min-height: 44px; font-size: 15px; }
+.kpk__bar .dlr-ib { font-size: 22px; line-height: 1; }
+.kpk__grp { display: grid; gap: 4px; }
+.kpk__gt { padding: 4px 2px 0; font-size: 11.5px; font-weight: 700; color: var(--c-muted); text-transform: uppercase; letter-spacing: .05em; }
+.kpk__gt small { font-weight: 400; }
+.kpk__row { display: grid; grid-template-columns: minmax(0, 1fr) auto 96px auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface); }
+.kpk__row.is-in { border-color: var(--c-primary-line); }
+.kpk__name { display: grid; gap: 1px; min-width: 0; }
+.kpk__name b { font-size: 14.5px; overflow-wrap: anywhere; }
+.kpk__name small { color: var(--c-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.kpk__row.is-in .kpk__name small { color: var(--c-primary-hover); }
+.kpk__step { display: inline-flex; align-items: center; border: 1px solid var(--c-border); border-radius: 10px; overflow: hidden; background: var(--c-surface); vertical-align: middle; }
+.kpk__pm { width: 40px; height: 40px; padding: 0; border: 0; background: var(--c-surface-2); color: var(--c-text); font-size: 20px; font-weight: 700; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.kpk__pm:hover:not(:disabled) { background: var(--c-primary-soft); color: var(--c-primary); }
+.kpk__pm:disabled { opacity: .4; cursor: default; }
+.kpk__step input { width: 56px; height: 40px; margin: 0; padding: 0 2px; border: 0; border-inline: 1px solid var(--c-border); border-radius: 0; box-shadow: none; background: var(--c-surface);
+  font-size: 15px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.kpk__step input::-webkit-inner-spin-button, .kpk__step input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.kpk__sum { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpk__add { min-height: 40px; }
+@media (max-width: 640px) {
+  .kpk__row { grid-template-columns: minmax(0, 1fr) auto; }
+  .kpk__name { grid-column: 1 / -1; }
+  .kpk__sum { justify-self: end; }
+  .kpk__add { grid-column: 1 / -1; }
+}
+/* Окно «Что нужно изменить?» */
+.dlr-dlg { display: grid; gap: 10px; width: min(520px, 100%); padding: 18px 20px; border-radius: 14px; background: var(--c-surface); color: var(--c-text); box-shadow: 0 20px 60px rgb(0 0 0 / 25%); }
+.dlr-dlg h3 { margin: 0; font-size: 17px; }
+.dlr-dlg p { margin: 0; }
+.dlr-dlg textarea { min-height: 120px; font-size: 15px; }
+.dlr-dlg .dlr-btn { min-height: 44px; padding: 10px 18px; font-size: 15px; border-radius: 10px; }
+/* Уведомление: подпись события (дилеру — готов, скоро, правка; менеджеру — просьба изменить) */
+.dlr-toast__tag { display: inline-block; justify-self: start; margin-bottom: 2px; padding: 0 8px; border-radius: 999px; background: var(--c-primary-soft); color: var(--c-primary-hover); font-size: 11.5px; font-weight: 700; }
+.dlr-toast__row.is-ready .dlr-toast__tag { background: #e7f6ed; color: var(--c-ok); }
+.dlr-toast__row.is-offered .dlr-toast__tag, .dlr-toast__row.is-returned .dlr-toast__tag, .dlr-toast__row.is-change .dlr-toast__tag { background: #fff1cc; color: #6a4a00; }
+.dlr-toast__row.is-declined .dlr-toast__tag { background: #fdecee; color: var(--c-danger); }
+/* Заказ (менеджер): упаковка, изменение заказа дилера, комплектация */
+.ov-dealer__pack { gap: 0; }
+.ov .ov-dealer__pack select.ov-in { font-size: 12.5px; }
+.ov-dchg { display: grid; gap: 6px; margin-top: 6px; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--c-border); background: var(--c-surface-2); font-size: 13px; }
+.ov-dchg.is-requested { border-color: var(--c-primary); background: var(--c-primary-soft); }
+.ov-dchg.is-offered { border-color: #ecd28a; background: #fff8e6; }
+.ov-dchg p { margin: 0; }
+.ov-dchg__head { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
+.ov-dchg__head > b { font-size: 13.5px; }
+.ov-dchg__shop { padding: 1px 8px; border-radius: 6px; background: #fff1cc; color: #6a4a00; font-size: 12px; }
+.ov-dchg__req { padding: 6px 10px; border-radius: 8px; background: var(--c-surface); border: 1px solid var(--c-border); overflow-wrap: anywhere; }
+.ov-dchg__req small { color: var(--c-muted); }
+.ov-dchg__note { color: var(--c-ink-3); overflow-wrap: anywhere; }
+.ov-dchg__form { display: grid; gap: 6px; }
+.ov-dchg__ta { width: 100%; min-height: 54px; padding: 6px 8px; font: inherit; font-size: 13px; }
+.ov-dchg__fee { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: 12.5px; }
+.ov-dchg__fee input { width: 110px; height: 32px; text-align: center; font-variant-numeric: tabular-nums; }
+.ov-dchg__fee small { color: var(--c-muted); }
+.ov-dchg__btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.ov-kit { gap: 6px; }
+.ov-kitlist { display: grid; gap: 0; margin: 0; padding: 0; border: 0; min-width: 0; }
+.ov-kitl { display: grid; grid-template-columns: 30px minmax(120px, 1fr) auto 90px 24px; gap: 6px; align-items: center; min-height: 34px; border-top: 1px solid var(--c-tint); font-size: 13px; }
+.ov-kitl:first-child { border-top: 0; }
+.ov-kitl.is-picked { background: linear-gradient(90deg, #eef8f1, transparent 60%); }
+.ov-kitl__tick { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 2px solid var(--c-border); border-radius: 7px; background: var(--c-surface);
+  color: #fff; font-weight: 800; font-size: 15px; cursor: pointer; touch-action: manipulation; }
+.ov-kitl__tick:hover:not(:disabled) { border-color: var(--c-ok); }
+.ov-kitl__tick:disabled { cursor: default; opacity: .6; }
+.ov-kitl.is-picked .ov-kitl__tick { background: var(--c-ok); border-color: var(--c-ok); opacity: 1; }
+.ov .ov-kitl__name { font-weight: 600; }
+.ov-kitl__calc { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: var(--c-faint); white-space: nowrap; }
+.ov .ov-kitl .ov-in--num, .ov .ov-kitfree .ov-in--num { width: 66px; text-align: center; }
+.ov .ov-kitl__unit { width: 44px; margin: 0; text-align: center; }
+.ov-kitl > b { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ov-kitfree { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border: 1px dashed var(--c-primary-line); border-radius: var(--radius-sm); }
+.ov .ov-kitfree .ov-in { width: auto; flex: 1 1 160px; margin: 0; border-color: var(--c-border); background: var(--c-surface); }
+.ov .ov-kitfree .ov-in--num, .ov .ov-kitfree .ov-kitl__unit { flex: 0 0 auto; }
+.ov-kit .kpk { margin-top: 4px; }
+@media (max-width: 640px) { .ov-kitl { grid-template-columns: 30px minmax(0, 1fr) 80px 24px; } .ov-kitl__calc { grid-column: 2 / -1; grid-row: 2; } }
+/* Заказы: срок изготовления для дилеров — плашка с быстрой правкой */
+.ord-lead { display: inline-flex; align-items: center; }
+.ord-lead__chip b { font-variant-numeric: tabular-nums; }
+.ord-lead__chip:disabled { cursor: default; }
+.ord-lead__form { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border: 1px solid var(--c-primary-line); border-radius: 999px; background: var(--c-surface); font-size: 13px; }
+.ord-lead__form input { width: 64px; height: 28px; padding: 0 4px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Снабжение → «Комплектация к выдаче»: список заказов и чек-лист */
+.kpg { display: grid; gap: 14px; min-width: 0; }
+.kpg__cols { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(0, 1.3fr); gap: 14px; align-items: start; }
+.kpg-list { display: grid; gap: 8px; align-content: start; }
+.kpg-list__head { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
+.kpg-list__head .dlr-chips { flex: 1 1 auto; }
+.kpg__q { flex: 1 1 100%; min-height: 40px; }
+.kpg__all { font-size: 13px; }
+.kpg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 74px; gap: 10px; align-items: center; width: 100%; min-height: 60px; padding: 8px 12px; font: inherit; color: var(--c-text); text-align: left;
+  background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; cursor: pointer; touch-action: manipulation; }
+.kpg-row:hover { border-color: var(--c-primary-line); }
+.kpg-row.is-on { border-color: var(--c-primary); background: var(--c-primary-soft); box-shadow: 0 0 0 1px var(--c-primary) inset; }
+.kpg-row__main { display: grid; gap: 1px; min-width: 0; }
+.kpg-row__main b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.kpg-row__who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.kpg-row__who small { color: var(--c-muted); }
+.kpg-row__when { display: grid; justify-items: center; gap: 0; font-size: 13.5px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpg-row__when i, .kpg-meta dt { font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--c-muted); text-transform: uppercase; letter-spacing: .05em; }
+.kpg-row__when small { font-weight: 400; color: var(--c-muted); }
+.kpg-row__when.is-soon, .kpg-meta dd.is-soon { color: var(--c-warn); }
+.kpg-row__when.is-past, .kpg-meta dd.is-past { color: var(--c-danger); }
+.kpg-row__when.is-none { color: var(--c-faint); font-weight: 400; }
+.kpg-row__n { display: grid; place-items: center; height: 44px; border-radius: 10px; background: var(--c-surface-2); font-size: 12.5px; color: var(--c-muted); text-align: center; font-variant-numeric: tabular-nums; }
+.kpg-row__n b { font-size: 17px; color: var(--c-text); }
+.kpg-row.is-all .kpg-row__n { background: #e7f6ed; color: var(--c-ok); }
+.kpg-row.is-all .kpg-row__n b { color: var(--c-ok); }
+.kpg-sheet { display: grid; gap: 12px; align-content: start; }
+.kpg-sheet--empty { min-height: 160px; place-content: center; text-align: center; }
+.kpg-sheet__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.kpg-back { display: none; font-size: 24px; }
+.kpg-sheet__t { display: grid; flex: 1 1 220px; min-width: 0; }
+.kpg-sheet__t h3 { margin: 0; font-size: 18px; }
+.kpg-sheet__t small { color: var(--c-muted); font-size: 13px; }
+.kpg-sheet__n { padding: 6px 14px; border-radius: 999px; background: var(--c-surface-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+.kpg-sheet__n b { font-size: 18px; }
+.kpg-sheet__n.is-all { background: #e7f6ed; color: var(--c-ok); }
+.kpg-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0; }
+.kpg-meta > div { display: grid; gap: 1px; padding: 6px 10px; border-radius: 8px; background: var(--c-surface-2); }
+.kpg-meta dd { margin: 0; font-size: 14px; font-weight: 600; }
+.kpg-check { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.kpg-check li { display: grid; grid-template-columns: 60px minmax(0, 1fr) 84px 96px; gap: 10px; align-items: center; min-height: 64px; padding: 4px 10px 4px 4px;
+  border: 1px solid var(--c-border); border-radius: 12px; background: var(--c-surface); }
+.kpg-check li.is-on { border-color: var(--c-ok); background: #f0f9f3; }
+.kpg-tick { display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; touch-action: manipulation; }
+.kpg-tick:active:not(:disabled) { transform: scale(.94); }
+.kpg-tick:disabled { cursor: default; }
+.kpg-tick__box { display: grid; place-items: center; width: 38px; height: 38px; border: 3px solid var(--c-border); border-radius: 9px; background: var(--c-surface); color: #fff; font-size: 24px; font-weight: 800; line-height: 1; }
+.kpg-tick:hover:not(:disabled) .kpg-tick__box { border-color: var(--c-ok); }
+.kpg-check li.is-on .kpg-tick__box { background: var(--c-ok); border-color: var(--c-ok); }
+.kpg-check__name { display: grid; gap: 2px; min-width: 0; }
+.kpg-check__name b { font-size: 15.5px; overflow-wrap: anywhere; }
+.kpg-check__name small { color: var(--c-muted); font-size: 12.5px; }
+.kpg-check__qty { display: grid; justify-items: center; align-content: center; text-align: center; font-variant-numeric: tabular-nums; }
+.kpg-check__qty b { font-size: 20px; }
+.kpg-check__qty small { color: var(--c-muted); font-size: 12px; }
+.kpg-check__sum { text-align: center; font-variant-numeric: tabular-nums; color: var(--c-ink-3); white-space: nowrap; }
+.kpg-total { margin: 0; text-align: right; font-size: 14px; }
+.kpg-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 1100px) {
+  .kpg__cols { grid-template-columns: minmax(0, 1fr); }
+  .kpg__cols.is-open .kpg-list, .kpg__cols:not(.is-open) .kpg-sheet--empty { display: none; }
+  .kpg-back { display: inline-grid; }
+}
+@media (max-width: 560px) { .kpg-check li { grid-template-columns: 56px minmax(0, 1fr) 70px; } .kpg-check__sum { display: none; } }
+@media print {
+  .kpg__cols { display: block; }
+  .kpg-sheet { border: 0; box-shadow: none; padding: 0; }
+  .kpg-check li { min-height: 0; padding: 2mm; border-color: #999; border-radius: 0; break-inside: avoid; }
+  .kpg-tick__box { width: 7mm; height: 7mm; border-color: #000; color: #000; background: #fff !important; font-size: 5mm; }
+  .kpg-check li.is-on { background: #fff; }
+}
+/* Накладная и чек-лист комплектации (лист A4, белый в обеих темах) */
+.ksh__t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ksh__t th { padding: 5px 6px; border-bottom: 1.5px solid #111; font-size: 11.5px; font-weight: 700; color: #333; text-align: left; }
+.ksh__t td { padding: 6px 6px; border-bottom: 1px solid #dde2e8; vertical-align: middle; }
+.ksh__t th.c, .ksh__t td.c { text-align: center; vertical-align: middle; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ksh__t tfoot td { border-bottom: 0; border-top: 2px solid #111; font-size: 14px; font-weight: 700; }
+.ksh__t tr { break-inside: avoid; }
+.ksh__box { width: 9mm; }
+.ksh__sq { display: inline-grid; place-items: center; width: 6mm; height: 6mm; border: 1.5px solid #111; border-radius: 1mm; font-weight: 800; }
+.ksh__sku { color: #555; white-space: nowrap; }
+.ksh__note { display: block; color: #666; }
+.ksh__who { font-size: 11px; color: #444; }
+.ksh__sum { margin: 0; font-weight: 700; }
+/* Цех: упаковка заказа дилера — в шапке задания и в наряде */
+.jv-pack { margin-left: 6px; padding: 0 6px; border-radius: 5px; background: #fff1cc; color: #6a4a00; font-size: 10.5px; font-weight: 800; letter-spacing: .02em; }
+.jv-specs__pack { font-weight: 700; }
+@media print { .jv-pack { background: none; border: 1px solid #000; color: #000; } }
+html[data-theme="ocean"] .dlr-tog, html[data-theme="ocean"] .kpk__row, html[data-theme="ocean"] .kpg-row, html[data-theme="ocean"] .kpg-check li, html[data-theme="ocean"] .dlr-dlg { border-radius: 6px; }
+html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[data-theme="ocean"] .kpk { border-radius: 6px; }
+/* v114: в строке дилера ячеек стало больше — дата и время самовывоза друг под другом, чтобы дата не обрезалась */
+.ov .ov-dealer__dt { flex-direction: column; align-items: stretch; gap: 2px; }
+.ov .ov-dealer__dt .ov-in, .ov .ov-dealer__dt input[type=time].ov-in { flex: 0 0 auto; width: 100%; min-width: 0; }

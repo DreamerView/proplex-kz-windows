@@ -52,6 +52,7 @@ export default {
               <label class="opt-f"><span>Минут на урок</span><input type="number" min="0" max="255" v-model.number="l.minutes" :readonly="ro" @input="touch"></label>
               <label class="opt-f"><span>Порядок</span><input type="number" v-model.number="l.sort" :readonly="ro" @input="touch"></label>
               <label class="sw tr-ed__on"><input type="checkbox" v-model="l.active" :disabled="ro" @change="touch"><span class="sw__track"></span><span class="sw__t">{{ l.active ? 'Урок виден сотрудникам' : 'Выключен — сотрудники не видят' }}</span></label>
+              <label class="sw tr-ed__on" title="Урок и его тест появятся у дилеров в разделе «Обучение»"><input type="checkbox" v-model="l.for_dealers" :disabled="ro" @change="touch"><span class="sw__track"></span><span class="sw__t">{{ l.for_dealers ? (l.active ? 'Открыт дилерам' : 'Открыт дилерам, но урок выключен') : 'Дилерам не виден' }}</span></label>
               <label class="opt-f tr-ed__wide"><span>Вступление — зачем этот урок (1–3 предложения)</span><textarea v-model="l.intro" :readonly="ro" rows="3" @input="touch"></textarea></label>
             </div>
             <p class="muted small">В тексте: **жирный** — двумя звёздочками с каждой стороны. Пишите коротко и по делу: как правильно, как неправильно и к чему приводит ошибка.</p>
@@ -167,7 +168,7 @@ export default {
       this.blocks = [...new Set(idx.lessons.map((x) => x.block).filter(Boolean))];
       if (this.$route.params.id === 'new') {
         const area = ['shop', 'install', 'common'].includes(this.$route.query.area) ? this.$route.query.area : 'shop';
-        this.l = { id: null, title: '', area, block: '', minutes: 5, sort: Math.max(0, ...idx.lessons.map((x) => +x.sort)) + 10, active: true, intro: '' };
+        this.l = { id: null, title: '', area, block: '', minutes: 5, sort: Math.max(0, ...idx.lessons.map((x) => +x.sort)) + 10, active: true, for_dealers: false, intro: '' };
         this.cards = [fromCard({ t: 'rule' })];
         this.dirty = true;
       } else await this.load();
@@ -184,7 +185,7 @@ export default {
     label(c, f) { return (c.t === 'case' && CASE_LABELS[f]) || (c.t === 'doc' && DOC_LABELS[f]) || LABELS[f]; },
     take(r) {
       const d = r.data;
-      this.l = { id: d.id, title: d.title, area: d.area, block: d.block || '', minutes: d.minutes, sort: d.sort, active: !!+d.active, intro: d.intro || '' };
+      this.l = { id: d.id, title: d.title, area: d.area, block: d.block || '', minutes: d.minutes, sort: d.sort, active: !!+d.active, for_dealers: !!+d.for_dealers, intro: d.intro || '' };
       this.cards = (d.cards || []).map(fromCard);
       this.files = r.files || {};
       this.test = r.test ? { id: r.test.id, title: r.test.title, pass_pct: r.test.pass_pct, active: !!r.test.active, questions: toEditor(r.test.questions) } : null;

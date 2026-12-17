@@ -57,6 +57,8 @@ const HW_NOTE = {
 };
 const readLs = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch (e) { return def; } };
 const JV = Symbol('jobView');
+/** Упаковка заказа коротко (заказ дилера): «РАСТАХ. · ЗАПАК.»; «не растахозивать / не запакетить» — не пишем. */
+export const packShort = (o) => [+o?.glaze_sash === 1 && 'РАСТАХ.', +o?.glaze_fixed === 1 && 'ЗАПАК.'].filter(Boolean).join(' · ');
 
 /**
  * Один документ задания (Наряд, Сварка, Фурнитура, Остекление, Сетки, Комплектация, Этикетки) — лист с шапкой для печати.
@@ -75,7 +77,7 @@ const JobDoc = {
       <header class="sheet__head">
         <div><b>{{ sheets.company.company_name }}</b><br><small>{{ sheets.company.company_phone }}</small></div>
         <div class="sheet__title">{{ DOCS[k].t }}<br><small>Задание {{ job.number }} · {{ date(sheets.date) }}<template v-if="job.due_date"> · срок {{ date(job.due_date) }}</template></small></div>
-        <div class="r small">Заказы: {{ job.orders.map((o) => o.number).join(', ') }}</div>
+        <div class="r small">Заказы: {{ job.orders.map((o) => o.number + (packShort(o) ? ' (' + packShort(o) + ')' : '')).join(', ') }}</div>
       </header>
       <h3 v-if="titled" class="jv-doc__t no-print">{{ DOCS[k].t }}</h3>
       <ul v-if="sheets.errors.length && k !== 'labels'" class="warnings"><li v-for="e in sheets.errors" :key="e">⚠ {{ e }}</li></ul>
@@ -91,7 +93,8 @@ const JobDoc = {
               <template v-if="p.geometry?.item !== 'glass'"><dt>Москитная сетка</dt>
                 <dd v-if="meshesOf(p.mark).length" class="jv-specs__mesh"><template v-for="(m, j) in meshesOf(p.mark)" :key="j">{{ j ? ' · ' : '' }}<b>{{ m.n ? 'С' + m.n : 'сетка' }}</b> — {{ m.w }}×{{ m.h }}, {{ m.place === 'in' ? 'внутри' : 'снаружи' }}</template></dd>
                 <dd v-else class="muted">нет</dd></template>
-              <template v-if="p.client"><dt>Клиент</dt><dd>{{ p.client }} · заказ {{ p.order_number }}</dd></template></dl>
+              <template v-if="p.client"><dt>Клиент</dt><dd>{{ p.client }} · заказ {{ p.order_number }}</dd></template>
+              <template v-if="p.packing"><dt>Упаковка</dt><dd class="jv-specs__pack">{{ p.packing }}</dd></template></dl>
             <ul v-if="p.warnings.length" class="warnings"><li v-for="w in p.warnings" :key="w">⚠ {{ w }}</li></ul>
           </div>
         </div>
@@ -312,7 +315,7 @@ export default {
           <span title="Изделий готово: все этапы пройдены">готово <b :class="{ 'is-ok': readyUnits > 0 && readyUnits === job.units.length }">{{ readyUnits }}</b> из <b>{{ job.units.length }}</b> изд.</span>
         </span>
         <span v-if="job.orders.length" class="jv-ords">
-          <router-link v-for="o in job.orders" :key="o.id" :to="'/orders/' + o.id" class="jv-ord" :title="'Заказ ' + o.number + (o.client_name ? ' — ' + o.client_name : '')">№{{ shortNo(o.number) }}<small v-if="o.client_name">{{ o.client_name }}</small></router-link>
+          <router-link v-for="o in job.orders" :key="o.id" :to="'/orders/' + o.id" class="jv-ord" :title="'Заказ ' + o.number + (o.client_name ? ' — ' + o.client_name : '') + (o.packing ? '. Упаковка: ' + o.packing : '')">№{{ shortNo(o.number) }}<small v-if="o.client_name">{{ o.client_name }}</small><b v-if="packShort(o)" class="jv-pack">{{ packShort(o) }}</b></router-link>
         </span>
         <label v-if="canEdit" class="jv-due" :class="dueCls" :title="dueHint">срок<input type="date" :value="job.due_date" @change="patch({ due_date: $event.target.value })"></label>
         <span v-else-if="job.due_date" class="jv-due" :class="dueCls" :title="dueHint">срок <b>{{ date(job.due_date) }}</b></span>
@@ -882,11 +885,11 @@ export default {
     provide('jobLabels', { job, sheets, labelsPrint });
     // Документам (JobDoc) — данные задания и помощники
     provide(JV, { job, sheets, DOCS, DESC, color, zoom, zoomTo, folds, toggleFold, DRILL_DOC, drillDocPage, DRILL_LEGEND, HW_NOTE, groupBars, shapeName,
-      meshTotal, meshCount, kitGroups, num, date, meshCut, mosqArts, mqKit, mqWarn, clothList, meshCards, meshesOf, kitName, weldGroups, glassGroups, PC_SHAPE });
+      meshTotal, meshCount, kitGroups, num, date, meshCut, mosqArts, mqKit, mqWarn, clothList, meshCards, meshesOf, kitName, weldGroups, glassGroups, PC_SHAPE, packShort });
     return { BOARD_HINT, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,
       step, seen, tabsShown, tabsEl, go, dm, orderIds, ready, saveCutOpt, glassNeed, iguNeed, iguOff, toggleIgu, panelsN, purchaseLink, poRows,
-      packN, packTitles, togglePack, packing, paneOut, preparing, printPack };
+      packN, packTitles, togglePack, packing, paneOut, preparing, printPack, packShort };
   },
 };

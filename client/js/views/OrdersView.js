@@ -1,4 +1,4 @@
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { auth, can } from '../auth.js';
@@ -52,6 +52,18 @@ export default {
         <!-- Заказы дилеров (отправленные): все или одного дилера (?dealer=all | id) -->
         <button v-if="dealerCount || dealerSel" type="button" class="ord-todo__chip ord__dlrchip" :class="{ 'is-on': !!dealerSel }" :aria-pressed="!!dealerSel"
                 :title="dealerSel ? 'Показать все заказы' : 'Только заказы дилеров'" @click="dealerSel = dealerSel ? '' : 'all'"><i></i>{{ dealerChip }} <b>{{ dealerSel && dealerSel !== 'all' ? dealerShown : dealerCount }}</b></button>
+        <!-- Срок изготовления сейчас — ориентир загрузки цеха для дилеров (видят при заявке); менеджер меняет здесь -->
+        <span v-if="lead && (dealerCount || dealerSel)" class="ord-lead">
+          <button v-if="!leadEdit" type="button" class="ord-todo__chip ord-lead__chip" :disabled="!canLead"
+                  :title="'Дилеры видят при заявке: «срок изготовления ≈ ' + lead.value + ' дн.» — ориентир загрузки цеха.' + (canLead ? ' Нажмите — изменить' : '')" @click="startLead">Срок для дилеров: <b>{{ lead.value }} дн.</b></button>
+          <form v-else class="ord-lead__form" @submit.prevent="saveLead" @keydown.esc="leadEdit = false">
+            <span>Срок для дилеров</span>
+            <input ref="leadEl" v-model="leadIn" type="number" min="0" max="365" step="1" inputmode="numeric" aria-label="Срок изготовления сейчас, дней">
+            <span>дн.</span>
+            <button type="submit" class="btn btn--xs" :disabled="leadBusy">OK</button>
+            <button type="button" class="btn btn--ghost btn--xs" title="Отмена" @click="leadEdit = false">×</button>
+          </form>
+        </span>
         <span class="ord__tools">
           <input class="search ord__q" v-model.trim="qIn" placeholder="Поиск: номер, клиент, телефон, адрес">
           <button type="button" class="btn btn--ghost ord__sumbtn" :class="{ 'is-on': showSum }" :aria-expanded="showSum" title="Деньги: в работе, долги, оплаты"
@@ -437,7 +449,39 @@ export default {
     }
     const stageTitle = computed(() => (stage.value ? stages.value.find((x) => x.k === stage.value)?.t || 'Этап' : status.value ? statuses.value[status.value] || 'Статус' : 'Все этапы'));
     const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2, minimumFractionDigits: 0 });
-    return { objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    // ----- Срок изготовления для дилеров (настройка «Дилеры»: dealer_lead_days) — быстро поправить с этой страницы -----
+    const lead = ref(null);
+    const leadEdit = ref(false);
+    const leadIn = ref('');
+    const leadEl = ref(null);
+    const leadBusy = ref(false);
+    const canLead = computed(() => can('orders'));
+    (async () => {
+      try { lead.value = ((await api.adminList('settings?grp=dealer')).data || []).find((x) => x.skey === 'dealer_lead_days') || null; } catch (e) { lead.value = null; }
+    })();
+    async function startLead() {
+      if (!canLead.value) return;
+      leadIn.value = String(Math.round(+lead.value.value || 0));
+      leadEdit.value = true;
+      await nextTick();
+      leadEl.value?.focus();
+      leadEl.value?.select();
+    }
+    async function saveLead() {
+      const n = Math.round(+String(leadIn.value).replace(',', '.'));
+      if (!Number.isFinite(n) || n < 0 || n > 365) { error.value = 'Срок — от 0 до 365 дней'; return; }
+      leadBusy.value = true;
+      try {
+        const r = await api.adminUpdate('settings', lead.value.id, { value: String(n) });
+        lead.value = r.data || { ...lead.value, value: String(n) };
+        leadEdit.value = false;
+      } catch (e) {
+        error.value = e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message;
+      } finally {
+        leadBusy.value = false;
+      }
+    }
+    return { lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

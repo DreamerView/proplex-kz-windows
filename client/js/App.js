@@ -14,7 +14,9 @@ const NAV = [
     { label: 'Снабжение', icon: '⇄', tabs: [
       t('/purchase', 'Потребность', (p) => p === '/purchase', ['purchase', 'purchase.view']),
       t('/purchase-orders', 'Заказы поставщикам', (p) => p.startsWith('/purchase-orders'), ['purchase', 'purchase.view']),
-      t('/stock', 'Склад', (p) => p.startsWith('/stock'), ['purchase', 'purchase.view', 'jobs', 'cutting']),
+      t('/stock', 'Склад', (p) => p.startsWith('/stock') && !p.startsWith('/stock/kit'), ['purchase', 'purchase.view', 'jobs', 'cutting']),
+      // Комплектация к заказам (пена, ленты, анкеры…): чек-лист склада к приезду клиента
+      t('/stock/kit', 'Комплектация к выдаче', (p) => p.startsWith('/stock/kit'), ['purchase', 'purchase.view', 'jobs', 'jobs.view']),
     ] },
     { label: 'Производство', icon: '⚒', tabs: [
       t('/jobs', 'Задания в цех', (p) => p === '/jobs' || /^\/jobs\/\d/.test(p), ['jobs', 'jobs.view']),
@@ -52,11 +54,19 @@ const NAV = [
   ] },
 ];
 
-/** Меню дилера (роль dealer): расчёт по его цене и его заказы — больше ничего. */
-const DEALER_NAV = (path) => [{ group: 'Дилер', items: [
+/** Меню дилера (роль dealer): расчёт по его цене и его заказы — больше ничего. badge — события, ждущие его действия. */
+const DEALER_NAV = (path, badge = 0, badgeTitle = null) => [{ group: 'Дилер', items: [
   { label: 'Расчёт', icon: '⊞', tabs: [t('/calc', 'Расчёт', (p) => p.startsWith('/calc'))], to: '/calc', active: path.startsWith('/calc') },
-  { label: 'Мои заказы', icon: '▤', tabs: [t('/dealer', 'Мои заказы', (p) => p.startsWith('/dealer'))], to: '/dealer', active: path.startsWith('/dealer') },
+  { label: 'Мои заказы', icon: '▤', tabs: [t('/dealer', 'Мои заказы', (p) => p.startsWith('/dealer') && !p.startsWith('/dealer/training'))], to: '/dealer',
+    active: path.startsWith('/dealer') && !path.startsWith('/dealer/training'), badge, badgeTitle },
+  // Обучение: уроки по цеху и монтажу, открытые заводом дилерам (пусто — страница так и скажет)
+  { label: 'Обучение', icon: '✎', tabs: [t('/dealer/training', 'Обучение', (p) => p.startsWith('/dealer/training'))], to: '/dealer/training', active: path.startsWith('/dealer/training') },
 ] }];
+
+/** События дилеру: подпись строки уведомления. */
+const DEALER_EV = { ready: 'Готов — можно забирать', soon: 'Скоро готов', returned: 'Возвращён на правку', offered: 'Ответ менеджера', declined: 'Ответ менеджера' };
+/** События дилеру, которые ждут его действия, — в счётчике меню (готов, предложение с доплатой, возвращён на правку). */
+const DEALER_ACT = ['ready', 'offered', 'returned'];
 
 /** Оформления: ключ (атрибут data-theme на <html>), название и образцы цвета для кнопки. */
 export const THEMES = [
@@ -141,14 +151,16 @@ export default {
         </main>
       </div>
 
-      <!-- Уведомление менеджеру: дилер отправил заказ на завод (висит, пока не закроют; счётчик в меню — пока заказ не принят) -->
+      <!-- Уведомление: менеджеру — дилер отправил заказ или просит его изменить; дилеру — заказ готов, скоро готов,
+           возвращён на правку, ответ менеджера (висит, пока не закроют; счётчик в меню — пока событие ждёт действия) -->
       <div v-if="dToast && !bare" class="dlr-toast" role="status" aria-live="polite">
-        <div class="dlr-toast__head"><b>🔔 {{ dToast.length === 1 ? 'Новый заказ от дилера' : 'Новые заказы от дилеров: ' + dToast.length }}</b>
+        <div class="dlr-toast__head"><b>🔔 {{ toastTitle }}</b>
           <button type="button" class="dlr-toast__x" aria-label="Закрыть" title="Закрыть" @click="dToast = null">×</button></div>
-        <router-link v-for="o in dToast.slice(0, 3)" :key="o.id" :to="'/orders/' + o.id" class="dlr-toast__row" @click="dToast = null">
-          <span><span><b>№ {{ o.number }}</b> · {{ o.dealer }}</span><small v-if="o.end_client">для клиента: {{ o.end_client }}</small></span><b class="dlr-toast__sum">{{ money(o.total) }}</b></router-link>
+        <router-link v-for="r in dToast.slice(0, 3)" :key="r.key" :to="r.to" class="dlr-toast__row" :class="'is-' + r.kind" @click="dToast = null">
+          <span><span v-if="r.tag" class="dlr-toast__tag">{{ r.tag }}</span><span><b>{{ r.title }}</b><template v-if="r.who"> · {{ r.who }}</template></span><small v-if="r.sub">{{ r.sub }}</small></span>
+          <b v-if="r.sum != null" class="dlr-toast__sum">{{ money(r.sum) }}</b></router-link>
         <div class="dlr-toast__foot">
-          <router-link v-if="dToast.length > 3" :to="{ path: '/orders', query: { dealer: 'all' } }" @click="dToast = null">и ещё {{ dToast.length - 3 }} — все заказы дилеров</router-link>
+          <router-link v-if="dToast.length > 3" :to="isDealer ? '/dealer' : { path: '/orders', query: { dealer: 'all' } }" @click="dToast = null">и ещё {{ dToast.length - 3 }} — {{ isDealer ? 'мои заказы' : 'все заказы дилеров' }}</router-link>
           <button v-if="notifCanAsk" type="button" class="link-btn" @click="askNotif" title="Браузер покажет уведомление, даже когда программа свёрнута или открыта другая вкладка">Уведомлять и в фоне</button>
         </div>
       </div>
@@ -202,7 +214,10 @@ export default {
     nav() {
       const path = this.$route.path;
       // Дилеру — только свой раздел: расчёт по его цене и его заказы (лицензии и оплаты программы ему не показываются)
-      if (this.auth.user?.role === 'dealer') return DEALER_NAV(path);
+      if (this.auth.user?.role === 'dealer') {
+        const n = this.inbox.filter((e) => DEALER_ACT.includes(e.kind)).length;
+        return DEALER_NAV(path, n, n ? 'Ждут вашего действия: ' + n : null);
+      }
       return NAV.map((g) => ({
         ...g,
         items: g.items.map((i) => {
@@ -253,7 +268,19 @@ export default {
     licStop() {
       return this.auth.licence?.mode === 'suspended' && !(can('system') && this.$route.path.startsWith('/system')) && !this.bare;
     },
-    inboxTitle() { return 'Заказы дилеров ждут приёма: ' + this.inbox.length; },
+    inboxTitle() {
+      const ch = this.inbox.filter((o) => o.kind === 'change').length;
+      return ch ? 'Заказы дилеров ждут ответа: ' + this.inbox.length + ' (просьб изменить: ' + ch + ')' : 'Заказы дилеров ждут приёма: ' + this.inbox.length;
+    },
+    isDealer() { return this.auth.user?.role === 'dealer'; },
+    /** Заголовок уведомления по тому, что в нём. */
+    toastTitle() {
+      const l = this.dToast || [];
+      if (this.isDealer) return l.length === 1 ? 'Заказ № ' + l[0].title.replace(/^№ /, '') + ': ' + (DEALER_EV[l[0].kind] || 'новости').toLowerCase() : 'Новости по заказам: ' + l.length;
+      if (l.every((r) => r.kind === 'new')) return l.length === 1 ? 'Новый заказ от дилера' : 'Новые заказы от дилеров: ' + l.length;
+      if (l.length === 1) return 'Дилер просит изменить заказ ' + l[0].title;
+      return 'Сообщения от дилеров: ' + l.length;
+    },
     initials() {
       return String(this.auth.user?.name || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
     },
@@ -261,33 +288,68 @@ export default {
   methods: {
     can,
     money,
-    /** Можно ли этому входу получать уведомления о заказах дилеров (менеджер, директор — не дилер, не цех). */
+    /** Можно ли этому входу получать уведомления: менеджер, директор (заказы дилеров) или сам дилер (свои заказы); не цех. */
     inboxOn() {
       const u = this.auth.user;
-      return !!u && !u.legacy && u.role !== 'dealer' && u.role !== 'worker' && can('orders', 'orders.view');
+      if (!u || u.legacy || u.role === 'worker') return false;
+      return u.role === 'dealer' || can('orders', 'orders.view');
     },
-    /** Заказы дилеров, ждущие приёма: счётчик в меню; новые (ещё не показанные на этом устройстве) — сообщением и уведомлением браузера. */
+    /** Строка уведомления: менеджеру — заказ дилера (новый или просьба изменить), дилеру — событие по его заказу. */
+    toastRow(o) {
+      if (this.isDealer) {
+        return { key: o.id, kind: o.kind, to: '/dealer/orders/' + o.order_id, tag: DEALER_EV[o.kind] || '', title: '№ ' + o.number,
+          who: o.end_client || '', sub: o.text, sum: null };
+      }
+      if (o.kind === 'change') {
+        return { key: o.key, kind: 'change', to: '/orders/' + o.id, tag: 'Просит изменить', title: '№ ' + o.number, who: o.dealer,
+          sub: String(o.change_req || '').slice(0, 140), sum: null };
+      }
+      return { key: o.key || 'new:' + o.id, kind: 'new', to: '/orders/' + o.id, tag: '', title: '№ ' + o.number, who: o.dealer,
+        sub: o.end_client ? 'для клиента: ' + o.end_client : '', sum: o.total };
+    },
+    /**
+     * Уведомления: менеджеру — заказы дилеров, ждущие приёма, и просьбы изменить заказ; дилеру — события по его заказам.
+     * Счётчик в меню; новые (ещё не показанные на этом устройстве — по постоянному ключу события) — сообщением и уведомлением браузера.
+     */
     async pollInbox() {
       if (!this.inboxOn() || this.inboxBusy) { if (!this.inboxOn()) this.inbox = []; return; }
       this.inboxBusy = true;
       this.inboxAt = Date.now();
+      const dealer = this.isDealer;
       try {
-        const list = (await api.dealerInbox()).data || [];
+        const list = (await (dealer ? api.dealerEvents() : api.dealerInbox())).data || [];
         this.inbox = list;
-        const key = 'pw.dealer.seen.' + this.auth.user.id;
+        const rows = list.map((o) => this.toastRow(o));
+        const key = (dealer ? 'pw.dealer.ev.' : 'pw.dealer.seen.') + this.auth.user.id;
         let seen = [];
         try { seen = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { seen = []; }
-        const fresh = list.filter((o) => !seen.includes(o.id));
-        if (!fresh.length) return;
-        try { localStorage.setItem(key, JSON.stringify([...fresh.map((o) => o.id), ...seen].slice(0, 300))); } catch (e) { /* без памяти браузера — покажем ещё раз */ }
-        const ids = new Set(fresh.map((o) => o.id));
-        this.dToast = [...fresh, ...(this.dToast || []).filter((o) => !ids.has(o.id))];
+        // До версии 114 менеджеру запоминались номера заказов (id) — такой заказ считаем показанным как «новый»,
+        // а номер меняем на ключ события (заказ, возвращённый на правку и отправленный снова, — уже новое событие)
+        const oldId = (r) => (r.kind === 'new' && seen.includes(+String(r.key).split(':')[1]) ? +String(r.key).split(':')[1] : null);
+        const legacy = rows.filter((r) => !seen.includes(r.key) && oldId(r) !== null);
+        if (legacy.length) {
+          const ids = new Set(legacy.map(oldId));
+          seen = [...legacy.map((r) => r.key), ...seen.filter((x) => !ids.has(x))];
+        }
+        const fresh = rows.filter((r) => !seen.includes(r.key));
+        if (!fresh.length) {
+          if (legacy.length) try { localStorage.setItem(key, JSON.stringify(seen.slice(0, 300))); } catch (e) { /* без памяти браузера */ }
+          return;
+        }
+        try { localStorage.setItem(key, JSON.stringify([...fresh.map((r) => r.key), ...seen].slice(0, 300))); } catch (e) { /* без памяти браузера — покажем ещё раз */ }
+        const keys = new Set(fresh.map((r) => r.key));
+        this.dToast = [...fresh, ...(this.dToast || []).filter((r) => !keys.has(r.key))];
         this.notifCanAsk = 'Notification' in window && Notification.permission === 'default';
         if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-          const o = fresh[0];
-          const n = new Notification(fresh.length === 1 ? 'Новый заказ от дилера' : 'Новые заказы от дилеров: ' + fresh.length, {
-            body: '№ ' + o.number + ' · ' + o.dealer + ' · ' + money(o.total), tag: 'pw-dealer-' + o.id });
-          n.onclick = () => { window.focus(); this.$router.push(fresh.length === 1 ? '/orders/' + o.id : { path: '/orders', query: { dealer: 'all' } }); n.close(); };
+          const r = fresh[0];
+          const n = new Notification(fresh.length === 1 ? (dealer ? (r.tag || 'Новости по заказу') : r.kind === 'change' ? 'Дилер просит изменить заказ' : 'Новый заказ от дилера')
+            : (dealer ? 'Новости по заказам: ' : 'Сообщения от дилеров: ') + fresh.length, {
+            body: dealer ? r.sub : r.title + ' · ' + r.who + (r.sum != null ? ' · ' + money(r.sum) : r.sub ? ' · ' + r.sub : ''), tag: 'pw-dealer-' + r.key });
+          n.onclick = () => {
+            window.focus();
+            this.$router.push(fresh.length === 1 ? r.to : dealer ? '/dealer' : { path: '/orders', query: { dealer: 'all' } });
+            n.close();
+          };
         }
       } catch (e) {
         /* нет связи — проверим в следующий раз */

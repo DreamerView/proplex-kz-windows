@@ -162,8 +162,11 @@ final class ProductionController
         $rows = Database::pdo()->prepare('SELECT mark, stage, done_at FROM ' . self::t('job_progress') . ' WHERE job_id = ?');
         $rows->execute([$job['id']]);
         foreach ($rows->fetchAll() as $row) $progress[$row['mark']][$row['stage']] = $row['done_at'];
-        $orders = Database::pdo()->query('SELECT o.id, o.number, o.status, c.name client_name FROM ' . self::t('job_orders') . ' jo JOIN '
+        $orders = Database::pdo()->query('SELECT o.id, o.number, o.status, c.name client_name, o.glaze_sash, o.glaze_fixed FROM ' . self::t('job_orders') . ' jo JOIN '
             . self::t('orders') . ' o ON o.id = jo.order_id LEFT JOIN ' . self::t('clients') . ' c ON c.id = o.client_id WHERE jo.job_id = ' . $job['id'] . ' ORDER BY o.id')->fetchAll();
+        // Упаковка перед отгрузкой (заказ целиком): растахозить / запакетить — 1, 0 или null (не указано) и словами
+        $orders = array_map(fn($o) => array_merge($o, ['glaze_sash' => $o['glaze_sash'] !== null ? (int)$o['glaze_sash'] : null,
+            'glaze_fixed' => $o['glaze_fixed'] !== null ? (int)$o['glaze_fixed'] : null, 'packing' => CrmController::packing($o)]), $orders);
         return ['data' => $job + ['units' => $units, 'progress' => $progress, 'orders' => $orders, 'stages' => self::stages()],
             'statuses' => self::STATUSES, 'order_statuses' => CrmController::STATUSES];
     }
@@ -362,7 +365,8 @@ final class ProductionController
         // Роль артикула: армирование отдельно от профиля (участки «Раскрой профиля» и «Армирование» на планшете)
         $roles = $pdo->query('SELECT id, role FROM ' . self::t('articles'))->fetchAll(\PDO::FETCH_KEY_PAIR);
         $set = $catalog->settings();
-        $items = $pdo->query('SELECT c.*, o.number order_number, o.object_address order_address, o.install_date order_install, cl.name client_name, cl.phone client_phone FROM ' . self::t('calculations') . ' c
+        $items = $pdo->query('SELECT c.*, o.number order_number, o.object_address order_address, o.install_date order_install, o.glaze_sash order_glaze_sash, o.glaze_fixed order_glaze_fixed,
+            cl.name client_name, cl.phone client_phone FROM ' . self::t('calculations') . ' c
             JOIN ' . self::t('orders') . ' o ON o.id = c.order_id LEFT JOIN ' . self::t('clients') . ' cl ON cl.id = o.client_id
             WHERE c.order_id IN (' . implode(',', array_map('intval', $orderIds)) . ') ORDER BY o.id, c.position, c.id')->fetchAll();
 
@@ -438,6 +442,10 @@ final class ProductionController
                 // Для этикеток: адрес объекта, телефон клиента, дата монтажа, масса изделия
                 'address' => (string)($it['order_address'] ?? ''), 'phone' => (string)($it['client_phone'] ?? ''),
                 'install_date' => $it['order_install'] ?? null, 'weight' => isset($res['totals']['weight_kg']) ? (float)$res['totals']['weight_kg'] : null,
+                // Упаковка перед отгрузкой (заказ целиком): растахозить — стеклопакеты в створках, запакетить — в глухих частях; null — не указано
+                'glaze_sash' => $it['order_glaze_sash'] !== null ? (int)$it['order_glaze_sash'] : null,
+                'glaze_fixed' => $it['order_glaze_fixed'] !== null ? (int)$it['order_glaze_fixed'] : null,
+                'packing' => CrmController::packing(['glaze_sash' => $it['order_glaze_sash'], 'glaze_fixed' => $it['order_glaze_fixed']]),
                 'description' => $res['description'], 'geometry' => $g, 'joints' => $res['joints'], 'bars' => $bars,
                 'sashes' => $sashes, 'fills' => $fills, 'warnings' => $res['warnings'],
                 'instances' => array_map(fn($k) => $base . ($qty > 1 ? "#$k" : ''), range(1, $qty)),

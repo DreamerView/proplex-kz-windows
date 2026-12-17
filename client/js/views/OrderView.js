@@ -9,6 +9,7 @@ import OrderDocuments from '../components/OrderDocuments.js';
 import OrderCosts from '../components/OrderCosts.js';
 import ObjectProgress from '../components/ObjectProgress.js';
 import StageBar from '../components/StageBar.js';
+import KitPicker, { qtyText } from '../components/KitPicker.js';
 import Ico, { closeDd, dismissDd, lockTitle } from '../components/Ico.js';
 import { parseSchedule, scheduleAmounts, pctText } from '../objectTerms.js';
 
@@ -23,7 +24,7 @@ const JOB_ST = { new: 'новое', in_work: 'в работе', done: 'выпо�
  */
 export default {
   name: 'OrderView',
-  components: { WindowDrawing, ClientPicker, OrderDocuments, OrderCosts, ObjectProgress, StageBar, Ico },
+  components: { WindowDrawing, ClientPicker, OrderDocuments, OrderCosts, ObjectProgress, StageBar, Ico, KitPicker },
   template: `
     <p v-if="error && !o" class="alert alert--error">{{ error }}</p>
     <div v-if="!o" class="muted">{{ error ? '' : 'Загрузка…' }}</div>
@@ -158,10 +159,48 @@ export default {
             <span class="ov-v ov-ellip" :title="o.dealer.end_client || ''">{{ o.dealer.end_client || '—' }}</span>
             <small v-if="o.dealer.end_phone || o.dealer.end_address" class="ov-sub ov-ellip" :title="[o.dealer.end_phone, o.dealer.end_address].filter(Boolean).join(' · ')">{{ [o.dealer.end_phone, o.dealer.end_address].filter(Boolean).join(' · ') }}</small>
           </div>
+          <!-- Ориентир выдачи: ставится при отправке (сегодня + срок изготовления), менеджер поправляет — дилер видит -->
+          <div class="ov-cell">
+            <span class="ov-k" title="Ориентировочная выдача дилеру: при отправке — дата отправки + срок изготовления. Поправьте — дилер увидит новую дату">Выдача дилеру ≈</span>
+            <input class="ov-in" type="date" :value="o.dealer.ready_estimate || ''" :disabled="!canEdit" title="Ориентировочная выдача дилеру" @change="patch({ ready_estimate: $event.target.value })">
+            <small v-if="o.dealer.ready_estimate" class="ov-sub" :class="{ 'is-soon': soon(o.dealer.ready_estimate), 'is-past': days(o.dealer.ready_estimate) < 0 }">{{ when(o.dealer.ready_estimate) }}</small>
+          </div>
+          <!-- Упаковка перед отгрузкой (весь заказ): растахозить — стеклопакеты в створках, запакетить — в глухих частях -->
+          <div class="ov-cell ov-dealer__pack">
+            <span class="ov-k">Упаковка</span>
+            <select class="ov-in" :value="glazeVal(o.dealer.glaze_sash)" :disabled="!canEdit" title="Растахозить — стеклопакеты сразу в створках" @change="patch({ glaze_sash: glazeIn($event.target.value) })">
+              <option value="">растахозить: не указано</option><option value="1">Растахозить</option><option value="0">Не растахозивать</option></select>
+            <select class="ov-in" :value="glazeVal(o.dealer.glaze_fixed)" :disabled="!canEdit" title="Запакетить — стеклопакеты сразу в глухих частях" @change="patch({ glaze_fixed: glazeIn($event.target.value) })">
+              <option value="">запакетить: не указано</option><option value="1">Запакетить</option><option value="0">Не запакетить</option></select>
+          </div>
           <div v-if="o.dealer.dealer_note" class="ov-cell ov-dealer__note">
             <span class="ov-k">Заметка дилера</span>
             <span class="ov-v pre">{{ o.dealer.dealer_note }}</span>
           </div>
+        </div>
+        <!-- Изменение заказа дилера: его просьба, ответ завода; вернуть на правку (в цеху — администратор, можно с доплатой) -->
+        <div v-if="o.dealer && dchgShow" class="ov-dchg" :class="'is-' + (o.dealer.change_state || 'none')">
+          <div class="ov-dchg__head">
+            <b>{{ dchgTitle }}</b>
+            <small v-if="o.dealer.in_shop && o.dealer.shop_text" class="ov-dchg__shop" :title="'Заказ в цеху: ' + o.dealer.shop_text">в цеху: {{ o.dealer.shop_text }}</small>
+            <span class="ov-sp"></span>
+            <button v-if="canEdit && dOpen && !dchgOpen && o.dealer.change_state !== 'requested'" type="button" class="ov-add ov-add--quiet" @click="dchgOpen = true"><ico n="edit"/>Вернуть дилеру на правку…</button>
+          </div>
+          <p v-if="o.dealer.change_req && ['requested', 'offered', 'declined'].includes(o.dealer.change_state)" class="ov-dchg__req pre"><small>Дилер{{ o.dealer.change_req_at ? ', ' + dtm(o.dealer.change_req_at) : '' }}:</small> {{ o.dealer.change_req }}</p>
+          <p v-if="o.dealer.change_note && o.dealer.change_state !== 'requested'" class="ov-dchg__note pre">Комментарий завода: {{ o.dealer.change_note }}</p>
+          <form v-if="canEdit && dOpen && (dchgOpen || o.dealer.change_state === 'requested')" class="ov-dchg__form" @submit.prevent>
+            <textarea v-model="dchg.note" class="ov-dchg__ta" rows="2" maxlength="2000" placeholder="Комментарий дилеру — увидит в заказе (что исправить, почему нельзя)"></textarea>
+            <label v-if="o.dealer.in_shop && o.dealer.is_admin" class="ov-dchg__fee"><span>Доплата, ₸</span>
+              <input v-model="dchg.fee" type="number" min="0" step="100" inputmode="decimal" placeholder="0"><small>0 — без доплаты, вернуть сразу; больше 0 — сначала спросить дилера</small></label>
+            <div class="ov-dchg__btns">
+              <button v-if="!o.dealer.in_shop" type="button" class="btn btn--sm" :disabled="dBusy" @click="dealerReturn">Вернуть дилеру на правку</button>
+              <button v-else-if="o.dealer.is_admin" type="button" class="btn btn--sm" :disabled="dBusy" @click="dealerReturn">{{ +dchg.fee > 0 ? 'Предложить правку с доплатой' : 'Снять с производства и вернуть' }}</button>
+              <button v-else type="button" class="btn btn--sm" disabled title="Заказ уже в цеху — вернуть может администратор">Снять с производства и вернуть</button>
+              <button v-if="['requested', 'offered'].includes(o.dealer.change_state)" type="button" class="btn btn--ghost btn--sm" :disabled="dBusy" @click="dealerDecline">{{ o.dealer.change_state === 'offered' ? 'Отозвать предложение' : 'Отклонить' }}</button>
+              <button v-if="dchgOpen && o.dealer.change_state !== 'requested'" type="button" class="btn btn--ghost btn--sm" @click="dchgOpen = false">Отмена</button>
+            </div>
+            <p v-if="o.dealer.return_needs_admin" class="ov-faint">Заказ уже в цеху — вернуть может администратор: он снимет заказ с производства (можно с доплатой).</p>
+          </form>
         </div>
       </header>
 
@@ -250,6 +289,44 @@ export default {
           </details>
           <order-costs :order="o" :kinds="costKinds" :risk-pct="riskDefault || 3" :readonly="!canEdit" @update="apply"/>
 
+          <!-- Комплектация (пена, ленты, анкеры, ручки, откосы): в цене клиенту, без скидки; склад отмечает собранное -->
+          <section v-if="o.dealer || o.kit?.length" class="ov-sec ov-kit">
+            <div class="ov-sec__head">
+              <h3 class="ov-h">Комплектация
+                <small v-if="o.kit?.length">{{ o.kit.length }} поз. · {{ money(o.kit_summary.sum) }} · собрано {{ o.kit_summary.picked }} из {{ o.kit_summary.count }}</small><small v-else>нет</small></h3>
+              <span class="ov-sp"></span>
+              <router-link v-if="o.kit?.length" :to="'/orders/' + o.id + '/kit-invoice'" target="_blank" class="ov-add ov-add--quiet" title="Накладная на комплектацию с ценами"><ico n="print"/>Накладная</router-link>
+              <router-link v-if="o.kit?.length" :to="'/orders/' + o.id + '/kit-invoice?check=1'" target="_blank" class="ov-add ov-add--quiet" title="Чек-лист склада: что собрать к приезду"><ico n="check"/>Чек-лист</router-link>
+              <button v-if="kitEdit" type="button" class="ov-add" @click="openKitPick"><ico n="plus"/>Товар</button>
+              <button v-if="kitEdit" type="button" class="ov-add ov-add--quiet" title="Строка текстом — своё наименование и цена" @click="kitFree.open = !kitFree.open"><ico n="plus"/>Строка</button>
+            </div>
+            <fieldset v-if="o.kit?.length" class="ov-kitlist" :disabled="!kitEdit && !canPick">
+              <div v-for="l in o.kit" :key="l.id" class="ov-kitl" :class="{ 'is-picked': l.picked }">
+                <button type="button" class="ov-kitl__tick" role="checkbox" :aria-checked="l.picked ? 'true' : 'false'" :disabled="!canPick || kitBusy[l.id]"
+                        :title="l.picked ? 'Собрано на складе' + (l.picked_by_name ? ': ' + l.picked_by_name : '') + (l.picked_at ? ', ' + dtm(l.picked_at) : '') + ' — нажмите, чтобы снять' : 'Отметить: собрано на складе'"
+                        @click="pickKit(l)">{{ l.picked ? '✓' : '' }}</button>
+                <input class="ov-in ov-kitl__name" :value="l.name" :title="(l.sku ? l.sku + ' · ' : '') + l.name" :disabled="!kitEdit" @change="saveKit(l, { name: $event.target.value })">
+                <span class="ov-kitl__calc">
+                  <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="l.qty" title="Количество" :disabled="!kitEdit" @change="saveKit(l, { qty: $event.target.value })">
+                  <input class="ov-in ov-kitl__unit" :value="l.unit" maxlength="20" title="Единица" :disabled="!kitEdit" @change="saveKit(l, { unit: $event.target.value })"><span>×</span>
+                  <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="l.price" title="Цена за единицу" :disabled="!kitEdit" @change="saveKit(l, { price: $event.target.value })">
+                </span>
+                <b class="ov-num">{{ money(l.sum) }}</b>
+                <button v-if="kitEdit" type="button" class="ov-ib ov-ib--xs ov-ib--danger" title="Удалить" @click="removeKit(l)"><ico n="x"/></button>
+              </div>
+            </fieldset>
+            <p v-else class="ov-empty">Пена, ленты, анкеры, ручки, откосы — что клиент заберёт с окнами. Дилер добавляет сам в черновике; здесь — «+ Товар» или «+ Строка».</p>
+            <kit-picker v-if="kitPick.open" :catalog="kitPick.list || []" :lines="o.kit || []" :loading="!kitPick.list" :busy="kitPick.busy" @add="addKitArt" @close="kitPick.open = false"/>
+            <form v-if="kitFree.open && kitEdit" class="ov-kitfree" @submit.prevent="addKitFree">
+              <input v-model.trim="kitFree.name" class="ov-in" maxlength="160" placeholder="Наименование" required>
+              <input v-model="kitFree.qty" class="ov-in ov-in--num" type="number" step="any" min="0" placeholder="Кол-во" required>
+              <input v-model.trim="kitFree.unit" class="ov-in ov-kitl__unit" maxlength="20" placeholder="шт">
+              <input v-model="kitFree.price" class="ov-in ov-in--num" type="number" step="any" min="0" placeholder="Цена" required>
+              <button type="submit" class="btn btn--sm">Добавить</button>
+            </form>
+            <p v-if="locked && o.kit?.length" class="ov-faint">Заказ под замком — комплектация не меняется (отметки склада — можно).</p>
+          </section>
+
           <!-- История: статусы, оплаты, документы, позиции, фиксация — кто и когда (загружается при открытии) -->
           <details class="ov-sec ov-fold" @toggle="$event.target.open && loadHistory()">
             <summary><ico n="chev"/><span class="ov-h">История изменений</span><small>{{ history ? history.length : '' }}</small></summary>
@@ -277,7 +354,8 @@ export default {
               <label class="ov-row"><span>Доп. услуги, ₸</span>
                 <input class="ov-in ov-in--num" type="number" min="0" step="100" :value="+o.extra_price" :disabled="!canTerms" @change="patch({ extra_price: $event.target.value })"></label>
               <input v-if="+o.extra_price > 0" class="ov-in ov-in--line" :value="o.extra_note" placeholder="что входит: доставка, демонтаж…" :disabled="!canTerms" @change="patch({ extra_note: $event.target.value })">
-              <div v-if="o.costs_bill > 0" class="ov-row"><span>Доп. расходы в цене</span><span>+ {{ money(o.costs_bill) }}</span></div>
+              <div v-if="kitSum > 0" class="ov-row"><span>Комплектация</span><span>+ {{ money(kitSum) }}</span></div>
+              <div v-if="o.costs_bill - kitSum > 0.004" class="ov-row"><span>Доп. расходы в цене</span><span>+ {{ money(o.costs_bill - kitSum) }}</span></div>
             </div>
             <div class="ov-bar" :title="'Оплачено ' + num(paidPct, 0) + '%'"><i :style="{ width: paidPct + '%' }"></i></div>
             <div class="ov-paid">
@@ -312,7 +390,8 @@ export default {
                 <ico n="chev" :class="{ 'is-up': econOpen }"/></button>
               <div v-if="econOpen" class="ov-calc">
                 <div class="ov-row"><span>Себестоимость изделий</span><span>− {{ money(o.items_cost) }}</span></div>
-                <div v-if="o.costs_bill > 0" class="ov-row"><span>Доп. расходы (в цене)</span><span>− {{ money(o.costs_bill) }}</span></div>
+                <div v-if="o.kit_cost > 0" class="ov-row"><span>Себестоимость комплектации</span><span>− {{ money(o.kit_cost) }}</span></div>
+                <div v-if="(o.costs_pass ?? o.costs_bill) > 0" class="ov-row"><span>Доп. расходы (в цене)</span><span>− {{ money(o.costs_pass ?? o.costs_bill) }}</span></div>
                 <div v-if="o.costs_own > 0" class="ov-row"><span>Наши доп. расходы, риски</span><span>− {{ money(o.costs_own) }}</span></div>
                 <label class="ov-row"><span>Налог, %
                   <input class="ov-in ov-in--num ov-in--tax" type="number" step="0.5" min="0" max="50" :value="o.tax_pct ?? ''" :placeholder="taxDefault" :disabled="!canTerms"
@@ -390,7 +469,9 @@ export default {
       const out = [];
       if (+x.discount_pct > 0) out.push('скидка ' + num(+x.discount_pct, +x.discount_pct % 1 ? 1 : 0) + '%');
       if (+x.extra_price > 0) out.push('доп. услуги +' + money(x.extra_price));
-      if (x.costs_bill > 0) out.push('расходы в цене +' + money(x.costs_bill));
+      const kit = +x.kit_summary?.sum || 0;
+      if (kit > 0) out.push('комплектация +' + money(kit));
+      if (x.costs_bill - kit > 0.004) out.push('расходы в цене +' + money(x.costs_bill - kit));
       return out.length ? out.join(' · ') : 'без скидки и доп. услуг';
     });
 
@@ -672,7 +753,96 @@ export default {
     const canDelete = computed(() => mayDelete.value && !locked.value);
     const canCalc = computed(() => can('calc') && !locked.value);
     const canPay = computed(() => can('payments'));
-    return { canDelete, mayDelete, canCalc, canPay, locked, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
+
+    // ----- Заказ дилера: упаковка, изменение (вернуть на правку, отказать) -----
+    const glazeVal = (v) => (v === 1 || v === '1' ? '1' : v === 0 || v === '0' ? '0' : '');
+    const glazeIn = (v) => (v === '' ? null : +v);
+    const dtm = (v) => (v ? date(v) + (String(v).length > 10 ? ' ' + String(v).slice(11, 16) : '') : '');
+    /** Отправлен и не закрыт — можно вернуть на правку или ответить на просьбу. */
+    const dOpen = computed(() => !!o.value?.dealer && !o.value.dealer.draft && !['done', 'lost'].includes(o.value.status));
+    const dchgShow = computed(() => dOpen.value || ['requested', 'offered', 'returned', 'declined'].includes(o.value?.dealer?.change_state));
+    const dchgOpen = ref(false);
+    const dchg = reactive({ note: '', fee: '' });
+    const dBusy = ref(false);
+    const dchgTitle = computed(() => {
+      const d = o.value?.dealer;
+      if (!d) return '';
+      switch (d.change_state) {
+        case 'requested': return 'Дилер просит изменить заказ';
+        case 'offered': return 'Дилеру предложено вернуть заказ на правку с доплатой ' + money(d.change_fee) + ' — ждём ответа';
+        case 'returned': return 'Возвращён дилеру на правку' + (d.change_at ? ' ' + dtm(d.change_at) : '') + (d.change_fee > 0 ? ' · доплата ' + money(d.change_fee) : '') + (d.draft ? ' — дилер исправит и отправит снова' : '');
+        case 'declined': return 'Изменение заказа не делаем' + (d.change_at ? ' (' + dtm(d.change_at) + ')' : '');
+        default: return d.in_shop ? 'Заказ дилера в цеху' : 'Заказ дилера — ещё не в цеху';
+      }
+    });
+    async function dealerReturn() {
+      const d = o.value.dealer;
+      const fee = d.in_shop && d.is_admin ? Math.max(0, +String(dchg.fee).replace(',', '.') || 0) : 0;
+      const text = !d.in_shop ? 'Вернуть заказ дилеру на правку? Заказ станет его черновиком — дилер исправит и отправит снова.'
+        : fee > 0 ? `Предложить дилеру вернуть заказ на правку с доплатой ${money(fee)}?\n\nСогласится — заказ снимется с производства (${d.shop_text || 'в цеху'}), доплата встанет строкой заказа. Откажется — заказ останется как есть.`
+          : `Снять заказ с производства (${d.shop_text || 'в цеху'}) и вернуть дилеру на правку без доплаты?\n\nЗаказ уберётся из задания в цех, отметки этапов по его изделиям в задании удалятся.`;
+      // Списание материалов задания не откатывается — иначе в новом задании материалы заказа спишутся второй раз
+      const stock = d.in_shop && String(d.shop_text || '').includes('материалы списаны')
+        ? '\n\nМатериалы задания уже списаны со склада — верните остатки этого заказа на склад вручную.' : '';
+      if (!confirm(text + stock)) return;
+      dBusy.value = true;
+      await run(() => api.returnDealerOrder(id, { fee, note: dchg.note.trim() || null }));
+      dBusy.value = false;
+      if (!error.value) { dchg.note = ''; dchg.fee = ''; dchgOpen.value = false; }
+    }
+    async function dealerDecline() {
+      const offered = o.value.dealer.change_state === 'offered';
+      if (!confirm(offered ? 'Отозвать предложение? Заказ останется как есть.' : 'Отказать дилеру в изменении? Заказ останется как есть — дилер увидит ваш комментарий.')) return;
+      dBusy.value = true;
+      await run(() => api.declineDealerChange(id, dchg.note.trim() || null));
+      dBusy.value = false;
+      if (!error.value) { dchg.note = ''; dchgOpen.value = false; }
+    }
+    // ----- Комплектация: товары из номенклатуры (цена продажи) или строки текстом; отметка склада «собрано» -----
+    const kitSum = computed(() => +o.value?.kit_summary?.sum || 0);
+    const kitEdit = computed(() => canEdit.value && !locked.value);
+    const canPick = computed(() => can('purchase', 'jobs', 'orders'));
+    const kitPick = reactive({ open: false, list: null, busy: false });
+    const kitFree = reactive({ open: false, name: '', qty: 1, unit: 'шт', price: '' });
+    const kitBusy = ref({});
+    async function openKitPick() {
+      kitPick.open = !kitPick.open;
+      if (!kitPick.open || kitPick.list) return;
+      try { kitPick.list = (await api.kitArticles()).data || []; } catch (e) { error.value = e.message; kitPick.open = false; }
+    }
+    async function addKitArt(x) {
+      kitPick.busy = true;
+      await run(() => api.addOrderKit(id, x));
+      kitPick.busy = false;
+    }
+    async function addKitFree() {
+      await run(() => api.addOrderKit(id, { name: kitFree.name, qty: kitFree.qty, unit: kitFree.unit || 'шт', price: kitFree.price }));
+      if (!error.value) Object.assign(kitFree, { open: false, name: '', qty: 1, unit: 'шт', price: '' });
+    }
+    function saveKit(l, data) {
+      const [k, v] = Object.entries(data)[0];
+      if (String(l[k] ?? '') === String(v ?? '')) return;
+      run(() => api.updateOrderKit(l.id, data));
+    }
+    const removeKit = (l) => confirm(`Убрать «${l.name}» из комплектации?`) && run(() => api.deleteOrderKit(l.id));
+    async function pickKit(l) {
+      if (kitBusy.value[l.id]) return;
+      kitBusy.value = { ...kitBusy.value, [l.id]: true };
+      error.value = '';
+      try {
+        const r = await api.pickOrderKit(l.id, !l.picked);
+        if (r.data) Object.assign(l, r.data);
+        if (r.summary) o.value.kit_summary = { ...o.value.kit_summary, ...r.summary };
+      } catch (e) {
+        error.value = e.message;
+      } finally {
+        kitBusy.value = { ...kitBusy.value, [l.id]: false };
+      }
+    }
+
+    return { glazeVal, glazeIn, dtm, dOpen, dchgShow, dchgOpen, dchg, dBusy, dchgTitle, dealerReturn, dealerDecline,
+      kitSum, kitEdit, canPick, kitPick, kitFree, kitBusy, openKitPick, addKitArt, addKitFree, saveKit, removeKit, pickKit, qtyText,
+      canDelete, mayDelete, canCalc, canPay, locked, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost, canDealers: computed(() => can('users')),
       o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, sections, SECTIONS,
       objTexts, termsOpen, sched, termsSum, addRiskReserve, pctText, setObject, TERM_FIELDS, TERM_SRC, termErr, termEls, termVal, termInput, takeTerm, termBlur, saveTerm, hasInstall,

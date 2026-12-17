@@ -64,7 +64,11 @@ final class DocumentController
         $set = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE grp IN ('company', 'docs', 'kp')")->fetchAll(\PDO::FETCH_KEY_PAIR);
         $vat = max(0.0, (float)($set['vat_rate'] ?? 0));
         $total = (float)$order['total'];
-        $k = (float)$order['items_sum'] > 0 ? ($total - (float)$order['extra_price']) / (float)$order['items_sum'] : 1;
+        // Комплектация и доплата за изменение заказа (строки «в цене клиенту» с количеством и ценой) — своими строками,
+        // остальное (скидка, прочие расходы «в цене») распределяется по изделиям, как раньше
+        $own = array_values(array_filter($order['costs'] ?? [], fn($c) => (int)$c['billable'] === 1 && $c['pct'] === null && in_array($c['kind'], ['kit', 'change_fee'], true)));
+        $ownSum = round(array_sum(array_map(fn($c) => (float)$c['sum'], $own)), 2);
+        $k = (float)$order['items_sum'] > 0 ? ($total - (float)$order['extra_price'] - $ownSum) / (float)$order['items_sum'] : 1;
 
         // Позиции с учётом скидки (скидка распределяется пропорционально)
         $items = [];
@@ -77,6 +81,11 @@ final class DocumentController
         if ((float)$order['extra_price'] > 0) {
             $items[] = ['n' => count($items) + 1, 'name' => $order['extra_note'] ?: 'Дополнительные услуги', 'qty' => 1, 'unit' => 'усл.',
                 'price' => (float)$order['extra_price'], 'sum' => (float)$order['extra_price'], 'description' => [], 'geometry' => null];
+        }
+        foreach ($own as $c) {
+            $q = (float)$c['qty'];
+            $items[] = ['n' => count($items) + 1, 'name' => (string)$c['name'], 'qty' => $q, 'unit' => ($c['unit'] ?? null) ?: ($c['kind'] === 'kit' ? 'шт' : 'усл.'),
+                'price' => (float)$c['price'], 'sum' => (float)$c['sum'], 'description' => [], 'geometry' => null];
         }
         // Объект: предоплата по умолчанию — аванс по графику оплаты объекта
         $prepayPct = max(0.0, min(100.0, (float)($in['prepay_pct'] ?? ObjectController::advancePct($order) ?? $set['prepay_pct'] ?? 70)));

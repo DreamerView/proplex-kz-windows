@@ -173,7 +173,7 @@ export default {
           <p>Стеклопакеты своего производства: спейсер (хлыст — длина в «Хлыст, мм»), уголки и прямые соединители рамки, бутил, тиокол, молекулярное сито — роли «Стеклопакет: …».
           По ним считаются раскрой рамок и расход для цеха и закупки, а у стеклопакетов с галочкой «Своя сборка» («Заполнения») — и цена: стёкла за м² + эти материалы
           (спейсер — за метр; цена за хлыст делится на его длину). Ширина рамки, вид и бутил видны при выборе роли.</p></details>
-        <editable-table table="articles" :cols="articleColsAll" :filter="articleFilter" :defaults="{ role: roleFilter || 'kit', system_id: sysIdFilter, ...(roleFilter === 'spacer' ? { spacer_butyl: 0 } : {}) }" @changed="patchLookup('articles', $event)"/>
+        <editable-table table="articles" :cols="articleColsAll" :filter="articleFilter" :defaults="{ role: roleFilter || 'kit', system_id: sysIdFilter, ...DEALER_DEF, ...(roleFilter === 'spacer' ? { spacer_butyl: 0 } : {}) }" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'reinf'">
         <reinf-matrix/>
@@ -345,7 +345,7 @@ export default {
         <editable-table table="install_services" :cols="svcCols" :defaults="{ unit: 'шт', per: 'item', qty: 1, sort: 100 }"/>
         <h3 class="cat-h3">Монтажные материалы <small>цены крепежа, лент, пены</small></h3>
         <editable-table table="articles" :cols="mountArtCols" :filter="mountFilter"
-                        :defaults="{ role: 'kit', unit: 'шт', category: 'Монтаж', system_id: null }" @changed="patchLookup('articles', $event)"/>
+                        :defaults="{ role: 'kit', unit: 'шт', category: 'Монтаж', system_id: null, ...DEALER_DEF }" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'mosquito'">
         <details class="fold cat-how"><summary>Как считается</summary>
@@ -368,7 +368,7 @@ export default {
         <editable-table table="mosq_meshes" :cols="mosqMeshCols" :defaults="{ waste_pct: 10, sort: 100 }"/>
         <h3 class="cat-h3">Комплектующие <small>профиль, уголки, шнур, крепления, ручки</small></h3>
         <editable-table table="articles" :cols="mosqArtCols" :filter="mosqFilter"
-                        :defaults="{ role: 'mosq_kit', unit: 'шт', category: 'Москитные сетки', system_id: null }" @changed="patchLookup('articles', $event)"/>
+                        :defaults="{ role: 'mosq_kit', unit: 'шт', category: 'Москитные сетки', system_id: null, ...DEALER_DEF }" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'sills'">
         <!-- Узел примыкания: где что стоит; номера — как в таблице -->
@@ -393,7 +393,7 @@ export default {
             Работа «Монтаж откосов» — за погонный метр, в <router-link to="/rules/labor">«Правилах → Работы и монтаж»</router-link>.
             Цвет подоконника и отлива с доплатой — в <router-link to="/catalog/acc_colors">«Цветах комплектующих»</router-link>.</p></details>
         <editable-table table="articles" :cols="sillCols" :filter="sillFilter" :row-sort="sillSort"
-                        :defaults="{ role: 'slope', unit: 'м²', waste_pct: 10, category: 'Подоконники, отливы, сетки', system_id: null }" @changed="patchLookup('articles', $event)"/>
+                        :defaults="{ role: 'slope', unit: 'м²', waste_pct: 10, category: 'Подоконники, отливы, сетки', system_id: null, ...DEALER_DEF }" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'suppliers'">
         <editable-table table="suppliers" :cols="supplierCols" @changed="loadLookups('suppliers')"/>
@@ -540,6 +540,15 @@ export default {
     /** Быстрые роли (главное в профиле) — кнопками над таблицей. */
     const roleChips = ROLES.filter((r) => ['frame', 'sash', 'mullion', 'bead', 'seal_contour', 'seal_glass', 'addon', 'kit'].includes(r.v));
 
+    /** Комплектация к заказам дилеров (пена, ленты, анкеры, ручки, откосы): продаётся ли дилерам и по какой цене (тенге). */
+    const DEALER_COLS = [
+      { f: 'dealer_sale', label: 'Дилерам', type: 'bool',
+        hint: 'Продаётся дилерам в комплектацию к заказу (пена, ленты, анкеры, ручки, откосы…). Дилер видит товар, только если указана и цена дилерам' },
+      { f: 'dealer_price', label: 'Цена дилерам, ₸', type: 'num', w: 90, placeholder: '—',
+        hint: 'Цена продажи в комплектацию, в тенге за единицу — её видят дилер и накладная. Закупочная цена дилеру не показывается. Пусто — дилерам не предлагается' },
+    ];
+    /** Новая строка — не дилерам (иначе товар без цены продажи сразу попал бы в комплектацию). */
+    const DEALER_DEF = { dealer_sale: 0, dealer_price: null };
     const articleColsBase = [
       { f: 'system_id', label: 'Система', type: 'select', options: systemsOpt, empty: '— общая —', w: 150 },
       { f: 'role', label: 'Роль', type: 'select', options: ROLES, w: 160, confirm: 'Сменить роль материала? Роль определяет, как он считается: рама, створка, штапик, армирование, комплектующее…' },
@@ -576,12 +585,14 @@ export default {
         hint: 'Резка — 4 отрезка, углы на уголках; гибка — рамка из одного отрезка, стык — прямым соединителем. Пусто — как в «Сборке стеклопакетов»', roles: ['spacer'] },
     ];
     const articleColsAll = computed(() => {
+      // Комплектация дилерам — сразу видна у комплектующих (и без отбора по роли), у профиля и прочего — в «ещё»
+      const dl = ['', 'kit', 'mosq_kit', 'slope'].includes(roleFilter.value || '') ? DEALER_COLS : DEALER_COLS.map((c) => ({ ...c, more: true }));
       const on = ['seal_contour', 'seal_glass', 'bead'].includes(roleFilter.value);
       const i = articleColsBase.findIndex((c) => c.f === 'unit');
       const extra = SEAL_COLS.map((c) => (on ? c : { ...c, more: true }));
       const rf = roleFilter.value;
       const igu = ['spacer', 'igu_key', 'igu_joint'].includes(rf) ? SPACER_COLS.filter((c) => !c.roles || c.roles.includes(rf)) : [];
-      return [...articleColsBase.slice(0, i + 1), ...igu, ...extra, ...articleColsBase.slice(i + 1)];
+      return [...articleColsBase.slice(0, i + 1), ...igu, ...extra, ...articleColsBase.slice(i + 1), ...dl];
     });
     const shapeName = (v) => SHAPES.find((x) => x.v === v)?.t || '';
     const catRows = computed(() => lookups.reinf_catalog || []);
@@ -1114,7 +1125,7 @@ export default {
       { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 85 },
       { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }] },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 }, { f: 'pack_qty', label: 'Кратность', type: 'num', w: 75, placeholder: '—' },
-      { f: 'active', label: 'Вкл', type: 'bool' },
+      { f: 'active', label: 'Вкл', type: 'bool' }, ...DEALER_COLS,
       { f: 'ext_code', label: 'Код 1С', type: 'text', w: 90, more: true }, { f: 'weight_kg_m', label: 'кг/м', type: 'num', w: 65, more: true },
     ];
     const lamSort = (a, b) => Object.keys(LAM_ROLES).indexOf(a.role) - Object.keys(LAM_ROLES).indexOf(b.role) || String(a.sku).localeCompare(String(b.sku), 'ru');
@@ -1251,7 +1262,7 @@ export default {
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 300 },
       { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 80 },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 }, { f: 'pack_qty', label: 'В упак.', type: 'num', w: 65, placeholder: '—' },
-      { f: 'active', label: 'Вкл', type: 'bool' },
+      { f: 'active', label: 'Вкл', type: 'bool' }, ...DEALER_COLS,
     ];
     const mosqKitCols = [
       { f: 'system_id', label: 'Система', type: 'select', w: 220, options: () => mosqSys.value.map((x) => ({ v: x.id, t: x.name })) },
@@ -1273,7 +1284,7 @@ export default {
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 260 },
       { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 80 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: рубли переводятся в тенге по курсу («Правила конструктора → Параметры расчёта»)' },
       { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 }, { f: 'whip_len', label: 'Хлыст, мм', type: 'int', w: 80, placeholder: '—' },
-      { f: 'active', label: 'Вкл', type: 'bool' },
+      { f: 'active', label: 'Вкл', type: 'bool' }, ...DEALER_COLS,
     ];
     const supplierCols = [
       { f: 'name', label: 'Поставщик', type: 'text', w: 260 }, { f: 'contact', label: 'Контактное лицо', type: 'text', w: 180 },
@@ -1281,7 +1292,7 @@ export default {
       { f: 'notes', label: 'Что поставляет', type: 'text', w: 260 }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
 
-    return { TAB_GROUPS, ICONS, SILL_ROLES, ADDON_KINDS, SILL_SVG_PLAN: SLOPE_PLAN, SILL_SVG_SECT: SILL_SECTION, sysItems, addonKind, addonKindCount, kindIcon, addonKindDefaults,
+    return { DEALER_DEF, TAB_GROUPS, ICONS, SILL_ROLES, ADDON_KINDS, SILL_SVG_PLAN: SLOPE_PLAN, SILL_SVG_SECT: SILL_SECTION, sysItems, addonKind, addonKindCount, kindIcon, addonKindDefaults,
       lamFilterSys, palette, loadColors, accPalette, loadAccColors, sillCols, sillSort, sillPrice,
       HW_PARTS, hwPart, supImport, shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
       reinfMode, reinfSys, matchRole, matchPreview, matchAll, matchHidden, previewCode, secName,

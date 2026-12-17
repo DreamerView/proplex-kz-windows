@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Audit;
+use App\Auth;
 use App\Database;
 use App\HttpException;
 use App\Request;
@@ -152,6 +153,7 @@ final class TrainingController
         $l['cards'] = json_decode((string)$l['cards'], true) ?: [];
         $l['id'] = (int)$l['id'];
         $l['active'] = (int)$l['active'];
+        $l['for_dealers'] = (int)($l['for_dealers'] ?? 0);
         return $l;
     }
 
@@ -170,6 +172,7 @@ final class TrainingController
             return $o;
         }, $qs->fetchAll());
         foreach (['id', 'pass_pct', 'active', 'sort'] as $k) $t[$k] = (int)$t[$k];
+        $t['for_dealers'] = (int)($t['for_dealers'] ?? 0);
         $t['lesson_id'] = $t['lesson_id'] !== null ? (int)$t['lesson_id'] : null;
         return $t;
     }
@@ -201,7 +204,7 @@ final class TrainingController
     public static function index(): array
     {
         self::ensureSeed();
-        $lessons = Database::pdo()->query('SELECT id, code, area, block, title, emoji, minutes, sort, active, updated_at, cards FROM ' . Database::table('lessons') . ' ORDER BY sort, id')->fetchAll();
+        $lessons = Database::pdo()->query('SELECT id, code, area, block, title, emoji, minutes, sort, active, for_dealers, updated_at, cards FROM ' . Database::table('lessons') . ' ORDER BY sort, id')->fetchAll();
         $tests = self::tests(null, false);
         $byLesson = [];
         foreach ($tests as $t) if ($t['lesson_id'] !== null) $byLesson[(int)$t['lesson_id']][] = ['id' => (int)$t['id'], 'title' => $t['title'], 'questions' => (int)$t['questions'], 'active' => (int)$t['active']];
@@ -210,9 +213,9 @@ final class TrainingController
             unset($l['cards']);
             return $l + ['cards_count' => count($cards), 'videos' => count(array_filter($cards, fn($c) => ($c['t'] ?? '') === 'video')), 'tests' => $byLesson[(int)$l['id']] ?? []];
         }, $lessons);
-        $finals = array_values(array_map(fn($t) => ['id' => (int)$t['id'], 'title' => $t['title'], 'area' => $t['area'], 'questions' => (int)$t['questions'], 'pass_pct' => (int)$t['pass_pct'], 'active' => (int)$t['active']],
+        $finals = array_values(array_map(fn($t) => ['id' => (int)$t['id'], 'title' => $t['title'], 'area' => $t['area'], 'questions' => (int)$t['questions'], 'pass_pct' => (int)$t['pass_pct'], 'active' => (int)$t['active'], 'for_dealers' => (int)($t['for_dealers'] ?? 0)],
             array_filter($tests, fn($t) => $t['kind'] === 'final')));
-        return ['lessons' => $lessons, 'finals' => $finals, 'areas' => self::AREAS];
+        return ['lessons' => $lessons, 'finals' => $finals, 'areas' => self::AREAS, 'dealers' => self::dealerResults()];
     }
 
     public static function showLesson(Request $r, array $p): array
@@ -255,7 +258,7 @@ final class TrainingController
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
             Database::pdo()->prepare('UPDATE ' . Database::table('lessons') . " SET $set WHERE id = ?")->execute([...array_values($d), $l['id']]);
             Audit::log('lessons', $l['id'], 'update', 'Урок: ' . ($d['title'] ?? $l['title']) . ' — ' . implode(', ', array_map(fn($k) => ['cards' => 'карточки', 'title' => 'название', 'active' => 'вкл', 'sort' => 'порядок',
-                'block' => 'тема', 'area' => 'участок', 'intro' => 'вступление', 'emoji' => 'значок', 'minutes' => 'минуты'][$k] ?? $k, array_keys($d))));
+                'block' => 'тема', 'area' => 'участок', 'intro' => 'вступление', 'emoji' => 'значок', 'minutes' => 'минуты', 'for_dealers' => 'дилерам'][$k] ?? $k, array_keys($d))));
         }
         return self::showLesson($r, $p);
     }
@@ -290,6 +293,7 @@ final class TrainingController
         if (array_key_exists('minutes', $in)) $d['minutes'] = $in['minutes'] === null || $in['minutes'] === '' ? null : max(0, min(255, (int)$in['minutes']));
         if ($create || array_key_exists('sort', $in)) $d['sort'] = (int)($in['sort'] ?? self::nextSort());
         if (array_key_exists('active', $in)) $d['active'] = $in['active'] ? 1 : 0;
+        if (array_key_exists('for_dealers', $in)) $d['for_dealers'] = $in['for_dealers'] ? 1 : 0; // урок открыт дилерам
         if ($create || array_key_exists('cards', $in)) $d['cards'] = json_encode(self::cleanCards(is_array($in['cards'] ?? null) ? $in['cards'] : []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($err) throw new HttpException('Проверьте поля', 422, $err);
         return $d;
@@ -349,8 +353,10 @@ final class TrainingController
         $title = mb_substr(trim((string)($in['title'] ?? '')), 0, 160) ?: ($kind === 'final' ? 'Итоговый тест' : 'Проверь себя');
         // Вопросы проверяем до записи теста: с ошибкой в вопросе не остаётся пустой тест
         $clean = isset($in['questions']) ? self::cleanQuestions((array)$in['questions']) : null;
-        $pdo->prepare('INSERT INTO ' . Database::table('tests') . ' (lesson_id, area, kind, title, pass_pct, active, sort) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$lessonId, $area, $kind, $title, max(1, min(100, (int)($in['pass_pct'] ?? 70))), array_key_exists('active', $in) && !$in['active'] ? 0 : 1, (int)($in['sort'] ?? 0)]);
+        // Итоговый тест можно сразу открыть дилерам; тест урока идёт за уроком (своя отметка не нужна)
+        $pdo->prepare('INSERT INTO ' . Database::table('tests') . ' (lesson_id, area, kind, title, pass_pct, active, sort, for_dealers) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$lessonId, $area, $kind, $title, max(1, min(100, (int)($in['pass_pct'] ?? 70))), array_key_exists('active', $in) && !$in['active'] ? 0 : 1, (int)($in['sort'] ?? 0),
+                $kind === 'final' && !empty($in['for_dealers']) ? 1 : 0]);
         $id = (int)$pdo->lastInsertId();
         if ($clean !== null) self::writeQuestions($id, $clean);
         Audit::log('tests', $id, 'create', ($kind === 'final' ? 'Итоговый тест: ' : 'Тест урока: ') . $title);
@@ -368,6 +374,7 @@ final class TrainingController
         if (array_key_exists('pass_pct', $in)) $set['pass_pct'] = max(1, min(100, (int)$in['pass_pct']));
         if (array_key_exists('active', $in)) $set['active'] = $in['active'] ? 1 : 0;
         if (array_key_exists('area', $in) && $t['kind'] === 'final' && isset(self::AREAS[(string)$in['area']])) $set['area'] = (string)$in['area'];
+        if (array_key_exists('for_dealers', $in) && $t['kind'] === 'final') $set['for_dealers'] = $in['for_dealers'] ? 1 : 0;
         if ($set) {
             Database::pdo()->prepare('UPDATE ' . Database::table('tests') . ' SET ' . implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($set))) . ' WHERE id = ?')
                 ->execute([...array_values($set), $t['id']]);
@@ -458,6 +465,247 @@ final class TrainingController
         $q = Database::pdo()->prepare('SELECT 1 FROM ' . Database::table('test_questions') . ' WHERE id = ? AND test_id = ?');
         $q->execute([$id, $testId]);
         return (bool)$q->fetchColumn();
+    }
+
+    // ---------- Обучение дилеров (раздел дилера «Обучение», /dealer/training…) ----------
+    // Дилер видит только включённые уроки с отметкой «Открыт дилерам» (тест урока — вместе с уроком)
+    // и итоговые тесты с такой же отметкой. Изученные уроки и попытки — в тех же таблицах, по id входа дилера.
+
+    /** Участки в обучении дилера — в этом порядке. */
+    private const DEALER_AREAS = ['shop' => 'Цех', 'install' => 'Монтаж', 'common' => 'Общее'];
+
+    /** Вход дилера (роль «Дилер», дилер включён) — id пользователя; иначе 403. */
+    private static function dealerUid(): int
+    {
+        if (!Auth::dealer()) {
+            throw new HttpException((Auth::user()['role'] ?? '') === 'dealer' ? 'Доступ дилера отключён — обратитесь к менеджеру завода' : 'Раздел только для дилеров', 403);
+        }
+        return (int)Auth::id();
+    }
+
+    /** Уроки, открытые дилерам (только включённые): цех, монтаж, общее, внутри — по порядку. */
+    private static function dealerLessons(): array
+    {
+        return Database::pdo()->query('SELECT * FROM ' . Database::table('lessons')
+            . " WHERE active = 1 AND for_dealers = 1 ORDER BY FIELD(area, 'shop', 'install', 'common'), sort, id")->fetchAll();
+    }
+
+    /** Тесты уроков (включённые, с вопросами): id урока → тест. */
+    private static function lessonTests(array $lessonIds): array
+    {
+        $by = [];
+        if (!$lessonIds) return $by;
+        foreach (self::tests($lessonIds) as $t) {
+            if ($t['lesson_id'] !== null && $t['kind'] === 'lesson' && (int)$t['questions'] > 0) $by[(int)$t['lesson_id']] ??= $t;
+        }
+        return $by;
+    }
+
+    /** Итоговые тесты, открытые дилерам (включённые, с вопросами). */
+    private static function dealerFinals(): array
+    {
+        return array_values(array_filter(self::tests(null), fn($t) => $t['kind'] === 'final' && (int)($t['for_dealers'] ?? 0) === 1 && (int)$t['questions'] > 0));
+    }
+
+    /** Тест для списка и урока: число вопросов, порог и лучший результат дилера. */
+    private static function testBrief(array $t, array $res): array
+    {
+        $r = $res[(int)$t['id']] ?? null;
+        return ['id' => (int)$t['id'], 'title' => $t['title'], 'questions' => (int)$t['questions'], 'pass_pct' => (int)$t['pass_pct'],
+            'best' => $r['best'] ?? null, 'passed' => $r['passed'] ?? false, 'attempts' => $r['attempts'] ?? 0, 'last_at' => $r['last_at'] ?? null];
+    }
+
+    /** GET /dealer/training — уроки по участкам и темам (изучен, тест, лучший балл), итоговые тесты, прогресс. */
+    public static function dealerIndex(): array
+    {
+        $uid = self::dealerUid();
+        $lessons = self::dealerLessons();
+        $byLesson = self::lessonTests(array_map(fn($l) => (int)$l['id'], $lessons));
+        $res = self::results($uid);
+        $done = self::doneLessons($uid);
+        $areas = [];
+        $sum = ['lessons_done' => 0, 'lessons_total' => count($lessons), 'tests_passed' => 0, 'tests_total' => 0];
+        $n = 0;
+        foreach ($lessons as $l) {
+            $lid = (int)$l['id'];
+            $test = isset($byLesson[$lid]) ? self::testBrief($byLesson[$lid], $res) : null;
+            if ($test) {
+                $sum['tests_total']++;
+                if ($test['passed']) $sum['tests_passed']++;
+            }
+            $isDone = isset($done[$lid]);
+            if ($isDone) $sum['lessons_done']++;
+            $a = (string)$l['area'];
+            $areas[$a] ??= ['area' => $a, 'name' => self::DEALER_AREAS[$a] ?? $a, 'blocks' => []];
+            $b = (string)($l['block'] ?? '');
+            $areas[$a]['blocks'][$b] ??= ['name' => $b, 'lessons' => []];
+            $areas[$a]['blocks'][$b]['lessons'][] = ['id' => $lid, 'n' => ++$n, 'title' => $l['title'], 'minutes' => $l['minutes'] !== null ? (int)$l['minutes'] : null,
+                'done' => $isDone, 'test' => $test];
+        }
+        foreach ($areas as &$x) $x['blocks'] = array_values($x['blocks']);
+        unset($x);
+        $finals = array_map(fn($t) => self::testBrief($t, $res) + ['area' => $t['area'], 'area_name' => self::DEALER_AREAS[$t['area']] ?? ''], self::dealerFinals());
+        foreach ($finals as $f) {
+            $sum['tests_total']++;
+            if ($f['passed']) $sum['tests_passed']++;
+        }
+        return ['areas' => array_values($areas), 'finals' => $finals, 'progress' => $sum];
+    }
+
+    /** Урок, открытый дилерам; иначе 404 (закрытый урок для дилера как будто не существует). */
+    private static function dealerLessonRow(int $id): array
+    {
+        $l = self::lesson($id);
+        if (!$l['active'] || !$l['for_dealers']) throw new HttpException('Урок не найден', 404);
+        return $l;
+    }
+
+    /** GET /dealer/training/lessons/{id} — карточки урока, тест урока, соседние уроки; файлы — по адресу раздела дилера. */
+    public static function dealerLesson(Request $r, array $p): array
+    {
+        $uid = self::dealerUid();
+        $l = self::dealerLessonRow((int)$p['id']);
+        $flat = self::dealerLessons();
+        $ids = array_map(fn($x) => (int)$x['id'], $flat);
+        $i = array_search($l['id'], $ids, true);
+        $t = self::lessonTests([$l['id']])[$l['id']] ?? null;
+        $nb = fn(int $k) => isset($flat[$k]) ? ['id' => (int)$flat[$k]['id'], 'title' => $flat[$k]['title']] : null;
+        return ['data' => ['id' => $l['id'], 'area' => $l['area'], 'area_name' => self::DEALER_AREAS[$l['area']] ?? '', 'block' => $l['block'], 'title' => $l['title'],
+            'intro' => $l['intro'], 'minutes' => $l['minutes'] !== null ? (int)$l['minutes'] : null, 'cards' => $l['cards'],
+            'done' => isset(self::doneLessons($uid)[$l['id']]), 'test' => $t ? self::testBrief($t, self::results($uid)) : null,
+            'next' => $i !== false ? $nb($i + 1) : null, 'prev' => $i !== false && $i > 0 ? $nb($i - 1) : null],
+            'files' => self::dealerFileMetas($l['cards'])];
+    }
+
+    /** Файлы карточек для дилера: адрес /api/dealer/training/files/{id} (общий /api/files дилеру закрыт). */
+    private static function dealerFileMetas(array $cards): array
+    {
+        $out = [];
+        foreach (self::fileMetas($cards) as $k => $f) $out[$k] = ['url' => '/api/dealer/training/files/' . $f['id']] + $f;
+        return $out;
+    }
+
+    /** POST /dealer/training/lessons/{id}/done — урок изучен. */
+    public static function dealerLessonDone(Request $r, array $p): array
+    {
+        $uid = self::dealerUid();
+        $l = self::dealerLessonRow((int)$p['id']);
+        Database::pdo()->prepare('INSERT IGNORE INTO ' . Database::table('lesson_done') . ' (user_id, lesson_id, done_at) VALUES (?, ?, ?)')
+            ->execute([$uid, $l['id'], date('Y-m-d H:i:s')]);
+        return ['ok' => true];
+    }
+
+    /** Тест, открытый дилерам (без верных ответов): итоговый — со своей отметкой, тест урока — если открыт урок. */
+    private static function dealerTestRow(int $id): array
+    {
+        $t = self::test($id, false);
+        $ok = $t['active'] === 1;
+        if ($ok && $t['kind'] === 'final') $ok = $t['for_dealers'] === 1;
+        elseif ($ok) {
+            try { $ok = $t['lesson_id'] !== null && (bool)self::dealerLessonRow($t['lesson_id']); } catch (HttpException $e) { $ok = false; }
+        }
+        if (!$ok) throw new HttpException('Тест не найден', 404);
+        return $t;
+    }
+
+    /** GET /dealer/training/tests/{id} — вопросы и варианты (без ответов), лучший результат. */
+    public static function dealerTest(Request $r, array $p): array
+    {
+        $uid = self::dealerUid();
+        $t = self::dealerTestRow((int)$p['id']);
+        $res = self::results($uid)[$t['id']] ?? null;
+        $lesson = $t['lesson_id'] ? self::lesson($t['lesson_id']) : null;
+        return ['data' => ['id' => $t['id'], 'kind' => $t['kind'], 'title' => $t['title'], 'pass_pct' => $t['pass_pct'], 'questions' => $t['questions'],
+            'lesson' => $lesson ? ['id' => $lesson['id'], 'title' => $lesson['title']] : null, 'best' => $res['best'] ?? null, 'attempts' => $res['attempts'] ?? 0]];
+    }
+
+    /**
+     * POST /dealer/training/tests/{id} — сдать тест: {answers: {id вопроса: [варианты]}}. Как у сотрудника:
+     * после урока — с верными ответами и пояснением, итоговый — только где ошибся.
+     */
+    public static function dealerSubmit(Request $r, array $p): array
+    {
+        $uid = self::dealerUid();
+        $t = self::dealerTestRow((int)$p['id']);
+        $g = self::grade($t, (array)($r->json()['answers'] ?? []));
+        if (!$g['total']) throw new HttpException('В тесте пока нет вопросов', 422);
+        Database::pdo()->prepare('INSERT INTO ' . Database::table('test_attempts') . ' (user_id, test_id, score, total, pct, passed, answers, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$uid, $t['id'], $g['score'], $g['total'], $g['pct'], (int)$g['passed'], json_encode($g['answers']), date('Y-m-d H:i:s')]);
+        $d = Auth::dealer();
+        Audit::log('tests', $t['id'], 'attempt', 'Дилер «' . ($d['name'] ?? '') . '», ' . (Auth::user()['name'] ?? '') . ': «' . $t['title'] . '» — ' . $g['score'] . ' из ' . $g['total']
+            . ' (' . $g['pct'] . '%)' . ($g['passed'] ? ', сдал' : ', не сдал'));
+        $final = $t['kind'] === 'final';
+        if ($final) $g['rows'] = array_map(fn($row) => ['id' => $row['id'], 'ok' => $row['ok']], $g['rows']);
+        $res = self::results($uid)[$t['id']] ?? null;
+        return ['data' => ['score' => $g['score'], 'total' => $g['total'], 'pct' => $g['pct'], 'passed' => $g['passed'], 'pass_pct' => $t['pass_pct'], 'final' => $final,
+            'rows' => $g['rows'], 'best' => $res['best'] ?? $g['pct'], 'attempts' => $res['attempts'] ?? 1]];
+    }
+
+    /** GET /dealer/training/files/{id} — файл карточки урока, только если урок открыт дилерам. */
+    public static function dealerFile(Request $r, array $p): never
+    {
+        self::dealerUid();
+        $id = (int)$p['id'];
+        $open = false;
+        foreach (self::dealerLessons() as $l) {
+            foreach (json_decode((string)$l['cards'], true) ?: [] as $c) {
+                if (is_array($c) && (int)($c['file'] ?? 0) === $id) { $open = true; break 2; }
+            }
+        }
+        $f = $open && $id > 0 ? FileController::find($id) : null;
+        if (!$f || $f['purpose'] !== 'lesson') throw new HttpException('Файл не найден', 404);
+        FileController::send($f, isset($r->query['download']));
+    }
+
+    /**
+     * Для редактора обучения: входы дилеров и их результаты по открытому дилерам —
+     * изучено уроков, сдано тестов, лучший балл по каждому тесту, когда занимался последний раз.
+     */
+    public static function dealerResults(): array
+    {
+        $pdo = Database::pdo();
+        $users = $pdo->query('SELECT u.id, u.name, u.login, u.active, c.name AS firm FROM ' . Database::table('users') . ' u LEFT JOIN ' . Database::table('dealers')
+            . ' d ON d.id = u.dealer_id LEFT JOIN ' . Database::table('clients') . " c ON c.id = d.client_id WHERE u.role = 'dealer' ORDER BY c.name, u.name")->fetchAll();
+        $lessons = self::dealerLessons();
+        $lids = array_map(fn($l) => (int)$l['id'], $lessons);
+        $tests = [];
+        $byLesson = self::lessonTests($lids);
+        foreach ($lessons as $l) {
+            $t = $byLesson[(int)$l['id']] ?? null;
+            if ($t) $tests[] = ['id' => (int)$t['id'], 'title' => $l['title'], 'kind' => 'lesson', 'pass_pct' => (int)$t['pass_pct']];
+        }
+        foreach (self::dealerFinals() as $t) $tests[] = ['id' => (int)$t['id'], 'title' => $t['title'], 'kind' => 'final', 'pass_pct' => (int)$t['pass_pct']];
+        $out = ['users' => [], 'lessons_total' => count($lids), 'tests' => $tests];
+        if (!$users) return $out;
+        $uids = array_map(fn($u) => (int)$u['id'], $users);
+        $in = implode(',', $uids);
+        $tids = array_column($tests, 'id');
+        $att = [];
+        foreach ($pdo->query('SELECT user_id, test_id, MAX(pct) AS best, MAX(passed) AS passed, COUNT(*) AS attempts, MAX(created_at) AS last_at FROM '
+            . Database::table('test_attempts') . " WHERE user_id IN ($in) GROUP BY user_id, test_id")->fetchAll() as $a) {
+            $att[(int)$a['user_id']][(int)$a['test_id']] = $a;
+        }
+        $done = [];
+        foreach ($pdo->query('SELECT user_id, lesson_id, done_at FROM ' . Database::table('lesson_done') . " WHERE user_id IN ($in)")->fetchAll() as $x) {
+            $done[(int)$x['user_id']][(int)$x['lesson_id']] = $x['done_at'];
+        }
+        foreach ($users as $u) {
+            $uid = (int)$u['id'];
+            $myDone = array_intersect_key($done[$uid] ?? [], array_flip($lids));
+            $last = $myDone ? max($myDone) : null;
+            $res = [];
+            $passed = 0;
+            foreach ($tids as $tid) {
+                $a = $att[$uid][$tid] ?? null;
+                if (!$a) continue;
+                $res[(string)$tid] = ['best' => (int)$a['best'], 'passed' => (bool)$a['passed'], 'attempts' => (int)$a['attempts']];
+                if ($a['passed']) $passed++;
+                if ($last === null || $a['last_at'] > $last) $last = $a['last_at'];
+            }
+            $out['users'][] = ['id' => $uid, 'name' => $u['name'], 'login' => $u['login'], 'firm' => $u['firm'], 'active' => (int)$u['active'],
+                'lessons_done' => count($myDone), 'tests_passed' => $passed, 'results' => $res, 'last_at' => $last];
+        }
+        return $out;
     }
 
     // ---------- Стартовое содержание ----------

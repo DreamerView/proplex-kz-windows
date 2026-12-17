@@ -17,7 +17,7 @@ export default {
     <section class="ov-sec ov-costs">
       <div class="ov-sec__head">
         <h3 class="ov-h">Доп. расходы
-          <small v-if="order.costs.length">в цене {{ money(order.costs_bill) }} · наши {{ money(order.costs_own) }}</small><small v-else>нет</small></h3>
+          <small v-if="list.length">в цене {{ money(billShown) }} · наши {{ money(order.costs_own) }}</small><small v-else>нет</small></h3>
         <span class="ov-sp"></span>
         <details v-if="!readonly" class="ov-dd ov-dd--end">
           <summary class="ov-add ov-add--quiet"><ico n="plus"/>Расход</summary>
@@ -27,8 +27,8 @@ export default {
           </div>
         </details>
       </div>
-      <fieldset v-if="order.costs.length" class="ov-costlist" :disabled="readonly">
-        <div v-for="c in order.costs" :key="c.id" class="ov-cost" :class="{ 'is-own': !+c.billable }" :title="off(c) ? LOCK_TIP : null">
+      <fieldset v-if="list.length" class="ov-costlist" :disabled="readonly">
+        <div v-for="c in list" :key="c.id" class="ov-cost" :class="{ 'is-own': !+c.billable }" :title="off(c) ? LOCK_TIP : null">
           <input class="ov-in ov-cost__name" :value="c.name" :title="c.name" :disabled="off(c)" @change="save(c, { name: $event.target.value })">
           <input class="ov-in ov-cost__note" :value="c.note" placeholder="примечание" :disabled="off(c)" @change="save(c, { note: $event.target.value })">
           <span v-if="c.pct !== null" class="ov-cost__calc">
@@ -67,13 +67,16 @@ export default {
     const locked = computed(() => !!props.order?.locked_at);
     const off = (c) => locked.value && !!+c.billable;
     /** Меню видов: сначала те, что обычно в цене клиенту, потом наши расходы (эмодзи с сервера не показываем). Под замком — только наши. */
+    // Комплектация (kind = kit) — своим блоком «Комплектация» в заказе: здесь её нет ни в списке, ни в меню, ни в сумме «в цене»
+    const list = computed(() => (props.order.costs || []).filter((c) => c.kind !== 'kit'));
+    const billShown = computed(() => Math.max(0, (+props.order.costs_bill || 0) - (+props.order.kit_summary?.sum || 0)));
     const groups = computed(() => {
-      const keys = Object.keys(props.kinds || {});
+      const keys = Object.keys(props.kinds || {}).filter((k) => k !== 'kit');
       return [
         { t: 'Обычно в цене клиенту', keys: locked.value ? [] : keys.filter((k) => props.kinds[k][2]) },
         { t: 'Наши расходы', keys: keys.filter((k) => !props.kinds[k][2]) },
       ].filter((g) => g.keys.length);
     });
-    return { st, add, save, remove, money, groups, closeDd, LOCK_TIP, locked, off };
+    return { st, add, save, remove, money, groups, list, billShown, closeDd, LOCK_TIP, locked, off };
   },
 };

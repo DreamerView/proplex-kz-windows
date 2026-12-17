@@ -48,7 +48,7 @@ function unauthorized() {
 let catP = null;
 let catAt = 0;
 // Записи, которые справочников не меняют, — не сбрасывают их (остальные: /admin, прайсы, базы, вход, права… — сбрасывают)
-const KEEP_CATALOG = /^\/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files|hw-kits\/\d+\/(?:try|coverage)|hardware\/\d+\/preview|prices\/parse|system\/backup|dealers?)(\/|\?|$)/;
+const KEEP_CATALOG = /^\/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files|hw-kits\/\d+\/(?:try|coverage)|hardware\/\d+\/preview|prices\/parse|system\/backup|dealers?|order-kit|kit-picking|kit-articles)(\/|\?|$)/;
 /** Справочник дилера (без цен, /dealer/catalog) — свой общий ответ на 5 минут, сбрасывается вместе с обычным. */
 let dcatP = null;
 let dcatAt = 0;
@@ -326,4 +326,30 @@ export const api = {
   createDealerItem: (orderId, data) => request('POST', `/dealer/orders/${orderId}/items`, data),
   updateDealerItem: (id, data) => request('PUT', `/dealer/items/${id}`, data),
   deleteDealerItem: (id) => request('DELETE', `/dealer/items/${id}`),
+  // Дилер: комплектация заказа (цена — с сервера), накладная, изменение отправленного заказа, уведомления
+  dealerKitCatalog: () => request('GET', '/dealer/kit-catalog'),
+  addDealerKit: (orderId, data) => request('POST', `/dealer/orders/${orderId}/kit`, data),
+  updateDealerKit: (id, data) => request('PUT', `/dealer/kit/${id}`, data),
+  deleteDealerKit: (id) => request('DELETE', `/dealer/kit/${id}`),
+  dealerKitInvoice: (orderId) => request('GET', `/dealer/orders/${orderId}/kit-invoice`),
+  dealerChangeRequest: (orderId, comment) => request('POST', `/dealer/orders/${orderId}/change-request`, { comment }),
+  dealerChangeAccept: (orderId, fee) => request('POST', `/dealer/orders/${orderId}/change-accept`, { fee }),
+  dealerChangeDecline: (orderId) => request('POST', `/dealer/orders/${orderId}/change-decline`, {}),
+  dealerEvents: () => request('GET', '/dealer/inbox'),
+  // Менеджер: вернуть заказ дилера на правку ({fee, note}), отказать в изменении ({note}); комплектация заказа и склад
+  returnDealerOrder: (orderId, data = {}) => request('POST', `/orders/${orderId}/return-edit`, data),
+  declineDealerChange: (orderId, note) => request('POST', `/orders/${orderId}/change-decline`, { note }),
+  kitArticles: () => request('GET', '/kit-articles'),
+  addOrderKit: (orderId, data) => request('POST', `/orders/${orderId}/kit`, data),
+  updateOrderKit: (id, data) => request('PUT', `/order-kit/${id}`, data),
+  deleteOrderKit: (id) => request('DELETE', `/order-kit/${id}`),
+  pickOrderKit: (id, picked) => request('POST', `/order-kit/${id}/pick`, { picked: !!picked }),
+  kitPicking: (params) => request('GET', `/kit-picking${qs(params)}`),
+  orderKitInvoice: (orderId) => request('GET', `/orders/${orderId}/kit-invoice`),
+  // Обучение дилера: уроки и тесты, открытые дилерам
+  dealerTraining: () => request('GET', '/dealer/training'),
+  dealerLesson: (id) => request('GET', `/dealer/training/lessons/${id}`),
+  dealerLessonDone: (id) => request('POST', `/dealer/training/lessons/${id}/done`, {}),
+  dealerTest: (id) => request('GET', `/dealer/training/tests/${id}`),
+  dealerSubmitTest: (id, answers) => request('POST', `/dealer/training/tests/${id}`, { answers }),
 };

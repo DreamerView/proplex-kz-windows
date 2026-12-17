@@ -2,6 +2,8 @@
 :root {
   /* Тёплая палитра: светлый «кремовый» фон, терракотовый акцент, мягкие тени */
   --c-bg: #f5f1eb;
+  /* фон схемы сборки фурнитуры: светло-серый холодный — белые детали (накладки, ручка) на нём видны */
+  --asm-bg: #e6ebf0;
   --c-surface: #fffdfa;
   --c-surface-2: #faf6f0;
   --c-text: #2a241f;
@@ -4343,6 +4345,7 @@ html[data-theme="ocean"] {
   --c-side-dim: #6f86a3;
   --c-side-strong: #eaf2fb;
   --c-side-dim2: #8ea3bd;
+  --asm-bg: #e1e8f0;
   --c-side-link: #6fd3e8;
   --c-ink-2: #3f5672;
   --c-ink-3: #46586e;
@@ -5274,7 +5277,7 @@ html[data-theme="ocean"] .jv-meshtag { border-radius: 4px; }
 .asm-v__tab small { color: var(--c-ink-2); font-size: 11px; }
 .asm-v__tab.is-active { border-color: var(--c-primary); background: var(--c-primary-soft); }
 .asm-v__about { font-size: 12px; color: var(--c-ink-2); }
-.asm-v__box { position: relative; aspect-ratio: var(--r); width: min(100%, calc((100vh - 270px) * var(--r))); min-width: 280px; margin: 0 auto; background: #fff; border-radius: 10px; }
+.asm-v__box { position: relative; aspect-ratio: var(--r); width: min(100%, calc((100vh - 270px) * var(--r))); min-width: 280px; margin: 0 auto; background: var(--asm-bg, #e6ebf0); border-radius: 10px; }
 .asm-v__svg, .asm-v__svg svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .asm-v__note { margin: 0; text-align: center; }
 /* карта раскроя стекла во вкладке «Заполнения» */

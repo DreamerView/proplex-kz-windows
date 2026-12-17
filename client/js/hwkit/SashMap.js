@@ -119,16 +119,25 @@ export default {
       // последняя деталь стороны: [от, до, держится за дальний конец] — удлинитель идёт за ней (как в расчёте)
       const tail = {};
       const sideOf = (s) => (s.startsWith('corner_') ? (s[7] === 't' ? 'top' : 'bottom') : s);
+      // Угловая у петель с длиной (вертикальная угловая — привод ножниц AGB): как в расчёте — плечо L по стороне петель
+      // от угла, цапфы «v:» — от угла; удлинители стороны петель идут сцепкой от конца этого плеча
+      const hingeLeg = (r) => (r.side === 'corner_tp' || r.side === 'corner_bp') && +r.part_len > 0 && props.opening !== 'tilt';
+      // Угловая у ручки с обоими плечами (AGB: «Длина» — плечо по стороне ручки, «Длина 2» — по верху / низу): по брусу — плечо 2,
+      // по стороне ручки — второй планкой плечо 1; цапфы «h:» — на брусе, «v:» — на стороне ручки. Ножницы на створке по верху
+      // рубятся до плеча верхней угловой (как в расчёте)
+      const twoLegs = (r) => (r.side === 'corner_th' || r.side === 'corner_bh') && +r.part_len > 0 && +r.part_len2 > 0;
+      const topLeg = Math.max(0, ...props.parts.filter((r) => twoLegs(r) && r.side === 'corner_th' && r.mount !== 'frame').map((r) => +r.part_len2));
       for (const r of props.parts) {
         if (['handle', 'cover', 'striker'].includes(r.slot) || r.mount === 'frame') continue;
-        const side = r.slot === 'mid_press' ? 'hinge' : sideOf(r.side || 'handle');
+        const side = r.slot === 'mid_press' || hingeLeg(r) ? 'hinge' : sideOf(r.side || 'handle');
         if (!(side in used)) continue;
         const vert = side === 'handle' || side === 'hinge';
         const L = vert ? H : W;
         const ext = r.slot === 'ext';
         const copies = ext && props.opening !== 'tilt' ? Math.max(1, Math.min(4, Math.ceil(+r.qty || 1))) : 1;
        for (let cp = 0; cp < copies; cp++) {
-        let len = Math.min(L, +r.part_len || (r.slot === 'mid_press' ? 96 : String(r.slot).startsWith('hinge') ? 70 : 140));
+        let len = Math.min(L, (twoLegs(r) ? +r.part_len2 : +r.part_len) || (r.slot === 'mid_press' ? 96 : String(r.slot).startsWith('hinge') ? 70 : 140));
+        if (r.slot === 'scissors' && side === 'top' && topLeg && r.part_from == null) len = Math.max(20, Math.min(len, L - topLeg));
         let from = r.part_from == null ? null : +r.part_from;
         // по низу отступ в составе — от угла ручки (как в расчёте), здесь по горизонтали отсчёт — от стороны петель
         const flipB = side === 'bottom' && !(r.side || '').startsWith('corner_');
@@ -143,12 +152,16 @@ export default {
         } else if (r.slot === 'mid_press') {
           // средний прижим — ниже ручки: посередине между её высотой и нижней петлёй
           from = Math.max(20, Math.min(L - len - 20, (L / 2 + 60) / 2 - len / 2));
+        } else if (hingeLeg(r)) {
+          // по вертикали отсчёт — от низа: у верхнего угла плечо — от L − len до L и «держится» за верх
+          high = r.side === 'corner_tp';
+          from = high ? L - len : 0;
         } else if (from == null) {
           if ((r.side || '').startsWith('corner_')) from = r.side[8] === 'h' ? L - len : 0;
           else if (r.slot === 'drive' || r.slot === 'aux_drive') from = Math.max(0, (L - len) / 2);
           else if (r.slot === 'hinge_top') from = L - len;
           else if (r.slot === 'hinge_bottom') from = 0;
-          else from = used[side];
+          else from = Math.min(used[side], Math.max(0, L - len)); // за сторону створки не выходит
         } else {
           if (from < 0) from = L - len + from;
           if (flipB) from = L - len - from;
@@ -156,7 +169,7 @@ export default {
         }
         used[side] = Math.min(L, Math.max(used[side], from + len));
         if (+r.part_len) tail[side] = [from, from + len, high];
-        const n = out.filter((p) => p.side === side).length;
+        const n = out.filter((p) => p.side === side && !p.leg).length;
         const off = 7 + (n % 3) * 4;
         let a, b, c, d;
         if (vert) {
@@ -175,9 +188,12 @@ export default {
         // «g:400» — привод с ручкой по центру (G2 из каталога — для справки), «+118» / «-349» — цапфа от оси ручки; иначе — мм от начала детали
         const toks = String(r.cam_pos || '').split(',').map((v) => v.trim()).filter(Boolean);
         const hp = len / 2;
-        const pos = r.slot === 'mid_press' ? [len / 2] : toks.filter((v) => !/^g:/i.test(v)).map((v) => (/^[+-]/.test(v) ? hp + parseFloat(v) : parseFloat(v.replace(/^[vh]:/i, '')))).filter((v) => v >= 0 && v <= len);
+        // у вертикального плеча угловой у петель — только цапфы «v:», мм от угла (у верхнего — от верха)
+        const legCams = hingeLeg(r) ? toks.filter((v) => /^v:/i.test(v)).map((v) => parseFloat(v.slice(2))).map((d) => (r.side === 'corner_tp' ? len - d : d))
+          : twoLegs(r) ? toks.filter((v) => /^h:/i.test(v)).map((v) => parseFloat(v.slice(2))).map((d) => len - d) : null;
+        const pos = r.slot === 'mid_press' ? [len / 2] : (legCams || toks.filter((v) => !/^g:/i.test(v)).map((v) => (/^[+-]/.test(v) ? hp + parseFloat(v) : parseFloat(v.replace(/^[vh]:/i, ''))))).filter((v) => v >= 0 && v <= len);
         // цапфы — от начала детали; по низу начало — у угла ручки (как в расчёте)
-        const ts = pos.length ? pos.map((v) => (flipB ? 1 - v / len : v / len)) : Array.from({ length: +r.locks || 0 }, (_, i) => (i + 0.5) / r.locks);
+        const ts = pos.length || twoLegs(r) ? pos.map((v) => (flipB ? 1 - v / len : v / len)) : Array.from({ length: +r.locks || 0 }, (_, i) => (i + 0.5) / r.locks);
         for (let k = 0; k < q; k++) for (const t of ts) cams.push([a + (c - a) * t, b + (d - b) * t]);
         const cls = String(r.slot).startsWith('hinge') || r.slot === 'mid_press' ? 'hinge' : String(r.slot).startsWith('scissors') ? 'sc' : r.slot === 'drive' ? 'drive' : 'other';
         // Планка: ширина 5, петли — 9 (корпус шарнира)
@@ -194,6 +210,16 @@ export default {
           arm = 'M' + (hx + dir * 6) + ' ' + b + 'L' + (hx + dir * lw * 0.55) + ' ' + (b + Math.min(28, lw * 0.3));
         }
         out.push({ side, slot: r.slot, cams, cls, ...geo, rr: wd / 2, shine, fill, box, arm });
+        if (twoLegs(r)) {
+          // плечо по стороне ручки — от угла (верхняя — вниз от верха, нижняя — вверх от низа), цапфы «v:» — мм от угла
+          const vl = Math.min(H, +r.part_len), top = r.side === 'corner_th';
+          let vx = x1 - 7; if (right.value) vx = g.value.VW - vx;
+          const vy0 = top ? y0 + 7 : y1 - 7 - vl * ky, vh = vl * ky;
+          const vc = toks.filter((v) => /^v:/i.test(v)).map((v) => parseFloat(v.slice(2))).filter((d) => d >= 0 && d <= vl)
+            .map((d) => [vx, top ? y0 + 7 + d * ky : y1 - 7 - d * ky]);
+          out.push({ side: 'handle', leg: true, slot: r.slot, cams: vc, cls: 'other', rx: vx - 2.5, ry: vy0, rw: 5, rh: Math.max(5, vh), rr: 2.5,
+            shine: 'M' + (vx - 2.5 + 1.6) + ' ' + (vy0 + 2) + 'v' + Math.max(0, vh - 4), fill: 'url(#hwSH)', box: null, arm: null });
+        }
        }
       }
       return out;

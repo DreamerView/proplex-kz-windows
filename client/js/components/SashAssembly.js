@@ -25,6 +25,8 @@ const CORNER_NAMES = { corner_th: 'Угол: верх у ручки', corner_bh:
 const ONE = { drive: 'привод', scissors: 'ножницы', handle: 'ручка', bolt: 'шпингалет / низ створки' };
 /** Детали без места на стороне (ставятся как в составе). */
 const NO_GEO = ['striker', 'cover', 'handle', 'hinge_top', 'hinge_bottom', 'hinge_mid', 'microlift', 'extra'];
+/** Угловые узлы: занимают угол створки (деталь вдоль стороны от угла — нет). */
+const CORNER_SLOTS = ['corner', 'bolt', 'scissors_drive'];
 const SLOT_LABEL = { drive: 'Привод', corner: 'Угловые передачи', bolt: 'Шпингалет / низ', scissors: 'Ножницы', scissors_drive: 'Привод ножниц (прижим)',
   ext: 'Удлинители', aux_drive: 'Вспом. привод', mid_lock: 'Средний запор', mid_press: 'Средний прижим', v_lock: 'Верт. замок', microlift: 'Микролифт',
   hinge_top: 'Петли верх', hinge_bottom: 'Петли низ', hinge_mid: 'Ср. петля', cover: 'Накладки', striker: 'Ответные планки', handle: 'Ручка', extra: 'Дополнительно' };
@@ -364,14 +366,22 @@ export default {
       const kit = kitNow.value, g = geo.value;
       if (!x || !kit) return { ok: false, msg: '' };
       if (ONE[x.slot]) {
-        const has = (kit.items || []).find((i) => i.slot === x.slot);
+        // ножницы на створке и на раме (AGB) — пара: одна другой не мешает
+        const has = (kit.items || []).find((i) => i.slot === x.slot && (i.mount || 'sash') === ((x.mount_on || 'sash') === 'frame' ? 'frame' : 'sash'));
         if (has) return { ok: false, msg: 'Конфликт: на створке уже есть ' + ONE[x.slot] + ' ' + has.sku + ' — замените его (двойной клик) или уберите.' };
       }
       if (!needsSide(x) || !g) return { ok: true, msg: 'Подходит: ставится как в составе фурнитуры.' };
       const len = +x.part_len;
       if (g.corners[side]) {
         const [cx, cy] = g.corners[side];
-        const busy = g.parts.find((p) => Math.hypot(p.x1 - cx, p.y1 - cy) < 3 || Math.hypot(p.x2 - cx, p.y2 - cy) < 3);
+        // угол занят угловой деталью (угловая, шпингалет, привод ножниц); деталь вдоль стороны, что начинается от угла
+        // (ножницы на створке AGB — от угла петель), угол не занимает: привод ножниц встаёт под неё
+        // артикул может стоять в составе дважды (ФУТУРУСС XPNB.400-1 — привод ножниц и вспом. привод): угловой считается любая его строка
+        const cornerPart = (sku) => {
+          const rows = (kit.items || []).filter((i) => i.sku === sku);
+          return !rows.length || rows.some((r) => /^corner_/.test(r.side || '') || CORNER_SLOTS.includes(r.slot));
+        };
+        const busy = g.parts.find((p) => (Math.hypot(p.x1 - cx, p.y1 - cy) < 3 || Math.hypot(p.x2 - cx, p.y2 - cy) < 3) && cornerPart(p.sku));
         if (busy) return { ok: false, msg: 'Конфликт: в этом углу уже стоит ' + busy.sku + '.' };
         return { ok: true, msg: 'Подходит: угол свободен.' };
       }

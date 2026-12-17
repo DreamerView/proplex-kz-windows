@@ -374,8 +374,10 @@ function extension(o = {}) {
   const L = o.L ?? 200, sc = scene();
   const cams = o.cams ?? [L * 0.62];
   const c0 = cams[0] ?? L / 2;
-  comb(sc, 0, -1);
-  if (o.both) comb(sc, L, 1);
+  // сцепки: o.combs — 'a' у начала, 'b' у конца, 'ab' — обе (удлинитель AGB в цепочке); по умолчанию — у начала (и у конца при o.both)
+  const cm = o.combs || (o.both ? 'ab' : 'a');
+  if (cm.includes('a')) comb(sc, 0, -1);
+  if (cm.includes('b')) comb(sc, L, 1);
   plate(sc, 0, L);
   // метка «М» у сцепки и технологическое окно
   onZ(sc, rrect(5, 4.6, 10.4, 11.4, 0.5), T + 0.01, '#4a525a', '#2f353b');
@@ -394,7 +396,7 @@ function extension(o = {}) {
   if (ax + 8 < L - 14) mark(sc, ax + 8);
   // зона рубки — точки по планке
   const dots = [];
-  for (let x = ax + 20; x < L - (o.both ? 20 : 10); x += 20) dots.push(x);
+  for (let x = ax + 20; x < L - (cm.includes('b') ? 20 : 10); x += 20) dots.push(x);
   for (const x of dots) onZ(sc, circ(x, 8, 0.6, 10), T + 0.02, '#59626b');
   for (const x of spread(L, cams, [15, 21, sx, c0 - 30, ax, ax + 8, ...dots], o.holes)) sink(sc, x);
   for (const x of cams) cam(sc, x, { kind: o.kind, z: T + 0.8 });
@@ -433,7 +435,8 @@ function cornerTilt(o = {}) {
     if (L > 78) sink(sc, 34);
     // опорная цапфа откидывания — на рисунке детали; на схеме по расчёту цапфы только свои (o.ca / o.cb)
     if (!o.ca && !o.cb) cam(sc, L - 26, { kind: 'tilt', h: 10, z: T + 1.6 });
-    for (const d of o.ca || []) if (d > 50) cam(sc, L - d, { kind: o.kind });
+    // o.kinds — вид каждой цапфы плеча (угловая откидная AGB: откидывания и запорная грибовидная)
+    (o.ca || []).forEach((d, i) => { if (d > 50) cam(sc, L - d, { kind: o.kinds?.[i] || o.kind }); });
   }, (sc, L) => {
     const cb = o.cb ?? [54];
     comb(sc, L, 1);
@@ -889,6 +892,154 @@ function handle(o = {}) {
 }
 
 // ---------- каталог ----------
+// ---------- AGB ARTech: свои детали по листу (ножницы на створке и на раме, опора, накладки, DSS, соединительная планка) ----------
+/** Артикул AGB → свой рисунок: ножницы на створке и на раме, опора, штифт, накладки, DSS, его винт и планка, соединительная планка, микровентиляция. */
+export const agbLook = (sku) => {
+  const s = String(sku || '').toUpperCase();
+  return /^A5051\d/.test(s) ? 'stay_sash' : /^A5192\d/.test(s) ? 'stay_frame' : /^A50711/.test(s) ? 'support' : /^A50790/.test(s) ? 'pin'
+    : /^A51303/.test(s) ? 'covers' : /^A50190/.test(s) ? 'dss' : /^A52300BF/.test(s) ? 'dss_keeper' : /^G01809/.test(s) ? 'screw'
+      : /^A50194/.test(s) ? 'plate' : /^A51400BF/.test(s) ? 'micro' : '';
+};
+/**
+ * 3.1 AGB — ножницы на створке (A50510): планка с направляющей. У угловой (x = 0) — гребёнка сцепки, рубится с этого конца;
+ * у петель (x = L) — крюк, охватывающий угол створки, и метка установки. Ползун (o.slide, мм от угловой) — на нём палец
+ * ножниц на раме (рисуются парой, над планкой); цапфа GR4–5 — 66 мм от петли, прижимает по ножницам на раме (o.cams).
+ */
+function stayAgb(o = {}) {
+  const L = o.L ?? 380, sc = scene();
+  const sl = Math.max(20, Math.min(L - 30, o.slide ?? L * 0.45));
+  const g0 = Math.max(10, Math.min(sl - 26, L * 0.16)), g1 = L - 24, t = T + 1.2;
+  comb(sc, 0, -1);
+  // крюк у петель: охватывает угол створки
+  py(sc, [[L, T], [L + 3, T], [L + 3, -10], [L - 7, -10], [L - 7, -7], [L, -7]], 1, 15, M.steel);
+  plate(sc, 0, L, { er: 'flat' });
+  pz(sc, rrect(g0, 3.4, g1, 12.6, 0.8), T, t, M.steel, { sheen: true });
+  onZ(sc, rrect(g0 + 3, 6.8, g1 - 3, 9.2, 0.6), t + 0.01, '#3a4148');
+  // зона рубки у угловой — точки, метка установки у петли
+  for (let x = 12; x < g0 - 4; x += 12) onZ(sc, circ(x, 8, 0.6, 10), T + 0.02, '#59626b');
+  onZ(sc, [[L - 12.6, 0.4], [L - 12, 0.4], [L - 12, 15.6], [L - 12.6, 15.6]], T + 0.01, '#6f7882');
+  sink(sc, 6); sink(sc, L - 6);
+  if (g0 > 40) stamp(sc, g0 / 2 + 4, o.sku || 'A50510', { size: 3.2 });
+  else if (sl - g0 > 50) stamp(sc, (g0 + sl) / 2, o.sku || 'A50510', { size: 3.2, z: t });
+  // ползун под палец рычага на раме
+  pz(sc, rrect(sl - 11, 2.4, sl + 11, 13.6, 1.6), t, t + 2.6, M.black);
+  onZ(sc, circ(sl, 8, 3.2, 22), t + 2.61, 'url(#hpSink)');
+  for (const x of o.cams || []) cam(sc, x, { kind: o.kind, h: 9, z: x > g0 && x < g1 ? t : T });
+  return sc;
+}
+/**
+ * 3.2 AGB — ножницы на раме (A5192x): рычаг от пальца в ползуне ножниц створки (x = 0) до шарнира (x = A). Уголок шарнира —
+ * и есть верхняя петля створки (отдельного артикула нет): литой блок с тремя саморезами и проушиной под штифт A50790.
+ * Рычаг — над планкой ножниц створки (o.lift), палец соединяет пару.
+ */
+function stayFrameAgb(o = {}) {
+  const A = o.A ?? 220, Z = o.lift ?? 26, sc = scene();
+  const zb = Z - 42, zt = Z + 12;
+  // уголок шарнира (верхняя петля створки)
+  pz(sc, rrect(A - 11, 0, A + 11, 16, 1.6), zb, zt, M.zinc);
+  for (const z of [zb + 9, zb + 17, zb + 25]) sinkY(sc, A - 3, z, 0, 2.3);
+  onY(sc, rrect(A + 3, zb + 4, A + 8, zt - 6, 0.6), -0.01, '#596169');
+  pz(sc, circ(A, 8, 6.2, 28), zt, zt + 4, M.steel, { smooth: true });
+  onZ(sc, circ(A, 8, 3, 22), zt + 4.01, 'url(#hpSink)');
+  onZ(sc, circ(A, 8.2, 1.6, 16), zt + 4.02, '#111518');
+  // палец в ползун ножниц створки и рычаг
+  pz(sc, circ(0, 8, 2.6, 22), T + 1.2, Z, M.steel, { smooth: true, caps: false });
+  pz(sc, band(-7, A - 8, 1.5, 14.5, 'round', 'flat'), Z, Z + 3, M.steel, { sheen: true });
+  onZ(sc, rrect(12, 6.8, A - 24, 9.2, 0.6), Z + 3.01, '#5d666f');
+  rivet(sc, 0, 8, Z + 3, 3.2);
+  if (A > 120) stamp(sc, A * 0.55, o.sku || 'A5192', { size: 3.2, z: Z + 3 });
+  return sc;
+}
+/** 6.2 AGB — опора ножниц (A50711, верхняя петля на раме): пластина на раму с отверстиями и проушина под штифт сверху. */
+function supportAgb() {
+  const sc = scene({ yaw: HY }), H = 86;
+  py(sc, rrect(-7.5, 0, 7.5, H - 8, 1.4), 2, 6, M.zinc);
+  for (const z of [22.5, 36, 50, 63.5]) sinkY(sc, 0, z, 2, 2.5);
+  const ear = [[-7.5, 2], ...arc(0, -7.5, 7.5, Math.PI, TAU, 16), [7.5, 2]];
+  pz(sc, ear, 0, 6, M.zinc);
+  pz(sc, ear, H - 8, H, M.zinc);
+  onZ(sc, circ(0, -7.8, 3.2, 24), H + 0.01, 'url(#hpSink)');
+  onZ(sc, circ(0, -7.6, 1.8, 18), H + 0.02, '#111518');
+  return sc;
+}
+/**
+ * 6.5 AGB — комплект накладок петель (A51303), пластик цвета накладок (o.hex): o.part = 'top' — накладка уголка ножниц на раме
+ * и накладка опоры с двумя торцевыми заглушками; 'bottom' — накладка петли створки и накладки угловой опоры (верх и низ).
+ */
+function coversAgb(o = {}) {
+  const sc = scene({ yaw: HY }), P = plastic(o.hex);
+  const D = (w, d) => [[-w / 2, 3], ...arc(0, 3 - (d - w / 2), w / 2, Math.PI, TAU, 16), [w / 2, 3]];
+  const piece = (dx, w, d, z0, z1, dome) => {
+    const pr = D(w, d);
+    pz(sc, pr.map(([x, y]) => [x + dx, y]), z0, z1, P, { smooth: true, caps: false });
+    const sl = [];
+    for (let i = 0; i <= 6; i++) {
+      const a = (i / 6) * Math.PI / 2, k = Math.max(0.02, Math.cos(a));
+      sl.push(pr.map(([x, y]) => [x * k + dx, 3 + (y - 3) * (0.4 + 0.6 * k), z1 + dome * Math.sin(a)]));
+    }
+    loft(sc, sl, P);
+  };
+  if (o.part === 'top') {
+    piece(30, 11, 9.5, 82, 86, 2.6);
+    piece(30, 11, 9.5, 2, 78, 4);
+    piece(30, 11, 9.5, -6, -2, 2.6);
+    piece(0, 16, 12.5, 0, 30, 8);
+  } else {
+    piece(28, 11, 9.5, -18, -6, 3);
+    piece(28, 11, 9.5, 0, 26, 5);
+    piece(0, 13, 11, 0, 52, 9);
+  }
+  return sc;
+}
+/** 7.1 AGB — блокиратор ошибочного действия DSS (A50190): пластиковый корпус в паз створки, подпружиненный стальной язычок, место винта 7.2. */
+function dssAgb() {
+  const sc = scene();
+  shadow(sc, 30, 10, 0, 14);
+  pz(sc, rrect(0, 1, 60, 15, 2.6), 0, 5.4, M.dark);
+  pz(sc, rrect(4, 3, 26, 13, 1.6), 5.4, 7, M.black);
+  onZ(sc, circ(15, 8, 2.8, 22), 7.01, 'url(#hpSink)');
+  onZ(sc, circ(15, 8.2, 1.2, 14), 7.02, '#0c0f12');
+  stamp(sc, 34, 'DSS', { z: 5.4, size: 3 });
+  py(sc, [[40, 5.4], [58, 5.4], [58, 8.6], [50, 11.4], [42, 8.6]], 4, 12, M.steel);
+  return sc;
+}
+/** 7.2 AGB — винт блокиратора (G01809): потай с крестом, резьба. */
+function screwAgb() {
+  const sc = scene({ yaw: 0.2 });
+  solid(sc, XY(circ(0, 0, 0.3, 20), -3), XY(circ(0, 0, 1.8, 20), 0), M.steel, { smooth: true, caps: false });
+  pz(sc, circ(0, 0, 1.8, 20), 0, 22, M.steel, { smooth: true, caps: false });
+  for (let z = 1.5; z < 20; z += 2.6) pz(sc, circ(0, 0, 2.2, 20), z, z + 0.8, M.zinc, { smooth: true, caps: false });
+  solid(sc, XY(circ(0, 0, 1.8, 24), 22), XY(circ(0, 0, 4, 24), 25), M.steel, { smooth: true });
+  onZ(sc, [[-2.6, -0.4], [2.6, -0.4], [2.6, 0.4], [-2.6, 0.4]], 25.01, '#2a3036');
+  onZ(sc, [[-0.4, -2.6], [0.4, -2.6], [0.4, 2.6], [-0.4, 2.6]], 25.02, '#2a3036');
+  return sc;
+}
+/** 7.3 AGB — ответная планка DSS на раме (A52300.BF.03, 28×46×8): литая, с горкой, на которую набегает язычок блокиратора. */
+function dssKeeperAgb(o = {}) {
+  const sc = scene({ yaw: o.yaw ?? YAW });
+  pz(sc, rrect(0, 0, 46, 15, 2), 0, 2.6, M.zinc);
+  sink(sc, 7, 6, 2.6, 2.6); sink(sc, 39, 6, 2.6, 2.6);
+  py(sc, [[14, 2.6], [32, 2.6], [32, 7.6], [27, 8.6], [16, 5.4]], 8, 15, M.zinc);
+  return sc;
+}
+/** 7.4 AGB — соединительная планка (A50194, накладка на рубку): закрывает стык лицевых планок, конец с загибом. */
+function jointPlateAgb() {
+  const sc = scene();
+  py(sc, [[31, T + 0.6], [34, T + 0.6], [34, -4], [31, -4]], 2, 14, M.steel);
+  pz(sc, band(0, 34, 0.8, 15.2, 'square', 'square'), T + 0.6, T + 1.8, M.steel, { sheen: true });
+  sink(sc, 8, 8, T + 1.8, 2.2); sink(sc, 22, 8, T + 1.8, 2.2);
+  return sc;
+}
+/** 7.5 AGB — микровентиляция (A51400.BF.24, ответная на раме 17×36×8): литая колодка с горкой под цапфу угловой. */
+function microAgb(o = {}) {
+  const sc = scene({ yaw: o.yaw ?? YAW });
+  pz(sc, rrect(0, 0, 36, 15, 1.6), 0, 2.4, M.zinc);
+  sink(sc, 6, 6, 2.4, 2.2);
+  py(sc, [[10, 2.4], [32, 2.4], [32, 6.8], [24, 8.4], [13, 6.2]], 8, 15, M.zinc);
+  onZ(sc, rrect(12, 8.4, 31, 9.4, 0.2), 2.41, 'rgba(0,0,0,.22)');
+  return sc;
+}
+
 /**
  * Детали по номерам схемы. mount — где крепится; slot — узел из «Состава фурнитуры»;
  * view: edge — рисуется вдоль стороны (на схеме поворачивается по стороне), up — вид из комнаты (петли, ручка).
@@ -916,6 +1067,15 @@ export const PARTS = [
   { key: 'ext', no: 0, sku: 'XU.400', name: 'Удлинитель', about: 'Наращивает тягу привода с цапфой, когда створка выше, чем покрывает привод.', mount: 'sash', slot: 'ext', view: 'edge', build: (o) => extension({ L: 200, sku: 'XU.400-1', ...o }) },
   { key: 'microlift', no: 0, sku: 'MBU + ZM', name: 'Микролифт (приподниматель-блокиратор)', about: 'Ролик на створке накатывается на зацеп рамы и приподнимает створку; блокирует ручку при открытой створке.', mount: 'sash', slot: 'microlift', view: 'edge', build: microlift },
   { key: 'covers', no: 0, sku: 'N.RV, N.RN', name: 'Накладки петель', about: 'Узкие длинные крышки верхней и нижней петли рамы — по цвету.', mount: 'frame', slot: 'cover', view: 'up', build: covers },
+  { key: 'stay_sash_agb', no: 0, sku: 'A50510', name: 'Ножницы на створке AGB', about: 'AGB ARTech: планка с направляющей и ползуном, у петли — крюк вокруг угла створки; рубится со стороны угловой.', mount: 'sash', slot: 'scissors', view: 'edge', build: stayAgb },
+  { key: 'stay_frame_agb', no: 0, sku: 'A5192x', name: 'Ножницы на раме AGB с верхней петлёй створки', about: 'Рычаг от ползуна ножниц створки до шарнира: уголок шарнира — верхняя петля створки, ось — штифт A50790 в опоре.', mount: 'frame', slot: 'scissors', view: 'edge', build: stayFrameAgb },
+  { key: 'support_agb', no: 0, sku: 'A50711', name: 'Опора ножниц AGB (верхняя петля на раме)', about: 'Пластина на раму с проушиной: штифт A50790 соединяет её с уголком ножниц на раме.', mount: 'frame', slot: 'hinge_top', view: 'up', build: supportAgb },
+  { key: 'covers_agb', no: 0, sku: 'A51303', name: 'Накладки петель AGB', about: 'Комплект на обе петли: уголок ножниц и опора вверху, петля и угловая опора внизу.', mount: 'frame', slot: 'cover', view: 'up', build: coversAgb },
+  { key: 'dss_agb', no: 0, sku: 'A50190', name: 'Блокиратор DSS AGB', about: 'Не даёт повернуть ручку при открытой створке; ставится выше ручки, ответная планка — на раме.', mount: 'sash', slot: 'microlift', view: 'edge', build: dssAgb },
+  { key: 'screw_agb', no: 0, sku: 'G01809', name: 'Винт блокиратора AGB', about: 'Отдельный артикул к блокиратору DSS.', mount: 'sash', slot: 'microlift', view: 'up', build: screwAgb },
+  { key: 'dss_keeper_agb', no: 0, sku: 'A52300.BF.03', name: 'Ответная планка DSS AGB', about: 'Литая планка с горкой на раме у ручки — по ней работает язычок блокиратора.', mount: 'frame', slot: 'microlift', view: 'edge', build: dssKeeperAgb },
+  { key: 'joint_plate_agb', no: 0, sku: 'A50194', name: 'Соединительная планка AGB', about: 'Накладка на стык лицевых планок (рубку) привода, угловых и ножниц.', mount: 'sash', slot: 'extra', view: 'edge', build: jointPlateAgb },
+  { key: 'micro_agb', no: 0, sku: 'A51400.BF.24', name: 'Микровентиляция AGB', about: 'Ответная на раме под цапфу верхней угловой — створка приоткрывается на щель.', mount: 'frame', slot: 'extra', view: 'edge', build: microAgb },
   { key: 'handle', no: 0, name: 'Ручка', about: 'Оконная ручка с розеткой и квадратом 7 мм.', mount: 'sash', slot: 'handle', view: 'up', build: handle },
 ];
 export const PART = Object.fromEntries(PARTS.map((p) => [p.key, p]));
@@ -957,6 +1117,16 @@ const ICON = {
   'striker:agb': ['keeper_agb', {}, -18],
   'striker:agb_cap': ['keeper_cap_agb', {}, 0],
   cover: ['covers', {}, 0],
+  'agb:stay_sash': ['stay_sash_agb', { L: 150, slide: 70, sku: ' ' }, -30],
+  'agb:stay_frame': ['stay_frame_agb', { A: 110, lift: 18, sku: ' ' }, 0],
+  'agb:support': ['support_agb', {}, 0],
+  'agb:pin': ['pin', {}, 0],
+  'agb:covers': ['covers_agb', { part: 'top' }, 0],
+  'agb:dss': ['dss_agb', {}, -24],
+  'agb:screw': ['screw_agb', {}, 0],
+  'agb:dss_keeper': ['dss_keeper_agb', {}, -18],
+  'agb:plate': ['joint_plate_agb', {}, -18],
+  'agb:micro': ['micro_agb', {}, -18],
   striker: ['keeper', {}, -18],
   handle: ['handle', {}, 0],
 };

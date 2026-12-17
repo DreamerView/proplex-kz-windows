@@ -1,7 +1,7 @@
 // Картинки фурнитуры (SVG-строки для v-html): варианты комплектации, узлы створки, открывания.
 // Цвет — currentColor, заливка — полупрозрачная, поэтому иконки работают на любом фоне и в выбранной плитке.
 
-import { partIcon, keeperLook } from './parts.js';
+import { partIcon, keeperLook, agbLook } from './parts.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const svg = (body) => '<svg viewBox="0 0 48 48" class="hwi" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
@@ -340,8 +340,8 @@ export const kitIconKey = (r) => {
   if (r.slot === 'striker' && keeperLook(r.sku)) return 'striker:' + keeperLook(r.sku);
   return r.slot || 'extra';
 };
-/** Значок строки комплекта — та же деталь, что на схеме сборки. */
-export const kitIcon = (r) => slotIcon(kitIconKey(r));
+/** Значок строки комплекта — та же деталь, что на схеме сборки (у AGB ARTech — свои: ножницы на створке и на раме, опора, штифт, накладки, DSS…). */
+export const kitIcon = (r) => slotIcon(agbLook(r.sku) ? 'agb:' + agbLook(r.sku) : kitIconKey(r));
 
 /** Узлы створки: понятное название, что это, где на створке, по какому размеру подбирается. */
 export const SLOT_INFO = {

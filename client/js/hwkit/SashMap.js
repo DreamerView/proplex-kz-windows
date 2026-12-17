@@ -84,7 +84,7 @@ export default {
       const list = [
         ['hinge_top', x0 - 11, y0 - 11, c, c], ['hinge_bottom', x0 - 11, y1 - c + 11, c, c],
         ['cover', x0 - m + 2, y0 + c + 2, m - 5, 26],
-        ['scissors_drive', x0, y0 + c + 4, t, sh * 0.26], ['mid_press', x0, y0 + sh * 0.47, t, sh * 0.11], ['hinge_mid', x0 - 11, y0 + sh * 0.62, c, 22],
+        ['scissors_drive', x0, y0 + c + 4, t, sh * 0.26], ['mid_press', x0, y0 + sh * 0.66, t, sh * 0.1], ['hinge_mid', x0 - 11, y0 + sh * 0.5, c, 22],
         ['scissors', x0 + c, y0, sw * 0.5, t], ['aux_drive', x0 + c + sw * 0.5 + 4, y0, Math.max(14, sw - 2 * c - sw * 0.5 - 8), t],
         ['corner', x1 - c, y0, c, c], ['corner', x1 - c, y1 - c, c, c],
         ['ext', x1 - t, y0 + c + 4, t, sh * 0.2], ['drive', x1 - t, y0 + sh * 0.34, t, sh * 0.32],
@@ -107,23 +107,46 @@ export default {
       const { x0, y0, x1, y1, kx, ky, W, H } = g.value;
       const out = [];
       const used = { handle: 0, hinge: 0, top: 0, bottom: 0 };
+      // последняя деталь стороны: [от, до, держится за дальний конец] — удлинитель идёт за ней (как в расчёте)
+      const tail = {};
       const sideOf = (s) => (s.startsWith('corner_') ? (s[7] === 't' ? 'top' : 'bottom') : s);
       for (const r of props.parts) {
         if (['handle', 'cover', 'striker'].includes(r.slot) || r.mount === 'frame') continue;
-        const side = sideOf(r.side || 'handle');
+        const side = r.slot === 'mid_press' ? 'hinge' : sideOf(r.side || 'handle');
         if (!(side in used)) continue;
         const vert = side === 'handle' || side === 'hinge';
         const L = vert ? H : W;
-        const len = Math.min(L, +r.part_len || (String(r.slot).startsWith('hinge') ? 70 : 140));
+        const ext = r.slot === 'ext';
+        const copies = ext && props.opening !== 'tilt' ? Math.max(1, Math.min(4, Math.ceil(+r.qty || 1))) : 1;
+       for (let cp = 0; cp < copies; cp++) {
+        let len = Math.min(L, +r.part_len || (r.slot === 'mid_press' ? 96 : String(r.slot).startsWith('hinge') ? 70 : 140));
         let from = r.part_from == null ? null : +r.part_from;
-        if (from == null) {
+        // по низу отступ в составе — от угла ручки (как в расчёте), здесь по горизонтали отсчёт — от стороны петель
+        const flipB = side === 'bottom' && !(r.side || '').startsWith('corner_');
+        let high = from != null && (from < 0) !== flipB;
+        if (ext && tail[side]) {
+          const [lo, hi, hg] = tail[side];
+          high = hg;
+          from = hg ? lo - len : hi;
+          if (from < 0) { len += from; from = 0; }
+          len = Math.min(len, L - from);
+          if (len < 20) break;
+        } else if (r.slot === 'mid_press') {
+          // средний прижим — ниже ручки: посередине между её высотой и нижней петлёй
+          from = Math.max(20, Math.min(L - len - 20, (L / 2 + 60) / 2 - len / 2));
+        } else if (from == null) {
           if ((r.side || '').startsWith('corner_')) from = r.side[8] === 'h' ? L - len : 0;
           else if (r.slot === 'drive' || r.slot === 'aux_drive') from = Math.max(0, (L - len) / 2);
           else if (r.slot === 'hinge_top') from = L - len;
           else if (r.slot === 'hinge_bottom') from = 0;
           else from = used[side];
-        } else if (from < 0) from = L - len + from;
+        } else {
+          if (from < 0) from = L - len + from;
+          if (flipB) from = L - len - from;
+          from = Math.max(0, Math.min(from, L - len));
+        }
         used[side] = Math.min(L, Math.max(used[side], from + len));
+        if (+r.part_len) tail[side] = [from, from + len, high];
         const n = out.filter((p) => p.side === side).length;
         const off = 7 + (n % 3) * 4;
         let a, b, c, d;
@@ -139,12 +162,13 @@ export default {
         if (right.value) { a = g.value.VW - a; c = g.value.VW - c; }
         // Цапфы: по «Цапфы, мм» детали (мм от начала, у угла — v:/h:, у привода — g: и ±от ручки), иначе равномерно
         const cams = [];
-        const q = Math.max(1, Math.round(+r.qty || 1));
+        const q = copies > 1 ? 1 : Math.max(1, Math.round(+r.qty || 1));
         // «g:400» — привод с ручкой по центру (G2 из каталога — для справки), «+118» / «-349» — цапфа от оси ручки; иначе — мм от начала детали
         const toks = String(r.cam_pos || '').split(',').map((v) => v.trim()).filter(Boolean);
         const hp = len / 2;
-        const pos = toks.filter((v) => !/^g:/i.test(v)).map((v) => (/^[+-]/.test(v) ? hp + parseFloat(v) : parseFloat(v.replace(/^[vh]:/i, '')))).filter((v) => v >= 0 && v <= len);
-        const ts = pos.length ? pos.map((v) => v / len) : Array.from({ length: +r.locks || 0 }, (_, i) => (i + 0.5) / r.locks);
+        const pos = r.slot === 'mid_press' ? [len / 2] : toks.filter((v) => !/^g:/i.test(v)).map((v) => (/^[+-]/.test(v) ? hp + parseFloat(v) : parseFloat(v.replace(/^[vh]:/i, '')))).filter((v) => v >= 0 && v <= len);
+        // цапфы — от начала детали; по низу начало — у угла ручки (как в расчёте)
+        const ts = pos.length ? pos.map((v) => (flipB ? 1 - v / len : v / len)) : Array.from({ length: +r.locks || 0 }, (_, i) => (i + 0.5) / r.locks);
         for (let k = 0; k < q; k++) for (const t of ts) cams.push([a + (c - a) * t, b + (d - b) * t]);
         const cls = String(r.slot).startsWith('hinge') || r.slot === 'mid_press' ? 'hinge' : String(r.slot).startsWith('scissors') ? 'sc' : r.slot === 'drive' ? 'drive' : 'other';
         // Планка: ширина 5, петли — 9 (корпус шарнира)
@@ -161,6 +185,7 @@ export default {
           arm = 'M' + (hx + dir * 6) + ' ' + b + 'L' + (hx + dir * lw * 0.55) + ' ' + (b + Math.min(28, lw * 0.3));
         }
         out.push({ side, slot: r.slot, cams, cls, ...geo, rr: wd / 2, shine, fill, box, arm });
+       }
       }
       return out;
     });

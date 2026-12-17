@@ -397,10 +397,12 @@ export default {
             <details class="hwk-st hwk__more"><summary>Ещё: длина, положение, текст условия</summary>
               <div class="hwk-f4">
                 <label class="field"><span>Длина детали, мм</span><input type="number" v-model.number="rule.part_len"></label>
-                <label class="field"><span>Отступ от угла, мм</span><input type="number" v-model.number="rule.part_from" title="Меньше 0 — от дальнего конца стороны"></label>
+                <label class="field"><span>Отступ от угла, мм</span><input type="number" v-model.number="rule.part_from" title="Меньше 0 — от дальнего конца стороны. Удлинитель встаёт сцепкой к концу предыдущей детали этой стороны (привода, привода ножниц) — отступ ему нужен, только если деталей перед ним нет"></label>
                 <label class="field"><span>Порядок</span><input type="number" v-model.number="rule.sort"></label>
                 <label class="field"><span>Примечание</span><input v-model="rule.note"></label>
               </div>
+              <p v-if="rule.slot === 'ext'" class="muted small">Удлинитель цепляется к концу предыдущей детали стороны (по «Порядку»), «2 шт» — два подряд.</p>
+              <p v-if="rule.slot === 'mid_press'" class="muted small">Средний прижим ставится на стороне петель ниже ручки — посередине между ней и нижней петлёй, чтобы низ не продувало.</p>
               <label class="field"><span>Условие текстом <small class="muted">пробел — «и», «|» — «или», «!» — «нет»</small></span>
                 <input v-model="rule.opt" class="hwk__mono" @input="reparse"></label>
             </details>

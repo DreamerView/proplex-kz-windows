@@ -281,10 +281,10 @@ export function sashKit(cell) {
     if (key === 'mid_press') opt.part = 'sash';
     kit.push({ key, side, at, L: key === 'mid_press' ? 96 : L, sku: sg.sku, keepers, opt });
   }
-  // средний прижим без места в расчёте — посередине стороны петель; против его цапфы — своя ответная часть (PN.R / PS.R)
+  // средний прижим без места в расчёте (старые расчёты) — ниже ручки, между ней и нижней петлёй; против его цапфы — своя ответная часть (PN.R / PS.R)
   const mpS = items.find((i) => i.slot === 'mid_press' && i.mount !== 'frame'), mpF = items.find((i) => i.slot === 'mid_press' && i.mount === 'frame');
   if (mpS && !segs.some((q) => q.sku === mpS.sku)) {
-    kit.push({ key: 'mid_press', side: 'right', at: H / 2 - 48, L: 96, sku: mpS.sku, keepers: [{ d: 56, k: mpF?.sku || '' }], opt: { part: 'sash' } });
+    kit.push({ key: 'mid_press', side: 'right', at: Y(s.y + s.h * 0.74) - 48, L: 96, sku: mpS.sku, keepers: [{ d: 56, k: mpF?.sku || '' }], opt: { part: 'sash' } });
   }
   // петли: группы у верхнего и нижнего угла стороны петель (после отражения — справа)
   const hingeItems = items.filter((i) => /^hinge_/.test(i.slot));

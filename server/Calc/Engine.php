@@ -2080,9 +2080,12 @@ final class Engine
                     // С длиной детали / положением цапф — точно на чертёж; без них — равномерно по стороне
                     if (!empty($it['part_len']) || trim((string)($it['cam_pos'] ?? '')) !== '') $this->hwParts[] = $it;
                     else $plan[$it['lock_side']] = ($plan[$it['lock_side']] ?? 0) + (int)$it['locks'] * (int)ceil($q);
-                } elseif (!empty($it['part_len'])) {
-                    $this->hwParts[] = $it; // деталь без цапф — только рисунок
+                } elseif (!empty($it['part_len']) || (($it['slot'] ?? '') === 'mid_press' && ($it['mount_on'] ?? 'sash') !== 'frame')) {
+                    $this->hwParts[] = $it; // деталь без цапф — только рисунок; средний прижим — ещё и точка прижима на стороне петель
                 }
+                // Рамная часть среднего прижима — ответная к его точке прижима
+                if (($it['slot'] ?? '') === 'mid_press' && ($it['mount_on'] ?? '') === 'frame') $this->hwKeepers[] = ['sku' => (string)$it['sku'],
+                    'name' => (string)$it['name'], 'side' => 'mid_press', 'per' => 'item'];
                 // Ответные планки на раме — подписать на чертеже у цапф, в которые они ставятся
                 if (($it['slot'] ?? '') === 'striker') $this->hwKeepers[] = ['sku' => (string)$it['sku'], 'name' => (string)$it['name'],
                     'side' => (string)($it['lock_side'] ?? ''), 'per' => (string)($it['per'] ?? 'item')];
@@ -2651,6 +2654,11 @@ final class Engine
     private static function keeperFor(array $keepers, string $side, string $kind): ?array
     {
         if (!$keepers) return null;
+        if ($side === 'mid_press') {
+            foreach ($keepers as $k) if ($k['side'] === 'mid_press') return $k;
+            return null;
+        }
+        $keepers = array_values(array_filter($keepers, fn($k) => $k['side'] !== 'mid_press'));
         $isTilt = fn($k) => (bool)preg_match('/зацеп\s+откидн|шпингалет/ui', $k['name']);
         $tilt = array_values(array_filter($keepers, $isTilt));
         $perim = array_values(array_filter($keepers, fn($k) => !$isTilt($k)));
@@ -2721,6 +2729,8 @@ final class Engine
         $locks = [];
         $segs = [];
         $handleAt = null;
+        // Занятое на стороне последней деталью: [от, до, висит от дальнего конца] — удлинитель продолжает её
+        $tail = [];
         foreach ($parts as $it) {
             $side = (string)$it['lock_side'];
             $n = (int)$it['locks'];
@@ -2744,6 +2754,20 @@ final class Engine
                         $locks[] = $leg === 'v' ? [$x0 + $vx * min($d, $lv), $y0 + $vy * min($d, $lv), $sku, $side] : [$x0 + $ux * min($d, $lh), $y0 + $uy * min($d, $lh), $sku, $side];
                     }
                 }
+                continue;
+            }
+            // Средний прижим — на стороне петель ниже ручки: посередине между высотой ручки и нижней петлёй (≈60 мм от низа),
+            // чтобы низ стороны петель не продувало. «Цапфы, мм» — мм от низа стороны или ±мм от высоты ручки
+            if (($it['slot'] ?? '') === 'mid_press') {
+                if ($tilt) continue;
+                [$x0, $y0, $dx, $dy, $sideLen] = $edge['hinge'];
+                $grip = $B - ($handleAt ? $handleAt[1] : $hy);
+                $p = ($grip + 60) / 2;
+                if ($pos && is_numeric(ltrim($pos[0], '+-'))) $p = $pos[0][0] === '+' || $pos[0][0] === '-' ? $grip + (float)$pos[0] : (float)$pos[0];
+                $plen = $len > 0 ? $len : 96.0;
+                $p = max($plen / 2 + 20, min($sideLen - $plen / 2 - 20, $p));
+                $segs[] = [$x0 + $dx * ($p - $plen / 2), $y0 + $dy * ($p - $plen / 2), $x0 + $dx * ($p + $plen / 2), $y0 + $dy * ($p + $plen / 2), $sku];
+                $locks[] = [$x0 + $dx * $p, $y0 + $dy * $p, $sku, 'mid_press'];
                 continue;
             }
             if (!isset($edge[$side])) continue;
@@ -2772,7 +2796,10 @@ final class Engine
                     $len = $len > 0 ? min($len, $sideLen - 40) : 0;
                     $from = max(0, min($hp - $len / 2, $sideLen - $len));
                 }
-                if ($len > 0) $segs[] = [$x0 + $dx * $from, $y0 + $dy * $from, $x0 + $dx * ($from + $len), $y0 + $dy * ($from + $len), $sku];
+                if ($len > 0) {
+                    $segs[] = [$x0 + $dx * $from, $y0 + $dy * $from, $x0 + $dx * ($from + $len), $y0 + $dy * ($from + $len), $sku];
+                    $tail[$side] = [$from, $from + $len, false];
+                }
                 // Цапфа на отрубленной части привода (створка меньше наибольшей в диапазоне) или за стороной не ставится
                 foreach (array_merge(array_map(fn($o) => $hp + $o, $rel), array_map(fn($p) => $from + $p, $abs)) as $p) {
                     if ($p < 15 || $p > $sideLen - 15 || ($len > 0 && ($p < $from - 1 || $p > $from + $len + 1))) continue;
@@ -2780,32 +2807,57 @@ final class Engine
                 }
                 continue;
             }
-            $centered = $it['part_from'] === null || $it['part_from'] === '';
-            // Привод по центру ручки — между угловыми переключателями (~140 мм с каждого угла). Длина L в каталоге —
-            // под наибольший размер диапазона; на створке меньше привод «садится» короче, цапфы — пропорционально.
-            $avail = $centered ? max(100, $sideLen - 280) : $sideLen;
-            $k = $len > $avail ? $avail / $len : 1.0;
-            $len = $len > 0 ? min($len, $avail) : $sideLen;
-            if ($centered && !$tilt && $side === 'handle') $from = ($B - $hy) - $len / 2;
-            elseif ($centered && $tilt && in_array($side, ['top', 'handle'], true)) $from = ($cx - $L) - $len / 2;
-            // Отрицательный отступ — от дальнего конца стороны (привод ножниц и удлинители висят от верхнего угла петель)
-            elseif ((float)$it['part_from'] < 0) $from = $sideLen - $len + (float)$it['part_from'];
-            else $from = (float)($it['part_from'] ?? 0);
-            $from = max(0, min($from, $sideLen - $len));
-            if (!empty($it['part_len'])) $segs[] = [$x0 + $dx * $from, $y0 + $dy * $from, $x0 + $dx * ($from + $len), $y0 + $dy * ($from + $len), $sku];
-            if ($n <= 0) continue;
-            // Цапфы по чертежу: у привода по центру — пропорционально укорочению; у детали от угла (ножницы, удлинители) — на месте,
-            // а за обрезанным концом — нет (деталь рубится с дальнего конца)
-            $ps = $pos ? array_map(fn($p) => (float)$p * ($centered ? $k : 1.0), $pos) : $span(60, max(60, $len - 60), $n);
-            if (!$pos && $centered) {
-                // Цапфы привода — в стороне от ручки
-                $mid = $len / 2;
-                $ps = array_map(fn($p) => abs($p - $mid) < 90 ? $p + ($p <= $mid ? -110 : 110) : $p, $ps);
-            }
-            foreach ($ps as $p) {
-                if ($pos && !$centered && $p > $len + 1) continue;
-                $p = max(0, min($p, $len));
-                $locks[] = [$x0 + $dx * ($from + $p), $y0 + $dy * ($from + $p), $sku, $side];
+            $len0 = $len;
+            $isExt = ($it['slot'] ?? '') === 'ext';
+            // Удлинителей «2 шт» — два подряд по стороне (у фрамуги — по одному на каждой стороне, рисуется один)
+            $copies = $isExt && !$tilt ? max(1, min(4, (int)ceil((float)$it['qty']))) : 1;
+            for ($cp = 0; $cp < $copies; $cp++) {
+                $len = $len0;
+                $centered = $it['part_from'] === null || $it['part_from'] === '';
+                $cut = 0.0;
+                if ($isExt && isset($tail[$side])) {
+                    // Удлинитель — сцепкой к концу предыдущей детали стороны (привода ножниц, привода, другого удлинителя):
+                    // висит ниже неё, если та висит от дальнего угла, иначе — дальше от угла. Не влезает — рубится со свободного конца
+                    [$lo, $hi, $neg] = $tail[$side];
+                    $centered = false;
+                    $k = 1.0;
+                    $len = $len > 0 ? $len : 200.0;
+                    $from = $neg ? $lo - $len : $hi;
+                    if ($from < 0) { $cut = -$from; $len -= $cut; $from = 0; }
+                    if ($from + $len > $sideLen) $len = $sideLen - $from;
+                    if ($len < 30) break;
+                } else {
+                    $neg = !$centered && (float)$it['part_from'] < 0;
+                    // Привод по центру ручки — между угловыми переключателями (~140 мм с каждого угла). Длина L в каталоге —
+                    // под наибольший размер диапазона; на створке меньше привод «садится» короче, цапфы — пропорционально.
+                    $avail = $centered ? max(100, $sideLen - 280) : $sideLen;
+                    $k = $len > $avail ? $avail / $len : 1.0;
+                    $len = $len > 0 ? min($len, $avail) : $sideLen;
+                    if ($centered && !$tilt && $side === 'handle') $from = ($B - $hy) - $len / 2;
+                    elseif ($centered && $tilt && in_array($side, ['top', 'handle'], true)) $from = ($cx - $L) - $len / 2;
+                    // Отрицательный отступ — от дальнего конца стороны (привод ножниц и удлинители висят от верхнего угла петель)
+                    elseif ($neg) $from = $sideLen - $len + (float)$it['part_from'];
+                    else $from = (float)($it['part_from'] ?? 0);
+                    $from = max(0, min($from, $sideLen - $len));
+                }
+                if (!empty($it['part_len'])) {
+                    $segs[] = [$x0 + $dx * $from, $y0 + $dy * $from, $x0 + $dx * ($from + $len), $y0 + $dy * ($from + $len), $sku];
+                    $tail[$side] = [$from, $from + $len, $neg];
+                }
+                if ($n <= 0) continue;
+                // Цапфы по чертежу: у привода по центру — пропорционально укорочению; у детали от угла (ножницы, удлинители) — на месте,
+                // а за обрезанным концом — нет (деталь рубится с дальнего конца; удлинитель в цепочке — со свободного)
+                $ps = $pos ? array_map(fn($p) => (float)$p * ($centered ? $k : 1.0) - $cut, $pos) : $span(60, max(60, $len - 60), $n);
+                if (!$pos && $centered) {
+                    // Цапфы привода — в стороне от ручки
+                    $mid = $len / 2;
+                    $ps = array_map(fn($p) => abs($p - $mid) < 90 ? $p + ($p <= $mid ? -110 : 110) : $p, $ps);
+                }
+                foreach ($ps as $p) {
+                    if ($pos && !$centered && ($p > $len + 1 || $p < -1)) continue;
+                    $p = max(0, min($p, $len));
+                    $locks[] = [$x0 + $dx * ($from + $p), $y0 + $dy * ($from + $p), $sku, $side];
+                }
             }
         }
         return [$locks, $segs, $handleAt];

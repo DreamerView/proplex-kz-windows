@@ -19,7 +19,7 @@ final class AdminController
             'code' => 's', 'brand' => 'so', 'brand_id' => 'in', 'openings' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
             'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'i', 'glass_gap' => 'i',
             'mullion_add' => 'i', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'i', 'weld_allow' => 'i', 'reinf_inset' => 'i', 'reinf_inset_mullion' => 'i', 'screw_step_frame' => 'in', 'screw_step_sash' => 'in', 'screw_step_mullion' => 'in', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
-            'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f',
+            'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f', 'hw_axis' => 'in', 'bead_table' => 'b',
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
@@ -50,6 +50,8 @@ final class AdminController
         'glazing_rules' => ['system_id' => 'in', 'name' => 's', 'profile' => 's', 'glass_from' => 'fn', 'glass_to' => 'fn', 'article_id' => 'i', 'basis' => 's',
             'qty' => 'f', 'size_mm' => 'f', 'note' => 'so', 'active' => 'b', 'sort' => 'i'],
         'mosq_kit' => ['system_id' => 'i', 'article_id' => 'i', 'per' => 's', 'qty' => 'f', 'note' => 'so', 'sort' => 'i'],
+        // Штапик × уплотнитель остекления → толщина заполнения (таблица техкаталога по системе)
+        'bead_fit' => ['system_id' => 'i', 'bead_id' => 'i', 'seal_id' => 'i', 'glass_from' => 'f', 'glass_to' => 'f', 'note' => 'so', 'active' => 'b', 'sort' => 'i'],
         // Монтаж: типы стены, слои шва, услуги (доставка, кран…)
         'wall_types' => ['name' => 's', 'rate_pct' => 'f', 'fix_grp' => 'so', 'embed_mm' => 'i',
             'gap_side' => 'in', 'gap_top' => 'in', 'gap_bottom' => 'in', 'note' => 'so', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
@@ -167,7 +169,7 @@ final class AdminController
     {
         $t = ['articles' => 'Материал', 'hw_articles' => 'Фурнитура', 'hw_items' => 'Состав фурнитуры', 'colors' => 'Цвет', 'glass' => 'Заполнение', 'systems' => 'Система',
             'settings' => 'Настройка', 'hardware' => 'Набор фурнитуры', 'hw_options' => 'Опция фурнитуры', 'kit_rules' => 'Правило комплектации', 'reinf_catalog' => 'Армирование',
-            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'mosq_kit' => 'Комплект сетки', 'wall_types' => 'Тип стены', 'mount_fixings' => 'Крепёж монтажа', 'seam_layers' => 'Слой шва', 'install_services' => 'Услуга монтажа', 'glass_sheets' => 'Формат листа стекла', 'shop_stations' => 'Участок цеха'][$table] ?? $table;
+            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'bead_fit' => 'Штапик и уплотнитель', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'mosq_kit' => 'Комплект сетки', 'wall_types' => 'Тип стены', 'mount_fixings' => 'Крепёж монтажа', 'seam_layers' => 'Слой шва', 'install_services' => 'Услуга монтажа', 'glass_sheets' => 'Формат листа стекла', 'shop_stations' => 'Участок цеха'][$table] ?? $table;
         $name = trim(implode(' ', array_filter([$row['sku'] ?? $row['code'] ?? null, $row['name'] ?? $row['label'] ?? $row['formula'] ?? null], fn($v) => $v !== null && $v !== ''))) ?: ('#' . ($row['id'] ?? ''));
         return "$t: " . mb_substr($name, 0, 120);
     }
@@ -190,6 +192,7 @@ final class AdminController
             'hw_articles' => 'catalog_id, sort, grp, sku, id',
             'hw_option_items' => 'option_id, sort, id',
             'glazing_rules' => 'sort, id',
+            'bead_fit' => 'system_id, sort, id',
             'glass_sheets' => 'sort, w, h, id',
             'shop_stations' => 'sort, id',
             default => 'id',
@@ -320,6 +323,9 @@ final class AdminController
             $pdo->prepare('DELETE FROM ' . self::table('hw_articles') . ' WHERE catalog_id = ?')->execute([$id]);
         }
         if ($p['table'] === 'hw_options') Database::pdo()->prepare('DELETE FROM ' . self::table('hw_option_items') . ' WHERE option_id = ?')->execute([$id]);
+        // Штапик или уплотнитель удалён — его строки в таблице «штапик × уплотнитель» тоже; система — вся её таблица
+        if ($p['table'] === 'articles') Database::pdo()->prepare('DELETE FROM ' . self::table('bead_fit') . ' WHERE bead_id = ? OR seal_id = ?')->execute([$id, $id]);
+        if ($p['table'] === 'systems') Database::pdo()->prepare('DELETE FROM ' . self::table('bead_fit') . ' WHERE system_id = ?')->execute([$id]);
         // Фурнитура — вместе с её составом
         if ($p['table'] === 'hardware') {
             Database::pdo()->prepare('DELETE FROM ' . self::table('hw_items') . ' WHERE hardware_id = ?')->execute([$id]);

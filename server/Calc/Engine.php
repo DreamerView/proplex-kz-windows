@@ -1116,8 +1116,9 @@ final class Engine
         $price = $glass['kind'] !== 'panel' && $own > 0 ? $own : (float)$glass['price_m2'];
         $this->line('glass_' . $glass['id'] . '_shape', $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
             $glass['name'] . ' — фигурный (' . mb_strtolower($names[$type] ?? $type) . '), по габариту ' . round($gw) . '×' . round($gh), 'м²', $price, $billed, $area, 30);
-        // Штапик и уплотнитель — по внутреннему контуру
-        $bead = $this->pick('bead', (int)$glass['thickness']);
+        // Штапик и уплотнитель — по внутреннему контуру (пара по таблице системы, если она включена)
+        $pair = $this->beadPair((int)$glass['thickness']);
+        $bead = $pair[0] ?? $this->pick('bead', (int)$glass['thickness']);
         $perim = 0.0;
         foreach ($light as $i => $e) {
             $len = self::edgeLen($e);
@@ -1126,7 +1127,7 @@ final class Engine
             $this->beadM += $len / 1000;
             if ($e['type'] === 'arc') $bendM += $len / 1000;
         }
-        if (!$this->sealPulled) $this->add($this->sealArt('seal_glass', (int)($this->catalog->glass($glassId)['thickness'] ?? 0)), 2 * $perim / 1000);
+        if (!$this->sealPulled) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)($this->catalog->glass($glassId)['thickness'] ?? 0)), 2 * $perim / 1000);
         if ($bendM > 0) {
             $this->line('lab_arch', 'Работа: сборка', '', 'Гибка арки (рама и штапик)', 'м', (float)($this->set['arch_bend_m'] ?? 0), $bendM, $bendM, 61);
         }
@@ -1857,14 +1858,15 @@ final class Engine
         // Прилегания заполнения (настройки по системе: профиль × толщина) — штапик, уплотнитель, подкладки и др.
         $adj = $this->adjacency($glass, [$r['w'], $r['w'], $r['h'], $r['h']]);
         $bead = null;
+        $pair = $this->beadPair((int)$glass['thickness']);
         foreach ([[$r['w'], 'гор.'], [$r['w'], 'гор.'], [$r['h'], 'верт.'], [$r['h'], 'верт.']] as $k => [$len, $side]) {
             if (!empty($adj['bead'][$k])) continue; // штапик по прилеганию
-            $bead ??= $this->pick('bead', (int)$glass['thickness']);
+            $bead ??= $pair[0] ?? $this->pick('bead', (int)$glass['thickness']);
             // Штапик стоит изнутри — ламинируется только внутренним цветом (если включено lam_bead)
             $this->profileArticle($bead, $len, "Штапик $side", false, 45, null, ($this->set['lam_bead'] ?? '1') !== '0' ? 'in' : null);
             $this->beadM += $len / 1000;
         }
-        if (empty($adj['seal']) && !$this->sealPulled) $this->add($this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
+        if (empty($adj['seal']) && !$this->sealPulled) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
         $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
         return [
             'rect' => $r,
@@ -2023,9 +2025,24 @@ final class Engine
     {
         $defs = $this->catalog->hwParams((int)$hw['id']);
         $chosen = array_merge(array_filter((array)($this->c['hw_params'] ?? []), 'is_scalar'), array_filter((array)($node['hw_params'] ?? []), 'is_scalar'));
-        $vals = HwKit::resolve($defs, array_map('strval', $chosen), $codes, $this->acc['hinge_cover']['name'] ?? null);
+        // Ось фурнитурного паза — из профильной системы (если задана), пока её не выбрали на изделии / створке;
+        // у паза 9 мм и зацепы — под KBE 9 (если профиль зацепов не выбран)
+        $axis = (int)($this->sys['hw_axis'] ?? 0);
+        if ($axis > 0) {
+            $byCode = array_column($defs, null, 'code');
+            if (!isset($chosen['axis']) && isset($byCode['axis']) && isset(HwKit::vals((string)$byCode['axis']['vals'])[(string)$axis])) $chosen['axis'] = (string)$axis;
+            if ((string)($chosen['axis'] ?? '') === '9' && !isset($chosen['prof']) && isset($byCode['prof']) && isset(HwKit::vals((string)$byCode['prof']['vals'])['k9'])) $chosen['prof'] = 'k9';
+        }
+        // Цвет накладок («@hinge_cover»): свой цвет ручки створки → накладки петель изделия → цвет ручки изделия
+        $vals = HwKit::resolve($defs, array_map('strval', $chosen), $codes, $this->sashHandleColor($node)['name'] ?? $this->acc['hinge_cover']['name'] ?? $this->acc['handle']['name'] ?? null);
         $vals['hand'] = str_ends_with($type, '_l') ? 'L' : (str_ends_with($type, '_r') ? 'R' : '');
         return $vals;
+    }
+
+    /** Свой цвет ручки створки (node.acc_handle) или null. */
+    private function sashHandleColor(array $node): ?array
+    {
+        return !empty($node['acc_handle']) ? $this->catalog->accColor('handle', (int)$node['acc_handle']) : null;
     }
 
     private function hardware(string $kind, array $sash, int $n, array $node = [], int $glassId = 0, string $type = ''): void
@@ -2068,10 +2085,11 @@ final class Engine
                 $q = $row['qty'];
                 // Цвет детали — по цвету накладок петель или ручки (декоры, накладки): в наименовании и отдельной строкой в закупке
                 $col = in_array($it['color_by'] ?? '', ['hinge_cover', 'handle'], true) ? ($this->acc[$it['color_by']] ?? null) : null;
+                if (($it['color_by'] ?? '') === 'handle') $col = $this->sashHandleColor($node) ?? $col;
                 $colNote = $col ? " (цвет: {$col['name']})" : '';
                 $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
-                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind)];
+                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params)];
                 $this->line(($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']) . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
                     $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 40);
                 // Саморезы детали: свой артикул — сразу в спецификацию; иначе — общим правилом «саморезы по составу комплекта»
@@ -3212,6 +3230,30 @@ final class Engine
             foreach ($list as $a) if ($a['glass_from'] === null && $a['glass_to'] === null) return $a;
         }
         return $this->pick($role);
+    }
+
+    /**
+     * Штапик и уплотнитель остекления по таблице системы («штапик × уплотнитель → толщина заполнения», как в техкаталоге):
+     * только если у системы включено «по таблице». Уплотнитель выбран в изделии — ищется штапик под него; не выбран — первая
+     * пара по порядку таблицы. Нет пары — null (штапик по толщине и уплотнитель системы, как без таблицы) и предупреждение.
+     * @return array{0: array, 1: array}|null [штапик, уплотнитель]
+     */
+    private function beadPair(int $glassMm): ?array
+    {
+        if (empty($this->sys['bead_table']) || $glassMm <= 0) return null;
+        $want = (int)(($this->c['extras'] ?? [])['seal_glass_id'] ?? 0);
+        $any = false;
+        foreach ($this->catalog->beadFit((int)$this->sys['id']) as $r) {
+            $b = $this->catalog->article((int)$r['bead_id']);
+            $s = $this->catalog->article((int)$r['seal_id']);
+            if (!$b || !$s) continue; // выключенный штапик или уплотнитель — строка не действует
+            if ($want && (int)$s['id'] !== $want) continue;
+            $any = true;
+            if ($glassMm >= (float)$r['glass_from'] && $glassMm <= (float)$r['glass_to']) return [$b, $s];
+        }
+        if ($any) $this->warnOnce("По таблице штапиков системы {$this->sys['name']} нет штапика под заполнение $glassMm мм"
+            . ($want ? ' с выбранным уплотнителем' : '') . ' — взят штапик по толщине');
+        return null;
     }
 
     /** Артикул системы по роли; для штапика — под толщину заполнения. */

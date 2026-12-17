@@ -83,6 +83,10 @@ final class BaseExchangeController
                     'system' => self::strip(array_diff_key($s, array_flip(['brand', 'sort'])), $prices) + ['sort' => (int)$s['sort']],
                     'articles' => array_map(fn($a) => self::strip($a, $prices) + ['fit_skus' => array_values(array_filter(array_map(fn($x) => $skuById[(int)$x] ?? null, explode(',', (string)$a['fit_ids']))))], $arts),
                     'sash_limits' => $rules('sash_limits'), 'kit_rules' => $rules('kit_rules'), 'glazing_rules' => $rules('glazing_rules'),
+                    // Штапик × уплотнитель → толщина: штапик и уплотнитель — по артикулу своей системы
+                    'bead_fit' => array_map(fn($x) => array_diff_key(self::strip($x, $prices), ['bead_id' => 1, 'seal_id' => 1])
+                        + ['bead_sku' => $skuById[(int)$x['bead_id']] ?? null, 'seal_sku' => $skuById[(int)$x['seal_id']] ?? null],
+                        $pdo->query('SELECT * FROM ' . self::t('bead_fit') . " WHERE system_id = $sid ORDER BY sort, id")->fetchAll()),
                     'hardware' => $hw, 'off' => $off,
                 ];
             }
@@ -230,6 +234,17 @@ final class BaseExchangeController
                         $row['article_id'] = $aid;
                     }
                     self::upsert($t, null, $keep($row) + ['system_id' => $sid], $apply);
+                }
+            }
+            // Таблица штапиков — заменяется целиком; штапик и уплотнитель — по артикулу своей системы
+            if (isset($S['bead_fit'])) {
+                if ($apply) $pdo->prepare('DELETE FROM ' . self::t('bead_fit') . ' WHERE system_id = ?')->execute([$sid]);
+                foreach ((array)$S['bead_fit'] as $row) {
+                    $bead = $skuId[$row['bead_sku'] ?? ''] ?? null;
+                    $seal = $skuId[$row['seal_sku'] ?? ''] ?? null;
+                    unset($row['bead_sku'], $row['seal_sku']);
+                    if (!$bead || !$seal) { $rep['notes'][] = "{$sys['name']}: строка таблицы штапиков — нет штапика или уплотнителя, пропущена"; continue; }
+                    self::upsert('bead_fit', null, $keep($row) + ['system_id' => $sid, 'bead_id' => $bead, 'seal_id' => $seal], $apply);
                 }
             }
             // Подключённая фурнитура — по названию набора (если такой набор есть)

@@ -308,7 +308,17 @@ const SLOT = {
     + cam(24, 15, 2.6) + screw(16, 30) + screw(32, 30),
 };
 /** Значок узла: рисунок самой детали (parts.js); узлам без рисунка — схематичный значок. */
-export const slotIcon = (slot) => partIcon(slot) || real(SLOT[slot] || SLOT.extra);
+export const slotIcon = (slot) => partIcon(slot) || real(SLOT[String(slot).split(':')[0]] || SLOT.extra);
+/** Откидной зацеп (XZSP, ZVO — «Зацеп откидной…»), а не периметральный. */
+export const isTiltKeeper = (sku, name) => /^(XZSP|ZVO)/i.test(sku || '') || /зацеп\s+откидн/i.test(name || '');
+/** Ключ рисунка строки комплекта: петли и прижим — рамная или створочная часть, зацеп — откидной или периметральный. */
+export const kitIconKey = (r) => {
+  if (/^(hinge_|mid_press|microlift)/.test(r.slot || '')) return r.slot + ':' + (r.mount === 'frame' ? 'frame' : 'sash');
+  if (r.slot === 'striker' && isTiltKeeper(r.sku, r.name)) return 'striker:tilt';
+  return r.slot || 'extra';
+};
+/** Значок строки комплекта — та же деталь, что на схеме сборки. */
+export const kitIcon = (r) => slotIcon(kitIconKey(r));
 
 /** Узлы створки: понятное название, что это, где на створке, по какому размеру подбирается. */
 export const SLOT_INFO = {

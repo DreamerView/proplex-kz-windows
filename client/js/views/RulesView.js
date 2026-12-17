@@ -127,6 +127,26 @@ export default {
             </div>
             <p v-if="!sysBeads.length" class="muted small">У системы нет штапиков — добавьте строку в таблице ниже.</p>
           </div>
+          <!-- Штапик × уплотнитель → толщина заполнения (таблица техкаталога) -->
+          <h3 class="cat-h3">Штапик и уплотнитель по толщине <small>как в техкаталоге: с каким уплотнителем какой стеклопакет встаёт</small></h3>
+          <div class="bf">
+            <label class="check check--sm bf__on" :title="'Включено — расчёт берёт штапик и уплотнитель остекления парой из этой таблицы (уплотнитель выбран в изделии — штапик под него). Выключено — штапик по «СП от–до», уплотнитель системы'">
+              <input type="checkbox" :checked="!!+curSys.bead_table" :disabled="!fitRows.length" @change="setBeadTable($event.target.checked)">
+              считать по таблице<small v-if="!fitRows.length" class="muted"> — у системы нет строк таблицы</small></label>
+            <table v-if="fitRows.length" class="bf__t" :class="{ 'is-off': !+curSys.bead_table }">
+              <thead><tr><th>Штапик</th><th v-for="sl in fitSeals" :key="sl.id" class="c" :title="sl.name">с уплотнителем <b>{{ sl.sku }}</b><small>{{ sl.name }}</small></th></tr></thead>
+              <tbody><tr v-for="bd in fitBeads" :key="bd.id" :class="{ 'is-off': bd.active == 0 }">
+                <td><b>{{ bd.sku }}</b> <small class="muted">{{ bd.name }}</small></td>
+                <td v-for="sl in fitSeals" :key="sl.id" class="c">
+                  <template v-for="r in [fitCell(bd.id, sl.id)]" :key="'c' + sl.id"><b v-if="r" class="bf__mm" :class="{ 'is-off': r.active == 0 }">{{ fitText(r) }}</b><span v-else class="muted">—</span></template></td>
+              </tr></tbody>
+            </table>
+            <small v-if="fitRows.length" class="muted">Толщина стеклопакета, мм. Одна толщина у нескольких пар — берётся верхняя строка по порядку (поле «Порядок»).</small>
+          </div>
+          <details class="fold cat-how"><summary>Таблица «штапик × уплотнитель» — все поля</summary>
+            <editable-table :key="'bf' + beadSys" table="bead_fit" :cols="fitCols" :filter="fitFilter" @changed="loadFit"
+              :defaults="{ system_id: +beadSys, glass_from: 24, glass_to: 24, sort: 100, active: 1 }"/>
+          </details>
           <!-- Прилегания фразами -->
           <h3 class="cat-h3">Что ставится с заполнением <small>штапик, уплотнитель, подкладки — по профилю и толщине</small></h3>
           <ul v-if="sysRules.length" class="bd-rules">
@@ -274,6 +294,31 @@ export default {
     const sysRules = computed(() => glazing.value.filter((r) => !r.system_id || String(r.system_id) === beadSys.value)
       .sort((x, y) => String(x.profile).localeCompare(String(y.profile)) || +x.glass_from - +y.glass_from));
     const gzFilter = computed(() => { const v = beadSys.value; return (r) => !r.system_id || String(r.system_id) === v; });
+    // ----- Штапик × уплотнитель → толщина заполнения -----
+    const fit = ref([]);
+    const loadFit = () => api.adminList('bead_fit').then((r) => (fit.value = r.data)).catch(() => {});
+    onMounted(loadFit);
+    const fitRows = computed(() => fit.value.filter((r) => String(r.system_id) === beadSys.value).sort((x, y) => +x.sort - +y.sort || +x.id - +y.id));
+    const fitFilter = computed(() => { const v = beadSys.value; return (r) => String(r.system_id) === v; });
+    const uniq = (ids) => [...new Set(ids)].map(art).filter(Boolean);
+    const fitBeads = computed(() => uniq(fitRows.value.map((r) => +r.bead_id)));
+    const fitSeals = computed(() => uniq(fitRows.value.map((r) => +r.seal_id)));
+    const fitCell = (b, sl) => fitRows.value.find((r) => +r.bead_id === b && +r.seal_id === sl) || null;
+    const fitText = (r) => (+r.glass_from === +r.glass_to ? String(+r.glass_from) : +r.glass_from + '–' + +r.glass_to);
+    async function setBeadTable(on) {
+      if (!curSys.value) return;
+      try { await api.adminUpdate('systems', curSys.value.id, { bead_table: on ? 1 : 0 }); await loadLookups('systems'); } catch (e) { alert(e.message); }
+    }
+    const fitCols = [
+      { f: 'bead_id', label: 'Штапик', type: 'select', w: 220, options: () => lookups.articles.filter((a) => a.role === 'bead' && String(a.system_id) === beadSys.value)
+          .map((a) => ({ v: a.id, t: a.sku + ' · ' + a.name + (a.active == 0 ? ' (выкл.)' : '') })) },
+      { f: 'seal_id', label: 'Уплотнитель остекления', type: 'select', w: 220, options: () => lookups.articles.filter((a) => a.role === 'seal_glass' && (a.system_id === null || String(a.system_id) === beadSys.value))
+          .map((a) => ({ v: a.id, t: a.sku + ' · ' + a.name + (a.active == 0 ? ' (выкл.)' : '') })) },
+      { f: 'glass_from', label: 'Толщина от', type: 'num', w: 70 }, { f: 'glass_to', label: 'до', type: 'num', w: 70 },
+      { f: 'sort', label: 'Порядок', type: 'int', w: 60, hint: 'При одной толщине у нескольких пар берётся пара с меньшим порядком' },
+      { f: 'note', label: 'Заметка', type: 'text', w: 200 },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
     const PROFILE_T = { frame: 'Рама', sash: 'Створка', mullion: 'Импост', any: 'Любой профиль' };
     const basisText = (r) => (r.basis === 'piece' ? '— ' + +r.qty + ' шт на сторону' : r.basis === 'fill' ? '— ' + +r.qty + ' шт на заполнение'
       : '— по длине прилегания' + (+r.size_mm ? ' минус ' + +r.size_mm + ' мм' : '') + (+r.qty !== 1 ? ' × ' + +r.qty : ''));
@@ -360,6 +405,6 @@ export default {
 
     return { glazingCols, sysLabels, TABS, TAB_GROUPS, tab, geometryCols, limitCols, beadCols, jointCols, glassGapCols, stageCols, JOINT_INFO, lookups, loadLookups,
       JOINT_DETAIL, JOINT_MAP, beadSvg, money, artName, unitOf, sysName, jointKit,
-      beadSys, beadSystems, curSys, sysBeads, beadFilter, fillTicks, gaps, pos, span, sysRules, gzFilter, loadGlazing, PROFILE_T, basisText };
+      beadSys, beadSystems, curSys, sysBeads, beadFilter, fitRows, fitFilter, fitBeads, fitSeals, fitCell, fitText, setBeadTable, fitCols, loadFit, fillTicks, gaps, pos, span, sysRules, gzFilter, loadGlazing, PROFILE_T, basisText };
   },
 };

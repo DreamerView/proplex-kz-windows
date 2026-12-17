@@ -25,7 +25,7 @@ final class Backup
      * сотрудники, обучение — только структура. Список «что взять», а не «что оставить»: таблица будущей версии, которой здесь нет,
      * уйдёт пустой — чужая фирма не получит наших данных по ошибке. Уроки и тесты загрузятся у неё сами (training_seeded = 0).
      */
-    public const CATALOG = ['schema_migrations', 'settings', 'systems', 'articles', 'brands', 'sash_limits', 'kit_rules', 'glazing_rules',
+    public const CATALOG = ['schema_migrations', 'settings', 'systems', 'articles', 'brands', 'sash_limits', 'kit_rules', 'glazing_rules', 'bead_fit',
         'system_hardware', 'system_off', 'reinf_catalog', 'glass', 'glass_options', 'glass_sheets', 'hardware', 'hw_catalogs', 'hw_articles',
         'hw_items', 'hw_options', 'hw_option_items', 'hw_params', 'colors', 'acc_colors', 'mosq_systems', 'mosq_meshes', 'mosq_kit', 'wall_types', 'mount_fixings', 'seam_layers', 'install_services', 'product_templates',
         'doc_templates', 'stages', 'shop_stations', 'suppliers'];

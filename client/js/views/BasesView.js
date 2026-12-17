@@ -20,6 +20,8 @@ const PARAM_GROUPS = [
     ['screw_step_mullion', 'Шаг саморезов: импост, мм', 1, 'Саморезы армирования импоста: у краёв и через шаг, вверх. Пусто — по общему правилу', 'mullion']] },
   { t: 'Заполнение', hint: 'Стеклопакет = световой проём + 2 × (заход − зазор)', f: [
     ['glass_min', 'Толщина от, мм'], ['glass_max', 'Толщина до, мм'], ['glass_bite', 'Заход СП, мм'], ['glass_gap', 'Зазор до дна фальца, мм']] },
+  { t: 'Фурнитура', hint: 'Ось фурнитурного паза: 9 или 13 мм. По ней набор фурнитуры подбирает ответные планки и зацепы; пусто — по набору', f: [
+    ['hw_axis', 'Ось фурнитурного паза, мм (9 / 13)', 1, 'Пусто — ось берётся из набора фурнитуры (параметр «Ось паза»)']] },
   { t: 'Створки', hint: 'Больше — программа предупредит в расчёте', f: [
     ['max_sash_w', 'Макс. ширина, мм'], ['max_sash_h', 'Макс. высота, мм'], ['max_sash_kg', 'Макс. масса, кг']] },
   { t: 'Порог (дверные системы)', door: true, f: [
@@ -27,7 +29,7 @@ const PARAM_GROUPS = [
   { t: 'Тепло и уплотнитель', f: [
     ['depth_mm', 'Монтажная глубина, мм'], ['chambers', 'Камер'], ['r_value', 'R₀ профиля, м²·°С/Вт', 0.01], ['seal_pulled_pct', 'Доплата за протянутый уплотнитель, %', 0.1]] },
 ];
-const NULLABLE = new Set(['screw_step_frame', 'screw_step_sash', 'screw_step_mullion']);
+const NULLABLE = new Set(['screw_step_frame', 'screw_step_sash', 'screw_step_mullion', 'hw_axis']);
 const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штульп.', pilaster: 'Пилястра', pilaster_metal: 'Металл пилястры', strip: 'Соединитель', h: 'H-профиль', plate: 'Планка',
   pipe: 'Соединительная труба', bay: 'Труба с адаптером', corner: 'Угловой квадрат 90°', adapter: 'Адаптер', slide_rail: 'Раздв.: направляющая', slide_interlock: 'Раздв.: зацеп', slide_roller: 'Раздв.: ролик',
   slide_handle: 'Раздв.: ручка', slide_brush: 'Раздв.: щётка' };
@@ -173,6 +175,8 @@ export default {
                 <label class="bases__name">Вид системы<select :value="base.system.kind" @change="saveSys({ kind: $event.target.value })"><option value="window">оконная</option><option value="door">дверная</option></select></label>
                 <label class="check check--sm bases__chk" title="Профиль с протянутым уплотнителем по умолчанию (в изделии можно снять): отдельный уплотнитель не считается">
                   <input type="checkbox" :checked="!!+base.system.seal_pulled" @change="saveSys({ seal_pulled: $event.target.checked ? 1 : 0 })"> протянутый уплотнитель</label>
+                <label class="check check--sm bases__chk" title="Штапик и уплотнитель остекления — парой по таблице «штапик × уплотнитель → толщина» (Правила конструктора → Штапики)">
+                  <input type="checkbox" :checked="!!+base.system.bead_table" @change="saveSys({ bead_table: $event.target.checked ? 1 : 0 })"> штапик по таблице</label>
               </div>
               <div class="bases__pwrap">
               <div class="bases__pform">

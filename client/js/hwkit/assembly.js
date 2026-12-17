@@ -48,7 +48,7 @@ export function standardKit(o = {}) {
 }
 
 /** Схема сборки: SVG и список деталей (номер, название, количество). */
-export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: kdef = {} }, o = {}) {
+export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: kdef = {}, falz = null }, o = {}) {
   const g = 24, gf = 92;
   const placed = [];
   // номера: по списку комплекта (номер строки), без списка — по каталогу рисунков
@@ -135,8 +135,10 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
   }
   // общий размер
   const all = placed.map((p) => p.bb).concat(badges.map((b) => [b.at[0] - 16, b.at[1] - 16, b.at[0] + 16, b.at[1] + 16]), [[0, 0, W, H]]);
-  const X0 = Math.min(...all.map((b) => b[0])) - 10, Y0 = Math.min(...all.map((b) => b[1])) - 10;
-  const X1 = Math.max(...all.map((b) => b[2])) + 10, Y1 = Math.max(...all.map((b) => b[3])) + 10;
+  let X0 = Math.min(...all.map((b) => b[0])) - 10, Y0 = Math.min(...all.map((b) => b[1])) - 10;
+  let X1 = Math.max(...all.map((b) => b[2])) + 10, Y1 = Math.max(...all.map((b) => b[3])) + 10;
+  // размер по фальцу — сверху и слева (у зеркальной — место справа, после отражения оно тоже слева)
+  if (falz) { Y0 -= 46; if (flip) X1 += 46; else X0 -= 46; }
   // список по номерам: из комплекта расчёта — как есть (все строки, и без рисунка), иначе — по нарисованным деталям
   const count = new Map();
   for (const p of placed) if (p.no) count.set(p.no, (count.get(p.no) || 0) + 1);
@@ -159,6 +161,14 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
   for (const p of placed) svg += '<g class="asm-part' + (p.frame ? ' asm-frame' : '') + '" data-no="' + p.no + '" transform="matrix(' + p.m.map(R).join(' ') + ')">' + p.sc.svg() + '</g>';
   if (flip) svg += '</g>';
   for (const b of badges) svg += '<g class="asm-badge" data-no="' + b.no + '"><circle cx="' + R(fx(b.at[0])) + '" cy="' + R(b.at[1]) + '" r="14"/><text x="' + R(fx(b.at[0])) + '" y="' + R(b.at[1] + 5.4) + '">' + b.no + '</text></g>';
+  if (falz) {
+    const yd = Y0 + 24, xd = vb[0] + 24, t = 7;
+    svg += '<g class="asm-dim"><path d="M0 ' + R(yd) + 'H' + W + 'M0 ' + R(yd - t) + 'v' + 2 * t + 'M' + W + ' ' + R(yd - t) + 'v' + 2 * t
+      + '"/>'
+      + '<text x="' + W / 2 + '" y="' + R(yd - 6) + '">' + falz[0] + ' по фальцу</text>'
+      + '<path d="M' + R(xd) + ' 0V' + H + 'M' + R(xd - t) + ' 0h' + 2 * t + 'M' + R(xd - t) + ' ' + H + 'h' + 2 * t + '"/>'
+      + '<text transform="translate(' + R(xd - 7) + ' ' + H / 2 + ') rotate(-90)">' + falz[1] + ' по фальцу</text></g>';
+  }
   const glass = { x: pw, y: pw, w: W - 2 * pw, h: H - 2 * pw };
   // место под список поверх рисунка — вся створка внутри, с отступом от кромки (снаружи детали, внутри пусто)
   const area = { x: 20, y: 20, w: W - 40, h: H - 40 };
@@ -216,7 +226,8 @@ export function sashKit(cell) {
   const items = cell.hw_kit?.items || [];
   const bySku = new Map(items.map((i) => [i.sku, i]));
   // список: строки комплекта, ручка «HANDLE» — без артикула
-  const list = items.map((i) => ({ sku: i.sku, name: i.name, qty: +i.qty || 0, unit: i.unit || 'шт', slot: i.slot, mount: i.mount }));
+  const list = items.map((i) => ({ sku: i.sku, name: i.name, qty: +i.qty || 0, unit: i.unit || 'шт', slot: i.slot, mount: i.mount,
+    id: i.id, edited: i.edited || '', from: i.from ?? null, alts: i.alts || [] }));
   const tiltK = items.find((i) => i.slot === 'striker' && isTiltKeeper(i.sku, i.name));
   const perimK = items.filter((i) => i.slot === 'striker' && i !== tiltK).sort((a, b) => (+b.qty || 0) - (+a.qty || 0))[0];
   const locks = (s.locks || []).map((l) => ({ x: X(l[0]), y: Y(l[1]), sku: l[2]?.sku || '', k: l[2]?.k || '' }));
@@ -319,5 +330,6 @@ export function sashKit(cell) {
   // микролифт: места в расчёте нет — у нижнего угла стороны ручки, под створкой
   const ml = items.find((i) => i.slot === 'microlift' && i.mount !== 'frame');
   if (ml) kit.push({ key: 'microlift', place: [150, H + 150], at: 'bottom', sku: ml.sku });
-  return { W, H, kit, list, flip, keepers: { tilt: tiltK?.sku || '', perim: perimK?.sku || '' } };
+  const falz = [Math.round(cell.hw_kit?.w || s.w), Math.round(cell.hw_kit?.h || s.h)];
+  return { W, H, kit, list, flip, falz, keepers: { tilt: tiltK?.sku || '', perim: perimK?.sku || '' } };
 }

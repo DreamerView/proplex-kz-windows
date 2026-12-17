@@ -2,17 +2,44 @@
  * Схема сборки фурнитуры створки — как в каталоге: детали разнесены вокруг створки, ответные планки — на раме,
  * у каждой детали номер, в середине створки — список комплекта (артикул, название, количество). По створкам — вкладки.
  * Данные — из расчёта: ячейки geometry.cells (отрезки деталей, цапфы с ответными планками, петли, ручка, состав hw_kit).
+ *
+ * Правка (editable): клик — выбрать деталь, Delete — убрать её из створки, двойной клик — заменить на подходящую
+ * (мелкие ячейки), у ручки и накладок — цвет; «+ деталь» — добавить из состава на выбранную сторону с проверкой места.
+ * Правки уходят событием edit — их применяет конструктор (node.hw_edit, acc_handle, hw_params.cover).
  */
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { sashKit, assemblyScheme } from '../hwkit/assembly.js';
 
 const OPEN = { tilt_turn: 'поворотно-откидная', turn: 'поворотная', tilt: 'откидная', slide: 'раздвижная' };
+const kindOf = (type) => Object.keys(OPEN).find((k) => String(type || '').startsWith(k)) || '';
 const kindName = (type) => {
   const t = String(type || '');
-  const base = Object.keys(OPEN).find((k) => t.startsWith(k));
+  const base = kindOf(t);
   const hand = t.endsWith('_l') ? ', петли слева' : t.endsWith('_r') ? ', петли справа' : '';
   return (base ? OPEN[base] : '') + hand;
 };
+const SIDE_NAMES = { handle: 'Сторона ручки', hinge: 'Сзади (петли)', top: 'Верх', bottom: 'Низ' };
+const CORNER_NAMES = { corner_th: 'Угол: верх у ручки', corner_bh: 'Угол: низ у ручки', corner_tp: 'Угол: верх у петель', corner_bp: 'Угол: низ у петель' };
+/** Узлы, которых на створке бывает только по одному. */
+const ONE = { drive: 'привод', scissors: 'ножницы', handle: 'ручка', bolt: 'шпингалет / низ створки' };
+const COVER_HEX = { B: '#ffffff', W: '#ffffff', K: '#7a4a2b', A: '#3b4149', BLACK: '#121212', S: '#c0c4ca', G: '#c9a44c' };
+/** Детали без места на стороне (ставятся как в составе). */
+const NO_GEO = ['striker', 'cover', 'handle', 'hinge_top', 'hinge_bottom', 'hinge_mid', 'microlift', 'extra'];
+const SLOT_LABEL = { drive: 'Привод', corner: 'Угловые передачи', bolt: 'Шпингалет / низ', scissors: 'Ножницы', scissors_drive: 'Привод ножниц (прижим)',
+  ext: 'Удлинители', aux_drive: 'Вспом. привод', mid_lock: 'Средний запор', mid_press: 'Средний прижим', v_lock: 'Верт. замок', microlift: 'Микролифт',
+  hinge_top: 'Петли верх', hinge_bottom: 'Петли низ', hinge_mid: 'Ср. петля', cover: 'Накладки', striker: 'Ответные планки', handle: 'Ручка', extra: 'Дополнительно' };
+/** Условие строки — только по параметрам створки keys (как HwKit::condOn): петли, ось паза, профиль, цапфы. */
+function condOn(expr, params, keys = ['hand', 'axis', 'prof', 'cam']) {
+  for (const term of String(expr || '').trim().split(/\s+/)) {
+    if (!term) continue;
+    const atoms = term.split('|').map((a) => a.match(/^([A-Za-z_]\w*)(!?=)(.*)$/));
+    if (atoms.some((m) => !m || !keys.includes(m[1]) || !params[m[1]])) continue;
+    const ok = atoms.some((m) => { const inn = m[3].split(',').map((x) => x.trim()).includes(String(params[m[1]])); return m[2] === '=' ? inn : !inn; });
+    if (!ok) return false;
+  }
+  return true;
+}
+const openingOk = (o, kind) => !o || o === 'any' || String(o).split(',').map((x) => x.trim()).includes(kind);
 
 export default {
   name: 'SashAssembly',
@@ -20,7 +47,18 @@ export default {
     cells: { type: Array, default: () => [] },
     /** Створка, открытая сначала (путь ячейки). */
     start: { type: String, default: '' },
+    /** Можно менять детали (не под замком). */
+    editable: { type: Boolean, default: false },
+    /** hardware_id → все строки состава (для «+ деталь»). */
+    kitRows: { type: Object, default: () => ({}) },
+    /** Цвета ручек (acc_colors, element = handle). */
+    handleColors: { type: Array, default: () => [] },
+    /** hardware_id → параметры набора (для цветов накладок). */
+    hwParams: { type: Object, default: () => ({}) },
+    /** Узел створки по пути — что выбрано на ней (цвет ручки, накладки). */
+    nodeAt: { type: Function, default: null },
   },
+  emits: ['edit'],
   template: `
     <div class="asm-v">
       <p v-if="!sashes.length" class="muted">Нет створок с фурнитурой — схему собрать не из чего.</p>
@@ -31,19 +69,86 @@ export default {
                     :aria-selected="s.path === cur" @click="cur = s.path"><b>С{{ s.n }}</b><small>{{ s.dims }}</small></button>
           </div>
           <span class="asm-v__about"><b v-if="sashes.length === 1">С{{ now.n }} · </b>{{ now.dims }} мм по фальцу · {{ now.kind }}</span>
+          <span v-if="editable" class="asm-v__tools">
+            <button type="button" class="btn btn--ghost btn--xs" @click.stop="openAdd" title="Добавить деталь из состава фурнитуры на эту створку">＋ деталь</button>
+            <button v-if="edited" type="button" class="btn btn--ghost btn--xs" @click="emit('reset')" title="Вернуть детали этой створки как в составе фурнитуры">↺ как в составе</button>
+            <small class="muted">клик — выбрать · Delete — убрать · 2× клик — заменить</small>
+          </span>
         </div>
-        <div v-if="scheme" ref="box" class="asm-v__box" :style="{ '--r': scheme.vb[2] / scheme.vb[3] }" @mouseover="hover" @mouseleave="hl = 0">
+        <div v-if="scheme" ref="box" class="asm-v__box" :class="{ 'is-edit': editable }" tabindex="0" :style="{ '--r': scheme.vb[2] / scheme.vb[3] }"
+             @mouseover="hover" @mouseleave="hl = 0" @click="pick" @dblclick="openPop" @keydown="key">
           <div class="asm-v__svg" v-html="scheme.svg"></div>
           <ol ref="list" class="asm-v__list" :style="listStyle">
-            <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-off': !r.drawn }" :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)')">
+            <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
+                :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
               <i>{{ r.no }}</i><span><b>{{ r.sku }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
             </li>
           </ol>
+          <!-- двойной клик: замена, цвет, убрать -->
+          <div v-if="pop && popRow" class="asm-pop" :style="popStyle" @click.stop @dblclick.stop @mouseover.stop>
+            <div class="asm-pop__hd"><b>{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
+              <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
+            <template v-if="popRow.alts.length && popRow.slot !== 'cover'">
+              <small class="asm-pop__lbl">Заменить на<span v-if="popRow.edited === 'swap'" class="muted"> · сейчас заменено</span></small>
+              <div class="asm-pop__cells">
+                <button v-for="a in popRow.alts" :key="a.id" type="button" class="asm-cell" :class="{ 'is-var': !a.active }"
+                        :title="a.sku + ' — ' + a.name + (a.locks ? ' · цапф: ' + a.locks : '') + (a.part_len ? ' · ' + a.part_len + ' мм' : '') + (a.active ? '' : ' (вариант)')"
+                        @click="swap(popRow, a.id)"><b>{{ a.sku }}</b><small v-if="a.locks">{{ a.locks }} ц.</small></button>
+              </div>
+            </template>
+            <small v-else-if="popRow.slot !== 'handle' && popRow.slot !== 'cover'" class="asm-pop__lbl muted">Замен в составе нет — добавьте детали в «Комплектации фурнитуры».</small>
+            <template v-if="(popRow.slot === 'handle' || popRow.slot === 'cover') && handleColors.length">
+              <small class="asm-pop__lbl">Цвет ручки<span class="muted"> · накладки — в тон</span></small>
+              <div class="asm-pop__cells">
+                <button type="button" class="asm-cell" :class="{ 'is-on': !nowNode.acc_handle }" @click="act('handle', { id: null })" title="Как у изделия">как у изделия</button>
+                <button v-for="h in handleColors" :key="h.id" type="button" class="asm-cell" :class="{ 'is-on': nowNode.acc_handle === h.id }"
+                        :title="h.name + (+h.price_add > 0 ? ' · +' + Math.round(h.price_add) : '')" @click="act('handle', { id: h.id })"><i class="asm-sw" :style="{ background: h.hex || '#fff' }"></i>{{ h.name }}</button>
+              </div>
+            </template>
+            <template v-if="(popRow.slot === 'cover' || popRow.slot === 'handle') && coverVals.length">
+              <small class="asm-pop__lbl">Накладки петель</small>
+              <div class="asm-pop__cells">
+                <button type="button" class="asm-cell" :class="{ 'is-on': !nowNode.cover }" @click="act('cover', { code: '' })" title="Авто: в тон ручке створки или по накладкам изделия">авто</button>
+                <button v-for="v in coverVals" :key="v.k" type="button" class="asm-cell" :class="{ 'is-on': nowNode.cover === v.k }" :title="v.t"
+                        @click="act('cover', { code: v.k })"><i class="asm-sw" :style="{ background: COVER_HEX[v.k] || '#ddd' }"></i>{{ v.t }}</button>
+              </div>
+            </template>
+            <div class="asm-pop__ft"><button type="button" class="btn btn--danger btn--xs" @click="remove(popRow)">Убрать из створки</button></div>
+          </div>
+          <!-- + деталь: что и на какую сторону, проверка места -->
+          <div v-if="adding" class="asm-pop asm-pop--add" :style="{ left: adding.x + 'px', top: adding.y + 'px' }" @click.stop @dblclick.stop @mouseover.stop>
+            <div class="asm-pop__hd"><b>Добавить деталь</b><span>С{{ now.n }} · {{ now.dims }}</span>
+              <button type="button" class="asm-pop__x" @click="adding = null" aria-label="Закрыть">×</button></div>
+            <div class="asm-pop__scroll">
+              <div v-for="g in addGroups" :key="g.slot" class="asm-pop__grp">
+                <small class="asm-pop__lbl">{{ g.label }}</small>
+                <div class="asm-pop__cells">
+                  <button v-for="x in g.list" :key="x.id" type="button" class="asm-cell" :class="{ 'is-on': adding.row?.id === x.id }"
+                          :title="x.sku + ' — ' + x.name + (x.part_len ? ' · ' + x.part_len + ' мм' : '')" @click="addPick(x)"><b>{{ x.sku }}</b></button>
+                </div>
+              </div>
+              <p v-if="!addGroups.length" class="muted small">{{ kitRows[kitNow?.hardware_id] ? 'В составе нет деталей для этой створки.' : 'Загружаю состав…' }}</p>
+            </div>
+            <template v-if="adding.row">
+              <small class="asm-pop__lbl"><b>{{ adding.row.sku }}</b> {{ adding.row.name }}<span v-if="+adding.row.part_len"> · {{ +adding.row.part_len }} мм</span></small>
+              <template v-if="sideList.length">
+                <small class="asm-pop__lbl">Куда ставить</small>
+                <div class="asm-pop__cells">
+                  <button v-for="sd in sideList" :key="sd.k" type="button" class="asm-cell" :class="{ 'is-on': adding.side === sd.k, 'is-bad': !sd.ok }"
+                          :title="sd.msg || sd.t" @click="adding.side = sd.k">{{ sd.t }}</button>
+                </div>
+              </template>
+              <p class="asm-pop__chk" :class="addCheck.ok ? 'is-ok' : 'is-bad'">{{ addCheck.msg }}</p>
+              <div class="asm-pop__ft"><button type="button" class="btn btn--primary btn--xs" :disabled="!addCheck.ok" @click="addGo">Добавить</button></div>
+            </template>
+          </div>
+          <div v-if="undo" class="asm-v__undo" @click.stop>Убрано: <b>{{ undo.sku }}</b>
+            <button type="button" class="link-btn" @click="restore">вернуть</button></div>
         </div>
         <p class="asm-v__note muted small">Не в масштабе: створка сжата, детали у углов — в натуральную величину. Цапфы и ответные планки стоят по расчёту, номера — строки списка. Наведите на деталь или строку — подсветится.</p>
       </template>
     </div>`,
-  setup(props) {
+  setup(props, { emit: send }) {
     const sashes = computed(() => props.cells.filter((c) => c.sash && !c.no_hw && c.hw_kit?.items?.length).map((c) => ({
       path: c.path, n: c.sash.n, cell: c, kind: kindName(c.type),
       dims: Math.round(c.hw_kit.w || c.sash.w) + '×' + Math.round(c.hw_kit.h || c.sash.h),
@@ -80,21 +185,181 @@ export default {
       if (window.ResizeObserver) { ro = new ResizeObserver(() => fit()); watch(box, (b) => { ro.disconnect(); if (b) ro.observe(b); }, { immediate: true }); }
     });
     onBeforeUnmount(() => ro?.disconnect());
-    // подсветка: деталь, номер, выноска и строка списка с одним номером
+    // подсветка: деталь, номер, выноска и строка списка с одним номером; выбранная (для Delete) — своим цветом
     const hl = ref(0);
+    const sel = ref(0);
     const box = ref(null);
-    const hover = (e) => {
-      const el = e.target.closest?.('[data-no]');
-      hl.value = el ? +el.dataset.no || 0 : 0;
-    };
+    const noOf = (e) => +(e.target.closest?.('[data-no]')?.dataset.no || 0);
+    const hover = (e) => { hl.value = noOf(e); };
     const paint = () => {
       const svg = box.value?.querySelector('svg.asm');
       if (!svg) return;
       if (hl.value) svg.setAttribute('data-hl', hl.value); else svg.removeAttribute('data-hl');
-      for (const el of svg.querySelectorAll('[data-no]')) el.classList.toggle('is-hl', +el.dataset.no === hl.value);
+      for (const el of svg.querySelectorAll('[data-no]')) {
+        el.classList.toggle('is-hl', +el.dataset.no === hl.value);
+        el.classList.toggle('is-sel', !!sel.value && +el.dataset.no === sel.value);
+      }
     };
-    watch(hl, paint);
-    watch(scheme, () => { hl.value = 0; nextTick(() => { paint(); fit(); }); });
-    return { sashes, cur, now, scheme, listStyle, hl, box, list, hover };
+    watch([hl, sel], paint);
+
+    // ---------- правка ----------
+    const rowOf = (no) => scheme.value?.list.find((r) => r.no === no) || null;
+    const pop = ref(null);        // { no, x, y }
+    const adding = ref(null);     // { row, side, x, y }
+    const undo = ref(null);       // { sku, id }
+    const popRow = computed(() => (pop.value ? rowOf(pop.value.no) : null));
+    const place = (e, w = 300) => {
+      const b = box.value?.getBoundingClientRect();
+      if (!b) return { x: 8, y: 8 };
+      const x = e?.clientX ? e.clientX - b.left + 8 : 8, y = e?.clientY ? e.clientY - b.top + 8 : 8;
+      return { x: Math.max(4, Math.min(b.width - w - 4, x)), y: Math.max(4, Math.min(b.height - 80, y)) };
+    };
+    const popStyle = computed(() => (pop.value ? { left: pop.value.x + 'px', top: pop.value.y + 'px' } : {}));
+    const edited = computed(() => !!(now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited)));
+    function pick(e) {
+      if (!props.editable) return;
+      const no = noOf(e);
+      sel.value = no;
+      pop.value = null;
+      adding.value = null;
+      box.value?.focus({ preventScroll: true });
+    }
+    function openPop(e) {
+      if (!props.editable) return;
+      const no = noOf(e);
+      if (!no || !rowOf(no)) return;
+      adding.value = null;
+      sel.value = no;
+      pop.value = { no, ...place(e) };
+    }
+    const nowNode = computed(() => {
+      const n = props.nodeAt ? props.nodeAt(now.value.path) : null;
+      return { acc_handle: n?.acc_handle ?? null, cover: n?.hw_params?.cover ?? null };
+    });
+    const emit = (op, extra = {}) => send('edit', { path: now.value.path, op, ...extra });
+    const act = (op, extra) => { emit(op, extra); pop.value = null; };
+    const swap = (row, to) => act('swap', { it: row, to });
+    let undoT = 0;
+    onBeforeUnmount(() => clearTimeout(undoT));
+    function remove(row) {
+      if (!row) return;
+      emit('remove', { it: row });
+      undo.value = row.edited === 'add' ? null : { sku: row.sku, id: row.edited === 'swap' ? row.from : row.id };
+      pop.value = null;
+      sel.value = 0;
+      clearTimeout(undoT);
+      undoT = setTimeout(() => { undo.value = null; }, 8000);
+    }
+    function restore() { if (undo.value) emit('restore', { id: undo.value.id }); undo.value = null; }
+    function key(e) {
+      if (e.key === 'Escape') { pop.value = null; adding.value = null; sel.value = 0; return; }
+      if (!props.editable || !sel.value || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
+      if (e.target.closest?.('input, select, textarea')) return;
+      e.preventDefault();
+      remove(rowOf(sel.value));
+    }
+    // цвета накладок — параметр набора «cover» (если он приходит), иначе — коды «cover=…» из строк накладок состава
+    const COVER_NAMES = { B: 'Белые', W: 'Белые', K: 'Коричневые', A: 'Антрацит', BLACK: 'Чёрные', S: 'Серебро', G: 'Золото' };
+    const coverVals = computed(() => {
+      const hw = now.value.cell?.hw_kit?.hardware_id;
+      const p = (props.hwParams[hw] || []).find((x) => x.code === 'cover');
+      if (p) return Object.entries(p.vals || {}).map(([k, t]) => ({ k, t: String(t).split(' (')[0] }));
+      const codes = new Set();
+      for (const x of props.kitRows[hw] || []) {
+        if (x.slot !== 'cover' || !+x.active) continue;
+        const m = String(x.opt || '').match(/(?:^|\s)cover=([\w,]+)/);
+        if (m) for (const k of m[1].split(',')) codes.add(k);
+      }
+      return [...codes].map((k) => ({ k, t: COVER_NAMES[k] || k }));
+    });
+
+    // + деталь
+    const kitNow = computed(() => now.value.cell?.hw_kit || null);
+    const kindNow = computed(() => kindOf(now.value.cell?.type));
+    const addGroups = computed(() => {
+      const kit = kitNow.value;
+      if (!kit) return [];
+      const params = kit.params || {};
+      const rows = (props.kitRows[kit.hardware_id] || []).filter((x) => openingOk(x.opening, kindNow.value) && condOn(x.opt, params))
+        .sort((a, b) => (+b.active - +a.active) || (+a.sort - +b.sort));
+      const seen = new Set();
+      const out = new Map();
+      for (const x of rows) {
+        if (seen.has(x.sku)) continue;
+        seen.add(x.sku);
+        const slot = x.slot || 'extra';
+        if (!out.has(slot)) out.set(slot, { slot, label: SLOT_LABEL[slot] || slot, list: [] });
+        out.get(slot).list.push(x);
+      }
+      const order = Object.keys(SLOT_LABEL);
+      return [...out.values()].sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot));
+    });
+    function openAdd(e) {
+      pop.value = null;
+      adding.value = adding.value ? null : { row: null, side: '', ...place(e, 340) };
+    }
+    const needsSide = (x) => !!x && !NO_GEO.includes(x.slot) && +x.part_len > 0 && kindNow.value !== 'tilt';
+    function addPick(x) {
+      adding.value = { ...adding.value, row: x, side: needsSide(x) ? x.lock_side || 'handle' : '' };
+    }
+    // Створка в мм: стороны, занятые деталями, свободное место (по отрезкам деталей расчёта)
+    const geo = computed(() => {
+      const c = now.value.cell;
+      if (!c?.sash) return null;
+      const s = c.sash, IN = 14, hingeLeft = /_l$/.test(c.type || '');
+      const L = s.x + IN, R = s.x + s.w - IN, T = s.y + IN, B = s.y + s.h - IN;
+      const hx = hingeLeft ? R : L, px = hingeLeft ? L : R;
+      const edges = { handle: { v: true, at: hx, len: B - T }, hinge: { v: true, at: px, len: B - T }, top: { v: false, at: T, len: R - L }, bottom: { v: false, at: B, len: R - L } };
+      const corners = { corner_th: [hx, T], corner_bh: [hx, B], corner_tp: [px, T], corner_bp: [px, B] };
+      const parts = (s.parts || []).map(([x1, y1, x2, y2, sku]) => ({ x1, y1, x2, y2, sku }));
+      const used = (e) => {
+        const iv = parts.filter((p) => (e.v ? Math.abs(p.x1 - p.x2) < 1 && Math.abs(p.x1 - e.at) < 2 : Math.abs(p.y1 - p.y2) < 1 && Math.abs(p.y1 - e.at) < 2))
+          .map((p) => (e.v ? [Math.min(p.y1, p.y2), Math.max(p.y1, p.y2)] : [Math.min(p.x1, p.x2), Math.max(p.x1, p.x2)])).sort((a, b) => a[0] - b[0]);
+        let sum = 0, end = -Infinity;
+        for (const [a, b] of iv) { if (b <= end) continue; sum += b - Math.max(a, end); end = b; }
+        return sum;
+      };
+      return { edges, corners, parts, used };
+    });
+    function check(x, side) {
+      const kit = kitNow.value, g = geo.value;
+      if (!x || !kit) return { ok: false, msg: '' };
+      if (ONE[x.slot]) {
+        const has = (kit.items || []).find((i) => i.slot === x.slot);
+        if (has) return { ok: false, msg: 'Конфликт: на створке уже есть ' + ONE[x.slot] + ' ' + has.sku + ' — замените его (двойной клик) или уберите.' };
+      }
+      if (!needsSide(x) || !g) return { ok: true, msg: 'Подходит: ставится как в составе фурнитуры.' };
+      const len = +x.part_len;
+      if (g.corners[side]) {
+        const [cx, cy] = g.corners[side];
+        const busy = g.parts.find((p) => Math.hypot(p.x1 - cx, p.y1 - cy) < 3 || Math.hypot(p.x2 - cx, p.y2 - cy) < 3);
+        if (busy) return { ok: false, msg: 'Конфликт: в этом углу уже стоит ' + busy.sku + '.' };
+        return { ok: true, msg: 'Подходит: угол свободен.' };
+      }
+      const e = g.edges[side];
+      if (!e) return { ok: false, msg: 'Выберите, куда ставить.' };
+      const free = Math.round(e.len - g.used(e));
+      if (len > free) return { ok: false, msg: 'Конфликт: на стороне «' + SIDE_NAMES[side] + '» свободно ' + Math.max(0, free) + ' мм, а деталь — ' + len + ' мм.' };
+      return { ok: true, msg: 'Подходит: на стороне «' + SIDE_NAMES[side] + '» свободно ' + free + ' мм, деталь — ' + len + ' мм.' };
+    }
+    const sideList = computed(() => {
+      const x = adding.value?.row;
+      if (!needsSide(x)) return [];
+      const names = String(x.lock_side || '').startsWith('corner') ? CORNER_NAMES : SIDE_NAMES;
+      return Object.entries(names).map(([k, t]) => ({ k, t, ...check(x, k) }));
+    });
+    const addCheck = computed(() => check(adding.value?.row, adding.value?.side));
+    function addGo() {
+      const a = adding.value;
+      if (!a?.row || !addCheck.value.ok) return;
+      emit('add', { id: +a.row.id, hw: kitNow.value.hardware_id, side: needsSide(a.row) ? a.side : '' });
+      adding.value = null;
+    }
+    watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
+    watch(cur, () => { adding.value = null; undo.value = null; });
+    return {
+      sashes, cur, now, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
+      coverVals, COVER_HEX, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
+    };
   },
 };

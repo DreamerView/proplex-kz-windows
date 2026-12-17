@@ -166,15 +166,22 @@ final class HwKit
         }
         foreach ((array)($edit['add'] ?? []) as $a) {
             $it = $byId[(int)($a['id'] ?? 0)] ?? null;
-            if ($it) $chosen[] = [$it, (float)($a['qty'] ?? $it['qty']), 'add', null];
+            if (!$it) continue;
+            // Добавлена на схеме сборки — на выбранную сторону (угол) створки
+            $side = (string)($a['side'] ?? '');
+            if ($side !== '' && isset(self::SIDES[$side])) $it['lock_side'] = $side;
+            $chosen[] = [$it, (float)($a['qty'] ?? $it['qty']), 'add', null];
         }
-        // Цапфы: всего и под ответные планки «на цапфу» (без деталей со своей планкой)
+        // Цапфы: всего и под ответные планки «на цапфу» (без деталей со своей планкой).
+        // У поворотно-откидной с откидным зацепом цапфа нижнего угла стороны ручки входит в него — как на чертеже (Engine::keeperFor).
+        $tiltKeeper = $kind === 'tilt_turn' && (bool)array_filter($chosen, fn($c) => ($c[0]['slot'] ?? '') === 'striker'
+            && ($c[0]['per'] ?? 'item') !== 'lock' && preg_match('/зацеп\s+откидн/ui', (string)($c[0]['name'] ?? '')));
         $cams = 0; $camsStrike = 0;
         foreach ($chosen as [$it, $q]) {
             if (($it['per'] ?? 'item') === 'lock') continue;
             $n = (int)$it['locks'] * (int)ceil($q);
             $cams += $n;
-            if (empty($it['strike_own'])) $camsStrike += $n;
+            if (empty($it['strike_own']) && !($tiltKeeper && ($it['lock_side'] ?? '') === 'corner_bh')) $camsStrike += $n;
         }
         $out = [];
         foreach ($chosen as [$it, $q, $how, $from]) {
@@ -186,18 +193,55 @@ final class HwKit
         return ['items' => $out, 'cams' => $cams, 'camsStrike' => $camsStrike];
     }
 
-    /** Замены для детали: другие детали того же узла и типа открывания (для выбора в створке). */
-    public static function alternatives(array $items, array $it, string $kind): array
+    /**
+     * Замены для детали: другие детали того же узла и типа открывания (для выбора в створке).
+     * С параметрами створки — только подходящие ей: та же сторона (у зацепов — тот же вид: на цапфу / свой),
+     * тот же тип цапф, ось паза, профиль и сторона петель; другой артикул — по одной строке.
+     */
+    public static function alternatives(array $items, array $it, string $kind, ?array $params = null): array
     {
         $slot = (string)($it['slot'] ?? '');
         if ($slot === '') return [];
+        $tilt = fn($x) => (bool)preg_match('/зацеп\s+откидн/ui', (string)($x['name'] ?? ''));
         $out = [];
         foreach ($items as $x) {
             if ((int)$x['id'] === (int)$it['id'] || ($x['slot'] ?? '') !== $slot) continue;
             if (!self::openingOk((string)$x['opening'], $kind)) continue;
-            $out[] = ['id' => (int)$x['id'], 'sku' => (string)$x['sku'], 'name' => $x['name'], 'active' => (int)$x['active']];
+            if ($params !== null) {
+                if ((string)$x['sku'] === (string)$it['sku']) continue;
+                if ($slot === 'striker') {
+                    if (($x['per'] ?? 'item') !== ($it['per'] ?? 'item') || $tilt($x) !== $tilt($it)) continue;
+                } elseif ((string)($x['lock_side'] ?? '') !== (string)($it['lock_side'] ?? '') || ($x['mount_on'] ?? 'sash') !== ($it['mount_on'] ?? 'sash')) continue;
+                if (!self::condOn((string)($x['opt'] ?? ''), $params, ['hand', 'axis', 'prof', 'cam'])) continue;
+            }
+            $out[] = ['id' => (int)$x['id'], 'sku' => (string)$x['sku'], 'name' => $x['name'], 'active' => (int)$x['active'],
+                'locks' => (int)($x['locks'] ?? 0), 'part_len' => $x['part_len'] !== null ? (int)$x['part_len'] : null];
         }
+        if ($params === null) return $out;
+        // Один артикул — одна строка (рабочая раньше варианта)
+        usort($out, fn($a, $b) => $b['active'] <=> $a['active']);
+        $seen = [];
+        $out = array_values(array_filter($out, function ($a) use (&$seen) {
+            if (isset($seen[$a['sku']])) return false;
+            return $seen[$a['sku']] = true;
+        }));
+        usort($out, fn($a, $b) => strnatcmp($a['sku'], $b['sku']));
         return $out;
+    }
+
+    /** Условие правила — только по параметрам $keys (остальные части условия не проверяются). */
+    private static function condOn(string $expr, array $params, array $keys): bool
+    {
+        foreach (preg_split('/\s+/', trim($expr)) as $term) {
+            if ($term === '') continue;
+            $atoms = explode('|', $term);
+            $on = true;
+            foreach ($atoms as $a) {
+                if (!preg_match('/^([A-Za-z_]\w*)!?=/', $a, $m) || !in_array($m[1], $keys, true) || !isset($params[$m[1]]) || $params[$m[1]] === '') { $on = false; break; }
+            }
+            if ($on && !self::cond($term, [], $params)) return false;
+        }
+        return true;
     }
 
     /**

@@ -270,6 +270,16 @@ final class Catalog
         })();
     }
 
+    /** Таблица «штапик × уплотнитель → толщина заполнения» системы (действующие строки по порядку). */
+    public function beadFit(int $systemId): array
+    {
+        return $this->cache["bfit#$systemId"] ??= (function () use ($systemId) {
+            $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('bead_fit') . ' WHERE active = 1 AND system_id = ? ORDER BY sort, id');
+            $s->execute([$systemId]);
+            return $s->fetchAll();
+        })();
+    }
+
     public function hwItems(int $hardwareId): array
     {
         return $this->cache["hw_items#$hardwareId"] ??= (function () use ($hardwareId) {
@@ -372,7 +382,11 @@ final class Catalog
         $pick = fn(array $rows, array $keys) => array_map(fn($r) => array_intersect_key($r, array_flip($keys)), $rows);
         $set = $this->settings();
         return [
-            'systems' => $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct']),
+            'systems' => $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'bead_table']),
+            // Таблица «штапик × уплотнитель → толщина» (окно «Уплотнитель»: какой штапик встанет с каким уплотнителем)
+            'bead_fit' => array_map(fn($r) => ['system_id' => (int)$r['system_id'], 'bead_id' => (int)$r['bead_id'], 'seal_id' => (int)$r['seal_id'],
+                'from' => (float)$r['glass_from'], 'to' => (float)$r['glass_to'], 'bead' => $this->article((int)$r['bead_id'])['sku'] ?? null],
+                array_values(array_filter($this->rows('bead_fit', 'active = 1', 'sort, id'), fn($r) => $this->article((int)$r['bead_id']) && $this->article((int)$r['seal_id'])))),
             'glass' => $pick($this->rows('glass', 'active = 1', 'sort, id'), ['id', 'name', 'kind', 'category', 'subgroup', 'tint', 'formula', 'thickness', 'chambers', 'price_m2', 'note']),
             'hardware' => $pick($this->rows('hardware'), ['id', 'name', 'kind']),
             'colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => empty($c['mass']))), ['id', 'name', 'code', 'hex', 'texture', 'price_per_m']),

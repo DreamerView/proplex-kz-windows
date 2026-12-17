@@ -243,13 +243,13 @@ final class ProfileBaseController
                 $pdo->prepare('UPDATE ' . self::t('articles') . ' SET fit_ids = ? WHERE id = ?')->execute([implode(',', $ids), $newId]);
             }
             // Остальное, привязанное к системе (правила прилегания ссылаются на артикул — тоже переводим)
-            foreach (['sash_limits', 'kit_rules', 'glazing_rules', 'system_hardware', 'system_off'] as $t) {
+            foreach (['sash_limits', 'kit_rules', 'glazing_rules', 'bead_fit', 'system_hardware', 'system_off'] as $t) {
                 $c = array_values(array_diff($cols($t), ['system_id']));
                 $rows = $pdo->prepare('SELECT * FROM ' . self::t($t) . ' WHERE system_id = ?');
                 $rows->execute([$src['id']]);
                 $ins = $pdo->prepare('INSERT INTO ' . self::t($t) . ' (system_id, `' . implode('`,`', $c) . '`) VALUES (?, ' . implode(',', array_fill(0, count($c), '?')) . ')');
                 foreach ($rows->fetchAll() as $x) {
-                    if (isset($x['article_id']) && isset($map[(int)$x['article_id']])) $x['article_id'] = $map[(int)$x['article_id']];
+                    foreach (['article_id', 'bead_id', 'seal_id'] as $k) if (isset($x[$k]) && isset($map[(int)$x[$k]])) $x[$k] = $map[(int)$x[$k]];
                     $ins->execute([$new, ...array_map(fn($k) => $x[$k], $c)]);
                 }
             }

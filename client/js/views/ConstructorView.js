@@ -16,7 +16,7 @@ import { SLOPE_PLAN } from '../nodeFigs.js';
 import CutBar from '../components/CutBar.js';
 import { DRILL_DOC } from '../drillDoc.js';
 import { glassLook, LOOK_TONES } from '../glassKind.js';
-import { slotIcon } from '../hwkit/icons.js';
+import { slotIcon, kitIcon, kitIconKey } from '../hwkit/icons.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
   joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps } from '../construction.js';
 
@@ -26,6 +26,7 @@ const ProductTurn = defineAsyncComponent(loadTurn);
 const PhotoView = defineAsyncComponent(() => import('../components/PhotoView.js'));
 // Схема сборки фурнитуры створки (вкладка «Фурнитура») — рисунки деталей грузятся, только когда её открыли
 const SashAssembly = defineAsyncComponent(() => import('../components/SashAssembly.js'));
+const GlassCutMini = defineAsyncComponent(() => import('../components/GlassCutMini.js'));
 
 /** Черновики конструктора (ctor.draft:*) старше 14 дней — убрать, иначе копятся в браузере навсегда. Раз за загрузку страницы. */
 let draftsSwept = false;
@@ -46,7 +47,7 @@ function sweepDrafts() {
 
 export default {
   name: 'ConstructorView',
-  components: { WindowDrawing, ProductTurn, PhotoView, SashAssembly, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: { WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -1252,11 +1253,11 @@ export default {
                 <div class="seal-dlg__grp" role="radiogroup" aria-label="Остекление — под стеклопакет">
                   <span class="seal-dlg__h">Остекление <small>под СП{{ sealGlassMm ? ' ' + sealGlassMm + ' мм' : '' }}</small></span>
                   <label class="seal-opt" :class="{ 'is-on': !sealPick.seal_glass_id }" :title="sealDefault('seal_glass')?.name || 'не задан в справочнике'"><input type="radio" :checked="!sealPick.seal_glass_id" @change="setSeal('seal_glass_id', null)">
-                    <span class="seal-opt__n">авто по толщине СП</span><small>{{ sealDefault('seal_glass')?.sku || '—' }}</small></label>
+                    <span class="seal-opt__n">авто по толщине СП</span><small>{{ sealDefault('seal_glass')?.sku || '—' }}<template v-if="sealDefault('seal_glass') && beadFor(sealDefault('seal_glass').id)"> · штапик {{ beadFor(sealDefault('seal_glass').id) }}</template></small></label>
                   <label v-for="a in sealsOf('seal_glass')" :key="a.id" class="seal-opt" :class="{ 'is-on': +sealPick.seal_glass_id === a.id, 'is-off': sealFit(a) === false }"
-                         :title="a.name + (a.dims ? ' · геометрия ' + a.dims : '') + (a.glass_from !== null || a.glass_to !== null ? ' · под СП ' + (a.glass_from ?? '…') + '–' + (a.glass_to ?? '…') + ' мм' : '') + (sealFit(a) === false ? ' — под другой стеклопакет' : '')">
+                         :title="a.name + (a.dims ? ' · геометрия ' + a.dims : '') + (a.glass_from !== null || a.glass_to !== null ? ' · под СП ' + (a.glass_from ?? '…') + '–' + (a.glass_to ?? '…') + ' мм' : '') + (sealFit(a) === false ? (inFit(a) ? ' — по таблице штапиков с этим уплотнителем стеклопакет ' + sealGlassMm + ' мм не встаёт' : ' — под другой стеклопакет') : '')">
                     <input type="radio" :checked="+sealPick.seal_glass_id === a.id" @change="setSeal('seal_glass_id', a.id)">
-                    <span class="seal-opt__n"><b>{{ a.sku }}</b> {{ a.name }}</span>
+                    <span class="seal-opt__n"><b>{{ a.sku }}</b> {{ a.name }}<small v-if="beadFor(a.id)" class="seal-opt__bead">штапик {{ beadFor(a.id) }}</small></span>
                     <small><i v-if="sealFit(a) === true" class="seal-opt__fit">✓</i><i v-else-if="sealFit(a) === false" class="seal-opt__fit is-bad">✗</i>{{ money(a.price) }}/{{ a.unit || 'м' }}</small></label>
                   <p v-if="!sealsOf('seal_glass').length" class="seal-dlg__note">Нет в «Материалах и ценах» (роль «Уплотнитель остекления»).</p>
                 </div>
@@ -1284,13 +1285,14 @@ export default {
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
           </div>
-          <SashAssembly v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"/>
+          <SashAssembly v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
+            :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :node-at="asmNode" @edit="asmEdit"/>
           <template v-else>
           <table v-if="hwList.rows.length" class="spec-t">
             <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
             <tbody>
               <tr v-for="r in hwList.rows" :key="r.key">
-                <td class="hwl__slot"><span class="hwl__ico" v-html="slotIcon(r.slot)"></span>{{ SLOT_NAMES[r.slot] || '' }}</td><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td>
+                <td class="hwl__slot"><span class="hwl__ico" v-html="kitIcon(r)"></span>{{ kitSlotName(r) }}</td><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td>
                 <td v-for="n in hwList.sashes" :key="n" class="r">{{ r.per[n] ? +r.per[n] : '' }}</td>
                 <td class="r"><b>{{ +r.total.toFixed(2) }}</b></td><td class="muted">{{ r.unit }}</td>
                 <td><small :class="'kit-mount--' + r.mount" class="hwl__mount">{{ r.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
@@ -1429,6 +1431,7 @@ export default {
               <td class="r nowrap" :title="'Масса всех штук' + (qtyN > 1 ? ' на ' + qtyN + ' изд.' : '')"><b>{{ fillTotals.kg ? 'Σ ' + num(fillTotals.kg * qtyN, 1) + ' кг' : '' }}</b></td>
               <td></td></tr></tfoot>
           </table>
+          <glass-cut-mini v-if="fillGroups.some((g) => g.k === 'glass')" :cells="result.geometry.cells" :qty="qtyN"/>
         </div>
           </div>
         </div>
@@ -2432,14 +2435,23 @@ export default {
     const sealGlassMm = computed(() => +(catalog.value?.glass || []).find((g) => +g.id === +c.value?.glass_id)?.thickness || 0);
     const sealsOf = (role) => (catalog.value?.seals || []).filter((a) => a.role === role && (a.system_id === null || +a.system_id === +c.value?.system_id))
       .sort((x, y) => (x.system_id === null) - (y.system_id === null) || String(x.sku).localeCompare(String(y.sku)));
-    /** Подходит ли резина остекления под толщину стеклопакета: true / false; null — у артикула не задано «СП от–до». */
-    const sealFit = (a) => (a.glass_from === null && a.glass_to === null) || !sealGlassMm.value ? null
-      : sealGlassMm.value >= (a.glass_from ?? 0) && sealGlassMm.value <= (a.glass_to ?? 999);
-    /** Что возьмёт расчёт без выбора: системный (для остекления — подходящий по толщине). */
+    /** Таблица системы «штапик × уплотнитель → толщина» (если у системы включено «по таблице»), по порядку. */
+    const beadFitRows = computed(() => (+curSys.value?.bead_table ? (catalog.value?.bead_fit || []).filter((r) => r.system_id === +c.value?.system_id) : []));
+    /** Штапик по таблице для уплотнителя остекления и толщины СП: артикул штапика или null. */
+    const beadFor = (sealId) => beadFitRows.value.find((r) => r.seal_id === sealId && sealGlassMm.value >= r.from && sealGlassMm.value <= r.to)?.bead || null;
+    const inFit = (a) => beadFitRows.value.some((r) => r.seal_id === a.id);
+    /** Подходит ли резина остекления под толщину стеклопакета: true / false; null — у артикула не задано «СП от–до». По таблице — есть ли штапик. */
+    const sealFit = (a) => (!sealGlassMm.value ? null : a.role === 'seal_glass' && inFit(a) ? !!beadFor(a.id)
+      : (a.glass_from === null && a.glass_to === null) ? null : sealGlassMm.value >= (a.glass_from ?? 0) && sealGlassMm.value <= (a.glass_to ?? 999));
+    /** Что возьмёт расчёт без выбора: системный (для остекления — пара из таблицы или подходящий по толщине), как на сервере — по порядку заведения. */
     function sealDefault(role) {
-      const own = sealsOf(role).filter((a) => a.system_id !== null);
+      const own = sealsOf(role).filter((a) => a.system_id !== null).sort((x, y) => x.id - y.id);
       const list = own.length ? own : sealsOf(role);
-      if (role === 'seal_glass') return list.find((a) => sealFit(a) === true) || list.find((a) => sealFit(a) === null) || list[0];
+      if (role === 'seal_glass') {
+        const row = beadFitRows.value.find((r) => sealGlassMm.value >= r.from && sealGlassMm.value <= r.to && list.some((a) => a.id === r.seal_id));
+        if (row) return list.find((a) => a.id === row.seal_id);
+        return list.find((a) => sealFit(a) === true) || list.find((a) => sealFit(a) === null) || list[0];
+      }
       return list[0];
     }
     function setSeal(key, id) {
@@ -3231,6 +3243,11 @@ export default {
     const SLOT_NAMES = { drive: 'Привод', corner: 'Угол', scissors: 'Ножницы', mid_lock: 'Промеж.', v_lock: 'Верт. замок', microlift: 'Микролифт',
       hinge_top: 'Петли верх', hinge_bottom: 'Петли низ', hinge_mid: 'Ср. петля', cover: 'Декоры', striker: 'Ответные', handle: 'Ручка', extra: 'Доп.',
       bolt: 'Шпингалет', scissors_drive: 'Задн. прижим', ext: 'Удлинитель', aux_drive: 'Вспом. привод', mid_press: 'Ср. прижим' };
+    /** Узел строки комплекта: у петель и прижима — рамная или створочная часть, у зацепов — откидной или периметральный. */
+    const KIT_SLOT_NAMES = { 'hinge_top:frame': 'Петля рамы, верх', 'hinge_top:sash': 'Петля створки, верх', 'hinge_bottom:frame': 'Петля рамы, низ',
+      'hinge_bottom:sash': 'Петля створки, низ', 'hinge_mid:frame': 'Ср. петля рамы', 'hinge_mid:sash': 'Ср. петля створки', 'mid_press:frame': 'Ср. прижим, рама',
+      'mid_press:sash': 'Ср. прижим', 'microlift:frame': 'Микролифт, рама', 'microlift:sash': 'Микролифт', 'striker:tilt': 'Откидной зацеп' };
+    const kitSlotName = (r) => KIT_SLOT_NAMES[kitIconKey(r)] || SLOT_NAMES[r.slot] || '';
     const hwItemsAll = ref({});   // hardware_id → все детали состава (для «добавить»)
     async function loadHwItems(id) {
       if (!id || hwItemsAll.value[id]) return;
@@ -3238,16 +3255,17 @@ export default {
       hwItemsAll.value = { ...hwItemsAll.value, [id]: rows };
     }
     watch(() => selCell.value?.hw_kit?.hardware_id, (id) => loadHwItems(id));
-    const kitEdit = () => (selNode.value.hw_edit ??= { swap: {}, remove: [], add: [] });
-    function kitSwap(it, toId) {
-      const e = kitEdit();
+    // node — створка, чью фурнитуру правим (по умолчанию — выбранная; со схемы сборки — створка её вкладки)
+    const kitEdit = (node) => (node.hw_edit ??= { swap: {}, remove: [], add: [] });
+    function kitSwap(it, toId, node = selNode.value) {
+      const e = kitEdit(node);
       e.swap ??= {};
       const orig = it.edited === 'swap' ? it.from : it.id;
       if (toId === orig) delete e.swap[orig]; else e.swap[orig] = toId;
-      selNode.value.hw_edit = { ...e };
+      node.hw_edit = { ...e };
     }
-    function kitRemove(it) {
-      const e = kitEdit();
+    function kitRemove(it, node = selNode.value) {
+      const e = kitEdit(node);
       if (it.edited === 'add') {
         const k = (e.add || []).findIndex((a) => +a.id === +it.id);
         if (k >= 0) e.add.splice(k, 1);
@@ -3256,16 +3274,39 @@ export default {
         e.remove = [...new Set([...(e.remove || []), orig])];
         if (e.swap) delete e.swap[orig];
       }
-      selNode.value.hw_edit = { ...e };
+      node.hw_edit = { ...e };
     }
-    function kitAdd(id) {
+    /** side — сторона (угол) створки, куда ставится деталь (со схемы сборки); без неё — как в составе. */
+    function kitAdd(id, node = selNode.value, hwId = selCell.value?.hw_kit?.hardware_id, side = '') {
       if (!id) return;
-      const e = kitEdit();
+      const e = kitEdit(node);
       // убранную деталь — просто вернуть
-      if ((e.remove || []).includes(id)) e.remove = e.remove.filter((x) => x !== id);
-      else e.add = [...(e.add || []), { id, qty: +(hwItemsAll.value[selCell.value.hw_kit.hardware_id] || []).find((x) => +x.id === id)?.qty || 1 }];
-      selNode.value.hw_edit = { ...e };
+      if ((e.remove || []).includes(id) && !side) e.remove = e.remove.filter((x) => x !== id);
+      else e.add = [...(e.add || []), { id, qty: +(hwItemsAll.value[hwId] || []).find((x) => +x.id === id)?.qty || 1, ...(side ? { side } : {}) }];
+      node.hw_edit = { ...e };
     }
+    const asmNode = (p) => (c.value ? getNode(c.value.root, p) : null);
+    /** Правка со схемы сборки: { path, op: swap | remove | add | handle | cover | reset, … }. */
+    function asmEdit(ev) {
+      const node = c.value && getNode(c.value.root, ev.path);
+      if (!node) return;
+      if (ev.op === 'swap') kitSwap(ev.it, ev.to, node);
+      else if (ev.op === 'remove') kitRemove(ev.it, node);
+      else if (ev.op === 'add') kitAdd(ev.id, node, ev.hw, ev.side || '');
+      else if (ev.op === 'restore') {
+        const e = kitEdit(node);
+        e.remove = (e.remove || []).filter((x) => x !== ev.id);
+        node.hw_edit = { ...e };
+      } else if (ev.op === 'handle') { if (ev.id) node.acc_handle = ev.id; else delete node.acc_handle; }
+      else if (ev.op === 'cover') {
+        const next = { ...(node.hw_params || {}) };
+        if (ev.code) next.cover = ev.code; else delete next.cover;
+        if (Object.keys(next).length) node.hw_params = next; else delete node.hw_params;
+      } else if (ev.op === 'reset') delete node.hw_edit;
+    }
+    // Схема сборки: детали состава всех фурнитур створок — для «добавить»
+    watch(() => hwView.value === 'asm' && [...new Set((result.value?.geometry?.cells || []).map((x) => x.hw_kit?.hardware_id).filter(Boolean))].join(','),
+      (ids) => { if (ids) for (const id of ids.split(',')) loadHwItems(+id); }, { immediate: true });
     const kitAddGroups = computed(() => {
       const kit = selCell.value?.hw_kit;
       const rows = kit ? hwItemsAll.value[kit.hardware_id] || [] : [];
@@ -4314,12 +4355,12 @@ export default {
       if (String(id ?? '') !== String(calcId.value ?? '')) load();
     });
 
-    return { openKp, kpTitle, hwView, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { beadFor, inFit, openKp, kpTitle, hwView, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

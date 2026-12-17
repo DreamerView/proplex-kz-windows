@@ -418,7 +418,8 @@ function cornerTilt(o = {}) {
     pz(sc, rrect(L - 44, 1.2, L - 8, 14.8, 1.2), T, T + 1.6, M.zinc);
     if (L > 60) { sink(sc, 10); cut(sc, 18, 24); }
     if (L > 78) sink(sc, 34);
-    cam(sc, L - 26, { kind: 'tilt', h: 10, z: T + 1.6 });
+    // опорная цапфа откидывания — на рисунке детали; на схеме по расчёту цапфы только свои (o.ca / o.cb)
+    if (!o.ca && !o.cb) cam(sc, L - 26, { kind: 'tilt', h: 10, z: T + 1.6 });
     for (const d of o.ca || []) if (d > 50) cam(sc, L - d, { kind: o.kind });
   }, (sc, L) => {
     const cb = o.cb ?? [54];
@@ -442,8 +443,6 @@ function scissors(o = {}) {
   onZ(sc, rrect(L * 0.12 + 3, 6.8, L * 0.78 - 3, 9.2, 0.6), T + 1.21, '#3a4148');
   stamp(sc, L * 0.9, o.sku || 'NO', { size: 3.8 });
   sink(sc, 8); sink(sc, L - 8); sink(sc, L * 0.84);
-  // цапфа ножниц — по каталогу (B от петли), над направляющей — выше
-  for (const x of o.cams ?? [26]) cam(sc, x, { h: 9, z: x > L * 0.12 && x < L * 0.78 ? T + 1.2 : T });
   const t = T + 1.2, cx = L * 0.64, cy = 8;
   pz(sc, rrect(bx - 10, 2.4, bx + 10, 13.6, 1.6), t, t + 3, M.black);
   pz(sc, circ(cx, cy, 6.2, 28), T, t + 3, M.zinc, { smooth: true });
@@ -457,6 +456,8 @@ function scissors(o = {}) {
   onZ(sc, circ(ax, ay, 4.6, 24), u + 3.01, 'url(#hpSink)');
   onZ(sc, circ(ax, ay + 0.4, 2.8, 20), u + 3.02, '#111518');
   rivet(sc, dx, dy, u + 3, 2.8); rivet(sc, bx, by, u + 3, 3);
+  // цапфа ножниц — по каталогу (B от петли); под рычагами её не видно — рисуется последней, поверх них
+  for (const x of o.cams ?? [26]) cam(sc, x, { h: 9, z: x > L * 0.12 - 8 ? u + 3 : T });
   return sc;
 }
 /** 5. Привод ножниц (угол у петель): втулка под верхнюю петлю створки, цапфы на стороне петель. */
@@ -845,6 +846,16 @@ const ICON = {
   microlift: ['microlift', { part: 'sash' }, -24],
   hinge_top: ['hinge_sash_top', {}, 0],
   hinge_bottom: ['hinge_frame_bottom', {}, 0],
+  // строка комплекта — по месту крепления (рама / створка) и виду зацепа
+  'hinge_top:frame': ['hinge_frame_top', {}, 0],
+  'hinge_top:sash': ['hinge_sash_top', {}, 0],
+  'hinge_bottom:frame': ['hinge_frame_bottom', {}, 0],
+  'hinge_bottom:sash': ['hinge_sash_bottom', {}, 0],
+  'hinge_mid:frame': ['hinge_frame_top', {}, 0],
+  'hinge_mid:sash': ['hinge_sash_top', {}, 0],
+  'mid_press:frame': ['mid_press', { part: 'frame' }, -18],
+  'microlift:frame': ['microlift', { part: 'frame' }, -18],
+  'striker:tilt': ['keeper_tilt', {}, -18],
   cover: ['covers', {}, 0],
   striker: ['keeper', {}, -18],
   handle: ['handle', {}, 0],

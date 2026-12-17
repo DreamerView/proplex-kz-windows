@@ -1126,6 +1126,7 @@ export default {
       { f: 'kind', label: 'Тип', type: 'select', options: [{ v: 'window', t: 'Оконная' }, { v: 'door', t: 'Дверная' }], w: 90 },
       { f: 'depth_mm', label: 'Глубина', type: 'int', w: 60 }, { f: 'chambers', label: 'Камер', type: 'int', w: 55 },
       { f: 'glass_min', label: 'СП от', type: 'int', w: 55, more: true }, { f: 'glass_max', label: 'СП до', type: 'int', w: 55, more: true },
+      { f: 'hw_axis', label: 'Паз фурн.', type: 'int', w: 60, hint: 'Ось фурнитурного паза, мм: 9 или 13 — по ней подбираются ответные планки и зацепы; пусто — по набору фурнитуры', more: true },
       { f: 'frame_h', label: 'Рама', type: 'int', w: 55, hint: 'Высота профиля рамы, мм', more: true },
       { f: 'sash_h', label: 'Створка', type: 'int', w: 60, hint: 'Высота профиля створки, мм (видимая часть = створка − нахлёст)', more: true },
       { f: 'mullion_h', label: 'Импост', type: 'int', w: 60, hint: 'Высота импоста, мм', more: true },

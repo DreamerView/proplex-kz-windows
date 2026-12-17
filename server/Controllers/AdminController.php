@@ -25,13 +25,15 @@ final class AdminController
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
             'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'currency' => 's', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'conn_width' => 'fn', 'conn_engage' => 'fn', 'conn_axis' => 'fn', 'conn_axis_out' => 'fn', 'conn_axis_in' => 'fn', 'pack_qty' => 'fn',
             'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b',
+            // Спейсер стеклопакета и его соединители: ширина рамки, вид, бутил нанесён, сборка рамки
+            'spacer_w' => 'fn', 'spacer_kind' => 'so', 'spacer_butyl' => 'b', 'spacer_build' => 'so',
             'shape' => 'so', 'dims' => 'so', 'chamber_w' => 'fn', 'chamber_h' => 'fn', 'fit_ids' => 'so', 'fit_brand' => 'so', 'count_mode' => 's', 'ext_code' => 'so', 'fit_depth' => 'in', 'reinf_cat_id' => 'in', 'reinf_id' => 'in', 'reinf_off' => 'in',
         ],
         'reinf_catalog' => [
             'code' => 's', 'sku' => 's', 'shape' => 'so', 'dims' => 'so', 'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'currency' => 's', 'price' => 'f',
             'supplier_id' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b', 'fit_profiles' => 'so', 'fit_ok' => 'so',
         ],
-        'glass' => ['name' => 's', 'kind' => 's', 'category' => 's', 'subgroup' => 'so', 'tint' => 'hex', 'supplier_id' => 'in', 'formula' => 's', 'thickness' => 'i', 'chambers' => 'i', 'price_m2' => 'f', 'weight_m2' => 'f', 'r_value' => 'f', 'min_area' => 'f', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
+        'glass' => ['name' => 's', 'kind' => 's', 'category' => 's', 'subgroup' => 'so', 'tint' => 'hex', 'supplier_id' => 'in', 'formula' => 's', 'thickness' => 'i', 'chambers' => 'i', 'price_m2' => 'f', 'igu_own' => 'b', 'weight_m2' => 'f', 'r_value' => 'f', 'min_area' => 'f', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
         'product_templates' => ['name' => 's', 'grp' => 's', 'construction' => 'json', 'geometry' => 'json', 'sort' => 'i'],
         'hw_options' => ['grp' => 's', 'choice' => 's', 'code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'applies' => 's', 'per' => 's', 'price' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b',
             'place' => 's', 'w_from' => 'in', 'w_to' => 'in', 'h_from' => 'in', 'h_to' => 'in'],
@@ -123,7 +125,9 @@ final class AdminController
         'hw_articles.hand' => ['L', 'R'],
         'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter', 'pilaster', 'pilaster_metal', 'shtulp', 'shtulp_lock', 'slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush'],
         'kit_rules.cond' => ['any', 'white', 'colored', 'install', 'mosquito', 'door', 'hw_plain'],
-        'shop_stations.view' => ['profile', 'reinf', 'bead', 'mill', 'weld', 'mullion', 'seal', 'hardware', 'glass', 'glazing', 'mosquito', 'qc', 'general'],
+        'shop_stations.view' => ['profile', 'reinf', 'bead', 'mill', 'weld', 'mullion', 'seal', 'hardware', 'glass', 'glazing', 'mosquito', 'qc', 'general', 'igu'],
+        'articles.spacer_kind' => ['alu', 'warm'],
+        'articles.spacer_build' => ['cut', 'bend'],
         'shop_stations.rate_per' => ['item', 'sash', 'pane', 'm2'],
     ];
 
@@ -135,10 +139,16 @@ final class AdminController
             $table === 'settings' && $settingGrp === 'internal' => ['system'],
             // Раскрой стекла: параметры и форматы листов — технолог (право «раскрой»)
             $table === 'settings' && $settingGrp === 'glass_cut' => ['cutting', 'rules'],
+            // Сборка стеклопакетов: раскрой спейсера, нормы бутила, тиокола и сита — тоже технолог
+            $table === 'settings' && $settingGrp === 'igu' => ['cutting', 'rules'],
+            // Монтаж (ширина лент по умолчанию) — на странице «Материалы и цены → Монтаж»
+            $table === 'settings' && $settingGrp === 'mount' => ['catalog', 'rules'],
             $table === 'glass_sheets' => ['cutting', 'catalog'],
             // Цех на планшете: участки, расценки и настройки планшетов — право «цех на планшетах»; модули — администратор
             $table === 'shop_stations', $table === 'settings' && $settingGrp === 'shop' => ['shop'],
             $table === 'settings' && $settingGrp === 'modules' => ['system'],
+            // Дилеры: общая скидка и монтаж дилерам — кто ведёт компанию или дилеров (право «пользователи»); отмена правки дилера — так же
+            $table === 'settings' && $settingGrp === 'dealer', $table === 'dealers' => ['company', 'users'],
             $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders', 'object'], true) ? ['company'] : ['rules'],
             in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors',
                 'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'mosq_kit', 'reinf_catalog', 'wall_types', 'mount_fixings', 'seam_layers', 'install_services'], true) => ['catalog'],
@@ -241,6 +251,10 @@ final class AdminController
         $id = (int)$p['id'];
         $before = self::row($p['table'], $id)['data'];
         \App\Auth::need(...self::capsFor($p['table'], $before['grp'] ?? null));
+        // Общая скидка дилерам — это цена: только право «компания» (одного права «пользователи» мало)
+        if ($p['table'] === 'settings' && ($before['skey'] ?? '') === 'dealer_discount_pct') \App\Auth::need('company');
+        // Запас спейсера идёт только в цену изделия (своя сборка), не в раскрой — как прочие цены: право «правила»
+        if ($p['table'] === 'settings' && ($before['skey'] ?? '') === 'igu_spacer_waste_pct') \App\Auth::need('rules');
         $data = self::clean($p['table'], $r->json(), false);
         if ($p['table'] === 'settings' && array_key_exists('value', $data)) {
             $type = Database::pdo()->query('SELECT type FROM ' . Database::table('settings') . ' WHERE id = ' . $id)->fetchColumn();
@@ -252,6 +266,11 @@ final class AdminController
                 throw new HttpException('Ошибка валидации', 422, ['value' => 'Нужно число или пусто']);
             }
             if ($type === 'number' || $type === 'number_opt') $data['value'] = str_replace(',', '.', trim((string)$data['value']));
+            // Выбор из списка («Сборка стеклопакетов»: как собирать рамку, какой спейсер резать, раскрой, сито, закупка)
+            $choice = \App\Calc\SpacerCut::CHOICES[$before['skey'] ?? ''] ?? null;
+            if ($type === 'choice' && $choice !== null && !in_array((string)$data['value'], $choice, true)) {
+                throw new HttpException('Ошибка валидации', 422, ['value' => 'Выберите из списка']);
+            }
             // График оплаты объекта: строка — платёж «Аванс — 50%», всего 100% (пусто — без графика)
             if ($type === 'schedule') {
                 $data['value'] = trim(str_replace("\r", '', (string)$data['value']));
@@ -428,6 +447,10 @@ final class AdminController
             foreach (['w' => 'Ширина', 'h' => 'Высота'] as $c => $t) {
                 if (isset($out[$c]) && !isset($errors[$c]) && ($out[$c] < 100 || $out[$c] > 9000)) $errors[$c] = "$t листа — от 100 до 9000 мм";
             }
+        }
+        // Ширина рамки спейсера (камеры стеклопакета): 4–40 мм или пусто
+        if ($table === 'articles' && isset($out['spacer_w']) && !isset($errors['spacer_w']) && ($out['spacer_w'] < 4 || $out['spacer_w'] > 40)) {
+            $errors['spacer_w'] = 'Ширина рамки — от 4 до 40 мм или пусто';
         }
         // Комплект сетки: на что считать — из списка, количество не отрицательное
         if ($table === 'mosq_kit') {

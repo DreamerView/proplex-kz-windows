@@ -17,6 +17,11 @@ export default {
              не принял правку (ошибка проверки) — в поле набранное, а не прежнее сохранённое -->
         <textarea v-if="AREAS.includes(s.type)" :rows="areaRows(fieldVal(s))" :value="fieldVal(s)" :class="{ 'is-invalid': errs[s.id] }"
                   @input="onInput(s, $event.target.value)" @change="save(s, $event.target.value)"></textarea>
+        <!-- Выбор из списка (тип choice): значения и подписи — CHOICES по ключу настройки -->
+        <select v-else-if="s.type === 'choice' && CHOICES[s.skey]" :value="String(fieldVal(s))" @change="save(s, $event.target.value)">
+          <option v-if="!CHOICES[s.skey].some((o) => o.v === String(fieldVal(s)))" :value="String(fieldVal(s))">{{ fieldVal(s) }}</option>
+          <option v-for="o in CHOICES[s.skey]" :key="o.v" :value="o.v">{{ o.t }}</option>
+        </select>
         <select v-else-if="SELECTS[s.type]" :value="+s.value" @change="save(s, $event.target.value)">
           <option v-for="o in lookups[SELECTS[s.type]]" :key="o.id" :value="o.id">{{ o.name }}{{ o.formula ? ' — ' + o.formula : '' }}</option>
         </select>
@@ -40,6 +45,15 @@ export default {
       if (errs[s.id] && (s.type !== 'schedule' || !parseSchedule(v).error)) delete errs[s.id];
     }
     const SELECTS = { system: 'systems', glass: 'glass', hardware: 'hardware', color: 'colors' };
+    /** Настройки-выбор (тип choice): значение → подпись. Допустимые значения сервер проверяет сам (SpacerCut::CHOICES). */
+    const CHOICES = {
+      igu_build_default: [{ v: 'cut', t: 'Резка на 4 отрезка, углы — уголками' }, { v: 'bend', t: 'Гибка из одного отрезка, стык — соединителем' }],
+      igu_spacer_pref: [{ v: 'plain', t: 'Без бутила (наносим сами)' }, { v: 'butyl', t: 'С бутилом (уже нанесён)' }],
+      igu_cut_mode: [{ v: 'bundle', t: 'Пачками одинаковых хлыстов' }, { v: 'economy', t: 'Меньше отходов' }],
+      igu_sieve_sides: [{ v: '4', t: 'Во все 4 стороны рамки' }, { v: '2', t: 'В две длинные стороны' }],
+      dealer_install: [{ v: '0', t: 'Нет — только изделия' }, { v: '1', t: 'Да — может добавить монтаж' }],
+      igu_purchase: [{ v: '0', t: 'Нет — стеклопакеты покупаем готовыми' }, { v: '1', t: 'Да — добавлять в список закупки' }],
+    };
     const AREAS = ['textarea', 'schedule'];
     /** Подсказка пустого «числа или пусто», если «как общая» не подходит по смыслу. */
     const OPT_PH = { obj_markup_pct: 'обычная', obj_discount_pct: 'без скидки' };
@@ -77,6 +91,6 @@ export default {
         errs[s.id] = e.errors?.value || (e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message);
       }
     }
-    return { rows, error, errs, savedId, save, fieldVal, onInput, lookups, SELECTS, AREAS, OPT_PH, areaRows };
+    return { rows, error, errs, savedId, save, fieldVal, onInput, lookups, SELECTS, CHOICES, AREAS, OPT_PH, areaRows };
   },
 };

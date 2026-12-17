@@ -160,16 +160,16 @@ const CutPage = {
     <div class="sx-cut__page" :class="'is-' + page.kind">
       <div v-if="page.kind === 'bars'" class="sx-cut__rows" :class="{ 'is-wide': L.wide }" :style="L.vars">
         <p v-if="!page.rows.length" class="sx-cut__empty">Хлыстов нет — все отрезки длиннее хлыста (список — под значком предупреждения вверху).</p>
-        <div v-for="x in L.rows" :key="x.r.key" class="sx-cut__row" :class="{ 'is-done': cut(x.r) >= x.r.count, 'has-marks': !!x.r.marks, 'is-pair': x.r.pair, 'is-cnt': x.r.cnt }"
+        <div v-for="x in L.rows" :key="x.r.key" class="sx-cut__row" :class="{ 'is-done': cut(x.r) >= x.r.count, 'has-marks': !!x.r.marks, 'is-pair': x.r.pair, 'is-cnt': x.r.cnt, 'is-pack': x.r.pack && x.r.count > 1 }"
           :data-cnt="x.r.cnt ? x.r.key : null" :style="{ height: x.h + 'px' }">
           <template v-if="L.wide">
-            <span class="sx-cut__no"><template v-if="x.r.to"><b><i>с</i> {{ x.r.from }}</b><b><i>по</i> {{ x.r.to }}</b></template><b v-else><i>№</i> {{ x.r.n }}</b><small v-if="kind(x.r)">{{ kind(x.r) }}</small></span>
-            <cut-bar class="sx-cut__bar" big :height="L.bar" :scale="L.scale" :mark-text="markText" :bar="x.r" :whip="page.whip" :kerf="page.kerf" :trim="page.trim" :trim-end="page.trimEnd" :color="color"/>
+            <span class="sx-cut__no"><template v-if="x.r.to"><b><i>с</i> {{ x.r.from }}</b><b><i>по</i> {{ x.r.to }}</b></template><b v-else><i>{{ x.r.pack ? 'пачка' : '№' }}</i> {{ x.r.n }}</b><small v-if="kind(x.r)">{{ kind(x.r) }}</small></span>
+            <cut-bar class="sx-cut__bar" big :height="L.bar" :scale="L.scale" :mark-text="markText" :bar="x.r" :whip="page.whip" :kerf="page.kerf" :trim="page.trim" :trim-end="page.trimEnd" :color="color" :hide-angle="!!page.art?.igu"/>
             <small v-if="x.r.marks" class="sx-cut__marks"><b v-if="x.r.cnt && cut(x.r)" class="sx-cut__prog">{{ prog(x.r) }} · </b>{{ x.r.marks }}</small>
           </template>
           <template v-else>
-            <span class="sx-cut__top"><b>{{ x.r.to ? 'с ' + x.r.from + ' по ' + x.r.to : '№ ' + x.r.n }}</b><small v-if="kind(x.r) && (x.r.pair || !x.r.marks)">{{ kind(x.r) }}</small><em v-if="x.r.cnt && cut(x.r)" class="sx-cut__prog">{{ prog(x.r, true) }}</em><span v-if="x.r.marks">{{ x.r.marks }}</span></span>
-            <cut-bar class="sx-cut__bar" big :height="L.bar" :scale="L.scale" :mark-text="markText" :bar="x.r" :whip="page.whip" :kerf="page.kerf" :trim="page.trim" :trim-end="page.trimEnd" :color="color"/>
+            <span class="sx-cut__top"><b>{{ x.r.to ? 'с ' + x.r.from + ' по ' + x.r.to : (x.r.pack ? 'Пачка ' : '№ ') + x.r.n }}</b><small v-if="kind(x.r) && (x.r.pair || x.r.pack || !x.r.marks)">{{ kind(x.r) }}</small><em v-if="x.r.cnt && cut(x.r)" class="sx-cut__prog">{{ prog(x.r, true) }}</em><span v-if="x.r.marks">{{ x.r.marks }}</span></span>
+            <cut-bar class="sx-cut__bar" big :height="L.bar" :scale="L.scale" :mark-text="markText" :bar="x.r" :whip="page.whip" :kerf="page.kerf" :trim="page.trim" :trim-end="page.trimEnd" :color="color" :hide-angle="!!page.art?.igu"/>
           </template>
           <!-- Много одинаковых хлыстов — круг: сколько нарезано (заполняется по кругу); касание — окно счёта -->
           <button v-if="x.r.cnt" type="button" class="sx-cut__tick sx-cut__ring" data-tick :class="{ 'is-on': cut(x.r) > 0 }" :style="{ '--p': cut(x.r) / x.r.count }"
@@ -177,7 +177,7 @@ const CutPage = {
             <svg v-if="cut(x.r) >= x.r.count" viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg>
             <span v-else><b>{{ cut(x.r) }}</b><small>из {{ x.r.count }}</small></span></button>
           <button v-else type="button" class="sx-cut__tick" data-tick :aria-pressed="cut(x.r) >= x.r.count"
-            :aria-label="(x.r.to ? 'Хлысты с ' + x.r.from + ' по ' + x.r.to : 'Хлыст ' + x.r.n) + (cut(x.r) >= x.r.count ? (x.r.to ? ' нарезаны' : ' нарезан') + ' — снять отметку' : ' — отметить: нарезано')" @click.stop="$emit('tick', x.r.key)">
+            :aria-label="(x.r.to ? 'Хлысты с ' + x.r.from + ' по ' + x.r.to : x.r.pack ? 'Пачка ' + x.r.n + ', ' + x.r.count + ' хл.' : 'Хлыст ' + x.r.n) + (cut(x.r) >= x.r.count ? (x.r.to ? ' нарезаны' : x.r.pack ? ' нарезана' : ' нарезан') + ' — снять отметку' : ' — отметить: нарезано')" @click.stop="$emit('tick', x.r.key)">
             <svg viewBox="0 0 24 24" aria-hidden="true" v-html="CHECK"></svg></button>
         </div>
       </div>
@@ -241,7 +241,8 @@ const CutPage = {
     };
     // Подпись под номером: пара — «2 хлыста» (красной плашкой: два хлыста сложить вместе) или сколько хлыстов;
     // одиночный хлыст среди пар — «1 хлыст», чтобы не сложить два
-    const kind = (r) => (r.pair ? '2 хлыста' : r.count > 1 ? r.count + ' хл.' : props.page.art?.paired ? '1 хлыст' : '');
+    // пачка спейсера — «×12 хл.»: столько одинаковых хлыстов пила режет разом (одна галочка на пачку)
+    const kind = (r) => (r.pack ? (r.count > 1 ? '×' + r.count + ' хл.' : '1 хлыст') : r.pair ? '2 хлыста' : r.count > 1 ? r.count + ' хл.' : props.page.art?.paired ? '1 хлыст' : '');
     // Один объект на размер: новый на каждую перерисовку заставил бы лист пересчитывать все подписи
     const px = computed(() => ({ w: props.w, h: props.h }));
     // Полотно: масштаб — ширина рулона во всю высоту (в панели — не выше CL.cap), все ряды страницы — по ширине
@@ -282,7 +283,7 @@ export default {
       <!-- Страница во всю панель: листается пальцем вбок, касание — на весь экран -->
       <div ref="stage" class="sx-cut__stage" @pointerdown="iDown" @pointermove="iMove" @pointerup="iUp" @pointercancel="iUp" @click="iClick">
         <p v-if="busy" class="sx-cut__empty"><span class="sx-loader"><i></i><i></i><i></i></span>Считаю раскрой листов…</p>
-        <p v-else-if="!pages.length" class="sx-cut__empty">{{ isGlass ? 'Стёкол для резки нет.' : 'Раскраивать нечего.' }}</p>
+        <p v-else-if="!pages.length" class="sx-cut__empty">{{ isGlass ? 'Стёкол для резки нет.' : isIgu ? 'Резать спейсер нечего: в задании нет стеклопакетов своей сборки — или только фигурные, их рамки гнут по месту (список — «Рамки и материалы»).' : 'Раскраивать нечего.' }}</p>
         <template v-else-if="!full && box.w">
           <div v-for="s in slots" :key="s.page.key" class="sx-cut__slot" :data-off="s.off" :style="{ '--off': s.off }" :aria-hidden="s.off ? 'true' : null" :inert="s.off ? '' : null">
             <cut-page :page="s.page" :w="box.w" :h="box.h" :ticks="ticks" :color="color" :mark-text="markText" @tick="tick" @open="openCnt"/>
@@ -356,6 +357,8 @@ export default {
     const router = useRouter();
     const view = computed(() => props.d.station.view);
     const isGlass = computed(() => view.value === 'glass');
+    // Участок «Стеклопакеты»: хлысты спейсера пачками (раскрой сервера — d.igu_cut)
+    const isIgu = computed(() => view.value === 'igu');
     const { ticks, toggle, put } = useTicks(`shop.ticks.${props.d.job.id}.${props.d.station.code}`);
     const tick = (k) => { toggle(k); buzz(ticks.value[k] ? 14 : 8); };
     // Сколько хлыстов строки нарезано: все — та же отметка, что галочка (true), иначе число
@@ -404,9 +407,40 @@ export default {
     }
 
     // ---------- Хлысты: строки как раньше (те же номера — те же отметки «нарезано»), по страницам ----------
-    const trim = computed(() => +(props.d.cutting?.options?.trim || 0));
-    const trimEnd = computed(() => (props.d.cutting?.options?.trim_end != null ? +props.d.cutting.options.trim_end : null));
-    const arts = computed(() => (props.d.cutting?.articles || []).map((a0) => {
+    const trim = computed(() => (isIgu.value ? +(props.d.igu_cut?.settings?.trim || 0) : +(props.d.cutting?.options?.trim || 0)));
+    const trimEnd = computed(() => (isIgu.value ? 0 : props.d.cutting?.options?.trim_end != null ? +props.d.cutting.options.trim_end : null));
+    // ---------- Спейсер стеклопакетов: группа (ширина, вид, бутил) — как профиль, пачка одинаковых хлыстов — одна строка «×K» ----------
+    // Пачку не делим по окнам: пила режет её разом; у отрезка — окно, если оно одно на всю пачку, иначе серый и список окон
+    const IGU_KIND = { alu: 'алюминиевая', warm: 'тёплая рамка' };
+    const iguWin = (m) => String(m || '').split(' ')[0].split('#')[0];
+    const iguArts = computed(() => {
+      const ic = props.d.igu_cut;
+      if (!ic) return [];
+      const st = ic.settings || {};
+      return (ic.groups || []).filter((g) => (g.bundles || []).length).map((g) => {
+        const w = String(Math.round(+g.w * 10) / 10).replace('.', ',');
+        const a = { sku: w + ' мм', name: `${IGU_KIND[g.kind] || g.kind} · ${g.butyl ? 'с бутилом' : 'без бутила'}${g.spacer?.sku ? ' · ' + g.spacer.sku : ''}`,
+          whip: +g.bar || 6000, kerf: +st.kerf || 0, use_pct: Math.max(0, 100 - (+g.waste_pct || 0)), oversize: [], role: 'spacer' };
+        const key = 'igu|' + g.key + '|' + g.bar;
+        const rows = g.bundles.map((b) => {
+          const pieces = b.pieces.map((p) => {
+            const cnt = new Map();
+            for (const m of p.marks || []) { const x = iguWin(m); cnt.set(x, (cnt.get(x) || 0) + 1); }
+            const base = { len: +p.len, angle: 90, label: p.label };
+            if (cnt.size === 1) { const x = [...cnt.keys()][0]; return { ...base, mark: x, markShown: x }; }
+            return { ...base, mark: '', markShown: '', markList: [...cnt].map(([x, n]) => (n > 1 ? x + ' ×' + n : x)).join(', ') };
+          });
+          // Под хлыстом: отрезки словами и для каких изделий («Окно 3 № 1–2; Окно 5»)
+          const marks = [b.text, listMarks(b.pieces.flatMap((p) => (p.marks || []).map((m) => String(m).split(' ')[0])))].filter(Boolean).join(' · ');
+          return { pieces, free: +b.free || 0, remnant: false, n: b.n, from: '', to: '', count: +b.count || 1, pair: false, pack: true, cnt: false, step: 1, marks,
+            key: key + '|' + b.n + '|' + b.count + '|' + b.text };
+        });
+        const notes = [g.note, g.shaped_frames ? `Фигурные рамки: ${g.shaped_frames} шт, ${num(g.shaped_m, 1)} м — гнуть по месту, на них ${plural(g.shaped_bars, 'хлыст', 'хлыста', 'хлыстов')} отдельно` : ''].filter(Boolean);
+        return { a, key, rows, total: rows.reduce((t, r) => t + r.count, 0), paired: false, sec: '', sep: false, igu: g, notes };
+      });
+    });
+    const arts = computed(() => (isIgu.value ? iguArts.value : profArts.value));
+    const profArts = computed(() => (props.d.cutting?.articles || []).map((a0) => {
       // Москитный профиль — карта на свой цвет (он в шапке): «Москитная рамка С1 верт. · Коричневая» → «Москитная рамка С1 верт.»
       const tail = a0.color ? ' · ' + a0.color : '';
       const a = tail ? { ...a0, bars: a0.bars.map((b) => ({ ...b, pieces: b.pieces.map((p) => (String(p.label).endsWith(tail) ? { ...p, label: p.label.slice(0, -tail.length) } : p)) })) } : a0;
@@ -580,14 +614,14 @@ export default {
         }
       }
       const sumNotes = [...arts.value.flatMap((x) => (x.a.oversize || []).map((o) => `${x.a.sku}${x.a.color ? ' · ' + x.a.color : ''}: длиннее хлыста ${o}`)),
-        ...cloths.value.flatMap((x) => x.notes.map((o) => `Полотно «${x.m.name}»: ${o}`))];
+        ...cloths.value.flatMap((x) => x.notes.map((o) => `Полотно «${x.m.name}»: ${o}`)), ...(isIgu.value ? props.d.igu_cut?.warnings || [] : [])];
       // Всего в шапке сводки: хлысты основного раздела (нет его — разделов «отдельно»), а если резать только полотно — метры
       const bars = T.main.length || T.sep.length;
       const out = bars || cloths.value.length ? sums.map((groups, k) => ({ kind: 'sum', key: k ? 'sum' + k : 'sum', first: firsts[k], notes: sumNotes,
         total: T.main.length ? T.nMain : bars ? T.nSep : CS.m, unit: bars ? '' : 'м', groups, part: sums.length > 1 ? `${k + 1} из ${sums.length}` : '' })) : [];
       for (const x of arts.value) {
         const a = x.a;
-        const notes = (a.oversize || []).map((o) => `Длиннее хлыста: ${o}`);
+        const notes = [...(a.oversize || []).map((o) => `Длиннее хлыста: ${o}`), ...(x.notes || [])];
         const chunks = x.rows.length ? paginate(x.rows, H, wide) : [[]];
         chunks.forEach((rs) => {
           const minLen = Math.max(20, Math.min(...rs.flatMap((r) => r.pieces.map((p) => +p.len || 1e9)), 1e9));
@@ -684,7 +718,7 @@ export default {
     const head = computed(() => {
       const p = cur.value;
       if (busy.value) return { t1: 'Листы стекла', t2: 'Считаю раскрой…' };
-      if (!p) return { t1: isGlass.value ? 'Листы стекла' : 'Карты раскроя', t2: '' };
+      if (!p) return { t1: isGlass.value ? 'Листы стекла' : isIgu.value ? 'Раскрой спейсера' : 'Карты раскроя', t2: '' };
       const T = totals.value;
       if (p.kind === 'sum') {
         const CS = clothSum.value;
@@ -698,7 +732,7 @@ export default {
         const done = main.reduce((t, x) => t + barsDone(x), 0);
         return {
           t1: 'Что резать по заданию' + (p.part ? ` (${p.part})` : ''),
-          t2: [`всего ${plural(n, 'хлыст', 'хлыста', 'хлыстов')}`, plural(main.length, 'профиль', 'профиля', 'профилей'),
+          t2: [`всего ${plural(n, 'хлыст', 'хлыста', 'хлыстов')}`, isIgu.value ? plural(main.length, 'вид спейсера', 'вида спейсера', 'видов спейсера') : plural(main.length, 'профиль', 'профиля', 'профилей'),
             ...(T.main.length ? T.secs.map((s) => `${SECS[s.k].short} отдельно — ${s.n} хл.`) : []), cloth, `нарезано ${done} из ${n}`].filter(Boolean).join(' · '),
         };
       }
@@ -709,6 +743,16 @@ export default {
           t1: `Полотно · ${m.name}`,
           t2: [first === last ? `здесь ряд ${first}` : `здесь ряды с ${first} по ${last}`, `нарезано ${barsDone(x)} из ${plural(x.total, 'ряда', 'рядов', 'рядов')}`,
             `рулон ${m.roll_w} мм`, `расход ${num(m.len_m, 2)} м`, m.add != null ? `припуск ${m.add} мм` : ''].filter(Boolean).join(' · '),
+        };
+      }
+      if (p.kind === 'bars' && p.art?.igu) {
+        // Спейсер: пачки на странице, сколько хлыстов нарезано, пила за раз
+        const a = p.a, x = p.art, st = props.d.igu_cut?.settings || {};
+        const first = p.rows.length ? p.rows[0].n : '', last = p.rows.length ? p.rows[p.rows.length - 1].n : '';
+        return {
+          t1: `Спейсер ${a.sku} · ${a.name}`,
+          t2: [first ? (first === last ? `здесь пачка ${first}` : `здесь пачки с ${first} по ${last}`) : '', `нарезано ${barsDone(x)} из ${plural(x.total, 'хлыста', 'хлыстов', 'хлыстов')}`,
+            `всего по заданию ${T.nMain} хл.`, `хлыст ${a.whip} мм`, st.bundle ? `пила за раз до ${st.bundle} хл.` : '', `отход ${num(x.igu.waste_pct, 1)}%`].filter(Boolean).join(' · '),
         };
       }
       if (p.kind === 'bars') {
@@ -1214,7 +1258,7 @@ export default {
       if (full.value) cutFull.value = false;
     });
 
-    return { CHECK, root, stage, box, isGlass, busy, pages, idx, cur, slots, head, notes, warnOpen, ticks, tick, markText, pageDone,
+    return { CHECK, root, stage, box, isGlass, isIgu, busy, pages, idx, cur, slots, head, notes, warnOpen, ticks, tick, markText, pageDone,
       cr, cDone, cntTitle, cgrid, resetAsk, openCnt, closeCnt, cntGuard, cntBackdrop, cntSet, cntAdd, cntCell, cntReset, clearTap,
       go, iDown, iMove, iUp, iClick, full, fdlg, fstage, fbox, zoomed, zoomLv, fitOf, fitStyle, fDown, fMove, fUp, fWheel, fGo, open, close, resetZoom };
   },

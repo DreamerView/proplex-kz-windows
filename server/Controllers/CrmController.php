@@ -37,6 +37,8 @@ final class CrmController
     public const PAY_METHODS = ['cash' => 'Наличные', 'card' => 'Карта', 'transfer' => 'Перевод', 'kaspi' => 'Kaspi', 'invoice' => 'Безнал по счёту'];
     /** Предел суммы (по модулю): больше не помещается в поля сумм базы (DECIMAL(12,2)) — отказ 422, а не ошибка 500. */
     public const MAX_MONEY = 1e10;
+    /** Черновик дилера (ещё не отправлен заводу): в списках, суммах и долгах завода его нет (условие на заказ «o»). */
+    public const DEALER_DRAFT = '(o.dealer_id IS NOT NULL AND o.sent_at IS NULL)';
 
     /** Дата ГГГГ-ММ-ДД, которая есть в календаре (2026-02-31 — нет). */
     public static function isDate(string $v): bool
@@ -62,7 +64,7 @@ final class CrmController
             $args = array_fill(0, 5, "%$q%");
         }
         $stmt = Database::pdo()->prepare('SELECT c.*, COUNT(o.id) AS orders_count, MAX(o.created_at) AS last_order_at FROM '
-            . Database::table('clients') . ' c LEFT JOIN ' . Database::table('orders') . " o ON o.client_id = c.id $where GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 500");
+            . Database::table('clients') . ' c LEFT JOIN ' . Database::table('orders') . ' o ON o.client_id = c.id AND NOT ' . self::DEALER_DRAFT . " $where GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 500");
         $stmt->execute($args);
         $clients = $stmt->fetchAll();
         // Суммы и долги по всем заказам клиента (кроме отказов) — одним запросом с группировкой, без предела в 1000 заказов
@@ -79,7 +81,7 @@ final class CrmController
     public static function client(Request $r, array $p): array
     {
         $client = self::findClient((int)$p['id']);
-        $orders = self::orderRows('o.client_id = ' . (int)$p['id']);
+        $orders = self::orderRows('o.client_id = ' . (int)$p['id'] . ' AND NOT ' . self::DEALER_DRAFT);
         $active = array_filter($orders, fn($o) => $o['status'] !== 'lost');
         return ['data' => $client + [
             'orders' => $orders,
@@ -121,11 +123,14 @@ final class CrmController
         if ($n->fetchColumn() > 0) {
             throw new HttpException('У клиента есть заказы — удалите или перенесите их сначала', 409);
         }
+        $n = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('dealers') . ' WHERE client_id = ?');
+        $n->execute([$id]);
+        if ($n->fetchColumn() > 0) throw new HttpException('Этот клиент — дилер: его не удалить, дилера можно выключить (Администрирование → Дилеры)', 409);
         Database::pdo()->prepare('DELETE FROM ' . Database::table('clients') . ' WHERE id = ?')->execute([$id]);
         return ['deleted' => $id];
     }
 
-    private static function cleanClient(array $in): array
+    public static function cleanClient(array $in): array
     {
         $str = fn($k, $max = 160) => ($v = trim((string)($in[$k] ?? ''))) === '' ? null : mb_substr($v, 0, $max);
         $d = [
@@ -168,13 +173,15 @@ final class CrmController
         $p = Database::table('payments');
         $cl = Database::table('clients');
         $oc = Database::table('order_costs');
+        $dl = Database::table('dealers');
         $one = $only !== null ? ' AND order_id = ' . (int)$only : '';
-        $stmt = Database::pdo()->prepare("SELECT o.*, cl.name AS client_name, cl.phone AS client_phone,
+        $stmt = Database::pdo()->prepare("SELECT o.*, cl.name AS client_name, cl.phone AS client_phone, dcl.name AS dealer_name,
                 COALESCE(i.items_sum, 0) AS items_sum, COALESCE(i.items_cost, 0) AS items_cost, COALESCE(i.items_qty, 0) AS items_qty, ROUND(COALESCE(i.items_m2, 0), 2) AS items_m2,
                 COALESCE(pay.paid, 0) AS paid,
                 COALESCE(oc.bill_fix, 0) AS bill_fix, COALESCE(oc.bill_pct, 0) AS bill_pct, COALESCE(oc.own_fix, 0) AS own_fix, COALESCE(oc.own_pct, 0) AS own_pct
             FROM $o o
             LEFT JOIN $cl cl ON cl.id = o.client_id
+            LEFT JOIN $dl dl ON dl.id = o.dealer_id LEFT JOIN $cl dcl ON dcl.id = dl.client_id
             LEFT JOIN (SELECT order_id,
                     SUM(CASE WHEN billable = 1 AND pct IS NULL THEN qty * price ELSE 0 END) bill_fix, SUM(CASE WHEN billable = 1 THEN COALESCE(pct, 0) ELSE 0 END) bill_pct,
                     SUM(CASE WHEN billable = 0 AND pct IS NULL THEN qty * price ELSE 0 END) own_fix, SUM(CASE WHEN billable = 0 THEN COALESCE(pct, 0) ELSE 0 END) own_pct
@@ -189,10 +196,10 @@ final class CrmController
     }
 
     /**
-     * Сумма и долг клиентов по всем их заказам, кроме отказов: client_id → ['total', 'debt'].
+     * Сумма и долг клиентов по всем их заказам, кроме отказов и неотправленных черновиков дилера: client_id → ['total', 'debt'].
      * Формула — как в withTotals (скидка и процент «в цене клиенту» округляются до копеек по заказу), считает база.
      */
-    private static function clientSums(array $clientIds): array
+    public static function clientSums(array $clientIds): array
     {
         $o = Database::table('orders');
         $c = Database::table('calculations');
@@ -209,13 +216,22 @@ final class CrmController
                         FROM $oc GROUP BY order_id) oc ON oc.order_id = o.id
                     LEFT JOIN (SELECT order_id, SUM(total_price) items_sum FROM $c WHERE order_id IS NOT NULL GROUP BY order_id) i ON i.order_id = o.id
                     LEFT JOIN (SELECT order_id, SUM(amount) paid FROM $p GROUP BY order_id) pay ON pay.order_id = o.id
-                    WHERE o.client_id IN ($in) AND o.status <> 'lost'
+                    WHERE o.client_id IN ($in) AND o.status <> 'lost' AND NOT " . self::DEALER_DRAFT . "
                 ) x
             ) y GROUP BY y.client_id");
         $stmt->execute($clientIds);
         $out = [];
         foreach ($stmt->fetchAll() as $s) $out[(int)$s['client_id']] = ['total' => (float)$s['total'], 'debt' => (float)$s['debt']];
         return $out;
+    }
+
+    /**
+     * Заказы одного дилера с суммами (как в списке заказов) — для раздела дилера (DealerController отбирает поля сам).
+     * $orderId — только этот заказ (и только если он этого дилера).
+     */
+    public static function dealerOrderRows(int $dealerId, ?int $orderId = null): array
+    {
+        return $orderId ? self::orderRows('o.dealer_id = ? AND o.id = ?', [$dealerId, $orderId], $orderId) : self::orderRows('o.dealer_id = ?', [$dealerId]);
     }
 
     /** Шапка заказа (поля заказа и имя клиента) — проверка доступа и наличия без сборки всего заказа; нет или не свой — 404. */
@@ -279,13 +295,27 @@ final class CrmController
             $where[] = '(o.number LIKE ? OR cl.name LIKE ? OR cl.phone LIKE ? OR o.object_address LIKE ?)';
             array_push($args, "%$q%", "%$q%", "%$q%", "%$q%");
         }
+        // Дилеры: ?dealer=1 — только заказы дилеров, ?dealer=0 — без них, ?dealer_id=N — одного дилера (и в счётчиках этапов).
+        // Черновики дилеров (ещё не отправлены) не показываются; ?dealer_drafts=1 — показать и их
+        $dw = [];
+        $dArgs = [];
+        if (!empty($r->query['dealer_id'])) { $dw[] = 'o.dealer_id = ?'; $dArgs[] = (int)$r->query['dealer_id']; }
+        elseif (($r->query['dealer'] ?? '') === '1') $dw[] = 'o.dealer_id IS NOT NULL';
+        elseif (($r->query['dealer'] ?? '') === '0') $dw[] = 'o.dealer_id IS NULL';
+        if (($r->query['dealer_drafts'] ?? '') !== '1') $dw[] = 'NOT ' . self::DEALER_DRAFT;
+        array_push($where, ...$dw);
+        array_push($args, ...$dArgs);
         [$own, $ownArgs] = self::scope();
         if ($own) { $where[] = $own; array_push($args, ...$ownArgs); }
         $rows = array_map(\App\Auth::hideCost(...), self::orderRows(implode(' AND ', $where), $args));
-        $cq = Database::pdo()->prepare('SELECT status, COUNT(*) n FROM ' . Database::table('orders') . ' o' . ($own ? " WHERE $own" : '') . ' GROUP BY status');
-        $cq->execute($ownArgs);
+        $cw = $own ? [...$dw, $own] : $dw;
+        $cq = Database::pdo()->prepare('SELECT status, COUNT(*) n FROM ' . Database::table('orders') . ' o' . ($cw ? ' WHERE ' . implode(' AND ', $cw) : '') . ' GROUP BY status');
+        $cq->execute([...$dArgs, ...$ownArgs]);
         $counts = $cq->fetchAll(\PDO::FETCH_KEY_PAIR);
-        return ['data' => $rows, 'statuses' => self::STATUSES, 'counts' => $counts, 'stages' => self::stages()];
+        // Дилеры для фильтра списка (пусто — дилеров нет, фильтр не нужен)
+        $dealers = Database::pdo()->query('SELECT d.id, c.name, d.active FROM ' . Database::table('dealers') . ' d JOIN ' . Database::table('clients') . ' c ON c.id = d.client_id ORDER BY d.active DESC, c.name')->fetchAll();
+        return ['data' => $rows, 'statuses' => self::STATUSES, 'counts' => $counts, 'stages' => self::stages(),
+            'dealers' => array_map(fn($d) => ['id' => (int)$d['id'], 'name' => $d['name'], 'active' => (int)$d['active']], $dealers), 'pay_intents' => DealerController::PAY_INTENTS];
     }
 
     /** Этапы для клиента: ключ, название, статусы. */
@@ -340,14 +370,30 @@ final class CrmController
             $jq->execute([$id]);
             $order['jobs'] = array_map(fn($j) => ['id' => (int)$j['id'], 'number' => $j['number'], 'status' => $j['status']], $jq->fetchAll());
         }
+        // Заказ дилера: кто, когда отправил, самовывоз, как дилер будет платить, его клиент и заметки
+        $order['dealer'] = !empty($order['dealer_id']) && !self::$publicView ? self::dealerBlock($order) : null;
         // Объект: риски — свой процент объектов; тексты условий из настроек — подсказкой в блоке «Условия объекта»
         $obj = !empty($order['is_object']);
         $risk = $obj ? (ObjectController::num('obj_risk_pct') ?? (float)(self::setting('risk_pct') ?? 0)) : (float)(self::setting('risk_pct') ?? 0);
-        return ['data' => $order, 'statuses' => self::STATUSES, 'order_stages' => self::stages(), 'pay_methods' => self::PAY_METHODS,
+        return ['data' => $order, 'statuses' => self::STATUSES, 'order_stages' => self::stages(), 'pay_methods' => self::PAY_METHODS, 'pay_intents' => DealerController::PAY_INTENTS,
             'cost_kinds' => ObjectController::KINDS, 'stages' => ObjectController::STAGES, 'tax_default' => (float)(self::setting('tax_pct') ?? 0), 'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1', 'risk_default' => $risk,
             'object_texts' => $obj && !self::$publicView ? ObjectController::texts() : null,
             // Скидка объектов, если отметить заказ объектом сейчас (null — не будет): заказ спросит, применять ли её
             'obj_discount_auto' => !$obj && !self::$publicView ? self::objAutoDiscount($id, $order) : null];
+    }
+
+    /** Блок «Дилер» заказа для менеджера: дилер, когда отправил, самовывоз, намерение оплаты, клиент дилера, его номер и заметка. */
+    private static function dealerBlock(array $o): array
+    {
+        $q = Database::pdo()->prepare('SELECT d.id, d.active, c.name, c.phone FROM ' . Database::table('dealers') . ' d JOIN ' . Database::table('clients') . ' c ON c.id = d.client_id WHERE d.id = ?');
+        $q->execute([(int)$o['dealer_id']]);
+        $d = $q->fetch() ?: ['id' => $o['dealer_id'], 'active' => 0, 'name' => null, 'phone' => null];
+        $intent = (string)($o['pay_intent'] ?? '');
+        return ['id' => (int)$d['id'], 'name' => $d['name'], 'phone' => $d['phone'], 'active' => (int)$d['active'], 'draft' => empty($o['sent_at']), 'sent_at' => $o['sent_at'] ?? null,
+            'pickup_date' => $o['pickup_date'] ?? null, 'pickup_time' => $o['pickup_time'] ?? null,
+            'pay_intent' => $intent ?: null, 'pay_intent_label' => DealerController::PAY_INTENTS[$intent] ?? null, 'pay_note' => $o['pay_note'] ?? null,
+            'end_client' => $o['end_client'] ?? null, 'end_phone' => $o['end_phone'] ?? null, 'end_address' => $o['end_address'] ?? null,
+            'dealer_ref' => $o['dealer_ref'] ?? null, 'dealer_note' => $o['dealer_note'] ?? null];
     }
 
     /**
@@ -444,8 +490,10 @@ final class CrmController
                 throw new HttpException(\App\Orders::LOCKED_MSG, 423);
             }
         }
-        // У черновика появился клиент — это уже заявка
-        if ($before['status'] === 'draft' && !empty($d['client_id']) && !isset($d['status'])) $d['status'] = 'new';
+        // У черновика появился клиент — это уже заявка (у черновика дилера клиент — сам дилер: заявкой его делает отправка)
+        if ($before['status'] === 'draft' && !empty($d['client_id']) && !isset($d['status']) && empty($before['dealer_id'])) $d['status'] = 'new';
+        // Черновик дилера менеджер сам перевёл дальше — считается отправленным (иначе заказ в работе остался бы скрытым черновиком)
+        if (!empty($before['dealer_id']) && empty($before['sent_at']) && isset($d['status']) && $d['status'] !== 'draft') $d['sent_at'] = date('Y-m-d H:i:s');
         if ($d) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
             Database::pdo()->prepare('UPDATE ' . Database::table('orders') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
@@ -454,7 +502,8 @@ final class CrmController
             if ($other) {
                 $names = ['discount_pct' => 'скидка', 'extra_price' => 'доп. услуги', 'tax_pct' => 'налог', 'client_id' => 'клиент', 'measure_date' => 'дата замера',
                     'install_date' => 'дата монтажа', 'object_address' => 'адрес', 'manager' => 'менеджер', 'manager_id' => 'менеджер', 'notes' => 'заметки', 'is_object' => 'объектовый',
-                    'pay_schedule' => 'график оплаты', 'obj_warranty' => 'гарантия объекта', 'obj_risks' => 'риски объекта'];
+                    'pay_schedule' => 'график оплаты', 'obj_warranty' => 'гарантия объекта', 'obj_risks' => 'риски объекта',
+                    'pickup_date' => 'дата самовывоза', 'pickup_time' => 'время самовывоза', 'pay_note' => 'оплата: примечание', 'sent_at' => 'заказ дилера принят без отправки'];
                 $diff = \App\Audit::diff($before, array_intersect_key($d, array_flip($other)));
                 if ($diff) \App\Audit::log('orders', $id, 'update', 'Изменено: ' . implode(', ', array_unique(array_map(fn($k) => $names[$k] ?? $k, array_keys($diff)))), $diff, $id);
             }
@@ -549,10 +598,11 @@ final class CrmController
     {
         $d = [];
         $errors = [];
-        foreach (['object_address' => 255, 'extra_note' => 160, 'manager' => 80, 'notes' => 4000] as $k => $max) {
+        // pickup_time, pay_note — самовывоз и оплата заказа дилера (менеджер уточняет)
+        foreach (['object_address' => 255, 'extra_note' => 160, 'manager' => 80, 'notes' => 4000, 'pickup_time' => 20, 'pay_note' => 160] as $k => $max) {
             if (array_key_exists($k, $in)) $d[$k] = ($v = trim((string)$in[$k])) === '' ? null : mb_substr($v, 0, $max);
         }
-        foreach (['measure_date', 'install_date'] as $k) {
+        foreach (['measure_date', 'install_date', 'pickup_date'] as $k) {
             if (!array_key_exists($k, $in)) continue;
             $v = (string)$in[$k];
             if ($v !== '' && !self::isDate($v)) $errors[$k] = 'Неверная дата (ГГГГ-ММ-ДД)';
@@ -606,7 +656,7 @@ final class CrmController
     }
 
     /** Номер заказа: ГГГГ-NNNN, сквозной в пределах года. */
-    private static function nextNumber(): string
+    public static function nextNumber(): string
     {
         $year = date('Y');
         $s = Database::pdo()->prepare('SELECT MAX(CAST(SUBSTRING(number, 6) AS UNSIGNED)) FROM ' . Database::table('orders') . ' WHERE number LIKE ?');

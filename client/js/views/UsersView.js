@@ -14,8 +14,9 @@ const ROLE_ABOUT = {
   measurer: 'замеры и расчёт своих заказов',
   installer: 'смотрит заказы и задания в цех',
   worker: 'только личный кабинет: смена, обучение, тесты',
+  dealer: 'фирма-дилер: расчёт по своей цене, свои заказы и КП своим клиентам',
 };
-const ROLE_TONE = { admin: 'red', manager: 'blue', technologist: 'violet', shop: 'orange', accountant: 'green', measurer: 'teal', installer: 'gray', worker: 'amber' };
+const ROLE_TONE = { admin: 'red', manager: 'blue', technologist: 'violet', shop: 'orange', accountant: 'green', measurer: 'teal', installer: 'gray', worker: 'amber', dealer: 'teal' };
 /** Участок сборщика / монтажника — от него зависят уроки и итоговый тест. */
 const AREAS = [{ v: 'shop', t: 'Цех — сборщик' }, { v: 'install', t: 'Монтаж — монтажник' }];
 
@@ -55,8 +56,8 @@ export default {
               <small>{{ u.login }} · {{ u.last_login_at ? 'вход ' + date(u.last_login_at) : 'не входил' }}</small>
             </span>
             <span class="usr-row__role">
-              <span class="pill pill--xs" :class="'pill--' + tone(u.role)">{{ roleName(u.role) }}{{ u.role === 'worker' && u.area ? ' · ' + (u.area === 'install' ? 'монтаж' : 'цех') : '' }}</span>
-              <small v-if="u.caps && u.role !== 'admin' && u.role !== 'worker'" class="usr-own" title="У сотрудника свои права — не как у роли">свои права</small>
+              <span class="pill pill--xs" :class="'pill--' + tone(u.role)">{{ roleName(u.role) }}{{ u.role === 'worker' && u.area ? ' · ' + (u.area === 'install' ? 'монтаж' : 'цех') : '' }}{{ u.role === 'dealer' && u.dealer_name ? ' · ' + u.dealer_name : '' }}</span>
+              <small v-if="u.caps && u.role !== 'admin' && u.role !== 'worker' && u.role !== 'dealer'" class="usr-own" title="У сотрудника свои права — не как у роли">свои права</small>
               <small v-if="u.active == 0" class="usr-own usr-own--off">отключён</small>
             </span>
           </button>
@@ -98,13 +99,22 @@ export default {
             <p class="muted small">Сборщик / монтажник входит под своим логином и видит <b>только личный кабинет</b>: «Пришёл / Ушёл», профиль с фото и удостоверением, уроки и тесты.
               Расчёт, заказы, клиенты и справочники ему закрыты. Его отметки и результаты — в «Отдел кадров».</p>
           </template>
-          <h4 v-if="ed.role !== 'worker'" class="usr-h">Права
+          <!-- Дилер: вход только в раздел своей фирмы-дилера; права галочками ему не действуют -->
+          <template v-if="ed.role === 'dealer'">
+            <h4 class="usr-h">Дилер <small class="muted">— чей это вход; скидка, менеджер и реквизиты — в <router-link to="/dealers">«Дилеры»</router-link></small></h4>
+            <select v-model="ed.dealer_id" class="usr-dealer">
+              <option value="">— выберите дилера —</option>
+              <option v-for="d in dealers" :key="d.id" :value="String(d.id)">{{ d.name }}{{ d.active ? '' : ' (выключен)' }}</option></select>
+            <p class="muted small">Дилер входит под своим логином и видит <b>только свой раздел</b>: расчёт по своей цене, свои заказы и КП своим клиентам.
+              Цены завода, себестоимость, другие заказы и справочники ему закрыты.</p>
+          </template>
+          <h4 v-if="ed.role !== 'worker' && ed.role !== 'dealer'" class="usr-h">Права
             <small v-if="ed.role === 'admin'" class="muted">— у администратора всё</small>
             <template v-else-if="ed.own"><small class="usr-own">свои права</small>
               <button type="button" class="link-btn small" @click="ed.own = null">вернуть как у роли «{{ roleName(ed.role) }}»</button></template>
             <small v-else class="muted">— как у роли «{{ roleName(ed.role) }}»; отметьте, чтобы дать больше или меньше</small>
           </h4>
-          <div v-if="ed.role !== 'worker'" class="usr-caps" :class="{ 'is-ro': ed.role === 'admin' }">
+          <div v-if="ed.role !== 'worker' && ed.role !== 'dealer'" class="usr-caps" :class="{ 'is-ro': ed.role === 'admin' }">
             <div v-for="g in groups" :key="g.t" class="usr-cap-g">
               <b>{{ g.t }}</b>
               <label v-for="cp in g.caps" :key="cp" class="usr-cap" :class="{ 'is-diff': ed.own && has(cp) !== roleHas(cp) }">
@@ -113,7 +123,7 @@ export default {
               </label>
             </div>
           </div>
-          <p v-if="ed.role !== 'admin' && ed.role !== 'worker' && has('users')" class="alert usr-warn">Право «пользователи и права» позволяет назначать роли и права всем — по сути это администратор.</p>
+          <p v-if="ed.role !== 'admin' && ed.role !== 'worker' && ed.role !== 'dealer' && has('users')" class="alert usr-warn">Право «пользователи и права» позволяет назначать роли и права всем — по сути это администратор.</p>
 
           <footer class="usr-ed__foot">
             <span class="muted small">{{ dirty ? 'Есть несохранённые изменения' : (ed.id ? 'Сохранено' : '') }}</span>
@@ -157,10 +167,13 @@ export default {
     const route = useRoute();
     const seats = ref(null);
     const load = async () => { try { const r = await api.users(); list.value = r.data; seats.value = r.seats || null; } catch (e) { error.value = e.message; } };
+    // Дилеры — для входа с ролью «Дилер» (до миграции дилеров списка нет — роль просто без выбора)
+    const dealers = ref([]);
+    const loadDealers = () => api.dealers().then((r) => (dealers.value = r.data || [])).catch(() => {});
     // Из «Отдел кадров → ＋ Сотрудник»: сразу новая карточка с ролью «Сборщик / монтажник»;
     // из карточки сотрудника (?id=) — его карточка, чтобы сбросить пароль или отключить
     onMounted(async () => {
-      await load();
+      await Promise.all([load(), loadDealers()]);
       if (route.query.new === 'worker' && !auth.setup) { startNew(); ed.value.role = 'worker'; orig = snap({ ...ed.value, role: 'manager' }); }
       const u = route.query.id && list.value.find((x) => String(x.id) === String(route.query.id));
       if (u) pick(u);
@@ -170,19 +183,19 @@ export default {
     const roleName = (v) => roles.value.find((r) => r.v === v)?.t || v;
     const tone = (v) => ROLE_TONE[v] || 'gray';
     const initials = (n) => String(n || '').trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase();
-    const snap = (e) => JSON.stringify([e.name, e.login, e.phone, e.role, e.active, e.own, e.password, e.area]);
+    const snap = (e) => JSON.stringify([e.name, e.login, e.phone, e.role, e.active, e.own, e.password, e.area, e.dealer_id]);
     const dirty = computed(() => !!ed.value && snap(ed.value) !== orig);
 
     function pick(u) {
       error.value = '';
       pwOpen.value = false;
       ed.value = { id: u.id, name: u.name, login: u.login, phone: u.phone || '', role: u.role, active: u.active == 1, password: '', area: u.area || 'shop',
-        own: u.caps && u.role !== 'admin' ? u.caps.split(',').filter(Boolean) : null };
+        own: u.caps && u.role !== 'admin' && u.role !== 'dealer' ? u.caps.split(',').filter(Boolean) : null, dealer_id: u.dealer_id ? String(u.dealer_id) : '' };
       orig = snap(ed.value);
     }
     function startNew() {
       error.value = '';
-      ed.value = { id: null, name: '', login: '', phone: '', role: 'manager', active: true, password: '', own: null, area: 'shop' };
+      ed.value = { id: null, name: '', login: '', phone: '', role: 'manager', active: true, password: '', own: null, area: 'shop', dealer_id: '' };
       orig = snap(ed.value);
     }
     const roleHas = (cp) => roleCaps(ed.value.role).includes(cp) || roleCaps(ed.value.role).includes('*');
@@ -202,8 +215,9 @@ export default {
       error.value = '';
       busy.value = true;
       const e = ed.value;
-      const data = { name: e.name, login: e.login, phone: e.phone, role: e.role, caps: e.role === 'admin' || e.role === 'worker' ? null : e.own };
+      const data = { name: e.name, login: e.login, phone: e.phone, role: e.role, caps: e.role === 'admin' || e.role === 'worker' || e.role === 'dealer' ? null : e.own };
       if (e.role === 'worker') data.area = e.area;
+      if (e.role === 'dealer') data.dealer_id = e.dealer_id ? +e.dealer_id : null;
       try {
         if (e.id) {
           if (e.password) data.password = e.password;
@@ -219,6 +233,6 @@ export default {
         if (u) pick(u); else ed.value = null;
       } catch (err) { error.value = msg(err); } finally { busy.value = false; }
     }
-    return { auth, list, seats, roles, groups, error, busy, ed, pwOpen, dirty, ROLE_ABOUT, AREAS, roleCaps, roleName, tone, initials, pick, startNew, has, roleHas, toggle, setRole, save, date };
+    return { auth, list, seats, roles, groups, error, busy, ed, pwOpen, dirty, dealers, ROLE_ABOUT, AREAS, roleCaps, roleName, tone, initials, pick, startNew, has, roleHas, toggle, setRole, save, date };
   },
 };

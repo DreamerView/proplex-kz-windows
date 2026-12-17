@@ -88,17 +88,64 @@ final class GlassCutController
      */
     public static function build(array $ids, Catalog $catalog, float $deduct = 0, bool $temperOuter = false): array
     {
+        $groups = [];
+        $errors = [];
+        $skipped = ['panels' => 0, 'shaped' => 0, 'tempered' => 0];
+        $src = self::eachFill($ids, $catalog, $errors, function (array $g, array $at) use (&$groups, &$errors, &$skipped, $deduct, $temperOuter) {
+            ['mark' => $mark, 'qty' => $qty, 'marks' => $marks] = $at;
+            if (($g['kind'] ?? 'glass') === 'panel') { $skipped['panels'] += $qty; return; }
+            $panes = GlassSpec::panes((string)$g['formula'], (string)($g['kind'] ?? 'glass'));
+            if (!$panes) {
+                $errors["f:$mark:{$g['formula']}"] = "Позиция $mark: в формуле «{$g['formula']}» стёкла не распознаны — в раскрой не вошли (впишите их вручную)";
+                return;
+            }
+            $temper = self::temper(array_map('strval', $g['opts'] ?? []));
+            $shape = !empty($g['shape']) ? ((string)($g['shape_note'] ?? '') ?: 'фигурное') : null;
+            if ($shape) $skipped['shaped'] += $qty;
+            if ($temper) $skipped['tempered'] += $qty;
+            $w = (int)round((float)$g['w'] - 2 * $deduct);
+            $h = (int)round((float)$g['h'] - 2 * $deduct);
+            if ($w <= 0 || $h <= 0) { $errors[] = "Позиция $mark: стекло {$g['w']}×{$g['h']} меньше вычета"; return; }
+            $n = count($panes);
+            // Закалка одного стекла: наружное или внутреннее (если в формуле уже есть закалённое — оно и есть)
+            $hasZak = (bool)array_filter($panes, fn($p) => $p['tempered']);
+            $oneAt = $temper === 'one' && !$hasZak ? ($temperOuter ? 0 : $n - 1) : -1;
+            foreach ($panes as $k => $p) {
+                $pos = $n === 1 ? 'одинарное' : ($k === 0 ? 'наружное' : ($k === $n - 1 ? 'внутреннее' : 'среднее'));
+                $groups[$p['code']] ??= ['code' => $p['code'], 'label' => $p['label'], 'mm' => $p['mm'], 'triplex' => $p['triplex'],
+                    'pattern' => $p['pattern'], 'tempered' => $p['tempered'], 'pieces' => []];
+                $groups[$p['code']]['pieces'][] = [
+                    'w' => $w, 'h' => $h, 'qty' => $qty, 'marks' => $marks,
+                    'label' => $at['where'] . ($at['parts'] > 1 ? '.' . $at['part'] : '') . ' · ' . $g['formula'] . ' · ' . $pos,
+                    'shape' => $shape, 'temper' => $p['tempered'] || $temper === 'all' ? 'all' : ($k === $oneAt ? 'one' : null),
+                ];
+            }
+        });
+        // Виды стекла: по толщине, затем по коду
+        $groups = array_values($groups);
+        usort($groups, fn($a, $b) => [$a['mm'], $a['code']] <=> [$b['mm'], $b['code']]);
+        $legend = $src['legend'];
+        ksort($legend, SORT_NATURAL);
+        return [
+            'orders' => array_values($src['orders']), 'order_ids' => array_keys($src['orders']), 'items' => $src['items'],
+            'groups' => $groups, 'legend' => $legend, 'errors' => array_values($errors), 'skipped' => $skipped,
+        ];
+    }
+
+    /**
+     * Заполнения заказов — общий обход для раскроя стекла и спейсера: заказ → позиции → Orders::result() → ячейки → заполнения.
+     * На каждое заполнение — $each($glass, $at) (см. fillsOf). Ошибки расчёта позиций — в $errors (туда же может писать и $each).
+     * @return array{orders: array<int,string>, items: int, legend: array<string,string>} заказы (id → номер), число позиций, легенда «заказ/позиция → изделие»
+     */
+    public static function eachFill(array $ids, Catalog $catalog, array &$errors, callable $each): array
+    {
         $pdo = Database::pdo();
         $in = implode(',', array_map('intval', $ids));
         $orders = $pdo->query('SELECT id, number FROM ' . Database::table('orders') . " WHERE id IN ($in) ORDER BY id")->fetchAll(\PDO::FETCH_KEY_PAIR);
         if (!$orders) throw new HttpException('Заказы не найдены', 404);
         $items = $pdo->query('SELECT id, order_id, position, name, quantity, construction, frozen FROM ' . Database::table('calculations')
             . " WHERE order_id IN ($in) ORDER BY order_id, position, id")->fetchAll();
-
-        $groups = [];
         $legend = [];
-        $errors = [];
-        $skipped = ['panels' => 0, 'shaped' => 0, 'tempered' => 0];
         foreach ($items as $it) {
             $mark = $orders[$it['order_id']] . '/' . ($it['position'] ?: $it['id']);
             $qty = max(1, (int)$it['quantity']);
@@ -109,50 +156,26 @@ final class GlassCutController
                 continue;
             }
             $legend[$mark] = $it['name'] . ' — ' . ($res['description']['size'] ?? '') . ($qty > 1 ? ", $qty шт" : '');
-            $marks = array_map(fn($k) => $mark . ($qty > 1 ? "#$k" : ''), range(1, $qty));
-            foreach ($res['geometry']['cells'] ?? [] as $cell) {
-                $parts = $cell['parts'] ?? [];
-                $where = !empty($cell['sash']) ? (str_starts_with((string)($cell['type'] ?? ''), 'door') ? 'Д' : 'С') . ($cell['sash']['n'] ?? '') : 'глух.';
-                foreach ($parts as $pi => $part) {
-                    $g = $part['glass'] ?? null;
-                    if (!$g) continue;
-                    if (($g['kind'] ?? 'glass') === 'panel') { $skipped['panels'] += $qty; continue; }
-                    $panes = GlassSpec::panes((string)$g['formula'], (string)($g['kind'] ?? 'glass'));
-                    if (!$panes) {
-                        $errors["f:$mark:{$g['formula']}"] = "Позиция $mark: в формуле «{$g['formula']}» стёкла не распознаны — в раскрой не вошли (впишите их вручную)";
-                        continue;
-                    }
-                    $temper = self::temper(array_map('strval', $g['opts'] ?? []));
-                    $shape = !empty($g['shape']) ? ((string)($g['shape_note'] ?? '') ?: 'фигурное') : null;
-                    if ($shape) $skipped['shaped'] += $qty;
-                    if ($temper) $skipped['tempered'] += $qty;
-                    $w = (int)round((float)$g['w'] - 2 * $deduct);
-                    $h = (int)round((float)$g['h'] - 2 * $deduct);
-                    if ($w <= 0 || $h <= 0) { $errors[] = "Позиция $mark: стекло {$g['w']}×{$g['h']} меньше вычета"; continue; }
-                    $n = count($panes);
-                    // Закалка одного стекла: наружное или внутреннее (если в формуле уже есть закалённое — оно и есть)
-                    $hasZak = (bool)array_filter($panes, fn($p) => $p['tempered']);
-                    $oneAt = $temper === 'one' && !$hasZak ? ($temperOuter ? 0 : $n - 1) : -1;
-                    foreach ($panes as $k => $p) {
-                        $pos = $n === 1 ? 'одинарное' : ($k === 0 ? 'наружное' : ($k === $n - 1 ? 'внутреннее' : 'среднее'));
-                        $groups[$p['code']] ??= ['code' => $p['code'], 'label' => $p['label'], 'mm' => $p['mm'], 'triplex' => $p['triplex'],
-                            'pattern' => $p['pattern'], 'tempered' => $p['tempered'], 'pieces' => []];
-                        $groups[$p['code']]['pieces'][] = [
-                            'w' => $w, 'h' => $h, 'qty' => $qty, 'marks' => $marks,
-                            'label' => $where . (count($parts) > 1 ? '.' . ($pi + 1) : '') . ' · ' . $g['formula'] . ' · ' . $pos,
-                            'shape' => $shape, 'temper' => $p['tempered'] || $temper === 'all' ? 'all' : ($k === $oneAt ? 'one' : null),
-                        ];
-                    }
-                }
+            self::fillsOf($res, (string)$orders[$it['order_id']], $mark, $qty, $each);
+        }
+        return ['orders' => $orders, 'items' => count($items), 'legend' => $legend];
+    }
+
+    /**
+     * Заполнения одного расчёта (результат Orders::result): $each($glass, $at), где $at — order (номер заказа), mark (заказ/позиция),
+     * qty, marks (по экземплярам: «заказ/позиция#k»), where (С1 — створка, Д1 — дверь, «глух.»), part (номер заполнения в ячейке с 1), parts (их в ячейке).
+     */
+    public static function fillsOf(array $res, string $order, string $mark, int $qty, callable $each): void
+    {
+        $marks = array_map(fn($k) => $mark . ($qty > 1 ? "#$k" : ''), range(1, $qty));
+        foreach ($res['geometry']['cells'] ?? [] as $cell) {
+            $parts = $cell['parts'] ?? [];
+            $where = !empty($cell['sash']) ? (str_starts_with((string)($cell['type'] ?? ''), 'door') ? 'Д' : 'С') . ($cell['sash']['n'] ?? '') : 'глух.';
+            foreach ($parts as $pi => $part) {
+                $g = $part['glass'] ?? null;
+                if (!$g) continue;
+                $each($g, ['order' => $order, 'mark' => $mark, 'qty' => $qty, 'marks' => $marks, 'where' => $where, 'part' => $pi + 1, 'parts' => count($parts)]);
             }
         }
-        // Виды стекла: по толщине, затем по коду
-        $groups = array_values($groups);
-        usort($groups, fn($a, $b) => [$a['mm'], $a['code']] <=> [$b['mm'], $b['code']]);
-        ksort($legend, SORT_NATURAL);
-        return [
-            'orders' => array_values($orders), 'order_ids' => array_keys($orders), 'items' => count($items),
-            'groups' => $groups, 'legend' => $legend, 'errors' => array_values($errors), 'skipped' => $skipped,
-        ];
     }
 }

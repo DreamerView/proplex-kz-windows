@@ -174,8 +174,8 @@ export default {
             </div>
             <table class="table table--dense pu-table">
               <colgroup><col style="width: 8%"><col style="width: 15%"><col style="width: 6%"><col style="width: 7%"><col style="width: 7%"><col style="width: 9%"><col style="width: 9%"><col style="width: 21%"><col style="width: 9%"><col style="width: 9%"></colgroup>
-              <thead><tr><th>Артикул</th><th>Профиль</th><th class="c">Хлыст</th><th class="c">Хлыстов</th><th class="c">Метров</th><th>Снаружи</th><th>Изнутри</th>
-                <th title="Какую сторону профиля каким цветом: у рамы и импостов двери наружу к улице — узкая сторона (притвор)">Как ламинировать</th><th class="c">Сумма</th><th>Заказы</th></tr></thead>
+              <thead><tr><th>Артикул</th><th>Профиль</th><th class="c">Хлыст</th><th class="c">Хлыстов</th><th class="c">Метров</th><th title="Цвет изделия с улицы">Цвет улицы</th><th title="Цвет изделия в комнате">Цвет комнаты</th>
+                <th title="Какую сторону профиля каким цветом. У рамы, створки и импоста узкая сторона — внутренняя («изнутри»), широкая — наружная («снаружи»), как бы ни стояло изделие: у двери наружу цвет улицы идёт изнутри (на узкую сторону). У штульпа и H-профиля — широкая или узкая сторона, у углового квадрата — 2 грани у наружного угла">Как ламинировать</th><th class="c">Сумма</th><th>Заказы</th></tr></thead>
               <tbody>
                 <tr v-for="l in d.lamination.rows" :key="l.sku + l.color_out + l.color_in + l.how + l.note" :class="{ 'pu-lam--turn': l.note }">
                   <td><b>{{ l.sku }}</b></td><td>{{ l.name }}</td><td class="c">{{ l.whip }}</td><td class="c"><b>{{ l.whips }}</b></td><td class="c">{{ num(l.whip_m, 1) }}</td>

@@ -46,6 +46,29 @@ function sweepDrafts() {
   } catch { /* хранилище недоступно */ }
 }
 
+/**
+ * Дилер (роль dealer): конструктор ходит только в /dealer/* — те же вызовы, что у менеджера, в его разделе.
+ * Цены — цена дилера, заказы — его заказы: черновик — открытый заказ, отправленный — «под замком» (изделия меняет завод);
+ * клиент заказа — клиент дилера (end_client). endClient() — имя клиента для нового черновика (поле в блоке «Заказ»).
+ */
+const dOrder = (o) => o && ({ ...o, locked_at: o.can_edit ? null : o.sent_at || o.created_at || '1', locked_by: 'отправлен изготовителю',
+  client: null, client_id: null, client_name: o.end_client || '', client_phone: o.end_phone || '', is_object: 0 });
+function dealerApi(endClient) {
+  const item = (r) => ({ ...r, order_locked: !r.data.can_edit, data: { ...r.data, order_locked: !r.data.can_edit } });
+  const body = (p) => ({ name: p.name, construction: p.construction });
+  return {
+    catalog: (fresh) => api.dealerCatalog(fresh),
+    calc: (con) => api.dealerCalc(con),
+    order: async (id) => { const r = await api.dealerOrder(id); return { ...r, data: dOrder(r.data), statuses: {} }; },
+    orders: async () => { const r = await api.dealerOrders(); return { ...r, data: (r.data || []).map(dOrder), statuses: {} }; },
+    createOrder: async () => { const r = await api.createDealerOrder(endClient() ? { end_client: endClient() } : {}); return { ...r, data: dOrder(r.data) }; },
+    updateOrder: async () => ({}), // статус и контрагент дилерского черновика из конструктора не меняются
+    getCalculation: async (id) => item(await api.dealerItem(id)),
+    createCalculation: (p) => api.createDealerItem(p.order_id, body(p)),
+    updateCalculation: (id, p) => api.updateDealerItem(id, body(p)),
+  };
+}
+
 export default {
   name: 'ConstructorView',
   components: { WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
@@ -202,9 +225,15 @@ export default {
               <span class="bar-chip__t">Армирование</span><small v-if="reinfShort" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
               <div class="bar-drop__head"><b>Армирование и цена стекла</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
-          <label class="cf__row cf__row--wide" title="Если стеклопакеты заказываются на стороне — цена за м² заменит цену из справочника для этого изделия">
+          <label v-if="!dealer" class="cf__row cf__row--wide" title="Цена за м² заменит цену из справочника для этого изделия: у заказных — готовый стеклопакет (например, стеклопакеты на стороне), у своей сборки — только стёкла">
             <span>Стекло, ₸/м²</span>
             <input type="number" min="0" step="100" v-model.lazy.number="c.glass_price_m2" placeholder="по справочнику"></label>
+          <!-- v110: своя сборка стеклопакетов или заказные; пусто — как отмечено у стеклопакета в справочнике -->
+          <template v-if="!dealer"><template v-for="iguDef in [!!+(glassList.find((g) => g.id === c.glass_id)?.igu_own)]" :key="'igu-own'">
+            <label class="check check--sm v110-igu-own" title="Своя сборка — стеклопакеты собираем сами: цена за м² (из справочника или «Стекло, ₸/м²») — только стёкла, а спейсер с запасом на раскрой, бутил, тиокол, молекулярное сито, уголки и соединители считаются по размеру отдельными строками спецификации. Без галочки — заказные: цена за м² — готовый стеклопакет. По умолчанию — как отмечено в «Материалы и цены → Заполнения»">
+              <input type="checkbox" :checked="c.igu_own ?? iguDef" @change="c.igu_own = $event.target.checked === iguDef ? undefined : $event.target.checked"> Своя сборка стеклопакетов</label>
+            <p class="kv-note v110-igu-note">{{ (c.igu_own ?? iguDef) ? 'В цене за м² — только стёкла; спейсер, бутил, тиокол, сито — отдельными строками по размеру' : 'Заказные: цена за м² — готовый стеклопакет' }}<template v-if="c.igu_own != null"> · в этом изделии, не как в справочнике</template></p>
+          </template></template>
           <div class="reinf-grid">
             <label v-for="(label, key) in { frame: 'Арм. рамы', sash: 'Арм. створки', mullion: 'Арм. импоста' }" :key="key" class="cf__col">
               <span>{{ label }}</span>
@@ -337,13 +366,13 @@ export default {
                   <option value="">по умолчанию</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
               <label class="kv__row"><span>Полотно</span>
                 <select :value="c.mosq_mesh_id || ''" @change="c.mosq_mesh_id = +$event.target.value || undefined">
-                  <option value="">по умолчанию</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
+                  <option value="">по умолчанию</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }}{{ dealer ? '' : ' · ' + Math.round(m.price_m2) + ' ₸/м²' }}</option></select></label>
             </template>
           </div>
         
             </div>
           </div>
-          <button type="button" class="bar-chip bar-chip--tgl" :class="{ 'is-set': !!c.extras.install, 'is-on': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
+          <button v-if="!dealer || catalog.dealer?.install" type="button" class="bar-chip bar-chip--tgl" :class="{ 'is-set': !!c.extras.install, 'is-on': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
             <span class="bar-chip__t">Монтаж</span><small class="bar-chip__v">{{ c.extras.install ? mountShort : 'нет' }}</small></button>
           <label class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
                  :title="(sealPulled ? 'Уплотнитель протянут в профиль' : 'Отдельный уплотнитель: ' + sealSummary) + '. Нажмите — выбрать уплотнитель (протянутый или резина под прижим и под стеклопакет)'">
@@ -414,8 +443,8 @@ export default {
               <label class="check check--sm"><input type="checkbox" v-model="vis.legend"> Профиль и заполнения под чертежом</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.breakdown"> Разбивку цены</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.tips"> Пояснения в панели справа</label>
-              <span class="stage-pop__sub">Детали расчёта (кнопки в строке параметров)</span>
-              <label v-for="tb in SPEC_TABS" :key="tb.k" class="check check--sm"><input type="checkbox" v-model="vis.tabs[tb.k]"> {{ tb.t }}</label>
+              <template v-if="!dealer"><span class="stage-pop__sub">Детали расчёта (кнопки в строке параметров)</span>
+              <label v-for="tb in SPEC_TABS" :key="tb.k" class="check check--sm"><input type="checkbox" v-model="vis.tabs[tb.k]"> {{ tb.t }}</label></template>
               <small class="muted">Запоминается в этом браузере.</small>
             </div>
           </span>
@@ -667,7 +696,7 @@ export default {
                       <option value="">как у изделия</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
                   <label><span class="cm__label">Полотно сетки</span>
                     <select :value="selNode.mosq_mesh_id || ''" @change="setAll('mosq_mesh_id', +$event.target.value || undefined, (n) => !!n.mosquito)">
-                      <option value="">как у изделия</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }} · {{ Math.round(m.price_m2) }} ₸/м²</option></select></label>
+                      <option value="">как у изделия</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }}{{ dealer ? '' : ' · ' + Math.round(m.price_m2) + ' ₸/м²' }}</option></select></label>
                 </div>
                 <!-- Что выбрано на других вкладках — одной строкой, щелчок открывает вкладку -->
                 <div v-if="cmSummary.length" class="cm-sum">
@@ -683,7 +712,7 @@ export default {
                     <button v-for="o in grp.list" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': effOpts.includes(o.id) }" @click="toggleOpt(o, grp)" :title="o.name + (o.descr ? '\\n' + o.descr : '')">
                       <span class="opt-card__icon" v-html="hwOptIcon(o)"></span>
                       <span class="opt-card__body"><b>{{ o.name }}</b><small v-if="o.descr" class="opt-card__d">{{ o.descr }}</small></span>
-                      <span class="opt-card__price">{{ +o.price > 0 ? '+' + money(o.price) + (o.per === 'lock' ? ' / приж.' : o.per === 'hinge' ? ' / петля' : '') : 'входит' }}</span>
+                      <span class="opt-card__price">{{ dealer ? '' : +o.price > 0 ? '+' + money(o.price) + (o.per === 'lock' ? ' / приж.' : o.per === 'hinge' ? ' / петля' : '') : 'входит' }}</span>
                     </button>
                   </div>
                 </div>
@@ -698,7 +727,7 @@ export default {
                   </div>
                 </details>
 
-                <details class="cm-det" v-if="selCell.hw_kit && multi.length <= 1" :open="cmOpen.kit" @toggle="cmOpen.kit = $event.target.open">
+                <details class="cm-det" v-if="selCell.hw_kit && multi.length <= 1 && !dealer" :open="cmOpen.kit" @toggle="cmOpen.kit = $event.target.open">
                   <summary><b>Детали фурнитуры</b> <small class="muted">· {{ selCell.hw_kit.items.length }} шт · фальц {{ selCell.hw_kit.w }}×{{ selCell.hw_kit.h }} мм · ≈ {{ selCell.hw_kit.kg }} кг<template v-if="selNode.hw_edit"> · <b class="cm-det__ed">изменено</b></template></small></summary>
                   <table class="kit-table">
                     <tbody>
@@ -774,17 +803,22 @@ export default {
           <!-- Заказ под замком: изделие можно смотреть и прикидывать, но не сохранять -->
           <div v-if="orderLocked" class="ctor-lock" role="status" :title="lockTitle">
             <ico n="lock" class="ctor-lock__ico"/>
-            <div class="ctor-lock__txt"><b>Заказ закрыт замком</b> — изменения не сохранятся.
+            <div v-if="dealer" class="ctor-lock__txt"><b>Заказ уже отправлен</b> — изменения не сохранятся. Изделия в нём меняет менеджер завода.
+              <router-link v-if="lockOrderId" :to="'/dealer/orders/' + lockOrderId">Открыть заказ</router-link></div>
+            <div v-else class="ctor-lock__txt"><b>Заказ закрыт замком</b> — изменения не сохранятся.
               <router-link v-if="lockOrderId" :to="'/orders/' + lockOrderId">Снимите замок в заказе</router-link><template v-else>Снимите замок в заказе</template>
               <small v-if="savedItem">В заказе: <b>{{ money(savedItem.total) }}</b><template v-if="savedItem.qty > 1"> за {{ savedItem.qty }} шт</template></small></div>
           </div>
         <div v-if="result" class="price-card" :class="{ 'is-stale': stale }" :aria-busy="stale ? 'true' : 'false'">
           <!-- Крупно — итог за все штуки (так он ляжет в заказ), мелко под ним — за 1 шт -->
           <div class="price-card__main">
-            <span>{{ qtyNow > 1 ? 'Итого за ' + qtyNow + ' шт' : 'Цена' }}<i v-if="stale" class="calc-wait" title="Пересчитываем — цена и спецификация обновятся через мгновение">пересчёт</i></span>
+            <span>{{ dealer ? (qtyNow > 1 ? 'Ваша цена за ' + qtyNow + ' шт' : 'Ваша цена') : qtyNow > 1 ? 'Итого за ' + qtyNow + ' шт' : 'Цена' }}<i v-if="stale" class="calc-wait" title="Пересчитываем — цена и спецификация обновятся через мгновение">пересчёт</i></span>
             <b :title="qtyNow > 1 ? money(t.price) + ' × ' + qtyNow + ' шт' : null">{{ money(sumAll) }}</b>
           </div>
           <div v-if="qtyNow > 1" class="price-card__unit"><b>{{ money(t.price) }}</b> за 1 шт</div>
+          <!-- Дилер: цена для его клиента — его цена плюс его наценка (наценка — у заказа или его по умолчанию) -->
+          <div v-if="dealer && t.retail_markup_pct > 0" class="price-card__retail" title="Цена для вашего клиента: ваша цена плюс ваша наценка. Наценку меняют в заказе">
+            <span>Цена для клиента<small>наценка {{ num(t.retail_markup_pct) }}%</small></span><b>{{ money(retailAll) }}</b></div>
           <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="tab = 'bom'"
                   :title="result.no_price.join('; ')">⚠ Не проставлены цены: {{ result.no_price.length }} поз. — цена занижена. Показать</button>
           <div class="price-card__sub">
@@ -802,12 +836,12 @@ export default {
                 <button type="button" class="qty-step__b" :disabled="qtyNow >= 1000" @click="setQty(qtyNow + 1)" aria-label="На одно больше">+</button>
               </div><span class="pc-qty__u">шт</span>
             </div>
-            <span v-if="!c.item" class="mount-tgl" :class="{ 'is-on': !!c.extras.install }">
+            <span v-if="!c.item && (!dealer || catalog.dealer?.install)" class="mount-tgl" :class="{ 'is-on': !!c.extras.install }">
               <label class="check check--sm" :title="c.extras.install ? 'Монтаж: ' + mountShort : 'Монтаж не считается'"><input type="checkbox" :checked="!!c.extras.install" @change="setInstall($event.target.checked)">Монтаж</label>
               <button type="button" class="mount-tgl__set" @click="openMount" aria-label="Настроить монтаж"
                       :title="(c.extras.install ? 'Монтаж: ' + mountShort + '. ' : '') + 'Настроить: стена, монтажный шов, доставка, кран, манипулятор, демонтаж…'"><ico n="sliders" class="mount-tgl__ico"/></button>
             </span>
-            <label class="pc-mk" :title="'Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»' + (objMarkup != null && !activeIn ? '. Пусто — наценка объектов ' + objMarkup + '%' : '')">нац.<input type="number" inputmode="decimal" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="mkPh">%</label>
+            <label v-if="!dealer" class="pc-mk" :title="'Наценка на изделие (общая), %. Своя на стеклопакеты, сборку и монтаж — в «Разбивке цены»' + (objMarkup != null && !activeIn ? '. Пусто — наценка объектов ' + objMarkup + '%' : '')">нац.<input type="number" inputmode="decimal" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="mkPh">%</label>
           </div>
           <!-- Изделие уже в заказе-объекте и без своей наценки: наценка объектов — только новым изделиям, его цена в заказе прежняя -->
           <p v-if="objMkSkipped" class="pc-objmk">Объект: наценка объектов {{ objMarkup }}% — для новых изделий. Это изделие сохранено по общей наценке{{ catalog.settings?.markup_pct != null ? ' ' + catalog.settings.markup_pct + '%' : '' }} — цена в заказе прежняя.
@@ -824,7 +858,7 @@ export default {
                     <input v-else type="number" min="0" step="1" v-model.lazy.number="c['markup_' + key + '_pct']" :placeholder="markupDefault(key)">%</label>
                   <span :title="'Доля в цене изделия'">{{ num(share(key), 0) }}%</span></div>
               </div>
-              <div class="pb__foot">
+              <div v-if="!dealer" class="pb__foot">
                 <div><span>Материалы</span><b>{{ money(t.materials) }}</b></div>
                 <div><span>Работа</span><b>{{ money(t.labor) }}</b></div>
                 <small v-if="canCost">себест. {{ money(t.cost) }} · наценка {{ markupMixed ? 'в среднем ' + num(t.markup_avg_pct) : num(t.markup_pct) }}% → цена {{ money(t.price) }}</small>
@@ -1178,7 +1212,12 @@ export default {
 
         <div class="save-box">
         <div class="deal-box">
-          <div class="deal-box__row">
+          <!-- Дилер: клиент нового черновика (необязательно — можно указать позже в заказе) -->
+          <div v-if="dealer && !orderId && meta.order_id === 'new' && (!orderLocked || multiSave)" class="deal-box__row">
+            <span class="deal-box__k">Клиент</span>
+            <input v-model.trim="dealEnd" class="deal-box__in" maxlength="160" placeholder="имя вашего клиента — можно позже" title="Ваш клиент — для КП и заказа. Можно указать позже в заказе">
+          </div>
+          <div v-if="!dealer" class="deal-box__row">
             <span class="deal-box__k">Контрагент</span>
             <template v-if="orderId && orderInfo">
               <router-link v-if="orderInfo.client" :to="'/clients/' + orderInfo.client.id" class="deal-box__v">{{ orderInfo.client.name }}</router-link>
@@ -1194,24 +1233,24 @@ export default {
               <button v-if="dealClient && !orderLocked" class="link-btn link-btn--muted" title="Без контрагента" @click="setDealClient(null)">✕</button>
             </template>
           </div>
-          <client-picker v-if="pickClient && !orderLocked" class="picker--mini" @pick="setDealClient" @cancel="pickClient = false"/>
+          <client-picker v-if="pickClient && !orderLocked && !dealer" class="picker--mini" @pick="setDealClient" @cancel="pickClient = false"/>
           <div class="deal-box__row">
             <span class="deal-box__k">Заказ</span>
-            <router-link v-if="orderId && orderInfo" :to="'/orders/' + orderId" class="deal-box__v">№ {{ orderInfo.number }}</router-link>
-            <router-link v-else-if="orderLocked && lockOrderId && !multiSave" :to="'/orders/' + lockOrderId" class="deal-box__v">{{ calcOrder ? '№ ' + calcOrder.number : 'открыть заказ' }}</router-link>
+            <router-link v-if="orderId && orderInfo" :to="P('/orders/' + orderId)" class="deal-box__v">№ {{ orderInfo.number }}</router-link>
+            <router-link v-else-if="orderLocked && lockOrderId && !multiSave" :to="P('/orders/' + lockOrderId)" class="deal-box__v">{{ calcOrder ? '№ ' + calcOrder.number : 'открыть заказ' }}</router-link>
             <select v-else v-model="meta.order_id" :title="multiSave ? 'Куда сохранить все изделия расчёта: новый заказ или открытый заказ' : 'Куда сохранить расчёт'">
-              <option v-if="!multiSave" value="">— без заказа (только расчёт) —</option>
-              <option value="new">+ новый заказ{{ dealClient ? ' для ' + dealClient.name : '' }}</option>
+              <option v-if="!multiSave && !dealer" value="">— без заказа (только расчёт) —</option>
+              <option value="new">{{ dealer ? '+ новый заказ (черновик)' : '+ новый заказ' + (dealClient ? ' для ' + dealClient.name : '') }}</option>
               <option v-for="o in dealOrders" :key="o.id" :value="o.id">№ {{ o.number }} · {{ o.client_name || 'без клиента' }}{{ +o.is_object ? ' · объект' : '' }}</option>
             </select>
             <!-- метка — только у ссылки на заказ; в списке выбора объект и так подписан «· объект» (метка рядом сжимала бы список) -->
             <span v-if="objMode && (orderId && orderInfo || orderLocked && lockOrderId && !multiSave)" class="deal-box__tag" :title="'Объектовый заказ: КП объекта' + (objMarkup != null ? ', наценка объектов ' + objMarkup + '% — новым изделиям' : '')">объект</span>
           </div>
           <!-- Новый заказ — объектовый: КП объекта (этапы, график оплаты, гарантии, риски), наценка и скидка объектов -->
-          <label v-if="!orderId && meta.order_id === 'new' && (!orderLocked || multiSave)" class="deal-box__row deal-box__obj check check--sm"
+          <label v-if="!dealer && !orderId && meta.order_id === 'new' && (!orderLocked || multiSave)" class="deal-box__row deal-box__obj check check--sm"
                  title="Новый заказ — объектовый: в КП этапы работ, график оплаты, гарантии и риски; наценка и скидка — для объектов (настройки «Компания и КП → Объекты»)">
             <input type="checkbox" v-model="objNew"><span>объект</span><small v-if="objHint" class="muted">{{ objHint }}</small></label>
-          <div class="deal-box__row" v-if="(orderId || meta.order_id) && (!orderLocked || multiSave)">
+          <div class="deal-box__row" v-if="!dealer && (orderId || meta.order_id) && (!orderLocked || multiSave)">
             <span class="deal-box__k">Статус</span>
             <select class="status-select status-select--sm" :class="'pill--' + STATUS_TONE[dealStatus]" v-model="dealStatus">
               <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
@@ -1221,10 +1260,10 @@ export default {
           <div class="save-box__name">
             <input v-model.trim="meta.name" :placeholder="multiSave ? 'Название: ' + (strip[prodIdx]?.name || '') : 'Название: Кухня, окно 1'"
                    :title="multiSave ? 'Название выбранного изделия (карточка слева) — в заказе и КП' : 'Название позиции в заказе и КП'" :disabled="orderLocked">
-            <button type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
+            <button v-if="!dealer" type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button type="button" class="btn btn--sm btn--ghost" @click="openKp" :disabled="!result" :title="kpTitle">КП</button>
             <button class="btn btn--sm" @click="save" :disabled="!result || saving || (orderLocked && !multiSave)"
-                    :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? 'Заказ закрыт замком — снимите замок в заказе' : null">Сохранить</button>
+                    :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? (dealer ? 'Заказ уже отправлен' : 'Заказ закрыт замком — снимите замок в заказе') : null">Сохранить</button>
           </div>
           <!-- Несколько изделий: итог по всем карточкам; «Сохранить» кладёт их все в один заказ -->
           <p v-if="multiTotal" class="multi-total" :title="multiTotal.miss ? 'Ещё считаются: ' + multiTotal.miss + ' — сумма уточнится' : 'Сумма всех изделий расчёта с количеством'">
@@ -1281,18 +1320,27 @@ export default {
                         <option v-for="x in (catalog.seam_layers || []).filter((y) => y.layer === l.k)" :key="x.id" :value="+x.id">{{ x.name }}</option>
                         <option :value="0">без слоя</option></select></label>
                   </div>
+                  <div class="mount-tape" title="Ширина пишется в названии ленты в спецификации. Есть в справочнике лента этой ширины — берётся она (со своей ценой), нет — та же лента по своей цене">
+                    <span>Ширина лент</span>
+                    <select :value="tapeFree ? 'own' : tapePick" @change="setTapeW($event.target.value)">
+                      <option value="">{{ tapeDef }} мм — по умолчанию</option>
+                      <option v-for="w in TAPE_WIDTHS" :key="w" :value="String(w)">{{ w }} мм</option>
+                      <option value="own">другая…</option></select>
+                    <input v-if="tapePick === 'own' || tapeFree" type="number" min="10" max="1000" step="5" class="mount-tape__n" placeholder="мм"
+                           :value="c.mount?.tape_w ?? ''" @change="setTapeW($event.target.value === '' ? '' : String(Math.round(+$event.target.value)))">
+                  </div>
                 </section>
                 <section class="mount-sec">
                   <h4>Услуги</h4>
                   <table class="mount-svc">
-                    <thead><tr><th></th><th>Услуга</th><th>Кол-во</th><th>Цена</th><th v-if="canCost">Сумма</th></tr></thead>
+                    <thead><tr><th></th><th>Услуга</th><th>Кол-во</th><th v-if="!dealer">Цена</th><th v-if="canCost">Сумма</th></tr></thead>
                     <tbody>
                       <tr v-for="sv in catalog.install_services || []" :key="sv.id" :class="{ 'is-on': svcOn(sv.id) }">
                         <td><input type="checkbox" :checked="svcOn(sv.id)" @change="toggleSvc(sv.id, $event.target.checked)" :aria-label="sv.name"></td>
                         <td class="mount-svc__n" @click="toggleSvc(sv.id, !svcOn(sv.id))">{{ sv.name }}<small v-if="sv.note">{{ sv.note }}</small></td>
                         <td><template v-if="sv.per !== 'pct'"><input type="number" min="0" step="0.5" :value="c.mount?.svc?.[sv.id]?.qty ?? ''" :placeholder="svcAutoQty(sv)"
                               @change="setSvc(sv.id, 'qty', $event.target.value)"> <small>{{ sv.unit }}</small></template><small v-else>—</small></td>
-                        <td><input type="number" min="0" step="1" :value="c.mount?.svc?.[sv.id]?.price ?? ''" :placeholder="num(+sv.price, 0)"
+                        <td v-if="!dealer"><input type="number" min="0" step="1" :value="c.mount?.svc?.[sv.id]?.price ?? ''" :placeholder="num(+sv.price, 0)"
                               @change="setSvc(sv.id, 'price', $event.target.value)"> <small>{{ sv.per === 'pct' ? '% монтажа' : '₸' }}</small></td>
                         <td v-if="canCost" class="mount-svc__s">{{ svcSum(sv.id) }}</td>
                       </tr>
@@ -1314,7 +1362,7 @@ export default {
                     <div v-for="r in g.rows" :key="r.key || r.name" class="mount-line"><span>{{ r.name }}</span><span>{{ num(r.qty, r.unit === 'шт' ? 0 : 2) }} {{ r.unit }}</span></div>
                   </div>
                   <div class="mount-total" :class="{ 'is-stale': stale }"><span>Монтаж в цене изделия<i v-if="stale" class="calc-wait">пересчёт</i></span><b>{{ money(t.breakdown?.install?.price || 0) }}</b></div>
-                  <small class="muted">С наценкой на монтаж. Цены крепежа, лент и услуг — «Материалы и цены → Монтаж».</small>
+                  <small v-if="!dealer" class="muted">С наценкой на монтаж. Цены крепежа, лент и услуг — «Материалы и цены → Монтаж».</small>
                 </template>
               </aside>
             </div>
@@ -1341,7 +1389,7 @@ export default {
                   <label v-for="a in sealsOf('seal_contour')" :key="a.id" class="seal-opt" :class="{ 'is-on': +sealPick.seal_contour_id === a.id }"
                          :title="a.name + (a.dims ? ' · геометрия ' + a.dims : '') + (a.system_id === null ? ' · общий' : '')">
                     <input type="radio" :checked="+sealPick.seal_contour_id === a.id" @change="setSeal('seal_contour_id', a.id)">
-                    <span class="seal-opt__n"><b>{{ a.sku }}</b> {{ a.name }}</span><small>{{ money(a.price) }}/{{ a.unit || 'м' }}</small></label>
+                    <span class="seal-opt__n"><b>{{ a.sku }}</b> {{ a.name }}</span><small v-if="!dealer">{{ money(a.price) }}/{{ a.unit || 'м' }}</small></label>
                   <p v-if="!sealsOf('seal_contour').length" class="seal-dlg__note">Нет в «Материалах и ценах» (роль «Уплотнитель притвора»).</p>
                 </div>
                 <div class="seal-dlg__grp" role="radiogroup" aria-label="Остекление — под стеклопакет">
@@ -1352,7 +1400,7 @@ export default {
                          :title="a.name + (a.dims ? ' · геометрия ' + a.dims : '') + (a.glass_from !== null || a.glass_to !== null ? ' · под СП ' + (a.glass_from ?? '…') + '–' + (a.glass_to ?? '…') + ' мм' : '') + (sealFit(a) === false ? (inFit(a) ? ' — по таблице штапиков с этим уплотнителем стеклопакет ' + sealGlassMm + ' мм не встаёт' : ' — под другой стеклопакет') : '')">
                     <input type="radio" :checked="+sealPick.seal_glass_id === a.id" @change="setSeal('seal_glass_id', a.id)">
                     <span class="seal-opt__n"><b>{{ a.sku }}</b> {{ a.name }}<small v-if="beadFor(a.id)" class="seal-opt__bead">штапик {{ beadFor(a.id) }}</small></span>
-                    <small><i v-if="sealFit(a) === true" class="seal-opt__fit">✓</i><i v-else-if="sealFit(a) === false" class="seal-opt__fit is-bad">✗</i>{{ money(a.price) }}/{{ a.unit || 'м' }}</small></label>
+                    <small><i v-if="sealFit(a) === true" class="seal-opt__fit">✓</i><i v-else-if="sealFit(a) === false" class="seal-opt__fit is-bad">✗</i><template v-if="!dealer">{{ money(a.price) }}/{{ a.unit || 'м' }}</template></small></label>
                   <p v-if="!sealsOf('seal_glass').length" class="seal-dlg__note">Нет в «Материалах и ценах» (роль «Уплотнитель остекления»).</p>
                 </div>
               </template>
@@ -1363,7 +1411,7 @@ export default {
       </teleport>
 
       <!-- Детали расчёта: окно по размеру экрана, листается внутри; открывается кнопками над чертежом -->
-      <div v-if="result && tab" class="spec-dlg" @mousedown.self="tab = ''">
+      <div v-if="result && tab && !dealer" class="spec-dlg" @mousedown.self="tab = ''">
         <div class="spec-dlg__box" :class="{ 'is-stale': stale }" role="dialog" aria-modal="true" aria-label="Детали расчёта" :aria-busy="stale ? 'true' : 'false'">
           <div class="spec-dlg__head">
             <div class="spec-dlg__tabs">
@@ -1507,7 +1555,8 @@ export default {
                 <small>{{ gr.rows.length }} разм. · {{ gr.n * qtyN }} шт<template v-if="qtyN > 1"> ({{ gr.n }} × {{ qtyN }} изд.)</template> · {{ num(gr.area * qtyN, 2) }} м²</small></td></tr>
               <tr v-for="f in gr.rows" :key="f.key">
                 <td class="c"><b>{{ f.no }}</b></td>
-                <td><span class="fill-cut" v-html="f.cut" :title="'Разрез: ' + f.formula"></span><b class="fill-f">{{ f.formula }}</b> <small class="muted">{{ f.thick ? f.thick + ' мм' : '' }}</small><br><small class="muted">{{ f.about }}</small></td>
+                <td><span class="fill-cut" v-html="f.cut" :title="'Разрез: ' + f.formula"></span><b class="fill-f">{{ f.formula }}</b> <small class="muted">{{ f.thick ? f.thick + ' мм' : '' }}</small>
+                  <span v-if="f.own && !dealer" class="v110-own-badge" title="Стеклопакет своей сборки: в цене — стёкла за м², рамка, герметики и сито — строками спецификации">своя сборка</span><br><small class="muted">{{ f.about }}</small></td>
                 <td class="r nowrap"><b>{{ f.w }} × {{ f.h }}</b><br><small class="muted">{{ num(f.area, 3) }} м² / шт</small></td>
                 <td v-if="!c.item" class="fill-where" :title="f.placeTitle">{{ f.place }}</td>
                 <td v-if="qtyN > 1" class="r">{{ f.n }}</td>
@@ -1535,6 +1584,13 @@ export default {
   setup() {
     const route = useRoute();
     const router = useRouter();
+    // ----- Дилер: цена дилера и его заказы (/dealer/*), без технических вкладок, наценок, правки цен и состава фурнитуры -----
+    const dealer = auth.user?.role === 'dealer';
+    /** Имя клиента дилера для нового черновика (необязательно). */
+    const dealEnd = ref('');
+    const capi = dealer ? dealerApi(() => dealEnd.value) : api;
+    /** Адрес заказа: у дилера — в его разделе (/dealer/orders/…). */
+    const P = (path) => (dealer ? '/dealer' + path : path);
     const catalog = ref(null);
     const c = ref(null);
     const result = ref(null);
@@ -1565,13 +1621,14 @@ export default {
     const orderLocked = computed(() => (!!orderId.value && !!orderInfo.value?.locked_at) || calcLocked.value);
     const lockOrderId = computed(() => orderId.value || (orderLocked.value && meta.order_id && meta.order_id !== 'new' ? meta.order_id : null));
     const lockTitle = computed(() => {
+      if (dealer) return 'Заказ уже отправлен изготовителю — изделия в нём меняет менеджер завода';
       const o = orderId.value && orderInfo.value?.locked_at ? orderInfo.value : calcOrder.value;
       return o?.locked_at ? `Замок: ${o.locked_by || '—'}, ${fmtDate(o.locked_at)}` : 'Заказ закрыт замком';
     });
-    const LOCK_MSG = 'Заказ закрыт замком — снимите замок, чтобы изменить';
+    const LOCK_MSG = dealer ? 'Заказ уже отправлен — изделия в нём меняет менеджер завода' : 'Заказ закрыт замком — снимите замок, чтобы изменить';
     /** Сервер отказал из-за замка (поставили, пока изделие было открыто) — включить замок и на экране. */
     function lockedNow(e) {
-      if (e?.status !== 423) return;
+      if (e?.status !== 423 && !(dealer && e?.status === 409)) return; // у дилера 409 — заказ уже отправлен (как замок)
       // быстрый расчёт: замок на другом заказе, куда сохраняли, — убрать его из списка и выбрать заново
       const tgt = meta.order_id;
       if (!orderId.value && tgt && tgt !== 'new' && String(tgt) !== String(calcOrder.value?.id ?? '')) {
@@ -1580,7 +1637,7 @@ export default {
         return;
       }
       calcLocked.value = true;
-      if (orderId.value) api.order(orderId.value).then((r) => (orderInfo.value = r.data)).catch(() => {});
+      if (orderId.value) capi.order(orderId.value).then((r) => (orderInfo.value = r.data)).catch(() => {});
     }
     /** Диапазон толщин заполнения [от, до, название] для системы ячейки (своя система блока или изделия). */
     function glassRange(path) {
@@ -1617,7 +1674,7 @@ export default {
       pickClient.value = false;
       if (orderLocked.value) return; // под замком контрагента заказа не меняем
       if (orderId.value) {
-        if (cl) api.updateOrder(orderId.value, { client_id: cl.id }).then(async () => (orderInfo.value = (await api.order(orderId.value)).data))
+        if (cl) capi.updateOrder(orderId.value, { client_id: cl.id }).then(async () => (orderInfo.value = (await capi.order(orderId.value)).data))
           .catch((e) => { saveOk.value = false; saveMsg.value = e.message; lockedNow(e); });
         return;
       }
@@ -1657,10 +1714,12 @@ export default {
     const calcHome = ref(null);
     const inTarget = (id, home) => !!id && home != null && home !== '' && targetOrd.value != null && String(home) === String(targetOrd.value);
     const noMk = (con) => !!con && (con.markup_pct === '' || con.markup_pct == null);
+    /** Дилер: его наценка для клиента — у выбранного черновика своя, иначе его наценка по умолчанию (цена для клиента). */
+    const dealerMk = computed(() => (dealer ? +(dealOrder.value?.markup_pct ?? catalog.value?.dealer?.markup_pct ?? 0) || 0 : null));
     /** Наценка объектов для изделия (null — не ставим): сохраняем в объект, своей наценки нет и в этом заказе его ещё нет. */
-    const effMk = (con, existing) => (objMarkup.value != null && noMk(con) && !existing ? objMarkup.value : null);
-    /** Тело запроса расчёта: изделие без своей наценки — по наценке mk (наценка объектов), иначе как есть. */
-    const withMk = (con, mk) => (mk != null ? { ...con, markup_pct: mk } : con);
+    const effMk = (con, existing) => (dealer ? dealerMk.value : objMarkup.value != null && noMk(con) && !existing ? objMarkup.value : null);
+    /** Тело запроса расчёта: изделие без своей наценки — по наценке mk (наценка объектов), иначе как есть. У дилера mk — его наценка для клиента. */
+    const withMk = (con, mk) => (mk == null ? con : dealer ? { ...con, dealer_markup_pct: mk } : { ...con, markup_pct: mk });
     const activeIn = computed(() => inTarget(calcId.value, calcHome.value));
     const activeMk = computed(() => effMk(c.value, activeIn.value));
     /** Изделие списка: его наценка объектов (как activeMk у открытого). */
@@ -1691,6 +1750,10 @@ export default {
     watch(() => (objMarkup.value == null ? '' : objMarkup.value + '|' + String(targetOrd.value ?? '')), (v, old) => {
       if (v !== old && c.value && catalog.value) { recalc(true); staleOthers(); }
     });
+    // Дилер выбрал другой черновик (у него своя наценка) — цена для клиента по ней
+    if (dealer) watch(dealerMk, (v, old) => { if (v !== old && old != null && c.value && catalog.value) { recalc(true); staleOthers(); } });
+    // «Без заказа» у дилера нет: сбросили выбор (заказ закрыли, отправили) — новый черновик
+    if (dealer) watch(() => meta.order_id, (v) => { if (!v && !orderId.value && c.value) meta.order_id = 'new'; });
     const saving = ref(false);
     const saveMsg = ref('');
     const saveOk = ref(false);
@@ -1801,7 +1864,7 @@ export default {
           if (!confirm(`Заменить цену «${b.name}» в справочнике на ${money(+pe.value)}? Она будет во всех новых расчётах.`)) return;
           await api.adminUpdate(t[0], b.src.id, { [t[1]]: +pe.value });
           delete over[b.key];
-          catalog.value = await api.catalog(true); // свежий справочник, не из памяти
+          catalog.value = await capi.catalog(true); // свежий справочник, не из памяти
         } else {
           delete over[b.key];
         }
@@ -1821,7 +1884,7 @@ export default {
       refreshing.value = true;
       refreshMsg.value = '';
       try {
-        catalog.value = await api.catalog(true); // свежий справочник, не из памяти
+        catalog.value = await capi.catalog(true); // свежий справочник, не из памяти
         hwItemsAll.value = {};
         staleOthers(); // другие изделия списка — тоже по свежим ценам (в фоне)
         await recalc(true);
@@ -1881,7 +1944,7 @@ export default {
       const mk = activeMk.value;
       busy.value = true;
       try {
-        const r = await api.calc(withMk(c.value, mk));
+        const r = await capi.calc(withMk(c.value, mk));
         // Пока считали, открыли другое изделие списка — ответ в его карточку, на экран не выводим
         if (owner !== activeProd()) { if (owner) cacheRes(owner, r, body, mk); return; }
         if (my < shownSeq) return;   // опоздал: уже показан ответ на более новое изделие
@@ -2105,6 +2168,14 @@ export default {
         const sys = (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id);
         if (sys?.door_backset && p.vals[sys.door_backset]) return p.vals[sys.door_backset] + ' (по системе)';
       }
+      // гарнитур «обычный / узкий» без «по умолчанию» у набора — по дорнмассу: до 30 мм — узкий (как считает сервер)
+      if (p.code === 'grip' && !p.def) {
+        const sys = (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id);
+        const bp = sashHwParams.value.find((x) => x.code === 'backset');
+        const bs = +(selNode.value?.hw_params?.backset || c.value?.hw_params?.backset || (bp && sys?.door_backset && bp.vals[sys.door_backset] ? sys.door_backset : 0) || bp?.def || (bp ? Object.keys(bp.vals || {})[0] : 0) || sys?.door_backset || 0);
+        const k = bs > 0 && bs <= 30 ? 'narrow' : 'std';
+        if (p.vals[k]) return String(p.vals[k]).split(/ \(|: /)[0] + (bs ? ' (дорнмасс ' + bs + ')' : '');
+      }
       const codes = (catalog.value?.hw_options || []).filter((o) => effOpts.value.includes(o.id) && o.code).map((o) => o.code);
       for (const t of String(p.from_opt || '').split(/\s+/)) {
         const m = t.match(/^(\w+)=(.+)$/);
@@ -2216,6 +2287,7 @@ export default {
       if (!c.value) return '';
       const parts = [];
       if (c.value.glass_price_m2 > 0) parts.push(`стекло ${c.value.glass_price_m2} ₸/м²`);
+      if (c.value.igu_own != null) parts.push(c.value.igu_own ? 'стеклопакеты своей сборки' : 'стеклопакеты заказные');
       const th = ['frame', 'sash', 'mullion'].map((k) => {
         const list = reinfOptions.value[k] || [];
         const o = list.find((x) => x.id === c.value.reinf?.[k]);
@@ -2605,7 +2677,7 @@ export default {
       c.value.extras.install = !!on;
       if (on) ensureMount();
     }
-    function openMount() { if (c.value.extras.install) ensureMount(); mountDlg.value = true; pop.value = ''; }
+    function openMount() { if (c.value.extras.install) ensureMount(); tapeFree.value = false; mountDlg.value = true; pop.value = ''; }
     function setMount(key, v) {
       const m = ensureMount();
       if (v === undefined) delete m[key]; else m[key] = v;
@@ -2629,6 +2701,21 @@ export default {
       m.fix = fix;
     }
     function setSeamLayer(l, id) { const m = ensureMount(); m.seam = { ...(m.seam || {}), [l]: id }; }
+    // Ширина монтажных лент (c.mount.tape_w, мм): пусто — по умолчанию (настройка tape_width_mm); пишется в названии ленты
+    const TAPE_WIDTHS = [50, 70, 100, 150, 200];
+    const tapeFree = ref(false);
+    const tapeDef = computed(() => +(result.value?.mount?.tape_def || 100));
+    const tapePick = computed(() => {
+      const w = +(c.value?.mount?.tape_w || 0);
+      return !w ? '' : TAPE_WIDTHS.includes(w) ? String(w) : 'own';
+    });
+    function setTapeW(v) {
+      if (v === 'own') { tapeFree.value = true; return; }
+      tapeFree.value = false;
+      const m = ensureMount();
+      const w = Math.round(+v);
+      if (v === '' || !(w >= 10 && w <= 1000)) delete m.tape_w; else m.tape_w = w;
+    }
     const svcOn = (id) => !!c.value?.mount?.svc?.[id];
     function toggleSvc(id, on) {
       const m = ensureMount();
@@ -2900,7 +2987,7 @@ export default {
           if (!map.has(key)) {
             const { look, text } = aboutFill(g);
             map.set(key, { key, panel: g.kind === 'panel', look, formula: g.kind === 'panel' ? g.name : g.formula, thick: g.thickness, about: text,
-              cut: fillSection(g, look), w, h, area: +g.area || 0, kg: +p.kg || 0, opts, shape: g.shape || '', n: 0, places: [], types: [], inSash: false });
+              cut: fillSection(g, look), w, h, area: +g.area || 0, kg: +p.kg || 0, opts, shape: g.shape || '', n: 0, places: [], types: [], inSash: false, own: !!g.igu_own });
           }
           const e = map.get(key);
           const place = (sashN ? (isDoor(cell.type) ? 'Д' : 'С') + sashN : 'глух.') + (cell.parts.length > 1 ? '·' + (i + 1) : '');
@@ -2945,7 +3032,7 @@ export default {
     /** Вкладки деталей расчёта с короткими итогами — видно главное, не открывая. */
     const specTabs = computed(() => {
       const r = result.value;
-      if (!r) return [];
+      if (!r || dealer) return []; // дилеру спецификация, раскрой, соединения, фурнитура и стекло не показываются
       const fmt = (x, d = 1) => num(x, d);
       const parts = (r.geometry.cells || []).flatMap((x) => x.parts || []);
       const area = parts.reduce((a, x) => a + (+x.glass.area || 0), 0);
@@ -3639,7 +3726,7 @@ export default {
     const kitSlotName = (r) => KIT_SLOT_NAMES[kitIconKey(r)] || SLOT_NAMES[r.slot] || '';
     const hwItemsAll = ref({});   // hardware_id → все детали состава (для «добавить»)
     async function loadHwItems(id) {
-      if (!id || hwItemsAll.value[id]) return;
+      if (!id || hwItemsAll.value[id] || dealer) return; // дилеру состав набора не правится (и справочник деталей закрыт)
       const rows = (await api.adminList('hw_items?hardware_id=' + id)).data.filter((x) => +x.hardware_id === +id);
       hwItemsAll.value = { ...hwItemsAll.value, [id]: rows };
     }
@@ -3810,7 +3897,7 @@ export default {
       c.value.extras.holes = c.value.extras.holes ? undefined : true;
     }
     /** Стекло по своей цене или армирование не «авто» — на чипе точка. */
-    const glassSet = computed(() => c.value?.glass_price_m2 > 0 || ['frame', 'sash', 'mullion', 'door_frame', 'door_sash'].some((k) => c.value?.reinf?.[k]));
+    const glassSet = computed(() => c.value?.glass_price_m2 > 0 || c.value?.igu_own != null || ['frame', 'sash', 'mullion', 'door_frame', 'door_sash'].some((k) => c.value?.reinf?.[k]));
     const addonsSummary = computed(() => {
       const a = c.value?.addons?.length || 0, p = mullionList.value.filter((m) => m.pil).length;
       return [a ? a + ' добор.' : '', p ? p + ' пиляст.' : ''].filter(Boolean).join(', ') || 'нет';
@@ -4654,6 +4741,7 @@ export default {
       return con ? { id: r.id, name: r.name, con, tpl: { w: con.width, h: con.height, root: () => JSON.parse(JSON.stringify(con.root)) } } : null;
     }).filter(Boolean));
     async function loadOwn() {
+      if (dealer) return; // свои шаблоны — у фирмы; дилеру — только общие
       try { ownRows.value = (await api.adminList('product_templates')).data; } catch { /* таблицы может не быть до миграции */ }
     }
     async function saveOwn() {
@@ -4719,6 +4807,7 @@ export default {
      */
     const kpOrder = () => (calcId.value && JSON.stringify(c.value) === savedJson ? orderId.value || calcOrder.value?.id || null : null);
     const kpTitle = computed(() => {
+      if (dealer) return 'КП для вашего клиента — ваши реквизиты и цены для клиента' + (multiSave.value ? ' (все изделия расчёта: ' + prods.value.length + ')' : '');
       // КП по экрану: заказчик «Частное лицо»; в объект — КП объекта на заказчика выбранного заказа (контрагента нового)
       const cl = objMode.value ? objDraft().client : '';
       const who = objMode.value ? 'КП объекта, заказчик ' + (cl ? '«' + cl + '»' : '«Частное лицо»') : 'заказчик «Частное лицо»';
@@ -4726,10 +4815,15 @@ export default {
         : orderId.value || calcOrder.value ? 'Коммерческое предложение по заказу — на клиента. Есть несохранённые правки — КП по экрану, ' + who
           : 'Коммерческое предложение по этому расчёту. Пока расчёт не сохранён в заказ — КП по экрану, ' + who;
     });
+    // КП по экрану: у дилера — своя страница (/dealer/kp) и свой ключ в памяти браузера; клиент — его клиент, наценка — его
+    const KP_KEY = dealer ? 'kp.dealer' : 'kp.draft';
+    const KP_URL = dealer ? '/dealer/kp' : '/calc/kp';
+    const kpExtra = () => (dealer ? { client: dealOrder.value?.client_name || dealEnd.value || '', markup_pct: dealerMk.value, order_number: dealOrder.value?.number || '' } : objDraft());
     /** Позиция КП по ответу расчёта: название, количество, сумма и эскиз с описанием. */
     function kpItem(name, r) {
       const tt = r.totals || {};
-      return { name: name || 'Изделие', quantity: +tt.quantity || 1, total_price: +tt.price_total || 0,
+      // у дилера в КП — цена для его клиента (его цена + его наценка)
+      return { name: name || 'Изделие', quantity: +tt.quantity || 1, total_price: +(dealer ? tt.retail_total ?? tt.price_total : tt.price_total) || 0,
         snapshot: { geometry: r.geometry, description: r.description, totals: { breakdown: tt.breakdown || {}, laminated: !!tt.laminated } } };
     }
     function openKp() {
@@ -4742,18 +4836,18 @@ export default {
       }
       if (multiSave.value) { openKpMulti(); return; }
       const oid = kpOrder();
-      if (oid) { window.open(router.resolve(`/orders/${oid}/kp`).href, '_blank'); return; }
+      if (oid) { window.open(router.resolve(P(`/orders/${oid}/kp`)).href, '_blank'); return; }
       const item = kpItem(meta.name, result.value);
-      try { localStorage.setItem('kp.draft', JSON.stringify({ item, manager: auth.user?.name || '', ts: Date.now(), ...objDraft() })); } catch {
+      try { localStorage.setItem(KP_KEY, JSON.stringify({ item, manager: auth.user?.name || '', ts: Date.now(), ...kpExtra() })); } catch {
         saveOk.value = false;
         saveMsg.value = 'Не хватило памяти браузера для КП';
         return;
       }
-      window.open(router.resolve('/calc/kp').href, '_blank');
+      window.open(router.resolve(KP_URL).href, '_blank');
     }
     /** КП по всем изделиям списка (несохранённый расчёт): недосчитанные — досчитать, вкладку открыть сразу (иначе браузер её заблокирует). */
     async function openKpMulti() {
-      const url = router.resolve('/calc/kp').href;
+      const url = router.resolve(KP_URL).href;
       const need = prods.value.filter((p, i) => i !== prodIdx.value && !resFresh(p));
       const win = need.length ? window.open('', '_blank') : null;
       for (const p of need) {
@@ -4776,7 +4870,7 @@ export default {
         saveMsg.value = 'Не рассчитано: ' + miss.map((n) => '«' + (n || 'без названия') + '»').join(', ') + ' — исправьте и откройте КП ещё раз';
         return;
       }
-      try { localStorage.setItem('kp.draft', JSON.stringify({ items, manager: auth.user?.name || '', ts: Date.now(), ...objDraft() })); } catch {
+      try { localStorage.setItem(KP_KEY, JSON.stringify({ items, manager: auth.user?.name || '', ts: Date.now(), ...kpExtra() })); } catch {
         win?.close();
         saveOk.value = false;
         saveMsg.value = 'Не хватило памяти браузера для КП';
@@ -4791,7 +4885,7 @@ export default {
      */
     async function saveTarget(target) {
       if (target === 'new') {
-        return (await api.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data.id;
+        return (await capi.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data.id;
       }
       if (target) {
         // у существующего заказа — статус и (если не было) контрагент
@@ -4800,8 +4894,8 @@ export default {
         if (cur && cur.status !== dealStatus.value) upd.status = dealStatus.value;
         if (cur && !cur.client_id && dealClient.value) upd.client_id = dealClient.value.id;
         if (Object.keys(upd).length) {
-          await api.updateOrder(target, upd);
-          if (orderId.value) orderInfo.value = (await api.order(orderId.value)).data;
+          await capi.updateOrder(target, upd);
+          if (orderId.value) orderInfo.value = (await capi.order(orderId.value)).data;
         }
       }
       return target;
@@ -4823,7 +4917,7 @@ export default {
       saveMsg.value = '';
       const objMk = objMarkup.value; // куда сохраняем решено до создания заказа
       try {
-        const target = await saveTarget(orderId.value || meta.order_id || null);
+        const target = await saveTarget(orderId.value || meta.order_id || (dealer ? 'new' : null)); // дилер — всегда в заказ (свой черновик)
         let id = calcId.value;
         const upd = !!id && asNew !== true;
         // В объект: изделию без своей наценки, которого в этом заказе ещё нет, — наценка объектов (сервер делает так же).
@@ -4831,9 +4925,9 @@ export default {
         const mk = target && objMk != null && noMk(c.value) && !(upd && calcHome.value != null && String(calcHome.value) === String(target)) ? objMk : null;
         const payload = { name: meta.name, construction: withMk(c.value, mk), order_id: target ? Number(target) : null };
         if (upd) {
-          await api.updateCalculation(id, payload);
+          await capi.updateCalculation(id, payload);
         } else {
-          id = (await api.createCalculation(payload)).data.id;
+          id = (await capi.createCalculation(payload)).data.id;
         }
         if (mk != null) c.value.markup_pct = mk; // как в сохранённом
         calcHome.value = target || null;
@@ -4845,13 +4939,13 @@ export default {
         draftBase = hashStr(savedJson);
         draftRestored.value = false;
         if (back || (target && !orderId.value)) {
-          router.push(`/orders/${target}`);
+          router.push(P(`/orders/${target}`));
           return;
         }
         if (id !== calcId.value) {
           calcId.value = id;
           entryCalcId = id; // адрес сменим сами — загружать заново не нужно, черновик — уже под новым номером
-          router.replace(orderId.value ? `/orders/${orderId.value}/items/${id}` : `/calc/${id}`);
+          router.replace(orderId.value ? P(`/orders/${orderId.value}/items/${id}`) : `/calc/${id}`);
         }
       } catch (e) {
         saveOk.value = false;
@@ -4870,7 +4964,8 @@ export default {
      */
     let entryCalcId = null;
     let entryOrderId = null;
-    const draftKey = () => `ctor.draft:${entryOrderId || ''}:${entryCalcId || 'new'}`;
+    // у дилера — свои черновики (ctor.draft:d…): номера его заказов и изделий — из его раздела
+    const draftKey = () => `ctor.draft:${dealer ? 'd' : ''}${entryOrderId || ''}:${entryCalcId || 'new'}`;
     sweepDrafts();
     const draftRestored = ref(false);
     let draftBase = 'new';
@@ -4923,18 +5018,18 @@ export default {
       entryLocked = false;
       const tok = ++loadTok;
       try {
-        catalog.value ??= await api.catalog();
+        catalog.value ??= await capi.catalog();
         if (tok !== loadTok) return; // пока грузили, открыли другой адрес — его загрузка и покажет
         saveMsg.value = '';
         let allOrders = [];
         if (orderId.value) {
-          const r = await api.order(orderId.value);
+          const r = await capi.order(orderId.value);
           if (tok !== loadTok) return;
           orderInfo.value = r.data;
           statuses.value = r.statuses;
           dealStatus.value = r.data.status;
         } else {
-          const r = await api.orders();
+          const r = await capi.orders();
           if (tok !== loadTok) return;
           orderInfo.value = null; // пришли из заказа в быстрый расчёт — название и итоги уже не по заказу
           statuses.value = r.statuses;
@@ -4943,7 +5038,7 @@ export default {
           orders.value = r.data.filter((o) => !['done', 'lost'].includes(o.status) && !o.locked_at);
         }
         if (entryCalcId) {
-          const r = await api.getCalculation(entryCalcId);
+          const r = await capi.getCalculation(entryCalcId);
           if (tok !== loadTok) return;
           const data = r.data;
           // замок заказа позиции: order_locked от сервера (рядом с data или внутри), в быстром расчёте — ещё и по строке заказа
@@ -4987,6 +5082,7 @@ export default {
         past.value = []; future.value = []; lastSnap = null;
         openMode.value = null; openCells.value = {};
         entryLocked = orderLocked.value;
+        if (dealer && !orderId.value && !meta.order_id) meta.order_id = 'new'; // дилер сохраняет только в заказ: по умолчанию — новый черновик
         initProds(); // список изделий быстрого расчёта: это изделие или черновик всего списка
         draftOff = false;
       } catch (e) {
@@ -5101,7 +5197,7 @@ export default {
       const body = JSON.stringify(con);
       const mk = prodMk(p);
       let stale = false;
-      p.pending = api.calc(withMk(con, mk)).then((r) => {
+      p.pending = capi.calc(withMk(con, mk)).then((r) => {
         if (p.c !== con || JSON.stringify(con) !== body) return;
         p.res = r;
         p.resKey = body;
@@ -5444,7 +5540,7 @@ export default {
     const entryKey = () => String(entryCalcId || 'new');
     // Черновик списка: ctor.draft::multi:new (или :multi:<id>) — все изделия и какое открыто (обновили страницу — список на месте).
     // Свой у каждого адреса: список, начатый с сохранённого расчёта, не затирает список «нового расчёта».
-    const multiKey = () => `ctor.draft:${entryOrderId || ''}:multi:${entryKey()}`;
+    const multiKey = () => `ctor.draft:${dealer ? 'd' : ''}${entryOrderId || ''}:multi:${entryKey()}`;
     const readMulti = () => { try { return JSON.parse(localStorage.getItem(multiKey())); } catch { return null; } };
     const clearMulti = () => { try { localStorage.removeItem(multiKey()); } catch { /* приватный режим */ } };
     function queueDraft() {
@@ -5525,7 +5621,7 @@ export default {
       try {
         if (!t0 || t0 === 'new') {
           saveStep.value = 'Создаю заказ…';
-          const o = (await api.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data;
+          const o = (await capi.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data;
           target = o.id;
           // заказ уже есть: сбой на изделии — повторное «Сохранить» допишет в него же, второй заказ не создаётся
           orders.value = [{ id: o.id, number: o.number, status: o.status || dealStatus.value, is_object: o.is_object ?? (objNew.value ? 1 : 0), discount_pct: o.discount_pct ?? 0, client_id: o.client_id ?? dealClient.value?.id ?? null,
@@ -5544,7 +5640,7 @@ export default {
           let put = !!p.calcId && !p.locked && (!p.orderOf || String(p.orderOf) === String(target));
           if (put) {
             // Сохранённый расчёт могли изменить в другом месте, пока висел список (черновик живёт до 14 дней) — не затирать молча
-            const r = await api.getCalculation(p.calcId).catch((e) => { if (e?.status === 404) return null; throw e; });
+            const r = await capi.getCalculation(p.calcId).catch((e) => { if (e?.status === 404) return null; throw e; });
             const srv = r?.data;
             if (!srv || (srv.order_id && String(srv.order_id) !== String(target))) put = false; // удалён или уже в другом заказе — копией в этот
             else if (p.ver && verOf(JSON.stringify(srv.construction)) !== p.ver) {
@@ -5561,9 +5657,9 @@ export default {
           // Только в тело запроса; в изделие — после сохранения (сбой или замок не оставят её «своей»)
           const mk = objMk != null && noMk(con) && !(put && home != null && String(home) === String(target)) ? objMk : null;
           const payload = { name: p.name, construction: withMk(con, mk), order_id: Number(target) };
-          if (put) await api.updateCalculation(p.calcId, payload);
+          if (put) await capi.updateCalculation(p.calcId, payload);
           else {
-            p.calcId = (await api.createCalculation(payload)).data.id;
+            p.calcId = (await capi.createCalculation(payload)).data.id;
             p.locked = false;
             if (on) { calcId.value = p.calcId; calcLocked.value = false; }
           }
@@ -5582,7 +5678,7 @@ export default {
         if (!entryLocked) clearDraft();
         saveOk.value = true;
         saveMsg.value = 'Сохранено: ' + n + ' ' + nWord(n);
-        router.push(`/orders/${target}`);
+        router.push(P(`/orders/${target}`));
       } catch (e) {
         saveOk.value = false;
         const msg = e.errors ? Object.values(e.errors).join('; ') : e.message;
@@ -5612,9 +5708,12 @@ export default {
       load();
     });
 
-    return { beadFor, inFit, openKp, kpTitle, hwView, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { beadFor, inFit, openKp, kpTitle, hwView, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
+      // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)
+      dealer, dealEnd, P, dealerMk, retailAll: computed(() => (+t.value.quantity === qtyNow.value && t.value.retail_total != null ? +t.value.retail_total
+        : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,

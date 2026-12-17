@@ -77,12 +77,17 @@ final class OrderArchive
             (SELECT IFNULL(MAX(a.id), 0) FROM {$t('audit')} a WHERE a.order_id = o.id)))";
     }
 
-    /** Заказы, у которых PDF нет или устарел: [[id, sig]]. */
+    /** Заказы, у которых PDF нет или устарел: [[id, sig]]. Черновики дилеров (ещё не отправлены) — не в архив. */
     public static function pending(int $limit): array
     {
-        $sql = 'SELECT o.id, ' . self::sigSql() . ' AS sig, a.sig AS old FROM ' . Database::table('orders') . ' o LEFT JOIN ' . Database::table('order_pdf')
-            . ' a ON a.order_id = o.id HAVING old IS NULL OR old <> sig ORDER BY o.id LIMIT ' . max(1, $limit);
-        return array_map(fn($r) => [(int)$r['id'], $r['sig']], Database::pdo()->query($sql)->fetchAll());
+        $sql = fn(string $where) => 'SELECT o.id, ' . self::sigSql() . ' AS sig, a.sig AS old FROM ' . Database::table('orders') . ' o LEFT JOIN ' . Database::table('order_pdf')
+            . " a ON a.order_id = o.id $where HAVING old IS NULL OR old <> sig ORDER BY o.id LIMIT " . max(1, $limit);
+        try {
+            $rows = Database::pdo()->query($sql('WHERE NOT ' . CrmController::DEALER_DRAFT))->fetchAll();
+        } catch (\PDOException) {
+            $rows = Database::pdo()->query($sql(''))->fetchAll(); // дилеров ещё нет в базе (миграция 086 не прошла)
+        }
+        return array_map(fn($r) => [(int)$r['id'], $r['sig']], $rows);
     }
 
     /** Из bin/cron.php и после запросов: не чаще раза в 10 минут — пересобрать до 15 изменившихся заказов. */

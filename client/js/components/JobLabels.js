@@ -1,4 +1,5 @@
 import { ref, computed, inject, nextTick, onUnmounted } from 'vue';
+import { api } from '../api.js';
 import Barcode from './Barcode.js';
 
 /*
@@ -35,6 +36,12 @@ const mm = (v) => String(Math.round(Number(v) * 10) / 10).replace('.', ',');
 const shortMark = (m) => String(m || '').replace(/^\d{4}-/, '');
 const ddmm = (d) => (d ? String(d).slice(8, 10) + '.' + String(d).slice(5, 7) : '');
 const ascii = (s) => String(s).replace(/[^\x20-\x7e]/g, '');
+const two = (n) => String(n).padStart(2, '0');
+/** Дата и время печати по часам этого устройства — как с сервера: «17.12.2026 23:15» и короткая «17.12.26 23:15» (для 58×40). */
+const stampOf = (d) => {
+  const day = `${two(d.getDate())}.${two(d.getMonth() + 1)}.`, hm = ` ${two(d.getHours())}:${two(d.getMinutes())}`;
+  return { text: day + d.getFullYear() + hm, short: day + two(d.getFullYear() % 100) + hm };
+};
 
 /** Сторона отрезка по подписи («Створка 1 лево», «Рама лево (низ 90°)» — первое слово стороны), импост — ИМПОСТ. */
 function sideOf(b) {
@@ -131,7 +138,12 @@ const LabelSketch = {
 const LabelCard = {
   name: 'LabelCard',
   components: { Barcode, LabelSketch },
-  props: { x: { type: Object, required: true }, cls: { type: Array, default: () => [] }, barcode: Boolean, small: Boolean, jobNo: { type: String, default: '' } },
+  props: { x: { type: Object, required: true }, cls: { type: Array, default: () => [] }, barcode: Boolean, small: Boolean, jobNo: { type: String, default: '' },
+    at: { type: Object, default: null } }, // дата и время печати {text, short}; нет — просмотр на экране
+  computed: {
+    // Внизу справа (видно и на 58×40): на печатной копии — момент печати, в просмотре — серая заготовка того же места
+    dt() { return this.at ? (this.small ? this.at.short : this.at.text) : (this.small ? 'дд.мм.гг чч:мм' : 'дд.мм.гггг чч:мм'); },
+  },
   template: `
     <div class="lb" :class="[cls, 'lb--' + x.kind]">
           <template v-if="x.kind === 'piece'">
@@ -144,7 +156,7 @@ const LabelCard = {
                 <div class="lb__l2"><span v-if="x.side" class="lb__side">{{ x.side }}</span><span class="lb__sm">{{ x.angle }}<br>{{ x.name }}</span></div>
                 <div class="lb__sm lb__opt">{{ x.info }}</div>
               </div></div>
-            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">{{ x.cut }}<span class="lb__x"><br>{{ x.reinf }}</span></span></div>
+            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">{{ x.cut }}<span class="lb__x"><br>{{ x.reinf }}</span><span class="lb__dt" :class="{ 'is-ph': !at }">Печать: <b>{{ dt }}</b></span></span></div>
           </template>
           <template v-else-if="x.kind === 'glass'">
             <div class="lb__no">{{ x.no }}</div>
@@ -157,7 +169,7 @@ const LabelCard = {
                 <div class="lb__sm"><span v-for="o in x.opts" :key="o" class="lb__inv">{{ o }}</span> {{ x.name }}</div>
                 <div class="lb__sm lb__opt">{{ x.area }} м²<template v-if="x.kg"> · <b>≈ {{ x.kg }} кг</b></template></div>
               </div></div>
-            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">↑ ВЕРХ<br>не класть плашмя на угол</span></div>
+            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">↑ ВЕРХ<br>не класть плашмя на угол<span class="lb__dt" :class="{ 'is-ph': !at }">Печать: <b>{{ dt }}</b></span></span></div>
           </template>
           <template v-else-if="x.kind === 'product'">
             <div class="lb__no">{{ x.no }}</div>
@@ -171,7 +183,7 @@ const LabelCard = {
                 <div class="lb__sm lb__opt">{{ x.info }}</div>
                 <div class="lb__sm" v-if="x.kg || x.install"><template v-if="x.install">монтаж <b>{{ x.install }}</b></template><template v-if="x.kg && x.install"> · </template><b v-if="x.kg">≈ {{ x.kg }} кг</b></div>
               </div></div>
-            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">↑ ВЕРХ · {{ jobNo }}<br>ОТК ______</span></div>
+            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr">↑ ВЕРХ · {{ jobNo }}<br>ОТК ______<span class="lb__dt" :class="{ 'is-ph': !at }">Готово: <b>{{ dt }}</b></span></span></div>
           </template>
           <template v-else>
             <div class="lb__no lb__no--t" v-if="x.paired">ПАРЫ</div>
@@ -182,7 +194,7 @@ const LabelCard = {
               <div><span>Изделий: <b>{{ x.items }}</b> · заказы {{ x.orders }}</span><span>Остатков: <b>{{ x.rem }}</b></span></div>
               <div class="lb__sm lb__opt"><span>{{ x.group }}</span><span>пила {{ x.kerf }} мм</span></div>
             </div>
-            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr"><b>{{ jobNo }}</b><br>участок: резка</span></div>
+            <div class="lb__foot"><barcode v-if="barcode" :value="x.code" :height="small ? 5 : 6" :module="small ? 0.22 : 0.3"/><span class="lb__fr"><b>{{ jobNo }}</b><br>участок: резка<span class="lb__dt" :class="{ 'is-ph': !at }">Печать: <b>{{ dt }}</b></span></span></div>
           </template>
     </div>`,
 };
@@ -251,7 +263,7 @@ export default {
       .map((x) => {
         const { p, b } = x;
         return {
-          id: `p${x.inst}-${x.bi}`, kind: 'piece', g: p.geometry, hl: hlOf(b),
+          id: `p${x.inst}-${x.bi}`, kind: 'piece', g: p.geometry, hl: hlOf(b), mk: x.inst,
           mark: shortMark(x.inst), elem: b.role === 'sash' ? (b.label.match(/Створка \d+/) || [ROLE_T.sash])[0] : ROLE_T[b.role] || b.name,
           size: `${p.geometry.width}×${p.geometry.height}`, client: p.client || '', color: color(p),
           sku: b.sku, len: mm(b.len), side: sideOf(b), angle: angleT(b.angle), name: b.name,
@@ -267,7 +279,7 @@ export default {
       const out = [];
       products.value.filter((p) => !only.value || p.mark === only.value).forEach((p) => p.instances.forEach((inst, k) => (p.fills || []).forEach((f, i) => {
         out.push({
-          id: `g${inst}-${i}`, kind: 'glass', g: p.geometry, hl: { kind: 'cell', path: f.cell },
+          id: `g${inst}-${i}`, kind: 'glass', g: p.geometry, hl: { kind: 'cell', path: f.cell }, mk: inst,
           mark: shortMark(inst), cell: f.cell ? 'ячейка ' + f.cell + (f.part ? '.' + f.part : '') : '', client: p.client || '', address: p.address || '',
           no: `${i + 1}/${p.fills.length}`, size: `${mm(f.w)} × ${mm(f.h)}`, formula: f.formula + (f.thickness ? ` · ${f.thickness} мм` : ''),
           name: f.name || '', opts: f.opts || [], area: fmt(f.area, 2), kg: fmt(glassKg(f), 1), panel: f.kind === 'panel',
@@ -287,7 +299,7 @@ export default {
         if (only.value && p.mark !== only.value) return;
         const d = p.description || {};
         out.push({
-          id: `w${inst}`, kind: 'product', g: p.geometry, client: p.client || '', phone: p.phone || '', address: p.address || '',
+          id: `w${inst}`, kind: 'product', mk: inst, g: p.geometry, client: p.client || '', phone: p.phone || '', address: p.address || '',
           no: `${n}/${total}`, size: `${p.geometry.width} × ${p.geometry.height}`, order: p.order_number, pos: shortMark(inst).split('/')[1] || '',
           name: p.name, system: [String(d.system || '').split(',')[0], color(p)].filter(Boolean).join(' · '),
           info: [d.glass, d.hardware, d.opening].filter(Boolean).join(' · '),
@@ -306,7 +318,7 @@ export default {
         (a.bars || []).forEach((b) => (b.pieces || []).forEach((pc) => String(pc.mark || '').split(' + ').forEach((m) => marks.add(m))));
         const orders = [...new Set([...marks].map((m) => shortMark(m.split('/')[0])))];
         return {
-          id: 'b' + i, kind: 'bundle', sku: a.sku, color: a.color || '', name: a.name, paired: a.paired, group: a.group,
+          id: 'b' + i, kind: 'bundle', mk: [...marks], sku: a.sku, color: a.color || '', name: a.name, paired: a.paired, group: a.group,
           whips: a.whips, whip: mm(a.whip), pieces: a.pieces, items: [...new Set([...marks].map((m) => m.split('#')[0]))].length, orders: orders.join(', '),
           rem: (a.bars || []).reduce((s, b) => s + (b.remnant ? b.count || 1 : 0), 0), kerf: fmt(a.kerf, a.kerf % 1 ? 1 : 0),
           code: ascii(`B${jobId.value}-${i + 1}`),
@@ -322,9 +334,19 @@ export default {
 
     // ----- Печать: этикетки — в корень страницы, остальное скрыто; каждая этикетка — своя страница нужного размера -----
     const printing = ref(false);
+    const stamp = ref(null); // дата и время печати на этикетках: {text: '17.12.2026 23:15', short: '17.12.26 23:15'}
+    const waiting = ref(false);
     let off = null;
     async function print() {
-      if (!items.value.length) return;
+      if (!items.value.length || waiting.value) return;
+      // Момент печати — по часам сервера в часовом поясе программы (и запись в историю заказов);
+      // нет ответа за 1,5 с или ошибка — по часам этого устройства: печать не ждёт и не отменяется
+      waiting.value = true;
+      const at = Date.now();
+      const req = jobId.value ? api.labelsPrinted(jobId.value, { kind: kind.value, size: size.value, marks: items.value.map((x) => x.mk), at }).then((r) => r?.data, () => null) : null;
+      const r = req && await Promise.race([req, new Promise((ok) => setTimeout(ok, 1500, null))]);
+      stamp.value = r?.at_text ? { text: r.at_text, short: r.at_short || r.at_text } : stampOf(new Date(at));
+      waiting.value = false;
       printing.value = true;
       await nextTick();
       document.body.classList.add('printing-labels');
@@ -344,7 +366,7 @@ export default {
     const style = computed(() => ({ '--lw': sz.value.w + 'mm', '--lh': sz.value.h + 'mm' }));
     const lbCls = computed(() => ['lb--' + size.value, sz.value.w < 70 ? 'lb--s' : sz.value.w < 90 ? 'lb--m' : '']);
     return { KINDS, SIZES, SETS, kind, size, barcode, sets, order, only, all, SHOW, save, toggleSet, items, shown, counts, marksList, hasCut,
-      printing, print, style, lbCls, jobNo, sz };
+      printing, print, stamp, waiting, style, lbCls, jobNo, sz };
   },
   template: `
     <div class="lbv">
@@ -357,7 +379,7 @@ export default {
         <label class="lbv__f" v-if="kind !== 'bundle'">Изделие
           <select v-model="only"><option value="">все</option><option v-for="m in marksList" :key="m.k" :value="m.k">{{ m.t }}</option></select></label>
         <label class="lbv__ck"><input type="checkbox" v-model="barcode" @change="save"> штрихкод</label>
-        <button type="button" class="btn btn--sm btn--primary" :disabled="!items.length" @click="print">🖨 Печать этикеток ({{ items.length }})</button>
+        <button type="button" class="btn btn--sm btn--primary" :disabled="!items.length || waiting" @click="print">🖨 Печать этикеток ({{ items.length }})</button>
       </div>
       <div class="lbv__bar lbv__bar--2 no-print" v-if="kind === 'piece' || kind === 'bundle'">
         <span class="muted small">Кроме профиля (рама, створка, импост):</span>
@@ -371,6 +393,7 @@ export default {
         </template>
       </div>
       <p class="muted small no-print lbv__hint">В окне печати выберите принтер этикеток; поля — «нет», масштаб — 100 %.
+        Дата и время печати ставятся сами, когда нажмёте «Печать»; серым показано, где они будут.
         <template v-if="sz.sheet">Лист A4 — для обычного принтера: 10 этикеток на листе, режутся по пунктиру.</template></p>
       <p v-if="!items.length" class="muted no-print">Нет этикеток этого вида.</p>
 
@@ -383,7 +406,7 @@ export default {
       <!-- Печатная копия: в корне страницы, только на время печати -->
       <teleport to="body">
         <div v-if="printing" class="lb-print" :class="sz.sheet ? 'lb-print--a4' : 'lb-print--roll'" :style="style">
-          <label-card v-for="x in items" :key="x.id" :x="x" :cls="lbCls" :barcode="barcode" :small="sz.w < 70" :job-no="jobNo"/>
+          <label-card v-for="x in items" :key="x.id" :x="x" :cls="lbCls" :barcode="barcode" :small="sz.w < 70" :job-no="jobNo" :at="stamp"/>
         </div>
       </teleport>
     </div>`,

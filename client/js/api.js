@@ -48,16 +48,21 @@ function unauthorized() {
 let catP = null;
 let catAt = 0;
 // Записи, которые справочников не меняют, — не сбрасывают их (остальные: /admin, прайсы, базы, вход, права… — сбрасывают)
-const KEEP_CATALOG = /^\/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files|hw-kits\/\d+\/(?:try|coverage)|hardware\/\d+\/preview|prices\/parse|system\/backup)(\/|\?|$)/;
+const KEEP_CATALOG = /^\/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files|hw-kits\/\d+\/(?:try|coverage)|hardware\/\d+\/preview|prices\/parse|system\/backup|dealers?)(\/|\?|$)/;
+/** Справочник дилера (без цен, /dealer/catalog) — свой общий ответ на 5 минут, сбрасывается вместе с обычным. */
+let dcatP = null;
+let dcatAt = 0;
 /** Справочники изменились: забыть общий ответ и сказать другим вкладкам (их конструктор сразу пересчитает цену). */
 const CAT_KEY = 'pw.catalog';
 function dropCatalog(tell = true) {
   catP = null;
+  dcatP = null;
   if (tell) try { localStorage.setItem(CAT_KEY, String(Date.now())); } catch { /* приватный режим */ }
 }
 window.addEventListener('storage', (e) => {
   if (e.key !== CAT_KEY) return;
   catP = null;
+  dcatP = null;
   window.dispatchEvent(new CustomEvent('pw:catalog'));
 });
 
@@ -218,6 +223,8 @@ export const api = {
   cuttingCandidates: () => request('GET', '/cutting/candidates'),
   glassCutting: (params) => request('GET', `/cutting/glass${qs(params)}`),
   glassCutOptions: () => request('GET', '/cutting/glass/options'),
+  // Раскрой спейсера стеклопакетов: { orders, pref, mode, bundle, 'bar[16-alu-plain]': 6000 } → группы с пачками, рамки, расход
+  spacerCutting: (params) => request('GET', `/cutting/spacers${qs(params)}`),
   jobs: () => request('GET', '/jobs'),
   job: (id) => request('GET', `/jobs/${id}`),
   createJob: (data) => request('POST', '/jobs', data),
@@ -225,6 +232,7 @@ export const api = {
   deleteJob: (id) => request('DELETE', `/jobs/${id}`),
   jobProgress: (id, data) => request('POST', `/jobs/${id}/progress`, data),
   jobSheets: (id) => request('GET', `/jobs/${id}/sheets`),
+  labelsPrinted: (id, data) => request('POST', `/jobs/${id}/labels/printed`, data), // {kind, size, marks, at} → {at, at_text, at_short}
 
   pricesImport: (data) => request('POST', '/prices/import', data),
   pricesParse: (data) => request('POST', '/prices/parse', data),
@@ -289,4 +297,31 @@ export const api = {
   adminCreate: (table, row) => request('POST', `/admin/${table}`, row),
   adminUpdate: (table, id, row) => request('PUT', `/admin/${table}/${id}`, row),
   adminDelete: (table, id) => request('DELETE', `/admin/${table}/${id}`),
+  // Дилеры (администрирование): список, карточка со входами, создать, изменить; входы — users с ролью dealer
+  dealers: () => request('GET', '/dealers'),
+  dealerCard: (id) => request('GET', `/dealers/${id}`),
+  createDealer: (data) => request('POST', '/dealers', data),
+  updateDealer: (id, data) => request('PUT', `/dealers/${id}`, data),
+  // Раздел дилера (роль dealer): только /dealer/* — цена дилера, свои заказы и изделия, КП своему клиенту
+  dealerMe: () => request('GET', '/dealer/me'),
+  dealerCatalog: (fresh) => {
+    if (fresh || !dcatP || Date.now() - dcatAt > 300000) {
+      dcatAt = Date.now();
+      const p = request('GET', '/dealer/catalog').catch((e) => { if (dcatP === p) dcatP = null; throw e; });
+      dcatP = p;
+    }
+    return dcatP;
+  },
+  dealerCalc: (construction) => request('POST', '/dealer/calc', construction),
+  dealerOrders: (params) => request('GET', `/dealer/orders${qs(params)}`),
+  dealerOrder: (id) => request('GET', `/dealer/orders/${id}`),
+  createDealerOrder: (data = {}) => request('POST', '/dealer/orders', data),
+  updateDealerOrder: (id, data) => request('PUT', `/dealer/orders/${id}`, data),
+  deleteDealerOrder: (id) => request('DELETE', `/dealer/orders/${id}`),
+  sendDealerOrder: (id) => request('POST', `/dealer/orders/${id}/send`, {}),
+  dealerKp: (id, markup) => request('GET', `/dealer/orders/${id}/kp${qs({ markup })}`),
+  dealerItem: (id) => request('GET', `/dealer/items/${id}`),
+  createDealerItem: (orderId, data) => request('POST', `/dealer/orders/${orderId}/items`, data),
+  updateDealerItem: (id, data) => request('PUT', `/dealer/items/${id}`, data),
+  deleteDealerItem: (id) => request('DELETE', `/dealer/items/${id}`),
 };

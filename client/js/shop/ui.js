@@ -68,6 +68,8 @@ const I = {
   'st-glazing': '<rect x="3.5" y="3.5" width="17" height="17" rx="1.6"/><rect x="7" y="7" width="10" height="10" rx=".8"/><path d="M9.5 13.8l3.3-3.3"/>',
   'st-mosquito': '<rect x="4" y="4" width="16" height="16" rx="1.6"/><path d="M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/>',
   'st-qc': '<path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  // Стеклопакеты: рамка из спейсера с уголками по углам
+  'st-igu': '<rect x="4" y="4" width="16" height="16" rx="1.6"/><path d="M7.5 7.5h9v9h-9z"/><path d="M4 4l3.5 3.5M20 4l-3.5 3.5M4 20l3.5-3.5M20 20l-3.5-3.5"/>',
 };
 
 export const Icon = {
@@ -79,7 +81,7 @@ export const Icon = {
 
 // Участок: свой оттенок и знак по виду работы (код и вид — из «Участки и расценки»)
 const ST = {
-  profile: 212, reinf: 228, bead: 96, mill: 266, weld: 24, mullion: 246, seal: 174, hardware: 38, glass: 192, glazing: 202, mosquito: 136, qc: 154, general: 210,
+  profile: 212, reinf: 228, bead: 96, mill: 266, weld: 24, mullion: 246, seal: 174, hardware: 38, glass: 192, glazing: 202, mosquito: 136, qc: 154, general: 210, igu: 182,
 };
 export const stationHue = (st) => ST[st?.view] ?? ST.general;
 

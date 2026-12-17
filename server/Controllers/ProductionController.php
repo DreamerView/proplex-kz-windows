@@ -17,8 +17,8 @@ use App\Request;
 final class ProductionController
 {
     public const STATUSES = ['new' => 'Новое', 'in_work' => 'В работе', 'done' => 'Выполнено'];
-    /** Шаги подготовки задания, которые отмечают вручную (pw_jobs.steps): состав, раскрой профиля, раскрой стекла, документы в цех */
-    public const STEPS = ['compose', 'cut', 'glass', 'docs'];
+    /** Шаги подготовки задания, которые отмечают вручную (pw_jobs.steps): состав, раскрой профиля, раскрой стекла, раскрой спейсера (рамки стеклопакетов), документы в цех */
+    public const STEPS = ['compose', 'cut', 'glass', 'igu', 'docs'];
 
     private static function t(string $name): string
     {
@@ -311,6 +311,48 @@ final class ProductionController
         return ['data' => self::sheetsData(self::find((int)$p['id']))];
     }
 
+    /** Этикетки (вкладка «Этикетки»): вид и размер — словами для истории заказа. */
+    private const LABEL_KINDS = ['piece' => 'Этикетки отрезков профиля', 'glass' => 'Этикетки стеклопакетов', 'product' => 'Этикетки изделий', 'bundle' => 'Этикетки пачек профиля'];
+    private const LABEL_SIZES = ['100x50' => '100×50', '75x50' => '75×50', '58x40' => '58×40', 'a4' => 'лист A4'];
+
+    /**
+     * Этикетки напечатаны: время печати по часам сервера в часовом поясе программы (APP_TIMEZONE) — его ставят на этикетки;
+     * в историю каждого заказа — запись «Этикетки изделий: 12 шт., 100×50 — напечатаны 17.12.2026 23:15».
+     * marks — по элементу на этикетку: маркировка изделия «заказ/позиция[#экземпляр]» или их список (пачка профиля); чужие маркировки не считаются.
+     */
+    public static function labelsPrinted(Request $r, array $p): array
+    {
+        $job = self::find((int)$p['id']);
+        $in = $r->json();
+        $kind = is_string($in['kind'] ?? null) && isset(self::LABEL_KINDS[$in['kind']]) ? $in['kind'] : throw new HttpException('Неизвестный вид этикеток', 422);
+        $size = is_string($in['size'] ?? null) ? (self::LABEL_SIZES[$in['size']] ?? '') : '';
+        $t = time();
+        $text = date('d.m.Y H:i', $t);
+        // Маркировка → заказ (только изделия этого задания); этикетка идёт в счёт каждого заказа, чьи изделия на ней есть
+        $orderOf = array_column(self::units($job['id']), 'order_id', 'mark');
+        $per = []; // id заказа → ['n' => этикеток, 'marks' => {маркировка: true}]
+        foreach (array_slice(is_array($in['marks'] ?? null) ? $in['marks'] : [], 0, 5000) as $l) {
+            $hit = [];
+            foreach (is_array($l) ? $l : [$l] as $m) {
+                if (!is_string($m) || !isset($orderOf[$m])) continue;
+                $hit[$orderOf[$m]] = true;
+                $per[$orderOf[$m]]['marks'][$m] = true;
+            }
+            foreach (array_keys($hit) as $oid) $per[$oid]['n'] = ($per[$oid]['n'] ?? 0) + 1;
+        }
+        // Время с устройства — только для справки в журнале (часы устройства могут врать)
+        $c = is_numeric($in['at'] ?? null) ? (float)$in['at'] / 1000 : 0;
+        $client = $c > 1e9 && $c < 1e10 ? date('d.m.Y H:i:s', (int)$c) : null;
+        foreach ($per as $oid => $x) {
+            $marks = array_keys($x['marks']);
+            $summary = self::LABEL_KINDS[$kind] . ": {$x['n']} шт." . ($size !== '' ? ", $size" : '') . " — напечатаны $text (задание {$job['number']}"
+                . (count($marks) <= 3 ? ', изд. ' . implode(', ', $marks) : '') . ')';
+            \App\Audit::log('jobs', $job['id'], 'print', $summary, ['kind' => $kind, 'size' => $size, 'count' => $x['n'], 'job' => $job['number'],
+                'marks' => mb_substr(implode(', ', $marks), 0, 2000), 'client_at' => $client], (int)$oid);
+        }
+        return ['data' => ['at' => $t * 1000, 'at_text' => $text, 'at_short' => date('d.m.y H:i', $t)]];
+    }
+
     /** Документы для участков: изделия, стёкла, комплектация, сетки и (если нужен) групповой раскрой профиля. */
     public static function sheetsData(array $job, bool $cutting = true): array
     {
@@ -326,6 +368,7 @@ final class ProductionController
 
         $products = [];
         $glass = [];
+        $ownIds = null; // стеклопакеты своей сборки по справочнику — один раз за задание
         $kit = [];
         $meshes = [];
         $errors = [];
@@ -361,7 +404,10 @@ final class ProductionController
                     $fills[] = $part['glass'] + ['cell' => $cell['path'], 'part' => count($cell['parts']) > 1 ? $i + 1 : null,
                         'light_w' => round($part['rect']['w']), 'light_h' => round($part['rect']['h'])];
                     $gk = "{$part['glass']['formula']}|{$part['glass']['w']}x{$part['glass']['h']}|" . ($part['glass']['shape_note'] ?? '');
+                    // Своя сборка (рамки стеклопакетов в задании): отметка изделия, иначе справочник; true/false всегда
+                    $own = !empty($glass[$gk]['igu_own']) || \App\Calc\SpacerCut::isOwn($part['glass'], $ownIds ??= $catalog->iguOwnIds());
                     $glass[$gk] ??= $part['glass'] + ['qty' => 0, 'marks' => []];
+                    $glass[$gk]['igu_own'] = $own;
                     $glass[$gk]['qty'] += $qty;
                     $glass[$gk]['marks'][] = $base . ($cell['path'] !== '' ? " яч.{$cell['path']}" : '') . ($qty > 1 ? " ×$qty" : '');
                 }

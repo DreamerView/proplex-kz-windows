@@ -6,8 +6,10 @@ use App\Controllers\AdminController;
 use App\Controllers\CalcController;
 use App\Controllers\CrmController;
 use App\Controllers\CuttingController;
+use App\Controllers\DealerController;
 use App\Controllers\DocumentController;
 use App\Controllers\GlassCutController;
+use App\Controllers\SpacerCutController;
 use App\Controllers\ShopController;
 use App\Controllers\HardwareController;
 use App\Controllers\HwKitController;
@@ -159,6 +161,8 @@ $router->add('GET', '/cutting/candidates', fn() => GlassCutController::candidate
 $router->add('GET', '/cutting/glass', GlassCutController::show(...), 'cutting|cutting.view');
 // Параметры раскроя стекла (кромка, зазор, какое стекло закаляют) — и для карты раскроя в «Заполнениях» быстрого расчёта
 $router->add('GET', '/cutting/glass/options', fn() => GlassCutController::settings(), 'cutting|cutting.view|calc');
+// Раскрой спейсера стеклопакетов и расход бутила, тиокола, сита, уголков ?orders=1,2[&pref=&mode=&bundle=&bar[группа]=] (без заказов — только параметры)
+$router->add('GET', '/cutting/spacers', SpacerCutController::show(...), 'cutting|cutting.view');
 
 // Задания в цех: этапы, доска выполнения, документы для участков
 $router->add('GET', '/jobs', fn() => ProductionController::index(), 'jobs|jobs.view');
@@ -168,6 +172,7 @@ $router->add('PUT', '/jobs/{id}', ProductionController::update(...), 'jobs');
 $router->add('DELETE', '/jobs/{id}', ProductionController::destroy(...), 'jobs');
 $router->add('POST', '/jobs/{id}/progress', ProductionController::progress(...), 'jobs|jobs.progress');
 $router->add('GET', '/jobs/{id}/sheets', ProductionController::sheets(...), 'jobs|jobs.view');
+$router->add('POST', '/jobs/{id}/labels/printed', ProductionController::labelsPrinted(...), 'jobs|jobs.view'); // время печати этикеток + история заказов
 
 // Цех на планшете (модуль): до входа — экран планшета, вход по PIN, фото (ключ планшета в X-Shop-Terminal, см. Auth::check)
 $router->add('GET', '/shop/public/boot', ShopController::boot(...));
@@ -208,6 +213,27 @@ $router->add('GET', '/team', fn() => SystemController::team());
 $router->add('GET', '/users', fn() => SystemController::users(), 'users');
 $router->add('POST', '/users', SystemController::storeUser(...), 'users');
 $router->add('PUT', '/users/{id}', SystemController::updateUser(...), 'users');
+
+// Дилеры: администрирование (входы дилера — /users с ролью dealer и dealer_id)
+$router->add('GET', '/dealers', fn() => DealerController::index(), 'users');
+$router->add('GET', '/dealers/{id}', DealerController::show(...), 'users');
+$router->add('POST', '/dealers', DealerController::store(...), 'users');
+$router->add('PUT', '/dealers/{id}', DealerController::update(...), 'users');
+// Раздел дилера (роль dealer видит только /dealer… — см. Auth::DEALER_PATHS; проверка роли — в DealerController)
+$router->add('GET', '/dealer/me', fn() => DealerController::me());
+$router->add('GET', '/dealer/catalog', fn() => DealerController::catalog());
+$router->add('POST', '/dealer/calc', DealerController::calc(...));
+$router->add('GET', '/dealer/orders', DealerController::orders(...));
+$router->add('POST', '/dealer/orders', DealerController::storeOrder(...));
+$router->add('GET', '/dealer/orders/{id}', DealerController::order(...));
+$router->add('PUT', '/dealer/orders/{id}', DealerController::updateOrder(...));
+$router->add('DELETE', '/dealer/orders/{id}', DealerController::destroyOrder(...));
+$router->add('POST', '/dealer/orders/{id}/send', DealerController::send(...));
+$router->add('GET', '/dealer/orders/{id}/kp', DealerController::kp(...));
+$router->add('POST', '/dealer/orders/{id}/items', DealerController::storeItem(...));
+$router->add('GET', '/dealer/items/{id}', DealerController::item(...));
+$router->add('PUT', '/dealer/items/{id}', DealerController::updateItem(...));
+$router->add('DELETE', '/dealer/items/{id}', DealerController::destroyItem(...));
 
 // Личный кабинет сборщика / монтажника (роль worker видит только /me и /files — см. Auth::WORKER_PATHS)
 $router->add('GET', '/me', fn() => CabinetController::show());

@@ -49,6 +49,9 @@ export default {
         <!-- Объектовые заказы — отдельным фильтром (вместе с этапом и поиском) -->
         <button v-if="objCount || objOnly" type="button" class="ord-todo__chip ord__objchip" :class="{ 'is-on': objOnly }" :aria-pressed="objOnly"
                 :title="objOnly ? 'Показать все заказы' : 'Только объектовые заказы'" @click="objOnly = !objOnly"><i></i>Объекты <b>{{ objCount }}</b></button>
+        <!-- Заказы дилеров (отправленные): все или одного дилера (?dealer=all | id) -->
+        <button v-if="dealerCount || dealerSel" type="button" class="ord-todo__chip ord__dlrchip" :class="{ 'is-on': !!dealerSel }" :aria-pressed="!!dealerSel"
+                :title="dealerSel ? 'Показать все заказы' : 'Только заказы дилеров'" @click="dealerSel = dealerSel ? '' : 'all'"><i></i>{{ dealerChip }} <b>{{ dealerSel && dealerSel !== 'all' ? dealerShown : dealerCount }}</b></button>
         <span class="ord__tools">
           <input class="search ord__q" v-model.trim="qIn" placeholder="Поиск: номер, клиент, телефон, адрес">
           <button type="button" class="btn btn--ghost ord__sumbtn" :class="{ 'is-on': showSum }" :aria-expanded="showSum" title="Деньги: в работе, долги, оплаты"
@@ -88,7 +91,8 @@ export default {
                 @click="go($event, o)" @auxclick="$event.button === 1 && openTab('/orders/' + o.id)" @keydown.enter.self="go($event, o)" @contextmenu="openMenu($event, o)">
               <td class="ord-t__no"><button type="button" class="ord-x__tg" :class="{ 'is-open': open[o.id] }" :aria-expanded="!!open[o.id]"
                       :title="open[o.id] ? 'Скрыть изделия' : 'Показать изделия заказа'" @click.stop="toggleOpen(o)" @keydown.enter.stop>›</button><b>{{ shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td>
-              <td class="ord-t__cl"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small></td>
+              <td v-if="o.dealer_id" class="ord-t__cl"><em class="ord-dlrtag" title="Заказ дилера: клиент заказа — сам дилер">Дилер: {{ o.dealer_name || o.client_name }}</em><small v-if="o.end_client">для клиента: {{ o.end_client }}</small></td>
+              <td v-else class="ord-t__cl"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small></td>
               <td class="ord-t__obj"><span><em v-if="+o.is_object" class="ord-objtag" title="Объектовый заказ: свои условия в КП, график оплаты, ход работ по изделиям">объект</em>{{ o.object_address || (+o.is_object ? '' : '—') }}</span>
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
                 <small v-else-if="o.install_date && !['done', 'lost'].includes(o.status)" :class="{ 'is-today': o.install_date === todayIso, 'is-late': o.install_date < todayIso && o.status !== 'installing' }">монтаж {{ date(o.install_date) }}</small></td>
@@ -180,6 +184,9 @@ export default {
     const stage = ref(route.query.stage || '');
     /** Только объектовые заказы (?obj=1). */
     const objOnly = ref(route.query.obj === '1');
+    /** Заказы дилеров (?dealer=all — все, ?dealer=N — одного дилера); '' — все заказы. */
+    const dealerSel = ref(String(route.query.dealer || ''));
+    const dealers = ref([]);
     const status = ref(route.query.status || '');
     const view = ref('');
     const loading = ref(true);
@@ -231,10 +238,11 @@ export default {
     const shown = computed(() => {
       let l = viewList.value || orders.value;
       if (objOnly.value) l = l.filter((o) => +o.is_object);
+      if (dealerSel.value) l = l.filter((o) => o.dealer_id && (dealerSel.value === 'all' || String(o.dealer_id) === dealerSel.value));
       if (status.value) l = l.filter((o) => o.status === status.value);
       else if (stage.value) { const s = stages.value.find((x) => x.k === stage.value); if (s) l = l.filter((o) => s.statuses.includes(o.status)); }
       const s = q.value.toLowerCase();
-      if (s) l = l.filter((o) => [o.number, o.client_name, o.client_phone, o.object_address].join(' ').toLowerCase().includes(s));
+      if (s) l = l.filter((o) => [o.number, o.client_name, o.client_phone, o.object_address, o.dealer_name, o.end_client].join(' ').toLowerCase().includes(s));
       return l;
     });
     // В таблице — первые PAGE строк, дальше по кнопке «Показать ещё»; новый фильтр или поиск — снова с начала
@@ -242,18 +250,26 @@ export default {
     const limit = ref(PAGE);
     const visible = computed(() => (shown.value.length > limit.value ? shown.value.slice(0, limit.value) : shown.value));
     const hidden = computed(() => shown.value.length - visible.value.length);
-    watch([q, stage, status, view, objOnly], () => { limit.value = PAGE; });
+    watch([q, stage, status, view, objOnly, dealerSel], () => { limit.value = PAGE; });
     const objCount = computed(() => orders.value.filter((o) => +o.is_object).length);
+    const dealerCount = computed(() => orders.value.filter((o) => o.dealer_id).length);
+    const dealerShown = computed(() => orders.value.filter((o) => String(o.dealer_id) === dealerSel.value).length);
+    const dealerChip = computed(() => {
+      if (!dealerSel.value || dealerSel.value === 'all') return 'Дилерские';
+      const d = dealers.value.find((x) => String(x.id) === dealerSel.value);
+      return 'Дилер: ' + (d?.name || orders.value.find((o) => String(o.dealer_id) === dealerSel.value)?.dealer_name || '№ ' + dealerSel.value);
+    });
     const filterText = computed(() => {
-      const obj = objOnly.value ? 'Объекты · ' : '';
+      const obj = (objOnly.value ? 'Объекты · ' : '') + (dealerSel.value ? dealerChip.value + ' · ' : '');
       if (status.value) return obj + 'Статус: «' + (statuses.value[status.value] || status.value) + '»';
       if (view.value) return obj + (VIEWS[view.value]?.t || todo.value.find((g) => g.key === view.value)?.title || '') + ':';
-      return objOnly.value ? 'Только объектовые заказы' : '';
+      return objOnly.value ? 'Только объектовые заказы' + (dealerSel.value ? ' · ' + dealerChip.value : '') : dealerSel.value ? (dealerSel.value === 'all' ? 'Только заказы дилеров' : dealerChip.value) : '';
     });
     function setStage(k) { stage.value = k; status.value = ''; view.value = ''; }
     function setView(k) { view.value = k; stage.value = ''; status.value = ''; }
-    function resetFilter() { view.value = ''; stage.value = ''; status.value = ''; objOnly.value = false; }
-    watch([stage, status, objOnly], () => router.replace({ query: { ...(status.value ? { status: status.value } : stage.value ? { stage: stage.value } : {}), ...(objOnly.value ? { obj: '1' } : {}) } }));
+    function resetFilter() { view.value = ''; stage.value = ''; status.value = ''; objOnly.value = false; dealerSel.value = ''; }
+    watch([stage, status, objOnly, dealerSel], () => router.replace({ query: { ...(status.value ? { status: status.value } : stage.value ? { stage: stage.value } : {}), ...(objOnly.value ? { obj: '1' } : {}),
+      ...(dealerSel.value ? { dealer: dealerSel.value } : {}) } }));
 
     async function load() {
       try {
@@ -261,6 +277,7 @@ export default {
         orders.value = r.data;
         statuses.value = r.statuses;
         stages.value = r.stages || [];
+        dealers.value = r.dealers || [];
       } catch (e) {
         error.value = e.message;
       } finally {
@@ -420,7 +437,7 @@ export default {
     }
     const stageTitle = computed(() => (stage.value ? stages.value.find((x) => x.k === stage.value)?.t || 'Этап' : status.value ? statuses.value[status.value] || 'Статус' : 'Все этапы'));
     const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2, minimumFractionDigits: 0 });
-    return { objOnly, objCount, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

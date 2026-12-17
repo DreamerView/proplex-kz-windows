@@ -8,9 +8,10 @@ final class Users
 {
     public static function list(): array
     {
-        // area — участок сборщика / монтажника (профиль в pw_staff)
-        return Database::pdo()->query('SELECT u.id, u.login, u.name, u.role, u.caps, u.phone, u.active, u.last_login_at, u.created_at, s.area FROM ' . Database::table('users')
-            . ' u LEFT JOIN ' . Database::table('staff') . ' s ON s.user_id = u.id ORDER BY u.active DESC, u.name')->fetchAll();
+        // area — участок сборщика / монтажника (профиль в pw_staff); dealer_id, dealer_name — вход дилера (роль «Дилер»)
+        return Database::pdo()->query('SELECT u.id, u.login, u.name, u.role, u.caps, u.phone, u.active, u.last_login_at, u.created_at, s.area, u.dealer_id, dc.name AS dealer_name FROM '
+            . Database::table('users') . ' u LEFT JOIN ' . Database::table('staff') . ' s ON s.user_id = u.id LEFT JOIN ' . Database::table('dealers') . ' d ON d.id = u.dealer_id LEFT JOIN '
+            . Database::table('clients') . ' dc ON dc.id = d.client_id ORDER BY u.active DESC, u.name')->fetchAll();
     }
 
     private static function check(array $in, bool $create, ?int $id = null): array
@@ -42,6 +43,24 @@ final class Users
             $list = is_array($in['caps']) ? $in['caps'] : ($in['caps'] === null ? [] : explode(',', (string)$in['caps']));
             $list = array_values(array_unique(array_intersect(array_map('strval', $list), array_keys(Auth::CAPS))));
             $out['caps'] = $list && ($out['role'] ?? $in['role'] ?? '') !== 'admin' ? implode(',', $list) : null;
+        }
+        // Дилер: вход только в раздел своего дилера (Администрирование → Дилеры); галочки прав ему не действуют и не хранятся.
+        // Другая роль — вход не дилерский (dealer_id пусто)
+        if ($create || array_key_exists('role', $in) || array_key_exists('dealer_id', $in) || array_key_exists('caps', $in)) {
+            $cur = ['role' => '', 'dealer_id' => null];
+            if ($id) {
+                $q = Database::pdo()->prepare('SELECT role, dealer_id FROM ' . Database::table('users') . ' WHERE id = ?');
+                $q->execute([$id]);
+                $cur = $q->fetch() ?: $cur;
+            }
+            if (($out['role'] ?? (string)$cur['role']) === 'dealer') {
+                $did = (int)(array_key_exists('dealer_id', $in) ? $in['dealer_id'] : $cur['dealer_id']);
+                $q = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('dealers') . ' WHERE id = ?');
+                $q->execute([$did]);
+                if (!$did || !(int)$q->fetchColumn()) $err['dealer_id'] = 'Выберите дилера';
+                $out['dealer_id'] = $did ?: null;
+                $out['caps'] = null;
+            } elseif (array_key_exists('role', $in) || array_key_exists('dealer_id', $in)) $out['dealer_id'] = null;
         }
         if (array_key_exists('phone', $in)) $out['phone'] = trim((string)$in['phone']) ?: null;
         if (array_key_exists('active', $in)) $out['active'] = $in['active'] ? 1 : 0;

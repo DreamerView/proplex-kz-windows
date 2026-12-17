@@ -21,6 +21,7 @@ const PurchaseOrdersView = () => import('./views/PurchaseOrdersView.js');
 const StockView = () => import('./views/StockView.js');
 const CuttingView = () => import('./views/CuttingView.js');
 const GlassCutView = () => import('./views/GlassCutView.js');
+const SpacerCutView = () => import('./views/SpacerCutView.js');
 const JobsView = () => import('./views/JobsView.js');
 const JobView = () => import('./views/JobView.js');
 const ShopAdminView = () => import('./views/ShopAdminView.js');
@@ -40,6 +41,11 @@ const HrAttendanceView = () => import('./views/HrAttendanceView.js');
 const TrainingAdminView = () => import('./views/TrainingAdminView.js');
 const TrainingLessonView = () => import('./views/TrainingLessonView.js');
 const TrainingTestView = () => import('./views/TrainingTestView.js');
+// Раздел дилера (роль dealer) и администрирование дилеров
+const DealerOrdersView = () => import('./views/DealerOrdersView.js');
+const DealerOrderView = () => import('./views/DealerOrderView.js');
+const DealerKpView = () => import('./views/DealerKpView.js');
+const DealersView = () => import('./views/DealersView.js');
 
 // Вошёл, а ни одного раздела по правам нет (например, только «оплаты») — понятная страница вместо пустой
 const NoAccessView = {
@@ -58,8 +64,9 @@ export const router = createRouter({
   routes: [
     // «Обзор» убран: главное (деньги, напоминания на сегодня) — вверху списка заказов
     { path: '/', redirect: '/orders' },
-    { path: '/calc', component: ConstructorView, meta: { title: 'Быстрый расчёт', ctor: true, caps: ['calc'] } },
-    { path: '/calc/:id(\\d+)', component: ConstructorView, meta: { title: 'Расчёт', ctor: true, caps: ['calc', 'orders', 'orders.view'] } },
+    // dealerOk — открыто и дилеру: конструктор сам переходит на /dealer/* (цена дилера, его заказы)
+    { path: '/calc', component: ConstructorView, meta: { title: 'Быстрый расчёт', ctor: true, caps: ['calc'], dealerOk: true } },
+    { path: '/calc/:id(\\d+)', component: ConstructorView, meta: { title: 'Расчёт', ctor: true, caps: ['calc', 'orders', 'orders.view'], dealerOk: true } },
     // КП по быстрому расчёту, который ещё не сохранён в заказ: изделие из расчёта, заказчик — «Частное лицо»
     { path: '/calc/kp', component: KpView, meta: { title: 'Коммерческое предложение', bare: true, caps: ['calc'] } },
     { path: '/orders', component: OrdersView, meta: { title: 'Заказы', caps: ['orders', 'orders.view'] } },
@@ -77,6 +84,7 @@ export const router = createRouter({
     { path: '/stock', component: StockView, meta: { title: 'Склад', caps: ['purchase', 'purchase.view', 'jobs', 'cutting'] } },
     { path: '/cutting', component: CuttingView, meta: { title: 'Раскрой и оптимизация', caps: ['cutting', 'cutting.view'] } },
     { path: '/cutting/glass', component: GlassCutView, meta: { title: 'Раскрой стекла', caps: ['cutting', 'cutting.view'] } },
+    { path: '/cutting/spacers', component: SpacerCutView, meta: { title: 'Раскрой рамок стеклопакетов', caps: ['cutting', 'cutting.view'] } },
     { path: '/jobs', component: JobsView, meta: { title: 'Задания в цех', caps: ['jobs', 'jobs.view'] } },
     { path: '/jobs/floor', component: ShopAdminView, meta: { title: 'Цех на планшетах', caps: ['shop', 'hr', 'reports'] } },
     { path: '/jobs/:id(\\d+)', component: JobView, meta: { title: 'Задание в цех', caps: ['jobs', 'jobs.view'] } },
@@ -90,6 +98,16 @@ export const router = createRouter({
     { path: '/install', component: InstallView, meta: { title: 'Установка', bare: true, public: true } },
     { path: '/login', component: LoginView, meta: { title: 'Вход', bare: true, public: true } },
     { path: '/users', component: UsersView, meta: { title: 'Пользователи и права', caps: ['users'] } },
+    // Дилеры: фирмы, скидки, менеджер, реквизиты для их КП, входы (Администрирование)
+    { path: '/dealers', component: DealersView, meta: { title: 'Дилеры', caps: ['users'] } },
+    // Раздел дилера (роль dealer, meta.dealer): его заказы, изделия в черновике (конструктор), КП его клиенту
+    { path: '/dealer', component: DealerOrdersView, meta: { title: 'Мои заказы', dealer: true } },
+    { path: '/dealer/orders/:id(\\d+)', component: DealerOrderView, meta: { title: 'Заказ', dealer: true } },
+    { path: '/dealer/orders/:orderId(\\d+)/items/new', component: ConstructorView, meta: { title: 'Новое изделие', ctor: true, dealer: true } },
+    { path: '/dealer/orders/:orderId(\\d+)/items/:id(\\d+)', component: ConstructorView, meta: { title: 'Изделие', ctor: true, dealer: true } },
+    { path: '/dealer/orders/:id(\\d+)/kp', component: DealerKpView, meta: { title: 'КП для клиента', bare: true, dealer: true } },
+    // КП по расчёту, ещё не сохранённому в заказ (изделия и цены для клиента — из памяти браузера)
+    { path: '/dealer/kp', component: DealerKpView, meta: { title: 'КП для клиента', bare: true, dealer: true } },
     { path: '/system', component: SystemView, meta: { title: 'Обновления и копии', caps: ['system'] } },
     // Панель копий других фирм — только владелец главной программы (сервер проверяет сам)
     { path: '/control', component: ControlView, meta: { title: 'Панель копий', caps: ['system'] } },
@@ -175,7 +193,10 @@ router.beforeEach(async (to) => {
   // Сборщик / монтажник — только в своём кабинете (пока не прошёл регистрацию — только её экран, /me);
   // остальным кабинет не нужен (уроки видны в «Отдел кадров → Обучение»)
   if (auth.user.role === 'worker') return to.meta.worker && (!auth.user.onboard || to.path === '/me') ? true : '/me';
+  // Дилер — только свой раздел (заказы, расчёт, КП своему клиенту); любой другой адрес — его заказы. Остальным раздел дилера не нужен
+  if (auth.user.role === 'dealer') return to.meta.dealer || to.meta.dealerOk ? true : '/dealer';
   if (to.meta.worker) return homeFor();
+  if (to.meta.dealer) return homeFor();
   // «Нет доступа» — только если и правда некуда; права добавили — на свою страницу
   if (to.path === '/no-access') { const h = homeFor(); return h === '/no-access' ? true : h; }
   if (to.meta.caps && !can(...to.meta.caps)) return homeFor(to.path);

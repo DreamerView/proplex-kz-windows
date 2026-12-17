@@ -53,10 +53,10 @@ final class SystemController
         return ['ok' => true];
     }
 
-    /** Сотрудники для выбора ответственного (имя и роль) — любому вошедшему. Сборщики / монтажники с кабинетом заказы не ведут. */
+    /** Сотрудники для выбора ответственного (имя и роль) — любому вошедшему. Сборщики / монтажники с кабинетом и дилеры заказы не ведут. */
     public static function team(): array
     {
-        return ['data' => Database::pdo()->query('SELECT id, name, role FROM ' . Database::table('users') . " WHERE active = 1 AND role <> 'worker' ORDER BY name")->fetchAll()];
+        return ['data' => Database::pdo()->query('SELECT id, name, role FROM ' . Database::table('users') . " WHERE active = 1 AND role NOT IN ('worker', 'dealer') ORDER BY name")->fetchAll()];
     }
 
     // ----- Пользователи -----

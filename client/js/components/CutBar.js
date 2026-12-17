@@ -65,6 +65,8 @@ export default {
     height: { type: Number, default: null },
     scale: { type: Number, default: null },
     markText: { type: Function, default: null },
+    /** Не подписывать угол реза у отрезков (спейсер стеклопакета — все резы 90°, подпись только занимала бы место). */
+    hideAngle: { type: Boolean, default: false },
   },
   template: `
     <div class="cbar" :class="{ 'cbar--compact': compact && !big, 'cbar--print': print, 'cbar--big': big }" :style="big && height ? { height: height + 'px' } : null">
@@ -116,7 +118,7 @@ export default {
       <div v-else class="cbar__labels">
         <span v-for="(p, i) in layout.pieces" :key="i" class="cbar__lbl" :style="{ left: pct(p.x), width: pct(p.len) }"
               :title="[p.markList || shown(p), p.label, p.len + ' мм', 'рез ' + angleText(p.angle)].filter(Boolean).join(' · ')">
-          <b>{{ Math.round(p.len) }}</b><small v-if="!print">{{ [shown(p) || (p.markList ? 'разные окна' : ''), p.angle !== 45 && p.angle !== '45' ? angleText(p.angle) : ''].filter(Boolean).join(' · ') }}</small>
+          <b>{{ Math.round(p.len) }}</b><small v-if="!print">{{ [shown(p) || (p.markList ? 'разные окна' : ''), !hideAngle && p.angle !== 45 && p.angle !== '45' ? angleText(p.angle) : ''].filter(Boolean).join(' · ') }}</small>
         </span>
         <span v-if="layout.free > 0" class="cbar__lbl cbar__lbl--free" :class="{ 'is-remnant': bar.remnant }" :style="{ left: pct(layout.end), width: pct(layout.free) }"
               :title="bar.remnant ? 'Деловой остаток — на склад' : 'Отход'">
@@ -213,7 +215,7 @@ export default {
         // Пара «A + B» — целиком: markText сам сводит «X#1 + X#2» в «X №1+2» (планшет) и убирает год у обеих (раскрой)
         const mt = (x) => (this.markText ? this.markText(x) : x);
         const mark = src ? mt(String(src)) : '';
-        const ang = p.angle !== 45 && p.angle !== '45' ? ` · ${this.angleText(p.angle)}` : '';
+        const ang = !this.hideAngle && p.angle !== 45 && p.angle !== '45' ? ` · ${this.angleText(p.angle)}` : '';
         const els = p.label ? elVariants(String(p.label)).map((x) => x + ang) : ang ? [ang.slice(3)] : [];
         // Строка одинаковых хлыстов для разных окон: окна списком («0003/1, 0004/1 ×2»), короче — без «×n», короче всего — номера заказов
         const list = !mark && p.markList ? String(p.markList).split(', ').map((x) => { const [m, n] = x.split(' ×'); return [mt(m), n]; }) : null;

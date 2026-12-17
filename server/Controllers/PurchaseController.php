@@ -6,6 +6,7 @@ namespace App\Controllers;
 use App\Calc\Catalog;
 use App\Calc\CutOptimizer;
 use App\Calc\Engine;
+use App\Calc\SpacerCut;
 use App\Database;
 use App\HttpException;
 use App\Request;
@@ -25,9 +26,13 @@ final class PurchaseController
         'kit' => 'Комплектующие и крепёж',
         'sill' => 'Подоконники, отливы, сетки', 'drip' => 'Подоконники, отливы, сетки', 'mosquito' => 'Подоконники, отливы, сетки',
         'mosq_profile' => 'Москитные сетки', 'mosq_kit' => 'Москитные сетки',
+        'spacer' => self::IGU_CATEGORY, 'igu_key' => self::IGU_CATEGORY, 'igu_joint' => self::IGU_CATEGORY, 'igu_butyl' => self::IGU_CATEGORY,
+        'igu_seal' => self::IGU_CATEGORY, 'igu_sieve' => self::IGU_CATEGORY,
     ];
+    /** Материалы стеклопакетов своего производства (настройка igu_purchase): спейсер, соединители, бутил, тиокол, сито. */
+    private const IGU_CATEGORY = 'Стеклопакеты: рамки и герметики';
     private const CATEGORY_ORDER = ['Профиль', 'Доборные элементы', 'Армирование (металл)', 'Уплотнители', 'Фурнитура', 'Москитные сетки',
-        'Комплектующие и крепёж', 'Стеклопакеты', 'Панели', 'Подоконники, отливы, сетки', 'Ламинация'];
+        'Комплектующие и крепёж', 'Стеклопакеты', self::IGU_CATEGORY, 'Панели', 'Подоконники, отливы, сетки', 'Ламинация'];
 
     /**
      * Заказы, которые обычно отправляют в закупку (и в раскрой, и в задание в цех).
@@ -43,7 +48,7 @@ final class PurchaseController
                 (SELECT GROUP_CONCAT(p.number ORDER BY p.id SEPARATOR ', ') FROM " . Database::table('po_orders') . " x JOIN " . Database::table('purchase_orders') . " p ON p.id = x.po_id
                     WHERE x.order_id = o.id AND p.status <> 'cancelled') po
             FROM $o o LEFT JOIN " . Database::table('clients') . " c ON c.id = o.client_id
-            WHERE o.status <> 'lost' ORDER BY o.created_at DESC LIMIT 300")->fetchAll();
+            WHERE o.status <> 'lost' AND NOT " . CrmController::DEALER_DRAFT . " ORDER BY o.created_at DESC LIMIT 300")->fetchAll();
         // Телефон клиента — только тем, кому открыты клиенты или заказы (цех видит раскрой, но не контакты)
         if (!\App\Auth::can('clients', 'orders', 'orders.view', 'orders.all')) {
             foreach ($rows as &$row) unset($row['client_phone']);
@@ -160,6 +165,9 @@ final class PurchaseController
         $pieces = [];     // article_id → отрезки профиля по всем изделиям
         $glass = [];      // формула+размер → стеклопакеты
         $errors = [];
+        // Стеклопакеты своего производства (настройка igu_purchase): их стеклопакеты — для раскроя рамок и расхода материалов
+        $igus = SpacerCut::options($set)['purchase'] ? [] : null;
+        $iguOwn = $igus !== null ? $catalog->iguOwnIds() : []; // только своей сборки: заказные приходят собранными
 
         foreach ($items as $it) {
             $mark = $orders[$it['order_id']] . '/' . ($it['position'] ?: $it['id']);
@@ -170,17 +178,27 @@ final class PurchaseController
                 $errors[] = "Позиция $mark «{$it['name']}»: " . $e->getMessage();
                 continue;
             }
+            if ($igus !== null) {
+                GlassCutController::fillsOf($res, (string)$orders[$it['order_id']], $mark, $qty, function (array $g, array $at) use (&$igus, $iguOwn) {
+                    if (!SpacerCut::isOwn($g, $iguOwn)) return;
+                    foreach (SpacerCut::fromFill($g, $at) as $u) $igus[] = $u;
+                });
+            }
             $tailOf = []; // москитный профиль → цвет в наименовании его строки: отрезки — к этой строке (раскрой по хлыстам)
             foreach ($res['bom'] as $b) {
                 $src = $b['src'] ?? ['type' => 'labor'];
-                if (in_array($src['type'], ['labor', 'glass'], true)) continue; // стеклопакеты — отдельным списком по размерам
+                // стеклопакеты — отдельным списком по размерам; материалы своей сборки (igu) — по раскрою рамок (iguLines), если включено
+                if (in_array($src['type'], ['labor', 'glass', 'igu'], true)) continue;
                 // Ламинация на стороне — отдельным заданием (по хлыстам на весь заказ), не строкой закупки
                 if ($src['type'] === 'color' && (string)($set['lam_outsource'] ?? '0') === '1') continue;
                 // Цвет комплектующего (например, москитный профиль, уголки, крепления, ручки) — отдельной строкой и в наименовании
                 $colorTail = preg_match('/\s(\((?:цвет|протянутый)[^)]+\))$/u', (string)$b['name'], $cm) ? $cm[1] : '';
                 if ($src['type'] === 'article' && $b['unit'] === 'м' && ($articles[$src['id']]['role'] ?? '') === 'mosq_profile') $tailOf[(int)$src['id']] ??= $colorTail;
+                // Монтажная лента (v112): ширина — в наименовании строки расчёта; своя ширина изделия (не по умолчанию) — своей строкой
+                $tapeW = !empty($b['tape_w']) ? (int)$b['tape_w'] : 0;
+                $tapeTail = $tapeW && !empty($b['tape_own']) ? '|' . $tapeW . ' мм' : '';
                 $key = match ($src['type']) {
-                    'article' => 'A:' . ($articles[$src['id']]['sku'] ?? $src['id']) . '|' . $b['unit'] . ($colorTail !== '' ? '|' . $colorTail : ''),
+                    'article' => 'A:' . ($articles[$src['id']]['sku'] ?? $src['id']) . '|' . $b['unit'] . ($colorTail !== '' ? '|' . $colorTail : '') . $tapeTail,
                     'hw_article' => 'H:' . $src['id'] . ($colorTail !== '' ? '|' . $colorTail : ''),
                     default => $src['type'] . ':' . $src['id'] . ':' . $b['name'],
                 };
@@ -198,7 +216,7 @@ final class PurchaseController
                 $lines[$key] ??= [
                     'key' => $key, 'article_id' => $src['type'] === 'article' ? $src['id'] : null,
                     'supplier_id' => $supplierId ? (int)$supplierId : null, 'category' => $category,
-                    'sku' => $b['sku'], 'name' => $src['type'] === 'article' ? ($articles[$src['id']]['name'] ?? $b['name']) . ($colorTail !== '' ? ' ' . $colorTail : '') : $b['name'],
+                    'sku' => $b['sku'], 'name' => $src['type'] === 'article' && !$tapeW ? ($articles[$src['id']]['name'] ?? $b['name']) . ($colorTail !== '' ? ' ' . $colorTail : '') : $b['name'],
                     'unit' => $b['unit'], 'price' => (float)$b['price'], 'pack_qty' => $pack, 'qty' => 0.0, 'orders' => [],
                 ];
                 if ($src['type'] === 'article') $lines[$key]['article_ids'][(int)$src['id']] = true; // все позиции справочника в строке — для «Назначить поставщика»
@@ -229,7 +247,8 @@ final class PurchaseController
                         $k = $cut['sku'] . '|' . ($out['id'] ?? 0) . '|' . ($inn['id'] ?? 0) . "|$face|$faces|$why";
                         $lamGroups[$k] ??= ['sku' => $cut['sku'], 'name' => (string)($articles[$cut['article_id'] ?? 0]['name'] ?? $cut['name']), 'whip' => (float)$cut['whip'], 'out' => $out, 'in' => $inn, 'pieces' => [], 'orders' => [],
                             'lam_price' => (float)($articles[$cut['article_id'] ?? 0]['lam_price'] ?? 0), 'face' => $face, 'faces' => $faces, 'why' => $why,
-                            'role' => (string)($articles[$cut['article_id'] ?? 0]['role'] ?? $cut['role'] ?? '')];
+                            'role' => (string)($articles[$cut['article_id'] ?? 0]['role'] ?? $cut['role'] ?? ''),
+                            'kind' => (string)($articles[$cut['article_id'] ?? 0]['conn_kind'] ?? '')];
                         for ($q = 0; $q < $qty; $q++) $lamGroups[$k]['pieces'][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"];
                         $lamGroups[$k]['orders'][$orders[$it['order_id']]] = true;
                     }
@@ -266,13 +285,16 @@ final class PurchaseController
                     $opts = array_map(fn($o) => $gOptNames[$o] ?? $o, (array)($g['opts'] ?? []));
                     sort($opts);
                     if (!empty($g['shape_note'])) $opts[] = 'фигурный — ' . $g['shape_note'];
+                    // Своя сборка — у поставщика не готовый стеклопакет, а только стёкла (рамку и герметики собираем сами)
+                    $own = SpacerCut::isOwn($g, $catalog->iguOwnIds());
+                    if ($own) $opts[] = 'своя сборка — заказать только стёкла';
                     $gkey = "{$g['id']}:{$g['w']}x{$g['h']}:" . implode('|', $opts);
                     $glass[$gkey] ??= [
                         'key' => 'G:' . $gkey,
                         'glass_id' => $g['id'], 'kind' => $g['kind'], 'formula' => $g['formula'], 'name' => $g['name'],
                         'spec' => \App\Calc\GlassSpec::decode((string)$g['formula'], (string)$g['kind'], (string)$g['name']),
                         'opts' => $opts, 'thickness' => (int)($g['thickness'] ?? ($glassAll[$g['id']]['thickness'] ?? 0)),
-                        'w' => $g['w'], 'h' => $g['h'], 'qty' => 0, 'marks' => [],
+                        'w' => $g['w'], 'h' => $g['h'], 'qty' => 0, 'marks' => [], 'igu_own' => $own,
                         'supplier_id' => isset($glassAll[$g['id']]['supplier_id']) ? (int)$glassAll[$g['id']]['supplier_id'] : null,
                         'price_m2' => (float)($glassAll[$g['id']]['price_m2'] ?? 0), 'weight_m2' => (float)($glassAll[$g['id']]['weight_m2'] ?? 0),
                     ];
@@ -312,6 +334,7 @@ final class PurchaseController
             $l['sum'] = round($l['to_order'] * $l['price'], 2);
         }
         unset($l);
+        if ($igus) self::iguLines($lines, $igus, $catalog, $set);
 
         // Группировка: поставщик → категория → строки
         $bySupplier = [];
@@ -356,7 +379,6 @@ final class PurchaseController
         // Задание на ламинацию: цветные отрезки раскраиваются на целые хлысты — их и везут ламинировать
         $outPrice = (float)($set['lam_out_price_m'] ?? 0);
         $lamination = [];
-        $wn = ['wide' => 'широкая', 'narrow' => 'узкая'];
         foreach ($lamGroups as $g) {
             $r = CutOptimizer::plan($g['pieces'], $g['whip'], (float)$set['saw_kerf'], (float)$set['bar_trim']);
             $whipM = $r['whips'] * $g['whip'] / 1000;
@@ -364,11 +386,18 @@ final class PurchaseController
             $side = fn($col) => !$col ? 0 : ($g['lam_price'] > 0 ? round($g['lam_price'] * (1 + (float)($col['lam_pct'] ?? 0) / 100), 2) : ($outPrice ?: (float)$col['price_per_m']));
             $pOut = $side($g['out']) * $g['faces'];
             $pIn = $side($g['in']);
-            // Как ламинировать: сторона профиля → цвет (у профилей, где сторона известна: рама и импост двери наружу, штульп, H-профиль)
+            // Как ламинировать: сторона профиля → цвет, словами цеха (Engine::lamWords): у рамы и импоста узкая сторона — «изнутри»,
+            // широкая — «снаружи» (у рамы двери наружу цвет улицы — «изнутри (узкая сторона)»); штульп и H-профиль — «широкая /
+            // узкая сторона»; угловой квадрат — «2 грани у наружного угла»
+            $say = function (?string $face, int $faces, string $plain) use ($g): string {
+                [$where, $tail] = Engine::lamWords('out', $face, $g['kind'] ?? '', $faces, '');
+                if ($where === null) return $faces > 1 ? "$faces грани $plain" : $plain;
+                return $where !== '' ? $where : ltrim($tail, ', ');
+            };
             $how = [];
-            if ($g['out']) $how[] = ($g['face'] ? $wn[$g['face']] . ' сторона' : ($g['faces'] > 1 ? $g['faces'] . ' грани снаружи' : 'снаружи')) . ' — ' . $g['out']['name'];
-            if ($g['in']) $how[] = ($g['face'] ? $wn[$g['face'] === 'wide' ? 'narrow' : 'wide'] . ' сторона' : 'изнутри') . ' — ' . $g['in']['name'];
-            $note = $g['why'] === 'door_out' ? ($g['role'] === 'bead' ? 'штапик глухой части двери наружу — стоит снаружи' : 'рама двери наружу: к улице — притвор') : '';
+            if ($g['out']) $how[] = $say($g['face'] ?: null, $g['faces'], 'снаружи') . ' — ' . $g['out']['name'];
+            if ($g['in']) $how[] = $say($g['face'] ? ($g['face'] === 'wide' ? 'narrow' : 'wide') : null, 1, 'изнутри') . ' — ' . $g['in']['name'];
+            $note = $g['why'] === 'door_out' ? ($g['role'] === 'bead' ? 'штапик глухой части двери наружу — стоит снаружи' : 'дверь наружу: ' . ($g['role'] === 'mullion' ? 'импост стоит' : 'рама стоит') . ' узкой (внутренней) стороной к улице') : '';
             $lamination[] = [
                 'sku' => $g['sku'], 'name' => $g['name'], 'whip' => $g['whip'], 'whips' => $r['whips'], 'whip_m' => round($whipM, 2),
                 'net_m' => round(array_sum(array_column($g['pieces'], 'len')) / 1000, 2),
@@ -410,6 +439,66 @@ final class PurchaseController
             'date' => date('Y-m-d'),
             'company' => $pdo->query('SELECT skey, value FROM ' . Database::table('settings') . " WHERE skey IN ('company_name', 'company_phone', 'company_address', 'company_email')")->fetchAll(\PDO::FETCH_KEY_PAIR),
         ];
+    }
+
+    /**
+     * Стеклопакеты своего производства (настройка igu_purchase = 1): спейсер — хлыстами по раскрою рамок (фигурные — целыми хлыстами
+     * на гибку), уголки и прямые соединители, бутил, тиокол, молекулярное сито — строками группы «Стеклопакеты: рамки и герметики»
+     * у поставщика материала. Только материалы, заведённые в справочнике (роли spacer, igu_*); готовые стеклопакеты остаются
+     * в списке стеклопакетов, как и были.
+     */
+    private static function iguLines(array &$lines, array $igus, Catalog $catalog, array $set): void
+    {
+        $arts = SpacerCutController::articles($catalog);
+        $plan = SpacerCut::plan($igus, $arts, SpacerCut::options($set), [], true);
+        $arts = array_column($arts, null, 'id');
+        $seen = [];
+        foreach ($plan['groups'] as $g) foreach ($g['orders'] as $o) $seen[$o] = true;
+        $orders = array_keys($seen); // как у остальных строк: номера заказов ключами
+        foreach ($plan['consumables'] as $c) {
+            $a = $arts[$c['article_id'] ?? 0] ?? null;
+            if (!$a) continue; // нет в справочнике (или основа и отвердитель тиокола — справочно)
+            $unit = (string)$a['unit'];
+            $pack = (float)($a['pack_qty'] ?? 0);
+            $whips = [];
+            if ($c['code'] === 'spacer') {
+                // Хлыст за метр — метрами (кратно хлыстам), иначе — штуками хлыстов
+                $perM = ($c['price_per'] ?? '') === 'м';
+                $qty = $perM ? (float)$c['net'] : (float)$c['qty'];
+                $toOrder = $perM ? round($c['qty'] * $c['bar'] / 1000, 3) : (float)$c['qty'];
+                $note = "хлыстов: {$c['qty']} × " . ($c['bar'] / 1000) . ' м по раскрою рамок';
+                if ($perM) $whips = ['whips' => (int)$c['qty'], 'whip_len' => (float)$c['bar']];
+            } else {
+                $qty = (float)$c['qty'];
+                $toOrder = $qty;
+                $note = '';
+                if ($pack > 0) {
+                    $packs = (int)ceil(round($qty / $pack, 6));
+                    $toOrder = $packs * $pack;
+                    $note = "упаковок: $packs × " . (0 + $pack) . " $unit";
+                } elseif (in_array($unit, ['шт', 'компл'], true)) {
+                    $toOrder = ceil(round($qty, 3));
+                }
+            }
+            $key = 'A:' . $a['sku'] . '|' . $unit;
+            if (isset($lines[$key])) {
+                // Тот же материал уже есть в комплектации изделий — добавить к строке
+                $l = &$lines[$key];
+                $l['qty'] = round($l['qty'] + $qty, 3);
+                $l['to_order'] = round($l['to_order'] + $toOrder, 3);
+                $l['sum'] = round($l['to_order'] * $l['price'], 2);
+                if ($note !== '') $l['note'] = trim($l['note'] . '; стеклопакеты: ' . $note, '; ');
+                $l['article_ids'][(int)$a['id']] = true;
+                $l['orders'] = array_values(array_unique(array_merge($l['orders'], $orders)));
+                unset($l);
+                continue;
+            }
+            $lines[$key] = [
+                'key' => $key, 'article_id' => (int)$a['id'], 'supplier_id' => $a['supplier_id'] !== null ? (int)$a['supplier_id'] : null, 'category' => self::IGU_CATEGORY,
+                'sku' => $a['sku'], 'name' => $a['name'], 'unit' => $unit, 'price' => (float)$a['price'], 'pack_qty' => $pack, 'qty' => round($qty, 3), 'orders' => $orders,
+                'article_ids' => [(int)$a['id'] => true], 'to_order' => round($toOrder, 3), 'note' => $note, 'sum' => round($toOrder * (float)$a['price'], 2),
+            ] + $whips;
+        }
     }
 
     /**
@@ -491,7 +580,7 @@ final class PurchaseController
         // Задание на ламинацию — отдельным листом (и отдельным файлом supplier=lam)
         if (($d['lamination']['rows'] || $d['lamination']['panels']) && ($supplier === null || $supplier === -1)) {
             $lr = [["Задание на ламинацию от {$date} — {$d['lamination']['supplier']}"], ["По заказам: $orders · профиль кратно хлыстам"], [],
-                ['№', 'Артикул', 'Профиль', 'Хлыст, мм', 'Хлыстов, шт', 'Метров', 'Цвет снаружи', 'Цвет изнутри', 'Как ламинировать (сторона профиля — цвет)', 'Сторон', 'Цена/м (снаружи+изнутри)', 'Сумма', 'Заказы']];
+                ['№', 'Артикул', 'Профиль', 'Хлыст, мм', 'Хлыстов, шт', 'Метров', 'Цвет улицы', 'Цвет комнаты', 'Как ламинировать (сторона профиля — цвет; у рамы узкая сторона — изнутри)', 'Сторон', 'Цена/м (обе стороны)', 'Сумма', 'Заказы']];
             $ls = [0 => 'title', 3 => 'head'];
             foreach ($d['lamination']['rows'] as $i => $l) {
                 $lr[] = [$i + 1, $l['sku'], $l['name'], (int)$l['whip'], $l['whips'], $l['whip_m'], $l['color_out'] ?? '—', $l['color_in'] ?? '—',

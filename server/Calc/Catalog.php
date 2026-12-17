@@ -159,6 +159,25 @@ final class Catalog
         return array_column($this->rows('glass'), null, 'id');
     }
 
+    /** Стеклопакеты со «Своей сборкой» в справочнике (pw_glass.igu_own = 1, и отключённые): id → true. До миграции 085 — пусто. */
+    public function iguOwnIds(): array
+    {
+        return $this->cache['glass#igu_own'] ??= (function () {
+            try {
+                $ids = Database::pdo()->query('SELECT id FROM ' . Database::table('glass') . ' WHERE igu_own = 1')->fetchAll(\PDO::FETCH_COLUMN);
+                return array_fill_keys(array_map('intval', $ids), true);
+            } catch (\Throwable) {
+                return [];
+            }
+        })();
+    }
+
+    /** Материалы стеклопакетов своей сборки (роли SpacerCut::ROLES): включённые, цена в рублях — уже в тенге. Один раз на запрос. */
+    public function iguArticles(): array
+    {
+        return $this->cache['articles#igu'] ??= array_values(array_filter($this->rows('articles'), fn($a) => array_key_exists((string)$a['role'], SpacerCut::ROLES)));
+    }
+
     public function hardware(int $id): array
     {
         return $this->byId('hardware', $id, 'Фурнитура') ?? throw new HttpException('Фурнитура не найдена', 422);
@@ -389,7 +408,7 @@ final class Catalog
             'bead_fit' => array_map(fn($r) => ['system_id' => (int)$r['system_id'], 'bead_id' => (int)$r['bead_id'], 'seal_id' => (int)$r['seal_id'],
                 'from' => (float)$r['glass_from'], 'to' => (float)$r['glass_to'], 'bead' => $this->article((int)$r['bead_id'])['sku'] ?? null],
                 array_values(array_filter($this->rows('bead_fit', 'active = 1', 'sort, id'), fn($r) => $this->article((int)$r['bead_id']) && $this->article((int)$r['seal_id'])))),
-            'glass' => $pick($this->rows('glass', 'active = 1', 'sort, id'), ['id', 'name', 'kind', 'category', 'subgroup', 'tint', 'formula', 'thickness', 'chambers', 'price_m2', 'note']),
+            'glass' => $pick($this->rows('glass', 'active = 1', 'sort, id'), ['id', 'name', 'kind', 'category', 'subgroup', 'tint', 'formula', 'thickness', 'chambers', 'price_m2', 'note', 'igu_own']),
             // country — страна бренда набора: флажок рядом с фурнитурой в конструкторе (AGB — Италия)
             'hardware' => (function () use ($pick) {
                 $country = [];

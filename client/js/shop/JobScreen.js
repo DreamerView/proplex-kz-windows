@@ -15,7 +15,8 @@ const DESC = { size: 'Размер', system: 'Профиль', glass: 'Стек�
 const MANY = 12; // больше — компактные номера
 const DOTS = 24; // больше изделий — вместо точек только «3 / 40»
 // Участки с картами раскроя: задание открывается сразу на картах, эскиз изделия по умолчанию спрятан
-const GRAPHIC = ['profile', 'reinf', 'bead', 'glass'];
+// (igu — стеклопакеты: раскрой спейсера пачками и рамки для сборки)
+const GRAPHIC = ['profile', 'reinf', 'bead', 'glass', 'igu'];
 const sketchKey = (view) => `shop.sketch.${view || 'general'}`;
 function readSketch(view) {
   try {
@@ -112,7 +113,7 @@ export default {
                   <div class="sx-slide__info">
                     <dl class="sx-specs"><template v-for="(label, key) in DESC" :key="key"><div v-if="p.description[key]"><dt>{{ label }}</dt><dd>{{ p.description[key] }}</dd></div></template></dl>
                     <ul v-if="warns(p).length" class="sx-warn"><li v-for="w in warns(p)" :key="w">{{ w }}</li></ul>
-                    <product-detail :view="st.view" :p="p" :meshes="d.meshes" :hint="d.hint || ''" :bead-apart="!!d.bead_apart" :mosq-apart="!!d.mosq_apart"/>
+                    <product-detail :view="st.view" :p="p" :meshes="d.meshes" :hint="d.hint || ''" :bead-apart="!!d.bead_apart" :mosq-apart="!!d.mosq_apart" :igu="d.igu_cut || null"/>
                   </div>
                 </div>
                 <div class="sx-unitsblock">

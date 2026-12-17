@@ -127,6 +127,42 @@ export default {
         </div>
         <textarea v-if="noteOpen" ref="noteEl" class="ov-notes" rows="2" :value="o.notes" :readonly="!canEdit" placeholder="подъезд, домофон, особенности проёмов…"
                   @change="patch({ notes: $event.target.value })"></textarea>
+        <!-- Заказ дилера: кто и когда отправил, когда заберёт и как заплатит (менеджер уточняет), его клиент, номер и заметка -->
+        <div v-if="o.dealer" class="ov-pass ov-dealer">
+          <div class="ov-cell">
+            <span class="ov-k">Дилер</span>
+            <router-link v-if="canDealers" :to="{ path: '/dealers', query: { id: o.dealer.id } }" class="ov-v ov-ellip" :title="o.dealer.name">{{ o.dealer.name }}</router-link>
+            <span v-else class="ov-v ov-ellip" :title="o.dealer.name">{{ o.dealer.name }}</span>
+            <small class="ov-sub"><a v-if="o.dealer.phone" :href="'tel:' + o.dealer.phone">{{ o.dealer.phone }}</a><template v-if="!o.dealer.active"> · выключен</template></small>
+          </div>
+          <div class="ov-cell">
+            <span class="ov-k">Отправлен</span>
+            <span class="ov-v">{{ o.dealer.sent_at ? date(o.dealer.sent_at) : 'черновик дилера' }}</span>
+            <small v-if="o.dealer.dealer_ref" class="ov-sub">№ у дилера: {{ o.dealer.dealer_ref }}</small>
+          </div>
+          <div class="ov-cell ov-dealer__pick">
+            <span class="ov-k">Заберёт</span>
+            <span class="ov-dealer__dt">
+              <input class="ov-in" type="date" :value="o.dealer.pickup_date || ''" :disabled="!canEdit" title="Дата самовывоза" @change="patch({ pickup_date: $event.target.value })">
+              <input class="ov-in" type="time" step="900" :value="o.dealer.pickup_time || ''" :disabled="!canEdit" title="Время самовывоза" @change="patch({ pickup_time: $event.target.value })">
+            </span>
+            <small v-if="o.dealer.pickup_date" class="ov-sub" :class="{ 'is-soon': soon(o.dealer.pickup_date), 'is-past': days(o.dealer.pickup_date) < 0 }">{{ when(o.dealer.pickup_date) }}</small>
+          </div>
+          <label class="ov-cell">
+            <span class="ov-k">Как заплатит</span>
+            <span class="ov-v">{{ o.dealer.pay_intent_label || 'не указал' }}</span>
+            <input class="ov-in" :value="o.dealer.pay_note || ''" maxlength="160" placeholder="примечание к оплате" :disabled="!canEdit" @change="patch({ pay_note: $event.target.value })">
+          </label>
+          <div class="ov-cell">
+            <span class="ov-k">Клиент дилера</span>
+            <span class="ov-v ov-ellip" :title="o.dealer.end_client || ''">{{ o.dealer.end_client || '—' }}</span>
+            <small v-if="o.dealer.end_phone || o.dealer.end_address" class="ov-sub ov-ellip" :title="[o.dealer.end_phone, o.dealer.end_address].filter(Boolean).join(' · ')">{{ [o.dealer.end_phone, o.dealer.end_address].filter(Boolean).join(' · ') }}</small>
+          </div>
+          <div v-if="o.dealer.dealer_note" class="ov-cell ov-dealer__note">
+            <span class="ov-k">Заметка дилера</span>
+            <span class="ov-v pre">{{ o.dealer.dealer_note }}</span>
+          </div>
+        </div>
       </header>
 
       <div class="ov-grid">
@@ -637,7 +673,7 @@ export default {
     const canCalc = computed(() => can('calc') && !locked.value);
     const canPay = computed(() => can('payments'));
     return { canDelete, mayDelete, canCalc, canPay, locked, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
-      team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost,
+      team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost, canDealers: computed(() => can('users')),
       o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, sections, SECTIONS,
       objTexts, termsOpen, sched, termsSum, addRiskReserve, pctText, setObject, TERM_FIELDS, TERM_SRC, termErr, termEls, termVal, termInput, takeTerm, termBlur, saveTerm, hasInstall,
       DATES, dateEdit, dateEls, openDate, noteOpen, noteEl, toggleNote, warnOpen, calcOpen, econOpen, payAmount, openPay, docsRef, closeDd,

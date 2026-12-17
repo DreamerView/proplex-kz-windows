@@ -48,6 +48,8 @@ const DRILL_LEGEND = 'на эскизе: ▭ №1 в фальце, ▬ нару�
 const FOLD_KEY = 'jv.folds';
 // Вкладки, убранные из пакета печати, — запоминаются в браузере
 const PACK_KEY = 'jv.pack.tabs.off';
+// Рамки стеклопакетов во вкладке «Стекло» скрыты (стеклопакеты покупают готовыми) — запоминается в браузере
+const IGU_KEY = 'jv.igu.off';
 // Фурнитура: подсказки у заголовков столбцов (в печати — сноской под таблицей)
 const HW_NOTE = {
   handle: 'Окно — середина створки, дверь — ≈1000 мм от низа створки',
@@ -296,6 +298,7 @@ export default {
     // Раскрой профиля и стекла — те же страницы, встроенные во вкладку; модули грузятся при первом заходе на вкладку
     CuttingView: defineAsyncComponent(() => import('./CuttingView.js')),
     GlassCutView: defineAsyncComponent(() => import('./GlassCutView.js')),
+    SpacerCutView: defineAsyncComponent(() => import('./SpacerCutView.js')),
   },
   template: `
     <p v-if="error" class="alert alert--error">{{ error }}</p>
@@ -375,6 +378,14 @@ export default {
             <div v-else class="jv-embed"><glass-cut-view embedded :orders="orderIds" @busy="ready.glass = false" @ready="ready.glass = true"/></div>
           </template>
           <p v-else class="jv-na no-print">Стекло резать не нужно: в задании нет стёкол для резки{{ panelsN ? ' — только панели (' + panelsN + ' шт)' : '' }}.</p>
+          <!-- Рамки стеклопакетов своего производства: раскрой спейсера пачками, рамки для сборки, расход. Скрыли — не считается и не печатается -->
+          <template v-if="iguNeed">
+            <h3 class="jv-sub jv-sub--igu no-print">Рамки стеклопакетов
+              <button type="button" class="btn btn--ghost btn--xs" :aria-expanded="!iguOff" @click="toggleIgu">{{ iguOff ? 'Показать' : 'Скрыть' }}</button>
+              <small class="muted">{{ iguOff ? 'скрыто — если стеклопакеты покупаете готовыми; в печать не идёт' : 'раскрой спейсера пачками, рамки для сборки, бутил, тиокол, сито' }}</small></h3>
+            <p v-if="!canCut && !iguOff" class="jv-na no-print">Нет доступа к раскрою — нужно право «раскрой: смотреть».</p>
+            <div v-else-if="canCut && !iguOff" class="jv-embed"><spacer-cut-view embedded :orders="orderIds" :pack="packing" @busy="ready.igu = false" @ready="ready.igu = true"/></div>
+          </template>
         </template>
       </div>
 
@@ -631,7 +642,16 @@ export default {
     watch(() => (job.value?.orders || []).map((o) => o.id).join(','), (s) => { orderIds.value = s ? s.split(',').map(Number) : []; }, { immediate: true });
     const purchaseLink = computed(() => ({ path: '/purchase', query: { orders: orderIds.value.join(','), job: String(id) } }));
     // Раскрой посчитан (успешно или с ошибкой) — для печати пакета; встроенный раскрой начал пересчёт (busy) — снова не готов
-    const ready = reactive({ cut: false, glass: false });
+    const ready = reactive({ cut: false, glass: false, igu: false });
+    // Рамки стеклопакетов (раскрой спейсера) во вкладке «Стекло»: есть стеклопакеты (формула с камерой «4-16-4»)
+    // своей сборки (igu_own = true — сервер ставит по отметке изделия или справочнику); скрыли — запоминается в браузере
+    const iguNeed = computed(() => !!sheets.value && sheets.value.glass.some((g) => (g.kind || 'glass') !== 'panel' && g.igu_own === true && /\d\s*-\s*\d/.test(String(g.formula || ''))));
+    const iguOff = ref(!!readLs(IGU_KEY, false));
+    function toggleIgu() {
+      iguOff.value = !iguOff.value;
+      if (iguOff.value) ready.igu = false;
+      try { localStorage.setItem(IGU_KEY, JSON.stringify(iguOff.value)); } catch (e) { /* приватный режим — не запоминаем */ }
+    }
     /** «2026-12-15 14:30:00» → «15.12 14:30». */
     const dm = (ts) => { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d))?/.exec(String(ts || '')); return m ? m[3] + '.' + m[2] + (m[4] ? ' ' + m[4] + ':' + m[5] : '') : ''; };
 
@@ -675,12 +695,13 @@ export default {
       if (preparing.value || !sheets.value || !packN.value) return;
       for (const k of packSet.value) seen[k] = true;
       const needCut = packSet.value.has('cut') && canCut.value, needGlass = packSet.value.has('glass') && canCut.value && glassNeed.value;
+      const needIgu = packSet.value.has('glass') && canCut.value && iguNeed.value && !iguOff.value;
       printDone?.(false);
       preparing.value = '…';
       try {
         const t0 = Date.now();
-        while (((needCut && !ready.cut) || (needGlass && !ready.glass)) && Date.now() - t0 < 120000) {
-          preparing.value = [needCut && !ready.cut ? 'раскрой профиля' : '', needGlass && !ready.glass ? 'стекло' : ''].filter(Boolean).join(', ');
+        while (((needCut && !ready.cut) || (needGlass && !ready.glass) || (needIgu && !ready.igu)) && Date.now() - t0 < 120000) {
+          preparing.value = [needCut && !ready.cut ? 'раскрой профиля' : '', needGlass && !ready.glass ? 'стекло' : '', needIgu && !ready.igu ? 'рамки' : ''].filter(Boolean).join(', ');
           await sleep(200);
           if (dead) return;
         }
@@ -865,7 +886,7 @@ export default {
     return { BOARD_HINT, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,
-      step, seen, tabsShown, tabsEl, go, dm, orderIds, ready, saveCutOpt, glassNeed, panelsN, purchaseLink, poRows,
+      step, seen, tabsShown, tabsEl, go, dm, orderIds, ready, saveCutOpt, glassNeed, iguNeed, iguOff, toggleIgu, panelsN, purchaseLink, poRows,
       packN, packTitles, togglePack, packing, paneOut, preparing, printPack };
   },
 };

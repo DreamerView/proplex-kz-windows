@@ -22,9 +22,13 @@ final class Auth
         'installer' => ['Монтажник', ['orders.view', 'orders.all', 'jobs.view']],
         // Исполнитель (сборщик в цеху или монтажник): только свой кабинет — отметки, профиль, обучение, тесты (см. WORKER_PATHS)
         'worker' => ['Сборщик / монтажник', []],
+        // Дилер (фирма-клиент): только раздел дилера — расчёт по своей цене, свои заказы, КП своему клиенту (см. DEALER_PATHS)
+        'dealer' => ['Дилер', []],
     ];
     /** Что открыто роли worker: вход, свой кабинет, файлы (права на файл проверяет FileController) и планшет цеха (свои задания). */
     public const WORKER_PATHS = ['/me', '/files', '/shop'];
+    /** Что открыто роли dealer: вход (/auth/*) и раздел дилера — каждый запрос там ограничен своим дилером (DealerController). */
+    public const DEALER_PATHS = ['/dealer'];
     /** Что значит каждое право — для страницы «Пользователи». */
     public const CAPS = [
         'orders' => 'заказы: смотреть и вести', 'orders.view' => 'заказы: только смотреть', 'orders.all' => 'видит все заказы, а не только свои',
@@ -108,14 +112,18 @@ final class Auth
         if (self::$user['role'] === 'worker' && !self::workerPath($r->path)) {
             throw new HttpException('Вам открыт только личный кабинет', 403);
         }
+        // Дилер видит только свой раздел: справочники, настройки, заказы завода, клиенты, сотрудники — закрыты
+        if (self::$user['role'] === 'dealer' && !self::workerPath($r->path, self::DEALER_PATHS)) {
+            throw new HttpException('Дилеру открыт только раздел дилера', 403);
+        }
         if ($r->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') {
             throw new HttpException('Запрос отклонён: обновите страницу', 403);
         }
     }
 
-    private static function workerPath(string $path): bool
+    private static function workerPath(string $path, array $open = self::WORKER_PATHS): bool
     {
-        foreach (self::WORKER_PATHS as $p) if ($path === $p || str_starts_with($path, $p . '/')) return true;
+        foreach ($open as $p) if ($path === $p || str_starts_with($path, $p . '/')) return true;
         return false;
     }
 
@@ -187,6 +195,7 @@ final class Auth
         }
         if ($role === 'admin') return ['*'];
         if ($role === 'worker') return []; // только кабинет, свои галочки не действуют
+        if ($role === 'dealer') return []; // только раздел дилера, свои галочки не действуют (иначе «себестоимость» показала бы цены завода)
         if ($own !== null && trim($own) !== '') return array_values(array_intersect(explode(',', $own), array_keys(self::CAPS)));
         return self::ROLES[$role][1] ?? [];
     }
@@ -219,9 +228,31 @@ final class Auth
         return true;
     }
 
+    /** Дилер вошедшего (роль «Дилер»): строка pw_dealers и название его фирмы (name). Не дилер, дилера нет или он отключён — null. */
+    public static function dealer(): ?array
+    {
+        static $cache = [];
+        $u = self::$user;
+        if (($u['role'] ?? '') !== 'dealer' || empty($u['id'])) return null;
+        if (!array_key_exists((int)$u['id'], $cache)) {
+            $q = Database::pdo()->prepare('SELECT d.*, c.name FROM ' . Database::table('users') . ' u JOIN ' . Database::table('dealers') . ' d ON d.id = u.dealer_id JOIN '
+                . Database::table('clients') . ' c ON c.id = d.client_id WHERE u.id = ? AND d.active = 1');
+            $q->execute([(int)$u['id']]);
+            $cache[(int)$u['id']] = $q->fetch() ?: null;
+        }
+        return $cache[(int)$u['id']];
+    }
+
     public static function me(): array
     {
         $u = self::$user;
+        // Дилеру — только он сам и его фирма: без ролей и прав, модулей, лицензии и оплаты программы (это дела завода)
+        if (($u['role'] ?? '') === 'dealer') {
+            $d = self::dealer();
+            return ['user' => ['id' => $u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => 'dealer', 'role_label' => self::ROLES['dealer'][0], 'legacy' => false, 'own_caps' => false, 'onboard' => false],
+                'caps' => [], 'setup' => false, 'roles' => [], 'cap_names' => [], 'cap_groups' => [], 'modules' => [], 'licence' => null, 'control' => false,
+                'dealer' => $d ? ['id' => (int)$d['id'], 'name' => (string)$d['name']] : null];
+        }
         return [
             'user' => $u ? ['id' => $u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'role_label' => self::ROLES[$u['role']][0] ?? $u['role'],
                 'legacy' => !empty($u['legacy']), 'own_caps' => !empty($u['caps']) && $u['role'] !== 'admin', 'onboard' => self::onboardPending($u)] : null,
@@ -235,6 +266,7 @@ final class Auth
             // Лицензия копии (места, оплата, «только просмотр»): free — без лицензии; панель копий — только владельцу
             'licence' => $u ? \App\Licence::state() : null,
             'control' => $u ? \App\Control::owner() : false,
+            'dealer' => null,
         ];
     }
 
@@ -253,6 +285,12 @@ final class Auth
         }
         if (password_needs_rehash($u['password_hash'], PASSWORD_DEFAULT)) {
             $pdo->prepare('UPDATE ' . Database::table('users') . ' SET password_hash = ? WHERE id = ?')->execute([password_hash($password, PASSWORD_DEFAULT), $u['id']]);
+        }
+        // Дилера отключили (или вход не привязан к дилеру) — не входит
+        if ($u['role'] === 'dealer') {
+            $q = $pdo->prepare('SELECT COUNT(*) FROM ' . Database::table('dealers') . ' WHERE id = ? AND active = 1');
+            $q->execute([(int)($u['dealer_id'] ?? 0)]);
+            if (!(int)$q->fetchColumn()) throw new HttpException('Доступ дилера отключён — обратитесь к менеджеру завода', 403);
         }
         self::enter($u, 'Вход в программу');
         return self::me();

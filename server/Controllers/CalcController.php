@@ -72,31 +72,44 @@ final class CalcController
 
     public static function store(Request $r): array
     {
-        [$d, $result] = self::payload($r);
+        $saved = self::saveItem($r->json());
+        http_response_code(201);
+        return ['data' => $saved];
+    }
+
+    public static function update(Request $r, array $p): array
+    {
+        return ['data' => self::saveItem($r->json(), (int)$p['id'])];
+    }
+
+    /**
+     * Сохранить позицию (новую или $id) — общий путь «Сохранить» конструктора и раздела дилера (DealerController):
+     * пересчёт на сервере, снимок, суммы, номер позиции в заказе, журнал заказа. created_by — кто сохранил (новая позиция).
+     * $check(Catalog, результат) — дополнительная проверка расчёта до записи (дилер: снятое с продажи нельзя). → [id, order_id].
+     */
+    public static function saveItem(array $in, ?int $id = null, ?\Closure $check = null): array
+    {
+        $old = $id ? self::find($id) : null;
+        if ($old && $old['order_id']) \App\Orders::assertUnlocked((int)$old['order_id']); // откуда (куда — в payload)
+        [$d, $result] = self::payload($in, $old, $check);
+        if ($old) {
+            $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
+            Database::pdo()->prepare('UPDATE ' . Database::table('calculations') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
+            self::afterSave($id, $d, 'update', $old, $result);
+            return ['id' => $id, 'order_id' => $d['order_id']];
+        }
         if ($d['order_id']) {
             $s = Database::pdo()->prepare('SELECT COALESCE(MAX(position), 0) + 1 FROM ' . Database::table('calculations') . ' WHERE order_id = ?');
             $s->execute([$d['order_id']]);
             $d['position'] = (int)$s->fetchColumn();
         }
+        $d['created_by'] = \App\Auth::id();
         $cols = array_keys($d);
         Database::pdo()->prepare('INSERT INTO ' . Database::table('calculations') . ' (`' . implode('`,`', $cols) . '`) VALUES ('
             . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
-        http_response_code(201);
         $newId = (int)Database::pdo()->lastInsertId();
         self::afterSave($newId, $d, 'create', null, $result);
-        return ['data' => ['id' => $newId, 'order_id' => $d['order_id']]];
-    }
-
-    public static function update(Request $r, array $p): array
-    {
-        $id = (int)$p['id'];
-        $old = self::find($id);
-        if ($old['order_id']) \App\Orders::assertUnlocked((int)$old['order_id']); // откуда (куда — в payload)
-        [$d, $result] = self::payload($r, $old);
-        $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
-        Database::pdo()->prepare('UPDATE ' . Database::table('calculations') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
-        self::afterSave($id, $d, 'update', $old, $result);
-        return ['data' => ['id' => $id, 'order_id' => $d['order_id']]];
+        return ['id' => $newId, 'order_id' => $d['order_id']];
     }
 
     public static function destroy(Request $r, array $p): array
@@ -128,9 +141,8 @@ final class CalcController
     }
 
     /** Поля позиции для базы и полный результат расчёта (он же — фиксация в зафиксированном заказе). → [поля, результат]. */
-    private static function payload(Request $r, ?array $old = null): array
+    private static function payload(array $in, ?array $old = null, ?\Closure $check = null): array
     {
-        $in = $r->json();
         $name = trim((string)($in['name'] ?? ''));
         if ($name === '' || mb_strlen($name) > 160) {
             throw new HttpException('Ошибка валидации', 422, ['name' => 'Укажите название позиции (до 160 символов)']);
@@ -153,9 +165,24 @@ final class CalcController
             $s->fetchColumn() ?: throw new HttpException('Заказ не найден', 422);
             \App\Orders::assertUnlocked((int)$orderId); // в заказ под замком — нельзя
         }
+        // Черновик дилера (ещё не отправлен) меняет только сам дилер: правку завода отправка всё равно перепишет
+        foreach (array_unique(array_filter([(int)$orderId, (int)($old['order_id'] ?? 0)])) as $oid) {
+            try {
+                $s = Database::pdo()->prepare('SELECT dealer_id FROM ' . Database::table('orders') . ' WHERE id = ? AND dealer_id IS NOT NULL AND sent_at IS NULL');
+                $s->execute([$oid]);
+                $did = $s->fetchColumn();
+            } catch (\PDOException) {
+                $did = false; // дилеров ещё нет в базе (миграция 086 не прошла)
+            }
+            if ($did !== false && (int)(\App\Auth::dealer()['id'] ?? 0) !== (int)$did) {
+                throw new HttpException('Это черновик дилера — он ещё не отправлен заводу. Изделия в нём меняет сам дилер', 409);
+            }
+        }
         $construction = self::objectMarkup($construction, $orderId ? (int)$orderId : null, $old);
         // Пересчитываем на сервере — в базу попадают только корректные конструкции.
-        $result = (new Engine(new Catalog()))->calculate($construction);
+        $catalog = new Catalog();
+        $result = (new Engine($catalog))->calculate($construction);
+        if ($check) $check($catalog, $result);
         $snapshot = array_intersect_key($result, array_flip(['geometry', 'totals', 'description', 'system', 'warnings']));
         return [[
             'order_id' => $orderId,

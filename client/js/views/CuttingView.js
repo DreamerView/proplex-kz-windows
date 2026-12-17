@@ -72,10 +72,11 @@ export default {
   // save-opt — сохранить параметры у задания (null — как в настройках цеха)
   emits: ['busy', 'ready', 'stored', 'save-opt'],
   template: `
-    <!-- Своя страница: профиль или стекло — те же заказы -->
+    <!-- Своя страница: профиль, стекло или рамки стеклопакетов — те же заказы -->
     <div v-if="!embedded" class="seg seg--sm no-print" role="group" aria-label="Что раскраивать">
       <button type="button" class="is-active" aria-pressed="true">Профиль</button>
       <button type="button" aria-pressed="false" title="Раскрой стекла по листам — те же заказы" @click="toGlass">Стекло</button>
+      <button type="button" aria-pressed="false" title="Рамки стеклопакетов: раскрой спейсера пачками, сборка рамок, бутил, тиокол, сито — те же заказы" @click="toSpacers">Рамки</button>
     </div>
 
     <!-- Заказы и параметры раскроя -->
@@ -376,6 +377,7 @@ export default {
     const csvUrl = computed(() => '/api/cutting?' + new URLSearchParams({ ...query(), format: 'csv' }));
     /** Своя страница: к раскрою стекла — с теми же заказами. */
     const toGlass = () => router.push({ path: '/cutting/glass', query: picked.value.length ? { orders: picked.value.join(',') } : {} });
+    const toSpacers = () => router.push({ path: '/cutting/spacers', query: picked.value.length ? { orders: picked.value.join(',') } : {} });
 
     // ----- Внутри задания: параметры — настройки цеха, поверх них свои у задания (по ним же режут на планшетах) -----
     const hasOwn = computed(() => Object.keys(own()).length > 0);
@@ -476,7 +478,7 @@ export default {
     });
 
     return { canStore, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
-      toGlass, offNorm, optLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, mapsEl, scaleOf,
+      toGlass, toSpacers, offNorm, optLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, mapsEl, scaleOf,
       akey, who, num, tone: STATUS_TONE, print: () => window.print() };
   },
 };

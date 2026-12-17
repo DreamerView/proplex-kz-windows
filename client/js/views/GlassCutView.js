@@ -101,10 +101,11 @@ export default {
   // busy — начал (пере)считать, ready — посчитал (успешно или с ошибкой): странице задания — для печати пакета
   emits: ['busy', 'ready'],
   template: `
-    <!-- Своя страница: профиль или стекло — те же заказы -->
+    <!-- Своя страница: профиль, стекло или рамки стеклопакетов — те же заказы -->
     <div v-if="!embedded" class="seg seg--sm no-print" role="group" aria-label="Что раскраивать">
       <button type="button" aria-pressed="false" title="Раскрой профиля по хлыстам — те же заказы" @click="toProfile">Профиль</button>
       <button type="button" class="is-active" aria-pressed="true">Стекло</button>
+      <button type="button" aria-pressed="false" title="Рамки стеклопакетов: раскрой спейсера пачками, сборка рамок, бутил, тиокол, сито — те же заказы" @click="toSpacers">Рамки</button>
     </div>
 
     <order-picker v-if="!embedded" v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" @run="build" collapsible
@@ -583,6 +584,7 @@ export default {
     }
     /** Своя страница: к раскрою профиля — с теми же заказами. */
     const toProfile = () => router.push({ path: '/cutting', query: picked.value.length ? { orders: picked.value.join(',') } : {} });
+    const toSpacers = () => router.push({ path: '/cutting/spacers', query: picked.value.length ? { orders: picked.value.join(',') } : {} });
     // Состав задания поменялся — пересчитать
     if (props.embedded) {
       watch(() => idsOf(props.orders).join(','), (v, old) => {
@@ -660,6 +662,6 @@ export default {
     return { gType, GLASS_TYPES, groupShown, candidates, statuses, picked, opt, defaults, templates, custom, manual, own, ownOk, showTpl, res, groups, busy, progress, error,
       canSheets, canSettings, sheetCols, templatesChanged, allFormats, addCustom, dropCustom, saveTemplate, cfgOf, toggleFmt, setRotate,
       manualCount, useManual, saving, tplKey, unplaced, unplacedN, allN, who, knownCodes, legend, color, build, total, marksOf, csv, ranges, num, sqm, glassN, p0, tone: STATUS_TONE, print: () => window.print(),
-      offOpt, offNorm, optLine, resetOpt, toProfile };
+      offOpt, offNorm, optLine, resetOpt, toProfile, toSpacers };
   },
 };

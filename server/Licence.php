@@ -16,7 +16,7 @@ namespace App;
  */
 final class Licence
 {
-    /** Группы мест: название и роли. Сборщик / монтажник (worker) — по участку: цех или монтаж. */
+    /** Группы мест: название и роли. Сборщик / монтажник (worker) — по участку: цех или монтаж. Дилер (dealer) — не сотрудник: места не занимает. */
     public const GROUPS = [
         'admin' => ['Администраторы', ['admin']],
         'office' => ['Офис', ['manager', 'technologist', 'accountant', 'measurer']],
@@ -188,8 +188,12 @@ final class Licence
     {
         if ($r->path === '/health' || $r->path === '/control/ping' || str_starts_with($r->path, '/auth/') || str_starts_with($r->path, '/install/')) return;
         $mode = self::state()['mode'];
+        // Дилеру — без подробностей об оплате программы (это дела завода и поставщика программы)
+        if ((Auth::user()['role'] ?? '') === 'dealer' && ($mode === 'suspended' || ($mode === 'readonly' && $r->method !== 'GET' && $r->path !== '/dealer/calc'))) {
+            throw new HttpException('Приём заказов временно недоступен — обратитесь к менеджеру завода', $mode === 'suspended' ? 423 : 402);
+        }
         // «Только просмотр»: чтение, резервная копия и расчёт без сохранения (POST /calc — открыть изделие и увидеть цену)
-        if ($mode === 'readonly' && $r->method !== 'GET' && $r->path !== '/system/backup' && $r->path !== '/calc') {
+        if ($mode === 'readonly' && $r->method !== 'GET' && !in_array($r->path, ['/system/backup', '/calc', '/dealer/calc'], true)) {
             throw new HttpException('Оплата программы просрочена — она работает только для просмотра. Свои данные можно скачать в «Обновления и копии». '
                 . 'Чтобы снова работать, обратитесь к поставщику программы', 402);
         }

@@ -184,7 +184,8 @@ final class Engine
         $extras = $item ? [] : ($c['extras'] ?? []);
         if ($item) {
             // замечания справочника по системе, фурнитуре и цветам окна к отдельной сетке / стеклопакету не относятся
-            $this->noticeSkip = array_keys($this->catalog->notices);
+            // (кроме самого стеклопакета: снятый с продажи — замечание остаётся, дилеру такой не продаётся)
+            $this->noticeSkip = array_values(array_diff(array_keys($this->catalog->notices), $item === 'glass' ? ['Заполнение' . $defaultGlass] : []));
             $this->looseBuild($c, $item, $W, $H, $defaultGlass);
         } else {
         // Низ двери: alu — алюминиевый порог, pvc — порог ПВХ, пусто — рамный профиль (как у окна)
@@ -233,6 +234,7 @@ final class Engine
         $this->labor($W, $H, !empty($extras['install']));
         if ($this->mount) $this->mountParts($W, $H);
         }
+        $this->iguFinish(); // стеклопакеты своей сборки: спейсер, герметики, сито — строками раздела «Стеклопакеты»
 
         $area = max(0.01, $this->count['area_m2']);
         $materials = $labor = 0.0;
@@ -253,7 +255,7 @@ final class Engine
             $row['rules'] = array_values(array_unique($row['rules']));
             // Нет цены — позиция считается в 0: помечаем строку и собираем список для предупреждения
             $row['no_price'] = $row['qty'] > 0 && (float)$row['price'] <= 0;
-            if ($row['no_price']) $this->noPrice[] = trim($row['group'] . ': ' . ($row['sku'] !== '' ? $row['sku'] . ' ' : '') . $row['name']);
+            if ($row['no_price'] && empty($row['no_art'])) $this->noPrice[] = trim($row['group'] . ': ' . ($row['sku'] !== '' ? $row['sku'] . ' ' : '') . $row['name']);
             str_starts_with($row['group'], 'Работа') || $row['group'] === 'Монтаж: услуги' ? $labor += $row['cost'] : $materials += $row['cost'];
             $row['section'] = self::section($row['group']);
             $sections[$row['section']] = ($sections[$row['section']] ?? 0) + $row['cost'];
@@ -339,6 +341,8 @@ final class Engine
                 'seam' => array_map(fn($x) => $x ? (int)$x['id'] : 0, $this->mount['seam']),
                 'svc' => (object)$this->mountSvcQty,
                 'fix' => $this->fixInfo ?: null,
+                // Ширина монтажных лент: своя у изделия (null — нет) и по умолчанию (настройка tape_width_mm)
+                'tape_w' => $this->tapeOwn(), 'tape_def' => $this->tapeDefault(),
             ] : null,
             // Цвета ламинации (для задания на ламинацию)
             'lamination' => array_map(fn($col) => (float)$col['price_per_m'] > 0 ? ['id' => (int)$col['id'], 'name' => $col['name'], 'code' => $col['code'] ?? '', 'hex' => $col['hex'], 'price_per_m' => (float)$col['price_per_m'], 'lam_pct' => (float)($col['lam_pct'] ?? 0)] : null, $this->colors),
@@ -591,6 +595,58 @@ final class Engine
         return (float)($this->set['mount_gap_' . $side] ?? 0);
     }
 
+    /** Ширина в названии ленты: «100 мм» (не часть «7,5×100» и не «100 мм²»). */
+    private const TAPE_W_RE = '/\s*(?<![\d,.×x*])(\d{2,3})\s*мм(?![\p{L}\d²])/u';
+
+    /** Своя ширина монтажных лент изделия, мм (окно «Монтаж», c.mount.tape_w), или null — по настройке tape_width_mm. */
+    private function tapeOwn(): ?int
+    {
+        $w = is_array($this->c['mount'] ?? null) ? ($this->c['mount']['tape_w'] ?? null) : null;
+        return is_numeric($w) && (float)$w >= 10 && (float)$w <= 1000 ? (int)round((float)$w) : null;
+    }
+
+    /** Ширина монтажных лент по умолчанию, мм (настройка tape_width_mm, нет — 100). */
+    private function tapeDefault(): int
+    {
+        $w = (int)round((float)($this->set['tape_width_mm'] ?? 100));
+        return $w >= 10 && $w <= 1000 ? $w : 100;
+    }
+
+    /**
+     * Монтажная лента — с шириной в наименовании: «Лента диффузионная 100 мм (наружный слой шва)».
+     * Без своей ширины у изделия — тот же товар и цена, что и раньше: ширина из названия товара, иначе по умолчанию (настройка).
+     * Своя ширина (окно «Монтаж») — товар той же ленты этой ширины, если он есть в справочнике (своя цена); нет — тот же товар
+     * и цена, ширина — в названии. ПСУЛ (саморасширяющаяся) — без ширины: у неё свой размер. Не лента — как есть.
+     */
+    private function tapeArticle(?array $a): ?array
+    {
+        $name = (string)($a['name'] ?? '');
+        if (!$a || ($a['unit'] ?? '') !== 'м' || !preg_match('/лент/iu', $name) || preg_match('/псул/iu', $name . ' ' . ($a['sku'] ?? ''))) return $a;
+        $own = $this->tapeOwn();
+        $has = preg_match(self::TAPE_W_RE, $name, $m) ? (int)$m[1] : null;
+        // Размер «толщина×ширина мм» («Лента бутиловая 1,5×100 мм») — ширина уже в названии (большее число): второй раз не дописывать
+        if ($has === null && preg_match('/(\d+(?:[.,]\d+)?)\s*[×x*]\s*(\d+(?:[.,]\d+)?)\s*мм(?![\p{L}\d²])/u', $name, $d)) {
+            $has = (int)round(max((float)strtr($d[1], ',', '.'), (float)strtr($d[2], ',', '.'))) ?: null;
+        }
+        $def = $this->tapeDefault();
+        if ($own === null || $own === $has) return ($has ? $a : ['name' => self::tapeName($name, $def)] + $a) + ['_tape_w' => $has ?? $def];
+        // Своя ширина: та же лента этой ширины в справочнике (своей системы или общая) — её товар и цена
+        $base = fn(string $n) => mb_strtolower(trim((string)preg_replace('/\s+/u', ' ', (string)preg_replace(self::TAPE_W_RE, '', $n))));
+        foreach ($this->catalog->articlesForSystem((int)($a['system_id'] ?? 0))[$a['role']] ?? [] as $x) {
+            if ((int)$x['id'] !== (int)$a['id'] && ($x['unit'] ?? '') === 'м' && preg_match(self::TAPE_W_RE, (string)$x['name'], $mx)
+                && (int)$mx[1] === $own && $base((string)$x['name']) === $base($name)) return $x + ['_tape_w' => $own, '_tape_own' => $own !== $def];
+        }
+        if ($has) $this->warnOnce("Лента «{$name}»: товара шириной $own мм в справочнике нет — посчитана по цене этой ленты");
+        return ['name' => self::tapeName($has ? trim((string)preg_replace(self::TAPE_W_RE, '', $name)) : $name, $own)] + $a + ['_tape_w' => $own, '_tape_own' => $own !== $def];
+    }
+
+    /** «Лента диффузионная (наружный слой шва)» + 100 → «Лента диффузионная 100 мм (наружный слой шва)». */
+    private static function tapeName(string $name, int $w): string
+    {
+        $p = mb_strpos($name, ' (');
+        return $p === false ? "$name $w мм" : mb_substr($name, 0, $p) . " $w мм" . mb_substr($name, $p);
+    }
+
     /** Окно «Монтаж»: крепёж по типу стены, слои шва, услуги (доставка, кран, манипулятор…). */
     private function mountParts(float $W, float $H): void
     {
@@ -603,7 +659,7 @@ final class Engine
             if (!$x || $x['article_id'] === null) continue;
             $base = (float)($this->count[$x['per']] ?? 0);
             if ($base <= 0 || (float)$x['qty'] <= 0) continue;
-            $this->add($this->catalog->article((int)$x['article_id']), $base * (float)$x['qty'], '', $g, 58, 'Шов, ' . $names[$l] . ' слой: ' . $x['name']);
+            $this->add($this->tapeArticle($this->catalog->article((int)$x['article_id'])), $base * (float)$x['qty'], '', $g, 58, 'Шов, ' . $names[$l] . ' слой: ' . $x['name']);
         }
         $area = $W * $H / 1e6;
         foreach ($m['svc'] as $id => [$row, $qty, $price]) {
@@ -791,6 +847,9 @@ final class Engine
             $o = $this->catalog->glassOption($id);
             if (!$o || ($glass['kind'] === 'panel' && !(int)$o['panel'])) continue;
             $billed = max($area, (float)$o['min_area']);
+            // Тёплая рамка у стеклопакета своей сборки уже в цене (тёплый спейсер по метрам) — опцию второй раз не берём
+            $free = $this->iguOwn($glass) && SpacerCut::kindOf([(string)($o['code'] ?: $o['name'])], '') === 'warm';
+            if ($free) { $out[] = $o['code'] ?: $o['name']; $this->optNames[] = mb_strtolower($o['name']); continue; }
             if ((float)$o['price_m2'] > 0) $this->line('gopt_' . $o['id'], 'Стеклопакеты', '', $o['name'], 'м²', (float)$o['price_m2'], $billed, $area, 31);
             if ((float)$o['price_pcs'] > 0) $this->line('goptp_' . $o['id'], 'Стеклопакеты', '', $o['name'], 'шт', (float)$o['price_pcs'], 1, 1, 31);
             $out[] = $o['code'] ?: $o['name'];
@@ -1146,7 +1205,7 @@ final class Engine
         $own = (float)($this->c['glass_price_m2'] ?? 0);
         $price = $glass['kind'] !== 'panel' && $own > 0 ? $own : (float)$glass['price_m2'];
         $this->line('glass_' . $glass['id'] . '_shape', $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
-            $glass['name'] . ' — фигурный (' . mb_strtolower($names[$type] ?? $type) . '), по габариту ' . round($gw) . '×' . round($gh), 'м²', $price, $billed, $area, 30);
+            ($this->iguOwn($glass) ? self::iguGlassName($glass) : $glass['name']) . ' — фигурный (' . mb_strtolower($names[$type] ?? $type) . '), по габариту ' . round($gw) . '×' . round($gh), 'м²', $price, $billed, $area, 30);
         // Штапик и уплотнитель — по внутреннему контуру (пара по таблице системы, если она включена)
         $pair = $this->beadPair((int)$glass['thickness']);
         $bead = $pair[0] ?? $this->pick('bead', (int)$glass['thickness']);
@@ -1182,6 +1241,11 @@ final class Engine
             'hl' => $type === 'trapezoid' ? round($H - $edges[1]['a'][1]) : null, 'hr' => $type === 'trapezoid' ? round($H - $edges[2]['a'][1]) : null,
             'handles' => $this->shapeHandles($type, $edges, $arc, $W, $H),
             'frame_sides' => self::sidesInfo($edges), 'glass_sides' => self::sidesInfo($glassE)];
+        // Своя сборка: рамка фигурного стеклопакета гнётся по контуру (как в раскрое спейсера)
+        $ci = array_key_last($this->geo['cells']);
+        $gp = $this->geo['cells'][$ci]['parts'][0]['glass'];
+        $this->iguFill($gp, $glass, $gp['sides']);
+        $this->geo['cells'][$ci]['parts'][0]['glass'] = $gp;
         [$this->ctx, $this->ctxCell] = [$keep, $keepCell];
     }
 
@@ -1839,13 +1903,14 @@ final class Engine
             $this->glassLimits($glass, $W, $H, $area);
             $this->fillArea += $area;
             $this->count['glass']++;
-            $this->line('glass_' . $glass['id'], $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'], $glass['name'], 'м²',
+            $this->line('glass_' . $glass['id'], $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'], $this->iguOwn($glass) ? self::iguGlassName($glass) : $glass['name'], 'м²',
                 (float)$glass['price_m2'], max($area, (float)$glass['min_area']), $area, 30);
             $this->fillsInfo[] = [$area, 0.0, (float)$glass['weight_m2'] * $area];
             $cell['parts'][] = ['rect' => $rect, 'kg' => (float)$glass['weight_m2'] * $area,
                 'glass' => ['id' => (int)$glass['id'], 'w' => $W, 'h' => $H, 'formula' => $glass['formula'], 'name' => $glass['name'],
                     'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                     'opts' => $this->glassOptions($glass, $area)]];
+            $this->iguFill($cell['parts'][0]['glass'], $glass, null); // своя сборка — рамка и герметики к цене
         } else {
             // Сетка W × H = световой проём + 2 × запас системы → проём для расчёта = размер − 2 × запас
             $sys = $this->catalog->mosqSystem((int)($c['mosq_system_id'] ?? 0)) ?? throw new HttpException('Нет москитных систем в справочнике («Материалы и цены → Москитные сетки»)', 422);
@@ -1891,8 +1956,10 @@ final class Engine
         $own = (float)($this->c['glass_price_m2'] ?? 0);
         $price = $glass['kind'] !== 'panel' && $own > 0 ? $own : (float)$glass['price_m2'];
         $key = 'glass_' . $glass['id'] . ($price !== (float)$glass['price_m2'] ? '_own' : '');
+        // Своя сборка (v110): строка — только стёкла (та же цена за м²), рамка, герметики и сито — строками iguFinish()
         $this->line($key, $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
-            $glass['name'] . ($price !== (float)$glass['price_m2'] ? ' (цена стекла на стороне)' : ''), 'м²', $price, $billed, $area, 30);
+            $this->iguOwn($glass) ? self::iguGlassName($glass, $price !== (float)$glass['price_m2'])
+                : $glass['name'] . ($price !== (float)$glass['price_m2'] ? ' (цена стекла на стороне)' : ''), 'м²', $price, $billed, $area, 30);
         if ($glass['kind'] === 'panel') {
             foreach (['out', 'in'] as $sd) if ($this->panelSide($sd) && $this->film($sd)) $this->panelLamM2[$sd] += $area;
         }
@@ -1910,13 +1977,113 @@ final class Engine
         }
         if (empty($adj['seal']) && !$this->sealPulled) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
         $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
-        return [
+        $part = [
             'rect' => $r,
             'kg' => (float)$glass['weight_m2'] * $r['w'] * $r['h'] / 1e6,
             'glass' => ['id' => (int)$glass['id'], 'w' => round($gw), 'h' => round($gh), 'formula' => $glass['formula'], 'name' => $glass['name'],
                 'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                 'opts' => $this->glassOptions($glass, $area)],
         ];
+        $this->iguFill($part['glass'], $glass, null);
+        return $part;
+    }
+
+    // ---------- Стеклопакеты своей сборки (v110) ----------
+
+    /** Расход материалов стеклопакетов своей сборки по изделию (SpacerCut::forIgu, сложенный); null — таких нет. */
+    private ?array $iguUse = null;
+    private ?array $iguArts = null;
+    private ?array $iguOpt = null;
+    /**
+     * Замечания по стеклопакетам своей сборки — в одно предупреждение: формула без ширины рамки, слишком малый (mm, small, part —
+     * «Заполнения»), взят спейсер другого вида (fbk), единица бутила / тиокола / сита не кг и не г (unit) — «Номенклатура и цены».
+     */
+    private array $iguWarn = [];
+
+    /**
+     * Стеклопакет своей сборки? Не панель, с камерами; в изделии отмечено «Своя сборка» да / нет (c.igu_own — окно
+     * «Армирование и цена стекла»), не отмечено — как у стеклопакета в справочнике (pw_glass.igu_own).
+     */
+    private function iguOwn(array $glass): bool
+    {
+        if (($glass['kind'] ?? '') === 'panel') return false;
+        $c = $this->c['igu_own'] ?? null;
+        $on = $c === null || $c === '' ? !empty($glass['igu_own']) : (is_bool($c) ? $c : in_array(mb_strtolower(trim((string)$c)), ['1', 'true', 'on', 'да'], true));
+        return $on && GlassSpec::frames((string)$glass['formula']) !== [];
+    }
+
+    /** Строка стёкол стеклопакета своей сборки: «Стёкла стеклопакета 4-16-4 (своя сборка)». */
+    private static function iguGlassName(array $glass, bool $side = false): string
+    {
+        return 'Стёкла стеклопакета ' . $glass['formula'] . ' (своя сборка' . ($side ? ', цена стекла на стороне' : '') . ')';
+    }
+
+    /**
+     * Заполнение-стеклопакет своей сборки: отметка igu_own у заполнения (для раскроя спейсера, участка сборки и закупки)
+     * и расход рамки, герметиков и сита — в общий расход изделия (строки — в iguFinish). У стеклопакета со «Своей сборкой»
+     * в справочнике, но заказного в этом изделии — igu_own = false; у остальных отметки нет (как раньше).
+     * $g — заполнение в geometry (w, h, formula, opts); $sides — стороны фигурного (рамка по контуру), null — прямоугольный.
+     */
+    private function iguFill(array &$g, array $glass, ?array $sides): void
+    {
+        if (!$this->iguOwn($glass)) {
+            if (!empty($glass['igu_own']) && ($glass['kind'] ?? '') !== 'panel') $g['igu_own'] = false;
+            return;
+        }
+        $g['igu_own'] = true;
+        $this->iguArts ??= $this->catalog->iguArticles();
+        $this->iguOpt ??= SpacerCut::options($this->set);
+        $r = SpacerCut::forIgu((float)$g['w'], (float)$g['h'], (string)$glass['formula'], array_map('strval', (array)($g['opts'] ?? [])), $sides, $this->iguOpt, $this->iguArts);
+        $this->iguUse = SpacerCut::mergeUse($this->iguUse, $r['use']);
+        // Спейсер другого вида (тёплый ↔ алюминиевый) — с предупреждением; с бутилом ↔ без — цена по взятому, без предупреждения;
+        // «нет в справочнике» — не здесь: строка с ценой 0 и одно предупреждение в iguFinish
+        foreach ($r['warnings'] as $k => $t) if (preg_match('/^(mm|small|part|fbk):/', (string)$k)) $this->iguWarn[$k] = $t;
+    }
+
+    /**
+     * Строки материалов стеклопакетов своей сборки — в разделе «Стеклопакеты» (с наценкой стеклопакетов), одна строка на материал
+     * и ширину по всему изделию: спейсер (м, с запасом на раскрой), уголки и прямые соединители (шт), бутил, тиокол, сито.
+     * Нет материала в справочнике — строка с ценой 0 и одно предупреждение на изделие.
+     */
+    private function iguFinish(): void
+    {
+        if ($this->iguUse === null) return;
+        $miss = [];
+        $unitWarn = [];
+        foreach (SpacerCut::materials($this->iguUse, $this->iguArts, $this->iguOpt, $unitWarn) as $m) {
+            if ((float)$m['qty'] <= 0) continue;
+            $w = $m['w'] !== null ? SpacerCut::mm((float)$m['w']) : '';
+            $key = 'igu_' . $m['code'] . (isset($m['group']) ? '_' . $m['group'] : ($w !== '' ? '_' . $w : ''));
+            $has = $m['article_id'] !== null;
+            $this->line($key, 'Стеклопакеты', (string)($m['sku'] ?? ''), $m['name'] . ($has ? '' : ' (нет в справочнике)'), (string)$m['unit'], (float)$m['price'], (float)$m['qty'], (float)$m['net'], 32);
+            // Не строка справочника для закупки по изделиям: материалы стеклопакетов закупаются по раскрою (igu_purchase)
+            $this->bom[$key]['src'] = ['type' => 'igu', 'id' => (int)($m['article_id'] ?? 0)];
+            if ($has) continue;
+            $this->bom[$key]['no_art'] = true;
+            $miss[] = match ($m['code']) {
+                'spacer' => "спейсер $w мм" . (($m['kind'] ?? '') === 'warm' ? ' (тёплый)' : ''),
+                'key' => "уголки рамки $w мм", 'joint' => "прямые соединители рамки $w мм",
+                'butyl' => 'бутил', 'seal' => 'тиокол', 'sieve' => 'молекулярное сито', default => $m['name'],
+            };
+        }
+        foreach ($unitWarn as $k => $t) $this->iguWarn[$k] = $t;
+        $parts = $where = [];
+        // «Материалы и цены» — дословно, в кавычках-ёлочках: такие предупреждения дилеру не показываются (DealerController::warnings)
+        $nom = '«Материалы и цены» → «Номенклатура и цены» (роли «Стеклопакет: …»)';
+        if ($miss) { $parts[] = implode(', ', $miss) . ' нет в справочнике — в цене стеклопакета 0'; $where[$nom] = true; }
+        foreach ($this->iguWarn as $k => $t) {
+            $parts[] = $t;
+            $where[match (strstr((string)$k, ':', true)) {
+                'fbk', 'unit' => $nom,
+                'mm' => '«Материалы и цены» → «Заполнения» (формула)',
+                default => '«Правила конструктора» → «Стеклопакеты» (сборка стеклопакетов)',
+            }] = true;
+        }
+        if (!$parts) return;
+        [$k1, $k2] = [$this->ctx, $this->ctxCell];
+        [$this->ctx, $this->ctxCell] = ['', false];
+        $this->warn('Своя сборка стеклопакета: ' . implode('; ', $parts) . '. Проверьте ' . implode(' и ', array_keys($where)));
+        [$this->ctx, $this->ctxCell] = [$k1, $k2];
     }
 
     /** Крупные стеклопакеты: сторона, площадь и масса — не больше пределов («Параметры расчёта»), иначе — предупреждение. */
@@ -2088,6 +2255,13 @@ final class Engine
         $vals['hand'] = str_ends_with($type, '_l') ? 'L' : (str_ends_with($type, '_r') ? 'R' : '');
         // Дверь: открывание внутрь / наружу — для условий «dir=in» / «dir=out»
         if (str_starts_with($type, 'door')) $vals['dir'] = str_starts_with($type, 'door_out') ? 'out' : 'in';
+        // Гарнитур «обычный / узкий» (grip) без выбора и без «по умолчанию» у набора — по дорнмассу: до 30 мм — узкий (узкий профиль)
+        if (isset($byCode['grip']) && (string)($chosen['grip'] ?? '') === '' && (string)($byCode['grip']['def'] ?? '') === '') {
+            $gv = HwKit::vals((string)$byCode['grip']['vals']);
+            $bs = (int)($vals['backset'] ?? 0) ?: $backset;
+            $want = $bs > 0 && $bs <= 30 ? 'narrow' : 'std';
+            if (isset($gv[$want])) $vals['grip'] = $want;
+        }
         return $vals;
     }
 
@@ -2390,22 +2564,92 @@ final class Engine
         $fixed = fn(string $g) => !in_array($g, $byRules, true);
         $hinges = $sash['h'] >= (float)$hw['hinge_4_from'] ? 4 : 3;
         if ($fixed('hinge')) $this->count['hinge'] += $hinges;
+        // Названия строк «по цене набора» — словами цеха, с вариантами, выбранными на створке (цены и ключи строк — прежние)
+        $nm = $this->doorNames($hw, $node, $type, $sash);
         if ($this->passive) {
-            if ($fixed('hinge')) $this->line('dhw_hinge', 'Фурнитура', '', 'Петля дверная', 'шт', (float)$hw['price_hinge'], $hinges, $hinges, 44);
+            if ($fixed('hinge')) $this->doorLine('dhw_hinge', $nm['hinge'], 'шт', (float)$hw['price_hinge'], $hinges, 44);
             return; // пассивная створка двери со штульпом: замок и ручки — на активной
         }
-        if ($fixed('drive')) $this->line('dhw_lock', 'Фурнитура', '', "Замок дверной многозапорный ({$hw['name']})", 'шт', (float)$hw['price_lock'], 1, 1, 43);
-        if ($fixed('cylinder')) $this->line('dhw_cyl', 'Фурнитура', '', 'Цилиндр (личинка) с ключами', 'шт', (float)$hw['price_cylinder'], 1, 1, 44);
+        if ($fixed('drive')) $this->doorLine('dhw_lock', $nm['lock'], 'шт', (float)$hw['price_lock'], 1, 43);
+        if ($fixed('cylinder')) $this->doorLine('dhw_cyl', $nm['cyl'], 'шт', (float)$hw['price_cylinder'], 1, 44);
         if ($fixed('handle') && $this->twoHandles) {
             foreach ([['снаружи', 'out', $this->twoHandles[0]], ['изнутри', 'in', $this->twoHandles[1]]] as [$where, $k, $hc]) {
-                $this->line("dhw_handle_$k" . ($hc ? '_c' . $hc['id'] : ''), 'Фурнитура', '', "Гарнитур нажимной (ручки) — на ручку $where" . ($hc ? " (цвет: {$hc['name']})" : ''),
-                    'компл', (float)$hw['price_handle'], 1, 1, 44);
+                $this->doorLine("dhw_handle_$k" . ($hc ? '_c' . $hc['id'] : ''), "{$nm['handle']} — на ручку $where" . ($hc ? " (цвет: {$hc['name']})" : ''),
+                    'компл', (float)$hw['price_handle'], 1, 44);
             }
-        } elseif ($fixed('handle')) $this->line('dhw_handle', 'Фурнитура', '', 'Гарнитур нажимной (ручки)', 'компл', (float)$hw['price_handle'], 1, 1, 44);
-        if ($fixed('hinge')) $this->line('dhw_hinge', 'Фурнитура', '', 'Петля дверная', 'шт', (float)$hw['price_hinge'], $hinges, $hinges, 44);
+        } elseif ($fixed('handle')) $this->doorLine('dhw_handle', $nm['handle'], 'компл', (float)$hw['price_handle'], 1, 44);
+        if ($fixed('hinge')) $this->doorLine('dhw_hinge', $nm['hinge'], 'шт', (float)$hw['price_hinge'], $hinges, 44);
         if (!empty($this->c['extras']['closer']) && $fixed('closer')) {
             $this->line('dhw_closer', 'Фурнитура', '', 'Доводчик дверной', 'шт', (float)$hw['price_closer'], 1, 1, 44);
         }
+    }
+
+    /**
+     * Строка дверной фурнитуры «по цене набора». Ключ — прежний (на нём держатся цены «только для этого изделия»);
+     * у другой створки того же изделия с другим названием (размер барреля, высота, варианты) — своя строка рядом.
+     */
+    private function doorLine(string $key, string $name, string $unit, float $price, float $qty, int $order): void
+    {
+        if (isset($this->bom[$key]) && $this->bom[$key]['name'] !== $name) $key .= '|' . substr(md5($name), 0, 8);
+        $this->line($key, 'Фурнитура', '', $name, $unit, $price, $qty, $qty, $order);
+    }
+
+    /**
+     * Названия дверных узлов «по цене набора», как говорят в цеху, — с вариантами набора, выбранными на створке (pw_hw_params):
+     *  баррель — тип (или опция клиента «Сердцевина»), размер снаружи / внутри и общая длина, покрытие, «с ключами»;
+     *  петля — регулируемая / нерегулируемая; гарнитур — дорнмасс / межосевое, узкий или обычный;
+     *  замок — дорнмасс / межосевое, с ригелем или без, высота створки. Варианта нет у набора — его нет и в названии;
+     *  размер барреля не выбран — так и пишется.
+     * → ['cyl' => …, 'hinge' => …, 'handle' => …, 'lock' => …]
+     */
+    private function doorNames(array $hw, array $node, string $type, array $sash): array
+    {
+        $defs = array_column($this->catalog->hwParams((int)$hw['id']), null, 'code');
+        $v = $defs ? $this->hwParamValues($hw, $node, $this->optionCodes($node, 'door'), $type) : [];
+        // Подпись выбранного значения варианта без пояснения в скобках: «Ключ — барашек», «30/35», «Никель»; none — «не выбран»
+        $label = function (string $code) use ($defs, $v): string {
+            if (!isset($defs[$code]) || in_array((string)($v[$code] ?? ''), ['', 'none'], true)) return '';
+            $l = (string)(HwKit::vals((string)$defs[$code]['vals'])[(string)$v[$code]] ?? '');
+            return trim(preg_split('/\s+\(/u', $l)[0]);
+        };
+        $low = fn(string $s) => $s === '' ? '' : mb_strtolower(mb_substr($s, 0, 1)) . mb_substr($s, 1);
+        $num = fn(string $code) => preg_match('/^\d+$/', (string)($v[$code] ?? '')) ? (string)$v[$code] : (preg_match('/\d+/', $label($code), $m) ? $m[0] : '');
+        $bs = $num('backset') ?: ((int)($this->sys['door_backset'] ?? 0) ? (string)(int)$this->sys['door_backset'] : '');
+        $pz = $num('pz');
+        $axes = $bs !== '' && $pz !== '' ? " $bs/$pz" : ($pz !== '' ? " межосевое $pz" : ($bs !== '' ? " дорнмасс $bs" : ''));
+
+        // Баррель (цилиндр): тип — вариант набора, иначе опция клиента «Сердцевина» («Цилиндр ключ–ключ» → «ключ–ключ»)
+        $cylCode = (string)($v['cyl'] ?? '');
+        $kind = $low($label('cyl'));
+        if ($kind === '' && !isset($defs['cyl'])) {
+            foreach ($this->pickOptions($node, 'door') as $o) {
+                if ((string)$o['grp'] === 'Сердцевина') $kind = $low(trim((string)preg_replace('/^(цилиндр|сердцевина|личинка|баррель)\s*/iu', '', (string)$o['name'])));
+            }
+        }
+        // «Баррель односторонний / туалетный» — в роде слова «баррель» (подписи вариантов — про сердцевину: «Односторонняя», «Туалетная»)
+        $kind = (string)preg_replace(['/^односторонн\p{L}*/u', '/^туалетн\p{L}*/u'], ['односторонний', 'туалетный'], $kind);
+        $size = preg_match('/(\d+)\s*[\/×x_-]\s*(\d+)/u', $label('cyl_size') ?: (string)($v['cyl_size'] ?? ''), $m)
+            ? "{$m[1]}/{$m[2]} (" . ((int)$m[1] + (int)$m[2]) . ' мм)' : '';
+        $keys = !in_array($cylCode, ['tt', 'wc'], true) && !preg_match('/туалет|барашек\s*[—–-]\s*барашек/u', $kind);
+        $cyl = 'Баррель' . ($kind !== '' ? " $kind" : '') . ($size !== '' ? " $size" : ', размер не выбран')
+            . (($c = $low($label('cyl_color'))) !== '' ? ", $c" : '') . ($keys ? ', с ключами' : '');
+
+        // Петля: регулируемая / нерегулируемая (вариант «Петли»)
+        $hl = $label('hinge_adj');
+        $hinge = 'Петля дверная' . ($hl === '' ? '' : ' ' . (preg_match('/^нерегулир/iu', $hl) ? 'нерегулируемая' : (preg_match('/^регулир/iu', $hl) ? 'регулируемая' : $low($hl))));
+
+        // Гарнитур: дорнмасс / межосевое и узкий или обычный (вариант «Гарнитур»; без выбора — по дорнмассу, см. hwParamValues)
+        $gl = $low($label('grip'));
+        $handle = 'Гарнитур нажимной' . $axes . ($gl !== '' ? ", $gl" : '');
+
+        // Замок: дорнмасс / межосевое, ригель, высота створки (по фальцу, если у набора задан вычет фальца)
+        $bolt = (string)($v['bolt'] ?? '');
+        $bolt = match (true) { $bolt === 'yes' => 'с ригелем', $bolt === 'no' => 'без ригеля', default => $low($label('bolt')) };
+        $fd = (float)($hw['falz_deduct'] ?? 0);
+        $h = (int)round((float)$sash['h'] - $fd);
+        $lock = 'Замок дверной многозапорный' . $axes . ($bolt !== '' ? ", $bolt" : '')
+            . ($h > 0 ? ', высота ' . ($fd > 0 ? 'по фальцу' : 'створки') . " $h мм" : '') . " ({$hw['name']})";
+        return ['cyl' => $cyl, 'hinge' => $hinge, 'handle' => $handle, 'lock' => $lock];
     }
 
     /** Узлы двери, которые набор может считать по правилам, — группа для замены строк «по цене набора». */
@@ -2823,7 +3067,6 @@ final class Engine
         $min = (float)($this->set['lam_min_item'] ?? 0);
         $outsource = (string)($this->set['lam_outsource'] ?? '0') === '1';
         $roleName = ['frame' => 'рама', 'sash' => 'створка', 'mullion' => 'импост', 'bead' => 'штапик', 'threshold' => 'порог'];
-        $faceName = ['wide' => 'широкая сторона', 'narrow' => 'узкая сторона'];
         $panelM2 = (float)($this->set['lam_panel_m2'] ?? 0);
         foreach (['out' => 'снаружи', 'in' => 'внутри'] as $side => $label) {
             $col = $this->colors[$side];
@@ -2850,9 +3093,12 @@ final class Engine
                         $qty = $net * $waste;
                         $tail = '';
                     }
-                    $how = ($face ? ', ' . $faceName[$face] : '') . ($faces > 1 ? ", $faces грани" : '') . ($why === 'door_out' ? ' (дверь наружу)' : '');
+                    // Сторона — как говорят в цеху (lamWords): у рамы / импоста узкая — «изнутри», широкая — «снаружи»; штульп и
+                    // H-профиль — «широкая / узкая сторона»; угловой квадрат — «2 грани у наружного угла». Ключ строки — прежний
+                    [$where, $how] = self::lamWords($side, $face, (string)($a['conn_kind'] ?? ''), $faces, $why);
+                    $head = $where === null ? "Ламинация $label" : ($where === '' ? 'Ламинация' : "Ламинация $where");
                     $key = (string)(int)$a['id'] . ($face || $faces > 1 || $why !== '' ? '_' . ($face ?? '') . $faces . ($why !== '' ? 'd' : '') : '');
-                    $rows[] = [$key, "Ламинация $label: {$col['name']} — $what " . ($a['sku'] ?? '') . $how . $tail, 'м', $price, $qty, $net];
+                    $rows[] = [$key, "$head: {$col['name']} — $what " . ($a['sku'] ?? '') . $how . $tail, 'м', $price, $qty, $net];
                     $sum += $price * $qty;
                 }
             }
@@ -2892,6 +3138,26 @@ final class Engine
             $g[$k][3][] = $p;
         }
         return array_values($g);
+    }
+
+    /**
+     * Как назвать сторону ламинации в документах — как говорят в цеху. У рамы, створки, импоста (и профилей, что стоят как они)
+     * узкая сторона — «внутренняя» (изнутри), широкая — «наружная» (снаружи), как бы ни стояло изделие: у рамы двери наружу
+     * цвет улицы ложится на узкую — это «ламинация изнутри (узкая сторона)». Штульп и H-профиль — прямо «широкая / узкая
+     * сторона» (без «снаружи / изнутри»), угловой квадрат — «2 грани у наружного угла».
+     * $face — сторона профиля под этот цвет (wide | narrow | null, как в lamGroups), $kind — вид артикула (conn_kind),
+     * $faces — граней, $why — door_out (рама / штапик двери наружу).
+     * → [где: null — как обычно (снаружи / внутри по цвету), '' — без стороны, иначе «изнутри (узкая сторона)»…; хвост после артикула]
+     */
+    public static function lamWords(string $side, ?string $face, string $kind, int $faces, string $why): array
+    {
+        $fn = ['wide' => 'широкая сторона', 'narrow' => 'узкая сторона'];
+        $f = isset($fn[(string)$face]) ? (string)$face : null;
+        if ($f && in_array($kind, ['shtulp', 'h'], true)) return ['', ', ' . $fn[$f]];
+        if ($kind === 'corner' && $faces > 1) return ['', ", $faces грани у наружного угла"];
+        $door = $why === 'door_out' ? ' · дверь наружу' : '';
+        if ($f) return [($f === 'narrow' ? 'изнутри' : 'снаружи') . " ({$fn[$f]})", ($faces > 1 ? ", $faces грани" : '') . $door];
+        return [null, ($faces > 1 ? ", $faces грани" : '') . $door];
     }
 
     /** Есть плёнка на стороне (out / in): цвет с ценой ламинации. */
@@ -2961,13 +3227,17 @@ final class Engine
     {
         $out = $this->film('out') ? $this->colors['out']['name'] : null;
         $in = $this->film('in') ? $this->colors['in']['name'] : null;
-        $w = ['wide' => 'широкая', 'narrow' => 'узкая'];
         $notes = [];
-        $place = function (array $p) use ($out, $in, $w): string {
-            $f = $p['face'] ?? null;
+        // Сторона — как говорят в цеху (lamWords): у рамы и импоста узкая — «изнутри (узкая сторона)», у штульпа и H-профиля — «узкая сторона»
+        $place = function (array $p, string $kind) use ($out, $in): string {
+            $f = in_array($p['face'] ?? null, ['wide', 'narrow'], true) ? $p['face'] : null;
+            $say = function (string $face) use ($kind): string {
+                [$where, $tail] = self::lamWords('out', $face, $kind, 1, '');
+                return (string)$where !== '' ? (string)$where : ltrim($tail, ', ');
+            };
             $parts = [];
-            if ($out && in_array($p['lam'], ['both', 'out'], true)) $parts[] = ($f ? $w[$f] . ' сторона' : 'снаружи') . " — $out";
-            if ($in && in_array($p['lam'], ['both', 'in'], true)) $parts[] = ($f ? $w[$f === 'wide' ? 'narrow' : 'wide'] . ' сторона' : 'изнутри') . " — $in";
+            if ($out && in_array($p['lam'], ['both', 'out'], true)) $parts[] = ($f ? $say($f) : 'снаружи') . " — $out";
+            if ($in && in_array($p['lam'], ['both', 'in'], true)) $parts[] = ($f ? $say($f === 'wide' ? 'narrow' : 'wide') : 'изнутри') . " — $in";
             return implode(', ', $parts);
         };
         if ($out || $in) {
@@ -2976,13 +3246,13 @@ final class Engine
                 $kind = (string)($e['article']['conn_kind'] ?? '');
                 foreach ($e['pieces'] as $p) {
                     if (empty($p['lam'])) continue;
-                    $txt = $place($p);
+                    $txt = $place($p, $kind);
                     if ($txt === '') continue;
                     if (($p['why'] ?? '') === 'door_out' && $role === 'bead') $notes['bead'] = "штапики глухих частей рамы двери наружу стоят снаружи — $out";
-                    elseif (($p['why'] ?? '') === 'door_out') $notes['frame'] = 'рама и импосты двери наружу (к улице притвором): ' . $txt;
+                    elseif (($p['why'] ?? '') === 'door_out') $notes['frame'] = 'рама и импосты двери наружу: ' . $txt;
                     elseif ($kind === 'shtulp' && !empty($p['face'])) $notes['shtulp'] = 'штульп: ' . $txt;
                     elseif ($kind === 'h' && !empty($p['face'])) $notes['h'] = 'H-профиль: ' . $txt;
-                    elseif ($kind === 'corner' && ($p['lam_faces'] ?? 1) > 1) $notes['corner'] = "угловой квадрат: 2 грани с улицы — $out";
+                    elseif ($kind === 'corner' && ($p['lam_faces'] ?? 1) > 1) $notes['corner'] = 'угловой квадрат: ' . ($p['lam_faces'] ?? 2) . " грани у наружного угла — $out";
                 }
             }
             if (($this->geo['cells'] ?? []) && array_filter($this->geo['cells'], fn($c) => array_filter($c['parts'] ?? [], fn($p) => ($p['glass']['kind'] ?? '') === 'panel'))) {
@@ -3490,6 +3760,8 @@ final class Engine
             $q = $r['round_up'] ? ceil(round($q, 3)) : $q;
             $this->kitUsage[$r['id']] = round($q, 3);
             [$group, $order] = self::ruleGroup($r);
+            // Монтажные ленты — с шириной в наименовании (и товаром своей ширины, если она выбрана у изделия)
+            if ($r['cond'] === 'install') $a = $this->tapeArticle($a);
             $this->add($a, $q, '', $group, $order, $r['name']);
         }
         $cons = (float)($this->set['consumables_per_item'] ?? 0);
@@ -3835,6 +4107,8 @@ final class Engine
         $this->line($key, $g, $a['sku'], $a['name'] . ($note ? " $note" : ''), $a['unit'], (float)$a['price'], $qty, $net, $o, $rule);
         // Учёт в комплектовочной ведомости и закупке: на заказ (один раз) / не учитывать
         if (in_array($a['count_mode'] ?? 'item', ['order', 'none'], true)) $this->bom[$key]['count'] = $a['count_mode'];
+        // Монтажная лента (tapeArticle): ширина — для закупки (своя ширина изделия — своей строкой)
+        if (isset($a['_tape_w'])) $this->bom[$key] += ['tape_w' => (int)$a['_tape_w'], 'tape_own' => !empty($a['_tape_own'])];
     }
 
     private function line(string $key, string $group, string $sku, string $name, string $unit, float $price, float $qty, float $net, int $order, ?string $rule = null): void
@@ -3867,13 +4141,19 @@ final class Engine
 
     /**
      * Как ламинирован цветной отрезок, если не как у окна (для раскроя — свои хлысты): рама / импост двери наружу,
-     * штапик снаружи, штульп и H-профиль — какой стороной к улице. '' — как обычно.
+     * штапик снаружи, штульп и H-профиль — какая сторона в цвет улицы. '' — как обычно.
+     * Слова сторон — как в задании на ламинацию (lamWords): у рамы узкая — «изнутри», у штульпа и H-профиля — «узкая / широкая сторона».
+     * Строка — часть ключа группы раскроя (CuttingController) и имени отрезков: считается из полей отрезка каждый раз заново.
      */
     public static function lamVariant(array $p): string
     {
-        $face = $p['face'] ?? null;
-        if (($p['why'] ?? '') === 'door_out') return ($p['lam'] ?? null) === 'out' ? 'стоит снаружи (дверь наружу)' : 'к улице притвором (дверь наружу)';
-        if ($face === 'wide' || $face === 'narrow') return 'к улице ' . ($face === 'wide' ? 'широкой' : 'узкой') . ' стороной';
+        $face = in_array($p['face'] ?? null, ['wide', 'narrow'], true) ? $p['face'] : null;
+        $names = ['wide' => 'широкая сторона', 'narrow' => 'узкая сторона'];
+        if (($p['why'] ?? '') === 'door_out') {
+            if (($p['lam'] ?? null) === 'out') return 'стоит снаружи (дверь наружу)';
+            return 'цвет улицы ' . ($face ? ($face === 'narrow' ? 'изнутри' : 'снаружи') . " ({$names[$face]})" : 'на притворе') . ', дверь наружу';
+        }
+        if ($face) return 'цвет улицы — ' . $names[$face];
         return '';
     }
 

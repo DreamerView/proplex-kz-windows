@@ -73,6 +73,37 @@ final class GlassSpec
         return $out;
     }
 
+    /**
+     * Камеры стеклопакета (дистанционные рамки) по формуле — для раскроя спейсера: снаружи внутрь, у каждой —
+     * ширина рамки (первое число), газ (Ar / Kr) и остаток текста — тип рамки: «16Ar» → 16, Ar; «16TGI» → 16, тип «TGI»;
+     * «14 Ar Swisspacer» → 14, Ar, «Swisspacer». Камера без числа — mm = 0. Одинарное стекло и панель — пустой список.
+     * @return list<array{mm: float, gas: ?string, type: string}>
+     */
+    public static function frames(string $formula, string $kind = 'glass'): array
+    {
+        if ($kind === 'panel') return [];
+        $out = [];
+        // Дефис между буквами — часть названия стекла («Low-E»), не граница камеры
+        foreach (preg_split('/(?<!\p{L})-|-(?!\p{L})/u', trim($formula)) as $i => $t) {
+            if ($i % 2 === 0) continue; // стекло
+            $t = trim($t);
+            $mm = 0.0;
+            if (preg_match('/^(\d+(?:[.,]\d+)?)\s*(.*)$/u', $t, $m)) { $mm = (float)str_replace(',', '.', $m[1]); $t = trim($m[2]); }
+            $gas = null;
+            // Газ — сразу после числа («16Ar», «16ArTGI») или отдельным словом («16 TGI Ar», «аргон»)
+            // (после «Ar» не строчная буква: «ArTGI» — аргон и TGI, «Armaflex» — не газ)
+            if (preg_match('/^([Aa][Rr]|[Kk][Rr])(?![a-zа-яё])/u', $t, $g)) {
+                $gas = strcasecmp($g[1], 'kr') === 0 ? 'Kr' : 'Ar';
+                $t = trim(substr($t, 2));
+            } elseif (preg_match('/(?<![\p{L}])(ar|kr|argon|krypton|аргон|криптон)(?![\p{L}])/iu', $t, $g)) {
+                $gas = in_array(mb_strtolower($g[1]), ['kr', 'krypton', 'криптон'], true) ? 'Kr' : 'Ar';
+                $t = trim((string)preg_replace('/(?<![\p{L}])' . preg_quote($g[1], '/') . '(?![\p{L}])/u', '', $t, 1));
+            }
+            $out[] = ['mm' => $mm, 'gas' => $gas, 'type' => trim($t, " \t,;+/")];
+        }
+        return $out;
+    }
+
     /** Одно стекло: толщина + вид. 3.3.1 — триплекс (два стекла по 3 мм и плёнка). */
     private static function pane(string $t): string
     {

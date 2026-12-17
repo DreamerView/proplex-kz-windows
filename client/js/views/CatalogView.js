@@ -169,8 +169,11 @@ export default {
           <p>Цена — себестоимость за единицу. Поставщика выбирают при заявке — в таблицах его нет.
           Кратность — упаковка или хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
           Армирование — в разделе <router-link to="/catalog/reinf">«Армирование»</router-link>, доборы — в <router-link to="/catalog/addons">«Доборах»</router-link>,
-          подоконники и откосы — в <router-link to="/catalog/sills">«Подоконниках, отливах, откосах»</router-link>.</p></details>
-        <editable-table table="articles" :cols="articleColsAll" :filter="articleFilter" :defaults="{ role: roleFilter || 'kit', system_id: sysIdFilter }" @changed="patchLookup('articles', $event)"/>
+          подоконники и откосы — в <router-link to="/catalog/sills">«Подоконниках, отливах, откосах»</router-link>.</p>
+          <p>Стеклопакеты своего производства: спейсер (хлыст — длина в «Хлыст, мм»), уголки и прямые соединители рамки, бутил, тиокол, молекулярное сито — роли «Стеклопакет: …».
+          По ним считаются раскрой рамок и расход для цеха и закупки, а у стеклопакетов с галочкой «Своя сборка» («Заполнения») — и цена: стёкла за м² + эти материалы
+          (спейсер — за метр; цена за хлыст делится на его длину). Ширина рамки, вид и бутил видны при выборе роли.</p></details>
+        <editable-table table="articles" :cols="articleColsAll" :filter="articleFilter" :defaults="{ role: roleFilter || 'kit', system_id: sysIdFilter, ...(roleFilter === 'spacer' ? { spacer_butyl: 0 } : {}) }" @changed="patchLookup('articles', $event)"/>
       </template>
       <template v-else-if="table === 'reinf'">
         <reinf-matrix/>
@@ -199,10 +202,14 @@ export default {
           <details class="fold cat-how cat-how--inline"><summary>Как устроено</summary>
             <p>Дерево: <b>группа → вид стекла → толщины</b> — так же в подборе конструктора. Щёлкните по группе, чтобы раскрыть.
               Позиции одного вида (например, «Бронза» 24 / 32 / 40 мм) — с одинаковым «Видом». <b>Закалка — не отдельная позиция</b>, а опция ниже:
-              любой стеклопакет можно сделать калёным в ячейке конструктора. «Сечение» рисуется по формуле: 4-16-4i — два стекла и рамка.</p></details>
+              любой стеклопакет можно сделать калёным в ячейке конструктора. «Сечение» рисуется по формуле: 4-16-4i — два стекла и рамка.</p>
+            <p><b>Своя сборка</b> — стеклопакет собираем сами: «Цена м²» — только стёкла, а рамка (спейсер с запасом на раскрой, уголки или
+              соединители), бутил, тиокол и молекулярное сито считаются по размеру стеклопакета отдельными строками спецификации (раздел
+              «Стеклопакеты», та же наценка). Материалы и нормы — «Номенклатура и цены» (роли «Стеклопакет: …») и «Правила → Стеклопакеты».
+              Без галочки — заказной: цена м² — готовый стеклопакет, в раскрой спейсера он не идёт.</p></details>
         </div>
         <editable-table table="glass" :cols="glassCols" group-by="category" :groups="GLASS_GROUPS" collapsible :row-sort="glassSort"
-          :defaults="{ kind: 'glass', thickness: 24, chambers: 1, min_area: 0.3, sort: 100, subgroup: null, tint: '#bcdcf0' }" @changed="loadGlassStats"/>
+          :defaults="{ kind: 'glass', thickness: 24, chambers: 1, min_area: 0.3, sort: 100, subgroup: null, tint: '#bcdcf0', igu_own: 0 }" @changed="loadGlassStats"/>
         <details class="fold" style="margin-top: 10px">
           <summary>Опции стекла: закалка (калёное), плёнки, аргон, раскладка <small>для любого стеклопакета, выбираются в ячейке</small></summary>
           <editable-table table="glass_options" :cols="glassOptCols" :defaults="{ min_area: 0.3, sort: 100 }"/>
@@ -332,6 +339,8 @@ export default {
         <editable-table table="mount_fixings" :cols="fixCols" group-by="grp" :group-labels="fixGrpLabels" :defaults="{ kind: 'screw', step_mm: 700, offset_mm: 150, add_qty: 0, sort: 100 }" @changed="loadFix"/>
         <h3 class="cat-h3">Слои монтажного шва</h3>
         <editable-table table="seam_layers" :cols="seamCols" group-by="layer" :group-labels="SEAM_LABELS" :defaults="{ layer: 'out', per: 'frame_m', qty: 1, sort: 100 }"/>
+        <p class="muted small">Ширина ленты пишется в её названии в спецификации («Лента диффузионная 100 мм»). В расчёте в окне «Монтаж» можно выбрать другую: если в справочнике есть та же лента этой ширины (ширина в названии товара), берётся она со своей ценой, иначе — та же лента по своей цене.</p>
+        <settings-form grp="mount"/>
         <h3 class="cat-h3">Услуги <small>доставка, кран, манипулятор, демонтаж…</small></h3>
         <editable-table table="install_services" :cols="svcCols" :defaults="{ unit: 'шт', per: 'item', qty: 1, sort: 100 }"/>
         <h3 class="cat-h3">Монтажные материалы <small>цены крепежа, лент, пены</small></h3>
@@ -556,11 +565,23 @@ export default {
       { f: 'glass_from', label: 'СП от, мм', type: 'int', w: 70, placeholder: '—', hint: 'Уплотнитель остекления и штапик: под стеклопакет от … мм. Пусто — под любой' },
       { f: 'glass_to', label: 'СП до, мм', type: 'int', w: 70, placeholder: '—', hint: 'Уплотнитель остекления и штапик: под стеклопакет до … мм' },
     ];
+    // Стеклопакеты своего производства: у спейсера — ширина рамки, вид, бутил, сборка; у уголков и прямых соединителей — ширина рамки.
+    // Видны только при фильтре по этим ролям
+    const SPACER_COLS = [
+      { f: 'spacer_w', label: 'Рамка, мм', type: 'num', w: 65, placeholder: '16', hint: 'Ширина дистанционной рамки (камеры стеклопакета), мм: «4-16-4» → 16. У уголков и прямых соединителей — к какой рамке (пусто — к любой)' },
+      { f: 'spacer_kind', label: 'Вид', type: 'select', w: 110, empty: '—', options: [{ v: 'alu', t: 'алюминиевый' }, { v: 'warm', t: 'тёплый' }],
+        hint: 'Тёплая рамка берётся, если у стеклопакета опция «Тёплая дистанционная рамка» или в формуле TGI, Swisspacer, Chromatech…; пусто — алюминиевый', roles: ['spacer'] },
+      { f: 'spacer_butyl', label: 'С бутилом', type: 'bool', hint: 'Бутил на спейсере уже нанесён (обычно хлысты 3 м) — бутил на такие рамки не считается', roles: ['spacer'] },
+      { f: 'spacer_build', label: 'Сборка рамки', type: 'select', w: 120, empty: 'по настройке', options: [{ v: 'cut', t: 'резка, уголки' }, { v: 'bend', t: 'гибка' }],
+        hint: 'Резка — 4 отрезка, углы на уголках; гибка — рамка из одного отрезка, стык — прямым соединителем. Пусто — как в «Сборке стеклопакетов»', roles: ['spacer'] },
+    ];
     const articleColsAll = computed(() => {
       const on = ['seal_contour', 'seal_glass', 'bead'].includes(roleFilter.value);
       const i = articleColsBase.findIndex((c) => c.f === 'unit');
       const extra = SEAL_COLS.map((c) => (on ? c : { ...c, more: true }));
-      return [...articleColsBase.slice(0, i + 1), ...extra, ...articleColsBase.slice(i + 1)];
+      const rf = roleFilter.value;
+      const igu = ['spacer', 'igu_key', 'igu_joint'].includes(rf) ? SPACER_COLS.filter((c) => !c.roles || c.roles.includes(rf)) : [];
+      return [...articleColsBase.slice(0, i + 1), ...igu, ...extra, ...articleColsBase.slice(i + 1)];
     });
     const shapeName = (v) => SHAPES.find((x) => x.v === v)?.t || '';
     const catRows = computed(() => lookups.reinf_catalog || []);
@@ -866,7 +887,9 @@ export default {
       { f: 'subgroup', label: 'Вид', type: 'text', w: 150, hint: 'Вид стекла: Прозрачное, Бронза, Кризет… Одинаковый вид — одна строка в подборе, толщины кнопками' },
       { f: 'formula', label: 'Формула', type: 'text', w: 150, hint: 'Для стекольщика: 4-16-4i (i — энергосберегающее), 3.3.1 — триплекс, 4сат — матовое, 4бронза / 4голуб / 4зел — цветное, 4кризет — узорчатое, Ar — аргон' },
       { f: 'thickness', label: 'Толщ.', type: 'int', w: 55 }, { f: 'chambers', label: 'Камер', type: 'int', w: 55 },
-      { f: 'price_m2', label: 'Цена м²', type: 'num', w: 85 },
+      { f: 'price_m2', label: 'Цена м²', type: 'num', w: 85, hint: 'Заказной стеклопакет — цена готового за м². Со «Своей сборкой» — только стёкла (без рамки и герметиков)' },
+      { f: 'igu_own', label: 'Своя сборка', type: 'bool', w: 70,
+        hint: 'Галочка — стеклопакет собираем сами: «Цена м²» — только стёкла, а спейсер (с запасом на раскрой), бутил, тиокол, молекулярное сито, уголки и соединители считаются в цене изделия отдельными строками по нормам «Правила → Стеклопакеты». Такие стеклопакеты идут в раскрой спейсера и на участок сборки. Без галочки — заказной: «Цена м²» — готовый стеклопакет. В изделии можно отметить иначе («Армирование» → «Своя сборка»). У панелей и одинарного стекла не действует' },
       { f: 'name', label: 'Название', type: 'text', w: 230 },
       { f: 'category', label: 'Группа', type: 'select', options: GLASS_GROUPS.map((g) => ({ v: g, t: g })), w: 180, more: true },
       { f: 'kind', label: 'Тип', type: 'select', options: [{ v: 'glass', t: 'Стекло / СП' }, { v: 'panel', t: 'Панель' }], w: 110, more: true },

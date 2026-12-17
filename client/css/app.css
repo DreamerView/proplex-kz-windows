@@ -5434,3 +5434,320 @@ svg.asm .asm-dim text { font: 700 17px "Segoe UI", sans-serif; fill: #8a4b26; te
   .prod-add__btn { height: 100%; min-height: 40px; }
   .prod-add__menu { left: auto; right: 0; bottom: auto; top: calc(100% + 4px); }
 }
+
+/* ===== v109: дата и время печати на этикетках ===== */
+/* Последней строкой справа внизу — видно и на 58×40; рядом со штрихкодом не влезает — правая часть уходит под него, а не обрезается */
+.lb__foot { flex-wrap: wrap; row-gap: .4mm; }
+.lb__dt { display: block; }
+/* Просмотр на экране: серая заготовка «дд.мм.гггг чч:мм» (этикетка всегда белая — в обеих темах) */
+.lb__dt.is-ph, .lb__dt.is-ph b { color: #8a8a8a; font-weight: 400; }
+
+/* ===== v112: ширина монтажных лент в окне «Монтаж» ===== */
+.mount-tape { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--c-muted); }
+.mount-tape select { height: 32px; min-height: 32px; padding-top: 2px; padding-bottom: 2px; font-size: 13px; width: auto; max-width: 220px; color: var(--c-text); }
+.mount-tape__n { width: 80px; height: 32px; min-height: 32px; padding: 2px 6px; font-size: 13px; text-align: center; color: var(--c-text); }
+
+/* ===== v110: своя сборка стеклопакета ===== */
+/* Окно «Армирование и цена стекла»: галочка «Своя сборка стеклопакетов» и пояснение под ней */
+.ctor-bar .bar-drop__body .v110-igu-own { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; font-size: 12.5px; color: var(--c-text); cursor: pointer; }
+.ctor-bar .bar-drop__body .v110-igu-own input { margin: 0; }
+.ctor-bar .bar-drop__body .v110-igu-note { margin: 0 0 8px 22px; max-width: 300px; }
+/* Вкладка «Заполнения»: метка у стеклопакета своей сборки */
+.v110-own-badge { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; font-size: 10.5px; line-height: 1.6; white-space: nowrap; vertical-align: 1px;
+  background: var(--c-primary-soft); color: var(--c-primary); border: 1px solid var(--c-primary-line); }
+
+/* ===== v110: раскрой спейсера стеклопакетов (рамки) ===== */
+/* Офис: «Раскрой → Рамки» и вкладка «Стекло» задания — группы спейсера, пачки хлыстов, рамки для сборки, материалы */
+.sp-opts { margin-top: 4px; }
+/* пальцем на планшете — кнопки выбора крупнее */
+@media (pointer: coarse) { .sp-opts .seg button { padding: 9px 14px; } .sp-opts .ig { height: 40px; } .sp-vars .gc-chip { min-height: 44px; } }
+.sp-opts .ig { width: 120px; }
+.sp-opts .ig input { text-align: center; font-variant-numeric: tabular-nums; }
+.sp-defaults { margin-top: 6px; }
+.sp-skip { margin: 4px 0; }
+.sp-groups { display: grid; gap: 10px; margin-top: 10px; min-width: 0; }
+.sp-group { min-width: 0; border-left: 4px solid var(--c-border); }
+.sp-group--alu { border-left-color: #8592a2; }
+.sp-group--warm { border-left-color: #c9772f; }
+.sp-group__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.sp-group__t { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.sp-w { font-size: 22px; font-weight: 750; line-height: 1; color: var(--c-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-w small { margin-left: 2px; font-size: 12px; font-weight: 600; color: var(--c-muted); }
+.sp-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.sp-group__name { font-size: 13px; color: var(--c-ink-2, var(--c-text)); min-width: 0; }
+.sp-group__name em { font-style: normal; color: var(--c-warn); }
+.sp-group__info { margin: 4px 0 0; }
+.sp-vars { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.sp-vars .gc-chip { display: inline-grid; justify-items: center; gap: 0; min-height: 40px; line-height: 1.2; }
+.sp-vars .gc-chip span { font-weight: 650; font-variant-numeric: tabular-nums; }
+.sp-vars .gc-chip small { font-size: 11px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.sp-vars .gc-chip.is-on small { color: inherit; }
+.sp-note { margin: 8px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--c-tint, var(--c-surface-2)); font-size: 12.5px; color: var(--c-text); }
+.sp-note .btn { margin-left: 6px; }
+.sp-note--shape { border-left: 3px solid var(--c-warn); }
+.sp-bundles { display: grid; gap: 8px; margin-top: 10px; min-width: 0; }
+.sp-bundle { min-width: 0; padding: 6px 8px 8px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface); }
+.sp-bundle.is-pack { border-left: 4px solid var(--c-primary); }
+.sp-bundle__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 6px; font-size: 13px; }
+.sp-bundle__n { font-size: 14px; }
+.sp-bundle__k { padding: 1px 8px; border-radius: 6px; background: var(--c-primary-soft); color: var(--c-primary); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-bundle__t b { font-variant-numeric: tabular-nums; }
+.sp-bundle__mk { display: block; margin-top: 4px; font-size: 11.5px; color: var(--c-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-frames { margin-top: 10px; }
+.sp-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.sp-table { min-width: 560px; }
+.sp-table th, .sp-table td { vertical-align: middle; }
+.sp-table td.c, .sp-table th.c { text-align: center; font-variant-numeric: tabular-nums; }
+.sp-table td { padding-top: 4px; padding-bottom: 4px; border-bottom-color: var(--c-border); }
+.sp-table__grp td { padding-top: 8px; font-weight: 650; color: var(--c-text); background: var(--c-surface-2); }
+.sp-table__sum td { border-top: 1.5px solid var(--c-border); font-weight: 650; }
+.sp-sub td:first-child { padding-left: 18px; color: var(--c-muted); }
+.sp-marks { max-width: 320px; color: var(--c-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-legend { margin-top: 10px; }
+/* Задание → «Стекло»: заголовок раздела рамок с кнопкой «Скрыть / Показать» */
+.jv-sub--igu { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 14px; }
+.jv-sub--igu small { font-size: 12px; font-weight: 400; }
+@media (max-width: 700px) {
+  .sp-w { font-size: 19px; }
+  .sp-group__head .gc-group__kpi { width: 100%; }
+  .sp-marks { max-width: 180px; }
+}
+/* Печать «Карта раскроя спейсера» */
+@media print {
+  .sp-print .cxp-n .sp-pk { margin-top: .6mm; padding: 0 1mm; border: .3mm solid #000; border-radius: .8mm; font-size: 8pt; font-weight: 800; white-space: nowrap; }
+  .sp-print .sp-ptext { margin-bottom: .8mm; font-size: 9.5pt; }
+  .sp-print .cxp-table td.c, .sp-print .cxp-table th.c { text-align: center; vertical-align: middle; }
+  .sp-print .sp-pmarks { font-size: 7.5pt; color: #333; }
+  .sp-print .sp-pnote { margin: 1mm 0 0; font-size: 8.5pt; }
+  .sp-print .sp-pframes, .sp-print .sp-pcons { break-inside: auto; }
+  .sp-print .sp-pwarn { margin: 0; padding-left: 5mm; font-size: 8.5pt; }
+}
+
+/* Планшет цеха, участок «Стеклопакеты»: пачка одинаковых хлыстов — синяя полоса и «×12 хл.» белым по синему (пила режет её разом) */
+.sx-cut__row.is-pack { box-shadow: inset 5px 0 0 var(--sx-info, #3a6ea5), 0 0 0 1px rgba(58, 110, 165, .3); }
+.sx-cut__row.is-pack .sx-cut__no small, .sx-cut__row.is-pack .sx-cut__top small { margin-top: 3px; padding: 1px 7px; border-radius: 6px; background: #3a6ea5; color: #fff;
+  font-size: 14px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sx-cut__row.is-pack .sx-cut__top small { margin-top: 0; font-size: 13px; }
+.sx-cutfull .sx-cut__row.is-pack { box-shadow: inset 5px 0 0 #5b9be0, 0 0 0 1px rgba(91, 155, 224, .4); }
+.sx-cutfull .sx-cut__row.is-pack .sx-cut__no small, .sx-cutfull .sx-cut__row.is-pack .sx-cut__top small { background: #3f7fc8; color: #fff; font-size: 16px; }
+/* Рамки и материалы: числа — по центру, отметка «собрано» — круг крупно под палец */
+.sx-igut th.c, .sx-igut td.c { text-align: center; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.sx-igut td { vertical-align: middle; }
+.sx-igut__h { margin: 14px 0 6px; }
+.sx-igut__h small { font-weight: 500; color: var(--sx-muted); }
+.sx-igut__size { font-size: 1.12em; white-space: nowrap; }
+.sx-igut__n { font-size: 1.2em; }
+.sx-igut__wins { display: flex; flex-wrap: wrap; gap: 4px; min-width: 120px; }
+.sx-igut__sub td:first-child { padding-left: 22px; color: var(--sx-muted); }
+.sx-igut__tick { display: inline-grid; place-items: center; width: 48px; height: 48px; margin: -6px 0; padding: 0; border: 0; border-radius: 12px; background: none; cursor: pointer; touch-action: manipulation; }
+.sx-igut__tick:active { transform: scale(.94); }
+.sx-igut__tick .sx-unit__box { width: 32px; height: 32px; }
+.sx-igut tr.is-done > td { background: var(--sx-ok-tint); }
+.sx-igut tr.is-done .sx-unit__box { background: var(--sx-ok-fill); border-color: var(--sx-ok-fill); }
+.sx-igut tr.is-done .sx-unit__box svg { stroke-dashoffset: 0; }
+
+/* ===== v111: дилеры — раздел дилера (мои заказы, заказ, КП клиенту), конструктор у дилера, «Дилеры» в администрировании, блок «Дилер» в заказе ===== */
+/* Раздел дилера — под планшет у клиента дома: кнопки и поля не ниже 44 px, плитки выбора крупные, числа — по центру */
+.dlr { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.dlr .dlr-btn, .dkp-bar .dlr-btn { min-height: 44px; padding: 10px 18px; font-size: 15px; border-radius: 10px; }
+.dlr .dlr-btn .ico { width: 18px; height: 18px; }
+.dlr-btn--main { padding-inline: 22px !important; }
+.dlr .dlr-btn--danger { color: var(--c-danger); }
+.dlr .dlr-btn--danger:hover { border-color: var(--c-danger); background: var(--c-surface); }
+.dlr-head { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
+.dlr-head__who { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.dlr-head__who h2 { margin: 0; font-size: 20px; }
+.dlr-head__who small { color: var(--c-muted); font-size: 13px; }
+.dlr-tel { margin-left: 6px; white-space: nowrap; }
+.dlr-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dlr-chips { display: flex; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; }
+.dlr-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px; font: inherit; font-size: 14px; color: var(--c-text);
+  background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 999px; cursor: pointer; touch-action: manipulation; }
+.dlr-chip b { min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--c-tint); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+.dlr-chip:hover { border-color: var(--c-primary-line); }
+.dlr-chip.is-on { border-color: var(--c-primary); background: var(--c-primary-soft); color: var(--c-primary-hover); font-weight: 600; }
+.dlr-chip.is-on b { background: var(--c-surface); }
+.dlr-search { flex: 0 1 260px; min-height: 44px; }
+.dlr-empty { justify-items: start; }
+.dlr-empty p { margin: 0; max-width: 620px; }
+.dlr-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; }
+.dlr-card { display: grid; gap: 8px; align-content: start; padding: 14px 16px; color: var(--c-text); background: var(--c-surface); border: 1px solid var(--c-border);
+  border-radius: var(--radius); box-shadow: var(--shadow); text-decoration: none !important; transition: border-color .15s, transform .1s; touch-action: manipulation; }
+.dlr-card:hover { border-color: var(--c-primary-line); }
+.dlr-card:active { transform: scale(.99); }
+.dlr-card--draft { border-style: dashed; }
+.dlr-card--lost { opacity: .7; }
+.dlr-card__top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.dlr-card__no { font: 700 17px/1.2 var(--font-head); font-variant-numeric: tabular-nums; }
+.dlr-card__date { color: var(--c-muted); font-size: 12.5px; }
+.dlr-card__top .dlr-badge { margin-left: auto; }
+.dlr-badge { font-size: 12.5px; padding: 3px 11px; }
+.dlr-badge--lg { font-size: 14px; padding: 5px 14px; }
+.dlr-card__client { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlr-card__client small { font-weight: 400; color: var(--c-muted); }
+.dlr-card__nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.dlr-card__nums > div { display: grid; justify-items: center; align-content: center; gap: 1px; padding: 6px 8px; border-radius: 8px; background: var(--c-surface-2); text-align: center; }
+.dlr-card__nums dt { font-size: 11px; color: var(--c-muted); text-transform: uppercase; letter-spacing: .05em; }
+.dlr-card__nums dd { display: grid; justify-items: center; margin: 0; font: 700 16px/1.25 var(--font-head); font-variant-numeric: tabular-nums; }
+.dlr-card__nums dd small { font: 400 11.5px/1.3 var(--font); color: var(--c-muted); }
+.dlr-card__nums .dlr-debt { color: var(--c-danger); font-weight: 600; }
+.dlr-card__foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; }
+.dlr-card__foot span { display: grid; gap: 1px; min-width: 0; }
+.dlr-card__foot i { font-style: normal; font-size: 11px; color: var(--c-muted); text-transform: uppercase; letter-spacing: .05em; }
+.dlr-card__foot .is-empty { color: var(--c-faint); }
+/* Кнопка-иконка под палец */
+.dlr-ib { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: var(--c-ink-2); background: var(--c-surface);
+  border: 1px solid var(--c-border); border-radius: 10px; cursor: pointer; text-decoration: none !important; touch-action: manipulation; }
+.dlr-ib:hover { border-color: var(--c-primary-line); color: var(--c-primary); }
+.dlr-ib .ico { width: 20px; height: 20px; }
+.dlr-ib--danger:hover { border-color: var(--c-danger); color: var(--c-danger); }
+/* Шаги заказа и ход в цеху: кружок с номером (сделано — ✓), подпись под ним; на узком экране — прокрутка вбок */
+.dlr-steps, .dlr-prog { list-style: none; display: flex; gap: 0; margin: 0; padding: 4px 0 2px; overflow-x: auto; scrollbar-width: thin; }
+.dlr-steps li, .dlr-prog li { position: relative; display: grid; justify-items: center; gap: 4px; flex: 1 0 84px; min-width: 84px; text-align: center; font-size: 12.5px; color: var(--c-muted); }
+.dlr-steps li::before, .dlr-prog li::before { content: ""; position: absolute; top: 15px; left: -50%; right: 50%; height: 3px; background: var(--c-tint-2); }
+.dlr-steps li:first-child::before, .dlr-prog li:first-child::before { display: none; }
+.dlr-steps i, .dlr-prog i { position: relative; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; font-style: normal; font-weight: 700;
+  font-size: 13px; background: var(--c-surface); border: 2px solid var(--c-tint-2); color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.dlr-steps span, .dlr-prog span { display: grid; gap: 1px; line-height: 1.25; }
+.dlr-prog span small { font-size: 12px; font-weight: 700; color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
+.dlr-steps li.is-done, .dlr-prog li.is-done { color: var(--c-text); }
+.dlr-steps li.is-done i, .dlr-prog li.is-done i { background: var(--c-ok); border-color: var(--c-ok); color: #fff; }
+.dlr-steps li.is-done::before, .dlr-steps li.is-cur::before, .dlr-prog li.is-done::before, .dlr-prog li.is-part::before { background: var(--c-ok); }
+.dlr-steps li.is-cur { color: var(--c-text); font-weight: 700; }
+.dlr-steps li.is-cur i { background: var(--c-primary); border-color: var(--c-primary); color: #fff; box-shadow: 0 0 0 4px var(--c-primary-soft); }
+.dlr-prog li.is-part { color: var(--c-text); }
+.dlr-prog li.is-part i { border-color: var(--c-warn); color: var(--c-warn); background: var(--c-surface); }
+.dlr-prog li.is-part small { color: var(--c-warn); }
+/* Плитки выбора (как будет платить) */
+.dlr-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.dlr-tile { min-height: 48px; padding: 8px 12px; font: inherit; font-size: 14px; line-height: 1.25; color: var(--c-text); background: var(--c-surface); border: 1px solid var(--c-border);
+  border-radius: 10px; cursor: pointer; text-align: center; touch-action: manipulation; }
+.dlr-tile:hover:not(:disabled) { border-color: var(--c-primary-line); }
+.dlr-tile.is-on { border-color: var(--c-primary); background: var(--c-primary-soft); color: var(--c-primary-hover); font-weight: 700; box-shadow: 0 0 0 1px var(--c-primary) inset; }
+.dlr-tile:disabled { cursor: default; opacity: .75; }
+/* Заказ дилера */
+.dlo-head { gap: 12px; }
+.dlo-head__top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dlo-head__t { display: grid; gap: 1px; flex: 1 1 200px; min-width: 0; }
+.dlo-head__t h2 { margin: 0; font-size: 21px; }
+.dlo-head__t small { color: var(--c-muted); font-size: 13px; }
+.dlo-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.dlo-hint { margin: 0; }
+.dlo-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 14px; align-items: start; }
+.dlo-main, .dlo-side { display: grid; gap: 14px; min-width: 0; align-content: start; }
+.dlo-ready { margin: 0; font-size: 14px; }
+.dlo-item { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 12px 0; border-top: 1px solid var(--c-tint-2); }
+.dlo-item__pic { display: grid; place-items: center; height: 120px; padding: 6px; border-radius: 10px; background: var(--c-surface-2); }
+.dlo-item__pic .drawing { max-width: 100%; max-height: 108px; }
+a.dlo-item__pic:hover { box-shadow: inset 0 0 0 1px var(--c-primary-line); }
+.dlo-item__body { display: grid; gap: 6px; min-width: 0; }
+.dlo-item__title { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; font-size: 15px; }
+.dlo-qty { padding: 1px 8px; border-radius: 999px; background: var(--c-tint); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dlo-spec { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 14px; margin: 0; font-size: 13px; }
+.dlo-spec > div { display: grid; gap: 0; min-width: 0; }
+.dlo-spec dt { font-size: 11px; color: var(--c-muted); text-transform: uppercase; letter-spacing: .04em; }
+.dlo-spec dd { margin: 0; overflow-wrap: anywhere; }
+.dlo-warns { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--c-warn); }
+.dlo-item__price { display: grid; justify-items: center; align-content: start; gap: 1px; min-width: 128px; text-align: center; font-variant-numeric: tabular-nums; }
+.dlo-item__price b { font: 700 16px/1.3 var(--font-head); }
+.dlo-item__price small { font-size: 12px; color: var(--c-muted); }
+.dlo-k { margin-top: 4px; font-size: 10.5px; font-weight: 700; color: var(--c-faint); text-transform: uppercase; letter-spacing: .06em; }
+.dlo-item__price .dlo-retail { color: var(--c-primary-hover); }
+.dlo-item__acts { display: flex; gap: 6px; margin-top: 8px; }
+.dlo-sum { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 14px; }
+.dlo-sum td { padding: 8px 4px; border-top: 1px solid var(--c-tint-2); vertical-align: middle; }
+.dlo-sum td small { color: var(--c-muted); }
+.dlo-sum td.c, .dlo-pays__t td.c { width: 1%; padding-inline: 12px; text-align: center; vertical-align: middle; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dlo-sum__total td { font: 700 17px/1.3 var(--font-head); border-top: 2px solid var(--c-text); }
+/* Поля заказа: подпись над полем, высота под палец */
+.dlo-f { display: grid; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--c-ink-2); }
+.dlr .dlo-f input, .dlr .dlo-f textarea { min-height: 44px; font-size: 15px; font-weight: 400; }
+.dlr .dlo-f--num input { text-align: center; font-variant-numeric: tabular-nums; }
+.dlo-mk__row { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: end; }
+.dlo-mk__sum { display: grid; justify-items: center; align-content: center; min-height: 44px; padding: 4px 10px; border-radius: 10px; background: var(--c-primary-soft); text-align: center; }
+.dlo-mk__sum span { font-size: 11px; font-weight: 700; color: var(--c-ink-2); text-transform: uppercase; letter-spacing: .06em; }
+.dlo-mk__sum b { font: 700 19px/1.2 var(--font-head); color: var(--c-primary-hover); font-variant-numeric: tabular-nums; }
+.dlo-mk p, .dlo-client p { margin: 0; }
+.dlo-ro { display: grid; gap: 6px; margin: 0; font-size: 14px; }
+.dlo-ro > div { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; }
+.dlo-ro dt { color: var(--c-muted); font-size: 12.5px; }
+.dlo-ro dd { margin: 0; overflow-wrap: anywhere; }
+.dlo-pick__row { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 10px; }
+.dlr .dlo-f--time input { text-align: center; }
+.dlo-pays__t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.dlo-pays__t td { padding: 7px 4px; border-bottom: 1px solid var(--c-tint-2); vertical-align: middle; }
+.dlo-pays__sum { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dlo-pays__sum > div { display: grid; justify-items: center; align-content: center; gap: 1px; padding: 8px; border-radius: 10px; background: var(--c-surface-2); text-align: center; }
+.dlo-pays__sum span { font-size: 11px; font-weight: 700; color: var(--c-muted); text-transform: uppercase; letter-spacing: .06em; }
+.dlo-pays__sum b { font: 700 17px/1.25 var(--font-head); font-variant-numeric: tabular-nums; }
+.dlo-pays__sum .is-debt { background: #fdecee; }
+.dlo-pays__sum .is-debt b, .dlo-pays__sum .is-debt span { color: var(--c-danger); }
+.dlo-mgr p { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
+.dlo-call { font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) { .dlo-grid { grid-template-columns: minmax(0, 1fr); } .dlo-side { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); } }
+@media (max-width: 640px) {
+  .dlo-item { grid-template-columns: 96px minmax(0, 1fr); }
+  .dlo-item__pic { height: 96px; }
+  .dlo-item__price { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); justify-items: stretch; align-items: center; gap: 6px; }
+  .dlo-item__acts { justify-content: center; margin-top: 0; }
+  .dlr-search { flex: 1 1 100%; }
+  .dlr .dlr-btn--main { flex: 1 1 100%; }
+  .dlo-acts .dlr-btn { flex: 1 1 100%; }
+}
+/* КП дилера: панель над листом (наценка только для этого КП) */
+.dkp-bar { gap: 10px 14px; }
+.dkp-mk { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.dkp-mk input { width: 76px; min-height: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+/* Конструктор у дилера: цена для клиента под его ценой; имя клиента нового черновика */
+.price-card__retail { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 2px; padding: 5px 8px; border-radius: 8px; background: var(--c-primary-soft); }
+.price-card__retail span { display: grid; font-size: 12px; color: var(--c-ink-2); }
+.price-card__retail small { font-size: 11px; color: var(--c-muted); }
+.price-card__retail b { font-size: 17px; color: var(--c-primary-hover); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.deal-box__row .deal-box__in { flex: 1; min-width: 0; padding: 4px 6px; font-size: 12.5px; }
+/* Администрирование → Дилеры */
+.dls { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.dls__cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(360px, 1fr); gap: 14px; align-items: start; }
+.dls-list__head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.dls-list__head > small { flex: 1 1 auto; }
+.dls-t td, .dls-t th { padding: 9px 8px; }
+.dls-t th.c, .dls-t td.c { text-align: center; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.dls-t tbody tr { cursor: pointer; }
+.dls-t tbody tr:hover td { background: var(--c-surface-2); }
+.dls-t tr.is-on td { background: var(--c-primary-soft); }
+.dls-t tr.is-off td { color: var(--c-muted); }
+.dls-t__sub { display: block; font-size: 11.5px; font-weight: 400; }
+.dls-ed__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dls-ed__head > div { display: grid; flex: 1 1 160px; min-width: 0; }
+.dls-ed__head .sw { align-self: center; }
+.dls-h { margin: 6px 0 0; font-size: 13px; }
+.dls-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.dls-wide { grid-column: 1 / -1; }
+.dls-req { margin-left: 2px; font-style: normal; color: var(--c-danger); }
+.dls .dls-num { text-align: center; font-variant-numeric: tabular-nums; }
+.dls-ed__foot { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding-top: 4px; border-top: 1px solid var(--c-border); }
+.dls-ed__foot > span { margin-right: auto; }
+.dls-login { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--c-border); border-radius: var(--radius-sm); background: var(--c-surface-2); }
+.dls-login.is-off { opacity: .7; }
+.dls-login__who { display: grid; flex: 1 1 160px; min-width: 0; }
+.dls-login__pw { flex: 1 1 180px; width: auto; }
+.dls-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px; border: 1px dashed var(--c-primary-line); border-radius: var(--radius-sm); }
+.dls-add__btns { grid-column: 1 / -1; display: flex; gap: 8px; }
+.dls-addbtn { justify-self: start; }
+@media (max-width: 1360px) { .dls__cols { grid-template-columns: minmax(0, 1fr); } }
+.dls-t td:first-child { min-width: 160px; }
+.dls-t td.c { white-space: nowrap; }
+@media (max-width: 560px) { .dls-grid, .dls-add { grid-template-columns: minmax(0, 1fr); } }
+.usr-dealer { max-width: 420px; }
+/* Список заказов: заказ дилера — метка «Дилер: …», фильтр «Дилерские» */
+.ord__dlrchip i { background: #8a6bd1; }
+.ord-dlrtag { display: inline-block; max-width: 100%; padding: 1px 8px; border-radius: 6px; background: #f0e9ff; color: #5b36b8; font-style: normal; font-weight: 700; font-size: 12.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+/* Заказ (менеджер): блок «Дилер» — та же строка-паспорт, ячейки по ширине */
+.ov-pass.ov-dealer { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 6px; background: linear-gradient(90deg, #f6f2ff, transparent 70%); }
+.ov-dealer__dt { display: flex; gap: 4px; min-width: 0; }
+.ov .ov-dealer__dt .ov-in { width: auto; min-width: 0; flex: 1 1 auto; margin: 0; }
+.ov .ov-dealer__dt input[type=time].ov-in { flex: 0 0 74px; text-align: center; }
+.ov-dealer__note { grid-column: 1 / -1; }
+html[data-theme="ocean"] .ov-pass.ov-dealer { background: linear-gradient(90deg, #eef0ff, transparent 70%); }
+html[data-theme="ocean"] .dlr-card, html[data-theme="ocean"] .dlr-tile, html[data-theme="ocean"] .dlr-ib { border-radius: 6px; }
+html[data-theme="ocean"] .dlr-card:hover { box-shadow: 0 0 0 1px var(--c-primary-line), var(--shadow); }

@@ -41,6 +41,7 @@ const NAV = [
   { group: 'Администрирование', items: [
     { label: 'Администрирование', icon: '⛁', tabs: [
       t('/users', 'Пользователи и права', (p) => p.startsWith('/users'), ['users']),
+      t('/dealers', 'Дилеры', (p) => p.startsWith('/dealers'), ['users']),
       t('/company', 'Компания и КП', (p) => p.startsWith('/company'), ['company']),
       t('/history', 'История изменений', (p) => p.startsWith('/history'), ['catalog', 'rules', 'users']),
       t('/system', 'Обновления и копии', (p) => p.startsWith('/system'), ['system']),
@@ -49,6 +50,12 @@ const NAV = [
     ] },
   ] },
 ];
+
+/** Меню дилера (роль dealer): расчёт по его цене и его заказы — больше ничего. */
+const DEALER_NAV = (path) => [{ group: 'Дилер', items: [
+  { label: 'Расчёт', icon: '⊞', tabs: [t('/calc', 'Расчёт', (p) => p.startsWith('/calc'))], to: '/calc', active: path.startsWith('/calc') },
+  { label: 'Мои заказы', icon: '▤', tabs: [t('/dealer', 'Мои заказы', (p) => p.startsWith('/dealer'))], to: '/dealer', active: path.startsWith('/dealer') },
+] }];
 
 /** Оформления: ключ (атрибут data-theme на <html>), название и образцы цвета для кнопки. */
 export const THEMES = [
@@ -167,6 +174,8 @@ export default {
     /** Меню — только разделы, на которые есть права. */
     nav() {
       const path = this.$route.path;
+      // Дилеру — только свой раздел: расчёт по его цене и его заказы (лицензии и оплаты программы ему не показываются)
+      if (this.auth.user?.role === 'dealer') return DEALER_NAV(path);
       return NAV.map((g) => ({
         ...g,
         items: g.items.map((i) => {

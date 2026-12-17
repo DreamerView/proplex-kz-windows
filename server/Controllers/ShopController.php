@@ -30,6 +30,7 @@ final class ShopController
         'profile' => 'Раскрой профиля', 'reinf' => 'Армирование (раскрой)', 'bead' => 'Раскрой штапика', 'mill' => 'Фрезеровка и дренаж', 'weld' => 'Сварка и сборка',
         'mullion' => 'Импосты', 'seal' => 'Уплотнитель', 'hardware' => 'Фурнитура', 'glass' => 'Резка стекла (карты листов)',
         'glazing' => 'Остекление', 'mosquito' => 'Москитные сетки', 'qc' => 'Контроль и упаковка', 'general' => 'Изделия (общее)',
+        'igu' => 'Сборка стеклопакетов (раскрой спейсера, рамки)',
     ];
     /** Единица сдельной расценки. */
     public const RATE_PER = ['item' => 'за изделие', 'sash' => 'за створку', 'pane' => 'за стекло', 'm2' => 'за м² изделия'];
@@ -598,6 +599,14 @@ final class ShopController
             $glassCut = GlassCutController::build(array_map('intval', $ids), $catalog, $opt['deduct'], $opt['temper_one'] === 'наружное') + ['options' => $opt,
                 'formats' => Database::pdo()->query('SELECT id, name, w, h, glass FROM ' . self::t('glass_sheets') . ' WHERE active = 1 ORDER BY sort, w, h, id')->fetchAll()];
         }
+        // Сборка стеклопакетов: раскрой спейсера пачками, рамки для сборки, расход бутила, тиокола, сита — без цен
+        // (как GET /cutting/spacers; pref, mode, bundle, bar[группа] из запроса — тот же выбор, что на странице раскроя)
+        $iguCut = null;
+        if ($st['view'] === 'igu') {
+            $ids = Database::pdo()->query('SELECT order_id FROM ' . self::t('job_orders') . ' WHERE job_id = ' . $job['id'])->fetchAll(\PDO::FETCH_COLUMN);
+            $q = array_map(fn($v) => is_scalar($v) ? (string)$v : '', array_intersect_key($r->query, ['pref' => 1, 'mode' => 1, 'bundle' => 1]));
+            $iguCut = SpacerCutController::build(array_map('intval', $ids), $q, is_array($r->query['bar'] ?? null) ? $r->query['bar'] : [], false);
+        }
         $orders = Database::pdo()->query('SELECT o.id, o.number, o.install_date, c.name client_name FROM ' . self::t('job_orders') . ' jo JOIN ' . self::t('orders')
             . ' o ON o.id = jo.order_id LEFT JOIN ' . self::t('clients') . ' c ON c.id = o.client_id WHERE jo.job_id = ' . $job['id'] . ' ORDER BY o.id')->fetchAll();
         $kitGroups = ['hardware' => ['Фурнитура', 'Фурнитура: крепёж и аксессуары'], 'seal' => ['Уплотнитель'], 'mosquito' => ['Москитные сетки'], 'qc' => ['Соединения и крепёж', 'Комплектующие и расходники']][$st['view']] ?? [];
@@ -610,7 +619,7 @@ final class ShopController
             'cutting' => $sheets['cutting'], 'bead_apart' => $beadApart, 'mosq_apart' => $mosqApart, 'mesh_cloth' => $meshCloth,
             'glass_cut' => $glassCut, 'errors' => $sheets['errors'],
             'hint' => self::stageHint($st), 'state' => self::state($job, $st, (int)$u['id'], $units),
-        ]];
+        ] + ($iguCut !== null ? ['igu_cut' => $iguCut] : [])];
     }
 
     /** Лёгкое обновление открытого задания: отметки и кто работает (планшет спрашивает раз в 20 секунд). */

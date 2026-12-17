@@ -37,6 +37,12 @@ export default {
           гарантии, риски и обязанности заказчика. График, гарантию и риски можно поменять в самом заказе («Условия объекта»).</p>
         <settings-form grp="object"/>
       </section>
+      <section class="card">
+        <h2 class="card__title">Дилеры</h2>
+        <p class="muted small">Общая скидка дилерам от обычной цены и можно ли им заказывать монтаж. Свою скидку, менеджера, реквизиты для их КП и входы —
+          в «Администрирование → <router-link to="/dealers">Дилеры</router-link>».</p>
+        <settings-form grp="dealer"/>
+      </section>
     </div>
 
     <template v-else>

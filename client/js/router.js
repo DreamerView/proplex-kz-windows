@@ -59,6 +59,8 @@ export const router = createRouter({
     { path: '/', redirect: '/orders' },
     { path: '/calc', component: ConstructorView, meta: { title: 'Быстрый расчёт', ctor: true, caps: ['calc'] } },
     { path: '/calc/:id(\\d+)', component: ConstructorView, meta: { title: 'Расчёт', ctor: true, caps: ['calc', 'orders', 'orders.view'] } },
+    // КП по быстрому расчёту, который ещё не сохранён в заказ: изделие из расчёта, заказчик — «Частное лицо»
+    { path: '/calc/kp', component: KpView, meta: { title: 'Коммерческое предложение', bare: true, caps: ['calc'] } },
     { path: '/orders', component: OrdersView, meta: { title: 'Заказы', caps: ['orders', 'orders.view'] } },
     { path: '/orders/:id(\\d+)', component: OrderView, meta: { title: 'Заказ', caps: ['orders', 'orders.view'] } },
     { path: '/orders/:orderId(\\d+)/items/new', component: ConstructorView, meta: { title: 'Новое изделие', ctor: true } },

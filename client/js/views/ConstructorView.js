@@ -1,5 +1,5 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue';
-import { can } from '../auth.js';
+import { can, auth } from '../auth.js';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, num, STATUS_TONE, date as fmtDate } from '../format.js';
@@ -491,7 +491,7 @@ export default {
                 <span>Видно изнутри <b>{{ jointNums.fin }} мм</b>, снаружи <b>{{ jointNums.fout }} мм</b></span>
                 <span v-if="jointNums.angle">Угол внутри помещения <b>{{ jointNums.angle }}°</b></span>
                 <span v-if="jointNums.angle && selJoint.g.dir === 'h' && ['bay', 'corner'].includes(selJointKind)"><b>Соединитель горизонтальный</b> — в объёме блоки не повернутся:
-                  эркер и угол ставят между блоками рядом (правая кнопка → «рядом»)</span>
+                  трубу с адаптером и угловой квадрат ставят между блоками рядом (правая кнопка → «рядом»)</span>
                 <span v-if="jointNums.axis">По каталогу: от оси до торца рамы <b>{{ jointNums.axis[0] }} мм</b>, до улицы {{ jointNums.axis[1] }}, до комнаты {{ jointNums.axis[2] }} —
                   зазор {{ jointNums.measure === 'in' ? 'по внутреннему контуру' : jointNums.measure === 'axis' ? 'по осям' : 'по наружному контуру' }}</span>
                 <small class="muted">Разрез сверху в масштабе: глубина рамы {{ sysDepth }} мм, ширина рамы {{ result?.geometry.frame_h }} мм.</small>
@@ -1132,6 +1132,7 @@ export default {
           <div class="save-box__name">
             <input v-model.trim="meta.name" placeholder="Название: Кухня, окно 1" title="Название позиции в заказе и КП" :disabled="orderLocked">
             <button type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
+            <button type="button" class="btn btn--sm btn--ghost" @click="openKp" :disabled="!result" :title="kpTitle">КП</button>
             <button class="btn btn--sm" @click="save" :disabled="!result || saving || orderLocked" :title="orderLocked ? 'Заказ закрыт замком — снимите замок в заказе' : null">Сохранить</button>
           </div>
           <!-- После обновления страницы открылся несохранённый вариант — тихой строкой у «Сохранить», а не плашкой над ценой -->
@@ -3606,7 +3607,7 @@ export default {
     }
 
     // ---------- Составные изделия: блоки и соединители ----------
-    const CONN_LABELS = { strip: 'Соединительный профиль', h: 'H-профиль', plate: 'Накладная планка', pipe: 'Соединительная труба', bay: 'Эркер', corner: 'Соединительный угол' };
+    const CONN_LABELS = { strip: 'Соединительный профиль', h: 'H-профиль', plate: 'Накладная планка', pipe: 'Соединительная труба', bay: 'Труба с адаптером', corner: 'Угловой квадрат 90°' };
     /** Соединители блоков — только настоящие виды (не адаптеры, пилястры, штульп и детали раздвижных). */
     const CONN_KINDS = ['strip', 'h', 'plate', 'pipe', 'bay', 'corner'];
     const connectors = computed(() => sysAddons.value.filter((a) => CONN_KINDS.includes(a.conn_kind)));
@@ -4125,6 +4126,28 @@ export default {
     }
 
     /** Сохранение позиции. В заказе — в заказ; в быстром расчёте — отдельно или в выбранный/новый заказ. */
+    /**
+     * «КП» сразу из расчёта, в новой вкладке. Расчёт сохранён в заказ и с тех пор не менялся — КП заказа (на клиента, с номером);
+     * иначе — КП по тому, что на экране: изделие, цена и описание — из расчёта, заказчик «Частное лицо» (страница /calc/kp).
+     */
+    const kpOrder = () => (calcId.value && JSON.stringify(c.value) === savedJson ? orderId.value || calcOrder.value?.id || null : null);
+    const kpTitle = computed(() => (orderId.value || calcOrder.value ? 'Коммерческое предложение по заказу — на клиента. Есть несохранённые правки — КП по экрану, «Частное лицо»'
+      : 'Коммерческое предложение по этому расчёту. Пока расчёт не сохранён в заказ клиента — заказчик «Частное лицо»'));
+    function openKp() {
+      if (!result.value) return;
+      const oid = kpOrder();
+      if (oid) { window.open(router.resolve(`/orders/${oid}/kp`).href, '_blank'); return; }
+      const r = result.value, tt = r.totals || {};
+      const item = { name: meta.name || 'Изделие', quantity: +tt.quantity || 1, total_price: +tt.price_total || 0,
+        snapshot: { geometry: r.geometry, description: r.description, totals: { breakdown: tt.breakdown || {}, laminated: !!tt.laminated } } };
+      try { localStorage.setItem('kp.draft', JSON.stringify({ item, manager: auth.user?.name || '', ts: Date.now() })); } catch {
+        saveOk.value = false;
+        saveMsg.value = 'Не хватило памяти браузера для КП';
+        return;
+      }
+      window.open(router.resolve('/calc/kp').href, '_blank');
+    }
+
     async function save(asNew = false, back = false) {
       if (orderLocked.value) { // ни статус, ни контрагент, ни позиция — до снятия замка
         saveOk.value = false;
@@ -4291,7 +4314,7 @@ export default {
       if (String(id ?? '') !== String(calcId.value ?? '')) load();
     });
 
-    return { hwView, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { openKp, kpTitle, hwView, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,

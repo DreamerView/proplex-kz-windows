@@ -595,16 +595,27 @@ final class CrmController
     public static function kp(Request $r, array $p): array
     {
         $order = self::order($r, $p)['data'];
+        return ['data' => ['order' => $order] + self::kpHead()];
+    }
+
+    /** Шапка КП: реквизиты компании и тексты КП, дата, срок действия, что показывать в описании. */
+    private static function kpHead(): array
+    {
         $set = Database::pdo()->query('SELECT skey, value FROM ' . Database::table('settings') . " WHERE grp IN ('company', 'kp') OR skey = 'lam_lead_days'")
             ->fetchAll(\PDO::FETCH_KEY_PAIR);
         $date = date('Y-m-d');
-        return ['data' => [
-            'order' => $order,
+        return [
             'company' => $set,
             'date' => $date,
             'valid_until' => date('Y-m-d', strtotime("$date +" . max(1, (int)($set['kp_validity_days'] ?? 14)) . ' days')),
             'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1',
-        ]];
+        ];
+    }
+
+    /** КП по несохранённому быстрому расчёту: только шапка — изделие, цену и заказчика («Частное лицо») страница берёт из расчёта. */
+    public static function kpDraft(Request $r): array
+    {
+        return ['data' => self::kpHead()];
     }
 
     /** Ссылка на КП для клиента: создаёт ключ (один на заказ) и возвращает его; sent — записать «отправлено» в историю. */

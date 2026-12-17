@@ -14,7 +14,9 @@ export default {
     <template v-if="!kp"><div v-if="!error" class="muted">Загрузка…</div></template>
     <template v-else>
       <div class="kp-toolbar no-print">
-        <router-link v-if="!kp.public" :to="'/orders/' + o.id" class="btn btn--ghost">← К заказу</router-link>
+        <router-link v-if="!kp.public && !kp.draft" :to="'/orders/' + o.id" class="btn btn--ghost">← К заказу</router-link>
+        <router-link v-if="kp.draft" to="/calc" class="btn btn--ghost">← К расчёту</router-link>
+        <span v-if="kp.draft" class="kp-draft-note" title="Сохраните расчёт в заказ клиента — КП будет на клиента и с номером заказа">Расчёт не сохранён — заказчик «Частное лицо»</span>
         <label class="check"><input type="checkbox" v-model="showUnit"> Цена за единицу</label>
         <label class="check"><input type="checkbox" v-model="showDims"> Размеры на эскизах</label>
         <label class="check"><input type="checkbox" v-model="showParts"> Изделие / стекло / сборка / монтаж</label>
@@ -33,13 +35,13 @@ export default {
           </div>
           <div class="kp__doc">
             <div class="kp__doc-title">Коммерческое предложение</div>
-            <div>№ {{ o.number }} от {{ date(kp.date) }}</div>
+            <div>{{ o.number ? '№ ' + o.number + ' ' : '' }}от {{ date(kp.date) }}</div>
             <div class="muted">действительно до {{ date(kp.valid_until) }}</div>
           </div>
         </header>
 
         <section class="kp__to">
-          <div><span class="kp__label">Заказчик</span><b>{{ o.client?.name || '—' }}</b>
+          <div><span class="kp__label">Заказчик</span><b>{{ o.client?.name || 'Частное лицо' }}</b>
             <span v-if="o.client?.contact_person">, {{ o.client.contact_person }}</span>
             <span v-if="o.client?.phone"> · {{ o.client.phone }}</span></div>
           <div v-if="o.object_address"><span class="kp__label">Объект</span>{{ o.object_address }}</div>
@@ -112,11 +114,27 @@ export default {
     const installSum = computed(() => (o.value?.items || []).reduce((a, it) => a + (+it.snapshot?.totals?.breakdown?.install?.price_total || 0), 0));
     const hasInstall = computed(() => o.value?.items.some((it) => it.snapshot?.description?.extras?.includes('монтаж')));
 
+    /**
+     * КП по несохранённому быстрому расчёту (/calc/kp): изделие, цену и описание быстрый расчёт кладёт в память браузера
+     * (kp.draft) и открывает эту страницу; шапка (реквизиты, сроки) — с сервера. Заказа и номера нет, заказчик — «Частное лицо».
+     */
+    function draftKp(head) {
+      let d = null;
+      try { d = JSON.parse(localStorage.getItem('kp.draft')); } catch { /* приватный режим */ }
+      if (!d?.item) throw new Error('Нет расчёта для КП — откройте КП из быстрого расчёта');
+      const it = { id: 0, ...d.item };
+      const total = +it.total_price || 0;
+      return { ...head, draft: true, order: { id: 0, number: '', client: { name: 'Частное лицо' }, object_address: '', manager: d.manager || '',
+        items: [it], items_qty: +it.quantity || 1, items_sum: total, discount: 0, discount_pct: 0, extra_price: 0, extra_note: '', total } };
+    }
+
     onMounted(async () => {
       try {
-        kp.value = (route.params.token ? await api.publicKp(route.params.token) : await api.kp(route.params.id)).data;
+        kp.value = route.params.token ? (await api.publicKp(route.params.token)).data
+          : route.params.id ? (await api.kp(route.params.id)).data
+            : draftKp((await api.kpDraft()).data);
         showUnit.value = c.value.kp_show_unit_price !== '0';
-        document.title = `КП № ${o.value.number} — ${o.value.client?.name || ''}`;
+        document.title = (o.value.number ? `КП № ${o.value.number}` : 'КП') + ` — ${o.value.client?.name || 'Частное лицо'}`;
         // Открыли «Печать КП» из меню списка (?print=1) — диалог печати, когда всё нарисовано; в адресе метку убираем
         if (route.query.print) {
           await nextTick();

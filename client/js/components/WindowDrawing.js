@@ -320,7 +320,7 @@ export default {
         </template>
         <rect v-for="(t, ti) in layer === 'sash' ? [] : thresholds" :key="'th' + ti" :x="t.x" :y="t.y" :width="t.w" :height="t.h" class="threshold" :class="{ 'threshold--pvc': t.kind === 'pvc' }" :style="t.kind === 'pvc' ? { fill: color } : null"/>
 
-        <!-- Соединители блоков: планка, труба, эркер, угол (+ адаптеры) -->
+        <!-- Соединители блоков: планка, труба, труба с адаптером, угловой квадрат -->
         <g v-for="(j, ji) in layer === 'sash' ? [] : g.connectors || []" :key="'j' + ji" class="connector" :class="['connector--' + j.kind, { 'is-selected': selected === jkey(j) }]"
            @click.stop="$emit('select', jkey(j))" @dblclick.stop="$emit('edit-connector', jkey(j))">
           <!-- Вставка между рамами (ширина = зазору) -->

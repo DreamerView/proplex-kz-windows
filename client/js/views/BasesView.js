@@ -29,7 +29,7 @@ const PARAM_GROUPS = [
 ];
 const NULLABLE = new Set(['screw_step_frame', 'screw_step_sash', 'screw_step_mullion']);
 const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штульп.', pilaster: 'Пилястра', pilaster_metal: 'Металл пилястры', strip: 'Соединитель', h: 'H-профиль', plate: 'Планка',
-  pipe: 'Труба', bay: 'Эркер', corner: 'Угол', adapter: 'Адаптер', slide_rail: 'Раздв.: направляющая', slide_interlock: 'Раздв.: зацеп', slide_roller: 'Раздв.: ролик',
+  pipe: 'Соединительная труба', bay: 'Труба с адаптером', corner: 'Угловой квадрат 90°', adapter: 'Адаптер', slide_rail: 'Раздв.: направляющая', slide_interlock: 'Раздв.: зацеп', slide_roller: 'Раздв.: ролик',
   slide_handle: 'Раздв.: ручка', slide_brush: 'Раздв.: щётка' };
 
 /**

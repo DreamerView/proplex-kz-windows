@@ -55,6 +55,7 @@ $router->add('GET', '/health', fn() => HealthController::show());
 // Конструктор и расчёт
 $router->add('GET', '/catalog', fn() => CalcController::catalog());
 $router->add('POST', '/calc', CalcController::calculate(...), 'calc');
+$router->add('GET', '/calc/kp', CrmController::kpDraft(...), 'calc');
 $router->add('GET', '/systems/{id}/check', CalcController::systemCheck(...), 'rules|calc');
 // Профильная и фурнитурная базы
 $router->add('GET', '/profile-base', ProfileBaseController::tree(...), 'catalog|rules');

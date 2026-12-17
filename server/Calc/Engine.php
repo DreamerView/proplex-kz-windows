@@ -335,7 +335,7 @@ final class Engine
     private array $noPrice = [];
     private float $productH = 0;
     /** Виды соединителей (pw_articles.conn_kind) — для описания и чертежа. */
-    public const CONN_KINDS = ['strip' => 'соединительный профиль', 'h' => 'H-профиль', 'plate' => 'накладная планка', 'pipe' => 'соединительная труба', 'bay' => 'эркер', 'corner' => 'соединительный угол', 'adapter' => 'адаптер'];
+    public const CONN_KINDS = ['strip' => 'соединительный профиль', 'h' => 'H-профиль', 'plate' => 'накладная планка', 'pipe' => 'соединительная труба', 'bay' => 'труба с адаптером', 'corner' => 'угловой квадрат 90°', 'adapter' => 'адаптер'];
 
     /**
      * Зазор между рамами у соединителя: ширина соединителя − 2 × заход рамы (если ширина задана), иначе «добавка к габариту».
@@ -419,9 +419,9 @@ final class Engine
             $axial = (float)($art['conn_axis'] ?? 0) > 0;
             $angle = $axial || in_array($art['conn_kind'] ?? '', ['bay', 'corner'], true) ? self::connAngle($art, (int)($cn['angle'] ?? 0)) : 0;
             $gap = self::connGap($art, $angle, $measure) + ($adapter && !$axial ? 2 * (float)$adapter['addon_size'] : 0);
-            // Труба эркера по каталогу ставится только с фирменным переходником — без него рама не держится на трубе
+            // Труба по каталогу ставится только с фирменным адаптером — без него рама не держится на трубе
             if ($axial && ($art['conn_kind'] ?? '') === 'bay' && !$adapter) {
-                $this->warn('Эркер «' . ($art['name'] ?? '') . '»: труба ставится с переходниками с двух сторон — выберите «Адаптеры» у соединителя');
+                $this->warn('Труба «' . ($art['name'] ?? '') . '» ставится с адаптерами с двух сторон — выберите «Адаптеры» у соединителя');
             }
             // Видимая ширина лица изнутри/снаружи: ручная правка в конструкторе или из справочника
             $face = fn($k) => isset($cn[$k]) && $cn[$k] !== '' && $cn[$k] !== null ? max(0, (float)$cn[$k]) : (float)($art['conn_' . $k] ?? $gap);
@@ -482,7 +482,7 @@ final class Engine
                     ? ['x' => $x + $pos, 'y' => $y + $from, 'w' => $cn['gap'], 'h' => $len, 'dir' => 'v']
                     : ['x' => $x + $from, 'y' => $y + $pos, 'w' => $len, 'h' => $cn['gap'], 'dir' => 'h'];
                 $this->geo['connectors'][] = $g + ['kind' => $kind, 'name' => $cn['art']['name'] ?? '', 'sku' => $cn['art']['sku'] ?? '',
-                    'adapter' => (bool)$cn['adapter'], 'angle' => $cn['angle'], 'face_in' => $cn['face_in'], 'face_out' => $cn['face_out'], 'path' => $path, 'i' => $i,
+                    'adapter' => (bool)$cn['adapter'], 'adapter_name' => $cn['adapter']['name'] ?? '', 'angle' => $cn['angle'], 'face_in' => $cn['face_in'], 'face_out' => $cn['face_out'], 'path' => $path, 'i' => $i,
                     'width' => $cn['width'], 'engage' => $cn['engage'], 'measure' => $cn['measure'], 'axis' => $cn['axis'], 'size' => (float)($cn['art']['addon_size'] ?? 0)];
                 $this->connDesc[] = mb_strtolower($cn['art']['name'] ?? 'соединитель') . ($cn['adapter'] ? ' + 2 адаптера' : '') . ($cn['angle'] && $cn['angle'] < 180 ? ", {$cn['angle']}°" : '')
                     . ($cn['measure'] === 'in' ? ' (размер по внутреннему контуру)' : ($cn['measure'] === 'axis' ? ' (размер по осям)' : ''));

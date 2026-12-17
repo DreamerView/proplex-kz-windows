@@ -44,7 +44,7 @@ export default {
     <div class="turn3d" ref="box" :class="{ 'is-grab': grab }" @pointerdown="down" @dblclick="$emit('done')">
       <div class="turn3d__scene" :style="sceneStyle">
         <div class="turn3d__body" :style="bodyStyle">
-          <!-- Блоки изделия. Обычное окно — один блок без поворота. Составное через эркер или угол 90° —
+          <!-- Блоки изделия. Обычное окно — один блок без поворота. Составное через трубу с адаптером или угловой квадрат 90° —
                блоки между такими соединителями повёрнуты вокруг оси соединителя на свой угол, соединитель — на половину -->
           <div v-for="gr in view3d" :key="gr.id" class="turn3d__grp" :style="gr.style">
           <template v-for="(cr, ci) in gr.crops" :key="'cr' + ci">
@@ -118,7 +118,9 @@ export default {
     });
     const k = computed(() => Math.min(avail.value.w / (g.value.width + ext.value.l + ext.value.r), avail.value.h / (g.value.height + ext.value.t + ext.value.b)) * 0.8);
     const size = computed(() => ({ w: g.value.width * k.value, h: g.value.height * k.value }));
-    const mm = (v) => v * k.value * DEPTH_K;   // глубинные размеры
+    // Глубинные размеры. У изделия с трубой / угловым квадратом — в настоящем масштабе: блоки поворачиваются вокруг оси
+    // соединителя, и глубина рамы уходит вбок — с преувеличенной глубиной рамы не сошлись бы с трубой
+    const mm = (v) => v * k.value * (bay.value.any ? 1 : DEPTH_K);
     const d = computed(() => Math.max(10, mm(props.depth)));
     const colIn = computed(() => g.value.color_in || '#ffffff');
     const colOut = computed(() => g.value.color_out || colIn.value);
@@ -148,10 +150,14 @@ export default {
       if (kind === 'pipe') {
         const w = Math.max(gap, Math.min(fi, fo) || gap);
         shapes = r(cx - w / 2, 0.5, w, depth - 1, 'url(#sp)', `rx="${w / 2}"`);
-      } else if (kind === 'bay' || kind === 'corner') {
-        const hw = Math.min(across / 2, gap * 0.75), g2 = gap / 2;
-        shapes = `<polygon points="${cx - g2},0.5 ${cx + g2},0.5 ${cx + hw},${depth / 2} ${cx + g2},${depth - 0.5} ${cx - g2},${depth - 0.5} ${cx - hw},${depth / 2}" fill="${body}" ${st}/>`
-          + `<line x1="${cx}" y1="0" x2="${cx}" y2="${depth}" stroke="#7a5a2a" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+      } else if (kind === 'bay') {
+        // Труба с адаптером, поставленная прямо (горизонтально, без поворота): круг на глубину рамы
+        const rr = Math.min(across, depth) / 2 - 0.5;
+        shapes = `<ellipse cx="${cx}" cy="${depth / 2}" rx="${rr}" ry="${depth / 2 - 0.5}" fill="url(#sp)" ${st}/>`;
+      } else if (kind === 'corner') {
+        // Угловой квадрат: квадратная стойка с армированием
+        const s2 = Math.min(across, depth) / 2 - 0.5;
+        shapes = r(cx - s2, depth / 2 - s2, 2 * s2, 2 * s2, body) + r(cx - s2 * 0.45, depth / 2 - s2 * 0.45, s2 * 0.9, s2 * 0.9, '#9aa3ad');
       } else {
         shapes = r(cx - fo / 2, 0, fo, tOut, co) + r(cx - fi / 2, tOut + D, fi, tIn, ci);
         if (gap > 0.5) shapes += r(cx - gap / 2, tOut, gap, D, body);
@@ -174,6 +180,75 @@ export default {
     const grpOf = (xmm, ymm) => 's' + bay.value.keyOf(bay.value.chainAt(xmm, ymm));
     /** Отрезок [a, b] (мм) на высоте y по блокам — для подоконника, отлива, доборов во всю ширину. */
     const spans = (a, b, y) => bay.value.spans(a, b, y).map((s) => ({ ...s, grp: 's' + bay.value.keyOf(s.chain) }));
+
+    /**
+     * Ось трубы / углового квадрата: l, r — ось в координатах левого и правого блока (мм по развёртке), z — по глубине (px:
+     * 0 — середина рамы, улица — минус). По каталогу (axis = [a, q, p], обновление 054) торец рамы — в «a» от оси,
+     * ось — в «q» от уличной плоскости; без размеров каталога — середина зазора на середине глубины. Как в «Живом».
+     */
+    function axisOf(line) {
+      const j = line.j, ax = Array.isArray(j.axis) && +j.axis[0] > 0 ? j.axis.map(Number) : null;
+      const ea = ax ? ax[0] : j.w / 2;
+      return { ax, l: j.x + ea, r: j.x + j.w - ea, z: ax ? -d.value / 2 + ax[1] * k.value : 0 };
+    }
+    /**
+     * Поворот вокруг оси (CSS). shift — для блока справа: сначала сдвиг, чтобы его торец встал в «a» от оси
+     * (на развёртке между рамами зазор по контуру замера, а в объёме рамы стоят у трубы), затем поворот.
+     */
+    function axisTurn(line, t, shift = true) {
+      const L = axisOf(line), K = k.value, x = L.l * K;
+      const out = t ? [`translate3d(${x}px, 0, ${L.z}px)`, `rotateY(${t}deg)`, `translate3d(${-x}px, 0, ${-L.z}px)`] : [];
+      if (shift && Math.abs(L.l - L.r) > 0.01) out.push(`translateX(${(L.l - L.r) * K}px)`);
+      return out.join(' ');
+    }
+    /**
+     * Оси в объёме, как в «Живом». Труба с адаптером — круглая, Ø по каталогу, на оси, в группе, повёрнутой на половину
+     * угла: дуга с улицы от рамы до рамы — в цвет снаружи, дуга в комнату — в цвет изнутри; на торцах — сечение
+     * с армированием. Адаптеры — от торца рамы до трубы, с блоком своей стороны. Угловой квадрат 90° — стойка w×w на оси,
+     * вместе с левым блоком (правый прилегает к соседней грани).
+     */
+    function hinges3d(out, face) {
+      const B = bay.value, K = k.value, D = d.value, Dm = D / K;
+      for (const h of B.hinges) {
+        const line = h.line, j = line.j, L = axisOf(line), title = j.name;
+        const y0 = h.y0 * K, len = (h.y1 - h.y0) * K, cx = L.l * K;
+        const w = L.ax ? (+j.width || +j.size || L.ax[1] + L.ax[2]) : 0;
+        if (j.kind === 'corner') {
+          const s = (L.ax ? w : Math.max(j.w, Dm)) * K;
+          out.push(...face(cx - s / 2, y0, s, len, L.z - s / 2, s, colIn.value, 0.3).map((f) => ({ ...f, title, grp: 's' + B.keyOf(h.chain) })));
+          continue;
+        }
+        const r = (L.ax ? w / 2 : Math.hypot(Math.max(j.w, 20) / 2, Dm / 2) + 1) * K;
+        const N = 28, fw = 2 * r * Math.tan(Math.PI / N) + 0.8, room = 90 + line.t / 2, grp = 'j' + B.keyOf(h.chain) + ':' + line.i;
+        for (let n = 0; n < N; n++) {
+          const th = -180 + (n + 0.5) * (360 / N);                       // 0 — в комнату, ±180 — на улицу
+          const col = Math.abs(th) < room ? colIn.value : colOut.value;
+          const lit = Math.cos(((th + 35) * Math.PI) / 180);             // свет — из комнаты слева
+          const ov = lit > 0 ? `rgb(255 255 255 / ${(0.42 * lit).toFixed(3)})` : `rgb(0 0 0 / ${(-0.3 * lit).toFixed(3)})`;
+          out.push({ cls: 'f-pipe', title, grp, style: { left: cx - fw / 2 + 'px', top: y0 + 'px', width: fw + 'px', height: len + 'px',
+            background: `linear-gradient(${ov}, ${ov}), ${col}`, transform: `translateZ(${L.z}px) rotateY(${th}deg) translateZ(${r}px)` } });
+        }
+        // Торцы: стенка ПВХ, камера, стальное армирование внутри
+        for (const y of [y0, y0 + len]) {
+          out.push({ cls: 'f-pipe-cap', title: title + ' — сечение', grp, style: { left: cx - r + 'px', top: y - r + 'px', width: 2 * r + 'px', height: 2 * r + 'px',
+            background: `radial-gradient(circle closest-side, #b9c0c7 0 50%, #66707b 50% 57%, #30363d 57% 80%, ${colIn.value} 80% 95%, #3c4858 95%)`,
+            transform: `translateZ(${L.z}px) rotateX(90deg)` } });
+        }
+      }
+      // Адаптеры: от торца рамы до трубы (заходят в её паз на 3 мм), по высоте своего соединителя, с блоком своей стороны
+      for (const j of g.value.connectors || []) {
+        if (!j.adapter || j.kind === 'corner' || !B.isHinge(j)) continue;
+        const line = B.lines.find((x) => x.js.includes(j)), L = axisOf(line);
+        if (!L.ax) continue;
+        const rt = (+j.width || +j.size || L.ax[1] + L.ax[2]) / 2;
+        const t = (L.ax[0] - rt + 3) * K, half = Math.min(D / 2 - 3 * K, (rt - 5) * K);
+        const z0 = Math.max(-D / 2 + 2 * K, L.z - half), z1 = Math.min(D / 2 - 2 * K, L.z + half);
+        const left = B.chainAt(j.x - 1, j.y + j.h / 2), title = j.adapter_name || 'Адаптер трубы';
+        for (const [chain, x0] of [[left, j.x * K], [[...left, line.i], (j.x + j.w) * K - t]]) {
+          out.push(...face(x0, j.y * K, t, j.h * K, z0, z1 - z0, colIn.value, 0.35).map((f) => ({ ...f, title, grp: 's' + B.keyOf(chain) })));
+        }
+      }
+    }
 
     const addons3d = computed(() => {
       const K = k.value, D = d.value, out = [];
@@ -207,7 +282,7 @@ export default {
       // Ось эркера / угла — в своей группе (повёрнута на половину угла), одним куском через ряды; горизонтальный
       // соединитель между рядами с эркером — по кускам между осями (каждый с блоком), остальные — с блоком
       const B = bay.value, conns = [];
-      for (const h of B.hinges) conns.push({ j: { ...h.line.j, y: h.y0, h: h.y1 - h.y0 }, jgrp: 'j' + B.keyOf(h.chain) + ':' + h.line.i });
+      hinges3d(out, face);
       for (const j of g.value.connectors || []) {
         if (B.isHinge(j)) continue;
         if (j.dir === 'h' && B.any) for (const p of B.pieces(j.x, j.x + j.w, j.y + j.h / 2)) conns.push({ j: { ...j, x: p.a, w: p.b - p.a }, jgrp: 's' + B.keyOf(p.chain) });
@@ -299,7 +374,7 @@ export default {
     const view3d = computed(() => {
       const K = k.value, W = g.value.width, B = bay.value;
       const R = (xmm, t) => (t ? `translateX(${xmm * K}px) rotateY(${t}deg) translateX(${-xmm * K}px)` : '');
-      const tf = (chain, extra = []) => [R(W / 2, B.center), ...chain.map((i) => R(B.lines[i].x, B.lines[i].t)), ...extra].filter(Boolean).join(' ') || 'none';
+      const tf = (chain, extra = []) => [R(W / 2, B.center), ...chain.map((i) => axisTurn(B.lines[i], B.lines[i].t)), ...extra].filter(Boolean).join(' ') || 'none';
       const pick = (list, id) => list.filter((f) => (f.grp || 's') === id);
       const groups = new Map();
       const group = (id, transform) => {
@@ -327,8 +402,8 @@ export default {
           gr.crops.push({ crop: cr, faceIn: { ...faceStyle(0), ...box }, faceOut: { ...faceStyle(180), ...box }, sides });
         }
       }
-      // Оси эркера / угла: повёрнуты на половину своего угла
-      for (const h of B.hinges) group('j' + B.keyOf(h.chain) + ':' + h.line.i, tf(h.chain, [R(h.line.x, h.line.t / 2)]));
+      // Оси трубы / углового квадрата: повёрнуты на половину своего угла вокруг оси
+      for (const h of B.hinges) group('j' + B.keyOf(h.chain) + ':' + h.line.i, tf(h.chain, [axisTurn(h.line, h.line.t / 2, false)]));
       return [...groups.values()];
     });
 

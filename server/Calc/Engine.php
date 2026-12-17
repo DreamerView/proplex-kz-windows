@@ -68,6 +68,20 @@ final class Engine
     private float $laminatedM = 0;
     /** Пилястры снаружи: метры для ламинации только наружной стороны. */
     private float $lamOutOnlyM = 0;
+    /**
+     * Блок (рама) с дверной створкой наружу: рама и импосты блока стоят «наоборот» — к улице сторона притвора (узкая),
+     * цвет снаружи ложится на неё, цвет изнутри — на широкую; штапики глухих частей блока — снаружи.
+     * Отдельный блок (фонарь через соединитель) — как обычное окно.
+     */
+    private bool $unitOut = false;
+    /** Заполнение текущей ячейки со штапиком снаружи (глухая часть рамы двери наружу). */
+    private bool $beadOut = false;
+    /** Заметки для строки «Ламинация» в описании изделия: ручки двух цветов, панели. */
+    private array $lamNotes = [];
+    /** Дверная створка с ручками двух цветов: [снаружи, изнутри] (цвета ручки) или null — одна ручка. */
+    private ?array $twoHandles = null;
+    /** Площадь сэндвич-панелей по сторонам ламинации, м² (out / in). */
+    private array $panelLamM2 = ['out' => 0.0, 'in' => 0.0];
     /** Габарит текущего блока (рамы) — пилястра идёт от края до края блока. */
     private array $unitBox = [0, 0, 0, 0];
     /** Линии пилястр (направление|ось|блок) — одна пилястра на линию импостов; подсказки «рекомендуется» по линиям. */
@@ -89,6 +103,7 @@ final class Engine
         'frame_m' => 0.0, 'sash_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0,
         'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_t_mech' => 0, 'joint_t_weld' => 0,
         'joint_cross' => 0, 'joint_threshold' => 0, 'joint_sash_mullion' => 0, 'hinge' => 0, 'hw_screw' => 0, 'lock_point' => 0,
+        'handle_out' => 0,
     ];
     /** Расстановка цапф по сторонам из состава фурнитуры для текущей створки: side => количество. */
     private ?array $lockPlan = null;
@@ -160,6 +175,8 @@ final class Engine
         foreach (['handle', 'seal', 'hinge_cover', 'sill', 'drip', 'mosquito', 'slope'] as $el) {
             $this->acc[$el] = $this->catalog->accColor($el, (int)($c['acc'][$el] ?? 0));
         }
+        // Ручка снаружи (двери): свой цвет из списка «Ручки»; не выбран — одна ручка цветом «Ручки»
+        $this->acc['handle_out'] = !empty($c['acc']['handle_out']) ? $this->catalog->accColor('handle', (int)$c['acc']['handle_out']) : null;
         $defaultGlass = (int)($c['glass_id'] ?? 0);
         if ($item !== 'mosq' && !isset($this->glassById[$defaultGlass]) && !$this->catalog->glass($defaultGlass)) {
             throw new HttpException('Не выбрано заполнение (стеклопакет)', 422);
@@ -271,9 +288,12 @@ final class Engine
                 'lam_out' => (float)($this->colors['out']['price_per_m'] ?? 0) > 0, 'lam_in' => (float)($this->colors['in']['price_per_m'] ?? 0) > 0,
                 'texture_out' => $this->colors['out']['texture'] ?? 'plain', 'texture_in' => $this->colors['in']['texture'] ?? 'plain',
                 'acc' => array_map(fn($a) => $a['hex'] ?? null, $this->acc),
-                // Сэндвич-панели: по умолчанию в цвет профиля (каждая сторона своим), вручную — белые
-                'panel_in' => ($c['panel_color'] ?? 'profile') === 'white' ? '#f1f3f5' : $this->colors['in']['hex'],
-                'panel_out' => ($c['panel_color'] ?? 'profile') === 'white' ? '#f1f3f5' : $this->colors['out']['hex'],
+                // Сэндвич-панели: по умолчанию в цвет профиля (каждая сторона своим), вручную — белые или в цвет только с одной стороны
+                'panel_in' => $this->panelSide('in') ? $this->colors['in']['hex'] : '#f1f3f5',
+                'panel_out' => $this->panelSide('out') ? $this->colors['out']['hex'] : '#f1f3f5',
+                'panel_lam' => ['out' => $this->panelSide('out') && $this->film('out'), 'in' => $this->panelSide('in') && $this->film('in')],
+                // Плёнка по сторонам: у неламинированных доборов и соединителей в 3D — цвет самого профиля на этой стороне
+                'film' => ['out' => $this->film('out'), 'in' => $this->film('in')],
                 'sill' => !empty($c['extras']['sill_depth']), 'drip' => !empty($c['extras']['drip_depth']),
                 'unit_sills' => $this->unitSills,
                 'sill_depth' => (int)($c['extras']['sill_depth'] ?? 0), 'drip_depth' => (int)($c['extras']['drip_depth'] ?? 0),
@@ -386,8 +406,11 @@ final class Engine
             $keep = $this->threshold;
             $this->threshold = $this->wantThreshold && abs($y + $h - $this->productH) < 1 && $this->thresholdArticle() !== null;
             $this->count['frame_m'] += 2 * ($w + $h) / 1000;
+            $outKeep = $this->unitOut;
+            $this->unitOut = self::hasOutDoor($node);
             $this->frame((int)round($w), (int)round($h), $x, $y);
             $fi = count($this->geo['frames']) - 1;
+            if ($this->unitOut) $this->geo['frames'][$fi]['out_door'] = true;
             $this->geo['frames'][$fi]['path'] = $path;
             $this->geo['frames'][$fi]['frame_h'] = (float)$this->sys['frame_h'];
             $this->geo['frames'][$fi]['system_id'] = (int)$this->sys['id'];
@@ -398,6 +421,7 @@ final class Engine
             $this->walk($node, $x, $y, $w, $h, ['l' => 'f', 'r' => 'f', 't' => 'f', 'b' => $bottom], $path, (int)($node['glass_id'] ?? 0) ?: $glassId);
             $this->unitBox = $boxKeep;
             $this->threshold = $keep;
+            $this->unitOut = $outKeep;
             $this->sys = $sysKeep;
             $this->roles = $rolesKeep;
             return;
@@ -426,7 +450,10 @@ final class Engine
             }
             // Видимая ширина лица изнутри/снаружи: ручная правка в конструкторе или из справочника
             $face = fn($k) => isset($cn[$k]) && $cn[$k] !== '' && $cn[$k] !== null ? max(0, (float)$cn[$k]) : (float)($art['conn_' . $k] ?? $gap);
-            $conns[] = ['art' => $art, 'adapter' => $adapter, 'gap' => $gap, 'angle' => $angle, 'face_in' => $face('face_in'), 'face_out' => $face('face_out'),
+            // Развёрнут (cn.flip, у H-профиля): к улице другая сторона — ширины лица и ламинация меняются местами
+            $flip = !empty($cn['flip']);
+            [$fIn, $fOut] = $flip ? [$face('face_out'), $face('face_in')] : [$face('face_in'), $face('face_out')];
+            $conns[] = ['art' => $art, 'adapter' => $adapter, 'gap' => $gap, 'angle' => $angle, 'face_in' => $fIn, 'face_out' => $fOut, 'flip' => $flip,
                 'width' => (float)($art['conn_width'] ?? 0), 'engage' => (float)($art['conn_engage'] ?? 0), 'measure' => $axial ? $measure : '',
                 'axis' => $axial ? [(float)$art['conn_axis'], (float)($art['conn_axis_out'] ?? 0) ?: (float)$art['conn_axis'], (float)($art['conn_axis_in'] ?? 0) ?: (float)$art['conn_axis']] : null];
             $gapSum += $gap;
@@ -470,8 +497,10 @@ final class Engine
                 $len = $to - $from;
                 if ($len < 100) throw new HttpException('Блоки ' . ($i + 1) . ' и ' . ($i + 2) . ' почти не соприкасаются — соединителю негде стоять', 422);
                 $kind = (string)($cn['art']['conn_kind'] ?? 'strip');
+                [$lamBoth, $lamSide, $lamX] = [false, null, []];
                 if ($cn['art']) {
-                    $this->profileArticle($cn['art'], $len, 'Соединитель блоков: ' . $cn['art']['name'], $this->colored && ($this->set['lam_addon'] ?? '1') !== '0', 90, 'addon');
+                    [$lamBoth, $lamSide, $lamX] = $this->connLam($cn, $kind);
+                    $this->profileArticle($cn['art'], $len, 'Соединитель блоков: ' . $cn['art']['name'], $lamBoth, 90, 'addon', $lamSide, '', $lamX);
                     $this->addonReinf($cn['art'], $len, 'Арм. соединителя');
                     $this->count['addon_m'] += $len / 1000;
                 }
@@ -484,6 +513,7 @@ final class Engine
                     : ['x' => $x + $from, 'y' => $y + $pos, 'w' => $len, 'h' => $cn['gap'], 'dir' => 'h'];
                 $this->geo['connectors'][] = $g + ['kind' => $kind, 'name' => $cn['art']['name'] ?? '', 'sku' => $cn['art']['sku'] ?? '',
                     'adapter' => (bool)$cn['adapter'], 'adapter_name' => $cn['adapter']['name'] ?? '', 'angle' => $cn['angle'], 'face_in' => $cn['face_in'], 'face_out' => $cn['face_out'], 'path' => $path, 'i' => $i,
+                    'flip' => $cn['flip'], 'lam' => $lamBoth ? 'both' : $lamSide, 'lam_face' => $lamX['face'] ?? null,
                     'width' => $cn['width'], 'engage' => $cn['engage'], 'measure' => $cn['measure'], 'axis' => $cn['axis'], 'size' => (float)($cn['art']['addon_size'] ?? 0)];
                 $this->connDesc[] = mb_strtolower($cn['art']['name'] ?? 'соединитель') . ($cn['adapter'] ? ' + 2 адаптера' : '') . ($cn['angle'] && $cn['angle'] < 180 ? ", {$cn['angle']}°" : '')
                     . ($cn['measure'] === 'in' ? ' (размер по внутреннему контуру)' : ($cn['measure'] === 'axis' ? ' (размер по осям)' : ''));
@@ -1187,17 +1217,17 @@ final class Engine
         $weld = (float)$s['weld_allow'];
         if (!$this->threshold) {
             foreach ([[$W, 'верх', 'frame'], [$W, 'низ', 'frame'], [$H, 'лево', 'frame'], [$H, 'право', 'frame']] as [$len, $side]) {
-                $this->profile('frame', $len + 2 * $weld, "Рама $side", true, 45, 'frame');
+                $this->profile('frame', $len + 2 * $weld, "Рама $side", true, 45, 'frame', $this->outFace());
                 $this->reinf('reinf_frame', $len);
             }
             $this->count['joint_corner_frame'] += 4;
             return;
         }
         // Дверь с порогом: верх 45°/45°, стойки 45° сверху и 90° снизу, порог между стойками.
-        $this->profile('frame', $W + 2 * $weld, 'Рама верх', true, 45, 'frame');
+        $this->profile('frame', $W + 2 * $weld, 'Рама верх', true, 45, 'frame', $this->outFace());
         $this->reinf('reinf_frame', $W);
         foreach (['лево', 'право'] as $side) {
-            $this->profile('frame', $H + $weld, "Рама $side (низ 90°)", true, 45, 'frame');
+            $this->profile('frame', $H + $weld, "Рама $side (низ 90°)", true, 45, 'frame', $this->outFace());
             $this->reinf('reinf_frame', $H);
         }
         $len = $W - 2 * (float)$s['frame_h'] + 2 * (float)$s['threshold_add'];
@@ -1314,7 +1344,7 @@ final class Engine
         $to = $start + $len - $this->d($ends[1]);
         $weld = $s['mullion_joint'] === 'weld';
         $bar = $to - $from + 2 * ($weld ? (float)$s['weld_allow'] : (float)$s['mullion_add']);
-        $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion');
+        $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion', $this->outFace());
         $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
         $this->count['mullion']++;
         $this->count[$weld ? 'joint_t_weld' : 'joint_t_mech'] += 2; // оба торца — Т-стыки (кресты уточняются в resolveCrosses)
@@ -1434,6 +1464,9 @@ final class Engine
         if ($kind === 'door' && $b['b'] !== 't' && $b['b'] !== 'f') {
             $this->warn('Дверная створка должна стоять внизу изделия');
         }
+        if ($this->unitOut && $type !== 'fixed' && !str_starts_with($type, 'door_out')) {
+            $this->warn('В раме двери наружу — створка «' . (self::SASH_LABELS[$type] ?? $type) . '»: рама стоит притвором на улицу, такую створку в неё не поставить — сделайте её отдельным блоком через соединитель');
+        }
 
         $cell = ['path' => $path, 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'light' => $light, 'type' => $type, 'sash' => null, 'parts' => [], 'b' => $b,
             'sash_h' => (float)$this->sys['sash_h'], 'mullion_h' => (float)$this->sys['mullion_h']];
@@ -1489,7 +1522,7 @@ final class Engine
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
             $this->hw = $hwKeep;
-            if ($passive) $cell += $this->shtulpParts($passive, $sash, $n, $kind);
+            if ($passive) $cell += $this->shtulpParts($passive, $sash, $n, $kind, $type);
             $this->passive = false;
             if (!empty($node['balcony'])) {
                 $this->count['balcony_door']++;
@@ -1524,6 +1557,9 @@ final class Engine
         // Профили, к которым прилегает заполнение по сторонам (верх, низ, лево, право): створка — все 4; глухая — рама / импост
         $sideRole = fn($t) => $t === 'm' ? 'mullion' : 'frame';
         $this->fillSides = $type !== 'fixed' ? ['sash', 'sash', 'sash', 'sash'] : [$sideRole($b['t']), $sideRole($b['b']), $sideRole($b['l']), $sideRole($b['r'])];
+        // Глухая часть рамы двери наружу: стекло ставится с улицы — штапик снаружи (ламинируется цветом снаружи)
+        $this->beadOut = $this->unitOut && $type === 'fixed';
+        if ($this->beadOut) $cell['bead_out'] = true;
         // Заполнение: одно или несколько частей при импосте в створке.
         $inner = $type !== 'fixed' && isset($node['inner']['split']) ? $node['inner'] : null;
         if ($inner) {
@@ -1531,6 +1567,7 @@ final class Engine
         } else {
             $cell['parts'][] = $this->fill($glazing, $glassId);
         }
+        $this->beadOut = false;
         $cell['glazing'] = $glazing;
         $cell['glass'] = $cell['parts'][0]['glass'];
 
@@ -1856,6 +1893,9 @@ final class Engine
         $key = 'glass_' . $glass['id'] . ($price !== (float)$glass['price_m2'] ? '_own' : '');
         $this->line($key, $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
             $glass['name'] . ($price !== (float)$glass['price_m2'] ? ' (цена стекла на стороне)' : ''), 'м²', $price, $billed, $area, 30);
+        if ($glass['kind'] === 'panel') {
+            foreach (['out', 'in'] as $sd) if ($this->panelSide($sd) && $this->film($sd)) $this->panelLamM2[$sd] += $area;
+        }
         // Прилегания заполнения (настройки по системе: профиль × толщина) — штапик, уплотнитель, подкладки и др.
         $adj = $this->adjacency($glass, [$r['w'], $r['w'], $r['h'], $r['h']]);
         $bead = null;
@@ -1863,8 +1903,9 @@ final class Engine
         foreach ([[$r['w'], 'гор.'], [$r['w'], 'гор.'], [$r['h'], 'верт.'], [$r['h'], 'верт.']] as $k => [$len, $side]) {
             if (!empty($adj['bead'][$k])) continue; // штапик по прилеганию
             $bead ??= $pair[0] ?? $this->pick('bead', (int)$glass['thickness']);
-            // Штапик стоит изнутри — ламинируется только внутренним цветом (если включено lam_bead)
-            $this->profileArticle($bead, $len, "Штапик $side", false, 45, null, ($this->set['lam_bead'] ?? '1') !== '0' ? 'in' : null);
+            // Штапик стоит изнутри — ламинируется только внутренним цветом (если включено lam_bead); у глухой части рамы
+            // двери наружу — снаружи, цветом снаружи
+            $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
             $this->beadM += $len / 1000;
         }
         if (empty($adj['seal']) && !$this->sealPulled) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
@@ -1930,7 +1971,7 @@ final class Engine
                 } else {
                     $len = max(0, $lens[$k] - (float)$r['size_mm']);
                     if ($a['role'] === 'bead') {
-                        $this->profileArticle($a, $len, 'Штапик ' . $sideNames[$k], false, 45, null, ($this->set['lam_bead'] ?? '1') !== '0' ? 'in' : null);
+                        $this->profileArticle($a, $len, 'Штапик ' . $sideNames[$k] . ($this->beadOut ? ' (снаружи)' : ''), false, 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
                         $this->beadM += $len / 1000;
                         $out['bead'][$k] = true;
                     } else {
@@ -2297,13 +2338,15 @@ final class Engine
      * Штульп на пассивной створке: профиль по высоте створки (с армированием) и штульповые задвижки (верх + низ).
      * → поля ячейки для чертежа: shtulp — полоса профиля поверх стыка створок, passive.
      */
-    private function shtulpParts(array $p, array $sash, int $n, string $kind): array
+    private function shtulpParts(array $p, array $sash, int $n, string $kind, string $type = ''): array
     {
         $this->count['shtulp']++;
         $a = $this->catalog->articleByKind('shtulp', (int)$this->sys['id']);
         $face = 64.0;
+        // К улице: у двери наружу — узкая сторона штульпа (флажок в комнате), у двери внутрь и у окна — широкая (флажок)
+        $side = str_starts_with($type, 'door_out') ? 'narrow' : 'wide';
         if ($a) {
-            $this->profileArticle($a, $sash['h'], "Штульп створки $n", true, 90, 'shtulp');
+            $this->profileArticle($a, $sash['h'], "Штульп створки $n", true, 90, 'shtulp', null, '', ['face' => $side]);
             $this->addonReinf($a, $sash['h'], 'Арм. штульпа');
             $this->reinf('reinf_sash', $sash['h']);
             [$fw] = array_map('floatval', preg_split('/[x×*]/u', (string)($a['dims'] ?: '64x30')));
@@ -2317,7 +2360,7 @@ final class Engine
         if ($kind === 'tilt_turn') $this->warn("Створка $n — пассивная (штульп): обычно поворотная — откидывается только активная");
         // Полоса штульпа: поверх стыка, от оси на сторону активной створки
         $x = $p['side'] === 'r' ? $p['axis'] - $face / 2 + 8 : $p['axis'] - $face / 2 - 8;
-        return ['passive' => true, 'shtulp' => ['x' => round($x, 1), 'y' => round($sash['y'], 1), 'w' => $face, 'h' => round($sash['h'], 1), 'side' => $p['side']]];
+        return ['passive' => true, 'shtulp' => ['x' => round($x, 1), 'y' => round($sash['y'], 1), 'w' => $face, 'h' => round($sash['h'], 1), 'side' => $p['side'], 'face' => $side]];
     }
 
     /**
@@ -2333,6 +2376,15 @@ final class Engine
             $this->doorHw = $this->catalog->doorHardware($id);
         }
         $hw = $this->doorHw;
+        // Ручки двух цветов: снаружи — «Ручка снаружи», изнутри — ручка створки / изделия; гарнитур каждого цвета — целиком
+        // (собирается на месте из двух). Пассивная створка — без ручки
+        $hIn = $this->sashHandleColor($node) ?? ($this->acc['handle'] ?? null);
+        $hOut = $this->acc['handle_out'] ?? null;
+        $this->twoHandles = !$this->passive && $hOut && (!$hIn || (int)$hOut['id'] !== (int)$hIn['id']) ? [$hOut, $hIn] : null;
+        if ($this->twoHandles) {
+            $this->count['handle_out']++;
+            $this->lamNotes[] = 'ручки двух цветов: снаружи — ' . $hOut['name'] . ', изнутри — ' . ($hIn['name'] ?? 'базовая') . ' (2 гарнитура, собрать на месте)';
+        }
         $items = $this->catalog->hwItems((int)$hw['id']);
         $byRules = $items ? $this->doorKit($hw, $items, $sash, $n, $node, $glassId, $type) : [];
         $fixed = fn(string $g) => !in_array($g, $byRules, true);
@@ -2344,7 +2396,12 @@ final class Engine
         }
         if ($fixed('drive')) $this->line('dhw_lock', 'Фурнитура', '', "Замок дверной многозапорный ({$hw['name']})", 'шт', (float)$hw['price_lock'], 1, 1, 43);
         if ($fixed('cylinder')) $this->line('dhw_cyl', 'Фурнитура', '', 'Цилиндр (личинка) с ключами', 'шт', (float)$hw['price_cylinder'], 1, 1, 44);
-        if ($fixed('handle')) $this->line('dhw_handle', 'Фурнитура', '', 'Гарнитур нажимной (ручки)', 'компл', (float)$hw['price_handle'], 1, 1, 44);
+        if ($fixed('handle') && $this->twoHandles) {
+            foreach ([['снаружи', 'out', $this->twoHandles[0]], ['изнутри', 'in', $this->twoHandles[1]]] as [$where, $k, $hc]) {
+                $this->line("dhw_handle_$k" . ($hc ? '_c' . $hc['id'] : ''), 'Фурнитура', '', "Гарнитур нажимной (ручки) — на ручку $where" . ($hc ? " (цвет: {$hc['name']})" : ''),
+                    'компл', (float)$hw['price_handle'], 1, 1, 44);
+            }
+        } elseif ($fixed('handle')) $this->line('dhw_handle', 'Фурнитура', '', 'Гарнитур нажимной (ручки)', 'компл', (float)$hw['price_handle'], 1, 1, 44);
         if ($fixed('hinge')) $this->line('dhw_hinge', 'Фурнитура', '', 'Петля дверная', 'шт', (float)$hw['price_hinge'], $hinges, $hinges, 44);
         if (!empty($this->c['extras']['closer']) && $fixed('closer')) {
             $this->line('dhw_closer', 'Фурнитура', '', 'Доводчик дверной', 'шт', (float)$hw['price_closer'], 1, 1, 44);
@@ -2400,11 +2457,22 @@ final class Engine
             $col = in_array($it['color_by'] ?? '', ['hinge_cover', 'handle'], true) ? ($this->acc[$it['color_by']] ?? null) : null;
             if (($it['color_by'] ?? '') === 'handle') $col = $this->sashHandleColor($node) ?? $col;
             $colNote = $col ? " (цвет: {$col['name']})" : '';
+            // Ручки двух цветов: деталь в цвет ручки — по комплекту на каждую сторону, каждый своим цветом
+            $two = ($it['color_by'] ?? '') === 'handle' && $this->twoHandles;
+            if ($two) $colNote = ' (снаружи — ' . $this->twoHandles[0]['name'] . ', изнутри — ' . ($this->twoHandles[1]['name'] ?? 'базовая') . ')';
             $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => $slot,
                 'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
-                'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params)];
-            $this->line(($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']) . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
-                $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 43);
+                'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params)] + ($two ? ['two' => true] : []);
+            $base = ($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']);
+            if ($two) {
+                foreach ([['снаружи', 'o', $this->twoHandles[0]], ['изнутри', 'i', $this->twoHandles[1]]] as [$where, $k, $hc]) {
+                    $this->line($base . ($hc ? '_c' . $hc['id'] : '') . "_$k", 'Фурнитура', (string)$it['sku'],
+                        $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . " — на ручку $where" . ($hc ? " (цвет: {$hc['name']})" : ''), $it['unit'], (float)$it['price'], $q, $q, 43);
+                }
+            } else {
+                $this->line($base . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
+                    $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 43);
+            }
             $g = self::DOOR_GROUPS[$slot] ?? null;
             if ($g) $got[$g] = true;
             if ($g === 'hinge') $hinges += $q;
@@ -2644,7 +2712,8 @@ final class Engine
             };
             $off[$k] = $o + $sz;
             $out[] = $r + ['side' => $a['side'], 'sku' => $a['article']['sku'], 'name' => $a['article']['name'], 'size' => $a['size'],
-                'kind' => self::addonKind($a['article']), 'flat' => $flat] + ($unit !== null ? ['unit' => $unit] : []);
+                'kind' => self::addonKind($a['article']), 'flat' => $flat,
+                'lam' => $this->colored && ($this->set['lam_addon'] ?? '1') !== '0' ? 'both' : null] + ($unit !== null ? ['unit' => $unit] : []);
         }
         return $out;
     }
@@ -2754,6 +2823,8 @@ final class Engine
         $min = (float)($this->set['lam_min_item'] ?? 0);
         $outsource = (string)($this->set['lam_outsource'] ?? '0') === '1';
         $roleName = ['frame' => 'рама', 'sash' => 'створка', 'mullion' => 'импост', 'bead' => 'штапик', 'threshold' => 'порог'];
+        $faceName = ['wide' => 'широкая сторона', 'narrow' => 'узкая сторона'];
+        $panelM2 = (float)($this->set['lam_panel_m2'] ?? 0);
         foreach (['out' => 'снаружи', 'in' => 'внутри'] as $side => $label) {
             $col = $this->colors[$side];
             if ((float)$col['price_per_m'] <= 0) continue; // белый / в массе без плёнки — не ламинируется
@@ -2764,31 +2835,163 @@ final class Engine
             $sum = 0.0;
             foreach (self::lamPieces($this->cuts, $side) as $e) {
                 $a = $e['article'];
-                $net = array_sum(array_column($e['pieces'], 'len')) / 1000;
-                if ($net <= 0) continue;
                 $price = (float)($a['lam_price'] ?? 0) > 0 ? round((float)$a['lam_price'] * $k, 2) : $fallback;
-                if ($outsource) {
-                    // Подрядчик ламинирует целые хлысты — по хлыстам раскроя цветных отрезков этого профиля
-                    $r = CutOptimizer::plan($e['pieces'], $e['whip'], (float)$this->set['saw_kerf'], (float)$this->set['bar_trim']);
-                    $qty = $r['whips'] * $e['whip'] / 1000;
-                    $tail = ' — хлыстов ' . $r['whips'];
-                } else {
-                    $qty = $net * $waste;
-                    $tail = '';
-                }
                 $what = $roleName[$a['role'] ?? ''] ?? mb_strtolower((string)$a['name']);
-                $rows[] = [(int)$a['id'], $a['sku'] ?? '', "Ламинация $label: {$col['name']} — $what " . ($a['sku'] ?? '') . $tail, $price, $qty, $net];
-                $sum += $price * $qty;
+                // Отрезки профиля — группами: какая сторона профиля получает этот цвет (широкая / узкая), сколько граней, почему
+                foreach (self::lamGroups($e['pieces'], $side) as [$face, $faces, $why, $pieces]) {
+                    $net = array_sum(array_column($pieces, 'len')) / 1000 * $faces;
+                    if ($net <= 0) continue;
+                    if ($outsource) {
+                        // Подрядчик ламинирует целые хлысты — по хлыстам раскроя цветных отрезков этого профиля (и этой стороны)
+                        $r = CutOptimizer::plan($pieces, $e['whip'], (float)$this->set['saw_kerf'], (float)$this->set['bar_trim']);
+                        $qty = $r['whips'] * $e['whip'] / 1000 * $faces;
+                        $tail = ' — хлыстов ' . $r['whips'];
+                    } else {
+                        $qty = $net * $waste;
+                        $tail = '';
+                    }
+                    $how = ($face ? ', ' . $faceName[$face] : '') . ($faces > 1 ? ", $faces грани" : '') . ($why === 'door_out' ? ' (дверь наружу)' : '');
+                    $key = (string)(int)$a['id'] . ($face || $faces > 1 || $why !== '' ? '_' . ($face ?? '') . $faces . ($why !== '' ? 'd' : '') : '');
+                    $rows[] = [$key, "Ламинация $label: {$col['name']} — $what " . ($a['sku'] ?? '') . $how . $tail, 'м', $price, $qty, $net];
+                    $sum += $price * $qty;
+                }
+            }
+            // Сэндвич-панели в цвет профиля — своей ценой за м² стороны (настройка lam_panel_m2; 0 — не считается)
+            if ($panelM2 > 0 && $this->panelLamM2[$side] > 0) {
+                $m2 = round($this->panelLamM2[$side], 3);
+                $rows[] = ['panel', "Ламинация $label: {$col['name']} — сэндвич-панели", 'м²', round($panelM2 * $k, 2), $m2, $m2];
+                $sum += $panelM2 * $k * $m2;
             }
             if (!$rows) continue;
             if (!$outsource && $min > 0 && $sum < $min) {
                 $this->line("lam_$side", 'Ламинация', $col['code'] ?? '', "Ламинация $label: {$col['name']} (минимальная стоимость)", 'компл', $min, 1, 1, 50);
                 continue;
             }
-            foreach ($rows as [$id, $sku, $name, $price, $qty, $net]) {
-                $this->line("lam_{$side}_$id", 'Ламинация', $col['code'] ?? '', $name, 'м', $price, $qty, $net, 50);
+            foreach ($rows as [$key, $name, $unit, $price, $qty, $net]) {
+                $this->line("lam_{$side}_$key", 'Ламинация', $col['code'] ?? '', $name, $unit, $price, $qty, $net, 50);
             }
         }
+    }
+
+    /**
+     * Отрезки профиля под один цвет — группами [сторона профиля под этот цвет (wide | narrow | null), граней, почему, отрезки].
+     * Поле отрезка face — какой стороной профиль смотрит на улицу (цвет снаружи); цвет изнутри — на другую сторону.
+     * lam_faces — граней под цвет снаружи (угловой квадрат — 2); why — door_out: рама двери наружу.
+     */
+    public static function lamGroups(array $pieces, string $side): array
+    {
+        $g = [];
+        foreach ($pieces as $p) {
+            $f = $p['face'] ?? null;
+            if ($f !== 'wide' && $f !== 'narrow') $f = null;
+            if ($f && $side === 'in') $f = $f === 'wide' ? 'narrow' : 'wide';
+            $n = $side === 'out' ? max(1, (int)($p['lam_faces'] ?? 1)) : 1;
+            $why = (string)($p['why'] ?? '');
+            $k = "$f|$n|$why";
+            $g[$k] ??= [$f, $n, $why, []];
+            $g[$k][3][] = $p;
+        }
+        return array_values($g);
+    }
+
+    /** Есть плёнка на стороне (out / in): цвет с ценой ламинации. */
+    private function film(string $side): bool
+    {
+        return (float)($this->colors[$side]['price_per_m'] ?? 0) > 0;
+    }
+
+    /** Сэндвич-панель в цвет профиля с этой стороны: profile — с обеих, out / in — только с одной, white — белая. */
+    private function panelSide(string $side): bool
+    {
+        $o = (string)($this->c['panel_color'] ?? 'profile');
+        return $o === 'profile' || $o === $side;
+    }
+
+    /** Ламинация штапика: изнутри; у глухой части рамы двери наружу — снаружи; null — штапик не ламинируется (lam_bead = 0). */
+    private function beadLam(): ?string
+    {
+        if (($this->set['lam_bead'] ?? '1') === '0') return null;
+        return $this->beadOut ? 'out' : 'in';
+    }
+
+    /** Отрезок рамы / импоста блока с дверью наружу: к улице — узкая сторона (сторона притвора). */
+    private function outFace(): array
+    {
+        return $this->unitOut ? ['face' => 'narrow', 'why' => 'door_out'] : [];
+    }
+
+    /** В блоке (без вложенных составных) есть дверная створка наружу. */
+    private static function hasOutDoor(array $node): bool
+    {
+        if (!empty($node['join'])) return false;
+        if (isset($node['split'])) {
+            foreach ((array)($node['children'] ?? []) as $ch) {
+                if (is_array($ch) && self::hasOutDoor($ch)) return true;
+            }
+            return false;
+        }
+        return str_starts_with((string)($node['sash'] ?? ''), 'door_out');
+    }
+
+    /**
+     * Ламинация соединителя блоков (если доборы ламинируются): угловой квадрат 90° — две грани с улицы цветом снаружи
+     * (изнутри его не видно); H-профиль — к улице широкой или узкой стороной (по ширинам лица снаружи / изнутри, с учётом
+     * разворота); остальные — снаружи и изнутри. → [ламинируется с двух сторон, одна сторона (out) или null, поля отрезка]
+     */
+    private function connLam(array $cn, string $kind): array
+    {
+        if (!$this->colored || ($this->set['lam_addon'] ?? '1') === '0') return [false, null, []];
+        if ($kind === 'corner') return $this->film('out') ? [false, 'out', ['lam_faces' => 2]] : [false, null, []];
+        if ($kind === 'h') {
+            $f = $cn['face_out'] > $cn['face_in'] ? 'wide' : ($cn['face_out'] < $cn['face_in'] ? 'narrow' : null);
+            if (!$f) {
+                $this->warnOnce('H-профиль «' . ($cn['art']['name'] ?? '') . '»: у сторон одна ширина лица (' . round($cn['face_out']) . ' мм) — укажите в справочнике '
+                    . '«Лицо снаружи» и «Лицо изнутри», чтобы в цех ушло, какую сторону (широкую или узкую) ламинировать цветом снаружи');
+            }
+            return [true, null, $f ? ['face' => $f] : []];
+        }
+        return [true, null, []];
+    }
+
+    /**
+     * Строка «Ламинация» описания (наряд, задание в цех): стороны профилей, которые ламинируются не как у окна,
+     * штапики снаружи, угловой квадрат, ручки двух цветов, панели. Пусто — всё как обычно.
+     */
+    private function lamDesc(): string
+    {
+        $out = $this->film('out') ? $this->colors['out']['name'] : null;
+        $in = $this->film('in') ? $this->colors['in']['name'] : null;
+        $w = ['wide' => 'широкая', 'narrow' => 'узкая'];
+        $notes = [];
+        $place = function (array $p) use ($out, $in, $w): string {
+            $f = $p['face'] ?? null;
+            $parts = [];
+            if ($out && in_array($p['lam'], ['both', 'out'], true)) $parts[] = ($f ? $w[$f] . ' сторона' : 'снаружи') . " — $out";
+            if ($in && in_array($p['lam'], ['both', 'in'], true)) $parts[] = ($f ? $w[$f === 'wide' ? 'narrow' : 'wide'] . ' сторона' : 'изнутри') . " — $in";
+            return implode(', ', $parts);
+        };
+        if ($out || $in) {
+            foreach ($this->cuts as $e) {
+                $role = (string)($e['article']['role'] ?? '');
+                $kind = (string)($e['article']['conn_kind'] ?? '');
+                foreach ($e['pieces'] as $p) {
+                    if (empty($p['lam'])) continue;
+                    $txt = $place($p);
+                    if ($txt === '') continue;
+                    if (($p['why'] ?? '') === 'door_out' && $role === 'bead') $notes['bead'] = "штапики глухих частей рамы двери наружу стоят снаружи — $out";
+                    elseif (($p['why'] ?? '') === 'door_out') $notes['frame'] = 'рама и импосты двери наружу (к улице притвором): ' . $txt;
+                    elseif ($kind === 'shtulp' && !empty($p['face'])) $notes['shtulp'] = 'штульп: ' . $txt;
+                    elseif ($kind === 'h' && !empty($p['face'])) $notes['h'] = 'H-профиль: ' . $txt;
+                    elseif ($kind === 'corner' && ($p['lam_faces'] ?? 1) > 1) $notes['corner'] = "угловой квадрат: 2 грани с улицы — $out";
+                }
+            }
+            if (($this->geo['cells'] ?? []) && array_filter($this->geo['cells'], fn($c) => array_filter($c['parts'] ?? [], fn($p) => ($p['glass']['kind'] ?? '') === 'panel'))) {
+                $po = $this->panelSide('out') ? ($out ?? $this->colors['out']['name']) : 'белая';
+                $pi = $this->panelSide('in') ? ($in ?? $this->colors['in']['name']) : 'белая';
+                $notes['panel'] = "сэндвич-панели: снаружи — $po, изнутри — $pi";
+            }
+        }
+        return implode('; ', array_unique(array_merge(array_values($notes), $this->lamNotes)));
     }
 
     /** @var array<string, array> выбранные цвета комплектующих */
@@ -2804,6 +3007,7 @@ final class Engine
         $len = (float)($this->c['width'] ?? 0) + 2 * (float)$this->set['sill_overhang'];
         $qty = [
             'handle' => max(0, $this->count['sash_window'] + $this->count['door_leaf'] - count($this->handleOwn)),
+            'handle_out' => $this->count['handle_out'],
             'hinge_cover' => $this->count['sash_window'],
             'seal' => $sealM,
             'sill' => !empty($e['sill_depth']) ? $this->sillM * (float)$e['sill_depth'] / 1000 : 0,
@@ -2811,8 +3015,8 @@ final class Engine
             'mosquito' => $this->count['mosq'] ?? 0,
             'slope' => $this->slopeM2,
         ];
-        $names = ['handle' => 'ручки', 'hinge_cover' => 'накладки на петли', 'seal' => 'уплотнитель', 'sill' => 'подоконник', 'drip' => 'отлив', 'mosquito' => 'москитные сетки', 'slope' => 'откосы'];
-        $units = ['handle' => 'шт', 'hinge_cover' => 'компл', 'seal' => 'м', 'sill' => 'м²', 'drip' => 'м', 'mosquito' => 'шт', 'slope' => 'м²'];
+        $names = ['handle' => 'ручки', 'handle_out' => 'ручки снаружи', 'hinge_cover' => 'накладки на петли', 'seal' => 'уплотнитель', 'sill' => 'подоконник', 'drip' => 'отлив', 'mosquito' => 'москитные сетки', 'slope' => 'откосы'];
+        $units = ['handle' => 'шт', 'handle_out' => 'шт', 'hinge_cover' => 'компл', 'seal' => 'м', 'sill' => 'м²', 'drip' => 'м', 'mosquito' => 'шт', 'slope' => 'м²'];
         foreach ($this->acc as $el => $a) {
             if (!$a || $a['is_default'] || (float)$a['price_add'] <= 0 || $qty[$el] <= 0) continue;
             $this->line("acc_$el", 'Цвет комплектующих', '', "Доплата за цвет: {$names[$el]} — {$a['name']}", $units[$el], (float)$a['price_add'], $qty[$el], $qty[$el], 52);
@@ -3455,6 +3659,7 @@ final class Engine
             'color' => $this->colors['out']['id'] === $this->colors['in']['id']
                 ? $col($this->colors['out'])
                 : 'снаружи ' . $col($this->colors['out']) . ', внутри ' . $col($this->colors['in']),
+            'lam' => $this->lamDesc(),
             'opening' => $opening,
             'extras' => implode(', ', $extras),
             // Теплозащита и масса — по настройкам show_thermal / show_weight («Правила конструктора → Расчёт»)
@@ -3543,9 +3748,9 @@ final class Engine
         return $list[0];
     }
 
-    private function profile(string $role, float $lenMm, string $label, bool $laminated, int|string $angle = 45, ?string $bar = null): void
+    private function profile(string $role, float $lenMm, string $label, bool $laminated, int|string $angle = 45, ?string $bar = null, array $extra = []): void
     {
-        $this->profileArticle($this->pick($role), $lenMm, $label, $laminated, $angle, $bar);
+        $this->profileArticle($this->pick($role), $lenMm, $label, $laminated, $angle, $bar, null, '', $extra);
     }
 
     /** Профиль в метрах + отрезок для карты раскроя + брус для правил «на брус». */
@@ -3554,7 +3759,8 @@ final class Engine
         if (!$a) return;
         $this->add($a, $lenMm / 1000, $note);
         $this->cuts[(int)$a['id']]['article'] = $a;
-        // lam: both — ламинируется с обеих (цветных) сторон, in — только изнутри (штапик); $extra — доп. поля отрезка (цвет, № сетки)
+        // lam: both — ламинируется с обеих (цветных) сторон, in — только изнутри (штапик), out — только снаружи;
+        // $extra — доп. поля отрезка (цвет, № сетки; face — какой стороной профиль смотрит на улицу, lam_faces, why)
         $this->cuts[(int)$a['id']]['pieces'][] = ['len' => round($lenMm, 1), 'label' => $label, 'angle' => $angle, 'lam' => $laminated ? 'both' : $lamSide] + $extra;
         if ($bar) $this->bars[$bar][] = $lenMm;
         if ($laminated) $this->laminatedM += $lenMm / 1000;
@@ -3659,6 +3865,18 @@ final class Engine
         return $out;
     }
 
+    /**
+     * Как ламинирован цветной отрезок, если не как у окна (для раскроя — свои хлысты): рама / импост двери наружу,
+     * штапик снаружи, штульп и H-профиль — какой стороной к улице. '' — как обычно.
+     */
+    public static function lamVariant(array $p): string
+    {
+        $face = $p['face'] ?? null;
+        if (($p['why'] ?? '') === 'door_out') return ($p['lam'] ?? null) === 'out' ? 'стоит снаружи (дверь наружу)' : 'к улице притвором (дверь наружу)';
+        if ($face === 'wide' || $face === 'narrow') return 'к улице ' . ($face === 'wide' ? 'широкой' : 'узкой') . ' стороной';
+        return '';
+    }
+
     /** Раскрой изделия по артикулам; порядок — рама, створка, импост… (CutOptimizer::ROLE_ORDER), внутри роли — по артикулу. */
     private function optimizeCuts(): array
     {
@@ -3666,7 +3884,16 @@ final class Engine
         // Своя резка у изделия (окно «Раскрой»: c.cut_pairs = {id артикула: 1 | 2}); нет ключа — по настройке cut_pairs (роли)
         $own = is_array($this->c['cut_pairs'] ?? null) ? $this->c['cut_pairs'] : [];
         $out = [];
+        // Цветной профиль, который ламинируется иначе (рама двери наружу — притвором к улице, штапик снаружи, штульп),
+        // режется из своих хлыстов: они и ламинируются отдельно
+        $split = [];
         foreach ($this->cuts as $entry) {
+            if (!$this->colored) { $split[] = $entry + ['var' => '']; continue; }
+            $by = [];
+            foreach ($entry['pieces'] as $p) $by[self::lamVariant($p)][] = $p;
+            foreach ($by as $var => $list) $split[] = ['article' => $entry['article'], 'pieces' => $list, 'var' => (string)$var];
+        }
+        foreach ($split as $entry) {
             $a = $entry['article'];
             $pieces = $entry['pieces'];
             $whip = CutOptimizer::whipFor($a, $this->set);
@@ -3681,7 +3908,8 @@ final class Engine
             }
             // pair_def — парами ли по настройкам (для переключателя «как в настройках»); pair_own — свой выбор изделия 1 | 2 | null:
             // он попадает в зафиксированный снимок, и по нему режут раскрой заказов, задание в цех и снабжение
-            $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'], 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces),
+            $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces),
+                'lam_var' => $entry['var'] !== '' ? $entry['var'] : null,
                 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces];
         }
         usort($out, [CutOptimizer::class, 'byRole']);

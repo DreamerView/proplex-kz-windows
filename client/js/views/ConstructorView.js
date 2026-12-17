@@ -180,12 +180,18 @@ export default {
           <div class="kv">
             <label class="kv__row"><span>Сэндвич-панели</span>
               <select :value="c.panel_color || 'profile'" @change="c.panel_color = $event.target.value">
-                <option value="profile">в цвет профиля</option><option value="white">белые</option>
+                <option value="profile">в цвет профиля</option><option value="out">цвет только снаружи</option><option value="in">цвет только изнутри</option><option value="white">белые</option>
               </select></label>
             <label v-for="(label, el) in ACC_LABELS" :key="el" class="kv__row">
               <span><i class="kv__dot" :style="{ background: result?.geometry.acc?.[el] || '#fff' }"></i>{{ label }}<i v-if="AUTO_ACC.includes(el) && !c.acc_manual?.[el]" class="acc-auto" title="Подобрано под цвет профиля">авто</i></span>
               <select :value="c.acc?.[el] || ''" @change="setAcc(el, $event.target.value)">
                 <option v-for="a in accList(el)" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
+              </select></label>
+            <label v-if="showHandleOut" class="kv__row" title="Дверь, снаружи и изнутри разный цвет: ручка снаружи — под наружный цвет. Это два гарнитура целиком, их разбирают и собирают на месте">
+              <span><i class="kv__dot" :style="{ background: result?.geometry.acc?.handle_out || result?.geometry.acc?.handle || '#fff' }"></i>Ручки снаружи<i v-if="!c.acc_manual?.handle_out && c.acc?.handle_out" class="acc-auto" title="Подобрано под наружный цвет">авто</i></span>
+              <select :value="c.acc?.handle_out || ''" @change="setAcc('handle_out', $event.target.value)">
+                <option value="">как изнутри</option>
+                <option v-for="a in accList('handle')" :key="a.id" :value="a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
               </select></label>
           </div>
         
@@ -543,6 +549,7 @@ export default {
                 <span>Зазор между рамами <b>{{ jointNums.gap }} мм</b> — входит в ширину изделия</span>
                 <span v-if="jointNums.width && !jointNums.axis">Ширина соединителя <b>{{ jointNums.width }} мм</b>, рама заходит в него на <b>{{ jointNums.engage }} мм</b> с каждой стороны — блоки считаются с учётом захода</span>
                 <span>Видно изнутри <b>{{ jointNums.fin }} мм</b>, снаружи <b>{{ jointNums.fout }} мм</b></span>
+                <span v-if="jointH" :class="{ 'conn-sec-leg__warn': jointH.equal }">{{ jointH.lam }}</span>
                 <span v-if="jointNums.angle">Угол внутри помещения <b>{{ jointNums.angle }}°</b></span>
                 <span v-if="jointNums.angle && selJoint.g.dir === 'h' && ['bay', 'corner'].includes(selJointKind)"><b>Соединитель горизонтальный</b> — в объёме блоки не повернутся:
                   трубу с адаптером и угловой квадрат ставят между блоками рядом (правая кнопка → «рядом»)</span>
@@ -560,12 +567,17 @@ export default {
               <label v-if="selJointAxial"><span class="cm__label">Размер изделия снят</span>
                 <select :value="selJoint.conn.measure || 'out'" @change="setConn('measure', $event.target.value)">
                   <option v-for="m in MEASURES" :key="m.v" :value="m.v">{{ m.t }}</option></select></label>
+              <label v-if="jointH && !jointH.equal" title="У H-профиля широкая и узкая сторона: какой стороной он смотрит на улицу — ту и ламинируют цветом снаружи"><span class="cm__label">H-профиль к улице</span>
+                <select :value="jointH.flip ? 1 : 0" @change="setConn('flip', +$event.target.value ? true : undefined)">
+                  <option :value="0">{{ jointH.a > jointH.b ? 'широкой' : 'узкой' }} стороной, {{ jointH.a }} мм</option>
+                  <option :value="1">{{ jointH.b > jointH.a ? 'широкой' : 'узкой' }} стороной, {{ jointH.b }} мм (развёрнут)</option></select></label>
+              <!-- Развёрнутый соединитель: «изнутри» — его сторона face_out по справочнику, «снаружи» — face_in -->
               <label><span class="cm__label">Видно изнутри, мм <small class="muted">(0 — не надет)</small></span>
-                <input type="number" min="0" max="200" step="1" :value="selJoint.conn.face_in ?? ''" :placeholder="'по справочнику: ' + jointDefaults.in"
-                       @change="setConn('face_in', $event.target.value === '' ? null : +$event.target.value)"></label>
+                <input type="number" min="0" max="200" step="1" :value="selJoint.conn[selJoint.conn.flip ? 'face_out' : 'face_in'] ?? ''" :placeholder="'по справочнику: ' + jointDefaults[selJoint.conn.flip ? 'out' : 'in']"
+                       @change="setConn(selJoint.conn.flip ? 'face_out' : 'face_in', $event.target.value === '' ? null : +$event.target.value)"></label>
               <label><span class="cm__label">Видно снаружи, мм <small class="muted">(0 — не надет)</small></span>
-                <input type="number" min="0" max="200" step="1" :value="selJoint.conn.face_out ?? ''" :placeholder="'по справочнику: ' + jointDefaults.out"
-                       @change="setConn('face_out', $event.target.value === '' ? null : +$event.target.value)"></label>
+                <input type="number" min="0" max="200" step="1" :value="selJoint.conn[selJoint.conn.flip ? 'face_in' : 'face_out'] ?? ''" :placeholder="'по справочнику: ' + jointDefaults[selJoint.conn.flip ? 'in' : 'out']"
+                       @change="setConn(selJoint.conn.flip ? 'face_in' : 'face_out', $event.target.value === '' ? null : +$event.target.value)"></label>
               <label><span class="cm__label">Блок {{ selJoint.i + 1 }}, мм</span>
                 <input type="number" step="10" :value="Math.round(selJoint.node.sizes[selJoint.i] * 10) / 10" @change="setUnitSize($event.target.value)"></label>
               <label><span class="cm__label">Блок {{ selJoint.i + 2 }}, мм</span>
@@ -1461,7 +1473,7 @@ export default {
             <span><i class="cutv__sw cutv__sw--waste"></i>отход</span>
             <span class="cutv__tot">хлыстов: <b>{{ cutView.whips }}</b> · в дело <b>{{ cutView.use }}%</b> · остаток <b>{{ num(cutView.rem / 1000, 1) }} м</b> · отход <b>{{ cutView.waste }}%</b></span>
           </div>
-          <section v-for="cut in cutView.list" :key="cut.article_id || cut.sku + cut.name" class="cutv__item">
+          <section v-for="cut in cutView.list" :key="(cut.article_id || cut.sku) + '|' + cut.name" class="cutv__item">
             <header class="cutv__head">
               <span v-if="cut.roleName" class="cutv__role">{{ cut.roleName }}</span><b>{{ cut.sku }}</b><span class="cutv__name">{{ cut.name }}</span>
               <!-- Как резать профиль этого изделия: по одному хлысту или два хлыста вместе; по умолчанию — как в настройках цеха -->
@@ -2190,6 +2202,7 @@ export default {
       // Доборы отдельных блоков к новой схеме не относятся
       if (c.value.addons?.length) c.value.addons = c.value.addons.filter((a) => a.unit == null);
       selected.value = c.value.root.split ? '0' : '';
+      syncHandleOut(); // окно → дверь (или наоборот) при разном цвете сторон
     }
 
     // Свёрнутые блоки — запоминаем у пользователя в браузере (удобство, не данные).
@@ -2349,7 +2362,7 @@ export default {
     const rgb = (hex) => { const h = String(hex || '#ffffff').replace('#', ''); return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16) || 0); };
     const dist = (a, b) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
     /** Ручки, накладки, подоконник — под внутренний цвет, отлив — под наружный. Белый профиль — базовые цвета. */
-    function autoAcc() {
+    function autoAcc({ load = false } = {}) {
       if (!c.value || !catalog.value) return;
       const col = (id) => catalog.value.colors.find((x) => x.id === id)?.hex || '#ffffff';
       const acc = { ...(c.value.acc || {}) };
@@ -2362,19 +2375,64 @@ export default {
         const best = white ? list.find((a) => +a.is_default) || list[0] : list.reduce((p, q) => (dist(q.hex, target) < dist(p.hex, target) ? q : p));
         if (+best.is_default) delete acc[el]; else acc[el] = best.id;
       }
+      // Открыли сохранённое изделие — второй гарнитур сам не добавляем (цена не меняется без выбора)
+      if (!load) pickHandleOut(acc);
       c.value.acc = acc;
     }
+    /**
+     * Ручки снаружи (в acc) — у двери при разном цвете сторон: под наружный цвет (белый снаружи — базовые);
+     * тот же цвет, что изнутри, или нет двери — не нужны. Выбранные вручную не трогаем.
+     */
+    function pickHandleOut(acc) {
+      if (!c.value || c.value.acc_manual?.handle_out) return;
+      const col = (id) => catalog.value.colors.find((x) => x.id === id)?.hex || '#ffffff';
+      const list = accList('handle'), outHex = col(c.value.color_out_id), inHex = col(c.value.color_in_id);
+      if (hasDoorLeaf.value && list.length && outHex.toLowerCase() !== inHex.toLowerCase()) {
+        const best = rgb(outHex).every((v) => v > 230) ? list.find((a) => +a.is_default) || list[0]
+          : list.reduce((p, q) => (dist(q.hex, outHex) < dist(p.hex, outHex) ? q : p));
+        const inId = acc.handle || (list.find((a) => +a.is_default) || list[0]).id;
+        if (best.id !== inId) acc.handle_out = best.id; else delete acc.handle_out;
+      } else delete acc.handle_out;
+    }
+    /** Появилась / пропала дверь в том же изделии (не открыли другое) — ручки снаружи заново. */
+    function syncHandleOut() {
+      if (!c.value) return;
+      const acc = { ...(c.value.acc || {}) };
+      pickHandleOut(acc);
+      if ((acc.handle_out || 0) !== (c.value.acc?.handle_out || 0)) c.value.acc = acc;
+    }
+    /** В изделии есть дверная створка (по самой конструкции — без ожидания пересчёта). */
+    const hasDoorLeaf = computed(() => {
+      let found = false;
+      (function walk(n) {
+        if (!n || found) return;
+        if (isDoor(n.sash || '')) { found = true; return; }
+        (n.children || []).forEach(walk);
+        if (n.inner) walk(n.inner);
+      })(c.value?.root);
+      return found;
+    });
+    /** «Ручки снаружи»: дверь с разным цветом сторон (или уже выбраны). */
+    const showHandleOut = computed(() => !!c.value && (!!c.value.acc?.handle_out || (hasDoorLeaf.value && c.value.color_out_id !== c.value.color_in_id)));
+    watch(() => [c.value, hasDoorLeaf.value], (now, before) => {
+      // Открыли сохранённое / другое изделие (другой объект) — его комплектующие не трогаем
+      if (swapping || !before || now[0] !== before[0] || now[1] === before[1]) return;
+      syncHandleOut();
+    });
     function resetAcc() {
       c.value.acc_manual = {};
       autoAcc();
     }
-    watch(() => [c.value?.color_in_id, c.value?.color_out_id], (now, before) => {
+    watch(() => [c.value?.color_in_id, c.value?.color_out_id, c.value], (now, before) => {
       if (swapping) return; // открыли другое изделие списка — у него свои комплектующие
-      if (before && (now[0] !== before[0] || now[1] !== before[1])) autoAcc();
+      // Другой объект изделия — открыли сохранённое / новое, а не сменили цвет у этого
+      if (before && (now[0] !== before[0] || now[1] !== before[1])) autoAcc({ load: now[2] !== before[2] });
     });
     const accSummary = computed(() => {
       const names = Object.keys(ACC_LABELS).map((el) => accList(el).find((a) => a.id === c.value?.acc?.[el]))
         .filter(Boolean).map((a) => a.name.toLowerCase());
+      const ho = accList('handle').find((a) => a.id === c.value?.acc?.handle_out);
+      if (ho) names.push('ручки снаружи — ' + ho.name.toLowerCase());
       return names.length ? names.join(', ') : 'базовые';
     });
 
@@ -4180,6 +4238,24 @@ export default {
       const a = connectors.value.find((x) => x.id === selJoint.value?.conn.article_id);
       return { in: a?.conn_face_in ?? a?.addon_size ?? 0, out: a?.conn_face_out ?? a?.addon_size ?? 0 };
     });
+    /**
+     * H-профиль: широкая и узкая сторона. a — сторона, что по справочнику смотрит на улицу (лицо снаружи), b — в комнату;
+     * flip — развёрнут. Подсказка — какую сторону каким цветом ламинировать.
+     */
+    const jointH = computed(() => {
+      const sj = selJoint.value;
+      if (!sj || selJointKind.value !== 'h') return null;
+      const own = (k) => Math.round(+(sj.conn[k] ?? jointDefaults.value[k === 'face_in' ? 'in' : 'out']) || 0);
+      const a = own('face_out'), b = own('face_in'), flip = !!sj.conn.flip;
+      const st = flip ? b : a, rm = flip ? a : b;
+      const w = (x, y) => (x > y ? 'широкая' : 'узкая');
+      if (a === b) return { a, b, flip, equal: true, lam: 'У сторон H-профиля одна ширина лица — укажите в справочнике «Лицо снаружи» и «Лицо изнутри», чтобы цех знал, какую сторону ламинировать' };
+      const film = (id) => (catalog.value.colors || []).find((x) => x.id === id)?.name || '';
+      const lm = lamMode.value, parts = [];
+      if (['out', 'both', 'diff'].includes(lm)) parts.push(`${w(st, rm)} сторона (${st} мм) — цветом снаружи «${film(c.value.color_out_id)}»`);
+      if (['in', 'both', 'diff'].includes(lm)) parts.push(`${w(rm, st)} сторона (${rm} мм) — цветом изнутри «${film(c.value.color_in_id)}»`);
+      return { a, b, flip, equal: false, lam: parts.length ? 'Ламинировать: ' + parts.join('; ') : `К улице — ${w(st, rm)} сторона (${st} мм)` };
+    });
     function onResize({ axis, value }) {
       onEditDim({ total: true, axis, value: Math.round(value) });
     }
@@ -4594,6 +4670,7 @@ export default {
       const keep = c.value;
       c.value = { ...fixDicts(JSON.parse(JSON.stringify(t.con))), ...pick(keep, ['color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'acc']), quantity: 1 };
       selected.value = '*';
+      syncHandleOut();
     }
     async function removeOwn(t) {
       if (!confirm(`Удалить шаблон «${t.name}»?`)) return;
@@ -5544,12 +5621,12 @@ export default {
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
-      view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc,
+      view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
-      jointModal, openJointModal, jointDefaults, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
+      jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,

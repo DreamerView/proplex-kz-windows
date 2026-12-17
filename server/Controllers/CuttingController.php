@@ -115,6 +115,8 @@ final class CuttingController
                 continue;
             }
             $legend[$mark] = $it['name'] . ' — ' . ($res['description']['size'] ?? '') . ($qty > 1 ? ", $qty шт" : '');
+            // Цветное изделие: отрезки, которые ламинируются иначе (рама двери наружу, штапик снаружи, штульп) — свои хлысты
+            $colored = !empty($res['lamination']['out']) || !empty($res['lamination']['in']);
             foreach ($res['cuts'] as $cut) {
                 $a = $articles[$cut['article_id'] ?? 0] ?? ['sku' => $cut['sku'], 'name' => $cut['name'], 'role' => $cut['role'] ?? '', 'whip_len' => null];
                 $role = (string)$a['role'];
@@ -124,9 +126,10 @@ final class CuttingController
                     foreach (CutOptimizer::pieces($cut) as $p) {
                         // Москитный профиль — по цвету: белые и коричневые рамки не режутся из одного хлыста
                         $color = $role === 'mosq_profile' ? self::pieceColor($p) : '';
-                        $key = $a['sku'] . ($color !== '' ? '|' . $color : '');
+                        $var = $colored ? \App\Calc\Engine::lamVariant($p) : '';
+                        $key = $a['sku'] . ($color !== '' ? '|' . $color : '') . ($var !== '' ? '|lam:' . $var : '');
                         $groups[$key] ??= [
-                            'sku' => $a['sku'], 'name' => $a['name'], 'role' => $role, 'color' => $color,
+                            'sku' => $a['sku'], 'name' => $a['name'] . ($var !== '' ? ' · ' . $var : ''), 'role' => $role, 'color' => $color,
                             'group' => self::ROLE_GROUP[$role] ?? 'Профиль',
                             'whip' => $opt['whip'] > 0 ? $opt['whip'] : CutOptimizer::whipFor($a, $set),
                             'pieces' => [],

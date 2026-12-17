@@ -651,5 +651,5 @@ export const SECTIONS = { product: 'изделия', glass: 'стеклопак�
 
 export const DESC = {
   size: 'Размер', system: 'Профиль', glass: 'Стеклопакет', hardware: 'Фурнитура',
-  color: 'Цвет', opening: 'Открывание', extras: 'Дополнительно', thermal: 'Теплозащита', weight: 'Масса',
+  color: 'Цвет', lam: 'Ламинация', opening: 'Открывание', extras: 'Дополнительно', thermal: 'Теплозащита', weight: 'Масса',
 };

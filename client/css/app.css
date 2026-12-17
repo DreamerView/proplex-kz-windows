@@ -1302,6 +1302,10 @@ tr.is-noprice td { background: #fff1f1; }
 @media (max-width: 1100px) { .pu-layout { grid-template-columns: 1fr; } .pu-side { position: static; } }
 @media print { .pu-layout { display: block; } }
 .pu-table td.small { white-space: nowrap; }
+/* Задание на ламинацию: сторона профиля — цвет; у рамы двери наружу — пометка «к улице притвор» */
+.pu-table td.pu-lam__how { white-space: normal; font-size: 11.5px; line-height: 1.25; }
+.pu-lam__note { color: var(--c-warn); font-size: 10.5px; }
+.pu-lam--turn td { background: color-mix(in srgb, var(--c-warn) 6%, transparent); }
 .pu-table .c { text-align: center; }
 .pu-whips { display: block; font-size: 10.5px; line-height: 1.1; }
 /* Меню строки закупки: назначить поставщика */
@@ -3930,6 +3934,7 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .conn-sec-leg { display: grid; gap: 4px; font-size: 12.5px; color: var(--c-text); }
 .conn-sec-leg b { color: var(--c-primary); font-variant-numeric: tabular-nums; }
 .conn-sec-leg small { font-size: 11px; }
+.conn-sec-leg__warn { color: var(--c-warn); }
 @media (max-width: 640px) { .conn-sec-wrap { grid-template-columns: 1fr; } }
 
 

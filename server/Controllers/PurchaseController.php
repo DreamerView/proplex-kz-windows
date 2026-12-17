@@ -154,7 +154,8 @@ final class PurchaseController
         $hwArts = array_column($pdo->query('SELECT a.*, COALESCE(a.supplier_id, c.supplier_id) AS supplier_id, c.name catalog_name FROM ' . Database::table('hw_articles') . ' a JOIN ' . Database::table('hw_catalogs') . ' c ON c.id = a.catalog_id')->fetchAll(), null, 'id');
         $suppliers = array_column($pdo->query('SELECT * FROM ' . Database::table('suppliers'))->fetchAll(), null, 'id');
 
-        $lamGroups = [];  // задание на ламинацию: артикул + цвета → отрезки
+        $lamGroups = [];  // задание на ламинацию: артикул + цвета + стороны профиля → отрезки
+        $lamPanels = [];  // сэндвич-панели в цвет профиля: размер + цвета сторон → штук
         $lines = [];      // ключ → строка закупки
         $pieces = [];     // article_id → отрезки профиля по всем изделиям
         $glass = [];      // формула+размер → стеклопакеты
@@ -210,19 +211,25 @@ final class PurchaseController
                 }
                 $lines[$key]['orders'][$orders[$it['order_id']]] = true;
             }
-            // Цветные отрезки — в задание на ламинацию: снаружи и изнутри (штапик — только изнутри)
+            // Цветные отрезки — в задание на ламинацию: снаружи и изнутри (штапик — только изнутри, пилястра и штапик глухой
+            // части рамы двери наружу — только снаружи). Группы — по сторонам профиля: face — какой стороной профиль смотрит
+            // на улицу (у рамы двери наружу — узкой), lam_faces — граней под цвет снаружи (угловой квадрат — 2)
             $lam = $res['lamination'] ?? [];
             if (!empty($lam['out']) || !empty($lam['in'])) {
                 foreach ($res['cuts'] as $cut) {
                     foreach (CutOptimizer::pieces($cut) as $p) {
                         $l = $p['lam'] ?? null;
                         if (!$l) continue;
-                        $out = $l === 'both' ? ($lam['out'] ?? null) : null;
-                        $inn = $lam['in'] ?? null;
+                        $out = $l === 'both' || $l === 'out' ? ($lam['out'] ?? null) : null;
+                        $inn = $l === 'both' || $l === 'in' ? ($lam['in'] ?? null) : null;
                         if (!$out && !$inn) continue;
-                        $k = $cut['sku'] . '|' . ($out['id'] ?? 0) . '|' . ($inn['id'] ?? 0);
-                        $lamGroups[$k] ??= ['sku' => $cut['sku'], 'name' => $cut['name'], 'whip' => (float)$cut['whip'], 'out' => $out, 'in' => $inn, 'pieces' => [], 'orders' => [],
-                            'lam_price' => (float)($articles[$cut['article_id'] ?? 0]['lam_price'] ?? 0)];
+                        $face = in_array($p['face'] ?? null, ['wide', 'narrow'], true) ? $p['face'] : '';
+                        $faces = $out ? max(1, (int)($p['lam_faces'] ?? 1)) : 1;
+                        $why = (string)($p['why'] ?? '');
+                        $k = $cut['sku'] . '|' . ($out['id'] ?? 0) . '|' . ($inn['id'] ?? 0) . "|$face|$faces|$why";
+                        $lamGroups[$k] ??= ['sku' => $cut['sku'], 'name' => (string)($articles[$cut['article_id'] ?? 0]['name'] ?? $cut['name']), 'whip' => (float)$cut['whip'], 'out' => $out, 'in' => $inn, 'pieces' => [], 'orders' => [],
+                            'lam_price' => (float)($articles[$cut['article_id'] ?? 0]['lam_price'] ?? 0), 'face' => $face, 'faces' => $faces, 'why' => $why,
+                            'role' => (string)($articles[$cut['article_id'] ?? 0]['role'] ?? $cut['role'] ?? '')];
                         for ($q = 0; $q < $qty; $q++) $lamGroups[$k]['pieces'][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"];
                         $lamGroups[$k]['orders'][$orders[$it['order_id']]] = true;
                     }
@@ -241,10 +248,20 @@ final class PurchaseController
                     }
                 }
             }
-            // Стеклопакеты и панели по размерам
+            // Стеклопакеты и панели по размерам; сэндвич-панели в цвет профиля — в задание на ламинацию (размер, стороны)
+            $pl = $res['geometry']['panel_lam'] ?? null;
+            $pOut = !empty($pl['out']) ? ($lam['out'] ?? null) : null;
+            $pIn = !empty($pl['in']) ? ($lam['in'] ?? null) : null;
             foreach ($res['geometry']['cells'] as $cell) {
                 foreach ($cell['parts'] as $i => $p) {
                     $g = $p['glass'];
+                    if (($g['kind'] ?? '') === 'panel' && ($pOut || $pIn)) {
+                        $pk = "{$g['id']}:{$g['w']}x{$g['h']}:" . ($pOut['id'] ?? 0) . ':' . ($pIn['id'] ?? 0);
+                        $lamPanels[$pk] ??= ['name' => $g['name'], 'w' => $g['w'], 'h' => $g['h'], 'qty' => 0, 'out' => $pOut['name'] ?? null, 'in' => $pIn['name'] ?? null,
+                            'sides' => ($pOut ? 1 : 0) + ($pIn ? 1 : 0), 'orders' => []];
+                        $lamPanels[$pk]['qty'] += $qty;
+                        $lamPanels[$pk]['orders'][$orders[$it['order_id']]] = true;
+                    }
                     // Калёные и с плёнкой — отдельной строкой: это другой стеклопакет для стекольщика
                     $opts = array_map(fn($o) => $gOptNames[$o] ?? $o, (array)($g['opts'] ?? []));
                     sort($opts);
@@ -339,31 +356,47 @@ final class PurchaseController
         // Задание на ламинацию: цветные отрезки раскраиваются на целые хлысты — их и везут ламинировать
         $outPrice = (float)($set['lam_out_price_m'] ?? 0);
         $lamination = [];
+        $wn = ['wide' => 'широкая', 'narrow' => 'узкая'];
         foreach ($lamGroups as $g) {
             $r = CutOptimizer::plan($g['pieces'], $g['whip'], (float)$set['saw_kerf'], (float)$set['bar_trim']);
             $whipM = $r['whips'] * $g['whip'] / 1000;
             // Цена за м одной стороны — у профиля своя (× надбавка плёнки), иначе — цена подрядчика / плёнки
             $side = fn($col) => !$col ? 0 : ($g['lam_price'] > 0 ? round($g['lam_price'] * (1 + (float)($col['lam_pct'] ?? 0) / 100), 2) : ($outPrice ?: (float)$col['price_per_m']));
-            $pOut = $side($g['out']);
+            $pOut = $side($g['out']) * $g['faces'];
             $pIn = $side($g['in']);
+            // Как ламинировать: сторона профиля → цвет (у профилей, где сторона известна: рама и импост двери наружу, штульп, H-профиль)
+            $how = [];
+            if ($g['out']) $how[] = ($g['face'] ? $wn[$g['face']] . ' сторона' : ($g['faces'] > 1 ? $g['faces'] . ' грани снаружи' : 'снаружи')) . ' — ' . $g['out']['name'];
+            if ($g['in']) $how[] = ($g['face'] ? $wn[$g['face'] === 'wide' ? 'narrow' : 'wide'] . ' сторона' : 'изнутри') . ' — ' . $g['in']['name'];
+            $note = $g['why'] === 'door_out' ? ($g['role'] === 'bead' ? 'штапик глухой части двери наружу — стоит снаружи' : 'рама двери наружу: к улице — притвор') : '';
             $lamination[] = [
                 'sku' => $g['sku'], 'name' => $g['name'], 'whip' => $g['whip'], 'whips' => $r['whips'], 'whip_m' => round($whipM, 2),
                 'net_m' => round(array_sum(array_column($g['pieces'], 'len')) / 1000, 2),
                 'color_out' => $g['out']['name'] ?? null, 'color_in' => $g['in']['name'] ?? null,
-                'sides' => ($g['out'] ? 1 : 0) + ($g['in'] ? 1 : 0),
+                'sides' => ($g['out'] ? $g['faces'] : 0) + ($g['in'] ? 1 : 0),
+                'face' => $g['face'] ?: null, 'how' => implode('; ', $how), 'note' => $note,
                 'price_out' => $pOut, 'price_in' => $pIn, 'sum' => round($whipM * ($pOut + $pIn), 2),
                 'orders' => array_keys($g['orders']),
             ];
         }
-        usort($lamination, fn($a, $b) => [$a['color_out'], $a['color_in'], $a['sku']] <=> [$b['color_out'], $b['color_in'], $b['sku']]);
+        usort($lamination, fn($a, $b) => [$a['color_out'], $a['color_in'], $a['sku'], $a['how']] <=> [$b['color_out'], $b['color_in'], $b['sku'], $b['how']]);
+        // Сэндвич-панели в цвет профиля: по размерам, цена — за м² стороны (настройка lam_panel_m2)
+        $panelM2 = (float)($set['lam_panel_m2'] ?? 0);
+        $panels = [];
+        foreach ($lamPanels as $p) {
+            $area = round($p['w'] * $p['h'] / 1e6 * $p['qty'], 3);
+            $panels[] = ['name' => $p['name'], 'w' => (int)$p['w'], 'h' => (int)$p['h'], 'qty' => $p['qty'], 'area_m2' => $area,
+                'color_out' => $p['out'], 'color_in' => $p['in'], 'sides' => $p['sides'], 'sum' => round($area * $p['sides'] * $panelM2, 2), 'orders' => array_keys($p['orders'])];
+        }
 
         return [
             'lamination' => [
                 'supplier' => $set['lam_supplier'] ?? 'Ламинация',
                 'outsource' => (string)($set['lam_outsource'] ?? '0') === '1',
                 'rows' => $lamination,
+                'panels' => $panels,
                 'whips' => array_sum(array_column($lamination, 'whips')),
-                'sum' => round(array_sum(array_column($lamination, 'sum')), 2),
+                'sum' => round(array_sum(array_column($lamination, 'sum')) + array_sum(array_column($panels, 'sum')), 2),
             ],
             'orders' => array_values($orders),
             'order_ids' => array_keys($orders),
@@ -456,17 +489,27 @@ final class PurchaseController
         $sheets = [['name' => 'Материалы', 'cols' => [5, 18, 54, 12, 7, 13, 15], 'rows' => $mat, 'styles' => $styles]];
         if (count($glass) > 3) $sheets[] = ['name' => 'Стеклопакеты', 'cols' => [6, 12, 12, 10, 13, 12, 10, 60], 'rows' => $glass, 'styles' => $gStyles];
         // Задание на ламинацию — отдельным листом (и отдельным файлом supplier=lam)
-        if ($d['lamination']['rows'] && ($supplier === null || $supplier === -1)) {
+        if (($d['lamination']['rows'] || $d['lamination']['panels']) && ($supplier === null || $supplier === -1)) {
             $lr = [["Задание на ламинацию от {$date} — {$d['lamination']['supplier']}"], ["По заказам: $orders · профиль кратно хлыстам"], [],
-                ['№', 'Артикул', 'Профиль', 'Хлыст, мм', 'Хлыстов, шт', 'Метров', 'Цвет снаружи', 'Цвет изнутри', 'Сторон', 'Цена/м (снаружи+изнутри)', 'Сумма', 'Заказы']];
+                ['№', 'Артикул', 'Профиль', 'Хлыст, мм', 'Хлыстов, шт', 'Метров', 'Цвет снаружи', 'Цвет изнутри', 'Как ламинировать (сторона профиля — цвет)', 'Сторон', 'Цена/м (снаружи+изнутри)', 'Сумма', 'Заказы']];
             $ls = [0 => 'title', 3 => 'head'];
             foreach ($d['lamination']['rows'] as $i => $l) {
-                $lr[] = [$i + 1, $l['sku'], $l['name'], (int)$l['whip'], $l['whips'], $l['whip_m'], $l['color_out'] ?? '—', $l['color_in'] ?? '—', $l['sides'],
+                $lr[] = [$i + 1, $l['sku'], $l['name'], (int)$l['whip'], $l['whips'], $l['whip_m'], $l['color_out'] ?? '—', $l['color_in'] ?? '—',
+                    ['v' => $l['how'] . ($l['note'] !== '' ? ' (' . $l['note'] . ')' : ''), 's' => 'wrap'], $l['sides'],
                     ['v' => $l['price_out'] + $l['price_in'], 's' => 'money'], ['v' => $l['sum'], 's' => 'money'], implode(', ', $l['orders'])];
             }
+            if ($d['lamination']['panels']) {
+                $lr[] = [];
+                $ls[count($lr)] = 'head';
+                $lr[] = ['№', 'Сэндвич-панель', '', 'Ширина, мм', 'Высота, мм', 'Штук', 'Цвет снаружи', 'Цвет изнутри', 'Площадь, м²', 'Сторон', '', 'Сумма', 'Заказы'];
+                foreach ($d['lamination']['panels'] as $i => $p) {
+                    $lr[] = [$i + 1, $p['name'], '', $p['w'], $p['h'], $p['qty'], $p['color_out'] ?? 'белая', $p['color_in'] ?? 'белая', $p['area_m2'], $p['sides'], '',
+                        ['v' => $p['sum'], 's' => 'money'], implode(', ', $p['orders'])];
+                }
+            }
             $ls[count($lr)] = 'total';
-            $lr[] = ['', '', 'Итого', '', $d['lamination']['whips'], '', '', '', '', '', ['v' => $d['lamination']['sum'], 's' => 'money'], ''];
-            $lamSheet = ['name' => 'Ламинация', 'cols' => [5, 14, 34, 10, 10, 9, 18, 18, 8, 14, 14, 26], 'rows' => $lr, 'styles' => $ls];
+            $lr[] = ['', '', 'Итого', '', $d['lamination']['whips'], '', '', '', '', '', '', ['v' => $d['lamination']['sum'], 's' => 'money'], ''];
+            $lamSheet = ['name' => 'Ламинация', 'cols' => [5, 14, 34, 10, 10, 9, 18, 18, 40, 8, 14, 14, 26], 'rows' => $lr, 'styles' => $ls];
             if ($supplier === -1) $sheets = [$lamSheet]; else $sheets[] = $lamSheet;
         }
         $name = $supplier !== null && $suppliers ? '-' . preg_replace('/[^\w-]+/u', '-', mb_strtolower($suppliers[0]['name'])) : '';

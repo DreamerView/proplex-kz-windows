@@ -165,7 +165,7 @@ export default {
           </section>
 
           <!-- Задание на ламинацию -->
-          <section v-if="d.lamination?.rows.length && (only === null || only === 'lam')" class="card card--tight pu-card">
+          <section v-if="(d.lamination?.rows.length || d.lamination?.panels?.length) && (only === null || only === 'lam')" class="card card--tight pu-card">
             <div class="pu-card__head">
               <div class="pu-card__name"><b>Задание на ламинацию — {{ d.lamination.supplier }}</b>
                 <span class="muted small">{{ d.lamination.outsource ? 'на стороне: сумма уже в цене изделий' : 'своя ламинация: сумма справочная' }} · профиль кратно хлыстам</span></div>
@@ -173,14 +173,27 @@ export default {
               <div class="btn-row btn-row--tight no-print"><a class="btn btn--xs" :href="xlsxUrl(-1)">⬇ Excel задание</a></div>
             </div>
             <table class="table table--dense pu-table">
-              <thead><tr><th>Артикул</th><th>Профиль</th><th class="c">Хлыст</th><th class="c">Хлыстов</th><th class="c">Метров</th><th>Снаружи</th><th>Изнутри</th><th class="c">Сумма</th><th>Заказы</th></tr></thead>
+              <colgroup><col style="width: 8%"><col style="width: 15%"><col style="width: 6%"><col style="width: 7%"><col style="width: 7%"><col style="width: 9%"><col style="width: 9%"><col style="width: 21%"><col style="width: 9%"><col style="width: 9%"></colgroup>
+              <thead><tr><th>Артикул</th><th>Профиль</th><th class="c">Хлыст</th><th class="c">Хлыстов</th><th class="c">Метров</th><th>Снаружи</th><th>Изнутри</th>
+                <th title="Какую сторону профиля каким цветом: у рамы и импостов двери наружу к улице — узкая сторона (притвор)">Как ламинировать</th><th class="c">Сумма</th><th>Заказы</th></tr></thead>
               <tbody>
-                <tr v-for="l in d.lamination.rows" :key="l.sku + l.color_out + l.color_in">
+                <tr v-for="l in d.lamination.rows" :key="l.sku + l.color_out + l.color_in + l.how + l.note" :class="{ 'pu-lam--turn': l.note }">
                   <td><b>{{ l.sku }}</b></td><td>{{ l.name }}</td><td class="c">{{ l.whip }}</td><td class="c"><b>{{ l.whips }}</b></td><td class="c">{{ num(l.whip_m, 1) }}</td>
-                  <td>{{ l.color_out || '—' }}</td><td>{{ l.color_in || '—' }}</td><td class="c">{{ money(l.sum) }}</td><td class="small muted" :title="ordersHint(l.orders)">{{ l.orders.join(', ') }}</td>
+                  <td>{{ l.color_out || '—' }}</td><td>{{ l.color_in || '—' }}</td>
+                  <td class="pu-lam__how"><b v-if="l.face">{{ l.how }}</b><span v-else>{{ l.how }}</span><div v-if="l.note" class="pu-lam__note">{{ l.note }}</div></td>
+                  <td class="c">{{ money(l.sum) }}</td><td class="small muted" :title="ordersHint(l.orders)">{{ l.orders.join(', ') }}</td>
                 </tr>
               </tbody>
-              <tfoot><tr><td colspan="3">Итого</td><td class="c"><b>{{ d.lamination.whips }}</b></td><td colspan="3"></td><td class="c"><b>{{ money(d.lamination.sum) }}</b></td><td></td></tr></tfoot>
+              <tfoot><tr><td colspan="3">Итого</td><td class="c"><b>{{ d.lamination.whips }}</b></td><td colspan="4"></td><td class="c"><b>{{ money(d.lamination.sum) }}</b></td><td></td></tr></tfoot>
+            </table>
+            <table v-if="d.lamination.panels?.length" class="table table--dense pu-table">
+              <thead><tr><th>Сэндвич-панель</th><th class="c">Размер, мм</th><th class="c">Штук</th><th class="c">м²</th><th>Снаружи</th><th>Изнутри</th><th class="c">Сумма</th><th>Заказы</th></tr></thead>
+              <tbody>
+                <tr v-for="p in d.lamination.panels" :key="p.name + p.w + 'x' + p.h + p.color_out + p.color_in">
+                  <td>{{ p.name }}</td><td class="c">{{ p.w }} × {{ p.h }}</td><td class="c"><b>{{ p.qty }}</b></td><td class="c">{{ num(p.area_m2, 2) }}</td>
+                  <td>{{ p.color_out || 'белая' }}</td><td>{{ p.color_in || 'белая' }}</td><td class="c">{{ money(p.sum) }}</td><td class="small muted" :title="ordersHint(p.orders)">{{ p.orders.join(', ') }}</td>
+                </tr>
+              </tbody>
             </table>
           </section>
           <p v-if="canAssign" class="muted pu-hint">Правая кнопка мыши по строке (на планшете — долгое нажатие) — назначить другого поставщика.</p>

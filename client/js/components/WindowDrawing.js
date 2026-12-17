@@ -386,17 +386,17 @@ export default {
               <!-- Изнутри створка перекрывает раму на нахлёст; снаружи рама закрывает край — видна только часть створки, штапика нет -->
               <rect v-if="!noGlass" v-bind="gapRect(c)" class="sash-gap"/>
               <!-- Изнутри створка выступает над рамой (тень на раму), снаружи утоплена в проём (тень от рамы на створку) -->
-              <rect v-if="!outside && !compact && !bare" v-bind="sashOuter(c)" class="sash-raise"/>
+              <rect v-if="lipView(c) && !compact && !bare" v-bind="sashOuter(c)" class="sash-raise"/>
               <g v-for="s in sashBand(c).sides" :key="'s' + s.side">
                 <polygon :points="s.points" :fill="color" class="face"/>
                 <polygon v-if="wood" :points="s.points" :fill="'url(#' + uid + (s.side === 't' || s.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
                 <polygon :points="s.points" :fill="'url(#' + uid + 'b' + s.side + ')'" class="prof-edge"/>
               </g>
-              <polygon v-for="(st, k) in compact ? [] : profileStrips(sashBand(c), outside ? PROFILE.sashOut : PROFILE.sashIn)" :key="'ss' + k" :points="st.points" :fill="st.fill" class="prof-strip"/>
+              <polygon v-for="(st, k) in compact ? [] : profileStrips(sashBand(c), lipView(c) ? PROFILE.sashIn : PROFILE.sashOut)" :key="'ss' + k" :points="st.points" :fill="st.fill" class="prof-strip"/>
               <line v-for="(l, i) in sashBand(c).miters" :key="'sm' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="miter-seam"/>
               <rect v-bind="sashOuter(c)" class="prof-outline"/>
               <path :d="sashBand(c).innerPath" class="prof-outline"/>
-              <rect v-if="outside && !compact && !bare" v-bind="sashOuter(c)" class="sash-recess"/>
+              <rect v-if="!lipView(c) && !compact && !bare" v-bind="sashOuter(c)" class="sash-recess"/>
             </template>
             <!-- Штульп пассивной створки: профиль поверх стыка створок -->
             <g v-if="c.shtulp" class="shtulp">
@@ -410,8 +410,8 @@ export default {
               <line v-for="(l, k) in mullionEdges(m, BEAD_OVER)" :key="k" v-bind="l" class="prof-line"/>
             </g>
             <g v-for="(p, i) in partsOf(c)" :key="'p' + i">
-              <!-- Штапик — только изнутри -->
-              <g v-if="!outside" class="bead">
+              <!-- Штапик — изнутри; у глухой части рамы двери наружу (bead_out) — с улицы -->
+              <g v-if="c.bead_out ? outside : !outside" class="bead">
                 <g v-for="sd in beadBand(p.rect).sides" :key="'b' + sd.side">
                   <polygon :points="sd.points" :fill="color" class="face"/>
                   <polygon :points="sd.points" :fill="'url(#' + uid + 'bead' + sd.side + ')'" class="prof-edge"/>
@@ -877,7 +877,12 @@ export default {
     const connLabelPos = (j) => (j.dir === 'v' ? { x: j.x + j.w / 2, y: j.y + 56 } : { x: j.x - 30, y: j.y + j.h / 2 });
 
     /** Видимая часть створки: изнутри — целиком (с нахлёстом на раму), снаружи — без нахлёста, профиль уже. */
-    const ov = () => (outside.value ? +(g.value.overlap ?? 8) : 0);
+    const ov = (c) => (lipView(c) ? 0 : +(g.value.overlap ?? 8));
+    /**
+     * Видна сторона створки с губкой: обычно изнутри, у двери наружу — с улицы (створка стоит снаружи рамы,
+     * изнутри утоплена в проём).
+     */
+    const lipView = (c) => outside.value === String(c?.type || '').startsWith('door_out');
     /**
      * Изнутри створка выглядит шире расчётного размера: накладная губка профиля закрывает раму / импост
      * (по фото ≈ 25 мм от светового проёма; нахлёст для расчёта — 8 мм, размеры створки не меняются).
@@ -898,26 +903,26 @@ export default {
     /** Видимый контур створки (изнутри — с губкой, снаружи — расчётный). */
     const visSash = (c) => {
       const s = c.sash;
-      if (outside.value) return s;
+      if (!lipView(c)) return s;
       const k = lipSides(c);
       const x = s.x - (k.l ? LIP : 0), y = s.y - (k.t ? LIP : 0);
       return { ...s, x, y, w: s.x + s.w + (k.r ? LIP : 0) - x, h: s.y + s.h + (k.b ? LIP : 0) - y };
     };
     const sashOuter = (c) => {
-      const o = ov(), s = visSash(c);
+      const o = ov(c), s = visSash(c);
       return { x: s.x + o, y: s.y + o, width: s.w - 2 * o, height: s.h - 2 * o };
     };
     const beadBand = (r) => bandSides({ x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD }, BEAD - SEAL);
     const sashBand = (c) => {
       // Стекло на месте: внутренняя кромка профиля — расчётная, внешняя — видимая (с губкой там, где она есть)
       const r = sashOuter(c), s = c.sash, sh = c.sash_h ?? g.value.sash_h;
-      if (outside.value) return bandSides({ x: r.x, y: r.y, w: r.width, h: r.height }, sh - ov());
+      if (!lipView(c)) return bandSides({ x: r.x, y: r.y, w: r.width, h: r.height }, sh - ov(c));
       return bandSides({ x: r.x, y: r.y, w: r.width, h: r.height },
         [s.y + sh - r.y, r.y + r.height - (s.y + s.h - sh), s.x + sh - r.x, r.x + r.width - (s.x + s.w - sh)]);
     };
     /** Щель между створкой и рамой; снаружи — глубже (тень от рамы на створке). */
     const gapRect = (c) => {
-      const r = sashOuter(c), d = outside.value ? 5 : 1.5;
+      const r = sashOuter(c), d = lipView(c) ? 1.5 : 5;
       return { x: r.x - d, y: r.y - d, width: r.width + 2 * d, height: r.height + 2 * d };
     };
 
@@ -1368,7 +1373,8 @@ export default {
     function handleSvg(c) {
       const h = handleOf(c);
       // Цвет попадает в разметку SVG — пропускаем только #RRGGBB
-      const own = c.handle_hex || acc.value.handle || '';
+      // С улицы у двери — «Ручки снаружи» (второй гарнитур своего цвета), если выбраны
+      const own = (outside.value && String(c.type || '').startsWith('door') && acc.value.handle_out) || c.handle_hex || acc.value.handle || '';
       const col = /^#[0-9a-f]{6}$/i.test(own) ? own : '#f4f5f7';
       const metal = `url(#${uid}metal)`, metalv = `url(#${uid}metalv)`;
       const stroke = 'stroke="#5b6673" stroke-width="1" vector-effect="non-scaling-stroke"';
@@ -1486,7 +1492,7 @@ export default {
 
     return { itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
-      hingeRect, hingeSplit, coverFill, handleOf, handleSvg, glare, dimsX, dimsY, dimsR, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
+      hingeRect, hingeSplit, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },

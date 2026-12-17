@@ -618,6 +618,14 @@ export default {
       const inMats = faceMats(g.color_in || '#f4f5f2', g.texture_in === 'wood');
       const outMats = faceMats(g.color_out || g.color_in || '#f4f5f2', g.texture_out === 'wood');
       const core = keep(new T.MeshPhysicalMaterial({ color: g.core_hex || '#f1f3f4', roughness: 0.45, clearcoat: 0.15 }));
+      const coreMats = { h: core, v: core };
+      /**
+       * Стороны добора / соединителя по его ламинации (lam: both | out | in | null): неламинированная сторона там,
+       * где у изделия плёнка, — цвет самого профиля. Без полей (старый расчёт) — изнутри и снаружи как у рамы.
+       */
+      const sideMats = (lamd, side) => (lamd || !g.film?.[side] ? (side === 'in' ? inMats : outMats) : coreMats);
+      const lamMats = (o) => (!o || !('lam' in o) || !g.film ? [inMats, outMats]
+        : [sideMats(o.lam === 'both' || o.lam === 'in', 'in'), sideMats(o.lam === 'both' || o.lam === 'out', 'out')]);
 
       /** Кольцо профиля: 4 трапеции на ус; t — толщина (или [верх, низ, лево, право]). */
       function ring(r, t, z0, z1, mats, bevel = 3.2) {
@@ -666,9 +674,9 @@ export default {
       // Доборы (расширитель, подставочный профиль…) — бруски по раме на всю её глубину, цвет изнутри / снаружи как у рамы
       if (flat.value) for (const a of g.addons || []) {
         if (!(a.w > 0 && a.h > 0)) continue;
-        const r = rect(X(a.x), Y(a.y), X(a.x + a.w), Y(a.y + a.h)), k = a.w >= a.h ? 'h' : 'v';
-        slab(r, 0, D / 2 - 2, inMats[k], 1.5);
-        slab(r, -D / 2 + 2, 0, outMats[k], 1.5);
+        const r = rect(X(a.x), Y(a.y), X(a.x + a.w), Y(a.y + a.h)), k = a.w >= a.h ? 'h' : 'v', [mi, mo] = lamMats(a);
+        slab(r, 0, D / 2 - 2, mi[k], 1.5);
+        slab(r, -D / 2 + 2, 0, mo[k], 1.5);
       }
 
       // Створки: губка изнутри шире расчётного размера (как на чертеже), стоят перед рамой
@@ -727,6 +735,13 @@ export default {
         v.w = s.x + s.w + (k.r ? LIP : 0) - v.x; v.h = s.y + s.h + (k.b ? LIP : 0) - v.y;
         const t = [s.y + sh - v.y, v.y + v.h - (s.y + s.h - sh), s.x + sh - v.x, v.x + v.w - (s.x + s.w - sh)];
         onSash(c, () => {
+          if (c.type.startsWith('door_out')) {
+            // Дверь наружу: створка стоит с улицы — губка и лицо на улице (цвет снаружи), тело в проёме — цвет изнутри
+            ring(v, t, -sashFront, -sashFront + 24, outMats, 4);
+            ring({ x: v.x - 2, y: v.y - 2, w: v.w + 4, h: v.h + 4 }, 3, -sashFront + 3, -D / 2 - 0.6, { h: gapMat, v: gapMat }, 0);
+            ring(s, sh, -sashFront + 24, D / 2 - 6, inMats, 1.5);
+            return;
+          }
           ring(v, t, sashFront - 24, sashFront, inMats, 4);                 // губка и лицо створки
           ring({ x: v.x - 2, y: v.y - 2, w: v.w + 4, h: v.h + 4 }, 3, D / 2 + 0.6, sashFront - 3, { h: gapMat, v: gapMat }, 0);
           ring(s, sh, -D / 2 + 6, sashFront - 24, outMats, 1.5);            // тело створки в проёме
@@ -742,9 +757,10 @@ export default {
             const r = m.dir === 'v' ? { x: m.x1 - t / 2, y: m.y1 - 1, w: t, h: m.y2 - m.y1 + 2 } : { x: m.x1 - 1, y: m.y1 - t / 2, w: m.x2 - m.x1 + 2, h: t };
             const pts = rect(X(r.x), Y(r.y), X(r.x + r.w), Y(r.y + r.h));
             // Граница цветов — как у тела створки (за стеклом): с улицы до стекла всё в цвете снаружи
-            const zs = c.sash ? sashFront - 24 : 0;
-            slab(pts, zs, c.sash ? sashFront - 4 : D / 2 - 2, m.dir === 'v' ? inMats.v : inMats.h);
-            slab(pts, c.sash ? -D / 2 + 8 : -D / 2 + 2, zs, m.dir === 'v' ? outMats.v : outMats.h);
+            const dOut = c.sash && c.type.startsWith('door_out');
+            const zs = dOut ? -sashFront + 24 : c.sash ? sashFront - 24 : 0;
+            slab(pts, zs, dOut ? D / 2 - 8 : c.sash ? sashFront - 4 : D / 2 - 2, m.dir === 'v' ? inMats.v : inMats.h);
+            slab(pts, dOut ? -sashFront + 4 : c.sash ? -D / 2 + 8 : -D / 2 + 2, zs, m.dir === 'v' ? outMats.v : outMats.h);
           }
         });
       }
@@ -765,8 +781,11 @@ export default {
       const panelOut = keep(new T.MeshPhysicalMaterial({ color: g.panel_out || g.panel_in || '#f4f5f2', roughness: 0.4, clearcoat: 0.2 }));
       const panelMat = [panelIn, panelIn, panelIn, panelIn, panelIn, panelOut];   // грани BoxGeometry: ±x, ±y, +z (комната), −z (улица)
       for (const c of g.cells || []) {
-        const front = c.sash ? sashFront - 2 : D / 2 - 1;
-        const zG = c.sash ? sashFront - 30 : 2;
+        // Дверь наружу: стекло ближе к улице, штапик — изнутри (как у Т-створки). Глухая часть рамы двери наружу
+        // (bead_out): рама развёрнута — штапик и уплотнитель с улицы, в цвете снаружи
+        const dOut = c.sash && c.type.startsWith('door_out'), bOut = !c.sash && !!c.bead_out;
+        const front = dOut ? D / 2 - 6 : c.sash ? sashFront - 2 : D / 2 - 1;
+        const zG = dOut ? -sashFront + 30 : c.sash ? sashFront - 30 : bOut ? -2 : 2;
         onSash(c, () => {
           for (const p of c.parts || []) {
             const r = p.rect;
@@ -777,8 +796,14 @@ export default {
             pane.position.set(X(r.x + r.w / 2), Y(r.y + r.h / 2), zG);
             pane.receiveShadow = true;
             into.add(pane);
-            ring({ x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, SEAL + 1, zG + 14, front - 1.5, { h: sealMat, v: sealMat }, 0.8);
-            ring({ x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD }, BEAD - SEAL, zG + 14, front, inMats, 2.5);
+            const rs = { x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, rb = { x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD };
+            if (bOut) {
+              ring(rs, SEAL + 1, -front + 1.5, zG - 14, { h: sealMat, v: sealMat }, 0.8);
+              ring(rb, BEAD - SEAL, -front, zG - 14, outMats, 2.5);
+              continue;
+            }
+            ring(rs, SEAL + 1, zG + 14, front - 1.5, { h: sealMat, v: sealMat }, 0.8);
+            ring(rb, BEAD - SEAL, zG + 14, front, inMats, 2.5);
           }
         });
       }
@@ -794,6 +819,11 @@ export default {
         return { color: hex, metalness: 0.6, roughness: 0.35, clearcoat: 0.5 };                                                     // чёрная, тёмная
       };
       const handleMat = keep(new T.MeshPhysicalMaterial(metal(hHex)));
+      const metalMats = new Map();
+      const metalMat = (hex) => {
+        if (!metalMats.has(hex)) metalMats.set(hex, keep(new T.MeshPhysicalMaterial(metal(hex))));
+        return metalMats.get(hex);
+      };
       const hingeMat = keep(new T.MeshPhysicalMaterial(metal(g.acc?.hinge_cover || '#eef0f2')));
       for (const c of sashes) {
         if (c.passive || c.no_hw || c.type === 'fixed') continue; // «без фурнитуры» — ни ручки, ни петель
@@ -816,13 +846,29 @@ export default {
         grp.position.set(X(hx), Y(hy), sashFront);
         if (h.o === 'h') grp.rotation.z = Math.PI / 2;
         if (!c.type.startsWith('door')) { const o = sashObj(c); o.content.add(grp); o.lever = turnGrp; }
+        else {
+          // Дверь: нажимная ручка с двух сторон, рычаг — к петлям. Изнутри — цвет ручки створки, снаружи —
+          // «Ручки снаружи» (второй гарнитур), если выбраны
+          const o = sashObj(c), dOut = c.type.startsWith('door_out'), toL = o.hingeLeft;
+          const inHex = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : hHex;
+          const paint = (gr, mat) => gr.traverse((m) => { if (m.isMesh) m.material = mat; });
+          paint(grp, metalMat(inHex));
+          turnGrp.rotation.z = toL ? -Math.PI / 2 : Math.PI / 2;
+          grp.position.z = dOut ? D / 2 - 6 : sashFront;
+          const out = grp.clone();
+          paint(out, metalMat(g.acc?.handle_out || inHex));
+          out.rotation.y = Math.PI;                          // смотрит на улицу: своя ось x — наоборот
+          out.children[1].rotation.z = -turnGrp.rotation.z;
+          out.position.z = dOut ? -sashFront : -D / 2 + 6;
+          o.content.add(grp, out);
+        }
         const vx0 = s.x - (k.l ? LIP : 0), vx1 = s.x + s.w + (k.r ? LIP : 0), vy1 = s.y + s.h + (k.b ? LIP : 0);
         for (const hn of s.hinges || []) {
           const vert = hn.o !== 'h';
           const ex = vert ? (hn.x < s.x + s.w / 2 ? vx0 : vx1) : hn.x;
           const ey = vert ? hn.y : vy1;
           const m = new T.Mesh(keep(new RBG(vert ? 20 : 92, vert ? 92 : 20, 18, 3, 6)), hingeMat);
-          m.position.set(X(ex), Y(ey), D / 2 + 9);       // на стыке: половина на раме, половина на створке
+          m.position.set(X(ex), Y(ey), c.type.startsWith('door_out') ? -D / 2 - 9 : D / 2 + 9);   // на стыке рамы и створки (у двери наружу — с улицы)
           m.castShadow = m.receiveShadow = true;
           root.add(m);
         }
@@ -918,9 +964,9 @@ export default {
         };
       });
       const insert = (j) => {
-        const k = j.dir === 'v' ? 'v' : 'h', r = rect(X(j.x), Y(j.y), X(j.x + j.w), Y(j.y + j.h));
-        slab(r, 0, D / 2 - 2, inMats[k]);
-        slab(r, -D / 2 + 2, 0, outMats[k]);
+        const k = j.dir === 'v' ? 'v' : 'h', r = rect(X(j.x), Y(j.y), X(j.x + j.w), Y(j.y + j.h)), [mi, mo] = lamMats(j);
+        slab(r, 0, D / 2 - 2, mi[k]);
+        slab(r, -D / 2 + 2, 0, mo[k]);
       };
       for (const j of g.connectors || []) {
         if (B.isHinge(j) || j.w <= 0 || j.h <= 0) continue;
@@ -966,7 +1012,9 @@ export default {
           const [, q, p] = L.ax, w = +j.width || +j.size || q + p;
           if (j.kind === 'corner') {
             // Соединительный угол 90°: стойка w×w на оси; рамы прилегают торцами к двум соседним граням (в «a» от оси)
-            add(blockOf(h.chain), new T.Mesh(keep(new RBG(w, len, w, 2, 2.5)), outMats.v)).position.set(X(L.l), yc, L.z);
+            // Ламинирован снаружи двумя гранями (с улицы: +x и −z этой группы), остальные — как сторона изнутри
+            const [mi, mo] = lamMats(j), cm = 'lam' in j && g.film ? [mo.v, mi.v, mi.v, mi.v, mi.v, mo.v] : outMats.v;
+            add(blockOf(h.chain), new T.Mesh(keep(new RBG(w, len, w, 2, 2.5)), cm)).position.set(X(L.l), yc, L.z);
             continue;
           }
           // Труба эркера: круглая, Ø w, на оси (в группе, повёрнутой на половину угла). Цвет снаружи — по дуге с улицы
@@ -974,7 +1022,8 @@ export default {
           // левая — π − t/2 (угол φ: x = cos φ, z = −sin φ; у CylinderGeometry θ = φ + π/2)
           const o = group(chain(h.chain).multiply(Ry(X(L.l), L.z, t / 2)));
           const rt = w / 2;
-          for (const [mat, th0, thL] of [[outMats.v, t / 2 + Math.PI / 2, Math.PI - t], [inMats.v, 1.5 * Math.PI - t / 2, Math.PI + t]])
+          const [pi, po] = lamMats(j);
+          for (const [mat, th0, thL] of [[po.v, t / 2 + Math.PI / 2, Math.PI - t], [pi.v, 1.5 * Math.PI - t / 2, Math.PI + t]])
             add(o, new T.Mesh(keep(new T.CylinderGeometry(rt, rt, len, 64, 1, false, th0, thL)), mat)).position.set(X(L.l), yc, L.z);
           // Пазы трубы под переходники — тонкие тёмные риски вдоль трубы, по две у каждой рамы
           const grooveMat = keep(new T.MeshStandardMaterial({ color: '#3b4046', roughness: 0.8 }));

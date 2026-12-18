@@ -372,9 +372,11 @@ export function sashKit(cell, colors = {}) {
     // палец — в их ползуне; на конце рычаг загнут вниз в петлю — она за углом створки, правее привода ножниц в углу
     const st = kit.find((q) => q.key === 'stay_sash_agb');
     const sx = st ? st.at + st.opt.slide : W - armPx;
-    // рычаг чуть приоткрыт: со стороны центра — у ножниц створки (вокруг пальца), к углу — выше на ~14
-    const A = W + 42 - sx, ang = Math.min(4, (Math.atan2(14, A) * 180) / Math.PI);
-    if (stayF && (st || armPx)) kit.push({ key: 'stay_frame_agb', place: [sx, -24], at: 'top', sku: stayF.sku, frame: true, turn: [-ang, 0, -6], opt: { A, lift: 6, sku: stayF.sku } });
+    // рычаг приоткрыт вокруг пальца: у центра лежит на ножницах створки, к углу — выше на ~30; между ними — соединительная
+    // пластина, её шарнир на ножницах створки — в 66 мм от их конца у петли (там на листе была цапфа)
+    const A = W + 42 - sx, ang = Math.min(7, (Math.atan2(30, A) * 180) / Math.PI);
+    const link = (st ? st.at + st.L : W) - 66 - sx;
+    if (stayF && (st || armPx)) kit.push({ key: 'stay_frame_agb', place: [sx, -24], at: 'top', sku: stayF.sku, frame: true, turn: [-ang, 0, -6], opt: { A, lift: 6, ang, link, sku: stayF.sku } });
   }
   // средний прижим без места в расчёте (старые расчёты) — ниже ручки, между ней и нижней петлёй; против его цапфы — своя ответная часть (PN.R / PS.R)
   const mpS = items.find((i) => i.slot === 'mid_press' && i.mount !== 'frame'), mpF = items.find((i) => i.slot === 'mid_press' && i.mount === 'frame');

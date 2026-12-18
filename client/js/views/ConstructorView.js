@@ -5105,7 +5105,7 @@ export default {
       for (const cu of r.cuts || []) {
         if (!DWG_ROLES[cu.role] || !cu.sku || seen.has(cu.sku)) continue;
         seen.add(cu.sku);
-        profiles.push({ role: DWG_ROLES[cu.role], sku: cu.sku, name: cu.name });
+        profiles.push({ role: DWG_ROLES[cu.role], sku: cu.sku, name: cu.name, dims: cu.dims || '', kg_m: +cu.kg_m || 0 });
       }
       // масса: всё изделие (профиль, стекло, фурнитура) и отдельно заполнения — на одно изделие
       const glassKg = (r.geometry?.cells || []).reduce((a, ce) => a + (ce.parts || []).reduce((b, p) => b + (+p.kg || 0), 0), 0);

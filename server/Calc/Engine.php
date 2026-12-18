@@ -4674,7 +4674,9 @@ final class Engine
             // он попадает в зафиксированный снимок, и по нему режут раскрой заказов, задание в цех и снабжение
             $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces),
                 'lam_var' => $entry['var'] !== '' ? $entry['var'] : null,
-                'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces];
+                'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces]
+                // алюминий: габарит сечения и масса метра — в подпись под сечением на чертеже
+                + (($this->sys['material'] ?? 'pvc') === 'alu' ? array_filter(['dims' => (string)($a['dims'] ?? ''), 'kg_m' => (float)($a['weight_kg_m'] ?? 0)]) : []);
         }
         usort($out, [CutOptimizer::class, 'byRole']);
         return $out;

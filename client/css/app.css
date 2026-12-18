@@ -6129,18 +6129,19 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .dwg__sign .dwg__date { min-width: 80px; }
 .dwg__note { font-size: 11px; color: #555; margin: 10px 0 0; }
 /* Чертёж: сечения профилей и компактный лист на несколько изделий */
-.dwg__body--secs { display: grid; grid-template-columns: 1fr 150px; gap: 14px; align-items: start; }
-.dwg__side { border-left: 1px solid #999; padding-left: 10px; display: grid; gap: 6px; }
+.dwg__body--secs { display: grid; grid-template-columns: 1fr 290px; gap: 14px; align-items: start; }
+.dwg__side { border-left: 1px solid #999; padding-left: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
+.dwg__side > .dwg__secs-t, .dwg__side > .dwg__legend { grid-column: 1 / -1; }
 .dwg__secs-t { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: #444; }
 .dwg-sec { margin: 0; text-align: center; break-inside: avoid; }
-.dwg-sec img { display: block; margin: 0 auto; max-width: 100%; height: 96px; object-fit: contain; }
+.dwg-sec img { display: block; margin: 0 auto; max-width: 100%; height: 132px; object-fit: contain; filter: contrast(1.5); cursor: zoom-in; }
 .dwg-sec__no { height: 60px; display: grid; place-items: center; font-size: 10px; color: #888; border: 1px dashed #bbb; }
-.dwg-sec figcaption { font-size: 10.5px; line-height: 1.2; color: #222; }
+.dwg-sec figcaption { font-size: 11.5px; line-height: 1.2; color: #222; }
 .dwg-sec small { color: #666; }
 .dwg__secs { margin-top: 10px; border-top: 1px solid #999; padding-top: 6px; break-inside: avoid; }
 .dwg__secs-row { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 4px; }
-.dwg__secs-row .dwg-sec { width: 112px; }
-.dwg__secs-row .dwg-sec img { height: 84px; }
+.dwg__secs-row .dwg-sec { width: 168px; }
+.dwg__secs-row .dwg-sec img { height: 140px; }
 .dwg__grid { display: grid; gap: 8px; }
 .dwg-card { border: 1px solid #777; padding: 5px 6px 6px; break-inside: avoid; display: flex; flex-direction: column; min-width: 0; }
 .dwg-card__t { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; border-bottom: 1px solid #bbb; padding-bottom: 2px; margin-bottom: 2px; }
@@ -6160,4 +6161,10 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .kp-toolbar .check { white-space: nowrap; }
 .dwg__legend { font-size: 10px; color: #333; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .dwg__legend i { display: inline-block; width: 12px; height: 8px; background: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.dwg__legend .dwg__legend-al { background: #969ea8; margin-left: 6px; }
+.dwg__legend .dwg__legend-al { background: #58626e; margin-left: 6px; }
+.dwg-zoom { position: fixed; inset: 0; z-index: 50; background: rgba(20, 24, 30, .55); display: grid; place-items: center; cursor: zoom-out; }
+.dwg-zoom figure { margin: 0; background: #fff; padding: 18px; border-radius: 10px; text-align: center; }
+.dwg-zoom img { display: block; max-width: 86vw; max-height: 78vh; min-height: 55vh; object-fit: contain; }
+.dwg-zoom figcaption { margin-top: 8px; font-size: 13px; color: #333; }
+@media print { .dwg-zoom { display: none; } }
+.dwg-sec__dim { font-size: 11px; font-weight: 600; color: #000; }

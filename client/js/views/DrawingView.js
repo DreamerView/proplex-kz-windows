@@ -6,6 +6,8 @@ import { SASH_TYPES } from '../construction.js';
 
 /** Сечения алюминиевых профилей из каталога поставщика: client/img/profile/alu/<артикул>.png (index.json — у каких есть рисунок). */
 const ALU_DIR = new URL('../../img/profile/alu/', import.meta.url).href;
+/** Те же сечения с утолщёнными линиями — для мелкого показа на листе (исходные при уменьшении бледнеют). */
+const ALU_B_DIR = new URL('../../img/profile/alu-b/', import.meta.url).href;
 /** Те же сечения с выделенным термомостом (алюминий серым, термовставки чёрным) — где такой рисунок есть (alu-t/index.json). */
 const ALU_T_DIR = new URL('../../img/profile/alu-t/', import.meta.url).href;
 
@@ -62,9 +64,9 @@ export default {
           <div v-if="thermo && hasThermo" class="dwg__legend"><i></i> термомост (полиамидная вставка) <i class="dwg__legend-al"></i> алюминий</div>
           <div class="dwg__secs-row">
             <figure v-for="p in allProfiles" :key="p.sku" class="dwg-sec">
-              <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku">
+              <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="zoom = { src: img(p.sku, true), sku: p.sku }">
               <div v-else class="dwg-sec__no">нет рисунка</div>
-              <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<small v-if="d.items.length > 1"> · изд. {{ p.items.join(', ') }}</small></figcaption>
+              <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<small v-if="d.items.length > 1"> · изд. {{ p.items.join(', ') }}</small><div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div></figcaption>
             </figure>
           </div>
         </section>
@@ -93,9 +95,9 @@ export default {
               <div class="dwg__secs-t">Сечения профилей</div>
               <div v-if="thermo && it.profiles.some((p) => tinted.has(p.sku))" class="dwg__legend"><i></i> термомост <i class="dwg__legend-al"></i> алюминий</div>
               <figure v-for="p in it.profiles" :key="p.sku" class="dwg-sec">
-                <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku">
+                <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="zoom = { src: img(p.sku, true), sku: p.sku }">
                 <div v-else class="dwg-sec__no">нет рисунка</div>
-                <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}</figcaption>
+                <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div></figcaption>
               </figure>
             </aside>
           </div>
@@ -122,12 +124,15 @@ export default {
           <p class="dwg__note">Размеры в мм. Вид изнутри помещения, если не указано иное. Чертёж без цен — стоимость в коммерческом предложении.</p>
         </article>
       </template>
+      <div v-if="zoom" class="dwg-zoom no-print" @click="zoom = null"><figure><img :src="zoom.src" :alt="zoom.sku"><figcaption>{{ zoom.sku }} · щёлкните, чтобы закрыть</figcaption></figure></div>
     </template>
     <div v-else class="muted">Загрузка…</div>
   `,
   setup() {
     const d = ref(null), error = ref(''), company = ref(''), both = ref(true), table = ref(true), sections = ref(true);
     const mode = ref('full'), cols = ref(3), known = ref(null), thermo = ref(true), tinted = ref(new Set());
+    /** Сечение, открытое крупно (щелчок по рисунку). */
+    const zoom = ref(null);
     const r0 = (v) => Math.round(v);
     function rows(it) {
       return (it.geometry.cells || []).filter((c) => c.type !== 'void').map((c, i) => {
@@ -139,6 +144,7 @@ export default {
           kg: (c.parts || []).some((p) => p.kg) ? (c.parts || []).map((p) => kg(p.kg || 0)).join(', ') : '—' };
       });
     }
+    const kg3 = (v) => String(Math.round(v * 1000) / 1000).replace('.', ',');
     const kg = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
     const kgAll = computed(() => (d.value?.items || []).reduce((a, it) => a + (+it.weight || 0) * (+it.quantity || 1), 0));
     const qtyAll = computed(() => (d.value?.items || []).reduce((a, it) => a + (+it.quantity || 1), 0));
@@ -151,7 +157,7 @@ export default {
       }));
       return [...m.values()];
     });
-    const img = (sku) => (thermo.value && tinted.value.has(sku) ? ALU_T_DIR : ALU_DIR) + encodeURIComponent(sku) + '.png';
+    const img = (sku, big) => (thermo.value && tinted.value.has(sku) ? ALU_T_DIR : big ? ALU_DIR : ALU_B_DIR) + encodeURIComponent(sku) + '.png';
     /** Есть ли среди профилей чертежа рисунки с выделенным термомостом (тогда показываем галочку и пояснение). */
     const hasThermo = computed(() => allProfiles.value.some((p) => tinted.value.has(p.sku)));
     const hasImg = (sku) => !known.value || known.value.has(sku);
@@ -166,6 +172,6 @@ export default {
       fetch(ALU_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) known.value = new Set(a); }).catch(() => {});
       try { company.value = (await api.kpDraft(false)).data?.company?.company_name || ''; } catch { /* шапка без названия фирмы */ }
     });
-    return { d, error, company, both, table, sections, thermo, tinted, hasThermo, kg, kgAll, mode, cols, rows, qtyAll, allProfiles, img, hasImg, date, print: () => window.print() };
+    return { d, error, company, both, table, sections, zoom, thermo, tinted, hasThermo, kg, kg3, kgAll, mode, cols, rows, qtyAll, allProfiles, img, hasImg, date, print: () => window.print() };
   },
 };

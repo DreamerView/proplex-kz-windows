@@ -10,7 +10,7 @@ from PIL import Image
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
-GREY, BLACK, WHITE = (150, 158, 168), (0, 0, 0), (255, 255, 255)
+GREY, BLACK, WHITE = (88, 98, 110), (0, 0, 0), (255, 255, 255)
 
 
 def components(mask, w, h, val):

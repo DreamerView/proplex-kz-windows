@@ -24,10 +24,13 @@ import bpy
 from mathutils import Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-K = 0.5            # глубина на схеме сжата вдвое (parts.js: K)
+K = 0.28           # глубина на схеме (parts.js: K): детали почти с торца, как на листах каталога
 YAW = 0.4          # поворот детали на схеме (parts.js: YAW)
 # Свой поворот детали (parts.js: PHOTO, пятое число): ответная планка — вдоль стороны рамы, без поворота, как на листе каталога
 PART_YAW = {'keeper_agb': 0.0}
+# Свой взгляд на деталь: ответная планка — лицом, сверху-спереди (как 8.1 на листе AGB: видны пальцы и два самореза),
+# в натуральную величину (без сжатия глубины схемы)
+PART_K = {'keeper_agb': 2.2}
 LIGHT = (-0.5, -0.62, 1.0)  # свет: слева, спереди, сверху (parts.js: LIGHT)
 PPM = 14           # пикселей картинки на миллиметр
 MARGIN = 1.0       # поле вокруг детали, мм
@@ -110,8 +113,8 @@ def steel_material(name='AGB steel'):
     noise.inputs['Scale'].default_value = 1.6
     noise.inputs['Detail'].default_value = 6
     ramp = nt.nodes.new('ShaderNodeValToRGB')
-    ramp.color_ramp.elements[0].color = (0.2, 0.2, 0.2, 1)
-    ramp.color_ramp.elements[1].color = (0.3, 0.3, 0.3, 1)
+    ramp.color_ramp.elements[0].color = (0.34, 0.34, 0.34, 1)   # матовее: литьё не «отсвечивает» на схеме
+    ramp.color_ramp.elements[1].color = (0.44, 0.44, 0.44, 1)
     nt.links.new(noise.outputs['Fac'], ramp.inputs['Fac'])
     nt.links.new(ramp.outputs['Color'], bsdf.inputs['Roughness'])
     return mat
@@ -309,21 +312,22 @@ def studio(scene):
     nt.links.new(flat.outputs['Background'], mix.inputs[2])
     nt.links.new(mix.outputs['Shader'], out.inputs['Surface'])
     scene.render.film_transparent = not os.environ.get('HW_PREVIEW')
-    softbox(scene, 'key', LIGHT, (70, 240), 9.0)
+    softbox(scene, 'key', LIGHT, (70, 240), 7.0)
     softbox(scene, 'rim', (0.9, 0.7, 0.55), (36, 320), 7.0)
-    softbox(scene, 'front', (0.15, -1, 0.12), (320, 22), 5.0)
+    softbox(scene, 'front', (0.15, -1, 0.12), (320, 22), 2.5)
     softbox(scene, 'flag', (0.55, -0.85, -0.12), (160, 90), 0.0)     # чёрный экран: тёмная полоса — грани читаются
 
 
-def view_axes():
-    s = math.sqrt(1 + K * K)
-    return Vector((1, 0, 0)), Vector((0, K / s, 1 / s)), Vector((0, -1 / s, K / s)), s
+def view_axes(k=K):
+    s = math.sqrt(1 + k * k)
+    return Vector((1, 0, 0)), Vector((0, k / s, 1 / s)), Vector((0, -1 / s, k / s)), s
 
 
-def shoot(objs, path):
-    """Ортокамера по направлению взгляда схемы; возвращает рамку картинки в координатах схемы (SVG)."""
+def shoot(objs, path, k=None):
+    """Ортокамера по направлению взгляда схемы (или своему k — тогда в натуральную величину); рамка картинки в координатах схемы (SVG)."""
     scene = bpy.context.scene
-    right, up, view, s = view_axes()
+    kv = K if k is None else k
+    right, up, view, s = view_axes(kv)
     dg = bpy.context.evaluated_depsgraph_get()
     r0 = u0 = math.inf
     r1 = u1 = -math.inf
@@ -348,7 +352,7 @@ def shoot(objs, path):
     cam = bpy.data.objects.new('cam', cam_data)
     scene.collection.objects.link(cam)
     cam.location = right * cr + up * cu + view * 400
-    cam.rotation_euler = (math.atan2(1 / s, K / s), 0, 0)
+    cam.rotation_euler = (math.atan2(1 / s, kv / s), 0, 0)
     scene.camera = cam
     scene.render.resolution_x, scene.render.resolution_y = rx, ry
     scene.render.resolution_percentage = 100
@@ -360,7 +364,8 @@ def shoot(objs, path):
     bpy.ops.render.render(write_still=True)
     bpy.data.objects.remove(cam, do_unlink=True)
     rnd = lambda v: round(v, 2)
-    return [rnd(r0), rnd(-u1 * s), rnd(r1 - r0), rnd((u1 - u0) * s)]
+    m = s if k is None else 1.0
+    return [rnd(r0), rnd(-u1 * m), rnd(r1 - r0), rnd((u1 - u0) * m)]
 
 
 def export_glb(ob, path):
@@ -398,10 +403,10 @@ def main():
             ca, sa = math.cos(yaw), math.sin(yaw)
             stamp.location.x, stamp.location.y = p.x * ca - p.y * sa, p.x * sa + p.y * ca
         objs = [o for o in (body, stamp) if o]
-        box = shoot(objs, os.path.join(ROOT, 'client', 'img', 'hw', name + '.webp'))
+        box = shoot(objs, os.path.join(ROOT, 'client', 'img', 'hw', name + '.webp'), PART_K.get(name))
         if stamp:
             stamp.scale.x = -1
-            shoot(objs, os.path.join(ROOT, 'client', 'img', 'hw', name + '_m.webp'))
+            shoot(objs, os.path.join(ROOT, 'client', 'img', 'hw', name + '_m.webp'), PART_K.get(name))
         boxes[name] = {'box': box, 'tris': tris}
     print('BOX ' + json.dumps(boxes, ensure_ascii=False))
 

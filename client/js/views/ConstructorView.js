@@ -1306,7 +1306,7 @@ export default {
                    :title="multiSave ? 'Название выбранного изделия (карточка слева) — в заказе и КП' : 'Название позиции в заказе и КП'" :disabled="orderLocked">
             <button v-if="!dealer" type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button type="button" class="btn btn--sm btn--ghost" @click="openKp" :disabled="!result" :title="kpTitle">КП</button>
-            <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" title="Чертёж изделия на печать — отдельно от КП, без цен: виды изнутри и снаружи с размерами, система, цвет, заполнение, фурнитура, место для согласования">Чертёж</button>
+            <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" title="Чертёж на печать — отдельно от КП, без цен: виды с размерами, сечения профилей, система, цвет, заполнение, фурнитура. Несколько изделий расчёта — все на одном чертеже, компактно">Чертёж</button>
             <button class="btn btn--sm" @click="save" :disabled="!result || saving || (orderLocked && !multiSave)"
                     :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? (dealer ? 'Заказ уже отправлен' : 'Заказ закрыт замком — снимите замок в заказе') : null">Сохранить</button>
           </div>
@@ -5091,21 +5091,44 @@ export default {
       return { name: name || 'Изделие', quantity: +tt.quantity || 1, total_price: +(dealer ? tt.retail_total ?? tt.price_total : tt.price_total) || 0,
         snapshot: { geometry: r.geometry, description: r.description, totals: { breakdown: tt.breakdown || {}, laminated: !!tt.laminated } } };
     }
-    /** Чертёж на печать (алюминий): изделие с экрана — геометрия, описание и фурнитура из расчёта, без цен. */
-    function openDrawing() {
-      const r = result.value;
-      if (!r) return;
+    /**
+     * Чертёж на печать (алюминий) — без цен. Одно изделие — с экрана; несколько изделий расчёта — все на одном чертеже
+     * (компактно, по несколько на лист). По каждому: геометрия, описание, фурнитура и профили рамы / створки / импоста (для сечений).
+     */
+    const DWG_ROLES = { frame: 'Рама', sash: 'Створка', sash_out: 'Створка', sash_in: 'Створка', mullion: 'Импост', threshold: 'Порог', bead: 'Штапик' };
+    function dwgItem(name, r) {
       const hardware = (r.bom || []).filter((b) => b.group === 'Фурнитура').map((b) => b.name + (b.qty > 1 ? ' × ' + b.qty : ''));
+      const seen = new Set(), profiles = [];
+      for (const cu of r.cuts || []) {
+        if (!DWG_ROLES[cu.role] || !cu.sku || seen.has(cu.sku)) continue;
+        seen.add(cu.sku);
+        profiles.push({ role: DWG_ROLES[cu.role], sku: cu.sku, name: cu.name });
+      }
+      return { name: name || 'Изделие', quantity: +r.totals?.quantity || 1, geometry: r.geometry, description: r.description || {}, hardware, profiles };
+    }
+    async function openDrawing() {
+      if (!result.value) return;
+      const multi = multiSave.value;
+      // вкладку открываем сразу (после ожидания расчётов браузер её заблокирует)
+      const win = window.open(multi ? '' : router.resolve('/calc/drawing').href, '_blank');
+      let items;
+      if (multi) {
+        for (const p of prods.value.filter((p, i) => i !== prodIdx.value && !resFresh(p))) await calcProd(p);
+        items = prods.value.map((p, i) => {
+          const on = i === prodIdx.value, r = on ? result.value : p.res;
+          return r && r.geometry && !kindOf(on ? c.value : p.c) ? dwgItem((on ? meta.name : p.name) || defaultName(i), r) : null;
+        }).filter(Boolean);
+      } else items = [dwgItem(meta.name, result.value)];
       const od = objDraft() || {};
       try {
-        localStorage.setItem('drawing.draft', JSON.stringify({ ts: new Date().toISOString(), manager: auth.user?.name || '', client: od.client || '', address: od.address || '',
-          items: [{ name: meta.name || 'Изделие', quantity: +r.totals?.quantity || 1, geometry: r.geometry, description: r.description || {}, hardware }] }));
+        localStorage.setItem('drawing.draft', JSON.stringify({ ts: new Date().toISOString(), manager: auth.user?.name || '', client: od.client || '', address: od.address || '', items }));
       } catch {
+        win?.close();
         saveOk.value = false;
         saveMsg.value = 'Не хватило памяти браузера для чертежа';
         return;
       }
-      window.open(router.resolve('/calc/drawing').href, '_blank');
+      if (multi && win) win.location = router.resolve('/calc/drawing').href;
     }
     function openKp() {
       if (!result.value) return;

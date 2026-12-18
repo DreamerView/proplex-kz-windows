@@ -1,13 +1,17 @@
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { api } from '../api.js';
 import { date } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { SASH_TYPES } from '../construction.js';
 
+/** Сечения алюминиевых профилей из каталога поставщика: client/img/profile/alu/<артикул>.png (index.json — у каких есть рисунок). */
+const ALU_DIR = new URL('../../img/profile/alu/', import.meta.url).href;
+
 /**
- * Чертёж изделия на печать (/calc/drawing) — отдельно от КП, без цен: вид изнутри и снаружи с размерами,
- * основная надпись (система, размер, цвет, заполнение, фурнитура), таблица створок и заполнений, место для согласования.
- * Данные кладёт быстрый расчёт в память браузера (drawing.draft): изделия с геометрией и описанием из расчёта.
+ * Чертёж на печать (/calc/drawing) — отдельно от КП, без цен. Два вида листа:
+ *  · компактно — несколько изделий на листе карточками (вид изнутри с размерами и короткая подпись), в конце — сечения профилей;
+ *  · подробно — лист на изделие: виды изнутри и снаружи, сечения профилей в углу, основная надпись, таблица створок и заполнений.
+ * Данные кладёт быстрый расчёт в память браузера (drawing.draft): изделия с геометрией, описанием, фурнитурой и профилями.
  */
 export default {
   name: 'DrawingView',
@@ -17,43 +21,103 @@ export default {
     <template v-else-if="d">
       <div class="kp-toolbar no-print">
         <router-link to="/calc" class="btn btn--ghost">← К расчёту</router-link>
-        <label class="check"><input type="checkbox" v-model="both"> Вид снаружи</label>
-        <label class="check"><input type="checkbox" v-model="table"> Таблица створок и заполнений</label>
+        <div class="seg seg--sm">
+          <button type="button" :class="{ 'is-active': mode === 'compact' }" @click="mode = 'compact'">Компактно</button>
+          <button type="button" :class="{ 'is-active': mode === 'full' }" @click="mode = 'full'">Подробно, лист на изделие</button>
+        </div>
+        <label v-if="mode === 'compact'" class="check">На листе в ряд
+          <select v-model.number="cols"><option :value="2">2</option><option :value="3">3</option><option :value="4">4</option><option :value="5">5</option></select></label>
+        <label v-if="mode === 'full'" class="check"><input type="checkbox" v-model="both"> Вид снаружи</label>
+        <label v-if="mode === 'full'" class="check"><input type="checkbox" v-model="table"> Таблица створок</label>
+        <label class="check"><input type="checkbox" v-model="sections"> Сечения профилей</label>
         <button class="btn" @click="print">Печать / сохранить в PDF</button>
       </div>
-      <article v-for="(it, i) in d.items" :key="i" class="dwg">
+
+      <!-- Компактно: все изделия карточками, сечения — общим блоком -->
+      <article v-if="mode === 'compact'" class="dwg dwg--compact">
         <header class="dwg__head">
-          <div><b>{{ company || 'Чертёж изделия' }}</b><span v-if="company"> · чертёж изделия</span></div>
-          <div>{{ date(d.ts) }}<span v-if="d.items.length > 1"> · лист {{ i + 1 }} из {{ d.items.length }}</span></div>
+          <div><b>{{ company || 'Чертёж' }}</b><span v-if="company"> · чертёж изделий</span></div>
+          <div>изделий: {{ d.items.length }}, всего {{ qtyAll }} шт · {{ date(d.ts) }}</div>
         </header>
-        <div class="dwg__views" :class="{ 'dwg__views--one': !both }">
-          <figure><window-drawing :geometry="it.geometry" view="in" :show-locks="false" clean/><figcaption>Вид изнутри</figcaption></figure>
-          <figure v-if="both"><window-drawing :geometry="it.geometry" view="out" :show-locks="false" clean/><figcaption>Вид снаружи</figcaption></figure>
+        <div class="dwg__grid" :style="{ gridTemplateColumns: 'repeat(' + cols + ', 1fr)' }">
+          <section v-for="(it, i) in d.items" :key="i" class="dwg-card">
+            <div class="dwg-card__t"><b>{{ i + 1 }}. {{ it.name }}</b><span>{{ it.quantity }} шт</span></div>
+            <window-drawing :geometry="it.geometry" view="in" :show-locks="false" clean/>
+            <div class="dwg-card__d">
+              <div><b>{{ it.description.size }}</b> · {{ it.description.system }}</div>
+              <div>{{ it.description.glass }} · {{ it.description.color }}</div>
+              <div>{{ it.description.opening }}<template v-if="it.description.extras">; {{ it.description.extras }}</template></div>
+              <div v-if="it.hardware.length" class="dwg-card__hw">{{ it.hardware.join('; ') }}</div>
+              <div v-if="sections && it.profiles?.length" class="dwg-card__pr">Профили: {{ it.profiles.map((p) => p.role.toLowerCase() + ' ' + p.sku).join(', ') }}</div>
+            </div>
+          </section>
         </div>
-        <table class="dwg__stamp">
-          <tr><th>Изделие</th><td><b>{{ it.name }}</b></td><th>Количество</th><td>{{ it.quantity }} шт</td></tr>
-          <tr><th>Система</th><td>{{ it.description.system }}</td><th>Размер</th><td><b>{{ it.description.size }}</b></td></tr>
-          <tr><th>Цвет</th><td>{{ it.description.color }}</td><th>Заполнение</th><td>{{ it.description.glass }}</td></tr>
-          <tr><th>Открывание</th><td>{{ it.description.opening }}</td><th>Дополнительно</th><td>{{ it.description.extras || '—' }}</td></tr>
-          <tr v-if="it.hardware.length"><th>Фурнитура</th><td colspan="3">{{ it.hardware.join('; ') }}</td></tr>
-        </table>
-        <table v-if="table && rows(it).length" class="dwg__cells">
-          <thead><tr><th>№</th><th>Часть</th><th>Проём, мм</th><th>Створка, мм</th><th>Заполнение</th><th>Размер заполнения, мм</th></tr></thead>
-          <tbody><tr v-for="r in rows(it)" :key="r.n"><td>{{ r.n }}</td><td>{{ r.type }}</td><td>{{ r.cell }}</td><td>{{ r.sash }}</td><td>{{ r.glass }}</td><td>{{ r.gsize }}</td></tr></tbody>
-        </table>
+        <section v-if="sections && allProfiles.length" class="dwg__secs">
+          <div class="dwg__secs-t">Сечения профилей</div>
+          <div class="dwg__secs-row">
+            <figure v-for="p in allProfiles" :key="p.sku" class="dwg-sec">
+              <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku">
+              <div v-else class="dwg-sec__no">нет рисунка</div>
+              <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<small v-if="d.items.length > 1"> · изд. {{ p.items.join(', ') }}</small></figcaption>
+            </figure>
+          </div>
+        </section>
         <footer class="dwg__sign">
           <div>Заказчик: <span>{{ d.client || '' }}</span></div>
           <div>Объект: <span>{{ d.address || '' }}</span></div>
           <div>Размеры и открывание согласованы: <span></span> подпись <span class="dwg__date"></span> дата</div>
           <div v-if="d.manager">Менеджер: {{ d.manager }}</div>
         </footer>
-        <p class="dwg__note">Размеры в мм. Вид изнутри помещения, если не указано иное. Чертёж без цен — стоимость в коммерческом предложении.</p>
+        <p class="dwg__note">Размеры в мм. Вид изнутри помещения. Чертёж без цен — стоимость в коммерческом предложении.</p>
       </article>
+
+      <!-- Подробно: лист на изделие -->
+      <template v-else>
+        <article v-for="(it, i) in d.items" :key="i" class="dwg">
+          <header class="dwg__head">
+            <div><b>{{ company || 'Чертёж изделия' }}</b><span v-if="company"> · чертёж изделия</span></div>
+            <div>{{ date(d.ts) }}<span v-if="d.items.length > 1"> · лист {{ i + 1 }} из {{ d.items.length }}</span></div>
+          </header>
+          <div class="dwg__body" :class="{ 'dwg__body--secs': sections && it.profiles?.length }">
+            <div class="dwg__views" :class="{ 'dwg__views--one': !both }">
+              <figure><window-drawing :geometry="it.geometry" view="in" :show-locks="false" clean/><figcaption>Вид изнутри</figcaption></figure>
+              <figure v-if="both"><window-drawing :geometry="it.geometry" view="out" :show-locks="false" clean/><figcaption>Вид снаружи</figcaption></figure>
+            </div>
+            <aside v-if="sections && it.profiles?.length" class="dwg__side">
+              <div class="dwg__secs-t">Сечения профилей</div>
+              <figure v-for="p in it.profiles" :key="p.sku" class="dwg-sec">
+                <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku">
+                <div v-else class="dwg-sec__no">нет рисунка</div>
+                <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}</figcaption>
+              </figure>
+            </aside>
+          </div>
+          <table class="dwg__stamp">
+            <tr><th>Изделие</th><td><b>{{ it.name }}</b></td><th>Количество</th><td>{{ it.quantity }} шт</td></tr>
+            <tr><th>Система</th><td>{{ it.description.system }}</td><th>Размер</th><td><b>{{ it.description.size }}</b></td></tr>
+            <tr><th>Цвет</th><td>{{ it.description.color }}</td><th>Заполнение</th><td>{{ it.description.glass }}</td></tr>
+            <tr><th>Открывание</th><td>{{ it.description.opening }}</td><th>Дополнительно</th><td>{{ it.description.extras || '—' }}</td></tr>
+            <tr v-if="it.hardware.length"><th>Фурнитура</th><td colspan="3">{{ it.hardware.join('; ') }}</td></tr>
+          </table>
+          <table v-if="table && rows(it).length" class="dwg__cells">
+            <thead><tr><th>№</th><th>Часть</th><th>Проём, мм</th><th>Створка, мм</th><th>Заполнение</th><th>Размер заполнения, мм</th></tr></thead>
+            <tbody><tr v-for="r in rows(it)" :key="r.n"><td>{{ r.n }}</td><td>{{ r.type }}</td><td>{{ r.cell }}</td><td>{{ r.sash }}</td><td>{{ r.glass }}</td><td>{{ r.gsize }}</td></tr></tbody>
+          </table>
+          <footer class="dwg__sign">
+            <div>Заказчик: <span>{{ d.client || '' }}</span></div>
+            <div>Объект: <span>{{ d.address || '' }}</span></div>
+            <div>Размеры и открывание согласованы: <span></span> подпись <span class="dwg__date"></span> дата</div>
+            <div v-if="d.manager">Менеджер: {{ d.manager }}</div>
+          </footer>
+          <p class="dwg__note">Размеры в мм. Вид изнутри помещения, если не указано иное. Чертёж без цен — стоимость в коммерческом предложении.</p>
+        </article>
+      </template>
     </template>
     <div v-else class="muted">Загрузка…</div>
   `,
   setup() {
-    const d = ref(null), error = ref(''), company = ref(''), both = ref(true), table = ref(true);
+    const d = ref(null), error = ref(''), company = ref(''), both = ref(true), table = ref(true), sections = ref(true);
+    const mode = ref('full'), cols = ref(3), known = ref(null);
     const r0 = (v) => Math.round(v);
     function rows(it) {
       return (it.geometry.cells || []).filter((c) => c.type !== 'void').map((c, i) => {
@@ -64,12 +128,28 @@ export default {
           glass: [...new Set(gl.map((g) => g.formula || g.name))].join(', ') || '—', gsize: gl.map((g) => g.w + ' × ' + g.h).join(', ') || '—' };
       });
     }
+    const qtyAll = computed(() => (d.value?.items || []).reduce((a, it) => a + (+it.quantity || 1), 0));
+    /** Профили всех изделий без повторов: у каждого — в каких изделиях (по номерам) он стоит. */
+    const allProfiles = computed(() => {
+      const m = new Map();
+      (d.value?.items || []).forEach((it, i) => (it.profiles || []).forEach((p) => {
+        if (!m.has(p.sku)) m.set(p.sku, { ...p, items: [] });
+        m.get(p.sku).items.push(i + 1);
+      }));
+      return [...m.values()];
+    });
+    const img = (sku) => ALU_DIR + encodeURIComponent(sku) + '.png';
+    const hasImg = (sku) => !known.value || known.value.has(sku);
     onMounted(async () => {
       try { d.value = JSON.parse(localStorage.getItem('drawing.draft')); } catch { /* приватный режим */ }
       if (!d.value?.items?.length) { d.value = null; error.value = 'Нет изделия для чертежа — откройте чертёж из быстрого расчёта'; return; }
-      document.title = 'Чертёж — ' + d.value.items[0].name;
+      const n = d.value.items.length;
+      mode.value = n > 1 ? 'compact' : 'full';
+      cols.value = n <= 2 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : 5;
+      document.title = 'Чертёж — ' + (n > 1 ? n + ' изделий' : d.value.items[0].name);
+      fetch(ALU_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) known.value = new Set(a); }).catch(() => {});
       try { company.value = (await api.kpDraft(false)).data?.company?.company_name || ''; } catch { /* шапка без названия фирмы */ }
     });
-    return { d, error, company, both, table, rows, date, print: () => window.print() };
+    return { d, error, company, both, table, sections, mode, cols, rows, qtyAll, allProfiles, img, hasImg, date, print: () => window.print() };
   },
 };

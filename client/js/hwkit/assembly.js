@@ -357,10 +357,11 @@ export function sashKit(cell, colors = {}) {
       const next = kit.some((q) => q !== e && q.side === e.side && Math.abs(q.at - (e.at + e.L)) < 3);
       e.opt.combs = next ? 'ab' : e.side === 'right' ? 'a' : 'b';
     }
-    // ножницы на раме — над ножницами створки, палец рычага — в их ползуне; уголок шарнира (верхняя петля створки) — за углом створки
+    // ножницы на раме — как на листе AGB: рычаг лежит прямо над ножницами створки, палец — в их ползуне;
+    // уголок (верхняя петля створки) — загибом вниз сразу за углом створки, рядом с крюком ножниц створки
     const st = kit.find((q) => q.key === 'stay_sash_agb');
     const sx = st ? st.at + st.opt.slide : W - armPx;
-    if (stayF && (st || armPx)) kit.push({ key: 'stay_frame_agb', place: [sx, -24], at: 'top', sku: stayF.sku, frame: true, opt: { A: W + 56 - sx, lift: 26, sku: stayF.sku } });
+    if (stayF && (st || armPx)) kit.push({ key: 'stay_frame_agb', place: [sx, -24], at: 'top', sku: stayF.sku, frame: true, opt: { A: W + 46 - sx, lift: 14, sku: stayF.sku } });
   }
   // средний прижим без места в расчёте (старые расчёты) — ниже ручки, между ней и нижней петлёй; против его цапфы — своя ответная часть (PN.R / PS.R)
   const mpS = items.find((i) => i.slot === 'mid_press' && i.mount !== 'frame'), mpF = items.find((i) => i.slot === 'mid_press' && i.mount === 'frame');
@@ -385,13 +386,13 @@ export function sashKit(cell, colors = {}) {
   // штифт верхней петли — своей строкой состава (AGB A50790 заказывается отдельно): рисуется сплошным, со своим номером
   const pinItem = items.find((i) => !/^hinge_/.test(i.slot || '') && (agbLook(i.sku) === 'pin' || /^штифт/i.test(i.name || '')));
   // AGB: штифт — по своей строке (и без опоры на раме: убрана на схеме), ось верхней петли — у угла петель
-  if (agb && pinItem && hingeItems.length) kit.push({ key: 'pin', hinge: 'top', dx: 75, dy: -8, sku: pinItem.sku });
+  if (agb && pinItem && hingeItems.length) kit.push({ key: 'pin', hinge: 'top', dx: 92, dy: -8, sku: pinItem.sku });
   for (const i of hingeItems) {
     const top = i.slot === 'hinge_top', frame = i.mount === 'frame';
     if (i.slot === 'hinge_mid') { kit.push({ key: frame ? 'hinge_frame_top' : 'hinge_sash_top', place: [W + 40, H / 2 - 20], sku: i.sku }); continue; }
     if (top && frame && agb) {
       // AGB: опора ножниц на раме — рядом с уголком шарнира ножниц на раме, штифт (своей строкой, выше) — между ними (ось петли)
-      kit.push({ key: 'support_agb', hinge: 'top', dx: 92, dy: -4, sku: i.sku });
+      kit.push({ key: 'support_agb', hinge: 'top', dx: 108, dy: -4, sku: i.sku });
     } else if (top && frame) {
       kit.push({ key: 'hinge_frame_top', hinge: 'top', dx: 116, dy: -48, sku: i.sku });
       kit.push({ key: 'pin', hinge: 'top', dx: 78, dy: -50, sku: pinItem?.sku || i.sku });
@@ -402,7 +403,7 @@ export function sashKit(cell, colors = {}) {
   const cover = items.find((i) => i.slot === 'cover');
   if (cover && hingeItems.length && agb) {
     // комплект накладок AGB — на обе петли: вверху уголок ножниц и опора, внизу петля и угловая опора (цветом накладок)
-    kit.push({ key: 'covers_agb', hinge: 'top', dx: 128, dy: -2, sku: cover.sku, opt: { part: 'top', hex: colors.cover || '' } });
+    kit.push({ key: 'covers_agb', hinge: 'top', dx: 144, dy: -2, sku: cover.sku, opt: { part: 'top', hex: colors.cover || '' } });
     kit.push({ key: 'covers_agb', hinge: 'bottom', dx: 150, dy: 70, sku: cover.sku, opt: { part: 'bottom', hex: colors.cover || '' } });
   } else if (cover && hingeItems.length) kit.push({ key: 'covers', hinge: 'bottom', dx: 150, dy: 70, sku: cover.sku, opt: { hex: colors.cover || '' } });
   // ручка — снаружи стороны ручки, на её высоте

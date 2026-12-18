@@ -246,7 +246,8 @@ export function sashKit(cell, colors = {}) {
   const items = cell.hw_kit?.items || [];
   const bySku = new Map(items.map((i) => [i.sku, i]));
   // Вид цапф детали — по её артикулу (cam: 11, 8, v); без артикула — по параметру «Цапфы» створки. v — грибовидные (противовзломные)
-  const camKind = (sku) => ((bySku.get(sku)?.cam || cell.hw_kit?.params?.cam || '') === 'v' ? 'mushroom' : undefined);
+  // у AGB ARTech все запорные цапфы — грибовидные (лист AGB)
+  const camKind = (sku) => ((bySku.get(sku)?.cam || cell.hw_kit?.params?.cam || '') === 'v' || agb ? 'mushroom' : undefined);
   // список: строки комплекта, ручка «HANDLE» — без артикула
   const list = items.map((i) => ({ sku: i.sku, name: i.name, qty: +i.qty || 0, unit: i.unit || 'шт', slot: i.slot, mount: i.mount,
     id: i.id, edited: i.edited || '', from: i.from ?? null, alts: i.alts || [], canFlip: !!i.can_flip, flip: !!i.flip }));
@@ -348,6 +349,9 @@ export function sashKit(cell, colors = {}) {
       opt.c = clamp(loc(h), 40, L - 40);
     }
     if (key === 'mid_lock') opt.both = true;
+    // AGB: редуктор привода — свой (лист AGB, 2.1); удлинитель — конечный, с рубкой или с соединением (5.1–5.3)
+    if (agb && key === 'drive') opt.look = 'agb';
+    if (agb && key === 'ext') { const q = String(sg.sku).replace(/[^0-9A-Z]/gi, '').toUpperCase(); opt.type = /^A51803/.test(q) ? 'joint' : /^A50411/.test(q) ? 'cut' : 'end'; }
     if (key === 'mid_press') opt.part = 'sash';
     const no = noAt(sg.sku, side);
     kit.push({ key, side, at, L: key === 'mid_press' ? 96 : L, sku: sg.sku, keepers, ...(no ? { no } : {}), opt });
@@ -420,7 +424,8 @@ export function sashKit(cell, colors = {}) {
     const yd = Y(s.handle.y - mlOff);
     kit.push({ key: 'dss_agb', place: [-56, yd], rot: -90, at: 'left', sku: ml.sku });
     const scr = items.find((i) => i.slot === 'microlift' && i.mount !== 'frame' && i !== ml);
-    if (scr) kit.push({ key: 'screw_agb', place: [-126, yd], rot: -90, at: 'left', sku: scr.sku });
+    // винт — в язычок блокиратора (лист AGB, 7.2: сверху, поперёк)
+    if (scr) kit.push({ key: 'screw_agb', place: [-126, yd - 22], rot: -90, at: 'left', sku: scr.sku });
     const dk = items.find((i) => i.slot === 'microlift' && i.mount === 'frame');
     const dkOff = dk && /^[+-]\d+(\.\d+)?$/.test(String(dk.pos || '').trim()) ? parseFloat(dk.pos) : mlOff - 28.5;
     if (dk) kit.push({ key: 'dss_keeper_agb', place: [-84, Y(s.handle.y - dkOff)], rot: 90, at: 'left', sku: dk.sku, frame: true });

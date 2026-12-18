@@ -11,8 +11,8 @@
  * Угловые детали — как в правом верхнем углу: плечо A влево, плечо B вниз.
  */
 
-/** Глубина на схеме: детали — почти с торца, как на листах техкаталога (лицо планки сжато до 0,28). */
-const K = 0.28;
+/** Глубина на схеме: детали — сбоку, как на листах техкаталога (лицо планки сжато до 0,12 — видны торец, цапфы и заклёпки за планкой). */
+const K = 0.12;
 const TAU = Math.PI * 2;
 const R = (n) => Math.round(n * 100) / 100;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -62,6 +62,7 @@ const M = {
   zinc: { d: [84, 90, 98], l: [212, 216, 220], a: 0.32, s: 0.5, p: 10 },
   dark: { d: [46, 52, 59], l: [150, 158, 167], a: 0.3, s: 0.45, p: 14 },
   black: { d: [12, 14, 17], l: [84, 90, 97], a: 0.28, s: 0.55, p: 24 },
+  ink: { d: [4, 5, 6], l: [40, 43, 47], a: 0.22, s: 0.4, p: 24 },
   white: { d: [196, 194, 186], l: [255, 255, 253], a: 0.55, s: 0.25, p: 9 },
 };
 /**
@@ -282,11 +283,11 @@ function hexSock(sc, x, y, z, r = 1.35) {
  */
 function comb(sc, x, dir) {
   const a = dir > 0 ? x - 2 : x - 15, b = dir > 0 ? x + 15 : x + 2;
-  pz(sc, rrect(a, 3.4, b, 12.6, 0.8), -1.2, 0.5, M.dark);
+  pz(sc, rrect(a, 3.4, b, 12.6, 0.8), -1.2, 0.5, M.black);
   const n = 6;
   for (let k = 0; k < n; k++) {
     const tx = dir > 0 ? b - 1.6 - k * 2.2 : a + 1.6 + k * 2.2;
-    pz(sc, rrect(tx - 0.65, 3.8, tx + 0.65, 12.2, 0.25), 0.5, 4.3, M.black);
+    pz(sc, rrect(tx - 0.65, 3.8, tx + 0.65, 12.2, 0.25), 0.5, 4.3, M.ink);
   }
 }
 
@@ -299,11 +300,13 @@ function cam(sc, x, o = {}) {
   sc.cams.push({ x, kind });
   shadow(sc, x + 3.2, y + 4, z, kind === 'tilt' ? 9.5 : 7.6);
   if (kind === 'mushroom') {
-    pz(sc, circ(x, y, 3), z, z + h * 0.34, M.steel, { smooth: true });
-    solid(sc, XY(circ(x, y, 3), z + h * 0.34), XY(circ(x, y, 5.8), z + h * 0.64), M.steel, { smooth: true, caps: false });
-    pz(sc, circ(x, y, 5.8), z + h * 0.64, z + h, M.steel, { smooth: true });
-    onZ(sc, circ(x + 0.9, y + 0.5, 3.4, 28), z + h + 0.01, shade(M.zinc, [0, 0, 1]), '#7d8790');
-    hexSock(sc, x + 0.9, y + 0.5, z + h);
+    // грибовидная (лист AGB): ножка и плоская широкая шляпка; за планкой — широкая головка заклёпки на тяге
+    pz(sc, circ(x, y, 5.4, 26), -2.4, 0, M.steel, { smooth: true });
+    onZ(sc, circ(x, y, 5.4, 26), -2.39, 'url(#hpDome)');
+    pz(sc, circ(x, y, 3.4, 24), z, z + h - 2.6, M.steel, { smooth: true });
+    solid(sc, XY(circ(x, y, 6.2, 30), z + h - 2.6), XY(circ(x, y, 6.2, 30), z + h - 0.6), M.steel, { smooth: true, caps: false });
+    solid(sc, XY(circ(x, y, 6.2, 30), z + h - 0.6), XY(circ(x, y, 5.4, 30), z + h), M.steel, { smooth: true });
+    hexSock(sc, x, y, z + h);
   } else if (kind === 'tilt') {
     pz(sc, circ(x, y, 7.6), z, z + 1.4, M.steel, { smooth: true });
     pz(sc, circ(x, y, 5.6), z + 1.4, z + h, M.steel, { smooth: true });
@@ -336,6 +339,29 @@ function gearbox(sc, c) {
   // ступица с кольцом и квадратом
   py(sc, circ(c, hz, 8.6, 32), 0.6, 2.6, M.steel, { smooth: true });
   onY(sc, circ(c, hz, 6.8, 28), 0.59, 'url(#hpHub)');
+  onY(sc, rrect(c - 3.5, hz - 3.5, c + 3.5, hz + 3.5, 0.4), 0.58, '#15191d');
+  onY(sc, [[c - 3.5, hz - 3.5], [c + 3.5, hz - 3.5], [c + 2.6, hz - 2], [c - 2.6, hz - 2]], 0.57, '#5b646d');
+}
+
+/**
+ * Редуктор привода AGB (лист AGB, 2.1): узкий корпус вдоль планки, гнездо под ручку — круглая чашка с кольцом,
+ * квадратом 7 мм и упором; выше и ниже — две круглые бобышки под винты ручки (43 мм) и заклёпки корпуса.
+ */
+function gearboxAgb(sc, c) {
+  const hz = -14, bz = -11.4, bd = 21.5;
+  py(sc, rrect(c - 38, -4.6, c + 56, 0, 0.8), 2, 14, M.zinc);
+  for (const x of [c + 30, c + 42]) onY(sc, [[x - 0.3, -4.4], [x + 0.3, -4.4], [x + 0.3, -0.2], [x - 0.3, -0.2]], 1.99, '#5d666f');
+  for (const s of [-1, 1]) {
+    const bx = c + s * bd;
+    py(sc, rrect(bx - 2.2, bz, bx + 2.2, -4.2, 0.4), 3, 13, M.zinc);
+    py(sc, circ(bx, bz, 4.6, 26), 1.6, 3, M.zinc, { smooth: true });
+    onY(sc, circ(bx, bz, 2.4, 20), 1.59, '#15191d');
+    py(sc, circ(c + s * 14.5, -5.6, 2, 16), 1.4, 2, M.steel, { smooth: true });
+  }
+  py(sc, circ(c, hz, 12, 40), 1.8, 3, M.zinc, { smooth: true });
+  py(sc, rrect(c - 1.4, hz - 13.4, c + 1.4, hz - 9, 0.4), 1.2, 1.8, M.steel);
+  py(sc, circ(c, hz, 7.6, 32), 0.6, 1.8, M.steel, { smooth: true });
+  onY(sc, circ(c, hz, 6.2, 28), 0.59, 'url(#hpHub)');
   onY(sc, rrect(c - 3.5, hz - 3.5, c + 3.5, hz + 3.5, 0.4), 0.58, '#15191d');
   onY(sc, [[c - 3.5, hz - 3.5], [c + 3.5, hz - 3.5], [c + 2.6, hz - 2], [c - 2.6, hz - 2]], 0.57, '#5b646d');
 }
@@ -378,7 +404,7 @@ function spread(L, cams = [], ban = [], given) {
 function drive(o = {}) {
   const L = o.L ?? 330, c = o.c ?? L / 2, sc = scene();
   const cams = o.cams ?? [44, L - 44];
-  gearbox(sc, c);
+  (o.look === 'agb' ? gearboxAgb : gearbox)(sc, c);
   plate(sc, 0, L);
   // кассета редуктора — две половины на лице планки
   pz(sc, rrect(c - 21, 0.5, c + 21, 15.5, 0.6), T, T + 0.5, M.steel, { sheen: true });
@@ -403,8 +429,24 @@ function extension(o = {}) {
   const c0 = cams[0] ?? L / 2;
   // сцепки: o.combs — 'a' у начала, 'b' у конца, 'ab' — обе (удлинитель AGB в цепочке); по умолчанию — у начала (и у конца при o.both)
   const cm = o.combs || (o.both ? 'ab' : 'a');
-  if (cm.includes('a')) comb(sc, 0, -1);
-  if (cm.includes('b')) comb(sc, L, 1);
+  // вид удлинителя AGB (лист, 5.1–5.3): end — конечный, cut — с рубкой (длинная зубчатая тяга под планкой),
+  // joint — с соединением (на конце — выгнутая вниз соединительная тяга с колодкой)
+  const ty = o.type || '';
+  const jEnd = ty === 'joint' ? (cm === 'b' ? 'a' : 'b') : '';
+  if (cm.includes('a') && jEnd !== 'a') comb(sc, 0, -1);
+  if (cm.includes('b') && jEnd !== 'b') comb(sc, L, 1);
+  if (ty === 'cut' || ty === 'joint') {
+    const r0 = cm.includes('a') ? 2 : L * 0.3, r1 = cm.includes('a') ? L * 0.7 : L - 2;
+    pz(sc, rrect(r0, 3.2, r1, 12.8, 0.6), -2.4, 0, M.ink);
+    if (ty === 'cut') for (let x = r0 + 2; x < r1 - 1; x += 2.4) onY(sc, [[x - 0.35, -2.3], [x + 0.35, -2.3], [x + 0.35, -0.1], [x - 0.35, -0.1]], 3.19, '#5a6168');
+  }
+  if (jEnd) {
+    const e = jEnd === 'b' ? L : 0, d = jEnd === 'b' ? 1 : -1, P = (u) => e + d * u;
+    const prof = [[P(-24), 0], [P(-14), 0], [P(-10), -4], [P(8), -4], [P(8), -6], [P(-11), -6], [P(-15), -2], [P(-24), -2]];
+    py(sc, d > 0 ? prof : prof.slice().reverse(), 3.4, 12.6, M.steel);
+    pz(sc, rrect(Math.min(P(-6), P(6)), 2.6, Math.max(P(-6), P(6)), 13.4, 0.8), -10.5, -6, M.ink);
+    onY(sc, rrect(P(0) - 1.6, -9.4, P(0) + 1.6, -7, 0.3), 2.59, '#9aa3ac');
+  }
   plate(sc, 0, L);
   // метка «М» у сцепки и технологическое окно
   onZ(sc, rrect(5, 4.6, 10.4, 11.4, 0.5), T + 0.01, '#4a525a', '#2f353b');
@@ -896,7 +938,7 @@ function covers(o = {}) {
  * пластик цвета ручки (o.hex, иначе белый) со своим светом и бликом.
  */
 function handle(o = {}) {
-  const sc = scene({ yaw: 0.5 }), P = plastic(o.hex); // под углом — виден объём ручки
+  const sc = scene({ yaw: -0.5 }), P = plastic(o.hex); // под углом — виден объём ручки
   const ros = rrect(-15, -40, 15, 40, 15, 10), ros2 = rrect(-13, -38, 13, 38, 13, 10);
   py(sc, ros, 0, -7, P, { smooth: true });
   solid(sc, XZ(ros, -7), XZ(ros2, -9.2), P, { smooth: true });
@@ -1035,14 +1077,12 @@ function coversAgb(o = {}) {
 }
 /** 7.1 AGB — блокиратор ошибочного действия DSS (A50190): пластиковый корпус в паз створки, подпружиненный стальной язычок, место винта 7.2. */
 function dssAgb() {
+  // как на листе AGB (7.1): вдоль планки, сбоку — вверху толстая колодка (в неё поперёк входит винт 7.2), ниже — тонкий хвост
   const sc = scene();
-  shadow(sc, 30, 10, 0, 14);
-  pz(sc, rrect(0, 1, 60, 15, 2.6), 0, 5.4, M.dark);
-  pz(sc, rrect(4, 3, 26, 13, 1.6), 5.4, 7, M.black);
-  onZ(sc, circ(15, 8, 2.8, 22), 7.01, 'url(#hpSink)');
-  onZ(sc, circ(15, 8.2, 1.2, 14), 7.02, '#0c0f12');
-  stamp(sc, 34, 'DSS', { z: 5.4, size: 3 });
-  py(sc, [[40, 5.4], [58, 5.4], [58, 8.6], [50, 11.4], [42, 8.6]], 4, 12, M.steel);
+  pz(sc, rrect(0, 2, 36, 14, 1.6), 0, 4.6, M.dark);
+  pz(sc, rrect(34, 1, 60, 15, 2.2), 0, 7.2, M.dark);
+  onY(sc, circ(52, 5.4, 1.4, 14), 0.99, '#0c0f12');
+  onY(sc, [[34.2, 0.4], [35, 0.4], [35, 4.4], [34.2, 4.4]], 0.98, '#20252a');
   return sc;
 }
 /** 7.2 AGB — винт блокиратора (G01809): потай с крестом, резьба. */
@@ -1057,11 +1097,14 @@ function screwAgb() {
   return sc;
 }
 /** 7.3 AGB — ответная планка DSS на раме (A52300.BF.03, 28×46×8): литая, с горкой, на которую набегает язычок блокиратора. */
-function dssKeeperAgb(o = {}) {
-  const sc = scene({ yaw: o.yaw ?? YAW });
-  pz(sc, rrect(0, 0, 46, 15, 2), 0, 2.6, M.zinc);
-  sink(sc, 7, 6, 2.6, 2.6); sink(sc, 39, 6, 2.6, 2.6);
-  py(sc, [[14, 2.6], [32, 2.6], [32, 7.6], [27, 8.6], [16, 5.4]], 8, 15, M.zinc);
+function dssKeeperAgb() {
+  // лицом, как на листе AGB (7.3): длинное крыло на раме и поперёк него колодка с квадратным окном и двумя саморезами
+  const sc = scene();
+  py(sc, rrect(0, 0, 46, 15, 4), 2.6, 5, M.zinc, { smooth: true });
+  py(sc, rrect(15, -9, 31, 10, 2), 0, 2.6, M.zinc);
+  for (const x of [13, 33]) py(sc, circ(x, -6, 1.8, 14), 0.6, 2.6, M.zinc, { smooth: true });
+  for (const z of [-5, 6]) { onY(sc, circ(23, z, 2.8, 22), -0.01, 'url(#hpSinkF)'); onY(sc, circ(23, z, 1.2, 14), -0.02, '#111518'); }
+  onY(sc, rrect(20.6, -1.6, 25.4, 2.6, 0.4), -0.02, '#1b2025');
   return sc;
 }
 /** 7.4 AGB — соединительная планка (A50194, накладка на рубку): закрывает стык лицевых планок, конец с загибом. */

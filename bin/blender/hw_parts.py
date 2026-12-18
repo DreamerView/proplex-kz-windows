@@ -24,7 +24,7 @@ import bpy
 from mathutils import Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-K = 0.28           # глубина на схеме (parts.js: K): детали почти с торца, как на листах каталога
+K = 0.12           # глубина на схеме (parts.js: K): детали сбоку, как на листах каталога
 YAW = 0.4          # поворот детали на схеме (parts.js: YAW)
 # Свой поворот детали (parts.js: PHOTO, пятое число): ответная планка — вдоль стороны рамы, без поворота, как на листе каталога
 PART_YAW = {'keeper_agb': 0.0}

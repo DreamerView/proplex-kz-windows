@@ -57,8 +57,8 @@ const PHOTO = {
   cam_agb_rivet: [-6.43, -2.54, 12.86, 5.61, 0.0],
   gearbox_agb: [-39.0, -2.69, 96.0, 30.93, 0.0],
   // нижние петли AGB (листы 6.4, 6.3) — в ракурсе петель (HY)
-  hinge_sash_bottom_agb: [-15.9, -61.37, 31.07, 62.66, 0.25],
-  hinge_frame_bottom_agb: [-17.37, -77.14, 25.29, 78.63, 0.25],
+  hinge_sash_bottom_agb: [-17.71, -63.27, 32.93, 64.6, 0.25],
+  hinge_frame_bottom_agb: [-7.31, -81.13, 15.29, 82.59, 0.25],
 };
 const photoUrl = (name) => new URL('../../img/hw/' + name + '.webp', import.meta.url).href;
 /** Клеймо есть только у ответной планки: у неё для зеркальной схемы своя картинка «_m». */
@@ -962,41 +962,38 @@ function hingeFrameBottom() {
   return sc;
 }
 /**
- * Нижняя петля створки AGB (A509220700, лист 6.4): плоская пластина с волнистой кромкой, сбоку — два пальца Ø6 (входят в профиль створки),
- * у нижнего пальца — отверстие под саморез.
+ * Нижняя петля створки AGB (A509220700, лист 6.4): плоская пластина, вверху у угла — полукруглая выборка, по кромке ниже — две выемки;
+ * слева два пальца Ø6 (входят в профиль створки) — верхний на трети высоты сверху, нижний у низа, рядом — отверстие под саморез.
  */
 function hingeSashBottomAgb(o = {}) {
   const ph = photo('hinge_sash_bottom_agb', o);
   if (ph) return ph;
-  const sc = scene({ yaw: HY }), H = 60, w = 14, t = 2.4;
-  const edge = [[0, 0], [w, 0], [w, 12], [w - 1.6, 14], [w, 16], [w, H - 16], [w - 2.2, H - 12], [w - 1.2, H - 8], [w, H - 6], [w, H - 2], ...arc(w - 2, H - 2, 2, 0, Math.PI / 2, 3), [0, H]];
-  for (const z of [10, H - 10]) {
-    px(sc, circ(0, z, 3, 22), -15, 0, M.steel, { smooth: true });
-    sc.face(YZ(circ(0, z, 3, 22), -15.01), shade(M.steel, [-1, 0, 0]), '#6f7882');
+  const sc = scene({ yaw: HY }), H = 62, w = 14, t = 2.6, PI = Math.PI;
+  const edge = [[0, 0], [w, 0], [w, 10.5], [w - 1.3, 12.8], [w, 15], [w, 20.5], ...arc(w + 0.6, 23.6, 2, -PI * 0.6, -PI * 1.4, 8).slice(1, -1),
+    [w, 26.8], [w, H - 3.4], ...arc(w - 2.9, H + 0.4, 2.9, 0, -PI, 12).slice(1, -1), [w - 5.8, H], [0, H]];
+  for (const [z, L] of [[44, 17], [7, 13]]) {
+    px(sc, circ(-t / 2, z, 2.6, 22), -L, 0, M.steel, { smooth: true });
+    sc.face(YZ(circ(-t / 2, z, 2.6, 22), -L - 0.01), shade(M.steel, [-1, 0, 0]), '#6f7882');
   }
   py(sc, edge, -t, 0, M.steel);
-  sinkY(sc, 7, 10, -t, 3);
-  sinkY(sc, 7, H / 2, -t, 2.2);
-  stampY(sc, 9.6, H / 2 + 14, 'SN');
+  sinkY(sc, 5.6, 7, -t, 3);
   return sc;
 }
 /**
- * Нижняя петля рамы AGB (A508120700, лист 6.3): длинная узкая пластина на раме — отверстие, отверстие с зенковкой под саморез
- * и прямоугольное окно регулировки, штифты Ø6 — в раму.
+ * Нижняя петля рамы AGB (A508120700, лист 6.3): длинная узкая пластина, верх скруглён; малое отверстие, отверстие с зенковкой
+ * под саморез, ниже — длинный паз регулировки, он уходит в чёрную пластиковую колодку внизу с U-образным вырезом.
  */
 function hingeFrameBottomAgb(o = {}) {
   const ph = photo('hinge_frame_bottom_agb', o);
   if (ph) return ph;
-  const sc = scene({ yaw: HY }), H = 76, w = 13, t = 2.4;
-  for (const z of [8, H - 30]) {
-    px(sc, circ(-1.2, z, 3, 22), -w / 2 - 10, -w / 2, M.steel, { smooth: true });
-    sc.face(YZ(circ(-1.2, z, 3, 22), -w / 2 - 10.01), shade(M.steel, [-1, 0, 0]), '#6f7882');
-  }
-  py(sc, rrect(-w / 2, 0, w / 2, H, [0, 0, 2.6, 2.6]), -t, 0, M.steel);
-  onY(sc, circ(0, H - 7, 1.3, 16), -t - 0.02, '#15191d');
-  sinkY(sc, 0, H - 17, -t, 3.2);
-  // окно регулировки — прямоугольное
-  onY(sc, rrect(-2.6, 6, 2.6, H - 28, 0.5), -t - 0.01, '#1b1f24', '#262b30');
+  const sc = scene({ yaw: HY }), H = 80, w = 13, t = 2.6, hb = 16;
+  py(sc, rrect(-w / 2, hb - 2, w / 2, H, [0, 0, 3, 3]), -t, 0, M.steel);
+  py(sc, rrect(-w / 2, 0, w / 2, hb, [2.2, 2.2, 0, 0]), -t - 0.4, 0.2, M.black);
+  onY(sc, circ(0, H - 9.6, 1.1, 16), -t - 0.02, '#15191d');
+  sinkY(sc, 0, H - 21.5, -t, 3.2);
+  // паз регулировки и U-вырез колодки
+  onY(sc, rrect(-2.6, hb - 4, 2.6, H - 29.5, [0, 0, 2.6, 2.6]), -t - 0.01, '#1b1f24', '#262b30');
+  onY(sc, rrect(-2, 3.2, 2, hb, [2, 2, 0, 0]), -t - 0.42, '#0b0d0f');
   return sc;
 }
 /**
@@ -1258,8 +1255,8 @@ export const PARTS = [
   { key: 'pin', no: 7, sku: 'ST', name: 'Штифт петли рамы верхней', about: 'Ось верхней петли: соединяет ножницы с петлёй рамы.', mount: 'frame', slot: 'hinge_top', view: 'up', build: pin },
   { key: 'hinge_sash_top', no: 8, sku: 'SV', name: 'Петля створки верхняя', about: 'Гнутая пластина на три самореза и втулка оси — соединяется с ножницами.', mount: 'sash', slot: 'hinge_top', view: 'up', build: hingeSashTop },
   { key: 'hinge_sash_bottom', no: 9, sku: 'SN', name: 'Петля створки нижняя', about: 'Г-образная пластина с двумя пальцами — садится на нижнюю петлю рамы; регулировка +3/−2 мм.', mount: 'sash', slot: 'hinge_bottom', view: 'up', build: hingeSashBottom },
-  { key: 'hinge_sash_bottom_agb', no: 0, sku: 'A50922', name: 'Петля створки нижняя AGB', about: 'Плоская пластина с волнистой кромкой и двумя пальцами Ø6 — они входят в профиль створки.', mount: 'sash', slot: 'hinge_bottom', view: 'up', build: hingeSashBottomAgb },
-  { key: 'hinge_frame_bottom_agb', no: 0, sku: 'A50812', name: 'Петля рамы нижняя AGB', about: 'Длинная узкая пластина на раме: отверстия под саморезы, паз регулировки, штифты Ø6.', mount: 'frame', slot: 'hinge_bottom', view: 'up', build: hingeFrameBottomAgb },
+  { key: 'hinge_sash_bottom_agb', no: 0, sku: 'A50922', name: 'Петля створки нижняя AGB', about: 'Плоская пластина с выборкой у верхнего угла и двумя пальцами Ø6 — они входят в профиль створки.', mount: 'sash', slot: 'hinge_bottom', view: 'up', build: hingeSashBottomAgb },
+  { key: 'hinge_frame_bottom_agb', no: 0, sku: 'A50812', name: 'Петля рамы нижняя AGB', about: 'Длинная узкая пластина на раме: отверстия под саморезы, паз регулировки и чёрная колодка внизу.', mount: 'frame', slot: 'hinge_bottom', view: 'up', build: hingeFrameBottomAgb },
   { key: 'hinge_frame_bottom', no: 10, sku: 'RN', name: 'Петля рамы нижняя', about: 'Несёт вес створки: палец оси и корпус с винтом регулировки ±2 мм.', mount: 'frame', slot: 'hinge_bottom', view: 'up', build: hingeFrameBottom },
   { key: 'mid_lock', no: 11, sku: 'XUF', name: 'Средний запор (удлинитель)', about: 'Удлинитель с цапфой на длинной стороне — дополнительная точка запирания.', mount: 'sash', slot: 'mid_lock', view: 'edge', build: (o) => extension({ L: 240, both: true, sku: 'XUF.400-1', ...o }) },
   { key: 'keeper_tilt', no: 12, sku: 'XZSP', name: 'Зацеп откидной', about: 'Ответная планка у нижнего угла со стороны ручки: держит цапфу, когда створку откидывают.', mount: 'frame', slot: 'striker', view: 'edge', build: keeperTilt },

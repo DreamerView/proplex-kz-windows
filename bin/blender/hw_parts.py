@@ -624,34 +624,37 @@ def _hole_y(body, x, z, r, cs, y_face=-2.4):
 
 
 def hinge_sash_bottom_agb():
-    """Нижняя петля створки A509220700 (лист AGB 6.4; hingeSashBottomAgb): плоская пластина с волнистой кромкой, два пальца Ø6 в створку."""
-    H, w, t = 60.0, 14.0, 2.4
-    edge = [(0, 0), (w, 0), (w, 12), (w - 1.6, 14), (w, 16), (w, H - 16), (w - 2.2, H - 12), (w - 1.2, H - 8), (w, H - 6),
-            (w, H - 2)] + arc(w - 2, H - 2, 2, 0, P / 2, 6) + [(0, H)]
+    """
+    Нижняя петля створки A509220700 (лист AGB 6.4; hingeSashBottomAgb): плоская пластина, вверху справа — полукруглая выборка,
+    по правой кромке ниже — две неглубокие выемки; слева два пальца Ø6 в створку — верхний на трети высоты сверху, нижний у низа,
+    рядом с нижним — отверстие под саморез.
+    """
+    H, w, t = 62.0, 14.0, 2.6
+    edge = ([(0, 0), (w, 0), (w, 10.5), (w - 1.3, 12.8), (w, 15.0), (w, 20.5)] + arc(w + 0.6, 23.6, 2.0, -P * 0.6, -P * 1.4, 8)[1:-1]
+            + [(w, 26.8), (w, H - 3.4)] + arc(w - 2.9, H + 0.4, 2.9, 0, -P, 12)[1:-1] + [(w - 5.8, H), (0, H)])
     body = prism_xz('sn', edge, -t, 0)
-    _hole_y(body, 7, 10, 1.5, 3.0, -t)
-    _hole_y(body, 7, H / 2, 1.1, 2.2, -t)
+    _hole_y(body, 5.6, 7.0, 1.6, 3.0, -t)
     plate = finish(body, mat('steel'), bevel=0.25)
-    pins = []
-    for z in (10, H - 10):
-        pn = cyl_x('pin', -15, 0.2, -1.2, z, 3)
-        pins.append(finish(pn, mat('steel'), bevel=0.35, seg=3))
+    pins = [finish(cyl_x('pin', -L, 0.2, -t / 2, z, 2.6), mat('steel'), bevel=0.35, seg=3) for z, L in ((44.0, 17.0), (7.0, 13.0))]
     return {'objs': [plate] + pins}
 
 
 def hinge_frame_bottom_agb():
-    """Нижняя петля рамы A508120700 (лист AGB 6.3; hingeFrameBottomAgb): длинная узкая пластина — отверстие, отверстие с зенковкой, паз регулировки; штифты Ø6."""
-    H, w, t = 76.0, 13.0, 2.4
-    body = prism_xz('rn', rr(-w / 2, 0, w / 2, H, [0, 0, 2.6, 2.6]), -t, 0)
-    _hole_y(body, 0, H - 7, 1.3, 0, -t)
-    _hole_y(body, 0, H - 17, 1.4, 3.2, -t)
-    # окно регулировки — прямоугольное, с малыми скруглениями (лист 6.3)
-    boolean(body, prism_xz('slot', rr(-2.6, 6, 2.6, H - 28, 0.5), -t - 1, 1))
+    """
+    Нижняя петля рамы A508120700 (лист AGB 6.3; hingeFrameBottomAgb): длинная узкая пластина, верх скруглён; сверху малое
+    отверстие, под ним отверстие с зенковкой под саморез, ниже — длинный паз регулировки (вверху скруглён), он уходит в чёрную
+    пластиковую колодку внизу с U-образным вырезом.
+    """
+    H, w, t, hb = 80.0, 13.0, 2.6, 16.0
+    body = prism_xz('rn', rr(-w / 2, hb - 2, w / 2, H, [0, 0, 3.0, 3.0]), -t, 0)
+    _hole_y(body, 0, H - 9.6, 1.1, 0, -t)
+    _hole_y(body, 0, H - 21.5, 1.7, 3.2, -t)
+    boolean(body, prism_xz('slot', [(x, z) for x, z in rr(-2.6, hb - 4, 2.6, H - 29.5, [0, 0, 2.6, 2.6])], -t - 1, 1))
     plate = finish(body, mat('steel'), bevel=0.25)
-    pins = []
-    for z in (8, H - 30):
-        pins.append(finish(cyl_x('pin', -w / 2 - 10, -w / 2 + 0.2, -1.2, z, 3), mat('steel'), bevel=0.35, seg=3))
-    return {'objs': [plate] + pins}
+    blk = prism_xz('blk', rr(-w / 2, 0, w / 2, hb, [2.2, 2.2, 0, 0]), -t - 0.4, 0.2)
+    boolean(blk, prism_xz('u', rr(-2.0, 3.2, 2.0, hb + 1, [2.0, 2.0, 0, 0]), -t - 2, 1))
+    block = finish(blk, mat('black'), bevel=0.3)
+    return {'objs': [plate, block]}
 
 
 PARTS = {'keeper_agb': keeper_agb, 'keeper_cap_agb': keeper_cap_agb, 'support_agb': support_agb, 'pin_agb': pin_agb,

@@ -1724,7 +1724,9 @@ final class Engine
             }
             $per = 2 * ($sash['w'] + $sash['h']);
             $this->count['sash_m'] += $per / 1000;
-            if ($kind === 'slide') $this->slideSash($sash, $n, $b);
+            // Алюминий: фурнитура створки — одним комплектом по виду открывания (pw_hw_kits); комплекта нет — как раньше, по набору
+            $aluKit = !$noHw && $this->aluKit($kind, $sash, $n, $node, $glassId);
+            if ($kind === 'slide') $this->slideSash($sash, $n, $b, $aluKit);
             elseif (!$this->sealPulled) $this->add($this->sealArt('seal_contour'), 2 * $per / 1000);
             // Фурнитура створки: своя (node.hardware_id) или изделия
             $hwKeep = $this->hw;
@@ -1736,6 +1738,7 @@ final class Engine
             $this->hwCovered = [];
             // «Без фурнитуры» (своя фурнитура клиента, сборка без неё) — створка считается без фурнитуры
             if ($noHw) $cell['no_hw'] = true;
+            elseif ($aluKit) { /* комплект уже в спецификации */ }
             elseif ($kind === 'door') $this->doorHardware($sash, $n, $node, $glassId, $type);
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
@@ -2387,6 +2390,8 @@ final class Engine
         $kg = $fillKg + (float)$this->set['profile_kg_m'] * 2 * ($sash['w'] + $sash['h']) / 1000;
         $this->sashWeightMax = max($this->sashWeightMax, $kg);
         $hwKg = $kind === 'door' ? (float)($this->doorHw['max_sash_kg'] ?? INF) : (float)$this->hw['max_sash_kg'];
+        // Алюминий с комплектами фурнитуры: нагрузку проверяет подбор комплекта (aluKit), а не набор ПВХ-фурнитуры изделия
+        if (($s['material'] ?? 'pvc') === 'alu' && $this->catalog->hwKits()) $hwKg = INF;
         $maxKg = min((float)$s['max_sash_kg'], $hwKg);
         if ($kg > $maxKg) $this->warn("Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)');
     }
@@ -2480,6 +2485,37 @@ final class Engine
     private function sashHandleColor(array $node): ?array
     {
         return !empty($node['acc_handle']) ? $this->catalog->accColor('handle', (int)$node['acc_handle']) : null;
+    }
+
+    /**
+     * Алюминий: комплект фурнитуры на створку — одна строка «компл» по виду открывания. Комплект — выбранный на створке
+     * (node.hw_kit_id) или самый лёгкий, который держит массу створки; цвет — c.hw_color (silver / black).
+     * false — система не алюминиевая или комплектов для этого открывания нет (считать по набору фурнитуры).
+     */
+    private function aluKit(string $kind, array $sash, int $n, array $node, int $glassId): bool
+    {
+        if (($this->sys['material'] ?? 'pvc') !== 'alu') return false;
+        $open = in_array($kind, ['door', 'slide', 'tilt_turn', 'turn'], true) ? $kind : 'tilt';
+        $kits = array_values(array_filter($this->catalog->hwKits(), fn($k) => $k['opening'] === $open));
+        if (!$kits) return false;
+        $kg = $this->sashKgEstimate($sash, $glassId);
+        $kit = null;
+        foreach ($kits as $k) if ((int)$k['id'] === (int)($node['hw_kit_id'] ?? 0)) $kit = $k;
+        $auto = !$kit;
+        if ($auto) {
+            usort($kits, fn($a, $b) => [$a['kg_to'] === null ? 1 : 0, (int)$a['kg_to']] <=> [$b['kg_to'] === null ? 1 : 0, (int)$b['kg_to']]);
+            foreach ($kits as $k) if ($k['kg_to'] === null || (int)$k['kg_to'] >= $kg) { $kit = $k; break; }
+            $kit ??= end($kits);
+        }
+        if ($kit['kg_to'] !== null && (int)$kit['kg_to'] < $kg) {
+            $this->warn("Створка $n: масса около " . round($kg) . " кг — больше, чем держит комплект «{$kit['name']}» (до {$kit['kg_to']} кг)");
+        }
+        $black = ($this->c['hw_color'] ?? '') === 'black';
+        $price = $black && (float)$kit['price_black'] > 0 ? (float)$kit['price_black'] : (float)$kit['price'];
+        $name = trim(($kit['brand'] ?? '') . ' ' . $kit['name']) . ', ' . ($black ? 'чёрный' : 'серебро');
+        $this->line('hwk_' . $kit['id'] . ($black ? '_b' : ''), 'Фурнитура', (string)($kit['sku'] ?? ''), $name, 'компл', $price, 1, 1, 40);
+        if (($kit['data_status'] ?? 'ok') === 'est') $this->estArts[trim(($kit['brand'] ?? '') . ' ' . $kit['name'])] = true;
+        return true;
     }
 
     private function hardware(string $kind, array $sash, int $n, array $node = [], int $glassId = 0, string $type = ''): void
@@ -2667,14 +2703,16 @@ final class Engine
     }
 
     /** Раздвижная створка: 2 ролика, ручка-защёлка, щёточный уплотнитель по периметру. */
-    private function slideSash(array $sash, int $n, array $b): void
+    private function slideSash(array $sash, int $n, array $b, bool $kit = false): void
     {
         $per = 2 * ($sash['w'] + $sash['h']) / 1000;
         $roller = $this->catalog->articleByKind('slide_roller', (int)$this->sys['id']);
         $handle = $this->catalog->articleByKind('slide_handle', (int)$this->sys['id']);
         $brush = $this->catalog->articleByKind('slide_brush', (int)$this->sys['id']);
-        if ($roller) $this->add($roller, 2, '', 'Фурнитура', 40); else $this->warnOnce('Раздвижные: нет роликов в справочнике (вид «Раздвижная: ролик»)');
-        if ($handle) $this->add($handle, 1, '', 'Фурнитура', 41); else $this->warnOnce('Раздвижные: нет ручки-защёлки в справочнике');
+        if ($kit) { /* ролики и ручка — в комплекте фурнитуры */ }
+        elseif ($roller) $this->add($roller, 2, '', 'Фурнитура', 40); else $this->warnOnce('Раздвижные: нет роликов в справочнике (вид «Раздвижная: ролик»)');
+        if ($kit) { /* в комплекте */ }
+        elseif ($handle) $this->add($handle, 1, '', 'Фурнитура', 41); else $this->warnOnce('Раздвижные: нет ручки-защёлки в справочнике');
         if ($brush) $this->add($brush, $per); else $this->warnOnce('Раздвижные: нет щёточного уплотнителя в справочнике');
         if ($b['l'] !== 'z' && $b['r'] !== 'z') $this->warn("Створка $n — раздвижная одна, без соседней: раздвижные ставятся группой (вертикальное деление, все части раздвижные)");
     }

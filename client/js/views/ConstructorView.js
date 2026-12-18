@@ -161,12 +161,18 @@ export default {
                   :disabled="!axisBtn.can" :title="axisBtn.title" @click="toggleAxis">паз <b>{{ axisBtn.text }}</b></button>
           <div v-if="c.item !== 'mosq'" class="bar-f bar-f--glass" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
-          <label class="bar-f bar-f--hw" v-if="hasWindowSash && !c.item" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
+          <!-- Алюминий: фурнитура комплектами — на изделие только цвет; комплект подбирается по створке (или выбирается на ней) -->
+          <label class="bar-f bar-f--hw" v-if="aluKits && (hasWindowSash || hasDoorSash) && !c.item" title="Фурнитура алюминия идёт комплектом на створку: по виду открывания и массе створки. Здесь — цвет фурнитуры. Комплекты и цены — «Материалы и цены → Комплекты фурнитуры (алюминий)»"><span>Фурнитура</span>
+            <select :value="noHwAll ? 'none' : (c.hw_color || 'silver')" @change="setAluHw($event.target.value)">
+              <option value="silver">комплект, серебро</option><option value="black">комплект, чёрный</option>
+              <option v-if="hasWindowSash" value="none">— без фурнитуры —</option>
+            </select></label>
+          <label class="bar-f bar-f--hw" v-if="!aluKits && hasWindowSash && !c.item" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
             <select :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
               <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
               <option :value="0">— без фурнитуры —</option>
             </select><i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.hardware_id).title"></i></label>
-          <label class="bar-f bar-f--hw" v-if="hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
+          <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select></label>
@@ -684,14 +690,19 @@ export default {
                       <b>{{ innerLabel(i) }}</b>
                       <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
                     </div></div>
-                  <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)"><span class="cm__label">Фурнитура створки
+                  <label v-if="aluKits && !multiSel && isSashNode(selNode) && !selNode.no_hw && kitsFor(selNode).length"><span class="cm__label">Комплект фурнитуры</span>
+                    <select :value="selNode.hw_kit_id || ''" @change="selNode.hw_kit_id = +$event.target.value || undefined">
+                      <option value="">авто — по массе створки</option>
+                      <option v-for="k in kitsFor(selNode)" :key="k.id" :value="k.id">{{ k.name }}</option>
+                    </select></label>
+                  <label v-if="!aluKits && (multiSel ? multiSel.anyWin : isWinSash(selNode))"><span class="cm__label">Фурнитура створки
                       <i v-if="hwFlag(selNode.hardware_id || c.hardware_id)" :style="hwFlag(selNode.hardware_id || c.hardware_id).style"
                          :title="'Фурнитура: ' + hwFlag(selNode.hardware_id || c.hardware_id).title"></i></span>
                     <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined, isWinSash)">
                       <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
                       <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
                     </select></label>
-                  <label v-if="isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
+                  <label v-if="!aluKits && isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
                     <select v-model.number="c.door_hardware_id"><option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
                   <label v-if="(multiSel ? selNodes.some(isSashNode) : isSashNode(selNode)) && accList('handle').length"><span class="cm__label">Цвет ручки</span>
                     <select :value="selNode.acc_handle || ''" @change="setAll('acc_handle', +$event.target.value || undefined, isSashNode)">
@@ -2308,7 +2319,7 @@ export default {
       const sameKind = kindOf(tpl.kind) === kindOf(sysKind(keep.system_id));
       c.value = {
         ...fresh,
-        ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'hw_params', 'color_out_id', 'color_in_id', 'coat', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
+        ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'hw_params', 'color_out_id', 'color_in_id', 'coat', 'hw_color', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
         ...(sameKind ? { system_id: keep.system_id, reinf: keep.reinf || {} } : {}),
         extras: { ...fresh.extras, ...pick(keep.extras, ['sill_depth', 'drip_depth', 'install', 'slope_depth', 'slope_id', 'slope_sides', 'slope_insul', 'holes']) },
       };
@@ -2683,6 +2694,15 @@ export default {
       return { ...g, color_out: o.hex, color_in: i.hex, texture_out: o.tex, texture_in: i.tex, panel_out: pOut, panel_in: pIn };
     });
     const coatings = computed(() => catalog.value?.coatings || []);
+    /** Алюминий с комплектами фурнитуры: вместо наборов — комплект на створку и цвет фурнитуры на изделие. */
+    const aluKits = computed(() => isAluSystem.value && (catalog.value?.hw_kits || []).length > 0);
+    const kitOpening = (n) => { const s = String(n?.sash || ''); return isDoor(s) ? 'door' : s.startsWith('slide') ? 'slide' : s.startsWith('tilt_turn') ? 'tilt_turn' : s.startsWith('turn') ? 'turn' : 'tilt'; };
+    const kitsFor = (n) => (catalog.value?.hw_kits || []).filter((k) => k.opening === kitOpening(n));
+    function setAluHw(v) {
+      if (v === 'none') { c.value.extras.no_hw = true; return; }
+      delete c.value.extras.no_hw;
+      c.value.hw_color = v === 'black' ? 'black' : undefined;
+    }
     const coatRow = (side) => coatings.value.find((k) => +k.id === +(c.value?.coat?.[side + '_id'] || 0)) || null;
     /** Цвет покрытия задаётся номером RAL (у анодирования и декора цвет свой). */
     const coatFixed = (k) => /^#[0-9a-f]{6}$/i.test(k?.hex || '');
@@ -5837,7 +5857,7 @@ export default {
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
-      isAluSystem, coatings, coatByRal, setCoat, RAL,
+      isAluSystem, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),

@@ -352,6 +352,16 @@ final class Catalog
         return $this->byId('colors', $id, 'Цвет') ?? throw new HttpException('Цвет не найден', 422);
     }
 
+    /** Комплекты фурнитуры алюминия (таблицы ещё нет — пусто). */
+    public function hwKits(): array
+    {
+        try {
+            return $this->rows('hw_kits', 'active = 1', 'sort, id');
+        } catch (\PDOException) {
+            return [];
+        }
+    }
+
     /** Покрытия алюминиевого профиля (таблицы ещё нет — пусто). */
     public function coatings(): array
     {
@@ -431,6 +441,7 @@ final class Catalog
         $set = $this->settings();
         return [
             'systems' => $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'bead_table', 'hw_axis', 'door_backset', 'material']),
+            'hw_kits' => $pick($this->hwKits(), ['id', 'name', 'brand', 'opening', 'kg_to', 'price', 'price_black']),
             'coatings' => $pick($this->coatings(), ['id', 'name', 'kind', 'hex', 'price_mode', 'price']),
             // Таблица «штапик × уплотнитель → толщина» (окно «Уплотнитель»: какой штапик встанет с каким уплотнителем)
             'bead_fit' => array_map(fn($r) => ['system_id' => (int)$r['system_id'], 'bead_id' => (int)$r['bead_id'], 'seal_id' => (int)$r['seal_id'],

@@ -22,6 +22,7 @@ const TABS = {
   coatings: { title: 'Покрытия алюминия', lead: 'Окраска по RAL, муар, анодирование, декор: как считается покраска и цена.' },
   acc_colors: { title: 'Цвета комплектующих', lead: 'Ручки, накладки, уплотнитель, подоконник, отлив, сетка — базовый цвет и доплаты.' },
   glass: { title: 'Заполнения', lead: 'Стеклопакеты, стекло и панели: группа → вид → толщины. Опции стекла — ниже.' },
+  hw_kits: { title: 'Комплекты фурнитуры (алюминий)', lead: 'Фурнитура алюминия одним комплектом на створку: вид открывания, нагрузка, цена.' },
   hardware: { title: 'Фурнитура', lead: 'Каталоги товаров, наборы, опции створки и состав из Excel.' },
   sills: { title: 'Подоконники, отливы, откосы', lead: 'Что ставится вокруг окна при монтаже — с разрезом узла и ценой за м² или метр.' },
   mosquito: { title: 'Москитные сетки', lead: 'Системы рамок, полотна и комплектующие сетки.' },
@@ -31,7 +32,7 @@ const TABS = {
 const TAB_GROUPS = [
   { t: 'Профиль', k: ['systems', 'articles', 'reinf', 'addons'] },
   { t: 'Цвет', k: ['colors', 'acc_colors', 'coatings'] },
-  { t: 'Стекло и фурнитура', k: ['glass', 'hardware'] },
+  { t: 'Стекло и фурнитура', k: ['glass', 'hardware', 'hw_kits'] },
   { t: 'Монтаж и прочее', k: ['mount', 'sills', 'mosquito', 'suppliers'] },
 ];
 const ico = (d) => '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -42,6 +43,7 @@ const ICONS = {
   addons: ico('<rect x="3" y="2.5" width="10" height="8" rx="1"/><path d="M2 13.5h12M5 10.5v3M11 10.5v3"/>'),
   colors: ico('<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none" opacity=".35"/>'),
   acc_colors: ico('<path d="M5.5 2.5v11M5.5 6.5h7"/><circle cx="5.5" cy="6.5" r="1.7"/>'),
+  hw_kits: ico('<rect x="3" y="2.5" width="10" height="11" rx="1"/><path d="M10.5 7v3"/><circle cx="10.5" cy="6.5" r=".6"/>'),
   coatings: ico('<rect x="2.5" y="3" width="11" height="4" rx="1"/><path d="M8 7v2.5M6.5 9.5h3v4h-3z"/>'),
   glass: ico('<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5.5 9.5l4-4M7.5 11l3-3"/>'),
   hardware: ico('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6 5 5M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/>'),
@@ -311,6 +313,12 @@ export default {
         <p class="muted small">Рама, створка, импост, штапик, порог и каждый добор — отдельно (у них разная ширина). Ламинация изделия = Σ по профилям: метры × цена профиля × (1 + надбавка плёнки %).
           Пусто — цена плёнки из таблицы цветов. Начальные цены — 15 ₸ за мм видимой ширины (рама 63 мм → 950 ₸).</p>
         <editable-table table="articles" edit-only :cols="lamCols" :filter="lamFilterSys" group-by="system_id" :group-labels="lamGroupLabels" collapsible :row-sort="lamSort" @changed="patchLookup('articles', $event)"/>
+      </template>
+      <template v-else-if="table === 'hw_kits'">
+        <p class="muted small">На алюминиевой системе каждая створка получает один комплект фурнитуры — одной строкой, без подетального состава. Комплект подбирается по виду открывания
+          и массе створки: берётся самый лёгкий, который её держит («до кг»; пусто — без ограничения). На створке комплект можно выбрать вручную; цвет (серебро или чёрный) — в строке параметров изделия.
+          «Цена, чёрный» — если чёрный стоит иначе (0 — как серебро). Пока есть комплекты для открывания, наборы из раздела «Фурнитура» к алюминию не применяются. «Ориентир» — цена или нагрузка не подтверждены поставщиком.</p>
+        <editable-table table="hw_kits" :cols="kitCols" :defaults="{ opening: 'tilt_turn', price: 0, price_black: 0, data_status: 'est', sort: 100, active: 1 }"/>
       </template>
       <template v-else-if="table === 'coatings'">
         <p class="muted small">Покрытие выбирается в изделии на алюминиевой системе (окошко «Цвет»). Покраска идёт в спецификацию отдельной строкой «Покрытие профиля»:
@@ -1159,6 +1167,15 @@ export default {
       { f: 'mass_pct', label: 'Доплата за массу, %', type: 'num', w: 90, hint: 'На сколько % дороже профиль (рама, створка, импост, штапик, доборы), окрашенный в массе' },
       { f: 'active', label: 'Вкл', type: 'bool' },
     ];
+    const kitCols = [
+      { f: 'name', label: 'Комплект', type: 'text', w: 300 }, { f: 'brand', label: 'Марка', type: 'text', w: 80 }, { f: 'sku', label: 'Артикул', type: 'text', w: 110 },
+      { f: 'opening', label: 'Открывание', type: 'select', w: 170, options: [{ v: 'turn', t: 'поворотное' }, { v: 'tilt_turn', t: 'поворотно-откидное' }, { v: 'tilt', t: 'откидное' }, { v: 'slide', t: 'раздвижное' }, { v: 'door', t: 'дверное' }] },
+      { f: 'kg_to', label: 'До кг', type: 'int', w: 65, hint: 'Масса створки, которую держит комплект. Пусто — без ограничения' },
+      { f: 'price', label: 'Цена, серебро', type: 'num', w: 100 }, { f: 'price_black', label: 'Цена, чёрный', type: 'num', w: 100, hint: '0 — как серебро' },
+      { f: 'data_status', label: 'Данные', type: 'select', w: 110, options: [{ v: 'ok', t: 'подтверждено' }, { v: 'est', t: 'ориентир' }] },
+      { f: 'note', label: 'Примечание', type: 'text', w: 200, more: true }, { f: 'data_source', label: 'Источник', type: 'text', w: 200, more: true },
+      { f: 'sort', label: '№', type: 'int', w: 55 }, { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
     const coatCols = [
       { f: 'name', label: 'Покрытие', type: 'text', w: 260 },
       { f: 'kind', label: 'Вид', type: 'select', w: 140, options: [{ v: 'ral', t: 'окраска RAL' }, { v: 'muar', t: 'муар' }, { v: 'anod', t: 'анодирование' }, { v: 'wood', t: 'декор' }] },
@@ -1322,7 +1339,7 @@ export default {
       lamCols, lamFilter, lamSort, lamGroupLabels,
       wallCols, fixCols, fixGrpLabels, loadFix, SEAM_LABELS, seamCols, svcCols, mountFilter, mountArtCols,
       mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols,
-      articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, systemCols, supplierCols,
+      articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, kitCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };
   },

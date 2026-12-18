@@ -57,7 +57,7 @@ export const vatPhrase = (amount, rate) => rate > 0
   ? `, в т.ч. НДС ${rate}% — ${money(Math.round(amount * rate / (100 + rate) * 100) / 100)}`
   : ', без НДС';
 
-const DESC_KEYS = ['system', 'glass', 'color', 'hardware', 'opening', 'extras'];
+const DESC_KEYS = ['splits', 'system', 'glass', 'color', 'hardware', 'opening', 'extras'];
 
 function specTable(items) {
   const rows = items.map((it) => {

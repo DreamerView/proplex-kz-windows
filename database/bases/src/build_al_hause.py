@@ -113,7 +113,7 @@ for g in GENERAL:
 def base_system(code, name, kind, grp, depth, frame_h, sash_h, mullion_h, fin, glass, sort, **kw):
     warm = grp == 'warm'
     s = {
-        'code': code, 'name': name, 'kind': kind, 'material': 'alu', 'price_kg': PRICE_KG[grp], 'price_kg_cur': PRICE_KG_CUR,
+        'code': code, 'name': name, 'kind': kind, 'material': 'alu', 'thermal': None if kind == 'facade' else ('warm' if warm else 'cold'), 'price_kg': PRICE_KG[grp], 'price_kg_cur': PRICE_KG_CUR,
         'data_status': 'est', 'data_source': SOURCE, 'data_note': EST_NOTE[kind],
         'openings': {'window': 'turn,tilt_turn,tilt,shtulp', 'door': 'door_in,door_out,shtulp', 'facade': ''}[kind],
         'depth_mm': depth, 'chambers': 3 if warm else 1, 'glass_min': glass[0], 'glass_max': glass[1],

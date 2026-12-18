@@ -158,7 +158,7 @@ export default {
           </template>
           <label v-if="!c.item" class="bar-f bar-f--sys" title="Профильная система"><span>Система</span>
             <select v-model.number="c.system_id">
-              <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ s.chambers }} кам.</option></optgroup>
+              <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ sysTag(s) }}</option></optgroup>
             </select></label>
           <!-- Ось фурнитурного паза изделия: щелчок — 9 ↔ 13 мм, фурнитура всех створок подбирается под неё -->
           <button v-if="axisBtn" type="button" class="bar-axis" :class="{ 'is-own': axisBtn.own, 'is-mixed': axisBtn.mixed }"
@@ -515,10 +515,11 @@ export default {
         </div>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
         <div v-if="result && vis.legend && !c.item" class="stage-legend" :class="{ 'is-flash': legendFlash }" :style="rowHold.leg ? { minHeight: rowHold.leg + 'px' } : null">
-          <span>Профиль: <b>{{ result.system.name }}</b>, {{ result.system.depth_mm }} мм, {{ result.system.chambers }}-кам.</span>
+          <span>Профиль: <b>{{ result.system.name }}</b>, {{ result.system.depth_mm }} мм, {{ sysTag(result.system, true) }}</span>
           <span>рама <b>{{ result.geometry.frame_h }}</b> · створка <b>{{ result.geometry.sash_h }}</b> · импост <b>{{ result.geometry.mullion_h }}</b> мм
             · <component :is="canCatalog ? 'router-link' : 'span'" :to="canCatalog ? '/bases?sys=' + c.system_id + '&tab=params' : undefined" class="legend-axis" :title="axisTitle">паз фурн. <b>{{ axisNow || 'по набору' }}</b><template v-if="axisNow"> мм</template></component>
             <span v-if="profileChange" class="chg"> ({{ profileChange }})</span></span>
+          <span v-if="result.description?.splits" title="Промежуточные размеры по осям импостов — те же, что цепочкой на чертеже">Деления: <b>{{ result.description.splits }}</b> мм</span>
           <span v-for="(fr, k) in (result.geometry.frames || []).filter((x) => x.system_id && x.system_id !== c.system_id)" :key="'us' + k" class="chg">
             блок {{ (result.geometry.frames.indexOf(fr)) + 1 }}: {{ catalog.systems.find((x) => x.id === fr.system_id)?.name }}, рама {{ fr.frame_h }} мм</span>
           <span v-for="f in fillLegend" :key="f.key" class="fill-chip" :title="f.cells.join(', ')"><i :style="{ background: f.color }"></i>{{ f.label }} — {{ f.cells.join(', ') }}</span>
@@ -995,7 +996,7 @@ export default {
           <label class="units-row"><span>Система</span>
             <select :value="blockNode?.system_id || ''" @change="setBlockSystem(+$event.target.value || null)">
               <option value="">как у изделия</option>
-              <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ s.chambers }} кам.</option></optgroup>
+              <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ sysTag(s) }}</option></optgroup>
             </select></label>
           <p class="muted small sel-note">Например, дверь из дверного профиля рядом с окном — через H-профиль. Если глубина систем разная, программа предупредит, допускает ли это соединитель.</p>
           <!-- Доборы и подоконник только этого блока -->
@@ -2366,6 +2367,8 @@ export default {
     }
 
     // Алюминий: каталог шаблонов (модальное окно)
+    /** Хвост названия системы: у алюминия — холодная / тёплая серия, иначе число камер. */
+    const sysTag = (s, long) => (s.thermal === 'warm' ? 'тёплая' + (long ? ' серия' : '') : s.thermal === 'cold' ? 'холодная' + (long ? ' серия' : '') : s.chambers + (long ? '-кам.' : ' кам.'));
     const aluDlg = ref(false), aluTab = ref('door'), aluSet = ref('kit');
     const aluSystems = computed(() => (catalog.value?.systems || []).filter((s) => s.material === 'alu'));
     const hasAlu = computed(() => aluSystems.value.length > 0);
@@ -5104,7 +5107,10 @@ export default {
         seen.add(cu.sku);
         profiles.push({ role: DWG_ROLES[cu.role], sku: cu.sku, name: cu.name });
       }
-      return { name: name || 'Изделие', quantity: +r.totals?.quantity || 1, geometry: r.geometry, description: r.description || {}, hardware, profiles };
+      // масса: всё изделие (профиль, стекло, фурнитура) и отдельно заполнения — на одно изделие
+      const glassKg = (r.geometry?.cells || []).reduce((a, ce) => a + (ce.parts || []).reduce((b, p) => b + (+p.kg || 0), 0), 0);
+      return { name: name || 'Изделие', quantity: +r.totals?.quantity || 1, geometry: r.geometry, description: r.description || {}, hardware, profiles,
+        weight: +r.totals?.weight_kg || 0, glass_kg: Math.round(glassKg * 10) / 10 };
     }
     async function openDrawing() {
       if (!result.value) return;
@@ -6021,7 +6027,7 @@ export default {
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
-      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, aluDlg, aluTab, aluSet, hasAlu, aluAddons, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
+      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,

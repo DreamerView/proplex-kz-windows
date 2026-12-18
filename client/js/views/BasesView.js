@@ -167,7 +167,7 @@ export default {
           <div class="card bases__syshead">
             <div>
               <span class="muted small">{{ base.system.brand || 'без бренда' }} ›</span>
-              <h2 class="card__title">{{ base.system.name }} <small class="muted">{{ base.system.kind === 'door' ? 'дверная' : base.system.kind === 'facade' ? 'фасад (стойки и ригели)' : 'оконная' }}{{ base.system.material === 'alu' ? ' · алюминий' : '' }} · {{ base.system.depth_mm }} мм</small>
+              <h2 class="card__title">{{ base.system.name }} <small class="muted">{{ base.system.kind === 'door' ? 'дверная' : base.system.kind === 'facade' ? 'фасад (стойки и ригели)' : 'оконная' }}{{ base.system.material === 'alu' ? ' · алюминий' + (base.system.thermal === 'warm' ? ', тёплая серия' : base.system.thermal === 'cold' ? ', холодная серия' : '') : '' }} · {{ base.system.depth_mm }} мм</small>
                 <span v-if="base.system.data_status === 'est'" class="pill pill--amber" title="Данные системы не подтверждены поставщиком — расчёт ориентировочный. Отметка — на вкладке «Параметры»">данные не подтверждены</span></h2>
             </div>
             <div class="btn-row btn-row--tight">
@@ -188,6 +188,7 @@ export default {
                 <label class="bases__name">Название системы<input :value="base.system.name" @change="saveSys({ name: $event.target.value.trim() || base.system.name })"></label>
                 <label class="bases__name">Вид системы<select :value="base.system.kind" @change="saveSys({ kind: $event.target.value })"><option value="window">оконная</option><option value="door">дверная</option><option value="facade">фасад (стойки и ригели)</option></select></label>
                 <label class="bases__name" title="Алюминий: углы на закладных уголках (без сварки), без армирования, профиль можно считать по массе">Материал<select :value="base.system.material || 'pvc'" @change="saveSys({ material: $event.target.value })"><option value="pvc">ПВХ</option><option value="alu">алюминий</option></select></label>
+                <label v-if="base.system.material === 'alu'" class="bases__name" title="Холодная серия — без термомоста; тёплая — с термомостом. Подписывается в названии системы, описании изделия, КП и чертеже">Серия<select :value="base.system.thermal || ''" @change="saveSys({ thermal: $event.target.value || null })"><option value="">не указано</option><option value="cold">холодная</option><option value="warm">тёплая (с термомостом)</option></select></label>
                 <label class="check check--sm bases__chk" title="Профиль с протянутым уплотнителем по умолчанию (в изделии можно снять): отдельный уплотнитель не считается">
                   <input type="checkbox" :checked="!!+base.system.seal_pulled" @change="saveSys({ seal_pulled: $event.target.checked ? 1 : 0 })"> протянутый уплотнитель</label>
                 <label class="check check--sm bases__chk" title="Штапик и уплотнитель остекления — парой по таблице «штапик × уплотнитель → толщина» (Правила конструктора → Штапики)">

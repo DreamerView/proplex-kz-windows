@@ -362,7 +362,7 @@ final class Engine
                     $sections, array_keys($sections))),
             ],
             'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers'], 'hw_axis' => (int)($s['hw_axis'] ?? 0) ?: null,
-                'door_backset' => (int)($s['door_backset'] ?? 0) ?: null],
+                'door_backset' => (int)($s['door_backset'] ?? 0) ?: null] + (in_array($s['thermal'] ?? '', ['cold', 'warm'], true) ? ['thermal' => $s['thermal']] : []),
             'description' => $this->describe($c, $W, $H),
             // Окно «Монтаж»: что выбрано на самом деле (с учётом «по умолчанию») и количества услуг по изделию
             'mount' => $this->mount ? [
@@ -4199,6 +4199,30 @@ final class Engine
     }
 
     /** Человекочитаемое описание изделия — для КП и списка позиций. */
+    /**
+     * Промежуточные размеры текстом — те же цепочки, что на чертеже: отрезки габарита по осям импостов (и границам блоков
+     * составного изделия). Пусто, если изделие без делений.
+     */
+    private function splitsText(int $W, int $H): string
+    {
+        $chain = function (string $dir, string $ax, string $p, string $d, int $total): string {
+            $pts = [];
+            foreach ($this->geo['mullions'] as $m) if (($m['dir'] ?? '') === $dir) $pts[] = (int)round($m[$ax]);
+            if (count($this->geo['frames']) > 1) foreach ($this->geo['frames'] as $f) { $pts[] = (int)round($f[$p]); $pts[] = (int)round($f[$p] + $f[$d]); }
+            $pts = array_values(array_unique(array_filter($pts, fn($v) => $v > 1 && $v < $total - 1)));
+            if (!$pts) return '';
+            sort($pts);
+            $pts[] = $total;
+            $out = [];
+            $prev = 0;
+            foreach ($pts as $v) { $out[] = $v - $prev; $prev = $v; }
+            return implode(' + ', $out);
+        };
+        $w = $chain('v', 'x1', 'x', 'w', $W);
+        $h = $chain('h', 'y1', 'y', 'h', $H);
+        return implode('; ', array_filter([$w !== '' ? "по ширине $w" : '', $h !== '' ? "по высоте $h (сверху вниз)" : '']));
+    }
+
     private function describe(array $c, int $W, int $H): array
     {
         if ($item = self::looseItem($c)) {
@@ -4246,7 +4270,10 @@ final class Engine
         return array_filter([
             'size' => "$W × $H мм" . (($o = $this->outerSize($W, $H)) !== ['w' => $W, 'h' => $H] ? ", с доборами {$o['w']} × {$o['h']} мм" : '')
                 . (!empty($c['size_mode']) && $c['size_mode'] === 'opening' ? ", проём {$c['opening']['w']} × {$c['opening']['h']} мм" : ''),
-            'system' => "{$this->sys['name']}, {$this->sys['depth_mm']} мм, {$this->sys['chambers']}-камерный",
+            // алюминий: вместо числа камер — холодная или тёплая серия (с термомостом), если у системы указано
+            'system' => "{$this->sys['name']}, {$this->sys['depth_mm']} мм, " . (($this->sys['material'] ?? 'pvc') === 'alu' && in_array($this->sys['thermal'] ?? '', ['cold', 'warm'], true)
+                ? ($this->sys['thermal'] === 'warm' ? 'тёплая серия (с термомостом)' : 'холодная серия') : "{$this->sys['chambers']}-камерный"),
+            'splits' => $this->splitsText($W, $H),
             'glass' => implode('; ', $fills),
             'hardware' => implode('; ', $hw),
             'color' => $this->colors['out']['id'] === $this->colors['in']['id']

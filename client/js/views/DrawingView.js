@@ -6,6 +6,8 @@ import { SASH_TYPES } from '../construction.js';
 
 /** Сечения алюминиевых профилей из каталога поставщика: client/img/profile/alu/<артикул>.png (index.json — у каких есть рисунок). */
 const ALU_DIR = new URL('../../img/profile/alu/', import.meta.url).href;
+/** Те же сечения с выделенным термомостом (алюминий серым, термовставки чёрным) — где такой рисунок есть (alu-t/index.json). */
+const ALU_T_DIR = new URL('../../img/profile/alu-t/', import.meta.url).href;
 
 /**
  * Чертёж на печать (/calc/drawing) — отдельно от КП, без цен. Два вида листа:
@@ -30,6 +32,7 @@ export default {
         <label v-if="mode === 'full'" class="check"><input type="checkbox" v-model="both"> Вид снаружи</label>
         <label v-if="mode === 'full'" class="check"><input type="checkbox" v-model="table"> Таблица створок</label>
         <label class="check"><input type="checkbox" v-model="sections"> Сечения профилей</label>
+        <label v-if="sections && hasThermo" class="check"><input type="checkbox" v-model="thermo"> Термомост чёрным</label>
         <button class="btn" @click="print">Печать / сохранить в PDF</button>
       </div>
 
@@ -37,7 +40,7 @@ export default {
       <article v-if="mode === 'compact'" class="dwg dwg--compact">
         <header class="dwg__head">
           <div><b>{{ company || 'Чертёж' }}</b><span v-if="company"> · чертёж изделий</span></div>
-          <div>изделий: {{ d.items.length }}, всего {{ qtyAll }} шт · {{ date(d.ts) }}</div>
+          <div>изделий: {{ d.items.length }}, всего {{ qtyAll }} шт<template v-if="kgAll"> · масса ≈ {{ kg(kgAll) }} кг</template> · {{ date(d.ts) }}</div>
         </header>
         <div class="dwg__grid" :style="{ gridTemplateColumns: 'repeat(' + cols + ', 1fr)' }">
           <section v-for="(it, i) in d.items" :key="i" class="dwg-card">
@@ -47,6 +50,8 @@ export default {
               <div><b>{{ it.description.size }}</b> · {{ it.description.system }}</div>
               <div>{{ it.description.glass }} · {{ it.description.color }}</div>
               <div>{{ it.description.opening }}<template v-if="it.description.extras">; {{ it.description.extras }}</template></div>
+              <div v-if="it.description.splits">Деления: {{ it.description.splits }}</div>
+              <div v-if="it.weight || it.glass_kg">Масса ≈ {{ kg(it.weight) }} кг<template v-if="it.glass_kg">, в т. ч. заполнения ≈ {{ kg(it.glass_kg) }} кг</template></div>
               <div v-if="it.hardware.length" class="dwg-card__hw">{{ it.hardware.join('; ') }}</div>
               <div v-if="sections && it.profiles?.length" class="dwg-card__pr">Профили: {{ it.profiles.map((p) => p.role.toLowerCase() + ' ' + p.sku).join(', ') }}</div>
             </div>
@@ -54,6 +59,7 @@ export default {
         </div>
         <section v-if="sections && allProfiles.length" class="dwg__secs">
           <div class="dwg__secs-t">Сечения профилей</div>
+          <div v-if="thermo && hasThermo" class="dwg__legend"><i></i> термомост (полиамидная вставка) <i class="dwg__legend-al"></i> алюминий</div>
           <div class="dwg__secs-row">
             <figure v-for="p in allProfiles" :key="p.sku" class="dwg-sec">
               <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku">
@@ -85,6 +91,7 @@ export default {
             </div>
             <aside v-if="sections && it.profiles?.length" class="dwg__side">
               <div class="dwg__secs-t">Сечения профилей</div>
+              <div v-if="thermo && it.profiles.some((p) => tinted.has(p.sku))" class="dwg__legend"><i></i> термомост <i class="dwg__legend-al"></i> алюминий</div>
               <figure v-for="p in it.profiles" :key="p.sku" class="dwg-sec">
                 <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku">
                 <div v-else class="dwg-sec__no">нет рисунка</div>
@@ -97,11 +104,14 @@ export default {
             <tr><th>Система</th><td>{{ it.description.system }}</td><th>Размер</th><td><b>{{ it.description.size }}</b></td></tr>
             <tr><th>Цвет</th><td>{{ it.description.color }}</td><th>Заполнение</th><td>{{ it.description.glass }}</td></tr>
             <tr><th>Открывание</th><td>{{ it.description.opening }}</td><th>Дополнительно</th><td>{{ it.description.extras || '—' }}</td></tr>
+            <tr v-if="it.description.splits"><th>Деления, мм</th><td colspan="3">{{ it.description.splits }}</td></tr>
+            <tr v-if="it.weight || it.glass_kg"><th>Масса изделия</th><td>{{ it.weight ? '≈ ' + kg(it.weight) + ' кг' : '—' }}<template v-if="it.quantity > 1 && it.weight"> · на {{ it.quantity }} шт ≈ {{ kg(it.weight * it.quantity) }} кг</template></td>
+              <th>Масса заполнений</th><td>{{ it.glass_kg ? '≈ ' + kg(it.glass_kg) + ' кг' : '—' }}</td></tr>
             <tr v-if="it.hardware.length"><th>Фурнитура</th><td colspan="3">{{ it.hardware.join('; ') }}</td></tr>
           </table>
           <table v-if="table && rows(it).length" class="dwg__cells">
-            <thead><tr><th>№</th><th>Часть</th><th>Проём, мм</th><th>Створка, мм</th><th>Заполнение</th><th>Размер заполнения, мм</th></tr></thead>
-            <tbody><tr v-for="r in rows(it)" :key="r.n"><td>{{ r.n }}</td><td>{{ r.type }}</td><td>{{ r.cell }}</td><td>{{ r.sash }}</td><td>{{ r.glass }}</td><td>{{ r.gsize }}</td></tr></tbody>
+            <thead><tr><th>№</th><th>Часть</th><th>Проём, мм</th><th>Створка, мм</th><th>Заполнение</th><th>Размер заполнения, мм</th><th>Масса, кг</th></tr></thead>
+            <tbody><tr v-for="r in rows(it)" :key="r.n"><td>{{ r.n }}</td><td>{{ r.type }}</td><td>{{ r.cell }}</td><td>{{ r.sash }}</td><td>{{ r.glass }}</td><td>{{ r.gsize }}</td><td>{{ r.kg }}</td></tr></tbody>
           </table>
           <footer class="dwg__sign">
             <div>Заказчик: <span>{{ d.client || '' }}</span></div>
@@ -117,7 +127,7 @@ export default {
   `,
   setup() {
     const d = ref(null), error = ref(''), company = ref(''), both = ref(true), table = ref(true), sections = ref(true);
-    const mode = ref('full'), cols = ref(3), known = ref(null);
+    const mode = ref('full'), cols = ref(3), known = ref(null), thermo = ref(true), tinted = ref(new Set());
     const r0 = (v) => Math.round(v);
     function rows(it) {
       return (it.geometry.cells || []).filter((c) => c.type !== 'void').map((c, i) => {
@@ -125,9 +135,12 @@ export default {
         const gl = parts.length ? parts : c.glass ? [c.glass] : [];
         return { n: i + 1, type: SASH_TYPES[c.type] || (c.type === 'fixed' ? 'Глухая часть' : c.type), cell: r0(c.w) + ' × ' + r0(c.h),
           sash: c.sash ? r0(c.sash.w) + ' × ' + r0(c.sash.h) : '—',
-          glass: [...new Set(gl.map((g) => g.formula || g.name))].join(', ') || '—', gsize: gl.map((g) => g.w + ' × ' + g.h).join(', ') || '—' };
+          glass: [...new Set(gl.map((g) => g.formula || g.name))].join(', ') || '—', gsize: gl.map((g) => g.w + ' × ' + g.h).join(', ') || '—',
+          kg: (c.parts || []).some((p) => p.kg) ? (c.parts || []).map((p) => kg(p.kg || 0)).join(', ') : '—' };
       });
     }
+    const kg = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+    const kgAll = computed(() => (d.value?.items || []).reduce((a, it) => a + (+it.weight || 0) * (+it.quantity || 1), 0));
     const qtyAll = computed(() => (d.value?.items || []).reduce((a, it) => a + (+it.quantity || 1), 0));
     /** Профили всех изделий без повторов: у каждого — в каких изделиях (по номерам) он стоит. */
     const allProfiles = computed(() => {
@@ -138,7 +151,9 @@ export default {
       }));
       return [...m.values()];
     });
-    const img = (sku) => ALU_DIR + encodeURIComponent(sku) + '.png';
+    const img = (sku) => (thermo.value && tinted.value.has(sku) ? ALU_T_DIR : ALU_DIR) + encodeURIComponent(sku) + '.png';
+    /** Есть ли среди профилей чертежа рисунки с выделенным термомостом (тогда показываем галочку и пояснение). */
+    const hasThermo = computed(() => allProfiles.value.some((p) => tinted.value.has(p.sku)));
     const hasImg = (sku) => !known.value || known.value.has(sku);
     onMounted(async () => {
       try { d.value = JSON.parse(localStorage.getItem('drawing.draft')); } catch { /* приватный режим */ }
@@ -147,9 +162,10 @@ export default {
       mode.value = n > 1 ? 'compact' : 'full';
       cols.value = n <= 2 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : 5;
       document.title = 'Чертёж — ' + (n > 1 ? n + ' изделий' : d.value.items[0].name);
+      fetch(ALU_T_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) tinted.value = new Set(a); }).catch(() => {});
       fetch(ALU_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) known.value = new Set(a); }).catch(() => {});
       try { company.value = (await api.kpDraft(false)).data?.company?.company_name || ''; } catch { /* шапка без названия фирмы */ }
     });
-    return { d, error, company, both, table, sections, mode, cols, rows, qtyAll, allProfiles, img, hasImg, date, print: () => window.print() };
+    return { d, error, company, both, table, sections, thermo, tinted, hasThermo, kg, kgAll, mode, cols, rows, qtyAll, allProfiles, img, hasImg, date, print: () => window.print() };
   },
 };

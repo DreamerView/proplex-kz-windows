@@ -856,6 +856,6 @@ export default {
 export const SECTIONS = { product: 'изделия', glass: 'стеклопакеты и остекление', assembly: 'сборка', install: 'монтаж' };
 
 export const DESC = {
-  size: 'Размер', system: 'Профиль', glass: 'Стеклопакет', hardware: 'Фурнитура',
+  size: 'Размер', splits: 'Деления, мм', system: 'Профиль', glass: 'Стеклопакет', hardware: 'Фурнитура',
   color: 'Цвет', lam: 'Ламинация', opening: 'Открывание', extras: 'Дополнительно', thermal: 'Теплозащита', weight: 'Масса',
 };

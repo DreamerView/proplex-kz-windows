@@ -6123,7 +6123,7 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .dwg__stamp th, .dwg__stamp td, .dwg__cells th, .dwg__cells td { border: 1px solid #333; padding: 4px 7px; text-align: left; vertical-align: top; }
 .dwg__stamp th { width: 110px; font-weight: 400; color: #444; background: #f4f4f4; }
 .dwg__cells th { background: #f4f4f4; font-weight: 600; }
-.dwg__cells td:first-child, .dwg__cells td:nth-child(3), .dwg__cells td:nth-child(4), .dwg__cells td:nth-child(6) { text-align: center; }
+.dwg__cells td:first-child, .dwg__cells td:nth-child(3), .dwg__cells td:nth-child(4), .dwg__cells td:nth-child(6), .dwg__cells td:nth-child(7) { text-align: center; vertical-align: middle; }
 .dwg__sign { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin-top: 14px; font-size: 12.5px; }
 .dwg__sign span { display: inline-block; min-width: 150px; border-bottom: 1px solid #333; padding: 0 4px; }
 .dwg__sign .dwg__date { min-width: 80px; }
@@ -6158,3 +6158,6 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 }
 .kp-toolbar .check select { margin-left: 4px; }
 .kp-toolbar .check { white-space: nowrap; }
+.dwg__legend { font-size: 10px; color: #333; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.dwg__legend i { display: inline-block; width: 12px; height: 8px; background: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dwg__legend .dwg__legend-al { background: #969ea8; margin-left: 6px; }

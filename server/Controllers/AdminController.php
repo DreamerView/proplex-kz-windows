@@ -23,7 +23,7 @@ final class AdminController
             // Геометрия систем со створкой по наружной кромке (пусто — общее правило): см. миграцию 091
             'shtulp_gap' => 'in', 'bead_add' => 'in', 'falz_deduct' => 'in', 'threshold_overlap' => 'in', 'reinf_inset_sash' => 'in', 'reinf_inset_sq' => 'in',
             // Алюминий (миграция 093): материал профиля, цена за кг, штапик встык
-            'material' => 's', 'price_kg' => 'fn', 'price_kg_cur' => 's', 'bead_butt' => 'in', 'data_status' => 's', 'data_source' => 'so', 'data_note' => 'so',
+            'material' => 's', 'thermal' => 'so', 'price_kg' => 'fn', 'price_kg_cur' => 's', 'bead_butt' => 'in', 'data_status' => 's', 'data_source' => 'so', 'data_note' => 'so',
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',

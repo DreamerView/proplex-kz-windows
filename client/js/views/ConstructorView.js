@@ -694,7 +694,19 @@ export default {
                     <select :value="selNode.hw_kit_id || ''" @change="selNode.hw_kit_id = +$event.target.value || undefined">
                       <option value="">авто — по массе створки</option>
                       <option v-for="k in kitsFor(selNode)" :key="k.id" :value="k.id">{{ k.name }}</option>
+                      <option v-if="isDoor(selNode.sash) && doorPartCats.length" :value="-1">без комплекта — по позициям</option>
                     </select></label>
+                  <!-- Алюминиевая дверь по позициям: петли, ручка, замок, цилиндр, ответная планка, доводчик -->
+                  <div v-if="aluKits && !multiSel && isDoor(selNode.sash) && doorPartCats.length" class="cm__wide cm-dparts">
+                    <span class="cm__label">Дверь по позициям <small class="muted">· добавляются к комплекту или вместо него</small></span>
+                    <div v-for="d in doorPartCats" :key="d.k" class="cm-dparts__row">
+                      <span>{{ d.t }}</span>
+                      <select :value="selNode.door_parts?.[d.k]?.id || ''" @change="setDoorPart(d, 'id', +$event.target.value)">
+                        <option value="">— нет —</option><option v-for="k in d.list" :key="k.id" :value="k.id">{{ (k.brand ? k.brand + ' ' : '') + k.name }}</option></select>
+                      <input v-if="selNode.door_parts?.[d.k]?.id" type="number" min="1" max="20" class="cm-dparts__q" title="Количество, шт"
+                             :value="selNode.door_parts[d.k].qty || d.q" @change="setDoorPart(d, 'qty', +$event.target.value)">
+                    </div>
+                  </div>
                   <label v-if="!aluKits && (multiSel ? multiSel.anyWin : isWinSash(selNode))"><span class="cm__label">Фурнитура створки
                       <i v-if="hwFlag(selNode.hardware_id || c.hardware_id)" :style="hwFlag(selNode.hardware_id || c.hardware_id).style"
                          :title="'Фурнитура: ' + hwFlag(selNode.hardware_id || c.hardware_id).title"></i></span>
@@ -2698,6 +2710,15 @@ export default {
     const aluKits = computed(() => isAluSystem.value && (catalog.value?.hw_kits || []).length > 0);
     const kitOpening = (n) => { const s = String(n?.sash || ''); return isDoor(s) ? 'door' : s.startsWith('slide') ? 'slide' : s.startsWith('tilt_turn') ? 'tilt_turn' : s.startsWith('turn') ? 'turn' : 'tilt'; };
     const kitsFor = (n) => (catalog.value?.hw_kits || []).filter((k) => k.opening === kitOpening(n));
+    /** Дверные позиции алюминия, у которых в справочнике есть строки: категория, подпись, количество по умолчанию. */
+    const doorPartCats = computed(() => [['hinge', 'Петли', 3], ['handle', 'Ручка', 1], ['lock', 'Замок', 1], ['cyl', 'Цилиндр', 1], ['strike', 'Ответная планка', 1], ['closer', 'Доводчик', 1]]
+      .map(([k, t, q]) => ({ k, t, q, list: (catalog.value?.hw_kits || []).filter((x) => x.opening === 'door_' + k) })).filter((d) => d.list.length));
+    function setDoorPart(d, what, v) {
+      const n = selNode.value, all = { ...(n.door_parts || {}) };
+      if (what === 'id') { if (v) all[d.k] = { id: v, qty: all[d.k]?.qty || d.q }; else delete all[d.k]; }
+      else if (all[d.k]) all[d.k] = { ...all[d.k], qty: Math.max(1, Math.min(20, Math.round(v) || d.q)) };
+      n.door_parts = Object.keys(all).length ? all : undefined;
+    }
     function setAluHw(v) {
       if (v === 'none') { c.value.extras.no_hw = true; return; }
       delete c.value.extras.no_hw;
@@ -5857,7 +5878,7 @@ export default {
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
-      isAluSystem, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw,
+      isAluSystem, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),

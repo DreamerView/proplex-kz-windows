@@ -2495,12 +2495,34 @@ final class Engine
      * (node.hw_kit_id) или самый лёгкий, который держит массу створки; цвет — c.hw_color (silver / black).
      * false — система не алюминиевая или комплектов для этого открывания нет (считать по набору фурнитуры).
      */
+    /** Дверные позиции алюминия: категория → количество по умолчанию. */
+    public const DOOR_PARTS = ['hinge' => 3, 'handle' => 1, 'lock' => 1, 'cyl' => 1, 'strike' => 1, 'closer' => 1];
+
     private function aluKit(string $kind, array $sash, int $n, array $node, int $glassId): bool
     {
         if (($this->sys['material'] ?? 'pvc') !== 'alu') return false;
         $open = in_array($kind, ['door', 'slide', 'tilt_turn', 'turn'], true) ? $kind : 'tilt';
         $kits = array_values(array_filter($this->catalog->hwKits(), fn($k) => $k['opening'] === $open));
-        if (!$kits) return false;
+        // Дверь по позициям (node.door_parts): петли, ручка, замок, цилиндр, ответная планка, доводчик — строками из того же справочника
+        $parts = [];
+        if ($open === 'door') {
+            foreach (self::DOOR_PARTS as $cat => $def) {
+                $sel = (array)(((array)($node['door_parts'] ?? []))[$cat] ?? []);
+                foreach ($this->catalog->hwKits() as $k) {
+                    if ($k['opening'] === "door_$cat" && (int)$k['id'] === (int)($sel['id'] ?? 0)) $parts[] = [$k, max(1, min(20, (int)($sel['qty'] ?? $def)))];
+                }
+            }
+        }
+        $noKit = (int)($node['hw_kit_id'] ?? 0) === -1; // «без комплекта — по позициям»
+        if (!$kits && !$parts) return false;
+        $black = ($this->c['hw_color'] ?? '') === 'black';
+        foreach ($parts as [$k, $q]) {
+            $nm = trim(($k['brand'] ?? '') . ' ' . $k['name']);
+            $this->line('hwk_' . $k['id'] . ($black ? '_b' : ''), 'Фурнитура', (string)($k['sku'] ?? ''), $nm, 'шт',
+                $black && (float)$k['price_black'] > 0 ? (float)$k['price_black'] : (float)$k['price'], $q, $q, 41);
+            if (($k['data_status'] ?? 'ok') === 'est') $this->estArts[$nm] = true;
+        }
+        if (!$kits || $noKit) return true;
         $kg = $this->sashKgEstimate($sash, $glassId);
         $kit = null;
         foreach ($kits as $k) if ((int)$k['id'] === (int)($node['hw_kit_id'] ?? 0)) $kit = $k;
@@ -2513,7 +2535,6 @@ final class Engine
         if ($kit['kg_to'] !== null && (int)$kit['kg_to'] < $kg) {
             $this->warn("Створка $n: масса около " . round($kg) . " кг — больше, чем держит комплект «{$kit['name']}» (до {$kit['kg_to']} кг)");
         }
-        $black = ($this->c['hw_color'] ?? '') === 'black';
         $price = $black && (float)$kit['price_black'] > 0 ? (float)$kit['price_black'] : (float)$kit['price'];
         $name = trim(($kit['brand'] ?? '') . ' ' . $kit['name']) . ', ' . ($black ? 'чёрный' : 'серебро');
         $this->line('hwk_' . $kit['id'] . ($black ? '_b' : ''), 'Фурнитура', (string)($kit['sku'] ?? ''), $name, 'компл', $price, 1, 1, 40);

@@ -207,6 +207,8 @@ export default {
                   <label v-for="[f, l, st, tip, bar] in g.f.filter((x) => !x[5] || base.system.kind === 'door')" :key="f" :class="{ 'is-hl': hl === f }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
                     :placeholder="bar ? (ruleStep[bar] ? ruleStep[bar] + ' (общ.)' : 'общее') : null"
                     @focus="hl = f" @blur="hl = ''; flushParams()" @input="editParam(f, $event.target.value)" @keydown.enter="flushParams()"></label>
+                  <label v-if="g.t === 'Алюминий'" title="В какой валюте задана цена за кг. Доллар и рубль пересчитываются в тенге по курсу из «Правил конструктора → Параметры расчёта»">Валюта цены за кг
+                    <select :value="base.system.price_kg_cur || 'KZT'" @change="saveSys({ price_kg_cur: $event.target.value })"><option value="KZT">₸ тенге</option><option value="USD">$ доллар</option><option value="RUB">₽ рубль</option></select></label>
                   <template v-if="g.t === 'Резка и сварка'">
                     <label>Стыковка импоста<select :value="base.system.mullion_joint" @change="saveSys({ mullion_joint: $event.target.value })"><option value="mech">механическая</option><option value="weld">сварная</option></select></label>
                   </template>

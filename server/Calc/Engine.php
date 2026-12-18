@@ -4319,7 +4319,7 @@ final class Engine
         // Алюминий: у погонного артикула без своей цены — цена по массе: кг/м × цена за кг системы (price_kg)
         if ((float)$a['price'] <= 0 && $a['unit'] === 'м' && (float)($a['weight_kg_m'] ?? 0) > 0 && ($this->sysNum('price_kg') ?? 0) > 0
             && ($a['system_id'] === null || (int)$a['system_id'] === (int)$this->sys['id'])) {
-            $a['price'] = round((float)$a['weight_kg_m'] * (float)$this->sys['price_kg'], 2);
+            $a['price'] = round((float)$a['weight_kg_m'] * $this->priceKgTenge(), 2);
         }
         // Профиль в массе и протянутый уплотнитель — доплата к цене и пометка в наименовании (отдельная строка в закупке)
         if (in_array($a['role'], ['frame', 'sash', 'sash_out', 'mullion', 'threshold', 'threshold_pvc', 'bead', 'addon', 'fac_press', 'fac_cap'], true)) {
@@ -4352,6 +4352,18 @@ final class Engine
         if (in_array($a['count_mode'] ?? 'item', ['order', 'none'], true)) $this->bom[$key]['count'] = $a['count_mode'];
         // Монтажная лента (tapeArticle): ширина — для закупки (своя ширина изделия — своей строкой)
         if (isset($a['_tape_w'])) $this->bom[$key] += ['tape_w' => (int)$a['_tape_w'], 'tape_own' => !empty($a['_tape_own'])];
+    }
+
+    /** Цена профиля за кг в тенге: цена системы в её валюте × курс (курс не задан — предупреждение, цена как в тенге). */
+    private function priceKgTenge(): float
+    {
+        $p = (float)$this->sys['price_kg'];
+        $cur = (string)($this->sys['price_kg_cur'] ?? 'KZT');
+        if ($cur !== 'USD' && $cur !== 'RUB') return $p;
+        $rate = $cur === 'USD' ? $this->catalog->usdRate() : $this->catalog->rubRate();
+        if ($rate > 0) return $p * $rate;
+        $this->warn('Не задан курс ' . ($cur === 'USD' ? 'доллара' : 'рубля') . " («Правила конструктора → Параметры расчёта») — цена профиля {$this->sys['name']} за кг посчитана как в тенге");
+        return $p;
     }
 
     /** Неподтверждённые данные, на которых посчитано изделие: система-ориентир и артикулы-ориентиры (null — всё подтверждено). */

@@ -23,7 +23,7 @@ final class AdminController
             // Геометрия систем со створкой по наружной кромке (пусто — общее правило): см. миграцию 091
             'shtulp_gap' => 'in', 'bead_add' => 'in', 'falz_deduct' => 'in', 'threshold_overlap' => 'in', 'reinf_inset_sash' => 'in', 'reinf_inset_sq' => 'in',
             // Алюминий (миграция 093): материал профиля, цена за кг, штапик встык
-            'material' => 's', 'price_kg' => 'fn', 'bead_butt' => 'in', 'data_status' => 's', 'data_source' => 'so', 'data_note' => 'so',
+            'material' => 's', 'price_kg' => 'fn', 'price_kg_cur' => 's', 'bead_butt' => 'in', 'data_status' => 's', 'data_source' => 'so', 'data_note' => 'so',
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
@@ -104,6 +104,7 @@ final class AdminController
         'systems.kind' => ['window', 'door', 'facade'],
         'systems.material' => ['pvc', 'alu'],
         'systems.data_status' => ['ok', 'est'],
+        'systems.price_kg_cur' => ['KZT', 'USD', 'RUB'],
         'articles.data_status' => ['ok', 'est'],
         'brands.kind' => ['profile', 'hardware'],
         'colors.texture' => ['plain', 'wood'],
@@ -425,6 +426,7 @@ final class AdminController
         $errors = [];
         // Материал профиля: не прислан при создании системы — ПВХ (как до миграции 093)
         if ($table === 'systems' && $create && !array_key_exists('material', $in)) $in['material'] = 'pvc';
+        if ($table === 'systems' && $create && !array_key_exists('price_kg_cur', $in)) $in['price_kg_cur'] = 'KZT';
         if (in_array($table, ['systems', 'articles'], true) && $create && !array_key_exists('data_status', $in)) $in['data_status'] = 'ok';
         foreach (self::TABLES[$table] as $col => $type) {
             if (!array_key_exists($col, $in)) {

@@ -25,6 +25,12 @@ final class Catalog
         return (float)str_replace(',', '.', (string)($this->settings()['rate_rub'] ?? 0));
     }
 
+    /** Курс доллара, ₸ за 1 $ (0 — не задан). */
+    public function usdRate(): float
+    {
+        return (float)str_replace(',', '.', (string)($this->settings()['rate_usd'] ?? 0));
+    }
+
     /** Цена в рублях → в тенге по курсу (price_src и currency остаются для справки). */
     private function money(array $r): array
     {

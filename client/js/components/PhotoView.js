@@ -691,7 +691,27 @@ export default {
       }
 
       // Рамы и импосты (глубина системы, в комнату — +Z)
-      for (const f of g.frames?.length ? g.frames : [{ x: 0, y: 0, w: W, h: H, frame_h: g.frame_h }]) ring2(f, f.frame_h || g.frame_h, D / 2, -D / 2);
+      // У рамы с порогом нижнего бруса нет: внизу — порог под створками и низ рамы под глухими частями (как на чертеже)
+      for (const f of g.frames?.length ? g.frames : [{ x: 0, y: 0, w: W, h: H, frame_h: g.frame_h, threshold: !!g.threshold }]) {
+        const fh = f.frame_h || g.frame_h;
+        ring2(f, f.threshold ? [fh, 0, fh, fh] : fh, D / 2, -D / 2);
+      }
+      const thList = g.thresholds?.length ? g.thresholds : g.threshold ? [g.threshold] : [];
+      if (thList.length) {
+        const thAlu = keep(new T.MeshPhysicalMaterial({ color: '#c9ced4', metalness: 0.9, roughness: 0.3, clearcoat: 0.3 }));
+        for (const t of thList) {
+          if (!(t.w > 0 && t.h > 0)) continue;
+          const r = rect(X(t.x), Y(t.y), X(t.x + t.w), Y(t.y + t.h));
+          if (t.kind === 'pvc') { slab(r, 0, D / 2 - 2, inMats.h, 1.5); slab(r, -D / 2 + 2, 0, outMats.h, 1.5); }
+          else slab(r, -D / 2 + 2, D / 2 - 2, thAlu, 1.5);
+        }
+      }
+      for (const b of g.frame_bottoms || []) {
+        if (!(b.w > 0 && b.h > 0)) continue;
+        const r = rect(X(b.x), Y(b.y), X(b.x + b.w), Y(b.y + b.h));
+        slab(r, 0, D / 2, inMats.h);
+        slab(r, -D / 2, 0, outMats.h);
+      }
       for (const m of g.mullions || []) {
         const t = m.t ?? g.mullion_h;
         const r = m.dir === 'v' ? { x: m.x1 - t / 2, y: m.y1 - 1, w: t, h: m.y2 - m.y1 + 2 } : { x: m.x1 - 1, y: m.y1 - t / 2, w: m.x2 - m.x1 + 2, h: t };
@@ -858,9 +878,57 @@ export default {
       };
       const hingeMat = keep(new T.MeshPhysicalMaterial(metal(g.acc?.hinge_cover || '#eef0f2')));
       for (const c of sashes) {
-        if (c.passive || c.no_hw || c.type === 'fixed') continue; // «без фурнитуры» — ни ручки, ни петель
+        if (c.no_hw || c.type === 'fixed') continue; // «без фурнитуры» — ни ручки, ни петель
         const s = c.sash, sh = c.sash_h ?? g.sash_h, k = lip(c);
         let h = s.handle;
+        const isDoor = String(c.type).startsWith('door'), dOutC = String(c.type).startsWith('door_out');
+        // Доводчик: корпус на верхнем брусе створки у петель, изнутри — открывается вместе со створкой
+        if (s.closer || (c.hw_codes || []).includes('closer')) {
+          const hxm = s.hinges?.length ? s.hinges[0].x : (String(c.type).endsWith('_l') ? s.x + s.w : s.x);
+          const Lc = Math.min(250, s.w * 0.4), cx = hxm < s.x + s.w / 2 ? s.x + 60 + Lc / 2 : s.x + s.w - 60 - Lc / 2;
+          const body = new T.Mesh(keep(new RBG(Lc, 55, 48, 3, 6)), metalMat('#c7ccd2'));
+          body.position.set(X(cx), Y(s.y + 18 + 27.5), (dOutC ? D / 2 - 6 : sashFront) + 24);
+          body.castShadow = true;
+          sashObj(c).content.add(body);
+        }
+        // Ведомая створка: ручка только если она задана (скоба на обеих створках); петли — как у активной
+        const noHandle = c.passive && !h?.passive;
+        if (!noHandle && h?.pull) {
+          // Ручка-скоба: штанга по высоте на выносе от полотна (прямая — на двух стойках, дугой — изогнута), с двух сторон двери
+          const L = Math.min(h.pull, s.h - 240);
+          const topMm = Math.max(s.y + 120, Math.min(h.y - h.pull / 2, s.y + s.h - 120 - L)) - h.y, cy = -(topMm + L / 2);
+          const dir = h.x < s.x + s.w / 2 ? 1 : -1, OFF = 60;
+          const inHex = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : hHex;
+          const mk = (d, mat) => {
+            const gr = new T.Group();
+            if (h.arc) {
+              const pts = [];
+              for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new T.Vector3(d * 95 * 0.75 * 4 * t * (1 - t), cy + L / 2 - L * t, OFF * Math.max(0.12, Math.sin(Math.PI * t)))); }
+              gr.add(new T.Mesh(keep(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 56, 13, 14, false)), mat));
+            } else {
+              const bar = new T.Mesh(keep(new T.CapsuleGeometry(13, L - 26, 6, 18)), mat);
+              bar.position.set(d * 34, cy, OFF);
+              gr.add(bar);
+              for (const py of [cy + L / 2 - Math.min(90, L * 0.15), cy - L / 2 + Math.min(90, L * 0.15)]) {
+                const post = new T.Mesh(keep(new T.CylinderGeometry(9, 9, OFF, 18)), mat);
+                post.rotation.x = Math.PI / 2; post.position.set(d * 34, py, OFF / 2);
+                gr.add(post);
+              }
+            }
+            gr.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+            return gr;
+          };
+          const o = sashObj(c), zi = dOutC ? D / 2 - 6 : sashFront;
+          const gi = mk(dir, metalMat(inHex));
+          gi.position.set(X(h.x), Y(h.y), zi);
+          o.content.add(gi);
+          if (isDoor) {
+            const go = mk(-dir, metalMat(g.acc?.handle_out || inHex));
+            go.rotation.y = Math.PI;
+            go.position.set(X(h.x), Y(h.y), dOutC ? -sashFront : -D / 2 + 6);
+            o.content.add(go);
+          }
+        } else if (!noHandle) {
         if (!h) h = c.type === 'tilt' ? { x: s.x + s.w / 2, y: s.y + sh / 2, o: 'h' } : { x: c.type.endsWith('_l') ? s.x + s.w - sh / 2 : s.x + sh / 2, y: s.y + s.h / 2, o: 'v' };
         // По центру видимого профиля створки (с губкой)
         const vis = h.o === 'v' ? (h.x < s.x + s.w / 2 ? -(k.l ? LIP : 0) : (k.r ? LIP : 0)) / 2 : -(k.t ? LIP : 0) / 2;
@@ -893,6 +961,7 @@ export default {
           out.children[1].rotation.z = -turnGrp.rotation.z;
           out.position.z = dOut ? -sashFront : -D / 2 + 6;
           o.content.add(grp, out);
+        }
         }
         const vx0 = s.x - (k.l ? LIP : 0), vx1 = s.x + s.w + (k.r ? LIP : 0), vy1 = s.y + s.h + (k.b ? LIP : 0);
         for (const hn of s.hinges || []) {

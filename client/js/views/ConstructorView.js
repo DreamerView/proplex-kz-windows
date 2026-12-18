@@ -547,6 +547,14 @@ export default {
               <button type="button" class="ctx__item ctx__item--danger" @click="ctxRemoveMullion"
                       :title="ctx.mull.inner ? 'Заполнение створки снова станет целым (или сольются две соседние части)' : 'Соседние части сольются в одну'">✕ Удалить импост</button>
             </template>
+            <template v-if="ctxProf">
+              <div class="ctx__label">{{ ctxProf.title }}</div>
+              <div class="ctx__profs">
+                <button v-for="(a, k) in ctxProf.list" :key="a.id" type="button" class="ctx__item ctx__prof" :class="{ 'is-on': a.id === ctxProf.cur }" @click="setProf(a.id)"
+                        :title="a.name + (a.note ? ' — ' + a.note : '') + (k === 0 ? ' (профиль системы по умолчанию)' : '')">
+                  <b>{{ a.sku }}</b><small>{{ a.dims }}<template v-if="a.note"> · {{ a.note }}</template></small></button>
+              </div>
+            </template>
             <template v-if="ctx.cell != null && !ctx.mull">
               <div class="ctx__label">Импост в этой точке</div>
               <div class="ctx__pair">
@@ -4985,6 +4993,47 @@ export default {
       selected.value = key;
       if (key.startsWith('im:')) removeInner(); else removeMullion();
     }
+    /**
+     * Профиль у элемента (алюминий): правой кнопкой по импосту — его профиль, по ячейке — профиль рамы блока.
+     * Список — артикулы этой роли у системы блока (profile_alts, где их больше одного); первый — профиль системы по умолчанию.
+     */
+    const ctxProf = computed(() => {
+      const x = ctx.value, alts = catalog.value?.profile_alts || {};
+      if (!x || !c.value) return null;
+      // система блока: ближайший узел с system_id по пути (у составного — своя у блока), иначе изделия
+      const sysAt = (path) => {
+        let n = c.value.root, sid = +c.value.system_id;
+        if (!n.join && n.system_id) sid = +n.system_id;
+        for (const p of path ? String(path).split('.') : []) { n = n?.children?.[+p]; if (n && !n.join && n.system_id) sid = +n.system_id; }
+        return sid;
+      };
+      if (x.mull) {
+        const m = !x.mull.inner && /^m:(.*):(\d+)$/.exec(x.mull.key);
+        if (!m) return null;
+        const node = m[1] === '' ? c.value.root : getNode(c.value.root, m[1]), list = alts[sysAt(m[1])]?.mullion;
+        if (!node || !list) return null;
+        return { kind: 'm', node, i: +m[2], list, cur: +(node.m_arts?.[m[2]] || list[0].id), title: 'Профиль импоста' };
+      }
+      if (x.cell == null) return null;
+      const root = c.value.root, k = root.join ? String(x.cell).split('.')[0] : null;
+      const node = k != null && k !== '' ? root.children?.[+k] : root;
+      const list = node && !node.join ? alts[sysAt(k ?? '')]?.frame : null;
+      if (!list) return null;
+      return { kind: 'f', node, list, cur: +(node.frame_art || list[0].id), title: 'Профиль рамы' + (k != null && k !== '' ? ' блока ' + (+k + 1) : '') };
+    });
+    /** Поставить профиль элементу из меню; профиль системы по умолчанию — снять ручной выбор. */
+    function setProf(id) {
+      const p = ctxProf.value;
+      if (!p || orderLocked.value) return;
+      const def = id === p.list[0].id;
+      if (p.kind === 'm') {
+        const m = { ...(p.node.m_arts || {}) };
+        if (def) delete m[p.i]; else m[p.i] = id;
+        if (Object.keys(m).length) p.node.m_arts = m; else delete p.node.m_arts;
+      } else if (def) delete p.node.frame_art;
+      else p.node.frame_art = id;
+      ctx.value = null;
+    }
     function openCtx(e) {
       const cell = result.value?.geometry.cells.find((x) => e.x >= x.x && e.x <= x.x + x.w && e.y >= x.y && e.y <= x.y + x.h);
       // Направление по умолчанию — где щелчок ближе к середине: у боковой кромки — «друг над другом» (иначе блок у края
@@ -6269,7 +6318,7 @@ export default {
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)
       dealer, dealEnd, P, dealerMk, retailAll: computed(() => (+t.value.quantity === qtyNow.value && t.value.retail_total != null ? +t.value.retail_total
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
-      draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
+      draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,

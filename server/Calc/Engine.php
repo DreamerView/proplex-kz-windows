@@ -91,6 +91,20 @@ final class Engine
     private array $unitBox = [0, 0, 0, 0];
     /** Линии пилястр (направление|ось|блок) — одна пилястра на линию импостов; подсказки «рекомендуется» по линиям. */
     private array $pilLines = [];
+    /** Профиль, выбранный вручную у элемента (роль → артикул): рама блока (frame_art), импост (m_arts узла деления). */
+    private array $over = [];
+
+    /**
+     * Артикул, выбранный вручную вместо первого по роли: только из артикулов этой роли у текущей системы.
+     * Чужой (другая система, роль) — не берётся, предупреждение; null / 0 — как обычно.
+     */
+    private function overArt(string $role, mixed $id): ?array
+    {
+        if (!$id) return null;
+        foreach ($this->roles[$role] ?? [] as $a) if ((int)$a['id'] === (int)$id) return $a;
+        $this->warnOnce("Профиль, выбранный вручную (роль «{$role}»), не подходит системе {$this->sys['name']} — взят профиль системы");
+        return null;
+    }
     private array $pilHints = [];
     private float $beadM = 0;
     private bool $hasMosquito = false;
@@ -488,8 +502,11 @@ final class Engine
             $this->count['frame_m'] += 2 * ($w + $h) / 1000;
             $outKeep = $this->unitOut;
             $this->unitOut = self::hasOutDoor($node);
-            $this->frame((int)round($w), (int)round($h), $x, $y);
+            $overKeep = $this->over;
+            if ($fa = $this->overArt('frame', $node['frame_art'] ?? null)) $this->over['frame'] = $fa;
+            try { $this->frame((int)round($w), (int)round($h), $x, $y); } finally { $this->over = $overKeep; }
             $fi = count($this->geo['frames']) - 1;
+            if ($fa) $this->geo['frames'][$fi]['art'] = ['id' => (int)$fa['id'], 'sku' => $fa['sku']];
             if ($this->unitOut) $this->geo['frames'][$fi]['out_door'] = true;
             $this->geo['frames'][$fi]['path'] = $path;
             $this->geo['frames'][$fi]['frame_h'] = (float)$this->sys['frame_h'];
@@ -1638,9 +1655,13 @@ final class Engine
                 $pos += $sizes[$i];
                 if ($i < $n - 1 && !$shtulp && !$slide) {
                     $pil = $node['pilasters'][$i] ?? null;
+                    $overKeep = $this->over;
+                    if ($ma = $this->overArt('mullion', $node['m_arts'][$i] ?? null)) $this->over['mullion'] = $ma;
+                    try {
                     $vertical
                         ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $seg ? ($doorB[$i] || $doorB[$i + 1] ? 'o' : 'f') : $b['b']], $path, $i, $pil)
                         : $this->mullion(false, $y + $pos, $x, $w, [$b['l'], $b['r']], $path, $i, $pil);
+                    } finally { $this->over = $overKeep; }
                 }
             }
             return;
@@ -1706,7 +1727,7 @@ final class Engine
         $this->geo['mullions'][] = ($vertical
             ? ['x1' => $axis, 'y1' => $from, 'x2' => $axis, 'y2' => $to, 'dir' => 'v', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']]
             : ['x1' => $from, 'y1' => $axis, 'x2' => $to, 'y2' => $axis, 'dir' => 'h', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']])
-            + ($pg ? ['pilaster' => $pg] : []);
+            + ($pg ? ['pilaster' => $pg] : []) + (isset($this->over['mullion']) ? ['art' => ['id' => (int)$this->over['mullion']['id'], 'sku' => $this->over['mullion']['sku']]] : []);
     }
 
     /**
@@ -3408,22 +3429,30 @@ final class Engine
         if (($this->sys['material'] ?? 'pvc') !== 'alu') return;
         [$p, $how] = $this->windPressure();
         if ($p <= 0) return;
-        $a = $this->pick('mullion');
-        if (!$a || !preg_match('/^\s*([\d.]+)\s*[xх×*]\s*([\d.]+)/ui', (string)($a['dims'] ?? ''), $m)) return;
-        [$b, $d] = [(float)$m[1], (float)$m[2]];
+        $a0 = $this->pick('mullion');
+        if (!$a0) return;
         $fac = $this->isFacade();
-        $tw = (float)($this->set[$fac ? 'static_fac_web_mm' : 'static_wall_mm'] ?? ($fac ? 2.0 : 1.6));
-        $tf = (float)($this->set[$fac ? 'static_fac_flange_mm' : 'static_wall_mm'] ?? ($fac ? 2.2 : 1.6));
-        if (!$fac && preg_match('/-(\d\.\d)$/', (string)$a['sku'], $mm)) $tw = $tf = (float)$mm[1];
-        $I = ($b * $d ** 3 - max(0.0, $b - 2 * $tw) * max(0.0, $d - 2 * $tf) ** 3) / 12; // мм⁴
         $warm = ($this->sys['thermal'] ?? '') === 'warm';
-        if ($warm) $I *= (float)($this->set['static_warm_k'] ?? 0.7);
-        if ($I <= 0) return;
+        // Момент инерции артикула (мм⁴) по габариту «лицо × глубина» и толщинам стенок; null — габарита нет
+        $inertia = function (array $a) use ($fac, $warm): ?float {
+            if (!preg_match('/^\s*([\d.]+)\s*[xх×*]\s*([\d.]+)/ui', (string)($a['dims'] ?? ''), $m)) return null;
+            [$b, $d] = [(float)$m[1], (float)$m[2]];
+            $tw = (float)($this->set[$fac ? 'static_fac_web_mm' : 'static_wall_mm'] ?? ($fac ? 2.0 : 1.6));
+            $tf = (float)($this->set[$fac ? 'static_fac_flange_mm' : 'static_wall_mm'] ?? ($fac ? 2.2 : 1.6));
+            if (!$fac && preg_match('/-(\d\.\d)$/', (string)$a['sku'], $mm)) $tw = $tf = (float)$mm[1];
+            $I = ($b * $d ** 3 - max(0.0, $b - 2 * $tw) * max(0.0, $d - 2 * $tf) ** 3) / 12;
+            if ($warm) $I *= (float)($this->set['static_warm_k'] ?? 0.7);
+            return $I > 0 ? $I : null;
+        };
         $div = max(50.0, (float)($this->set['static_defl_div'] ?? 200));
         $cells = $this->geo['cells'] ?? [];
         $seen = [];
         foreach ($this->geo['mullions'] ?? [] as $mu) {
             if (!empty($mu['pilaster'])) continue; // усилен пилястрой — в оценку не идёт
+            // профиль этого импоста: выбранный вручную или первый по роли
+            $a = !empty($mu['art']['id']) ? ($this->catalog->article((int)$mu['art']['id']) ?? $a0) : $a0;
+            $I = $inertia($a);
+            if ($I === null) continue;
             $v = ($mu['dir'] ?? 'v') === 'v';
             [$ax, $s0, $s1] = $v ? [(float)$mu['x1'], (float)$mu['y1'], (float)$mu['y2']] : [(float)$mu['y1'], (float)$mu['x1'], (float)$mu['x2']];
             $L = $s1 - $s0;
@@ -4624,6 +4653,7 @@ final class Engine
     /** Артикул системы по роли; для штапика — под толщину заполнения. */
     private function pick(string $role, ?int $glassMm = null): ?array
     {
+        if ($glassMm === null && isset($this->over[$role])) return $this->over[$role];
         $list = $this->roles[$role] ?? [];
         if (!$list) {
             $this->warn("В справочнике нет артикула с ролью «{$role}» для системы {$this->sys['name']}");

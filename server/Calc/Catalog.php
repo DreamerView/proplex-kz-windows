@@ -498,6 +498,18 @@ final class Catalog
             // Откосы: виды панелей (сэндвич, ПВХ…) — выбор в конструкторе
             'slopes' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'slope' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name', 'price']),
             'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in', 'fit_brand', 'fit_depth', 'system_id']),
+            // Профили рамы и импоста алюминиевых систем, где их больше одного: точечная замена у элемента (правая кнопка в конструкторе)
+            'profile_alts' => (function () {
+                $alu = [];
+                foreach ($this->rows('systems') as $s) if (($s['material'] ?? '') === 'alu') $alu[(int)$s['id']] = true;
+                $out = [];
+                foreach ($this->rows('articles') as $a) {
+                    if ($a['system_id'] === null || !isset($alu[(int)$a['system_id']]) || (int)$a['active'] !== 1 || !in_array($a['role'], ['frame', 'mullion'], true)) continue;
+                    $out[(int)$a['system_id']][$a['role']][] = ['id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'], 'dims' => $a['dims'] ?? '', 'note' => $a['note'] ?? ''];
+                }
+                foreach ($out as $sid => $roles) foreach ($roles as $r => $list) if (count($list) < 2) unset($out[$sid][$r]);
+                return (object)array_filter($out);
+            })(),
             // Уплотнители (притвор и остекление) — окно «Уплотнитель» в конструкторе: свои системы и общие
             'seals' => array_map(fn($a) => [
                 'id' => (int)$a['id'], 'system_id' => $a['system_id'] !== null ? (int)$a['system_id'] : null, 'role' => $a['role'], 'sku' => $a['sku'], 'name' => $a['name'],

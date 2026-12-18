@@ -6109,3 +6109,29 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .alu-card svg { width: 76px; height: 64px; }
 .alu-card b { font-size: 12.5px; line-height: 1.2; }
 .alu-card span { font-size: 11px; line-height: 1.25; }
+
+/* Чертёж изделия на печать (/calc/drawing) */
+.dwg { background: #fff; color: #111; width: min(1120px, 100%); margin: 0 auto 18px; padding: 18px 22px; border: 1px solid var(--c-border); border-radius: 6px; }
+.dwg__head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; border-bottom: 2px solid #111; padding-bottom: 6px; margin-bottom: 10px; }
+.dwg__views { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: end; }
+.dwg__views--one { grid-template-columns: 1fr; }
+.dwg__views figure { margin: 0; text-align: center; }
+.dwg__views svg { width: 100%; height: auto; max-height: 420px; }
+.dwg__views--one svg { max-height: 520px; }
+.dwg__views figcaption { font-size: 12px; color: #444; margin-top: 2px; }
+.dwg__stamp, .dwg__cells { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+.dwg__stamp th, .dwg__stamp td, .dwg__cells th, .dwg__cells td { border: 1px solid #333; padding: 4px 7px; text-align: left; vertical-align: top; }
+.dwg__stamp th { width: 110px; font-weight: 400; color: #444; background: #f4f4f4; }
+.dwg__cells th { background: #f4f4f4; font-weight: 600; }
+.dwg__cells td:first-child, .dwg__cells td:nth-child(3), .dwg__cells td:nth-child(4), .dwg__cells td:nth-child(6) { text-align: center; }
+.dwg__sign { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin-top: 14px; font-size: 12.5px; }
+.dwg__sign span { display: inline-block; min-width: 150px; border-bottom: 1px solid #333; padding: 0 4px; }
+.dwg__sign .dwg__date { min-width: 80px; }
+.dwg__note { font-size: 11px; color: #555; margin: 10px 0 0; }
+@media print {
+  @page dwg { size: A4 landscape; margin: 9mm; }
+  .dwg { page: dwg; border: 0; border-radius: 0; margin: 0; padding: 0; width: 100%; break-after: page; }
+  .dwg:last-of-type { break-after: auto; }
+  .dwg__views svg { max-height: 95mm; }
+  .dwg__stamp th, .dwg__cells th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

@@ -497,7 +497,7 @@ final class Catalog
             'install_services' => $pick($this->installServices(), ['id', 'name', 'unit', 'price', 'per', 'qty', 'note']),
             // Откосы: виды панелей (сэндвич, ПВХ…) — выбор в конструкторе
             'slopes' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'slope' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name', 'price']),
-            'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in', 'fit_brand', 'fit_depth']),
+            'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in', 'fit_brand', 'fit_depth', 'system_id']),
             // Уплотнители (притвор и остекление) — окно «Уплотнитель» в конструкторе: свои системы и общие
             'seals' => array_map(fn($a) => [
                 'id' => (int)$a['id'], 'system_id' => $a['system_id'] !== null ? (int)$a['system_id'] : null, 'role' => $a['role'], 'sku' => $a['sku'], 'name' => $a['name'],

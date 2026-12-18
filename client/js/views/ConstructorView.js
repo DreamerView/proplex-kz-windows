@@ -248,9 +248,9 @@ export default {
           </div>
           <div class="bar-drop bar-drop--reinf" :class="{ 'is-open': pop === 'glass', 'is-flip': popFlip && pop === 'glass' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass', 'is-set': glassSet }" :title="'Армирование и цена стекла: ' + glassSummary" @click="pop = pop === 'glass' ? '' : 'glass'">
-              <span class="bar-chip__t">Армирование</span><small v-if="reinfShort" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__t">{{ isAluSystem ? 'Стекло' : 'Армирование' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
-              <div class="bar-drop__head"><b>Армирование и цена стекла</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
+              <div class="bar-drop__head"><b>{{ isAluSystem ? 'Цена стекла' : 'Армирование и цена стекла' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <label v-if="!dealer" class="cf__row cf__row--wide" title="Цена за м² заменит цену из справочника для этого изделия: у заказных — готовый стеклопакет (например, стеклопакеты на стороне), у своей сборки — только стёкла">
             <span>Стекло, ₸/м²</span>
             <input type="number" min="0" step="100" v-model.lazy.number="c.glass_price_m2" placeholder="по справочнику"></label>
@@ -260,7 +260,7 @@ export default {
               <input type="checkbox" :checked="c.igu_own ?? iguDef" @change="c.igu_own = $event.target.checked === iguDef ? undefined : $event.target.checked"> Своя сборка стеклопакетов</label>
             <p class="kv-note v110-igu-note">{{ (c.igu_own ?? iguDef) ? 'В цене за м² — только стёкла; спейсер, бутил, тиокол, сито — отдельными строками по размеру' : 'Заказные: цена за м² — готовый стеклопакет' }}<template v-if="c.igu_own != null"> · в этом изделии, не как в справочнике</template></p>
           </template></template>
-          <div class="reinf-grid">
+          <div v-if="!isAluSystem" class="reinf-grid">
             <label v-for="(label, key) in { frame: 'Арм. рамы', sash: 'Арм. створки', mullion: 'Арм. импоста' }" :key="key" class="cf__col">
               <span>{{ label }}</span>
               <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!reinfOptions[key]?.length">
@@ -269,7 +269,7 @@ export default {
               </select>
             </label>
           </div>
-          <p class="reinf-now" title="Какой металл сейчас в расчёте: «авто» подбирает сам по профилю и длине бруска; выберите вручную, чтобы поменять">Сейчас: <template v-for="(r, i) in reinfNowList" :key="r.k">{{ i ? ' · ' : '' }}{{ r.t }} <b>{{ r.v }}</b><small v-if="r.auto"> авто</small></template></p>
+          <p v-if="!isAluSystem" class="reinf-now" title="Какой металл сейчас в расчёте: «авто» подбирает сам по профилю и длине бруска; выберите вручную, чтобы поменять">Сейчас: <template v-for="(r, i) in reinfNowList" :key="r.k">{{ i ? ' · ' : '' }}{{ r.t }} <b>{{ r.v }}</b><small v-if="r.auto"> авто</small></template></p>
           <!-- Дверной блок своей (дверной) системы рядом с окном — армирование двери отдельно -->
           <div v-if="doorReinf" class="reinf-grid reinf-grid--door">
             <label v-for="(label, key) in { door_frame: 'Дверь: арм. рамы', door_sash: 'Дверь: арм. створки' }" :key="key" class="cf__col">
@@ -311,7 +311,8 @@ export default {
             </div>
           </div>
           <!-- Добавить: подставочный, расширитель, другой добор, пилястра — надписями; наведение показывает на схеме, куда встанет -->
-          <div class="addon-add addon-add--txt">
+          <p v-if="isAluSystem && !aluAddons" class="addon-hint">У этой алюминиевой системы доборов в базе нет — пластиковые расширители и подставочные к ней не подходят.</p>
+          <div v-if="!isAluSystem || aluAddons" class="addon-add addon-add--txt">
             <button type="button" class="addon-add__b addon-k--stand" @click="addAddon('stand')" @mouseenter="addHover = 'stand'" @mouseleave="addHover = ''" @focus="addHover = 'stand'" @blur="addHover = ''"
                     title="Подставочный профиль под раму — на нём стоит окно, под него заводят подоконник и отлив. Ставится снизу">
               <b><i aria-hidden="true">+</i> Подставочный</b><small>снизу</small></button>
@@ -321,7 +322,7 @@ export default {
             <button type="button" class="addon-add__b addon-k--other" @click="addAddon('other')" @mouseenter="addHover = 'other'" @mouseleave="addHover = ''" @focus="addHover = 'other'" @blur="addHover = ''"
                     title="Другой добор: нащельник, планка — на отмеченные стороны (без отметок — справа)">
               <b><i aria-hidden="true">+</i> Другой добор</b><small>{{ addSidesShort || 'нащельник, планка' }}</small></button>
-            <button type="button" class="addon-add__b addon-k--pil" @click="addPilaster" @mouseenter="addHover = 'pil'" @mouseleave="addHover = ''" @focus="addHover = 'pil'" @blur="addHover = ''"
+            <button v-if="!isAluSystem" type="button" class="addon-add__b addon-k--pil" @click="addPilaster" @mouseenter="addHover = 'pil'" @mouseleave="addHover = ''" @focus="addHover = 'pil'" @blur="addHover = ''"
                     title="Пилястра — усиление импоста снаружи: идёт одним куском от края до края изделия вдоль линии импостов, через все пересечения. Ставится на выбранный импост, иначе — на линию, где она рекомендуется. Видна на чертеже «Снаружи» и в 3D">
               <b><i aria-hidden="true">+</i> Пилястра</b><small>на импост</small></button>
           </div>
@@ -1305,6 +1306,7 @@ export default {
                    :title="multiSave ? 'Название выбранного изделия (карточка слева) — в заказе и КП' : 'Название позиции в заказе и КП'" :disabled="orderLocked">
             <button v-if="!dealer" type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button type="button" class="btn btn--sm btn--ghost" @click="openKp" :disabled="!result" :title="kpTitle">КП</button>
+            <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" title="Чертёж изделия на печать — отдельно от КП, без цен: виды изнутри и снаружи с размерами, система, цвет, заполнение, фурнитура, место для согласования">Чертёж</button>
             <button class="btn btn--sm" @click="save" :disabled="!result || saving || (orderLocked && !multiSave)"
                     :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? (dealer ? 'Заказ уже отправлен' : 'Заказ закрыт замком — снимите замок в заказе') : null">Сохранить</button>
           </div>
@@ -3258,13 +3260,19 @@ export default {
      */
     const curSystem = computed(() => (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id) || null);
     const addonFits = (a) => {
-      if (!a.fit_brand) return true;
       const sy = curSystem.value;
+      // Алюминий и пластик не смешиваются: у алюминиевой системы — только её доборы и соединители (и общие её бренда),
+      // у ПВХ — без позиций алюминиевых систем
+      const own = a.system_id ? (catalog.value?.systems || []).find((s) => +s.id === +a.system_id) : null;
+      if (sy?.material === 'alu') return own ? +own.id === +sy.id : !!a.fit_brand && a.fit_brand === (sy.brand || '');
+      if (own?.material === 'alu') return false;
+      if (!a.fit_brand) return true;
       return !!sy && (sy.brand || '') === a.fit_brand && (!a.fit_depth || +a.fit_depth === +sy.depth_mm);
     };
     const sysAddons = computed(() => (catalog.value?.addons || []).filter(addonFits).sort((x, y) => (!!y.fit_brand - !!x.fit_brand)));
     /** Доборы (не соединители): подставочный, расширители и т.п. */
     const plainAddons = computed(() => sysAddons.value.filter((a) => !a.conn_kind));
+    const aluAddons = computed(() => plainAddons.value.length > 0);
     /** Список для выбора добора: подходящие доборы (без соединителей и пилястр) + уже выбранный (даже если не подходит). */
     const addonOpts = (id) => {
       const l = plainAddons.value;
@@ -5083,6 +5091,22 @@ export default {
       return { name: name || 'Изделие', quantity: +tt.quantity || 1, total_price: +(dealer ? tt.retail_total ?? tt.price_total : tt.price_total) || 0,
         snapshot: { geometry: r.geometry, description: r.description, totals: { breakdown: tt.breakdown || {}, laminated: !!tt.laminated } } };
     }
+    /** Чертёж на печать (алюминий): изделие с экрана — геометрия, описание и фурнитура из расчёта, без цен. */
+    function openDrawing() {
+      const r = result.value;
+      if (!r) return;
+      const hardware = (r.bom || []).filter((b) => b.group === 'Фурнитура').map((b) => b.name + (b.qty > 1 ? ' × ' + b.qty : ''));
+      const od = objDraft() || {};
+      try {
+        localStorage.setItem('drawing.draft', JSON.stringify({ ts: new Date().toISOString(), manager: auth.user?.name || '', client: od.client || '', address: od.address || '',
+          items: [{ name: meta.name || 'Изделие', quantity: +r.totals?.quantity || 1, geometry: r.geometry, description: r.description || {}, hardware }] }));
+      } catch {
+        saveOk.value = false;
+        saveMsg.value = 'Не хватило памяти браузера для чертежа';
+        return;
+      }
+      window.open(router.resolve('/calc/drawing').href, '_blank');
+    }
     function openKp() {
       if (!result.value) return;
       // цена на экране ещё по прежней наценке (только что отметили «объект» или сменили заказ) — дождаться пересчёта
@@ -5965,7 +5989,7 @@ export default {
       load();
     });
 
-    return { beadFor, inFit, openKp, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)
@@ -5974,7 +5998,7 @@ export default {
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
-      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, aluDlg, aluTab, aluSet, hasAlu, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
+      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, aluDlg, aluTab, aluSet, hasAlu, aluAddons, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,

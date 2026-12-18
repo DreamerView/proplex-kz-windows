@@ -520,7 +520,8 @@ export default {
               <rect v-bind="hingeRect(c, h)" rx="6" :fill="coverFill(c)" class="hinge"/>
               <!-- Накладка петли — цилиндр: блик и тень, стык рамной и створочной части -->
               <rect v-if="!compact" v-bind="hingeRect(c, h)" rx="6" :fill="'url(#' + uid + (h.o === 'h' ? 'hcylh' : 'hcylv') + ')'" class="hinge-sh"/>
-              <line v-if="!compact" v-bind="hingeSplit(c, h)" class="hinge-split"/>
+              <template v-if="h.k"><line v-for="(j, ji) in hingeJoints(c, h)" :key="ji" v-bind="j" class="hinge-split"/></template>
+              <line v-else-if="!compact" v-bind="hingeSplit(c, h)" class="hinge-split"/>
             </g>
           </template>
           <g v-if="c.sash && !c.passive && !c.no_hw && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
@@ -1331,12 +1332,26 @@ export default {
     /** Накладка петли — на стыке створки и рамы. */
     function hingeRect(c, h) {
       const s = visSash(c);
+      // Дверные петли по позициям: двухсекционная — короче, трёхсекционная — длиннее, накладная («бабочка») — широкая карта
+      if (h.k && h.o !== 'h') {
+        const left = h.x < s.x + s.w / 2, ex = left ? s.x : s.x + s.w;
+        if (h.k === 's') return { x: ex - 34, y: h.y - 50, width: 68, height: 100 };
+        const hh = h.k === 3 ? 150 : 100;
+        return { x: ex - 13, y: h.y - hh / 2, width: 26, height: hh };
+      }
       if (h.o === 'h') return { x: h.x - 40, y: s.y + s.h - 6, width: 80, height: 22 };
       const left = h.x < s.x + s.w / 2;
       return { x: (left ? s.x : s.x + s.w) - 11, y: h.y - 45, width: 22, height: 90 };
     }
 
     /** Стык рамной и створочной частей петли — поперёк накладки. */
+    /** Стыки секций дверной петли (2 секции — один стык, 3 — два); у накладной — ось по середине карты. */
+    function hingeJoints(c, h) {
+      const r = hingeRect(c, h);
+      if (h.k === 's') return [{ x1: r.x + r.width / 2, y1: r.y + 3, x2: r.x + r.width / 2, y2: r.y + r.height - 3 }];
+      const n = h.k === 3 ? 3 : 2;
+      return Array.from({ length: n - 1 }, (_, i) => ({ x1: r.x + 2, y1: r.y + r.height * (i + 1) / n, x2: r.x + r.width - 2, y2: r.y + r.height * (i + 1) / n }));
+    }
     function hingeSplit(c, h) {
       const r = hingeRect(c, h);
       return h.o === 'h'
@@ -1380,6 +1395,20 @@ export default {
       const col = /^#[0-9a-f]{6}$/i.test(own) ? own : '#f4f5f7';
       const metal = `url(#${uid}metal)`, metalv = `url(#${uid}metalv)`;
       const stroke = 'stroke="#5b6673" stroke-width="1" vector-effect="non-scaling-stroke"';
+      if (h.door && h.pull) {
+        // Ручка-скоба: штанга по высоте (прямая или дугой) на двух стойках, цилиндр замка ниже
+        const L = Math.min(h.pull, c.sash.h - 240), top = Math.max(c.sash.y + 120, Math.min(h.y - L / 2, c.sash.y + c.sash.h - 120 - L));
+        const dir = h.x < c.sash.x + c.sash.w / 2 ? 1 : -1, bx = h.x + dir * 34;
+        const post = (y) => `<rect x="${Math.min(h.x, bx) - 2}" y="${y - 9}" width="${Math.abs(bx - h.x) + 4}" height="18" rx="6" fill="${col}" ${stroke}/>`;
+        const cyl = `<circle cx="${h.x}" cy="${top + L + 70}" r="11" fill="#c9a646" ${stroke}/><rect x="${h.x - 2.5}" y="${top + L + 62}" width="5" height="16" fill="#5b4a1c"/>`;
+        if (h.arc) {
+          const d = `M${h.x} ${top} C${h.x + dir * 95} ${top + L * 0.12} ${h.x + dir * 95} ${top + L * 0.88} ${h.x} ${top + L}`;
+          return `<path d="${d}" fill="none" stroke="#5b6673" stroke-width="30" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="27" stroke-linecap="round"/>`
+            + `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="7" stroke-linecap="round" transform="translate(${-dir * 4} 0)"/>` + cyl;
+        }
+        return post(top + Math.min(90, L * 0.15)) + post(top + L - Math.min(90, L * 0.15))
+          + `<rect x="${bx - 14}" y="${top}" width="28" height="${L}" rx="14" fill="${col}" ${stroke}/><rect x="${bx - 14}" y="${top}" width="28" height="${L}" rx="14" fill="${metal}"/>` + cyl;
+      }
       if (h.door) {
         // Длинная планка с цилиндром и горизонтальный нажимной рычаг к центру створки
         const dir = h.x < c.sash.x + c.sash.w / 2 ? 1 : -1;
@@ -1494,7 +1523,7 @@ export default {
 
     return { itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
-      hingeRect, hingeSplit, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
+      hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },

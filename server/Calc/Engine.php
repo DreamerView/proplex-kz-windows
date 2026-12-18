@@ -1760,6 +1760,7 @@ final class Engine
             $this->falzIn = $fz;
             $falz = $fz > 0 ? ['x' => $sash['x'] + $fz, 'y' => $sash['y'] + $fz, 'w' => $sash['w'] - 2 * $fz, 'h' => $sash['h'] - 2 * $fz] : $sash;
             $cell['sash'] = $sash + ['n' => $n] + $this->sashFittings($type, $falz + ['n' => $n]);
+            $this->doorLook($cell['sash'], $node, $kind);
             if ($fz > 0) $cell['sash']['fz'] = $fz;
             if (isset($this->slideRail[$path])) $cell['rail'] = $this->slideRail[$path];
             if ($passive) $cell['sash']['handle'] = null; // у пассивной створки ручки нет
@@ -3557,6 +3558,33 @@ final class Engine
     private array $hwKeepers = [];
 
     /** Фурнитура на чертеже: базовая схема + детали состава с точными цапфами. */
+    /**
+     * Дверь по позициям — вид петель и ручки на чертеже по выбранным позициям (поле «На чертеже» у позиции):
+     * петлям — вид (k) и число по количеству в позиции; ручке — скоба прямая / дугой и длина. Не выбрано — как раньше.
+     */
+    private function doorLook(array &$sash, array $node, string $kind): void
+    {
+        if ($kind !== 'door' || empty($node['door_parts']) || !is_array($node['door_parts'])) return;
+        $row = function (string $cat) use ($node): ?array {
+            $id = (int)(((array)($node['door_parts'][$cat] ?? []))['id'] ?? 0);
+            if (!$id) return null;
+            foreach ($this->catalog->hwKits() as $k) if ((int)$k['id'] === $id && $k['opening'] === "door_$cat") return $k;
+            return null;
+        };
+        if (($h = $row('hinge')) && !empty($sash['hinges'])) {
+            $qty = max(2, min(8, (int)(((array)$node['door_parts']['hinge'])['qty'] ?? 3)));
+            $ys = array_column($sash['hinges'], 'y');
+            [$top, $bot, $x] = [min($ys), max($ys), $sash['hinges'][0]['x']];
+            $k = ['hinge2' => 2, 'hinge3' => 3, 'hinge_s' => 's'][(string)($h['shape'] ?? '')] ?? null;
+            $sash['hinges'] = [];
+            for ($i = 0; $i < $qty; $i++) $sash['hinges'][] = ['x' => $x, 'y' => round($top + ($bot - $top) * $i / ($qty - 1), 1), 'o' => 'v'] + ($k !== null ? ['k' => $k] : []);
+        }
+        if (($h = $row('handle')) && !empty($sash['handle']) && in_array($h['shape'] ?? '', ['pull', 'pull_arc'], true)) {
+            $sash['handle']['pull'] = max(200, min(2400, (int)($h['size_mm'] ?? 0) ?: 500));
+            if ($h['shape'] === 'pull_arc') $sash['handle']['arc'] = true;
+        }
+    }
+
     private function sashFittings(string $type, array $s): array
     {
         $parts = $this->hwParts;

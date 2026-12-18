@@ -9,6 +9,7 @@ const ConstructorView = () => import('./views/ConstructorView.js');
 const OrdersView = () => import('./views/OrdersView.js');
 const OrderView = () => import('./views/OrderView.js');
 const KpView = () => import('./views/KpView.js');
+const DrawingView = () => import('./views/DrawingView.js');
 const DocumentView = () => import('./views/DocumentView.js');
 const ClientsView = () => import('./views/ClientsView.js');
 const ClientView = () => import('./views/ClientView.js');
@@ -75,6 +76,7 @@ export const router = createRouter({
     { path: '/calc/:id(\\d+)', component: ConstructorView, meta: { title: 'Расчёт', ctor: true, caps: ['calc', 'orders', 'orders.view'], dealerOk: true } },
     // КП по быстрому расчёту, который ещё не сохранён в заказ: изделие из расчёта, заказчик — «Частное лицо»
     { path: '/calc/kp', component: KpView, meta: { title: 'Коммерческое предложение', bare: true, caps: ['calc'] } },
+    { path: '/calc/drawing', component: DrawingView, meta: { title: 'Чертёж изделия', bare: true, caps: ['calc'] } },
     { path: '/orders', component: OrdersView, meta: { title: 'Заказы', caps: ['orders', 'orders.view'] } },
     { path: '/orders/:id(\\d+)', component: OrderView, meta: { title: 'Заказ', caps: ['orders', 'orders.view'] } },
     { path: '/orders/:orderId(\\d+)/items/new', component: ConstructorView, meta: { title: 'Новое изделие', ctor: true } },

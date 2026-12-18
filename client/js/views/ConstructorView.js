@@ -2535,7 +2535,8 @@ export default {
 
     // Цвета комплектующих
     const ACC_LABELS = { handle: 'Ручки', hinge_cover: 'Накладки петель', seal: 'Уплотнитель', sill: 'Подоконник', drip: 'Отлив', slope: 'Откосы', mosquito: 'Москитные сетки' };
-    const accList = (el) => (catalog.value.acc_colors || []).filter((a) => a.element === el);
+    /** Цвета комплектующих элемента; цвета «только для алюминия» (material = alu) — лишь у алюминиевой системы. */
+    const accList = (el) => (catalog.value.acc_colors || []).filter((a) => a.element === el && (a.material !== 'alu' || isAluSystem.value));
     function setAcc(el, value) {
       c.value.acc = { ...(c.value.acc || {}) };
       if (value) c.value.acc[el] = +value;

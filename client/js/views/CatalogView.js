@@ -1248,6 +1248,7 @@ export default {
       { f: 'name', label: 'Цвет', type: 'text', w: 180 }, { f: 'hex', label: 'Образец', type: 'color', w: 60 },
       { f: 'price_add', label: 'Доплата за ед.', type: 'num', w: 100 },
       { f: 'is_default', label: 'Базовый', type: 'bool', hint: 'Базовый цвет группы — без доплаты, выбран по умолчанию' },
+      { f: 'material', label: 'Для', type: 'select', w: 110, empty: 'всех систем', options: [{ v: 'alu', t: 'алюминия' }], hint: 'Алюминия — цвет виден и подбирается только у алюминиевых систем' },
       { f: 'sort', label: '№', type: 'int', w: 55 }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
     const systemCols = [

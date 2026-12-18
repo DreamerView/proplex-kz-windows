@@ -474,7 +474,7 @@ final class Catalog
             })(),
             'colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => empty($c['mass']))), ['id', 'name', 'code', 'hex', 'texture', 'price_per_m']),
             'mass_colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => !empty($c['mass']))), ['id', 'name', 'code', 'hex', 'mass_pct']),
-            'acc_colors' => $pick($this->accColors(), ['id', 'element', 'name', 'hex', 'price_add', 'is_default']),
+            'acc_colors' => $pick($this->accColors(), ['id', 'element', 'name', 'hex', 'price_add', 'is_default', 'material']),
             'hw_options' => $pick($this->hwOptions(), ['id', 'grp', 'choice', 'code', 'name', 'descr', 'icon', 'applies', 'per', 'price', 'is_default']),
             // Параметры комплектации наборов (оконных и дверных: дорнмасс, межосевое…), выбираемые на створке: hardware_id → [{code, name, vals: {код: название}, def}]
             'hw_params' => (function () {

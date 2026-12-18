@@ -501,8 +501,11 @@ export default {
         if (!c.sash) continue;
         const L = { x: c.light.x * K, y: c.light.y * K, w: c.light.w * K, h: c.light.h * K };
         const n0 = out.length, grp = grpOf(c.light.x + c.light.w / 2, c.light.y + c.light.h / 2);
-        out.push({ left: L.x - 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.82)' });
-        out.push({ left: L.x + L.w + 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.7)' });
+        // Штульповая пара: со стороны стыка створок проём общий — боковой грани (откоса рамы) там нет
+        const shts = g.value.cells.filter((x) => x.shtulp).map((x) => x.shtulp);
+        const atSht = (e) => shts.some((t) => e > t.x - 90 && e < t.x + t.w + 90 && t.y < c.light.y + c.light.h && t.y + t.h > c.light.y);
+        if (!atSht(c.light.x)) out.push({ left: L.x - 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.82)' });
+        if (!atSht(c.light.x + c.light.w)) out.push({ left: L.x + L.w + 0.6 - D / 2 + 'px', top: L.y + 'px', width: D + 'px', height: L.h + 'px', background: bg, transform: 'rotateY(90deg)', filter: 'brightness(.7)' });
         out.push({ left: L.x + 'px', top: L.y - 0.6 - D / 2 + 'px', width: L.w + 'px', height: D + 'px', background: bg.replace('90deg', '0deg'), transform: 'rotateX(90deg)', filter: 'brightness(.65)' });
         // Что видно в открытом проёме: изнутри — улица, снаружи — комната
         out.push({ left: L.x + 'px', top: L.y + L.h + 0.6 - D / 2 + 'px', width: L.w + 'px', height: D + 'px', background: bg.replace('90deg', '0deg'), transform: 'rotateX(90deg)', filter: 'brightness(.9)' });
@@ -619,9 +622,14 @@ export default {
           const zs = -D / 2 + mm(6);
           const bx = S.x + OV, by = S.y + OV, bw = S.w - 2 * OV, bh = S.h - 2 * OV; // тело створки
           const lip = Math.max(1.5, bx - L.x) + 1.2; // до тела створки и чуть под него — без видимого зазора
+          // Штульповая пара: со стороны стыка створок рамы нет — четверть не рисуем (иначе при открытых створках в проёме
+          // остаётся стоять полоса, похожая на штульп). Штульп — на пассивной створке и уходит вместе с ней
+          const shts = g.value.cells.filter((x) => x.shtulp).map((x) => x.shtulp);
+          const near = (e) => shts.some((t) => e > t.x - 90 && e < t.x + t.w + 90 && t.y < c.light.y + c.light.h && t.y + t.h > c.light.y);
+          const rbw = [lip, near(c.light.x + c.light.w) ? 0 : lip, lip, near(c.light.x) ? 0 : lip].map((v) => v + 'px').join(' ');
           item.rebate.push(
-            { cls: 's3d-step f-rebate', style: { left: L.x + 'px', top: L.y + 'px', width: L.w + 'px', height: L.h + 'px', borderWidth: lip + 'px', borderColor: core.value, transform: `translateZ(${zs}px)` } },
-            { cls: 's3d-seal', style: { left: bx - SW + 'px', top: by - SW + 'px', width: bw + 2 * SW + 'px', height: bh + 2 * SW + 'px', borderWidth: SW + 'px', transform: `translateZ(${zs + 0.8}px)` } },
+            { cls: 's3d-step f-rebate', style: { left: L.x + 'px', top: L.y + 'px', width: L.w + 'px', height: L.h + 'px', borderWidth: rbw, borderColor: core.value, transform: `translateZ(${zs}px)`, ...(rbw.includes(' 0px') ? { boxShadow: 'none' } : {}) } },
+            { cls: 's3d-seal', style: { left: bx - SW + 'px', top: by - SW + 'px', width: bw + 2 * SW + 'px', height: bh + 2 * SW + 'px', borderWidth: rbw.replace(/[\d.]+px/g, (v) => (parseFloat(v) ? SW + 'px' : '0px')), transform: `translateZ(${zs + 0.8}px)` } },
           );
         }
         // Ответные планки на лице рамы у кромки проёма, под нахлёстом створки — против каждой цапфы; видны, когда створка
@@ -633,6 +641,8 @@ export default {
             const L = s.x + 14, R = s.x + s.w - 14, Tp = s.y + 14, Bm = s.y + s.h - 14;
             const vert = Math.min(Math.abs(x - L), Math.abs(x - R)) <= Math.min(Math.abs(y - Tp), Math.abs(y - Bm));
             const sd = vert ? (Math.abs(x - L) < Math.abs(x - R) ? 'l' : 'r') : (Math.abs(y - Tp) < Math.abs(y - Bm) ? 't' : 'b');
+            // Штульповая пара: ответные планки со стороны стыка — на штульпе пассивной створки, не на раме
+            if (vert && g.value.cells.some((q) => q.shtulp && Math.abs(edge[sd] - (q.shtulp.x + q.shtulp.w / 2)) < 90)) continue;
             const len = /зацеп\s+откидн|шпингалет/i.test(info?.kn || '') ? 64 : 46, across = 18;
             const u = edge[sd] + outOf[sd] * 5;              // середина планки поперёк кромки, мм
             const r = vert ? { x: u - across / 2, y: y - len / 2, w: across, h: len } : { x: x - len / 2, y: u - across / 2, w: len, h: across };
@@ -679,9 +689,18 @@ export default {
             item.stays.push(bar(F, P));
           }
         }
+        // Доводчик (дверь по позициям): корпус на верхнем брусе створки у петель, как на чертеже — открывается вместе со створкой
+        if ((s.closer || (c.hw_codes || []).includes('closer')) && !c.no_hw) {
+          const hxm = s.hinges?.length ? s.hinges[0].x : (String(c.type).endsWith('_l') ? s.x + s.w : s.x);
+          const dir = hxm < s.x + s.w / 2 ? 1 : -1, Lc = Math.min(250, s.w * 0.4);
+          const x0 = dir > 0 ? 60 : s.w - 60 - Lc;
+          item.edges.push(...boxFaces(x0 * K, 18 * K, Lc * K, 55 * K, 0.4, mm(48), { color: '#c7ccd2', dark: 0.3 })
+            .map((f2) => ({ ...f2, cls: f2.cls + ' k3d', title: 'Доводчик' })));
+        }
         // Ручка
         // по центру видимого профиля — как на плоском чертеже
-        const h = c.passive || c.no_hw ? null : centerHandle(s.handle, s, (c.parts || []).map((p) => p.rect).filter(Boolean));
+        // У пассивной створки ручки нет — кроме алюминиевой распашной двери с ручкой по позициям (handle.passive)
+        const h = (c.passive && !s.handle?.passive) || c.no_hw ? null : centerHandle(s.handle, s, (c.parts || []).map((p) => p.rect).filter(Boolean));
         if (h) {
           const col = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : handleCol.value;
           const door = !!h.door || c.type.startsWith('door');
@@ -746,6 +765,25 @@ export default {
                 ...img('lever', -lW / 2, -K, lW, lH, NECK - LTw, LTw, { bevel: mm(3.5), tilt: -6 }),
               ],
             };
+          } else if (h.pull) {
+            // Ручка-скоба: штанга по высоте на выносе от полотна (прямая — на двух стойках, дугой — изогнута к полотну
+            // концами), как на плоском чертеже; не поворачивается
+            const L = Math.min(h.pull, s.h - 240) * K;
+            const top = (Math.max(s.y + 120, Math.min(h.y - h.pull / 2, s.y + s.h - 120 - Math.min(h.pull, s.h - 240))) - h.y) * K;
+            const dir = h.x < s.x + s.w / 2 ? 1 : -1, OFF = mm(60), BW = Math.max(3, 28 * K);
+            const parts = [];
+            if (h.arc) {
+              const N = 28;
+              for (let i = 0; i < N; i++) {
+                const t = (i + 0.5) / N, x = dir * 95 * 0.75 * 4 * t * (1 - t) * K, z = OFF * Math.max(0.15, Math.sin(Math.PI * t));
+                parts.push(...stack(x - BW / 2, top + (L * i) / N - L / N * 0.2, BW, L / N * 1.4, z - mm(12), mm(12), BW / 2, metal(90)));
+              }
+            } else {
+              const bx = dir * 34 * K, pw = Math.max(3, 18 * K);
+              for (const py of [top + Math.min(90 * K, L * 0.15), top + L - Math.min(90 * K, L * 0.15)]) parts.push(...stack(bx - pw / 2, py - pw / 2, pw, pw, 0, OFF, pw / 2, metal(90)));
+              parts.push(...stack(bx - BW / 2, top, BW, L, OFF - mm(4), mm(14), BW / 2, metal(90)));
+            }
+            item.handle = { pos: { left: hx + 'px', top: hy + 'px' }, rose: parts, neck: [], rot: {}, lever: [] };
           } else item.handle = {
             pos: { left: hx + 'px', top: hy + 'px' },
             rose: stack(-RW / 2, horizontalRose ? -RH / 2 : ryOff, RW, RH, 0, RT, Math.min(RW, RH) / 2, roseFront),

@@ -90,7 +90,7 @@ final class AdminController
         'hw_kits' => ['name' => 's', 'brand' => 'so', 'sku' => 'so', 'opening' => 's', 'kg_to' => 'in', 'shape' => 'so', 'size_mm' => 'in', 'price' => 'f', 'price_black' => 'f', 'note' => 'so',
             'data_status' => 's', 'data_source' => 'so', 'sort' => 'i', 'active' => 'b'],
         'coatings' => ['name' => 's', 'kind' => 's', 'hex' => 'so', 'price_mode' => 's', 'price' => 'f', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
-        'acc_colors' => ['element' => 's', 'name' => 's', 'hex' => 'hex', 'price_add' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b'],
+        'acc_colors' => ['element' => 's', 'name' => 's', 'hex' => 'hex', 'price_add' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b', 'material' => 'so'],
         'doc_templates' => ['type' => 's', 'name' => 's', 'client_type' => 's', 'body' => 'lt', 'is_default' => 'b', 'active' => 'b'],
         'stages' => ['code' => 's', 'name' => 's', 'hint' => 'so', 'sort' => 'i', 'active' => 'b'],
         'suppliers' => ['name' => 's', 'contact' => 'so', 'phone' => 'so', 'email' => 'so', 'notes' => 'so', 'active' => 'b'],

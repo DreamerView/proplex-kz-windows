@@ -1763,7 +1763,13 @@ final class Engine
             $this->doorLook($cell['sash'], $node, $kind);
             if ($fz > 0) $cell['sash']['fz'] = $fz;
             if (isset($this->slideRail[$path])) $cell['rail'] = $this->slideRail[$path];
-            if ($passive) $cell['sash']['handle'] = null; // у пассивной створки ручки нет
+            // У пассивной створки ручки нет. Исключение — алюминиевая дверь с ручкой по позициям (door_parts.handle): ручка
+            // посчитана и на пассивной створке (распашная дверь — ручки на обеих), её и рисуем; у скобы без цилиндра
+            if ($passive && !empty($cell['sash']['handle']) && ($this->sys['material'] ?? 'pvc') === 'alu' && $kind === 'door'
+                && (int)(((array)(((array)($node['door_parts'] ?? []))['handle'] ?? []))['id'] ?? 0) > 0) $cell['sash']['handle']['passive'] = true;
+            elseif ($passive) $cell['sash']['handle'] = null;
+            // Алюминиевая дверь с галочкой «Доводчик» — доводчик на рабочей створке (на чертеже и в 3D)
+            if (!$passive && $kind === 'door' && ($this->sys['material'] ?? 'pvc') === 'alu' && !empty($this->c['extras']['closer'])) $cell['sash']['closer'] = true;
             $cell['hw_codes'] = $this->sashOptions($node, $kind, $cell['sash'], $n);
             if ($this->hwKit) $cell['hw_kit'] = $this->hwKit;
             // Цвет ручки створки: свой (node.acc_handle) или изделия
@@ -3579,6 +3585,8 @@ final class Engine
             $sash['hinges'] = [];
             for ($i = 0; $i < $qty; $i++) $sash['hinges'][] = ['x' => $x, 'y' => round($top + ($bot - $top) * $i / ($qty - 1), 1), 'o' => 'v'] + ($k !== null ? ['k' => $k] : []);
         }
+        // Доводчик по позициям — на чертеже и в 3D (корпус на створке у петель, тяга к раме)
+        if ($row('closer')) $sash['closer'] = true;
         if (($h = $row('handle')) && !empty($sash['handle']) && in_array($h['shape'] ?? '', ['pull', 'pull_arc'], true)) {
             $sash['handle']['pull'] = max(200, min(2400, (int)($h['size_mm'] ?? 0) ?: 500));
             if ($h['shape'] === 'pull_arc') $sash['handle']['arc'] = true;

@@ -5314,22 +5314,45 @@ html[data-theme="ocean"] .jv-meshtag { border-radius: 4px; }
 .asm-v__tools { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
 .asm-v__box:focus { outline: none; }
 .asm-v__box.is-edit:focus-visible { box-shadow: 0 0 0 2px var(--c-primary-soft); }
-/* лупа на схеме сборки */
-.asm-v__lensbtn { display: inline-flex; align-items: center; gap: 5px; }
-.asm-v__lensbtn.is-on { background: var(--c-primary-soft); border-color: var(--c-primary); color: var(--c-primary-hover); }
-.asm-v__box.is-lens { cursor: crosshair; touch-action: none; }
-.asm-lens { position: absolute; z-index: 7; border-radius: 50%; overflow: hidden; pointer-events: none; background: var(--asm-bg, #e6ebf0);
-  border: 2px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .25), 0 10px 28px rgb(0 0 0 / .32); }
-.asm-lens__in { position: absolute; left: 0; top: 0; }
-.asm-lens__in svg { width: 100%; height: 100%; display: block; }
+/* схема сборки: раскрыть на весь экран, приближение, линейки */
+.asm-v__chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--c-ink-2); cursor: pointer; user-select: none; }
+.asm-v__clip { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.asm-v__pan { position: absolute; inset: 0; transform-origin: 0 0; }
+.asm-v__corner { position: absolute; right: 6px; top: 6px; z-index: 6; display: inline-flex; align-items: center; gap: 4px; }
+.asm-v__corner button { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid var(--c-border); border-radius: 8px;
+  background: var(--c-surface); color: var(--c-ink); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+.asm-v__corner button:hover:not(:disabled) { border-color: var(--c-primary); color: var(--c-primary); }
+.asm-v__corner button:disabled { opacity: .4; cursor: default; }
+.asm-v__corner span { min-width: 44px; padding: 3px 6px; border-radius: 6px; background: var(--c-surface); color: var(--c-ink-2); font-size: 12px; text-align: center; }
+.asm-full { position: fixed; inset: 0; z-index: 450; display: grid; place-items: center; padding: 12px; background: rgb(14 18 24 / .72); }
+.asm-v__box.is-full { width: min(100%, calc((100vh - 24px) * var(--r))) !important; max-height: calc(100vh - 24px); margin: 0; touch-action: none; box-shadow: 0 20px 60px rgb(0 0 0 / .4); }
+.asm-v__box.is-full.is-zoomed { cursor: grab; }
+.asm-v__box.is-full.is-zoomed:active { cursor: grabbing; }
+/* линейки: тонкие деления и мелкие числа, мм от угла створки */
+.asm-ruler { display: none; pointer-events: none; }
+.asm-v__box.is-rulers .asm-ruler { display: inline; }
+.asm-ruler path { fill: none; stroke: #66717d; stroke-width: .7; }
+.asm-ruler text { font-size: 8.5px; fill: #5a6570; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .asm-v__list li.is-sel { background: #fbe3d6; }
 .asm-v__list li.is-edited b { color: #b4501f; }
 .asm-v__undo { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); padding: 4px 10px; border-radius: 8px; background: #26303b; color: #fff; font-size: 12px; z-index: 6; }
 .asm-v__undo .link-btn { color: #9fd0ff; margin-left: 6px; }
 /* окошко замены / добавления — мелкие ячейки */
-.asm-pop { position: absolute; z-index: 5; width: 300px; max-width: calc(100% - 8px); display: grid; gap: 4px; padding: 8px; border: 1px solid var(--c-border); border-radius: 10px;
+.asm-pop { position: absolute; z-index: 5; width: 300px; max-width: calc(100% - 8px); max-height: calc(100% - 8px); overflow: auto; display: grid; gap: 4px; padding: 8px; border: 1px solid var(--c-border); border-radius: 10px;
   background: var(--c-surface); color: var(--c-ink); box-shadow: 0 8px 28px rgb(0 0 0 / 18%); font-size: 12px; }
-.asm-pop--add { width: 340px; }
+.asm-pop--add { width: 380px; resize: both; overflow: auto; min-width: 280px; min-height: 160px; align-content: start; }
+.asm-pop--add .asm-pop__hd { padding-right: 44px; }
+/* «крупнее»: окно добавления — по центру схемы, шире, список выше, шрифт крупнее */
+.asm-pop--add.is-big { left: 50% !important; top: 12px !important; transform: translateX(-50%); width: min(640px, calc(100% - 16px)); max-height: calc(100% - 24px); font-size: 14px; z-index: 9; }
+.asm-pop--add.is-big .asm-pop__scroll { max-height: none; }
+.asm-pop--add.is-big .asm-cell { font-size: 13.5px; min-height: 30px; }
+.asm-pop__big { position: absolute; right: 18px; top: -4px; width: 22px; height: 22px; border: 0; background: none; color: var(--c-ink-2); font-size: 15px; cursor: pointer; }
+.asm-pop__big:hover, .asm-pop__x:hover { color: var(--c-primary); }
+/* список деталей: строка — понятное название с размерами, артикул мелко справа */
+.asm-pop__cells--list { display: grid; gap: 3px; }
+.asm-pop__cells--list .asm-cell { justify-content: space-between; text-align: left; width: 100%; white-space: normal; line-height: 1.25; padding: 3px 7px; }
+.asm-cell__t { min-width: 0; }
+.asm-pop__cells--list .asm-cell small { flex: none; white-space: nowrap; }
 .asm-pop__hd { display: flex; align-items: baseline; gap: 6px; padding-right: 18px; position: relative; line-height: 1.25; }
 .asm-pop__hd span { color: var(--c-ink-2); font-size: 11px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .asm-pop__x { position: absolute; right: -4px; top: -4px; width: 22px; height: 22px; border: 0; background: none; color: var(--c-ink-2); font-size: 16px; cursor: pointer; }
@@ -5343,7 +5366,7 @@ html[data-theme="ocean"] .jv-meshtag { border-radius: 4px; }
 .asm-cell.is-var { border-style: dashed; }
 .asm-cell.is-bad { color: #a33; border-color: #e3b4b4; }
 .asm-sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgb(0 0 0 / 30%); }
-.asm-pop__scroll { max-height: 210px; overflow: auto; display: grid; gap: 4px; }
+.asm-pop__scroll { max-height: 260px; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 4px; }
 .asm-pop__grp { display: grid; gap: 2px; }
 .asm-pop__chk { margin: 0; font-size: 11px; }
 .asm-pop__chk.is-ok { color: #2f7a3b; }

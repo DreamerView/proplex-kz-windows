@@ -43,6 +43,24 @@ function condOn(expr, params, keys = ['hand', 'axis', 'prof', 'cam']) {
 }
 const openingOk = (o, kind) => !o || o === 'any' || String(o).split(',').map((x) => x.trim()).includes(kind);
 
+/**
+ * Короткое понятное название детали для списков «добавить» и «заменить»: артикулы (особенно AGB) мало что говорят,
+ * поэтому — название с размерами, длинные слова сокращены.
+ */
+const SHORT = [
+  [/Поворотно-откидной привод/i, 'П/О привод'], [/,?\s*ручка по центру/i, ', ручка в центре'], [/Угловая передача/i, 'Угловая'],
+  [/стандартная/i, 'станд.'], [/\(двойная цапфа для ПВХ\)/i, '(2 цапфы, ПВХ)'], [/Удлинитель привода/i, 'Удлинитель'],
+  [/с соединением/i, 'с соедин.'], [/,?\s*с верхней петлёй створки\s*\([^)]*\)/i, ' + верх. петля'], [/Ответная планка/i, 'Ответная'],
+  [/противовзломная/i, 'противовзл.'], [/Комплект накладок петель/i, 'Накладки'], [/Блокиратор ошибочного действия/i, 'Блокиратор DSS'],
+  [/\(створка, DSS с приподнимателем\)/i, '(с приподнимателем)'], [/Микровентиляция/i, 'Микропроветр.'],
+];
+const shortName = (name) => {
+  let t = String(name || '');
+  for (const [re, to] of SHORT) t = t.replace(re, to);
+  t = t.replace(/\s{2,}/g, ' ').trim();
+  return t.length > 56 ? t.slice(0, 54).trimEnd() + '…' : t;
+};
+
 export default {
   name: 'SashAssembly',
   props: {
@@ -77,41 +95,48 @@ export default {
                     :aria-selected="s.path === cur" @click="cur = s.path"><b>С{{ s.n }}</b><small>{{ s.dims }}</small></button>
           </div>
           <span class="asm-v__about"><b v-if="sashes.length === 1">С{{ now.n }} · </b>{{ now.dims }} мм по фальцу · {{ now.kind }}<i v-if="nowFlag" :style="{ ...nowFlag.style, marginLeft: '8px' }" :title="'Фурнитура: ' + nowFlag.title"></i></span>
-          <button type="button" class="btn btn--ghost btn--xs asm-v__lensbtn" :class="{ 'is-on': lens.on }" :aria-pressed="lens.on ? 'true' : 'false'" @click="lens.on = !lens.on"
-                  title="Лупа: наведите на деталь (на телефоне — ведите пальцем) — она увеличится; колесо мыши — сильнее / слабее">
-            <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.6 12.6 17.5 17.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
-            Лупа<template v-if="lens.on"> ×{{ lens.z }}</template></button>
+          <label class="asm-v__chk" title="Деления в мм от угла створки по верхней и левой кромке"><input type="checkbox" v-model="rulers"> Линейки</label>
           <span v-if="editable" class="asm-v__tools">
             <button type="button" class="btn btn--ghost btn--xs" @click.stop="openAdd" title="Добавить деталь из состава фурнитуры на эту створку">＋ деталь</button>
             <button v-if="edited" type="button" class="btn btn--ghost btn--xs" @click="emit('reset')" title="Вернуть детали этой створки как в составе фурнитуры">↺ как в составе</button>
             <small class="muted">клик — выбрать · Delete — убрать · 2× клик — заменить</small>
           </span>
         </div>
-        <div v-if="scheme" ref="box" class="asm-v__box" :class="{ 'is-edit': editable, 'is-lens': lens.on }" tabindex="0" :style="{ '--r': scheme.vb[2] / scheme.vb[3] }"
-             @mouseover="hover" @mouseleave="hl = 0" @click="pick" @dblclick="openPop" @keydown="key"
-             @pointermove="lensMove" @pointerdown="lensMove" @pointerleave="lens.show = false" @wheel="lensWheel">
+        <Teleport to="body" :disabled="!full">
+        <div :class="{ 'asm-full': full }" @click.self="full = false">
+        <div v-if="scheme" ref="box" class="asm-v__box" :class="{ 'is-edit': editable, 'is-full': full, 'is-rulers': rulers, 'is-zoomed': zm.k > 1 }" tabindex="0" :style="{ '--r': scheme.vb[2] / scheme.vb[3] }"
+             @mouseover="hover" @mouseleave="hl = 0" @click="pick" @dblclick="openPop" @keydown="key" @wheel="zWheel" @pointerdown="zDown">
+          <div class="asm-v__clip"><div class="asm-v__pan" :style="panStyle">
           <div class="asm-v__svg" v-html="scheme.svg"></div>
-          <!-- лупа: та же схема крупнее — под указателем -->
-          <div v-if="lens.on" v-show="lens.show" class="asm-lens" :style="lensStyle" aria-hidden="true"><div class="asm-lens__in" :style="lensInStyle" v-html="scheme.svg"></div></div>
           <ol ref="list" class="asm-v__list" :style="listStyle">
             <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
                 :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
               <i>{{ r.no }}</i><span><b>{{ r.sku }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
             </li>
           </ol>
+          </div></div>
+          <!-- раскрыть на весь экран; там — приблизить (колесо, щипок, кнопки) и двигать перетаскиванием -->
+          <div class="asm-v__corner" @click.stop @dblclick.stop @pointerdown.stop>
+            <template v-if="full">
+              <button type="button" title="Отдалить" @click="zBtn(1 / 1.5)" :disabled="zm.k <= 1">−</button>
+              <span>{{ Math.round(zm.k * 100) }}%</span>
+              <button type="button" title="Приблизить" @click="zBtn(1.5)" :disabled="zm.k >= 8">+</button>
+            </template>
+            <button type="button" :title="full ? 'Свернуть (Esc)' : 'Раскрыть схему на весь экран — там можно приблизить'" @click="full = !full">{{ full ? '✕' : '⤢' }}</button>
+          </div>
           <!-- двойной клик: замена, цвет, убрать -->
-          <div v-if="pop && popRow" class="asm-pop" :style="popStyle" @click.stop @dblclick.stop @mouseover.stop>
+          <div v-if="pop && popRow" ref="popEl" class="asm-pop" :style="popStyle" @click.stop @dblclick.stop @mouseover.stop>
             <div class="asm-pop__hd"><b>{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
               <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
             <template v-if="popRow.alts.length && popRow.slot !== 'cover'">
               <small class="asm-pop__lbl">Заменить на<span v-if="popRow.edited === 'swap'" class="muted"> · сейчас заменено</span></small>
-              <div class="asm-pop__cells">
+              <div class="asm-pop__cells asm-pop__cells--list">
                 <button v-for="a in popRow.alts" :key="a.id" type="button" class="asm-cell" :class="{ 'is-var': !a.active }"
                         :title="a.sku + ' — ' + a.name + (a.locks ? ' · цапф: ' + a.locks + (a.cam === 'v' ? ', грибовидные' : a.cam ? ', роликовые' : '') : '') + (a.part_len ? ' · ' + a.part_len + ' мм' : '') + (a.active ? '' : ' (вариант)')"
-                        @click="swap(popRow, a.id)"><b>{{ a.sku }}</b><small v-if="a.locks">{{ a.locks }} ц.<template v-if="a.cam === 'v'"> гриб.</template></small></button>
+                        @click="swap(popRow, a.id)"><span class="asm-cell__t">{{ shortName(a.name) }}</span><small>{{ a.sku }}<template v-if="a.locks"> · {{ a.locks }} ц.<template v-if="a.cam === 'v'"> гриб.</template></template></small></button>
               </div>
             </template>
-            <small v-else-if="popRow.slot !== 'handle' && popRow.slot !== 'cover'" class="asm-pop__lbl muted">Замен в составе нет — добавьте детали в «Комплектации фурнитуры».</small>
+            <small v-else-if="popRow.slot !== 'handle' && popRow.slot !== 'cover'" class="asm-pop__lbl muted">Нет подходящей замены под эту систему: других деталей для этого места в составе фурнитуры нет.</small>
             <template v-if="popRow.canFlip">
               <small class="asm-pop__lbl">Положение<span v-if="popRow.flip" class="muted"> · сейчас развёрнут{{ popRow.slot === 'drive' ? '' : 'а' }}</span></small>
               <div class="asm-pop__cells">
@@ -147,15 +172,16 @@ export default {
             <div class="asm-pop__ft"><button type="button" class="btn btn--danger btn--xs" @click="remove(popRow)">Убрать из створки</button></div>
           </div>
           <!-- + деталь: что и на какую сторону, проверка места -->
-          <div v-if="adding" class="asm-pop asm-pop--add" :style="{ left: adding.x + 'px', top: adding.y + 'px' }" @click.stop @dblclick.stop @mouseover.stop>
+          <div v-if="adding" ref="addEl" class="asm-pop asm-pop--add" :class="{ 'is-big': adding.big }" :style="adding.big ? null : { left: adding.x + 'px', top: adding.y + 'px' }" @click.stop @dblclick.stop @mouseover.stop>
             <div class="asm-pop__hd"><b>Добавить деталь</b><span>С{{ now.n }} · {{ now.dims }}</span>
+              <button type="button" class="asm-pop__big" :title="adding.big ? 'Обычный размер' : 'Крупнее — удобнее читать'" @click="adding.big = !adding.big">{{ adding.big ? '⤡' : '⤢' }}</button>
               <button type="button" class="asm-pop__x" @click="adding = null" aria-label="Закрыть">×</button></div>
             <div class="asm-pop__scroll">
               <div v-for="g in addGroups" :key="g.slot" class="asm-pop__grp">
                 <small class="asm-pop__lbl">{{ g.label }}</small>
-                <div class="asm-pop__cells">
+                <div class="asm-pop__cells asm-pop__cells--list">
                   <button v-for="x in g.list" :key="x.id" type="button" class="asm-cell" :class="{ 'is-on': adding.row?.id === x.id }"
-                          :title="x.sku + ' — ' + x.name + (x.part_len ? ' · ' + x.part_len + ' мм' : '')" @click="addPick(x)"><b>{{ x.sku }}</b></button>
+                          :title="x.sku + ' — ' + x.name + (x.part_len ? ' · ' + x.part_len + ' мм' : '')" @click="addPick(x)"><span class="asm-cell__t">{{ shortName(x.name) }}</span><small>{{ x.sku }}</small></button>
                 </div>
               </div>
               <p v-if="!addGroups.length" class="muted small">{{ kitRows[kitNow?.hardware_id] ? 'В составе нет деталей для этой створки.' : 'Загружаю состав…' }}</p>
@@ -176,7 +202,9 @@ export default {
           <div v-if="undo" class="asm-v__undo" @click.stop>Убрано: <b>{{ undo.sku }}</b>
             <button type="button" class="link-btn" @click="restore">вернуть</button></div>
         </div>
-        <p class="asm-v__note muted small">Не в масштабе: створка сжата, детали у углов — в натуральную величину. Цапфы и ответные планки стоят по расчёту, номера — строки списка. Наведите на деталь или строку — подсветится.</p>
+        </div>
+        </Teleport>
+        <p class="asm-v__note muted small">Не в масштабе: створка сжата, детали у углов — в натуральную величину. Цапфы и ответные планки стоят по расчёту, номера — строки списка. Наведите на деталь или строку — подсветится. ⤢ в углу или 2× клик по пустому месту — схема на весь экран.</p>
       </template>
     </div>`,
   setup(props, { emit: send }) {
@@ -260,23 +288,81 @@ export default {
     const sel = ref(0);
     const box = ref(null);
     /**
-     * Лупа: круг под указателем — та же схема в z раз крупнее (SVG рисуется в увеличенном размере, а не растягивается —
-     * детали чёткие). Колесо мыши меняет увеличение; на телефоне и планшете лупу ведут пальцем.
+     * Схема на весь экран (⤢ в углу или 2× клик по пустому месту): там приближение — колесо мыши, щипок двумя пальцами,
+     * кнопки − / +; при увеличении схему двигают перетаскиванием. Esc или ✕ — обратно.
      */
-    const lens = reactive({ on: false, show: false, x: 0, y: 0, w: 0, h: 0, z: 3, s: 240 });
-    function lensMove(e) {
-      if (!lens.on || !box.value) return;
-      const r = box.value.getBoundingClientRect();
-      Object.assign(lens, { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height, s: Math.round(Math.min(260, Math.max(150, r.width * 0.32))), show: true });
+    const full = ref(false);
+    const zm = reactive({ k: 1, x: 0, y: 0 });
+    const panStyle = computed(() => (zm.k === 1 ? null : { transform: 'translate(' + zm.x + 'px,' + zm.y + 'px) scale(' + zm.k + ')' }));
+    const boxRect = () => box.value?.getBoundingClientRect() || { left: 0, top: 0, width: 1, height: 1 };
+    function clampPan() {
+      const b = boxRect();
+      if (zm.k <= 1) { zm.k = 1; zm.x = 0; zm.y = 0; return; }
+      zm.x = Math.min(0, Math.max(b.width - b.width * zm.k, zm.x));
+      zm.y = Math.min(0, Math.max(b.height - b.height * zm.k, zm.y));
     }
-    function lensWheel(e) {
-      if (!lens.on) return;
+    function zoomAt(k, cx, cy) {
+      k = Math.min(8, Math.max(1, k));
+      const r = k / zm.k;
+      zm.x = cx - (cx - zm.x) * r; zm.y = cy - (cy - zm.y) * r; zm.k = k;
+      clampPan();
+    }
+    function zWheel(e) {
+      if (!full.value) return;
       e.preventDefault();
-      lens.z = Math.min(8, Math.max(2, lens.z + (e.deltaY < 0 ? 1 : -1)));
+      const b = boxRect();
+      zoomAt(zm.k * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX - b.left, e.clientY - b.top);
     }
-    const lensStyle = computed(() => ({ left: lens.x - lens.s / 2 + 'px', top: lens.y - lens.s / 2 + 'px', width: lens.s + 'px', height: lens.s + 'px' }));
-    const lensInStyle = computed(() => ({ width: lens.w * lens.z + 'px', height: lens.h * lens.z + 'px',
-      transform: 'translate(' + (lens.s / 2 - lens.x * lens.z) + 'px,' + (lens.s / 2 - lens.y * lens.z) + 'px)' }));
+    const zBtn = (f) => { const b = boxRect(); zoomAt(zm.k * f, b.width / 2, b.height / 2); };
+    // перетаскивание и щипок: указатели на схеме; сдвиг больше 4 px — не клик (выбор детали не срабатывает)
+    const ptrs = new Map();
+    let moved = false, z0 = null;
+    const snap = () => { const pts = [...ptrs.values()]; z0 = { k: zm.k, x: zm.x, y: zm.y, pts }; };
+    function zMove(e) {
+      if (!ptrs.has(e.pointerId)) return;
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      const pts = [...ptrs.values()], b = boxRect();
+      if (pts.length >= 2 && z0.pts.length >= 2) {
+        const d0 = Math.hypot(z0.pts[0][0] - z0.pts[1][0], z0.pts[0][1] - z0.pts[1][1]) || 1;
+        const d1 = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+        const m0 = [(z0.pts[0][0] + z0.pts[1][0]) / 2 - b.left, (z0.pts[0][1] + z0.pts[1][1]) / 2 - b.top];
+        const m1 = [(pts[0][0] + pts[1][0]) / 2 - b.left, (pts[0][1] + pts[1][1]) / 2 - b.top];
+        const k = Math.min(8, Math.max(1, (z0.k * d1) / d0));
+        // точка схемы под серединой пальцев остаётся под ними
+        zm.x = m1[0] - ((m0[0] - z0.x) / z0.k) * k; zm.y = m1[1] - ((m0[1] - z0.y) / z0.k) * k; zm.k = k;
+        moved = true;
+        clampPan();
+      } else if (pts.length === 1 && z0.pts.length === 1) {
+        const dx = pts[0][0] - z0.pts[0][0], dy = pts[0][1] - z0.pts[0][1];
+        if (Math.hypot(dx, dy) > 4) moved = true;
+        if (moved && zm.k > 1) { zm.x = z0.x + dx; zm.y = z0.y + dy; clampPan(); }
+      }
+    }
+    function zUp(e) {
+      ptrs.delete(e.pointerId);
+      if (ptrs.size) { snap(); return; }
+      window.removeEventListener('pointermove', zMove); window.removeEventListener('pointerup', zUp); window.removeEventListener('pointercancel', zUp);
+    }
+    function zDown(e) {
+      if (!full.value || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest?.('.asm-pop')) return;
+      if (!ptrs.size) {
+        moved = false;
+        window.addEventListener('pointermove', zMove); window.addEventListener('pointerup', zUp); window.addEventListener('pointercancel', zUp);
+      }
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      snap();
+    }
+    // Esc на весь экран — свернуть схему (не закрывая «Детали расчёта»): ловим раньше окна (capture) и гасим
+    const escFull = (e) => { if (e.key === 'Escape' && full.value && !pop.value && !adding.value) { e.preventDefault(); full.value = false; } };
+    watch(full, (on) => {
+      zm.k = 1; zm.x = 0; zm.y = 0;
+      if (on) window.addEventListener('keydown', escFull, true); else window.removeEventListener('keydown', escFull, true);
+      nextTick(() => { box.value?.focus({ preventScroll: true }); fit(); });
+    });
+    onBeforeUnmount(() => { window.removeEventListener('keydown', escFull, true); zUp({ pointerId: -1 }); });
+    // линейки — галочкой, выбор запоминается
+    const rulers = ref(localStorage.getItem('pw.asmRulers') === '1');
+    watch(rulers, (v) => { try { localStorage.setItem('pw.asmRulers', v ? '1' : '0'); } catch { /* приватный режим */ } });
     const noOf = (e) => +(e.target.closest?.('[data-no]')?.dataset.no || 0);
     const hover = (e) => { hl.value = noOf(e); };
     const paint = () => {
@@ -304,8 +390,19 @@ export default {
       return { x: Math.max(4, Math.min(b.width - w - 4, x)), y: Math.max(4, Math.min(b.height - 80, y)) };
     };
     const popStyle = computed(() => (pop.value ? { left: pop.value.x + 'px', top: pop.value.y + 'px' } : {}));
+    // окно у нижнего края схемы — поднять, чтобы влезло целиком (длинный список замен); выше схемы — прокрутка в окне
+    const popEl = ref(null), addEl = ref(null);
+    const lift = (st, el) => nextTick(() => {
+      const b = box.value?.getBoundingClientRect(), h = el.value?.offsetHeight;
+      if (!b || !h || !st.value || st.value.big) return;
+      const y = Math.max(4, Math.min(st.value.y, b.height - h - 4));
+      if (y !== st.value.y) st.value = { ...st.value, y };
+    });
+    watch(() => pop.value && popRow.value?.id, () => pop.value && lift(pop, popEl));
+    watch(() => adding.value && adding.value.row?.id, () => adding.value && lift(adding, addEl));
     const edited = computed(() => !!(now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited || i.flip)));
     function pick(e) {
+      if (moved) { moved = false; return; }
       if (!props.editable) return;
       const no = noOf(e);
       sel.value = no;
@@ -314,8 +411,10 @@ export default {
       box.value?.focus({ preventScroll: true });
     }
     function openPop(e) {
-      if (!props.editable) return;
       const no = noOf(e);
+      // 2× клик по пустому месту — схема на весь экран (и обратно)
+      if (!no && !e.target.closest?.('.asm-pop, .asm-v__corner')) { full.value = !full.value; return; }
+      if (!props.editable) return;
       if (!no || !rowOf(no)) return;
       adding.value = null;
       sel.value = no;
@@ -337,7 +436,8 @@ export default {
     }
     function restore() { if (undo.value) emit('restore', { id: undo.value.id }); undo.value = null; }
     function key(e) {
-      if (e.key === 'Escape') { pop.value = null; adding.value = null; sel.value = 0; return; }
+      // Esc закрывает окно замены / добавления (а не всю «Детали расчёта»)
+      if (e.key === 'Escape') { if (pop.value || adding.value) e.preventDefault(); pop.value = null; adding.value = null; sel.value = 0; return; }
       if (!props.editable || !sel.value || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
       if (e.target.closest?.('input, select, textarea')) return;
       e.preventDefault();
@@ -381,7 +481,7 @@ export default {
     });
     function openAdd(e) {
       pop.value = null;
-      adding.value = adding.value ? null : { row: null, side: '', ...place(e, 340) };
+      adding.value = adding.value ? null : { row: null, side: '', big: false, ...place(e, 380) };
     }
     const needsSide = (x) => !!x && !NO_GEO.includes(x.slot) && +x.part_len > 0 && kindNow.value !== 'tilt';
     function addPick(x) {
@@ -451,9 +551,9 @@ export default {
     watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
     watch(cur, () => { adding.value = null; undo.value = null; });
     return {
-      lens, lensMove, lensWheel, lensStyle, lensInStyle,
+      full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
-      coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
+      shortName, coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };
   },
 };

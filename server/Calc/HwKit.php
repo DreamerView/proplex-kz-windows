@@ -301,6 +301,8 @@ final class HwKit
         $slot = (string)($it['slot'] ?? '');
         if ($slot === '') return [];
         $tilt = fn($x) => (bool)preg_match('/зацеп\s+откидн/ui', (string)($x['name'] ?? ''));
+        // заглушка / накладка винтов ответной планки — не ответная планка: друг друга не заменяют (иначе планки пропадут)
+        $cap = fn($x) => (bool)preg_match('/заглушк|накладк/ui', (string)($x['name'] ?? ''));
         $out = [];
         foreach ($items as $x) {
             if ((int)$x['id'] === (int)$it['id'] || ($x['slot'] ?? '') !== $slot) continue;
@@ -308,7 +310,7 @@ final class HwKit
             if ($params !== null) {
                 if ((string)$x['sku'] === (string)$it['sku']) continue;
                 if ($slot === 'striker') {
-                    if (($x['per'] ?? 'item') !== ($it['per'] ?? 'item') || $tilt($x) !== $tilt($it)) continue;
+                    if (($x['per'] ?? 'item') !== ($it['per'] ?? 'item') || $tilt($x) !== $tilt($it) || $cap($x) !== $cap($it)) continue;
                 } elseif ((string)($x['lock_side'] ?? '') !== (string)($it['lock_side'] ?? '') || ($x['mount_on'] ?? 'sash') !== ($it['mount_on'] ?? 'sash')) continue;
                 if (!self::condOn((string)($x['opt'] ?? ''), $params, ['hand', 'axis', 'prof', 'cam'])) continue;
             }

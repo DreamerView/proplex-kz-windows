@@ -29,12 +29,13 @@ YAW = 0.4          # поворот детали на схеме (parts.js: YAW)
 # Свой поворот детали (parts.js: PHOTO, пятое число): ответная планка — вдоль стороны рамы, без поворота, как на листе каталога
 PART_YAW = {'keeper_agb': 0.0,
             # остальные — как сцена их рисунка в parts.js: петли и накладки — HY 0,25, винт — 0,2, детали вдоль планки — без поворота
-            'support_agb': 0.25, 'covers_agb_top': 0.25, 'covers_agb_bottom': 0.25, 'screw_agb': 0.2, 'pin_agb': 0.0,
+            'support_agb': 0.25, 'covers_agb_top': 0.25, 'covers_agb_bottom': 0.25, 'keeper_cap_agb': math.pi / 2, 'screw_agb': 0.2, 'pin_agb': 0.0,
             'dss_agb': 0.0, 'dss_keeper_agb': 0.0, 'joint_plate_agb': 0.0, 'cam_agb': 0.0, 'cam_agb9': 0.0, 'cam_agb_rivet': 0.0,
             'gearbox_agb': 0.0, 'hinge_sash_bottom_agb': 0.25, 'hinge_frame_bottom_agb': 0.25}
-# Свой взгляд на деталь: ответная планка — лицом, сверху-спереди (как 8.1 на листе AGB: видны пальцы и два самореза),
+# Свой взгляд на деталь: ответная планка и заглушка винтов — лицом, сверху-спереди (как 8.1 и 8.2 на листе AGB: у планки видны
+# пальцы и два самореза, у заглушки — ширина и вогнутые бока; заглушка поперёк планки, как надета на неё),
 # в натуральную величину (без сжатия глубины схемы)
-PART_K = {'keeper_agb': 2.2}
+PART_K = {'keeper_agb': 2.2, 'keeper_cap_agb': 2.2}
 LIGHT = (-0.5, -0.62, 1.0)  # свет: слева, спереди, сверху (parts.js: LIGHT)
 PPM = 14           # пикселей картинки на миллиметр
 MARGIN = 1.0       # поле вокруг детали, мм
@@ -463,27 +464,50 @@ def pin_agb():
     return {'objs': [finish(body, mat('steel'), bevel=0.08, seg=2)]}
 
 
-def _covers(pieces):
-    """Накладки петель (coversAgb): D-профиль, плоская спинка, верх скруглён куполом."""
-    objs = []
-    for dx, w, d, z0, z1, dome in pieces:
-        cy = 3 - (d - w / 2)
-        pr = dedup([(-w / 2, 3.0)] + arc(0, cy, w / 2, P, 2 * P, 28) + [(w / 2, 3.0)])
-        rings = [[(x + dx, y, z0) for x, y in pr], [(x + dx, y, z1) for x, y in pr]]
-        for i in range(1, 9):
-            a = i / 8 * P / 2
-            k = max(0.02, math.cos(a))
-            rings.append([(x * k + dx, 3 + (y - 3) * (0.4 + 0.6 * k), z1 + dome * math.sin(a)) for x, y in pr])
-        objs.append(finish(loft_rings('cover', rings), mat('white'), bevel=0, smooth=40))
-    return {'objs': objs}
-
-
-def covers_agb_top():
-    return _covers([(30, 11, 9.5, 82, 86, 2.6), (30, 11, 9.5, 2, 78, 4), (30, 11, 9.5, -6, -2, 2.6), (0, 16, 12.5, 0, 30, 8)])
+def _cover(name, outline, d, recess=None, cut=None):
+    """
+    Накладка петли (лист AGB 6.5): пластик, спинка плоская (y = 0), лицо — плоское к зрителю (y = -d), кромки мягко скруглены.
+    outline — контур лица в x–z; recess — утопленное окно на лице (глубина 0,8); cut — сквозной вырез (вилка внизу, U-паз).
+    """
+    body = prism_xz(name, outline, -d, 0)
+    if recess:
+        boolean(body, prism_xz('rc', recess, -d - 1, -d + 0.8))
+    if cut:
+        boolean(body, prism_xz('ct', cut, -d - 1, 1))
+    return finish(body, mat('white'), bevel=0.9, seg=4)
 
 
 def covers_agb_bottom():
-    return _covers([(28, 11, 9.5, -18, -6, 3), (28, 11, 9.5, 0, 26, 5), (0, 13, 11, 0, 52, 9)])
+    """
+    Нижние накладки (лист AGB 6.5, coversAgb part=bottom): слева — накладка петли створки (6.4): высокая планка, верх
+    скруглён к правой кромке; справа — накладка петли рамы (6.3): длинная, по лицу окно, внизу вилка; под ней — колодка
+    с U-пазом сверху (на чёрную колодку петли).
+    """
+    w, H = 14.0, 62.0
+    a = _cover('cs', rr(-w / 2, 0, w / 2, H, [0.8, 0.8, 8.0, 1.6], 10), 8.0)
+    wb, hb, cx = 13.0, 55.0, 28.0
+    b = _cover('cf', rr(cx - wb / 2, 0, cx + wb / 2, hb, [0.8, 0.8, 3.2, 3.2], 8), 7.0,
+               recess=rr(cx - wb / 2 + 2.2, 7.0, cx + wb / 2 - 2.2, hb - 4.0, [0, 0, 2.2, 2.2], 8),
+               cut=rr(cx - 2.4, -1.0, cx + 2.4, 7.4, [0, 0, 2.4, 2.4], 8))
+    wc, z0, z1 = 14.0, -18.0, -4.0
+    c = _cover('cc', rr(cx - wc / 2, z0, cx + wc / 2, z1, [1.6, 1.6, 0.8, 0.8], 6), 7.0,
+               recess=rr(cx - wc / 2 + 2.0, z0 + 1.8, cx + wc / 2 - 2.0, z1 - 1.8, 0.6, 4),
+               cut=rr(cx - 2.6, z1 - 5.2, cx + 2.6, z1 + 1.0, [2.6, 2.6, 0, 0], 8))
+    return {'objs': [a, b, c]}
+
+
+def covers_agb_top():
+    """
+    Верхние накладки (coversAgb part=top) — в том же виде, что нижние на листе 6.5: слева — накладка верхней петли створки
+    (узел ножниц в углу): короткая, верх скруглён; справа — накладка опоры ножниц на раме: длинная, по лицу окно.
+    """
+    w, H = 16.0, 30.0
+    a = _cover('ts', rr(-w / 2, 0, w / 2, H, [1.2, 1.2, 6.0, 6.0], 10), 9.0,
+               recess=rr(-w / 2 + 2.4, 3.0, w / 2 - 2.4, H - 4.0, [1.2, 1.2, 4.0, 4.0], 8))
+    wb, cx = 13.0, 30.0
+    b = _cover('tf', rr(cx - wb / 2, -4.0, cx + wb / 2, 82.0, [3.2, 3.2, 3.2, 3.2], 8), 7.5,
+               recess=rr(cx - wb / 2 + 2.2, 2.0, cx + wb / 2 - 2.2, 76.0, 2.2, 8))
+    return {'objs': [a, b]}
 
 
 def dss_agb():

@@ -48,7 +48,7 @@ export function standardKit(o = {}) {
 }
 
 /** Схема сборки: SVG и список деталей (номер, название, количество). */
-export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: kdef = {}, falz = null }, o = {}) {
+export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: kdef = {}, falz = null, scale = null }, o = {}) {
   const g = 24, gf = 92;
   const placed = [];
   // номера: по списку комплекта (номер строки), без списка — по каталогу рисунков
@@ -112,7 +112,8 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
     }
   }
   // ответные части на раме — напротив каждой цапфы; у AGB — своя противовзломная планка (keeperLook)
-  // и заглушка винтов (kdef.cap) — у каждой такой планки, ещё дальше от створки (она идёт на каждую планку)
+  // и заглушка винтов (kdef.cap) — у каждой такой планки (она идёт на каждую): рядом с планкой вдоль стороны, к середине
+  // стороны (у угла тесно), лицом и поперёк стороны — как 8.2 рядом с 8.1 на листе AGB
   for (const c of cams) {
     if (c.k === null) continue;
     const tilt = given ? isTiltKeeper(c.k, given.find((r) => r.sku === c.k)?.name) : c.kind === 'tilt';
@@ -124,8 +125,13 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
     const m = mul(tr(at[0], at[1]), mul(rt(IN[c.side]), tr(-cx, 0)));
     put(key, m, opt, c.side, { frame: true, sku: c.k });
     if (kdef.cap && key === 'keeper_agb') {
-      const cs = partScene('keeper_cap_agb', {}), ccx = (cs.b[0] + cs.b[2]) / 2, d = gf + 46;
-      const at2 = c.side === 'top' ? [c.x, -d] : c.side === 'bottom' ? [c.x, H + d] : c.side === 'left' ? [-d, c.y] : [W + d, c.y];
+      const cs = partScene('keeper_cap_agb', {}), ccx = (cs.b[0] + cs.b[2]) / 2;
+      // по высоте — середина к середине планки; вдоль стороны — сразу за планкой, зазор 4
+      const d = gf - (sc.b[1] + sc.b[3]) / 2 + (cs.b[1] + cs.b[3]) / 2;
+      const off = (sc.b[2] - sc.b[0]) / 2 + 4 + (cs.b[2] - cs.b[0]) / 2;
+      const along = c.side === 'top' || c.side === 'bottom' ? (c.x < W / 2 ? off : -off) : (c.y < H / 2 ? off : -off);
+      const at2 = c.side === 'top' ? [c.x + along, -d] : c.side === 'bottom' ? [c.x + along, H + d]
+        : c.side === 'left' ? [-d, c.y + along] : [W + d, c.y + along];
       put('keeper_cap_agb', mul(tr(at2[0], at2[1]), mul(rt(IN[c.side]), tr(-ccx, 0))), {}, c.side, { frame: true, sku: kdef.cap });
     }
   }
@@ -187,6 +193,29 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
       + '<text x="' + W / 2 + '" y="' + R(yd - 6) + '">' + falz[0] + ' по фальцу</text>'
       + '<path d="M' + R(xd) + ' 0V' + H + 'M' + R(xd - t) + ' 0h' + 2 * t + 'M' + R(xd - t) + ' ' + H + 'h' + 2 * t + '"/>'
       + '<text transform="translate(' + R(xd - 7) + ' ' + H / 2 + ') rotate(-90)">' + falz[1] + ' по фальцу</text></g>';
+  }
+  // Линейки (показываются галочкой «Линейки»): деления в мм от угла створки по верхней и левой кромке — по той же
+  // шкале, что детали (у углов — натуральная величина, середина сжата, поэтому деления там чаще)
+  if (scale) {
+    let d = '', tx = '';
+    const axis = (len, at, horiz) => {
+      let prev = -1e9, lastLbl = -1e9;
+      for (let t = 0; t <= len + 0.01; t += 10) {
+        const v = at(t), big = t % 100 === 0, mid = t % 50 === 0;
+        if (!mid && v - prev < 3.2) continue;
+        prev = v;
+        const k = big ? 7 : mid ? 4.5 : 2.5;
+        d += horiz ? 'M' + R(v) + ' 0v' + k : 'M0 ' + R(v) + 'h' + k;
+        if (big && t > 0 && t < len - 40 && v - lastLbl >= 24) {
+          lastLbl = v;
+          tx += horiz ? '<text x="' + R(v) + '" y="16">' + t + '</text>'
+            : '<text transform="translate(16 ' + R(v) + ') rotate(-90)">' + t + '</text>';
+        }
+      }
+    };
+    axis(scale.w, scale.x, true);
+    axis(scale.h, scale.y, false);
+    svg += '<g class="asm-ruler"><path d="' + d + '"/>' + tx + '</g>';
   }
   const glass = { x: pw, y: pw, w: W - 2 * pw, h: H - 2 * pw };
   // место под список поверх рисунка — вся створка внутри, с отступом от кромки (снаружи детали, внутри пусто)
@@ -458,5 +487,6 @@ export function sashKit(cell, colors = {}) {
     }
   }
   const falz = [Math.round(cell.hw_kit?.w || s.w), Math.round(cell.hw_kit?.h || s.h)];
-  return { W, H, kit, list, flip, falz, keepers: { tilt: tiltK?.sku || '', perim: perimK?.sku || '', cap: capK?.sku || '' } };
+  const scale = { w: wr, h: hr, x: (t) => lin(t, wr, W), y: (t) => lin(t, hr, H) };
+  return { W, H, kit, list, flip, falz, scale, keepers: { tilt: tiltK?.sku || '', perim: perimK?.sku || '', cap: capK?.sku || '' } };
 }

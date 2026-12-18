@@ -3355,7 +3355,7 @@ final class Engine
     private function statics(): void
     {
         if (($this->sys['material'] ?? 'pvc') !== 'alu') return;
-        $p = (float)($this->set['static_wind_pa'] ?? 0);
+        [$p, $how] = $this->windPressure();
         if ($p <= 0) return;
         $a = $this->pick('mullion');
         if (!$a || !preg_match('/^\s*([\d.]+)\s*[xх×*]\s*([\d.]+)/ui', (string)($a['dims'] ?? ''), $m)) return;
@@ -3394,7 +3394,7 @@ final class Engine
             $this->staticsOut[] = ['dir' => $v ? 'v' : 'h', 'len' => round($L), 'strip' => round($trib), 'defl' => round($f, 1), 'limit' => round($lim, 1),
                 'i_cm4' => round($I / 1e4, 1), 'i_need_cm4' => round($need / 1e4, 1), 'ok' => $f <= $lim, 'path' => $mu['path'] ?? '', 'i' => $mu['i'] ?? 0];
             if ($f <= $lim) continue;
-            $text = 'Статика (оценка): ' . ($fac ? ($v ? 'стойка ' : 'ригель ') : 'импост ') . round($L) . ' мм, ветер ' . round($p) . ' Па, полоса ' . round($trib)
+            $text = 'Статика (оценка): ' . ($fac ? ($v ? 'стойка ' : 'ригель ') : 'импост ') . round($L) . ' мм, ветер ' . round($p) . ' Па' . $how . ', полоса ' . round($trib)
                 . ' мм — прогиб ≈ ' . str_replace('.', ',', (string)round($f, 1)) . ' мм при допуске ' . str_replace('.', ',', (string)round($lim, 1)) . ' мм (L/' . round($div)
                 . '). Нужен момент инерции от ' . str_replace('.', ',', (string)round($need / 1e4, 1)) . ' см⁴, у ' . $a['sku'] . ' ≈ ' . str_replace('.', ',', (string)round($I / 1e4, 1))
                 . ' см⁴' . ($warm ? ' (тёплая серия)' : '') . ' — усильте импост, поставьте пилястру или уменьшите пролёт';
@@ -3405,6 +3405,33 @@ final class Engine
             $this->warn($text);
             [$this->ctx, $this->ctxCell] = [$k1, $k2];
         }
+    }
+
+    /** Ветровые районы Казахстана (НТП РК 01-01-3.1 (4.1)-2017): базовая скорость ветра, м/с. Давление qb = 0,5·1,25·v². */
+    public const WIND_ZONES = ['1' => 20, '2' => 25, '3' => 30, '4' => 35, '5' => 40, '6' => 45];
+    /** Типы местности по EN 1991-1-4 (СП РК EN 1991-1-4), табл. 4.1: [z0, zmin], м. */
+    public const TERRAIN = ['0' => [0.003, 1], '1' => [0.01, 1], '2' => [0.05, 2], '3' => [0.3, 5], '4' => [1.0, 10]];
+
+    /**
+     * Расчётное давление ветра на изделие, Па → [давление, пояснение для текста].
+     * Район «вручную» — давление из настройки как есть. Район I…VI — пиковое давление по EN 1991-1-4 (СП РК EN 1991-1-4):
+     * qp(z) = [1 + 7·Iv(z)] · cr(z)² · qb, cr = kr·ln(z/z0), kr = 0,19·(z0/0,05)^0,07, Iv = 1/ln(z/z0), z не меньше zmin
+     * (рельеф плоский, co = 1); на изделие — qp × аэродинамический коэффициент.
+     */
+    private function windPressure(): array
+    {
+        $zone = (string)($this->set['static_wind_zone'] ?? 'manual');
+        if (!isset(self::WIND_ZONES[$zone])) return [(float)($this->set['static_wind_pa'] ?? 0), ''];
+        $v = self::WIND_ZONES[$zone];
+        $qb = 0.5 * 1.25 * $v * $v;
+        $ter = (string)($this->set['static_terrain'] ?? '3');
+        [$z0, $zmin] = self::TERRAIN[$ter] ?? self::TERRAIN['3'];
+        $z = max($zmin, (float)($this->set['static_height_m'] ?? 10));
+        $ln = log($z / $z0);
+        $ce = (1 + 7 / $ln) * (0.19 * ($z0 / 0.05) ** 0.07 * $ln) ** 2;
+        $cp = max(0.0, (float)($this->set['static_cp'] ?? 1.0));
+        $rom = ['1' => 'I', '2' => 'II', '3' => 'III', '4' => 'IV', '5' => 'V', '6' => 'VI'];
+        return [$qb * $ce * $cp, ' (район ' . $rom[$zone] . ', ' . $v . ' м/с, высота ' . round($z) . ' м, местность ' . ($ter === '0' ? '0' : $rom[$ter]) . ')'];
     }
 
     /** Оценка статики импостов (алюминий): по каждому импосту — пролёт, полоса, прогиб, допуск. */

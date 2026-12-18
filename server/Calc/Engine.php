@@ -2125,11 +2125,11 @@ final class Engine
                 if ($b['b'] === 'm') {
                     // Под створкой горизонтальный импост — вода уходит наружу через него: 6×50, 2 шт до 1 м, 3 — шире
                     $xs = $two3($lx0, $lx1, 55, 6);
-                    foreach ($xs as $x) $put('s650', $x, $L['y'] + $L['h'] + $mH * 0.62, ['on' => 'mull', 'el' => $under, 'where' => 'через импост наружу', 'face' => 'out', 'side' => 'b'], $lx0, $lx1);
+                    foreach ($xs as $x) $put('s650', $x, $L['y'] + $L['h'] + $mH * 0.55, /* на одной линии с пазами под глухими полями */ ['on' => 'mull', 'el' => $under, 'where' => 'через импост наружу', 'face' => 'out', 'side' => 'b'], $lx0, $lx1);
                     $row($under, 'низ', '6×50 — через импост наружу', 'снаружи: на импосте под створкой', count($xs), '50…60 мм от угла проёма до паза', 'ось 6 мм от наружной стенки импоста', 63);
                 } else {
                     $xs = $line($lx0, $lx1, 55, 25, 600, 2);
-                    foreach ($xs as $x) $put('n2', $x, $L['y'] + $L['h'] + $fH * 0.72, ['on' => 'frame', 'el' => $under, 'where' => 'наружу', 'face' => 'out', 'side' => 'b'], $lx0, $lx1);
+                    foreach ($xs as $x) $put('n2', $x, $L['y'] + $L['h'] + $fH * 0.58, /* на одной линии с пазами под глухими полями */ ['on' => 'frame', 'el' => $under, 'where' => 'наружу', 'face' => 'out', 'side' => 'b'], $lx0, $lx1);
                     $row($under, 'низ', '5×25 — наружу', 'снаружи: на лицевой стороне рамы под створкой', count($xs), '50…60 мм от угла проёма до паза, шаг ≤ 600 мм', $E_FR, 61);
                 }
             }
@@ -3535,7 +3535,7 @@ final class Engine
         $slot = preg_match('/^\s*(\d+(?:[.,]\d+)?)\s*[xх×*]\s*(\d+(?:[.,]\d+)?)/u', (string)($this->set['mach_drain_slot'] ?? '5x25'), $m)
             ? [(float)str_replace(',', '.', $m[1]), (float)str_replace(',', '.', $m[2])] : [5.0, 25.0];
         $edge = max(0.0, (float)($this->set['mach_drain_edge'] ?? 100));
-        $step = max(100.0, (float)($this->set['mach_drain_step'] ?? 600));
+        $step = max(100.0, (float)($this->set['mach_drain_step'] ?? 1000));
         $axis = (float)($this->set['mach_cyl_axis'] ?? 85);
         $slotTxt = self::numStr($slot[0]) . '×' . self::numStr($slot[1]);
         // Пазы на отрезке [a, b] (от торца профиля): у краёв по edge, между ними — равным шагом не больше step

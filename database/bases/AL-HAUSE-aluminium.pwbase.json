@@ -269,6 +269,24 @@
      }
     },
     {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
      "name": "Крестовой стык: саморезы",
      "per": "joint_cross",
      "qty": 8,
@@ -827,6 +845,24 @@
      "sort": 21,
      "article": {
       "sku": "AH-SCR-48x25",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
       "role": "kit",
       "own": false
      }
@@ -1395,6 +1431,24 @@
      }
     },
     {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
      "name": "Крестовой стык: саморезы",
      "per": "joint_cross",
      "qty": 8,
@@ -1957,6 +2011,24 @@
      }
     },
     {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
      "name": "Крестовой стык: саморезы",
      "per": "joint_cross",
      "qty": 8,
@@ -2457,6 +2529,24 @@
      "sort": 21,
      "article": {
       "sku": "AH-SCR-48x25",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
       "role": "kit",
       "own": false
      }
@@ -3119,6 +3209,24 @@
      }
     },
     {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
      "name": "Крестовой стык: саморезы",
      "per": "joint_cross",
      "qty": 8,
@@ -3752,6 +3860,24 @@
      "sort": 21,
      "article": {
       "sku": "AH-SCR-48x25",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
       "role": "kit",
       "own": false
      }
@@ -4447,6 +4573,24 @@
      "sort": 21,
      "article": {
       "sku": "AH-SCR-48x25",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
       "role": "kit",
       "own": false
      }
@@ -5175,6 +5319,24 @@
      "sort": 21,
      "article": {
       "sku": "AH-SCR-48x25",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
       "role": "kit",
       "own": false
      }
@@ -5965,6 +6127,24 @@
      }
     },
     {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
      "name": "Крестовой стык: саморезы",
      "per": "joint_cross",
      "qty": 8,
@@ -6605,6 +6785,24 @@
      }
     },
     {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
      "name": "Крестовой стык: саморезы",
      "per": "joint_cross",
      "qty": 8,
@@ -7240,6 +7438,24 @@
      "sort": 21,
      "article": {
       "sku": "AH-SCR-48x25",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
       "role": "kit",
       "own": false
      }
@@ -7942,6 +8158,24 @@
      }
     },
     {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
      "name": "Крестовой стык: саморезы",
      "per": "joint_cross",
      "qty": 8,
@@ -8558,6 +8792,24 @@
      "sort": 21,
      "article": {
       "sku": "AH-SCR-48x25",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
       "role": "kit",
       "own": false
      }
@@ -9241,6 +9493,24 @@
      }
     },
     {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
      "name": "Крестовой стык: саморезы",
      "per": "joint_cross",
      "qty": 8,
@@ -9828,6 +10098,24 @@
      "sort": 21,
      "article": {
       "sku": "AH-SCR-48x25",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
       "role": "kit",
       "own": false
      }
@@ -10462,6 +10750,24 @@
      }
     },
     {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
      "name": "Крестовой стык: саморезы",
      "per": "joint_cross",
      "qty": 8,
@@ -10874,6 +11180,24 @@
      "sort": 21,
      "article": {
       "sku": "AH-SCR-48x25",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Т-стык импоста: герметик 5 мл",
+     "per": "joint_t_mech",
+     "qty": 5,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 21,
+     "article": {
+      "sku": "AH-SIL",
       "role": "kit",
       "own": false
      }
@@ -11613,6 +11937,132 @@
       "role": "kit",
       "own": false
      }
+    },
+    {
+     "name": "Стык ригеля со стойкой: уплотнительная прокладка",
+     "per": "joint_fac",
+     "qty": 1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 16,
+     "article": {
+      "sku": "AH-FAC-PAD",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Стык ригеля со стойкой: герметик 10 мл",
+     "per": "joint_fac",
+     "qty": 10,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 17,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Стык ригеля со стойкой: бутиловая лента 0,1 м",
+     "per": "joint_fac",
+     "qty": 0.1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 18,
+     "article": {
+      "sku": "AH-BUTYL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Прижимная планка: термовставка по длине",
+     "per": "bar_fac_press",
+     "qty": 0.25,
+     "step_mm": 250,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Считается кусками по 250 мм по длине планки — приближённо",
+     "active": 1,
+     "sort": 19,
+     "article": {
+      "sku": "AH-FAC-TERMO",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Крепление стойки: кронштейн к перекрытию",
+     "per": "fac_post_end",
+     "qty": 1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 14,
+     "article": {
+      "sku": "AH-FAC-BRACKET",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Крепление стойки: болты М10 к кронштейну",
+     "per": "fac_post_end",
+     "qty": 2,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 14,
+     "article": {
+      "sku": "AH-BOLT-M10",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Торец стойки: заглушка",
+     "per": "fac_post_end",
+     "qty": 1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 20,
+     "article": {
+      "sku": "AH-FAC-CAPEND",
+      "role": "kit",
+      "own": false
+     }
     }
    ],
    "glazing_rules": [],
@@ -12009,6 +12459,132 @@
       "role": "kit",
       "own": false
      }
+    },
+    {
+     "name": "Стык ригеля со стойкой: уплотнительная прокладка",
+     "per": "joint_fac",
+     "qty": 1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 16,
+     "article": {
+      "sku": "AH-FAC-PAD",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Стык ригеля со стойкой: герметик 10 мл",
+     "per": "joint_fac",
+     "qty": 10,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 17,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Стык ригеля со стойкой: бутиловая лента 0,1 м",
+     "per": "joint_fac",
+     "qty": 0.1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 18,
+     "article": {
+      "sku": "AH-BUTYL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Прижимная планка: термовставка по длине",
+     "per": "bar_fac_press",
+     "qty": 0.25,
+     "step_mm": 250,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Считается кусками по 250 мм по длине планки — приближённо",
+     "active": 1,
+     "sort": 19,
+     "article": {
+      "sku": "AH-FAC-TERMO",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Крепление стойки: кронштейн к перекрытию",
+     "per": "fac_post_end",
+     "qty": 1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 14,
+     "article": {
+      "sku": "AH-FAC-BRACKET",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Крепление стойки: болты М10 к кронштейну",
+     "per": "fac_post_end",
+     "qty": 2,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 14,
+     "article": {
+      "sku": "AH-BOLT-M10",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Торец стойки: заглушка",
+     "per": "fac_post_end",
+     "qty": 1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 20,
+     "article": {
+      "sku": "AH-FAC-CAPEND",
+      "role": "kit",
+      "own": false
+     }
     }
    ],
    "glazing_rules": [],
@@ -12386,6 +12962,132 @@
       "role": "kit",
       "own": false
      }
+    },
+    {
+     "name": "Стык ригеля со стойкой: уплотнительная прокладка",
+     "per": "joint_fac",
+     "qty": 1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 16,
+     "article": {
+      "sku": "AH-FAC-PAD",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Стык ригеля со стойкой: герметик 10 мл",
+     "per": "joint_fac",
+     "qty": 10,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 17,
+     "article": {
+      "sku": "AH-SIL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Стык ригеля со стойкой: бутиловая лента 0,1 м",
+     "per": "joint_fac",
+     "qty": 0.1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Расход — допущение",
+     "active": 1,
+     "sort": 18,
+     "article": {
+      "sku": "AH-BUTYL",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Прижимная планка: термовставка по длине",
+     "per": "bar_fac_press",
+     "qty": 0.25,
+     "step_mm": 250,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 0,
+     "note": "Считается кусками по 250 мм по длине планки — приближённо",
+     "active": 1,
+     "sort": 19,
+     "article": {
+      "sku": "AH-FAC-TERMO",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Крепление стойки: кронштейн к перекрытию",
+     "per": "fac_post_end",
+     "qty": 1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 14,
+     "article": {
+      "sku": "AH-FAC-BRACKET",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Крепление стойки: болты М10 к кронштейну",
+     "per": "fac_post_end",
+     "qty": 2,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 14,
+     "article": {
+      "sku": "AH-BOLT-M10",
+      "role": "kit",
+      "own": false
+     }
+    },
+    {
+     "name": "Торец стойки: заглушка",
+     "per": "fac_post_end",
+     "qty": 1,
+     "step_mm": null,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "cond": "any",
+     "round_up": 1,
+     "note": null,
+     "active": 1,
+     "sort": 20,
+     "article": {
+      "sku": "AH-FAC-CAPEND",
+      "role": "kit",
+      "own": false
+     }
     }
    ],
    "glazing_rules": [],
@@ -12532,6 +13234,111 @@
    "data_status": "est",
    "data_source": null,
    "conn_kind": "slide_handle"
+  },
+  {
+   "role": "kit",
+   "category": null,
+   "sku": "AH-SIL",
+   "name": "Герметик силиконовый нейтральный (стыки импоста, ригеля, примыкания), мл",
+   "unit": "мл",
+   "price": 9,
+   "currency": "KZT",
+   "waste_pct": 5,
+   "note": "В каталоге нет. Расход на стык — допущение: 5 мл на Т-стык импоста, 10 мл на стык ригеля со стойкой",
+   "active": 1,
+   "count_mode": "item",
+   "data_status": "est",
+   "data_source": null
+  },
+  {
+   "role": "kit",
+   "category": null,
+   "sku": "AH-FAC-BRACKET",
+   "name": "Кронштейн крепления стойки фасада к перекрытию (стальной оцинкованный, с овальными отверстиями)",
+   "unit": "шт",
+   "price": 3500,
+   "currency": "KZT",
+   "waste_pct": 0,
+   "note": "В каталоге нет (у стоек 100 и 120 есть закладной элемент -YM). 1 шт на торец стойки — допущение",
+   "active": 1,
+   "count_mode": "item",
+   "data_status": "est",
+   "data_source": null
+  },
+  {
+   "role": "kit",
+   "category": null,
+   "sku": "AH-BOLT-M10",
+   "name": "Болт М10×90 с гайкой и шайбами (стойка к кронштейну)",
+   "unit": "компл",
+   "price": 180,
+   "currency": "KZT",
+   "waste_pct": 0,
+   "note": "В каталоге нет. 2 шт на торец стойки — допущение",
+   "active": 1,
+   "count_mode": "item",
+   "data_status": "est",
+   "data_source": null
+  },
+  {
+   "role": "kit",
+   "category": null,
+   "sku": "AH-FAC-PAD",
+   "name": "Уплотнительная прокладка стыка ригель — стойка (EPDM)",
+   "unit": "шт",
+   "price": 60,
+   "currency": "KZT",
+   "waste_pct": 3,
+   "note": "В каталоге нет. 1 шт на стык — допущение",
+   "active": 1,
+   "count_mode": "item",
+   "data_status": "est",
+   "data_source": null
+  },
+  {
+   "role": "kit",
+   "category": null,
+   "sku": "AH-BUTYL",
+   "name": "Бутиловая лента на стыки прижимной планки и перекрёстки",
+   "unit": "м",
+   "price": 250,
+   "currency": "KZT",
+   "waste_pct": 5,
+   "note": "В каталоге нет. 0,1 м на стык ригеля со стойкой — допущение",
+   "active": 1,
+   "count_mode": "item",
+   "data_status": "est",
+   "data_source": null
+  },
+  {
+   "role": "kit",
+   "category": null,
+   "sku": "AH-FAC-TERMO",
+   "name": "Термовставка (изолятор) под прижимную планку",
+   "unit": "м",
+   "price": 450,
+   "currency": "KZT",
+   "waste_pct": 5,
+   "note": "В каталоге нет. По длине прижимной планки — допущение; уточните, входит ли в систему",
+   "active": 1,
+   "count_mode": "item",
+   "data_status": "est",
+   "data_source": null
+  },
+  {
+   "role": "kit",
+   "category": null,
+   "sku": "AH-FAC-CAPEND",
+   "name": "Заглушка торца стойки / крышки фасада",
+   "unit": "шт",
+   "price": 150,
+   "currency": "KZT",
+   "waste_pct": 3,
+   "note": "В каталоге нет. 1 шт на торец стойки — допущение",
+   "active": 1,
+   "count_mode": "item",
+   "data_status": "est",
+   "data_source": null
   },
   {
    "role": "addon",

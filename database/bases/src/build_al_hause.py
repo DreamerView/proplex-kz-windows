@@ -97,6 +97,13 @@ GENERAL = [
     own('AH-SHT-LOCK', 'Шпингалет штульповой (алюминий)', 'addon', 'шт', 2500, 'В каталоге нет', waste_pct=0, conn_kind='shtulp_lock', category='Доборные элементы'),
     own('AH-SL-ROLLER', 'Ролик раздвижной створки (каретка)', 'addon', 'шт', 6000, 'В каталоге нет', waste_pct=0, conn_kind='slide_roller', category='Доборные элементы'),
     own('AH-SL-HANDLE', 'Ручка раздвижной двери', 'addon', 'шт', 9000, 'В каталоге нет', waste_pct=0, conn_kind='slide_handle', category='Доборные элементы'),
+    own('AH-SIL', 'Герметик силиконовый нейтральный (стыки импоста, ригеля, примыкания), мл', 'kit', 'мл', 9, 'В каталоге нет. Расход на стык — допущение: 5 мл на Т-стык импоста, 10 мл на стык ригеля со стойкой', waste_pct=5),
+    own('AH-FAC-BRACKET', 'Кронштейн крепления стойки фасада к перекрытию (стальной оцинкованный, с овальными отверстиями)', 'kit', 'шт', 3500, 'В каталоге нет (у стоек 100 и 120 есть закладной элемент -YM). 1 шт на торец стойки — допущение', waste_pct=0),
+    own('AH-BOLT-M10', 'Болт М10×90 с гайкой и шайбами (стойка к кронштейну)', 'kit', 'компл', 180, 'В каталоге нет. 2 шт на торец стойки — допущение', waste_pct=0),
+    own('AH-FAC-PAD', 'Уплотнительная прокладка стыка ригель — стойка (EPDM)', 'kit', 'шт', 60, 'В каталоге нет. 1 шт на стык — допущение', waste_pct=3),
+    own('AH-BUTYL', 'Бутиловая лента на стыки прижимной планки и перекрёстки', 'kit', 'м', 250, 'В каталоге нет. 0,1 м на стык ригеля со стойкой — допущение'),
+    own('AH-FAC-TERMO', 'Термовставка (изолятор) под прижимную планку', 'kit', 'м', 450, 'В каталоге нет. По длине прижимной планки — допущение; уточните, входит ли в систему'),
+    own('AH-FAC-CAPEND', 'Заглушка торца стойки / крышки фасада', 'kit', 'шт', 150, 'В каталоге нет. 1 шт на торец стойки — допущение', waste_pct=3),
     own('AH-SL-BRUSH', 'Щёточный уплотнитель раздвижной створки', 'addon', 'м', 120, 'В каталоге нет', conn_kind='slide_brush', category='Доборные элементы'),
 ]
 for g in GENERAL:
@@ -150,6 +157,7 @@ def common_rules(cleat_frame, cleat_sash, mullion_conn, per_corner=1, cross=True
         if cross:
             r.append(rule(f'Крестовой стык: соединитель {sku} × 2', 'joint_cross', round(2 * ln / 1000, 4), sku, sort=22))
     r.append(rule('Т-стык импоста: саморезы', 'joint_t_mech', 4, 'AH-SCR-48x25', own_=False, round_up=1, sort=21))
+    r.append(rule('Т-стык импоста: герметик 5 мл', 'joint_t_mech', 5, 'AH-SIL', own_=False, note='Расход — допущение', sort=21))
     r.append(rule('Крестовой стык: саморезы', 'joint_cross', 8, 'AH-SCR-48x25', own_=False, round_up=1, sort=23))
     r.append(rule('Порог: саморезы к стойкам рамы', 'joint_threshold', 2, 'AH-SCR-48x25', own_=False, round_up=1, sort=24))
     r.append(rule('Подкладки под заполнение: 6 шт', 'glass', 6, 'AH-PODKL', own_=False, round_up=1, sort=30))
@@ -449,7 +457,14 @@ for depth, post, alt, cx, ym, sort in ((80, 'MQ-MK5080', 'MQ-MK5080-1.7', 'MQ-MK
              rule(f'Стойка: вставка {cx}', 'fac_post', 0.25, cx, note='250 мм на стойку — допущение', sort=12),
              rule('Крепление стойки: анкеры', 'fac_post_end', 2, 'AH-ANCHOR', own_=False, round_up=1, sort=14),
              rule('Прижимная планка: винты с шагом 250 мм', 'bar_fac_press', 1, 'AH-PRESS-SCR', own_=False, round_up=1, step_mm=250, offset_mm=50, min_qty=2, sort=15),
-             rule('Подкладки под заполнение: 2 шт', 'glass', 2, 'AH-PODKL', own_=False, round_up=1, sort=30)]
+             rule('Подкладки под заполнение: 2 шт', 'glass', 2, 'AH-PODKL', own_=False, round_up=1, sort=30),
+             rule('Стык ригеля со стойкой: уплотнительная прокладка', 'joint_fac', 1, 'AH-FAC-PAD', own_=False, round_up=1, sort=16),
+             rule('Стык ригеля со стойкой: герметик 10 мл', 'joint_fac', 10, 'AH-SIL', own_=False, note='Расход — допущение', sort=17),
+             rule('Стык ригеля со стойкой: бутиловая лента 0,1 м', 'joint_fac', 0.1, 'AH-BUTYL', own_=False, note='Расход — допущение', sort=18),
+             rule('Прижимная планка: термовставка по длине', 'bar_fac_press', 0.25, 'AH-FAC-TERMO', own_=False, step_mm=250, offset_mm=0, note='Считается кусками по 250 мм по длине планки — приближённо', sort=19),
+             rule('Крепление стойки: кронштейн к перекрытию', 'fac_post_end', 1, 'AH-FAC-BRACKET', own_=False, round_up=1, sort=14),
+             rule('Крепление стойки: болты М10 к кронштейну', 'fac_post_end', 2, 'AH-BOLT-M10', own_=False, round_up=1, sort=14),
+             rule('Торец стойки: заглушка', 'fac_post_end', 1, 'AH-FAC-CAPEND', own_=False, round_up=1, sort=20)]
     if ym:
         arts.append(art(S, ym, 'kit', None, f'закладной элемент (кронштейн) стойки {depth}, стенка 6 мм'))
         rules.insert(3, rule(f'Крепление стойки: закладной элемент {ym}', 'fac_post_end', 0.1, ym, note='Нарезка 100 мм на торец стойки — допущение', sort=13))

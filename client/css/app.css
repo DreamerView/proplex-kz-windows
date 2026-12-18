@@ -6082,3 +6082,12 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .cm-dparts__row { display: grid; grid-template-columns: 130px 1fr 64px; gap: 6px; align-items: center; margin-top: 4px; }
 .cm-dparts__row > span { font-size: 12px; color: var(--muted, #6b7280); }
 .cm-dparts__q { text-align: center; }
+
+/* Стекло по формуле (Материалы и цены → Заполнения) */
+.gform { margin: 8px 0 12px; }
+.gform__row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
+.gform__in { flex: 1 1 260px; min-width: 220px; font-family: ui-monospace, Consolas, monospace; }
+.gform__price { width: 110px; text-align: center; }
+.gform__res p { margin: 4px 0; }
+.gform__err, .gform__no { color: #b42318; }
+.gform__ok { color: #1a7f37; }

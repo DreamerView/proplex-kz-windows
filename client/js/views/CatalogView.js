@@ -1,3 +1,4 @@
+import { parseFormula, formulaName } from '../glassFormula.js';
 import { ref, computed, watch, onMounted, reactive } from 'vue';
 import { api } from '../api.js';
 import { useRoute } from 'vue-router';
@@ -212,7 +213,27 @@ export default {
               «Стеклопакеты», та же наценка). Материалы и нормы — «Номенклатура и цены» (роли «Стеклопакет: …») и «Правила → Стеклопакеты».
               Без галочки — заказной: цена м² — готовый стеклопакет, в раскрой спейсера он не идёт.</p></details>
         </div>
-        <editable-table table="glass" :cols="glassCols" group-by="category" :groups="GLASS_GROUPS" collapsible :row-sort="glassSort"
+        <!-- Стекло по формуле: набрать формулу — толщина, камеры и масса считаются сами; видно, в какие алюминиевые серии встаёт -->
+        <details class="fold gform" @toggle="$event.target.open && loadGfSystems()">
+          <summary>Собрать стеклопакет по формуле <small>толщина, камеры и масса — сами; подходит ли к алюминиевым сериям</small></summary>
+          <div class="gform__row">
+            <input v-model="gf.text" class="gform__in" placeholder="6зак-14Ar-4-14-4.4.1" @keydown.enter.prevent="gfAdd">
+            <input v-model.number="gf.price" type="number" min="0" class="gform__price" placeholder="цена м²" title="Цена за м², ₸ (можно внести позже)">
+            <button type="button" class="btn" :disabled="!gfRes || gfRes.errors.length > 0 || gf.busy" @click="gfAdd">Добавить в заполнения</button>
+          </div>
+          <p class="muted small">Снаружи внутрь, через дефис: стекло — рамка — стекло. Стекло: 4, 6, 4i, 6зак, триплекс 3.3.1 / 4.4.1. Рамка: 10, 14, 16Ar (с аргоном).</p>
+          <div v-if="gfRes" class="gform__res">
+            <p v-for="e in gfRes.errors" :key="e" class="gform__err">{{ e }}</p>
+            <template v-if="!gfRes.errors.length">
+              <p><b>{{ gfName }}</b> · толщина <b>{{ gfRes.thickness }} мм</b> · камер: {{ gfRes.chambers }} · масса ≈ <b>{{ gfRes.weight }} кг/м²</b></p>
+              <p class="muted small">{{ gfRes.panes.map((x) => x.label).join(' + ') }}<span v-if="gfRes.frames.length"> · рамки: {{ gfRes.frames.map((x) => x.mm + ' мм' + (x.gas ? ' ' + x.gas : '')).join(', ') }}</span></p>
+              <p v-if="gfFit.yes.length || gfFit.no.length" class="small">Алюминий: <span v-if="gfFit.yes.length" class="gform__ok">встаёт — {{ gfFit.yes.join(', ') }}</span>
+                <span v-if="gfFit.no.length" class="gform__no"><template v-if="gfFit.yes.length"> · </template>не встаёт — {{ gfFit.no.join(', ') }}</span></p>
+              <p v-if="gf.done" class="gform__ok small">{{ gf.done }}</p>
+            </template>
+          </div>
+        </details>
+        <editable-table :key="'glass' + gf.n" table="glass" :cols="glassCols" group-by="category" :groups="GLASS_GROUPS" collapsible :row-sort="glassSort"
           :defaults="{ kind: 'glass', thickness: 24, chambers: 1, min_area: 0.3, sort: 100, subgroup: null, tint: '#bcdcf0', igu_own: 0 }" @changed="loadGlassStats"/>
         <details class="fold" style="margin-top: 10px">
           <summary>Опции стекла: закалка (калёное), плёнки, аргон, раскладка <small>для любого стеклопакета, выбираются в ячейке</small></summary>
@@ -1098,6 +1119,34 @@ export default {
       }
     }
     // Заполнения: счётчик включённых
+    // Стекло по формуле
+    const gf = reactive({ text: '', price: null, busy: false, done: '', n: 0, systems: [] });
+    const gfRes = computed(() => parseFormula(gf.text));
+    const gfName = computed(() => (gfRes.value && !gfRes.value.errors.length ? formulaName(gfRes.value) : ''));
+    const loadGfSystems = () => { if (!gf.systems.length) api.catalog().then((r) => (gf.systems = ((r.data || r).systems || []).filter((x) => x.glass_spans?.length))).catch(() => {}); };
+    /** В какие алюминиевые серии встаёт толщина — по карманам штапиков; двери той же серии не повторяются. */
+    const gfFit = computed(() => {
+      const out = { yes: [], no: [] }, t = gfRes.value?.thickness;
+      if (!t) return out;
+      for (const x of gf.systems) {
+        const nm = x.name.replace(/^AL HAUSE\s+/, '');
+        (x.glass_spans.some((r) => t >= r[0] && t <= r[1]) ? out.yes : out.no).push(nm);
+      }
+      return out;
+    });
+    async function gfAdd() {
+      const r = gfRes.value;
+      if (!r || r.errors.length || gf.busy) return;
+      gf.busy = true; gf.done = '';
+      try {
+        await api.adminCreate('glass', { name: gfName.value, kind: 'glass', formula: r.formula, thickness: r.thickness, chambers: r.chambers, weight_m2: r.weight,
+          price_m2: +gf.price || 0, category: r.chambers === 0 ? 'Одинарное стекло' : r.triplex || r.tempered ? 'Безопасность (триплекс, закалка)' : 'Стандартные',
+          subgroup: r.triplex ? 'Триплекс' : r.tempered ? 'Закалённое' : 'Прозрачное', tint: '#bcdcf0', min_area: 0.3, sort: 100, igu_own: 0, active: 1 });
+        gf.done = `Добавлено: ${gfName.value} (${r.formula})` + (+gf.price ? '' : ' — без цены, внесите её в таблице ниже');
+        gf.n++; gf.text = ''; gf.price = null;
+        loadGlassStats();
+      } catch (e) { gf.done = ''; alert(e.message || 'Не удалось добавить'); } finally { gf.busy = false; }
+    }
     const glassStats = ref({ on: 0, all: 0 });
     async function loadGlassStats() {
       try {
@@ -1345,7 +1394,7 @@ export default {
       wallCols, fixCols, fixGrpLabels, loadFix, SEAM_LABELS, seamCols, svcCols, mountFilter, mountArtCols,
       mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols,
       articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, kitCols, systemCols, supplierCols,
-      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
+      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, gf, gfRes, gfName, gfFit, gfAdd, loadGfSystems, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };
   },
 };

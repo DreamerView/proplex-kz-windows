@@ -3,6 +3,7 @@ import { woodTexture } from '../woodTexture.js';
 import { bayLayout } from '../bayTurn.js';
 import { BACKDROPS, windowBackdrop, outdoorSky, leafCookie, oakMaps, vaseWithBranch } from '../interiorDecor.js';
 import { curtainMaps } from '../interiorDecor.js';
+import { keeperLook } from '../hwkit/parts.js';
 
 /**
  * «Живой вид» — фотореалистичный 3D (WebGL, three.js): объёмные профили со скруглёнными кромками и усами 45°,
@@ -24,6 +25,30 @@ const SEAL = 5;
 const CLR = 120;     // камера не ближе к плоскостям стены, мм (в толще стены не стоит)
 const OPEN_TURN = (65 * Math.PI) / 180;   // поворотная створка открыта на 65°
 const OPEN_MS = 1100;                      // открыть / закрыть створку (ручка, затем створка), мс
+
+/**
+ * Модели деталей фурнитуры из Blender (bin/blender/hw_parts.py → client/models/hw/<деталь>.glb), мм; оси модели:
+ * X — вдоль детали, Y — поперёк, Z — высота (от места крепления). Грузятся один раз, по первой нужной детали;
+ * геометрия — по середине детали по X и Y, низ — на Z = 0. Не загрузилась — null (рисуется как раньше).
+ */
+const hwModels = new Map();
+function hwModel(name) {
+  if (!hwModels.has(name)) {
+    hwModels.set(name, import('three/addons/loaders/GLTFLoader.js')
+      .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(new URL('../../models/hw/' + name + '.glb', import.meta.url).href))
+      .then((gl) => {
+        let geo = null;
+        gl.scene.traverse((o) => { if (o.isMesh && !geo) geo = o.geometry; });
+        if (!geo) return null;
+        geo.computeBoundingBox();
+        const b = geo.boundingBox;
+        geo.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z);
+        return geo;
+      })
+      .catch(() => null));
+  }
+  return hwModels.get(name);
+}
 
 /** Выступы доборов (расширитель, подставочный…) за раму, мм: проём в стене — по раме с доборами. */
 function addonExt(g) {
@@ -610,6 +635,9 @@ export default {
       // Плоское изделие с доборами: сцена — по габариту с доборами (проём в стене, подоконник, размеры), рама сдвинута внутри
       const E = flat.value ? addonExt(g) : { l: 0, r: 0, t: 0, b: 0 };
       const W = g.width + E.l + E.r, H = g.height + E.t + E.b, D = +g.depth || 58;
+      // Ответные планки AGB — настоящая модель (Blender): загрузить до сборки, сборки идут по очереди
+      const agbSrc = (g.cells || []).some((c) => c.sash?.locks?.some((p) => keeperLook(p[2]?.k) === 'agb')) ? await hwModel('keeper_agb') : null;
+      if (disposed) return;
       const X = (x) => x + E.l - W / 2, Y = (y) => H / 2 - E.t - y;
       const root = new T.Group();
       built = root;
@@ -879,6 +907,7 @@ export default {
       // тела створки — планка привода по деталям фурнитуры и цапфы на ней (двигаются со створкой).
       const steelMat = keep(new T.MeshPhysicalMaterial({ color: '#c6cbd1', metalness: 0.9, roughness: 0.32, clearcoat: 0.25, clearcoatRoughness: 0.3 }));
       const camGeo = keep(new T.CylinderGeometry(5, 5, 8, 16));
+      const agbGeo = agbSrc ? keep(agbSrc.clone()) : null;          // своя копия на сборку — освобождается с ней
       const zc = D / 2 - 20;                                       // ось паза фурнитуры по глубине
       for (const c of sashes) {
         const s = c.sash, Lt = c.light;
@@ -903,8 +932,21 @@ export default {
         for (const p of s.locks || []) {
           const [x, y, info] = p, sd = sideOf(x, y), vert = sd === 'l' || sd === 'r', out = outOf[sd], e = lightEdge[sd];
           const len = /зацеп\s+откидн|шпингалет/i.test(info?.kn || '') ? 64 : 46, along = vert ? y : x;
-          put(into, keep(new RBG(vert ? 18 : len, vert ? len : 18, 5.5, 2, 1.2)), e + out * 5, along, D / 2 + 0.75, vert);       // пластина
-          put(into, keep(new RBG(vert ? 6 : len - 10, vert ? len - 10 : 6, 24, 2, 1.5)), e - out * 3, along, D / 2 - 12, vert); // зацеп
+          if (agbGeo && keeperLook(info?.k) === 'agb') {
+            // AGB: литая противовзломная планка (модель) — на стенке рамы у проёма, пальцами к створке, пазом вдоль
+            // кромки, по глубине — на оси цапф. Оси модели: X — вдоль кромки, Z — от рамы к створке, Y = Z × X.
+            const ax = new T.Vector3(vert ? 0 : 1, vert ? 1 : 0, 0);
+            const az = new T.Vector3(vert ? -out : 0, vert ? 0 : out, 0);   // к створке: −out по изделию (Y изделия — вниз)
+            const ay = new T.Vector3().crossVectors(az, ax);
+            const m = new T.Mesh(agbGeo, steelMat);
+            m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(ax, ay, az));
+            m.position.set(X(vert ? e : along), Y(vert ? along : e), zc);
+            m.castShadow = m.receiveShadow = true;
+            into.add(m);
+          } else {
+            put(into, keep(new RBG(vert ? 18 : len, vert ? len : 18, 5.5, 2, 1.2)), e + out * 5, along, D / 2 + 0.75, vert);       // пластина
+            put(into, keep(new RBG(vert ? 6 : len - 10, vert ? len - 10 : 6, 24, 2, 1.5)), e - out * 3, along, D / 2 - 12, vert); // зацеп
+          }
           const cam = put(o.content, camGeo, sashEdge[sd] + out * 3, along, zc, vert);                                          // цапфа
           if (vert) cam.rotation.z = Math.PI / 2;
         }

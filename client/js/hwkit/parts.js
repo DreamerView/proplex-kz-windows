@@ -29,6 +29,29 @@ const proj = (p) => [p[0], -p[2] - K * p[1]];
 let FLIP = false;
 const flipT = () => (FLIP ? ' scale(-1 1)' : '');
 
+/**
+ * Детали, снятые в Blender (bin/blender/hw_parts.py): настоящая модель — металл, свет и отражения как на фото.
+ * Скрипт снимает деталь в том же ракурсе, что и рисунки здесь (YAW, глубина сжата вдвое, свет слева), и печатает
+ * рамку картинки в координатах схемы (BOX) — она здесь; картинка встаёт на место рисунка детали, с теми же размерами.
+ * Для зеркальной схемы (левая створка) — своя картинка «_m» с зеркальным клеймом: после зеркала оно читается.
+ * Другой ракурс (o.yaw) — рисуется как раньше, сечениями.
+ */
+const PHOTO = {
+  keeper_agb: [-8.88, -29.61, 50.79, 29.87],
+};
+const photoUrl = (name) => new URL('../../img/hw/' + name + '.webp', import.meta.url).href;
+function photo(name, o = {}) {
+  const box = PHOTO[name];
+  if (!box || (o.yaw ?? YAW) !== YAW) return null;
+  const sc = scene({ yaw: YAW });
+  const [x, y, w, h] = box;
+  sc.raw('<image href="' + photoUrl(FLIP ? name + '_m' : name) + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" preserveAspectRatio="none"/>');
+  // размер детали — без поля картинки (MARGIN скрипта: 1 мм; по высоте схемы ×√1,25)
+  sc.grow(x + 1, y + 1.118);
+  sc.grow(x + w - 1, y + h - 1.118);
+  return sc;
+}
+
 // ---------- материалы ----------
 const M = {
   steel: { d: [60, 69, 80], l: [233, 237, 242], a: 0.3, s: 0.8, p: 16 },
@@ -631,6 +654,8 @@ const SILVER = { d: [92, 98, 106], l: [224, 228, 232], a: 0.42, s: 0.5, p: 12 };
  * Строится сечениями поперёк планки (y–z) вдоль её длины — так спуски и скругления плавные.
  */
 function keeperAgb(o = {}) {
+  const ph = photo('keeper_agb', o);
+  if (ph) return ph;
   const sc = scene({ yaw: o.yaw ?? YAW });
   const L = 46, D = 24, c = L / 2, P = Math.PI;
   const h = 10.2, fl = 4.0, base = 1.6, zs = 5.2; // верх пальцев, верх подреза, дно подреза, дно ложбины

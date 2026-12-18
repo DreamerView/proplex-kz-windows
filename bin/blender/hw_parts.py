@@ -26,6 +26,8 @@ from mathutils import Vector
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 K = 0.5            # глубина на схеме сжата вдвое (parts.js: K)
 YAW = 0.4          # поворот детали на схеме (parts.js: YAW)
+# Свой поворот детали (parts.js: PHOTO, пятое число): ответная планка — вдоль стороны рамы, без поворота, как на листе каталога
+PART_YAW = {'keeper_agb': 0.0}
 LIGHT = (-0.5, -0.62, 1.0)  # свет: слева, спереди, сверху (parts.js: LIGHT)
 PPM = 14           # пикселей картинки на миллиметр
 MARGIN = 1.0       # поле вокруг детали, мм
@@ -386,13 +388,14 @@ def main():
         body, stamp = part['body'], part.get('stamp')
         tris = sum(len(p.vertices) - 2 for p in body.data.polygons)
         export_glb(body, os.path.join(ROOT, 'client', 'models', 'hw', name + '.glb'))
-        # поворот схемы (YAW) — вокруг начала координат, как в parts.js; клеймо — вместе с деталью
+        # поворот схемы (YAW или свой у детали) — вокруг начала координат, как в parts.js; клеймо — вместе с деталью
+        yaw = PART_YAW.get(name, YAW)
         for ob in (body, stamp):
             if ob:
-                ob.rotation_euler.z = YAW
+                ob.rotation_euler.z = yaw
         if stamp:
             p = Vector((stamp.location.x, stamp.location.y))
-            ca, sa = math.cos(YAW), math.sin(YAW)
+            ca, sa = math.cos(yaw), math.sin(yaw)
             stamp.location.x, stamp.location.y = p.x * ca - p.y * sa, p.x * sa + p.y * ca
         objs = [o for o in (body, stamp) if o]
         box = shoot(objs, os.path.join(ROOT, 'client', 'img', 'hw', name + '.webp'))

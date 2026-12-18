@@ -352,6 +352,27 @@ final class Catalog
         return $this->byId('colors', $id, 'Цвет') ?? throw new HttpException('Цвет не найден', 422);
     }
 
+    /** Покрытия алюминиевого профиля (таблицы ещё нет — пусто). */
+    public function coatings(): array
+    {
+        try {
+            return $this->rows('coatings', 'active = 1', 'sort, id');
+        } catch (\PDOException) {
+            return [];
+        }
+    }
+
+    /** Покрытие по id, в том числе отключённое (сохранённые расчёты); нет — null. */
+    public function coating(int $id): ?array
+    {
+        if ($id <= 0) return null;
+        try {
+            return $this->byId('coatings', $id, 'Покрытие');
+        } catch (\PDOException) {
+            return null;
+        }
+    }
+
     /** Ограничения створки: сначала правило конкретной системы, затем общее. */
     public function sashLimit(int $systemId, string $kind): ?array
     {
@@ -409,7 +430,8 @@ final class Catalog
         $pick = fn(array $rows, array $keys) => array_map(fn($r) => array_intersect_key($r, array_flip($keys)), $rows);
         $set = $this->settings();
         return [
-            'systems' => $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'bead_table', 'hw_axis', 'door_backset']),
+            'systems' => $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'bead_table', 'hw_axis', 'door_backset', 'material']),
+            'coatings' => $pick($this->coatings(), ['id', 'name', 'kind', 'hex', 'price_mode', 'price']),
             // Таблица «штапик × уплотнитель → толщина» (окно «Уплотнитель»: какой штапик встанет с каким уплотнителем)
             'bead_fit' => array_map(fn($r) => ['system_id' => (int)$r['system_id'], 'bead_id' => (int)$r['bead_id'], 'seal_id' => (int)$r['seal_id'],
                 'from' => (float)$r['glass_from'], 'to' => (float)$r['glass_to'], 'bead' => $this->article((int)$r['bead_id'])['sku'] ?? null],

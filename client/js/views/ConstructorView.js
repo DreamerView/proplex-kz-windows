@@ -18,6 +18,7 @@ import { DRILL_DOC } from '../drillDoc.js';
 import { glassLook, LOOK_TONES } from '../glassKind.js';
 import { slotIcon, kitIcon, kitIconKey } from '../hwkit/icons.js';
 import { countryFlag } from '../flags.js';
+import { RAL, ralCode, ralHex, ralName } from '../ral.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
   joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps, connAngle } from '../construction.js';
 
@@ -183,8 +184,23 @@ export default {
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'color' }" :title="'Цвет: ' + colorSummary" @click="pop = pop === 'color' ? '' : 'color'">
               <span class="bar-chip__sw"><i :style="{ background: geo?.color_out || '#fff' }"></i><i :style="{ background: geo?.color_in || '#fff' }"></i></span><span class="bar-chip__t">Цвет</span><small class="bar-chip__v">{{ colorShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'color'" class="bar-drop__body">
-              <div class="bar-drop__head"><b>Цвет профиля и комплектующих</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
-              <div class="kv">
+              <div class="bar-drop__head"><b>{{ isAluSystem ? 'Покрытие профиля и комплектующие' : 'Цвет профиля и комплектующих' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
+              <!-- Алюминий: вместо плёнок ПВХ — покрытие (окраска RAL, анодирование); покраска считается своей строкой -->
+              <div v-if="isAluSystem" class="kv">
+                <label class="kv__row" title="Покрытие алюминиевого профиля. Цена покраски — «Материалы и цены → Покрытия алюминия»"><span>Покрытие</span>
+                  <select :value="c.coat?.out_id || ''" @change="setCoat('out', 'id', +$event.target.value)">
+                    <option value="">без покрытия</option><option v-for="k in coatings" :key="k.id" :value="k.id">{{ k.name }}</option></select></label>
+                <label v-if="coatByRal('out')" class="kv__row" title="Номер RAL: 7016, 9016, 8017…"><span><i class="kv__dot" :style="{ background: c.coat?.out_hex || '#e9ebee' }"></i>RAL</span>
+                  <input class="kv__ral" list="ral-list" :value="c.coat?.out_ral || ''" placeholder="7016" maxlength="16" @change="setCoat('out', 'ral', $event.target.value)"></label>
+                <label v-if="c.coat?.out_id" class="kv__row" title="Изнутри — другое покрытие или другой цвет"><span>Изнутри</span>
+                  <select :value="c.coat?.in_id || ''" @change="setCoat('in', 'id', +$event.target.value)">
+                    <option value="">как снаружи</option><option v-for="k in coatings" :key="k.id" :value="k.id">{{ k.name }}</option></select></label>
+                <label v-if="c.coat?.in_id && coatByRal('in')" class="kv__row"><span><i class="kv__dot" :style="{ background: c.coat?.in_hex || '#e9ebee' }"></i>RAL изнутри</span>
+                  <input class="kv__ral" list="ral-list" :value="c.coat?.in_ral || ''" placeholder="9016" maxlength="16" @change="setCoat('in', 'ral', $event.target.value)"></label>
+                <datalist id="ral-list"><option v-for="(v, k) in RAL" :key="k" :value="k">{{ v[0] }}</option></datalist>
+                <p v-if="!coatings.length" class="kv-note">Покрытий в справочнике нет — добавьте в «Материалы и цены → Покрытия алюминия».</p>
+              </div>
+              <div v-else class="kv">
                 <label class="kv__row" title="Цвет самого ПВХ-профиля: белый или окрашенный в массе (коричневый, антрацит, чёрный)"><span>Профиль</span>
                   <select :value="c.mass_color_id || ''" @change="c.mass_color_id = +$event.target.value || undefined">
                     <option value="">белый</option><option v-for="m in massColors" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
@@ -2257,6 +2273,8 @@ export default {
     const sysKind = (id) => catalog.value.systems.find((s) => s.id === id)?.kind || 'window';
     const isDoorSystem = computed(() => c.value && sysKind(c.value.system_id) === 'door');
     const isFacadeSystem = computed(() => !!c.value && sysKind(c.value.system_id) === 'facade');
+    /** Алюминиевая система: цвет задаёт покрытие (c.coat), плёнки ПВХ не показываются. */
+    const isAluSystem = computed(() => !!c.value && (catalog.value?.systems || []).find((s) => +s.id === +c.value.system_id)?.material === 'alu');
     const types = computed(() => (result.value?.geometry.cells || []).map((x) => x.type));
     const hasDoorSash = computed(() => types.value.some(isDoor) || isDoorSystem.value);
     const hasWindowSash = computed(() => types.value.some((t) => t !== 'fixed' && !isDoor(t)) || !isDoorSystem.value);
@@ -2290,7 +2308,7 @@ export default {
       const sameKind = kindOf(tpl.kind) === kindOf(sysKind(keep.system_id));
       c.value = {
         ...fresh,
-        ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'hw_params', 'color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
+        ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'hw_params', 'color_out_id', 'color_in_id', 'coat', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
         ...(sameKind ? { system_id: keep.system_id, reinf: keep.reinf || {} } : {}),
         extras: { ...fresh.extras, ...pick(keep.extras, ['sill_depth', 'drip_depth', 'install', 'slope_depth', 'slope_id', 'slope_sides', 'slope_insul', 'holes']) },
       };
@@ -2630,6 +2648,10 @@ export default {
     /** Чип «Цвет»: цвет профиля и плёнка — коротко. */
     const colorSummary = computed(() => {
       if (!c.value) return '';
+      if (isAluSystem.value) {
+        const k = coatRow('out');
+        return k ? k.name + (coatFixed(k) ? '' : ' ' + (c.value.coat.out_ral || '') + (ralName(c.value.coat.out_ral) ? ' (' + ralName(c.value.coat.out_ral) + ')' : '')) + (c.value.coat.in_id ? ' · изнутри другое' : '') : 'без покрытия';
+      }
       const mc = (catalog.value.mass_colors || []).find((m) => m.id === c.value.mass_color_id)?.name || 'белый';
       const film = (id) => (catalog.value.colors || []).find((x) => x.id === id)?.name || '';
       const lm = lamMode.value;
@@ -2645,6 +2667,7 @@ export default {
     const geo = computed(() => {
       const g = geom.value;
       if (!g || !c.value || c.value.item) return g || null;
+      if (isAluSystem.value) return g; // алюминий: цвет покрытия считает сервер
       const cols = catalog.value?.colors || [];
       const mass = (catalog.value?.mass_colors || []).find((m) => +m.id === +c.value.mass_color_id) || null;
       const side = (id) => {
@@ -2659,8 +2682,33 @@ export default {
       if (o.hex === g.color_out && i.hex === g.color_in && o.tex === g.texture_out && i.tex === g.texture_in && pOut === g.panel_out && pIn === g.panel_in) return g;
       return { ...g, color_out: o.hex, color_in: i.hex, texture_out: o.tex, texture_in: i.tex, panel_out: pOut, panel_in: pIn };
     });
+    const coatings = computed(() => catalog.value?.coatings || []);
+    const coatRow = (side) => coatings.value.find((k) => +k.id === +(c.value?.coat?.[side + '_id'] || 0)) || null;
+    /** Цвет покрытия задаётся номером RAL (у анодирования и декора цвет свой). */
+    const coatFixed = (k) => /^#[0-9a-f]{6}$/i.test(k?.hex || '');
+    const coatByRal = (side) => { const k = coatRow(side); return !!k && !coatFixed(k); };
+    const coatLabel = (side) => { const k = coatRow(side); return k ? (coatFixed(k) ? k.name : 'RAL ' + (ralCode(c.value.coat[side + '_ral']) || c.value.coat[side + '_ral'] || '—')) : ''; };
+    function setCoat(side, what, v) {
+      const co = { ...(c.value.coat || {}) };
+      if (what === 'id') {
+        if (!v) {
+          if (side === 'out') { c.value.coat = undefined; return; } // без покрытия
+          delete co.in_id; delete co.in_ral; delete co.in_hex;
+        } else co[side + '_id'] = v;
+      } else {
+        const t = String(v || '').trim().slice(0, 16);
+        co[side + '_ral'] = ralCode(t) || t;
+        const hex = ralHex(t);
+        if (hex) co[side + '_hex'] = hex; else delete co[side + '_hex'];
+      }
+      c.value.coat = co;
+    }
     const colorShort = computed(() => {
       if (!c.value) return '';
+      if (isAluSystem.value) {
+        const o = coatLabel('out'), i = c.value.coat?.in_id ? coatLabel('in') : o;
+        return !o ? 'без покрытия' : o === i ? o : o + ' / ' + i;
+      }
       const mc = (catalog.value.mass_colors || []).find((m) => m.id === c.value.mass_color_id)?.name || 'белый';
       const film = (id) => (catalog.value.colors || []).find((x) => x.id === id)?.name || '';
       const lm = lamMode.value;
@@ -4824,7 +4872,7 @@ export default {
     }
     function applyOwn(t) {
       const keep = c.value;
-      c.value = { ...fixDicts(JSON.parse(JSON.stringify(t.con))), ...pick(keep, ['color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'acc']), quantity: 1 };
+      c.value = { ...fixDicts(JSON.parse(JSON.stringify(t.con))), ...pick(keep, ['color_out_id', 'color_in_id', 'coat', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'acc']), quantity: 1 };
       selected.value = '*';
       syncHandleOut();
     }
@@ -5480,7 +5528,7 @@ export default {
       const act = c.value;
       const win = act && !kindOf(act) ? act : [...list].reverse().find((x) => !kindOf(x));
       if (win) {
-        const keys = ['glass_id', 'color_out_id', 'color_in_id', 'mass_color_id', 'panel_color', 'acc', 'acc_manual', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct'];
+        const keys = ['glass_id', 'color_out_id', 'color_in_id', 'mass_color_id', 'coat', 'panel_color', 'acc', 'acc_manual', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct'];
         if (sysKind(win.system_id) !== 'door') keys.push('system_id', 'hardware_id', 'hw_params'); // дверную систему новому окну не берём
         Object.assign(con, JSON.parse(JSON.stringify(pick(win, keys))));
       }
@@ -5789,6 +5837,7 @@ export default {
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
+      isAluSystem, coatings, coatByRal, setCoat, RAL,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),

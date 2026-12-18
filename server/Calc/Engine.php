@@ -116,6 +116,11 @@ final class Engine
     private array $fac = ['v' => [], 'h' => [], 'void' => []];
     /** Артикулы-ориентиры (data_status = est), попавшие в расчёт: sku => true */
     private array $estArts = [];
+    /** Покрытие алюминия (coatInit) и что красится: масса, метры, стоимость профиля */
+    private ?array $coat = null;
+    private float $coatKg = 0.0;
+    private float $coatM = 0.0;
+    private float $coatBase = 0.0;
     /** Расстановка цапф по сторонам из состава фурнитуры для текущей створки: side => количество. */
     private ?array $lockPlan = null;
     /** У выбранной оконной фурнитуры загружен состав — крепёж считается по нему. */
@@ -169,11 +174,21 @@ final class Engine
             'out' => $this->catalog->color((int)($c['color_out_id'] ?? 0)),
             'in' => $this->catalog->color((int)($c['color_in_id'] ?? 0)),
         ];
+        // Алюминий: плёнки и цвета ПВХ не применяются — цвет задаёт покрытие (окраска RAL, анодирование), покраска — своей строкой
+        $alu = ($this->sys['material'] ?? 'pvc') === 'alu';
+        [$this->coat, $this->coatKg, $this->coatM, $this->coatBase] = [null, 0.0, 0.0, 0.0];
+        if ($alu) {
+            $this->coat = $this->coatInit($c['coat'] ?? null);
+            foreach (['out', 'in'] as $side) {
+                $this->colors[$side] = ['price_per_m' => 0, 'lam_pct' => 0, 'texture' => 'plain',
+                    'hex' => $this->coat[$side . '_hex'] ?? '#cfd3d7', 'name' => $this->coat[$side . '_label'] ?? 'без покрытия'] + $this->colors[$side];
+            }
+        }
         $this->colored = (float)$this->colors['out']['price_per_m'] > 0 || (float)$this->colors['in']['price_per_m'] > 0;
         if (!$item) $this->checkAccess($c);
         // Профиль, окрашенный в массе (коричневый, антрацит, чёрный): доплата к профилю, цвет — на рисунке там, где нет плёнки
         $this->mass = null;
-        if (!empty($c['mass_color_id'])) {
+        if (!empty($c['mass_color_id']) && !$alu) {
             $m = $this->catalog->color((int)$c['mass_color_id']);
             if (!empty($m['mass'])) {
                 $this->mass = $m;
@@ -242,6 +257,7 @@ final class Engine
         $this->extras($extras, $W, $H);
         $this->addonBars($W, $H);
         $this->lamination();
+        $this->coatingLine();
         $this->accessoryColors($extras);
         $this->kitRules($extras);
         $this->labor($W, $H, !empty($extras['install']));
@@ -4348,10 +4364,60 @@ final class Engine
         }
         $key = 'a' . $a['id'] . '|' . $g . ($note ? md5($note) : '');
         $this->line($key, $g, $a['sku'], $a['name'] . ($note ? " $note" : ''), $a['unit'], (float)$a['price'], $qty, $net, $o, $rule);
+        // Покрытие алюминия: красится видимый профиль (рама, створка, импост, штапик, порог, крышка фасада, свои доборы) — копим массу и метры
+        if ($this->coat && $a['unit'] === 'м' && (in_array($a['role'], ['frame', 'sash', 'sash_out', 'mullion', 'bead', 'threshold', 'fac_cap'], true)
+            || ($a['role'] === 'addon' && (int)($a['system_id'] ?? 0) === (int)$this->sys['id']))) {
+            $this->coatM += $qty;
+            $this->coatKg += $qty * (float)($a['weight_kg_m'] ?? 0);
+            $this->coatBase += $qty * (float)$a['price'];
+        }
         // Учёт в комплектовочной ведомости и закупке: на заказ (один раз) / не учитывать
         if (in_array($a['count_mode'] ?? 'item', ['order', 'none'], true)) $this->bom[$key]['count'] = $a['count_mode'];
         // Монтажная лента (tapeArticle): ширина — для закупки (своя ширина изделия — своей строкой)
         if (isset($a['_tape_w'])) $this->bom[$key] += ['tape_w' => (int)$a['_tape_w'], 'tape_own' => !empty($a['_tape_own'])];
+    }
+
+    /** Покрытие алюминия из изделия: coat = {out_id, in_id, out_ral, in_ral, out_hex, in_hex}; изнутри не задано — как снаружи. */
+    private function coatInit(mixed $co): ?array
+    {
+        if (!is_array($co)) return null;
+        $out = $this->catalog->coating((int)($co['out_id'] ?? 0));
+        if (!$out) return null;
+        $in = $this->catalog->coating((int)($co['in_id'] ?? 0)) ?? $out;
+        $r = ['out' => $out, 'in' => $in];
+        foreach (['out', 'in'] as $side) {
+            $row = $r[$side];
+            $src = $side === 'in' && empty($co['in_id']) ? 'out' : $side; // изнутри не задано — всё как снаружи
+            $ral = preg_match('/^[\p{L}\d][\p{L}\d .\-]{0,15}$/u', trim((string)($co[$src . '_ral'] ?? ''))) ? trim((string)$co[$src . '_ral']) : '';
+            $hex = preg_match('/^#[0-9a-f]{6}$/i', (string)($co[$src . '_hex'] ?? '')) ? strtolower((string)$co[$src . '_hex']) : null;
+            $byRal = !preg_match('/^#[0-9a-f]{6}$/i', (string)($row['hex'] ?? '')); // цвет по номеру RAL (окраска), иначе постоянный цвет покрытия
+            $r[$side . '_ral'] = $byRal ? $ral : '';
+            $r[$side . '_hex'] = $byRal ? ($hex ?? '#e9ebee') : (string)$row['hex'];
+            $r[$side . '_label'] = $row['name'] . ($byRal && $ral !== '' ? " $ral" : '');
+        }
+        return $r;
+    }
+
+    /** Строка «Покрытие профиля»: покраска по массе, по метрам или процентом от стоимости профиля; разное снаружи и изнутри — с доплатой. */
+    private function coatingLine(): void
+    {
+        if (!$this->coat || $this->coatM <= 0) return;
+        [$o, $i] = [$this->coat['out'], $this->coat['in']];
+        $two = $this->coat['out_label'] !== $this->coat['in_label'];
+        $mode = (string)$o['price_mode'];
+        $price = $two && $i['price_mode'] === $mode ? ((float)$o['price'] + (float)$i['price']) / 2 : (float)$o['price'];
+        if ($two) $price *= 1 + max(0.0, (float)str_replace(',', '.', (string)($this->set['coat_bicolor_pct'] ?? 0))) / 100;
+        $name = $two ? "снаружи {$this->coat['out_label']}, изнутри {$this->coat['in_label']}" : $this->coat['out_label'];
+        if ($mode === 'kg' && $this->coatKg <= 0) {
+            $this->warn('Покрытие считается за кг, а у профиля не указана масса погонного метра — покраска не посчитана');
+            return;
+        }
+        [$unit, $qty, $p] = match ($mode) {
+            'm' => ['м', $this->coatM, $price],
+            'pct' => ['компл', 1.0, round($this->coatBase * $price / 100, 2)],
+            default => ['кг', $this->coatKg, $price],
+        };
+        $this->line('coat', 'Покрытие профиля', '', "Покрытие: $name" . ($mode === 'pct' ? ' (' . rtrim(rtrim(number_format($price, 2, ',', ''), '0'), ',') . ' % от профиля)' : ''), $unit, round($p, 2), $qty, $qty, 17);
     }
 
     /** Цена профиля за кг в тенге: цена системы в её валюте × курс (курс не задан — предупреждение, цена как в тенге). */

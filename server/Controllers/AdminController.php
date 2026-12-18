@@ -87,6 +87,7 @@ final class AdminController
             'name' => 's', 'system_id' => 'in', 'article_id' => 'i', 'per' => 's', 'qty' => 'f', 'step_mm' => 'in', 'offset_mm' => 'i', 'min_qty' => 'i',
             'cond' => 's', 'round_up' => 'b', 'note' => 'so', 'active' => 'b', 'sort' => 'i',
         ],
+        'coatings' => ['name' => 's', 'kind' => 's', 'hex' => 'so', 'price_mode' => 's', 'price' => 'f', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
         'acc_colors' => ['element' => 's', 'name' => 's', 'hex' => 'hex', 'price_add' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b'],
         'doc_templates' => ['type' => 's', 'name' => 's', 'client_type' => 's', 'body' => 'lt', 'is_default' => 'b', 'active' => 'b'],
         'stages' => ['code' => 's', 'name' => 's', 'hint' => 'so', 'sort' => 'i', 'active' => 'b'],
@@ -104,6 +105,8 @@ final class AdminController
         'systems.kind' => ['window', 'door', 'facade'],
         'systems.material' => ['pvc', 'alu'],
         'systems.data_status' => ['ok', 'est'],
+        'coatings.kind' => ['ral', 'muar', 'anod', 'wood'],
+        'coatings.price_mode' => ['kg', 'm', 'pct'],
         'systems.price_kg_cur' => ['KZT', 'USD', 'RUB'],
         'articles.data_status' => ['ok', 'est'],
         'brands.kind' => ['profile', 'hardware'],
@@ -162,7 +165,7 @@ final class AdminController
             // Дилеры: общая скидка и монтаж дилерам — кто ведёт компанию или дилеров (право «пользователи»); отмена правки дилера — так же
             $table === 'settings' && $settingGrp === 'dealer', $table === 'dealers' => ['company', 'users'],
             $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders', 'object'], true) ? ['company'] : ['rules'],
-            in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors',
+            in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors', 'coatings',
                 'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'mosq_kit', 'reinf_catalog', 'wall_types', 'mount_fixings', 'seam_layers', 'install_services'], true) => ['catalog'],
             $table === 'product_templates' => ['rules', 'calc'],
             $table === 'doc_templates' => ['company'],
@@ -193,7 +196,7 @@ final class AdminController
     {
         $t = ['articles' => 'Материал', 'hw_articles' => 'Фурнитура', 'hw_items' => 'Состав фурнитуры', 'colors' => 'Цвет', 'glass' => 'Заполнение', 'systems' => 'Система',
             'settings' => 'Настройка', 'hardware' => 'Набор фурнитуры', 'hw_options' => 'Опция фурнитуры', 'kit_rules' => 'Правило комплектации', 'reinf_catalog' => 'Армирование',
-            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'bead_fit' => 'Штапик и уплотнитель', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'mosq_kit' => 'Комплект сетки', 'wall_types' => 'Тип стены', 'mount_fixings' => 'Крепёж монтажа', 'seam_layers' => 'Слой шва', 'install_services' => 'Услуга монтажа', 'glass_sheets' => 'Формат листа стекла', 'shop_stations' => 'Участок цеха'][$table] ?? $table;
+            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'coatings' => 'Покрытие алюминия', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'bead_fit' => 'Штапик и уплотнитель', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'mosq_kit' => 'Комплект сетки', 'wall_types' => 'Тип стены', 'mount_fixings' => 'Крепёж монтажа', 'seam_layers' => 'Слой шва', 'install_services' => 'Услуга монтажа', 'glass_sheets' => 'Формат листа стекла', 'shop_stations' => 'Участок цеха'][$table] ?? $table;
         $name = trim(implode(' ', array_filter([$row['sku'] ?? $row['code'] ?? null, $row['name'] ?? $row['label'] ?? $row['formula'] ?? null], fn($v) => $v !== null && $v !== ''))) ?: ('#' . ($row['id'] ?? ''));
         return "$t: " . mb_substr($name, 0, 120);
     }
@@ -206,6 +209,7 @@ final class AdminController
             'settings' => 'grp, sort, id',
             'stages' => 'sort, id',
             'acc_colors' => 'element, sort, id',
+            'coatings' => 'sort, id',
             'kit_rules' => 'sort, id',
             'systems' => 'sort, id',
             'glass' => 'sort, id',

@@ -19,6 +19,7 @@ const TABS = {
   reinf: { title: 'Армирование', lead: 'Стальные вкладыши: какое сечение к какому профилю подходит и что стоит в системе.' },
   addons: { title: 'Доборы и соединители', lead: 'Подставочные, расширители, пилястры, соединители блоков — по видам, с сечением.' },
   colors: { title: 'Цвета и ламинация', lead: 'Плёнки и профиль в массе: палитра, цена ламинации одной стороны за метр.' },
+  coatings: { title: 'Покрытия алюминия', lead: 'Окраска по RAL, муар, анодирование, декор: как считается покраска и цена.' },
   acc_colors: { title: 'Цвета комплектующих', lead: 'Ручки, накладки, уплотнитель, подоконник, отлив, сетка — базовый цвет и доплаты.' },
   glass: { title: 'Заполнения', lead: 'Стеклопакеты, стекло и панели: группа → вид → толщины. Опции стекла — ниже.' },
   hardware: { title: 'Фурнитура', lead: 'Каталоги товаров, наборы, опции створки и состав из Excel.' },
@@ -29,7 +30,7 @@ const TABS = {
 };
 const TAB_GROUPS = [
   { t: 'Профиль', k: ['systems', 'articles', 'reinf', 'addons'] },
-  { t: 'Цвет', k: ['colors', 'acc_colors'] },
+  { t: 'Цвет', k: ['colors', 'acc_colors', 'coatings'] },
   { t: 'Стекло и фурнитура', k: ['glass', 'hardware'] },
   { t: 'Монтаж и прочее', k: ['mount', 'sills', 'mosquito', 'suppliers'] },
 ];
@@ -41,6 +42,7 @@ const ICONS = {
   addons: ico('<rect x="3" y="2.5" width="10" height="8" rx="1"/><path d="M2 13.5h12M5 10.5v3M11 10.5v3"/>'),
   colors: ico('<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none" opacity=".35"/>'),
   acc_colors: ico('<path d="M5.5 2.5v11M5.5 6.5h7"/><circle cx="5.5" cy="6.5" r="1.7"/>'),
+  coatings: ico('<rect x="2.5" y="3" width="11" height="4" rx="1"/><path d="M8 7v2.5M6.5 9.5h3v4h-3z"/>'),
   glass: ico('<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M5.5 9.5l4-4M7.5 11l3-3"/>'),
   hardware: ico('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6 5 5M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/>'),
   sills: ico('<path d="M3.5 12V3h9v9"/><path d="M1.5 12.5h13"/><path d="M5.5 5h5v5h-5z"/>'),
@@ -309,6 +311,12 @@ export default {
         <p class="muted small">Рама, створка, импост, штапик, порог и каждый добор — отдельно (у них разная ширина). Ламинация изделия = Σ по профилям: метры × цена профиля × (1 + надбавка плёнки %).
           Пусто — цена плёнки из таблицы цветов. Начальные цены — 15 ₸ за мм видимой ширины (рама 63 мм → 950 ₸).</p>
         <editable-table table="articles" edit-only :cols="lamCols" :filter="lamFilterSys" group-by="system_id" :group-labels="lamGroupLabels" collapsible :row-sort="lamSort" @changed="patchLookup('articles', $event)"/>
+      </template>
+      <template v-else-if="table === 'coatings'">
+        <p class="muted small">Покрытие выбирается в изделии на алюминиевой системе (окошко «Цвет»). Покраска идёт в спецификацию отдельной строкой «Покрытие профиля»:
+          за кг окрашиваемого профиля, за погонный метр или процентом от стоимости профиля. Красятся рама, створка, импост, штапик, порог, крышка фасада и свои доборы системы.
+          «Образец» — цвет на чертеже для покрытий с постоянным цветом; пусто — цвет задаётся номером RAL в изделии. Доплата за разное покрытие снаружи и изнутри — «Правила конструктора → Параметры расчёта».</p>
+        <editable-table table="coatings" :cols="coatCols" :defaults="{ kind: 'ral', price_mode: 'kg', price: 0, sort: 100, active: 1 }"/>
       </template>
       <template v-else-if="table === 'acc_colors'">
         <div class="pal-g">
@@ -1151,6 +1159,15 @@ export default {
       { f: 'mass_pct', label: 'Доплата за массу, %', type: 'num', w: 90, hint: 'На сколько % дороже профиль (рама, створка, импост, штапик, доборы), окрашенный в массе' },
       { f: 'active', label: 'Вкл', type: 'bool' },
     ];
+    const coatCols = [
+      { f: 'name', label: 'Покрытие', type: 'text', w: 260 },
+      { f: 'kind', label: 'Вид', type: 'select', w: 140, options: [{ v: 'ral', t: 'окраска RAL' }, { v: 'muar', t: 'муар' }, { v: 'anod', t: 'анодирование' }, { v: 'wood', t: 'декор' }] },
+      { f: 'hex', label: 'Цвет на чертеже', type: 'text', w: 110, placeholder: 'по RAL', hint: 'Постоянный цвет покрытия в виде #c9ccd0 (анодирование, декор). Пусто — цвет задаётся номером RAL в изделии' },
+      { f: 'price_mode', label: 'Считать', type: 'select', w: 150, options: [{ v: 'kg', t: 'за кг профиля' }, { v: 'm', t: 'за пог. метр' }, { v: 'pct', t: '% от профиля' }] },
+      { f: 'price', label: 'Цена / %', type: 'num', w: 90 },
+      { f: 'note', label: 'Примечание', type: 'text', w: 200 },
+      { f: 'sort', label: '№', type: 'int', w: 55 }, { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
     const accCols = [
       { f: 'element', label: 'Элемент', type: 'select', w: 160,
         options: [{ v: 'handle', t: 'Ручка' }, { v: 'hinge_cover', t: 'Накладки на петли' }, { v: 'seal', t: 'Уплотнитель' }, { v: 'sill', t: 'Подоконник' }, { v: 'drip', t: 'Отлив' }, { v: 'slope', t: 'Откосы' }, { v: 'mosquito', t: 'Москитная сетка' }] },
@@ -1305,7 +1322,7 @@ export default {
       lamCols, lamFilter, lamSort, lamGroupLabels,
       wallCols, fixCols, fixGrpLabels, loadFix, SEAM_LABELS, seamCols, svcCols, mountFilter, mountArtCols,
       mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols,
-      articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, systemCols, supplierCols,
+      articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };
   },

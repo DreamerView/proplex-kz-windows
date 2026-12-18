@@ -291,6 +291,18 @@ final class HwKit
         return $how !== '' && (string)($it['art_cam'] ?? '') === 'v' && $sashCam !== '' && $sashCam !== 'v' ? 'v' : $sashCam;
     }
 
+    /** Почему строка состава не подходит створке $dims = [ширина, высота, масса] по своим пределам; '' — подходит. */
+    public static function misfit(array $x, array $dims): string
+    {
+        $in = fn($v, $a, $b) => ($a === null || $a === '' || $v >= (float)$a) && ($b === null || $b === '' || (float)$b == 0 || $v <= (float)$b);
+        $rng = fn($a, $b) => ($a !== null && $a !== '' ? 'от ' . (float)$a : '') . ($b !== null && $b !== '' && (float)$b != 0 ? ($a !== null && $a !== '' ? ' ' : '') . 'до ' . (float)$b : '');
+        [$w, $h, $kg] = $dims;
+        if (!$in($w, $x['w_from'] ?? null, $x['w_to'] ?? null)) return 'ширина створки ' . round($w) . ' мм, деталь — ' . $rng($x['w_from'] ?? null, $x['w_to'] ?? null) . ' мм';
+        if (!$in($h, $x['h_from'] ?? null, $x['h_to'] ?? null)) return 'высота створки ' . round($h) . ' мм, деталь — ' . $rng($x['h_from'] ?? null, $x['h_to'] ?? null) . ' мм';
+        if (!$in($kg, $x['kg_from'] ?? null, $x['kg_to'] ?? null)) return 'масса створки ' . round($kg) . ' кг, деталь — ' . $rng($x['kg_from'] ?? null, $x['kg_to'] ?? null) . ' кг';
+        return '';
+    }
+
     /**
      * Замены для детали: другие детали того же узла и типа открывания (для выбора в створке).
      * С параметрами створки — только подходящие ей: та же сторона (у зацепов — тот же вид: на цапфу / свой),
@@ -300,16 +312,7 @@ final class HwKit
     {
         // $dims = [ширина, высота, масса створки]: замена, чьи пределы створке не подходят, помечается bad (причина) —
         // на экране её выбрать нельзя
-        $in = fn($v, $a, $b) => ($a === null || $a === '' || $v >= (float)$a) && ($b === null || $b === '' || (float)$b == 0 || $v <= (float)$b);
-        $rng = fn($a, $b) => ($a !== null && $a !== '' ? 'от ' . (float)$a : '') . ($b !== null && $b !== '' && (float)$b != 0 ? ($a !== null && $a !== '' ? ' ' : '') . 'до ' . (float)$b : '');
-        $badOf = function (array $x) use ($dims, $in, $rng): string {
-            if (!$dims) return '';
-            [$w, $h, $kg] = $dims;
-            if (!$in($w, $x['w_from'] ?? null, $x['w_to'] ?? null)) return 'ширина створки ' . round($w) . ' мм, деталь — ' . $rng($x['w_from'] ?? null, $x['w_to'] ?? null) . ' мм';
-            if (!$in($h, $x['h_from'] ?? null, $x['h_to'] ?? null)) return 'высота створки ' . round($h) . ' мм, деталь — ' . $rng($x['h_from'] ?? null, $x['h_to'] ?? null) . ' мм';
-            if (!$in($kg, $x['kg_from'] ?? null, $x['kg_to'] ?? null)) return 'масса створки ' . round($kg) . ' кг, деталь — ' . $rng($x['kg_from'] ?? null, $x['kg_to'] ?? null) . ' кг';
-            return '';
-        };
+        $badOf = fn(array $x): string => $dims ? self::misfit($x, $dims) : '';
         $slot = (string)($it['slot'] ?? '');
         if ($slot === '') return [];
         $tilt = fn($x) => (bool)preg_match('/зацеп\s+откидн/ui', (string)($x['name'] ?? ''));

@@ -42,7 +42,7 @@ export default {
           <div class="list">
             <router-link v-for="o in c.orders" :key="o.id" :to="'/orders/' + o.id" class="list__row">
               <div><b>№ {{ o.number }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span> <span class="muted">· {{ date(o.created_at) }}</span><br>
-                <small class="muted">{{ o.object_address || 'адрес не указан' }} · {{ o.items_qty }} изд.</small></div>
+                <small class="muted">{{ o.object_address || 'адрес не указан' }} · {{ o.items_qty }} изд.<template v-if="+o.items_qty > 0"> · <a :href="'/orders/' + o.id + '?drawing=1'" target="_blank" rel="noopener" title="Чертёж изделий заказа — без цен" @click.stop>чертёж</a></template></small></div>
               <span class="pill" :class="'pill--' + tone[o.status]">{{ o.status_label }}</span>
               <div class="r"><b>{{ money(o.total) }}</b><br><small :class="o.debt > 0 && o.status !== 'lost' ? 'text-danger' : 'muted'">долг {{ money(o.debt) }}</small></div>
             </router-link>

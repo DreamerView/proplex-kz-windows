@@ -359,6 +359,7 @@ export default {
           : { key: 'lock', label: 'Закрыть замком', icon: 'lockf', hint: 'состав и цены не будут меняться' });
       }
       out.push({ sep: true }, { key: 'kp', label: 'Печать КП', icon: 'print', hint: 'коммерческое предложение', off: empty });
+      if (can('calc')) out.push({ key: 'drawing', label: 'Чертёж', icon: 'doc', hint: 'изделия заказа без цен — размеры, деления, масса', off: empty });
       if (can('docs')) out.push({ key: 'invoice', label: 'Счёт на оплату', icon: 'doc', hint: invoiceHint(o), off: empty });
       return out;
     });
@@ -371,6 +372,7 @@ export default {
       else if (it.key === 'lock' || it.key === 'unlock') setLock(o, it.key === 'lock');
       // окно открывается сразу в обработчике щелчка — иначе Safari / iPad его не пустят
       else if (it.key === 'kp') openTab('/orders/' + o.id + '/kp?print=1');
+      else if (it.key === 'drawing') openTab('/orders/' + o.id + '?drawing=1');
       else if (it.key === 'invoice') printInvoice(o);
     }
     async function copyOrder(o) {

@@ -2753,6 +2753,8 @@ final class Engine
                 // Зацеп под цапфы другого вида, чем у створки (деталь заменена на схеме), — замены того же вида (ZVP.K/45 → ZVP.K/40)
                 $rc = array_map('strval', (array)($row['cams'] ?? []));
                 $altParams = $rc && !in_array((string)($params['cam'] ?? ''), $rc, true) ? ['cam' => $rc[0]] + $params : $params;
+                // Деталь поставлена вручную (замена на схеме), а створке по своим пределам не подходит — предупредить
+                if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
                 $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash', 'cam' => (string)($it['_art']['cam'] ?? $it['art_cam'] ?? ''),
                     'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]),
@@ -3115,6 +3117,7 @@ final class Engine
             // Ручки двух цветов: деталь в цвет ручки — по комплекту на каждую сторону, каждый своим цветом
             $two = ($it['color_by'] ?? '') === 'handle' && $this->twoHandles;
             if ($two) $colNote = ' (снаружи — ' . $this->twoHandles[0]['name'] . ', изнутри — ' . ($this->twoHandles[1]['name'] ?? 'базовая') . ')';
+            if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
             $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => $slot,
                 'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
                 'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params, [$w, $h, $kg])] + ($two ? ['two' => true] : []);

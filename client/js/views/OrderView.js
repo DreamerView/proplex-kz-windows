@@ -47,7 +47,7 @@ export default {
           <span class="ov-sp"></span>
           <nav v-if="o.items.length" class="ov-tools" aria-label="Работа с заказом">
             <router-link :to="'/orders/' + o.id + '/kp'" title="Коммерческое предложение">КП</router-link>
-            <a v-if="dwgItems.length" href="#" title="Чертёж изделий заказа на печать — без цен: размеры, деления, масса" @click.prevent="openDrawing">Чертёж</a>
+            <a v-if="dwgItems.length" href="#" title="Чертёж изделий заказа на печать — без цен: размеры, деления, масса" @click.prevent="openDrawing()">Чертёж</a>
             <!-- Заказ уже в цехе: раскрой, стекло и документы — в задании -->
             <router-link v-for="j in o.jobs || []" :key="'j' + j.id" :to="'/jobs/' + j.id"
                          :title="'Задание в цех ' + j.number + (JOB_ST[j.status] ? ' — ' + JOB_ST[j.status] : '') + ': состав, раскрой, стекло, документы и доска этапов'">Задание {{ jobNo(j) }}</router-link>
@@ -756,7 +756,7 @@ export default {
     const canCalc = computed(() => can('calc') && !locked.value);
     /** Чертёж изделий заказа (страница /calc/drawing): по снимкам расчёта — без цен. */
     const dwgItems = computed(() => (can('calc') ? (o.value?.items || []).filter((it) => it.snapshot?.geometry && !it.snapshot.geometry.item) : []));
-    function openDrawing() {
+    function openDrawing(here = false) {
       const items = dwgItems.value.map((it) => {
         const sn = it.snapshot, glassKg = (sn.geometry.cells || []).reduce((a, ce) => a + (ce.parts || []).reduce((b, p) => b + (+p.kg || 0), 0), 0);
         return { name: it.name || 'Изделие', quantity: +it.quantity || 1, geometry: sn.geometry, description: sn.description || {}, hardware: [], profiles: [],
@@ -765,8 +765,10 @@ export default {
       try {
         localStorage.setItem('drawing.draft', JSON.stringify({ ts: new Date().toISOString(), manager: '', client: o.value.client?.name || '', address: o.value.object_address || '', items }));
       } catch { return; }
-      window.open(router.resolve('/calc/drawing').href, '_blank');
+      if (here === true) router.replace('/calc/drawing'); else window.open(router.resolve('/calc/drawing').href, '_blank');
     }
+    // Открыли заказ со ссылкой «Чертёж» (список заказов, карточка клиента: ?drawing=1) — сразу показать чертёж в этой вкладке
+    if (route.query.drawing) { const stopDw = watch(() => o.value?.items, (items) => { if (!items) return; stopDw(); if (dwgItems.value.length) openDrawing(true); }, { immediate: true }); }
     const canPay = computed(() => can('payments'));
 
     // ----- Заказ дилера: упаковка, изменение (вернуть на правку, отказать) -----

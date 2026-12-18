@@ -321,6 +321,12 @@ export default {
             <path :d="fr.innerPath" class="prof-outline"/>
           </g>
         </template>
+        <!-- Алюминиевая дверь с глухарями: низ рамы под глухими частями (порог — только под створками) -->
+        <g v-for="(fb, fi) in layer === 'sash' ? [] : g.frame_bottoms || []" :key="'fb' + fi" class="frame">
+          <rect :x="fb.x" :y="fb.y" :width="fb.w" :height="fb.h" :fill="color" class="face"/>
+          <rect :x="fb.x" :y="fb.y" :width="fb.w" :height="fb.h" :fill="'url(#' + uid + 'bb)'" class="prof-edge"/>
+          <rect :x="fb.x" :y="fb.y" :width="fb.w" :height="fb.h" class="prof-outline"/>
+        </g>
         <rect v-for="(t, ti) in layer === 'sash' ? [] : thresholds" :key="'th' + ti" :x="t.x" :y="t.y" :width="t.w" :height="t.h" class="threshold" :class="{ 'threshold--pvc': t.kind === 'pvc' }" :style="t.kind === 'pvc' ? { fill: color } : null"/>
 
         <!-- Соединители блоков: планка, труба, труба с адаптером, угловой квадрат -->

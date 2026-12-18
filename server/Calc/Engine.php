@@ -439,6 +439,19 @@ final class Engine
             // Порог — только у блока, который стоит на низу изделия, и если у его системы есть порог
             $keep = $this->threshold;
             $this->threshold = $this->wantThreshold && abs($y + $h - $this->productH) < 1 && $this->thresholdArticle() !== null;
+            $segKeep = $this->thSeg;
+            $this->thSeg = [];
+            if ($this->threshold && ($this->sys['material'] ?? 'pvc') === 'alu') {
+                // Глухие части к низу — подряд идущие сливаются в один отрезок (низ рамы под ними цельный)
+                $rs = [];
+                foreach ($this->bottomRanges($node, $x, $w) as $r) {
+                    $last = count($rs) - 1;
+                    if ($last >= 0 && !$r[2] && !$rs[$last][2]) $rs[$last][1] = $r[1]; else $rs[] = $r;
+                }
+                $doors = count(array_filter($rs, fn($r) => $r[2]));
+                if ($doors === 0) $this->threshold = false;          // внизу нет двери — порог не нужен
+                elseif ($doors < count($rs)) $this->thSeg = $rs;    // дверь и глухари — порог только под дверью
+            }
             $this->count['frame_m'] += 2 * ($w + $h) / 1000;
             $outKeep = $this->unitOut;
             $this->unitOut = self::hasOutDoor($node);
@@ -456,6 +469,7 @@ final class Engine
             if ($this->isFacade()) $this->facadeBars($x, $y, $w, $h);
             $this->unitBox = $boxKeep;
             $this->threshold = $keep;
+            $this->thSeg = $segKeep;
             $this->unitOut = $outKeep;
             $this->sys = $sysKeep;
             $this->roles = $rolesKeep;
@@ -1288,6 +1302,35 @@ final class Engine
     private bool $wantThreshold = false;
     /** Вид порога: alu | pvc. */
     private string $thresholdKind = '';
+    /**
+     * Алюминиевая дверь с глухими частями внизу (боковые глухари): порог только под дверными створками, под глухими
+     * частями — низ рамы из профиля системы; стойки рамы и импосты у двери — до пола. Отрезки низа блока слева направо:
+     * [x0, x1, дверь?] по осям импостов. Пусто — порог на всю ширину (как раньше) или его нет.
+     */
+    private array $thSeg = [];
+
+    /** Отрезки низа узла: [x0, x1, дверь?]; штульповая пара — одним дверным отрезком. */
+    private function bottomRanges(array $node, float $x, float $w): array
+    {
+        if (!isset($node['split'])) return [[$x, $x + $w, str_starts_with((string)($node['sash'] ?? 'fixed'), 'door')]];
+        $ch = array_values($node['children'] ?? []);
+        $n = count($ch);
+        if ($n < 2) return [[$x, $x + $w, false]];
+        if (($node['split'] ?? 'v') === 'h') return $this->bottomRanges($ch[$n - 1], $x, $w);
+        if (!empty($node['shtulp']) && $n === 2) return [[$x, $x + $w, true]];
+        try { $sizes = $this->normalizeSizes($node['sizes'] ?? [], $n, $w, ''); } catch (\Throwable) { return [[$x, $x + $w, false]]; }
+        $out = [];
+        $pos = $x;
+        foreach ($ch as $i => $c) { array_push($out, ...$this->bottomRanges($c, $pos, $sizes[$i])); $pos += $sizes[$i]; }
+        return $out;
+    }
+
+    /** Есть ли внизу узла дверная створка. */
+    private function doorAtBottom(array $node): bool
+    {
+        foreach ($this->bottomRanges($node, 0, 10000) as $r) if ($r[2]) return true;
+        return false;
+    }
 
     /** Артикул порога текущей системы: ПВХ — своей системы или общий (threshold_pvc), алюминиевый — системы. */
     private function thresholdArticle(): ?array
@@ -1344,6 +1387,30 @@ final class Engine
             // У торца 90° (на пороге) отступ армирования свой, если задан: длина = стойка − отступ 45° − отступ 90°
             $sq = $this->sysNum('reinf_inset_sq');
             $this->reinf('reinf_frame', $H, $sq !== null ? ((float)$s['reinf_inset'] + $sq) / 2 : null);
+        }
+        if ($this->thSeg) {
+            // Порог только под дверью: отрезки между стойками и импостами (импосты у двери — до пола); под глухими
+            // частями — низ рамы (рез 90° с обеих сторон), под дверью — порог
+            $fhh = (float)$s['frame_h'];
+            $mh = (float)$s['mullion_h'] / 2;
+            foreach ($this->thSeg as [$x0, $x1, $door]) {
+                $l = abs($x0 - $ox) < 1 ? $ox + $fhh : $x0 + $mh;
+                $r = abs($x1 - ($ox + $W)) < 1 ? $ox + $W - $fhh : $x1 - $mh;
+                $span = round($r - $l, 1);
+                if ($door) {
+                    $len = $span + 2 * (float)$s['threshold_add'];
+                    $this->profileArticle($this->thresholdArticle(), $len, 'Порог (под створкой)', false, 90, 'threshold');
+                    $this->count['joint_threshold'] += 2;
+                    $this->geo['thresholds'][] = ['x' => $l, 'y' => $oy + $H - (float)$s['threshold_h'], 'w' => $span, 'h' => (float)$s['threshold_h'], 'kind' => 'alu'];
+                } else {
+                    $this->profile('frame', $span, 'Рама низ (под глухой частью)', true, 90, 'frame', $this->outFace());
+                    $this->count['joint_t_mech'] += 2;
+                    $this->geo['frame_bottoms'][] = ['x' => $l, 'y' => $oy + $H - $fhh, 'w' => $span, 'h' => $fhh];
+                }
+            }
+            $this->count['joint_corner_frame'] += 2;
+            $this->geo['threshold'] = $this->geo['thresholds'][count($this->geo['thresholds']) - 1] ?? null;
+            return;
         }
         $len = $W - 2 * (float)$s['frame_h'] + 2 * (float)$s['threshold_add'];
         $pvc = $this->thresholdKind === 'pvc';
@@ -1436,6 +1503,7 @@ final class Engine
             'f' => (float)$this->sys['frame_h'],
             'm' => $this->sys['mullion_h'] / 2,
             't' => (float)$this->sys['threshold_h'],
+            // 'o' — до пола (импост у двери с порогом только под створкой); 's' — штульп: свет до оси, створки сходятся без импоста
             default => 0.0, // 's' — штульп: свет до оси, створки сходятся без импоста
         };
     }
@@ -1469,12 +1537,16 @@ final class Engine
             $slide = $vertical && !$shtulp && count(array_filter($children, fn($ch) => !isset($ch['split']) && str_starts_with((string)($ch['sash'] ?? ''), 'slide'))) === $n;
             if ($slide) $this->slideGroup($x, $y, $w, $h, $sizes, $b);
             $join = $shtulp ? 's' : ($slide ? 'z' : 'm');
+            // Порог только под дверью: низ части — порог, если внизу у неё дверь, иначе рама; импост рядом с дверью — до пола
+            $seg = $vertical && $this->thSeg && $b['b'] === 't';
+            $doorB = $seg ? array_map(fn($ch) => $this->doorAtBottom($ch), $children) : [];
             $pos = 0.0;
             foreach ($children as $i => $child) {
                 $cb = $b;
                 if ($vertical) {
                     if ($i > 0) $cb['l'] = $join;
                     if ($i < $n - 1) $cb['r'] = $join;
+                    if ($seg) $cb['b'] = $doorB[$i] ? 't' : 'f';
                     if ($slide) $this->slideRail[$this->childPath($path, $i)] = $i % 2;
                     $this->walk($child, $x + $pos, $y, $sizes[$i], $h, $cb, $this->childPath($path, $i), $glassId);
                 } else {
@@ -1486,7 +1558,7 @@ final class Engine
                 if ($i < $n - 1 && !$shtulp && !$slide) {
                     $pil = $node['pilasters'][$i] ?? null;
                     $vertical
-                        ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $b['b']], $path, $i, $pil)
+                        ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $seg ? ($doorB[$i] || $doorB[$i + 1] ? 'o' : 'f') : $b['b']], $path, $i, $pil)
                         : $this->mullion(false, $y + $pos, $x, $w, [$b['l'], $b['r']], $path, $i, $pil);
                 }
             }
@@ -1543,6 +1615,8 @@ final class Engine
         }
         $weld = $s['mullion_joint'] === 'weld';
         $bar = $to - $from + 2 * ($weld ? (float)$s['weld_allow'] : (float)$s['mullion_add']);
+        // Торец на полу (импост у двери с порогом под створкой) — в раму не заходит: прибавки на этом торце нет
+        if ($ends[1] === 'o') $bar -= $weld ? (float)$s['weld_allow'] : (float)$s['mullion_add'];
         $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion', $this->outFace());
         $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
         $this->count['mullion']++;

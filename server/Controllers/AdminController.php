@@ -107,7 +107,7 @@ final class AdminController
         'systems.kind' => ['window', 'door', 'facade'],
         'systems.material' => ['pvc', 'alu'],
         'systems.data_status' => ['ok', 'est'],
-        'hw_kits.opening' => ['turn', 'tilt_turn', 'tilt', 'slide', 'door', 'door_hinge', 'door_handle', 'door_lock', 'door_cyl', 'door_strike', 'door_closer'],
+        'hw_kits.opening' => ['turn', 'tilt_turn', 'tilt', 'slide', 'door', 'door_hinge', 'door_handle', 'door_lock', 'door_cyl', 'door_strike', 'door_closer', 'slide_handle'],
         'hw_kits.data_status' => ['ok', 'est'],
         'coatings.kind' => ['ral', 'muar', 'anod', 'wood'],
         'coatings.price_mode' => ['kg', 'm', 'pct', 'none'],

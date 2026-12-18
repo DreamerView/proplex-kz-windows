@@ -2745,6 +2745,12 @@ final class Engine
             if (str_contains($lName, 'многозапор')) $this->warn("Створка $n: многозапорный замок открывается нажимным гарнитуром — с ручкой-скобой не откроется");
             elseif (preg_match('/защ[её]лк/u', $lName)) $this->warn("Створка $n: ручка-скоба не нажимает защёлку — нужен замок с роликом или нажимной гарнитур");
         }
+        // Раздвижная створка: длинная ручка (node.slide_handle = {id, qty}: qty 1 — с одной стороны, 2 — с двух)
+        if ($open === 'slide' && !empty($node['slide_handle']['id'])) {
+            foreach ($this->catalog->hwKits() as $k) {
+                if ($k['opening'] === 'slide_handle' && (int)$k['id'] === (int)$node['slide_handle']['id']) $parts[] = [$k, max(1, min(4, (int)($node['slide_handle']['qty'] ?? 1)))];
+            }
+        }
         $noKit = (int)($node['hw_kit_id'] ?? 0) === -1; // «без комплекта — по позициям»
         if (!$kits && !$parts) return false;
         $black = ($this->c['hw_color'] ?? '') === 'black';

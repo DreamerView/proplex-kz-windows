@@ -712,6 +712,19 @@ export default {
                       <option v-for="k in kitsFor(selNode)" :key="k.id" :value="k.id">{{ k.name }}</option>
                       <option v-if="isDoor(selNode.sash) && doorPartCats.length" :value="-1">без комплекта — по позициям</option>
                     </select></label>
+                  <!-- Алюминиевая раздвижная створка: длинная ручка с одной или с двух сторон -->
+                  <div v-if="aluKits && !multiSel && String(selNode.sash || '').startsWith('slide') && slideHandles.length" class="cm__wide cm-dparts">
+                    <span class="cm__label">Длинная ручка <small class="muted">· тяговая, вдоль створки</small></span>
+                    <div class="cm-dparts__row">
+                      <select :value="selNode.slide_handle?.id || ''" @change="setSlideHandle('id', +$event.target.value)">
+                        <option value="">— обычная, по комплекту —</option>
+                        <option v-for="k in slideHandles" :key="k.id" :value="k.id">{{ (k.brand ? k.brand + ' ' : '') + k.name }}</option></select>
+                      <div v-if="selNode.slide_handle?.id" class="seg">
+                        <button type="button" :class="{ 'is-active': (selNode.slide_handle.qty || 1) === 1 }" @click="setSlideHandle('qty', 1)" title="Ручка только с одной стороны (вторая сторона — обычная или без ручки)">с одной стороны</button>
+                        <button type="button" :class="{ 'is-active': selNode.slide_handle.qty === 2 }" @click="setSlideHandle('qty', 2)" title="Ручки с двух сторон створки">с двух</button></div>
+                      <button v-if="!dealer" type="button" class="icon-btn icon-btn--xs" title="Новый товар: длинная ручка другой фирмы, своя цена" @click="openNewGood({ mode: 'door', d: { k: '__slide', t: 'Длинная ручка', q: 1 } })">＋</button>
+                    </div>
+                  </div>
                   <!-- Алюминиевая дверь по позициям: петли, ручка, замок, цилиндр, ответная планка, доводчик -->
                   <div v-if="aluKits && !multiSel && isDoor(selNode.sash) && doorPartCats.length" class="cm__wide cm-dparts">
                     <span class="cm__label">Дверь по позициям <small class="muted">· добавляются к комплекту или вместо него</small></span>
@@ -3126,7 +3139,7 @@ export default {
       } else {
         newGood.value = { ...o, mat, brand: '', name: o.d.t.replace(/и$/, 'я').replace(/^Петля$/, 'Петля дверная'), sku: '', price: null, kg: null,
           title: o.d.t.toLowerCase() + ' двери',
-          hint: 'Появится в списке «' + o.d.t + '» у всех алюминиевых дверей и сразу встанет в эту створку.' };
+          hint: 'Появится в списке «' + o.d.t + '» у всех алюминиевых ' + (o.d.k === '__slide' ? 'раздвижных створок' : 'дверей') + ' и сразу встанет в эту створку.' };
       }
     }
     async function saveNewGood() {
@@ -3145,16 +3158,24 @@ export default {
             name: g.name, unit: g.it.unit || 'шт', price: +g.price || 0, screws: 0, locks: 0, mount_on: g.it.mount === 'frame' ? 'frame' : 'sash', note: matNote || null, sort: 100, active: 1 })).data;
           kitSwap(g.it, -row.id);
         } else {
-          const row = (await api.adminCreate('hw_kits', { name: g.name, brand: g.brand, sku: g.sku || null, opening: 'door_' + g.d.k, kg_to: +g.kg || null, price: +g.price || 0, price_black: 0,
+          const slide = g.d.k === '__slide';
+          const row = (await api.adminCreate('hw_kits', { name: g.name, brand: g.brand, sku: g.sku || null, opening: slide ? 'slide_handle' : 'door_' + g.d.k, kg_to: +g.kg || null, price: +g.price || 0, price_black: 0,
             note: matNote || null, data_status: 'ok', data_source: 'заведено из конструктора', sort: 100, active: 1 })).data;
           catalog.value = await capi.catalog(true);
-          const d = doorPartCats.value.find((x) => x.k === g.d.k) || g.d;
-          setDoorPart(d, 'id', row.id);
+          if (slide) setSlideHandle('id', row.id);
+          else setDoorPart(doorPartCats.value.find((x) => x.k === g.d.k) || g.d, 'id', row.id);
         }
         newGood.value = null;
       } catch (e) {
         g.err = e.message || 'Не сохранилось';
       } finally { g.busy = false; }
+    }
+    /** Длинные ручки раздвижной створки (справочник «Комплекты фурнитуры», вид «раздвижка: длинная ручка»). */
+    const slideHandles = computed(() => (catalog.value?.hw_kits || []).filter((x) => x.opening === 'slide_handle'));
+    function setSlideHandle(what, v) {
+      const n = selNode.value;
+      if (what === 'id') n.slide_handle = v ? { id: v, qty: n.slide_handle?.qty || 1 } : undefined;
+      else if (n.slide_handle) n.slide_handle = { ...n.slide_handle, qty: v };
     }
     function setAluHw(v) {
       if (v === 'none') { c.value.extras.no_hw = true; return; }
@@ -6537,7 +6558,7 @@ export default {
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)
       dealer, dealEnd, P, dealerMk, retailAll: computed(() => (+t.value.quantity === qtyNow.value && t.value.retail_total != null ? +t.value.retail_total
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
-      draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
+      draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,

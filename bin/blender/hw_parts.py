@@ -31,7 +31,7 @@ PART_YAW = {'keeper_agb': 0.0,
             # остальные — как сцена их рисунка в parts.js: петли и накладки — HY 0,25, винт — 0,2, детали вдоль планки — без поворота
             'support_agb': 0.25, 'covers_agb_top': 0.25, 'covers_agb_bottom': 0.25, 'screw_agb': 0.2, 'pin_agb': 0.0,
             'dss_agb': 0.0, 'dss_keeper_agb': 0.0, 'joint_plate_agb': 0.0, 'cam_agb': 0.0, 'cam_agb9': 0.0, 'cam_agb_rivet': 0.0,
-            'gearbox_agb': 0.0}
+            'gearbox_agb': 0.0, 'hinge_sash_bottom_agb': 0.25, 'hinge_frame_bottom_agb': 0.25}
 # Свой взгляд на деталь: ответная планка — лицом, сверху-спереди (как 8.1 на листе AGB: видны пальцы и два самореза),
 # в натуральную величину (без сжатия глубины схемы)
 PART_K = {'keeper_agb': 2.2}
@@ -603,10 +603,62 @@ def gearbox_agb():
     return {'objs': [body, ring, tab, back] + rivets, 'holdout': [plate_holdout(-60, 70)]}
 
 
+def cyl_x(name, x0, x1, y, z, r, seg=32):
+    """Цилиндр вдоль x (пальцы петель)."""
+    bm = bmesh.new()
+    a = [bm.verts.new((x0, y + r * math.cos(2 * P * i / seg), z + r * math.sin(2 * P * i / seg))) for i in range(seg)]
+    b = [bm.verts.new((x1, y + r * math.cos(2 * P * i / seg), z + r * math.sin(2 * P * i / seg))) for i in range(seg)]
+    for i in range(seg):
+        j = (i + 1) % seg
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+    bm.faces.new(list(reversed(a)))
+    bm.faces.new(b)
+    return mesh_obj(name, bm)
+
+
+def _hole_y(body, x, z, r, cs, y_face=-2.4):
+    """Отверстие сквозь пластину (лицо — y_face) с зенковкой радиуса cs."""
+    boolean(body, lathe('h', [(0, y_face - 1), (r, y_face - 1), (r, 1.5), (0, 1.5)], (x, z), 'y', 28))
+    if cs:
+        boolean(body, lathe('cs', [(0, y_face - 0.2), (cs, y_face - 0.2), (r, y_face + cs - r), (0, y_face + cs - r)], (x, z), 'y', 32))
+
+
+def hinge_sash_bottom_agb():
+    """Нижняя петля створки A509220700 (лист AGB 6.4; hingeSashBottomAgb): плоская пластина с волнистой кромкой, два пальца Ø6 в створку."""
+    H, w, t = 60.0, 14.0, 2.4
+    edge = [(0, 0), (w, 0), (w, 12), (w - 1.6, 14), (w, 16), (w, H - 16), (w - 2.2, H - 12), (w - 1.2, H - 8), (w, H - 6),
+            (w, H - 2)] + arc(w - 2, H - 2, 2, 0, P / 2, 6) + [(0, H)]
+    body = prism_xz('sn', edge, -t, 0)
+    _hole_y(body, 7, 10, 1.5, 3.0, -t)
+    _hole_y(body, 7, H / 2, 1.1, 2.2, -t)
+    plate = finish(body, mat('steel'), bevel=0.25)
+    pins = []
+    for z in (10, H - 10):
+        pn = cyl_x('pin', -15, 0.2, -1.2, z, 3)
+        pins.append(finish(pn, mat('steel'), bevel=0.35, seg=3))
+    return {'objs': [plate] + pins}
+
+
+def hinge_frame_bottom_agb():
+    """Нижняя петля рамы A508120700 (лист AGB 6.3; hingeFrameBottomAgb): длинная узкая пластина — отверстие, отверстие с зенковкой, паз регулировки; штифты Ø6."""
+    H, w, t = 76.0, 13.0, 2.4
+    body = prism_xz('rn', rr(-w / 2, 0, w / 2, H, [0, 0, 2.6, 2.6]), -t, 0)
+    _hole_y(body, 0, H - 7, 1.3, 0, -t)
+    _hole_y(body, 0, H - 17, 1.4, 3.2, -t)
+    # окно регулировки — прямоугольное, с малыми скруглениями (лист 6.3)
+    boolean(body, prism_xz('slot', rr(-2.6, 6, 2.6, H - 28, 0.5), -t - 1, 1))
+    plate = finish(body, mat('steel'), bevel=0.25)
+    pins = []
+    for z in (8, H - 30):
+        pins.append(finish(cyl_x('pin', -w / 2 - 10, -w / 2 + 0.2, -1.2, z, 3), mat('steel'), bevel=0.35, seg=3))
+    return {'objs': [plate] + pins}
+
+
 PARTS = {'keeper_agb': keeper_agb, 'keeper_cap_agb': keeper_cap_agb, 'support_agb': support_agb, 'pin_agb': pin_agb,
          'covers_agb_top': covers_agb_top, 'covers_agb_bottom': covers_agb_bottom, 'dss_agb': dss_agb, 'screw_agb': screw_agb,
          'dss_keeper_agb': dss_keeper_agb, 'joint_plate_agb': joint_plate_agb, 'micro_agb': micro_agb,
-         'cam_agb': cam_agb, 'cam_agb9': cam_agb9, 'cam_agb_rivet': cam_agb_rivet, 'gearbox_agb': gearbox_agb}
+         'cam_agb': cam_agb, 'cam_agb9': cam_agb9, 'cam_agb_rivet': cam_agb_rivet, 'gearbox_agb': gearbox_agb,
+         'hinge_sash_bottom_agb': hinge_sash_bottom_agb, 'hinge_frame_bottom_agb': hinge_frame_bottom_agb}
 
 
 # ---------- съёмка и выгрузка ----------

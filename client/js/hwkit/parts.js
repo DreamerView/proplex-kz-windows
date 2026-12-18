@@ -56,6 +56,9 @@ const PHOTO = {
   cam_agb9: [-7.21, -11.62, 14.43, 12.09, 0.0],
   cam_agb_rivet: [-6.43, -2.54, 12.86, 5.61, 0.0],
   gearbox_agb: [-39.0, -2.69, 96.0, 30.93, 0.0],
+  // нижние петли AGB (листы 6.4, 6.3) — в ракурсе петель (HY)
+  hinge_sash_bottom_agb: [-15.9, -61.37, 31.07, 62.66, 0.25],
+  hinge_frame_bottom_agb: [-17.37, -77.14, 25.29, 78.63, 0.25],
 };
 const photoUrl = (name) => new URL('../../img/hw/' + name + '.webp', import.meta.url).href;
 /** Клеймо есть только у ответной планки: у неё для зеркальной схемы своя картинка «_m». */
@@ -917,10 +920,54 @@ function stampY(sc, x, z, text) {
   sc.raw('<text transform="translate(' + R(x) + ' ' + R(-z) + ') rotate(-90)' + flipT() + '" font-size="3.6" font-family="Arial, sans-serif" font-weight="700" fill="#59626c" fill-opacity=".85" text-anchor="middle">' + text + '</text>');
 }
 /**
- * 9. Петля створки нижняя (лист AGB, 6.4): плоская пластина с волнистой кромкой, сбоку — два пальца Ø6 (входят в профиль створки),
- * у нижнего пальца — отверстие под саморез.
+ * 9. Петля створки нижняя SN: Г-образная пластина — крыло на саморезах с двумя пальцами (входят в нижнюю петлю рамы)
+ * и второе крыло со скруглённым верхом; регулировка +3/−2 мм.
  */
 function hingeSashBottom() {
+  const sc = scene({ yaw: HY }), H = 56;
+  slab(sc, [-1.2, 6.6], [1, 0], rrect(0, 0, 11, H - 4, [0, 0, 5.5, 5.5]), 2.2, M.steel);
+  onV(sc, [-1.2, 6.6], [1, 0], band(4.4, 6.6, 9, H - 14, 'round', 'round'), '#3b424a', null, 2.22);
+  const o = [-1.2, 6.6], d = [0, -1];
+  slab(sc, o, d, rrect(0, 0, 12, H, [0, 0, 1.6, 1.6]), 2.4, M.steel);
+  screwV(sc, o, d, 6, 21, 2.4, 2.9);
+  screwV(sc, o, d, 6, 35, 2.4, 2.9);
+  stampV(sc, o, d, 9.6, H / 2, 2.42, 'SN', 2.6);
+  for (const z of [9, H - 9]) {
+    solid(sc, YZ(circ(0.6, z, 1.7, 22), -19.5), YZ(circ(0.6, z, 2.5, 22), -18.4), M.steel, { smooth: true });
+    px(sc, circ(0.6, z, 2.5, 22), -18.4, -3.6, M.steel, { smooth: true, caps: false });
+  }
+  return sc;
+}
+/**
+ * 10. Петля рамы нижняя RN: узкая пластина на раме (саморез, клеймо «RN», два отверстия), палец оси перед ней
+ * и литой корпус внизу с винтом регулировки ±2 мм.
+ */
+function hingeFrameBottom() {
+  const sc = scene({ yaw: HY }), H = 64;
+  py(sc, rrect(-6.5, 12, 6.5, H, [0, 0, 2.4, 2.4]), 0, 2.4, M.steel);
+  const o = [-6.5, 0], d = [1, 0];
+  screwV(sc, o, d, 6.5, H - 6.5, 0, 3.2);
+  onY(sc, circ(0, H - 16, 1.4, 16), -0.02, '#15191d');
+  stampV(sc, o, d, 6.5, H - 26, 0.02, 'RN', 3.4);
+  sinkY(sc, 0, 33, 0, 2.6); sinkY(sc, 0, 22, 0, 2.6);
+  // корпус регулировки — вынесен вперёд, винт ±2 мм на лице
+  pz(sc, rrect(-8, -14, 10, 2.4, [2.6, 2.6, 0.8, 0.8], 5), 0, 12.5, M.zinc);
+  onY(sc, circ(-1.5, 6.2, 3.4, 26), -14.01, '#3a4148');
+  onY(sc, circ(-1.5, 6.2, 1.7, 6), -14.02, '#0f1215');
+  // кронштейн к пальцу и палец оси
+  py(sc, rrect(2.4, 12.5, 6.4, 20, [0, 0, 1, 1]), -6, 0, M.zinc);
+  solid(sc, XY(circ(4.4, -8, 4.4, 30), 12.5), XY(circ(4.4, -8, 3.2, 30), 14.5), M.steel, { smooth: true, caps: false });
+  pz(sc, circ(4.4, -8, 3.1, 30), 14.5, H - 12, M.steel, { smooth: true });
+  pz(sc, circ(4.4, -8, 3.16, 30), H - 18, H - 17.3, M.dark, { smooth: true, caps: false });
+  return sc;
+}
+/**
+ * Нижняя петля створки AGB (A509220700, лист 6.4): плоская пластина с волнистой кромкой, сбоку — два пальца Ø6 (входят в профиль створки),
+ * у нижнего пальца — отверстие под саморез.
+ */
+function hingeSashBottomAgb(o = {}) {
+  const ph = photo('hinge_sash_bottom_agb', o);
+  if (ph) return ph;
   const sc = scene({ yaw: HY }), H = 60, w = 14, t = 2.4;
   const edge = [[0, 0], [w, 0], [w, 12], [w - 1.6, 14], [w, 16], [w, H - 16], [w - 2.2, H - 12], [w - 1.2, H - 8], [w, H - 6], [w, H - 2], ...arc(w - 2, H - 2, 2, 0, Math.PI / 2, 3), [0, H]];
   for (const z of [10, H - 10]) {
@@ -934,20 +981,22 @@ function hingeSashBottom() {
   return sc;
 }
 /**
- * 10. Петля рамы нижняя (лист AGB, 6.3): длинная узкая пластина на раме — отверстие, отверстие с зенковкой под саморез
- * и длинный паз со скруглёнными концами (регулировка по высоте), штифты Ø6 — в раму.
+ * Нижняя петля рамы AGB (A508120700, лист 6.3): длинная узкая пластина на раме — отверстие, отверстие с зенковкой под саморез
+ * и прямоугольное окно регулировки, штифты Ø6 — в раму.
  */
-function hingeFrameBottom() {
+function hingeFrameBottomAgb(o = {}) {
+  const ph = photo('hinge_frame_bottom_agb', o);
+  if (ph) return ph;
   const sc = scene({ yaw: HY }), H = 76, w = 13, t = 2.4;
   for (const z of [8, H - 30]) {
-    px(sc, circ(1.2, z, 3, 22), -10, 0, M.steel, { smooth: true });
-    sc.face(YZ(circ(1.2, z, 3, 22), -10.01), shade(M.steel, [-1, 0, 0]), '#6f7882');
+    px(sc, circ(-1.2, z, 3, 22), -w / 2 - 10, -w / 2, M.steel, { smooth: true });
+    sc.face(YZ(circ(-1.2, z, 3, 22), -w / 2 - 10.01), shade(M.steel, [-1, 0, 0]), '#6f7882');
   }
   py(sc, rrect(-w / 2, 0, w / 2, H, [0, 0, 2.6, 2.6]), -t, 0, M.steel);
   onY(sc, circ(0, H - 7, 1.3, 16), -t - 0.02, '#15191d');
   sinkY(sc, 0, H - 17, -t, 3.2);
-  onY(sc, band(6, H - 28, -2.6, 2.6, 'round', 'round').map(([a, b]) => [b, a]), -t - 0.01, '#3b424a', '#262b30');
-  onY(sc, band(8, H - 30, -1.4, 1.4, 'round', 'round').map(([a, b]) => [b, a]), -t - 0.02, '#1b1f24');
+  // окно регулировки — прямоугольное
+  onY(sc, rrect(-2.6, 6, 2.6, H - 28, 0.5), -t - 0.01, '#1b1f24', '#262b30');
   return sc;
 }
 /**
@@ -1209,6 +1258,8 @@ export const PARTS = [
   { key: 'pin', no: 7, sku: 'ST', name: 'Штифт петли рамы верхней', about: 'Ось верхней петли: соединяет ножницы с петлёй рамы.', mount: 'frame', slot: 'hinge_top', view: 'up', build: pin },
   { key: 'hinge_sash_top', no: 8, sku: 'SV', name: 'Петля створки верхняя', about: 'Гнутая пластина на три самореза и втулка оси — соединяется с ножницами.', mount: 'sash', slot: 'hinge_top', view: 'up', build: hingeSashTop },
   { key: 'hinge_sash_bottom', no: 9, sku: 'SN', name: 'Петля створки нижняя', about: 'Г-образная пластина с двумя пальцами — садится на нижнюю петлю рамы; регулировка +3/−2 мм.', mount: 'sash', slot: 'hinge_bottom', view: 'up', build: hingeSashBottom },
+  { key: 'hinge_sash_bottom_agb', no: 0, sku: 'A50922', name: 'Петля створки нижняя AGB', about: 'Плоская пластина с волнистой кромкой и двумя пальцами Ø6 — они входят в профиль створки.', mount: 'sash', slot: 'hinge_bottom', view: 'up', build: hingeSashBottomAgb },
+  { key: 'hinge_frame_bottom_agb', no: 0, sku: 'A50812', name: 'Петля рамы нижняя AGB', about: 'Длинная узкая пластина на раме: отверстия под саморезы, паз регулировки, штифты Ø6.', mount: 'frame', slot: 'hinge_bottom', view: 'up', build: hingeFrameBottomAgb },
   { key: 'hinge_frame_bottom', no: 10, sku: 'RN', name: 'Петля рамы нижняя', about: 'Несёт вес створки: палец оси и корпус с винтом регулировки ±2 мм.', mount: 'frame', slot: 'hinge_bottom', view: 'up', build: hingeFrameBottom },
   { key: 'mid_lock', no: 11, sku: 'XUF', name: 'Средний запор (удлинитель)', about: 'Удлинитель с цапфой на длинной стороне — дополнительная точка запирания.', mount: 'sash', slot: 'mid_lock', view: 'edge', build: (o) => extension({ L: 240, both: true, sku: 'XUF.400-1', ...o }) },
   { key: 'keeper_tilt', no: 12, sku: 'XZSP', name: 'Зацеп откидной', about: 'Ответная планка у нижнего угла со стороны ручки: держит цапфу, когда створку откидывают.', mount: 'frame', slot: 'striker', view: 'edge', build: keeperTilt },

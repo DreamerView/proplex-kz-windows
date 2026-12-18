@@ -413,8 +413,9 @@ export function sashKit(cell, colors = {}) {
       kit.push({ key: 'pin', hinge: 'top', dx: 68, dy: -44, sku: pinItem?.sku || i.sku });
     } else if (top) kit.push({ key: 'hinge_sash_top', hinge: 'top', dx: 30, dy: -62, sku: i.sku });
     // нижние петли — у угла створки, одна возле другой: петля створки пальцами Ø6 — в створку, петля рамы — рядом
-    else if (frame) kit.push({ key: 'hinge_frame_bottom', hinge: 'bottom', dx: 78, dy: 44, sku: i.sku });
-    else kit.push({ key: 'hinge_sash_bottom', hinge: 'bottom', dx: 40, dy: 30, sku: i.sku });
+    // у AGB — свои нижние петли (листы 6.3, 6.4)
+    else if (frame) kit.push({ key: agb ? 'hinge_frame_bottom_agb' : 'hinge_frame_bottom', hinge: 'bottom', dx: agb ? 84 : 78, dy: 44, sku: i.sku });
+    else kit.push({ key: agb ? 'hinge_sash_bottom_agb' : 'hinge_sash_bottom', hinge: 'bottom', dx: 40, dy: 30, sku: i.sku });
   }
   const cover = items.find((i) => i.slot === 'cover');
   if (cover && hingeItems.length && agb) {

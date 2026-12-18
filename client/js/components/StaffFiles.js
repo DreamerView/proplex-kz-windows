@@ -1,5 +1,6 @@
 import { uploadFile, shrinkImage, LIMITS, fileSize } from '../upload.js';
 import { api } from '../api.js';
+import SelfieCamera, { canSelfie } from './SelfieCamera.js';
 
 /** Ячейки профиля: фото и удостоверение (две стороны). Фото уменьшаем на телефоне, удостоверение — крупнее, чтобы читалось. */
 const SLOTS = [
@@ -31,16 +32,19 @@ export default {
           <div v-else class="btn-row btn-row--tight">
             <label class="btn btn--sm" :class="{ 'btn--ghost': file(s) }">
               {{ file(s) ? 'Заменить' : 'Загрузить' }}
-              <input type="file" :accept="LIMITS[s.purpose].accept" hidden @change="pick(s, $event)">
+              <input :ref="'f_' + s.slot" type="file" :accept="LIMITS[s.purpose].accept" hidden @change="pick(s, $event)">
             </label>
+            <button v-if="s.slot === 'photo' && !userId && camOk" type="button" class="btn btn--ghost btn--sm" @click="cam = s">Сфотографироваться</button>
             <button v-if="file(s)" type="button" class="btn btn--ghost btn--sm" @click="remove(s)">Удалить</button>
           </div>
         </div>
       </div>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
+      <selfie-camera v-if="cam" :max="cam.max" @shot="selfie" @close="cam = null" @fallback="camFallback" />
     </div>
   `,
-  data: () => ({ busy: '', pct: 0, error: '', LIMITS }),
+  components: { SelfieCamera },
+  data: () => ({ busy: '', pct: 0, error: '', LIMITS, cam: null, camOk: canSelfie() }),
   computed: {
     slots() { return this.only ? SLOTS.filter((s) => this.only.includes(s.slot)) : SLOTS; },
   },
@@ -49,10 +53,22 @@ export default {
     file(s) { return this.staff?.[s.slot] || null; },
     isImg(f) { return /^image\//.test(f.mime); },
     when(at) { return at ? String(at).slice(8, 10) + '.' + String(at).slice(5, 7) + '.' + String(at).slice(0, 4) : ''; },
-    async pick(s, ev) {
+    pick(s, ev) {
       const raw = ev.target.files && ev.target.files[0];
       ev.target.value = '';
-      if (!raw) return;
+      if (raw) this.send(s, raw);
+    },
+    camFallback() {
+      this.cam = null;
+      [].concat(this.$refs.f_photo || [])[0]?.click(); // в том же нажатии — браузер откроет выбор (там и камера телефона)
+    },
+    /** Своё фото с камеры в программе — как было на экране при съёмке (без разворота). */
+    selfie(file) {
+      const s = this.cam;
+      this.cam = null;
+      this.send(s, file);
+    },
+    async send(s, raw) {
       this.error = '';
       this.busy = s.slot;
       this.pct = 0;

@@ -618,3 +618,23 @@ a.shopnow__p:hover, a.shopnow__more:hover { border-color: var(--c-primary-line);
 .tr-dlr th.c, .tr-dlr td.c { text-align: center; vertical-align: middle; white-space: nowrap; }
 .tr-dlr tr.is-off td { opacity: .6; }
 .tr-dlr__t { margin: 1px 4px 1px 0; }
+
+/* Селфи в программе: снимок такой же, как на экране (зеркало), без разворота камерой телефона */
+body.selfie-open { overflow: hidden; }
+.selfie { position: fixed; inset: 0; z-index: 2000; display: grid; grid-template-rows: 1fr auto; background: #0d0f12; color: #fff; }
+.selfie__stage { position: relative; display: grid; place-items: center; overflow: hidden; min-height: 0; }
+.selfie__video, .selfie__still { width: 100%; height: 100%; object-fit: cover; }
+.selfie__video { transform: scaleX(-1); }
+.selfie__oval { position: absolute; left: 50%; top: 46%; width: min(62vw, 46vh); aspect-ratio: 3 / 4; transform: translate(-50%, -50%); border: 3px dashed rgb(255 255 255 / 70%); border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 28%); }
+.selfie__msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(86vw, 420px); margin: 0; text-align: center; font-size: 16px; line-height: 1.45; }
+.selfie__msg--err { padding: 14px 16px; border-radius: 12px; background: rgb(255 255 255 / 10%); }
+.selfie__bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: #0d0f12; }
+.selfie__bar > :first-child { justify-self: start; }
+.selfie__bar > :last-child { grid-column: 3; justify-self: end; }
+.selfie__bar > .selfie__shoot { grid-column: 2; justify-self: center; }
+.selfie__btn { min-height: 48px; padding: 10px 18px; border: 1px solid rgb(255 255 255 / 35%); border-radius: 12px; background: transparent; color: #fff; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.selfie__btn--ok { background: var(--c-ok, #2e8b57); border-color: transparent; }
+.selfie__btn--gap { visibility: hidden; }
+.selfie__shoot { display: grid; place-items: center; width: 74px; height: 74px; padding: 0; border: 4px solid #fff; border-radius: 50%; background: transparent; cursor: pointer; }
+.selfie__shoot i { width: 58px; height: 58px; border-radius: 50%; background: #fff; transition: transform .1s; }
+.selfie__shoot:active i { transform: scale(.9); }

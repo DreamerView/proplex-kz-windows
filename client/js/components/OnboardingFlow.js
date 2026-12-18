@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { loadMe } from '../auth.js';
 import { uploadFile, shrinkImage, LIMITS } from '../upload.js';
 import InstallHint from './InstallHint.js';
+import SelfieCamera, { canSelfie } from './SelfieCamera.js';
 
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const pad = (n) => String(n).padStart(2, '0');
@@ -55,7 +56,7 @@ const DOCS = [{ slot: 'doc', t: 'Лицевая сторона' }, { slot: 'doc2
  */
 export default {
   name: 'OnboardingFlow',
-  components: { DateParts, InstallHint },
+  components: { DateParts, InstallHint, SelfieCamera },
   props: { d: { type: Object, required: true } },
   emits: ['update'],
   template: `
@@ -119,10 +120,11 @@ export default {
           <span v-if="busy === 'photo'" class="ob-prog">{{ Math.round(pct * 100) }}%</span>
         </div>
         <ul class="ob-tips"><li>Лицо крупно, смотрите в камеру</li><li>Светлый фон, хороший свет</li><li>Без очков, кепки и капюшона</li></ul>
-        <label class="cab-big" :class="[d.staff.photo ? 'cab-big--ghost' : 'cab-big--test', { 'is-busy': busy }]">
+        <button type="button" class="cab-big" :class="d.staff.photo ? 'cab-big--ghost' : 'cab-big--test'" :disabled="!!busy" @click="openCam">
           {{ d.staff.photo ? 'Переснять' : 'Сфотографироваться' }}
-          <input type="file" class="ob-file" :accept="LIMITS.photo.accept" capture="user" :disabled="!!busy" @change="upload('photo', $event)">
-        </label>
+        </button>
+        <input ref="camFile" type="file" class="ob-file" :accept="LIMITS.photo.accept" capture="user" tabindex="-1" aria-hidden="true" @change="upload('photo', $event)">
+        <selfie-camera v-if="cam" @shot="selfie" @close="cam = false" @fallback="camFallback" />
         <label class="ob-alt" :class="{ 'is-busy': busy }">или выбрать готовое фото
           <input type="file" class="ob-file" :accept="LIMITS.photo.accept" :disabled="!!busy" @change="upload('photo', $event)"></label>
         <button v-if="d.staff.photo" type="button" class="cab-big cab-big--test" :disabled="!!busy" @click="next">Дальше</button>
@@ -192,7 +194,7 @@ export default {
   `,
   data() {
     return {
-      step: '', busy: '', pct: 0, error: '', fe: {}, showPw: false, STEPS, DOCS, LIMITS,
+      step: '', busy: '', pct: 0, error: '', fe: {}, showPw: false, cam: false, STEPS, DOCS, LIMITS,
       CHECK: { password: 'Свой пароль', photo: 'Фото', data: 'ФИО, дата рождения, телефон, дата выхода', doc: 'Удостоверение личности' },
       pw: { login: this.d.user.login || '', password: '', password2: '' },
       f: { name: this.d.user.name || '', phone: this.d.user.phone || '+7 ', birth_date: this.d.staff.birth_date || '', hired_on: this.d.staff.hired_on || '' },
@@ -255,10 +257,27 @@ export default {
         this.next();
       } catch (e) { this.fail(e); } finally { this.busy = ''; }
     },
-    async upload(slot, ev) {
+    /** «Сфотографироваться»: своя камера — снимок как на экране (без разворота); не умеет браузер — камера телефона. */
+    openCam() {
+      if (this.busy) return;
+      this.error = '';
+      if (canSelfie()) this.cam = true;
+      else this.$refs.camFile?.click();
+    },
+    camFallback() {
+      this.cam = false;
+      this.$refs.camFile?.click(); // в том же нажатии — браузер откроет выбор
+    },
+    selfie(file) {
+      this.cam = false;
+      this.send('photo', file);
+    },
+    upload(slot, ev) {
       const raw = ev.target.files && ev.target.files[0];
       ev.target.value = '';
-      if (!raw) return;
+      if (raw) this.send(slot, raw);
+    },
+    async send(slot, raw) {
       this.busy = slot;
       this.pct = 0;
       this.error = '';

@@ -2510,6 +2510,24 @@ export default {
       if (!sys) return;
       applyTemplate(t);
       c.value.system_id = sys.id;
+      if (t.sideFixed) {
+        // Глухие блоки — оконной системой того же бренда, ближайшей по глубине к раздвижной; соединитель — свой у этих систем
+        // или общий бренда, иначе общий H-профиль; соединитель меняется после выбора, как у любого составного изделия
+        const wins = aluSystems.value.filter((s) => s.kind === 'window' && !/раздвиж/i.test(s.name));
+        const win = wins.sort((a, b) => Math.abs(+a.depth_mm - +sys.depth_mm) - Math.abs(+b.depth_mm - +sys.depth_mm))[0];
+        const kinds = ['h', 'strip', 'pipe', 'plate'];
+        const conn = (catalog.value?.addons || []).filter((a) => kinds.includes(a.conn_kind)
+          && ([sys.id, win?.id].includes(+a.system_id) || (!a.system_id && a.fit_brand && a.fit_brand === sys.brand)))
+          .sort((a, b) => kinds.indexOf(a.conn_kind) - kinds.indexOf(b.conn_kind))[0]
+          // своего нет — общий H-профиль (системы разной глубины: расчёт сам советует H-профиль)
+          || (catalog.value?.addons || []).find((a) => a.conn_kind === 'h' && !a.system_id && !a.fit_brand);
+        const cn = conn ? { article_id: conn.id } : {};
+        const gap = conn ? connectorGap(catalog.value, cn) : 0;
+        const r = c.value.root, side = 1000, mid = 2000;
+        Object.assign(r, { sizes: [side, mid, side], gaps: [gap, gap], connectors: [{ ...cn }, { ...cn }] });
+        if (win) for (const k of [0, 2]) r.children[k].system_id = win.id;
+        c.value.width = 2 * side + mid + 2 * gap;
+      }
       if (t.group === 'door') {
         const parts = {};
         for (const r of aluSetRows.value) if (r.row) parts[r.k] = { id: r.row.id, qty: r.qty };

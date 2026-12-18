@@ -37,6 +37,9 @@ export const ALU_TEMPLATES = [
 
   { id: 'as2', group: 'slide', name: 'Раздвижная, 2 створки', note: '', w: 2000, h: 2200, root: () => split('v', [cell('slide_r'), cell('slide_l')]) },
   { id: 'as3', group: 'slide', name: 'Раздвижная, 3 створки', note: '', w: 3000, h: 2200, root: () => split('v', [cell('slide_r'), cell('slide_l'), cell('slide_l')]) },
+  // Глухие окна по бокам раздвижки — отдельными блоками своей (оконной) системы, через соединитель (ConstructorView.applyAlu)
+  { id: 'as2f', group: 'slide', name: 'Раздвижная 2 створки + глухие по бокам', note: 'три блока через соединитель', w: 4000, h: 2200, sideFixed: true,
+    root: () => ({ split: 'v', join: true, sizes: [1000, 2000, 1000], children: [cell(), split('v', [cell('slide_r'), cell('slide_l')]), cell()] }) },
   { id: 'as4', group: 'slide', name: 'Раздвижная, 4 створки', note: 'сходятся в середине', w: 4000, h: 2200, root: () => split('v', [cell('slide_r'), cell('slide_l'), cell('slide_r'), cell('slide_l')]) },
 
   { id: 'af32', group: 'facade', kind: 'facade', name: 'Фасад 3 × 2', note: '', w: 3900, h: 3300, root: () => split('v', [0, 1, 2].map(() => split('h', [cell('fixed'), cell('fixed')], [950, 2350]))) },

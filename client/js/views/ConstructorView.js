@@ -4249,6 +4249,30 @@ export default {
       if (c.value.hardware_id) c.value.hardware_id = pick('window', c.value.hardware_id);
       if (c.value.door_hardware_id) c.value.door_hardware_id = pick('door', c.value.door_hardware_id);
     });
+    // Алюминий: сменили систему, а заполнение (изделия или ячейки) не встаёт в её штапики — берём ближайшее подходящее
+    // (того же вида стекла, если есть; затем ближе по толщине). У ПВХ и у блоков со своей системой заполнение не трогаем.
+    watch(() => c.value?.system_id, () => {
+      if (!c.value || swapping || !isAluSystem.value) return;
+      const spans = catalog.value.systems.find((x) => +x.id === +c.value.system_id)?.glass_spans;
+      if (!spans?.length) return;
+      const ok = (g) => spans.some((r) => +g.thickness >= r[0] && +g.thickness <= r[1]);
+      const fit = (id) => {
+        const cur = catalog.value.glass.find((g) => g.id === id);
+        if (!cur || cur.kind === 'panel' || ok(cur)) return id;
+        const best = glassList.value.filter((g) => g.kind === cur.kind && +g.active !== 0 && ok(g))
+          .sort((x, y) => (x.subgroup === cur.subgroup ? 0 : 1) - (y.subgroup === cur.subgroup ? 0 : 1)
+            || Math.abs(x.thickness - cur.thickness) - Math.abs(y.thickness - cur.thickness) || y.thickness - x.thickness)[0];
+        return best ? best.id : id;
+      };
+      if (c.value.glass_id) c.value.glass_id = fit(c.value.glass_id);
+      const walk = (n) => {
+        if (!n || n.system_id) return;
+        if (n.glass_id) n.glass_id = fit(n.glass_id);
+        for (const ch of n.children || []) walk(ch);
+        for (const ch of n.inner?.children || []) walk(ch);
+      };
+      walk(c.value.root);
+    });
     const OPEN_KINDS = [
       { base: 'fixed', label: 'Глухая', title: 'Глухое остекление' },
       { base: 'turn', label: 'Поворот', title: 'Поворотная створка' },

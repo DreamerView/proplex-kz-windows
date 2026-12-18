@@ -1055,6 +1055,38 @@ final class Engine
             $pts = [[0, $H], [$ax, 0], [$W, $H]];
             return [array_map(fn($i) => ['type' => 'line', 'a' => $pts[$i], 'b' => $pts[($i + 1) % 3]], range(0, 2)), null];
         }
+        $poly = fn(array $pts) => [array_map(fn($i) => ['type' => 'line', 'a' => $pts[$i], 'b' => $pts[($i + 1) % count($pts)]], array_keys($pts)), null];
+        // Круг: две полуокружности (верхняя и нижняя) — диаметр по меньшей стороне, по центру габарита
+        if ($type === 'circle') {
+            $r = min($W, $H) / 2;
+            $c = ['cx' => $W / 2, 'cy' => $H / 2, 'r' => $r];
+            return [[['type' => 'arc', 'a' => [$W / 2 - $r, $H / 2], 'b' => [$W / 2 + $r, $H / 2]] + $c,
+                ['type' => 'arc', 'a' => [$W / 2 + $r, $H / 2], 'b' => [$W / 2 - $r, $H / 2]] + $c], null];
+        }
+        // Четверть круга: прямой угол слева внизу, дуга от левого верхнего угла к правому нижнему
+        if ($type === 'quarter') {
+            $r = min($W, $H);
+            return [[['type' => 'line', 'a' => [0, $H], 'b' => [0, $H - $r]],
+                ['type' => 'arc', 'a' => [0, $H - $r], 'b' => [$r, $H], 'cx' => 0.0, 'cy' => (float)$H, 'r' => $r],
+                ['type' => 'line', 'a' => [$r, $H], 'b' => [0, $H]]], null];
+        }
+        // «Домик»: прямые стенки высотой wall и двускатный верх с коньком по центру
+        if ($type === 'house') {
+            $wall = max(150, min($H - 100, (float)($sh['wall'] ?? $H * 0.6)));
+            return $poly([[0, $H], [0, $H - $wall], [$W / 2, 0], [$W, $H - $wall], [$W, $H]]);
+        }
+        // Ромб: вершины в серединах сторон габарита
+        if ($type === 'rhomb') return $poly([[0, $H / 2], [$W / 2, 0], [$W, $H / 2], [$W / 2, $H]]);
+        // Шестиугольник: вершины слева и справа, срез углов cut по ширине
+        if ($type === 'hexagon') {
+            $cut = max(50, min($W / 2 - 50, (float)($sh['cut'] ?? $W / 4)));
+            return $poly([[0, $H / 2], [$cut, 0], [$W - $cut, 0], [$W, $H / 2], [$W - $cut, $H], [$cut, $H]]);
+        }
+        // Восьмиугольник: срез четырёх углов на cut
+        if ($type === 'octagon') {
+            $cut = max(50, min(min($W, $H) / 2 - 50, (float)($sh['cut'] ?? min($W, $H) * 0.2929)));
+            return $poly([[0, $H - $cut], [0, $cut], [$cut, 0], [$W - $cut, 0], [$W, $cut], [$W, $H - $cut], [$W - $cut, $H], [$cut, $H]]);
+        }
         // Арка: прямые стенки, дуга сверху с подъёмом rise (не больше половины ширины)
         $rise = max(50, min($W / 2, $H - 150, (float)($sh['rise'] ?? $W / 4)));
         $R = ($W * $W / 4 + $rise * $rise) / (2 * $rise);
@@ -1157,6 +1189,13 @@ final class Engine
         }
         $meet = function (int $i, int $j) use ($edges, $lines, $d) {
             // точка пересечения смещённых сторон i (конец) и j (начало)
+            if ($lines[$i] === null && $lines[$j] === null) {
+                // две дуги одной окружности (круг): точка стыка — по радиусу на меньшую окружность
+                $a = $edges[$j];
+                $vx = $a['a'];
+                $k = ($a['r'] - $d) / ($a['r'] ?: 1);
+                return [$a['cx'] + ($vx[0] - $a['cx']) * $k, $a['cy'] + ($vx[1] - $a['cy']) * $k];
+            }
             foreach ([[$i, $j], [$j, $i]] as [$p, $q]) {
                 if ($lines[$p] === null) {
                     // дуга p и прямая q: пересечение окружности радиуса r−d с прямой q
@@ -1230,7 +1269,15 @@ final class Engine
         $xs = $ys = [];
         foreach ($edges as $e) {
             $xs[] = $e['a'][0]; $ys[] = $e['a'][1];
-            if ($e['type'] === 'arc') $ys[] = $e['cy'] - $e['r']; // верх дуги
+            if ($e['type'] !== 'arc') continue;
+            // крайние точки окружности, которые лежат на дуге (обход по часовой): за касательной в начале и до касательной в конце
+            [$t1, $t2] = [self::edgeDir($e, true), self::edgeDir($e, false)];
+            foreach ([[0, -1], [1, 0], [0, 1], [-1, 0]] as [$ux, $uy]) {
+                $p = [$e['cx'] + $ux * $e['r'], $e['cy'] + $uy * $e['r']];
+                if (($p[0] - $e['a'][0]) * $t1[0] + ($p[1] - $e['a'][1]) * $t1[1] < -1e-6) continue;
+                if (($p[0] - $e['b'][0]) * $t2[0] + ($p[1] - $e['b'][1]) * $t2[1] > 1e-6) continue;
+                $xs[] = $p[0]; $ys[] = $p[1];
+            }
         }
         return [min($xs), min($ys), max($xs) - min($xs), max($ys) - min($ys)];
     }
@@ -1248,7 +1295,8 @@ final class Engine
         $n = count($edges);
         $fh = (float)$s['frame_h'];
         $weld = (float)$s['weld_allow'];
-        $names = ['trapezoid' => 'Трапеция', 'triangle' => 'Треугольник', 'arch' => 'Арка'];
+        $names = ['trapezoid' => 'Трапеция', 'triangle' => 'Треугольник', 'arch' => 'Арка', 'circle' => 'Круг', 'quarter' => 'Четверть круга', 'house' => 'Домик',
+            'rhomb' => 'Ромб', 'hexagon' => 'Шестиугольник', 'octagon' => 'Восьмиугольник'];
         [$keep, $keepCell] = [$this->ctx, $this->ctxCell];
         [$this->ctx, $this->ctxCell] = ['frame', false];
         $bendM = 0.0;
@@ -1302,7 +1350,7 @@ final class Engine
         if ($bendM > 0) {
             $this->line('lab_arch', 'Работа: сборка', '', 'Гибка арки (рама и штапик)', 'м', (float)($this->set['arch_bend_m'] ?? 0), $bendM, $bendM, 61);
         }
-        if (in_array($type, ['trapezoid', 'triangle'], true) && (float)($this->set['shape_labor'] ?? 0) > 0) {
+        if (in_array($type, ['trapezoid', 'triangle', 'house', 'rhomb', 'hexagon', 'octagon'], true) && (float)($this->set['shape_labor'] ?? 0) > 0) {
             $this->line('lab_shape', 'Работа: сборка', '', 'Сборка фигурного окна', 'шт', (float)$this->set['shape_labor'], 1, 1, 61);
         }
         $this->fillsInfo[] = [self::edgesArea($light) / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];

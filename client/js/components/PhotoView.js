@@ -1280,29 +1280,51 @@ export default {
         {
           let seed = 7;
           const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-          // Туя: вытянутая крона из трёх неровных ярусов с разным тоном зелени, короткий ствол
-          const thujaMats = ['#2f5d34', '#3a6c3c', '#28522e'].map((c) => keep(new T.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true })));
+          // Зелень — из множества мелких «комков» хвои / листвы (один InstancedMesh на дерево, у каждого комка свой тон):
+          // туя — узкая колонна, плотная и чуть неровная; лиственное дерево — ствол и раскидистая крона
+          const leafGeo = keep(new T.IcosahedronGeometry(1, 0));
+          const leafMat = keep(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true }));
           const bark = keep(new T.MeshStandardMaterial({ color: '#5a4334', roughness: 1 }));
+          const tint = new T.Color(), cDark = new T.Color(), cLight = new T.Color(), mtx = new T.Matrix4(), q4 = new T.Quaternion(), eul = new T.Euler(), v3 = new T.Vector3(), sc3 = new T.Vector3();
+          const blobs = (n, place, c0, c1) => {
+            const im = new T.InstancedMesh(leafGeo, leafMat, n);
+            cDark.set(c0); cLight.set(c1);
+            for (let k = 0; k < n; k++) {
+              const b = place(k / n);                         // { x, y, z, r, sy, t } — центр, радиус, вытянутость, доля света 0…1
+              eul.set(rnd() * 3, rnd() * 3, rnd() * 3);
+              mtx.compose(v3.set(b.x, b.y, b.z), q4.setFromEuler(eul), sc3.set(b.r, b.r * (b.sy || 1), b.r));
+              im.setMatrixAt(k, mtx);
+              im.setColorAt(k, tint.copy(cDark).lerp(cLight, Math.max(0, Math.min(1, b.t + (rnd() - 0.5) * 0.35))));
+            }
+            im.instanceMatrix.needsUpdate = true;
+            if (im.instanceColor) im.instanceColor.needsUpdate = true;
+            im.castShadow = true;
+            root.add(im);
+          };
           const thuja = (x, z, y0, h) => {
-            const r = h * 0.125;
-            const trunk = new T.Mesh(keep(new T.CylinderGeometry(r * 0.16, r * 0.2, h * 0.12, 8)), bark);
-            trunk.position.set(x, y0 + h * 0.06, z);
+            const R = h * 0.15;
+            const trunk = new T.Mesh(keep(new T.CylinderGeometry(R * 0.14, R * 0.18, h * 0.1, 8)), bark);
+            trunk.position.set(x, y0 + h * 0.05, z);
             root.add(trunk);
-            [[0.06, 0.72, 1], [0.3, 0.56, 0.86], [0.54, 0.46, 0.62]].forEach(([from, len, k], n) => {
-              const geo = keep(new T.ConeGeometry(r * k, h * len, 11, 5));
-              const pos = geo.attributes.position;
-              for (let q = 0; q < pos.count; q++) {          // неровная хвоя: точки чуть сдвинуты
-                if (Math.abs(pos.getY(q) - h * len / 2) < 1) continue;
-                pos.setX(q, pos.getX(q) * (0.88 + rnd() * 0.24));
-                pos.setZ(q, pos.getZ(q) * (0.88 + rnd() * 0.24));
-              }
-              geo.computeVertexNormals();
-              const m = new T.Mesh(geo, thujaMats[n]);
-              m.position.set(x, y0 + h * (from + len / 2), z);
-              m.rotation.y = rnd() * 3;
-              m.castShadow = true;
-              root.add(m);
-            });
+            // профиль колонны: у земли чуть уже, шире всего на четверти высоты, кверху сходит в острую макушку
+            const prof = (t) => (t < 0.22 ? 0.62 + 0.38 * (t / 0.22) : Math.pow(1 - (t - 0.22) / 0.78, 0.75));
+            blobs(520, () => {
+              const t = Math.pow(rnd(), 0.8), a = rnd() * Math.PI * 2, rr = R * prof(t) * (0.45 + 0.55 * Math.sqrt(rnd()));
+              return { x: x + Math.cos(a) * rr, y: y0 + h * (0.06 + 0.93 * t), z: z + Math.sin(a) * rr, r: h * (0.017 + 0.014 * rnd()) * (1 - 0.4 * t), sy: 2.1,
+                t: 0.25 + 0.5 * t + 0.3 * (rr / (R || 1)) };
+            }, '#12301a', '#3f7d3c');
+          };
+          const leafy = (x, z, y0, h) => {
+            const trunk = new T.Mesh(keep(new T.CylinderGeometry(h * 0.022, h * 0.035, h * 0.5, 9)), bark);
+            trunk.position.set(x, y0 + h * 0.25, z);
+            trunk.castShadow = true;
+            root.add(trunk);
+            const R = h * 0.3, cy = y0 + h * 0.68;
+            blobs(420, () => {
+              // точки в приплюснутом шаре кроны, гуще к поверхности; нижняя половина темнее (тень)
+              const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, k = Math.sqrt(1 - u * u), d = R * (0.55 + 0.45 * Math.cbrt(rnd()));
+              return { x: x + Math.cos(a) * k * d, y: cy + u * d * 0.82, z: z + Math.sin(a) * k * d, r: h * (0.028 + 0.02 * rnd()), sy: 0.8, t: 0.35 + 0.4 * u + 0.2 * rnd() };
+            }, '#1f4a24', '#6aa145');
           };
           const cv = (w, h, draw) => {
             const cn = document.createElement('canvas');
@@ -1395,6 +1417,7 @@ export default {
                 if (Math.abs(px) + 350 > xR) continue;
                 thuja(px, wz0 - 480, gy, Math.max(1500, Math.min(2300, (oy - gy) * 0.62)));
                 if (Math.abs(px) + 1150 < xR) thuja(px + sx * 720, wz0 - 640, gy, 1250);
+                if (sx > 0 && style === 'house' && Math.abs(px) + 1900 < xR) leafy(px + 1500, wz0 - 1500, gy, 4200);
               }
             }
             if (style === 'house' && floorStand && yT - oy > 500) {     // козырёк над дверью
@@ -1437,6 +1460,7 @@ export default {
             for (const sx of [-1, 1]) {
               const px = sx * (ox + 520);
               if (Math.abs(px) + 260 > xR) continue;
+              if (style !== 'shop') continue;               // кадки — у магазина; у дома и сада туи растут в земле
               box(px - 220, yF, px + 220, yF + 480, wz0 - 620, wz0 - 180, dark);
               thuja(px, wz0 - 400, yF + 430, 1500);
             }

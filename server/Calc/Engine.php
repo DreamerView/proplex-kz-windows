@@ -271,6 +271,36 @@ final class Engine
         $bom = [];
         // Цены «только для этого изделия» (c.price_over: ключ строки → цена) — поверх справочника
         $over = is_array($c['price_over'] ?? null) ? $c['price_over'] : [];
+        // Отход профиля по раскрою (настройка profile_waste = cut): вместо процента отхода артикула профиль считается так —
+        // сколько хлыстов уходит на изделие по раскрою минус деловые остатки (≥ «деловой остаток от»: идут на склад, в цену
+        // не входят). Короткие обрезки, кант и пропил — отход, входят в стоимость окна
+        $cutsOut = null;
+        if (($this->set['profile_waste'] ?? 'pct') === 'cut') {
+            $cutsOut = $this->optimizeCuts();
+            $need = [];
+            foreach ($cutsOut as $cu) {
+                $mm = 0.0;
+                $used = 0.0;
+                foreach ($cu['bars'] as $bar) {
+                    $k = (int)($bar['count'] ?? 1);
+                    $mm += $k * ((float)$cu['whip'] - (!empty($bar['remnant']) ? (float)$bar['free'] : 0.0));
+                    $used += $k * (float)($bar['used'] ?? 0);
+                }
+                // Отрезки длиннее хлыста (в раскрой не попали) — своей длиной
+                $mm += max(0.0, array_sum(array_map(fn($p) => (float)$p['len'], $cu['list'] ?? [])) - $used);
+                $need[(int)$cu['article_id']] = ($need[(int)$cu['article_id']] ?? 0) + $mm / 1000;
+            }
+            $netBy = [];
+            foreach ($this->bom as $key => $row) {
+                if ($row['unit'] === 'м' && preg_match('/^a(\d+)\|/', (string)$key, $m) && isset($need[(int)$m[1]])) $netBy[(int)$m[1]] = ($netBy[(int)$m[1]] ?? 0) + $row['net'];
+            }
+            foreach ($this->bom as $key => $row) {
+                if ($row['unit'] !== 'м' || !preg_match('/^a(\d+)\|/', (string)$key, $m) || empty($netBy[(int)$m[1]])) continue;
+                $id = (int)$m[1];
+                $this->bom[$key]['qty'] = max($row['net'], $need[$id] * $row['net'] / $netBy[$id]);
+                $this->bom[$key]['waste_cut'] = true;
+            }
+        }
         foreach ($this->bom as $key => $row) {
             $row['key'] = (string)$key;
             if (isset($over[$key]) && is_numeric($over[$key])) {
@@ -331,7 +361,7 @@ final class Engine
                 'slope_depth' => (int)($c['extras']['slope_depth'] ?? 0), 'slope_sides' => (array)($c['extras']['slope_sides'] ?? ['left', 'right', 'top']), 'sill_overhang' => (float)($this->set['sill_overhang'] ?? 50),
             ] + $this->geo,
             'bom' => $bom,
-            'cuts' => $this->optimizeCuts(),
+            'cuts' => $cutsOut ?? $this->optimizeCuts(),
             'joints' => $this->jointsSummary(),
             'kit_usage' => $this->kitUsage,
             'meshes' => $this->meshes,

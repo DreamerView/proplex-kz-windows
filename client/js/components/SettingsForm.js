@@ -49,6 +49,7 @@ export default {
     const SELECTS = { system: 'systems', glass: 'glass', hardware: 'hardware', color: 'colors' };
     /** Настройки-выбор (тип choice): значение → подпись. Допустимые значения сервер проверяет сам (SpacerCut::CHOICES). */
     const CHOICES = {
+      profile_waste: [{ v: 'pct', t: 'Процентом отхода артикула' }, { v: 'cut', t: 'По раскрою: обрезки — в цену, деловые остатки — на склад' }],
       igu_build_default: [{ v: 'cut', t: 'Резка на 4 отрезка, углы — уголками' }, { v: 'bend', t: 'Гибка из одного отрезка, стык — соединителем' }],
       igu_spacer_pref: [{ v: 'plain', t: 'Без бутила (наносим сами)' }, { v: 'butyl', t: 'С бутилом (уже нанесён)' }],
       igu_cut_mode: [{ v: 'bundle', t: 'Пачками одинаковых хлыстов' }, { v: 'economy', t: 'Меньше отходов' }],

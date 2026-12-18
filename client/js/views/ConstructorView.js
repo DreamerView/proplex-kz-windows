@@ -1623,6 +1623,22 @@ export default {
             </div>
           </section>
         </div>
+        <!-- Закуп по раскрою: целые хлысты, что из них уходит в окно (отрезки + отход) и что остаётся на складе (деловые остатки) -->
+        <div v-if="tab === 'cuts' && cutMoney.rows.length" class="cutv__money">
+          <h4>Закуп профиля по раскрою (на 1 изделие)</h4>
+          <table class="spec-t">
+            <thead><tr><th>Профиль</th><th class="r">Чисто, м</th><th class="r">Хлыстов</th><th class="r">Закуп, м</th><th class="r">Закуп, сумма</th>
+              <th class="r" title="Деловые остатки (не короче «деловой остаток от») — на склад">На склад, м</th><th class="r">На склад, сумма</th>
+              <th class="r" title="Обрезки короче делового остатка, кант и пропилы">Отход, м</th><th class="r">Отход, сумма</th></tr></thead>
+            <tbody><tr v-for="r in cutMoney.rows" :key="r.k"><td><b>{{ r.sku }}</b> <small class="muted">{{ r.name }}</small></td>
+              <td class="r">{{ num(r.net, 2) }}</td><td class="r">{{ r.whips }} × {{ num(r.whip / 1000, 1) }}</td><td class="r">{{ num(r.buy, 2) }}</td><td class="r">{{ money(r.buyS) }}</td>
+              <td class="r">{{ num(r.rem, 2) }}</td><td class="r">{{ money(r.remS) }}</td><td class="r">{{ num(r.waste, 2) }}</td><td class="r">{{ money(r.wasteS) }}</td></tr></tbody>
+            <tfoot><tr><td colspan="4">Итого</td><td class="r"><b>{{ money(cutMoney.buy) }}</b></td><td></td><td class="r"><b>{{ money(cutMoney.rem) }}</b></td><td></td><td class="r"><b>{{ money(cutMoney.waste) }}</b></td></tr></tfoot>
+          </table>
+          <p class="muted cutv__note">{{ cutMoney.byCut
+            ? 'Отход профиля считается по раскрою: в цену окна вошли отрезки и отход (' + money(cutMoney.buy - cutMoney.rem) + '), деловые остатки — на склад.'
+            : 'Сейчас отход профиля в цене — процентом артикула. Считать по раскрою (обрезки — в цену, деловые остатки — на склад) можно в «Настройках → Расчёт».' }}</p>
+        </div>
         <!-- Заполнения: одинаковые (заполнение, размер, опции) — одной строкой с количеством и ячейками; стеклопакеты и сэндвич-панели — отдельно -->
         <div v-if="tab === 'glass'">
           <table class="spec-t spec-t--fill">
@@ -3093,6 +3109,20 @@ export default {
         return { ...c0, bars, rem, roleName: CUT_ROLES[c0.role] || '', whips: c0.whips ?? c0.bars.length, waste: tot ? Math.max(0, Math.round((1 - (u + rem) / tot) * 100)) : 0 };
       });
       return { list, whips, rem: remAll, use: total ? Math.round(used / total * 100) : 0, waste: total ? Math.max(0, Math.round((1 - (used + remAll) / total) * 100)) : 0 };
+    });
+    /** Закуп по раскрою: хлысты × длина, чистая длина, деловые остатки (на склад) и отход — в метрах и деньгах по цене строки спецификации. */
+    const cutMoney = computed(() => {
+      const bom = result.value?.bom || [];
+      const priceOf = (id) => +(bom.find((b) => String(b.key || '').startsWith('a' + id + '|') && b.unit === 'м')?.price || 0);
+      const rows = cutView.value.list.filter((cu) => cu.article_id).map((cu) => {
+        const p = priceOf(cu.article_id);
+        const net = cu.bars.reduce((a, b) => a + b.pieces.reduce((x, q) => x + +q.len, 0) * (b.count || 1), 0) / 1000;
+        const buy = cu.whips * cu.whip / 1000, rem = cu.rem / 1000, waste = Math.max(0, buy - net - rem);
+        return { k: cu.article_id + '|' + cu.name, sku: cu.sku, name: cu.name, whips: cu.whips, whip: cu.whip, net, buy, rem, waste,
+          buyS: buy * p, remS: rem * p, wasteS: waste * p };
+      });
+      const sum = (f) => rows.reduce((a, r) => a + r[f], 0);
+      return { rows, buy: sum('buyS'), rem: sum('remS'), waste: sum('wasteS'), byCut: bom.some((b) => b.waste_cut) };
     });
     /** Резка профиля этого изделия: 1 — по одному хлысту, 2 — два хлыста вместе (c.cut_pairs: id артикула → 1 | 2; как в настройках — ключа нет). */
     const cutPairOwn = (cut) => { const v = +(c.value?.cut_pairs?.[cut.article_id] || 0); return v === 1 || v === 2 ? v : 0; };
@@ -6019,7 +6049,7 @@ export default {
       load();
     });
 
-    return { beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

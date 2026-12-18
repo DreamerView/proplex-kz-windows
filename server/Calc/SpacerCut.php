@@ -25,7 +25,7 @@ final class SpacerCut
     public const ROLES = ['spacer' => 'Спейсер (хлыст)', 'igu_key' => 'Угловой соединитель рамки', 'igu_joint' => 'Прямой соединитель рамки',
         'igu_butyl' => 'Бутил', 'igu_seal' => 'Тиокол (вторичный герметик)', 'igu_sieve' => 'Молекулярное сито'];
     /** Настройки-выбор группы igu (тип choice): допустимые значения (подписи — в SettingsForm.js). */
-    public const CHOICES = ['igu_build_default' => ['cut', 'bend'], 'igu_spacer_pref' => ['plain', 'butyl'], 'igu_cut_mode' => ['bundle', 'economy'],
+    public const CHOICES = ['profile_waste' => ['pct', 'cut'], 'igu_build_default' => ['cut', 'bend'], 'igu_spacer_pref' => ['plain', 'butyl'], 'igu_cut_mode' => ['bundle', 'economy'],
         'igu_sieve_sides' => ['4', '2'], 'igu_purchase' => ['0', '1'],
         'dealer_install' => ['0', '1']]; // и «Дилеры»: можно ли дилеру заказывать монтаж
     /** Тёплая рамка: в опции стеклопакета или в тексте камеры формулы. */

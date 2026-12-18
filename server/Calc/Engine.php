@@ -2527,7 +2527,7 @@ final class Engine
             if (($k['data_status'] ?? 'ok') === 'est') $this->estArts[$nm] = true;
             // Доводчик и петли с нагрузкой («до кг»): створка тяжелее — предупредить
             $leafKg = $this->sashKgEstimate($sash, $glassId);
-            if ($k['kg_to'] !== null && (int)$k['kg_to'] < $leafKg) $this->warn("Створка $n: масса около " . round($leafKg) . " кг — больше, чем держит «{$nm}» (до {$k['kg_to']} кг)");
+            if ((int)($k['kg_to'] ?? 0) > 0 && (int)$k['kg_to'] < $leafKg) $this->warn("Створка $n: масса около " . round($leafKg) . " кг — больше, чем держит «{$nm}» (до {$k['kg_to']} кг)");
         }
         if (!$kits || $noKit) return true;
         $kg = $this->sashKgEstimate($sash, $glassId);

@@ -1,0 +1,61 @@
+/**
+ * Каталог шаблонов алюминия (окно «Алюминий — каталог» в конструкторе): двери, окна и витражи, раздвижные, фасад.
+ * Шаблон — та же запись, что в construction.js (TEMPLATES): размер и дерево деления. Дверные комплектации (DOOR_SETS) —
+ * набор позиций из «Фурнитуры алюминия»: позиция ищется по виду (door_hinge…) и началу названия; нет в справочнике — пропускается.
+ */
+const cell = (sash = 'fixed', extra = {}) => ({ sash, ...extra });
+const split = (dir, children, sizes = []) => ({ split: dir, sizes, children });
+const pair = (l, r) => ({ ...split('v', [cell('door_out_l'), cell('door_out_r')], [l, r]), shtulp: true, shtulp_active: 1 });
+
+export const ALU_GROUPS = [
+  { id: 'door', name: 'Двери' }, { id: 'window', name: 'Окна и витражи' }, { id: 'slide', name: 'Раздвижные' }, { id: 'facade', name: 'Фасад' },
+];
+export const ALU_TEMPLATES = [
+  { id: 'ad1', group: 'door', kind: 'door', name: 'Одностворчатая', note: 'полотно на всю раму', w: 1000, h: 2200, root: () => cell('door_out_r') },
+  { id: 'ad1t', group: 'door', kind: 'door', name: 'С фрамугой', note: 'глухая фрамуга сверху', w: 1000, h: 2700, root: () => split('h', [cell('fixed'), cell('door_out_r')], [500, 2200]) },
+  { id: 'ad1s', group: 'door', kind: 'door', name: 'С боковой частью', note: 'глухая часть слева', w: 1500, h: 2200, root: () => split('v', [cell('fixed'), cell('door_out_r')], [500, 1000]) },
+  { id: 'ad1s2', group: 'door', kind: 'door', name: 'С двумя боковыми', note: 'глухие части с обеих сторон', w: 2000, h: 2200, root: () => split('v', [cell('fixed'), cell('door_out_r'), cell('fixed')], [500, 1000, 500]) },
+  { id: 'ad1st', group: 'door', kind: 'door', name: 'Боковая часть и фрамуга', note: 'фрамуга на всю ширину', w: 1500, h: 2700,
+    root: () => split('h', [cell('fixed'), split('v', [cell('fixed'), cell('door_out_r')], [500, 1000])], [500, 2200]) },
+  { id: 'ad1p', group: 'door', kind: 'door', name: 'Портал: дверь, две боковые, фрамуга', note: 'входная группа', w: 2000, h: 2700,
+    root: () => split('h', [cell('fixed'), split('v', [cell('fixed'), cell('door_out_r'), cell('fixed')], [500, 1000, 500])], [500, 2200]) },
+  { id: 'ad2', group: 'door', kind: 'door', name: 'Двустворчатая', note: 'штульп, створки равные', w: 1600, h: 2200, root: () => pair(800, 800) },
+  { id: 'ad2u', group: 'door', kind: 'door', name: 'Полуторная', note: 'штульп, узкая и рабочая створки', w: 1400, h: 2200, root: () => pair(500, 900) },
+  { id: 'ad2t', group: 'door', kind: 'door', name: 'Двустворчатая с фрамугой', note: 'штульп, глухая фрамуга', w: 1600, h: 2700, root: () => split('h', [cell('fixed'), pair(800, 800)], [500, 2200]) },
+  { id: 'ad2p', group: 'door', kind: 'door', name: 'Портал: двустворчатая, боковые, фрамуга', note: 'широкая входная группа', w: 2800, h: 2700,
+    root: () => split('h', [cell('fixed'), split('v', [cell('fixed'), pair(800, 800), cell('fixed')], [600, 1600, 600])], [500, 2200]) },
+
+  { id: 'aw1', group: 'window', name: 'Глухое', note: '', w: 1000, h: 1200, root: () => cell('fixed') },
+  { id: 'aw2', group: 'window', name: 'Поворотно-откидное', note: 'одна створка', w: 800, h: 1300, root: () => cell('tilt_turn_r') },
+  { id: 'aw3', group: 'window', name: 'Глухое и створка', note: '', w: 1300, h: 1400, root: () => split('v', [cell('fixed'), cell('tilt_turn_r')]) },
+  { id: 'aw4', group: 'window', name: 'Две створки', note: 'через импост', w: 1400, h: 1400, root: () => split('v', [cell('turn_l'), cell('tilt_turn_r')]) },
+  { id: 'aw5', group: 'window', name: 'Трёхстворчатое', note: 'середина глухая', w: 2100, h: 1400, root: () => split('v', [cell('tilt_turn_l'), cell('fixed'), cell('tilt_turn_r')]) },
+  { id: 'aw6', group: 'window', name: 'С откидной фрамугой', note: '', w: 1300, h: 2000, root: () => split('h', [cell('tilt'), split('v', [cell('fixed'), cell('tilt_turn_r')])], [500, 1500]) },
+  { id: 'aw7', group: 'window', name: 'Витраж глухой, 3 секции', note: '', w: 3000, h: 2000, root: () => split('v', [cell('fixed'), cell('fixed'), cell('fixed')]) },
+  { id: 'aw8', group: 'window', name: 'Витраж 3 × 2 со створкой', note: 'створка в средней секции', w: 3000, h: 2400,
+    root: () => split('v', [split('h', [cell('fixed'), cell('fixed')], [800, 1600]), split('h', [cell('fixed'), cell('tilt_turn_r')], [800, 1600]), split('h', [cell('fixed'), cell('fixed')], [800, 1600])]) },
+
+  { id: 'as2', group: 'slide', name: 'Раздвижная, 2 створки', note: '', w: 2000, h: 2200, root: () => split('v', [cell('slide_r'), cell('slide_l')]) },
+  { id: 'as3', group: 'slide', name: 'Раздвижная, 3 створки', note: '', w: 3000, h: 2200, root: () => split('v', [cell('slide_r'), cell('slide_l'), cell('slide_l')]) },
+  { id: 'as4', group: 'slide', name: 'Раздвижная, 4 створки', note: 'сходятся в середине', w: 4000, h: 2200, root: () => split('v', [cell('slide_r'), cell('slide_l'), cell('slide_r'), cell('slide_l')]) },
+
+  { id: 'af32', group: 'facade', kind: 'facade', name: 'Фасад 3 × 2', note: '', w: 3900, h: 3300, root: () => split('v', [0, 1, 2].map(() => split('h', [cell('fixed'), cell('fixed')], [950, 2350]))) },
+  { id: 'af43', group: 'facade', kind: 'facade', name: 'Фасад 4 × 3', note: '', w: 5200, h: 4500, root: () => split('v', [0, 1, 2, 3].map(() => split('h', [cell('fixed'), cell('fixed'), cell('fixed')]))) },
+  { id: 'afd', group: 'facade', kind: 'facade', name: 'Фасад с проёмом под дверь', note: 'дверь — отдельным изделием', w: 3900, h: 3300,
+    root: () => split('v', [split('h', [cell('fixed'), cell('fixed')], [950, 2350]), split('h', [cell('fixed'), cell('void')], [950, 2350]), split('h', [cell('fixed'), cell('fixed')], [950, 2350])]) },
+];
+
+/** Дверные комплектации: parts — [вид позиции, начало названия, количество]; пусто — комплект фурнитуры одной строкой. */
+export const DOOR_SETS = [
+  { id: 'kit', name: 'Комплект', note: 'фурнитура двери одной строкой — комплектом', parts: [] },
+  { id: 'lever', name: 'Нажимной гарнитур', note: 'ручка с двух сторон, замок с защёлкой',
+    parts: [['hinge', 'Петля дверная двухсекционная', 3], ['handle', 'Нажимной гарнитур', 1], ['lock', 'Замок с защёлкой', 1], ['cyl', 'Цилиндр ключ — ключ', 1], ['strike', 'Ответная планка замка', 1]] },
+  ...[500, 1000, 1500, 2000].map((mm) => ({ id: 'pull' + mm, name: `Ручка-скоба ${mm} мм`, note: 'скоба с двух сторон, замок с роликом',
+    parts: [['hinge', 'Петля дверная трёхсекционная', 3], ['handle', `Ручка-скоба ${mm} мм`, 1], ['lock', 'Замок с роликом', 1], ['cyl', 'Цилиндр ключ — вертушка', 1], ['strike', 'Ответная планка замка', 1]] })),
+  { id: 'multi', name: 'Многозапорный замок', note: 'нажимной гарнитур, запирание в нескольких точках',
+    parts: [['hinge', 'Петля дверная трёхсекционная', 3], ['handle', 'Нажимной гарнитур', 1], ['lock', 'Замок многозапорный', 1], ['cyl', 'Цилиндр ключ — вертушка', 1], ['strike', 'Ответная планка многозапорного', 1]] },
+];
+/** Позиции комплектации по справочнику: [{ k, name, qty, row|null }]. */
+export function doorSetRows(set, kits) {
+  return set.parts.map(([k, name, qty]) => ({ k, name, qty, row: (kits || []).find((x) => x.opening === 'door_' + k && String(x.name).startsWith(name)) || null }));
+}

@@ -19,6 +19,7 @@ import { glassLook, LOOK_TONES } from '../glassKind.js';
 import { slotIcon, kitIcon, kitIconKey } from '../hwkit/icons.js';
 import { countryFlag } from '../flags.js';
 import { RAL, ralCode, ralHex, ralName } from '../ral.js';
+import { ALU_GROUPS, ALU_TEMPLATES, DOOR_SETS, doorSetRows } from '../aluTemplates.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
   joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps, connAngle } from '../construction.js';
 
@@ -81,6 +82,9 @@ export default {
       <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
       <teleport to="#topbar-slot" v-if="topReady && vis.tpl">
         <div class="tpl-bar">
+          <button v-if="hasAlu" type="button" class="tpl-btn tpl-btn--alu" title="Алюминий: каталог шаблонов — двери, окна и витражи, раздвижные, фасад; дверные комплектации" @click="aluDlg = true">
+            <b>AL</b><span>Алюминий</span>
+          </button>
           <button v-for="t in TEMPLATES.filter((x) => x.kind !== 'facade' || (catalog?.systems || []).some((s) => s.kind === 'facade'))" :key="t.id" type="button" class="tpl-btn" @click="applyTemplate(t)" :title="t.group + ': ' + t.name">
             <tpl-icon :tpl="t" :catalog="catalog"/><span>{{ t.name }}</span>
           </button>
@@ -1321,6 +1325,41 @@ export default {
 
       <!-- Уплотнитель: протянутый в профиль или отдельная резина — под прижим (притвор) и под стеклопакет -->
       <teleport to="body">
+        <!-- Алюминий: каталог шаблонов. Нажали на карточку — шаблон встаёт в конструктор с алюминиевой системой нужного вида -->
+        <div v-if="aluDlg" class="modal-back" @click.self="aluDlg = false" @keydown.esc="aluDlg = false">
+          <div class="modal alu-dlg" role="dialog" aria-modal="true" aria-label="Алюминий: каталог шаблонов">
+            <div class="modal__head"><b>Алюминий — каталог шаблонов</b>
+              <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
+            <div class="alu-dlg__body">
+              <div class="seg alu-dlg__tabs">
+                <button v-for="g in aluGroups" :key="g.id" type="button" :class="{ 'is-active': aluTab === g.id }" @click="aluTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
+              </div>
+              <div v-if="aluTab === 'door'" class="alu-dlg__sets">
+                <div class="cm__label">Комплектация двери</div>
+                <div class="alu-dlg__chips">
+                  <button v-for="d in DOOR_SETS" :key="d.id" type="button" class="chip" :class="{ 'is-active': aluSet === d.id }" :title="d.note" @click="aluSet = d.id">{{ d.name }}</button>
+                </div>
+                <p class="muted small alu-dlg__set">
+                  <template v-if="!aluSetRows.length">{{ aluSetCur.note }}. Доводчик и отдельные позиции — двойным щелчком по створке.</template>
+                  <template v-else>
+                    <span v-for="(r, i) in aluSetRows" :key="r.k" :class="{ 'alu-dlg__miss': !r.row }"><template v-if="i"> · </template>{{ r.row ? r.row.name : r.name + ' — нет в справочнике' }}<template v-if="r.qty > 1"> × {{ r.qty }}</template></span>.
+                    Доводчик — двойным щелчком по створке.
+                  </template>
+                </p>
+              </div>
+              <div class="alu-dlg__grid">
+                <button v-for="t in aluList" :key="t.id" type="button" class="alu-card" @click="applyAlu(t)">
+                  <tpl-icon :tpl="t" :catalog="catalog"/>
+                  <b>{{ t.name }}</b>
+                  <span class="muted">{{ t.w }} × {{ t.h }}<template v-if="t.note"> · {{ t.note }}</template></span>
+                </button>
+              </div>
+              <p v-if="aluNoSys" class="alu-dlg__miss small">Для этой группы нет алюминиевой системы — загрузите базу в «Сборка окна → Профильные системы».</p>
+            </div>
+            <div class="modal__foot"><span class="muted small">Размер, цвет, заполнение и систему можно поменять после выбора.</span>
+              <button type="button" class="btn btn--sm" @click="aluDlg = false">Закрыть</button></div>
+          </div>
+        </div>
         <div v-if="mountDlg" class="modal-back" @click.self="mountDlg = false" @keydown.esc="mountDlg = false">
           <div class="modal mount-dlg" role="dialog" aria-modal="true" aria-label="Монтаж">
             <div class="modal__head"><b>Монтаж</b>
@@ -2322,6 +2361,43 @@ export default {
       // название по умолчанию («Окно 2» → «Москитная сетка 2»), своё — не трогаем
       const m = /^(Окно|Москитная сетка|Стеклопакет)( \d+)?$/.exec(meta.name || '');
       if (m) meta.name = ITEM_NAMES[v] + (m[2] || '');
+    }
+
+    // Алюминий: каталог шаблонов (модальное окно)
+    const aluDlg = ref(false), aluTab = ref('door'), aluSet = ref('kit');
+    const aluSystems = computed(() => (catalog.value?.systems || []).filter((s) => s.material === 'alu'));
+    const hasAlu = computed(() => aluSystems.value.length > 0);
+    /** Алюминиевая система под группу шаблонов: текущая, если подходит, иначе первая подходящая. */
+    function aluSystemFor(group) {
+      const ok = (s) => (group === 'door' ? s.kind === 'door' : group === 'facade' ? s.kind === 'facade'
+        : s.kind !== 'door' && s.kind !== 'facade' && /раздвиж/i.test(s.name) === (group === 'slide'));
+      const list = aluSystems.value.filter(ok);
+      return list.find((s) => +s.id === +c.value?.system_id) || list[0] || null;
+    }
+    const aluGroups = computed(() => ALU_GROUPS.map((g) => ({ ...g, n: ALU_TEMPLATES.filter((t) => t.group === g.id).length })));
+    const aluList = computed(() => ALU_TEMPLATES.filter((t) => t.group === aluTab.value));
+    const aluNoSys = computed(() => !!c.value && !aluSystemFor(aluTab.value));
+    const aluSetCur = computed(() => DOOR_SETS.find((d) => d.id === aluSet.value) || DOOR_SETS[0]);
+    const aluSetRows = computed(() => doorSetRows(aluSetCur.value, catalog.value?.hw_kits));
+    function applyAlu(t) {
+      const sys = aluSystemFor(t.group);
+      if (!sys) return;
+      applyTemplate(t);
+      c.value.system_id = sys.id;
+      if (t.group === 'door') {
+        const parts = {};
+        for (const r of aluSetRows.value) if (r.row) parts[r.k] = { id: r.row.id, qty: r.qty };
+        const walk = (n) => {
+          if (!n) return;
+          if (isDoor(n.sash)) {
+            if (Object.keys(parts).length) { n.hw_kit_id = -1; n.door_parts = { ...parts }; }
+            else { delete n.hw_kit_id; delete n.door_parts; }
+          }
+          for (const ch of n.children || []) walk(ch);
+        };
+        walk(c.value.root);
+      }
+      aluDlg.value = false;
     }
 
     function applyTemplate(tpl) {
@@ -5898,7 +5974,7 @@ export default {
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
-      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
+      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, aluDlg, aluTab, aluSet, hasAlu, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,

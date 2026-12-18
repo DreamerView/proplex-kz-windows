@@ -43,6 +43,8 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }
+/* на телефоне и планшете: без приближения двойным касанием и без задержки касания — двойное касание работает как двойной щелчок (dblTap.js) */
+html { touch-action: manipulation; }
 body { background: var(--c-bg); color: var(--c-text); font: 15px/1.5 var(--font); }
 #app { min-height: 100vh; }
 a { color: var(--c-primary); text-decoration: none; }

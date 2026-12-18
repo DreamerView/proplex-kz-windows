@@ -78,6 +78,36 @@ export default {
         <div v-if="tree.no_brand?.sets.length" class="bt-brand"><button class="bt-brand__name" :class="{ 'is-active': sel.hw === 0 }" @click="pickHw(0)">🔩 Без бренда <small class="muted">{{ tree.no_brand.sets.length }}</small></button></div>
       </aside>
 
+      <!-- Мастер системы: шаги настройки по порядку, у каждого — что есть, чего нет и куда перейти -->
+      <div v-if="wiz !== null && base" class="modal-back" @click.self="wiz = null" @keydown.esc="wiz = null">
+        <div class="modal wiz" role="dialog" aria-modal="true" aria-label="Мастер системы">
+          <div class="modal__head"><b>Мастер системы — {{ base.system.name }}</b>
+            <button type="button" class="btn btn--sm btn--ghost" @click="wiz = null">✕</button></div>
+          <div class="wiz__body">
+            <ol class="wiz__steps">
+              <li v-for="(st, i) in wizSteps" :key="st.k" :class="['is-' + st.state, { 'is-cur': i === wiz }]" @click="wiz = i">
+                <span class="wiz__dot">{{ st.state === 'ok' ? '✓' : st.state === 'warn' ? '!' : st.state === 'skip' ? '–' : '✕' }}</span>{{ st.t }}</li>
+            </ol>
+            <div v-if="wizSteps[wiz]" class="wiz__page">
+              <h3>{{ wiz + 1 }}. {{ wizSteps[wiz].t }}</h3>
+              <p class="muted">{{ wizSteps[wiz].what }}</p>
+              <ul class="wiz__facts">
+                <li v-for="(f, j) in wizSteps[wiz].facts" :key="j" :class="'is-' + f[0]"><span class="wiz__dot">{{ f[0] === 'ok' ? '✓' : f[0] === 'warn' ? '!' : '✕' }}</span>{{ f[1] }}</li>
+              </ul>
+              <div class="btn-row">
+                <button v-if="wizSteps[wiz].tab" type="button" class="btn btn--sm" @click="tab = wizSteps[wiz].tab; wiz = null">Перейти: «{{ TABS[wizSteps[wiz].tab] }}»</button>
+                <router-link v-if="wizSteps[wiz].to" class="btn btn--sm btn--ghost" :to="wizSteps[wiz].to[0]" @click="wiz = null">{{ wizSteps[wiz].to[1] }} →</router-link>
+              </div>
+            </div>
+          </div>
+          <div class="modal__foot">
+            <span class="muted small wiz__sum">Готово {{ wizSteps.filter((x) => x.state === 'ok' || x.state === 'skip').length }} из {{ wizSteps.length }}</span>
+            <button type="button" class="btn btn--ghost" :disabled="wiz === 0" @click="wiz--">← Назад</button>
+            <button v-if="wiz < wizSteps.length - 1" type="button" class="btn btn--primary" @click="wiz++">Дальше →</button>
+            <button v-else type="button" class="btn btn--primary" @click="wiz = null">Готово</button>
+          </div>
+        </div>
+      </div>
       <div v-if="imp" class="modal-back" @click.self="imp = null">
         <div class="pw-modal bases__imp">
           <div class="pim__head"><h3 class="card__title">Загрузка базы «{{ imp.res?.brand || imp.name }}»</h3><button class="doc-chip__x" @click="imp = null">✕</button></div>
@@ -174,6 +204,7 @@ export default {
               <label class="check check--sm"><input type="checkbox" :checked="!!+base.system.active" @change="saveSys({ active: $event.target.checked })"> включена</label>
               <select :value="base.system.brand_id || ''" title="Бренд системы" @change="saveSys({ brand_id: $event.target.value ? +$event.target.value : null })">
                 <option value="">— без бренда —</option><option v-for="b in tree.profile" :key="b.id" :value="b.id">{{ b.name }}</option></select>
+              <button class="btn btn--xs" title="Пройти настройку системы по шагам: что заполнено, чего не хватает и где это поправить" @click="wiz = 0">🧭 Мастер системы<small v-if="wizBad" class="muted"> · {{ wizBad }}</small></button>
               <button class="btn btn--ghost btn--xs" title="Новая система — копия этой: профили, армирование, штапики, правила, доступы" @click="copySys">⧉ Копия системы</button>
             </div>
           </div>
@@ -414,6 +445,76 @@ export default {
         kind === 'hardware' ? pickHw(r.data.id) : pickBrand(tree.value.profile.find((b) => b.id === r.data.id) || { id: r.data.id });
       } catch (e) { fail(e); }
     }
+    // ----- Мастер системы: проверка настройки по шагам (данные — те же, что во вкладках) -----
+    const wiz = ref(null);
+    const wizSteps = computed(() => {
+      const b = base.value;
+      if (!b) return [];
+      const S = b.system, alu = S.material === 'alu', door = S.kind === 'door', fac = S.kind === 'facade';
+      const prof = (role) => (b.profiles.find((g) => g.role === role)?.items || []).filter((a) => +a.active);
+      const n = (v) => +v > 0;
+      const step = (k, t, what, facts, extra = {}) => {
+        const st = facts.some((f) => f[0] === 'bad') ? 'bad' : facts.some((f) => f[0] === 'warn') ? 'warn' : 'ok';
+        return { k, t, what, facts, state: extra.skip ? 'skip' : st, ...extra };
+      };
+      const has = (ok, yes, no, lvl = 'bad') => [ok ? 'ok' : lvl, ok ? yes : no];
+      const priced = (list) => list.filter((a) => !(+a.price > 0) && !(alu && +a.weight_kg_m > 0 && +S.price_kg > 0));
+      const out = [];
+      out.push(step('params', 'Параметры', 'Вид системы, материал и видимые высоты профилей из техкаталога — по ним считаются размеры, раскрой и стекло.', [
+        has(!!S.kind && !!S.material, 'вид: ' + ({ window: 'оконная', door: 'дверная', facade: 'фасад' }[S.kind] || S.kind) + ', ' + (alu ? 'алюминий' : 'ПВХ'), 'не задан вид или материал'),
+        has(n(S.frame_h), 'рама ' + S.frame_h + ' мм', 'не задана видимая высота рамы'),
+        fac ? ['ok', 'фасад: створок нет'] : has(n(S.sash_h), 'створка ' + S.sash_h + ' мм', 'не задана видимая высота створки'),
+        has(n(S.mullion_h), 'импост ' + S.mullion_h + ' мм', 'не задана видимая высота импоста', 'warn'),
+        has(S.data_status !== 'est', 'данные подтверждены', 'данные — ориентир, не подтверждены поставщиком' + (S.data_note ? ': ' + S.data_note : ''), 'warn'),
+      ], { tab: 'params' }));
+      const pf = [has(prof('frame').length, 'рама: ' + prof('frame').map((a) => a.sku).join(', '), fac ? 'нет стойки (роль «рама»)' : 'нет профиля рамы')];
+      if (!fac) pf.push(has(prof('sash').length, 'створка: ' + prof('sash').map((a) => a.sku).join(', '), 'нет профиля створки'));
+      pf.push(has(prof('mullion').length, (fac ? 'ригель: ' : 'импост: ') + prof('mullion').map((a) => a.sku).join(', '), fac ? 'нет ригеля' : 'нет импоста', 'warn'));
+      if (door) pf.push(has(prof('threshold').length, 'порог: ' + prof('threshold').map((a) => a.sku).join(', '), 'нет порога — дверь посчитается без него', 'warn'));
+      if (door && !prof('sash_out').length) pf.push(['warn', 'нет створки наружного открывания — дверь наружу возьмёт обычную створку']);
+      if (fac) pf.push(has(prof('fac_press').length, 'прижимная планка: ' + prof('fac_press').map((a) => a.sku).join(', '), 'нет прижимной планки'));
+      out.push(step('profiles', 'Профили', 'Профили по ролям: рама, створка, импост' + (door ? ', порог' : '') + '. Без рамы и створки система не считается.', pf, { tab: 'profiles', to: ['/catalog/articles?sys=' + S.id, 'Артикулы и цены'] }));
+      if (!alu) out.push(step('reinf', 'Армирование', 'Стальное армирование ПВХ-профиля: рама, створка, импост.', ['reinf_frame', 'reinf_sash', 'reinf_mullion'].map((r) =>
+        has(b.reinf.some((a) => a.role === r && +a.active), { reinf_frame: 'рама', reinf_sash: 'створка', reinf_mullion: 'импост' }[r] + ': есть', { reinf_frame: 'рама', reinf_sash: 'створка', reinf_mullion: 'импост' }[r] + ': нет армирования', 'warn')), { tab: 'reinf' }));
+      const conns = b.addons.filter((a) => +a.active && a.conn_kind && a.conn_kind !== 'adapter');
+      out.push(step('joints', 'Соединения', (alu ? 'Углы на закладных уголках, стыковка импоста, ' : 'Сварка и стыковка импоста, ') + 'соединители блоков (составные изделия, двери с глухарями).', [
+        ['ok', 'стыковка импоста: ' + (S.mullion_joint === 'weld' ? 'сварная' : 'механическая')],
+        has(conns.length, 'соединителей: ' + conns.length, 'своих соединителей нет — составные изделия возьмут общий H-профиль', 'warn'),
+      ], { tab: 'addons', to: ['/rules/joints', 'Стыковки всех систем'] }));
+      const beads = b.beads.filter((a) => +a.active), gl = b.glass.filter((g) => g.on && g.fits && +g.active);
+      out.push(step('glass', 'Штапики и стекло', 'Штапики под толщины заполнений; какие стеклопакеты и панели разрешены в системе.', fac ? [
+        has(gl.length, 'заполнений можно ставить: ' + gl.length, 'ни одно заполнение не подходит — проверьте толщины') ] : [
+        has(beads.length, 'штапиков: ' + beads.length + (beads.length ? ' (' + beads.map((a) => a.glass_from != null ? a.glass_from + '–' + a.glass_to : a.sku).join(', ') + ' мм)' : ''), 'нет штапиков'),
+        has(gl.length, 'заполнений можно ставить: ' + gl.length, 'ни одно заполнение не подходит по штапикам'),
+      ], { tab: 'glass' }));
+      const sc = prof('seal_contour'), sg = prof('seal_glass');
+      out.push(step('seals', 'Уплотнители', 'Уплотнитель притвора и остекления: протянутый в профиль или отдельной резиной. Данные поставщика — правятся в «Материалах».', [
+        +S.seal_pulled ? ['ok', 'протянутый уплотнитель (по умолчанию)'] : has(sc.length, 'притвор: ' + sc.map((a) => a.sku).join(', '), 'нет уплотнителя притвора', fac ? 'warn' : 'bad'),
+        +S.seal_pulled ? ['ok', 'остекление — протянутый'] : has(sg.length, 'остекление: ' + sg.map((a) => a.sku).join(', '), 'нет уплотнителя остекления'),
+      ], { tab: 'profiles', to: ['/catalog/articles?sys=' + S.id, 'Уплотнители — в артикулах'] }));
+      const op = b.openings.filter((o) => o.on);
+      out.push(step('openings', 'Открывания', 'Какие створки можно ставить в конструкторе.', fac ? [['ok', 'фасад: створок нет, проём — под дверь или окно']] :
+        [has(op.length, op.map((o) => o.label).join(', '), 'не выбрано ни одного открывания')], { tab: 'openings', skip: fac }));
+      const lim = b.limits.filter((l) => +l.active !== 0);
+      out.push(step('limits', 'Ограничения створок', 'Минимальные и максимальные размеры створок по виду открывания — расчёт предупредит, если створка выходит за них.', fac ? [['ok', 'фасад: створок нет']] : [
+        has(lim.some((l) => +l.system_id === +S.id), 'своих ограничений: ' + lim.filter((l) => +l.system_id === +S.id).length,
+          lim.length ? 'своих нет — действуют общие (' + lim.length + ')' : 'ограничений нет — размеры створок не проверяются', 'warn')],
+        { to: ['/rules/limits', 'Пределы створок'], skip: fac }));
+      const hw = b.hardware.filter((h) => h.on);
+      out.push(step('hardware', 'Фурнитура', alu ? 'У алюминия — комплекты фурнитуры на створку (справочник «Комплекты фурнитуры»); наборы ПВХ не нужны.' : 'Наборы фурнитуры, доступные системе, и набор по умолчанию.',
+        alu ? [['ok', 'комплекты на створку и позиции дверей — общие для алюминия']] : fac ? [['ok', 'фасад: фурнитуры нет']] : [
+          has(hw.length, 'подключено наборов: ' + hw.length, 'не подключено ни одного набора'),
+          has(hw.some((h) => h.is_default), 'по умолчанию: ' + (hw.find((h) => h.is_default)?.name || ''), 'не выбран набор по умолчанию', 'warn')],
+        { tab: alu || fac ? null : 'hardware', to: alu ? ['/catalog/hw_kits', 'Комплекты фурнитуры'] : null }));
+      const all = [...b.profiles.flatMap((g) => g.items), ...b.beads, ...b.reinf].filter((a) => +a.active);
+      const np = priced(all);
+      out.push(step('prices', 'Цены', 'Профиль, штапики, уплотнители и армирование без цены считаются по 0 — себестоимость занижена.' + (alu ? ' Алюминий без цены за метр — по массе × цена за кг (Параметры).' : ''), [
+        has(!np.length, 'у всех артикулов есть цена', 'без цены: ' + np.length + ' (' + np.slice(0, 6).map((a) => a.sku).join(', ') + (np.length > 6 ? '…' : '') + ')', 'warn')],
+        { to: ['/catalog/articles?sys=' + S.id, 'Вписать цены'] }));
+      return out;
+    });
+    const wizBad = computed(() => { const n = wizSteps.value.filter((x) => x.state === 'bad').length; return n ? n + ' не готово' : ''; });
+
     async function copySys() {
       const s = base.value.system;
       const name = prompt('Новая система — копия «' + s.name + '» (профили, армирование, штапики, правила, доступы). Название:', s.name + ' (копия)');
@@ -490,6 +591,6 @@ export default {
       }
     }).catch(() => { /* подсказка — не критично */ });
     return { ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
-      PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money };
+      PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money, wiz, wizSteps, wizBad };
   },
 };

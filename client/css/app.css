@@ -6240,3 +6240,19 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .ng-dlg__hint { margin: 0 0 4px; font-size: 12px; }
 .kit-acts { white-space: nowrap; }
 .cm-dparts__row .icon-btn { margin-left: 4px; }
+/* Мастер системы (Базы): шаги слева, страница шага справа */
+.wiz { width: min(820px, 96vw); }
+.wiz__body { display: grid; grid-template-columns: 220px 1fr; gap: 14px; padding: 12px 16px; min-height: 340px; }
+.wiz__steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; align-content: start; }
+.wiz__steps li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.wiz__steps li:hover { background: var(--c-bg-soft, #f3f4f6); }
+.wiz__steps li.is-cur { background: var(--c-accent-soft, #fdeee6); font-weight: 600; }
+.wiz__dot { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; flex: none; background: #e5e7eb; color: #555; }
+.is-ok > .wiz__dot { background: #dcfce7; color: #15803d; }
+.is-warn > .wiz__dot { background: #fef3c7; color: #b45309; }
+.is-bad > .wiz__dot { background: #fee2e2; color: #b91c1c; }
+.wiz__page h3 { margin: 0 0 4px; }
+.wiz__facts { list-style: none; padding: 0; margin: 10px 0 14px; display: grid; gap: 6px; }
+.wiz__facts li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.wiz__sum { margin-right: auto; }
+@media (max-width: 640px) { .wiz__body { grid-template-columns: 1fr; } }

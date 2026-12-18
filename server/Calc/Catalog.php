@@ -119,6 +119,22 @@ final class Catalog
         return $a + ['catalog' => $cats[(int)$a['catalog_id']] ?? null];
     }
 
+    /** Товары фурнитуры всех каталогов с этим узлом (slot) — замена детали на такую же другой фирмы. */
+    public function hwArticlesBySlot(string $slot): array
+    {
+        if ($slot === '') return [];
+        $by = $this->cache['hw_articles#slot'] ??= (function () {
+            $cats = $this->cache['hw_catalogs#all'] ??= array_column($this->rows('hw_catalogs', '1 = 1'), null, 'id');
+            $out = [];
+            foreach ($this->rows('hw_articles', 'active = 1', 'sort, id') as $a) {
+                if ((string)$a['slot'] === '' || empty($cats[(int)$a['catalog_id']]['active'])) continue;
+                $out[(string)$a['slot']][] = $a + ['catalog' => $cats[(int)$a['catalog_id']]];
+            }
+            return $out;
+        })();
+        return $by[$slot] ?? [];
+    }
+
     /** Состав опций фурнитуры: option_id → [[article_id, qty, per]]. */
     public function hwOptionItems(int $optionId): array
     {

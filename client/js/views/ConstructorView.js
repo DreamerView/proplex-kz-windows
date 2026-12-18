@@ -432,8 +432,9 @@ export default {
           </span>
           <template v-if="!c.item">
           <button type="button" class="tool stage__locks" :class="{ 'is-active': showLocks }" @click="showLocks = !showLocks" :title="(showLocks ? 'Скрыть' : 'Показать') + ' прижимы — красные точки запорных цапф фурнитуры'"><span class="lock-dot"></span>{{ lockCount || '' }}</button>
-          <!-- Для цеха: водоотводные / компенсационные отверстия и подкладки — на чертеже, в «3D», «Живом» и в задании цеху -->
-          <span class="stage__grp">
+          <!-- Для цеха: водоотводные / компенсационные отверстия и подкладки — на чертеже, в «3D», «Живом» и в задании цеху.
+               Схемы — каталога PROPLEX (ПВХ); у алюминия свои пазы — вкладка «Обработка» под чертежом -->
+          <span v-if="!isAluSystem" class="stage__grp">
             <button type="button" class="tool stage__drill" :class="{ 'is-active': !!c.extras?.holes }" @click="toggleHoles"
                     :title="(c.extras?.holes ? 'Убрать' : 'Показать') + ' отверстия (дренаж, компенсация давления) и подкладки под стеклопакет — по каталогу PROPLEX; на чертеже число — мм от угла до паза, пунктир — отверстия с другой стороны'"><span class="drill-ico"></span>Отверстия<b v-if="holeCount" class="drill-n">{{ holeCount }}</b></button>
             <a class="tool tool--ico stage__doc" :href="DRILL_DOC" target="_blank" rel="noopener"
@@ -720,6 +721,7 @@ export default {
                         <option value="">— нет —</option><option v-for="k in d.list" :key="k.id" :value="k.id">{{ (k.brand ? k.brand + ' ' : '') + k.name }}</option></select>
                       <input v-if="selNode.door_parts?.[d.k]?.id" type="number" min="1" max="20" class="cm-dparts__q" title="Количество, шт"
                              :value="selNode.door_parts[d.k].qty || d.q" @change="setDoorPart(d, 'qty', +$event.target.value)">
+                      <button v-if="!dealer" type="button" class="icon-btn icon-btn--xs" :title="'Новый товар: ' + d.t.toLowerCase() + ' другой фирмы, своя цена — заносится в справочник и сразу ставится в дверь'" @click="openNewGood({ mode: 'door', d })">＋</button>
                     </div>
                   </div>
                   <label v-if="!aluKits && (multiSel ? multiSel.anyWin : isWinSash(selNode))"><span class="cm__label">Фурнитура створки
@@ -788,16 +790,18 @@ export default {
                       <tr v-for="(it, k) in selCell.hw_kit.items" :key="k" :class="{ 'is-edited': it.edited }">
                         <td class="kit-slot">{{ SLOT_NAMES[it.slot] || '' }}</td>
                         <td>
-                          <select v-if="it.alts.length && it.edited !== 'add'" :value="it.id" @change="kitSwap(it, +$event.target.value)" :title="it.name">
+                          <select v-if="(it.alts.length || it.xalts?.length) && it.edited !== 'add'" :value="it.id" @change="kitSwap(it, +$event.target.value)" :title="it.name">
                             <option :value="it.id">{{ it.sku }} — {{ it.name }}</option>
                             <option v-for="a in it.alts" :key="a.id" :value="a.id" :disabled="!!a.bad" :title="a.bad ? 'Не подходит: ' + a.bad : ''">{{ a.sku }} — {{ a.name }}{{ a.active ? '' : ' (вариант)' }}{{ a.bad ? ' — не подходит: ' + a.bad : '' }}</option>
+                            <optgroup v-if="it.xalts?.length" label="Такая же деталь других фирм (Каталоги фурнитуры)">
+                              <option v-for="a in it.xalts" :key="a.id" :value="a.id">{{ a.brand ? a.brand + ' · ' : '' }}{{ a.sku }} — {{ a.name }}{{ +a.price > 0 ? ' · ' + money(a.price) : '' }}</option></optgroup>
                           </select>
                           <span v-else :title="it.name"><b>{{ it.sku }}</b> {{ it.name }}</span>
                         </td>
                         <td class="kit-qty">{{ +it.qty }} {{ it.unit }}</td>
                         <td class="kit-mount"><small :class="'kit-mount--' + (it.mount || 'sash')" :title="it.mount === 'frame' ? 'Крепится на раму' : 'Крепится на створку'">{{ it.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
                         <td class="kit-tag"><small v-if="it.edited === 'swap'">заменено</small><small v-else-if="it.edited === 'add'">добавлено</small></td>
-                        <td><button type="button" class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать из этой створки" @click="kitRemove(it)">✕</button></td>
+                        <td class="kit-acts"><button v-if="it.slot && it.edited !== 'add'" type="button" class="icon-btn icon-btn--xs" title="Новый товар на это место: другая фирма, своя цена — заносится в «Каталоги фурнитуры» и сразу ставится сюда" @click="openNewGood({ mode: 'hw', it })">＋</button><button type="button" class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать из этой створки" @click="kitRemove(it)">✕</button></td>
                       </tr>
                     </tbody>
                   </table>
@@ -1339,6 +1343,27 @@ export default {
       <teleport to="body">
         <!-- Алюминий: каталог шаблонов. Нажали на карточку — шаблон встаёт в конструктор с алюминиевой системой нужного вида -->
         <!-- ПВХ: каталог шаблонов с типовыми размерами. Нажали на размер — шаблон встаёт в конструктор в этом размере -->
+        <!-- Новый товар в одно действие: заносится в справочник и сразу ставится на место детали -->
+        <div v-if="newGood" class="modal-back" @click.self="newGood = null" @keydown.esc="newGood = null">
+          <form class="modal ng-dlg" role="dialog" aria-modal="true" aria-label="Новый товар" @submit.prevent="saveNewGood">
+            <div class="modal__head"><b>Новый товар — {{ newGood.title }}</b>
+              <button type="button" class="btn btn--sm btn--ghost" @click="newGood = null">✕</button></div>
+            <div class="ng-dlg__body">
+              <p class="muted ng-dlg__hint">{{ newGood.hint }}</p>
+              <label><span>Фирма</span><input v-model.trim="newGood.brand" list="ng-brands" placeholder="например, Allhause, Roto, Kale" required autofocus></label>
+              <datalist id="ng-brands"><option v-for="b in newGoodBrands" :key="b" :value="b"/></datalist>
+              <label><span>Название</span><input v-model.trim="newGood.name" required></label>
+              <label><span>Артикул</span><input v-model.trim="newGood.sku" placeholder="как у поставщика"></label>
+              <label><span>Цена, ₸</span><input v-model.number="newGood.price" type="number" min="0" step="1" class="num"></label>
+              <label v-if="newGood.mode === 'door'"><span>Держит до, кг</span><input v-model.number="newGood.kg" type="number" min="0" step="5" class="num" placeholder="не важно"></label>
+              <div class="ng-dlg__mat"><span>Для</span>
+                <div class="seg"><button v-for="m in NG_MATS" :key="m.v" type="button" :class="{ 'is-active': newGood.mat === m.v }" @click="newGood.mat = m.v">{{ m.t }}</button></div></div>
+              <p v-if="newGood.err" class="err">{{ newGood.err }}</p>
+            </div>
+            <div class="modal__foot"><button type="button" class="btn btn--ghost" @click="newGood = null">Отмена</button>
+              <button type="submit" class="btn btn--primary" :disabled="newGood.busy">{{ newGood.busy ? 'Сохраняю…' : 'Сохранить и поставить' }}</button></div>
+          </form>
+        </div>
         <div v-if="pvcDlg" class="modal-back" @click.self="pvcDlg = false; attachTo = null" @keydown.esc="pvcDlg = false; attachTo = null">
           <div class="modal alu-dlg alu-dlg--pvc" role="dialog" aria-modal="true" aria-label="ПВХ: каталог шаблонов">
             <div class="modal__head"><b>{{ attachTo ? attachTitle : 'ПВХ — каталог шаблонов' }}</b>
@@ -2467,6 +2492,11 @@ export default {
       const ok = (s) => (group === 'door' ? s.kind === 'door' : group === 'facade' ? s.kind === 'facade'
         : s.kind !== 'door' && s.kind !== 'facade' && /раздвиж/i.test(s.name) === (group === 'slide'));
       const list = aluSystems.value.filter(ok);
+      // Двери — 75-й серии и толще (у 45/65 статика двери 2,2 м обычно не проходит): текущая, если она такая, иначе первая 75-я
+      if (group === 'door') {
+        const deep = list.filter((s) => +s.depth_mm >= 75);
+        if (deep.length) return deep.find((s) => +s.id === +c.value?.system_id) || deep.find((s) => +s.depth_mm === 75) || deep[0];
+      }
       return list.find((s) => +s.id === +c.value?.system_id) || list[0] || null;
     }
     // ПВХ: каталог шаблонов с типовыми размерами (модальное окно)
@@ -3041,11 +3071,90 @@ export default {
     /** Дверные позиции алюминия, у которых в справочнике есть строки: категория, подпись, количество по умолчанию. */
     const doorPartCats = computed(() => [['hinge', 'Петли', 3], ['handle', 'Ручка', 1], ['lock', 'Замок', 1], ['cyl', 'Цилиндр', 1], ['strike', 'Ответная планка', 1], ['closer', 'Доводчик', 1]]
       .map(([k, t, q]) => ({ k, t, q, list: (catalog.value?.hw_kits || []).filter((x) => x.opening === 'door_' + k) })).filter((d) => d.list.length));
+    /**
+     * Совместимость ручки и замка двери (по названию позиции): ручка-скоба (прямая или дугой) не нажимает защёлку —
+     * к ней замок с роликом; многозапорный замок и замок с защёлкой открываются только нажимным гарнитуром.
+     * Вид позиции: handle — pull | lever, lock — roller | latch | multi, strike — multi | plain.
+     */
+    const doorPartKind = (k, row) => {
+      const t = String(row?.name || '').toLowerCase();
+      if (k === 'handle') return /скоб/.test(t) ? 'pull' : /нажимн|гарнитур/.test(t) ? 'lever' : '';
+      if (k === 'lock') return /многозапор/.test(t) ? 'multi' : /ролик/.test(t) ? 'roller' : /защ[её]лк/.test(t) ? 'latch' : '';
+      if (k === 'strike') return /многозапор/.test(t) ? 'multi' : 'plain';
+      return '';
+    };
     function setDoorPart(d, what, v) {
       const n = selNode.value, all = { ...(n.door_parts || {}) };
       if (what === 'id') { if (v) all[d.k] = { id: v, qty: all[d.k]?.qty || d.q }; else delete all[d.k]; }
       else if (all[d.k]) all[d.k] = { ...all[d.k], qty: Math.max(1, Math.min(20, Math.round(v) || d.q)) };
+      const notes = what === 'id' && v ? fitDoorParts(all, d.k) : [];
       n.door_parts = Object.keys(all).length ? all : undefined;
+      if (notes.length) nextTick(() => { hint.value = 'Подобрано под совместимость: ' + notes.join('; ') + '.'; });
+    }
+    /** Подогнать остальные позиции под только что выбранную (changed): возвращает, что заменено. */
+    function fitDoorParts(all, changed) {
+      const rows = catalog.value?.hw_kits || [];
+      const rowOf = (k) => rows.find((x) => +x.id === +all[k]?.id && x.opening === 'door_' + k);
+      const pick = (k, kind) => rows.find((x) => x.opening === 'door_' + k && doorPartKind(k, x) === kind);
+      const notes = [];
+      const put = (k, kind, why) => {
+        if (!all[k] || doorPartKind(k, rowOf(k)) === kind) return;
+        const r = pick(k, kind);
+        if (!r) { notes.push(why + ' — подходящей позиции в справочнике нет, проверьте'); return; }
+        all[k] = { id: r.id, qty: all[k].qty || 1 };
+        notes.push(why + ' → ' + r.name);
+      };
+      const h = doorPartKind('handle', rowOf('handle')), l = doorPartKind('lock', rowOf('lock'));
+      if (changed === 'handle' && h === 'pull' && (l === 'latch' || l === 'multi')) put('lock', 'roller', 'ручка-скоба не нажимает защёлку: замок');
+      if (changed === 'handle' && h === 'lever' && l === 'roller') put('lock', 'latch', 'нажимной гарнитур: замок с защёлкой');
+      if (changed === 'lock' && (l === 'multi' || l === 'latch') && h === 'pull') put('handle', 'lever', 'замок открывается только нажимной ручкой');
+      const l2 = doorPartKind('lock', rowOf('lock'));
+      if (l2) put('strike', l2 === 'multi' ? 'multi' : 'plain', 'ответная планка под замок');
+      return notes;
+    }
+    // ----- Новый товар в одно действие (деталь фурнитуры ПВХ или позиция алюминиевой двери) -----
+    const NG_MATS = [{ v: 'any', t: 'любых' }, { v: 'pvc', t: 'ПВХ' }, { v: 'alu', t: 'алюминия' }];
+    const newGood = ref(null);
+    const newGoodBrands = computed(() => [...new Set([...(catalog.value?.hw_kits || []).map((k) => k.brand), ...(catalog.value?.brands || []).map((b) => b.name)]
+      .filter(Boolean).map(String))].sort());
+    function openNewGood(o) {
+      const mat = isAluSystem.value ? 'alu' : 'pvc';
+      if (o.mode === 'hw') {
+        newGood.value = { ...o, mat, brand: '', name: String(o.it.name || '').replace(/\s*\(цвет:.*$/, ''), sku: '', price: null,
+          title: SLOT_NAMES[o.it.slot] || 'деталь фурнитуры',
+          hint: 'Встанет вместо «' + o.it.sku + '» в этой створке и появится в списке замены у всех створок с таким же узлом. Цапфы, размеры и количество — как у заменяемой детали.' };
+      } else {
+        newGood.value = { ...o, mat, brand: '', name: o.d.t.replace(/и$/, 'я').replace(/^Петля$/, 'Петля дверная'), sku: '', price: null, kg: null,
+          title: o.d.t.toLowerCase() + ' двери',
+          hint: 'Появится в списке «' + o.d.t + '» у всех алюминиевых дверей и сразу встанет в эту створку.' };
+      }
+    }
+    async function saveNewGood() {
+      const g = newGood.value;
+      if (!g || g.busy) return;
+      g.busy = true; g.err = '';
+      const matNote = g.mat === 'pvc' ? 'для ПВХ' : g.mat === 'alu' ? 'для алюминия' : '';
+      try {
+        if (g.mode === 'hw') {
+          // Каталог фирмы «<фирма> — свои товары»: создаётся при первом товаре
+          const cname = g.brand + ' — свои товары';
+          const cats = (await api.adminList('hw_catalogs')).data;
+          let cat = cats.find((x) => x.name === cname);
+          if (!cat) cat = (await api.adminCreate('hw_catalogs', { name: cname, brand: g.brand, kind: 'window', currency: 'KZT', note: 'Товары, заведённые из конструктора («＋» у детали)', sort: 200, active: 1 })).data;
+          const row = (await api.adminCreate('hw_articles', { catalog_id: cat.id, grp: SLOT_NAMES[g.it.slot] || 'Прочее', slot: g.it.slot, sku: g.sku || (g.brand + '-' + Date.now() % 100000),
+            name: g.name, unit: g.it.unit || 'шт', price: +g.price || 0, screws: 0, locks: 0, mount_on: g.it.mount === 'frame' ? 'frame' : 'sash', note: matNote || null, sort: 100, active: 1 })).data;
+          kitSwap(g.it, -row.id);
+        } else {
+          const row = (await api.adminCreate('hw_kits', { name: g.name, brand: g.brand, sku: g.sku || null, opening: 'door_' + g.d.k, kg_to: +g.kg || null, price: +g.price || 0, price_black: 0,
+            note: matNote || null, data_status: 'ok', data_source: 'заведено из конструктора', sort: 100, active: 1 })).data;
+          catalog.value = await capi.catalog(true);
+          const d = doorPartCats.value.find((x) => x.k === g.d.k) || g.d;
+          setDoorPart(d, 'id', row.id);
+        }
+        newGood.value = null;
+      } catch (e) {
+        g.err = e.message || 'Не сохранилось';
+      } finally { g.busy = false; }
     }
     function setAluHw(v) {
       if (v === 'none') { c.value.extras.no_hw = true; return; }
@@ -6428,7 +6537,7 @@ export default {
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)
       dealer, dealEnd, P, dealerMk, retailAll: computed(() => (+t.value.quantity === qtyNow.value && t.value.retail_total != null ? +t.value.retail_total
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
-      draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
+      draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,

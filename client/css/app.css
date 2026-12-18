@@ -6232,3 +6232,11 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 /* «Добавить блок» в меню правой кнопки: слева / справа / сверху одной строкой */
 .ctx__add { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; font-size: 11.5px; color: var(--c-muted); padding: 2px 0 2px 8px; }
 .ctx__add .ctx__item { padding: 3px 6px; font-size: 12px; }
+/* Новый товар в одно действие (из конструктора) */
+.ng-dlg { width: min(440px, 94vw); }
+.ng-dlg__body { display: grid; gap: 8px; padding: 12px 16px; }
+.ng-dlg__body label, .ng-dlg__mat { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; }
+.ng-dlg__body input.num { text-align: center; }
+.ng-dlg__hint { margin: 0 0 4px; font-size: 12px; }
+.kit-acts { white-space: nowrap; }
+.cm-dparts__row .icon-btn { margin-left: 4px; }

@@ -268,7 +268,8 @@ final class Engine
             [$this->ctx, $this->ctxCell] = [$k1, $k2];
         }
 
-        if (!empty($extras['holes']) && $shape === 'rect') $this->drillPlan();
+        // Схемы отверстий — каталога PROPLEX (ПВХ); у алюминия дренаж — в карте обработки (machining)
+        if (!empty($extras['holes']) && $shape === 'rect' && ($this->sys['material'] ?? 'pvc') !== 'alu') $this->drillPlan();
         $this->extras($extras, $W, $H);
         $this->addonBars($W, $H);
         $this->lamination();
@@ -2521,6 +2522,39 @@ final class Engine
     }
 
     /** Строка состава набора, связанная с товаром номенклатуры: артикул, наименование, ед., цена и саморезы — из каталога (свои значения строки — если заданы). */
+    /**
+     * Замена детали на товар другой фирмы (hw_edit.swap: строка состава → −id товара): строка-двойник исходной детали
+     * (тот же узел, количество, цапфы, пределы) с артикулом, названием и ценой выбранного товара. В подборе не участвует
+     * (active = 0) — встаёт только заменой.
+     */
+    private function foreignSwaps(array $items, array $edit): array
+    {
+        $byId = array_column($items, null, 'id');
+        foreach ((array)($edit['swap'] ?? []) as $from => $to) {
+            $to = (int)$to;
+            if ($to >= 0 || !isset($byId[(int)$from]) || !$this->catalog->hwArticle(-$to)) continue;
+            $items[] = ['id' => $to, 'article_id' => -$to, 'price' => 0, 'active' => 0, 'screws' => 0, 'screw_id' => null] + $byId[(int)$from];
+        }
+        return $items;
+    }
+
+    /** Такие же детали (тот же узел) других фирм из «Каталогов фурнитуры»: id — отрицательный (−id товара). */
+    private function foreignAlts(array $it, array $items, float $w = 0, float $h = 0): array
+    {
+        // Пределы товара по фальцу (ширина / высота), если заданы, — створке должны подходить
+        $in = fn($v, $a, $b) => $v <= 0 || (($a === null || $a === '' || $v >= (float)$a) && ($b === null || $b === '' || (float)$b == 0 || $v <= (float)$b));
+        $own = [];
+        foreach ($items as $x) if (!empty($x['article_id'])) $own[(int)$x['article_id']] = true;
+        $out = [];
+        foreach ($this->catalog->hwArticlesBySlot((string)($it['slot'] ?? '')) as $a) {
+            if (isset($own[(int)$a['id']]) || (int)$a['id'] === (int)($it['_art']['id'] ?? 0)) continue;
+            if (!$in($w, $a['ffb_from'], $a['ffb_to']) || !$in($h, $a['ffh_from'], $a['ffh_to'])) continue;
+            $out[] = ['id' => -(int)$a['id'], 'sku' => (string)$a['sku'], 'name' => (string)$a['name'],
+                'brand' => (string)($a['catalog']['brand'] ?? ''), 'price' => $this->hwPrice($a)];
+        }
+        return array_slice($out, 0, 60);
+    }
+
     private function withArticle(array $it): array
     {
         $a = !empty($it['article_id']) ? $this->catalog->hwArticle((int)$it['article_id']) : null;
@@ -2701,6 +2735,16 @@ final class Engine
                 }
             }
         }
+        // Совместимость ручки и замка (по названиям позиций): скоба не нажимает защёлку; многозапорный — только нажимной ручкой
+        $nmOf = function (string $cat) use ($parts): string {
+            foreach ($parts as [$k]) if ($k['opening'] === "door_$cat") return mb_strtolower((string)$k['name']);
+            return '';
+        };
+        $hName = $nmOf('handle'); $lName = $nmOf('lock');
+        if ($hName !== '' && $lName !== '' && str_contains($hName, 'скоб')) {
+            if (str_contains($lName, 'многозапор')) $this->warn("Створка $n: многозапорный замок открывается нажимным гарнитуром — с ручкой-скобой не откроется");
+            elseif (preg_match('/защ[её]лк/u', $lName)) $this->warn("Створка $n: ручка-скоба не нажимает защёлку — нужен замок с роликом или нажимной гарнитур");
+        }
         $noKit = (int)($node['hw_kit_id'] ?? 0) === -1; // «без комплекта — по позициям»
         if (!$kits && !$parts) return false;
         $black = ($this->c['hw_color'] ?? '') === 'black';
@@ -2758,7 +2802,7 @@ final class Engine
             $codes = $this->optionCodes($node, $kind);
             $params = $this->hwParamValues($hw, $node, $codes, $type);
             $this->hwCovered = HwKit::coveredCodes($items, $this->catalog->hwParams((int)$hw['id']));
-            $res = HwKit::match($items, $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []), $params);
+            $res = HwKit::match($this->foreignSwaps($items, (array)($node['hw_edit'] ?? [])), $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []), $params);
             $plan = [];
             $cams = $res['cams'];
             $used = 0;
@@ -2779,7 +2823,7 @@ final class Engine
                 if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
                 $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash', 'cam' => (string)($it['_art']['cam'] ?? $it['art_cam'] ?? ''),
-                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]),
+                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]), 'xalts' => $this->foreignAlts($it, $items, $w, $h),
                     // «Цапфы, мм» строки: у детали без цапф (блокиратор DSS AGB «+95») — место на схеме сборки от оси ручки
                     'pos' => (string)($it['cam_pos'] ?? ''),
                     // Сторона (угол) строки и длина детали — схеме сборки: номер детали, если артикул в составе дважды
@@ -3124,7 +3168,7 @@ final class Engine
         $params = $this->hwParamValues($hw, $node, $codes, $type);
         $this->hwCovered = HwKit::coveredCodes($items, $this->catalog->hwParams((int)$hw['id']));
         $why = [];
-        $res = HwKit::match($items, $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []), $params, $why);
+        $res = HwKit::match($this->foreignSwaps($items, (array)($node['hw_edit'] ?? [])), $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []), $params, $why);
         $kit = [];
         $hinges = 0.0;
         $got = [];
@@ -3142,7 +3186,7 @@ final class Engine
             if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
             $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => $slot,
                 'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
-                'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params, [$w, $h, $kg])] + ($two ? ['two' => true] : []);
+                'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params, [$w, $h, $kg]), 'xalts' => $this->foreignAlts($it, $items, $w, $h)] + ($two ? ['two' => true] : []);
             $base = ($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']);
             if ($two) {
                 foreach ([['снаружи', 'o', $this->twoHandles[0]], ['изнутри', 'i', $this->twoHandles[1]]] as [$where, $k, $hc]) {

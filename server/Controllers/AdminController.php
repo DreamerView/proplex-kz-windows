@@ -20,6 +20,8 @@ final class AdminController
             'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'i', 'glass_gap' => 'i',
             'mullion_add' => 'i', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'i', 'weld_allow' => 'i', 'reinf_inset' => 'i', 'reinf_inset_mullion' => 'i', 'screw_step_frame' => 'in', 'screw_step_sash' => 'in', 'screw_step_mullion' => 'in', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
             'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f', 'hw_axis' => 'in', 'door_backset' => 'in', 'bead_table' => 'b',
+            // Геометрия систем со створкой по наружной кромке (пусто — общее правило): см. миграцию 091
+            'shtulp_gap' => 'in', 'bead_add' => 'in', 'falz_deduct' => 'in', 'threshold_overlap' => 'in', 'reinf_inset_sash' => 'in', 'reinf_inset_sq' => 'in',
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
@@ -445,6 +447,12 @@ final class AdminController
         // Дорнмасс замка двери у системы: пусто или 15–100 мм (25, 30, 35, 40, 45…)
         if ($table === 'systems' && isset($out['door_backset']) && !isset($errors['door_backset']) && ($out['door_backset'] < 15 || $out['door_backset'] > 100)) {
             $errors['door_backset'] = 'Дорнмасс — от 15 до 100 мм или пусто';
+        }
+        // Необязательные размеры системы (миграция 091): пусто или 0–500 мм
+        if ($table === 'systems') {
+            foreach (['shtulp_gap', 'bead_add', 'falz_deduct', 'threshold_overlap', 'reinf_inset_sash', 'reinf_inset_sq'] as $k) {
+                if (isset($out[$k]) && !isset($errors[$k]) && ($out[$k] < 0 || $out[$k] > 500)) $errors[$k] = 'От 0 до 500 мм или пусто';
+            }
         }
         // Формат листа стекла: размер в мм, от 100 до 9000
         if ($table === 'glass_sheets') {

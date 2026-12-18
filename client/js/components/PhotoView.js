@@ -714,6 +714,8 @@ export default {
       const near = LIP + 12;
       const lip = (c) => {
         const s = c.sash, others = sashes.filter((o) => o !== c).map((o) => o.sash);
+        // Створка задана по наружной кромке (у системы вычет до фальца) — губка уже в размере
+        if (+s.fz > 0) return { l: false, r: false, t: false, b: false };
         const oy = (o) => o.y < s.y + s.h && o.y + o.h > s.y, ox = (o) => o.x < s.x + s.w && o.x + o.w > s.x;
         return {
           l: !others.some((o) => oy(o) && (Math.abs(o.x + o.w - s.x) < near || (o.x < s.x && o.x + o.w > s.x))),

@@ -809,7 +809,7 @@ final class Engine
         $per = fn(string $p) => match ($p) { 'lock' => count($sash['locks'] ?? []), 'hinge' => count($sash['hinges'] ?? []), default => 1 };
         foreach ($picked as $o) {
             // Правило установки: размер створки по фальцу
-            $w = (float)$sash['w']; $h = (float)$sash['h'];
+            $w = (float)$sash['w'] - 2 * (float)($sash['fz'] ?? 0); $h = (float)$sash['h'] - 2 * (float)($sash['fz'] ?? 0);
             $out = ($o['w_from'] !== null && $w < (float)$o['w_from']) || ($o['w_to'] !== null && $w > (float)$o['w_to'])
                 || ($o['h_from'] !== null && $h < (float)$o['h_from']) || ($o['h_to'] !== null && $h > (float)$o['h_to']);
             if ($out) {
@@ -1292,7 +1292,9 @@ final class Engine
         $this->reinf('reinf_frame', $W);
         foreach (['лево', 'право'] as $side) {
             $this->profile('frame', $H + $weld, "Рама $side (низ 90°)", true, 45, 'frame', $this->outFace());
-            $this->reinf('reinf_frame', $H);
+            // У торца 90° (на пороге) отступ армирования свой, если задан: длина = стойка − отступ 45° − отступ 90°
+            $sq = $this->sysNum('reinf_inset_sq');
+            $this->reinf('reinf_frame', $H, $sq !== null ? ((float)$s['reinf_inset'] + $sq) / 2 : null);
         }
         $len = $W - 2 * (float)$s['frame_h'] + 2 * (float)$s['threshold_add'];
         $pvc = $this->thresholdKind === 'pvc';
@@ -1539,8 +1541,11 @@ final class Engine
         if ($type !== 'fixed') {
             $ov = (float)$s['sash_overlap'];
             $sash = ['x' => $light['x'] - $ov, 'y' => $light['y'] - $ov, 'w' => $light['w'] + 2 * $ov, 'h' => $light['h'] + 2 * $ov];
-            // Штульп: створка доходит до оси, между створками — зазор
-            $gap = (float)($this->set['shtulp_gap'] ?? 4);
+            // Порог: створка заходит на него на свой нахлёст (у системы задан) — у порога нет фальца рамы
+            $tov = $this->sysNum('threshold_overlap');
+            if ($b['b'] === 't' && $tov !== null) $sash['h'] += $tov - $ov;
+            // Штульп: створка доходит до оси, между створками — зазор (у системы свой или общий)
+            $gap = $this->sysNum('shtulp_gap') ?? (float)($this->set['shtulp_gap'] ?? 4);
             if ($b['l'] === 's') { $nx = $x + $gap / 2; $sash['w'] -= $nx - $sash['x']; $sash['x'] = $nx; }
             if ($b['r'] === 's') $sash['w'] = $x + $w - $gap / 2 - $sash['x'];
             // Раздвижные: на стыке створка заходит за ось на половину нахлёста
@@ -1566,7 +1571,7 @@ final class Engine
             $this->count['joint_corner_sash'] += 4;
             foreach ([[$sash['w'], 'верх'], [$sash['w'], 'низ'], [$sash['h'], 'лево'], [$sash['h'], 'право']] as [$len, $side]) {
                 $this->profile('sash', $len + 2 * $s['weld_allow'], "Створка $n $side", true, 45, 'sash');
-                $this->reinf('reinf_sash', $len);
+                $this->reinf('reinf_sash', $len, $this->sysNum('reinf_inset_sash'));
             }
             $per = 2 * ($sash['w'] + $sash['h']);
             $this->count['sash_m'] += $per / 1000;
@@ -1591,7 +1596,12 @@ final class Engine
             if (!empty($node['balcony'])) {
                 $this->count['balcony_door']++;
             }
-            $cell['sash'] = $sash + ['n' => $n] + $this->sashFittings($type, $sash + ['n' => $n]);
+            // Вычет до фальца у системы: створка задана по наружной кромке, фурнитура стоит и меряется по фальцу
+            $fz = ($this->sysNum('falz_deduct') ?? 0) / 2;
+            $this->falzIn = $fz;
+            $falz = $fz > 0 ? ['x' => $sash['x'] + $fz, 'y' => $sash['y'] + $fz, 'w' => $sash['w'] - 2 * $fz, 'h' => $sash['h'] - 2 * $fz] : $sash;
+            $cell['sash'] = $sash + ['n' => $n] + $this->sashFittings($type, $falz + ['n' => $n]);
+            if ($fz > 0) $cell['sash']['fz'] = $fz;
             if (isset($this->slideRail[$path])) $cell['rail'] = $this->slideRail[$path];
             if ($passive) $cell['sash']['handle'] = null; // у пассивной створки ручки нет
             $cell['hw_codes'] = $this->sashOptions($node, $kind, $cell['sash'], $n);
@@ -1972,6 +1982,8 @@ final class Engine
             $bead ??= $pair[0] ?? $this->pick('bead', (int)$glass['thickness']);
             // Штапик стоит изнутри — ламинируется только внутренним цветом (если включено lam_bead); у глухой части рамы
             // двери наружу — снаружи, цветом снаружи
+            // Штапик режется по дну фальца: длиннее светового проёма на прибавку системы с каждого торца (пусто — по проёму)
+            $len += 2 * ($this->sysNum('bead_add') ?? 0);
             $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
             $this->beadM += $len / 1000;
         }
@@ -2330,7 +2342,7 @@ final class Engine
             // Состав от поставщика: детали по типу открывания и размеру створки (по фальцу)
             $this->hwItems = true;
             // Размер по фальцу = размер створки − вычет фурнитуры (если задан)
-            $fd = (float)($hw['falz_deduct'] ?? 0);
+            $fd = $this->falzDeduct($hw);
             $w = (float)$sash['w'] - $fd; $h = (float)$sash['h'] - $fd;
             $kg = $this->sashKgEstimate($sash, $glassId);
             $codes = $this->optionCodes($node, $kind);
@@ -2400,7 +2412,7 @@ final class Engine
         }
         $this->line('hw_' . $priceKey, 'Фурнитура', '', "Комплект фурнитуры {$hw['name']}, $label", 'компл', (float)$hw[$priceKey], 1, 1, 40);
         if (!$this->passive) $this->line('hw_handle', 'Фурнитура', '', "Ручка оконная ({$hw['name']})", 'шт', (float)$hw['price_handle'], 1, 1, 41);
-        $long = max($sash['w'], $sash['h']);
+        $long = max($sash['w'], $sash['h']) - ($this->sysNum('falz_deduct') ?? 0);
         $from = max(1, (int)$hw['mid_lock_from']);
         $step = max(1, (int)$hw['mid_lock_step']);
         $extra = $long > $from ? (int)ceil(($long - $from) / $step) : 0;
@@ -2526,7 +2538,7 @@ final class Engine
         if ($a) {
             $this->profileArticle($a, $sash['h'], "Штульп створки $n", true, 90, 'shtulp', null, '', ['face' => $side]);
             $this->addonReinf($a, $sash['h'], 'Арм. штульпа');
-            $this->reinf('reinf_sash', $sash['h']);
+            $this->reinf('reinf_sash', $sash['h'], $this->sysNum('reinf_inset_sash'));
             [$fw] = array_map('floatval', preg_split('/[x×*]/u', (string)($a['dims'] ?: '64x30')));
             $face = $fw ?: 64.0;
         } else {
@@ -2649,7 +2661,7 @@ final class Engine
         // Замок: дорнмасс / межосевое, ригель, высота створки (по фальцу, если у набора задан вычет фальца)
         $bolt = (string)($v['bolt'] ?? '');
         $bolt = match (true) { $bolt === 'yes' => 'с ригелем', $bolt === 'no' => 'без ригеля', default => $low($label('bolt')) };
-        $fd = (float)($hw['falz_deduct'] ?? 0);
+        $fd = $this->falzDeduct($hw);
         $h = (int)round((float)$sash['h'] - $fd);
         $lock = 'Замок дверной многозапорный' . $axes . ($bolt !== '' ? ", $bolt" : '')
             . ($h > 0 ? ', высота ' . ($fd > 0 ? 'по фальцу' : 'створки') . " $h мм" : '') . " ({$hw['name']})";
@@ -2683,7 +2695,7 @@ final class Engine
             $g = self::DOOR_GROUPS[(string)($it['slot'] ?? '')] ?? null;
             if ($g && !empty($it['active']) && (HwKit::openingOk((string)$it['opening'], 'door') || HwKit::openingOk((string)$it['opening'], 'door_passive'))) $ruled[$g] = true;
         }
-        $fd = (float)($hw['falz_deduct'] ?? 0);
+        $fd = $this->falzDeduct($hw);
         $w = (float)$sash['w'] - $fd; $h = (float)$sash['h'] - $fd;
         $kg = $this->sashKgEstimate($sash, $glassId);
         $codes = $this->optionCodes($node, 'door');
@@ -3669,6 +3681,8 @@ final class Engine
         $hx = $hingeLeft ? $R : $L;            // сторона ручки (противоположная петлям)
         $px = $hingeLeft ? $L : $R;            // сторона петель
         $sh = (float)$this->sys['sash_h'];
+        // Ось ручки — середина профиля створки от его наружной кромки (прямоугольник здесь — по фальцу, кромка дальше на вычет)
+        $hOff = $sh / 2 - $this->falzIn;
         $locks = [];
         $hinges = [];
         $span = fn(float $a, float $b, int $n) => $n <= 1 ? [($a + $b) / 2] : array_map(fn($i) => $a + ($b - $a) * $i / ($n - 1), range(0, $n - 1));
@@ -3677,7 +3691,7 @@ final class Engine
         };
 
         if ($kind === 'tilt') {
-            $handle = ['x' => $s['x'] + $s['w'] / 2, 'y' => $s['y'] + $sh / 2, 'o' => 'h'];
+            $handle = ['x' => $s['x'] + $s['w'] / 2, 'y' => $s['y'] + $hOff, 'o' => 'h'];
             foreach ([$L + 110, $R - 110] as $x) $locks[] = [$x, $T];
             if ($s['w'] > 1000) $locks[] = [$s['x'] + $s['w'] * 0.75, $T];
             if ($s['h'] > 600) { $locks[] = [$L, $T + 110]; $locks[] = [$R, $T + 110]; }
@@ -3688,11 +3702,11 @@ final class Engine
         if ($kind === 'slide') {
             // Ручка — со стороны, противоположной направлению сдвига (тянут к себе)
             $left = str_ends_with($type, '_r');
-            return ['locks' => [], 'hinges' => [], 'handle' => ['x' => $left ? $s['x'] + $sh / 2 : $s['x'] + $s['w'] - $sh / 2, 'y' => $s['y'] + $s['h'] / 2, 'o' => 'v', 'slide' => true]];
+            return ['locks' => [], 'hinges' => [], 'handle' => ['x' => $left ? $s['x'] + $hOff : $s['x'] + $s['w'] - $hOff, 'y' => $s['y'] + $s['h'] / 2, 'o' => 'v', 'slide' => true]];
         }
         if ($kind === 'door') {
             $hy = $s['y'] + $s['h'] - min(1000, $s['h'] / 2);
-            $handle = ['x' => $hingeLeft ? $s['x'] + $s['w'] - $sh / 2 : $s['x'] + $sh / 2, 'y' => $hy, 'o' => 'v', 'door' => true];
+            $handle = ['x' => $hingeLeft ? $s['x'] + $s['w'] - $hOff : $s['x'] + $hOff, 'y' => $hy, 'o' => 'v', 'door' => true];
             $ys = [$T + 160, $hy - 40, $B - 160];
             if ($s['h'] > 2200) array_splice($ys, 1, 0, [$T + ($hy - $T) / 2]);
             if ($s['h'] > 2200) $ys[] = $hy + ($B - $hy) / 2;
@@ -3704,7 +3718,7 @@ final class Engine
 
         // Поворотная и поворотно-откидная
         $hy = $s['y'] + $s['h'] / 2;
-        $handle = ['x' => $hingeLeft ? $s['x'] + $s['w'] - $sh / 2 : $s['x'] + $sh / 2, 'y' => $hy, 'o' => 'v'];
+        $handle = ['x' => $hingeLeft ? $s['x'] + $s['w'] - $hOff : $s['x'] + $hOff, 'y' => $hy, 'o' => 'v'];
         $nv = max(2, (int)round($s['h'] / 650));
         foreach ($avoid($span($T + 140, $B - 140, $nv), $hy) as $y) $locks[] = [$hx, $y];
         $cornerX = $hingeLeft ? $R - 120 : $L + 120;
@@ -4075,6 +4089,22 @@ final class Engine
         $this->cuts[(int)$a['id']]['pieces'][] = ['len' => round($lenMm, 1), 'label' => $label, 'angle' => $angle, 'lam' => $laminated ? 'both' : $lamSide] + $extra;
         if ($bar) $this->bars[$bar][] = $lenMm;
         if ($laminated) $this->laminatedM += $lenMm / 1000;
+    }
+
+    /** Необязательный параметр системы: число или null, если не задан (тогда действует общее правило). */
+    private function sysNum(string $key): ?float
+    {
+        $v = $this->sys[$key] ?? null;
+        return $v === null || $v === '' ? null : (float)$v;
+    }
+
+    /** От наружной кромки створки до линии фурнитуры (половина вычета до фальца системы) — для чертежа створки, которую сейчас считаем. */
+    private float $falzIn = 0.0;
+
+    /** Вычет до фальца: размер створки − вычет = размер по фальцу для подбора фурнитуры. У системы задан — он, иначе вычет набора. */
+    private function falzDeduct(array $hw): float
+    {
+        return $this->sysNum('falz_deduct') ?? (float)($hw['falz_deduct'] ?? 0);
     }
 
     /** Армирование: цветной профиль — всегда, белый — от заданной длины бруска. */

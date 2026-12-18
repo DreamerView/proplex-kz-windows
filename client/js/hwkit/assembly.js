@@ -260,7 +260,8 @@ const LEG_DEF = { corner: [108, 108], corner_tilt: [108, 130], corner_stay: [62,
 export function sashKit(cell, colors = {}) {
   const s = cell?.sash;
   if (!s) return null;
-  const IN = 14;
+  // линия фурнитуры — в 14 мм от фальца; створка по наружной кромке (s.fz — до фальца) — глубже на этот отступ
+  const IN = 14 + (+s.fz || 0);
   const L0 = s.x + IN, T0 = s.y + IN, wr = s.w - 2 * IN, hr = s.h - 2 * IN;
   const flip = /_l$/.test(cell.type || '');
   // схема ниже и шире настоящей створки — чтобы на экране хватило места списку в середине

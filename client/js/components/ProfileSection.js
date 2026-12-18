@@ -187,7 +187,7 @@ export default {
       const D = Math.min(100, Math.max(40, num(s.depth_mm, 58)));
       const fh = Math.min(140, Math.max(30, num(s.frame_h, 63)));
       const sh = Math.min(160, Math.max(30, num(s.sash_h, 77)));
-      const ov = Math.min(20, Math.max(0, +s.sash_overlap || 0));
+      const ov = Math.min(30, Math.max(0, +s.sash_overlap || 0));
       const bite = Math.min(30, Math.max(4, num(s.glass_bite, 15)));
       const gap = Math.min(10, Math.max(0, +s.glass_gap || 0));
       const gmin = num(s.glass_min, 4), gmax = num(s.glass_max, 32);

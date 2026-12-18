@@ -891,6 +891,8 @@ export default {
     const LIP = 16;
     const lipSides = (c) => {
       const s = c.sash, near = LIP + 12;
+      // Створка задана по наружной кромке (у системы вычет до фальца) — губка уже в размере, не дорисовывается
+      if (+s.fz > 0) return { l: false, r: false, t: false, b: false };
       const others = (g.value.cells || []).filter((o) => o !== c && o.sash).map((o) => o.sash);
       const overlapY = (o) => o.y < s.y + s.h && o.y + o.h > s.y, overlapX = (o) => o.x < s.x + s.w && o.x + o.w > s.x;
       return {

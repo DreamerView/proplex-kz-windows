@@ -1325,8 +1325,12 @@ final class Engine
         }
         $weld = (float)$s['weld_allow'];
         if (!$this->threshold) {
+            // Раздвижная система: верх и низ рамы — свои направляющие (виды «Раздвижная: рама верх / низ»), если заведены у системы
+            $sid = (int)$s['id'];
+            $own = ['верх' => $this->catalog->articleByKind('slide_frame_top', $sid), 'низ' => $this->catalog->articleByKind('slide_frame_bottom', $sid)];
             foreach ([[$W, 'верх', 'frame'], [$W, 'низ', 'frame'], [$H, 'лево', 'frame'], [$H, 'право', 'frame']] as [$len, $side]) {
-                $this->profile('frame', $len + 2 * $weld, "Рама $side", true, 45, 'frame', $this->outFace());
+                if (!empty($own[$side])) $this->profileArticle($own[$side], $len + 2 * $weld, "Рама $side (направляющая)", true, 45, 'frame', null, '', $this->outFace());
+                else $this->profile('frame', $len + 2 * $weld, "Рама $side", true, 45, 'frame', $this->outFace());
                 $this->reinf('reinf_frame', $len);
             }
             $this->count['joint_corner_frame'] += 4;

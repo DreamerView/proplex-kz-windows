@@ -142,7 +142,7 @@ final class AdminController
         'hw_items.mount_on' => ['sash', 'frame'],
         'hw_articles.cam' => ['11', '8', 'v'],
         'hw_articles.hand' => ['L', 'R'],
-        'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter', 'pilaster', 'pilaster_metal', 'shtulp', 'shtulp_lock', 'slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush', 'slide_frame_cap', 'slide_sash_cap', 'conn_cap'],
+        'articles.conn_kind' => ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter', 'pilaster', 'pilaster_metal', 'shtulp', 'shtulp_lock', 'slide_rail', 'slide_frame_top', 'slide_frame_bottom', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush', 'slide_frame_cap', 'slide_sash_cap', 'conn_cap'],
         'kit_rules.cond' => ['any', 'white', 'colored', 'install', 'mosquito', 'door', 'hw_plain'],
         'shop_stations.view' => ['profile', 'reinf', 'bead', 'mill', 'weld', 'mullion', 'seal', 'hardware', 'glass', 'glazing', 'mosquito', 'qc', 'general', 'igu'],
         'articles.spacer_kind' => ['alu', 'warm'],

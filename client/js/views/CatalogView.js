@@ -65,7 +65,7 @@ const ADDON_KINDS = [
   { k: 'conn', t: 'Соединители блоков', ico: 'h', kinds: ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter'] },
   { k: 'pilaster', t: 'Пилястры', ico: 'pilaster', kinds: ['pilaster', 'pilaster_metal'] },
   { k: 'shtulp', t: 'Штульп', ico: 'other', kinds: ['shtulp', 'shtulp_lock'] },
-  { k: 'slide', t: 'Раздвижные', ico: 'other', kinds: ['slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush', 'slide_frame_cap', 'slide_sash_cap'] },
+  { k: 'slide', t: 'Раздвижные', ico: 'other', kinds: ['slide_rail', 'slide_frame_top', 'slide_frame_bottom', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush', 'slide_frame_cap', 'slide_sash_cap'] },
 ];
 
 const CATEGORIES = ['Профиль', 'Доборные элементы', 'Армирование (металл)', 'Уплотнители', 'Фурнитура', 'Комплектующие и крепёж',
@@ -916,7 +916,7 @@ export default {
           { v: 'shtulp', t: 'Штульп (профиль)' }, { v: 'shtulp_lock', t: 'Задвижка штульповая' },
           { v: 'slide_rail', t: 'Раздвижная: направляющая' }, { v: 'slide_interlock', t: 'Раздвижная: зацеп' },
           { v: 'slide_roller', t: 'Раздвижная: ролик' }, { v: 'slide_handle', t: 'Раздвижная: ручка' }, { v: 'slide_brush', t: 'Раздвижная: щётка' },
-          { v: 'slide_frame_cap', t: 'Раздвижная: крышка боковой рамы' }, { v: 'slide_sash_cap', t: 'Раздвижная: боковая крышка створки' }, { v: 'conn_cap', t: 'Крышка соединителя' }],
+          { v: 'slide_frame_top', t: 'Раздвижная: рама верх (направляющая)' }, { v: 'slide_frame_bottom', t: 'Раздвижная: рама низ (направляющая)' }, { v: 'slide_frame_cap', t: 'Раздвижная: крышка боковой рамы' }, { v: 'slide_sash_cap', t: 'Раздвижная: боковая крышка створки' }, { v: 'conn_cap', t: 'Крышка соединителя' }],
         hint: 'Соединитель — ставится между блоками составного изделия (вид определяет рисунок). Пилястра — снаружи на импост: «Добавка к габариту» = вынос наружу, «Размеры» = лицо×вынос, металл — в «Подходит к». Пусто — добор по краю рамы' },
       { f: 'conn_face_in', label: 'Лицо изнутри, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'Видимая ширина соединителя изнутри (насколько «одевается» на рамы). 0 — изнутри не виден' },
       { f: 'conn_face_out', label: 'Лицо снаружи, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'То же снаружи' },

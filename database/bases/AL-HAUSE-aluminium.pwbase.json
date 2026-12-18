@@ -11345,7 +11345,7 @@
      "weight_kg_m": 2.358,
      "dims": "40x140",
      "whip_len": 6000,
-     "note": "боковая рама 140 × 40. Рама считается этим профилем по всему контуру: верх — направляющая 01 (3,009 кг/м), низ — 02 (2,643 кг/м) тяжелее — поправка вручную · каталог AL HAUSE, серия KD-TL140; стенка 2.0 мм",
+     "note": "боковая рама 140 × 40 — стойки; верх и низ рамы считаются направляющими 01 и 02 · каталог AL HAUSE, серия KD-TL140; стенка 2.0 мм",
      "active": 1,
      "count_mode": "item",
      "data_status": "ok",
@@ -11387,7 +11387,8 @@
      "active": 1,
      "count_mode": "item",
      "data_status": "ok",
-     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия KD-TL140"
+     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия KD-TL140",
+     "conn_kind": "slide_frame_top"
     },
     {
      "role": "addon",
@@ -11406,7 +11407,8 @@
      "active": 1,
      "count_mode": "item",
      "data_status": "ok",
-     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия KD-TL140"
+     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия KD-TL140",
+     "conn_kind": "slide_frame_bottom"
     },
     {
      "role": "addon",

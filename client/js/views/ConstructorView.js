@@ -130,12 +130,8 @@ export default {
           </template>
           </template>
         </div>
-        <div v-if="!c.item" class="shape-row">
-          <span class="shape-row__lbl">Форма</span>
-          <div class="shape-pick">
-            <button v-for="sh in SHAPES" :key="sh.v" type="button" :class="{ 'is-active': (c.shape?.type || 'rect') === sh.v }" :title="sh.t" @click="setShape(sh.v)">
-              <svg viewBox="0 0 24 24"><path :d="sh.icon"/></svg></button>
-          </div>
+        <!-- Кнопки форм убраны: фигурные изделия — из каталога «Нестандартные»; здесь — только размеры выбранной фигуры -->
+        <div v-if="!c.item && ['trapezoid', 'triangle', 'arch'].includes(c.shape?.type)" class="shape-row">
           <template v-if="c.shape?.type === 'trapezoid'">
             <label title="Высота слева, мм">⟵ <input type="number" min="150" step="10" v-model.lazy.number="c.shape.hl"></label>
             <label title="Высота справа, мм"><input type="number" min="150" step="10" v-model.lazy.number="c.shape.hr"> ⟶</label>

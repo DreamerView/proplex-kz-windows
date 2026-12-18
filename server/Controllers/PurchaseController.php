@@ -317,7 +317,7 @@ final class PurchaseController
             if ($l['article_id'] && isset($pieces[$l['key']])) {
                 $a = $articles[$l['article_id']];
                 $whip = CutOptimizer::whipFor($a, $set);
-                $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null));
+                $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null, $a['system_id'] ?? null));
                 $n = $cut['whips'];
                 $l['whips'] = $n;
                 $l['whip_len'] = $whip;

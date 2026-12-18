@@ -129,7 +129,7 @@ final class CuttingController
                         $var = $colored ? \App\Calc\Engine::lamVariant($p) : '';
                         $key = $a['sku'] . ($color !== '' ? '|' . $color : '') . ($var !== '' ? '|lam:' . $var : '');
                         $groups[$key] ??= [
-                            'sku' => $a['sku'], 'name' => $a['name'] . ($var !== '' ? ' · ' . $var : ''), 'role' => $role, 'color' => $color,
+                            'sku' => $a['sku'], 'name' => $a['name'] . ($var !== '' ? ' · ' . $var : ''), 'role' => $role, 'color' => $color, 'sid' => $a['system_id'] ?? null,
                             'group' => self::ROLE_GROUP[$role] ?? 'Профиль',
                             'whip' => $opt['whip'] > 0 ? $opt['whip'] : CutOptimizer::whipFor($a, $set),
                             'pieces' => [],
@@ -204,7 +204,7 @@ final class CuttingController
             // включено — роли из настройки cut_pairs парами, а свой выбор изделия (pp у отрезка) сильнее
             $pairsOn = (bool)($opt['pairs'] ?? true);
             $toCut = $pairsOn ? $g['pieces'] : array_map(fn($p) => array_diff_key($p, ['pp' => 0]), $g['pieces']);
-            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $opt['trim'], $opt['remnant_min'], $pairsOn && CutOptimizer::pairedRole($set, $g['role']), $opt['trim_end'] ?? null);
+            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $opt['trim'], $opt['remnant_min'], $pairsOn && CutOptimizer::pairedRole($set, $g['role'], $g['sid'] ?? null), $opt['trim_end'] ?? null);
             // Деловые остатки — список на склад
             foreach ($r['bars'] as $b) {
                 if (!$b['remnant']) continue;

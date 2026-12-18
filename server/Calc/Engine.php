@@ -3501,6 +3501,14 @@ final class Engine
     private function windPressure(): array
     {
         $zone = (string)($this->set['static_wind_zone'] ?? 'manual');
+        $city = null;
+        if ($zone === 'city') {
+            // Район — по городу из настройки static_city (KzClimate); у города района нет — давление «вручную»
+            $city = KzClimate::city($this->set['static_city'] ?? '');
+            $zone = (string)($city['wind_zone'] ?? 'manual');
+            if (!isset(self::WIND_ZONES[$zone])) $this->warnOnce('Статика: ' . ($city ? "для города {$city['name']} ветровой район в программе не задан" : 'город не выбран (Настройки → Расчёт)')
+                . ' — взято давление ветра «вручную», ' . round((float)($this->set['static_wind_pa'] ?? 0)) . ' Па');
+        }
         if (!isset(self::WIND_ZONES[$zone])) return [(float)($this->set['static_wind_pa'] ?? 0), ''];
         $v = self::WIND_ZONES[$zone];
         $qb = 0.5 * 1.25 * $v * $v;
@@ -3511,7 +3519,7 @@ final class Engine
         $ce = (1 + 7 / $ln) * (0.19 * ($z0 / 0.05) ** 0.07 * $ln) ** 2;
         $cp = max(0.0, (float)($this->set['static_cp'] ?? 1.0));
         $rom = ['1' => 'I', '2' => 'II', '3' => 'III', '4' => 'IV', '5' => 'V', '6' => 'VI'];
-        return [$qb * $ce * $cp, ' (район ' . $rom[$zone] . ', ' . $v . ' м/с, высота ' . round($z) . ' м, местность ' . ($ter === '0' ? '0' : $rom[$ter]) . ')'];
+        return [$qb * $ce * $cp, ' (' . ($city ? $city['name'] . ', ' : '') . 'район ' . $rom[$zone] . ', ' . $v . ' м/с, высота ' . round($z) . ' м, местность ' . ($ter === '0' ? '0' : $rom[$ter]) . ')'];
     }
 
     /** Оценка статики импостов (алюминий): по каждому импосту — пролёт, полоса, прогиб, допуск. */
@@ -4571,7 +4579,8 @@ final class Engine
             'opening' => $opening,
             'extras' => implode(', ', $extras),
             // Теплозащита и масса — по настройкам show_thermal / show_weight («Правила конструктора → Расчёт»)
-            'thermal' => ($p = $this->physics($W, $H))['ro'] !== null && ($this->set['show_thermal'] ?? '0') === '1' ? 'R₀ ≈ ' . str_replace('.', ',', (string)$p['ro']) . ' м²·°С/Вт (оценка)' : '',
+            'thermal' => ($p = $this->physics($W, $H))['ro'] !== null && ($this->set['show_thermal'] ?? '0') === '1' ? 'R₀ ≈ ' . str_replace('.', ',', (string)$p['ro']) . ' м²·°С/Вт (оценка)'
+                . (($cl = KzClimate::city($this->set['static_city'] ?? '')) ? "; {$cl['name']}: расчётная зимняя температура {$cl['t5']} °С (СП РК 2.04-01-2017)" : '') : '',
             'weight' => ($this->set['show_weight'] ?? '0') === '1' ? '≈ ' . str_replace('.', ',', (string)$p['weight_kg']) . ' кг' : '',
         ], fn($v) => $v !== '');
     }
@@ -4951,7 +4960,7 @@ final class Engine
             $pieces = $entry['pieces'];
             $whip = CutOptimizer::whipFor($a, $this->set);
             $isReinf = str_starts_with((string)($a['role'] ?? ''), 'reinf_');
-            $def = CutOptimizer::pairedRole($this->set, $a['role'] ?? null);
+            $def = CutOptimizer::pairedRole($this->set, $a['role'] ?? null, $a['system_id'] ?? null);
             $v = $own[(int)$a['id']] ?? null;
             $pp = is_numeric($v) && in_array((int)$v, [1, 2], true) ? (int)$v : null;
             $r = CutOptimizer::plan($pieces, $whip, $isReinf ? (float)($this->set['saw_kerf_reinf'] ?? $kerf) : $kerf, (float)$this->set['bar_trim'],

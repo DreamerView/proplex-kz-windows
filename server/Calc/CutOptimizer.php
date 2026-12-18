@@ -93,10 +93,21 @@ final class CutOptimizer
         return $out;
     }
 
-    /** Роли, которые режутся парами (настройка cut_pairs: frame,sash,reinf_frame,reinf_sash). */
-    public static function pairedRole(array $set, ?string $role): bool
+    /** id алюминиевых систем (кэш на запрос). */
+    private static ?array $aluIds = null;
+
+    /**
+     * Роли, которые режутся парами (настройка cut_pairs: frame,sash,reinf_frame,reinf_sash).
+     * Профиль алюминиевой системы — своя настройка cut_pairs_alu (фирмы режут по-разному; по умолчанию — по одному хлысту).
+     */
+    public static function pairedRole(array $set, ?string $role, mixed $systemId = null): bool
     {
-        $list = array_filter(array_map('trim', explode(',', (string)($set['cut_pairs'] ?? ''))));
+        $alu = false;
+        if ($systemId) {
+            self::$aluIds ??= array_flip(array_map('intval', \App\Database::pdo()->query("SELECT id FROM " . \App\Database::table('systems') . " WHERE material = 'alu'")->fetchAll(\PDO::FETCH_COLUMN)));
+            $alu = isset(self::$aluIds[(int)$systemId]);
+        }
+        $list = array_filter(array_map('trim', explode(',', (string)($set[$alu ? 'cut_pairs_alu' : 'cut_pairs'] ?? ''))));
         return $role !== null && in_array($role, $list, true);
     }
 

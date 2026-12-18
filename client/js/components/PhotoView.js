@@ -635,8 +635,9 @@ export default {
       // Плоское изделие с доборами: сцена — по габариту с доборами (проём в стене, подоконник, размеры), рама сдвинута внутри
       const E = flat.value ? addonExt(g) : { l: 0, r: 0, t: 0, b: 0 };
       const W = g.width + E.l + E.r, H = g.height + E.t + E.b, D = +g.depth || 58;
-      // Ответные планки AGB — настоящая модель (Blender): загрузить до сборки, сборки идут по очереди
-      const agbSrc = (g.cells || []).some((c) => c.sash?.locks?.some((p) => keeperLook(p[2]?.k) === 'agb')) ? await hwModel('keeper_agb') : null;
+      // Ответные планки и грибовидные цапфы AGB — настоящие модели (Blender): загрузить до сборки, сборки идут по очереди
+      const hasAgb = (g.cells || []).some((c) => c.sash?.locks?.some((p) => keeperLook(p[2]?.k) === 'agb'));
+      const [agbSrc, camSrc] = hasAgb ? await Promise.all([hwModel('keeper_agb'), hwModel('cam_agb')]) : [null, null];
       if (disposed) return;
       const X = (x) => x + E.l - W / 2, Y = (y) => H / 2 - E.t - y;
       const root = new T.Group();
@@ -908,6 +909,7 @@ export default {
       const steelMat = keep(new T.MeshPhysicalMaterial({ color: '#c6cbd1', metalness: 0.9, roughness: 0.32, clearcoat: 0.25, clearcoatRoughness: 0.3 }));
       const camGeo = keep(new T.CylinderGeometry(5, 5, 8, 16));
       const agbGeo = agbSrc ? keep(agbSrc.clone()) : null;          // своя копия на сборку — освобождается с ней
+      const mushGeo = camSrc ? keep(camSrc.clone()) : null;
       const zc = D / 2 - 20;                                       // ось паза фурнитуры по глубине
       for (const c of sashes) {
         const s = c.sash, Lt = c.light;
@@ -946,6 +948,17 @@ export default {
           } else {
             put(into, keep(new RBG(vert ? 18 : len, vert ? len : 18, 5.5, 2, 1.2)), e + out * 5, along, D / 2 + 0.75, vert);       // пластина
             put(into, keep(new RBG(vert ? 6 : len - 10, vert ? len - 10 : 6, 24, 2, 1.5)), e - out * 3, along, D / 2 - 12, vert); // зацеп
+          }
+          if (mushGeo && keeperLook(info?.k) === 'agb') {
+            // AGB: грибовидная цапфа (модель) — ножкой из кромки створки к раме, шляпкой под пальцы ответной планки;
+            // концом — там же, где у обычной цапфы. Ось модели Z — от кромки наружу (к раме).
+            const m = new T.Mesh(mushGeo, steelMat);
+            m.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), vert ? new T.Vector3(out, 0, 0) : new T.Vector3(0, -out, 0));
+            const u = sashEdge[sd] - out * 3;
+            m.position.set(X(vert ? u : along), Y(vert ? along : u), zc);
+            m.castShadow = m.receiveShadow = true;
+            o.content.add(m);
+            continue;
           }
           const cam = put(o.content, camGeo, sashEdge[sd] + out * 3, along, zc, vert);                                          // цапфа
           if (vert) cam.rotation.z = Math.PI / 2;

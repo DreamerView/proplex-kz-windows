@@ -40,20 +40,66 @@ const flipT = () => (FLIP ? ' scale(-1 1)' : '');
  */
 const PHOTO = {
   keeper_agb: [-2.11, -26.32, 50.21, 27.36, 0],
+  // остальные детали AGB — в ракурсе своего рисунка (поворот — пятое число)
+  keeper_cap_agb: [-5.85, -8.49, 26.21, 9.5, 0.4],
+  support_agb: [-9.77, -87.48, 20.14, 90.29, 0.25],
+  pin_agb: [-3.5, -66.14, 7.0, 67.98, 0.0],
+  covers_agb_top: [-9.52, -90.86, 45.36, 97.77, 0.25],
+  covers_agb_bottom: [-8.05, -62.39, 41.93, 81.37, 0.25],
+  dss_agb: [-1.0, -10.03, 62.0, 10.94, 0.0],
+  screw_agb: [-5.0, -26.51, 10.0, 30.57, 0.2],
+  dss_keeper_agb: [-1.0, -16.61, 48.0, 26.62, 0.0],
+  joint_plate_agb: [-1.0, -6.65, 36.0, 11.44, 0.0],
+  micro_agb: [-6.34, -12.2, 40.0, 13.17, 0.4],
+  // узлы длинных деталей AGB (цапфа, заклёпка цапфы под планкой, редуктор): картинка от точки узла — photoAt
+  cam_agb: [-7.21, -12.63, 14.43, 13.09, 0.0],
+  cam_agb9: [-7.21, -11.62, 14.43, 12.09, 0.0],
+  cam_agb_rivet: [-6.43, -2.54, 12.86, 5.61, 0.0],
+  gearbox_agb: [-39.0, -2.69, 96.0, 30.93, 0.0],
 };
 const photoUrl = (name) => new URL('../../img/hw/' + name + '.webp', import.meta.url).href;
-function photo(name, o = {}) {
+/** Клеймо есть только у ответной планки: у неё для зеркальной схемы своя картинка «_m». */
+const MIRRORED = new Set(['keeper_agb']);
+/**
+ * Тон пластика по цвету накладок (#RRGGBB): снимок белой накладки умножается на цвет (тени — темнее цвета, свет — чуть светлее,
+ * как у plastic()); почти белый — без тона. В разметку попадает только посчитанный по цвету фильтр.
+ */
+function tint(h) {
+  if (!/^#[0-9a-f]{6}$/i.test(h || '')) return null;
+  const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  if (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] > 0.88) return null;
+  const k = c.map((v) => R(1.04 * (v + (1 - v) * 0.14)));
+  const id = 'hpT' + h.slice(1).toLowerCase();
+  return { id, def: '<filter id="' + id + '" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="' + k[0] + ' 0 0 0 0 0 ' + k[1] + ' 0 0 0 0 0 ' + k[2] + ' 0 0 0 0 0 1 0"/></filter>' };
+}
+function photo(name, o = {}, hex) {
   const box = PHOTO[name];
   const yaw = box?.[4] ?? YAW;
   if (!box || (o.yaw ?? yaw) !== yaw) return null;
   const sc = scene({ yaw });
   const [x, y, w, h] = box;
-  sc.raw('<image href="' + photoUrl(FLIP ? name + '_m' : name) + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" preserveAspectRatio="none"/>');
+  const t = tint(hex);
+  if (t) sc.raw(t.def);
+  sc.raw('<image href="' + photoUrl(FLIP && MIRRORED.has(name) ? name + '_m' : name) + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" preserveAspectRatio="none"' + (t ? ' filter="url(#' + t.id + ')"' : '') + '/>');
   // размер детали — без поля картинки (MARGIN скрипта: 1 мм; по высоте схемы ×√(1 + K²))
   const mh = Math.sqrt(1 + K * K);
   sc.grow(x + 1, y + mh);
   sc.grow(x + w - 1, y + h - mh);
   return sc;
+}
+/**
+ * Узел длинной детали, снятый в Blender (грибовидная цапфа, головка заклёпки под планкой, редуктор привода), — картинкой
+ * в точку (x, z) сцены без поворота: рамка снимка — от точки узла, как он стоит на своём рисунке. Планку рисует схема: там,
+ * где планка закрывает узел, снимок прозрачен. Сцена с поворотом — false (рисуется как раньше).
+ */
+function photoAt(sc, name, x, z) {
+  const box = PHOTO[name];
+  if (!box || sc.yaw) return false;
+  const [bx, by, bw, bh] = box, X = R(x + bx), Y = R(by - z);
+  sc.raw('<image href="' + photoUrl(name) + '" x="' + X + '" y="' + Y + '" width="' + bw + '" height="' + bh + '" preserveAspectRatio="none"/>');
+  sc.grow(X + 1, Y + 1);
+  sc.grow(X + bw - 1, Y + bh - 1);
+  return true;
 }
 
 // ---------- материалы ----------
@@ -97,7 +143,7 @@ function scene(o = {}) {
   const rot = o.yaw ? (p) => [p[0] * ca - p[1] * sa, p[0] * sa + p[1] * ca, p[2]] : (p) => p;
   const d = (pts) => 'M' + pts.map((p) => { const q = proj(rot(p)); grow(q[0], q[1]); return R(q[0]) + ' ' + R(q[1]); }).join('L') + 'Z';
   return {
-    b, out, grow, rot,
+    b, out, grow, rot, yaw: o.yaw || 0,
     /** Цапфы детали (x вдоль детали) — по ним на схеме сборки ставятся ответные планки. */
     cams: [],
     face(pts, fill, edge, w) {
@@ -299,7 +345,10 @@ function cam(sc, x, o = {}) {
   const y = o.y ?? 8, z = o.z ?? T, h = o.h ?? 10, kind = o.kind || 'roller';
   sc.cams.push({ x, kind });
   shadow(sc, x + 3.2, y + 4, z, kind === 'tilt' ? 9.5 : 7.6);
-  if (kind === 'mushroom') {
+  if (kind === 'mushroom' && y === 8 && (h === 10 || h === 9) && photoAt(sc, 'cam_agb_rivet', x, 0)) {
+    // снимок из Blender: головка заклёпки под планкой и сама цапфа на лице планки (или ползуна)
+    photoAt(sc, h === 9 ? 'cam_agb9' : 'cam_agb', x, z);
+  } else if (kind === 'mushroom') {
     // грибовидная (лист AGB): ножка и плоская широкая шляпка; за планкой — широкая головка заклёпки на тяге
     pz(sc, circ(x, y, 5.4, 26), -2.4, 0, M.steel, { smooth: true });
     onZ(sc, circ(x, y, 5.4, 26), -2.39, 'url(#hpDome)');
@@ -348,6 +397,7 @@ function gearbox(sc, c) {
  * квадратом 7 мм и упором; выше и ниже — две круглые бобышки под винты ручки (43 мм) и заклёпки корпуса.
  */
 function gearboxAgb(sc, c) {
+  if (photoAt(sc, 'gearbox_agb', c, 0)) return;
   const hz = -14, bz = -11.4, bd = 21.5;
   py(sc, rrect(c - 38, -4.6, c + 56, 0, 0.8), 2, 14, M.zinc);
   for (const x of [c + 30, c + 42]) onY(sc, [[x - 0.3, -4.4], [x + 0.3, -4.4], [x + 0.3, -0.2], [x - 0.3, -0.2]], 1.99, '#5d666f');
@@ -758,6 +808,8 @@ function keeperAgb(o = {}) {
  * концами; защёлкивается на перемычку ответной планки поперёк и закрывает саморезы.
  */
 function keeperCapAgb(o = {}) {
+  const ph = photo('keeper_cap_agb', o);
+  if (ph) return ph;
   const sc = scene({ yaw: o.yaw ?? YAW });
   const Lc = 21, W = 12.4, H = 5.2, t = 0.7, rb = 1.6, dip = 1.7, n = 14, P = Math.PI;
   // загиб и ножка — профиль x–z, по всей ширине
@@ -822,7 +874,10 @@ function hexY(sc, x, z, y) {
   onY(sc, circ(x, z, 1.6, 6), y - 0.02, '#1d2227');
 }
 /** 7. Штифт верхней петли. */
-function pin() {
+function pin(o = {}) {
+  // AGB (A50790) — снимок из Blender
+  const ph = o.look === 'agb' && photo('pin_agb', o);
+  if (ph) return ph;
   const sc = scene();
   shadow(sc, 4, 10, 0, 6);
   solid(sc, XY(circ(0, 8, 1.6, 28), -1.6), XY(circ(0, 8, 2.5, 28), 0), M.steel, { smooth: true, caps: false });
@@ -1030,7 +1085,9 @@ function stayFrameAgb(o = {}) {
   return sc;
 }
 /** 6.2 AGB — опора ножниц (A50711, верхняя петля на раме): пластина на раму с отверстиями и проушина под штифт сверху. */
-function supportAgb() {
+function supportAgb(o = {}) {
+  const ph = photo('support_agb', o);
+  if (ph) return ph;
   const sc = scene({ yaw: HY }), H = 86;
   py(sc, rrect(-7.5, 0, 7.5, H - 8, 1.4), 2, 6, M.zinc);
   for (const z of [22.5, 36, 50, 63.5]) sinkY(sc, 0, z, 2, 2.5);
@@ -1046,6 +1103,8 @@ function supportAgb() {
  * и накладка опоры с двумя торцевыми заглушками; 'bottom' — накладка петли створки и накладки угловой опоры (верх и низ).
  */
 function coversAgb(o = {}) {
+  const ph = photo(o.part === 'top' ? 'covers_agb_top' : 'covers_agb_bottom', o, o.hex);
+  if (ph) return ph;
   const sc = scene({ yaw: HY }), P = plastic(o.hex);
   const D = (w, d) => [[-w / 2, 3], ...arc(0, 3 - (d - w / 2), w / 2, Math.PI, TAU, 16), [w / 2, 3]];
   const piece = (dx, w, d, z0, z1, dome) => {
@@ -1071,8 +1130,10 @@ function coversAgb(o = {}) {
   return sc;
 }
 /** 7.1 AGB — блокиратор ошибочного действия DSS (A50190): пластиковый корпус в паз створки, подпружиненный стальной язычок, место винта 7.2. */
-function dssAgb() {
+function dssAgb(o = {}) {
   // как на листе AGB (7.1): вдоль планки, сбоку — вверху толстая колодка (в неё поперёк входит винт 7.2), ниже — тонкий хвост
+  const ph = photo('dss_agb', o);
+  if (ph) return ph;
   const sc = scene();
   pz(sc, rrect(0, 2, 36, 14, 1.6), 0, 4.6, M.dark);
   pz(sc, rrect(34, 1, 60, 15, 2.2), 0, 7.2, M.dark);
@@ -1081,7 +1142,9 @@ function dssAgb() {
   return sc;
 }
 /** 7.2 AGB — винт блокиратора (G01809): потай с крестом, резьба. */
-function screwAgb() {
+function screwAgb(o = {}) {
+  const ph = photo('screw_agb', o);
+  if (ph) return ph;
   const sc = scene({ yaw: 0.2 });
   solid(sc, XY(circ(0, 0, 0.3, 20), -3), XY(circ(0, 0, 1.8, 20), 0), M.steel, { smooth: true, caps: false });
   pz(sc, circ(0, 0, 1.8, 20), 0, 22, M.steel, { smooth: true, caps: false });
@@ -1092,8 +1155,10 @@ function screwAgb() {
   return sc;
 }
 /** 7.3 AGB — ответная планка DSS на раме (A52300.BF.03, 28×46×8): литая, с горкой, на которую набегает язычок блокиратора. */
-function dssKeeperAgb() {
+function dssKeeperAgb(o = {}) {
   // лицом, как на листе AGB (7.3): длинное крыло на раме и поперёк него колодка с квадратным окном и двумя саморезами
+  const ph = photo('dss_keeper_agb', o);
+  if (ph) return ph;
   const sc = scene();
   py(sc, rrect(0, 0, 46, 15, 4), 2.6, 5, M.zinc, { smooth: true });
   py(sc, rrect(15, -9, 31, 10, 2), 0, 2.6, M.zinc);
@@ -1103,7 +1168,9 @@ function dssKeeperAgb() {
   return sc;
 }
 /** 7.4 AGB — соединительная планка (A50194, накладка на рубку): закрывает стык лицевых планок, конец с загибом. */
-function jointPlateAgb() {
+function jointPlateAgb(o = {}) {
+  const ph = photo('joint_plate_agb', o);
+  if (ph) return ph;
   const sc = scene();
   py(sc, [[31, T + 0.6], [34, T + 0.6], [34, -4], [31, -4]], 2, 14, M.steel);
   pz(sc, band(0, 34, 0.8, 15.2, 'square', 'square'), T + 0.6, T + 1.8, M.steel, { sheen: true });
@@ -1112,6 +1179,8 @@ function jointPlateAgb() {
 }
 /** 7.5 AGB — микровентиляция (A51400.BF.24, ответная на раме 17×36×8): литая колодка с горкой под цапфу угловой. */
 function microAgb(o = {}) {
+  const ph = photo('micro_agb', o);
+  if (ph) return ph;
   const sc = scene({ yaw: o.yaw ?? YAW });
   pz(sc, rrect(0, 0, 36, 15, 1.6), 0, 2.4, M.zinc);
   sink(sc, 6, 6, 2.4, 2.2);
@@ -1200,7 +1269,7 @@ const ICON = {
   'agb:stay_sash': ['stay_sash_agb', { L: 150, slide: 70, sku: ' ' }, -30],
   'agb:stay_frame': ['stay_frame_agb', { A: 110, lift: 18, sku: ' ' }, 0],
   'agb:support': ['support_agb', {}, 0],
-  'agb:pin': ['pin', {}, 0],
+  'agb:pin': ['pin', { look: 'agb' }, 0],
   'agb:covers': ['covers_agb', { part: 'top' }, 0],
   'agb:dss': ['dss_agb', {}, -24],
   'agb:screw': ['screw_agb', {}, 0],

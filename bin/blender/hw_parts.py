@@ -27,7 +27,11 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 K = 0.12           # глубина на схеме (parts.js: K): детали сбоку, как на листах каталога
 YAW = 0.4          # поворот детали на схеме (parts.js: YAW)
 # Свой поворот детали (parts.js: PHOTO, пятое число): ответная планка — вдоль стороны рамы, без поворота, как на листе каталога
-PART_YAW = {'keeper_agb': 0.0}
+PART_YAW = {'keeper_agb': 0.0,
+            # остальные — как сцена их рисунка в parts.js: петли и накладки — HY 0,25, винт — 0,2, детали вдоль планки — без поворота
+            'support_agb': 0.25, 'covers_agb_top': 0.25, 'covers_agb_bottom': 0.25, 'screw_agb': 0.2, 'pin_agb': 0.0,
+            'dss_agb': 0.0, 'dss_keeper_agb': 0.0, 'joint_plate_agb': 0.0, 'cam_agb': 0.0, 'cam_agb9': 0.0, 'cam_agb_rivet': 0.0,
+            'gearbox_agb': 0.0}
 # Свой взгляд на деталь: ответная планка — лицом, сверху-спереди (как 8.1 на листе AGB: видны пальцы и два самореза),
 # в натуральную величину (без сжатия глубины схемы)
 PART_K = {'keeper_agb': 2.2}
@@ -118,6 +122,186 @@ def steel_material(name='AGB steel'):
     nt.links.new(noise.outputs['Fac'], ramp.inputs['Fac'])
     nt.links.new(ramp.outputs['Color'], bsdf.inputs['Roughness'])
     return mat
+
+
+# Материалы деталей: цвет (линейный), металл, шероховатость и её разброс (шум — неровный блеск литья и штамповки)
+MATS = {
+    'steel': ((0.78, 0.79, 0.80), 1.0, 0.30, 0.10),    # сталь с гальваникой «серебро»
+    'zinc': ((0.68, 0.69, 0.70), 1.0, 0.36, 0.12),     # литьё цинка «серебро» — чуть матовее, с зерном литья
+    'dark': ((0.035, 0.038, 0.043), 0.0, 0.40, 0.10),  # тёмно-серый пластик
+    'black': ((0.010, 0.011, 0.013), 0.0, 0.36, 0.08),  # чёрный пластик
+    'white': ((0.92, 0.92, 0.90), 0.0, 0.30, 0.06),    # белый пластик накладок (другой цвет — тонирует parts.js)
+    'silver': ((0.62, 0.64, 0.67), 0.75, 0.40, 0.10),  # серебристый пластик заглушек
+}
+_mats = {}
+
+
+def mat(kind):
+    if kind in _mats:
+        return _mats[kind]
+    color, metal, rough, spread = MATS[kind]
+    m = bpy.data.materials.new('hw ' + kind)
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = nt.nodes.get('Principled BSDF')
+    bsdf.inputs['Base Color'].default_value = (*color, 1)
+    bsdf.inputs['Metallic'].default_value = metal
+    noise = nt.nodes.new('ShaderNodeTexNoise')
+    noise.inputs['Scale'].default_value = 1.6
+    noise.inputs['Detail'].default_value = 6
+    ramp = nt.nodes.new('ShaderNodeValToRGB')
+    ramp.color_ramp.elements[0].color = (rough, rough, rough, 1)
+    ramp.color_ramp.elements[1].color = (rough + spread, rough + spread, rough + spread, 1)
+    nt.links.new(noise.outputs['Fac'], ramp.inputs['Fac'])
+    nt.links.new(ramp.outputs['Color'], bsdf.inputs['Roughness'])
+    if kind == 'zinc':
+        # зерно литья: мелкая неровность поверхности — плоская грань не «пластиковая»
+        grain = nt.nodes.new('ShaderNodeTexNoise')
+        grain.inputs['Scale'].default_value = 9.0
+        grain.inputs['Detail'].default_value = 4
+        bump = nt.nodes.new('ShaderNodeBump')
+        bump.inputs['Strength'].default_value = 0.06
+        bump.inputs['Distance'].default_value = 0.02
+        nt.links.new(grain.outputs['Fac'], bump.inputs['Height'])
+        nt.links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
+    _mats[kind] = m
+    return m
+
+
+def holdout(ob):
+    """Невидимый заслон: где он закрывает деталь, картинка прозрачна — там на схеме планка (рисунок parts.js)."""
+    m = bpy.data.materials.new('holdout')
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    h = nt.nodes.new('ShaderNodeHoldout')
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    nt.links.new(h.outputs['Holdout'], out.inputs['Surface'])
+    ob.data.materials.append(m)
+    ob.visible_diffuse = ob.visible_glossy = ob.visible_transmission = ob.visible_volume_scatter = False
+    return ob
+
+
+def finish(ob, material, bevel=0.2, seg=3, angle=30, smooth=34):
+    """
+    Кромки скруглены (фаска по углу), гладкое затенение, один материал на всё тело. Нормали фаски «жёсткие»: плоские
+    грани остаются плоскими (иначе сглаживание наклоняет их у краёв, и грань ловит свет, как выпуклая).
+    """
+    with bpy.context.temp_override(object=ob, active_object=ob, selected_objects=[ob], selected_editable_objects=[ob]):
+        if bevel:
+            bpy.ops.object.shade_smooth()
+            bev = ob.modifiers.new('bevel', 'BEVEL')
+            bev.width = bevel
+            bev.segments = seg
+            bev.limit_method = 'ANGLE'
+            bev.angle_limit = math.radians(angle)
+            bev.use_clamp_overlap = True
+            bev.harden_normals = True
+            apply_mod(ob, bev)
+        else:
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(smooth))
+    ob.data.materials.clear()
+    ob.data.materials.append(material)
+    for poly in ob.data.polygons:
+        poly.material_index = 0
+    return ob
+
+
+def dedup(pts, eps=1e-5):
+    out = []
+    for p in pts:
+        if not out or math.dist(p, out[-1]) > eps:
+            out.append(p)
+    if len(out) > 2 and math.dist(out[0], out[-1]) <= eps:
+        out.pop()
+    return out
+
+
+def rr(x0, y0, x1, y1, r=0.0, n=6):
+    """Прямоугольник со скруглениями (как rrect в parts.js): r — число или [x0y0, x1y0, x1y1, x0y1]."""
+    rs = r if isinstance(r, (list, tuple)) else [r] * 4
+    a, b, c, d = [max(0.0, min(q, (x1 - x0) / 2, (y1 - y0) / 2)) for q in rs]
+    pts = []
+
+    def corner(cx, cy, rad, t0, px, py):
+        if rad < 0.05:
+            pts.append((px, py))
+        else:
+            pts.extend(arc(cx, cy, rad, t0, t0 + P / 2, n))
+    corner(x1 - b, y0 + b, b, -P / 2, x1, y0)
+    corner(x1 - c, y1 - c, c, 0, x1, y1)
+    corner(x0 + d, y1 - d, d, P / 2, x0, y1)
+    corner(x0 + a, y0 + a, a, P, x0, y0)
+    return dedup(pts)
+
+
+def band(x0, x1, y0, y1, el='round', er='round'):
+    """Полоса с концами (как band в parts.js): round — полукругом, flat — прямо, square — с малым скруглением."""
+    h = (y1 - y0) / 2
+    r = {'round': h, 'flat': 0.0, 'square': 1.4}
+    return rr(x0, y0, x1, y1, [r[el], r[er], r[er], r[el]], 9)
+
+
+def circle(cx, cy, r, n=32):
+    return [(cx + r * math.cos(2 * P * i / n), cy + r * math.sin(2 * P * i / n)) for i in range(n)]
+
+
+def prism_xz(name, pts, y0, y1):
+    """Призма по контуру в плоскости x–z от y0 до y1 (лицом к зрителю, как py в parts.js)."""
+    pts = dedup(pts)
+    bm = bmesh.new()
+    a = [bm.verts.new((x, y0, z)) for x, z in pts]
+    b = [bm.verts.new((x, y1, z)) for x, z in pts]
+    n = len(pts)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+    bm.faces.new(list(reversed(a)))
+    bm.faces.new(b)
+    return mesh_obj(name, bm)
+
+
+def lathe(name, prof, c=(0.0, 0.0), axis='z', seg=48):
+    """Тело вращения: профиль (r, h) от оси и обратно к оси; ось z (c = x, y) или y (c = x, z)."""
+    bm = bmesh.new()
+
+    def pt(r, h, i):
+        t = 2 * P * i / seg
+        u, v = c[0] + r * math.cos(t), c[1] + r * math.sin(t)
+        return (u, v, h) if axis == 'z' else (u, h, v)
+    rings = [[bm.verts.new(pt(0, h, 0))] if r < 1e-6 else [bm.verts.new(pt(r, h, i)) for i in range(seg)] for r, h in prof]
+    for a, b in zip(rings, rings[1:]):
+        if len(a) == 1 and len(b) == 1:
+            continue
+        for i in range(seg):
+            j = (i + 1) % seg
+            if len(a) == 1:
+                bm.faces.new((a[0], b[i], b[j]))
+            elif len(b) == 1:
+                bm.faces.new((a[i], a[j], b[0]))
+            else:
+                bm.faces.new((a[i], a[j], b[j], b[i]))
+    return mesh_obj(name, bm)
+
+
+def loft_rings(name, rings):
+    """Тело по замкнутым срезам (точки 3D, поровну), торцы закрыты."""
+    bm = bmesh.new()
+    vs = [[bm.verts.new(p) for p in ring] for ring in rings]
+    n = len(vs[0])
+    for a, b in zip(vs, vs[1:]):
+        for i in range(n):
+            j = (i + 1) % n
+            bm.faces.new((a[i], a[j], b[j], b[i]))
+    bm.faces.new(list(reversed(vs[0])))
+    bm.faces.new(vs[-1])
+    return mesh_obj(name, bm)
+
+
+def union(*obs):
+    for ob in obs[1:]:
+        boolean(obs[0], ob, 'UNION')
+    return obs[0]
 
 
 # ---------- детали ----------
@@ -239,7 +423,190 @@ def keeper_agb():
     return {'body': body, 'stamp': stamp}
 
 
-PARTS = {'keeper_agb': keeper_agb}
+# Остальные детали AGB — те же размеры и положение, что у рисунков в parts.js (координаты рисунка: x — вдоль детали,
+# y — к зрителю отрицательный, z — вверх); картинка встаёт ровно на место рисунка.
+
+def keeper_cap_agb():
+    """Заглушка винтов A52102.03.44 (keeperCapAgb): гнутая скоба — пластина с вогнутыми боками, концы загнуты вниз."""
+    Lc, W, H, t, rb, dip = 21.0, 12.4, 5.2, 0.7, 1.6, 1.7
+    leg = [(0.0, 0.0)] + arc(rb, H - rb, rb, P, P / 2, 10) + arc(rb, H - rb, rb - t, P / 2, P, 10) + [(t, 0.0)]
+    body = prism_xz('cap', leg, 0, W)
+    union(body, prism_xz('leg', [(Lc - x, z) for x, z in reversed(leg)], 0, W))
+    n = 28
+    xs = [rb - 0.05 + (Lc - 2 * rb + 0.1) * i / n for i in range(n + 1)]
+    top = [(x, dip * math.sin(P * x / Lc)) for x in xs]
+    union(body, prism('top', top + [(x, W - y) for x, y in reversed(top)], H - t, H))
+    return {'objs': [finish(body, mat('silver'), bevel=0.14, seg=2)]}
+
+
+def support_agb():
+    """Опора ножниц A50711 (supportAgb): пластина на раму с четырьмя отверстиями, вверху и внизу — проушины под штифт."""
+    H = 86.0
+    body = prism_xz('support', rr(-7.5, 0, 7.5, H - 8, 1.4), 2, 6)
+    ear = [(-7.5, 2.0)] + arc(0, -7.5, 7.5, P, 2 * P, 24) + [(7.5, 2.0)]
+    union(body, prism('ear', dedup(ear), 0, 6), prism('ear2', dedup(ear), H - 8, H))
+    boolean(body, cone('pin', 0, -7.6, -1, H + 1, 1.7, 1.7))
+    boolean(body, cone('cs', 0, -7.6, H - 1.5, H + 0.5, 1.7, 3.7))
+    for z in (22.5, 36, 50, 63.5):
+        boolean(body, lathe('h', [(0, 0), (1.05, 0), (1.05, 8), (0, 8)], (0, z), 'y', 24))
+        boolean(body, lathe('cs', [(0, 1.5), (3.0, 1.5), (1.05, 3.45), (0, 3.45)], (0, z), 'y', 32))
+    return {'objs': [finish(body, mat('zinc'), bevel=0.3)]}
+
+
+def pin_agb():
+    """Штифт верхней петли A50790 (pin): стальной, снизу заход, три проточки, вверху фаска."""
+    prof = [(0, -1.6), (1.6, -1.6), (2.5, 0.0)]
+    for z in (3, 5, 57):
+        prof += [(2.5, z), (2.15, z + 0.12), (2.15, z + 0.68), (2.5, z + 0.8)]
+    prof += [(2.5, 62.0), (1.4, 64.0), (0, 64.0)]
+    body = lathe('pin', prof, (0, 8))
+    return {'objs': [finish(body, mat('steel'), bevel=0.08, seg=2)]}
+
+
+def _covers(pieces):
+    """Накладки петель (coversAgb): D-профиль, плоская спинка, верх скруглён куполом."""
+    objs = []
+    for dx, w, d, z0, z1, dome in pieces:
+        cy = 3 - (d - w / 2)
+        pr = dedup([(-w / 2, 3.0)] + arc(0, cy, w / 2, P, 2 * P, 28) + [(w / 2, 3.0)])
+        rings = [[(x + dx, y, z0) for x, y in pr], [(x + dx, y, z1) for x, y in pr]]
+        for i in range(1, 9):
+            a = i / 8 * P / 2
+            k = max(0.02, math.cos(a))
+            rings.append([(x * k + dx, 3 + (y - 3) * (0.4 + 0.6 * k), z1 + dome * math.sin(a)) for x, y in pr])
+        objs.append(finish(loft_rings('cover', rings), mat('white'), bevel=0, smooth=40))
+    return {'objs': objs}
+
+
+def covers_agb_top():
+    return _covers([(30, 11, 9.5, 82, 86, 2.6), (30, 11, 9.5, 2, 78, 4), (30, 11, 9.5, -6, -2, 2.6), (0, 16, 12.5, 0, 30, 8)])
+
+
+def covers_agb_bottom():
+    return _covers([(28, 11, 9.5, -18, -6, 3), (28, 11, 9.5, 0, 26, 5), (0, 13, 11, 0, 52, 9)])
+
+
+def dss_agb():
+    """Блокиратор DSS A50190 (dssAgb): пластиковый корпус вдоль планки — тонкий хвост и толстая колодка под винт."""
+    body = prism('dss', rr(0, 2, 36, 14, 1.6), 0, 4.6)
+    union(body, prism('head', rr(34, 1, 60, 15, 2.2), 0, 7.2))
+    boolean(body, lathe('h', [(0, -1), (1.4, -1), (1.4, 9), (0, 9)], (52, 5.4), 'y', 24))
+    boolean(body, prism_xz('gap', rr(34.1, 0.3, 35.0, 4.5, 0), 0.6, 1.6))
+    return {'objs': [finish(body, mat('dark'), bevel=0.35)]}
+
+
+def screw_agb():
+    """Винт блокиратора G01809 (screwAgb): потайная головка с крестом, резьба, острый конец."""
+    body = lathe('screw', [(0, -3.0), (0.3, -3.0), (1.8, 0.0), (1.8, 22.0), (4.0, 25.0), (0, 25.0)], (0, 0), 'z', 40)
+    for w, h in ((5.4, 0.8), (0.8, 5.4)):
+        boolean(body, prism('x', rr(-w / 2, -h / 2, w / 2, h / 2, 0), 23.4, 26))
+    finish(body, mat('steel'), bevel=0.1, seg=2)
+    # резьба — винтовой гребень
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in ((1.65, 0, 0.6), (2.25, 0, 1.0), (2.25, 0, 1.2), (1.65, 0, 1.6))]
+    bm.faces.new(vs)
+    th = mesh_obj('thread', bm)
+    sm = th.modifiers.new('screw', 'SCREW')
+    sm.axis = 'Z'
+    sm.angle = 2 * P
+    sm.steps = sm.render_steps = 40
+    sm.screw_offset = 2.6
+    sm.iterations = 7
+    sm.use_normal_calculate = True
+    apply_mod(th, sm)
+    return {'objs': [body, finish(th, mat('steel'), bevel=0)]}
+
+
+def dss_keeper_agb():
+    """Ответная планка DSS A52300.BF.03 (dssKeeperAgb): крыло на раме и поперёк — колодка с окном и двумя саморезами."""
+    body = prism_xz('dssk', rr(0, 0, 46, 15, 4), 2.6, 5)
+    union(body, prism_xz('blk', rr(15, -9, 31, 10, 2), 0, 2.7))
+    for x in (13.4, 32.6):
+        union(body, lathe('boss', [(0, 0.6), (1.8, 0.6), (1.8, 2.7), (0, 2.7)], (x, -6), 'y', 24))
+    for z in (-5, 6):
+        boolean(body, lathe('h', [(0, -1), (1.2, -1), (1.2, 7), (0, 7)], (23, z), 'y', 24))
+        boolean(body, lathe('cs', [(0, -0.5), (3.3, -0.5), (1.2, 1.6), (0, 1.6)], (23, z), 'y', 32))
+    boolean(body, prism_xz('win', rr(20.6, -1.6, 25.4, 2.6, 0.4), -1, 1.6))
+    return {'objs': [finish(body, mat('zinc'), bevel=0.3)]}
+
+
+def joint_plate_agb():
+    """Соединительная планка A50194 (jointPlateAgb): накладка на стык лицевых планок, конец загнут вниз."""
+    body = prism('jp', band(0, 34, 0.8, 15.2, 'square', 'square'), 2.6, 3.8)
+    union(body, prism_xz('tab', [(31, 3.0), (34, 3.0), (34, -4), (31, -4)], 2, 14))
+    for x in (8, 22):
+        boolean(body, cone('h', x, 8, 1.5, 5, 0.9, 0.9))
+        boolean(body, cone('cs', x, 8, 2.5, 4.3, 0.9, 2.7))
+    return {'objs': [finish(body, mat('steel'), bevel=0.2)]}
+
+
+def micro_agb():
+    """Микровентиляция A51400.BF.24 (microAgb): литая колодка на раме, горка под цапфу, отверстие под саморез."""
+    body = prism('mv', rr(0, 0, 36, 15, 1.6), 0, 2.4)
+    union(body, prism_xz('ramp', [(10, 2.3), (32, 2.3), (32, 6.8), (24, 8.4), (13, 6.2)], 8, 15))
+    boolean(body, cone('h', 6, 6, -1, 3.5, 1.0, 1.0))
+    boolean(body, cone('cs', 6, 6, 1.2, 2.9, 1.0, 2.7))
+    return {'objs': [finish(body, mat('zinc'), bevel=0.3)]}
+
+
+# --- узлы длинных деталей AGB (планки разной длины рисует parts.js; узлы — картинками на свои места) ---
+
+def plate_holdout(x0, x1):
+    """Лицевая планка 16 × 2 мм (plate в parts.js) — заслон: её рисует схема."""
+    return holdout(prism('plate', rr(x0, 0, x1, 16, 0), 0, 2))
+
+
+def _cam(h):
+    """Грибовидная цапфа (cam, kind mushroom): ножка Ø6,8 от лица планки, плоская широкая шляпка, шестигранник."""
+    s = h - 2.6
+    body = lathe('cam', [(0, 0), (3.4, 0), (3.4, s), (6.2, s), (6.2, s + 2.0), (5.4, h), (0, h)], (0, 8), 'z', 56)
+    boolean(body, prism('hex', circle(0, 8, 1.35, 6), h - 1.3, h + 1))
+    return finish(body, mat('steel'), bevel=0.25)
+
+
+def cam_agb():
+    return {'objs': [_cam(10)], 'glb': True}
+
+
+def cam_agb9():
+    return {'objs': [_cam(9)]}
+
+
+def cam_agb_rivet():
+    """Широкая головка заклёпки цапфы на тяге — под планкой (видна у её нижней кромки)."""
+    body = lathe('rivet', [(0, -2.4), (5.4, -2.4), (5.4, -0.05), (0, -0.05)], (0, 8), 'z', 48)
+    return {'objs': [finish(body, mat('steel'), bevel=0.3)], 'holdout': [plate_holdout(-14, 14)]}
+
+
+def gearbox_agb():
+    """Редуктор привода AGB (gearboxAgb, x от оси ручки): корпус под планкой, гнездо с кольцом и квадратом, бобышки под винты."""
+    zinc, steel = mat('zinc'), mat('steel')
+    body = prism_xz('gb', rr(-38, -4.6, 56, 0, 0.8), 2, 14)
+    for x in (30, 42):
+        boolean(body, prism_xz('slit', rr(x - 0.3, -4.4, x + 0.3, -0.2, 0), 1.5, 2.4))
+    for s in (-1, 1):
+        bx = 21.5 * s
+        union(body, prism_xz('post', rr(bx - 2.2, -11.4, bx + 2.2, -4.0, 0.4), 3, 13),
+              lathe('boss', [(0, 1.6), (4.6, 1.6), (4.6, 3.2), (0, 3.2)], (bx, -11.4), 'y', 40))
+        boolean(body, lathe('h', [(0, 1.0), (2.4, 1.0), (2.4, 9), (0, 9)], (bx, -11.4), 'y', 32))
+    union(body, lathe('hub', [(0, 1.8), (12, 1.8), (12, 3.1), (0, 3.1)], (0, -14), 'y', 64))
+    boolean(body, prism_xz('sq', rr(-3.5, -17.5, 3.5, -10.5, 0.4), 0, 6))
+    finish(body, zinc, bevel=0.25)
+    ring = lathe('ring', [(0, 0.6), (7.6, 0.6), (7.6, 1.85), (0, 1.85)], (0, -14), 'y', 64)
+    boolean(ring, lathe('rec', [(0, 0.3), (6.2, 0.3), (6.2, 1.2), (0, 1.2)], (0, -14), 'y', 64))
+    boolean(ring, prism_xz('sq', rr(-3.5, -17.5, 3.5, -10.5, 0.4), 0, 6))
+    finish(ring, steel, bevel=0.15)
+    tab = finish(prism_xz('tab', rr(-1.4, -27.4, 1.4, -22.8, 0.4), 1.2, 2.0), steel, bevel=0.15)
+    rivets = [finish(lathe('rv', [(0, 1.25), (1.2, 1.32), (1.8, 1.55), (2.0, 1.85), (2.0, 2.2), (0, 2.2)], (14.5 * s, -5.6), 'y', 32), steel, bevel=0)
+              for s in (-1, 1)]
+    back = finish(prism_xz('back', rr(-4.5, -18.5, 4.5, -9.5, 0), 3.3, 3.7), mat('black'), bevel=0)
+    return {'objs': [body, ring, tab, back] + rivets, 'holdout': [plate_holdout(-60, 70)]}
+
+
+PARTS = {'keeper_agb': keeper_agb, 'keeper_cap_agb': keeper_cap_agb, 'support_agb': support_agb, 'pin_agb': pin_agb,
+         'covers_agb_top': covers_agb_top, 'covers_agb_bottom': covers_agb_bottom, 'dss_agb': dss_agb, 'screw_agb': screw_agb,
+         'dss_keeper_agb': dss_keeper_agb, 'joint_plate_agb': joint_plate_agb, 'micro_agb': micro_agb,
+         'cam_agb': cam_agb, 'cam_agb9': cam_agb9, 'cam_agb_rivet': cam_agb_rivet, 'gearbox_agb': gearbox_agb}
 
 
 # ---------- съёмка и выгрузка ----------
@@ -272,7 +639,16 @@ def softbox(scene, name, direction, size, strength, dist=260.0, center=(23, 12, 
     return ob
 
 
-def studio(scene):
+# Свет для деталей, снятых сбоку (ракурс схемы): без HDR-окружения — ровный серый «тент» и свои софтбоксы. Металл,
+# повёрнутый к зрителю, отражает то, что перед деталью, — там тёмный экран и полоса света: грани серые, с переходом.
+SIDE_RIG = {'env': 0.0, 'tent': ((0.8, 0.8, 0.8), 0.6), 'boxes': [
+    ('key', LIGHT, (70, 240), 8.0), ('rim', (0.9, 0.7, 0.55), (36, 320), 6.0), ('side', (-1, -0.35, 0.05), (40, 260), 4.0),
+    ('band', (0.3, -1, 0.12), (300, 50), 1.9), ('flag', (-0.2, -1, -0.32), (500, 150), 0.0)]}
+# Свой свет детали: ответная планка снята сверху и освещена студией с HDR (подобрано на схеме), остальные — SIDE_RIG
+PART_RIG = {'keeper_agb': None}
+
+
+def studio(scene, center=(23, 12, 4), rig=None):
     """
     Фотостудия для металла: тёмное окружение и софтбоксы — большой слева-спереди-сверху (как свет у рисунков деталей,
     parts.js: LIGHT), полоса справа сзади (контур), низкая полоса спереди (блик на передней кромке).
@@ -293,10 +669,10 @@ def studio(scene):
     hdr = os.path.join(bpy.utils.system_resource('DATAFILES', path='studiolights/world'), 'studio.exr')
     env.image = bpy.data.images.load(hdr)
     bg = nt.nodes.new('ShaderNodeBackground')
-    bg.inputs['Strength'].default_value = 0.45
+    bg.inputs['Strength'].default_value = 0.45 if rig is None else rig['env']
     tent = nt.nodes.new('ShaderNodeBackground')                    # светлый фотобокс вокруг
-    tent.inputs['Color'].default_value = (0.82, 0.83, 0.85, 1)
-    tent.inputs['Strength'].default_value = 0.46
+    tent.inputs['Color'].default_value = (0.82, 0.83, 0.85, 1) if rig is None else (*rig['tent'][0], 1)
+    tent.inputs['Strength'].default_value = 0.46 if rig is None else rig['tent'][1]
     add = nt.nodes.new('ShaderNodeAddShader')
     # для проверки (HW_PREVIEW=1): фон камеры — ровный серый; отражения — студия
     flat = nt.nodes.new('ShaderNodeBackground')
@@ -312,10 +688,14 @@ def studio(scene):
     nt.links.new(flat.outputs['Background'], mix.inputs[2])
     nt.links.new(mix.outputs['Shader'], out.inputs['Surface'])
     scene.render.film_transparent = not os.environ.get('HW_PREVIEW')
-    softbox(scene, 'key', LIGHT, (70, 240), 7.0)
-    softbox(scene, 'rim', (0.9, 0.7, 0.55), (36, 320), 7.0)
-    softbox(scene, 'front', (0.15, -1, 0.12), (320, 22), 2.5)
-    softbox(scene, 'flag', (0.55, -0.85, -0.12), (160, 90), 0.0)     # чёрный экран: тёмная полоса — грани читаются
+    if rig is not None:
+        for name, d, size, strength in rig['boxes']:
+            softbox(scene, name, d, size, strength, center=center)
+        return
+    softbox(scene, 'key', LIGHT, (70, 240), 7.0, center=center)
+    softbox(scene, 'rim', (0.9, 0.7, 0.55), (36, 320), 7.0, center=center)
+    softbox(scene, 'front', (0.15, -1, 0.12), (320, 22), 2.5, center=center)
+    softbox(scene, 'flag', (0.55, -0.85, -0.12), (160, 90), 0.0, center=center)     # чёрный экран: тёмная полоса — грани читаются
 
 
 def view_axes(k=K):
@@ -381,6 +761,14 @@ def export_glb(ob, path):
     ob.rotation_euler = rot
 
 
+def turn(ob, yaw):
+    """Поворот вокруг вертикали через начало координат (как поворот сцены в parts.js)."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    p = ob.location
+    ob.location.x, ob.location.y = p.x * ca - p.y * sa, p.x * sa + p.y * ca
+    ob.rotation_euler.z += yaw
+
+
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     names = argv or list(PARTS)
@@ -388,27 +776,27 @@ def main():
     for name in names:
         clear_scene()
         scene = bpy.context.scene
-        studio(scene)
         part = PARTS[name]()
-        body, stamp = part['body'], part.get('stamp')
-        tris = sum(len(p.vertices) - 2 for p in body.data.polygons)
-        export_glb(body, os.path.join(ROOT, 'client', 'models', 'hw', name + '.glb'))
-        # поворот схемы (YAW или свой у детали) — вокруг начала координат, как в parts.js; клеймо — вместе с деталью
+        if 'body' in part:   # деталь целиком: тело (оно же модель для 3D) и клеймо
+            part = {'objs': [part['body']], 'stamp': part.get('stamp'), 'glb': part['body']}
+        objs, stamp, hold = part['objs'], part.get('stamp'), part.get('holdout', [])
+        vis = objs + ([stamp] if stamp else [])
+        lo = [min(v[i] for ob in vis for v in ob.bound_box) for i in range(3)]
+        hi = [max(v[i] for ob in vis for v in ob.bound_box) for i in range(3)]
+        studio(scene, center=[(a + b) / 2 for a, b in zip(lo, hi)], rig=PART_RIG.get(name, SIDE_RIG))
+        tris = sum(len(p.vertices) - 2 for ob in objs for p in ob.data.polygons)
+        if part.get('glb'):
+            export_glb(part['glb'] if part['glb'] is not True else objs[0], os.path.join(ROOT, 'client', 'models', 'hw', name + '.glb'))
+        # поворот схемы (YAW или свой у детали) — вокруг начала координат, как в parts.js; клеймо и заслоны — вместе с деталью
         yaw = PART_YAW.get(name, YAW)
-        for ob in (body, stamp):
-            if ob:
-                ob.rotation_euler.z = yaw
-        if stamp:
-            p = Vector((stamp.location.x, stamp.location.y))
-            ca, sa = math.cos(yaw), math.sin(yaw)
-            stamp.location.x, stamp.location.y = p.x * ca - p.y * sa, p.x * sa + p.y * ca
-        objs = [o for o in (body, stamp) if o]
-        box = shoot(objs, os.path.join(ROOT, 'client', 'img', 'hw', name + '.webp'), PART_K.get(name))
+        for ob in vis + hold:
+            turn(ob, yaw)
+        box = shoot(vis, os.path.join(ROOT, 'client', 'img', 'hw', name + '.webp'), PART_K.get(name))
         if stamp:
             stamp.scale.x = -1
-            shoot(objs, os.path.join(ROOT, 'client', 'img', 'hw', name + '_m.webp'), PART_K.get(name))
-        boxes[name] = {'box': box, 'tris': tris}
+            shoot(vis, os.path.join(ROOT, 'client', 'img', 'hw', name + '_m.webp'), PART_K.get(name))
+        boxes[name] = {'box': box, 'yaw': yaw, 'tris': tris}
     print('BOX ' + json.dumps(boxes, ensure_ascii=False))
 
-
-main()
+if __name__ == '__main__':
+    main()

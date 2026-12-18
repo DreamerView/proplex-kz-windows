@@ -399,7 +399,7 @@ export function sashKit(cell, colors = {}) {
   // штифт верхней петли — своей строкой состава (AGB A50790 заказывается отдельно): рисуется сплошным, со своим номером
   const pinItem = items.find((i) => !/^hinge_/.test(i.slot || '') && (agbLook(i.sku) === 'pin' || /^штифт/i.test(i.name || '')));
   // AGB: штифт — по своей строке (и без опоры на раме: убрана на схеме), ось верхней петли — у угла петель
-  if (agb && pinItem && hingeItems.length) kit.push({ key: 'pin', hinge: 'top', dx: 75, dy: -8, sku: pinItem.sku });
+  if (agb && pinItem && hingeItems.length) kit.push({ key: 'pin', hinge: 'top', dx: 75, dy: -8, sku: pinItem.sku, opt: { look: 'agb' } });
   for (const i of hingeItems) {
     const top = i.slot === 'hinge_top', frame = i.mount === 'frame';
     if (i.slot === 'hinge_mid') { kit.push({ key: frame ? 'hinge_frame_top' : 'hinge_sash_top', place: [W + 40, H / 2 - 20], sku: i.sku }); continue; }

@@ -245,6 +245,7 @@ final class Engine
         // Площадь — по рамам блоков (у составного изделия блоки могут быть разной высоты; у фигурного — по контуру)
         $this->count['area_m2'] = array_sum(array_map(fn($f) => $f['area'] ?? $f['w'] * $f['h'], $this->geo['frames'])) / 1e6;
         $this->resolveCrosses();
+        $this->statics();
         foreach ($this->pilHints as $line => [$ctx, $text]) {
             if (isset($this->pilLines[$line])) continue;
             [$k1, $k2] = [$this->ctx, $this->ctxCell];
@@ -363,6 +364,7 @@ final class Engine
             ] + $this->geo,
             'bom' => $bom,
             'cuts' => $cutsOut ?? $this->optimizeCuts(),
+            ...($this->staticsOut ? ['statics' => $this->staticsOut] : []),
             'joints' => $this->jointsSummary(),
             'kit_usage' => $this->kitUsage,
             'meshes' => $this->meshes,
@@ -3342,6 +3344,71 @@ final class Engine
     private bool $ctxCell = false;
     /** Предупреждения с элементом: [{text, sel}] — на чертеже подсвечиваются красным. */
     private array $issues = [];
+
+    /**
+     * Статика импостов алюминия — ОЦЕНКА (не расчёт по нормам): прогиб от ветра у импоста как у балки на двух опорах,
+     * f = 5·q·L⁴ / (384·E·I), E = 70 000 МПа, q = ветровое давление × полоса сбора (половины соседних ячеек).
+     * Момент инерции I — приближённо, как у коробки по габариту профиля (поле «Геометрия» артикула: лицо × глубина)
+     * со стенками заданной толщины (настройки; «-1.4» в артикуле — стенка 1,4 мм); у тёплой серии — с коэффициентом
+     * совместной работы половин через термомост. Прогиб больше допуска L / N — предупреждение. Давление 0 — не считать.
+     */
+    private function statics(): void
+    {
+        if (($this->sys['material'] ?? 'pvc') !== 'alu') return;
+        $p = (float)($this->set['static_wind_pa'] ?? 0);
+        if ($p <= 0) return;
+        $a = $this->pick('mullion');
+        if (!$a || !preg_match('/^\s*([\d.]+)\s*[xх×*]\s*([\d.]+)/ui', (string)($a['dims'] ?? ''), $m)) return;
+        [$b, $d] = [(float)$m[1], (float)$m[2]];
+        $fac = $this->isFacade();
+        $tw = (float)($this->set[$fac ? 'static_fac_web_mm' : 'static_wall_mm'] ?? ($fac ? 2.0 : 1.6));
+        $tf = (float)($this->set[$fac ? 'static_fac_flange_mm' : 'static_wall_mm'] ?? ($fac ? 2.2 : 1.6));
+        if (!$fac && preg_match('/-(\d\.\d)$/', (string)$a['sku'], $mm)) $tw = $tf = (float)$mm[1];
+        $I = ($b * $d ** 3 - max(0.0, $b - 2 * $tw) * max(0.0, $d - 2 * $tf) ** 3) / 12; // мм⁴
+        $warm = ($this->sys['thermal'] ?? '') === 'warm';
+        if ($warm) $I *= (float)($this->set['static_warm_k'] ?? 0.7);
+        if ($I <= 0) return;
+        $div = max(50.0, (float)($this->set['static_defl_div'] ?? 200));
+        $cells = $this->geo['cells'] ?? [];
+        $seen = [];
+        foreach ($this->geo['mullions'] ?? [] as $mu) {
+            if (!empty($mu['pilaster'])) continue; // усилен пилястрой — в оценку не идёт
+            $v = ($mu['dir'] ?? 'v') === 'v';
+            [$ax, $s0, $s1] = $v ? [(float)$mu['x1'], (float)$mu['y1'], (float)$mu['y2']] : [(float)$mu['y1'], (float)$mu['x1'], (float)$mu['x2']];
+            $L = $s1 - $s0;
+            if ($L < 500) continue;
+            $tol = (float)($mu['t'] ?? 0) / 2 + 30;
+            $side = [0.0, 0.0];
+            foreach ($cells as $ce) {
+                [$c0, $cw, $o0, $ow] = $v ? [(float)$ce['x'], (float)$ce['w'], (float)$ce['y'], (float)$ce['h']] : [(float)$ce['y'], (float)$ce['h'], (float)$ce['x'], (float)$ce['w']];
+                if ($o0 + $ow <= $s0 + 1 || $o0 >= $s1 - 1) continue;      // не вдоль этого импоста
+                if (abs($c0 + $cw - $ax) <= $tol) $side[0] = max($side[0], $cw);
+                elseif (abs($c0 - $ax) <= $tol) $side[1] = max($side[1], $cw);
+            }
+            $trib = ($side[0] + $side[1]) / 2;
+            if ($trib <= 0) continue;
+            $q = $p * 1e-6 * $trib;                                      // Н/мм
+            $f = 5 * $q * $L ** 4 / (384 * 70000 * $I);
+            $lim = $L / $div;
+            $need = 5 * $q * $L ** 4 / (384 * 70000 * $lim);
+            $this->staticsOut[] = ['dir' => $v ? 'v' : 'h', 'len' => round($L), 'strip' => round($trib), 'defl' => round($f, 1), 'limit' => round($lim, 1),
+                'i_cm4' => round($I / 1e4, 1), 'i_need_cm4' => round($need / 1e4, 1), 'ok' => $f <= $lim, 'path' => $mu['path'] ?? '', 'i' => $mu['i'] ?? 0];
+            if ($f <= $lim) continue;
+            $text = 'Статика (оценка): ' . ($fac ? ($v ? 'стойка ' : 'ригель ') : 'импост ') . round($L) . ' мм, ветер ' . round($p) . ' Па, полоса ' . round($trib)
+                . ' мм — прогиб ≈ ' . str_replace('.', ',', (string)round($f, 1)) . ' мм при допуске ' . str_replace('.', ',', (string)round($lim, 1)) . ' мм (L/' . round($div)
+                . '). Нужен момент инерции от ' . str_replace('.', ',', (string)round($need / 1e4, 1)) . ' см⁴, у ' . $a['sku'] . ' ≈ ' . str_replace('.', ',', (string)round($I / 1e4, 1))
+                . ' см⁴' . ($warm ? ' (тёплая серия)' : '') . ' — усильте импост, поставьте пилястру или уменьшите пролёт';
+            if (isset($seen[$text])) continue;
+            $seen[$text] = true;
+            [$k1, $k2] = [$this->ctx, $this->ctxCell];
+            [$this->ctx, $this->ctxCell] = ['m:' . ($mu['path'] ?? '') . ':' . ($mu['i'] ?? 0), false];
+            $this->warn($text);
+            [$this->ctx, $this->ctxCell] = [$k1, $k2];
+        }
+    }
+
+    /** Оценка статики импостов (алюминий): по каждому импосту — пролёт, полоса, прогиб, допуск. */
+    private array $staticsOut = [];
 
     private function warn(string $text): void
     {

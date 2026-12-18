@@ -4315,7 +4315,11 @@ final class Engine
                     return $a;
                 }
             }
-            if (count($list) > 1 || $list[0]['glass_from'] !== null) {
+            if (($this->sys['material'] ?? 'pvc') === 'alu' && ($sp = $this->catalog->glassSpans((int)$this->sys['id']))) {
+                // Алюминий: карманы под заполнение идут с разрывами — назвать, какие толщины встают
+                $this->warnOnce("Заполнение $glassMm мм не встаёт в {$this->sys['name']}: штапики есть под "
+                    . implode(', ', array_map(fn($x) => $x[0] === $x[1] ? (string)$x[0] : "{$x[0]}–{$x[1]}", $sp)) . " мм. Посчитано со штапиком «{$list[0]['name']}» — замените заполнение");
+            } elseif (count($list) > 1 || $list[0]['glass_from'] !== null) {
                 $this->warn("Нет штапика под заполнение $glassMm мм для системы {$this->sys['name']} — взят «{$list[0]['name']}»");
             }
         }

@@ -27,7 +27,7 @@ export default {
         <div class="fsel__top">
           <input ref="q" v-model.trim="q" placeholder="Поиск: бронза, 4-16-4, кризет…">
           <div class="fsel__th">
-            <button type="button" v-for="t in thicknesses" :key="t" :class="{ 'is-on': th === t, 'is-off': range && (t < range[0] || t > range[1]) }" @click="th = th === t ? null : t">{{ t }}</button>
+            <button type="button" v-for="t in thicknesses" :key="t" :class="{ 'is-on': th === t, 'is-off': !fits({ thickness: t }) }" @click="th = th === t ? null : t">{{ t }}</button>
           </div>
         </div>
         <div class="fsel__list">
@@ -53,14 +53,16 @@ export default {
           </template>
           <p v-if="!tree.length" class="muted small fsel__empty">Ничего не найдено</p>
         </div>
-        <div v-if="range" class="fsel__range">{{ range[2] }}: подходит {{ range[0] }}–{{ range[1] }} мм, остальные — серые</div>
+        <div v-if="range" class="fsel__range">{{ range[2] }}: подходит {{ spansText }} мм, остальные — серые</div>
         <div class="fsel__foot muted">число — толщина, мм · <sup>2к</sup> — двухкамерный · наведите — формула и цена</div>
       </div>
     </div>
   `,
   data: () => ({ open: false, q: '', th: null, opened: {} }),
   computed: {
-    why() { return this.range ? `не подходит: ${this.range[2]} принимает заполнение ${this.range[0]}–${this.range[1]} мм` : ''; },
+    /** Подходящие толщины словами: у алюминия — по карманам штапиков (range[3]: 18–22, 23–26…), иначе общий диапазон системы. */
+    spansText() { const r = this.range; return !r ? '' : r[3] ? r[3].map((x) => (x[0] === x[1] ? x[0] : x[0] + '–' + x[1])).join(', ') : r[0] + '–' + r[1]; },
+    why() { return this.range ? `не подходит: ${this.range[2]} принимает заполнение ${this.spansText} мм` : ''; },
     cur() { return this.glass.find((g) => g.id == this.value) || null; },
     thicknesses() { return [...new Set(this.glass.map((g) => +g.thickness))].sort((a, b) => a - b); },
     /** Дерево: группа → подгруппа (вид) → позиции по толщине. */
@@ -86,7 +88,11 @@ export default {
   },
   methods: {
     sw: swatch,
-    fits(g) { return !this.range || (+g.thickness >= this.range[0] && +g.thickness <= this.range[1]); },
+    fits(g) {
+      const r = this.range, t = +g.thickness;
+      if (!r) return true;
+      return r[3] ? r[3].some((x) => t >= x[0] && t <= x[1]) : t >= r[0] && t <= r[1];
+    },
     money: (v) => NF0.format(Math.round(+v)) + ' ₸',
     short(g) { return g.kind === 'panel' ? g.name.replace(/\s*\d+\s*мм/, '') : `${g.subgroup || ''} ${g.formula}`.trim(); },
     isOpen(grp) { return this.q || this.th || this.opened[grp.name] || (this.opened[grp.name] === undefined && grp.subs.some((s) => s.items.some((g) => g.id == this.value))); },

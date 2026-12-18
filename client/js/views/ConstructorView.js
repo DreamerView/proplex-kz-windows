@@ -1713,7 +1713,7 @@ export default {
         }
       }
       const s = catalog.value.systems.find((x) => x.id === id);
-      return s ? [+s.glass_min, +s.glass_max, s.name] : null;
+      return s ? [+s.glass_min, +s.glass_max, s.name, s.glass_spans?.length ? s.glass_spans : null] : null;
     }
     /** Системы деревом для выбора: бренд → его оконные системы; двери — отдельными группами. */
     const sysGroups = computed(() => {

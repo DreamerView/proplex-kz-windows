@@ -352,6 +352,22 @@ final class Catalog
         return $this->byId('colors', $id, 'Цвет') ?? throw new HttpException('Цвет не найден', 422);
     }
 
+    /** Толщины заполнения, под которые у системы есть штапик: слитые отрезки [[от, до], …]; у штапиков нет диапазонов — пусто. */
+    public function glassSpans(int $systemId): array
+    {
+        $r = [];
+        foreach ($this->rows('articles') as $a) {
+            if ((int)$a['system_id'] === $systemId && $a['role'] === 'bead' && $a['glass_from'] !== null && $a['glass_to'] !== null) $r[] = [(int)$a['glass_from'], (int)$a['glass_to']];
+        }
+        sort($r);
+        $out = [];
+        foreach ($r as $x) {
+            $n = count($out);
+            if ($n && $x[0] <= $out[$n - 1][1] + 1) $out[$n - 1][1] = max($out[$n - 1][1], $x[1]); else $out[] = $x;
+        }
+        return $out;
+    }
+
     /** Комплекты фурнитуры алюминия (таблицы ещё нет — пусто). */
     public function hwKits(): array
     {
@@ -440,7 +456,9 @@ final class Catalog
         $pick = fn(array $rows, array $keys) => array_map(fn($r) => array_intersect_key($r, array_flip($keys)), $rows);
         $set = $this->settings();
         return [
-            'systems' => $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'bead_table', 'hw_axis', 'door_backset', 'material']),
+            // glass_spans — у алюминия: под какие толщины есть штапик (карманы идут с разрывами: 18–22, 23–26, 30–34…)
+            'systems' => array_map(fn($s) => $s + (($s['material'] ?? 'pvc') === 'alu' ? ['glass_spans' => $this->glassSpans((int)$s['id'])] : []),
+                $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'bead_table', 'hw_axis', 'door_backset', 'material'])),
             'hw_kits' => $pick($this->hwKits(), ['id', 'name', 'brand', 'opening', 'kg_to', 'price', 'price_black']),
             'coatings' => $pick($this->coatings(), ['id', 'name', 'kind', 'hex', 'price_mode', 'price']),
             // Таблица «штапик × уплотнитель → толщина» (окно «Уплотнитель»: какой штапик встанет с каким уплотнителем)

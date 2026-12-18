@@ -195,7 +195,7 @@ final class Engine
             $this->coat = $this->coatInit($c['coat'] ?? null);
             foreach (['out', 'in'] as $side) {
                 $this->colors[$side] = ['price_per_m' => 0, 'lam_pct' => 0, 'texture' => 'plain',
-                    'hex' => $this->coat[$side . '_hex'] ?? '#cfd3d7', 'name' => $this->coat[$side . '_label'] ?? 'без покрытия'] + $this->colors[$side];
+                    'hex' => $this->coat[$side . '_hex'] ?? '#cfd3d7', 'name' => $this->coat[$side . '_label'] ?? 'без покрытия', 'code' => ''] + $this->colors[$side]; // код RAL цвета ПВХ к покрытию не относится
             }
         }
         $this->colored = (float)$this->colors['out']['price_per_m'] > 0 || (float)$this->colors['in']['price_per_m'] > 0;
@@ -4563,7 +4563,8 @@ final class Engine
             'splits' => $this->splitsText($W, $H),
             'glass' => implode('; ', $fills),
             'hardware' => implode('; ', $hw),
-            'color' => $this->colors['out']['id'] === $this->colors['in']['id']
+            // Алюминий: цвет ПВХ у обеих сторон один и тот же — сравнивается само покрытие (подпись)
+            'color' => (($this->sys['material'] ?? 'pvc') === 'alu' ? $col($this->colors['out']) === $col($this->colors['in']) : $this->colors['out']['id'] === $this->colors['in']['id'])
                 ? $col($this->colors['out'])
                 : 'снаружи ' . $col($this->colors['out']) . ', внутри ' . $col($this->colors['in']),
             'lam' => $this->lamDesc(),

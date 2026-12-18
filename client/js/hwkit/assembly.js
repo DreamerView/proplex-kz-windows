@@ -359,12 +359,11 @@ export function sashKit(cell, colors = {}) {
       const next = kit.some((q) => q !== e && q.side === e.side && Math.abs(q.at - (e.at + e.L)) < 3);
       e.opt.combs = next ? 'ab' : e.side === 'right' ? 'a' : 'b';
     }
-    // ножницы на раме — рычаг лежит прямо на ножницах створки, палец — в их ползуне; проушина у петель — на втулке
-    // верхней петли створки (она на рычаге), петля — за углом створки, как верхняя петля створки у других систем;
-    // -24 — линия деталей верхней стороны (g в assemblyScheme): рычаг на ней, над ножницами створки на lift
+    // ножницы на раме, как на листе AGB: рычаг лежит над ножницами створки (-24 — линия деталей верхней стороны, g в assemblyScheme),
+    // палец — в их ползуне; на конце рычаг загнут вниз в петлю — она за углом створки, правее привода ножниц в углу
     const st = kit.find((q) => q.key === 'stay_sash_agb');
     const sx = st ? st.at + st.opt.slide : W - armPx;
-    if (stayF && (st || armPx)) kit.push({ key: 'stay_frame_agb', place: [sx, -24], at: 'top', sku: stayF.sku, frame: true, opt: { A: W + 30 - sx, lift: 6, sku: stayF.sku } });
+    if (stayF && (st || armPx)) kit.push({ key: 'stay_frame_agb', place: [sx, -24], at: 'top', sku: stayF.sku, frame: true, opt: { A: W + 42 - sx, lift: 6, sku: stayF.sku } });
   }
   // средний прижим без места в расчёте (старые расчёты) — ниже ручки, между ней и нижней петлёй; против его цапфы — своя ответная часть (PN.R / PS.R)
   const mpS = items.find((i) => i.slot === 'mid_press' && i.mount !== 'frame'), mpF = items.find((i) => i.slot === 'mid_press' && i.mount === 'frame');

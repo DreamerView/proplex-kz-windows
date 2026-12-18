@@ -2707,7 +2707,7 @@ final class Engine
                 $altParams = $rc && !in_array((string)($params['cam'] ?? ''), $rc, true) ? ['cam' => $rc[0]] + $params : $params;
                 $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash', 'cam' => (string)($it['_art']['cam'] ?? $it['art_cam'] ?? ''),
-                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams),
+                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]),
                     // «Цапфы, мм» строки: у детали без цапф (блокиратор DSS AGB «+95») — место на схеме сборки от оси ручки
                     'pos' => (string)($it['cam_pos'] ?? ''),
                     // Сторона (угол) строки и длина детали — схеме сборки: номер детали, если артикул в составе дважды
@@ -3069,7 +3069,7 @@ final class Engine
             if ($two) $colNote = ' (снаружи — ' . $this->twoHandles[0]['name'] . ', изнутри — ' . ($this->twoHandles[1]['name'] ?? 'базовая') . ')';
             $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => $slot,
                 'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
-                'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params)] + ($two ? ['two' => true] : []);
+                'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params, [$w, $h, $kg])] + ($two ? ['two' => true] : []);
             $base = ($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']);
             if ($two) {
                 foreach ([['снаружи', 'o', $this->twoHandles[0]], ['изнутри', 'i', $this->twoHandles[1]]] as [$where, $k, $hc]) {

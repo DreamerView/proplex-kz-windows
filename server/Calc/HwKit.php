@@ -296,8 +296,20 @@ final class HwKit
      * С параметрами створки — только подходящие ей: та же сторона (у зацепов — тот же вид: на цапфу / свой),
      * тот же тип цапф, ось паза, профиль и сторона петель; другой артикул — по одной строке.
      */
-    public static function alternatives(array $items, array $it, string $kind, ?array $params = null): array
+    public static function alternatives(array $items, array $it, string $kind, ?array $params = null, ?array $dims = null): array
     {
+        // $dims = [ширина, высота, масса створки]: замена, чьи пределы створке не подходят, помечается bad (причина) —
+        // на экране её выбрать нельзя
+        $in = fn($v, $a, $b) => ($a === null || $a === '' || $v >= (float)$a) && ($b === null || $b === '' || (float)$b == 0 || $v <= (float)$b);
+        $rng = fn($a, $b) => ($a !== null && $a !== '' ? 'от ' . (float)$a : '') . ($b !== null && $b !== '' && (float)$b != 0 ? ($a !== null && $a !== '' ? ' ' : '') . 'до ' . (float)$b : '');
+        $badOf = function (array $x) use ($dims, $in, $rng): string {
+            if (!$dims) return '';
+            [$w, $h, $kg] = $dims;
+            if (!$in($w, $x['w_from'] ?? null, $x['w_to'] ?? null)) return 'ширина створки ' . round($w) . ' мм, деталь — ' . $rng($x['w_from'] ?? null, $x['w_to'] ?? null) . ' мм';
+            if (!$in($h, $x['h_from'] ?? null, $x['h_to'] ?? null)) return 'высота створки ' . round($h) . ' мм, деталь — ' . $rng($x['h_from'] ?? null, $x['h_to'] ?? null) . ' мм';
+            if (!$in($kg, $x['kg_from'] ?? null, $x['kg_to'] ?? null)) return 'масса створки ' . round($kg) . ' кг, деталь — ' . $rng($x['kg_from'] ?? null, $x['kg_to'] ?? null) . ' кг';
+            return '';
+        };
         $slot = (string)($it['slot'] ?? '');
         if ($slot === '') return [];
         $tilt = fn($x) => (bool)preg_match('/зацеп\s+откидн/ui', (string)($x['name'] ?? ''));
@@ -316,11 +328,11 @@ final class HwKit
             }
             $out[] = ['id' => (int)$x['id'], 'sku' => (string)$x['sku'], 'name' => $x['name'], 'active' => (int)$x['active'],
                 'locks' => (int)($x['locks'] ?? 0), 'part_len' => $x['part_len'] !== null ? (int)$x['part_len'] : null,
-                'cam' => (string)($x['art_cam'] ?? '')];
+                'cam' => (string)($x['art_cam'] ?? '')] + (($bad = $badOf($x)) !== '' ? ['bad' => $bad] : []);
         }
         if ($params === null) return $out;
-        // Один артикул — одна строка (рабочая раньше варианта)
-        usort($out, fn($a, $b) => $b['active'] <=> $a['active']);
+        // Один артикул — одна строка (подходящая по размерам раньше неподходящей, рабочая раньше варианта)
+        usort($out, fn($a, $b) => [isset($a['bad']), $b['active']] <=> [isset($b['bad']), $a['active']]);
         $seen = [];
         $out = array_values(array_filter($out, function ($a) use (&$seen) {
             if (isset($seen[$a['sku']])) return false;

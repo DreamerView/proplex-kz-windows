@@ -6116,6 +6116,9 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .alu-card { display: grid; justify-items: center; align-content: start; gap: 5px; padding: 12px 8px 10px; background: linear-gradient(180deg, #f3f8fd 0%, #fff 62%); border: 1px solid #cfdbe8; border-radius: 10px; cursor: pointer; font: inherit; color: inherit; text-align: center; box-shadow: 0 1px 2px rgba(30, 60, 90, .08); transition: transform .12s, box-shadow .12s, border-color .12s; }
 .alu-card:hover { border-color: var(--c-accent, #c2571f); box-shadow: 0 5px 14px rgba(30, 60, 90, .16); transform: translateY(-1px); }
 .alu-card svg { width: 112px; height: 92px; }
+.tpl-icon--shape .ti-frame { stroke-linejoin: round; }
+.asm-cell.is-bad, .asm-cell:disabled { opacity: .55; cursor: not-allowed; }
+.asm-cell__bad { color: #b3261e; white-space: normal; }
 /* образцы в каталоге — ярче: стекло насыщеннее, контур профиля чётче; у алюминия профиль тёмный */
 .alu-dlg .tpl-icon { filter: drop-shadow(0 3px 4px rgba(20, 45, 70, .28)); }
 .alu-dlg .tpl-icon .ti-shadow { opacity: 0; }

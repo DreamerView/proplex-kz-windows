@@ -1278,6 +1278,32 @@ export default {
         // Улица у алюминиевого изделия — фасад магазина / офиса: кассеты, вывеска, цоколь, тротуар, кадки с зеленью
         const style = FACADES.some((f) => f.id === facade.value && f.id !== 'auto') ? facade.value : g.material === 'alu' ? 'shop' : 'house';
         {
+          let seed = 7;
+          const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+          // Туя: вытянутая крона из трёх неровных ярусов с разным тоном зелени, короткий ствол
+          const thujaMats = ['#2f5d34', '#3a6c3c', '#28522e'].map((c) => keep(new T.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true })));
+          const bark = keep(new T.MeshStandardMaterial({ color: '#5a4334', roughness: 1 }));
+          const thuja = (x, z, y0, h) => {
+            const r = h * 0.125;
+            const trunk = new T.Mesh(keep(new T.CylinderGeometry(r * 0.16, r * 0.2, h * 0.12, 8)), bark);
+            trunk.position.set(x, y0 + h * 0.06, z);
+            root.add(trunk);
+            [[0.06, 0.72, 1], [0.3, 0.56, 0.86], [0.54, 0.46, 0.62]].forEach(([from, len, k], n) => {
+              const geo = keep(new T.ConeGeometry(r * k, h * len, 11, 5));
+              const pos = geo.attributes.position;
+              for (let q = 0; q < pos.count; q++) {          // неровная хвоя: точки чуть сдвинуты
+                if (Math.abs(pos.getY(q) - h * len / 2) < 1) continue;
+                pos.setX(q, pos.getX(q) * (0.88 + rnd() * 0.24));
+                pos.setZ(q, pos.getZ(q) * (0.88 + rnd() * 0.24));
+              }
+              geo.computeVertexNormals();
+              const m = new T.Mesh(geo, thujaMats[n]);
+              m.position.set(x, y0 + h * (from + len / 2), z);
+              m.rotation.y = rnd() * 3;
+              m.castShadow = true;
+              root.add(m);
+            });
+          };
           const cv = (w, h, draw) => {
             const cn = document.createElement('canvas');
             cn.width = w; cn.height = h;
@@ -1313,16 +1339,21 @@ export default {
           if (style === 'house' || style === 'flat' || style === 'garden') {
             let tex;
             if (style === 'house') {          // кирпич 250 × 75 мм со швом, перевязка в полкирпича
-              tex = cv(256, 128, (x) => {
-                x.fillStyle = '#c9c2b6'; x.fillRect(0, 0, 256, 128);
-                const tones = ['#9a5a48', '#8f5242', '#a3604c', '#87493a', '#96553f'];
-                let n = 0;
-                for (let r = 0; r < 2; r++) for (let c = -1; c < 2; c++) { x.fillStyle = tones[n++ % 5]; x.fillRect(c * 128 + (r ? 64 : 0) + 3, r * 64 + 3, 122, 58); }
+              tex = cv(1024, 600, (x) => {     // 1000 × 600 мм: 4 кирпича × 8 рядов, у каждого свой тон
+                x.fillStyle = '#c4bdb0'; x.fillRect(0, 0, 1024, 600);
+                const tones = ['#9a5a48', '#8f5242', '#a3604c', '#87493a', '#96553f', '#a86a55', '#7f4636', '#9c6450'];
+                for (let r = 0; r < 8; r++) for (let c = -1; c < 4; c++) {
+                  const bx = c * 256 + (r % 2 ? 128 : 0) + 5, by = r * 75 + 5;
+                  x.fillStyle = tones[Math.floor(rnd() * tones.length)]; x.fillRect(bx, by, 246, 65);
+                  x.fillStyle = 'rgba(255,255,255,.07)'; x.fillRect(bx, by, 246, 5);        // свет на верхней кромке
+                  x.fillStyle = 'rgba(0,0,0,.14)'; x.fillRect(bx, by + 60, 246, 5);          // тень у нижней
+                  for (let k = 0; k < 26; k++) { x.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,.10)' : 'rgba(255,235,215,.10)'; x.fillRect(bx + rnd() * 240, by + rnd() * 60, 2 + rnd() * 5, 2 + rnd() * 3); }
+                }
               });
-              tex.repeat.set(1 / 500, 1 / 150);
+              tex.repeat.set(1 / 1000, 1 / 600);
               Object.assign(facadeMat, { roughness: 0.92, metalness: 0 });
             } else if (style === 'flat') {    // панельный дом: панели 3000 × 2800 мм, швы
-              tex = cv(256, 256, (x) => { x.fillStyle = '#d9d6cf'; x.fillRect(0, 0, 256, 256); x.strokeStyle = '#8e8b85'; x.lineWidth = 4; x.strokeRect(0, 0, 256, 256); x.strokeStyle = '#eeece7'; x.lineWidth = 2; x.strokeRect(5, 5, 246, 246); });
+              tex = cv(256, 256, (x) => { x.fillStyle = '#d9d6cf'; x.fillRect(0, 0, 256, 256); for (let k = 0; k < 900; k++) { x.fillStyle = rnd() < 0.5 ? 'rgba(90,85,78,.16)' : 'rgba(255,255,255,.22)'; x.fillRect(rnd() * 256, rnd() * 256, 1.5, 1.5); } x.strokeStyle = '#8e8b85'; x.lineWidth = 4; x.strokeRect(0, 0, 256, 256); x.strokeStyle = '#eeece7'; x.lineWidth = 2; x.strokeRect(5, 5, 246, 246); });
               tex.repeat.set(1 / 3000, 1 / 2800);
               Object.assign(facadeMat, { roughness: 0.9, metalness: 0 });
             } else {                          // зимний сад: остекление в тёмном переплёте, ячейка 900 × 1500 мм
@@ -1344,6 +1375,33 @@ export default {
             box(ox, yb, ox + tb, oy + tb, tz, wz0, trim);
             box(-ox, oy, ox, oy + tb, tz, wz0, trim);
             if (!floorStand) box(-ox, -oy - tb, ox, -oy, tz, wz0, trim);
+            if (style !== 'flat') {
+              const gy = floorStand ? yF - 2 : yF - 250;      // земля с улицы: у двери — у порога, у окна — ниже пола комнаты
+              if (!floorStand) {
+                const lawn = cv(256, 256, (x) => {
+                  x.fillStyle = '#6f9a4a'; x.fillRect(0, 0, 256, 256);
+                  for (let k = 0; k < 1400; k++) { x.fillStyle = ['#5f8a3c', '#7fab55', '#8fb863', '#587f37'][Math.floor(rnd() * 4)]; x.fillRect(rnd() * 256, rnd() * 256, 2, 5); }
+                });
+                lawn.wrapS = lawn.wrapT = T.RepeatWrapping;
+                lawn.repeat.set((xR - xL) / 1500, 4);
+                const gm = new T.Mesh(keep(new T.PlaneGeometry(xR - xL, 6000)), keep(new T.MeshStandardMaterial({ map: lawn, roughness: 1 })));
+                gm.rotation.x = -Math.PI / 2;
+                gm.position.set((xL + xR) / 2, gy, wz0 - 3000);
+                gm.receiveShadow = true;
+                root.add(gm);
+              }
+              for (const sx of [-1, 1]) {
+                const px = sx * (ox + 780);
+                if (Math.abs(px) + 350 > xR) continue;
+                thuja(px, wz0 - 480, gy, Math.max(1500, Math.min(2300, (oy - gy) * 0.62)));
+                if (Math.abs(px) + 1150 < xR) thuja(px + sx * 720, wz0 - 640, gy, 1250);
+              }
+            }
+            if (style === 'house' && floorStand && yT - oy > 500) {     // козырёк над дверью
+              const roofM = keep(new T.MeshStandardMaterial({ color: '#4a3b33', roughness: 0.8 }));
+              box(-ox - 260, oy + tb + 60, ox + 260, oy + tb + 110, wz0 - 900, wz0, roofM);
+              for (const sx of [-1, 1]) box(sx * (ox + 200) - 25, oy + tb - 240, sx * (ox + 200) + 25, oy + tb + 60, wz0 - 60, wz0, roofM);
+            }
             // Дом, окно: цветочный ящик под проёмом
             if (style === 'house' && !floorStand && !g.drip) {
               const wood = keep(new T.MeshStandardMaterial({ color: '#6b4a32', roughness: 0.85 }));
@@ -1380,10 +1438,7 @@ export default {
               const px = sx * (ox + 520);
               if (Math.abs(px) + 260 > xR) continue;
               box(px - 220, yF, px + 220, yF + 480, wz0 - 620, wz0 - 180, dark);
-              const bush = new T.Mesh(keep(new T.SphereGeometry(300, 20, 14)), green);
-              bush.position.set(px, yF + 680, wz0 - 400);
-              bush.castShadow = true;
-              root.add(bush);
+              thuja(px, wz0 - 400, yF + 430, 1500);
             }
           }
         }

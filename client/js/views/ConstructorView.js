@@ -180,7 +180,7 @@ export default {
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
-            </select></label>
+            </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
               <select v-model="c.extras.threshold" title="Низ двери: алюминиевый порог, порог ПВХ или рамный профиль (как у окна)">
@@ -783,7 +783,7 @@ export default {
                         <td>
                           <select v-if="it.alts.length && it.edited !== 'add'" :value="it.id" @change="kitSwap(it, +$event.target.value)" :title="it.name">
                             <option :value="it.id">{{ it.sku }} — {{ it.name }}</option>
-                            <option v-for="a in it.alts" :key="a.id" :value="a.id">{{ a.sku }} — {{ a.name }}{{ a.active ? '' : ' (вариант)' }}</option>
+                            <option v-for="a in it.alts" :key="a.id" :value="a.id" :disabled="!!a.bad" :title="a.bad ? 'Не подходит: ' + a.bad : ''">{{ a.sku }} — {{ a.name }}{{ a.active ? '' : ' (вариант)' }}{{ a.bad ? ' — не подходит: ' + a.bad : '' }}</option>
                           </select>
                           <span v-else :title="it.name"><b>{{ it.sku }}</b> {{ it.name }}</span>
                         </td>
@@ -1339,8 +1339,16 @@ export default {
             <div class="alu-dlg__body">
               <div class="seg alu-dlg__tabs">
                 <button v-for="g in pvcGroups" :key="g.id" type="button" :class="{ 'is-active': pvcTab === g.id }" @click="pvcTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
+                <button type="button" :class="{ 'is-active': pvcTab === 'shape' }" title="Арки, трапеции, треугольники — глухие фигурные окна" @click="pvcTab = 'shape'">Нестандартные <small>{{ SHAPE_TPLS.length }}</small></button>
               </div>
-              <div class="alu-dlg__grid alu-dlg__grid--sz">
+              <div v-if="pvcTab === 'shape'" class="alu-dlg__grid">
+                <button v-for="t in SHAPE_TPLS" :key="t.id" type="button" class="alu-card" :title="t.note" @click="applyShapeTpl(t, 'pvc')">
+                  <svg class="tpl-icon tpl-icon--shape" viewBox="0 0 44 40"><path :d="t.d" class="ti-frame"/><path :d="t.d" class="ti-glass" transform="translate(22 20) scale(.84) translate(-22 -20)"/></svg>
+                  <b>{{ t.name }}</b>
+                  <span class="muted">{{ t.w }} × {{ t.h }}</span>
+                </button>
+              </div>
+              <div v-else class="alu-dlg__grid alu-dlg__grid--sz">
                 <div v-for="t in pvcList" :key="t.id" class="alu-card alu-card--sz">
                   <button type="button" class="alu-card__pic" :title="'Поставить «' + t.name + '» ' + t.w + ' × ' + t.h" @click="applyPvc(t, [t.w, t.h])"><tpl-icon :tpl="t" :catalog="catalog"/></button>
                   <b>{{ t.name }}</b>
@@ -1361,6 +1369,14 @@ export default {
             <div class="alu-dlg__body">
               <div class="seg alu-dlg__tabs">
                 <button v-for="g in aluGroups" :key="g.id" type="button" :class="{ 'is-active': aluTab === g.id }" @click="aluTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
+                <button type="button" :class="{ 'is-active': aluTab === 'shape' }" title="Арки, трапеции, треугольники — глухие фигурные витражи" @click="aluTab = 'shape'">Нестандартные <small>{{ SHAPE_TPLS.length }}</small></button>
+              </div>
+              <div v-if="aluTab === 'shape'" class="alu-dlg__grid">
+                <button v-for="t in SHAPE_TPLS" :key="t.id" type="button" class="alu-card" :title="t.note" @click="applyShapeTpl(t, 'alu')">
+                  <svg class="tpl-icon tpl-icon--shape" viewBox="0 0 44 40"><path :d="t.d" class="ti-frame"/><path :d="t.d" class="ti-glass" transform="translate(22 20) scale(.84) translate(-22 -20)"/></svg>
+                  <b>{{ t.name }}</b>
+                  <span class="muted">{{ t.w }} × {{ t.h }}</span>
+                </button>
               </div>
               <div v-if="aluTab === 'door'" class="alu-dlg__sets">
                 <div class="cm__label">Комплектация двери</div>
@@ -1375,7 +1391,7 @@ export default {
                   </template>
                 </p>
               </div>
-              <div class="alu-dlg__grid">
+              <div v-if="aluTab !== 'shape'" class="alu-dlg__grid">
                 <button v-for="t in aluList" :key="t.id" type="button" class="alu-card" @click="applyAlu(t)">
                   <tpl-icon :tpl="t" :catalog="catalog"/>
                   <b>{{ t.name }}</b>
@@ -2448,9 +2464,39 @@ export default {
     }
     const aluGroups = computed(() => ALU_GROUPS.map((g) => ({ ...g, n: ALU_TEMPLATES.filter((t) => t.group === g.id).length })));
     const aluList = computed(() => ALU_TEMPLATES.filter((t) => t.group === aluTab.value));
-    const aluNoSys = computed(() => !!c.value && !aluSystemFor(aluTab.value));
+    const aluNoSys = computed(() => !!c.value && !aluSystemFor(aluTab.value === 'shape' ? 'window' : aluTab.value));
     const aluSetCur = computed(() => DOOR_SETS.find((d) => d.id === aluSet.value) || DOOR_SETS[0]);
     const aluSetRows = computed(() => doorSetRows(aluSetCur.value, catalog.value?.hw_kits));
+    /**
+     * Нестандартные (фигурные) окна — вкладка в каталогах ПВХ и алюминия: глухое изделие с формой (трапеция, треугольник, арка).
+     * d — контур значка в поле 44 × 40.
+     */
+    const SHAPE_TPLS = [
+      { id: 'arch_half', name: 'Арка полукруглая', w: 1200, h: 1500, shape: { type: 'arch', rise: 600 }, d: 'M6 37V20a16 16 0 0 1 32 0v17z', note: 'Верх — полукруг: подъём равен половине ширины' },
+      { id: 'arch_low', name: 'Арка пологая', w: 1400, h: 1500, shape: { type: 'arch', rise: 300 }, d: 'M5 37V14a17 9 0 0 1 34 0v23z', note: 'Верх — пологая дуга' },
+      { id: 'arch_fan', name: 'Полукруг (фрамуга)', w: 1400, h: 700, shape: { type: 'arch', rise: 650 }, d: 'M4 34a18 26 0 0 1 36 0z', note: 'Полукруглая фрамуга над окном или дверью' },
+      { id: 'arch_wide', name: 'Арка широкая', w: 2000, h: 1800, shape: { type: 'arch', rise: 500 }, d: 'M3 37V15a19 10 0 0 1 38 0v22z', note: 'Широкий проём с дугой' },
+      { id: 'trap_r', name: 'Трапеция, скос вправо', w: 1200, h: 1500, shape: { type: 'trapezoid', hl: 1500, hr: 900 }, d: 'M7 37V4l30 13v20z', note: 'Слева выше, справа ниже — под скат крыши' },
+      { id: 'trap_l', name: 'Трапеция, скос влево', w: 1200, h: 1500, shape: { type: 'trapezoid', hl: 900, hr: 1500 }, d: 'M7 37V17L37 4v33z', note: 'Справа выше, слева ниже — под скат крыши' },
+      { id: 'trap_sym', name: 'Трапеция равнобокая', w: 1600, h: 1200, shape: { type: 'trapezoid', hl: 1200, hr: 1200, xl: 350, xr: 1250 }, d: 'M3 36L12 5h20l9 31z', note: 'Обе боковины наклонены внутрь' },
+      { id: 'trap_one', name: 'Трапеция, наклон справа', w: 1400, h: 1300, shape: { type: 'trapezoid', hl: 1300, hr: 1300, xr: 950 }, d: 'M5 36V5h22l12 31z', note: 'Левая боковина вертикальная, правая наклонена' },
+      { id: 'tri_iso', name: 'Треугольник равнобедренный', w: 1600, h: 1100, shape: { type: 'triangle', apex: 0.5 }, d: 'M22 5l19 31H3z', note: 'Вершина по центру — фронтон' },
+      { id: 'tri_l', name: 'Треугольник, прямой угол слева', w: 1400, h: 1200, shape: { type: 'triangle', apex: 0 }, d: 'M6 5v31h33z', note: 'Вершина над левым углом' },
+      { id: 'tri_r', name: 'Треугольник, прямой угол справа', w: 1400, h: 1200, shape: { type: 'triangle', apex: 1 }, d: 'M38 5v31H5z', note: 'Вершина над правым углом' },
+      { id: 'tri_off', name: 'Треугольник со смещением', w: 1800, h: 1100, shape: { type: 'triangle', apex: 0.3 }, d: 'M14 5l27 31H3z', note: 'Вершина смещена влево' },
+    ];
+    function applyShapeTpl(t, mat) {
+      const base = { ...TEMPLATES.find((x) => x.id === 'fixed'), w: t.w, h: t.h };
+      if (mat === 'alu') {
+        const sys = aluSystemFor('window');
+        if (!sys) return;
+        applyTemplate(base);
+        c.value.system_id = sys.id;
+      } else applyPvc(base, [t.w, t.h]);
+      c.value.shape = { hl: t.h, hr: Math.round(t.h * 0.65 / 10) * 10, apex: 0.5, rise: Math.round(Math.min(t.w / 4, t.h / 3) / 10) * 10, ...t.shape };
+      aluDlg.value = pvcDlg.value = false;
+    }
+
     function applyAlu(t) {
       const sys = aluSystemFor(t.group);
       if (!sys) return;
@@ -6200,7 +6246,7 @@ export default {
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
-      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
+      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,

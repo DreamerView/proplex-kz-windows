@@ -131,9 +131,9 @@ export default {
             <template v-if="popRow.alts.length && popRow.slot !== 'cover'">
               <small class="asm-pop__lbl">Заменить на<span v-if="popRow.edited === 'swap'" class="muted"> · сейчас заменено</span></small>
               <div class="asm-pop__cells asm-pop__cells--list">
-                <button v-for="a in popRow.alts" :key="a.id" type="button" class="asm-cell" :class="{ 'is-var': !a.active }"
-                        :title="a.sku + ' — ' + a.name + (a.locks ? ' · цапф: ' + a.locks + (a.cam === 'v' ? ', грибовидные' : a.cam ? ', роликовые' : '') : '') + (a.part_len ? ' · ' + a.part_len + ' мм' : '') + (a.active ? '' : ' (вариант)')"
-                        @click="swap(popRow, a.id)"><span class="asm-cell__t">{{ shortName(a.name) }}</span><small>{{ a.sku }}<template v-if="a.locks"> · {{ a.locks }} ц.<template v-if="a.cam === 'v'"> гриб.</template></template></small></button>
+                <button v-for="a in popRow.alts" :key="a.id" type="button" class="asm-cell" :class="{ 'is-var': !a.active, 'is-bad': a.bad }" :disabled="!!a.bad"
+                        :title="(a.bad ? 'Не подходит этой створке: ' + a.bad + '. ' : '') + a.sku + ' — ' + a.name + (a.locks ? ' · цапф: ' + a.locks + (a.cam === 'v' ? ', грибовидные' : a.cam ? ', роликовые' : '') : '') + (a.part_len ? ' · ' + a.part_len + ' мм' : '') + (a.active ? '' : ' (вариант)')"
+                        @click="swap(popRow, a.id)"><span class="asm-cell__t">{{ shortName(a.name) }}</span><small v-if="a.bad" class="asm-cell__bad">не подходит: {{ a.bad }}</small><small v-else>{{ a.sku }}<template v-if="a.locks"> · {{ a.locks }} ц.<template v-if="a.cam === 'v'"> гриб.</template></template></small></button>
               </div>
             </template>
             <small v-else-if="popRow.slot !== 'handle' && popRow.slot !== 'cover'" class="asm-pop__lbl muted">Нет подходящей замены под эту систему: других деталей для этого места в составе фурнитуры нет.</small>

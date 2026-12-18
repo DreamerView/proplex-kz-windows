@@ -73,6 +73,10 @@ function mmUV(geo, tw, th) {
   return geo;
 }
 
+/** Фасады с улицы в «Живом» виде. */
+const FACADES = [{ id: 'auto', name: 'Фасад: авто' }, { id: 'house', name: 'Дом (кирпич)' }, { id: 'flat', name: 'Квартира (панельный дом)' },
+  { id: 'shop', name: 'Магазин / офис' }, { id: 'garden', name: 'Зимний сад' }, { id: 'plain', name: 'Штукатурка' }];
+
 export default {
   name: 'PhotoView',
   props: {
@@ -101,6 +105,12 @@ export default {
           <button type="button" class="photo3d__bg-btn" aria-haspopup="menu" :aria-expanded="bgMenu" :title="'Вид за окном: ' + bgName" :aria-label="'Вид за окном: ' + bgName" @click="bgMenu = !bgMenu"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14.5v-3M8 1.8l3.4 4.6H9.7l2.8 3.9H3.5l2.8-3.9H4.6z"/></svg><span class="photo3d__bg-name">{{ bgName }}</span></button>
           <div v-if="bgMenu" class="photo3d__bg-menu" role="menu" aria-label="Вид за окном">
             <button v-for="b in backdrops" :key="b.id" type="button" role="menuitemradio" :aria-checked="b.id === scenery" :class="{ 'is-on': b.id === scenery }" @click="setBg(b.id)"><i :class="'bg-sw bg-sw--' + b.id"></i>{{ b.name }}</button>
+          </div>
+        </span>
+        <span v-if="flat && !error" class="photo3d__bg">
+          <button type="button" class="photo3d__bg-btn" aria-haspopup="menu" :aria-expanded="facMenu" :title="'Фасад с улицы: ' + facName" :aria-label="'Фасад с улицы: ' + facName" @click="facMenu = !facMenu; bgMenu = false"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 7.2 8 2.2l6 5M3.6 6.4v7.1h8.8V6.4M6.6 13.5V9.6h2.8v3.9"/></svg><span class="photo3d__bg-name">{{ facName }}</span></button>
+          <div v-if="facMenu" class="photo3d__bg-menu" role="menu" aria-label="Фасад с улицы">
+            <button v-for="f in facades" :key="f.id" type="button" role="menuitemradio" :aria-checked="f.id === facade" :class="{ 'is-on': f.id === facade }" @click="setFac(f.id)">{{ f.name }}</button>
           </div>
         </span>
       </div>
@@ -133,6 +143,18 @@ export default {
     const readBg = () => { try { return localStorage.getItem('pv.bg'); } catch { return null; } };
     const scenery = ref(BACKDROPS.some((b) => b.id === readBg()) ? readBg() : 'birch');
     const bgMenu = ref(false);
+    // Фасад с улицы: дом, квартира, магазин, зимний сад («Авто» — алюминию магазин, ПВХ — дом); выбор запоминается
+    const readFac = () => { try { return localStorage.getItem('pv.fac'); } catch { return null; } };
+    const facade = ref(FACADES.some((f) => f.id === readFac()) ? readFac() : 'auto');
+    const facMenu = ref(false);
+    const facName = computed(() => FACADES.find((f) => f.id === facade.value)?.name || '');
+    function setFac(id) {
+      facMenu.value = false;
+      if (id === facade.value) return;
+      facade.value = id;
+      try { localStorage.setItem('pv.fac', id); } catch { /* приватный режим — без запоминания */ }
+      rebuild();
+    }
     const bgName = computed(() => BACKDROPS.find((b) => b.id === scenery.value)?.name || '');
     function setBg(id) {
       bgMenu.value = false;
@@ -149,9 +171,9 @@ export default {
       oldView.dispose(); oldSky.dispose();
       invalidate(2);
     }
-    function onBgOutside(e) { if (bgMenu.value && !e.target.closest?.('.photo3d__bg')) bgMenu.value = false; }
-    function onBgKey(e) { if (e.key === 'Escape') bgMenu.value = false; }
-    watch(bgMenu, (open) => {
+    function onBgOutside(e) { if ((bgMenu.value || facMenu.value) && !e.target.closest?.('.photo3d__bg')) bgMenu.value = facMenu.value = false; }
+    function onBgKey(e) { if (e.key === 'Escape') bgMenu.value = facMenu.value = false; }
+    watch(() => bgMenu.value || facMenu.value, (open) => {
       const fn = open ? 'addEventListener' : 'removeEventListener';
       document[fn]('pointerdown', onBgOutside, true);
       document[fn]('keydown', onBgKey);
@@ -1254,7 +1276,8 @@ export default {
         const farWall = box(xs - 150, yF - 40, xR, yT, wz1 + deep, wz1 + deep + 150, wallMat);
         sideWall.userData.own = farWall.userData.own = true;   // не сливать: прячутся, когда камера за ними
         // Улица у алюминиевого изделия — фасад магазина / офиса: кассеты, вывеска, цоколь, тротуар, кадки с зеленью
-        if (g.material === 'alu') {
+        const style = FACADES.some((f) => f.id === facade.value && f.id !== 'auto') ? facade.value : g.material === 'alu' ? 'shop' : 'house';
+        {
           const cv = (w, h, draw) => {
             const cn = document.createElement('canvas');
             cn.width = w; cn.height = h;
@@ -1263,11 +1286,14 @@ export default {
             tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
             return tx;
           };
+          if (style === 'shop') {
           const cas = cv(256, 128, (x) => { x.fillStyle = '#bfc5ca'; x.fillRect(0, 0, 256, 128); x.strokeStyle = '#6f777e'; x.lineWidth = 5; x.strokeRect(2.5, 2.5, 251, 123); });
           cas.wrapS = cas.wrapT = T.RepeatWrapping;
           cas.repeat.set(1 / 1200, 1 / 600);                  // кассеты 1200 × 600 мм (UV крышки стены — в мм)
           facadeMat.map = cas; facadeMat.color.set('#ffffff'); facadeMat.roughness = 0.55; facadeMat.metalness = 0.2; facadeMat.needsUpdate = true;
+          }
           const dark = keep(new T.MeshStandardMaterial({ color: '#2b2f33', roughness: 0.6, metalness: 0.3 }));
+          if (style === 'shop') {
           const sw = Math.min(xR - xL - 200, W + 700), sh = Math.max(380, Math.min(600, H * 0.2)), sy = oy + 360;
           if (yT - sy > sh + 100) {
             box(-sw / 2, sy, sw / 2, sy + sh, wz0 - 110, wz0, dark);
@@ -1283,7 +1309,56 @@ export default {
             tm.position.set(0, sy + sh / 2, wz0 - 111.5);
             root.add(tm);
           }
-          if (floorStand) {
+          }
+          if (style === 'house' || style === 'flat' || style === 'garden') {
+            let tex;
+            if (style === 'house') {          // кирпич 250 × 75 мм со швом, перевязка в полкирпича
+              tex = cv(256, 128, (x) => {
+                x.fillStyle = '#c9c2b6'; x.fillRect(0, 0, 256, 128);
+                const tones = ['#9a5a48', '#8f5242', '#a3604c', '#87493a', '#96553f'];
+                let n = 0;
+                for (let r = 0; r < 2; r++) for (let c = -1; c < 2; c++) { x.fillStyle = tones[n++ % 5]; x.fillRect(c * 128 + (r ? 64 : 0) + 3, r * 64 + 3, 122, 58); }
+              });
+              tex.repeat.set(1 / 500, 1 / 150);
+              Object.assign(facadeMat, { roughness: 0.92, metalness: 0 });
+            } else if (style === 'flat') {    // панельный дом: панели 3000 × 2800 мм, швы
+              tex = cv(256, 256, (x) => { x.fillStyle = '#d9d6cf'; x.fillRect(0, 0, 256, 256); x.strokeStyle = '#8e8b85'; x.lineWidth = 4; x.strokeRect(0, 0, 256, 256); x.strokeStyle = '#eeece7'; x.lineWidth = 2; x.strokeRect(5, 5, 246, 246); });
+              tex.repeat.set(1 / 3000, 1 / 2800);
+              Object.assign(facadeMat, { roughness: 0.9, metalness: 0 });
+            } else {                          // зимний сад: остекление в тёмном переплёте, ячейка 900 × 1500 мм
+              tex = cv(128, 256, (x) => {
+                const gr = x.createLinearGradient(0, 0, 128, 256);
+                gr.addColorStop(0, '#cfe6f2'); gr.addColorStop(0.5, '#9cc6dc'); gr.addColorStop(1, '#7fb0cb');
+                x.fillStyle = gr; x.fillRect(0, 0, 128, 256);
+                x.strokeStyle = '#2f3438'; x.lineWidth = 12; x.strokeRect(0, 0, 128, 256);
+              });
+              tex.repeat.set(1 / 900, 1 / 1500);
+              Object.assign(facadeMat, { roughness: 0.18, metalness: 0.35 });
+            }
+            tex.wrapS = tex.wrapT = T.RepeatWrapping;
+            facadeMat.map = tex; facadeMat.color.set('#ffffff'); facadeMat.needsUpdate = true;
+            // Обрамление проёма: у дома — белый наличник, у квартиры — светлый откос, у зимнего сада — тёмная рама
+            const trim = keep(new T.MeshStandardMaterial({ color: style === 'garden' ? '#2f3438' : style === 'house' ? '#f4f2ec' : '#e9e6df', roughness: 0.7 }));
+            const tb = style === 'flat' ? 60 : 110, tz = wz0 - (style === 'flat' ? 12 : 28), yb = floorStand ? yF : -oy - tb;
+            box(-ox - tb, yb, -ox, oy + tb, tz, wz0, trim);
+            box(ox, yb, ox + tb, oy + tb, tz, wz0, trim);
+            box(-ox, oy, ox, oy + tb, tz, wz0, trim);
+            if (!floorStand) box(-ox, -oy - tb, ox, -oy, tz, wz0, trim);
+            // Дом, окно: цветочный ящик под проёмом
+            if (style === 'house' && !floorStand && !g.drip) {
+              const wood = keep(new T.MeshStandardMaterial({ color: '#6b4a32', roughness: 0.85 }));
+              const leaf = keep(new T.MeshStandardMaterial({ color: '#4f8a3c', roughness: 0.9 }));
+              const bw = Math.min(W * 0.8, 1600);
+              box(-bw / 2, -oy - tb - 190, bw / 2, -oy - tb - 10, wz0 - 210, wz0 - 20, wood);
+              for (let n = Math.max(3, Math.round(bw / 260)), q = 0; q < n; q++) {
+                const b = new T.Mesh(keep(new T.SphereGeometry(105, 14, 10)), leaf);
+                b.position.set(-bw / 2 + (q + 0.5) * bw / n, -oy - tb + 40, wz0 - 115);
+                b.castShadow = true;
+                root.add(b);
+              }
+            }
+          }
+          if (floorStand && style !== 'plain') {
             const stone = keep(new T.MeshStandardMaterial({ color: '#5a5e62', roughness: 0.85 }));
             box(xL, yF - 40, -ox - 12, yF + 350, wz0 - 35, wz0, stone);
             box(ox + 12, yF - 40, xR, yF + 350, wz0 - 35, wz0, stone);
@@ -1814,6 +1889,6 @@ export default {
       renderer?.domElement?.remove();
       renderer = scene = camera = controls = built = room = null;
     });
-    return { wrap, loading, error, touched, interior, dims, hint, flat, scenery, bgMenu, bgName, setBg, backdrops: BACKDROPS };
+    return { wrap, loading, error, touched, interior, dims, hint, flat, scenery, bgMenu, bgName, setBg, backdrops: BACKDROPS, facade, facMenu, facName, setFac, facades: FACADES };
   },
 };

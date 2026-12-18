@@ -222,6 +222,68 @@ final class Orders
         }
     }
 
+    /**
+     * Курс валюты изменился: пересчитать сохранённые изделия на системах, где цена профиля за кг задана в этой валюте.
+     * Пересчитываются быстрые расчёты и изделия заказов до договора; заказы с договора (зафиксированные), под замком
+     * и заказы дилеров не трогаются — их цена уже согласована. → сводка для экрана и журнала.
+     */
+    public static function repriceByRate(string $cur, float $was, float $now): array
+    {
+        $pdo = Database::pdo();
+        $q = $pdo->prepare('SELECT id FROM ' . self::t('systems') . ' WHERE price_kg_cur = ? AND price_kg > 0');
+        $q->execute([$cur]);
+        $sys = array_flip(array_map('intval', $q->fetchAll(\PDO::FETCH_COLUMN)));
+        $out = ['items' => 0, 'orders' => 0, 'skipped' => 0, 'was' => 0.0, 'now' => 0.0];
+        if (!$sys || $now <= 0) return $out;
+        $in = implode(',', array_map(fn($s) => $pdo->quote($s), self::FROZEN_FROM));
+        $rows = $pdo->query('SELECT c.id, c.order_id, c.name, c.construction, c.total_cost, c.total_price FROM ' . self::t('calculations') . ' c
+            LEFT JOIN ' . self::t('orders') . " o ON o.id = c.order_id
+            WHERE c.order_id IS NULL OR (o.status NOT IN ($in) AND o.frozen_at IS NULL AND o.locked_at IS NULL AND o.dealer_id IS NULL)")->fetchAll();
+        $uses = function ($node) use (&$uses, $sys): bool {
+            if (!is_array($node)) return false;
+            if (isset($node['system_id']) && isset($sys[(int)$node['system_id']])) return true;
+            foreach ($node as $v) if (is_array($v) && $uses($v)) return true;
+            return false;
+        };
+        $catalog = new Catalog();
+        $byOrder = [];
+        $upd = $pdo->prepare('UPDATE ' . self::t('calculations') . ' SET snapshot = ?, total_cost = ?, total_price = ? WHERE id = ?');
+        foreach ($rows as $row) {
+            $c = json_decode((string)$row['construction'], true);
+            if (!$uses($c)) continue;
+            try {
+                $r = (new Engine($catalog))->calculate($c);
+            } catch (\Throwable) {
+                $out['skipped']++; // изделие больше не считается (изменились справочники) — оставляем как есть
+                continue;
+            }
+            $price = (float)$r['totals']['price_total'];
+            if (abs($price - (float)$row['total_price']) < 0.005 && abs((float)$r['totals']['cost_total'] - (float)$row['total_cost']) < 0.005) continue;
+            $snapshot = array_intersect_key($r, array_flip(['geometry', 'totals', 'description', 'system', 'warnings']));
+            $upd->execute([json_encode($snapshot, JSON_UNESCAPED_UNICODE), $r['totals']['cost_total'], $price, $row['id']]);
+            $out['items']++;
+            $out['was'] += (float)$row['total_price'];
+            $out['now'] += $price;
+            if ($row['order_id']) {
+                $o = (int)$row['order_id'];
+                $byOrder[$o] ??= ['n' => 0, 'was' => 0.0, 'now' => 0.0];
+                $byOrder[$o]['n']++;
+                $byOrder[$o]['was'] += (float)$row['total_price'];
+                $byOrder[$o]['now'] += $price;
+            }
+        }
+        $f = fn(float $v) => number_format($v, 0, ',', ' ');
+        $name = ['USD' => 'доллара', 'RUB' => 'рубля'][$cur] ?? $cur;
+        foreach ($byOrder as $o => $b) {
+            Audit::log('orders', $o, 'reprice', "Курс $name изменён: " . rtrim(rtrim(number_format($was, 2, ',', ''), '0'), ',') . ' → ' . rtrim(rtrim(number_format($now, 2, ',', ''), '0'), ',')
+                . " ₸. Пересчитано изделий: {$b['n']}, сумма {$f($b['was'])} → {$f($b['now'])} ₸", null, $o);
+        }
+        $out['orders'] = count($byOrder);
+        $out['was'] = round($out['was'], 2);
+        $out['now'] = round($out['now'], 2);
+        return $out;
+    }
+
     /** Пересчитать зафиксированную спецификацию по текущим справочникам (цены позиций не меняются). → сводка. Под замком — отказ. */
     public static function refresh(int $orderId): array
     {

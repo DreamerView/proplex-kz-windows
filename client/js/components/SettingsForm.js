@@ -28,6 +28,7 @@ export default {
         <input v-else :type="s.type === 'number' || s.type === 'number_opt' ? 'number' : 'text'" step="any" :value="fieldVal(s)" :class="{ 'is-invalid': errs[s.id] }"
                :placeholder="s.type === 'number_opt' ? (OPT_PH[s.skey] || 'как общая') : null" @input="onInput(s, $event.target.value)" @change="save(s, $event.target.value)">
         <small v-if="errs[s.id]" class="error setting__err" role="alert">{{ errs[s.id] }}</small>
+        <small v-else-if="notes[s.id]" class="muted setting__err">{{ notes[s.id] }}</small>
       </label>
     </div>
   `,
@@ -37,6 +38,7 @@ export default {
     const savedId = ref(null);
     /** Ошибка поля — под самим полем (карточка длинная: общее сообщение сверху не видно); набранное до сохранения — drafts. */
     const errs = reactive({});
+    const notes = reactive({});
     const drafts = reactive({});
     const fieldVal = (s) => (s.id in drafts ? drafts[s.id] : s.value);
     function onInput(s, v) {
@@ -81,7 +83,12 @@ export default {
         if (p.error) { drafts[s.id] = value; errs[s.id] = p.error; return; }
       }
       try {
-        Object.assign(s, (await api.adminUpdate('settings', s.id, { value })).data);
+        const res = await api.adminUpdate('settings', s.id, { value });
+        Object.assign(s, res.data);
+        // Курс валюты: сколько сохранённых изделий пересчитано по новому курсу
+        const rp = res.repriced;
+        if (rp) notes[s.id] = rp.items ? 'Пересчитано изделий: ' + rp.items + (rp.orders ? ' (заказов: ' + rp.orders + ')' : '') + ' — сумма ' + Math.round(rp.was).toLocaleString('ru-RU') + ' → ' + Math.round(rp.now).toLocaleString('ru-RU') + ' ₸' + (rp.skipped ? '; не пересчитано: ' + rp.skipped : '') + '. Заказы с договора и под замком не менялись'
+          : 'Сохранённых изделий на этот курс нет — пересчитывать нечего';
         if (drafts[s.id] === value || !(s.id in drafts)) delete drafts[s.id]; // пока сохраняли, могли набрать ещё — это не стираем
         savedId.value = s.id;
         setTimeout(() => (savedId.value = null), 800);
@@ -91,6 +98,6 @@ export default {
         errs[s.id] = e.errors?.value || (e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message);
       }
     }
-    return { rows, error, errs, savedId, save, fieldVal, onInput, lookups, SELECTS, CHOICES, AREAS, OPT_PH, areaRows };
+    return { rows, error, errs, notes, savedId, save, fieldVal, onInput, lookups, SELECTS, CHOICES, AREAS, OPT_PH, areaRows };
   },
 };

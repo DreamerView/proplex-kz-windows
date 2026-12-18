@@ -312,6 +312,10 @@ final class AdminController
         self::syncHwArticle($p['table'], $id, $data);
         self::syncBrand($p['table'], $id, $data);
         $after = self::row($p['table'], $id);
+        // Курс доллара изменился — пересчитать сохранённые изделия на системах с ценой профиля за кг в долларах (заказы до договора)
+        if ($p['table'] === 'settings' && ($before['skey'] ?? '') === 'rate_usd' && array_key_exists('value', $data) && (float)$data['value'] !== (float)$before['value']) {
+            $after['repriced'] = \App\Orders::repriceByRate('USD', (float)$before['value'], (float)$data['value']);
+        }
         $diff = \App\Audit::diff($before, array_intersect_key($after['data'], $data));
         if ($diff) $after['audit_id'] = \App\Audit::log($p['table'], $id, 'update', self::label($p['table'], $before) . ' — ' . \App\Audit::fieldNames(array_keys($diff)), $diff);
         return $after;

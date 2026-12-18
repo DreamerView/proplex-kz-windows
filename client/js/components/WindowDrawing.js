@@ -1058,7 +1058,9 @@ export default {
      * стык импоста с рамой на одной линии со штапиком (без «ступеньки» рамы над торцом). У стыка с другим импостом и снаружи — 1,5 мм.
      */
     const mullionEnds = (m) => {
-      if (outside.value) return [1.5, 1.5];
+      // Низ импоста на полу (стойка у двери с порогом под створкой): в раму не заходит — без напуска, вровень с низом рамы
+      const floor = m.dir === 'v' && (g.value.frames?.length ? g.value.frames : [{ y: 0, h: g.value.height }]).some((f) => Math.abs(f.y + f.h - m.y2) < 1);
+      if (outside.value) return [1.5, floor ? 0 : 1.5];
       const half = (g.value.mullion_h || 0) / 2 + 2;
       const v = m.dir === 'v';
       // Торец на другом импосте: его ось — на расстоянии ½ импоста от конца, и он перекрывает точку стыка
@@ -1066,7 +1068,7 @@ export default {
         ? Math.abs(o.y1 - py) <= half && px >= o.x1 - 1 && px <= o.x2 + 1
         : Math.abs(o.x1 - px) <= half && py >= o.y1 - 1 && py <= o.y2 + 1));
       const end = (sgn) => (v ? onMullion(m.x1, sgn < 0 ? m.y1 : m.y2) : onMullion(sgn < 0 ? m.x1 : m.x2, m.y1)) ? 1.5 : BEAD;
-      return [end(-1), end(1)];
+      return [end(-1), floor ? 0 : end(1)];
     };
     /**
      * Лицо импоста как у реального профиля: плоская полка, по краям — скосы (светлый со стороны света, тёмный — с теневой),

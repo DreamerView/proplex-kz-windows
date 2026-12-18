@@ -112,9 +112,7 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
     }
   }
   // ответные части на раме — напротив каждой цапфы; у AGB — своя противовзломная планка (keeperLook)
-  // и одна заглушка винтов (kdef.cap) — у планки сверху (там свободно; у ручки тесно), ещё дальше от створки
-  const agbAt = (side) => cams.find((c) => (!side || c.side === side) && keeperLook(c.k) === 'agb');
-  const capAt = kdef.cap ? agbAt('top') || agbAt('bottom') || agbAt('') : null;
+  // и заглушка винтов (kdef.cap) — у каждой такой планки, ещё дальше от створки (она идёт на каждую планку)
   for (const c of cams) {
     if (c.k === null) continue;
     const tilt = given ? isTiltKeeper(c.k, given.find((r) => r.sku === c.k)?.name) : c.kind === 'tilt';
@@ -125,7 +123,7 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
     const at = c.side === 'top' ? [c.x, -gf] : c.side === 'bottom' ? [c.x, H + gf] : c.side === 'left' ? [-gf, c.y] : [W + gf, c.y];
     const m = mul(tr(at[0], at[1]), mul(rt(IN[c.side]), tr(-cx, 0)));
     put(key, m, opt, c.side, { frame: true, sku: c.k });
-    if (c === capAt) {
+    if (kdef.cap && key === 'keeper_agb') {
       const cs = partScene('keeper_cap_agb', {}), ccx = (cs.b[0] + cs.b[2]) / 2, d = gf + 46;
       const at2 = c.side === 'top' ? [c.x, -d] : c.side === 'bottom' ? [c.x, H + d] : c.side === 'left' ? [-d, c.y] : [W + d, c.y];
       put('keeper_cap_agb', mul(tr(at2[0], at2[1]), mul(rt(IN[c.side]), tr(-ccx, 0))), {}, c.side, { frame: true, sku: kdef.cap });

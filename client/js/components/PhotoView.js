@@ -260,7 +260,8 @@ export default {
     function onDbl(e) {
       // По створке — открыть / откинуть / закрыть (как в «3D»), по фону — исходный кадр
       const path = e && sashAt(e);
-      if (path) { touched.value = true; emit('toggle', path); return; }
+      // у одностворчатого окна путь створки — пустая строка: это тоже створка
+      if (path != null) { touched.value = true; emit('toggle', path); return; }
       swing = null;
       frame(true);
       fitVase();
@@ -637,7 +638,7 @@ export default {
       const W = g.width + E.l + E.r, H = g.height + E.t + E.b, D = +g.depth || 58;
       // Ответные планки и грибовидные цапфы AGB — настоящие модели (Blender): загрузить до сборки, сборки идут по очереди
       const hasAgb = (g.cells || []).some((c) => c.sash?.locks?.some((p) => keeperLook(p[2]?.k) === 'agb'));
-      const [agbSrc, camSrc] = hasAgb ? await Promise.all([hwModel('keeper_agb'), hwModel('cam_agb')]) : [null, null];
+      const [agbSrc, camSrc, capSrc] = hasAgb ? await Promise.all([hwModel('keeper_agb'), hwModel('cam_agb'), hwModel('keeper_cap_agb')]) : [null, null, null];
       if (disposed) return;
       const X = (x) => x + E.l - W / 2, Y = (y) => H / 2 - E.t - y;
       const root = new T.Group();
@@ -910,6 +911,9 @@ export default {
       const camGeo = keep(new T.CylinderGeometry(5, 5, 8, 16));
       const agbGeo = agbSrc ? keep(agbSrc.clone()) : null;          // своя копия на сборку — освобождается с ней
       const mushGeo = camSrc ? keep(camSrc.clone()) : null;
+      // заглушка винтов AGB (серебристый пластик) — надета на каждую противовзломную планку
+      const capGeo = capSrc ? keep(capSrc.clone()) : null;
+      const capMat = keep(new T.MeshPhysicalMaterial({ color: '#a7adb4', metalness: 0.45, roughness: 0.5 }));
       const zc = D / 2 - 20;                                       // ось паза фурнитуры по глубине
       for (const c of sashes) {
         const s = c.sash, Lt = c.light;
@@ -945,6 +949,15 @@ export default {
             m.position.set(X(vert ? e : along), Y(vert ? along : e), zc);
             m.castShadow = m.receiveShadow = true;
             into.add(m);
+            if (capGeo) {
+              // заглушка: поперёк планки, в ложбине между пальцами (дно ложбины — 5,2 мм от основания), закрывает саморезы.
+              // Оси модели заглушки: X — её длина (поперёк планки), Z — высота
+              const cap = new T.Mesh(capGeo, capMat);
+              cap.rotation.z = Math.PI / 2;
+              cap.position.z = 5.2;
+              cap.castShadow = cap.receiveShadow = true;
+              m.add(cap);
+            }
           } else {
             put(into, keep(new RBG(vert ? 18 : len, vert ? len : 18, 5.5, 2, 1.2)), e + out * 5, along, D / 2 + 0.75, vert);       // пластина
             put(into, keep(new RBG(vert ? 6 : len - 10, vert ? len - 10 : 6, 24, 2, 1.5)), e - out * 3, along, D / 2 - 12, vert); // зацеп
@@ -1615,7 +1628,7 @@ export default {
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
       const hit = raycaster.intersectObjects([...sashObjs.values()].map((o) => o.tilt), true)[0];
-      for (let o = hit?.object; o; o = o.parent) if (o.userData.path) return o.userData.path;
+      for (let o = hit?.object; o; o = o.parent) if (o.userData.path != null) return o.userData.path;
       return null;
     }
     watch(() => ({ ...props.open }), () => {

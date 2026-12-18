@@ -110,15 +110,15 @@ def steel_material(name='AGB steel'):
     mat.use_nodes = True
     nt = mat.node_tree
     bsdf = nt.nodes.get('Principled BSDF')
-    bsdf.inputs['Base Color'].default_value = (0.80, 0.82, 0.85, 1)
+    bsdf.inputs['Base Color'].default_value = (0.56, 0.58, 0.61, 1)   # серый металл, не белёсый
     bsdf.inputs['Metallic'].default_value = 1.0
     bsdf.inputs['Roughness'].default_value = 0.3
     noise = nt.nodes.new('ShaderNodeTexNoise')
     noise.inputs['Scale'].default_value = 1.6
     noise.inputs['Detail'].default_value = 6
     ramp = nt.nodes.new('ShaderNodeValToRGB')
-    ramp.color_ramp.elements[0].color = (0.34, 0.34, 0.34, 1)   # матовее: литьё не «отсвечивает» на схеме
-    ramp.color_ramp.elements[1].color = (0.44, 0.44, 0.44, 1)
+    ramp.color_ramp.elements[0].color = (0.44, 0.44, 0.44, 1)   # матовее: литьё не «отсвечивает» на схеме
+    ramp.color_ramp.elements[1].color = (0.54, 0.54, 0.54, 1)
     nt.links.new(noise.outputs['Fac'], ramp.inputs['Fac'])
     nt.links.new(ramp.outputs['Color'], bsdf.inputs['Roughness'])
     return mat
@@ -126,12 +126,12 @@ def steel_material(name='AGB steel'):
 
 # Материалы деталей: цвет (линейный), металл, шероховатость и её разброс (шум — неровный блеск литья и штамповки)
 MATS = {
-    'steel': ((0.78, 0.79, 0.80), 1.0, 0.30, 0.10),    # сталь с гальваникой «серебро»
-    'zinc': ((0.68, 0.69, 0.70), 1.0, 0.36, 0.12),     # литьё цинка «серебро» — чуть матовее, с зерном литья
+    'steel': ((0.56, 0.58, 0.60), 1.0, 0.44, 0.10),    # сталь с гальваникой «серебро» — серая, матовая, без белых бликов
+    'zinc': ((0.50, 0.51, 0.53), 1.0, 0.48, 0.12),     # литьё цинка «серебро» — чуть матовее, с зерном литья
     'dark': ((0.035, 0.038, 0.043), 0.0, 0.40, 0.10),  # тёмно-серый пластик
     'black': ((0.010, 0.011, 0.013), 0.0, 0.36, 0.08),  # чёрный пластик
     'white': ((0.92, 0.92, 0.90), 0.0, 0.30, 0.06),    # белый пластик накладок (другой цвет — тонирует parts.js)
-    'silver': ((0.62, 0.64, 0.67), 0.75, 0.40, 0.10),  # серебристый пластик заглушек
+    'silver': ((0.50, 0.52, 0.55), 0.6, 0.50, 0.10),  # серебристый пластик заглушек
 }
 _mats = {}
 
@@ -436,7 +436,7 @@ def keeper_cap_agb():
     xs = [rb - 0.05 + (Lc - 2 * rb + 0.1) * i / n for i in range(n + 1)]
     top = [(x, dip * math.sin(P * x / Lc)) for x in xs]
     union(body, prism('top', top + [(x, W - y) for x, y in reversed(top)], H - t, H))
-    return {'objs': [finish(body, mat('silver'), bevel=0.14, seg=2)]}
+    return {'objs': [finish(body, mat('silver'), bevel=0.14, seg=2)], 'glb': True}
 
 
 def support_agb():

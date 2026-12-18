@@ -7,7 +7,7 @@
  * (мелкие ячейки), у ручки и накладок — цвет; «+ деталь» — добавить из состава на выбранную сторону с проверкой места.
  * Правки уходят событием edit — их применяет конструктор (node.hw_edit, acc_handle, hw_params.cover).
  */
-import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, reactive, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { sashKit, assemblyScheme } from '../hwkit/assembly.js';
 import { COVER_HEX, coverHex } from '../hwkit/colors.js';
 
@@ -77,15 +77,22 @@ export default {
                     :aria-selected="s.path === cur" @click="cur = s.path"><b>С{{ s.n }}</b><small>{{ s.dims }}</small></button>
           </div>
           <span class="asm-v__about"><b v-if="sashes.length === 1">С{{ now.n }} · </b>{{ now.dims }} мм по фальцу · {{ now.kind }}<i v-if="nowFlag" :style="{ ...nowFlag.style, marginLeft: '8px' }" :title="'Фурнитура: ' + nowFlag.title"></i></span>
+          <button type="button" class="btn btn--ghost btn--xs asm-v__lensbtn" :class="{ 'is-on': lens.on }" :aria-pressed="lens.on ? 'true' : 'false'" @click="lens.on = !lens.on"
+                  title="Лупа: наведите на деталь (на телефоне — ведите пальцем) — она увеличится; колесо мыши — сильнее / слабее">
+            <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.6 12.6 17.5 17.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+            Лупа<template v-if="lens.on"> ×{{ lens.z }}</template></button>
           <span v-if="editable" class="asm-v__tools">
             <button type="button" class="btn btn--ghost btn--xs" @click.stop="openAdd" title="Добавить деталь из состава фурнитуры на эту створку">＋ деталь</button>
             <button v-if="edited" type="button" class="btn btn--ghost btn--xs" @click="emit('reset')" title="Вернуть детали этой створки как в составе фурнитуры">↺ как в составе</button>
             <small class="muted">клик — выбрать · Delete — убрать · 2× клик — заменить</small>
           </span>
         </div>
-        <div v-if="scheme" ref="box" class="asm-v__box" :class="{ 'is-edit': editable }" tabindex="0" :style="{ '--r': scheme.vb[2] / scheme.vb[3] }"
-             @mouseover="hover" @mouseleave="hl = 0" @click="pick" @dblclick="openPop" @keydown="key">
+        <div v-if="scheme" ref="box" class="asm-v__box" :class="{ 'is-edit': editable, 'is-lens': lens.on }" tabindex="0" :style="{ '--r': scheme.vb[2] / scheme.vb[3] }"
+             @mouseover="hover" @mouseleave="hl = 0" @click="pick" @dblclick="openPop" @keydown="key"
+             @pointermove="lensMove" @pointerdown="lensMove" @pointerleave="lens.show = false" @wheel="lensWheel">
           <div class="asm-v__svg" v-html="scheme.svg"></div>
+          <!-- лупа: та же схема крупнее — под указателем -->
+          <div v-if="lens.on" v-show="lens.show" class="asm-lens" :style="lensStyle" aria-hidden="true"><div class="asm-lens__in" :style="lensInStyle" v-html="scheme.svg"></div></div>
           <ol ref="list" class="asm-v__list" :style="listStyle">
             <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
                 :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
@@ -252,6 +259,24 @@ export default {
     const hl = ref(0);
     const sel = ref(0);
     const box = ref(null);
+    /**
+     * Лупа: круг под указателем — та же схема в z раз крупнее (SVG рисуется в увеличенном размере, а не растягивается —
+     * детали чёткие). Колесо мыши меняет увеличение; на телефоне и планшете лупу ведут пальцем.
+     */
+    const lens = reactive({ on: false, show: false, x: 0, y: 0, w: 0, h: 0, z: 3, s: 240 });
+    function lensMove(e) {
+      if (!lens.on || !box.value) return;
+      const r = box.value.getBoundingClientRect();
+      Object.assign(lens, { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height, s: Math.round(Math.min(260, Math.max(150, r.width * 0.32))), show: true });
+    }
+    function lensWheel(e) {
+      if (!lens.on) return;
+      e.preventDefault();
+      lens.z = Math.min(8, Math.max(2, lens.z + (e.deltaY < 0 ? 1 : -1)));
+    }
+    const lensStyle = computed(() => ({ left: lens.x - lens.s / 2 + 'px', top: lens.y - lens.s / 2 + 'px', width: lens.s + 'px', height: lens.s + 'px' }));
+    const lensInStyle = computed(() => ({ width: lens.w * lens.z + 'px', height: lens.h * lens.z + 'px',
+      transform: 'translate(' + (lens.s / 2 - lens.x * lens.z) + 'px,' + (lens.s / 2 - lens.y * lens.z) + 'px)' }));
     const noOf = (e) => +(e.target.closest?.('[data-no]')?.dataset.no || 0);
     const hover = (e) => { hl.value = noOf(e); };
     const paint = () => {
@@ -426,6 +451,7 @@ export default {
     watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
     watch(cur, () => { adding.value = null; undo.value = null; });
     return {
+      lens, lensMove, lensWheel, lensStyle, lensInStyle,
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };

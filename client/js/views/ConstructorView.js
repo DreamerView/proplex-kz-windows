@@ -1412,7 +1412,8 @@ export default {
 
       <!-- Детали расчёта: окно по размеру экрана, листается внутри; открывается кнопками над чертежом -->
       <div v-if="result && tab && !dealer" class="spec-dlg" @mousedown.self="tab = ''">
-        <div class="spec-dlg__box" :class="{ 'is-stale': stale }" role="dialog" aria-modal="true" aria-label="Детали расчёта" :aria-busy="stale ? 'true' : 'false'">
+        <div class="spec-dlg__box" :class="{ 'is-stale': stale }" :style="dlgSize" role="dialog" aria-modal="true" aria-label="Детали расчёта" :aria-busy="stale ? 'true' : 'false'">
+          <span class="spec-dlg__grip" title="Потяните — размер окна; двойной клик — как было" @pointerdown.prevent="dlgGrip" @dblclick.stop="dlgReset"></span>
           <div class="spec-dlg__head">
             <div class="spec-dlg__tabs">
               <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec-dlg__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tb.k">
@@ -1605,6 +1606,27 @@ export default {
     watch(() => selected.value, () => { hint.value = ''; });
     const tab = ref(''); // вкладка «Деталей расчёта»; '' — свёрнуто
     const hwView = ref('table'); // вкладка «Фурнитура»: таблица или схема сборки по створкам
+    // Окно деталей расчёта: размер тянут за правый нижний угол (мышью и пальцем), он запоминается; окно — по центру,
+    // поэтому угол идёт за указателем при двойном шаге размера
+    const DLG_KEY = 'pw.specDlgSize';
+    const dlgSz = ref((() => { try { const v = JSON.parse(localStorage.getItem(DLG_KEY) || 'null'); return v && v.w > 0 && v.h > 0 ? v : null; } catch { return null; } })());
+    const dlgSize = computed(() => (dlgSz.value ? { width: 'min(' + dlgSz.value.w + 'px, 100%)', height: 'min(' + dlgSz.value.h + 'px, 100%)' } : null));
+    function dlgGrip(e) {
+      const r = e.currentTarget.parentElement.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+      const move = (ev) => {
+        dlgSz.value = { w: Math.round(Math.max(520, Math.min(window.innerWidth, r.width + 2 * (ev.clientX - x0)))),
+          h: Math.round(Math.max(360, Math.min(window.innerHeight, r.height + 2 * (ev.clientY - y0)))) };
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        try { if (dlgSz.value) localStorage.setItem(DLG_KEY, JSON.stringify(dlgSz.value)); } catch { /* приватный режим */ }
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    }
+    function dlgReset() {
+      dlgSz.value = null;
+      try { localStorage.removeItem(DLG_KEY); } catch { /* приватный режим */ }
+    }
     const meta = reactive({ name: '', order_id: '' });
     const calcId = ref(null);
     const orderId = computed(() => route.params.orderId || null);
@@ -5748,7 +5770,7 @@ export default {
       load();
     });
 
-    return { beadFor, inFit, openKp, kpTitle, hwView, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { beadFor, inFit, openKp, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

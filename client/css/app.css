@@ -3009,7 +3009,16 @@ tr.is-off td { opacity: .55; }
 .spec-dlg__body .table-wrap { overflow: visible; }
 .spec-dlg__body thead th { position: sticky; top: -12px; z-index: 1; background: var(--c-surface); box-shadow: 0 1px 0 var(--c-border); }
 html.is-dlg, html.is-dlg body { overflow: hidden; }
-@media (max-width: 700px) { .spec-dlg { padding: 0; } .spec-dlg__box { border-radius: 0; height: 100%; } }
+/* угол для размера окна: тянуть мышью или пальцем */
+.spec-dlg__box { position: relative; }
+.spec-dlg__grip { position: absolute; right: 0; bottom: 0; z-index: 8; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 0 52%, var(--c-muted) 52% 58%, transparent 58% 70%, var(--c-muted) 70% 76%, transparent 76% 88%, var(--c-muted) 88% 94%, transparent 94%);
+  opacity: .7; border-bottom-right-radius: 14px; }
+.spec-dlg__grip:hover { opacity: 1; }
+/* схема сборки — по высоте окна (окно можно растянуть) */
+.spec-dlg__body { container-type: size; }
+.spec-dlg .asm-v__box { width: min(100%, calc((100cqh - 92px) * var(--r))); }
+@media (max-width: 700px) { .spec-dlg { padding: 0; } .spec-dlg__box { border-radius: 0; height: 100% !important; width: 100% !important; } .spec-dlg__grip { display: none; } }
 /* Пометка «изделие = проём − зазоры» — в строке чертежа, не сдвигает страницу */
 .stage-note { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; }
 .stage-note__in { min-width: 0; max-width: 100%; padding: 3px 8px; font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -5305,6 +5314,14 @@ html[data-theme="ocean"] .jv-meshtag { border-radius: 4px; }
 .asm-v__tools { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
 .asm-v__box:focus { outline: none; }
 .asm-v__box.is-edit:focus-visible { box-shadow: 0 0 0 2px var(--c-primary-soft); }
+/* лупа на схеме сборки */
+.asm-v__lensbtn { display: inline-flex; align-items: center; gap: 5px; }
+.asm-v__lensbtn.is-on { background: var(--c-primary-soft); border-color: var(--c-primary); color: var(--c-primary-hover); }
+.asm-v__box.is-lens { cursor: crosshair; touch-action: none; }
+.asm-lens { position: absolute; z-index: 7; border-radius: 50%; overflow: hidden; pointer-events: none; background: var(--asm-bg, #e6ebf0);
+  border: 2px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .25), 0 10px 28px rgb(0 0 0 / .32); }
+.asm-lens__in { position: absolute; left: 0; top: 0; }
+.asm-lens__in svg { width: 100%; height: 100%; display: block; }
 .asm-v__list li.is-sel { background: #fbe3d6; }
 .asm-v__list li.is-edited b { color: #b4501f; }
 .asm-v__undo { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); padding: 4px 10px; border-radius: 8px; background: #26303b; color: #fff; font-size: 12px; z-index: 6; }

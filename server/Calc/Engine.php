@@ -379,6 +379,7 @@ final class Engine
             'bom' => $bom,
             'cuts' => $cutsOut ?? $this->optimizeCuts(),
             ...($this->staticsOut ? ['statics' => $this->staticsOut] : []),
+            ...(($mach = $this->machining()) ? ['machining' => $mach] : []),
             'joints' => $this->jointsSummary(),
             'kit_usage' => $this->kitUsage,
             'meshes' => $this->meshes,
@@ -3520,6 +3521,79 @@ final class Engine
         $cp = max(0.0, (float)($this->set['static_cp'] ?? 1.0));
         $rom = ['1' => 'I', '2' => 'II', '3' => 'III', '4' => 'IV', '5' => 'V', '6' => 'VI'];
         return [$qb * $ce * $cp, ' (' . ($city ? $city['name'] . ', ' : '') . 'район ' . $rom[$zone] . ', ' . $v . ' м/с, высота ' . round($z) . ' м, местность ' . ($ter === '0' ? '0' : $rom[$ter]) . ')'];
+    }
+
+    /**
+     * Карта обработки алюминия (типовые размеры — уточнить по каталогу системы): по каждому профилю — что фрезеровать и сверлить,
+     * размеры от левого / нижнего торца. Дренажные пазы — в низу рамы под каждым полем и в низу створки: от краёв поля
+     * mach_drain_edge, шаг не больше mach_drain_step, паз mach_drain_slot. Ручка, петли — там же, где на чертеже (geometry.sash);
+     * у двери цилиндр — ниже оси ручки на mach_cyl_axis (межосевое замка), дорнмасс — door_backset системы.
+     */
+    private function machining(): array
+    {
+        if (($this->sys['material'] ?? 'pvc') !== 'alu' || $this->isFacade()) return [];
+        $slot = preg_match('/^\s*(\d+(?:[.,]\d+)?)\s*[xх×*]\s*(\d+(?:[.,]\d+)?)/u', (string)($this->set['mach_drain_slot'] ?? '5x25'), $m)
+            ? [(float)str_replace(',', '.', $m[1]), (float)str_replace(',', '.', $m[2])] : [5.0, 25.0];
+        $edge = max(0.0, (float)($this->set['mach_drain_edge'] ?? 100));
+        $step = max(100.0, (float)($this->set['mach_drain_step'] ?? 600));
+        $axis = (float)($this->set['mach_cyl_axis'] ?? 85);
+        $slotTxt = self::numStr($slot[0]) . '×' . self::numStr($slot[1]);
+        // Пазы на отрезке [a, b] (от торца профиля): у краёв по edge, между ними — равным шагом не больше step
+        $drains = function (float $a, float $b) use ($edge, $step, $slot, $slotTxt): array {
+            $len = $b - $a;
+            if ($len <= 0) return [];
+            if ($len < 2 * $edge + $slot[1]) $pts = [$a + $len / 2];
+            else {
+                $n = max(1, (int)ceil(($len - 2 * $edge) / $step));
+                $pts = [];
+                for ($k = 0; $k <= $n; $k++) $pts[] = $a + $edge + ($len - 2 * $edge) * $k / $n;
+            }
+            return array_map(fn($p) => ['pos' => round($p), 'kind' => 'drain', 'text' => "дренажный паз $slotTxt"], $pts);
+        };
+        $out = [];
+        foreach ($this->geo['frames'] ?? [] as $fi => $f) {
+            // Низ рамы: поля, которые стоят на раме (не на пороге) — свет поля от левого торца рамы
+            $marks = [];
+            foreach ($this->geo['cells'] ?? [] as $cl) {
+                if (($cl['b']['b'] ?? '') !== 'f' || $cl['x'] < $f['x'] - 1 || $cl['x'] + $cl['w'] > $f['x'] + $f['w'] + 1
+                    || abs($cl['y'] + $cl['h'] - ($f['y'] + $f['h'])) > 1) continue;
+                $lx = (float)($cl['light']['x'] ?? $cl['x']) - $f['x'];
+                $marks = array_merge($marks, $drains($lx, $lx + (float)($cl['light']['w'] ?? $cl['w'])));
+            }
+            usort($marks, fn($p, $q) => $p['pos'] <=> $q['pos']);
+            if ($marks) $out[] = ['piece' => 'Рама низ' . (count($this->geo['frames']) > 1 ? ', блок ' . ($fi + 1) : ''), 'len' => round($f['w']), 'from' => 'от левого торца', 'marks' => $marks];
+        }
+        $backset = (int)($this->sys['door_backset'] ?? 0);
+        foreach ($this->geo['cells'] ?? [] as $cl) {
+            $sa = $cl['sash'] ?? null;
+            if (!$sa || empty($sa['w'])) continue;
+            $no = 'С' . ($sa['n'] ?? '');
+            $door = str_starts_with((string)$cl['type'], 'door');
+            $bot = (float)$sa['y'] + (float)$sa['h'];
+            // Низ створки — дренаж (у двери низ — порог / уплотнитель: не сверлится)
+            if (!$door) $out[] = ['piece' => "Створка $no, низ", 'len' => round($sa['w']), 'from' => 'от левого торца', 'marks' => $drains(0, (float)$sa['w'])];
+            // Стойка со стороны ручки
+            $h = $sa['handle'] ?? null;
+            if ($h && ($h['o'] ?? 'v') === 'v') {
+                $hp = $bot - (float)$h['y'];
+                $side = (float)$h['x'] < (float)$sa['x'] + (float)$sa['w'] / 2 ? 'левая' : 'правая';
+                $marks = [['pos' => round($hp), 'kind' => 'handle', 'text' => $door ? 'ось ручки (нажимной гарнитур)' : 'ось ручки: отверстие под квадрат и крепёж']];
+                if ($door) {
+                    $marks[] = ['pos' => round($hp - $axis), 'kind' => 'lock', 'text' => 'ось цилиндра (межосевое ' . self::numStr($axis) . ' мм)'];
+                    $marks[] = ['pos' => round($hp - $axis / 2), 'kind' => 'cut', 'text' => 'паз под корпус замка — по шаблону замка' . ($backset ? ", дорнмасс $backset мм" : '')];
+                }
+                usort($marks, fn($p, $q) => $p['pos'] <=> $q['pos']);
+                $out[] = ['piece' => "Створка $no, стойка $side (ручка)", 'len' => round($sa['h']), 'from' => 'от низа', 'marks' => $marks];
+            }
+            // Стойка со стороны петель
+            $hg = array_values(array_filter($sa['hinges'] ?? [], fn($x) => ($x['o'] ?? 'v') === 'v'));
+            if ($hg) {
+                $side = (float)$hg[0]['x'] < (float)$sa['x'] + (float)$sa['w'] / 2 ? 'левая' : 'правая';
+                $out[] = ['piece' => "Створка $no, стойка $side (петли)", 'len' => round($sa['h']), 'from' => 'от низа',
+                    'marks' => array_map(fn($x) => ['pos' => round($bot - (float)$x['y']), 'kind' => 'hinge', 'text' => 'ось петли: сверловка под крепёж петли'], array_reverse($hg))];
+            }
+        }
+        return $out ? ['pieces' => $out, 'note' => 'Типовые размеры обработки (не из каталога системы) — уточните в «Настройки → Расчёт», строки «Обработка алюминия»; петли и ручка — как на чертеже.'] : [];
     }
 
     /** Оценка статики импостов (алюминий): по каждому импосту — пролёт, полоса, прогиб, допуск. */

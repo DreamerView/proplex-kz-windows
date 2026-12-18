@@ -3341,6 +3341,20 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 
 /* Стыки */
 .jnt { display: grid; gap: 12px; }
+.mach { display: grid; gap: 14px; }
+.mach__h { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.mach__h small { color: var(--c-muted); }
+.mach__svg { display: block; overflow: visible; padding: 0 14px; box-sizing: border-box; }
+.mach__bar { fill: #d9dde2; stroke: #8b939c; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mach__drain { fill: #2f6fb0; }
+.mach__handle { fill: #c0392b; }
+.mach__lock { fill: #e8a33d; stroke: #8a5a12; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mach__hinge { fill: #2f5e3f; }
+.mach__cut { fill: none; stroke: #8a5a12; stroke-dasharray: 3 2; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.mach__tick { stroke: #8b939c; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mach__pos { font-size: 11px; fill: var(--c-text); }
+.mach__list { margin: 2px 0 0; padding: 0; list-style: none; columns: 2 260px; font-size: 12.5px; }
+.mach__num { display: inline-block; min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
 .jnt__cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .jnt__ico { width: 34px; padding-right: 0 !important; }
 .jnt__ico .joint-icon { width: 30px; height: 30px; display: block; }

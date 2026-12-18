@@ -1576,6 +1576,24 @@ export default {
           </template>
         </div>
         <!-- Стыки и крепёж: соединения и брусья рядом, ниже — что добавили правила -->
+        <!-- Обработка алюминия: профиль полосой, отметки с размерами от торца (типовые размеры — уточнить в настройках) -->
+        <div v-if="tab === 'mach' && result?.machining" class="mach">
+          <p class="muted small">{{ result.machining.note }}</p>
+          <div v-for="(p, k) in result.machining.pieces" :key="k" class="mach__row">
+            <div class="mach__h"><b>{{ p.piece }}</b><small>L = {{ p.len }} мм · размеры {{ p.from }}</small></div>
+            <svg class="mach__svg" width="100%" :height="p.marks.some((m, j) => machRow(p, j)) ? 72 : 58" role="img" :aria-label="p.piece">
+              <rect x="0" y="4" width="100%" height="16" rx="2" class="mach__bar"/>
+              <svg v-for="(m, j) in p.marks" :key="j" :x="(m.pos / p.len * 100) + '%'" y="0" overflow="visible">
+                <rect v-if="m.kind === 'drain'" x="-7" y="9" width="14" height="6" rx="3" class="mach__drain"/>
+                <rect v-else-if="m.kind === 'cut'" x="-9" y="6" width="18" height="12" class="mach__cut"/>
+                <circle v-else cx="0" cy="12" r="4.5" :class="'mach__' + m.kind"/>
+                <line x1="0" y1="20" x2="0" :y2="machRow(p, j) ? 48 : 34" class="mach__tick"/>
+                <text x="0" :y="machRow(p, j) ? 60 : 46" text-anchor="middle" class="mach__pos">{{ m.pos }}</text>
+              </svg>
+            </svg>
+            <ul class="mach__list"><li v-for="(m, j) in p.marks" :key="j"><span class="mach__num">{{ m.pos }}</span> {{ m.text }}</li></ul>
+          </div>
+        </div>
         <div v-if="tab === 'joints'" class="jnt">
           <div class="jnt__cols">
             <table class="spec-t">
@@ -3169,7 +3187,7 @@ export default {
     // ----- Что показывать на экране (настройка пользователя в браузере) -----
     const SPEC_TABS = [
       { k: 'bom', t: 'Спецификация', s: 'Спецификация' }, { k: 'hw', t: 'Фурнитура', s: 'Фурнитура' }, { k: 'cuts', t: 'Раскрой', s: 'Раскрой' },
-      { k: 'glass', t: 'Заполнения', s: 'Стёкла' }, { k: 'joints', t: 'Стыки и крепёж', s: 'Стыки' },
+      { k: 'glass', t: 'Заполнения', s: 'Стёкла' }, { k: 'joints', t: 'Стыки и крепёж', s: 'Стыки' }, { k: 'mach', t: 'Обработка', s: 'Обработка' },
     ];
     const ico = (b) => '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b + '</svg>';
     const SPEC_ICONS = {
@@ -3178,6 +3196,7 @@ export default {
       cuts: ico('<path d="M2.5 12.5h15v4h-15z"/><path d="M6.5 12.5l2-4M13.5 12.5l-2-4" /><path d="M8 3.5l1.2 3h1.6l1.2-3"/>'),
       glass: ico('<rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M6 11.5l5-5M8.5 14.5l6-6" opacity=".7"/>'),
       joints: ico('<path d="M3 17V3h14"/><path d="M7.5 17V7.5H17"/><path d="M3 3l4.5 4.5"/>'),
+      mach: ico('<rect x="2.5" y="8" width="15" height="4.5" rx="1"/><path d="M6 10.2h2M12 10.2h2"/><path d="M10 2.5v4M8.6 5.1L10 6.5l1.4-1.4"/>'),
     };
     /** Значки вкладок «Параметры изделия»: профиль с армированием, добор под рамой, окно с подоконником и откосами. */
     const CHIP_ICONS = {
@@ -3454,7 +3473,7 @@ export default {
       return { sizes: all.length, n: all.reduce((a, x) => a + x.n, 0), area: all.reduce((a, x) => a + x.area * x.n, 0), kg: all.reduce((a, x) => a + x.kg * x.n, 0) };
     });
     const vis = reactive((() => {
-      const d = { tpl: true, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, glass: true, joints: true } };
+      const d = { tpl: true, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, glass: true, joints: true, mach: true } };
       try { const v = JSON.parse(localStorage.getItem('ctor.vis')) || {}; return { ...d, ...v, tabs: { ...d.tabs, ...(v.tabs || {}) } }; } catch { return d; }
     })());
     watch(vis, (v) => { try { localStorage.setItem('ctor.vis', JSON.stringify(v)); } catch { /* приватный режим */ } }, { deep: true });
@@ -3484,11 +3503,13 @@ export default {
         cuts: whips ? whips + ' хлыст.' : '',
         glass: parts.length ? (q > 1 ? parts.length * q + ' шт (' + parts.length + ' × ' + q + ' изд.)' : parts.length + ' шт') + ' · ' + fmt(area * q, 2) + ' м²' : '',
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length + ' видов',
+        mach: r.machining?.pieces?.length ? r.machining.pieces.length + ' проф.' : '',
       };
       // Число на кнопке — коротко (подробно — в подсказке и в окне)
       const cnt = {
         bom: r.bom.length, hw: hwList.value.rows.length || hwList.value.extra.length, cuts: whips, glass: parts.length * q,
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length,
+        mach: r.machining?.pieces?.length || 0,
       };
       return SPEC_TABS.filter((x) => vis.tabs[x.k] && n[x.k] !== '' && (!c.value.item || ['bom', 'cuts', 'glass'].includes(x.k))).map((x) => ({ ...x, n: n[x.k], c: cnt[x.k] || '' }));
     });
@@ -5017,6 +5038,12 @@ export default {
       if (!list) return null;
       return { kind: 'f', node, list, cur: +(node.frame_art || list[0].id), title: 'Профиль рамы' + (k != null && k !== '' ? ' блока ' + (+k + 1) : '') };
     });
+    /** Обработка: подпись отметки — во второй ряд, если соседняя слева ближе 6 % длины и сама в первом ряду. */
+    function machRow(p, j) {
+      let row = 0;
+      for (let k = 1; k <= j; k++) row = (p.marks[k].pos - p.marks[k - 1].pos) / p.len < 0.06 ? 1 - row : 0;
+      return row;
+    }
     /** Поставить профиль элементу из меню; профиль системы по умолчанию — снять ручной выбор. */
     function setProf(id) {
       const p = ctxProf.value;
@@ -6314,7 +6341,7 @@ export default {
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)
       dealer, dealEnd, P, dealerMk, retailAll: computed(() => (+t.value.quantity === qtyNow.value && t.value.retail_total != null ? +t.value.retail_total
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
-      draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
+      draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,

@@ -538,6 +538,9 @@ final class Engine
                     $this->profileArticle($cn['art'], $len, 'Соединитель блоков: ' . $cn['art']['name'], $lamBoth, 90, 'addon', $lamSide, '', $lamX);
                     $this->addonReinf($cn['art'], $len, 'Арм. соединителя');
                     $this->count['addon_m'] += $len / 1000;
+                    // Крышка соединительного профиля (вид «Крышка соединителя» у системы) — той же длины
+                    $cap = $kind === 'pipe' ? $this->catalog->articleByKind('conn_cap', (int)$this->sys['id']) : null;
+                    if ($cap) $this->profileArticle($cap, $len, 'Крышка соединителя: ' . $cap['name'], false, 90, 'addon');
                 }
                 if ($cn['adapter']) {
                     foreach (['1', '2'] as $k) $this->profileArticle($cn['adapter'], $len, "Адаптер соединителя ($k)", false, 90, 'addon');
@@ -2699,6 +2702,11 @@ final class Engine
         $lock = $this->catalog->articleByKind('slide_interlock', (int)$this->sys['id']);
         if ($lock) for ($i = 0; $i < 2 * $joints; $i++) $this->profileArticle($lock, $hh, 'Зацеп стыка ' . intdiv($i, 2) + 1, true, 90, 'addon');
         elseif ($joints) $this->warnOnce('Раздвижные: нет профиля-зацепа в справочнике (вид «Раздвижная: зацеп»)');
+        // Крышки раздвижной системы (если заведены у системы): крышка боковой рамы — на обе стойки, боковая крышка створки — на два крайних торца группы
+        $fcap = $this->catalog->articleByKind('slide_frame_cap', (int)$this->sys['id']);
+        if ($fcap) foreach (['лево', 'право'] as $sd) $this->profileArticle($fcap, $h, "Крышка боковой рамы $sd", false, 90, 'addon');
+        $scap = $this->catalog->articleByKind('slide_sash_cap', (int)$this->sys['id']);
+        if ($scap) foreach (['лево', 'право'] as $sd) $this->profileArticle($scap, $hh, "Боковая крышка створки $sd", false, 90, 'addon');
         if ((float)$this->sys['max_sash_w'] > 0 && $this->sys['kind'] === 'door') $this->warn('Раздвижные створки в дверной системе — проверьте профиль');
     }
 
@@ -4443,6 +4451,9 @@ final class Engine
         [$o, $i] = [$this->coat['out'], $this->coat['in']];
         $two = $this->coat['out_label'] !== $this->coat['in_label'];
         $mode = (string)$o['price_mode'];
+        // «В цене профиля» (складской цвет): строки покраски нет; изнутри другое покрытие со своей ценой — считается оно
+        if ($mode === 'none' && $two && $i['price_mode'] !== 'none') { $mode = (string)$i['price_mode']; $o = $i; }
+        if ($mode === 'none') return;
         $price = $two && $i['price_mode'] === $mode ? ((float)$o['price'] + (float)$i['price']) / 2 : (float)$o['price'];
         if ($two) $price *= 1 + max(0.0, (float)str_replace(',', '.', (string)($this->set['coat_bicolor_pct'] ?? 0))) / 100;
         $name = $two ? "снаружи {$this->coat['out_label']}, изнутри {$this->coat['in_label']}" : $this->coat['out_label'];

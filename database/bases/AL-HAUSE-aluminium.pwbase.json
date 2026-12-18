@@ -695,11 +695,12 @@
      "weight_kg_m": 0.177,
      "dims": null,
      "whip_len": 6000,
-     "note": "крышка усилительного профиля TY165 · каталог AL HAUSE, серия ZJYF-45; стенка 1.0 мм",
+     "note": "крышка усилительного профиля TY165 — считается вместе с TY165, той же длины · каталог AL HAUSE, серия ZJYF-45; стенка 1.0 мм",
      "active": 1,
      "count_mode": "item",
      "data_status": "ok",
-     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия ZJYF-45"
+     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия ZJYF-45",
+     "conn_kind": "conn_cap"
     }
    ],
    "sash_limits": [],
@@ -1257,11 +1258,12 @@
      "weight_kg_m": 0.177,
      "dims": null,
      "whip_len": 6000,
-     "note": "крышка усилительного профиля TY165 · каталог AL HAUSE, серия ZJYF-45; стенка 1.0 мм",
+     "note": "крышка усилительного профиля TY165 — считается вместе с TY165, той же длины · каталог AL HAUSE, серия ZJYF-45; стенка 1.0 мм",
      "active": 1,
      "count_mode": "item",
      "data_status": "ok",
-     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия ZJYF-45"
+     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия ZJYF-45",
+     "conn_kind": "conn_cap"
     }
    ],
    "sash_limits": [],
@@ -11135,11 +11137,12 @@
      "weight_kg_m": 0.302,
      "dims": null,
      "whip_len": 6000,
-     "note": "боковая крышка дверной створки · каталог AL HAUSE, серия KD-TL140; стенка 1.4 мм",
+     "note": "боковая крышка дверной створки — 2 шт на группу, на крайние торцы створок (количество — допущение) · каталог AL HAUSE, серия KD-TL140; стенка 1.4 мм",
      "active": 1,
      "count_mode": "item",
      "data_status": "ok",
-     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия KD-TL140"
+     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия KD-TL140",
+     "conn_kind": "slide_sash_cap"
     },
     {
      "role": "addon",
@@ -11154,11 +11157,12 @@
      "weight_kg_m": 0.146,
      "dims": null,
      "whip_len": 6000,
-     "note": "крышка боковой рамы · каталог AL HAUSE, серия KD-TL140; стенка 1.2 мм",
+     "note": "крышка боковой рамы — на обе боковые стойки по высоте · каталог AL HAUSE, серия KD-TL140; стенка 1.2 мм",
      "active": 1,
      "count_mode": "item",
      "data_status": "ok",
-     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия KD-TL140"
+     "data_source": "Каталог AL HAUSE, черновик 03 (для согласования), серия KD-TL140",
+     "conn_kind": "slide_frame_cap"
     },
     {
      "role": "addon",

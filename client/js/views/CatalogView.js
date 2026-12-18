@@ -64,7 +64,7 @@ const ADDON_KINDS = [
   { k: 'conn', t: 'Соединители блоков', ico: 'h', kinds: ['strip', 'h', 'plate', 'pipe', 'bay', 'corner', 'adapter'] },
   { k: 'pilaster', t: 'Пилястры', ico: 'pilaster', kinds: ['pilaster', 'pilaster_metal'] },
   { k: 'shtulp', t: 'Штульп', ico: 'other', kinds: ['shtulp', 'shtulp_lock'] },
-  { k: 'slide', t: 'Раздвижные', ico: 'other', kinds: ['slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush'] },
+  { k: 'slide', t: 'Раздвижные', ico: 'other', kinds: ['slide_rail', 'slide_interlock', 'slide_roller', 'slide_handle', 'slide_brush', 'slide_frame_cap', 'slide_sash_cap'] },
 ];
 
 const CATEGORIES = ['Профиль', 'Доборные элементы', 'Армирование (металл)', 'Уплотнители', 'Фурнитура', 'Комплектующие и крепёж',
@@ -892,7 +892,8 @@ export default {
           { v: 'pilaster', t: 'Пилястра (на импост)' }, { v: 'pilaster_metal', t: 'Металл пилястры' },
           { v: 'shtulp', t: 'Штульп (профиль)' }, { v: 'shtulp_lock', t: 'Задвижка штульповая' },
           { v: 'slide_rail', t: 'Раздвижная: направляющая' }, { v: 'slide_interlock', t: 'Раздвижная: зацеп' },
-          { v: 'slide_roller', t: 'Раздвижная: ролик' }, { v: 'slide_handle', t: 'Раздвижная: ручка' }, { v: 'slide_brush', t: 'Раздвижная: щётка' }],
+          { v: 'slide_roller', t: 'Раздвижная: ролик' }, { v: 'slide_handle', t: 'Раздвижная: ручка' }, { v: 'slide_brush', t: 'Раздвижная: щётка' },
+          { v: 'slide_frame_cap', t: 'Раздвижная: крышка боковой рамы' }, { v: 'slide_sash_cap', t: 'Раздвижная: боковая крышка створки' }, { v: 'conn_cap', t: 'Крышка соединителя' }],
         hint: 'Соединитель — ставится между блоками составного изделия (вид определяет рисунок). Пилястра — снаружи на импост: «Добавка к габариту» = вынос наружу, «Размеры» = лицо×вынос, металл — в «Подходит к». Пусто — добор по краю рамы' },
       { f: 'conn_face_in', label: 'Лицо изнутри, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'Видимая ширина соединителя изнутри (насколько «одевается» на рамы). 0 — изнутри не виден' },
       { f: 'conn_face_out', label: 'Лицо снаружи, мм', type: 'int', w: 80, placeholder: '= зазору', hint: 'То же снаружи' },
@@ -1180,7 +1181,7 @@ export default {
       { f: 'name', label: 'Покрытие', type: 'text', w: 260 },
       { f: 'kind', label: 'Вид', type: 'select', w: 140, options: [{ v: 'ral', t: 'окраска RAL' }, { v: 'muar', t: 'муар' }, { v: 'anod', t: 'анодирование' }, { v: 'wood', t: 'декор' }] },
       { f: 'hex', label: 'Цвет на чертеже', type: 'text', w: 110, placeholder: 'по RAL', hint: 'Постоянный цвет покрытия в виде #c9ccd0 (анодирование, декор). Пусто — цвет задаётся номером RAL в изделии' },
-      { f: 'price_mode', label: 'Считать', type: 'select', w: 150, options: [{ v: 'kg', t: 'за кг профиля' }, { v: 'm', t: 'за пог. метр' }, { v: 'pct', t: '% от профиля' }] },
+      { f: 'price_mode', label: 'Считать', type: 'select', w: 150, options: [{ v: 'kg', t: 'за кг профиля' }, { v: 'm', t: 'за пог. метр' }, { v: 'pct', t: '% от профиля' }, { v: 'none', t: 'в цене профиля' }] },
       { f: 'price', label: 'Цена / %', type: 'num', w: 90 },
       { f: 'note', label: 'Примечание', type: 'text', w: 200 },
       { f: 'sort', label: '№', type: 'int', w: 55 }, { f: 'active', label: 'Вкл', type: 'bool' },

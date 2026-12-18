@@ -209,7 +209,7 @@ cleats45 = [art(S, 'KDJM285', 'kit', '80x80', 'уголок рамы: нарез
             art(S, 'KDJM387', 'kit', '80x80', 'уголок створки наружу: нарезка 38,7 мм в камеру 39,2 (правило — вручную, если створки наружу)'),
             art(S, 'ZJYF-4502LJ', 'kit', '26x37.8', 'соединитель импоста: вставляется в торец импоста')]
 extra45 = [art(S, 'TY165', 'addon', '40x55', 'усилительный (соединительный) профиль между рамами', conn_kind='pipe', addon_size=40),
-           art(S, 'TY165A', 'addon', None, 'крышка усилительного профиля TY165')]
+           art(S, 'TY165A', 'addon', None, 'крышка усилительного профиля TY165 — считается вместе с TY165, той же длины', conn_kind='conn_cap')]
 for kind, code, nm, sort in (('window', 'AH-ZJYF45', 'AL HAUSE ZJYF-45', 310), ('door', 'AH-ZJYF45-D', 'AL HAUSE ZJYF-45 дверь', 311)):
     bb = b()
     add_system(base_system(code, nm, kind, 'cold', 45, 57, 59, 73, 15, glass_span(bb), sort), [
@@ -418,7 +418,8 @@ add_system(base_system('AH-KDTL140', 'AL HAUSE KD-TL140 раздвижная', '
     art(S, 'KD-TL14002', 'addon', '40x140', 'нижняя направляющая 140 × 40 (вместо рамы снизу)'),
     art(S, 'KD-TL14006', 'addon', None, 'нижний рельс — 2 шт по ширине проёма', conn_kind='slide_rail'),
     art(S, 'KD-TL14007', 'addon', None, 'зацеп дверной створки — на стык створок', conn_kind='slide_interlock'),
-    art(S, 'KD-TL14008', 'addon', None, 'боковая крышка дверной створки'), art(S, 'KD-TL14009', 'addon', None, 'крышка боковой рамы'), art(S, 'KD-TL14010', 'addon', None, 'завершающий профиль створки'),
+    art(S, 'KD-TL14008', 'addon', None, 'боковая крышка дверной створки — 2 шт на группу, на крайние торцы створок (количество — допущение)', conn_kind='slide_sash_cap'),
+    art(S, 'KD-TL14009', 'addon', None, 'крышка боковой рамы — на обе боковые стойки по высоте', conn_kind='slide_frame_cap'), art(S, 'KD-TL14010', 'addon', None, 'завершающий профиль створки'),
     *bb, *seals('warm'),
 ], [rule('Подкладки под заполнение: 6 шт', 'glass', 6, 'AH-PODKL', own_=False, round_up=1, sort=30)])
 

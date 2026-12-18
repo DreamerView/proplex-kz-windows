@@ -45,7 +45,7 @@ const NULLABLE = new Set(['screw_step_frame', 'screw_step_sash', 'screw_step_mul
   'shtulp_gap', 'bead_add', 'falz_deduct', 'threshold_overlap', 'reinf_inset_sash', 'reinf_inset_sq', 'bead_butt', 'price_kg']);
 const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штульп.', pilaster: 'Пилястра', pilaster_metal: 'Металл пилястры', strip: 'Соединитель', h: 'H-профиль', plate: 'Планка',
   pipe: 'Соединительная труба', bay: 'Труба с адаптером', corner: 'Угловой квадрат 90°', adapter: 'Адаптер', slide_rail: 'Раздв.: направляющая', slide_interlock: 'Раздв.: зацеп', slide_roller: 'Раздв.: ролик',
-  slide_handle: 'Раздв.: ручка', slide_brush: 'Раздв.: щётка' };
+  slide_handle: 'Раздв.: ручка', slide_brush: 'Раздв.: щётка', slide_frame_cap: 'Раздв.: крышка рамы', slide_sash_cap: 'Раздв.: крышка створки', conn_cap: 'Крышка соединителя' };
 
 /**
  * Профильные и фурнитурные базы: Бренд → Система → всё, что от неё зависит.

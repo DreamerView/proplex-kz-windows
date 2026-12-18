@@ -6115,12 +6115,15 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .alu-dlg__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .alu-card { display: grid; justify-items: center; align-content: start; gap: 5px; padding: 12px 8px 10px; background: linear-gradient(180deg, #f3f8fd 0%, #fff 62%); border: 1px solid #cfdbe8; border-radius: 10px; cursor: pointer; font: inherit; color: inherit; text-align: center; box-shadow: 0 1px 2px rgba(30, 60, 90, .08); transition: transform .12s, box-shadow .12s, border-color .12s; }
 .alu-card:hover { border-color: var(--c-accent, #c2571f); box-shadow: 0 5px 14px rgba(30, 60, 90, .16); transform: translateY(-1px); }
-.alu-card svg { width: 96px; height: 80px; }
+.alu-card svg { width: 112px; height: 92px; }
 /* образцы в каталоге — ярче: стекло насыщеннее, контур профиля чётче; у алюминия профиль тёмный */
-.alu-dlg .tpl-icon .ti-glass { fill: #8fc4ee; stroke: #4f7fa6; stroke-width: .5; }
-.alu-dlg .tpl-icon .ti-frame, .alu-dlg .tpl-icon .ti-sash { stroke: #8d96a0; stroke-width: .7; }
+.alu-dlg .tpl-icon { filter: drop-shadow(0 3px 4px rgba(20, 45, 70, .28)); }
+.alu-dlg .tpl-icon .ti-shadow { opacity: 0; }
+.alu-dlg .tpl-icon .ti-glass { fill: url(#tiGlass2); stroke: #3f6f98; stroke-width: .45; }
+.alu-dlg .tpl-icon .ti-refl { opacity: .6; }
+.alu-dlg .tpl-icon .ti-frame, .alu-dlg .tpl-icon .ti-sash { fill: url(#tiPvc2); stroke: #7f8994; stroke-width: .6; }
 .alu-dlg .tpl-icon .ti-open { stroke: #33485c; }
-.alu-dlg--alu .tpl-icon .ti-frame, .alu-dlg--alu .tpl-icon .ti-sash { fill: #4a515a; stroke: #2c3138; }
+.alu-dlg--alu .tpl-icon .ti-frame, .alu-dlg--alu .tpl-icon .ti-sash { fill: url(#tiAlu); stroke: #23282e; stroke-width: .5; }
 .alu-dlg--alu .tpl-icon .ti-bevel { stroke: #6b737d; }
 .alu-dlg--alu .tpl-icon .ti-open { stroke: #1d2a36; }
 .alu-dlg--alu .tpl-icon .ti-handle { fill: #e8ebee; }
@@ -6200,8 +6203,8 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .cutv__note { margin: 6px 0 0; font-size: 12.5px; }
 .spec-scope { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; }
 .mat-tag { text-transform: uppercase; display: inline-flex; align-items: center; justify-content: center; height: 16px; padding: 0 5px; border-radius: 4px; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .3px; line-height: 1; vertical-align: middle; white-space: nowrap; }
-.mat-tag--alu { background: #3f4852; color: #fff; }
+.mat-tag--alu { background: #eceff2; color: #3f4852; border: 1px solid #bcc4cc; }
 .mat-tag--pvc { background: #e6eff9; color: #2f6fb3; border: 1px solid #c3d7ee; }
-.mat-tags { display: inline-flex; gap: 3px; margin-left: 5px; }
+.mat-tags { display: inline-flex; gap: 3px; }
 .prod-card__mat { position: absolute; top: 4px; left: 4px; }
 .prod-card { position: relative; }

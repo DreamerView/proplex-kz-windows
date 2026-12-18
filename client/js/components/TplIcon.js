@@ -13,6 +13,9 @@
     + '<linearGradient id="tiPvc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f4f3ef"/><stop offset="1" stop-color="#dedbd3"/></linearGradient>'
     + '<linearGradient id="tiGlass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9ecf8"/><stop offset=".5" stop-color="#a9d0ec"/><stop offset="1" stop-color="#7fb2da"/></linearGradient>'
     + '<linearGradient id="tiPanel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7f6f2"/><stop offset="1" stop-color="#e4e1da"/></linearGradient>'
+    + '<linearGradient id="tiGlass2" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#eaf6ff"/><stop offset=".3" stop-color="#b5dcf7"/><stop offset=".7" stop-color="#6fb1e4"/><stop offset="1" stop-color="#4a8fc9"/></linearGradient>'
+    + '<linearGradient id="tiPvc2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#f1f3f5"/><stop offset="1" stop-color="#cfd5db"/></linearGradient>'
+    + '<linearGradient id="tiAlu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c858f"/><stop offset=".35" stop-color="#4c545d"/><stop offset=".7" stop-color="#363c44"/><stop offset="1" stop-color="#565f69"/></linearGradient>'
     + '</defs>';
   (document.body || document.documentElement).appendChild(el);
 })();

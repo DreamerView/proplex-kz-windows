@@ -95,7 +95,7 @@ export default {
       <p v-else-if="!shown.length" class="muted empty">Заказов не найдено.</p>
       <div v-else class="table-wrap">
         <table class="spec-t ord-t">
-          <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c">Изд.</th><th class="c">м²</th><th class="c">Сумма</th><th class="c">Оплачено</th><th class="c">Остаток</th><th class="c">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
+          <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c" title="Материал изделий заказа: ALU — алюминий, ПВХ — пластик">Тип</th><th class="c">Изд.</th><th class="c">м²</th><th class="c">Сумма</th><th class="c">Оплачено</th><th class="c">Остаток</th><th class="c">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
           <tbody>
             <template v-for="o in visible" :key="o.id">
             <tr tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: копия, замок, печать'"
@@ -109,7 +109,8 @@ export default {
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
                 <small v-else-if="o.install_date && !['done', 'lost'].includes(o.status)" :class="{ 'is-today': o.install_date === todayIso, 'is-late': o.install_date < todayIso && o.status !== 'installing' }">монтаж {{ date(o.install_date) }}</small></td>
               <td class="ord-t__st"><span class="ord-st" :class="'ord-st--' + stKind(o.status)">{{ o.status_label }}</span></td>
-              <td class="c">{{ +o.items_qty || '—' }}<span v-if="+o.n_alu || +o.n_pvc" class="mat-tags"><em v-if="+o.n_alu" class="mat-tag mat-tag--alu" title="В заказе есть алюминиевые изделия">ALU</em><em v-if="+o.n_pvc" class="mat-tag mat-tag--pvc" title="В заказе есть изделия из ПВХ">ПВХ</em></span></td>
+              <td class="c"><span v-if="+o.n_alu || +o.n_pvc" class="mat-tags"><em v-if="+o.n_alu" class="mat-tag mat-tag--alu" title="В заказе есть алюминиевые изделия">ALU</em><em v-if="+o.n_pvc" class="mat-tag mat-tag--pvc" title="В заказе есть изделия из ПВХ">ПВХ</em></span></td>
+              <td class="c">{{ +o.items_qty || '—' }}</td>
               <td class="c ord-t__m2">{{ +o.items_m2 ? m2(o.items_m2) : '—' }}</td>
               <td class="c ord-t__sum">{{ money(o.total) }}</td>
               <td class="c ord-t__paid">
@@ -129,7 +130,7 @@ export default {
             </tr>
             <!-- Раскрытая строка: картинки изделий заказа, у каждой — количество и размер -->
             <tr v-if="open[o.id]" class="ord-x">
-              <td colspan="11">
+              <td colspan="12">
                 <p v-if="open[o.id].loading" class="muted small">Загрузка изделий…</p>
                 <p v-else-if="open[o.id].error" class="alert alert--error small">{{ open[o.id].error }}</p>
                 <p v-else-if="!open[o.id].items.length" class="muted small">В заказе пока нет изделий.</p>
@@ -155,7 +156,7 @@ export default {
             </tr>
             </template>
           </tbody>
-          <tfoot v-if="shown.length > 1"><tr><td colspan="4">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="c">{{ sum(shown, 'items_qty') || '' }}</td><td class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td class="c">{{ money(sum(shown, 'total')) }}</td>
+          <tfoot v-if="shown.length > 1"><tr><td colspan="5">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="c">{{ sum(shown, 'items_qty') || '' }}</td><td class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td class="c">{{ money(sum(shown, 'total')) }}</td>
             <td class="c">{{ money(sum(shown, 'paid')) }}</td><td class="c ord-debt">{{ money(shownDebt) }}</td><td></td><td></td></tr></tfoot>
         </table>
       </div>

@@ -89,9 +89,6 @@ export default {
           <button v-if="hasAlu" type="button" class="tpl-btn tpl-btn--alu" title="Алюминий: каталог шаблонов — двери, окна и витражи, раздвижные, фасад; дверные комплектации" @click="aluDlg = true">
             <b>AL</b><span>Алюминий</span>
           </button>
-          <button v-for="t in TEMPLATES.filter((x) => x.kind !== 'facade' || (catalog?.systems || []).some((s) => s.kind === 'facade'))" :key="t.id" type="button" class="tpl-btn" @click="applyTemplate(t)" :title="t.group + ': ' + t.name">
-            <tpl-icon :tpl="t" :catalog="catalog"/><span>{{ t.name }}</span>
-          </button>
           <template v-if="myTemplates.length">
             <i class="tpl-bar__sep" title="Мои шаблоны"></i>
             <div v-for="t in myTemplates" :key="t.id" class="tpl-btn tpl-btn--own" :title="'Мой шаблон: ' + t.name">

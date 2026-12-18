@@ -426,8 +426,10 @@ export default {
         controls.minPolarAngle = Math.PI * 0.32;
         controls.maxPolarAngle = Math.max(Math.PI / 2, Math.min(Math.PI * 0.62, Math.acos(c)));
       } else {
+        // С улицы камера тоже не опускается ниже земли (иначе земля и тротуар пропадают из кадра)
+        const cg = Math.max(-1, Math.min(1, (room.floor + 300 - t.y) / r));
         controls.minPolarAngle = Math.PI * 0.3;
-        controls.maxPolarAngle = Math.PI * 0.6;
+        controls.maxPolarAngle = Math.max(Math.PI / 2, Math.min(Math.PI * 0.6, Math.acos(cg)));
       }
     }
     const inWall = () => camera.position.z > room.wz0 - CLR && camera.position.z < room.wz1 + CLR;

@@ -22,6 +22,8 @@ final class AdminController
             'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f', 'hw_axis' => 'in', 'door_backset' => 'in', 'bead_table' => 'b',
             // Геометрия систем со створкой по наружной кромке (пусто — общее правило): см. миграцию 091
             'shtulp_gap' => 'in', 'bead_add' => 'in', 'falz_deduct' => 'in', 'threshold_overlap' => 'in', 'reinf_inset_sash' => 'in', 'reinf_inset_sq' => 'in',
+            // Алюминий (миграция 093): материал профиля, цена за кг, штапик встык
+            'material' => 's', 'price_kg' => 'fn', 'bead_butt' => 'in',
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
@@ -99,7 +101,8 @@ final class AdminController
     /** Допустимые значения перечислений — проверяются на сервере. */
     private const ENUMS = [
         'sash_limits.sash_type' => ['turn', 'tilt_turn', 'tilt', 'door'],
-        'systems.kind' => ['window', 'door'],
+        'systems.kind' => ['window', 'door', 'facade'],
+        'systems.material' => ['pvc', 'alu'],
         'brands.kind' => ['profile', 'hardware'],
         'colors.texture' => ['plain', 'wood'],
         'colors.base' => ['white', 'brown', 'caramel'],
@@ -114,6 +117,8 @@ final class AdminController
             'frame_m', 'sash_m', 'area_m2', 'sill', 'drip_m', 'slope_m', 'addon_m',
             'joint_corner_frame', 'joint_corner_sash', 'joint_t_mech', 'joint_t_weld', 'joint_cross', 'joint_threshold', 'joint_sash_mullion',
             'bar_frame', 'bar_sash', 'bar_mullion', 'bar_threshold', 'bar_addon',
+            // Фасад (стойки и ригели): стойка, торец стойки у края, ригель, стык ригель — стойка, проём, прижимная планка с шагом
+            'fac_post', 'fac_post_end', 'fac_transom', 'joint_fac', 'void', 'bar_fac_press',
         ],
         'hw_options.choice' => ['one', 'many'],
         'hw_options.per' => ['sash', 'lock', 'hinge'],
@@ -416,6 +421,8 @@ final class AdminController
     {
         $out = [];
         $errors = [];
+        // Материал профиля: не прислан при создании системы — ПВХ (как до миграции 093)
+        if ($table === 'systems' && $create && !array_key_exists('material', $in)) $in['material'] = 'pvc';
         foreach (self::TABLES[$table] as $col => $type) {
             if (!array_key_exists($col, $in)) {
                 if ($create && $type === 's') $errors[$col] = 'Обязательное поле';
@@ -450,7 +457,7 @@ final class AdminController
         }
         // Необязательные размеры системы (миграция 091): пусто или 0–500 мм
         if ($table === 'systems') {
-            foreach (['shtulp_gap', 'bead_add', 'falz_deduct', 'threshold_overlap', 'reinf_inset_sash', 'reinf_inset_sq'] as $k) {
+            foreach (['shtulp_gap', 'bead_add', 'falz_deduct', 'threshold_overlap', 'reinf_inset_sash', 'reinf_inset_sq', 'bead_butt'] as $k) {
                 if (isset($out[$k]) && !isset($errors[$k]) && ($out[$k] < 0 || $out[$k] > 500)) $errors[$k] = 'От 0 до 500 мм или пусто';
             }
         }

@@ -22,7 +22,7 @@ final class ProfileBaseController
         'door_in' => ['Дверь внутрь', 'door'], 'door_out' => ['Дверь наружу', 'door'],
     ];
     /** Профили системы по ролям — в порядке вкладки. */
-    private const PROFILE_ROLES = ['frame' => 'Рама', 'sash' => 'Створка', 'mullion' => 'Импост', 'threshold' => 'Порог', 'seal_contour' => 'Уплотнитель притвора', 'seal_glass' => 'Уплотнитель остекления'];
+    private const PROFILE_ROLES = ['frame' => 'Рама', 'sash' => 'Створка', 'sash_out' => 'Створка наружного открывания', 'mullion' => 'Импост', 'fac_press' => 'Фасад: прижимная планка', 'fac_cap' => 'Фасад: крышка', 'threshold' => 'Порог', 'seal_contour' => 'Уплотнитель притвора', 'seal_glass' => 'Уплотнитель остекления'];
 
     private static function t(string $n): string { return Database::table($n); }
 

@@ -36,6 +36,7 @@ final class Engine
         'door_out_r' => 'дверь наружу (петли справа)',
         'slide_l' => 'раздвижная (сдвигается влево)',
         'slide_r' => 'раздвижная (сдвигается вправо)',
+        'void' => 'проём без заполнения (фасад: место под дверь или окно)',
     ];
 
     public const JOINTS = [
@@ -46,7 +47,11 @@ final class Engine
         'cross' => ['Крестовой стык импостов', 'крестовой соединитель'],
         'threshold' => ['Порог — стойка рамы', 'механически, рез 90°'],
         'sash_mullion' => ['Импост в створке', 'соединитель'],
+        'fac' => ['Ригель — стойка (фасад)', 'закладная вставка, рез 90°'],
     ];
+
+    /** Фасад: длина опоры стеклопакета (подкладка-профиль под нижнюю кромку), мм — по 2 на заполнение. */
+    private const FAC_SUPPORT = 100;
 
     private array $sys;
     private array $roles = [];
@@ -104,7 +109,11 @@ final class Engine
         'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_t_mech' => 0, 'joint_t_weld' => 0,
         'joint_cross' => 0, 'joint_threshold' => 0, 'joint_sash_mullion' => 0, 'hinge' => 0, 'hw_screw' => 0, 'lock_point' => 0,
         'handle_out' => 0,
+        // Фасад: стойки, торцы стоек у края (крепление к перекрытию), ригели, стыки ригель — стойка, проёмы без заполнения
+        'fac_post' => 0, 'fac_post_end' => 0, 'fac_transom' => 0, 'joint_fac' => 0, 'void' => 0,
     ];
+    /** Фасад: линии текущего блока по осям — v: стойки [ось, от, до], h: ригели, void: проёмы у пола [от, до] (см. facadeBars). */
+    private array $fac = ['v' => [], 'h' => [], 'void' => []];
     /** Расстановка цапф по сторонам из состава фурнитуры для текущей створки: side => количество. */
     private ?array $lockPlan = null;
     /** У выбранной оконной фурнитуры загружен состав — крепёж считается по нему. */
@@ -147,8 +156,10 @@ final class Engine
         if ($item && ($W < 150 || $W > 6000 || $H < 150 || $H > 6000)) {
             throw new HttpException(($item === 'mosq' ? 'Размер сетки' : 'Размер стеклопакета') . " $W × $H мм: допустимо 150–6000 мм", 422);
         }
-        if (!$item && ($W < 300 || $W > 6000 || $H < 300 || $H > 6000)) {
-            throw new HttpException("Габариты изделия $W × $H мм: допустимо 300–6000 мм", 422);
+        // Фасад собирается на объекте из стоек и ригелей — лента может быть длиннее хлыста (стойка — нет)
+        $maxW = ($this->sys['kind'] ?? '') === 'facade' ? 20000 : 6000;
+        if (!$item && ($W < 300 || $W > $maxW || $H < 300 || $H > 6000)) {
+            throw new HttpException("Габариты изделия $W × $H мм: допустимо 300–" . ($maxW > 6000 ? "$maxW × 300–6000" : '6000') . ' мм', 422);
         }
         $this->glassById = $this->catalog->glassById();
         $this->hw = $item ? ['id' => 0, 'name' => ''] : $this->catalog->hardware((int)($c['hardware_id'] ?? 0));
@@ -423,6 +434,7 @@ final class Engine
             $boxKeep = $this->unitBox;
             $this->unitBox = [$x, $y, $w, $h];
             $this->walk($node, $x, $y, $w, $h, ['l' => 'f', 'r' => 'f', 't' => 'f', 'b' => $bottom], $path, (int)($node['glass_id'] ?? 0) ?: $glassId);
+            if ($this->isFacade()) $this->facadeBars($x, $y, $w, $h);
             $this->unitBox = $boxKeep;
             $this->threshold = $keep;
             $this->unitOut = $outKeep;
@@ -1278,6 +1290,17 @@ final class Engine
     {
         $this->geo['frames'][] = ['x' => $ox, 'y' => $oy, 'w' => $W, 'h' => $H, 'threshold' => $this->threshold];
         $s = $this->sys;
+        if ($this->isFacade()) {
+            // Фасад: крайние стойки и верхний / нижний ригель — линиями по осям, брусья — после обхода (facadeBars)
+            $fh = (float)$s['frame_h'];
+            $this->geo['frames'][count($this->geo['frames']) - 1]['facade'] = true;
+            $this->fac = [
+                'v' => [[$ox + $fh / 2, $oy, $oy + $H], [$ox + $W - $fh / 2, $oy, $oy + $H]],
+                'h' => [[$oy + $fh / 2, $ox, $ox + $W], [$oy + $H - $fh / 2, $ox, $ox + $W]],
+                'void' => [],
+            ];
+            return;
+        }
         $weld = (float)$s['weld_allow'];
         if (!$this->threshold) {
             foreach ([[$W, 'верх', 'frame'], [$W, 'низ', 'frame'], [$H, 'лево', 'frame'], [$H, 'право', 'frame']] as [$len, $side]) {
@@ -1303,6 +1326,81 @@ final class Engine
         $this->count['joint_threshold'] += 2;
         $this->geo['threshold'] = ['x' => $ox + (float)$s['frame_h'], 'y' => $oy + $H - (float)$s['threshold_h'], 'w' => $len, 'h' => (float)$s['threshold_h'], 'kind' => $pvc ? 'pvc' : 'alu'];
         $this->geo['thresholds'][] = $this->geo['threshold'];
+    }
+
+    private function isFacade(): bool
+    {
+        return ($this->sys['kind'] ?? '') === 'facade';
+    }
+
+    /**
+     * Стоечно-ригельный фасад: брусья блока по линиям осей (собраны в frameImpl и mullionImpl).
+     *  Стойка — сквозная: вертикальные линии на одной оси, которые стыкуются, — один брус; торец у края блока — на всю
+     *   высоту, торец в ригель — до его кромки (+ прибавка импоста) и стык «ригель — стойка».
+     *  Ригель — между стойками: линия режется каждой сквозной стойкой, длина = просвет между стойками + 2 × прибавка импоста.
+     *   Под проёмом без заполнения у пола нижнего ригеля нет.
+     *  На каждый брус — прижимная планка и крышка (роли fac_press, fac_cap) той же длины.
+     */
+    private function facadeBars(float $x, float $y, float $w, float $h): void
+    {
+        $s = $this->sys;
+        [$fh, $mh, $add, $eps] = [(float)$s['frame_h'], (float)$s['mullion_h'], (float)$s['mullion_add'], 0.5];
+        $press = $this->roles['fac_press'][0] ?? null;
+        $cap = $this->roles['fac_cap'][0] ?? null;
+        if (!$press) $this->warnOnce("У фасадной системы {$s['name']} нет прижимной планки в справочнике (роль «Фасад: прижимная планка»)");
+        $bar = function (string $role, float $len, float $face, string $label, string $barKey) use ($press, $cap) {
+            $this->profile($role, $len, $label, true, 90, $barKey, $this->outFace());
+            $this->profileArticle($press, $face, "Прижимная планка: $label", false, 90, 'fac_press');
+            $this->profileArticle($cap, $face, "Крышка: $label", false, 90, null, 'out');
+        };
+        // Стойки: линии на одной оси, которые касаются или перекрываются, — одна сквозная
+        $byAxis = [];
+        foreach ($this->fac['v'] as $l) $byAxis[(string)round($l[0])][] = $l;
+        $posts = [];
+        foreach ($byAxis as $list) {
+            usort($list, fn($p, $q) => $p[1] <=> $q[1]);
+            $cur = null;
+            foreach ($list as $l) {
+                if ($cur && $l[1] <= $cur[2] + $eps) { $cur[2] = max($cur[2], $l[2]); continue; }
+                if ($cur) $posts[] = $cur;
+                $cur = $l;
+            }
+            if ($cur) $posts[] = $cur;
+        }
+        usort($posts, fn($p, $q) => [$p[0], $p[1]] <=> [$q[0], $q[1]]);
+        $edgeHalf = fn(float $a) => abs($a - ($x + $fh / 2)) < $eps || abs($a - ($x + $w - $fh / 2)) < $eps ? $fh / 2 : $mh / 2;
+        foreach ($posts as [$a, $f, $t]) {
+            $len = $t - $f;
+            foreach ([[$f, $y], [$t, $y + $h]] as [$end, $edge]) {
+                if (abs($end - $edge) < $eps) { $this->count['fac_post_end']++; continue; }
+                $len += $add - $mh / 2; // торец в ригель: до его кромки
+                $this->count['joint_fac']++;
+            }
+            $this->count['fac_post']++;
+            $bar('frame', $len, $len, 'Стойка ' . round($a - $x) . ' мм', 'frame');
+        }
+        // Ригели: каждая горизонтальная линия режется сквозными стойками
+        foreach ($this->fac['h'] as [$a, $f, $t]) {
+            $marks = [];
+            if (abs($f - $x) > $eps) $marks[] = [$f, $mh / 2];
+            foreach ($posts as [$pa, $pf, $pt]) {
+                if ($pa > $f + $eps && $pa < $t - $eps && $pf < $a - $eps && $pt > $a + $eps) $marks[] = [$pa, $edgeHalf($pa)];
+            }
+            if (abs($t - ($x + $w)) > $eps) $marks[] = [$t, $mh / 2];
+            usort($marks, fn($p, $q) => $p[0] <=> $q[0]);
+            $floor = abs($a - ($y + $h - $fh / 2)) < $eps;
+            for ($i = 0; $i + 1 < count($marks); $i++) {
+                $from = $marks[$i][0] + $marks[$i][1];
+                $to = $marks[$i + 1][0] - $marks[$i + 1][1];
+                if ($to - $from < 30) continue;
+                $mid = ($from + $to) / 2;
+                if ($floor && array_filter($this->fac['void'], fn($v) => $mid > $v[0] && $mid < $v[1])) continue; // проём до пола
+                $this->count['fac_transom']++;
+                $this->count['joint_fac'] += 2;
+                $bar('mullion', $to - $from + 2 * $add, $to - $from, 'Ригель', 'mullion');
+            }
+        }
+        $this->fac = ['v' => [], 'h' => [], 'void' => []];
     }
 
     /** Отступ светового проёма от границы: f — рама, m — импост, t — порог, g — край заполнения (внутри створки). */
@@ -1408,6 +1506,15 @@ final class Engine
         $s = $this->sys;
         $from = $start + $this->d($ends[0]);
         $to = $start + $len - $this->d($ends[1]);
+        if ($this->isFacade()) {
+            // Фасад: вертикальный импост — стойка, горизонтальный — ригель; линия по оси, брусья — в facadeBars
+            $this->fac[$vertical ? 'v' : 'h'][] = [$axis, $start, $start + $len];
+            $this->geo['mullions'][] = ($vertical
+                ? ['x1' => $axis, 'y1' => $from, 'x2' => $axis, 'y2' => $to, 'dir' => 'v']
+                : ['x1' => $from, 'y1' => $axis, 'x2' => $to, 'y2' => $axis, 'dir' => 'h'])
+                + ['len' => round($to - $from), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h'], 'fac' => true];
+            return;
+        }
         $weld = $s['mullion_joint'] === 'weld';
         $bar = $to - $from + 2 * ($weld ? (float)$s['weld_allow'] : (float)$s['mullion_add']);
         $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion', $this->outFace());
@@ -1480,6 +1587,7 @@ final class Engine
     {
         $byAxis = [];
         foreach ($this->geo['mullions'] as $m) {
+            if (!empty($m['fac'])) continue; // фасад: стыки ригелей со стойками посчитаны в facadeBars
             foreach (['1', '2'] as $e) {
                 // Торец импоста лежит на кромке несущего импоста: сдвигаем на ½ импоста к его оси.
                 $half = $this->sys['mullion_h'] / 2;
@@ -1523,6 +1631,21 @@ final class Engine
             throw new HttpException("Неизвестный тип створки: $type", 422);
         }
         $kind = self::kind($type);
+        if ($type === 'void') {
+            if (!$this->isFacade()) throw new HttpException('Проём без заполнения — только в фасадной системе (стойки и ригели)', 422);
+            // Проём под отдельное изделие (дверь, окно): заполнения нет; у пола — нет и нижнего ригеля
+            $this->count['void']++;
+            if ($b['b'] === 'f') {
+                $this->fac['void'][] = [$x, $x + $w];
+                $light['h'] += $this->d('f');
+            }
+            $this->geo['cells'][] = ['path' => $path, 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'light' => $light, 'type' => $type, 'sash' => null, 'parts' => [], 'b' => $b,
+                'sash_h' => (float)$s['sash_h'], 'mullion_h' => (float)$s['mullion_h'], 'glazing' => $light, 'glass' => null, 'void' => true];
+            return;
+        }
+        if ($this->isFacade() && $type !== 'fixed') {
+            throw new HttpException('В фасаде (стойки и ригели) створка в ячейку не ставится: отметьте ячейку «Проём», а окно или дверь посчитайте отдельным изделием', 422);
+        }
         if ($type !== 'fixed') $this->checkOpening($type);
         if ($kind === 'door' && $s['kind'] !== 'door') {
             $this->warn("Дверная створка в оконной системе {$s['name']} — выберите дверную систему (OUT-DOOR) или балконную дверь (поворотно-откидная)");
@@ -1555,6 +1678,13 @@ final class Engine
             $passive = $this->shtulpCells[$path] ?? null;
             $this->passive = $passive !== null;
             $sh = (float)$s['sash_h'];
+            // Створка наружного открывания — свой профиль (роль sash_out), если он есть у системы (алюминий); нет — профиль створки.
+            // Видимая ширина такого профиля — первое число его «Размеров» (85x73), пусто — как у створки системы
+            $sashRole = str_starts_with($type, 'door_out') && !empty($this->roles['sash_out']) ? 'sash_out' : 'sash';
+            if ($sashRole === 'sash_out') {
+                $fw = (float)(preg_split('/[x×*]/u', (string)($this->roles['sash_out'][0]['dims'] ?? ''))[0] ?? 0);
+                if ($fw > 0) { $sh = $fw; $cell['sash_h'] = $fw; }
+            }
             $glazing = ['x' => $sash['x'] + $sh, 'y' => $sash['y'] + $sh, 'w' => $sash['w'] - 2 * $sh, 'h' => $sash['h'] - 2 * $sh];
             if ($glazing['w'] < 100 || $glazing['h'] < 100) {
                 throw new HttpException('Створка слишком мала для профиля этой системы', 422);
@@ -1570,7 +1700,7 @@ final class Engine
             if ($kind !== 'door' && !$noHw) $this->count['sash_window']++;
             $this->count['joint_corner_sash'] += 4;
             foreach ([[$sash['w'], 'верх'], [$sash['w'], 'низ'], [$sash['h'], 'лево'], [$sash['h'], 'право']] as [$len, $side]) {
-                $this->profile('sash', $len + 2 * $s['weld_allow'], "Створка $n $side", true, 45, 'sash');
+                $this->profile($sashRole, $len + 2 * $s['weld_allow'], "Створка $n $side", true, 45, 'sash');
                 $this->reinf('reinf_sash', $len, $this->sysNum('reinf_inset_sash'));
             }
             $per = 2 * ($sash['w'] + $sash['h']);
@@ -1718,7 +1848,7 @@ final class Engine
         $E_N1 = 'в дне фальца у наружного уплотнителя, паз 5 мм';
         $E_FR = 'канал — ось 6 мм от наружной стенки профиля, паз 5 мм';
         foreach ($this->geo['cells'] as &$c) {
-            if (!empty($c['shape'])) continue;
+            if (!empty($c['shape']) || !empty($c['void'])) continue;
             $c['_f'] = empty($c['sash']) ? ++$field : 0;
             $R = $c['glazing'];
             $b = $c['b'] ?? ['t' => 'f', 'b' => 'f', 'l' => 'f', 'r' => 'f'];
@@ -1977,14 +2107,24 @@ final class Engine
         $adj = $this->adjacency($glass, [$r['w'], $r['w'], $r['h'], $r['h']]);
         $bead = null;
         $pair = $this->beadPair((int)$glass['thickness']);
+        // Фасад: штапика нет — заполнение держат прижимная планка и крышка (они идут по брусьям); под заполнение — 2 опоры по толщине
+        $fac = $this->isFacade();
+        if ($fac && !empty($this->roles['bead'])) {
+            $sup = $this->pick('bead', (int)$glass['thickness']);
+            foreach ([1, 2] as $_) $this->profileArticle($sup, self::FAC_SUPPORT, 'Опора стеклопакета', false, 90);
+        }
+        // Штапик встык (алюминий): горизонтальные — во всю длину, вертикальные — между ними, рез 90°
+        $butt = $this->sysNum('bead_butt');
         foreach ([[$r['w'], 'гор.'], [$r['w'], 'гор.'], [$r['h'], 'верт.'], [$r['h'], 'верт.']] as $k => [$len, $side]) {
+            if ($fac) break;
             if (!empty($adj['bead'][$k])) continue; // штапик по прилеганию
-            $bead ??= $pair[0] ?? $this->pick('bead', (int)$glass['thickness']);
+            $bead ??= $pair[0] ?? $this->pickBead((int)$glass['thickness']);
             // Штапик стоит изнутри — ламинируется только внутренним цветом (если включено lam_bead); у глухой части рамы
             // двери наружу — снаружи, цветом снаружи
             // Штапик режется по дну фальца: длиннее светового проёма на прибавку системы с каждого торца (пусто — по проёму)
             $len += 2 * ($this->sysNum('bead_add') ?? 0);
-            $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
+            if ($butt !== null && $k >= 2) $len -= 2 * $butt;
+            $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, $butt !== null ? 90 : 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
             $this->beadM += $len / 1000;
         }
         if (empty($adj['seal']) && !$this->sealPulled) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
@@ -3789,6 +3929,10 @@ final class Engine
                 default => true,
             };
             if (!$ok) continue;
+            // Алюминий: общие правила (без системы) писались под ПВХ — саморезы армирования, соединитель импоста, заглушки.
+            // У алюминиевой системы действуют её собственные правила; из общих — только монтаж, подоконник, отлив, откосы и крепёж фурнитуры
+            if (($this->sys['material'] ?? 'pvc') === 'alu' && $r['system_id'] === null && $r['cond'] !== 'install'
+                && !in_array($r['per'], ['sill', 'drip_m', 'slope_m', 'hw_screw'], true)) continue;
             // Крепёж и слои шва из окна «Монтаж» — считаются там (тип стены, выбранный слой), правило не дублирует
             if ($r['cond'] === 'install' && $this->mount && in_array((int)$r['article_id'], $this->mount['managed'], true)) continue;
             if (str_starts_with($r['per'], 'bar_')) {
@@ -3853,10 +3997,10 @@ final class Engine
         $k = 1 + max(0.0, (float)($wall['rate_pct'] ?? 0)) / 100;
         $tag = $wall && $k > 1 ? ' (' . mb_strtolower($wall['name']) . ' +' . self::numStr((float)$wall['rate_pct']) . '%)' : '';
         if ($rate * $area < $min && $rate > 0) {
-            $this->line('lab_install', $g, '', ($door ? 'Монтаж двери' : 'Монтаж окна') . ' (минимальная стоимость)' . $tag, 'шт', round($min * $k, 2), 1, 1, 63);
+            $this->line('lab_install', $g, '', ($door ? 'Монтаж двери' : ($this->isFacade() ? 'Монтаж фасада' : 'Монтаж окна')) . ' (минимальная стоимость)' . $tag, 'шт', round($min * $k, 2), 1, 1, 63);
             $this->installWork = round($min * $k, 2);
         } else {
-            $this->line('lab_install', $g, '', ($door ? 'Монтаж двери' : 'Монтаж окна') . ' по площади' . $tag, 'м²', round($rate * $k, 2), $area, $area, 63);
+            $this->line('lab_install', $g, '', ($door ? 'Монтаж двери' : ($this->isFacade() ? 'Монтаж фасада' : 'Монтаж окна')) . ' по площади' . $tag, 'м²', round($rate * $k, 2), $area, $area, 63);
             $this->installWork = round($rate * $k, 2) * $area;
         }
         if ($this->count['addon_m'] > 0 && (float)($set['install_addon_m'] ?? 0) > 0) {
@@ -3886,12 +4030,15 @@ final class Engine
     private function jointsSummary(): array
     {
         $out = [];
+        $alu = ($this->sys['material'] ?? 'pvc') === 'alu';
         foreach (self::JOINTS as $code => [$name, $method]) {
             $n = $this->count["joint_$code"] ?? 0;
+            // Алюминий не варится: углы рамы и створки — на закладных уголках
+            if ($alu && ($code === 'corner_frame' || $code === 'corner_sash')) $method = 'закладной уголок, рез 45°';
             if ($n > 0) $out[] = ['code' => $code, 'name' => $name, 'method' => $method, 'count' => $n];
         }
-        foreach (['frame' => 'Брусья рамы', 'sash' => 'Брусья створок', 'mullion' => 'Импосты', 'threshold' => 'Порог', 'addon' => 'Доборы'] as $k => $name) {
-            if ($this->bars[$k]) $out[] = ['code' => "bar_$k", 'name' => $name, 'method' => 'брусья: ' . implode(', ', array_map(fn($l) => round($l), $this->bars[$k])) . ' мм', 'count' => count($this->bars[$k])];
+        foreach (['frame' => 'Брусья рамы', 'sash' => 'Брусья створок', 'mullion' => 'Импосты', 'threshold' => 'Порог', 'addon' => 'Доборы', 'fac_press' => 'Прижимные планки (фасад)'] as $k => $name) {
+            if (!empty($this->bars[$k])) $out[] = ['code' => "bar_$k", 'name' => $name, 'method' => 'брусья: ' . implode(', ', array_map(fn($l) => round($l), $this->bars[$k])) . ' мм', 'count' => count($this->bars[$k])];
         }
         return $out;
     }
@@ -3998,6 +4145,7 @@ final class Engine
     private const ROLE_META = [
         'frame' => ['Профиль', 10], 'sash' => ['Профиль', 11], 'mullion' => ['Профиль', 12], 'bead' => ['Профиль', 13],
         'threshold' => ['Профиль', 14], 'threshold_pvc' => ['Профиль', 14], 'addon' => ['Доборные элементы', 16],
+        'sash_out' => ['Профиль', 11], 'fac_press' => ['Профиль', 15], 'fac_cap' => ['Профиль', 15],
         'reinf_frame' => ['Армирование', 20], 'reinf_sash' => ['Армирование', 21], 'reinf_mullion' => ['Армирование', 22],
         'seal_contour' => ['Уплотнитель', 25], 'seal_glass' => ['Уплотнитель', 26],
         'sill' => ['Доп. элементы', 55], 'drip' => ['Доп. элементы', 56], 'mosquito' => ['Доп. элементы', 57],
@@ -4050,6 +4198,21 @@ final class Engine
         if ($any) $this->warnOnce("По таблице штапиков системы {$this->sys['name']} нет штапика под заполнение $glassMm мм"
             . ($want ? ' с выбранным уплотнителем' : '') . ' — взят штапик по толщине');
         return null;
+    }
+
+    /**
+     * Штапик под толщину заполнения. Если у системы есть штапики с пометкой «в створку» (conn_kind = sash — у алюминия створка
+     * и рама разной глубины, штапики разные): в створку берутся они, в раму и импост — остальные. Пометок нет — как раньше.
+     */
+    private function pickBead(int $glassMm): ?array
+    {
+        $list = $this->roles['bead'] ?? [];
+        $inSash = ($this->fillSides[0] ?? '') === 'sash';
+        $own = array_values(array_filter($list, fn($a) => (($a['conn_kind'] ?? '') === 'sash') === $inSash));
+        if (!$own || count($own) === count($list)) return $this->pick('bead', $glassMm);
+        $keep = $this->roles['bead'];
+        $this->roles['bead'] = $own;
+        try { return $this->pick('bead', $glassMm); } finally { $this->roles['bead'] = $keep; }
     }
 
     /** Артикул системы по роли; для штапика — под толщину заполнения. */
@@ -4110,6 +4273,7 @@ final class Engine
     /** Армирование: цветной профиль — всегда, белый — от заданной длины бруска. */
     private function reinf(string $role, float $profileLen, ?float $inset = null): void
     {
+        if (($this->sys['material'] ?? 'pvc') === 'alu') return; // алюминий не армируется
         $minWhite = (float)($this->set['reinf_white_min_len'] ?? 0);
         if (!$this->colored && $minWhite > 0 && $profileLen < $minWhite) {
             return;
@@ -4149,8 +4313,13 @@ final class Engine
     private function add(?array $a, float $net, string $note = '', ?string $group = null, ?int $order = null, ?string $rule = null): void
     {
         if (!$a) return;
+        // Алюминий: у погонного артикула без своей цены — цена по массе: кг/м × цена за кг системы (price_kg)
+        if ((float)$a['price'] <= 0 && $a['unit'] === 'м' && (float)($a['weight_kg_m'] ?? 0) > 0 && ($this->sysNum('price_kg') ?? 0) > 0
+            && ($a['system_id'] === null || (int)$a['system_id'] === (int)$this->sys['id'])) {
+            $a['price'] = round((float)$a['weight_kg_m'] * (float)$this->sys['price_kg'], 2);
+        }
         // Профиль в массе и протянутый уплотнитель — доплата к цене и пометка в наименовании (отдельная строка в закупке)
-        if (in_array($a['role'], ['frame', 'sash', 'mullion', 'threshold', 'threshold_pvc', 'bead', 'addon'], true)) {
+        if (in_array($a['role'], ['frame', 'sash', 'sash_out', 'mullion', 'threshold', 'threshold_pvc', 'bead', 'addon', 'fac_press', 'fac_cap'], true)) {
             $mult = 1.0;
             $tags = [];
             if ($this->mass) {

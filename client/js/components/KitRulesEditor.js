@@ -19,11 +19,14 @@ export const PER = {
   joint_sash_mullion: 'на каждый стык импоста в створке',
   bar_frame: 'на каждый брус рамы', bar_sash: 'на каждый брус створки', bar_mullion: 'на каждый импост (брус)',
   bar_threshold: 'на каждый порог (брус)', bar_addon: 'на каждый брус добора (расширитель, подставочный, труба, угловой квадрат)',
+  fac_post: 'на каждую стойку фасада', fac_post_end: 'на каждый торец стойки у края (крепление к перекрытию)', fac_transom: 'на каждый ригель фасада',
+  joint_fac: 'на каждый стык ригеля со стойкой', void: 'на каждый проём без заполнения', bar_fac_press: 'на каждую прижимную планку фасада (брус)',
 };
 /** «На что» — по смыслу, чтобы список было легко читать. */
 const PER_GROUPS = [
   { t: 'Изделие', keys: ['item', 'area_m2', 'frame_m', 'sash_m', 'mullion'] },
   { t: 'Брусья (по шагу)', keys: ['bar_frame', 'bar_sash', 'bar_mullion', 'bar_threshold', 'bar_addon'] },
+  { t: 'Фасад (стойки и ригели)', keys: ['fac_post', 'fac_post_end', 'fac_transom', 'joint_fac', 'void', 'bar_fac_press'] },
   { t: 'Стыки', keys: ['joint_corner_frame', 'joint_corner_sash', 'joint_t_mech', 'joint_t_weld', 'joint_cross', 'joint_threshold', 'joint_sash_mullion'] },
   { t: 'Створки и фурнитура', keys: ['sash', 'sash_window', 'sash_turn', 'sash_tilt_turn', 'sash_tilt', 'door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point'] },
   { t: 'Заполнение', keys: ['glass', 'panel', 'fixed'] },
@@ -37,6 +40,7 @@ const PER_ONE = {
   sash: 'одну створку', sash_window: 'одну оконную створку', sash_turn: 'одну поворотную створку', sash_tilt_turn: 'одну поворотно-откидную створку',
   sash_tilt: 'одну фрамугу', door_leaf: 'одну дверь', balcony_door: 'одну балконную дверь', hinge: 'одну петлю', hw_screw: 'один саморез фурнитуры', lock_point: 'одну цапфу',
   glass: 'одно заполнение', panel: 'одну панель', fixed: 'одну глухую ячейку', sill: 'подоконник', drip_m: '1 м отлива', addon_m: '1 м добора',
+  fac_post: 'одну стойку', fac_post_end: 'один торец стойки', fac_transom: 'один ригель', joint_fac: 'один стык ригеля', void: 'один проём',
 };
 /** Саморезов на брус длиной L: по одному у каждого края (отступ off), между ними — не реже шага (вверх). Как в расчёте (Engine::stepCount). */
 export const barScrews = (L, step, off) => {

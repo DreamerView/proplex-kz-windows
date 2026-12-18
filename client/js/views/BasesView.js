@@ -14,7 +14,10 @@ const PARAM_GROUPS = [
   { t: 'Резка и сварка', hint: 'Рама и створка = наружный размер + 2 × припуск; импост = между кромками + 2 × прибавка', f: [
     ['weld_allow', 'Припуск на сварку, мм', 1, 'Сколько профиля уходит в сварной шов с каждого торца рамы и створки'],
     ['mullion_add', 'Прибавка импоста, мм', 1, 'Импост длиннее расстояния между кромками рамы на столько мм с каждого торца'],
-    ['bead_add', 'Прибавка штапика, мм', 1, 'Штапик режется по дну фальца: длиннее светового проёма на столько мм с каждого торца. Пусто — по световому проёму']] },
+    ['bead_add', 'Прибавка штапика, мм', 1, 'Штапик режется по дну фальца: длиннее светового проёма на столько мм с каждого торца. Пусто — по световому проёму'],
+    ['bead_butt', 'Штапик встык 90°: вычет, мм', 1, 'Алюминий: штапик режется под 90° — горизонтальные во всю длину, вертикальные короче на столько мм с каждого торца (высота штапика). Пусто — рез 45°']] },
+  { t: 'Алюминий', hint: 'Профиль без своей цены считается по массе: кг/м × цена за кг', f: [
+    ['price_kg', 'Цена профиля за кг', 0.01, 'У артикула этой системы без цены, но с массой погонного метра, цена = масса × цена за кг. Пусто — только цена артикула']] },
   { t: 'Армирование', hint: 'Металл короче профиля: армирование = длина рамы (створки, импоста) − 2 × отступ — отступ с каждого торца', f: [
     ['reinf_inset', 'Отступ от торца: рама и створка, мм', 1, 'Армирование короче рамы и створки на столько мм с каждого конца — чтобы металл не попал под сварку'],
     ['reinf_inset_sash', 'Отступ от торца: створка, мм', 1, 'Армирование створки короче её на столько мм с каждого конца. Пусто — как у рамы'],
@@ -39,7 +42,7 @@ const PARAM_GROUPS = [
     ['depth_mm', 'Монтажная глубина, мм'], ['chambers', 'Камер'], ['r_value', 'R₀ профиля, м²·°С/Вт', 0.01], ['seal_pulled_pct', 'Доплата за протянутый уплотнитель, %', 0.1]] },
 ];
 const NULLABLE = new Set(['screw_step_frame', 'screw_step_sash', 'screw_step_mullion', 'hw_axis', 'door_backset',
-  'shtulp_gap', 'bead_add', 'falz_deduct', 'threshold_overlap', 'reinf_inset_sash', 'reinf_inset_sq']);
+  'shtulp_gap', 'bead_add', 'falz_deduct', 'threshold_overlap', 'reinf_inset_sash', 'reinf_inset_sq', 'bead_butt', 'price_kg']);
 const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штульп.', pilaster: 'Пилястра', pilaster_metal: 'Металл пилястры', strip: 'Соединитель', h: 'H-профиль', plate: 'Планка',
   pipe: 'Соединительная труба', bay: 'Труба с адаптером', corner: 'Угловой квадрат 90°', adapter: 'Адаптер', slide_rail: 'Раздв.: направляющая', slide_interlock: 'Раздв.: зацеп', slide_roller: 'Раздв.: ролик',
   slide_handle: 'Раздв.: ручка', slide_brush: 'Раздв.: щётка' };
@@ -62,7 +65,7 @@ export default {
             <span>{{ open[b.id] ? '▾' : '▸' }}</span> {{ b.name }} <small class="muted">{{ b.systems.length }}</small></button>
           <template v-if="open[b.id]">
             <button v-for="s in b.systems" :key="s.id" class="bt-sys" :class="{ 'is-active': sel.sys === s.id, 'is-off': !+s.active }" @click="pickSys(s.id)">
-              {{ s.kind === 'door' ? '🚪' : '▢' }} {{ shortName(s.name, b.name) }}</button>
+              {{ s.kind === 'door' ? '🚪' : s.kind === 'facade' ? '▦' : '▢' }} {{ shortName(s.name, b.name) }}</button>
           </template>
         </div>
         <div v-if="tree.no_brand?.systems.length" class="bt-brand"><span class="muted small">Без бренда</span>
@@ -129,7 +132,7 @@ export default {
             <h3 class="cx-h">Системы бренда</h3>
             <table class="table table--dense"><thead><tr><th>Система</th><th>Вид</th><th class="r">Глубина</th><th class="r">Профилей</th><th class="r">Штапиков</th><th class="r">Армирование</th><th class="r">Фурнитура</th><th></th></tr></thead>
               <tbody><tr v-for="s in brand.systems" :key="s.id" class="is-link" @click="pickSys(s.id)" :class="{ muted: !+s.active }">
-                <td><b>{{ s.name }}</b><small v-if="!+s.active" class="muted"> · выключена</small></td><td>{{ s.kind === 'door' ? 'дверная' : 'оконная' }}</td><td class="r">{{ s.depth_mm }}</td>
+                <td><b>{{ s.name }}</b><small v-if="!+s.active" class="muted"> · выключена</small></td><td>{{ s.kind === 'door' ? 'дверная' : s.kind === 'facade' ? 'фасад' : 'оконная' }}</td><td class="r">{{ s.depth_mm }}</td>
                 <td class="r">{{ s.profiles }}</td><td class="r">{{ s.beads }}</td><td class="r">{{ s.reinf }}</td><td class="r">{{ s.hardware }} наб.</td><td>›</td></tr></tbody></table>
           </template>
         </div>
@@ -164,7 +167,7 @@ export default {
           <div class="card bases__syshead">
             <div>
               <span class="muted small">{{ base.system.brand || 'без бренда' }} ›</span>
-              <h2 class="card__title">{{ base.system.name }} <small class="muted">{{ base.system.kind === 'door' ? 'дверная' : 'оконная' }} · {{ base.system.depth_mm }} мм</small></h2>
+              <h2 class="card__title">{{ base.system.name }} <small class="muted">{{ base.system.kind === 'door' ? 'дверная' : base.system.kind === 'facade' ? 'фасад (стойки и ригели)' : 'оконная' }}{{ base.system.material === 'alu' ? ' · алюминий' : '' }} · {{ base.system.depth_mm }} мм</small></h2>
             </div>
             <div class="btn-row btn-row--tight">
               <label class="check check--sm"><input type="checkbox" :checked="!!+base.system.active" @change="saveSys({ active: $event.target.checked })"> включена</label>
@@ -182,7 +185,8 @@ export default {
             <template v-if="tab === 'params'">
               <div class="bases__namerow">
                 <label class="bases__name">Название системы<input :value="base.system.name" @change="saveSys({ name: $event.target.value.trim() || base.system.name })"></label>
-                <label class="bases__name">Вид системы<select :value="base.system.kind" @change="saveSys({ kind: $event.target.value })"><option value="window">оконная</option><option value="door">дверная</option></select></label>
+                <label class="bases__name">Вид системы<select :value="base.system.kind" @change="saveSys({ kind: $event.target.value })"><option value="window">оконная</option><option value="door">дверная</option><option value="facade">фасад (стойки и ригели)</option></select></label>
+                <label class="bases__name" title="Алюминий: углы на закладных уголках (без сварки), без армирования, профиль можно считать по массе">Материал<select :value="base.system.material || 'pvc'" @change="saveSys({ material: $event.target.value })"><option value="pvc">ПВХ</option><option value="alu">алюминий</option></select></label>
                 <label class="check check--sm bases__chk" title="Профиль с протянутым уплотнителем по умолчанию (в изделии можно снять): отдельный уплотнитель не считается">
                   <input type="checkbox" :checked="!!+base.system.seal_pulled" @change="saveSys({ seal_pulled: $event.target.checked ? 1 : 0 })"> протянутый уплотнитель</label>
                 <label class="check check--sm bases__chk" title="Штапик и уплотнитель остекления — парой по таблице «штапик × уплотнитель → толщина» (Правила конструктора → Штапики)">
@@ -204,7 +208,7 @@ export default {
               </div>
               <!-- Разрез профиля: размеры на рисунке меняются вместе с полями -->
               <aside class="bases__psec">
-                <profile-section :sys="{ ...base.system, ...live }" :hl="hl" :rule-step="ruleStep"/>
+                <profile-section :sys="{ ...base.system, ...live }" :hl="hl" :rule-step="ruleStep" :parts="sectionParts"/>
                 <p class="muted small">Щёлкните в поле — размер подсветится на рисунке. Значения — из технического каталога системы.</p>
               </aside>
               </div>
@@ -459,13 +463,23 @@ export default {
     }
     // Шаг саморезов армирования из общих правил «на брус» — подсказка в пустом поле системы
     const ruleStep = reactive({});
+    /** Артикулы системы для сечений по каталогу (алюминий): профили, штапики, доборы и комплектующие. */
+    const sectionParts = computed(() => {
+      const b = base.value;
+      if (!b) return [];
+      const out = [];
+      for (const g of b.profiles || []) for (const a of g.items) out.push({ sku: a.sku, name: a.name, label: g.label });
+      for (const a of b.beads || []) out.push({ sku: a.sku, name: a.name, label: 'Штапик' });
+      for (const a of b.addons || []) out.push({ sku: a.sku, name: a.name, label: 'Доборы и соединители' });
+      return out;
+    });
     api.adminList('kit_rules').then((r) => {
       for (const bar of ['frame', 'sash', 'mullion']) {
         const k = r.data.find((x) => x.per === 'bar_' + bar && +x.active && x.cond !== 'install' && +x.step_mm > 0 && x.system_id === null);
         if (k) ruleStep[bar] = +k.step_mm;
       }
     }).catch(() => { /* подсказка — не критично */ });
-    return { ruleStep, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    return { ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money };
   },
 };

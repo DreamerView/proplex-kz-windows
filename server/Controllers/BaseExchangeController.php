@@ -187,6 +187,16 @@ final class BaseExchangeController
     private static function importProfile(array $d, int $bid, string $bName, bool $apply, callable $keep, array &$rep): void
     {
         $pdo = Database::pdo();
+        // Общие артикулы бренда — раньше систем: на них ссылаются правила комплектации систем (own: false)
+        $n = [0, 0];
+        $genNew = [];
+        foreach ((array)($d['general'] ?? []) as $a) {
+            $old = self::generalId($a['sku'], $a['role'], $bName);
+            $old ? $n[1]++ : $n[0]++;
+            if (!$old) $genNew[$a['sku'] . '|' . $a['role']] = true;
+            self::upsert('articles', $old, $keep($a) + ['system_id' => null, 'fit_brand' => $bName], $apply);
+        }
+        if ($n[0] + $n[1]) $rep['general'] = ['new' => $n[0], 'upd' => $n[1]];
         foreach ((array)($d['systems'] ?? []) as $S) {
             $sys = (array)$S['system'];
             $q = $pdo->prepare('SELECT id FROM ' . self::t('systems') . ' WHERE name = ? OR code = ? ORDER BY name = ? DESC LIMIT 1');
@@ -230,6 +240,9 @@ final class BaseExchangeController
                     unset($row['article']);
                     if ($ref) {
                         $aid = $ref['own'] ? ($skuId[$ref['sku']] ?? null) : self::generalId($ref['sku'], $ref['role']);
+                        // Просмотр до загрузки: общий артикул придёт из этого же файла — правило не теряется
+                        if (!$aid && !$apply && empty($ref['own']) && isset($genNew[$ref['sku'] . '|' . $ref['role']])) continue;
+                        if (!$aid && !$apply && !empty($ref['own']) && array_key_exists($ref['sku'], $skuId)) continue; // новый артикул этой же системы
                         if (!$aid) { $rep['notes'][] = "{$sys['name']}: правило «" . ($row['name'] ?? $t) . "» — нет артикула {$ref['sku']}, пропущено"; continue; }
                         $row['article_id'] = $aid;
                     }
@@ -268,14 +281,6 @@ final class BaseExchangeController
             }
             $rep['systems'][] = $item;
         }
-        // Общие доборы бренда
-        $n = [0, 0];
-        foreach ((array)($d['general'] ?? []) as $a) {
-            $old = self::generalId($a['sku'], $a['role'], $bName);
-            $old ? $n[1]++ : $n[0]++;
-            self::upsert('articles', $old, $keep($a) + ['system_id' => null, 'fit_brand' => $bName], $apply);
-        }
-        if ($n[0] + $n[1]) $rep['general'] = ['new' => $n[0], 'upd' => $n[1]];
     }
 
     private static function generalId(string $sku, string $role, ?string $brand = null): ?int

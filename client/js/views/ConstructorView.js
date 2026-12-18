@@ -80,7 +80,7 @@ export default {
       <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
       <teleport to="#topbar-slot" v-if="topReady && vis.tpl">
         <div class="tpl-bar">
-          <button v-for="t in TEMPLATES" :key="t.id" type="button" class="tpl-btn" @click="applyTemplate(t)" :title="t.group + ': ' + t.name">
+          <button v-for="t in TEMPLATES.filter((x) => x.kind !== 'facade' || (catalog?.systems || []).some((s) => s.kind === 'facade'))" :key="t.id" type="button" class="tpl-btn" @click="applyTemplate(t)" :title="t.group + ': ' + t.name">
             <tpl-icon :tpl="t" :catalog="catalog"/><span>{{ t.name }}</span>
           </button>
           <template v-if="myTemplates.length">
@@ -1680,8 +1680,8 @@ export default {
     const sysGroups = computed(() => {
       const out = new Map();
       for (const s of catalog.value?.systems || []) {
-        const label = (s.brand || 'Прочие') + (s.kind === 'door' ? ' — двери' : '');
-        if (!out.has(label)) out.set(label, { label, list: [], door: s.kind === 'door' });
+        const label = (s.brand || 'Прочие') + (s.kind === 'door' ? ' — двери' : s.kind === 'facade' ? ' — фасады' : '');
+        if (!out.has(label)) out.set(label, { label, list: [], door: s.kind === 'door' ? 1 : s.kind === 'facade' ? 2 : 0 });
         out.get(label).list.push(s);
       }
       return [...out.values()].sort((a, b) => a.door - b.door);
@@ -2247,7 +2247,7 @@ export default {
         const sd = side || (/_[lr]$/.test(n.sash || '') ? n.sash.slice(-1) : sashSide.value);
         if (base === 'nohw') { n.sash = nohwSash(n, sd); n.no_hw = true; continue; }
         delete n.no_hw;
-        n.sash = base === 'tilt' ? 'tilt' : `${base}_${sd}`;
+        n.sash = base === 'tilt' || base === 'void' ? base : `${base}_${sd}`;
         if (isDoor(n.sash)) { delete n.mosquito; delete n.mosq_mesh_id; delete n.mosq_system_id; }
         if (!isTurnSash(n)) delete n.balcony; // балконная защёлка — только у поворотных
       }
@@ -2256,6 +2256,7 @@ export default {
 
     const sysKind = (id) => catalog.value.systems.find((s) => s.id === id)?.kind || 'window';
     const isDoorSystem = computed(() => c.value && sysKind(c.value.system_id) === 'door');
+    const isFacadeSystem = computed(() => !!c.value && sysKind(c.value.system_id) === 'facade');
     const types = computed(() => (result.value?.geometry.cells || []).map((x) => x.type));
     const hasDoorSash = computed(() => types.value.some(isDoor) || isDoorSystem.value);
     const hasWindowSash = computed(() => types.value.some((t) => t !== 'fixed' && !isDoor(t)) || !isDoorSystem.value);
@@ -2285,7 +2286,8 @@ export default {
     function applyTemplate(tpl) {
       const keep = c.value;
       const fresh = newConstruction(catalog.value, tpl);
-      const sameKind = (tpl.kind === 'door') === (sysKind(keep.system_id) === 'door');
+      const kindOf = (k) => (['door', 'facade'].includes(k) ? k : 'window');
+      const sameKind = kindOf(tpl.kind) === kindOf(sysKind(keep.system_id));
       c.value = {
         ...fresh,
         ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'hw_params', 'color_out_id', 'color_in_id', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
@@ -4125,6 +4127,7 @@ export default {
       const turnPath = side === 'l' ? `M${L} ${T} L${R} ${cy} L${L} ${B}` : `M${R} ${T} L${L} ${cy} L${R} ${B}`;
       if (base === 'fixed') return 'M8 18 H22 M15 11 V25';
       if (base === 'nohw') return 'M7 7 H23 V29 H7 Z';
+      if (base === 'void') return 'M7 7 L23 29 M23 7 L7 29';
       if (base === 'tilt') return `M${L} ${B} L${cx} ${T} L${R} ${B}`;
       if (base === 'tilt_turn') return `${turnPath} M${L} ${B} L${cx} ${T} L${R} ${B}`;
       if (base === 'slide') return side === 'l' ? 'M23 18 H7 M7 18 L12 14 M7 18 L12 22' : 'M7 18 H23 M23 18 L18 14 M23 18 L18 22';
@@ -4144,7 +4147,9 @@ export default {
     const sashKindTitle = computed(() => (sashBase.value === '' ? 'Разное открывание' : (OPEN_KINDS.find((o) => o.base === sashBase.value)?.title || '').split(':')[0].replace(' створка', '')));
     const openKinds = computed(() => {
       const a = sysAccess.value?.openings;
-      return OPEN_KINDS.filter((o) => o.base === 'fixed' || o.base === 'nohw' || !a?.length || a.includes(o.base) || o.base === sashBase.value);
+      // Фасад (стойки и ригели): ячейка — заполнение или проём под отдельное изделие; створок в ригеле нет
+      if (isFacadeSystem.value) return OPEN_KINDS.filter((o) => o.base === 'fixed' || o.base === 'void');
+      return OPEN_KINDS.filter((o) => o.base !== 'void' && (o.base === 'fixed' || o.base === 'nohw' || !a?.length || a.includes(o.base) || o.base === sashBase.value));
     });
     // Сменили систему — фурнитура по умолчанию для неё, если прежняя не подключена
     watch(() => c.value?.system_id, () => {
@@ -4164,6 +4169,7 @@ export default {
       { base: 'door_in', label: 'Дверь ↘', title: 'Дверь, открывается внутрь' },
       { base: 'door_out', label: 'Дверь ↗', title: 'Дверь, открывается наружу' },
       { base: 'nohw', label: 'Без фурн.', title: 'Створка без фурнитуры: створка стоит, но не открывается — без фурнитуры, ручки и петель (фурнитуру можно поставить позже)' },
+      { base: 'void', label: 'Проём', title: 'Проём без заполнения: место под дверь или окно, которые считаются отдельным изделием (у пола — без нижнего ригеля)' },
     ].map((o) => ({ ...o, icon: sideIcon(o.base.startsWith('door') ? 'turn' : o.base) }));
     // «Без фурн.» — створка (поворотная) с пометкой no_hw: профиль створки есть, фурнитуры нет
     const sashBaseOf = (n) => (n?.no_hw && !['fixed', undefined].includes(n?.sash) ? 'nohw' : String(n?.sash || 'fixed').replace(/_[lr]$/, ''));
@@ -4177,14 +4183,14 @@ export default {
     const sashSide = computed(() => sashSideShown.value || 'r');
     const sashHasSide = computed(() => (sashBase.value === ''
       ? selNodes.value.some((n) => /_[lr]$/.test(n.sash || '') && !n.no_hw)
-      : !['fixed', 'tilt', 'nohw'].includes(sashBase.value)));
+      : !['fixed', 'tilt', 'nohw', 'void'].includes(sashBase.value)));
     /** Тип створки для «Без фурн.»: оставить открывание, если уже створка, иначе поворотная. */
     const nohwSash = (n, side) => (n.sash && n.sash !== 'fixed' && !isDoor(n.sash) && !String(n.sash).startsWith('slide') ? n.sash : `turn_${side}`);
     function setSash(base, side = sashSide.value) {
       if (!selNode.value) return;
       if (base === 'nohw') { selNode.value.sash = nohwSash(selNode.value, side); selNode.value.no_hw = true; onTypeChange(); return; }
       delete selNode.value.no_hw;
-      selNode.value.sash = ['fixed', 'tilt'].includes(base) ? base : `${base}_${side}`;
+      selNode.value.sash = ['fixed', 'tilt', 'void'].includes(base) ? base : `${base}_${side}`;
       onTypeChange();
     }
     function setAllHinges(side) {

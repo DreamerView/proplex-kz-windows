@@ -1,6 +1,16 @@
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 
 const PHOTO = new URL('../../img/profile/section.jpg', import.meta.url).href;
+/** Сечения алюминиевых профилей из каталога поставщика: client/img/profile/alu/<артикул>.png */
+const ALU_DIR = new URL('../../img/profile/alu/', import.meta.url).href;
+/** Список артикулов, для которых есть рисунок (index.json рядом с рисунками); нет списка — пробуем каждый артикул. */
+const aluKnown = ref(null);
+let aluAsked = false;
+function loadAluIndex() {
+  if (aluAsked) return;
+  aluAsked = true;
+  fetch(ALU_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) aluKnown.value = new Set(a); }).catch(() => {});
+}
 const VIEW_KEY = 'bases.psec.view';
 /**
  * Метки на фото разреза (координаты — в пикселях исходного снимка 436×333; в проекте — его вырез x 120…360): точка на профиле, подпись,
@@ -37,15 +47,30 @@ export default {
     ruleStep: { type: Object, default: () => ({}) },
     /** Поле формы в фокусе: frame_h, sash_h, sash_overlap, glass_bite, glass_gap, depth_mm, glass_min, glass_max, weld_allow, mullion_add, reinf_inset… */
     hl: { type: String, default: '' },
+    /** Артикулы системы для сечений по каталогу (алюминий): [{ sku, name, label }] */
+    parts: { type: Array, default: () => [] },
   },
   template: `
     <figure class="psec">
-      <div class="seg seg--xs psec__sw" role="tablist">
-        <button type="button" :class="{ 'is-active': view === 'photo' }" @click="setView('photo')">Фото</button>
+      <div v-if="!facade" class="seg seg--xs psec__sw" role="tablist">
+        <button type="button" :class="{ 'is-active': view === 'photo' }" @click="setView('photo')">{{ alu ? 'Сечения по каталогу' : 'Фото' }}</button>
         <button type="button" :class="{ 'is-active': view === 'draw' }" @click="setView('draw')">Чертёж с размерами</button>
       </div>
+      <!-- Алюминий: вместо фото ПВХ — сечения профилей этой системы из каталога -->
+      <div v-if="alu && (facade || view === 'photo')" class="psec__alu">
+        <template v-if="shots.length">
+          <div class="psec__aimg"><img :src="src(cur.sku)" :alt="'Сечение ' + cur.sku" :key="cur.sku"></div>
+          <p class="psec__aname"><b>{{ cur.sku }}</b> {{ cur.label }}<span v-if="cur.name" class="muted"> · {{ cur.name }}</span></p>
+          <div class="psec__athumbs">
+            <button v-for="a in shots" :key="a.sku" type="button" :class="{ 'is-active': a.sku === cur.sku }" :title="a.sku + ' — ' + (a.name || a.label)" @click="pick = a.sku">
+              <img :src="src(a.sku)" :alt="a.sku" loading="lazy" @error="bad[a.sku] = true"><span>{{ a.sku }}</span>
+            </button>
+          </div>
+        </template>
+        <p v-else class="muted small">Рисунков сечений для этой системы нет. Положите файлы «артикул.png» в папку client/img/profile/alu — они появятся здесь.</p>
+      </div>
       <!-- Фото разреза с подписями: подпись поля в фокусе — цветом -->
-      <div v-if="view === 'photo'" class="psec__photo">
+      <div v-else-if="view === 'photo'" class="psec__photo">
         <div class="psec__pimg">
           <img :src="PHOTO" alt="Разрез ПВХ-профиля: рама, створка, армирование, стеклопакет" width="720" height="999">
           <svg viewBox="120 0 240 333" class="psec__ov" aria-hidden="true">
@@ -60,10 +85,11 @@ export default {
           <li v-for="(c, i) in CALLOUTS" :key="i" :class="{ 'is-hl': c.k.includes(hl) }"><b>{{ i + 1 }}</b>{{ c.t(g) }}</li>
         </ol>
       </div>
-      <svg v-else :viewBox="'-46 -8 ' + (g.W + 92) + ' ' + (g.H + 26)" class="psec__svg" preserveAspectRatio="xMidYMid meet" role="img"
+      <svg v-else-if="!facade" :viewBox="'-46 -8 ' + (g.W + 92) + ' ' + (g.H + 26)" class="psec__svg" preserveAspectRatio="xMidYMid meet" role="img"
            :aria-label="'Разрез профиля: рама ' + g.fh + ', створка ' + g.sh + ', нахлёст ' + g.ov + ' мм'">
         <defs>
-          <linearGradient id="psPvc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f4f3ef"/><stop offset="1" stop-color="#e4e1da"/></linearGradient>
+          <linearGradient id="psPvc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" :stop-color="alu ? '#e9edf1' : '#ffffff'"/><stop offset=".55" :stop-color="alu ? '#c9d0d7' : '#f4f3ef'"/><stop offset="1" :stop-color="alu ? '#a4adb7' : '#e4e1da'"/></linearGradient>
+          <clipPath id="psClipF"><path :d="g.frame"/></clipPath><clipPath id="psClipS"><path :d="g.sash"/></clipPath>
           <linearGradient id="psHole" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9d5cc"/><stop offset=".35" stop-color="#ece9e3"/><stop offset="1" stop-color="#f6f4f0"/></linearGradient>
           <linearGradient id="psGlass" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b9d8ee"/><stop offset=".45" stop-color="#e6f2fa"/><stop offset="1" stop-color="#a9cde8"/></linearGradient>
           <linearGradient id="psSteel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7f8a96"/><stop offset=".45" stop-color="#dfe4e9"/><stop offset="1" stop-color="#6f7a86"/></linearGradient>
@@ -91,12 +117,14 @@ export default {
         <!-- Рама: контур, камеры, армирование -->
         <path :d="g.frame" fill="url(#psPvc)" stroke="#8f887d" stroke-width=".5" stroke-linejoin="round"/>
         <rect v-for="(c, i) in g.fCh" :key="'fc' + i" :x="c.x" :y="Y(c.y + c.h)" :width="c.w" :height="c.h" :rx="c.r ?? .8" fill="url(#psHole)" stroke="#b4ada2" stroke-width=".3"/>
-        <path :d="g.fSteel" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25" stroke-linejoin="round"/>
+        <path v-if="!alu" :d="g.fSteel" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25" stroke-linejoin="round"/>
+        <rect v-if="alu && g.ch > 1" :x="g.tb0" :y="Y(g.fh)" :width="g.tb1 - g.tb0" :height="g.fh" clip-path="url(#psClipF)" class="psec__tb"/>
 
         <!-- Створка: контур, камеры, армирование -->
         <path :d="g.sash" fill="url(#psPvc)" stroke="#8f887d" stroke-width=".5" stroke-linejoin="round"/>
         <rect v-for="(c, i) in g.sCh" :key="'sc' + i" :x="c.x" :y="Y(c.y + c.h)" :width="c.w" :height="c.h" :rx="c.r ?? .8" fill="url(#psHole)" stroke="#b4ada2" stroke-width=".3"/>
-        <path :d="g.sSteel" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25" stroke-linejoin="round"/>
+        <path v-if="!alu" :d="g.sSteel" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25" stroke-linejoin="round"/>
+        <rect v-if="alu && g.ch > 1" :x="g.tb0" :y="Y(g.sy1)" :width="g.tb1 - g.tb0" :height="g.sh" clip-path="url(#psClipS)" class="psec__tb"/>
 
         <!-- Штапик с защёлкой -->
         <path :d="g.bead" fill="url(#psPvc)" stroke="#8f887d" stroke-width=".45" stroke-linejoin="round"/>
@@ -134,25 +162,26 @@ export default {
           <text :x="g.D / 2" :y="Y(0) + 13.5" text-anchor="middle">глубина {{ g.D }}</text>
         </g>
         <g class="psec__dim" :class="{ 'is-hl': hl === 'chambers' }">
-          <text :x="g.D * .5" :y="Y(g.fh * .3) + 1.4" text-anchor="middle" class="psec__in">{{ g.ch }} кам.</text>
+          <text :x="g.D * .5" :y="Y(g.fh * .3) + 1.4" text-anchor="middle" class="psec__in">{{ alu ? (g.ch > 1 ? 'термомост' : 'холодный') : g.ch + ' кам.' }}</text>
         </g>
         <text class="psec__side" :x="-44" :y="Y(g.H) + 4">улица</text>
         <text class="psec__side" :x="g.W + 46" :y="Y(g.H) + 4" text-anchor="end">комната</text>
       </svg>
 
       <!-- Вдоль профиля: откуда берутся длины -->
-      <svg viewBox="0 0 200 104" class="psec__len" role="img" aria-label="Рама, импост и армирование вдоль: припуск на сварку, прибавка импоста, отступы армирования">
+      <svg v-if="!facade" :viewBox="alu ? '0 0 200 84' : '0 0 200 104'" class="psec__len" role="img" aria-label="Рама, импост и армирование вдоль: припуск на сварку, прибавка импоста, отступы армирования">
         <text x="2" y="7" class="psec__lt">Вдоль профиля (длины)</text>
         <!-- Рама / створка: усы 45°, припуск на сварку с торцов, армирование короче на отступ -->
         <text x="2" y="16" class="psec__lt2">рама и створка — рез 45°</text>
         <g class="psec__dim" :class="{ 'is-hl': hl === 'weld_allow' }">
           <path d="M14 25v-4M22 25v-4M14 22.5H22M186 25v-4M178 25v-4M178 22.5H186"/>
-          <text x="100" y="23.5" text-anchor="middle">припуск на сварку {{ L.weld }} мм — с каждого торца</text>
+          <text x="100" y="23.5" text-anchor="middle">{{ alu ? 'припуск на рез' : 'припуск на сварку' }} {{ L.weld }} мм — с каждого торца</text>
         </g>
         <path d="M14 26H186L176 38H24Z" fill="url(#psPvc)" stroke="#8f887d" stroke-width=".5"/>
-        <rect :x="L.f0" y="29.5" :width="L.f1 - L.f0" height="5" rx=".6" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25"/>
-        <g class="psec__scr" :class="{ 'is-hl': hl === 'screw_step_frame' || hl === 'screw_step_sash' }"><circle v-for="x in L.fs" :key="x" :cx="x" cy="32" r="1.1"/></g>
-        <g class="psec__dim" :class="{ 'is-hl': hl === 'reinf_inset' }">
+        <rect v-if="!alu" :x="L.f0" y="29.5" :width="L.f1 - L.f0" height="5" rx=".6" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25"/>
+        <g v-if="!alu" class="psec__scr" :class="{ 'is-hl': hl === 'screw_step_frame' || hl === 'screw_step_sash' }"><circle v-for="x in L.fs" :key="x" :cx="x" cy="32" r="1.1"/></g>
+        <text v-if="alu" x="100" y="46" text-anchor="middle" class="psec__lt2">углы — на закладных уголках, без сварки и армирования</text>
+        <g v-if="!alu" class="psec__dim" :class="{ 'is-hl': hl === 'reinf_inset' }">
           <path :d="'M14 40v4M' + L.f0 + ' 36v8M14 42H' + L.f0 + 'M186 40v4M' + L.f1 + ' 36v8M186 42H' + L.f1"/>
           <text x="100" y="49" text-anchor="middle">армирование = рама − 2 × {{ L.ri }} мм</text>
         </g>
@@ -163,24 +192,39 @@ export default {
           <text x="100" y="67.5" text-anchor="middle">прибавка {{ L.madd }} мм — с каждого торца</text>
         </g>
         <rect x="14" y="70" width="172" height="10" fill="url(#psPvc)" stroke="#8f887d" stroke-width=".5"/>
-        <rect :x="L.m0" y="72.5" :width="L.m1 - L.m0" height="5" rx=".6" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25"/>
-        <g class="psec__scr" :class="{ 'is-hl': hl === 'screw_step_mullion' }"><circle v-for="x in L.ms" :key="x" :cx="x" cy="75" r="1.1"/></g>
-        <g class="psec__dim" :class="{ 'is-hl': hl === 'reinf_inset_mullion' }">
+        <rect v-if="!alu" :x="L.m0" y="72.5" :width="L.m1 - L.m0" height="5" rx=".6" fill="url(#psSteel)" stroke="#5f6974" stroke-width=".25"/>
+        <g v-if="!alu" class="psec__scr" :class="{ 'is-hl': hl === 'screw_step_mullion' }"><circle v-for="x in L.ms" :key="x" :cx="x" cy="75" r="1.1"/></g>
+        <g v-if="!alu" class="psec__dim" :class="{ 'is-hl': hl === 'reinf_inset_mullion' }">
           <path :d="'M14 82v4M' + L.m0 + ' 79v7M14 84H' + L.m0 + 'M186 82v4M' + L.m1 + ' 79v7M186 84H' + L.m1"/>
           <text x="100" y="91" text-anchor="middle">армирование = импост − 2 × {{ L.rim }} мм</text>
         </g>
-        <g class="psec__dim" :class="{ 'is-hl': String(hl).startsWith('screw_step') }">
+        <g v-if="!alu" class="psec__dim" :class="{ 'is-hl': String(hl).startsWith('screw_step') }">
           <text x="100" y="101" text-anchor="middle">● саморезы: у краёв + шаг ≤ {{ L.sf }} / {{ L.ss }} / {{ L.sm }} мм (рама / створка / импост)</text>
         </g>
       </svg>
 
-      <figcaption class="psec__cap">
-        <span><i class="psec__k psec__k--pvc"></i>профиль ПВХ</span><span><i class="psec__k psec__k--st"></i>армирование</span>
+      <figcaption v-if="!facade && !(alu && view === 'photo')" class="psec__cap">
+        <span v-if="alu"><i class="psec__k psec__k--alu"></i>профиль алюминий</span><span v-if="alu && g.ch > 1"><i class="psec__k psec__k--tb"></i>термомост (полиамид)</span>
+        <span v-if="!alu"><i class="psec__k psec__k--pvc"></i>профиль ПВХ</span><span v-if="!alu"><i class="psec__k psec__k--st"></i>армирование</span>
         <span><i class="psec__k psec__k--gl"></i>стеклопакет</span><span><i class="psec__k psec__k--seal"></i>уплотнитель</span>
       </figcaption>
     </figure>
   `,
   setup(props) {
+    const alu = computed(() => props.sys.material === 'alu');
+    const facade = computed(() => props.sys.kind === 'facade');
+    // Сечения по каталогу: артикулы системы, у которых есть файл рисунка (не загрузился — убрать из ленты)
+    const bad = reactive({});
+    const pick = ref('');
+    const src = (sku) => ALU_DIR + encodeURIComponent(sku) + '.png';
+    const shots = computed(() => {
+      const seen = new Set();
+      if (!alu.value) return [];
+      loadAluIndex();
+      const known = aluKnown.value;
+      return props.parts.filter((a) => a.sku && (known ? known.has(a.sku) : !/^AH-/.test(a.sku)) && !bad[a.sku] && !seen.has(a.sku) && seen.add(a.sku));
+    });
+    const cur = computed(() => shots.value.find((a) => a.sku === pick.value) || shots.value[0] || {});
     const num = (v, d) => (Number.isFinite(+v) && +v > 0 ? +v : d);
     const g = computed(() => {
       const s = props.sys;
@@ -273,7 +317,7 @@ export default {
         seal(sx1 - 6.5, sy0 - 3.4, 'u'),           // внутренний притвора — в створке
       ];
       return {
-        D, fh, sh, ov, bite, gap, gmin, gmax, ch, T, gx0, gx1, sx0, sx1, sy0, sy1, gy, H, W,
+        D, fh, sh, ov, bite, gap, gmin, gmax, ch, T, gx0, gx1, sx0, sx1, sy0, sy1, gy, H, W, tb0: D * 0.4, tb1: D * 0.6,
         frame, fCh, fSteel, sash, sCh, sSteel, bead, bh, panes, frames, seals,
       };
     });
@@ -297,6 +341,6 @@ export default {
       };
       return { weld, madd, ri, rim, f0, f1, m0, m1, sf, ss, sm, fs: marks(f0, f1, sf), ms: marks(m0, m1, sm) };
     });
-    return { g, Y, L, view, setView, PHOTO, CALLOUTS };
+    return { g, Y, L, view, setView, PHOTO, CALLOUTS, alu, facade, bad, pick, src, shots, cur };
   },
 };

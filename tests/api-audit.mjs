@@ -55,7 +55,8 @@ const catalog = (await req('GET', '/catalog')).data;
 const white = catalog.colors.find((c) => !c.texture || c.texture === 'plain')?.id;
 const wood = catalog.colors.find((c) => c.texture === 'wood')?.id;
 for (const tpl of TEMPLATES) {
-  const systems = catalog.systems.filter((s) => (s.kind === 'door') === (tpl.kind === 'door'));
+  const kindOf = (k) => (k === 'door' || k === 'facade' ? k : 'window');
+  const systems = catalog.systems.filter((s) => kindOf(s.kind) === kindOf(tpl.kind));
   for (const sys of systems) {
     for (const color of [white, wood]) {
       for (const install of [false, true]) {

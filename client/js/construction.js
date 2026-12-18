@@ -22,6 +22,9 @@ export const SASH_GROUPS = [
     door_out_l: 'Дверь наружу, петли слева',
     door_out_r: 'Дверь наружу, петли справа',
   } },
+  { label: 'Фасад (стойки и ригели)', types: {
+    void: 'Проём без заполнения (под дверь или окно)',
+  } },
 ];
 export const SASH_TYPES = Object.assign({}, ...SASH_GROUPS.map((g) => g.types));
 export const isDoor = (t) => String(t).startsWith('door');
@@ -59,6 +62,12 @@ export const TEMPLATES = [
       shtulp: true, shtulp_active: 1 }) },
   { id: 'door_transom', group: 'Двери', name: 'Дверь с фрамугой', kind: 'door', w: 1000, h: 2550,
     root: (cat) => split('h', [cell('fixed'), cell('door_out_r', { inner: glassOverPanel(cat, 900) })], [400, 2150]) },
+  // Фасад (стойки и ригели): шаблоны видны, когда в базе есть фасадная система. Двери и окна в фасаде — отдельными изделиями в проём
+  { id: 'facade', group: 'Фасад', name: 'Фасад 3 × 2', kind: 'facade', w: 3900, h: 3300,
+    root: () => split('v', [0, 1, 2].map(() => split('h', [cell('fixed'), cell('fixed')], [950, 2350]))) },
+  { id: 'facade_door', group: 'Фасад', name: 'Фасад с проёмом под дверь', kind: 'facade', w: 3900, h: 3300,
+    root: () => split('v', [split('h', [cell('fixed'), cell('fixed')], [950, 2350]), split('h', [cell('fixed'), cell('void')], [950, 2350]),
+      split('h', [cell('fixed'), cell('fixed')], [950, 2350])]) },
 ];
 
 /** Значение по умолчанию из настроек, если оно есть среди активных записей справочника. */
@@ -66,11 +75,13 @@ const pickDefault = (list, id) => (list.some((x) => x.id === id) ? id : list[0]?
 
 export const newConstruction = (catalog, tpl = TEMPLATES[2]) => {
   const door = tpl.kind === 'door';
-  const systems = catalog.systems.filter((s) => (s.kind === 'door') === door);
+  // Фасад (стойки и ригели) — своя система; окно не берёт фасадную, фасад — оконную
+  const kind = door ? 'door' : tpl.kind === 'facade' ? 'facade' : 'window';
+  const systems = catalog.systems.filter((s) => (['door', 'facade'].includes(s.kind) ? s.kind : 'window') === kind);
   const windowsHw = catalog.hardware.filter((h) => h.kind !== 'door');
   const doorHw = catalog.hardware.filter((h) => h.kind === 'door');
   return {
-    system_id: pickDefault(systems.length ? systems : catalog.systems, door ? catalog.settings.default_door_system_id : catalog.settings.default_system_id),
+    system_id: pickDefault(systems.length ? systems : catalog.systems, door ? catalog.settings.default_door_system_id : kind === 'facade' ? null : catalog.settings.default_system_id),
     glass_id: pickDefault(catalog.glass.filter((g) => g.kind !== 'panel'), catalog.settings.default_glass_id),
     hardware_id: pickDefault(windowsHw, catalog.settings.default_hardware_id),
     door_hardware_id: pickDefault(doorHw, catalog.settings.default_door_hardware_id) ?? null,

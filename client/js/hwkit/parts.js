@@ -862,45 +862,37 @@ function stampY(sc, x, z, text) {
   sc.raw('<text transform="translate(' + R(x) + ' ' + R(-z) + ') rotate(-90)' + flipT() + '" font-size="3.6" font-family="Arial, sans-serif" font-weight="700" fill="#59626c" fill-opacity=".85" text-anchor="middle">' + text + '</text>');
 }
 /**
- * 9. Петля створки нижняя SN: Г-образная пластина — крыло на саморезах с двумя пальцами (входят в нижнюю петлю рамы)
- * и второе крыло со скруглённым верхом; регулировка +3/−2 мм.
+ * 9. Петля створки нижняя (лист AGB, 6.4): плоская пластина с волнистой кромкой, сбоку — два пальца Ø6 (входят в профиль створки),
+ * у нижнего пальца — отверстие под саморез.
  */
 function hingeSashBottom() {
-  const sc = scene({ yaw: HY }), H = 56;
-  slab(sc, [-1.2, 6.6], [1, 0], rrect(0, 0, 11, H - 4, [0, 0, 5.5, 5.5]), 2.2, M.steel);
-  onV(sc, [-1.2, 6.6], [1, 0], band(4.4, 6.6, 9, H - 14, 'round', 'round'), '#3b424a', null, 2.22);
-  const o = [-1.2, 6.6], d = [0, -1];
-  slab(sc, o, d, rrect(0, 0, 12, H, [0, 0, 1.6, 1.6]), 2.4, M.steel);
-  screwV(sc, o, d, 6, 21, 2.4, 2.9);
-  screwV(sc, o, d, 6, 35, 2.4, 2.9);
-  stampV(sc, o, d, 9.6, H / 2, 2.42, 'SN', 2.6);
-  for (const z of [9, H - 9]) {
-    solid(sc, YZ(circ(0.6, z, 1.7, 22), -19.5), YZ(circ(0.6, z, 2.5, 22), -18.4), M.steel, { smooth: true });
-    px(sc, circ(0.6, z, 2.5, 22), -18.4, -3.6, M.steel, { smooth: true, caps: false });
+  const sc = scene({ yaw: HY }), H = 60, w = 14, t = 2.4;
+  const edge = [[0, 0], [w, 0], [w, 12], [w - 1.6, 14], [w, 16], [w, H - 16], [w - 2.2, H - 12], [w - 1.2, H - 8], [w, H - 6], [w, H - 2], ...arc(w - 2, H - 2, 2, 0, Math.PI / 2, 3), [0, H]];
+  for (const z of [10, H - 10]) {
+    px(sc, circ(0, z, 3, 22), -15, 0, M.steel, { smooth: true });
+    sc.face(YZ(circ(0, z, 3, 22), -15.01), shade(M.steel, [-1, 0, 0]), '#6f7882');
   }
+  py(sc, edge, -t, 0, M.steel);
+  sinkY(sc, 7, 10, -t, 3);
+  sinkY(sc, 7, H / 2, -t, 2.2);
+  stampY(sc, 9.6, H / 2 + 14, 'SN');
   return sc;
 }
 /**
- * 10. Петля рамы нижняя RN: узкая пластина на раме (саморез, клеймо «RN», два отверстия), палец оси перед ней
- * и литой корпус внизу с винтом регулировки ±2 мм.
+ * 10. Петля рамы нижняя (лист AGB, 6.3): длинная узкая пластина на раме — отверстие, отверстие с зенковкой под саморез
+ * и длинный паз со скруглёнными концами (регулировка по высоте), штифты Ø6 — в раму.
  */
 function hingeFrameBottom() {
-  const sc = scene({ yaw: HY }), H = 64;
-  py(sc, rrect(-6.5, 12, 6.5, H, [0, 0, 2.4, 2.4]), 0, 2.4, M.steel);
-  const o = [-6.5, 0], d = [1, 0];
-  screwV(sc, o, d, 6.5, H - 6.5, 0, 3.2);
-  onY(sc, circ(0, H - 16, 1.4, 16), -0.02, '#15191d');
-  stampV(sc, o, d, 6.5, H - 26, 0.02, 'RN', 3.4);
-  sinkY(sc, 0, 33, 0, 2.6); sinkY(sc, 0, 22, 0, 2.6);
-  // корпус регулировки — вынесен вперёд, винт ±2 мм на лице
-  pz(sc, rrect(-8, -14, 10, 2.4, [2.6, 2.6, 0.8, 0.8], 5), 0, 12.5, M.zinc);
-  onY(sc, circ(-1.5, 6.2, 3.4, 26), -14.01, '#3a4148');
-  onY(sc, circ(-1.5, 6.2, 1.7, 6), -14.02, '#0f1215');
-  // кронштейн к пальцу и палец оси
-  py(sc, rrect(2.4, 12.5, 6.4, 20, [0, 0, 1, 1]), -6, 0, M.zinc);
-  solid(sc, XY(circ(4.4, -8, 4.4, 30), 12.5), XY(circ(4.4, -8, 3.2, 30), 14.5), M.steel, { smooth: true, caps: false });
-  pz(sc, circ(4.4, -8, 3.1, 30), 14.5, H - 12, M.steel, { smooth: true });
-  pz(sc, circ(4.4, -8, 3.16, 30), H - 18, H - 17.3, M.dark, { smooth: true, caps: false });
+  const sc = scene({ yaw: HY }), H = 76, w = 13, t = 2.4;
+  for (const z of [8, H - 30]) {
+    px(sc, circ(1.2, z, 3, 22), -10, 0, M.steel, { smooth: true });
+    sc.face(YZ(circ(1.2, z, 3, 22), -10.01), shade(M.steel, [-1, 0, 0]), '#6f7882');
+  }
+  py(sc, rrect(-w / 2, 0, w / 2, H, [0, 0, 2.6, 2.6]), -t, 0, M.steel);
+  onY(sc, circ(0, H - 7, 1.3, 16), -t - 0.02, '#15191d');
+  sinkY(sc, 0, H - 17, -t, 3.2);
+  onY(sc, band(6, H - 28, -2.6, 2.6, 'round', 'round').map(([a, b]) => [b, a]), -t - 0.01, '#3b424a', '#262b30');
+  onY(sc, band(8, H - 30, -1.4, 1.4, 'round', 'round').map(([a, b]) => [b, a]), -t - 0.02, '#1b1f24');
   return sc;
 }
 /**
@@ -1014,13 +1006,16 @@ function stayAgb(o = {}) {
  * (в неё сверху входит штифт A50790 из опоры на раме) и пластина на саморезах.
  */
 function stayFrameAgb(o = {}) {
-  const A = o.A ?? 220, Z = o.lift ?? 6, sc = scene();
-  const t = 3, r = 4, top = Z + t, low = Z - 44; // толщина рычага, радиус загиба, низ петли
-  // палец в ползун ножниц створки и плоский рычаг до загиба
-  pz(sc, circ(0, 8, 2.6, 22), T + 1.2, Z, M.steel, { smooth: true, caps: false });
-  pz(sc, band(-7, A - r, 1.5, 14.5, 'round', 'flat'), Z, top, M.steel, { sheen: true });
-  onZ(sc, rrect(12, 6.8, Math.max(14, A - 26), 9.2, 0.6), top + 0.01, '#5d666f');
-  rivet(sc, 0, 8, top, 3.2);
+  const A = o.A ?? 220, Z0 = o.lift ?? 6, sc = scene();
+  // как на листе AGB (4): со стороны центра — пластина на ножницах створки (палец — в их ползуне), от неё рычаг ступенькой
+  // поднимается и идёт выше, у петель загнут вниз в петлю
+  const t = 3, r = 4, Z = Z0 + 5, top = Z + t, low = Z - 44; // уровень рычага, толщина, радиус загиба, низ петли
+  pz(sc, circ(0, 8, 2.6, 22), T + 1.2, Z0, M.steel, { smooth: true, caps: false });
+  pz(sc, band(-18, 16, 1.5, 14.5, 'round', 'flat'), Z0, Z0 + t, M.steel, { sheen: true });
+  rivet(sc, 0, 8, Z0 + t, 3.2);
+  py(sc, [[14, Z0], [16, Z0], [24, Z], [24, top], [22, top], [14, Z0 + t]], 1.5, 14.5, M.steel);
+  pz(sc, band(22, A - r, 1.5, 14.5, 'flat', 'flat'), Z, top, M.steel, { sheen: true });
+  onZ(sc, rrect(32, 6.8, Math.max(34, A - 26), 9.2, 0.6), top + 0.01, '#5d666f');
   if (A > 120) stamp(sc, A * 0.5, o.sku || 'A5192', { size: 3.2, z: top });
   // загиб вниз: четверть кольца и полка петли (сечение в x–z, ширина — по y)
   py(sc, [...arc(A - r, top - r, r, Math.PI / 2, 0, 8), [A, low + 6], [A - t, low + 6], ...arc(A - r, top - r, r - t, 0, Math.PI / 2, 8)], 1.5, 14.5, M.steel);

@@ -345,7 +345,8 @@ export function sashKit(cell, colors = {}) {
       cams.push(loc(a)); keepers.push({ d: loc(a), k: l.k, ...(l.sh ? { sh: true } : {}) });
     }
     shareKeeper(keepers);
-    const opt = { L, cams, sku: sg.sku, kind: camKind(sg.sku) };
+    // ножницы на створке AGB — без цапфы на схеме: у петли они соединены с рычагом на раме пластиной
+    const opt = { L, cams: key === 'stay_sash_agb' ? [] : cams, sku: sg.sku, kind: camKind(sg.sku) };
     // ползун ножниц AGB — под палец рычага на раме (длина рычага до шарнира — от угла петель)
     if (key === 'stay_sash_agb' && armPx) opt.slide = (side === 'top' ? W - armPx - at : L - (W - armPx - at));
     if (key === 'drive' && s.handle) {
@@ -371,9 +372,9 @@ export function sashKit(cell, colors = {}) {
     // палец — в их ползуне; на конце рычаг загнут вниз в петлю — она за углом створки, правее привода ножниц в углу
     const st = kit.find((q) => q.key === 'stay_sash_agb');
     const sx = st ? st.at + st.opt.slide : W - armPx;
-    // рычаг чуть приоткрыт вокруг петли — видно, что ножницы из двух частей: конец с пальцем приподнят над ножницами створки на ~18
-    const A = W + 42 - sx, ang = Math.min(5, (Math.atan2(18, A) * 180) / Math.PI);
-    if (stayF && (st || armPx)) kit.push({ key: 'stay_frame_agb', place: [sx, -24], at: 'top', sku: stayF.sku, frame: true, turn: [ang, A + 15, 16], opt: { A, lift: 6, sku: stayF.sku } });
+    // рычаг чуть приоткрыт: со стороны центра — у ножниц створки (вокруг пальца), к углу — выше на ~14
+    const A = W + 42 - sx, ang = Math.min(4, (Math.atan2(14, A) * 180) / Math.PI);
+    if (stayF && (st || armPx)) kit.push({ key: 'stay_frame_agb', place: [sx, -24], at: 'top', sku: stayF.sku, frame: true, turn: [-ang, 0, -6], opt: { A, lift: 6, sku: stayF.sku } });
   }
   // средний прижим без места в расчёте (старые расчёты) — ниже ручки, между ней и нижней петлёй; против его цапфы — своя ответная часть (PN.R / PS.R)
   const mpS = items.find((i) => i.slot === 'mid_press' && i.mount !== 'frame'), mpF = items.find((i) => i.slot === 'mid_press' && i.mount === 'frame');
@@ -409,9 +410,9 @@ export function sashKit(cell, colors = {}) {
       kit.push({ key: 'hinge_frame_top', hinge: 'top', dx: 100, dy: -40, sku: i.sku });
       kit.push({ key: 'pin', hinge: 'top', dx: 68, dy: -44, sku: pinItem?.sku || i.sku });
     } else if (top) kit.push({ key: 'hinge_sash_top', hinge: 'top', dx: 30, dy: -62, sku: i.sku });
-    // нижние петли — у угла створки, одна возле другой: петля створки пальцами к петле рамы
+    // нижние петли — у угла створки, одна возле другой: петля створки пальцами Ø6 — в створку, петля рамы — рядом
     else if (frame) kit.push({ key: 'hinge_frame_bottom', hinge: 'bottom', dx: 78, dy: 44, sku: i.sku });
-    else kit.push({ key: 'hinge_sash_bottom', hinge: 'bottom', dx: 40, dy: 34, sku: i.sku, opt: { mir: true } });
+    else kit.push({ key: 'hinge_sash_bottom', hinge: 'bottom', dx: 40, dy: 30, sku: i.sku });
   }
   const cover = items.find((i) => i.slot === 'cover');
   if (cover && hingeItems.length && agb) {

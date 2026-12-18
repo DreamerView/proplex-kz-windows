@@ -23,12 +23,12 @@ final class AdminController
             // Геометрия систем со створкой по наружной кромке (пусто — общее правило): см. миграцию 091
             'shtulp_gap' => 'in', 'bead_add' => 'in', 'falz_deduct' => 'in', 'threshold_overlap' => 'in', 'reinf_inset_sash' => 'in', 'reinf_inset_sq' => 'in',
             // Алюминий (миграция 093): материал профиля, цена за кг, штапик встык
-            'material' => 's', 'price_kg' => 'fn', 'bead_butt' => 'in',
+            'material' => 's', 'price_kg' => 'fn', 'bead_butt' => 'in', 'data_status' => 's', 'data_source' => 'so', 'data_note' => 'so',
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
             'thickness_mm' => 'fn', 'weight_kg_m' => 'fn', 'j_cm4' => 'fn', 'currency' => 's', 'addon_size' => 'in', 'conn_kind' => 'so', 'conn_face_in' => 'in', 'conn_face_out' => 'in', 'conn_depth_diff' => 'in', 'conn_width' => 'fn', 'conn_engage' => 'fn', 'conn_axis' => 'fn', 'conn_axis_out' => 'fn', 'conn_axis_in' => 'fn', 'pack_qty' => 'fn',
-            'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b',
+            'glass_from' => 'in', 'glass_to' => 'in', 'whip_len' => 'in', 'note' => 'so', 'active' => 'b', 'data_status' => 's', 'data_source' => 'so',
             // Спейсер стеклопакета и его соединители: ширина рамки, вид, бутил нанесён, сборка рамки
             'spacer_w' => 'fn', 'spacer_kind' => 'so', 'spacer_butyl' => 'b', 'spacer_build' => 'so',
             // Комплектация дилерам: продаётся дилерам, цена продажи (тенге; пусто — не предлагается)
@@ -103,6 +103,8 @@ final class AdminController
         'sash_limits.sash_type' => ['turn', 'tilt_turn', 'tilt', 'door'],
         'systems.kind' => ['window', 'door', 'facade'],
         'systems.material' => ['pvc', 'alu'],
+        'systems.data_status' => ['ok', 'est'],
+        'articles.data_status' => ['ok', 'est'],
         'brands.kind' => ['profile', 'hardware'],
         'colors.texture' => ['plain', 'wood'],
         'colors.base' => ['white', 'brown', 'caramel'],
@@ -423,6 +425,7 @@ final class AdminController
         $errors = [];
         // Материал профиля: не прислан при создании системы — ПВХ (как до миграции 093)
         if ($table === 'systems' && $create && !array_key_exists('material', $in)) $in['material'] = 'pvc';
+        if (in_array($table, ['systems', 'articles'], true) && $create && !array_key_exists('data_status', $in)) $in['data_status'] = 'ok';
         foreach (self::TABLES[$table] as $col => $type) {
             if (!array_key_exists($col, $in)) {
                 if ($create && $type === 's') $errors[$col] = 'Обязательное поле';

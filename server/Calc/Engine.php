@@ -114,6 +114,8 @@ final class Engine
     ];
     /** Фасад: линии текущего блока по осям — v: стойки [ось, от, до], h: ригели, void: проёмы у пола [от, до] (см. facadeBars). */
     private array $fac = ['v' => [], 'h' => [], 'void' => []];
+    /** Артикулы-ориентиры (data_status = est), попавшие в расчёт: sku => true */
+    private array $estArts = [];
     /** Расстановка цапф по сторонам из состава фурнитуры для текущей створки: side => количество. */
     private ?array $lockPlan = null;
     /** У выбранной оконной фурнитуры загружен состав — крепёж считается по нему. */
@@ -359,7 +361,8 @@ final class Engine
             'lamination' => array_map(fn($col) => (float)$col['price_per_m'] > 0 ? ['id' => (int)$col['id'], 'name' => $col['name'], 'code' => $col['code'] ?? '', 'hex' => $col['hex'], 'price_per_m' => (float)$col['price_per_m'], 'lam_pct' => (float)($col['lam_pct'] ?? 0)] : null, $this->colors),
             'warnings' => array_values(array_unique(array_merge(
                 $this->noPrice ? ['Не проставлены цены (' . count($this->noPrice) . ' поз.) — посчитаны как 0 ₸: ' . implode('; ', $this->noPrice) . '. Укажите цену в «Материалы и цены»'] : [],
-                array_values(array_diff_key($this->catalog->notices, array_flip($this->noticeSkip))), $this->warnings))),
+                array_values(array_diff_key($this->catalog->notices, array_flip($this->noticeSkip))), $this->warnings, $this->unconfirmedWarnings()))),
+            'unconfirmed' => $this->unconfirmed(),
             'no_price' => $this->noPrice,
             'issues' => $this->issues,
         ];
@@ -4335,6 +4338,8 @@ final class Engine
                 $note = trim($note . ' (' . implode(', ', $tags) . ')');
             }
         }
+        // Артикул-ориентир (data_status = est): попадёт в предупреждение «данные не подтверждены»
+        if (($a['data_status'] ?? 'ok') === 'est') $this->estArts[(string)($a['sku'] ?: $a['name'])] = true;
         [$g, $o] = self::ROLE_META[$a['role']] ?? [$group ?? 'Комплектующие и расходники', $order ?? 46];
         if ($group && $a['role'] === 'kit') [$g, $o] = [$group, $order];
         $qty = $net * (1 + (float)$a['waste_pct'] / 100);
@@ -4347,6 +4352,33 @@ final class Engine
         if (in_array($a['count_mode'] ?? 'item', ['order', 'none'], true)) $this->bom[$key]['count'] = $a['count_mode'];
         // Монтажная лента (tapeArticle): ширина — для закупки (своя ширина изделия — своей строкой)
         if (isset($a['_tape_w'])) $this->bom[$key] += ['tape_w' => (int)$a['_tape_w'], 'tape_own' => !empty($a['_tape_own'])];
+    }
+
+    /** Неподтверждённые данные, на которых посчитано изделие: система-ориентир и артикулы-ориентиры (null — всё подтверждено). */
+    private function unconfirmed(): ?array
+    {
+        $sys = ($this->sys['data_status'] ?? 'ok') === 'est';
+        $arts = array_map('strval', array_keys($this->estArts));
+        if (!$sys && !$arts) return null;
+        return ['system' => $sys, 'note' => $sys ? (string)($this->sys['data_note'] ?? '') : '', 'source' => (string)($this->sys['data_source'] ?? ''), 'articles' => $arts];
+    }
+
+    private function unconfirmedWarnings(): array
+    {
+        $u = $this->unconfirmed();
+        if (!$u) return [];
+        $out = [];
+        if ($u['system']) {
+            $out[] = "Данные системы {$this->sys['name']} не подтверждены поставщиком — расчёт ориентировочный"
+                . ($u['note'] !== '' ? ". Не подтверждено: {$u['note']}" : '') . ($u['source'] !== '' ? ". Источник: {$u['source']}" : '')
+                . '. Сверьте и отметьте «подтверждено» в «Профильных системах»';
+        }
+        if ($u['articles']) {
+            $n = count($u['articles']);
+            $out[] = "Артикулы-ориентиры ($n поз.), которых нет в каталоге поставщика: " . implode(', ', array_slice($u['articles'], 0, 12)) . ($n > 12 ? '…' : '')
+                . ' — замените на артикулы поставщика или подтвердите в «Материалах и ценах»';
+        }
+        return $out;
     }
 
     private function line(string $key, string $group, string $sku, string $name, string $unit, float $price, float $qty, float $net, int $order, ?string $rule = null): void

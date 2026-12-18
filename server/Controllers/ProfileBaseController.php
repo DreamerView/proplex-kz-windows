@@ -31,7 +31,7 @@ final class ProfileBaseController
     {
         $pdo = Database::pdo();
         $brands = $pdo->query('SELECT * FROM ' . self::t('brands') . ' ORDER BY kind, sort, name')->fetchAll();
-        $systems = $pdo->query('SELECT s.id, s.name, s.kind, s.brand, s.brand_id, s.depth_mm, s.active, s.openings,
+        $systems = $pdo->query('SELECT s.id, s.name, s.kind, s.brand, s.brand_id, s.depth_mm, s.active, s.openings, s.data_status,
                 (SELECT COUNT(*) FROM ' . self::t('articles') . ' a WHERE a.system_id = s.id AND a.role IN ("frame","sash","mullion","threshold")) profiles,
                 (SELECT COUNT(*) FROM ' . self::t('articles') . ' a WHERE a.system_id = s.id AND a.role = "bead") beads,
                 (SELECT COUNT(*) FROM ' . self::t('articles') . ' a WHERE a.system_id = s.id AND a.role LIKE "reinf\\_%") reinf,

@@ -128,6 +128,13 @@ final class BaseExchangeController
         unset($row['id']);
         if (!$apply) return $id ?? 0;
         $pdo = Database::pdo();
+        // Запись уже подтверждена в программе (статус «подтверждено» и указан источник) — повторная загрузка базы отметку не сбрасывает
+        if ($id && isset($row['data_status'])) {
+            $cur = $pdo->prepare('SELECT data_status, data_source FROM ' . self::t($t) . ' WHERE id = ?');
+            $cur->execute([$id]);
+            $cur = $cur->fetch();
+            if ($cur && $cur['data_status'] === 'ok' && (string)$cur['data_source'] !== '') unset($row['data_status'], $row['data_source'], $row['data_note']);
+        }
         if ($id) {
             if ($row) $pdo->prepare('UPDATE ' . self::t($t) . ' SET ' . implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($row))) . ' WHERE id = ?')->execute([...array_values($row), $id]);
             return $id;

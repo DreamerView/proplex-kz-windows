@@ -19,6 +19,13 @@ import json, os, datetime
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAT = json.load(open(os.path.join(HERE, 'al_hause_catalog.json'), encoding='utf-8'))
 BRAND = 'AL HAUSE'
+SOURCE = 'Каталог AL HAUSE, черновик 03 (для согласования)'
+# Чего в каталоге нет — поставлено типовыми значениями и ждёт подтверждения поставщиком
+EST_NOTE = {
+    'window': 'нахлёст створки, зазоры и вычеты под стекло, прибавка штапика, длина нарезки уголков и соединителей, уплотнители и метизы, пределы створок, цена за кг',
+    'door': 'нахлёст створки, зазоры и вычеты под стекло, порог и штульп, длина нарезки уголков, уплотнители и метизы, пределы створок, цена за кг',
+    'facade': 'вычет стекла от оси, опоры под стекло, длина вставок и закладных, шаг крепежа прижимной планки, уплотнители, цена за кг',
+}
 WHIP = 6000
 PRICE_KG = {'cold': 3000, 'warm': 3600, 'facade': 3200}   # ₸/кг, ориентир — в каталоге цен нет
 LAP = {'cold': 7, 'warm': 8}                               # нахлёст створки на раму сверх упора, мм — допущение
@@ -37,7 +44,8 @@ def art(series, sku, role, dims=None, note=None, **kw):
     name, wall, mass = card(series, sku)
     a = {'role': role, 'category': None, 'sku': sku, 'name': f'{name} {sku}', 'unit': 'м', 'price': 0, 'currency': 'KZT', 'waste_pct': 5,
          'thickness_mm': wall, 'weight_kg_m': mass, 'dims': dims, 'whip_len': WHIP,
-         'note': (note + ' · ' if note else '') + f'каталог AL HAUSE, серия {series}; стенка {wall} мм', 'active': 1, 'count_mode': 'item'}
+         'note': (note + ' · ' if note else '') + f'каталог AL HAUSE, серия {series}; стенка {wall} мм', 'active': 1, 'count_mode': 'item',
+         'data_status': 'ok', 'data_source': SOURCE + f', серия {series}'}
     a.update(kw)
     if role == 'kit':  # нарезается из хлыста: расход в метрах, без отхода на раскрой
         a.update(category='Комплектующие и крепёж', waste_pct=0)
@@ -49,7 +57,9 @@ def art(series, sku, role, dims=None, note=None, **kw):
 def own(sku, name, role, unit, price, note, **kw):
     """Позиция, которой в каталоге нет (уплотнитель и т. п.) — у системы своя, цена — ориентир."""
     a = {'role': role, 'category': None, 'sku': sku, 'name': name, 'unit': unit, 'price': price, 'currency': 'KZT', 'waste_pct': 5,
-         'note': note, 'active': 1, 'count_mode': 'item'}
+         'note': note, 'active': 1, 'count_mode': 'item',
+         # условная позиция: в каталоге поставщика такого артикула нет
+         'data_status': 'est', 'data_source': None}
     a.update(kw)
     return a
 
@@ -96,6 +106,7 @@ def base_system(code, name, kind, grp, depth, frame_h, sash_h, mullion_h, fin, g
     warm = grp == 'warm'
     s = {
         'code': code, 'name': name, 'kind': kind, 'material': 'alu', 'price_kg': PRICE_KG[grp],
+        'data_status': 'est', 'data_source': SOURCE, 'data_note': EST_NOTE[kind],
         'openings': {'window': 'turn,tilt_turn,tilt,shtulp', 'door': 'door_in,door_out,shtulp', 'facade': ''}[kind],
         'depth_mm': depth, 'chambers': 3 if warm else 1, 'glass_min': glass[0], 'glass_max': glass[1],
         'frame_h': frame_h, 'sash_h': sash_h, 'mullion_h': mullion_h,
@@ -349,6 +360,7 @@ xj('AH-XJ85K', 'AL HAUSE XJ-85K', 'window', 85, 380,
    P85F, P85S, x85_extra())
 wide85 = {'role': 'frame', 'category': None, 'sku': 'XJ-85K11', 'name': 'Рама широкая XJ-85K11', 'unit': 'м', 'price': 0, 'currency': 'KZT', 'waste_pct': 5,
           'thickness_mm': 1.6, 'weight_kg_m': 1.871, 'dims': '76.5x85', 'whip_len': WHIP, 'active': 1, 'count_mode': 'item',
+          'data_status': 'est', 'data_source': SOURCE + ', стр. 65 — артикул уточнить',
           'note': 'В каталоге (стр. 65) карточка подписана XJ-85K01, оболочки XJ-85K11A + XJ-65K11B — артикул уточнить. Комната 57 / улица 76,5; камеры 42,5; стенка 1,6 мм'}
 xj('AH-XJ85K-D', 'AL HAUSE XJ-85K дверь (широкая рама)', 'door', 85, 381,
    [wide85],

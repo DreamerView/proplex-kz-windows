@@ -65,7 +65,7 @@ export default {
             <span>{{ open[b.id] ? '▾' : '▸' }}</span> {{ b.name }} <small class="muted">{{ b.systems.length }}</small></button>
           <template v-if="open[b.id]">
             <button v-for="s in b.systems" :key="s.id" class="bt-sys" :class="{ 'is-active': sel.sys === s.id, 'is-off': !+s.active }" @click="pickSys(s.id)">
-              {{ s.kind === 'door' ? '🚪' : s.kind === 'facade' ? '▦' : '▢' }} {{ shortName(s.name, b.name) }}</button>
+              {{ s.kind === 'door' ? '🚪' : s.kind === 'facade' ? '▦' : '▢' }} {{ shortName(s.name, b.name) }}<span v-if="s.data_status === 'est'" class="bt-est" title="Данные не подтверждены">?</span></button>
           </template>
         </div>
         <div v-if="tree.no_brand?.systems.length" class="bt-brand"><span class="muted small">Без бренда</span>
@@ -167,7 +167,8 @@ export default {
           <div class="card bases__syshead">
             <div>
               <span class="muted small">{{ base.system.brand || 'без бренда' }} ›</span>
-              <h2 class="card__title">{{ base.system.name }} <small class="muted">{{ base.system.kind === 'door' ? 'дверная' : base.system.kind === 'facade' ? 'фасад (стойки и ригели)' : 'оконная' }}{{ base.system.material === 'alu' ? ' · алюминий' : '' }} · {{ base.system.depth_mm }} мм</small></h2>
+              <h2 class="card__title">{{ base.system.name }} <small class="muted">{{ base.system.kind === 'door' ? 'дверная' : base.system.kind === 'facade' ? 'фасад (стойки и ригели)' : 'оконная' }}{{ base.system.material === 'alu' ? ' · алюминий' : '' }} · {{ base.system.depth_mm }} мм</small>
+                <span v-if="base.system.data_status === 'est'" class="pill pill--amber" title="Данные системы не подтверждены поставщиком — расчёт ориентировочный. Отметка — на вкладке «Параметры»">данные не подтверждены</span></h2>
             </div>
             <div class="btn-row btn-row--tight">
               <label class="check check--sm"><input type="checkbox" :checked="!!+base.system.active" @change="saveSys({ active: $event.target.checked })"> включена</label>
@@ -191,6 +192,12 @@ export default {
                   <input type="checkbox" :checked="!!+base.system.seal_pulled" @change="saveSys({ seal_pulled: $event.target.checked ? 1 : 0 })"> протянутый уплотнитель</label>
                 <label class="check check--sm bases__chk" title="Штапик и уплотнитель остекления — парой по таблице «штапик × уплотнитель → толщина» (Правила конструктора → Штапики)">
                   <input type="checkbox" :checked="!!+base.system.bead_table" @change="saveSys({ bead_table: $event.target.checked ? 1 : 0 })"> штапик по таблице</label>
+              </div>
+              <div class="bases__dstat" :class="{ 'is-est': base.system.data_status === 'est' }">
+                <label class="bases__name" title="Ориентир — значения поставлены типовыми, а не из каталога или расчёта поставщика: в расчёте изделия будет предупреждение">Данные системы
+                  <select :value="base.system.data_status || 'ok'" @change="saveSys({ data_status: $event.target.value })"><option value="ok">подтверждены</option><option value="est">ориентир — не подтверждены</option></select></label>
+                <label class="bases__name">Источник данных<input :value="base.system.data_source || ''" placeholder="каталог, редакция, дата" @change="saveSys({ data_source: $event.target.value.trim() || null })"></label>
+                <label v-if="base.system.data_status === 'est'" class="bases__name">Что не подтверждено<input :value="base.system.data_note || ''" placeholder="нахлёсты, вычеты, цены…" @change="saveSys({ data_note: $event.target.value.trim() || null })"></label>
               </div>
               <div class="bases__pwrap">
               <div class="bases__pform">
@@ -221,7 +228,7 @@ export default {
                 <h4 class="cx-h">{{ g.label }}</h4>
                 <p v-if="!g.items.length" class="muted small">— нет —</p>
                 <table v-else class="table table--dense"><tbody><tr v-for="a in g.items" :key="a.id" :class="{ muted: !+a.active }">
-                  <td class="w-sku"><b>{{ a.sku }}</b></td><td>{{ a.name }}</td><td class="r nowrap">{{ money(a.price) }}/{{ a.unit }}</td><td class="r muted small">{{ a.whip_len ? a.whip_len / 1000 + ' м хлыст' : '' }}</td></tr></tbody></table>
+                  <td class="w-sku"><b>{{ a.sku }}</b></td><td>{{ a.name }} <span v-if="a.data_status === 'est'" class="pill pill--amber" :title="'Артикул-ориентир: нет в каталоге поставщика'">ориентир</span><small v-if="a.data_source" class="muted"> · {{ a.data_source }}</small></td><td class="r nowrap">{{ money(a.price) }}/{{ a.unit }}</td><td class="r muted small">{{ a.whip_len ? a.whip_len / 1000 + ' м хлыст' : '' }}</td></tr></tbody></table>
               </div>
               <router-link :to="'/catalog/articles?sys=' + base.system.id" class="btn btn--ghost btn--xs">Править цены и артикулы → «Материалы и цены»</router-link>
             </template>
@@ -271,7 +278,7 @@ export default {
             <template v-if="tab === 'addons'">
               <p class="muted small">Доборы, соединители, пилястры, штульп и раздвижные комплектующие: свои у системы и общие для бренда «{{ base.system.brand }}» (или для всех).</p>
               <table class="table table--dense"><tbody><tr v-for="a in base.addons" :key="a.id" :class="{ muted: !+a.active }"><td class="small">{{ CONN[a.conn_kind] || 'добор' }}</td>
-                <td class="w-sku"><b>{{ a.sku }}</b></td><td>{{ a.name }}</td><td class="small muted">{{ a.system_id ? 'своя система' : a.fit_brand ? 'бренд ' + a.fit_brand : 'общий' }}</td><td class="r nowrap">{{ money(a.price) }}/{{ a.unit }}</td></tr></tbody></table>
+                <td class="w-sku"><b>{{ a.sku }}</b></td><td>{{ a.name }} <span v-if="a.data_status === 'est'" class="pill pill--amber" title="Артикул-ориентир: нет в каталоге поставщика">ориентир</span></td><td class="small muted">{{ a.system_id ? 'своя система' : a.fit_brand ? 'бренд ' + a.fit_brand : 'общий' }}</td><td class="r nowrap">{{ money(a.price) }}/{{ a.unit }}</td></tr></tbody></table>
               <router-link to="/catalog/addons" class="btn btn--ghost btn--xs">Доборы и соединители → «Материалы и цены»</router-link>
             </template>
 
@@ -375,7 +382,7 @@ export default {
       try {
         await api.adminUpdate('systems', base.value.system.id, data);
         await loadSys(base.value.system.id);
-        if (['brand_id', 'active', 'name', 'kind'].some((k) => k in data)) await loadTree();
+        if (['brand_id', 'active', 'name', 'kind', 'data_status'].some((k) => k in data)) await loadTree();
         flash('Сохранено');
       } catch (e) { fail(e); }
     }

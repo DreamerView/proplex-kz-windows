@@ -5123,7 +5123,8 @@ export default {
       const tt = r.totals || {};
       // у дилера в КП — цена для его клиента (его цена + его наценка)
       return { name: name || 'Изделие', quantity: +tt.quantity || 1, total_price: +(dealer ? tt.retail_total ?? tt.price_total : tt.price_total) || 0,
-        snapshot: { geometry: r.geometry, description: r.description, totals: { breakdown: tt.breakdown || {}, laminated: !!tt.laminated } } };
+        snapshot: { geometry: r.geometry, description: r.description, totals: { breakdown: tt.breakdown || {}, laminated: !!tt.laminated },
+          ...(r.system?.material === 'alu' ? { system: { material: 'alu' } } : {}) } };
     }
     /**
      * Чертёж на печать (алюминий) — без цен. Одно изделие — с экрана; несколько изделий расчёта — все на одном чертеже

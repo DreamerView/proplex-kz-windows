@@ -392,7 +392,7 @@ final class Engine
                     $sections, array_keys($sections))),
             ],
             'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers'], 'hw_axis' => (int)($s['hw_axis'] ?? 0) ?: null,
-                'door_backset' => (int)($s['door_backset'] ?? 0) ?: null] + (in_array($s['thermal'] ?? '', ['cold', 'warm'], true) ? ['thermal' => $s['thermal']] : []),
+                'door_backset' => (int)($s['door_backset'] ?? 0) ?: null] + (in_array($s['thermal'] ?? '', ['cold', 'warm'], true) ? ['thermal' => $s['thermal']] : []) + (($s['material'] ?? 'pvc') === 'alu' ? ['material' => 'alu'] : []),
             'description' => $this->describe($c, $W, $H),
             // Окно «Монтаж»: что выбрано на самом деле (с учётом «по умолчанию») и количества услуг по изделию
             'mount' => $this->mount ? [

@@ -20,6 +20,7 @@ export default {
         <span v-if="kp.draft" class="kp-draft-note" title="Сохраните расчёт в заказ клиента — КП будет на клиента и с номером заказа">Расчёт не сохранён — {{ o.client?.name && o.client.name !== 'Частное лицо' ? 'КП по экрану, без номера заказа' : 'заказчик «Частное лицо»' }}</span>
         <label class="check"><input type="checkbox" v-model="showUnit"> Цена за единицу</label>
         <label class="check"><input type="checkbox" v-model="showDims"> Размеры на эскизах</label>
+        <label class="check" title="Витражи и другие большие изделия — эскиз на всю ширину листа, описание под ним"><input type="checkbox" v-model="bigDraw"> Большие изделия крупно</label>
         <label class="check"><input type="checkbox" v-model="showParts"> Изделие / стекло / сборка / монтаж</label>
         <button class="btn" @click="print">Печать / сохранить в PDF</button>
       </div>
@@ -50,7 +51,7 @@ export default {
 
         <p class="kp__intro">{{ intro }}</p>
 
-        <section v-for="(it, i) in o.items" :key="it.id" class="kp-item">
+        <section v-for="(it, i) in o.items" :key="it.id" class="kp-item" :class="{ 'kp-item--big': kpBig(it) }" :style="kpBig(it) ? { '--kp-h': kpBig(it) } : null">
           <div class="kp-item__num">{{ i + 1 }}</div>
           <div class="kp-item__drawing">
             <window-drawing v-if="it.snapshot" :geometry="it.snapshot.geometry" :compact="!showDims" :show-locks="false" clean/>
@@ -134,6 +135,17 @@ export default {
     const error = ref('');
     const showUnit = ref(true);
     const showDims = ref(true);
+    /** Из чего изделия в КП: все алюминиевые — «алюминиевого профиля», есть и те и другие — оба, иначе ПВХ. */
+    const kpProfile = (items) => { const a = (items || []).map((it) => it.snapshot?.system?.material === 'alu'); return a.length && a.every(Boolean) ? 'алюминиевого профиля' : a.some(Boolean) ? 'ПВХ- и алюминиевого профиля' : 'ПВХ-профиля'; };
+    /** Крупное изделие (витраж, портал): эскиз на всю ширину листа, данные — под ним. → высота эскиза (мм) или null. */
+    const bigDraw = ref(true);
+    const kpBig = (it) => {
+      const g = it?.snapshot?.geometry;
+      if (!bigDraw.value || !g || g.item) return null;
+      const m = Math.max(+g.width || 0, +g.height || 0);
+      if (m < 2500 && (g.cells || []).length < 6) return null;
+      return Math.round(Math.min(200, Math.max(130, (m / 4000) * 190))) + 'mm';
+    };
     const o = computed(() => kp.value?.order);
     const c = computed(() => kp.value?.company || {});
     const showParts = ref(false);
@@ -158,7 +170,7 @@ export default {
         const s = t.replace(/\{работы\}/gi, work);
         return noInstall.value ? s.replace(/изготовить,\s*поставить\s+и\s+смонтировать/gi, work) : s;
       }
-      return `Благодарим за обращение! Предлагаем изготовить и ${hasInstall.value ? 'установить' : 'поставить'} светопрозрачные конструкции из ПВХ-профиля по следующей спецификации:`;
+      return `Благодарим за обращение! Предлагаем изготовить и ${hasInstall.value ? 'установить' : 'поставить'} светопрозрачные конструкции из ${kpProfile(o.value?.items)} по следующей спецификации:`;
     });
     /** Строки без монтажа: этапы — любые про монтаж, остальные — только те, что о монтаже целиком («Монтаж начинается…»). */
     const dropInstall = (list, any) => (noInstall.value ? list.filter((x) => !(any ? /монтаж/i : /^монтаж/i).test(x)) : list);
@@ -240,7 +252,7 @@ export default {
         error.value = e.message;
       }
     });
-    return { kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, print: () => window.print(),
+    return { bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, print: () => window.print(),
       isObj, docTitle, intro, stages, sched, warranty, risks, exclusions, totalRows, pctText };
   },
 };

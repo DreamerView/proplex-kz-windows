@@ -310,6 +310,12 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
 .kp-item__num { font-weight: 700; color: #1f6feb; font-size: 15px; }
 .kp-item__drawing { display: grid; justify-items: center; gap: 2px; }
 .kp-item__drawing .drawing { max-height: 80mm; }
+/* Крупное изделие (витраж, портал): эскиз на всю ширину листа, описание и цена — под ним */
+.kp-item--big { grid-template-columns: 22px minmax(0, 1fr) 32mm; }
+.kp-item--big .kp-item__drawing { grid-column: 2 / 4; grid-row: 1; }
+.kp-item--big .kp-item__drawing .drawing { max-height: var(--kp-h, 150mm); }
+.kp-item--big .kp-item__info { grid-column: 2; grid-row: 2; }
+.kp-item--big .kp-item__price { grid-column: 3; grid-row: 2; }
 .kp-item__info h3 { margin: 0 0 6px; font-size: 14px; }
 .specs--kp { font-size: 12px; }
 .kp-item__price { text-align: right; display: grid; align-content: start; gap: 4px; }
@@ -363,6 +369,8 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--c
   .kp { padding: 16px; }
   .kp-item { grid-template-columns: 22px 1fr; }
   .kp-item__info, .kp-item__price { grid-column: 2; }
+  .kp-item--big { grid-template-columns: 22px 1fr; }
+  .kp-item--big .kp-item__drawing, .kp-item--big .kp-item__info, .kp-item--big .kp-item__price { grid-column: 2; grid-row: auto; }
   .kp__terms { grid-template-columns: 1fr; }
   .kp-obj-grid { grid-template-columns: 1fr; }
 }

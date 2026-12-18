@@ -25,6 +25,7 @@ export default {
         <span v-if="!orderId" class="kp-draft-note">Расчёт ещё не в заказе — КП по экрану</span>
         <label class="check"><input type="checkbox" v-model="showUnit"> Цена за штуку</label>
         <label class="check"><input type="checkbox" v-model="showDims"> Размеры на эскизах</label>
+        <label class="check" title="Витражи и другие большие изделия — эскиз на всю ширину листа, описание под ним"><input type="checkbox" v-model="bigDraw"> Большие изделия крупно</label>
         <label class="check" title="Строкой внизу КП: «Изготовитель: …» — если клиенту важно, чей завод"><input type="checkbox" v-model="showMaker" @change="saveMaker"> Указать изготовителя</label>
         <label v-if="orderId" class="dkp-mk" title="Наценка только для этого КП — в заказе не меняется">Наценка, %
           <input type="number" inputmode="decimal" min="0" max="1000" step="1" :value="kp.markup_pct" @change="reMarkup($event.target.value)"></label>
@@ -52,9 +53,9 @@ export default {
           <div v-if="kp.client?.address"><span class="kp__label">Адрес</span>{{ kp.client.address }}</div>
         </section>
 
-        <p class="kp__intro">Благодарим за обращение! Предлагаем изготовить и {{ hasInstall ? 'установить' : 'поставить' }} светопрозрачные конструкции из ПВХ-профиля по следующей спецификации:</p>
+        <p class="kp__intro">Благодарим за обращение! Предлагаем изготовить и {{ hasInstall ? 'установить' : 'поставить' }} светопрозрачные конструкции из {{ kpProfile(kp.items) }} по следующей спецификации:</p>
 
-        <section v-for="(it, i) in kp.items" :key="it.id" class="kp-item">
+        <section v-for="(it, i) in kp.items" :key="it.id" class="kp-item" :class="{ 'kp-item--big': kpBig(it) }" :style="kpBig(it) ? { '--kp-h': kpBig(it) } : null">
           <div class="kp-item__num">{{ i + 1 }}</div>
           <div class="kp-item__drawing">
             <window-drawing v-if="it.snapshot?.geometry" :geometry="it.snapshot.geometry" :compact="!showDims" :show-locks="false" clean/>
@@ -98,6 +99,17 @@ export default {
     const error = ref('');
     const showUnit = ref(true);
     const showDims = ref(true);
+    /** Из чего изделия в КП: все алюминиевые — «алюминиевого профиля», есть и те и другие — оба, иначе ПВХ. */
+    const kpProfile = (items) => { const a = (items || []).map((it) => it.snapshot?.system?.material === 'alu'); return a.length && a.every(Boolean) ? 'алюминиевого профиля' : a.some(Boolean) ? 'ПВХ- и алюминиевого профиля' : 'ПВХ-профиля'; };
+    /** Крупное изделие (витраж, портал): эскиз на всю ширину листа, данные — под ним. → высота эскиза (мм) или null. */
+    const bigDraw = ref(true);
+    const kpBig = (it) => {
+      const g = it?.snapshot?.geometry;
+      if (!bigDraw.value || !g || g.item) return null;
+      const m = Math.max(+g.width || 0, +g.height || 0);
+      if (m < 2500 && (g.cells || []).length < 6) return null;
+      return Math.round(Math.min(200, Math.max(130, (m / 4000) * 190))) + 'mm';
+    };
     const orderId = computed(() => route.params.id || null);
     // «Изготовитель: …» — по выбору дилера, запоминается в этом браузере
     const showMaker = ref(false);
@@ -142,6 +154,6 @@ export default {
       await load(route.query.markup ?? undefined);
       if (kp.value && route.query.print) { await nextTick(); setTimeout(() => window.print(), 300); }
     });
-    return { kp, error, showUnit, showDims, showMaker, saveMaker, maker, orderId, qty, hasInstall, reMarkup, DESC, money, date, amountInWords, print: () => window.print() };
+    return { kpProfile, bigDraw, kpBig, kp, error, showUnit, showDims, showMaker, saveMaker, maker, orderId, qty, hasInstall, reMarkup, DESC, money, date, amountInWords, print: () => window.print() };
   },
 };

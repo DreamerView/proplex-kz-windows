@@ -2,7 +2,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { auth, can } from '../auth.js';
-import { money, date, shortNo } from '../format.js';
+import { money, date, shortNo, matTag } from '../format.js';
 import ClientPicker from '../components/ClientPicker.js';
 import ShopNow from '../components/ShopNow.js';
 import Ico, { lockTitle } from '../components/Ico.js';
@@ -109,7 +109,7 @@ export default {
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
                 <small v-else-if="o.install_date && !['done', 'lost'].includes(o.status)" :class="{ 'is-today': o.install_date === todayIso, 'is-late': o.install_date < todayIso && o.status !== 'installing' }">монтаж {{ date(o.install_date) }}</small></td>
               <td class="ord-t__st"><span class="ord-st" :class="'ord-st--' + stKind(o.status)">{{ o.status_label }}</span></td>
-              <td class="c">{{ +o.items_qty || '—' }}</td>
+              <td class="c">{{ +o.items_qty || '—' }}<span v-if="+o.n_alu || +o.n_pvc" class="mat-tags"><em v-if="+o.n_alu" class="mat-tag mat-tag--alu" title="В заказе есть алюминиевые изделия">ALU</em><em v-if="+o.n_pvc" class="mat-tag mat-tag--pvc" title="В заказе есть изделия из ПВХ">ПВХ</em></span></td>
               <td class="c ord-t__m2">{{ +o.items_m2 ? m2(o.items_m2) : '—' }}</td>
               <td class="c ord-t__sum">{{ money(o.total) }}</td>
               <td class="c ord-t__paid">
@@ -138,7 +138,7 @@ export default {
                     <router-link v-for="(it, i) in open[o.id].items" :key="it.id" :to="'/orders/' + o.id + '/items/' + it.id" class="ord-x__it" :title="'Открыть «' + it.name + '» в конструкторе'">
                       <span class="ord-x__pic"><window-drawing v-if="it.snapshot" :geometry="it.snapshot.geometry" compact/></span>
                       <span class="ord-x__qty" :class="{ 'is-many': +it.quantity > 1 }">{{ +it.quantity || 1 }} шт</span>
-                      <span class="ord-x__nm">{{ i + 1 }}. {{ it.name }}</span>
+                      <span class="ord-x__nm">{{ i + 1 }}. {{ it.name }} <em v-if="matTag(it.snapshot)" class="mat-tag" :class="matTag(it.snapshot) === 'ALU' ? 'mat-tag--alu' : 'mat-tag--pvc'" :title="matTag(it.snapshot) === 'ALU' ? 'Алюминий' : 'ПВХ-профиль'">{{ matTag(it.snapshot) }}</em></span>
                       <small>{{ it.snapshot?.description?.size || '' }}</small>
                     </router-link>
                   </div>
@@ -481,7 +481,7 @@ export default {
         leadBusy.value = false;
       }
     }
-    return { lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

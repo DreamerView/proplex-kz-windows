@@ -182,6 +182,7 @@ final class CrmController
         $oneK = $only !== null ? ' AND k.order_id = ' . (int)$only : '';
         $stmt = Database::pdo()->prepare("SELECT o.*, cl.name AS client_name, cl.phone AS client_phone, dcl.name AS dealer_name,
                 COALESCE(i.items_sum, 0) AS items_sum, COALESCE(i.items_cost, 0) AS items_cost, COALESCE(i.items_qty, 0) AS items_qty, ROUND(COALESCE(i.items_m2, 0), 2) AS items_m2,
+                COALESCE(i.n_alu, 0) AS n_alu, COALESCE(i.n_pvc, 0) AS n_pvc,
                 COALESCE(pay.paid, 0) AS paid,
                 COALESCE(oc.bill_fix, 0) AS bill_fix, COALESCE(oc.bill_pct, 0) AS bill_pct, COALESCE(oc.own_fix, 0) AS own_fix, COALESCE(oc.own_pct, 0) AS own_pct,
                 COALESCE(oc.sale_fix, 0) AS sale_fix, COALESCE(kc.kit_cost, 0) AS kit_cost
@@ -196,8 +197,11 @@ final class CrmController
             LEFT JOIN (SELECT k.order_id, SUM(k.qty * a.price) kit_cost FROM $oc k JOIN $ar a ON a.id = k.article_id
                 WHERE k.kind = 'kit'$oneK GROUP BY k.order_id) kc ON kc.order_id = o.id
             LEFT JOIN (SELECT order_id, SUM(total_price) items_sum, SUM(total_cost) items_cost, SUM(quantity) items_qty,
-                    SUM(quantity * COALESCE(JSON_EXTRACT(construction, '$.width'), 0) * COALESCE(JSON_EXTRACT(construction, '$.height'), 0)) / 1000000 items_m2
-                FROM $c WHERE order_id IS NOT NULL$one GROUP BY order_id) i ON i.order_id = o.id
+                    SUM(quantity * COALESCE(JSON_EXTRACT(construction, '$.width'), 0) * COALESCE(JSON_EXTRACT(construction, '$.height'), 0)) / 1000000 items_m2,
+                    SUM(CASE WHEN sy.material = 'alu' THEN 1 ELSE 0 END) n_alu, SUM(CASE WHEN sy.id IS NOT NULL AND sy.material <> 'alu' THEN 1 ELSE 0 END) n_pvc
+                FROM $c LEFT JOIN " . Database::table('systems') . " sy ON sy.id = JSON_VALUE(construction, '$.system_id')
+                        AND COALESCE(JSON_VALUE(construction, '$.item'), '') = ''
+                    WHERE order_id IS NOT NULL$one GROUP BY order_id) i ON i.order_id = o.id
             LEFT JOIN (SELECT order_id, SUM(amount) paid FROM $p WHERE 1 = 1$one GROUP BY order_id) pay ON pay.order_id = o.id
             WHERE $where ORDER BY o.created_at DESC, o.id DESC LIMIT 1000");
         $stmt->execute($args);

@@ -20,6 +20,7 @@ import { slotIcon, kitIcon, kitIconKey } from '../hwkit/icons.js';
 import { countryFlag } from '../flags.js';
 import { RAL, ralCode, ralHex, ralName } from '../ral.js';
 import { ALU_GROUPS, ALU_TEMPLATES, DOOR_SETS, doorSetRows } from '../aluTemplates.js';
+import { PVC_GROUPS, PVC_SIZES, sizedTpl } from '../pvcTemplates.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
   joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps, connAngle } from '../construction.js';
 
@@ -82,6 +83,9 @@ export default {
       <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
       <teleport to="#topbar-slot" v-if="topReady && vis.tpl">
         <div class="tpl-bar">
+          <button type="button" class="tpl-btn tpl-btn--pvc" title="ПВХ: каталог шаблонов с типовыми размерами — окна, балкон, двери, раздвижные" @click="pvcDlg = true">
+            <b>ПВХ</b><span>Каталог</span>
+          </button>
           <button v-if="hasAlu" type="button" class="tpl-btn tpl-btn--alu" title="Алюминий: каталог шаблонов — двери, окна и витражи, раздвижные, фасад; дверные комплектации" @click="aluDlg = true">
             <b>AL</b><span>Алюминий</span>
           </button>
@@ -487,6 +491,7 @@ export default {
                 <tpl-icon v-else-if="p.tpl" :tpl="p.tpl" :catalog="catalog"/>
               </span>
               <span class="prod-card__qty" :class="{ 'is-many': p.qty > 1 }">{{ p.qty }} шт</span>
+              <em v-if="prodMat(i)" class="mat-tag prod-card__mat" :class="prodMat(i) === 'ALU' ? 'mat-tag--alu' : 'mat-tag--pvc'" :title="prodMat(i) === 'ALU' ? 'Алюминий' : 'ПВХ-профиль'">{{ prodMat(i) }}</em>
               <span class="prod-card__nm" :class="{ 'is-auto': !p.named }">{{ p.name }}</span>
               <span class="prod-card__acts">
                 <button type="button" class="prod-card__btn" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(i)">⧉</button>
@@ -1329,8 +1334,31 @@ export default {
       <!-- Уплотнитель: протянутый в профиль или отдельная резина — под прижим (притвор) и под стеклопакет -->
       <teleport to="body">
         <!-- Алюминий: каталог шаблонов. Нажали на карточку — шаблон встаёт в конструктор с алюминиевой системой нужного вида -->
+        <!-- ПВХ: каталог шаблонов с типовыми размерами. Нажали на размер — шаблон встаёт в конструктор в этом размере -->
+        <div v-if="pvcDlg" class="modal-back" @click.self="pvcDlg = false" @keydown.esc="pvcDlg = false">
+          <div class="modal alu-dlg alu-dlg--pvc" role="dialog" aria-modal="true" aria-label="ПВХ: каталог шаблонов">
+            <div class="modal__head"><b>ПВХ — каталог шаблонов</b>
+              <button type="button" class="btn btn--sm btn--ghost" @click="pvcDlg = false">✕</button></div>
+            <div class="alu-dlg__body">
+              <div class="seg alu-dlg__tabs">
+                <button v-for="g in pvcGroups" :key="g.id" type="button" :class="{ 'is-active': pvcTab === g.id }" @click="pvcTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
+              </div>
+              <div class="alu-dlg__grid alu-dlg__grid--sz">
+                <div v-for="t in pvcList" :key="t.id" class="alu-card alu-card--sz">
+                  <button type="button" class="alu-card__pic" :title="'Поставить «' + t.name + '» ' + t.w + ' × ' + t.h" @click="applyPvc(t, [t.w, t.h])"><tpl-icon :tpl="t" :catalog="catalog"/></button>
+                  <b>{{ t.name }}</b>
+                  <div class="alu-card__sizes">
+                    <button v-for="s in pvcSizes(t)" :key="s.join('x')" type="button" class="chip" :class="{ 'is-def': s[0] === t.w && s[1] === t.h }" @click="applyPvc(t, s)">{{ s[0] }} × {{ s[1] }}</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="modal__foot"><span class="muted small">Типовые размеры, мм (ширина × высота). Размер, цвет и заполнение можно поменять после выбора.</span>
+              <button type="button" class="btn btn--sm" @click="pvcDlg = false">Закрыть</button></div>
+          </div>
+        </div>
         <div v-if="aluDlg" class="modal-back" @click.self="aluDlg = false" @keydown.esc="aluDlg = false">
-          <div class="modal alu-dlg" role="dialog" aria-modal="true" aria-label="Алюминий: каталог шаблонов">
+          <div class="modal alu-dlg alu-dlg--alu" role="dialog" aria-modal="true" aria-label="Алюминий: каталог шаблонов">
             <div class="modal__head"><b>Алюминий — каталог шаблонов</b>
               <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
             <div class="alu-dlg__body">
@@ -2402,6 +2430,24 @@ export default {
         : s.kind !== 'door' && s.kind !== 'facade' && /раздвиж/i.test(s.name) === (group === 'slide'));
       const list = aluSystems.value.filter(ok);
       return list.find((s) => +s.id === +c.value?.system_id) || list[0] || null;
+    }
+    // ПВХ: каталог шаблонов с типовыми размерами (модальное окно)
+    const pvcDlg = ref(false), pvcTab = ref('Окна');
+    const pvcTpls = computed(() => TEMPLATES.filter((t) => t.kind !== 'facade' && PVC_GROUPS.some((g) => g.id === t.group)));
+    const pvcGroups = computed(() => PVC_GROUPS.map((g) => ({ ...g, n: pvcTpls.value.filter((t) => t.group === g.id).length })).filter((g) => g.n));
+    const pvcList = computed(() => pvcTpls.value.filter((t) => t.group === pvcTab.value));
+    const pvcSizes = (t) => { const l = PVC_SIZES[t.id] || []; return l.some((s) => s[0] === t.w && s[1] === t.h) ? l : [[t.w, t.h], ...l]; };
+    function applyPvc(t, s) {
+      applyTemplate(sizedTpl(t, s[0], s[1]));
+      // стояла алюминиевая система — поставить ПВХ того же вида (дверная / оконная)
+      const all = catalog.value?.systems || [], cur = all.find((x) => +x.id === +c.value.system_id);
+      if (cur?.material === 'alu') {
+        const door = t.kind === 'door';
+        const to = all.find((x) => x.material !== 'alu' && x.kind !== 'facade' && (x.kind === 'door') === door && /раздвиж/i.test(x.name) === (t.group === 'Раздвижные'))
+          || all.find((x) => x.material !== 'alu' && x.kind !== 'facade' && (x.kind === 'door') === door);
+        if (to) c.value.system_id = to.id;
+      }
+      pvcDlg.value = false;
     }
     const aluGroups = computed(() => ALU_GROUPS.map((g) => ({ ...g, n: ALU_TEMPLATES.filter((t) => t.group === g.id).length })));
     const aluList = computed(() => ALU_TEMPLATES.filter((t) => t.group === aluTab.value));
@@ -5558,6 +5604,8 @@ export default {
     const multiSave = computed(() => !orderId.value && prods.value.length > 1);
     function activeProd() { return orderId.value ? null : prods.value[prodIdx.value] || null; }
     const kindOf = (con) => con?.item || '';
+    /** Материал изделия списка: ALU / ПВХ по его системе (сетка, стеклопакет — без метки). */
+    const prodMat = (i) => { const con = conOf(i); if (!con || con.item) return ''; const s = (catalog.value?.systems || []).find((x) => +x.id === +con.system_id); return s ? (s.material === 'alu' ? 'ALU' : 'ПВХ') : ''; };
     const conOf = (i) => (i === prodIdx.value ? c.value : prods.value[i]?.c);
     const qtyOf = (con) => Math.min(QTY_MAX, Math.max(1, Math.floor(+con?.quantity) || 1));
     /** Название по умолчанию: «Окно 2», «Москитная сетка 1» — номер среди изделий того же вида до этого места. */
@@ -6155,7 +6203,7 @@ export default {
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
-      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
+      selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,

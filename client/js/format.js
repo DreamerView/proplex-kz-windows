@@ -26,3 +26,10 @@ export const shortNo = (n) => {
   const m = /^\d{4}-(\d+)$/.exec(String(n || ''));
   return m ? String(+m[1]).padStart(3, '0') : String(n || '');
 };
+
+/** Материал изделия по снимку расчёта: 'ALU' — алюминий, 'ПВХ' — пластик, '' — не профильное изделие (сетка, стеклопакет). */
+export const matTag = (snap) => {
+  const g = snap?.geometry;
+  if (!g || g.item) return '';
+  return snap.system?.material === 'alu' || g.material === 'alu' || snap.system?.thermal || /AL HAUSE|алюмини/i.test(snap.description?.system || '') ? 'ALU' : 'ПВХ';
+};

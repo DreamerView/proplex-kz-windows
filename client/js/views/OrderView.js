@@ -2,7 +2,7 @@ import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
-import { money, num, date, today, shortNo, STATUS_TONE } from '../format.js';
+import { money, num, date, today, shortNo, STATUS_TONE, matTag } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import ClientPicker from '../components/ClientPicker.js';
 import OrderDocuments from '../components/OrderDocuments.js';
@@ -47,6 +47,7 @@ export default {
           <span class="ov-sp"></span>
           <nav v-if="o.items.length" class="ov-tools" aria-label="Работа с заказом">
             <router-link :to="'/orders/' + o.id + '/kp'" title="Коммерческое предложение">КП</router-link>
+            <a v-if="dwgItems.length" href="#" title="Чертёж изделий заказа на печать — без цен: размеры, деления, масса" @click.prevent="openDrawing">Чертёж</a>
             <!-- Заказ уже в цехе: раскрой, стекло и документы — в задании -->
             <router-link v-for="j in o.jobs || []" :key="'j' + j.id" :to="'/jobs/' + j.id"
                          :title="'Задание в цех ' + j.number + (JOB_ST[j.status] ? ' — ' + JOB_ST[j.status] : '') + ': состав, раскрой, стекло, документы и доска этапов'">Задание {{ jobNo(j) }}</router-link>
@@ -234,6 +235,7 @@ export default {
               <div class="ov-item__body">
                 <div class="ov-item__title">
                   <router-link :to="'/orders/' + o.id + '/items/' + it.id">{{ i + 1 }}. {{ it.name }}</router-link>
+                  <em v-if="matTag(it.snapshot)" class="mat-tag" :class="matTag(it.snapshot) === 'ALU' ? 'mat-tag--alu' : 'mat-tag--pvc'" :title="matTag(it.snapshot) === 'ALU' ? 'Алюминий' : 'ПВХ-профиль'">{{ matTag(it.snapshot) }}</em>
                   <span class="ov-qty" :class="{ 'is-many': +it.quantity > 1 }" title="Количество">{{ num(+it.quantity || 1, 0) }} шт</span>
                   <span v-if="it.snapshot?.description?.size" class="ov-faint">{{ it.snapshot.description.size }}</span>
                   <button v-if="it.snapshot?.warnings?.length" type="button" class="ov-warn" :aria-expanded="!!warnOpen[it.id]"
@@ -752,6 +754,19 @@ export default {
     const mayDelete = computed(() => can('orders.delete'));
     const canDelete = computed(() => mayDelete.value && !locked.value);
     const canCalc = computed(() => can('calc') && !locked.value);
+    /** Чертёж изделий заказа (страница /calc/drawing): по снимкам расчёта — без цен. */
+    const dwgItems = computed(() => (can('calc') ? (o.value?.items || []).filter((it) => it.snapshot?.geometry && !it.snapshot.geometry.item) : []));
+    function openDrawing() {
+      const items = dwgItems.value.map((it) => {
+        const sn = it.snapshot, glassKg = (sn.geometry.cells || []).reduce((a, ce) => a + (ce.parts || []).reduce((b, p) => b + (+p.kg || 0), 0), 0);
+        return { name: it.name || 'Изделие', quantity: +it.quantity || 1, geometry: sn.geometry, description: sn.description || {}, hardware: [], profiles: [],
+          weight: +sn.totals?.weight_kg || 0, glass_kg: Math.round(glassKg * 10) / 10 };
+      });
+      try {
+        localStorage.setItem('drawing.draft', JSON.stringify({ ts: new Date().toISOString(), manager: '', client: o.value.client?.name || '', address: o.value.object_address || '', items }));
+      } catch { return; }
+      window.open(router.resolve('/calc/drawing').href, '_blank');
+    }
     const canPay = computed(() => can('payments'));
 
     // ----- Заказ дилера: упаковка, изменение (вернуть на правку, отказать) -----
@@ -840,7 +855,7 @@ export default {
       }
     }
 
-    return { glazeVal, glazeIn, dtm, dOpen, dchgShow, dchgOpen, dchg, dBusy, dchgTitle, dealerReturn, dealerDecline,
+    return { matTag, dwgItems, openDrawing, glazeVal, glazeIn, dtm, dOpen, dchgShow, dchgOpen, dchg, dBusy, dchgTitle, dealerReturn, dealerDecline,
       kitSum, kitEdit, canPick, kitPick, kitFree, kitBusy, openKitPick, addKitArt, addKitFree, saveKit, removeKit, pickKit, qtyText,
       canDelete, mayDelete, canCalc, canPay, locked, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost, canDealers: computed(() => can('users')),

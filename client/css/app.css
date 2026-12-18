@@ -6104,7 +6104,8 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .tpl-btn--alu { border-color: var(--c-accent, #c2571f); color: var(--c-accent, #c2571f); }
 .tpl-btn--alu b { font-size: 15px; line-height: 22px; height: 22px; letter-spacing: .5px; }
 .alu-dlg { width: min(980px, 100%); }
-.alu-dlg__body { padding: 12px 14px; overflow: auto; display: grid; gap: 10px; }
+/* высота тела постоянная: при смене вкладки окно не прыгает */
+.alu-dlg__body { padding: 12px 14px; overflow: auto; display: grid; gap: 10px; align-content: start; height: min(640px, calc(100vh - 190px)); }
 .alu-dlg__tabs small { opacity: .6; margin-left: 2px; }
 .alu-dlg__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .alu-dlg__chips .chip { cursor: pointer; }
@@ -6112,9 +6113,26 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .alu-dlg__set { margin: 6px 0 0; }
 .alu-dlg__miss { color: #b42318; }
 .alu-dlg__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.alu-card { display: grid; justify-items: center; gap: 4px; padding: 10px 8px; background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: 9px; cursor: pointer; font: inherit; color: inherit; text-align: center; }
-.alu-card:hover { border-color: var(--c-accent, #c2571f); }
-.alu-card svg { width: 76px; height: 64px; }
+.alu-card { display: grid; justify-items: center; align-content: start; gap: 5px; padding: 12px 8px 10px; background: linear-gradient(180deg, #f3f8fd 0%, #fff 62%); border: 1px solid #cfdbe8; border-radius: 10px; cursor: pointer; font: inherit; color: inherit; text-align: center; box-shadow: 0 1px 2px rgba(30, 60, 90, .08); transition: transform .12s, box-shadow .12s, border-color .12s; }
+.alu-card:hover { border-color: var(--c-accent, #c2571f); box-shadow: 0 5px 14px rgba(30, 60, 90, .16); transform: translateY(-1px); }
+.alu-card svg { width: 96px; height: 80px; }
+/* образцы в каталоге — ярче: стекло насыщеннее, контур профиля чётче; у алюминия профиль тёмный */
+.alu-dlg .tpl-icon .ti-glass { fill: #8fc4ee; stroke: #4f7fa6; stroke-width: .5; }
+.alu-dlg .tpl-icon .ti-frame, .alu-dlg .tpl-icon .ti-sash { stroke: #8d96a0; stroke-width: .7; }
+.alu-dlg .tpl-icon .ti-open { stroke: #33485c; }
+.alu-dlg--alu .tpl-icon .ti-frame, .alu-dlg--alu .tpl-icon .ti-sash { fill: #4a515a; stroke: #2c3138; }
+.alu-dlg--alu .tpl-icon .ti-bevel { stroke: #6b737d; }
+.alu-dlg--alu .tpl-icon .ti-open { stroke: #1d2a36; }
+.alu-dlg--alu .tpl-icon .ti-handle { fill: #e8ebee; }
+.alu-dlg__grid--sz { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.alu-card--sz { cursor: default; }
+.alu-card__pic { border: 0; background: none; padding: 0; cursor: pointer; }
+.alu-card__sizes { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.alu-card__sizes .chip { cursor: pointer; font-size: 11.5px; padding: 2px 7px; }
+.alu-card__sizes .chip:hover, .alu-card__sizes .chip.is-def:hover { background: var(--c-accent, #c2571f); border-color: var(--c-accent, #c2571f); color: #fff; }
+.alu-card__sizes .chip.is-def { border-color: var(--c-accent, #c2571f); color: var(--c-accent, #c2571f); font-weight: 700; }
+.tpl-btn--pvc { border-color: #2f6fb3; color: #2f6fb3; }
+.tpl-btn--pvc b { font-size: 13px; line-height: 22px; height: 22px; letter-spacing: .3px; }
 .alu-card b { font-size: 12.5px; line-height: 1.2; }
 .alu-card span { font-size: 11px; line-height: 1.25; }
 
@@ -6181,3 +6199,9 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .cutv__money td.r, .cutv__money th.r { text-align: center; vertical-align: middle; }
 .cutv__note { margin: 6px 0 0; font-size: 12.5px; }
 .spec-scope { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; }
+.mat-tag { text-transform: uppercase; display: inline-flex; align-items: center; justify-content: center; height: 16px; padding: 0 5px; border-radius: 4px; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .3px; line-height: 1; vertical-align: middle; white-space: nowrap; }
+.mat-tag--alu { background: #3f4852; color: #fff; }
+.mat-tag--pvc { background: #e6eff9; color: #2f6fb3; border: 1px solid #c3d7ee; }
+.mat-tags { display: inline-flex; gap: 3px; margin-left: 5px; }
+.prod-card__mat { position: absolute; top: 4px; left: 4px; }
+.prod-card { position: relative; }

@@ -416,14 +416,11 @@ export default {
     function roomLimits() {
       const t = controls.target, o = tmpA.subVectors(camera.position, t), r = Math.max(1, o.length()), hz = Math.max(1, Math.hypot(o.x, o.z));
       const kx = (room.xs + 220 - t.x) / hz, k0 = (room.wz0 - CLR - 1 - t.z) / hz;
-      if (kx > -1 && k0 > -1) {
-        // Допустимо [у боковой стены … слева с улицы] через «прямо с улицы» (min > max — диапазон через ±π)
-        controls.minAzimuthAngle = Math.asin(Math.min(0.99, kx));
-        controls.maxAzimuthAngle = Math.min(-Math.acos(k0), -Math.PI / 2 - 0.3);   // с улицы — не вдоль фасада (пустой кадр)
-      } else {
-        controls.minAzimuthAngle = -Infinity;
-        controls.maxAzimuthAngle = Infinity;
-      }
+      // Кругом в обе стороны — и справа, и слева: камера зашла за боковую или дальнюю стену комнаты — стена не рисуется
+      controls.minAzimuthAngle = -Infinity;
+      controls.maxAzimuthAngle = Infinity;
+      if (room.sideWall) room.sideWall.visible = !(camera.position.z > room.wz1 && camera.position.x < room.xs + 60);
+      if (room.farWall) room.farWall.visible = camera.position.z < room.zFar - 60;
       if (camera.position.z > room.zMid) {
         const c = Math.max(-1, Math.min(1, (room.floor + 300 - t.y) / r));
         controls.minPolarAngle = Math.PI * 0.32;
@@ -1251,8 +1248,68 @@ export default {
         root.add(wallBody);
         // Боковая и дальняя стены — от комнатной плоскости стены дома (с фасадом не совпадают — без мерцания),
         // заходят друг в друга (без щели в углу)
-        box(xs - 150, yF - 40, xs, yT, wz1 - 2, wz1 + deep + 100, wallMat);
-        box(xs - 150, yF - 40, xR, yT, wz1 + deep, wz1 + deep + 150, wallMat);
+        const sideWall = box(xs - 150, yF - 40, xs, yT, wz1 - 2, wz1 + deep + 100, wallMat);
+        const farWall = box(xs - 150, yF - 40, xR, yT, wz1 + deep, wz1 + deep + 150, wallMat);
+        sideWall.userData.own = farWall.userData.own = true;   // не сливать: прячутся, когда камера за ними
+        // Улица у алюминиевого изделия — фасад магазина / офиса: кассеты, вывеска, цоколь, тротуар, кадки с зеленью
+        if (g.material === 'alu') {
+          const cv = (w, h, draw) => {
+            const cn = document.createElement('canvas');
+            cn.width = w; cn.height = h;
+            draw(cn.getContext('2d'));
+            const tx = keep(new T.CanvasTexture(cn));
+            tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
+            return tx;
+          };
+          const cas = cv(256, 128, (x) => { x.fillStyle = '#bfc5ca'; x.fillRect(0, 0, 256, 128); x.strokeStyle = '#6f777e'; x.lineWidth = 5; x.strokeRect(2.5, 2.5, 251, 123); });
+          cas.wrapS = cas.wrapT = T.RepeatWrapping;
+          cas.repeat.set(1 / 1200, 1 / 600);                  // кассеты 1200 × 600 мм (UV крышки стены — в мм)
+          facadeMat.map = cas; facadeMat.color.set('#ffffff'); facadeMat.roughness = 0.55; facadeMat.metalness = 0.2; facadeMat.needsUpdate = true;
+          const dark = keep(new T.MeshStandardMaterial({ color: '#2b2f33', roughness: 0.6, metalness: 0.3 }));
+          const sw = Math.min(xR - xL - 200, W + 700), sh = Math.max(380, Math.min(600, H * 0.2)), sy = oy + 360;
+          if (yT - sy > sh + 100) {
+            box(-sw / 2, sy, sw / 2, sy + sh, wz0 - 110, wz0, dark);
+            const hasDoor = (g.cells || []).some((c) => String(c.type || '').startsWith('door'));
+            const txt = cv(1024, 256, (x) => {
+              x.fillStyle = '#2b2f33'; x.fillRect(0, 0, 1024, 256);
+              x.fillStyle = '#f4f1e8'; x.font = '600 150px Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+              x.fillText(hasDoor ? 'МАГАЗИН' : 'ОФИС', 512, 134);
+            });
+            const tw = Math.min(sw - 200, sh * 3.6);
+            const tm = new T.Mesh(keep(new T.PlaneGeometry(tw, tw / 4)), keep(new T.MeshBasicMaterial({ map: txt })));
+            tm.rotation.y = Math.PI;
+            tm.position.set(0, sy + sh / 2, wz0 - 111.5);
+            root.add(tm);
+          }
+          if (floorStand) {
+            const stone = keep(new T.MeshStandardMaterial({ color: '#5a5e62', roughness: 0.85 }));
+            box(xL, yF - 40, -ox - 12, yF + 350, wz0 - 35, wz0, stone);
+            box(ox + 12, yF - 40, xR, yF + 350, wz0 - 35, wz0, stone);
+            const pav = cv(256, 256, (x) => {
+              x.fillStyle = '#b9b6b0'; x.fillRect(0, 0, 256, 256);
+              x.strokeStyle = '#8f8b84'; x.lineWidth = 3;
+              for (let i = 0; i <= 2; i++) { x.beginPath(); x.moveTo(i * 128, 0); x.lineTo(i * 128, 256); x.moveTo(0, i * 128); x.lineTo(256, i * 128); x.stroke(); }
+            });
+            pav.wrapS = pav.wrapT = T.RepeatWrapping;
+            const pd = 4500;
+            pav.repeat.set((xR - xL) / 800, pd / 800);
+            const pm = new T.Mesh(keep(new T.PlaneGeometry(xR - xL, pd)), keep(new T.MeshStandardMaterial({ map: pav, roughness: 0.95 })));
+            pm.rotation.x = -Math.PI / 2;
+            pm.position.set((xL + xR) / 2, yF - 2, wz0 - pd / 2);
+            pm.receiveShadow = true;
+            root.add(pm);
+            const green = keep(new T.MeshStandardMaterial({ color: '#4f7a3a', roughness: 0.9 }));
+            for (const sx of [-1, 1]) {
+              const px = sx * (ox + 520);
+              if (Math.abs(px) + 260 > xR) continue;
+              box(px - 220, yF, px + 220, yF + 480, wz0 - 620, wz0 - 180, dark);
+              const bush = new T.Mesh(keep(new T.SphereGeometry(300, 20, 14)), green);
+              bush.position.set(px, yF + 680, wz0 - 400);
+              bush.castShadow = true;
+              root.add(bush);
+            }
+          }
+        }
         // Монтажный шов 10 мм между рамой и откосом заделан — сквозь щель не видно улицу
         ring({ x: -E.l - 10, y: -E.t - 10, w: W + 20, h: H + 20 }, 10, -D / 2 + 1, D / 2 - 3, { h: wallMat, v: wallMat }, 0);
 
@@ -1536,7 +1593,7 @@ export default {
 
         // Небо с улицы — фон-панорама под выбранный вид (зенит, дымка, у горизонта — горы / дома / зелень, ниже — земля)
         return {
-          W, H, D, ox, oy, wz0, wz1, zMid: (wz0 + wz1) / 2, xs, floor: yF, fit,
+          W, H, D, ox, oy, wz0, wz1, zMid: (wz0 + wz1) / 2, xs, floor: yF, fit, sideWall, farWall, zFar: wz1 + deep,
           backdrop: bg, hemi, street, bgIn: new T.Color('#efe7dc'), bgOut: getDecor().sky.texture,
           vase: best ? { group: vase.group, pts, s: best.s } : null,
         };

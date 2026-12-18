@@ -6180,3 +6180,4 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .cutv__money h4 { margin: 0 0 6px; font-size: 14px; }
 .cutv__money td.r, .cutv__money th.r { text-align: center; vertical-align: middle; }
 .cutv__note { margin: 6px 0 0; font-size: 12.5px; }
+.spec-scope { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; }

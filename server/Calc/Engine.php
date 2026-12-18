@@ -341,6 +341,7 @@ final class Engine
         return [
             'geometry' => [
                 'width' => $W, 'height' => $H, 'kind' => $s['kind'], 'item' => $item ?: null, 'addons' => $this->addonGeometry($W, $H),
+                ...(($s['material'] ?? 'pvc') === 'alu' ? ['material' => 'alu'] : []),
                 'outer' => $this->outerSize($W, $H), 'opening' => $this->openingInfo($c),
                 'frame_h' => (float)$s['frame_h'], 'mullion_h' => (float)$s['mullion_h'], 'sash_h' => (float)$s['sash_h'], 'overlap' => (float)$s['sash_overlap'], 'depth' => (int)$s['depth_mm'],
                 'color_out' => $this->colors['out']['hex'], 'color_in' => $this->colors['in']['hex'],

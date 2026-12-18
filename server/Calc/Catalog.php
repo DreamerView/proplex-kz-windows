@@ -527,6 +527,9 @@ final class Catalog
                 // Раскрой в конструкторе: пропил пилы и обрезка торца хлыста, мм
                 'saw_kerf' => (float)($set['saw_kerf'] ?? 4),
                 'bar_trim' => (float)($set['bar_trim'] ?? 0),
+                'bar_trim_end' => (float)($set['bar_trim_end'] ?? $set['bar_trim'] ?? 0),
+                'saw_kerf_reinf' => (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf'] ?? 4),
+                'remnant_min' => (float)($set['remnant_min'] ?? 0),
             ],
         ];
     }

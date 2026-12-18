@@ -1556,6 +1556,13 @@ export default {
           </table>
           <p class="muted small">Сколько чего ставить — в <a href="/rules/kit" target="_blank">«Правила конструктора → Комплектация»</a>, саморезы — в <a href="/rules/fasteners" target="_blank">«Крепёж»</a>.</p>
         </div>
+        <!-- На что показывать спецификацию и раскрой: одно изделие, все его штуки или весь расчёт (все изделия вместе — как одно задание) -->
+        <div v-if="(tab === 'bom' || tab === 'cuts') && scopeOpts.length > 1" class="spec-scope">
+          <span class="seg seg--xs" role="group" aria-label="На что считать расход">
+            <button v-for="o in scopeOpts" :key="o.k" type="button" :class="{ 'is-active': scopeNow === o.k }" :aria-pressed="scopeNow === o.k" :title="o.h" @click="specScope = o.k">{{ o.t }}</button>
+          </span>
+          <small v-if="scopeNow !== 'one'" class="muted">раскрой общий: отрезки всех штук режутся вместе, остатки и отход — на всё сразу<template v-if="scopeMiss"> · не посчитано изделий: {{ scopeMiss }} (откройте их)</template></small>
+        </div>
         <!-- Спецификация: строки по группам, у группы — сумма -->
         <div v-if="tab === 'bom'">
           <table class="spec-t spec-t--bom">
@@ -1591,7 +1598,8 @@ export default {
                 </td><td class="r"><b>{{ canCost ? money(b.cost) : '—' }}</b></td>
               </tr>
             </tbody>
-            <tfoot v-if="canCost"><tr><td colspan="6">Себестоимость изделия<template v-if="qtyNow > 1">, 1 шт</template></td><td class="r"><b>{{ money(t.cost) }}</b></td></tr>
+            <tfoot v-if="canCost && scopeNow !== 'one'"><tr><td colspan="6">Себестоимость {{ scopeNow === 'all' ? 'всего расчёта (' + scopeQty + ' шт)' : 'за ' + qtyNow + ' шт' }}</td><td class="r"><b>{{ money(scopeCost) }}</b></td></tr></tfoot>
+            <tfoot v-else-if="canCost"><tr><td colspan="6">Себестоимость изделия<template v-if="qtyNow > 1">, 1 шт</template></td><td class="r"><b>{{ money(t.cost) }}</b></td></tr>
               <tr v-if="qtyNow > 1"><td colspan="6">Себестоимость за {{ qtyNow }} шт</td><td class="r"><b>{{ money(costAll) }}</b></td></tr></tfoot>
           </table>
         </div>
@@ -1607,7 +1615,7 @@ export default {
             <header class="cutv__head">
               <span v-if="cut.roleName" class="cutv__role">{{ cut.roleName }}</span><b>{{ cut.sku }}</b><span class="cutv__name">{{ cut.name }}</span>
               <!-- Как резать профиль этого изделия: по одному хлысту или два хлыста вместе; по умолчанию — как в настройках цеха -->
-              <span v-if="cut.article_id && cut.pieces > 1" class="seg seg--xs cutv__pair" :class="{ 'is-own': cutPairOwn(cut) }" role="group" aria-label="Резать по одному хлысту или два вместе"
+              <span v-if="cut.article_id && cut.pieces > 1 && scopeNow === 'one'" class="seg seg--xs cutv__pair" :class="{ 'is-own': cutPairOwn(cut) }" role="group" aria-label="Резать по одному хлысту или два вместе"
                 :title="'По настройкам цеха: ' + (cut.pair_def ? '2 хлыста вместе' : '1 хлыст') + (cutPairOwn(cut) ? ' · для этого изделия выбрано своё' : '') + '. Карта раскроя пересчитывается сразу'">
                 <button v-for="n in [1, 2]" :key="n" type="button" :class="{ 'is-active': cutPairNow(cut) === n, 'is-two': n === 2 }" :aria-pressed="cutPairNow(cut) === n"
                   :disabled="orderLocked" @click="setCutPair(cut, n)">{{ n === 2 ? '2 хлыста' : '1 хлыст' }}</button>
@@ -1617,7 +1625,7 @@ export default {
                 <span :class="cut.waste > 20 ? 'is-bad' : cut.waste > 10 ? 'is-mid' : 'is-ok'" title="Отход — обрезки короче делового остатка и пропилы">отход {{ cut.waste }}%</span></span>
             </header>
             <div v-for="(bar, i) in cut.bars" :key="i" class="cutv__row">
-              <span class="cutv__n" :class="{ 'is-pair': bar.count === 2 }" :title="bar.count === 2 ? 'Два хлыста сложены вместе — режутся парой' : 'Хлыст ' + (i + 1)">{{ bar.count === 2 ? '2 хл.' : i + 1 }}</span>
+              <span class="cutv__n" :class="{ 'is-pair': bar.count === 2 }" :title="bar.count === 2 ? 'Два хлыста сложены вместе — режутся парой' : 'Хлыст ' + (i + 1)">{{ bar.rep > 1 ? '×' + bar.rep : bar.count === 2 ? '2 хл.' : i + 1 }}</span>
               <cut-bar :bar="bar" :whip="cut.whip" :kerf="cutKerf" :trim="cutTrim" :color="cutColor" compact/>
               <span class="cutv__use" :title="'В дело ушло ' + bar.use + '% хлыста'"><i :style="{ width: bar.use + '%' }"></i>{{ bar.use }}%</span>
             </div>
@@ -1625,7 +1633,7 @@ export default {
         </div>
         <!-- Закуп по раскрою: целые хлысты, что из них уходит в окно (отрезки + отход) и что остаётся на складе (деловые остатки) -->
         <div v-if="tab === 'cuts' && cutMoney.rows.length" class="cutv__money">
-          <h4>Закуп профиля по раскрою (на 1 изделие)</h4>
+          <h4>Закуп профиля по раскрою ({{ scopeNow === 'all' ? 'весь расчёт, ' + scopeQty + ' шт' : scopeNow === 'qty' ? 'на ' + qtyNow + ' шт' : 'на 1 изделие' }})</h4>
           <table class="spec-t">
             <thead><tr><th>Профиль</th><th class="r">Чисто, м</th><th class="r">Хлыстов</th><th class="r">Закуп, м</th><th class="r">Закуп, сумма</th>
               <th class="r" title="Деловые остатки (не короче «деловой остаток от») — на склад">На склад, м</th><th class="r">На склад, сумма</th>
@@ -3060,9 +3068,97 @@ export default {
     };
     // ----- Таблицы деталей расчёта -----
     /** Спецификация по группам (как идут в расчёте) с суммой группы. */
+    /** На что показывать спецификацию и раскрой: one — одно изделие, qty — все его штуки, all — все изделия расчёта вместе. */
+    const specScope = ref('one');
+    const scopeOpts = computed(() => {
+      const o = [{ k: 'one', t: 'На 1 изделие', h: 'Расход на одну штуку этого изделия' }];
+      if (qtyNow.value > 1) o.push({ k: 'qty', t: 'На ' + qtyNow.value + ' шт', h: 'Расход на все штуки этого изделия, раскрой — общий' });
+      if (multiSave.value) o.push({ k: 'all', t: 'Весь расчёт', h: 'Все изделия расчёта вместе — как одно задание: общий расход, раскрой и остатки' });
+      return o;
+    });
+    const scopeNow = computed(() => (scopeOpts.value.some((o) => o.k === specScope.value) ? specScope.value : 'one'));
+    const scopeSrc = computed(() => {
+      if (!result.value) return [];
+      if (scopeNow.value === 'one') return [{ r: result.value, q: 1 }];
+      if (scopeNow.value === 'qty') return [{ r: result.value, q: qtyNow.value }];
+      return prods.value.map((p, i) => { const r = i === prodIdx.value ? result.value : p.res; return r ? { r, q: qtyOf(conOf(i)) } : null; }).filter(Boolean);
+    });
+    const scopeMiss = computed(() => (scopeNow.value === 'all' ? prods.value.length - scopeSrc.value.length : 0));
+    const scopeQty = computed(() => scopeSrc.value.reduce((a, x) => a + x.q, 0));
+    /** Раскрой хлыстов «первый подходящий по убыванию» (как на сервере, без парной резки): одинаковые хлысты — одной строкой (rep). */
+    function packBars(pieces, whip, kerf, trimA, trimB, remMin) {
+      const usable = whip - trimA - trimB, bars = [];
+      let over = 0;
+      for (const p of [...pieces].sort((a, b) => b.len - a.len)) {
+        if (+p.len > usable) { over += +p.len; continue; }
+        let bar = bars.find((b) => b.free + 1e-6 >= +p.len);
+        if (!bar) { bar = { pieces: [], free: usable }; bars.push(bar); }
+        bar.pieces.push(p);
+        bar.free -= +p.len + kerf;
+      }
+      const out = new Map();
+      for (const b of bars) {
+        const free = Math.round(Math.max(0, b.free)), k = b.pieces.map((q) => q.len + '/' + (q.angle || '') + '/' + (q.mark || '')).join('|');
+        if (out.has(k)) out.get(k).rep++;
+        else out.set(k, { pieces: b.pieces, free, used: b.pieces.reduce((a, q) => a + +q.len, 0), remnant: remMin > 0 && free >= remMin, count: 1, rep: 1 });
+      }
+      return { bars: [...out.values()].sort((a, b) => a.free - b.free), whips: bars.length, over };
+    }
+    /** Раскрой на выбранный объём: одно изделие — как посчитал сервер; несколько штук или весь расчёт — общий, по всем отрезкам. */
+    const cutsScoped = computed(() => {
+      if (scopeNow.value === 'one') return result.value?.cuts || [];
+      const set = catalog.value?.settings || {}, kerf = +(set.saw_kerf ?? 4), tA = +(set.bar_trim ?? 0), tB = +(set.bar_trim_end ?? set.bar_trim ?? 0), remMin = +(set.remnant_min ?? 0);
+      const map = new Map();
+      for (const { r, q } of scopeSrc.value) for (const cu of r.cuts || []) {
+        const k = (cu.article_id || cu.sku) + '|' + cu.whip + '|' + cu.name;
+        if (!map.has(k)) map.set(k, { ...cu, list: [] });
+        const list = cu.list || cu.bars.flatMap((b) => b.pieces.flatMap((x) => Array((x.pair || 1) * (b.count || 1)).fill(x)));
+        const to = map.get(k).list;
+        for (let n = 0; n < q; n++) for (const x of list) to.push(x);
+      }
+      return [...map.values()].map((cu) => {
+        const pk = packBars(cu.list, +cu.whip, String(cu.role || '').startsWith('reinf_') ? +(set.saw_kerf_reinf ?? kerf) : kerf, tA, tB, remMin);
+        return { ...cu, bars: pk.bars, whips: pk.whips, pieces: cu.list.length, paired: false, over: pk.over };
+      });
+    });
+    /** Спецификация на выбранный объём. При отходе по раскрою профиль пересчитывается по общему раскрою (хлысты минус деловые остатки). */
+    const bomScoped = computed(() => {
+      if (scopeNow.value === 'one') return result.value?.bom || [];
+      const map = new Map();
+      for (const { r, q } of scopeSrc.value) for (const [i, b] of (r.bom || []).entries()) {
+        const k = String(b.key || b.sku + '|' + b.name + '|' + i);
+        if (!map.has(k)) map.set(k, { ...b, key: k, net: 0, qty: 0, cost: 0 });
+        const x = map.get(k);
+        x.net += (+b.net || 0) * q; x.qty += (+b.qty || 0) * q; x.cost += (+b.cost || 0) * q;
+      }
+      const rows = [...map.values()];
+      if (rows.some((b) => b.waste_cut)) {
+        const need = {}, netBy = {};
+        for (const cu of cutsScoped.value) {
+          if (!cu.article_id) continue;
+          const mm = cu.bars.reduce((a, b) => a + (b.rep || 1) * (b.count || 1) * (+cu.whip - (b.remnant ? +b.free : 0)), 0) + (cu.over || 0);
+          need[cu.article_id] = (need[cu.article_id] || 0) + mm / 1000;
+        }
+        const idOf = (b) => (b.waste_cut ? +(/^a(\d+)\|/.exec(b.key)?.[1] || 0) : 0);
+        for (const b of rows) if (idOf(b)) netBy[idOf(b)] = (netBy[idOf(b)] || 0) + b.net;
+        for (const b of rows) {
+          const id = idOf(b);
+          if (!id || !netBy[id] || need[id] == null) continue;
+          b.qty = Math.max(b.net, need[id] * b.net / netBy[id]);
+          b.cost = Math.round(b.qty * (+b.price || 0) * 100) / 100;
+        }
+      }
+      return rows;
+    });
+    /** Себестоимость выбранного объёма: по итогам изделий плюс поправка профиля по общему раскрою. */
+    const scopeCost = computed(() => {
+      let base = 0, raw = 0;
+      for (const { r, q } of scopeSrc.value) { base += (+r.totals?.cost || 0) * q; raw += (r.bom || []).reduce((a, b) => a + (+b.cost || 0), 0) * q; }
+      return base + bomScoped.value.reduce((a, b) => a + (+b.cost || 0), 0) - raw;
+    });
     const bomGroups = computed(() => {
       const map = new Map();
-      for (const [i, b] of (result.value?.bom || []).entries()) {
+      for (const [i, b] of bomScoped.value.entries()) {
         const g = b.group || 'Прочее';
         if (!map.has(g)) map.set(g, { name: g, rows: [], cost: 0 });
         const x = map.get(g);
@@ -3096,11 +3192,11 @@ export default {
       reinf_frame: 'Армирование', reinf_sash: 'Армирование', reinf_mullion: 'Армирование', mosq_profile: 'Москитная рамка' };
     const cutView = computed(() => {
       let used = 0, total = 0, whips = 0, remAll = 0;
-      const list = (result.value?.cuts || []).map((c0) => {
+      const list = cutsScoped.value.map((c0) => {
         let u = 0, tot = 0, rem = 0;
         const bars = c0.bars.map((bar) => {
           const len = bar.pieces.reduce((a, p) => a + +p.len, 0);
-          const n = bar.count || 1;
+          const n = (bar.count || 1) * (bar.rep || 1);
           u += len * n; tot += c0.whip * n;
           if (bar.remnant) rem += Math.max(0, +bar.free) * n;
           return { ...bar, use: Math.round(len / c0.whip * 100), pieces: bar.pieces.map((p) => ({ ...p, mark: p.mark || String(p.label || '').replace(/^(Рама|Створка|Импост|Штапик|Армирование|Порог)\s*/i, '') || '—' })) };
@@ -3112,11 +3208,11 @@ export default {
     });
     /** Закуп по раскрою: хлысты × длина, чистая длина, деловые остатки (на склад) и отход — в метрах и деньгах по цене строки спецификации. */
     const cutMoney = computed(() => {
-      const bom = result.value?.bom || [];
+      const bom = bomScoped.value;
       const priceOf = (id) => +(bom.find((b) => String(b.key || '').startsWith('a' + id + '|') && b.unit === 'м')?.price || 0);
       const rows = cutView.value.list.filter((cu) => cu.article_id).map((cu) => {
         const p = priceOf(cu.article_id);
-        const net = cu.bars.reduce((a, b) => a + b.pieces.reduce((x, q) => x + +q.len, 0) * (b.count || 1), 0) / 1000;
+        const net = cu.bars.reduce((a, b) => a + b.pieces.reduce((x, q) => x + +q.len, 0) * (b.count || 1) * (b.rep || 1), 0) / 1000;
         const buy = cu.whips * cu.whip / 1000, rem = cu.rem / 1000, waste = Math.max(0, buy - net - rem);
         return { k: cu.article_id + '|' + cu.name, sku: cu.sku, name: cu.name, whips: cu.whips, whip: cu.whip, net, buy, rem, waste,
           buyS: buy * p, remS: rem * p, wasteS: waste * p };
@@ -6050,7 +6146,7 @@ export default {
       load();
     });
 
-    return { cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

@@ -2365,6 +2365,10 @@ final class Engine
                     $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 40);
                 // Вид цапф детали под ответные планки (у замененной на схеме — по артикулу) — к цапфам на чертеже
                 $it['_kcam'] = (string)($row['kcam'] ?? '');
+                // Развёрнута на схеме сборки (hw_edit.flip): угловая — цапфа на другом плече, привод — цапфы зеркально по длине
+                $flipped = self::canFlip($it) && in_array((int)$it['id'], array_map('intval', (array)($node['hw_edit']['flip'] ?? [])), true);
+                if ($flipped) $it = self::flipPart($it);
+                $kit[array_key_last($kit)] += ['flip' => $flipped, 'can_flip' => self::canFlip($it)];
                 // Саморезы детали: свой артикул — сразу в спецификацию; иначе — общим правилом «саморезы по составу комплекта»
                 $this->hwScrews($it, $q);
                 if (($it['per'] ?? 'item') !== 'lock' && (int)$it['locks'] > 0) {
@@ -3385,6 +3389,41 @@ final class Engine
                 + ($fl === '~' ? ['sh' => 1] : [])];
         }
         return $locks;
+    }
+
+    /** Можно развернуть на схеме сборки: угловая передача или привод с цапфами и местом на створке. */
+    private static function canFlip(array $it): bool
+    {
+        if (!in_array($it['slot'] ?? '', ['corner', 'drive'], true) || ($it['mount_on'] ?? 'sash') === 'frame' || ($it['per'] ?? 'item') === 'lock') return false;
+        if ((int)($it['locks'] ?? 0) <= 0) return false;
+        $side = (string)($it['lock_side'] ?? '');
+        return str_starts_with($side, 'corner_') || (!empty($it['part_len']) && in_array($side, ['handle', 'hinge', 'top', 'bottom'], true));
+    }
+
+    /**
+     * Деталь, развёрнутая на схеме сборки. Угловая — плечи меняются местами (цапфа с плеча по вертикали — на плечо по горизонтали,
+     * «v:100» ↔ «h:100», длины плеч — тоже); привод и деталь вдоль стороны — цапфы зеркально по длине: от оси ручки — в другую
+     * сторону («+118» → «−118»), от начала детали — от её конца. Флаги «~» и «*» остаются при цапфе.
+     */
+    private static function flipPart(array $it): array
+    {
+        $pos = array_values(array_filter(array_map('trim', explode(',', (string)($it['cam_pos'] ?? ''))), fn($v) => $v !== ''));
+        if (str_starts_with((string)($it['lock_side'] ?? ''), 'corner_')) {
+            $lv = (float)($it['part_len'] ?? 0) ?: 155.0;
+            $lh = (float)($it['part_len2'] ?? 0) ?: 130.0;
+            [$it['part_len'], $it['part_len2']] = [$lh, $lv];
+            if (!$pos) $pos = array_fill(0, (int)$it['locks'], 'v:100');
+            $pos = array_map(fn($p) => preg_match('/^([vh]):(.*)$/', $p, $m) ? ($m[1] === 'v' ? 'h:' : 'v:') . $m[2] : 'h:' . $p, $pos);
+        } else {
+            $len = (float)($it['part_len'] ?? 0);
+            $pos = array_map(function ($p) use ($len) {
+                if (!preg_match('/^([+-]?)([\d.]+)(.*)$/', $p, $m)) return $p; // «g:400» — середина привода у ручки, не меняется
+                if ($m[1] !== '') return ($m[1] === '+' ? '-' : '+') . $m[2] . $m[3];
+                return $len > 0 ? round(max(0.0, $len - (float)$m[2]), 1) . $m[3] : $p;
+            }, $pos);
+        }
+        $it['cam_pos'] = implode(',', $pos);
+        return $it;
     }
 
     /**

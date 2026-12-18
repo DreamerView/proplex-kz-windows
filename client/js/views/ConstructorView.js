@@ -1428,7 +1428,7 @@ export default {
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
           </div>
           <SashAssembly v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
-            :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :hw-flag="hwFlag" :node-at="asmNode" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
+            :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :hw-flag="hwFlag" :node-at="asmNode" :handle-models="asmHandleModels" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
           <template v-else>
           <table v-if="hwList.rows.length" class="spec-t">
             <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
@@ -3778,7 +3778,47 @@ export default {
         const next = { ...(node.hw_params || {}) };
         if (ev.code) next.cover = ev.code; else delete next.cover;
         if (Object.keys(next).length) node.hw_params = next; else delete node.hw_params;
+      } else if (ev.op === 'flip') {
+        // развернуть угловую передачу или привод (цапфа на другом плече / зеркально по длине); повторно — как в составе
+        const e = kitEdit(node);
+        const on = (e.flip || []).includes(ev.id);
+        e.flip = on ? e.flip.filter((x) => x !== ev.id) : [...(e.flip || []), ev.id];
+        if (!e.flip.length) delete e.flip;
+        node.hw_edit = { ...e };
+      } else if (ev.op === 'hmodel') {
+        const g = handleGroup(node);
+        if (!g) return;
+        const list = effOptsOf(node).filter((id) => !g.list.some((o) => o.id === id));
+        node.hw_opts = [...list, ev.id];
       } else if (ev.op === 'reset') delete node.hw_edit;
+    }
+    // Модель ручки на схеме сборки — группа опций «Ручка» (обычная, с ключом, с кнопкой…) у створки по пути
+    const kindOfNode = (n) => { const t = String(n?.sash || 'fixed'); return t.startsWith('door') ? 'door' : t.replace(/_[lr]$/, ''); };
+    const fitsKind = (o, k) => { const ap = String(o.applies).split(',').map((x) => x.trim()); return ap.includes(k) || (ap.includes('window') && k !== 'door') || (ap.includes('door') && k === 'door'); };
+    function optGroupsOf(n) {
+      const k = kindOfNode(n), map = new Map();
+      for (const o of (catalog.value?.hw_options || []).filter((x) => fitsKind(x, k))) {
+        if (!map.has(o.grp)) map.set(o.grp, { name: o.grp, choice: o.choice, list: [] });
+        map.get(o.grp).list.push(o);
+      }
+      return [...map.values()];
+    }
+    /** Выбор опций створки: свой, иначе изделия, иначе «по умолчанию» (как effOpts у выбранной). */
+    function effOptsOf(n) {
+      const groups = optGroupsOf(n), explicit = n?.hw_opts ?? c.value?.hw_opts;
+      if (explicit) {
+        const out = [...explicit];
+        for (const g of groups) if (g.choice === 'one' && !g.list.some((o) => out.includes(o.id))) out.push((g.list.find((o) => +o.is_default) || g.list[0]).id);
+        return out;
+      }
+      return groups.flatMap((g) => (g.choice === 'one' ? [(g.list.find((o) => +o.is_default) || g.list[0]).id] : g.list.filter((o) => +o.is_default).map((o) => o.id)));
+    }
+    const handleGroup = (n) => (isWinSash(n) ? optGroupsOf(n).find((g) => g.choice === 'one' && (g.name === 'Ручка' || g.list.some((o) => /^handle_/.test(o.code || '')))) : null);
+    function asmHandleModels(path) {
+      const n = asmNode(path), g = n && handleGroup(n);
+      if (!g) return null;
+      const eff = effOptsOf(n);
+      return { list: g.list, on: g.list.find((o) => eff.includes(o.id))?.id || 0 };
     }
     // Схема сборки: детали состава всех фурнитур створок — для «добавить»
     watch(() => hwView.value === 'asm' && [...new Set((result.value?.geometry?.cells || []).map((x) => x.hw_kit?.hardware_id).filter(Boolean))].join(','),
@@ -5716,7 +5756,7 @@ export default {
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
       draftRestored, dropDraft, onShapeDrag, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

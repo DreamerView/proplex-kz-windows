@@ -59,6 +59,8 @@ export default {
     hwParams: { type: Object, default: () => ({}) },
     /** hardware_id → флаг страны бренда ({ title, style }) или null — у подписи створки. */
     hwFlag: { type: Function, default: null },
+    /** Модели ручки для створки по пути: { list: опции группы «Ручка», on: выбранная }. */
+    handleModels: { type: Function, default: null },
     /** Узел створки по пути — что выбрано на ней (цвет ручки, накладки). */
     nodeAt: { type: Function, default: null },
     /** Цвета комплектующих изделия по расчёту (geometry.acc: handle, hinge_cover → #RRGGBB) — ручка и накладки на схеме. */
@@ -103,6 +105,22 @@ export default {
               </div>
             </template>
             <small v-else-if="popRow.slot !== 'handle' && popRow.slot !== 'cover'" class="asm-pop__lbl muted">Замен в составе нет — добавьте детали в «Комплектации фурнитуры».</small>
+            <template v-if="popRow.canFlip">
+              <small class="asm-pop__lbl">Положение<span v-if="popRow.flip" class="muted"> · сейчас развёрнут{{ popRow.slot === 'drive' ? '' : 'а' }}</span></small>
+              <div class="asm-pop__cells">
+                <button type="button" class="asm-cell" :class="{ 'is-on': !popRow.flip }" @click="popRow.flip && act('flip', { id: popRow.id })"
+                        :title="popRow.slot === 'drive' ? 'Цапфы привода — как в составе' : 'Цапфы угловой — на плече, как в составе'">как в составе</button>
+                <button type="button" class="asm-cell" :class="{ 'is-on': popRow.flip }" @click="!popRow.flip && act('flip', { id: popRow.id })"
+                        :title="popRow.slot === 'drive' ? 'Привод перевёрнут: цапфы зеркально относительно ручки (верх ↔ низ)' : 'Угловая развёрнута: цапфа на другом плече (по стороне ↔ по верху или низу)'">⇅ развернуть</button>
+              </div>
+            </template>
+            <template v-if="popRow.slot === 'handle' && models.list.length">
+              <small class="asm-pop__lbl">Модель ручки</small>
+              <div class="asm-pop__cells">
+                <button v-for="m in models.list" :key="m.id" type="button" class="asm-cell" :class="{ 'is-on': models.on === m.id }"
+                        :title="(m.descr || m.name) + (+m.price > 0 ? ' · +' + Math.round(m.price) : '')" @click="act('hmodel', { id: m.id })"><span v-if="m.icon">{{ m.icon }}</span>{{ m.name.replace(/^Ручка\s+/, '') }}</button>
+              </div>
+            </template>
             <template v-if="(popRow.slot === 'handle' || popRow.slot === 'cover') && handleColors.length">
               <small class="asm-pop__lbl">Цвет ручки<span class="muted"> · накладки — в тон</span></small>
               <div class="asm-pop__cells">
@@ -253,6 +271,7 @@ export default {
     const adding = ref(null);     // { row, side, x, y }
     const undo = ref(null);       // { sku, id }
     const popRow = computed(() => (pop.value ? rowOf(pop.value.no) : null));
+    const models = computed(() => (props.handleModels && pop.value ? props.handleModels(now.value.path) : null) || { list: [], on: 0 });
     const place = (e, w = 300) => {
       const b = box.value?.getBoundingClientRect();
       if (!b) return { x: 8, y: 8 };
@@ -260,7 +279,7 @@ export default {
       return { x: Math.max(4, Math.min(b.width - w - 4, x)), y: Math.max(4, Math.min(b.height - 80, y)) };
     };
     const popStyle = computed(() => (pop.value ? { left: pop.value.x + 'px', top: pop.value.y + 'px' } : {}));
-    const edited = computed(() => !!(now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited)));
+    const edited = computed(() => !!(now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited || i.flip)));
     function pick(e) {
       if (!props.editable) return;
       const no = noOf(e);
@@ -408,7 +427,7 @@ export default {
     watch(cur, () => { adding.value = null; undo.value = null; });
     return {
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
-      coverVals, coverSw, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
+      coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };
   },
 };

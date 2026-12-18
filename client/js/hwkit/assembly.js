@@ -212,6 +212,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const isTiltKeeper = (sku, name) => /^(XZSP|ZVO)/i.test(sku || '') || /зацеп\s+откидной/i.test(name || '');
 /** Узел комплекта → рисунок; угловые — отдельно (по углу, к которому примыкают отрезки). */
 const EDGE_KEY = { drive: 'drive', scissors: 'scissors', ext: 'ext', mid_lock: 'mid_lock', aux_drive: 'ext', v_lock: 'drive', mid_press: 'mid_press' };
+/** Модель ручки по опциям створки (коды расчёта): с ключом, с кнопкой — свой рисунок; иначе — обычная. */
+const handleModel = (codes) => { const c = (codes || []).join(' '); return /handle_key/.test(c) ? 'key' : /handle_button/.test(c) ? 'button' : ''; };
 const CORNER_KEY = { corner: 'corner', bolt: 'corner_tilt', scissors_drive: 'corner_stay' };
 /** Плечо углового рисунка по вертикали: в каноническом виде (правый верхний) A — влево, B — вниз; поворот меняет роли. */
 const V_LEG = { tr: 'b', bl: 'b', tl: 'a', br: 'a' };
@@ -247,7 +249,7 @@ export function sashKit(cell, colors = {}) {
   const camKind = (sku) => ((bySku.get(sku)?.cam || cell.hw_kit?.params?.cam || '') === 'v' ? 'mushroom' : undefined);
   // список: строки комплекта, ручка «HANDLE» — без артикула
   const list = items.map((i) => ({ sku: i.sku, name: i.name, qty: +i.qty || 0, unit: i.unit || 'шт', slot: i.slot, mount: i.mount,
-    id: i.id, edited: i.edited || '', from: i.from ?? null, alts: i.alts || [] }));
+    id: i.id, edited: i.edited || '', from: i.from ?? null, alts: i.alts || [], canFlip: !!i.can_flip, flip: !!i.flip }));
   const tiltK = items.find((i) => i.slot === 'striker' && isTiltKeeper(i.sku, i.name));
   // заглушка винтов AGB — не ответная планка: не подставлять её к цапфам
   const capK = items.find((i) => i.slot === 'striker' && keeperLook(i.sku) === 'agb_cap');
@@ -409,7 +411,7 @@ export function sashKit(cell, colors = {}) {
   } else if (cover && hingeItems.length) kit.push({ key: 'covers', hinge: 'bottom', dx: 150, dy: 70, sku: cover.sku, opt: { hex: colors.cover || '' } });
   // ручка — снаружи стороны ручки, на её высоте
   const hd = items.find((i) => i.slot === 'handle');
-  if (hd && s.handle && s.handle.o !== 'h') kit.push({ key: 'handle', place: [-190, Y(s.handle.y)], at: 'left', sku: hd.sku, opt: { hex: colors.handle || '' } });
+  if (hd && s.handle && s.handle.o !== 'h') kit.push({ key: 'handle', place: [-190, Y(s.handle.y)], at: 'left', sku: hd.sku, opt: { hex: colors.handle || '', model: handleModel(cell.hw_kit?.codes) } });
   // микролифт: места в расчёте нет — у нижнего угла стороны ручки, под створкой;
   // с «Цапфы, мм» ±N в составе (блокиратор DSS AGB) — у стороны ручки, на N мм выше (ниже) оси ручки
   const ml = items.find((i) => i.slot === 'microlift' && i.mount !== 'frame');

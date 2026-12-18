@@ -912,7 +912,17 @@ function handle(o = {}) {
   py(sc, lev(0), -16, -24, P, { smooth: true });
   solid(sc, XZ(lev(0), -24), XZ(lev(1.8), -26.2), P, { smooth: true });
   sc.face(XZ(lev(1.8), -26.21), 'url(#hpGloss)');
-  sc.face(XZ(circ(0, hz, 6.5, 28), -26.22), 'rgba(255,255,255,.35)');
+  if (o.model === 'key') {
+    // ручка с ключом: личинка замка в крышке шейки — хромированный цилиндр с прорезью под ключ
+    py(sc, circ(0, hz, 6.2, 28), -26.2, -27.4, M.steel, { smooth: true });
+    sc.face(XZ(circ(0, hz, 5.2, 28), -27.41), '#c9ced4', '#8e969e', 0.3);
+    sc.face(XZ(rrect(-0.8, hz - 3.4, 0.8, hz + 1.2, 0.5), -27.42), '#23272b');
+    sc.face(XZ(circ(0, hz + 1.6, 1.5, 14), -27.42), '#23272b');
+  } else {
+    sc.face(XZ(circ(0, hz, 6.5, 28), -26.22), 'rgba(255,255,255,.35)');
+  }
+  // ручка с кнопкой: кнопка на рычаге под шейкой — повернуть можно, только нажав её
+  if (o.model === 'button') py(sc, rrect(-3.6, hz - 36, 3.6, hz - 22, 3.6, 6), -26.2, -28, M.steel, { smooth: true });
   return sc;
 }
 

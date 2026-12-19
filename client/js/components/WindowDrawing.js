@@ -1488,7 +1488,9 @@ export default {
     const dimsX = computed(() => {
       const H = g.value.height, w = W(), e = extDim.value, k = dimK.value;
       const yb = ext.value.b + extra.value;
-      const axes = [...g.value.mullions.filter((m) => m.dir === 'v').map((m) => m.x1), ...edges('x', 'w')].map((v) => mx(v));
+      // и стыки створок без импоста (штульп, раздвижные) — иначе у двустворчатой двери не видно ширины каждой створки
+      const axes = [...g.value.mullions.filter((m) => m.dir === 'v').map((m) => m.x1), ...(g.value.joins || []).filter((j) => j.dir === 'v').map((j) => j.x1),
+        ...edges('x', 'w')].map((v) => mx(v));
       const out = [{ a: 0, b: w, y: H + 120 * k + yb, total: true }];
       const add = e.l > 0.5 || e.r > 0.5;
       if (axes.length || add) {

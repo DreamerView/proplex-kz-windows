@@ -503,6 +503,9 @@ export default {
         </nav>
         <div class="stage__canvas" @click.self="select(null)" @pointerdown.capture="blurField">
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
+          <!-- Что считаем: ПВХ или алюминий — крупно в углу чертежа, чтобы не перепутать -->
+          <span v-if="matBadge" class="mat-badge" :class="'mat-badge--' + matBadge.k" :title="matBadge.k === 'alu' ? 'Считается алюминий: ' + matBadge.sys : 'Считается ПВХ-профиль: ' + matBadge.sys">
+            {{ matBadge.t }}<small>{{ matBadge.sys }}</small></span>
           <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView">{{ fullView ? '✕' : '⤢' }}</button>
 
           <photo-view v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="toggleOpen"/>
@@ -2504,6 +2507,13 @@ export default {
     const isFacadeSystem = computed(() => !!c.value && sysKind(c.value.system_id) === 'facade');
     /** Алюминиевая система: цвет задаёт покрытие (c.coat), плёнки ПВХ не показываются. */
     const isAluSystem = computed(() => !!c.value && (catalog.value?.systems || []).find((s) => +s.id === +c.value.system_id)?.material === 'alu');
+    /** Метка материала в углу чертежа (сетка и отдельный стеклопакет — без метки). */
+    const matBadge = computed(() => {
+      if (!c.value || c.value.item) return null;
+      const s = (catalog.value?.systems || []).find((x) => +x.id === +c.value.system_id);
+      if (!s) return null;
+      return s.material === 'alu' ? { k: 'alu', t: 'Алюминий', sys: s.name } : { k: 'pvc', t: 'ПВХ', sys: s.name };
+    });
     const types = computed(() => (result.value?.geometry.cells || []).map((x) => x.type));
     const hasDoorSash = computed(() => types.value.some(isDoor) || isDoorSystem.value);
     const hasWindowSash = computed(() => types.value.some((t) => t !== 'fixed' && !isDoor(t)) || !isDoorSystem.value);
@@ -6647,7 +6657,7 @@ export default {
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
-      isAluSystem, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
+      isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
       ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),

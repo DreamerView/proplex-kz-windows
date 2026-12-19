@@ -1696,6 +1696,10 @@ final class Engine
                     $this->walk($child, $x, $y + $pos, $w, $sizes[$i], $cb, $this->childPath($path, $i), $glassId);
                 }
                 $pos += $sizes[$i];
+                // Стык створок без импоста (штульп, раздвижные) — для цепочки размеров на чертеже: ширина каждой створки
+                if ($i < $n - 1 && ($shtulp || $slide)) {
+                    $this->geo['joins'][] = ['dir' => 'v', 'x1' => round($x + $pos, 1), 'y1' => $y, 'y2' => $y + $h, 'kind' => $shtulp ? 'shtulp' : 'slide'];
+                }
                 if ($i < $n - 1 && !$shtulp && !$slide) {
                     $pil = $node['pilasters'][$i] ?? null;
                     $overKeep = $this->over;

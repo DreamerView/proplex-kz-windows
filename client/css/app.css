@@ -6282,3 +6282,11 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 
 /* Раскладка в сборке стеклопакетов (v182) */
 .sp-barsum { display: inline-block; margin-right: 14px; }
+
+/* Метка материала в углу чертежа: ПВХ / Алюминий (v183) */
+.mat-badge { position: absolute; left: 10px; bottom: 10px; z-index: 3; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 5px 12px 6px; border-radius: 8px; font-size: 15px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; line-height: 1.1; pointer-events: auto; }
+.mat-badge small { font-size: 10.5px; font-weight: 600; letter-spacing: 0; text-transform: none; opacity: .8; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-badge--alu { background: #e9edf1; color: #2f3a45; border: 2px solid #8d99a6; }
+.mat-badge--pvc { background: #e6eff9; color: #1f5f9f; border: 2px solid #7fa8d6; }
+.ctor .stage.is-full .mat-badge { position: fixed; left: 26px; bottom: 22px; }

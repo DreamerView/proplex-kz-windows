@@ -250,7 +250,7 @@ export default {
           </div>
           <div class="bar-drop bar-drop--reinf" :class="{ 'is-open': pop === 'glass', 'is-flip': popFlip && pop === 'glass' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass', 'is-set': glassSet }" :title="'Армирование и цена стекла: ' + glassSummary" @click="pop = pop === 'glass' ? '' : 'glass'">
-              <span class="bar-chip__t">{{ isAluSystem ? 'Стекло' : 'Армирование' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__ico" v-html="isAluSystem ? CHIP_ICONS.glass : CHIP_ICONS.reinf"></span><span class="bar-chip__t">{{ isAluSystem ? 'Стекло' : 'Армирование' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
               <div class="bar-drop__head"><b>{{ isAluSystem ? 'Цена стекла' : 'Армирование и цена стекла' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <label v-if="!dealer" class="cf__row cf__row--wide" title="Цена за м² заменит цену из справочника для этого изделия: у заказных — готовый стеклопакет (например, стеклопакеты на стороне), у своей сборки — только стёкла">
@@ -287,7 +287,7 @@ export default {
           </div>
           <div class="bar-drop" :class="{ 'is-open': pop === 'addons', 'is-flip': popFlip && pop === 'addons' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'addons', 'is-set': addonsSummary !== 'нет' }" :title="'Доборы и пилястры: ' + addonsSummary" @click="pop = pop === 'addons' ? '' : 'addons'">
-              <span class="bar-chip__t">Доборы</span><b v-if="addonsCount" class="bar-chip__n">{{ addonsCount }}</b><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__ico" v-html="CHIP_ICONS.addons"></span><span class="bar-chip__t">Доборы</span><b v-if="addonsCount" class="bar-chip__n">{{ addonsCount }}</b><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'addons'" class="bar-drop__body bar-drop__body--wide">
               <div class="bar-drop__head"><b>Доборы и пилястры</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <!-- Куда и с каких сторон: схема изделия — доборы на своих сторонах с подписями, пилястры; кнопки сторон у краёв (несколько сразу).
@@ -357,7 +357,7 @@ export default {
           </div>
           <div class="bar-drop" :class="{ 'is-open': pop === 'extras', 'is-flip': popFlip && pop === 'extras' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'extras', 'is-set': extrasSummary !== 'нет' }" :title="'Подоконник, отлив, откосы, сетки: ' + extrasSummary + (extrasShort.includes('/') ? ' · на вкладке — подоконник / откосы, мм' : '')" @click="pop = pop === 'extras' ? '' : 'extras'">
-              <span class="bar-chip__t">Подоконник<span class="bar-chip__more">, отлив, откосы</span></span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__ico" v-html="CHIP_ICONS.extras"></span><span class="bar-chip__t">Подоконник<span class="bar-chip__more">, отлив, откосы</span></span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'extras'" class="bar-drop__body">
               <div class="bar-drop__head"><b>Подоконник, отлив, откосы, сетки</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <div class="kv">
@@ -402,12 +402,12 @@ export default {
             </div>
           </div>
           <button v-if="!dealer || catalog.dealer?.install" type="button" class="bar-chip bar-chip--tgl" :class="{ 'is-set': !!c.extras.install, 'is-on': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
-            <span class="bar-chip__t">Монтаж</span><small class="bar-chip__v">{{ c.extras.install ? mountShort : 'нет' }}</small></button>
+            <span class="bar-chip__ico" v-html="CHIP_ICONS.mount"></span><span class="bar-chip__t">Монтаж</span><small v-if="c.extras.install" class="bar-chip__v">{{ mountShort }}</small></button>
           <span v-if="+curSys?.seal_rules && !sealPulled" class="bar-chip" title="У этой системы уплотнители считаются правилами комплекта: по раме, створкам и стеклопакетам (Профильные системы → правила)">
-            <span class="bar-chip__t">Уплотнитель</span><small class="bar-chip__v">по системе</small></span>
+            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">Уплотнитель</span><small class="bar-chip__v">по системе</small></span>
           <label v-else class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
                  :title="(sealPulled ? 'Уплотнитель протянут в профиль' : 'Отдельный уплотнитель: ' + sealSummary) + '. Нажмите — выбрать уплотнитель (протянутый или резина под прижим и под стеклопакет)'">
-            <input type="checkbox" :checked="sealPulled" tabindex="-1"><span class="bar-chip__t">Уплотнитель</span><small class="bar-chip__v">{{ sealPulled ? 'протянутый' : sealSummary }}</small></label>
+            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">Уплотнитель</span></label>
           </div>
           <!-- Детали расчёта — справа в этой же строке, не переносятся: щелчок открывает окно с таблицей -->
           <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec" role="group" aria-label="Детали расчёта">
@@ -3589,6 +3589,10 @@ export default {
       reinf: ico('<rect x="2.5" y="5" width="15" height="10" rx="1.5"/><rect x="7" y="8" width="6" height="4" rx=".6" fill="currentColor" fill-opacity=".3"/>'),
       addons: ico('<rect x="4.5" y="2.5" width="11" height="10" rx="1"/><rect x="3" y="14" width="14" height="3.5" rx=".8"/>'),
       extras: ico('<path d="M3 2.5l3 3h8l3-3"/><path d="M6 5.5v8M14 5.5v8"/><path d="M2.5 14h15v2.5h-15z"/>'),
+      // стекло (алюминий: цена стекла), монтаж — ключ, уплотнитель — контур резинки в профиле
+      glass: ico('<rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M6 11.5l5-5M8.5 14.5l6-6" opacity=".7"/>'),
+      mount: ico('<path d="M12.5 3.2a4 4 0 0 0-4.9 5.2L3 13a1.8 1.8 0 0 0 2.5 2.5l4.6-4.6a4 4 0 0 0 5.2-4.9l-2.4 2.4-2.2-.5-.5-2.2z"/>'),
+      seal: ico('<rect x="3" y="3" width="14" height="14" rx="3"/><rect x="6.5" y="6.5" width="7" height="7" rx="1.5" stroke-dasharray="2 1.6"/>'),
     };
     // ----- Таблицы деталей расчёта -----
     /** Спецификация по группам (как идут в расчёте) с суммой группы. */

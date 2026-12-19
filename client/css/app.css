@@ -6411,3 +6411,26 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
 .sys-page .card__head { flex-wrap: wrap; gap: 8px; }
 /* Вкладки разделов — плотнее (на телефоне — своё правило выше) */
 @media (min-width: 701px) { .subnav__tab { padding: 6px 12px; } }
+
+/* ===== Конструктор, верхняя панель (вариант А): одна полоса; параметры — значок и короткое значение, название — в подсказке ===== */
+.ctor-bar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 6px; }
+.ctor-bar > .ctor-bar__main { flex: 0 1 auto; min-width: 0; }
+/* значки встают в ту же строку, если справа от полей остаётся от 520 px (значения при нехватке места сокращаются «…»); иначе — строкой ниже */
+.ctor-bar > .ctor-bar__chips { flex: 1 1 520px; min-width: 0; padding-top: 0; border-top: 0; }
+.ctor-bar__chips .bar-chip__t { display: none; }
+.ctor-bar__chips .bar-chip:not(:has(.bar-chip__v, .bar-chip__n, .bar-chip__ico, .bar-chip__sw)) .bar-chip__t { display: inline; }
+/* Пусто («нет») — только значок; выбрано — значок цветом */
+.ctor-bar__chips .bar-chip:not(:has(.bar-chip__v, .bar-chip__n)) { padding: 0 6px; }
+/* Поля изделия поуже — чтобы всё шло одной полосой */
+.ctor-bar .size-line input { width: 76px; }
+.ctor-bar .bar-f--sys select { width: 190px; }
+.ctor-bar .bar-f--glass { width: 220px; }
+.ctor-bar .bar-f--hw select { width: 150px; }
+.ctor-bar__chips .bar-chip__ico, .ctor-bar__chips .bar-chip__ico svg { width: 16px; height: 16px; }
+.ctor-bar__chips .bar-chip.is-on .bar-chip__ico, .ctor-bar__chips .bar-chip.is-set .bar-chip__ico { color: var(--c-primary); }
+.ctor-bar__chips .stage-spec__t { display: none; }
+.ctor-bar__chips .stage-spec__n { display: inline-block; }
+.ctor-bar__chips .stage-spec__btn { padding: 0 7px; gap: 4px; }
+/* цвет — не сокращать до «б…»: значок-образец и название целиком (до 14 знаков) */
+.ctor-bar__grp--params > .bar-drop:first-child { flex: none; min-width: auto; }
+.ctor-bar > .ctor-bar__chips { column-gap: 10px; }

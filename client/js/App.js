@@ -6,7 +6,7 @@ import { money } from './format.js';
 const t = (to, label, match, caps) => ({ to, label, match, caps });
 const NAV = [
   { group: 'Работа', items: [
-    { label: 'Быстрый расчёт', icon: '⊞', tabs: [t('/calc', 'Быстрый расчёт', (p) => p.startsWith('/calc'), ['calc'])] },
+    { label: 'Быстрый расчёт', icon: '⚡', tabs: [t('/calc', 'Быстрый расчёт', (p) => p.startsWith('/calc'), ['calc'])] },
     { label: 'Заказы и клиенты', icon: '▤', tabs: [
       t('/orders', 'Заказы', (p) => p.startsWith('/orders'), ['orders', 'orders.view']),
       t('/clients', 'Клиенты', (p) => p.startsWith('/clients'), ['clients', 'orders']),

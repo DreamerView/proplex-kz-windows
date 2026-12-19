@@ -608,6 +608,8 @@ export default {
       { f: 'ext_code', label: 'Код 1С', type: 'text', w: 90, more: true, hint: 'Код во внешней программе (1С и др.)' },
       { f: 'pack_qty', label: 'Кратность', type: 'num', w: 75, placeholder: '—', hint: 'Упаковка / хлыст: закупка округляется вверх до кратного' },
       { f: 'weight_kg_m', label: 'кг/м', type: 'num', w: 65, placeholder: '—', hint: 'Масса погонного метра — для массы изделия' },
+      { f: 'j_cm4', label: 'J, см⁴', type: 'num', w: 65, placeholder: '—', more: true,
+        hint: 'Алюминий: момент инерции профиля поперёк окна (Jx из каталога поставщика) — для оценки прогиба импоста и стойки от ветра. Пусто — прикидка по габариту' },
       { f: 'whip_len', label: 'Хлыст, мм', type: 'int', w: 80, placeholder: 'общий' },
       { f: 'active', label: 'Вкл', type: 'bool' },
       { f: 'chamber_w', label: 'Камера арм., ширина', type: 'num', w: 70, more: true, hint: 'Профиль (рама, створка, импост): внутренний размер армирующей камеры, мм' },

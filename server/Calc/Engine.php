@@ -120,7 +120,7 @@ final class Engine
         'item' => 1, 'sash' => 0, 'sash_window' => 0, 'sash_turn' => 0, 'sash_tilt_turn' => 0, 'sash_tilt' => 0, 'sash_slide' => 0, 'door_leaf' => 0,
         'balcony_door' => 0, 'shtulp' => 0, 'fixed' => 0, 'glass' => 0, 'panel' => 0, 'mullion' => 0,
         'frame_m' => 0.0, 'sash_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0,
-        'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_t_mech' => 0, 'joint_t_weld' => 0,
+        'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_corner_sash_in' => 0, 'joint_corner_sash_out' => 0, 'joint_t_mech' => 0, 'joint_t_weld' => 0,
         'joint_cross' => 0, 'joint_threshold' => 0, 'joint_sash_mullion' => 0, 'hinge' => 0, 'hw_screw' => 0, 'lock_point' => 0,
         'handle_out' => 0,
         // Фасад: стойки, торцы стоек у края (крепление к перекрытию), ригели, стыки ригель — стойка, проёмы без заполнения
@@ -1936,6 +1936,8 @@ final class Engine
             elseif (!$noHw) $this->count["sash_$kind"]++;
             if ($kind !== 'door' && !$noHw) $this->count['sash_window']++;
             $this->count['joint_corner_sash'] += 4;
+            // Углы створки внутрь и наружу — отдельно: у алюминия профили разные, а с ними уголок и длина его нарезки
+            $this->count[$sashRole === 'sash_out' ? 'joint_corner_sash_out' : 'joint_corner_sash_in'] += 4;
             foreach ([[$sash['w'], 'верх'], [$sash['w'], 'низ'], [$sash['h'], 'лево'], [$sash['h'], 'право']] as [$len, $side]) {
                 $this->profile($sashRole, $len + 2 * $s['weld_allow'], "Створка $n $side", true, 45, 'sash');
                 $this->reinf('reinf_sash', $len, $this->sysNum('reinf_inset_sash'));
@@ -3612,7 +3614,8 @@ final class Engine
      * f = 5·q·L⁴ / (384·E·I), E = 70 000 МПа, q = ветровое давление × полоса сбора (половины соседних ячеек).
      * Момент инерции I — приближённо, как у коробки по габариту профиля (поле «Геометрия» артикула: лицо × глубина)
      * со стенками заданной толщины (настройки; «-1.4» в артикуле — стенка 1,4 мм); у тёплой серии — с коэффициентом
-     * совместной работы половин через термомост. Прогиб больше допуска L / N — предупреждение. Давление 0 — не считать.
+     * совместной работы половин через термомост. Если у артикула задан J (см⁴, из каталога поставщика — Jx поперёк окна),
+     * берётся он как есть. Прогиб больше допуска L / N — предупреждение. Давление 0 — не считать.
      */
     private function statics(): void
     {
@@ -3625,6 +3628,7 @@ final class Engine
         $warm = ($this->sys['thermal'] ?? '') === 'warm';
         // Момент инерции артикула (мм⁴) по габариту «лицо × глубина» и толщинам стенок; null — габарита нет
         $inertia = function (array $a) use ($fac, $warm): ?float {
+            if ((float)($a['j_cm4'] ?? 0) > 0) return (float)$a['j_cm4'] * 1e4;
             if (!preg_match('/^\s*([\d.]+)\s*[xх×*]\s*([\d.]+)/ui', (string)($a['dims'] ?? ''), $m)) return null;
             [$b, $d] = [(float)$m[1], (float)$m[2]];
             $tw = (float)($this->set[$fac ? 'static_fac_web_mm' : 'static_wall_mm'] ?? ($fac ? 2.0 : 1.6));
@@ -3639,11 +3643,12 @@ final class Engine
         $seen = [];
         foreach ($this->geo['mullions'] ?? [] as $mu) {
             if (!empty($mu['pilaster'])) continue; // усилен пилястрой — в оценку не идёт
-            // профиль этого импоста: выбранный вручную или первый по роли
-            $a = !empty($mu['art']['id']) ? ($this->catalog->article((int)$mu['art']['id']) ?? $a0) : $a0;
+            $v = ($mu['dir'] ?? 'v') === 'v';
+            // профиль этого импоста: выбранный вручную или первый по роли. Фасад: вертикаль — стойка (как в спецификации), горизонталь — ригель
+            $def = $fac && $v ? ($this->pick('frame') ?? $a0) : $a0;
+            $a = !empty($mu['art']['id']) && !($fac && $v) ? ($this->catalog->article((int)$mu['art']['id']) ?? $def) : $def;
             $I = $inertia($a);
             if ($I === null) continue;
-            $v = ($mu['dir'] ?? 'v') === 'v';
             [$ax, $s0, $s1] = $v ? [(float)$mu['x1'], (float)$mu['y1'], (float)$mu['y2']] : [(float)$mu['y1'], (float)$mu['x1'], (float)$mu['x2']];
             $L = $s1 - $s0;
             if ($L < 500) continue;
@@ -3662,12 +3667,12 @@ final class Engine
             $lim = $L / $div;
             $need = 5 * $q * $L ** 4 / (384 * 70000 * $lim);
             $this->staticsOut[] = ['dir' => $v ? 'v' : 'h', 'len' => round($L), 'strip' => round($trib), 'defl' => round($f, 1), 'limit' => round($lim, 1),
-                'i_cm4' => round($I / 1e4, 1), 'i_need_cm4' => round($need / 1e4, 1), 'ok' => $f <= $lim, 'path' => $mu['path'] ?? '', 'i' => $mu['i'] ?? 0];
+                'i_cm4' => round($I / 1e4, 1), 'i_src' => (float)($a['j_cm4'] ?? 0) > 0 ? 'catalog' : 'box', 'i_need_cm4' => round($need / 1e4, 1), 'ok' => $f <= $lim, 'path' => $mu['path'] ?? '', 'i' => $mu['i'] ?? 0];
             if ($f <= $lim) continue;
             $text = 'Статика (оценка): ' . ($fac ? ($v ? 'стойка ' : 'ригель ') : 'импост ') . round($L) . ' мм, ветер ' . round($p) . ' Па' . $how . ', полоса ' . round($trib)
                 . ' мм — прогиб ≈ ' . str_replace('.', ',', (string)round($f, 1)) . ' мм при допуске ' . str_replace('.', ',', (string)round($lim, 1)) . ' мм (L/' . round($div)
                 . '). Нужен момент инерции от ' . str_replace('.', ',', (string)round($need / 1e4, 1)) . ' см⁴, у ' . $a['sku'] . ' ≈ ' . str_replace('.', ',', (string)round($I / 1e4, 1))
-                . ' см⁴' . ($warm ? ' (тёплая серия)' : '') . ' — усильте импост, поставьте пилястру или уменьшите пролёт';
+                . ' см⁴' . ((float)($a['j_cm4'] ?? 0) > 0 ? ' (по каталогу)' : ($warm ? ' (тёплая серия)' : '')) . ' — ' . ($fac ? ($v ? 'возьмите стойку жёстче' : 'возьмите ригель жёстче') . ' или уменьшите пролёт' : 'усильте импост, поставьте пилястру или уменьшите пролёт');
             if (isset($seen[$text])) continue;
             $seen[$text] = true;
             [$k1, $k2] = [$this->ctx, $this->ctxCell];

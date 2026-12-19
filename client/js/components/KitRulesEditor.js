@@ -14,6 +14,7 @@ export const PER = {
   fixed: 'на каждую глухую ячейку', glass: 'на каждое заполнение (стеклопакет или панель)', panel: 'на каждую сэндвич-панель',
   sill: 'на подоконник (если есть)', drip_m: 'на каждый метр отлива', slope_m: 'на каждый метр откосов', addon_m: 'на каждый метр доборов (расширители, подставочный, труба)',
   joint_corner_frame: 'на каждый сварной угол рамы', joint_corner_sash: 'на каждый сварной угол створки',
+  joint_corner_sash_in: 'на каждый угол створки внутрь (алюминий)', joint_corner_sash_out: 'на каждый угол створки наружу (алюминий)',
   joint_t_mech: 'на каждый Т-стык импоста (механический)', joint_t_weld: 'на каждый Т-стык импоста (сварной)',
   joint_cross: 'на каждый крестовой стык импостов', joint_threshold: 'на каждый стык порога со стойкой рамы',
   joint_sash_mullion: 'на каждый стык импоста в створке',
@@ -27,7 +28,7 @@ const PER_GROUPS = [
   { t: 'Изделие', keys: ['item', 'area_m2', 'frame_m', 'sash_m', 'mullion'] },
   { t: 'Брусья (по шагу)', keys: ['bar_frame', 'bar_sash', 'bar_mullion', 'bar_threshold', 'bar_addon'] },
   { t: 'Фасад (стойки и ригели)', keys: ['fac_post', 'fac_post_end', 'fac_transom', 'joint_fac', 'void', 'bar_fac_press'] },
-  { t: 'Стыки', keys: ['joint_corner_frame', 'joint_corner_sash', 'joint_t_mech', 'joint_t_weld', 'joint_cross', 'joint_threshold', 'joint_sash_mullion'] },
+  { t: 'Стыки', keys: ['joint_corner_frame', 'joint_corner_sash', 'joint_corner_sash_in', 'joint_corner_sash_out', 'joint_t_mech', 'joint_t_weld', 'joint_cross', 'joint_threshold', 'joint_sash_mullion'] },
   { t: 'Створки и фурнитура', keys: ['sash', 'sash_window', 'sash_turn', 'sash_tilt_turn', 'sash_tilt', 'door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point'] },
   { t: 'Заполнение', keys: ['glass', 'panel', 'fixed'] },
   { t: 'Подоконник, отлив, откосы, доборы', keys: ['sill', 'drip_m', 'slope_m', 'addon_m'] },
@@ -35,7 +36,7 @@ const PER_GROUPS = [
 /** Для примера: «на одну …». */
 const PER_ONE = {
   item: 'одно изделие', area_m2: '1 м² изделия', frame_m: '1 м рамы', sash_m: '1 м створки', mullion: 'один импост',
-  joint_corner_frame: 'один угол рамы', joint_corner_sash: 'один угол створки', joint_t_mech: 'один стык импоста', joint_t_weld: 'один сварной стык импоста',
+  joint_corner_frame: 'один угол рамы', joint_corner_sash: 'один угол створки', joint_corner_sash_in: 'один угол створки внутрь', joint_corner_sash_out: 'один угол створки наружу', joint_t_mech: 'один стык импоста', joint_t_weld: 'один сварной стык импоста',
   joint_cross: 'один крестовой стык', joint_threshold: 'один стык порога', joint_sash_mullion: 'один стык импоста в створке',
   sash: 'одну створку', sash_window: 'одну оконную створку', sash_turn: 'одну поворотную створку', sash_tilt_turn: 'одну поворотно-откидную створку',
   sash_tilt: 'одну фрамугу', door_leaf: 'одну дверь', balcony_door: 'одну балконную дверь', hinge: 'одну петлю', hw_screw: 'один саморез фурнитуры', lock_point: 'одну цапфу',

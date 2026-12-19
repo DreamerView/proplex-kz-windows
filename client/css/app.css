@@ -6317,3 +6317,25 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 @media print {
   .msp { width: auto; margin: 0; padding: 0; box-shadow: none; }
 }
+/* Раскрой списком (как RasKon): A4 стоя, ч/б, строка отрезка — угол · длина · угол · фигурка · изделие и деталь */
+@page cutlist { size: A4 portrait; margin: 10mm; }
+.cx-listchk { font-size: 12px; white-space: nowrap; }
+@media print {
+  .cx-print--list { page: cutlist; }
+  .cx-print--list .cxp-total { display: none; }
+  .cxp-list { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+  .cxp-list th { font-size: 8pt; font-weight: 700; text-align: left; padding: 1px 3px; border-bottom: 1.5px solid #000; }
+  .cxp-list th.c, .cxp-list td.c { text-align: center; vertical-align: middle; }
+  .cxp-list td { padding: 0 3px; vertical-align: middle; line-height: 1.35; }
+  .cxp-list__bar { break-inside: avoid; }
+  .cxp-list__head td { padding-top: 2px; border-top: 1px solid #000; }
+  .cxp-list__n { font-size: 8pt; }
+  .cxp-list__n .cxp-pair { margin: 0 0 0 2mm; padding: 0 1.2mm; font-size: 7.5pt; }
+  .cxp-list__a { width: 9mm; font-size: 8.5pt; }
+  .cxp-list__len { font-size: 10pt; }
+  .cxp-list__fig { width: 22mm; }
+  .cxp-list__fig svg { display: block; width: 20mm; height: 3.6mm; }
+  .cxp-list__fig polygon { fill: none; stroke: #000; stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .cxp-list__mk { white-space: nowrap; font-size: 8.5pt; }
+  .cxp-list__mk span { color: #333; }
+}

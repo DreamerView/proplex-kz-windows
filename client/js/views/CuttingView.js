@@ -117,6 +117,7 @@ export default {
                     :title="hasOwn ? 'У задания свои параметры раскроя — щёлкните, чтобы посмотреть или поменять' : 'Параметры раскроя: кант, пила, деловой остаток, резка парами — как в настройках цеха'">⚙ {{ hasOwn ? 'свои параметры' : 'параметры' }}</button>
             <router-link v-if="!embedded" class="btn btn--ghost btn--xs" :to="'/cutting/glass?orders=' + d.order_ids.join(',')" title="Стёкла стеклопакетов этих заказов — по листам">Раскрой стекла</router-link>
             <a class="btn btn--ghost btn--xs" :href="csvUrl">CSV</a>
+            <label class="check cx-listchk" title="Печать списком, как у RasKon: по каждому хлысту отрезки строками — угол, длина, угол, изделие и деталь; компактно, на листе A4 стоя. Без галочки — цветные карты хлыстов"><input type="checkbox" v-model="listPrint"> списком</label>
             <button class="btn btn--sm" @click="print" title="Форма для цеха; в окне печати выберите «Сохранить как PDF», чтобы получить файл">🖨 Печать / PDF</button>
           </div>
         </div>
@@ -218,7 +219,7 @@ export default {
       </div>
 
       <!-- ===== Печать / PDF: белый лист, хлысты крупно, подписи — в отрезках; каждый профиль — своей картой ===== -->
-      <div class="cx-print" :class="{ 'cx-print--pages': manyPages }">
+      <div class="cx-print" :class="{ 'cx-print--pages': manyPages && !listPrint, 'cx-print--list': listPrint }">
         <div class="cx-print__head">
           <b>КАРТА РАСКРОЯ</b>
           <span>Заказы: {{ who(true) }}</span>
@@ -232,7 +233,30 @@ export default {
           </tbody>
         </table>
 
-        <div v-for="a in d.articles" :key="'pa' + akey(a)" class="cxp-art cxp-art--map">
+        <!-- Списком (как RasKon): хлыст — строкой «артикул, наименование, хлыст, остаток», под ним отрезки: угол · длина · угол · фигурка · изделие и деталь -->
+        <table v-if="listPrint" class="cxp-list">
+          <thead><tr><th>Артикул</th><th>Наименование</th><th class="c">Хлыст</th><th class="c">Ост.</th><th class="c" colspan="3">Угол · длина · угол</th><th></th><th>Изделие · деталь</th><th class="c">✓</th></tr></thead>
+          <template v-for="a in d.articles" :key="'pl' + akey(a)">
+            <tbody v-for="(g, gi) in grouped(a)" :key="'plb' + gi" class="cxp-list__bar" :class="{ 'is-pair': g.bar.count > 1 }">
+              <tr class="cxp-list__head">
+                <td><b>{{ a.sku }}</b><span v-if="a.color"> · {{ a.color }}</span></td>
+                <td>{{ roleT(a) }} · {{ a.name }}</td>
+                <td class="c"><b>{{ a.whip }}</b></td>
+                <td class="c"><b>{{ g.bar.free }}</b><small v-if="g.bar.remnant"> ДО</small></td>
+                <td colspan="5" class="cxp-list__n">хлыст {{ g.label }}<template v-if="g.whips > 1"> — {{ g.whips }} шт</template><b v-if="g.bar.count > 1" class="cxp-pair">{{ g.bar.count }} хлыста вместе</b></td>
+                <td class="c cxp-ok">☐</td>
+              </tr>
+              <tr v-for="(p, j) in g.bar.pieces" :key="j">
+                <td colspan="4"></td>
+                <td class="c cxp-list__a">{{ ends(p.angle)[0] }}</td><td class="c"><b class="cxp-list__len">{{ Math.round(p.len * 10) / 10 }}</b></td><td class="c cxp-list__a">{{ ends(p.angle)[1] }}</td>
+                <td class="cxp-list__fig"><svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polygon :points="shape(p.angle)"/></svg></td>
+                <td class="cxp-list__mk">{{ shortMark(p.markShown ?? p.markList ?? p.mark) }} <span>{{ p.label }}</span></td>
+                <td></td>
+              </tr>
+            </tbody>
+          </template>
+        </table>
+        <div v-for="a in (listPrint ? [] : d.articles)" :key="'pa' + akey(a)" class="cxp-art cxp-art--map">
           <div class="cxp-art__head"><b class="cxp-role">{{ roleT(a) }}</b> <b>{{ a.sku }}{{ a.color ? ' · ' + a.color : '' }}</b> {{ a.name }}
             <span>· хлыст {{ a.whip }} мм · {{ a.whips }} шт{{ a.paired ? ' (режутся парами)' : '' }} · пропил {{ a.kerf }} мм</span></div>
           <table class="cxp-table">
@@ -347,6 +371,17 @@ export default {
     const shownArts = computed(() => (d.value?.articles || []).filter((a) => sel.value === 'all' || akey(a) === sel.value));
     // Большой раскрой — в печати каждый профиль с нового листа (рама, створка, импост, штапик — отдельными картами)
     const manyPages = computed(() => (d.value?.articles || []).reduce((n, a) => n + grouped(a).length, 0) > 24);
+    // Печать списком (как RasKon) — выбор запоминается в браузере
+    const listPrint = ref(localStorage.getItem('cx.print.list') === '1');
+    watch(listPrint, (v) => localStorage.setItem('cx.print.list', v ? '1' : '0'));
+    /** Углы торцов отрезка: 45 → 45°, 45°; «90/45» → 90°, 45°; V-рез — V. */
+    const ends = (a) => (a === 'V' ? ['V', 'V'] : String(a ?? 45).includes('/') ? String(a).split('/').map((v) => v + '°') : [a + '°', a + '°']);
+    /** Фигурка отрезка: торец 45° — скос, 90° — прямо, V — вырез. */
+    const shape = (a) => {
+      if (a === 'V') return '1,1 99,1 93,12 99,23 1,23 7,12';
+      const [l, r] = ends(a).map((v) => parseFloat(v) < 89.5);
+      return `${l ? 9 : 1},1 ${r ? 91 : 99},1 99,23 1,23`;
+    };
     // Ширина карты на экране — подписи в отрезках подбираются под неё (как на планшетах цеха)
     const mapsEl = ref(null);
     const mapW = ref(0);
@@ -478,7 +513,7 @@ export default {
     });
 
     return { canStore, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
-      toGlass, toSpacers, offNorm, optLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, mapsEl, scaleOf,
+      toGlass, toSpacers, offNorm, optLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, listPrint, ends, shape, mapsEl, scaleOf,
       akey, who, num, tone: STATUS_TONE, print: () => window.print() };
   },
 };

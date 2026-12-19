@@ -33,6 +33,8 @@ final class CuttingController
         $def = self::defaults($set);
         $opt = [];
         foreach (['kerf', 'trim', 'trim_end', 'kerf_reinf', 'remnant_min', 'whip'] as $k) $opt[$k] = self::param($r, $k, $def[$k]);
+        // Алюминий — свои припуски пилы, из настроек (на экране не меняются)
+        foreach (['kerf_alu', 'trim_alu', 'trim_end_alu'] as $k) $opt[$k] = $def[$k];
         // Резать парами (рама, створка, армирование — по настройке cut_pairs); pairs=0 — по одному хлысту
         $opt['pairs'] = isset($r->query['pairs']) ? $r->query['pairs'] === '1' : $def['pairs'];
         // Сначала резать из деловых остатков склада (use_remnants=0 — не использовать)
@@ -48,7 +50,10 @@ final class CuttingController
     /** Параметры пилы по настройкам цеха (whip 0 — длина хлыста по справочнику). */
     public static function defaults(array $set): array
     {
+        [$kerfA, $trimA, $endA] = CutOptimizer::saw($set, true);
         return [
+            // Алюминий — свои припуски пилы (настройки saw_kerf_alu, bar_trim_alu, bar_trim_end_alu; пусто — как ПВХ)
+            'kerf_alu' => $kerfA, 'trim_alu' => $trimA, 'trim_end_alu' => $endA,
             'kerf' => (float)$set['saw_kerf'], 'trim' => (float)$set['bar_trim'], 'trim_end' => (float)($set['bar_trim_end'] ?? $set['bar_trim']),
             'kerf_reinf' => (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf']), 'remnant_min' => (float)($set['remnant_min'] ?? 0), 'whip' => 0.0,
             // Главный выключатель резки парами; какие роли — решает cut_pairs (пусто — ни одной), своё — у изделия (окно «Раскрой» расчёта)
@@ -89,7 +94,7 @@ final class CuttingController
         if (!$orders) throw new HttpException('Заказы не найдены', 404);
         $items = $pdo->query('SELECT id, order_id, position, name, quantity' . ($results ? '' : ', construction, frozen') . ' FROM ' . Database::table('calculations')
             . " WHERE order_id IN ($in) ORDER BY order_id, position, id")->fetchAll();
-        $articles = array_column($pdo->query('SELECT id, sku, name, role, whip_len FROM ' . Database::table('articles'))->fetchAll(), null, 'id');
+        $articles = array_column($pdo->query('SELECT id, system_id, sku, name, role, whip_len FROM ' . Database::table('articles'))->fetchAll(), null, 'id');
 
         $groups = [];   // sku (москитный профиль — sku|цвет) → артикул + отрезки
         $cloth = [];    // полотно сеток: вид полотна → куски
@@ -160,15 +165,18 @@ final class CuttingController
         $stockRem = !empty($opt['use_remnants']) ? StockController::freeRemnants() : [];
         $fromRem = [];      // отрезки, вырезанные из деловых остатков склада
         foreach ($groups as $g) {
-            // Армирование режется болгаркой — свой пропил
-            $kerf = str_starts_with((string)$g['role'], 'reinf_') ? (float)($opt['kerf_reinf'] ?? $opt['kerf']) : $opt['kerf'];
+            // Армирование режется болгаркой — свой пропил; алюминий — свои припуски пилы (пропил и канты)
+            $alu = CutOptimizer::isAlu($g['sid'] ?? null);
+            $kerf = $alu ? (float)($opt['kerf_alu'] ?? $opt['kerf']) : (str_starts_with((string)$g['role'], 'reinf_') ? (float)($opt['kerf_reinf'] ?? $opt['kerf']) : $opt['kerf']);
+            $trim = $alu ? (float)($opt['trim_alu'] ?? $opt['trim']) : (float)$opt['trim'];
+            $trimEnd = $alu ? (float)($opt['trim_end_alu'] ?? $opt['trim_end'] ?? $trim) : ($opt['trim_end'] ?? null);
             // Деловые остатки склада этого артикула: самые длинные отрезки — в подходящий остаток (по наименьшему излишку)
             $remUsed = [];
             // Москитный профиль — остатки только своего цвета (ключ sku|цвет); остальные артикулы — по sku, как раньше
             $gk = $g['sku'] . ($g['color'] !== '' ? '|' . $g['color'] : '');
             $remTag = $g['color'] !== '' ? ['name' => $g['name'] . ' · ' . $g['color'], 'color' => $g['color']] : ['name' => $g['name']];
             if (!empty($stockRem[$gk])) {
-                $rems = array_map(fn($x) => $x + ['free' => $x['len'] - $opt['trim'], 'cuts' => []], $stockRem[$gk]);
+                $rems = array_map(fn($x) => $x + ['free' => $x['len'] - $trim, 'cuts' => []], $stockRem[$gk]);
                 usort($g['pieces'], fn($a, $b) => $b['len'] <=> $a['len']);
                 $left = [];
                 foreach ($g['pieces'] as $p) {
@@ -204,7 +212,7 @@ final class CuttingController
             // включено — роли из настройки cut_pairs парами, а свой выбор изделия (pp у отрезка) сильнее
             $pairsOn = (bool)($opt['pairs'] ?? true);
             $toCut = $pairsOn ? $g['pieces'] : array_map(fn($p) => array_diff_key($p, ['pp' => 0]), $g['pieces']);
-            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $opt['trim'], $opt['remnant_min'], $pairsOn && CutOptimizer::pairedRole($set, $g['role'], $g['sid'] ?? null), $opt['trim_end'] ?? null);
+            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $opt['remnant_min'], $pairsOn && CutOptimizer::pairedRole($set, $g['role'], $g['sid'] ?? null), $trimEnd);
             // Деловые остатки — список на склад
             foreach ($r['bars'] as $b) {
                 if (!$b['remnant']) continue;
@@ -228,6 +236,8 @@ final class CuttingController
                 // gkey — ключ группы для отметок «нарезано»: артикул, у москитного профиля — артикул|цвет
                 'sku' => $g['sku'], 'gkey' => $g['sku'] . ($g['color'] !== '' ? '|' . $g['color'] : ''), 'name' => $g['name'], 'group' => $g['group'], 'role' => $g['role'], 'color' => $g['color'], 'whip' => $g['whip'],
                 'algo' => $r['algo'], 'pieces' => count($g['pieces']), 'bars' => $bars, 'kerf' => $kerf, 'whips' => $r['whips'], 'paired' => $r['paired'],
+                // Канты этого артикула (у алюминия — свои) и алюминий ли
+                'trim' => $trim, 'trim_end' => $trimEnd ?? $trim, 'alu' => $alu,
                 'oversize' => array_map(fn($p) => "{$p['mark']} {$p['label']}: {$p['len']} мм", $r['oversize']),
                 'whip_m' => round($whipM, 3), 'used_m' => round($usedM, 3), 'remnant_m' => round($remnM, 3), 'waste_m' => round($wasteM, 3),
                 'waste_pct' => $whipM > 0 ? round($wasteM / $whipM * 100, 1) : 0,
@@ -332,7 +342,8 @@ final class CuttingController
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, \App\Csv::safe(['Раскрой по заказам: ' . implode(', ', $d['orders']) . ', дата ' . $d['date']
-            . ", кант {$d['options']['trim']}/{$d['options']['trim_end']} мм, пила {$d['options']['kerf']} мм, болгарка {$d['options']['kerf_reinf']} мм"]), ';');
+            . ", кант {$d['options']['trim']}/{$d['options']['trim_end']} мм, пила {$d['options']['kerf']} мм, болгарка {$d['options']['kerf_reinf']} мм"
+            . (array_filter(array_column($d['articles'], 'alu')) ? ", алюминий: кант {$d['options']['trim_alu']}/{$d['options']['trim_end_alu']} мм, пила {$d['options']['kerf_alu']} мм" : '')]), ';');
         fputcsv($out, \App\Csv::safe(['Артикул', 'Наименование', 'Хлыст №', 'Длина хлыста', 'Отрезок №', 'Длина, мм', 'Угол', 'Элемент', 'Заказ/позиция', 'Остаток хлыста, мм', 'Деловой остаток']), ';');
         foreach ($d['articles'] as $a) {
             foreach ($a['bars'] as $b) {

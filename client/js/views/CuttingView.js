@@ -167,7 +167,7 @@ export default {
                 <span class="cx-row__n" :class="{ 'is-pair': g.bar.count > 1 }" :title="g.title">{{ g.label }}<small v-if="g.whips > 1 && g.bar.count === 1">×{{ g.whips }}</small>
                   <em v-if="g.bar.count > 1" class="cx-pair">{{ g.bar.count }} хлыста</em>
                   <em v-else-if="a.paired" class="cx-solo">1 хлыст</em></span>
-                <cut-bar :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+d.options.trim" :trim-end="+d.options.trim_end" :color="color" big :height="50" :scale="scaleOf(a)" :mark-text="shortMark"/>
+                <cut-bar :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+(a.trim ?? d.options.trim)" :trim-end="+(a.trim_end ?? d.options.trim_end)" :color="color" big :height="50" :scale="scaleOf(a)" :mark-text="shortMark"/>
                 <span class="cx-row__pct" :class="{ 'is-low': g.bar.pct < 70 }">{{ num(g.bar.pct, 0) }}%</span>
               </div>
             </div>
@@ -223,7 +223,7 @@ export default {
         <div class="cx-print__head">
           <b>КАРТА РАСКРОЯ</b>
           <span>Заказы: {{ who(true) }}</span>
-          <span>Кант: начало {{ d.options.trim }} / конец {{ d.options.trim_end }} мм · пила {{ d.options.kerf }} мм · болгарка {{ d.options.kerf_reinf }} мм · деловой от {{ d.options.remnant_min }} мм</span>
+          <span>Кант: начало {{ d.options.trim }} / конец {{ d.options.trim_end }} мм · пила {{ d.options.kerf }} мм · болгарка {{ d.options.kerf_reinf }} мм · деловой от {{ d.options.remnant_min }} мм<template v-if="aluLine"> · {{ aluLine }}</template></span>
         </div>
         <table class="cxp-table cxp-total">
           <thead><tr><th>Профиль</th><th>Артикул</th><th>Наименование</th><th>Хлыст</th><th>Хлыстов</th><th>Отрезков</th><th>Деловые</th></tr></thead>
@@ -265,7 +265,7 @@ export default {
               <tr v-for="(g, gi) in grouped(a)" :key="'pb' + gi" :class="{ 'is-pair': g.bar.count > 1 }">
                 <td class="cxp-n"><b>{{ g.label }}</b><div v-if="g.bar.count > 1" class="cxp-pair">{{ g.bar.count }} хлыста</div><div v-else-if="a.paired" class="cxp-times">1 хлыст</div>
                   <div v-if="g.whips > 1 && g.bar.count === 1" class="cxp-times">{{ g.whips }} хл.</div></td>
-                <td class="cxp-barcell"><cut-bar class="cxp-bar" :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+d.options.trim" :trim-end="+d.options.trim_end" :color="color" big print :height="46" :scale="(pack ? 520 : 860) / a.whip" :mark-text="shortMark"/></td>
+                <td class="cxp-barcell"><cut-bar class="cxp-bar" :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+(a.trim ?? d.options.trim)" :trim-end="+(a.trim_end ?? d.options.trim_end)" :color="color" big print :height="46" :scale="(pack ? 520 : 860) / a.whip" :mark-text="shortMark"/></td>
                 <td class="cxp-rest"><b>{{ g.bar.free }}</b><br><small>{{ g.bar.remnant ? 'ДО' : 'отход' }}</small></td>
                 <td class="cxp-ok">☐</td>
               </tr>
@@ -431,7 +431,12 @@ export default {
     /** Параметры одной строкой — под заголовком итога. */
     const optLine = computed(() => {
       const o = d.value?.options;
-      return o ? `кант ${o.trim}/${o.trim_end} · пила ${o.kerf} · болгарка ${o.kerf_reinf} · деловой от ${o.remnant_min} мм${o.pairs && d.value.articles?.some((a) => a.paired) ? ' · парами' : ''}` + (o.use_remnants ? ' · с остатками склада' : '') : '';
+      return o ? `кант ${o.trim}/${o.trim_end} · пила ${o.kerf} · болгарка ${o.kerf_reinf} · деловой от ${o.remnant_min} мм${o.pairs && d.value.articles?.some((a) => a.paired) ? ' · парами' : ''}` + (o.use_remnants ? ' · с остатками склада' : '') + (aluLine.value ? ' · ' + aluLine.value : '') : '';
+    });
+    /** Алюминий в раскрое — свои припуски пилы (настройки): кант и пропил. */
+    const aluLine = computed(() => {
+      const o = d.value?.options;
+      return o && o.kerf_alu != null && d.value.articles?.some((a) => a.alu) ? `алюминий: кант ${o.trim_alu}/${o.trim_end_alu} · пила ${o.kerf_alu} мм` : '';
     });
     /** Вернуть сохранённые параметры задания и пересчитать. */
     function resetOpt() {
@@ -514,7 +519,7 @@ export default {
     });
 
     return { canStore, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
-      toGlass, toSpacers, offNorm, optLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, listPrint, ends, shape, mapsEl, scaleOf,
+      toGlass, toSpacers, offNorm, optLine, aluLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, listPrint, ends, shape, mapsEl, scaleOf,
       akey, who, num, tone: STATUS_TONE, print: () => window.print() };
   },
 };

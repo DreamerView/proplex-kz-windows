@@ -308,8 +308,6 @@ final class PurchaseController
         }
 
         // Профиль: хлысты по групповому раскрою
-        $kerf = (float)$set['saw_kerf'];
-        $trim = (float)$set['bar_trim'];
         foreach ($lines as &$l) {
             if (!empty($l['per_order'])) { $l['qty'] += array_sum($l['per_order']); unset($l['per_order']); }
             $l['qty'] = round($l['qty'], 3);
@@ -319,6 +317,8 @@ final class PurchaseController
             if ($l['article_id'] && isset($pieces[$l['key']])) {
                 $a = $articles[$l['article_id']];
                 $whip = CutOptimizer::whipFor($a, $set);
+                // Припуски пилы: у алюминия — свои
+                [$kerf, $trim] = CutOptimizer::saw($set, CutOptimizer::isAlu($a['system_id'] ?? null));
                 $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null, $a['system_id'] ?? null));
                 $n = $cut['whips'];
                 $l['whips'] = $n;

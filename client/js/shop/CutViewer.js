@@ -626,7 +626,7 @@ export default {
         chunks.forEach((rs) => {
           const minLen = Math.max(20, Math.min(...rs.flatMap((r) => r.pieces.map((p) => +p.len || 1e9)), 1e9));
           out.push({ kind: 'bars', key: x.key + '|' + (rs[0] ? rs[0].n : '-'), art: x, a, rows: rs, notes,
-            whip: +a.whip || 6000, kerf: +a.kerf || 0, trim: trim.value, trimEnd: trimEnd.value, minLen });
+            whip: +a.whip || 6000, kerf: +a.kerf || 0, trim: a.trim != null ? +a.trim : trim.value, trimEnd: a.trim_end != null ? +a.trim_end : trimEnd.value, minLen });
         });
       }
       // Полотно: ряды по страницам (сколько влезает по ширине панели); не влезло в рулон ничего — заметка

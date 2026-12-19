@@ -1773,7 +1773,7 @@ export default {
             </header>
             <div v-for="(bar, i) in cut.bars" :key="i" class="cutv__row">
               <span class="cutv__n" :class="{ 'is-pair': bar.count === 2 }" :title="bar.count === 2 ? 'Два хлыста сложены вместе — режутся парой' : 'Хлыст ' + (i + 1)">{{ bar.rep > 1 ? '×' + bar.rep : bar.count === 2 ? '2 хл.' : i + 1 }}</span>
-              <cut-bar :bar="bar" :whip="cut.whip" :kerf="cutKerf" :trim="cutTrim" :color="cutColor" compact/>
+              <cut-bar :bar="bar" :whip="cut.whip" :kerf="cut.kerf ?? cutKerf" :trim="cut.trim ?? cutTrim" :trim-end="cut.trim_end ?? null" :color="cutColor" compact/>
               <span class="cutv__use" :title="'В дело ушло ' + bar.use + '% хлыста'"><i :style="{ width: bar.use + '%' }"></i>{{ bar.use }}%</span>
             </div>
           </section>
@@ -3566,7 +3566,9 @@ export default {
         for (let n = 0; n < q; n++) for (const x of list) to.push(x);
       }
       return [...map.values()].map((cu) => {
-        const pk = packBars(cu.list, +cu.whip, String(cu.role || '').startsWith('reinf_') ? +(set.saw_kerf_reinf ?? kerf) : kerf, tA, tB, remMin);
+        // Припуски пилы — у отрезков сервера свои (алюминий — свои настройки), у старых расчётов — общие
+        const pk = packBars(cu.list, +cu.whip, cu.kerf != null ? +cu.kerf : String(cu.role || '').startsWith('reinf_') ? +(set.saw_kerf_reinf ?? kerf) : kerf,
+          cu.trim != null ? +cu.trim : tA, cu.trim_end != null ? +cu.trim_end : tB, remMin);
         return { ...cu, bars: pk.bars, whips: pk.whips, pieces: cu.list.length, paired: false, over: pk.over };
       });
     });

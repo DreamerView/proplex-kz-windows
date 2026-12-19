@@ -102,13 +102,32 @@ final class CutOptimizer
      */
     public static function pairedRole(array $set, ?string $role, mixed $systemId = null): bool
     {
-        $alu = false;
-        if ($systemId) {
-            self::$aluIds ??= array_flip(array_map('intval', \App\Database::pdo()->query("SELECT id FROM " . \App\Database::table('systems') . " WHERE material = 'alu'")->fetchAll(\PDO::FETCH_COLUMN)));
-            $alu = isset(self::$aluIds[(int)$systemId]);
-        }
+        $alu = self::isAlu($systemId);
         $list = array_filter(array_map('trim', explode(',', (string)($set[$alu ? 'cut_pairs_alu' : 'cut_pairs'] ?? ''))));
         return $role !== null && in_array($role, $list, true);
+    }
+
+    /** Система алюминиевая (id системы; пусто — нет). */
+    public static function isAlu(mixed $systemId): bool
+    {
+        if (!$systemId) return false;
+        self::$aluIds ??= array_flip(array_map('intval', \App\Database::pdo()->query("SELECT id FROM " . \App\Database::table('systems') . " WHERE material = 'alu'")->fetchAll(\PDO::FETCH_COLUMN)));
+        return isset(self::$aluIds[(int)$systemId]);
+    }
+
+    /**
+     * Припуски пилы по настройкам: [пропил, кант в начале хлыста, кант в конце], мм.
+     * Алюминий — свои настройки saw_kerf_alu, bar_trim_alu, bar_trim_end_alu (пусто — как у ПВХ; кант в конце пуст — как в начале).
+     */
+    public static function saw(array $set, bool $alu = false): array
+    {
+        $num = fn(string $k) => isset($set[$k]) && is_numeric($set[$k]) ? (float)$set[$k] : null;
+        $kerf = $num('saw_kerf') ?? 4.0;
+        $trim = $num('bar_trim') ?? 0.0;
+        $end = $num('bar_trim_end') ?? $trim;
+        if (!$alu) return [$kerf, $trim, $end];
+        $trimA = $num('bar_trim_alu');
+        return [$num('saw_kerf_alu') ?? $kerf, $trimA ?? $trim, $num('bar_trim_end_alu') ?? $trimA ?? $end];
     }
 
     /** $trim — кант в начале хлыста, $trimEnd — в конце (null — как в начале). */

@@ -598,6 +598,8 @@ final class Catalog
                 'bar_trim_end' => (float)($set['bar_trim_end'] ?? $set['bar_trim'] ?? 0),
                 'saw_kerf_reinf' => (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf'] ?? 4),
                 'remnant_min' => (float)($set['remnant_min'] ?? 0),
+                // Алюминий — свои припуски пилы (пусто в настройках — как у ПВХ)
+                ...array_combine(['saw_kerf_alu', 'bar_trim_alu', 'bar_trim_end_alu'], CutOptimizer::saw($set, true)),
             ],
         ];
     }

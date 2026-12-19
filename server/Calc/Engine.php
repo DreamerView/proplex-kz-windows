@@ -4026,7 +4026,8 @@ final class Engine
                     if ($net <= 0) continue;
                     if ($outsource) {
                         // Подрядчик ламинирует целые хлысты — по хлыстам раскроя цветных отрезков этого профиля (и этой стороны)
-                        $r = CutOptimizer::plan($pieces, $e['whip'], (float)$this->set['saw_kerf'], (float)$this->set['bar_trim']);
+                        [$lk, $lt] = CutOptimizer::saw($this->set, ($this->sys['material'] ?? 'pvc') === 'alu');
+                        $r = CutOptimizer::plan($pieces, $e['whip'], $lk, $lt);
                         $qty = $r['whips'] * $e['whip'] / 1000 * $faces;
                         $tail = ' — хлыстов ' . $r['whips'];
                     } else {
@@ -5339,7 +5340,8 @@ final class Engine
     /** Раскрой изделия по артикулам; порядок — рама, створка, импост… (CutOptimizer::ROLE_ORDER), внутри роли — по артикулу. */
     private function optimizeCuts(): array
     {
-        $kerf = (float)$this->set['saw_kerf'];
+        // Припуски пилы: у алюминия — свои (настройки saw_kerf_alu, bar_trim_alu, bar_trim_end_alu)
+        [$kerf, $trim, $trimEnd] = CutOptimizer::saw($this->set, ($this->sys['material'] ?? 'pvc') === 'alu');
         // Своя резка у изделия (окно «Раскрой»: c.cut_pairs = {id артикула: 1 | 2}); нет ключа — по настройке cut_pairs (роли)
         $own = is_array($this->c['cut_pairs'] ?? null) ? $this->c['cut_pairs'] : [];
         $out = [];
@@ -5360,8 +5362,8 @@ final class Engine
             $def = CutOptimizer::pairedRole($this->set, $a['role'] ?? null, $a['system_id'] ?? null);
             $v = $own[(int)$a['id']] ?? null;
             $pp = is_numeric($v) && in_array((int)$v, [1, 2], true) ? (int)$v : null;
-            $r = CutOptimizer::plan($pieces, $whip, $isReinf ? (float)($this->set['saw_kerf_reinf'] ?? $kerf) : $kerf, (float)$this->set['bar_trim'],
-                (float)($this->set['remnant_min'] ?? 0), $pp !== null ? $pp === 2 : $def, (float)($this->set['bar_trim_end'] ?? $this->set['bar_trim']));
+            $cutKerf = $isReinf ? (float)($this->set['saw_kerf_reinf'] ?? $kerf) : $kerf;
+            $r = CutOptimizer::plan($pieces, $whip, $cutKerf, $trim, (float)($this->set['remnant_min'] ?? 0), $pp !== null ? $pp === 2 : $def, $trimEnd);
             foreach ($r['oversize'] as $p) {
                 $this->warn("{$a['sku']}: отрезок {$p['len']} мм длиннее хлыста");
             }
@@ -5369,7 +5371,8 @@ final class Engine
             // он попадает в зафиксированный снимок, и по нему режут раскрой заказов, задание в цех и снабжение
             $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces),
                 'lam_var' => $entry['var'] !== '' ? $entry['var'] : null,
-                'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces]
+                'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,
+                'kerf' => $cutKerf, 'trim' => $trim, 'trim_end' => $trimEnd]
                 // алюминий: габарит сечения и масса метра — в подпись под сечением на чертеже
                 + (($this->sys['material'] ?? 'pvc') === 'alu' ? array_filter(['dims' => (string)($a['dims'] ?? ''), 'kg_m' => (float)($a['weight_kg_m'] ?? 0)]) : []);
         }

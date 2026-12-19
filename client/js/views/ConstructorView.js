@@ -525,10 +525,9 @@ export default {
           <span>рама <b>{{ result.geometry.frame_h }}</b> · створка <b>{{ result.geometry.sash_h }}</b> · импост <b>{{ result.geometry.mullion_h }}</b> мм
             · <component :is="canCatalog ? 'router-link' : 'span'" :to="canCatalog ? '/bases?sys=' + c.system_id + '&tab=params' : undefined" class="legend-axis" :title="axisTitle">паз фурн. <b>{{ axisNow || 'по набору' }}</b><template v-if="axisNow"> мм</template></component>
             <span v-if="profileChange" class="chg"> ({{ profileChange }})</span></span>
-          <span v-if="result.description?.splits" title="Промежуточные размеры по осям импостов — те же, что цепочкой на чертеже">Деления: <b>{{ result.description.splits }}</b> мм</span>
+          <span v-if="+result.totals?.area_m2" title="Площадь изделия по наружному размеру">площадь <b>{{ m2(result.totals.area_m2) }}</b> м²<template v-if="qtyNow > 1"> · {{ qtyNow }} шт — <b>{{ m2(result.totals.area_m2 * qtyNow) }}</b> м²</template></span>
           <span v-for="(fr, k) in (result.geometry.frames || []).filter((x) => x.system_id && x.system_id !== c.system_id)" :key="'us' + k" class="chg">
             блок {{ (result.geometry.frames.indexOf(fr)) + 1 }}: {{ catalog.systems.find((x) => x.id === fr.system_id)?.name }}, рама {{ fr.frame_h }} мм</span>
-          <span v-for="f in fillLegend" :key="f.key" class="fill-chip" :title="f.cells.join(', ')"><i :style="{ background: f.color }"></i>{{ f.label }} — {{ f.cells.join(', ') }}</span>
         </div>
         <!-- Быстрый расчёт: у сетки и стеклопакета — своя строка под чертежом (высотой как у окна), чтобы чертёж не менял высоту при смене -->
         <div v-else-if="result && vis.legend && c.item && stripOn" class="stage-legend" :style="rowHold.leg ? { minHeight: rowHold.leg + 'px' } : null">
@@ -2036,6 +2035,8 @@ export default {
     // ----- Количество: крупно в карточке — итог за все штуки; ввод пересчитывает сразу, не по уходу из поля -----
     const QTY_MAX = 1000; // как на сервере: Engine — min(1000, max(1, quantity))
     const qtyNow = computed(() => Math.min(QTY_MAX, Math.max(1, Math.floor(+c.value?.quantity) || 1)));
+    /** Площадь, м²: до тысячных, без лишних нулей (2,816). */
+    const m2 = (v) => (Math.round(+v * 1000) / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 });
     /** Пустое поле или 0 во время набора изделие не трогают (иначе пересчёт на «1» посреди ввода «12»). */
     function setQty(v) {
       const n = Math.floor(+v);
@@ -6695,7 +6696,7 @@ export default {
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
       jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
-      fillLegend, profileChange, legendFlash,
+      fillLegend, profileChange, legendFlash, m2,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
       BAR_PATTERNS, barsDlg, openBars, setBarPat, applyBars, barsSummary,
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,

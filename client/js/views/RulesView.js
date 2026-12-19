@@ -336,7 +336,7 @@ export default {
       { f: 'sash_h', label: 'Створка', type: 'int', hint: 'Видимая высота створки, мм' },
       { f: 'mullion_h', label: 'Импост', type: 'int', hint: 'Видимая высота импоста, мм' },
       { f: 'sash_overlap', label: 'Нахлёст', type: 'int', hint: 'Нахлёст створки на раму/импост, мм' },
-      { f: 'glass_bite', label: 'Заход СП', type: 'int', hint: 'На сколько стеклопакет заходит за световой проём с каждой стороны' },
+      { f: 'glass_bite', label: 'Заход СП', type: 'num', hint: 'На сколько стеклопакет заходит за световой проём с каждой стороны' },
       { f: 'mullion_add', label: '+ импост', type: 'int', hint: 'Прибавка к длине импоста с каждой стороны' },
       { f: 'weld_allow', label: 'Сварка', type: 'int', hint: 'Припуск на сварку на каждый торец' },
       { f: 'reinf_inset', label: 'Отступ арм.', type: 'int', hint: 'Армирование короче рамы и створки на столько мм с каждого торца' },
@@ -385,8 +385,8 @@ export default {
     ];
     const glassGapCols = [
       { f: 'name', label: 'Система', type: 'label', w: 240 },
-      { f: 'glass_bite', label: 'Заход до дна фальца, мм', type: 'int', w: 120 },
-      { f: 'glass_gap', label: 'Зазор, мм', type: 'int', w: 90 },
+      { f: 'glass_bite', label: 'Заход до дна фальца, мм', type: 'num', w: 120 },
+      { f: 'glass_gap', label: 'Зазор, мм', type: 'num', w: 90 },
       { f: 'glass_min', label: 'Толщина СП от', type: 'int' },
       { f: 'glass_max', label: 'Толщина СП до', type: 'int' },
     ];

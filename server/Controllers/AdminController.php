@@ -17,13 +17,13 @@ final class AdminController
     private const TABLES = [
         'systems' => [
             'code' => 's', 'brand' => 'so', 'brand_id' => 'in', 'openings' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
-            'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'i', 'glass_gap' => 'in',
-            'mullion_add' => 'in', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'in', 'weld_allow' => 'in', 'reinf_inset' => 'in', 'reinf_inset_mullion' => 'in', 'screw_step_frame' => 'in', 'screw_step_sash' => 'in', 'screw_step_mullion' => 'in', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
+            'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'f', 'glass_gap' => 'fn',
+            'mullion_add' => 'in', 'sash_mullion_add' => 'fn', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'in', 'weld_allow' => 'in', 'reinf_inset' => 'in', 'reinf_inset_mullion' => 'in', 'screw_step_frame' => 'in', 'screw_step_sash' => 'in', 'screw_step_mullion' => 'in', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
             'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f', 'hw_axis' => 'in', 'door_backset' => 'in', 'bead_table' => 'b',
             // Геометрия систем со створкой по наружной кромке (пусто — общее правило): см. миграцию 091
-            'shtulp_gap' => 'in', 'bead_add' => 'in', 'falz_deduct' => 'in', 'threshold_overlap' => 'in', 'reinf_inset_sash' => 'in', 'reinf_inset_sq' => 'in',
+            'shtulp_gap' => 'in', 'shtulp_add' => 'sn', 'bead_add' => 'fn', 'falz_deduct' => 'in', 'threshold_overlap' => 'in', 'reinf_inset_sash' => 'in', 'reinf_inset_sq' => 'in',
             // Алюминий (миграция 093): материал профиля, цена за кг, штапик встык
-            'material' => 's', 'thermal' => 'so', 'price_kg' => 'fn', 'price_kg_cur' => 's', 'bead_butt' => 'in', 'data_status' => 's', 'data_source' => 'so', 'data_note' => 'so',
+            'material' => 's', 'thermal' => 'so', 'price_kg' => 'fn', 'price_kg_cur' => 's', 'bead_butt' => 'fn', 'data_status' => 's', 'data_source' => 'so', 'data_note' => 'so',
         ],
         'articles' => [
             'system_id' => 'in', 'supplier_id' => 'in', 'role' => 's', 'category' => 'so', 'sku' => 's', 'name' => 's', 'unit' => 's', 'price' => 'f', 'lam_price' => 'fn', 'waste_pct' => 'f',
@@ -455,6 +455,7 @@ final class AdminController
                 'b' => $v ? 1 : 0,
                 'fn' => $v === null || $v === '' ? null : (is_numeric($v) && $v >= 0 ? round((float)$v, 3) : ($errors[$col] = 'Число или пусто')),
                 'in' => $v === null || $v === '' ? null : (is_numeric($v) ? (int)$v : ($errors[$col] = 'Целое число или пусто')),
+                'sn' => $v === null || $v === '' ? null : (is_numeric($v) ? round((float)$v, 1) : ($errors[$col] = 'Число или пусто')),
                 't' => mb_substr((string)$v, 0, 4000),
                 'json' => is_array($v) ? (strlen($j = json_encode($v, JSON_UNESCAPED_UNICODE)) > 2000000 ? ($errors[$col] = 'Слишком большая конструкция') : $j)
                     : (is_string($v) && json_decode($v) !== null ? $v : ($errors[$col] = 'Нужен JSON')),
@@ -477,9 +478,10 @@ final class AdminController
         }
         // Необязательные размеры системы (миграция 091): пусто или 0–500 мм
         if ($table === 'systems') {
-            foreach (['shtulp_gap', 'bead_add', 'falz_deduct', 'threshold_overlap', 'reinf_inset_sash', 'reinf_inset_sq', 'bead_butt'] as $k) {
+            foreach (['shtulp_gap', 'bead_add', 'falz_deduct', 'threshold_overlap', 'reinf_inset_sash', 'reinf_inset_sq', 'bead_butt', 'sash_mullion_add'] as $k) {
                 if (isset($out[$k]) && !isset($errors[$k]) && ($out[$k] < 0 || $out[$k] > 500)) $errors[$k] = 'От 0 до 500 мм или пусто';
             }
+            if (isset($out['shtulp_add']) && !isset($errors['shtulp_add']) && abs($out['shtulp_add']) > 200) $errors['shtulp_add'] = 'От −200 до 200 мм или пусто';
         }
         // Формат листа стекла: размер в мм, от 100 до 9000
         if ($table === 'glass_sheets') {

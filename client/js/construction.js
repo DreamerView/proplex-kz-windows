@@ -361,7 +361,11 @@ export function mirrorConstruction(c) {
     if (node.split === 'v') {
       node.children.reverse();
       if (Array.isArray(node.sizes)) node.sizes = revArr(node.sizes, n).map((v) => v ?? 0);
-      for (const k of ['m_arts', 'pilasters', 'gaps', 'connectors']) if (Array.isArray(node[k])) node[k] = revArr(node[k], n - 1);
+      for (const k of ['m_arts', 'pilasters', 'gaps', 'connectors']) {
+        if (Array.isArray(node[k])) node[k] = revArr(node[k], n - 1);
+        // объект по номеру импоста ({ 0: id }) — так хранит выбор профиля конструктор
+        else if (node[k] && typeof node[k] === 'object') node[k] = Object.fromEntries(Object.entries(node[k]).map(([j, v]) => [n - 2 - +j, v]));
+      }
       if (Array.isArray(node.perp)) node.perp = revArr(node.perp, n);
       if (node.shtulp) node.shtulp_active = (node.shtulp_active ?? 1) === 0 ? 1 : 0;
     }

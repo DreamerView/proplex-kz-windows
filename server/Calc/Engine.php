@@ -2276,8 +2276,12 @@ final class Engine
             [$this->curGlassOpts, $this->curBars] = [$keepOpts, $keepBars];
             $pos += $sizes[$i];
             if ($i < $n - 1) {
-                $bar = ($vertical ? $g['h'] : $g['w']) + 2 * (float)$this->sys['mullion_add'];
-                $this->profile('mullion', $bar, 'Импост в створке', true, 90, 'mullion');
+                // Импост в створке: длиннее проёма створки на свою прибавку системы (пусто — как импост в раме);
+                // профиль — выбранный на этом импосте (inner.m_arts), иначе импост системы
+                $bar = ($vertical ? $g['h'] : $g['w']) + 2 * ($this->sysNum('sash_mullion_add') ?? (float)$this->sys['mullion_add']);
+                $overKeep = $this->over;
+                if ($ma = $this->overArt('mullion', $inner['m_arts'][$i] ?? null)) $this->over['mullion'] = $ma;
+                try { $this->profile('mullion', $bar, 'Импост в створке', true, 90, 'mullion'); } finally { $this->over = $overKeep; }
                 $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
                 $this->count['joint_sash_mullion'] += 2;
                 $m = $vertical
@@ -3261,8 +3265,10 @@ final class Engine
         // К улице: у двери наружу — узкая сторона штульпа (флажок в комнате), у двери внутрь и у окна — широкая (флажок)
         $side = str_starts_with($type, 'door_out') ? 'narrow' : 'wide';
         if ($a) {
-            $this->profileArticle($a, $sash['h'], "Штульп створки $n", true, 90, 'shtulp', null, '', ['face' => $side]);
-            $this->addonReinf($a, $sash['h'], 'Арм. штульпа');
+            // Длина штульпа — по высоте створки с прибавкой системы с каждого торца (минус — короче створки)
+            $len = $sash['h'] + 2 * ($this->sysNum('shtulp_add') ?? 0);
+            $this->profileArticle($a, $len, "Штульп створки $n", true, 90, 'shtulp', null, '', ['face' => $side]);
+            $this->addonReinf($a, $len, 'Арм. штульпа');
             $this->reinf('reinf_sash', $sash['h'], $this->sysNum('reinf_inset_sash'));
             [$fw] = array_map('floatval', preg_split('/[x×*]/u', (string)($a['dims'] ?: '64x30')));
             $face = $fw ?: 64.0;

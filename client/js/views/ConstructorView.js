@@ -4444,6 +4444,12 @@ export default {
         inn.sizes = s;
       } else delete inn.sizes;
       inn.children.splice(k + 1, 1);
+      // профили импостов, выбранные вручную: убранный импост — долой, следующие сдвигаются
+      if (inn.m_arts) {
+        const m = {};
+        for (const [j, id] of Object.entries(inn.m_arts)) if (+j !== k) m[+j > k ? +j - 1 : +j] = id;
+        if (Object.keys(m).length) inn.m_arts = m; else delete inn.m_arts;
+      }
       selected.value = si.cell.path;
     }
     /** Выбранный горизонтальный импост (рамы или створки): ось, пролёт, края стекла над и под ним. */
@@ -5344,6 +5350,15 @@ export default {
         for (const p of path ? String(path).split('.') : []) { n = n?.children?.[+p]; if (n && !n.join && n.system_id) sid = +n.system_id; }
         return sid;
       };
+      if (x.mull?.inner) {
+        // Импост в створке: свой профиль у каждого (inner.m_arts), список — импосты системы блока
+        const im = /^im:(.*):(\d+)$/.exec(String(x.mull.key));
+        if (!im) return null;
+        const cp = im[1], cn = cp === '' ? c.value.root : getNode(c.value.root, cp);
+        const node = cn?.inner, list = alts[sysAt(cp)]?.mullion, i = +im[2];
+        if (!node?.split || !list) return null;
+        return { kind: 'm', node, i, list, cur: +(node.m_arts?.[i] || list[0].id), title: 'Профиль импоста в створке' };
+      }
       if (x.mull) {
         const m = !x.mull.inner && /^m:(.*):(\d+)$/.exec(x.mull.key);
         if (!m) return null;

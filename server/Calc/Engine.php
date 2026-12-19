@@ -157,6 +157,21 @@ final class Engine
         return max(0.0, min(1000.0, $v));
     }
 
+    private array $facParts = [], $facKit = [];
+    private function mqPart(int $depth, string $suffix = ''): array
+    {
+        $sku = 'MQ-MK50'.$depth.$suffix;
+        if (!isset($this->facParts[$sku])) {
+            foreach ($this->catalog->systems() as $sys) {
+                if ($sys['code'] !== 'AH-MQMK50-'.$depth || $sys['brand'] !== $this->sys['brand']) continue;
+                foreach ($this->catalog->articlesForSystem((int)$sys['id']) as $group)
+                    foreach ($group as $art) $this->facParts[$art['sku']] = $art;
+                break;
+            }
+        }
+        return $this->facParts[$sku] ?? throw new HttpException("В каталоге нет $sku. Проверьте глубину профиля.",422);
+    }
+
     private bool $ah92 = false;
     private ?array $ahConnector = null;
 
@@ -227,9 +242,9 @@ final class Engine
         if ($item && ($W < 150 || $W > 6000 || $H < 150 || $H > 6000)) {
             throw new HttpException(($item === 'mosq' ? 'Размер сетки' : 'Размер стеклопакета') . " $W × $H мм: допустимо 150–6000 мм", 422);
         }
-        // Фасад собирается на объекте из стоек и ригелей — лента может быть длиннее хлыста (стойка — нет)
+        // Высокий фасад разбивается по проектным отметкам в facadeBars.
         $maxW = ($this->sys['kind'] ?? '') === 'facade' ? 20000 : 6000;
-        if (!$item && ($W < 300 || $W > $maxW || $H < 300 || $H > 6000)) {
+        if (!$item && ($W < 300 || $W > $maxW || $H < 300 || $H > $maxW)) {
             throw new HttpException("Габариты изделия $W × $H мм: допустимо 300–" . ($maxW > 6000 ? "$maxW × 300–6000" : '6000') . ' мм', 422);
         }
         $this->glassById = $this->catalog->glassById();
@@ -1515,7 +1530,7 @@ final class Engine
             'sash_h' => (float)$s['sash_h'], 'mullion_h' => (float)$s['mullion_h'],
             'parts' => [['rect' => $rect, 'kg' => (float)$glass['weight_m2'] * $area,
                 'glass' => ['id' => (int)$glass['id'], 'w' => round($gw), 'h' => round($gh), 'formula' => $glass['formula'], 'name' => $glass['name'] . ' (фигурный)',
-                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3), 'opts' => [], 'shape' => $type,
+                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3), 'opts' => [], 'shape' => $type,
                     'shape_note' => self::shapeDims($type, mb_strtolower($names[$type] ?? $type), $glassE, $gw, $gh), 'sides' => self::sidesInfo($glassE),
                     'contour' => self::edgesPath(self::shiftEdges($glassE, -$gx, -$gy))]]],
             'glass' => ['id' => (int)$glass['id'], 'formula' => $glass['formula'], 'thickness' => (int)$glass['thickness'], 'w' => round($gw), 'h' => round($gh)]];
@@ -1699,10 +1714,54 @@ final class Engine
         $press = $this->roles['fac_press'][0] ?? null;
         $cap = $this->roles['fac_cap'][0] ?? null;
         if (!$press) $this->warnOnce("У фасадной системы {$s['name']} нет прижимной планки в справочнике (роль «Фасад: прижимная планка»)");
-        $bar = function (string $role, float $len, float $face, string $label, string $barKey) use ($press, $cap) {
-            $this->profile($role, $len, $label, true, 90, $barKey, $this->outFace());
-            $this->profileArticle($press, $face, "Прижимная планка: $label", false, 90, 'fac_press');
-            $this->profileArticle($cap, $face, "Крышка: $label", false, 90, null, 'out');
+        $this->geo['facade_cover_mm']=0;
+        foreach([$press,$cap] as $cover) {
+            if (preg_match('/[x×х*]([0-9.,]+)/iu',(string)($cover['dims']??''),$match))
+                $this->geo['facade_cover_mm']+=(float)str_replace(',','.',$match[1]);
+        }
+        $mq = str_starts_with($s['code'] ?? '', 'AH-MQMK50-');
+        $cfg = $this->c['extras']['facade_design'] ?? [];
+        if (!$mq || !is_array($cfg) || ($cfg['system'] ?? '') !== $s['code'] || !empty($this->c['root']['join'])) $cfg = [];
+        $levels = trim((string)($cfg['levels'] ?? ''));
+        $levels = $levels === '' ? [] : preg_split('/[ ,;]+/', $levels);
+        if (count($levels)>40) throw new HttpException('Слишком много стыков стоек',422);
+        foreach ($levels as $level)
+            if (!preg_match('/^[0-9]{1,5}$/D',$level) || (int)$level < 1 || (int)$level >= $h)
+                throw new HttpException('Укажите отметки стыков в мм от низа внутри фасада',422);
+        $levels = array_map(fn($v)=>$y+$h-(int)$v, $levels);
+        sort($levels,SORT_NUMERIC);
+        if (count(array_unique($levels)) !== count($levels)) throw new HttpException('Отметки стыков повторяются',422);
+        if ($h>6000 && (!$mq || !empty($this->c['root']['join']))) throw new HttpException('Высокий фасад доступен отдельным изделием MQ-MK50',422);
+        if ($h>6000 || $levels || !empty($cfg['cross']) || !empty($cfg['depth']))
+            $this->warnOnce('Предварительный фасад. Сверьте статику, опоры, вставки и зазоры по проекту. Стык делит стойку, крышку и прижим без зазора. Монтажный комплект стыка отдельно.');
+        [, $ta,$tb] = CutOptimizer::saw($this->set,true);
+        $bar = function (array $rect, float $axis, float $face, string $label, int $ends) use ($press,$cap,$cfg,$mq,$ta,$tb) {
+            $v = $rect['dir']==='v';
+            $role = $v ? 'frame' : 'mullion';
+            $key = $rect['dir'].round($axis,1);
+            $depth = (int)($cfg['depth'][$key] ?? $cfg['depth'][$rect['dir']] ?? 0);
+            if ($depth && !in_array($depth,[80,100,120],true)) throw new HttpException('Недоступная глубина MQ-MK50',422);
+            $art = $depth ? $this->mqPart($depth) : $this->pick($role);
+            $len = $rect['len'];
+            if ($mq) {
+                if (!$art || $len<30) throw new HttpException("Проверьте положение узла $label, слишком короткий рез",422);
+                foreach ([$art,$press,$cap] as $part)
+                    if ($part && ($part===$art?$len:$face)>CutOptimizer::whipFor($part,$this->set)-$ta-$tb)
+                        throw new HttpException($v ? "Стойка $axis мм длиннее хлыста с торцовкой. Укажите отметки стыков от низа." : "Ригель $axis мм длиннее хлыста. Разделите его стойкой.",422);
+                if ($v && $depth) {
+                    $this->facKit['fac_post'][$depth] = ($this->facKit['fac_post'][$depth] ?? 0)+1;
+                    $this->facKit['fac_post_end'][$depth] = ($this->facKit['fac_post_end'][$depth] ?? 0)+$ends;
+                }
+                if (!$v && $depth) {
+                    $this->facKit['joint_fac'][$depth] = ($this->facKit['joint_fac'][$depth] ?? 0)+2;
+                    $art['role']='mullion';
+                    $art['name']='Ригель '.$art['sku'];
+                }
+            }
+            $this->geo['facade_bars'][] = $rect + ['axis'=>$axis,'axis_key'=>$key,'sku'=>$art['sku']??'', 'dims'=>$art['dims']??''];
+            $this->profileArticle($art,$len,$label,true,90,$role,null,'',$this->outFace());
+            $this->profileArticle($press,$face,"Прижимная планка: $label",false,90,'fac_press');
+            $this->profileArticle($cap,$face,"Крышка: $label",false,90,null,'out');
         };
         // Стойки: линии на одной оси, которые касаются или перекрываются, — одна сквозная
         $byAxis = [];
@@ -1720,20 +1779,48 @@ final class Engine
         }
         usort($posts, fn($p, $q) => [$p[0], $p[1]] <=> [$q[0], $q[1]]);
         $edgeHalf = fn(float $a) => abs($a - ($x + $fh / 2)) < $eps || abs($a - ($x + $w - $fh / 2)) < $eps ? $fh / 2 : $mh / 2;
-        foreach ($posts as [$a, $f, $t]) {
-            $len = $t - $f;
-            foreach ([[$f, $y], [$t, $y + $h]] as [$end, $edge]) {
-                if (abs($end - $edge) < $eps) { $this->count['fac_post_end']++; continue; }
-                $len += $add - $mh / 2; // торец в ригель: до его кромки
-                $this->count['joint_fac']++;
-            }
-            $this->geo['facade_bars'][] = ['dir'=>'v','x'=>$a-$fh/2,'y'=>$f + (abs($f-$y)<$eps ? 0 : $mh/2),'w'=>$fh,
-                'h'=>$t-$f-(abs($f-$y)<$eps ? 0 : $mh/2)-(abs($t-$y-$h)<$eps ? 0 : $mh/2),'len'=>$len];
-            $this->count['fac_post']++;
-            $bar('frame', $len, $len, 'Стойка ' . round($a - $x) . ' мм', 'frame');
+        // Сквозной ригель разрешён только там, где он реально продолжается по обе стороны стойки.
+        $horizontal = $this->fac['h'];
+        usort($horizontal, fn($u,$v)=>[$u[0],$u[1]]<=>[$v[0],$v[1]]);
+        $runs = [];
+        foreach ($horizontal as [$a,$f,$t]) {
+            $j=count($runs)-1;
+            if ($j>=0 && abs($runs[$j][0]-$a)<0.01 && abs($runs[$j][2]-$f)<$eps) $runs[$j][2]=$t;
+            else $runs[]=[$a,$f,$t];
         }
-        // Ригели: каждая горизонтальная линия режется сквозными стойками
-        foreach ($this->fac['h'] as [$a, $f, $t]) {
+        $segments=[];
+        foreach ($posts as [$a,$f,$t]) {
+            $start=$f;
+            if ($mq && $a>$x+$fh && $a<$x+$w-$fh) foreach ($runs as [$b,$left,$right]) {
+                if ($left >= $a-$eps || $right <= $a+$eps || $b<=$f+$eps || $b>=$t-$eps) continue;
+                $top=abs($b-$y-$fh/2)<$eps;
+                $bottom=abs($b-$y-$h+$fh/2)<$eps;
+                if ($bottom && array_filter($this->fac['void'],fn($z)=>$a>=$z[0]-$eps && $a<=$z[1]+$eps)) continue;
+                $id=round($a,1).'@'.round($b,1);
+                $through=($cfg['cross'][$id]??($top && $t<$y+$h-$eps?'h':'v'))==='h';
+                $this->geo['facade_nodes'][]=['x'=>$a,'y'=>$b,'id'=>$id,'through'=>$through?'h':'v'];
+                if (!$through) continue;
+                if (!$top) $segments[]=[$a,$start,$b];
+                $start=$bottom?$t:$b;
+            }
+            if ($t>$start) $segments[]=[$a,$start,$t];
+        }
+        $posts=$segments;
+        foreach ($posts as [$a,$f,$t]) {
+            $outerT=abs($f-$y)<$eps; $outerB=abs($t-$y-$h)<$eps;
+            $at=$f+($outerT?0:$mh/2); $end=$t-($outerB?0:$mh/2);
+            $this->count['fac_post_end']+=(int)$outerT+(int)$outerB;
+            $this->count['joint_fac']+=2-(int)$outerT-(int)$outerB;
+            $this->count['fac_post']++;
+            $cuts=array_filter($levels,fn($z)=>$z>$at && $z<$end);
+            foreach ([...$cuts,$end] as $to) {
+                $len=$to-$at+(!$outerT && $at===$f+$mh/2?$add:0)+($to===$end&&!$outerB?$add:0);
+                $bar(['dir'=>'v','x'=>$a-$fh/2,'y'=>$at,'w'=>$fh,'h'=>$to-$at,'len'=>$len,'splice'=>$to!==$end],$a,$len,'Стойка '.round($a-$x).' мм',($at===$f && $outerT?1:0)+($to===$end && $outerB?1:0));
+                if ($to!==$end) $this->geo['facade_splices'][]=['x'=>$a,'y'=>$to,'level'=>$y+$h-$to];
+                $at=$to;
+            }
+        }
+        foreach ($runs as [$a, $f, $t]) {
             $marks = [];
             if (abs($f - $x) > $eps) $marks[] = [$f, $mh / 2];
             foreach ($posts as [$pa, $pf, $pt]) {
@@ -1748,10 +1835,10 @@ final class Engine
                 if ($to - $from < 30) continue;
                 $mid = ($from + $to) / 2;
                 if ($floor && array_filter($this->fac['void'], fn($v) => $mid > $v[0] && $mid < $v[1])) continue; // проём до пола
-                $this->geo['facade_bars'][] = ['dir'=>'h','x'=>$from,'y'=>$a-$mh/2,'w'=>$to-$from,'h'=>$mh,'len'=>$to-$from+2*$add];
+                $rect = ['dir'=>'h','x'=>$from,'y'=>$a-$mh/2,'w'=>$to-$from,'h'=>$mh,'len'=>$to-$from+2*$add];
                 $this->count['fac_transom']++;
                 $this->count['joint_fac'] += 2;
-                $bar('mullion', $to - $from + 2 * $add, $to - $from, 'Ригель', 'mullion');
+                $bar($rect,$a,$to-$from,'Ригель',0);
             }
         }
         $this->fac = ['v' => [], 'h' => [], 'void' => []];
@@ -1996,8 +2083,9 @@ final class Engine
 
     private function cellImpl(array $node, float $x, float $y, float $w, float $h, array $b, string $path, int $glassId): void
     {
-        if (count($this->geo['cells']) >= 60 || substr_count($path, '.') > 8) {
-            throw new HttpException('Слишком сложная конструкция: не более 60 ячеек и 9 уровней деления', 422);
+        $limit = $this->isFacade() ? 144 : 60;
+        if (count($this->geo['cells']) >= $limit || substr_count($path, '.') > 8) {
+            throw new HttpException("Слишком сложная конструкция: не более $limit ячеек и 9 уровней деления", 422);
         }
         $s = $this->sys;
         $light = [
@@ -2470,7 +2558,7 @@ final class Engine
             $this->fillsInfo[] = [$area, 0.0, (float)$glass['weight_m2'] * $area];
             $cell['parts'][] = ['rect' => $rect, 'kg' => (float)$glass['weight_m2'] * $area,
                 'glass' => ['id' => (int)$glass['id'], 'w' => $W, 'h' => $H, 'formula' => $glass['formula'], 'name' => $glass['name'],
-                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
+                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                     'opts' => $this->glassOptions($glass, $area)]];
             $this->iguFill($cell['parts'][0]['glass'], $glass, null); // своя сборка — рамка и герметики к цене
             // Раскладка отдельного стеклопакета: из «▦ Раскладка…» на панели (c.bars) или из настроек ячейки (root.bars)
@@ -2563,7 +2651,7 @@ final class Engine
             'rect' => $r,
             'kg' => (float)$glass['weight_m2'] * $r['w'] * $r['h'] / 1e6,
             'glass' => ['id' => (int)$glass['id'], 'w' => round($gw), 'h' => round($gh), 'formula' => $glass['formula'], 'name' => $glass['name'],
-                'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
+                'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                 'opts' => $this->glassOptions($glass, $area)],
         ];
         $this->iguFill($part['glass'], $glass, null);
@@ -3459,6 +3547,26 @@ final class Engine
             // Длина штульпа — по высоте створки с прибавкой системы с каждого торца (минус — короче створки)
             $len = $sash['h'] + 2 * ($this->sysNum('shtulp_add') ?? 0);
             if ($this->ah92 && $a['sku'] === 'XJ-75K08-1.4') $a['whip_len'] = 4800;
+            if (in_array($a['sku'],['XJ-75K08-1.4','ZJYF-4505'],true)) {
+                $opt=$this->c['extras']['meeting']??[];
+                if (($opt['system']??null)===$this->sys['code']) {
+                    $stock=$opt['stock']??'';
+                    if (in_array((string)$stock,['4800','6000'],true)) $a['whip_len']=(int)$stock;
+                    foreach (['top','bottom'] as $k) {
+                        $cut=$opt[$k]??0;
+                        if ($cut==='') continue;
+                        if (!is_numeric($cut) || $cut<0 || $cut>200) throw new HttpException('Вычет штульпа от 0 до 200 мм на торец',422);
+                        $len-=(float)$cut;
+                        if ($cut>0) $this->warnOnce('Применены дополнительные вычеты штульпа. До резки сверьте их с картой узла.');
+                    }
+                }
+                [$kerf,$ta,$tb]=CutOptimizer::saw($this->set,true);
+                $stock=CutOptimizer::whipFor($a,$this->set);
+                if ($len<1 || $len>$stock-$ta-$tb) throw new HttpException('Штульп не помещается в хлыст. Проверьте длину и вычеты.',422);
+                $yield=(int)floor(($stock-$ta-$tb+$kerf)/($len+$kerf));
+                $this->geo['meeting_cut']=['length'=>round($len,1),'stock'=>$stock,'yield'=>$yield,'pair'=>round(2*$len+$kerf+$ta+$tb,1)];
+                if ($yield===1) $this->warnOnce("Штульп $len мм. Из хлыста $stock мм получается одна деталь с учётом торцовки и пропила.");
+            }
             $this->profileArticle($a, $len, "Штульп створки $n", true, 90, 'shtulp', null, '', ['face' => $side]);
             $this->addonReinf($a, $len, 'Арм. штульпа');
             $this->reinf('reinf_sash', $sash['h'], $this->sysNum('reinf_inset_sash'));
@@ -4976,7 +5084,23 @@ final class Engine
                 $this->warn("Правило «{$r['name']}»: артикул не найден или отключён");
                 continue;
             }
-            if ($this->ahConnector && $a['sku'] === 'MQ-MK5050CJ' && $r['per'] === 'joint_fac') {
+            if (isset($this->facKit[$r['per']]) && preg_match('/^MQ-MK50(?:50CJ|(?:80|100|120)(?:CX|-YM))$/D',$a['sku'])) {
+                foreach ($this->facKit[$r['per']] as $depth=>$units) {
+                    if (!$units) continue;
+                    if ($depth==80 && $r['per']==='fac_post_end') {
+                        $this->warnOnce('Кронштейн для стойки 80 мм отсутствует в базе. Подберите крепление отдельно.');
+                        $q-=$units*(float)$r['qty'];
+                        continue;
+                    }
+                    $part=$this->mqPart($depth,$r['per']==='fac_post_end'?'-YM':'CX');
+                    $qty=$units*(float)$r['qty'];
+                    [$group,$order]=self::ruleGroup($r);
+                    $this->add($part,$qty,'',$group,$order,$r['name'].' · '.$depth.' мм');
+                    $q-=$qty;
+                }
+                if ($q<0.000001) continue;
+            }
+            if ($this->ahConnector && $a['sku'] === 'MQ-MK5050CJ'  && $r['per'] === 'joint_fac') {
                 $a = $this->ahConnector;
                 $r['name'] = 'Вставка MQ-MK5080CX по норме стыка ригеля';
             }
@@ -5297,6 +5421,15 @@ final class Engine
             return null;
         }
         if ($glassMm !== null) {
+            if ($role==='bead' && str_starts_with($this->sys['code']??'','AH-')) {
+                $matches=array_filter($list,fn($a)=>isset($a['glass_from'],$a['glass_to']) && $a['glass_from']<=$glassMm && $glassMm<=$a['glass_to']);
+                if ($matches) {
+                    usort($matches,fn($a,$b)=>($a['glass_to']-$a['glass_from'])<=>($b['glass_to']-$b['glass_from']));
+                    return $matches[0];
+                }
+                if (array_filter($list,fn($a)=>isset($a['glass_from']) || isset($a['glass_to'])))
+                    throw new HttpException("{$this->sys['name']} — нет совместимого штапика или опоры под $glassMm мм. Измените заполнение.",422);
+            }
             foreach ($list as $a) {
                 if ($a['glass_from'] !== null && $a['glass_to'] !== null && $glassMm >= $a['glass_from'] && $glassMm <= $a['glass_to']) {
                     return $a;

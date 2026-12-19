@@ -1,3 +1,4 @@
+import {glassColor} from '../glassKind.js';
 import { glassLook } from '../glassKind.js';
 import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue';
 import { handleSvg2d, centerHandle } from '../handleShape.js';
@@ -108,6 +109,7 @@ export default {
     /** Элементы с предупреждениями (ключи выделения: путь ячейки, «m:…» импост, «frame») — красным. */
     problems: { type: Array, default: () => [] },
     compact: { type: Boolean, default: false },
+    editNodes: Boolean, focusNode: String,
     editable: { type: Boolean, default: false },
     view: { type: String, default: 'in' },
     showArticles: { type: Boolean, default: true },
@@ -177,7 +179,7 @@ export default {
         </g>
       </template>
     </svg>
-    <svg v-else ref="svg" class="drawing" @wheel="zoomWheel" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'is-dragging': drag, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
+    <svg v-else ref="svg" class="drawing" @wheel="zoomWheel" @dblclick.capture="openProfile" @touchstart="pinchStart" @touchmove="pinchMove" @touchend="pinchEnd" @touchcancel="pinchEnd" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'is-dragging': drag, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
          xmlns="http://www.w3.org/2000/svg" role="img" :aria-label="'Чертёж изделия, вид ' + (outside ? 'снаружи' : 'изнутри')">
       <defs>
         <linearGradient :id="uid + 'glass'" x1="0" y1="0" x2="1" y2="1">
@@ -396,9 +398,12 @@ export default {
         <g v-if="g.kind==='facade' && layer!=='sash' && !drag">
           <rect v-for="(bar,j) in g.facade_bars" :key="'fac'+j" :x="bar.x" :y="bar.y" :width="bar.w" :height="bar.h" :fill="color"
                 stroke="#162a4066" stroke-width="0.85" vector-effect="non-scaling-stroke"
-                @click.stop="$emit('inspect',bar.dir==='v'?'frame':'mullion');$emit('select','*')">
+                @click.stop="$emit('inspect',bar.axis_key ? bar : (bar.dir==='v'?'frame':'mullion'));$emit('select','*')" @dblclick.stop="$emit('inspect',bar,true)">
             <title>{{bar.dir==='v'?'Стойка':'Ригель'}} · рез {{bar.len}} мм</title>
           </rect>
+          <path v-for="j in g.facade_splices" :key="'splice'+j.x+','+j.y" :d="'M'+(j.x-32)+' '+j.y+'h64'" stroke="#d97706" stroke-width="3" vector-effect="non-scaling-stroke" pointer-events="none"/>
+
+
         </g>
         <!-- Ячейки -->
         <g v-for="c in layerCells" :key="c.path" class="cell" :class="{ 'is-selected': c.path === selected || multi.includes(c.path) }" @click.stop="$emit('select', c.path, { add: $event.ctrlKey || $event.shiftKey || $event.metaKey })">
@@ -530,6 +535,15 @@ export default {
                 @pointerdown="startDrag($event, m)" @click.stop>
             <title>Импост: тяните, чтобы сдвинуть; щелчок — выбрать</title>
           </rect>
+        </g>
+        <g v-if="editNodes && !compact && !bare && !drag">
+          <rect v-for="r in g.facade_bars" :key="r.axis_key+'-'+r.x+'-'+r.y" :x="r.x" :y="r.y" :width="r.w" :height="r.h" fill="transparent" style="cursor:pointer" @pointerdown.stop @click.stop="$emit('inspect',r)" @dblclick.stop="$emit('inspect',r,true)"/>
+          <g v-if="editNodes" class="mq-node">
+            <g v-for="n in g.facade_nodes" :key="n.id" :transform="'translate('+n.x+' '+n.y+')'" @pointerdown.stop @click.stop="$emit('inspect',{node:n.id})">
+              <circle :r="Math.max(36,g.height/60)" :fill="focusNode===n.id?'#d97706':'#1469ae'" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+              <line :x2="n.through==='h'?Math.max(24,g.height/90):0" :x1="n.through==='h'?-Math.max(24,g.height/90):0" :y1="n.through==='v'?-Math.max(24,g.height/90):0" :y2="n.through==='v'?Math.max(24,g.height/90):0" stroke="white" stroke-width="2" vector-effect="non-scaling-stroke"/>
+            </g>
+          </g>
         </g>
         <!-- Импосты на одном уровне (по одной линии) — синяя полоса: при перетаскивании и у выбранных -->
         <g v-if="!compact && !bare && levelLines.length" class="level-lines">
@@ -671,6 +685,10 @@ export default {
         </g>
       </g>
     </svg>
+    <div v-if="editable && !compact && !bare && !g.item" class="tablet-zoom" @pointerdown.stop @dblclick.stop>
+      <button type="button" aria-label="Приблизить чертёж" @click.stop="tapZoom(-1)">+</button>
+      <button type="button" aria-label="Отдалить чертёж" @click.stop="tapZoom(1)">−</button>
+    </div>
     <button v-if="zoomBox" class="zoom-reset" type="button" @click.stop="zoomBox=null">Весь чертёж</button>
     <input v-if="edit" ref="input" class="dim-input" type="number" step="1" :style="{ left: edit.left + 'px', top: edit.top + 'px' }"
            v-model.number="edit.value" @keydown.enter.prevent="commit" @keydown.esc.prevent="edit = null" @blur="commit">
@@ -841,6 +859,47 @@ export default {
     const zoomBox = ref(null);
     const viewBox = computed(() => zoomBox.value || baseBox.value);
     watch([() => g.value.width, () => g.value.height, outside], () => {zoomBox.value=null;});
+    function openProfile(e){
+      if(props.compact || props.bare || g.value.material!=='alu'|| e.target.closest('.mq-node,.dim'))return;
+      const p=svgPoint(e), x=outside.value?g.value.width-p.x:p.x, y=p.y;
+      const has=r=>r && x>=r.x && y>=r.y && x<=r.x+r.w && y<=r.y+r.h;
+      let target=g.value.facade_bars?.find(has);
+      if(!target && g.value.kind!=='facade'){
+        const cell=g.value.cells?.find(has);
+        if(cell?.sash && has(cell.sash) && !(cell.parts||[]).some(q=>has(q.rect))) target=cell.type.startsWith('door_out')?'sash_out':'sash';
+        else if(g.value.mullions?.some(m=>Math.abs(m.dir==='v'?x-m.x1:y-m.y1)<m.t/2 && (m.dir==='v'?y>=m.y1&&y<=m.y2:x>=m.x1&&x<=m.x2)))target='mullion';
+        else if(x>=0 && y>=0 && x<=g.value.width && y<=g.value.height && Math.min(x,y,g.value.width-x,g.value.height-y)<g.value.frame_h) target='frame';
+      }
+      if(target){e.stopPropagation();emit('inspect',target,true);}
+    }
+    let pinch=null;
+    function touchPair(e){
+      const [a,b]=e.touches;
+      return {clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2,d:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))};
+    }
+    function pinchStart(e){
+      if(!props.editable || props.bare || props.compact || e.touches.length!==2)return;
+      if(e.cancelable)e.preventDefault();
+      drag.value=null;rz.value=null;
+      const t=touchPair(e);
+      pinch={...t,pt:svgPoint(t),box:viewBox.value.split(' ').map(Number)};
+    }
+    function pinchMove(e){
+      if(!pinch || e.touches.length!==2)return;
+      if(e.cancelable)e.preventDefault();
+      const t=touchPair(e),[x,y,w,h]=pinch.box, [fx,fy,fw,fh]=baseBox.value.split(' ').map(Number);
+      const q=Math.max(fw/(w*8),Math.min(fw/w,pinch.d/t.d));
+      if(w*q>=fw-.01){zoomBox.value=null;return;}
+      const el=svg.value.getBoundingClientRect(),scale=Math.max(w/el.width,h/el.height),p=pinch.pt;
+      const nx=p.x+(x-p.x+(pinch.clientX-t.clientX)*scale)*q,ny=p.y+(y-p.y+(pinch.clientY-t.clientY)*scale)*q;
+      zoomBox.value=[Math.max(fx,Math.min(fx+fw-w*q,nx)),Math.max(fy,Math.min(fy+fh-h*q,ny)),w*q,h*q].join(' ');
+    }
+    function pinchEnd(){pinch=null;}
+    function tapZoom(deltaY) {
+      if(!svg.value)return;
+      const box=svg.value.getBoundingClientRect();
+      zoomWheel({deltaY,clientX:box.x+box.width/2,clientY:box.y+box.height/2,preventDefault(){}});
+    }
     function zoomWheel(ev) {
       if (!props.editable || props.compact || props.bare || ev.ctrlKey || !ev.deltaY) return;
       if (!zoomBox.value && ev.deltaY>0) return;
@@ -1041,7 +1100,7 @@ export default {
       }
       return out;
     }
-    const glassFill = (gl) => (glassLook(gl) === 'panel' && panelColor() ? panelColor() : `url(#${uid}${LOOK_FILL[glassLook(gl)]})`);
+    const glassFill = (gl) => glassColor(gl) || (glassLook(gl) === 'panel' && panelColor() ? panelColor() : `url(#${uid}${LOOK_FILL[glassLook(gl)]})`);
 
     // ---------- Открывание створок (анимация) ----------
     const openNow = ref({}); // path → { mode, k }
@@ -1366,7 +1425,9 @@ export default {
         if (d.m.inner) emit('move-inner', { path: d.m.inner.cell, i: d.m.inner.i, delta: Math.round(d.delta) });
         else emit('move-mullion', { path: d.m.path, i: d.m.i, delta: Math.round(d.delta) });
       } else {
-        emit('inspect', d.m.fac && d.m.dir==='v' ? 'frame' : 'mullion');
+        const bar=d.m.fac && g.value.facade_bars?.find(r=>r.dir===d.m.dir && Math.abs(r.axis-d.axis)<0.5 &&
+          (r.dir==='v'? d.y>=r.y && d.y<=r.y+r.h : d.x>=r.x && d.x<=r.x+r.w));
+        emit('inspect',bar || (d.m.fac && d.m.dir==='v' ? 'frame' : 'mullion'));
         emit('select', mkey(d.m), { add: d.add });
       }
     }
@@ -1606,7 +1667,7 @@ export default {
       emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
-    return { zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
+    return { pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,

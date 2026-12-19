@@ -5,7 +5,7 @@ class HttpException extends \Exception{}
 namespace App\Controllers; class ProfileBaseController{static function accessMap(){return [];}}
 namespace App\Calc;
 foreach(['Engine','CutOptimizer','Section','GlassSpec','SpacerCut','HwKit','KzClimate'] as $f)require __DIR__."/../server/Calc/$f.php";
-(new \ReflectionProperty(CutOptimizer::class,'aluIds'))->setValue(null,[21=>1,11=>1,12=>1]);
+(new \ReflectionProperty(CutOptimizer::class,'aluIds'))->setValue(null,[2=>1,20=>1,21=>1,11=>1,12=>1]);
 $j=json_decode(file_get_contents(__DIR__.'/../database/bases/AL-HAUSE-aluminium.pwbase.json'),true);
 $issues=[];
 set_error_handler(function($n,$m,$f,$l)use(&$issues){$issues["$l $m"]=1;return true;});
@@ -15,7 +15,7 @@ class Catalog{
  function __construct($id,$alt){
  global $j;
  $r=$j['systems'][$id];$this->sys=$r['system']+['id'=>$id,'brand'=>'AL HAUSE'];
- $this->g=['id'=>1,'name'=>'Стеклопакет','kind'=>'glass','thickness'=>$id==21?32:34,'thickness_mm'=>$id==21?32:34,'price'=>0,'formula'=>$id==21?'6-20-6':'6-22-6','price_m2'=>0,'min_area'=>0,'weight_m2'=>30];
+ $this->g=['id'=>1,'name'=>'Стеклопакет','kind'=>'glass','thickness'=>in_array($id,[20,21])?32:($id==2?24:34),'thickness_mm'=>in_array($id,[20,21])?32:($id==2?24:34),'price'=>0,'formula'=>in_array($id,[20,21])?'6-20-6':($id==2?'4-16-4':'6-22-6'),'price_m2'=>0,'min_area'=>0,'weight_m2'=>30];
  foreach(array_merge($r['articles'],$j['general']) as $i=>$a){
  if(($a['whip_len']??0)==6500)$a['whip_len']=6000;
  $a+=['weight_kg_m'=>null,'glass_from'=>null,'glass_to'=>null,'id'=>1000*$id+$i+1,'system_id'=>$id];$this->a[$a['id']]=$a;$this->roles[$a['role']][]=$a;$ix[$a['sku']]=$a['id'];
@@ -30,6 +30,7 @@ class Catalog{
  function settings(){return ['saw_kerf'=>5,'bar_trim'=>20,'remnant_min'=>500,'whip_len'=>6000,'sash_gap'=>4,'profile_kg_m'=>1.5,'sill_overhang'=>0,'labor_per_item'=>0,'labor_per_m2'=>0,'labor_per_sash'=>0,'markup_pct'=>0];}
  function __call($k,$a){return match($k){'hardware','doorHardware'=>['id'=>1,'name'=>'HOPO','max_sash_kg'=>150,'hinge_4_from'=>2300,'price_lock'=>0,'price_cylinder'=>0,'price_hinge'=>0,'price_handle'=>0,'price_tilt_turn'=>0,'mid_lock_from'=>1800,'mid_lock_step'=>700,'kind'=>'window'],'accColor','color'=>['id'=>1,'name'=>'RAL 7024','is_default'=>1,'price_add'=>0,'price_per_m'=>0,'hex'=>'#484c56'],'usdRate'=>500,'rubRate'=>5,'articleByKind','sashLimit','coating','generalArticle','hwArticle','settingId'=>null,default=>[]};}
 }
+if (defined('TEST_67')) return;
 foreach([0,1] as $alt){
  $pieces=[];
  foreach(json_decode(file_get_contents(__DIR__.'/alhause92.json'),true) as $i=>$c){

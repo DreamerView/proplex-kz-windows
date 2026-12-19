@@ -7,6 +7,11 @@ export const PATTERN_RE = /узор|рифл|кризет|шинш|флора|д
 export function glassLook(gl) {
   if (!gl || gl.kind === 'panel') return 'panel';
   const f = String(gl.formula || '').toLowerCase(), cat = String(gl.category || '').toLowerCase();
+  const shade = [f,gl.subgroup,gl.name,cat].join(' ').toLowerCase();
+  if (/бронз|bronze/.test(shade)) return 'bronze';
+  if (/графит|graphite|grey|gray|сер(ое|ый|ая)/.test(shade)) return 'graphite';
+  if (/голуб|син(ее|ий|яя)|blue/.test(shade)) return 'blue';
+  if (/зел[её]н|green/.test(shade)) return 'green';
   if (PATTERN_RE.test(f)) return 'pattern';
   if (/сат|мат/.test(f) || (cat.startsWith('мат') && !PATTERN_RE.test(f))) return 'frost';
   if (/зерк|stopsol/.test(f)) return 'mirror';
@@ -31,7 +36,8 @@ export const LOOK_TONES = {
 };
 
 /** Цвет образца в подборе: свой оттенок позиции или по виду. */
-export const swatch = (gl) => gl.tint || LOOK_TONES[glassLook(gl)][1];
+export const glassColor = gl => /^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(gl?.tint || '') ? gl.tint : '';
+export const swatch = (gl) => glassColor(gl) || LOOK_TONES[glassLook(gl)][1];
 
 /**
  * Вид стекла по названию листа или формуле — для цеха: крупная цветная метка, чтобы не перепутать стекло при резке.

@@ -1,3 +1,4 @@
+import { glassLook, swatch, glassColor } from '../glassKind.js';
 import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { woodTexture } from '../woodTexture.js';
 import { bayLayout } from '../bayTurn.js';
@@ -85,7 +86,7 @@ export default {
     /** Открытые створки: { путь: 'turn' | 'tilt' } — те же, что в «3D». */
     open: { type: Object, default: () => ({}) },
   },
-  emits: ['drawing', 'side', 'toggle'],
+  emits: ['inspect','drawing', 'side', 'toggle'],
   template: `
     <div class="photo3d" ref="wrap">
       <div v-if="loading" class="photo3d__msg">Готовим живой вид…</div>
@@ -280,6 +281,19 @@ export default {
       if (hidden) stop(); else invalidate();
     }
     function onDbl(e) {
+      const g=props.geometry;
+      if(e && built && raycaster && flat.value && g.facade_bars?.length && g.frames?.length===1){
+        const bounds=renderer.domElement.getBoundingClientRect(), E=addonExt(g);
+        ndc.set(2*(e.clientX-bounds.left)/bounds.width-1,1-2*(e.clientY-bounds.top)/bounds.height);
+        raycaster.setFromCamera(ndc,camera);
+        const hit=raycaster.intersectObject(built,true)[0];
+        if(hit){
+          const pt=built.worldToLocal(hit.point.clone());
+          const x=pt.x+(g.width+E.r-E.l)/2,y=(g.height+E.b-E.t)/2-pt.y;
+          const bar=g.facade_bars.find(b=>x>=b.x-1 && x<=b.x+b.w+1 && y>=b.y-1 && y<=b.y+b.h+1);
+          if(bar){emit('inspect',bar,true);return;}
+        }
+      }
       // По створке — открыть / откинуть / закрыть (как в «3D»), по фону — исходный кадр
       const path = e && sashAt(e);
       // у одностворчатого окна путь створки — пустая строка: это тоже створка
@@ -713,7 +727,21 @@ export default {
 
       // Рамы и импосты (глубина системы, в комнату — +Z)
       // У рамы с порогом нижнего бруса нет: внизу — порог под створками и низ рамы под глухими частями (как на чертеже)
-      for (const f of g.frames?.length ? g.frames : [{ x: 0, y: 0, w: W, h: H, frame_h: g.frame_h, threshold: !!g.threshold }]) {
+      const facadeBars = flat.value && g.frames?.length===1 && g.facade_bars?.length ? g.facade_bars : null;
+      const paneDepth=Math.max(0,...(g.cells||[]).map(c=>Number(c.glass?.thickness)||0));
+      const faceZ= -D/2+paneDepth/2;
+      if(facadeBars){
+        const spacer=keep(new T.MeshStandardMaterial({color:'#303c47',roughness:0.65}));
+        for(const b of facadeBars){
+          const depth=Number(String(b.dims||'').split(/[xх×]/i)[1])||D;
+          const pts=rect(X(b.x),Y(b.y),X(b.x+b.w),Y(b.y+b.h));
+          slab(pts,faceZ,faceZ+depth,inMats[b.dir],1);
+          if(paneDepth)slab(pts,faceZ-paneDepth,faceZ,spacer,0);
+          const cap=g.facade_cover_mm||0;
+          if(cap>0)slab(pts,faceZ-paneDepth-cap,faceZ-paneDepth,outMats[b.dir],1);
+        }
+      }
+      if(!facadeBars)for (const f of g.frames?.length ? g.frames : [{ x: 0, y: 0, w: W, h: H, frame_h: g.frame_h, threshold: !!g.threshold }]) {
         const fh = f.frame_h || g.frame_h;
         ring2(f, f.threshold ? [fh, 0, fh, fh] : fh, D / 2, -D / 2);
       }
@@ -733,7 +761,7 @@ export default {
         slab(r, 0, D / 2, inMats.h);
         slab(r, -D / 2, 0, outMats.h);
       }
-      for (const m of g.mullions || []) {
+      if(!facadeBars)for (const m of g.mullions || []) {
         const t = m.t ?? g.mullion_h;
         const r = m.dir === 'v' ? { x: m.x1 - t / 2, y: m.y1 - 1, w: t, h: m.y2 - m.y1 + 2 } : { x: m.x1 - 1, y: m.y1 - t / 2, w: m.x2 - m.x1 + 2, h: t };
         const mats = m.dir === 'v' ? { h: inMats.v, v: inMats.v } : { h: inMats.h, v: inMats.h };
@@ -842,12 +870,14 @@ export default {
       const sealMat = keep(new T.MeshStandardMaterial({ color: g.acc?.seal || '#1f2226', roughness: 0.85 }));
       const glassMats = new Map();   // один материал на оттенок — стёкла сливаются в один меш
       const glassMat = (gl) => {
-        const tint = gl?.tint || '#dfeeea';
-        if (!glassMats.has(tint)) glassMats.set(tint, keep(new T.MeshPhysicalMaterial({
-          color: tint, metalness: 0, roughness: 0.02, transmission: 1, thickness: 6, ior: 1.5,
+        const clear = !glassColor(gl) && ['clear','single'].includes(glassLook(gl));
+        const tint = clear ? '#dfeeea' : swatch(gl);
+        const key = tint + (clear ? 'clear' : 'tinted');
+        if (!glassMats.has(key)) glassMats.set(key, keep(new T.MeshPhysicalMaterial({
+          color: tint, metalness: 0, roughness: 0.02, transmission: clear ? 1 : 0.72, attenuationColor: new T.Color(tint), attenuationDistance: clear ? 500 : 16, thickness: 6, ior: 1.5,
           specularIntensity: 0.8, envMapIntensity: 0.45,
         })));
-        return glassMats.get(tint);
+        return glassMats.get(key);
       };
       // Сэндвич-панель: изнутри — цвет изнутри, снаружи — цвет снаружи (как в 3D); торцы — изнутри
       const panelIn = keep(new T.MeshPhysicalMaterial({ color: g.panel_in || '#f4f5f2', roughness: 0.4, clearcoat: 0.2 }));
@@ -864,11 +894,13 @@ export default {
             const r = p.rect;
             if (!r) continue;
             const panel = p.glass?.kind === 'panel';
-            const geo = keep(new T.BoxGeometry(r.w + 2 * SEAL - 1, r.h + 2 * SEAL - 1, 22));
-            const pane = new T.Mesh(geo, panel ? panelMat : glassMat(p.glass));
-            pane.position.set(X(r.x + r.w / 2), Y(r.y + r.h / 2), zG);
+            const thick=facadeBars ? (+p.glass?.thickness||22) : 22;
+            const geo=keep(facadeBars ? new T.BoxGeometry(r.w,r.h,thick) : new T.BoxGeometry(r.w+2*SEAL-1,r.h+2*SEAL-1,thick));
+            const pane = new T.Mesh(geo, panel ? panelMat : [sealMat,sealMat,sealMat,sealMat,glassMat(p.glass),glassMat(p.glass)]);
+            pane.position.set(X(r.x + r.w / 2), Y(r.y + r.h / 2), facadeBars ? faceZ-thick/2 : zG);
             pane.receiveShadow = true;
             into.add(pane);
+            if(facadeBars)continue;
             const rs = { x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, rb = { x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD };
             if (bOut) {
               ring(rs, SEAL + 1, -front + 1.5, zG - 14, { h: sealMat, v: sealMat }, 0.8);

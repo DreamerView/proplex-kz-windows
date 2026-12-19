@@ -1,4 +1,4 @@
-import { glassLook, LOOK_TONES } from '../glassKind.js';
+import { glassColor, glassLook, LOOK_TONES } from '../glassKind.js';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import WindowDrawing from './WindowDrawing.js';
 import { ROSE, BOSS_R, layerImage, darken, centerHandle } from '../handleShape.js';
@@ -47,7 +47,7 @@ export default {
         <div class="turn3d__body" :style="bodyStyle">
           <!-- Блоки изделия. Обычное окно — один блок без поворота. Составное через трубу с адаптером или угловой квадрат 90° —
                блоки между такими соединителями повёрнуты вокруг оси соединителя на свой угол, соединитель — на половину -->
-          <div v-for="(f,i) in facadeFaces" :key="'fac'+i" class="fac-face" :style="f.style" :title="f.title" @click.stop="inspect($event,f)"></div>
+          <div v-for="(f,i) in facadeFaces" :key="'fac'+i" class="fac-face" :style="f.style" :title="f.title" @click.stop="inspect($event,f)" @dblclick.stop="f.role && $emit('inspect',f.role,true)"></div>
           <div v-for="gr in (facadeFaces.length ? [] : view3d)" :key="gr.id" class="turn3d__grp" :style="gr.style">
           <template v-for="(cr, ci) in gr.crops" :key="'cr' + ci">
             <!-- Рама: лицо изнутри и снаружи (без створок), торцы и откосы проёмов -->
@@ -85,6 +85,10 @@ export default {
           </div>
           </div>
         </div>
+      </div>
+      <div v-if="interactive" class="tablet-zoom" @pointerdown.stop @dblclick.stop>
+        <button type="button" aria-label="Приблизить 3D" @click.stop="zoom=Math.min(5,zoom*1.25)">+</button>
+        <button type="button" aria-label="Отдалить 3D" @click.stop="zoom=Math.max(1,zoom/1.25)">−</button>
       </div>
       <button v-if="zoom!==1" class="zoom-reset" type="button" @pointerdown.stop @click.stop="zoom=1">Вся модель</button>
       <div class="turn3d__hint">{{ interactive ? 'тяните, чтобы повернуть · двойной щелчок по створке — открыть / откинуть / закрыть · по фону — плоский вид' : '' }}</div>
@@ -372,7 +376,7 @@ export default {
       function solid(r,z,depth,role,title,front,back) {
         if (!(depth>0 && r.w>0 && r.h>0)) return;
         const x=r.x*K,y=r.y*K,w=r.w*K,h=r.h*K;
-        const list=boxFaces(x,y,w,h,z*K,depth*K,{color:role?front:'#8eb3c7'});
+        const list=boxFaces(x,y,w,h,z*K,depth*K,{color:role?front:'#323c46'});
         list[0].style.background=front;
         list.push({style:{...list[0].style,background:back,transform:'translateZ('+z*K+'px) rotateY(180deg)'}});
         for(const f of list) faces.push({style:f.style,role,title});
@@ -381,14 +385,16 @@ export default {
         if(c.void)continue;
         const t=+c.glass?.thickness;
         if(!t)return [];
-        solid(c.light,-t,t,null,'Стеклопакет '+t+' мм','linear-gradient(125deg,#deeff9aa,#7db2d4ab)','#b3d3e4a8');
+        solid(c.light,-t,t,null,'Стеклопакет '+t+' мм',glassTint(c.glass),glassTint(c.glass));
       }
       const glass=Math.max(0,...model.cells.map(c=>+c.glass?.thickness||0));
       for(const r of model.facade_bars){
         const role=r.dir==='v'?'frame':'mullion', a=part(role);
-        const depth=a?.depth || (role==='frame'?props.depth:0);
+        const depth=Number(String(r.dims||'').split(/[xх×]/i)[1]) || a?.depth || (role==='frame'?props.depth:0);
         if(!depth)return [];
-        solid(r,0,depth,role,(a?.label||'Стойка')+' '+depth+' мм · рез '+r.len+' мм',colIn.value,colOut.value);
+        solid(r,0,depth,r.axis_key?r:role,(a?.label||'Стойка')+' '+depth+' мм · рез '+r.len+' мм',colIn.value,colOut.value);
+        // Закрываем торец по периметру и между соседними пакетами до прижима.
+        if(glass>0)solid(r,-glass,glass,r.axis_key?r:role,'Термомост','#37434d','#37434d');
         let z=-glass;
         for(const key of ['fac_press','fac_cap']){
           const b=part(key);
@@ -573,7 +579,8 @@ export default {
     /** Стекло в объёме — те же цвета, что на плоском чертеже, почти непрозрачное, с бликами. */
     const glassTint = (gl) => {
       const look = glassLook(gl);
-      const c = LOOK_TONES[look] || LOOK_TONES.clear;
+      const tint = glassColor(gl);
+      const c = tint ? [tint,tint,tint] : LOOK_TONES[look] || LOOK_TONES.clear;
       const glare = look === 'frost' || look === 'pattern' ? ''
         : 'linear-gradient(118deg, rgb(255 255 255 / 0) 34%, rgb(255 255 255 / .09) 36% 42%, rgb(255 255 255 / 0) 46% 52%, rgb(255 255 255 / .06) 53% 55%, rgb(255 255 255 / 0) 57%), ';
       return `${glare}linear-gradient(135deg, ${c[0]}, ${c[1]} 55%, ${c[2]})`;

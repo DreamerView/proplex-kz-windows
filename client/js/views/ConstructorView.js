@@ -78,7 +78,7 @@ export default {
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
-    <div v-else class="ctor">
+    <div v-else class="ctor" :class="{ 'ctor--top': barTop }">
       <!-- Левая панель: параметры изделия (компактно, редкие параметры — свёрнуты) -->
       <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
       <teleport to="#topbar-slot" v-if="topReady && vis.tpl">
@@ -99,7 +99,9 @@ export default {
         </div>
       </teleport>
       <!-- Рецепт изделия: строка сверху — размер, форма, система, стеклопакет, фурнитура; редкое — в чипах с окошками -->
-      <header class="ctor-bar" :style="rowHold.bar ? { minHeight: rowHold.bar + 'px' } : null">
+      <!-- Широкий экран: вся строка изделия — на полке заголовка страницы (две полосы), карточки под заголовком нет -->
+      <teleport to="#topbar-slot" :disabled="!barTop">
+      <header class="ctor-bar" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
           <div class="size-line">
           <!-- Что считаем и размер изделия / проёма — на широком экране в свободной строке заголовка страницы -->
@@ -182,6 +184,7 @@ export default {
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
+          <i v-if="barTop" class="tb-break" aria-hidden="true"></i>
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
               <select v-model="c.extras.threshold" title="Низ двери: алюминиевый порог, порог ПВХ, рамный профиль (как у окна) или без порога — рама с трёх сторон, створка до пола">
@@ -419,6 +422,7 @@ export default {
           </div>
         </div>
       </header>
+      </teleport>
 
       <!-- Центр: чертёж -->
       <section class="stage" :class="{ 'is-full': fullView }">
@@ -5777,6 +5781,24 @@ export default {
     const onWide = (e) => (wideTop.value = e.matches);
     wideMq?.addEventListener?.('change', onWide);
     onBeforeUnmount(() => wideMq?.removeEventListener?.('change', onWide));
+    // Ещё шире — на полку заголовка переезжает вся строка изделия; высота заголовка — в --tb-h (по ней высота экрана расчёта)
+    const barMq = typeof matchMedia === 'function' ? matchMedia('(min-width: 1360px)') : null;
+    const barWide = ref(!!barMq?.matches);
+    const onBarWide = (e) => (barWide.value = e.matches);
+    barMq?.addEventListener?.('change', onBarWide);
+    const barTop = computed(() => topReady.value && barWide.value);
+    let tbRo = null;
+    onMounted(() => {
+      const tb = document.querySelector('.topbar');
+      if (!tb || typeof ResizeObserver !== 'function') return;
+      tbRo = new ResizeObserver(() => document.documentElement.style.setProperty('--tb-h', tb.getBoundingClientRect().height + 'px'));
+      tbRo.observe(tb);
+    });
+    onBeforeUnmount(() => {
+      barMq?.removeEventListener?.('change', onBarWide);
+      tbRo?.disconnect();
+      document.documentElement.style.removeProperty('--tb-h');
+    });
 
     // ---------- Объёмный поворот ----------
     const ay = ref(0);
@@ -6334,7 +6356,7 @@ export default {
      */
     function natRows() {
       const els = {}, held = {}, nat = {};
-      for (const k in ROW_SEL) els[k] = document.querySelector(ROW_SEL[k]);
+      for (const k in ROW_SEL) els[k] = k === 'bar' && barTop.value ? null : document.querySelector(ROW_SEL[k]);
       for (const k in els) if (els[k]?.style.minHeight) { held[k] = els[k].style.minHeight; els[k].style.minHeight = ''; }
       for (const k in els) nat[k] = els[k] ? els[k].getBoundingClientRect().height : 0;
       for (const k in held) els[k].style.minHeight = held[k];
@@ -6353,7 +6375,7 @@ export default {
     function measureRows() {
       const set = (k, v) => { if (rowHold[k] !== v) rowHold[k] = v; };
       if (!stripOn.value || !c.value) { for (const k in rowHold) set(k, 0); return; }
-      const w = document.querySelector(ROW_SEL.bar)?.clientWidth || 0;
+      const w = document.querySelector(barTop.value ? '.ctor' : ROW_SEL.bar)?.clientWidth || 0;
       if (!w) return;
       if (w !== rowsW) { rowsW = w; for (const k in rowHold) set(k, 0); } // другая ширина — прежние высоты не годятся
       const nat = natRows();
@@ -6787,7 +6809,7 @@ export default {
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
       draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      wideTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      wideTop, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

@@ -284,6 +284,7 @@ export default {
           <div class="cxp-art__head"><b>Изделия</b> <span>· на отрезках — номер без года</span></div>
           <div class="cxp-legend"><span v-for="(text, mark) in d.legend" :key="'pl' + mark"><b>{{ shortMark(mark) }}</b> — {{ text }}</span></div>
         </div>
+        <footer class="sheet__foot"><span>Начальник производства: ____________________</span><b>Результаты расчётов требуют обязательной проверки</b><span>напечатано {{ new Date().toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) }}</span></footer>
       </div>
     </template>
   `,

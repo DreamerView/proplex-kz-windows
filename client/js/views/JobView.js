@@ -80,6 +80,8 @@ const JobDoc = {
         <div><b>{{ sheets.company.company_name }}</b><br><small>{{ sheets.company.company_phone }}</small></div>
         <div class="sheet__title">{{ DOCS[k].t }}<br><small>Задание {{ job.number }} · {{ date(sheets.date) }}<template v-if="job.due_date"> · срок {{ date(job.due_date) }}</template></small></div>
         <div class="r small">Заказы: {{ job.orders.map((o) => o.number + (packShort(o) ? ' (' + packShort(o) + ')' : '')).join(', ') }}</div>
+        <!-- Заказчик и адрес — как в шапке листов RasKon -->
+        <div v-if="k !== 'labels'" class="sheet__who">Заказчик: {{ job.orders.map((o) => [o.number, o.client_name, (sheets.products.find((p) => p.order_number === o.number) || {}).address].filter(Boolean).join(' · ')).join('; ') }}</div>
       </header>
       <h3 v-if="titled" class="jv-doc__t no-print">{{ DOCS[k].t }}</h3>
       <ul v-if="sheets.errors.length && k !== 'labels'" class="warnings"><li v-for="e in sheets.errors" :key="e">⚠ {{ e }}</li></ul>
@@ -298,6 +300,10 @@ const JobDoc = {
 
       <!-- Этикетки: отрезки, стеклопакеты, изделия, пачки — для термопринтера -->
       <job-labels v-if="k === 'labels'"/>
+      <!-- Подвал листа в печати: подпись, предупреждение, время печати (номер страницы — в поле листа) -->
+      <footer v-if="k !== 'labels'" class="sheet__foot jv-print-only">
+        <span>Начальник производства: ____________________</span><b>Результаты расчётов требуют обязательной проверки</b><span>напечатано {{ new Date().toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) }}</span>
+      </footer>
     </article>`,
 };
 

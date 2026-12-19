@@ -32,7 +32,8 @@ export default {
       </label>
     </div>
   `,
-  setup(props) {
+  emits: ['saved'],
+  setup(props, { emit }) {
     const rows = ref([]);
     const error = ref('');
     const savedId = ref(null);
@@ -98,6 +99,7 @@ export default {
         if (drafts[s.id] === value || !(s.id in drafts)) delete drafts[s.id]; // пока сохраняли, могли набрать ещё — это не стираем
         savedId.value = s.id;
         setTimeout(() => (savedId.value = null), 800);
+        emit('saved', s);
       } catch (e) {
         // Ошибка проверки (например, сумма графика не 100%) — под полем, набранное не теряется
         drafts[s.id] ??= value;

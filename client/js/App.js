@@ -43,11 +43,11 @@ const NAV = [
   ] },
   { group: 'Администрирование', items: [
     { label: 'Администрирование', icon: '⛁', tabs: [
-      t('/users', 'Пользователи и права', (p) => p.startsWith('/users'), ['users']),
+      t('/users', 'Сотрудники и роли', (p) => p.startsWith('/users'), ['users']),
       t('/dealers', 'Дилеры', (p) => p.startsWith('/dealers'), ['users']),
       t('/company', 'Компания и КП', (p) => p.startsWith('/company'), ['company']),
-      t('/history', 'История изменений', (p) => p.startsWith('/history'), ['catalog', 'rules', 'users']),
-      t('/system', 'Обновления и копии', (p) => p.startsWith('/system'), ['system']),
+      t('/history', 'История', (p) => p.startsWith('/history'), ['catalog', 'rules', 'users']),
+      t('/system', 'Обновления', (p) => p.startsWith('/system'), ['system']),
       // Панель копий других фирм: лицензии, места, оплата — только владельцу главной программы
       { ...t('/control', 'Панель копий', (p) => p.startsWith('/control'), ['system']), when: () => auth.control },
     ] },
@@ -126,6 +126,9 @@ export default {
           <nav v-if="section && section.tabs.length > 1" class="subnav">
             <router-link v-for="x in section.tabs" :key="x.to" :to="x.to" class="subnav__tab" :class="{ 'is-active': x.match($route.path) }">{{ x.label }}<b v-if="x.to === '/orders' && inbox.length" class="subnav__badge" :title="inboxTitle">{{ inbox.length }}</b></router-link>
           </nav>
+          <!-- Администрирование: длинные пояснения на страницах скрыты — показать / скрыть одной кнопкой -->
+          <button v-if="section && section.label === 'Администрирование'" type="button" class="adm-help-btn" :class="{ 'is-on': admHelp }"
+                  :title="admHelp ? 'Скрыть пояснения на страницах администрирования' : 'Показать пояснения: что делает каждый блок'" @click="toggleAdmHelp">ⓘ Пояснения</button>
           <!-- Сюда страницы выносят свою панель (конструктор — шаблоны изделий) -->
           <div id="topbar-slot" class="topbar__slot"></div>
         </header>
@@ -177,9 +180,10 @@ export default {
       </div>
     </div>
   `,
-  data: () => ({ inbox: [], dToast: null, notifCanAsk: false, auth, menuOpen: false, peek: false, calm: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth, theme: readTheme(), THEMES }),
+  data: () => ({ inbox: [], dToast: null, notifCanAsk: false, auth, menuOpen: false, peek: false, calm: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth, admHelp: localStorage.getItem('adm.help') === '1', theme: readTheme(), THEMES }),
   mounted() {
     applyTheme(this.theme);
+    document.documentElement.classList.toggle('adm-help', this.admHelp);
     this.onResize = () => { this.vw = window.innerWidth; };
     window.addEventListener('resize', this.onResize);
     // Заказы дилеров: раз в минуту и когда вкладку снова открыли
@@ -286,6 +290,12 @@ export default {
     },
   },
   methods: {
+    /** Пояснения в администрировании: класс на <html> — страницам не нужно ничего знать; выбор запоминается. */
+    toggleAdmHelp() {
+      this.admHelp = !this.admHelp;
+      document.documentElement.classList.toggle('adm-help', this.admHelp);
+      try { localStorage.setItem('adm.help', this.admHelp ? '1' : '0'); } catch { /* приватный режим */ }
+    },
     can,
     money,
     /** Можно ли этому входу получать уведомления: менеджер, директор (заказы дилеров) или сам дилер (свои заказы); не цех. */

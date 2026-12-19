@@ -111,7 +111,7 @@ export const router = createRouter({
     { path: '/company', component: CompanyView, meta: { title: 'Компания и КП', caps: ['company'] } },
     { path: '/install', component: InstallView, meta: { title: 'Установка', bare: true, public: true } },
     { path: '/login', component: LoginView, meta: { title: 'Вход', bare: true, public: true } },
-    { path: '/users', component: UsersView, meta: { title: 'Пользователи и права', caps: ['users'] } },
+    { path: '/users', component: UsersView, meta: { title: 'Сотрудники и роли', caps: ['users'] } },
     // Дилеры: фирмы, скидки, менеджер, реквизиты для их КП, входы (Администрирование)
     { path: '/dealers', component: DealersView, meta: { title: 'Дилеры', caps: ['users'] } },
     // Раздел дилера (роль dealer, meta.dealer): его заказы, изделия в черновике (конструктор), КП его клиенту

@@ -21,7 +21,7 @@ export default {
         </div>
         <p v-else class="muted small">Лицензия ещё не получена — программа работает без ограничений, пока не свяжется с поставщиком.</p>
         <p v-if="s.licence.notice" class="alert alert--info">{{ s.licence.notice }}</p>
-        <p class="muted small">Места по ролям — на странице «Пользователи и права».
+        <p class="muted small">Места по ролям — на странице «Сотрудники и роли».
           <template v-if="s.control_link">Связь с поставщиком: <span v-if="s.control_link.ok_at">{{ when(Date.parse(s.control_link.ok_at) / 1000) }}</span><span v-else>ещё не было</span><span v-if="s.control_link.error" class="text-danger"> · ошибка: {{ s.control_link.error }}</span>.</template></p>
       </div>
 
@@ -31,7 +31,7 @@ export default {
       <div v-if="s && s.update && !s.update.manual" class="card">
         <div class="card__head"><h2 class="card__title">Обновление программы с GitHub</h2>
           <button class="btn btn--sm" :disabled="busy || !s.update.can_run" @click="updateApp">{{ busy ? 'Проверяю…' : 'Проверить и обновить сейчас' }}</button></div>
-        <p class="muted small">Программа сама проверяет GitHub ({{ s.update.repo }}, ветка {{ s.update.branch }}) раз в {{ s.update.every_min }} мин, пока ею пользуются.
+        <p class="muted small adm-about">Программа сама проверяет GitHub ({{ s.update.repo }}, ветка {{ s.update.branch }}) раз в {{ s.update.every_min }} мин, пока ею пользуются.
           Появился новый коммит — скачивает его и ставит поверх. Не трогает <code>.env</code> (пароли базы) и <code>storage/</code> (копии, журналы).
           Обновления базы применяются сами, с резервной копией перед этим. Заходить в панель хостинга не нужно.</p>
         <div class="sys-upd">
@@ -48,7 +48,7 @@ export default {
       <div v-if="s && s.update && s.update.manual" class="card">
         <div class="card__head"><h2 class="card__title">Обновление программы</h2>
           <button class="btn btn--sm" :disabled="busy" @click="checkUpd">{{ checking ? 'Проверяю…' : 'Проверить обновления' }}</button></div>
-        <p class="muted small">Программа обновляется только по кнопке «Обновить» (ветка {{ s.update.branch }}). Перед обновлением делается резервная копия базы
+        <p class="muted small adm-about">Программа обновляется только по кнопке «Обновить» (ветка {{ s.update.branch }}). Перед обновлением делается резервная копия базы
           и копия заменяемых файлов; если что-то пойдёт не так — всё вернётся как было. Данные, пароли базы (<code>.env</code>) и копии (<code>storage/</code>) не трогаются.</p>
         <div class="sys-upd">
           <span>Установлена версия <b>{{ s.update.installed && s.update.installed.version || '—' }}</b><small v-if="s.update.installed && s.update.installed.title" class="muted"> · {{ s.update.installed.title }}</small>
@@ -92,7 +92,7 @@ export default {
         <div class="card__head"><h2 class="card__title">Обновления базы
             <small v-if="s" class="muted" title="применено из файлов обновлений">{{ s.migrations.applied.length }} из {{ s.migrations.files }} · {{ s.migrations.pending.length ? 'ждут: ' + s.migrations.pending.length : 'всё применено' }}</small></h2>
           <button class="btn btn--sm" :disabled="busy || !s || !s.migrations.pending.length" @click="migrate">Применить обновления</button></div>
-        <p class="muted small">Новые версии программы приносят файлы обновлений (папка <code>database/migrations</code>). Они применяются сами при первом
+        <p class="muted small adm-about">Новые версии программы приносят файлы обновлений (папка <code>database/migrations</code>). Они применяются сами при первом
           обращении после загрузки файлов на хостинг — один раз, в порядке номеров, с резервной копией перед этим. Здесь — журнал и ручной запуск.</p>
         <div v-if="s && s.migrations.pending.length" class="alert alert--info">Ждут применения: {{ s.migrations.pending.join(', ') }}</div>
         <details class="fold"><summary>Журнал <small>{{ s ? s.migrations.applied.length : 0 }}</small></summary>
@@ -105,7 +105,7 @@ export default {
       <div class="card">
         <div class="card__head"><h2 class="card__title">Выгрузка и загрузка данных</h2>
           <a class="btn btn--sm" href="/api/system/export" @click="later">⬇ Скачать выгрузку</a></div>
-        <p class="muted small">Выгрузка — все данные программы одним файлом (.sql.gz): заказы, клиенты, справочники, цены, пользователи, настройки.
+        <p class="muted small adm-about">Выгрузка — все данные программы одним файлом (.sql.gz): заказы, клиенты, справочники, цены, пользователи, настройки.
           Собирается заново при каждом скачивании, поэтому всегда актуальна; таблицы берутся из базы, так что данные будущих версий тоже попадут в файл.
           Файл загружается при установке программы на новом сервере (мастер установки → «Загрузить выгрузку») или здесь.
           Выгрузку из прежней версии можно загрузить в новую — база обновится сама.</p>
@@ -119,7 +119,7 @@ export default {
       <div class="card">
         <div class="card__head"><h2 class="card__title">Выгрузка справочника для новой фирмы</h2>
           <a class="btn btn--sm" href="/api/system/export-catalog">⬇ Скачать справочник</a></div>
-        <p class="muted small">Для отдельной копии программы другой фирмы: системы, материалы, цены, фурнитура, правила, настройки и шаблоны — без заказов, клиентов,
+        <p class="muted small adm-about">Для отдельной копии программы другой фирмы: системы, материалы, цены, фурнитура, правила, настройки и шаблоны — без заказов, клиентов,
           пользователей, сотрудников и склада; реквизиты компании — пустые. Загружается в мастере установки новой копии («Загрузить выгрузку»).</p>
       </div>
 
@@ -131,7 +131,7 @@ export default {
             <button v-if="s.archive.enabled" class="btn btn--sm btn--ghost" :disabled="busy" @click="archiveRun">{{ archBusy ? 'Собираю…' : 'Собрать сейчас' }}</button>
             <a v-if="s.archive.count" class="btn btn--sm" href="/api/archive/zip">⬇ Скачать весь архив (ZIP)</a>
           </span></div>
-        <p class="muted small">Каждый заказ сохраняется отдельным PDF: клиент, изделия с чертежами и размерами, суммы, оплаты, этапы и история изменений.
+        <p class="muted small adm-about">Каждый заказ сохраняется отдельным PDF: клиент, изделия с чертежами и размерами, суммы, оплаты, этапы и история изменений.
           Заказ изменился — его PDF пересобирается сам (раз в 10 минут, понемногу). PDF открывается любым просмотрщиком без программы — на случай,
           если программа или сервер будут недоступны. Удалённый заказ остаётся в архиве. В ZIP — PDF по месяцам и таблица всех заказов (Excel).</p>
         <label class="sys-arch__on"><input type="checkbox" :checked="s.archive.enabled" :disabled="busy" @change="archiveToggle($event.target.checked)">
@@ -150,7 +150,7 @@ export default {
       <div class="card">
         <div class="card__head"><h2 class="card__title">Резервные копии <small v-if="s" class="muted" title="резервных копий">{{ s.backups.length }}</small></h2>
           <button class="btn btn--sm" :disabled="busy" @click="backup">Создать копию сейчас</button></div>
-        <p class="muted small">Копия — вся база программы (.sql.gz). Ежедневная делается автоматически, хранятся 14 последних. Восстановить: phpMyAdmin → Импорт этого файла.
+        <p class="muted small adm-about">Копия — вся база программы (.sql.gz). Ежедневная делается автоматически, хранятся 14 последних. Восстановить: phpMyAdmin → Импорт этого файла.
           Копии лежат на хостинге в <code>storage/backup</code> (закрыта от интернета); скачивайте важные к себе.</p>
         <table class="table table--dense">
           <thead><tr><th>Файл</th><th>Когда</th><th class="r">Размер</th><th></th></tr></thead>

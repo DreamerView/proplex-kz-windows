@@ -15,34 +15,34 @@ export default {
       <button v-for="(label, key) in TABS" :key="key" class="tab" :class="{ 'is-active': tab === key }" @click="setTab(key)">{{ label }}</button>
     </div>
 
-    <div v-if="tab === 'requisites'" class="grid-2">
-      <section class="card">
-        <h2 class="card__title">Реквизиты компании</h2>
-        <p class="muted small">Выводятся в КП, договоре и счёте на оплату. ИИК, БИК и Кбе нужны для счёта.</p>
+    <div v-if="tab === 'requisites'" class="adm-folds">
+      <details class="card adm-fold" :open="fold.company" @toggle="setFold('company', $event.target.open)">
+        <summary><b>Реквизиты компании</b><small class="muted">название, БИН, руководитель, банк — для КП, договора и счёта</small></summary>
+        <p class="muted small adm-about">Выводятся в КП, договоре и счёте на оплату. ИИК, БИК и Кбе нужны для счёта.</p>
         <settings-form grp="company"/>
-      </section>
-      <section class="card">
-        <h2 class="card__title">Коммерческое предложение</h2>
-        <p class="muted small">Условия, которые печатаются в каждом КП. Срок изготовления и гарантия подставляются и в договор.</p>
+      </details>
+      <details class="card adm-fold" :open="fold.kp" @toggle="setFold('kp', $event.target.open)">
+        <summary><b>Коммерческое предложение</b><small class="muted">срок действия, оплата, гарантия, текст внизу КП</small></summary>
+        <p class="muted small adm-about">Условия, которые печатаются в каждом КП. Срок изготовления и гарантия подставляются и в договор.</p>
         <settings-form grp="kp"/>
-      </section>
-      <section class="card">
-        <h2 class="card__title">Налоги и риски</h2>
-        <p class="muted small">Подставляются в экономику каждого заказа: налог — с выручки (в заказе можно поставить свой процент), риски — процент для строки «Риски, резерв» в доп. расходах.</p>
+      </details>
+      <details class="card adm-fold" :open="fold.orders" @toggle="setFold('orders', $event.target.open)">
+        <summary><b>Налоги и риски</b><small class="muted">налог с выручки и процент на риски</small></summary>
+        <p class="muted small adm-about">Подставляются в экономику каждого заказа: налог — с выручки (в заказе можно поставить свой процент), риски — процент для строки «Риски, резерв» в доп. расходах.</p>
         <settings-form grp="orders"/>
-      </section>
-      <section class="card">
-        <h2 class="card__title">Объекты</h2>
-        <p class="muted small">Для объектовых заказов (стройка, офис, школа): своя наценка и скидка, резерв на риски, а в КП — этапы работ, график оплаты с суммами,
+      </details>
+      <details class="card adm-fold" :open="fold.object" @toggle="setFold('object', $event.target.open)">
+        <summary><b>Объекты</b><small class="muted">наценка, скидка и условия для объектовых заказов</small></summary>
+        <p class="muted small adm-about">Для объектовых заказов (стройка, офис, школа): своя наценка и скидка, резерв на риски, а в КП — этапы работ, график оплаты с суммами,
           гарантии, риски и обязанности заказчика. График, гарантию и риски можно поменять в самом заказе («Условия объекта»).</p>
         <settings-form grp="object"/>
-      </section>
-      <section class="card">
-        <h2 class="card__title">Дилеры</h2>
-        <p class="muted small">Общая скидка дилерам от обычной цены и можно ли им заказывать монтаж. Свою скидку, менеджера, реквизиты для их КП и входы —
+      </details>
+      <details class="card adm-fold" :open="fold.dealer" @toggle="setFold('dealer', $event.target.open)">
+        <summary><b>Дилеры</b><small class="muted">общая скидка дилерам, монтаж, срок изготовления</small></summary>
+        <p class="muted small adm-about">Общая скидка дилерам от обычной цены и можно ли им заказывать монтаж. Свою скидку, менеджера, реквизиты для их КП и входы —
           в «Администрирование → <router-link to="/dealers">Дилеры</router-link>».</p>
         <settings-form grp="dealer"/>
-      </section>
+      </details>
     </div>
 
     <template v-else>
@@ -161,6 +161,13 @@ export default {
     }
 
     onMounted(() => {});
-    return { TABS, CLIENT_TYPES, PLACEHOLDERS, tab, setTab, templates, cur, select, area, busy, saved, error, preview, previewHtml, insert, saveTpl, copyTpl, removeTpl };
+    // Свёрнутые блоки «Реквизиты и КП»: открытые запоминаются (сначала открыт только «Реквизиты компании»)
+    const fold = ref((() => { try { return JSON.parse(localStorage.getItem('company.fold')) || { company: true }; } catch { return { company: true }; } })());
+    function setFold(k, open) {
+      if (!!fold.value[k] === open) return;
+      fold.value = { ...fold.value, [k]: open };
+      try { localStorage.setItem('company.fold', JSON.stringify(fold.value)); } catch { /* приватный режим */ }
+    }
+    return { fold, setFold, TABS, CLIENT_TYPES, PLACEHOLDERS, tab, setTab, templates, cur, select, area, busy, saved, error, preview, previewHtml, insert, saveTpl, copyTpl, removeTpl };
   },
 };

@@ -34,7 +34,7 @@ export default {
         <section class="card dls-list">
           <header class="dls-list__head">
             <b>Дилеры <small class="muted">{{ list.filter((d) => d.active).length }}</small></b>
-            <small class="muted">общая скидка {{ pct(defDisc) }}% · монтаж дилерам {{ install ? 'можно' : 'нельзя' }}</small>
+            <small class="muted">щёлкните строку — карточка дилера</small>
             <button type="button" class="btn btn--sm" @click="startNew">＋ Дилер</button>
           </header>
           <div class="table-wrap">
@@ -87,7 +87,7 @@ export default {
                 <option v-for="u in managers" :key="u.id" :value="String(u.id)">{{ u.name }}</option></select>
               <small v-if="errs.manager_id" class="error">{{ errs.manager_id }}</small></label>
           </div>
-          <p class="muted small">Дилер видит цену уже со своей скидкой. Наценку для своих клиентов он может поменять в каждом заказе. Менеджер видит его заказы и отвечает на звонки.</p>
+          <p class="muted small adm-about">Дилер видит цену уже со своей скидкой. Наценку для своих клиентов он может поменять в каждом заказе. Менеджер видит его заказы и отвечает на звонки.</p>
 
           <h4 class="dls-h">Реквизиты для КП дилера <small class="muted">— их видит его клиент</small></h4>
           <div class="dls-grid">
@@ -131,15 +131,15 @@ export default {
           </template>
         </section>
         <section v-else class="card dls-ed dls-ed--empty">
-          <p class="muted">Выберите дилера в списке, чтобы поменять скидку, менеджера, реквизиты или входы, — или добавьте нового.</p>
+          <p class="muted">← Выберите дилера в списке: скидка, менеджер, реквизиты, входы.<br>Или «＋ Дилер» — новый.</p>
         </section>
       </div>
 
-      <section class="card dls-set">
-        <h3 class="card__title">Общие условия для дилеров</h3>
-        <p class="muted small">Скидка всем дилерам, у кого не указана своя, можно ли им заказывать монтаж, срок изготовления сейчас (дилер видит его при заявке как ориентир загрузки цеха; менеджер меняет его и в «Заказах») и за сколько дней предупредить дилера о готовности. Сохраняется при выходе из поля.</p>
-        <settings-form grp="dealer"/>
-      </section>
+      <details class="card dls-set adm-fold" :open="setOpen" @toggle="setOpen = $event.target.open">
+        <summary><b>Общие условия для дилеров</b><small class="muted">общая скидка {{ pct(defDisc) }}% · монтаж {{ install ? 'можно' : 'нельзя' }} · срок изготовления, напоминание о готовности</small></summary>
+        <p class="muted small adm-about">Скидка всем дилерам, у кого не указана своя, можно ли им заказывать монтаж, срок изготовления сейчас (дилер видит его при заявке как ориентир загрузки цеха; менеджер меняет его и в «Заказах») и за сколько дней предупредить дилера о готовности. Сохраняется при выходе из поля.</p>
+        <settings-form grp="dealer" @saved="load"/>
+      </details>
     </div>
   `,
   setup() {
@@ -257,7 +257,8 @@ export default {
       try { await api.updateUser(u.id, { password: pw.value.value }); pw.value = { id: null, value: '' }; } catch (e) { error.value = msg(e); } finally { busy.value = false; }
     }
 
-    return { list, defDisc, install, managers, ed, cur, errs, error, busy, loaded, dirty, addOpen, nu, pw, FIRM, KP,
+    const setOpen = ref(false);
+    return { setOpen, load, list, defDisc, install, managers, ed, cur, errs, error, busy, loaded, dirty, addOpen, nu, pw, FIRM, KP,
       pct, pick, startNew, save, openAdd, addLogin, setUserActive, savePw, money, date };
   },
 };

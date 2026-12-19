@@ -292,6 +292,8 @@ export default {
           const x=pt.x+(g.width+E.r-E.l)/2,y=(g.height+E.b-E.t)/2-pt.y;
           const bar=g.facade_bars.find(b=>x>=b.x-1 && x<=b.x+b.w+1 && y>=b.y-1 && y<=b.y+b.h+1);
           if(bar){emit('inspect',bar,true);return;}
+          const cell=g.cells.find(c=>x>=c.x && x<=c.x+c.w && y>=c.y && y<=c.y+c.h);
+          if(cell){emit('inspect',{field:cell.path},true);return;}
         }
       }
       // По створке — открыть / откинуть / закрыть (как в «3D»), по фону — исходный кадр

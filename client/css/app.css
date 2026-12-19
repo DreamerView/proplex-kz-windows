@@ -6927,3 +6927,7 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
 .ctor .stage__canvas .fac-face {touch-action:manipulation}
 .ctor .stage__canvas .s3d__glass {opacity:1}
 .ctor .stage__canvas .alu-section{z-index:32}
+
+.alu-section.field-card svg {padding:8px;box-sizing:border-box}
+.alu-section.field-card .field-edit {float:none;font-size:14px;padding:8px 12px;background:var(--c-primary-soft);color:var(--c-primary);border-radius:8px;margin-top:6px}
+.ctor .stage__canvas svg.drawing .hit {touch-action:manipulation}

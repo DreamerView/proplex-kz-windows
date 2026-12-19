@@ -620,6 +620,20 @@ export default {
         </nav>
         <sketch-import v-if="sketchOpen" :current="c" :catalog="catalog" :adding="adding" @close="sketchOpen=false" @create="createSketch"/>
         <div class="stage__canvas" @click.self="select(null)" @pointerdown.capture="blurField">
+          <aside v-if="fieldInfo" class="alu-section expanded field-card" @pointerdown.stop @click.stop @dblclick.stop>
+            <button type="button" aria-label="Закрыть геометрию" @click="fieldPath=null">×</button>
+            <b>{{fieldInfo.void?'Проём':'Поле'}} · {{fieldInfo.w}} × {{fieldInfo.h}} мм</b>
+            <small>Фасад изнутри · {{geo.width}} × {{geo.height}} мм</small>
+            <svg :viewBox="'0 0 '+geo.width+' '+geo.height" aria-label="Положение выбранного поля на фасаде">
+              <rect v-for="cell in geo.cells" :key="cell.path" :x="cell.x" :y="cell.y" :width="cell.w" :height="cell.h" :fill="cell.path===fieldPath?'#7cc7fe':cell.void?'white':'#edf4f9'"/>
+              <rect v-for="(b,i) in geo.facade_bars" :key="'bar'+i" :x="b.x" :y="b.y" :width="b.w" :height="b.h" fill="#42566c"/>
+              <rect :x="fieldInfo.x" :y="fieldInfo.y" :width="fieldInfo.w" :height="fieldInfo.h" fill="none" stroke="#006dd2" stroke-width="3" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <small>От левого края {{fieldInfo.x}} мм · от верха {{fieldInfo.y}} мм</small>
+            <small v-if="fieldInfo.light">Световой проём {{fieldInfo.light.w}} × {{fieldInfo.light.h}} мм</small>
+            <small v-for="(part,k) in fieldInfo.parts" :key="k">{{part.glass.kind==='panel'?'Панель':'Стеклопакет'}} {{part.glass.w}} × {{part.glass.h}} × {{part.glass.thickness}} мм · {{part.glass.formula}}</small>
+            <button v-if="!orderLocked" type="button" class="field-edit" @click="openCellModal(fieldPath);fieldPath=null">Изменить поле</button>
+          </aside>
           <aside v-if="sectionPart" class="alu-section" :class="{expanded:sectionBig}" @dblclick.stop="sectionBig=!sectionBig" @click.stop @pointerdown.stop>
             <button type="button" aria-label="Закрыть разрез" @click="sectionRole='';sectionBig=false">×</button>
             <button type="button" aria-label="Увеличить или свернуть сечение" @click.stop="sectionBig=!sectionBig" @dblclick.stop>{{sectionBig?'⤡':'⤢'}}</button>
@@ -6304,10 +6318,17 @@ export default {
       });
     });
     const sectionPart = computed(() => aluSections.value.find(x=>x.id===sectionRole.value || x.role===sectionRole.value));
+    const fieldPath=ref(null);
+    const fieldInfo=computed(()=>fieldPath.value==null?null:geo.value?.cells?.find(x=>x.path===fieldPath.value));
+    watch([()=>c.value,()=>c.value?.system_id],()=>{fieldPath.value=null;});
     const sectionBig=ref(false), chosenBar=ref(null);
     let lastHit=0, lastPart='';
     watch(geo,()=>{chosenBar.value=null;});
     function inspectPart(role,large=false) {
+      if(role?.field!=null){
+        fieldPath.value=role.field;sectionRole.value='';return;
+      }
+      fieldPath.value=null;
       const id=role?.axis_key || role;
       const now=Date.now();
       sectionBig.value=!!large || (id===lastPart && now-lastHit<450);
@@ -7409,7 +7430,7 @@ export default {
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
-      sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, gridOpen, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
+      fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, gridOpen, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,

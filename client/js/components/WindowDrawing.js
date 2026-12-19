@@ -870,6 +870,10 @@ export default {
         else if(g.value.mullions?.some(m=>Math.abs(m.dir==='v'?x-m.x1:y-m.y1)<m.t/2 && (m.dir==='v'?y>=m.y1&&y<=m.y2:x>=m.x1&&x<=m.x2)))target='mullion';
         else if(x>=0 && y>=0 && x<=g.value.width && y<=g.value.height && Math.min(x,y,g.value.width-x,g.value.height-y)<g.value.frame_h) target='frame';
       }
+      if(!target && g.value.kind==='facade'){
+        const cell=g.value.cells?.find(has);
+        if(cell)target={field:cell.path};
+      }
       if(target){e.stopPropagation();emit('inspect',target,true);}
     }
     let pinch=null;

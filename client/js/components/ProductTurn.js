@@ -366,6 +366,7 @@ export default {
       zoom.value=Math.min(5, Math.max(1, zoom.value*(e.deltaY<0 ? 1.15 : 1/1.15)));
     }
     function inspect(e,f) {
+      if (f.role?.field!=null)return;
       if (f.role && Math.hypot(e.clientX-press.x,e.clientY-press.y)<5) emit('inspect',f.role);
     }
     // Для плоского фасада все три оси в одном масштабе. Общая плоскость остекления z = 0.
@@ -376,7 +377,7 @@ export default {
       function solid(r,z,depth,role,title,front,back) {
         if (!(depth>0 && r.w>0 && r.h>0)) return;
         const x=r.x*K,y=r.y*K,w=r.w*K,h=r.h*K;
-        const list=boxFaces(x,y,w,h,z*K,depth*K,{color:role?front:'#323c46'});
+        const list=boxFaces(x,y,w,h,z*K,depth*K,{color:role?.field!=null?'#323c46':front});
         list[0].style.background=front;
         list.push({style:{...list[0].style,background:back,transform:'translateZ('+z*K+'px) rotateY(180deg)'}});
         for(const f of list) faces.push({style:f.style,role,title});
@@ -385,7 +386,7 @@ export default {
         if(c.void)continue;
         const t=+c.glass?.thickness;
         if(!t)return [];
-        solid(c.light,-t,t,null,'Стеклопакет '+t+' мм',glassTint(c.glass),glassTint(c.glass));
+        solid(c.light,-t,t,{field:c.path},'Стеклопакет '+t+' мм',glassTint(c.glass),glassTint(c.glass));
       }
       const glass=Math.max(0,...model.cells.map(c=>+c.glass?.thickness||0));
       for(const r of model.facade_bars){

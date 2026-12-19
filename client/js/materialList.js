@@ -27,7 +27,7 @@ export function materialList(src,purchase){
         continue;
       }
       const step=stepFor(b);
-      const key=JSON.stringify([b.sku||b.key,b.name,b.unit,b.price,step,b.tape_w||0,alu]);
+      const key=JSON.stringify([b.sku||b.key,b.name,b.unit,b.price,step,b.tape_w||0,b.count==='order'?'once':alu]);
       if(!lines.has(key))lines.set(key,{sku:b.sku||'',name:b.name,unit:b.unit,price:+b.price||0,qty:0,once:0,step,alu,profile:profile(b),source:b.group});
       const row=lines.get(key);
       if(b.count==='order')row.once=Math.max(row.once,+b.qty);
@@ -36,14 +36,14 @@ export function materialList(src,purchase){
   }
   const rows=[];
   for(const c of purchase.groups){
-    const refs=meters.get(String(c.article_id));
+    const refs=meters.get(String(c.article_id))?.filter(b=>!c.material||b.alu===(c.material==='alu'));
     if(!refs?.length)continue;
     if(c.bad){blocked.push(c.sku||c.name);continue;}
     const b=refs[0], steel=/^reinf/.test(c.role)||b.group==='Армирование';
     const name=c.lam_var?c.name:b.name||c.name;
     rows.push({sku:c.sku||b.sku||'',name:steel&&!/армир|металл/i.test(name)?'Металл · '+name:name,
       unit:'м',qty:r3(c.metres),step:c.whip/1000,price:c.cost==null?0:+b.price,reason:c.reason,
-      alu:!steel&&b.alu,profile:true,steel,source:b.group});
+      alu:b.alu,profile:true,steel,source:b.group});
   }
   for(const l of lines.values()){
     l.qty=orderQty(r3(l.qty+l.once),l.step);

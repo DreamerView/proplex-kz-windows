@@ -34,7 +34,7 @@ export default {
           <p v-if="issue" role="alert">{{ issue }}</p>
           <p v-else-if="!rows.length" role="status">Нет материалов для заказа.</p>
         </div>
-        <section v-for="(doc,i) in docs" :key="i" class="mo-page">
+        <section v-for="(doc,i) in docs" v-show="doc.lines.length" :key="i" class="mo-page">
           <div class="mo-heading">
             <b>{{ doc.title }} · {{ doc.on.length }}</b>
             <strong v-if="showPrices">{{ sumText(doc) }}</strong>
@@ -68,7 +68,7 @@ export default {
   setup(props){
     const dlg=ref(),rows=ref([]),prices=ref(!!props.canCost),showPrices=computed(()=>prices.value&&props.canCost);
     const original=props.list.rows.map(r=>({...r,price:props.canCost?r.price:0}));
-    const mode=ref(original.some(r=>r.alu&&r.profile)?'alu':'profile');
+    const mode=ref('material');
     const msg=ref(''),fallback=ref('');
     function resetGroups(){rows.value.forEach(r=>r.doc=group(r,mode.value));}
     function restore(){rows.value=original.map((r,index)=>({...r,index,on:true,doc:group(r,mode.value)}));msg.value=fallback.value='';}

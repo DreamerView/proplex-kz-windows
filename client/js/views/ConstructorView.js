@@ -1839,6 +1839,7 @@ export default {
                 <td class="r">{{ compactQty(b.net) }}</td><td class="r whip-units">
                   <template v-if="purchase.byKey.has(b.key)">
                     <span v-for="(r,i) in purchase.byKey.get(b.key)" :key="i">
+                      <small v-if="r.material && purchase.byKey.get(b.key).length>1">{{ r.material==='alu'?'AL':'ПВХ' }}</small>
                       <small v-if="r.lam_var">{{ r.lam_var }}</small>
                       <b>{{ r.bad ? r.reason : compactQty(r.metres) }}</b>
                     </span>
@@ -1893,7 +1894,7 @@ export default {
             <span><i class="cutv__sw cutv__sw--waste"></i>отход</span>
             <span class="cutv__tot">хлыстов: <b>{{ cutView.whips }}</b> · в дело <b>{{ cutView.use }}%</b> · остаток <b>{{ num(cutView.rem / 1000, 1) }} м</b> · отход <b>{{ cutView.waste }}%</b></span>
           </div>
-          <section v-for="cut in cutView.list" :key="(cut.article_id || cut.sku) + '|' + cut.name" class="cutv__item">
+          <section v-for="cut in cutView.list" :key="(cut.material||'') + '|' + (cut.article_id || cut.sku) + '|' + cut.name + '|' + cut.whip" class="cutv__item">
             <header class="cutv__head">
               <span v-if="cut.roleName" class="cutv__role">{{ cut.roleName }}</span><b>{{ cut.sku }}</b><span class="cutv__name">{{ cut.name }}</span>
               <!-- Как резать профиль этого изделия: по одному хлысту или два хлыста вместе; по умолчанию — как в настройках цеха -->
@@ -3949,8 +3950,9 @@ export default {
       const set = catalog.value?.settings || {}, kerf = +(set.saw_kerf ?? 4), tA = +(set.bar_trim ?? 0), tB = +(set.bar_trim_end ?? set.bar_trim ?? 0), remMin = +(set.remnant_min ?? 0);
       const map = new Map();
       for (const { r, q } of scopeSrc.value) for (const cu of r.cuts || []) {
-        const k = (cu.article_id || cu.sku) + '|' + cu.whip + '|' + cu.name;
-        if (!map.has(k)) map.set(k, { ...cu, list: [] });
+        const material = r.geometry?.material==='alu'?'alu':'pvc';
+        const k = material + '|' + (cu.article_id || cu.sku) + '|' + cu.whip + '|' + cu.name;
+        if (!map.has(k)) map.set(k, { ...cu, material, list: [] });
         const list = cu.list || cu.bars.flatMap((b) => b.pieces.flatMap((x) => Array((x.pair || 1) * (b.count || 1)).fill(x)));
         const to = map.get(k).list;
         for (let n = 0; n < q; n++) for (const x of list) to.push(x);
@@ -3972,6 +3974,11 @@ export default {
         const x = map.get(k);
         if (+x.price !== +b.price) x.mixedPrice = true;
         if (b.count==='order') x.orderQty=Math.max(x.orderQty||0,+b.qty);
+        else if (stepFor(b)>0) {
+          const key=r.geometry?.material==='alu'?'aluQty':'pvcQty';
+          x[key]=(x[key]||0)+b.qty*q;
+          x.orderQty=orderQty(x.aluQty||0,stepFor(b))+orderQty(x.pvcQty||0,stepFor(b));
+        }
         x.net += (+b.net || 0) * q; x.qty += (+b.qty || 0) * q; x.cost += (+b.cost || 0) * q;
       }
       const rows = [...map.values()];
@@ -4068,7 +4075,7 @@ export default {
         const p = priceOf(cu.article_id);
         const net = cu.bars.reduce((a, b) => a + b.pieces.reduce((x, q) => x + +q.len, 0) * (b.count || 1) * (b.rep || 1), 0) / 1000;
         const buy = cu.whips * cu.whip / 1000, rem = cu.rem / 1000, waste = Math.max(0, buy - net - rem);
-        return { k: cu.article_id + '|' + cu.name, sku: cu.sku, name: cu.name, whips: cu.whips, whip: cu.whip, net, buy, rem, waste,
+        return { k: (cu.material||'') + '|' + cu.article_id + '|' + cu.name + '|' + cu.whip, sku: cu.sku, name: cu.name, whips: cu.whips, whip: cu.whip, net, buy, rem, waste,
           buyS: buy * p, remS: rem * p, wasteS: waste * p };
       });
       const sum = (f) => rows.reduce((a, r) => a + r[f], 0);

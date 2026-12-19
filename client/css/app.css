@@ -6832,3 +6832,48 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
  .mo-line .mo-cost { justify-content:flex-end; }
  .mo-line :is(.mo-qty,.mo-uprice,.mo-cost) small { display:block; position:absolute; top:-15px; font-size:11px; font-weight:500; }
 }
+
+/* Быстрый расчёт. Комплектация сверху, размеры и цена у чертежа. */
+.quick-fields .qc-glazing { flex:1 1 200px; min-width:0; max-width:340px; }
+.quick-fields .qc-glazing [hidden] { display:none; }
+.quick-fields .qc-glazing .fsel__pop { top:calc(100% + 5px); bottom:auto; max-width:min(370px,calc(100vw - 64px)); }
+.quick-fields .qc-glazing .fsel__btn { min-height:34px; }
+.topbar__slot .quick-fields .ctor-bar__main > :is(.bar-f--sm,.bar-check) { order:3; }
+.topbar__slot .quick-fields .ctor-bar__main > .qc-glazing { order:6; flex:0 1 clamp(186px,17vw,300px); }
+.quick-fields .bar-chip .bar-chip__sw { width:14px; height:14px; flex:none; border:1px solid var(--c-border); }
+.qc-dock .qc-pair { grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr); flex:1 1 202px; }
+.qc-dock .quick-total { display:grid; gap:2px; flex:1 0 auto; padding:4px 10px; min-height:44px; font:inherit; font-size:11px; color:var(--c-primary); background:var(--c-primary-soft); border:1px solid var(--c-primary-line); border-radius:10px; cursor:pointer; }
+.qc-dock .quick-total b { font-size:16px; white-space:nowrap; }
+.door-widths { flex:1 1 216px; display:grid; grid-template-columns:1fr 1fr; gap:6px; text-align:center; }
+.door-widths label { min-width:0; }
+.door-widths input[type=number] { display:block; width:100%; min-width:0; height:40px; margin:4px 0 0; text-align:center; padding:0; font-size:16px; font-weight:700; border-radius:10px; appearance:textfield; }
+.prod-step { display:grid; grid-template-columns:24px minmax(0,1fr) 24px; width:100%; background:var(--c-surface); border:1px solid var(--c-border); border-radius:8px; overflow:hidden; }
+.prod-step button,.prod-step input[type=number] { padding:0; border:0; margin:0; width:100%; min-width:0; text-align:center; height:30px; background:transparent; color:inherit; font:bold 13px system-ui; appearance:textfield; }
+.prod-step button { font-size:17px; color:var(--c-primary); cursor:pointer; background:var(--c-primary-soft); }
+.prod-step button:disabled { opacity:.4; cursor:default; }
+.prod-step input::-webkit-inner-spin-button,.door-widths input::-webkit-inner-spin-button { appearance:none; }
+@media(min-width:901px) { .stage .prod-strip { width:110px; } }
+@media(max-width:900px) {
+ .quick-fields .ctor-bar__main > .qc-glazing { flex:1 1 calc(50% - 4px); max-width:none; }
+ .quick-fields .qc-glazing .fsel__btn { min-height:40px; }
+ .stage .prod-card { width:116px; }
+ .prod-step input[type=number] { font-size:16px; }
+ .qc-dock { gap:8px; }
+ .qc-dock:has(.door-widths) .qc-pair,.qc-dock .door-widths { flex-basis:100%; }
+}
+@media(max-width:600px) {
+ .stage .prod-card { display:grid; grid-template-columns:38px 1fr; grid-template-rows:36px 34px; gap:3px; height:auto; padding:4px; }
+ .stage .prod-card__nm,.stage .prod-card__in { margin-right:18px; }
+ .stage .prod-step { grid-column:1/-1; grid-template-columns:30px minmax(0,1fr) 30px; }
+}
+
+.quick-fields .bar-chip:has(.bar-chip__sw) { position:relative; }
+.quick-fields .bar-chip .bar-chip__sw { position:absolute; top:4px; right:3px; width:9px; height:9px; }
+@media(min-width:901px) {
+ .quick-fields .qc-glazing .fsel__pop { left:0; right:auto; }
+ .quick-fields:not(.topbar__slot *) .qc-glazing .fsel__pop { right:0; left:auto; }
+}
+@media(max-width:600px) {
+ .prod-card .prod-card__acts { gap:1px; }
+ .prod-card .prod-card__btn { height:18px; }
+}

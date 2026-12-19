@@ -119,11 +119,11 @@ export default {
               </div>
             </div>
           </teleport>
-          <button class="qc-jump" type="button" @click="jumpSize" title="Перейти к размерам и количеству">
-            <span class="q-icon" v-html="quickIcons.ruler"></span>
-            <b>{{ !c.item && c.size_mode === 'opening' ? c.opening.w : c.width }} × {{ !c.item && c.size_mode === 'opening' ? c.opening.h : c.height }}</b> · {{ qtyNow }} шт
-          </button>
-          <button v-if="(!orderLocked || multiSave) && !(dealer && orderId)" class="qc-jump qc-jump--deal" type="button" @click="openDeal(!dealer && !currentClient && !meta.order_id ? 'client' : 'orders')" :title="destination">
+          <div v-if="!c.item" class="seg seg--xs" title="Размер проёма: изделие = проём − монтажные зазоры − доборы">
+                <button type="button" :class="{ 'is-active': c.size_mode !== 'opening' }" @click="setMode('product')">Изделие</button>
+                <button type="button" :class="{ 'is-active': c.size_mode === 'opening' }" @click="setMode('opening')">Проём</button>
+              </div>
+          <button v-if="vis.contact && (!orderLocked || multiSave) && !(dealer && orderId)" class="qc-jump qc-jump--deal" type="button" @click="openDeal(!dealer && !currentClient && !meta.order_id ? 'client' : 'orders')" :title="destination">
             <span class="q-icon" v-html="quickIcons.contact"></span><b>{{ currentClient?.name || (dealer ? destination : meta.order_id || orderId ? destination : 'Контрагент') }}</b>
           </button>
         </div>
@@ -185,10 +185,8 @@ export default {
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
-          <button v-if="result && !error" type="button" class="quick-total" :disabled="stale" @click="goPrice" title="К цене и количеству">
-            <span>{{ stale ? 'Пересчёт…' : 'Цена · ' + qtyNow + ' шт' }} <span aria-hidden="true">↓</span></span>
-            <b v-if="!stale">{{ money(sumAll) }}</b>
-          </button>
+          <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap" hidden>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
+            <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
           <i v-if="barTop" class="tb-break" aria-hidden="true"></i>
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
@@ -212,7 +210,7 @@ export default {
           <div v-if="!c.item" class="ctor-bar__grp ctor-bar__grp--params" role="group" aria-label="Параметры изделия">
           <div class="bar-drop" :class="{ 'is-open': pop === 'color', 'is-flip': popFlip && pop === 'color' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'color' }" :title="'Цвет: ' + colorSummary" @click="pop = pop === 'color' ? '' : 'color'">
-              <span class="bar-chip__sw"><i :style="{ background: geo?.color_out || '#fff' }"></i><i :style="{ background: geo?.color_in || '#fff' }"></i></span><span class="bar-chip__t">Цвет</span><small class="bar-chip__v">{{ colorShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__ico" v-html="CHIP_ICONS.color"></span><span class="bar-chip__sw"><i :style="{ background: geo?.color_out || '#fff' }"></i><i :style="{ background: geo?.color_in || '#fff' }"></i></span><span class="bar-chip__t">Цвет</span><small class="bar-chip__v">{{ colorShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'color'" class="bar-drop__body">
               <div class="bar-drop__head"><b>{{ isAluSystem ? 'Покрытие профиля и комплектующие' : 'Цвет профиля и комплектующих' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
               <!-- Алюминий: вместо плёнок ПВХ — покрытие (окраска RAL, анодирование); покраска считается своей строкой -->
@@ -375,7 +373,7 @@ export default {
           </div>
           <div class="bar-drop" :class="{ 'is-open': pop === 'extras', 'is-flip': popFlip && pop === 'extras' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'extras', 'is-set': extrasSummary !== 'нет' }" :title="'Подоконник, отлив, откосы, сетки: ' + extrasSummary + (extrasShort.includes('/') ? ' · на вкладке — подоконник / откосы, мм' : '')" @click="pop = pop === 'extras' ? '' : 'extras'">
-              <span class="bar-chip__ico" v-html="quickIcons.plus"></span><span class="bar-chip__t">Опции</span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__ico" v-html="CHIP_ICONS.extras"></span><span class="bar-chip__t">Опции</span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'extras'" class="bar-drop__body">
               <div class="bar-drop__head"><b>Подоконник, отлив, откосы, сетки</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <div class="kv">
@@ -503,6 +501,8 @@ export default {
             </div>
             <div v-if="pop === 'vis'" class="stage-pop" @click.stop>
               <b>Показывать</b>
+              <label class="check check--sm"><input type="checkbox" v-model="vis.contact"> Контрагент вверху</label>
+              <label class="check check--sm"><input type="checkbox" v-model="vis.articles"> Артикулы фурнитуры на чертеже</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.tpl"> Шаблоны в шапке</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.legend"> Профиль и заполнения под чертежом</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.breakdown"> Разбивку цены</label>
@@ -523,12 +523,17 @@ export default {
                 <window-drawing v-if="p.geo" :geometry="p.geo" compact :bare="!!p.geo.item" :show-locks="false"/>
                 <tpl-icon v-else-if="p.tpl" :tpl="p.tpl" :catalog="catalog"/>
               </span>
-              <span class="prod-card__qty" :class="{ 'is-many': p.qty > 1 }">{{ p.qty }} шт</span>
               <em v-if="prodMat(i)" class="mat-tag prod-card__mat" :class="prodMat(i) === 'ALU' ? 'mat-tag--alu' : 'mat-tag--pvc'" :title="prodMat(i) === 'ALU' ? 'Алюминий' : 'ПВХ-профиль'">{{ prodMat(i) }}</em>
               <input v-if="nmEdit === i" class="prod-card__in" v-model="nmVal" maxlength="160" :placeholder="p.name" aria-label="Название изделия"
                      @click.stop @dblclick.stop @keydown.enter.prevent="endNm(true)" @keydown.esc.prevent="endNm(false)" @blur="endNm(true)">
               <span v-else class="prod-card__nm" :class="{ 'is-auto': !p.named }" title="Щелчок по названию открытого изделия (или двойной — любого) — переименовать"
                     @click="p.on && ($event.stopPropagation(), startNm(i))" @dblclick.stop="startNm(i)">{{ p.name }}</span>
+              <span class="prod-step" @click.stop @dblclick.stop @keydown.stop>
+                <button type="button" :disabled="p.readonly || p.qty <= 1" @click="changeCardQty(i,p.qty-1)" :aria-label="'Уменьшить количество · ' + p.name">−</button>
+                <input type="number" min="1" max="1000" inputmode="numeric" :aria-label="'Количество · ' + p.name" :value="p.qty" :disabled="p.readonly"
+                       @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" @change="changeCardQty(i,$event.target.value); $event.target.value = strip[i]?.qty || 1">
+                <button type="button" :disabled="p.readonly || p.qty >= 1000" @click="changeCardQty(i,p.qty+1)" :aria-label="'Увеличить количество · ' + p.name">+</button>
+              </span>
               <span class="prod-card__acts">
                 <button type="button" class="prod-card__btn" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(i)"><span class="q-icon" v-html="quickIcons.copy"></span></button>
                 <button v-if="strip.length > 1" type="button" class="prod-card__btn prod-card__btn--x" title="Убрать из списка (сохранённый расчёт на сервере не удаляется)" aria-label="Убрать из списка" @click.stop="removeProd(i)">✕</button>
@@ -558,13 +563,13 @@ export default {
           <photo-view v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="toggleOpen"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="result.geometry" :depth="sysDepth"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="geo" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :lock-dist="false" :editable="!orderLocked"
+          <window-drawing v-else-if="result" :geometry="geo" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         </div>
         <div ref="priceDock" class="qc-dock" role="group" aria-label="Размеры, количество и заполнение">
-          <div class="qc-dims">
-            <span class="qc-cap">Ширина, мм</span><span class="qc-cap">Высота, мм</span><span class="qc-cap">Кол-во, шт</span>
+          <div class="qc-dims" :class="{ 'qc-pair': stripOn }">
+            <span class="qc-cap">Ширина, мм</span><span class="qc-cap">Высота, мм</span><span v-if="!stripOn" class="qc-cap">Кол-во, шт</span>
           <template v-if="c.item">
             <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="150" max="6000" step="1" :value="c.width" @change="c.width = Math.max(150, Math.min(6000, Math.round(+$event.target.value) || c.width))"
                    :title="c.item === 'mosq' ? 'Ширина сетки (рамки), мм' : 'Ширина стеклопакета, мм'">
@@ -585,7 +590,7 @@ export default {
             <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="400" max="7000" step="10" v-model.lazy.number="c.opening.h" title="Высота проёма, мм">
           </template>
           </template>
-            <div class="pc-qty" title="Количество одинаковых изделий. Сумма в расчёте — за все штуки">
+            <div v-if="!stripOn" class="pc-qty" title="Количество одинаковых изделий. Сумма в расчёте — за все штуки">
               <div class="qty-step">
                 <button type="button" class="qty-step__b" :disabled="qtyNow <= 1" @click="setQty(qtyNow - 1)" aria-label="На одно меньше">−</button>
                 <input type="number" inputmode="numeric" min="1" max="1000" step="1" aria-label="Количество, шт"
@@ -595,15 +600,18 @@ export default {
             </div>
 
           </div>
-          <div class="qc-fill">
-              <div v-if="!c.item" class="seg seg--xs" title="Размер проёма: изделие = проём − монтажные зазоры − доборы">
-                <button type="button" :class="{ 'is-active': c.size_mode !== 'opening' }" @click="setMode('product')">Изделие</button>
-                <button type="button" :class="{ 'is-active': c.size_mode === 'opening' }" @click="setMode('opening')">Проём</button>
-              </div>
-          <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap">{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
-            <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
-
+          <div v-if="doorPair" class="door-widths">
+            <label v-for="leaf in doorPair" :key="leaf.path" :title="leaf.side + ' створка по наружному габариту, мм'">
+              <span class="qc-cap">{{ leaf.passive ? 'Пассивная' : 'Активная' }}, мм</span>
+              <input type="number" inputmode="numeric" step="1" :disabled="orderLocked || stale" :value="leaf.width"
+                     @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" @change="setLeafWidth(leaf, $event.target)">
+            </label>
           </div>
+          <button v-if="result && !error" type="button" class="quick-total" :disabled="stale" @click="goPrice" title="К деталям цены">
+            <span>{{ stale ? 'Пересчёт…' : 'Цена · ' + qtyNow + ' шт' }} <span aria-hidden="true">↓</span></span>
+            <b v-if="!stale">{{ money(sumAll) }}</b>
+          </button>
+
         </div>
         <label v-if="c.sketch_note != null" class="sketch-memo">Замечания к эскизу
           <input v-model.trim="c.sketch_note" maxlength="500" :disabled="orderLocked" placeholder="Текст для проверки при расчёте">
@@ -3898,13 +3906,13 @@ export default {
     };
     /** Значки вкладок «Параметры изделия»: профиль с армированием, добор под рамой, окно с подоконником и откосами. */
     const CHIP_ICONS = {
-      reinf: ico('<rect x="2.5" y="5" width="15" height="10" rx="1.5"/><rect x="7" y="8" width="6" height="4" rx=".6" fill="currentColor" fill-opacity=".3"/>'),
-      addons: ico('<rect x="4.5" y="2.5" width="11" height="10" rx="1"/><rect x="3" y="14" width="14" height="3.5" rx=".8"/>'),
-      extras: ico('<path d="M3 2.5l3 3h8l3-3"/><path d="M6 5.5v8M14 5.5v8"/><path d="M2.5 14h15v2.5h-15z"/>'),
-      // стекло (алюминий: цена стекла), монтаж — ключ, уплотнитель — контур резинки в профиле
-      glass: ico('<rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M6 11.5l5-5M8.5 14.5l6-6" opacity=".7"/>'),
-      mount: ico('<path d="M12.5 3.2a4 4 0 0 0-4.9 5.2L3 13a1.8 1.8 0 0 0 2.5 2.5l4.6-4.6a4 4 0 0 0 5.2-4.9l-2.4 2.4-2.2-.5-.5-2.2z"/>'),
-      seal: ico('<rect x="3" y="3" width="14" height="14" rx="3"/><rect x="6.5" y="6.5" width="7" height="7" rx="1.5" stroke-dasharray="2 1.6"/>'),
+      color: ico('<path d="M10 2a8 8 0 1 0 0 16c4 0-2-6 4-6 6 0 4-10-4-10Z"/><path d="M6 8h.3M10 5.8h.3M14 8h.3M5.6 12h.3" stroke-width="2.5"/>'),
+      reinf: ico('<path d="M3 3h4v10h6V3h4v14H3Z" fill="currentColor" fill-opacity=".14"/>'),
+      addons: ico('<path d="M2 4h16v5H2zM2 12h16v4H2zM6 4v5m8-5v5M8 12v4"/>'),
+      extras: ico('<path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/>'),
+      glass: ico('<path d="M3 5l10-3v13L3 18zM16 4l1 1v11l-9 2M6 10l3-3m-2 6 3-3"/>'),
+      mount: ico('<path d="M11 4l5 5 2-2-5-5zM12 6l-9 9-1 3 3-1 9-9M5 11l4 1m-1-4 4 1m-9 5 3 1"/>'),
+      seal: ico('<path d="M3 16V8a6 6 0 0 1 12 0v3h2v5H9V8a1 1 0 0 0-2 0v8z"/>'),
     };
     // ----- Таблицы деталей расчёта -----
     /** Спецификация по группам (как идут в расчёте) с суммой группы. */
@@ -4196,7 +4204,7 @@ export default {
       return { sizes: all.length, n: all.reduce((a, x) => a + x.n, 0), area: all.reduce((a, x) => a + x.area * x.n, 0), kg: all.reduce((a, x) => a + x.kg * x.n, 0) };
     });
     const vis = reactive((() => {
-      const d = { tpl: true, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, glass: true, joints: true, mach: true } };
+      const d = { tpl: true, contact: true, articles: false, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, glass: true, joints: true, mach: true } };
       try { const v = JSON.parse(localStorage.getItem('ctor.vis')) || {}; return { ...d, ...v, tabs: { ...d.tabs, ...(v.tabs || {}) } }; } catch { return d; }
     })());
     watch(vis, (v) => { try { localStorage.setItem('ctor.vis', JSON.stringify(v)); } catch { /* приватный режим */ } }, { deep: true });
@@ -6143,18 +6151,36 @@ export default {
       free3d.value = false;
     }
 
-    function setPart(i, value, node = parent.value) {
-      const p = node;
-      if (!p?.sizes) return;
-      const sizes = [...p.sizes];
-      sizes[i] = Math.round(+value);
-      const total = p.sizes.reduce((a, b) => a + b, 0);
-      sizes[sizes.length - 1] = total - sizes.slice(0, -1).reduce((a, b) => a + b, 0);
-      if (sizes.some((s) => s < 150)) {
-        error.value = 'Часть конструкции не может быть меньше 150 мм';
+    // Сдвиг штульпа меняет наружную ширину каждой створки на тот же размер.
+    // Отступы берём из расчёта выбранной системы, без фиксированного вычета.
+    const doorPair = computed(() => {
+      if (!isDoorSystem.value || c.value?.item) return null;
+      const root = c.value?.root;
+      const path = root?.shtulp ? '' : parent.value?.shtulp ? parentPath(selected.value) : null;
+      if (path == null) return null;
+      const node = getNode(root, path);
+      if (node.split !== 'v' || node.sizes?.length !== 2) return null;
+      const leaves = [0, 1].map(i => {
+        const key = path ? path + '.' + i : String(i);
+        const w = result.value?.geometry?.cells?.find(x => x.path === key)?.sash?.w;
+        return { node, path: key, i, side: i ? 'Правая' : 'Левая', passive: i !== (node.shtulp_active ?? 1), width: Math.round(w) };
+      });
+      return leaves.every(x => x.width > 0) ? leaves : null;
+    });
+    function setLeafWidth(leaf, input) {
+      const n = Math.round(+input.value);
+      input.value = leaf.width;
+      if (orderLocked.value || stale.value || !Number.isFinite(n) || n < 1 || n === leaf.width) return;
+      const sizes = leaf.node.sizes.map(Number), delta = n - leaf.width;
+      sizes[leaf.i] += delta;
+      sizes[1 - leaf.i] -= delta;
+      if (sizes.some(x => x < 150)) {
+        error.value = 'Проверьте ширину двери. Для каждой части нужно оставить не менее 150 мм до оси штульпа.';
         return;
       }
-      p.sizes = sizes;
+      error.value = '';
+      leaf.node.sizes = sizes;
+      input.value = n;
     }
 
     /** Сохранение позиции. В заказе — в заказ; в быстром расчёте — отдельно или в выбранный/новый заказ. */
@@ -6549,6 +6575,18 @@ export default {
       return +tt.quantity === q && tt.price_total != null ? +tt.price_total : Math.round((+tt.price || 0) * q * 100) / 100;
     }
     /** Карточки: эскиз (по ответу расчёта, пока его нет — по дереву конструкции), название, количество. */
+    function changeCardQty(i, value) {
+      const p = prods.value[i], n = Math.floor(+value);
+      if (!p || strip.value[i].readonly || !Number.isFinite(n) || n < 1) return;
+      if (i === prodIdx.value) return setQty(n);
+      const q = Math.min(QTY_MAX, n);
+      if (!p.c || qtyOf(p.c) === q) return;
+      p.c.quantity = q;
+      p.failKey = '';
+      touchProds();
+      queueDraft();
+      warmUp();
+    }
     const strip = computed(() => prods.value.map((p, i) => {
       const on = i === prodIdx.value;
       const con = on ? c.value : p.c;
@@ -6559,6 +6597,7 @@ export default {
       const qty = on ? qtyNow.value : qtyOf(con);
       const sum = on ? (result.value ? sumAll.value : null) : resSum(p);
       return {
+        readonly: saving.value || adding.value || p.wait || (on ? orderLocked.value : !!p.locked),
         uid: p.uid, on, wait: p.wait, err: p.err, named: !!nm, name, qty,
         geo: g || (kind && con ? { item: kind, width: con.width, height: con.height, cells: [] } : null),
         tpl: !g && !kind && con?.root ? { w: con.width, h: con.height, root: () => con.root } : null,
@@ -6614,7 +6653,7 @@ export default {
           con.height = r.geometry.height;
         }
       }, () => { if (p.c === con) p.failKey = body; })
-        .finally(() => { p.pending = null; touchProds(); if (stale) warmUp(); });
+        .finally(() => { p.pending = null; touchProds(); if (stale || (p.c === con && JSON.stringify(con) !== body)) warmUp(); });
       touchProds();
       return p.pending;
     }
@@ -7169,7 +7208,7 @@ export default {
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, mirrorAll, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
-      select, applyTemplate, setSize, doSplit, doMerge, setPart,
+      select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty,
       save: () => save(false), saveAsNew: () => save(true), saveAndBack: () => save(false, true),
       ITEM_NAMES, rowHold, prods, prodIdx, strip, stripOn, stripList, multiSave, multiTotal, saveStep, adding, switchProd, addProd, dupProd, removeProd,
     };

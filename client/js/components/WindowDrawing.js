@@ -110,6 +110,7 @@ export default {
     compact: { type: Boolean, default: false },
     editable: { type: Boolean, default: false },
     view: { type: String, default: 'in' },
+    showArticles: { type: Boolean, default: true },
     showLocks: { type: Boolean, default: true },
     /** Для клиента (КП, печать): крупные размеры, без отверстий, подкладок и запоров. */
     clean: { type: Boolean, default: false },
@@ -996,6 +997,7 @@ export default {
     }
     /** Подписи деталей фурнитуры (артикул) — по одной на деталь, у длинных отрезков, внутрь створки. */
     function partLabels(c) {
+      if (!props.showArticles) return [];
       const out = [], seen = new Set();
       const sx = c.sash.x + c.sash.w / 2, sy = c.sash.y + c.sash.h / 2;
       for (const p of c.sash.parts || []) {

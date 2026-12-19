@@ -6624,3 +6624,13 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
 @container quicktools (min-width:601px) and (max-width:840px) {
   .quick-fields .ctor-bar__grp--params .bar-chip,.quick-fields .stage-spec .stage-spec__btn { font-size:10px; padding-inline:2px; }
 }
+
+@media(min-width:1360px) {
+  .topbar .quick-fields .bar-f--sys select { width:214px; }
+  .topbar .quick-fields .bar-f--hw select { width:164px; }
+}
+@container quicktools (min-width:700px) and (max-width:1080px) {
+  .topbar .quick-fields .ctor-bar__chips > .ctor-bar__grp--spec { flex:1; justify-content:flex-end; }
+  .topbar .quick-fields .ctor-bar__grp--spec .stage-spec { flex:1; max-width:520px; }
+  .topbar .quick-fields .stage-spec .stage-spec__btn { flex:1 0 auto; }
+}

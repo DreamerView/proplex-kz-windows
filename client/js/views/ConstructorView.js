@@ -165,12 +165,12 @@ export default {
               <select :value="c.acc?.mosquito || ''" @change="setAcc('mosquito', $event.target.value)">
                 <option v-for="a in accList('mosquito')" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}</option></select></label>
           </template>
-          <label v-if="!c.item" class="bar-f bar-f--sys" title="Профильная система"><span>Система</span>
+          <label v-if="!c.item" class="bar-f bar-f--sys" :title="curSys?.name || 'Профильная система'"><span>Система</span>
             <select :value="c.system_id" @change="pickProfile($event.target)">
               <optgroup v-if="checkProfiles.length" label="Алюминий · проверка без цены">
                 <option v-for="p in checkProfiles" :key="p.code" :value="'check:'+p.code">{{ p.name }} · проверка</option>
               </optgroup>
-              <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ sysTag(s) }}</option></optgroup>
+              <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ shortProfiles[s.code] || s.name }} · {{ s.depth_mm }} мм, {{ sysTag(s) }}</option></optgroup>
             </select></label>
           <!-- Ось фурнитурного паза изделия: щелчок — 9 ↔ 13 мм, фурнитура всех створок подбирается под неё -->
           <button v-if="axisBtn" type="button" class="bar-axis" :class="{ 'is-own': axisBtn.own, 'is-mixed': axisBtn.mixed }"
@@ -190,7 +190,7 @@ export default {
           <!-- Алюминий: фурнитура комплектами — на изделие только цвет; комплект подбирается по створке (или выбирается на ней) -->
           <label class="bar-f bar-f--hw" v-if="aluKits && (hasWindowSash || hasDoorSash) && !c.item" title="Фурнитура алюминия идёт комплектом на створку: по виду открывания и массе створки. Здесь — цвет фурнитуры. Комплекты и цены — «Материалы и цены → Комплекты фурнитуры (алюминий)»"><span>Фурнитура</span>
             <select :value="noHwAll ? 'none' : (c.hw_color || 'silver')" @change="setAluHw($event.target.value)">
-              <option value="silver">комплект, серебро</option><option value="black">комплект, чёрный</option>
+              <option value="silver">Серебро · комплект</option><option value="black">Чёрный · комплект</option>
               <option v-if="hasWindowSash" value="none">— без фурнитуры —</option>
             </select></label>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasWindowSash && !c.item" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
@@ -2637,6 +2637,12 @@ export default {
     const sysTag = (s, long) => (s.thermal === 'warm' ? 'тёплая' + (long ? ' серия' : '') : s.thermal === 'cold' ? 'холодная' + (long ? ' серия' : '') : s.chambers + (long ? '-кам.' : ' кам.'));
     const aluDlg = ref(false), aluTab = ref('door'), aluSet = ref('kit');
     const aluSystems = computed(() => (catalog.value?.systems || []).filter((s) => s.material === 'alu'));
+    const shortProfiles = {
+      'DORO-CS45': 'D’oro CS45 · окно', 'DORO-CS45-D': 'D’oro CS45 · дверь',
+      'DORO-AWD65-54': 'D’oro AWD 65 · 54', 'DORO-AWD65-63': 'D’oro AWD 65 · 63',
+      'DORO-AWD65-76': 'D’oro AWD 65 · 76', 'DORO-AWD65-Z': 'D’oro AWD 65 Z внутрь',
+      'DORO-AWD65-T': 'D’oro AWD 65 T наружу',
+    };
     const materials = [{id:'pvc', name:'ПВХ', alu:false}, {id:'alu', name:'Алюминий', alu:true}];
     const lastMaterial = new WeakMap();
     const pricePanel = ref(null);
@@ -6974,7 +6980,7 @@ export default {
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
       jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash, m2,
-      colorShort, extrasShort, reinfShort, CHIP_ICONS, materials, quickIcons, switchMaterial, showTemplates, pricePanel, goPrice, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
+      colorShort, extrasShort, reinfShort, CHIP_ICONS, shortProfiles, materials, quickIcons, switchMaterial, showTemplates, pricePanel, goPrice, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
       BAR_PATTERNS, barsDlg, openBars, setBarPat, applyBars, barsSummary,
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],

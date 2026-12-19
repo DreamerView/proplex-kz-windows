@@ -336,3 +336,69 @@ export function splitFrameAt(catalog, c, unitPath, dir, pos, conn) {
   }
   return `j:${unitPath}:0`;
 }
+
+/** Сторона в названии открывания: петли слева ↔ справа, сдвиг влево ↔ вправо. */
+const SIDE_SWAP = { l: 'r', r: 'l' };
+const swapSash = (t) => (typeof t === 'string' && /_[lr]$/.test(t) ? t.slice(0, -1) + SIDE_SWAP[t.slice(-1)] : t);
+/** Массив «между частями» (n − 1) или «по частям» (n) — в обратном порядке; пустые места — null. */
+const revArr = (a, len) => (Array.isArray(a) ? Array.from({ length: len }, (_, i) => a[i] ?? null).reverse() : a);
+
+/**
+ * Отзеркалить изделие слева направо (вид изнутри): части вертикальных делений — в обратном порядке (размеры, импосты
+ * и их артикулы, пилястры, блоки с соединителями и зазорами), петли и сдвиг створок — на другую сторону, активная створка
+ * штульпа — та же створка, доборы и откосы слева ↔ справа, у фигурных — форма зеркально. Меняет c на месте.
+ * Возвращает текст, если что-то отразить нельзя (тогда изделие не меняется).
+ */
+export function mirrorConstruction(c) {
+  if (!c || c.item) return 'Отдельная сетка или стеклопакет не отражаются';
+  const W = +c.width || 0, H = +c.height || 0;
+  if (c.shape?.type === 'quarter') return 'Четверть круга пока не отражается: у неё прямой угол всегда слева внизу';
+  const rects = layout(clone(c.root), W, H); // layout подправляет размеры узлов — считаем по копии
+  const map = {}; // старый путь узла → новый (доборы привязаны к блоку по пути)
+  const mirrorSplit = (node) => {
+    if (!node || !node.split || !Array.isArray(node.children)) return;
+    const n = node.children.length;
+    if (node.split === 'v') {
+      node.children.reverse();
+      if (Array.isArray(node.sizes)) node.sizes = revArr(node.sizes, n).map((v) => v ?? 0);
+      for (const k of ['m_arts', 'pilasters', 'gaps', 'connectors']) if (Array.isArray(node[k])) node[k] = revArr(node[k], n - 1);
+      if (Array.isArray(node.perp)) node.perp = revArr(node.perp, n);
+      if (node.shtulp) node.shtulp_active = (node.shtulp_active ?? 1) === 0 ? 1 : 0;
+    }
+  };
+  (function walk(node, oldPath, newPath) {
+    map[oldPath] = newPath;
+    if (node.split) {
+      const n = node.children.length;
+      // Блоки горизонтального составного деления короче ширины: отступ слева ↔ справа
+      if (node.split === 'h' && node.join && Array.isArray(node.perp)) {
+        const w = rects[oldPath]?.w || W;
+        node.perp = node.perp.map((p) => (p && +p.s > 0 && +p.s < w ? { ...p, o: Math.max(0, Math.round(w - +p.s - (+p.o || 0))) } : p));
+      }
+      const olds = node.children.map((ch, i) => [ch, i]);
+      mirrorSplit(node);
+      for (const [ch, i] of olds) {
+        const j = node.split === 'v' ? n - 1 - i : i;
+        walk(ch, oldPath === '' ? String(i) : `${oldPath}.${i}`, newPath === '' ? String(j) : `${newPath}.${j}`);
+      }
+      return;
+    }
+    if (node.sash) node.sash = swapSash(node.sash);
+    if (node.inner) (function inner(x) { mirrorSplit(x); (x.children || []).forEach((ch) => ch.split && inner(ch)); })(node.inner);
+  })(c.root, '', '');
+  // Доборы: слева ↔ справа, блок — по новому пути
+  if (Array.isArray(c.addons)) {
+    c.addons = c.addons.map((a) => ({ ...a, side: a.side === 'left' ? 'right' : a.side === 'right' ? 'left' : a.side,
+      ...(a.unit != null && map[a.unit] !== undefined ? { unit: map[a.unit] } : {}) }));
+  }
+  if (Array.isArray(c.extras?.slope_sides)) c.extras.slope_sides = c.extras.slope_sides.map((s) => (s === 'left' ? 'right' : s === 'right' ? 'left' : s));
+  // Фигурные: трапеция — высоты и отступы верха местами, треугольник — вершина зеркально
+  const sh = c.shape;
+  if (sh?.type === 'trapezoid') {
+    const hl = sh.hl ?? H, hr = sh.hr ?? H * 0.6, xl = sh.xl ?? 0, xr = sh.xr ?? W;
+    c.shape = { ...sh, hl: Math.round(hr), hr: Math.round(hl), xl: Math.round(W - xr), xr: Math.round(W - xl) };
+  } else if (sh?.type === 'triangle') {
+    c.shape = { ...sh, apex: Math.round((1 - (sh.apex ?? 0.5)) * 1000) / 1000 };
+  }
+  return null;
+}

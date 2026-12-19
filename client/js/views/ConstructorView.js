@@ -22,7 +22,7 @@ import { RAL, ralCode, ralHex, ralName } from '../ral.js';
 import { ALU_GROUPS, ALU_TEMPLATES, DOOR_SETS, doorSetRows } from '../aluTemplates.js';
 import { PVC_GROUPS, PVC_SIZES, sizedTpl } from '../pvcTemplates.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
-  joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps, connAngle } from '../construction.js';
+  joinUnits, refreshGaps, unitAt, splitFrameAt, connectorGap, gapSum, syncGaps, connAngle, mirrorConstruction } from '../construction.js';
 
 // Объёмные виды (поворот / 3D и «Живой») — отдельными файлами, когда их открыли: страница расчёта грузится легче
 const loadTurn = () => import('../components/ProductTurn.js');
@@ -429,6 +429,8 @@ export default {
           <span class="stage__grp">
             <button type="button" class="tool tool--ico" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo">↶</button>
             <button type="button" class="tool tool--ico" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo">↷</button>
+            <button v-if="!c.item" type="button" class="tool stage__mirror" :disabled="orderLocked" @click="mirrorAll"
+                    title="Отзеркалить всё изделие: левое ↔ правое — части и размеры, петли и ручки створок, штульп, блоки, доборы и откосы. Отменить — ↶">⇋ Зеркально</button>
           </span>
           <template v-if="!c.item">
           <button type="button" class="tool stage__locks" :class="{ 'is-active': showLocks }" @click="showLocks = !showLocks" :title="(showLocks ? 'Скрыть' : 'Показать') + ' прижимы — красные точки запорных цапф фурнитуры'"><span class="lock-dot"></span>{{ lockCount || '' }}</button>
@@ -5090,6 +5092,17 @@ export default {
       c.value = JSON.parse(snap);
       if (selected.value !== '*') selected.value = c.value.root.split ? '0' : '';
     }
+    /** Зеркально всё изделие (лево ↔ право); история — как у любой правки, отменяется ↶. */
+    function mirrorAll() {
+      error.value = '';
+      const why = mirrorConstruction(c.value);
+      if (why) { error.value = why; return; }
+      selected.value = null;
+      multi.value = [];
+      multiM.value = [];
+      multiU.value = [];
+      cellModal.value = false;
+    }
     function undo() {
       if (!past.value.length) return;
       clearTimeout(snapTimer);
@@ -6668,7 +6681,7 @@ export default {
       BAR_PATTERNS, barsDlg, openBars, setBarPat, applyBars, barsSummary,
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
-      canUndo, canRedo, undo, redo, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
+      canUndo, canRedo, undo, redo, mirrorAll, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
       select, applyTemplate, setSize, doSplit, doMerge, setPart,
       save: () => save(false), saveAsNew: () => save(true), saveAndBack: () => save(false, true),
       ITEM_NAMES, rowHold, prods, prodIdx, strip, stripOn, stripList, multiSave, multiTotal, saveStep, adding, switchProd, addProd, dupProd, removeProd,

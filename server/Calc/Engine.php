@@ -120,7 +120,7 @@ final class Engine
         'item' => 1, 'sash' => 0, 'sash_window' => 0, 'sash_turn' => 0, 'sash_tilt_turn' => 0, 'sash_tilt' => 0, 'sash_slide' => 0, 'door_leaf' => 0,
         'balcony_door' => 0, 'shtulp' => 0, 'fixed' => 0, 'glass' => 0, 'panel' => 0, 'mullion' => 0,
         'frame_m' => 0.0, 'sash_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0,
-        'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_corner_sash_in' => 0, 'joint_corner_sash_out' => 0, 'joint_t_mech' => 0, 'joint_t_weld' => 0,
+        'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_corner_sash_in' => 0, 'joint_corner_sash_out' => 0, 'joint_t_mech' => 0, 'joint_t_conn' => 0, 'joint_cross_conn' => 0, 'joint_t_weld' => 0,
         'joint_cross' => 0, 'joint_threshold' => 0, 'joint_sash_mullion' => 0, 'hinge' => 0, 'hw_screw' => 0, 'lock_point' => 0,
         'handle_out' => 0,
         // Фасад: стойки, торцы стоек у края (крепление к перекрытию), ригели, стыки ригель — стойка, проёмы без заполнения
@@ -846,6 +846,8 @@ final class Engine
     private array $curGlassOpts = [];
     /** Раскладка заполнения текущей ячейки (node.bars): {id, p: grid|frame|frame_cross, v, h, off}; null — нет. */
     private ?array $curBars = null;
+    /** Фигурное стекло с раскладкой: ячейка → контуры стекла и светового проёма (shaped → resolveBars). */
+    private array $barShapes = [];
     private array $optNames = [];
 
     /**
@@ -1427,6 +1429,12 @@ final class Engine
         $gp = $this->geo['cells'][$ci]['parts'][0]['glass'];
         $this->iguFill($gp, $glass, $gp['sides']);
         $this->geo['cells'][$ci]['parts'][0]['glass'] = $gp;
+        // Раскладка на фигурном стекле: шпросы по контуру стекла (длина у каждого своя) — см. resolveBars
+        $breq = is_array($this->c['root']['bars'] ?? null) ? $this->c['root']['bars'] : (is_array($this->c['bars'] ?? null) ? $this->c['bars'] : null);
+        if ($breq && $glass['kind'] !== 'panel') {
+            $this->geo['cells'][$ci]['parts'][0]['bars_req'] = $breq;
+            $this->barShapes[$ci] = ['glass' => $glassE, 'light' => $light, 'gx' => $gx, 'gy' => $gy];
+        }
         [$this->ctx, $this->ctxCell] = [$keep, $keepCell];
     }
 
@@ -1758,11 +1766,16 @@ final class Engine
         $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
         $this->count['mullion']++;
         $this->count[$weld ? 'joint_t_weld' : 'joint_t_mech'] += 2; // оба торца — Т-стыки (кресты уточняются в resolveCrosses)
+        // Импост на соединителях (не на винтах через раму в свои винтовые каналы — вид крепления «screw» у артикула): стыки отдельно,
+        // на них правила соединителей (LJ). Выбор импоста — свой у каждого импоста, поэтому счёт здесь
+        $conn = !$weld && (($this->over['mullion'] ?? $this->roles['mullion'][0] ?? [])['conn_kind'] ?? '') !== 'screw';
+        if ($conn) $this->count['joint_t_conn'] += 2;
         $pg = $this->pilaster($vertical, $axis, $pil, $bar);
         $this->geo['mullions'][] = ($vertical
             ? ['x1' => $axis, 'y1' => $from, 'x2' => $axis, 'y2' => $to, 'dir' => 'v', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']]
             : ['x1' => $from, 'y1' => $axis, 'x2' => $to, 'y2' => $axis, 'dir' => 'h', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']])
-            + ($pg ? ['pilaster' => $pg] : []) + (isset($this->over['mullion']) ? ['art' => ['id' => (int)$this->over['mullion']['id'], 'sku' => $this->over['mullion']['sku']]] : []);
+            + ($pg ? ['pilaster' => $pg] : []) + (isset($this->over['mullion']) ? ['art' => ['id' => (int)$this->over['mullion']['id'], 'sku' => $this->over['mullion']['sku']]] : [])
+            + ($conn ? ['conn' => true] : []);
     }
 
     /**
@@ -1823,6 +1836,7 @@ final class Engine
     private function resolveCrosses(): void
     {
         $byAxis = [];
+        $connAt = [];
         foreach ($this->geo['mullions'] as $m) {
             if (!empty($m['fac'])) continue; // фасад: стыки ригелей со стойками посчитаны в facadeBars
             foreach (['1', '2'] as $e) {
@@ -1832,13 +1846,16 @@ final class Engine
                 $px = $m['dir'] === 'h' ? $m["x$e"] + $dir * $half : $m["x$e"];
                 $py = $m['dir'] === 'v' ? $m["y$e"] + $dir * $half : $m["y$e"];
                 $byAxis[round($px) . ':' . round($py)][] = $m['dir'];
+                $connAt[round($px) . ':' . round($py)][] = !empty($m['conn']);
             }
         }
-        foreach ($byAxis as $dirs) {
+        foreach ($byAxis as $k => $dirs) {
             if (count($dirs) >= 2 && count(array_unique($dirs)) === 1) {
                 $key = $this->sys['mullion_joint'] === 'weld' ? 'joint_t_weld' : 'joint_t_mech';
                 $this->count[$key] -= 2;
                 $this->count['joint_cross']++;
+                // Оба импоста на соединителях — крест на соединителях (один из них на винтах — второй остаётся Т-стыком на соединителе)
+                if (count(array_filter($connAt[$k] ?? [])) >= 2) { $this->count['joint_t_conn'] -= 2; $this->count['joint_cross_conn']++; }
             }
         }
     }
@@ -2302,7 +2319,9 @@ final class Engine
                     'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                     'opts' => $this->glassOptions($glass, $area)]];
             $this->iguFill($cell['parts'][0]['glass'], $glass, null); // своя сборка — рамка и герметики к цене
-            if (is_array($c['bars'] ?? null) && $glass['kind'] !== 'panel') $cell['parts'][0]['bars_req'] = $c['bars'];
+            // Раскладка отдельного стеклопакета: из «▦ Раскладка…» на панели (c.bars) или из настроек ячейки (root.bars)
+            $breq = is_array($c['bars'] ?? null) ? $c['bars'] : (is_array($c['root']['bars'] ?? null) ? $c['root']['bars'] : null);
+            if ($breq && $glass['kind'] !== 'panel') $cell['parts'][0]['bars_req'] = $breq;
         } else {
             // Сетка W × H = световой проём + 2 × запас системы → проём для расчёта = размер − 2 × запас
             $sys = $this->catalog->mosqSystem((int)($c['mosq_system_id'] ?? 0)) ?? throw new HttpException('Нет москитных систем в справочнике («Материалы и цены → Москитные сетки»)', 422);
@@ -2402,6 +2421,94 @@ final class Engine
      * вертикальные — шпросы встают на одном уровне. Длина шпроса в стеклопакете = сторона стекла − 2 × (рамка от края +
      * высота рамки + зазор у торца) — настройки «Стеклопакеты» (bars_*); фальш-переплёт — по световому проёму (от штапика до штапика).
      */
+    /**
+     * Раскладка на фигурном стекле (арка, круг, трапеция…): каждый шпрос — по контуру. Видимый отрезок — хорда светового проёма,
+     * длина шпроса в стеклопакете — хорда контура стекла, отступленного внутрь на рамку (как у прямоугольного), фальш-переплёт —
+     * хорда проёма. Шпрос короче двух «не ближе к краю» — не ставится. Крестовины — где шпросы пересекаются внутри проёма.
+     */
+    private function shapedBars(array $it, array $kx, array $ky, bool $glued, int $sides, float $inset, float $minEdge, int &$dropped, int $asked): void
+    {
+        [$bar, $sh] = [$it['bar'], $it['sh']];
+        $light = self::edgesPoly($sh['light']);
+        $cut = $glued ? $light : self::edgesPoly($this->offsetEdges($sh['glass'], $inset));
+        [$ox, $oy] = $glued ? [$it['r']['x'], $it['r']['y']] : [(float)$sh['gx'], (float)$sh['gy']];
+        $lines = function (array $vals, string $ax) use ($light, $cut, $minEdge): array {
+            $out = [];
+            foreach ($vals as $v) {
+                $seg = self::polyChord($light, $ax, $v);
+                $len = self::polyChord($cut, $ax, $v);
+                if (!$seg || !$len || $seg[1] - $seg[0] < 2 * $minEdge || $len[1] - $len[0] <= 0) continue;
+                $out[] = ['v' => $v, 'seg' => $seg, 'len' => $len[1] - $len[0], 'cut' => $len];
+            }
+            return $out;
+        };
+        [$V, $H] = [$lines($kx, 'x'), $lines($ky, 'y')];
+        $dropped += $asked - count($V) - count($H);
+        if (!$V && !$H) return;
+        $cross = 0;
+        foreach ($V as $a) foreach ($H as $b) {
+            if ($b['v'] > $a['seg'][0] && $b['v'] < $a['seg'][1] && $a['v'] > $b['seg'][0] && $a['v'] < $b['seg'][1]) $cross++;
+        }
+        $m = (array_sum(array_column($V, 'len')) + array_sum(array_column($H, 'len'))) / 1000 * $sides;
+        $this->line('gbar_' . $bar['id'], 'Стеклопакеты', (string)($bar['sku'] ?? ''), $bar['name'], 'м', (float)$bar['price_m'], $m, $m, 33);
+        if ($cross > 0 && (float)$bar['cross_price'] > 0) {
+            $this->line('gbarx_' . $bar['id'], 'Стеклопакеты', '', 'Крестовина раскладки: ' . $bar['name'], 'шт', (float)$bar['cross_price'], $cross * $sides, $cross * $sides, 34);
+        }
+        $from = $glued ? 'от кромки штапика' : 'от края стекла';
+        $posV = array_map(fn($a) => round($a['v'] - $ox), $V);
+        $posH = array_map(fn($a) => round($a['v'] - $oy), $H);
+        $lens = fn(array $L) => implode(', ', array_map(fn($a) => round($a['len']), $L));
+        $txt = $bar['name'] . ($glued && !str_contains(mb_strtolower($bar['name']), 'сторон') ? ($sides === 2 ? ', с двух сторон' : ', с одной стороны') : '') . ' (по контуру): '
+            . implode('; ', array_filter([
+                $V ? 'вертикальные ' . count($V) . ' шт: ' . $lens($V) . " мм (оси $from слева по габариту: " . implode(', ', $posV) . ')' : '',
+                $H ? 'горизонтальные ' . count($H) . ' шт: ' . $lens($H) . " мм (оси $from сверху по габариту: " . implode(', ', $posH) . ')' : '',
+                $cross ? "крестовин $cross" : '',
+            ]));
+        $r1 = fn(array $s) => [round($s[0], 1), round($s[1], 1)];
+        $this->geo['cells'][$it['ci']]['parts'][$it['pi']]['bars'] = ['hex' => $bar['hex'], 'w' => (float)$bar['width_mm'], 'glued' => $glued,
+            'v' => array_map(fn($a) => round($a['v'], 1), $V), 'h' => array_map(fn($a) => round($a['v'], 1), $H),
+            'vs' => array_map(fn($a) => $r1($a['seg']), $V), 'hs' => array_map(fn($a) => $r1($a['seg']), $H)];
+        $this->geo['cells'][$it['ci']]['parts'][$it['pi']]['glass']['bars'] = ['id' => (int)$bar['id'], 'name' => $bar['name'], 'kind' => $glued ? 'glued' : 'inside',
+            'color' => $bar['color'], 'hex' => $bar['hex'], 'width' => (float)$bar['width_mm'], 'sides' => $sides, 'from' => $from,
+            'v_pos' => $posV, 'h_pos' => $posH, 'v_len' => $V ? round(max(array_column($V, 'len'))) : 0, 'h_len' => $H ? round(max(array_column($H, 'len'))) : 0,
+            'v_lens' => array_map(fn($a) => round($a['len']), $V), 'h_lens' => array_map(fn($a) => round($a['len']), $H),
+            'v_seg' => array_map(fn($a) => [round($a['cut'][0] - $oy), round($a['cut'][1] - $oy)], $V),
+            'h_seg' => array_map(fn($a) => [round($a['cut'][0] - $ox), round($a['cut'][1] - $ox)], $H),
+            'crosses' => $cross, 'text' => $txt, 'shaped' => true];
+    }
+
+    /** Контур (прямые и дуги по часовой) → ломаная: дуга — 32 отрезками. */
+    private static function edgesPoly(array $edges): array
+    {
+        $pts = [];
+        foreach ($edges as $e) {
+            $pts[] = $e['a'];
+            if ($e['type'] !== 'arc') continue;
+            $t1 = atan2($e['a'][1] - $e['cy'], $e['a'][0] - $e['cx']);
+            $t2 = atan2($e['b'][1] - $e['cy'], $e['b'][0] - $e['cx']);
+            if ($t2 <= $t1 + 1e-9) $t2 += 2 * M_PI;
+            for ($k = 1; $k < 32; $k++) {
+                $t = $t1 + ($t2 - $t1) * $k / 32;
+                $pts[] = [$e['cx'] + $e['r'] * cos($t), $e['cy'] + $e['r'] * sin($t)];
+            }
+        }
+        return $pts;
+    }
+
+    /** Хорда ломаной по линии x = v (ax 'x') или y = v (ax 'y'): [от, до] по другой оси; null — линия контур не пересекает. */
+    private static function polyChord(array $pts, string $ax, float $v): ?array
+    {
+        [$i, $o] = $ax === 'x' ? [0, 1] : [1, 0];
+        $hit = [];
+        $n = count($pts);
+        for ($k = 0; $k < $n; $k++) {
+            [$p, $q] = [$pts[$k], $pts[($k + 1) % $n]];
+            if (abs($q[$i] - $p[$i]) < 1e-9 || ($p[$i] - $v) * ($q[$i] - $v) > 0) continue;
+            $hit[] = $p[$o] + ($v - $p[$i]) / ($q[$i] - $p[$i]) * ($q[$o] - $p[$o]);
+        }
+        return count($hit) >= 2 ? [min($hit), max($hit)] : null;
+    }
+
     private function resolveBars(): void
     {
         $list = [];
@@ -2413,7 +2520,7 @@ final class Engine
                 $bar = $this->catalog->glassBar((int)($req['id'] ?? 0));
                 if (!$bar) { $this->warnOnce('Раскладка не найдена в справочнике (снята или удалена) — выберите её у стекла заново'); continue; }
                 $pat = in_array($req['p'] ?? 'grid', ['grid', 'frame', 'frame_cross'], true) ? (string)($req['p'] ?? 'grid') : 'grid';
-                $list[] = ['ci' => $ci, 'pi' => $pi, 'r' => $p['rect'], 'g' => $p['glass'], 'bar' => $bar, 'p' => $pat,
+                $list[] = ['ci' => $ci, 'pi' => $pi, 'r' => $p['rect'], 'g' => $p['glass'], 'bar' => $bar, 'p' => $pat, 'sh' => $this->barShapes[$ci] ?? null,
                     'v' => max(0, min(20, (int)($req['v'] ?? 0))), 'h' => max(0, min(20, (int)($req['h'] ?? 0))), 'off' => max(20, (float)($req['off'] ?? 100))];
             }
         }
@@ -2463,10 +2570,14 @@ final class Engine
             }
             $keep = fn(array $vs, float $a, float $len) => array_values(array_filter($vs, fn($v) => $v - $a >= $minEdge && $a + $len - $v >= $minEdge));
             [$kx, $ky] = [$keep($xs, $r['x'], $r['w']), $keep($ys, $r['y'], $r['h'])];
-            $dropped += count($xs) - count($kx) + count($ys) - count($ky);
-            if (!$kx && !$ky) continue;
             $glued = ($bar['kind'] ?? 'inside') === 'glued';
             $sides = $glued ? max(1, min(2, (int)$bar['sides'])) : 1;
+            if ($it['sh']) {
+                $this->shapedBars($it, $kx, $ky, $glued, $sides, $inset, $minEdge, $dropped, count($xs) + count($ys));
+                continue;
+            }
+            $dropped += count($xs) - count($kx) + count($ys) - count($ky);
+            if (!$kx && !$ky) continue;
             // Положение — от края стекла (в стеклопакете) или от кромки штапика (фальш-переплёт); длина — по пролёту
             [$bx, $by] = $glued ? [0.0, 0.0] : [((float)$g['w'] - $r['w']) / 2, ((float)$g['h'] - $r['h']) / 2];
             $lenV = $glued ? $r['h'] : (float)$g['h'] - 2 * $inset;

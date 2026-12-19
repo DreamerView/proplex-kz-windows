@@ -118,6 +118,8 @@ final class SpacerCut
                 'where' => (string)$at['where'] . ((int)$at['parts'] > 1 ? '.' . $at['part'] : ''),
                 'kind' => (string)($g['kind'] ?? 'glass'), 'formula' => (string)($g['formula'] ?? ''), 'w' => (float)($g['w'] ?? 0), 'h' => (float)($g['h'] ?? 0),
                 'opts' => array_map('strval', (array)($g['opts'] ?? [])), 'shape' => $shape, 'sides' => $shape ? (array)($g['sides'] ?? []) : [],
+                // Раскладка в стеклопакете (не фальш-переплёт — тот клеится на стекло после остекления): ставится при сборке
+                'bars' => is_array($g['bars'] ?? null) && ($g['bars']['kind'] ?? '') === 'inside' ? $g['bars'] : null,
             ];
         }
         return $out;
@@ -142,6 +144,8 @@ final class SpacerCut
         $gas = ['Ar' => 0, 'Kr' => 0];
         $skipped = ['panels' => 0, 'single' => 0, 'shaped' => 0];
         $count = 0;
+        $glassBars = [];
+        $barsSum = [];
         $spacers = self::spacers($articles);
         $d = $opt['seal_depth'];
         foreach ($igus as $u) {
@@ -151,6 +155,21 @@ final class SpacerCut
             $count++;
             $W = $u['w'];
             $H = $u['h'];
+            if (!empty($u['bars'])) {
+                $b = $u['bars'];
+                $lens = array_merge($b['v_lens'] ?? array_fill(0, count($b['v_pos'] ?? []), (float)($b['v_len'] ?? 0)),
+                    $b['h_lens'] ?? array_fill(0, count($b['h_pos'] ?? []), (float)($b['h_len'] ?? 0)));
+                $m = array_sum(array_map('floatval', $lens)) / 1000;
+                $glassBars[] = ['mark' => $u['mark'] . ($u['where'] !== '' ? ' ' . $u['where'] : ''), 'formula' => $u['formula'],
+                    'igu_w' => (int)round($W), 'igu_h' => (int)round($H), 'name' => (string)($b['name'] ?? ''), 'hex' => (string)($b['hex'] ?? ''),
+                    'text' => (string)($b['text'] ?? ''), 'pieces' => count($lens), 'm' => round($m, 2), 'crosses' => (int)($b['crosses'] ?? 0)];
+                $bk = (string)($b['name'] ?? '');
+                $barsSum[$bk] ??= ['name' => $bk, 'hex' => (string)($b['hex'] ?? ''), 'igus' => 0, 'pieces' => 0, 'm' => 0.0, 'crosses' => 0];
+                $barsSum[$bk]['igus']++;
+                $barsSum[$bk]['pieces'] += count($lens);
+                $barsSum[$bk]['m'] = round($barsSum[$bk]['m'] + $m, 2);
+                $barsSum[$bk]['crosses'] += (int)($b['crosses'] ?? 0);
+            }
             $isShaped = $u['shape'] !== null;
             if ($isShaped) $skipped['shaped']++;
             $perimIgu = self::iguPerim($W, $H, $isShaped ? $u['sides'] : null);
@@ -244,6 +263,7 @@ final class SpacerCut
         return [
             'igu_count' => $count, 'skipped' => $skipped,
             'groups' => $outGroups, 'frames' => $frameRows, 'shaped' => $shaped,
+            'glass_bars' => $glassBars, 'glass_bars_sum' => array_values($barsSum),
             'consumables' => self::consumables($use, $seal, $articles, $opt, $money, $suppliers, $warn),
             'argon' => $gas['Ar'], 'krypton' => $gas['Kr'],
             'warnings' => array_values($warn),

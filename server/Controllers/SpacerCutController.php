@@ -35,7 +35,7 @@ final class SpacerCutController
         $opt = SpacerCut::options($catalog->settings(), $q);
         if (!$ids) {
             return ['orders' => [], 'order_ids' => [], 'items' => 0, 'settings' => $opt, 'igu_count' => 0, 'skipped' => ['panels' => 0, 'single' => 0, 'shaped' => 0, 'ordered' => 0],
-                'groups' => [], 'frames' => [], 'shaped' => [], 'consumables' => [], 'argon' => 0, 'krypton' => 0, 'warnings' => [], 'date' => date('Y-m-d')];
+                'groups' => [], 'frames' => [], 'shaped' => [], 'glass_bars' => [], 'glass_bars_sum' => [], 'consumables' => [], 'argon' => 0, 'krypton' => 0, 'warnings' => [], 'date' => date('Y-m-d')];
         }
         $errors = [];
         $igus = [];

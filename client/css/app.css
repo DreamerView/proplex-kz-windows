@@ -6279,3 +6279,6 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 
 .bars-dlg__pat button.is-active { outline: 2px solid #b8902f; background: #fbf4e2; }
 .bars-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+
+/* Раскладка в сборке стеклопакетов (v182) */
+.sp-barsum { display: inline-block; margin-right: 14px; }

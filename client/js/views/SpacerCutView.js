@@ -206,6 +206,20 @@ export default {
           </div>
         </section>
 
+        <!-- Раскладка в стеклопакеты: ставится в камеру при сборке -->
+        <section v-if="(d.glass_bars || []).length" class="card card--tight">
+          <h4 class="cx-h">Раскладка в стеклопакеты <small class="muted">ставится в камеру при сборке; длины шпросов — уже за вычетом рамки</small></h4>
+          <p class="small"><span v-for="(b, k) in d.glass_bars_sum" :key="k" class="sp-barsum"><i class="bar-sw" :style="{ background: b.hex }"></i>
+            {{ b.name }}: {{ b.igus }} ст/п, шпросов {{ b.pieces }}, {{ num(b.m, 1) }} м{{ b.crosses ? ', крестовин ' + b.crosses : '' }}</span></p>
+          <div class="sp-wrap">
+            <table class="cx-small sp-table">
+              <thead><tr><th>Изделие</th><th>Формула</th><th class="c">Стеклопакет, мм</th><th>Раскладка</th></tr></thead>
+              <tbody><tr v-for="(b, k) in d.glass_bars" :key="k"><td>{{ shortMark(b.mark) }}</td><td>{{ b.formula }}</td>
+                <td class="c">{{ b.igu_w }} × {{ b.igu_h }}</td><td class="small"><i class="bar-sw" :style="{ background: b.hex }"></i> {{ b.text }}</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+
         <!-- Материалы: спейсер, уголки, соединители, бутил, тиокол, сито, аргон -->
         <section v-if="d.consumables.length || d.argon || d.krypton" class="card card--tight">
           <h4 class="cx-h">Материалы стеклопакетов <small class="muted">с запасом на отход из «Номенклатуры»; заводятся там с ролями «Стеклопакет: …»</small></h4>
@@ -288,6 +302,14 @@ export default {
           <table class="cxp-table">
             <thead><tr><th>Изделие</th><th>Спейсер</th><th>Формула</th><th class="c">Стеклопакет, мм</th><th>Форма</th><th class="c">Рамка, мм</th><th class="cxp-ok">✓</th></tr></thead>
             <tbody><tr v-for="(s, k) in d.shaped" :key="'ps' + k"><td>{{ shortMark(s.mark) }}</td><td>{{ titleOf(s.group) }}</td><td>{{ s.formula }}</td><td class="c">{{ s.igu_w }} × {{ s.igu_h }}</td><td>{{ s.note }}</td><td class="c"><b>{{ s.perimeter }}</b></td><td class="cxp-ok">☐</td></tr></tbody>
+          </table>
+        </div>
+
+        <div v-if="(d.glass_bars || []).length" class="cxp-art">
+          <div class="cxp-art__head"><b>Раскладка в стеклопакеты</b> <span>· {{ d.glass_bars_sum.map((b) => b.name + ' ' + num(b.m, 1) + ' м').join(' · ') }}</span></div>
+          <table class="cxp-table">
+            <thead><tr><th>Изделие</th><th>Формула</th><th class="c">Стеклопакет, мм</th><th>Раскладка</th><th class="cxp-ok">✓</th></tr></thead>
+            <tbody><tr v-for="(b, k) in d.glass_bars" :key="'pb' + k"><td>{{ shortMark(b.mark) }}</td><td>{{ b.formula }}</td><td class="c">{{ b.igu_w }} × {{ b.igu_h }}</td><td>{{ b.text }}</td><td class="cxp-ok">☐</td></tr></tbody>
           </table>
         </div>
 

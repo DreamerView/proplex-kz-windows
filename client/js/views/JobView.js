@@ -190,8 +190,8 @@ const JobDoc = {
             <tr v-for="g in gr.items" :key="g.i"><td class="c">{{ g.i }}</td><td class="c"><b>{{ g.w }}</b></td><td class="c"><b>{{ g.h }}</b></td><td class="c">{{ g.qty }}</td>
               <td class="small"><svg v-if="g.contour || g.bars" class="gl-mini" :viewBox="'-10 -10 ' + (+g.w + 20) + ' ' + (+g.h + 20)" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
                   <path v-if="g.contour" :d="g.contour" class="gl-mini__g"/><rect v-else :width="g.w" :height="g.h" class="gl-mini__g"/>
-                  <template v-if="g.bars"><line v-for="(x, k) in g.bars.v_pos" :key="'v' + k" :x1="x" y1="0" :x2="x" :y2="g.h" :stroke="g.bars.hex" class="gl-mini__b"/>
-                    <line v-for="(y, k) in g.bars.h_pos" :key="'h' + k" x1="0" :y1="y" :x2="g.w" :y2="y" :stroke="g.bars.hex" class="gl-mini__b"/></template></svg>
+                  <template v-if="g.bars"><line v-for="(x, k) in g.bars.v_pos" :key="'v' + k" :x1="x" :y1="g.bars.v_seg ? g.bars.v_seg[k][0] : 0" :x2="x" :y2="g.bars.v_seg ? g.bars.v_seg[k][1] : g.h" :stroke="g.bars.hex" class="gl-mini__b"/>
+                    <line v-for="(y, k) in g.bars.h_pos" :key="'h' + k" :x1="g.bars.h_seg ? g.bars.h_seg[k][0] : 0" :y1="y" :x2="g.bars.h_seg ? g.bars.h_seg[k][1] : g.w" :y2="y" :stroke="g.bars.hex" class="gl-mini__b"/></template></svg>
                 {{ g.marks.join('; ') }}<div v-if="g.shape_note" class="shape-note">▱ фигурный — {{ g.shape_note }}<span class="muted"> (ширина × высота — габарит)</span></div>
                 <div v-if="g.bars" class="bars-note">▦ {{ g.bars.text }}</div></td></tr>
           </tbody>

@@ -148,6 +148,13 @@ export default {
       <template v-if="geometry.item === 'glass'">
         <rect x="0" y="0" :width="geometry.width" :height="geometry.height" :fill="'url(#' + uid + 'iglass)'" stroke="#4a6a86" :stroke-width="itemLine"/>
         <rect :x="itemSpacer" :y="itemSpacer" :width="geometry.width - 2 * itemSpacer" :height="geometry.height - 2 * itemSpacer" fill="none" stroke="#7d8b99" :stroke-width="itemLine * .8" stroke-opacity=".7"/>
+        <!-- Раскладка отдельного стеклопакета -->
+        <g v-if="geometry.cells?.[0]?.parts?.[0]?.bars" class="glass-bars">
+          <rect v-for="(x, k) in geometry.cells[0].parts[0].bars.v" :key="'ibv' + k" :x="x - geometry.cells[0].parts[0].bars.w / 2" y="0" :width="geometry.cells[0].parts[0].bars.w" :height="geometry.height"
+                :fill="geometry.cells[0].parts[0].bars.hex" stroke="#0003" stroke-width="1"/>
+          <rect v-for="(y, k) in geometry.cells[0].parts[0].bars.h" :key="'ibh' + k" x="0" :y="y - geometry.cells[0].parts[0].bars.w / 2" :width="geometry.width" :height="geometry.cells[0].parts[0].bars.w"
+                :fill="geometry.cells[0].parts[0].bars.hex" stroke="#0003" stroke-width="1"/>
+        </g>
       </template>
       <template v-else-if="itemMesh">
         <rect x="0" y="0" :width="geometry.width" :height="geometry.height" :fill="itemMesh.hex || '#f4f5f7'" stroke="#55606c" :stroke-width="itemLine"/>
@@ -299,8 +306,15 @@ export default {
         </g>
 
         <!-- Фигурное окно (трапеция, треугольник, арка): рама по контуру, штапик, стеклопакет -->
-        <g v-if="g.shape" class="shape-win" :class="{ 'is-selected': selected === '*', 'is-problem': !bare && !compact && problems.includes('frame') }" @click.stop="$emit('select', '*')">
+        <g v-if="g.shape" class="shape-win" :class="{ 'is-selected': selected === '*', 'is-problem': !bare && !compact && problems.includes('frame') }" @click.stop="$emit('select', '*')" @dblclick.stop="editable && !compact && !bare && $emit('toggle-open', g.cells[0].path)">
           <path v-if="!noGlass" :d="g.shape.glass" :fill="glassFill(g.cells[0].parts[0].glass)" class="glass"/>
+          <!-- Раскладка на фигурном стекле: каждый шпрос обрезан по контуру проёма -->
+          <g v-if="!noGlass && g.cells[0].parts[0].bars" class="glass-bars">
+            <rect v-for="(x, k) in g.cells[0].parts[0].bars.v" :key="'sbv' + k" :x="x - g.cells[0].parts[0].bars.w / 2" :y="g.cells[0].parts[0].bars.vs[k][0]" :width="g.cells[0].parts[0].bars.w"
+              :height="g.cells[0].parts[0].bars.vs[k][1] - g.cells[0].parts[0].bars.vs[k][0]" :fill="g.cells[0].parts[0].bars.hex" stroke="#0003" stroke-width="1"/>
+            <rect v-for="(y, k) in g.cells[0].parts[0].bars.h" :key="'sbh' + k" :x="g.cells[0].parts[0].bars.hs[k][0]" :y="y - g.cells[0].parts[0].bars.w / 2"
+              :width="g.cells[0].parts[0].bars.hs[k][1] - g.cells[0].parts[0].bars.hs[k][0]" :height="g.cells[0].parts[0].bars.w" :fill="g.cells[0].parts[0].bars.hex" stroke="#0003" stroke-width="1"/>
+          </g>
           <path :d="g.shape.outer + ' ' + g.shape.inner" fill-rule="evenodd" :fill="color" class="face shape-win__frame"/>
           <path v-if="wood" :d="g.shape.outer + ' ' + g.shape.inner" fill-rule="evenodd" :fill="'url(#' + uid + 'woodh)'" class="face"/>
           <path :d="g.shape.inner" class="shape-win__bead"/>
@@ -439,8 +453,8 @@ export default {
               </template>
               <!-- Раскладка в стеклопакете / фальш-переплёт: шпросы цветом раскладки, на пролёт светового проёма -->
               <g v-if="p.bars && !noGlass" class="glass-bars">
-                <rect v-for="(x, k) in p.bars.v" :key="'gbv' + k" :x="x - p.bars.w / 2" :y="p.rect.y" :width="p.bars.w" :height="p.rect.h" :fill="p.bars.hex" stroke="#0003" stroke-width="1"/>
-                <rect v-for="(y, k) in p.bars.h" :key="'gbh' + k" :x="p.rect.x" :y="y - p.bars.w / 2" :width="p.rect.w" :height="p.bars.w" :fill="p.bars.hex" stroke="#0003" stroke-width="1"/>
+                <rect v-for="(x, k) in p.bars.v" :key="'gbv' + k" :x="x - p.bars.w / 2" :y="p.bars.vs ? p.bars.vs[k][0] : p.rect.y" :width="p.bars.w" :height="p.bars.vs ? p.bars.vs[k][1] - p.bars.vs[k][0] : p.rect.h" :fill="p.bars.hex" stroke="#0003" stroke-width="1"/>
+                <rect v-for="(y, k) in p.bars.h" :key="'gbh' + k" :x="p.bars.hs ? p.bars.hs[k][0] : p.rect.x" :y="y - p.bars.w / 2" :width="p.bars.hs ? p.bars.hs[k][1] - p.bars.hs[k][0] : p.rect.w" :height="p.bars.w" :fill="p.bars.hex" stroke="#0003" stroke-width="1"/>
               </g>
               <!-- Дистанционная рамка стеклопакета у кромки -->
               <rect v-if="!noGlass && p.glass.kind !== 'panel' && !compact" :x="p.rect.x + 5" :y="p.rect.y + 5" :width="Math.max(0, p.rect.w - 10)" :height="Math.max(0, p.rect.h - 10)" class="glass-spacer"/>

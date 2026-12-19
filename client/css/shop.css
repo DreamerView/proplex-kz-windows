@@ -952,3 +952,6 @@ button.sx-hchip:active { transform: scale(.95); }
   /* Загрузка без анимации — точки целиком, иначе застывают маленькими и бледными, будто кнопка выключена */
   .sx .sx-loader i { animation: none !important; }
 }
+
+/* Раскладка на планшете сборки стеклопакетов (v182) */
+.sx-barsw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; border: 1px solid #0003; vertical-align: -2px; margin-right: 4px; }

@@ -355,6 +355,14 @@ export const IguList = {
             <td class="c">{{ s.igu_w }} × {{ s.igu_h }}</td><td class="sx-small">{{ s.note }}</td><td class="c"><b>{{ s.perimeter }}</b></td></tr></tbody>
         </table></div>
       </section>
+      <section v-if="(ic.glass_bars || []).length" class="sx-card">
+        <h3>Раскладка — ставить в камеру при сборке</h3>
+        <div class="sx-tablewrap"><table class="sx-table sx-igut">
+          <thead><tr><th>Изделие</th><th>Формула</th><th class="c">Стеклопакет, мм</th><th>Раскладка</th></tr></thead>
+          <tbody><tr v-for="(b, i) in ic.glass_bars" :key="i"><td><span class="sx-mark" :style="{ background: color(iguWin(b.mark)) }">{{ iguShort(b.mark) }}</span></td><td>{{ b.formula }}</td>
+            <td class="c">{{ b.igu_w }} × {{ b.igu_h }}</td><td class="sx-small"><i class="sx-barsw" :style="{ background: b.hex }"></i> {{ b.text }}</td></tr></tbody>
+        </table></div>
+      </section>
       <section v-if="(ic.consumables || []).length || ic.argon || ic.krypton" class="sx-card">
         <h3>Материалы на задание <small>с запасом на отход</small></h3>
         <div class="sx-tablewrap"><table class="sx-table sx-igut">

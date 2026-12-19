@@ -26,30 +26,28 @@ export default {
     <p v-if="unprotected" class="alert alert--error">⚠ Программа открыта без пароля: клиенты, цены и маржа доступны всем, кто знает адрес.
       <router-link to="/login" class="btn btn--xs">Создать администратора</router-link> — после этого вход только по логину и паролю.</p>
 
-    <!-- Цех сейчас: кто работает на планшетах, сколько сделано за сегодня (модуль цеха включён) -->
-    <shop-now/>
-
-    <div class="quick-material order-folders" role="group" aria-label="Списки заказов">
+    <section class="card ord compact-orders">
+      <header class="ord__bar">
+    <div class="quick-material order-folders" title="Новые заказы получают номер при переходе в производство" role="group" aria-label="Списки заказов">
       <button type="button" :aria-pressed="!drafts" @click="switchFolder(false)">Рабочие <small>{{ workCount }}</small></button>
       <button type="button" :aria-pressed="drafts" @click="switchFolder(true)">Черновики <small>{{ draftCount }}</small></button>
     </div>
-    <!-- Сегодня: что требует внимания -->
-    <div v-if="todo.length" class="ord-todo">
-      <span class="ord-todo__t">Сегодня, {{ todayText }}</span>
-      <button v-for="g in todo" :key="g.key" type="button" class="ord-todo__chip" :class="['ord-todo__chip--' + g.tone, { 'is-on': view === g.key }]"
-              :title="g.hint" @click="setView(view === g.key ? '' : g.key)"><i></i>{{ g.title }} <b>{{ g.list.length }}</b></button>
-    </div>
-
-    <section class="card ord">
-      <header class="ord__bar">
         <!-- Этап — кнопкой «Фильтр» и окном (вместо длинного ряда вкладок) -->
         <button type="button" class="btn btn--ghost ord__fbtn" :class="{ 'is-on': stage || status }" aria-haspopup="dialog" @click="fOpen = true" title="Фильтр по этапу">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-          {{ stageTitle }} <i>{{ stage ? stageCount(stages.find((x) => x.k === stage) || { statuses: [] }) : orders.length }}</i></button>
+          <span>{{ stageTitle }}</span> <i>{{ stage ? stageCount(stages.find((x) => x.k === stage) || { statuses: [] }) : orders.length }}</i></button>
+        <span class="ord__tools">
+          <input class="search ord__q" v-model.trim="qIn" placeholder="Номер, клиент, телефон, адрес">
+          <button type="button" class="btn btn--ghost ord__sumbtn" aria-label="Сводка" :class="{ 'is-on': showSum }" :aria-expanded="showSum" title="Деньги: в работе, долги, оплаты"
+                  @click="toggleSum"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M4 11V7M8 11V3.5M12 11V5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Сводка</button>
+          <button class="btn" @click="creating = !creating">＋ Заказ</button>
+        </span>
+      </header>
+      <div class="ord-secondary">
         <!-- Изделия всех заказов списка — одной кнопкой (у строки — своя стрелка ›) -->
         <button type="button" class="btn btn--ghost ord__xall" :class="{ 'is-on': allOpen }" :aria-pressed="allOpen" :disabled="!visible.length"
                 :title="allOpen ? 'Свернуть изделия у всех заказов' : 'Показать изделия у всех заказов списка'" @click="toggleAllOpen">
-          <span class="ord__xall-i" :class="{ 'is-open': allOpen }" aria-hidden="true">›</span>{{ allOpen ? 'Свернуть все' : 'Развернуть все' }}</button>
+          <span class="ord__xall-i" :class="{ 'is-open': allOpen }" aria-hidden="true">›</span>{{ allOpen ? 'Свернуть' : 'Изделия' }}</button>
         <!-- Объектовые заказы — отдельным фильтром (вместе с этапом и поиском) -->
         <button v-if="objCount || objOnly" type="button" class="ord-todo__chip ord__objchip" :class="{ 'is-on': objOnly }" :aria-pressed="objOnly"
                 :title="objOnly ? 'Показать все заказы' : 'Только объектовые заказы'" @click="objOnly = !objOnly"><i></i>Объекты <b>{{ objCount }}</b></button>
@@ -68,13 +66,16 @@ export default {
             <button type="button" class="btn btn--ghost btn--xs" title="Отмена" @click="leadEdit = false">×</button>
           </form>
         </span>
-        <span class="ord__tools">
-          <input class="search ord__q" v-model.trim="qIn" placeholder="Поиск: номер, клиент, телефон, адрес">
-          <button type="button" class="btn btn--ghost ord__sumbtn" :class="{ 'is-on': showSum }" :aria-expanded="showSum" title="Деньги: в работе, долги, оплаты"
-                  @click="toggleSum"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M4 11V7M8 11V3.5M12 11V5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Сводка</button>
-          <button class="btn" @click="creating = !creating">＋ Новый заказ</button>
-        </span>
-      </header>
+    <!-- Сегодня: что требует внимания -->
+    <div v-if="todo.length" class="ord-todo">
+      <span class="ord-todo__t">Сегодня</span>
+      <button v-for="g in todo" :key="g.key" type="button" class="ord-todo__chip" :class="['ord-todo__chip--' + g.tone, { 'is-on': view === g.key }]"
+              :title="g.hint" @click="setView(view === g.key ? '' : g.key)"><i></i>{{ g.title }} <b>{{ g.list.length }}</b></button>
+    </div>
+
+        <details v-if="showShop" class="ord-floor"><summary>Цех</summary><shop-now/></details>
+      </div>
+
 
       <!-- Сводка по деньгам — по кнопке, одной строкой; щелчок — показать эти заказы -->
       <div v-if="showSum" class="ord-sum">
@@ -95,9 +96,9 @@ export default {
 
       <p v-if="filterText" class="ord__filter">{{ filterText }} <button type="button" class="link-btn small" @click="resetFilter">показать все</button></p>
       <template v-if="drafts">
-        <p class="muted small">Новый заказ получит номер при переходе в производство. Уже выданные номера сохраняются.</p>
+        
         <p v-if="calcError" role="alert" class="muted">{{ calcError }}</p>
-        <details v-if="loose.length" class="order-loose" :open="!shown.length || !!q || loose.length <= 5">
+        <details v-if="loose.length" class="order-loose" :open="!shown.length || !!q">
           <summary>Расчёты без заказа · {{ loose.length }}</summary>
           <router-link v-for="r in loose" :key="r.id" :to="'/calc/'+r.id">
             <span><b>{{ r.name || 'Расчёт' }}</b><small>{{ r.client || 'Без клиента' }} · {{ date(r.updated_at) }}</small></span>
@@ -110,7 +111,7 @@ export default {
       <p v-else-if="!shown.length" class="muted empty" v-show="!loose.length">{{ drafts ? 'Черновиков не найдено.' : 'Рабочих заказов не найдено.' }}</p>
       <div v-else class="table-wrap">
         <table class="spec-t ord-t">
-          <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c" title="Материал изделий заказа: ALU — алюминий, ПВХ — пластик">Тип</th><th class="c">Изд.</th><th class="c">м²</th><th class="c">Сумма</th><th class="c">Оплачено</th><th class="c">Остаток</th><th class="c">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
+          <thead><tr><th>№</th><th class="c">Создан</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c" title="Материал изделий заказа: ALU — алюминий, ПВХ — пластик">Тип</th><th class="c">Изд.</th><th class="c">м²</th><th class="c">Сумма</th><th class="c">Оплачено</th><th class="c">Остаток</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
           <tbody>
             <template v-for="o in visible" :key="o.id">
             <tr tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: копия, замок, печать'"
@@ -118,8 +119,9 @@ export default {
                 @click="go($event, o)" @auxclick="$event.button === 1 && openTab('/orders/' + o.id)" @keydown.enter.self="go($event, o)" @contextmenu="openMenu($event, o)">
               <td class="ord-t__no"><button type="button" class="ord-x__tg" :class="{ 'is-open': open[o.id] }" :aria-expanded="!!open[o.id]"
                       :title="open[o.id] ? 'Скрыть изделия' : 'Показать изделия заказа'" @click.stop="toggleOpen(o)" @keydown.enter.stop>›</button><b :title="o.number">{{ String(o.number).startsWith('Ч-') ? '—' : shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td>
-              <td v-if="o.dealer_id" class="ord-t__cl"><em class="ord-dlrtag" title="Заказ дилера: клиент заказа — сам дилер">Дилер: {{ o.dealer_name || o.client_name }}</em><small v-if="o.end_client">для клиента: {{ o.end_client }}</small></td>
-              <td v-else class="ord-t__cl"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small></td>
+              <td class="c ord-t__date">{{ date(o.created_at) }}</td>
+              <td v-if="o.dealer_id" class="ord-t__cl"><em class="ord-dlrtag" title="Заказ дилера: клиент заказа — сам дилер">Дилер: {{ o.dealer_name || o.client_name }}</em><small v-if="o.end_client">для клиента: {{ o.end_client }}</small><small class="ord-mobile-info">{{ o.status_label }} · {{ money(o.total) }}</small></td>
+              <td v-else class="ord-t__cl"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small><small class="ord-mobile-info">{{ o.status_label }} · {{ money(o.total) }}</small></td>
               <td class="ord-t__obj"><span><em v-if="+o.is_object" class="ord-objtag" title="Объектовый заказ: свои условия в КП, график оплаты, ход работ по изделиям">объект</em>{{ o.object_address || (+o.is_object ? '' : '—') }}</span>
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
                 <small v-else-if="o.install_date && !['done', 'lost'].includes(o.status)" :class="{ 'is-today': o.install_date === todayIso, 'is-late': o.install_date < todayIso && o.status !== 'installing' }">монтаж {{ date(o.install_date) }}</small></td>
@@ -139,7 +141,6 @@ export default {
                 <span v-else-if="DEBT_FROM.includes(o.status)" class="ord-debt" title="Договор заключён — клиент должен">{{ money(rest(o)) }}</span>
                 <span v-else class="ord-none" title="Договора ещё нет — клиент пока ничего не должен">до договора</span>
               </td>
-              <td class="c ord-t__date">{{ date(o.created_at) }}</td>
               <td class="ord-t__act"><button type="button" class="ov-ib ov-ib--xs ord-t__more" :title="'Действия с заказом ' + shortNo(o.number)" aria-haspopup="menu"
                       :aria-expanded="!!(menu && menu.o.id === o.id)" @click.stop="openMenu($event, o, true)"><ico n="more"/></button></td>
             </tr>
@@ -171,8 +172,8 @@ export default {
             </tr>
             </template>
           </tbody>
-          <tfoot v-if="shown.length > 1"><tr><td colspan="5">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="c">{{ sum(shown, 'items_qty') || '' }}</td><td class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td class="c">{{ money(sum(shown, 'total')) }}</td>
-            <td class="c">{{ money(sum(shown, 'paid')) }}</td><td class="c ord-debt">{{ money(shownDebt) }}</td><td></td><td></td></tr></tfoot>
+          <tfoot v-if="shown.length > 1"><tr><td colspan="6">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="c">{{ sum(shown, 'items_qty') || '' }}</td><td class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td class="c">{{ money(sum(shown, 'total')) }}</td>
+            <td class="c">{{ money(sum(shown, 'paid')) }}</td><td class="c ord-debt">{{ money(shownDebt) }}</td><td></td></tr></tfoot>
         </table>
       </div>
       <!-- Длинный список рисуем частями — страница не тормозит при тысячах заказов -->
@@ -533,7 +534,7 @@ export default {
         leadBusy.value = false;
       }
     }
-    return { drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { showShop:computed(()=>!!auth.modules?.shop && can('shop','hr','reports','jobs','jobs.view')), drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

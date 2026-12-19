@@ -6707,3 +6707,84 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
 @media(max-width:900px) {
  .quick-fields .ctor-bar__main > .bar-f--sys:has(+ .bar-axis) { flex-basis:calc(100% - 85px); }
 }
+
+/* Orders: one primary toolbar, a compact line for secondary actions. */
+.card.ord.compact-orders { min-width:0; max-width:100%; gap:6px; padding:10px 12px; grid-template-columns:minmax(0,1fr); }
+.compact-orders .order-folders { margin:0; padding:2px; align-self:center; }
+.compact-orders .order-folders button { min-height:31px; padding:0 10px; }
+.compact-orders .ord__bar,.compact-orders .ord__tools,.ord-secondary,.compact-orders .ord-todo { gap:5px; min-width:0; align-items:center; }
+.compact-orders .ord__tools { flex:1 1 335px; margin:0; }
+.compact-orders .ord__bar .btn,.compact-orders .ord__q { min-height:35px; height:35px; padding:0 10px; font-size:13px; white-space:nowrap; }
+.compact-orders .ord__q { max-width:none; min-width:0; flex:1; padding-left:12px; background-image:none; }
+.ord-secondary { display:flex; flex-wrap:wrap; }
+.compact-orders .ord-todo { display:contents; }
+.compact-orders .ord-todo__t { color:var(--c-muted); font-size:11px; padding-left:5px; margin:0; }
+.compact-orders .ord-secondary :is(.ord-todo__chip,.ord__xall,summary) { min-height:27px; height:auto; font-size:11.5px; padding:3px 8px; gap:5px; cursor:pointer; border-radius:8px; }
+.compact-orders .ord-floor { margin-left:auto; }
+.ord-floor summary { color:var(--c-primary); font-weight:600; }
+.ord-floor[open] { flex-basis:100%; min-width:0; }
+.compact-orders .ord__filter,.compact-orders .ord-sum,.compact-orders .order-loose { margin:0; }
+.compact-orders .order-loose { padding:6px 10px; border-radius:8px; font-size:12px; }
+.compact-orders .ord-t>thead>tr>th,.compact-orders .ord-t>tbody>tr:not(.ord-x)>td { padding:6px; }
+.compact-orders .ord-t__st { min-width:115px; }
+.compact-orders .ord-t__cl { min-width:120px; }
+.compact-orders .ord-t__date { font-variant-numeric:tabular-nums; }
+.whip-head { display:flex; flex-wrap:wrap; gap:6px 15px; align-items:center; padding:10px 12px; border-radius:10px; background:var(--c-primary-soft); margin:6px 0; font-size:13px; }
+.whip-head strong,.whip-units>span>b { color:var(--c-primary); }
+.whip-head small { flex-basis:100%; color:var(--c-muted); }
+.whip-head [role=alert] { color:var(--c-danger); }
+.whip-units small,.whip-units>b,.whip-units span { display:block; white-space:nowrap; }
+.whip-units small { color:var(--c-muted); font-size:11px; }
+.sketch-btn,.sketch-file { display:flex; align-items:center; justify-content:center; gap:5px; color:var(--c-primary); background:var(--c-primary-soft); border:1px dashed var(--c-primary-line); padding:6px 10px; font-weight:600; font-size:12px; border-radius:10px; cursor:pointer; flex:none; }
+.sketch-btn { flex-direction:column; min-height:46px; white-space:nowrap; }
+.sketch-memo { font-size:12px; display:flex; gap:8px; align-items:center; }
+.sketch-memo input { flex:1; min-width:0; }
+.qc-dialog.sketch-import { width:min(820px,calc(100% - 20px)); max-height:92dvh; }
+.sketch-file { position:relative; min-height:46px; font-size:14px; }
+.sketch-file:focus-within { outline:2px solid var(--c-primary); }
+.sketch-file input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.sketch-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+.sketch-grid>* { min-width:0; }
+.sketch-grid canvas { width:100%; max-height:52dvh; object-fit:contain; background:var(--c-tint); border-radius:10px; }
+.sketch-grid form,.sketch-grid label { display:grid; gap:5px; font-size:12px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.sketch-grid form { gap:10px; }
+.sketch-grid :is(input:not([type=checkbox]),select,textarea) { min-width:0; width:100%; min-height:38px; font-size:15px; }
+.sketch-two,.sketch-three { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.sketch-three { grid-template-columns:1fr 1fr .65fr; }
+.sketch-picks,.sketch-scheme,.sketch-grid .sketch-ok,.sketch-scheme label { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.sketch-scheme svg { width:50px; height:54px; }
+.sketch-grid small { color:var(--c-muted); font-size:12px; }
+@media(max-width:720px) {
+ .card.ord.compact-orders { padding:7px; gap:5px; }
+ .compact-orders .ord__bar { display:grid; grid-template-columns:minmax(0,1fr) auto; }
+ .compact-orders .order-folders { width:100%; }
+ .compact-orders .order-folders button { flex:1; padding:0 4px; font-size:12px; gap:3px; }
+ .compact-orders .ord__tools { grid-column:1/-1; }
+ .compact-orders .ord__bar .btn { padding:0 6px; font-size:12px; }
+ .compact-orders .ord__bar .ord__fbtn { max-width:123px; white-space:normal; line-height:1.1; }
+ .compact-orders .ord__bar .ord__sumbtn { font-size:0; gap:0; width:34px; }
+ .compact-orders .ord__q { font-size:16px; }
+ .compact-orders .ord__q::placeholder { font-size:12px; }
+ .compact-orders .ord-secondary { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; }
+ .compact-orders .ord-secondary :is(button,details,span) { flex:none; white-space:nowrap; }
+ .compact-orders .ord-secondary:has(details[open]) { flex-wrap:wrap; }
+ .compact-orders .ord-t>tbody>tr>td { padding:5px; }
+ .sketch-grid { grid-template-columns:minmax(0,1fr); gap:10px; }
+ .sketch-grid canvas { max-height:26dvh; }
+ .sketch-grid :is(input:not([type=checkbox]),select,textarea) { font-size:16px; }
+ .sketch-btn { padding:5px; font-size:10px; }
+ .sketch-import .qc-dialog__inner { padding:12px; gap:8px; }
+}
+
+.compact-orders .ord-t__cl .ord-mobile-info { display:none; }
+@media(max-width:720px){
+ .compact-orders .ord-t__cl .ord-mobile-info { display:block; color:var(--c-primary); font-weight:600; }
+ .compact-orders .ord-t__cl { max-width:180px; white-space:normal; overflow-wrap:anywhere; }
+ .compact-orders .ord__bar .ord__fbtn { max-width:98px; }
+ .compact-orders .ord__bar .ord__fbtn span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+ .compact-orders .ord__bar .ord__fbtn i { display:none; }
+}
+@media(max-width:370px){
+ .compact-orders .ord__bar .ord__fbtn { width:36px; }
+ .compact-orders .ord__bar .ord__fbtn span { position:absolute; clip-path:inset(100%); width:1px; }
+}

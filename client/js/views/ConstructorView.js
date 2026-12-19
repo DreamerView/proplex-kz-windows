@@ -1,3 +1,4 @@
+import { whipPurchase } from '../whipPurchase.js';
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, shallowRef, triggerRef, toRaw } from 'vue';
 import { can, auth } from '../auth.js';
 import { useRoute, useRouter } from 'vue-router';
@@ -76,7 +77,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: { SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -540,7 +541,12 @@ export default {
               <button v-for="k in ITEM_KINDS" :key="k.v" type="button" role="menuitem" @click="addProd(k.v)">{{ ITEM_NAMES[k.v] }}</button>
             </div>
           </div>
+          <button type="button" class="sketch-btn" :disabled="adding || saving || orderLocked" @click="pop=''; sketchOpen=true" title="Создать окно или дверь по фото">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z" stroke-linejoin="round"/><circle cx="12" cy="13" r="4"/></svg>
+            По эскизу
+          </button>
         </nav>
+        <sketch-import v-if="sketchOpen" :current="c" :catalog="catalog" :adding="adding" @close="sketchOpen=false" @create="createSketch"/>
         <div class="stage__canvas" @click.self="select(null)" @pointerdown.capture="blurField">
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
           <!-- Что считаем: ПВХ или алюминий — крупно в углу чертежа, чтобы не перепутать -->
@@ -598,6 +604,9 @@ export default {
 
           </div>
         </div>
+        <label v-if="c.sketch_note != null" class="sketch-memo">Замечания к эскизу
+          <input v-model.trim="c.sketch_note" maxlength="500" :disabled="orderLocked" placeholder="Текст для проверки при расчёте">
+        </label>
         <!-- Что сейчас в изделии: профиль (ширины видимых частей) и заполнения по ячейкам -->
         <div v-if="result && vis.legend && !c.item" class="stage-legend" :class="{ 'is-flash': legendFlash }" :style="rowHold.leg ? { minHeight: rowHold.leg + 'px' } : null">
           <span>Профиль: <b>{{ result.system.name }}</b>, {{ result.system.depth_mm }} мм, {{ sysTag(result.system, true) }}</span>
@@ -1812,15 +1821,32 @@ export default {
         </div>
         <!-- Спецификация: строки по группам, у группы — сумма -->
         <div v-if="tab === 'bom'">
+          <div v-if="purchase.groups.length" class="whip-head">
+            <b>Закупка хлыстов · изделий {{ scopeQty }}</b>
+            <strong>{{ purchase.bars }} хлыст. <template v-if="canCost"> · {{ purchase.incomplete ? 'Неполная сумма' : money(purchase.total) }}</template></strong>
+            <button type="button" class="link-btn" @click="specScope=scopeNow; tab='cuts'">Раскрой и остатки ›</button>
+            <small>Только профильные материалы по карте раскроя, без вычета склада. Цены за метр. Стоимость изделия не меняется.</small>
+            <small v-if="purchase.incomplete && canCost" role="alert">Проверьте цены, длины и наличие расчёта для всех изделий.</small>
+          </div>
           <table class="spec-t spec-t--bom">
-            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r" title="С учётом отхода и раскроя">С отх.</th><th>Ед.</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
+            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r" title="Целые хлысты по раскрою или расход для других материалов">Заказать</th><th>Ед.</th><th class="r">Цена</th><th class="r">Закупка</th></tr></thead>
             <tbody v-for="g in bomGroups" :key="g.name">
-              <tr class="spec-t__grp"><td colspan="6">{{ g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? money(g.cost) : '' }}</td></tr>
+              <tr class="spec-t__grp"><td colspan="6">{{ g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? 'В изделии · ' + money(g.cost) : '' }}</td></tr>
               <tr v-for="b in g.rows" :key="b.key" :class="{ 'is-noprice': b.no_price }"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
                 <td class="spec-t__sku">{{ b.sku }}</td>
                 <td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
-                <td class="r">{{ num(b.net, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }}</td><td class="r">{{ num(b.qty, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }}</td><td class="muted">{{ b.unit }}</td>
+                <td class="r">{{ num(b.net, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }}</td><td class="r whip-units">
+                  <template v-if="purchase.byKey.has(b.key)">
+                    <span v-for="(r,i) in purchase.byKey.get(b.key)" :key="i">
+                      <small v-if="r.lam_var">{{ r.lam_var }}</small>
+                      <b>{{ r.bad ? r.reason : r.whips + ' × ' + num(r.whip/1000,3) + ' м' }}</b>
+                      <small v-if="!r.bad">{{ num(r.metres,3) }} м</small>
+                    </span>
+                    <small v-if="!purchase.byKey.get(b.key).length">Учтено по артикулу</small>
+                  </template>
+                  <template v-else>{{ num(b.qty, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }}</template>
+                </td><td class="muted">{{ b.unit }}</td>
                 <td class="r pe-cell">
                   <span v-if="!canCost" class="muted">—</span>
                   <span v-else-if="orderLocked" title="Заказ закрыт замком — цену не изменить"><span v-if="b.no_price" class="noprice-tag">нет цены</span><template v-else>{{ money(b.price) }}</template></span>
@@ -1845,7 +1871,13 @@ export default {
                     </div>
                     <p v-if="priceEdit.msg" class="alert alert--error">{{ priceEdit.msg }}</p>
                   </div>
-                </td><td class="r"><b>{{ canCost ? money(b.cost) : '—' }}</b></td>
+                </td><td class="r whip-units">
+                  <template v-if="canCost && purchase.byKey.has(b.key)">
+                    <b v-for="(r,i) in purchase.byKey.get(b.key)" :key="i">{{ r.cost == null ? r.reason : money(r.cost) }}</b>
+                    <small>В изделии {{ money(b.cost) }}</small>
+                  </template>
+                  <b v-else>{{ canCost ? money(b.cost) : '—' }}</b>
+                </td>
               </tr>
             </tbody>
             <tfoot v-if="canCost && scopeNow !== 'one'"><tr><td colspan="6">Себестоимость {{ scopeNow === 'all' ? 'всего расчёта (' + scopeQty + ' шт)' : 'за ' + qtyNow + ' шт' }}</td><td class="r"><b>{{ money(scopeCost) }}</b></td></tr></tfoot>
@@ -1881,15 +1913,16 @@ export default {
             </div>
           </section>
         </div>
+        <p v-if="tab==='cuts' && canCost && purchase.incomplete" class="muted small">Сумма закупки неполная. Проверьте длины, цены и расчёт изделий в спецификации.</p>
         <!-- Закуп по раскрою: целые хлысты, что из них уходит в окно (отрезки + отход) и что остаётся на складе (деловые остатки) -->
-        <div v-if="tab === 'cuts' && cutMoney.rows.length" class="cutv__money">
+        <div v-if="tab === 'cuts' && canCost && cutMoney.rows.length && !purchase.incomplete" class="cutv__money">
           <h4>Закуп профиля по раскрою ({{ scopeNow === 'all' ? 'весь расчёт, ' + scopeQty + ' шт' : scopeNow === 'qty' ? 'на ' + qtyNow + ' шт' : 'на 1 изделие' }})</h4>
           <table class="spec-t">
             <thead><tr><th>Профиль</th><th class="r">Чисто, м</th><th class="r">Хлыстов</th><th class="r">Закуп, м</th><th class="r">Закуп, сумма</th>
               <th class="r" title="Деловые остатки (не короче «деловой остаток от») — на склад">На склад, м</th><th class="r">На склад, сумма</th>
               <th class="r" title="Обрезки короче делового остатка, кант и пропилы">Отход, м</th><th class="r">Отход, сумма</th></tr></thead>
             <tbody><tr v-for="r in cutMoney.rows" :key="r.k"><td><b>{{ r.sku }}</b> <small class="muted">{{ r.name }}</small></td>
-              <td class="r">{{ num(r.net, 2) }}</td><td class="r">{{ r.whips }} × {{ num(r.whip / 1000, 1) }}</td><td class="r">{{ num(r.buy, 2) }}</td><td class="r">{{ money(r.buyS) }}</td>
+              <td class="r">{{ num(r.net, 2) }}</td><td class="r">{{ r.whips }} × {{ num(r.whip / 1000, 3) }}</td><td class="r">{{ num(r.buy, 2) }}</td><td class="r">{{ money(r.buyS) }}</td>
               <td class="r">{{ num(r.rem, 2) }}</td><td class="r">{{ money(r.remS) }}</td><td class="r">{{ num(r.waste, 2) }}</td><td class="r">{{ money(r.wasteS) }}</td></tr></tbody>
             <tfoot><tr><td colspan="4">Итого</td><td class="r"><b>{{ money(cutMoney.buy) }}</b></td><td></td><td class="r"><b>{{ money(cutMoney.rem) }}</b></td><td></td><td class="r"><b>{{ money(cutMoney.waste) }}</b></td></tr></tfoot>
           </table>
@@ -3875,14 +3908,14 @@ export default {
     // ----- Таблицы деталей расчёта -----
     /** Спецификация по группам (как идут в расчёте) с суммой группы. */
     /** На что показывать спецификацию и раскрой: one — одно изделие, qty — все его штуки, all — все изделия расчёта вместе. */
-    const specScope = ref('one');
+    const specScope = ref('auto');
     const scopeOpts = computed(() => {
       const o = [{ k: 'one', t: 'На 1 изделие', h: 'Расход на одну штуку этого изделия' }];
       if (qtyNow.value > 1) o.push({ k: 'qty', t: 'На ' + qtyNow.value + ' шт', h: 'Расход на все штуки этого изделия, раскрой — общий' });
       if (multiSave.value) o.push({ k: 'all', t: 'Весь расчёт', h: 'Все изделия расчёта вместе — как одно задание: общий расход, раскрой и остатки' });
       return o;
     });
-    const scopeNow = computed(() => (scopeOpts.value.some((o) => o.k === specScope.value) ? specScope.value : 'one'));
+    const scopeNow = computed(() => scopeOpts.value.some(o => o.k === specScope.value) ? specScope.value : (tab.value==='bom' ? scopeOpts.value[scopeOpts.value.length - 1].k : 'one'));
     const scopeSrc = computed(() => {
       if (!result.value) return [];
       if (scopeNow.value === 'one') return [{ r: result.value, q: 1 }];
@@ -3937,6 +3970,7 @@ export default {
         const k = String(b.key || b.sku + '|' + b.name + '|' + i);
         if (!map.has(k)) map.set(k, { ...b, key: k, net: 0, qty: 0, cost: 0 });
         const x = map.get(k);
+        if (+x.price !== +b.price) x.mixedPrice = true;
         x.net += (+b.net || 0) * q; x.qty += (+b.qty || 0) * q; x.cost += (+b.cost || 0) * q;
       }
       const rows = [...map.values()];
@@ -3964,6 +3998,7 @@ export default {
       for (const { r, q } of scopeSrc.value) { base += (+r.totals?.cost || 0) * q; raw += (r.bom || []).reduce((a, b) => a + (+b.cost || 0), 0) * q; }
       return base + bomScoped.value.reduce((a, b) => a + (+b.cost || 0), 0) - raw;
     });
+    const purchase = computed(() => whipPurchase(bomScoped.value, cutsScoped.value, scopeMiss.value));
     const bomGroups = computed(() => {
       const map = new Map();
       for (const [i, b] of bomScoped.value.entries()) {
@@ -6798,6 +6833,20 @@ export default {
     function nameFirst() {
       if (prods.value.length === 1 && !String(meta.name || '').trim()) meta.name = defaultName(0);
     }
+    const sketchOpen = ref(false);
+    function createSketch(product) {
+      if(adding.value || saving.value || orderLocked.value || orderId.value) return;
+      sketchOpen.value=false;
+      // An untouched initial placeholder should not become a second billable product.
+      if (prods.value.length===1 && !calcId.value && !meta.name && JSON.stringify(c.value)===savedJson) {
+        meta.name=product.name;
+        c.value=product.c;
+        selected.value=product.c.root.split?'0':'';
+        syncHandleOut();
+        return;
+      }
+      addProd('',product);
+    }
     const adding = ref(false);
     /** «+»: окно, сетка или стеклопакет — карточка сразу, открывается, когда посчитано (без пустого чертежа). */
     async function addProd(kind, given) {
@@ -7076,7 +7125,7 @@ export default {
       load();
     });
 
-    return { specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

@@ -2453,6 +2453,10 @@ final class Engine
             $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, $butt !== null ? 90 : 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
             $this->beadM += $len / 1000;
         }
+        // В D'oro правило glass_m даёт только наружный EPDM0001. Внутренний выбирается по таблице 4-1.
+        if ($this->isDoro() && empty($adj['seal']) && !$this->sealPulled && $this->sealRules && isset($pair[1])) {
+            $this->add($pair[1], 2 * ($gw + $gh) / 1000);
+        }
         if (empty($adj['seal']) && !$this->sealPulled && !$this->sealRules) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
         $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
         $part = [
@@ -2911,6 +2915,14 @@ final class Engine
         // Общий предел ширины системы — для поворотных створок; у откидной фрамуги — только её ограничение
         $maxW = $kind === 'tilt' && $lim ? (float)$lim['max_w'] : min((float)$s['max_sash_w'], $lim ? (float)$lim['max_w'] : INF);
         $maxH = min((float)$s['max_sash_h'], $lim ? (float)$lim['max_h'] : INF);
+        // Нули у новых карточек D'oro означают отсутствие паспортных данных.
+        // Не отменяем ограничения конкретного открывания и комплекта фурнитуры.
+        $doro = $this->isDoro();
+        if ($doro && min((float)$s['max_sash_w'], (float)$s['max_sash_h'], (float)$s['max_sash_kg']) <= 0) {
+            $this->warnOnce("D'oro: пределы створок заданы не полностью. До производства сверьте габариты и нагрузку с поставщиком.");
+            if ((float)$s['max_sash_w'] <= 0) $maxW = $lim ? (float)$lim['max_w'] : INF;
+            if ((float)$s['max_sash_h'] <= 0) $maxH = $lim ? (float)$lim['max_h'] : INF;
+        }
         $w = round($sash['w']);
         $h = round($sash['h']);
         $label = ['turn' => 'поворотная', 'tilt_turn' => 'поворотно-откидная', 'tilt' => 'откидная', 'door' => 'дверная', 'slide' => 'раздвижная'][$kind] ?? $kind;
@@ -2931,7 +2943,7 @@ final class Engine
         $hwKg = $kind === 'door' ? (float)($this->doorHw['max_sash_kg'] ?? INF) : (float)$this->hw['max_sash_kg'];
         // Алюминий с комплектами фурнитуры: нагрузку проверяет подбор комплекта (aluKit), а не набор ПВХ-фурнитуры изделия
         if (($s['material'] ?? 'pvc') === 'alu' && $this->catalog->hwKits()) $hwKg = INF;
-        $maxKg = min((float)$s['max_sash_kg'], $hwKg);
+        $maxKg = $doro && (float)$s['max_sash_kg'] <= 0 ? $hwKg : min((float)$s['max_sash_kg'], $hwKg);
         if ($kg > $maxKg) $this->warn("Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)');
     }
 
@@ -5256,6 +5268,40 @@ final class Engine
         $this->cuts[(int)$m['id']]['pieces'][] = ['len' => round($l, 1), 'label' => $label, 'angle' => 90];
     }
 
+    private function isDoro(): bool
+    {
+        return ($this->sys['material'] ?? '') === 'alu'
+            && str_starts_with((string)($this->sys['code'] ?? ''), 'DORO-')
+            && ($this->sys['brand'] ?? '') === "D'oro Aluminium";
+    }
+
+    // Масса на единицу учёта. Закладная = масса хлыста на метр × длина заготовки в метрах.
+    // CS45: 2-4, 2-6, 3, 7. AWD 65: 2-5, 2-6, 3-1…3-7.
+    private function doroUnitKg(array $a): float
+    {
+        $sku = (string)$a['sku'];
+        if ($a['unit'] === 'м') {
+            return match ($sku) {
+                'EPDM0001', 'EPDM0043' => 0.025, 'EPDM0002' => 0.042, 'EPDM0003' => 0.040,
+                'EPDM0004' => 0.054, 'EPDM0005' => 0.078, 'EPDM0057' => 0.026,
+                'EPDM7522' => 0.014, 'EPDM0024' => 0.009, 'EPDM0041' => 0.098,
+                default => 0.0,
+            };
+        }
+        if ($a['unit'] !== 'шт') return 0.0;
+        if (preg_match('/^(75[.]20-94|75[.]20-93|75[.]50-98|AWD75[.]043|AWD75[.]044)-L([0-9]+(?:[.][0-9]+)?)$/D', $sku, $parts)) {
+            $kgM = ['75.20-94' => 3.259, '75.20-93' => 3.388, '75.50-98' => 3.703, 'AWD75.043' => 0.546, 'AWD75.044' => 0.990];
+            return $kgM[$parts[1]] * (float)$parts[2] / 1000;
+        }
+        return match ($sku) {
+            '08.02-26.9' => 4.809 * 0.0416, '08.02-39.9' => 5.805 * 0.034,
+            'CS45.14' => 0.763 * 0.0269, 'CLS.00.W0160' => 0.011,
+            'PVC.WD.0002.L100' => 0.019, 'PVCP.WD65.001' => 0.032, 'PVCP.WD65.002' => 0.038,
+            'PVCP.WD65.003' => 0.020, 'PVCP.WD65.004' => 0.042, 'PVCP.WD65.005' => 0.004,
+            default => 0.0,
+        };
+    }
+
     private function add(?array $a, float $net, string $note = '', ?string $group = null, ?int $order = null, ?string $rule = null): void
     {
         if (!$a) return;
@@ -5263,6 +5309,13 @@ final class Engine
         if ((float)$a['price'] <= 0 && $a['unit'] === 'м' && (float)($a['weight_kg_m'] ?? 0) > 0 && ($this->sysNum('price_kg') ?? 0) > 0
             && ($a['system_id'] === null || (int)$a['system_id'] === (int)$this->sys['id'])) {
             $a['price'] = round((float)$a['weight_kg_m'] * $this->priceKgTenge(), 2);
+        } elseif ((float)$a['price'] <= 0 && $this->isDoro() && (int)$a['system_id'] === (int)$this->sys['id']
+            && ($this->sysNum('price_kg') ?? 0) > 0) {
+            $mass = $this->doroUnitKg($a);
+            if ($mass > 0) {
+                $a['price'] = round($mass * $this->priceKgTenge(), 2);
+                $note = trim($note . ' (по массе, ' . round($mass * 1000, 3) . ' г/' . $a['unit'] . ')');
+            }
         }
         // Профиль в массе и протянутый уплотнитель — доплата к цене и пометка в наименовании (отдельная строка в закупке)
         if (in_array($a['role'], ['frame', 'sash', 'sash_out', 'mullion', 'threshold', 'threshold_pvc', 'bead', 'addon', 'fac_press', 'fac_cap'], true)) {
@@ -5389,7 +5442,7 @@ final class Engine
         }
         if ($u['articles']) {
             $n = count($u['articles']);
-            $out[] = "Артикулы-ориентиры ($n поз.), которых нет в каталоге поставщика: " . implode(', ', array_slice($u['articles'], 0, 12)) . ($n > 12 ? '…' : '')
+            $out[] = ($this->isDoro() ? "Требуется сверка комплектации ($n поз.): " : "Артикулы-ориентиры ($n поз.), которых нет в каталоге поставщика: ") . implode(', ', array_slice($u['articles'], 0, 12)) . ($n > 12 ? '…' : '')
                 . ' — замените на артикулы поставщика или подтвердите в «Материалах и ценах»';
         }
         return $out;

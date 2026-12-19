@@ -78,6 +78,7 @@ $router->add('GET', '/calculations/{id}', CalcController::show(...), 'orders|ord
 $router->add('PUT', '/calculations/{id}', CalcController::update(...), 'calc');
 $router->add('DELETE', '/calculations/{id}', CalcController::destroy(...), 'calc');
 $router->add('POST', '/calculations/{id}/duplicate', CalcController::duplicate(...), 'calc');
+$router->add('POST', '/orders/{id}/recalc', CalcController::recalcOrder(...), 'calc');
 
 // Клиенты
 $router->add('GET', '/clients', CrmController::clients(...), 'clients|orders|orders.view');

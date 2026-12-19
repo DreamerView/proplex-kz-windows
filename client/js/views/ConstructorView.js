@@ -455,7 +455,7 @@ export default {
                 :title="'Изделие = проём − монтажные зазоры (бок / верх / низ, мм)' + (c.addons?.length ? ' − доборы' : '')">
             <span class="stage-note__in">изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template></span></span>
           <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
-          <button v-if="!orderLocked" type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие">⟳</button>
+          <button v-if="!orderLocked" type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие; изделие из заказа — пересчитать и сохранить все позиции заказа">⟳</button>
           <span class="stage__pops">
             <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'help' }" @click.stop="pop = pop === 'help' ? '' : 'help'" title="Как работать с чертежом">?</button>
             <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Что показывать на экране">⚙</button>
@@ -2180,7 +2180,8 @@ export default {
     /** «Обновить расчёт»: свежие цены и справочники с сервера → пересчёт изделия и спецификации. */
     const refreshing = ref(false);
     const refreshMsg = ref('');
-    async function refreshAll() {
+    /** manual — нажали ⟳ (событие щелчка): тогда и весь заказ; справочник сменили в другой вкладке — только открытое изделие. */
+    async function refreshAll(manual) {
       if (orderLocked.value) return;
       refreshing.value = true;
       refreshMsg.value = '';
@@ -2190,7 +2191,24 @@ export default {
         staleOthers(); // другие изделия списка — тоже по свежим ценам (в фоне)
         await recalc(true);
         refreshMsg.value = '✓ цены и справочники обновлены';
-        setTimeout(() => (refreshMsg.value = ''), 3000);
+        // Изделие из заказа: все позиции заказа — заново по свежим ценам, с записью (открытое — его сохранённая версия;
+        // несохранённые правки остаются на экране до «Сохранить»)
+        const oid = !!manual && !dealer && (orderId.value || calcHome.value);
+        if (oid) {
+          try {
+            const r = (await api.recalcOrder(oid)).data;
+            const ch = r.changed || [];
+            refreshMsg.value = `✓ цены обновлены · в заказе пересчитано ${r.items} поз.` + (ch.length ? `, изменилась цена: ${ch.length}` : ', цены те же')
+              + (r.errors?.length ? ` · не пересчитано: ${r.errors.map((x) => x.name + ' — ' + x.error).join('; ')}` : '');
+            if (orderId.value) capi.order(orderId.value).then((o) => (orderInfo.value = o.data)).catch(() => {});
+            if (calcId.value && ch.some((x) => +x.id === +calcId.value) && JSON.stringify(c.value) === savedJson) {
+              savedItem.value = { total: +t.value.price_total || 0, qty: +t.value.quantity || 1 };
+            }
+          } catch (e) {
+            refreshMsg.value = '✓ цены обновлены · заказ: ' + e.message;
+          }
+        }
+        setTimeout(() => (refreshMsg.value = ''), oid ? 8000 : 3000);
       } catch (e) {
         refreshMsg.value = e.message;
       } finally {

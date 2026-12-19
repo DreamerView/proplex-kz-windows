@@ -122,6 +122,43 @@ final class CalcController
         return ['deleted' => $id];
     }
 
+    /**
+     * POST /orders/{id}/recalc — «Обновить» в конструкторе: все позиции заказа заново по текущим ценам и справочникам,
+     * как «Сохранить» у каждой (с теми же наценками и названиями). Записываются и попадают в журнал заказа только позиции,
+     * у которых что-то изменилось. Зафиксированный заказ (договор) не трогаем: цены клиента в нём не меняются.
+     * → {items, changed: [{id, name, was, now}], errors: [{id, name, error}]}.
+     */
+    public static function recalcOrder(Request $r, array $p): array
+    {
+        $oid = (int)$p['id'];
+        \App\Orders::assertUnlocked($oid);
+        if (\App\Orders::isFrozen($oid)) {
+            throw new HttpException('Спецификация заказа зафиксирована (договор) — цены позиций не пересчитываются. Состав и себестоимость для цеха — «Обновить по текущим справочникам» в заказе', 409);
+        }
+        $s = Database::pdo()->prepare('SELECT * FROM ' . Database::table('calculations') . ' WHERE order_id = ? ORDER BY position, id');
+        $s->execute([$oid]);
+        $changed = [];
+        $errors = [];
+        $rows = $s->fetchAll();
+        foreach ($rows as $old) {
+            $con = json_decode((string)$old['construction'], true);
+            if (!is_array($con)) continue;
+            try {
+                [$d] = self::payload(['name' => $old['name'], 'client' => $old['client'], 'construction' => $con, 'order_id' => $oid], $old);
+            } catch (\Throwable $e) {
+                $errors[] = ['id' => (int)$old['id'], 'name' => $old['name'], 'error' => $e->getMessage()];
+                continue;
+            }
+            if (abs((float)$d['total_price'] - (float)$old['total_price']) < 0.005 && abs((float)$d['total_cost'] - (float)$old['total_cost']) < 0.005
+                && $d['snapshot'] === $old['snapshot']) continue;
+            $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
+            Database::pdo()->prepare('UPDATE ' . Database::table('calculations') . " SET $set WHERE id = ?")->execute([...array_values($d), (int)$old['id']]);
+            self::afterSave((int)$old['id'], $d, 'update', $old);
+            $changed[] = ['id' => (int)$old['id'], 'name' => $old['name'], 'was' => (float)$old['total_price'], 'now' => (float)$d['total_price']];
+        }
+        return ['data' => ['items' => count($rows), 'changed' => $changed, 'errors' => $errors]];
+    }
+
     /** Копия позиции (в тот же заказ). */
     public static function duplicate(Request $r, array $p): array
     {

@@ -57,6 +57,8 @@ const HW_NOTE = {
   handle: 'Окно — середина створки, дверь — ≈1000 мм от низа створки',
   kit: 'Доп. прижимы и комплектация — в документе «Комплектация»',
 };
+/** Длина контура SVG-пути (мм): периметр фигурного стеклопакета. */
+const pathLen = (d) => { try { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); return p.getTotalLength(); } catch (e) { return 0; } };
 const readLs = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch (e) { return def; } };
 const JV = Symbol('jobView');
 /** Упаковка заказа коротко (заказ дилера): «РАСТАХ. · ЗАПАК.»; «не растахозивать / не запакетить» — не пишем. */
@@ -188,10 +190,12 @@ const JobDoc = {
       <!-- Остекление: по формулам — вид стекла крупно и цветом (бронза, энергосберегающее…), чтобы в цеху не перепутали; штапик — ниже -->
       <template v-if="k === 'glass'">
         <table class="table table--dense sheet-table jv-gl">
-          <thead><tr><th class="c">№</th><th class="c">Ширина</th><th class="c">Высота</th><th class="c">Кол-во</th><th>Изделие / ячейка</th></tr></thead>
+          <thead><tr><th class="c">№</th><th class="c">Ширина</th><th class="c">Высота</th><th class="c">Кол-во</th><th class="c" title="Периметр одного стеклопакета, м">Периметр, м</th>
+            <th class="c" title="Площадь одного стеклопакета, м²">Площадь 1 шт, м²</th><th class="c">Площадь, м²</th><th>Изделие / ячейка</th></tr></thead>
           <tbody v-for="gr in glassGroups" :key="gr.key">
-            <tr class="jv-gl__h"><td colspan="5"><span class="gl-tag" :class="'gl-tag--' + gr.type">{{ gr.typeT }}</span> <b class="jv-gl__f">{{ gr.title }}</b> <span class="muted">· {{ gr.qty }} шт</span></td></tr>
+            <tr class="jv-gl__h"><td colspan="8"><span class="gl-tag" :class="'gl-tag--' + gr.type">{{ gr.typeT }}</span> <b class="jv-gl__f">{{ gr.title }}</b> <span class="muted">· {{ gr.qty }} шт · {{ num(gr.area, 3) }} м²</span></td></tr>
             <tr v-for="g in gr.items" :key="g.i"><td class="c">{{ g.i }}</td><td class="c"><b>{{ g.w }}</b></td><td class="c"><b>{{ g.h }}</b></td><td class="c">{{ g.qty }}</td>
+              <td class="c">{{ num(g.perim, 3) }}</td><td class="c">{{ num(g.area1, 3) }}</td><td class="c">{{ num(g.area1 * g.qty, 3) }}</td>
               <td class="small"><svg v-if="g.contour || g.bars" class="gl-mini" :viewBox="'-10 -10 ' + (+g.w + 20) + ' ' + (+g.h + 20)" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
                   <path v-if="g.contour" :d="g.contour" class="gl-mini__g"/><rect v-else :width="g.w" :height="g.h" class="gl-mini__g"/>
                   <template v-if="g.bars"><line v-for="(x, k) in g.bars.v_pos" :key="'v' + k" :x1="x" :y1="g.bars.v_seg ? g.bars.v_seg[k][0] : 0" :x2="x" :y2="g.bars.v_seg ? g.bars.v_seg[k][1] : g.h" :stroke="g.bars.hex" class="gl-mini__b"/>
@@ -199,6 +203,8 @@ const JobDoc = {
                 {{ g.marks.join('; ') }}<div v-if="g.shape_note" class="shape-note">▱ фигурный — {{ g.shape_note }}<span class="muted"> (ширина × высота — габарит)</span></div>
                 <div v-if="g.bars" class="bars-note">▦ {{ g.bars.text }}</div></td></tr>
           </tbody>
+          <tfoot v-if="glassGroups.length"><tr class="jv-gl__tot"><td colspan="3">Итого</td><td class="c"><b>{{ glassTotal.qty }}</b></td><td class="c"><b>{{ num(glassTotal.perim, 3) }}</b></td><td></td>
+            <td class="c"><b>{{ num(glassTotal.area, 3) }}</b></td><td></td></tr></tfoot>
         </table>
         <!-- Штапик: на экране свёрнут (щелчок по заголовку раскрывает), в печати — всегда -->
         <section class="jv-fold" :class="{ 'is-open': folds.bead }">
@@ -877,14 +883,20 @@ export default {
         let gr = out.find((x) => x.key === key);
         if (!gr) {
           const type = panel ? 'panel' : glassType(g.formula + ' ' + (g.name || ''));
-          gr = { key, title: panel ? g.name : g.formula, type, typeT: panel ? 'Панель' : GLASS_TYPES[type], qty: 0, items: [] };
+          gr = { key, title: panel ? g.name : g.formula, type, typeT: panel ? 'Панель' : GLASS_TYPES[type], qty: 0, area: 0, items: [] };
           out.push(gr);
         }
+        // Периметр и площадь одного стеклопакета (как в списке стеклопакетов RasKon): фигурный — по контуру
+        const area1 = +g.area > 0 ? +g.area : (+g.w * +g.h) / 1e6;
+        const perim = (g.contour ? pathLen(g.contour) : 0) || 2 * (+g.w + +g.h);
         gr.qty += +g.qty || 0;
-        gr.items.push({ ...g, i: ++i });
+        gr.area += area1 * (+g.qty || 0);
+        gr.items.push({ ...g, i: ++i, area1, perim: perim / 1000 });
       }
       return out;
     });
+    const glassTotal = computed(() => glassGroups.value.reduce((a, gr) => ({ qty: a.qty + gr.qty, area: a.area + gr.area,
+      perim: a.perim + gr.items.reduce((x, g) => x + g.perim * (+g.qty || 0), 0) }), { qty: 0, area: 0, perim: 0 }));
     // Свёрнутые разделы (штапик, обозначения отверстий) и крупный эскиз изделия — только на экране
     const folds = ref(readLs(FOLD_KEY, {}) || {});
     function toggleFold(k) {
@@ -898,7 +910,7 @@ export default {
     provide('jobLabels', { job, sheets, labelsPrint });
     // Документам (JobDoc) — данные задания и помощники
     provide(JV, { job, sheets, DOCS, DESC, color, zoom, zoomTo, folds, toggleFold, DRILL_DOC, drillDocPage, DRILL_LEGEND, HW_NOTE, groupBars, shapeName,
-      meshTotal, meshCount, kitGroups, num, date, meshCut, mosqArts, mqKit, mqWarn, clothList, meshCards, meshesOf, kitName, weldGroups, glassGroups, PC_SHAPE, packShort });
+      meshTotal, meshCount, kitGroups, num, date, meshCut, mosqArts, mqKit, mqWarn, clothList, meshCards, meshesOf, kitName, weldGroups, glassGroups, glassTotal, PC_SHAPE, packShort });
     return { BOARD_HINT, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,

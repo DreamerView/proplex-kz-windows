@@ -5764,7 +5764,7 @@ export default {
       // масса: всё изделие (профиль, стекло, фурнитура) и отдельно заполнения — на одно изделие
       const glassKg = (r.geometry?.cells || []).reduce((a, ce) => a + (ce.parts || []).reduce((b, p) => b + (+p.kg || 0), 0), 0);
       return { name: name || 'Изделие', quantity: +r.totals?.quantity || 1, geometry: r.geometry, description: r.description || {}, hardware, profiles,
-        weight: +r.totals?.weight_kg || 0, glass_kg: Math.round(glassKg * 10) / 10 };
+        weight: +r.totals?.weight_kg || 0, glass_kg: Math.round(glassKg * 10) / 10, area: +r.totals?.area_m2 || 0 };
     }
     async function openDrawing() {
       if (!result.value) return;

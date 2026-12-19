@@ -761,7 +761,7 @@ export default {
       const items = dwgItems.value.map((it) => {
         const sn = it.snapshot, glassKg = (sn.geometry.cells || []).reduce((a, ce) => a + (ce.parts || []).reduce((b, p) => b + (+p.kg || 0), 0), 0);
         return { name: it.name || 'Изделие', quantity: +it.quantity || 1, geometry: sn.geometry, description: sn.description || {}, hardware: [], profiles: [],
-          weight: +sn.totals?.weight_kg || 0, glass_kg: Math.round(glassKg * 10) / 10 };
+          weight: +sn.totals?.weight_kg || 0, glass_kg: Math.round(glassKg * 10) / 10, area: +sn.totals?.area_m2 || 0 };
       });
       try {
         localStorage.setItem('drawing.draft', JSON.stringify({ ts: new Date().toISOString(), manager: '', client: o.value.client?.name || '', address: o.value.object_address || '', items }));

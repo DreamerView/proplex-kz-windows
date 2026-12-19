@@ -42,7 +42,7 @@ export default {
       <article v-if="mode === 'compact'" class="dwg dwg--compact">
         <header class="dwg__head">
           <div><b>{{ company || 'Чертёж' }}</b><span v-if="company"> · чертёж изделий</span></div>
-          <div>изделий: {{ d.items.length }}, всего {{ qtyAll }} шт<template v-if="kgAll"> · масса ≈ {{ kg(kgAll) }} кг</template> · {{ date(d.ts) }}</div>
+          <div>изделий: {{ d.items.length }}, всего {{ qtyAll }} шт · площадь {{ m2(areaAll) }} м²<template v-if="kgAll"> · масса ≈ {{ kg(kgAll) }} кг</template> · {{ date(d.ts) }}</div>
         </header>
         <div class="dwg__grid" :style="{ gridTemplateColumns: 'repeat(' + cols + ', 1fr)' }">
           <section v-for="(it, i) in d.items" :key="i" class="dwg-card">
@@ -53,6 +53,7 @@ export default {
               <div>{{ it.description.glass }} · {{ it.description.color }}</div>
               <div>{{ it.description.opening }}<template v-if="it.description.extras">; {{ it.description.extras }}</template></div>
               <div v-if="it.description.splits">Деления: {{ it.description.splits }}</div>
+              <div>Площадь изделия {{ m2(areaOf(it)) }} м²<template v-if="it.quantity > 1"> · на {{ it.quantity }} шт {{ m2(areaOf(it) * it.quantity) }} м²</template></div>
               <div v-if="it.weight || it.glass_kg">Масса ≈ {{ kg(it.weight) }} кг<template v-if="it.glass_kg">, в т. ч. заполнения ≈ {{ kg(it.glass_kg) }} кг</template></div>
               <div v-if="it.hardware.length" class="dwg-card__hw">{{ it.hardware.join('; ') }}</div>
               <div v-if="sections && it.profiles?.length" class="dwg-card__pr">Профили: {{ it.profiles.map((p) => p.role.toLowerCase() + ' ' + p.sku).join(', ') }}</div>
@@ -76,7 +77,8 @@ export default {
           <div>Размеры и открывание согласованы: <span></span> подпись <span class="dwg__date"></span> дата</div>
           <div v-if="d.manager">Менеджер: {{ d.manager }}</div>
         </footer>
-        <p class="dwg__note">Размеры в мм. Вид изнутри помещения. Чертёж без цен — стоимость в коммерческом предложении.</p>
+        <p class="dwg__note">Размеры в мм. Вид изнутри помещения. Чертёж без цен — стоимость в коммерческом предложении. Общая площадь {{ m2(areaAll) }} м².
+          <b>Контрольная проверка размеров остаётся за клиентом!</b></p>
       </article>
 
       <!-- Подробно: лист на изделие -->
@@ -107,6 +109,7 @@ export default {
             <tr><th>Цвет</th><td>{{ it.description.color }}</td><th>Заполнение</th><td>{{ it.description.glass }}</td></tr>
             <tr><th>Открывание</th><td>{{ it.description.opening }}</td><th>Дополнительно</th><td>{{ it.description.extras || '—' }}</td></tr>
             <tr v-if="it.description.splits"><th>Деления, мм</th><td colspan="3">{{ it.description.splits }}</td></tr>
+            <tr><th>Площадь изделия</th><td colspan="3">{{ m2(areaOf(it)) }} м²<template v-if="it.quantity > 1"> · на {{ it.quantity }} шт {{ m2(areaOf(it) * it.quantity) }} м²</template></td></tr>
             <tr v-if="it.weight || it.glass_kg"><th>Масса изделия</th><td>{{ it.weight ? '≈ ' + kg(it.weight) + ' кг' : '—' }}<template v-if="it.quantity > 1 && it.weight"> · на {{ it.quantity }} шт ≈ {{ kg(it.weight * it.quantity) }} кг</template></td>
               <th>Масса заполнений</th><td>{{ it.glass_kg ? '≈ ' + kg(it.glass_kg) + ' кг' : '—' }}</td></tr>
             <tr v-if="it.hardware.length"><th>Фурнитура</th><td colspan="3">{{ it.hardware.join('; ') }}</td></tr>
@@ -121,7 +124,8 @@ export default {
             <div>Размеры и открывание согласованы: <span></span> подпись <span class="dwg__date"></span> дата</div>
             <div v-if="d.manager">Менеджер: {{ d.manager }}</div>
           </footer>
-          <p class="dwg__note">Размеры в мм. Вид изнутри помещения, если не указано иное. Чертёж без цен — стоимость в коммерческом предложении.</p>
+          <p class="dwg__note">Размеры в мм. Вид изнутри помещения, если не указано иное. Чертёж без цен — стоимость в коммерческом предложении.
+            <b>Контрольная проверка размеров остаётся за клиентом!</b></p>
         </article>
       </template>
       <div v-if="zoom" class="dwg-zoom no-print" @click="zoom = null"><figure><img :src="zoom.src" :alt="zoom.sku"><figcaption>{{ zoom.sku }} · щёлкните, чтобы закрыть</figcaption></figure></div>
@@ -148,6 +152,10 @@ export default {
     const kg = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
     const kgAll = computed(() => (d.value?.items || []).reduce((a, it) => a + (+it.weight || 0) * (+it.quantity || 1), 0));
     const qtyAll = computed(() => (d.value?.items || []).reduce((a, it) => a + (+it.quantity || 1), 0));
+    /** Площадь изделия, м²: из расчёта, у старых снимков — по габариту. */
+    const areaOf = (it) => +it.area || ((+it.geometry?.width || 0) * (+it.geometry?.height || 0)) / 1e6;
+    const areaAll = computed(() => (d.value?.items || []).reduce((a, it) => a + areaOf(it) * (+it.quantity || 1), 0));
+    const m2 = (v) => (Math.round(v * 1000) / 1000).toFixed(3).replace('.', ',');
     /** Профили всех изделий без повторов: у каждого — в каких изделиях (по номерам) он стоит. */
     const allProfiles = computed(() => {
       const m = new Map();
@@ -172,6 +180,6 @@ export default {
       fetch(ALU_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) known.value = new Set(a); }).catch(() => {});
       try { company.value = (await api.kpDraft(false)).data?.company?.company_name || ''; } catch { /* шапка без названия фирмы */ }
     });
-    return { d, error, company, both, table, sections, zoom, thermo, tinted, hasThermo, kg, kg3, kgAll, mode, cols, rows, qtyAll, allProfiles, img, hasImg, date, print: () => window.print() };
+    return { d, error, company, both, table, sections, zoom, thermo, tinted, hasThermo, kg, kg3, kgAll, mode, cols, rows, qtyAll, areaOf, areaAll, m2, allProfiles, img, hasImg, date, print: () => window.print() };
   },
 };

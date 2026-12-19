@@ -164,6 +164,13 @@ export function calculate(s){
 
 export default {
   name:'DoroCheck',
+  props:{start:{type:Object,default:null}},
+  created(){
+    if(!this.start)return;
+    const {k,i,w,h}=this.start;
+    this.k=k;this.i=i;
+    if(w>0 && h>0){this.w=w;this.h=h;this.x=w/2;this.y=h/2}
+  },
   data:()=>({sheets,titles,stocks,k:'CS45',i:0,w:1400,h:2100,x:700,y:900,t:24,n:4,m:2,rail:2004,post:1004,angle:30}),
   computed:{
     sizes(){return this.k==='CS45'||this.k==='GOLD'},

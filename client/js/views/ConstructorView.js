@@ -161,7 +161,10 @@ export default {
                 <option v-for="a in accList('mosquito')" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}</option></select></label>
           </template>
           <label v-if="!c.item" class="bar-f bar-f--sys" title="Профильная система"><span>Система</span>
-            <select v-model.number="c.system_id">
+            <select :value="c.system_id" @change="pickProfile($event.target)">
+              <optgroup v-if="checkProfiles.length" label="Алюминий · проверка без цены">
+                <option v-for="p in checkProfiles" :key="p.code" :value="'check:'+p.code">{{ p.name }} · проверка</option>
+              </optgroup>
               <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ sysTag(s) }}</option></optgroup>
             </select></label>
           <!-- Ось фурнитурного паза изделия: щелчок — 9 ↔ 13 мм, фурнитура всех створок подбирается под неё -->
@@ -1438,7 +1441,7 @@ export default {
               <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
             <div class="alu-dlg__body">
               <button v-if="!attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "D'oro · Проверка узлов" }}</button>
-              <doro-check v-if="aluTab === 'doro' && !attachTo" />
+              <doro-check v-if="aluTab === 'doro' && !attachTo" :start="checkStart" />
               <div v-if="aluTab !== 'doro'" class="seg alu-dlg__tabs">
                 <button v-for="g in aluGroups" :key="g.id" type="button" :class="{ 'is-active': aluTab === g.id }" @click="aluTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
                 <button v-if="!attachTo" type="button" :class="{ 'is-active': aluTab === 'shape' }" title="Арки, трапеции, треугольники — глухие фигурные витражи" @click="aluTab = 'shape'">Нестандартные <small>{{ SHAPE_TPLS.length }}</small></button>
@@ -2636,7 +2639,44 @@ export default {
       pvcDlg.value = false;
     }
     const aluGroups = computed(() => ALU_GROUPS.map((g) => ({ ...g, n: ALU_TEMPLATES.filter((t) => t.group === g.id).length })));
-    watch(aluDlg, open => { if (!open && aluTab.value === 'doro') aluTab.value = 'door'; });
+    // Never pass a catalogue-only choice to the order or its pricing watcher.
+    const checkStart = ref(null);
+    const checkProfiles = computed(() => {
+      if (dealer || orderId.value) return [];
+      const active = new Set((catalog.value?.systems || []).map(s => s.code));
+      return [
+        ['DORO-CS45', "D'oro CS45 · окна", 'CS45', 0],
+        ['DORO-CS45-D', "D'oro CS45 · двери", 'CS45', 3],
+        ['DORO-AWD65-54', "D'oro AWD 65 · окно 54", 'AWD', 0],
+        ['DORO-AWD65-63', "D'oro AWD 65 · окно 63", 'AWD', 1],
+        ['DORO-AWD65-76', "D'oro AWD 65 · окно 76", 'AWD', 2],
+        ['DORO-AWD65-Z', "D'oro AWD 65 · дверь Z внутрь", 'AWD', 3],
+        ['DORO-AWD65-T', "D'oro AWD 65 · дверь T наружу", 'AWD', 4],
+        ['GOLD-45-W', 'GOLD 45 · окна', 'GOLD', 0],
+        ['GOLD-45-D', 'GOLD 45 · двери', 'GOLD', 3],
+        ['GF50-STD', 'GF 50 · фасад', 'GF', 0],
+      ].filter(([code]) => !active.has(code)).map(([code,name,k,i]) => ({code,name,k,i}));
+    });
+    function pickProfile(select) {
+      if (!select.value.startsWith('check:')) {
+        const id = Number(select.value);
+        if (id > 0) c.value.system_id = id;
+        return;
+      }
+      const p = checkProfiles.value.find(p => 'check:'+p.code === select.value);
+      select.value = String(c.value.system_id);
+      if (!p) return;
+      checkStart.value = { k:p.k, i:p.i, w:+c.value.width, h:+c.value.height };
+      attachTo.value = null;
+      aluTab.value = 'doro';
+      aluDlg.value = true;
+    }
+    watch(aluDlg, open => {
+      if (!open) {
+        checkStart.value = null;
+        if (aluTab.value === 'doro') aluTab.value = 'door';
+      }
+    });
     const aluList = computed(() => ALU_TEMPLATES.filter((t) => t.group === aluTab.value));
     const aluNoSys = computed(() => !!c.value && !aluSystemFor(aluTab.value === 'shape' ? 'window' : aluTab.value));
     const aluSetCur = computed(() => DOOR_SETS.find((d) => d.id === aluSet.value) || DOOR_SETS[0]);
@@ -6812,7 +6852,7 @@ export default {
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
       draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      wideTop, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      wideTop, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, checkProfiles, pickProfile, checkStart, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

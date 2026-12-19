@@ -26,7 +26,7 @@ export default {
           <option v-for="o in lookups[SELECTS[s.type]]" :key="o.id" :value="o.id">{{ o.name }}{{ o.formula ? ' — ' + o.formula : '' }}</option>
         </select>
         <input v-else :type="s.type === 'number' || s.type === 'number_opt' ? 'number' : 'text'" step="any" :value="fieldVal(s)" :class="{ 'is-invalid': errs[s.id] }"
-               :placeholder="s.type === 'number_opt' ? (OPT_PH[s.skey] || 'как общая') : null" @input="onInput(s, $event.target.value)" @change="save(s, $event.target.value)">
+               :placeholder="s.type === 'number_opt' ? (OPT_PH[s.skey] || (s.skey.startsWith('sysdef_') ? 'не задано — как раньше' : 'как общая')) : null" @input="onInput(s, $event.target.value)" @change="save(s, $event.target.value)">
         <small v-if="errs[s.id]" class="error setting__err" role="alert">{{ errs[s.id] }}</small>
         <small v-else-if="notes[s.id]" class="muted setting__err">{{ notes[s.id] }}</small>
       </label>

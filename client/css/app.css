@@ -6256,3 +6256,8 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .wiz__facts li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
 .wiz__sum { margin-right: auto; }
 @media (max-width: 640px) { .wiz__body { grid-template-columns: 1fr; } }
+
+/* Общие правила всех систем (v178) */
+.shared-dlg { width: min(640px, 96vw); }
+.shared-dlg__body { padding: 12px 16px; display: grid; gap: 10px; max-height: 70vh; overflow: auto; }
+.bases__shared { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; }

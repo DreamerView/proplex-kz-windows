@@ -72,7 +72,27 @@ final class Catalog
 
     public function system(int $id): array
     {
-        return $this->byId('systems', $id, 'Профиль') ?? throw new HttpException('Профильная система не найдена', 422);
+        $s = $this->byId('systems', $id, 'Профиль') ?? throw new HttpException('Профильная система не найдена', 422);
+        return self::withShared($s, $this->settings());
+    }
+
+    /** Общие правила для всех систем (миграция 117): поле системы, которое можно оставить пустым, и встроенное значение, если пусто и общее. */
+    public const SHARED = [
+        'weld_allow' => 3, 'mullion_add' => 3, 'glass_gap' => 0, 'bead_add' => null, 'bead_butt' => null,
+        'reinf_inset' => 60, 'reinf_inset_sash' => null, 'reinf_inset_mullion' => 20, 'reinf_inset_sq' => null,
+        'threshold_add' => 0, 'threshold_overlap' => null,
+    ];
+
+    /** Пустое поле системы — общее значение для её материала (Настройки: sysdef_pvc_* / sysdef_alu_*), иначе встроенное. Своё значение системы важнее. */
+    public static function withShared(array $s, array $set): array
+    {
+        $mat = ($s['material'] ?? 'pvc') === 'alu' ? 'alu' : 'pvc';
+        foreach (self::SHARED as $f => $def) {
+            if (array_key_exists($f, $s) && $s[$f] !== null && $s[$f] !== '') continue;
+            $v = trim((string)($set["sysdef_{$mat}_{$f}"] ?? ''));
+            $s[$f] = $v !== '' && is_numeric($v) ? $v : ($def === null ? null : (string)$def);
+        }
+        return $s;
     }
 
     public function glass(int $id): ?array

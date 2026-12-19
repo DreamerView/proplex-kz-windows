@@ -3,6 +3,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money } from '../format.js';
 import ProfileSection from '../components/ProfileSection.js';
+import SettingsForm from '../components/SettingsForm.js';
 
 const TABS = { params: 'Параметры', profiles: 'Профили', reinf: 'Армирование', glass: 'Штапики и заполнения', openings: 'Открывания', hardware: 'Фурнитура', addons: 'Доборы', colors: 'Цвета' };
 /** Все параметры системы — в одном месте, по смыслу (раньше часть была только в «Правилах конструктора» и «Материалах»). */
@@ -41,7 +42,10 @@ const PARAM_GROUPS = [
   { t: 'Тепло и уплотнитель', f: [
     ['depth_mm', 'Монтажная глубина, мм'], ['chambers', 'Камер'], ['r_value', 'R₀ профиля, м²·°С/Вт', 0.01], ['seal_pulled_pct', 'Доплата за протянутый уплотнитель, %', 0.1]] },
 ];
-const NULLABLE = new Set(['screw_step_frame', 'screw_step_sash', 'screw_step_mullion', 'hw_axis', 'door_backset',
+/** Общие правила для всех систем (миграция 117): поле → [материалы, встроенное значение]. Пустое поле системы берёт общее значение своего материала. */
+const SHARED = { weld_allow: ['pvc alu', 3], mullion_add: ['pvc alu', 3], glass_gap: ['pvc alu', 0], bead_add: ['pvc alu', null], bead_butt: ['alu', null],
+  reinf_inset: ['pvc', 60], reinf_inset_sash: ['pvc', null], reinf_inset_mullion: ['pvc', 20], reinf_inset_sq: ['pvc', null], threshold_add: ['pvc alu', 0], threshold_overlap: ['pvc alu', null] };
+const NULLABLE = new Set([...Object.keys(SHARED), 'screw_step_frame', 'screw_step_sash', 'screw_step_mullion', 'hw_axis', 'door_backset',
   'shtulp_gap', 'bead_add', 'falz_deduct', 'threshold_overlap', 'reinf_inset_sash', 'reinf_inset_sq', 'bead_butt', 'price_kg']);
 const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штульп.', pilaster: 'Пилястра', pilaster_metal: 'Металл пилястры', strip: 'Соединитель', h: 'H-профиль', plate: 'Планка',
   pipe: 'Соединительная труба', bay: 'Труба с адаптером', corner: 'Угловой квадрат 90°', adapter: 'Адаптер', slide_rail: 'Раздв.: направляющая', slide_interlock: 'Раздв.: зацеп', slide_roller: 'Раздв.: ролик',
@@ -53,7 +57,7 @@ const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штуль
  */
 export default {
   name: 'BasesView',
-  components: { ProfileSection },
+  components: { ProfileSection, SettingsForm },
   template: `
     <div class="bases">
       <aside class="card bases__tree">
@@ -77,6 +81,21 @@ export default {
         </div>
         <div v-if="tree.no_brand?.sets.length" class="bt-brand"><button class="bt-brand__name" :class="{ 'is-active': sel.hw === 0 }" @click="pickHw(0)">🔩 Без бренда <small class="muted">{{ tree.no_brand.sets.length }}</small></button></div>
       </aside>
+
+      <!-- Общие правила всех систем: одно значение на программу (ПВХ / алюминий); пустое поле системы берёт его -->
+      <div v-if="sharedOpen" class="modal-back" @click.self="closeShared" @keydown.esc="closeShared">
+        <div class="modal shared-dlg" role="dialog" aria-modal="true" aria-label="Общие правила всех систем">
+          <div class="modal__head"><b>Общие правила всех систем — {{ sharedOpen === 'alu' ? 'алюминий' : 'ПВХ' }}</b>
+            <button type="button" class="btn btn--sm btn--ghost" @click="closeShared">✕</button></div>
+          <div class="shared-dlg__body">
+            <div class="seg"><button type="button" :class="{ 'is-active': sharedOpen === 'pvc' }" @click="sharedOpen = 'pvc'">ПВХ</button><button type="button" :class="{ 'is-active': sharedOpen === 'alu' }" @click="sharedOpen = 'alu'">Алюминий</button></div>
+            <p class="muted small">Одно значение для всех систем этого материала. Где у системы поле пустое — расчёт берёт значение отсюда; своё значение системы важнее.
+              Пустое здесь — как раньше: встроенное значение программы (видно серым в поле системы).</p>
+            <settings-form :key="sharedOpen" grp="sysdef" :skip="sharedSkip"/>
+          </div>
+          <div class="modal__foot"><button type="button" class="btn btn--primary" @click="closeShared">Готово</button></div>
+        </div>
+      </div>
 
       <!-- Мастер системы: шаги настройки по порядку, у каждого — что есть, чего нет и куда перейти -->
       <div v-if="wiz !== null && base" class="modal-back" @click.self="wiz = null" @keydown.esc="wiz = null">
@@ -231,13 +250,16 @@ export default {
                 <label class="bases__name">Источник данных<input :value="base.system.data_source || ''" placeholder="каталог, редакция, дата" @change="saveSys({ data_source: $event.target.value.trim() || null })"></label>
                 <label v-if="base.system.data_status === 'est'" class="bases__name">Что не подтверждено<input :value="base.system.data_note || ''" placeholder="нахлёсты, вычеты, цены…" @change="saveSys({ data_note: $event.target.value.trim() || null })"></label>
               </div>
+              <div class="bases__shared muted small">Пустое поле — общее значение (серым). Общие значения для всех систем — одним местом:
+                <button type="button" class="btn btn--xs" @click="sharedOpen = base.system.material === 'alu' ? 'alu' : 'pvc'">⚙ Общие правила всех систем</button>
+                <span v-if="inherited.length"> · у этой системы берутся общие: {{ inherited.length }}</span></div>
               <div class="bases__pwrap">
               <div class="bases__pform">
               <div v-for="g in PARAM_GROUPS.filter((x) => !x.door || base.system.kind === 'door')" :key="g.t" class="bases__pgrp">
                 <h4 class="cx-h">{{ g.t }} <small v-if="g.hint" class="muted">{{ g.hint }}</small></h4>
                 <div class="bases__params">
                   <label v-for="[f, l, st, tip, bar] in g.f.filter((x) => !x[5] || base.system.kind === 'door')" :key="f" :class="{ 'is-hl': hl === f }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
-                    :placeholder="bar ? (ruleStep[bar] ? ruleStep[bar] + ' (общ.)' : 'общее') : null"
+                    :placeholder="bar ? (ruleStep[bar] ? ruleStep[bar] + ' (общ.)' : 'общее') : sharedPh(f)"
                     @focus="hl = f" @blur="hl = ''; flushParams()" @input="editParam(f, $event.target.value)" @keydown.enter="flushParams()"></label>
                   <label v-if="g.t === 'Алюминий'" title="В какой валюте задана цена за кг. Доллар и рубль пересчитываются в тенге по курсу из «Правил конструктора → Параметры расчёта»">Валюта цены за кг
                     <select :value="base.system.price_kg_cur || 'KZT'" @change="saveSys({ price_kg_cur: $event.target.value })"><option value="KZT">₸ тенге</option><option value="USD">$ доллар</option><option value="RUB">₽ рубль</option></select></label>
@@ -249,7 +271,7 @@ export default {
               </div>
               <!-- Разрез профиля: размеры на рисунке меняются вместе с полями -->
               <aside class="bases__psec">
-                <profile-section :sys="{ ...base.system, ...live }" :hl="hl" :rule-step="ruleStep" :parts="sectionParts"/>
+                <profile-section :sys="effSys" :hl="hl" :rule-step="ruleStep" :parts="sectionParts"/>
                 <p class="muted small">Щёлкните в поле — размер подсветится на рисунке. Значения — из технического каталога системы.</p>
               </aside>
               </div>
@@ -465,6 +487,7 @@ export default {
         has(n(S.frame_h), 'рама ' + S.frame_h + ' мм', 'не задана видимая высота рамы'),
         fac ? ['ok', 'фасад: створок нет'] : has(n(S.sash_h), 'створка ' + S.sash_h + ' мм', 'не задана видимая высота створки'),
         has(n(S.mullion_h), 'импост ' + S.mullion_h + ' мм', 'не задана видимая высота импоста', 'warn'),
+        inherited.value.length ? ['ok', 'общие правила всех систем: ' + inherited.value.map((x) => x.label + ' = ' + (x.v ?? 'как в программе')).join('; ')] : ['ok', 'все размеры — свои'],
         has(S.data_status !== 'est', 'данные подтверждены', 'данные — ориентир, не подтверждены поставщиком' + (S.data_note ? ': ' + S.data_note : ''), 'warn'),
       ], { tab: 'params' }));
       const pf = [has(prof('frame').length, 'рама: ' + prof('frame').map((a) => a.sku).join(', '), fac ? 'нет стойки (роль «рама»)' : 'нет профиля рамы')];
@@ -590,7 +613,43 @@ export default {
         if (k) ruleStep[bar] = +k.step_mm;
       }
     }).catch(() => { /* подсказка — не критично */ });
-    return { ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    // ----- Общие правила всех систем -----
+    const sharedOpen = ref(null);
+    const sysdef = ref({});
+    const loadSysdef = () => api.adminList('settings?grp=sysdef').then((r) => { sysdef.value = Object.fromEntries(r.data.map((x) => [x.skey, x.value])); }).catch(() => { /* подсказка — не критично */ });
+    loadSysdef();
+    function closeShared() { sharedOpen.value = null; loadSysdef(); }
+    const sharedSkip = computed(() => Object.keys(sysdef.value).filter((k) => !k.startsWith('sysdef_' + sharedOpen.value + '_')));
+    const matOf = () => (base.value?.system?.material === 'alu' ? 'alu' : 'pvc');
+    /** Действующее общее значение поля для материала системы: из «Общих правил», иначе встроенное (null — правила нет). */
+    function sharedVal(f) {
+      const d = SHARED[f];
+      if (!d || !d[0].split(' ').includes(matOf())) return undefined;
+      const v = String(sysdef.value['sysdef_' + matOf() + '_' + f] ?? '').trim();
+      return v !== '' ? { v: +v, own: true } : { v: d[1], own: false };
+    }
+    function sharedPh(f) {
+      if (f === 'shtulp_gap') return 'общая настройка';
+      const x = sharedVal(f);
+      if (!x) return null;
+      return x.v === null ? 'общее' : x.v + (x.own ? ' (общ.)' : ' (по умолч.)');
+    }
+    const fieldLabel = Object.fromEntries(PARAM_GROUPS.flatMap((g) => g.f.map((x) => [x[0], x[1].replace(/, мм.*$/, '')])));
+    /** Поля системы, которые сейчас берутся из общих правил. */
+    const inherited = computed(() => {
+      const S = base.value?.system;
+      if (!S) return [];
+      const doorOnly = ['threshold_add', 'threshold_overlap', 'reinf_inset_sq'];
+      return Object.keys(SHARED).filter((f) => (S[f] === null || S[f] === '' || S[f] === undefined) && sharedVal(f) && (S.kind === 'door' || !doorOnly.includes(f)))
+        .map((f) => ({ f, label: fieldLabel[f] || f, v: sharedVal(f).v }));
+    });
+    /** Система с действующими значениями — для рисунка сечения. */
+    const effSys = computed(() => {
+      const o = { ...base.value.system, ...live };
+      for (const f of Object.keys(SHARED)) if ((o[f] === null || o[f] === '' || o[f] === undefined) && sharedVal(f)?.v != null) o[f] = sharedVal(f).v;
+      return o;
+    });
+    return { sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money, wiz, wizSteps, wizBad };
   },
 };

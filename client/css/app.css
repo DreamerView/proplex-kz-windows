@@ -6451,3 +6451,39 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
 @media (min-width: 901px) {
   .ctor.ctor.ctor--top { height: calc(100vh - var(--tb-h, 60px) - 24px); height: calc(100dvh - var(--tb-h, 60px) - 24px); grid-template-rows: minmax(0, 1fr); grid-template-areas: "stage side"; }
 }
+
+/* ===== Быстрый расчёт на телефоне (до 600 px): всё по ширине экрана, чертёж — выше ===== */
+@media (max-width: 600px) {
+  /* заголовок: вместо названия — каталоги ПВХ / AL целиком */
+  .topbar:has(.tpl-bar) { gap: 8px; padding: 0 12px; }
+  .topbar:has(.tpl-bar) .topbar__title { display: none; }
+  .topbar__slot > .tpl-bar { margin-left: auto; }
+  /* строка изделия: что считаем — своей строкой, размер — второй, поля — по ширине */
+  .ctor-bar { padding: 8px 10px; gap: 8px; }
+  .ctor-bar .size-line .kind-top { flex: 1 1 100%; justify-content: space-between; }
+  .ctor-bar .size-line input { height: 38px; font-size: 18px !important; }
+  .ctor-bar .ctor-bar__main { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ctor-bar .ctor-bar__main > :is(.bar-f--sys, .bar-f--glass) { flex: 1 1 100%; width: auto; min-width: 0; }
+  .ctor-bar .ctor-bar__main > .bar-f--sys:has(+ .bar-axis) { flex-basis: 0; flex-grow: 1; }
+  .ctor-bar .ctor-bar__main > :is(.bar-f--hw, .bar-f--sm) { flex: 1 1 0; min-width: 0; }
+  .ctor-bar .ctor-bar__main > .bar-f :is(select, .fsel) { width: 100%; max-width: none; min-width: 0; height: 38px; }
+  .ctor-bar .ctor-bar__main > .bar-check { flex: 1 1 100%; }
+  /* значки параметров — ровно по всей строке, под палец */
+  .ctor-bar__chips > .ctor-bar__grp--params { flex: 1 1 100%; flex-wrap: nowrap; gap: 6px; }
+  .ctor-bar__grp--params > :is(.bar-drop, .bar-chip), .ctor-bar__grp--params > :is(.bar-drop, .bar-chip):has(.bar-chip__v) { flex: 1 1 0; min-width: 0; }
+  .ctor-bar__grp--params > .bar-drop > .bar-chip { width: 100%; }
+  .ctor-bar__grp--params .bar-chip { justify-content: center; height: 36px; }
+  /* изделия заказа — низкие карточки в строку: картинка слева, название справа */
+  .prod-strip__list { gap: 6px; padding-bottom: 4px; }
+  .prod-card { flex-direction: row; align-items: center; width: auto; max-width: 150px; height: 48px; gap: 6px; padding: 4px 24px 4px 4px; }
+  .prod-card__pic { flex: none; width: 40px; height: 40px; }
+  .prod-card__pic .drawing, .prod-card__pic .tpl-icon { height: 40px; max-height: 40px !important; }
+  .prod-card__qty { position: absolute; left: 3px; bottom: 3px; min-width: 0; height: 14px; padding: 0 4px; font-size: 9.5px; }
+  .prod-card__mat { display: none; }
+  .prod-card__nm, .prod-card__in { flex: 1 1 auto; width: auto; min-width: 0; min-height: 0; font-size: 11px; text-align: left; }
+  .prod-card__acts { top: 2px; right: 2px; gap: 2px; }
+  .prod-card__btn { width: 19px; height: 19px; }
+  .prod-card.is-wait::after { top: 17px; left: 24px; }
+  .prod-add { width: 44px; }
+  .prod-add__btn { min-height: 48px; }
+}

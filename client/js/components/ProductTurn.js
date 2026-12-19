@@ -32,6 +32,7 @@ export default {
   components: { WindowDrawing },
   props: {
     geometry: { type: Object, required: true },
+    sections: { type:Array, default:()=>[] },
     depth: { type: Number, default: 70 },
     ay: { type: Number, default: 0 },
     ax: { type: Number, default: -8 },
@@ -39,14 +40,15 @@ export default {
     /** Открытые створки: { путь: 'turn' | 'tilt' }. */
     open: { type: Object, default: () => ({}) },
   },
-  emits: ['update:ay', 'update:ax', 'done', 'toggle'],
+  emits: ['inspect','update:ay', 'update:ax', 'done', 'toggle'],
   template: `
-    <div class="turn3d" ref="box" :class="{ 'is-grab': grab }" @pointerdown="down" @dblclick="$emit('done')">
+    <div class="turn3d" ref="box" @wheel="wheel" :class="{ 'is-grab': grab }" @pointerdown="down" @dblclick="$emit('done')">
       <div class="turn3d__scene" :style="sceneStyle">
         <div class="turn3d__body" :style="bodyStyle">
           <!-- Блоки изделия. Обычное окно — один блок без поворота. Составное через трубу с адаптером или угловой квадрат 90° —
                блоки между такими соединителями повёрнуты вокруг оси соединителя на свой угол, соединитель — на половину -->
-          <div v-for="gr in view3d" :key="gr.id" class="turn3d__grp" :style="gr.style">
+          <div v-for="(f,i) in facadeFaces" :key="'fac'+i" class="fac-face" :style="f.style" :title="f.title" @click.stop="inspect($event,f)"></div>
+          <div v-for="gr in (facadeFaces.length ? [] : view3d)" :key="gr.id" class="turn3d__grp" :style="gr.style">
           <template v-for="(cr, ci) in gr.crops" :key="'cr' + ci">
             <!-- Рама: лицо изнутри и снаружи (без створок), торцы и откосы проёмов -->
             <div class="turn3d__face" :style="cr.faceIn"><window-drawing :geometry="geometry" bare layer="frame" view="in" :crop="cr.crop"/></div>
@@ -84,6 +86,7 @@ export default {
           </div>
         </div>
       </div>
+      <button v-if="zoom!==1" class="zoom-reset" type="button" @pointerdown.stop @click.stop="zoom=1">Вся модель</button>
       <div class="turn3d__hint">{{ interactive ? 'тяните, чтобы повернуть · двойной щелчок по створке — открыть / откинуть / закрыть · по фону — плоский вид' : '' }}</div>
     </div>
   `,
@@ -125,9 +128,9 @@ export default {
     const colIn = computed(() => g.value.color_in || '#ffffff');
     const colOut = computed(() => g.value.color_out || colIn.value);
     /** Тело ПВХ (белое или окрашенное в массе) и плёнка: торец показывает тело, плёнка — тонкий слой на ламинированной стороне. */
-    const core = computed(() => g.value.core_hex || '#f1f3f4');
+    const core = computed(() => g.value.material==='alu' ? colIn.value : g.value.core_hex || '#f1f3f4');
     const filmIn = computed(() => (g.value.lam_in ? colIn.value : core.value));
-    const filmOut = computed(() => (g.value.lam_out ? colOut.value : core.value));
+    const filmOut = computed(() => (g.value.lam_out || g.value.material==='alu' ? colOut.value : core.value));
     const band = (dirDeg) => `linear-gradient(${dirDeg}deg, ${filmIn.value} 0 2.5%, ${core.value} 2.5% 45%, #2a2f35 45% 47%, ${core.value} 47% 53%, #2a2f35 53% 55%, ${core.value} 55% 97.5%, ${filmOut.value} 97.5% 100%)`;
 
     const sceneStyle = computed(() => ({ width: size.value.w + 'px', height: size.value.h + 'px',
@@ -352,7 +355,53 @@ export default {
       }
       return out;
     });
-    const bodyStyle = computed(() => ({ transform: `rotateX(${props.ax}deg) rotateY(${props.ay}deg)` }));
+    const zoom=ref(1);
+    function wheel(e) {
+      if (!props.interactive || !e.deltaY || e.ctrlKey || (e.deltaY>0 && zoom.value===1)) return;
+      e.preventDefault();
+      zoom.value=Math.min(5, Math.max(1, zoom.value*(e.deltaY<0 ? 1.15 : 1/1.15)));
+    }
+    function inspect(e,f) {
+      if (f.role && Math.hypot(e.clientX-press.x,e.clientY-press.y)<5) emit('inspect',f.role);
+    }
+    // Для плоского фасада все три оси в одном масштабе. Общая плоскость остекления z = 0.
+    const facadeFaces=computed(()=>{
+      const model=g.value;
+      if(model.kind!=='facade' || !model.facade_bars?.length || bay.value.any || model.frames?.length>1 || model.shape || model.addons?.length) return [];
+      const K=k.value, faces=[], part=r=>props.sections.find(x=>x.role===r);
+      function solid(r,z,depth,role,title,front,back) {
+        if (!(depth>0 && r.w>0 && r.h>0)) return;
+        const x=r.x*K,y=r.y*K,w=r.w*K,h=r.h*K;
+        const list=boxFaces(x,y,w,h,z*K,depth*K,{color:role?front:'#8eb3c7'});
+        list[0].style.background=front;
+        list.push({style:{...list[0].style,background:back,transform:'translateZ('+z*K+'px) rotateY(180deg)'}});
+        for(const f of list) faces.push({style:f.style,role,title});
+      }
+      for(const c of model.cells){
+        if(c.void)continue;
+        const t=+c.glass?.thickness;
+        if(!t)return [];
+        solid(c.light,-t,t,null,'Стеклопакет '+t+' мм','linear-gradient(125deg,#deeff9aa,#7db2d4ab)','#b3d3e4a8');
+      }
+      const glass=Math.max(0,...model.cells.map(c=>+c.glass?.thickness||0));
+      for(const r of model.facade_bars){
+        const role=r.dir==='v'?'frame':'mullion', a=part(role);
+        const depth=a?.depth || (role==='frame'?props.depth:0);
+        if(!depth)return [];
+        solid(r,0,depth,role,(a?.label||'Стойка')+' '+depth+' мм · рез '+r.len+' мм',colIn.value,colOut.value);
+        let z=-glass;
+        for(const key of ['fac_press','fac_cap']){
+          const b=part(key);
+          if(!b?.depth)continue;
+          z-=b.depth;
+          const dx=(r.w-b.face)/2,dy=(r.h-b.face)/2;
+          const box=r.dir==='v'?{...r,x:r.x+dx,w:b.face}:{...r,y:r.y+dy,h:b.face};
+          solid(box,z,b.depth,key,b.label+' '+b.dims+' мм',colOut.value,colOut.value);
+        }
+      }
+      return faces;
+    });
+    const bodyStyle = computed(() => ({ transform: `scale(${zoom.value}) rotateX(${props.ax}deg) rotateY(${props.ay}deg)` }));
     const faceStyle = (deg) => ({ transform: `rotateY(${deg}deg) translateZ(${d.value / 2}px)` });
     // Торцы рам: сечение профиля на всю глубину; на 1 px шире глубины и на 0,6 px внутри — заходят под лицевые грани,
     // на углах нет светлой щели при повороте
@@ -805,9 +854,10 @@ export default {
 
     // Вращение мышью
     const grab = ref(false);
-    let start = null;
+    let start = null, press={x:0,y:0};
     function down(ev) {
       if (!props.interactive || ev.button > 0) return;
+      press={x:ev.clientX,y:ev.clientY};
       grab.value = true;
       start = { x: ev.clientX, y: ev.clientY, ay: props.ay, ax: props.ax };
       window.addEventListener('pointermove', move);
@@ -823,6 +873,6 @@ export default {
       start = null;
       window.removeEventListener('pointermove', move);
     }
-    return { box, size, sceneStyle, view3d, bodyStyle, grab, down };
+    return { zoom, wheel, facadeFaces, inspect, box, size, sceneStyle, view3d, bodyStyle, grab, down };
   },
 };

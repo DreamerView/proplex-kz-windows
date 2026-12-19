@@ -157,6 +157,54 @@ final class Engine
         return max(0.0, min(1000.0, $v));
     }
 
+    private bool $ah92 = false;
+    private ?array $ahConnector = null;
+
+    // Только явно выбранная комплектация. Исходные системы и старые заказы не меняются.
+    private function alHauseVariant(array $c): void
+    {
+        $code = $this->sys['code'] ?? '';
+        if (($c['extras']['ah_variant'] ?? '') !== $code || !in_array($code, ['AH-MQMK50-120','AH-XJ75K-D'], true)
+            || !empty($c['root']['join']) || self::looseItem($c)) return;
+        $fac = $code === 'AH-MQMK50-120';
+        $source = $fac ? 'AH-MQMK50-80' : 'AH-XJ75K';
+        $found = [];
+        foreach ($this->catalog->systems() as $s) {
+            if ($s['code'] !== $source || $s['brand'] !== $this->sys['brand']) continue;
+            foreach ($this->catalog->articlesForSystem((int)$s['id']) as $rows)
+                foreach ($rows as $a) $found[$a['sku']] = $a;
+            break;
+        }
+        $sku = $fac ? 'MQ-MK5080' : 'XJ-75K04';
+        if (!isset($found[$sku]) || ($fac && !isset($found['MQ-MK5080CX'])))
+            throw new HttpException("AL HAUSE № 92: проверьте наличие $sku и комплектующих в активной базе", 422);
+        $this->ah92 = true;
+        $a = $found[$sku];
+        if ($fac) {
+            $a['role'] = 'mullion';
+            $a['name'] = 'Ригель 80 MQ-MK5080';
+            $this->roles['mullion'] = [$a];
+            $this->ahConnector = $found['MQ-MK5080CX'];
+            $this->ahConnector['name'] = 'Соединитель ригеля MQ-MK5080CX';
+            $this->warn('AL HAUSE № 92 • Предварительно. Для ригеля 80 проверьте вычет 1 мм на торец и длину вставки 5080CX. Термомост считается по длине прижима.');
+        } else {
+            $this->roles['sash_out'] = [$a];
+            $this->warn('AL HAUSE № 92 • Предварительно. Наружная створка 04, штульп 4,8 м. До резки сверьте зазоры, сухари и допустимую нагрузку на петли.');
+        }
+    }
+
+    private function ahStock(array $a, float $whip): array
+    {
+        if (!str_starts_with((string)($this->sys['code'] ?? ''), 'AH-') || ($this->sys['material'] ?? '') !== 'alu') return [];
+        $in = $this->colors['in']['name'];
+        $out = $this->colors['out']['name'];
+        $finish = $out === $in ? $out : "$out / $in";
+        $spec = [$a['sku'], $a['role'], $a['dims'] ?? '', $a['thickness_mm'] ?? '', $a['weight_kg_m'] ?? '',
+            $a['supplier_id'] ?? 0, $whip, $finish, $this->colors['out']['hex'], $this->colors['in']['hex'],
+            $this->coat['out']['id'] ?? 0, $this->coat['in']['id'] ?? 0, $this->sealPulled];
+        return ['stock_key' => 'ah-' . substr(hash('sha256', json_encode($spec)), 0, 20), 'finish' => $finish];
+    }
+
     public function calculate(array $c): array
     {
         // Битая конструкция (корень, доборы, допы не объектом; дети не списком) — не ошибка 500
@@ -167,6 +215,7 @@ final class Engine
         $this->c = $c;
         $this->sys = $this->catalog->system((int)($c['system_id'] ?? 0));
         $this->roles = $this->catalog->articlesForSystem((int)$this->sys['id']);
+        $this->alHauseVariant($c);
         $this->doroGeometry();
         $this->set = $this->catalog->settings();
         // Окно «Монтаж» (c.mount): тип стены, слои шва, услуги — только при монтаже; без c.mount — как раньше (правила комплектации)
@@ -219,6 +268,10 @@ final class Engine
         $this->acc = [];
         foreach (['handle', 'seal', 'hinge_cover', 'sill', 'drip', 'mosquito', 'slope'] as $el) {
             $this->acc[$el] = $this->catalog->accColor($el, (int)($c['acc'][$el] ?? 0));
+        }
+        if ($alu) {
+            $hc = $c['alu_hinge'] ?? $c['hw_color'] ?? null;
+            if (in_array($hc, ['black','silver'], true)) $this->geo['hinge_hex'] = $hc === 'black' ? '#232730' : '#b9c1c9';
         }
         // Ручка снаружи (двери): свой цвет из списка «Ручки»; не выбран — одна ручка цветом «Ручки»
         $this->acc['handle_out'] = !empty($c['acc']['handle_out']) ? $this->catalog->accColor('handle', (int)$c['acc']['handle_out']) : null;
@@ -383,7 +436,7 @@ final class Engine
                 'core_hex' => $this->mass['hex'] ?? '#f1f3f4',
                 'lam_out' => (float)($this->colors['out']['price_per_m'] ?? 0) > 0, 'lam_in' => (float)($this->colors['in']['price_per_m'] ?? 0) > 0,
                 'texture_out' => $this->colors['out']['texture'] ?? 'plain', 'texture_in' => $this->colors['in']['texture'] ?? 'plain',
-                'acc' => array_map(fn($a) => $a['hex'] ?? null, $this->acc),
+                'acc' => (isset($this->geo['hinge_hex']) ? ['hinge_cover'=>$this->geo['hinge_hex']] : []) + array_map(fn($a) => $a['hex'] ?? null, $this->acc),
                 // Сэндвич-панели: по умолчанию в цвет профиля (каждая сторона своим), вручную — белые или в цвет только с одной стороны
                 'panel_in' => $this->panelSide('in') ? $this->colors['in']['hex'] : '#f1f3f5',
                 'panel_out' => $this->panelSide('out') ? $this->colors['out']['hex'] : '#f1f3f5',
@@ -1674,6 +1727,8 @@ final class Engine
                 $len += $add - $mh / 2; // торец в ригель: до его кромки
                 $this->count['joint_fac']++;
             }
+            $this->geo['facade_bars'][] = ['dir'=>'v','x'=>$a-$fh/2,'y'=>$f + (abs($f-$y)<$eps ? 0 : $mh/2),'w'=>$fh,
+                'h'=>$t-$f-(abs($f-$y)<$eps ? 0 : $mh/2)-(abs($t-$y-$h)<$eps ? 0 : $mh/2),'len'=>$len];
             $this->count['fac_post']++;
             $bar('frame', $len, $len, 'Стойка ' . round($a - $x) . ' мм', 'frame');
         }
@@ -1693,6 +1748,7 @@ final class Engine
                 if ($to - $from < 30) continue;
                 $mid = ($from + $to) / 2;
                 if ($floor && array_filter($this->fac['void'], fn($v) => $mid > $v[0] && $mid < $v[1])) continue; // проём до пола
+                $this->geo['facade_bars'][] = ['dir'=>'h','x'=>$from,'y'=>$a-$mh/2,'w'=>$to-$from,'h'=>$mh,'len'=>$to-$from+2*$add];
                 $this->count['fac_transom']++;
                 $this->count['joint_fac'] += 2;
                 $bar('mullion', $to - $from + 2 * $add, $to - $from, 'Ригель', 'mullion');
@@ -3137,11 +3193,17 @@ final class Engine
         $noKit = (int)($node['hw_kit_id'] ?? 0) === -1; // «без комплекта — по позициям»
         if (!$kits && !$parts) return false;
         $black = ($this->c['hw_color'] ?? '') === 'black';
+        $hingeColor = $this->c['alu_hinge'] ?? null;
+        if (in_array($hingeColor, ['black','silver'], true) && $kits && !$noKit && $hingeColor !== ($black ? 'black' : 'silver'))
+            $this->warnOnce('Петли выбраны отдельно от цвета комплекта. Согласуйте наличие раздельной комплектации и цену.');
         foreach ($parts as [$k, $q]) {
+            $hinge = $k['opening'] === 'door_hinge';
+            $partBlack = $hinge && in_array($hingeColor, ['black','silver'], true) ? $hingeColor === 'black' : $black;
             $nm = trim(($k['brand'] ?? '') . ' ' . $k['name']);
-            $this->line('hwk_' . $k['id'] . ($black ? '_b' : ''), 'Фурнитура', (string)($k['sku'] ?? ''), $nm, 'шт',
-                $black && (float)$k['price_black'] > 0 ? (float)$k['price_black'] : (float)$k['price'], $q, $q, 41);
-                $this->to('hwk_' . $k['id'] . ($black ? '_b' : ''), 'hw_kits', (int)$k['id'], $black && (float)$k['price_black'] > 0 ? 'price_black' : 'price');
+            if ($hinge && in_array($hingeColor, ['black','silver'], true)) $nm .= $partBlack ? ' (цвет: чёрный)' : ' (цвет: серебро)';
+            $this->line('hwk_' . $k['id'] . ($partBlack ? '_b' : ''), 'Фурнитура', (string)($k['sku'] ?? ''), $nm, 'шт',
+                $partBlack && (float)$k['price_black'] > 0 ? (float)$k['price_black'] : (float)$k['price'], $q, $q, 41);
+                $this->to('hwk_' . $k['id'] . ($partBlack ? '_b' : ''), 'hw_kits', (int)$k['id'], $partBlack && (float)$k['price_black'] > 0 ? 'price_black' : 'price');
             if (($k['data_status'] ?? 'ok') === 'est') $this->estArts[$nm] = true;
             // Доводчик и петли с нагрузкой («до кг»): створка тяжелее — предупредить
             $leafKg = $this->sashKgEstimate($sash, $glassId);
@@ -3162,6 +3224,7 @@ final class Engine
         }
         $price = $black && (float)$kit['price_black'] > 0 ? (float)$kit['price_black'] : (float)$kit['price'];
         $name = trim(($kit['brand'] ?? '') . ' ' . $kit['name']) . ', ' . ($black ? 'чёрный' : 'серебро');
+        if (in_array($hingeColor, ['black','silver'], true)) $name .= $hingeColor === 'black' ? ' · петли чёрные' : ' · петли серебро';
         $this->line('hwk_' . $kit['id'] . ($black ? '_b' : ''), 'Фурнитура', (string)($kit['sku'] ?? ''), $name, 'компл', $price, 1, 1, 40);
         $this->to('hwk_' . $kit['id'] . ($black ? '_b' : ''), 'hw_kits', (int)$kit['id'], $black && (float)$kit['price_black'] > 0 ? 'price_black' : 'price');
         if (($kit['data_status'] ?? 'ok') === 'est') $this->estArts[trim(($kit['brand'] ?? '') . ' ' . $kit['name'])] = true;
@@ -3395,6 +3458,7 @@ final class Engine
         if ($a) {
             // Длина штульпа — по высоте створки с прибавкой системы с каждого торца (минус — короче створки)
             $len = $sash['h'] + 2 * ($this->sysNum('shtulp_add') ?? 0);
+            if ($this->ah92 && $a['sku'] === 'XJ-75K08-1.4') $a['whip_len'] = 4800;
             $this->profileArticle($a, $len, "Штульп створки $n", true, 90, 'shtulp', null, '', ['face' => $side]);
             $this->addonReinf($a, $len, 'Арм. штульпа');
             $this->reinf('reinf_sash', $sash['h'], $this->sysNum('reinf_inset_sash'));
@@ -4912,6 +4976,12 @@ final class Engine
                 $this->warn("Правило «{$r['name']}»: артикул не найден или отключён");
                 continue;
             }
+            if ($this->ahConnector && $a['sku'] === 'MQ-MK5050CJ' && $r['per'] === 'joint_fac') {
+                $a = $this->ahConnector;
+                $r['name'] = 'Вставка MQ-MK5080CX по норме стыка ригеля';
+            }
+            if ($this->ahConnector && $a['sku'] === 'AH-FAC-TERMO' && $r['per'] === 'bar_fac_press')
+                $q = array_sum($this->bars['fac_press'] ?? []) / 1000;
             $q = $r['round_up'] ? ceil(round($q, 3)) : $q;
             $this->kitUsage[$r['id']] = round($q, 3);
             [$group, $order] = ($a['category'] ?? '') === 'Уплотнитель' ? ['Уплотнитель', 25] : self::ruleGroup($r);
@@ -5635,6 +5705,7 @@ final class Engine
                 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,
                 'kerf' => $cutKerf, 'trim' => $trim, 'trim_end' => $trimEnd]
                 // алюминий: габарит сечения и масса метра — в подпись под сечением на чертеже
+                + $this->ahStock($a, $whip)
                 + (($this->sys['material'] ?? 'pvc') === 'alu' ? array_filter(['dims' => (string)($a['dims'] ?? ''), 'kg_m' => (float)($a['weight_kg_m'] ?? 0)]) : []);
         }
         usort($out, [CutOptimizer::class, 'byRole']);

@@ -1,0 +1,593 @@
+[
+  {
+    "width": 1900,
+    "height": 4400,
+    "quantity": 1,
+    "root": {
+      "split": "v",
+      "sizes": [
+        600,
+        1300
+      ],
+      "children": [
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "void"
+            }
+          ]
+        }
+      ]
+    },
+    "system_id": 21,
+    "glass_id": 1,
+    "extras": {}
+  },
+  {
+    "width": 1800,
+    "height": 4000,
+    "quantity": 5,
+    "root": {
+      "split": "v",
+      "sizes": [
+        900,
+        900
+      ],
+      "children": [
+        {
+          "split": "h",
+          "sizes": [
+            1500,
+            1500,
+            1000
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1500,
+            1500,
+            1000
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "void"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        }
+      ]
+    },
+    "system_id": 21,
+    "glass_id": 1,
+    "extras": {}
+  },
+  {
+    "width": 2550,
+    "height": 4400,
+    "quantity": 2,
+    "root": {
+      "split": "v",
+      "sizes": [
+        625,
+        1300,
+        625
+      ],
+      "children": [
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "void"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        }
+      ]
+    },
+    "system_id": 21,
+    "glass_id": 1,
+    "extras": {}
+  },
+  {
+    "width": 2300,
+    "height": 4400,
+    "quantity": 1,
+    "root": {
+      "split": "v",
+      "sizes": [
+        620,
+        1680
+      ],
+      "children": [
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "void"
+            }
+          ]
+        }
+      ]
+    },
+    "system_id": 21,
+    "glass_id": 1,
+    "extras": {}
+  },
+  {
+    "width": 1800,
+    "height": 4000,
+    "quantity": 6,
+    "root": {
+      "split": "v",
+      "sizes": [
+        900,
+        900
+      ],
+      "children": [
+        {
+          "split": "h",
+          "sizes": [
+            1500,
+            1500,
+            1000
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1500,
+            1500,
+            1000
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "void"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        }
+      ]
+    },
+    "system_id": 21,
+    "glass_id": 1,
+    "extras": {}
+  },
+  {
+    "width": 2550,
+    "height": 4400,
+    "quantity": 1,
+    "root": {
+      "split": "v",
+      "sizes": [
+        625,
+        1300,
+        625
+      ],
+      "children": [
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "void"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        }
+      ]
+    },
+    "system_id": 21,
+    "glass_id": 1,
+    "extras": {}
+  },
+  {
+    "width": 2400,
+    "height": 4400,
+    "quantity": 3,
+    "root": {
+      "split": "v",
+      "sizes": [
+        500,
+        1400,
+        500
+      ],
+      "children": [
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "void"
+            }
+          ]
+        },
+        {
+          "split": "h",
+          "sizes": [
+            1100,
+            1100,
+            2200
+          ],
+          "children": [
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            },
+            {
+              "sash": "fixed"
+            }
+          ]
+        }
+      ]
+    },
+    "system_id": 21,
+    "glass_id": 1,
+    "extras": {}
+  },
+  {
+    "width": 1710,
+    "height": 4400,
+    "quantity": 1,
+    "root": {
+      "split": "h",
+      "sizes": [
+        1100,
+        1100,
+        2200
+      ],
+      "children": [
+        {
+          "sash": "fixed"
+        },
+        {
+          "sash": "fixed"
+        },
+        {
+          "sash": "void"
+        }
+      ]
+    },
+    "system_id": 21,
+    "glass_id": 1,
+    "extras": {}
+  },
+  {
+    "width": 1300,
+    "height": 2200,
+    "quantity": 4,
+    "root": {
+      "split": "v",
+      "sizes": [
+        350,
+        950
+      ],
+      "shtulp": true,
+      "shtulp_active": 1,
+      "children": [
+        {
+          "sash": "door_out_l"
+        },
+        {
+          "sash": "door_out_r"
+        }
+      ]
+    },
+    "system_id": 12,
+    "glass_id": 1,
+    "extras": {
+      "threshold": "alu"
+    }
+  },
+  {
+    "width": 900,
+    "height": 1500,
+    "quantity": 11,
+    "root": {
+      "sash": "tilt_turn_r"
+    },
+    "system_id": 11,
+    "glass_id": 1,
+    "extras": {}
+  },
+  {
+    "width": 1680,
+    "height": 2200,
+    "quantity": 1,
+    "root": {
+      "split": "v",
+      "sizes": [
+        730,
+        950
+      ],
+      "shtulp": true,
+      "shtulp_active": 1,
+      "children": [
+        {
+          "sash": "door_out_l"
+        },
+        {
+          "sash": "door_out_r"
+        }
+      ]
+    },
+    "system_id": 12,
+    "glass_id": 1,
+    "extras": {
+      "threshold": "alu"
+    }
+  },
+  {
+    "width": 1400,
+    "height": 2200,
+    "quantity": 3,
+    "root": {
+      "split": "v",
+      "sizes": [
+        450,
+        950
+      ],
+      "shtulp": true,
+      "shtulp_active": 1,
+      "children": [
+        {
+          "sash": "door_out_l"
+        },
+        {
+          "sash": "door_out_r"
+        }
+      ]
+    },
+    "system_id": 12,
+    "glass_id": 1,
+    "extras": {
+      "threshold": "alu"
+    }
+  },
+  {
+    "width": 1710,
+    "height": 2200,
+    "quantity": 1,
+    "root": {
+      "split": "v",
+      "sizes": [
+        760,
+        950
+      ],
+      "shtulp": true,
+      "shtulp_active": 1,
+      "children": [
+        {
+          "sash": "door_out_l"
+        },
+        {
+          "sash": "door_out_r"
+        }
+      ]
+    },
+    "system_id": 12,
+    "glass_id": 1,
+    "extras": {
+      "threshold": "alu"
+    }
+  }
+]

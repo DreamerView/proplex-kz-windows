@@ -40,7 +40,7 @@ export function materialList(src,purchase){
     if(!refs?.length)continue;
     if(c.bad){blocked.push(c.sku||c.name);continue;}
     const b=refs[0], steel=/^reinf/.test(c.role)||b.group==='Армирование';
-    const name=c.lam_var?c.name:b.name||c.name;
+    const name=c.finish ? c.name + (c.name.endsWith(' · '+c.finish) ? '' : ' · '+c.finish) : c.lam_var?c.name:b.name||c.name;
     rows.push({sku:c.sku||b.sku||'',name:steel&&!/армир|металл/i.test(name)?'Металл · '+name:name,
       unit:'м',qty:r3(c.metres),step:c.whip/1000,price:c.cost==null?0:+b.price,reason:c.reason,
       alu:b.alu,profile:true,steel,source:b.group});

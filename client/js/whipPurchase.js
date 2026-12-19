@@ -9,7 +9,7 @@ export function whipPurchase(bom,cuts,missing=0) {
     byId.get(id).push(b);
   }
   for(const c of cuts) {
-    const lines=byId.get(String(c.article_id)) || [];
+    const lines=(c.stockIds || [c.article_id]).flatMap(id=>byId.get(String(id)) || []);
     const usable=+c.whip-(+c.trim||0)-(+c.trim_end||0);
     const bad=!!c.over || !!c.oversize?.length || c.list?.some(p=>+p.len>usable) || !(c.whip>0 && c.whips>0);
     const prices=new Set(lines.map(b=>+b.price));
@@ -25,7 +25,7 @@ export function whipPurchase(bom,cuts,missing=0) {
       if(!byKey.has(b.key)) byKey.set(b.key,[]);
       byKey.get(b.key).push(row);
     }
-    for(const b of lines.slice(1))byKey.set(b.key,[]);
+    for(const b of lines.slice(1))if(!byKey.has(b.key))byKey.set(b.key,[]);
   }
   return {byKey,groups,total,bars,incomplete};
 }

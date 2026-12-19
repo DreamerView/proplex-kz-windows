@@ -1,0 +1,41 @@
+// node tests/alhause92.mjs (PHP 8.3), or pass a JSON result from the PHP fixture.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {whipPurchase} from '../client/js/whipPurchase.js';
+import {materialList,stepFor,orderQty} from '../client/js/materialList.js';
+const read=p=>fs.readFileSync(p,'utf8');
+const [base,variant]=JSON.parse(process.argv[2]?read(process.argv[2]):execFileSync('php',['tests/alhause92.php'],{maxBuffer:5e6}));
+const order=JSON.parse(read('tests/alhause92.json'));
+const src=read('client/js/views/ConstructorView.js');
+const calculate=new Function('scopeSrc','scopeNow','catalog','computed','stepFor','orderQty',src.slice(src.indexOf('    function packBars('),src.indexOf('    /** Себестоимость выбранного объёма'))+'return {cuts:cutsScoped.value,bom:bomScoped.value};');
+const run=items=>calculate({value:items},{value:'all'},{value:{settings:{remnant_min:500}}},fn=>({value:fn()}),stepFor,orderQty);
+const items=variant.items.map((r,i)=>({r,q:order[i].quantity}));
+const {cuts,bom}=run(items);
+const pur=whipPurchase(bom,cuts),list=materialList(items,pur);
+const expected={'MQ-MK50120':65,'MQ-MK5080':24,'MQ-MK5050-30':5,'MQ-MK50-KG':73,'MQ-MK50-YB-1':73,'XJ-75K01':19,'XJ-75K09':3,'XJ-65K27':23,'XJ-75K08-1.4':5,'XJ-75K04':18,'XJ-75K03':9};
+assert.equal(cuts.length,11);
+for(const [sku,n] of Object.entries(expected)){
+  const c=cuts.find(x=>x.sku===sku);
+  assert.equal(c.whips,n,sku);
+  assert.equal(c.over,0);
+  assert.equal(c.whip,sku==='XJ-75K08-1.4'?4800:6000);
+  const lines=list.rows.filter(x=>x.sku===sku);
+  assert.equal(lines.length,1,sku);
+  assert.equal(lines[0].qty,n*c.whip/1000);
+}
+assert.equal(items.reduce((s,x)=>s+x.q*x.r.count.glass,0),144);
+assert.equal(items.reduce((s,x)=>s+x.q*x.r.count.fac_post,0),65);
+assert.equal(items.reduce((s,x)=>s+x.q*x.r.count.fac_transom,0),171);
+assert.equal(items.reduce((s,x)=>s+x.q*x.r.geometry.width*x.r.geometry.height,0),213532000);
+assert.equal(Math.round(bom.find(x=>x.sku==='AH-FAC-TERMO').net*1000),409800);
+assert.ok(bom.some(x=>x.sku==='MQ-MK5080CX'));
+assert.ok(base.items[0].cuts.some(x=>x.sku==='MQ-MK5050'));
+assert.ok(base.items[8].cuts.some(x=>x.sku==='XJ-75K24'));
+assert.equal(base.items[8].cuts.find(x=>x.sku==='XJ-75K08-1.4').whip,6000);
+assert.equal(variant.items[8].geometry.acc.hinge_cover,'#232730');
+assert.equal(variant.items[0].geometry.facade_bars.length,10);
+const other=structuredClone(items[9]);
+other.r.cuts.find(x=>x.sku==='XJ-75K01').stock_key+='-other';
+assert.equal(run([items[8],other]).cuts.filter(c=>c.sku==='XJ-75K01').length,2);
+console.log('AL HAUSE #92: 40 units, 144 fills, 11 profile lines. 24 transom bars vs 25 shipped.');

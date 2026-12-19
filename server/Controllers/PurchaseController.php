@@ -185,6 +185,8 @@ final class PurchaseController
                     foreach (SpacerCut::fromFill($g, $at) as $u) $igus[] = $u;
                 });
             }
+            $stock = [];
+            foreach ($res['cuts'] ?? [] as $cu) if (!empty($cu['stock_key'])) $stock[(int)$cu['article_id']] = $cu;
             $tailOf = []; // москитный профиль → цвет в наименовании его строки: отрезки — к этой строке (раскрой по хлыстам)
             foreach ($res['bom'] as $b) {
                 $src = $b['src'] ?? ['type' => 'labor'];
@@ -203,6 +205,8 @@ final class PurchaseController
                     'hw_article' => 'H:' . $src['id'] . ($colorTail !== '' ? '|' . $colorTail : ''),
                     default => $src['type'] . ':' . $src['id'] . ':' . $b['name'],
                 };
+                $stockRow = $src['type'] === 'article' && $b['unit'] === 'м' ? ($stock[(int)$src['id']] ?? null) : null;
+                if ($stockRow) $key .= '|' . $stockRow['stock_key'];
                 [$supplierId, $category, $pack] = match ($src['type']) {
                     'article' => [
                         $articles[$src['id']]['supplier_id'] ?? null,
@@ -220,6 +224,10 @@ final class PurchaseController
                     'sku' => $b['sku'], 'name' => $src['type'] === 'article' && !$tapeW ? ($articles[$src['id']]['name'] ?? $b['name']) . ($colorTail !== '' ? ' ' . $colorTail : '') : $b['name'],
                     'unit' => $b['unit'], 'price' => (float)$b['price'], 'pack_qty' => $pack, 'qty' => 0.0, 'orders' => [],
                 ];
+                if ($stockRow) {
+                    $lines[$key]['stock_mm'] = $stockRow['whip'];
+                    $lines[$key]['name'] = $stockRow['name'] . ' · ' . $stockRow['finish'];
+                }
                 if ($src['type'] === 'article') $lines[$key]['article_ids'][(int)$src['id']] = true; // все позиции справочника в строке — для «Назначить поставщика»
                 if (($b['count'] ?? 'item') === 'none') { if (!$lines[$key]['qty'] && empty($lines[$key]['per_order'])) unset($lines[$key]); continue; }
                 if (($b['count'] ?? 'item') === 'order') {
@@ -262,6 +270,7 @@ final class PurchaseController
                 $pp = in_array($cut['pair_own'] ?? null, [1, 2], true) ? ['pp' => (int)$cut['pair_own']] : [];
                 $tail = $tailOf[$aid] ?? '';
                 $pk = 'A:' . ($articles[$aid]['sku'] ?? $cut['sku']) . '|м' . ($tail !== '' ? '|' . $tail : '');
+                if (isset($stock[$aid])) $pk .= '|' . $stock[$aid]['stock_key'];
                 foreach (CutOptimizer::pieces($cut) as $p) {
                     for ($k = 0; $k < $qty; $k++) {
                         $pieces[$pk][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"] + $pp;
@@ -316,10 +325,10 @@ final class PurchaseController
             $l['note'] = '';
             if ($l['article_id'] && isset($pieces[$l['key']])) {
                 $a = $articles[$l['article_id']];
-                $whip = CutOptimizer::whipFor($a, $set);
+                $whip = $l['stock_mm'] ?? CutOptimizer::whipFor($a, $set);
                 // Припуски пилы: у алюминия — свои
-                [$kerf, $trim] = CutOptimizer::saw($set, CutOptimizer::isAlu($a['system_id'] ?? null));
-                $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null, $a['system_id'] ?? null));
+                [$kerf, $trim, $trimEnd] = CutOptimizer::saw($set, CutOptimizer::isAlu($a['system_id'] ?? null));
+                $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null, $a['system_id'] ?? null), $trimEnd);
                 $n = $cut['whips'];
                 $l['whips'] = $n;
                 $l['whip_len'] = $whip;

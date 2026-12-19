@@ -124,15 +124,22 @@ final class CuttingController
             $colored = !empty($res['lamination']['out']) || !empty($res['lamination']['in']);
             foreach ($res['cuts'] as $cut) {
                 $a = $articles[$cut['article_id'] ?? 0] ?? ['sku' => $cut['sku'], 'name' => $cut['name'], 'role' => $cut['role'] ?? '', 'whip_len' => null];
+                $stock = !empty($cut['stock_key']);
+                if ($stock) {
+                    $a['role'] = $cut['role'];
+                    $a['name'] = $cut['name'] . ' · ' . $cut['finish'];
+                    $a['whip_len'] = $cut['whip'];
+                }
                 $role = (string)$a['role'];
                 // Своя резка изделия (окно «Раскрой» расчёта; Engine отдаёт pair_own 1 | 2) — у каждого его отрезка
                 $pp = in_array($cut['pair_own'] ?? null, [1, 2], true) ? ['pp' => (int)$cut['pair_own']] : [];
                 for ($k = 1; $k <= $qty; $k++) {
                     foreach (CutOptimizer::pieces($cut) as $p) {
                         // Москитный профиль — по цвету: белые и коричневые рамки не режутся из одного хлыста
-                        $color = $role === 'mosq_profile' ? self::pieceColor($p) : '';
+                        $color = $role === 'mosq_profile' ? self::pieceColor($p) : ($cut['finish'] ?? '');
                         $var = $colored ? \App\Calc\Engine::lamVariant($p) : '';
                         $key = $a['sku'] . ($color !== '' ? '|' . $color : '') . ($var !== '' ? '|lam:' . $var : '');
+                        if ($stock) $key .= '|' . $cut['stock_key'];
                         $groups[$key] ??= [
                             'sku' => $a['sku'], 'name' => $a['name'] . ($var !== '' ? ' · ' . $var : ''), 'role' => $role, 'color' => $color, 'sid' => $a['system_id'] ?? null,
                             'group' => self::ROLE_GROUP[$role] ?? 'Профиль',

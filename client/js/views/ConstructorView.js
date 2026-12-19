@@ -187,6 +187,10 @@ export default {
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
           <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap" hidden>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
+          <button v-if="result && !error" type="button" class="quick-total" :disabled="stale" @click="goPrice" title="К деталям цены">
+            <span>{{ stale ? 'Пересчёт…' : 'Цена · ' + qtyNow + ' шт' }} <span aria-hidden="true">↓</span></span>
+            <b v-if="!stale">{{ money(sumAll) }}</b>
+          </button>
           <i v-if="barTop" class="tb-break" aria-hidden="true"></i>
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
@@ -225,6 +229,11 @@ export default {
                     <option value="">как снаружи</option><option v-for="k in coatings" :key="k.id" :value="k.id">{{ k.name }}</option></select></label>
                 <label v-if="c.coat?.in_id && coatByRal('in')" class="kv__row"><span><i class="kv__dot" :style="{ background: c.coat?.in_hex || '#e9ebee' }"></i>RAL изнутри</span>
                   <input class="kv__ral" list="ral-list" :value="c.coat?.in_ral || ''" placeholder="9016" maxlength="16" @change="setCoat('in', 'ral', $event.target.value)"></label>
+                <label v-if="hasDoorSash || hasWindowSash" class="kv__row"><span>Петли</span>
+                  <select :value="c.alu_hinge || ''" @change="c.alu_hinge = $event.target.value || undefined">
+                    <option value="">Как комплект</option><option value="silver">Серебро</option><option value="black">Чёрные</option>
+                  </select>
+                </label>
                 <datalist id="ral-list"><option v-for="(v, k) in RAL" :key="k" :value="k">{{ v[0] }}</option></datalist>
                 <p v-if="!coatings.length" class="kv-note">Покрытий в справочнике нет — добавьте в «Материалы и цены → Покрытия алюминия».</p>
               </div>
@@ -513,6 +522,31 @@ export default {
             </div>
           </span>
         </div>
+        <div v-if="isAluSystem && !c.item && result" class="alu-guide">
+          <label v-if="!c.root.join && ['AH-MQMK50-120','AH-XJ75K-D'].includes(curSys?.code)" class="check" title="Предварительный вариант AL HAUSE. Перед изготовлением проверьте узлы.">
+            <input type="checkbox" :disabled="orderLocked" :checked="c.extras.ah_variant === curSys.code"
+                   @change="c.extras.ah_variant = $event.target.checked ? curSys.code : undefined">
+            По заказу № 92 · {{ isFacadeSystem ? 'ригель 80' : 'створка 04 · штульп 4,8 м' }}
+          </label>
+          <button v-for="part in aluSections" :key="part.role" type="button" @click="sectionRole=part.role" :class="{active:sectionRole===part.role}">
+            {{ part.label }} <b>{{ part.dims || part.sku }}</b>
+          </button>
+          <span v-if="glassDepths">СП <b>{{ glassDepths }} мм</b></span>
+          <small v-if="c.extras.ah_variant === curSys?.code && c.extras.ah_variant && !c.root.join" class="ag-check">Предварительно · проверить узлы</small>
+          <button v-if="isFacadeSystem && !orderLocked" type="button" class="ag-action" @click="gridOpen=!gridOpen">⊞ Сетка фасада</button>
+          <div v-if="gridOpen && isFacadeSystem && !orderLocked" class="ag-grid">
+            <label>Колонок <input v-model.number="grid.cols" type="number" min="1" max="12"></label>
+            <label>Рядов <input v-model.number="grid.rows" type="number" min="1" max="12"></label>
+            <select v-model="grid.first" aria-label="Порядок деления">
+              <option value="v">Стойки → ригели</option><option value="h">Ригели → стойки</option>
+            </select>
+            <button type="button" @click="buildGrid('grid')">Разделить</button>
+            <label>От края, мм <input type="number" min="230" v-model.number="grid.edge"></label>
+            <button type="button" @click="buildGrid('top')">+ Верхний ригель</button>
+            <button type="button" @click="buildGrid('bottom')">+ Нижний ригель</button>
+            <small>{{ grid.note || 'Выберите глухое поле или несколько. Порядок задаёт деление сетки. На пересечениях стойка остаётся сквозной. Отступ до оси ригеля.' }}</small>
+          </div>
+        </div>
         <div class="stage__body" :class="{ 'has-strip': stripOn }">
         <!-- Быстрый расчёт: изделия расчёта карточками слева от чертежа; щелчок — открыть, «+» — окно, сетка или стеклопакет -->
         <nav v-if="stripOn" class="prod-strip no-print" aria-label="Изделия расчёта">
@@ -554,6 +588,19 @@ export default {
         </nav>
         <sketch-import v-if="sketchOpen" :current="c" :catalog="catalog" :adding="adding" @close="sketchOpen=false" @create="createSketch"/>
         <div class="stage__canvas" @click.self="select(null)" @pointerdown.capture="blurField">
+          <aside v-if="sectionPart" class="alu-section" @click.stop @pointerdown.stop>
+            <button type="button" aria-label="Закрыть разрез" @click="sectionRole=''">×</button>
+            <b>{{ sectionPart.label }} · {{ sectionPart.sku }}</b>
+            <img v-if="sectionPart.image" :src="sectionPart.image" :alt="sectionPart.sku" @error="missingSections[sectionPart.sku]=true">
+            <svg v-else-if="sectionPart.dims" viewBox="0 0 200 86" aria-label="Габаритная схема без внутренних камер">
+              <rect x="12" y="8" :width="sectionPart.w" :height="sectionPart.h" :fill="geo.color_in" stroke="#46617c" stroke-width="2"/>
+              <path :d="'M12 76h'+sectionPart.w+' M12 72v8 M'+(12+sectionPart.w)+' 72v8'" stroke="currentColor"/>
+            </svg>
+            <small>{{ sectionPart.image ? 'Сечение из каталога' : sectionPart.dims ? 'Габаритная схема' : 'Сечение не загружено' }} · {{ sectionPart.dims ? sectionPart.dims + ' мм' : 'размер не указан' }}</small>
+            <small v-if="sectionPart.depth">Лицо {{ sectionPart.face }} мм · глубина {{ sectionPart.depth }} мм</small>
+            <small v-if="glassDepths">Стеклопакет {{ glassDepths }} мм</small>
+            <small v-if="isFacadeSystem && curSys?.glass_max">Допуск системы {{curSys.glass_min}}–{{curSys.glass_max}} мм</small>
+          </aside>
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
           <!-- Что считаем: ПВХ или алюминий — крупно в углу чертежа, чтобы не перепутать -->
           <span v-if="matBadge" class="mat-badge" :class="'mat-badge--' + matBadge.k" :title="matBadge.k === 'alu' ? 'Считается алюминий: ' + matBadge.sys : 'Считается ПВХ-профиль: ' + matBadge.sys">
@@ -561,9 +608,9 @@ export default {
           <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
 
           <photo-view v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="toggleOpen"/>
-          <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="result.geometry" :depth="sysDepth"
+          <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="geo" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
+          <window-drawing v-else-if="result" :geometry="geo" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         </div>
@@ -607,10 +654,7 @@ export default {
                      @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" @change="setLeafWidth(leaf, $event.target)">
             </label>
           </div>
-          <button v-if="result && !error" type="button" class="quick-total" :disabled="stale" @click="goPrice" title="К деталям цены">
-            <span>{{ stale ? 'Пересчёт…' : 'Цена · ' + qtyNow + ' шт' }} <span aria-hidden="true">↓</span></span>
-            <b v-if="!stale">{{ money(sumAll) }}</b>
-          </button>
+
 
         </div>
         <label v-if="c.sketch_note != null" class="sketch-memo">Замечания к эскизу
@@ -1847,11 +1891,12 @@ export default {
                 <td class="r">{{ compactQty(b.net) }}</td><td class="r whip-units">
                   <template v-if="purchase.byKey.has(b.key)">
                     <span v-for="(r,i) in purchase.byKey.get(b.key)" :key="i">
-                      <small v-if="r.material && purchase.byKey.get(b.key).length>1">{{ r.material==='alu'?'AL':'ПВХ' }}</small>
+                      <small v-if="r.finish && purchase.byKey.get(b.key).length>1">{{ r.finish }} · </small>
+                      <small v-else-if="r.material && purchase.byKey.get(b.key).length>1">{{ r.material==='alu'?'AL':'ПВХ' }}</small>
                       <small v-if="r.lam_var">{{ r.lam_var }}</small>
                       <b>{{ r.bad ? r.reason : compactQty(r.metres) }}</b>
                     </span>
-                    <small v-if="!purchase.byKey.get(b.key).length">Учтено выше</small>
+                    <small v-if="!purchase.byKey.get(b.key).length">В общем раскрое</small>
                   </template>
                   <template v-else>{{ b.count==='none' ? '—' : compactQty(buyQty(b)) }}</template>
                 </td><td class="muted">{{ b.unit }}</td>
@@ -1904,7 +1949,7 @@ export default {
           </div>
           <section v-for="cut in cutView.list" :key="(cut.material||'') + '|' + (cut.article_id || cut.sku) + '|' + cut.name + '|' + cut.whip" class="cutv__item">
             <header class="cutv__head">
-              <span v-if="cut.roleName" class="cutv__role">{{ cut.roleName }}</span><b>{{ cut.sku }}</b><span class="cutv__name">{{ cut.name }}</span>
+              <span v-if="cut.roleName" class="cutv__role">{{ cut.roleName }}</span><b>{{ cut.sku }}</b><span class="cutv__name">{{ cut.name }}{{ cut.finish && !cut.name.endsWith(' · '+cut.finish) ? ' · '+cut.finish : '' }}</span>
               <!-- Как резать профиль этого изделия: по одному хлысту или два хлыста вместе; по умолчанию — как в настройках цеха -->
               <span v-if="cut.article_id && cut.pieces > 1 && scopeNow === 'one'" class="seg seg--xs cutv__pair" :class="{ 'is-own': cutPairOwn(cut) }" role="group" aria-label="Резать по одному хлысту или два вместе"
                 :title="'По настройкам цеха: ' + (cut.pair_def ? '2 хлыста вместе' : '1 хлыст') + (cutPairOwn(cut) ? ' · для этого изделия выбрано своё' : '') + '. Карта раскроя пересчитывается сразу'">
@@ -3959,8 +4004,19 @@ export default {
       const map = new Map();
       for (const { r, q } of scopeSrc.value) for (const cu of r.cuts || []) {
         const material = r.geometry?.material==='alu'?'alu':'pvc';
-        const k = material + '|' + (cu.article_id || cu.sku) + '|' + cu.whip + '|' + cu.name;
+        const stock = material==='alu' && cu.stock_key;
+        const price = stock && r.bom?.find(b=>b.key?.startsWith('a'+cu.article_id+'|'))?.price;
+        const k = stock ? JSON.stringify([stock,cu.whip,cu.role,cu.kerf,cu.trim,cu.trim_end,cu.pair_own,price])
+          : material + '|' + (cu.article_id || cu.sku) + '|' + cu.whip + '|' + cu.name;
         if (!map.has(k)) map.set(k, { ...cu, material, list: [] });
+        if (stock) {
+          const group = map.get(k);
+          group.stockIds ||= [];
+          if (!group.stockIds.includes(cu.article_id)) group.stockIds.push(cu.article_id);
+          group.stockNet ||= {};
+          group.stockNet[cu.article_id]=(group.stockNet[cu.article_id]||0)+q*cu.list.reduce((n,p)=>n+(+p.len),0);
+          group.name=cu.name+' · '+cu.finish;
+        }
         const list = cu.list || cu.bars.flatMap((b) => b.pieces.flatMap((x) => Array((x.pair || 1) * (b.count || 1)).fill(x)));
         const to = map.get(k).list;
         for (let n = 0; n < q; n++) for (const x of list) to.push(x);
@@ -3995,7 +4051,9 @@ export default {
         for (const cu of cutsScoped.value) {
           if (!cu.article_id) continue;
           const mm = cu.bars.reduce((a, b) => a + (b.rep || 1) * (b.count || 1) * (+cu.whip - (b.remnant ? +b.free : 0)), 0) + (cu.over || 0);
-          need[cu.article_id] = (need[cu.article_id] || 0) + mm / 1000;
+          const net = cu.stockNet || {[cu.article_id]:1};
+          const total = Object.values(net).reduce((a,b)=>a+b,0);
+          for (const [id,len] of Object.entries(net)) need[id] = (need[id] || 0) + mm * len / (total || 1) / 1000;
         }
         const idOf = (b) => (b.waste_cut ? +(/^a(\d+)\|/.exec(b.key)?.[1] || 0) : 0);
         for (const b of rows) if (idOf(b)) netBy[idOf(b)] = (netBy[idOf(b)] || 0) + b.net;
@@ -6140,6 +6198,60 @@ export default {
     const ax = ref(-8);
     const free3d = ref(false);
     const photo = ref(false);
+    const gridOpen = ref(false), grid = reactive({cols:2, rows:3, first:'v', edge:500, note:''});
+    const sectionRole = ref(''), missingSections = reactive({});
+    const knownShapes = new Set(["ASP-4501", "ASP-4502", "ASP-4502JQ", "ASP-4503", "ASP-4503JM", "ASP-4504", "ASP-4505", "ASP-4506", "ASP-4507", "ASP-4508", "ASP-4511", "ASP-4512", "ASP-4513", "ASP-4513JM", "ASP-4521", "ASP-4523", "ASP-4531", "ASP-4532", "ASP-4533", "KD-115X01", "KD-115X02", "KD-115X09", "KD-115X10", "KD-115X19", "KD-115X20", "KD-75X03", "KD-TL14001", "KD-TL14002", "KD-TL14003", "KD-TL14004", "KD-TL14005", "KD-TL14006", "KD-TL14007", "KD-TL14008", "KD-TL14009", "KD-TL14010", "KDJM141", "KDJM143", "KDJM285", "KDJM322", "KDJM387", "MCJM045", "MQ-MK50-KG", "MQ-MK50-YB-1", "MQ-MK50100", "MQ-MK50100-1.7", "MQ-MK50100-YM", "MQ-MK50100CX", "MQ-MK50120", "MQ-MK50120-YM", "MQ-MK50120CX", "MQ-MK5050", "MQ-MK5050-24", "MQ-MK5050-30", "MQ-MK5050CJ", "MQ-MK5080", "MQ-MK5080-1.7", "MQ-MK5080CX", "NS002", "SC046A", "SC102", "SC203", "SC204", "TY137", "TY165", "TY165A", "XJ-65K01", "XJ-65K01-1.4", "XJ-65K02", "XJ-65K02-1.4", "XJ-65K02-LJ1", "XJ-65K02-LJ2", "XJ-65K03", "XJ-65K03-1.4", "XJ-65K04", "XJ-65K04-1.4", "XJ-65K05-1.4", "XJ-65K07", "XJ-65K08-1.4", "XJ-65K09", "XJ-65K10", "XJ-65K17", "XJ-65K20", "XJ-65K22", "XJ-65K22-1.4", "XJ-65K23", "XJ-65K24", "XJ-65K24-1.4", "XJ-65K27", "XJ-65K37", "XJ-75K01", "XJ-75K01-1.4", "XJ-75K02", "XJ-75K02-1.4", "XJ-75K03", "XJ-75K03-1.4", "XJ-75K04", "XJ-75K05-1.4", "XJ-75K07", "XJ-75K08-1.4", "XJ-75K09", "XJ-75K22-1.4", "XJ-75K23", "XJ-75K24", "XJ-85K01", "XJ-85K02", "XJ-85K05", "XJ-85K07", "XJ-85K27", "XJ-95K01", "XJ-95K02", "XJ-95K05", "XJ-95K08-1.4", "XJ-95K09", "XJ-95K24", "XJ-95K33", "XJ-95K83", "XJ-95K93", "XJ-PQ75K01", "XJ-PQ75K02", "XJ-PQ75K11", "YC-82C06", "ZJYF-4501", "ZJYF-4502", "ZJYF-4502LJ", "ZJYF-4503", "ZJYF-4504", "ZJYF-4505", "ZJYF-4506", "ZJYF-4507", "ZJYF-4509", "ZJYF-45X01", "ZJYF-45X02", "ZJYF-45X03", "ZJYF-45X04"]);
+    const glassDepths = computed(() => [...new Set((geo.value?.cells || []).flatMap(x => [x.glass, ...(x.parts || []).map(p => p.glass)])
+      .filter(x => x && x.kind !== 'panel' && +x.thickness).map(x => +x.thickness))].join(' / '));
+    const aluSections = computed(() => {
+      if (!isAluSystem.value || c.value?.item) return [];
+      const names = isFacadeSystem.value ? {frame:'Стойка',mullion:'Ригель',fac_press:'Прижим',fac_cap:'Крышка'}
+        : {frame:'Рама',mullion:'Импост',sash:'Створка',sash_out:'Наружная створка',bead:'Штапик',threshold:'Порог'};
+      return Object.entries(names).flatMap(([role,label]) => {
+        const cu = result.value?.cuts?.find(x => x.role === role);
+        if (!cu) return [];
+        const pair = String(cu.dims || '').match(/([0-9.,]+)\s*[x×х*]\s*([0-9.,]+)/i);
+        const face = pair ? Number(pair[1].replace(',','.')) : role==='frame' ? geo.value.frame_h : role==='mullion' ? geo.value.mullion_h : 0;
+        const depth = pair ? Number(pair[2].replace(',','.')) : role==='frame' ? sysDepth.value : 0;
+        const scale = Math.min(175/(depth||1),60/(face||1));
+        const image = knownShapes.has(cu.sku) && !missingSections[cu.sku] ? '/img/profile/alu/'+encodeURIComponent(cu.sku)+'.png' : '';
+        return [{role,label,sku:cu.sku,face,depth,dims:face && depth ? face+' × '+depth : '',image,w:depth*scale,h:face*scale}];
+      });
+    });
+    const sectionPart = computed(() => aluSections.value.find(x=>x.role===sectionRole.value));
+    function inspectPart(role) {
+      if (isAluSystem.value) sectionRole.value = role==='sash_out' && !aluSections.value.some(x=>x.role===role) ? 'sash' : role;
+    }
+    watch([() => c.value, () => c.value?.system_id],()=>{sectionRole.value='';gridOpen.value=false;grid.note='';});
+    function buildGrid(mode) {
+      if (!isFacadeSystem.value || orderLocked.value) return;
+      const paths = targets.value.length ? [...targets.value] : !c.value.root.split ? [''] : [];
+      const fail = t => {grid.note=t;};
+      if (!paths.length || paths.some(p=>getNode(c.value.root,p)?.sash !== 'fixed')) return fail('Выберите глухое поле на чертеже. Проёмы не делятся.');
+      const {cols,rows,first,edge}=grid;
+      if (mode==='grid' && (![cols,rows].every(n=>Number.isInteger(n)&&n>=1&&n<=12) || cols*rows<2)) return fail('Укажите от 1 до 12 рядов и колонок, минимум две ячейки.');
+      const spans=paths.map(spanOf);
+      if (mode==='grid' ? spans.some(r=>Math.min(r.w/cols,r.h/rows)<230) : !Number.isInteger(edge)||edge<230||spans.some(r=>r.h-edge<230))
+        return fail('Оставьте от 230 мм на каждую часть. Отступ измеряется до оси ригеля.');
+      const child=(p,i)=>p ? p+'.'+i : String(i);
+      const split=(p,dir,n,length)=>{c.value.root=splitCell(c.value.root,p,dir,n,length);};
+      let target;
+      paths.forEach((p,k)=>{
+        const {w,h}=spans[k];
+        if(mode!=='grid'){
+          split(p,'h',2,h);
+          getNode(c.value.root,p).sizes=mode==='top'?[edge,h-edge]:[h-edge,edge];
+          target??=child(p,mode==='top'?1:0);
+        } else {
+          const v=first==='v', a=v?cols:rows, b=v?rows:cols;
+          if(a>1)split(p,first,a,v?w:h);
+          if(b>1)for(let i=0;i<a;i++)split(a>1?child(p,i):p,v?'h':'v',b,v?h:w);
+          target??=child(a>1&&b>1?child(p,0):p,0);
+        }
+      });
+      multi.value=[];selected.value=target;sectionRole.value='';grid.note='Готово. Для следующего деления выберите поле. Размеры меняются на чертеже.';
+    }
+
     const sysDepth = computed(() => +(catalog.value?.systems.find((s) => s.id === c.value?.system_id)?.depth_mm) || 70);
     function enter3d() {
       if (!turnReady) return withTurn(enter3d, () => { hint.value = 'Не загрузился объёмный вид — проверьте интернет и нажмите «3D» ещё раз.'; });
@@ -7197,7 +7309,7 @@ export default {
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
-      ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
+      isFacadeSystem, gridOpen, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,

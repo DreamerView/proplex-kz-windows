@@ -391,7 +391,7 @@ final class ProductionController
             // Брусья по элементам (из карты раскроя изделия): роль — из справочника по артикулу (и у зафиксированных расчётов)
             $bars = [];
             foreach ($res['cuts'] as $cut) {
-                $role = (string)($roles[(int)($cut['article_id'] ?? 0)] ?? $cut['role'] ?? '');
+                $role = !empty($cut['stock_key']) ? $cut['role'] : (string)($roles[(int)($cut['article_id'] ?? 0)] ?? $cut['role'] ?? '');
                 foreach (\App\Calc\CutOptimizer::pieces($cut) as $pc) {
                     // Москитный профиль — всегда прямой рез 90° (и у расчётов, зафиксированных раньше «на ус»)
                     $bars[] = ['sku' => $cut['sku'], 'name' => $cut['name'], 'label' => $pc['label'], 'len' => $pc['len'], 'angle' => $role === 'mosq_profile' ? 90 : $pc['angle'],

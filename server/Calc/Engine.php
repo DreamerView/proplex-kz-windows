@@ -2001,7 +2001,7 @@ final class Engine
             $this->falzIn = $fz;
             $falz = $fz > 0 ? ['x' => $sash['x'] + $fz, 'y' => $sash['y'] + $fz, 'w' => $sash['w'] - 2 * $fz, 'h' => $sash['h'] - 2 * $fz] : $sash;
             $cell['sash'] = $sash + ['n' => $n] + $this->sashFittings($type, $falz + ['n' => $n]);
-            $this->doorLook($cell['sash'], $node, $kind);
+            $this->doorLook($cell['sash'], $node, $kind, $glassId);
             if ($fz > 0) $cell['sash']['fz'] = $fz;
             if (isset($this->slideRail[$path])) $cell['rail'] = $this->slideRail[$path];
             // У пассивной створки ручки нет. Исключение — алюминиевая дверь с ручкой по позициям (door_parts.handle): ручка
@@ -2991,6 +2991,17 @@ final class Engine
     /** Дверные позиции алюминия: категория → количество по умолчанию. */
     public const DOOR_PARTS = ['hinge' => 3, 'handle' => 1, 'lock' => 1, 'cyl' => 1, 'strike' => 1, 'closer' => 1];
 
+    /**
+     * Петель на дверной створке: своё число у позиции (qty), иначе по массе створки — у петли задано «две держат до, кг»
+     * (kg_2): легче — 2, тяжелее — 3 (больше — предупреждение по «до кг»); иначе — по умолчанию (DOOR_PARTS).
+     */
+    private function hingeQty(array $kit, array $sel, array $sash, int $glassId): int
+    {
+        if ((int)($sel['qty'] ?? 0) > 0) return max(1, min(20, (int)$sel['qty']));
+        if ((int)($kit['kg_2'] ?? 0) > 0) return $this->sashKgEstimate($sash, $glassId) <= (int)$kit['kg_2'] ? 2 : 3;
+        return self::DOOR_PARTS['hinge'];
+    }
+
     private function aluKit(string $kind, array $sash, int $n, array $node, int $glassId): bool
     {
         if (($this->sys['material'] ?? 'pvc') !== 'alu') return false;
@@ -3002,7 +3013,9 @@ final class Engine
             foreach (self::DOOR_PARTS as $cat => $def) {
                 $sel = (array)(((array)($node['door_parts'] ?? []))[$cat] ?? []);
                 foreach ($this->catalog->hwKits() as $k) {
-                    if ($k['opening'] === "door_$cat" && (int)$k['id'] === (int)($sel['id'] ?? 0)) $parts[] = [$k, max(1, min(20, (int)($sel['qty'] ?? $def)))];
+                    if ($k['opening'] === "door_$cat" && (int)$k['id'] === (int)($sel['id'] ?? 0)) {
+                        $parts[] = [$k, $cat === 'hinge' ? $this->hingeQty($k, $sel, $sash, $glassId) : max(1, min(20, (int)($sel['qty'] ?? $def)))];
+                    }
                 }
             }
         }
@@ -4256,7 +4269,7 @@ final class Engine
      * Дверь по позициям — вид петель и ручки на чертеже по выбранным позициям (поле «На чертеже» у позиции):
      * петлям — вид (k) и число по количеству в позиции; ручке — скоба прямая / дугой и длина. Не выбрано — как раньше.
      */
-    private function doorLook(array &$sash, array $node, string $kind): void
+    private function doorLook(array &$sash, array $node, string $kind, int $glassId = 0): void
     {
         if ($kind !== 'door' || empty($node['door_parts']) || !is_array($node['door_parts'])) return;
         $row = function (string $cat) use ($node): ?array {
@@ -4266,10 +4279,10 @@ final class Engine
             return null;
         };
         if (($h = $row('hinge')) && !empty($sash['hinges'])) {
-            $qty = max(2, min(8, (int)(((array)$node['door_parts']['hinge'])['qty'] ?? 3)));
+            $qty = max(2, min(8, $this->hingeQty($h, (array)$node['door_parts']['hinge'], $sash, $glassId)));
             $ys = array_column($sash['hinges'], 'y');
             [$top, $bot, $x] = [min($ys), max($ys), $sash['hinges'][0]['x']];
-            $k = ['hinge2' => 2, 'hinge3' => 3, 'hinge_s' => 's'][(string)($h['shape'] ?? '')] ?? null;
+            $k = ['hinge2' => 2, 'hinge3' => 3, 'hinge_s' => 's', 'hinge_g' => 'g'][(string)($h['shape'] ?? '')] ?? null;
             $sash['hinges'] = [];
             for ($i = 0; $i < $qty; $i++) $sash['hinges'][] = ['x' => $x, 'y' => round($top + ($bot - $top) * $i / ($qty - 1), 1), 'o' => 'v'] + ($k !== null ? ['k' => $k] : []);
         }

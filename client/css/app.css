@@ -1209,6 +1209,10 @@ html[data-theme="ocean"] .many-tgl, html[data-theme="ocean"] .multi-chip { borde
 .topbar__title { flex: 0 0 auto; white-space: nowrap; }
 .topbar__slot { flex: 1; min-width: 0; display: flex; justify-content: flex-start; }
 .tpl-bar { display: flex; gap: 4px; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: thin; padding: 2px 0; }
+/* «Что считаем» и «Изделие / Проём» конструктора — в строке заголовка, после шаблонов (на месте — в строке размеров) */
+.kind-top { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+.topbar__slot > .kind-top { order: 1; margin-left: 14px; }
+.topbar__slot > .tpl-bar { order: 0; }
 .tpl-bar .tpl-btn { flex: 0 0 auto; width: 62px; padding: 3px 2px 2px; background: var(--c-surface); }
 .tpl-bar .tpl-btn svg { height: 30px; width: auto; }
 .tpl-bar .tpl-btn span { font-size: 9px; max-width: 58px; }

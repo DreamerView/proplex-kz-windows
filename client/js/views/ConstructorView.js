@@ -102,9 +102,18 @@ export default {
       <header class="ctor-bar" :style="rowHold.bar ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
           <div class="size-line">
-          <div class="seg seg--xs item-kind" title="Что считаем: окно или дверь, отдельную москитную сетку или отдельный стеклопакет по размеру">
-            <button v-for="k in ITEM_KINDS" :key="k.v" type="button" :class="{ 'is-active': (c.item || '') === k.v }" @click="setItem(k.v)">{{ k.t }}</button>
-          </div>
+          <!-- Что считаем и размер изделия / проёма — на широком экране в свободной строке заголовка страницы -->
+          <teleport to="#topbar-slot" :disabled="!(topReady && wideTop)">
+            <div class="kind-top">
+              <div class="seg seg--xs item-kind" title="Что считаем: окно или дверь, отдельную москитную сетку или отдельный стеклопакет по размеру">
+                <button v-for="k in ITEM_KINDS" :key="k.v" type="button" :class="{ 'is-active': (c.item || '') === k.v }" @click="setItem(k.v)">{{ k.t }}</button>
+              </div>
+              <div v-if="!c.item" class="seg seg--xs" title="Размер проёма: изделие = проём − монтажные зазоры − доборы">
+                <button type="button" :class="{ 'is-active': c.size_mode !== 'opening' }" @click="setMode('product')">Изделие</button>
+                <button type="button" :class="{ 'is-active': c.size_mode === 'opening' }" @click="setMode('opening')">Проём</button>
+              </div>
+            </div>
+          </teleport>
           <template v-if="c.item">
             <input type="number" min="150" max="6000" step="1" :value="c.width" @change="c.width = Math.max(150, Math.min(6000, Math.round(+$event.target.value) || c.width))"
                    :title="c.item === 'mosq' ? 'Ширина сетки (рамки), мм' : 'Ширина стеклопакета, мм'">
@@ -114,10 +123,6 @@ export default {
             <small class="muted item-note">{{ c.item === 'mosq' ? 'размер рамки сетки' : 'размер стеклопакета' }}</small>
           </template>
           <template v-else>
-          <div class="seg seg--xs" title="Размер проёма: изделие = проём − монтажные зазоры − доборы">
-            <button type="button" :class="{ 'is-active': c.size_mode !== 'opening' }" @click="setMode('product')">Изделие</button>
-            <button type="button" :class="{ 'is-active': c.size_mode === 'opening' }" @click="setMode('opening')">Проём</button>
-          </div>
           <template v-if="c.size_mode !== 'opening'">
             <input type="number" min="300" max="6000" step="10" :value="c.width" @change="setSize('width', $event.target.value)" title="Ширина изделия, мм">
             <span class="x">×</span>
@@ -738,8 +743,9 @@ export default {
                       <span>{{ d.t }}</span>
                       <select :value="selNode.door_parts?.[d.k]?.id || ''" @change="setDoorPart(d, 'id', +$event.target.value)">
                         <option value="">— нет —</option><option v-for="k in d.list" :key="k.id" :value="k.id">{{ (k.brand ? k.brand + ' ' : '') + k.name }}</option></select>
-                      <input v-if="selNode.door_parts?.[d.k]?.id" type="number" min="1" max="20" class="cm-dparts__q" title="Количество, шт"
-                             :value="selNode.door_parts[d.k].qty || d.q" @change="setDoorPart(d, 'qty', +$event.target.value)">
+                      <input v-if="selNode.door_parts?.[d.k]?.id" type="number" min="1" max="20" class="cm-dparts__q"
+                             :title="partAuto(d) ? 'Количество, шт. Пусто — по массе створки: ' + partAuto(d) : 'Количество, шт'" :placeholder="partAuto(d) ? 'авто' : ''"
+                             :value="selNode.door_parts[d.k].qty || (partAuto(d) ? '' : d.q)" @change="setDoorPart(d, 'qty', $event.target.value)">
                       <button v-if="!dealer" type="button" class="icon-btn icon-btn--xs" :title="'Новый товар: ' + d.t.toLowerCase() + ' другой фирмы, своя цена — заносится в справочник и сразу ставится в дверь'" @click="openNewGood({ mode: 'door', d })">＋</button>
                     </div>
                   </div>
@@ -3149,12 +3155,22 @@ export default {
     };
     function setDoorPart(d, what, v) {
       const n = selNode.value, all = { ...(n.door_parts || {}) };
-      if (what === 'id') { if (v) all[d.k] = { id: v, qty: all[d.k]?.qty || d.q }; else delete all[d.k]; }
-      else if (all[d.k]) all[d.k] = { ...all[d.k], qty: Math.max(1, Math.min(20, Math.round(v) || d.q)) };
+      // Петли с «две держат до, кг» — число по массе створки (qty не задано), пока менеджер не впишет своё
+      const auto = (id) => +(d.list.find((x) => x.id === id)?.kg_2) > 0;
+      if (what === 'id') { if (v) all[d.k] = auto(v) ? { id: v } : { id: v, qty: all[d.k]?.qty || d.q }; else delete all[d.k]; }
+      else if (all[d.k]) {
+        const q = Math.round(+v);
+        all[d.k] = String(v).trim() === '' && auto(all[d.k].id) ? { id: all[d.k].id } : { ...all[d.k], qty: Math.max(1, Math.min(20, q || d.q)) };
+      }
       const notes = what === 'id' && v ? fitDoorParts(all, d.k) : [];
       n.door_parts = Object.keys(all).length ? all : undefined;
       if (notes.length) nextTick(() => { hint.value = 'Подобрано под совместимость: ' + notes.join('; ') + '.'; });
     }
+    /** Подсказка автоматического числа позиции (петли: 2 / 3 по массе створки) или '' — число задаётся вручную. */
+    const partAuto = (d) => {
+      const k = d.list.find((x) => x.id === selNode.value?.door_parts?.[d.k]?.id);
+      return +k?.kg_2 > 0 ? `до ${k.kg_2} кг — 2 шт, тяжелее — 3 шт${+k.kg_to > 0 ? ` (до ${k.kg_to} кг)` : ''}` : '';
+    };
     /** Подогнать остальные позиции под только что выбранную (changed): возвращает, что заменено. */
     function fitDoorParts(all, changed) {
       const rows = catalog.value?.hw_kits || [];
@@ -5693,6 +5709,12 @@ export default {
     // Цель для шаблонов в заголовке появляется в документе после монтирования страницы
     const topReady = ref(false);
     onMounted(() => (topReady.value = !!document.getElementById('topbar-slot')));
+    // Широкий экран — переключатели «что считаем» и «изделие / проём» в строке заголовка; узкий — на месте, в строке размеров
+    const wideMq = typeof matchMedia === 'function' ? matchMedia('(min-width: 901px)') : null;
+    const wideTop = ref(!!wideMq?.matches);
+    const onWide = (e) => (wideTop.value = e.matches);
+    wideMq?.addEventListener?.('change', onWide);
+    onBeforeUnmount(() => wideMq?.removeEventListener?.('change', onWide));
 
     // ---------- Объёмный поворот ----------
     const ay = ref(0);
@@ -6685,7 +6707,7 @@ export default {
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
       draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      wideTop, partAuto, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

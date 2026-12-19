@@ -989,7 +989,9 @@ export default {
           const vert = hn.o !== 'h';
           const ex = vert ? (hn.x < s.x + s.w / 2 ? vx0 : vx1) : hn.x;
           const ey = vert ? hn.y : vy1;
-          const m = new T.Mesh(keep(new RBG(vert ? 20 : 92, vert ? 92 : 20, 18, 3, 6)), hingeMat);
+          // Дверные петли по виду (k): в паз — тонкая длинная колонка, трёхсекционная — длиннее, накладная — шире
+          const hl = hn.k === 'g' ? 164 : hn.k === 3 ? 150 : 92, hw = hn.k === 'g' ? 16 : hn.k === 's' ? 40 : 20;
+          const m = new T.Mesh(keep(new RBG(vert ? hw : hl, vert ? hl : hw, 18, 3, 6)), hingeMat);
           m.position.set(X(ex), Y(ey), c.type.startsWith('door_out') ? -D / 2 - 9 : D / 2 + 9);   // на стыке рамы и створки (у двери наружу — с улицы)
           m.castShadow = m.receiveShadow = true;
           root.add(m);

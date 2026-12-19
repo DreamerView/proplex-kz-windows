@@ -88,7 +88,7 @@ final class AdminController
             'name' => 's', 'system_id' => 'in', 'article_id' => 'i', 'per' => 's', 'qty' => 'f', 'step_mm' => 'in', 'offset_mm' => 'i', 'min_qty' => 'i',
             'cond' => 's', 'round_up' => 'b', 'note' => 'so', 'active' => 'b', 'sort' => 'i',
         ],
-        'hw_kits' => ['name' => 's', 'brand' => 'so', 'sku' => 'so', 'opening' => 's', 'kg_to' => 'in', 'shape' => 'so', 'size_mm' => 'in', 'price' => 'f', 'price_black' => 'f', 'note' => 'so',
+        'hw_kits' => ['name' => 's', 'brand' => 'so', 'sku' => 'so', 'opening' => 's', 'kg_to' => 'in', 'kg_2' => 'in', 'shape' => 'so', 'size_mm' => 'in', 'price' => 'f', 'price_black' => 'f', 'note' => 'so',
             'data_status' => 's', 'data_source' => 'so', 'sort' => 'i', 'active' => 'b'],
         'coatings' => ['name' => 's', 'kind' => 's', 'hex' => 'so', 'price_mode' => 's', 'price' => 'f', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
         'acc_colors' => ['element' => 's', 'name' => 's', 'hex' => 'hex', 'price_add' => 'f', 'is_default' => 'b', 'sort' => 'i', 'active' => 'b', 'material' => 'so'],

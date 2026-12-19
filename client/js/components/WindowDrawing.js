@@ -1365,6 +1365,8 @@ export default {
       if (h.k && h.o !== 'h') {
         const left = h.x < s.x + s.w / 2, ex = left ? s.x : s.x + s.w;
         if (h.k === 's') return { x: ex - 34, y: h.y - 50, width: 68, height: 100 };
+        // В паз (рама и створка заподлицо, ABH53): тонкая колонка по стыку, длиннее двухсекционной
+        if (h.k === 'g') return { x: ex - 9, y: h.y - 82, width: 18, height: 164 };
         const hh = h.k === 3 ? 150 : 100;
         return { x: ex - 13, y: h.y - hh / 2, width: 26, height: hh };
       }
@@ -1378,6 +1380,8 @@ export default {
     function hingeJoints(c, h) {
       const r = hingeRect(c, h);
       if (h.k === 's') return [{ x1: r.x + r.width / 2, y1: r.y + 3, x2: r.x + r.width / 2, y2: r.y + r.height - 3 }];
+      // В паз: две секции колонки — стык посередине
+      if (h.k === 'g') return [{ x1: r.x + 1, y1: r.y + r.height / 2, x2: r.x + r.width - 1, y2: r.y + r.height / 2 }];
       const n = h.k === 3 ? 3 : 2;
       return Array.from({ length: n - 1 }, (_, i) => ({ x1: r.x + 2, y1: r.y + r.height * (i + 1) / n, x2: r.x + r.width - 2, y2: r.y + r.height * (i + 1) / n }));
     }

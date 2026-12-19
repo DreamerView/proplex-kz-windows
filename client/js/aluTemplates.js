@@ -5,7 +5,8 @@
  */
 const cell = (sash = 'fixed', extra = {}) => ({ sash, ...extra });
 const split = (dir, children, sizes = []) => ({ split: dir, sizes, children });
-const pair = (l, r) => ({ ...split('v', [cell('door_out_l'), cell('door_out_r')], [l, r]), shtulp: true, shtulp_active: 1 });
+// Двустворчатая (штульп): активная — правая (ручка, замок), пассивная — левая (шпингалеты верх + низ); inn — открывание внутрь
+const pair = (l, r, inn = false) => ({ ...split('v', [cell(inn ? 'door_in_l' : 'door_out_l'), cell(inn ? 'door_in_r' : 'door_out_r')], [l, r]), shtulp: true, shtulp_active: 1 });
 
 export const ALU_GROUPS = [
   { id: 'door', name: 'Двери' }, { id: 'window', name: 'Окна и витражи' }, { id: 'slide', name: 'Раздвижные' }, { id: 'facade', name: 'Фасад' },
@@ -21,6 +22,8 @@ export const ALU_TEMPLATES = [
     root: () => split('h', [cell('fixed'), split('v', [cell('fixed'), cell('door_out_r'), cell('fixed')], [500, 1000, 500])], [500, 2200]) },
   { id: 'ad2', group: 'door', kind: 'door', name: 'Двустворчатая', note: 'штульп, створки равные', w: 1600, h: 2200, root: () => pair(800, 800) },
   { id: 'ad2u', group: 'door', kind: 'door', name: 'Полуторная', note: 'штульп, узкая и рабочая створки', w: 1400, h: 2200, root: () => pair(500, 900) },
+  { id: 'ad2in', group: 'door', kind: 'door', name: 'Двустворчатая внутрь', note: 'штульп, створки равные, открывание внутрь', w: 1600, h: 2200, root: () => pair(800, 800, true) },
+  { id: 'ad2uin', group: 'door', kind: 'door', name: 'Полуторная внутрь', note: 'штульп, узкая и рабочая, открывание внутрь', w: 1400, h: 2200, root: () => pair(500, 900, true) },
   { id: 'ad2t', group: 'door', kind: 'door', name: 'Двустворчатая с фрамугой', note: 'штульп, глухая фрамуга', w: 1600, h: 2700, root: () => split('h', [cell('fixed'), pair(800, 800)], [500, 2200]) },
   { id: 'ad2p', group: 'door', kind: 'door', name: 'Портал: двустворчатая, боковые, фрамуга', note: 'широкая входная группа', w: 2800, h: 2700,
     root: () => split('h', [cell('fixed'), split('v', [cell('fixed'), pair(800, 800), cell('fixed')], [600, 1600, 600])], [500, 2200]) },

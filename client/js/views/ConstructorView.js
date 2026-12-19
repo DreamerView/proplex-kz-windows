@@ -184,8 +184,8 @@ export default {
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
-              <select v-model="c.extras.threshold" title="Низ двери: алюминиевый порог, порог ПВХ или рамный профиль (как у окна)">
-                <option value="alu">Порог алюм.</option><option value="pvc">Порог ПВХ</option><option value="">Рамный профиль</option></select></label>
+              <select v-model="c.extras.threshold" title="Низ двери: алюминиевый порог, порог ПВХ, рамный профиль (как у окна) или без порога — рама с трёх сторон, створка до пола">
+                <option value="alu">Порог алюм.</option><option value="pvc">Порог ПВХ</option><option value="">Рамный профиль</option><option value="none">Без порога</option></select></label>
             <label class="check check--sm bar-check"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
           </template>
         </div>
@@ -495,7 +495,10 @@ export default {
               </span>
               <span class="prod-card__qty" :class="{ 'is-many': p.qty > 1 }">{{ p.qty }} шт</span>
               <em v-if="prodMat(i)" class="mat-tag prod-card__mat" :class="prodMat(i) === 'ALU' ? 'mat-tag--alu' : 'mat-tag--pvc'" :title="prodMat(i) === 'ALU' ? 'Алюминий' : 'ПВХ-профиль'">{{ prodMat(i) }}</em>
-              <span class="prod-card__nm" :class="{ 'is-auto': !p.named }">{{ p.name }}</span>
+              <input v-if="nmEdit === i" class="prod-card__in" v-model="nmVal" maxlength="160" :placeholder="p.name" aria-label="Название изделия"
+                     @click.stop @dblclick.stop @keydown.enter.prevent="endNm(true)" @keydown.esc.prevent="endNm(false)" @blur="endNm(true)">
+              <span v-else class="prod-card__nm" :class="{ 'is-auto': !p.named }" title="Щелчок по названию открытого изделия (или двойной — любого) — переименовать"
+                    @click="p.on && ($event.stopPropagation(), startNm(i))" @dblclick.stop="startNm(i)">{{ p.name }}</span>
               <span class="prod-card__acts">
                 <button type="button" class="prod-card__btn" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(i)">⧉</button>
                 <button v-if="strip.length > 1" type="button" class="prod-card__btn prod-card__btn--x" title="Убрать из списка (сохранённый расчёт на сервере не удаляется)" aria-label="Убрать из списка" @click.stop="removeProd(i)">✕</button>
@@ -721,7 +724,7 @@ export default {
                     <select :value="selNode.hw_kit_id || ''" @change="selNode.hw_kit_id = +$event.target.value || undefined">
                       <option value="">авто — по массе створки</option>
                       <option v-for="k in kitsFor(selNode)" :key="k.id" :value="k.id">{{ k.name }}</option>
-                      <option v-if="isDoor(selNode.sash) && doorPartCats.length" :value="-1">без комплекта — по позициям</option>
+                      <option v-if="isDoor(selNode.sash) && doorPartCats.some((d) => d.k !== 'bolt')" :value="-1">без комплекта — по позициям</option>
                     </select></label>
                   <!-- Алюминиевая раздвижная створка: длинная ручка с одной или с двух сторон -->
                   <div v-if="aluKits && !multiSel && String(selNode.sash || '').startsWith('slide') && slideHandles.length" class="cm__wide cm-dparts">
@@ -737,8 +740,8 @@ export default {
                     </div>
                   </div>
                   <!-- Алюминиевая дверь по позициям: петли, ручка, замок, цилиндр, ответная планка, доводчик -->
-                  <div v-if="aluKits && !multiSel && isDoor(selNode.sash) && doorPartCats.length" class="cm__wide cm-dparts">
-                    <span class="cm__label">Дверь по позициям <small class="muted">· добавляются к комплекту или вместо него</small></span>
+                  <div v-if="!multiSel && isDoor(selNode.sash) && doorPartCats.length" class="cm__wide cm-dparts">
+                    <span class="cm__label">Дверь по позициям <small class="muted">· {{ aluKits ? 'добавляются к комплекту или вместо него' : 'шпингалеты пассивной створки — вместо штульповой задвижки' }}</small></span>
                     <div v-for="d in doorPartCats" :key="d.k" class="cm-dparts__row">
                       <span>{{ d.t }}</span>
                       <select :value="selNode.door_parts?.[d.k]?.id || ''" @change="setDoorPart(d, 'id', +$event.target.value)">
@@ -1450,7 +1453,7 @@ export default {
                   <template v-if="!aluSetRows.length">{{ aluSetCur.note }}. Доводчик и отдельные позиции — двойным щелчком по створке.</template>
                   <template v-else>
                     <span v-for="(r, i) in aluSetRows" :key="r.k" :class="{ 'alu-dlg__miss': !r.row }"><template v-if="i"> · </template>{{ r.row ? r.row.name : r.name + ' — нет в справочнике' }}<template v-if="r.qty > 1"> × {{ r.qty }}</template></span>.
-                    Доводчик — двойным щелчком по створке.
+                    Доводчик — двойным щелчком по створке. У двустворчатой пассивная створка — без замка и цилиндра, с ответной планкой и шпингалетами.
                   </template>
                 </p>
               </div>
@@ -2775,13 +2778,21 @@ export default {
       if (t.group === 'door') {
         const parts = {};
         for (const r of aluSetRows.value) if (r.row) parts[r.k] = { id: r.row.id, qty: r.qty };
-        const walk = (n) => {
+        // Двустворчатая (штульп): активная — петли, ручка, замок, цилиндр (ответная планка — на пассивной);
+        // пассивная — петли, ручка, ответная планка замка и шпингалеты (первые в справочнике), без замка и цилиндра
+        const bolt = (catalog.value?.hw_kits || []).find((x) => x.opening === 'door_bolt');
+        const walk = (n, role = '') => {
           if (!n) return;
           if (isDoor(n.sash)) {
-            if (Object.keys(parts).length) { n.hw_kit_id = -1; n.door_parts = { ...parts }; }
-            else { delete n.hw_kit_id; delete n.door_parts; }
+            if (Object.keys(parts).length) {
+              const own = { ...parts };
+              if (role === 'passive') { delete own.lock; delete own.cyl; delete own.closer; if (bolt) own.bolt = { id: bolt.id, qty: 1 }; }
+              if (role === 'active') delete own.strike;
+              n.hw_kit_id = -1; n.door_parts = own;
+            } else { delete n.hw_kit_id; delete n.door_parts; }
           }
-          for (const ch of n.children || []) walk(ch);
+          const pair = n.shtulp && (n.children || []).length === 2 ? ((n.shtulp_active ?? 1) === 0 ? 0 : 1) : null;
+          (n.children || []).forEach((ch, i) => walk(ch, pair === null ? '' : i === pair ? 'active' : 'passive'));
         };
         walk(c.value.root);
       }
@@ -3177,7 +3188,16 @@ export default {
     const kitOpening = (n) => { const s = String(n?.sash || ''); return isDoor(s) ? 'door' : s.startsWith('slide') ? 'slide' : s.startsWith('tilt_turn') ? 'tilt_turn' : s.startsWith('turn') ? 'turn' : 'tilt'; };
     const kitsFor = (n) => (catalog.value?.hw_kits || []).filter((k) => k.opening === kitOpening(n));
     /** Дверные позиции алюминия, у которых в справочнике есть строки: категория, подпись, количество по умолчанию. */
-    const doorPartCats = computed(() => [['hinge', 'Петли', 3], ['handle', 'Ручка', 1], ['lock', 'Замок', 1], ['cyl', 'Цилиндр', 1], ['strike', 'Ответная планка', 1], ['closer', 'Доводчик', 1]]
+    /** Выбранная створка — пассивная створка штульпа (без ручки по умолчанию, со шпингалетами). */
+    const selPassive = computed(() => {
+      const pn = parent.value;
+      if (!pn?.shtulp || (pn.children || []).length !== 2) return false;
+      const i = +String(selected.value).split('.').pop();
+      return i !== ((pn.shtulp_active ?? 1) === 0 ? 0 : 1);
+    });
+    // Дверь по позициям: у алюминия — всё; у пассивной створки (и ПВХ) — шпингалеты вместо штульповой задвижки по умолчанию
+    const doorPartCats = computed(() => [['hinge', 'Петли', 3], ['handle', 'Ручка', 1], ['lock', 'Замок', 1], ['cyl', 'Цилиндр', 1], ['strike', 'Ответная планка', 1], ['closer', 'Доводчик', 1], ['bolt', 'Шпингалеты', 1]]
+      .filter(([k]) => (k === 'bolt' ? selPassive.value : aluKits.value))
       .map(([k, t, q]) => ({ k, t, q, list: (catalog.value?.hw_kits || []).filter((x) => x.opening === 'door_' + k) })).filter((d) => d.list.length));
     /**
      * Совместимость ручки и замка двери (по названию позиции): ручка-скоба (прямая или дугой) не нажимает защёлку —
@@ -6415,6 +6435,24 @@ export default {
     }
     /** Номер последнего щелчка по карточке: пока досчитывали одно изделие, выбрали другое — первое не открываем. */
     let switchTok = 0;
+    // ----- Название изделия прямо в карточке списка слева: щелчок по названию открытого (двойной — любого), Enter — готово, Esc — отмена -----
+    const nmEdit = ref(null);
+    const nmVal = ref('');
+    function startNm(i) {
+      if (i < 0 || i >= prods.value.length) return;
+      nmEdit.value = i;
+      nmVal.value = String((i === prodIdx.value ? meta.name : prods.value[i].name) || '');
+      nextTick(() => { const el = stripList.value?.querySelector('.prod-card__in'); el?.focus(); el?.select(); });
+    }
+    function endNm(ok) {
+      const i = nmEdit.value;
+      if (i === null) return;
+      nmEdit.value = null;
+      if (!ok || i >= prods.value.length) return;
+      const v = nmVal.value.trim().slice(0, 160);
+      if (i === prodIdx.value) meta.name = v;
+      else { prods.value[i].name = v; touchProds(); writeDraft(); }
+    }
     async function switchProd(i) {
       const p = prods.value[i];
       if (!p || i === prodIdx.value || saving.value) return;
@@ -6745,7 +6783,7 @@ export default {
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
       draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      wideTop, partAuto, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      wideTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

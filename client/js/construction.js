@@ -57,8 +57,12 @@ export const TEMPLATES = [
   { id: 'door', group: 'Двери', name: 'Входная дверь', kind: 'door', w: 1000, h: 2150,
     root: (cat) => cell('door_out_r', { inner: glassOverPanel(cat, 900) }) },
   { id: 'door_glass', group: 'Двери', name: 'Дверь остеклённая', kind: 'door', w: 1000, h: 2150, root: () => cell('door_out_r') },
-  { id: 'door_double', group: 'Двери', name: 'Двустворчатая дверь (штульп)', kind: 'door', w: 1600, h: 2150,
+  { id: 'door_double', group: 'Двери', name: 'Двустворчатая дверь наружу (штульп)', kind: 'door', w: 1600, h: 2150,
     root: (cat) => ({ ...split('v', [cell('door_out_l', { inner: glassOverPanel(cat, 900) }), cell('door_out_r', { inner: glassOverPanel(cat, 900) })], [700, 900]),
+      shtulp: true, shtulp_active: 1 }) },
+  // Активная — правая (ручка, замок), пассивная — левая (штульп, шпингалеты верх + низ)
+  { id: 'door_double_in', group: 'Двери', name: 'Двустворчатая дверь внутрь (штульп)', kind: 'door', w: 1600, h: 2150,
+    root: (cat) => ({ ...split('v', [cell('door_in_l', { inner: glassOverPanel(cat, 900) }), cell('door_in_r', { inner: glassOverPanel(cat, 900) })], [700, 900]),
       shtulp: true, shtulp_active: 1 }) },
   { id: 'door_transom', group: 'Двери', name: 'Дверь с фрамугой', kind: 'door', w: 1000, h: 2550,
     root: (cat) => split('h', [cell('fixed'), cell('door_out_r', { inner: glassOverPanel(cat, 900) })], [400, 2150]) },

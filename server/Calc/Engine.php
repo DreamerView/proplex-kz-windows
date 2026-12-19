@@ -234,6 +234,8 @@ final class Engine
         } else {
         // Низ двери: alu — алюминиевый порог, pvc — порог ПВХ, пусто — рамный профиль (как у окна)
         $this->thresholdKind = in_array($extras['threshold'] ?? '', ['alu', 'pvc'], true) ? $extras['threshold'] : '';
+        // none — без порога вообще: рама с трёх сторон (стойки до пола, низ 90°), створка до пола с зазором door_floor_gap
+        $this->noSill = ($extras['threshold'] ?? '') === 'none';
         $this->wantThreshold = $this->thresholdKind !== '';
         $this->threshold = $this->wantThreshold;
         if ($this->thresholdKind === 'pvc' && !$this->thresholdArticle() && empty($c['root']['join'])) {
@@ -504,6 +506,19 @@ final class Engine
                 if ($doors === 0) $this->threshold = false;          // внизу нет двери — порог не нужен
                 elseif ($doors < count($rs)) $this->thSeg = $rs;    // дверь и глухари — порог только под дверью
             }
+            // Без порога: у блока на полу с дверью внизу низа рамы нет; под глухими частями — низ рамы (как у порога под дверью)
+            $sillKeep = $this->sillOff;
+            $this->sillOff = !$this->threshold && $this->noSill && abs($y + $h - $this->productH) < 1;
+            if ($this->sillOff) {
+                $rs = [];
+                foreach ($this->bottomRanges($node, $x, $w) as $r) {
+                    $last = count($rs) - 1;
+                    if ($last >= 0 && !$r[2] && !$rs[$last][2]) $rs[$last][1] = $r[1]; else $rs[] = $r;
+                }
+                $doors = count(array_filter($rs, fn($r) => $r[2]));
+                if ($doors === 0) $this->sillOff = false;
+                elseif ($doors < count($rs)) $this->thSeg = $rs;
+            }
             $this->count['frame_m'] += 2 * ($w + $h) / 1000;
             $outKeep = $this->unitOut;
             $this->unitOut = self::hasOutDoor($node);
@@ -517,13 +532,14 @@ final class Engine
             $this->geo['frames'][$fi]['frame_h'] = (float)$this->sys['frame_h'];
             $this->geo['frames'][$fi]['system_id'] = (int)$this->sys['id'];
             $this->geo['frames'][$fi]['depth'] = (int)$this->sys['depth_mm'];
-            $bottom = $this->threshold ? 't' : 'f';
+            $bottom = $this->threshold ? 't' : ($this->sillOff ? 'n' : 'f');
             $boxKeep = $this->unitBox;
             $this->unitBox = [$x, $y, $w, $h];
             $this->walk($node, $x, $y, $w, $h, ['l' => 'f', 'r' => 'f', 't' => 'f', 'b' => $bottom], $path, (int)($node['glass_id'] ?? 0) ?: $glassId);
             if ($this->isFacade()) $this->facadeBars($x, $y, $w, $h);
             $this->unitBox = $boxKeep;
             $this->threshold = $keep;
+            $this->sillOff = $sillKeep;
             $this->thSeg = $segKeep;
             $this->unitOut = $outKeep;
             $this->sys = $sysKeep;
@@ -1457,6 +1473,9 @@ final class Engine
     /** Блоки со своей системой профиля и желание порога (extras.threshold). */
     private array $unitSystems = [];
     private bool $wantThreshold = false;
+    /** Дверь без порога (extras.threshold = none) и блок, у которого сейчас низа рамы нет (стоит на полу, внизу — дверь). */
+    private bool $noSill = false;
+    private bool $sillOff = false;
     /** Вид порога: alu | pvc. */
     private string $thresholdKind = '';
     /**
@@ -1510,7 +1529,8 @@ final class Engine
 
     private function frameImpl(int $W, int $H, float $ox = 0, float $oy = 0): void
     {
-        $this->geo['frames'][] = ['x' => $ox, 'y' => $oy, 'w' => $W, 'h' => $H, 'threshold' => $this->threshold];
+        // threshold — низа рамы нет (порог или дверь без порога): чертёж рисует стойки до пола
+        $this->geo['frames'][] = ['x' => $ox, 'y' => $oy, 'w' => $W, 'h' => $H, 'threshold' => $this->threshold || $this->sillOff] + ($this->sillOff ? ['no_sill' => true] : []);
         $s = $this->sys;
         if ($this->isFacade()) {
             // Фасад: крайние стойки и верхний / нижний ригель — линиями по осям, брусья — после обхода (facadeBars)
@@ -1524,7 +1544,7 @@ final class Engine
             return;
         }
         $weld = (float)$s['weld_allow'];
-        if (!$this->threshold) {
+        if (!$this->threshold && !$this->sillOff) {
             // Раздвижная система: верх и низ рамы — свои направляющие (виды «Раздвижная: рама верх / низ»), если заведены у системы
             $sid = (int)$s['id'];
             $own = ['верх' => $this->catalog->articleByKind('slide_frame_top', $sid), 'низ' => $this->catalog->articleByKind('slide_frame_bottom', $sid)];
@@ -1536,7 +1556,7 @@ final class Engine
             $this->count['joint_corner_frame'] += 4;
             return;
         }
-        // Дверь с порогом: верх 45°/45°, стойки 45° сверху и 90° снизу (угол отрезка — по торцам, как в раскрое RasKon: левая «90/45», правая «45/90»), порог между стойками.
+        // Дверь с порогом (или без порога — низа нет): верх 45°/45°, стойки 45° сверху и 90° снизу (угол отрезка — по торцам, как в раскрое RasKon: левая «90/45», правая «45/90»), порог между стойками.
         $this->profile('frame', $W + 2 * $weld, 'Рама верх', true, 45, 'frame', $this->outFace());
         $this->reinf('reinf_frame', $W);
         foreach (['лево' => '90/45', 'право' => '45/90'] as $side => $ang) {
@@ -1554,7 +1574,9 @@ final class Engine
                 $l = abs($x0 - $ox) < 1 ? $ox + $fhh : $x0 + $mh;
                 $r = abs($x1 - ($ox + $W)) < 1 ? $ox + $W - $fhh : $x1 - $mh;
                 $span = round($r - $l, 1);
-                if ($door) {
+                if ($door && $this->sillOff) {
+                    continue; // без порога: под дверью низа рамы нет
+                } elseif ($door) {
                     $len = $span + 2 * (float)$s['threshold_add'];
                     $this->profileArticle($this->thresholdArticle(), $len, 'Порог (под створкой)', false, 90, 'threshold');
                     $this->count['joint_threshold'] += 2;
@@ -1567,6 +1589,10 @@ final class Engine
             }
             $this->count['joint_corner_frame'] += 2;
             $this->geo['threshold'] = $this->geo['thresholds'][count($this->geo['thresholds']) - 1] ?? null;
+            return;
+        }
+        if ($this->sillOff) {
+            $this->count['joint_corner_frame'] += 2;
             return;
         }
         $len = $W - 2 * (float)$s['frame_h'] + 2 * (float)$s['threshold_add'];
@@ -1660,6 +1686,8 @@ final class Engine
             'f' => (float)$this->sys['frame_h'],
             'm' => $this->sys['mullion_h'] / 2,
             't' => (float)$this->sys['threshold_h'],
+            // 'n' — дверь без порога: до пола минус зазор под створкой (настройка)
+            'n' => max(0.0, (float)str_replace(',', '.', (string)($this->set['door_floor_gap'] ?? 0))),
             // 'o' — до пола (импост у двери с порогом только под створкой); 's' — штульп: свет до оси, створки сходятся без импоста
             default => 0.0, // 's' — штульп: свет до оси, створки сходятся без импоста
         };
@@ -1695,7 +1723,7 @@ final class Engine
             if ($slide) $this->slideGroup($x, $y, $w, $h, $sizes, $b);
             $join = $shtulp ? 's' : ($slide ? 'z' : 'm');
             // Порог только под дверью: низ части — порог, если внизу у неё дверь, иначе рама; импост рядом с дверью — до пола
-            $seg = $vertical && $this->thSeg && $b['b'] === 't';
+            $seg = $vertical && $this->thSeg && in_array($b['b'], ['t', 'n'], true);
             $doorB = $seg ? array_map(fn($ch) => $this->doorAtBottom($ch), $children) : [];
             $pos = 0.0;
             foreach ($children as $i => $child) {
@@ -1703,7 +1731,7 @@ final class Engine
                 if ($vertical) {
                     if ($i > 0) $cb['l'] = $join;
                     if ($i < $n - 1) $cb['r'] = $join;
-                    if ($seg) $cb['b'] = $doorB[$i] ? 't' : 'f';
+                    if ($seg) $cb['b'] = $doorB[$i] ? $b['b'] : 'f';
                     if ($slide) $this->slideRail[$this->childPath($path, $i)] = $i % 2;
                     $this->walk($child, $x + $pos, $y, $sizes[$i], $h, $cb, $this->childPath($path, $i), $glassId);
                 } else {
@@ -1722,7 +1750,7 @@ final class Engine
                     if ($ma = $this->overArt('mullion', $node['m_arts'][$i] ?? null)) $this->over['mullion'] = $ma;
                     try {
                     $vertical
-                        ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $seg ? ($doorB[$i] || $doorB[$i + 1] ? 'o' : 'f') : $b['b']], $path, $i, $pil)
+                        ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $seg ? ($doorB[$i] || $doorB[$i + 1] ? 'o' : 'f') : ($b['b'] === 'n' ? 'o' : $b['b'])], $path, $i, $pil)
                         : $this->mullion(false, $y + $pos, $x, $w, [$b['l'], $b['r']], $path, $i, $pil);
                     } finally { $this->over = $overKeep; }
                 }
@@ -1924,7 +1952,7 @@ final class Engine
         if ($kind === 'door' && $s['kind'] !== 'door') {
             $this->warn("Дверная створка в оконной системе {$s['name']} — выберите дверную систему (OUT-DOOR) или балконную дверь (поворотно-откидная)");
         }
-        if ($kind === 'door' && $b['b'] !== 't' && $b['b'] !== 'f') {
+        if ($kind === 'door' && !in_array($b['b'], ['t', 'f', 'n'], true)) {
             $this->warn('Дверная створка должна стоять внизу изделия');
         }
         if ($this->unitOut && $type !== 'fixed' && !str_starts_with($type, 'door_out')) {
@@ -1941,6 +1969,8 @@ final class Engine
             // Порог: створка заходит на него на свой нахлёст (у системы задан) — у порога нет фальца рамы
             $tov = $this->sysNum('threshold_overlap');
             if ($b['b'] === 't' && $tov !== null) $sash['h'] += $tov - $ov;
+            // Без порога: внизу фальца нет — створка кончается у света (над полом на зазор)
+            if ($b['b'] === 'n') $sash['h'] -= $ov;
             // Штульп: створка доходит до оси, между створками — зазор (у системы свой или общий)
             $gap = $this->sysNum('shtulp_gap') ?? (float)($this->set['shtulp_gap'] ?? 4);
             if ($b['l'] === 's') { $nx = $x + $gap / 2; $sash['w'] -= $nx - $sash['x']; $sash['x'] = $nx; }
@@ -2000,7 +2030,7 @@ final class Engine
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
             $this->hw = $hwKeep;
-            if ($passive) $cell += $this->shtulpParts($passive, $sash, $n, $kind, $type);
+            if ($passive) $cell += $this->shtulpParts($passive, $sash, $n, $kind, $type, $node);
             $this->passive = false;
             if (!empty($node['balcony'])) {
                 $this->count['balcony_door']++;
@@ -2150,7 +2180,7 @@ final class Engine
             $onB = $isSash ? ['on' => 'sash', 'path' => $path] : ['on' => $b['b'] === 'm' ? 'mull' : 'frame'];
             $onT = $isSash ? ['on' => 'sash', 'path' => $path] : ['on' => $b['t'] === 'm' ? 'mull' : 'frame'];
             // ----- низ поля -----
-            if ($b['b'] !== 't' || $isSash) {
+            if (!in_array($b['b'], ['t', 'n'], true) || $isSash) {
                 foreach ([$x0 + $N1 + 12.5, $x1 - $N1 - 12.5] as $x)
                     $put('n1', $x, $yb + 7, $onB + ['el' => $el, 'where' => 'низ', 'face' => 'rebate', 'side' => 'b'], $x0, $x1);
                 $row($el, 'низ', '№1 5×25 — в фальце', 'изнутри: в фальце, под стеклопакетом', 2, '25 мм от угла фальца до паза', $E_N1, $isSash ? 62 : 60);
@@ -2192,7 +2222,7 @@ final class Engine
                 }
             }
             // ----- рама (импост) под створкой -----
-            if ($isSash && $b['b'] !== 't') {
+            if ($isSash && !in_array($b['b'], ['t', 'n'], true)) {
                 $L = $c['light'];
                 $lx0 = $L['x']; $lx1 = $L['x'] + $L['w'];
                 $under = ($b['b'] === 'm' ? 'Импост' : 'Рама') . ' под створкой ' . ($c['sash']['n'] ?? '');
@@ -3299,7 +3329,7 @@ final class Engine
      * Штульп на пассивной створке: профиль по высоте створки (с армированием) и штульповые задвижки (верх + низ).
      * → поля ячейки для чертежа: shtulp — полоса профиля поверх стыка створок, passive.
      */
-    private function shtulpParts(array $p, array $sash, int $n, string $kind, string $type = ''): array
+    private function shtulpParts(array $p, array $sash, int $n, string $kind, string $type = '', array $node = []): array
     {
         $this->count['shtulp']++;
         $a = $this->catalog->articleByKind('shtulp', (int)$this->sys['id']);
@@ -3317,9 +3347,23 @@ final class Engine
         } else {
             $this->warnOnce('Штульп: нет профиля в справочнике (Материалы и цены → доборы, вид «Штульп»)');
         }
-        $lock = $this->catalog->articleByKind('shtulp_lock', (int)$this->sys['id']);
-        if ($lock) $this->add($lock, 2, 'верх + низ', 'Фурнитура', 41);
-        else $this->warnOnce('Штульп: нет штульповых задвижек в справочнике (вид «Задвижка штульповая»)');
+        // Шпингалеты пассивной створки: выбранные в «Двери по позициям» (door_parts.bolt, ПВХ и алюминий) — вместо задвижки по умолчанию
+        $bolt = null;
+        $boltSel = (array)(((array)($node['door_parts'] ?? []))['bolt'] ?? []);
+        if (str_starts_with($type, 'door') && (int)($boltSel['id'] ?? 0) > 0) {
+            foreach ($this->catalog->hwKits() as $k) if ($k['opening'] === 'door_bolt' && (int)$k['id'] === (int)$boltSel['id']) $bolt = $k;
+        }
+        if ($bolt) {
+            $q = max(1, min(20, (int)($boltSel['qty'] ?? 1)));
+            $nm = trim(($bolt['brand'] ?? '') . ' ' . $bolt['name']);
+            $this->line('hwk_' . $bolt['id'], 'Фурнитура', (string)($bolt['sku'] ?? ''), $nm, 'компл', (float)$bolt['price'], $q, $q, 41);
+            $this->to('hwk_' . $bolt['id'], 'hw_kits', (int)$bolt['id'], 'price');
+            if (($bolt['data_status'] ?? 'ok') === 'est') $this->estArts[$nm] = true;
+        } else {
+            $lock = $this->catalog->articleByKind('shtulp_lock', (int)$this->sys['id']);
+            if ($lock) $this->add($lock, 2, 'верх + низ', 'Фурнитура', 41);
+            else $this->warnOnce('Штульп: нет штульповых задвижек в справочнике (вид «Задвижка штульповая»)');
+        }
         if ($kind === 'tilt_turn') $this->warn("Створка $n — пассивная (штульп): обычно поворотная — откидывается только активная");
         // Полоса штульпа: поверх стыка, от оси на сторону активной створки
         $x = $p['side'] === 'r' ? $p['axis'] - $face / 2 + 8 : $p['axis'] - $face / 2 - 8;
@@ -5003,6 +5047,7 @@ final class Engine
             $extras[] = implode(', ', array_map(fn($k, $v) => $v > 1 ? "$k × $v" : $k, array_keys($cnt), $cnt));
         }
         if ($this->threshold || $this->geo['thresholds']) $extras[] = $this->thresholdKind === 'pvc' ? 'порог ПВХ' : 'алюминиевый порог';
+        elseif ($this->noSill && array_filter($this->geo['frames'], fn($f) => !empty($f['no_sill']))) $extras[] = 'без порога';
         if (!empty($e['closer'])) $extras[] = 'доводчик';
         if ($this->count['balcony_door']) $extras[] = 'балконная защёлка';
         if (!empty($e['sill_depth'])) $extras[] = "подоконник {$e['sill_depth']} мм";

@@ -5479,6 +5479,8 @@ svg.asm .asm-dim text { font: 700 17px "Segoe UI", sans-serif; fill: #8a4b26; te
 .prod-card.is-on .prod-card__qty:not(.is-many) { background: var(--c-surface); box-shadow: inset 0 0 0 1px var(--c-primary-line); }
 .prod-card__nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 100%; min-height: 2.5em; overflow: hidden; overflow-wrap: anywhere; font-size: 11.5px; font-weight: 600; line-height: 1.25; }
 .prod-card__nm.is-auto { color: var(--c-muted); font-weight: 500; }
+.prod-card__nm { cursor: text; }
+.prod-card__in { width: 100%; min-height: 2.5em; box-sizing: border-box; padding: 2px 4px; border: 1px solid var(--c-accent, #2563eb); border-radius: 4px; font: inherit; font-size: 11.5px; font-weight: 600; text-align: center; }
 /* ⧉ копия и ✕ убрать — при наведении (на планшете — у открытой карточки) */
 .prod-card__acts { position: absolute; top: 3px; right: 3px; display: flex; flex-direction: column; gap: 3px; opacity: 0; pointer-events: none; transition: opacity .12s; }
 /* с клавиатуры — тоже (фокус после щелчка мышью их не держит) */

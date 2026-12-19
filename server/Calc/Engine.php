@@ -778,6 +778,7 @@ final class Engine
             $q = $qty ?? round($auto, 2);
             $this->mountSvcQty[$id] = $q;
             if ($q > 0) $this->line('svc_' . $id, 'Монтаж: услуги', '', $row['name'], (string)$row['unit'], $price ?? (float)$row['price'], $q, $q, 68);
+            if ($q > 0 && $price === null) $this->to('svc_' . $id, 'install_services', (int)$id, 'price');
         }
     }
 
@@ -934,12 +935,14 @@ final class Engine
             }
             if ((float)$o['price'] > 0 && $qty > 0) {
                 $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', (float)$o['price'], $qty, $qty, 45);
+                $this->to('hwo_' . $o['id'], 'hw_options', (int)$o['id'], 'price');
             }
             foreach ($this->catalog->hwOptionItems((int)$o['id']) as $oi) {
                 $a = $this->catalog->hwArticle((int)$oi['article_id']);
                 $q = (float)$oi['qty'] * $per((string)$oi['per']);
                 if (!$a || $q <= 0) continue;
                 $this->line('ha' . $a['id'] . '|', 'Фурнитура', (string)$a['sku'], $a['name'], $a['unit'], $this->hwPrice($a), $q, $q, 45, 'Опция «' . $o['name'] . '»');
+                $this->to('ha' . $a['id'] . '|', 'hw_articles', (int)$a['id'], 'price', (float)$a['price'] > 0 ? $this->hwPrice($a) / (float)$a['price'] : 1.0);
                 $this->hwScrews($a, $q);
             }
             if (!(int)$o['is_default'] || (float)$o['price'] > 0) $this->optNames[] = mb_strtolower($o['name']);
@@ -961,6 +964,8 @@ final class Engine
             if ($free) { $out[] = $o['code'] ?: $o['name']; $this->optNames[] = mb_strtolower($o['name']); continue; }
             if ((float)$o['price_m2'] > 0) $this->line('gopt_' . $o['id'], 'Стеклопакеты', '', $o['name'], 'м²', (float)$o['price_m2'], $billed, $area, 31);
             if ((float)$o['price_pcs'] > 0) $this->line('goptp_' . $o['id'], 'Стеклопакеты', '', $o['name'], 'шт', (float)$o['price_pcs'], 1, 1, 31);
+            $this->to('gopt_' . $o['id'], 'glass_options', (int)$o['id'], 'price_m2');
+            $this->to('goptp_' . $o['id'], 'glass_options', (int)$o['id'], 'price_pcs');
             $out[] = $o['code'] ?: $o['name'];
             $this->optNames[] = mb_strtolower($o['name']);
         }
@@ -1037,9 +1042,11 @@ final class Engine
             $area = $W * $H / 1e6;
             $this->line('mesh_' . $mesh['id'], 'Москитные сетки', '', 'Полотно: ' . $mesh['name'], 'м²', (float)$mesh['price_m2'],
                 $area * (1 + (float)$mesh['waste_pct'] / 100), $area, 57);
+                $this->to('mesh_' . $mesh['id'], 'mosq_meshes', (int)$mesh['id'], 'price_m2');
         }
         if ((float)$sys['labor'] > 0) {
             $this->line('lab_mosq', 'Работа: сборка', '', 'Сборка москитной сетки', 'шт', (float)$sys['labor'], 1, 1, 61);
+            $this->to('lab_mosq', 'mosq_systems', (int)($sys['id'] ?? 0), 'labor');
         }
         $this->count['mosq'] = ($this->count['mosq'] ?? 0) + 1;
         $this->mosqNames[] = $sys['name'] . ($mesh ? ', ' . mb_strtolower($mesh['name']) : '');
@@ -1409,9 +1416,11 @@ final class Engine
         if (!$this->sealPulled && !$this->sealRules) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)($this->catalog->glass($glassId)['thickness'] ?? 0)), 2 * $perim / 1000);
         if ($bendM > 0) {
             $this->line('lab_arch', 'Работа: сборка', '', 'Гибка арки (рама и штапик)', 'м', (float)($this->set['arch_bend_m'] ?? 0), $bendM, $bendM, 61);
+            $this->to('lab_arch', 'settings', 'arch_bend_m', 'value');
         }
         if (in_array($type, ['trapezoid', 'triangle', 'house', 'rhomb', 'hexagon', 'octagon'], true) && (float)($this->set['shape_labor'] ?? 0) > 0) {
             $this->line('lab_shape', 'Работа: сборка', '', 'Сборка фигурного окна', 'шт', (float)$this->set['shape_labor'], 1, 1, 61);
+            $this->to('lab_shape', 'settings', 'shape_labor', 'value');
         }
         $this->fillsInfo[] = [self::edgesArea($light) / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
         [$lx, $ly, $lw, $lh] = self::edgesBox($light);
@@ -2467,8 +2476,10 @@ final class Engine
         }
         $m = (array_sum(array_column($V, 'len')) + array_sum(array_column($H, 'len'))) / 1000 * $sides;
         $this->line('gbar_' . $bar['id'], 'Стеклопакеты', (string)($bar['sku'] ?? ''), $bar['name'], 'м', (float)$bar['price_m'], $m, $m, 33);
+        $this->to('gbar_' . $bar['id'], 'glass_bars', (int)$bar['id'], 'price_m');
         if ($cross > 0 && (float)$bar['cross_price'] > 0) {
             $this->line('gbarx_' . $bar['id'], 'Стеклопакеты', '', 'Крестовина раскладки: ' . $bar['name'], 'шт', (float)$bar['cross_price'], $cross * $sides, $cross * $sides, 34);
+            $this->to('gbarx_' . $bar['id'], 'glass_bars', (int)$bar['id'], 'cross_price');
         }
         $from = $glued ? 'от кромки штапика' : 'от края стекла';
         $posV = array_map(fn($a) => round($a['v'] - $ox), $V);
@@ -2603,8 +2614,10 @@ final class Engine
             $cross = count($kx) * count($ky);
             $m = (count($kx) * $lenV + count($ky) * $lenH) / 1000 * $sides;
             $this->line('gbar_' . $bar['id'], 'Стеклопакеты', (string)($bar['sku'] ?? ''), $bar['name'], 'м', (float)$bar['price_m'], $m, $m, 33);
+            $this->to('gbar_' . $bar['id'], 'glass_bars', (int)$bar['id'], 'price_m');
             if ($cross > 0 && (float)$bar['cross_price'] > 0) {
                 $this->line('gbarx_' . $bar['id'], 'Стеклопакеты', '', 'Крестовина раскладки: ' . $bar['name'], 'шт', (float)$bar['cross_price'], $cross * $sides, $cross * $sides, 34);
+                $this->to('gbarx_' . $bar['id'], 'glass_bars', (int)$bar['id'], 'cross_price');
             }
             $from = $glued ? 'от кромки штапика' : 'от края стекла';
             $txt = $bar['name'] . ($glued && !str_contains(mb_strtolower($bar['name']), 'сторон') ? ($sides === 2 ? ', с двух сторон' : ', с одной стороны') : '') . ': '
@@ -3042,6 +3055,7 @@ final class Engine
             $nm = trim(($k['brand'] ?? '') . ' ' . $k['name']);
             $this->line('hwk_' . $k['id'] . ($black ? '_b' : ''), 'Фурнитура', (string)($k['sku'] ?? ''), $nm, 'шт',
                 $black && (float)$k['price_black'] > 0 ? (float)$k['price_black'] : (float)$k['price'], $q, $q, 41);
+                $this->to('hwk_' . $k['id'] . ($black ? '_b' : ''), 'hw_kits', (int)$k['id'], $black && (float)$k['price_black'] > 0 ? 'price_black' : 'price');
             if (($k['data_status'] ?? 'ok') === 'est') $this->estArts[$nm] = true;
             // Доводчик и петли с нагрузкой («до кг»): створка тяжелее — предупредить
             $leafKg = $this->sashKgEstimate($sash, $glassId);
@@ -3063,6 +3077,7 @@ final class Engine
         $price = $black && (float)$kit['price_black'] > 0 ? (float)$kit['price_black'] : (float)$kit['price'];
         $name = trim(($kit['brand'] ?? '') . ' ' . $kit['name']) . ', ' . ($black ? 'чёрный' : 'серебро');
         $this->line('hwk_' . $kit['id'] . ($black ? '_b' : ''), 'Фурнитура', (string)($kit['sku'] ?? ''), $name, 'компл', $price, 1, 1, 40);
+        $this->to('hwk_' . $kit['id'] . ($black ? '_b' : ''), 'hw_kits', (int)$kit['id'], $black && (float)$kit['price_black'] > 0 ? 'price_black' : 'price');
         if (($kit['data_status'] ?? 'ok') === 'est') $this->estArts[trim(($kit['brand'] ?? '') . ' ' . $kit['name'])] = true;
         return true;
     }
@@ -3157,13 +3172,16 @@ final class Engine
             $this->warn("Створка $n: в составе фурнитуры {$hw['name']} нет деталей для «{$label}» размером " . round($w) . '×' . round($h) . ' — посчитано по цене комплекта');
         }
         $this->line('hw_' . $priceKey, 'Фурнитура', '', "Комплект фурнитуры {$hw['name']}, $label", 'компл', (float)$hw[$priceKey], 1, 1, 40);
+        $this->to('hw_' . $priceKey, 'hardware', (int)$hw['id'], $priceKey);
         if (!$this->passive) $this->line('hw_handle', 'Фурнитура', '', "Ручка оконная ({$hw['name']})", 'шт', (float)$hw['price_handle'], 1, 1, 41);
+        $this->to('hw_handle', 'hardware', (int)$hw['id'], 'price_handle');
         $long = max($sash['w'], $sash['h']) - ($this->sysNum('falz_deduct') ?? 0);
         $from = max(1, (int)$hw['mid_lock_from']);
         $step = max(1, (int)$hw['mid_lock_step']);
         $extra = $long > $from ? (int)ceil(($long - $from) / $step) : 0;
         if ($extra > 0) {
             $this->line('hw_mid', 'Фурнитура', '', 'Дополнительный прижим/средний запор', 'шт', (float)$hw['price_mid_lock'], $extra, $extra, 42);
+            $this->to('hw_mid', 'hardware', (int)$hw['id'], 'price_mid_lock');
         }
     }
 
@@ -3352,6 +3370,7 @@ final class Engine
         if ($fixed('hinge')) $this->doorLine('dhw_hinge', $nm['hinge'], 'шт', (float)$hw['price_hinge'], $hinges, 44);
         if (!empty($this->c['extras']['closer']) && $fixed('closer')) {
             $this->line('dhw_closer', 'Фурнитура', '', 'Доводчик дверной', 'шт', (float)$hw['price_closer'], 1, 1, 44);
+            $this->to('dhw_closer', 'hardware', (int)$hw['id'], 'price_closer');
         }
     }
 
@@ -3361,8 +3380,10 @@ final class Engine
      */
     private function doorLine(string $key, string $name, string $unit, float $price, float $qty, int $order): void
     {
+        $field = ['dhw_hinge' => 'price_hinge', 'dhw_lock' => 'price_lock', 'dhw_cyl' => 'price_cylinder', 'dhw_handle' => 'price_handle'][$key] ?? null;
         if (isset($this->bom[$key]) && $this->bom[$key]['name'] !== $name) $key .= '|' . substr(md5($name), 0, 8);
         $this->line($key, 'Фурнитура', '', $name, $unit, $price, $qty, $qty, $order);
+        if ($field && $this->doorHw) $this->to($key, 'hardware', (int)$this->doorHw['id'], $field);
     }
 
     /**
@@ -4055,23 +4076,28 @@ final class Engine
                     [$where, $how] = self::lamWords($side, $face, (string)($a['conn_kind'] ?? ''), $faces, $why);
                     $head = $where === null ? "Ламинация $label" : ($where === '' ? 'Ламинация' : "Ламинация $where");
                     $key = (string)(int)$a['id'] . ($face || $faces > 1 || $why !== '' ? '_' . ($face ?? '') . $faces . ($why !== '' ? 'd' : '') : '');
-                    $rows[] = [$key, "$head: {$col['name']} — $what " . ($a['sku'] ?? '') . $how . $tail, 'м', $price, $qty, $net];
+                    // Куда писать постоянную цену: своя цена ламинации профиля (× наценка цвета), подрядчик или цвет
+                    $to = (float)($a['lam_price'] ?? 0) > 0 ? ['articles', (int)$a['id'], 'lam_price', $k]
+                        : ($outsource && (float)($this->set['lam_out_price_m'] ?? 0) > 0 ? ['settings', 'lam_out_price_m', 'value', 1.0] : ['colors', (int)$col['id'], 'price_per_m', 1.0]);
+                    $rows[] = [$key, "$head: {$col['name']} — $what " . ($a['sku'] ?? '') . $how . $tail, 'м', $price, $qty, $net, $to];
                     $sum += $price * $qty;
                 }
             }
             // Сэндвич-панели в цвет профиля — своей ценой за м² стороны (настройка lam_panel_m2; 0 — не считается)
             if ($panelM2 > 0 && $this->panelLamM2[$side] > 0) {
                 $m2 = round($this->panelLamM2[$side], 3);
-                $rows[] = ['panel', "Ламинация $label: {$col['name']} — сэндвич-панели", 'м²', round($panelM2 * $k, 2), $m2, $m2];
+                $rows[] = ['panel', "Ламинация $label: {$col['name']} — сэндвич-панели", 'м²', round($panelM2 * $k, 2), $m2, $m2, ['settings', 'lam_panel_m2', 'value', $k]];
                 $sum += $panelM2 * $k * $m2;
             }
             if (!$rows) continue;
             if (!$outsource && $min > 0 && $sum < $min) {
                 $this->line("lam_$side", 'Ламинация', $col['code'] ?? '', "Ламинация $label: {$col['name']} (минимальная стоимость)", 'компл', $min, 1, 1, 50);
+                $this->to("lam_$side", 'settings', 'lam_min_item', 'value');
                 continue;
             }
-            foreach ($rows as [$key, $name, $unit, $price, $qty, $net]) {
+            foreach ($rows as [$key, $name, $unit, $price, $qty, $net, $to]) {
                 $this->line("lam_{$side}_$key", 'Ламинация', $col['code'] ?? '', $name, $unit, $price, $qty, $net, 50);
+                $this->to("lam_{$side}_$key", ...$to);
             }
         }
     }
@@ -4247,10 +4273,12 @@ final class Engine
         foreach ($this->acc as $el => $a) {
             if (!$a || $a['is_default'] || (float)$a['price_add'] <= 0 || $qty[$el] <= 0) continue;
             $this->line("acc_$el", 'Цвет комплектующих', '', "Доплата за цвет: {$names[$el]} — {$a['name']}", $units[$el], (float)$a['price_add'], $qty[$el], $qty[$el], 52);
+            $this->to("acc_$el", 'acc_colors', (int)$a['id'], 'price_add');
         }
         foreach ($this->handleOwn as $a) {
             if ($a['is_default'] || (float)$a['price_add'] <= 0) continue;
             $this->line('acc_handle_' . $a['id'], 'Цвет комплектующих', '', "Доплата за цвет: ручка — {$a['name']}", 'шт', (float)$a['price_add'], 1, 1, 52);
+            $this->to('acc_handle_' . $a['id'], 'acc_colors', (int)$a['id'], 'price_add');
         }
     }
 
@@ -4794,6 +4822,7 @@ final class Engine
         $cons = (float)($this->set['consumables_per_item'] ?? 0);
         if ($cons > 0) {
             $this->line('consumables', 'Комплектующие и расходники', '', 'Расходники (общая сумма на изделие)', 'компл', $cons, 1, 1, 46);
+            $this->to('consumables', 'settings', 'consumables_per_item', 'value');
         }
     }
 
@@ -4810,12 +4839,16 @@ final class Engine
         $g = 'Работа: сборка';
         if ((float)$set['labor_per_item'] > 0) {
             $this->line('lab_item', $g, '', 'Сборка изделия (фиксированно)', 'шт', (float)$set['labor_per_item'], 1, 1, 60);
+            $this->to('lab_item', 'settings', 'labor_per_item', 'value');
         }
         $this->line('lab_asm', $g, '', 'Сборка изделия по площади', 'м²', (float)($set['labor_assembly_m2'] ?? 0), $area, $area, 60);
+        $this->to('lab_asm', 'settings', 'labor_assembly_m2', 'value');
         if ($this->sashCount) {
             $this->line('lab_sash', $g, '', 'Сборка створок', 'шт', (float)$set['labor_per_sash'], $this->sashCount, $this->sashCount, 61);
+            $this->to('lab_sash', 'settings', 'labor_per_sash', 'value');
         }
         $this->line('lab_glaze', 'Работа: остекление', '', 'Остекление (установка стеклопакетов и панелей)', 'м²', (float)$set['labor_per_m2'], $this->fillArea, $this->fillArea, 62);
+        $this->to('lab_glaze', 'settings', 'labor_per_m2', 'value');
         if (!$install) return;
 
         $g = 'Работа: монтаж';
@@ -4835,15 +4868,19 @@ final class Engine
         }
         if ($this->count['addon_m'] > 0 && (float)($set['install_addon_m'] ?? 0) > 0) {
             $this->line('lab_addon', $g, '', 'Монтаж доборов', 'м', (float)$set['install_addon_m'], $this->count['addon_m'], $this->count['addon_m'], 64);
+            $this->to('lab_addon', 'settings', 'install_addon_m', 'value');
         }
         if ($this->sillM > 0 && (float)($set['install_sill_m'] ?? 0) > 0) {
             $this->line('lab_sill', $g, '', 'Монтаж подоконника', 'м', (float)$set['install_sill_m'], $this->sillM, $this->sillM, 65);
+            $this->to('lab_sill', 'settings', 'install_sill_m', 'value');
         }
         if ($this->count['drip_m'] > 0 && (float)($set['install_drip_m'] ?? 0) > 0) {
             $this->line('lab_drip', $g, '', 'Монтаж отлива', 'м', (float)$set['install_drip_m'], $this->count['drip_m'], $this->count['drip_m'], 66);
+            $this->to('lab_drip', 'settings', 'install_drip_m', 'value');
         }
         if ($this->count['slope_m'] > 0 && (float)($set['install_slope_m'] ?? 0) > 0) {
             $this->line('lab_slope', $g, '', 'Монтаж откосов', 'м', (float)$set['install_slope_m'], $this->count['slope_m'], $this->count['slope_m'], 67);
+            $this->to('lab_slope', 'settings', 'install_slope_m', 'value');
         }
     }
 
@@ -5195,6 +5232,7 @@ final class Engine
                 $tags[] = 'протянутый уплотнитель';
             }
             if ($tags) {
+                $artMult = $mult;
                 $a['price'] = round((float)$a['price'] * $mult, 2);
                 $note = trim($note . ' (' . implode(', ', $tags) . ')');
             }
@@ -5209,6 +5247,9 @@ final class Engine
         }
         $key = 'a' . $a['id'] . '|' . $g . ($note ? md5($note) : '');
         $this->line($key, $g, $a['sku'], $a['name'] . ($note ? " $note" : ''), $a['unit'], (float)$a['price'], $qty, $net, $o, $rule);
+        $cur = (string)($a['currency'] ?? 'KZT');
+        $rate = match ($cur) { 'USD' => $this->catalog->usdRate(), 'RUB' => $this->catalog->rubRate(), default => 1.0 };
+        $this->to($key, 'articles', (int)$a['id'], 'price', ($rate > 0 ? $rate : 1.0) * ($artMult ?? 1.0), in_array($cur, ['USD', 'RUB'], true) ? $cur : '');
         // Покрытие алюминия: красится видимый профиль (рама, створка, импост, штапик, порог, крышка фасада, свои доборы) — копим массу и метры
         if ($this->coat && $a['unit'] === 'м' && (in_array($a['role'], ['frame', 'sash', 'sash_out', 'mullion', 'bead', 'threshold', 'fac_cap'], true)
             || ($a['role'] === 'addon' && (int)($a['system_id'] ?? 0) === (int)$this->sys['id']))) {
@@ -5266,6 +5307,7 @@ final class Engine
             default => ['кг', $this->coatKg, $price],
         };
         $this->line('coat', 'Покрытие профиля', '', "Покрытие: $name" . ($mode === 'pct' ? ' (' . rtrim(rtrim(number_format($price, 2, ',', ''), '0'), ',') . ' % от профиля)' : ''), $unit, round($p, 2), $qty, $qty, 17);
+        if ($mode !== 'pct' && !$two) $this->to('coat', 'coatings', (int)$o['id'], 'price');
     }
 
     /** Цена профиля за кг в тенге: цена системы в её валюте × курс (курс не задан — предупреждение, цена как в тенге). */
@@ -5316,6 +5358,21 @@ final class Engine
         $this->bom[$key]['qty'] += $qty;
         $this->bom[$key]['net'] += $net;
         if ($rule) $this->bom[$key]['rules'][] = $rule;
+    }
+
+    /**
+     * Куда писать постоянную цену строки спецификации («Заменить в справочнике»): таблица, запись, поле и множитель k —
+     * цена строки = значение поля × k (курс валюты, доплата за массу…). Пишется первый источник строки.
+     */
+    private function to(string $key, string $table, int|string $id, string $field, float $k = 1.0, string $cur = ''): void
+    {
+        if (!isset($this->bom[$key]) || isset($this->bom[$key]['src']['to']) || $k <= 0) return;
+        if ($table === 'settings') {
+            $id = $this->catalog->settingId((string)$id);
+            $field = 'value';
+        }
+        if (!$id) return;
+        $this->bom[$key]['src']['to'] = ['t' => $table, 'id' => (int)$id, 'f' => $field, 'k' => round($k, 6)] + ($cur !== '' ? ['cur' => $cur] : []);
     }
 
     /** Раскрой хлыстов: «первый подходящий по убыванию» с учётом пропила и обрезки торцов. */

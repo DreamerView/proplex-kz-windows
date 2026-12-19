@@ -475,6 +475,12 @@ final class Catalog
         ));
     }
 
+    /** id строки настройки по ключу — чтобы записать цену из спецификации («Заменить в справочнике»). */
+    public function settingId(string $key): int
+    {
+        return (int)(array_column($this->rows('settings', '1 = 1'), 'id', 'skey')[$key] ?? 0);
+    }
+
     public function settings(): array
     {
         return array_column($this->rows('settings', '1 = 1'), 'value', 'skey');

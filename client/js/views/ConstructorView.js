@@ -1738,10 +1738,13 @@ export default {
                       <span class="muted small">₸ за {{ b.unit }}</span>
                     </div>
                     <p v-if="b.over" class="muted small">В справочнике: {{ money(b.base_price) }}</p>
+                    <p v-if="priceTarget(b) && (priceTarget(b).cur || priceTarget(b).k !== 1) && priceToCatalog(b, priceEdit.value) !== null" class="muted small"
+                       title="Цена строки считается из цены справочника: курс валюты, доплата за цвет в массе или протянутый уплотнитель, наценка цвета ламинации">
+                      В справочник ляжет: <b>{{ priceTarget(b).cur ? String(priceToCatalog(b, priceEdit.value)).replace('.', ',') + ' ' + (CUR_SIGN[priceTarget(b).cur] || priceTarget(b).cur) : money(priceToCatalog(b, priceEdit.value)) }}</b></p>
                     <div class="pe-pop__btns">
                       <button type="button" class="btn btn--sm" @click="savePrice('item')" title="Цена меняется только в этом расчёте, справочник не трогаем">Только для этого изделия</button>
                       <button type="button" class="btn btn--ghost btn--sm" :disabled="!priceTarget(b) || !canCatalog" @click="savePrice('catalog')"
-                              :title="priceTarget(b) ? 'Новая цена в «Материалы и цены» — для всех будущих расчётов' : 'Эта строка считается из настроек или набора фурнитуры — постоянную цену меняйте там'">Заменить в справочнике</button>
+                              :title="priceTarget(b) ? 'Новая цена в справочнике («Материалы и цены», набор фурнитуры или параметры расчёта) — для всех будущих расчётов' : 'Цена этой строки рассчитывается (сумма, процент, коэффициент) — постоянную цену меняйте в настройках'">Заменить в справочнике</button>
                       <button v-if="b.over" type="button" class="btn btn--ghost btn--sm" @click="savePrice('reset')">Вернуть из справочника</button>
                       <button type="button" class="btn btn--ghost btn--sm" @click="priceEdit = null">Отмена</button>
                     </div>
@@ -2124,8 +2127,23 @@ export default {
 
     // ----- Цена в спецификации: только для изделия (c.price_over) или постоянно в справочнике -----
     const priceEdit = ref(null);
-    /** Куда писать постоянную цену: артикул, стеклопакет или цвет ламинации; иначе — только для изделия. */
-    const priceTarget = (b) => ({ article: ['articles', 'price'], glass: ['glass', 'price_m2'], color: ['colors', 'price_per_m'] })[b.src?.type] || null;
+    /**
+     * Куда писать постоянную цену строки: сервер говорит src.to — таблица, запись, поле и множитель k (цена строки = поле × k:
+     * курс валюты, доплата за цвет в массе…); у старых ответов — артикул, стеклопакет или цвет ламинации. Иначе — только для изделия.
+     */
+    const priceTarget = (b) => {
+      const t = b.src?.to;
+      if (t?.t && t.id) return { table: t.t, id: t.id, field: t.f, k: +t.k > 0 ? +t.k : 1, cur: t.cur || '' };
+      const f = ({ article: ['articles', 'price'], glass: ['glass', 'price_m2'] })[b.src?.type];
+      return f && b.src.id ? { table: f[0], id: b.src.id, field: f[1], k: 1, cur: '' } : null;
+    };
+    /** Что ляжет в справочник при «Заменить в справочнике»: цена строки ÷ k (в валюте записи). */
+    const priceToCatalog = (b, v) => {
+      const t = priceTarget(b);
+      if (!t || v === null || v === '' || !(+v >= 0)) return null;
+      return Math.round((+v / t.k) * (t.cur ? 10000 : 100)) / (t.cur ? 10000 : 100);
+    };
+    const CUR_SIGN = { USD: '$', RUB: '₽' };
     function openPrice(b) {
       if (orderLocked.value) return;
       priceEdit.value = { key: b.key, value: +b.price || null, msg: '' };
@@ -2142,8 +2160,10 @@ export default {
         } else if (mode === 'catalog') {
           const t = priceTarget(b);
           if (pe.value === null || pe.value === '' || +pe.value < 0) { pe.msg = 'Введите цену'; return; }
-          if (!confirm(`Заменить цену «${b.name}» в справочнике на ${money(+pe.value)}? Она будет во всех новых расчётах.`)) return;
-          await api.adminUpdate(t[0], b.src.id, { [t[1]]: +pe.value });
+          const val = priceToCatalog(b, pe.value);
+          const inCat = t.cur ? ` (в справочнике — ${String(val).replace('.', ',')} ${CUR_SIGN[t.cur] || t.cur})` : t.k !== 1 ? ` (в справочнике — ${money(val)} без доплат)` : '';
+          if (!confirm(`Заменить цену «${b.name}» в справочнике на ${money(+pe.value)}${inCat}? Она будет во всех новых расчётах.`)) return;
+          await api.adminUpdate(t.table, t.id, { [t.field]: t.table === 'settings' ? String(val) : val });
           delete over[b.key];
           catalog.value = await capi.catalog(true); // свежий справочник, не из памяти
         } else {
@@ -6707,7 +6727,7 @@ export default {
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
       draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      wideTop, partAuto, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      wideTop, partAuto, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

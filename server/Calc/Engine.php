@@ -167,6 +167,7 @@ final class Engine
         $this->c = $c;
         $this->sys = $this->catalog->system((int)($c['system_id'] ?? 0));
         $this->roles = $this->catalog->articlesForSystem((int)$this->sys['id']);
+        $this->doroGeometry();
         $this->set = $this->catalog->settings();
         // Окно «Монтаж» (c.mount): тип стены, слои шва, услуги — только при монтаже; без c.mount — как раньше (правила комплектации)
         $this->mount = !self::looseItem($c) && !empty($c['extras']['install']) && is_array($c['mount'] ?? null) ? $this->resolveMount($c['mount']) : null;
@@ -263,6 +264,11 @@ final class Engine
         // Площадь — по рамам блоков (у составного изделия блоки могут быть разной высоты; у фигурного — по контуру)
         $this->count['area_m2'] = array_sum(array_map(fn($f) => $f['area'] ?? $f['w'] * $f['h'], $this->geo['frames'])) / 1e6;
         $this->resolveCrosses();
+        if ($this->isDoro()) {
+            if ($this->count['joint_cross']) $this->warnOnce('D’oro — крестовые соединения требуют отдельной проверки крепежа и закладных. Не используйте смету без сверки.');
+            if ($this->unitSystems) $this->warnOnce('D’oro — разные профили в одной конструкции. Проверьте принадлежность закладных и уплотнений по каждому блоку.');
+            if ($this->count['shtulp'] && str_starts_with($this->sys['code'],'DORO-AWD65')) $this->warnOnce('AWD 65 — проверьте зазор и вычет штульпа по фактическому узлу.');
+        }
         $this->statics();
         foreach ($this->pilHints as $line => [$ctx, $text]) {
             if (isset($this->pilLines[$line])) continue;
@@ -488,6 +494,7 @@ final class Engine
             if (!empty($node['system_id']) && (int)$node['system_id'] !== (int)$this->sys['id']) {
                 $this->sys = $this->catalog->system((int)$node['system_id']);
                 $this->roles = $this->catalog->articlesForSystem((int)$this->sys['id']);
+                $this->doroGeometry();
                 $this->unitSystems[] = ($path === '' ? 'изделие' : 'блок ' . ((int)substr($path, -1) + 1)) . ': ' . $this->sys['name'];
             }
             // Порог — только у блока, который стоит на низу изделия, и если у его системы есть порог
@@ -1416,7 +1423,7 @@ final class Engine
         $this->line('glass_' . $glass['id'] . '_shape', $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
             ($this->iguOwn($glass) ? self::iguGlassName($glass) : $glass['name']) . ' — фигурный (' . mb_strtolower($names[$type] ?? $type) . '), по габариту ' . round($gw) . '×' . round($gh), 'м²', $price, $billed, $area, 30);
         // Штапик и уплотнитель — по внутреннему контуру (пара по таблице системы, если она включена)
-        $pair = $this->beadPair((int)$glass['thickness']);
+        $pair = $this->beadPair((float)$glass['thickness']);
         $bead = $pair[0] ?? $this->pick('bead', (int)$glass['thickness']);
         $perim = 0.0;
         foreach ($light as $i => $e) {
@@ -1429,6 +1436,7 @@ final class Engine
         $gp = 0.0;
         foreach ($glassE as $e) $gp += self::edgeLen($e);
         $this->count['glass_m'] += $gp / 1000;
+        if ($this->isDoro() && !$this->sealPulled && $this->sealRules && isset($pair[1])) $this->add($pair[1], $gp / 1000);
         if (!$this->sealPulled && !$this->sealRules) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)($this->catalog->glass($glassId)['thickness'] ?? 0)), 2 * $perim / 1000);
         if ($bendM > 0) {
             $this->line('lab_arch', 'Работа: сборка', '', 'Гибка арки (рама и штапик)', 'м', (float)($this->set['arch_bend_m'] ?? 0), $bendM, $bendM, 61);
@@ -1511,6 +1519,13 @@ final class Engine
     /** Артикул порога текущей системы: ПВХ — своей системы или общий (threshold_pvc), алюминиевый — системы. */
     private function thresholdArticle(): ?array
     {
+        if ($this->isDoro() && $this->sys['kind'] === 'door') {
+            if ($this->thresholdKind === 'pvc') throw new HttpException('Для D’oro выберите алюминиевый порог вместо ПВХ', 422);
+            $sku = $this->sys['code'] === 'DORO-CS45-D' ? 'CS45.07'
+                : ((int)$this->sys['threshold_h'] === 25 ? 'AWD65.46.47' : 'AWD65.36.37');
+            foreach ($this->roles['threshold'] ?? [] as $a) if ($a['sku'] === $sku) return $a;
+            throw new HttpException("Порог $sku отсутствует или выключен в базе D’oro", 422);
+        }
         if ($this->thresholdKind === 'pvc') return $this->roles['threshold_pvc'][0] ?? $this->catalog->generalArticle('threshold_pvc');
         return $this->roles['threshold'][0] ?? null;
     }
@@ -1813,6 +1828,7 @@ final class Engine
         $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion', $this->outFace());
         $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
         $this->count['mullion']++;
+        $this->checkDoroMullion();
         $this->count[$weld ? 'joint_t_weld' : 'joint_t_mech'] += 2; // оба торца — Т-стыки (кресты уточняются в resolveCrosses)
         // Импост на соединителях (не на винтах через раму в свои винтовые каналы — вид крепления «screw» у артикула): стыки отдельно,
         // на них правила соединителей (LJ). Выбор импоста — свой у каждого импоста, поэтому счёт здесь
@@ -1948,6 +1964,19 @@ final class Engine
         if ($this->isFacade() && $type !== 'fixed') {
             throw new HttpException('В фасаде (стойки и ригели) створка в ячейку не ставится: отметьте ячейку «Проём», а окно или дверь посчитайте отдельным изделием', 422);
         }
+        if ($this->isDoro() && $type !== 'fixed') {
+            $code = $s['code'];
+            if (($kind === 'door') !== ($s['kind'] === 'door') || $kind === 'slide') {
+                throw new HttpException('D’oro — выберите профиль под вид створки. Для дверей нужна дверная система, для окон оконная. Раздвижные схемы не предусмотрены.', 422);
+            }
+            if (($code === 'DORO-AWD65-T' && !str_starts_with($type,'door_out')) ||
+                ($code === 'DORO-AWD65-Z' && !str_starts_with($type,'door_in'))) {
+                throw new HttpException('AWD 65 — для открывания внутрь выберите Z, наружу T. Проверьте обе створки.', 422);
+            }
+            if ($s['kind'] === 'door' && $code !== 'DORO-CS45-D') {
+                $this->warnOnce('AWD 65 · 6-1/6-2. В смету не включены нарезка угловых закладных и адаптер AWD75.045. Проверьте вычеты двери и порога.');
+            }
+        }
         if ($type !== 'fixed') $this->checkOpening($type);
         if ($kind === 'door' && $s['kind'] !== 'door') {
             $this->warn("Дверная створка в оконной системе {$s['name']} — выберите дверную систему (OUT-DOOR) или балконную дверь (поворотно-откидная)");
@@ -1992,6 +2021,13 @@ final class Engine
             $glazing = ['x' => $sash['x'] + $sh, 'y' => $sash['y'] + $sh, 'w' => $sash['w'] - 2 * $sh, 'h' => $sash['h'] - 2 * $sh];
             if ($glazing['w'] < 100 || $glazing['h'] < 100) {
                 throw new HttpException('Створка слишком мала для профиля этой системы', 422);
+            }
+            if ($this->isDoro() && $s['code'] === 'DORO-CS45-D' && $b['b'] === 't') {
+                $adapter = null;
+                foreach ($this->roles['kit'] ?? [] as $a) if ($a['sku'] === 'CS45.13') $adapter = $a;
+                if (!$adapter) throw new HttpException('Включите адаптер порога CS45.13', 422);
+                $this->profileArticle($adapter, $sash['w'] - 66, 'Адаптер порога', false, 90);
+                $this->warnOnce('CS45 · раздел 9. Сверьте заглушки и выравнивающие уголки до заказа.');
             }
             $this->sashCount++;
             $n = $this->sashCount;
@@ -2329,6 +2365,7 @@ final class Engine
                 if ($ma = $this->overArt('mullion', $inner['m_arts'][$i] ?? null)) $this->over['mullion'] = $ma;
                 try { $this->profile('mullion', $bar, 'Импост в створке', true, 90, 'mullion'); } finally { $this->over = $overKeep; }
                 $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
+                $this->checkDoroMullion();
                 $this->count['joint_sash_mullion'] += 2;
                 $m = $vertical
                     ? ['x1' => $g['x'] + $pos, 'y1' => $g['y'], 'x2' => $g['x'] + $pos, 'y2' => $g['y'] + $g['h'], 'dir' => 'v']
@@ -2432,7 +2469,7 @@ final class Engine
         // Прилегания заполнения (настройки по системе: профиль × толщина) — штапик, уплотнитель, подкладки и др.
         $adj = $this->adjacency($glass, [$r['w'], $r['w'], $r['h'], $r['h']]);
         $bead = null;
-        $pair = $this->beadPair((int)$glass['thickness']);
+        $pair = $this->beadPair((float)$glass['thickness']);
         // Фасад: штапика нет — заполнение держат прижимная планка и крышка (они идут по брусьям); под заполнение — 2 опоры по толщине
         $fac = $this->isFacade();
         if ($fac && !empty($this->roles['bead'])) {
@@ -5135,8 +5172,11 @@ final class Engine
      * пара по порядку таблицы. Нет пары — null (штапик по толщине и уплотнитель системы, как без таблицы) и предупреждение.
      * @return array{0: array, 1: array}|null [штапик, уплотнитель]
      */
-    private function beadPair(int $glassMm): ?array
+    private function beadPair(float $thickness): ?array
     {
+        $expected = $this->doroPair($thickness);
+        $glassMm = (int)$thickness;
+        if ($expected && empty($this->sys['bead_table'])) throw new HttpException('Включите таблицу штапиков D’oro 4-1', 422);
         if (empty($this->sys['bead_table']) || $glassMm <= 0) return null;
         $want = (int)(($this->c['extras'] ?? [])['seal_glass_id'] ?? 0);
         $any = false;
@@ -5144,10 +5184,12 @@ final class Engine
             $b = $this->catalog->article((int)$r['bead_id']);
             $s = $this->catalog->article((int)$r['seal_id']);
             if (!$b || !$s) continue; // выключенный штапик или уплотнитель — строка не действует
+            if ($expected && ([$b['sku'],$s['sku']] !== $expected || (int)$b['system_id'] !== (int)$this->sys['id'] || (int)$s['system_id'] !== (int)$this->sys['id'])) continue;
             if ($want && (int)$s['id'] !== $want) continue;
             $any = true;
             if ($glassMm >= (float)$r['glass_from'] && $glassMm <= (float)$r['glass_to']) return [$b, $s];
         }
+        if ($expected) throw new HttpException("D’oro $glassMm мм — нужны $expected[0] и $expected[1]. Проверьте таблицу 4-1 и выберите уплотнение по умолчанию.", 422);
         if ($any) $this->warnOnce("По таблице штапиков системы {$this->sys['name']} нет штапика под заполнение $glassMm мм"
             . ($want ? ' с выбранным уплотнителем' : '') . ' — взят штапик по толщине');
         return null;
@@ -5266,6 +5308,46 @@ final class Engine
         $this->add($m, $l / 1000);
         $this->cuts[(int)$m['id']]['article'] = $m;
         $this->cuts[(int)$m['id']]['pieces'][] = ['len' => round($l, 1), 'label' => $label, 'angle' => 90];
+    }
+
+    private function checkDoroMullion(): void
+    {
+        if (!$this->isDoro()) return;
+        if ($this->sys['code'] === 'DORO-AWD65-76') $this->warnOnce('AWD65.15.06 — на листе 3-7 нет длины Т-закладных. Их стоимость не включена. Запросите карту узла.');
+        if (in_array($this->sys['code'], ['DORO-AWD65-Z','DORO-AWD65-T'],true)) $this->warnOnce('AWD 65 — нет дверного импоста и карты его крепления. Смета неполная.');
+    }
+
+    // Дробные размеры сечений не помещаются в целые поля карточки.
+    private function doroGeometry(): void
+    {
+        if (!$this->isDoro()) return;
+        $code = $this->sys['code'];
+        if ($code === 'DORO-CS45-D' && (float)$this->sys['frame_h'] === 76.0) {
+            $this->sys['frame_h'] = 75.5; // 9-2…9-6, P = L − 151
+        }
+        if (!in_array($code, ['DORO-AWD65-Z','DORO-AWD65-T'], true)) return;
+        if ((float)$this->sys['frame_h'] === 69.0) $this->sys['frame_h'] = 68.5;
+        $mm = (int)($this->c['extras']['doro_threshold_mm'] ?? 14);
+        if (!in_array($mm, [14,25], true)) throw new HttpException('Для AWD 65 выберите порог 14 или 25 мм', 422);
+        $this->sys['threshold_h'] = $mm;
+    }
+
+    // Лист 4-1. Промежуточная толщина не получает соседний штапик.
+    private function doroPair(float $mm): ?array
+    {
+        if (!$this->isDoro()) return null;
+        $pairs = match ($this->sys['code']) {
+            'DORO-CS45','DORO-CS45-D' => [6=>[40,3],10=>[39,4],16=>[38,4],20=>[49,5],24=>[49,3]],
+            'DORO-AWD65-54','DORO-AWD65-63','DORO-AWD65-76','DORO-AWD65-Z','DORO-AWD65-T' =>
+                [22=>[40,5],24=>[40,4],26=>[40,3],28=>[39,5],30=>[39,4],32=>[39,3],34=>[38,5],36=>[38,4],38=>[38,3]],
+            default => null,
+        };
+        if (!$pairs) return null;
+        if (floor($mm) !== $mm || !isset($pairs[(int)$mm])) {
+            throw new HttpException($this->sys['name'] . " — нет пары для $mm мм. Выберите " . implode(', ',array_keys($pairs)) . ' мм по листу 4-1. Проверьте заполнения отдельных ячеек.', 422);
+        }
+        [$b,$s] = $pairs[(int)$mm];
+        return ['AWD75.0'.$b, 'EPDM000'.$s];
     }
 
     private function isDoro(): bool

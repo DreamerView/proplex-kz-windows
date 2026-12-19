@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, num, STATUS_TONE, date as fmtDate } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
+import { doroFit, doroTemplate } from '../components/DoroCheck.js';
 import FillSelect from '../components/FillSelect.js';
 import ClientPicker from '../components/ClientPicker.js';
 import Ico from '../components/Ico.js';
@@ -172,6 +173,16 @@ export default {
                   :disabled="!axisBtn.can" :title="axisBtn.title" @click="toggleAxis">паз <b>{{ axisBtn.text }}</b></button>
           <div v-if="c.item !== 'mosq'" class="bar-f bar-f--glass" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
+          <div v-if="doroInfo" style="flex:1 0 100%;grid-column:1/-1;min-width:0;white-space:normal;line-height:1.45;font-size:12px;color:var(--muted);overflow-wrap:anywhere">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+              <strong style="color:#1266aa">D’oro · {{ doroInfo.k === 'AWD' ? 'AWD 65' : 'CS45' }}</strong>
+              <span v-if="doroInfo.valid">Основное заполнение {{ doroInfo.t }} мм · {{ doroInfo.pair[0] }}</span>
+              <strong v-else style="color:#b54708">Нет пары для {{ doroInfo.t || '—' }} мм. Выберите {{ doroInfo.mm.join(' / ') }} мм</strong>
+              <button v-if="doroInfo.valid && !dealer && !attachTo" type="button" class="btn btn--sm" style="margin-left:auto;min-height:32px" @click="openDoro">Проверить узлы</button>
+            </div>
+            <span v-if="doroInfo.valid">По листу 4-1 снаружи / внутри · {{ doroInfo.pair[1] }}</span>
+            <div v-if="doroInfo.i >= 3 && doroInfo.k === 'AWD'">{{ doroInfo.i === 3 ? 'Z · внутрь' : 'T · наружу' }} · длины угловых закладных требуют сверки</div>
+          </div>
           <!-- Алюминий: фурнитура комплектами — на изделие только цвет; комплект подбирается по створке (или выбирается на ней) -->
           <label class="bar-f bar-f--hw" v-if="aluKits && (hasWindowSash || hasDoorSash) && !c.item" title="Фурнитура алюминия идёт комплектом на створку: по виду открывания и массе створки. Здесь — цвет фурнитуры. Комплекты и цены — «Материалы и цены → Комплекты фурнитуры (алюминий)»"><span>Фурнитура</span>
             <select :value="noHwAll ? 'none' : (c.hw_color || 'silver')" @change="setAluHw($event.target.value)">
@@ -191,7 +202,13 @@ export default {
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
               <select v-model="c.extras.threshold" title="Низ двери: алюминиевый порог, порог ПВХ, рамный профиль (как у окна) или без порога — рама с трёх сторон, створка до пола">
-                <option value="alu">Порог алюм.</option><option value="pvc">Порог ПВХ</option><option value="">Рамный профиль</option><option value="none">Без порога</option></select></label>
+                <option value="alu">Порог алюм.</option><option v-if="!doroInfo || c.extras.threshold === 'pvc'" value="pvc">Порог ПВХ</option><option value="">Рамный профиль</option><option value="none">Без порога</option></select></label>
+            <label v-if="doroInfo && doroInfo.k === 'AWD' && c.extras.threshold === 'alu'" class="bar-f bar-f--sm">
+              <span>Порог AWD 65</span>
+              <select :value="c.extras.doro_threshold_mm || 14" @change="c.extras.doro_threshold_mm = +$event.target.value">
+                <option value="14">14 мм · AWD65.36.37</option><option value="25">25 мм · AWD65.46.47</option>
+              </select>
+            </label>
             <label class="check check--sm bar-check"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
           </template>
         </div>
@@ -1946,7 +1963,7 @@ export default {
         }
       }
       const s = catalog.value.systems.find((x) => x.id === id);
-      return s ? [+s.glass_min, +s.glass_max, s.name, s.glass_spans?.length ? s.glass_spans : null] : null;
+      return s ? [+s.glass_min, +s.glass_max, s.name, doroFit(s.code,0)?.spans ?? (s.glass_spans?.length ? s.glass_spans : null)] : null;
     }
     /** Системы деревом для выбора: бренд → его оконные системы; двери — отдельными группами. */
     const sysGroups = computed(() => {
@@ -2657,6 +2674,26 @@ export default {
         ['GF50-STD', 'GF 50 · фасад', 'GF', 0],
       ].filter(([code]) => !active.has(code)).map(([code,name,k,i]) => ({code,name,k,i}));
     });
+    const doroInfo = computed(() => {
+      if (!c.value || c.value.item) return null;
+      const g = catalog.value?.glass?.find(x => +x.id === +c.value.glass_id);
+      return doroFit(curSys.value?.code, +g?.thickness);
+    });
+    function openDoro() {
+      const { k,i,t } = doroInfo.value;
+      const root = c.value.root || {};
+      let sheet = i;
+      if (k === 'CS45') {
+        const leaves = root.children || [root];
+        const door = leaves.find(n => isDoor(n.sash || 'fixed'));
+        const inside = door?.sash.startsWith('door_in');
+        if (!i) sheet = root.shtulp ? 2 : root.split === 'v' && leaves.length === 2 && leaves.some(n => n.sash === 'fixed') ? 1 : 0;
+        else sheet = root.shtulp ? (inside ? 6 : 7) : inside ? 4 : door?.inner ? 5 : 3;
+      }
+      checkStart.value = {k,i:sheet,t,w:+c.value.width,h:+c.value.height,reference:true};
+      aluTab.value = 'doro';
+      aluDlg.value = true;
+    }
     function pickProfile(select) {
       if (!select.value.startsWith('check:')) {
         const id = Number(select.value);
@@ -2800,7 +2837,14 @@ export default {
       addProd('', { c: tpl, name: (cur?.kind === 'door' ? 'Дверь' : 'Окно') + ' в проём ' + h.w + '×' + h.h });
     }
     function applyAlu(t) {
-      const sys = aluSystemFor(t.group);
+      const current = curSys.value;
+      const keepDoro = doroFit(current?.code,0) && ['door','window'].includes(t.group);
+      const sys = keepDoro ? doroTemplate(aluSystems.value,current,t.group,typeof t.root === 'function' ? t.root() : t.root) : aluSystemFor(t.group);
+      if (keepDoro && !sys) {
+        aluDlg.value = false;
+        error.value = 'Для шаблона нет подходящей активной системы D’oro. Проверьте направление открывания и доступные профили.';
+        return;
+      }
       if (!sys) return;
       applyTemplate(t);
       c.value.system_id = sys.id;
@@ -5052,7 +5096,7 @@ export default {
     // (того же вида стекла, если есть; затем ближе по толщине). У ПВХ и у блоков со своей системой заполнение не трогаем.
     watch(() => c.value?.system_id, () => {
       if (!c.value || swapping || !isAluSystem.value) return;
-      const spans = catalog.value.systems.find((x) => +x.id === +c.value.system_id)?.glass_spans;
+      const spans = doroFit(curSys.value?.code,0)?.spans ?? curSys.value?.glass_spans;
       if (!spans?.length) return;
       const ok = (g) => spans.some((r) => +g.thickness >= r[0] && +g.thickness <= r[1]);
       const fit = (id) => {
@@ -6852,7 +6896,7 @@ export default {
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
       draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      wideTop, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, checkProfiles, pickProfile, checkStart, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      wideTop, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

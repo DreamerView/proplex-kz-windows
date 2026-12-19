@@ -162,6 +162,37 @@ export function calculate(s){
   return rows;
 }
 
+// Точные позиции таблицы 4-1. Не интерполировать между толщинами.
+const variants = {
+  'DORO-CS45':['CS45',0], 'DORO-CS45-D':['CS45',3],
+  'DORO-AWD65-54':['AWD',0], 'DORO-AWD65-63':['AWD',1], 'DORO-AWD65-76':['AWD',2],
+  'DORO-AWD65-Z':['AWD',3], 'DORO-AWD65-T':['AWD',4]
+};
+export function doroFit(code,t){
+  if(!Object.hasOwn(variants,code))return null;
+  const [k,i]=variants[code], mm=ranges[k], valid=mm.includes(t);
+  const pair=[];
+  if(valid)glass(k,t,(_,v)=>pair.push(v));
+  return {k,i,t,valid,mm,pair,spans:mm.map(v=>[v,v])};
+}
+// При создании нового шаблона сохраняем сторону петель и направление схемы.
+export function doroTemplate(list,current,group,root){
+  const fit=doroFit(current?.code,24);
+  if(!fit||!['door','window'].includes(group))return null;
+  if(group==='window')return list.find(s=>s.code===(fit.k==='CS45'?'DORO-CS45':fit.i<3?current.code:'DORO-AWD65-63'));
+  if(fit.k==='CS45')return list.find(s=>s.code==='DORO-CS45-D');
+  const dirs=new Set();
+  function walk(n){
+    if(!n)return;
+    if(/^door_(out|in)_/.test(n.sash))dirs.add(n.sash.startsWith('door_out_')?'T':'Z');
+    for(const child of n.children||[])walk(child);
+  }
+  walk(root);
+  if(dirs.size>1)return null;
+  const side=[...dirs][0]||(fit.i===4?'T':'Z');
+  return list.find(s=>s.code==='DORO-AWD65-'+side);
+}
+
 export default {
   name:'DoroCheck',
   props:{start:{type:Object,default:null}},
@@ -169,6 +200,7 @@ export default {
     if(!this.start)return;
     const {k,i,w,h}=this.start;
     this.k=k;this.i=i;
+    if(ranges[k]?.includes(this.start.t))this.t=this.start.t;
     if(w>0 && h>0){this.w=w;this.h=h;this.x=w/2;this.y=h/2}
   },
   data:()=>({sheets,titles,stocks,k:'CS45',i:0,w:1400,h:2100,x:700,y:900,t:24,n:4,m:2,rail:2004,post:1004,angle:30}),
@@ -186,6 +218,7 @@ export default {
   },
   template: `
     <div style="display:grid;gap:10px;min-width:0;overflow-wrap:anywhere" @keydown.enter.stop.prevent>
+      <small v-if="start?.reference">Открыт типовой пример. Перенесены серия и основная толщина, для CS45 также размеры из полей. Сверьте лист, оси и количество стыков с чертежом.</small>
       <small>Проверка по техническому каталогу. Без цен и записи в заказ. До сверки с цехом не использовать для производства.</small>
       <label>Серия<select v-model="k" @change="reset" style="width:100%;min-height:40px">
         <option v-for="(label,id) in titles" :key="id" :value="id">{{label}}</option>

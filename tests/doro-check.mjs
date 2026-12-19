@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import component,{calculate} from '../client/js/components/DoroCheck.js';
+import {readFileSync} from 'node:fs';
+import component,{calculate,doroFit,doroTemplate} from '../client/js/components/DoroCheck.js';
 const seed=component.data(),run=(args)=>Object.fromEntries(calculate({...seed,...args}));
 let cases=0;
 for(const k of Object.keys(seed.sheets))for(const i of seed.sheets[k].keys()){
@@ -27,4 +28,27 @@ assert.equal(run({k:'GF',i:3,rail:2006})['X1…X3, мм'],'10 / 36,4 / 55');
 assert.equal(run({k:'GF',i:1,rail:2004})['X, мм'],'49,3');
 assert.equal(run({k:'GF',t:62})['Термомост'],'1181103 + 1181104');
 for(const args of [{i:1,x:1600},{i:4,y:0},{k:'GF',rail:2003},{k:'GF',n:-1},{k:'AWD',t:23}])assert.throws(()=>run(args));
-console.log(cases,'valid combinations OK');
+const base=JSON.parse(readFileSync(new URL('../database/bases/Doro.pwbase.json',import.meta.url),'utf8'));
+const systems=base.systems.map(row=>row.system);
+let pairs=0;
+for(const {system,bead_fit} of base.systems){
+  const {code}=system;
+  for(const row of bead_fit){
+    const fit=doroFit(code,row.glass_from);
+    assert.deepEqual(fit.pair,[row.bead_sku,'EPDM0001 / '+row.seal_sku]);
+    assert.equal(doroFit(code,row.glass_from+0.5).valid,false);
+    const ctx={...seed,start:fit};
+    component.created.call(ctx);
+    assert.equal(ctx.t,row.glass_from);
+    pairs++;
+  }
+  const door=sash=>doroTemplate(systems,system,'door',{children:[{sash:'fixed'},{sash}]}).code;
+  assert.equal(door('door_in_l'),system.depth_mm===45?'DORO-CS45-D':'DORO-AWD65-Z');
+  assert.equal(door('door_out_r'),system.depth_mm===45?'DORO-CS45-D':'DORO-AWD65-T');
+  if(system.kind==='window')assert.equal(doroTemplate(systems,system,'window',{}).code,code);
+}
+assert.equal(pairs,55);
+assert.equal(doroFit('GOLD-45-D',24),null);
+assert.equal(doroFit('DORO-AWD65-54',23).valid,false);
+assert.equal(doroFit('DORO-CS45-D',22).valid,false);
+console.log(cases,'valid combinations OK,',pairs,'Doro pairs OK');

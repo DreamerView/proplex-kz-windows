@@ -176,6 +176,47 @@ final class Orders
     }
 
     /** Статус заказа изменился → зафиксировать / снять фиксацию. */
+    public static function draftKey(): string
+    {
+        // Техническая ссылка для уникального поля number, вне годовой серии.
+        return 'Ч-' . bin2hex(random_bytes(7));
+    }
+
+    public static function numbered(string $status): bool
+    {
+        return in_array($status, ['production', 'ready', 'installing', 'done'], true);
+    }
+
+    // Сериализуем MAX + запись. Статус и номер меняются одним запросом.
+    public static function withNumber(callable $write): mixed
+    {
+        $pdo = Database::pdo();
+        $lock = 'order_seq_' . md5((string)$pdo->query('SELECT DATABASE()')->fetchColumn() . self::t('orders'));
+        $get = $pdo->prepare('SELECT GET_LOCK(?, 8)');
+        $get->execute([$lock]);
+        if ((int)$get->fetchColumn() !== 1) throw new HttpException('Нумерация занята. Повторите сохранение.', 409);
+        try {
+            return $write(\App\Controllers\CrmController::nextNumber());
+        } finally {
+            $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+        }
+    }
+
+    public static function writeFields(int $id, array $fields): void
+    {
+        $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($fields)));
+        $write = static function (?string $next) use ($set, $fields, $id): void {
+            $args = array_values($fields);
+            if ($next !== null) {
+                $set .= ", number = CASE WHEN number LIKE 'Ч-%' THEN ? ELSE number END";
+                $args[] = $next;
+            }
+            Database::pdo()->prepare('UPDATE ' . self::t('orders') . " SET $set WHERE id = ?")->execute([...$args, $id]);
+        };
+        if (self::numbered($fields['status'] ?? '')) self::withNumber($write);
+        else $write(null);
+    }
+
     public static function onStatus(int $orderId, string $from, string $to): void
     {
         if ($from === $to) return;
@@ -195,7 +236,7 @@ final class Orders
         $q->execute([$orderId]);
         $from = (string)$q->fetchColumn();
         if ($from === '' || $from === $to) return;
-        Database::pdo()->prepare('UPDATE ' . self::t('orders') . ' SET status = ? WHERE id = ?')->execute([$to, $orderId]);
+        self::writeFields($orderId, ['status' => $to]);
         self::onStatus($orderId, $from, $to);
         Audit::log('orders', $orderId, 'auto', 'Автоматически: ' . $why, null, $orderId);
     }

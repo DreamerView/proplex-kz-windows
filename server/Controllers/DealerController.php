@@ -549,7 +549,7 @@ final class DealerController
             throw new HttpException('Неотправленных черновиков уже ' . self::DRAFTS_MAX . ' — отправьте или удалите лишние, потом начните новый', 422);
         }
         $mgr = self::person($d['manager_id'] !== null ? (int)$d['manager_id'] : null);
-        $row = ['number' => CrmController::nextNumber(), 'client_id' => (int)$d['client_id'], 'dealer_id' => (int)$d['id'], 'status' => 'draft',
+        $row = ['number' => \App\Orders::draftKey(), 'client_id' => (int)$d['client_id'], 'dealer_id' => (int)$d['id'], 'status' => 'draft',
             'manager_id' => $mgr ? (int)$d['manager_id'] : null, 'manager' => $mgr ? mb_substr($mgr['name'], 0, 80) : null, 'discount_pct' => $d['discount']] + $f;
         $cols = array_keys($row);
         Database::pdo()->prepare('INSERT INTO ' . self::t('orders') . ' (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')')

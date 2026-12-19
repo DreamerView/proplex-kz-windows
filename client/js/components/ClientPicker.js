@@ -7,25 +7,29 @@ import { api } from '../api.js';
  */
 export default {
   name: 'ClientPicker',
+  props: { calculation: Boolean },
   emits: ['pick', 'cancel'],
   template: `
     <div class="cpick">
       <template v-if="mode === 'find'">
-        <input ref="inp" v-model.trim="q" class="cpick__input" placeholder="Имя, телефон или БИН — найти или создать"
+        <input ref="inp" v-model.trim="q" class="cpick__input" aria-label="Поиск контрагента" :placeholder="calculation ? 'Имя, телефон или БИН' : 'Имя, телефон или БИН — найти или создать'"
                @keydown.enter.prevent="enter" @keydown.esc="$emit('cancel')">
         <div class="cpick__list">
+          <p v-if="calculation && pending" role="status" class="muted small cpick__hint">Поиск…</p>
+          <p v-else-if="calculation && !err && q && !found.length" role="status" class="muted small cpick__hint">Совпадений нет. Проверьте запрос или добавьте клиента.</p>
           <button v-for="c in found" :key="c.id" type="button" class="cpick__row" @click="$emit('pick', c)">
-            <span><b>{{ c.name }}</b><small>{{ [c.phone, c.email].filter(Boolean).join(' · ') || (c.type === 'company' ? 'организация' : '') }}</small></span>
+            <i v-if="calculation" aria-hidden="true" class="contact-initial">{{ (c.name || '·').trim().slice(0,1).toUpperCase() }}</i>
+            <span><b>{{ c.name }}</b><small>{{ [c.phone, calculation && c.bin ? 'БИН ' + c.bin : '', c.email].filter(Boolean).join(' · ') || (c.type === 'company' ? 'организация' : '') }}</small></span>
             <small class="muted">{{ c.orders_count }} зак.</small>
           </button>
-          <button v-if="q" type="button" class="cpick__create" :disabled="busy" @click="quick">
+          <button v-if="q && (!calculation || (!pending && !err))" type="button" class="cpick__create" :disabled="busy" @click="calculation ? toForm() : quick()">
             + Создать «{{ quickName || quickPhone }}»<small v-if="quickName && quickPhone"> · {{ quickPhone }}</small>
           </button>
-          <p v-if="!found.length && !q" class="muted small cpick__hint">Начните вводить — найдём в базе или создадим нового.</p>
+          <p v-if="!found.length && !q && !pending" class="muted small cpick__hint">Начните вводить — найдём в базе или создадим нового.</p>
           <p v-if="err" class="alert alert--error">{{ err }}</p>
         </div>
         <div class="cpick__foot">
-          <button type="button" class="link-btn" @click="toForm">Подробнее: организация, адрес…</button>
+          <button type="button" class="link-btn" @click="toForm">{{ calculation ? '+ Новый контрагент' : 'Подробнее: организация, адрес…' }}</button>
           <button type="button" class="link-btn link-btn--muted" @click="$emit('cancel')">Отмена</button>
         </div>
       </template>
@@ -56,6 +60,7 @@ export default {
     const err = ref('');
     const busy = ref(false);
     const inp = ref(null);
+    const pending = ref(false);
 
     // Поиск: ответ на старую строку (пришёл позже нового) не показываем — сверяем номер запроса.
     // limit — сервер может отдать только нужные 7 (старый сервер его не знает — обрежем сами).
@@ -65,6 +70,7 @@ export default {
     let last = Promise.resolve(); // самый свежий запрос поиска
     async function run() {
       const my = ++seq;
+      pending.value = true;
       const text = q.value;
       try {
         const list = (await api.clients({ q: text, limit: 7 })).data || [];
@@ -74,10 +80,10 @@ export default {
         err.value = '';
       } catch (e) {
         if (my === seq) { found.value = []; lastQ = null; err.value = e.message; }
-      }
+      } finally { if (my === seq) pending.value = false; }
     }
     const search = () => (last = run());
-    watch(q, () => { clearTimeout(t); t = setTimeout(search, 180); });
+    watch(q, () => { if (props.calculation) { seq++; pending.value = true; found.value = []; err.value = ''; } clearTimeout(t); t = setTimeout(search, 180); });
     onMounted(() => { search(); nextTick(() => inp.value?.focus()); });
     onUnmounted(() => { clearTimeout(t); seq++; });
 
@@ -111,11 +117,13 @@ export default {
         for (;;) { await p; if (p === last) break; p = last; }
         if (lastQ === null || lastQ !== q.value) return; // поиск не удался или строку успели поменять
         if (found.value.length === 1) emit('pick', found.value[0]);
-        else if (q.value && !found.value.length) await quick();
+        else if (q.value && !found.value.length && !props.calculation) await quick();
       } finally { entering = false; }
     }
     function toForm() {
-      Object.assign(form, { name: quickName.value, phone: quickPhone.value });
+      const bin = props.calculation && /^\d{12}$/.test(q.value);
+      Object.assign(form, { name: bin ? '' : quickName.value, phone: bin ? '' : quickPhone.value });
+      if (bin) form.type = 'company';
       mode.value = 'new';
     }
     async function create() {
@@ -132,6 +140,6 @@ export default {
     }
     /** Ошибки не у полей формы (имя и телефон показаны у самих полей). */
     const otherErr = computed(() => Object.entries(errors.value || {}).filter(([k]) => k !== 'name' && k !== 'phone').map(([, v]) => v).join('; '));
-    return { mode, q, found, form, errors, otherErr, err, busy, inp, quickName, quickPhone, quick, enter, toForm, create };
+    return { mode, q, pending, found, form, errors, otherErr, err, busy, inp, quickName, quickPhone, quick, enter, toForm, create };
   },
 };

@@ -6634,3 +6634,76 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
   .topbar .quick-fields .ctor-bar__grp--spec .stage-spec { flex:1; max-width:520px; }
   .topbar .quick-fields .stage-spec .stage-spec__btn { flex:1 0 auto; }
 }
+
+/* Быстрый расчёт и списки заказов */
+.qc-shortcuts,.qc-jump,.qc-contact,.qc-target,.qc-destination,.qc-title,.qc-selected,.qc-find,.qc-modes,.qc-orders button,.qc-fill,.qc-dock,.order-loose a { display:flex; align-items:center; min-width:0; gap:8px; }
+.qc-shortcuts { flex-wrap:wrap; gap:5px; }
+.qc-jump,.qc-target,.qc-contact,.qc-modes button,.qc-tabline button,.qc-title button,.qc-orders button { border:1px solid var(--c-border); border-radius:10px; color:inherit; background:var(--c-surface); padding:8px 10px; font:inherit; font-size:13px; cursor:pointer; }
+.qc-jump,.qc-target { white-space:nowrap; font-size:12px; gap:5px; min-height:36px; color:var(--c-primary); }
+.qc-jump--deal { flex:1 1 100px; max-width:185px; }
+.qc-jump b,.qc-target b,.qc-contact b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.qc-jump:hover,.qc-contact:hover,.qc-target:hover,.qc-modes button[aria-pressed=true],.qc-orders button:is(:hover,[aria-pressed=true]),.quick-fields .bar-chip.is-set { color:var(--c-primary); border-color:var(--c-primary-line); background:var(--c-primary-soft); }
+.quick-fields .ctor-bar__grp--params .bar-chip { border-radius:10px; border:1px solid var(--c-border); }
+.qc-tabline { display:none; }
+.modal.qc-seal { max-width:min(440px,94vw); padding:20px; line-height:1.55; }
+.qc-dock { flex:none; flex-wrap:wrap; padding:10px 0 6px; gap:8px 14px; align-items:end; }
+.qc-dims { display:grid; flex:1 1 350px; min-width:0; align-items:center; text-align:center; grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr) 104px; gap:4px; }
+.qc-cap,.qc-status,.qc-contact small,.qc-selected small,.qc-orders small,.order-loose small { display:block; font-size:11px; color:var(--c-muted); font-weight:500; }
+.qc-cap { grid-row:1; }
+.qc-cap:nth-child(2) { grid-column:3; }
+.qc-cap:nth-child(3) { grid-column:4; }
+.qc-dims input[type=number],.qc-dims .qty-step { width:100%; min-width:0; height:40px; text-align:center; font-size:16px; font-weight:700; padding:0; margin:0; border-radius:10px; appearance:textfield; }
+.qc-dims input::-webkit-inner-spin-button,.qc-dims input::-webkit-outer-spin-button { appearance:none; }
+.qc-dims .qty-step input[type=number] { border:none; height:100%; flex:1; }
+.qc-dims .qty-step__b { width:30px; font-size:18px; flex:none; }
+.qc-fill { flex:1 1 350px; flex-wrap:wrap; }
+.qc-fill:empty { display:none; }
+.qc-glazing { flex:1 1 160px; min-width:0; }
+.qc-glazing .fsel,.qc-glazing .fsel__btn { width:100%; min-height:40px; }
+.qc-glazing .fsel__pop { top:auto; bottom:calc(100% + 5px); left:auto; right:0; max-height:min(54dvh,410px); overflow:auto; }
+.qc-deal,.qc-dialog__inner,.qc-orders { display:grid; gap:9px; grid-template-columns:minmax(0,1fr); }
+.qc-contact { text-align:left; width:100%; }
+.qc-contact>span:nth-child(2),.qc-selected>span,.qc-orders button>span:first-child,.qc-target { flex:1; min-width:0; overflow-wrap:anywhere; }
+.qc-target { justify-content:space-between; }
+.qc-destination { flex-wrap:wrap; align-items:end; }
+.qc-status select { display:block; max-width:146px; margin-top:3px; min-height:36px; }
+.qc-dialog { width:min(480px,calc(100% - 24px)); max-height:86dvh; margin:auto; background:var(--c-surface); border:0; border-radius:18px; box-shadow:0 20px 70px #132f5233; padding:0; color:inherit; }
+.qc-dialog::backdrop { background:#091d385e; }
+.qc-dialog__inner { padding:18px; gap:14px; }
+.qc-title,.qc-orders button,.order-loose a { text-align:left; justify-content:space-between; }
+.qc-title { font-size:17px; }
+.qc-dialog .quick-material button,.qc-modes button { flex:1; min-height:40px; }
+.qc-dialog .cpick__input,.qc-dialog .qc-find input { min-width:0; width:100%; font-size:16px; min-height:44px; }
+.qc-dialog .cpick__row { min-height:46px; display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+.contact-initial { padding:8px 11px; border-radius:10px; font-style:normal; color:var(--c-primary); background:var(--c-primary-soft); }
+.qc-selected { background:var(--c-tint); padding:10px; border-radius:12px; font-size:13px; }
+.qc-orders { max-height:32dvh; overflow:auto; gap:5px; }
+.order-folders { align-self:flex-start; margin:6px 0 10px; max-width:100%; }
+.order-folders small { opacity:.86; font-variant-numeric:tabular-nums; }
+.order-loose { background:var(--c-tint); padding:10px 14px; border-radius:12px; margin:10px 0; font-size:13px; }
+.order-loose summary { cursor:pointer; font-weight:650; color:var(--c-primary); }
+.order-loose a { border-top:1px solid var(--c-border); padding:9px 0; color:inherit; overflow-wrap:anywhere; }
+.order-loose strong { white-space:nowrap; }
+@media(max-width:900px) {
+ .qc-shortcuts,.qc-shortcuts .kind-top { flex:1 0 100%; }
+ .qc-jump--deal { max-width:none; flex-basis:0; }
+ .qc-tabline { display:flex; gap:3px; background:var(--c-tint); border-radius:10px; padding:3px; }
+ .qc-tabline button { flex:1; background:transparent; border:0; font-weight:600; font-size:12px; color:var(--c-muted); padding:9px 3px; }
+ .qc-tabline button[aria-pressed=true] { color:var(--c-primary); background:var(--c-surface); box-shadow:0 1px 4px #11384e18; }
+ .quick-fields .qc-options .ctor-bar__grp--spec,.quick-fields .qc-details .ctor-bar__grp--params { display:none!important; }
+ .qc-glazing .fsel__pop { max-width:calc(100vw - 60px); }
+}
+@media(max-width:510px) {
+ .qc-glazing { flex-basis:100%; }
+ .qc-glazing .fsel__pop { width:100%; max-width:100%; }
+ .qc-fill .seg,.qc-fill .seg button { flex:auto; }
+ .qc-fill .seg button { min-height:30px; }
+ .order-folders button { padding:0 7px; font-size:12px; }
+ .qc-jump { font-size:11px; padding:6px; }
+}
+.qc-dims>input,.qc-dims>.x,.qc-dims>.pc-qty { grid-row:2; }
+.qc-dims .qc-cap:first-child { grid-column:1; }
+.qc-tabline { width:100%; align-self:stretch; }
+@media(max-width:900px) {
+ .quick-fields .ctor-bar__main > .bar-f--sys:has(+ .bar-axis) { flex-basis:calc(100% - 85px); }
+}

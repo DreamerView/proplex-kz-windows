@@ -162,7 +162,7 @@ export const api = {
   },
   calc: (construction) => request('POST', '/calc', construction),
 
-  listCalculations: () => request('GET', '/calculations'),
+  listCalculations: (offset = 0) => request('GET', offset ? '/calculations?offset=' + Number(offset) : '/calculations'),
   getCalculation: (id) => request('GET', `/calculations/${id}`),
   createCalculation: (payload) => request('POST', '/calculations', payload),
   updateCalculation: (id, payload) => request('PUT', `/calculations/${id}`, payload),

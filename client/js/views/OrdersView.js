@@ -29,6 +29,10 @@ export default {
     <!-- Цех сейчас: кто работает на планшетах, сколько сделано за сегодня (модуль цеха включён) -->
     <shop-now/>
 
+    <div class="quick-material order-folders" role="group" aria-label="Списки заказов">
+      <button type="button" :aria-pressed="!drafts" @click="switchFolder(false)">Рабочие <small>{{ workCount }}</small></button>
+      <button type="button" :aria-pressed="drafts" @click="switchFolder(true)">Черновики <small>{{ draftCount }}</small></button>
+    </div>
     <!-- Сегодня: что требует внимания -->
     <div v-if="todo.length" class="ord-todo">
       <span class="ord-todo__t">Сегодня, {{ todayText }}</span>
@@ -90,9 +94,20 @@ export default {
       </div>
 
       <p v-if="filterText" class="ord__filter">{{ filterText }} <button type="button" class="link-btn small" @click="resetFilter">показать все</button></p>
+      <template v-if="drafts">
+        <p class="muted small">Новый заказ получит номер при переходе в производство. Уже выданные номера сохраняются.</p>
+        <p v-if="calcError" role="alert" class="muted">{{ calcError }}</p>
+        <details v-if="loose.length" class="order-loose" :open="!shown.length || !!q || loose.length <= 5">
+          <summary>Расчёты без заказа · {{ loose.length }}</summary>
+          <router-link v-for="r in loose" :key="r.id" :to="'/calc/'+r.id">
+            <span><b>{{ r.name || 'Расчёт' }}</b><small>{{ r.client || 'Без клиента' }} · {{ date(r.updated_at) }}</small></span>
+            <strong>{{ money(r.total_price) }} ›</strong>
+          </router-link>
+        </details>
+      </template>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <p v-else-if="loading" class="muted">Загрузка…</p>
-      <p v-else-if="!shown.length" class="muted empty">Заказов не найдено.</p>
+      <p v-else-if="!shown.length" class="muted empty" v-show="!loose.length">{{ drafts ? 'Черновиков не найдено.' : 'Рабочих заказов не найдено.' }}</p>
       <div v-else class="table-wrap">
         <table class="spec-t ord-t">
           <thead><tr><th>№</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c" title="Материал изделий заказа: ALU — алюминий, ПВХ — пластик">Тип</th><th class="c">Изд.</th><th class="c">м²</th><th class="c">Сумма</th><th class="c">Оплачено</th><th class="c">Остаток</th><th class="c">Создан</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
@@ -102,7 +117,7 @@ export default {
                 :class="{ 'is-lost': o.status === 'lost', 'is-menu': menu && menu.o.id === o.id, 'is-busy': busy === o.id }"
                 @click="go($event, o)" @auxclick="$event.button === 1 && openTab('/orders/' + o.id)" @keydown.enter.self="go($event, o)" @contextmenu="openMenu($event, o)">
               <td class="ord-t__no"><button type="button" class="ord-x__tg" :class="{ 'is-open': open[o.id] }" :aria-expanded="!!open[o.id]"
-                      :title="open[o.id] ? 'Скрыть изделия' : 'Показать изделия заказа'" @click.stop="toggleOpen(o)" @keydown.enter.stop>›</button><b>{{ shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td>
+                      :title="open[o.id] ? 'Скрыть изделия' : 'Показать изделия заказа'" @click.stop="toggleOpen(o)" @keydown.enter.stop>›</button><b :title="o.number">{{ String(o.number).startsWith('Ч-') ? '—' : shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td>
               <td v-if="o.dealer_id" class="ord-t__cl"><em class="ord-dlrtag" title="Заказ дилера: клиент заказа — сам дилер">Дилер: {{ o.dealer_name || o.client_name }}</em><small v-if="o.end_client">для клиента: {{ o.end_client }}</small></td>
               <td v-else class="ord-t__cl"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small></td>
               <td class="ord-t__obj"><span><em v-if="+o.is_object" class="ord-objtag" title="Объектовый заказ: свои условия в КП, график оплаты, ход работ по изделиям">объект</em>{{ o.object_address || (+o.is_object ? '' : '—') }}</span>
@@ -186,7 +201,25 @@ export default {
   setup() {
     const route = useRoute();
     const router = useRouter();
-    const orders = ref([]);
+    const allOrders = ref([]), calculations = ref([]), calcError = ref('');
+    const working = s => ['production','ready','installing','done'].includes(s);
+    const drafts = ref(route.query.status ? !working(route.query.status) : route.query.stage
+      ? ['sale','deal','lost'].includes(route.query.stage) : route.query.tab === 'drafts');
+    const orders = computed(() => allOrders.value.filter(o => working(o.status) !== drafts.value));
+    const workCount = computed(() => allOrders.value.filter(o => working(o.status)).length);
+    const draftCount = computed(() => allOrders.value.length - workCount.value + calculations.value.length);
+    const loose = computed(() => {
+      if (!drafts.value || objOnly.value || dealerSel.value || status.value || stage.value || view.value) return [];
+      const needle = q.value.trim().toLowerCase();
+      return calculations.value.filter(r => [r.name,r.client].join(' ').toLowerCase().includes(needle));
+    });
+    function switchFolder(flag) {
+      if (drafts.value === flag) return;
+      resetFilter();
+      drafts.value = flag;
+      menu.value = null;
+      limit.value = PAGE;
+    }
     const stages = ref([]);
     const statuses = ref({});
     // q — то, по чему ищем; qIn — строка поиска: в q попадает через 200 мс после последней буквы
@@ -247,7 +280,7 @@ export default {
 
     const VIEWS = { active: { t: 'Заказы в работе', list: () => active.value }, debt: { t: 'Заказы с долгом', list: () => debtList.value }, paid: { t: 'Заказы с оплатой', list: () => paidList.value } };
     const viewList = computed(() => VIEWS[view.value]?.list() || todo.value.find((g) => g.key === view.value)?.list || null);
-    const stageCount = (s) => orders.value.filter((o) => s.statuses.includes(o.status)).length;
+    const stageCount = (s) => allOrders.value.filter((o) => s.statuses.includes(o.status)).length;
     const shown = computed(() => {
       let l = viewList.value || orders.value;
       if (objOnly.value) l = l.filter((o) => +o.is_object);
@@ -278,16 +311,30 @@ export default {
       if (view.value) return obj + (VIEWS[view.value]?.t || todo.value.find((g) => g.key === view.value)?.title || '') + ':';
       return objOnly.value ? 'Только объектовые заказы' + (dealerSel.value ? ' · ' + dealerChip.value : '') : dealerSel.value ? (dealerSel.value === 'all' ? 'Только заказы дилеров' : dealerChip.value) : '';
     });
-    function setStage(k) { stage.value = k; status.value = ''; view.value = ''; }
+    function setStage(k) {
+      if (k) drafts.value = ['sale','deal','lost'].includes(k);
+      stage.value = k; status.value = ''; view.value = ''; }
     function setView(k) { view.value = k; stage.value = ''; status.value = ''; }
     function resetFilter() { view.value = ''; stage.value = ''; status.value = ''; objOnly.value = false; dealerSel.value = ''; }
-    watch([stage, status, objOnly, dealerSel], () => router.replace({ query: { ...(status.value ? { status: status.value } : stage.value ? { stage: stage.value } : {}), ...(objOnly.value ? { obj: '1' } : {}),
+    watch([stage, status, objOnly, dealerSel, drafts], () => router.replace({ query: { ...(drafts.value ? {tab:'drafts'} : {}), ...(status.value ? { status: status.value } : stage.value ? { stage: stage.value } : {}), ...(objOnly.value ? { obj: '1' } : {}),
       ...(dealerSel.value ? { dealer: dealerSel.value } : {}) } }));
 
+    async function readPages(fetchPage, size) {
+      const first = await fetchPage(0);
+      let page = first.data;
+      const rows = new Map(page.map(r => [r.id,r]));
+      for (let offset = size; page.length === size; offset += size) {
+        page = (await fetchPage(offset)).data;
+        const before = rows.size;
+        page.forEach(r => rows.set(r.id,r));
+        if (rows.size === before) break;
+      }
+      return { ...first, data:[...rows.values()] };
+    }
     async function load() {
       try {
-        const r = await api.orders();
-        orders.value = r.data;
+        const r = await readPages(offset => api.orders({offset}), 1000);
+        allOrders.value = r.data;
         statuses.value = r.statuses;
         stages.value = r.stages || [];
         dealers.value = r.dealers || [];
@@ -299,6 +346,8 @@ export default {
     }
     onMounted(async () => {
       load();
+      if (can('calc')) readPages(offset => api.listCalculations(offset), 200).then(r => { calculations.value = r.data || []; })
+        .catch(() => { calcError.value = 'Не удалось загрузить расчёты без заказа.'; });
       // Опасно, только пока нет пользователей (вход по логинам не включён) и не задан общий пароль APP_PASSWORD;
       // при обычной работе (есть пользователи) и на своём компьютере лишний запрос не делаем
       const local = /\.local$|^localhost$|^127\./.test(location.hostname);
@@ -484,7 +533,7 @@ export default {
         leadBusy.value = false;
       }
     }
-    return { matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

@@ -169,7 +169,7 @@ final class CrmController
      * Заказы с суммами: позиции − скидка + доп. услуги, оплачено, долг, маржа.
      * $only — один заказ: суммы по позициям, оплатам и расходам считаются только по нему, а не по всем таблицам.
      */
-    private static function orderRows(string $where = '1 = 1', array $args = [], ?int $only = null): array
+    private static function orderRows(string $where = '1 = 1', array $args = [], ?int $only = null, int $offset = 0): array
     {
         $o = Database::table('orders');
         $c = Database::table('calculations');
@@ -203,7 +203,7 @@ final class CrmController
                         AND COALESCE(JSON_VALUE(construction, '$.item'), '') = ''
                     WHERE order_id IS NOT NULL$one GROUP BY order_id) i ON i.order_id = o.id
             LEFT JOIN (SELECT order_id, SUM(amount) paid FROM $p WHERE 1 = 1$one GROUP BY order_id) pay ON pay.order_id = o.id
-            WHERE $where ORDER BY o.created_at DESC, o.id DESC LIMIT 1000");
+            WHERE $where ORDER BY o.created_at DESC, o.id DESC LIMIT 1000 OFFSET $offset");
         $stmt->execute($args);
         return array_map(self::withTotals(...), $stmt->fetchAll());
     }
@@ -402,7 +402,7 @@ final class CrmController
         array_push($args, ...$dArgs);
         [$own, $ownArgs] = self::scope();
         if ($own) { $where[] = $own; array_push($args, ...$ownArgs); }
-        $rows = array_map(\App\Auth::hideCost(...), self::orderRows(implode(' AND ', $where), $args));
+        $rows = array_map(\App\Auth::hideCost(...), self::orderRows(implode(' AND ', $where), $args, null, max(0, (int)($r->query['offset'] ?? 0))));
         $cw = $own ? [...$dw, $own] : $dw;
         $cq = Database::pdo()->prepare('SELECT status, COUNT(*) n FROM ' . Database::table('orders') . ' o' . ($cw ? ' WHERE ' . implode(' AND ', $cw) : '') . ' GROUP BY status');
         $cq->execute([...$dArgs, ...$ownArgs]);
@@ -545,7 +545,6 @@ final class CrmController
         if (!empty($d['is_object']) && empty($d['discount_pct']) && ($objDisc = ObjectController::num('obj_discount_pct')) !== null && $objDisc > 0 && $objDisc <= 100) {
             $d['discount_pct'] = round($objDisc, 2);
         }
-        $d['number'] = self::nextNumber();
         $d['status'] ??= 'new';
         // Без клиента — пока только расчёт: черновик; станет заявкой, когда появится клиент
         if ($d['status'] === 'new' && empty($d['client_id'])) $d['status'] = 'draft';
@@ -554,11 +553,16 @@ final class CrmController
             $d['manager_id'] = \App\Auth::id();
             $d['manager'] ??= \App\Auth::user()['name'] ?? null;
         }
-        $cols = array_keys($d);
-        Database::pdo()->prepare('INSERT INTO ' . Database::table('orders') . ' (`' . implode('`,`', $cols) . '`) VALUES ('
-            . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
+        $insert = static function (string $number) use ($d): int {
+            $d['number'] = $number;
+            $cols = array_keys($d);
+            Database::pdo()->prepare('INSERT INTO ' . Database::table('orders') . ' (`' . implode('`,`', $cols) . '`) VALUES ('
+                . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
+            return (int)Database::pdo()->lastInsertId();
+        };
+        $id = \App\Orders::numbered($d['status']) ? \App\Orders::withNumber($insert) : $insert(\App\Orders::draftKey());
         http_response_code(201);
-        return self::order($r, ['id' => (int)Database::pdo()->lastInsertId()]);
+        return self::order($r, ['id' => $id]);
     }
 
     /**
@@ -618,8 +622,7 @@ final class CrmController
             $d['change_fee'] = null;
         }
         if ($d) {
-            $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
-            Database::pdo()->prepare('UPDATE ' . Database::table('orders') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
+            \App\Orders::writeFields($id, $d);
             if (isset($d['status'])) \App\Orders::onStatus($id, (string)$before['status'], (string)$d['status']);
             $other = array_diff(array_keys($d), ['status']);
             if ($other) {
@@ -688,7 +691,7 @@ final class CrmController
         $srcNumber = $d['number'];
         $pdo->beginTransaction();
         try {
-            $d['number'] = self::nextNumber();
+            $d['number'] = \App\Orders::draftKey();
             $d['status'] = $d['client_id'] ? 'new' : 'draft';
             // Ответственный — кто копирует
             if (\App\Auth::id()) {

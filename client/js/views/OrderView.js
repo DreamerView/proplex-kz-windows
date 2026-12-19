@@ -31,8 +31,8 @@ export default {
     <div v-else class="ov">
       <header class="ov-head ov-sheet">
         <div class="ov-top">
-          <router-link to="/orders" class="ov-ib ov-back" title="К списку заказов"><ico n="back"/></router-link>
-          <h2 class="ov-title" :title="'Полный номер ' + o.number">Заказ {{ shortNo(o.number) }}</h2>
+          <router-link :to="['production','ready','installing','done'].includes(o.status) ? '/orders' : '/orders?tab=drafts'" class="ov-ib ov-back" title="К списку заказов"><ico n="back"/></router-link>
+          <h2 class="ov-title" :title="o.number">{{ String(o.number).startsWith('Ч-') ? 'Черновик · ' + o.number.slice(-4).toUpperCase() : 'Заказ ' + shortNo(o.number) }}</h2>
           <span class="ov-faint">от {{ date(o.created_at) }}</span>
           <!-- Замок заказа: закрыт — состав и цены не меняются (сервер не даст), снять может тот, кто ведёт заказы -->
           <button v-if="canLock" type="button" class="olock-btn" :class="{ 'is-on': locked }" aria-label="Замок заказа" :aria-pressed="locked ? 'true' : 'false'" :disabled="locking"

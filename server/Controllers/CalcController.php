@@ -53,7 +53,7 @@ final class CalcController
     public static function index(Request $r): array
     {
         $rows = Database::pdo()->query('SELECT id, order_id, name, client, quantity, total_cost, total_price, created_at, updated_at FROM '
-            . Database::table('calculations') . ' WHERE order_id IS NULL ORDER BY updated_at DESC, id DESC LIMIT 200')->fetchAll();
+            . Database::table('calculations') . ' WHERE order_id IS NULL ORDER BY updated_at DESC, id DESC LIMIT 200 OFFSET ' . max(0, (int)($r->query['offset'] ?? 0)))->fetchAll();
         return ['data' => $rows];
     }
 

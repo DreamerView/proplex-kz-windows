@@ -6466,6 +6466,7 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
   .ctor-bar .ctor-bar__main > :is(.bar-f--sys, .bar-f--glass) { flex: 1 1 100%; width: auto; min-width: 0; }
   .ctor-bar .ctor-bar__main > .bar-f--sys:has(+ .bar-axis) { flex-basis: 0; flex-grow: 1; }
   .ctor-bar .ctor-bar__main > :is(.bar-f--hw, .bar-f--sm) { flex: 1 1 0; min-width: 0; }
+  .ctor-bar .ctor-bar__main > .bar-f--hw { max-width: calc(50% - 4px); }
   .ctor-bar .ctor-bar__main > .bar-f :is(select, .fsel) { width: 100%; max-width: none; min-width: 0; height: 38px; }
   .ctor-bar .ctor-bar__main > .bar-check { flex: 1 1 100%; }
   /* значки параметров — ровно по всей строке, под палец */

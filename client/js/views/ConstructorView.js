@@ -398,7 +398,9 @@ export default {
           </div>
           <button v-if="!dealer || catalog.dealer?.install" type="button" class="bar-chip bar-chip--tgl" :class="{ 'is-set': !!c.extras.install, 'is-on': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
             <span class="bar-chip__t">Монтаж</span><small class="bar-chip__v">{{ c.extras.install ? mountShort : 'нет' }}</small></button>
-          <label class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
+          <span v-if="+curSys?.seal_rules && !sealPulled" class="bar-chip" title="У этой системы уплотнители считаются правилами комплекта: по раме, створкам и стеклопакетам (Профильные системы → правила)">
+            <span class="bar-chip__t">Уплотнитель</span><small class="bar-chip__v">по системе</small></span>
+          <label v-else class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
                  :title="(sealPulled ? 'Уплотнитель протянут в профиль' : 'Отдельный уплотнитель: ' + sealSummary) + '. Нажмите — выбрать уплотнитель (протянутый или резина под прижим и под стеклопакет)'">
             <input type="checkbox" :checked="sealPulled" tabindex="-1"><span class="bar-chip__t">Уплотнитель</span><small class="bar-chip__v">{{ sealPulled ? 'протянутый' : sealSummary }}</small></label>
           </div>

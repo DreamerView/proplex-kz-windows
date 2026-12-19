@@ -19,7 +19,7 @@ final class AdminController
             'code' => 's', 'brand' => 'so', 'brand_id' => 'in', 'openings' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
             'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'f', 'glass_gap' => 'fn',
             'mullion_add' => 'in', 'sash_mullion_add' => 'fn', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'in', 'weld_allow' => 'in', 'reinf_inset' => 'in', 'reinf_inset_mullion' => 'in', 'screw_step_frame' => 'in', 'screw_step_sash' => 'in', 'screw_step_mullion' => 'in', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
-            'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f', 'hw_axis' => 'in', 'door_backset' => 'in', 'bead_table' => 'b',
+            'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f', 'seal_rules' => 'b', 'hw_axis' => 'in', 'door_backset' => 'in', 'bead_table' => 'b',
             // Геометрия систем со створкой по наружной кромке (пусто — общее правило): см. миграцию 091
             'shtulp_gap' => 'in', 'shtulp_add' => 'sn', 'bead_add' => 'fn', 'falz_deduct' => 'in', 'threshold_overlap' => 'in', 'reinf_inset_sash' => 'in', 'reinf_inset_sq' => 'in',
             // Алюминий (миграция 093): материал профиля, цена за кг, штапик встык
@@ -126,7 +126,7 @@ final class AdminController
         'hardware.kind' => ['window', 'door'],
         'kit_rules.per' => [
             'item', 'sash', 'sash_window', 'sash_turn', 'sash_tilt_turn', 'sash_tilt', 'door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point', 'fixed', 'glass', 'panel', 'mullion',
-            'frame_m', 'sash_m', 'area_m2', 'sill', 'drip_m', 'slope_m', 'addon_m',
+            'frame_m', 'sash_m', 'glass_m', 'area_m2', 'sill', 'drip_m', 'slope_m', 'addon_m',
             'joint_corner_frame', 'joint_corner_sash', 'joint_corner_sash_in', 'joint_corner_sash_out', 'joint_t_mech', 'joint_t_conn', 'joint_cross_conn', 'joint_t_weld', 'joint_cross', 'joint_threshold', 'joint_sash_mullion',
             'bar_frame', 'bar_sash', 'bar_mullion', 'bar_threshold', 'bar_addon',
             // Фасад (стойки и ригели): стойка, торец стойки у края, ригель, стык ригель — стойка, проём, прижимная планка с шагом

@@ -119,7 +119,7 @@ final class Engine
     private array $count = [
         'item' => 1, 'sash' => 0, 'sash_window' => 0, 'sash_turn' => 0, 'sash_tilt_turn' => 0, 'sash_tilt' => 0, 'sash_slide' => 0, 'door_leaf' => 0,
         'balcony_door' => 0, 'shtulp' => 0, 'fixed' => 0, 'glass' => 0, 'panel' => 0, 'mullion' => 0,
-        'frame_m' => 0.0, 'sash_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0,
+        'frame_m' => 0.0, 'sash_m' => 0.0, 'glass_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0,
         'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_corner_sash_in' => 0, 'joint_corner_sash_out' => 0, 'joint_t_mech' => 0, 'joint_t_conn' => 0, 'joint_cross_conn' => 0, 'joint_t_weld' => 0,
         'joint_cross' => 0, 'joint_threshold' => 0, 'joint_sash_mullion' => 0, 'hinge' => 0, 'hw_screw' => 0, 'lock_point' => 0,
         'handle_out' => 0,
@@ -213,6 +213,8 @@ final class Engine
         }
         // Протянутый уплотнитель: по изделию (extras.seal_pulled) или по умолчанию системы
         $this->sealPulled = array_key_exists('seal_pulled', (array)($c['extras'] ?? [])) ? !empty($c['extras']['seal_pulled']) : !empty($this->sys['seal_pulled']);
+        // Уплотнители системы — только правилами комплекта (по раме, створкам, стеклопакетам): общие уплотнители не считаются
+        $this->sealRules = !empty($this->sys['seal_rules']);
         $this->acc = [];
         foreach (['handle', 'seal', 'hinge_cover', 'sill', 'drip', 'mosquito', 'slope'] as $el) {
             $this->acc[$el] = $this->catalog->accColor($el, (int)($c['acc'][$el] ?? 0));
@@ -841,6 +843,8 @@ final class Engine
     }
     /** Профиль с протянутым уплотнителем: отдельный уплотнитель не считается, профиль дороже на seal_pulled_pct. */
     private bool $sealPulled = false;
+    /** У системы уплотнители — правилами комплекта (seal_rules): общие уплотнители притвора и остекления не считаются. */
+    private bool $sealRules = false;
     /** Москитные сетки изделия для цеха: [{n, place, w, h, system, mesh, color, frame_w}]. */
     private array $meshes = [];
     private array $curGlassOpts = [];
@@ -1399,7 +1403,10 @@ final class Engine
             $this->beadM += $len / 1000;
             if ($e['type'] === 'arc') $bendM += $len / 1000;
         }
-        if (!$this->sealPulled) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)($this->catalog->glass($glassId)['thickness'] ?? 0)), 2 * $perim / 1000);
+        $gp = 0.0;
+        foreach ($glassE as $e) $gp += self::edgeLen($e);
+        $this->count['glass_m'] += $gp / 1000;
+        if (!$this->sealPulled && !$this->sealRules) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)($this->catalog->glass($glassId)['thickness'] ?? 0)), 2 * $perim / 1000);
         if ($bendM > 0) {
             $this->line('lab_arch', 'Работа: сборка', '', 'Гибка арки (рама и штапик)', 'м', (float)($this->set['arch_bend_m'] ?? 0), $bendM, $bendM, 61);
         }
@@ -1968,7 +1975,7 @@ final class Engine
             // Алюминий: фурнитура створки — одним комплектом по виду открывания (pw_hw_kits); комплекта нет — как раньше, по набору
             $aluKit = !$noHw && $this->aluKit($kind, $sash, $n, $node, $glassId);
             if ($kind === 'slide') $this->slideSash($sash, $n, $b, $aluKit);
-            elseif (!$this->sealPulled) $this->add($this->sealArt('seal_contour'), 2 * $per / 1000);
+            elseif (!$this->sealPulled && !$this->sealRules) $this->add($this->sealArt('seal_contour'), 2 * $per / 1000);
             // Фурнитура створки: своя (node.hardware_id) или изделия
             $hwKeep = $this->hw;
             if ($kind !== 'door' && !empty($node['hardware_id'])) {
@@ -2360,6 +2367,7 @@ final class Engine
         $round = max(1, (int)($this->set['glass_round_mm'] ?? 1));
         $gw = floor(($r['w'] + 2 * $bite) / $round) * $round;
         $gh = floor(($r['h'] + 2 * $bite) / $round) * $round;
+        $this->count['glass_m'] += 2 * ($gw + $gh) / 1000; // счётчик правил: периметр заполнений, м
         $minSide = (float)($this->set['glass_min_side'] ?? 0);
         if ($minSide > 0 && min($gw, $gh) < $minSide) {
             $this->warn("Заполнение " . round($gw) . '×' . round($gh) . " мм: сторона меньше минимальной $minSide мм");
@@ -2406,7 +2414,7 @@ final class Engine
             $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, $butt !== null ? 90 : 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
             $this->beadM += $len / 1000;
         }
-        if (empty($adj['seal']) && !$this->sealPulled) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
+        if (empty($adj['seal']) && !$this->sealPulled && !$this->sealRules) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
         $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
         $part = [
             'rect' => $r,
@@ -4761,7 +4769,7 @@ final class Engine
             }
             $q = $r['round_up'] ? ceil(round($q, 3)) : $q;
             $this->kitUsage[$r['id']] = round($q, 3);
-            [$group, $order] = self::ruleGroup($r);
+            [$group, $order] = ($a['category'] ?? '') === 'Уплотнитель' ? ['Уплотнитель', 25] : self::ruleGroup($r);
             // Монтажные ленты — с шириной в наименовании (и товаром своей ширины, если она выбрана у изделия)
             if ($r['cond'] === 'install') $a = $this->tapeArticle($a);
             $this->add($a, $q, '', $group, $order, $r['name']);

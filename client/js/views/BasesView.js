@@ -243,6 +243,8 @@ export default {
                 <label v-if="base.system.material === 'alu'" class="bases__name" title="Холодная серия — без термомоста; тёплая — с термомостом. Подписывается в названии системы, описании изделия, КП и чертеже">Серия<select :value="base.system.thermal || ''" @change="saveSys({ thermal: $event.target.value || null })"><option value="">не указано</option><option value="cold">холодная</option><option value="warm">тёплая (с термомостом)</option></select></label>
                 <label class="check check--sm bases__chk" title="Профиль с протянутым уплотнителем по умолчанию (в изделии можно снять): отдельный уплотнитель не считается">
                   <input type="checkbox" :checked="!!+base.system.seal_pulled" @change="saveSys({ seal_pulled: $event.target.checked ? 1 : 0 })"> протянутый уплотнитель</label>
+                <label class="check check--sm bases__chk" title="Уплотнители считаются только правилами комплекта (по раме, створкам, стеклопакетам — вкладка правил комплекта); общие уплотнители притвора и остекления не добавляются">
+                  <input type="checkbox" :checked="!!+base.system.seal_rules" @change="saveSys({ seal_rules: $event.target.checked ? 1 : 0 })"> уплотнители по правилам</label>
                 <label class="check check--sm bases__chk" title="Штапик и уплотнитель остекления — парой по таблице «штапик × уплотнитель → толщина» (Правила конструктора → Штапики)">
                   <input type="checkbox" :checked="!!+base.system.bead_table" @change="saveSys({ bead_table: $event.target.checked ? 1 : 0 })"> штапик по таблице</label>
               </div>
@@ -514,8 +516,8 @@ export default {
       ], { tab: 'glass' }));
       const sc = prof('seal_contour'), sg = prof('seal_glass');
       out.push(step('seals', 'Уплотнители', 'Уплотнитель притвора и остекления: протянутый в профиль или отдельной резиной. Данные поставщика — правятся в «Материалах».', [
-        +S.seal_pulled ? ['ok', 'протянутый уплотнитель (по умолчанию)'] : has(sc.length, 'притвор: ' + sc.map((a) => a.sku).join(', '), 'нет уплотнителя притвора', fac ? 'warn' : 'bad'),
-        +S.seal_pulled ? ['ok', 'остекление — протянутый'] : has(sg.length, 'остекление: ' + sg.map((a) => a.sku).join(', '), 'нет уплотнителя остекления'),
+        +S.seal_rules ? ['ok', 'уплотнители — по правилам комплекта'] : +S.seal_pulled ? ['ok', 'протянутый уплотнитель (по умолчанию)'] : has(sc.length, 'притвор: ' + sc.map((a) => a.sku).join(', '), 'нет уплотнителя притвора', fac ? 'warn' : 'bad'),
+        +S.seal_rules ? ['ok', 'остекление — по правилам комплекта'] : +S.seal_pulled ? ['ok', 'остекление — протянутый'] : has(sg.length, 'остекление: ' + sg.map((a) => a.sku).join(', '), 'нет уплотнителя остекления'),
       ], { tab: 'profiles', to: ['/catalog/articles?sys=' + S.id, 'Уплотнители — в артикулах'] }));
       const op = b.openings.filter((o) => o.on);
       out.push(step('openings', 'Открывания', 'Какие створки можно ставить в конструкторе.', fac ? [['ok', 'фасад: створок нет, проём — под дверь или окно']] :

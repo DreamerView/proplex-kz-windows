@@ -5,7 +5,7 @@ import { TEMPLATES, newConstruction } from '../construction.js';
 
 /** На что «вешается» правило — по-человечески. */
 export const PER = {
-  item: 'на каждое изделие', frame_m: 'на каждый метр периметра рамы', sash_m: 'на каждый метр периметра створок',
+  item: 'на каждое изделие', frame_m: 'на каждый метр периметра рамы', sash_m: 'на каждый метр периметра створок', glass_m: 'на каждый метр периметра стеклопакетов',
   area_m2: 'на каждый м² изделия', mullion: 'на каждый импост',
   sash: 'на каждую открывающуюся створку (окно и дверь)', sash_window: 'на каждую оконную створку',
   sash_turn: 'на каждую поворотную створку', sash_tilt_turn: 'на каждую поворотно-откидную створку', sash_tilt: 'на каждую откидную створку (фрамугу)',
@@ -26,7 +26,7 @@ export const PER = {
 };
 /** «На что» — по смыслу, чтобы список было легко читать. */
 const PER_GROUPS = [
-  { t: 'Изделие', keys: ['item', 'area_m2', 'frame_m', 'sash_m', 'mullion'] },
+  { t: 'Изделие', keys: ['item', 'area_m2', 'frame_m', 'sash_m', 'glass_m', 'mullion'] },
   { t: 'Брусья (по шагу)', keys: ['bar_frame', 'bar_sash', 'bar_mullion', 'bar_threshold', 'bar_addon'] },
   { t: 'Фасад (стойки и ригели)', keys: ['fac_post', 'fac_post_end', 'fac_transom', 'joint_fac', 'void', 'bar_fac_press'] },
   { t: 'Стыки', keys: ['joint_corner_frame', 'joint_corner_sash', 'joint_corner_sash_in', 'joint_corner_sash_out', 'joint_t_mech', 'joint_t_conn', 'joint_t_weld', 'joint_cross', 'joint_cross_conn', 'joint_threshold', 'joint_sash_mullion'] },
@@ -36,7 +36,7 @@ const PER_GROUPS = [
 ];
 /** Для примера: «на одну …». */
 const PER_ONE = {
-  item: 'одно изделие', area_m2: '1 м² изделия', frame_m: '1 м рамы', sash_m: '1 м створки', mullion: 'один импост',
+  item: 'одно изделие', area_m2: '1 м² изделия', frame_m: '1 м рамы', sash_m: '1 м створки', glass_m: '1 м периметра стеклопакетов', mullion: 'один импост',
   joint_corner_frame: 'один угол рамы', joint_corner_sash: 'один угол створки', joint_corner_sash_in: 'один угол створки внутрь', joint_corner_sash_out: 'один угол створки наружу', joint_t_mech: 'один стык импоста', joint_t_conn: 'один стык импоста на соединителе', joint_cross_conn: 'один крестовой стык на соединителях', joint_t_weld: 'один сварной стык импоста',
   joint_cross: 'один крестовой стык', joint_threshold: 'один стык порога', joint_sash_mullion: 'один стык импоста в створке',
   sash: 'одну створку', sash_window: 'одну оконную створку', sash_turn: 'одну поворотную створку', sash_tilt_turn: 'одну поворотно-откидную створку',

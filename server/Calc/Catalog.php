@@ -34,6 +34,13 @@ final class Catalog
     /** Цена в рублях → в тенге по курсу (price_src и currency остаются для справки). */
     private function money(array $r): array
     {
+        // Цена в долларах → в тенге по курсу доллара (как цена профиля за кг в $)
+        if (($r['currency'] ?? 'KZT') === 'USD') {
+            $r['price_src'] = (float)$r['price'];
+            $rate = $this->usdRate();
+            if ($rate > 0) $r['price'] = round((float)$r['price'] * $rate, 2);
+            else $this->notices['rate_usd'] = 'Не задан курс доллара («Правила конструктора → Параметры расчёта») — цены в долларах посчитаны как тенге';
+        }
         if (($r['currency'] ?? 'KZT') === 'RUB') {
             $r['price_src'] = (float)$r['price'];
             $rate = $this->rubRate();
@@ -506,7 +513,7 @@ final class Catalog
         return [
             // glass_spans — у алюминия: под какие толщины есть штапик (карманы идут с разрывами: 18–22, 23–26, 30–34…)
             'systems' => array_map(fn($s) => $s + (($s['material'] ?? 'pvc') === 'alu' ? ['glass_spans' => $this->glassSpans((int)$s['id'])] : []),
-                $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'bead_table', 'hw_axis', 'door_backset', 'material', 'thermal'])),
+                $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'seal_rules', 'bead_table', 'hw_axis', 'door_backset', 'material', 'thermal'])),
             'hw_kits' => $pick($this->hwKits(), ['id', 'name', 'brand', 'opening', 'kg_to', 'price', 'price_black']),
             'coatings' => $pick($this->coatings(), ['id', 'name', 'kind', 'hex', 'price_mode', 'price']),
             // Таблица «штапик × уплотнитель → толщина» (окно «Уплотнитель»: какой штапик встанет с каким уплотнителем)

@@ -74,7 +74,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: { DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -1437,7 +1437,9 @@ export default {
             <div class="modal__head"><b>{{ attachTo ? attachTitle : 'Алюминий — каталог шаблонов' }}</b>
               <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
             <div class="alu-dlg__body">
-              <div class="seg alu-dlg__tabs">
+              <button v-if="!attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "D'oro · Проверка узлов" }}</button>
+              <doro-check v-if="aluTab === 'doro' && !attachTo" />
+              <div v-if="aluTab !== 'doro'" class="seg alu-dlg__tabs">
                 <button v-for="g in aluGroups" :key="g.id" type="button" :class="{ 'is-active': aluTab === g.id }" @click="aluTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
                 <button v-if="!attachTo" type="button" :class="{ 'is-active': aluTab === 'shape' }" title="Арки, трапеции, треугольники — глухие фигурные витражи" @click="aluTab = 'shape'">Нестандартные <small>{{ SHAPE_TPLS.length }}</small></button>
               </div>
@@ -1461,16 +1463,16 @@ export default {
                   </template>
                 </p>
               </div>
-              <div v-if="aluTab !== 'shape'" class="alu-dlg__grid">
+              <div v-if="aluTab !== 'shape' && aluTab !== 'doro'" class="alu-dlg__grid">
                 <button v-for="t in aluList" :key="t.id" type="button" class="alu-card" @click="applyAlu(t)">
                   <tpl-icon :tpl="t" :catalog="catalog"/>
                   <b>{{ t.name }}</b>
                   <span class="muted">{{ t.w }} × {{ t.h }}<template v-if="t.note"> · {{ t.note }}</template></span>
                 </button>
               </div>
-              <p v-if="aluNoSys" class="alu-dlg__miss small">Для этой группы нет алюминиевой системы — загрузите базу в «Сборка окна → Профильные системы».</p>
+              <p v-if="aluTab !== 'doro' && aluNoSys" class="alu-dlg__miss small">Для этой группы нет алюминиевой системы — загрузите базу в «Сборка окна → Профильные системы».</p>
             </div>
-            <div class="modal__foot"><span class="muted small">Размер, цвет, заполнение и систему можно поменять после выбора.</span>
+            <div class="modal__foot"><span class="muted small">{{ aluTab === 'doro' ? 'Проверка по каталогу без изменения заказа' : 'Размер, цвет, заполнение и систему можно поменять после выбора.' }}</span>
               <button type="button" class="btn btn--sm" @click="aluDlg = false">Закрыть</button></div>
           </div>
         </div>
@@ -2634,6 +2636,7 @@ export default {
       pvcDlg.value = false;
     }
     const aluGroups = computed(() => ALU_GROUPS.map((g) => ({ ...g, n: ALU_TEMPLATES.filter((t) => t.group === g.id).length })));
+    watch(aluDlg, open => { if (!open && aluTab.value === 'doro') aluTab.value = 'door'; });
     const aluList = computed(() => ALU_TEMPLATES.filter((t) => t.group === aluTab.value));
     const aluNoSys = computed(() => !!c.value && !aluSystemFor(aluTab.value === 'shape' ? 'window' : aluTab.value));
     const aluSetCur = computed(() => DOOR_SETS.find((d) => d.id === aluSet.value) || DOOR_SETS[0]);
@@ -2695,7 +2698,7 @@ export default {
       if (orderLocked.value || !c.value) return;
       attachTo.value = { side, hole, keep: JSON.parse(JSON.stringify(c.value)) };
       const alu = catalog.value.systems.find((s) => +s.id === +c.value.system_id)?.material === 'alu';
-      if (alu) { if (['shape', 'facade'].includes(aluTab.value)) aluTab.value = 'door'; aluDlg.value = true; }
+      if (alu) { if (['shape', 'facade', 'doro'].includes(aluTab.value)) aluTab.value = 'door'; aluDlg.value = true; }
       else { if (pvcTab.value === 'shape') pvcTab.value = 'Окна'; pvcDlg.value = true; }
     }
     function finishAttach() {

@@ -37,7 +37,9 @@ const TAB_KEYS = TABS.map((t) => t.k);
 const DOCS = { naryad: { t: 'Наряд' }, weld: { t: 'Сварка и сборка' }, hw: { t: 'Фурнитура' }, glass: { t: 'Остекление' },
   mesh: { t: 'Москитные сетки' }, kit: { t: 'Комплектация (спецификация материалов)' }, labels: { t: 'Этикетки' } };
 // Отрезок на «Сварке» рисунком: ус 45° — трапеция, 90° — прямоугольник, V — с вырезом
-const PC_SHAPE = { 45: '9,1 91,1 99,23 1,23', 90: '1,1 99,1 99,23 1,23', V: '1,1 99,1 93,12 99,23 1,23 7,12' };
+const PC_SHAPE = { 45: '9,1 91,1 99,23 1,23', 90: '1,1 99,1 99,23 1,23', V: '1,1 99,1 93,12 99,23 1,23 7,12',
+  // торцы с разными углами (стойка рамы на пороге: верх 45°, низ 90°)
+  '45/90': '9,1 99,1 99,23 1,23', '90/45': '1,1 91,1 99,23 1,23' };
 // Старые ссылки → вкладка: шаги до версии 91 (?step=docs&doc=weld) и ещё более старые ?tab=…
 const OLD_DOC = { weld: 'weld', hw: 'hw', glass: 'glass', mesh: 'mesh', mqcut: 'mesh', labels: 'labels' };
 const OLD_TAB = { board: 'shop', summary: 'compose', cutting: 'cut', kit: 'kit', weld: 'weld', hardware: 'hw', glazing: 'glass', mosquito: 'mesh', labels: 'labels' };

@@ -61,7 +61,7 @@ function hlOf(b) {
   if (b.role === 'mullion') return { kind: 'mullion', dir: /гор/.test(l) ? 'h' : /верт/.test(l) ? 'v' : '' };
   return null;
 }
-const angleT = (a) => (a === 'V' ? 'V-рез' : a == null ? '' : `${a}°/${a}°`);
+const angleT = (a) => (a === 'V' ? 'V-рез' : a == null ? '' : String(a).includes('/') ? String(a).split('/').map((v) => v + '°').join('/') : `${a}°/${a}°`);
 /** Масса стеклопакета ≈ 2,5 кг на м² на мм стекла (стёкла — нечётные слои формулы; триплекс 33.1 — 3+3). */
 function glassKg(f) {
   const layers = String(f.formula || '').split(/[-x×]/).filter((x, i) => i % 2 === 0);

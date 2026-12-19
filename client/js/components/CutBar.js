@@ -146,13 +146,16 @@ export default {
       const pieces = this.bar.pieces.map((p, i) => {
         const len = +p.len;
         const a = p.angle;
-        // Усы чередуем, как режут на пиле — отрезки «вкладываются» друг в друга
+        // Усы чередуем, как режут на пиле — отрезки «вкладываются» друг в друга.
+        // Угол «45/90» — свой у каждого торца: ус только там, где меньше 90°
         const flip = i % 2 === 1;
+        const [e1, e2] = String(a).includes('/') ? String(a).split('/').map((v) => +v < 89.5) : [a === 45 || a === '45', a === 45 || a === '45'];
+        const m1 = e1 ? MITER : 0, m2 = e2 ? MITER : 0;
         let pts;
-        if (a === 45 || a === '45') {
+        if (e1 || e2) {
           pts = flip
-            ? [[x, 8], [x + len, 8], [x + len - MITER, 92], [x + MITER, 92]]
-            : [[x + MITER, 8], [x + len - MITER, 8], [x + len, 92], [x, 92]];
+            ? [[x, 8], [x + len, 8], [x + len - m2, 92], [x + m1, 92]]
+            : [[x + m1, 8], [x + len - m2, 8], [x + len, 92], [x, 92]];
         } else if (a === 'V') {
           pts = [[x, 8], [x + len, 8], [x + len - MITER / 2, 50], [x + len, 92], [x, 92], [x + MITER / 2, 50]];
         } else {
@@ -254,6 +257,6 @@ export default {
     /** Метка на отрезке: у группы одинаковых хлыстов — общее окно (или пусто, если окна разные). */
     shown(p) { return p.markShown !== undefined ? p.markShown : p.mark; },
     pct(v) { return (v / this.whip * 100) + '%'; },
-    angleText(a) { return a === 'V' ? 'V-рез' : `${a}°`; },
+    angleText(a) { return a === 'V' ? 'V-рез' : String(a).split('/').map((v) => v + '°').join('/'); },
   },
 };

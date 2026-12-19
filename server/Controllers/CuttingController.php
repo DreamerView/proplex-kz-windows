@@ -337,7 +337,7 @@ final class CuttingController
         foreach ($d['articles'] as $a) {
             foreach ($a['bars'] as $b) {
                 foreach ($b['pieces'] as $i => $p) {
-                    fputcsv($out, \App\Csv::safe([$a['sku'], $a['name'] . (($a['color'] ?? '') !== '' ? ' · ' . $a['color'] : ''), $b['n'], $a['whip'], $i + 1, $num($p['len']), $p['angle'] === 'V' ? 'V' : $p['angle'] . '°',
+                    fputcsv($out, \App\Csv::safe([$a['sku'], $a['name'] . (($a['color'] ?? '') !== '' ? ' · ' . $a['color'] : ''), $b['n'], $a['whip'], $i + 1, $num($p['len']), $p['angle'] === 'V' ? 'V' : implode('/', array_map(fn($v) => $v . '°', explode('/', (string)$p['angle']))),
                         $p['label'], $p['mark'], $i === count($b['pieces']) - 1 ? $b['free'] : '', $i === count($b['pieces']) - 1 && $b['remnant'] ? 'да' : '']), ';');
                 }
             }

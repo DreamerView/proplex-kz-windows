@@ -8,7 +8,7 @@ import { Icon } from './ui.js';
 import { meshCut } from '../components/ClothRow.js';
 import { DRILL_DOC } from '../drillDoc.js';
 
-const angle = (a) => (a === 'V' ? 'V' : `${a}°`);
+const angle = (a) => (a === 'V' ? 'V' : String(a).split('/').map((v) => v + '°').join('/'));
 const isBead = (b) => /^Штапик/.test(b.label);
 const isMullion = (b) => /импост/i.test(b.label);
 // Брус москитной рамки: флаг с сервера (по роли артикула), у старых данных — по подписи

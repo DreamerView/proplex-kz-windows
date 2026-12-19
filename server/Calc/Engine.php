@@ -1527,11 +1527,11 @@ final class Engine
             $this->count['joint_corner_frame'] += 4;
             return;
         }
-        // Дверь с порогом: верх 45°/45°, стойки 45° сверху и 90° снизу, порог между стойками.
+        // Дверь с порогом: верх 45°/45°, стойки 45° сверху и 90° снизу (угол отрезка — по торцам, как в раскрое RasKon: левая «90/45», правая «45/90»), порог между стойками.
         $this->profile('frame', $W + 2 * $weld, 'Рама верх', true, 45, 'frame', $this->outFace());
         $this->reinf('reinf_frame', $W);
-        foreach (['лево', 'право'] as $side) {
-            $this->profile('frame', $H + $weld, "Рама $side (низ 90°)", true, 45, 'frame', $this->outFace());
+        foreach (['лево' => '90/45', 'право' => '45/90'] as $side => $ang) {
+            $this->profile('frame', $H + $weld, "Рама $side (низ 90°)", true, $ang, 'frame', $this->outFace());
             // У торца 90° (на пороге) отступ армирования свой, если задан: длина = стойка − отступ 45° − отступ 90°
             $sq = $this->sysNum('reinf_inset_sq');
             $this->reinf('reinf_frame', $H, $sq !== null ? ((float)$s['reinf_inset'] + $sq) / 2 : null);

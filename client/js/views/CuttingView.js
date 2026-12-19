@@ -366,7 +366,7 @@ export default {
     // Цвет — по позиции (без номера экземпляра), чтобы все экземпляры одного изделия были одного цвета.
     const colorOf = computed(() => markColors(marks.value));
     const color = (mark) => colorOf.value(mark);
-    const angle = (a) => (a === 'V' ? 'V' : `${a}°`);
+    const angle = (a) => (a === 'V' ? 'V' : String(a).split('/').map((v) => v + '°').join('/'));
     const pickStatus = (list) => (picked.value = candidates.value.filter((o) => list.includes(o.status)).map((o) => o.id));
     const who = (full) => ordersByClient(d.value?.orders, d.value?.order_ids, candidates.value, full);
     const query = () => {

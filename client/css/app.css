@@ -6261,3 +6261,21 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .shared-dlg { width: min(640px, 96vw); }
 .shared-dlg__body { padding: 12px 16px; display: grid; gap: 10px; max-height: 70vh; overflow: auto; }
 .bases__shared { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; }
+
+/* Раскладка и фигурные стёкла в задании цеху (v179) */
+.gl-mini { float: right; width: 64px; height: 52px; margin: 0 0 2px 8px; }
+.gl-mini__g { fill: #dcebf5; stroke: #5b7d96; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.gl-mini__b { stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.bars-note { margin-top: 2px; color: #6b5420; }
+.bars-dlg { width: min(560px, 96vw); }
+.bars-dlg__body { padding: 12px 16px; display: grid; gap: 10px; }
+.bars-dlg__pat { display: flex; flex-wrap: wrap; gap: 6px; }
+.bars-dlg__pat button { display: grid; justify-items: center; gap: 2px; padding: 6px 8px; font-size: 12px; }
+.bars-dlg__pat svg { width: 38px; height: 38px; }
+.bars-dlg__row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.bars-dlg__row label { display: grid; gap: 2px; font-size: 13px; }
+.bars-dlg__row input[type=number] { width: 80px; text-align: center; }
+.bar-sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; border: 1px solid #0003; vertical-align: -2px; margin-right: 4px; }
+
+.bars-dlg__pat button.is-active { outline: 2px solid #b8902f; background: #fbf4e2; }
+.bars-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }

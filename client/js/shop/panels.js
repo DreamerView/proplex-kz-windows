@@ -133,7 +133,7 @@ export const ProductDetail = {
       <template v-else-if="view === 'glass' || view === 'glazing'">
         <table v-if="fills.length" class="sx-table"><thead><tr><th>Ячейка</th><th>{{ view === 'glass' ? 'Стекло пакета' : 'Заполнение' }}</th><th class="r">Ширина</th><th class="r">Высота</th><th class="r">Всего</th></tr></thead>
           <tbody><tr v-for="(f, i) in fills" :key="i"><td>{{ f.cell || '—' }}{{ f.part ? '.' + f.part : '' }}</td>
-            <td><b>{{ f.kind === 'panel' ? f.name : f.formula }}</b><div v-if="f.shape_note" class="sx-small">фигурное, по габариту: {{ f.shape_note }}</div></td>
+            <td><b>{{ f.kind === 'panel' ? f.name : f.formula }}</b><div v-if="f.shape_note" class="sx-small">фигурное — {{ f.shape_note }}</div><div v-if="f.bars" class="sx-small">▦ {{ f.bars.text }}</div></td>
             <td class="r"><b>{{ f.w }}</b></td><td class="r"><b>{{ f.h }}</b></td><td class="r">× {{ p.qty }}</td></tr></tbody></table>
         <p v-else class="sx-muted">Стёкол нет.</p>
         <p v-if="view === 'glazing' && beads.length" class="sx-small"><b>Штапик:</b> {{ beads.join(', ') }} мм</p>

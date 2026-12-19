@@ -437,6 +437,11 @@ export default {
                 <rect :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="Math.min(60, p.rect.h / 4)" :fill="'url(#' + uid + 'gsh-t)'"/>
                 <rect :x="p.rect.x" :y="p.rect.y" :width="Math.min(60, p.rect.w / 4)" :height="p.rect.h" :fill="'url(#' + uid + 'gsh-l)'"/>
               </template>
+              <!-- Раскладка в стеклопакете / фальш-переплёт: шпросы цветом раскладки, на пролёт светового проёма -->
+              <g v-if="p.bars && !noGlass" class="glass-bars">
+                <rect v-for="(x, k) in p.bars.v" :key="'gbv' + k" :x="x - p.bars.w / 2" :y="p.rect.y" :width="p.bars.w" :height="p.rect.h" :fill="p.bars.hex" stroke="#0003" stroke-width="1"/>
+                <rect v-for="(y, k) in p.bars.h" :key="'gbh' + k" :x="p.rect.x" :y="y - p.bars.w / 2" :width="p.rect.w" :height="p.bars.w" :fill="p.bars.hex" stroke="#0003" stroke-width="1"/>
+              </g>
               <!-- Дистанционная рамка стеклопакета у кромки -->
               <rect v-if="!noGlass && p.glass.kind !== 'panel' && !compact" :x="p.rect.x + 5" :y="p.rect.y + 5" :width="Math.max(0, p.rect.w - 10)" :height="Math.max(0, p.rect.h - 10)" class="glass-spacer"/>
               <rect v-if="p.glass.kind === 'panel' && panelColor()" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" :fill="'url(#' + uid + 'paneltex)'" class="panel-tex"/>

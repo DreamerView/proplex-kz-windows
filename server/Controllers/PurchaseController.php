@@ -286,6 +286,8 @@ final class PurchaseController
                     $opts = array_map(fn($o) => $gOptNames[$o] ?? $o, (array)($g['opts'] ?? []));
                     sort($opts);
                     if (!empty($g['shape_note'])) $opts[] = 'фигурный — ' . $g['shape_note'];
+                    // Раскладка внутри стеклопакета — у поставщика (фальш-переплёт клеим сами, не в заказ стеклопакета)
+                    if (($g['bars']['kind'] ?? '') === 'inside' && !SpacerCut::isOwn($g, $catalog->iguOwnIds())) $opts[] = 'раскладка — ' . $g['bars']['text'];
                     // Своя сборка — у поставщика не готовый стеклопакет, а только стёкла (рамку и герметики собираем сами)
                     $own = SpacerCut::isOwn($g, $catalog->iguOwnIds());
                     if ($own) $opts[] = 'своя сборка — заказать только стёкла';

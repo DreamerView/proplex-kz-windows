@@ -407,7 +407,7 @@ final class ProductionController
                 foreach ($cell['parts'] as $i => $part) {
                     $fills[] = $part['glass'] + ['cell' => $cell['path'], 'part' => count($cell['parts']) > 1 ? $i + 1 : null,
                         'light_w' => round($part['rect']['w']), 'light_h' => round($part['rect']['h'])];
-                    $gk = "{$part['glass']['formula']}|{$part['glass']['w']}x{$part['glass']['h']}|" . ($part['glass']['shape_note'] ?? '');
+                    $gk = "{$part['glass']['formula']}|{$part['glass']['w']}x{$part['glass']['h']}|" . ($part['glass']['shape_note'] ?? '') . '|' . ($part['glass']['bars']['text'] ?? '');
                     // Своя сборка (рамки стеклопакетов в задании): отметка изделия, иначе справочник; true/false всегда
                     $own = !empty($glass[$gk]['igu_own']) || \App\Calc\SpacerCut::isOwn($part['glass'], $ownIds ??= $catalog->iguOwnIds());
                     $glass[$gk] ??= $part['glass'] + ['qty' => 0, 'marks' => []];

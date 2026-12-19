@@ -54,6 +54,7 @@ final class AdminController
         // Параметры комплектации набора фурнитуры (конфигуратор): код, значения «код=название|…», по умолчанию, связь с опциями
         'hw_params' => ['hardware_id' => 'i', 'code' => 's', 'name' => 's', 'vals' => 't', 'def' => 'so', 'from_opt' => 'so', 'per_sash' => 'b', 'note' => 'so', 'sort' => 'i'],
         'hw_option_items' => ['option_id' => 'i', 'article_id' => 'i', 'qty' => 'f', 'per' => 's', 'note' => 'so', 'sort' => 'i'],
+        'glass_bars' => ['name' => 's', 'kind' => 's', 'sku' => 'so', 'width_mm' => 'f', 'color' => 'so', 'hex' => 's', 'sides' => 'i', 'price_m' => 'f', 'cross_price' => 'f', 'note' => 'so', 'sort' => 'i', 'active' => 'b'],
         'glass_options' => ['code' => 'so', 'name' => 's', 'descr' => 'so', 'icon' => 'so', 'price_m2' => 'f', 'price_pcs' => 'f', 'min_area' => 'f', 'panel' => 'b', 'sort' => 'i', 'active' => 'b'],
         'mosq_systems' => ['name' => 's', 'placement' => 's', 'frame_w' => 'i', 'cut_angle' => 'i', 'corner_deduct' => 'i', 'cross_from' => 'in', 'cross_deduct' => 'in', 'cross_conn_id' => 'in', 'profile_id' => 'in', 'corner_id' => 'in', 'cord_id' => 'in', 'mount_id' => 'in', 'mount_qty' => 'i',
             'handle_id' => 'in', 'handle_qty' => 'i', 'size_add' => 'i', 'cloth_add' => 'in', 'labor' => 'f', 'is_default' => 'b', 'active' => 'b', 'sort' => 'i'],
@@ -105,6 +106,7 @@ final class AdminController
     private const ENUMS = [
         'sash_limits.sash_type' => ['turn', 'tilt_turn', 'tilt', 'door'],
         'systems.kind' => ['window', 'door', 'facade'],
+        'glass_bars.kind' => ['inside', 'glued'],
         'systems.material' => ['pvc', 'alu'],
         'systems.data_status' => ['ok', 'est'],
         'hw_kits.opening' => ['turn', 'tilt_turn', 'tilt', 'slide', 'door', 'door_hinge', 'door_handle', 'door_lock', 'door_cyl', 'door_strike', 'door_closer', 'slide_handle'],
@@ -170,7 +172,7 @@ final class AdminController
             $table === 'settings' && $settingGrp === 'dealer', $table === 'dealers' => ['company', 'users'],
             $table === 'settings' => in_array($settingGrp, ['company', 'kp', 'docs', 'orders', 'object'], true) ? ['company'] : ['rules'],
             in_array($table, ['articles', 'hw_catalogs', 'hw_articles', 'hw_option_items', 'hw_items', 'hw_params', 'hardware', 'hw_options', 'colors', 'acc_colors', 'coatings', 'hw_kits',
-                'glass', 'glass_options', 'mosq_systems', 'mosq_meshes', 'mosq_kit', 'reinf_catalog', 'wall_types', 'mount_fixings', 'seam_layers', 'install_services'], true) => ['catalog'],
+                'glass', 'glass_options', 'glass_bars', 'mosq_systems', 'mosq_meshes', 'mosq_kit', 'reinf_catalog', 'wall_types', 'mount_fixings', 'seam_layers', 'install_services'], true) => ['catalog'],
             $table === 'product_templates' => ['rules', 'calc'],
             $table === 'doc_templates' => ['company'],
             $table === 'suppliers' => ['catalog', 'purchase'],
@@ -200,7 +202,7 @@ final class AdminController
     {
         $t = ['articles' => 'Материал', 'hw_articles' => 'Фурнитура', 'hw_items' => 'Состав фурнитуры', 'colors' => 'Цвет', 'glass' => 'Заполнение', 'systems' => 'Система',
             'settings' => 'Настройка', 'hardware' => 'Набор фурнитуры', 'hw_options' => 'Опция фурнитуры', 'kit_rules' => 'Правило комплектации', 'reinf_catalog' => 'Армирование',
-            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'coatings' => 'Покрытие алюминия', 'hw_kits' => 'Комплект фурнитуры алюминия', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'bead_fit' => 'Штапик и уплотнитель', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'mosq_kit' => 'Комплект сетки', 'wall_types' => 'Тип стены', 'mount_fixings' => 'Крепёж монтажа', 'seam_layers' => 'Слой шва', 'install_services' => 'Услуга монтажа', 'glass_sheets' => 'Формат листа стекла', 'shop_stations' => 'Участок цеха'][$table] ?? $table;
+            'suppliers' => 'Поставщик', 'acc_colors' => 'Цвет комплектующих', 'glass_bars' => 'Раскладка', 'coatings' => 'Покрытие алюминия', 'hw_kits' => 'Комплект фурнитуры алюминия', 'hw_catalogs' => 'Каталог фурнитуры', 'brands' => 'Бренд', 'doc_templates' => 'Шаблон документа', 'glass_options' => 'Опция стекла', 'hw_option_items' => 'Состав опции', 'hw_params' => 'Параметр фурнитуры', 'sash_limits' => 'Ограничение створок', 'glazing_rules' => 'Прилегание', 'bead_fit' => 'Штапик и уплотнитель', 'stages' => 'Этап цеха', 'product_templates' => 'Шаблон изделия', 'mosq_systems' => 'Система сетки', 'mosq_meshes' => 'Полотно сетки', 'mosq_kit' => 'Комплект сетки', 'wall_types' => 'Тип стены', 'mount_fixings' => 'Крепёж монтажа', 'seam_layers' => 'Слой шва', 'install_services' => 'Услуга монтажа', 'glass_sheets' => 'Формат листа стекла', 'shop_stations' => 'Участок цеха'][$table] ?? $table;
         $name = trim(implode(' ', array_filter([$row['sku'] ?? $row['code'] ?? null, $row['name'] ?? $row['label'] ?? $row['formula'] ?? null], fn($v) => $v !== null && $v !== ''))) ?: ('#' . ($row['id'] ?? ''));
         return "$t: " . mb_substr($name, 0, 120);
     }

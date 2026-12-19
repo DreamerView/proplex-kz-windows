@@ -239,6 +239,12 @@ export default {
           <summary>Опции стекла: закалка (калёное), плёнки, аргон, раскладка <small>для любого стеклопакета, выбираются в ячейке</small></summary>
           <editable-table table="glass_options" :cols="glassOptCols" :defaults="{ min_area: 0.3, sort: 100 }"/>
         </details>
+        <details class="fold" style="margin-top: 10px">
+          <summary>Раскладка и фальш-переплёт <small>цвет, ширина, цена за метр и за крестовину — выбираются у стекла в изделии</small></summary>
+          <p class="muted small">Длина шпроса в стеклопакете = сторона стекла − 2 × (рамка от края + высота рамки + зазор у торца) — настройки
+            «Сборка стеклопакетов» (раскладка). Фальш-переплёт — по световому проёму, «Сторон» — клеится с одной или с двух сторон стекла.</p>
+          <editable-table table="glass_bars" :cols="glassBarCols" :defaults="{ kind: 'inside', width_mm: 18, hex: '#c9a54a', sides: 2, sort: 100 }"/>
+        </details>
       </template>
       <template v-else-if="table === 'hardware'">
         <!-- Главное — переход в конструктор комплектаций; остальное — по подвкладкам, без длинной ленты -->
@@ -974,6 +980,14 @@ export default {
         options: ['hidden_hinge', 'strong_hinge', 'burglar', 'hidden_lock', 'handle_key', 'handle_button', 'handle_double', 'micro', 'limiter', 'child_lock', 'latch', 'shell', 'transom_drive'].map((v) => ({ v, t: v })) },
       { f: 'is_default', label: 'По умолч.', type: 'bool' }, { f: 'sort', label: '№', type: 'int', w: 55 }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
+    const glassBarCols = [
+      { f: 'name', label: 'Раскладка', type: 'text', w: 230 },
+      { f: 'kind', label: 'Вид', type: 'select', w: 130, options: [{ v: 'inside', t: 'в стеклопакете' }, { v: 'glued', t: 'фальш-переплёт' }] },
+      { f: 'width_mm', label: 'Ширина, мм', type: 'num', w: 70 }, { f: 'color', label: 'Цвет', type: 'text', w: 110 }, { f: 'hex', label: 'Цвет на рисунке', type: 'color' },
+      { f: 'sides', label: 'Сторон', type: 'int', w: 50 }, { f: 'sku', label: 'Артикул', type: 'text', w: 90 },
+      { f: 'price_m', label: 'Цена за м', type: 'num', w: 80 }, { f: 'cross_price', label: 'Крестовина, шт', type: 'num', w: 80 },
+      { f: 'active', label: 'Вкл', type: 'bool' },
+    ];
     const glassOptCols = [
       { f: 'icon', label: 'Значок', type: 'text', w: 55 }, { f: 'name', label: 'Опция', type: 'text', w: 200 },
       { f: 'price_m2', label: 'Цена м²', type: 'num', w: 80 }, { f: 'price_pcs', label: 'За стеклопакет', type: 'num', w: 90 },
@@ -1396,7 +1410,7 @@ export default {
       MATCH_ROLES, shapeName, reinfSvg, addonSys, addonItems, addonFilter, addonSysId, addonFitDefaults,
       lamCols, lamFilter, lamSort, lamGroupLabels,
       wallCols, fixCols, fixGrpLabels, loadFix, SEAM_LABELS, seamCols, svcCols, mountFilter, mountArtCols,
-      mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols,
+      mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols, glassBarCols,
       articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, kitCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, gf, gfRes, gfName, gfFit, gfAdd, loadGfSystems, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };

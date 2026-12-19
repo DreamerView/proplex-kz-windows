@@ -231,6 +231,18 @@ final class Catalog
         try { return $this->rows('hw_options', 'active = 1', 'sort, id'); } catch (\Throwable) { return []; }
     }
 
+    /** Раскладка стеклопакета / фальш-переплёт (миграция 118): все включённые; нет таблицы — пусто. */
+    public function glassBars(): array
+    {
+        try { return $this->rows('glass_bars', 'active = 1', 'sort, id'); } catch (\Throwable) { return []; }
+    }
+
+    public function glassBar(int $id): ?array
+    {
+        foreach ($this->glassBars() as $b) if ((int)$b['id'] === $id) return $b;
+        return null;
+    }
+
     public function glassOption(int $id): ?array
     {
         try { $list = $this->rows('glass_options', 'active = 1', 'sort, id'); } catch (\Throwable) { return null; }
@@ -524,6 +536,7 @@ final class Catalog
                 return (object)$out;
             })(),
             'glass_options' => $pick($this->rows('glass_options', 'active = 1', 'sort, id'), ['id', 'code', 'name', 'descr', 'icon', 'price_m2', 'price_pcs', 'panel']),
+            'glass_bars' => $pick($this->glassBars(), ['id', 'name', 'kind', 'width_mm', 'color', 'hex', 'sides', 'price_m', 'cross_price']),
             'mosq_systems' => $pick($this->rows('mosq_systems', 'active = 1', 'sort, id'), ['id', 'name', 'size_add', 'is_default']),
             'mosq_meshes' => $pick($this->rows('mosq_meshes', 'active = 1', 'sort, id'), ['id', 'name', 'price_m2', 'is_default']),
             // Монтаж: окно «Монтаж» в конструкторе

@@ -279,6 +279,7 @@ final class Engine
         $this->labor($W, $H, !empty($extras['install']));
         if ($this->mount) $this->mountParts($W, $H);
         }
+        $this->resolveBars(); // раскладка стеклопакетов и фальш-переплёт: положение по изделию, длины, строки цены
         $this->iguFinish(); // стеклопакеты своей сборки: спейсер, герметики, сито — строками раздела «Стеклопакеты»
 
         $area = max(0.01, $this->count['area_m2']);
@@ -843,6 +844,8 @@ final class Engine
     /** Москитные сетки изделия для цеха: [{n, place, w, h, system, mesh, color, frame_w}]. */
     private array $meshes = [];
     private array $curGlassOpts = [];
+    /** Раскладка заполнения текущей ячейки (node.bars): {id, p: grid|frame|frame_cross, v, h, off}; null — нет. */
+    private ?array $curBars = null;
     private array $optNames = [];
 
     /**
@@ -1149,6 +1152,35 @@ final class Engine
         return $out;
     }
 
+    /** Контур, сдвинутый на (dx, dy) — стекло в своих координатах (левый верхний угол габарита = 0, 0). */
+    private static function shiftEdges(array $edges, float $dx, float $dy): array
+    {
+        return array_map(function ($e) use ($dx, $dy) {
+            $e['a'] = [$e['a'][0] + $dx, $e['a'][1] + $dy];
+            $e['b'] = [$e['b'][0] + $dx, $e['b'][1] + $dy];
+            if (isset($e['cx'])) { $e['cx'] += $dx; $e['cy'] += $dy; }
+            return $e;
+        }, $edges);
+    }
+
+    /**
+     * Размеры фигурного стекла для цеха и стекольщика — по форме: круг — диаметр, четверть — радиус, арка — ширина, высота,
+     * боковины, подъём и радиус; многоугольники — стороны и углы (shapeNote). Габарит — в колонках ширина × высота.
+     */
+    private static function shapeDims(string $type, string $name, array $glassE, float $gw, float $gh): string
+    {
+        $arc = null;
+        foreach ($glassE as $e) if ($e['type'] === 'arc') { $arc = $e; break; }
+        if ($type === 'circle') return 'круг: диаметр ' . round($gw) . ' мм';
+        if ($type === 'quarter' && $arc) return 'четверть круга: радиус ' . round($arc['r']) . ' мм';
+        if ($type === 'arch' && $arc) {
+            $side = 0.0;
+            foreach ($glassE as $e) if ($e['type'] === 'line' && abs($e['a'][0] - $e['b'][0]) < 0.5) $side = max($side, abs($e['a'][1] - $e['b'][1]));
+            return 'арка: ширина ' . round($gw) . ', высота ' . round($gh) . ', боковины ' . round($side) . ', подъём ' . round($gh - $side) . ', радиус ' . round($arc['r']) . ' мм';
+        }
+        return self::shapeNote($name, self::sidesInfo($glassE));
+    }
+
     /** «трапеция: стороны 1391 · 1021 · 922 · 1097 мм, углы 82° · 71° · 117° · 90°» (от левого нижнего угла по часовой). */
     private static function shapeNote(string $name, array $sides): string
     {
@@ -1382,7 +1414,8 @@ final class Engine
             'parts' => [['rect' => $rect, 'kg' => (float)$glass['weight_m2'] * $area,
                 'glass' => ['id' => (int)$glass['id'], 'w' => round($gw), 'h' => round($gh), 'formula' => $glass['formula'], 'name' => $glass['name'] . ' (фигурный)',
                     'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3), 'opts' => [], 'shape' => $type,
-                    'shape_note' => self::shapeNote(mb_strtolower($names[$type] ?? $type), self::sidesInfo($glassE)), 'sides' => self::sidesInfo($glassE)]]],
+                    'shape_note' => self::shapeDims($type, mb_strtolower($names[$type] ?? $type), $glassE, $gw, $gh), 'sides' => self::sidesInfo($glassE),
+                    'contour' => self::edgesPath(self::shiftEdges($glassE, -$gx, -$gy))]]],
             'glass' => ['id' => (int)$glass['id'], 'formula' => $glass['formula'], 'thickness' => (int)$glass['thickness'], 'w' => round($gw), 'h' => round($gh)]];
         $this->geo['shape'] = ['type' => $type, 'outer' => self::edgesPath($edges), 'inner' => self::edgesPath($light), 'glass' => self::edgesPath($glassE),
             'arc' => $arc ? ['rise' => round($arc['rise']), 'r' => round($arc['r'])] : null,
@@ -1972,6 +2005,7 @@ final class Engine
 
         // Опции стекла ячейки (закалка, плёнки…): своя или изделия
         $this->curGlassOpts = array_map('intval', (array)($node['glass_opts'] ?? $this->c['glass_opts'] ?? []));
+        $this->curBars = is_array($node['bars'] ?? null) ? $node['bars'] : null;
         // Профили, к которым прилегает заполнение по сторонам (верх, низ, лево, право): створка — все 4; глухая — рама / импост
         $sideRole = fn($t) => $t === 'm' ? 'mullion' : 'frame';
         $this->fillSides = $type !== 'fixed' ? ['sash', 'sash', 'sash', 'sash'] : [$sideRole($b['t']), $sideRole($b['b']), $sideRole($b['l']), $sideRole($b['r'])];
@@ -2212,10 +2246,11 @@ final class Engine
             if ($r['w'] < 100 || $r['h'] < 100) {
                 throw new HttpException('Часть заполнения в створке меньше 100 мм', 422);
             }
-            $keepOpts = $this->curGlassOpts;
+            [$keepOpts, $keepBars] = [$this->curGlassOpts, $this->curBars];
             if (isset($ch['glass_opts'])) $this->curGlassOpts = array_map('intval', (array)$ch['glass_opts']);
+            if (array_key_exists('bars', $ch)) $this->curBars = is_array($ch['bars']) ? $ch['bars'] : null;
             $parts[] = $this->fill($r, (int)($ch['glass_id'] ?? 0) ?: $glassId) + ['index' => $i];
-            $this->curGlassOpts = $keepOpts;
+            [$this->curGlassOpts, $this->curBars] = [$keepOpts, $keepBars];
             $pos += $sizes[$i];
             if ($i < $n - 1) {
                 $bar = ($vertical ? $g['h'] : $g['w']) + 2 * (float)$this->sys['mullion_add'];
@@ -2265,6 +2300,7 @@ final class Engine
                     'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                     'opts' => $this->glassOptions($glass, $area)]];
             $this->iguFill($cell['parts'][0]['glass'], $glass, null); // своя сборка — рамка и герметики к цене
+            if (is_array($c['bars'] ?? null) && $glass['kind'] !== 'panel') $cell['parts'][0]['bars_req'] = $c['bars'];
         } else {
             // Сетка W × H = световой проём + 2 × запас системы → проём для расчёта = размер − 2 × запас
             $sys = $this->catalog->mosqSystem((int)($c['mosq_system_id'] ?? 0)) ?? throw new HttpException('Нет москитных систем в справочнике («Материалы и цены → Москитные сетки»)', 422);
@@ -2351,7 +2387,110 @@ final class Engine
                 'opts' => $this->glassOptions($glass, $area)],
         ];
         $this->iguFill($part['glass'], $glass, null);
+        if ($this->curBars && $glass['kind'] !== 'panel') $part['bars_req'] = $this->curBars;
         return $part;
+    }
+
+    // ---------- Раскладка стеклопакетов и фальш-переплёт (v179) ----------
+
+    /**
+     * Раскладка по заполнениям: узор (сетка N×M, рамка по контуру, рамка с крестом), положение шпросов, длины и крестовины.
+     * Выравнивание по изделию (c.bars_align, по умолчанию да): у заполнений одного ряда (почти одинаковая высота и место по
+     * вертикали — глухое и створка рядом) горизонтальные шпросы делят общий пролёт ряда, у заполнений одной колонки так же
+     * вертикальные — шпросы встают на одном уровне. Длина шпроса в стеклопакете = сторона стекла − 2 × (рамка от края +
+     * высота рамки + зазор у торца) — настройки «Стеклопакеты» (bars_*); фальш-переплёт — по световому проёму (от штапика до штапика).
+     */
+    private function resolveBars(): void
+    {
+        $list = [];
+        foreach ($this->geo['cells'] ?? [] as $ci => $cell) {
+            foreach ($cell['parts'] ?? [] as $pi => $p) {
+                $req = $p['bars_req'] ?? null;
+                if ($req === null) continue;
+                unset($this->geo['cells'][$ci]['parts'][$pi]['bars_req']);
+                $bar = $this->catalog->glassBar((int)($req['id'] ?? 0));
+                if (!$bar) { $this->warnOnce('Раскладка не найдена в справочнике (снята или удалена) — выберите её у стекла заново'); continue; }
+                $pat = in_array($req['p'] ?? 'grid', ['grid', 'frame', 'frame_cross'], true) ? (string)($req['p'] ?? 'grid') : 'grid';
+                $list[] = ['ci' => $ci, 'pi' => $pi, 'r' => $p['rect'], 'g' => $p['glass'], 'bar' => $bar, 'p' => $pat,
+                    'v' => max(0, min(20, (int)($req['v'] ?? 0))), 'h' => max(0, min(20, (int)($req['h'] ?? 0))), 'off' => max(20, (float)($req['off'] ?? 100))];
+            }
+        }
+        if (!$list) return;
+        $align = !in_array($this->c['bars_align'] ?? true, [false, 0, '0'], true);
+        // Пролёт выравнивания по оси: заполнения с сеткой, у которых отрезки по оси почти совпадают (≥ 75 % длинного), — одна группа
+        $span = function (string $ax) use ($list, $align): array {
+            [$o, $l] = $ax === 'x' ? ['x', 'w'] : ['y', 'h'];
+            $cnt = $ax === 'x' ? 'v' : 'h';
+            $idx = array_keys(array_filter($list, fn($it) => $it['p'] === 'grid' && $it[$cnt] > 0));
+            $grp = [];
+            foreach ($idx as $i) $grp[$i] = $i;
+            $root = function ($i) use (&$grp) { while ($grp[$i] !== $i) $i = $grp[$i] = $grp[$grp[$i]]; return $i; };
+            if ($align) {
+                foreach ($idx as $a) foreach ($idx as $b) {
+                    if ($b <= $a) continue;
+                    [$ra, $rb] = [$list[$a]['r'], $list[$b]['r']];
+                    $ov = min($ra[$o] + $ra[$l], $rb[$o] + $rb[$l]) - max($ra[$o], $rb[$o]);
+                    if ($ov >= 0.75 * max($ra[$l], $rb[$l])) $grp[$root($a)] = $root($b);
+                }
+            }
+            $box = [];
+            foreach ($idx as $i) {
+                $g = $root($i);
+                $r = $list[$i]['r'];
+                $box[$g] = isset($box[$g]) ? [min($box[$g][0], $r[$o]), max($box[$g][1], $r[$o] + $r[$l])] : [$r[$o], $r[$o] + $r[$l]];
+            }
+            $out = [];
+            foreach ($idx as $i) $out[$i] = $box[$root($i)];
+            return $out;
+        };
+        [$spX, $spY] = [$span('x'), $span('y')];
+        $minEdge = max(0.0, (float)($this->set['bars_min_edge'] ?? 40));
+        $inset = (float)($this->set['igu_seal_depth'] ?? 4) + (float)($this->set['bars_spacer_h'] ?? 7) + (float)($this->set['bars_end_gap'] ?? 1);
+        $dropped = 0;
+        foreach ($list as $i => $it) {
+            [$r, $g, $bar] = [$it['r'], $it['g'], $it['bar']];
+            $div = fn(array $sp, int $n) => $n > 0 ? array_map(fn($k) => $sp[0] + $k * ($sp[1] - $sp[0]) / ($n + 1), range(1, $n)) : [];
+            if ($it['p'] === 'grid') {
+                $xs = $div($spX[$i] ?? [$r['x'], $r['x'] + $r['w']], $it['v']);
+                $ys = $div($spY[$i] ?? [$r['y'], $r['y'] + $r['h']], $it['h']);
+            } else {
+                $d = $it['off'];
+                $xs = [$r['x'] + $d, $r['x'] + $r['w'] - $d];
+                $ys = [$r['y'] + $d, $r['y'] + $r['h'] - $d];
+                if ($it['p'] === 'frame_cross') { $xs[] = $r['x'] + $r['w'] / 2; $ys[] = $r['y'] + $r['h'] / 2; sort($xs); sort($ys); }
+            }
+            $keep = fn(array $vs, float $a, float $len) => array_values(array_filter($vs, fn($v) => $v - $a >= $minEdge && $a + $len - $v >= $minEdge));
+            [$kx, $ky] = [$keep($xs, $r['x'], $r['w']), $keep($ys, $r['y'], $r['h'])];
+            $dropped += count($xs) - count($kx) + count($ys) - count($ky);
+            if (!$kx && !$ky) continue;
+            $glued = ($bar['kind'] ?? 'inside') === 'glued';
+            $sides = $glued ? max(1, min(2, (int)$bar['sides'])) : 1;
+            // Положение — от края стекла (в стеклопакете) или от кромки штапика (фальш-переплёт); длина — по пролёту
+            [$bx, $by] = $glued ? [0.0, 0.0] : [((float)$g['w'] - $r['w']) / 2, ((float)$g['h'] - $r['h']) / 2];
+            $lenV = $glued ? $r['h'] : (float)$g['h'] - 2 * $inset;
+            $lenH = $glued ? $r['w'] : (float)$g['w'] - 2 * $inset;
+            $posV = array_map(fn($x) => round($x - $r['x'] + $bx), $kx);
+            $posH = array_map(fn($y) => round($y - $r['y'] + $by), $ky);
+            $cross = count($kx) * count($ky);
+            $m = (count($kx) * $lenV + count($ky) * $lenH) / 1000 * $sides;
+            $this->line('gbar_' . $bar['id'], 'Стеклопакеты', (string)($bar['sku'] ?? ''), $bar['name'], 'м', (float)$bar['price_m'], $m, $m, 33);
+            if ($cross > 0 && (float)$bar['cross_price'] > 0) {
+                $this->line('gbarx_' . $bar['id'], 'Стеклопакеты', '', 'Крестовина раскладки: ' . $bar['name'], 'шт', (float)$bar['cross_price'], $cross * $sides, $cross * $sides, 34);
+            }
+            $from = $glued ? 'от кромки штапика' : 'от края стекла';
+            $txt = $bar['name'] . ($glued && !str_contains(mb_strtolower($bar['name']), 'сторон') ? ($sides === 2 ? ', с двух сторон' : ', с одной стороны') : '') . ': '
+                . implode('; ', array_filter([
+                    $kx ? 'вертикальные ' . count($kx) . ' × ' . round($lenV) . " мм (оси $from слева: " . implode(', ', $posV) . ')' : '',
+                    $ky ? 'горизонтальные ' . count($ky) . ' × ' . round($lenH) . " мм (оси $from сверху: " . implode(', ', $posH) . ')' : '',
+                    $cross ? "крестовин $cross" : '',
+                ]));
+            $this->geo['cells'][$it['ci']]['parts'][$it['pi']]['bars'] = ['hex' => $bar['hex'], 'w' => (float)$bar['width_mm'], 'glued' => $glued,
+                'v' => array_map(fn($v) => round($v, 1), $kx), 'h' => array_map(fn($v) => round($v, 1), $ky)];
+            $this->geo['cells'][$it['ci']]['parts'][$it['pi']]['glass']['bars'] = ['id' => (int)$bar['id'], 'name' => $bar['name'], 'kind' => $glued ? 'glued' : 'inside',
+                'color' => $bar['color'], 'hex' => $bar['hex'], 'width' => (float)$bar['width_mm'], 'sides' => $sides, 'from' => $from,
+                'v_pos' => $posV, 'h_pos' => $posH, 'v_len' => round($lenV), 'h_len' => round($lenH), 'crosses' => $cross, 'text' => $txt];
+        }
+        if ($dropped) $this->warnOnce("Раскладка: $dropped шпрос(ов) ближе $minEdge мм к краю проёма — не поставлены (настройка «Раскладка: не ближе к краю»)");
     }
 
     // ---------- Стеклопакеты своей сборки (v110) ----------

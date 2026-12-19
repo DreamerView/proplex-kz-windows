@@ -841,6 +841,10 @@ export default {
                     <span class="opt-card__price">{{ +o.price_m2 > 0 ? '+' + money(o.price_m2) + '/м²' : '' }}{{ +o.price_pcs > 0 ? '+' + money(o.price_pcs) + '/шт' : '' }}</span>
                   </button>
                 </div>
+                <div v-if="catalog.glass_bars?.length" class="bars-box">
+                  <button type="button" class="btn btn--sm" title="Раскладка в стеклопакете или фальш-переплёт: цвет, узор (крест, сетка, рамка), выравнивание по изделию" @click="openBars(false)">▦ Раскладка…</button>
+                  <span class="muted small">{{ barsSummary(selNode) }}</span>
+                </div>
               </template>
 
               <!-- Импост внутри створки -->
@@ -947,6 +951,8 @@ export default {
             В задании цеха — в списке стеклопакетов.</p>
           <div v-if="c.item === 'glass' && catalog.glass_options?.length" class="item-opts">
             <span class="cm__label">Стекло: закалка и другое</span>
+            <div v-if="catalog.glass_bars?.length" class="bars-box"><button type="button" class="btn btn--sm" @click="openBars(true)">▦ Раскладка…</button>
+              <span class="muted small">{{ barsSummary(c) }}</span></div>
             <div class="opt-cards">
               <button v-for="o in catalog.glass_options" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': (c.glass_opts || []).includes(o.id) }" @click="toggleGlassOpt(o, true)" :title="o.descr">
                 <span class="opt-card__icon" v-html="glassOptIcon(o)"></span>
@@ -1534,6 +1540,36 @@ export default {
               </aside>
             </div>
             <div class="modal__foot"><button type="button" class="btn btn--sm" @click="mountDlg = false">Готово</button></div>
+          </div>
+        </div>
+        <!-- Раскладка стеклопакета / фальш-переплёт: вид и цвет, узор, количество, выравнивание по изделию -->
+        <div v-if="barsDlg" class="modal-back" @click.self="barsDlg = null" @keydown.esc="barsDlg = null">
+          <div class="modal bars-dlg" role="dialog" aria-modal="true" aria-label="Раскладка">
+            <div class="modal__head"><b>Раскладка {{ barsDlg.whole ? 'стеклопакета' : barsDlg.all ? '— все стёкла изделия' : '— выбранные стёкла (' + targets.length + ')' }}</b>
+              <button type="button" class="icon-btn" title="Закрыть" @click="barsDlg = null">✕</button></div>
+            <div class="bars-dlg__body">
+              <label class="bars-dlg__sel">Раскладка (вид, ширина, цвет)
+                <select v-model.number="barsDlg.id">
+                  <optgroup label="В стеклопакете"><option v-for="b in catalog.glass_bars.filter((x) => x.kind !== 'glued')" :key="b.id" :value="b.id">{{ b.name }}{{ +b.price_m > 0 ? ' — ' + money(b.price_m) + '/м' : '' }}</option></optgroup>
+                  <optgroup label="Фальш-переплёт (на стекло)"><option v-for="b in catalog.glass_bars.filter((x) => x.kind === 'glued')" :key="b.id" :value="b.id">{{ b.name }}{{ +b.price_m > 0 ? ' — ' + money(b.price_m) + '/м' : '' }}</option></optgroup>
+                </select></label>
+              <div class="bars-dlg__pat" role="radiogroup" aria-label="Узор">
+                <button v-for="pt in BAR_PATTERNS" :key="pt.k" type="button" class="btn btn--ghost" :class="{ 'is-active': barsDlg.pat === pt.k }" role="radio" :aria-checked="barsDlg.pat === pt.k" @click="setBarPat(pt.k)">
+                  <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" fill="#dcebf5" stroke="#5b7d96"/><path :d="pt.d" stroke="#b8902f" stroke-width="3" fill="none"/></svg>{{ pt.t }}</button>
+              </div>
+              <div class="bars-dlg__row">
+                <label v-if="['grid', 'v'].includes(barsDlg.pat)">Вертикальных<input type="number" min="1" max="20" v-model.number="barsDlg.v"></label>
+                <label v-if="['grid', 'h'].includes(barsDlg.pat)">Горизонтальных<input type="number" min="1" max="20" v-model.number="barsDlg.h"></label>
+                <label v-if="['frame', 'frame_cross'].includes(barsDlg.pat)">Рамка от края проёма, мм<input type="number" min="20" step="10" v-model.number="barsDlg.off"></label>
+              </div>
+              <label v-if="!barsDlg.whole" class="check check--sm"><input type="checkbox" v-model="barsDlg.all"> на все стёкла изделия</label>
+              <label v-if="!barsDlg.whole" class="check check--sm" title="Глухие и створки одного ряда — горизонтальные шпросы на одной высоте, одной колонки — вертикальные на одной линии"><input type="checkbox" v-model="barsDlg.align"> выравнивать по изделию (на одном уровне)</label>
+              <p class="muted small">Шпросы делят световой проём поровну; в задании цеху — длины, положение от края стекла и число крестовин по каждому стеклопакету.</p>
+            </div>
+            <div class="modal__foot">
+              <button type="button" class="btn btn--ghost" @click="applyBars(true)">Убрать раскладку</button>
+              <button type="button" class="btn btn--primary" @click="applyBars(false)">Применить</button>
+            </div>
           </div>
         </div>
         <div v-if="sealDlg" class="modal-back" @click.self="sealDlg = false" @keydown.esc="sealDlg = false">
@@ -3239,6 +3275,52 @@ export default {
       c.value.extras = e;
     }
     // Окно «Уплотнитель»: резина притвора и остекления (extras.seal_contour_id / seal_glass_id; пусто — по системе / по толщине СП)
+    // ---------- Раскладка стеклопакета / фальш-переплёт (v179) ----------
+    const BAR_PATTERNS = [
+      { k: 'cross', t: 'Крест', d: 'M20 2V38M2 20H38' },
+      { k: 'grid', t: 'Сетка', d: 'M14 2V38M26 2V38M2 14H38M2 26H38' },
+      { k: 'v', t: 'Вертикальные', d: 'M14 2V38M26 2V38' },
+      { k: 'h', t: 'Горизонтальные', d: 'M2 14H38M2 26H38' },
+      { k: 'frame', t: 'Рамка', d: 'M10 2V38M30 2V38M2 10H38M2 30H38' },
+      { k: 'frame_cross', t: 'Рамка с крестом', d: 'M10 2V38M30 2V38M2 10H38M2 30H38M20 2V38M2 20H38' },
+    ];
+    const barsDlg = ref(null);
+    /** Узор диалога → запись в конструкции: {id, p: grid|frame|frame_cross, v, h, off}. */
+    function barSpec(d) {
+      const p = d.pat === 'frame' || d.pat === 'frame_cross' ? d.pat : 'grid';
+      const v = d.pat === 'cross' ? 1 : d.pat === 'grid' || d.pat === 'v' ? Math.max(1, Math.min(20, +d.v || 1)) : 0;
+      const h = d.pat === 'cross' ? 1 : d.pat === 'grid' || d.pat === 'h' ? Math.max(1, Math.min(20, +d.h || 1)) : 0;
+      return p === 'grid' ? { id: +d.id, p, v, h } : { id: +d.id, p, off: Math.max(20, +d.off || 100) };
+    }
+    function patOf(b) {
+      if (!b) return 'cross';
+      if (b.p === 'frame' || b.p === 'frame_cross') return b.p;
+      return b.v === 1 && b.h === 1 ? 'cross' : !b.h ? 'v' : !b.v ? 'h' : 'grid';
+    }
+    function openBars(whole) {
+      const cur = whole ? c.value.bars : selNodes.value[0]?.bars;
+      const first = (catalog.value.glass_bars || [])[0];
+      barsDlg.value = { whole, all: false, align: c.value.bars_align !== false, id: cur?.id || first?.id, pat: patOf(cur),
+        v: cur?.v || 2, h: cur?.h || 2, off: cur?.off || 100 };
+    }
+    function setBarPat(k) { barsDlg.value.pat = k; }
+    function applyBars(off) {
+      const d = barsDlg.value;
+      const spec = off ? null : barSpec(d);
+      const put = (n) => { if (spec) n.bars = { ...spec }; else delete n.bars; };
+      if (d.whole) put(c.value);
+      else if (d.all) (function walk(n) { if (n.children?.length) n.children.forEach(walk); else { put(n); if (n.inner?.children) n.inner.children.forEach((ch) => delete ch.bars); } })(c.value.root);
+      else targetNodes().forEach(put);
+      if (!d.whole) { if (d.align) delete c.value.bars_align; else c.value.bars_align = false; }
+      barsDlg.value = null;
+    }
+    function barsSummary(n) {
+      const b = n?.bars;
+      if (!b) return 'нет';
+      const bar = (catalog.value.glass_bars || []).find((x) => x.id === b.id);
+      const pt = BAR_PATTERNS.find((x) => x.k === patOf(b));
+      return (bar ? bar.name : 'раскладка') + ' · ' + (pt?.t || '').toLowerCase() + (b.p === 'grid' && patOf(b) === 'grid' ? ' ' + b.v + '×' + b.h : '');
+    }
     const sealDlg = ref(false);
     // ----- Окно «Монтаж»: стена, четверть, слои шва, услуги (c.mount; без него — как раньше, по правилам комплектации) -----
     const mountDlg = ref(false);
@@ -5480,7 +5562,7 @@ export default {
       const sash = !!n.sash && n.sash !== 'fixed';
       const t = [{ k: 'main', l: sash ? (isDoor(n.sash) ? 'Дверь' : 'Створка') : 'Ячейка', title: 'Открывание, заполнение, ручка, москитная сетка' }];
       if (cmHwOn.value) t.push({ k: 'hw', l: 'Фурнитура', b: cmHwPicked.value.length + (n.hw_edit ? 1 : 0) || '', title: 'Петли, прижимы и другие опции, комплектация набора, детали створки' });
-      if (catalog.value.glass_options?.length) t.push({ k: 'glass', l: 'Стекло', b: cmGlassPicked.value.length || '', title: 'Закалка, плёнки и другое' });
+      if (catalog.value.glass_options?.length || catalog.value.glass_bars?.length) t.push({ k: 'glass', l: 'Стекло', b: cmGlassPicked.value.length + (n.bars ? 1 : 0) || '', title: 'Закалка, плёнки, раскладка и другое' });
       if (sash && targets.value.length === 1) t.push({ k: 'inner', l: 'Импост', b: n.inner ? n.inner.children.length : '', title: 'Импост внутри створки' });
       return t;
     });
@@ -6573,6 +6655,7 @@ export default {
       jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
+      BAR_PATTERNS, barsDlg, openBars, setBarPat, applyBars, barsSummary,
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,

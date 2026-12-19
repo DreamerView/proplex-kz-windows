@@ -188,7 +188,12 @@ const JobDoc = {
           <tbody v-for="gr in glassGroups" :key="gr.key">
             <tr class="jv-gl__h"><td colspan="5"><span class="gl-tag" :class="'gl-tag--' + gr.type">{{ gr.typeT }}</span> <b class="jv-gl__f">{{ gr.title }}</b> <span class="muted">· {{ gr.qty }} шт</span></td></tr>
             <tr v-for="g in gr.items" :key="g.i"><td class="c">{{ g.i }}</td><td class="c"><b>{{ g.w }}</b></td><td class="c"><b>{{ g.h }}</b></td><td class="c">{{ g.qty }}</td>
-              <td class="small">{{ g.marks.join('; ') }}<div v-if="g.shape_note" class="shape-note">▱ фигурный, по габариту: {{ g.shape_note }}</div></td></tr>
+              <td class="small"><svg v-if="g.contour || g.bars" class="gl-mini" :viewBox="'-10 -10 ' + (+g.w + 20) + ' ' + (+g.h + 20)" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+                  <path v-if="g.contour" :d="g.contour" class="gl-mini__g"/><rect v-else :width="g.w" :height="g.h" class="gl-mini__g"/>
+                  <template v-if="g.bars"><line v-for="(x, k) in g.bars.v_pos" :key="'v' + k" :x1="x" y1="0" :x2="x" :y2="g.h" :stroke="g.bars.hex" class="gl-mini__b"/>
+                    <line v-for="(y, k) in g.bars.h_pos" :key="'h' + k" x1="0" :y1="y" :x2="g.w" :y2="y" :stroke="g.bars.hex" class="gl-mini__b"/></template></svg>
+                {{ g.marks.join('; ') }}<div v-if="g.shape_note" class="shape-note">▱ фигурный — {{ g.shape_note }}<span class="muted"> (ширина × высота — габарит)</span></div>
+                <div v-if="g.bars" class="bars-note">▦ {{ g.bars.text }}</div></td></tr>
           </tbody>
         </table>
         <!-- Штапик: на экране свёрнут (щелчок по заголовку раскрывает), в печати — всегда -->

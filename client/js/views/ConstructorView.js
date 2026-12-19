@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { money, num, STATUS_TONE, date as fmtDate } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { doroFit, doroTemplate } from '../components/DoroCheck.js';
+import { materialTarget } from '../quickMaterial.js';
 import FillSelect from '../components/FillSelect.js';
 import ClientPicker from '../components/ClientPicker.js';
 import Ico from '../components/Ico.js';
@@ -83,12 +84,15 @@ export default {
       <!-- Левая панель: параметры изделия (компактно, редкие параметры — свёрнуты) -->
       <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
       <teleport to="#topbar-slot" v-if="topReady && vis.tpl">
-        <div class="tpl-bar">
-          <button type="button" class="tpl-btn tpl-btn--pvc" title="ПВХ: каталог шаблонов с типовыми размерами — окна, балкон, двери, раздвижные" @click="pvcDlg = true">
-            <b>ПВХ</b><span>Каталог</span>
-          </button>
-          <button v-if="hasAlu" type="button" class="tpl-btn tpl-btn--alu" title="Алюминий: каталог шаблонов — двери, окна и витражи, раздвижные, фасад; дверные комплектации" @click="aluDlg = true">
-            <b>AL</b><span>Алюминий</span>
+        <div class="tpl-bar quick-nav">
+          <div v-if="hasAlu" class="quick-material" role="group" aria-label="Материал изделия">
+            <button v-for="m in materials" :key="m.id" type="button" :aria-pressed="!c.item && isAluSystem === m.alu"
+              :disabled="orderLocked" :title="'Переключить на ' + m.name + ' с сохранением размеров'" @click="switchMaterial(m.alu)">
+              <span class="q-icon" v-html="quickIcons[m.id]"></span>{{ m.name }}
+            </button>
+          </div>
+          <button type="button" class="quick-templates" @click="showTemplates(isAluSystem)" title="Каталоги готовых схем ПВХ и алюминия">
+            <span class="q-icon" v-html="quickIcons.grid"></span>Шаблоны
           </button>
           <template v-if="myTemplates.length">
             <i class="tpl-bar__sep" title="Мои шаблоны"></i>
@@ -102,14 +106,14 @@ export default {
       <!-- Рецепт изделия: строка сверху — размер, форма, система, стеклопакет, фурнитура; редкое — в чипах с окошками -->
       <!-- Широкий экран: вся строка изделия — на полке заголовка страницы (две полосы), карточки под заголовком нет -->
       <teleport to="#topbar-slot" :disabled="!barTop">
-      <header class="ctor-bar" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
+      <header class="ctor-bar quick-fields" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
           <div class="size-line">
           <!-- Что считаем и размер изделия / проёма — на широком экране в свободной строке заголовка страницы -->
           <teleport to="#topbar-slot" :disabled="!(topReady && wideTop)">
             <div class="kind-top">
               <div class="seg seg--xs item-kind" title="Что считаем: окно или дверь, отдельную москитную сетку или отдельный стеклопакет по размеру">
-                <button v-for="k in ITEM_KINDS" :key="k.v" type="button" :class="{ 'is-active': (c.item || '') === k.v }" @click="setItem(k.v)">{{ k.t }}</button>
+                <button v-for="k in ITEM_KINDS" :key="k.v" type="button" :class="{ 'is-active': (c.item || '') === k.v }" @click="setItem(k.v)">{{ !k.v && isDoorSystem ? 'Дверь' : !k.v && isFacadeSystem ? 'Фасад' : k.t }}</button>
               </div>
               <div v-if="!c.item" class="seg seg--xs" title="Размер проёма: изделие = проём − монтажные зазоры − доборы">
                 <button type="button" :class="{ 'is-active': c.size_mode !== 'opening' }" @click="setMode('product')">Изделие</button>
@@ -173,7 +177,7 @@ export default {
                   :disabled="!axisBtn.can" :title="axisBtn.title" @click="toggleAxis">паз <b>{{ axisBtn.text }}</b></button>
           <div v-if="c.item !== 'mosq'" class="bar-f bar-f--glass" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
-          <div v-if="doroInfo" style="flex:1 0 100%;grid-column:1/-1;min-width:0;white-space:normal;line-height:1.45;font-size:12px;color:var(--muted);overflow-wrap:anywhere">
+          <div v-if="doroInfo" class="quick-doro">
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
               <strong style="color:#1266aa">D’oro · {{ doroInfo.k === 'AWD' ? 'AWD 65' : 'CS45' }}</strong>
               <span v-if="doroInfo.valid">Основное заполнение {{ doroInfo.t }} мм · {{ doroInfo.pair[0] }}</span>
@@ -198,6 +202,10 @@ export default {
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
+          <button v-if="result && !error" type="button" class="quick-total" :disabled="stale" @click="goPrice" title="К цене и количеству">
+            <span>{{ stale ? 'Пересчёт…' : 'Цена · ' + qtyNow + ' шт' }} <span aria-hidden="true">↓</span></span>
+            <b v-if="!stale">{{ money(sumAll) }}</b>
+          </button>
           <i v-if="barTop" class="tb-break" aria-hidden="true"></i>
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
@@ -273,7 +281,7 @@ export default {
           </div>
           <div class="bar-drop bar-drop--reinf" :class="{ 'is-open': pop === 'glass', 'is-flip': popFlip && pop === 'glass' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass', 'is-set': glassSet }" :title="'Армирование и цена стекла: ' + glassSummary" @click="pop = pop === 'glass' ? '' : 'glass'">
-              <span class="bar-chip__ico" v-html="isAluSystem ? CHIP_ICONS.glass : CHIP_ICONS.reinf"></span><span class="bar-chip__t">{{ isAluSystem ? 'Стекло' : 'Армирование' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__ico" v-html="isAluSystem ? CHIP_ICONS.glass : CHIP_ICONS.reinf"></span><span class="bar-chip__t">{{ isAluSystem ? 'Стекло' : wideTop ? 'Армирование' : 'Армир.' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
               <div class="bar-drop__head"><b>{{ isAluSystem ? 'Цена стекла' : 'Армирование и цена стекла' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <label v-if="!dealer" class="cf__row cf__row--wide" title="Цена за м² заменит цену из справочника для этого изделия: у заказных — готовый стеклопакет (например, стеклопакеты на стороне), у своей сборки — только стёкла">
@@ -380,7 +388,7 @@ export default {
           </div>
           <div class="bar-drop" :class="{ 'is-open': pop === 'extras', 'is-flip': popFlip && pop === 'extras' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'extras', 'is-set': extrasSummary !== 'нет' }" :title="'Подоконник, отлив, откосы, сетки: ' + extrasSummary + (extrasShort.includes('/') ? ' · на вкладке — подоконник / откосы, мм' : '')" @click="pop = pop === 'extras' ? '' : 'extras'">
-              <span class="bar-chip__ico" v-html="CHIP_ICONS.extras"></span><span class="bar-chip__t">Подоконник<span class="bar-chip__more">, отлив, откосы</span></span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__ico" v-html="CHIP_ICONS.extras"></span><span class="bar-chip__t">Опции<span class="bar-chip__more"> окна</span></span><small v-if="extrasShort !== 'нет'" class="bar-chip__v">{{ extrasShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'extras'" class="bar-drop__body">
               <div class="bar-drop__head"><b>Подоконник, отлив, откосы, сетки</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <div class="kv">
@@ -427,17 +435,17 @@ export default {
           <button v-if="!dealer || catalog.dealer?.install" type="button" class="bar-chip bar-chip--tgl" :class="{ 'is-set': !!c.extras.install, 'is-on': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
             <span class="bar-chip__ico" v-html="CHIP_ICONS.mount"></span><span class="bar-chip__t">Монтаж</span><small v-if="c.extras.install" class="bar-chip__v">{{ mountShort }}</small></button>
           <span v-if="+curSys?.seal_rules && !sealPulled" class="bar-chip" title="У этой системы уплотнители считаются правилами комплекта: по раме, створкам и стеклопакетам (Профильные системы → правила)">
-            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">Уплотнитель</span><small class="bar-chip__v">по системе</small></span>
+            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">{{ wideTop ? 'Уплотнитель' : 'Резина' }}</span><small class="bar-chip__v">по системе</small></span>
           <label v-else class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
                  :title="(sealPulled ? 'Уплотнитель протянут в профиль' : 'Отдельный уплотнитель: ' + sealSummary) + '. Нажмите — выбрать уплотнитель (протянутый или резина под прижим и под стеклопакет)'">
-            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">Уплотнитель</span></label>
+            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">{{ wideTop ? 'Уплотнитель' : 'Резина' }}</span></label>
           </div>
           <!-- Детали расчёта — справа в этой же строке, не переносятся: щелчок открывает окно с таблицей -->
           <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec" role="group" aria-label="Детали расчёта">
             <span class="stage-spec">
               <button v-for="tb in specTabs" :key="tb.k" type="button" class="stage-spec__btn" :class="{ 'is-active': tab === tb.k, 'is-warn': tb.k === 'bom' && result.no_price?.length }"
-                      :title="tb.t + ': ' + tb.n" @click="tab = tb.k">
-                <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span class="stage-spec__t">{{ tb.s }}</span><small v-if="tb.c" class="stage-spec__n">{{ tb.c }}</small></button>
+                      :title="tb.t + ': ' + tb.n" :aria-label="tb.t + ', ' + tb.n" @click="tab = tb.k">
+                <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span class="stage-spec__t">{{ ({ bom:'Состав', hw:wideTop ? 'Фурнитура' : 'Фурн.', glass:'Стекло', mach:wideTop ? 'Обработка' : 'Обраб.' })[tb.k] || tb.s }}</span><small v-if="tb.c" class="stage-spec__n">{{ tb.c }}</small></button>
             </span>
           </div>
         </div>
@@ -458,10 +466,10 @@ export default {
           </div>
           </template>
           <span class="stage__grp">
-            <button type="button" class="tool tool--ico" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo">↶</button>
-            <button type="button" class="tool tool--ico" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo">↷</button>
+            <button type="button" class="tool tool--ico" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo" aria-label="Отменить"><span class="q-icon" v-html="quickIcons.undo"></span></button>
+            <button type="button" class="tool tool--ico" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo" aria-label="Повторить"><span class="q-icon q-reverse" v-html="quickIcons.undo"></span></button>
             <button v-if="!c.item" type="button" class="tool stage__mirror" :disabled="orderLocked" @click="mirrorAll"
-                    title="Отзеркалить всё изделие: левое ↔ правое — части и размеры, петли и ручки створок, штульп, блоки, доборы и откосы. Отменить — ↶">⇋ Зеркально</button>
+                    title="Отзеркалить всё изделие: левое ↔ правое — части и размеры, петли и ручки створок, штульп, блоки, доборы и откосы. Отменить — ↶" aria-label="Зеркально"><span class="q-icon" v-html="quickIcons.mirror"></span> Зеркально</button>
           </span>
           <template v-if="!c.item">
           <button type="button" class="tool stage__locks" :class="{ 'is-active': showLocks }" @click="showLocks = !showLocks" :title="(showLocks ? 'Скрыть' : 'Показать') + ' прижимы — красные точки запорных цапф фурнитуры'"><span class="lock-dot"></span>{{ lockCount || '' }}</button>
@@ -471,7 +479,7 @@ export default {
             <button type="button" class="tool stage__drill" :class="{ 'is-active': !!c.extras?.holes }" @click="toggleHoles"
                     :title="(c.extras?.holes ? 'Убрать' : 'Показать') + ' отверстия (дренаж, компенсация давления) и подкладки под стеклопакет — по каталогу PROPLEX; на чертеже число — мм от угла до паза, пунктир — отверстия с другой стороны'"><span class="drill-ico"></span>Отверстия<b v-if="holeCount" class="drill-n">{{ holeCount }}</b></button>
             <a class="tool tool--ico stage__doc" :href="DRILL_DOC" target="_blank" rel="noopener"
-               :title="'Каталог PROPLEX: схемы отверстий и подкладок (выписка, PDF)' + (c.extras?.holes ? '' : ' — в изделии отверстия сейчас не показаны, включите «Отверстия»')">📄</a>
+               :title="'Каталог PROPLEX: схемы отверстий и подкладок (выписка, PDF)' + (c.extras?.holes ? '' : ' — в изделии отверстия сейчас не показаны, включите «Отверстия»')" aria-label="Схемы отверстий"><span class="q-icon" v-html="quickIcons.doc"></span></a>
           </span>
           </template>
           <span class="stage__sp"></span>
@@ -479,10 +487,10 @@ export default {
                 :title="'Изделие = проём − монтажные зазоры (бок / верх / низ, мм)' + (c.addons?.length ? ' − доборы' : '')">
             <span class="stage-note__in">изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template></span></span>
           <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
-          <button v-if="!orderLocked" type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие; изделие из заказа — пересчитать и сохранить все позиции заказа">⟳</button>
+          <button v-if="!orderLocked" type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие; изделие из заказа — пересчитать и сохранить все позиции заказа" aria-label="Обновить расчёт"><span class="q-icon" v-html="quickIcons.refresh"></span></button>
           <span class="stage__pops">
-            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'help' }" @click.stop="pop = pop === 'help' ? '' : 'help'" title="Как работать с чертежом">?</button>
-            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Что показывать на экране">⚙</button>
+            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'help' }" @click.stop="pop = pop === 'help' ? '' : 'help'" title="Как работать с чертежом" aria-label="Помощь"><span class="q-icon" v-html="quickIcons.help"></span></button>
+            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Что показывать на экране" aria-label="Настроить вид"><span class="q-icon" v-html="quickIcons.settings"></span></button>
             <div v-if="pop === 'help'" class="stage-pop" @click.stop>
               <b>Как работать с чертежом</b>
               <ul>
@@ -524,7 +532,7 @@ export default {
               <span v-else class="prod-card__nm" :class="{ 'is-auto': !p.named }" title="Щелчок по названию открытого изделия (или двойной — любого) — переименовать"
                     @click="p.on && ($event.stopPropagation(), startNm(i))" @dblclick.stop="startNm(i)">{{ p.name }}</span>
               <span class="prod-card__acts">
-                <button type="button" class="prod-card__btn" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(i)">⧉</button>
+                <button type="button" class="prod-card__btn" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(i)"><span class="q-icon" v-html="quickIcons.copy"></span></button>
                 <button v-if="strip.length > 1" type="button" class="prod-card__btn prod-card__btn--x" title="Убрать из списка (сохранённый расчёт на сервере не удаляется)" aria-label="Убрать из списка" @click.stop="removeProd(i)">✕</button>
               </span>
             </div>
@@ -542,7 +550,7 @@ export default {
           <!-- Что считаем: ПВХ или алюминий — крупно в углу чертежа, чтобы не перепутать -->
           <span v-if="matBadge" class="mat-badge" :class="'mat-badge--' + matBadge.k" :title="matBadge.k === 'alu' ? 'Считается алюминий: ' + matBadge.sys : 'Считается ПВХ-профиль: ' + matBadge.sys">
             {{ matBadge.t }}<small>{{ matBadge.sys }}</small></span>
-          <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView">{{ fullView ? '✕' : '⤢' }}</button>
+          <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
 
           <photo-view v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="toggleOpen"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="result.geometry" :depth="sysDepth"
@@ -923,7 +931,7 @@ export default {
               <router-link v-if="lockOrderId" :to="'/orders/' + lockOrderId">Снимите замок в заказе</router-link><template v-else>Снимите замок в заказе</template>
               <small v-if="savedItem">В заказе: <b>{{ money(savedItem.total) }}</b><template v-if="savedItem.qty > 1"> за {{ savedItem.qty }} шт</template></small></div>
           </div>
-        <div v-if="result" class="price-card" :class="{ 'is-stale': stale }" :aria-busy="stale ? 'true' : 'false'">
+        <div v-if="result" ref="pricePanel" class="price-card" :class="{ 'is-stale': stale }" :aria-busy="stale ? 'true' : 'false'">
           <!-- Крупно — итог за все штуки (так он ляжет в заказ), мелко под ним — за 1 шт -->
           <div class="price-card__main">
             <span>{{ dealer ? (qtyNow > 1 ? 'Ваша цена за ' + qtyNow + ' шт' : 'Ваша цена') : qtyNow > 1 ? 'Итого за ' + qtyNow + ' шт' : 'Цена' }}<i v-if="stale" class="calc-wait" title="Пересчитываем — цена и спецификация обновятся через мгновение">пересчёт</i></span>
@@ -1424,7 +1432,10 @@ export default {
         </div>
         <div v-if="pvcDlg" class="modal-back" @click.self="pvcDlg = false; attachTo = null" @keydown.esc="pvcDlg = false; attachTo = null">
           <div class="modal alu-dlg alu-dlg--pvc" role="dialog" aria-modal="true" aria-label="ПВХ: каталог шаблонов">
-            <div class="modal__head"><b>{{ attachTo ? attachTitle : 'ПВХ — каталог шаблонов' }}</b>
+            <div class="modal__head"><b v-if="attachTo || !hasAlu">{{ attachTo ? attachTitle : 'Шаблоны ПВХ' }}</b>
+              <div v-else class="quick-material" role="group" aria-label="Каталог шаблонов">
+                <button v-for="m in materials" :key="m.id" type="button" :aria-pressed="m.alu === false" @click="showTemplates(m.alu)"><span class="q-icon" v-html="quickIcons[m.id]"></span>{{ m.name }}</button>
+              </div>
               <button type="button" class="btn btn--sm btn--ghost" @click="pvcDlg = false">✕</button></div>
             <div class="alu-dlg__body">
               <div class="seg alu-dlg__tabs">
@@ -1454,7 +1465,10 @@ export default {
         </div>
         <div v-if="aluDlg" class="modal-back" @click.self="aluDlg = false; attachTo = null" @keydown.esc="aluDlg = false; attachTo = null">
           <div class="modal alu-dlg alu-dlg--alu" role="dialog" aria-modal="true" aria-label="Алюминий: каталог шаблонов">
-            <div class="modal__head"><b>{{ attachTo ? attachTitle : 'Алюминий — каталог шаблонов' }}</b>
+            <div class="modal__head"><b v-if="attachTo || !hasAlu">{{ attachTo ? attachTitle : 'Шаблоны ПВХ' }}</b>
+              <div v-else class="quick-material" role="group" aria-label="Каталог шаблонов">
+                <button v-for="m in materials" :key="m.id" type="button" :aria-pressed="m.alu === true" @click="showTemplates(m.alu)"><span class="q-icon" v-html="quickIcons[m.id]"></span>{{ m.name }}</button>
+              </div>
               <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
             <div class="alu-dlg__body">
               <button v-if="!attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "D'oro · Проверка узлов" }}</button>
@@ -2623,6 +2637,44 @@ export default {
     const sysTag = (s, long) => (s.thermal === 'warm' ? 'тёплая' + (long ? ' серия' : '') : s.thermal === 'cold' ? 'холодная' + (long ? ' серия' : '') : s.chambers + (long ? '-кам.' : ' кам.'));
     const aluDlg = ref(false), aluTab = ref('door'), aluSet = ref('kit');
     const aluSystems = computed(() => (catalog.value?.systems || []).filter((s) => s.material === 'alu'));
+    const materials = [{id:'pvc', name:'ПВХ', alu:false}, {id:'alu', name:'Алюминий', alu:true}];
+    const lastMaterial = new WeakMap();
+    const pricePanel = ref(null);
+    function goPrice() {
+      pricePanel.value?.scrollIntoView({block:'center', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    }
+    function showTemplates(alu) {
+      if (attachTo.value) return;
+      if (alu && !aluDlg.value) aluTab.value = isFacadeSystem.value ? 'facade' : isDoorSystem.value ? 'door' : 'window';
+      if (!alu && !pvcDlg.value) pvcTab.value = isDoorSystem.value && pvcGroups.value.some(g=>g.id==='Двери') ? 'Двери' : 'Окна';
+      aluDlg.value = alu;
+      pvcDlg.value = !alu;
+    }
+    function switchMaterial(alu) {
+      const cv = c.value, sys = curSys.value;
+      if (!cv || !sys || orderLocked.value) return;
+      if (isAluSystem.value === alu) { if (cv.item) setItem(''); return; }
+      const history = lastMaterial.get(cv) || {};
+      const prev = history[alu ? 'alu' : 'pvc'];
+      const glass = catalog.value.glass.find(g => +g.id === +cv.glass_id);
+      const next = materialTarget(catalog.value.systems,sys,cv.root,alu,prev?.id,+glass?.thickness);
+      if (!next) {
+        hint.value = 'Для этой схемы нет прямой замены. Выберите профиль для каждого блока или откройте «Шаблоны».';
+        return;
+      }
+      history[alu ? 'pvc' : 'alu'] = {id:sys.id, glass:cv.glass_id};
+      lastMaterial.set(cv,history);
+      if (cv.item) setItem('');
+      pop.value = '';
+      cv.system_id = next.id;
+      if (prev?.id === next.id && glassList.value.some(g => g.id === prev.glass && +g.active !== 0)) cv.glass_id = prev.glass;
+      nextTick(() => {
+        if (c.value !== cv || cv.system_id !== next.id) return;
+        const changed = glass && +glass.id !== +cv.glass_id;
+        const replacement = catalog.value.glass.find(g => +g.id === +cv.glass_id);
+        hint.value = changed && replacement ? 'Заполнение изменено с ' + glass.formula + ' на ' + replacement.formula + '. Проверьте комплектацию.' : '';
+      });
+    }
     const hasAlu = computed(() => aluSystems.value.length > 0);
     /** Алюминиевая система под группу шаблонов: текущая, если подходит, иначе первая подходящая. */
     function aluSystemFor(group) {
@@ -3667,6 +3719,20 @@ export default {
       { k: 'glass', t: 'Заполнения', s: 'Стёкла' }, { k: 'joints', t: 'Стыки и крепёж', s: 'Стыки' }, { k: 'mach', t: 'Обработка', s: 'Обработка' },
     ];
     const ico = (b) => '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b + '</svg>';
+    const quickIcons = {
+      pvc: ico('<rect x="2.5" y="2.5" width="15" height="15" rx="2"/><path d="M9 3v14M15 5l-4 5 4 5"/>'),
+      alu: ico('<path d="M3 5l7-3 7 3v10l-7 3-7-3zM3 5l7 3 7-3M10 8v10M6.5 3.5l7 3v6"/>'),
+      grid: ico('<rect x="2" y="2" width="6.5" height="6.5" rx="1.3"/><rect x="11.5" y="2" width="6.5" height="6.5" rx="1.3"/><rect x="2" y="11.5" width="6.5" height="6.5" rx="1.3"/><rect x="11.5" y="11.5" width="6.5" height="6.5" rx="1.3"/>'),
+      undo: ico('<path d="M7 3 2.5 7.5 7 12M3 7.5h9a5 5 0 0 1 0 10H9"/>'),
+      mirror: ico('<path d="M10 2v16" stroke-dasharray="2 2"/><path d="M7 5 2 15h5zM13 5l5 10h-5z"/>'),
+      refresh: ico('<path d="M17 3v5h-5M3 17v-5h5M3 8a7.2 7.2 0 0 1 13.6-1M17 12a7.2 7.2 0 0 1-13.6 1"/>'),
+      help: ico('<circle cx="10" cy="10" r="8"/><path d="M7.7 7.4a2.4 2.4 0 1 1 3.6 2.1Q10 10.2 10 11.5M10 14h.01"/>'),
+      settings: ico('<path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/>'),
+      doc: ico('<path d="M4 2h8l4 4v12H4zM11 2v5h5M7 10h6M7 14h4"/>'),
+      copy: ico('<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M4 13H3V3h10v1"/>'),
+      full: ico('<path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/>'),
+      close: ico('<path d="M4 4l12 12M16 4 4 16"/>')
+    };
     const SPEC_ICONS = {
       bom: ico('<rect x="3.5" y="2.5" width="13" height="15" rx="2"/><path d="M7 7h6M7 10h6M7 13h3.5"/>'),
       hw: ico('<rect x="7.5" y="2.5" width="5" height="7" rx="1.6"/><path d="M10 9.5v8"/><circle cx="10" cy="6" r=".9" fill="currentColor"/>'),
@@ -6908,7 +6974,7 @@ export default {
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
       jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash, m2,
-      colorShort, extrasShort, reinfShort, CHIP_ICONS, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
+      colorShort, extrasShort, reinfShort, CHIP_ICONS, materials, quickIcons, switchMaterial, showTemplates, pricePanel, goPrice, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
       BAR_PATTERNS, barsDlg, openBars, setBarPat, applyBars, barsSummary,
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],

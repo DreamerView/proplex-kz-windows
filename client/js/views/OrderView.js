@@ -48,6 +48,7 @@ export default {
           <nav v-if="o.items.length" class="ov-tools" aria-label="Работа с заказом">
             <router-link :to="'/orders/' + o.id + '/kp'" title="Коммерческое предложение">КП</router-link>
             <a v-if="dwgItems.length" href="#" title="Чертёж изделий заказа на печать — без цен: размеры, деления, масса" @click.prevent="openDrawing()">Чертёж</a>
+            <router-link :to="'/orders/' + o.id + '/materials'" target="_blank" title="Спецификация материалов заказа на печать: профиль целыми хлыстами по раскрою, масса, цены — к оплате и получению со склада">Спецификация</router-link>
             <!-- Заказ уже в цехе: раскрой, стекло и документы — в задании -->
             <router-link v-for="j in o.jobs || []" :key="'j' + j.id" :to="'/jobs/' + j.id"
                          :title="'Задание в цех ' + j.number + (JOB_ST[j.status] ? ' — ' + JOB_ST[j.status] : '') + ': состав, раскрой, стекло, документы и доска этапов'">Задание {{ jobNo(j) }}</router-link>

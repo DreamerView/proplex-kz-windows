@@ -346,6 +346,7 @@ export const api = {
   pickOrderKit: (id, picked) => request('POST', `/order-kit/${id}/pick`, { picked: !!picked }),
   kitPicking: (params) => request('GET', `/kit-picking${qs(params)}`),
   orderKitInvoice: (orderId) => request('GET', `/orders/${orderId}/kit-invoice`),
+  orderMaterials: (orderId) => request('GET', `/orders/${orderId}/materials`),
   // Обучение дилера: уроки и тесты, открытые дилерам
   dealerTraining: () => request('GET', '/dealer/training'),
   dealerLesson: (id) => request('GET', `/dealer/training/lessons/${id}`),

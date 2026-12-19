@@ -48,6 +48,7 @@ const DealerOrderView = () => import('./views/DealerOrderView.js');
 const DealerKpView = () => import('./views/DealerKpView.js');
 const DealersView = () => import('./views/DealersView.js');
 const KitSheetView = () => import('./views/KitSheetView.js');
+const MaterialsView = () => import('./views/MaterialsView.js');
 const KitPickingView = () => import('./views/KitPickingView.js');
 // Обучение дилера: список, урок и тест — экраны сотрудника с данными раздела дилера
 const DealerTrainingView = () => import('./views/DealerTrainingView.js');
@@ -84,6 +85,7 @@ export const router = createRouter({
     { path: '/orders/:id(\\d+)/kp', component: KpView, meta: { title: 'Коммерческое предложение', bare: true } },
     // Комплектация заказа: накладная (?check=1 — чек-лист склада)
     { path: '/orders/:id(\\d+)/kit-invoice', component: KitSheetView, meta: { title: 'Накладная на комплектацию', bare: true, caps: ['orders', 'orders.view', 'docs', 'purchase', 'purchase.view'] } },
+    { path: '/orders/:id(\\d+)/materials', component: MaterialsView, meta: { title: 'Спецификация материалов', bare: true, caps: ['orders', 'orders.view', 'docs', 'purchase', 'purchase.view'] } },
     { path: '/documents/:id(\\d+)', component: DocumentView, meta: { title: 'Документ', bare: true } },
     // Для клиента по ссылке — без входа
     { path: '/s/d/:token([a-f0-9]{32})', component: DocumentView, meta: { title: 'Документ', bare: true, public: true } },

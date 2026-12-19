@@ -228,6 +228,8 @@ $router->add('DELETE', '/order-kit/{id}', \App\Controllers\KitController::destro
 $router->add('POST', '/order-kit/{id}/pick', \App\Controllers\KitController::pick(...), 'purchase|jobs|orders');
 $router->add('GET', '/kit-picking', \App\Controllers\KitController::picking(...), 'purchase|purchase.view|jobs|jobs.view|orders|orders.view');
 $router->add('GET', '/orders/{id}/kit-invoice', \App\Controllers\KitController::orderInvoice(...), 'orders|orders.view|docs|purchase|purchase.view');
+// Спецификация материалов заказа: профиль целыми хлыстами по раскрою — к оплате и получению со склада
+$router->add('GET', '/orders/{id}/materials', \App\Controllers\MaterialsController::order(...), 'orders|orders.view|docs|purchase|purchase.view');
 $router->add('GET', '/dealers', fn() => DealerController::index(), 'users');
 $router->add('GET', '/dealers/{id}', DealerController::show(...), 'users');
 $router->add('POST', '/dealers', DealerController::store(...), 'users');

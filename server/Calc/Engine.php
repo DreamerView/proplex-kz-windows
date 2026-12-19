@@ -330,6 +330,13 @@ final class Engine
         }
         foreach ($this->bom as $key => $row) {
             $row['key'] = (string)$key;
+            // Упаковка нужна только для заявки. Расход и себестоимость оставляем без изменений.
+            $packArt = match ($row['src']['type'] ?? '') {
+                'article' => $this->catalog->article((int)$row['src']['id']),
+                'hw_article' => $this->catalog->hwArticle((int)$row['src']['id']),
+                default => null,
+            };
+            if (($packArt['pack_qty'] ?? 0) > 0) $row['pack_qty'] = (float)$packArt['pack_qty'];
             if (isset($over[$key]) && is_numeric($over[$key])) {
                 $row['base_price'] = $row['price'];
                 $row['price'] = max(0.0, (float)$over[$key]);

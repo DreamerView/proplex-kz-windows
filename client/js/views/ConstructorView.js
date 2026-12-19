@@ -1,3 +1,4 @@
+import { compactQty, materialList, orderQty, stepFor, priceSum } from '../materialList.js';
 import { whipPurchase } from '../whipPurchase.js';
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, shallowRef, triggerRef, toRaw } from 'vue';
 import { can, auth } from '../auth.js';
@@ -77,7 +78,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: { MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -1812,6 +1813,7 @@ export default {
           </table>
           <p class="muted small">Сколько чего ставить — в <a href="/rules/kit" target="_blank">«Правила конструктора → Комплектация»</a>, саморезы — в <a href="/rules/fasteners" target="_blank">«Крепёж»</a>.</p>
         </div>
+        <material-order v-if="shopOrder" :list="shopOrder.list" :label="shopOrder.label" :can-cost="canCost" :missing="scopeMiss" :changed="stale || busy || shopOrder.source !== scopeSrc" @close="shopOrder=null"/>
         <!-- На что показывать спецификацию и раскрой: одно изделие, все его штуки или весь расчёт (все изделия вместе — как одно задание) -->
         <div v-if="(tab === 'bom' || tab === 'cuts') && scopeOpts.length > 1" class="spec-scope">
           <span class="seg seg--xs" role="group" aria-label="На что считать расход">
@@ -1821,31 +1823,28 @@ export default {
         </div>
         <!-- Спецификация: строки по группам, у группы — сумма -->
         <div v-if="tab === 'bom'">
-          <div v-if="purchase.groups.length" class="whip-head">
-            <b>Закупка хлыстов · изделий {{ scopeQty }}</b>
-            <strong>{{ purchase.bars }} хлыст. <template v-if="canCost"> · {{ purchase.incomplete ? 'Неполная сумма' : money(purchase.total) }}</template></strong>
+          <div class="whip-head">
+            <button class="btn btn--sm" type="button" @click="openMaterials" :disabled="busy || stale">Список для магазина</button>
+            <strong v-if="purchase.groups.length && canCost">{{ purchase.incomplete ? 'Проверьте длины и цены' : 'Профиль и металл · ' + money(purchase.total) }}</strong>
             <button type="button" class="link-btn" @click="specScope=scopeNow; tab='cuts'">Раскрой и остатки ›</button>
-            <small>Только профильные материалы по карте раскроя, без вычета склада. Цены за метр. Стоимость изделия не меняется.</small>
-            <small v-if="purchase.incomplete && canCost" role="alert">Проверьте цены, длины и наличие расчёта для всех изделий.</small>
           </div>
           <table class="spec-t spec-t--bom">
-            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r" title="Целые хлысты по раскрою или расход для других материалов">Заказать</th><th>Ед.</th><th class="r">Цена</th><th class="r">Закупка</th></tr></thead>
+            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r" title="Метраж целых хлыстов или количество с учётом упаковки">Заказ</th><th>Ед.</th><th class="r">Цена</th><th class="r">Закупка</th></tr></thead>
             <tbody v-for="g in bomGroups" :key="g.name">
-              <tr class="spec-t__grp"><td colspan="6">{{ g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? 'В изделии · ' + money(g.cost) : '' }}</td></tr>
+              <tr class="spec-t__grp"><td colspan="6">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? 'В изделии · ' + money(g.cost) : '' }}</td></tr>
               <tr v-for="b in g.rows" :key="b.key" :class="{ 'is-noprice': b.no_price }"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
                 <td class="spec-t__sku">{{ b.sku }}</td>
                 <td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
-                <td class="r">{{ num(b.net, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }}</td><td class="r whip-units">
+                <td class="r">{{ compactQty(b.net) }}</td><td class="r whip-units">
                   <template v-if="purchase.byKey.has(b.key)">
                     <span v-for="(r,i) in purchase.byKey.get(b.key)" :key="i">
                       <small v-if="r.lam_var">{{ r.lam_var }}</small>
-                      <b>{{ r.bad ? r.reason : r.whips + ' × ' + num(r.whip/1000,3) + ' м' }}</b>
-                      <small v-if="!r.bad">{{ num(r.metres,3) }} м</small>
+                      <b>{{ r.bad ? r.reason : compactQty(r.metres) }}</b>
                     </span>
-                    <small v-if="!purchase.byKey.get(b.key).length">Учтено по артикулу</small>
+                    <small v-if="!purchase.byKey.get(b.key).length">Учтено выше</small>
                   </template>
-                  <template v-else>{{ num(b.qty, b.unit === 'шт' || b.unit === 'компл' ? 0 : 2) }}</template>
+                  <template v-else>{{ b.count==='none' ? '—' : compactQty(buyQty(b)) }}</template>
                 </td><td class="muted">{{ b.unit }}</td>
                 <td class="r pe-cell">
                   <span v-if="!canCost" class="muted">—</span>
@@ -1876,7 +1875,7 @@ export default {
                     <b v-for="(r,i) in purchase.byKey.get(b.key)" :key="i">{{ r.cost == null ? r.reason : money(r.cost) }}</b>
                     <small>В изделии {{ money(b.cost) }}</small>
                   </template>
-                  <b v-else>{{ canCost ? money(b.cost) : '—' }}</b>
+                  <b v-else>{{ canCost && b.count!=='none' ? money(priceSum(buyQty(b), b.price)) : '—' }}</b>
                 </td>
               </tr>
             </tbody>
@@ -1887,6 +1886,7 @@ export default {
         </div>
         <!-- Раскрой: хлыст как профиль, рез 45°/90°, пропил, остаток; справа — сколько хлыста ушло в дело -->
         <div v-if="tab === 'cuts'" class="cutv">
+          <button type="button" class="btn btn--sm" @click="openMaterials" :disabled="busy || stale">Список для магазина</button>
           <div class="cutv__legend">
             <span><i class="cutv__sw cutv__sw--piece"></i>отрезок (рез 45° — скошенный край)</span>
             <span><i class="cutv__sw cutv__sw--rem"></i>деловой остаток — на склад</span>
@@ -3915,7 +3915,7 @@ export default {
       if (multiSave.value) o.push({ k: 'all', t: 'Весь расчёт', h: 'Все изделия расчёта вместе — как одно задание: общий расход, раскрой и остатки' });
       return o;
     });
-    const scopeNow = computed(() => scopeOpts.value.some(o => o.k === specScope.value) ? specScope.value : (tab.value==='bom' ? scopeOpts.value[scopeOpts.value.length - 1].k : 'one'));
+    const scopeNow = computed(() => scopeOpts.value.some(o => o.k === specScope.value) ? specScope.value : (['bom','cuts'].includes(tab.value) ? scopeOpts.value[scopeOpts.value.length - 1].k : 'one'));
     const scopeSrc = computed(() => {
       if (!result.value) return [];
       if (scopeNow.value === 'one') return [{ r: result.value, q: 1 }];
@@ -3971,6 +3971,7 @@ export default {
         if (!map.has(k)) map.set(k, { ...b, key: k, net: 0, qty: 0, cost: 0 });
         const x = map.get(k);
         if (+x.price !== +b.price) x.mixedPrice = true;
+        if (b.count==='order') x.orderQty=Math.max(x.orderQty||0,+b.qty);
         x.net += (+b.net || 0) * q; x.qty += (+b.qty || 0) * q; x.cost += (+b.cost || 0) * q;
       }
       const rows = [...map.values()];
@@ -3999,6 +4000,16 @@ export default {
       return base + bomScoped.value.reduce((a, b) => a + (+b.cost || 0), 0) - raw;
     });
     const purchase = computed(() => whipPurchase(bomScoped.value, cutsScoped.value, scopeMiss.value));
+    const buyQty = b => orderQty(b.orderQty ?? b.qty,stepFor(b));
+    const shopOrder = shallowRef(null);
+    watch(tab,()=>{shopOrder.value=null;});
+    function openMaterials(){
+      if (busy.value || stale.value || dealer) return;
+      priceEdit.value=null;
+      const prefix=dealOrder.value?.number ? orderLabel(dealOrder.value.number)+' · ' : '';
+      const title=scopeNow.value==='all'?'Весь расчёт':meta.name||'Изделие';
+      shopOrder.value={source:scopeSrc.value,label:prefix+title+' · '+scopeQty.value+' шт.',list:materialList(scopeSrc.value,purchase.value)};
+    }
     const bomGroups = computed(() => {
       const map = new Map();
       for (const [i, b] of bomScoped.value.entries()) {
@@ -7125,7 +7136,7 @@ export default {
       load();
     });
 
-    return { sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

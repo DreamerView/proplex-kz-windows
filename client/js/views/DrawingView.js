@@ -1,3 +1,5 @@
+import { auth as draftAuth } from '../auth.js';
+import { draftScope } from '../draftScope.js';
 import { ref, computed, onMounted } from 'vue';
 import { api } from '../api.js';
 import { date } from '../format.js';
@@ -170,7 +172,7 @@ export default {
     const hasThermo = computed(() => allProfiles.value.some((p) => tinted.value.has(p.sku)));
     const hasImg = (sku) => !known.value || known.value.has(sku);
     onMounted(async () => {
-      try { d.value = JSON.parse(localStorage.getItem('drawing.draft')); } catch { /* приватный режим */ }
+      try { d.value = JSON.parse(localStorage.getItem(draftScope(draftAuth.user)('drawing.draft'))); } catch { /* приватный режим */ }
       if (!d.value?.items?.length) { d.value = null; error.value = 'Нет изделия для чертежа — откройте чертёж из быстрого расчёта'; return; }
       const n = d.value.items.length;
       mode.value = n > 1 ? 'compact' : 'full';

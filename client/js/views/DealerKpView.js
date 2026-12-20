@@ -1,3 +1,5 @@
+import { auth as draftAuth } from '../auth.js';
+import { draftScope } from '../draftScope.js';
 import { ref, computed, onMounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
@@ -122,7 +124,7 @@ export default {
     /** КП по расчёту без заказа: изделия — из памяти браузера, реквизиты дилера — из его профиля. */
     function draftKp(me) {
       let d = null;
-      try { d = JSON.parse(localStorage.getItem('kp.dealer')); } catch { /* приватный режим */ }
+      try { d = JSON.parse(localStorage.getItem(draftScope(draftAuth.user)('kp.dealer'))); } catch { /* приватный режим */ }
       const list = Array.isArray(d?.items) && d.items.length ? d.items : d?.item ? [d.item] : null;
       if (!list) throw new Error('Нет расчёта для КП — откройте КП из расчёта');
       const items = list.map((x, i) => ({ ...x, id: i }));

@@ -39,7 +39,9 @@ function checkResult(name, r) {
     if (c.sash) {
       const s = c.sash;
       for (const [x, y] of s.locks || []) if (x < s.x - 1 || x > s.x + s.w + 1 || y < s.y - 1 || y > s.y + s.h + 1) fail(name, `прижим вне створки (${x},${y})`);
-      if (!s.handle) fail(name, 'нет ручки у створки');
+      if (!c.passive && !s.handle) fail(name, 'нет ручки у активной створки');
+      if (c.passive && !c.shtulp) fail(name, 'пассивная створка без штульпа');
+      if (c.passive && s.handle && !s.handle.passive) fail(name, 'лишняя ручка пассивной створки');
     }
   }
   for (const cut of r.cuts) for (const bar of cut.bars) for (const p of bar.pieces) if (!(p.len > 0)) fail(name, `отрезок ${p.len}`);

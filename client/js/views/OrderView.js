@@ -1,3 +1,5 @@
+import { auth as draftAuth } from '../auth.js';
+import { draftScope } from '../draftScope.js';
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
@@ -764,7 +766,7 @@ export default {
           weight: +sn.totals?.weight_kg || 0, glass_kg: Math.round(glassKg * 10) / 10, area: +sn.totals?.area_m2 || 0 };
       });
       try {
-        localStorage.setItem('drawing.draft', JSON.stringify({ ts: new Date().toISOString(), manager: '', client: o.value.client?.name || '', address: o.value.object_address || '', items }));
+        localStorage.setItem(draftScope(draftAuth.user)('drawing.draft'), JSON.stringify({ ts: new Date().toISOString(), manager: '', client: o.value.client?.name || '', address: o.value.object_address || '', items }));
       } catch { return; }
       if (here === true) router.replace('/calc/drawing'); else window.open(router.resolve('/calc/drawing').href, '_blank');
     }

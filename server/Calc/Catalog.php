@@ -77,10 +77,26 @@ final class Catalog
         return $row;
     }
 
+    /** Одноразовый экземпляр каталога для контрольного расчёта без записи в БД. */
+    public function trial(int $id, array $patch): void
+    {
+        $this->system($id);
+        $this->cache["systems#$id"] = array_replace($this->cache["systems#$id"], $patch);
+    }
+
     public function system(int $id): array
     {
         $s = $this->byId('systems', $id, 'Профиль') ?? throw new HttpException('Профильная система не найдена', 422);
         return self::withShared($s, $this->settings());
+    }
+
+    /** Эти три строки seed.sql используют высоты 58-й серии до сверки с каталогом. */
+    public static function needsProfileSource(array $s): bool
+    {
+        return in_array($s['code'] ?? '', ['COMFORT', 'HIT', 'PREMIUM'], true)
+            && (int)$s['depth_mm'] === 70 && (int)$s['frame_h'] === 63
+            && (int)$s['sash_h'] === 77 && (int)$s['mullion_h'] === 82
+            && trim((string)($s['data_source'] ?? '')) === '';
     }
 
     /** Общие правила для всех систем (миграция 117): поле системы, которое можно оставить пустым, и встроенное значение, если пусто и общее. */

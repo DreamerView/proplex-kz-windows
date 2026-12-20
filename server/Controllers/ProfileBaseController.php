@@ -88,6 +88,7 @@ final class ProfileBaseController
     {
         $pdo = Database::pdo();
         $sys = self::system((int)$p['id']);
+        $sys['needs_source'] = \App\Calc\Catalog::needsProfileSource($sys);
         $off = self::off((int)$sys['id']);
         $arts = $pdo->prepare('SELECT * FROM ' . self::t('articles') . ' WHERE system_id = ? ORDER BY role, thickness_mm, id');
         $arts->execute([$sys['id']]);

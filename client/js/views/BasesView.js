@@ -229,8 +229,11 @@ export default {
               <button class="btn btn--ghost btn--xs" title="Новая система — копия этой: профили, армирование, штапики, правила, доступы" @click="copySys">⧉ Копия системы</button>
             </div>
           </div>
+          <select class="bases-switch" aria-label="Раздел профильной системы" v-model="tab">
+            <option v-for="(t,k) in systemTabs" :key="k" :value="k">{{ t }} {{ dirty[k] ? '• не сохранено' : '' }}</option>
+          </select>
           <div class="seg bases__tabs">
-            <button v-for="(t, k) in TABS" :key="k" type="button" :class="{ 'is-active': tab === k }" @click="tab = k">{{ t }}<strong v-if="dirty[k]" title="Не сохранено"> •</strong><small v-if="badge(k)" class="muted"> {{ badge(k) }}</small></button>
+            <button v-for="(t, k) in systemTabs" :key="k" type="button" :class="{ 'is-active': tab === k }" @click="tab = k">{{ t }}<strong v-if="dirty[k]" title="Не сохранено"> •</strong><small v-if="badge(k)" class="muted"> {{ badge(k) }}</small></button>
           </div>
 
           <section class="card">
@@ -248,6 +251,7 @@ export default {
                 <label class="check check--sm bases__chk" title="Штапик и уплотнитель остекления — парой по таблице «штапик × уплотнитель → толщина» (Правила конструктора → Штапики)">
                   <input type="checkbox" :checked="!!+base.system.bead_table" @change="saveSys({ bead_table: $event.target.checked ? 1 : 0 })"> штапик по таблице</label>
               </div>
+              <p v-if="base.system.needs_source" class="alert">Высоты 63 / 77 / 82 мм взяты из стартовой базы. Сверьте их с каталогом серии 70 мм и укажите источник ниже.</p>
               <div class="bases__dstat" :class="{ 'is-est': base.system.data_status === 'est' }">
                 <label class="bases__name" title="Ориентир — значения поставлены типовыми, а не из каталога или расчёта поставщика: в расчёте изделия будет предупреждение">Данные системы
                   <select :value="base.system.data_status || 'ok'" @change="saveSys({ data_status: $event.target.value })"><option value="ok">подтверждены</option><option value="est">ориентир — не подтверждены</option></select></label>
@@ -257,9 +261,15 @@ export default {
               <div class="bases__shared muted small">Пустое поле — общее значение (серым). Общие значения для всех систем — одним местом:
                 <button type="button" class="btn btn--xs" @click="sharedOpen = base.system.material === 'alu' ? 'alu' : 'pvc'">⚙ Общие правила всех систем</button>
                 <span v-if="inherited.length"> · у этой системы берутся общие: {{ inherited.length }}</span></div>
+              <div class="system-filter">
+                <input type="search" v-model="term" placeholder="Найти параметр или размер" aria-label="Поиск параметра системы">
+                <span v-if="!groups.length" role="status">Совпадений нет</span>
+                <button v-if="term" type="button" class="link-btn" @click="term = ''">Все параметры</button>
+                <router-link to="/history">История правок</router-link>
+              </div>
               <div class="bases__pwrap">
               <div class="bases__pform">
-              <div v-for="g in PARAM_GROUPS.filter((x) => !x.door || base.system.kind === 'door')" :key="g.t" class="bases__pgrp">
+              <div v-for="g in groups" :key="g.t" class="bases__pgrp">
                 <h4 class="cx-h">{{ g.t }} <small v-if="g.hint" class="muted">{{ g.hint }}</small></h4>
                 <div class="bases__params">
                   <label v-for="[f, l, st, tip, bar] in g.f.filter((x) => !x[5] || base.system.kind === 'door')" :key="f" :class="{ 'is-hl': hl === f }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
@@ -364,6 +374,17 @@ export default {
     const sel = reactive({ brand: null, sys: null, hw: null });
     const base = ref(null);
     const tab = ref('params');
+    const term = ref('');
+    const aluminum = computed(() => base.value?.system?.material === 'alu');
+    const systemTabs = computed(() => Object.fromEntries(Object.entries(TABS).filter(([k]) => k !== 'reinf' || !aluminum.value)));
+    const groups = computed(() => {
+      const words = term.value.trim().toLowerCase().replaceAll('ё','е').split(/\s+/);
+      return PARAM_GROUPS.filter(g => (!g.door || base.value?.system.kind === 'door') &&
+        (aluminum.value ? g.t !== 'Армирование' : g.t !== 'Алюминий')).filter(g =>
+        words.every(word => [g.t, g.hint, ...g.f.flat()].join(' ').toLowerCase().replaceAll('ё','е').includes(word)));
+    });
+    watch(() => base.value?.system?.id, () => { term.value = ''; });
+    watch(aluminum, (on) => { if (on && tab.value === 'reinf') tab.value = 'params'; });
     const error = ref(''), msg = ref('');
     const dirty = reactive({});
     const hwSys = ref({});
@@ -567,7 +588,7 @@ export default {
         fac ? ['ok', 'фасад: створок нет'] : has(n(S.sash_h), 'створка ' + S.sash_h + ' мм', 'не задана видимая высота створки'),
         has(n(S.mullion_h), 'импост ' + S.mullion_h + ' мм', 'не задана видимая высота импоста', 'warn'),
         inherited.value.length ? ['ok', 'общие правила всех систем: ' + inherited.value.map((x) => x.label + ' = ' + (x.v ?? 'как в программе')).join('; ')] : ['ok', 'все размеры — свои'],
-        has(S.data_status !== 'est', 'данные подтверждены', 'данные — ориентир, не подтверждены поставщиком' + (S.data_note ? ': ' + S.data_note : ''), 'warn'),
+        has(!S.needs_source && S.data_status !== 'est', 'данные подтверждены', 'данные — ориентир, не подтверждены поставщиком' + (S.data_note ? ': ' + S.data_note : ''), 'warn'),
       ], { tab: 'params' }));
       const pf = [has(prof('frame').length, 'рама: ' + prof('frame').map((a) => a.sku).join(', '), fac ? 'нет стойки (роль «рама»)' : 'нет профиля рамы')];
       if (!fac) pf.push(has(prof('sash').length, 'створка: ' + prof('sash').map((a) => a.sku).join(', '), 'нет профиля створки'));
@@ -741,7 +762,7 @@ export default {
       for (const f of Object.keys(SHARED)) if ((o[f] === null || o[f] === '' || o[f] === undefined) && sharedVal(f)?.v != null) o[f] = sharedVal(f).v;
       return o;
     });
-    return { sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    return { groups, term, systemTabs, sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money, wiz, wizSteps, wizBad };
   },
 };

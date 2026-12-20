@@ -1,3 +1,4 @@
+import { draftScope } from '../draftScope.js';
 import { compactQty, materialList, orderQty, stepFor, priceSum } from '../materialList.js';
 import { whipPurchase } from '../whipPurchase.js';
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, shallowRef, triggerRef, toRaw } from 'vue';
@@ -62,7 +63,7 @@ const dOrder = (o) => o && ({ ...o, locked_at: o.can_edit ? null : o.sent_at || 
   client: null, client_id: null, client_name: o.end_client || '', client_phone: o.end_phone || '', is_object: 0 });
 function dealerApi(endClient) {
   const item = (r) => ({ ...r, order_locked: !r.data.can_edit, data: { ...r.data, order_locked: !r.data.can_edit } });
-  const body = (p) => ({ name: p.name, construction: p.construction });
+  const body = (p) => ({ name: p.name, construction: p.construction, revision: p.revision });
   return {
     catalog: (fresh) => api.dealerCatalog(fresh),
     calc: (con) => api.dealerCalc(con),
@@ -78,7 +79,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: { SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -119,10 +120,13 @@ export default {
               </div>
             </div>
           </teleport>
-          <div v-if="!c.item" class="seg seg--xs" title="Размер проёма: изделие = проём − монтажные зазоры − доборы">
+          <div v-if="!c.item" class="seg seg--xs qc-measure" title="Размер проёма: изделие = проём − монтажные зазоры − доборы">
                 <button type="button" :class="{ 'is-active': c.size_mode !== 'opening' }" @click="setMode('product')">Изделие</button>
                 <button type="button" :class="{ 'is-active': c.size_mode === 'opening' }" @click="setMode('opening')">Проём</button>
               </div>
+          <select v-if="!c.item" class="qc-measure-mini" aria-label="Откуда брать размеры" :value="c.size_mode === 'opening' ? 'opening' : 'product'" @change="setMode($event.target.value)" :disabled="orderLocked">
+            <option value="product">Изделие</option><option value="opening">Проём</option>
+          </select>
           <button v-if="vis.contact && (!orderLocked || multiSave) && !(dealer && orderId)" class="qc-jump qc-jump--deal" type="button" @click="openDeal(!dealer && !currentClient && !meta.order_id ? 'client' : 'orders')" :title="destination">
             <span class="q-icon" v-html="quickIcons.contact"></span><b>{{ currentClient?.name || (dealer ? destination : meta.order_id || orderId ? destination : 'Контрагент') }}</b>
           </button>
@@ -187,9 +191,9 @@ export default {
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
           <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap" hidden>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
-          <button v-if="result && !error" type="button" class="quick-total" :disabled="stale" @click="goPrice" title="К деталям цены">
-            <span>{{ stale ? 'Пересчёт…' : 'Цена · ' + qtyNow + ' шт' }} <span aria-hidden="true">↓</span></span>
-            <b v-if="!stale">{{ money(sumAll) }}</b>
+          <button v-if="result && !error" type="button" class="quick-total" :disabled="stale || busy" @click="goPrice" title="К деталям цены">
+            <span>{{ stale || busy ? 'Пересчёт…' : 'Позиция · ' + qtyNow + ' шт' }} <span aria-hidden="true">↓</span></span>
+            <b v-if="!stale && !busy">{{ money(sumAll) }}</b>
           </button>
           <i v-if="barTop" class="tb-break" aria-hidden="true"></i>
           <template v-if="isDoorSystem && !c.item">
@@ -205,11 +209,12 @@ export default {
             <label class="check check--sm bar-check"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
           </template>
         </div>
-        <div v-if="!c.item && !dealer && result && specTabs.length" class="qc-tabline" role="group" aria-label="Раздел панели">
-          <button type="button" :aria-pressed="toolGroup === 'options'" @click="toolGroup = 'options'">Параметры</button>
-          <button type="button" :aria-pressed="toolGroup === 'details'" @click="toolGroup = 'details'">Детали расчёта <small>{{ specTabs.length }}</small></button>
+        <div v-if="!c.item && !dealer && result && specTabs.length" class="qc-tabline qc-groups" role="group" aria-label="Раздел панели">
+          <button type="button" :aria-pressed="toolGroup === 'options'" @click="pop = ''; toolGroup = toolGroup === 'options' ? 'closed' : 'options'">Настройки</button>
+          <button type="button" :aria-pressed="toolGroup === 'details'" @click="pop = ''; toolGroup = toolGroup === 'details' ? 'closed' : 'details'">Состав <small>{{ specTabs.length }}</small></button>
+          <button v-if="canTrial" type="button" :disabled="busy || stale || orderLocked || !!error" @click="openTrial">Проверка норм</button>
         </div>
-        <div class="ctor-bar__chips" :class="{ 'qc-details': !c.item && toolGroup === 'details' && result && specTabs.length, 'qc-options': !c.item && toolGroup !== 'details' }">
+        <div class="ctor-bar__chips" :class="{ 'qc-closed': !dealer && !c.item && toolGroup === 'closed' && result && specTabs.length, 'qc-details': !c.item && toolGroup === 'details' && result && specTabs.length, 'qc-options': !c.item && toolGroup !== 'details' }">
           <!-- Параметры изделия (без подписи): вкладка — название и что выбрано; щелчок — окошко с настройками -->
           <div v-if="!c.item" class="ctor-bar__grp ctor-bar__grp--params" role="group" aria-label="Параметры изделия">
           <div class="bar-drop" :class="{ 'is-open': pop === 'color', 'is-flip': popFlip && pop === 'color' }" @click.stop>
@@ -459,7 +464,51 @@ export default {
 
       <!-- Центр: чертёж -->
       <section class="stage" :class="{ 'is-full': fullView }">
-        <div class="stage__bar" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
+        <system-trial v-if="trial" v-bind="trial" @close="trial = null" @refresh="refreshAll(false)"/>
+        <div ref="priceDock" class="qc-dock qc-top-dims" role="group" aria-label="Размеры изделия">
+          <div class="qc-dims" :class="{ 'qc-pair': stripOn }">
+            <span class="qc-cap">Ширина, мм</span><span class="qc-cap">Высота, мм</span><span v-if="!stripOn" class="qc-cap">Кол-во, шт</span>
+          <template v-if="c.item">
+            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="150" max="6000" step="1" :value="c.width" @change="c.width = Math.max(150, Math.min(6000, Math.round(+$event.target.value) || c.width))"
+                   :title="c.item === 'mosq' ? 'Ширина сетки (рамки), мм' : 'Ширина стеклопакета, мм'">
+            <span class="x">×</span>
+            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="150" max="6000" step="1" :value="c.height" @change="c.height = Math.max(150, Math.min(6000, Math.round(+$event.target.value) || c.height))"
+                   :title="c.item === 'mosq' ? 'Высота сетки (рамки), мм' : 'Высота стеклопакета, мм'">
+            
+          </template>
+          <template v-else>
+          <template v-if="c.size_mode !== 'opening'">
+            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="300" :max="mqDesign ? 20000 : 6000" step="1" :value="c.width" @change="setSize('width', $event.target.value)" title="Ширина изделия, мм">
+            <span class="x">×</span>
+            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="300" :max="mqDesign ? 20000 : 6000" step="1" :value="c.height" @change="setSize('height', $event.target.value)" title="Высота изделия, мм">
+          </template>
+          <template v-else>
+            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="400" :max="mqDesign ? 21000 : 7000" step="1" v-model.lazy.number="c.opening.w" title="Ширина проёма, мм">
+            <span class="x">×</span>
+            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="400" :max="mqDesign ? 21000 : 7000" step="1" v-model.lazy.number="c.opening.h" title="Высота проёма, мм">
+          </template>
+          </template>
+            <div v-if="!stripOn" class="pc-qty" title="Количество одинаковых изделий. Сумма в расчёте — за все штуки">
+              <div class="qty-step">
+                <button type="button" class="qty-step__b" :disabled="qtyNow <= 1" @click="setQty(qtyNow - 1)" aria-label="На одно меньше">−</button>
+                <input type="number" inputmode="numeric" min="1" max="1000" step="1" aria-label="Количество, шт"
+                       :value="qtyNow" @input="setQty($event.target.value)" @change="$event.target.value = qtyNow" @focus="$event.target.select()" @keydown.enter="$event.target.blur()">
+                <button type="button" class="qty-step__b" :disabled="qtyNow >= 1000" @click="setQty(qtyNow + 1)" aria-label="На одно больше">+</button>
+              </div>
+            </div>
+
+          </div>
+          <div v-if="doorPair" class="door-widths">
+            <label v-for="leaf in doorPair" :key="leaf.path" :title="leaf.side + ' створка по наружному габариту, мм'">
+              <span class="qc-cap">{{ leaf.passive ? 'Пассивная' : 'Активная' }}, мм</span>
+              <input type="number" inputmode="numeric" step="1" :disabled="orderLocked || stale" :value="leaf.width"
+                     @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" @change="setLeafWidth(leaf, $event.target)">
+            </label>
+          </div>
+
+
+        </div>
+        <div class="stage__bar" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
           <template v-if="!c.item">
           <div class="seg seg--xs" title="Сторона просмотра">
             <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
@@ -470,6 +519,7 @@ export default {
             <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой</button>
           </div>
           </template>
+          <button class="tool show-more-tools" type="button" :aria-expanded="moreTools" @click="moreTools = !moreTools; pop = ''">{{ moreTools ? 'Свернуть' : 'Ещё' }} {{ moreTools ? '⌃' : '⌄' }}</button>
           <span class="stage__grp">
             <button type="button" class="tool tool--ico" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo" aria-label="Отменить"><span class="q-icon" v-html="quickIcons.undo"></span></button>
             <button type="button" class="tool tool--ico" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo" aria-label="Повторить"><span class="q-icon q-reverse" v-html="quickIcons.undo"></span></button>
@@ -582,6 +632,7 @@ export default {
         <div class="stage__body" :class="{ 'has-strip': stripOn }">
         <!-- Быстрый расчёт: изделия расчёта карточками слева от чертежа; щелчок — открыть, «+» — окно, сетка или стеклопакет -->
         <nav v-if="stripOn" class="prod-strip no-print" aria-label="Изделия расчёта">
+          <div class="prod-summary" v-if="multiTotal"><span>{{ multiTotal.qty }} шт · всего</span><b>{{ multiTotal.miss || multiTotal.wait ? 'Пересчёт…' : money(multiTotal.sum) }}</b></div>
           <div class="prod-strip__list" ref="stripList">
             <div v-for="(p, i) in strip" :key="p.uid" class="prod-card" :class="{ 'is-on': p.on, 'is-wait': p.wait, 'is-err': !!p.err }" role="button" tabindex="0"
                  :aria-current="p.on ? 'true' : null" :title="p.title" @click="switchProd(i)" @keydown.enter.self.prevent="switchProd(i)" @keydown.space.self.prevent="switchProd(i)">
@@ -663,49 +714,6 @@ export default {
           <window-drawing v-else-if="result" :geometry="geo" :edit-nodes="!!(gridOpen && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
-        </div>
-        <div ref="priceDock" class="qc-dock" role="group" aria-label="Размеры, количество и заполнение">
-          <div class="qc-dims" :class="{ 'qc-pair': stripOn }">
-            <span class="qc-cap">Ширина, мм</span><span class="qc-cap">Высота, мм</span><span v-if="!stripOn" class="qc-cap">Кол-во, шт</span>
-          <template v-if="c.item">
-            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="150" max="6000" step="1" :value="c.width" @change="c.width = Math.max(150, Math.min(6000, Math.round(+$event.target.value) || c.width))"
-                   :title="c.item === 'mosq' ? 'Ширина сетки (рамки), мм' : 'Ширина стеклопакета, мм'">
-            <span class="x">×</span>
-            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="150" max="6000" step="1" :value="c.height" @change="c.height = Math.max(150, Math.min(6000, Math.round(+$event.target.value) || c.height))"
-                   :title="c.item === 'mosq' ? 'Высота сетки (рамки), мм' : 'Высота стеклопакета, мм'">
-            
-          </template>
-          <template v-else>
-          <template v-if="c.size_mode !== 'opening'">
-            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="300" :max="mqDesign ? 20000 : 6000" step="1" :value="c.width" @change="setSize('width', $event.target.value)" title="Ширина изделия, мм">
-            <span class="x">×</span>
-            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="300" :max="mqDesign ? 20000 : 6000" step="1" :value="c.height" @change="setSize('height', $event.target.value)" title="Высота изделия, мм">
-          </template>
-          <template v-else>
-            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="400" :max="mqDesign ? 21000 : 7000" step="1" v-model.lazy.number="c.opening.w" title="Ширина проёма, мм">
-            <span class="x">×</span>
-            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="400" :max="mqDesign ? 21000 : 7000" step="1" v-model.lazy.number="c.opening.h" title="Высота проёма, мм">
-          </template>
-          </template>
-            <div v-if="!stripOn" class="pc-qty" title="Количество одинаковых изделий. Сумма в расчёте — за все штуки">
-              <div class="qty-step">
-                <button type="button" class="qty-step__b" :disabled="qtyNow <= 1" @click="setQty(qtyNow - 1)" aria-label="На одно меньше">−</button>
-                <input type="number" inputmode="numeric" min="1" max="1000" step="1" aria-label="Количество, шт"
-                       :value="qtyNow" @input="setQty($event.target.value)" @change="$event.target.value = qtyNow" @focus="$event.target.select()" @keydown.enter="$event.target.blur()">
-                <button type="button" class="qty-step__b" :disabled="qtyNow >= 1000" @click="setQty(qtyNow + 1)" aria-label="На одно больше">+</button>
-              </div>
-            </div>
-
-          </div>
-          <div v-if="doorPair" class="door-widths">
-            <label v-for="leaf in doorPair" :key="leaf.path" :title="leaf.side + ' створка по наружному габариту, мм'">
-              <span class="qc-cap">{{ leaf.passive ? 'Пассивная' : 'Активная' }}, мм</span>
-              <input type="number" inputmode="numeric" step="1" :disabled="orderLocked || stale" :value="leaf.width"
-                     @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" @change="setLeafWidth(leaf, $event.target)">
-            </label>
-          </div>
-
-
         </div>
         <label v-if="c.sketch_note != null" class="sketch-memo">Замечания к эскизу
           <input v-model.trim="c.sketch_note" maxlength="500" :disabled="orderLocked" placeholder="Текст для проверки при расчёте">
@@ -1558,6 +1566,7 @@ export default {
           <!-- Несколько изделий: итог по всем карточкам; «Сохранить» кладёт их все в один заказ -->
           <p v-if="multiTotal" class="multi-total" :title="multiTotal.miss ? 'Ещё считаются: ' + multiTotal.miss + ' — сумма уточнится' : 'Сумма всех изделий расчёта с количеством'">
             Всего: <b>{{ multiTotal.n }}</b> {{ multiTotal.nWord }} · <b>{{ multiTotal.qty }}</b> шт · <b>{{ money(multiTotal.sum) }}</b><i v-if="multiTotal.miss || multiTotal.wait" class="calc-wait">считаем</i></p>
+          <button v-if="saveConflict && !multiSave && !orderLocked" type="button" class="btn btn--sm" :disabled="saving" @click="saveAsNew">Сохранить отдельной копией</button>
           <p v-if="saveStep" class="save-step" role="status">{{ saveStep }}</p>
           <!-- После обновления страницы открылся несохранённый вариант — тихой строкой у «Сохранить», а не плашкой над ценой -->
           <p v-if="draftRestored && !multiSave" class="draft-note" title="Страницу обновили до сохранения — открыт последний несохранённый вариант этого расчёта">↺ не сохранено
@@ -2079,7 +2088,10 @@ export default {
     const route = useRoute();
     const router = useRouter();
     // ----- Дилер: цена дилера и его заказы (/dealer/*), без технических вкладок, наценок, правки цен и состава фурнитуры -----
+    const scoped = draftScope(auth.user);
     const dealer = auth.user?.role === 'dealer';
+    let revision = null;
+    const saveConflict = ref(false);
     /** Имя клиента дилера для нового черновика (необязательно). */
     const dealEnd = ref('');
     const capi = dealer ? dealerApi(() => dealEnd.value) : api;
@@ -2143,6 +2155,7 @@ export default {
     const LOCK_MSG = dealer ? 'Заказ уже отправлен — изделия в нём меняет менеджер завода' : 'Заказ закрыт замком — снимите замок, чтобы изменить';
     /** Сервер отказал из-за замка (поставили, пока изделие было открыто) — включить замок и на экране. */
     function lockedNow(e) {
+      if (e?.errors?.revision) return;
       if (e?.status !== 423 && !(dealer && e?.status === 409)) return; // у дилера 409 — заказ уже отправлен (как замок)
       // быстрый расчёт: замок на другом заказе, куда сохраняли, — убрать его из списка и выбрать заново
       const tgt = meta.order_id;
@@ -2235,7 +2248,15 @@ export default {
       meta.order_id = multiSave.value ? 'new' : '';
       orderQuery.value = '';
     }
-    const toolGroup = ref('options');
+    const trial = ref(null);
+    const canTrial = computed(() => !dealer && can('rules') && !c.value?.item && !isFacadeSystem.value);
+    function openTrial() {
+      if (!canTrial.value || !curSys.value || orderLocked.value || busy.value || stale.value) return;
+      pop.value = '';
+      trial.value = { construction: JSON.parse(JSON.stringify(withMk(c.value, activeMk.value))), system: curSys.value };
+    }
+    const moreTools = ref(false);
+    const toolGroup = ref(typeof matchMedia === 'function' && matchMedia('(max-width: 600px)').matches ? 'closed' : 'options');
     const priceDock = ref(null);
     function jumpSize() {
       priceDock.value?.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
@@ -6433,7 +6454,7 @@ export default {
           : 'Коммерческое предложение по этому расчёту. Пока расчёт не сохранён в заказ — КП по экрану, ' + who;
     });
     // КП по экрану: у дилера — своя страница (/dealer/kp) и свой ключ в памяти браузера; клиент — его клиент, наценка — его
-    const KP_KEY = dealer ? 'kp.dealer' : 'kp.draft';
+    const KP_KEY = scoped(dealer ? 'kp.dealer' : 'kp.draft');
     const KP_URL = dealer ? '/dealer/kp' : '/calc/kp';
     const kpExtra = () => (dealer ? { client: dealOrder.value?.client_name || dealEnd.value || '', markup_pct: dealerMk.value, order_number: dealOrder.value?.number || '' } : objDraft());
     /** Позиция КП по ответу расчёта: название, количество, сумма и эскиз с описанием. */
@@ -6477,7 +6498,7 @@ export default {
       } else items = [dwgItem(meta.name, result.value)];
       const od = objDraft() || {};
       try {
-        localStorage.setItem('drawing.draft', JSON.stringify({ ts: new Date().toISOString(), manager: auth.user?.name || '', client: od.client || '', address: od.address || '', items }));
+        localStorage.setItem(scoped('drawing.draft'), JSON.stringify({ ts: new Date().toISOString(), manager: auth.user?.name || '', client: od.client || '', address: od.address || '', items }));
       } catch {
         win?.close();
         saveOk.value = false;
@@ -6564,6 +6585,10 @@ export default {
     async function save(asNew = false, back = false) {
       if (saving.value) return;
       if (multiSave.value) return saveMulti();
+      if (saveConflict.value && asNew !== true) {
+        saveMsg.value = 'У позиции есть более новая версия. Сохраните свою отдельной копией.';
+        return;
+      }
       if (calcFailed || stale.value || busy.value || !result.value) {
         saveOk.value = false;
         saveMsg.value = calcFailed ? 'Исправьте ошибку расчёта перед сохранением.' : 'Дождитесь пересчёта изделия и сохраните ещё раз.';
@@ -6593,9 +6618,12 @@ export default {
         const submitted = JSON.stringify(payload.construction);
         if (!target && dealClient.value?.name) payload.client = dealClient.value.name;
         if (upd) {
-          await capi.updateCalculation(id, payload);
+          const r = await capi.updateCalculation(id, { ...payload, revision });
+          revision = r.data.revision;
         } else {
-          id = (await capi.createCalculation(payload)).data.id;
+          const r = await capi.createCalculation(payload);
+          id = r.data.id;
+          revision = r.data.revision;
         }
         if (mk != null && noMk(c.value)) c.value[dealer ? 'dealer_markup_pct' : 'markup_pct'] = mk;
         calcHome.value = target || null;
@@ -6603,6 +6631,7 @@ export default {
         saveMsg.value = 'Сохранено';
         savedItem.value = { total: +t.value.price_total || 0, qty: +t.value.quantity || 1 };
         clearDraft();
+        saveConflict.value = false;
         savedName = payload.name;
         draftError.value = '';
         savedJson = submitted;
@@ -6625,6 +6654,7 @@ export default {
         }
       } catch (e) {
         saveOk.value = false;
+        saveConflict.value = !!e.errors?.revision && !!calcId.value && !orderLocked.value;
         saveMsg.value = e.errors?.name || e.message;
         lockedNow(e);
       } finally {
@@ -6641,7 +6671,7 @@ export default {
     let entryCalcId = null;
     let entryOrderId = null;
     // у дилера — свои черновики (ctor.draft:d…): номера его заказов и изделий — из его раздела
-    const draftKey = () => `ctor.draft:${dealer ? 'd' : ''}${entryOrderId || ''}:${entryCalcId || 'new'}`;
+    const draftKey = () => scoped(`ctor.draft:${dealer ? 'd' : ''}${entryOrderId || ''}:${entryCalcId || 'new'}`);
     sweepDrafts();
     const draftRestored = ref(false);
     let draftBase = 'new';
@@ -6685,7 +6715,7 @@ export default {
       try {
         const changed = json !== savedJson || meta.name !== savedName;
         if (!changed && !draftRestored.value) localStorage.removeItem(draftKey());
-        else if (changed) localStorage.setItem(draftKey(), JSON.stringify({ base: draftBase, c: c.value, name: meta.name, order_id: meta.order_id, ts: Date.now() }));
+        else if (changed) localStorage.setItem(draftKey(), JSON.stringify({ revision: typeof revision === 'string' ? revision : null, base: draftBase, c: c.value, name: meta.name, order_id: meta.order_id, ts: Date.now() }));
         draftError.value = '';
       } catch { draftFailed(); }
     }
@@ -6710,6 +6740,7 @@ export default {
     let loadTok = 0; // номер загрузки: ответы прежней (адрес уже сменили) не применяем
 
     async function load() {
+      saveConflict.value = false;
       draftOff = true; // до конца загрузки: отложенная запись прежнего изделия не ляжет под ключ нового адреса
       clearTimeout(draftTimer);
       entryCalcId = route.params.id || null;
@@ -6746,6 +6777,7 @@ export default {
           calcLocked.value = !!(r.order_locked ?? data.order_locked) || !!own?.locked_at;
           savedItem.value = { total: +data.total_price || 0, qty: +data.quantity || 1 };
           if (calcLocked.value && !orderId.value) dealClient.value = own?.client_id ? { id: own.client_id, name: own.client_name, phone: own.client_phone } : null;
+          revision = data.revision || null;
           calcId.value = data.id;
           calcHome.value = data.order_id || null;
           meta.name = data.name;
@@ -6757,6 +6789,7 @@ export default {
           calcLocked.value = false;
           calcOrder.value = null;
           savedItem.value = null;
+          revision = null;
           calcId.value = null;
           calcHome.value = null;
           meta.order_id = '';
@@ -6772,7 +6805,14 @@ export default {
         // под замком черновик не подставляем (и не стираем — пригодится после снятия замка)
         const dr = orderLocked.value ? null : readDraft();
         const dc = dr?.c ? fixDicts(dr.c) : null;
-        if (dc && (dr.base === draftBase || dr.base === rawBase) && (JSON.stringify(dc) !== savedJson || (typeof dr.name === 'string' && dr.name !== savedName))) {
+        const conflict = dc && dr.revision && revision && dr.revision !== revision;
+        if (dc && (conflict || dr.base === draftBase || dr.base === rawBase) && (JSON.stringify(dc) !== savedJson || (typeof dr.name === 'string' && dr.name !== savedName))) {
+          if (conflict) {
+            revision = dr.revision;
+            saveConflict.value = true;
+            saveOk.value = false;
+            saveMsg.value = 'Открыт ваш черновик. На сервере уже другая версия. Сохраните копию или верните сохранённое.';
+          }
           c.value = dc;
           if (typeof dr.name === 'string') meta.name = dr.name;
           // заказ из черновика — если на нём с тех пор не поставили замок
@@ -6975,6 +7015,8 @@ export default {
       p.name = meta.name;
       p.ver = verNow(p); // версия на сервере, на которой основаны правки (до обновления calcId / saved)
       p.calcId = calcId.value;
+      p.conflict = saveConflict.value;
+      p.revision = revision;
       p.savedName = savedName;
       p.saved = savedJson;
       p.base = draftBase;
@@ -7081,6 +7123,8 @@ export default {
       // ответ в карточке с другой наценкой объектов (сменили «куда») — тот же запрос не пропускать: пересчитать
       sentJson = resMk === activeMk.value ? resBody : '';
       lastGood.value = resBody;
+      saveConflict.value = !!p.conflict;
+      revision = p.revision || null;
       savedName = p.savedName ?? p.name;
       savedJson = p.saved;
       draftBase = p.base || hashStr(p.saved);
@@ -7290,7 +7334,7 @@ export default {
     const entryKey = () => String(entryCalcId || 'new');
     // Черновик списка: ctor.draft::multi:new (или :multi:<id>) — все изделия и какое открыто (обновили страницу — список на месте).
     // Свой у каждого адреса: список, начатый с сохранённого расчёта, не затирает список «нового расчёта».
-    const multiKey = () => `ctor.draft:${dealer ? 'd' : ''}${entryOrderId || ''}:multi:${entryKey()}`;
+    const multiKey = () => scoped(`ctor.draft:${dealer ? 'd' : ''}${entryOrderId || ''}:multi:${entryKey()}`);
     const readMulti = () => { try { return JSON.parse(localStorage.getItem(multiKey())); } catch { return null; } };
     const clearMulti = () => { try { localStorage.removeItem(multiKey()); } catch { /* приватный режим */ } };
     function queueDraft() {
@@ -7302,7 +7346,7 @@ export default {
     function writeMulti() {
       const items = prods.value.map((p, i) => {
         const on = i === prodIdx.value;
-        return { name: on ? meta.name : p.name, c: on ? c.value : p.c, calcId: on ? calcId.value : p.calcId, orderOf: p.orderOf,
+        return { revision: on ? revision : p.revision, name: on ? meta.name : p.name, c: on ? c.value : p.c, calcId: on ? calcId.value : p.calcId, orderOf: p.orderOf,
           home: on ? calcHome.value : p.home, base: on ? draftBase : p.base, ver: on ? verNow(p) : p.ver };
       });
       try {
@@ -7318,14 +7362,14 @@ export default {
       prevTarget = null;
       if (orderId.value) { prods.value = []; prodIdx.value = 0; return; }
       prods.value = [mkProd({ name: meta.name, calcId: calcId.value, orderOf: calcId.value && meta.order_id && meta.order_id !== 'new' ? meta.order_id : null, home: calcId.value ? calcHome.value : null,
-        savedName, saved: savedJson, base: draftBase, ver: calcId.value ? verOf(savedJson) : '', locked: calcLocked.value, lockOrder: calcOrder.value, savedItem: savedItem.value })];
+        conflict: saveConflict.value, revision, savedName, saved: savedJson, base: draftBase, ver: calcId.value ? verOf(savedJson) : '', locked: calcLocked.value, lockOrder: calcOrder.value, savedItem: savedItem.value })];
       prodIdx.value = 0;
       const md = readMulti();
       if (md && Array.isArray(md.items) && md.items.length > 1 && md.entry === entryKey()) restoreMulti(md);
     }
     function restoreMulti(md) {
       const list = md.items.filter((x) => x && x.c && typeof x.c === 'object' && x.c.root)
-        .map((x) => mkProd({ name: String(x.name || ''), c: fixDicts(x.c), calcId: x.calcId || null, orderOf: x.orderOf || null, home: x.calcId ? x.home ?? x.orderOf ?? null : null, base: x.base || '', ver: x.ver || '' }));
+        .map((x) => mkProd({ revision: x.revision, name: String(x.name || ''), c: fixDicts(x.c), calcId: x.calcId || null, orderOf: x.orderOf || null, home: x.calcId ? x.home ?? x.orderOf ?? null : null, base: x.base || '', ver: x.ver || '' }));
       if (list.length < 2) return;
       // расчёт с адреса уже загружен: его замок и сохранённая версия — из ответа сервера
       const own = calcId.value && list.find((p) => String(p.calcId) === String(calcId.value));
@@ -7334,9 +7378,9 @@ export default {
         const v = verOf(savedJson);
         // Список записан поверх другой версии: расчёт с тех пор сохранили в другом месте (в заказе, на другом компьютере) —
         // копия из черновика устарела, берём с сервера (как черновик одного изделия: применяется только к той же версии)
-        outdated = own.ver ? own.ver !== v : own.base !== draftBase && own.base !== rawBase;
-        if (outdated) Object.assign(own, { c: toRaw(c.value), name: meta.name });
-        Object.assign(own, { locked: calcLocked.value, lockOrder: calcOrder.value, savedItem: savedItem.value, saved: savedJson, base: draftBase, ver: v, home: calcHome.value });
+        outdated = own.revision ? own.revision !== revision : own.ver ? own.ver !== v : own.base !== draftBase && own.base !== rawBase;
+        if (outdated && !own.revision) Object.assign(own, { c: toRaw(c.value), name: meta.name });
+        Object.assign(own, { conflict: outdated && !!own.revision, revision: own.revision || revision, locked: calcLocked.value, lockOrder: calcOrder.value, savedItem: savedItem.value, saved: savedJson, base: draftBase, ver: v, home: calcHome.value });
       }
       prods.value = list;
       prevTarget = md.order_was ?? null;
@@ -7346,7 +7390,7 @@ export default {
       activate(Math.min(Math.max(0, Math.floor(+md.idx) || 0), list.length - 1));
       if (outdated) {
         saveOk.value = false;
-        saveMsg.value = `«${own.name || 'Расчёт'}» после этого изменили в другом месте — в его карточке сохранённая версия, несохранённые правки этого изделия не применены`;
+        saveMsg.value = own.conflict ? 'У позиции есть более новая версия. Правки остаются в карточке. Создайте копию перед сохранением.' : `«${own.name || 'Расчёт'}» после этого изменили в другом месте — в его карточке сохранённая версия, несохранённые правки этого изделия не применены`;
       }
     }
 
@@ -7395,23 +7439,21 @@ export default {
             const r = await capi.getCalculation(p.calcId).catch((e) => { if (e?.status === 404) return null; throw e; });
             const srv = r?.data;
             if (!srv || (srv.order_id && String(srv.order_id) !== String(target))) put = false; // удалён или уже в другом заказе — копией в этот
-            else if (p.ver && verOf(JSON.stringify(srv.construction)) !== p.ver) {
-              const fresh = fixDicts(srv.construction);
-              Object.assign(p, { c: fresh, name: srv.name || p.name, saved: JSON.stringify(fresh), res: null, resKey: '', failKey: '', hist: null });
-              p.base = hashStr(p.saved);
-              p.ver = verOf(p.saved);
-              if (on) activate(k); else warmUp();
-              throw new Error('его изменили в другом месте — в карточке теперь сохранённая версия, проверьте и нажмите «Сохранить» ещё раз');
+            else if (p.revision ? srv.revision !== p.revision : p.ver && verOf(JSON.stringify(srv.construction)) !== p.ver) {
+              throw new Error('изделие уже изменено. Ваши правки оставлены в списке. Создайте копию карточки и уберите устаревшую позицию.');
             }
+            if (put) p.revision = srv.revision;
             if (put) home = srv.order_id || null;
           }
           // В объект: изделию без своей наценки, которого в этом заказе ещё нет, — наценка объектов (как на экране и на сервере).
           // Только в тело запроса; в изделие — после сохранения (сбой или замок не оставят её «своей»)
           const mk = objMk != null && noMk(con) && !(put && home != null && String(home) === String(target)) ? objMk : null;
           const payload = { name: p.name, construction: withMk(con, mk), order_id: Number(target) };
-          if (put) await capi.updateCalculation(p.calcId, payload);
+          if (put) p.revision = (await capi.updateCalculation(p.calcId, { ...payload, revision: p.revision })).data.revision;
           else {
-            p.calcId = (await capi.createCalculation(payload)).data.id;
+            const created = (await capi.createCalculation(payload)).data;
+            p.calcId = created.id;
+            p.revision = created.revision;
             p.locked = false;
             if (on) { calcId.value = p.calcId; calcLocked.value = false; }
           }
@@ -7422,7 +7464,7 @@ export default {
           p.saved = JSON.stringify(con);
           p.base = hashStr(p.saved);
           p.ver = verOf(p.saved);
-          if (on) { savedJson = p.saved; draftBase = p.base; }
+          if (on) { saveConflict.value = false; revision = p.revision; savedJson = p.saved; draftBase = p.base; }
         }
         draftOff = true;
         clearTimeout(draftTimer);
@@ -7466,9 +7508,9 @@ export default {
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)
       dealer, dealEnd, P, dealerMk, retailAll: computed(() => (+t.value.quantity === qtyNow.value && t.value.retail_total != null ? +t.value.retail_total
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
-      draftError, draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
+      saveConflict, draftError, draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      priceDock, jumpSize, orderLabel, toolGroup, currentClient, destination, dealDialog, orderInput, orderQuery, matchingOrders, dealOrder, openDeal, showOrders, chooseContact, chooseOrder, closeDeal, clearDeal, dealVisible,
+      moreTools, canTrial, openTrial, trial, priceDock, jumpSize, orderLabel, toolGroup, currentClient, destination, dealDialog, orderInput, orderQuery, matchingOrders, dealOrder, openDeal, showOrders, chooseContact, chooseOrder, closeDeal, clearDeal, dealVisible,
       wideTop, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,

@@ -90,7 +90,17 @@ final class Audit
             case 'update':
                 if (!$ch) throw new HttpException('Нечего отменять', 422);
                 $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($ch)));
-                $pdo->prepare("UPDATE $t SET $set WHERE id = ?")->execute([...array_map(fn($v) => $v[0], array_values($ch)), $eid]);
+                $args = [...array_map(fn($v) => $v[0], array_values($ch)), $eid];
+                $guard = '';
+                if ($e['entity'] === 'systems') {
+                    foreach ($ch as $field => $change) {
+                        $guard .= " AND `$field` <=> ?";
+                        $args[] = $change[1];
+                    }
+                }
+                $q = $pdo->prepare("UPDATE $t SET $set WHERE id = ?$guard");
+                $q->execute($args);
+                if ($guard && !$q->rowCount()) throw new HttpException('После этой правки параметр менялся. Откройте историю системы.', 409);
                 break;
             case 'delete':
                 if (!$ch) throw new HttpException('Нечего вернуть', 422);

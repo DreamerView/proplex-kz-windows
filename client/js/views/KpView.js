@@ -1,3 +1,5 @@
+import { auth as draftAuth } from '../auth.js';
+import { draftScope } from '../draftScope.js';
 import { ref, computed, onMounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
@@ -216,7 +218,7 @@ export default {
      */
     function readDraft() {
       let d = null;
-      try { d = JSON.parse(localStorage.getItem('kp.draft')); } catch { /* приватный режим */ }
+      try { d = JSON.parse(localStorage.getItem(draftScope(draftAuth.user)('kp.draft'))); } catch { /* приватный режим */ }
       return d;
     }
     function draftKp(d, head) {

@@ -1022,7 +1022,7 @@ final class DealerController
     /** Тело сохранения позиции: название и конструкция дилера (по обычной цене), заказ — этот. */
     private static function itemIn(array $in, int $orderId): array
     {
-        return ['name' => (string)($in['name'] ?? ''), 'order_id' => $orderId, 'construction' => self::clean($in['construction'] ?? null, self::installOn())];
+        return ['revision' => $in['revision'] ?? null, 'name' => (string)($in['name'] ?? ''), 'order_id' => $orderId, 'construction' => self::clean($in['construction'] ?? null, self::installOn())];
     }
 
     /** GET /dealer/items/{id} — конструкция для правки в конструкторе (без наценок и своих цен). */
@@ -1031,7 +1031,7 @@ final class DealerController
         $d = self::current();
         $it = self::findItem($d, (int)$p['id']);
         $locked = !empty($it['locked_at']);
-        return ['data' => ['id' => (int)$it['id'], 'order_id' => (int)$it['order_id'], 'position' => (int)$it['position'], 'name' => $it['name'], 'quantity' => (int)$it['quantity'],
+        return ['data' => ['revision' => CalcController::revision($it), 'id' => (int)$it['id'], 'order_id' => (int)$it['order_id'], 'position' => (int)$it['position'], 'name' => $it['name'], 'quantity' => (int)$it['quantity'],
                 'construction' => self::clean(json_decode((string)$it['construction'], true) ?: [], self::installOn()),
                 'can_edit' => self::isDraft($it) && !$locked, 'order_locked' => $locked],
             'order_locked' => $locked];

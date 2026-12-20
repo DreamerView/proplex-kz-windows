@@ -269,6 +269,54 @@ final class AdminController
         return $row;
     }
 
+    /** Проверяем одну норму на том же движке, с теми же правами и округлением, что и при записи. */
+    public static function trial(Request $r): array
+    {
+        \App\Auth::need('rules');
+        $body = $r->json();
+        $c = $body['construction'] ?? null;
+        $key = (string)($body['field'] ?? '');
+        $input = $body['value'] ?? null;
+        $id = (int)($c['system_id'] ?? 0);
+        $fields = ['frame_h', 'sash_h', 'mullion_h', 'sash_overlap', 'glass_bite', 'glass_gap', 'bead_add',
+            'shtulp_gap', 'shtulp_add', 'mullion_add', 'reinf_inset', 'weld_allow', 'bead_butt', 'threshold_add'];
+        if (!$id || !is_array($c) || !in_array($key, $fields, true) || !is_numeric($input)) {
+            throw new HttpException('Выберите систему и укажите число в миллиметрах', 422);
+        }
+        $raw = self::row('systems', $id)['data'];
+        $patch = self::clean('systems', [$key => $input], false);
+        $min = $key === 'shtulp_add' ? -200 : (in_array($key, ['frame_h','sash_h','mullion_h'], true) ? 1 : 0);
+        if (!isset($patch[$key]) || (float)$patch[$key] !== (float)$input || $input < $min || $input > 500) {
+            throw new HttpException('Проверьте диапазон и точность параметра', 422);
+        }
+        $a = new \App\Calc\Catalog();
+        $b = new \App\Calc\Catalog();
+        $b->trial($id, $patch);
+        $calc = static function ($cat) use ($c) {
+            $result = \App\Auth::hideCost((new \App\Calc\Engine($cat))->calculate($c));
+            $fills = [];
+            foreach ($result['geometry']['cells'] ?? [] as $cell) {
+                $g = $cell['glass'] ?? [];
+                if (isset($g['w'], $g['h'])) $fills[] = $g['w'].' × '.$g['h'];
+            }
+            $lines = [];
+            foreach ($result['bom'] as $r) {
+                $k = trim(($r['sku'] ?? '').' '.$r['name']).' · '.$r['unit'];
+                $lines[$k] = ($lines[$k] ?? 0) + (float)($r['net'] ?? $r['qty']);
+            }
+            $cuts = [];
+            foreach ($result['cuts'] as $row) {
+                $k = ($row['sku'] ?: $row['name']).' · '.$row['whip'].' мм';
+                $cuts[$k] = ($cuts[$k] ?? 0) + $row['whips'];
+            }
+            return ['fills' => $fills, 'lines' => $lines, 'cuts' => $cuts,
+                'price' => $result['totals']['price_total'], 'cost' => $result['totals']['cost_total'] ?? null,
+                'warnings' => $result['warnings'] ?? []];
+        };
+        return ['before' => $calc($a), 'after' => $calc($b), 'original' => $raw[$key],
+            'effective' => $a->system($id)[$key], 'value' => $patch[$key]];
+    }
+
     public static function update(Request $r, array $p): array
     {
         $id = (int)$p['id'];
@@ -310,7 +358,18 @@ final class AdminController
         if ($data) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($data)));
             try {
-                Database::pdo()->prepare('UPDATE ' . self::table($p['table']) . " SET $set WHERE id = ?")->execute([...array_values($data), $id]);
+                $where = '';
+                $args = [...array_values($data), $id];
+                $body = $r->json();
+                if ($p['table'] === 'systems' && array_key_exists('_expected', $body)) {
+                    if (count($data) !== 1) throw new HttpException('Выберите один параметр', 422);
+                    $field = array_key_first($data);
+                    $where = " AND `$field` <=> ?";
+                    $args[] = $body['_expected'];
+                }
+                $q = Database::pdo()->prepare('UPDATE ' . self::table($p['table']) . " SET $set WHERE id = ?$where");
+                $q->execute($args);
+                if ($where && !$q->rowCount()) throw new HttpException('Значение изменилось или уже установлено. Повторите сравнение.', 409);
             } catch (\PDOException $e) {
                 throw self::dbError($e);
             }

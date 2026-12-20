@@ -160,6 +160,7 @@ export const api = {
     }
     return catP;
   },
+  trial: (input) => request('POST', '/calc/trial', input),
   calc: (construction) => request('POST', '/calc', construction),
 
   listCalculations: (offset = 0) => request('GET', offset ? '/calculations?offset=' + Number(offset) : '/calculations'),

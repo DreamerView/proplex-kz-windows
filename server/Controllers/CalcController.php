@@ -60,6 +60,7 @@ final class CalcController
     public static function show(Request $r, array $p): array
     {
         $row = self::find((int)$p['id']);
+        $row['revision'] = self::revision($row);
         $row['construction'] = json_decode($row['construction'], true);
         $row['snapshot'] = null;
         $row['frozen'] = null; // зафиксированный расчёт большой — в конструктор не нужен
@@ -89,17 +90,44 @@ final class CalcController
      */
     public static function saveItem(array $in, ?int $id = null, ?\Closure $check = null): array
     {
-        $old = $id ? self::find($id) : null;
+        $db = Database::pdo();
+        $own = !$db->inTransaction();
+        if ($own) $db->beginTransaction();
+        try {
+            $saved = self::writeItem($in, $id, $check);
+            if ($own) $db->commit();
+            return $saved;
+        } catch (\Throwable $e) {
+            if ($own && $db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+    }
+
+    /** Один формат версии для карточки сотрудника и дилера, до преобразования конструкции. */
+    public static function revision(array $row): string
+    {
+        return hash('sha256', json_encode([(int)$row['id'], (int)$row['order_id'], $row['name'], $row['construction']], JSON_THROW_ON_ERROR));
+    }
+
+    private static function writeItem(array $in, ?int $id, ?\Closure $check): array
+    {
+        $old = $id ? self::find($id, true) : null;
+        if ($old && isset($in['revision']) && $in['revision'] !== self::revision($old)) {
+            throw new HttpException('Изделие изменено другим сотрудником. Сохраните свои правки отдельной копией или откройте актуальную версию.', 409, ['revision' => 'Позиция уже изменена']);
+        }
         if ($old && $old['order_id']) \App\Orders::assertUnlocked((int)$old['order_id']); // откуда (куда — в payload)
         [$d, $result] = self::payload($in, $old, $check);
         if ($old) {
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
             Database::pdo()->prepare('UPDATE ' . Database::table('calculations') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
             self::afterSave($id, $d, 'update', $old, $result);
-            return ['id' => $id, 'order_id' => $d['order_id']];
+            return ['id' => $id, 'order_id' => $d['order_id'], 'revision' => self::revision(self::find($id))];
         }
         if ($d['order_id']) {
-            $s = Database::pdo()->prepare('SELECT COALESCE(MAX(position), 0) + 1 FROM ' . Database::table('calculations') . ' WHERE order_id = ?');
+            $lock = Database::pdo()->prepare('SELECT id FROM ' . Database::table('orders') . ' WHERE id = ? FOR UPDATE');
+            $lock->execute([$d['order_id']]);
+            if (!$lock->fetchColumn()) throw new HttpException('Заказ не найден', 404);
+            $s = Database::pdo()->prepare('SELECT COALESCE(MAX(position), 0) + 1 FROM ' . Database::table('calculations') . ' WHERE order_id = ? FOR UPDATE');
             $s->execute([$d['order_id']]);
             $d['position'] = (int)$s->fetchColumn();
         }
@@ -109,7 +137,7 @@ final class CalcController
             . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($d));
         $newId = (int)Database::pdo()->lastInsertId();
         self::afterSave($newId, $d, 'create', null, $result);
-        return ['id' => $newId, 'order_id' => $d['order_id']];
+        return ['id' => $newId, 'order_id' => $d['order_id'], 'revision' => self::revision(self::find($newId))];
     }
 
     public static function destroy(Request $r, array $p): array
@@ -152,7 +180,13 @@ final class CalcController
             if (abs((float)$d['total_price'] - (float)$old['total_price']) < 0.005 && abs((float)$d['total_cost'] - (float)$old['total_cost']) < 0.005
                 && $d['snapshot'] === $old['snapshot']) continue;
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
-            Database::pdo()->prepare('UPDATE ' . Database::table('calculations') . " SET $set WHERE id = ?")->execute([...array_values($d), (int)$old['id']]);
+            $q = Database::pdo()->prepare('UPDATE ' . Database::table('calculations') .
+                " SET $set WHERE id = ? AND order_id = ? AND BINARY name = BINARY ? AND BINARY construction = BINARY ?");
+            $q->execute([...array_values($d), (int)$old['id'], $oid, $old['name'], $old['construction']]);
+            if (!$q->rowCount()) {
+                $errors[] = ['id' => (int)$old['id'], 'name' => $old['name'], 'error' => 'Позиция уже изменена. Обновите заказ.'];
+                continue;
+            }
             self::afterSave((int)$old['id'], $d, 'update', $old);
             $changed[] = ['id' => (int)$old['id'], 'name' => $old['name'], 'was' => (float)$old['total_price'], 'now' => (float)$d['total_price']];
         }
@@ -244,9 +278,9 @@ final class CalcController
         if (\App\Orders::isFrozen($oid)) \App\Orders::freezeItem($id, null, $result);
     }
 
-    private static function find(int $id): array
+    private static function find(int $id, bool $lock = false): array
     {
-        $stmt = Database::pdo()->prepare('SELECT * FROM ' . Database::table('calculations') . ' WHERE id = ?');
+        $stmt = Database::pdo()->prepare('SELECT * FROM ' . Database::table('calculations') . ' WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$id]);
         return $stmt->fetch() ?: throw new HttpException('Позиция не найдена', 404);
     }

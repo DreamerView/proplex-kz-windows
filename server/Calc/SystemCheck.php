@@ -45,6 +45,9 @@ final class SystemCheck
         foreach ($arts as $a) $by[$a['role']][] = $a;
         $fmt = fn($v) => str_replace('.', ',', rtrim(rtrim(number_format((float)$v, 2, '.', ''), '0'), '.'));
 
+        if (Catalog::needsProfileSource($sys)) {
+            $this->add('warn', 'Геометрия', 'Указаны стартовые высоты 63 / 77 / 82 мм. Сверьте с сечением 70 мм и заполните источник данных.');
+        }
         // ----- Геометрия -----
         $miss = [];
         foreach (['depth_mm' => 'глубина', 'frame_h' => 'высота рамы', 'sash_h' => 'высота створки', 'mullion_h' => 'высота импоста', 'glass_max' => 'стеклопакет до'] as $k => $n) {

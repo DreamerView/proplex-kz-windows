@@ -1,3 +1,4 @@
+import { proplex, extensionEnd } from '../proplex.js';
 import { bindPinch } from '../viewZoom.js';
 import { glassColor, glassLook, LOOK_TONES } from '../glassKind.js';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
@@ -286,7 +287,13 @@ export default {
         // Добор сверху / снизу во всю ширину — по кускам на каждый блок эркера
         const horiz = a.side === 'top' || a.side === 'bottom' || a.w > a.h * 3;
         for (const sp of horiz ? spans(a.x, a.x + aw, a.y + a.h / 2) : [{ a: a.x, b: a.x + aw, grp: grpOf(a.x + aw / 2, a.y + a.h / 2) }]) {
-          out.push(...face(sp.a * K, a.y * K, (sp.b - sp.a) * K, h, -D / 2, D, colIn.value).map((f) => ({ ...f, title: a.name, grp: sp.grp })));
+          const faces = face(sp.a * K, a.y * K, (sp.b - sp.a) * K, h, -D / 2, D, colIn.value);
+          const section = proplex(a.sku);
+          if (section?.name === 'Расширитель' && /проплекс|proplex/i.test(a.name || '')) {
+            const end = extensionEnd(section,a.side);
+            for (const i of horiz ? [1,2] : [3,4]) faces[i].style.background = end;
+          }
+          out.push(...faces.map((f) => ({ ...f, title: a.name, grp: sp.grp })));
         }
       }
       // Соединители блоков в объёме: вставка между рамами на всю глубину + накладки изнутри/снаружи

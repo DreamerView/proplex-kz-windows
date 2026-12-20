@@ -1,7 +1,9 @@
 import {ref,computed,watch} from 'vue';
 import {basisImage,materialPhoto} from '../materialPhoto.js';
 
+import ProplexViewer from './ProplexViewer.js';
 export default {
+  components:{ProplexViewer},
   props:['sku','name','photos','slot'],
   template:`
     <button type="button" class="part-thumb" @click.stop="viewer.showModal()" :title="tip" :aria-label="tip+' '+(sku||name)">
@@ -14,6 +16,7 @@ export default {
       <img v-if="src && !broken" :src="src" loading="lazy" :alt="name" referrerpolicy="no-referrer" @error="failed">
       <p v-if="!src || broken">Нет изображения для этого артикула.</p>
       <small v-else>{{own?'Ваше фото':catalog?'Каталог ПРОПЛЕКС · BASIS':info.kind}}</small>
+      <proplex-viewer v-if="info.model" :sku="sku"/>
       <template v-if="sku">
         <label>Добавить фото для этой закупки<input type="file" accept="image/jpeg,image/png,image/webp" @change="attach"></label>
         <button v-if="own" class="link-btn" type="button" @click="remove">Убрать своё фото</button>
@@ -26,7 +29,7 @@ export default {
     const info=computed(()=>materialPhoto(props.sku,false,props.name,props.slot));
     const own=computed(()=>props.photos.get(props.sku));
     const offline=ref(false);
-    const catalog=computed(()=>offline.value?'':basisImage(props.sku));
+    const catalog=computed(()=>offline.value||info.value.model?'':basisImage(props.sku));
     const src=computed(()=>own.value||catalog.value||info.value.src);
     watch(()=>props.sku,()=>offline.value=false);
     function failed(e){

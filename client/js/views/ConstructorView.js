@@ -1,4 +1,5 @@
 import { planBars } from '../cutPlan.js';
+import ProplexViewer from '../components/ProplexViewer.js';
 import MaterialPhoto from '../components/MaterialPhoto.js';
 import {materialPhoto} from '../materialPhoto.js';
 import { closestAxis, facadeAxes, moveAxis, spliceSummary } from '../facadeAxes.js';
@@ -84,7 +85,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: { ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -810,6 +811,7 @@ export default {
             <small v-if="glassDepths">Стеклопакет {{ glassDepths }} мм</small>
             <small v-if="isFacadeSystem && curSys?.glass_max">Допуск системы {{curSys.glass_min}}–{{curSys.glass_max}} мм</small>
           </aside>
+          <proplex-viewer v-if="matBadge?.k==='pvc' && /про(плекс|plex)|proplex/i.test((curSys?.brand||'')+' '+matBadge.sys)" :cuts="result?.cuts"/>
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
           <!-- Что считаем: ПВХ или алюминий — крупно в углу чертежа, чтобы не перепутать -->
           <span v-if="matBadge" class="mat-badge" :class="'mat-badge--' + matBadge.k" :title="matBadge.k === 'alu' ? 'Считается алюминий: ' + matBadge.sys : 'Считается ПВХ-профиль: ' + matBadge.sys">

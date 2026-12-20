@@ -1,3 +1,4 @@
+import { proplex, extrudeSection } from '../proplex.js';
 import { bindPinch } from '../viewZoom.js';
 import { glassLook, swatch, glassColor } from '../glassKind.js';
 import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue';
@@ -800,6 +801,31 @@ export default {
       if (flat.value) for (const a of g.addons || []) {
         if (!(a.w > 0 && a.h > 0)) continue;
         const r = rect(X(a.x), Y(a.y), X(a.x + a.w), Y(a.y + a.h)), k = a.w >= a.h ? 'h' : 'v', [mi, mo] = lamMats(a);
+        const section = proplex(a.sku);
+        if (section?.name === 'Расширитель' && /про(плекс|plex)|proplex/i.test(a.name || '')) {
+          const vertical = k === 'v', size = vertical ? a.w : a.h;
+          const depth = parseInt(section.dim, 10), turned = section.sku[0] === '147';
+          const shape = keep(extrudeSection(T, section, vertical ? a.h : a.w,
+            turned ? size : depth, turned ? depth : size));
+          if (turned) shape.rotateZ(Math.PI / 2);
+          shape.rotateY(-Math.PI / 2);
+          shape.rotateZ(({left:Math.PI/2,right:-Math.PI/2,bottom:Math.PI})[a.side] || 0);
+          // Keep exterior and interior finishes separate on the exposed profile faces.
+          const pos = shape.attributes.position;
+          shape.clearGroups();
+          let last = -1;
+          for (let i=0; i<pos.count; i+=3) {
+            const side = pos.getZ(i)+pos.getZ(i+1)+pos.getZ(i+2) < 0 ? 1 : 0;
+            if (side !== last) shape.addGroup(i,3,side);
+            else shape.groups[shape.groups.length-1].count += 3;
+            last = side;
+          }
+          const mesh = new T.Mesh(shape,[mi[k],mo[k]]);
+          mesh.position.set(X(a.x+a.w/2),Y(a.y+a.h/2),0);
+          mesh.castShadow = mesh.receiveShadow = true;
+          into.add(mesh);
+          continue;
+        }
         slab(r, 0, D / 2 - 2, mi[k], 1.5);
         slab(r, -D / 2 + 2, 0, mo[k], 1.5);
       }

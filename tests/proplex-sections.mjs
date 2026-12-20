@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {catalog,proplex,drawing,extensionEnd} from '../client/js/proplex.js';
+import {materialPhoto} from '../client/js/materialPhoto.js';
+assert.equal(catalog.filter(x=>x.polys).length,65);
+assert.equal(catalog.filter(x=>x.img).length,13);
+for(const d of catalog){
+ for(const code of d.sku) if(code!=='—') assert.equal(proplex(code),d);
+ assert.ok(drawing(d).startsWith('data:image/'));
+ for(const polygon of d.polys||[])for(const ring of polygon){
+  assert.ok(ring.length>=6 && ring.length%2===0);
+  assert.ok(ring.every((v,i)=>v>=0&&v<(i%2?d.h:d.w)));
+ }
+}
+for(const sku of ['PR 5.035','PR 5.035.70','545','546','362','147']){
+ const d=proplex(sku);
+ assert.ok(d.polys.some(p=>p.length>1));
+ for(const side of ['top','bottom','left','right'])assert.ok(extensionEnd(d,side).includes('svg'));
+}
+assert.equal(proplex('81804207-15'),proplex('207'));
+assert.equal(proplex('L_1.063_N'),proplex('PR 1.063'));
+assert.notEqual(proplex('PR 5.035'),proplex('PR 5.035.70'));
+assert.ok(!proplex('ШТ-58'));
+assert.ok(materialPhoto('PR 5.035').model);
+console.log('PROPLEX 65 sections / 13 illustrations OK');

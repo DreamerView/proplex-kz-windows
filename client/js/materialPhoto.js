@@ -1,3 +1,4 @@
+import {proplex,drawing} from './proplex.js';
 import {partIcon,agbLook} from './hwkit/parts.js';
 // ПРОПЛЕКС BASIS, ссылки по артикулам из каталога производителя.
 // Печать и экспорт используют только локальные ресурсы.
@@ -40,6 +41,8 @@ const hardware=new Map(Object.entries({
 }));
 export function materialPhoto(sku,full=false,name='',slot=''){
   const key=String(sku||'').trim().toUpperCase();
+  const px=proplex(key);
+  if(px)return {kind:(px.img?'Иллюстрация':'Схема')+' ПРОПЛЕКС · 2025 · лист '+px.page,src:drawing(px),model:!!px.polys};
   if(sections.has(key)){
     const [source,data]=sections.get(key);
     return {kind:'Техкаталог '+source,src:'data:image/webp;base64,'+data};

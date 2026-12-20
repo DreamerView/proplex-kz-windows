@@ -7417,3 +7417,22 @@ body .fsel dialog.fsel__pop[open] {position:fixed!important;inset:0!important;ma
 .cat-l .pt-nav {scrollbar-width:thin}
 .cat-l .pt-nav>.pt-node>button:first-child {padding:7px 2px}
 @media(min-width:1051px){.pt-body{height:clamp(340px,calc(100dvh - 298px),1100px)}}
+
+/* PROPLEX 2025 */
+.px-open,.px-dialog button {background:var(--card,#fff);color:var(--accent,#175fa7);border:1px solid #8baaca;border-radius:8px;padding:7px 10px;font:600 12px system-ui;cursor:pointer}
+.px-float {position:absolute;top:9px;left:10px;z-index:4}
+.px-dialog {margin:auto;padding:0;border:0;border-radius:14px;width:min(910px,95vw);max-height:94dvh;background:#fff;color:#18304a;box-shadow:0 16px 65px #0c21444d}
+.px-dialog::backdrop {background:#14233888}
+.px-body {padding:16px;display:grid;grid-template-columns:100%;gap:12px;font:14px/1.45 system-ui}
+.px-body header {display:flex;align-items:center;justify-content:space-between}
+.px-body select {width:100%;min-width:0;padding:8px;font:inherit;background:white;color:inherit;border:1px solid #acbfd4;border-radius:7px}
+.px-grid {display:grid;grid-template-columns:38% 1fr;gap:10px}
+.px-grid section {display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;border:1px solid #d7e1ec;border-radius:10px;padding:10px;font-size:13px}
+.px-grid section img {width:100%;height:clamp(135px,30vh,280px);object-fit:contain;max-width:100%;background:white}
+.px-grid.px-single {grid-template-columns:100%}
+.px-grid .px-space {position:relative;background:radial-gradient(white,#e1eaf3);min-height:min(49vh,445px);overflow:hidden}
+.px-space div,.px-space canvas {position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.px-space button {position:absolute;bottom:8px;right:8px}
+.px-body small {color:#516782;font-size:12px}
+@media(max-width:650px){.px-grid{grid-template-columns:100%}.px-grid section img{height:125px}.px-grid .px-space{min-height:36dvh}.px-body{padding:10px;gap:7px}.px-float{font-size:11px;padding:5px}}
+@media print{.px-open,.px-dialog{display:none}}

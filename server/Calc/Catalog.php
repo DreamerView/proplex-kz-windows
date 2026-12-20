@@ -231,10 +231,26 @@ final class Catalog
             default => null,
         };
         if (!$sku) return null;
-        foreach ($this->rows('articles') as $a) {
-            if ($a['sku'] === $sku && str_starts_with($a['role'], 'reinf_')) return $a;
+        $section = match ($sku) {
+            '81813208' => ['208','C','20×13×80×13×20'],
+            '81812655' => ['655','box','40×40×40×40'],
+            '81803203' => ['203','box','30×20×30×20'],
+            default => null,
+        };
+        $matches = [];
+        if ($section) {
+            foreach ($this->rows('reinf_catalog') as $r) {
+                if ([(string)$r['code'], $r['shape'], $r['dims']] === $section) $matches[(int)$r['id']] = true;
+            }
         }
-        return null;
+        $fallback = null;
+        foreach ($this->rows('articles') as $a) {
+            if (!str_starts_with($a['role'], 'reinf_')) continue;
+            if ($section && !empty($a['reinf_cat_id']) && !isset($matches[$a['reinf_cat_id']])) continue;
+            if ($a['sku'] === $sku) return $a;
+            if (isset($matches[$a['reinf_cat_id'] ?? 0])) $fallback ??= $a;
+        }
+        return $fallback;
     }
 
     public function article(int $id): ?array

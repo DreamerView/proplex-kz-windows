@@ -18,8 +18,8 @@ export default {
   template: `
     <div class="fsel" :class="{ 'is-open': open }" @click.prevent>
       <button type="button" class="fsel__btn" :class="{ 'is-bad': cur && !fits(cur) }" :title="cur ? packType(cur) + cur.formula + ' — ' + cur.name + (fits(cur) ? '' : ' — ' + why) : (mixed ? 'У выбранных ячеек разные заполнения — выберите одно для всех' : '')" @click="toggle">
-        <i class="fsel__sw" :style="{ background: cur ? sw(cur) : 'transparent' }" :class="{ 'is-empty': !cur }"></i>
-        <span class="fsel__txt" v-if="cur"><b>{{ packType(cur) }}{{ cur.thickness }} мм</b> {{ short(cur) }}</span>
+        <i class="fsel__sw" :data-chambers="cur?.chambers" :style="{ background: cur ? sw(cur) : 'transparent' }" :class="{ 'is-empty': !cur }"></i>
+        <span class="fsel__txt" v-if="cur"><b>{{ packType(cur) }}{{ cur.thickness }} мм</b> <span class="fsel-detail">{{ short(cur) }}</span></span>
         <span class="fsel__txt muted" v-else>{{ mixed ? 'разные' : 'как у изделия' }}</span>
         <span class="fsel__caret">▾</span>
       </button>

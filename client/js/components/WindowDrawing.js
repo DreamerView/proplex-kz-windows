@@ -367,10 +367,9 @@ export default {
               <rect v-bind="connHalf(j, 1)" class="cface__shade"/>
               <line v-bind="connAxis(j)" class="cface__ridge"/>
             </template>
-            <!-- H-профиль — массивные полки: по краям скосы, по линиям рам — пазы стенки -->
+            <!-- Сплошная полка перекрывает торцы обеих рам. -->
             <template v-else-if="j.kind === 'h'">
-              <rect v-for="(b, k) in connBands(j, [[0, .1, 'cface__lit'], [.9, 1, 'cface__shade']])" :key="k" v-bind="b.r" :class="b.cls"/>
-              <line v-for="(l, k) in connWeb(j)" :key="'w' + k" v-bind="l" class="cface__web"/>
+              <rect v-bind="connRect(j,connFace(j))" :fill="'url(#'+uid+(j.dir==='v'?'mv':'mh')+')'" opacity=".24"/>
             </template>
             <!-- Накладная планка — тонкая, плоская -->
             <template v-else-if="j.kind === 'plate'">
@@ -943,11 +942,6 @@ export default {
     const connAxis = (j) => (j.dir === 'v'
       ? { x1: j.x + j.w / 2, x2: j.x + j.w / 2, y1: j.y, y2: j.y + j.h }
       : { x1: j.x, x2: j.x + j.w, y1: j.y + j.h / 2, y2: j.y + j.h / 2 });
-    /** Стенка H-профиля — линии по краям зазора (там, где полки переходят в стенку). */
-    const connWeb = (j) => {
-      const v = j.dir === 'v', gap = Math.max(v ? j.w : j.h, 4), c = v ? j.x + j.w / 2 : j.y + j.h / 2;
-      return [c - gap / 2, c + gap / 2].map((p) => (v ? { x1: p, x2: p, y1: j.y, y2: j.y + j.h } : { x1: j.x, x2: j.x + j.w, y1: p, y2: p }));
-    };
     /** Отверстия текущего слоя: «3D» рисует раму и каждую створку отдельно. */
     const drillHoles = computed(() => {
       const hs = g.value.holes || [];
@@ -1718,6 +1712,6 @@ export default {
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
-      frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
+      frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },
 };

@@ -92,10 +92,10 @@ export default {
     SteelCheck:{
       props:['art','checked','locked'],emits:['toggle'],
       computed:{preview(){return expanderPreview(this.art,this.checked);}},
-      template:`<label v-if="art?.metal" class="addon-steel" :title="art.metal.name" @click.stop>
+      template:`<label v-if="art?.metal" class="addon-steel" :title="art.metal.name+' · '+art.metal.sku" @click.stop>
         <input type="checkbox" :disabled="locked" :checked="checked" @change="$emit('toggle',$event.target.checked)">
         <span>С армированием</span><span v-if="preview" class="addon-steel-pic" v-html="preview"></span>
-        <small v-if="checked">{{art.metal.qty===2?'2 × ':''}}{{art.metal.name}}{{art.metal.priced?'':' · нет цены'}}</small>
+        <small>{{art.metal.qty===2?'2 × ':''}}{{art.metal.name}}{{checked && !art.metal.priced?' · нет цены':''}}</small>
       </label>`
     },
     ExtraSeal, PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
@@ -130,7 +130,7 @@ export default {
       <teleport to="#topbar-slot" :disabled="!barTop">
       <header class="ctor-bar quick-fields" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
-          <button type="button" class="tool fg-open qc-size" @click="showPanel('size')" :title="(isFacadeSystem ? 'Построить фасад' : 'Изменить размеры') + ' · ' + c.width + '×' + c.height + ' мм'">{{ isFacadeSystem ? 'Фасад' : c.size_mode==='opening' && !c.item ? 'Проём' : 'Размеры' }} ✎</button>
+          <button type="button" v-if="isFacadeSystem || c.item || !barTop" class="tool fg-open qc-size" @click="showPanel('size')" :title="(isFacadeSystem ? 'Построить фасад' : 'Изменить размеры') + ' · ' + c.width + '×' + c.height + ' мм'">{{ isFacadeSystem ? 'Фасад' : c.size_mode==='opening' && !c.item ? 'Проём' : 'Размеры' }} ✎</button>
         <!-- Кнопки форм убраны: фигурные изделия — из каталога «Нестандартные»; здесь — только размеры выбранной фигуры -->
         <div v-if="!c.item && ['trapezoid', 'triangle', 'arch'].includes(c.shape?.type)" class="shape-row">
           <template v-if="c.shape?.type === 'trapezoid'">
@@ -658,6 +658,7 @@ export default {
         <button v-if="issueCount" type="button" class="fg-issues no-print" :class="{'fg-error':error || draftError}" @click="showPanel('issues')" aria-live="polite">{{error || draftError?'Ошибка расчёта':result?.warnings?.length?'⚠ Замечания':'Подсказка'}} · {{issueCount}} ›</button>
         <button v-else-if="legacyJoint" type="button" class="fg-issues no-print" @click="openJointModal(legacyJoint.key)">СП-Н · выбрать {{legacyJoint.sku}} ({{legacyJoint.gap}} мм) ›</button>
         <div v-if="fullView" class="focus-bar">
+          <proplex-viewer v-if="matBadge?.k==='pvc' && /про(плекс|plex)|proplex/i.test((curSys?.brand||'')+' '+matBadge.sys)" :system="curSys?.name" :cuts="result?.cuts" :bom="result?.bom"/>
           <nav v-if="!c.item" class="qc-views" aria-label="Вид изделия">
           <div class="seg seg--xs" title="Сторона просмотра">
             <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
@@ -693,6 +694,7 @@ export default {
             </fieldset>
           </dialog>
         </div>
+        <teleport to="#topbar-slot" :disabled="!barTop || fullView">
         <div class="stage__bar" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
           <button class="tool show-more-tools" type="button" :aria-expanded="moreTools" @click="moreTools = !moreTools; pop = ''">{{ moreTools ? 'Свернуть' : 'Ещё' }} {{ moreTools ? '⌃' : '⌄' }}</button>
           <span class="stage__grp">
@@ -711,6 +713,7 @@ export default {
                :title="'Каталог PROPLEX: схемы отверстий и подкладок (выписка, PDF)' + (c.extras?.holes ? '' : ' — в изделии отверстия сейчас не показаны, включите «Отверстия»')" aria-label="Схемы отверстий"><span class="q-icon" v-html="quickIcons.doc"></span></a>
           </span>
           </template>
+          <proplex-viewer v-if="!fullView && matBadge?.k==='pvc' && /про(плекс|plex)|proplex/i.test((curSys?.brand||'')+' '+matBadge.sys)" :system="curSys?.name" :cuts="result?.cuts" :bom="result?.bom"/>
           <span class="stage__sp"></span>
           <span v-if="c.size_mode === 'opening' && result?.geometry.opening" class="stage-note"
                 :title="'Изделие = проём − монтажные зазоры (бок / верх / низ, мм)' + (c.addons?.length ? ' − доборы' : '')">
@@ -743,6 +746,7 @@ export default {
               </ul>
             </div>
             <div v-if="pop === 'vis'" class="stage-pop" @click.stop>
+            <button type="button" class="tool" @click="pop='';showPanel('size')">Размеры и проём · {{c.width}} × {{c.height}}</button>
             <button v-if="!c.item" type="button" class="tool stage__mirror" :disabled="orderLocked" @click="pop=''; mirrorAll()"
                     title="Отзеркалить всё изделие: левое ↔ правое — части и размеры, петли и ручки створок, штульп, блоки, доборы и откосы. Отменить — ↶" aria-label="Зеркально"><span class="q-icon" v-html="quickIcons.mirror"></span> Зеркально</button>
               <b>Показывать</b>
@@ -757,6 +761,7 @@ export default {
             </div>
           </span>
         </div>
+        </teleport>
         <div class="stage__body" :class="{ 'has-strip': stripOn }">
         <!-- Быстрый расчёт: изделия расчёта карточками слева от чертежа; щелчок — открыть, «+» — окно, сетка или стеклопакет -->
         <nav v-if="stripOn" class="prod-strip no-print" aria-label="Изделия расчёта">
@@ -839,7 +844,6 @@ export default {
             <small v-if="glassDepths">Стеклопакет {{ glassDepths }} мм</small>
             <small v-if="isFacadeSystem && curSys?.glass_max">Допуск системы {{curSys.glass_min}}–{{curSys.glass_max}} мм</small>
           </aside>
-          <proplex-viewer v-if="matBadge?.k==='pvc' && /про(плекс|plex)|proplex/i.test((curSys?.brand||'')+' '+matBadge.sys)" :system="curSys?.name" :cuts="result?.cuts" :bom="result?.bom"/>
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
           <!-- Что считаем: ПВХ или алюминий — крупно в углу чертежа, чтобы не перепутать -->
           <span v-if="matBadge" class="mat-badge" :class="'mat-badge--' + matBadge.k" :title="matBadge.k === 'alu' ? 'Считается алюминий: ' + matBadge.sys : 'Считается ПВХ-профиль: ' + matBadge.sys">
@@ -906,7 +910,7 @@ export default {
             <div v-if="ctxPrevArt" class="ctx__prev" aria-live="polite">
               <div class="ctx__prev-h"><b>Как встанет</b><small :class="{ 'is-warn': ctx.dir === 'h' && turnsBlocks(ctxPrevArt) }">{{ ctxCut }}</small></div>
               <div class="ctx__fig" v-html="ctxPrevSvg"></div>
-              <div class="ctx__cap"><span :title="ctxPrevArt.name">{{ connMeta(ctxPrevArt).name }}{{ctxSteel(ctxPrevArt)?' · металл '+ctxPrevArt.metal.name.split(' · ')[0]:''}}</span><b>{{ pgap(ctxPrevArt) ? 'зазор ' + pgap(ctxPrevArt) + ' мм' : 'встык' }}</b></div>
+              <div class="ctx__cap"><span :title="ctxPrevArt.name">{{ connMeta(ctxPrevArt).name }}{{ctxPrevArt.metal?' · '+(ctxSteel(ctxPrevArt)?'металл ':'подходит ')+ctxPrevArt.metal.name.split(' · ')[0]:''}}</span><b>{{ pgap(ctxPrevArt) ? 'зазор ' + pgap(ctxPrevArt) + ' мм' : 'встык' }}</b></div>
             </div>
             <div class="ctx__conns">
               <div v-for="a in connectors" :key="a.id" class="ctx-joint" @mouseenter="ctxPrev=a.id">
@@ -919,7 +923,7 @@ export default {
               </button>
               <label v-if="a.metal" class="ctx-metal" :title="a.metal.name">
                 <input type="checkbox" :aria-label="'С армированием '+a.sku" :checked="ctxSteel(a)" :disabled="orderLocked"
-                       @focus="ctxPrev=a.id" @change="ctxPrev=a.id;ctx.steelById[a.id]=$event.target.checked">Металл
+                       @focus="ctxPrev=a.id" @change="ctxPrev=a.id;ctx.steelById[a.id]=$event.target.checked">Металл {{a.metal.name.split(' · ')[0]}}
               </label>
               </div>
               <p v-if="!connectors.length" class="muted small">Соединителей нет — добавьте их в «Материалы и цены → Доборы и соединители».</p>
@@ -937,7 +941,7 @@ export default {
 
         <!-- Замена соединителя блоков (двойной щелчок по соединителю) -->
         <div v-if="jointModal && selJoint" class="cm-back" @mousedown.self="jointModal = false">
-          <div class="cm cm--wide" role="dialog" aria-modal="true">
+          <div class="cm cm--wide joint-dialog" role="dialog" aria-modal="true">
             <div class="cm__head">
               <b>Соединитель · {{sysDepth}} мм</b>
               <span class="muted small">{{ selJoint.g.dir === 'v' ? 'вертикальный' : 'горизонтальный' }} · L = {{ Math.round(selJoint.g.dir === 'v' ? selJoint.g.h : selJoint.g.w) }} мм</span>
@@ -2067,7 +2071,7 @@ export default {
         <!-- Спецификация: строки по группам, у группы — сумма -->
         <div v-if="tab === 'bom'">
           <div class="whip-head">
-            <button class="btn btn--sm" type="button" @click="openMaterials" :disabled="busy || stale">Список для магазина</button>
+            <button class="btn btn--sm" type="button" @click="openMaterials" :disabled="busy || stale">Заказ материалов</button>
             <strong v-if="purchase.groups.length && canCost">{{ purchase.incomplete ? 'Проверьте длины и цены' : 'Профиль и металл · ' + money(purchase.total) }}</strong>
             <button type="button" class="link-btn" @click="specScope=scopeNow; tab='cuts'">Раскрой и остатки ›</button>
           </div>
@@ -2132,7 +2136,7 @@ export default {
         </div>
         <!-- Раскрой: хлыст как профиль, рез 45°/90°, пропил, остаток; справа — сколько хлыста ушло в дело -->
         <div v-if="tab === 'cuts'" class="cutv">
-          <button type="button" class="btn btn--sm" @click="openMaterials" :disabled="busy || stale">Список для магазина</button>
+          <button type="button" class="btn btn--sm" @click="openMaterials" :disabled="busy || stale">Заказ материалов</button>
           <div class="cutv__legend">
             <span><i class="cutv__sw cutv__sw--piece"></i>отрезок (рез 45° — скошенный край)</span>
             <span><i class="cutv__sw cutv__sw--rem"></i>деловой остаток — на склад</span>

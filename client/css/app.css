@@ -7582,3 +7582,122 @@ dialog.pvc-thresholds .setting {font-size:12px}
 .ctx__conn .ctx__cn b{font-size:12px}
 .ctx__conns .ctx-joint .ctx__conn{min-width:0}
 @media(max-width:480px){.cm--wide .conn-pick{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 224. Постоянное положение списка соединителей и разреза. */
+.cm-back:has(.joint-dialog){align-items:start;padding-top:clamp(8px,5dvh,48px)}
+.cm.joint-dialog{width:min(720px,100%);height:min(606px,90dvh);max-height:calc(100dvh - 36px);overflow-y:auto;scrollbar-gutter:stable;display:flex;flex-direction:column;gap:8px}
+.joint-dialog>*{flex:none;margin-block:0}
+.joint-dialog .conn-pick{grid-template-columns:repeat(auto-fit,minmax(112px,1fr))}
+.joint-dialog .conn-card{justify-content:flex-start;min-width:0}
+.joint-dialog .conn-sec-wrap{height:236px;grid-template-columns:minmax(0,1.33fr) minmax(0,1fr)}
+.joint-dialog .conn-sec-leg{max-height:218px;overflow-y:auto;font-size:12px}
+.joint-dialog .conn-sec-fig .conn-sec{height:214px}
+.joint-dialog .cm__foot{margin-top:auto}
+.joint-dialog .addon-steel{min-height:28px;background:var(--c-primary-soft);border-radius:7px;padding:5px 8px}
+.addon-steel small{max-width:100%}
+.ctx-joint{grid-template-columns:minmax(0,1fr) 72px}
+.ctx-metal{color:var(--c-text);font-weight:600}
+.ctx-metal input{accent-color:var(--c-primary)}
+@media(max-width:640px){
+ .cm-back:has(.joint-dialog){padding:8px}
+ .cm.joint-dialog{height:calc(100dvh - 16px);max-height:none;padding:10px}
+ .joint-dialog .conn-pick{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ .joint-dialog .conn-card{font-size:11px;padding:4px;overflow-wrap:anywhere}
+ .joint-dialog .conn-card__pic{width:42px;height:28px}
+ .joint-dialog .conn-sec-wrap{grid-template-columns:1fr;height:auto;gap:5px}
+ .joint-dialog .conn-sec-fig .conn-sec{height:160px}
+ .joint-dialog .conn-sec-leg{height:74px}
+}
+.ctor .stage__canvas:has(svg.drawing){background:radial-gradient(circle at 1px 1px,rgba(119,147,177,.14) .8px,transparent 1px) 0 0/22px 22px,color-mix(in srgb,var(--c-surface) 93%,#dceafa)}
+.ctor .drawing .cface--h .cface__edge{stroke:#728499;stroke-opacity:.75;stroke-width:.85}
+.ctor .drawing :is(.frame,.sash):not(.is-problem) .prof-strip{opacity:.34}
+.ctor .drawing .prof-edge{opacity:.57}
+.ctor .drawing .prof-outline{stroke:#70859a;stroke-width:.8}
+.ctor .drawing .miter-seam{opacity:.55}
+.stage__bar .px-open.px-float{position:static;flex:none;white-space:nowrap;padding:3px 6px;min-height:26px;font-size:11px}
+@media(min-width:901px){
+ .ctor.ctor.ctor--top:not(.ctor--focus){grid-template-columns:minmax(0,1fr) clamp(250px,19vw,286px);gap:9px}
+ .ctor--top:not(.ctor--focus)>.stage{padding:6px 8px}
+ .topbar:has(.quick-fields){padding:5px 10px}
+ .topbar:has(.quick-fields) > #topbar-slot:has(>.stage__bar){
+  grid-template-columns:clamp(205px,18cqi,254px) minmax(0,1fr) clamp(365px,35cqi,590px);
+  grid-template-areas:"nav fields spec" "views params actions";gap:5px 7px
+ }
+ #topbar-slot .quick-fields.ctor-bar > .ctor-bar__chips.qc-ribbon{display:contents}
+ #topbar-slot .qc-ribbon>.ctor-bar__grp--params{grid-area:params}
+ #topbar-slot .qc-ribbon>.ctor-bar__grp--spec{grid-area:spec}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp{min-width:0;grid-auto-columns:minmax(0,1fr);padding:2px;gap:2px;height:38px}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon :is(.stage-spec__btn,.bar-chip){min-width:0;height:32px;min-height:32px;padding:0 2px!important;gap:0}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon :is(.stage-spec__t,.bar-chip__t){font-size:10px}
+ #topbar-slot .quick-fields .qc-views{height:38px;justify-self:stretch;min-width:0}
+ #topbar-slot .qc-views .seg button{font-size:11px;padding-inline:3px}
+ #topbar-slot .quick-nav{gap:4px;overflow-x:auto;scrollbar-width:none}
+ #topbar-slot .quick-nav :is(.quick-material button,.quick-templates){font-size:11px;padding-inline:6px}
+ #topbar-slot .quick-fields .ctor-bar__main>.bar-f{flex:1 1 95px}
+ #topbar-slot .quick-fields .ctor-bar__main .bar-f--sys{flex:1.32 1 126px}
+ #topbar-slot .quick-fields .ctor-bar__main .qc-glazing{flex:0 1 127px}
+ #topbar-slot .quick-fields .qc-glazing .fsel-detail{display:none}
+ #topbar-slot .quick-fields .qc-glazing .fsel__sw{width:18px;height:21px;transform:skewY(-9deg);border:1px solid #88aabd;border-radius:2px;box-shadow:inset 3px 0 #e5f6ff,inset 4px 0 #7599ab,inset 7px 0 #d8effb,inset 8px 0 #90afc1;flex:none}
+ #topbar-slot .quick-fields .qc-glazing .fsel__sw[data-chambers="1"]{box-shadow:inset 4px 0 #e5f6ff,inset 5px 0 #7599ab}
+ #topbar-slot>.stage__bar{grid-area:actions;align-items:center;flex-wrap:nowrap;justify-content:space-between;min-width:0;border:1px solid var(--c-border);background:var(--c-surface);height:38px;padding:3px;gap:2px;border-radius:10px}
+ #topbar-slot .stage__bar .show-more-tools,#topbar-slot .stage__bar .stage__sp{display:none}
+ #topbar-slot .stage__bar .tool{height:28px;min-width:26px;min-height:26px;padding:0 4px;border-radius:6px;font-size:13px}
+ #topbar-slot .stage__bar .stage__grp,#topbar-slot .stage__bar .stage__pops{gap:2px}
+ #topbar-slot .stage__bar :is(.stage-note,.refresh-msg){position:absolute;right:12px;top:100%;background:var(--c-surface);padding:4px}
+ #topbar-slot .stage__bar .stage__drill{width:29px}
+ #topbar-slot .stage__bar .stage-pop{font-size:12px}
+ @container calcbar (max-width:1120px){
+  #topbar-slot .qc-ribbon .stage-spec__n{display:none}
+  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__t{font-size:9px}
+  #topbar-slot .quick-fields .ctor-bar__main .qc-glazing{flex:1 1 106px}
+  #topbar-slot .quick-fields .ctor-bar__main .bar-f--sys{flex-basis:105px}
+ }
+ @container calcbar (max-width:940px){
+  .topbar:has(.quick-fields) > #topbar-slot:has(>.stage__bar){grid-template-columns:209px minmax(0,1fr);grid-template-areas:"nav fields" "views params" "spec actions"}
+ }
+}
+
+/* Заказ материалов — одинаковая сетка всех накладных */
+.material-order .mo-page{gap:0;min-width:0}
+.material-order .mo-table{table-layout:fixed;min-width:476px}
+.material-order .mo-table:has(.mo-price-col){min-width:712px}
+.material-order .mo-select-col{width:31px}
+.material-order .mo-photo-col{width:48px}
+.material-order .mo-sku-col{width:134px}
+.material-order .mo-count-col{width:98px}
+.material-order .mo-unit-col{width:56px}
+.material-order .mo-price-col{width:111px}
+.material-order .mo-sum-col{width:126px}
+.material-order .mo-action-col{width:39px}
+.material-order .mo-table :is(td,th){display:table-cell;text-align:center;vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
+.material-order .mo-table th{height:29px;font-size:12px}
+.material-order .mo-table :is(.mo-code,.mo-desc){text-align:left;width:auto;min-width:0}
+.material-order .mo-table input[type=number]{box-sizing:border-box;width:100%;text-align:center;border-color:var(--c-border);background:var(--c-surface)}
+.material-order .mo-table input[type=number]:focus{outline:1px solid var(--c-primary)}
+.material-order .mo-table .mo-move{min-width:0;width:100%;padding:0}
+.material-order .mo-table .part-cell>*{margin:auto}
+.material-order .mo-heading{min-height:34px}
+@media(max-width:670px){
+ .material-order .mo-table .mo-desc,.material-order .mo-name-col{display:none}
+ .material-order .mo-table{min-width:328px}
+ .material-order .mo-table:has(.mo-price-col){min-width:600px}
+ .material-order .mo-table .mo-code{max-width:none;position:static}
+ .material-order .mo-sku-col{width:auto}
+ .material-order .mo-count-col{width:79px}
+ .material-order .mo-unit-col{width:41px}
+ .material-order .mo-action-col{width:36px}
+ .material-order .mo-photo-col{width:40px}
+}
+@media(min-width:920px){
+ .material-order .mo-tools select{width:260px}
+ .material-order .mo-tools .link-btn{margin-left:auto}
+}
+@media(max-width:670px){
+ .qc-dialog.material-order{max-width:calc(100vw - 12px);padding:8px}
+ .material-order .mo-footer{bottom:-8px}
+ .material-order .mo-select-col{width:26px}
+ .material-order .mo-unit-col{width:34px}
+ .material-order .mo-action-col{width:32px}
+ .material-order .mo-count-col{width:72px}
+ .material-order .mo-table .part-cell{padding-inline:1px}
+}

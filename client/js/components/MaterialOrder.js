@@ -46,6 +46,11 @@ export default {
           </div>
           <div class="mo-scroll">
             <table class="mo-table" :class="{'mo-pics':pics}">
+              <colgroup>
+                <col class="mo-select-col"><col v-if="pics" class="mo-photo-col"><col class="mo-sku-col"><col class="mo-name-col">
+                <col class="mo-count-col"><col class="mo-unit-col"><template v-if="showPrices"><col class="mo-price-col"><col class="mo-sum-col"></template>
+                <col v-if="mode!=='all'" class="mo-action-col">
+              </colgroup>
               <thead><tr><th>✓</th><th v-if="pics">Фото</th><th class="mo-code">Артикул</th><th class="mo-desc">Материал</th><th class="mo-num mo-qty">Заказ</th><th>Ед.</th>
                 <template v-if="showPrices"><th class="mo-num">Цена, ₸</th><th class="mo-num">Сумма, ₸</th></template><th v-if="mode!=='all'">⇄</th></tr></thead>
               <tbody>

@@ -103,3 +103,21 @@ for(const code of ['GF50-STD',catalog.systems.find(s=>s.code.startsWith('AH-MQMK
  assert.deepEqual(calc(c).geometry.facade_bars,first.facade_bars);
  console.log('Groups',code,'ok');
 }
+
+const manuals=await import('data:text/javascript;charset=utf-8,'+encodeURIComponent(
+ (await import('node:fs')).readFileSync('client/js/components/Manuals.js','utf8').replace(/^import .*;$/gm,'')));
+const {glazing,joint}=manuals.default.computed;
+assert.equal(glazing.call({thickness:'32'})[0].supports,'GF50.5004.00 / GF50.5111.00');
+assert.equal(glazing.call({thickness:'34'})[0].supports,'GF50.5005.00 / GF50.5102.00 / GF50.5112.00');
+assert.equal(glazing.call({thickness:'62'})[0].supports,'GF50.5009.00 / GF50.5106.00 / GF50.5116.00');
+assert.equal(joint.call({rail:2001}),undefined);
+assert.deepEqual(joint.call({rail:2004}),[35,49.3,33,10,23]);
+for(let rail=2003;rail<=2017;rail++){
+ const c=buildDoraExample(catalog,doraExamples[3]);
+ c.extras.gf50_mullion='GF50.'+rail+'.XX';
+ const result=calc(c),j=joint.call({rail});
+ const dry=result.cuts.find(b=>b.sku==='GF50.4001.00');
+ assert.equal(+result.bom.find(b=>b.sku==='ISO4762-5.5x13').qty,dry.pieces*(j.length-3));
+ assert(Math.abs(dry.bars[0].pieces[0].len-j[2])<=0.51);
+}
+console.log('Groups 15 dry joints OK');

@@ -474,7 +474,7 @@ export default {
           <div class="fg-content">
             <header><strong id="fg-title">{{panel==='issues'?'Проверка расчёта':panel==='axes'?'Выбрать всю ось':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
             <template v-if="panel==='issues'">
-              <manuals v-if="isAluSystem" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars"/>
+              <manuals v-if="isAluSystem" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
         <p v-if="draftError" role="alert" class="alert alert--error stage-err">{{ draftError }}</p>
         <p v-if="error" class="alert alert--error stage-err">{{ error }} <strong>{{ solution(error) }}</strong>
           <button v-if="lastGood" type="button" class="btn btn--sm btn--ghost" @click="restoreGood(); workstation.close()" title="Вернуть последнюю конструкцию, которая рассчиталась">↺ Вернуть как было</button>
@@ -542,6 +542,7 @@ export default {
               <div style="grid-column:1/-1;display:grid;gap:8px;white-space:normal" v-if="movingLine">
                 <small>Перо и палец только выбирают профиль. Для точного сдвига введите отметку и нажмите «Применить сдвиг».</small>
                 <label><input style="width:auto" type="checkbox" v-model="dragAllowed"> Разрешить перетаскивание мышью</label>
+                <button v-if="error && lineMode && Object.keys(design.cross||{}).some(k=>Number(k.split('@')[movingLine.dir==='v'?0:1])===movingLine.pos)" type="button" class="btn" @click="resetFailedLine">Сбросить узлы этой оси и пересчитать</button>
                 <template v-if="lineMode && movingLine.pos===axisForm.pos && !busy && !error && !stale">
                   <b>{{movingLine.dir==='v'?'Стойка X':'Ригель Y'}} {{movingLine.pos}} мм · отрезков {{lineBars.length}}</b>
                   <small>{{lineBars.map(b=>b.sku+' · '+b.len+' мм').join(' + ')}}</small>
@@ -550,7 +551,7 @@ export default {
                   <button v-if="lineChanges.length" type="button" class="btn" :disabled="orderLocked" @click="mergeLine(false)">Сделать {{movingLine.dir==='v'?'стойку сквозной':'ригель сквозным'}} по всей оси</button>
                   <button v-if="lineNodes.some(n=>design.cross?.[n.id])" type="button" class="btn btn--ghost" :disabled="orderLocked" @click="mergeLine(true)">Вернуть стандартные узлы этой оси</button>
                 </template>
-                <manuals v-if="curSys?.code==='GF50-STD'" :code="curSys.code" :extras="c.extras" :bars="geo?.facade_bars"/>
+                <manuals v-if="curSys?.code==='GF50-STD'" :code="curSys.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
               </div>
               <div role="status" v-if="axisPlan.root">
                 <b>Затронуто полей {{axisPlan.affected}}, из них проёмов {{axisPlan.openings}}</b>
@@ -645,7 +646,7 @@ export default {
             <small>Дополнительно к норме системы, только по карте узла. На две детали с пропилом и торцовкой нужно {{geo.meeting_cut.pair}} мм из {{geo.meeting_cut.stock}} мм.</small>
           </div>
           <span v-if="geo?.facade_splices?.length" class="ag-check">Стыков стоек {{geo.facade_splices.length}} · проверить крепления</span>
-          <manuals v-if="isAluSystem" :key="'docs'+curSys?.code" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars"/>
+          <manuals v-if="isAluSystem" :key="'docs'+curSys?.code" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
             <dora-catalog v-if="curSys?.brand==='Dora'" :key="curSys.code" :code="curSys.code" :extras="c.extras" :locked="orderLocked" :cost="canCost" @choose="(key,sku)=>c.extras[key]=sku"></dora-catalog>
           <div v-if="isFacadeSystem && !orderLocked" class="ag-grid">
             <small v-if="mqDesign && c.height>6000" class="ag-check">Укажите стыки по проекту. Проверьте опоры и статику.</small>
@@ -7046,6 +7047,12 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       });
     });
     const lineChanges=computed(()=>lineNodes.value.filter(n=>n.through!==movingLine.value.dir));
+    function resetFailedLine(){
+      if(orderLocked.value || !lineMode.value || !error.value || !movingLine.value)return;
+      const cross={...design.value.cross},line=movingLine.value;
+      for(const id of Object.keys(cross))if(Number(id.split('@')[line.dir==='v'?0:1])===line.pos)delete cross[id];
+      c.value.extras.facade_design={...design.value,cross};
+    }
     function mergeLine(reset){
       if(!lineMode.value || orderLocked.value || busy.value || error.value || stale.value || !movingLine.value || axisForm.pos!==movingLine.value.pos)return;
       const cross={...design.value.cross};
@@ -8307,7 +8314,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       addonArt, steelOn, reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
-      dragAllowed,lineMode,lineBars,lineNodes,lineChanges,mergeLine,axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
+      dragAllowed,lineMode,lineBars,lineNodes,lineChanges,mergeLine,resetFailedLine,axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, legacyJoint, hwFor, hwBlocked, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, autoAdapter, takesAdapters, joinArt, selJointArt, joinPair, jointPair, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, unjoin,

@@ -693,9 +693,10 @@ final class Engine
             // Видимая ширина лица изнутри/снаружи: ручная правка в конструкторе или из справочника
             $face = fn($k) => isset($cn[$k]) && $cn[$k] !== '' && $cn[$k] !== null ? max(0, (float)$cn[$k]) : (float)($art['conn_' . $k] ?? $gap);
             // Развёрнут (cn.flip, у H-профиля): к улице другая сторона — ширины лица и ламинация меняются местами
-            $flip = !empty($cn['flip']);
+            $asymmetric = ($art['conn_kind'] ?? '') === 'h' && in_array($art['sku'] ?? '', ['PR 5.044', '352'], true);
+            $flip = (bool)($cn['flip'] ?? $asymmetric);
             [$fIn, $fOut] = $flip ? [$face('face_out'), $face('face_in')] : [$face('face_in'), $face('face_out')];
-            $conns[] = ['art' => $art, 'adapter' => $adapter, 'gap' => $gap, 'angle' => $angle, 'face_in' => $fIn, 'face_out' => $fOut, 'flip' => $flip,
+            $conns[] = ['art' => $art, 'adapter' => $adapter, 'gap' => $gap, 'angle' => $angle, 'face_in' => $fIn, 'face_out' => $fOut, 'flip' => $flip, 'asymmetric' => $asymmetric,
                 'width' => (float)($art['conn_width'] ?? 0), 'engage' => (float)($art['conn_engage'] ?? 0), 'measure' => $axial ? $measure : '',
                 'axis' => $axial ? [(float)$art['conn_axis'], (float)($art['conn_axis_out'] ?? 0) ?: (float)$art['conn_axis'], (float)($art['conn_axis_in'] ?? 0) ?: (float)$art['conn_axis']] : null];
             $gapSum += $gap;
@@ -742,7 +743,8 @@ final class Engine
                 [$lamBoth, $lamSide, $lamX] = [false, null, []];
                 if ($cn['art']) {
                     [$lamBoth, $lamSide, $lamX] = $this->connLam($cn, $kind);
-                    $this->profileArticle($cn['art'], $len, 'Соединитель блоков: ' . $cn['art']['name'], $lamBoth, 90, 'addon', $lamSide, '', $lamX);
+                    $orientation = $cn['asymmetric'] ? ($cn['flip'] ? ' · толстой стороной наружу' : ' · толстой стороной внутрь') : '';
+                    $this->profileArticle($cn['art'], $len, 'Соединитель блоков: ' . $cn['art']['name'] . $orientation, $lamBoth, 90, 'addon', $lamSide, '', $lamX);
                     $this->addonReinf($cn['art'], $len, 'Арм. соединителя');
                     $this->count['addon_m'] += $len / 1000;
                     // Крышка соединительного профиля (вид «Крышка соединителя» у системы) — той же длины
@@ -760,7 +762,7 @@ final class Engine
                     'adapter' => (bool)$cn['adapter'], 'adapter_name' => $cn['adapter']['name'] ?? '', 'adapter_sku'=>$cn['adapter']['sku'] ?? '', 'angle' => $cn['angle'], 'face_in' => $cn['face_in'], 'face_out' => $cn['face_out'], 'path' => $path, 'i' => $i,
                     'flip' => $cn['flip'], 'lam' => $lamBoth ? 'both' : $lamSide, 'lam_face' => $lamX['face'] ?? null,
                     'width' => $cn['width'], 'engage' => $cn['engage'], 'measure' => $cn['measure'], 'axis' => $cn['axis'], 'size' => (float)($cn['art']['addon_size'] ?? 0)];
-                $this->connDesc[] = mb_strtolower($cn['art']['name'] ?? 'соединитель') . ($cn['adapter'] ? ' + 2 адаптера' : '') . ($cn['angle'] && $cn['angle'] < 180 ? ", {$cn['angle']}°" : '')
+                $this->connDesc[] = mb_strtolower($cn['art']['name'] ?? 'соединитель') . $orientation . ($cn['adapter'] ? ' + 2 адаптера' : '') . ($cn['angle'] && $cn['angle'] < 180 ? ", {$cn['angle']}°" : '')
                     . ($cn['measure'] === 'in' ? ' (размер по внутреннему контуру)' : ($cn['measure'] === 'axis' ? ' (размер по осям)' : ''));
                 $pos += $cn['gap'];
             }
@@ -3207,6 +3209,7 @@ final class Engine
         if ($backset > 0 && !isset($chosen['backset']) && $has('backset', (string)$backset)) $chosen['backset'] = (string)$backset;
         // Цвет накладок («@hinge_cover»): свой цвет ручки створки → накладки петель изделия → цвет ручки изделия
         $vals = HwKit::resolve($defs, array_map('strval', $chosen), $codes, $this->sashHandleColor($node)['name'] ?? $this->acc['hinge_cover']['name'] ?? $this->acc['handle']['name'] ?? null);
+        if (!empty($hw['required_axis'])) $vals['axis'] = (string)$hw['required_axis'];
         $vals['hand'] = str_ends_with($type, '_l') ? 'L' : (str_ends_with($type, '_r') ? 'R' : '');
         // Дверь: открывание внутрь / наружу — для условий «dir=in» / «dir=out»
         if (str_starts_with($type, 'door')) $vals['dir'] = str_starts_with($type, 'door_out') ? 'out' : 'in';
@@ -3362,6 +3365,13 @@ final class Engine
     private function hardware(string $kind, array $sash, int $n, array $node = [], int $glassId = 0, string $type = ''): void
     {
         $hw = $this->hw;
+        if (!empty($hw['required_axis'])) {
+            $axis = (int)(($node['hw_params']['axis'] ?? '') ?: (($this->c['hw_params']['axis'] ?? '') ?: (($this->sys['hw_axis'] ?? 0) ?: 13)));
+            $prof = $node['hw_params']['prof'] ?? $this->c['hw_params']['prof'] ?? '';
+            if ($axis !== $hw['required_axis'] || $prof === 'k9') {
+                throw new HttpException("Створка С$n · {$hw['name']} доступна только для паза 13 мм. Выберите профиль с пазом 13 мм и зацепы под него или другую фурнитуру для 9 мм.", 422);
+            }
+        }
         if ($hw['kind'] === 'door') {
             $this->warn('Для оконных створок выбрана дверная фурнитура — выберите оконную');
         }
@@ -4426,8 +4436,11 @@ final class Engine
         }
     }
 
+    public const LAM_OPPOSITE = ['wide'=>'narrow', 'narrow'=>'wide', 'thick'=>'thin', 'thin'=>'thick'];
+    public const LAM_NAMES = ['wide'=>'широкая сторона', 'narrow'=>'узкая сторона', 'thick'=>'толстая сторона', 'thin'=>'тонкая сторона'];
+
     /**
-     * Отрезки профиля под один цвет — группами [сторона профиля под этот цвет (wide | narrow | null), граней, почему, отрезки].
+     * Отрезки профиля под один цвет — группами [сторона профиля под этот цвет (wide | narrow | thick | thin | null), граней, почему, отрезки].
      * Поле отрезка face — какой стороной профиль смотрит на улицу (цвет снаружи); цвет изнутри — на другую сторону.
      * lam_faces — граней под цвет снаружи (угловой квадрат — 2); why — door_out: рама двери наружу.
      */
@@ -4436,8 +4449,8 @@ final class Engine
         $g = [];
         foreach ($pieces as $p) {
             $f = $p['face'] ?? null;
-            if ($f !== 'wide' && $f !== 'narrow') $f = null;
-            if ($f && $side === 'in') $f = $f === 'wide' ? 'narrow' : 'wide';
+            if (!isset(self::LAM_OPPOSITE[$f])) $f = null;
+            if ($f && $side === 'in') $f = self::LAM_OPPOSITE[$f];
             $n = $side === 'out' ? max(1, (int)($p['lam_faces'] ?? 1)) : 1;
             $why = (string)($p['why'] ?? '');
             $k = "$f|$n|$why";
@@ -4452,13 +4465,13 @@ final class Engine
      * узкая сторона — «внутренняя» (изнутри), широкая — «наружная» (снаружи), как бы ни стояло изделие: у рамы двери наружу
      * цвет улицы ложится на узкую — это «ламинация изнутри (узкая сторона)». Штульп и H-профиль — прямо «широкая / узкая
      * сторона» (без «снаружи / изнутри»), угловой квадрат — «2 грани у наружного угла».
-     * $face — сторона профиля под этот цвет (wide | narrow | null, как в lamGroups), $kind — вид артикула (conn_kind),
+     * $face — сторона профиля под этот цвет (wide | narrow | thick | thin | null, как в lamGroups), $kind — вид артикула (conn_kind),
      * $faces — граней, $why — door_out (рама / штапик двери наружу).
      * → [где: null — как обычно (снаружи / внутри по цвету), '' — без стороны, иначе «изнутри (узкая сторона)»…; хвост после артикула]
      */
     public static function lamWords(string $side, ?string $face, string $kind, int $faces, string $why): array
     {
-        $fn = ['wide' => 'широкая сторона', 'narrow' => 'узкая сторона'];
+        $fn = self::LAM_NAMES;
         $f = isset($fn[(string)$face]) ? (string)$face : null;
         if ($f && in_array($kind, ['shtulp', 'h'], true)) return ['', ', ' . $fn[$f]];
         if ($kind === 'corner' && $faces > 1) return ['', ", $faces грани у наружного угла"];
@@ -4516,6 +4529,7 @@ final class Engine
         if (!$this->colored || ($this->set['lam_addon'] ?? '1') === '0') return [false, null, []];
         if ($kind === 'corner') return $this->film('out') ? [false, 'out', ['lam_faces' => 2]] : [false, null, []];
         if ($kind === 'h') {
+            if (!empty($cn['asymmetric'])) return [true, null, ['face' => $cn['flip'] ? 'thick' : 'thin']];
             $f = $cn['face_out'] > $cn['face_in'] ? 'wide' : ($cn['face_out'] < $cn['face_in'] ? 'narrow' : null);
             if (!$f) {
                 $this->warnOnce('H-профиль «' . ($cn['art']['name'] ?? '') . '»: у сторон одна ширина лица (' . round($cn['face_out']) . ' мм) — укажите в справочнике '
@@ -4537,14 +4551,14 @@ final class Engine
         $notes = [];
         // Сторона — как говорят в цеху (lamWords): у рамы и импоста узкая — «изнутри (узкая сторона)», у штульпа и H-профиля — «узкая сторона»
         $place = function (array $p, string $kind) use ($out, $in): string {
-            $f = in_array($p['face'] ?? null, ['wide', 'narrow'], true) ? $p['face'] : null;
+            $f = isset(self::LAM_NAMES[$p['face'] ?? '']) ? $p['face'] : null;
             $say = function (string $face) use ($kind): string {
                 [$where, $tail] = self::lamWords('out', $face, $kind, 1, '');
                 return (string)$where !== '' ? (string)$where : ltrim($tail, ', ');
             };
             $parts = [];
             if ($out && in_array($p['lam'], ['both', 'out'], true)) $parts[] = ($f ? $say($f) : 'снаружи') . " — $out";
-            if ($in && in_array($p['lam'], ['both', 'in'], true)) $parts[] = ($f ? $say($f === 'wide' ? 'narrow' : 'wide') : 'изнутри') . " — $in";
+            if ($in && in_array($p['lam'], ['both', 'in'], true)) $parts[] = ($f ? $say(self::LAM_OPPOSITE[$f]) : 'изнутри') . " — $in";
             return implode(', ', $parts);
         };
         if ($out || $in) {
@@ -4558,7 +4572,7 @@ final class Engine
                     if (($p['why'] ?? '') === 'door_out' && $role === 'bead') $notes['bead'] = "штапики глухих частей рамы двери наружу стоят снаружи — $out";
                     elseif (($p['why'] ?? '') === 'door_out') $notes['frame'] = 'рама и импосты двери наружу: ' . $txt;
                     elseif ($kind === 'shtulp' && !empty($p['face'])) $notes['shtulp'] = 'штульп: ' . $txt;
-                    elseif ($kind === 'h' && !empty($p['face'])) $notes['h'] = 'H-профиль: ' . $txt;
+                    elseif ($kind === 'h' && !empty($p['face'])) $notes['h'.$e['article']['sku'].$txt] = 'Н-профиль ' . $e['article']['sku'] . ' · ' . $txt;
                     elseif ($kind === 'corner' && ($p['lam_faces'] ?? 1) > 1) $notes['corner'] = 'угловой квадрат: ' . ($p['lam_faces'] ?? 2) . " грани у наружного угла — $out";
                 }
             }
@@ -5847,8 +5861,8 @@ final class Engine
      */
     public static function lamVariant(array $p): string
     {
-        $face = in_array($p['face'] ?? null, ['wide', 'narrow'], true) ? $p['face'] : null;
-        $names = ['wide' => 'широкая сторона', 'narrow' => 'узкая сторона'];
+        $face = isset(self::LAM_NAMES[$p['face'] ?? '']) ? $p['face'] : null;
+        $names = self::LAM_NAMES;
         if (($p['why'] ?? '') === 'door_out') {
             if (($p['lam'] ?? null) === 'out') return 'стоит снаружи (дверь наружу)';
             return 'цвет улицы ' . ($face ? ($face === 'narrow' ? 'изнутри' : 'снаружи') . " ({$names[$face]})" : 'на притворе') . ', дверь наружу';

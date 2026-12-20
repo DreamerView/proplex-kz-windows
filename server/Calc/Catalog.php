@@ -243,9 +243,26 @@ final class Catalog
         return $this->cache['articles#igu'] ??= array_values(array_filter($this->rows('articles'), fn($a) => array_key_exists((string)$a['role'], SpacerCut::ROLES)));
     }
 
+    // Ограничение ассортимента для оконных комплектов AGB.
+    private function withAxis(array $hw): array
+    {
+        if (($hw['kind'] ?? '') === 'door') return $hw;
+        $name = (string)($hw['name'] ?? '');
+        if (!empty($hw['brand_id'])) {
+            foreach ($this->rows('brands', '1 = 1') as $brand) {
+                if ((int)$brand['id'] === (int)$hw['brand_id']) {
+                    $name .= ' ' . $brand['name'];
+                    break;
+                }
+            }
+        }
+        if (preg_match('/\bAGB\b/iu', $name)) $hw['required_axis'] = 13;
+        return $hw;
+    }
+
     public function hardware(int $id): array
     {
-        return $this->byId('hardware', $id, 'Фурнитура') ?? throw new HttpException('Фурнитура не найдена', 422);
+        return $this->withAxis($this->byId('hardware', $id, 'Фурнитура') ?? throw new HttpException('Фурнитура не найдена', 422));
     }
 
     /** Опции фурнитуры (карточки) — все активные. */
@@ -556,7 +573,7 @@ final class Catalog
             'hardware' => (function () use ($pick) {
                 $country = [];
                 try { foreach ($this->rows('brands', '1 = 1') as $b) $country[(int)$b['id']] = (string)($b['country'] ?? ''); } catch (\Throwable) {}
-                return $pick(array_map(fn($h) => $h + ['country' => $country[(int)($h['brand_id'] ?? 0)] ?? ''], $this->rows('hardware')), ['id', 'name', 'kind', 'country']);
+                return $pick(array_map(fn($h) => $this->withAxis($h) + ['country' => $country[(int)($h['brand_id'] ?? 0)] ?? ''], $this->rows('hardware')), ['id', 'name', 'kind', 'country', 'required_axis']);
             })(),
             'colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => empty($c['mass']))), ['id', 'name', 'code', 'hex', 'texture', 'price_per_m']),
             'mass_colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => !empty($c['mass']))), ['id', 'name', 'code', 'hex', 'mass_pct']),

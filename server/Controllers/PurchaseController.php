@@ -250,7 +250,7 @@ final class PurchaseController
                         $out = $l === 'both' || $l === 'out' ? ($lam['out'] ?? null) : null;
                         $inn = $l === 'both' || $l === 'in' ? ($lam['in'] ?? null) : null;
                         if (!$out && !$inn) continue;
-                        $face = in_array($p['face'] ?? null, ['wide', 'narrow'], true) ? $p['face'] : '';
+                        $face = isset(Engine::LAM_NAMES[$p['face'] ?? '']) ? $p['face'] : '';
                         $faces = $out ? max(1, (int)($p['lam_faces'] ?? 1)) : 1;
                         $why = (string)($p['why'] ?? '');
                         $k = $cut['sku'] . '|' . ($out['id'] ?? 0) . '|' . ($inn['id'] ?? 0) . "|$face|$faces|$why";
@@ -409,7 +409,7 @@ final class PurchaseController
             };
             $how = [];
             if ($g['out']) $how[] = $say($g['face'] ?: null, $g['faces'], 'снаружи') . ' — ' . $g['out']['name'];
-            if ($g['in']) $how[] = $say($g['face'] ? ($g['face'] === 'wide' ? 'narrow' : 'wide') : null, 1, 'изнутри') . ' — ' . $g['in']['name'];
+            if ($g['in']) $how[] = $say($g['face'] ? (Engine::LAM_OPPOSITE[$g['face']]) : null, 1, 'изнутри') . ' — ' . $g['in']['name'];
             $note = $g['why'] === 'door_out' ? ($g['role'] === 'bead' ? 'штапик глухой части двери наружу — стоит снаружи' : 'дверь наружу: ' . ($g['role'] === 'mullion' ? 'импост стоит' : 'рама стоит') . ' узкой (внутренней) стороной к улице') : '';
             $lamination[] = [
                 'sku' => $g['sku'], 'name' => $g['name'], 'whip' => $g['whip'], 'whips' => $r['whips'], 'whip_m' => round($whipM, 2),

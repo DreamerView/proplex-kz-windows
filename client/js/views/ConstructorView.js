@@ -1,3 +1,4 @@
+import {hasThickSide} from '../connectorSections.js';
 import { planBars } from '../cutPlan.js';
 import ExtraSeal from '../components/ExtraSeal.js';
 import ProplexViewer from '../components/ProplexViewer.js';
@@ -161,7 +162,7 @@ export default {
             </select></label>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasWindowSash && !c.item" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
             <select :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
-              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
+              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
               <option :value="0">— без фурнитуры —</option>
             </select><i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.hardware_id).title"></i></label>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
@@ -667,7 +668,7 @@ export default {
             </select></label>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasWindowSash && !c.item" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
             <select :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
-              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
+              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
               <option :value="0">— без фурнитуры —</option>
             </select><i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.hardware_id).title"></i></label>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
@@ -957,16 +958,19 @@ export default {
               <label v-if="selJointAxial"><span class="cm__label">Размер изделия снят</span>
                 <select :value="selJoint.conn.measure || 'out'" @change="setConn('measure', $event.target.value)">
                   <option v-for="m in MEASURES" :key="m.v" :value="m.v">{{ m.t }}</option></select></label>
-              <label v-if="jointH && !jointH.equal" title="У H-профиля широкая и узкая сторона: какой стороной он смотрит на улицу — ту и ламинируют цветом снаружи"><span class="cm__label">H-профиль к улице</span>
+              <label v-if="jointH?.asymmetric"><span class="cm__label">Толстая сторона Н-профиля</span>
+                <select aria-label="Толстая сторона Н-профиля" :value="jointH.flip?'out':'in'" @change="setConn('flip',$event.target.value==='out')">
+                  <option value="out">Наружу · улица</option><option value="in">Внутрь · помещение</option></select></label>
+              <label v-else-if="jointH && !jointH.equal" title="У H-профиля широкая и узкая сторона: какой стороной он смотрит на улицу — ту и ламинируют цветом снаружи"><span class="cm__label">H-профиль к улице</span>
                 <select :value="jointH.flip ? 1 : 0" @change="setConn('flip', +$event.target.value ? true : undefined)">
                   <option :value="0">{{ jointH.a > jointH.b ? 'широкой' : 'узкой' }} стороной, {{ jointH.a }} мм</option>
                   <option :value="1">{{ jointH.b > jointH.a ? 'широкой' : 'узкой' }} стороной, {{ jointH.b }} мм (развёрнут)</option></select></label>
               <!-- Развёрнутый соединитель: «изнутри» — его сторона face_out по справочнику, «снаружи» — face_in -->
               <label><span class="cm__label">Видно изнутри, мм <small class="muted">(0 — не надет)</small></span>
-                <input type="number" min="0" max="200" step="1" :value="selJoint.conn[selJoint.conn.flip ? 'face_out' : 'face_in'] ?? ''" :placeholder="'по справочнику: ' + jointDefaults[selJoint.conn.flip ? 'out' : 'in']"
-                       @change="setConn(selJoint.conn.flip ? 'face_out' : 'face_in', $event.target.value === '' ? null : +$event.target.value)"></label>
+                <input type="number" min="0" max="200" step="1" :value="selJoint.conn[(jointH?.flip ?? selJoint.conn.flip) ? 'face_out' : 'face_in'] ?? ''" :placeholder="'по справочнику: ' + jointDefaults[(jointH?.flip ?? selJoint.conn.flip) ? 'out' : 'in']"
+                       @change="setConn((jointH?.flip ?? selJoint.conn.flip) ? 'face_out' : 'face_in', $event.target.value === '' ? null : +$event.target.value)"></label>
               <label><span class="cm__label">Видно снаружи, мм <small class="muted">(0 — не надет)</small></span>
-                <input type="number" min="0" max="200" step="1" :value="selJoint.conn[selJoint.conn.flip ? 'face_in' : 'face_out'] ?? ''" :placeholder="'по справочнику: ' + jointDefaults[selJoint.conn.flip ? 'in' : 'out']"
+                <input type="number" min="0" max="200" step="1" :value="selJoint.conn[(jointH?.flip ?? selJoint.conn.flip) ? 'face_in' : 'face_out'] ?? ''" :placeholder="'по справочнику: ' + jointDefaults[selJoint.conn.flip ? 'in' : 'out']"
                        @change="setConn(selJoint.conn.flip ? 'face_in' : 'face_out', $event.target.value === '' ? null : +$event.target.value)"></label>
               <label><span class="cm__label">Блок {{ selJoint.i + 1 }}, мм</span>
                 <input type="number" step="10" :value="Math.round(selJoint.node.sizes[selJoint.i] * 10) / 10" @change="setUnitSize($event.target.value)"></label>
@@ -1067,7 +1071,7 @@ export default {
                          :title="'Фурнитура: ' + hwFlag(selNode.hardware_id || c.hardware_id).title"></i></span>
                     <select :value="selNode.hardware_id || ''" @change="setAll('hardware_id', +$event.target.value || undefined, isWinSash)">
                       <option value="">как у изделия ({{ catalog.hardware.find((h) => h.id === c.hardware_id)?.name }})</option>
-                      <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
+                      <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h,selNode)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
                     </select></label>
                   <label v-if="!aluKits && isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
                     <select v-model.number="c.door_hardware_id"><option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
@@ -1381,6 +1385,10 @@ export default {
               <option v-for="a in adapters" :key="a.id" :value="a.id">{{ a.name }} × 2</option></select></label>
           <label class="units-row" v-if="['bay', 'corner'].includes(selJointKind) || selJointAxial"><span>Угол, °</span>
             <input type="number" :min="selJoint.g.sku==='PR 5.056'?85:90" max="180" step="5" :value="selJoint.conn.angle || (selJointKind === 'corner' ? 90 : selJointKind === 'bay' ? 135 : 180)" @change="setConn('angle', +$event.target.value)"></label>
+          <label class="units-row" v-if="jointH?.asymmetric"><span>Толстая сторона</span>
+                <select aria-label="Толстая сторона Н-профиля" :value="jointH.flip?'out':'in'" @change="setConn('flip',$event.target.value==='out')">
+                  <option value="out">Наружу · улица</option><option value="in">Внутрь · помещение</option></select></label>
+          <p class="muted small sel-note" v-if="jointH?.asymmetric">{{jointH.lam}}</p>
           <label class="units-row" v-if="selJointAxial"><span>Размер</span>
             <select :value="selJoint.conn.measure || 'out'" @change="setConn('measure', $event.target.value)">
               <option v-for="m in MEASURES" :key="m.v" :value="m.v">{{ m.t }}</option></select></label>
@@ -5608,6 +5616,15 @@ export default {
     /** Наборы фурнитуры, подключённые к системе (не настроено — все); выбранный остаётся в списке. */
     /** Флаг страны бренда набора (AGB — Италия) — рядом с выбором фурнитуры и на схеме сборки; null — без флага. */
     const hwFlag = (id) => countryFlag((catalog.value?.hardware || []).find((h) => h.id === +id)?.country);
+    function hwBlocked(h,node=null){
+      if(!h.required_axis)return false;
+      const axis=+(node?.hw_params?.axis||c.value?.hw_params?.axis||curSys.value?.hw_axis||13);
+      if(axis!==+h.required_axis)return true;
+      if(node)return false;
+      const incompatible=n=>n?.split?n.children.some(incompatible):
+        !n?.hardware_id && n && isWinSash(n) && +n?.hw_params?.axis===9;
+      return incompatible(c.value?.root);
+    }
     const hwFor = (kind) => {
       const a = sysAccess.value, cur = [c.value?.hardware_id, c.value?.door_hardware_id];
       return (catalog.value?.hardware || []).filter((h) => (kind === 'door') === (h.kind === 'door') && (!a?.hardware.length || a.hardware.includes(h.id) || cur.includes(h.id)));
@@ -5625,7 +5642,7 @@ export default {
     watch(() => c.value?.system_id, () => {
       const a = sysAccess.value;
       if (!a?.hardware.length || !c.value || swapping) return;
-      const hw = catalog.value.hardware;
+      const hw = catalog.value.hardware.filter(h=>!hwBlocked(h));
       const pick = (kind, cur) => (a.hardware.includes(cur) ? cur : (hw.find((h) => h.id === a.default_hw && (h.kind === 'door') === (kind === 'door')) || hw.find((h) => a.hardware.includes(h.id) && (h.kind === 'door') === (kind === 'door')))?.id ?? cur);
       if (c.value.hardware_id) c.value.hardware_id = pick('window', c.value.hardware_id);
       if (c.value.door_hardware_id) c.value.door_hardware_id = pick('door', c.value.door_hardware_id);
@@ -5753,12 +5770,14 @@ export default {
     const jointSection = computed(() => {
       const n = jointNums.value;
       if (!n.kind) return '';
-      return connSection({ sku:selJoint.value.g.sku,flip:selJoint.value.g.flip,adapter_sku:selJoint.value.g.adapter_sku,frameIndex:jointFrameIndex.value,kind: n.kind, gap: n.gap, fin: n.fin, fout: n.fout, angle: n.angle, depth: sysDepth.value, frame: result.value?.geometry.frame_h,
+      return connSection({ sku:selJoint.value.g.sku,flip:selJoint.value.conn.flip ?? selJoint.value.g.flip,adapter_sku:selJoint.value.g.adapter_sku,frameIndex:jointFrameIndex.value,kind: n.kind, gap: n.gap, fin: n.fin, fout: n.fout, angle: n.angle, depth: sysDepth.value, frame: result.value?.geometry.frame_h,
         width: n.width, engage: n.engage, adapter: n.adapter, chambers: n.chambers, axis: n.axis, size: n.size, measure: n.measure });
     });
     function setConn(key, v) {
       const sj = selJoint.value;
       if (!sj) return;
+      if(key==='flip'){sj.node.connectors[sj.i]={...sj.conn,flip:!!v};return;}
+      if(key==='article_id' && +sj.conn.article_id===+v)return;
       // Пролёт узла = блоки + прежние зазоры (у вложенного узла — не весь габарит изделия)
       const span = sj.node.sizes.reduce((a, b) => a + (+b || 0), 0) + gapSum(sj.node);
       const updated={ ...sj.conn, [key]: v };
@@ -5924,6 +5943,13 @@ export default {
       const a = own('face_out'), b = own('face_in'), flip = !!sj.conn.flip;
       const st = flip ? b : a, rm = flip ? a : b;
       const w = (x, y) => (x > y ? 'широкая' : 'узкая');
+      if(hasThickSide(sj.g.sku)){
+        const outward=sj.conn.flip ?? true;
+        const film=(side,id)=>sj.g.lam && [side,'both','diff'].includes(lamMode.value)
+          ? (catalog.value.colors || []).find(x=>+x.id===+id)?.name || 'плёнка' : 'без плёнки';
+        return {asymmetric:true,flip:outward,equal:false,
+          lam:`Снаружи — ${outward?'толстая':'тонкая'} сторона · ${film('out',c.value.color_out_id)}. Изнутри — ${outward?'тонкая':'толстая'} · ${film('in',c.value.color_in_id)}`};
+      }
       if (a === b) return { a, b, flip, equal: true, lam: 'У сторон H-профиля одна ширина лица — укажите в справочнике «Лицо снаружи» и «Лицо изнутри», чтобы цех знал, какую сторону ламинировать' };
       const film = (id) => (catalog.value.colors || []).find((x) => x.id === id)?.name || '';
       const lm = lamMode.value, parts = [];
@@ -7787,7 +7813,7 @@ export default {
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
       axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
-      OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
+      OPEN_KINDS, openKinds, hwFor, hwBlocked, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, autoAdapter, joinPair, jointPair, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
       jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,

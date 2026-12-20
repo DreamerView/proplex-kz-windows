@@ -20,6 +20,11 @@ for(const [sku,axis,adapter,rows] of [
 for(const [sku,kind,across] of [['PR 5.044','h',44],['352','h',48],['159','strip',15.6],['PR 5.021','plate',21],['PR 5.021.70','plate',21],['PR 5.056','bay',56],['PR 5.068.70','bay',68]]){
  const s=jointProfile({sku,kind});
  assert.equal(s.across,across);
+ if(kind==='h'){
+  assert.equal(s.offset,-5);
+  assert.deepEqual(jointProfile({sku,kind,flip:true}),s);
+  assert.equal(jointProfile({sku,kind,flip:false}).offset,5);
+ }
  for(const v of [true,false]){
   const out=[];
   jointFaces(out,s,v,10,50,200,0,.4,.4,'#fff','#fff','#fff','x','g');

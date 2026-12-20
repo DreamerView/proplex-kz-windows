@@ -8,12 +8,14 @@ const profiles={
  '159':['strip',22.4,15.6,0,0],
  'PR 5.056':['bay',56,56,0,0], 'PR 5.068.70':['bay',68,68,0,0]
 };
+export const hasThickSide=sku=>sku==='PR 5.044'||sku==='352';
 export function jointProfile(j){
+ const flip=j.flip==null?hasThickSide(j.sku):!!j.flip;
  const spec=profiles[j.sku];
  if(!spec||spec[0]!==j.kind)return null;
  const [,depth,across,system,lip]=spec;
  const offset=system?(depth-system)/2-lip:0;
- return {part:proplex(j.sku),depth,across,offset:j.flip?-offset:offset,flip:!!j.flip};
+ return {part:proplex(j.sku),depth,across,offset:flip?-offset:offset,flip};
 }
 export function adapterProfile(j,right){
  if(!j.adapter||!j.axis)return null;

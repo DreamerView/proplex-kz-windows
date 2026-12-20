@@ -322,7 +322,8 @@ export default {
         const v = j.dir === 'v', title = j.name, n0 = out.length;
         const profile=jointProfile(j);
         if(profile){
-          jointFaces(out,profile,v,(j.x+(v?j.w/2:0))*K,(j.y+(v?0:j.h/2))*K,(v?j.h:j.w)*K,mm(profile.offset),K,mm(1),colIn.value,colOut.value,core.value,title,jgrp);
+          const finish=(side,color)=>g.value.film?.[side] && 'lam' in j && ![side,'both'].includes(j.lam)?core.value:color;
+          jointFaces(out,profile,v,(j.x+(v?j.w/2:0))*K,(j.y+(v?0:j.h/2))*K,(v?j.h:j.w)*K,mm(profile.offset),K,mm(1),finish('in',colIn.value),finish('out',colOut.value),core.value,title,jgrp);
           continue;
         }
         const gap = Math.max(0, v ? j.w : j.h);                  // мм поперёк

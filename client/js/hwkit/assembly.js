@@ -5,6 +5,7 @@
  * Детали берутся из parts.js в своём «каноническом» виде (деталь створки — как на верхней стороне,
  * цапфами наружу; угловая — как правый верхний угол) и ставятся на свою сторону поворотом.
  */
+import {pinLabel} from './cond.js';
 import { partScene, PART, keeperLook, agbLook } from './parts.js';
 
 // VHS SK, листы 20–37. Координаты цапф задаёт расчёт, а не масштаб рисунка.
@@ -15,17 +16,20 @@ function vhsScene(key, o) {
   const dot = (x,y,r=2,f='#fff') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`;
   const path = (d,f=metal) => `<path d="${d}" fill="${f}"/>`;
   const scene = (b,body,cams=[]) => ({b,cams,svg:()=>`<g stroke="#364754" stroke-width="1.15" stroke-linejoin="round">${body}</g>`});
-  const roller = x => rect(x-4,-13,8,10,dark)+rect(x-6,-15,12,4);
+  const roller = x => rect(x-5,-14,10,11,metal)+path(`M${x-3} -12v7`,'none');
+  const mushroom = x => rect(x-3,-13,6,10,dark)+rect(x-7,-16,14,5);
   const straight = body => scene([0,-17,L+10,24],body+o.cams.map(roller).join(''),o.cams.map(x=>({x,kind:'roller'})));
   if (/^VAK(?:-|$)/.test(sku) && L) {
     return straight(rect(0,-3,L,7)+rect(0,3,L-6,4,dark)+rect(0,-5,5,23)+rect(L-23,4,22,6)+dot(16,0)+dot(L-32,0));
   }
   if (/^VMK-/.test(sku) && L) {
-    const a=L*.55, b=L*.73;
-    return straight(rect(0,-3,L,6)+rect(L*.15,-1,L*.32,2,dark)
-      +path(`M${b} 3 L${a} -10 l2 -4 L${b+5} -1Z`)
-      +path(`M${a-4} -2 L${L+8} -29 v21 h-5 v-14 L${a} 3Z`)
-      +dot(a,0)+dot(b,0)+dot(L-10,-24)+dot(L-24,-22));
+    // Лист 24: ползун, короткая тяга и длинный рычаг с загибом к VUM.
+    const a=L*.52, b=L*.75, end=L+24, lift=Math.min(35,L*.12);
+    return straight(rect(0,-3,L,7)+rect(L*.12,-2,L*.34,4,dark)
+      +rect(a-12,-5,26,9)+rect(b-12,-5,24,10)
+      +path(`M${b} 4 L${a+8} ${-lift*.52} l2 -6 L${b+4} -2Z`)
+      +path(`M${a-4} -4 L${end-4} ${-lift-5} Q${end+2} ${-lift-5} ${end+2} ${-lift} V7 h-7 V${-lift+3} L${a} 3Z`)
+      +dot(a,0,3)+dot(b,0,3)+dot(end-17,-lift+1)+dot(end-31,-lift+3)+dot(end-2,3));
   }
   if (/^V(?:GR|IG|TA)-/.test(sku) && L) {
     const c=o.c??L/2, z=sku.startsWith('VIG')?7.5:15;
@@ -38,13 +42,19 @@ function vhsScene(key, o) {
     let body=path(`M-${La} -4 H-6 Q4 -4 4 6 V${Lb} H-3 V7 Q-3 3 -8 3 H-${La}Z`)
       +path(`M-${La-3} 4 H-12 Q-5 4 -5 12 V${Lb-3}`,'none')+dot(-14,0)+dot(0,14);
     for(const leg of ['a','b']) for(const d of (leg==='a'?o.ca:o.cb)){
-      cams.push({leg,d,kind:'roller'});
-      body+=leg==='a'?roller(-d):`<g transform="rotate(90)">${roller(d)}</g>`;
+      const gk=sku==='VCD-2'&&leg==='a';
+      cams.push({leg,d,kind:gk?'mushroom':'roller'});
+      body+=leg==='a'?(gk?mushroom:roller)(-d):`<g transform="rotate(90)">${roller(d)}</g>`;
     }
     return scene([-La,-16,16,Lb],body,cams);
   }
   if (/^VY-/.test(sku)) return scene([-58,-10,58,10],rect(-58,-8,116,16)+rect(-31,-5,62,10,dark)+[-49,-35,35,49].map(x=>rect(x-5,-10,10,13)+dot(x,-4)).join(''));
-  if (/^VKK-/.test(sku)) return scene([-26,-8,26,8],rect(-26,-8,52,16)+path('M-24 -7H24V-2H6Q0 9 -6 -2H-24Z',dark)+dot(0,-2,3));
+  if (/^VM2035-/.test(sku)) return scene([-40,-12,40,12],
+    rect(-40,-12,80,24)+rect(-25,-7,50,14,dark)+rect(-21,-4,42,8,'#eef3f6')+
+    [-33,33].map(x=>dot(x,-6)+dot(x,6)).join(''));
+  if (/^VKK-/.test(sku)) return scene([-26,-10,26,10],
+    rect(-26,-10,52,20)+path('M-25 -9H25V-4H9L5 3H-5L-9 -4H-25Z',dark)
+    +rect(-21,4,42,4)+dot(0,-2,3.4));
   if (/^VKEK-/.test(sku)) return scene([-10,-28,10,28],rect(-9,-28,18,56)+dot(0,-20)+dot(0,20)+rect(-9,-8,19,16,dark));
   if (sku==='VKKE') return scene([-12,-31,12,31],path('M-11 29V-17L3 -30H11V21L4 29Z')+dot(0,19,5)+dot(3,-19,4)+rect(-10,-12,12,21,dark));
   if (sku==='VAM') return scene([-104,-6,6,70],path('M-104 -5H5V69H-5V6H-104Z')+rect(-88,-3,47,6,dark)+dot(-98,0)+dot(-21,0)+dot(0,17)+dot(0,59));
@@ -63,7 +73,14 @@ function assemblyName(i) {
   const size=+i.len>0?String(+i.len)+(+i.len2>0?'×'+Number(i.len2):''):'';
   if(size&&!name.includes(size+' мм')&&!name.endsWith(size))name+=' · '+(+i.len2>0?'':'L ')+size+' мм';
   else if(size&&name.endsWith(size))name+=' мм';
-  return name;
+  if(/^VOK-/.test(sku)){
+    name=name.replace(/ · [0-9]+ SK/,'');
+    const l=Number(i.side==='corner_bh'?i.len2:i.len);
+    if(l>0)name=name.replace(/ · [0-9]+×[0-9]+ мм/,' · L '+String(l-.5).replace('.',',')+' мм');
+    if(i.side==='corner_bh')name+=' · низ от ручки';
+  }
+  if(/^VCD-/.test(sku))name=name.replace('передача SK','передача');
+  return name+pinLabel(i);
 }
 
 const R = (n) => Math.round(n * 100) / 100;
@@ -146,7 +163,7 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
       // планка цапфы — против неё; одна планка на две цапфы (kd) — между ними
       for (const c of sc.cams) { const [x, y] = ap(m, kEntry(it, c.x)?.kd ?? c.x, 0); cams.push({ x, y, side: s, kind: c.kind, of: it.key, k: keeperOf(it, c, c.x) }); }
     } else if (it.corner) {
-      const m = { tr: tr(W + g, -g), tl: mul(tr(-g, -g), rt(-90)), bl: mul(tr(-g, H + g), rt(180)), br: mul(tr(W + g, H + g), rt(90)) }[it.corner];
+      const m = { tr: tr(W + g, -g), tl: mul(tr(-g, -g), rt(-90)), bl: mul(tr(it.sku==='VOK-0'?-g-19:-g, H + g), rt(180)), br: mul(tr(W + g, H + g), rt(90)) }[it.corner];
       const sc = put(it.key, m, it.opt, it.corner, own(it));
       const p0 = ap(m, 0, 0);
       for (const c of sc.cams) {
@@ -341,8 +358,8 @@ export function sashKit(cell, colors = {}) {
   // у AGB ARTech все запорные цапфы — грибовидные (лист AGB)
   const camKind = (sku) => ((bySku.get(sku)?.cam || cell.hw_kit?.params?.cam || '') === 'v' || agb ? 'mushroom' : undefined);
   // список: строки комплекта, ручка «HANDLE» — без артикула
-  const list = items.map((i) => ({ sku: i.sku, name: assemblyName(i), qty: +i.qty || 0, unit: i.unit || 'шт', slot: i.slot, mount: i.mount,
-    id: i.id, edited: i.edited || '', from: i.from ?? null, alts: i.alts || [], canFlip: !!i.can_flip, flip: !!i.flip }));
+  const list = items.map((i) => ({ sku: i.sku, name: assemblyName(i), side:i.side, qty: +i.qty || 0, unit: i.unit || 'шт', slot: i.slot, mount: i.mount,
+    id: i.id, edited: i.edited || '', from: i.from ?? null, alts: (i.alts || []).filter(a=>!a.bad), canFlip: !!i.can_flip, flip: !!i.flip }));
   const tiltK = items.find((i) => i.slot === 'striker' && isTiltKeeper(i.sku, i.name));
   // заглушка винтов AGB — не ответная планка: не подставлять её к цапфам
   const capK = items.find((i) => i.slot === 'striker' && keeperLook(i.sku) === 'agb_cap');
@@ -509,7 +526,7 @@ export function sashKit(cell, colors = {}) {
       continue;
     }
     if (vhs && top && !frame && /^VUM-/.test(i.sku)) {
-      kit.push({key:'hinge_sash_top',hinge:'top',dx:40,dy:-14,sku:i.sku});
+      kit.push({key:'hinge_sash_top',hinge:'top',dx:43,dy:-24,sku:i.sku});
     } else if (top && frame && agb) {
       // AGB: опора ножниц на раме — рядом с уголком шарнира ножниц на раме, штифт (своей строкой, выше) — между ними (ось петли)
       kit.push({ key: 'support_agb', hinge: 'top', dx: 92, dy: -4, sku: i.sku });

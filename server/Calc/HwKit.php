@@ -160,6 +160,12 @@ final class HwKit
         $swap = [];
         foreach ((array)($edit['swap'] ?? []) as $from => $to) $swap[(int)$from] = (int)$to;
 
+        // A saved manual swap must still fit after resizing or changing the bottom kit.
+        if (isset($params['vhcorner'])) {
+            foreach ($swap as $id => $to) {
+                if (!isset($byId[$id],$byId[$to]) || !in_array($to,array_column(self::alternatives($items,$byId[$id],$kind,$params,[$w,$h,$kg]),'id'),true)) unset($swap[$id]);
+            }
+        }
         $chosen = [];
         $why = [];
         foreach ($items as $it) {
@@ -185,6 +191,12 @@ final class HwKit
         foreach ((array)($edit['add'] ?? []) as $a) {
             $it = $byId[(int)($a['id'] ?? 0)] ?? null;
             if (!$it) continue;
+            if (isset($params['vhcorner'])) {
+                // Catalog assemblies are changed as sets. Manual placement is only for loose accessories.
+                if (empty($it['active']) || !in_array($it['slot'],['extra','handle'],true) || !self::fitsOpening($it,$kind)
+                    || !self::cond((string)$it['opt'],$codes,$params) || self::misfit($it,[$w,$h,$kg])!==''
+                    || array_filter($chosen,fn($r)=>$r[0]['sku']===$it['sku'])) continue;
+            }
             // Добавлена на схеме сборки — на выбранную сторону (угол) створки
             $side = (string)($a['side'] ?? '');
             if ($side !== '' && isset(self::SIDES[$side])) $it['lock_side'] = $side;
@@ -297,6 +309,14 @@ final class HwKit
         $in = fn($v, $a, $b) => ($a === null || $a === '' || $v >= (float)$a) && ($b === null || $b === '' || (float)$b == 0 || $v <= (float)$b);
         $rng = fn($a, $b) => ($a !== null && $a !== '' ? 'от ' . (float)$a : '') . ($b !== null && $b !== '' && (float)$b != 0 ? ($a !== null && $a !== '' ? ' ' : '') . 'до ' . (float)$b : '');
         [$w, $h, $kg] = $dims;
+        // The kit's ranges partition automatic selection. The actual SKU ranges overlap.
+        if (preg_match('/^(VOK|VMK|VGR|VTA)-/',(string)($x['sku']??''),$m)) {
+            $width = $m[1]==='VMK' || ($m[1]==='VOK' && ($x['lock_side']??'')==='corner_bh') || ($m[1]==='VTA' && ($x['lock_side']??'')==='top');
+            $dim = $width?'w':'h';
+            $field = $m[1]==='VMK'?'ffb':'ffh';
+            $ext = str_contains((string)($x['opt']??''),'vhext=') ? 500 : 0;
+            foreach(['from','to'] as $k) if (!empty($x[$field.'_'.$k])) $x[$dim.'_'.$k]=(float)$x[$field.'_'.$k]+$ext;
+        }
         if (!$in($w, $x['w_from'] ?? null, $x['w_to'] ?? null)) return 'ширина створки ' . round($w) . ' мм, деталь — ' . $rng($x['w_from'] ?? null, $x['w_to'] ?? null) . ' мм';
         if (!$in($h, $x['h_from'] ?? null, $x['h_to'] ?? null)) return 'высота створки ' . round($h) . ' мм, деталь — ' . $rng($x['h_from'] ?? null, $x['h_to'] ?? null) . ' мм';
         if (!$in($kg, $x['kg_from'] ?? null, $x['kg_to'] ?? null)) return 'масса створки ' . round($kg) . ' кг, деталь — ' . $rng($x['kg_from'] ?? null, $x['kg_to'] ?? null) . ' кг';
@@ -322,6 +342,14 @@ final class HwKit
         foreach ($items as $x) {
             if ((int)$x['id'] === (int)$it['id'] || ($x['slot'] ?? '') !== $slot) continue;
             if (!self::fitsOpening($x, $kind)) continue;
+            if (isset($params['vhcorner'])) {
+                if (empty($x['active']) || !($x['art_active']??1) || str_starts_with($x['sku'],'VIG-')) continue;
+                if (!in_array($slot,['drive','scissors','mid_lock','corner','handle','extra'],true)) continue;
+                if ($slot==='drive' && str_starts_with($it['sku'],'VTA-')!==str_starts_with($x['sku'],'VTA-')) continue;
+                if (($it['lock_side']??'')==='corner_bh') continue;
+                if (!self::condOn((string)$x['opt'],$params,['vhext','vhturn','vhbottom','vhstay'])) continue;
+            }
+            if ($dims && self::misfit($x,$dims)!=='') continue;
             if ($params !== null) {
                 if ((string)$x['sku'] === (string)$it['sku']) continue;
                 if ($slot === 'striker') {
@@ -330,7 +358,7 @@ final class HwKit
                 if (!self::condOn((string)($x['opt'] ?? ''), $params, ['hand', 'axis', 'prof', 'cam'])) continue;
             }
             $out[] = ['id' => (int)$x['id'], 'sku' => (string)$x['sku'], 'name' => $x['name'], 'active' => (int)$x['active'],
-                'locks' => (int)($x['locks'] ?? 0), 'part_len' => $x['part_len'] !== null ? (int)$x['part_len'] : null,
+                'locks' => (int)($x['locks'] ?? 0), 'part_len2' => (float)($x['part_len2']??0), 'part_len' => $x['part_len'] !== null ? (int)$x['part_len'] : null,
                 'cam' => (string)($x['art_cam'] ?? '')] + (($bad = $badOf($x)) !== '' ? ['bad' => $bad] : []);
         }
         if ($params === null) return $out;

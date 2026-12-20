@@ -9,6 +9,7 @@ import MaterialPhoto from './MaterialPhoto.js';
  * Правки уходят событием edit — их применяет конструктор (node.hw_edit, acc_handle, hw_params.cover).
  */
 import { computed, ref, reactive, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import {canAddPart,pinLabel,vhsBottom} from '../hwkit/cond.js';
 import { sashKit, assemblyScheme } from '../hwkit/assembly.js';
 import { COVER_HEX, coverHex } from '../hwkit/colors.js';
 
@@ -132,12 +133,17 @@ export default {
             <div class="asm-pop__hd"><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot"/><b>{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
               <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
             <small class="asm-pop__lbl" v-if="focusSku===popRow.sku && /^VKK-/.test(focusSku)">Сверьте посадку с сечением рамы по листу 107 VHS. Нажмите на фото для увеличения. Заменяйте только на подтверждённый аналог.</small>
-            <template v-if="popRow.alts.length && popRow.slot !== 'cover'">
+            <template v-if="bottomModes.length && (popRow.side==='corner_bh'||/^(VAK$|VY-|VYK$|VM2035-)/.test(popRow.sku))"><small class="asm-pop__lbl">Низ у ручки · по фальцу {{kitNow.w}} мм</small>
+              <div class="asm-pop__cells asm-pop__cells--list">
+                <button v-for="[id,label] in bottomModes" type="button" :key="id" class="asm-cell" :class="{'is-on':kitNow.params.vhbottom===id}" @click="changeBottom(id)">{{label}}</button>
+              </div>
+              <small class="asm-pop__lbl">SK — обычная цапфа, GK — грибовидная. Планка меняется вместе с углом.</small></template>
+            <template v-else-if="popRow.alts.length && popRow.slot !== 'cover'">
               <small class="asm-pop__lbl">Заменить на<span v-if="popRow.edited === 'swap'" class="muted"> · сейчас заменено</span></small>
               <div class="asm-pop__cells asm-pop__cells--list">
-                <button v-for="a in popRow.alts" :key="a.id" type="button" class="asm-cell" :class="{ 'is-var': !a.active, 'is-bad': a.bad }" :disabled="!!a.bad"
-                        :title="(a.bad ? 'Не подходит этой створке: ' + a.bad + '. ' : '') + a.sku + ' — ' + a.name + (a.locks ? ' · цапф: ' + a.locks + (a.cam === 'v' ? ', грибовидные' : a.cam ? ', роликовые' : '') : '') + (a.part_len ? ' · ' + a.part_len + ' мм' : '') + (a.active ? '' : ' (вариант)')"
-                        @click="swap(popRow, a.id)"><span class="asm-cell__t">{{ shortName(a.name) }}</span><small v-if="a.bad" class="asm-cell__bad">не подходит: {{ a.bad }}</small><small v-else>{{ a.sku }}<template v-if="a.locks"> · {{ a.locks }} ц.<template v-if="a.cam === 'v'"> гриб.</template></template></small></button>
+                <button v-for="a in popRow.alts" :key="a.id" type="button" class="asm-cell" :title="a.name" @click="swap(popRow,a.id)">
+                  <b>{{a.sku}}{{pinLabel(a)}}</b><small>{{shortName(a.name)}}</small>
+                </button>
               </div>
             </template>
             <small v-else-if="popRow.slot !== 'handle' && popRow.slot !== 'cover'" class="asm-pop__lbl muted">Нет подходящей замены под эту систему: других деталей для этого места в составе фурнитуры нет.</small>
@@ -181,14 +187,19 @@ export default {
               <button type="button" class="asm-pop__big" :title="adding.big ? 'Обычный размер' : 'Крупнее — удобнее читать'" @click="adding.big = !adding.big">{{ adding.big ? '⤡' : '⤢' }}</button>
               <button type="button" class="asm-pop__x" @click="adding = null" aria-label="Закрыть">×</button></div>
             <div class="asm-pop__scroll">
-              <div v-for="g in addGroups" :key="g.slot" class="asm-pop__grp">
+              <template v-if="bottomModes.length"><small class="asm-pop__lbl">Низ у ручки · по фальцу {{kitNow.w}} мм</small>
+              <div class="asm-pop__cells asm-pop__cells--list">
+                <button v-for="[id,label] in bottomModes" type="button" :key="id" class="asm-cell" :class="{'is-on':kitNow.params.vhbottom===id}" @click="changeBottom(id)">{{label}}</button>
+              </div>
+              <small class="asm-pop__lbl">SK — обычная цапфа, GK — грибовидная. Планка меняется вместе с углом.</small></template>
+              <div v-for="g in addGroups"  :key="g.slot" class="asm-pop__grp">
                 <small class="asm-pop__lbl">{{ g.label }}</small>
                 <div class="asm-pop__cells asm-pop__cells--list">
                   <button v-for="x in g.list" :key="x.id" type="button" class="asm-cell" :class="{ 'is-on': adding.row?.id === x.id }"
-                          :title="x.sku + ' — ' + x.name + (x.part_len ? ' · ' + x.part_len + ' мм' : '')" @click="addPick(x)"><span class="asm-cell__t">{{ shortName(x.name) }}</span><small>{{ x.sku }}</small></button>
+                          :title="x.sku + ' — ' + x.name + (x.part_len ? ' · ' + x.part_len + ' мм' : '')" @click="addPick(x)"><span class="asm-cell__t">{{ shortName(x.name) }}</span><small>{{ x.sku }}{{pinLabel(x)}}</small></button>
                 </div>
               </div>
-              <p v-if="!addGroups.length" class="muted small">{{ kitRows[kitNow?.hardware_id] ? 'В составе нет деталей для этой створки.' : 'Загружаю состав…' }}</p>
+              <p v-if="!addGroups.length && !bottomModes.length" class="muted small">{{ kitRows[kitNow?.hardware_id] ? 'В составе нет деталей для этой створки.' : 'Загружаю состав…' }}</p>
             </div>
             <template v-if="adding.row">
               <small class="asm-pop__lbl"><b>{{ adding.row.sku }}</b> {{ adding.row.name }}<span v-if="+adding.row.part_len"> · {{ +adding.row.part_len }} мм</span></small>
@@ -472,6 +483,11 @@ export default {
     // + деталь
     const kitNow = computed(() => now.value.cell?.hw_kit || null);
     const kindNow = computed(() => kindOf(now.value.cell?.type));
+    const bottomModes=computed(()=>kindNow.value==='tilt_turn'&&kitNow.value?.params?.vhcorner?vhsBottom(kitNow.value.w):[]);
+    function changeBottom(value){
+      act('bottom',{value,hw:kitNow.value.hardware_id});
+      adding.value=null;
+    }
     const addGroups = computed(() => {
       const kit = kitNow.value;
       if (!kit) return [];
@@ -481,7 +497,7 @@ export default {
       const seen = new Set();
       const out = new Map();
       for (const x of rows) {
-        if (seen.has(x.sku)) continue;
+        if (!canAddPart(x,kit,kindNow.value)||seen.has(x.sku)) continue;
         seen.add(x.sku);
         const slot = x.slot || 'extra';
         if (!out.has(slot)) out.set(slot, { slot, label: SLOT_LABEL[slot] || slot, list: [] });
@@ -562,7 +578,7 @@ export default {
     watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
     watch(cur, () => { adding.value = null; undo.value = null; });
     return {
-      full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
+      pinLabel, bottomModes, changeBottom, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       shortName, coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };

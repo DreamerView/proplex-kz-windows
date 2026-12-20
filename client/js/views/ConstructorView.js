@@ -23,6 +23,7 @@ import ClientPicker from '../components/ClientPicker.js';
 import Ico from '../components/Ico.js';
 import JointIcon from '../components/JointIcon.js';
 import TplIcon from '../components/TplIcon.js';
+import {canAddPart,pinLabel,vhsBottom} from '../hwkit/cond.js';
 import ParamTiles from '../hwkit/ParamTiles.js';
 import { splitIcon, connSection, connElementIcon } from '../profileIcons.js';
 import { hwOptIcon, glassOptIcon } from '../optIcons.js';
@@ -1151,12 +1152,12 @@ export default {
                         <td class="kit-slot">{{ SLOT_NAMES[it.slot] || '' }}</td>
                         <td>
                           <select v-if="(it.alts.length || it.xalts?.length) && it.edited !== 'add'" :value="it.id" @change="kitSwap(it, +$event.target.value)" :title="it.name">
-                            <option :value="it.id">{{ it.sku }} — {{ it.name }}</option>
-                            <option v-for="a in it.alts" :key="a.id" :value="a.id" :disabled="!!a.bad" :title="a.bad ? 'Не подходит: ' + a.bad : ''">{{ a.sku }} — {{ a.name }}{{ a.active ? '' : ' (вариант)' }}{{ a.bad ? ' — не подходит: ' + a.bad : '' }}</option>
+                            <option :value="it.id">{{ it.sku }}{{pinLabel(it)}} — {{ it.name }}</option>
+                            <option v-for="a in it.alts.filter(x=>!x.bad)" :key="a.id" :value="a.id">{{ a.sku }}{{pinLabel(a)}} — {{ a.name }}</option>
                             <optgroup v-if="it.xalts?.length" label="Такая же деталь других фирм (Каталоги фурнитуры)">
                               <option v-for="a in it.xalts" :key="a.id" :value="a.id">{{ a.brand ? a.brand + ' · ' : '' }}{{ a.sku }} — {{ a.name }}{{ +a.price > 0 ? ' · ' + money(a.price) : '' }}</option></optgroup>
                           </select>
-                          <span v-else :title="it.name"><b>{{ it.sku }}</b> {{ it.name }}</span>
+                          <span v-else :title="it.name"><b>{{ it.sku }}{{pinLabel(it)}}</b> {{ it.name }}</span>
                         </td>
                         <td class="kit-qty">{{ +it.qty }} {{ it.unit }}</td>
                         <td class="kit-mount"><small :class="'kit-mount--' + (it.mount || 'sash')" :title="it.mount === 'frame' ? 'Крепится на раму' : 'Крепится на створку'">{{ it.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
@@ -1166,7 +1167,7 @@ export default {
                     </tbody>
                   </table>
                   <div class="kit-foot">
-                    <select @change="kitAdd(+$event.target.value); $event.target.value = ''">
+                    <select v-if="kitAddGroups.length" @change="kitAdd(+$event.target.value); $event.target.value = ''">
                       <option value="">+ добавить деталь из состава…</option>
                       <optgroup v-for="g in kitAddGroups" :key="g.slot" :label="g.label">
                         <option v-for="x in g.list" :key="x.id" :value="x.id">{{ x.sku }} — {{ x.name }}</option>
@@ -2004,7 +2005,7 @@ export default {
             <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
             <tbody>
               <tr v-for="r in hwList.rows" :key="r.key">
-                <td class="hwl__slot"><span class="hwl__ico" v-html="kitIcon(r)"></span>{{ kitSlotName(r) }}</td><td><b>{{ r.sku }}</b></td><td>{{ r.name }}</td>
+                <td class="hwl__slot"><span class="hwl__ico" v-html="kitIcon(r)"></span>{{ kitSlotName(r) }}</td><td><b>{{ r.sku }}</b></td><td>{{ r.name }}{{pinLabel(r)}}</td>
                 <td v-for="n in hwList.sashes" :key="n" class="r">{{ r.per[n] ? +r.per[n] : '' }}</td>
                 <td class="r"><b>{{ +r.total.toFixed(2) }}</b></td><td class="muted">{{ r.unit }}</td>
                 <td><small :class="'kit-mount--' + r.mount" class="hwl__mount">{{ r.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
@@ -2958,7 +2959,18 @@ export default {
       if(!params.some(p=>p.code==='vhcorner'))return params;
       const t=selNode.value?.sash||'';
       const show=t==='tilt'?['axis','cover','vhstay']:t.startsWith('turn_')?['axis','cover','vhturn','vhpress','vhh']:null;
-      return params.filter(p=>show?show.includes(p.code):!['vhstay','vhturn'].includes(p.code));
+      const kit=selCell.value?.hw_kit;
+      const ext=kit?.params?.vhext;
+      const h=(kit?.h||0)-(ext==='handle'?500:0),w=(kit?.w||0)-(ext==='top'?500:0);
+      return params.filter(p=>show?show.includes(p.code):!['vhstay','vhturn'].includes(p.code))
+        .filter(p=>!kit || !(p.code==='vhdrive'&&(h<950||h>1400) || p.code==='vhsc'&&(w<615||w>840) || p.code==='vhmid'&&(h<=850||h>=1200)))
+        .map(p=>{
+          if(!kit)return p;
+          if(p.code==='vhbottom')return {...p,raw:Object.fromEntries(vhsBottom(kit.w))};
+          if(p.code!=='vhext')return p;
+          const fits={off:true,top:kit.w>=875&&kit.w<=1480,handle:kit.h>=980&&kit.h<=2530};
+          return {...p,raw:Object.fromEntries(Object.entries(p.raw||p.vals).filter(([key])=>fits[key]))};
+        });
     });
     /** «Авто»: что будет без выбора — из опций клиента (from_opt) или по умолчанию. */
     function hwParamAuto(p) {
@@ -4174,7 +4186,7 @@ export default {
         out.sashes.push(n);
         for (const it of cell.hw_kit.items) {
           const key = it.id + '|' + it.name;
-          if (!map.has(key)) map.set(key, { key, sku: it.sku, name: it.name, unit: it.unit, slot: it.slot, mount: it.mount || 'sash', per: {}, total: 0 });
+          if (!map.has(key)) map.set(key, { key, sku: it.sku, name: it.name, locks:it.locks,cam:it.cam,unit: it.unit, slot: it.slot, mount: it.mount || 'sash', per: {}, total: 0 });
           const row = map.get(key);
           row.per[n] = (row.per[n] || 0) + +it.qty;
           row.total += +it.qty;
@@ -4563,6 +4575,7 @@ export default {
     const priceJump=ref(null),issueSku=ref('');
     watch(tab,v=>{if(v!=='hw')issueSku.value='';});
     function issueAction(w){
+      if(/Не проставлены цены/i.test(w)&&quickPrices.value)return ['price','Открыть позиции без цены',{zero:true}];
       const sku=w.match(/цена\s+([^\s]+)\s+ориентировочна/i)?.[1];
       if(sku||/цен[аыу]|прайс|стоимост/i.test(w)){
         if(!quickPrices.value)return ['bom','Открыть состав'];
@@ -4586,7 +4599,7 @@ export default {
     }
     function issueHelp(w){
       if(/VKK-0[27]/.test(w))return 'Сравните форму основания планки с рамой по листу 107 VHS. Одной ширины паза недостаточно. Нажмите на фото детали для увеличения.';
-      if(/цена HANDLE/i.test(w)&&quickPrices.value)return 'Уточните стоимость одной оконной ручки и введите её в выделенное поле. Изменение сохранится в общем прайсе.';
+      if(/Не проставлены цены/i.test(w))return 'Заполните только отсутствующие цены. Изменения сохранятся в общем прайсе.';
       return solution(w);
     }
     async function fixIssue(w){
@@ -5332,7 +5345,12 @@ export default {
     function asmEdit(ev) {
       const node = c.value && getNode(c.value.root, ev.path);
       if (!node) return;
-      if (ev.op === 'swap') kitSwap(ev.it, ev.to, node);
+      if (ev.op === 'bottom'){
+        node.hw_params={...node.hw_params,vhbottom:ev.value};
+        const rows=hwItemsAll.value[ev.hw||selCell.value?.hw_kit?.hardware_id]||[];
+        if(node.hw_edit?.remove)node.hw_edit.remove=node.hw_edit.remove.filter(id=>!rows.some(x=>+x.id===+id&&/^(VAK$|VY-|VM2035-|VCD-2$|VYK$)/.test(x.sku)));
+      }
+      else if (ev.op === 'swap') kitSwap(ev.it, ev.to, node);
       else if (ev.op === 'remove') kitRemove(ev.it, node);
       else if (ev.op === 'add') kitAdd(ev.id, node, ev.hw, ev.side || '');
       else if (ev.op === 'restore') {
@@ -5393,7 +5411,9 @@ export default {
       const kit = selCell.value?.hw_kit;
       const rows = kit ? hwItemsAll.value[kit.hardware_id] || [] : [];
       const out = new Map();
+      const kind=['tilt_turn','turn','tilt','door_passive','door'].find(k=>selCell.value?.type?.startsWith(k))||'';
       for (const x of rows) {
+        if(!canAddPart(x,kit,kind))continue;
         const slot = x.slot || 'extra';
         if (!out.has(slot)) out.set(slot, { slot, label: SLOT_NAMES[slot] || slot, list: [] });
         out.get(slot).list.push(x);
@@ -7882,7 +7902,7 @@ export default {
       load();
     });
 
-    return { materialPhotos, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { materialPhotos, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

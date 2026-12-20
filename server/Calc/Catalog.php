@@ -464,7 +464,7 @@ final class Catalog
     {
         return $this->cache["hw_items#$hardwareId"] ??= (function () use ($hardwareId) {
             // art_cam — вид цапф артикула (11, 8, v): по нему замененной на схеме детали подбираются ответные планки и рисуются цапфы
-            $s = Database::pdo()->prepare('SELECT i.*, a.cam AS art_cam FROM ' . Database::table('hw_items') . ' i LEFT JOIN ' . Database::table('hw_articles')
+            $s = Database::pdo()->prepare('SELECT i.*, a.cam AS art_cam, a.ffb_from, a.ffb_to, a.ffh_from, a.ffh_to, a.active AS art_active FROM ' . Database::table('hw_items') . ' i LEFT JOIN ' . Database::table('hw_articles')
                 . ' a ON a.id = i.article_id WHERE i.hardware_id = ? ORDER BY i.sort, i.id');
             $s->execute([$hardwareId]);
             return $s->fetchAll();

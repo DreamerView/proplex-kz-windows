@@ -114,3 +114,33 @@ export function condWords(text, defs, options) {
 
 /** Примерная масса створки: стеклопакет ~20 кг/м² (4-16-4) + профиль с армированием ~1,3 кг/м. */
 export const estimateKg = (w, h) => Math.max(5, Math.round((w * h) / 1e6 * 20 + (2 * (w + h)) / 1000 * 1.3));
+
+// Same part and size filters for the assembly and the sash sidebar.
+export function canAddPart(x,kit,kind) {
+  if(!kit || !fitsOpening(x,kind))return false;
+  for(const dim of ['w','h','kg']){
+    if(+kit[dim]>0 && (+kit[dim]<+x[dim+'_from'] || (+x[dim+'_to']>0 && +kit[dim]>+x[dim+'_to'])))return false;
+  }
+  if(kit.params?.vhcorner){
+    return !!+x.active && ['extra','handle'].includes(x.slot) && !kit.items.some(i=>i.sku===x.sku) && evalCond(x.opt,kit.codes||[],kit.params);
+  }
+  return true;
+}
+export function pinLabel(i){
+  if(!+i.locks)return '';
+  const n=' · '+Number(i.locks)+'C';
+  if(i.sku==='VCD-2')return n+' · SK сбоку + GK снизу';
+  if(i.sku==='VCD-8')return n+' SK · узкая';
+  if(i.sku==='VCD-7')return n+' SK сверху';
+  if(i.sku==='VCD-1')return n+' SK сбоку';
+  if(/^V(CD|GR|MK|OK|AK|IL|YK|TA)/.test(i.sku))return n+' SK';
+  return n+(i.cam==='v'?' · гриб.':'');
+}
+export function vhsBottom(w){
+  return [
+    ['vert','VAK + VY · 1C SK'],
+    ...(w>=400&&w<=850?[['vok','VAK + VY и VOK-0 · 1C SK снизу']]:[]),
+    ['secure','VCD-2 · 2C SK + GK и VM2035'],
+    ...(w>=620?[['horiz','VCD-2 + VM2035 и VYK · 1C SK']]:[])
+  ];
+}

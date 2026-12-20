@@ -153,6 +153,7 @@ export default {
  async mounted(){
    await this.reload();
    if(!this.jump)return;
+   if(this.jump.zero){this.zero=true;this.msg='Показаны позиции без цены. Проверьте артикулы из расчёта.';return;}
    const {sku,key}=this.jump;
    this.q=sku||'';
    await this.$nextTick();

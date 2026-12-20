@@ -3404,7 +3404,29 @@ final class Engine
             $codes = $this->optionCodes($node, $kind);
             $params = $this->hwParamValues($hw, $node, $codes, $type);
             $this->hwCovered = HwKit::coveredCodes($items, $this->catalog->hwParams((int)$hw['id']));
-            $res = HwKit::match($this->foreignSwaps($items, (array)($node['hw_edit'] ?? [])), $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []), $params);
+            $edit=(array)($node['hw_edit']??[]);
+            if (isset($params['vhcorner'])) {
+                if (!in_array($params['vhdrive']??'', ['std','s'],true)) $params['vhdrive']='std';
+                if ($kind==='tilt_turn' && (($params['vhbottom']==='horiz' && $w<620) || ($params['vhbottom']==='vok' && ($w<400 || $w>850)))) {
+                    $params['vhbottom']='vert';
+                    $this->warnOnce("Створка $n · VHS: ширина по фальцу $w мм. Выбранный низ не подходит, установлен VAK + VY.");
+                }
+            }
+            $candidates=$this->foreignSwaps($items,$edit);
+            $res = HwKit::match($candidates,$kind,$w,$h,$kg,$codes,$edit,$params);
+            if(isset($params['vhcorner']) && $kind==='tilt_turn' && $params['vhpress']==='auto'){
+                $below=false;
+                $handle=($h-28+($params['vhext']==='handle'?500:0))/2;
+                foreach($res['items'] as $r){
+                    $a=$r['item'];
+                    if($a['lock_side']!=='corner_tp' || !str_starts_with($a['sku'],'VOK-'))continue;
+                    foreach(explode(',',(string)$a['cam_pos']) as $point) if(str_starts_with($point,'v:') && (float)substr($point,2)>$handle)$below=true;
+                }
+                if(!$below){
+                    $params['vhpress']='vgmd';
+                    $res=HwKit::match($candidates,$kind,$w,$h,$kg,$codes,$edit,$params);
+                }
+            }
             if (isset($params['vhcorner'])) {
                 $skus=array_column(array_column($res['items'],'item'),'sku');
                 $has=fn($sku)=>in_array($sku,$skus,true);
@@ -3424,7 +3446,7 @@ final class Engine
                     if ($has('VOK-4')) $issue('VOK-4: на стр. 26 три цапфы, в названии склада четыре. Сверьте партию до производства.');
                     if ($params['vhlift']==='lux' && $params['axis']==='9') $issue('Люкс только 13 мм. Подобрана обычная планка 9 мм.');
                 }
-                if (!preg_grep('/^V(GR|IG|TA)-/',$skus)) $issue('не подобран основной запор. Проверьте размеры и удлинитель.');
+                if (!preg_grep('/^V(GR|TA)-/',$skus)) $issue('не подобран основной запор. Проверьте размеры и удлинитель.');
                 if (($has('VKK-07') || $has('VKK-02')) && !preg_match('/rehau|f[ıi]rat/iu',$this->sys['brand']??'')) $issue('ответная планка '.($has('VKK-07')?'VKK-07':'VKK-02').' подобрана по пазу. Посадка на этом профиле не подтверждена.');
             }
             $plan = [];
@@ -3435,7 +3457,6 @@ final class Engine
                 if ($this->passive && ($row['item']['slot'] ?? '') === 'handle') continue; // пассивная створка штульпа — без ручки
                 $it = $this->withArticle($row['item']);
                 $q = $row['qty'];
-                if (isset($params['vhcorner']) && str_contains((string)($it['_art']['note']??''),'ориентировочная')) $this->warnOnce('VHS · цена '.$it['sku'].' ориентировочная, нет в выгрузке 20.12.26.');
                 // Цвет детали — по цвету накладок петель или ручки (декоры, накладки): в наименовании и отдельной строкой в закупке
                 $col = in_array($it['color_by'] ?? '', ['hinge_cover', 'handle'], true) ? ($this->acc[$it['color_by']] ?? null) : null;
                 if (($it['color_by'] ?? '') === 'handle') $col = $this->sashHandleColor($node) ?? $col;
@@ -3448,7 +3469,7 @@ final class Engine
                 if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
                 $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash', 'cam' => (string)($it['_art']['cam'] ?? $it['art_cam'] ?? ''),
-                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]), 'xalts' => $this->foreignAlts($it, $items, $w, $h),
+                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]), 'xalts' => isset($params['vhcorner'])?[]:$this->foreignAlts($it, $items, $w, $h),
                     // «Цапфы, мм» строки: у детали без цапф (блокиратор DSS AGB «+95») — место на схеме сборки от оси ручки
                     'pos' => (string)($it['cam_pos'] ?? ''),
                     // Сторона (угол) строки и длина детали — схеме сборки: номер детали, если артикул в составе дважды
@@ -3461,7 +3482,7 @@ final class Engine
                 // Развёрнута на схеме сборки (hw_edit.flip): угловая — цапфа на другом плече, привод — цапфы зеркально по длине
                 $flipped = self::canFlip($it) && in_array((int)$it['id'], array_map('intval', (array)($node['hw_edit']['flip'] ?? [])), true);
                 if ($flipped) $it = self::flipPart($it);
-                $kit[array_key_last($kit)] += ['flip' => $flipped, 'can_flip' => self::canFlip($it)];
+                $kit[array_key_last($kit)] += ['locks'=>(int)$it['locks'],'flip' => $flipped, 'can_flip' => self::canFlip($it)];
                 // Саморезы детали: свой артикул — сразу в спецификацию; иначе — общим правилом «саморезы по составу комплекта»
                 $this->hwScrews($it, $q);
                 if (($it['per'] ?? 'item') !== 'lock' && (int)$it['locks'] > 0) {
@@ -4720,6 +4741,11 @@ final class Engine
             if (($base['handle']['o'] ?? 'v') === 'v') $base['handle']['y'] = round($hand[1], 1);
             else $base['handle']['x'] = round($hand[0], 1);
         }
+        if (isset($this->hwKit['params']['vhcorner']) && self::kind($type)==='tilt_turn' && isset($base['handle']['y'])) {
+            $below=false;
+            foreach ($all as $lock) if(in_array($lock[3]??'',['corner_tp','mid_press'],true) && $lock[1]>$base['handle']['y'])$below=true;
+            if(!$below)$this->warnOnce('Створка '.($s['n']??'').' · VHS: ниже ручки со стороны петель нет прижима. Выберите VGMD или подходящий средний запор.');
+        }
         return ['locks' => self::lockInfo($all, $s, $keepers, self::kind($type)), 'parts' => $segs] + $base;
     }
 
@@ -4775,10 +4801,11 @@ final class Engine
             // Цапфа без своей планки («~» — делит планку с предыдущей цапфой детали, «*» — входит в рамную часть набора)
             $fl = (string)($p[6] ?? '');
             $k = $fl !== '' ? null : self::keeperFor($keepers, (string)($p[3] ?? ''), $kind, (string)($p[4] ?? ''), (bool)($p[5] ?? true));
+            if (($p[2]??'')==='VOK-0' && ($p[3]??'')==='corner_bh') $k=self::keeperFor($keepers,'bottom',$kind,'',false);
             if (($p[2]??'')==='VAK') foreach ($keepers as $vk) if (str_starts_with($vk['sku'],'VY-')) $k=$vk;
             $p = [round($x, 1), round($y, 1), ['sku' => (string)($p[2] ?? ''), 'd' => round($near ? $a : $b,1), 'at' => $near ? $ta : $tb,
                 'd2' => round($near ? $b : $a,1), 'at2' => $near ? $tb : $ta, 'k' => $k['sku'] ?? '', 'kn' => $k['name'] ?? '']
-                + ($fl === '~' ? ['sh' => 1] : [])];
+                + (($p[2]??'')==='VCD-2'?['pin'=>$vert?'SK':'GK']:[]) + ($fl === '~' ? ['sh' => 1] : [])];
         }
         return $locks;
     }
@@ -4786,6 +4813,7 @@ final class Engine
     /** Можно развернуть на схеме сборки: угловая передача или привод с цапфами и местом на створке. */
     private static function canFlip(array $it): bool
     {
+        if (preg_match('/^V(CD|GR|TA|IG)-/',(string)($it['sku']??''))) return false;
         if (!in_array($it['slot'] ?? '', ['corner', 'drive'], true) || ($it['mount_on'] ?? 'sash') === 'frame' || ($it['per'] ?? 'item') === 'lock') return false;
         if ((int)($it['locks'] ?? 0) <= 0) return false;
         $side = (string)($it['lock_side'] ?? '');
@@ -4967,6 +4995,7 @@ final class Engine
                         $armT = $legH['corner_th'] ?? $armT;
                         if (preg_match('/^V(GR|IG)-/',$sku)) {
                             $armB=155;
+                            if (isset($legH['corner_bh'])) $legH['corner_bh']=max(155,$legH['corner_bh']);
                             foreach ($parts as $ext) if ($ext['sku']==='VIL' && $ext['lock_side']==='handle') $armT+=(float)$ext['part_len'];
                         }
                         $armB = $legH['corner_bh'] ?? $armB;

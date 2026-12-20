@@ -59,6 +59,13 @@ for(const [i,t] of doraExamples.entries()){
    if(!i){
      const a=cut('GF50.5004.00');
      assert.equal(a.pieces,24);
+     assert.equal(+part('GF50-PAD-32x3-L100').qty,24);
+     assert.equal(+part('GF50-PAD-32x1-L100').qty,24);
+     assert.equal(+part('GF50-WASHER-10.2x5.8x2').qty,+part('ISO4762-5.5x44').qty);
+     assert.equal(a.bars[0].free,3440);
+     const two=calc({...c,cut_pairs:{[a.article_id]:2}}).cuts.find(x=>x.sku===a.sku);
+     assert.equal(two.whips,2);
+     assert.equal(two.bars[0].free,4700);
      assert.equal(a.whips,1);
      assert(a.bars[0].pieces.every(p=>p.len===100));
      assert.equal(cut('GF50.1004.XX').pieces,5);

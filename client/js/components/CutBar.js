@@ -117,19 +117,25 @@ export default {
         </span>
       </div>
       <div v-else class="cbar__labels">
+        <span v-if="layout.pieces.some(p=>p.len/whip<0.095)" style="position:absolute;left:0;top:0;font-size:11px;line-height:1.3;color:#123;background:#fff;padding:1px 3px;z-index:2;max-width:100%;overflow:auto;white-space:nowrap">{{shortCuts}}</span>
         <span v-for="(p, i) in layout.pieces" :key="i" class="cbar__lbl" :style="{ left: pct(p.x), width: pct(p.len) }"
               :title="[p.markList || shown(p), p.label, p.len + ' мм', 'рез ' + angleText(p.angle)].filter(Boolean).join(' · ')">
-          <b>{{ Math.round(p.len) }}</b><small v-if="!print">{{ [shown(p) || (p.markList ? 'разные окна' : ''), !hideAngle && p.angle !== 45 && p.angle !== '45' ? angleText(p.angle) : ''].filter(Boolean).join(' · ') }}</small>
+          <b v-if="p.len/whip>=0.095">{{p.len}}</b><small v-if="!print && p.len/whip>=0.18" style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ [shown(p) || (p.markList ? 'разные окна' : ''), !hideAngle && p.angle !== 45 && p.angle !== '45' ? angleText(p.angle) : ''].filter(Boolean).join(' · ') }}</small>
         </span>
         <span v-if="layout.free > 0" class="cbar__lbl cbar__lbl--free" :class="{ 'is-remnant': bar.remnant }" :style="{ left: pct(layout.end), width: pct(layout.free) }"
               :title="bar.remnant ? 'Деловой остаток — на склад' : 'Отход'">
-          <b>{{ Math.round(bar.free) }}</b><small>{{ bar.remnant ? 'деловой остаток' : 'отход' }}</small>
+          <b v-if="layout.free/whip>=0.095">{{ Math.round(bar.free) }}</b><small v-if="layout.free/whip>=0.18">{{ bar.remnant ? 'деловой остаток' : 'отход' }}</small>
         </span>
       </div>
     </div>
   `,
   data: () => ({ id: 'cb' + (++seq) }),
   computed: {
+    shortCuts(){
+      const sizes=new Map();
+      for(const p of this.layout.pieces)if(p.len/this.whip<0.095)sizes.set(p.len,(sizes.get(p.len)||0)+1);
+      return [...sizes].map(([mm,n])=>n+' × '+mm+' мм').join(' · ');
+    },
     tEnd() { return this.trimEnd ?? this.trim; },
     /**
      * Цвет отрезка — изделия: то, что на нём подписано (у строки одинаковых хлыстов — общее изделие, а если они для разных

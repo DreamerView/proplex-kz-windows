@@ -16,6 +16,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, num, STATUS_TONE, date as fmtDate } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
+import {doraExamples,buildDoraExample} from '../doraExamples.js';
 import { doroFit, doroTemplate } from '../components/DoroCheck.js';
 import { materialTarget } from '../quickMaterial.js';
 import FillSelect from '../components/FillSelect.js';
@@ -1834,6 +1835,15 @@ export default {
               <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
             <div class="alu-dlg__body">
               <button v-if="!attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "Dora · Проверка узлов" }}</button>
+              <details v-if="!attachTo && catalog?.systems?.some(s=>s.brand==='Dora')" style="margin:8px 0">
+                <summary style="padding:10px;cursor:pointer;font-weight:bold;color:#14639e">Dora · 15 изделий · фасады, окна и двери</summary>
+                <p class="muted small">Открыть отдельным изделием в текущем расчёте. Первые два фасада показывают разницу между ригелями 2001 и 2004. Перед изготовлением проверьте замечания.</p>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:7px">
+                  <button type="button" v-for="(t,i) in doraExamples" :key="t.name" :disabled="orderLocked || adding" @click="openDoraExample(t)" style="background:white;text-align:left;color:#173f60;border:1px solid #ccddea;border-radius:10px;padding:12px;cursor:pointer;white-space:normal">
+                    <b>{{i+1}} · {{t.name}}</b><br>{{t.w}} × {{t.h}} мм · СП {{t.mm}} мм
+                  </button>
+                </div>
+              </details>
               <doro-check v-if="aluTab === 'doro' && !attachTo" :start="checkStart" />
               <div v-if="aluTab !== 'doro'" class="seg alu-dlg__tabs">
                 <button v-for="g in aluGroups" :key="g.id" type="button" :class="{ 'is-active': aluTab === g.id }" @click="aluTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
@@ -2202,6 +2212,10 @@ export default {
                 :title="'По настройкам цеха: ' + (cut.pair_def ? '2 хлыста вместе' : '1 хлыст') + (cutPairOwn(cut) ? ' · для этого изделия выбрано своё' : '') + '. Карта раскроя пересчитывается сразу'">
                 <button v-for="n in [0, 1, 2]" :key="n" type="button" :class="{ 'is-active': cutPairNow(cut) === n, 'is-two': n === 2 }" :aria-pressed="cutPairNow(cut) === n"
                   :disabled="orderLocked" @click="setCutPair(cut, n)">{{ ['Авто','По 1','По 2'][n] }}</button>
+              </span>
+              <span class="cutv__chips" v-if="cut.shortLen">
+                <span>{{cut.pieces}} × {{cut.shortLen}} мм · {{num(cut.pieces*cut.shortLen/1000,3)}} м без пропила</span>
+                <button v-if="cut.one && cut.whips>1 && !orderLocked" type="button" class="btn btn--sm" @click="setCutPair(cut,1)">По 1 · достаточно одного хлыста</button>
               </span>
               <span class="cutv__chips"><span v-if="cut.saved_whips" class="is-ok">Авто · экономия {{ cut.saved_whips }} хл.</span><span>{{ cut.pieces }} отр.</span><span>{{ cut.whips }} × {{ cut.whip }} мм</span>
                 <span v-if="cut.pvc_min_key">На склад от {{cut.remnant_min}} мм</span>
@@ -3520,6 +3534,14 @@ export default {
       for (const k of ['color_out_id', 'color_in_id', 'coat', 'mass_color_id']) if (old[k] !== undefined) tpl[k] = JSON.parse(JSON.stringify(old[k]));
       addProd('', { c: tpl, name: (cur?.kind === 'door' ? 'Дверь' : 'Окно') + ' в проём ' + h.w + '×' + h.h });
     }
+    function openDoraExample(t){
+      if(orderLocked.value || adding.value || attachTo.value)return;
+      try {
+        const con=buildDoraExample(catalog.value,t);
+        aluDlg.value=false;
+        return addProd('',{c:con,name:'Dora · '+t.name});
+      } catch(e){aluDlg.value=false;error.value=e.message;}
+    }
     function applyAlu(t) {
       const current = curSys.value;
       const keepDoro = doroFit(current?.code,0) && ['door','window'].includes(t.group);
@@ -4633,7 +4655,11 @@ export default {
           return { ...bar, use: Math.round(len / c0.whip * 100), pieces: bar.pieces.map((p) => ({ ...p, mark: p.mark || String(p.label || '').replace(/^(Рама|Створка|Импост|Штапик|Армирование|Порог)\s*/i, '') || '—' })) };
         });
         used += u; total += tot; remAll += rem; whips += c0.whips ?? c0.bars.length;
-        return { ...c0, bars, rem, roleName: CUT_ROLES[c0.role] || '', whips: c0.whips ?? c0.bars.length, waste: tot ? Math.max(0, Math.round((1 - (u + rem) / tot) * 100)) : 0 };
+        const gf = String(c0.sku||'').startsWith('GF50.');
+        const roleName = gf ? ({frame:'Стойка',mullion:'Ригель',bead:'Опора заполнения',fac_press:'Прижим',fac_cap:'Крышка',kit:'Закладная'}[c0.role] || '') : CUT_ROLES[c0.role] || '';
+        const short = gf && bars.length && bars.every(b=>b.pieces.every(p=>+p.len===+bars[0].pieces[0].len && +p.len<300));
+        const one = short && c0.pieces*(+bars[0].pieces[0].len + +(c0.kerf??cutKerf.value)) + +(c0.trim??cutTrim.value) + +(c0.trim_end??c0.trim??cutTrim.value) <= +c0.whip;
+        return { ...c0, bars, rem, roleName, one, shortLen:short?bars[0].pieces[0].len:0, whips: c0.whips ?? c0.bars.length, waste: tot ? Math.max(0, Math.round((1 - (u + rem) / tot) * 100)) : 0 };
       });
       return { list, whips, rem: remAll, use: total ? Math.round(used / total * 100) : 0, waste: total ? Math.max(0, Math.round((1 - (used + remAll) / total) * 100)) : 0 };
     });
@@ -8162,7 +8188,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { doraExamples,openDoraExample,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

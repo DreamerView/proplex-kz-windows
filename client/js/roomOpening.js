@@ -1,0 +1,20 @@
+// Контур проёма по наружным кромкам рам и соединителей, в координатах расчёта.
+export function openingBands(g) {
+  if (!(g.frames?.length > 1)) return [];
+  const parts = [...g.frames, ...(g.connectors || [])].filter(p => p.w > 0 && p.h > 0);
+  const xs = [...new Set([0,g.width,...parts.flatMap(p => [p.x,p.x+p.w])])].sort((a,b) => a-b);
+  const bands = [];
+  for (let i=1; i<xs.length; i++) {
+    const l=xs[i-1], r=xs[i];
+    const here = parts.filter(p => p.x < r && p.x+p.w > l);
+    if (!here.length) return [];
+    const top = Math.min(...here.map(p => p.y)), bottom = Math.max(...here.map(p => p.y+p.h));
+    const last = bands[bands.length-1];
+    if (last && last.top===top && last.bottom===bottom) last.r=r;
+    else bands.push({l,r,top,bottom});
+  }
+  return bands;
+}
+export function hasBalcony(node) {
+  return !!node && (!!node.balcony || !!node.children?.some(hasBalcony));
+}

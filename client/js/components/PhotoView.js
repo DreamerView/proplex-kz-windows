@@ -5,7 +5,7 @@ import { bayLayout } from '../bayTurn.js';
 import { BACKDROPS, windowBackdrop, outdoorSky, leafCookie, oakMaps, vaseWithBranch } from '../interiorDecor.js';
 import { curtainMaps } from '../interiorDecor.js';
 import { keeperLook } from '../hwkit/parts.js';
-
+import { openingBands, hasBalcony } from '../roomOpening.js';
 /**
  * «Живой вид» — фотореалистичный 3D (WebGL, three.js): объёмные профили со скруглёнными кромками и усами 45°,
  * материалы с физическим освещением (пластик с глянцем, ламинация с текстурой и рельефом волокон, стекло с преломлением
@@ -82,6 +82,7 @@ export default {
   name: 'PhotoView',
   props: {
     geometry: { type: Object, required: true },
+    tree: Object,
     view: { type: String, default: 'in' },
     /** Открытые створки: { путь: 'turn' | 'tilt' } — те же, что в «3D». */
     open: { type: Object, default: () => ({}) },
@@ -207,9 +208,9 @@ export default {
         raycaster = new T.Raycaster(); ndc = new T.Vector2();
         const el = wrap.value;
         renderer = new T.WebGLRenderer({ antialias: true, alpha: false });
-        // Чёткость: на обычном экране — с запасом 1,5× (тонкие кромки профиля), не больше 2×; на сенсорных — до 1,5×
         const dpr = window.devicePixelRatio || 1;
-        renderer.setPixelRatio(touchUI ? Math.min(1.5, dpr) : Math.min(2, Math.max(1.5, dpr)));
+        // Ограничиваем число пикселей на кадр при вращении.
+        renderer.setPixelRatio(Math.min(touchUI ? 1.25 : 1.5, dpr));
         renderer.outputColorSpace = T.SRGBColorSpace;
         renderer.toneMapping = T.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.92;
@@ -227,7 +228,8 @@ export default {
         camera = new T.PerspectiveCamera(28, 1, 80, 30000);
         controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
-        controls.dampingFactor = 0.08;
+        controls.dampingFactor = 0.15;
+        controls.rotateSpeed = 1.12;
         controls.minPolarAngle = Math.PI * 0.12;
         controls.maxPolarAngle = Math.PI * 0.86;
         // Пределы и проход сквозь толщу стены — при каждом обновлении камеры (и от мыши, и в кадре)
@@ -235,7 +237,16 @@ export default {
         controls.update = () => {
           if (room) roomLimits();
           const moved = upd.call(controls);
-          if (room) keepOutOfWall();
+          if (room) {
+            keepOutOfWall();
+            // После панорамирования и приближения угол орбиты сам по себе не ограничивает высоту.
+            const minY = room.floor + 300;
+            if (camera.position.y < minY || controls.target.y < room.floor) {
+              camera.position.y = Math.max(minY, camera.position.y);
+              controls.target.y = Math.max(room.floor, controls.target.y);
+              camera.lookAt(controls.target);
+            }
+          }
           return moved;
         };
         renderer.domElement.addEventListener('dblclick', onDbl);
@@ -362,7 +373,7 @@ export default {
       const b = new T.Spherical().setFromVector3(tmpB.set(k * dist * 0.08, dist * 0.035, k * dist));
       // Азимут без скачка через −π: из комнаты (−π/2…π/2) на улицу (π/2…3π/2) и обратно — через +π/2
       const n = (t) => (t < -Math.PI / 2 ? t + 2 * Math.PI : t);
-      swing = { t0: performance.now(), dur: 1500, r0: a.radius, r1: b.radius, p0: a.phi, p1: b.phi, h0: n(a.theta), h1: n(b.theta), to: s };
+      swing = { t0: performance.now(), dur: 1050, r0: a.radius, r1: b.radius, p0: a.phi, p1: b.phi, h0: n(a.theta), h1: n(b.theta), to: s };
       invalidate();
     }
 
@@ -1281,7 +1292,8 @@ export default {
         const xs = -W / 2 - cornerGap;                       // лицо боковой стены (угол комнаты слева)
         // До пола: дверная система или створка, порог, балконная дверь / французское окно (высокая ячейка до низа)
         const low = (c) => c.y + c.h >= g.height - 2;   // ячейки — в координатах рамы (без доборов)
-        const floorStand = g.kind === 'door' || !!g.threshold || !!g.thresholds?.length
+        const bands = openingBands(g);
+        const floorStand = hasBalcony(props.tree) || g.kind === 'door' || !!g.threshold || !!g.thresholds?.length
           || (g.cells || []).some((c) => low(c) && (String(c.type || '').startsWith('door') || (g.height >= 1900 && c.h >= 1700)));
         const yF = floorStand ? -H / 2 : -oy - 850;          // пол: по низу рамы, у окна — 85 см под проёмом
         // Камера: в кадре окно с углом комнаты и вазой, по высоте — с местом под размеры и подоконник
@@ -1305,7 +1317,19 @@ export default {
         // в комнату и откосы — штукатурка. Низ проёма у двери — под полом
         const yO = floorStand ? yF - 30 : -oy;
         const wsh = new T.Shape([new T.Vector2(xL, yB), new T.Vector2(xR, yB), new T.Vector2(xR, yT), new T.Vector2(xL, yT)]);
-        wsh.holes.push(new T.Path([new T.Vector2(-ox, yO), new T.Vector2(-ox, oy), new T.Vector2(ox, oy), new T.Vector2(ox, yO)]));
+        const edgeX = x => x===0 ? -ox : x===g.width ? ox : X(x);
+        const bottomY = b => b.bottom===g.height ? yO : Y(b.bottom);
+        const contour = [];
+        const edge = (x,y) => contour.push(new T.Vector2(edgeX(x),y));
+        // Один замкнутый ступенчатый вырез. Доборы по периметру входят в проём.
+        for (const b of bands) {
+          const y = b.top===0 ? oy : Y(b.top);
+          edge(b.l,y); edge(b.r,y);
+        }
+        for (const b of [...bands].reverse()) {
+          edge(b.r,bottomY(b)); edge(b.l,bottomY(b));
+        }
+        wsh.holes.push(new T.Path(contour.length ? contour : [new T.Vector2(-ox, yO), new T.Vector2(-ox, oy), new T.Vector2(ox, oy), new T.Vector2(ox, yO)]));
         const wg = keep(new T.ExtrudeGeometry(wsh, { depth: wz1 - wz0, bevelEnabled: false, curveSegments: 1 }));
         const lid = wg.groups[0].count / 2;                 // крышки: сначала нижняя (улица), затем верхняя (комната)
         const sideStart = wg.groups[1].start;
@@ -1542,6 +1566,13 @@ export default {
         vase.group.visible = true;
         const s0 = Math.min(1.15, Math.max(0.75, H / 1400), (H - 80) / (vase.height || 530)), rs = (vase.radius || 80) * s0;
         let x0 = -Infinity, front = wz1;                     // подоконник: левый край, передняя кромка (нет — ваза на полу)
+        // Подоконник заканчивается у двери. Под короткой дверью остаётся основание до пола.
+        for (const b of bands) {
+          const y = bottomY(b);
+          if (b.bottom===g.height || y-yF < 180 || b.r-b.l < 80) continue;
+          const z = D/2 - 10, dep = Math.max(wz1-z+30, g.sill && +g.sill_depth || wz1-z+120);
+          box(edgeX(b.l), y-24, edgeX(b.r), y, z, z+dep, sillMat);
+        }
         if (!floorStand && g.sill && +g.sill_depth > 0) {
           const dep = Math.max(120, +g.sill_depth);
           x0 = -W / 2 - 80;
@@ -1974,6 +2005,9 @@ export default {
     const rebuild = () => (queue = queue.then(rebuildNow, rebuildNow));
     async function rebuildNow() {
       if (!scene || !renderer || disposed) return;
+      // Сохраняем ручной ракурс и относительное приближение после правки размеров.
+      const offset = room && touched.value && flat.value
+        ? camera.position.clone().sub(controls.target).divideScalar(room.fit(camera.aspect)) : null;
       swing = null;
       if (!room) side.value = props.view === 'out' ? 'out' : 'in';   // плоское изделие после эркера — с выбранной стороны
       if (built) { scene.remove(built); built = null; }
@@ -1982,6 +2016,10 @@ export default {
       if (disposed) return;
       poseSashes();
       frame(true);
+      if (room && offset) {
+        camera.position.copy(controls.target).addScaledVector(offset, room.fit(camera.aspect));
+        controls.update();
+      }
       fitVase();
       dimsDue = true;
       invalidate(2);

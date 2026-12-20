@@ -862,7 +862,6 @@ export default {
 
     const zoomBox = ref(null);
     const viewBox = computed(() => zoomBox.value || baseBox.value);
-    watch([() => g.value.width, () => g.value.height, outside], () => {zoomBox.value=null;});
     function openProfile(e){
       if(props.compact || props.bare || g.value.material!=='alu'|| e.target.closest('.mq-node,.dim'))return;
       const p=svgPoint(e), x=outside.value?g.value.width-p.x:p.x, y=p.y;
@@ -1689,7 +1688,7 @@ export default {
       edit.value = { d, label:dimName(d,axis),mark:markOf(d,axis), axis, a, b, total: !!d.total, inner: d.inner || null, value: Math.round(d.b - d.a),
         left: Math.max(0,Math.min(box.width-228,ev.clientX-box.left-104)), top: Math.max(0,Math.min(box.height-108,ev.clientY-box.top-44)) };
       await nextTick();
-      input.value?.focus();
+      input.value?.focus({ preventScroll:true });
       input.value?.select();
     }
     function commit() {
@@ -1712,6 +1711,14 @@ export default {
       emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
+    watch(outside, () => { zoomBox.value = null; });
+    watch(baseBox, (next, prev) => {
+      if (!zoomBox.value) return;
+      const [x,y,w,h] = zoomBox.value.split(' ').map(Number);
+      const [a,b,c,d] = prev.split(' ').map(Number);
+      const [l,t,r,s] = next.split(' ').map(Number);
+      zoomBox.value = c && d ? [l+(x-a)*r/c, t+(y-b)*s/d, w*r/c, h*s/d].join(' ') : null;
+    });
     return { pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,

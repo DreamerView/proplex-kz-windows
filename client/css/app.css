@@ -7127,3 +7127,38 @@ dialog.part-view {margin:auto;width:min(410px,92vw);max-height:88dvh;overflow:au
   .material-order .mo-num input{width:86px}
   .material-order .mo-qty input{font-size:13px}
 }
+
+/* 211 — размеры и профиль над чертежом, единая полоса инструментов */
+.topbar:has(.quick-nav) .topbar__title {display:none}
+.quick-fields .qc-size.tool {flex:0 0 auto;order:1;width:198px;height:36px;white-space:nowrap;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;background:var(--c-primary-soft);color:var(--c-primary)}
+.topbar .quick-nav :is(.quick-material button,.quick-templates),.quick-fields.ctor-bar .bar-f select {height:36px;min-height:36px}
+.topbar__slot .quick-fields.ctor-bar .bar-f--hw {order:3}
+.quick-fields.ctor-bar > .ctor-bar__chips.qc-ribbon {
+ display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;align-items:center;
+ order:8;min-width:0;flex:1 1 580px;container-type:normal;overflow:visible;padding:0
+}
+.quick-fields .qc-ribbon > .ctor-bar__grp,.quick-fields .qc-ribbon .stage-spec {display:contents!important}
+.quick-fields .qc-ribbon .bar-drop {min-width:0!important;width:100%}
+.quick-fields.ctor-bar .qc-ribbon :is(.bar-chip,.stage-spec__btn){
+ display:flex!important;align-items:center;justify-content:center;flex-direction:column;gap:2px;
+ min-width:0!important;width:100%;height:44px;min-height:44px;padding:2px!important;
+ border-radius:8px;font-size:11px;position:relative;line-height:1.1
+}
+.quick-fields .qc-ribbon .bar-chip :is(.bar-chip__v,.bar-chip__c),.quick-fields .qc-ribbon .bar-chip:has(.bar-chip__sw) .bar-chip__ico {display:none!important}
+.quick-fields .qc-ribbon .bar-chip .bar-chip__sw{display:flex;position:static;width:19px;height:19px}
+.quick-fields .qc-ribbon .stage-spec__btn {background:var(--c-primary-soft)}
+.quick-fields .qc-ribbon .stage-spec__btn:first-child {box-shadow:-2px 0 var(--c-primary)}
+.quick-fields .qc-ribbon .stage-spec__btn .stage-spec__n{position:absolute;top:3px;right:4px;font-size:10px;padding:1px}
+.quick-fields .qc-ribbon :is(.stage-spec__t,.stage-spec__ico,.bar-chip__t){display:block!important;font-size:11px}
+.fg-modal[open]{inset:5dvh 0 auto;margin:0 auto}
+.fg-content{overflow-anchor:none;scrollbar-gutter:stable}
+.fg-content .size-source {margin:4px 0 10px}
+@media(max-width:1359px){
+ .quick-fields.ctor-bar > .ctor-bar__chips.qc-ribbon{flex-basis:100%;width:100%}
+}
+@media(max-width:850px){
+ .quick-fields.ctor-bar > .ctor-bar__chips.qc-ribbon{grid-auto-columns:minmax(72px,1fr);overflow-x:auto;scrollbar-width:thin}
+ .quick-fields .qc-ribbon .bar-drop__body{position:fixed!important;inset:auto 2vw 2dvh!important;width:96vw;max-height:78dvh;overflow:auto;transform:none!important}
+ .quick-fields .qc-ribbon .stage-spec__btn .stage-spec__n{right:1px}
+ .quick-fields .qc-size.tool{width:100%}
+}

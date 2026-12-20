@@ -100,7 +100,7 @@ export default {
         <small>{{art.metal.qty===2?'2 × ':''}}{{art.metal.name}}{{checked && !art.metal.priced?' · нет цены':''}}</small>
       </label>`
     },
-    ExtraSeal, Manuals:defineAsyncComponent(()=>import('../components/Manuals.js')), DoraCatalog:defineAsyncComponent(()=>import('../components/DoraCatalog.js')), PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+    ExtraSeal, TransomPanel:defineAsyncComponent(()=>import('../components/TransomPanel.js')), Manuals:defineAsyncComponent(()=>import('../components/Manuals.js')), DoraCatalog:defineAsyncComponent(()=>import('../components/DoraCatalog.js')), PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -1241,6 +1241,7 @@ export default {
 
                 <details class="cm-det" v-if="selCell.hw_kit && multi.length <= 1 && !dealer" :open="cmOpen.kit" @toggle="cmOpen.kit = $event.target.open">
                   <summary><b>Детали фурнитуры</b> <small class="muted">· {{ selCell.hw_kit.items.length }} шт · фальц {{ selCell.hw_kit.w }}×{{ selCell.hw_kit.h }} мм · ≈ {{ selCell.hw_kit.kg }} кг<template v-if="selNode.hw_edit"> · <b class="cm-det__ed">изменено</b></template></small></summary>
+                  <TransomPanel v-if="selCell.hw_kit.transom" :kit="selCell.hw_kit" :locked="orderLocked" @change="selNode.transom={...selNode.transom,...$event}"/>
                   <table class="kit-table">
                     <tbody>
                       <tr v-for="(it, k) in selCell.hw_kit.items" :key="k" :class="{ 'is-edited': it.edited }">
@@ -5708,7 +5709,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     function asmEdit(ev) {
       const node = c.value && getNode(c.value.root, ev.path);
       if (!node) return;
-      if (ev.op === 'bottom'){
+      if(ev.op==='transom'){
+        if(!orderLocked.value && node.sash==='tilt')node.transom={...node.transom,...ev.value};
+      }else if (ev.op === 'bottom'){
         node.hw_params={...node.hw_params,vhbottom:ev.value};
         const rows=hwItemsAll.value[ev.hw||selCell.value?.hw_kit?.hardware_id]||[];
         if(node.hw_edit?.remove)node.hw_edit.remove=node.hw_edit.remove.filter(id=>!rows.some(x=>+x.id===+id&&/^(VAK$|VY-|VM2035-|VCD-2$|VYK$)/.test(x.sku)));
@@ -5737,7 +5740,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         if (!g) return;
         const list = effOptsOf(node).filter((id) => !g.list.some((o) => o.id === id));
         node.hw_opts = [...list, ev.id];
-      } else if (ev.op === 'reset') delete node.hw_edit;
+      } else if (ev.op === 'reset') { delete node.hw_edit; delete node.transom; }
     }
     // Модель ручки на схеме сборки — группа опций «Ручка» (обычная, с ключом, с кнопкой…) у створки по пути
     const kindOfNode = (n) => { const t = String(n?.sash || 'fixed'); return t.startsWith('door') ? 'door' : t.replace(/_[lr]$/, ''); };

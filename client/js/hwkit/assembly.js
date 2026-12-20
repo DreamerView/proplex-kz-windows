@@ -23,13 +23,18 @@ function vhsScene(key, o) {
     return straight(rect(0,-3,L,7)+rect(0,3,L-6,4,dark)+rect(0,-5,5,23)+rect(L-23,4,22,6)+dot(16,0)+dot(L-32,0));
   }
   if (/^VMK-/.test(sku) && L) {
-    // Лист 24: ползун, короткая тяга и длинный рычаг с загибом к VUM.
-    const a=L*.52, b=L*.75, end=L+24, lift=Math.min(35,L*.12);
-    return straight(rect(0,-3,L,7)+rect(L*.12,-2,L*.34,4,dark)
-      +rect(a-12,-5,26,9)+rect(b-12,-5,24,10)
-      +path(`M${b} 4 L${a+8} ${-lift*.52} l2 -6 L${b+4} -2Z`)
-      +path(`M${a-4} -4 L${end-4} ${-lift-5} Q${end+2} ${-lift-5} ${end+2} ${-lift} V7 h-7 V${-lift+3} L${a} 3Z`)
-      +dot(a,0,3)+dot(b,0,3)+dot(end-17,-lift+1)+dot(end-31,-lift+3)+dot(end-2,3));
+    // VHS, лист 24. Шарнир и две тяги, каретка, регулировка, отогнутый конец.
+    const a=L*.58,b=L*.77,lift=Math.min(41,L*.095), end=L+6;
+    const rivet=(x,y)=>dot(x,y,4.2,dark)+dot(x,y,2.35,'#eef2f4');
+    const rail=rect(0,-5,L,10)+rect(3,4,L-6,2,dark)+[.11,.29,.44].map(t=>rect(t*L,-2,Math.min(21,L*.09),4,'#f7fafc')).join('');
+    const runner=rect(a-12,-7,b-a+22,14,'#9daeb9')+rect(a-8,-3,b-a+12,6,'#eef2f4')
+      +rect(.81*L,-3,.14*L,6,dark)+rect(.86*L-9,-9,18,18)+dot(.86*L,0,4,dark)+path('M'+(.86*L-3)+' 0h6','none');
+    const joint=a+(end-a)*.34;
+    const arms=path(`M${b-2} 5 L${joint-4} ${-lift*.34+4} l4 -10 L${b+5} -5 l-1 9Z`,'#a4b4bf')
+      +path(`M${a-5} -5L${end-3} ${-lift-7}q6 0 6 5v25h-6v-17L${a+1} 6q-10 -2 -6 -11Z`,'#e0e6ea')
+      +rivet(a,0)+rivet(b,0)+rivet(joint,-lift*.34)+dot(end-17,-lift+1,2.7)+dot(end-29,-lift+3,2.7)
+      +rect(end-10,-lift-4,4,5,dark)+rect(L-3,0,4,13);
+    return scene([0,-lift-9,L+11,16],rail+runner+arms+o.cams.map(roller).join(''),o.cams.map(x=>({x,kind:'roller'})));
   }
   if (/^V(?:GR|IG|TA)-/.test(sku) && L) {
     const c=o.c??L/2, z=sku.startsWith('VIG')?7.5:15;
@@ -59,7 +64,13 @@ function vhsScene(key, o) {
   if (sku==='VKKE') return scene([-12,-31,12,31],path('M-11 29V-17L3 -30H11V21L4 29Z')+dot(0,19,5)+dot(3,-19,4)+rect(-10,-12,12,21,dark));
   if (sku==='VAM') return scene([-104,-6,6,70],path('M-104 -5H5V69H-5V6H-104Z')+rect(-88,-3,47,6,dark)+dot(-98,0)+dot(-21,0)+dot(0,17)+dot(0,59));
   if (/^VUM-/.test(sku)) return scene([-16,-20,16,24],rect(-16,-18,22,41)+dot(-10,-11)+dot(-10,15)+rect(1,-20,15,44,dark)+rect(5,-19,4,42));
-  if (sku==='VVM') return scene([-74,-32,74,6],rect(-49,-3,122,7)+path('M-73 -32L71 -4L69 2L-73 -25Z')+path('M-62 -17L-18 -24L-17 -18L-60 -11Z')+dot(-68,-28)+dot(66,-1)+dot(-42,0));
+  if (o.transomStay || sku==='VVM') return scene([-91,-39,91,8],
+    rect(-68,-5,158,10)+rect(-53,-2,69,4,dark)+rect(-35,-6,23,12)+dot(-61,0,3)+dot(81,0,3)
+    +path('M-28 -4L8 -22L13 -15L-23 5Z','#94a7b8')
+    +path('M-90 -34Q-90 -39 -82 -38L68 -6Q76 -3 71 4L-86 -28Z','#d7e1e7')
+    +dot(-83,-33,3)+dot(-24,0,3)+dot(10,-14,3)+dot(67,-1,3)+rect(-70,-32,10,3,dark));
+  if(/^VABM-/.test(sku))return scene([-20,-30,19,30],rect(-19,-29,22,58)+rect(2,-22,16,44,dark)+rect(6,-20,7,40)+dot(-9,-20,3)+dot(-9,20,3)+dot(-9,0,5,dark)+rect(-11,-2,4,4,'white'));
+  if(sku==='VUMF' && key==='hinge_frame_bottom')return scene([-17,-37,17,37],rect(-16,-36,21,72)+rect(0,-33,15,19,dark)+rect(0,14,15,19,dark)+rect(6,-37,4,74)+dot(-8,-26,3)+dot(-8,26,3)+dot(-8,0,3));
   if (sku==='VOBML') return scene([-45,-6,45,6],path('M-45 -6H-21L-16 0H16L21 -6H45V0H24L19 6H-19L-24 0H-45Z')+dot(-32,-3)+dot(32,-3)+dot(0,3));
   const finish=/^#[0-9a-f]{6}$/i.test(o.hex)?o.hex:'#fff';
   if (/^VKP/.test(sku) && o.upper) return scene([0,0,34,54],rect(0,0,13,52,finish)+rect(17,9,12,35,finish));
@@ -494,11 +505,13 @@ export function sashKit(cell, colors = {}) {
   // откидная (фрамуга): петли на горизонтальной стороне — у каждой петли под (над) створкой, лёжа
   const hz = (s.hinges || []).filter((h) => h.o === 'h');
   if (hz.length && hz.length === (s.hinges || []).length) {
-    if(vhs){
-      const stay=items.find(i=>i.sku==='VVM'), hd=items.find(i=>i.slot==='handle'), cap=items.find(i=>i.slot==='cover');
-      if(stay&&!segs.some(g=>g.sku===stay.sku))kit.push({key:'scissors',place:[W*.24,-42],at:'top',sku:stay.sku});
+    {
+      const hd=items.find(i=>i.slot==='handle'), cap=items.find(i=>i.slot==='cover');
+      for(const stay of items.filter(i=>i.slot==='scissors'&&!segs.some(g=>g.sku===i.sku))){
+        for(let j=0;j<Math.min(2,stay.qty);j++)kit.push({key:'scissors',place:[j?W+148:-148,H*.45],at:j?'right':'left',rot:j?90:-90,sku:stay.sku,opt:{transomStay:true}});
+      }
       if(hd&&s.handle?.o==='h')kit.push({key:'handle',place:[X(s.handle.x),-120],at:'top',rot:90,sku:hd.sku,opt:{hex:colors.handle||''}});
-      if(cap)for(const h of hz.slice(0,+cap.qty))kit.push({key:'covers',place:[X(h.x)+52,H+80],at:'bottom',sku:cap.sku,opt:{upper:true,hex:colors.cover||''}});
+      if(cap)for(const h of hz.slice(0,+cap.qty))kit.push({key:'covers',place:[X(h.x)+(X(h.x)<W/2?60:-85),H+76],at:'bottom',sku:cap.sku,opt:{upper:true,hex:colors.cover||''}});
     }
     const bot = Y(hz[0].y) > H / 2;
     for (const i of hingeItems) {

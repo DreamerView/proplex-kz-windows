@@ -1830,9 +1830,11 @@ final class Engine
             $v = $rect['dir']==='v';
             $role = $v ? 'frame' : 'mullion';
             $key = $rect['dir'].round($axis,1);
-            $depth = (int)($cfg['depth'][$key] ?? $cfg['depth'][$rect['dir']] ?? 0);
+            $choice=(string)($cfg['depth'][$key] ?? $cfg['depth'][$rect['dir']] ?? 0);
+            $thin=in_array($choice,['80-1.7','100-1.7'],true);
+            $depth=(int)$choice;
             if ($depth && !in_array($depth,[80,100,120],true)) throw new HttpException('Недоступная глубина MQ-MK50',422);
-            $art = $depth ? $this->mqPart($depth) : $this->pick($role);
+            $art = $depth ? $this->mqPart($depth,$thin?'-1.7':'') : $this->pick($role);
             $len = $rect['len'];
             if ($mq) {
                 if (!$art || $len<30) throw new HttpException("Проверьте положение узла $label, слишком короткий рез",422);
@@ -4424,7 +4426,7 @@ final class Engine
             $axisKey=($v?'v':'h').round((float)$mu[$v?'x1':'y1'],1);
             $used=$axisArticles[$axisKey]??null;
             if ($used && $used===$def['sku']) $a=$def;
-            elseif ($mq && $used && preg_match('/^MQ-MK50(80|100|120)$/D',$used,$match)) $a=$this->mqPart((int)$match[1]);
+            elseif ($mq && $used && preg_match('/^MQ-MK50(80|100|120)(-1[.]7)?$/D',$used,$match)) $a=$this->mqPart((int)$match[1],$match[2]??'');
             $I = $inertia($a);
             if ($I === null) continue;
             [$ax, $s0, $s1] = $v ? [(float)$mu['x1'], (float)$mu['y1'], (float)$mu['y2']] : [(float)$mu['y1'], (float)$mu['x1'], (float)$mu['x2']];
@@ -4456,7 +4458,12 @@ final class Engine
                 $group=$gf?$role:$axisKey;
                 $text=explode(' — возьмите',$text,2)[0];
                 $text.=' · '.str_replace('x',' × ',$a['dims']??'').' мм · '.($v?'X ':'Y ').substr($axisKey,1).' мм';
-                $requests[$group]['need']=max($requests[$group]['need']??0,$need);
+                if ($need>($requests[$group]['need']??0)) {
+                    $requests[$group]['need']=$need;
+                    $requests[$group]['check']=['axis'=>$axisKey,'len'=>round($L),'strip'=>round($trib),'wind'=>round($p),
+                        'limit'=>round($lim,2),'defl'=>round($f,2),'j'=>round($I/10000,3),
+                        'source'=>(float)($a['j_cm4']??0)<=0?'box':(str_contains($a['data_source']??'','J по аналогам')?'analog':'catalog')];
+                }
                 $requests[$group]['role']=$role;
                 $requests[$group]['current']=$a;
                 $requests[$group]['alerts'][]=$text;
@@ -4473,12 +4480,12 @@ final class Engine
         foreach ($requests as $group=>$req) {
             $role=$req['role'];
             $candidates=$pool[$role]??[];
-            if ($mq) foreach ([80,100,120] as $depth) {
-                try { $candidate=$this->mqPart($depth); }
+            if ($mq) foreach ([[80,''],[80,'-1.7'],[100,''],[100,'-1.7'],[120,'']] as [$depth,$suffix]) {
+                try { $candidate=$this->mqPart($depth,$suffix); }
                 catch (HttpException) {continue;}
                 if (($candidate['role']??'')==='frame') $candidates[]=$candidate;
             }
-            $best=null;
+            $options=[];
             $joint=$this->c['extras']['gf50_joint']??'';
             foreach ($candidates as $candidate) {
                 $sku=$candidate['sku'];
@@ -4495,14 +4502,20 @@ final class Engine
                     } catch (HttpException) { continue; }
                 }
                 $j=(float)$candidate['j_cm4'];
-                if ($j*10000<$req['need'] || ($best && $j>=$best['j'])) continue;
-                $best=['sku'=>$sku,'dims'=>str_replace('x',' × ',$candidate['dims']),'j'=>$j,
+                if ($j*10000<$req['need']) continue;
+                $options[$sku]=['sku'=>$sku,'wall'=>(float)($candidate['thickness_mm']??0),
+                    'kg'=>(float)($candidate['weight_kg_m']??0),
+                    'setting'=>$mq?(str_ends_with($sku,'-1.7')?substr($sku,7):$depth):$sku,'dims'=>str_replace('x',' × ',$candidate['dims']),'j'=>$j,
                     'depth'=>$mq?(int)substr($sku,7):0,
                     'analog'=>str_contains($candidate['data_source']??'','J по аналогам')];
             }
+            $options=array_values($options);
+            usort($options,static fn($a,$b)=>[$a['j'],$a['sku']]<=>[$b['j'],$b['sku']]);
             foreach ($req['alerts'] as $alert) $this->facadeChoices[$alert]=[
                 'system'=>$this->sys['code'],'group'=>$group,'role'=>$role,'from'=>$req['current']['sku'],
-                'need'=>ceil($req['need']/100)/100,'best'=>$best,'joint'=>$joint];
+                'need'=>ceil($req['need']/100)/100,'best'=>$options[0]??null,'joint'=>$joint,
+                'options'=>$options,'check'=>$req['check'],'dims'=>str_replace('x',' × ',$req['current']['dims']??''),
+                'wall'=>(float)($req['current']['thickness_mm']??0),'kg'=>(float)($req['current']['weight_kg_m']??0)];
         }
     }
 

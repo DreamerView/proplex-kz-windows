@@ -1,0 +1,32 @@
+name: Facade options
+on:
+  push:
+    branches: [work/facade-options-237]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          sudo systemctl start mysql
+          mysql -uroot -proot -e 'CREATE DATABASE dora_test CHARACTER SET utf8mb4'
+          printf '%s\n' DB_HOST=127.0.0.1 DB_PORT=3306 DB_DATABASE=dora_test DB_USERNAME=root DB_PASSWORD=root DB_PREFIX=pw_ > .env
+          php bin/setup.php --install || { tail -10 storage/logs/php-error.log; exit 1; }
+          php -r 'require "server/bootstrap.php"; $req=new App\Request("POST","/bases/import",[]); (new ReflectionProperty($req,"json"))->setValue($req,["apply"=>1,"prices"=>1,"file"=>file_get_contents("database/bases/AL-HAUSE-aluminium.pwbase.json")]);App\Controllers\BaseExchangeController::import($req);'
+          mysql -uroot -proot dora_test < database/migrations/148_gf50_sections.sql
+          grep 'UPDATE pw_articles SET j_cm4.*MQ-MK50' database/migrations/131_alu_j_analogs.sql | mysql -uroot -proot dora_test
+          mysql -uroot -proot dora_test -e "UPDATE pw_settings SET value='manual' WHERE skey='static_wind_zone'; UPDATE pw_settings SET value='500' WHERE skey='static_wind_pa';"
+          node tests/dora-integration.mjs || { tail -10 storage/logs/php-error.log; exit 1; }
+          npm install --prefix /tmp/vue @vue/compiler-dom@3.5.21 --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'NODE'
+          import {compile} from '/tmp/vue/node_modules/@vue/compiler-dom/index.js';
+          import {readFileSync} from 'node:fs';
+          const src=readFileSync('client/js/views/ConstructorView.js','utf8');
+          const tpl=[...src.matchAll(/template:\s*\x60([^]*?)\x60/g)].sort((a,b)=>b[1].length-a[1].length)[0];
+          compile(tpl[1]); console.log('Compiled',tpl[1].length);
+          NODE
+          node --check client/js/views/ConstructorView.js

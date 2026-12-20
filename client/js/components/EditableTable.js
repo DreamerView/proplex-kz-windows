@@ -40,7 +40,7 @@ export default {
         </template>
       </div>
       <div class="table-wrap">
-        <table class="table table--dense table--edit table--fit">
+        <table class="table table--dense table--edit table--fit" :style="{'--et-min':minWidth+'px'}">
           <colgroup>
             <col v-for="c in shownCols" :key="c.f" :style="{ width: colPct(c) + '%' }">
             <col v-if="!readonly && !editOnly" style="width: 26px">
@@ -186,7 +186,8 @@ export default {
     const hasActive = computed(() => props.cols.some((c) => c.f === 'active'));
     const shownCols = computed(() => props.cols.filter((c) => !c.more || showMore.value));
     /** Естественная ширина колонки: из w, для переключателей и чисел — узкая. */
-    const colW = (c) => Math.min(150, Math.max(c.type === 'num' ? 64 : c.type === 'int' ? 46 : 36, c.w || (c.type === 'bool' ? 40 : c.type === 'color' ? 40 : c.type === 'int' ? 56 : c.type === 'num' ? 70 : 90)));
+    const colW = (c) => c.f==='name'?Math.max(235,c.w||0):c.f==='sku'?126:c.type==='num'?Math.max(95,c.w||0):Math.min(205, Math.max(c.type === 'num' ? 64 : c.type === 'int' ? 46 : 36, c.w || (c.type === 'bool' ? 40 : c.type === 'color' ? 40 : c.type === 'int' ? 56 : c.type === 'num' ? 70 : 90)));
+    const minWidth = computed(()=>shownCols.value.reduce((n,c)=>n+colW(c),34));
     const colPct = (c) => (colW(c) / shownCols.value.reduce((a, x) => a + colW(x), 0)) * 100;
     const open = ref(new Set());
     const isShut = (name) => !open.value.has(name);
@@ -232,8 +233,8 @@ export default {
     /** Колонка «Система» и колонки с left: true — по левому краю. */
     /** Наименования — полностью, в несколько строк (поле растёт по тексту). */
     const oneLine = (v) => String(v).replace(/\s*\n\s*/g, ' ');
-    const isLong = (c) => c.type === 'text' && (c.long || ['name'].includes(c.f)) && c.long !== false;
+    const isLong = (c) => c.type === 'text' && (c.long || ['name','sku'].includes(c.f));
     const isLeft = (c) => !!c.left || c.f === 'system_id' || c.label === 'Система';
-    return { undoBar, undo, oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, hasActive, shownCols, colPct, isShut, toggleGrp, expandAll };
+    return { minWidth, undoBar, undo, oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, hasActive, shownCols, colPct, isShut, toggleGrp, expandAll };
   },
 };

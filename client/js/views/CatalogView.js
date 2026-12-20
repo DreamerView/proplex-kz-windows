@@ -1,3 +1,4 @@
+import PriceTree from '../components/PriceTree.js';
 import SettingsNav, { CatalogTABS as TABS, CatalogTAB_GROUPS as TAB_GROUPS } from '../components/SettingsNav.js';
 import { parseFormula, formulaName } from '../glassFormula.js';
 import { ref, computed, watch, onMounted, reactive } from 'vue';
@@ -17,6 +18,7 @@ import { SLOPE_PLAN, SILL_SECTION } from '../nodeFigs.js';
 /** Разделы: заголовок и одна строка — что здесь. Подробности «как считается» — в свёрнутом блоке раздела. */
 const ico = (d) => '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 const ICONS = {
+  prices: ico('<path d="M2 4h5l1 2h6v7H2zM5 9h6M5 11h4"/>'),
   systems: ico('<rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M6 3.5v9M10 3.5v9"/>'),
   articles: ico('<path d="M8.5 2.5h5v5L7 14 2 9z"/><circle cx="11" cy="5" r="1"/>'),
   reinf: ico('<path d="M3 4v8h10V4M5.5 4v5.5h5V4"/>'),
@@ -113,7 +115,7 @@ function glassSvg(r) {
 
 export default {
   name: 'CatalogView',
-  components: { SettingsNav, EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
+  components: { PriceTree, SettingsNav, EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
   template: `
     <!-- Разделы — колонкой слева по группам (сначала профиль), как в «Правилах»; содержимое — справа -->
     <div class="rules-l cat-l">
@@ -121,13 +123,20 @@ export default {
     <div class="rules-main">
     <section class="card cat-card">
       <header class="cat-head">
+        <router-link v-if="table!=='prices'" class="btn btn--ghost btn--sm" to="/catalog/prices">Единый прайс</router-link>
         <span class="cat-head__i" v-html="ICONS[table]"></span>
         <div class="cat-head__t"><h2>{{ TABS[table].title }}</h2><p>{{ TABS[table].lead }}</p></div>
       </header>
+      <details v-if="['prices','systems','articles'].includes(table)" class="fold pvc-thresholds">
+        <summary>ПВХ · полезный остаток по типу профиля, мм</summary>
+        <p>Общие нормы для всех систем ПВХ. Остаток от указанной длины можно использовать снова. Более короткие обрезки, пропил и торцовка входят в стоимость по раскрою. Процент отхода для этих профилей не применяется.</p>
+        <settings-form grp="pvc_cut"/>
+      </details>
       <!-- Система — строкой сверху: бренды, под ними системы выбранного бренда -->
       <system-tree v-if="table === 'articles' || table === 'addons'" bar v-model="sysFilter" :systems="lookups.systems" :items="sysItems"
                    :all-label="table === 'addons' ? 'Все доборы' : 'Все'"/>
-      <template v-if="table === 'articles'">
+      <price-tree v-if="table==='prices'"/>
+      <template v-else-if="table === 'articles'">
         <div class="cat-tools">
           <select v-model="roleFilter"><option value="">Все роли</option><option v-for="r in ROLES.filter((x) => !x.v.startsWith('reinf_'))" :key="r.v" :value="r.v">{{ r.t }}</option></select>
           <input class="search" v-model.trim="q" placeholder="Поиск по артикулу или названию">
@@ -456,13 +465,13 @@ export default {
   `,
   setup() {
     const route = useRoute();
-    const table = computed(() => (TABS[route.params.table] ? route.params.table : 'articles'));
+    const table = computed(() => (TABS[route.params.table] ? route.params.table : route.query.sys ? 'articles' : 'prices'));
     const sysFilter = ref(route.query.sys ? String(route.query.sys) : '');
     watch(() => route.query.sys, (id) => { sysFilter.value = id ? String(id) : ''; });
     const roleFilter = ref('');
     const supFilter = ref('');
     const q = ref('');
-    onMounted(() => { loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_options'); loadMosqSys(); loadFix(); });
+    let initiated=false;
     const hwOptItems = ref([]);
     const loadHwOptItems = () => api.adminList('hw_option_items').then((r) => (hwOptItems.value = r.data)).catch(() => {});
     // Номенклатура фурнитуры (~0,4 МБ) и состав опций нужны только на вкладке «Фурнитура» — грузим при первом заходе на неё
@@ -575,7 +584,7 @@ export default {
       { f: 'name', label: 'Наименование', type: 'text', w: 230 },
       { f: 'unit', label: 'Ед.', type: 'text', w: 55 },
       { f: 'price', label: 'Цена', type: 'num', w: 85 }, { f: 'currency', label: 'Вал.', type: 'select', w: 62, options: [{ v: 'KZT', t: '₸' }, { v: 'USD', t: '$' }, { v: 'RUB', t: '₽' }], hint: 'Валюта цены: доллары и рубли переводятся в тенге по курсу («Правила конструктора → Параметры расчёта»)' },
-      { f: 'waste_pct', label: 'Отход %', type: 'num', w: 65 },
+      { f: 'waste_pct', label: 'Отход прочих, %', type: 'num', w: 85, more: true, hint:'Для рам, створок и импостов ПВХ действуют нормы длины остатка выше' },
       { f: 'category', label: 'Группа закупки', type: 'select', options: CATEGORIES, empty: 'по роли', w: 170 },
       { f: 'count_mode', label: 'Учёт', type: 'select', w: 110, options: [{ v: 'item', t: 'на изделие' }, { v: 'order', t: 'на заказ' }, { v: 'none', t: 'не учитывать' }],
         hint: 'Комплектовочная ведомость и закупка: на изделие — по каждому; на заказ — один раз на заказ (доставка, упаковка); не учитывать — только в цене' },
@@ -1383,6 +1392,7 @@ export default {
       { f: 'notes', label: 'Что поставляет', type: 'text', w: 260 }, { f: 'active', label: 'Вкл', type: 'bool' },
     ];
 
+    watch(table,t=>{ if(t==='prices'||initiated)return;initiated=true; loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_options'); loadMosqSys(); loadFix(); },{immediate:true});
     return { DEALER_DEF, TAB_GROUPS, ICONS, SILL_ROLES, ADDON_KINDS, SILL_SVG_PLAN: SLOPE_PLAN, SILL_SVG_SECT: SILL_SECTION, sysItems, addonKind, addonKindCount, kindIcon, addonKindDefaults,
       lamFilterSys, palette, loadColors, accPalette, loadAccColors, sillCols, sillSort, sillPrice,
       HW_PARTS, hwPart, supImport, shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,

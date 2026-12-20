@@ -163,7 +163,7 @@ final class AdminController
             // Сборка стеклопакетов: раскрой спейсера, нормы бутила, тиокола и сита — тоже технолог
             $table === 'settings' && $settingGrp === 'igu' => ['cutting', 'rules'],
             // Монтаж (ширина лент по умолчанию) — на странице «Материалы и цены → Монтаж»
-            $table === 'settings' && $settingGrp === 'mount' => ['catalog', 'rules'],
+            $table === 'settings' && in_array($settingGrp, ['mount', 'pvc_cut'], true) => ['catalog', 'rules'],
             $table === 'glass_sheets' => ['cutting', 'catalog'],
             // Цех на планшете: участки, расценки и настройки планшетов — право «цех на планшетах»; модули — администратор
             $table === 'shop_stations', $table === 'settings' && $settingGrp === 'shop' => ['shop'],
@@ -340,6 +340,9 @@ final class AdminController
             }
             if ($type === 'number' || $type === 'number_opt') $data['value'] = str_replace(',', '.', trim((string)$data['value']));
             // Выбор из списка («Сборка стеклопакетов»: как собирать рамку, какой спейсер резать, раскрой, сито, закупка)
+            if (($before['grp'] ?? '') === 'pvc_cut' && !preg_match('/^[1-9][0-9]{0,3}$/D', (string)$data['value'])) {
+                throw new HttpException('Ошибка валидации', 422, ['value' => 'Укажите целое число от 1 до 9999 мм']);
+            }
             $choice = \App\Calc\SpacerCut::CHOICES[$before['skey'] ?? ''] ?? null;
             if ($type === 'choice' && $choice !== null && !in_array((string)$data['value'], $choice, true)) {
                 throw new HttpException('Ошибка валидации', 422, ['value' => 'Выберите из списка']);

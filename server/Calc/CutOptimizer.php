@@ -18,6 +18,23 @@ final class CutOptimizer
     public const ROLE_ORDER = ['frame' => 1, 'sash' => 2, 'mullion' => 3, 'threshold' => 4, 'threshold_pvc' => 4, 'bead' => 5, 'addon' => 6,
         'reinf_frame' => 7, 'reinf_sash' => 8, 'reinf_mullion' => 9, 'mosq_profile' => 20];
 
+    /** Порог ПВХ в мм. Для остальных профилей сохраняется общий параметр карты. */
+    public static function pvcKey(string $role, bool $door, bool $alu): ?string
+    {
+        if ($alu) return null;
+        return match ($role) {
+            'frame' => $door ? 'pvc_min_door_frame' : 'pvc_min_frame',
+            'sash', 'sash_out' => $door ? 'pvc_min_door_sash' : 'pvc_min_sash',
+            'mullion' => 'pvc_min_mullion',
+            default => null,
+        };
+    }
+
+    public static function tailMin(array $set, ?string $key, float $fallback): float
+    {
+        return $key && (float)($set[$key] ?? 0) > 0 ? (float)$set[$key] : $fallback;
+    }
+
     /** Место роли в картах раскроя (неизвестная — 99). */
     public static function roleRank(?string $role): int
     {

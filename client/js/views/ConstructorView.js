@@ -2114,6 +2114,7 @@ export default {
                   :disabled="orderLocked" @click="setCutPair(cut, n)">{{ ['Авто','По 1','По 2'][n] }}</button>
               </span>
               <span class="cutv__chips"><span v-if="cut.saved_whips" class="is-ok">Авто · экономия {{ cut.saved_whips }} хл.</span><span>{{ cut.pieces }} отр.</span><span>{{ cut.whips }} × {{ cut.whip }} мм</span>
+                <span v-if="cut.pvc_min_key">На склад от {{cut.remnant_min}} мм</span>
                 <span v-if="cut.rem" class="is-rem" title="Деловой остаток — уходит на склад и идёт в следующие заказы">остаток {{ num(cut.rem / 1000, 2) }} м</span>
                 <span :class="cut.waste > 20 ? 'is-bad' : cut.waste > 10 ? 'is-mid' : 'is-ok'" title="Отход — обрезки короче делового остатка и пропилы">отход {{ cut.waste }}%</span></span>
             </header>
@@ -2138,7 +2139,7 @@ export default {
             <tfoot><tr><td colspan="4">Итого</td><td class="r"><b>{{ money(cutMoney.buy) }}</b></td><td></td><td class="r"><b>{{ money(cutMoney.rem) }}</b></td><td></td><td class="r"><b>{{ money(cutMoney.waste) }}</b></td></tr></tfoot>
           </table>
           <p class="muted cutv__note">{{ cutMoney.byCut
-            ? 'Отход профиля считается по раскрою: в цену окна вошли отрезки и отход (' + money(cutMoney.buy - cutMoney.rem) + '), деловые остатки — на склад.'
+            ? 'Для ПВХ по нормам длины и других позиций с учётом по раскрою в цену входят отрезки, пропил, торцовка и короткие обрезки. Полезные остатки вычитаются.'
             : 'Сейчас отход профиля в цене — процентом артикула. Считать по раскрою (обрезки — в цену, деловые остатки — на склад) можно в «Настройках → Расчёт».' }}</p>
         </div>
         <!-- Заполнения: одинаковые (заполнение, размер, опции) — одной строкой с количеством и ячейками; стеклопакеты и сэндвич-панели — отдельно -->
@@ -4167,6 +4168,7 @@ export default {
         const k = stock ? JSON.stringify([stock,cu.whip,cu.role,cu.kerf,cu.trim,cu.trim_end,price])
           : material + '|' + (cu.article_id || cu.sku) + '|' + cu.whip + '|' + cu.name;
         if (!map.has(k)) map.set(k, { ...cu, material, list: [] });
+        if(cu.remnant_min!=null)map.get(k).remnant_min=Math.max(map.get(k).remnant_min??0,cu.remnant_min);
         if (stock) {
           const group = map.get(k);
           group.stockIds ||= [];
@@ -4182,7 +4184,7 @@ export default {
       return [...map.values()].map((cu) => {
         // Припуски пилы — у отрезков сервера свои (алюминий — свои настройки), у старых расчётов — общие
         const pk = planBars(cu.list, +cu.whip, cu.kerf != null ? +cu.kerf : String(cu.role || '').startsWith('reinf_') ? +(set.saw_kerf_reinf ?? kerf) : kerf,
-          cu.trim != null ? +cu.trim : tA, cu.trim_end != null ? +cu.trim_end : tB, remMin);
+          cu.trim != null ? +cu.trim : tA, cu.trim_end != null ? +cu.trim_end : tB, cu.remnant_min ?? remMin);
         return { ...cu, bars: pk.bars, whips: pk.whips, pieces: cu.list.length, paired: !!pk.paired, saved_whips:pk.saved_whips || 0, over: pk.over };
       });
     });

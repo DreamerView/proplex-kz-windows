@@ -33,7 +33,7 @@ const OPTS = `
         <label class="opt-f" title="Обрезка в конце хлыста"><span>Кант в конце</span><span class="ig"><input type="number" min="0" step="1" v-model.number="opt.trim_end" placeholder="из настроек"><i>мм</i></span></label>
         <label class="opt-f" title="Толщина пилы — сколько съедает каждый рез профиля, штапика, доборов"><span>Пила, профиль</span><span class="ig"><input type="number" min="0" step="0.5" v-model.number="opt.kerf" placeholder="из настроек"><i>мм</i></span></label>
         <label class="opt-f" title="Сколько съедает болгарка на каждом резе армирования"><span>Болгарка, армир.</span><span class="ig"><input type="number" min="0" step="0.5" v-model.number="opt.kerf_reinf" placeholder="из настроек"><i>мм</i></span></label>
-        <label class="opt-f" title="Остаток не короче — деловой (на склад), короче — в отход"><span>Деловой остаток от</span><span class="ig"><input type="number" min="0" step="50" v-model.number="opt.remnant_min" placeholder="из настроек"><i>мм</i></span></label>
+        <label class="opt-f" title="Остаток не короче — деловой (на склад), короче — в отход"><span>Общий порог, кроме ПВХ с нормами</span><span class="ig"><input type="number" min="0" step="50" v-model.number="opt.remnant_min" placeholder="из настроек"><i>мм</i></span></label>
         <label class="opt-f" title="Пусто — длина хлыста из справочника (у артикула или общая)"><span>Длина хлыста</span><span class="ig"><input type="number" min="0" step="100" v-model.number="opt.whip" placeholder="как в справочнике"><i>мм</i></span></label>
         <label class="sw" title="Одинаковые отрезки рамы, створки и армирования — из двух сложенных хлыстов (настройка cut_pairs)">
           <input type="checkbox" :checked="opt.pairs !== false" @change="opt.pairs = $event.target.checked"><span class="sw__track"></span>
@@ -158,7 +158,7 @@ export default {
           <section v-for="a in shownArts" :key="'m' + akey(a)" class="card card--tight cx-card">
             <div class="cx-card__head">
               <b class="cx-card__role">{{ roleT(a) }}</b><b>{{ a.sku }}{{ a.color ? ' · ' + a.color : '' }}</b><span>{{ a.name }}</span>
-              <span class="muted small">хлыст {{ a.whip }} мм · <b>{{ a.whips }}</b> шт{{ a.paired ? ' (парами)' : '' }} · отрезков {{ a.pieces }} · отход {{ num(a.waste_pct, 0) }}% · пропил {{ a.kerf }} мм</span>
+              <span class="muted small">хлыст {{ a.whip }} мм · <b>{{ a.whips }}</b> шт{{ a.paired ? ' (парами)' : '' }} · отрезков {{ a.pieces }} · отход {{ num(a.waste_pct, 0) }}% · деловой от {{ a.remnant_min ?? d.options.remnant_min }} мм · пропил {{ a.kerf }} мм</span>
             </div>
             <ul v-if="a.oversize.length" class="warnings"><li v-for="o in a.oversize" :key="o">⚠ Длиннее хлыста: {{ o }}</li></ul>
             <div class="cx-map">
@@ -199,7 +199,7 @@ export default {
         <!-- Деловые остатки и маркировка -->
         <div class="cx-bottom">
           <section class="card card--tight">
-            <h4 class="cx-h">Деловые остатки <small class="muted">от {{ d.options.remnant_min }} мм — на склад</small>
+            <h4 class="cx-h">Деловые остатки <small class="muted">по нормам артикулов · на склад</small>
               <button v-if="canStore && (d.remnants.length || d.remnants_used?.length)" class="btn btn--xs" :disabled="stored" @click="storeRem"
                       title="Положить эти обрезки на склад деловых остатков, а использованные остатки списать">{{ stored ? '✓ на складе' : 'Сохранить остатки на склад' }}</button></h4>
             <p v-if="!d.remnants.length" class="muted small">Деловых остатков нет.</p>
@@ -223,7 +223,7 @@ export default {
         <div class="cx-print__head">
           <b>КАРТА РАСКРОЯ</b>
           <span>Заказы: {{ who(true) }}</span>
-          <span>Кант: начало {{ d.options.trim }} / конец {{ d.options.trim_end }} мм · пила {{ d.options.kerf }} мм · болгарка {{ d.options.kerf_reinf }} мм · деловой от {{ d.options.remnant_min }} мм<template v-if="aluLine"> · {{ aluLine }}</template></span>
+          <span>Кант: начало {{ d.options.trim }} / конец {{ d.options.trim_end }} мм · пила {{ d.options.kerf }} мм · болгарка {{ d.options.kerf_reinf }} мм · общий порог {{ d.options.remnant_min }} мм<template v-if="aluLine"> · {{ aluLine }}</template></span>
         </div>
         <table class="cxp-table cxp-total">
           <thead><tr><th>Профиль</th><th>Артикул</th><th>Наименование</th><th>Хлыст</th><th>Хлыстов</th><th>Отрезков</th><th>Деловые</th></tr></thead>

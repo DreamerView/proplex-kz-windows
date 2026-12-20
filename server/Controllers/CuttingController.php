@@ -140,12 +140,17 @@ final class CuttingController
                         $var = $colored ? \App\Calc\Engine::lamVariant($p) : '';
                         $key = $a['sku'] . ($color !== '' ? '|' . $color : '') . ($var !== '' ? '|lam:' . $var : '');
                         if ($stock) $key .= '|' . $cut['stock_key'];
+                        $minKey = CutOptimizer::pvcKey($role, ($res['system']['kind'] ?? '') === 'door', ($res['geometry']['material'] ?? '') === 'alu');
+                        if (in_array($cut['pvc_min_key'] ?? '', ['pvc_min_frame','pvc_min_door_frame','pvc_min_sash','pvc_min_door_sash','pvc_min_mullion'], true)) $minKey = $cut['pvc_min_key'];
+                        $minimum = CutOptimizer::tailMin($set, $minKey, (float)$opt['remnant_min']);
                         $groups[$key] ??= [
                             'sku' => $a['sku'], 'name' => $a['name'] . ($var !== '' ? ' · ' . $var : ''), 'role' => $role, 'color' => $color, 'sid' => $a['system_id'] ?? null,
                             'group' => self::ROLE_GROUP[$role] ?? 'Профиль',
                             'whip' => $opt['whip'] > 0 ? $opt['whip'] : CutOptimizer::whipFor($a, $set),
                             'pieces' => [],
                         ];
+                        // Общий артикул рамы двери и окна режем вместе, хвост сохраняем по более строгой норме.
+                        $groups[$key]['minimum'] = max($minimum, $groups[$key]['minimum'] ?? 0);
                         $groups[$key]['pieces'][] = [
                             // Москитный профиль — всегда прямой рез (и у расчётов, зафиксированных раньше «на ус»)
                             'len' => (float)$p['len'], 'angle' => $role === 'mosq_profile' ? 90 : ($p['angle'] ?? 45), 'label' => $p['label'] ?? '',
@@ -174,6 +179,7 @@ final class CuttingController
         foreach ($groups as $g) {
             // Армирование режется болгаркой — свой пропил; алюминий — свои припуски пилы (пропил и канты)
             $alu = CutOptimizer::isAlu($g['sid'] ?? null);
+            $minTail = $alu ? (float)$opt['remnant_min'] : $g['minimum'];
             $kerf = $alu ? (float)($opt['kerf_alu'] ?? $opt['kerf']) : (str_starts_with((string)$g['role'], 'reinf_') ? (float)($opt['kerf_reinf'] ?? $opt['kerf']) : $opt['kerf']);
             $trim = $alu ? (float)($opt['trim_alu'] ?? $opt['trim']) : (float)$opt['trim'];
             $trimEnd = $alu ? (float)($opt['trim_end_alu'] ?? $opt['trim_end'] ?? $trim) : ($opt['trim_end'] ?? null);
@@ -206,7 +212,7 @@ final class CuttingController
             if ($remUsed) $fromRem[] = ['sku' => $g['sku'], 'name' => $g['name'], 'role' => $g['role'], 'color' => $g['color'], 'bars' => $remUsed];
             // Что осталось от остатка — снова деловой остаток (если не короче минимума)
             foreach ($remUsed as $x) {
-                if ($opt['remnant_min'] <= 0 || $x['free'] < $opt['remnant_min']) continue;
+                if ($minTail <= 0 || $x['free'] < $minTail) continue;
                 $rk = $gk . '|' . $x['free'];
                 $remnants[$rk] ??= ['sku' => $g['sku']] + $remTag + ['len' => $x['free'], 'qty' => 0];
                 $remnants[$rk]['qty']++;
@@ -219,7 +225,7 @@ final class CuttingController
             // включено — роли из настройки cut_pairs парами, а свой выбор изделия (pp у отрезка) сильнее
             $pairsOn = (bool)($opt['pairs'] ?? true);
             $toCut = $pairsOn ? $g['pieces'] : array_map(fn($p) => array_diff_key($p, ['pp' => 0]), $g['pieces']);
-            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $opt['remnant_min'], $pairsOn && CutOptimizer::pairedRole($set, $g['role'], $g['sid'] ?? null), $trimEnd);
+            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $minTail, $pairsOn && CutOptimizer::pairedRole($set, $g['role'], $g['sid'] ?? null), $trimEnd);
             // Деловые остатки — список на склад
             foreach ($r['bars'] as $b) {
                 if (!$b['remnant']) continue;
@@ -242,7 +248,7 @@ final class CuttingController
             $out[] = [
                 // gkey — ключ группы для отметок «нарезано»: артикул, у москитного профиля — артикул|цвет
                 'sku' => $g['sku'], 'gkey' => $g['sku'] . ($g['color'] !== '' ? '|' . $g['color'] : ''), 'name' => $g['name'], 'group' => $g['group'], 'role' => $g['role'], 'color' => $g['color'], 'whip' => $g['whip'],
-                'algo' => $r['algo'], 'pieces' => count($g['pieces']), 'bars' => $bars, 'kerf' => $kerf, 'whips' => $r['whips'], 'paired' => $r['paired'],
+                'remnant_min' => $minTail, 'algo' => $r['algo'], 'pieces' => count($g['pieces']), 'bars' => $bars, 'kerf' => $kerf, 'whips' => $r['whips'], 'paired' => $r['paired'],
                 // Канты этого артикула (у алюминия — свои) и алюминий ли
                 'trim' => $trim, 'trim_end' => $trimEnd ?? $trim, 'alu' => $alu,
                 'oversize' => array_map(fn($p) => "{$p['mark']} {$p['label']}: {$p['len']} мм", $r['oversize']),

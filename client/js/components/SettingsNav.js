@@ -23,6 +23,7 @@ export const RulesTAB_GROUPS = [
 ];
 
 export const CatalogTABS = {
+  prices: { title: 'Единый прайс', lead: 'Цены закупки в валюте справочника. Выберите папку или найдите товар сразу во всех разделах.' },
   systems: { title: 'Профильные системы', lead: 'Бренды и системы профиля: глубина, камеры, размеры профилей, теплозащита. Начните отсюда.' },
   articles: { title: 'Номенклатура и цены', lead: 'Профиль, штапики, уплотнители, комплектующие — цена за единицу, отход, кратность.' },
   reinf: { title: 'Армирование', lead: 'Стальные вкладыши: какое сечение к какому профилю подходит и что стоит в системе.' },
@@ -39,6 +40,7 @@ export const CatalogTABS = {
   suppliers: { title: 'Поставщики', lead: 'Кому уходят заказы на материалы.' },
 };
 export const CatalogTAB_GROUPS = [
+  { t: 'Прайс', k: ['prices'] },
   { t: 'Профиль', k: ['systems', 'articles', 'reinf', 'addons'] },
   { t: 'Цвет', k: ['colors', 'acc_colors', 'coatings'] },
   { t: 'Стекло и фурнитура', k: ['glass', 'hardware', 'hw_kits'] },

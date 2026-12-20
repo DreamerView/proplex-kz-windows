@@ -370,10 +370,12 @@ final class Engine
         // сколько хлыстов уходит на изделие по раскрою минус деловые остатки (≥ «деловой остаток от»: идут на склад, в цену
         // не входят). Короткие обрезки, кант и пропил — отход, входят в стоимость окна
         $cutsOut = null;
-        if (($this->set['profile_waste'] ?? 'pct') === 'cut') {
+        $allByCut = ($this->set['profile_waste'] ?? 'pct') === 'cut';
+        if ($allByCut || isset($this->set['pvc_min_frame'])) {
             $cutsOut = $this->optimizeCuts();
             $need = [];
             foreach ($cutsOut as $cu) {
+                if (!$allByCut && empty($cu['pvc_min_key'])) continue;
                 $mm = 0.0;
                 $used = 0.0;
                 foreach ($cu['bars'] as $bar) {
@@ -5456,6 +5458,10 @@ final class Engine
     {
         if (!$a) return;
         $this->add($a, $lenMm / 1000, $note);
+        // Запоминаем систему именно этого блока до возврата к родительской конструкции.
+        $key = CutOptimizer::pvcKey((string)($a['role'] ?? ''), ($this->sys['kind'] ?? '') === 'door', ($this->sys['material'] ?? 'pvc') === 'alu');
+        $prev = $this->cuts[(int)$a['id']]['article']['tailKey'] ?? null;
+        $a['tailKey'] = ($this->set[$prev] ?? 0) > ($this->set[$key] ?? 0) ? $prev : $key;
         $this->cuts[(int)$a['id']]['article'] = $a;
         // lam: both — ламинируется с обеих (цветных) сторон, in — только изнутри (штапик), out — только снаружи;
         // $extra — доп. поля отрезка (цвет, № сетки; face — какой стороной профиль смотрит на улицу, lam_faces, why)
@@ -5828,13 +5834,16 @@ final class Engine
             $pp = is_numeric($v) && in_array((int)$v, [1, 2], true) ? (int)$v : null;
             $cutKerf = $isReinf ? (float)($this->set['saw_kerf_reinf'] ?? $kerf) : $kerf;
             $forPlan = $pp === null ? $pieces : array_map(fn($piece) => ['pp' => $pp] + $piece, $pieces);
-            $r = CutOptimizer::plan($forPlan, $whip, $cutKerf, $trim, (float)($this->set['remnant_min'] ?? 0), $pp !== null ? $pp === 2 : $def, $trimEnd);
+            $pvcKey = $a['tailKey'] ?? null;
+            $minTail = CutOptimizer::tailMin($this->set, $pvcKey, (float)($this->set['remnant_min'] ?? 0));
+            $r = CutOptimizer::plan($forPlan, $whip, $cutKerf, $trim, $minTail, $pp !== null ? $pp === 2 : $def, $trimEnd);
             foreach ($r['oversize'] as $p) {
                 $this->warn("{$a['sku']}: отрезок {$p['len']} мм длиннее хлыста");
             }
             // pair_def — парами ли по настройкам (для переключателя «как в настройках»); pair_own — свой выбор изделия 1 | 2 | null:
             // он попадает в зафиксированный снимок, и по нему режут раскрой заказов, задание в цех и снабжение
             $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces),
+                'remnant_min' => $minTail, 'pvc_min_key' => isset($this->set[$pvcKey]) ? $pvcKey : null,
                 'lam_var' => $entry['var'] !== '' ? $entry['var'] : null,
                 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'saved_whips' => $r['saved_whips'] ?? 0, 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,
                 'kerf' => $cutKerf, 'trim' => $trim, 'trim_end' => $trimEnd]

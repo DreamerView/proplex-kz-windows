@@ -12,7 +12,7 @@ export default {
     <div class="settings-form">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <label v-for="s in rows" :key="s.id" class="setting" :class="{ 'is-saved': savedId === s.id, 'setting--wide': AREAS.includes(s.type) }">
-        <span class="setting__label">{{ s.label }}</span>
+        <span class="setting__label">{{ s.skey==='profile_waste'?'Остальные профили без норм ПВХ · учёт отхода':s.skey==='remnant_min'?'Общий минимум полезного остатка, мм (кроме ПВХ с отдельными нормами)':s.label }}</span>
         <!-- Многострочные тексты (и график оплаты объекта — строка на платёж): высота по числу строк. Пока сервер
              не принял правку (ошибка проверки) — в поле набранное, а не прежнее сохранённое -->
         <textarea v-if="AREAS.includes(s.type)" :rows="areaRows(fieldVal(s))" :value="fieldVal(s)" :class="{ 'is-invalid': errs[s.id] }"

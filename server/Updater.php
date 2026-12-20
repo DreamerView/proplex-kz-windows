@@ -242,7 +242,7 @@ final class Updater
     public static function versions(string $readme): array
     {
         $out = [];
-        if (preg_match_all('/^\*\*Версия (\d+): (.+?)\.?\*\*[ \t]*\r?\n((?:[ \t]*- [^\n]*(?:\n|$))*)/mu', $readme, $m, PREG_SET_ORDER)) {
+        if (preg_match_all('/^\*\*Версия (\d+)(?::|[ \t]+[—–-])[ \t]+(.+?)\.?\*\*[ \t]*\r?\n((?:[ \t]*- [^\n]*(?:\n|$))*)/mu', $readme, $m, PREG_SET_ORDER)) {
             foreach ($m as $x) $out[(int)$x[1]] ??= ['title' => trim($x[2]), 'text' => rtrim(str_replace("\r", '', $x[3]))];
         }
         krsort($out, SORT_NUMERIC);

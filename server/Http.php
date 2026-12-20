@@ -90,7 +90,15 @@ final class Router
             if ($method === $request->method) {
                 if ($caps !== '') Auth::need(...explode('|', $caps));
                 $params = array_filter($m, 'is_string', ARRAY_FILTER_USE_KEY);
-                Response::json($handler($request, $params));
+                $slot = $method === 'GET' && in_array($request->path, ['/cutting', '/cutting/glass', '/cutting/spacers'], true)
+                    ? \App\Calc\Workload::slot() : null;
+                try {
+                    $result = $handler($request, $params);
+                } finally {
+                    if (is_resource($slot)) fclose($slot);
+                    if ($method !== 'GET' && $request->path !== '/calc') \App\Calc\Workload::invalidate();
+                }
+                Response::json($result);
             }
         }
         throw $pathMatched

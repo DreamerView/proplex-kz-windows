@@ -14,7 +14,7 @@ final class CalcController
 {
     public static function catalog(): array
     {
-        $cat = (new Catalog())->forClient();
+        $cat = \App\Calc\Workload::catalog(static fn() => (new Catalog())->forClient());
         // Объекты: своя наценка (пусто — обычная) и скидка нового объекта — конструктор показывает их, когда сохраняет в объект
         $cat['settings']['obj_markup_pct'] = ObjectController::num('obj_markup_pct');
         $cat['settings']['obj_discount_pct'] = ObjectController::num('obj_discount_pct');

@@ -1,0 +1,12 @@
+const shapes = new Set(["ASP-4501", "ASP-4502", "ASP-4502JQ", "ASP-4503", "ASP-4503JM", "ASP-4504", "ASP-4505", "ASP-4506", "ASP-4507", "ASP-4508", "ASP-4511", "ASP-4512", "ASP-4513", "ASP-4513JM", "ASP-4521", "ASP-4523", "ASP-4531", "ASP-4532", "ASP-4533", "KD-115X01", "KD-115X02", "KD-115X09", "KD-115X10", "KD-115X19", "KD-115X20", "KD-75X03", "KD-TL14001", "KD-TL14002", "KD-TL14003", "KD-TL14004", "KD-TL14005", "KD-TL14006", "KD-TL14007", "KD-TL14008", "KD-TL14009", "KD-TL14010", "KDJM141", "KDJM143", "KDJM285", "KDJM322", "KDJM387", "MCJM045", "MQ-MK50-KG", "MQ-MK50-YB-1", "MQ-MK50100", "MQ-MK50100-1.7", "MQ-MK50100-YM", "MQ-MK50100CX", "MQ-MK50120", "MQ-MK50120-YM", "MQ-MK50120CX", "MQ-MK5050", "MQ-MK5050-24", "MQ-MK5050-30", "MQ-MK5050CJ", "MQ-MK5080", "MQ-MK5080-1.7", "MQ-MK5080CX", "NS002", "SC046A", "SC102", "SC203", "SC204", "TY137", "TY165", "TY165A", "XJ-65K01", "XJ-65K01-1.4", "XJ-65K02", "XJ-65K02-1.4", "XJ-65K02-LJ1", "XJ-65K02-LJ2", "XJ-65K03", "XJ-65K03-1.4", "XJ-65K04", "XJ-65K04-1.4", "XJ-65K05-1.4", "XJ-65K07", "XJ-65K08-1.4", "XJ-65K09", "XJ-65K10", "XJ-65K17", "XJ-65K20", "XJ-65K22", "XJ-65K22-1.4", "XJ-65K23", "XJ-65K24", "XJ-65K24-1.4", "XJ-65K27", "XJ-65K37", "XJ-75K01", "XJ-75K01-1.4", "XJ-75K02", "XJ-75K02-1.4", "XJ-75K03", "XJ-75K03-1.4", "XJ-75K04", "XJ-75K05-1.4", "XJ-75K07", "XJ-75K08-1.4", "XJ-75K09", "XJ-75K22-1.4", "XJ-75K23", "XJ-75K24", "XJ-85K01", "XJ-85K02", "XJ-85K05", "XJ-85K07", "XJ-85K27", "XJ-95K01", "XJ-95K02", "XJ-95K05", "XJ-95K08-1.4", "XJ-95K09", "XJ-95K24", "XJ-95K33", "XJ-95K83", "XJ-95K93", "XJ-PQ75K01", "XJ-PQ75K02", "XJ-PQ75K11", "YC-82C06", "ZJYF-4501", "ZJYF-4502", "ZJYF-4502LJ", "ZJYF-4503", "ZJYF-4504", "ZJYF-4505", "ZJYF-4506", "ZJYF-4507", "ZJYF-4509", "ZJYF-45X01", "ZJYF-45X02", "ZJYF-45X03", "ZJYF-45X04"]);
+const hardware=new Map(Object.entries({
+  A507900000:'pin_agb', A507110000:'support_agb', A508120700:'hinge_frame_bottom_agb',
+  A509220700:'hinge_sash_bottom_agb', A501900000:'dss_agb', G018091000:'screw_agb',
+  A52300BF03:'dss_keeper_agb', A501940100:'joint_plate_agb', A51400BF24:'micro_agb'
+}));
+export function materialPhoto(sku,full=false){
+  const key=String(sku||'').trim().toUpperCase();
+  if(shapes.has(key))return {kind:'Сечение из каталога',src:new URL('../img/profile/'+(full?'alu':'alu-b')+'/'+encodeURIComponent(key)+'.png',import.meta.url).href};
+  if(hardware.has(key))return {kind:'Изображение детали AGB',src:new URL('../img/hw/'+hardware.get(key)+'.webp',import.meta.url).href};
+  return {kind:'',src:''};
+}

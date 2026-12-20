@@ -1,3 +1,5 @@
+import MaterialPhoto from '../components/MaterialPhoto.js';
+import {materialPhoto} from '../materialPhoto.js';
 import { closestAxis, facadeAxes, moveAxis, spliceSummary } from '../facadeAxes.js';
 import { planGrid, gridTree, solution } from '../facadeGrid.js';
 import { draftScope } from '../draftScope.js';
@@ -81,7 +83,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: { MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -2003,7 +2005,7 @@ export default {
           </table>
           <p class="muted small">Сколько чего ставить — в <a href="/rules/kit" target="_blank">«Правила конструктора → Комплектация»</a>, саморезы — в <a href="/rules/fasteners" target="_blank">«Крепёж»</a>.</p>
         </div>
-        <material-order v-if="shopOrder" :list="shopOrder.list" :label="shopOrder.label" :can-cost="canCost" :missing="scopeMiss" :changed="stale || busy || shopOrder.source !== scopeSrc" @close="shopOrder=null"/>
+        <material-order v-if="shopOrder" :photos="materialPhotos" :list="shopOrder.list" :label="shopOrder.label" :can-cost="canCost" :missing="scopeMiss" :changed="stale || busy || shopOrder.source !== scopeSrc" @close="shopOrder=null"/>
         <!-- На что показывать спецификацию и раскрой: одно изделие, все его штуки или весь расчёт (все изделия вместе — как одно задание) -->
         <div v-if="(tab === 'bom' || tab === 'cuts') && scopeOpts.length > 1" class="spec-scope">
           <span class="seg seg--xs" role="group" aria-label="На что считать расход">
@@ -2019,11 +2021,12 @@ export default {
             <button type="button" class="link-btn" @click="specScope=scopeNow; tab='cuts'">Раскрой и остатки ›</button>
           </div>
           <table class="spec-t spec-t--bom">
-            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r" title="Метраж целых хлыстов или количество с учётом упаковки">Заказ</th><th>Ед.</th><th class="r">Цена</th><th class="r">Закупка</th></tr></thead>
+            <thead><tr><th>Фото</th><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r" title="Метраж целых хлыстов или количество с учётом упаковки">Заказ</th><th>Ед.</th><th class="r">Цена</th><th class="r">Закупка</th></tr></thead>
             <tbody v-for="g in bomGroups" :key="g.name">
-              <tr class="spec-t__grp"><td colspan="6">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? 'В изделии · ' + money(g.cost) : '' }}</td></tr>
+              <tr class="spec-t__grp"><td colspan="7">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? 'В изделии · ' + money(g.cost) : '' }}</td></tr>
               <tr v-for="b in g.rows" :key="b.key" :class="{ 'is-noprice': b.no_price }"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
+                <td class="part-cell"><material-photo :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
                 <td class="spec-t__sku">{{ b.sku }}</td>
                 <td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
                 <td class="r">{{ compactQty(b.net) }}</td><td class="r whip-units">
@@ -2071,9 +2074,9 @@ export default {
                 </td>
               </tr>
             </tbody>
-            <tfoot v-if="canCost && scopeNow !== 'one'"><tr><td colspan="6">Себестоимость {{ scopeNow === 'all' ? 'всего расчёта (' + scopeQty + ' шт)' : 'за ' + qtyNow + ' шт' }}</td><td class="r"><b>{{ money(scopeCost) }}</b></td></tr></tfoot>
-            <tfoot v-else-if="canCost"><tr><td colspan="6">Себестоимость изделия<template v-if="qtyNow > 1">, 1 шт</template></td><td class="r"><b>{{ money(t.cost) }}</b></td></tr>
-              <tr v-if="qtyNow > 1"><td colspan="6">Себестоимость за {{ qtyNow }} шт</td><td class="r"><b>{{ money(costAll) }}</b></td></tr></tfoot>
+            <tfoot v-if="canCost && scopeNow !== 'one'"><tr><td colspan="7">Себестоимость {{ scopeNow === 'all' ? 'всего расчёта (' + scopeQty + ' шт)' : 'за ' + qtyNow + ' шт' }}</td><td class="r"><b>{{ money(scopeCost) }}</b></td></tr></tfoot>
+            <tfoot v-else-if="canCost"><tr><td colspan="7">Себестоимость изделия<template v-if="qtyNow > 1">, 1 шт</template></td><td class="r"><b>{{ money(t.cost) }}</b></td></tr>
+              <tr v-if="qtyNow > 1"><td colspan="7">Себестоимость за {{ qtyNow }} шт</td><td class="r"><b>{{ money(costAll) }}</b></td></tr></tfoot>
           </table>
         </div>
         <!-- Раскрой: хлыст как профиль, рез 45°/90°, пропил, остаток; справа — сколько хлыста ушло в дело -->
@@ -4236,6 +4239,8 @@ export default {
     const buyQty = b => orderQty(b.orderQty ?? b.qty,stepFor(b));
     const shopOrder = shallowRef(null);
     watch(tab,()=>{shopOrder.value=null;});
+    const materialPhotos=reactive(new Map());
+    onBeforeUnmount(()=>{for(const url of materialPhotos.values())URL.revokeObjectURL(url);});
     function openMaterials(){
       if (busy.value || stale.value || dealer) return;
       priceEdit.value=null;
@@ -6395,7 +6400,7 @@ export default {
       if(axisPick.value.length>1&&!axes.value.some(b=>b.axis_key===axisPick.value))axisPick.value='v';
     },{immediate:true});
     const sectionRole = ref(''), missingSections = reactive({});
-    const knownShapes = new Set(["ASP-4501", "ASP-4502", "ASP-4502JQ", "ASP-4503", "ASP-4503JM", "ASP-4504", "ASP-4505", "ASP-4506", "ASP-4507", "ASP-4508", "ASP-4511", "ASP-4512", "ASP-4513", "ASP-4513JM", "ASP-4521", "ASP-4523", "ASP-4531", "ASP-4532", "ASP-4533", "KD-115X01", "KD-115X02", "KD-115X09", "KD-115X10", "KD-115X19", "KD-115X20", "KD-75X03", "KD-TL14001", "KD-TL14002", "KD-TL14003", "KD-TL14004", "KD-TL14005", "KD-TL14006", "KD-TL14007", "KD-TL14008", "KD-TL14009", "KD-TL14010", "KDJM141", "KDJM143", "KDJM285", "KDJM322", "KDJM387", "MCJM045", "MQ-MK50-KG", "MQ-MK50-YB-1", "MQ-MK50100", "MQ-MK50100-1.7", "MQ-MK50100-YM", "MQ-MK50100CX", "MQ-MK50120", "MQ-MK50120-YM", "MQ-MK50120CX", "MQ-MK5050", "MQ-MK5050-24", "MQ-MK5050-30", "MQ-MK5050CJ", "MQ-MK5080", "MQ-MK5080-1.7", "MQ-MK5080CX", "NS002", "SC046A", "SC102", "SC203", "SC204", "TY137", "TY165", "TY165A", "XJ-65K01", "XJ-65K01-1.4", "XJ-65K02", "XJ-65K02-1.4", "XJ-65K02-LJ1", "XJ-65K02-LJ2", "XJ-65K03", "XJ-65K03-1.4", "XJ-65K04", "XJ-65K04-1.4", "XJ-65K05-1.4", "XJ-65K07", "XJ-65K08-1.4", "XJ-65K09", "XJ-65K10", "XJ-65K17", "XJ-65K20", "XJ-65K22", "XJ-65K22-1.4", "XJ-65K23", "XJ-65K24", "XJ-65K24-1.4", "XJ-65K27", "XJ-65K37", "XJ-75K01", "XJ-75K01-1.4", "XJ-75K02", "XJ-75K02-1.4", "XJ-75K03", "XJ-75K03-1.4", "XJ-75K04", "XJ-75K05-1.4", "XJ-75K07", "XJ-75K08-1.4", "XJ-75K09", "XJ-75K22-1.4", "XJ-75K23", "XJ-75K24", "XJ-85K01", "XJ-85K02", "XJ-85K05", "XJ-85K07", "XJ-85K27", "XJ-95K01", "XJ-95K02", "XJ-95K05", "XJ-95K08-1.4", "XJ-95K09", "XJ-95K24", "XJ-95K33", "XJ-95K83", "XJ-95K93", "XJ-PQ75K01", "XJ-PQ75K02", "XJ-PQ75K11", "YC-82C06", "ZJYF-4501", "ZJYF-4502", "ZJYF-4502LJ", "ZJYF-4503", "ZJYF-4504", "ZJYF-4505", "ZJYF-4506", "ZJYF-4507", "ZJYF-4509", "ZJYF-45X01", "ZJYF-45X02", "ZJYF-45X03", "ZJYF-45X04"]);
+
     const glassDepths = computed(() => [...new Set((geo.value?.cells || []).flatMap(x => [x.glass, ...(x.parts || []).map(p => p.glass)])
       .filter(x => x && x.kind !== 'panel' && +x.thickness).map(x => +x.thickness))].join(' / '));
     const aluSections = computed(() => {
@@ -6414,7 +6419,7 @@ export default {
         const face = pair ? Number(pair[1].replace(',','.')) : role==='frame' ? geo.value.frame_h : role==='mullion' ? geo.value.mullion_h : 0;
         const depth = pair ? Number(pair[2].replace(',','.')) : role==='frame' ? sysDepth.value : 0;
         const scale = Math.min(175/(depth||1),60/(face||1));
-        const image = knownShapes.has(cu.sku) && !missingSections[cu.sku] ? '/img/profile/alu/'+encodeURIComponent(cu.sku)+'.png' : '';
+        const image = missingSections[cu.sku] ? '' : materialPhoto(cu.sku,true).src;
         const lengths=[...new Set((isFacadeSystem.value && ['frame','mullion'].includes(role) ?
           (geo.value?.facade_bars||[]).filter(b=>b.sku===cu.sku && b.dir===(role==='frame'?'v':'h')) : cu.list||[]).map(x=>x.len))].sort((a,b)=>a-b).join(' · ');
         return {lengths,role,id:role+cu.sku,label,sku:cu.sku,face,depth,dims:face && depth ? face+' × '+depth : '',image,w:depth*scale,h:face*scale};
@@ -7687,7 +7692,7 @@ export default {
       load();
     });
 
-    return { scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { materialPhotos, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

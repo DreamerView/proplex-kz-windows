@@ -38,3 +38,15 @@ for(const s of all){
   }
   console.log(s.code,r.bom.map(b=>b.sku||b.name).join(' ').slice(0,370));
 }
+
+import {buildDoraExample,doraExamples} from '../client/js/doraExamples.js';
+assert.equal(doraExamples.length,15);
+for(const [i,t] of doraExamples.entries()){
+ const c=buildDoraExample(catalog,t);
+ console.log('Sample',i+1,t.name);
+ const r=calc(c);
+ assert(r.totals.cost>0);
+ console.log('Parts',r.bom.map(x=>x.sku).filter(Boolean).join(' '));
+ console.log('Alerts',r.warnings.join(' | ').slice(0,520));
+ if(i===0)console.log('Cuts',JSON.stringify(r.cuts).slice(0,460));
+}

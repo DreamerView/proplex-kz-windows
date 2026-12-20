@@ -1,3 +1,4 @@
+import { closestAxis, facadeAxes, moveAxis, spliceSummary } from '../facadeAxes.js';
 import { planGrid, gridTree, solution } from '../facadeGrid.js';
 import { draftScope } from '../draftScope.js';
 import { compactQty, materialList, orderQty, stepFor, priceSum } from '../materialList.js';
@@ -466,9 +467,9 @@ export default {
       <!-- Центр: чертёж -->
       <section class="stage" :class="{ 'is-full': fullView }">
         <system-trial v-if="trial" v-bind="trial" @close="trial = null" @refresh="refreshAll(false)"/>
-        <dialog ref="workstation" class="fg-modal" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
+        <dialog ref="workstation" class="fg-modal" @close="panel='size'" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
           <div class="fg-content">
-            <header><strong id="fg-title">{{panel==='issues'?'Проверка расчёта':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
+            <header><strong id="fg-title">{{panel==='issues'?'Проверка расчёта':panel==='axes'?'Сдвинуть ось':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
             <template v-if="panel==='issues'">
         <p v-if="draftError" role="alert" class="alert alert--error stage-err">{{ draftError }}</p>
         <p v-if="error" class="alert alert--error stage-err">{{ error }} <strong>{{ solution(error) }}</strong>
@@ -483,6 +484,33 @@ export default {
               </article>
               <button type="button" class="btn" @click="showPanel('size')">{{isFacadeSystem?'Открыть фасад':'Открыть размеры'}}</button>
             </template>
+            <div v-else-if="panel==='axes' && axisModel" class="axis-editor">
+              <label>Ось на виде изнутри
+                <select v-model="axisForm.key" @change="chooseAxis(axisForm.key)">
+                  <option v-for="a in axisModel.list" :key="a.key" :value="a.key">{{a.dir==='v'?'Стойка · слева':'Ригель · сверху'}} {{a.pos}} мм</option>
+                </select>
+              </label>
+              <label>Новая отметка, мм
+                <input type="number" step="1" min="1" inputmode="numeric" v-model.number="axisForm.pos" @focus="$event.target.select()">
+              </label>
+              <svg v-if="movingLine" :viewBox="'0 0 '+axisModel.width+' '+axisModel.height" @click="pickAxisAt" :style="{cursor:axisForm.pos===movingLine.pos?'crosshair':'default'}" aria-label="Предпросмотр перемещения оси">
+                <rect v-for="cell in axisPlan.cells || axisModel.cells" :key="cell.path" :x="cell.x" :y="cell.y" :width="cell.w" :height="cell.h" :fill="cell.opening?'#fff':'#d4eef7'" stroke="#3c6882" vector-effect="non-scaling-stroke"/>
+                <g v-for="(segment,i) in movingLine.parts" :key="i">
+                  <path :d="axisPath(segment,movingLine.pos)" stroke="#324e62" stroke-dasharray="4 3" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                  <path :d="axisPath(segment,axisPlan.root?axisForm.pos:movingLine.pos)" stroke="#e66016" stroke-width="3" vector-effect="non-scaling-stroke"/>
+                </g>
+              </svg>
+              <small v-if="axisForm.pos===movingLine?.pos">Нажмите на линию схемы или выберите ось в списке. Белым отмечены проёмы.</small>
+              <small v-else>Пунктир — прежняя ось. Сдвинутся все участки на этой оси. <button type="button" class="link-btn" @click="chooseAxis(axisForm.key)">Сбросить сдвиг</button></small>
+              <div role="status" v-if="axisPlan.root">
+                <b>Затронуто полей {{axisPlan.affected}}, из них проёмов {{axisPlan.openings}}</b>
+                <p>{{movingLine.dir==='v'?'Ширина':'Высота'}} по осям, мм · {{axisPlan.changes.join(' · ')}}</p>
+                <small v-if="axisPlan.openings">Проверьте размеры отдельно рассчитанных окон и дверей.</small>
+              </div>
+              <div v-else role="alert">{{axisPlan.reason}}</div>
+              <button type="button" class="btn" :disabled="!axisPlan.root || axisForm.pos===movingLine?.pos || orderLocked" @click="applyAxis">Применить сдвиг</button>
+              <button type="button" class="btn btn--ghost" @click="showPanel('size')">К сетке</button>
+            </div>
             <template v-else>
         <div class="qc-dock qc-top-dims" role="group" aria-label="Размеры изделия">
           <div class="qc-dims" :class="{ 'qc-pair': stripOn }">
@@ -553,6 +581,8 @@ export default {
           <div v-if="isFacadeSystem && !orderLocked" class="ag-grid">
             <small v-if="mqDesign && c.height>6000" class="ag-check">Укажите стыки по проекту. Проверьте опоры и статику.</small>
             <label v-if="mqDesign && c.height>6000" class="mq-line">Стыки от низа, мм <input type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @input="saveDesign('levels',$event.target.value)"></label>
+            <button type="button" v-if="c.root.split && !c.root.join" @click="editAxis">Сдвинуть ось без замены полей</button>
+            <small v-if="spliceInfo">{{spliceInfo}}</small>
             <div class="fg-builder">
               <strong>Стойки и ригели</strong>
               <select v-model="grid.whole" aria-label="Область построения" @change="grid.note=''">
@@ -725,6 +755,7 @@ export default {
         <div class="stage__canvas" @click.self="select(null)" @pointerdown.capture="blurField">
           <div v-if="isFacadeSystem && !c.item && !orderLocked && !photo && !free3d" class="fg-tools no-print" role="group" aria-label="Инструменты фасада" @click.stop @pointerdown.stop>
             <button type="button" @click="showPanel('size')" title="Размеры и сетка фасада">▦ Сетка</button>
+            <button type="button" v-if="c.root.split && !c.root.join" class="fg-axis" title="Изменить положение стойки или ригеля" @click="editAxis">Оси</button>
             <template v-if="targets.length && !error && !stale && !busy">
               <button type="button" v-if="!hasVoid" @click="quickGrid('v')" title="Разделить выбранные поля пополам по ширине">│ Стойка</button>
               <button type="button" v-if="!hasVoid" @click="quickGrid('h')" title="Разделить выбранные поля пополам по высоте">─ Ригель</button>
@@ -6426,6 +6457,53 @@ export default {
       if (!workstation.value.open) workstation.value.showModal();
       nextTick(()=>{workstation.value.querySelector('.fg-content').scrollTop=0;});
     }
+    const axisForm=reactive({key:'',pos:0});
+    const axisModel=computed(()=>panel.value==='axes' && isFacadeSystem.value ? facadeAxes(c.value):null);
+    const movingLine=computed(()=>axisModel.value?.list.find(a=>a.key===axisForm.key));
+    function chooseAxis(key){
+      axisForm.key=key;
+      axisForm.pos=movingLine.value?.pos ?? 0;
+    }
+    function editAxis(){
+      if(orderLocked.value || !isFacadeSystem.value)return;
+      showPanel('axes');
+      const lines=axisModel.value?.list;
+      if(!lines?.length){panel.value='size';grid.note='В этом блоке нет доступных осей.';return;}
+      const picked=lines.find(a=>a.key===axisPick.value);
+      chooseAxis((picked || lines[0]).key);
+    }
+    const axisPlan=computed(()=>{
+      try{return moveAxis(axisModel.value,axisForm.key,axisForm.pos,design.value);}
+      catch(e){return {reason:e.message};}
+    });
+    function pickAxisAt(event){
+      if(!movingLine.value || axisForm.pos!==movingLine.value.pos)return;
+      const matrix=event.currentTarget.getScreenCTM();
+      if(!matrix || !matrix.a)return;
+      const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+      const key=closestAxis(axisModel.value.list,point.x,point.y,14/Math.abs(matrix.a));
+      if(key)chooseAxis(key);
+    }
+    function axisPath([start,end],pos){
+      return movingLine.value.dir==='v'?'M'+pos+' '+start+'V'+end:'M'+start+' '+pos+'H'+end;
+    }
+    function applyAxis(){
+      if(orderLocked.value || !isFacadeSystem.value || panel.value!=='axes' || !axisPlan.value.root)return;
+      const plan=axisPlan.value, key=movingLine.value.dir+axisForm.pos;
+      if(mqDesign.value && design.value.system)c.value.extras.facade_design=plan.design;
+      c.value.root=plan.root;
+      axisPick.value=key;
+      chosenBar.value=null;
+      sectionRole.value='';
+      fieldPath.value=null;
+      nodeEdit.value=false;
+      workstation.value.close();
+    }
+    const spliceInfo=computed(()=>{
+      if(!mqDesign.value || !design.value.levels)return '';
+      const current=!error.value && !busy.value && !stale.value ? geo.value:null;
+      return spliceSummary(design.value.levels,c.value.height,current?.facade_bars,current?.facade_splices);
+    });
     const hasVoid=computed(()=>targets.value.some(p=>getNode(c.value.root,p)?.sash==='void'));
     function quickGrid(dir){
       if(!targets.value.length || orderLocked.value || error.value || stale.value || busy.value)return;
@@ -7624,7 +7702,7 @@ export default {
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
-      quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
+      axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,

@@ -7041,3 +7041,16 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
 .fg-tools button:hover { background:var(--c-primary-soft) }
 .fg-tools small {padding:5px;background:var(--c-surface);border-radius:6px}
 @media(max-width:600px){.fg-tools button{font-size:11px;padding:4px}.ctor .stage__bar .show-more-tools {flex:0 0 auto;width:auto;padding-inline:4px}.ctor .stage__bar .fg-open{flex:0 0 auto}.ctor .fg-issues{left:auto;right:10px;transform:none}}
+
+.axis-editor { display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:end;gap:12px;font-size:14px }
+.axis-editor :is(svg,div,small) { grid-column:1/-1 }
+.axis-editor svg { width:100%;height:clamp(112px,28vh,250px);padding:6px;background:var(--c-primary-soft);border-radius:8px }
+.axis-editor label { display:grid;gap:5px;min-width:0;font-size:13px }
+.axis-editor :is(input,select) { font-size:16px;width:100%;min-width:0;min-height:42px;color:inherit;background:var(--c-surface);border:1px solid var(--c-border);border-radius:8px;padding:6px }
+.axis-editor p { margin:6px 0;line-height:1.5 }
+.axis-editor [role=alert] { color:#993510;background:#fff0da;padding:8px;border-radius:8px }
+@media(max-width:520px){
+ .axis-editor label {grid-column:1/-1}
+ .fg-tools:has(.fg-axis) {gap:2px}
+ .fg-tools:has(.fg-axis) button {padding-inline:3px}
+}

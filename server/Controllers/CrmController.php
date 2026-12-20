@@ -540,6 +540,11 @@ final class CrmController
     public static function storeOrder(Request $r): array
     {
         $in = $r->json();
+        if (isset($in['project67'])) {
+            if ((\App\Auth::user()['role']??'')!=='admin'||!\App\Auth::id()||!\App\Auth::can('calc')) throw new HttpException('Нет доступа',403);
+            require_once dirname(__DIR__).'/Project67.php';
+            return ['data'=>\App\Project67::create((string)$in['project67'])];
+        }
         $d = self::cleanOrder($in);
         // Новый объект без своей скидки — скидка объектов из настроек (если задана)
         if (!empty($d['is_object']) && empty($d['discount_pct']) && ($objDisc = ObjectController::num('obj_discount_pct')) !== null && $objDisc > 0 && $objDisc <= 100) {

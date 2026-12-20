@@ -35,7 +35,7 @@ final class MaterialsController
         $perOrder = [];  // строки «на заказ» (count = order) — наибольшее, не сумма
         $results = [];
         $errors = [];
-        $designs = [];
+        $designs = $drawing = [];
         $area = 0.0;
         foreach ($items as $it) {
             $mark = $o['number'] . '/' . ($it['position'] ?: $it['id']);
@@ -47,13 +47,26 @@ final class MaterialsController
                 $errors[] = "Позиция $mark «{$it['name']}»: " . $e->getMessage();
                 continue;
             }
+            $profiles = $hardware = [];
+            foreach ($res['cuts']??[] as $cu) {
+                $sku = trim((string)($cu['sku']??''));
+                $titles = ['frame'=>'Рама','mullion'=>'Импост','sash'=>'Створка','sash_out'=>'Створка наружу','bead'=>'Штапик','threshold'=>'Порог','fac_press'=>'Прижим','fac_cap'=>'Крышка'];
+                if (str_starts_with($sku,'GF50.')) $titles=['frame'=>'Стойка','mullion'=>'Ригель','bead'=>'Опора','kit'=>'Закладная']+$titles;
+                if ($sku!=='' && isset($titles[$cu['role']])) $profiles[$sku]=['role'=>$titles[$cu['role']],'sku'=>$sku,'name'=>$cu['name']??$sku,'dims'=>$cu['dims']??'','kg_m'=>$cu['kg_m']??0];
+            }
+            foreach ($res['bom'] as $b) if ($b['group']==='Фурнитура') $hardware[$b['name']]=$b['name'];
+            $drawing[(int)$it['id']]=['profiles'=>array_values($profiles),'hardware'=>array_values($hardware)];
             $designs[] = ['mark' => $mark, 'name' => $it['name'], 'qty' => $qty, 'size' => $res['description']['size'] ?? ''];
             $area += (float)($res['totals']['area_m2'] ?? 0) * $qty;
             foreach ($res['bom'] as $b) {
                 if (str_starts_with((string)$b['group'], 'Работа') || ($b['group'] ?? '') === 'Монтаж: услуги') continue;
                 if (($b['count'] ?? 'item') === 'none') continue;
                 $k = (string)($b['key'] ?? ($b['group'] . '|' . $b['sku'] . '|' . $b['name']));
-                $rows[$k] ??= ['group' => $b['group'], 'order' => (int)($b['order'] ?? 99), 'sku' => (string)$b['sku'], 'name' => $b['name'],
+                if (!empty($b['dora_name']) && trim($b['sku'])!=='') {
+                    $b['name']=$b['dora_name'];
+                    $k=json_encode([$b['group'],$b['sku'],$b['name'],$b['unit'],$b['price'],$b['count']??'item',$b['pack_qty']??0,!empty($b['provisional'])],JSON_THROW_ON_ERROR);
+                }
+                $rows[$k] ??= ['provisional'=>!empty($b['provisional']), 'group' => $b['group'], 'order' => (int)($b['order'] ?? 99), 'sku' => (string)$b['sku'], 'name' => $b['name'],
                     'unit' => $b['unit'], 'price' => (float)$b['price'], 'qty' => 0.0,
                     'article_id' => ($b['src']['type'] ?? '') === 'article' ? (int)$b['src']['id'] : null];
                 if (($b['count'] ?? 'item') === 'order') $perOrder[$k] = max($perOrder[$k] ?? 0, (float)$b['qty']);
@@ -113,7 +126,7 @@ final class MaterialsController
             'order' => ['id' => (int)$o['id'], 'number' => $o['number'], 'created_at' => $o['created_at'] ?? null, 'object_address' => $o['object_address'] ?? null],
             'client' => $c, 'company' => ['name' => $company['company_name'] ?? '', 'phone' => $company['company_phone'] ?? ''],
             'currency' => $company['currency'] ?? '₸', 'prices' => Auth::can('cost'),
-            'designs' => $designs, 'area' => round($area, 3), 'lines' => $out, 'errors' => $errors, 'printed_at' => date('Y-m-d H:i'),
+            'drawing'=>$drawing, 'designs' => $designs, 'area' => round($area, 3), 'lines' => $out, 'errors' => $errors, 'printed_at' => date('Y-m-d H:i'),
         ]];
     }
 }

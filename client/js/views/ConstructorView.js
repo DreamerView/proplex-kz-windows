@@ -4600,15 +4600,15 @@ export default {
         x.cost += +b.cost || 0;
       }
       // Только представление. Заготовки рамы и створки сохраняют ключи и привязку к раскрою.
-      const steel=map.get('Армирование');
-      if(steel){
+      for(const steel of map.values()){
         const seen=new Map();
         steel.rows=steel.rows.filter(b=>{
-          if(!b.sku?.trim()||b.mixedPrice)return true;
-          const id=JSON.stringify([b.sku.trim(),b.name,b.unit,b.price]);
+          if(!b.sku?.trim()||b.mixedPrice||(!b.dora_name && steel.name!=='Армирование'))return true;
+          const id=JSON.stringify([b.sku.trim(),b.dora_name||b.name,b.unit,b.price,b.pack_qty||0]);
           const a=seen.get(id);
           if(!a){seen.set(id,b);return true;}
           (a.mergedKeys??=[a.key]).push(b.key);
+          if(b.dora_name && b.name!==a.name)a.name=b.dora_name+' · '+[...new Set([a.name,b.name].map(t=>t.slice(b.dora_name.length).trim()))].filter(Boolean).join(' / ');
           if(JSON.stringify(priceTarget(a))!==JSON.stringify(priceTarget(b)))a.differentTargets=true;
           for(const k of ['net','qty','cost'])a[k]=+(Number(a[k])+Number(b[k])).toFixed(k==='cost'?2:3);
           a.rules=[...new Set([...(a.rules||[]),...(b.rules||[])])];
@@ -7154,9 +7154,10 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const hardware = (r.bom || []).filter((b) => b.group === 'Фурнитура').map((b) => b.name + (b.qty > 1 ? ' × ' + b.qty : ''));
       const seen = new Set(), profiles = [];
       for (const cu of r.cuts || []) {
-        if (!DWG_ROLES[cu.role] || !cu.sku || seen.has(cu.sku)) continue;
+        const title=(cu.sku?.startsWith('GF50.')?{frame:'Стойка',mullion:'Ригель',bead:'Опора',fac_press:'Прижим',fac_cap:'Крышка',kit:'Закладная'}[cu.role]:null)||DWG_ROLES[cu.role];
+        if (!title || !cu.sku || seen.has(cu.sku)) continue;
         seen.add(cu.sku);
-        profiles.push({ role: DWG_ROLES[cu.role], sku: cu.sku, name: cu.name, dims: cu.dims || '', kg_m: +cu.kg_m || 0 });
+        profiles.push({ role: title, sku: cu.sku, name: cu.name, dims: cu.dims || '', kg_m: +cu.kg_m || 0 });
       }
       // масса: всё изделие (профиль, стекло, фурнитура) и отдельно заполнения — на одно изделие
       const glassKg = (r.geometry?.cells || []).reduce((a, ce) => a + (ce.parts || []).reduce((b, p) => b + (+p.kg || 0), 0), 0);

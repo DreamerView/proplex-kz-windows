@@ -42,6 +42,11 @@ const hardware=new Map(Object.entries({
 }));
 export function materialPhoto(sku,full=false,name='',slot=''){
   const key=String(sku||'').trim().toUpperCase();
+  const support=key.match(/^GF50-PAD-(26|32)X(1|3)-L100$/);
+  if(support){
+    const h=+support[2]*4;
+    return svgImage(`<svg viewBox="0 0 200 110"><g stroke="#384f64" stroke-width="2"><path d="M14 54L144 14L186 36L56 76Z" fill="#e0ebf2"/><path d="M14 54L56 76v${h}L14 ${54+h}Z" fill="#96b5cc"/><path d="M56 76L186 36v${h}L56 ${76+h}Z" fill="#7197ad"/></g><text x="100" y="106" text-anchor="middle" font-size="15">100 × ${support[1]} × ${support[2]} мм</text></svg>`,'Схема подкладки GF50');
+  }
   const fn=key.match(/^FN-(58|70)-(R|S|I|SH[0-9]+)$/);
   if(fn){
     const bead=fn[2].startsWith('SH'),imp=fn[2]==='I',sash=fn[2]==='S',seal=/протянут/i.test(name);

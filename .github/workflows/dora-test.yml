@@ -19,6 +19,18 @@ jobs:
           node --version
           php -l server/Calc/Engine.php
           node --check client/js/views/ConstructorView.js
+          npm install --prefix /tmp/dora-vue @vue/compiler-dom@3.5.21 --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'NODE'
+          import {compile} from '/tmp/dora-vue/node_modules/@vue/compiler-dom/index.js';
+          import {readFileSync} from 'node:fs';
+          for(const path of ['components/DoraCatalog','components/DoroCheck','views/ConstructorView']){
+            const src=readFileSync('client/js/'+path+'.js','utf8');
+            const tpl=src.match(/template:\s*\x60([^]*?)\x60/);
+            if(!tpl)throw Error(path);
+            compile(tpl[1]);
+            console.log('Compiled',path,tpl[1].length);
+          }
+          NODE
           node tests/doro-check.mjs
           node tests/quick-material.mjs
           node tests/series-switch.mjs

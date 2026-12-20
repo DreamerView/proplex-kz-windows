@@ -6,7 +6,7 @@ const sheets = {
   AWD: ['3-7 Рама 54 / створка 74','3-7 Рама 63 / створка 83','3-7 Рама 76 / створка 96','6-1 Дверь Z','6-2 Дверь T','5-4 Повороты','6-3 Дверь в оконной раме'],
   GF: ['7-1 Monticelli MAKALU','7-2 Master','7-3 Сухарь 4001','7-4 Сухарь 4002','7-5 Угловая обработка','7-6 Усиленная опора','7-7 Опорный кронштейн','7-8 Подвесной кронштейн','7-9 Изоляция']
 };
-const titles = {CS45:"D'oro Aluminium · CS45",AWD:"D'oro Aluminium · AWD 65",GOLD:'GOLD · 45 Серия',GF:'GF 50'};
+const titles = {CS45:"Dora · CS45",AWD:"Dora · AWD 65",GOLD:'Dora · 45 Серия',GF:'Dora GF50'};
 const stocks = [1004,1005,1006,1007,1008,1009,1011,1013,1014,1016,1017];
 const ranges = {CS45:[6,10,16,20,24],AWD:[22,24,26,28,30,32,34,36,38],GF:Array.from({length:30},(_,i)=>4+i*2),GOLD:[6,24]};
 const num = v => Math.round(v*1000)/1000;
@@ -16,7 +16,7 @@ const isDouble = (k,i) => i===2 || i>=(k==='GOLD'?4:6);
 function check(ok){if(!ok)throw new Error('Проверьте размеры, положение оси и выбранный узел.')}
 function glass(k,t,put){
   const i=ranges[k].indexOf(t); check(i>=0);
-  if(k==='GOLD')return put('Штапик','4550 / 4551 — расхождение 2-2 и 4-1. Проверить по образцу.');
+  if(k==='GOLD')return put('Штапик',(t===6?'4550':'4551')+' по 4-1. На 2-2 есть расхождение, сверить образец.');
   if(k==='GF'){
     const g=Math.floor(i/3);
     put('5-1 · стойка / ригель','19-'+(1870-i%3)+' / 19-'+(1867-i%3));

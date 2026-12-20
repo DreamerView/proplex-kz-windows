@@ -1,19 +1,22 @@
 import {ref,computed,watch} from 'vue';
+import {kitIcon} from '../hwkit/icons.js';
+import {vhsDetail} from '../hwkit/vhs.js';
 import {basisImage,materialPhoto} from '../materialPhoto.js';
 
 import ProplexViewer from './ProplexViewer.js';
 export default {
   components:{ProplexViewer},
-  props:['sku','name','photos','slot','cuts'],
+  props:['sku','name','photos','slot','cuts','hardware'],
   template:`
     <button type="button" class="part-thumb" @click.stop="viewer.showModal()" :title="tip" :aria-label="tip+' '+(sku||name)">
-      <img v-if="src && !broken" :src="src" alt="" loading="lazy" referrerpolicy="no-referrer" @error="failed">
+      <span v-if="hardware && !own" style="display:grid;width:26px;height:25px" v-html="kitIcon(hardware)"></span>
+      <img v-else-if="src && !broken" :src="src" alt="" loading="lazy" referrerpolicy="no-referrer" @error="failed">
       <span v-else>{{sku?'+':'—'}}</span>
     </button>
     <dialog class="part-view" ref="viewer" @click.self="viewer.close()" @keydown.stop>
       <div class="qc-title"><b>{{sku || name}}</b><button type="button" @click="viewer.close()" aria-label="Закрыть фото">✕</button></div>
       <p>{{name}}</p>
-      <img v-if="src && !broken" :src="src" loading="lazy" :alt="name" referrerpolicy="no-referrer" @error="failed">
+      <img v-if="src && !broken" :src="own || vhsDetail(sku) || src" loading="lazy" :alt="name" referrerpolicy="no-referrer" @error="failed">
       <p v-if="!src || broken">Нет изображения для этого артикула.</p>
       <small v-else>{{own?'Ваше фото':catalog?'Каталог ПРОПЛЕКС · BASIS':info.kind}}</small>
       <proplex-viewer v-if="info.model" :sku="sku" :name="name" :cuts="cuts"/>
@@ -56,6 +59,6 @@ export default {
         remove();props.photos.set(key,url);
       }catch{URL.revokeObjectURL(url);failure.value='Не удалось открыть фото.';}
     }
-    return {catalog,failed,viewer,info,tip,own,src,broken,failure,attach,remove};
+    return {kitIcon,vhsDetail,catalog,failed,viewer,info,tip,own,src,broken,failure,attach,remove};
   }
 };

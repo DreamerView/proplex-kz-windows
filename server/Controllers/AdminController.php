@@ -329,6 +329,11 @@ final class AdminController
         // Запас спейсера идёт только в цену изделия (своя сборка), не в раскрой — как прочие цены: право «правила»
         if ($p['table'] === 'settings' && ($before['skey'] ?? '') === 'igu_spacer_waste_pct') \App\Auth::need('rules');
         $data = self::clean($p['table'], $r->json(), false);
+        if ($p['table'] === 'hw_articles' && ($before['note'] ?? '') === 'цена ориентировочная — уточните у поставщика'
+            && ($data['price'] ?? 0) > 0 && (float)$data['price'] !== (float)$before['price']
+            && ($data['note'] ?? $before['note']) === $before['note']) {
+            $data['note'] = 'Цена задана вручную';
+        }
         if ($p['table'] === 'settings' && array_key_exists('value', $data)) {
             $type = Database::pdo()->query('SELECT type FROM ' . Database::table('settings') . ' WHERE id = ' . $id)->fetchColumn();
             if (in_array($type, ['number', 'system', 'glass', 'hardware', 'color'], true) && !is_numeric(str_replace(',', '.', trim((string)$data['value'])))) {

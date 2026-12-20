@@ -62,6 +62,7 @@ function mapPrices(data,rules){
 }
 export default {
  components:{ProplexViewer},
+ props:{jump:Object},
  emits:['saved'],
  template:`
  <div class="price-tree">
@@ -149,7 +150,21 @@ export default {
  </dialog>
  </div>`,
  data:()=>({busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false}),
- mounted(){this.reload()},
+ async mounted(){
+   await this.reload();
+   if(!this.jump)return;
+   const {sku,key}=this.jump;
+   this.q=sku||'';
+   await this.$nextTick();
+   const hits=this.filtered.filter(r=>key?r.key===key:r.sku===sku);
+   if(hits.length!==1){this.msg='Выберите нужный артикул и проверьте его группу.';return;}
+   this.selected=hits[0].key;
+   this.page=Math.floor(this.filtered.indexOf(hits[0])/60);
+   await this.$nextTick();
+   const input=this.$el.querySelector('tr.picked input');
+   input?.scrollIntoView({block:'center'});input?.focus({preventScroll:true});
+   this.msg='Проверьте цену за единицу. Enter сохранит её в общем прайсе.';
+ },
  methods:{
  async reload(){
    this.loading=true;this.error="";this.msg="";

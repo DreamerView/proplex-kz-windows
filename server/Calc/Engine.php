@@ -3425,7 +3425,7 @@ final class Engine
                     if ($params['vhlift']==='lux' && $params['axis']==='9') $issue('Люкс только 13 мм. Подобрана обычная планка 9 мм.');
                 }
                 if (!preg_grep('/^V(GR|IG|TA)-/',$skus)) $issue('не подобран основной запор. Проверьте размеры и удлинитель.');
-                if (($has('VKK-07') || $has('VKK-02')) && !preg_match('/rehau|f[ıi]rat/iu',$this->sys['brand']??'')) $issue('планка по складской серии паза. Сверьте посадку на профиле по стр. 107 перед изготовлением.');
+                if (($has('VKK-07') || $has('VKK-02')) && !preg_match('/rehau|f[ıi]rat/iu',$this->sys['brand']??'')) $issue('ответная планка '.($has('VKK-07')?'VKK-07':'VKK-02').' подобрана по пазу. Посадка на этом профиле не подтверждена.');
             }
             $plan = [];
             $cams = $res['cams'];
@@ -3453,7 +3453,7 @@ final class Engine
                     'pos' => (string)($it['cam_pos'] ?? ''),
                     // Сторона (угол) строки и длина детали — схеме сборки: номер детали, если артикул в составе дважды
                     // (удлинитель и у петель, и по низу), длина рамной части без места на створке (рычаг ножниц на раме AGB)
-                    'side' => (string)($it['lock_side'] ?? ''), 'len' => !empty($it['part_len']) ? (float)$it['part_len'] : null];
+                    'side' => (string)($it['lock_side'] ?? ''), 'len2' => (float)($it['part_len2'] ?? 0), 'len' => !empty($it['part_len']) ? (float)$it['part_len'] : null];
                 $this->line(($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']) . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
                     $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 40);
                 // Вид цапф детали под ответные планки (у замененной на схеме — по артикулу) — к цапфам на чертеже

@@ -1,5 +1,4 @@
 import MaterialPhoto from './MaterialPhoto.js';
-import {kitIcon} from '../hwkit/icons.js';
 /**
  * Схема сборки фурнитуры створки — как в каталоге: детали разнесены вокруг створки, ответные планки — на раме,
  * у каждой детали номер, в середине створки — список комплекта (артикул, название, количество). По створкам — вкладки.
@@ -67,7 +66,7 @@ export default {
   name: 'SashAssembly',
   components:{MaterialPhoto},
   props: {
-    photos:Map,
+    photos:Map, focusSku:String,
     cells: { type: Array, default: () => [] },
     /** Створка, открытая сначала (путь ячейки). */
     start: { type: String, default: '' },
@@ -115,7 +114,7 @@ export default {
           <ol ref="list" class="asm-v__list" :style="listStyle">
             <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
                 :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
-              <i>{{ r.no }}</i><span><span class="asm-preview" v-html="kitIcon(r)"></span><b>{{ r.sku }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
+              <i>{{ r.no }}</i><span><b>{{ r.sku }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
             </li>
           </ol>
           </div></div>
@@ -132,6 +131,7 @@ export default {
           <div v-if="pop && popRow" ref="popEl" class="asm-pop" :style="popStyle" @click.stop @dblclick.stop @mouseover.stop>
             <div class="asm-pop__hd"><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot"/><b>{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
               <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
+            <small class="asm-pop__lbl" v-if="focusSku===popRow.sku && /^VKK-/.test(focusSku)">Сверьте посадку с сечением рамы по листу 107 VHS. Нажмите на фото для увеличения. Заменяйте только на подтверждённый аналог.</small>
             <template v-if="popRow.alts.length && popRow.slot !== 'cover'">
               <small class="asm-pop__lbl">Заменить на<span v-if="popRow.edited === 'swap'" class="muted"> · сейчас заменено</span></small>
               <div class="asm-pop__cells asm-pop__cells--list">
@@ -284,6 +284,13 @@ export default {
     let ro = null;
     onMounted(() => {
       nextTick(fit);
+      nextTick(()=>{
+        if(!props.focusSku)return;
+        const row=scheme.value?.list.find(r=>r.sku===props.focusSku);
+        if(!row)return;
+        sel.value=row.no;
+        if(props.editable)pop.value={no:row.no,...place()};
+      });
       if (window.ResizeObserver) { ro = new ResizeObserver(() => fit()); watch(box, (b) => { ro.disconnect(); if (b) ro.observe(b); }, { immediate: true }); }
     });
     onBeforeUnmount(() => ro?.disconnect());
@@ -555,7 +562,7 @@ export default {
     watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
     watch(cur, () => { adding.value = null; undo.value = null; });
     return {
-      kitIcon,full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
+      full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       shortName, coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };

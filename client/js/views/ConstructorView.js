@@ -472,10 +472,11 @@ export default {
         <p v-else-if="hint" class="alert stage-err stage-hint">{{ hint }} <button type="button" class="link-btn" @click="hint = ''">понятно</button></p>
 
 
-              <article v-for="(w,i) in result?.warnings || []" :key="i"><b>{{w}}</b><p>{{solution(w)}}</p>
-                <button v-if="issueSel(w)!==null" type="button" class="btn btn--sm" @click="workstation.close(); goIssue(w)">Показать на чертеже</button>
+              <article v-for="(w,i) in result?.warnings || []" :key="i"><b>{{w}}</b><p>{{issueHelp(w)}}</p>
+                <button type="button" class="btn btn--sm" @click.stop="fixIssue(w)">{{issueAction(w)[1]}}</button>
+                <button v-if="issueSel(w)!=null && issueAction(w)[0]!=='draw' && issueAction(w)[0]!=='price'" type="button" class="btn btn--sm" @click="workstation.close(); goIssue(w)">Показать на чертеже</button>
               </article>
-              <button type="button" class="btn" @click="showPanel('size')">{{isFacadeSystem?'Открыть фасад':'Открыть размеры'}}</button>
+              <button v-if="error || draftError || hint" type="button" class="btn" @click="showPanel('size')">{{isFacadeSystem?'Открыть фасад':'Открыть размеры'}}</button>
             </template>
             <div v-else-if="panel==='axes' && axisModel" class="axis-editor">
               <label>Ось на виде изнутри
@@ -719,12 +720,12 @@ export default {
                 :title="'Изделие = проём − монтажные зазоры (бок / верх / низ, мм)' + (c.addons?.length ? ' − доборы' : '')">
             <span class="stage-note__in">изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template></span></span>
           <template v-if="canCost && canCatalog && !dealer && !orderLocked">
-            <button type="button" class="tool price-quick" aria-label="Единый прайс" title="Изменить цены справочника без выхода из расчёта" @click.stop="pricesOpen=true; $refs.quickPrices.showModal()">₸</button>
+            <button type="button" class="tool price-quick" aria-label="Единый прайс" title="Изменить цены справочника без выхода из расчёта" @click.stop="priceJump=null; pricesOpen=true; $refs.quickPrices.showModal()">₸</button>
             <dialog class="quick-prices" ref="quickPrices" @keydown.stop @cancel.prevent="closePrices">
               <div class="price-head"><b>Единый прайс</b><small>Цены меняются в общем справочнике</small>
                <button type="button" class="btn btn--sm" @click="closePrices">К расчёту ×</button>
               </div>
-              <price-tree v-if="pricesOpen" ref="editor" @saved="pricesDirty=true"/>
+              <price-tree :jump="priceJump" v-if="pricesOpen" ref="editor" @saved="pricesDirty=true"/>
             </dialog>
           </template>
           <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
@@ -1996,7 +1997,7 @@ export default {
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
           </div>
-          <SashAssembly :photos="materialPhotos" v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
+          <SashAssembly :focus-sku="issueSku" :photos="materialPhotos" v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
             :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :hw-flag="hwFlag" :node-at="asmNode" :handle-models="asmHandleModels" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
           <template v-else>
           <table v-if="hwList.rows.length" class="spec-t">
@@ -2082,7 +2083,7 @@ export default {
               <tr class="spec-t__grp"><td colspan="7">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? 'В изделии · ' + money(g.cost) : '' }}</td></tr>
               <tr v-for="b in g.rows" :key="b.key" :class="{ 'is-noprice': b.no_price }"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
-                <td class="part-cell"><material-photo :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
+                <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
                 <td class="spec-t__sku">{{ b.sku }}</td>
                 <td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
                 <td class="r">{{ compactQty(b.net) }}</td><td class="r whip-units">
@@ -4159,6 +4160,7 @@ export default {
       c.value.shape = { type, hl: H, hr: Math.round(H * 0.65 / 10) * 10, apex: 0.5, rise: Math.round(Math.min(W / 4, H / 3) / 10) * 10, ...(c.value.shape?.type === type ? c.value.shape : {}) };
     }
     // ----- Фурнитура изделия: детали по створкам (из составов) + крепёж и прочее из спецификации -----
+    const hardwareBySku=computed(()=>new Map(scopeSrc.value.flatMap(({r})=>(r.geometry?.cells||[]).flatMap(x=>(x.hw_kit?.items||[]).filter(i=>i.sku).map(i=>[i.sku,i])))));
     const hwList = computed(() => {
       const r = result.value;
       const out = { rows: [], extra: [], sashes: [], total: 0, noHw: [] };
@@ -4558,6 +4560,54 @@ export default {
       return SPEC_TABS.filter((x) => vis.tabs[x.k] && n[x.k] !== '' && (!c.value.item || ['bom', 'cuts', 'glass'].includes(x.k))).map((x) => ({ ...x, n: n[x.k], c: cnt[x.k] || '' }));
     });
     // ----- Предупреждения с элементом: красная подсветка и переход -----
+    const priceJump=ref(null),issueSku=ref('');
+    watch(tab,v=>{if(v!=='hw')issueSku.value='';});
+    function issueAction(w){
+      const sku=w.match(/цена\s+([^\s]+)\s+ориентировочна/i)?.[1];
+      if(sku||/цен[аыу]|прайс|стоимост/i.test(w)){
+        if(!quickPrices.value)return ['bom','Открыть состав'];
+        const matches=(result.value?.bom||[]).filter(b=>sku?b.sku===sku:b.sku&&w.includes(b.sku));
+        const b=matches.length===1?matches[0]:null;
+        const t=b&&priceTarget(b);
+        return ['price','Проверить цену '+(sku||b?.sku||'в прайсе'),{sku:sku||b?.sku,key:t?t.table+':'+t.id+':'+t.field:b?.src?.type==='hw_article'?'hw_articles:'+b.src.id+':price':''}];
+      }
+      if(/предел фрамуги|диаграмму применения|нет ножниц на выбранную ширину|нет среднего запора для этой высоты/i.test(w))return ['size','Проверить размеры створки'];
+      if(/VHS|фурнитур|петл|цапф|ответн.*планк|запор|ножниц/i.test(w)){
+        const code=w.match(/\bV[A-Z]+(?:-[A-Z0-9]+)+\b/)?.[0];
+        return ['hw',code?'Проверить '+code:'Открыть фурнитуру',code];
+      }
+      if(/стеклопакет|штапик|заполнени/i.test(w)&&!orderLocked.value)return ['fill','Подобрать заполнение'];
+      if(/добор|расширител|пилястр/i.test(w)&&!orderLocked.value)return ['addons','Проверить доборы'];
+      if(/армирован/i.test(w)&&!isAluSystem.value&&!orderLocked.value)return ['glass','Выбрать армирование'];
+      if(/уплотнител/i.test(w)&&!orderLocked.value)return ['seal','Проверить уплотнитель'];
+      if(/раскро|хлыст/i.test(w))return ['cuts','Проверить раскрой'];
+      if(/ширин|высот|габарит|размер|делени|зазор/i.test(w))return ['size','Открыть размеры'];
+      return issueSel(w)!=null?['draw','Показать на чертеже']:['bom','Проверить состав'];
+    }
+    function issueHelp(w){
+      if(/VKK-0[27]/.test(w))return 'Сравните форму основания планки с рамой по листу 107 VHS. Одной ширины паза недостаточно. Нажмите на фото детали для увеличения.';
+      if(/цена HANDLE/i.test(w)&&quickPrices.value)return 'Уточните стоимость одной оконной ручки и введите её в выделенное поле. Изменение сохранится в общем прайсе.';
+      return solution(w);
+    }
+    async function fixIssue(w){
+      const [target,,arg]=issueAction(w);
+      if(target==='size')return showPanel('size');
+      workstation.value.close();
+      if(target==='price'){
+        priceJump.value=arg;pricesOpen.value=true;quickPrices.value.showModal();return;
+      }
+      if(target==='hw'){
+        const n=w.match(/Створка\s+(\d+)/i)?.[1];
+        const cell=result.value?.geometry.cells.find(x=>n?+x.sash?.n===+n:x.path===issueSel(w));
+        if(cell?.sash)select(cell.path);
+        issueSku.value=arg||'';hwView.value='asm';tab.value='hw';return;
+      }
+      if(target==='draw')return goIssue(w);
+      if(target==='fill'){await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();return;}
+      if(target==='seal'){sealDlg.value=true;return;}
+      if(target==='addons'||target==='glass'){pop.value=target;return;}
+      tab.value=target;
+    }
     const issueSel = (text) => { const it = (result.value?.issues || []).find((x) => x.text === text); return it ? it.sel : null; };
     const problemSels = computed(() => [...new Set((result.value?.issues || []).map((x) => x.sel))]);
     function goIssue(text) {
@@ -7832,7 +7882,7 @@ export default {
       load();
     });
 
-    return { materialPhotos, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { materialPhotos, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

@@ -2714,6 +2714,8 @@ final class Engine
         if ($glass['kind'] === 'panel') $this->count['panel']++;
         // Заполнение = проём + 2 × (заход до дна фальца − зазор), округление вниз.
         $bite = (float)$s['glass_bite'] - (float)$s['glass_gap'];
+        // Dora 45, 8-2. Створка 84,3 мм, вычет по заполнению 150 мм.
+        if (($s['code'] ?? '') === 'GOLD-45-D' && $this->fillSides[0] === 'sash' && (float)$s['sash_h'] === 84.3 && $bite === 10.0) $bite = 9.3;
         $round = max(1, (int)($this->set['glass_round_mm'] ?? 1));
         $gw = floor(($r['w'] + 2 * $bite) / $round) * $round;
         $gh = floor(($r['h'] + 2 * $bite) / $round) * $round;
@@ -3287,7 +3289,7 @@ final class Engine
         $maxH = min((float)$s['max_sash_h'], $lim ? (float)$lim['max_h'] : INF);
         // Нули у новых карточек D'oro означают отсутствие паспортных данных.
         // Не отменяем ограничения конкретного открывания и комплекта фурнитуры.
-        $doro = $this->isDoro();
+        $doro = $this->isDoro() || in_array($s['code'] ?? '', ['GOLD-45-W','GOLD-45-D'], true);
         if ($doro && min((float)$s['max_sash_w'], (float)$s['max_sash_h'], (float)$s['max_sash_kg']) <= 0) {
             $this->warnOnce("Dora: пределы створок заданы не полностью. До производства сверьте габариты и нагрузку с поставщиком.");
             if ((float)$s['max_sash_w'] <= 0) $maxW = $lim ? (float)$lim['max_w'] : INF;
@@ -5932,7 +5934,8 @@ final class Engine
         $g = intdiv($i, 3);
         $this->doraPart('19-'.(1870 - $i % 3), 2*$h/1000, 'GF50 · уплотнение по стойкам, без припуска');
         $this->doraPart('19-'.(1867 - $i % 3), 2*$w/1000, 'GF50 · уплотнение по ригелям, без припуска');
-        $this->warnOnce('GF50 · для '.$mm.' мм проверьте термомост и крепление 5,5 × '.(20+6*$g).' мм по листу 5-1. Крепёж, термомосты и опорные кронштейны не включены.');
+        $bridge = ['без термомоста','без термомоста','1181101','1181102','1181103','1181104','1181105','1181106','1181102 + 1181104','1181103 + 1181104'][$g];
+        $this->warnOnce('GF50 · '.$mm.' мм · '.$bridge.' · ISO4762-5.5x'.(20+6*$g).' по 5-1. Крепёж, термомосты и опорные кронштейны не включены.');
         if (!$g) return;
         $sku = 'GF50.500'.$g.'.00';
         foreach ($this->roles['bead'] ?? [] as $a) {

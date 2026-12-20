@@ -1,10 +1,10 @@
 import {sectionCanvas} from '../sectionCanvas.js';
 import {ref,computed,watch,onBeforeUnmount,nextTick} from 'vue';
-import {inserts,insertImage,sealPreview} from '../steelInsert.js';
+import {inserts,wallNote} from '../steelInsert.js';
 import {catalog,sectionOf,productSections,drawing,extrudeSection} from '../proplex.js';
 
 export default {
- props:['cuts','sku','name','bom'],
+ props:['cuts','sku','name','bom','system'],
  template:`
  <button type="button" class="px-open" :class="{'px-float':!sku}" @click.stop="open">{{sku?'Открыть 3D':'Сечения · 3D'}}</button>
  <dialog class="px-dialog" ref="dialog" @keydown.stop @close="opened=false;clear()" @click.self="dialog.close()">
@@ -14,29 +14,17 @@ export default {
     <optgroup v-if="current.length" label="В изделии"><option v-for="i in current" :value="i">{{label(i)}}</option></optgroup>
     <optgroup v-for="group in groups" :label="group.name"><option v-for="i in group.ids" :value="i">{{label(i)}}</option></optgroup>
    </select>
-   <div class="px-line" v-if="!item.img">
-    <label><input type="checkbox" :checked="canMeasure && measured" @change="measured=$event.target.checked" :disabled="!canMeasure"> Размеры</label>
-    <label v-if="options.length"><input type="checkbox" v-model="withSteel"> С армированием</label>
-    <select v-if="options.length>1" v-model.number="steelIndex" aria-label="Армирование для просмотра" class="px-metal">
-     <option v-for="(s,j) in options" :value="j">{{s.label}}</option>
-    </select>
-    <small v-else-if="steel">{{steel.actual?'В расчёте':'По каталогу'}} · {{steel.label}}</small>
-    <label v-if="seal"><input type="checkbox" v-model="withRubber"> Уплотнитель</label>
-    <small v-if="seal">{{seal.label}}</small>
-    <small v-if="!canMeasure">В буклете нет размерных линий</small>
-    <small v-else-if="measureError">Лист не загрузился. Попробуйте ещё раз.</small>
-
-   </div>
    <div class="px-grid" :class="{'px-single':item.img}">
-    <section><button v-if="measured && detail" type="button" class="px-detail" aria-label="Увеличить чертёж с размерами" @click="$refs.enlarged.showModal()"><img :src="detail" :alt="item.name"></button>
-     <img v-else :src="insert||rubber?insertImage(item,insert,rubber):drawing(item)" :alt="item.name">
+    <section><button v-if="detail" type="button" class="px-detail" aria-label="Увеличить чертёж с размерами" @click="$refs.enlarged.showModal()"><img :src="detail" :alt="item.name"></button>
+     <div v-else-if="canMeasure && !measureError" class="px-loading">Загрузка чертежа…</div>
+     <img v-else :src="drawing(item)" :alt="item.name">
+     <small v-if="measureError">Не удалось загрузить размерный лист</small>
      <dialog class="px-enlarged" ref="enlarged" @click="$refs.enlarged.close()" @keydown.stop>
       <button type="button" aria-label="Закрыть чертёж">✕</button>
       <img v-if="detail" :src="detail" :alt="item.name">
      </dialog>
      <small v-if="matched?.example">Пример сечения · точный артикул в буклете не найден</small>
      <small v-if="id===53 && matched && /40\\s*[xх×]\\s*60|60\\s*[xх×]\\s*40/i.test(matched.name)">В расчёте 40 × 60 мм. В буклете 65 × 52 мм. Сверьте с поставщиком.</small>
-     <small v-if="insert||rubber">{{insert?'Оранжевый — металл. ':''}}{{rubber?'Тёмный — уплотнитель. ':''}}Посадка условная.{{canMeasure?' На размерном листе показан оригинал.':''}}</small>
      <span v-if="glass">Заполнение с уплотнителем 254 / 255, мм<br>Basis, Optima, Out-Door · {{glass[0]}}<br>Comfort, Premium, Hit · {{glass[1]}}</span>
     </section>
     <section v-show="!item.img" class="px-space"><div ref="host"></div>
@@ -44,22 +32,37 @@ export default {
      <button type="button" @click="reset">Сбросить вид</button>
     </section>
    </div>
-   <small>Лист {{item.page}} · {{item.img?'Иллюстрация из буклета. Сечение не указано.':'Вращайте мышью или пальцем. Масштаб — колесом или двумя пальцами. Модель по контуру буклета, длина образца условная. Для изготовления нужен заводской чертёж.'}}</small>
+   <div class="px-line px-spec" v-if="steel||id<15">
+    <template v-if="steel">
+     <label><input type="checkbox" v-model="withSteel"> С армированием</label>
+     <span>{{steel.actual?'Металл в расчёте':'Металл по каталогу'}} · арт.
+      <select v-if="options.length>1" v-model.number="steelIndex" aria-label="Армирование для просмотра" class="px-metal">
+       <option v-for="(s,j) in options" :value="j">{{s.label}}</option>
+      </select><b v-else>{{steel.article}}</b>
+     </span>
+     <span>{{steel.dimensions}} мм</span>
+     <span v-if="steel.gauge">Стенка металла <b>{{steel.gauge}}</b></span>
+     <small v-else>Толщина не задана · ориентир 1,5 / 2,0 мм</small>
+    </template>
+    <small v-if="id<15" style="flex-basis:100%">Лицевая стенка ПВХ · {{wall?'класс '+wall:'класс A от 3,0 мм · B от 2,5 мм'}} (ГОСТ 30673-2013)</small>
+   </div>
+   <small>Лист {{item.page}} · {{item.img?'Иллюстрация из буклета. Сечение не указано.':'3D-модель и посадка металла показаны схематично. Для изготовления нужен заводской чертёж.'}}</small>
   </div>
  </dialog>`,
  setup(props){
   const id=ref(0),dialog=ref(),host=ref(),error=ref('');
   const item=computed(()=>catalog[id.value]);
-  const measured=ref(true),detail=ref(''),measureError=ref(false);
+  const detail=ref(''),measureError=ref(false);
   const canMeasure=computed(()=>id.value<60 && ![47,51].includes(id.value) && !!item.value.polys);
   const sheets=[()=>import('../proplexDims0.js'),()=>import('../proplexDims1.js'),()=>import('../proplexDims2.js')];
   const opened=ref(false);
-  watch([id,measured,opened],async ([i,on],_,cancel)=>{
+  watch([id,opened],async ([i,on],_,cancel)=>{
    detail.value='';measureError.value=false;
    if(!on||!canMeasure.value||!dialog.value?.open)return;
    let active=true;cancel(()=>{active=false;});
    try{
     const data=(await sheets[Math.floor(i/20)]()).default[i%20];
+    if(active && !data)measureError.value=true;
     if(active && data)detail.value='data:image/png;base64,'+data;
    }catch{if(active)measureError.value=true;}
   });
@@ -70,9 +73,7 @@ export default {
   const withSteel=ref(false),steelIndex=ref(0);
   const options=computed(()=>inserts(id.value,matched.value?props.cuts||[]:[]));
   const steel=computed(()=>options.value[steelIndex.value]||options.value[0]);
-  const withRubber=ref(false);
-  const seal=computed(()=>sealPreview(id.value,matched.value?rows.value:[]));
-  const rubber=computed(()=>withRubber.value?seal.value?.part:null);
+  const wall=computed(()=>matched.value?wallNote(props.system||matched.value.name||''):'');
   const insert=computed(()=>withSteel.value?steel.value?.part:null);
   watch(id,()=>{steelIndex.value=0;});
   const groups=computed(()=>['Окна и двери','Армирование','Дополнительные профили','Штапики','Уплотнители','Комплектация'].map((name,n)=>({name,ids:catalog.map((d,i)=>i).filter(i=>!current.value.includes(i)&&i>=[0,15,27,54,60,65][n]&&i<[15,27,54,60,65,catalog.length][n])})).filter(g=>g.ids.length));
@@ -100,12 +101,7 @@ export default {
     const geo=extrudeSection(T,d,1.15,d.w*scale,d.h*scale);
     const materials=[0x447cab,0xd8e4ef].map(color=>new T.MeshStandardMaterial({color,roughness:.76,side:T.DoubleSide}));
     scene.add(new T.Mesh(geo,materials),new T.HemisphereLight(0xffffff,0x8393a9,1.65));
-    let core,gasket;
-    if(rubber.value){
-     gasket=extrudeSection(T,rubber.value,1.15,d.w*scale,d.h*scale);
-     const dark=[0x182532,0x30363c].map(color=>new T.MeshStandardMaterial({color,side:T.DoubleSide}));
-     materials.push(...dark);scene.add(new T.Mesh(gasket,dark));
-    }
+    let core;
     if(insert.value){
      core=extrudeSection(T,insert.value,1.144,d.w*scale,d.h*scale);
      materials.push(...[0xf78b38,0xbb6225].map(color=>new T.MeshStandardMaterial({color,side:T.DoubleSide})));
@@ -121,16 +117,16 @@ export default {
      cam.aspect=el.clientWidth/el.clientHeight;cam.updateProjectionMatrix();home();
     });
     observer.observe(el);
-    dispose=()=>{observer.disconnect();orbit.dispose();geo.dispose();core?.dispose();gasket?.dispose();materials.forEach(m=>m.dispose());renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();};
+    dispose=()=>{observer.disconnect();orbit.dispose();geo.dispose();core?.dispose();materials.forEach(m=>m.dispose());renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();};
    }catch(e){
     if(token!==version)return;
     host.value.replaceChildren();
-    const fallback=sectionCanvas(host.value,item.value,insert.value,rubber.value);
+    const fallback=sectionCanvas(host.value,item.value,insert.value);
     home=fallback.reset;dispose=fallback.dispose;
    }
   }
   function open(){id.value=Math.max(0,props.sku?catalog.indexOf(sectionOf(props.sku,props.name)?.part):current.value[0]??0);nextTick(()=>{dialog.value.showModal();opened.value=true;show();});}
-  watch([id,insert,rubber],show,{flush:'post'});onBeforeUnmount(clear);
-  return {opened,withRubber,rubber,seal,id,item,matched,options,steel,steelIndex,withSteel,insert,insertImage,measured,detail,canMeasure,measureError,dialog,host,error,open,clear,reset:()=>home?.(),groups,current,label,drawing,glass};
+  watch([id,insert],show,{flush:'post'});onBeforeUnmount(clear);
+  return {opened,wall,id,item,matched,options,steel,steelIndex,withSteel,insert,detail,canMeasure,measureError,dialog,host,error,open,clear,reset:()=>home?.(),groups,current,label,drawing,glass};
  }
 };

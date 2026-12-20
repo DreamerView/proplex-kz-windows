@@ -31,15 +31,16 @@ for(const [i,item] of catalog.entries()){
 }
 
 import {sectionOf,productSections} from '../client/js/proplex.js';
-import {sealPreview,inserts} from '../client/js/steelInsert.js';
+import {wallNote,inserts} from '../client/js/steelInsert.js';
 assert.ok(sectionOf('ШТ-58').example);
 const parts=productSections([{sku:'L 1.063'},{sku:'L 2.077'},{sku:'ШТ-58'}]);
 assert.ok(parts.has(0)&&parts.has(1)&&parts.has(56));
 assert.match(inserts(1,[{role:'reinf_sash',sku:'81804207-15',thickness_mm:'1.5'}])[0].label,/1,5/);
-assert.match(sealPreview(56,[{sku:'255'}]).label,/255/);
-for(let i=0;i<catalog.length;i++){
- const preview=sealPreview(i,[]);
- if(preview)assert.ok(preview.part.polys.flat(2).every(Number.isFinite));
- if(catalog[i].steel)inserts(i);
-}
+assert.match(wallNote('ПРОПЛЕКС-Basis'),/2,5/);
+assert.equal(wallNote('ПРОПЛЕКС-Hit'),'');
+const variants=[1.5,2].map(thickness_mm=>inserts(0,[{role:'reinf_frame',sku:'81804207',thickness_mm}])[0]);
+assert.notDeepEqual(variants[0].part,variants[1].part);
+assert.equal(variants[1].gauge,'2,0 мм');
+assert.match(variants[0].dimensions,/31,5/);
+for(let i=0;i<catalog.length;i++)if(catalog[i].steel)inserts(i);
 assert.ok(materialPhoto('СМ-4,2×13',false,'Саморез со сверлом').src);

@@ -1,3 +1,5 @@
+import {jointProfile,adapterProfile} from './connectorSections.js';
+import {catalog as pvcSections} from './proplex.js';
 // Рисунки профилей в разрезе — как настоящий ПВХ: белый пластик с камерами и бликом, сталь армирования, уплотнители.
 // Доборы (подставочный, расширитель, пилястра) и соединители блоков (планка, H-профиль, труба, эркер, угол).
 // Градиенты — один раз на страницу (невидимый SVG в body), рисунки ссылаются на них по id.
@@ -118,7 +120,22 @@ export function connSection(o) {
   const gy = L + 3, Fm = Math.max(28, Fw - 20);     // корпус рамы до фальца; стекло заходит под наплав на 15 мм
   const xe = -Fw + 15;                              // кромка стеклопакета
   const slot = kind === 'strip' && W > 0 ? { y: D / 2, h: 8, d: E + 1 } : kind === 'plate' && W > 0 ? { y: D / 2, h: 6, d: E + 1 } : null;
+  const profile=jointProfile(o);
+  function trace({part,across,depth,flip},cx,cy,fill){
+    return part.polys.map(poly=>{
+      const lines=poly.map(r=>{
+        const pts=[];
+        for(let i=0;i<r.length;i+=2)pts.push(n(cx+(r[i+1]/part.h-.5)*across),n(cy+(r[i]/part.w-.5)*depth*(flip?-1:1)));
+        return 'M'+pts.join(' ')+'Z';
+      }).join('');
+      return '<path fill-rule="evenodd" fill="'+fill+'" stroke="#526779" stroke-width=".24" d="'+lines+'"/>';
+    }).join('');
+  }
   const frameSec = (() => {
+    if(profile && (D===58||D===70)&&o.frameIndex!=null){
+      const part=pvcSections[o.frameIndex];
+      return trace({part,across:Fw,depth:D},-Fw/2,D/2,'#d0deea');
+    }
     const wl = 2.2;
     let s = '';
     // стеклопакет: два стекла по 4 мм, дистанционная рамка, герметик; обрыв слева
@@ -171,6 +188,8 @@ export function connSection(o) {
   // Переходник эркерной трубы (седло): плоский к раме, вогнутый по трубе
   const R = round ? (+o.size > 0 && +o.size / 2 <= a + 0.1 ? +o.size / 2 : Math.max(8, a - (o.adapter ? 6 : 0.5))) : 0;
   const saddle = (() => {
+    const section=adapterProfile(o,false);
+    if(section)return trace(section,section.across/2,D/2,A);
     if (!(round && o.adapter) || a - R < 1) return '';
     const r = R + 0.3, yT = Math.max(1.2, q - r * 0.86), yB = Math.min(D - 1.2, q + r * 0.86);
     const xT = a - Math.sqrt(Math.max(0, r * r - (q - yT) ** 2)), xB = a - Math.sqrt(Math.max(0, r * r - (q - yB) ** 2));
@@ -196,7 +215,9 @@ export function connSection(o) {
 
   // ---------- Соединитель ----------
   let c = '';
-  if (kind === 'h') {
+  if (profile) {
+    c=trace(profile,0,round?q:D/2+profile.offset,A);
+  } else if (kind === 'h') {
     const t = 3, wo = Math.max(W || fout, G + 8), wi = Math.max(W || fin, G + 8), w = Math.max(G, 3);
     c += '<path d="M' + n(-wo / 2) + ' ' + (-t) + 'H' + n(wo / 2) + 'V1.6H' + n(wo / 2 - 1.4) + 'V0H' + n(w / 2) + 'V' + D + 'H' + n(wi / 2 - 1.4) + 'V' + n(D - 1.6) + 'H' + n(wi / 2) + 'V' + (D + t)
       + 'H' + n(-wi / 2) + 'V' + n(D - 1.6) + 'H' + n(-wi / 2 + 1.4) + 'V' + D + 'H' + n(-w / 2) + 'V0H' + n(-wo / 2 + 1.4) + 'V1.6H' + n(-wo / 2) + 'z" fill="' + A + '"' + sa + '/>';
@@ -250,6 +271,7 @@ export function connSection(o) {
   for (const side of [-1, 1]) for (const [x, y] of [[-Fw - ext, -1], [-Fw - ext, D + 1], [0, -1], [0, D + 1]]) { const [X, Y] = toG(side, x, y); xs.push(X); ys.push(Y); }
   if (round) { xs.push(-R, R); ys.push(q - R, q + R); }
   if (square) { const h = Math.min(a, (+o.size || 2 * a) / 2) * Math.SQRT2; ys.push(q - h, q + h); }
+  if(profile)ys.push(D/2+profile.offset-profile.depth/2,D/2+profile.offset+profile.depth/2);
   if (kind === 'h' || kind === 'plate') ys.push(-3.5, D + 3.5);
   let minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
 
@@ -289,14 +311,14 @@ export function connSection(o) {
   let dims = '';
   const r1 = (v) => Math.round(v * 10) / 10;
   if (!axial) {
-    let yt = -8;
+    let yt = Math.min(-8,minY-6);
     const hasW = W > 0 && (kind === 'h' || kind === 'plate' || kind === 'strip');
     if (hasW && !brief) dims += dim(-W / 2, W / 2, yt - 11, 'ширина ' + r1(W) + ' (заход по ' + r1(E) + ')', true, '#6b5a48');
     if (G > 0.4) dims += dim(-G / 2, G / 2, yt, 'зазор ' + r1(G), true);
     else dims += '<text x="0" y="' + (yt - 2) + '" font-size="' + F + '" fill="#b5521d" text-anchor="middle"' + T + '>встык</text>';
     if (!brief && !hasW && fout > 0 && Math.abs(fout - G) > 0.5) dims += dim(-fout / 2, fout / 2, yt - 11, 'лицо снаружи ' + fout, true, '#6b5a48');
-    if (!brief && fin > 0 && !(kind === 'strip' && hasW)) dims += dim(-fin / 2, fin / 2, D + 10, 'изнутри ' + fin, false);
-    if (brief) { minY = Math.min(minY, yt - 5.8 - F); maxY = Math.max(maxY, D + 4); } else { minY = Math.min(minY, yt - 21); maxY = Math.max(maxY, D + 18); }
+    if (!brief && fin > 0 && !(kind === 'strip' && hasW)) dims += dim(-fin / 2, fin / 2, maxY + 9, 'изнутри ' + fin, false);
+    if (brief) { minY = Math.min(minY, yt - 5.8 - F); maxY = Math.max(maxY, D + 4); } else { minY = Math.min(minY, yt - 21); maxY = Math.max(maxY+17, D + 18); }
   } else {
     // ось, расстояние a, контуры замера и угол
     dims += '<circle cx="0" cy="' + n(q) + '" r="1.1" fill="#b5521d"/>';

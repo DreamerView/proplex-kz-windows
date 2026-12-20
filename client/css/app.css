@@ -7564,3 +7564,7 @@ dialog.pvc-thresholds .setting {font-size:12px}
  .price-tree .pt-scroll input{min-width:0;text-align:right}
  .price-tree .pt-scroll small{font-size:10px}
 }
+
+.px-spec{font-size:13px;gap:5px 14px;border-top:1px solid #d7e1ec;padding-top:8px}
+.px-loading{height:clamp(135px,30vh,280px);display:grid;place-items:center;color:#516782}
+@media(max-width:650px){.px-loading{height:145px}.px-spec{font-size:12px}.px-grid .px-space{min-height:30dvh}}

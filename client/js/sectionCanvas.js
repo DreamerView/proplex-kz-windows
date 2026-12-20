@@ -1,6 +1,6 @@
 // Orthographic software rendering for devices without a WebGL context.
 // Sweep the same even-odd section across its projected extrusion axis.
-export function sectionCanvas(host,item,insert,rubber){
+export function sectionCanvas(host,item,insert){
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
  const unit=Math.max(item.w,item.h);
  function profile(item){
@@ -14,7 +14,7 @@ export function sectionCanvas(host,item,insert,rubber){
  }
  return path;
  }
- const path=profile(item),metal=insert&&profile(insert),seal=rubber&&profile(rubber);
+ const path=profile(item),metal=insert&&profile(insert);
  host.append(canvas);
  let yaw,pitch,zoom,frame;
  const pointers=new Map();
@@ -37,7 +37,7 @@ export function sectionCanvas(host,item,insert,rubber){
    if(metal){ctx.fillStyle=i===steps?'#cb661d':'#c18b5f';ctx.fill(metal,'evenodd');}
    ctx.fillStyle=i===steps?'#285885':'hsl(209,29%,'+(66+i/steps*16)+'%)';
    ctx.fill(path,'evenodd');
-   if(seal){ctx.fillStyle=i===steps?'#131b22':'#30363c';ctx.fill(seal,'evenodd');}
+
   }
  }
  function draw(){if(!frame)frame=requestAnimationFrame(paint);}

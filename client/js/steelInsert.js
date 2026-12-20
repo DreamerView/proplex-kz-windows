@@ -43,45 +43,38 @@ export function inserts(i,rows=[]){
  for(const r of options){
   const metal=proplex(r.sku)||proplex(r.name?.match(/(?:Металл|армирование)\s*[·-]?\s*(\d{3})\b/i)?.[1]);
   if(!metal||metal.name!=='Армирование'||!d.steel.includes(metal.sku[0]))continue;
-  const thickness=r.thickness_mm||r.name?.match(/(\d+[.,]\d+)\s*мм/i)?.[1];
-  const label=metal.sku[0]+(thickness?' · '+String(thickness).replace('.',',')+' мм':'')+(r.sku!==metal.sku[0]?' · '+r.sku:'');
+  const thickness=Number(String(r.thickness_mm||r.name?.match(/(\d+[.,]\d+)\s*мм/i)?.[1]||0).replace(',','.'));
+  const code=metal.sku[0];
+  const dimensions=r.dims||({207:'П 23 × 31,5 × 25',203:'Труба 30 × 20'})[code]||metal.dim;
+  const gauge=thickness>0?thickness.toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:3})+' мм':'';
+  const article=r.sku===code?code:code+' · '+r.sku;
+  const label=article+(gauge?' · '+gauge:'');
   if(unique.has(label))continue;
   const places=i===30?[seat,[95,173,332,249,0]]:[seat];
-  const polys=places.flatMap(([x,y,w,h,turn])=>metal.polys.map(poly=>poly.map(ring=>{
+  const shape=steelShape(metal,thickness);
+  const polys=places.flatMap(([x,y,w,h,turn])=>shape.polys.map(poly=>poly.map(ring=>{
    const pts=[];
    for(let j=0;j<ring.length;j+=2){
-    const a=ring[j]/metal.w,b=ring[j+1]/metal.h;
+    const a=ring[j]/shape.w,b=ring[j+1]/shape.h;
     pts.push(x+w*(turn?1-b:a),y+h*(turn?a:b));
    }
    return pts;
   })));
-  unique.set(label,{label,actual:!!actual.length,part:{w:d.w,h:d.h,polys}});
+  unique.set(label,{label,article,dimensions,gauge,actual:!!actual.length,part:{w:d.w,h:d.h,polys}});
  }
  return [...unique.values()];
 }
-export function insertImage(d,insert,rubber){
- const pad=rubber?Math.ceil(Math.max(85,...rubber.polys.flat(2).map((v,k)=>Math.max(-v,v-(k%2?d.h:d.w)))))+10:30;
- const paths=(part,fill)=>part.polys.map(poly=>'<path fill="'+fill+'" fill-rule="evenodd" d="'+poly.map(r=>'M'+r.join(' ')+'Z').join('')+'"/>').join('');
- return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-'+pad+' -'+pad+' '+(d.w+2*pad)+' '+(d.h+2*pad)+'">'+paths(d,'#304867')+(insert?paths(insert,'#cb661d'):'')+(rubber?paths(rubber,'#131b22'):'')+'</svg>');
-}
 
-// Groove mouth and projection in the source drawing, in drawing units.
-// The illustrated seal is not a compatibility or cutting rule.
-const grooves=[
- [202,115,195],[168,83,160],[168,83,160],[194,86,155],[207,82,170],
- [169,76,164],[208,85,170],[183,85,159],[175,90,160],[176,87,162],
- [162,85,155],[107,59,103],[126,62,119],[214,100,174],[123,52,106]
-];
-export function sealPreview(i,rows){
- const d=catalog[i],bead=i>=54&&i<=59;
- if(!bead&&!grooves[i])return null;
- const codes=bead?['254','255']:['227','228','229'];
- const matched=codes.filter(code=>rows.some(r=>proplex(r.sku)?.sku[0]===code));
- const code=matched[0]||codes[0],source=proplex(code);
- const [x,y,size]=bead?[0,108,360]:grooves[i];
- const positions=[[x,y,bead?-1:1,1]];
- if([3,5,8,9].includes(i))positions.push([x,d.h-y,1,-1]);
- const polys=positions.flatMap(([x,y,sx,sy])=>source.polys.map(poly=>poly.map(ring=>ring.map((v,k)=>k%2?
-   y+sy*(v/source.h-.66)*size*source.h/source.w:x+sx*(v/source.w-.4)*size))));
- return {label:(matched.length===1?'В составе · ':'Пример · ')+code,part:{w:d.w,h:d.h,polys}};
+// Nominal outer dimensions, without bend radii. Only used in the preview.
+function steelShape(metal,t){
+ if(!(t>0&&t<10))return metal;
+ if(metal.sku[0]==='207')return {w:31.5,h:25,polys:[[[0,0,31.5,0,31.5,25,31.5-t,25,31.5-t,t,t,t,t,23,0,23]]]};
+ if(metal.sku[0]==='203')return {w:20,h:30,polys:[[[0,0,20,0,20,30,0,30],[t,t,t,30-t,20-t,30-t,20-t,t]]]};
+ return metal;
+}
+export function wallNote(name){
+ if(/basis[ -]*eco|базис[ -]*эко/i.test(name))return '';
+ if(/basis|базис|класс\s*[BВБ]/i.test(name))return 'B · от 2,5 мм';
+ if(/класс\s*[AА]/i.test(name))return 'A · от 3,0 мм';
+ return '';
 }

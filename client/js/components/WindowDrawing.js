@@ -666,13 +666,13 @@ export default {
           <line :x1="d.a" :y1="d.y" :x2="d.b" :y2="d.y" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="d.a" :y1="g.height + ext.b + 10" :x2="d.a" :y2="d.y + 15" class="ext"/>
           <line :x1="d.b" :y1="g.height + ext.b + 10" :x2="d.b" :y2="d.y + 15" class="ext"/>
-          <text :x="d.tx ?? (d.a + d.b) / 2" :y="d.y - 14" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'x', d)" @dblclick.stop><title>{{dimName(d,'x')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ Math.round(d.b - d.a) }}</text>
+          <text :x="d.tx ?? (d.a + d.b) / 2" :y="d.y - 14" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'x', d)" @dblclick.stop><title>{{dimName(d,'x')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
         </g>
         <g v-for="(d, i) in dimsY" :key="'dy' + i" :class="{ 'dim-add': d.addon || d.outer }">
           <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="-10 - ext.l" :y1="d.a" :x2="d.x - 15" :y2="d.a" class="ext"/>
           <line :x1="-10 - ext.l" :y1="d.b" :x2="d.x - 15" :y2="d.b" class="ext"/>
-          <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ Math.round(d.b - d.a) }}</text>
+          <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
         </g>
         <!-- Высота импостов в створках — справа: от верха до оси импоста и до низа -->
         <g v-for="(d, i) in dimsR" :key="'dr' + i">
@@ -1572,7 +1572,7 @@ export default {
 
     // Цепочки размеров: по осям импостов + общий габарит (в виде снаружи — зеркально).
     const chain = (axes, total) => {
-      const pts = [0, ...[...new Set(axes.map((v) => Math.round(v)))].sort((a, b) => a - b), total];
+      const pts = [0, ...[...new Set(axes.map((v) => g.value.frames?.length>1 ? Math.round(v*10)/10 : Math.round(v)))].sort((a, b) => a - b), total];
       return pts.slice(1).map((b, i) => ({ a: pts[i], b }));
     };
     /** Границы блоков составного изделия — тоже в цепочку размеров. */
@@ -1589,7 +1589,7 @@ export default {
       const left=mx(f.x+f.w/2)<W()/2;
       const name=(g.value.frames.length===2?(left?'Левый':'Правый')+' блок':'Блок '+(+f.path+1));
       const cell=g.value.cells.find(c=>c.light && c.light.x+c.light.w/2>a && c.light.x+c.light.w/2<b);
-      const whole=Math.round(f.w)===d.b-d.a;
+      const whole=Math.abs(f.w-(d.b-d.a))<.05;
       const label=whole?'ширина рамы':cell?.sash?'секция со створкой до оси импоста':'секция до оси импоста';
       return {...d,mark:{x:d.a,y:f.y,width:d.b-d.a,height:f.h},title:name+' · '+label};
     }

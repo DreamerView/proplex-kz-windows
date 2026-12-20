@@ -11,7 +11,7 @@ const NEAR = 3;     // мм: соединители рядов на одной �
 const SLIT = 200;   // мм: полоса уже — щель между рядами, а не ряд
 
 /** Угол внутри помещения у соединителя: 90…180, по умолчанию угол — 90, эркер — 135. */
-export const bayAngle = (j) => Math.max(90, Math.min(180, +j.angle || (j.kind === 'corner' ? 90 : 135)));
+export const bayAngle = (j) => Math.max(j.sku==='PR 5.056'?85:90, Math.min(180, +j.angle || (j.kind === 'corner' ? 90 : 135)));
 
 export function bayLayout(g) {
   const W = +g.width || 0, H = +g.height || 0;

@@ -1,3 +1,4 @@
+import {jointProfile,adapterProfile,jointMesh} from '../connectorSections.js';
 import { proplex, extrudeSection } from '../proplex.js';
 import { bindPinch } from '../viewZoom.js';
 import { glassLook, swatch, glassColor } from '../glassKind.js';
@@ -1222,6 +1223,13 @@ export default {
       });
       const insert = (j) => {
         const k = j.dir === 'v' ? 'v' : 'h', r = rect(X(j.x), Y(j.y), X(j.x + j.w), Y(j.y + j.h)), [mi, mo] = lamMats(j);
+        const profile=jointProfile(j);
+        if(profile){
+          const mesh=jointMesh(T,keep,profile,k==='v',k==='v'?j.h:j.w,mi[k],mo[k]);
+          mesh.position.set(X(j.x+j.w/2),Y(j.y+j.h/2),profile.offset);
+          root.add(mesh);
+          return;
+        }
         slab(r, 0, D / 2 - 2, mi[k]);
         slab(r, -D / 2 + 2, 0, mo[k]);
       };
@@ -1280,6 +1288,11 @@ export default {
           const o = group(chain(h.chain).multiply(Ry(X(L.l), L.z, t / 2)));
           const rt = w / 2;
           const [pi, po] = lamMats(j);
+          const pipe=jointProfile(j);
+          if(pipe){
+            add(o,jointMesh(T,keep,pipe,true,len,pi.v,po.v)).position.set(X(L.l),yc,L.z);
+            continue;
+          }
           for (const [mat, th0, thL] of [[po.v, t / 2 + Math.PI / 2, Math.PI - t], [pi.v, 1.5 * Math.PI - t / 2, Math.PI + t]])
             add(o, new T.Mesh(keep(new T.CylinderGeometry(rt, rt, len, 64, 1, false, th0, thL)), mat)).position.set(X(L.l), yc, L.z);
           // Пазы трубы под переходники — тонкие тёмные риски вдоль трубы, по две у каждой рамы
@@ -1302,6 +1315,13 @@ export default {
           const z0 = Math.max(-D / 2 + 2, L.z - half), z1 = Math.min(D / 2 - 2, L.z + half);
           const left = B.chainAt(j.x - 1, j.y + j.h / 2);
           for (const [o2, x0] of [[blockOf(left), X(j.x)], [blockOf([...left, l.i]), X(j.x + j.w) - t]]) {
+            const right=o2!==blockOf(left), section=adapterProfile(j,right);
+            if(section){
+              const mesh=jointMesh(T,keep,section,true,j.h,inMats.v,outMats.v);
+              mesh.position.set(right?X(j.x+j.w)-section.across/2:X(j.x)+section.across/2,Y(j.y+j.h/2),0);
+              o2.add(mesh);
+              continue;
+            }
             const r = rect(x0, Y(j.y), x0 + t, Y(j.y + j.h));
             into = o2;
             slab(r, z0, Math.max(z0 + 1, Math.min(z1, 0)), outMats.v, 1);

@@ -193,7 +193,20 @@ export function rescale(node, kx, ky) {
 export const gapSum = (node) => (node.gaps || []).slice(0, node.children.length - 1).reduce((a, b) => a + (+b || 0), 0);
 
 /** Угол между блоками внутри помещения: заданный (90…180) или по виду соединителя. Как Engine::connAngle. */
+// PROPLEX 2024, pp. 47, 51. Per-frame deductions X (outside), Y (inside).
+const bayDeductions={
+ 'PR 5.056':{85:[68.8,5.6],90:[66,8],105:[59.1,14.6],120:[53.4,19.9],135:[48.5,24.5],150:[44.1,28.6],165:[40,32.3],180:[36,36]},
+ 'PR 5.068.70':{90:[76,6],105:[67.4,13.7],120:[60.4,19.9],135:[54.3,25.3],150:[48.9,30.2],165:[43.9,34.7],180:[39,39]}
+};
+export function pipeAdapter(a,addons){
+ if(!a||!['pipe','bay'].includes(a.conn_kind)||a.sku==='TY165')return null;
+ const sku={'PR 5.056':'PR 5.022','PR 5.068.70':'PR 5.015.70','S-570.23':'S-570.24','S-552.23':'S-552.24','СТ-40':'АД-ЭРК','ЭРК-135':'АД-ЭРК','ЭРК-ПОВ':'АД-ЭРК'}[a.sku];
+ const candidates=addons.filter(x=>x.conn_kind==='adapter'&&x.active!=0&&
+  (sku?x.sku===sku:(x.fit_brand||'')===(a.fit_brand||'')&&+x.fit_depth===+a.fit_depth&&+x.system_id===+a.system_id));
+ return candidates.length===1?candidates[0]:null;
+}
 export function connAngle(a, angle) {
+  if(a?.sku==='PR 5.056'&&+angle>=85&&+angle<90)return +angle;
   if (+angle >= 90 && +angle <= 180) return +angle;
   return a?.conn_kind === 'corner' ? 90 : a?.conn_kind === 'bay' ? 135 : 180;
 }
@@ -205,12 +218,15 @@ export function connAngle(a, angle) {
  */
 export function connectorGap(catalog, conn) {
   const a = catalog.addons.find((x) => x.id === conn.article_id);
-  const ad = conn.adapter_id ? catalog.addons.find((x) => x.id === conn.adapter_id) : null;
+  const ad = pipeAdapter(a,catalog.addons) || (conn.adapter_id ? catalog.addons.find((x) => x.id === conn.adapter_id) : null);
   const ax = +a?.conn_axis || 0;
   if (ax > 0) {
     const z = connAngle(a, conn.angle);
     const ct = z >= 180 ? 0 : 1 / Math.tan((z / 2) * Math.PI / 180);
     const q = +a.conn_axis_out || ax, p = +a.conn_axis_in || ax;
+    const table=bayDeductions[a.sku]?.[z];
+    if(table && (a.sku==='PR 5.056'?ax===36&&q===30&&p===28:ax===39&&q===37&&p===33))
+      return 2*(conn.measure==='axis'?ax:table[conn.measure==='in'?1:0]);
     const g = conn.measure === 'in' ? 2 * (ax - p * ct) : conn.measure === 'axis' ? 2 * ax : 2 * (ax + q * ct);
     return Math.round(Math.max(0, g) * 10) / 10;
   }
@@ -233,7 +249,7 @@ export function joinUnits(catalog, c, dir, n, conn) {
   const first = c.root;
   c.root = {
     split: dir, join: true,
-    sizes: Array(n).fill(each),
+    sizes: [...Array(n-1).fill(each), Math.round((c[key]-(n-1)*(each+gap))*10)/10],
     gaps: Array(n - 1).fill(gap),
     connectors: Array.from({ length: n - 1 }, () => ({ ...conn })),
     children: [first, ...Array.from({ length: n - 1 }, () => ({ sash: 'fixed' }))],
@@ -254,6 +270,14 @@ export function refreshGaps(catalog, node) {
 export function syncGaps(catalog, node) {
   if (!node || !catalog?.addons) return false;
   let changed = false;
+  if (node.join && Array.isArray(node.connectors)) {
+    for(const cn of node.connectors){
+      if(!cn)continue;
+      const pair=pipeAdapter(catalog.addons.find(a=>a.id===cn.article_id),catalog.addons);
+      if(pair&&cn.adapter_id!==pair.id){cn.adapter_id=pair.id;changed=true;}
+    }
+    if(!Array.isArray(node.sizes))node.gaps=node.connectors.map(cn=>connectorGap(catalog,cn||{}));
+  }
   if (node.join && Array.isArray(node.connectors) && Array.isArray(node.sizes)) {
     const n = node.children.length;
     const fresh = node.connectors.slice(0, n - 1).map((cn) => connectorGap(catalog, cn || {}));
@@ -261,7 +285,7 @@ export function syncGaps(catalog, node) {
     if (fresh.length === n - 1 && fresh.some((g, i) => Math.abs(g - (+old[i] || 0)) > 0.05)) {
       const span = node.sizes.slice(0, n).reduce((a, b) => a + (+b || 0), 0) + old.reduce((a, b) => a + (+b || 0), 0);
       const s = node.sizes.slice(0, n).map(Number);
-      s[n - 1] = Math.round(span - fresh.reduce((a, b) => a + b, 0) - s.slice(0, -1).reduce((a, b) => a + b, 0));
+      s[n - 1] = Math.round(10*(span - fresh.reduce((a, b) => a + b, 0) - s.slice(0, -1).reduce((a, b) => a + b, 0)))/10;
       if (s[n - 1] >= 300) { node.gaps = fresh; node.sizes = s; changed = true; }
     }
   }
@@ -320,6 +344,7 @@ export function splitFrameAt(catalog, c, unitPath, dir, pos, conn) {
     rescale(left, dir === 'v' ? a / span : 1, dir === 'h' ? a / span : 1);
     right = { sash: 'fixed', glass_id: U.glass_id };
   }
+  b = Math.round((span-a-gap)*10)/10;
   if (a < 300 || b < 300) throw new Error('Блок рамы получается меньше 300 мм — выберите другое место');
   const pp = unitPath === '' ? null : parentPath(unitPath);
   const parent = pp === null ? null : getNode(c.root, pp);

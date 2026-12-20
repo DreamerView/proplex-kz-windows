@@ -569,6 +569,13 @@ final class Engine
             $ct = $z >= 180 ? 0.0 : 1 / tan(deg2rad($z / 2));
             $q = (float)($art['conn_axis_out'] ?? 0) ?: $a;
             $p = (float)($art['conn_axis_in'] ?? 0) ?: $a;
+            // PROPLEX 2024, pp. 47 and 51. Values rounded per frame in the catalog.
+            $pair = match ([$art['sku'] ?? '',$a,$q,$p]) {
+                ['PR 5.056',36.0,30.0,28.0] => [85=>[68.8,5.6],90=>[66,8],105=>[59.1,14.6],120=>[53.4,19.9],135=>[48.5,24.5],150=>[44.1,28.6],165=>[40,32.3],180=>[36,36]][$z] ?? null,
+                ['PR 5.068.70',39.0,37.0,33.0] => [90=>[76,6],105=>[67.4,13.7],120=>[60.4,19.9],135=>[54.3,25.3],150=>[48.9,30.2],165=>[43.9,34.7],180=>[39,39]][$z] ?? null,
+                default => null,
+            };
+            if ($pair) return 2 * match ($measure) { 'in'=>$pair[1], 'axis'=>$a, default=>$pair[0] };
             $g = match ($measure) { 'in' => 2 * ($a - $p * $ct), 'axis' => 2 * $a, default => 2 * ($a + $q * $ct) };
             return round(max(0.0, $g), 1);
         }
@@ -579,7 +586,7 @@ final class Engine
     /** Угол между блоками внутри помещения, °: заданный (90…180) или по виду — угол 90°, эркер 135°, прочие 180°. */
     public static function connAngle(array $art, int $angle): int
     {
-        if ($angle >= 90 && $angle <= 180) return $angle;
+        if ($angle >= (($art['sku'] ?? '') === 'PR 5.056' ? 85 : 90) && $angle <= 180) return $angle;
         return match ($art['conn_kind'] ?? '') { 'corner' => 90, 'bay' => 135, default => 180 };
     }
 
@@ -634,7 +641,7 @@ final class Engine
             $this->unitOut = self::hasOutDoor($node);
             $overKeep = $this->over;
             if ($fa = $this->overArt('frame', $node['frame_art'] ?? null)) $this->over['frame'] = $fa;
-            try { $this->frame((int)round($w), (int)round($h), $x, $y); } finally { $this->over = $overKeep; }
+            try { $this->frame(round($w,1), round($h,1), $x, $y); } finally { $this->over = $overKeep; }
             $fi = count($this->geo['frames']) - 1;
             if ($fa) $this->geo['frames'][$fi]['art'] = ['id' => (int)$fa['id'], 'sku' => $fa['sku']];
             if ($this->unitOut) $this->geo['frames'][$fi]['out_door'] = true;
@@ -670,14 +677,19 @@ final class Engine
                 $this->warn('Соединитель между блоками не выбран — взят соединительный профиль по умолчанию');
             }
             $adapter = !empty($cn['adapter_id']) ? $this->catalog->article((int)$cn['adapter_id']) : null;
+            if (in_array($art['conn_kind'] ?? '', ['pipe','bay'],true) && ($art['sku'] ?? '') !== 'TY165') {
+                $pair = ['PR 5.056'=>'PR 5.022','PR 5.068.70'=>'PR 5.015.70','S-570.23'=>'S-570.24','S-552.23'=>'S-552.24','СТ-40'=>'АД-ЭРК','ЭРК-135'=>'АД-ЭРК','ЭРК-ПОВ'=>'АД-ЭРК'][$art['sku'] ?? ''] ?? null;
+                $choices = array_filter($this->catalog->articlesForSystem((int)($art['system_id'] ?? 0))['addon'] ?? [],
+                    fn($x)=>($x['conn_kind'] ?? '')==='adapter' && ($pair ? $x['sku']===$pair :
+                    ($x['fit_brand'] ?? '')===($art['fit_brand'] ?? '') && (int)($x['fit_depth'] ?? 0)===(int)($art['fit_depth'] ?? 0)));
+                if (count($choices)===1) $adapter=reset($choices);
+                elseif ($pair || ($adapter['conn_kind'] ?? '')!=='adapter') $adapter=null;
+                if (!$adapter) $this->warn('Для трубы '.$art['sku'].' нужны два адаптера '.($pair ?? '').'. Проверьте справочник соединителей.');
+            }
             $measure = in_array($cn['measure'] ?? '', ['in', 'axis'], true) ? $cn['measure'] : 'out';
             $axial = (float)($art['conn_axis'] ?? 0) > 0;
             $angle = $axial || in_array($art['conn_kind'] ?? '', ['bay', 'corner'], true) ? self::connAngle($art, (int)($cn['angle'] ?? 0)) : 0;
             $gap = self::connGap($art, $angle, $measure) + ($adapter && !$axial ? 2 * (float)$adapter['addon_size'] : 0);
-            // Труба по каталогу ставится только с фирменным адаптером — без него рама не держится на трубе
-            if ($axial && ($art['conn_kind'] ?? '') === 'bay' && !$adapter) {
-                $this->warn('Труба «' . ($art['name'] ?? '') . '» ставится с адаптерами с двух сторон — выберите «Адаптеры» у соединителя');
-            }
             // Видимая ширина лица изнутри/снаружи: ручная правка в конструкторе или из справочника
             $face = fn($k) => isset($cn[$k]) && $cn[$k] !== '' && $cn[$k] !== null ? max(0, (float)$cn[$k]) : (float)($art['conn_' . $k] ?? $gap);
             // Развёрнут (cn.flip, у H-профиля): к улице другая сторона — ширины лица и ламинация меняются местами
@@ -745,7 +757,7 @@ final class Engine
                     ? ['x' => $x + $pos, 'y' => $y + $from, 'w' => $cn['gap'], 'h' => $len, 'dir' => 'v']
                     : ['x' => $x + $from, 'y' => $y + $pos, 'w' => $len, 'h' => $cn['gap'], 'dir' => 'h'];
                 $this->geo['connectors'][] = $g + ['kind' => $kind, 'name' => $cn['art']['name'] ?? '', 'sku' => $cn['art']['sku'] ?? '',
-                    'adapter' => (bool)$cn['adapter'], 'adapter_name' => $cn['adapter']['name'] ?? '', 'angle' => $cn['angle'], 'face_in' => $cn['face_in'], 'face_out' => $cn['face_out'], 'path' => $path, 'i' => $i,
+                    'adapter' => (bool)$cn['adapter'], 'adapter_name' => $cn['adapter']['name'] ?? '', 'adapter_sku'=>$cn['adapter']['sku'] ?? '', 'angle' => $cn['angle'], 'face_in' => $cn['face_in'], 'face_out' => $cn['face_out'], 'path' => $path, 'i' => $i,
                     'flip' => $cn['flip'], 'lam' => $lamBoth ? 'both' : $lamSide, 'lam_face' => $lamX['face'] ?? null,
                     'width' => $cn['width'], 'engage' => $cn['engage'], 'measure' => $cn['measure'], 'axis' => $cn['axis'], 'size' => (float)($cn['art']['addon_size'] ?? 0)];
                 $this->connDesc[] = mb_strtolower($cn['art']['name'] ?? 'соединитель') . ($cn['adapter'] ? ' + 2 адаптера' : '') . ($cn['angle'] && $cn['angle'] < 180 ? ", {$cn['angle']}°" : '')
@@ -1638,14 +1650,14 @@ final class Engine
 
     // ---------- Рама и порог ----------
 
-    private function frame(int $W, int $H, float $ox = 0, float $oy = 0): void
+    private function frame(float $W, float $H, float $ox = 0, float $oy = 0): void
     {
         [$keep, $keepCell] = [$this->ctx, $this->ctxCell];
         [$this->ctx, $this->ctxCell] = ['frame', false];
         try { $this->frameImpl($W, $H, $ox, $oy); } finally { [$this->ctx, $this->ctxCell] = [$keep, $keepCell]; }
     }
 
-    private function frameImpl(int $W, int $H, float $ox = 0, float $oy = 0): void
+    private function frameImpl(float $W, float $H, float $ox = 0, float $oy = 0): void
     {
         // threshold — низа рамы нет (порог или дверь без порога): чертёж рисует стойки до пола
         $this->geo['frames'][] = ['x' => $ox, 'y' => $oy, 'w' => $W, 'h' => $H, 'threshold' => $this->threshold || $this->sillOff] + ($this->sillOff ? ['no_sill' => true] : []);

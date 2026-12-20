@@ -1,3 +1,4 @@
+import {jointProfile,adapterProfile,jointFaces} from '../connectorSections.js';
 import { proplex, extensionEnd } from '../proplex.js';
 import { bindPinch } from '../viewZoom.js';
 import { glassColor, glassLook, LOOK_TONES } from '../glassKind.js';
@@ -133,7 +134,7 @@ export default {
     const size = computed(() => ({ w: g.value.width * k.value, h: g.value.height * k.value }));
     // Глубинные размеры. У изделия с трубой / угловым квадратом — в настоящем масштабе: блоки поворачиваются вокруг оси
     // соединителя, и глубина рамы уходит вбок — с преувеличенной глубиной рамы не сошлись бы с трубой
-    const mm = (v) => v * k.value * (bay.value.any ? 1 : DEPTH_K);
+    const mm = (v) => v * k.value * (bay.value.any || g.value.connectors?.some(j=>jointProfile(j)) ? 1 : DEPTH_K);
     const d = computed(() => Math.max(10, mm(props.depth)));
     const colIn = computed(() => g.value.color_in || '#ffffff');
     const colOut = computed(() => g.value.color_out || colIn.value);
@@ -233,6 +234,11 @@ export default {
         }
         const r = (L.ax ? w / 2 : Math.hypot(Math.max(j.w, 20) / 2, Dm / 2) + 1) * K;
         const N = 28, fw = 2 * r * Math.tan(Math.PI / N) + 0.8, room = 90 + line.t / 2, grp = 'j' + B.keyOf(h.chain) + ':' + line.i;
+        const pipe=jointProfile(j);
+        if(pipe){
+          jointFaces(out,pipe,true,cx,y0,len,L.z,K,K,colIn.value,colOut.value,core.value,title,grp);
+          continue;
+        }
         for (let n = 0; n < N; n++) {
           const th = -180 + (n + 0.5) * (360 / N);                       // 0 — в комнату, ±180 — на улицу
           const col = Math.abs(th) < room ? colIn.value : colOut.value;
@@ -258,6 +264,11 @@ export default {
         const z0 = Math.max(-D / 2 + 2 * K, L.z - half), z1 = Math.min(D / 2 - 2 * K, L.z + half);
         const left = B.chainAt(j.x - 1, j.y + j.h / 2), title = j.adapter_name || 'Адаптер трубы';
         for (const [chain, x0] of [[left, j.x * K], [[...left, line.i], (j.x + j.w) * K - t]]) {
+          const right=chain!==left, profile=adapterProfile(j,right);
+          if(profile){
+            jointFaces(out,profile,true,(right?j.x+j.w-profile.across/2:j.x+profile.across/2)*K,j.y*K,j.h*K,0,K,K,colIn.value,colOut.value,core.value,title,'s'+B.keyOf(chain));
+            continue;
+          }
           out.push(...face(x0, j.y * K, t, j.h * K, z0, z1 - z0, colIn.value, 0.35).map((f) => ({ ...f, title, grp: 's' + B.keyOf(chain) })));
         }
       }
@@ -309,6 +320,11 @@ export default {
       }
       for (const { j, jgrp } of conns) {
         const v = j.dir === 'v', title = j.name, n0 = out.length;
+        const profile=jointProfile(j);
+        if(profile){
+          jointFaces(out,profile,v,(j.x+(v?j.w/2:0))*K,(j.y+(v?0:j.h/2))*K,(v?j.h:j.w)*K,mm(profile.offset),K,mm(1),colIn.value,colOut.value,core.value,title,jgrp);
+          continue;
+        }
         const gap = Math.max(0, v ? j.w : j.h);                  // мм поперёк
         const fi = +(j.face_in ?? 0), fo = +(j.face_out ?? 0);
         // Толщина накладок изнутри/снаружи (px по глубине)

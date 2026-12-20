@@ -1,8 +1,10 @@
 // Orthographic software rendering for devices without a WebGL context.
 // Sweep the same even-odd section across its projected extrusion axis.
-export function sectionCanvas(host,item){
+export function sectionCanvas(host,item,insert,rubber){
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
- const path=new Path2D(),unit=Math.max(item.w,item.h);
+ const unit=Math.max(item.w,item.h);
+ function profile(item){
+ const path=new Path2D();
  for(const poly of item.polys)for(const ring of poly){
   for(let i=0;i<ring.length;i+=2){
    const x=(ring[i]-item.w/2)/unit,y=(ring[i+1]-item.h/2)/unit;
@@ -10,6 +12,9 @@ export function sectionCanvas(host,item){
   }
   path.closePath();
  }
+ return path;
+ }
+ const path=profile(item),metal=insert&&profile(insert),seal=rubber&&profile(rubber);
  host.append(canvas);
  let yaw,pitch,zoom,frame;
  const pointers=new Map();
@@ -29,8 +34,10 @@ export function sectionCanvas(host,item){
   for(let i=0;i<=steps;i++){
    const z=i/steps-.5;
    ctx.setTransform(s*a,s*b*d,0,s*c,w/2+dx*z,h/2+dy*z);
+   if(metal){ctx.fillStyle=i===steps?'#cb661d':'#c18b5f';ctx.fill(metal,'evenodd');}
    ctx.fillStyle=i===steps?'#285885':'hsl(209,29%,'+(66+i/steps*16)+'%)';
    ctx.fill(path,'evenodd');
+   if(seal){ctx.fillStyle=i===steps?'#131b22':'#30363c';ctx.fill(seal,'evenodd');}
   }
  }
  function draw(){if(!frame)frame=requestAnimationFrame(paint);}

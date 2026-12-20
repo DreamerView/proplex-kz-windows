@@ -237,6 +237,8 @@ export const api = {
   jobSheets: (id) => request('GET', `/jobs/${id}/sheets`),
   labelsPrinted: (id, data) => request('POST', `/jobs/${id}/labels/printed`, data), // {kind, size, marks, at} → {at, at_text, at_short}
 
+  priceRules: () => request('GET', '/prices/rules'),
+  setPriceRules: (data) => request('POST', '/prices/rules', data),
   pricesImport: (data) => request('POST', '/prices/import', data),
   pricesParse: (data) => request('POST', '/prices/parse', data),
   pricesSupplier: (data) => request('POST', '/prices/supplier', data),

@@ -1,3 +1,5 @@
+import {materialPhoto} from '../materialPhoto.js';
+import ProplexViewer from './ProplexViewer.js';
 import {api} from '../api.js';
 import {can} from '../auth.js';
 import {ROLES,lookups} from '../lookups.js';
@@ -7,7 +9,7 @@ const norm=x=>String(x||'').toLowerCase().replace(/ё/g,'е').trim();
 const collator=new Intl.Collator('ru',{numeric:true});
 const label=x=>x||'Общие';
 const tables=['systems','articles','reinf_catalog','hw_catalogs','hw_articles','glass','hw_kits','hw_options','colors','acc_colors','coatings','mosq_meshes','install_services','glass_bars','glass_options','hardware','hw_items'];
-function mapPrices(data){
+function mapPrices(data,rules){
   const rows=[];
   const index=t=>new Map((data[t]||[]).map(r=>[+r.id,r]));
   const systems=index('systems'),hw=index('hw_catalogs'),sets=index('hardware');
@@ -15,7 +17,9 @@ function mapPrices(data){
     const add=(path,field='price',unit=r.unit||'шт',note='',currency=r.currency||'KZT',name=r.name)=>{
       const sku=r.sku||r.code||'';
       const key=t+':'+r.id+':'+field;
-      rows.push({key,t,id:r.id,field,path,sku,name,unit,note,currency,off:r.active==0,value:r[field],
+      const rule=rules.get(key)||{},original=path;
+      if(rule.folder)path=rule.folder.split(' › ');
+      rows.push({original,record:r,rule,eligible:t!=='systems'&&unit!=='%',key,t,id:r.id,field,path,sku,name,unit,note,currency,off:r.active==0,value:r[field],
         search:norm([...path,sku,name,note,r.formula].join(' '))});
     };
     if(t==='systems'&&r.material==='alu')add(['Алюминий','Цена за кг'],'price_kg','кг','Базовая цена системы',r.price_kg_cur||'KZT');
@@ -57,6 +61,7 @@ function mapPrices(data){
   return rows.sort((a,b)=>collator.compare(a.path.join('/'),b.path.join('/'))||collator.compare(a.sku,b.sku)||collator.compare(a.name,b.name));
 }
 export default {
+ components:{ProplexViewer},
  emits:['saved'],
  template:`
  <div class="price-tree">
@@ -70,24 +75,37 @@ export default {
    <p v-if="error" class="alert alert--error" role="alert">{{error}} <button type="button" class="link-btn" @click="error='';saveFailed=false">Понятно</button></p>
    <p v-if="loading" class="muted">Загрузка справочников…</p>
    <div v-else class="pt-body" :class="{expanded:foldersOpen}">
-    <nav aria-label="Папки прайса" class="pt-nav">
+    <div class="pt-side"><nav aria-label="Папки прайса" class="pt-nav">
       <button type="button" @click="choose([])" :class="{chosen:!path.length}">Все позиции <small>{{found.length}}</small></button>
       <div :class="{root:g.path.length===1}" v-for="g in folders" :key="g.id" class="pt-node" :style="{paddingLeft:((g.path.length-1)*13)+'px'}">
         <button v-if="g.child" :aria-expanded="!!expanded[g.id]" :aria-label="g.title" @click="expanded[g.id]=!expanded[g.id]">{{expanded[g.id]?'▾':'▸'}}</button><span v-else>·</span>
         <button @click="choose(g.path)" :class="{chosen:g.id===JSON.stringify(path)}">{{g.title}} <small>{{g.n}}</small></button>
       </div>
     </nav>
+    <aside v-if="current" class="pt-preview">
+      <b>{{current.sku||'Позиция'}} · {{current.unit}}</b>
+      <span>{{current.name}}</span>
+      <img v-if="photo.src" :src="photo.src" :alt="photo.kind">
+      <small>{{photo.src?photo.kind:'Чертёж не загружен'}}</small>
+      <proplex-viewer v-if="photo.model" :key="current.key" :sku="current.sku" :name="current.name"/>
+    </aside></div>
     <section class="pt-grid">
       <div class="pt-top"><b>{{path.join(' › ')||'Все позиции'}} · {{filtered.length}}</b>
         <span role="status">{{pending.size?'Сохранение…':msg}}</span>
       </div>
+      <div class="pt-tools">
+       <button @click="edit(null)" :disabled="!ready">＋ Добавить товар</button>
+       <button :disabled="!current" @click="edit(current)">Изменить</button>
+       <button :disabled="!path.length||!groupRows.length||!ready" @click="groupEdit" title="Выберите папку слева">% Наценка группы</button>
+       <button @click="reload" :disabled="!!pending.size">↻ Обновить</button>
+      </div>
       <div class="pt-scroll">
-       <table><thead><tr><th>Артикул</th><th>Наименование</th><th>Ед.</th><th>Цена</th></tr></thead>
-       <tbody><tr v-for="r in filtered.slice(page*60,page*60+60)" :key="r.key">
-         <td>{{r.sku||'—'}}</td><td>{{r.name}} <strong v-if="r.off">Отключено</strong>
+       <table><thead><tr><th>Артикул</th><th>Наименование</th><th>Ед.</th><th>Коэф.</th><th>Цена</th></tr></thead>
+       <tbody><tr v-for="r in visible" :key="r.key" :class="{picked:current?.key===r.key}" @click="selected=r.key" @dblclick="edit(r)">
+         <td>{{r.sku||'—'}}</td><td><button class="pt-edit" @click.stop="edit(r)" title="Карточка товара">{{r.name}}</button> <strong v-if="r.off">Отключено</strong>
          <small>{{[...r.path.slice(path.length),r.note].filter(Boolean).join(' · ')}}</small></td>
-         <td>{{r.unit}}</td><td><label><input type="text" inputmode="decimal" :aria-label="'Цена '+r.name+' '+r.note" :value="drafts[r.key]??format(r.value)" :readonly="pending.has(r.key)" placeholder="—"
-            @focus="$event.target.select()" @input="drafts[r.key]=$event.target.value" @keydown.esc.prevent="cancel(r,$event.target)" @keydown.enter.prevent="$event.target.blur()" @change="save(r,$event.target)">{{r.currency==='KZT'?'₸':r.currency}}</label></td>
+         <td>{{r.unit}}</td><td><button v-if="r.eligible&&ready" class="pt-edit" @click.stop="edit(r)" :title="r.rule.factor!=null?'Свой коэффициент':r.rule.group_factor!=null?'Группа':'Без наценки'">{{r.rule.factor!=null?'×':r.rule.group_factor!=null?'Г ':'×'}}{{format(r.rule.factor??r.rule.group_factor??1)}}</button></td><td @dblclick.stop><label><input type="text" inputmode="decimal" :aria-label="'Цена '+r.name+' '+r.note" :value="drafts[r.key]??format(r.value)" :readonly="pending.has(r.key)" placeholder="—"
+            @focus="selected=r.key;$event.target.select()" @input="drafts[r.key]=$event.target.value" @keydown.esc.prevent="cancel(r,$event.target)" @keydown.enter.prevent="$event.target.blur()" @change="save(r,$event.target)">{{r.currency==='KZT'?'₸':r.currency}}</label></td>
        </tr></tbody></table>
        <p v-if="!filtered.length">Нет позиций. Сбросьте фильтры или выберите другую папку.</p>
       </div>
@@ -96,18 +114,136 @@ export default {
       </div>
     </section>
    </div>
+ <dialog class="pt-card" ref="card" @cancel="busy && $event.preventDefault()" @keydown.stop @close="form=null">
+  <form v-if="form" @submit.prevent="commit">
+   <b>{{form.group?'Наценка группы':form.row?form.row.sku||'Редактирование':'Новый товар'}}</b>
+   <template v-if="form.group">
+    <strong>{{path.join(' › ')}}</strong>
+    <span>Изменятся {{form.keys.length}} позиций с учётом фильтров на всех страницах. Личные коэффициенты сохранят приоритет. Новые товары в выборку не входят.</span>
+   </template>
+   <template v-else>
+    <label v-if="!form.row">Артикул<input v-model.trim="form.sku" required></label>
+    <template v-if="!form.row">
+     <label>Система<select v-model="form.system"><option :value="null">Общий материал</option><option v-for="s in source.systems" :value="s.id">{{s.name}}</option></select></label>
+     <label>Назначение<select v-model="form.role"><option v-for="r in roles" :value="r.v">{{r.t}}</option></select></label>
+     <label>Закупочная цена, ₸<input required type="number" min="0" step="0.001" v-model.number="form.price"></label>
+    </template>
+    <label>Наименование<input required v-model.trim="form.name" :readonly="form.fixedName"></label>
+    <label v-if="form.unit!=null">Единица измерения<input required v-model.trim="form.unit" list="pt-units"></label>
+    <datalist id="pt-units"><option v-for="u in ['шт','м','м²','кг','г','компл']">{{u}}</option></datalist>
+    <label v-if="form.active!=null"><input type="checkbox" v-model="form.active"> Активен</label>
+    <template v-if="form.row?.eligible||!form.row">
+     <label>Группа прайса<input list="pt-folders" v-model.trim="form.folder" placeholder="По назначению"></label>
+     <datalist id="pt-folders"><option v-for="g in paths" :value="g"></option></datalist>
+     <small>Можно ввести новую группу. Перенос сбросит групповую наценку. Назначение в расчёте сохранится.</small>
+    </template>
+    <img v-if="form.row && photo.src" :src="photo.src" :alt="photo.kind">
+   </template>
+   <template v-if="ready && (form.group||!form.row||form.row.eligible)">
+    <label>Коэффициент продажи<input type="text" inputmode="decimal" v-model.trim="form.factor" :placeholder="format(form.row?.rule.group_factor??1)"></label>
+    <small>1,10 добавит 10% после обычной наценки. Очистите поле для сброса.</small>
+   </template>
+   <strong role="alert" v-if="failure">{{failure}}</strong>
+   <div class="pt-tools"><button :disabled="busy">Сохранить</button><button type="button" :disabled="busy" @click="$refs.card.close()">Отмена</button></div>
+  </form>
+ </dialog>
  </div>`,
- data:()=>({foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false}),
- async mounted(){
+ data:()=>({busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false}),
+ mounted(){this.reload()},
+ methods:{
+ async reload(){
+   this.loading=true;this.error="";this.msg="";
    if(!can('cost')){this.error='Для просмотра закупочных цен нужно право на себестоимость.';this.loading=false;return;}
    const data={},failed=[];
    for(let i=0;i<tables.length;i+=4)await Promise.all(tables.slice(i,i+4).map(async t=>{
      try{data[t]=(await api.adminList(t)).data;}catch(e){failed.push(t);}
    }));
-   this.rows=mapPrices(data);this.loading=false;
+   this.source=data;this.ready=false;
+   try{await this.loadRules();}catch{failed.push('коэффициенты');}
+   this.rebuild();this.loading=false;
    if(failed.length)this.error='Не загружены справочники — '+failed.join(', ');
  },
+ async loadRules(){this.rules=new Map((await api.priceRules()).data.map(r=>[r.price_key,r]));this.ready=true;},
+ rebuild(){this.rows=mapPrices(this.source,this.rules);},
+ show(form){this.form=form;this.failure='';this.$refs.card.showModal();this.$refs.card.scrollTop=0;},
+ groupEdit(){this.show({group:true,keys:this.groupRows.map(r=>r.key),factor:''});},
+ edit(row){
+   if(this.form||this.pending.size)return;
+   const a=row?.record;
+   if(row)this.selected=row.key;
+   this.show({row,system:null,role:'kit',sku:'',price:0,name:row?.name||'',fixedName:!!a&&a.name==null,
+     active:a?(a.active==null?null:!!+a.active):true,unit:a?a.unit:'шт',
+     folder:(row?.path||this.path).join(' › '),factor:row?.rule.factor==null?'':String(+row.rule.factor)});
+ },
+ async commit(){
+   if(this.busy)return;
+   const f=this.form,v=f.factor===''?null:Number(f.factor.replace(',','.'));
+   this.failure='';
+   if(f.folder?.length>500){this.failure='Сократите название группы';return;}
+   if(v!==null&&(!Number.isFinite(v)||v<1||v>9999||Number(v.toFixed(4))!==v)){this.failure='Допустимо от 1 до 9999, до четырёх дробных знаков';return;}
+   this.busy=true;
+   let partial=false;
+   try{
+     if(f.group)await api.setPriceRules({keys:f.keys,group:true,factor:v});
+     else {
+       if(!f.name||f.unit==='')throw Error('Проверьте название и единицу');
+       let r=f.row;
+       if(!r){
+         if(!f.sku||!this.source.articles)throw Error('Проверьте артикул и доступность материалов');
+         const {data}=await api.adminCreate('articles',{sku:f.sku,name:f.name,unit:f.unit,system_id:f.system,role:f.role,price:f.price,currency:'KZT',active:f.active?1:0,count_mode:'item'});
+         this.source.articles.push(data);this.rebuild();partial=true;
+         r=f.row=this.rows.find(x=>x.t==='articles'&&x.id==data.id);
+         this.selected=r.key;
+       }else{
+         const changes={};
+         if(!f.fixedName&&f.name!==r.name)changes.name=f.name;
+         if(f.unit!=null&&f.unit!==r.record.unit)changes.unit=f.unit;
+         if(f.active!=null&&f.active!==!!+r.record.active)changes.active=+f.active;
+         if(Object.keys(changes).length){
+           const {data}=await api.adminUpdate(r.t,r.id,changes);
+           Object.assign(r.record,data);partial=true;
+           Object.assign(lookups[r.t]?.find(x=>x.id==r.id)||{},data);
+         }
+       }
+       const folder=f.folder&&f.folder!==r.original.join(' › ')?f.folder:null;
+       if(r.eligible&&this.ready&&(folder!==(r.rule.folder??null)||v!==(r.rule.factor==null?null:+r.rule.factor)))
+         await api.setPriceRules({keys:[r.key],factor:v,folder});
+     }
+     partial=true;
+     if(this.ready)await this.loadRules();
+     if(f.sku){this.active=this.zero=false;this.q=f.sku;this.choose([]);}
+     this.msg='✓ Сохранено';this.$refs.card.close();
+   }catch(e){this.failure=(partial?'Часть данных сохранена. ':'')+e.message;}
+   finally{if(partial){this.rebuild();this.$emit('saved');}this.busy=false;}
+ },
+   format(x){return x==null?'':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:6});},
+   choose(path){this.foldersOpen=false;this.path=path;this.expanded[JSON.stringify(path)]=true;this.page=0;this.turn(0);},
+   turn(n){this.page+=n;this.$el.querySelector('.pt-scroll')?.scrollTo(0,0);},
+   reset(){this.q='';this.active=this.zero=false;this.expanded={};this.choose([]);},
+   cancel(r,input){delete this.drafts[r.key];input.value=this.format(r.value);input.blur();},
+   async save(r,input){
+     if(this.pending.has(r.key)||!(r.key in this.drafts))return;
+     const raw=input.value.trim().replace(/\s/g,'').replace(',','.');
+     if(!/^\d+(\.\d{1,6})?$/.test(raw)||!Number.isFinite(+raw)){
+       this.saveFailed=true;this.error='Цена не сохранена. Введите число от нуля. Прежнее значение восстановлено.';this.cancel(r,input);return;
+     }
+     this.pending.add(r.key);this.msg='';this.error='';this.saveFailed=false;
+     try{
+       const {data}=await api.adminUpdate(r.t,r.id,{[r.field]:+raw});
+       r.record[r.field]=r.value=data[r.field];
+       const cached=lookups[r.t]?.find(x=>x.id==r.id);
+       if(cached)cached[r.field]=r.value;
+       this.$emit('saved');this.msg='✓ '+(r.sku||r.name)+' · '+this.format(r.value);
+     }catch(e){this.saveFailed=true;this.error='Не сохранено · '+(r.sku||r.name)+' · '+e.message;}
+     finally{delete this.drafts[r.key];this.pending.delete(r.key);input.value=this.format(r.value);}
+   }
+ },
  computed:{
+   visible(){return this.filtered.slice(this.page*60,this.page*60+60)},
+   current(){return this.visible.find(x=>x.key===this.selected)||this.visible[0]},
+   photo(){const r=this.current;return r?materialPhoto(r.sku,false,r.name,r.record.slot):{}},
+   paths(){return [...new Set(this.rows.map(r=>r.path.join(' › ')))]},
+   groupRows(){return this.filtered.filter(r=>r.eligible)},
    found(){const words=norm(this.q).split(/\s+/);return this.rows.filter(r=>(!this.active||!r.off)&&(!this.zero||!+r.value)&&words.every(w=>r.search.includes(w)));},
    filtered(){return this.found.filter(r=>this.path.every((s,i)=>r.path[i]===s));},
    pages(){return Math.ceil(this.filtered.length/60);},
@@ -123,27 +259,4 @@ export default {
    }
  },
  watch:{q(){this.choose([]);},active(){this.choose([]);},zero(){this.choose([]);},pages(n){this.page=Math.max(0,Math.min(n-1,this.page));}},
- methods:{
-   format(x){return x==null?'':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:6});},
-   choose(path){this.foldersOpen=false;this.path=path;this.expanded[JSON.stringify(path)]=true;this.page=0;this.turn(0);},
-   turn(n){this.page+=n;this.$el.querySelector('.pt-scroll')?.scrollTo(0,0);},
-   reset(){this.q='';this.active=this.zero=false;this.expanded={};this.choose([]);},
-   cancel(r,input){delete this.drafts[r.key];input.value=this.format(r.value);input.blur();},
-   async save(r,input){
-     if(this.pending.has(r.key)||!(r.key in this.drafts))return;
-     const raw=input.value.trim().replace(/\s/g,'').replace(',','.');
-     if(!/^\d+(\.\d{1,6})?$/.test(raw)||!Number.isFinite(+raw)){
-       this.saveFailed=true;this.error='Цена не сохранена. Введите число от нуля. Прежнее значение восстановлено.';this.cancel(r,input);return;
-     }
-     this.pending.add(r.key);this.msg='';this.error='';this.saveFailed=false;
-     try{
-       const {data}=await api.adminUpdate(r.t,r.id,{[r.field]:+raw});
-       r.value=data[r.field];
-       const cached=lookups[r.t]?.find(x=>x.id==r.id);
-       if(cached)cached[r.field]=r.value;
-       this.$emit('saved');this.msg='✓ '+(r.sku||r.name)+' · '+this.format(r.value);
-     }catch(e){this.saveFailed=true;this.error='Не сохранено · '+(r.sku||r.name)+' · '+e.message;}
-     finally{delete this.drafts[r.key];this.pending.delete(r.key);input.value=this.format(r.value);}
-   }
- }
 };

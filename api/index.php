@@ -120,6 +120,8 @@ $router->add('POST', '/hw-kits/{id}/coverage', HwKitController::coverage(...), '
 $router->add('POST', '/hw-kits/{id}/copy', HwKitController::copy(...), 'catalog');
 
 // Прайс номенклатуры: выгрузить / загрузить Excel; назначить поставщика отмеченным
+$router->add('GET', '/prices/rules', PriceController::rules(...), 'catalog');
+$router->add('POST', '/prices/rules', PriceController::setRules(...), 'catalog');
 $router->add('GET', '/prices/export', PriceController::export(...), 'catalog');
 $router->add('POST', '/prices/import', PriceController::import(...), 'catalog');
 $router->add('POST', '/prices/parse', PriceController::parse(...), 'catalog');

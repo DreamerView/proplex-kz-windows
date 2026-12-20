@@ -1,4 +1,4 @@
-import {proplex,drawing} from './proplex.js';
+import {sectionOf,drawing} from './proplex.js';
 import {partIcon,agbLook} from './hwkit/parts.js';
 // ПРОПЛЕКС BASIS, ссылки по артикулам из каталога производителя.
 // Печать и экспорт используют только локальные ресурсы.
@@ -41,15 +41,15 @@ const hardware=new Map(Object.entries({
 }));
 export function materialPhoto(sku,full=false,name='',slot=''){
   const key=String(sku||'').trim().toUpperCase();
-  const px=proplex(key);
-  if(px)return {kind:(px.img?'Иллюстрация':'Схема')+' ПРОПЛЕКС · 2025 · лист '+px.page,src:drawing(px),model:!!px.polys};
+  const hit=sectionOf(key,name),px=hit?.part;
+  if(px)return {kind:hit.example?"Пример сечения · точный артикул в буклете не найден":(px.img?'Иллюстрация':'Схема')+' ПРОПЛЕКС · 2025 · лист '+px.page,src:drawing(px),model:!!px.polys};
   if(sections.has(key)){
     const [source,data]=sections.get(key);
     return {kind:'Техкаталог '+source,src:'data:image/webp;base64,'+data};
   }
   if(shapes.has(key))return {kind:'Сечение из каталога',src:new URL('../img/profile/'+(full?'alu':'alu-b')+'/'+encodeURIComponent(key)+'.png',import.meta.url).href};
   if(hardware.has(key))return {kind:'Изображение детали AGB',src:new URL('../img/hw/'+hardware.get(key)+'.webp',import.meta.url).href};
-  return diagram(key,name) || example(key,name,slot) || {kind:'',src:''};
+  return fastener(key,name) || diagram(key,name) || example(key,name,slot) || {kind:'',src:''};
 }
 import {reinfSvg} from './section.js';
 
@@ -87,4 +87,21 @@ function diagram(key,name){
     <rect x="28" y="28" width="22" height="64" fill="none" stroke="${line(3)}" stroke-width="5"/>
     <path d="M54 55v13" stroke="#435060" stroke-width="3"/>
     </svg>`,'Схема расположения · синим выделена деталь. Точного сечения в каталоге нет.');
+}
+
+function fastener(key,name){
+ const s=key+' '+name;
+ if(/ПЛ-М|металл пилястр/i.test(s)){
+  const m=s.match(/(\d+)\s*[xх×]\s*(\d+)/i);
+  return svgImage('<svg viewBox="0 0 100 110"><path fill="#425c74" fill-rule="evenodd" d="M12 7H88V95H12Z M19 14V88H81V14Z"/><text x="50" y="108" text-anchor="middle" font-size="12">'+(m?m[1]+'×'+m[2]:'')+'</text></svg>','Схема трубы пилястры');
+ }
+ if(key==='ПЛ-90')return svgImage('<svg viewBox="0 0 100 100"><path d="M10 90V10H90V26H26V90Z" fill="none" stroke="#334c69" stroke-width="5"/></svg>','Условная схема угловой пилястры');
+ if(!/саморез|^СМ-|^AH-SCR/i.test(s))return null;
+ const m=s.match(/(\d+(?:[.,]\d+)?)\s*[xх×*]\s*(\d+(?:[.,]\d+)?)/i);
+ const drill=!/без (?:сверл|бур)/i.test(s)&&/(?:сверл|буром|бур\b)/i.test(s);
+ const end=Math.min(140,72+Number(m?.[2]?.replace(',','.')||20)*1.7);
+ let thread='';
+ for(let i=30;i<end-4;i+=6)thread+='M'+i+' 21l5 20';
+ const tip=drill?'M'+end+' 25h12l6 6-6 6h-12l7-6Z':'M'+end+' 25l15 6-15 6Z';
+ return svgImage('<svg viewBox="0 0 165 70"><g fill="#8295a7" stroke="#263f58" stroke-width="2"><rect x="24" y="25" width="'+(end-24)+'" height="12"/><path d="M7 14H15L29 25V37L15 48H7Z M7 28H16V34H7"/><path d="'+thread+'"/><path d="'+tip+'"/></g><text x="80" y="62" text-anchor="middle" font-size="16">'+(m?m[1]+'×'+m[2]:'')+'</text></svg>','Схема самореза · '+(drill?'со сверлом':/без (?:сверл|бур)/i.test(s)?'без сверла':'тип наконечника не указан'));
 }

@@ -7509,3 +7509,58 @@ dialog.pvc-thresholds .setting {font-size:12px}
 .px-enlarged::backdrop {background:#10293d99}
 .px-enlarged button {position:absolute;top:6px;right:6px}
 @media(max-width:760px){.price-tree .pt-scroll{max-height:54dvh}.price-tree .pt-scroll input{font-size:16px}}
+
+/* Компактные кнопки количества и масштаба */
+.stage .prod-step {width:min(100%,84px);justify-self:center;margin-inline:auto;grid-template-columns:21px minmax(0,1fr) 21px}
+.stage .prod-step button,.stage .prod-step input[type=number]{height:23px;font-size:13px}
+.stage .tablet-zoom button{width:32px;min-height:32px;height:32px;font-size:17px;border-radius:8px}
+.px-line select.px-metal{width:auto;max-width:100%;padding:4px;font-size:12px}
+@media(pointer:coarse){.stage .prod-step button,.stage .prod-step input[type=number]{height:28px;font-size:16px}.stage .prod-step{grid-template-columns:26px minmax(0,1fr) 26px;width:min(100%,92px)}}
+
+/* Unified price editor */
+.price-tree .pt-grid{grid-template-rows:auto auto minmax(0,1fr) auto}
+.pt-side{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;gap:6px}
+.pt-preview{display:grid;gap:3px;padding:7px;border:1px solid var(--line);border-radius:7px;overflow:auto;max-height:33dvh;overflow-wrap:anywhere}
+.pt-preview img,.pt-card img{width:100%;height:clamp(66px,14dvh,160px);object-fit:contain;background:white}
+.pt-preview small{color:var(--c-muted)}
+.pt-tools{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:4px}
+.pt-tools button,.pt-edit{cursor:pointer;font:inherit;color:inherit;background:transparent;border:0;padding:0;text-align:left}
+.pt-tools button{border:1px solid var(--line);border-radius:5px;padding:5px 8px;font-weight:600}
+.pt-tools button:disabled{opacity:.45;cursor:default}
+.pt-tools button:hover:enabled,.pt-tools button:first-child,.pt-edit:hover{color:var(--c-primary)}
+.price-tree .pt-scroll table{min-width:540px;font-size:12px}
+.price-tree .pt-scroll :is(th,td){border-right:1px solid var(--line);padding:2px 6px}
+.price-tree .pt-scroll th{padding-block:6px;background:var(--c-surface,#fff)}
+.price-tree .pt-scroll th:first-child{width:16%}
+.price-tree .pt-scroll td:first-child{font-size:11px;font-weight:500}
+.price-tree .pt-scroll th:nth-child(4){width:64px}
+.price-tree .pt-scroll th:last-child{width:128px}
+.price-tree .pt-scroll tr :is(th,td):is(:nth-child(3),:nth-child(4)){text-align:center}
+.price-tree .pt-scroll small{display:inline;margin-left:6px}
+.price-tree .pt-scroll input{padding:3px 4px}
+.pt-scroll tr.picked{background:color-mix(in srgb,var(--c-primary) 10%,transparent);box-shadow:inset 3px 0 var(--c-primary)}
+.pt-edit{overflow-wrap:anywhere}
+.pt-card{width:min(390px,94vw);max-height:90dvh;overflow:auto;padding:16px;background:var(--c-surface,#fff);color:inherit;border:1px solid var(--line);border-radius:12px;margin:auto}
+.pt-card::backdrop{background:#11243c55}
+.pt-card form,.pt-card label:not(:has(input[type=checkbox])){display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.pt-card :is(input:not([type=checkbox]),select){width:100%;min-width:0;font:inherit;border:1px solid var(--line);border-radius:5px;padding:7px;color:inherit;background:inherit}
+.pt-card small{color:var(--c-muted);font-size:11px}
+.pt-card [role=alert]{color:#c34020}
+@media(max-width:760px){.pt-preview{display:none}.pt-side{display:contents}.pt-tools button{min-height:32px}.pt-card input:not([type=checkbox]){font-size:16px}}
+
+.px-grid section button.px-detail,.px-grid section img{display:block;line-height:0;flex:none}
+.px-grid section:first-child{min-width:0}
+.px-grid section:first-child>img,.px-grid section button.px-detail img{height:clamp(135px,30vh,280px)}
+.px-dialog{overflow-anchor:none;scrollbar-gutter:stable}
+@media(max-width:650px){.px-grid section:first-child>img,.px-grid section button.px-detail img{height:145px}.px-line{gap:5px 10px;font-size:12px}}
+
+@media(max-width:640px){
+ .price-tree .pt-scroll table{min-width:0;width:100%}
+ .price-tree .pt-scroll tr{grid-template-columns:minmax(0,1fr) 35px 48px minmax(93px,36%);padding:4px 2px}
+ .price-tree .pt-scroll td{padding:3px;min-width:0}
+ .price-tree .pt-scroll td:nth-child(2){border:0}
+ .price-tree .pt-scroll td:last-child{border:0;grid-column:4;grid-row:2}
+ .price-tree .pt-scroll label{gap:2px}
+ .price-tree .pt-scroll input{min-width:0;text-align:right}
+ .price-tree .pt-scroll small{font-size:10px}
+}

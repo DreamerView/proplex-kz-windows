@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS pw_price_rules (
+  price_key VARCHAR(100) NOT NULL PRIMARY KEY,
+  factor DECIMAL(9,4) NULL,
+  group_factor DECIMAL(9,4) NULL,
+  folder VARCHAR(512) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

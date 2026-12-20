@@ -152,6 +152,21 @@ final class Engine
     }
 
     /** Наценка, %: от 0 до 1000 (отрицательная дала бы цену ниже себестоимости и даже минус). */
+    private static function saleFactor(array $factors, array $row, ?array $article): float
+    {
+        $src=$row['src'] ?? [];
+        $to=$src['to'] ?? [];
+        $id=(int)($src['id'] ?? 0);
+        $ref=match ($src['type'] ?? '') {
+            'article','igu'=>!empty($article['reinf_cat_id']) ? 'reinf_catalog:'.$article['reinf_cat_id'].':price' : "articles:$id:price",
+            'hw_article'=>"hw_articles:$id:price",
+            'glass'=>"glass:$id:price_m2",
+            default=>isset($to['t'],$to['id'],$to['f']) ? $to['t'].':'.$to['id'].':'.$to['f'] : '',
+        };
+        if (!$ref && preg_match('/^hwi_(\d+)/',$row['key'],$m)) $ref='hw_items:'.$m[1].':price';
+        return (float)($factors[$ref] ?? 1);
+    }
+
     private static function clampMarkup(float $v): float
     {
         return max(0.0, min(1000.0, $v));
@@ -361,6 +376,8 @@ final class Engine
         $this->iguFinish(); // стеклопакеты своей сборки: спейсер, герметики, сито — строками раздела «Стеклопакеты»
 
         $area = max(0.01, $this->count['area_m2']);
+        $factors = method_exists($this->catalog,'saleFactors') ? $this->catalog->saleFactors() : [];
+        $extraSale = [];
         $materials = $labor = 0.0;
         $sections = ['product' => 0.0, 'glass' => 0.0, 'assembly' => 0.0, 'install' => 0.0];
         $bom = [];
@@ -421,6 +438,14 @@ final class Engine
             if ($row['no_price'] && empty($row['no_art'])) $this->noPrice[] = trim($row['group'] . ': ' . ($row['sku'] !== '' ? $row['sku'] . ' ' : '') . $row['name']);
             str_starts_with($row['group'], 'Работа') || $row['group'] === 'Монтаж: услуги' ? $labor += $row['cost'] : $materials += $row['cost'];
             $row['section'] = self::section($row['group']);
+            if ($factors) {
+                $factor = self::saleFactor($factors,$row,$packArt);
+                if ($factor !== 1.0) {
+                    $row['sale_factor'] = $factor;
+                    $sec = $row['section'];
+                    $extraSale[$sec] = ($extraSale[$sec] ?? 0) + $row['cost'] * ($factor - 1);
+                }
+            }
             $sections[$row['section']] = ($sections[$row['section']] ?? 0) + $row['cost'];
             $bom[] = $row;
         }
@@ -439,7 +464,8 @@ final class Engine
         }
         $cost = $materials + $labor;
         $price = 0.0;
-        foreach ($sections as $sec => $v) $price += $v * (1 + $markups[$sec] / 100);
+        $sectionPrice = fn($v,$sec) => ($v + ($extraSale[$sec] ?? 0)) * (1 + $markups[$sec] / 100);
+        foreach ($sections as $sec => $v) $price += $sectionPrice($v,$sec);
         $s = $this->sys;
 
         return [
@@ -494,8 +520,8 @@ final class Engine
                 'laminated' => $this->colored,
                 ...$this->physics($W, $H),
                 // Разбивка: себестоимость и цена (с наценкой своего раздела) — изделие, стеклопакеты, сборка, монтаж
-                'breakdown' => array_combine(array_keys($sections), array_map(fn($v, $sec) => ['cost' => round($v, 2), 'price' => round($v * (1 + $markups[$sec] / 100), 2),
-                    'cost_total' => round($v * $qty, 2), 'price_total' => round($v * (1 + $markups[$sec] / 100) * $qty, 2)],
+                'breakdown' => array_combine(array_keys($sections), array_map(fn($v, $sec) => ['cost' => round($v, 2), 'price' => round($sectionPrice($v,$sec), 2),
+                    'cost_total' => round($v * $qty, 2), 'price_total' => round($sectionPrice($v,$sec) * $qty, 2)],
                     $sections, array_keys($sections))),
             ],
             'system' => ['name' => $s['name'], 'kind' => $s['kind'], 'depth_mm' => (int)$s['depth_mm'], 'chambers' => (int)$s['chambers'], 'hw_axis' => (int)($s['hw_axis'] ?? 0) ?: null,
@@ -5854,7 +5880,7 @@ final class Engine
             }
             // pair_def — парами ли по настройкам (для переключателя «как в настройках»); pair_own — свой выбор изделия 1 | 2 | null:
             // он попадает в зафиксированный снимок, и по нему режут раскрой заказов, задание в цех и снабжение
-            $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces),
+            $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'thickness_mm' => $a['thickness_mm'] ?? null, 'whip' => $whip, 'pieces' => count($pieces),
                 'remnant_min' => $minTail, 'pvc_min_key' => isset($this->set[$pvcKey]) ? $pvcKey : null,
                 'lam_var' => $entry['var'] !== '' ? $entry['var'] : null,
                 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'saved_whips' => $r['saved_whips'] ?? 0, 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,

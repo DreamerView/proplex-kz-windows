@@ -50,3 +50,27 @@ export function extensionEnd(item,side){
  }).join('')+'"/>').join('');
  return 'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 1100" preserveAspectRatio="none" fill="#d6e3ee">'+paths+'</svg>')+'") center/100% 100% no-repeat #354758';
 }
+
+// The legacy database has system-level SKUs as well as catalogue codes.
+// A representative drawing must never replace the SKU used for ordering.
+export function sectionOf(sku,name=''){
+ const k=norm(sku).replace(/\s*\.\s*/g,'.').replace(/^(PRNO|PRN|PR|L|C)[ -]*(?=\d\.)/,'$1 ');
+ const exact=proplex(k);
+ if(exact)return {part:exact};
+ const alias={'PR 1.070.4':4,'PR 1.070':6,'PR 2.070.4':7,'PR 2.070.5':7,'PR 2.070':7,'ПЛ-60':53};
+ let id=alias[k];
+ if(/^ШТ-(58|70)/.test(k))id=k==='ШТ-70'?58:56;
+ if(/^(PR|L|C) 2\.(077|377)\b/.test(k))id=k.includes('377')?2:1;
+ if(/^(PR|L|C) [123]\./.test(k)&&/створк/i.test(name)&&id==null)id=/70|comfort|premium|hit/i.test(name)?7:1;
+ if(id!=null)return {part:catalog[id],example:true};
+}
+export function productSections(rows){
+ const out=new Map();
+ for(const row of rows||[]){
+  const match=sectionOf(row.sku,row.name);
+  if(!match)continue;
+  const i=catalog.indexOf(match.part);
+  if(!out.has(i))out.set(i,{...match,...row});
+ }
+ return out;
+}

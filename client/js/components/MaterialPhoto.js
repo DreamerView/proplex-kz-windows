@@ -4,7 +4,7 @@ import {basisImage,materialPhoto} from '../materialPhoto.js';
 import ProplexViewer from './ProplexViewer.js';
 export default {
   components:{ProplexViewer},
-  props:['sku','name','photos','slot'],
+  props:['sku','name','photos','slot','cuts'],
   template:`
     <button type="button" class="part-thumb" @click.stop="viewer.showModal()" :title="tip" :aria-label="tip+' '+(sku||name)">
       <img v-if="src && !broken" :src="src" alt="" loading="lazy" referrerpolicy="no-referrer" @error="failed">
@@ -16,7 +16,7 @@ export default {
       <img v-if="src && !broken" :src="src" loading="lazy" :alt="name" referrerpolicy="no-referrer" @error="failed">
       <p v-if="!src || broken">Нет изображения для этого артикула.</p>
       <small v-else>{{own?'Ваше фото':catalog?'Каталог ПРОПЛЕКС · BASIS':info.kind}}</small>
-      <proplex-viewer v-if="info.model" :sku="sku"/>
+      <proplex-viewer v-if="info.model" :sku="sku" :name="name" :cuts="cuts"/>
       <template v-if="sku">
         <label>Добавить фото для этой закупки<input type="file" accept="image/jpeg,image/png,image/webp" @change="attach"></label>
         <button v-if="own" class="link-btn" type="button" @click="remove">Убрать своё фото</button>

@@ -20,6 +20,49 @@ final class PriceController
 
     private static function t(string $n): string { return Database::table($n); }
 
+    public static function rules(Request $r): array
+    {
+        \App\Auth::need('cost');
+        return ['data' => Database::pdo()->query('SELECT * FROM '.self::t('price_rules'))->fetchAll()];
+    }
+
+    /** A folder operation affects the displayed selection at the moment of saving. */
+    public static function setRules(Request $r): array
+    {
+        \App\Auth::need('cost');
+        $in = $r->json();
+        $keys = $in['keys'] ?? [];
+        if (!is_array($keys) || !$keys || count($keys)>20000) throw new HttpException('Проверьте выбор позиций',422);
+        foreach ($keys as $key) {
+            if (!is_string($key) || !preg_match('/^(articles|hw_articles|reinf_catalog|glass|hw_kits|hw_options|colors|acc_colors|coatings|mosq_meshes|install_services|glass_bars|glass_options|hardware|hw_items):[1-9][0-9]{0,9}:(?:price[a-z_]*|cross_price)$/D',$key) || strlen($key)>100)
+                throw new HttpException('Неизвестная строка прайса',422);
+        }
+        $group = !empty($in['group']);
+        if (!$group && count($keys)!==1) throw new HttpException('Выберите одну позицию',422);
+        $col = $group ? 'group_factor' : 'factor';
+        if (!array_key_exists('factor',$in)) throw new HttpException('Нет коэффициента',422);
+        $v = $in['factor'];
+        if ($v!==null && (!is_numeric($v) || $v<1 || $v>9999 || round((float)$v,4)!=(float)$v))
+            throw new HttpException('Коэффициент от 1 до 9999, до четырёх знаков после запятой',422);
+        $folder = $in['folder'] ?? null;
+        if ($folder!==null && (!is_string($folder) || mb_strlen($folder)>500 || trim($folder)==='')) throw new HttpException('Проверьте название группы',422);
+        $pdo=Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $table=self::t('price_rules');
+            $q=$pdo->prepare("INSERT INTO $table (price_key,$col,folder) VALUES (?,?,?) ON DUPLICATE KEY UPDATE $col=VALUES($col)" .
+                ($group?'':', group_factor=IF(folder <=> VALUES(folder),group_factor,NULL),folder=VALUES(folder)'));
+            sort($keys);
+            foreach ($keys as $key) $q->execute([$key,$v,$group?null:$folder]);
+            \App\Audit::log('price_rules',null,'update','Прайс · '.count($keys).' поз. · '.($v===null?'по умолчанию':'×'.$v),['keys'=>$keys,$col=>$v,'folder'=>$folder]);
+            $pdo->commit();
+        } catch (\Throwable $ex) {
+            $pdo->rollBack();
+            throw $ex;
+        }
+        return ['ok'=>true];
+    }
+
     /** GET /prices/export?ids=1,2,3 — выгрузить прайс (без ids — вся номенклатура, кроме армирования). */
     public static function export(Request $r): never
     {

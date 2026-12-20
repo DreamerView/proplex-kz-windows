@@ -369,7 +369,7 @@ final class Auth
             $d['totals'] = $strip($d['totals'], ['materials', 'labor', 'cost', 'cost_m2', 'cost_total', 'markup_pct', 'markups', 'markup_avg_pct']);
             foreach ($d['totals']['breakdown'] ?? [] as $k => $b) $d['totals']['breakdown'][$k] = $strip($b, ['cost', 'cost_total']);
         }
-        if (isset($d['bom']) && is_array($d['bom'])) $d['bom'] = array_map(fn($b) => $strip($b, ['price', 'cost']), $d['bom']);
+        if (isset($d['bom']) && is_array($d['bom'])) $d['bom'] = array_map(fn($b) => $strip($b, ['price', 'cost', 'sale_factor']), $d['bom']);
         $d = $strip($d, ['items_cost', 'margin', 'profit', 'total_cost', 'costs_own', 'own_fix', 'own_pct', 'kit_cost']);
         return $d;
     }

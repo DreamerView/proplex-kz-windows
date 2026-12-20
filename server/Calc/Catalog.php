@@ -497,6 +497,15 @@ final class Catalog
         return (int)(array_column($this->rows('settings', '1 = 1'), 'id', 'skey')[$key] ?? 0);
     }
 
+    public function saleFactors(): array
+    {
+        if (!isset($this->cache['saleFactors'])) {
+            $sql='SELECT price_key, COALESCE(factor,group_factor,1) AS multiplier FROM '.Database::table('price_rules').' WHERE factor IS NOT NULL OR group_factor IS NOT NULL';
+            $this->cache['saleFactors']=array_column(Database::pdo()->query($sql)->fetchAll(),'multiplier','price_key');
+        }
+        return $this->cache['saleFactors'];
+    }
+
     public function settings(): array
     {
         return array_column($this->rows('settings', '1 = 1'), 'value', 'skey');

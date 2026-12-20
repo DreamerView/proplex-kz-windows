@@ -83,7 +83,7 @@ for(const [i,t] of doraExamples.entries()){
  }else assert(r.cuts.some(x=>x.role==='bead'));
 }
 
-php("App\\Database::pdo()->exec(\"UPDATE pw_settings SET value='manual' WHERE skey='static_wind_zone'\");App\\Database::pdo()->exec(\"UPDATE pw_settings SET value='600' WHERE skey='static_wind_pa'\");echo 1;");
+php("App\\Database::pdo()->exec(\"UPDATE pw_settings SET value='manual' WHERE skey='static_wind_zone'\");App\\Database::pdo()->exec(\"UPDATE pw_settings SET value='300' WHERE skey='static_wind_pa'\");echo 1;");
 for(const code of ['GF50-STD','AH-MQMK50-80']){
  const c=buildDoraExample(catalog,doraExamples[0]);
  c.system_id=catalog.systems.find(s=>s.code===code).id;
@@ -100,4 +100,14 @@ for(const code of ['GF50-STD','AH-MQMK50-80']){
  assert(r2.bom.some(x=>x.sku===best.best.sku && x.name.includes('×')));
  assert(!Object.values(r2.facade_choices||{}).some(x=>x.group===best.group));
  console.log('Replaced',code,best.best.sku);
+ if(code==='GF50-STD'){
+    c.extras.gf50_mullion='GF50.2001.XX'; c.width=5800;
+    c.root.sizes=[2200,1200,1200,1200];
+    const rail=Object.values(calc(c).facade_choices||{}).find(o=>o.role==='mullion' && o.best);
+    console.log('Rail',JSON.stringify(rail));
+    assert(rail);
+    c.extras.gf50_mullion=rail.best.sku;
+    assert(!Object.values(calc(c).facade_choices||{}).some(o=>o.role==='mullion'));
+ }
+
 }

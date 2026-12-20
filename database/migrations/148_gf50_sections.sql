@@ -31,3 +31,8 @@ SET a.dims=CASE a.sku
  WHEN 'GF50.2017.XX' THEN '50x226'
  ELSE a.dims END
 WHERE s.code='GF50-STD' AND a.role IN ('frame','mullion') AND COALESCE(TRIM(a.dims),'')='';
+-- Повторяем данные 119 только для стоек AL HAUSE со стенкой 2 мм, загруженных после обновления.
+UPDATE pw_articles a JOIN pw_systems s ON s.id=a.system_id
+SET a.j_cm4=CASE a.sku WHEN 'MQ-MK5080' THEN 61.6 WHEN 'MQ-MK50100' THEN 105.87 WHEN 'MQ-MK50120' THEN 165.5 END
+WHERE s.code LIKE 'AH-MQMK50-%' AND a.role='frame' AND a.thickness_mm=2 AND COALESCE(a.j_cm4,0)=0
+AND a.sku IN ('MQ-MK5080','MQ-MK50100','MQ-MK50120');

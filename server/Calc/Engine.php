@@ -1855,7 +1855,7 @@ final class Engine
                 if (!$v) $this->gf50Joint($art['sku'],2);
             }
             if ($art && !empty($art['dims'])) {
-                $size=str_replace(['x','х','*','×'],' × ',$art['dims']);
+                $size=preg_replace('/\s*[xх*×]\s*/u',' × ',$art['dims']);
                 $art['name']=($v?'Стойка ':'Ригель ').$art['sku'].' · '.$size.' мм';
                 $label=($v?'Стойка X ':'Ригель Y ').round($axis,1).' мм · '.$size.' мм';
             }
@@ -4486,6 +4486,13 @@ final class Engine
                 if ($gf) {
                     if ((int)$candidate['system_id']!==(int)$this->sys['id'] || !preg_match('/^GF50\\.([12]\\d{3})\\.XX$/D',$sku,$num)) continue;
                     if ($role==='mullion' && ((int)$num[1]<(in_array($joint,['5507','PP0455.50'],true)?2004:2003) || (int)$num[1]>2017)) continue;
+                }
+                if ($mq) {
+                    try {
+                        $depth=(int)substr($sku,7);
+                        $this->mqPart($depth,'CX');
+                        if ($role==='frame') $this->mqPart($depth,'-YM');
+                    } catch (HttpException) { continue; }
                 }
                 $j=(float)$candidate['j_cm4'];
                 if ($j*10000<$req['need'] || ($best && $j>=$best['j'])) continue;

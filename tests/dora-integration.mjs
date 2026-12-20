@@ -48,5 +48,30 @@ for(const [i,t] of doraExamples.entries()){
  assert(r.totals.cost>0);
  console.log('Parts',r.bom.map(x=>x.sku).filter(Boolean).join(' '));
  console.log('Alerts',r.warnings.join(' | ').slice(0,520));
- if(i===0)console.log('Cuts',JSON.stringify(r.cuts).slice(0,460));
+ const part=k=>r.bom.find(x=>x.sku===k);
+ const cut=k=>r.cuts.find(x=>x.sku===k);
+ assert(!r.warnings.some(x=>x.includes('нет артикула с ролью')),t.name);
+ if(i<5){
+   const ends=[32,32,18,12,40][i];
+   assert.equal(cut(t.extras.gf50_mullion).pieces*2,ends);
+   assert(part('19-1864')&&part(t.mm===32?'1181103':'1181102'));
+   assert(part('ISO4762-5.5x'+(t.mm===32?44:38)));
+   if(!i){
+     const a=cut('GF50.5004.00');
+     assert.equal(a.pieces,24);
+     assert.equal(a.whips,1);
+     assert(a.bars[0].pieces.every(p=>p.len===100));
+     assert.equal(cut('GF50.1004.XX').pieces,5);
+     assert(!part('5507')&&!part('PP0455.50')&&!part('GF50.4001.00'));
+     assert(r.warnings.some(x=>x.includes('нет карты стыка')));
+     console.log('Support',a.bars[0].free,a.kerf,a.trim);
+   }else{
+     const dry=i>=3;
+     assert.equal(+part('WN127-3.9x14').qty,ends*(dry?4:2));
+     if(dry){
+       assert.equal(cut('GF50.4001.00').pieces,ends);
+       assert.equal(+part('ISO4762-5.5x13').qty,ends*(i===3?2:3));
+     }else assert.equal(+part(t.extras.gf50_joint).qty,ends);
+   }
+ }else assert(r.cuts.some(x=>x.role==='bead'));
 }

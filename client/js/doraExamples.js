@@ -23,7 +23,7 @@ export const doraExamples=[
  door('DORO-CS45-D','CS45 · дверь наружу',950,2100,24,'door_out_r'),
  door('GOLD-45-D','45 · дверь внутрь',900,2100,24,'door_in_l'),
  door('DORO-AWD65-Z','AWD 65 Z · дверь внутрь',1000,2200,32,'door_in_r'),
- door('DORO-AWD65-T','AWD 65 T · дверь с фрамугой',1050,2550,32,'door_out_l',true)
+ door('DORO-AWD65-T','AWD 65 T · дверь наружу',1050,2250,32,'door_out_l')
 ];
 export function buildDoraExample(catalog,t){
  const s=catalog.systems.find(x=>x.code===t.code&&x.brand==='Dora'&&x.kind===t.kind);

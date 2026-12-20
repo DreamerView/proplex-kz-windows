@@ -1,3 +1,4 @@
+import {sectionCanvas} from '../sectionCanvas.js';
 import {ref,computed,watch,onBeforeUnmount,nextTick} from 'vue';
 import {catalog,proplex,drawing,extrudeSection} from '../proplex.js';
 
@@ -66,7 +67,12 @@ export default {
     });
     observer.observe(el);
     dispose=()=>{observer.disconnect();orbit.dispose();geo.dispose();materials.forEach(m=>m.dispose());renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();};
-   }catch(e){if(token===version)error.value='3D недоступно. Проверьте поддержку WebGL.';}
+   }catch(e){
+    if(token!==version)return;
+    host.value.replaceChildren();
+    const fallback=sectionCanvas(host.value,item.value);
+    home=fallback.reset;dispose=fallback.dispose;
+   }
   }
   function open(){id.value=Math.max(0,props.sku?catalog.indexOf(proplex(props.sku)):current.value[0]??0);nextTick(()=>{dialog.value.showModal();show();});}
   watch(id,show,{flush:'post'});onBeforeUnmount(clear);

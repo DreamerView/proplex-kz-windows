@@ -482,18 +482,41 @@ export default {
         <p v-else-if="hint" class="alert stage-err stage-hint">{{ hint }} <button type="button" class="link-btn" @click="hint = ''">понятно</button></p>
 
 
-              <article v-for="(w,i) in result?.warnings || []" :key="i"><b>{{w.includes('[j:') ? 'Стык · '+w.split('] ').slice(1).join('] ') : w}}</b><template v-if="facChoice(w)">
-                  <p>Требуется J ≥ {{facChoice(w).need}} см⁴ · {{facScope(facChoice(w))}}</p>
-                  <template v-if="facChoice(w).best">
-                    <button class="btn btn--sm" type="button" style="white-space:normal;height:auto;max-width:100%" :disabled="orderLocked || busy || stale || !!error" @click.stop="applyFacChoice(w)">
-                       Заменить на {{facChoice(w).best.sku}} · {{facChoice(w).best.dims}} мм · J {{facChoice(w).best.j}} см⁴
-                    </button>
-                    <p>Предварительно по ветровому прогибу. {{facChoice(w).best.analog?'J по аналогу. ':''}}{{facChoice(w).best.depth && facChoice(w).role==='mullion'?'Стойка в роли ригеля — согласуйте узел. ':''}}Проверьте опоры, вес стекла и соединения.</p>
+              <article v-for="row in checkRows" :key="row.text" :class="{'fac-compare':row.a}">
+                <template v-if="row.a">
+                  <strong>{{facScope(row.a)}}</strong>
+                  <div class="fc-current">
+                    <small>Сейчас · {{row.a.role==='frame'?'стойка':'ригель'}}</small>
+                    <b>{{row.a.from}} · {{row.a.dims.replace('.',',')}} мм</b>
+                    <span>{{facInfo(row.a,row.a.check.j)}}{{row.a.check.source==='analog'?' · J по аналогу':row.a.check.source==='box'?' · J по габариту':''}}</span>
+                  </div>
+                  <div>Прогиб <b>{{facNum(row.a.check.defl)}} мм</b> при допуске {{facNum(row.a.check.limit)}} мм. Нужно <b>J ≥ {{facNum(row.a.need)}} см⁴</b>.</div>
+                  <details><summary>Условия расчёта и оси ({{row.messages.length}})</summary>
+                    <div v-for="msg in row.messages" :key="msg" class="fc-case">
+                      <span>{{msg}}</span>
+                      <button v-if="issueSel(msg)!=null" type="button" class="link-btn" @click="workstation.close();goIssue(msg)">Показать на чертеже</button>
+                    </div>
+                  </details>
+                  <template v-if="row.a.options.length">
+                    <b>На что заменить · {{row.a.options.length}}</b>
+                    <span v-if="row.a.role==='mullion' && row.a.system!=='GF50-STD'">Варианты ниже — стойки в роли ригеля. Согласуйте узел и крепления.</span>
+                    <div class="fc-options">
+                      <div v-for="o in row.a.options" :key="o.sku" class="fc-pick">
+                        <div><b>{{o.sku}} · {{o.dims.replace('.',',')}} мм</b>
+                          <small>{{facInfo(o,o.j)}}{{o.analog?' · J по аналогу':''}}</small>
+                        </div>
+                        <button type="button" class="btn btn--sm" :disabled="orderLocked || busy || stale || !!error" :aria-label="'Заменить '+row.a.from+' на '+o.sku+' · '+facScope(row.a)" @click.stop="applyFacChoice(row.text,o.sku)">Заменить</button>
+                      </div>
+                    </div>
+                    <small>Подбор по ветровому прогибу. Проверьте опоры, вес стекла и соединения.</small>
                   </template>
-                  <p v-else>Среди доступных сечений с указанным J подходящего нет. Проверьте пролёт и схему опор.</p>
-                </template><p v-else>{{issueHelp(w)}}</p>
-                <button type="button" v-if="!facChoice(w)?.best" class="btn btn--sm" @click.stop="fixIssue(w)">{{issueAction(w)[1]}}</button>
-                <button v-if="issueSel(w)!=null && issueAction(w)[0]!=='draw' && issueAction(w)[0]!=='price'" type="button" class="btn btn--sm" @click="workstation.close(); goIssue(w)">Показать на чертеже</button>
+                  <p v-else>Нет доступной замены с требуемым J и необходимыми соединителями. Проверьте пролёт и схему опор.</p>
+                </template>
+                <template v-else>
+                  <b>{{row.text.includes('[j:') ? 'Стык · '+row.text.split('] ').slice(1).join('] ') : row.text}}</b><p>{{issueHelp(row.text)}}</p>
+                  <button type="button" class="btn btn--sm" @click.stop="fixIssue(row.text)">{{issueAction(row.text)[1]}}</button>
+                  <button v-if="issueSel(row.text)!=null && issueAction(row.text)[0]!=='draw' && issueAction(row.text)[0]!=='price'" type="button" class="btn btn--sm" @click="workstation.close(); goIssue(row.text)">Показать на чертеже</button>
+                </template>
               </article>
               <button v-if="error || draftError || hint" type="button" class="btn" @click="fixIssue(error||draftError||hint)">{{issueAction(error||draftError||hint)[1]}}</button>
             </template>
@@ -653,8 +676,8 @@ export default {
                 <option value="v">Все стойки</option><option value="h">Все ригели</option>
                 <option v-for="bar in axes" :key="bar.axis_key" :value="bar.axis_key">{{bar.dir==='v'?'Стойка X':'Ригель Y'}} {{bar.axis}} мм · {{bar.sku}} {{bar.dims?.replace("x"," × ")}} мм</option>
               </select></label>
-              <label>Глубина <select :value="design.depth?.[axisPick]||0" @change="setDepth(+$event.target.value)">
-                <option value="0">По системе / группе</option><option v-for="d in [80,100,120]" :key="d" :value="d">50 × {{d}} мм</option>
+              <label>Глубина <select :value="design.depth?.[axisPick]||0" @change="setDepth($event.target.value.includes('-')?$event.target.value:+$event.target.value)">
+                <option value="0">По системе / группе</option><option v-for="d in [80,100,120]" :key="d" :value="d">50 × {{d}} мм · 2 мм</option><option v-if="String(design.depth?.[axisPick]).endsWith('-1.7')" :value="design.depth[axisPick]">50 × {{parseInt(design.depth[axisPick])}} мм · 1,7 мм</option>
               </select></label>
               <template v-if="geo?.facade_nodes?.length">
                 <label>Узел <select aria-label="Пересечение" v-model="nodePick">
@@ -4879,19 +4902,34 @@ export default {
       const a=result.value?.facade_choices?.[w];
       return a && a.system===curSys.value?.code && !c.value?.root?.join ? a : null;
     }
+    const facNum=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:3});
+    const facInfo=(o,j)=>['J '+facNum(j)+' см⁴',o.wall?'стенка '+facNum(o.wall)+' мм':'',o.kg?facNum(o.kg)+' кг/м':''].filter(Boolean).join(' · ');
+    const checkRows=computed(()=>{
+      const groups=new Map(),rows=[];
+      for(const text of result.value?.warnings||[]){
+        const choice=facChoice(text);
+        const a=choice?.check && Array.isArray(choice.options)?choice:null;
+        if(a && groups.has(a.group)){groups.get(a.group).messages.push(text);continue;}
+        const row={text,a,messages:[text]};
+        if(a)groups.set(a.group,row);
+        rows.push(row);
+      }
+      return rows;
+    });
     function facScope(a){
-      if(a.system==='GF50-STD')return a.role==='frame'?'все стойки изделия':'все ригели изделия';
-      return (a.role==='frame'?'стойки по оси X ':'ригели по оси Y ')+a.group.slice(1)+' мм';
+      if(a.system==='GF50-STD')return a.role==='frame'?'Все стойки изделия':'Все ригели изделия';
+      return (a.role==='frame'?'Стойки по оси X ':'Ригели по оси Y ')+facNum(a.group.slice(1))+' мм';
     }
-    function applyFacChoice(w){
+    function applyFacChoice(w,sku){
       const a=facChoice(w);
-      if(!a?.best||orderLocked.value||busy.value||stale.value||error.value)return;
+      const next=a?.options?.find(o=>o.sku===sku);
+      if(!next||orderLocked.value||busy.value||stale.value||error.value)return;
       if(a.system==='GF50-STD'){
         if((c.value.extras.gf50_joint||'')!==a.joint)return;
-        c.value.extras['gf50_'+a.role]=a.best.sku;
+        c.value.extras['gf50_'+a.role]=next.sku;
         if(a.role==='mullion'&&!a.joint)hint.value='Выберите соединение ригеля в каталоге Dora.';
-      }else if(mqDesign.value && a.best.depth && axes.value.some(b=>b.axis_key===a.group && b.sku===a.from)){
-        saveDesign('depth',{...design.value.depth,[a.group]:a.best.depth});
+      }else if(mqDesign.value && next.depth && axes.value.some(b=>b.axis_key===a.group && b.sku===a.from)){
+        saveDesign('depth',{...design.value.depth,[a.group]:next.setting});
       }
     }
     function issueHelp(w){
@@ -6970,7 +7008,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     }
     watch([() => c.value, () => c.value?.system_id],()=>{sectionRole.value='';workstation.value?.close();nodeEdit.value=false;grid.widths=grid.heights='';meetingOpen.value=false;axisPick.value='v';grid.note='';});
     const workstation=ref(null), panel=ref('size'), nodeEdit=ref(false);
-    const issueCount=computed(()=>Number(!!error.value)+Number(!!draftError.value)+Number(!!hint.value&&!error.value)+(result.value?.warnings?.length||0));
+    const issueCount=computed(()=>Number(!!error.value)+Number(!!draftError.value)+Number(!!hint.value&&!error.value)+checkRows.value.length);
     function showPanel(which){
       sizeText.width=sizeText.height=null;
       sizeNote.value='';
@@ -8217,7 +8255,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { facChoice,facScope,applyFacChoice,doraExamples,openDoraExample,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { checkRows,facNum,facInfo,facScope,applyFacChoice,doraExamples,openDoraExample,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

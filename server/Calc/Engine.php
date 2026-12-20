@@ -1810,7 +1810,7 @@ final class Engine
         $mq = str_starts_with($s['code'] ?? '', 'AH-MQMK50-');
         $cfg = $this->c['extras']['facade_design'] ?? [];
         $gf67 = $s['code']==='GF50-STD';
-        if ($gf67 && is_array($cfg)) $cfg=array_intersect_key($cfg,['levels'=>1,'system'=>1]);
+        if ($gf67 && is_array($cfg)) $cfg=array_intersect_key($cfg,['levels'=>1,'system'=>1,'cross'=>1]);
         if ((!$mq && !$gf67) || !is_array($cfg) || ($cfg['system'] ?? '') !== $s['code'] || !empty($this->c['root']['join'])) $cfg = [];
         $levels = trim((string)($cfg['levels'] ?? ''));
         $levels = $levels === '' ? [] : preg_split('/[ ,;]+/', $levels);
@@ -1853,6 +1853,10 @@ final class Engine
             }
             if ($this->sys['code']==='GF50-STD' && $art) {
                 if ($v && $len>CutOptimizer::whipFor($art,$this->set)-$ta-$tb) throw new HttpException('GF50 · укажите отметки стыков стоек в пределах хлыста с торцовкой',422);
+                if ($len<30) throw new HttpException("GF50 · слишком короткий участок по оси $axis",422);
+                if (!$v) foreach ([$art,$press,$cap] as $part)
+                    if ($part && ($part===$art?$len:$face)>CutOptimizer::whipFor($part,$this->set)-$ta-$tb)
+                        throw new HttpException("GF50 · ригель Y $axis мм длиннее хлыста с торцовкой. Верните сквозную стойку или разделите пролёт.",422);
                 $gfBars[]=[$v,$art['sku'],$face];
                 if (!$v) $this->gf50Joint($art['sku'],2);
             }
@@ -1894,15 +1898,18 @@ final class Engine
         $segments=[];
         foreach ($posts as [$a,$f,$t]) {
             $start=$f;
-            if ($mq && $a>$x+$fh && $a<$x+$w-$fh) foreach ($runs as [$b,$left,$right]) {
+            if (($mq || $gf67) && $a>$x+$fh && $a<$x+$w-$fh) foreach ($runs as [$b,$left,$right]) {
                 if ($left >= $a-$eps || $right <= $a+$eps || $b<=$f+$eps || $b>=$t-$eps) continue;
                 $top=abs($b-$y-$fh/2)<$eps;
                 $bottom=abs($b-$y-$h+$fh/2)<$eps;
                 if ($bottom && array_filter($this->fac['void'],fn($z)=>$a>=$z[0]-$eps && $a<=$z[1]+$eps)) continue;
+                if ($gf67 && ($top || $bottom)) continue;
                 $id=round($a,1).'@'.round($b,1);
                 $through=($cfg['cross'][$id]??($top && $t<$y+$h-$eps?'h':'v'))==='h';
                 $this->geo['facade_nodes'][]=['x'=>$a,'y'=>$b,'id'=>$id,'through'=>$through?'h':'v'];
                 if (!$through) continue;
+                if ($gf67) $this->warnOnce('GF50 · сквозной ригель разрывает стойку. Листы 7-1…7-3 описывают торец ригеля, крепёж разрезанной стойки не учтён. До производства согласуйте узел, опоры и передачу нагрузки.');
+
                 if (!$top) $segments[]=[$a,$start,$b];
                 $start=$bottom?$t:$b;
             }
@@ -2774,7 +2781,10 @@ final class Engine
         // Фасад: штапика нет — заполнение держат прижимная планка и крышка (они идут по брусьям); под заполнение — 2 опоры по толщине
         $fac = $this->isFacade();
         if ($fac && ($s['code'] ?? '') === 'GF50-STD') {
-            $this->gf50Glass((float)$glass['thickness'], $gw, $gh);
+            $kg=(float)($glass['weight_m2']??0)*$area;
+            if ($kg<=0) $this->warnOnce('GF50 · не задана масса заполнения. Подбор опор не проверен.');
+            if ($kg>500) $this->warnOnce('GF50 · заполнение '.$gw.' × '.$gh.' мм ≈ '.round($kg,1).' кг. '.($kg>1000?'Превышен предел 1000 кг из листа 2-4. ':'').'Свыше 500 кг нужны натурные испытания и специальный расчёт. Опоры проверить по 2-2 и 7-6, стандартные опоры в расчёт не включены.');
+            $this->gf50Glass((float)$glass['thickness'], $gw, $gh, $kg>500);
         } elseif ($fac && !empty($this->roles['bead'])) {
             $sup = $this->pick('bead', (int)$glass['thickness']);
             foreach ([1, 2] as $_) $this->profileArticle($sup, self::FAC_SUPPORT, 'Опора стеклопакета', false, 90);
@@ -6098,7 +6108,7 @@ final class Engine
     }
 
     /** Толщина конкретной ячейки, GF50 5-1. Два вертикальных и два горизонтальных участка. */
-    private function gf50Glass(float $mm, float $w, float $h): void
+    private function gf50Glass(float $mm, float $w, float $h, bool $heavy): void
     {
         if ($mm < 4 || $mm > 62 || $mm !== floor($mm) || (int)$mm % 2 !== 0) {
             throw new HttpException("GF50 · для $mm мм нет строки в таблице 5-1. Нужна чётная толщина 4–62 мм.",422);
@@ -6108,6 +6118,7 @@ final class Engine
         $this->doraPart('19-'.(1870 - $i % 3), 2*$h/1000, 'GF50 · уплотнение по стойкам, без припуска');
         $this->doraPart('19-'.(1867 - $i % 3), 2*$w/1000, 'GF50 · уплотнение по ригелям, без припуска');
         $this->gfGlass[(int)$mm]=true;
+        if ($heavy) return;
         if ($w>=1000 && $w<=2000) {
             $width=[10,14,20,26,32,38,44,50,56,62][$g];
             $this->doraPart("GF50-PAD-{$width}x3-L100",$g===0?4:2,'GF50 · опорные подкладки 3 мм, предварительно по 5.1-1');

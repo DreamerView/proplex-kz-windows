@@ -282,6 +282,7 @@ $router->add('POST', '/me/lessons/{id}/done', CabinetController::lessonDone(...)
 $router->add('GET', '/me/tests/{id}', CabinetController::test(...));
 $router->add('POST', '/me/tests/{id}', CabinetController::submit(...));
 // Файлы: загрузка кусками (фото, удостоверение, медиа уроков) и выдача с проверкой прав
+$router->add('GET', '/manufacturer-manuals', fn()=>FileController::manuals());
 $router->add('POST', '/files/chunk', FileController::chunk(...));
 $router->add('GET', '/files/{id}', FileController::show(...));
 $router->add('DELETE', '/files/{id}', FileController::destroy(...));

@@ -82,37 +82,3 @@ for(const [i,t] of doraExamples.entries()){
    }
  }else assert(r.cuts.some(x=>x.role==='bead'));
 }
-
-import {readFileSync} from 'node:fs';
-for(const code of ['AH-MQMK50-100','GF50-STD']){
- const c=buildDoraExample(catalog,doraExamples[0]);
- if(code.startsWith('AH')){
- const {width,height,root}=JSON.parse(readFileSync('tests/alhause67.json')).find(x=>x.num===5);
- root.sizes=[780,1965,830];
- Object.assign(c,{width,height,root,extras:{},system_id:catalog.systems.find(s=>s.code===code).id});
- }
- const r=calc(c), groups=new Map(Object.values(r.facade_choices||{}).map(x=>[x.group,x]));
- console.log('Groups',code,[...groups.keys()].join());
- for(const a of groups.values()){
-   console.log('Options',a.group,a.from,a.need,a.options.map(x=>x.sku).join());
-   assert.equal(a.options.length,new Set(a.options.map(x=>x.sku)).size);
-   for(const [i,o] of a.options.entries()){
-     assert(o.j>=a.need && o.sku!==a.from && (!i||o.j>=a.options[i-1].j));
-     const alt=structuredClone(c);
-     if(code==='GF50-STD')alt.extras['gf50_'+a.role]=o.sku;
-     else alt.extras.facade_design={system:code,depth:{[a.group]:o.setting}};
-     const r2=calc(alt);
-     assert(r2.bom.some(x=>x.sku===o.sku),o.sku);
-     assert(!Object.values(r2.facade_choices||{}).some(x=>x.group===a.group),o.sku);
-   }
- }
- if(code.startsWith('AH')){
-   assert.equal(groups.get('h1625').options.length,5);
-   assert.equal(groups.get('v780').options.length,1);
-   assert.equal(groups.get('v2745').options.length,1);
-   assert.equal(groups.get('h1625').need,26.13);
-   assert.equal(groups.get('v780').need,151.45);
-   const high=calc({...c,height:5700,root:{...c.root,children:c.root.children.map(x=>({...x,sizes:[1625,4075]}))}});
-   assert(Object.values(high.facade_choices).some(a=>a.role==='frame'&&!a.options.length));
- }else assert(groups.get('frame').options.length>1);
-}

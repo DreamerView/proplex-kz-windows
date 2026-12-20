@@ -7013,3 +7013,31 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
  .quick-fields .ctor-bar__main > .quick-total { display:flex; align-items:center; justify-content:space-between; padding-inline:12px; }
  .quick-fields .qc-groups button { font-size:11px; flex:1 1 auto; }
 }
+
+/* 207 — параметры и диагностика поверх чертежа */
+.ctor .stage__bar .fg-open { background:var(--c-primary-soft);color:var(--c-primary);font-weight:700;white-space:nowrap;padding:5px 8px;min-height:34px }
+.fg-modal { margin:auto; padding:0; width:min(560px,95vw); max-width:95vw; max-height:90dvh; background:var(--c-surface); color:inherit; border:1px solid var(--c-border); border-radius:16px; box-shadow:0 18px 60px #10284033 }
+.fg-modal::backdrop { background:#0e233c66 }
+.fg-content { overflow:auto;max-height:88vh;max-height:88dvh;overscroll-behavior:contain;padding:0 16px 16px;overflow-wrap:anywhere }
+.fg-content header { display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:3;background:var(--c-surface);padding:12px 0;gap:8px }
+.fg-content article { border-top:1px solid var(--c-border);padding:12px 0;font-size:14px }
+.fg-content article p { margin:5px 0;color:var(--c-muted) }
+.ctor .fg-modal .ag-grid { max-height:none;overflow:visible;width:100%;gap:9px }
+.fg-modal .alu-guide { font-size:14px }
+.fg-modal .alu-guide select { min-width:0;max-width:100% }
+.fg-builder { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:center;width:100%;padding-bottom:12px;border-bottom:1px solid var(--c-border) }
+.fg-builder .fg-all { grid-column:1/-1 }
+.fg-builder input[type=text] { width:100% }
+.fg-builder svg {width:100%;height:125px;background:var(--c-primary-soft);border-radius:6px;padding:6px }
+.ctor .fg-builder .fg-build { background:var(--c-primary);color:white;min-height:40px;font-weight:700 }
+.fg-builder button:disabled {opacity:.5;cursor:default}
+.ctor .fg-issues { position:fixed;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:35;white-space:nowrap;background:#ffefd6;color:#813500;border:1px solid #efb671;box-shadow:0 3px 12px #1229501a;border-radius:20px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer }
+.ctor .fg-error { color:white;background:#a12820;border-color:#a12820 }
+@media(max-width:600px){.ctor .stage__bar .fg-open{font-size:12px;padding:4px}.fg-open span{display:none}.fg-content{padding-inline:10px}.fg-modal .alu-guide{font-size:13px}}
+
+.ctor .stage__canvas > .drawing-wrap { width:auto }
+.fg-tools { position:absolute;z-index:8;top:6px;left:5px;max-width:calc(100% - 50px);display:flex;align-items:center;gap:3px;flex-wrap:wrap;font-size:12px }
+.fg-tools button { color:var(--c-primary);border:1px solid var(--c-border);background:var(--c-surface);border-radius:7px;cursor:pointer;min-height:34px;padding:5px 8px;font-weight:600;touch-action:manipulation }
+.fg-tools button:hover { background:var(--c-primary-soft) }
+.fg-tools small {padding:5px;background:var(--c-surface);border-radius:6px}
+@media(max-width:600px){.fg-tools button{font-size:11px;padding:4px}.ctor .stage__bar .show-more-tools {flex:0 0 auto;width:auto;padding-inline:4px}.ctor .stage__bar .fg-open{flex:0 0 auto}.ctor .fg-issues{left:auto;right:10px;transform:none}}

@@ -1,3 +1,4 @@
+import { planGrid, gridTree, solution } from '../facadeGrid.js';
 import { draftScope } from '../draftScope.js';
 import { compactQty, materialList, orderQty, stepFor, priceSum } from '../materialList.js';
 import { whipPurchase } from '../whipPurchase.js';
@@ -465,7 +466,25 @@ export default {
       <!-- Центр: чертёж -->
       <section class="stage" :class="{ 'is-full': fullView }">
         <system-trial v-if="trial" v-bind="trial" @close="trial = null" @refresh="refreshAll(false)"/>
-        <div ref="priceDock" class="qc-dock qc-top-dims" role="group" aria-label="Размеры изделия">
+        <dialog ref="workstation" class="fg-modal" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
+          <div class="fg-content">
+            <header><strong id="fg-title">{{panel==='issues'?'Проверка расчёта':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
+            <template v-if="panel==='issues'">
+        <p v-if="draftError" role="alert" class="alert alert--error stage-err">{{ draftError }}</p>
+        <p v-if="error" class="alert alert--error stage-err">{{ error }} <strong>{{ solution(error) }}</strong>
+          <button v-if="lastGood" type="button" class="btn btn--sm btn--ghost" @click="restoreGood(); workstation.close()" title="Вернуть последнюю конструкцию, которая рассчиталась">↺ Вернуть как было</button>
+          <button v-else-if="draftRestored && !multiSave" type="button" class="btn btn--sm btn--ghost" @click="dropDraft(); workstation.close()">↺ Вернуть сохранённый</button>
+          <button v-else type="button" class="btn btn--sm btn--ghost" @click="applyTemplate(TEMPLATES[0]); workstation.close()">Начать с простого окна</button></p>
+        <p v-else-if="hint" class="alert stage-err stage-hint">{{ hint }} <button type="button" class="link-btn" @click="hint = ''">понятно</button></p>
+
+
+              <article v-for="(w,i) in result?.warnings || []" :key="i"><b>{{w}}</b><p>{{solution(w)}}</p>
+                <button v-if="issueSel(w)!==null" type="button" class="btn btn--sm" @click="workstation.close(); goIssue(w)">Показать на чертеже</button>
+              </article>
+              <button type="button" class="btn" @click="showPanel('size')">{{isFacadeSystem?'Открыть фасад':'Открыть размеры'}}</button>
+            </template>
+            <template v-else>
+        <div class="qc-dock qc-top-dims" role="group" aria-label="Размеры изделия">
           <div class="qc-dims" :class="{ 'qc-pair': stripOn }">
             <span class="qc-cap">Ширина, мм</span><span class="qc-cap">Высота, мм</span><span v-if="!stripOn" class="qc-cap">Кол-во, шт</span>
           <template v-if="c.item">
@@ -478,9 +497,9 @@ export default {
           </template>
           <template v-else>
           <template v-if="c.size_mode !== 'opening'">
-            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="300" :max="mqDesign ? 20000 : 6000" step="1" :value="c.width" @change="setSize('width', $event.target.value)" title="Ширина изделия, мм">
+            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="300" :max="mqDesign ? 20000 : 6000" step="1" :value="sizeText.width ?? c.width" @input="sizeText.width=$event.target.value" @blur="commitSize('width')" title="Ширина изделия, мм">
             <span class="x">×</span>
-            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="300" :max="mqDesign ? 20000 : 6000" step="1" :value="c.height" @change="setSize('height', $event.target.value)" title="Высота изделия, мм">
+            <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="300" :max="mqDesign ? 20000 : 6000" step="1" :value="sizeText.height ?? c.height" @input="sizeText.height=$event.target.value" @blur="commitSize('height')" title="Высота изделия, мм">
           </template>
           <template v-else>
             <input inputmode="numeric" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" type="number" min="400" :max="mqDesign ? 21000 : 7000" step="1" v-model.lazy.number="c.opening.w" title="Ширина проёма, мм">
@@ -498,6 +517,7 @@ export default {
             </div>
 
           </div>
+          <small class="ag-check" role="alert" v-if="sizeNote">{{sizeNote}}</small>
           <div v-if="doorPair" class="door-widths">
             <label v-for="leaf in doorPair" :key="leaf.path" :title="leaf.side + ' створка по наружному габариту, мм'">
               <span class="qc-cap">{{ leaf.passive ? 'Пассивная' : 'Активная' }}, мм</span>
@@ -508,6 +528,94 @@ export default {
 
 
         </div>
+        <div v-if="isAluSystem && !c.item && (result || isFacadeSystem)" class="alu-guide">
+          <label v-if="!c.root.join && ['AH-MQMK50-120','AH-XJ75K-D'].includes(curSys?.code)" class="check" title="Предварительный вариант AL HAUSE. Перед изготовлением проверьте узлы.">
+            <input type="checkbox" :disabled="orderLocked" :checked="c.extras.ah_variant === curSys.code"
+                   @change="c.extras.ah_variant = $event.target.checked ? curSys.code : undefined">
+            По заказу № 92 · {{ isFacadeSystem ? 'ригель 80' : 'створка 04 · штульп 4,8 м' }}
+          </label>
+          <button v-for="part in aluSections" :key="part.id" type="button" @click="inspectPart(part.id); workstation.close()" @dblclick.stop="inspectPart(part.id,true)" :class="{active:sectionPart?.id===part.id}">
+            {{ part.label }} <b>{{ part.dims || part.sku }}</b>
+          </button>
+          <span v-if="glassDepths">СП <b>{{ glassDepths }} мм</b></span>
+          <small v-if="c.extras.ah_variant === curSys?.code && c.extras.ah_variant && !c.root.join" class="ag-check">Предварительно · проверить узлы</small>
+          <button v-if="geo?.meeting_cut && ['AH-XJ75K-D','AH-ZJYF45-D'].includes(curSys?.code)" type="button" class="ag-action" @click="meetingOpen=!meetingOpen">Штульп · {{ geo.meeting_cut.length }} мм · {{geo.meeting_cut.yield}} шт/хлыст</button>
+          <div class="ag-grid" v-if="meetingOpen && geo?.meeting_cut && !orderLocked">
+            <label>Хлыст <select :value="meeting.stock || ''" @change="saveMeeting('stock',$event.target.value)">
+              <option value="">По системе</option><option value="4800">4,8 м</option><option value="6000">6 м</option>
+            </select></label>
+            <label v-for="k in ['top','bottom']" :key="k">Вычет {{k==='top'?'сверху':'снизу'}}, мм
+              <input type="number" min="0" max="200" step="0.1" inputmode="decimal" :value="meeting[k]||0" @focus="$event.target.select()" @change="saveMeeting(k,$event.target.value)">
+            </label>
+            <small>Дополнительно к норме системы, только по карте узла. На две детали с пропилом и торцовкой нужно {{geo.meeting_cut.pair}} мм из {{geo.meeting_cut.stock}} мм.</small>
+          </div>
+          <span v-if="geo?.facade_splices?.length" class="ag-check">Стыков стоек {{geo.facade_splices.length}} · проверить крепления</span>
+          <div v-if="isFacadeSystem && !orderLocked" class="ag-grid">
+            <small v-if="mqDesign && c.height>6000" class="ag-check">Укажите стыки по проекту. Проверьте опоры и статику.</small>
+            <label v-if="mqDesign && c.height>6000" class="mq-line">Стыки от низа, мм <input type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @input="saveDesign('levels',$event.target.value)"></label>
+            <div class="fg-builder">
+              <strong>Стойки и ригели</strong>
+              <select v-model="grid.whole" aria-label="Область построения" @change="grid.note=''">
+                <option :value="true" :disabled="!!c.root.join">Весь фасад</option>
+                <option :value="false">Выбранные поля · {{targets.length}}</option>
+              </select>
+              <label>Пролёты <b v-if="grid.widths.trim()">{{preview.x?.length || '—'}}</b><input v-else v-model.number="grid.cols" type="number" min="1" max="64"></label>
+              <label>Ряды <b v-if="grid.heights.trim()">{{preview.y?.length || '—'}}</b><input v-else v-model.number="grid.rows" type="number" min="1" max="64"></label>
+              <label class="fg-all">Ширина слева направо, мм
+                <input type="text" v-model="grid.widths" maxlength="500" placeholder="Поровну или 4×1000 800"></label>
+              <label class="fg-all">Высота сверху вниз, мм
+                <input type="text" v-model="grid.heights" maxlength="500" placeholder="Поровну или 2650 650 1300 2500"></label>
+              <small class="fg-all">От края до оси и между осями. Для равного шага оставьте строки пустыми.</small>
+              <select class="fg-all" v-model="grid.first" aria-label="Порядок деления">
+                <option value="v">Сначала стойки, затем ригели</option><option value="h">Сначала ригели, затем стойки</option>
+              </select>
+              <template v-if="preview.x">
+                <svg class="fg-all" :viewBox="'0 0 '+preview.w+' '+preview.h" aria-label="Предпросмотр первого поля" preserveAspectRatio="xMidYMid meet">
+                  <rect width="100%" height="100%" fill="#c5eef7" stroke="#184961" stroke-width="4" vector-effect="non-scaling-stroke"/>
+                  <path v-for="x in preview.v" :key="'x'+x" :d="'M'+x+' 0v'+preview.h" stroke="#205774" vector-effect="non-scaling-stroke" :stroke-width="grid.first==='v'?2:1"/>
+                  <path v-for="y in preview.u" :key="'y'+y" :d="'M0 '+y+'h'+preview.w" stroke="#205774" vector-effect="non-scaling-stroke" :stroke-width="grid.first==='h'?2:1"/>
+                </svg>
+                <b class="fg-all">{{preview.w}} × {{preview.h}} мм · {{preview.x.length}} × {{preview.y.length}} · полей после деления {{preview.count}}</b>
+              </template>
+              <span class="fg-all ag-check" v-else>{{preview.reason}}</span>
+              <button class="fg-all fg-build" type="button" :disabled="!preview.x" @click="buildGrid('grid')">{{grid.whole?'Построить фасад':'Разделить поля'}}</button>
+              <label class="fg-all">Отступ от края, мм <input type="number" min="230" v-model.number="grid.edge"></label>
+              <button v-for="b in ['left','right','top','bottom']" :key="b" type="button" @click="buildGrid(b)">{{ {left:'+ Стойка слева',right:'+ Стойка справа',top:'+ Ригель сверху',bottom:'+ Ригель снизу'}[b] }}</button>
+              <span class="fg-all ag-check" role="alert" v-if="grid.note">{{grid.note}}</span>
+            </div>
+            <strong v-if="mqDesign">Стыки и узлы</strong>
+            <button v-if="mqDesign" type="button" @click="nodeEdit=!nodeEdit;workstation.close()">{{nodeEdit?'Скрыть узлы':'Выбрать узел на чертеже'}}</button>
+            
+            <template v-if="mqDesign">
+              <label v-if="c.height<=6000" class="mq-line">Стыки от низа, мм <input type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @input="saveDesign('levels',$event.target.value)"></label>
+              <label>Профиль <select v-model="axisPick" aria-label="Ось профиля">
+                <option value="v">Все стойки</option><option value="h">Все ригели</option>
+                <option v-for="bar in axes" :key="bar.axis_key" :value="bar.axis_key">{{bar.dir==='v'?'Стойка X':'Ригель Y'}} {{bar.axis}} мм · {{bar.sku}}</option>
+              </select></label>
+              <label>Глубина <select :value="design.depth?.[axisPick]||0" @change="setDepth(+$event.target.value)">
+                <option value="0">По системе / группе</option><option v-for="d in [80,100,120]" :key="d" :value="d">{{d}} мм</option>
+              </select></label>
+              <template v-if="geo?.facade_nodes?.length">
+                <label>Узел <select aria-label="Пересечение" v-model="nodePick">
+                  <option v-for="n in geo.facade_nodes" :key="n.id" :value="n.id">X {{n.x}} · Y {{n.y}} мм</option>
+                </select></label>
+                <label>Сквозной профиль <select :value="design.cross?.[nodePick]||geo.facade_nodes.find(n=>n.id===nodePick)?.through||'v'" @change="saveDesign('cross',{...design.cross,[nodePick]:$event.target.value})">
+                  <option value="v">Стойка</option><option value="h">Ригель</option>
+                </select></label>
+              </template>
+              <button type="button" @click="resetAxes">Сброс осей и узлов</button>
+              <small>Выберите профиль или узел по координатам. X от левого края, Y от верха, вид изнутри. Глубина задаётся на всю ось. Индивидуальная настройка важнее общей. После изменения сетки проверьте привязки.</small>
+              <small v-if="orphan" class="ag-check">Есть настройки прежних координат. Проверьте оси или сбросьте привязки.</small>
+            </template>
+            <small>{{ 'Выберите глухое поле или несколько. Порядок задаёт деление сетки. Верхний ригель проходит над короткими стойками. Отступ до оси ригеля.' }}</small>
+          </div>
+        </div>
+
+              <button type="button" v-if="error" class="btn btn--sm" @click="panel='issues'">Ошибка расчёта · как исправить</button>
+            </template>
+          </div>
+        </dialog>
+        <button v-if="issueCount" type="button" class="fg-issues no-print" :class="{'fg-error':error || draftError}" @click="showPanel('issues')" aria-live="polite">{{error || draftError?'Ошибка расчёта':result?.warnings?.length?'⚠ Замечания':'Подсказка'}} · {{issueCount}} ›</button>
         <div class="stage__bar" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
           <template v-if="!c.item">
           <div class="seg seg--xs" title="Сторона просмотра">
@@ -519,6 +627,7 @@ export default {
             <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой</button>
           </div>
           </template>
+          <button type="button" class="tool fg-open" @click="showPanel('size')" :title="isFacadeSystem?'Построить фасад · стойки и ригели':'Изменить размеры и открыть параметры'">{{isFacadeSystem?'▦ Фасад':(c.size_mode==='opening' && !c.item ? c.opening.w+'×'+c.opening.h : c.width+'×'+c.height)}} <span aria-hidden="true">✎</span></button>
           <button class="tool show-more-tools" type="button" :aria-expanded="moreTools" @click="moreTools = !moreTools; pop = ''">{{ moreTools ? 'Свернуть' : 'Ещё' }} {{ moreTools ? '⌃' : '⌄' }}</button>
           <span class="stage__grp">
             <button type="button" class="tool tool--ico" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo" aria-label="Отменить"><span class="q-icon" v-html="quickIcons.undo"></span></button>
@@ -572,63 +681,6 @@ export default {
             </div>
           </span>
         </div>
-        <div v-if="isAluSystem && !c.item && (result || mqDesign)" class="alu-guide">
-          <label v-if="!c.root.join && ['AH-MQMK50-120','AH-XJ75K-D'].includes(curSys?.code)" class="check" title="Предварительный вариант AL HAUSE. Перед изготовлением проверьте узлы.">
-            <input type="checkbox" :disabled="orderLocked" :checked="c.extras.ah_variant === curSys.code"
-                   @change="c.extras.ah_variant = $event.target.checked ? curSys.code : undefined">
-            По заказу № 92 · {{ isFacadeSystem ? 'ригель 80' : 'створка 04 · штульп 4,8 м' }}
-          </label>
-          <button v-for="part in aluSections" :key="part.id" type="button" @click="inspectPart(part.id)" @dblclick.stop="inspectPart(part.id,true)" :class="{active:sectionPart?.id===part.id}">
-            {{ part.label }} <b>{{ part.dims || part.sku }}</b>
-          </button>
-          <span v-if="glassDepths">СП <b>{{ glassDepths }} мм</b></span>
-          <small v-if="c.extras.ah_variant === curSys?.code && c.extras.ah_variant && !c.root.join" class="ag-check">Предварительно · проверить узлы</small>
-          <button v-if="isFacadeSystem && !orderLocked" type="button" class="ag-action" @click="gridOpen=!gridOpen">⊞ Сетка фасада</button>
-          <button v-if="geo?.meeting_cut && ['AH-XJ75K-D','AH-ZJYF45-D'].includes(curSys?.code)" type="button" class="ag-action" @click="meetingOpen=!meetingOpen">Штульп · {{ geo.meeting_cut.length }} мм · {{geo.meeting_cut.yield}} шт/хлыст</button>
-          <div class="ag-grid" v-if="meetingOpen && geo?.meeting_cut && !orderLocked">
-            <label>Хлыст <select :value="meeting.stock || ''" @change="saveMeeting('stock',$event.target.value)">
-              <option value="">По системе</option><option value="4800">4,8 м</option><option value="6000">6 м</option>
-            </select></label>
-            <label v-for="k in ['top','bottom']" :key="k">Вычет {{k==='top'?'сверху':'снизу'}}, мм
-              <input type="number" min="0" max="200" step="0.1" inputmode="decimal" :value="meeting[k]||0" @focus="$event.target.select()" @change="saveMeeting(k,$event.target.value)">
-            </label>
-            <small>Дополнительно к норме системы, только по карте узла. На две детали с пропилом и торцовкой нужно {{geo.meeting_cut.pair}} мм из {{geo.meeting_cut.stock}} мм.</small>
-          </div>
-          <span v-if="geo?.facade_splices?.length" class="ag-check">Стыков стоек {{geo.facade_splices.length}} · проверить крепления</span>
-          <div v-if="gridOpen && isFacadeSystem && !orderLocked" class="ag-grid">
-            <label>Колонок <input v-model.number="grid.cols" type="number" min="1" max="12"></label>
-            <label>Рядов <input v-model.number="grid.rows" type="number" min="1" max="12"></label>
-            <select v-model="grid.first" aria-label="Порядок деления">
-              <option value="v">Стойки → ригели</option><option value="h">Ригели → стойки</option>
-            </select>
-            <button type="button" @click="buildGrid('grid')">Разделить</button>
-            <label>От края, мм <input type="number" min="230" v-model.number="grid.edge"></label>
-            <button type="button" @click="buildGrid('top')">+ Верхний ригель</button>
-            <button type="button" @click="buildGrid('bottom')">+ Нижний ригель</button>
-            <template v-if="mqDesign">
-              <label class="mq-line">Стыки от низа, мм <input type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @change="saveDesign('levels',$event.target.value)"></label>
-              <label>Профиль <select v-model="axisPick" aria-label="Ось профиля">
-                <option value="v">Все стойки</option><option value="h">Все ригели</option>
-                <option v-for="bar in axes" :key="bar.axis_key" :value="bar.axis_key">{{bar.dir==='v'?'Стойка X':'Ригель Y'}} {{bar.axis}} мм · {{bar.sku}}</option>
-              </select></label>
-              <label>Глубина <select :value="design.depth?.[axisPick]||0" @change="setDepth(+$event.target.value)">
-                <option value="0">По системе / группе</option><option v-for="d in [80,100,120]" :key="d" :value="d">{{d}} мм</option>
-              </select></label>
-              <template v-if="geo?.facade_nodes?.length">
-                <label>Узел <select aria-label="Пересечение" v-model="nodePick">
-                  <option v-for="n in geo.facade_nodes" :key="n.id" :value="n.id">X {{n.x}} · Y {{n.y}} мм</option>
-                </select></label>
-                <label>Сквозной профиль <select :value="design.cross?.[nodePick]||geo.facade_nodes.find(n=>n.id===nodePick)?.through||'v'" @change="saveDesign('cross',{...design.cross,[nodePick]:$event.target.value})">
-                  <option value="v">Стойка</option><option value="h">Ригель</option>
-                </select></label>
-              </template>
-              <button type="button" @click="resetAxes">Сброс осей и узлов</button>
-              <small>Выберите профиль или узел на чертеже. X от левого края, Y от верха, вид изнутри. Глубина задаётся на всю ось. Индивидуальная настройка важнее общей. После изменения сетки проверьте привязки.</small>
-              <small v-if="orphan" class="ag-check">Есть настройки прежних координат. Проверьте оси или сбросьте привязки.</small>
-            </template>
-            <small>{{ grid.note || 'Выберите глухое поле или несколько. Порядок задаёт деление сетки. Верхний ригель проходит над короткими стойками. Отступ до оси ригеля.' }}</small>
-          </div>
-        </div>
         <div class="stage__body" :class="{ 'has-strip': stripOn }">
         <!-- Быстрый расчёт: изделия расчёта карточками слева от чертежа; щелчок — открыть, «+» — окно, сетка или стеклопакет -->
         <nav v-if="stripOn" class="prod-strip no-print" aria-label="Изделия расчёта">
@@ -671,6 +723,15 @@ export default {
         </nav>
         <sketch-import v-if="sketchOpen" :current="c" :catalog="catalog" :adding="adding" @close="sketchOpen=false" @create="createSketch"/>
         <div class="stage__canvas" @click.self="select(null)" @pointerdown.capture="blurField">
+          <div v-if="isFacadeSystem && !c.item && !orderLocked && !photo && !free3d" class="fg-tools no-print" role="group" aria-label="Инструменты фасада" @click.stop @pointerdown.stop>
+            <button type="button" @click="showPanel('size')" title="Размеры и сетка фасада">▦ Сетка</button>
+            <template v-if="targets.length && !error && !stale && !busy">
+              <button type="button" v-if="!hasVoid" @click="quickGrid('v')" title="Разделить выбранные поля пополам по ширине">│ Стойка</button>
+              <button type="button" v-if="!hasVoid" @click="quickGrid('h')" title="Разделить выбранные поля пополам по высоте">─ Ригель</button>
+              <button type="button" @click="quickGrid('void')" title="Пустое поле под отдельное окно или дверь">{{hasVoid?'Стекло':'Проём'}}</button>
+            </template>
+            <small v-else>{{error?'Проверьте расчёт':stale || busy?'Расчёт…':'Выберите поле'}}</small>
+          </div>
           <aside v-if="fieldInfo" class="alu-section expanded field-card" @pointerdown.stop @click.stop @dblclick.stop>
             <button type="button" aria-label="Закрыть геометрию" @click="fieldPath=null">×</button>
             <b>{{fieldInfo.void?'Проём':'Поле'}} · {{fieldInfo.w}} × {{fieldInfo.h}} мм</b>
@@ -711,7 +772,7 @@ export default {
           <photo-view @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="toggleOpen"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="geo" :edit-nodes="!!(gridOpen && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
+          <window-drawing v-else-if="result" :geometry="geo" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         </div>
@@ -733,13 +794,6 @@ export default {
           <span>{{ c.item === 'mosq' ? 'Москитная сетка' : 'Стеклопакет' }} <b>{{ c.width }}×{{ c.height }}</b> мм<template v-if="result.geometry?.cells?.[0]?.parts?.[0]?.glass?.formula"> · <b>{{ result.geometry.cells[0].parts[0].glass.formula }}</b></template></span>
           <span>{{ qtyNow }} шт</span>
         </div>
-        <p v-if="draftError" role="alert" class="alert alert--error stage-err">{{ draftError }}</p>
-        <p v-if="error" class="alert alert--error stage-err">{{ error }}
-          <button v-if="lastGood" type="button" class="btn btn--sm btn--ghost" @click="restoreGood" title="Вернуть последнюю конструкцию, которая рассчиталась">↺ Вернуть как было</button>
-          <button v-else-if="draftRestored && !multiSave" type="button" class="btn btn--sm btn--ghost" @click="dropDraft">↺ Вернуть сохранённый</button>
-          <button v-else type="button" class="btn btn--sm btn--ghost" @click="applyTemplate(TEMPLATES[0])">Начать с простого окна</button></p>
-        <p v-else-if="hint" class="alert stage-err stage-hint">{{ hint }} <button type="button" class="link-btn" @click="hint = ''">понятно</button></p>
-
         <!-- Правая кнопка: импост в точке щелчка или деление рамы на блоки через соединитель -->
         <div v-if="ctx" class="ctx-back" @mousedown.self="ctx = null" @contextmenu.prevent="ctx = null">
           <div class="ctx" ref="ctxBox" :style="{ left: ctx.left + 'px', top: ctx.top + 'px' }" role="menu">
@@ -759,12 +813,12 @@ export default {
               </div>
             </template>
             <template v-if="ctx.cell != null && !ctx.mull">
-              <div class="ctx__label">Импост в этой точке</div>
+              <div class="ctx__label">{{ isFacadeSystem ? 'Добавить в этой точке' : 'Импост в этой точке' }}</div>
               <div class="ctx__pair">
                 <button type="button" class="ctx__tile" @click="ctxMullion('v')" :title="'Вертикальный импост: ячейка делится на ' + ctx.lx + ' и ' + (ctx.cw - ctx.lx) + ' мм'">
-                  <span class="ctx__pic" v-html="splitIcon('v', 2)"></span><span>Вертикальный<small>{{ ctx.lx }} | {{ ctx.cw - ctx.lx }}</small></span></button>
+                  <span class="ctx__pic" v-html="splitIcon('v', 2)"></span><span>{{ isFacadeSystem ? 'Стойка' : 'Вертикальный' }}<small>{{ ctx.lx }} | {{ ctx.cw - ctx.lx }}</small></span></button>
                 <button type="button" class="ctx__tile" @click="ctxMullion('h')" :title="'Горизонтальный импост: ячейка делится на ' + ctx.ly + ' и ' + (ctx.ch - ctx.ly) + ' мм'">
-                  <span class="ctx__pic" v-html="splitIcon('h', 2)"></span><span>Горизонтальный<small>{{ ctx.ly }} / {{ ctx.ch - ctx.ly }}</small></span></button>
+                  <span class="ctx__pic" v-html="splitIcon('h', 2)"></span><span>{{ isFacadeSystem ? 'Ригель' : 'Горизонтальный' }}<small>{{ ctx.ly }} / {{ ctx.ch - ctx.ly }}</small></span></button>
               </div>
             </template>
             <div class="ctx__label ctx__label--row"><span>Разделить на блоки</span>
@@ -1071,13 +1125,6 @@ export default {
             </div>
           </div>
         </div>
-        <ul v-if="result?.warnings?.length" class="warnings" :style="rowHold.warn ? { minHeight: rowHold.warn + 'px' } : null">
-          <li v-for="w in result.warnings" :key="w" :class="{ 'is-link': issueSel(w) !== null }" @click="goIssue(w)"
-              :title="issueSel(w) !== null ? 'Показать элемент на чертеже' : ''">⚠ {{ w }}<span v-if="issueSel(w) !== null" class="warn-go">показать →</span></li>
-        </ul>
-        <!-- Несколько изделий: у этого предупреждений нет, у другого есть — место под них держим, чертёж не прыгает -->
-        <div v-else-if="rowHold.warn" class="warn-hold" aria-hidden="true" :style="{ height: rowHold.warn + 'px' }"></div>
-
       </section>
 
       <!-- Правая панель: итог сверху, ячейка, сохранение -->
@@ -1345,7 +1392,7 @@ export default {
         </template>
         <!-- Выбран импост -->
         <template v-else-if="selMullion">
-          <div class="cell-head"><b>Импост {{ selMullion.m.dir === 'v' ? 'вертикальный' : 'горизонтальный' }}</b><span class="muted small">L = {{ selMullion.m.len }} мм</span></div>
+          <div class="cell-head"><b>{{isFacadeSystem ? (selMullion.m.dir==='v'?'Стойка':'Ригель') : (selMullion.m.dir==='v'?'Импост вертикальный':'Импост горизонтальный')}}</b><span class="muted small">L = {{ selMullion.m.len }} мм</span></div>
           <p class="muted small sel-note">Положение можно задать числом или перетащить импост на чертеже (шаг 5 мм).</p>
           <div class="mullion-pos mullion-pos--3">
             <label>{{ selMullion.m.dir === 'v' ? 'Слева' : 'Сверху' }}, мм <input type="number" step="5" :value="selMullion.s1" @change="setMullionPart($event.target.value); $event.target.value = selMullion?.s1 ?? ''"></label>
@@ -1425,10 +1472,10 @@ export default {
           </div>
           <!-- Деление импостом: кнопки делят ячейку; ниже — ряды импостов: ＋ ещё импост, ⇔ / ⇕ поровну, ✕ убрать (размеры частей — на чертеже) -->
           <div class="insp-sec split-sec">
-            <span class="insp-sec__t split-sec__t">Импост
+            <span class="insp-sec__t split-sec__t">{{isFacadeSystem?'Деление поля':'Импост'}}
               <i class="split-sec__q" title="Кнопки делят выбранную ячейку (или все выбранные) пополам. Ниже — ряды импостов: ⇔ / ⇕ — все части поровну (импосты симметрично), ＋ — ещё импост, ✕ — убрать. Размер части — щелчком по размеру на чертеже. Импост точно в нужном месте — правой кнопкой по чертежу → «Импост в этой точке». Импост можно тянуть мышью или выбрать щелчком и задать положение числом; выбранный импост удаляется клавишей Delete.">?</i></span>
             <div class="split-row split-row--two">
-              <button v-for="s in SPLITS" :key="s.k" type="button" class="split-btn split-btn--l" :title="s.t" @click="applySplit(s.p)"><span class="split-btn__i" v-html="s.ico"></span>{{ s.l }}</button>
+              <button v-for="s in SPLITS" :key="s.k" type="button" class="split-btn split-btn--l" :title="s.t" @click="isFacadeSystem ? quickGrid(s.p.cols===2?'v':'h') : applySplit(s.p)"><span class="split-btn__i" v-html="s.ico"></span>{{ isFacadeSystem ? (s.p.cols===2?'Стойка':'Ригель') : s.l }}</button>
             </div>
             <div v-for="row in (multiSel ? [] : splitRows)" :key="row.dir" class="split-parts split-parts--tools" v-show="!row.node.join">
               <span class="split-parts__t" :title="'Размеры частей — числом прямо на чертеже (щелчок по размеру)'">{{ row.dir === 'v' ? 'Вертикальные' : 'Горизонтальные' }} <small class="muted">· {{ row.node.sizes.length }} {{ row.node.sizes.length < 5 ? 'части' : 'частей' }}</small></span>
@@ -2257,11 +2304,6 @@ export default {
     }
     const moreTools = ref(false);
     const toolGroup = ref(typeof matchMedia === 'function' && matchMedia('(max-width: 600px)').matches ? 'closed' : 'options');
-    const priceDock = ref(null);
-    function jumpSize() {
-      priceDock.value?.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
-    }
-
     /** Заказы выбранного контрагента (или все открытые, если контрагент не выбран). */
     const dealOrders = computed(() => (dealClient.value ? orders.value.filter((o) => o.client_id == dealClient.value.id) : orders.value));
     function setDealClient(cl) {
@@ -2863,7 +2905,7 @@ export default {
       onTypeChange();
     }
 
-    const sysKind = (id) => catalog.value.systems.find((s) => s.id === id)?.kind || 'window';
+    const sysKind = (id) => catalog.value.systems.find((s) => +s.id === +id)?.kind || 'window';
     const isDoorSystem = computed(() => c.value && sysKind(c.value.system_id) === 'door');
     const isFacadeSystem = computed(() => !!c.value && sysKind(c.value.system_id) === 'facade');
     /** Алюминиевая система: цвет задаёт покрытие (c.coat), плёнки ПВХ не показываются. */
@@ -4679,11 +4721,18 @@ export default {
       inner.sizes = sizes;
     }
 
+    const sizeText=reactive({width:null,height:null}),sizeNote=ref('');
+    function commitSize(k){
+      if(sizeText[k]===null)return;
+      const v=+sizeText[k], max=mqDesign.value?20000:6000;
+      sizeText[k]=null;
+      sizeNote.value=Number.isInteger(v)&&v>=300&&v<=max?'':'Укажите целое число от 300 до '+max+' мм. Прежний размер сохранён.';
+      if(!sizeNote.value)setSize(k,v);
+    }
     function setSize(key, value) {
       const v = Math.round(+value);
       if (!(v >= 300 && v <= (mqDesign.value ? 20000 : 6000))) return;
       if (mqDesign.value && key==='height' && v>6000 && !design.value.levels) {
-        gridOpen.value=true;
         grid.note='Введите отметки стыков от низа по проекту и проверьте раскрой.';
       }
       const kx = key === 'width' ? v / c.value.width : 1;
@@ -6005,6 +6054,7 @@ export default {
       const node = path != null ? getNode(c.value.root, path) : null;
       const r = node ? spanOf(path) : null;
       if (!node || !r || node.split) return;
+      if(isFacadeSystem.value && (node.sash!=='fixed' || geo.value?.cells?.length>=144)){hint.value='Выберите глухое поле. На фасаде допускается до 144 полей.';return;}
       const span = Math.round(dir === 'v' ? r.w : r.h);
       const a = dir === 'v' ? e.lx : e.ly, b = span - a;
       const MIN = 230;
@@ -6289,7 +6339,7 @@ export default {
     const ax = ref(-8);
     const free3d = ref(false);
     const photo = ref(false);
-    const gridOpen = ref(false), grid = reactive({cols:2, rows:3, first:'v', edge:500, note:''});
+    const grid = reactive({whole:true,widths:'',heights:'',cols:2, rows:3, first:'v', edge:500, note:''});
     const mqDesign=computed(()=>curSys.value?.code?.startsWith('AH-MQMK50-') && !c.value?.root?.join);
     const axisPick=ref('v'), nodePick=ref(''), meetingOpen=ref(false);
     const scopedOpt=k=>computed(()=>c.value?.extras?.[k]?.system===curSys.value?.code ? (c.value?.extras?.[k]||{}) : {});
@@ -6356,7 +6406,7 @@ export default {
       sectionBig.value=!!large || (id===lastPart && now-lastHit<450);
       lastPart=id;lastHit=now;
       chosenBar.value=role?.axis_key?role:null;
-      if (role?.node) {nodePick.value=role.node;gridOpen.value=true;sectionRole.value='';return;}
+      if (role?.node) {nodePick.value=role.node;showPanel('size');sectionRole.value='';return;}
       if (role?.axis_key) {
         axisPick.value=role.axis_key;
         sectionRole.value=(role.dir==='v'?'frame':'mullion')+role.sku;
@@ -6364,35 +6414,92 @@ export default {
       }
       if (isAluSystem.value) sectionRole.value = role==='sash_out' && !aluSections.value.some(x=>x.role===role) ? 'sash' : role;
     }
-    watch([() => c.value, () => c.value?.system_id],()=>{sectionRole.value='';gridOpen.value=false;meetingOpen.value=false;axisPick.value='v';grid.note='';});
-    function buildGrid(mode) {
-      if (!isFacadeSystem.value || orderLocked.value) return;
-      const paths = targets.value.length ? [...targets.value] : !c.value.root.split ? [''] : [];
-      const fail = t => {grid.note=t;};
-      if (!paths.length || paths.some(p=>getNode(c.value.root,p)?.sash !== 'fixed')) return fail('Выберите глухое поле на чертеже. Проёмы не делятся.');
-      const {cols,rows,first,edge}=grid;
-      if (mode==='grid' && (![cols,rows].every(n=>Number.isInteger(n)&&n>=1&&n<=12) || cols*rows<2)) return fail('Укажите от 1 до 12 рядов и колонок, минимум две ячейки.');
-      if ((geo.value?.cells?.length||0)+paths.length*(mode==='grid'?cols*rows-1:1)>144) return fail('Максимум 144 ячейки на фасад.');
-      const spans=paths.map(spanOf);
-      if (mode==='grid' ? spans.some(r=>Math.min(r.w/cols,r.h/rows)<230) : !Number.isInteger(edge)||edge<230||spans.some(r=>r.h-edge<230))
-        return fail('Оставьте от 230 мм на каждую часть. Отступ измеряется до оси ригеля.');
-      const child=(p,i)=>p ? p+'.'+i : String(i);
-      const split=(p,dir,n,length)=>{c.value.root=splitCell(c.value.root,p,dir,n,length);};
-      let target;
-      paths.forEach((p,k)=>{
-        const {w,h}=spans[k];
-        if(mode!=='grid'){
-          split(p,'h',2,h);
-          getNode(c.value.root,p).sizes=mode==='top'?[edge,h-edge]:[h-edge,edge];
-          target??=child(p,mode==='top'?1:0);
-        } else {
-          const v=first==='v', a=v?cols:rows, b=v?rows:cols;
-          if(a>1)split(p,first,a,v?w:h);
-          if(b>1)for(let i=0;i<a;i++)split(a>1?child(p,i):p,v?'h':'v',b,v?h:w);
-          target??=child(a>1&&b>1?child(p,0):p,0);
+    watch([() => c.value, () => c.value?.system_id],()=>{sectionRole.value='';workstation.value?.close();nodeEdit.value=false;grid.widths=grid.heights='';meetingOpen.value=false;axisPick.value='v';grid.note='';});
+    const workstation=ref(null), panel=ref('size'), nodeEdit=ref(false);
+    const issueCount=computed(()=>Number(!!error.value)+Number(!!draftError.value)+Number(!!hint.value&&!error.value)+(result.value?.warnings?.length||0));
+    function showPanel(which){
+      sizeText.width=sizeText.height=null;
+      sizeNote.value='';
+      panel.value=which;
+      grid.whole=!c.value.root?.join && (!c.value.root?.split || !targets.value.length || !!error.value);
+      grid.note='';
+      if (!workstation.value.open) workstation.value.showModal();
+      nextTick(()=>{workstation.value.querySelector('.fg-content').scrollTop=0;});
+    }
+    const hasVoid=computed(()=>targets.value.some(p=>getNode(c.value.root,p)?.sash==='void'));
+    function quickGrid(dir){
+      if(!targets.value.length || orderLocked.value || error.value || stale.value || busy.value)return;
+      if(dir==='void'){
+        setSashAll(hasVoid.value?'fixed':'void');
+        return;
+      }
+      grid.whole=false;
+      buildGrid(dir);
+      if(grid.note)hint.value=grid.note;
+    }
+    function plans(mode){
+      const cv=c.value;
+      if(!cv || !isFacadeSystem.value || cv.item || orderLocked.value) throw Error('Редактирование недоступно.');
+      if(grid.whole && cv.root.join) throw Error('Выберите поле внутри блока.');
+      const paths=grid.whole?['']:[...new Set(targets.value)];
+      if(!paths.length)throw Error('Выберите глухое поле на чертеже.');
+      const root=JSON.parse(JSON.stringify(cv.root));
+      const boxes=layout(root,cv.width,cv.height);
+      let count=grid.whole?1:Object.keys(boxes).filter(path=>!getNode(root,path).split).length;
+      const jobs=paths.map(path=>{
+        const leaf=getNode(root,path), box=boxes[path];
+        if(!box || (!grid.whole && (leaf.split || leaf.sash!=='fixed'))) throw Error('Можно делить только глухие поля.');
+        const {w,h}=box;
+        let g=grid;
+        if(mode==='v'||mode==='h')g={cols:mode==='v'?2:1,rows:mode==='h'?2:1,widths:'',heights:''};
+        else if(mode!=='grid'){
+          const e=grid.edge, v=mode==='left'||mode==='right', len=v?w:h;
+          if(!Number.isInteger(e)||e<230||len-e<230) throw Error('Отступ до оси и остаток должны быть от 230 мм.');
+          const sizes=(mode==='left'||mode==='top'?[e,len-e]:[len-e,e]).join(' ');
+          g={cols:1,rows:1,widths:v?sizes:'',heights:v?'':sizes};
         }
+        const plan=planGrid(w,h,g);
+        count+=plan.x.length*plan.y.length-1;
+        if(count>144)throw Error('На фасаде будет больше 144 полей. Уменьшите число делений.');
+        return {path,plan,leaf};
       });
-      multi.value=[];selected.value=target;sectionRole.value='';grid.note='Готово. Для следующего деления выберите поле. Размеры меняются на чертеже.';
+      return {jobs,count,root};
+    }
+    const preview=computed(()=>{
+      try {const {jobs,count}=plans('grid');return {...jobs[0].plan,count};}
+      catch(e){return {reason:e.message};}
+    });
+    function buildGrid(mode){
+      if(orderLocked.value || !isFacadeSystem.value)return;
+      try{
+        grid.note='';
+        let {jobs,root}=plans(mode);
+        const reset=grid.whole && (root.split || root.sash!=='fixed' || root.inner);
+        if(reset && !window.confirm('Заменить всю разбивку фасада? Проёмы, индивидуальные заполнения и привязки узлов будут сброшены. Для локальной правки выберите «Выбранные поля».'))return;
+        let target;
+        for(const {path,plan,leaf} of jobs){
+          const tree=gridTree(plan,grid.first,reset?{sash:'fixed'}:leaf);
+          if(!path)root=tree;
+          else getNode(root,parentPath(path)).children[+path.split('.').pop()]=tree;
+          if(target===undefined){
+            target=path;
+            let n=tree;
+            while(n.split){
+              const i=mode==='left'||mode==='top'?1:0;
+              target=(target?target+'.':'')+i;
+              n=n.children[i];
+            }
+          }
+        }
+        if(reset && mqDesign.value){
+          saveDesign('cross',{});
+          saveDesign('depth',Object.fromEntries(Object.entries(design.value.depth||{}).filter(([k])=>k==='h'||k==='v')));
+        }
+        c.value.root=root;
+        multi.value=[]; selected.value=target; sectionRole.value='';nodeEdit.value=false;
+        grid.note=grid.widths=grid.heights='';
+        workstation.value.close();
+      } catch(e){grid.note=e.message;}
     }
 
     const sysDepth = computed(() => +(catalog.value?.systems.find((s) => s.id === c.value?.system_id)?.depth_mm) || 70);
@@ -7510,14 +7617,14 @@ export default {
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
       saveConflict, draftError, draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
-      moreTools, canTrial, openTrial, trial, priceDock, jumpSize, orderLabel, toolGroup, currentClient, destination, dealDialog, orderInput, orderQuery, matchingOrders, dealOrder, openDeal, showOrders, chooseContact, chooseOrder, closeDeal, clearDeal, dealVisible,
+      moreTools, canTrial, openTrial, trial, orderLabel, toolGroup, currentClient, destination, dealDialog, orderInput, orderQuery, matchingOrders, dealOrder, openDeal, showOrders, chooseContact, chooseOrder, closeDeal, clearDeal, dealVisible,
       wideTop, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
-      fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, gridOpen, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
+      quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, hwFor, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,

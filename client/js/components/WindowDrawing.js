@@ -736,7 +736,7 @@ export default {
      */
     const labelK = computed(() => Math.max(1, Math.min(2.2, Math.max(g.value.width || 0, g.value.height || 0) / 1600)));
     /** Размерные линии и цифры — крупнее у больших изделий (отступы рядов растут вместе с цифрами). */
-    const dimK = computed(() => (props.clean || props.bigDims ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
+    const dimK = computed(() => g.value.kind === 'facade' && !props.compact && !props.bare ? Math.max(1.6,Math.min(4.6,Math.max(g.value.width,g.value.height)/4000)) : (props.clean || props.bigDims ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
     const subSize = (w) => Math.min(44 * labelK.value, w / 6);
     const tagSize = (w) => Math.min(30 * labelK.value, w / 9);
     /** Пилястра: прямоугольник по оси импоста (ширина — лицо профиля) от рамы до рамы. */

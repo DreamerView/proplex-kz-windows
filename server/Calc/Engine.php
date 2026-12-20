@@ -2250,7 +2250,7 @@ final class Engine
                 }
             }
             if (!empty($node['hardware_id']) && $kind !== 'door') $cell['hardware'] = $this->catalog->hardware((int)$node['hardware_id'])['name'] ?? null;
-            if (!empty($node['mosquito']) || (!empty($this->c['extras']['mosquito_all']) && $kind !== 'door')) {
+            if (!empty($node['mosquito']) || (!empty($this->c['extras']['mosquito_all']) && empty($node['no_net']) && $kind !== 'door')) {
                 $this->hasMosquito = true;
                 $cell['mosquito'] = true;
                 $this->meshGeo = null;
@@ -3817,6 +3817,18 @@ final class Engine
 
     private function extras(array $e, float $W, float $H): void
     {
+        $extra = $e['extra_seal'] ?? null;
+        if (is_array($extra)) {
+            $a = $this->catalog->article((int)($extra['id'] ?? 0));
+            $metres = round((float)($extra['m'] ?? 0), 3);
+            if ($a && !empty($a['active']) && in_array($a['role'], ['seal_glass', 'seal_contour'], true)
+                && $a['unit'] === 'м' && ($a['system_id'] === null || (int)$a['system_id'] === (int)$this->sys['id'])
+                && $metres > 0 && is_finite($metres)) {
+                $this->add($a, $metres, 'Дополнительно вручную');
+            } else {
+                $this->warnOnce('Дополнительный уплотнитель не учтён. В разделе «Резина» выберите артикул этой системы и метраж.');
+            }
+        }
         $len = $W + 2 * (float)$this->set['sill_overhang'];
         if (!empty($e['sill_depth'])) $this->sillM = $len / 1000;
         if (!empty($e['sill_depth'])) {

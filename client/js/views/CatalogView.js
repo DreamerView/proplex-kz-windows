@@ -118,20 +118,28 @@ export default {
   components: { PriceTree, SettingsNav, EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
   template: `
     <!-- Разделы — колонкой слева по группам (сначала профиль), как в «Правилах»; содержимое — справа -->
-    <div class="rules-l cat-l">
-    <SettingsNav root="catalog" :groups="TAB_GROUPS" :tabs="TABS" :current="table" :icons="ICONS" />
+    <div class="rules-l cat-l" :class="{'catalog-prices':table==='prices'}">
+    <SettingsNav v-if="table!=='prices'" root="catalog" :groups="TAB_GROUPS" :tabs="TABS" :current="table" :icons="ICONS" />
     <div class="rules-main">
     <section class="card cat-card">
       <header class="cat-head">
-        <router-link v-if="table!=='prices'" class="btn btn--ghost btn--sm" to="/catalog/prices">Единый прайс</router-link>
         <span class="cat-head__i" v-html="ICONS[table]"></span>
-        <div class="cat-head__t"><h2>{{ TABS[table].title }}</h2><p>{{ TABS[table].lead }}</p></div>
+        <div class="cat-head__t"><h2 :title="TABS[table].lead">{{ TABS[table].title }}</h2></div>
+        <select v-if="table==='prices'" aria-label="Настройки материалов" class="catalog-jump" value="" @change="$router.push('/catalog/'+$event.target.value)">
+          <option disabled value="">Настройки материалов</option>
+          <optgroup v-for="group in TAB_GROUPS.slice(1)" :label="group.t" :key="group.t">
+           <option v-for="k in group.k" :key="k" :value="k">{{ TABS[k].title }}</option>
+          </optgroup>
+        </select>
+        <template v-if="['prices','systems','articles'].includes(table)">
+         <button class="btn btn--ghost btn--xs" type="button" @click="$refs.thresholds.showModal()">Остатки ПВХ</button>
+         <dialog class="pvc-thresholds" ref="thresholds" @keydown.stop>
+          <div class="price-head"><b>Полезный остаток ПВХ, мм</b><button type="button" class="btn btn--sm" @click="$refs.thresholds.close()">Готово</button></div>
+          <p>Для всех систем ПВХ. Остаток короче указанной длины списывается в отходы. Значение сохраняется при выходе из поля.</p>
+          <settings-form grp="pvc_cut"/>
+         </dialog>
+        </template>
       </header>
-      <details v-if="['prices','systems','articles'].includes(table)" class="fold pvc-thresholds">
-        <summary>ПВХ · полезный остаток по типу профиля, мм</summary>
-        <p>Общие нормы для всех систем ПВХ. Остаток от указанной длины можно использовать снова. Более короткие обрезки, пропил и торцовка входят в стоимость по раскрою. Процент отхода для этих профилей не применяется.</p>
-        <settings-form grp="pvc_cut"/>
-      </details>
       <!-- Система — строкой сверху: бренды, под ними системы выбранного бренда -->
       <system-tree v-if="table === 'articles' || table === 'addons'" bar v-model="sysFilter" :systems="lookups.systems" :items="sysItems"
                    :all-label="table === 'addons' ? 'Все доборы' : 'Все'"/>

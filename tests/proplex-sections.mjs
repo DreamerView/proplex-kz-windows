@@ -22,3 +22,10 @@ assert.notEqual(proplex('PR 5.035'),proplex('PR 5.035.70'));
 assert.ok(!proplex('ШТ-58'));
 assert.ok(materialPhoto('PR 5.035').model);
 console.log('PROPLEX 65 sections / 13 illustrations OK');
+const dimensions=(await Promise.all([0,1,2].map(async n=>(await import('../client/js/proplexDims'+n+'.js')).default))).flat();
+assert.equal(dimensions.filter(Boolean).length,58);
+for(const [i,item] of catalog.entries()){
+ const expected=!!item.polys && !['7789','782','227','228','229','254','255'].includes(item.sku[0]);
+ assert.equal(!!dimensions[i],expected,item.sku[0]);
+ if(expected)assert.equal(Buffer.from(dimensions[i],'base64').subarray(1,4).toString(),'PNG');
+}

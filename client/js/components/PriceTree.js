@@ -57,17 +57,19 @@ function mapPrices(data){
   return rows.sort((a,b)=>collator.compare(a.path.join('/'),b.path.join('/'))||collator.compare(a.sku,b.sku)||collator.compare(a.name,b.name));
 }
 export default {
+ emits:['saved'],
  template:`
  <div class="price-tree">
    <div class="pt-search">
+    <button class="btn btn--ghost btn--xs pt-fold" type="button" @click="foldersOpen=!foldersOpen" :aria-expanded="foldersOpen">{{foldersOpen?'Скрыть папки':'Папки'}}</button>
     <input type="search" v-model="q" placeholder="Найти по названию, бренду, артикулу" aria-label="Поиск по всем папкам">
     <label><input type="checkbox" v-model="active"> Только активные</label>
     <label><input type="checkbox" v-model="zero"> Без цены</label>
     <button class="btn btn--ghost btn--xs" @click="reset">Сбросить</button>
    </div>
-   <p v-if="error" class="alert alert--error" role="alert">{{error}}</p>
+   <p v-if="error" class="alert alert--error" role="alert">{{error}} <button type="button" class="link-btn" @click="error='';saveFailed=false">Понятно</button></p>
    <p v-if="loading" class="muted">Загрузка справочников…</p>
-   <div v-else class="pt-body">
+   <div v-else class="pt-body" :class="{expanded:foldersOpen}">
     <nav aria-label="Папки прайса" class="pt-nav">
       <button type="button" @click="choose([])" :class="{chosen:!path.length}">Все позиции <small>{{found.length}}</small></button>
       <div :class="{root:g.path.length===1}" v-for="g in folders" :key="g.id" class="pt-node" :style="{paddingLeft:((g.path.length-1)*13)+'px'}">
@@ -95,7 +97,7 @@ export default {
     </section>
    </div>
  </div>`,
- data:()=>({q:'',path:[],page:0,active:false,zero:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set()}),
+ data:()=>({foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false}),
  async mounted(){
    if(!can('cost')){this.error='Для просмотра закупочных цен нужно право на себестоимость.';this.loading=false;return;}
    const data={},failed=[];
@@ -123,7 +125,7 @@ export default {
  watch:{q(){this.choose([]);},active(){this.choose([]);},zero(){this.choose([]);},pages(n){this.page=Math.max(0,Math.min(n-1,this.page));}},
  methods:{
    format(x){return x==null?'':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:6});},
-   choose(path){this.path=path;this.expanded[JSON.stringify(path)]=true;this.page=0;this.turn(0);},
+   choose(path){this.foldersOpen=false;this.path=path;this.expanded[JSON.stringify(path)]=true;this.page=0;this.turn(0);},
    turn(n){this.page+=n;this.$el.querySelector('.pt-scroll')?.scrollTo(0,0);},
    reset(){this.q='';this.active=this.zero=false;this.expanded={};this.choose([]);},
    cancel(r,input){delete this.drafts[r.key];input.value=this.format(r.value);input.blur();},
@@ -131,16 +133,16 @@ export default {
      if(this.pending.has(r.key)||!(r.key in this.drafts))return;
      const raw=input.value.trim().replace(/\s/g,'').replace(',','.');
      if(!/^\d+(\.\d{1,6})?$/.test(raw)||!Number.isFinite(+raw)){
-       this.error='Цена не сохранена. Введите число от нуля. Прежнее значение восстановлено.';this.cancel(r,input);return;
+       this.saveFailed=true;this.error='Цена не сохранена. Введите число от нуля. Прежнее значение восстановлено.';this.cancel(r,input);return;
      }
-     this.pending.add(r.key);this.msg='';this.error='';
+     this.pending.add(r.key);this.msg='';this.error='';this.saveFailed=false;
      try{
        const {data}=await api.adminUpdate(r.t,r.id,{[r.field]:+raw});
        r.value=data[r.field];
        const cached=lookups[r.t]?.find(x=>x.id==r.id);
        if(cached)cached[r.field]=r.value;
-       this.msg='✓ '+(r.sku||r.name)+' · '+this.format(r.value);
-     }catch(e){this.error='Не сохранено · '+(r.sku||r.name)+' · '+e.message;}
+       this.$emit('saved');this.msg='✓ '+(r.sku||r.name)+' · '+this.format(r.value);
+     }catch(e){this.saveFailed=true;this.error='Не сохранено · '+(r.sku||r.name)+' · '+e.message;}
      finally{delete this.drafts[r.key];this.pending.delete(r.key);input.value=this.format(r.value);}
    }
  }

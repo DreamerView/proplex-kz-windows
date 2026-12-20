@@ -578,11 +578,6 @@ export default {
           <g v-if="c.sash && (c.sash.closer || (c.hw_codes || []).includes('closer')) && !c.no_hw && !outside" class="closer" v-html="closerSvg(c)"></g>
           <g v-if="c.sash && (!c.passive || c.sash.handle?.passive) && !c.no_hw && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
           <template v-if="c.sash && c.sash.locks && !c.no_hw && showLocks && !outside && !compact && !bare && !openK(c)">
-            <!-- Детали фурнитуры по фальцу створки: привод, ножницы, углы, промежуточное запирание (по составу фурнитуры) -->
-            <g v-for="(p, i) in c.sash.parts || []" :key="'pt' + i" class="hw-part">
-              <line :x1="p[0]" :y1="p[1]" :x2="p[2]" :y2="p[3]"/>
-              <title>{{ p[4] }}</title>
-            </g>
             <text v-for="(p, i) in partLabels(c)" :key="'ptl' + i" :x="p.x" :y="p.y" :transform="p.rot ? 'rotate(-90 ' + p.x + ' ' + p.y + ')' : ''" class="hw-part-label">{{ p.t }}</text>
             <circle v-for="(p, i) in c.sash.locks" :key="'l' + i" :cx="p[0]" :cy="p[1]" r="15" class="lock-point" :class="{ 'lock-point--burglar': (c.hw_codes || []).includes('burglar') }">
               <title>{{ lockTitle(p) }}</title>

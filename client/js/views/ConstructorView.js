@@ -1,4 +1,5 @@
 import { planBars } from '../cutPlan.js';
+import ExtraSeal from '../components/ExtraSeal.js';
 import ProplexViewer from '../components/ProplexViewer.js';
 import MaterialPhoto from '../components/MaterialPhoto.js';
 import {materialPhoto} from '../materialPhoto.js';
@@ -85,7 +86,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: { ExtraSeal, PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -142,13 +143,14 @@ export default {
                 <option v-for="a in accList('mosquito')" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}</option></select></label>
           </template>
           <label v-if="!c.item" class="bar-f bar-f--sys" :title="(curSys?.name || 'Профильная система') + (!isAluSystem && axisBtn?.can ? ' · паз ' + axisBtn.text + ' мм' : '')"><span>Система</span>
-            <select :value="c.system_id" @change="pickProfile($event.target)">
+            <select :value="profileValue" @change="pickProfile($event.target)">
               <optgroup v-if="isAluSystem && checkProfiles.length" label="Алюминий · проверка без цены">
                 <option v-for="p in checkProfiles" :key="p.code" :value="'check:'+p.code">{{ p.name }} · проверка</option>
               </optgroup>
-              <optgroup v-for="g in profileGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id" :title="!isAluSystem && [9,13].includes(+s.hw_axis) ? 'Паз ' + s.hw_axis + ' мм' : s.name">{{ shortProfiles[s.code] || s.name }} · {{ s.depth_mm }} мм</option></optgroup>
-              <optgroup v-if="!isAluSystem && axisBtn?.can" :label="'Паз фурнитуры · сейчас ' + axisBtn.text + ' мм'">
-                <option value="axis:toggle">Переключить на {{ axisBtn.next }} мм</option>
+              <optgroup v-for="g in profileGroups" :key="g.label" :label="g.label">
+                <template v-for="s in g.list" :key="s.id">
+                  <option v-for="a in profileAxes(s)" :key="s.id+'-'+a" :value="String(s.id)+(a?':'+a:'')">{{ a ? (shortProfiles[s.code] || s.name).replace(/^ПРОПЛЕКС[- ]/i,'') : shortProfiles[s.code] || s.name }} · {{ s.depth_mm }} мм{{ a?' · паз '+a:'' }}</option>
+                </template>
               </optgroup>
             </select></label>
           <!-- Алюминий: фурнитура комплектами — на изделие только цвет; комплект подбирается по створке (или выбирается на ней) -->
@@ -259,7 +261,28 @@ export default {
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass', 'is-set': glassSet }" :title="'Армирование и цена стекла: ' + glassSummary" @click="pop = pop === 'glass' ? '' : 'glass'">
               <span class="bar-chip__ico" v-html="isAluSystem ? CHIP_ICONS.glass : CHIP_ICONS.reinf"></span><span class="bar-chip__t">{{ isAluSystem ? 'Цена м²' : longLabels ? 'Армирование' : 'Армир.' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
-              <div class="bar-drop__head"><b>{{ isAluSystem ? 'Цена стекла' : 'Армирование и цена стекла' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
+              <div class="bar-drop__head"><b>{{ isAluSystem ? 'Цена стекла' : 'Армирование' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
+          <div v-if="!isAluSystem" class="reinf-grid">
+            <label v-for="(label, key) in { frame: 'Рама', sash: 'Створка', mullion: 'Импост' }" :key="key" class="cf__col">
+              <span>{{ label }}</span>
+              <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!reinfOptions[key]?.length">
+                <option value="" title="Толщина по умолчанию (рама и створка 1,5, импост 2,0 мм — «Параметры расчёта»); для длинных брусков — жёстче, если нужно">авто{{ reinfAutoText(key, reinfOptions[key]) ? ' — ' + reinfAutoText(key, reinfOptions[key]) : '' }}</option>
+                <option v-for="o in reinfOptions[key] || []" :key="o.id" :value="o.id" :disabled="o.fit===false" :title="o.name + (o.fit === false ? ' — не подходит: ' + o.why : '')">{{ reinfText(o) }}{{ o.fit === false ? ' ✗ не подходит' : '' }}</option>
+              </select>
+            </label>
+          </div>
+          <!-- Дверной блок своей (дверной) системы рядом с окном — армирование двери отдельно -->
+          <div v-if="doorReinf" class="reinf-grid reinf-grid--door">
+            <label v-for="(label, key) in { door_frame: 'Рама двери', door_sash: 'Створка двери' }" :key="key" class="cf__col">
+              <span>{{ label }}</span>
+              <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!doorReinf[key.slice(5)]?.length">
+                <option value="">авто{{ reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) ? ' — ' + reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) : '' }}</option>
+                <option v-for="o in doorReinf[key.slice(5)] || []" :key="o.id" :value="o.id" :title="o.name">{{ reinfText(o) }}</option>
+              </select>
+            </label>
+          </div>
+          <details v-if="!dealer" class="steel-glass" :open="isAluSystem">
+            <summary>Стекло · {{ c.glass_price_m2 || c.igu_own != null ? 'свои параметры' : 'по справочнику' }}</summary>
           <label v-if="!dealer" class="cf__row cf__row--wide" title="Цена за м² заменит цену из справочника для этого изделия: у заказных — готовый стеклопакет (например, стеклопакеты на стороне), у своей сборки — только стёкла">
             <span>Стекло, ₸/м²</span>
             <input type="number" min="0" step="100" v-model.lazy.number="c.glass_price_m2" placeholder="по справочнику"></label>
@@ -269,26 +292,7 @@ export default {
               <input type="checkbox" :checked="c.igu_own ?? iguDef" @change="c.igu_own = $event.target.checked === iguDef ? undefined : $event.target.checked"> Своя сборка стеклопакетов</label>
             <p class="kv-note v110-igu-note">{{ (c.igu_own ?? iguDef) ? 'В цене за м² — только стёкла; спейсер, бутил, тиокол, сито — отдельными строками по размеру' : 'Заказные: цена за м² — готовый стеклопакет' }}<template v-if="c.igu_own != null"> · в этом изделии, не как в справочнике</template></p>
           </template></template>
-          <div v-if="!isAluSystem" class="reinf-grid">
-            <label v-for="(label, key) in { frame: 'Арм. рамы', sash: 'Арм. створки', mullion: 'Арм. импоста' }" :key="key" class="cf__col">
-              <span>{{ label }}</span>
-              <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!reinfOptions[key]?.length">
-                <option value="" title="Толщина по умолчанию (рама и створка 1,5, импост 2,0 мм — «Параметры расчёта»); для длинных брусков — жёстче, если нужно">авто{{ reinfAutoText(key, reinfOptions[key]) ? ' — ' + reinfAutoText(key, reinfOptions[key]) : '' }}</option>
-                <option v-for="o in reinfOptions[key] || []" :key="o.id" :value="o.id" :title="o.name + (o.fit === false ? ' — не подходит: ' + o.why : '')">{{ reinfText(o) }}{{ o.fit === false ? ' ✗ не подходит' : '' }}</option>
-              </select>
-            </label>
-          </div>
-          <p v-if="!isAluSystem" class="reinf-now" title="Какой металл сейчас в расчёте: «авто» подбирает сам по профилю и длине бруска; выберите вручную, чтобы поменять">Сейчас: <template v-for="(r, i) in reinfNowList" :key="r.k">{{ i ? ' · ' : '' }}{{ r.t }} <b>{{ r.v }}</b><small v-if="r.auto"> авто</small></template></p>
-          <!-- Дверной блок своей (дверной) системы рядом с окном — армирование двери отдельно -->
-          <div v-if="doorReinf" class="reinf-grid reinf-grid--door">
-            <label v-for="(label, key) in { door_frame: 'Дверь: арм. рамы', door_sash: 'Дверь: арм. створки' }" :key="key" class="cf__col">
-              <span>{{ label }}</span>
-              <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!doorReinf[key.slice(5)]?.length">
-                <option value="">авто{{ reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) ? ' — ' + reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) : '' }}</option>
-                <option v-for="o in doorReinf[key.slice(5)] || []" :key="o.id" :value="o.id" :title="o.name">{{ reinfText(o) }}</option>
-              </select>
-            </label>
-          </div>
+          </details>
         
             </div>
           </div>
@@ -395,7 +399,7 @@ export default {
               </details>
             </template>
             <label class="kv__row kv__row--check"><span>Сетки</span>
-              <span class="kv__check"><input type="checkbox" v-model="c.extras.mosquito_all"> на все окна</span></label>
+              <span class="kv__check"><input type="checkbox" :checked="!!c.extras.mosquito_all" @change="allNets($event.target.checked)"> на все окна</span></label>
             <template v-if="catalog.mosq_systems?.length">
               <label class="kv__row"><span>Система сетки</span>
                 <select :value="c.mosq_system_id || ''" @change="c.mosq_system_id = +$event.target.value || undefined">
@@ -420,6 +424,7 @@ export default {
               <div class="modal qc-seal" role="dialog" aria-label="Уплотнители" @click.stop>
                 <b>Уплотнители · {{ curSys.name }}</b>
                 <p>Программа подбирает уплотнители по правилам профильной системы. Для разных заполнений комплекты могут отличаться.</p>
+                <extra-seal :extras="c.extras" :seals="[...sealsOf('seal_contour'),...sealsOf('seal_glass')]" :locked="orderLocked"/>
                 <p v-if="doroInfo?.valid">Основное заполнение {{ doroInfo.t }} мм. Снаружи и внутри по каталогу — {{ doroInfo.pair[1] }}.</p>
                 <button v-if="!dealer && specTabs.some(x => x.k === 'bom')" type="button" class="btn" @click="pop = ''; tab = 'bom'">Открыть спецификацию</button>
                 <button type="button" class="btn btn--ghost" @click="pop = ''">Закрыть</button>
@@ -686,8 +691,8 @@ export default {
           <!-- Для цеха: водоотводные / компенсационные отверстия и подкладки — на чертеже, в «3D», «Живом» и в задании цеху.
                Схемы — каталога PROPLEX (ПВХ); у алюминия свои пазы — вкладка «Обработка» под чертежом -->
           <span v-if="!isAluSystem" class="stage__grp">
-            <button type="button" class="tool stage__drill" :class="{ 'is-active': !!c.extras?.holes }" @click="toggleHoles"
-                    :title="(c.extras?.holes ? 'Убрать' : 'Показать') + ' отверстия (дренаж, компенсация давления) и подкладки под стеклопакет — по каталогу PROPLEX; на чертеже число — мм от угла до паза, пунктир — отверстия с другой стороны'"><span class="drill-ico"></span>Отверстия<b v-if="holeCount" class="drill-n">{{ holeCount }}</b></button>
+            <button type="button" class="tool stage__drill" aria-label="Отверстия и подкладки" :aria-pressed="!!c.extras?.holes" :class="{ 'is-active': !!c.extras?.holes }" @click="toggleHoles"
+                    :title="(c.extras?.holes ? 'Убрать' : 'Показать') + ' отверстия (дренаж, компенсация давления) и подкладки под стеклопакет — по каталогу PROPLEX; на чертеже число — мм от угла до паза, пунктир — отверстия с другой стороны'"><span class="drill-ico"></span><b v-if="holeCount" class="drill-n">{{ holeCount }}</b></button>
             <a class="tool tool--ico stage__doc" :href="DRILL_DOC" target="_blank" rel="noopener"
                :title="'Каталог PROPLEX: схемы отверстий и подкладок (выписка, PDF)' + (c.extras?.holes ? '' : ' — в изделии отверстия сейчас не показаны, включите «Отверстия»')" aria-label="Схемы отверстий"><span class="q-icon" v-html="quickIcons.doc"></span></a>
           </span>
@@ -696,6 +701,15 @@ export default {
           <span v-if="c.size_mode === 'opening' && result?.geometry.opening" class="stage-note"
                 :title="'Изделие = проём − монтажные зазоры (бок / верх / низ, мм)' + (c.addons?.length ? ' − доборы' : '')">
             <span class="stage-note__in">изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template></span></span>
+          <template v-if="canCost && canCatalog && !dealer && !orderLocked">
+            <button type="button" class="tool price-quick" aria-label="Единый прайс" title="Изменить цены справочника без выхода из расчёта" @click.stop="pricesOpen=true; $refs.quickPrices.showModal()">₸</button>
+            <dialog class="quick-prices" ref="quickPrices" @keydown.stop @cancel.prevent="closePrices">
+              <div class="price-head"><b>Единый прайс</b><small>Цены меняются в общем справочнике</small>
+               <button type="button" class="btn btn--sm" @click="closePrices">К расчёту ×</button>
+              </div>
+              <price-tree v-if="pricesOpen" ref="editor" @saved="pricesDirty=true"/>
+            </dialog>
+          </template>
           <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
           <button v-if="!orderLocked" type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие; изделие из заказа — пересчитать и сохранить все позиции заказа" aria-label="Обновить расчёт"><span class="q-icon" v-html="quickIcons.refresh"></span></button>
           <span class="stage__pops">
@@ -832,7 +846,6 @@ export default {
         <div v-if="result && vis.legend && !c.item" class="stage-legend" :class="{ 'is-flash': legendFlash }" :style="rowHold.leg ? { minHeight: rowHold.leg + 'px' } : null">
           <span>Профиль: <b>{{ result.system.name }}</b>, {{ result.system.depth_mm }} мм, {{ sysTag(result.system, true) }}</span>
           <span>рама <b>{{ result.geometry.frame_h }}</b> · створка <b>{{ result.geometry.sash_h }}</b> · импост <b>{{ result.geometry.mullion_h }}</b> мм
-            · <component :is="canCatalog ? 'router-link' : 'span'" :to="canCatalog ? '/bases?sys=' + c.system_id + '&tab=params' : undefined" class="legend-axis" :title="axisTitle">паз фурн. <b>{{ axisNow || 'по набору' }}</b><template v-if="axisNow"> мм</template></component>
             <span v-if="profileChange" class="chg"> ({{ profileChange }})</span></span>
           <span v-if="+result.totals?.area_m2" title="Площадь изделия по наружному размеру">площадь <b>{{ m2(result.totals.area_m2) }}</b> м²<template v-if="qtyNow > 1"> · {{ qtyNow }} шт — <b>{{ m2(result.totals.area_m2 * qtyNow) }}</b> м²</template></span>
           <span v-for="(fr, k) in (result.geometry.frames || []).filter((x) => x.system_id && x.system_id !== c.system_id)" :key="'us' + k" class="chg">
@@ -1067,15 +1080,15 @@ export default {
                 <div class="check-line">
                   <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)" class="check check--sm" :title="noHwAll ? 'У всего изделия выбрано «без фурнитуры» (панель сверху)' : 'Своя фурнитура клиента или сборка без фурнитуры — в расчёт фурнитура створки не идёт'">
                     <input type="checkbox" :checked="noHwAll || !!selNode.no_hw" :disabled="noHwAll" @change="setAll('no_hw', $event.target.checked || undefined, isWinSash)"> Без фурнитуры</label>
-                  <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)" class="check check--sm"><input type="checkbox" :checked="multiSel ? multiSel.mosq === true : !!selNode.mosquito" :indeterminate="multiSel?.mosq === null" @change="setAll('mosquito', $event.target.checked || undefined, isWinSash)"> Москитная сетка</label>
+                  <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)" class="check check--sm"><input type="checkbox" :checked="multiSel ? multiSel.mosq === true : hasNet(selNode)" :indeterminate="multiSel?.mosq === null" @change="changeNet($event.target.checked)"> Москитная сетка</label>
                   <label v-if="multiSel ? multiSel.anyTurn : isTurnSash(selNode)" class="check check--sm"><input type="checkbox" :checked="multiSel ? multiSel.balcony === true : !!selNode.balcony" :indeterminate="multiSel?.balcony === null" @change="setAll('balcony', $event.target.checked || undefined, isTurnSash)"> Балконная дверь</label>
                 </div>
-                <div class="cm__grid cm__grid--2" v-if="(multiSel ? multiSel.mosq !== false : selNode.mosquito) && catalog.mosq_meshes?.length">
+                <div class="cm__grid cm__grid--2" v-if="(multiSel ? multiSel.mosq !== false : hasNet(selNode)) && catalog.mosq_meshes?.length">
                   <label><span class="cm__label">Москитная система</span>
-                    <select :value="selNode.mosq_system_id || ''" @change="setAll('mosq_system_id', +$event.target.value || undefined, (n) => !!n.mosquito)">
+                    <select :value="selNode.mosq_system_id || ''" @change="setAll('mosq_system_id', +$event.target.value || undefined, hasNet)">
                       <option value="">как у изделия</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
                   <label><span class="cm__label">Полотно сетки</span>
-                    <select :value="selNode.mosq_mesh_id || ''" @change="setAll('mosq_mesh_id', +$event.target.value || undefined, (n) => !!n.mosquito)">
+                    <select :value="selNode.mosq_mesh_id || ''" @change="setAll('mosq_mesh_id', +$event.target.value || undefined, hasNet)">
                       <option value="">как у изделия</option><option v-for="m in catalog.mosq_meshes" :key="m.id" :value="m.id">{{ m.name }}{{ dealer ? '' : ' · ' + Math.round(m.price_m2) + ' ₸/м²' }}</option></select></label>
                 </div>
                 <!-- Что выбрано на других вкладках — одной строкой, щелчок открывает вкладку -->
@@ -1554,8 +1567,8 @@ export default {
           <small v-if="multiSel?.anyInner" class="muted">В створках с импостом внутри: стеклопакет меняет стёкла, сэндвич — панели.</small>
           <div class="check-line">
             <label v-if="multiSel ? multiSel.anyWin : isWinSash(selNode)" class="check check--sm">
-              <input type="checkbox" :checked="multiSel ? multiSel.mosq === true : !!selNode.mosquito" :indeterminate="multiSel?.mosq === null"
-                     @change="setAll('mosquito', $event.target.checked || undefined, isWinSash)"> Сетка</label>
+              <input type="checkbox" :checked="multiSel ? multiSel.mosq === true : hasNet(selNode)" :indeterminate="multiSel?.mosq === null"
+                     @change="changeNet($event.target.checked)"> Сетка</label>
             <label v-if="multiSel ? multiSel.anyTurn : isTurnSash(selNode)" class="check check--sm" title="Балконная защёлка и ручка-ракушка">
               <input type="checkbox" :checked="multiSel ? multiSel.balcony === true : !!selNode.balcony" :indeterminate="multiSel?.balcony === null"
                      @change="setAll('balcony', $event.target.checked || undefined, isTurnSash)"> Балконная дверь</label>
@@ -1933,6 +1946,7 @@ export default {
                   <p v-if="!sealsOf('seal_glass').length" class="seal-dlg__note">Нет в «Материалах и ценах» (роль «Уплотнитель остекления»).</p>
                 </div>
               </template>
+              <extra-seal :extras="c.extras" :seals="[...sealsOf('seal_contour'),...sealsOf('seal_glass')]" :locked="orderLocked"/>
             </div>
             <div class="modal__foot"><button type="button" class="btn btn--sm" @click="sealDlg = false">Готово</button></div>
           </div>
@@ -2786,6 +2800,28 @@ export default {
     /** Поворотная или поворотно-откидная — может быть «балконной дверью». */
     const isTurnSash = (n) => ['turn', 'tilt_turn'].some((k) => String(n?.sash || '').startsWith(k));
     /** only(n) — менять только подходящие ячейки (сетку — оконным створкам, балкон — поворотным). */
+    const hasNet=n=>isWinSash(n) && (!!n.mosquito || (c.value.extras?.mosquito_all && !n.no_net) || false);
+    function changeNet(on){
+      for(const n of targetNodes().filter(isWinSash)){
+        delete n.no_net;
+        if(on && !c.value.extras?.mosquito_all)n.mosquito=true;
+        else delete n.mosquito;
+        if(!on){
+          if(c.value.extras?.mosquito_all)n.no_net=true;
+          delete n.mosq_mesh_id;delete n.mosq_system_id;
+        }
+      }
+    }
+    function allNets(on){
+      c.value.extras.mosquito_all=on;
+      function visit(n){
+        if(!n)return;
+        delete n.no_net;
+        if(!on && !n.mosquito){delete n.mosq_system_id;delete n.mosq_mesh_id;}
+        n.children?.forEach(visit);
+      }
+      visit(c.value.root);
+    }
     function setAll(key, value, only) {
       for (const n of targetNodes()) {
         if (only && !only(n)) continue;
@@ -2844,7 +2880,7 @@ export default {
         anyInner: nodes.some((n) => n.inner),
         anyPanel: list.some((x) => (x.cell?.parts || []).some((p) => p.glass?.kind === 'panel')),
         anyWin: win.length > 0, anyTurn: turn.length > 0,
-        mosq: win.length ? all(win, (n) => !!n.mosquito) : false, balcony: turn.length ? all(turn, (n) => !!n.balcony) : false,
+        mosq: win.length ? all(win, hasNet) : false, balcony: turn.length ? all(turn, (n) => !!n.balcony) : false,
       };
     });
     // ---------- Опции фурнитуры и стекла ----------
@@ -2959,7 +2995,7 @@ export default {
         if (base === 'nohw') { n.sash = nohwSash(n, sd); n.no_hw = true; continue; }
         delete n.no_hw;
         n.sash = base === 'tilt' || base === 'void' ? base : `${base}_${sd}`;
-        if (isDoor(n.sash)) { delete n.mosquito; delete n.mosq_mesh_id; delete n.mosq_system_id; }
+        if (isDoor(n.sash)) { delete n.no_net; delete n.mosquito; delete n.mosq_mesh_id; delete n.mosq_system_id; }
         if (!isTurnSash(n)) delete n.balcony; // балконная защёлка — только у поворотных
       }
       onTypeChange();
@@ -3123,15 +3159,26 @@ export default {
       aluTab.value = 'doro';
       aluDlg.value = true;
     }
+    function profileAxes(s){
+      if(!s||s.material==='alu')return [''];
+      const current=+s.id===+c.value?.system_id;
+      const both=+s.hw_axis===9 || (+s.depth_mm===58 && /проплекс|proplex/i.test((s.brand||'')+' '+s.name) && s.kind!=='door');
+      if(!both && !(current && (axisBtn.value?.mixed || +c.value.hw_params?.axis===9 || +axisUsed.value[0]===9)))return [''];
+      return current && axisBtn.value?.mixed?['9/13','9','13']:['9','13'];
+    }
+    const profileValue=computed(()=>{
+      const sys=curSys.value,options=profileAxes(sys);
+      const axis=axisBtn.value?.mixed?'9/13':String(c.value?.hw_params?.axis||axisUsed.value[0]||sys?.hw_axis||13);
+      return String(c.value?.system_id)+(options.includes(axis)?':'+axis:'');
+    });
     function pickProfile(select) {
-      if (select.value === 'axis:toggle') {
-        select.value = String(c.value.system_id);
-        if (!orderLocked.value && !isAluSystem.value && axisBtn.value?.can) toggleAxis();
-        return;
-      }
       if (!select.value.startsWith('check:')) {
-        const id = Number(select.value);
-        if (id > 0) c.value.system_id = id;
+        const [id,axis]=select.value.split(':');
+        if(!(+id>0)||orderLocked.value){select.value=profileValue.value;return;}
+        const changed=+c.value.system_id!==+id;
+        c.value.system_id=+id;
+        if(axis==='9'||axis==='13')setGroove(axis,String((catalog.value?.systems || []).find(s=>+s.id===+id)?.hw_axis||''));
+        else if(changed && (c.value.hw_params?.axis || axisBtn.value?.mixed))setGroove('', '');
         return;
       }
       const p = checkProfiles.value.find(p => 'check:'+p.code === select.value);
@@ -3937,6 +3984,15 @@ export default {
       return (bar ? bar.name : 'раскладка') + ' · ' + (pt?.t || '').toLowerCase() + (b.p === 'grid' && patOf(b) === 'grid' ? ' ' + b.v + '×' + b.h : '');
     }
     const sealDlg = ref(false);
+    const pricesOpen=ref(false),pricesDirty=ref(false),quickPrices=ref(null),editor=ref(null);
+    async function closePrices(){
+      document.activeElement?.blur();
+      await nextTick();
+      if(editor.value?.pending?.size || editor.value?.saveFailed)return;
+      quickPrices.value?.close();
+      pricesOpen.value=false;
+      if(pricesDirty.value){pricesDirty.value=false;await refreshAll(false);}
+    }
     // ----- Окно «Монтаж»: стена, четверть, слои шва, услуги (c.mount; без него — как раньше, по правилам комплектации) -----
     const mountDlg = ref(false);
     const SEAM_LAYERS = [{ k: 'out', t: 'Снаружи' }, { k: 'mid', t: 'Середина' }, { k: 'in', t: 'Внутри' }];
@@ -4736,7 +4792,7 @@ export default {
           if (!c.value.extras.threshold) c.value.extras.threshold = 'alu';
         }
       }
-      if (isDoor(selNode.value.sash)) delete selNode.value.mosquito;
+      if (isDoor(selNode.value.sash)) {delete selNode.value.mosquito;delete selNode.value.no_net;}
       if (selNode.value.sash === 'fixed') delete selNode.value.inner;
     }
 
@@ -6227,9 +6283,12 @@ export default {
     function toggleAxis() {
       const b = axisBtn.value;
       if (!b?.can) return;
+      setGroove(b.next,b.sys);
+    }
+    function setGroove(axis,sys){
       const hp = { ...(c.value.hw_params || {}) };
       // Как у системы — своё не храним (сменят ось системы — изделие пойдёт за ней)
-      if (b.next === b.sys) delete hp.axis; else hp.axis = b.next;
+      if (axis === sys) delete hp.axis; else hp.axis = axis;
       // Профиль зацепов KBE 9 / 13 идёт за осью; другой профиль (REHAU, VEKA…) — выбор пользователя, не трогаем
       if (['k9', 'k13'].includes(hp.prof)) delete hp.prof;
       if (Object.keys(hp).length) c.value.hw_params = hp; else delete c.value.hw_params;
@@ -7696,7 +7755,7 @@ export default {
       load();
     });
 
-    return { materialPhotos, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { materialPhotos, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

@@ -13,8 +13,19 @@ export default {
     <optgroup v-if="current.length" label="В изделии"><option v-for="i in current" :value="i">{{label(i)}}</option></optgroup>
     <optgroup v-for="group in groups" :label="group.name"><option v-for="i in group.ids" :value="i">{{label(i)}}</option></optgroup>
    </select>
+   <div class="px-line" v-if="!item.img">
+    <label><input type="checkbox" :checked="canMeasure && measured" @change="measured=$event.target.checked" :disabled="!canMeasure"> Размеры</label>
+    <small v-if="!canMeasure">В буклете нет размерных линий</small>
+    <small v-else-if="measureError">Лист не загрузился. Попробуйте ещё раз.</small>
+    <small v-else-if="measured">{{detail?'Нажмите на чертёж для увеличения':'Загрузка…'}}</small>
+   </div>
    <div class="px-grid" :class="{'px-single':item.img}">
-    <section><img :src="drawing(item)" :alt="item.name"><b>{{item.name}} {{item.dim ? ' · '+item.dim+' мм':''}}</b>
+    <section><button v-if="measured && detail" type="button" class="px-detail" aria-label="Увеличить чертёж с размерами" @click="$refs.enlarged.showModal()"><img :src="detail" :alt="item.name"></button>
+     <img v-else :src="drawing(item)" :alt="item.name">
+     <dialog class="px-enlarged" ref="enlarged" @click="$refs.enlarged.close()" @keydown.stop>
+      <button type="button" aria-label="Закрыть чертёж">✕</button>
+      <img v-if="detail" :src="detail" :alt="item.name">
+     </dialog><b>{{item.name}} {{item.dim ? ' · '+item.dim+' мм':''}}</b>
      <span>{{item.sku.join(' / ')}}</span>
      <span v-if="item.steel">Армирование по каталогу · {{item.steel}}</span>
      <span v-if="glass">Заполнение с уплотнителем 254 / 255, мм<br>Basis, Optima, Out-Door · {{glass[0]}}<br>Comfort, Premium, Hit · {{glass[1]}}</span>
@@ -30,6 +41,18 @@ export default {
  setup(props){
   const id=ref(0),dialog=ref(),host=ref(),error=ref('');
   const item=computed(()=>catalog[id.value]);
+  const measured=ref(false),detail=ref(''),measureError=ref(false);
+  const canMeasure=computed(()=>id.value<60 && ![47,51].includes(id.value) && !!item.value.polys);
+  const sheets=[()=>import('../proplexDims0.js'),()=>import('../proplexDims1.js'),()=>import('../proplexDims2.js')];
+  watch([id,measured],async ([i,on],_,cancel)=>{
+   detail.value='';measureError.value=false;
+   if(!on||!canMeasure.value)return;
+   let active=true;cancel(()=>{active=false;});
+   try{
+    const data=(await sheets[Math.floor(i/20)]()).default[i%20];
+    if(active && data)detail.value='data:image/png;base64,'+data;
+   }catch{if(active)measureError.value=true;}
+  });
   const current=computed(()=>[...new Set((props.cuts||[]).map(x=>catalog.indexOf(proplex(x.sku))).filter(i=>i>=0))]);
   const groups=computed(()=>['Окна и двери','Армирование','Дополнительные профили','Штапики','Уплотнители','Комплектация'].map((name,n)=>({name,ids:catalog.map((d,i)=>i).filter(i=>!current.value.includes(i)&&i>=[0,15,27,54,60,65][n]&&i<[15,27,54,60,65,catalog.length][n])})).filter(g=>g.ids.length));
   const glass=computed(()=>[['6–8 / 4–6','14 / 12'],['18 / 16','26 / 24'],['26 / 24','34 / 32'],['26 / 24','34 / 32'],['32 / 30','40 / 38'],['34 / 32','42 / 40']][id.value-54]);
@@ -76,6 +99,6 @@ export default {
   }
   function open(){id.value=Math.max(0,props.sku?catalog.indexOf(proplex(props.sku)):current.value[0]??0);nextTick(()=>{dialog.value.showModal();show();});}
   watch(id,show,{flush:'post'});onBeforeUnmount(clear);
-  return {id,item,dialog,host,error,open,clear,reset:()=>home?.(),groups,current,label,drawing,glass};
+  return {id,item,measured,detail,canMeasure,measureError,dialog,host,error,open,clear,reset:()=>home?.(),groups,current,label,drawing,glass};
  }
 };

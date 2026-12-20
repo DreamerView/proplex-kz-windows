@@ -59,7 +59,7 @@ export default {
               <div>Площадь изделия {{ m2(areaOf(it)) }} м²<template v-if="it.quantity > 1"> · на {{ it.quantity }} шт {{ m2(areaOf(it) * it.quantity) }} м²</template></div>
               <div v-if="it.weight || it.glass_kg">Масса ≈ {{ kg(it.weight) }} кг<template v-if="it.glass_kg">, в т. ч. заполнения ≈ {{ kg(it.glass_kg) }} кг</template></div>
               <div v-if="it.hardware.length" class="dwg-card__hw">{{ it.hardware.join('; ') }}</div>
-              <div v-if="sections && it.profiles?.length" class="dwg-card__pr">Профили: {{ it.profiles.map((p) => p.role.toLowerCase() + ' ' + p.sku).join(', ') }}</div>
+              <div v-if="sections && it.profiles?.length" class="dwg-card__pr">Профили: {{ it.profiles.map((p) => p.role.toLowerCase() + ' ' + p.sku + (p.dims ? ' ('+p.dims.replace('x',' × ')+' мм)' : '')).join(', ') }}</div>
             </div>
           </section>
         </div>

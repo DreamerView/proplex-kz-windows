@@ -29,8 +29,8 @@ export default {
    <div v-if="gf" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:6px">
     <label v-for="(title,r) in roles" :key="r">{{title}}
       <select style="width:100%;min-width:0" :disabled="locked" :value="extras?.['gf50_'+r]||''" @change="select(r,$event.target.value)">
-       <option value="">По системе</option>
-       <option v-for="x in opts(r)" :key="x.k" :value="x.k">{{x.k}} · {{fmt(x.kg)}} кг/м</option>
+       <option value="">По системе · {{opts(r)[0]?.k}} {{opts(r)[0]?.dims ? opts(r)[0].dims+' мм' : ''}}</option>
+       <option v-for="x in opts(r)" :key="x.k" :value="x.k">{{x.k}} · {{x.dims ? x.dims+" мм · " : ""}}{{fmt(x.kg)}} кг/м</option>
       </select>
     </label>
    </div>
@@ -51,12 +51,12 @@ export default {
    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px">
     <div style="max-height:230px;overflow:auto;overscroll-behavior:contain">
      <button type="button" v-for="x in filtered" :key="x.k" @click="focus=x.k" :aria-pressed="item===x" :style="{background:item===x?'#dbeefe':'white'}" style="display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #dae4ea;color:#183f54;padding:7px;cursor:pointer;white-space:normal">
-      <b>{{x.k}}</b> · {{x.name}}<br>{{x.kg?fmt(x.kg)+' кг/'+x.u:'Масса не указана'}}
+      <b>{{x.k}}</b> · {{x.name}} {{x.dims ? x.dims+' мм' : ''}}<br>{{x.kg?fmt(x.kg)+' кг/'+x.u:'Масса не указана'}}
      </button>
      <small v-if="!item">Нет совпадений</small>
     </div>
     <div v-if="item" style="display:grid;align-content:start;gap:5px;white-space:normal">
-     <strong>{{item.k}} · {{item.name}}</strong>
+     <strong>{{item.k}} · {{item.name}} {{item.dims ? item.dims+' мм' : ''}}</strong>
      <img v-if="pic" :src="'data:image/webp;base64,'+pic[1]" :alt="'Сечение '+item.k" style="width:100%;height:172px;object-fit:contain;background:white">
      <svg v-else-if="gf && ['fac_cap','fac_press','seal_glass','bead'].includes(item.role)" viewBox="0 0 240 105" style="width:100%;height:112px" aria-label="Расположение детали в узле">
        <path fill="#bed0dd" d="M95 4h50v30H95z"/>

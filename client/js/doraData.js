@@ -3153,6 +3153,7 @@ export const dora = {
  "GF50-STD": [
   {
    "k": "GF50.1004.XX",
+   "dims": "50 × 82",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3167,6 +3168,7 @@ export const dora = {
   },
   {
    "k": "GF50.1005.XX",
+   "dims": "50 × 102",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3181,6 +3183,7 @@ export const dora = {
   },
   {
    "k": "GF50.1006.XX",
+   "dims": "50 × 122",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3195,6 +3198,7 @@ export const dora = {
   },
   {
    "k": "GF50.1007.XX",
+   "dims": "50 × 137",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3209,6 +3213,7 @@ export const dora = {
   },
   {
    "k": "GF50.1008.XX",
+   "dims": "50 × 147",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3223,6 +3228,7 @@ export const dora = {
   },
   {
    "k": "GF50.1009.XX",
+   "dims": "50 × 157",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3237,6 +3243,7 @@ export const dora = {
   },
   {
    "k": "GF50.1011.XX",
+   "dims": "50 × 172",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3251,6 +3258,7 @@ export const dora = {
   },
   {
    "k": "GF50.1013.XX",
+   "dims": "50 × 187",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3265,6 +3273,7 @@ export const dora = {
   },
   {
    "k": "GF50.1014.XX",
+   "dims": "50 × 202",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3279,6 +3288,7 @@ export const dora = {
   },
   {
    "k": "GF50.1016.XX",
+   "dims": "50 × 212",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3293,6 +3303,7 @@ export const dora = {
   },
   {
    "k": "GF50.1017.XX",
+   "dims": "50 × 227",
    "name": "Стойка",
    "role": "frame",
    "u": "м",
@@ -3307,6 +3318,7 @@ export const dora = {
   },
   {
    "k": "GF50.2001.XX",
+   "dims": "50 × 24",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3321,6 +3333,7 @@ export const dora = {
   },
   {
    "k": "GF50.2002.XX",
+   "dims": "50 × 36",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3335,6 +3348,7 @@ export const dora = {
   },
   {
    "k": "GF50.2003.XX",
+   "dims": "50 × 56",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3349,6 +3363,7 @@ export const dora = {
   },
   {
    "k": "GF50.2004.XX",
+   "dims": "50 × 81",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3363,6 +3378,7 @@ export const dora = {
   },
   {
    "k": "GF50.2005.XX",
+   "dims": "50 × 101",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3377,6 +3393,7 @@ export const dora = {
   },
   {
    "k": "GF50.2006.XX",
+   "dims": "50 × 121",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3391,6 +3408,7 @@ export const dora = {
   },
   {
    "k": "GF50.2007.XX",
+   "dims": "50 × 136",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3405,6 +3423,7 @@ export const dora = {
   },
   {
    "k": "GF50.2008.XX",
+   "dims": "50 × 146",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3419,6 +3438,7 @@ export const dora = {
   },
   {
    "k": "GF50.2009.XX",
+   "dims": "50 × 156",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3433,6 +3453,7 @@ export const dora = {
   },
   {
    "k": "GF50.2010.XX",
+   "dims": "50 × 156",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3447,6 +3468,7 @@ export const dora = {
   },
   {
    "k": "GF50.2011.XX",
+   "dims": "50 × 171",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3461,6 +3483,7 @@ export const dora = {
   },
   {
    "k": "GF50.2012.XX",
+   "dims": "50 × 171",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3475,6 +3498,7 @@ export const dora = {
   },
   {
    "k": "GF50.2013.XX",
+   "dims": "50 × 186",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3489,6 +3513,7 @@ export const dora = {
   },
   {
    "k": "GF50.2014.XX",
+   "dims": "50 × 201",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3503,6 +3528,7 @@ export const dora = {
   },
   {
    "k": "GF50.2015.XX",
+   "dims": "50 × 201",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3517,6 +3543,7 @@ export const dora = {
   },
   {
    "k": "GF50.2016.XX",
+   "dims": "50 × 211",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",
@@ -3531,6 +3558,7 @@ export const dora = {
   },
   {
    "k": "GF50.2017.XX",
+   "dims": "50 × 226",
    "name": "Ригель",
    "role": "mullion",
    "u": "м",

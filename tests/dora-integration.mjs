@@ -46,6 +46,7 @@ for(const [i,t] of doraExamples.entries()){
  console.log('Sample',i+1,t.name);
  const r=calc(c);
  assert(r.totals.cost>0);
+ for(const x of r.bom)if(!x.price&&!x.sku)console.log('Zero',x.key,x.name,JSON.stringify(x.src));
  console.log('Parts',r.bom.map(x=>x.sku).filter(Boolean).join(' '));
  console.log('Alerts',r.warnings.join(' | ').slice(0,520));
  const part=k=>r.bom.find(x=>x.sku===k);

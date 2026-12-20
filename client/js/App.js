@@ -71,6 +71,7 @@ const DEALER_ACT = ['ready', 'offered', 'returned'];
 /** Оформления: ключ (атрибут data-theme на <html>), название и образцы цвета для кнопки. */
 export const THEMES = [
   { key: '', label: 'Классика', sw: ['#b5521d', '#f5f1eb'] },
+  { key: 'mono', label: 'Монохром', sw: ['#181818', '#ffffff'] },
   { key: 'ocean', label: 'Океан', sw: ['#0a6cbd', '#22c3dc'] },
 ];
 function readTheme() {

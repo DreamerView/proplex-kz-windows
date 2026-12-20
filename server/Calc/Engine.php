@@ -5827,7 +5827,8 @@ final class Engine
             $v = $own[(int)$a['id']] ?? null;
             $pp = is_numeric($v) && in_array((int)$v, [1, 2], true) ? (int)$v : null;
             $cutKerf = $isReinf ? (float)($this->set['saw_kerf_reinf'] ?? $kerf) : $kerf;
-            $r = CutOptimizer::plan($pieces, $whip, $cutKerf, $trim, (float)($this->set['remnant_min'] ?? 0), $pp !== null ? $pp === 2 : $def, $trimEnd);
+            $forPlan = $pp === null ? $pieces : array_map(fn($piece) => ['pp' => $pp] + $piece, $pieces);
+            $r = CutOptimizer::plan($forPlan, $whip, $cutKerf, $trim, (float)($this->set['remnant_min'] ?? 0), $pp !== null ? $pp === 2 : $def, $trimEnd);
             foreach ($r['oversize'] as $p) {
                 $this->warn("{$a['sku']}: отрезок {$p['len']} мм длиннее хлыста");
             }
@@ -5835,7 +5836,7 @@ final class Engine
             // он попадает в зафиксированный снимок, и по нему режут раскрой заказов, задание в цех и снабжение
             $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'whip' => $whip, 'pieces' => count($pieces),
                 'lam_var' => $entry['var'] !== '' ? $entry['var'] : null,
-                'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,
+                'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'saved_whips' => $r['saved_whips'] ?? 0, 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,
                 'kerf' => $cutKerf, 'trim' => $trim, 'trim_end' => $trimEnd]
                 // алюминий: габарит сечения и масса метра — в подпись под сечением на чертеже
                 + $this->ahStock($a, $whip)

@@ -1,3 +1,4 @@
+import { bindPinch } from '../viewZoom.js';
 import { glassColor, glassLook, LOOK_TONES } from '../glassKind.js';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import WindowDrawing from './WindowDrawing.js';
@@ -360,6 +361,13 @@ export default {
       return out;
     });
     const zoom=ref(1);
+    let unbindPinch;
+    onMounted(() => {
+      unbindPinch = bindPinch(box.value, factor => {
+        zoom.value = Math.min(5, Math.max(1, zoom.value * factor));
+      }, () => props.interactive);
+    });
+    onBeforeUnmount(() => unbindPinch?.());
     function wheel(e) {
       if (!props.interactive || !e.deltaY || e.ctrlKey || (e.deltaY>0 && zoom.value===1)) return;
       e.preventDefault();

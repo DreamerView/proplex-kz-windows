@@ -1,3 +1,4 @@
+import { planBars } from '../cutPlan.js';
 import MaterialPhoto from '../components/MaterialPhoto.js';
 import {materialPhoto} from '../materialPhoto.js';
 import { closestAxis, facadeAxes, moveAxis, spliceSummary } from '../facadeAxes.js';
@@ -87,7 +88,7 @@ export default {
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
-    <div v-else class="ctor" :class="{ 'ctor--top': barTop }">
+    <div v-else class="ctor" :class="{ 'ctor--top': barTop, 'ctor--focus':fullView }">
       <!-- Левая панель: параметры изделия (компактно, редкие параметры — свёрнуты) -->
       <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
       <teleport to="#topbar-slot" v-if="topReady">
@@ -115,7 +116,7 @@ export default {
       <teleport to="#topbar-slot" :disabled="!barTop">
       <header class="ctor-bar quick-fields" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
-          <button type="button" v-if="!fullView" class="tool fg-open qc-size" @click="showPanel('size')" :title="isFacadeSystem?'Построить фасад · стойки и ригели':'Изменить размеры и открыть параметры'">{{isFacadeSystem? 'Фасад · ' : c.size_mode==='opening' && !c.item ? 'Проём · ' : 'Размеры · '}}{{ (c.size_mode==='opening' && !c.item ? c.opening.w+'×'+c.opening.h : c.width+'×'+c.height)}} <span aria-hidden="true">✎</span></button>
+          <button type="button" class="tool fg-open qc-size" @click="showPanel('size')" :title="(isFacadeSystem ? 'Построить фасад' : 'Изменить размеры') + ' · ' + c.width + '×' + c.height + ' мм'">{{ isFacadeSystem ? 'Фасад' : c.size_mode==='opening' && !c.item ? 'Проём' : 'Размеры' }} ✎</button>
         <!-- Кнопки форм убраны: фигурные изделия — из каталога «Нестандартные»; здесь — только размеры выбранной фигуры -->
         <div v-if="!c.item && ['trapezoid', 'triangle', 'arch'].includes(c.shape?.type)" class="shape-row">
           <template v-if="c.shape?.type === 'trapezoid'">
@@ -144,7 +145,7 @@ export default {
               <optgroup v-if="isAluSystem && checkProfiles.length" label="Алюминий · проверка без цены">
                 <option v-for="p in checkProfiles" :key="p.code" :value="'check:'+p.code">{{ p.name }} · проверка</option>
               </optgroup>
-              <optgroup v-for="g in profileGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id" :title="!isAluSystem && [9,13].includes(+s.hw_axis) ? 'Паз ' + s.hw_axis + ' мм' : s.name">{{ shortProfiles[s.code] || s.name }} · {{ s.depth_mm }} мм, {{ sysTag(s) }}</option></optgroup>
+              <optgroup v-for="g in profileGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id" :title="!isAluSystem && [9,13].includes(+s.hw_axis) ? 'Паз ' + s.hw_axis + ' мм' : s.name">{{ shortProfiles[s.code] || s.name }} · {{ s.depth_mm }} мм</option></optgroup>
               <optgroup v-if="!isAluSystem && axisBtn?.can" :label="'Паз фурнитуры · сейчас ' + axisBtn.text + ' мм'">
                 <option value="axis:toggle">Переключить на {{ axisBtn.next }} мм</option>
               </optgroup>
@@ -179,7 +180,7 @@ export default {
             <label class="check check--sm bar-check"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
           </template>
         </div>
-          <nav v-if="!c.item && !fullView" class="qc-views" aria-label="Вид изделия">
+          <nav v-if="!c.item" class="qc-views" aria-label="Вид изделия">
           <div class="seg seg--xs" title="Сторона просмотра">
             <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
             <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')">Снаружи</button>
@@ -426,7 +427,7 @@ export default {
           </teleport>
           </div>
           <!-- Детали расчёта — справа в этой же строке, не переносятся: щелчок открывает окно с таблицей -->
-          <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec" role="group" aria-label="Детали расчёта">
+          <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec" :style="{flexGrow:specTabs.length}" role="group" aria-label="Детали расчёта">
             <span class="stage-spec">
               <button v-for="tb in specTabs" :key="tb.k" type="button" class="stage-spec__btn" :class="{ 'is-active': tab === tb.k, 'is-warn': tb.k === 'bom' && result.no_price?.length }"
                       :title="tb.t + ': ' + tb.n" :aria-label="tb.t + ', ' + tb.n" @click="tab = tb.k">
@@ -438,7 +439,7 @@ export default {
       </teleport>
 
       <!-- Центр: чертёж -->
-      <section class="stage" :class="{ 'is-full': fullView }">
+      <section class="stage">
         <system-trial v-if="trial" v-bind="trial" @close="trial = null" @refresh="refreshAll(false)"/>
         <dialog ref="workstation" class="fg-modal" @close="panel='size'" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
           <div class="fg-content">
@@ -637,23 +638,11 @@ export default {
         </dialog>
         <button v-if="issueCount" type="button" class="fg-issues no-print" :class="{'fg-error':error || draftError}" @click="showPanel('issues')" aria-live="polite">{{error || draftError?'Ошибка расчёта':result?.warnings?.length?'⚠ Замечания':'Подсказка'}} · {{issueCount}} ›</button>
         <div class="stage__bar" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
-          <nav v-if="!c.item && fullView" class="qc-views" aria-label="Вид изделия">
-          <div class="seg seg--xs" title="Сторона просмотра">
-            <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
-            <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')">Снаружи</button>
-          </div>
-          <div class="seg seg--xs">
-            <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
-            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой</button>
-          </div>
-          </nav>
-          <button v-if="fullView" type="button" class="tool fg-open" @click="showPanel('size')" :title="isFacadeSystem?'Построить фасад · стойки и ригели':'Изменить размеры и открыть параметры'">{{isFacadeSystem?'▦ Фасад':(c.size_mode==='opening' && !c.item ? c.opening.w+'×'+c.opening.h : c.width+'×'+c.height)}} <span aria-hidden="true">✎</span></button>
           <button class="tool show-more-tools" type="button" :aria-expanded="moreTools" @click="moreTools = !moreTools; pop = ''">{{ moreTools ? 'Свернуть' : 'Ещё' }} {{ moreTools ? '⌃' : '⌄' }}</button>
           <span class="stage__grp">
             <button type="button" class="tool tool--ico" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo" aria-label="Отменить"><span class="q-icon" v-html="quickIcons.undo"></span></button>
             <button type="button" class="tool tool--ico" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo" aria-label="Повторить"><span class="q-icon q-reverse" v-html="quickIcons.undo"></span></button>
-            <button v-if="!c.item" type="button" class="tool stage__mirror" :disabled="orderLocked" @click="mirrorAll"
-                    title="Отзеркалить всё изделие: левое ↔ правое — части и размеры, петли и ручки створок, штульп, блоки, доборы и откосы. Отменить — ↶" aria-label="Зеркально"><span class="q-icon" v-html="quickIcons.mirror"></span> Зеркально</button>
+
           </span>
           <template v-if="!c.item">
           <button type="button" class="tool stage__locks" :class="{ 'is-active': showLocks }" @click="showLocks = !showLocks" :title="(showLocks ? 'Скрыть' : 'Показать') + ' прижимы — красные точки запорных цапф фурнитуры'"><span class="lock-dot"></span>{{ lockCount || '' }}</button>
@@ -674,7 +663,7 @@ export default {
           <button v-if="!orderLocked" type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие; изделие из заказа — пересчитать и сохранить все позиции заказа" aria-label="Обновить расчёт"><span class="q-icon" v-html="quickIcons.refresh"></span></button>
           <span class="stage__pops">
             <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'help' }" @click.stop="pop = pop === 'help' ? '' : 'help'" title="Как работать с чертежом" aria-label="Помощь"><span class="q-icon" v-html="quickIcons.help"></span></button>
-            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Что показывать на экране" aria-label="Настроить вид"><span class="q-icon" v-html="quickIcons.settings"></span></button>
+            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Настроить вид и отразить изделие зеркально" aria-label="Настроить вид"><span class="q-icon" v-html="quickIcons.settings"></span></button>
             <div v-if="pop === 'help'" class="stage-pop" @click.stop>
               <b>Как работать с чертежом</b>
               <p v-if="canTrial"><button type="button" class="btn btn--ghost" :disabled="busy || stale || orderLocked || !!error" @click="pop=''; openTrial()">Сравнить параметры профиля</button><br>Показывает расход, раскрой и цену до и после изменения норм.</p>
@@ -689,6 +678,8 @@ export default {
               </ul>
             </div>
             <div v-if="pop === 'vis'" class="stage-pop" @click.stop>
+            <button v-if="!c.item" type="button" class="tool stage__mirror" :disabled="orderLocked" @click="pop=''; mirrorAll()"
+                    title="Отзеркалить всё изделие: левое ↔ правое — части и размеры, петли и ручки створок, штульп, блоки, доборы и откосы. Отменить — ↶" aria-label="Зеркально"><span class="q-icon" v-html="quickIcons.mirror"></span> Зеркально</button>
               <b>Показывать</b>
               <label class="check check--sm"><input type="checkbox" v-model="vis.articles"> Артикулы фурнитуры на чертеже</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.tpl"> Шаблоны в шапке</label>
@@ -1171,7 +1162,7 @@ export default {
           <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="tab = 'bom'"
                   :title="result.no_price.join('; ')">⚠ Не проставлены цены: {{ result.no_price.length }} поз. — цена занижена. Показать</button>
           <div class="price-card__sub">
-            <template v-if="canCost"><span :title="qtyNow > 1 ? 'Себестоимость за ' + qtyNow + ' шт' : null">себест. <b>{{ money(costAll) }}</b></span><span v-if="markupMixed" :title="markupTitle">наценка ср. {{ num(t.markup_avg_pct) }}%</span><span v-else>наценка {{ num(t.markup_pct) }}%</span></template><span>{{ money(t.price_m2) }}/м²</span>
+            <template v-if="canCost"><span :title="qtyNow > 1 ? 'Себестоимость за ' + qtyNow + ' шт' : null">себест. <b>{{ money(costAll) }}</b></span><span v-if="markupMixed" :title="markupTitle">наценка ср. {{ num(t.markup_avg_pct) }}%</span></template><span>{{ money(t.price_m2) }}/м²</span>
             <span v-if="catalog.settings.show_weight" title="Масса изделия: профиль, армирование, стекло, фурнитура">≈ {{ num(t.weight_kg, 1) }} кг</span>
             <span v-if="t.ro && catalog.settings.show_thermal" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
           </div>
@@ -1555,9 +1546,9 @@ export default {
 
         <div class="save-box">
           <div class="qc-deal">
-            <button v-if="!dealer && !orderLocked" type="button" class="qc-contact" @click="openDeal('client')">
+            <button v-if="!dealer && !orderLocked" type="button" class="qc-contact" :title="currentClient ? [currentClient.name, currentClient.phone].filter(Boolean).join(' · ') : 'Найти или добавить контрагента'" @click="openDeal('client')">
               <span class="q-icon" v-html="quickIcons.contact"></span>
-              <span><small>Контрагент</small><b>{{ currentClient?.name || 'Найти или добавить' }}</b></span>
+              <span><b>{{ currentClient?.name || 'Выбрать контрагента' }}</b></span>
               <span class="q-icon" v-html="quickIcons.search"></span>
             </button>
             <router-link v-else-if="!dealer && currentClient" :to="'/clients/' + currentClient.id" class="deal-box__v">{{ currentClient.name }}</router-link>
@@ -1582,7 +1573,7 @@ export default {
             </label>
           </div>
           <teleport to="body">
-            <dialog ref="dealDialog" class="qc-dialog" aria-label="Контрагент и заказ" @close="dealVisible = false; pickClient = false; orderQuery = ''" @click.self="closeDeal" @keydown.stop>
+            <dialog ref="dealDialog" class="qc-dialog qc-client" aria-label="Контрагент и заказ" @close="dealVisible = false; pickClient = false; orderQuery = ''" @click.self="closeDeal" @keydown.stop>
               <div v-if="dealVisible" class="qc-dialog__inner">
                 <div class="qc-title"><b>{{ orderId ? 'Контрагент · ' + orderLabel(orderInfo?.number || '') : dealer ? 'Выбор заказа' : 'Контрагент и заказ' }}</b>
                   <button type="button" aria-label="Закрыть" @click="closeDeal"><span class="q-icon" v-html="quickIcons.close"></span></button>
@@ -2075,21 +2066,22 @@ export default {
             <span><i class="cutv__sw cutv__sw--waste"></i>отход</span>
             <span class="cutv__tot">хлыстов: <b>{{ cutView.whips }}</b> · в дело <b>{{ cutView.use }}%</b> · остаток <b>{{ num(cutView.rem / 1000, 1) }} м</b> · отход <b>{{ cutView.waste }}%</b></span>
           </div>
+          <small class="muted">Авто выбирает меньше хлыстов. При равном расходе действует настройка цеха. «По 1» и «По 2» задают способ резки для артикула на вкладке одного изделия.</small>
           <section v-for="cut in cutView.list" :key="(cut.material||'') + '|' + (cut.article_id || cut.sku) + '|' + cut.name + '|' + cut.whip" class="cutv__item">
             <header class="cutv__head">
               <span v-if="cut.roleName" class="cutv__role">{{ cut.roleName }}</span><b>{{ cut.sku }}</b><span class="cutv__name">{{ cut.name }}{{ cut.finish && !cut.name.endsWith(' · '+cut.finish) ? ' · '+cut.finish : '' }}</span>
               <!-- Как резать профиль этого изделия: по одному хлысту или два хлыста вместе; по умолчанию — как в настройках цеха -->
               <span v-if="cut.article_id && cut.pieces > 1 && scopeNow === 'one'" class="seg seg--xs cutv__pair" :class="{ 'is-own': cutPairOwn(cut) }" role="group" aria-label="Резать по одному хлысту или два вместе"
                 :title="'По настройкам цеха: ' + (cut.pair_def ? '2 хлыста вместе' : '1 хлыст') + (cutPairOwn(cut) ? ' · для этого изделия выбрано своё' : '') + '. Карта раскроя пересчитывается сразу'">
-                <button v-for="n in [1, 2]" :key="n" type="button" :class="{ 'is-active': cutPairNow(cut) === n, 'is-two': n === 2 }" :aria-pressed="cutPairNow(cut) === n"
-                  :disabled="orderLocked" @click="setCutPair(cut, n)">{{ n === 2 ? '2 хлыста' : '1 хлыст' }}</button>
+                <button v-for="n in [0, 1, 2]" :key="n" type="button" :class="{ 'is-active': cutPairNow(cut) === n, 'is-two': n === 2 }" :aria-pressed="cutPairNow(cut) === n"
+                  :disabled="orderLocked" @click="setCutPair(cut, n)">{{ ['Авто','По 1','По 2'][n] }}</button>
               </span>
-              <span class="cutv__chips"><span>{{ cut.pieces }} отр.</span><span>{{ cut.whips }} × {{ cut.whip }} мм</span>
+              <span class="cutv__chips"><span v-if="cut.saved_whips" class="is-ok">Авто · экономия {{ cut.saved_whips }} хл.</span><span>{{ cut.pieces }} отр.</span><span>{{ cut.whips }} × {{ cut.whip }} мм</span>
                 <span v-if="cut.rem" class="is-rem" title="Деловой остаток — уходит на склад и идёт в следующие заказы">остаток {{ num(cut.rem / 1000, 2) }} м</span>
                 <span :class="cut.waste > 20 ? 'is-bad' : cut.waste > 10 ? 'is-mid' : 'is-ok'" title="Отход — обрезки короче делового остатка и пропилы">отход {{ cut.waste }}%</span></span>
             </header>
             <div v-for="(bar, i) in cut.bars" :key="i" class="cutv__row">
-              <span class="cutv__n" :class="{ 'is-pair': bar.count === 2 }" :title="bar.count === 2 ? 'Два хлыста сложены вместе — режутся парой' : 'Хлыст ' + (i + 1)">{{ bar.rep > 1 ? '×' + bar.rep : bar.count === 2 ? '2 хл.' : i + 1 }}</span>
+              <span class="cutv__n" :class="{ 'is-pair': bar.count === 2 }" :title="bar.count === 2 ? 'Два хлыста сложены вместе — режутся парой' : 'Хлыст ' + (i + 1)">{{ bar.count === 2 ? (bar.rep > 1 ? bar.rep + '×2' : '2 хл.') : bar.rep > 1 ? '×' + bar.rep : i + 1 }}</span>
               <cut-bar :bar="bar" :whip="cut.whip" :kerf="cut.kerf ?? cutKerf" :trim="cut.trim ?? cutTrim" :trim-end="cut.trim_end ?? null" :color="cutColor" compact/>
               <span class="cutv__use" :title="'В дело ушло ' + bar.use + '% хлыста'"><i :style="{ width: bar.use + '%' }"></i>{{ bar.use }}%</span>
             </div>
@@ -4125,40 +4117,6 @@ export default {
     });
     const scopeMiss = computed(() => (scopeNow.value === 'all' ? prods.value.length - scopeSrc.value.length : 0));
     const scopeQty = computed(() => scopeSrc.value.reduce((a, x) => a + x.q, 0));
-    /** Раскрой хлыстов «первый подходящий по убыванию» (как на сервере, без парной резки): одинаковые хлысты — одной строкой (rep). */
-    function packBars(pieces, whip, kerf, trimA, trimB, remMin) {
-      const usable = whip - trimA - trimB;
-      let over=0;
-      const fit=pieces.filter(p=>{if(+p.len<=usable)return true;over+=+p.len;return false;}).sort((a,b)=>b.len-a.len);
-      const min=+(fit[fit.length-1]?.len||0);
-      function pack(bestFit){
-        const bars=[], open=new Set();
-        let largest=0;
-        for(const p of fit){
-          let bar;
-          for(const b of open) {
-            if(b.free+1e-6<+p.len)continue;
-            if(!bar||b.free<bar.free)bar=b;
-            if(!bestFit)break;
-          }
-          if(!bar){bar={pieces:[],free:usable};bars.push(bar);open.add(bar);}
-          bar.pieces.push(p);
-          bar.free-=+p.len+kerf;
-          if(bar.free+1e-6<min)open.delete(bar);
-        }
-        for(const b of bars)largest=Math.max(largest,b.free);
-        return {bars,largest};
-      }
-      const f=pack(false), b=pack(true);
-      const bars=(b.bars.length<f.bars.length || (b.bars.length===f.bars.length && b.largest>f.largest)?b:f).bars;
-      const out = new Map();
-      for (const b of bars) {
-        const free = Math.round(Math.max(0, b.free)), k = b.pieces.map((q) => q.len + '/' + (q.angle || '') + '/' + (q.mark || '')).join('|');
-        if (out.has(k)) out.get(k).rep++;
-        else out.set(k, { pieces: b.pieces, free, used: b.pieces.reduce((a, q) => a + +q.len, 0), remnant: remMin > 0 && free >= remMin, count: 1, rep: 1 });
-      }
-      return { bars: [...out.values()].sort((a, b) => a.free - b.free), whips: bars.length, over };
-    }
     /** Раскрой на выбранный объём: одно изделие — как посчитал сервер; несколько штук или весь расчёт — общий, по всем отрезкам. */
     const cutsScoped = computed(() => {
       if (scopeNow.value === 'one') return result.value?.cuts || [];
@@ -4168,7 +4126,7 @@ export default {
         const material = r.geometry?.material==='alu'?'alu':'pvc';
         const stock = material==='alu' && cu.stock_key;
         const price = stock && r.bom?.find(b=>b.key?.startsWith('a'+cu.article_id+'|'))?.price;
-        const k = stock ? JSON.stringify([stock,cu.whip,cu.role,cu.kerf,cu.trim,cu.trim_end,cu.pair_own,price])
+        const k = stock ? JSON.stringify([stock,cu.whip,cu.role,cu.kerf,cu.trim,cu.trim_end,price])
           : material + '|' + (cu.article_id || cu.sku) + '|' + cu.whip + '|' + cu.name;
         if (!map.has(k)) map.set(k, { ...cu, material, list: [] });
         if (stock) {
@@ -4179,15 +4137,15 @@ export default {
           group.stockNet[cu.article_id]=(group.stockNet[cu.article_id]||0)+q*cu.list.reduce((n,p)=>n+(+p.len),0);
           group.name=cu.name+' · '+cu.finish;
         }
-        const list = cu.list || cu.bars.flatMap((b) => b.pieces.flatMap((x) => Array((x.pair || 1) * (b.count || 1)).fill(x)));
+        const list = cu.list || cu.bars.flatMap((b) => b.pieces.flatMap((x) => Array((x.pair || b.count || 1)).fill(x)));
         const to = map.get(k).list;
-        for (let n = 0; n < q; n++) for (const x of list) to.push(x);
+        for (let n = 0; n < q; n++) for (const x of list) to.push({...x, pp:cu.pair_own, pairDefault:cu.pair_def});
       }
       return [...map.values()].map((cu) => {
         // Припуски пилы — у отрезков сервера свои (алюминий — свои настройки), у старых расчётов — общие
-        const pk = packBars(cu.list, +cu.whip, cu.kerf != null ? +cu.kerf : String(cu.role || '').startsWith('reinf_') ? +(set.saw_kerf_reinf ?? kerf) : kerf,
+        const pk = planBars(cu.list, +cu.whip, cu.kerf != null ? +cu.kerf : String(cu.role || '').startsWith('reinf_') ? +(set.saw_kerf_reinf ?? kerf) : kerf,
           cu.trim != null ? +cu.trim : tA, cu.trim_end != null ? +cu.trim_end : tB, remMin);
-        return { ...cu, bars: pk.bars, whips: pk.whips, pieces: cu.list.length, paired: false, over: pk.over };
+        return { ...cu, bars: pk.bars, whips: pk.whips, pieces: cu.list.length, paired: !!pk.paired, saved_whips:pk.saved_whips || 0, over: pk.over };
       });
     });
     /** Спецификация на выбранный объём. При отходе по раскрою профиль пересчитывается по общему раскрою (хлысты минус деловые остатки). */
@@ -4314,11 +4272,11 @@ export default {
     /** Резка профиля этого изделия: 1 — по одному хлысту, 2 — два хлыста вместе (c.cut_pairs: id артикула → 1 | 2; как в настройках — ключа нет). */
     const cutPairOwn = (cut) => { const v = +(c.value?.cut_pairs?.[cut.article_id] || 0); return v === 1 || v === 2 ? v : 0; };
     // Выбор виден сразу, карта хлыстов — после пересчёта (watch(c) → recalc)
-    const cutPairNow = (cut) => cutPairOwn(cut) || (cut.pair_def ? 2 : 1);
+    const cutPairNow = cutPairOwn;
     function setCutPair(cut, n) {
       if (orderLocked.value || !cut.article_id) return;
       const own = { ...(c.value.cut_pairs || {}) };
-      if ((n === 2) === !!cut.pair_def) delete own[cut.article_id]; else own[cut.article_id] = n;
+      if (!n) delete own[cut.article_id]; else own[cut.article_id] = n;
       if (Object.keys(own).length) c.value.cut_pairs = own; else delete c.value.cut_pairs;
     }
     /** Заполнения: что это, размер, масса и подсказки для заказа стеклопакетов. */

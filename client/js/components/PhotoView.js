@@ -1,3 +1,4 @@
+import { bindPinch } from '../viewZoom.js';
 import { glassLook, swatch, glassColor } from '../glassKind.js';
 import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { woodTexture } from '../woodTexture.js';
@@ -123,6 +124,7 @@ export default {
     const side = ref(props.view === 'out' ? 'out' : 'in');   // сторона стены, где камера (у плоского изделия)
     let T, RBG, mergeGeos, renderer, scene, camera, controls, raf = 0, ro, io, disposed = false, built = null, swing = null;
     let focus = null;   // габарит изделия для камеры у эркера / угла: центр, ширина, ближний к комнате край
+    let unbindPinch;
     let room = null;    // плоское изделие в стене дома: размеры, обстановка сторон, ваза (null — эркер / угол)
     let vw = 0, vh = 0; // размер холста, px
     let tmpA, tmpB, lastPos, lastQuat;   // для расчётов каждый кадр (без новых объектов)
@@ -230,6 +232,17 @@ export default {
         controls.enableDamping = true;
         controls.dampingFactor = 0.15;
         controls.rotateSpeed = 1.12;
+        controls.zoomSpeed = 1.55;
+        unbindPinch = bindPinch(renderer.domElement, factor => {
+          swing = null;
+          touched.value = true;
+          const target = controls.target;
+          const radius = camera.position.distanceTo(target);
+          const distance = Math.max(controls.minDistance, Math.min(controls.maxDistance, radius / factor));
+          camera.position.sub(target).setLength(distance).add(target);
+          controls.update();
+          invalidate();
+        }, () => !!built && !loading.value);
         controls.minPolarAngle = Math.PI * 0.12;
         controls.maxPolarAngle = Math.PI * 0.86;
         // Пределы и проход сквозь толщу стены — при каждом обновлении камеры (и от мыши, и в кадре)
@@ -2042,6 +2055,7 @@ export default {
       document.removeEventListener('pointerdown', onBgOutside, true);
       document.removeEventListener('keydown', onBgKey);
       renderer?.domElement?.removeEventListener('dblclick', onDbl);
+      unbindPinch?.();
       controls?.dispose();
       if (built) scene.remove(built);
       for (const d of disposables.splice(0)) d.dispose?.();

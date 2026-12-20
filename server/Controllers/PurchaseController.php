@@ -328,6 +328,7 @@ final class PurchaseController
                 $whip = $l['stock_mm'] ?? CutOptimizer::whipFor($a, $set);
                 // Припуски пилы: у алюминия — свои
                 [$kerf, $trim, $trimEnd] = CutOptimizer::saw($set, CutOptimizer::isAlu($a['system_id'] ?? null));
+                if (str_starts_with((string)($a['role'] ?? ''), 'reinf_')) $kerf = (float)($set['saw_kerf_reinf'] ?? $kerf);
                 $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null, $a['system_id'] ?? null), $trimEnd);
                 $n = $cut['whips'];
                 $l['whips'] = $n;

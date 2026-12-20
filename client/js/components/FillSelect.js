@@ -17,9 +17,9 @@ export default {
   emits: ['pick'],
   template: `
     <div class="fsel" :class="{ 'is-open': open }" @click.prevent>
-      <button type="button" class="fsel__btn" :class="{ 'is-bad': cur && !fits(cur) }" :title="cur ? cur.formula + ' — ' + cur.name + (fits(cur) ? '' : ' — ' + why) : (mixed ? 'У выбранных ячеек разные заполнения — выберите одно для всех' : '')" @click="toggle">
+      <button type="button" class="fsel__btn" :class="{ 'is-bad': cur && !fits(cur) }" :title="cur ? packType(cur) + cur.formula + ' — ' + cur.name + (fits(cur) ? '' : ' — ' + why) : (mixed ? 'У выбранных ячеек разные заполнения — выберите одно для всех' : '')" @click="toggle">
         <i class="fsel__sw" :style="{ background: cur ? sw(cur) : 'transparent' }" :class="{ 'is-empty': !cur }"></i>
-        <span class="fsel__txt" v-if="cur"><b>{{ cur.thickness }} мм</b> {{ short(cur) }}</span>
+        <span class="fsel__txt" v-if="cur"><b>{{ packType(cur) }}{{ cur.thickness }} мм</b> {{ short(cur) }}</span>
         <span class="fsel__txt muted" v-else>{{ mixed ? 'разные' : 'как у изделия' }}</span>
         <span class="fsel__caret">▾</span>
       </button>
@@ -46,7 +46,7 @@ export default {
                   <button type="button" v-for="g in s.items" :key="g.id" class="fsel__var" :class="{ 'is-cur': g.id == value, 'is-2': g.chambers >= 2, 'is-off': !fits(g) }"
                           :disabled="!fits(g)"
                           :title="g.formula + ' · ' + g.name + (g.price_m2 ? ' · ' + money(g.price_m2) + '/м²' : '') + (g.note ? '\\n' + g.note : '') + (fits(g) ? '' : '\\n⛔ ' + why)"
-                          @click="pick(g.id)">{{ g.thickness }}<sup v-if="g.chambers >= 2">2к</sup></button>
+                          @click="pick(g.id)">{{ g.thickness }}<sup>{{ packType(g) }}</sup></button>
                 </span>
               </div>
             </template>
@@ -87,6 +87,7 @@ export default {
     },
   },
   methods: {
+    packType(g) { return g.kind === 'panel' ? '' : +g.chambers === 1 ? 'СПО ' : +g.chambers === 2 ? 'СПД ' : ''; },
     sw: swatch,
     fits(g) {
       const r = this.range, t = +g.thickness;

@@ -52,8 +52,10 @@ final class CutOptimizer
     public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false, ?float $trimEnd = null): array
     {
         $two = $one = [];
+        $forcedPair = false;
         foreach ($pieces as $p) {
             $pp = $p['pp'] ?? null;
+            if ((int)$pp === 2) $forcedPair = true;
             unset($p['pp']); // в карту хлыстов ключ не уходит
             if ($pp === null ? $paired : (int)$pp === 2) $two[] = $p; else $one[] = $p;
         }
@@ -80,8 +82,19 @@ final class CutOptimizer
         $bars = [];
         foreach ($r1['bars'] as $b) $bars[] = $b + ['count' => 2];
         foreach ($r2['bars'] as $b) $bars[] = $b + ['count' => 1];
+        // Сравниваем реальные карты, включая оба торца и пропилы. При равенстве сохраняем скорость парной резки.
+        $whips = 2 * count($r1['bars']) + count($r2['bars']);
+        if (!$forcedPair && $pairs && !$r1['oversize'] && !$r2['oversize']) {
+            $single = self::run(array_merge($two, $one), $whip, $kerf, $trim, $remnantMin, $trimEnd);
+            if (!$single['oversize'] && count($single['bars']) < $whips) {
+                foreach ($single['bars'] as &$bar) $bar['count'] = 1;
+                unset($bar);
+                return $single + ['whips' => count($single['bars']), 'paired' => false,
+                    'saved_whips' => $whips - count($single['bars'])];
+            }
+        }
         return ['bars' => $bars, 'oversize' => array_merge($r1['oversize'], $r2['oversize']), 'algo' => $r1['algo'] ?: $r2['algo'],
-            'whips' => 2 * count($r1['bars']) + count($r2['bars']), 'paired' => true];
+            'whips' => $whips, 'paired' => (bool)$pairs];
     }
 
     /** Все отрезки изделия: исходный список (list) или из карты хлыстов (старые расчёты). */

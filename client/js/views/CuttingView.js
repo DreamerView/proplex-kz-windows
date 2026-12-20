@@ -37,7 +37,7 @@ const OPTS = `
         <label class="opt-f" title="Пусто — длина хлыста из справочника (у артикула или общая)"><span>Длина хлыста</span><span class="ig"><input type="number" min="0" step="100" v-model.number="opt.whip" placeholder="как в справочнике"><i>мм</i></span></label>
         <label class="sw" title="Одинаковые отрезки рамы, створки и армирования — из двух сложенных хлыстов (настройка cut_pairs)">
           <input type="checkbox" :checked="opt.pairs !== false" @change="opt.pairs = $event.target.checked"><span class="sw__track"></span>
-          <span class="sw__t">Резать парами<small>два хлыста вместе</small></span></label>
+          <span class="sw__t">Резать парами<small>Авто экономит хлысты</small></span></label>
         <label class="sw" title="Сначала резать из деловых остатков склада (раздел «Склад»), потом — из новых хлыстов">
           <input type="checkbox" :checked="opt.use_remnants !== false" @change="opt.use_remnants = $event.target.checked"><span class="sw__track"></span>
           <span class="sw__t">Сначала остатки склада<small>деловые обрезки</small></span></label>

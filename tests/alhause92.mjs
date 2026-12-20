@@ -1,3 +1,4 @@
+import {planBars} from '../client/js/cutPlan.js';
 // node tests/alhause92.mjs (PHP 8.3), or pass a JSON result from the PHP fixture.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,8 +9,8 @@ const read=p=>fs.readFileSync(p,'utf8');
 const [base,variant]=JSON.parse(process.argv[2]?read(process.argv[2]):execFileSync('php',['tests/alhause92.php'],{maxBuffer:5e6}));
 const order=JSON.parse(read('tests/alhause92.json'));
 const src=read('client/js/views/ConstructorView.js');
-const calculate=new Function('scopeSrc','scopeNow','catalog','computed','stepFor','orderQty',src.slice(src.indexOf('    function packBars('),src.indexOf('    /** Себестоимость выбранного объёма'))+'return {cuts:cutsScoped.value,bom:bomScoped.value};');
-const run=items=>calculate({value:items},{value:'all'},{value:{settings:{remnant_min:500}}},fn=>({value:fn()}),stepFor,orderQty);
+const calculate=new Function('scopeSrc','scopeNow','catalog','computed','stepFor','orderQty','planBars',src.slice(src.indexOf('    const cutsScoped = computed('),src.indexOf('    /** Себестоимость выбранного объёма'))+'return {cuts:cutsScoped.value,bom:bomScoped.value};');
+const run=items=>calculate({value:items},{value:'all'},{value:{settings:{remnant_min:500}}},fn=>({value:fn()}),stepFor,orderQty,planBars);
 const items=variant.items.map((r,i)=>({r,q:order[i].quantity}));
 const {cuts,bom}=run(items);
 const pur=whipPurchase(bom,cuts),list=materialList(items,pur);

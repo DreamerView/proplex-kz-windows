@@ -352,6 +352,7 @@ $router->add('POST', '/install/restore', fn() => Installer::restore());
 
 try {
     $request = Request::capture();
+    \App\Calc\Workload::observe($request);
     // Идёт самообновление с GitHub (Updater раскладывает файлы, метка не старше 2 минут) — не выполнять смесь старого и нового кода.
     // /health и страница/кнопка обновления работают.
     $updating = (int)@filemtime(BASE_PATH . '/storage/.updating') > time() - 120;

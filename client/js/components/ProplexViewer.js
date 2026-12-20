@@ -1,4 +1,3 @@
-import {sectionCanvas} from '../sectionCanvas.js';
 import {ref,computed,watch,onBeforeUnmount,nextTick} from 'vue';
 import {inserts,wallNote} from '../steelInsert.js';
 import {catalog,sectionOf,productSections,drawing,extrudeSection} from '../proplex.js';
@@ -8,7 +7,7 @@ export default {
  template:`
  <button type="button" class="px-open" :class="{'px-float':!sku}" @click.stop="open">{{sku?'Открыть 3D':'Сечения · 3D'}}</button>
  <dialog class="px-dialog" ref="dialog" @keydown.stop @close="opened=false;clear()" @click.self="dialog.close()">
-  <div class="px-body">
+  <div v-if="mountedOnce" class="px-body">
    <header><b>ПРОПЛЕКС · Каталог 2025</b><button type="button" aria-label="Закрыть каталог" @click="dialog.close()">✕</button></header>
    <select v-model="id" aria-label="Артикул ПРОПЛЕКС">
     <optgroup v-if="current.length" label="В изделии"><option v-for="i in current" :value="i">{{label(i)}}</option></optgroup>
@@ -55,7 +54,7 @@ export default {
   const detail=ref(''),measureError=ref(false);
   const canMeasure=computed(()=>id.value<60 && ![47,51].includes(id.value) && !!item.value.polys);
   const sheets=[()=>import('../proplexDims0.js'),()=>import('../proplexDims1.js'),()=>import('../proplexDims2.js')];
-  const opened=ref(false);
+  const opened=ref(false), mountedOnce=ref(false);
   watch([id,opened],async ([i,on],_,cancel)=>{
    detail.value='';measureError.value=false;
    if(!on||!canMeasure.value||!dialog.value?.open)return;
@@ -120,13 +119,17 @@ export default {
     dispose=()=>{observer.disconnect();orbit.dispose();geo.dispose();core?.dispose();materials.forEach(m=>m.dispose());renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();};
    }catch(e){
     if(token!==version)return;
+    let sectionCanvas;
+    try { ({sectionCanvas}=await import('../sectionCanvas.js')); }
+    catch { if(token===version)error.value='Не удалось загрузить просмотр сечения'; return; }
+    if(token!==version || !host.value)return;
     host.value.replaceChildren();
     const fallback=sectionCanvas(host.value,item.value,insert.value);
     home=fallback.reset;dispose=fallback.dispose;
    }
   }
-  function open(){id.value=Math.max(0,props.sku?catalog.indexOf(sectionOf(props.sku,props.name)?.part):current.value[0]??0);nextTick(()=>{dialog.value.showModal();opened.value=true;show();});}
+  function open(){mountedOnce.value=true;id.value=Math.max(0,props.sku?catalog.indexOf(sectionOf(props.sku,props.name)?.part):current.value[0]??0);nextTick(()=>{dialog.value.showModal();opened.value=true;show();});}
   watch([id,insert],show,{flush:'post'});onBeforeUnmount(clear);
-  return {opened,wall,id,item,matched,options,steel,steelIndex,withSteel,insert,detail,canMeasure,measureError,dialog,host,error,open,clear,reset:()=>home?.(),groups,current,label,drawing,glass};
+  return {mountedOnce,opened,wall,id,item,matched,options,steel,steelIndex,withSteel,insert,detail,canMeasure,measureError,dialog,host,error,open,clear,reset:()=>home?.(),groups,current,label,drawing,glass};
  }
 };

@@ -72,14 +72,25 @@ async function request(method, path, body) {
   if (body) headers['Content-Type'] = 'application/json';
   let r;
   try {
-    r = await send(method, path, { headers, body: body ? JSON.stringify(body) : undefined });
+    const init = { headers, body: body ? JSON.stringify(body) : undefined };
+    r = await send(method, path, init);
+    // Повторяем только чтение раскроя при занятых слотах, без блокировки PHP между попытками.
+    if (method === 'GET' && /^\/cutting(?:\/glass|\/spacers)?(?:\?|$)/.test(path)) {
+      for (let i = 0; i < 5 && r.res.status === 429 && r.data?.errors?.cut_busy; i++) {
+        await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 800));
+        r = await send(method, path, init);
+      }
+    }
   } finally {
     // Другим вкладкам — только об удачной записи (ошибка ничего не поменяла)
     if (method !== 'GET' && !KEEP_CATALOG.test(path)) dropCatalog(!!r?.res?.ok);
   }
   const { res, data } = r;
   // Сессия закончилась / не вошли — на экран входа (кроме самих запросов входа)
-  if (res.status === 401 && !path.startsWith('/auth/')) unauthorized();
+  if (res.status === 401) {
+    dropCatalog(false);
+    if (!path.startsWith('/auth/')) unauthorized();
+  }
   if (!res.ok) throw new ApiError(data?.error || `Ошибка ${res.status}`, res.status, data?.errors);
   // Ответ 200 без тела (сервер не смог собрать ответ) — ошибка, а не «пусто»: иначе экран молча показывает старое
   if (data === undefined) throw new ApiError('Пустой ответ сервера', res.status);

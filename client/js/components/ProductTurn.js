@@ -689,28 +689,42 @@ export default {
             { cls: 's3d-seal', style: { left: bx - SW + 'px', top: by - SW + 'px', width: bw + 2 * SW + 'px', height: bh + 2 * SW + 'px', borderWidth: rbw.replace(/[\d.]+px/g, (v) => (parseFloat(v) ? SW + 'px' : '0px')), transform: `translateZ(${zs + 0.8}px)` } },
           );
         }
-        // Ответные планки на лице рамы у кромки проёма, под нахлёстом створки — против каждой цапфы; видны, когда створка
-        // открыта. Откидной зацеп (у нижнего угла) — длиннее. На лице — два винта
-        if (!c.no_hw && c.light) {
-          const Lt = c.light, edge = { l: Lt.x, r: Lt.x + Lt.w, t: Lt.y, b: Lt.y + Lt.h }, outOf = { l: -1, t: -1, r: 1, b: 1 };
-          for (const p of s.locks || []) {
-            const [x, y, info] = p;
-            const L = s.x + 14, R = s.x + s.w - 14, Tp = s.y + 14, Bm = s.y + s.h - 14;
-            const vert = Math.min(Math.abs(x - L), Math.abs(x - R)) <= Math.min(Math.abs(y - Tp), Math.abs(y - Bm));
-            const sd = vert ? (Math.abs(x - L) < Math.abs(x - R) ? 'l' : 'r') : (Math.abs(y - Tp) < Math.abs(y - Bm) ? 't' : 'b');
-            // Штульповая пара: ответные планки со стороны стыка — на штульпе пассивной створки, не на раме
-            if (vert && g.value.cells.some((q) => q.shtulp && Math.abs(edge[sd] - (q.shtulp.x + q.shtulp.w / 2)) < 90)) continue;
-            const len = /зацеп\s+откидн|шпингалет/i.test(info?.kn || '') ? 64 : 46, across = 18;
-            const u = edge[sd] + outOf[sd] * 5;              // середина планки поперёк кромки, мм
-            const r = vert ? { x: u - across / 2, y: y - len / 2, w: across, h: len } : { x: x - len / 2, y: u - across / 2, w: len, h: across };
-            const f2 = boxFaces(r.x * K, r.y * K, r.w * K, r.h * K, D / 2 + 0.4, Math.max(1.5, mm(4)), { color: '#c3c8ce', dark: 0.3 });
-            const at = vert ? ['50% 26%', '50% 74%'] : ['26% 50%', '74% 50%'];
-            const scr = Math.max(1, Math.min(r.w, r.h) * K * 0.22);
-            f2[0].style.background = at.map((a) => `radial-gradient(circle at ${a}, #59636e 0 ${scr}px, rgb(0 0 0 / 0) ${scr + 0.6}px)`).join(', ')
-              + `, linear-gradient(${vert ? 90 : 180}deg, #eef1f4, #c3c8ce 45%, #9aa3ad)`;
-            f2[0].style.boxShadow = 'inset 0 0 0 0.8px #5b6673';   // обводка — планка читается и на белой раме
-            const title = info?.k ? 'Ответная планка ' + info.k + ' — ' + info.kn + '\nпротив цапфы ' + (info.sku || '') + ', ' + info.d + ' мм ' + info.at : 'Ответная планка (зацеп) на раме';
-            item.keepers.push(...f2.map((f) => ({ ...f, cls: f.cls + ' k3d', title })));
+        // Планка в фальце рамы, цапфа на торце подвижной створки.
+        if (mode && !c.no_hw && c.light && !slide) {
+          const lt=c.light, door=c.type.startsWith('door');
+          const z=(doorOut?-1:1)*(D/2-mm(20)), metal='#a6b2bd';
+          if(door && !c.passive && s.locks?.length){
+            const side=hingeLeft?S.w-OV:OV;
+            const rail=boxFaces(side+(hingeLeft?0:-mm(2)),OV,mm(2),S.h-2*OV,z-z0-mm(8),mm(16),{color:metal});
+            rail[0].style.background=metal;
+            item.edges.push(...rail.map(f=>({...f,cls:f.cls+' door-rail'})));
+          }
+          for (const [x,y,info] of s.locks || []) {
+            const dx=x-s.x, dy=y-s.y;
+            const vertical=Math.min(Math.abs(dx-14),Math.abs(s.w-dx-14))<=Math.min(Math.abs(dy-14),Math.abs(s.h-dy-14));
+            const sign=(vertical ? dx<s.w/2 : dy<s.h/2) ? -1 : 1;
+            const edge=vertical ? lt.x+(sign>0?lt.w:0) : lt.y+(sign>0?lt.h:0);
+            const along=(vertical?y:x)*K;
+            const title=info?.k ? 'Ответная планка '+info.k+' · '+(info.kn||'') : 'Ответная планка';
+            const block=(u,a,w,h,zc,depth,color)=> {
+              const faces=boxFaces(...(vertical?[u-w/2,a-h/2,w,h]:[a-h/2,u-w/2,h,w]),zc-depth/2,depth,{color,dark:.38});
+              faces[0].style.background='linear-gradient(135deg,#f2f5f7,'+color+' 45%,#687684)';
+              return faces;
+            };
+            const joint=vertical && g.value.cells.some(q=>q.shtulp && Math.abs(edge-q.shtulp.x-q.shtulp.w/2)<90);
+            if (!joint) {
+              const len=mm(door?80:/зацеп откидн|шпингалет/i.test(info?.kn||'')?64:46);
+              const plate=block(edge*K-sign*mm(1.5),along,mm(3),len,z,mm(17),metal);
+              const face=plate[sign>0?(vertical?1:3):(vertical?2:4)].style;
+              face.background=['18%','82%'].map(a=>'radial-gradient(circle at '+(vertical?'50% '+a:a+' 50%')+',#374655 0 1px,transparent 1.5px)').join(',')+',linear-gradient(115deg,#fafafa,#9ba8b3,#e8edf0)';
+              plate.push(...block(edge*K-sign*mm(5),along-mm(6),mm(6),mm(14),z,mm(12),metal));
+              item.keepers.push(...plate.map(f=>({...f,cls:f.cls+' k3d',title})));
+            }
+            const side=sign<0?OV:(vertical?S.w:S.h)-OV;
+            const pos=along-(vertical?S.y:S.x);
+            const pin=block(side+sign*mm(3),pos,mm(7),mm(8),z-z0,mm(8),'#87939c');
+            pin.push(...block(side+sign*mm(7),pos,mm(2),mm(12),z-z0,mm(12),metal));
+            item.edges.push(...pin.map(f=>({...f,cls:f.cls+' cam3d'})));
           }
         }
         // Ножницы при откидывании: у фрамуги — по боковинам (сколько в составе фурнитуры: 1 или 2), у поворотно-откидной — верхняя

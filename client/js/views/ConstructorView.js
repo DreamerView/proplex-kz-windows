@@ -213,6 +213,16 @@ export default {
             <label class="check check--sm bar-check"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
           </template>
         </div>
+          <nav v-if="!c.item && !fullView" class="qc-views" aria-label="Вид изделия">
+          <div class="seg seg--xs" title="Сторона просмотра">
+            <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
+            <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')">Снаружи</button>
+          </div>
+          <div class="seg seg--xs">
+            <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
+            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой</button>
+          </div>
+          </nav>
         <div v-if="!c.item && !dealer && result && specTabs.length" class="qc-tabline qc-groups" role="group" aria-label="Раздел панели">
           <button type="button" :aria-pressed="toolGroup === 'options'" @click="pop = ''; toolGroup = toolGroup === 'options' ? 'closed' : 'options'">Настройки</button>
           <button type="button" :aria-pressed="toolGroup === 'details'" @click="pop = ''; toolGroup = toolGroup === 'details' ? 'closed' : 'details'">Состав <small>{{ specTabs.length }}</small></button>
@@ -649,7 +659,7 @@ export default {
         </dialog>
         <button v-if="issueCount" type="button" class="fg-issues no-print" :class="{'fg-error':error || draftError}" @click="showPanel('issues')" aria-live="polite">{{error || draftError?'Ошибка расчёта':result?.warnings?.length?'⚠ Замечания':'Подсказка'}} · {{issueCount}} ›</button>
         <div class="stage__bar" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
-          <template v-if="!c.item">
+          <nav v-if="!c.item && fullView" class="qc-views" aria-label="Вид изделия">
           <div class="seg seg--xs" title="Сторона просмотра">
             <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
             <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')">Снаружи</button>
@@ -658,7 +668,7 @@ export default {
             <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
             <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой</button>
           </div>
-          </template>
+          </nav>
           <button type="button" class="tool fg-open" @click="showPanel('size')" :title="isFacadeSystem?'Построить фасад · стойки и ригели':'Изменить размеры и открыть параметры'">{{isFacadeSystem?'▦ Фасад':(c.size_mode==='opening' && !c.item ? c.opening.w+'×'+c.opening.h : c.width+'×'+c.height)}} <span aria-hidden="true">✎</span></button>
           <button class="tool show-more-tools" type="button" :aria-expanded="moreTools" @click="moreTools = !moreTools; pop = ''">{{ moreTools ? 'Свернуть' : 'Ещё' }} {{ moreTools ? '⌃' : '⌄' }}</button>
           <span class="stage__grp">
@@ -693,7 +703,7 @@ export default {
                 <li><kbd>щелчок</kbd> — выбрать ячейку, импост или раму; настройки — справа</li>
                 <li><kbd>двойной щелчок</kbd> по ячейке — все настройки створки</li>
                 <li><kbd>Ctrl</kbd> / <kbd>Shift</kbd> + щелчок — выбрать несколько</li>
-                <li>импост можно <b>тянуть</b>; двойной щелчок по размеру — ввести число</li>
+                <li>Импост можно <b>тянуть</b>. Нажмите на размер для подсветки и ввода. ↧ и ↥ обозначают отступы рамы.</li>
                 <li><kbd>правая кнопка</kbd> по раме — разделить на блоки</li>
                 <li><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> — отменить / повторить</li>
                 <li><kbd>Delete</kbd> — удалить выбранный импост или створку (створка станет глухой)</li>
@@ -805,7 +815,7 @@ export default {
           <photo-view @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="toggleOpen"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
-          <window-drawing v-else-if="result" :geometry="geo" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
+          <window-drawing v-else-if="result" :tree="c.root" :geometry="geo" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         </div>
@@ -3589,6 +3599,7 @@ export default {
      * размер части — ищем деление, у которого часть ровно на этом отрезке, и меняем его.
      */
     function onEditDim(e) {
+      if(e.invalidBlock){error.value='Минимальная высота блока 300 мм. Для увеличения за пределы изделия измените общий габарит.';return;}
       error.value = '';
       if (e.total) {
         const key = e.axis === 'x' ? 'width' : 'height';

@@ -1,6 +1,6 @@
 import MaterialPhoto from './MaterialPhoto.js';
 import {materialPhoto} from '../materialPhoto.js';
-import {ref,computed,onMounted} from 'vue';
+import {ref,computed,onMounted,watch} from 'vue';
 import {compactQty,priceSum} from '../materialList.js';
 
 const modes={
@@ -28,8 +28,8 @@ export default {
               <option value="material">Алюминий и ПВХ отдельно</option>
               <option value="all">Одним списком</option>
             </select>
-            <label><input type="checkbox" v-model="pics"> Фото</label>
-            <label v-if="canCost"><input type="checkbox" v-model="prices"> С ценами</label>
+            <label><input type="checkbox" v-model="pics"> Фото и схемы</label>
+            <label v-if="canCost"><input type="checkbox" v-model="prices"> Показать цены и суммы</label>
             <button type="button" class="link-btn" @click="restore">Сбросить правки</button>
           </div>
           <small>{{ label }} · Без вычета склада. Стеклопакеты, панели и услуги заказываются отдельно.</small>
@@ -46,7 +46,7 @@ export default {
           </div>
           <div class="mo-scroll">
             <table class="mo-table" :class="{'mo-pics':pics}">
-              <thead><tr><th>✓</th><th v-if="pics">Фото</th><th class="mo-code">Артикул</th><th class="mo-desc">Материал</th><th class="mo-num">Заказ</th><th>Ед.</th>
+              <thead><tr><th>✓</th><th v-if="pics">Фото</th><th class="mo-code">Артикул</th><th class="mo-desc">Материал</th><th class="mo-num mo-qty">Заказ</th><th>Ед.</th>
                 <template v-if="showPrices"><th class="mo-num">Цена, ₸</th><th class="mo-num">Сумма, ₸</th></template><th v-if="mode!=='all'">⇄</th></tr></thead>
               <tbody>
                 <tr v-for="r in doc.lines" :key="r.index" :class="{'mo-off':!r.on}">
@@ -56,7 +56,7 @@ export default {
                     <small v-if="r.on&&invalid(r)" role="alert">Проверьте цену и количество{{r.step?' · кратно '+compactQty(r.step)+' '+r.unit:''}}</small></td><td class="mo-desc">{{r.name}}
                     <small v-if="r.on&&invalid(r)" role="alert">Проверьте цену и количество{{r.step?' · кратно '+compactQty(r.step)+' '+r.unit:''}}</small>
                   </td>
-                  <td class="mo-num"><input type="number" min="0" :step="r.step||0.001" v-model.number="r.qty" :disabled="!r.on" inputmode="decimal" :aria-label="'Количество '+r.name"></td>
+                  <td class="mo-num mo-qty"><input type="number" min="0" :step="r.step||0.001" v-model.number="r.qty" :disabled="!r.on" inputmode="decimal" :aria-label="'Количество '+r.name"></td>
                   <td>{{r.unit}}</td>
                   <template v-if="showPrices">
                     <td class="mo-num"><input type="number" min="0" step="0.01" inputmode="decimal" v-model.number="r.price" :aria-label="'Цена '+r.name" :disabled="!r.on"></td>
@@ -79,10 +79,10 @@ export default {
       </dialog>
     </teleport>`,
   setup(props){
-    const dlg=ref(),rows=ref([]),prices=ref(!!props.canCost),showPrices=computed(()=>prices.value&&props.canCost);
+    const dlg=ref(),rows=ref([]),prices=ref(false),showPrices=computed(()=>prices.value&&props.canCost);
     const original=props.list.rows.map(r=>({...r,price:props.canCost?r.price:0}));
     const pics=ref(true),saving=ref(false);
-    const photo=r=>props.photos.get(r.sku)||materialPhoto(r.sku).src;
+    const photo=r=>props.photos.get(r.sku)||materialPhoto(r.sku,false,r.name).src;
     async function excel(){
       if(disabled.value||saving.value)return;
       saving.value=true;msg.value='';
@@ -102,6 +102,7 @@ export default {
       }catch{msg.value='Не удалось создать Excel. Попробуйте отключить фото.';}
       finally{saving.value=false;}
     }
+    watch(showPrices,()=>{fallback.value=msg.value=""});
     const mode=ref('material');
     const msg=ref(''),fallback=ref('');
     function resetGroups(){rows.value.forEach(r=>r.doc=group(r,mode.value));}
@@ -134,15 +135,42 @@ export default {
       function el(parent,tag,text){const node=doc.createElement(tag);node.textContent=text??'';parent.appendChild(node);return node;}
       doc.title='Заказ материалов · '+day;
       el(doc.head,'meta').setAttribute('name','viewport');doc.head.lastChild.content='width=device-width,initial-scale=1';
-      el(doc.head,'style','@page{size:A4;margin:13mm}body{font:13px Arial;color:#142a40}section+section{break-before:page;margin-top:35px}h2{font-size:18px;margin-bottom:6px}table{border-collapse:collapse;width:100%}td,th{padding:7px 5px;border-bottom:1px solid #ccd6df;text-align:left}tr{break-inside:avoid}td:nth-child(n+3),th:nth-child(n+3){white-space:nowrap;text-align:right}td:nth-child(-n+2){overflow-wrap:anywhere}strong{display:block;text-align:right;margin:14px 0}button{padding:10px}@media print{button{display:none}section+section{margin-top:0}}');
-      el(doc.head,'style','@page{margin:8mm}body{font-size:10px}h2{font-size:14px;margin:4px 0}p{margin:4px 0}th,td{padding:2px 4px;border:1px solid #bec9d1;line-height:1.15}th{background:#eef3f7}td.mo-text,th.mo-text{text-align:left;white-space:normal;overflow-wrap:anywhere}td.mo-pic{width:26px;text-align:center}img{width:24px;height:24px;object-fit:contain;display:block}thead{display:table-header-group}');
+      el(doc.head,'style',`
+        @page{size:A4;margin:8mm}
+        body{font:11px/1.18 Arial,sans-serif;color:#142a40;margin:12px auto;padding:0 8px;max-width:194mm}
+        section+section{break-before:page;margin-top:22px}
+        h2{font-size:14px;margin:6px 0 2px}p{margin:0 0 5px;color:#536679}
+        table{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit;font-variant-numeric:tabular-nums}
+        tr{break-inside:avoid}thead{display:table-header-group}
+        th,td{border:1px solid #c5cfd7;padding:2px 3px;overflow-wrap:anywhere;text-align:center}
+        th{background:#eef3f7;font-size:10px}
+        .sku{text-align:left;width:16%;font-size:10px}.material{text-align:left}
+        .qty{width:10%;font-size:12px;font-weight:bold;background:#f3f7fa}
+        .unit{width:6%;font-size:10px}.price{width:13%;font-size:10px}
+        .mo-pic{width:24px;font-size:9px}img{width:20px;height:20px;object-fit:contain;display:block;margin:auto}
+        strong{display:block;text-align:right;margin:7px 0}button,select{padding:8px;margin-right:6px}
+        @media screen and (max-width:680px){section{min-width:610px}}
+        @media print{body{margin:0;padding:0}button,select{display:none}section+section{margin-top:0}}
+      `);
+      const columns=['sku','material','qty','unit','price','price'];
       const ready=el(doc.body,'button','Печать / PDF'),pending=[];
       ready.onclick=()=>win.print();ready.disabled=true;
+      if(list.length>1){
+        const filter=el(doc.body,'select');
+        filter.setAttribute('aria-label','Накладные для печати');
+        el(filter,'option','Все накладные');
+        for(const d of list)el(filter,'option',d.title);
+        filter.onchange=()=>doc.querySelectorAll('section').forEach((page,i)=>{
+          page.hidden=filter.selectedIndex>0 && i!==filter.selectedIndex-1;
+          page.style.breakBefore=filter.selectedIndex?'auto':'';
+        });
+      }
       for(const d of list){
         const page=el(doc.body,'section');el(page,'h2',title(d));el(page,'p',day+' · '+props.label);
+        if(pics.value && d.on.some(r=>photo(r)?.startsWith('data:image/svg') && !r.name?.startsWith('Металл')))el(page,'p','Синим показано расположение детали ПВХ. Схемы приведены для ориентира.');
         const table=el(page,'table'),head=el(el(table,'thead'),'tr'),body=el(table,'tbody');
-        if(pics.value)el(head,'th','Фото');
-        header().forEach((h,i)=>{if(i<2)el(head,'th',h).className='mo-text';else el(head,'th',h);});
+        if(pics.value)el(head,'th','Фото').className='mo-pic';
+        header().forEach((h,i)=>{el(head,'th',h).className=columns[i];});
         for(const r of d.on){
           const tr=el(body,'tr');
           if(pics.value){
@@ -156,7 +184,7 @@ export default {
               }));
             }
           }
-          cells(r).forEach((v,i)=>{const td=el(tr,'td',v);if(i<2)td.className='mo-text';});
+          cells(r).forEach((v,i)=>{const td=el(tr,'td',v);td.className=columns[i];});
         }
         if(showPrices.value)el(page,'strong','Итого · '+sumText(d));
       }

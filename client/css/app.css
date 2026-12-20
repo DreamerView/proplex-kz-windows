@@ -7109,3 +7109,21 @@ dialog.part-view {margin:auto;width:min(410px,92vw);max-height:88dvh;overflow:au
  .material-order .mo-header small:nth-of-type(2) {display:none}
 }
 @media(max-width:370px){.mo-table .mo-code {min-width:116px;max-width:116px;width:116px}}
+
+.qc-views{display:flex;align-items:center;gap:4px;max-width:100%;flex:none}
+.topbar__slot .quick-fields .qc-views{order:7}
+.qc-views .seg button{font-size:12px;min-height:30px;padding:4px 8px}
+.dim-box{position:absolute;z-index:9;background:var(--c-surface);color:var(--c-text);width:220px;max-width:100%;padding:8px;font:600 12px/1.3 system-ui;border-radius:8px;box-shadow:0 2px 20px #10223630}
+.dim-box .dim-input{position:static;width:100%;font-size:16px;margin-top:5px}
+.drawing .dims .dim-target{fill:#1187dc26;stroke:#0073bf;stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none}
+.drawing .dims text.dim-edit{cursor:pointer;touch-action:manipulation}
+.cam3d,.k3d{pointer-events:none}
+@media(max-width:900px){.qc-views .seg button{min-height:34px;padding-inline:6px}}
+
+.material-order .mo-num,.material-order .mo-num input{text-align:center}
+.material-order .mo-qty,.material-order .mo-qty input{font-weight:700;background:var(--c-wash)}
+@media(min-width:901px){
+  .material-order .mo-code{font-size:11px;max-width:138px;white-space:normal;overflow-wrap:anywhere}
+  .material-order .mo-num input{width:86px}
+  .material-order .mo-qty input{font-size:13px}
+}

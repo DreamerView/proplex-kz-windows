@@ -1,3 +1,5 @@
+import {sections} from '../catalogSections.js';
+import {materialPhoto} from '../materialPhoto.js';
 import { computed, reactive, ref } from 'vue';
 
 const PHOTO = new URL('../../img/profile/section.jpg', import.meta.url).href;
@@ -216,13 +218,13 @@ export default {
     // Сечения по каталогу: артикулы системы, у которых есть файл рисунка (не загрузился — убрать из ленты)
     const bad = reactive({});
     const pick = ref('');
-    const src = (sku) => ALU_DIR + encodeURIComponent(sku) + '.png';
+    const src = (sku) => sections.has(sku) ? materialPhoto(sku,true).src : ALU_DIR + encodeURIComponent(sku) + '.png';
     const shots = computed(() => {
       const seen = new Set();
       if (!alu.value) return [];
       loadAluIndex();
       const known = aluKnown.value;
-      return props.parts.filter((a) => a.sku && (known ? known.has(a.sku) : !/^AH-/.test(a.sku)) && !bad[a.sku] && !seen.has(a.sku) && seen.add(a.sku));
+      return props.parts.filter((a) => a.sku && (sections.has(a.sku) || (known ? known.has(a.sku) : !/^AH-/.test(a.sku))) && !bad[a.sku] && !seen.has(a.sku) && seen.add(a.sku));
     });
     const cur = computed(() => shots.value.find((a) => a.sku === pick.value) || shots.value[0] || {});
     const num = (v, d) => (Number.isFinite(+v) && +v > 0 ? +v : d);

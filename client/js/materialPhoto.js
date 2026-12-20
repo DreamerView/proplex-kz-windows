@@ -1,12 +1,49 @@
+import {sections} from './catalogSections.js';
 const shapes = new Set(["ASP-4501", "ASP-4502", "ASP-4502JQ", "ASP-4503", "ASP-4503JM", "ASP-4504", "ASP-4505", "ASP-4506", "ASP-4507", "ASP-4508", "ASP-4511", "ASP-4512", "ASP-4513", "ASP-4513JM", "ASP-4521", "ASP-4523", "ASP-4531", "ASP-4532", "ASP-4533", "KD-115X01", "KD-115X02", "KD-115X09", "KD-115X10", "KD-115X19", "KD-115X20", "KD-75X03", "KD-TL14001", "KD-TL14002", "KD-TL14003", "KD-TL14004", "KD-TL14005", "KD-TL14006", "KD-TL14007", "KD-TL14008", "KD-TL14009", "KD-TL14010", "KDJM141", "KDJM143", "KDJM285", "KDJM322", "KDJM387", "MCJM045", "MQ-MK50-KG", "MQ-MK50-YB-1", "MQ-MK50100", "MQ-MK50100-1.7", "MQ-MK50100-YM", "MQ-MK50100CX", "MQ-MK50120", "MQ-MK50120-YM", "MQ-MK50120CX", "MQ-MK5050", "MQ-MK5050-24", "MQ-MK5050-30", "MQ-MK5050CJ", "MQ-MK5080", "MQ-MK5080-1.7", "MQ-MK5080CX", "NS002", "SC046A", "SC102", "SC203", "SC204", "TY137", "TY165", "TY165A", "XJ-65K01", "XJ-65K01-1.4", "XJ-65K02", "XJ-65K02-1.4", "XJ-65K02-LJ1", "XJ-65K02-LJ2", "XJ-65K03", "XJ-65K03-1.4", "XJ-65K04", "XJ-65K04-1.4", "XJ-65K05-1.4", "XJ-65K07", "XJ-65K08-1.4", "XJ-65K09", "XJ-65K10", "XJ-65K17", "XJ-65K20", "XJ-65K22", "XJ-65K22-1.4", "XJ-65K23", "XJ-65K24", "XJ-65K24-1.4", "XJ-65K27", "XJ-65K37", "XJ-75K01", "XJ-75K01-1.4", "XJ-75K02", "XJ-75K02-1.4", "XJ-75K03", "XJ-75K03-1.4", "XJ-75K04", "XJ-75K05-1.4", "XJ-75K07", "XJ-75K08-1.4", "XJ-75K09", "XJ-75K22-1.4", "XJ-75K23", "XJ-75K24", "XJ-85K01", "XJ-85K02", "XJ-85K05", "XJ-85K07", "XJ-85K27", "XJ-95K01", "XJ-95K02", "XJ-95K05", "XJ-95K08-1.4", "XJ-95K09", "XJ-95K24", "XJ-95K33", "XJ-95K83", "XJ-95K93", "XJ-PQ75K01", "XJ-PQ75K02", "XJ-PQ75K11", "YC-82C06", "ZJYF-4501", "ZJYF-4502", "ZJYF-4502LJ", "ZJYF-4503", "ZJYF-4504", "ZJYF-4505", "ZJYF-4506", "ZJYF-4507", "ZJYF-4509", "ZJYF-45X01", "ZJYF-45X02", "ZJYF-45X03", "ZJYF-45X04"]);
 const hardware=new Map(Object.entries({
   A507900000:'pin_agb', A507110000:'support_agb', A508120700:'hinge_frame_bottom_agb',
   A509220700:'hinge_sash_bottom_agb', A501900000:'dss_agb', G018091000:'screw_agb',
   A52300BF03:'dss_keeper_agb', A501940100:'joint_plate_agb', A51400BF24:'micro_agb'
 }));
-export function materialPhoto(sku,full=false){
+export function materialPhoto(sku,full=false,name=''){
   const key=String(sku||'').trim().toUpperCase();
+  if(sections.has(key)){
+    const [source,data]=sections.get(key);
+    return {kind:'Техкаталог '+source,src:'data:image/webp;base64,'+data};
+  }
   if(shapes.has(key))return {kind:'Сечение из каталога',src:new URL('../img/profile/'+(full?'alu':'alu-b')+'/'+encodeURIComponent(key)+'.png',import.meta.url).href};
   if(hardware.has(key))return {kind:'Изображение детали AGB',src:new URL('../img/hw/'+hardware.get(key)+'.webp',import.meta.url).href};
-  return {kind:'',src:''};
+  return diagram(key,name) || {kind:'',src:''};
+}
+import {reinfSvg} from './section.js';
+
+// Схема расположения детали не подменяет каталожный чертёж.
+function svgImage(svg,kind){
+  const src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg.replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" '));
+  return {src,kind};
+}
+const steel=new Map([
+  ['81803604',['box','38×20']],['81803203',['box','30×20']],['81812655',['box','40×40']],
+  ['81802201',['box','32×31']],['81804207',['U','23×31,5×25']],['81805200',['U','14×32,5×30,5']],
+  ['81813208',['C','20×13×80×13×20']],['81808614',['box','50×40']]
+]);
+function diagram(key,name){
+  const code=key.replace(/-(12|15|20)$/,'');
+  if(steel.has(code)){
+    const [shape,dims]=steel.get(code);
+    const thickness_mm=Number(name?.match(/(\d+[.,]\d+)\s*мм/i)?.[1].replace(',','.')) || Number(key.split('-')[1])/10 || 1.5;
+    return svgImage(reinfSvg({shape,dims,thickness_mm},120),'Схема армирования · '+dims+' мм');
+  }
+  const family=/^(?:(?:PR|L)\s*\d\.|FN-(?:58|70)-|S-5(?:70|52)\.|ШТ-)/.test(key);
+  if(!family)return null;
+  const role=['рама','створка','импост','штапик'].findIndex(word=>String(name||'').trim().toLowerCase().startsWith(word));
+  if(role<0)return null;
+  const line=i=>i===role?'#0065b3':'#9eafbd';
+  return svgImage(`<svg width="140" height="120" viewBox="0 0 140 120">
+    <rect x="7" y="7" width="126" height="106" rx="1" fill="#e9f4f9" stroke="${line(0)}" stroke-width="11"/>
+    <path d="M70 12V108" stroke="${line(2)}" stroke-width="10"/>
+    <rect x="20" y="20" width="38" height="80" stroke="${line(1)}" fill="none" stroke-width="9"/>
+    <rect x="28" y="28" width="22" height="64" fill="none" stroke="${line(3)}" stroke-width="5"/>
+    <path d="M54 55v13" stroke="#435060" stroke-width="3"/>
+    </svg>`,'Схема расположения · синим выделена деталь. Точного сечения в каталоге нет.');
 }

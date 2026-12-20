@@ -1,3 +1,4 @@
+import {sideFrames,resizeSide} from '../blockDims.js';
 import {glassColor} from '../glassKind.js';
 import { glassLook } from '../glassKind.js';
 import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue';
@@ -104,6 +105,7 @@ function glare(r) {
 export default {
   name: 'WindowDrawing',
   props: {
+    tree: Object,
     geometry: { type: Object, required: true },
     selected: { type: String, default: null },
     /** Элементы с предупреждениями (ключи выделения: путь ячейки, «m:…» импост, «frame») — красным. */
@@ -663,25 +665,26 @@ export default {
 
       <!-- Размеры -->
       <g v-if="!compact && !bare" class="dims" :style="{ fontSize: 38 * dimK + 'px' }">
+        <rect v-if="edit" v-bind="edit.mark" class="dim-target"/>
         <!-- Доли доборов в цепочке и габарит с доборами — серым, не правятся -->
         <g v-for="(d, i) in dimsX" :key="'dx' + i" :class="{ 'dim-add': d.addon || d.outer }">
           <line :x1="d.a" :y1="d.y" :x2="d.b" :y2="d.y" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="d.a" :y1="g.height + ext.b + 10" :x2="d.a" :y2="d.y + 15" class="ext"/>
           <line :x1="d.b" :y1="g.height + ext.b + 10" :x2="d.b" :y2="d.y + 15" class="ext"/>
-          <text :x="d.tx ?? (d.a + d.b) / 2" :y="d.y - 14" :class="{ 'dim-edit': editable && !d.ro }" @dblclick.stop="!d.ro && startEdit($event, 'x', d)">{{ Math.round(d.b - d.a) }}</text>
+          <text :x="d.tx ?? (d.a + d.b) / 2" :y="d.y - 14" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'x', d)" @dblclick.stop><title>{{dimName(d,'x')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ Math.round(d.b - d.a) }}</text>
         </g>
         <g v-for="(d, i) in dimsY" :key="'dy' + i" :class="{ 'dim-add': d.addon || d.outer }">
           <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="-10 - ext.l" :y1="d.a" :x2="d.x - 15" :y2="d.a" class="ext"/>
           <line :x1="-10 - ext.l" :y1="d.b" :x2="d.x - 15" :y2="d.b" class="ext"/>
-          <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :class="{ 'dim-edit': editable && !d.ro }" @dblclick.stop="!d.ro && startEdit($event, 'y', d)">{{ Math.round(d.b - d.a) }}</text>
+          <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ Math.round(d.b - d.a) }}</text>
         </g>
         <!-- Высота импостов в створках — справа: от верха до оси импоста и до низа -->
         <g v-for="(d, i) in dimsR" :key="'dr' + i">
           <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="g.width + ext.r + 10" :y1="d.a" :x2="d.x + 15" :y2="d.a" class="ext"/>
           <line :x1="g.width + ext.r + 10" :y1="d.b" :x2="d.x + 15" :y2="d.b" class="ext"/>
-          <text :x="d.x + 14 + 28 * dimK" :y="(d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x + 14 + 28 * dimK) + ' ' + (d.a + d.b) / 2 + ')'" :class="{ 'dim-edit': editable && !d.ro }" @dblclick.stop="!d.ro && startEdit($event, 'y', d)"><title v-if="d.inner">Высота до оси импоста в створке — двойной щелчок, чтобы ввести</title>{{ Math.round(d.b - d.a) }}</text>
+          <text :x="d.x + 14 + 28 * dimK" :y="(d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x + 14 + 28 * dimK) + ' ' + (d.a + d.b) / 2 + ')'" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ Math.round(d.b - d.a) }}</text>
         </g>
       </g>
     </svg>
@@ -690,8 +693,9 @@ export default {
       <button type="button" aria-label="Отдалить чертёж" @click.stop="tapZoom(1)">−</button>
     </div>
     <button v-if="zoomBox" class="zoom-reset" type="button" @click.stop="zoomBox=null">Весь чертёж</button>
-    <input v-if="edit" ref="input" class="dim-input" type="number" step="1" :style="{ left: edit.left + 'px', top: edit.top + 'px' }"
-           v-model.number="edit.value" @keydown.enter.prevent="commit" @keydown.esc.prevent="edit = null" @blur="commit">
+    <label v-if="edit" class="dim-box" @pointerdown.stop @click.stop @dblclick.stop :style="{ left: edit.left + 'px', top: edit.top + 'px' }"
+           >{{edit.label}} · мм
+           <input ref="input" class="dim-input" type="number" step="1" inputmode="numeric" v-model.number="edit.value"  @keydown.enter.prevent="commit" @keydown.esc.prevent="edit = null" @blur="commit"></label>
     </div>
   `,
   setup(props, { emit }) {
@@ -851,7 +855,7 @@ export default {
           // Ряд «габарит с доборами»: по ширине — ниже (+60·k), по высоте — левее (+60·k)
           const rx = ed.l + ed.r > 0.5 ? 60 * k : 0, ry = ed.t + ed.b > 0.5 ? 60 * k : 0;
           // Цифры мелких доборов сверху и справа вынесены наружу — место под них
-          const pt = ed.t > 0.5 ? 60 * k : 0, pr = (ed.r > 0.5 ? 60 * k : 0) + (dimsR.value.length ? 30 + 70 * k : 0); // справа — высота импостов в створках
+          const pt = ed.t > 0.5 ? 60 * k : 0, pr = (ed.r > 0.5 ? 60 * k : 0) + (dimsR.value.length ? 30 + (sides.value?150:70) * k : 0); // справа — высота импостов в створках
           return `${-PAD * k - e.l - sl.l - ry} ${-60 - e.t - sl.t - pt} ${g.value.width + PAD * k + 60 + e.l + e.r + sl.l + sl.r + ry + pr} ${g.value.height + 220 * k + e.t + e.b + extra.value + sl.t + rx + pt}`;
         })();
     });
@@ -1582,6 +1586,19 @@ export default {
       .filter((v) => v > 1 && v < (p === 'x' ? g.value.width : g.value.height) - 1);
     /** Мелкий отрезок добора — цифра снаружи, чтобы не налезала на соседнюю. */
     const outTx = (d, k) => (d.b - d.a < 90 * k ? (d.a < 0 ? d.a - 30 * k : d.b + 30 * k) : undefined);
+    const sides=computed(()=>sideFrames(g.value,props.tree,outside.value));
+    function annotateX(d){
+      if(d.total || d.addon || !sides.value)return d;
+      const a=outside.value?W()-d.b:d.a, b=outside.value?W()-d.a:d.b;
+      const f=g.value.frames.find(f=>a>=f.x-.5 && b<=f.x+f.w+.5);
+      if(!f)return {...d,ro:true,title:'Соединитель между рамами · выбирается по артикулу'};
+      const left=mx(f.x+f.w/2)<W()/2;
+      const name=(g.value.frames.length===2?(left?'Левый':'Правый')+' блок':'Блок '+(+f.path+1));
+      const cell=g.value.cells.find(c=>c.light && c.light.x+c.light.w/2>a && c.light.x+c.light.w/2<b);
+      const whole=Math.round(f.w)===d.b-d.a;
+      const label=whole?'ширина рамы':cell?.sash?'секция со створкой до оси импоста':'секция до оси импоста';
+      return {...d,mark:{x:d.a,y:f.y,width:d.b-d.a,height:f.h},title:name+' · '+label};
+    }
     const dimsX = computed(() => {
       const H = g.value.height, w = W(), e = extDim.value, k = dimK.value;
       const yb = ext.value.b + extra.value;
@@ -1598,7 +1615,7 @@ export default {
       }
       // Габарит с доборами — отдельным рядом снизу (только просмотр)
       if (add) out.push({ a: -Math.round(e.l), b: w + Math.round(e.r), y: H + 180 * k + yb, total: true, ro: true, outer: true });
-      return out;
+      return out.map(annotateX);
     });
     const dimsY = computed(() => {
       const H = g.value.height, e = extDim.value, k = dimK.value;
@@ -1606,8 +1623,8 @@ export default {
       const x0 = -ext.value.l - (slopes.value?.l || 0);
       const out = [{ a: 0, b: H, x: -120 * k + x0, total: true }];
       const add = e.t > 0.5 || e.b > 0.5;
-      if (axes.length || add) {
-        const row = axes.length ? chain(axes, H) : [{ a: 0, b: H, ro: true }];
+      if (sides.value || axes.length || add) {
+        const row = sides.value ? sides.value.left : axes.length ? chain(axes, H) : [{ a: 0, b: H, ro: true }];
         if (e.t > 0.5) row.unshift({ a: -Math.round(e.t), b: 0, ro: true, addon: true });
         if (e.b > 0.5) row.push({ a: H, b: H + Math.round(e.b), ro: true, addon: true });
         out.push(...row.map((d) => ({ ...d, ty: d.addon ? outTx(d, k) : undefined, x: -60 * k + x0 })));
@@ -1629,30 +1646,48 @@ export default {
           cols.push([c.light?.x ?? c.x, (c.light?.x ?? c.x) + (c.light?.w ?? c.w)]);
         });
       }
-      if (!cols.length) return [];
+      const right=sides.value?.right.map(d=>({...d,x:W()+ext.value.r+(slopes.value?.r||0)+60*k}))||[];
+      if (!cols.length) return right;
+      if(sides.value && cols.length===1){
+        const path=[...pts.values()].find(Boolean)?.path;
+        const f=g.value.frames.find(f=>path===f.path || path?.startsWith(f.path+'.'));
+        if(f){pts.delete(0);pts.delete(H);pts.set(f.y,null);pts.set(f.y+f.h,null);}
+      }
       for (const m of g.value.mullions || []) {
         const y = Math.round(m.y1);
         if (m.dir === 'h' && !pts.has(y) && cols.some(([a, b]) => Math.min(b, m.x2) - Math.max(a, m.x1) > 1)) pts.set(y, null);
       }
       const ys = [...pts.keys()].sort((a, b) => a - b);
-      const x = W() + ext.value.r + (slopes.value?.r || 0) + 60 * k;
-      return ys.slice(1).map((b, n) => {
+      const x = W() + ext.value.r + (slopes.value?.r || 0) + (right.length?135:60) * k;
+      return right.concat(ys.slice(1).map((b, n) => {
         const a = ys[n], ib = pts.get(b), ia = pts.get(a);
         const inner = ib ? { ...ib, end: 'b' } : ia ? { ...ia, end: 'a' } : null;
         return { a, b, x, inner, ro: !inner };
-      });
+      }));
     });
 
     // Редактирование размера: поле ввода в точке щелчка. В виде снаружи отрезок пересчитывается обратно.
     const wrap = ref(null);
     const input = ref(null);
     const edit = ref(null);
+    function dimName(d,axis){
+      if(d.title)return d.title;
+      if(d.addon)return 'Добор';
+      if(d.inner)return 'Створка · '+(d.inner.end==='b'?'до оси импоста':'от оси импоста');
+      return (d.total?'Общая ':'')+(axis==='x'?'ширина':'высота')+(d.total?' изделия':' секции');
+    }
+    function markOf(d,axis){
+      if(d.mark)return d.mark;
+      const f=d.frame || (d.inner && g.value.cells.find(c=>c.path===d.inner.path)?.sash);
+      return axis==='x'?{x:d.a,y:0,width:d.b-d.a,height:g.value.height}:
+        {x:f?Math.min(mx(f.x),mx(f.x+f.w)):0,y:d.a,width:f?.w||W(),height:d.b-d.a};
+    }
     async function startEdit(ev, axis, d) {
       if (!props.editable) return;
       const box = wrap.value.getBoundingClientRect();
       const [a, b] = axis === 'x' && outside.value && !d.total ? [W() - d.b, W() - d.a] : [d.a, d.b];
-      edit.value = { axis, a, b, total: !!d.total, inner: d.inner || null, value: Math.round(d.b - d.a),
-        left: Math.max(0, ev.clientX - box.left - 45), top: Math.max(0, ev.clientY - box.top - 16) };
+      edit.value = { d, label:dimName(d,axis),mark:markOf(d,axis), axis, a, b, total: !!d.total, inner: d.inner || null, value: Math.round(d.b - d.a),
+        left: Math.max(0,Math.min(box.width-228,ev.clientX-box.left-104)), top: Math.max(0,Math.min(box.height-108,ev.clientY-box.top-44)) };
       await nextTick();
       input.value?.focus();
       input.value?.select();
@@ -1661,8 +1696,14 @@ export default {
       const e = edit.value;
       if (!e) return;
       edit.value = null;
-      if (!(e.value > 0) || Math.round(e.value) === Math.round(e.b - e.a)) return;
+      if (e.value==='' || !Number.isFinite(+e.value) || (e.value<=0 && !(e.d.frame && e.value===0)) || Math.round(e.value) === Math.round(e.b - e.a)) return;
       // Импост в створке: отрезок до его оси — сдвинуть импост (другая сторона отрезка стоит на месте)
+      if(e.d.frame){
+        const size=resizeSide(e.d,Math.round(e.value),g.value.height);
+        if(size)emit('resize-unit',size);
+        else emit('edit-dim',{invalidBlock:true});
+        return;
+      }
       if (e.inner) {
         const v = Math.round(e.value), delta = e.inner.end === 'b' ? e.a + v - e.b : e.b - v - e.a;
         emit('move-inner', { path: e.inner.path, i: e.inner.i, delta: Math.round(delta) });
@@ -1673,7 +1714,7 @@ export default {
 
     return { pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
-      hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
+      hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connWeb, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },

@@ -23,7 +23,7 @@ export default {
     </dialog>`,
   setup(props){
     const viewer=ref(),broken=ref(false),failure=ref('');
-    const info=computed(()=>materialPhoto(props.sku));
+    const info=computed(()=>materialPhoto(props.sku,false,props.name));
     const own=computed(()=>props.photos.get(props.sku));
     const src=computed(()=>own.value||info.value.src);
     const tip=computed(()=>!src.value||broken.value?(props.sku?'Добавить фото':'Нет фото'):'Увеличить изображение');

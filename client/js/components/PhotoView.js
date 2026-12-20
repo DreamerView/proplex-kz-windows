@@ -1042,7 +1042,7 @@ export default {
       // заглушка винтов AGB (серебристый пластик) — надета на каждую противовзломную планку
       const capGeo = capSrc ? keep(capSrc.clone()) : null;
       const capMat = keep(new T.MeshPhysicalMaterial({ color: '#a7adb4', metalness: 0.45, roughness: 0.5 }));
-      const zc = D / 2 - 20;                                       // ось паза фурнитуры по глубине
+      const groove = D / 2 - 20;                                       // ось паза фурнитуры по глубине
       for (const c of sashes) {
         const s = c.sash, Lt = c.light;
         if (c.no_hw || !Lt || !(s.locks?.length || s.parts?.length)) continue;
@@ -1063,10 +1063,16 @@ export default {
           parent.add(m);
           return m;
         };
+        const zc=c.type.startsWith('door_out')?-groove:groove;
+        const fixed=new T.Group(), moving=new T.Group();
+        fixed.userData.own=moving.userData.own=true;
+        fixed.visible=moving.visible=false;
+        into.add(fixed);o.content.add(moving);o.lockGroups=[fixed,moving];
         for (const p of s.locks || []) {
           const [x, y, info] = p, sd = sideOf(x, y), vert = sd === 'l' || sd === 'r', out = outOf[sd], e = lightEdge[sd];
           const len = /зацеп\s+откидн|шпингалет/i.test(info?.kn || '') ? 64 : 46, along = vert ? y : x;
-          if (agbGeo && keeperLook(info?.k) === 'agb') {
+          const joint=vert && g.cells.some(q=>q.shtulp && Math.abs(e-q.shtulp.x-q.shtulp.w/2)<90);
+          if (!joint && agbGeo && keeperLook(info?.k) === 'agb') {
             // AGB: литая противовзломная планка (модель) — на стенке рамы у проёма, пальцами к створке, пазом вдоль
             // кромки, по глубине — на оси цапф. Оси модели: X — вдоль кромки, Z — от рамы к створке, Y = Z × X.
             const ax = new T.Vector3(vert ? 0 : 1, vert ? 1 : 0, 0);
@@ -1076,7 +1082,7 @@ export default {
             m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(ax, ay, az));
             m.position.set(X(vert ? e : along), Y(vert ? along : e), zc);
             m.castShadow = m.receiveShadow = true;
-            into.add(m);
+            fixed.add(m);
             if (capGeo) {
               // заглушка: поперёк планки, в ложбине между пальцами (дно ложбины — 5,2 мм от основания), закрывает саморезы.
               // Оси модели заглушки: X — её длина (поперёк планки), Z — высота
@@ -1086,9 +1092,10 @@ export default {
               cap.castShadow = cap.receiveShadow = true;
               m.add(cap);
             }
-          } else {
-            put(into, keep(new RBG(vert ? 18 : len, vert ? len : 18, 5.5, 2, 1.2)), e + out * 5, along, D / 2 + 0.75, vert);       // пластина
-            put(into, keep(new RBG(vert ? 6 : len - 10, vert ? len - 10 : 6, 24, 2, 1.5)), e - out * 3, along, D / 2 - 12, vert); // зацеп
+          } else if (!joint) {
+            const length=c.type.startsWith('door')?80:len;
+            put(fixed,keep(new RBG(vert?3:length,vert?length:3,17,2,1)),e-out*1.5,along,zc,vert);
+            put(fixed,keep(new RBG(vert?6:14,vert?14:6,12,2,1.2)),e-out*5,along-6,zc,vert);
           }
           if (mushGeo && keeperLook(info?.k) === 'agb') {
             // AGB: грибовидная цапфа (модель) — ножкой из кромки створки к раме, шляпкой под пальцы ответной планки;
@@ -1098,11 +1105,15 @@ export default {
             const u = sashEdge[sd] - out * 3;
             m.position.set(X(vert ? u : along), Y(vert ? along : u), zc);
             m.castShadow = m.receiveShadow = true;
-            o.content.add(m);
+            moving.add(m);
             continue;
           }
-          const cam = put(o.content, camGeo, sashEdge[sd] + out * 3, along, zc, vert);                                          // цапфа
+          const cam = put(moving, camGeo, sashEdge[sd] + out * 3, along, zc, vert);                                          // цапфа
           if (vert) cam.rotation.z = Math.PI / 2;
+        }
+        if(c.type.startsWith('door') && !c.passive && s.locks?.length && !s.parts?.length){
+          const edge=o.hingeLeft?s.x+s.w+1:s.x-1;
+          put(moving,keep(new T.BoxGeometry(2,s.h-30,16)),edge,s.y+s.h/2,zc,true);
         }
         for (const pt of s.parts || []) {
           const [x1, y1, x2, y2] = pt, vert = Math.abs(x2 - x1) < Math.abs(y2 - y1);
@@ -1110,7 +1121,7 @@ export default {
           const a = vert ? Math.max(s.y + 6, Math.min(y1, y2)) : Math.max(s.x + 6, Math.min(x1, x2));
           const b = vert ? Math.min(s.y + s.h - 6, Math.max(y1, y2)) : Math.min(s.x + s.w - 6, Math.max(x1, x2));
           if (b - a < 10) continue;
-          put(o.content, keep(new T.BoxGeometry(vert ? 2 : b - a, vert ? b - a : 2, 16)), sashEdge[sd] + outOf[sd], (a + b) / 2, zc, vert);
+          put(moving, keep(new T.BoxGeometry(vert ? 2 : b - a, vert ? b - a : 2, 16)), sashEdge[sd] + outOf[sd], (a + b) / 2, zc, vert);
         }
       }
 
@@ -1901,6 +1912,7 @@ export default {
       const k = st?.k || 0, mode = st?.mode, hk = Math.min(1, k / 0.3), e = Math.max(0, (k - 0.3) / 0.7), sk = e * e * (3 - 2 * e);
       const tilt = mode === 'tilt';
       if (o.lever) o.lever.rotation.z = (tilt ? Math.PI : mode ? (o.hingeLeft ? -Math.PI / 2 : Math.PI / 2) : 0) * hk;
+      for (const group of o.lockGroups || []) group.visible=sk>0.01;
       o.tilt.rotation.x = tilt ? o.tiltA * sk : 0;
       o.turn.rotation.y = !tilt && !o.slide ? o.turnA * sk : 0;
       o.tilt.position.x = o.slide && !tilt ? o.slideX * sk : 0;

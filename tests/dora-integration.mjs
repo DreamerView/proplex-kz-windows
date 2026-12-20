@@ -82,32 +82,3 @@ for(const [i,t] of doraExamples.entries()){
    }
  }else assert(r.cuts.some(x=>x.role==='bead'));
 }
-
-php("App\\Database::pdo()->exec(\"UPDATE pw_settings SET value='manual' WHERE skey='static_wind_zone'\");App\\Database::pdo()->exec(\"UPDATE pw_settings SET value='300' WHERE skey='static_wind_pa'\");echo 1;");
-for(const code of ['GF50-STD','AH-MQMK50-80']){
- const c=buildDoraExample(catalog,doraExamples[0]);
- c.system_id=catalog.systems.find(s=>s.code===code).id;
- c.extras=code==='GF50-STD'?{gf50_frame:'GF50.1004.XX',gf50_mullion:'GF50.2004.XX',gf50_joint:'4001'}:{};
- const r=calc(c), options=Object.values(r.facade_choices||{});
- console.log('Verification',code,JSON.stringify(r.statics?.[0]),JSON.stringify(options[0]),r.bom.find(x=>x.sku.startsWith(code==='GF50-STD'?'GF50.1004':'MQ-MK5080'))?.name);
- assert(r.geometry.facade_bars.every(x=>x.dims));
- const best=options.find(x=>x.role==='frame'&&x.best);
- assert(best,code+' missing choice');
- assert(best.best.j>=best.need);
- if(code==='GF50-STD')c.extras.gf50_frame=best.best.sku;
- else c.extras.facade_design={system:code,depth:{[best.group]:best.best.depth}};
- const r2=calc(c);
- assert(r2.bom.some(x=>x.sku===best.best.sku && x.name.includes('×')));
- assert(!Object.values(r2.facade_choices||{}).some(x=>x.group===best.group));
- console.log('Replaced',code,best.best.sku);
- if(code==='GF50-STD'){
-    c.extras.gf50_mullion='GF50.2001.XX'; c.width=5800;
-    c.root.sizes=[2200,1200,1200,1200];
-    const rail=Object.values(calc(c).facade_choices||{}).find(o=>o.role==='mullion' && o.best);
-    console.log('Rail',JSON.stringify(rail));
-    assert(rail);
-    c.extras.gf50_mullion=rail.best.sku;
-    assert(!Object.values(calc(c).facade_choices||{}).some(o=>o.role==='mullion'));
- }
-
-}

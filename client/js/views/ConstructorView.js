@@ -111,7 +111,7 @@ export default {
         </div>
       </teleport>
       <!-- Рецепт изделия: строка сверху — размер, форма, система, стеклопакет, фурнитура; редкое — в чипах с окошками -->
-      <!-- Широкий экран: вся строка изделия — на полке заголовка страницы (две полосы), карточки под заголовком нет -->
+      <!-- На компьютере вся строка изделия — на полке заголовка страницы (две полосы), карточки под заголовком нет -->
       <teleport to="#topbar-slot" :disabled="!barTop">
       <header class="ctor-bar quick-fields" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
@@ -166,7 +166,6 @@ export default {
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
           <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap" hidden>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
-          <i v-if="barTop" class="tb-break" aria-hidden="true"></i>
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
               <select v-model="c.extras.threshold" title="Низ двери: алюминиевый порог, порог ПВХ, рамный профиль (как у окна) или без порога — рама с трёх сторон, створка до пола">
@@ -256,7 +255,7 @@ export default {
           </div>
           <div class="bar-drop bar-drop--reinf" :class="{ 'is-open': pop === 'glass', 'is-flip': popFlip && pop === 'glass' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass', 'is-set': glassSet }" :title="'Армирование и цена стекла: ' + glassSummary" @click="pop = pop === 'glass' ? '' : 'glass'">
-              <span class="bar-chip__ico" v-html="isAluSystem ? CHIP_ICONS.glass : CHIP_ICONS.reinf"></span><span class="bar-chip__t">{{ isAluSystem ? 'Цена м²' : wideTop ? 'Армирование' : 'Армир.' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__ico" v-html="isAluSystem ? CHIP_ICONS.glass : CHIP_ICONS.reinf"></span><span class="bar-chip__t">{{ isAluSystem ? 'Цена м²' : longLabels ? 'Армирование' : 'Армир.' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
               <div class="bar-drop__head"><b>{{ isAluSystem ? 'Цена стекла' : 'Армирование и цена стекла' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <label v-if="!dealer" class="cf__row cf__row--wide" title="Цена за м² заменит цену из справочника для этого изделия: у заказных — готовый стеклопакет (например, стеклопакеты на стороне), у своей сборки — только стёкла">
@@ -410,10 +409,10 @@ export default {
           <button v-if="!dealer || catalog.dealer?.install" type="button" class="bar-chip bar-chip--tgl" :class="{ 'is-set': !!c.extras.install, 'is-on': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
             <span class="bar-chip__ico" v-html="CHIP_ICONS.mount"></span><span class="bar-chip__t">Монтаж</span><small v-if="c.extras.install" class="bar-chip__v">{{ mountShort }}</small></button>
           <button type="button" v-if="+curSys?.seal_rules && !sealPulled" @click.stop="pop = pop === 'sealInfo' ? '' : 'sealInfo'" data-seal-info :aria-expanded="pop === 'sealInfo'" class="bar-chip" title="У этой системы уплотнители считаются правилами комплекта: по раме, створкам и стеклопакетам (Профильные системы → правила)">
-            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">{{ wideTop ? 'Уплотнитель' : 'Резина' }}</span><small class="bar-chip__v">по системе</small></button>
+            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">{{ longLabels ? 'Уплотнитель' : 'Резина' }}</span><small class="bar-chip__v">по системе</small></button>
           <button type="button" v-else class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
                  :title="(sealPulled ? 'Уплотнитель протянут в профиль' : 'Отдельный уплотнитель: ' + sealSummary) + '. Нажмите — выбрать уплотнитель (протянутый или резина под прижим и под стеклопакет)'">
-            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">{{ wideTop ? 'Уплотнитель' : 'Резина' }}</span></button>
+            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">{{ longLabels ? 'Уплотнитель' : 'Резина' }}</span></button>
           <teleport to="body">
             <div v-if="pop === 'sealInfo'" class="modal-back" @click.self="pop = ''" @keydown.esc="pop = ''">
               <div class="modal qc-seal" role="dialog" aria-label="Уплотнители" @click.stop>
@@ -431,7 +430,7 @@ export default {
             <span class="stage-spec">
               <button v-for="tb in specTabs" :key="tb.k" type="button" class="stage-spec__btn" :class="{ 'is-active': tab === tb.k, 'is-warn': tb.k === 'bom' && result.no_price?.length }"
                       :title="tb.t + ': ' + tb.n" :aria-label="tb.t + ', ' + tb.n" @click="tab = tb.k">
-                <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span class="stage-spec__t">{{ ({ bom:'Состав', hw:wideTop ? 'Фурнитура' : 'Фурн.', glass:'Стекло', mach:wideTop ? 'Обработка' : 'Обраб.' })[tb.k] || tb.s }}</span><small v-if="tb.c" class="stage-spec__n">{{ tb.c }}</small></button>
+                <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span class="stage-spec__t">{{ ({ bom:'Состав', hw:longLabels ? 'Фурнитура' : 'Фурн.', glass:'Стекло', mach:longLabels ? 'Обработка' : 'Обраб.' })[tb.k] || tb.s }}</span><small v-if="tb.c" class="stage-spec__n">{{ tb.c }}</small></button>
             </span>
           </div>
         </div>
@@ -6345,27 +6344,26 @@ export default {
     // Цель для шаблонов в заголовке появляется в документе после монтирования страницы
     const topReady = ref(false);
     onMounted(() => (topReady.value = !!document.getElementById('topbar-slot')));
-    // Широкий экран — переключатели «что считаем» и «изделие / проём» в строке заголовка; узкий — на месте, в строке размеров
+    // Перенос панели зависит от режима навигации, длина подписей — от места для кнопок.
     const wideMq = typeof matchMedia === 'function' ? matchMedia('(min-width: 901px)') : null;
     const wideTop = ref(!!wideMq?.matches);
-    const onWide = (e) => (wideTop.value = e.matches);
+    const longLabels = ref(false);
+    const onWide = e => { wideTop.value = e.matches; };
     wideMq?.addEventListener?.('change', onWide);
-    onBeforeUnmount(() => wideMq?.removeEventListener?.('change', onWide));
-    // Ещё шире — на полку заголовка переезжает вся строка изделия; высота заголовка — в --tb-h (по ней высота экрана расчёта)
-    const barMq = typeof matchMedia === 'function' ? matchMedia('(min-width: 1360px)') : null;
-    const barWide = ref(!!barMq?.matches);
-    const onBarWide = (e) => (barWide.value = e.matches);
-    barMq?.addEventListener?.('change', onBarWide);
-    const barTop = computed(() => topReady.value && barWide.value);
+    const barTop = computed(() => topReady.value && wideTop.value);
     let tbRo = null;
     onMounted(() => {
       const tb = document.querySelector('.topbar');
       if (!tb || typeof ResizeObserver !== 'function') return;
-      tbRo = new ResizeObserver(() => document.documentElement.style.setProperty('--tb-h', tb.getBoundingClientRect().height + 'px'));
+      tbRo = new ResizeObserver(() => {
+        document.documentElement.style.setProperty('--tb-h', tb.getBoundingClientRect().height + 'px');
+        const ribbon = document.querySelector('.qc-ribbon');
+        longLabels.value = !!ribbon && ribbon.clientWidth >= 1000;
+      });
       tbRo.observe(tb);
     });
     onBeforeUnmount(() => {
-      barMq?.removeEventListener?.('change', onBarWide);
+      wideMq?.removeEventListener?.('change', onWide);
       tbRo?.disconnect();
       document.documentElement.style.removeProperty('--tb-h');
     });
@@ -7707,7 +7705,7 @@ export default {
       saveConflict, draftError, draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       moreTools, canTrial, openTrial, trial, orderLabel, profileGroups, currentClient, destination, dealDialog, orderInput, orderQuery, matchingOrders, dealOrder, openDeal, showOrders, chooseContact, chooseOrder, closeDeal, clearDeal, dealVisible,
-      wideTop, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      longLabels, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

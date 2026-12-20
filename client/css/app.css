@@ -7162,3 +7162,89 @@ dialog.part-view {margin:auto;width:min(410px,92vw);max-height:88dvh;overflow:au
  .quick-fields .qc-ribbon .stage-spec__btn .stage-spec__n{right:1px}
  .quick-fields .qc-size.tool{width:100%}
 }
+
+/* 212. Навигация и строка параметров делят доступную ширину рабочего места. */
+@media (min-width:901px) {
+ .shell--rail .sidebar {z-index:45}
+ .shell--rail .brand__mark {flex:none}
+ .shell--rail .sidebar:not(.is-peek) :is(.brand > span:last-child,.side-nav__txt,.side-user__who > span:last-child) {position:absolute;pointer-events:none}
+ .shell--rail .sidebar:not(.is-peek) .side-nav__link {position:relative;justify-content:center}
+ .shell--rail .sidebar:not(.is-peek) .side-nav__badge {position:absolute;top:0;left:auto;right:0}
+ .topbar:has(.quick-fields) {padding:7px 14px;container:calcbar / inline-size}
+ .topbar:has(.quick-fields) > #topbar-slot {
+   display:grid;grid-template-columns:clamp(246px,22cqi,320px) minmax(0,1fr);
+   grid-template-areas:"nav fields" "views tools";gap:6px 12px;align-items:center;flex:1 1 100%
+ }
+ #topbar-slot > .quick-nav {grid-area:nav;max-width:100%;margin:0;padding:0;gap:6px}
+ #topbar-slot .quick-nav :is(.quick-material button,.quick-templates){padding-inline:9px}
+ #topbar-slot .quick-nav .quick-material {padding:2px}
+ #topbar-slot .quick-nav:not(:has(.tpl-btn--own)) .quick-material {flex:auto}
+ #topbar-slot .quick-nav .quick-material button {flex:auto}
+ #topbar-slot .quick-nav button {font-size:12px}
+ #topbar-slot .quick-fields > .ctor-bar__main {grid-area:fields;display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+ #topbar-slot .quick-fields .ctor-bar__main > * {order:2;min-width:0;margin:0}
+ #topbar-slot .quick-fields .ctor-bar__main .qc-size {order:1;flex:0 0 clamp(168px,16cqi,200px);padding:3px}
+ #topbar-slot .quick-fields .ctor-bar__main .bar-f {flex:1 1 112px;gap:4px}
+ #topbar-slot .quick-fields .ctor-bar__main .bar-f--sys {flex:1.3 1 155px}
+ #topbar-slot .quick-fields .ctor-bar__main .bar-check {min-width:max-content}
+ #topbar-slot .quick-fields .ctor-bar__main .bar-f--sm {flex:1 1 104px}
+ .topbar:has(.quick-fields) > #topbar-slot:has(.bar-check,.bar-f--hw ~ .bar-f--hw) {grid-template-areas:"nav views" "fields fields" "tools tools";grid-template-columns:minmax(0,1fr) 248px}
+ #topbar-slot:has(.bar-check,.bar-f--hw ~ .bar-f--hw) > .quick-nav {max-width:360px}
+ #topbar-slot .quick-fields .bar-f select {flex:1;min-width:0;max-width:none;width:100%;padding-inline:6px 18px}
+ #topbar-slot .quick-fields .ctor-bar__main .qc-glazing {flex:1.5 1 154px;max-width:none}
+ #topbar-slot .quick-fields .qc-glazing .fsel__btn {height:36px;min-width:0}
+ #topbar-slot .quick-fields .ctor-bar__main .shape-row {flex-basis:100%;order:4;flex-wrap:wrap}
+ #topbar-slot .quick-fields .qc-views {grid-area:views;justify-content:space-between}
+ #topbar-slot .qc-views .seg {flex:1 1 auto}
+ #topbar-slot .qc-views .seg button {flex:auto;padding-inline:5px}
+ #topbar-slot .quick-fields .qc-ribbon {grid-area:tools;width:100%;gap:4px}
+ #topbar-slot .qc-ribbon :is(.bar-chip__t,.stage-spec__t){max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #topbar-slot .qc-ribbon .stage-spec__n {right:1px;min-width:14px}
+ .ctor.ctor.ctor--top {min-height:440px}
+ .page:has(> .ctor--top){padding-inline:14px}
+ @container calcbar (max-width:1240px) {
+   #topbar-slot .quick-nav button .q-icon {display:none}
+ }
+ @container calcbar (max-width:1030px) {
+   .topbar:has(.quick-fields) > #topbar-slot {grid-template-areas:"nav views" "fields fields" "tools tools";grid-template-columns:minmax(0,1fr) 248px}
+   #topbar-slot .qc-views {justify-self:end}
+   #topbar-slot .quick-nav:not(:has(.tpl-btn--own)) .quick-material {flex:none}
+ }
+ @container calcbar (max-width:785px) {
+   #topbar-slot .quick-fields .qc-ribbon {grid-auto-columns:minmax(53px,1fr);gap:2px;overflow-x:auto;scrollbar-width:thin}
+   #topbar-slot .qc-ribbon .stage-spec__n {display:none}
+   #topbar-slot .qc-ribbon :is(.stage-spec__t,.bar-chip__t){font-size:10px}
+   #topbar-slot .qc-ribbon .bar-drop__body {position:fixed;inset:15vh auto auto 50%;transform:translateX(-50%);max-height:75dvh}
+ }
+}
+@media(min-width:901px) and (max-height:775px) {
+ .sidebar,.shell--rail .sidebar {padding-block:8px;gap:9px}
+ .sidebar .side-nav__link {padding-block:7px}
+ .page:has(> .ctor--top){padding-block:7px}
+ .ctor.ctor.ctor--top {height:calc(100dvh - var(--tb-h,110px) - 14px)}
+}
+@media(max-width:900px){
+ .ctor .quick-fields.ctor-bar .ctor-bar__main {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .ctor .quick-fields .ctor-bar__main > * {width:100%;min-width:0;max-width:none;order:0}
+ .ctor .quick-fields .ctor-bar__main .qc-size {order:-1;padding-inline:3px;font-size:12px}
+ .ctor .quick-fields .ctor-bar__main .shape-row {grid-column:1/-1}
+ .ctor .quick-fields .qc-views {width:100%}
+ .ctor .quick-fields .qc-views .seg,.ctor .quick-fields .qc-views button {flex:auto}
+ .ctor .quick-fields.ctor-bar > .qc-ribbon {grid-auto-columns:minmax(72px,1fr);overflow-x:auto;scrollbar-width:thin}
+ .ctor .quick-fields .qc-ribbon .bar-drop__body{position:fixed!important;inset:auto 2vw 2dvh!important;width:96vw;max-height:78dvh;overflow:auto;transform:none!important}
+}
+@media(max-width:410px){
+ .ctor .quick-fields .ctor-bar__main :is(.qc-size,.bar-f--sys){grid-column:1/-1}
+}
+
+@media(min-width:701px) and (max-width:900px){
+ .ctor .quick-fields.ctor-bar > .qc-ribbon {grid-auto-columns:minmax(56px,1fr);gap:3px}
+ .ctor .quick-fields .qc-ribbon .stage-spec__n {display:none}
+ .ctor .quick-fields .qc-ribbon :is(.stage-spec__t,.bar-chip__t) {font-size:10px}
+}
+
+@media (max-width:1150px) {
+ .topbar:has(.subnav) .topbar__title {display:none}
+ .topbar:has(.subnav) .subnav {flex:0 1 auto;scrollbar-width:thin}
+ .topbar:has(.subnav) .subnav__tab {padding-inline:9px}
+}

@@ -123,7 +123,7 @@ export default {
           <button class="icon-btn burger" @click="menuOpen = !menuOpen" aria-label="Меню">☰</button>
           <h1 class="topbar__title">{{ title }}</h1>
           <!-- Части раздела — вкладками (у раздела из одной страницы их нет) -->
-          <nav v-if="section && section.tabs.length > 1" class="subnav">
+          <nav v-if="section && section.tabs.length > 1" class="subnav" ref="subnav">
             <router-link v-for="x in section.tabs" :key="x.to" :to="x.to" class="subnav__tab" :class="{ 'is-active': x.match($route.path) }">{{ x.label }}<b v-if="x.to === '/orders' && inbox.length" class="subnav__badge" :title="inboxTitle">{{ inbox.length }}</b></router-link>
           </nav>
           <!-- Администрирование: длинные пояснения на страницах скрыты — показать / скрыть одной кнопкой -->
@@ -184,7 +184,8 @@ export default {
   mounted() {
     applyTheme(this.theme);
     document.documentElement.classList.toggle('adm-help', this.admHelp);
-    this.onResize = () => { this.vw = window.innerWidth; };
+    this.revealTab();
+    this.onResize = () => { this.vw = window.innerWidth; this.revealTab(); };
     window.addEventListener('resize', this.onResize);
     // Заказы дилеров: раз в минуту и когда вкладку снова открыли
     this.inboxT = setInterval(() => this.pollInbox(), 60000);
@@ -195,17 +196,17 @@ export default {
   watch: {
     // Вошли / сменили пользователя — сразу проверить; перешли на другую страницу (например, приняли заказ) — обновить счётчик
     'auth.user.id'() { this.inbox = []; this.dToast = null; this.pollInbox(); },
-    '$route.path'() { if (Date.now() - (this.inboxAt || 0) > 5000) this.pollInbox(); },
+    '$route.path'() { this.revealTab(); if (Date.now() - (this.inboxAt || 0) > 5000) this.pollInbox(); },
   },
   unmounted() {
     window.removeEventListener('resize', this.onResize); clearTimeout(this.peekT);
     clearInterval(this.inboxT); document.removeEventListener('visibilitychange', this.onVis);
   },
   computed: {
-    /** Меню иконками: выбрано вручную или само на экранах 901–1439 px (ноутбук, планшет). */
+    /** Меню иконками: выбрано вручную или само на экранах 901–1439 px, в конструкторе до 1599 px. */
     rail() {
       if (this.bare || this.vw <= 900) return false;
-      return this.railPref === 'rail' || (this.railPref !== 'full' && this.vw < 1440);
+      return this.railPref === 'rail' || (this.railPref !== 'full' && this.vw < (this.$route.meta.ctor ? 1600 : 1440));
     },
     bare() {
       return this.$route.meta.bare === true;
@@ -290,6 +291,17 @@ export default {
     },
   },
   methods: {
+    // При смене раздела и ширины окна прокручиваем только полосу вкладок.
+    revealTab() {
+      this.$nextTick(() => {
+        const nav = this.$refs.subnav;
+        const tab = nav?.querySelector('.is-active');
+        if (!tab || nav.scrollWidth <= nav.clientWidth) return;
+        const a = nav.getBoundingClientRect(), b = tab.getBoundingClientRect();
+        if (b.left < a.left) nav.scrollLeft += b.left - a.left - 4;
+        else if (b.right > a.right) nav.scrollLeft += b.right - a.right + 4;
+      });
+    },
     /** Пояснения в администрировании: класс на <html> — страницам не нужно ничего знать; выбор запоминается. */
     toggleAdmHelp() {
       this.admHelp = !this.admHelp;
@@ -378,6 +390,7 @@ export default {
       try { localStorage.setItem('ui.theme', this.theme); } catch (e) { /* без памяти браузера — до перезагрузки */ }
     },
     toggleRail() {
+      this.revealTab();
       this.railPref = this.rail ? 'full' : 'rail';
       try { localStorage.setItem('ui.rail', this.railPref); } catch (e) { /* без памяти браузера — до перезагрузки */ }
       // Свернули — меню сразу узкое, хотя мышь ещё над ним; раскроется при следующем наведении

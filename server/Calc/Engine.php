@@ -5054,7 +5054,12 @@ final class Engine
         $hadPlan = !empty($this->lockPlan);
         $base = $this->sashFittingsBase($type, $s);
         if (!$parts || self::kind($type) === 'door') return $base;
-        [$locks, $segs, $hand] = $this->placeParts($type, $s, $parts);
+        $inY=14.0;
+        foreach($parts as $p)if(isset($p['_grip'])){
+            $inY=($s['h']-$p['_grip']['ffh']-$p['_grip']['add'])/2;
+            break;
+        }
+        [$locks, $segs, $hand] = $this->placeParts($type, $s, $parts, $inY);
         // Цапфы деталей без геометрии (равномерно по стороне) остаются, эвристика без состава — заменяется
         $all = $hadPlan ? array_merge($base['locks'], $locks) : $locks;
         // Ручка — на оси редуктора привода (у приводов с «g:» — по середине стороны, как в каталоге ФУТУРУСС)
@@ -5067,7 +5072,7 @@ final class Engine
             foreach ($all as $lock) if(in_array($lock[3]??'',['corner_tp','mid_press'],true) && $lock[1]>$base['handle']['y'])$below=true;
             if(!$below)$this->warnOnce('Створка '.($s['n']??'').' · VHS: ниже ручки со стороны петель нет прижима. Выберите VGMD или подходящий средний запор.');
         }
-        return ['locks' => self::lockInfo($all, $s, $keepers, self::kind($type)), 'parts' => $segs] + $base;
+        return ['locks' => self::lockInfo($all, $s, $keepers, self::kind($type), $inY), 'parts' => $segs] + $base;
     }
 
     /**
@@ -5110,10 +5115,10 @@ final class Engine
      * → [x, y, ['sku' => …, 'd' => мм, 'at' => 'от низа' | 'от верха' | 'от левого края' | 'от правого края', 'd2' => от другого угла,
      *    'k' => артикул ответной планки, 'kn' => её название]]
      */
-    private static function lockInfo(array $locks, array $s, array $keepers = [], string $kind = ''): array
+    private static function lockInfo(array $locks, array $s, array $keepers = [], string $kind = '', float $inY = 14.0): array
     {
         $in = 14.0;
-        $L = $s['x'] + $in; $R = $s['x'] + $s['w'] - $in; $T = $s['y'] + $in; $B = $s['y'] + $s['h'] - $in;
+        $L = $s['x'] + $in; $R = $s['x'] + $s['w'] - $in; $T = $s['y'] + $inY; $B = $s['y'] + $s['h'] - $inY;
         foreach ($locks as &$p) {
             [$x, $y] = $p;
             $vert = min(abs($x - $L), abs($x - $R)) <= min(abs($y - $T), abs($y - $B));
@@ -5173,15 +5178,10 @@ final class Engine
      * углы — со стороны ручки / петель, плечо v — по вертикали, h — по горизонтали. У фрамуги ручка сверху.
      * → [[x, y, артикул] цапф, [[x1, y1, x2, y2, артикул] отрезков], [x, y] ручки по приводу или null]
      */
-    private function placeParts(string $type, array $s, array $parts): array
+    private function placeParts(string $type, array $s, array $parts, float $inY): array
     {
         $kind = self::kind($type);
         $in = 14.0;
-        $inY=$in;
-        foreach($parts as $p)if(isset($p['_grip'])){
-            $inY=($s['h']-$p['_grip']['ffh']-$p['_grip']['add'])/2;
-            break;
-        }
         $L = $s['x'] + $in; $R = $s['x'] + $s['w'] - $in; $T = $s['y'] + $inY; $B = $s['y'] + $s['h'] - $inY;
         $hingeLeft = str_ends_with($type, '_l');
         $hx = $hingeLeft ? $R : $L;

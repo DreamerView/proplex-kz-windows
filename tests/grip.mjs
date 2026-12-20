@@ -39,3 +39,24 @@ for(const hw of catalog.hardware.filter(s=>s.kind==='window'&&/VHS|Футуру�
  }
 }
 assert(catalog.hardware.filter(s=>s.kind==='window'&&/VHS|Футурус|Futur/i.test(s.name)).length>=2);
+const cases=[[800,1310,-150],[750,1430,100],[850,1570,-175],[820,1710,150],[910,1870,-120],[780,2160,180],[810,2290,-190],[730,1290,130],[790,1400,-150],[890,1540,180],[860,1660,-125],[930,1810,200],[760,1920,-220],[840,2150,150],[800,2310,-250]];
+for(const [idx,[width,height,d]] of cases.entries()){
+ const vhs=idx>=7;
+ c.hardware_id=catalog.hardware.find(x=>x.kind==='window'&&(vhs?/VHS/:/Футурус|Futur/i).test(x.name)).id;
+ c.width=width;c.height=height;c.root.gripOffset=d;c.root.sash=idx%2?'tilt_turn_r':'tilt_turn_l';
+ const y=calc(c).geometry.cells[0],b=y.hw_kit,p=b.grip.plan,s=y.sash;
+ console.log('Case',idx+1,b.h,d,p?.drive,p?.add,p?.pin,b.grip.plan?'OK':b.grip.note);
+ assert(p);
+ assert.equal(p.g,b.h/2+d);
+ assert.equal(s.y+s.h/2-s.handle.y,d);
+ assert.equal(p.length+p.top+p.bottom,p.stock);
+ assert.equal(b.items.find(i=>i.sku===p.ext).qty,1);
+ const cam=s.locks.filter(l=>l[2]?.sku===p.ext);
+ assert.equal(cam.length,1);
+ const info=cam[0][2];
+ assert(info.k);
+ assert.equal(info.d+info.d2,b.h);
+ assert.equal(info.at==='от низа'?info.d:info.d2,p.pin);
+ assert.equal(s.locks.filter(l=>l[2]?.sku===p.drive).length,b.items.find(i=>i.sku===p.drive).locks);
+ assert.doesNotMatch(assemblyScheme(sashKit(y)).svg,/NaN|undefined/);
+}

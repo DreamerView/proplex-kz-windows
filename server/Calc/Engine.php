@@ -3609,6 +3609,12 @@ final class Engine
                     $this->warnOnce("Створка $n · VHS: ширина по фальцу $w мм. Выбранный низ не подходит, установлен VAK + VY.");
                 }
             }
+            $grip=null;
+            if($kind==='tilt_turn' && !$this->passive && ($this->sys['material']??'pvc')==='pvc'){
+                $grip=GripOffset::prepare($items,$node,$w,$h,$kg,$codes,$params,$edit);
+                if(!empty($grip['note']) && $grip['offset'])$this->warnOnce("Ручка $n · ".$grip['note']);
+                if(!$grip && !empty($node['gripOffset']))$this->warnOnce("Ручка $n · смещение для этой системы не применяется.");
+            }
             $transom=null;
             if($kind==='tilt' && ($this->sys['material']??'pvc')==='pvc'){
                 $transom=Transom::prepare($this->catalog,$hw,$items,$node,$w,$h,$kg,$codes,$params,$edit);
@@ -3638,7 +3644,7 @@ final class Engine
             }
             if(isset($params['vhcorner']) && $kind==='tilt_turn' && $params['vhpress']==='auto'){
                 $below=false;
-                $handle=($h-28+($params['vhext']==='handle'?500:0))/2;
+                $handle=isset($grip['plan'])?$h-$grip['plan']['g']:($h-28+($params['vhext']==='handle'?500:0))/2;
                 foreach($res['items'] as $r){
                     $a=$r['item'];
                     if($a['lock_side']!=='corner_tp' || !str_starts_with($a['sku'],'VOK-'))continue;
@@ -3749,7 +3755,7 @@ final class Engine
                 $this->lockPlan = $plan ?: null;
                 $this->count['lock_point'] += $cams;
                 usort($kit,fn($a,$b)=>($a['slot']==='handle')<=>($b['slot']==='handle'));
-                $this->hwKit = ['transom'=>$transom,'hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit, 'params' => $params,
+                $this->hwKit = ['grip'=>$grip,'transom'=>$transom,'hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit, 'params' => $params,
                     'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? [])), 'cover_hexes' => (object)$this->coverHexes((int)$hw['id'])];
                 return;
             }
@@ -5171,7 +5177,12 @@ final class Engine
     {
         $kind = self::kind($type);
         $in = 14.0;
-        $L = $s['x'] + $in; $R = $s['x'] + $s['w'] - $in; $T = $s['y'] + $in; $B = $s['y'] + $s['h'] - $in;
+        $inY=$in;
+        foreach($parts as $p)if(isset($p['_grip'])){
+            $inY=($s['h']-$p['_grip']['ffh']-$p['_grip']['add'])/2;
+            break;
+        }
+        $L = $s['x'] + $in; $R = $s['x'] + $s['w'] - $in; $T = $s['y'] + $inY; $B = $s['y'] + $s['h'] - $inY;
         $hingeLeft = str_ends_with($type, '_l');
         $hx = $hingeLeft ? $R : $L;
         $px = $hingeLeft ? $L : $R;
@@ -5231,6 +5242,19 @@ final class Engine
             $pos = array_values(array_filter(array_map('trim', explode(',', (string)($it['cam_pos'] ?? ''))), fn($v) => $v !== ''));
             $sku = (string)$it['sku'];
             $kcam = (string)($it['_kcam'] ?? ''); // вид цапф под ответные планки (HwKit::match)
+            if(isset($it['_grip'])){
+                $gp=$it['_grip'];
+                if($it['slot']==='drive'){
+                    $segs[]=[$hx,$B-$gp['start'],$hx,$B-$gp['end'],$sku];
+                    $handleAt=[$hx,$B-$gp['g']];
+                    foreach(array_slice($pos,1) as $v)$locks[]=[$hx,$handleAt[1]-(float)$v,$sku,$side,$kcam];
+                }else{
+                    $end=$gp['joint']+($gp['pin']<$gp['joint']?-$len:$len);
+                    $segs[]=[$hx,$B-$gp['joint'],$hx,$B-$end,$sku];
+                    $locks[]=[$hx,$B-$gp['pin'],$sku,$side,$kcam];
+                }
+                continue;
+            }
             // VHS: у VIL цапфа на расстоянии 81,5 мм от конца со стороны угла.
             if ($tilt && !empty($it['_transomExt'])) {
                 $y=$T+(float)$it['part_from'];

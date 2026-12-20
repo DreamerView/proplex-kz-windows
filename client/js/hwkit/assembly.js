@@ -349,7 +349,9 @@ export function sashKit(cell, colors = {}) {
   if (!s) return null;
   // линия фурнитуры — в 14 мм от фальца; створка по наружной кромке (s.fz — до фальца) — глубже на этот отступ
   const IN = 14 + (+s.fz || 0);
-  const L0 = s.x + IN, T0 = s.y + IN, wr = s.w - 2 * IN, hr = s.h - 2 * IN;
+  const plan = cell.hw_kit?.grip?.plan;
+  const insetY = plan ? (s.h - plan.ffh - plan.add) / 2 : IN;
+  const L0 = s.x + IN, T0 = s.y + insetY, wr = s.w - 2 * IN, hr = s.h - 2 * insetY;
   const flip = /_l$/.test(cell.type || '');
   // схема ниже и шире настоящей створки — чтобы на экране хватило места списку в середине
   const W = Math.round(clamp(wr, 560, 680)), H = Math.round(clamp(hr, 560, Math.max(560, W * 1.3)));

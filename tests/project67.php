@@ -1,6 +1,10 @@
 <?php
 require 'server/bootstrap.php';
+require 'server/Project67.php';
 if(App\Env::get('DB_DATABASE')!=='dora_test'||App\Env::get('DB_HOST')!=='127.0.0.1')exit(2);
+$req=new App\Request('POST','/bases/import',[]);
+(new ReflectionProperty($req,'json'))->setValue($req,['apply'=>1,'prices'=>1,'file'=>file_get_contents('database/bases/AL-HAUSE-aluminium.pwbase.json')]);
+App\Controllers\BaseExchangeController::import($req);
 $cat=(new App\Calc\Catalog())->forClient();
 echo 'Glass ',json_encode(array_column($cat['glass'],'thickness')),"\n";
 echo 'Systems ',implode(' ',array_column($cat['systems'],'code')),"\n";

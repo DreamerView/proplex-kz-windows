@@ -47,7 +47,7 @@ export default {
                 <span class="fsel__vars">
                   <button type="button" v-for="g in s.items" :key="g.id" class="fsel__var" :class="{ 'is-cur': g.id == value, 'is-2': g.chambers >= 2, 'is-off': !fits(g) }"
                           :disabled="!fits(g)"
-                          :title="g.formula + ' · ' + g.name + (g.price_m2 ? ' · ' + money(g.price_m2) + '/м²' : '') + (g.note ? '\\n' + g.note : '') + (fits(g) ? '' : '\\n⛔ ' + why)"
+                          :title="g.formula + ' · ' + g.name + (g.price_m2 ? ' · ' + (g.category==='Ламбри'?money(+g.price_m2/10)+'/м':money(g.price_m2) + '/м²') : '') + (g.note ? '\\n' + g.note : '') + (fits(g) ? '' : '\\n⛔ ' + why)"
                           @click="pick(g.id)">{{ g.thickness }}<sup>{{ packType(g) }}</sup></button>
                 </span>
               </div>

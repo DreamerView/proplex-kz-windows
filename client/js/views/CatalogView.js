@@ -52,7 +52,7 @@ const ADDON_KINDS = [
 const CATEGORIES = ['Профиль', 'Доборные элементы', 'Армирование (металл)', 'Уплотнители', 'Фурнитура', 'Комплектующие и крепёж',
   'Подоконники, отливы, сетки', 'Прочее'].map((c) => ({ v: c, t: c }));
 const GLASS_GROUPS = ['Стандартные', 'Энергосберегающие', 'Шумозащитные', 'Безопасность (триплекс, закалка)', 'Матовые и узорчатые (рифлёные)',
-  'Цветные, тонированные, зеркальные', 'Одинарное стекло', 'Сэндвич-панели'];
+  'Цветные, тонированные, зеркальные', 'Одинарное стекло', 'Сэндвич-панели','Ламбри'];
 /** Внутри группы: по виду стекла, затем по толщине. */
 const glassSort = (a, b) => String(a.subgroup || '').localeCompare(String(b.subgroup || ''), 'ru') || a.thickness - b.thickness || a.chambers - b.chambers;
 const SYSTEM_BRANDS = ['ПРОПЛЕКС', 'Funke', 'REHAU', 'VEKA', 'Exprof', 'ARtec'];
@@ -223,7 +223,8 @@ export default {
             </template>
           </div>
         </details>
-        <editable-table :key="'glass' + gf.n" table="glass" :cols="glassCols" group-by="category" :groups="GLASS_GROUPS" collapsible :row-sort="glassSort"
+        <p v-if="$route.query.group==='lambri'" class="muted">Ламбри 100 × 24 мм · укажите массу в кг/м² по паспорту. В едином прайсе цена за метр, здесь за м² (10 погонных метров). <router-link to="/catalog/glass">Все заполнения</router-link></p>
+        <editable-table :key="'glass' + gf.n" table="glass" :cols="glassCols" group-by="category" :groups="GLASS_GROUPS" :collapsible="$route.query.group!=='lambri'" :filter="$route.query.group==='lambri'?r=>r.category==='Ламбри':null" :row-sort="glassSort"
           :defaults="{ kind: 'glass', thickness: 24, chambers: 1, min_area: 0.3, sort: 100, subgroup: null, tint: '#bcdcf0', igu_own: 0 }" @changed="loadGlassStats"/>
         <details class="fold" style="margin-top: 10px">
           <summary>Опции стекла: закалка (калёное), плёнки, аргон, раскладка <small>для любого стеклопакета, выбираются в ячейке</small></summary>

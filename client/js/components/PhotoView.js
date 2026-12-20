@@ -9,7 +9,7 @@ import { bayLayout } from '../bayTurn.js';
 import { BACKDROPS, windowBackdrop, outdoorSky, leafCookie, oakMaps, vaseWithBranch } from '../interiorDecor.js';
 import { curtainMaps } from '../interiorDecor.js';
 import { keeperLook } from '../hwkit/parts.js';
-import { openingBands, hasBalcony } from '../roomOpening.js';
+import { openingBands, atFloor } from '../roomOpening.js';
 /**
  * «Живой вид» — фотореалистичный 3D (WebGL, three.js): объёмные профили со скруглёнными кромками и усами 45°,
  * материалы с физическим освещением (пластик с глянцем, ламинация с текстурой и рельефом волокон, стекло с преломлением
@@ -867,8 +867,8 @@ export default {
         const vh = (s.hinges || []).filter((h) => h.o !== 'h');
         const hingeLeft = vh.length ? vh[0].x < s.x + s.w / 2 : c.type.endsWith('_l');
         const doorOut = c.type.startsWith('door_out');
-        const zP = doorOut ? -D / 2 - 2 : D / 2 + 9;            // ось петель по глубине
-        const Ay = Y(vy1), Bx = X(hingeLeft ? vx0 : vx1);
+        const zP = doorOut || c.awning ? -D / 2 - 2 : D / 2 + 9;            // ось петель по глубине
+        const Ay = Y(c.awning?s.y:vy1), Bx = X(hingeLeft ? vx0 : vx1);
         const tilt = new T.Group(), turn = new T.Group(), content = new T.Group();
         tilt.position.set(0, Ay, zP);
         turn.position.set(Bx, 0, 0);
@@ -880,6 +880,27 @@ export default {
         const tiltA = (Math.min(30, Math.max(6, (Math.asin(Math.min(1, 150 / Math.max(1, s.h))) * 180) / Math.PI)) * Math.PI) / 180;
         const o = { path: c.path, tilt, turn, content, lever: null, hingeLeft, slide: c.type.startsWith('slide'),
           turnA: (hingeLeft ? -1 : 1) * (doorOut ? -1 : 1) * OPEN_TURN, tiltA, slideX: (hingeLeft ? -1 : 1) * s.w * 0.6 };
+        if(c.awning && !c.no_hw){
+          const steel=keep(new T.MeshStandardMaterial({color:'#a7b5c0',roughness:.36,metalness:.52}));
+          const links=[];
+          const reach=Math.min(s.h*.5,360);
+          for(const x of [X(s.x+10),X(s.x+s.w-10)]){
+            for(const [a,b] of [[.18,1],[.83,.35]]){
+              const arm=new T.Mesh(keep(new T.BoxGeometry(6,1,14)),steel);
+              root.add(arm);links.push({x,arm,a:a*reach,b:b*reach});
+            }
+          }
+          o.poseStays=angle=>{
+            for(const {x,arm,a,b} of links){
+              arm.visible=angle>.005;
+              const dy=a-b*Math.cos(angle),dz=-b*Math.sin(angle);
+              arm.scale.y=Math.hypot(dy,dz);
+              arm.position.set(x,Ay-a+dy/2,zP+dz/2);
+              arm.rotation.x=Math.atan2(dz,dy);
+            }
+          };
+          o.poseStays(0);
+        }
         sashObjs.set(c.path, o);
         return o;
       };
@@ -917,7 +938,7 @@ export default {
             const r = m.dir === 'v' ? { x: m.x1 - t / 2, y: m.y1 - 1, w: t, h: m.y2 - m.y1 + 2 } : { x: m.x1 - 1, y: m.y1 - t / 2, w: m.x2 - m.x1 + 2, h: t };
             const pts = rect(X(r.x), Y(r.y), X(r.x + r.w), Y(r.y + r.h));
             // Граница цветов — как у тела створки (за стеклом): с улицы до стекла всё в цвете снаружи
-            const dOut = c.sash && c.type.startsWith('door_out');
+            const dOut = c.sash && (c.awning||c.type.startsWith('door_out'));
             const zs = dOut ? -sashFront + 24 : c.sash ? sashFront - 24 : 0;
             slab(pts, zs, dOut ? D / 2 - 8 : c.sash ? sashFront - 4 : D / 2 - 2, m.dir === 'v' ? inMats.v : inMats.h);
             slab(pts, dOut ? -sashFront + 4 : c.sash ? -D / 2 + 8 : -D / 2 + 2, zs, m.dir === 'v' ? outMats.v : outMats.h);
@@ -946,7 +967,7 @@ export default {
       for (const c of g.cells || []) {
         // Дверь наружу: стекло ближе к улице, штапик — изнутри (как у Т-створки). Глухая часть рамы двери наружу
         // (bead_out): рама развёрнута — штапик и уплотнитель с улицы, в цвете снаружи
-        const dOut = c.sash && c.type.startsWith('door_out'), bOut = !c.sash && !!c.bead_out;
+        const dOut = c.sash && (c.awning||c.type.startsWith('door_out')), bOut = !c.sash && !!c.bead_out;
         const front = dOut ? D / 2 - 6 : c.sash ? sashFront - 2 : D / 2 - 1;
         const zG = dOut ? -sashFront + 30 : c.sash ? sashFront - 30 : bOut ? -2 : 2;
         onSash(c, () => {
@@ -954,12 +975,23 @@ export default {
             const r = p.rect;
             if (!r) continue;
             const panel = p.glass?.kind === 'panel';
-            const thick=facadeBars ? (+p.glass?.thickness||22) : 22;
+            const strips=p.glass?.slats;
+            const thick=strips?24:facadeBars ? (+p.glass?.thickness||22) : 22;
             const geo=keep(facadeBars ? new T.BoxGeometry(r.w,r.h,thick) : new T.BoxGeometry(r.w+2*SEAL-1,r.h+2*SEAL-1,thick));
-            const pane = new T.Mesh(geo, panel ? panelMat : [sealMat,sealMat,sealMat,sealMat,glassMat(p.glass),glassMat(p.glass)]);
+            const finish=strips && p.glass.formula!=='LB24-L'?keep(new T.MeshStandardMaterial({color:p.glass.tint,roughness:.5})):panelMat;
+            const pane = new T.Mesh(geo, panel ? finish : [sealMat,sealMat,sealMat,sealMat,glassMat(p.glass),glassMat(p.glass)]);
             pane.position.set(X(r.x + r.w / 2), Y(r.y + r.h / 2), facadeBars ? faceZ-thick/2 : zG);
             pane.receiveShadow = true;
             into.add(pane);
+            if(strips){
+              for(let i=1;i<strips.count;i++){
+                const pos=i*100-strips.offset;
+                if(pos<=0||pos>=(strips.h?r.h:r.w))continue;
+                const joint=new T.Mesh(keep(new T.BoxGeometry(strips.h?r.w:1.6,strips.h?1.6:r.h,thick+.5)),gapMat);
+                joint.position.set(X(r.x+(strips.h?r.w/2:pos)),Y(r.y+(strips.h?pos:r.h/2)),pane.position.z);
+                into.add(joint);
+              }
+            }
             if (!panel && p.bars) {
               const color=p.bars.hex || '#f7f7f4';
               if(!muntinMats.has(color))muntinMats.set(color,keep(new T.MeshStandardMaterial({color,roughness:0.42,metalness:0.14})));
@@ -1366,11 +1398,8 @@ export default {
         const tan = Math.tan((camera.fov * Math.PI) / 360), tY = -H * 0.04;
         const cornerGap = Math.min(900, Math.max(450, 0.4 * W));
         const xs = -W / 2 - cornerGap;                       // лицо боковой стены (угол комнаты слева)
-        // До пола: дверная система или створка, порог, балконная дверь / французское окно (высокая ячейка до низа)
-        const low = (c) => c.y + c.h >= g.height - 2;   // ячейки — в координатах рамы (без доборов)
         const bands = openingBands(g);
-        const floorStand = hasBalcony(props.tree) || g.kind === 'door' || !!g.threshold || !!g.thresholds?.length
-          || (g.cells || []).some((c) => low(c) && (String(c.type || '').startsWith('door') || (g.height >= 1900 && c.h >= 1700)));
+        const floorStand = atFloor(g,props.tree);
         const yF = floorStand ? -H / 2 : -oy - 850;          // пол: по низу рамы, у окна — 85 см под проёмом
         // Камера: в кадре окно с углом комнаты и вазой, по высоте — с местом под размеры и подоконник
         const needW = W + 2 * (cornerGap + 150), needH = H * 1.4;
@@ -2021,6 +2050,7 @@ export default {
       if (o.lever) o.lever.rotation.z = (tilt ? Math.PI : mode ? (o.hingeLeft ? -Math.PI / 2 : Math.PI / 2) : 0) * hk;
       for (const group of o.lockGroups || []) group.visible=sk>0.01;
       o.tilt.rotation.x = tilt ? o.tiltA * sk : 0;
+      o.poseStays?.(o.tilt.rotation.x);
       o.turn.rotation.y = !tilt && !o.slide ? o.turnA * sk : 0;
       o.tilt.position.x = o.slide && !tilt ? o.slideX * sk : 0;
     }

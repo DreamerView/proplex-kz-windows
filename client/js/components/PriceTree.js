@@ -15,11 +15,13 @@ function mapPrices(data,rules){
   const systems=index('systems'),hw=index('hw_catalogs'),sets=index('hardware');
   for(const t of tables)for(const r of data[t]||[]){
     const add=(path,field='price',unit=r.unit||'шт',note='',currency=r.currency||'KZT',name=r.name)=>{
-      const sku=r.sku||r.code||'';
+      const slat=t==='glass' && r.category==='Ламбри';
+      const sku=slat?r.formula:r.sku||r.code||'';
+      if(slat)unit='м';
       const key=t+':'+r.id+':'+field;
       const rule=rules.get(key)||{},original=path;
       if(rule.folder)path=rule.folder.split(' › ');
-      rows.push({original,record:r,rule,eligible:t!=='systems'&&unit!=='%',key,t,id:r.id,field,path,sku,name,unit,note,currency,off:r.active==0,value:r[field],
+      rows.push({original,record:r,rule,eligible:t!=='systems'&&unit!=='%',key,t,id:r.id,field,path,sku,name,unit,note,currency,off:r.active==0,slat,value:slat?+r[field]/10:r[field],
         search:norm([...path,sku,name,note,r.formula].join(' '))});
     };
     if(t==='systems'&&r.material==='alu')add(['Алюминий','Цена за кг'],'price_kg','кг','Базовая цена системы',r.price_kg_cur||'KZT');
@@ -245,10 +247,10 @@ export default {
      }
      this.pending.add(r.key);this.msg='';this.error='';this.saveFailed=false;
      try{
-       const {data}=await api.adminUpdate(r.t,r.id,{[r.field]:+raw});
-       r.record[r.field]=r.value=data[r.field];
+       const {data}=await api.adminUpdate(r.t,r.id,{[r.field]:+raw*(r.slat?10:1)});
+       r.record[r.field]=data[r.field];r.value=r.slat?+data[r.field]/10:data[r.field];
        const cached=lookups[r.t]?.find(x=>x.id==r.id);
-       if(cached)cached[r.field]=r.value;
+       if(cached)cached[r.field]=data[r.field];
        this.$emit('saved');this.msg='✓ '+(r.sku||r.name)+' · '+this.format(r.value);
      }catch(e){this.saveFailed=true;this.error='Не сохранено · '+(r.sku||r.name)+' · '+e.message;}
      finally{delete this.drafts[r.key];this.pending.delete(r.key);input.value=this.format(r.value);}

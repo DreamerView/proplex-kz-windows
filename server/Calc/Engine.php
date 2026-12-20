@@ -671,11 +671,29 @@ final class Engine
         for ($i = 0; $i < $n - 1; $i++) {
             $cn = $node['connectors'][$i] ?? [];
             $art = $this->catalog->article((int)($cn['article_id'] ?? 0));
-            if (!$art || $art['role'] !== 'addon') {
+            $alu=($this->sys['material']??'')==='alu';
+            $bridge=$alu && ($art['role']??'')==='mullion' && !empty($art['active']) && $this->sys['kind']==='window' && (int)$art['system_id']===(int)$this->sys['id'];
+            if ($bridge) {
+                $art=Catalog::bridge($art,$this->sys);
+                $art['name']=($vertical?'Стойка':'Ригель').' · '.$art['name'];
+                $cn=['article_id'=>$art['id'],'fixings'=>$cn['fixings']??[]];
+                foreach ((array)$cn['fixings'] as $fid=>$qty) {
+                    if (!$qty) continue;
+                    $part=$this->catalog->article((int)$fid);
+                    if (!$part || empty($part['active']) || $part['role']!=='kit' || (int)$part['system_id']!==(int)$this->sys['id'] || !is_numeric($qty) || $qty<=0 || $qty>10000 || $qty!=(int)$qty)
+                        throw new HttpException('Проверьте соединитель блоков и количество крепежа',422);
+                    $this->add($part,(int)$qty,'','Крепление стыков',26);
+                }
+                $this->warnOnce("Стык [j:$path:$i] {$art['sku']} · предварительно по ширине импоста. Сверьте сечение и крепления обеих рам по монтажному узлу.");
+            } elseif ($alu && (!$art || $art['role']!=='addon' || (empty($art['system_id']) && empty($art['fit_brand'])))) {
+                $old=$art['sku']??'без артикула';
+                $this->warnOnce("Стык [j:$path:$i] $old не подтверждён для этой серии. Подберите стойку или ригель. Расчёт предварительный.");
+                $art=['sku'=>$old,'name'=>'Требуется подбор','conn_kind'=>'unresolved','addon_size'=>max(0,min(300,(float)($node['gaps'][$i]??$art['addon_size']??0)))];
+            } elseif (!$art || $art['role'] !== 'addon') {
                 $art = $this->catalog->generalArticle('addon');
                 $this->warn('Соединитель между блоками не выбран — взят соединительный профиль по умолчанию');
             }
-            if ($art) {
+            if ($art && ($art['conn_kind']??'')!=='unresolved') {
                 $before = $art;
                 $art = $this->catalog->forSeries($before,$this->sys);
                 if (!$art) throw new HttpException("Соединитель {$before['sku']} не подходит к {$this->sys['name']}. Выберите другой стык.",422);
@@ -753,7 +771,8 @@ final class Engine
                 if ($len < 100) throw new HttpException('Блоки ' . ($i + 1) . ' и ' . ($i + 2) . ' почти не соприкасаются — соединителю негде стоять', 422);
                 $kind = (string)($cn['art']['conn_kind'] ?? 'strip');
                 [$lamBoth, $lamSide, $lamX] = [false, null, []];
-                if ($cn['art']) {
+                $orientation='';
+                if ($cn['art'] && $kind!=='unresolved') {
                     [$lamBoth, $lamSide, $lamX] = $this->connLam($cn, $kind);
                     $orientation = $cn['asymmetric'] ? ($cn['flip'] ? ' · толстой стороной наружу' : ' · толстой стороной внутрь') : '';
                     $this->profileArticle($cn['art'], $len, 'Соединитель блоков: ' . $cn['art']['name'] . $orientation, $lamBoth, 90, 'addon', $lamSide, '', $lamX);
@@ -1552,7 +1571,11 @@ final class Engine
         $this->fillArea += $area;
         $own = (float)($this->c['glass_price_m2'] ?? 0);
         $price = $glass['kind'] !== 'panel' && $own > 0 ? $own : (float)$glass['price_m2'];
-        $this->line('glass_' . $glass['id'] . '_shape', $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
+        if (($glass['category']??'')==='Ламбри') {
+            $this->slatLine($glass,$gw,$gh,['w'=>$gw,'h'=>$gh]);
+            $this->warnOnce('Ламбри фигурного изделия посчитаны по габариту. Сверьте нарезку по контуру.');
+        }
+        else $this->line('glass_' . $glass['id'] . '_shape', $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
             ($this->iguOwn($glass) ? self::iguGlassName($glass) : $glass['name']) . ' — фигурный (' . mb_strtolower($names[$type] ?? $type) . '), по габариту ' . round($gw) . '×' . round($gh), 'м²', $price, $billed, $area, 30);
         // Штапик и уплотнитель — по внутреннему контуру (пара по таблице системы, если она включена)
         $pair = $this->beadPair((float)$glass['thickness']);
@@ -2221,7 +2244,9 @@ final class Engine
             $sh = (float)$s['sash_h'];
             // Створка наружного открывания — свой профиль (роль sash_out), если он есть у системы (алюминий); нет — профиль створки.
             // Видимая ширина такого профиля — первое число его «Размеров» (85x73), пусто — как у створки системы
-            $sashRole = str_starts_with($type, 'door_out') && !empty($this->roles['sash_out']) ? 'sash_out' : 'sash';
+            $awning=$type==='tilt' && !empty($node['awning']) && ($s['material']??'')==='alu' && $s['kind']==='window' && !empty($this->roles['sash_out']);
+            if ($type==='tilt' && !empty($node['awning']) && !$awning) throw new HttpException('Наружная фрамуга требует систему с наружной оконной створкой. Измените открывание.',422);
+            $sashRole = ($awning || str_starts_with($type, 'door_out')) && !empty($this->roles['sash_out']) ? 'sash_out' : 'sash';
             if ($sashRole === 'sash_out') {
                 $fw = (float)(preg_split('/[x×*]/u', (string)($this->roles['sash_out'][0]['dims'] ?? ''))[0] ?? 0);
                 if ($fw > 0) { $sh = $fw; $cell['sash_h'] = $fw; }
@@ -2244,8 +2269,8 @@ final class Engine
             // Такая створка не идёт в счётчики фурнитуры: саморезы фурнитуры, накладки на петли, ручки, масса фурнитуры
             $noHw = !empty($node['no_hw']) || (!empty(($this->c['extras'] ?? [])['no_hw']) && $kind !== 'door' && $kind !== 'slide');
             if ($kind === 'door') $this->count['door_leaf']++;
-            elseif (!$noHw) $this->count["sash_$kind"]++;
-            if ($kind !== 'door' && !$noHw) $this->count['sash_window']++;
+            elseif (!$noHw && !$awning) $this->count["sash_$kind"]++;
+            if ($kind !== 'door' && !$noHw && !$awning) $this->count['sash_window']++;
             $this->count['joint_corner_sash'] += 4;
             // Углы створки внутрь и наружу — отдельно: у алюминия профили разные, а с ними уголок и длина его нарезки
             $this->count[$sashRole === 'sash_out' ? 'joint_corner_sash_out' : 'joint_corner_sash_in'] += 4;
@@ -2256,7 +2281,7 @@ final class Engine
             $per = 2 * ($sash['w'] + $sash['h']);
             $this->count['sash_m'] += $per / 1000;
             // Алюминий: фурнитура створки — одним комплектом по виду открывания (pw_hw_kits); комплекта нет — как раньше, по набору
-            $aluKit = !$noHw && $this->aluKit($kind, $sash, $n, $node, $glassId);
+            $aluKit = !$noHw && !$awning && $this->aluKit($kind, $sash, $n, $node, $glassId);
             if ($kind === 'slide') $this->slideSash($sash, $n, $b, $aluKit);
             elseif (!$this->sealPulled && !$this->sealRules) $this->add($this->sealArt('seal_contour'), 2 * $per / 1000);
             // Фурнитура створки: своя (node.hardware_id) или изделия
@@ -2269,6 +2294,14 @@ final class Engine
             $this->hwCovered = [];
             // «Без фурнитуры» (своя фурнитура клиента, сборка без неё) — створка считается без фурнитуры
             if ($noHw) $cell['no_hw'] = true;
+            elseif ($awning) {
+                $this->warnOnce("Створка $n · верхнеподвесная наружу. Подтвердите типоразмер пары ножниц Roto FS Kempton по массе, высоте и посадке. До проверки комплект предварительный.");
+                foreach (['stay'=>['Ножницы Roto FS Kempton Top-Hung · пара', 'пара'], 'drive'=>['Запор верхнеподвесной створки','компл'], 'handle'=>['Ручка фрамуги · снизу изнутри','шт']] as $code=>[$label,$unit]){
+                    $key='awning_'.$code;
+                    $this->line($key,'Фурнитура','',$label,$unit,(float)($this->set[$key]??0),1,1,44);
+                    $this->to($key,'settings',$key,'value');
+                }
+            }
             elseif ($aluKit) { /* комплект уже в спецификации */ }
             elseif ($kind === 'door') $this->doorHardware($sash, $n, $node, $glassId, $type);
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
@@ -2292,7 +2325,11 @@ final class Engine
             $fz = ($this->sysNum('falz_deduct') ?? 0) / 2;
             $this->falzIn = $fz;
             $falz = $fz > 0 ? ['x' => $sash['x'] + $fz, 'y' => $sash['y'] + $fz, 'w' => $sash['w'] - 2 * $fz, 'h' => $sash['h'] - 2 * $fz] : $sash;
-            $cell['sash'] = $sash + ['n' => $n] + $this->sashFittings($type, $falz + ['n' => $n]);
+            $cell['sash'] = $sash + ['n' => $n] + ($awning ? [
+                'handle'=>['x'=>$sash['x']+$sash['w']/2,'y'=>$sash['y']+$sash['h']-$sh/2,'o'=>'h'],
+                'hinges'=>[], 'locks'=>[]
+            ] : $this->sashFittings($type, $falz + ['n' => $n]));
+            if ($awning) $cell['awning']=true;
             $this->doorLook($cell['sash'], $node, $kind, $glassId);
             if ($fz > 0) $cell['sash']['fz'] = $fz;
             if (isset($this->slideRail[$path])) $cell['rail'] = $this->slideRail[$path];
@@ -2303,7 +2340,7 @@ final class Engine
             elseif ($passive) $cell['sash']['handle'] = null;
             // Алюминиевая дверь с галочкой «Доводчик» — доводчик на рабочей створке (на чертеже и в 3D)
             if (!$passive && $kind === 'door' && ($this->sys['material'] ?? 'pvc') === 'alu' && !empty($this->c['extras']['closer'])) $cell['sash']['closer'] = true;
-            $cell['hw_codes'] = $this->sashOptions($node, $kind, $cell['sash'], $n, !!$passive);
+            $cell['hw_codes'] = $awning ? [] : $this->sashOptions($node, $kind, $cell['sash'], $n, !!$passive);
             if ($this->hwKit) $cell['hw_kit'] = $this->hwKit;
             // Цвет ручки створки: свой (node.acc_handle) или изделия
             if (!empty($node['acc_handle'])) {
@@ -2314,7 +2351,7 @@ final class Engine
                 }
             }
             if (!empty($node['hardware_id']) && $kind !== 'door') $cell['hardware'] = $this->catalog->hardware((int)$node['hardware_id'])['name'] ?? null;
-            if (!empty($node['mosquito']) || (!empty($this->c['extras']['mosquito_all']) && empty($node['no_net']) && $kind !== 'door')) {
+            if (empty($cell['awning']) && (!empty($node['mosquito']) || (!empty($this->c['extras']['mosquito_all']) && empty($node['no_net']) && $kind !== 'door'))) {
                 $this->hasMosquito = true;
                 $cell['mosquito'] = true;
                 $this->meshGeo = null;
@@ -2619,13 +2656,15 @@ final class Engine
             $this->glassLimits($glass, $W, $H, $area);
             $this->fillArea += $area;
             $this->count['glass']++;
-            $this->line('glass_' . $glass['id'], $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'], $this->iguOwn($glass) ? self::iguGlassName($glass) : $glass['name'], 'м²',
+            if (($glass['category']??'')==='Ламбри') $slats=$this->slatLine($glass,$W,$H,$rect);
+            else $this->line('glass_' . $glass['id'], $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'], $this->iguOwn($glass) ? self::iguGlassName($glass) : $glass['name'], 'м²',
                 (float)$glass['price_m2'], max($area, (float)$glass['min_area']), $area, 30);
             $this->fillsInfo[] = [$area, 0.0, (float)$glass['weight_m2'] * $area];
             $cell['parts'][] = ['rect' => $rect, 'kg' => (float)$glass['weight_m2'] * $area,
                 'glass' => ['id' => (int)$glass['id'], 'w' => $W, 'h' => $H, 'formula' => $glass['formula'], 'name' => $glass['name'],
                     'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                     'opts' => $this->glassOptions($glass, $area)]];
+            if (isset($slats)) $cell['parts'][0]['glass']['slats']=$slats;
             $this->iguFill($cell['parts'][0]['glass'], $glass, null); // своя сборка — рамка и герметики к цене
             // Раскладка отдельного стеклопакета: из «▦ Раскладка…» на панели (c.bars) или из настроек ячейки (root.bars)
             $breq = is_array($c['bars'] ?? null) ? $c['bars'] : (is_array($c['root']['bars'] ?? null) ? $c['root']['bars'] : null);
@@ -2646,6 +2685,21 @@ final class Engine
     }
 
     /** Заполнение (стеклопакет или сэндвич-панель) + штапик и уплотнитель. */
+    private function slatLine(array $glass,float $gw,float $gh,array $r): array
+    {
+        $price=(float)$glass['price_m2'];
+        $key='glass_'.$glass['id'];
+        $horizontal=($this->c['lambri_dir']??'v')==='h';
+        $span=round($horizontal?$gh:$gw); $len=round($horizontal?$gw:$gh);
+        $pieces=(int)ceil($span/100); $m=$pieces*$len/1000;
+        $key.='_slats_'.$pieces.'_'.$len;
+        $this->line($key,'Панели',$glass['formula'],$glass['name']." · $pieces × $len мм",'м',$price/10,$m,$m,30);
+        $this->to($key,'glass',(int)$glass['id'],'price_m2',0.1);
+        if (empty($glass['weight_m2'])) $this->warnOnce('Ламбри · укажите массу заполнения в справочнике перед проверкой нагрузки на петли.');
+        return ['h'=>$horizontal,'count'=>$pieces,'len'=>$len,'last'=>$span-100*($pieces-1),
+                'offset'=>max(0,($span-($horizontal?$r['h']:$r['w']))/2)];
+    }
+
     private function fill(array $r, int $glassId): array
     {
         $s = $this->sys;
@@ -2677,10 +2731,12 @@ final class Engine
         $price = $glass['kind'] !== 'panel' && $own > 0 ? $own : (float)$glass['price_m2'];
         $key = 'glass_' . $glass['id'] . ($price !== (float)$glass['price_m2'] ? '_own' : '');
         // Своя сборка (v110): строка — только стёкла (та же цена за м²), рамка, герметики и сито — строками iguFinish()
-        $this->line($key, $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
+        $lambri=$glass['kind']==='panel' && ($glass['category']??'')==='Ламбри';
+        if ($lambri) $slats=$this->slatLine($glass,$gw,$gh,$r);
+        else $this->line($key, $glass['kind'] === 'panel' ? 'Панели' : 'Стеклопакеты', $glass['formula'],
             $this->iguOwn($glass) ? self::iguGlassName($glass, $price !== (float)$glass['price_m2'])
                 : $glass['name'] . ($price !== (float)$glass['price_m2'] ? ' (цена стекла на стороне)' : ''), 'м²', $price, $billed, $area, 30);
-        if ($glass['kind'] === 'panel') {
+        if ($glass['kind'] === 'panel' && (!$lambri || $glass['formula']==='LB24-L')) {
             foreach (['out', 'in'] as $sd) if ($this->panelSide($sd) && $this->film($sd)) $this->panelLamM2[$sd] += $area;
         }
         // Прилегания заполнения (настройки по системе: профиль × толщина) — штапик, уплотнитель, подкладки и др.
@@ -2720,6 +2776,7 @@ final class Engine
                 'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                 'opts' => $this->glassOptions($glass, $area)],
         ];
+        if ($lambri) $part['glass']['slats']=$slats;
         $this->iguFill($part['glass'], $glass, null);
         if ($this->curBars && $glass['kind'] !== 'panel') $part['bars_req'] = $this->curBars;
         return $part;

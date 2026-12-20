@@ -7747,3 +7747,79 @@ dialog.pvc-thresholds .setting {font-size:12px}
  .ctor .quick-fields.ctor-bar>.qc-ribbon .bar-chip__t{font-size:9px}
  .ctor .quick-fields.ctor-bar>.qc-ribbon .stage-spec__btn{min-height:30px;height:30px}
 }
+
+/* Панель конструктора */
+.drawing .lock-point {fill:#1375dd;stroke:white}
+.drawing .lock-point--burglar {fill:#123e91;stroke:#ffdc55}
+.drawing .lock-dist {fill:#085bb7}
+.stage__locks .lock-dot,.lock-dot {background:#1375dd;box-shadow:0 0 0 1.5px white,0 0 0 2.5px #1375dd44}
+.drawing .alu-direction {font-weight:560;fill:#193750;text-anchor:middle;paint-order:stroke;stroke:white;stroke-width:4px;pointer-events:none}
+.bridge-editor,.awning-info{padding:10px;border:1px solid var(--c-border);border-radius:9px;background:var(--c-surface-2);font-size:12px}
+.bridge-editor label{display:grid;grid-template-columns:1fr 70px;align-items:center;gap:10px;padding:4px;border-top:1px solid var(--c-border)}
+.bridge-editor input{width:100%;min-width:0}
+.bridge-editor{overflow:auto;max-height:40vh}
+.ctor .fg-issues{background:var(--c-surface);color:var(--c-text);box-shadow:0 2px 10px #14263818;border:1px solid var(--c-border);font-size:12px;padding:6px 12px;border-radius:9px}
+.ctor .fg-issues:before{content:'';display:inline-block;background:#d78518;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.ctor .fg-issues.fg-error:before{background:#d02d30}
+.check-dialog .fg-content article{border-radius:9px;border:1px solid var(--c-border);padding:12px;line-height:1.45;background:var(--c-surface-2);font-size:13px}
+.check-dialog .fg-content article p{font-size:12px;color:var(--c-muted);margin:5px 0 10px}
+.check-dialog .fg-content article .btn{padding:6px 10px;font-size:12px}
+.batch-panel{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 8px;font-size:12px;flex:none;background:var(--c-surface);border:1px solid var(--c-border);border-radius:9px}
+.batch-panel .fsel{width:168px}
+.batch-panel select{max-width:190px}
+.batch-panel small{color:var(--c-muted)}
+.new-product{width:min(460px,94vw);padding:18px}
+.new-product header{display:flex;justify-content:space-between;align-items:center;font-size:16px}
+.new-product p{font-size:13px;margin:10px 0}
+.new-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.new-grid button:not(.btn){background:var(--c-surface-2);font:inherit;border:1px solid var(--c-border);border-radius:9px;color:var(--c-text);padding:16px 2px;cursor:pointer}
+.new-grid button:not(.btn):is(:hover,[aria-pressed=true]){background:var(--c-tint);border-color:var(--c-primary)}
+.new-grid input{width:100%;min-width:0}
+@media(min-width:901px){
+ .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar){grid-template-areas:"nav fields views params actions spec";grid-template-columns:166px minmax(276px,1.25fr) 178px minmax(210px,1fr) minmax(315px,1fr) 113px;gap:4px;align-items:center}
+ #topbar-slot .quick-fields .ctor-bar__main {flex-wrap:nowrap;gap:3px}
+ #topbar-slot .quick-fields.ctor-bar .ctor-bar__main :is(.bar-f select,.qc-glazing .fsel__btn){font-size:11px;height:34px}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__btn .stage-spec__t{font-size:11px}
+ #topbar-slot .quick-nav .q-icon{display:none}
+ #topbar-slot .quick-fields .qc-views .seg button{font-size:10px;padding-inline:2px}
+ #topbar-slot .stage__bar{gap:2px}
+ #topbar-slot .stage__bar .tool{min-width:23px;padding-inline:3px}
+ #topbar-slot .bulk-trigger span{display:none}
+ #topbar-slot .bulk-trigger{font-size:17px}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__t{font-size:9px}
+ @container calcbar (max-width:1360px){
+  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__t{display:none}
+  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__ico{display:none}
+  .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar){grid-template-columns:156px minmax(270px,1fr) 172px 190px 326px 104px}
+ }
+ @container calcbar (max-width:1240px){
+  .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar){grid-template-columns:152px 288px 175px 189px 325px 105px;overflow-x:auto;scrollbar-width:thin}
+  #topbar-slot .bar-drop__body{position:fixed!important;top:58px!important;left:50%!important;transform:translateX(-50%)!important;max-width:90vw}
+ }
+ @container calcbar (min-width:1580px){
+  .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar){grid-template-columns:180px minmax(330px,1fr) 201px minmax(344px,1fr) 409px 132px}
+  #topbar-slot .bulk-trigger span{display:inline;font-size:10px}
+ }
+}
+@media(min-width:901px){
+ #topbar-slot .stage__bar>.bulk-trigger{flex:0 0 26px;white-space:nowrap}
+ #topbar-slot .stage__bar .bulk-trigger span{display:none}
+ #topbar-slot .stage__bar>.price-quick{flex:0 0 25px}
+ #topbar-slot>.stage__bar :is(.tool--ico,.stage__drill){min-width:23px;width:23px;padding:0 2px}
+ #topbar-slot .stage__bar .px-open{padding:2px 3px;font-size:10px}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__btn .stage-spec__t{font-size:10.5px;max-width:100%;white-space:nowrap}
+ @container calcbar (max-width:1510px){
+  .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar){grid-template-columns:155px minmax(250px,1fr) 172px minmax(180px,.68fr) 361px 108px}
+  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__ico{display:none}
+  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__t{display:none}
+ }
+ @container calcbar (max-width:1260px){
+  .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar){grid-template-columns:155px 265px 174px 185px 360px 108px;grid-template-areas:"nav fields views params spec actions";overflow-x:auto;scrollbar-width:thin;grid-template-columns:155px 265px 174px 185px 108px 360px}
+ }
+}
+.all-fill-link{display:block;width:100%;font-size:12px;background:var(--c-surface-2);color:var(--c-text);border:1px solid var(--c-border);border-radius:7px;cursor:pointer;padding:6px}
+.all-fill-link:hover{color:var(--c-primary);background:var(--c-tint)}
+@media(min-width:901px) and (max-width:1699px){
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__btn>.stage-spec__ico,#topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip .bar-chip__t{display:none!important}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__btn .stage-spec__t{display:block!important;font-size:10.5px;overflow:visible}
+}

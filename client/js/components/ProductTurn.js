@@ -684,7 +684,7 @@ export default {
         const item = {
           path: c.path, open: !!mode, grp: grpOf(s.x + s.w / 2, s.y + s.h / 2),
           crop: { x: s.x, y: s.y, w: s.w, h: s.h },
-          style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: '50% 100% 0', transform: `translateX(${slideX}px) translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
+          style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: c.awning?'50% 0% 0':'50% 100% 0', transform: `translateX(${slideX}px) translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
           turn: { transformOrigin: hingeLeft ? '0 50% 0' : '100% 50% 0', transform: `rotateY(${turnDeg}deg)` },
           front: { transform: 'translateZ(0.5px)' },
           back: { left: OV + 'px', top: OV + 'px', width: S.w - 2 * OV + 'px', height: S.h - 2 * OV + 'px', right: 'auto', bottom: 'auto', transform: `translateZ(${-T}px) rotateY(180deg)` },
@@ -791,8 +791,8 @@ export default {
         if (mode === 'tilt' || (mode && tilt)) {
           const th = (tiltDeg * Math.PI) / 180;
           const at = (u, v, zl) => {
-            const dy = v - S.h;
-            return [S.x + u, S.y + S.h + dy * Math.cos(th) - zl * Math.sin(th), z0 + dy * Math.sin(th) + zl * Math.cos(th)];
+            const pivot=c.awning?0:S.h,dy = v - pivot;
+            return [S.x + u, S.y + pivot + dy * Math.cos(th) - zl * Math.sin(th), z0 + dy * Math.sin(th) + zl * Math.cos(th)];
           };
           const W = Math.max(2, mm(12)), zl = -T * 0.62;
           const bar = (A, B, w = W) => {
@@ -808,7 +808,7 @@ export default {
             const sides = n === 1 ? [S.w - inset] : [inset, S.w - inset];
             const fy = Math.min(S.h * 0.45, Math.max(S.h * 0.22, 220 * K));
             for (const u of sides) {
-              const P = at(u, 35 * K, zl), F = [S.x + u, S.y + fy, z0 + zl];
+              const P = at(u, c.awning?Math.min(S.h*.68,fy*1.75):35*K, zl), F = [S.x + u, S.y + fy, z0 + zl];
               const M = [(P[0] + F[0]) / 2, (P[1] + F[1]) / 2, (P[2] + F[2]) / 2];
               const F2 = [F[0], F[1] + 70 * K, F[2]];
               item.stays.push(bar(F, P), bar(F2, M, W * 0.8), { ...bar(F, F2, W * 1.2), opacity: 0.9 });

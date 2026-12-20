@@ -459,6 +459,9 @@ export default {
               <rect v-if="!noGlass" :x="p.rect.x - SEAL" :y="p.rect.y - SEAL" :width="p.rect.w + 2 * SEAL" :height="p.rect.h + 2 * SEAL" :fill="outside ? '#1d2126' : (acc.seal || '#24272b')"/>
               <rect v-else :x="p.rect.x - SEAL / 2" :y="p.rect.y - SEAL / 2" :width="p.rect.w + SEAL" :height="p.rect.h + SEAL" fill="none" :stroke="outside ? '#1d2126' : (acc.seal || '#24272b')" :stroke-width="SEAL"/>
               <rect v-if="!noGlass || p.glass.kind === 'panel'" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" :fill="glassFill(p.glass)" class="glass"/>
+              <g v-if="p.glass.slats" pointer-events="none">
+                <path v-for="seam in slatSeams(p)" :key="seam" :d="seam" stroke="#172432" stroke-opacity=".45" stroke-width="2"/>
+              </g>
               <template v-if="!noGlass && p.glass.kind !== 'panel' && !compact">
                 <template v-if="glassLook(p.glass) !== 'frost' && glassLook(p.glass) !== 'pattern'">
                   <rect :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" :fill="'url(#' + uid + 'gref)'" class="glass-ref"/>
@@ -509,7 +512,7 @@ export default {
                 <svg :x="c.glazing.x + c.glazing.w - 80" :y="c.glazing.y + c.glazing.h - 80" width="60" height="60" viewBox="0 0 100 100" class="mosq-bug mosq-bug--far"><g class="mosq-bug__g"><ellipse cx="50" cy="52" rx="7" ry="20" transform="rotate(-35 50 52)"/><circle cx="62" cy="34" r="5.5"/><path d="M65 30 L80 14" class="mosq-bug__line"/><path d="M48 46 C30 26 18 30 22 40 C26 50 40 50 48 50 Z M54 44 C58 20 70 14 72 24 C74 34 62 42 54 46 Z" class="mosq-bug__wing"/><path d="M46 56 L28 62 L18 78 M50 60 L38 76 L34 94 M56 58 L58 80 L66 96 M44 50 L26 48 L12 56 M58 50 L74 56 L88 66 M54 54 L70 70 L82 86" class="mosq-bug__line"/></g></svg>
               </template>
             </template>
-            <line v-for="(l, i) in openK(c) > 0 || bare || c.no_hw ? [] : opening(c)" :key="'o' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="opening" :class="{ 'opening--out': c.type.startsWith('door_out') }"/>
+            <line v-for="(l, i) in openK(c) > 0 || bare || c.no_hw ? [] : opening(c)" :key="'o' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="opening" :class="{ 'opening--out': c.awning || c.type.startsWith('door_out') }"/>
           </g>
           <rect v-if="!compact && !bare" :x="c.x" :y="c.y" :width="c.w" :height="c.h" class="hit" @dblclick.stop="$emit('toggle-open', c.path)"/>
           <!-- Предупреждение по этой ячейке — красная рамка -->
@@ -517,7 +520,7 @@ export default {
           <!-- Створка из нескольких заполнений (дверь: стекло + панель): щелчок по заполнению — выбрать только его -->
           <template v-if="editable && !compact && !bare && (c.parts || []).length > 1">
             <rect v-for="(p, k) in c.parts" :key="'ph' + k" :x="p.rect.x" :y="p.rect.y" :width="p.rect.w" :height="p.rect.h" class="part-hit"
-                  :class="{ 'is-selected': selected === 'p:' + c.path + ':' + k }" @click.stop="$emit('select', 'p:' + c.path + ':' + k, { add: $event.ctrlKey || $event.shiftKey || $event.metaKey })" @dblclick.stop="$emit('toggle-open', c.path)">
+                  :class="{ 'is-selected': selected === 'p:' + c.path + ':' + k || multi.includes('p:'+c.path+':'+k) }" @click.stop="$emit('select', 'p:' + c.path + ':' + k, { add: $event.ctrlKey || $event.shiftKey || $event.metaKey })" @dblclick.stop="$emit('toggle-open', c.path)">
               <title>Заполнение {{ k + 1 }}: щелчок — выбрать только его</title>
             </rect>
           </template>
@@ -624,6 +627,9 @@ export default {
       <!-- Подписи (не зеркалятся) -->
       <template v-if="!compact && !bare">
         <g v-for="c in g.cells" :key="'t' + c.path" class="labels-layer">
+            <text v-if="g.material==='alu' && c.sash && !bare && !compact && !c.no_hw && !c.type.startsWith('slide') && c.glazing.w>240 && c.glazing.h>180"
+                  class="alu-direction" :x="mx(c.glazing.x+c.glazing.w/2)" :y="c.glazing.y+48"
+                  :style="{fontSize:Math.min(30,c.glazing.w/15)+'px'}">{{c.awning||c.type.startsWith('door_out')?'Наружу':'Внутрь'}} · {{!!(c.awning||c.type.startsWith('door_out'))===outside?'на себя':'от себя'}}</text>
           <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260)" class="cell-label" :style="{ fontSize: 70 * labelK + 'px' }">
             {{ c.sash ? (c.type.startsWith('door') ? 'Д' : 'С') + c.sash.n : '' }}
           </text>
@@ -631,7 +637,7 @@ export default {
             {{ c.void ? 'проём '+Math.round(c.light.w)+'×'+Math.round(c.light.h) : c.type.startsWith('door_out') ? 'наружу' : c.type.startsWith('door_in') ? 'внутрь' : (c.glass?.w + '×' + c.glass?.h) }}
           </text>
           <!-- Что стоит в проёме: формула стеклопакета или панель — мелко внизу каждой части -->
-          <text v-for="(p, k) in partsOf(c)" :key="'gf' + k" :x="mx(p.rect.x + p.rect.w / 2)" :y="p.rect.y + p.rect.h - Math.min(40 * labelK, p.rect.h * 0.12)" class="glass-tag" :style="{ fontSize: tagSize(p.rect.w) + 'px', strokeWidth: 6 * labelK + 'px' }">{{ p.glass.kind === 'panel' ? 'панель' : g.kind==='facade' && p.glass.thickness ? 'СП '+p.glass.thickness+' мм' : p.glass.formula }}{{ (p.glass.opts || []).some((o) => String(o).startsWith('tempered')) ? ' · зак.' : '' }}</text>
+          <text v-for="(p, k) in partsOf(c)" :key="'gf' + k" :x="mx(p.rect.x + p.rect.w / 2)" :y="p.rect.y + p.rect.h - Math.min(40 * labelK, p.rect.h * 0.12)" class="glass-tag" :style="{ fontSize: tagSize(p.rect.w) + 'px', strokeWidth: 6 * labelK + 'px' }">{{ p.glass.slats ? 'Ламбри 24' : p.glass.kind === 'panel' ? 'панель' : g.kind==='facade' && p.glass.thickness ? 'СП '+p.glass.thickness+' мм' : p.glass.formula }}{{ (p.glass.opts || []).some((o) => String(o).startsWith('tempered')) ? ' · зак.' : '' }}</text>
           <g v-if="c.mosquito" class="mesh-badge" :transform="'translate(' + (mx(c.glazing.x + c.glazing.w / 2) - 62) + ' ' + (c.glazing.y + Math.min(c.glazing.h / 2, 260) + 105) + ')'">
             <rect width="124" height="40" rx="20"/><path d="M14 10 h20 v20 h-20 z M14 16.5 h20 M14 23 h20 M20.5 10 v20 M27 10 v20"/>
             <text x="42" y="27">сетка</text>
@@ -659,7 +665,7 @@ export default {
       </g>
 
       <!-- Размеры -->
-      <g v-if="!compact && !bare" class="dims" :style="{ fontSize: 38 * dimK + 'px' }">
+      <g v-if="!compact && !bare" class="dims" :style="{ fontSize: 32 * dimK + 'px' }">
         <rect v-if="edit" v-bind="edit.mark" class="dim-target"/>
         <!-- Доли доборов в цепочке и габарит с доборами — серым, не правятся -->
         <g v-for="(d, i) in dimsX" :key="'dx' + i" :class="{ 'dim-add': d.addon || d.outer }">
@@ -736,8 +742,8 @@ export default {
     const labelK = computed(() => Math.max(1, Math.min(2.2, Math.max(g.value.width || 0, g.value.height || 0) / 1600)));
     /** Размерные линии и цифры — крупнее у больших изделий (отступы рядов растут вместе с цифрами). */
     const dimK = computed(() => g.value.kind === 'facade' && !props.compact && !props.bare ? Math.max(1.6,Math.min(4.6,Math.max(g.value.width,g.value.height)/4000)) : (props.clean || props.bigDims ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
-    const subSize = (w) => Math.min(44 * labelK.value, w / 6);
-    const tagSize = (w) => Math.min(30 * labelK.value, w / 9);
+    const subSize = (w) => Math.min(37 * labelK.value, w / 7);
+    const tagSize = (w) => Math.min(25 * labelK.value, w / 10.5);
     /** Пилястра: прямоугольник по оси импоста (ширина — лицо профиля) от рамы до рамы. */
     const pilRect = (m) => {
       const p = m.pilaster, w = p.w;
@@ -1097,7 +1103,16 @@ export default {
       }
       return out;
     }
-    const glassFill = (gl) => (glassLook(gl) === 'panel' && panelColor() ? panelColor() : glassColor(gl) || `url(#${uid}${LOOK_FILL[glassLook(gl)]})`);
+    function slatSeams(p){
+      const a=p.glass.slats,r=p.rect;
+      const paths=[];
+      for(let i=1;i<a.count;i++){
+        const pos=i*100-a.offset;
+        if(pos>0 && pos<(a.h?r.h:r.w))paths.push(a.h?'M'+r.x+' '+(r.y+pos)+'h'+r.w:'M'+(r.x+pos)+' '+r.y+'v'+r.h);
+      }
+      return paths;
+    }
+    const glassFill = (gl) => gl?.slats && gl.formula!=='LB24-L' ? gl.tint : (glassLook(gl) === 'panel' && panelColor() ? panelColor() : glassColor(gl) || `url(#${uid}${LOOK_FILL[glassLook(gl)]})`);
 
     // ---------- Открывание створок (анимация) ----------
     const openNow = ref({}); // path → { mode, k }
@@ -1135,7 +1150,7 @@ export default {
       const s = c.sash;
       if (c.type.startsWith('slide')) return `translate(${(c.type.endsWith('_l') ? -1 : 1) * e * s.w * 0.6} 0)`;
       if (st.mode === 'tilt' || c.type === 'tilt') {
-        const a = e * 0.42, by = s.y + s.h, cx = s.x + s.w / 2;
+        const a = e * 0.42, by = c.awning?s.y:s.y+s.h, cx = s.x + s.w / 2;
         return `translate(${cx} ${by}) matrix(1 0 ${(-Math.sin(a) * 0.12).toFixed(4)} ${Math.cos(a).toFixed(4)} 0 0) translate(${-cx} ${-by})`;
       }
       const a = e * 1.15; // ≈ 66°
@@ -1145,7 +1160,7 @@ export default {
       return `translate(${hx} ${cy}) matrix(${Math.cos(a).toFixed(4)} ${skew.toFixed(4)} 0 1 0 0) translate(${-hx} ${-cy})`;
     }
     const partsOf = (c) => c.parts || [{ rect: c.glazing, glass: c.glass || {} }];
-    const opening = (c) => (c.sash ? openingLines(c.type, c.glazing) : []);
+    const opening = (c) => (c.sash ? c.awning ? openingLines('tilt',c.glazing).map(([x,y,u,v])=>[x,v,u,y]) : openingLines(c.type, c.glazing) : []);
     /** Импост; over — на сколько мм заходит в раму/створку, чтобы стык был без шва. */
     const mullionRect = (m, over = 0, ends = null) => {
       const t = m.t ?? g.value.mullion_h;
@@ -1713,6 +1728,6 @@ export default {
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
-      frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
+      slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },
 };

@@ -80,6 +80,10 @@ export function centerHandle(h, s, rects, bead = 22) {
     const outer = left ? s.x : s.x + s.w;
     return Math.abs(edge - outer) > 20 ? { ...h, x: (outer + edge) / 2 } : h;
   }
+  if(h.y>s.y+s.h/2){
+    const edge=Math.max(...rects.map(r=>r.y+r.h))+bead;
+    return s.y+s.h-edge>20?{...h,y:(s.y+s.h+edge)/2}:h;
+  }
   const edge = Math.min(...rects.map((r) => r.y)) - bead;
   return edge - s.y > 20 ? { ...h, y: (s.y + edge) / 2 } : h;
 }

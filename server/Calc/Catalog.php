@@ -212,6 +212,12 @@ final class Catalog
     }
 
     /** Только проверенные аналоги. У 45 и 120 мм нет прямой пары. */
+    public static function bridge(array $a,array $s): array
+    {
+        $w=(float)($a['dims']??0) ?: (float)$s['mullion_h'];
+        return ['conn_kind'=>'bridge','addon_size'=>$w,'conn_width'=>$w,'conn_engage'=>0,'conn_face_in'=>$w,'conn_face_out'=>$w,'conn_axis'=>0]+$a;
+    }
+
     public function forSeries(array $a, array $sys): ?array
     {
         if ((!$a['system_id'] || (int)$a['system_id']===(int)$sys['id']) &&
@@ -626,7 +632,15 @@ final class Catalog
         $pick = fn(array $rows, array $keys) => array_map(fn($r) => array_intersect_key($r, array_flip($keys)), $rows);
         $set = $this->settings();
         $addons = [];
+        $aluWindows=[]; $outWindows=[]; $bridgeParts=[];
+        foreach ($this->systems() as $s) if (($s['material']??'')==='alu' && $s['kind']==='window') $aluWindows[$s['id']]=$s;
         foreach ($this->rows('articles') as $a) {
+            $sid=(int)$a['system_id'];
+            if (isset($aluWindows[$sid]) && !empty($a['active'])) {
+                if ($a['role']==='sash_out') $outWindows[$sid]=true;
+                if ($a['role']==='kit') $bridgeParts[]=['system_id'=>$sid,'id'=>$a['id'],'sku'=>$a['sku'],'name'=>$a['name'],'unit'=>$a['unit']];
+                if ($a['role']==='mullion') $addons[]=self::bridge($a,$aluWindows[$sid]);
+            }
             if ($a['role'] !== 'addon') continue;
             $metal = $this->addonMetal($a);
             if ($metal) $a['metal'] = ['qty'=>self::addonSteelQty($a), 'name'=>$metal['name'], 'sku'=>$metal['sku'], 'priced'=>(float)$metal['price']>0, 'default'=>!empty($a['reinf_id'])];
@@ -634,7 +648,8 @@ final class Catalog
         }
         return [
             // glass_spans — у алюминия: под какие толщины есть штапик (карманы идут с разрывами: 18–22, 23–26, 30–34…)
-            'systems' => array_map(fn($s) => $s + ['glass_spans' => $this->glassSpans((int)$s['id'])],
+            'bridge_parts'=>$bridgeParts,
+            'systems' => array_map(fn($s) => $s + ['awning'=>isset($outWindows[$s['id']]),'glass_spans' => $this->glassSpans((int)$s['id'])],
                 $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'seal_rules', 'bead_table', 'hw_axis', 'door_backset', 'material', 'thermal'])),
             'hw_kits' => $pick($this->hwKits(), ['id', 'name', 'brand', 'opening', 'kg_to', 'kg_2', 'price', 'price_black']),
             'coatings' => $pick($this->coatings(), ['id', 'name', 'kind', 'hex', 'price_mode', 'price']),

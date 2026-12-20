@@ -18,3 +18,10 @@ export function openingBands(g) {
 export function hasBalcony(node) {
   return !!node && (!!node.balcony || !!node.children?.some(hasBalcony));
 }
+
+// Размер сам по себе не делает окно дверью. В том числе при смене шаблона.
+export function atFloor(g,tree){
+  if(g.cells?.some(c=>String(c.type).startsWith('door') && c.y+c.h>=g.height-2))return true;
+  if(g.kind==='door' && (g.threshold || g.thresholds?.length))return true;
+  return g.height>=1700 && (hasBalcony(tree)||g.kind==='door'||g.kind==='facade');
+}

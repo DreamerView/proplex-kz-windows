@@ -42,6 +42,8 @@ const hardware=new Map(Object.entries({
 }));
 export function materialPhoto(sku,full=false,name='',slot=''){
   const key=String(sku||'').trim().toUpperCase();
+  const mesh=meshPicture(key);
+  if(mesh)return mesh;
   const vhs=vhsPhoto(key);
   if(vhs)return vhs;
   if(/^VGMD-/.test(key))return example(key,name,'mid_press');
@@ -127,4 +129,19 @@ function fastener(key,name){
  for(let i=30;i<end-4;i+=6)thread+='M'+i+' 21l5 20';
  const tip=drill?'M'+end+' 25h12l6 6-6 6h-12l7-6Z':'M'+end+' 25l15 6-15 6Z';
  return svgImage('<svg viewBox="0 0 165 70"><g fill="#8295a7" stroke="#263f58" stroke-width="2"><rect x="24" y="25" width="'+(end-24)+'" height="12"/><path d="M7 14H15L29 25V37L15 48H7Z M7 28H16V34H7"/><path d="'+thread+'"/><path d="'+tip+'"/></g><text x="80" y="62" text-anchor="middle" font-size="16">'+(m?m[1]+'×'+m[2]:'')+'</text></svg>','Схема самореза · '+(drill?'со сверлом':/без (?:сверл|бур)/i.test(s)?'без сверла':'тип наконечника не указан'));
+}
+
+// Product references for on-screen preview. Export and offline use local diagrams.
+const meshSources={
+ 'МП-25':'https://cdn.vseinstrumenti.ru/images/goods/krepezh/metizy/9937664/1000x1000/136384700.jpg',
+ 'МК-Z':'https://cdn.vseinstrumenti.ru/images/goods/krepezh/metizy/22238331/1000x1000/212208855.jpg',
+ 'МУ-25':'https://www.zaluzieservis.sk/fotky47883/fotos/_vyrp12_396Vnitrni-roh-pro-profil-ISSO-OV-25x10_2.jpeg'
+};
+function meshPicture(key){
+  if(!Object.hasOwn(meshSources,key) && !['МП-32У','МП-ВН-20','МУ-ВН-20'].includes(key))return;
+  const path=key.startsWith('МП-')?
+    '<path d="M16 67L143 14 182 32 55 86Z" fill="#f5f8fa"/><path d="M55 86L182 32V61L55 115Z" fill="#b6cbd9"/><path d="M16 67L55 86V115L16 96Z M22 77L48 90V105L22 92Z" fill-rule="evenodd"/><path d="M30 72L157 20M36 76L163 23" stroke-width="4"/>':
+    key.startsWith('МУ-')?'<path d="M10 40L43 20 172 68 174 82 102 122 65 108 111 81 10 55Z"/><path d="M10 40L132 83 172 68M132 83L132 97M65 108L114 78" fill="none"/><path d="M41 27L27 42M60 33L46 48M79 40L65 55M105 99L127 106" stroke-width="4"/>':
+    '<g id="clip"><path d="M16 21L60 13V56L90 66 89 111 42 121 42 81 16 71Z"/><path d="M16 21V70L60 56M42 81L90 66" fill="none"/><ellipse cx="38" cy="40" rx="6" ry="7" fill="#657c8d"/></g><use href="#clip" transform="translate(98 10) scale(.87)"/>';
+  return {...svgImage('<svg viewBox="0 0 200 132"><g fill="#e0ebf2" stroke="#435970" stroke-width="2.5" stroke-linejoin="round">'+path+'</g></svg>','Пример детали москитной сетки · сверьте размеры по артикулу'),photo:meshSources[key]};
 }

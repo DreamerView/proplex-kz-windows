@@ -415,6 +415,10 @@ export default {
             <label class="kv__row kv__row--check"><span>Сетки</span>
               <span class="kv__check"><input type="checkbox" :checked="!!c.extras.mosquito_all" @change="allNets($event.target.checked)"> на все окна</span></label>
             <template v-if="catalog.mosq_systems?.length">
+              <label class="kv__row" v-if="accList('mosquito').length"><span>Цвет сетки и крепежа</span>
+                <select :value="c.acc?.mosquito||''" @change="setAcc('mosquito',$event.target.value)">
+                  <option v-for="a in accList('mosquito')" :key="a.id" :value="+a.is_default?'':a.id">{{a.name}}</option>
+                </select></label>
               <label class="kv__row"><span>Система сетки</span>
                 <select :value="c.mosq_system_id || ''" @change="c.mosq_system_id = +$event.target.value || undefined">
                   <option value="">по умолчанию</option><option v-for="m in catalog.mosq_systems" :key="m.id" :value="m.id">{{ m.name }}</option></select></label>
@@ -447,11 +451,12 @@ export default {
           </teleport>
           </div>
           <!-- Детали расчёта — справа в этой же строке, не переносятся: щелчок открывает окно с таблицей -->
-          <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec" :style="{flexGrow:specTabs.length}" role="group" aria-label="Детали расчёта">
+          <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec">
             <span class="stage-spec">
-              <button v-for="tb in specTabs" :key="tb.k" type="button" class="stage-spec__btn" :class="{ 'is-active': tab === tb.k, 'is-warn': tb.k === 'bom' && result.no_price?.length }"
-                      :title="tb.t + ': ' + tb.n" :aria-label="tb.t + ', ' + tb.n" @click="tab = tb.k">
-                <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span class="stage-spec__t">{{ ({ bom:'Состав', hw:longLabels ? 'Фурнитура' : 'Фурн.', glass:'Стекло', mach:longLabels ? 'Обработка' : 'Обраб.' })[tb.k] || tb.s }}</span><small v-if="tb.c" class="stage-spec__n">{{ tb.c }}</small></button>
+              <button type="button" class="stage-spec__btn" :class="{'is-active':!!tab,'is-warn':!!result.no_price?.length}"
+                title="Спецификация, фурнитура, раскрой и стеклопакеты" @click="pop='';tab=specTabs.find(t=>t.k==='bom')?.k || specTabs[0].k">
+                <span class="stage-spec__ico" v-html="SPEC_ICONS.bom"></span><span class="stage-spec__t">Спецификация</span>
+              </button>
             </span>
           </div>
         </div>
@@ -1987,7 +1992,7 @@ export default {
           <div class="spec-dlg__head">
             <div class="spec-dlg__tabs">
               <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec-dlg__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tb.k">
-                <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span><b>{{ tb.t }}</b><small>{{ tb.n }}</small></span></button>
+                <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span><b>{{ tb.t }}</b></span></button>
             </div>
             <i v-if="stale" class="calc-wait">пересчёт</i>
             <button type="button" class="spec__close" title="Закрыть (Esc)" @click="tab = ''">✕</button>
@@ -2562,6 +2567,7 @@ export default {
      * курс валюты, доплата за цвет в массе…); у старых ответов — артикул, стеклопакет или цвет ламинации. Иначе — только для изделия.
      */
     const priceTarget = (b) => {
+      if (b.differentTargets) return null;
       const t = b.src?.to;
       if (t?.t && t.id) return { table: t.t, id: t.id, field: t.f, k: +t.k > 0 ? +t.k : 1, cur: t.cur || '' };
       const f = ({ article: ['articles', 'price'], glass: ['glass', 'price_m2'] })[b.src?.type];
@@ -2597,7 +2603,8 @@ export default {
         b=result.value?.bom.find(row=>row.key===b.key);
         if(!b)return;
       }
-      priceEdit.value = { key: b.key, value: +b.price || null, msg: '' };
+      b=bomGroups.value.flatMap(g=>g.rows).find(x=>x.key===b.key||x.mergedKeys?.includes(b.key))||b;
+      priceEdit.value = { key: b.key, keys:b.mergedKeys||[b.key], value: +b.price || null, msg: '' };
       await nextTick();
       const box=document.querySelector('.spec-t--bom .pe-pop');
       box?.scrollIntoView({block:'center',inline:'nearest'});
@@ -2611,7 +2618,7 @@ export default {
       try {
         if (mode === 'item') {
           if (pe.value === null || pe.value === '' || +pe.value < 0) { pe.msg = 'Введите цену'; return; }
-          over[b.key] = +pe.value;
+          for(const key of pe.keys) over[key] = +pe.value;
         } else if (mode === 'catalog') {
           const t = priceTarget(b);
           if (pe.value === null || pe.value === '' || +pe.value < 0) { pe.msg = 'Введите цену'; return; }
@@ -2619,10 +2626,10 @@ export default {
           const inCat = t.cur ? ` (в справочнике — ${String(val).replace('.', ',')} ${CUR_SIGN[t.cur] || t.cur})` : t.k !== 1 ? ` (в справочнике — ${money(val)} без доплат)` : '';
           if (!confirm(`Заменить цену «${b.name}» в справочнике на ${money(+pe.value)}${inCat}? Она будет во всех новых расчётах.`)) return;
           await api.adminUpdate(t.table, t.id, { [t.field]: t.table === 'settings' ? String(val) : val });
-          delete over[b.key];
+          for(const key of pe.keys) delete over[key];
           catalog.value = await capi.catalog(true); // свежий справочник, не из памяти
         } else {
-          delete over[b.key];
+          for(const key of pe.keys) delete over[key];
         }
         c.value.price_over = Object.keys(over).length ? over : undefined;
         priceEdit.value = null;
@@ -2699,10 +2706,21 @@ export default {
     /** Наценка объектов, с которой посчитан result на экране (null — без неё): ответ без неё после смены «куда» — устаревший. */
     let resMk = null;
     /** force = true — считать заново и то же изделие (цены в справочнике сменились). */
+    function balconyBase(con,i){
+      const r=con.root;
+      return r?.join && r.split==='v' && r.children?.length===2 && r.children[i].balcony &&
+        !con.addons?.some(a=>a.side==='bottom'&&(a.unit==null||a.unit===''||+a.unit===i));
+    }
+    function fitBalcony(con){
+      con.root?.perp?.forEach((p,i)=>{
+        if(p && !+p.o && +p.s>=Math.min(+con.root.perp[1-i]?.s||con.height,con.height) && balconyBase(con,i))p.s=+con.height;
+      });
+    }
     async function recalc(force) {
       calcDue = false;
       if (!c.value.item) {
         syncGaps(catalog.value, c.value.root); // зазоры соединителей — по справочнику (старые расчёты)
+        fitBalcony(c.value);
         layout(c.value.root, c.value.width, c.value.height); // нормализует размеры частей
       }
       // layout()/syncGaps() сами дописывают размеры в c — наблюдатель зовёт пересчёт ещё раз с тем же изделием:
@@ -2832,6 +2850,7 @@ export default {
     /** only(n) — менять только подходящие ячейки (сетку — оконным створкам, балкон — поворотным). */
     const hasNet=n=>isWinSash(n) && (!!n.mosquito || (c.value.extras?.mosquito_all && !n.no_net) || false);
     function changeNet(on){
+      if(on)autoAcc({netOnly:true});
       for(const n of targetNodes().filter(isWinSash)){
         delete n.no_net;
         if(on && !c.value.extras?.mosquito_all)n.mosquito=true;
@@ -2843,6 +2862,7 @@ export default {
       }
     }
     function allNets(on){
+      if(on)autoAcc({netOnly:true});
       c.value.extras.mosquito_all=on;
       function visit(n){
         if(!n)return;
@@ -3596,25 +3616,33 @@ export default {
     });
 
     // ---------- Комплектующие под цвет профиля ----------
-    const AUTO_ACC = ['handle', 'hinge_cover', 'sill', 'drip', 'slope'];
+    const AUTO_ACC = ['handle', 'hinge_cover', 'sill', 'drip', 'slope', 'mosquito'];
     const rgb = (hex) => { const h = String(hex || '#ffffff').replace('#', ''); return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16) || 0); };
     const dist = (a, b) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
     /** Ручки, накладки, подоконник — под внутренний цвет, отлив — под наружный. Белый профиль — базовые цвета. */
-    function autoAcc({ load = false } = {}) {
+    function autoAcc({ load = false, netOnly = false } = {}) {
       if (!c.value || !catalog.value) return;
-      const col = (id) => catalog.value.colors.find((x) => x.id === id)?.hex || '#ffffff';
+      const col = (id) => catalog.value.colors.find((x) => +x.id === +id)?.hex || '#ffffff';
       const acc = { ...(c.value.acc || {}) };
-      for (const el of AUTO_ACC) {
+      for (const el of netOnly ? ['mosquito'] : AUTO_ACC) {
         if (c.value.acc_manual?.[el]) continue;
-        const target = el === 'drip' ? col(c.value.color_out_id) : col(c.value.color_in_id);
+        const target = el === 'drip' || el === 'mosquito' ? col(c.value.color_out_id) : col(c.value.color_in_id);
         const list = accList(el);
         if (!list.length) continue;
         const white = rgb(target).every((v) => v > 230);
+        if(el==='mosquito'){
+          if(load && acc[el])continue;
+          const exterior=catalog.value.colors.find(x=>+x.id===+c.value.color_out_id);
+          const anth=/антрацит|7016|#383e42/i.test((exterior?.name||'')+' '+target);
+          const net=white?null:list.find(a=>(anth?/антрацит|7016/i:/корич/i).test(a.name));
+          if(net)acc[el]=+net.id;else delete acc[el];
+          continue;
+        }
         const best = white ? list.find((a) => +a.is_default) || list[0] : list.reduce((p, q) => (dist(q.hex, target) < dist(p.hex, target) ? q : p));
         if (+best.is_default) delete acc[el]; else acc[el] = best.id;
       }
       // Открыли сохранённое изделие — второй гарнитур сам не добавляем (цена не меняется без выбора)
-      if (!load) pickHandleOut(acc);
+      if (!load && !netOnly) pickHandleOut(acc);
       c.value.acc = acc;
     }
     /**
@@ -3623,7 +3651,7 @@ export default {
      */
     function pickHandleOut(acc) {
       if (!c.value || c.value.acc_manual?.handle_out) return;
-      const col = (id) => catalog.value.colors.find((x) => x.id === id)?.hex || '#ffffff';
+      const col = (id) => catalog.value.colors.find((x) => +x.id === +id)?.hex || '#ffffff';
       const list = accList('handle'), outHex = col(c.value.color_out_id), inHex = col(c.value.color_in_id);
       if (hasDoorLeaf.value && list.length && outHex.toLowerCase() !== inHex.toLowerCase()) {
         const best = rgb(outHex).every((v) => v > 230) ? list.find((a) => +a.is_default) || list[0]
@@ -3803,7 +3831,7 @@ export default {
       const o = side(c.value.color_out_id), i = side(c.value.color_in_id);
       if (!o || !i) return g;
       const white = c.value.panel_color === 'white';
-      const pOut = white ? '#f1f3f5' : o.hex, pIn = white ? '#f1f3f5' : i.hex;
+      const pOut = white || c.value.panel_color==='in' ? '#f1f3f5' : o.hex, pIn = white || c.value.panel_color==='out' ? '#f1f3f5' : i.hex;
       if (o.hex === g.color_out && i.hex === g.color_in && o.tex === g.texture_out && i.tex === g.texture_in && pOut === g.panel_out && pIn === g.panel_in) return g;
       return { ...g, color_out: o.hex, color_in: i.hex, texture_out: o.tex, texture_in: i.tex, panel_out: pOut, panel_in: pIn };
     });
@@ -4385,6 +4413,24 @@ export default {
         const x = map.get(g);
         x.rows.push({ ...b, key: b.key || i });
         x.cost += +b.cost || 0;
+      }
+      // Только представление. Заготовки рамы и створки сохраняют ключи и привязку к раскрою.
+      const steel=map.get('Армирование');
+      if(steel){
+        const seen=new Map();
+        steel.rows=steel.rows.filter(b=>{
+          if(!b.sku?.trim()||b.mixedPrice)return true;
+          const id=JSON.stringify([b.sku.trim(),b.name,b.unit,b.price]);
+          const a=seen.get(id);
+          if(!a){seen.set(id,b);return true;}
+          (a.mergedKeys??=[a.key]).push(b.key);
+          if(JSON.stringify(priceTarget(a))!==JSON.stringify(priceTarget(b)))a.differentTargets=true;
+          for(const k of ['net','qty','cost'])a[k]=+(Number(a[k])+Number(b[k])).toFixed(k==='cost'?2:3);
+          a.rules=[...new Set([...(a.rules||[]),...(b.rules||[])])];
+          a.no_price ||= b.no_price;
+          a.over ||= b.over;
+          return false;
+        });
       }
       map.get('Фурнитура')?.rows.sort(handleLast);
       return [...map.values()];
@@ -6115,6 +6161,7 @@ export default {
         if (o + s > across + grow) { if (!isRoot) s = across - o; else grow += o + s - (across + grow); }
         if (s < 300) { error.value = 'Блок не может быть меньше 300 мм'; return; }
         J.perp = cur.map((p, k) => (k === i ? { s: Math.round(s), o: Math.round(o) } : { s: Math.round(p.s), o: Math.round(p.o + shift) }));
+        if(isRoot && v && side==='bottom' && !o && balconyBase(c.value,i) && s>=cur[1-i].s+cur[1-i].o)c.value.height=Math.round(s);
         if (grow) c.value[v ? 'height' : 'width'] = Math.round(across + grow);
         // Все блоки снова на весь пролёт — поперечные размеры не нужны
         const full = v ? c.value.height : c.value.width;
@@ -7369,7 +7416,7 @@ export default {
       if (p.pending) return p.pending;
       const con = p.c;
       if (!con || !catalog.value) return Promise.resolve();
-      if (!con.item) { syncGaps(catalog.value, con.root); layout(con.root, con.width, con.height); } // как recalc — то же тело запроса
+      if (!con.item) { syncGaps(catalog.value, con.root); fitBalcony(con); layout(con.root, con.width, con.height); } // как recalc — то же тело запроса
       const body = JSON.stringify(con);
       const mk = prodMk(p);
       let stale = false;

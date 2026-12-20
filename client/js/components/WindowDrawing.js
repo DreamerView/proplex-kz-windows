@@ -1097,7 +1097,7 @@ export default {
       }
       return out;
     }
-    const glassFill = (gl) => glassColor(gl) || (glassLook(gl) === 'panel' && panelColor() ? panelColor() : `url(#${uid}${LOOK_FILL[glassLook(gl)]})`);
+    const glassFill = (gl) => (glassLook(gl) === 'panel' && panelColor() ? panelColor() : glassColor(gl) || `url(#${uid}${LOOK_FILL[glassLook(gl)]})`);
 
     // ---------- Открывание створок (анимация) ----------
     const openNow = ref({}); // path → { mode, k }

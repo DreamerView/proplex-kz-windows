@@ -95,6 +95,7 @@ export default {
         <!-- Отрезки -->
         <g v-for="(p, i) in layout.pieces" :key="i">
           <!-- В печати отрезок белый с чёрным контуром: изделие подписано в отрезке, цвет не нужен -->
+          <rect v-if="p.mitre" :x="p.x" y="8" :width="p.len" height="84" :fill="'url(#' + id + 'h)'"/>
           <polygon :points="p.points" :fill="print ? '#fff' : fills[i].b ? 'url(#' + id + 'p' + i + ')' : fills[i].a" :stroke="print ? '#000' : '#5f6b79'" :stroke-width="print ? 1.3 : 1" vector-effect="non-scaling-stroke"/>
           <template v-if="!print">
             <polygon :points="p.points" :fill="'url(#' + id + 'g)'"/>
@@ -146,22 +147,19 @@ export default {
       const pieces = this.bar.pieces.map((p, i) => {
         const len = +p.len;
         const a = p.angle;
-        // Усы чередуем, как режут на пиле — отрезки «вкладываются» друг в друга.
-        // Угол «45/90» — свой у каждого торца: ус только там, где меньше 90°
-        const flip = i % 2 === 1;
+        // Профиль лежит длинной кромкой вниз на всех резах.
         const [e1, e2] = String(a).includes('/') ? String(a).split('/').map((v) => +v < 89.5) : [a === 45 || a === '45', a === 45 || a === '45'];
-        const m1 = e1 ? MITER : 0, m2 = e2 ? MITER : 0;
+        const dx=Math.min(MITER,len*.44);
+        const m1=e1?dx:0,m2=e2?dx:0;
         let pts;
         if (e1 || e2) {
-          pts = flip
-            ? [[x, 8], [x + len, 8], [x + len - m2, 92], [x + m1, 92]]
-            : [[x + m1, 8], [x + len - m2, 8], [x + len, 92], [x, 92]];
+          pts=[[x+m1,8],[x+len-m2,8],[x+len,92],[x,92]];
         } else if (a === 'V') {
           pts = [[x, 8], [x + len, 8], [x + len - MITER / 2, 50], [x + len, 92], [x, 92], [x + MITER / 2, 50]];
         } else {
           pts = [[x, 8], [x + len, 8], [x + len, 92], [x, 92]];
         }
-        const out = { ...p, len, x, points: pts.map((q) => q.join(',')).join(' '), kerfX: x + len };
+        const out = { ...p, mitre:e1||e2, len, x, points: pts.map((q) => q.join(',')).join(' '), kerfX: x + len };
         x += len + this.kerf;
         return out;
       });

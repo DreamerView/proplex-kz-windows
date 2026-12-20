@@ -1,4 +1,4 @@
-import {ref,computed,watch} from 'vue';
+import {ref,computed,watch,nextTick} from 'vue';
 import {kitIcon} from '../hwkit/icons.js';
 import {vhsDetail} from '../hwkit/vhs.js';
 import {basisImage,materialPhoto} from '../materialPhoto.js';
@@ -8,17 +8,17 @@ export default {
   components:{ProplexViewer},
   props:['sku','name','photos','slot','cuts','hardware'],
   template:`
-    <button type="button" class="part-thumb" @click.stop="viewer.showModal()" :title="tip" :aria-label="tip+' '+(sku||name)">
+    <button type="button" class="part-thumb" @click.stop="openDetail" :title="tip" :aria-label="tip+' '+(sku||name)">
       <span v-if="hardware && !own" style="display:grid;width:26px;height:25px" v-html="kitIcon(hardware)"></span>
       <img v-else-if="src && !broken" :src="src" alt="" loading="lazy" referrerpolicy="no-referrer" @error="failed">
       <span v-else>{{sku?'+':'—'}}</span>
     </button>
-    <dialog class="part-view" ref="viewer" @click.self="viewer.close()" @keydown.stop>
+    <dialog v-if="expanded" @close="expanded=false" class="part-view" :class="{'cover-photo':slot==='cover'&&!own}" ref="viewer" @click.self="viewer.close()" @keydown.stop>
       <div class="qc-title"><b>{{sku || name}}</b><button type="button" @click="viewer.close()" aria-label="Закрыть фото">✕</button></div>
       <p>{{name}}</p>
       <img v-if="src && !broken" :src="own || vhsDetail(sku) || src" loading="lazy" :alt="name" referrerpolicy="no-referrer" @error="failed">
       <p v-if="!src || broken">Нет изображения для этого артикула.</p>
-      <small v-else>{{own?'Ваше фото':catalog?'Каталог ПРОПЛЕКС · BASIS':info.kind}}</small>
+      <small v-else>{{own?'Ваше фото':catalog&&!info.photo?'Каталог ПРОПЛЕКС · BASIS':info.kind}}</small>
       <proplex-viewer v-if="info.model" :sku="sku" :name="name" :cuts="cuts"/>
       <template v-if="sku">
         <label>Добавить фото для этой закупки<input type="file" accept="image/jpeg,image/png,image/webp" @change="attach"></label>
@@ -28,13 +28,15 @@ export default {
       <small role="alert" v-if="failure">{{failure}}</small>
     </dialog>`,
   setup(props){
+    const expanded=ref(false);
+    async function openDetail(){ expanded.value=true;await nextTick();viewer.value?.showModal(); }
     const viewer=ref(),broken=ref(false),failure=ref('');
     const info=computed(()=>materialPhoto(props.sku,false,props.name,props.slot));
     const own=computed(()=>props.photos.get(props.sku));
     const offline=ref(false);
-    const catalog=computed(()=>offline.value||info.value.model?'':basisImage(props.sku));
+    const catalog=computed(()=>offline.value||info.value.model?'':info.value.photo||basisImage(props.sku));
     const src=computed(()=>own.value||catalog.value||info.value.src);
-    watch(()=>props.sku,()=>offline.value=false);
+    watch(()=>props.sku,()=>{offline.value=false;broken.value=false;});
     function failed(e){
       if(e.target.src!==src.value)return;
       if(!own.value && catalog.value)offline.value=true;
@@ -59,6 +61,6 @@ export default {
         remove();props.photos.set(key,url);
       }catch{URL.revokeObjectURL(url);failure.value='Не удалось открыть фото.';}
     }
-    return {kitIcon,vhsDetail,catalog,failed,viewer,info,tip,own,src,broken,failure,attach,remove};
+    return {expanded,openDetail,kitIcon,vhsDetail,catalog,failed,viewer,info,tip,own,src,broken,failure,attach,remove};
   }
 };

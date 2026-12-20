@@ -421,6 +421,7 @@ final class Engine
                 'hw_article' => $this->catalog->hwArticle((int)$row['src']['id']),
                 default => null,
             };
+            if (!empty($packArt['reinf_cat_id'])) $row['src']['to']=['t'=>'reinf_catalog','id'=>(int)$packArt['reinf_cat_id'],'f'=>'price']+($row['src']['to']??['k'=>1]);
             if (($packArt['pack_qty'] ?? 0) > 0) $row['pack_qty'] = (float)$packArt['pack_qty'];
             if (isset($over[$key]) && is_numeric($over[$key])) {
                 $row['base_price'] = $row['price'];
@@ -730,6 +731,10 @@ final class Engine
             if ($ps <= 0 || $ps > $across) $ps = $across;
             $po = max(0.0, min($po, $across - $ps));
             if ($ps < 300) throw new HttpException('Блок ' . ($i + 1) . ': размер меньше 300 мм', 422);
+            // Нижняя кромка балконной двери задаёт высоту пары. Не поглощать нижний добор.
+            if ($vertical && $path==='' && $n===2 && !empty($children[$i]['balcony']) && $po===0.0
+                && !$this->addonSize('bottom') && !$this->addonSize('bottom',(string)$i)
+                && $ps>=min((float)($node['perp'][1-$i]['s']??$across),$across)) $ps=$across;
             $perp[] = [$ps, $po];
         }
         $pos = 0.0;
@@ -2760,6 +2765,7 @@ final class Engine
         $m = (array_sum(array_column($V, 'len')) + array_sum(array_column($H, 'len'))) / 1000 * $sides;
         $this->line('gbar_' . $bar['id'], 'Стеклопакеты', (string)($bar['sku'] ?? ''), $bar['name'], 'м', (float)$bar['price_m'], $m, $m, 33);
         $this->to('gbar_' . $bar['id'], 'glass_bars', (int)$bar['id'], 'price_m');
+        $this->barWork($m);
         if ($cross > 0 && (float)$bar['cross_price'] > 0) {
             $this->line('gbarx_' . $bar['id'], 'Стеклопакеты', '', 'Крестовина раскладки: ' . $bar['name'], 'шт', (float)$bar['cross_price'], $cross * $sides, $cross * $sides, 34);
             $this->to('gbarx_' . $bar['id'], 'glass_bars', (int)$bar['id'], 'cross_price');
@@ -2817,6 +2823,14 @@ final class Engine
             $hit[] = $p[$o] + ($v - $p[$i]) / ($q[$i] - $p[$i]) * ($q[$o] - $p[$o]);
         }
         return count($hit) >= 2 ? [min($hit), max($hit)] : null;
+    }
+
+    // Единый тариф на изделие, даже если разделены несколько пакетов.
+    private function barWork(float $metres): void
+    {
+        if ($metres<=0 || isset($this->bom['lab_gbar'])) return;
+        $this->line('lab_gbar','Работа: остекление','','Установка раскладки за изделие','шт',(float)($this->set['labor_bars_item']??5000),1,1,35);
+        $this->to('lab_gbar','settings','labor_bars_item','value');
     }
 
     private function resolveBars(): void
@@ -2898,6 +2912,7 @@ final class Engine
             $m = (count($kx) * $lenV + count($ky) * $lenH) / 1000 * $sides;
             $this->line('gbar_' . $bar['id'], 'Стеклопакеты', (string)($bar['sku'] ?? ''), $bar['name'], 'м', (float)$bar['price_m'], $m, $m, 33);
             $this->to('gbar_' . $bar['id'], 'glass_bars', (int)$bar['id'], 'price_m');
+            $this->barWork($m);
             if ($cross > 0 && (float)$bar['cross_price'] > 0) {
                 $this->line('gbarx_' . $bar['id'], 'Стеклопакеты', '', 'Крестовина раскладки: ' . $bar['name'], 'шт', (float)$bar['cross_price'], $cross * $sides, $cross * $sides, 34);
                 $this->to('gbarx_' . $bar['id'], 'glass_bars', (int)$bar['id'], 'cross_price');

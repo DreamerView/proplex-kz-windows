@@ -185,6 +185,7 @@ export default {
       document[fn]('pointerdown', onBgOutside, true);
       document[fn]('keydown', onBgKey);
     });
+    let sharpRatio=1;
     const touchUI = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     // Плоское изделие — в стене дома с комнатой: изнутри «в интерьере», с улицы — фасад; эркер / угол — как раньше
     const flat = computed(() => !props.geometry?.shape && !bayLayout(props.geometry).any);
@@ -215,7 +216,8 @@ export default {
         renderer = new T.WebGLRenderer({ antialias: true, alpha: false });
         const dpr = window.devicePixelRatio || 1;
         // Ограничиваем число пикселей на кадр при вращении.
-        renderer.setPixelRatio(Math.min(touchUI ? 1.25 : 1.5, dpr));
+        sharpRatio=Math.min(touchUI?1.5:2,dpr);
+        renderer.setPixelRatio(sharpRatio);
         renderer.outputColorSpace = T.SRGBColorSpace;
         renderer.toneMapping = T.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.92;
@@ -345,7 +347,10 @@ export default {
       // Сдвиг меньше ~0,1 px — камера встала (хвост затухания не рисуем)
       const r = camera.position.distanceTo(controls.target);
       const moved = camera.position.distanceToSquared(lastPos) > (r * 1e-4) ** 2 || 1 - Math.abs(camera.quaternion.dot(lastQuat)) > 1e-9;
-      if (!moved && !active && dirty <= 0) return;
+      const ratio=moved||active?Math.min(sharpRatio,1):sharpRatio;
+      const resized=renderer.getPixelRatio()!==ratio;
+      if(resized)renderer.setPixelRatio(ratio);
+      if (!moved && !active && dirty <= 0 && !resized) return;
       lastPos.copy(camera.position);
       lastQuat.copy(camera.quaternion);
       if (moved || dimsDue) { dimsDue = false; updateDims(); }

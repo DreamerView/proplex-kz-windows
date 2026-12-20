@@ -131,7 +131,14 @@ export default {
       if (g.value.sill || g.value.drip) e.b = Math.max(e.b, 60);
       return e;
     });
-    const k = computed(() => Math.min(avail.value.w / (g.value.width + ext.value.l + ext.value.r), avail.value.h / (g.value.height + ext.value.t + ext.value.b)) * 0.8);
+    // Размеры SVG и граней меняются ступенчато после паузы в масштабировании.
+    const zoom=ref(1),detail=ref(1);
+    let refine;
+    watch(zoom,z=>{clearTimeout(refine);refine=setTimeout(()=>{
+      detail.value=Math.min(Math.ceil(z),Math.max(1,Math.floor(3600/Math.max(avail.value.w,avail.value.h))));
+    },140);});
+    onBeforeUnmount(()=>clearTimeout(refine));
+    const k = computed(() => detail.value*Math.min(avail.value.w / (g.value.width + ext.value.l + ext.value.r), avail.value.h / (g.value.height + ext.value.t + ext.value.b)) * 0.8);
     const size = computed(() => ({ w: g.value.width * k.value, h: g.value.height * k.value }));
     // Глубинные размеры. У изделия с трубой / угловым квадратом — в настоящем масштабе: блоки поворачиваются вокруг оси
     // соединителя, и глубина рамы уходит вбок — с преувеличенной глубиной рамы не сошлись бы с трубой
@@ -145,9 +152,9 @@ export default {
     const filmOut = computed(() => (g.value.lam_out || g.value.material==='alu' ? colOut.value : core.value));
     const band = (dirDeg) => `linear-gradient(${dirDeg}deg, ${filmIn.value} 0 2.5%, ${core.value} 2.5% 45%, #2a2f35 45% 47%, ${core.value} 47% 53%, #2a2f35 53% 55%, ${core.value} 55% 97.5%, ${filmOut.value} 97.5% 100%)`;
 
-    const sceneStyle = computed(() => ({ width: size.value.w + 'px', height: size.value.h + 'px',
-      marginLeft: ext.value.l * k.value + 'px', marginRight: ext.value.r * k.value + 'px',
-      marginTop: 20 + ext.value.t * k.value + 'px', marginBottom: 44 + ext.value.b * k.value + 'px' }));
+    const sceneStyle = computed(() => ({ width: size.value.w/detail.value + 'px', height: size.value.h/detail.value + 'px',
+      marginLeft: ext.value.l * k.value/detail.value + 'px', marginRight: ext.value.r * k.value/detail.value + 'px',
+      marginTop: 20 + ext.value.t * k.value/detail.value + 'px', marginBottom: 44 + ext.value.b * k.value/detail.value + 'px' }));
     /**
      * Доборы (расширители, подставочный, пилястры, нащельник…) — коробки на глубину рамы вокруг неё;
      * подоконник — доска внутрь помещения под рамой, отлив — наружу.
@@ -389,7 +396,7 @@ export default {
       }
       return out;
     });
-    const zoom=ref(1);
+
     let unbindPinch;
     onMounted(() => {
       unbindPinch = bindPinch(box.value, factor => {
@@ -453,7 +460,8 @@ export default {
       }
       return faces;
     });
-    const bodyStyle = computed(() => ({ transform: `scale(${zoom.value}) rotateX(${props.ax}deg) rotateY(${props.ay}deg)` }));
+    const bodyStyle = computed(() => ({
+      inset:(50-detail.value*50)+'%', transform: `scale(${zoom.value/detail.value}) rotateX(${props.ax}deg) rotateY(${props.ay}deg)` }));
     const faceStyle = (deg) => ({ transform: `rotateY(${deg}deg) translateZ(${d.value / 2}px)` });
     // Торцы рам: сечение профиля на всю глубину; на 1 px шире глубины и на 0,6 px внутри — заходят под лицевые грани,
     // на углах нет светлой щели при повороте

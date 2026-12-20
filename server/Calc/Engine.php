@@ -3616,6 +3616,26 @@ final class Engine
             }
             $candidates=$this->foreignSwaps($items,$edit);
             $res = HwKit::match($candidates,$kind,$w,$h,$kg,$codes,$edit,$params);
+            if($transom){
+                $totals=[];
+                foreach($res['items'] as $row){
+                    $slot=$row['item']['slot'];
+                    $totals[$slot]=($totals[$slot]??0)+$row['qty'];
+                }
+                $expected=['drive'=>1,'scissors'=>2];
+                if($transom['mode']==='plus')$expected['corner']=2;
+                if($transom['length'])$expected['ext']=2;
+                if($transom['shop'])$expected+=['hinge_mid'=>2,'hinge_top'=>2,'cover'=>2];
+                $issues=[];
+                foreach($expected as $slot=>$count)if(($totals[$slot]??0)!=$count)
+                    $issues[]=(['drive'=>'запор','scissors'=>'боковые ножницы','corner'=>'углы','ext'=>'удлинители','hinge_mid'=>'VABM','hinge_top'=>'VUMF','cover'=>'накладки'][$slot]).' × '.$count;
+                if(empty($totals['hinge_bottom']) && empty($totals['hinge_top']))$issues[]='петли';
+                if($issues){
+                    $msg='Неполный комплект. Проверьте позиции: '.implode(', ',$issues).'.';
+                    $transom['notes'][]=$msg;
+                    $this->warnOnce("Фрамуга $n · $msg");
+                }
+            }
             if(isset($params['vhcorner']) && $kind==='tilt_turn' && $params['vhpress']==='auto'){
                 $below=false;
                 $handle=($h-28+($params['vhext']==='handle'?500:0))/2;
@@ -3735,6 +3755,8 @@ final class Engine
             }
             $this->warn("Створка $n: в составе фурнитуры {$hw['name']} нет деталей для «{$label}» размером " . round($w) . '×' . round($h) . ' — посчитано по цене комплекта');
         }
+        if($kind==='tilt' && ($this->sys['material']??'pvc')==='pvc')
+            $this->warnOnce("Фрамуга $n · {$hw['name']}: нет детализации для подбора запора, двух ножниц и петель. Уточните состав у поставщика.");
         $this->line('hw_' . $priceKey, 'Фурнитура', '', "Комплект фурнитуры {$hw['name']}, $label", 'компл', (float)$hw[$priceKey], 1, 1, 40);
         $this->to('hw_' . $priceKey, 'hardware', (int)$hw['id'], $priceKey);
         if (!$this->passive && !$model) $this->line('hw_handle', 'Фурнитура', '', "Ручка оконная ({$hw['name']})", 'шт', (float)$hw['price_handle'], 1, 1, 41);
@@ -5214,7 +5236,8 @@ final class Engine
                 $y=$T+(float)$it['part_from'];
                 foreach([$L,$R] as $xx){
                     $segs[]=[$xx,$y,$xx,min($B,$y+$len),$sku];
-                    if($y+81.5<=$B)$locks[]=[$xx,$y+81.5,$sku,$side,$kcam];
+                    $points=$sku==='VIL'?[81.5]:($n>0?$span(0.25*$len,0.75*$len,$n):[]);
+                    foreach($points as $at)if($y+$at<=$B)$locks[]=[$xx,$y+$at,$sku,$side,$kcam];
                 }
                 continue;
             }

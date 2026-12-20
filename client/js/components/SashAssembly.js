@@ -426,7 +426,7 @@ export default {
     });
     watch(() => pop.value && popRow.value?.id, () => pop.value && lift(pop, popEl));
     watch(() => adding.value && adding.value.row?.id, () => adding.value && lift(adding, addEl));
-    const edited = computed(() => !!(now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited || i.flip)));
+    const edited = computed(() => !!(props.nodeAt?.(now.value.path)?.transom || now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited || i.flip)));
     function pick(e) {
       if (moved) { moved = false; return; }
       if (!props.editable) return;

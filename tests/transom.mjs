@@ -18,7 +18,7 @@ for(const hw of systems.filter(s=>/VHS|Футурус|Futur|AGB/i.test(s.name)))
  if(!base){console.log('Groups no tilt kit',hw.name);continue;}
  c.width+=1190-base.w;c.height+=612-base.h;
  for(const opts of [{},{mode:'plus'},{mode:'plus',ext:'cut',length:400},{hinges:'catalog'}]){
- c.execution='';c.root.transom=opts;
+ c.root.transom=opts;
  const x=cell(),k=x.hw_kit,a=assemblyScheme(sashKit(x));
  console.log('Groups',hw.name,k.w,k.h,JSON.stringify(opts),k.items.map(y=>y.sku+'*'+y.qty).join(','),k.transom?.choices.map(x=>x.label.split(' · ')[1]).join(','),a.list.filter(y=>!y.drawn).map(y=>y.sku).join(','));
  if(/VHS/.test(hw.name)&&k.params.vhcorner){
@@ -48,3 +48,25 @@ for(const hw of systems.filter(s=>/VHS|Футурус|Futur|AGB/i.test(s.name)))
  }
  }
 }
+
+const vh=systems.find(h=>/VHS/.test(h.name));c.hardware_id=vh.id;
+c.root.sash='tilt';c.root.transom={mode:'plus'};
+const frame=()=>calc(c).geometry.cells[0];
+let tmp=frame();c.width+=1190-tmp.hw_kit.w;c.height+=612-tmp.hw_kit.h;
+assert.equal(frame().hw_kit.transom.max,429);
+assert(!frame().hw_kit.items.some(y=>y.sku==='VIL'));
+c.height+=180;
+assert.equal(frame().hw_kit.items.find(y=>y.sku==='VIL').qty,2);
+c.height-=180;c.root.transom={mode:'plus',ext:'cut',length:450};
+assert(!frame().hw_kit.items.some(y=>y.sku==='VIL'));
+c.root.transom={drive:999999};
+assert.equal(frame().hw_kit.transom.drive,0);
+delete c.root.transom;
+c.root.sash='tilt_turn_r';c.height+=800;
+for(const width of [530,710,890,1190,1320]){
+ c.width+=width-frame().hw_kit.w;
+ const x=frame(),k=sashKit(x),scheme=assemblyScheme(k);
+ assert(k.kit.some(p=>/^VMK-/.test(p.sku)));
+ assert.doesNotMatch(scheme.svg,/NaN|undefined/);
+}
+console.log('Groups VMK geometry and VIL sizing OK');

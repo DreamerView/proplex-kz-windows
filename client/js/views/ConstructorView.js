@@ -5740,7 +5740,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         if (!g) return;
         const list = effOptsOf(node).filter((id) => !g.list.some((o) => o.id === id));
         node.hw_opts = [...list, ev.id];
-      } else if (ev.op === 'reset') delete node.hw_edit;
+      } else if (ev.op === 'reset') { delete node.hw_edit; delete node.transom; }
     }
     // Модель ручки на схеме сборки — группа опций «Ручка» (обычная, с ключом, с кнопкой…) у створки по пути
     const kindOfNode = (n) => { const t = String(n?.sash || 'fixed'); return t.startsWith('door') ? 'door' : t.replace(/_[lr]$/, ''); };

@@ -21,7 +21,8 @@ final class Transom
         };
         $first=static function($rows,$test){foreach($rows as $x)if($test($x))return $x;return null;};
         $original=$items;
-        $normal=$first($items,fn($x)=>$x['slot']==='drive' && $fits($x,'tilt',$w,$h,$p));
+        $normal=$first($items,fn($x)=>$x['slot']==='drive' && $fits($x,'tilt',$w,$h,$p))
+            ??$first($items,fn($x)=>$x['slot']==='drive' && $x['opening']==='turn' && $fits($x,'turn',$h,$w,['turn'=>'simple','vhturn'=>'vta']+$p));
         $po=['vhext'=>'off','vhdrive'=>'std','vhcorner'=>'1','hand'=>'R']+$p;
         $drive=$first($items,fn($x)=>$x['slot']==='drive' && $x['lock_side']==='handle' && $fits($x,'tilt_turn',$h,$w,$po));
         $corner=$first($items,fn($x)=>$x['slot']==='corner' && $x['lock_side']==='corner_th' && $fits($x,'tilt',$w,$h,$p))
@@ -53,10 +54,12 @@ final class Transom
         $adjust=$shop?$first($items,fn($x)=>$x['sku']==='VABM-13' && $x['active'] && ($x['art_active']??true)):null;
         if($shop&&!$adjust){$shop=false;$notes[]='VABM-13 недоступна. Применён каталожный узел.';}
         $vil=$vhs?$first($items,fn($x)=>$x['sku']==='VIL' && $x['active'] && ($x['art_active']??true)):null;
-        $free=(int)floor($h-$vertical);
+        // Ось обвязки отстоит от фальца на 14 мм с каждой стороны (Engine::placeParts).
+        $free=(int)floor($h-28-$vertical);
         $max=$vil?max(0,min($free,(int)$vil['part_len'])):0;
         $length=0;
         $ext=$request['ext']??'auto';
+        if(!in_array($ext,['auto','cut','off'],true))$ext='auto';
         if($plus && $vil && $ext!=='off'){
             if($ext==='cut'){
                 $length=(int)($request['length']??0);
@@ -77,6 +80,17 @@ final class Transom
         if($plus){
             $new[]=$replace($corner,'corner_th',2);
             $notes[]='Улучшенная фрамуга — цеховая схема. Сверьте стыковку двух углов, ход тяг и зазоры у ножниц.';
+            if(!$vhs && $ext!=='off'){
+                $extra=$first($items,fn($x)=>$x['slot']==='ext' && $x['opening']==='tilt' && $fits($x,'tilt',$w,$h,$p));
+                if($extra){
+                    $article=$catalog->hwArticle((int)$extra['article_id']);
+                    $size=(float)($extra['part_len']?:($article['part_len']??0));
+                    if($size>0 && $size<=$free){
+                        $new[]=['part_len'=>$size,'part_from'=>$vertical,'_transomExt'=>true]+$replace($extra,'hinge',2);
+                        $notes[]=$extra['sku'].' · по одному удлинителю с обеих сторон. Уточните положение цапф.';
+                    }else $notes[]='Проверьте длину боковых удлинителей по каталогу.';
+                }
+            }
             if($length)$new[]=['part_len'=>$length,'part_from'=>$vertical,'cam_pos'=>'81.5','_transomExt'=>true]+$replace($vil,'hinge',2);
         }
         if($shop){

@@ -99,7 +99,7 @@ export default {
         <small>{{art.metal.qty===2?'2 × ':''}}{{art.metal.name}}{{checked && !art.metal.priced?' · нет цены':''}}</small>
       </label>`
     },
-    ExtraSeal, PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+    ExtraSeal, DoraCatalog:defineAsyncComponent(()=>import('../components/DoraCatalog.js')), PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -524,7 +524,7 @@ export default {
               </div>
           <div v-if="doroInfo" class="quick-doro">
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
-              <strong style="color:#1266aa">D’oro · {{ doroInfo.k === 'AWD' ? 'AWD 65' : 'CS45' }}</strong>
+              <strong style="color:#1266aa">Dora · {{ doroInfo.k === 'AWD' ? 'AWD 65' : 'CS45' }}</strong>
               <span v-if="doroInfo.valid">Основное заполнение {{ doroInfo.t }} мм · {{ doroInfo.pair[0] }}</span>
               <strong v-else style="color:#b54708">Нет пары для {{ doroInfo.t || '—' }} мм. Выберите {{ doroInfo.mm.join(' / ') }} мм</strong>
               <button v-if="doroInfo.valid && !dealer && !attachTo" type="button" class="btn btn--sm" style="margin-left:auto;min-height:32px" @click="workstation.close(); openDoro()">Проверить узлы</button>
@@ -598,6 +598,7 @@ export default {
             <small>Дополнительно к норме системы, только по карте узла. На две детали с пропилом и торцовкой нужно {{geo.meeting_cut.pair}} мм из {{geo.meeting_cut.stock}} мм.</small>
           </div>
           <span v-if="geo?.facade_splices?.length" class="ag-check">Стыков стоек {{geo.facade_splices.length}} · проверить крепления</span>
+          <dora-catalog v-if="curSys?.brand==='Dora'" :key="curSys.code" :code="curSys.code" :extras="c.extras" :locked="orderLocked" :cost="canCost" @choose="(key,sku)=>c.extras[key]=sku"></dora-catalog>
           <div v-if="isFacadeSystem && !orderLocked" class="ag-grid">
             <small v-if="mqDesign && c.height>6000" class="ag-check">Укажите стыки по проекту. Проверьте опоры и статику.</small>
             <label v-if="mqDesign && c.height>6000" class="mq-line">Стыки от низа, мм <input type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @input="saveDesign('levels',$event.target.value)"></label>
@@ -1832,7 +1833,7 @@ export default {
               </div>
               <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
             <div class="alu-dlg__body">
-              <button v-if="!attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "D'oro · Проверка узлов" }}</button>
+              <button v-if="!attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "Dora · Проверка узлов" }}</button>
               <doro-check v-if="aluTab === 'doro' && !attachTo" :start="checkStart" />
               <div v-if="aluTab !== 'doro'" class="seg alu-dlg__tabs">
                 <button v-for="g in aluGroups" :key="g.id" type="button" :class="{ 'is-active': aluTab === g.id }" @click="aluTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
@@ -3220,10 +3221,10 @@ export default {
     const aluDlg = ref(false), aluTab = ref('door'), aluSet = ref('kit');
     const aluSystems = computed(() => (catalog.value?.systems || []).filter((s) => s.material === 'alu'));
     const shortProfiles = {
-      'DORO-CS45': 'D’oro CS45 · окно', 'DORO-CS45-D': 'D’oro CS45 · дверь',
-      'DORO-AWD65-54': 'D’oro AWD 65 · 54', 'DORO-AWD65-63': 'D’oro AWD 65 · 63',
-      'DORO-AWD65-76': 'D’oro AWD 65 · 76', 'DORO-AWD65-Z': 'D’oro AWD 65 Z внутрь',
-      'DORO-AWD65-T': 'D’oro AWD 65 T наружу',
+      'DORO-CS45': 'Dora CS45 · окно', 'DORO-CS45-D': 'Dora CS45 · дверь',
+      'DORO-AWD65-54': 'Dora AWD 65 · 54', 'DORO-AWD65-63': 'Dora AWD 65 · 63',
+      'DORO-AWD65-76': 'Dora AWD 65 · 76', 'DORO-AWD65-Z': 'Dora AWD 65 Z внутрь',
+      'DORO-AWD65-T': 'Dora AWD 65 T наружу',
     };
     const materials = [{id:'pvc', name:'ПВХ', alu:false}, {id:'alu', name:'Алюминий', alu:true}];
     const lastMaterial = new WeakMap();
@@ -3318,16 +3319,16 @@ export default {
       if (dealer || orderId.value) return [];
       const active = new Set((catalog.value?.systems || []).map(s => s.code));
       return [
-        ['DORO-CS45', "D'oro CS45 · окна", 'CS45', 0],
-        ['DORO-CS45-D', "D'oro CS45 · двери", 'CS45', 3],
-        ['DORO-AWD65-54', "D'oro AWD 65 · окно 54", 'AWD', 0],
-        ['DORO-AWD65-63', "D'oro AWD 65 · окно 63", 'AWD', 1],
-        ['DORO-AWD65-76', "D'oro AWD 65 · окно 76", 'AWD', 2],
-        ['DORO-AWD65-Z', "D'oro AWD 65 · дверь Z внутрь", 'AWD', 3],
-        ['DORO-AWD65-T', "D'oro AWD 65 · дверь T наружу", 'AWD', 4],
-        ['GOLD-45-W', 'GOLD 45 · окна', 'GOLD', 0],
-        ['GOLD-45-D', 'GOLD 45 · двери', 'GOLD', 3],
-        ['GF50-STD', 'GF 50 · фасад', 'GF', 0],
+        ['DORO-CS45', "Dora CS45 · окна", 'CS45', 0],
+        ['DORO-CS45-D', "Dora CS45 · двери", 'CS45', 3],
+        ['DORO-AWD65-54', "Dora AWD 65 · окно 54", 'AWD', 0],
+        ['DORO-AWD65-63', "Dora AWD 65 · окно 63", 'AWD', 1],
+        ['DORO-AWD65-76', "Dora AWD 65 · окно 76", 'AWD', 2],
+        ['DORO-AWD65-Z', "Dora AWD 65 · дверь Z внутрь", 'AWD', 3],
+        ['DORO-AWD65-T', "Dora AWD 65 · дверь T наружу", 'AWD', 4],
+        ['GOLD-45-W', 'Dora 45 · окна', 'GOLD', 0],
+        ['GOLD-45-D', 'Dora 45 · двери', 'GOLD', 3],
+        ['GF50-STD', 'Dora GF50 · фасад', 'GF', 0],
       ].filter(([code]) => !active.has(code)).map(([code,name,k,i]) => ({code,name,k,i}));
     });
     const doroInfo = computed(() => {
@@ -3525,7 +3526,7 @@ export default {
       const sys = keepDoro ? doroTemplate(aluSystems.value,current,t.group,typeof t.root === 'function' ? t.root() : t.root) : aluSystemFor(t.group);
       if (keepDoro && !sys) {
         aluDlg.value = false;
-        error.value = 'Для шаблона нет подходящей активной системы D’oro. Проверьте направление открывания и доступные профили.';
+        error.value = 'Для шаблона нет подходящей активной системы Dora. Проверьте направление открывания и доступные профили.';
         return;
       }
       if (!sys) return;

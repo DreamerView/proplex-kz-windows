@@ -61,6 +61,11 @@ export function materialPhoto(sku,full=false,name='',slot=''){
   if(/^VGMD-/.test(key))return example(key,name,'mid_press');
   const hit=sectionOf(key,name),px=hit?.part;
   if(px)return {kind:hit.example?"Пример сечения · точный артикул в буклете не найден":(px.img?'Иллюстрация':'Схема')+' ПРОПЛЕКС · 2025 · лист '+px.page,src:drawing(px),model:!!px.polys};
+  const parent=key.replace(/-L[\d.]+$/,'');
+  if(!sections.has(key) && sections.has(parent)){
+    const [source,data]=sections.get(parent);
+    return {kind:'Сечение заготовки '+parent+' · '+source,src:'data:image/webp;base64,'+data};
+  }
   if(sections.has(key)){
     const [source,data]=sections.get(key);
     return {kind:'Техкаталог '+source,src:'data:image/webp;base64,'+data};

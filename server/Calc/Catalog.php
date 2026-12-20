@@ -468,6 +468,11 @@ final class Catalog
         })();
     }
 
+    public function windowSets(): array
+    {
+        return $this->rows('hardware', "active=1 AND kind='window'");
+    }
+
     public function hwItems(int $hardwareId): array
     {
         return $this->cache["hw_items#$hardwareId"] ??= (function () use ($hardwareId) {

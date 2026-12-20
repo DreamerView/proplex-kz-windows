@@ -3609,6 +3609,11 @@ final class Engine
                     $this->warnOnce("Створка $n · VHS: ширина по фальцу $w мм. Выбранный низ не подходит, установлен VAK + VY.");
                 }
             }
+            $transom=null;
+            if($kind==='tilt' && ($this->sys['material']??'pvc')==='pvc'){
+                $transom=Transom::prepare($this->catalog,$hw,$items,$node,$w,$h,$kg,$codes,$params,$edit);
+                foreach($transom['notes'] as $note)$this->warnOnce("Фрамуга $n · $note");
+            }
             $candidates=$this->foreignSwaps($items,$edit);
             $res = HwKit::match($candidates,$kind,$w,$h,$kg,$codes,$edit,$params);
             if(isset($params['vhcorner']) && $kind==='tilt_turn' && $params['vhpress']==='auto'){
@@ -3643,7 +3648,7 @@ final class Engine
                     if ($has('VOK-4')) $issue('VOK-4: на стр. 26 три цапфы, в названии склада четыре. Сверьте партию до производства.');
                     if ($params['vhlift']==='lux' && $params['axis']==='9') $issue('Люкс только 13 мм. Подобрана обычная планка 9 мм.');
                 }
-                if (!preg_grep('/^V(GR|TA)-/',$skus)) $issue('не подобран основной запор. Проверьте размеры и удлинитель.');
+                if (!array_filter($res['items'],fn($r)=>$r['item']['slot']==='drive')) $issue('не подобран основной запор. Проверьте размеры и удлинитель.');
                 if (($has('VKK-07') || $has('VKK-02')) && !preg_match('/rehau|f[ıi]rat/iu',$this->sys['brand']??'')) $issue('ответная планка '.($has('VKK-07')?'VKK-07':'VKK-02').' подобрана по пазу. Посадка на этом профиле не подтверждена.');
             }
             $plan = [];
@@ -3668,7 +3673,7 @@ final class Engine
                 if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
                 $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash', 'cam' => (string)($it['_art']['cam'] ?? $it['art_cam'] ?? ''),
-                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]), 'xalts' => isset($params['vhcorner'])?[]:$this->foreignAlts($it, $items, $w, $h),
+                    'edited' => $row['edited'], 'from' => $row['from'], 'alts' => $transom && in_array($it['slot'],['drive','corner','ext'],true)?[]:HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]), 'xalts' => isset($params['vhcorner']) || $transom?[]:$this->foreignAlts($it, $items, $w, $h),
                     // «Цапфы, мм» строки: у детали без цапф (блокиратор DSS AGB «+95») — место на схеме сборки от оси ручки
                     'pos' => (string)($it['cam_pos'] ?? ''),
                     // Сторона (угол) строки и длина детали — схеме сборки: номер детали, если артикул в составе дважды
@@ -3724,7 +3729,7 @@ final class Engine
                 $this->lockPlan = $plan ?: null;
                 $this->count['lock_point'] += $cams;
                 usort($kit,fn($a,$b)=>($a['slot']==='handle')<=>($b['slot']==='handle'));
-                $this->hwKit = ['hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit, 'params' => $params,
+                $this->hwKit = ['transom'=>$transom,'hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit, 'params' => $params,
                     'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? [])), 'cover_hexes' => (object)$this->coverHexes((int)$hw['id'])];
                 return;
             }
@@ -5205,6 +5210,14 @@ final class Engine
             $sku = (string)$it['sku'];
             $kcam = (string)($it['_kcam'] ?? ''); // вид цапф под ответные планки (HwKit::match)
             // VHS: у VIL цапфа на расстоянии 81,5 мм от конца со стороны угла.
+            if ($tilt && !empty($it['_transomExt'])) {
+                $y=$T+(float)$it['part_from'];
+                foreach([$L,$R] as $xx){
+                    $segs[]=[$xx,$y,$xx,min($B,$y+$len),$sku];
+                    if($y+81.5<=$B)$locks[]=[$xx,$y+81.5,$sku,$side,$kcam];
+                }
+                continue;
+            }
             if ($sku==='VIL' && isset($edge[$side]) && $len>0) {
                 [$x0,$y0,$dx,$dy,$size]=$edge[$side];
                 $stop=$size-($far[$side]??abs((float)$it['part_from']));
@@ -5226,7 +5239,7 @@ final class Engine
                 foreach ($pos as $i => $p) if (str_starts_with($p, 'h:')) { $main = $i; break; }
                 for ($c = 0; $c < $k; $c++) {
                     [$x0, $y0, $vx, $vy, $ux, $uy] = $copies[$c];
-                    $lv = min($len ?: 155, str_starts_with($sku,'VOK-') ? $H : $H / 2);
+                    $lv = min($len ?: 155, $tilt || str_starts_with($sku,'VOK-') ? $H : $H / 2);
                     $lh = min($len2 ?: 130, $W);
                     $segs[] = [$x0, $y0, $x0 + $vx * $lv, $y0 + $vy * $lv, $sku];
                     $segs[] = [$x0, $y0, $x0 + $ux * $lh, $y0 + $uy * $lh, $sku];

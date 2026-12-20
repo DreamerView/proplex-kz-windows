@@ -15,7 +15,11 @@ final class Catalog
     {
         return $this->cache["$table|$where"] ??= (function () use ($table, $where, $order) {
             $rows = Database::pdo()->query('SELECT * FROM ' . Database::table($table) . " WHERE $where ORDER BY $order")->fetchAll();
-            return $table === 'articles' ? array_map(fn($r) => $this->money($r), $rows) : $rows;
+            if ($table !== 'articles') return $rows;
+            foreach ($rows as $i => $row) {
+                $rows[$i] = $this->cache['active#'.$row['id']] = $this->money($row);
+            }
+            return $rows;
         })();
     }
 
@@ -131,7 +135,7 @@ final class Catalog
     public function articlesForSystem(int $systemId): array
     {
         $out = [];
-        foreach ($this->rows('articles') as $a) {
+        foreach ($this->rows('articles', $systemId > 0 ? 'active = 1 AND system_id = '.$systemId : 'active = 1 AND (system_id IS NULL OR system_id = 0)') as $a) {
             if ((int)$a['system_id'] === $systemId) $out[$a['role']][] = $a;
         }
         return $out;
@@ -142,7 +146,7 @@ final class Catalog
     {
         $general = null;
         $brand = $systemId ? (string)($this->system($systemId)['brand'] ?? '') : '';
-        foreach ($this->rows('articles') as $a) {
+        foreach ($this->rows('articles', 'active = 1 AND (system_id IS NULL OR system_id = '.$systemId.')') as $a) {
             if (($a['conn_kind'] ?? '') !== $kind) continue;
             if ($systemId && (int)$a['system_id'] === $systemId) return $a;
             // общий артикул: сначала того же бренда, что и система
@@ -155,8 +159,8 @@ final class Catalog
     public function hwArticle(int $id): ?array
     {
         if (!$id) return null;
-        $all = $this->cache['hw_articles#all'] ??= array_column($this->rows('hw_articles', '1 = 1'), null, 'id');
-        $a = $all[$id] ?? null;
+        $all = $this->cache['hw_articles#enabled'] ??= array_column($this->rows('hw_articles'), null, 'id');
+        $a = $all[$id] ?? ($this->rows('hw_articles', 'id = '.$id)[0] ?? null);
         if (!$a) return null;
         $cats = $this->cache['hw_catalogs#all'] ??= array_column($this->rows('hw_catalogs', '1 = 1'), null, 'id');
         return $a + ['catalog' => $cats[(int)$a['catalog_id']] ?? null];
@@ -205,7 +209,7 @@ final class Catalog
 
     public function generalArticle(string $role): ?array
     {
-        foreach ($this->rows('articles') as $a) {
+        foreach ($this->rows('articles', 'active = 1 AND system_id IS NULL') as $a) {
             if ($a['system_id'] === null && $a['role'] === $role) return $a;
         }
         return null;
@@ -286,10 +290,8 @@ final class Catalog
 
     public function article(int $id): ?array
     {
-        foreach ($this->rows('articles') as $a) {
-            if ((int)$a['id'] === $id) return $a;
-        }
-        return null;
+        if ($id <= 0) return null;
+        return $this->cache['active#'.$id] ?? ($this->rows('articles','active = 1 AND id = '.$id)[0] ?? null);
     }
 
     public function glassById(): array
@@ -313,7 +315,7 @@ final class Catalog
     /** Материалы стеклопакетов своей сборки (роли SpacerCut::ROLES): включённые, цена в рублях — уже в тенге. Один раз на запрос. */
     public function iguArticles(): array
     {
-        return $this->cache['articles#igu'] ??= array_values(array_filter($this->rows('articles'), fn($a) => array_key_exists((string)$a['role'], SpacerCut::ROLES)));
+        return $this->cache['articles#igu'] ??= array_values(array_filter($this->rows('articles', "active = 1 AND role IN ('".implode("','", array_keys(SpacerCut::ROLES))."')"), fn($a) => array_key_exists((string)$a['role'], SpacerCut::ROLES)));
     }
 
     // Ограничение ассортимента для оконных комплектов AGB.

@@ -174,6 +174,12 @@ export default {
         <reinf-matrix/>
       </template>
       <template v-else-if="table === 'addons'">
+        <details class="fold"><summary>Чертежи производителей · проверка стыков</summary>
+          <p>До включения справочных артикулов проверьте серию, заход профиля, крепёж, армирование, длину хлыста и цену.</p>
+          <a target="_blank" rel="noopener noreferrer" href="https://fk-kunststoffe.kz/ks-helios/">Funke Helios · уплотнение</a> ·
+          <a target="_blank" rel="noopener noreferrer" href="https://www.veka.ru/upload/iblock/831/Обзор_систем_VEKA.pdf#page=154">VEKA · раздел 9</a> ·
+          <a target="_blank" rel="noopener noreferrer" href="https://www.rehau.com/downloads/478948/70мм-допълнителни-профили-de.pdf#page=21">REHAU · 70 мм</a>
+        </details>
         <!-- Виды доборов карточками: рисунок сечения, сколько позиций; щелчок — только этот вид -->
         <div class="addon-kinds">
           <button v-for="k in ADDON_KINDS" :key="k.k" type="button" class="addon-kind" :class="{ 'is-on': addonKind === k.k, 'is-empty': !addonKindCount(k) }"
@@ -258,7 +264,8 @@ export default {
           <p class="muted small">Перечень товаров по каталогам (бренд или отдел: VHS, Roto, ручки, прочая фурнитура…): артикул, наименование, цена, упаковка,
             саморезы (сколько и каким артикулом), цапфы, ось 9/13, диапазоны по фальцу (FFB — ширина, FFH — высота), масса створки.
             Состав наборов и опции створки ссылаются на эти товары — цену и наименование меняете здесь, расчёт и закупка берут их отсюда.</p>
-          <div class="hw-cats">
+          <div v-if="['Winkhaus activPilot Concept PVC','Roto NX PVC · группа P'].includes(lookups.hw_catalogs.find(a=>a.id===hwCat)?.name)" class="muted small">Справочные позиции отключены до сверки цен, размеров и правил подбора. <a target="_blank" rel="noopener noreferrer" :href="lookups.hw_catalogs.find(a=>a.id===hwCat)?.brand==='Roto'?'https://doc.roto.ru/Files/NX/Roto_NX_montage_PVC_gruppe-P_up.pdf#page=15':'https://www.winkhaus.com/medias/FBT_activPilot_Concept_PVC_KT_106_163_072019_en.pdf?attachment=true&amp;context=bWFzdGVyfHJvb3R8MzY4NjQwOTB8YXBwbGljYXRpb24vcGRmfGFHSTRMMmhtTVM4NU9USXpNemd4TkRZeE1ESXlMbkJrWmd8ZGY2MTNkZTcxMmUyOTBjODhiM2ExYTU3OTQzMjg2YmI0ZTA5YTM0NTRmODMwYWNlM2MxNTA0N2FiNjBmNzczMA'">Открыть документацию</a></div>
+        <div class="hw-cats">
             <button v-for="cat in lookups.hw_catalogs" :key="cat.id" type="button" class="hw-cat" :class="{ 'is-active': hwCat === cat.id, 'is-off': cat.active == 0 }" @click="hwCat = cat.id">
               <b>{{ cat.name }}</b><small>{{ HW_CAT_KINDS[cat.kind] || cat.kind }} · {{ hwArtCount(cat.id) }} поз.{{ cat.currency === 'RUB' ? ' · ₽' : '' }}</small>
             </button>

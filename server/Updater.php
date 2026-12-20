@@ -68,6 +68,19 @@ final class Updater
     public static function status(): array
     {
         $s = self::state();
+        if (!empty($s['files']) && is_array($s['files'])) {
+            $bytes = $count = 0;
+            foreach ($s['files'] as $rel) {
+                if (!is_string($rel) || str_contains($rel,'..')) continue;
+                $path = BASE_PATH.'/'.$rel;
+                if (is_file($path) && !is_link($path)) {
+                    $bytes += (int)@filesize($path);
+                    $count++;
+                }
+            }
+            $s['app_bytes'] = $bytes;
+            $s['file_count'] = $count;
+        }
         unset($s['files']);
         // Ручной режим: установленная версия (по README), последнее обновление, которое можно откатить
         $undo = self::snapshotToUndo();

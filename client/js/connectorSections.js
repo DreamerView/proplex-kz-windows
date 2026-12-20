@@ -94,7 +94,9 @@ export function sameBlockSeries(sys,candidate){
    (sys.brand||'')===(candidate.brand||'') && +sys.depth_mm===+candidate.depth_mm &&
    (sys.kind==='facade')===(candidate.kind==='facade');
 }
+export const funke70 = s => +s?.depth_mm===70 && /funke|функе/i.test([s.brand,s.name,s.code].join(' '));
 export function jointFits(sys,a){
+ if(funke70(sys) && ['h','plate','strip','bay','pipe','corner','adapter','bridge'].includes(a?.conn_kind))return false;
  if(!sys)return false;
  if(+a.system_id && +a.system_id!==+sys.id)return false;
  if(a.fit_brand && a.fit_brand!==sys.brand)return false;

@@ -671,6 +671,8 @@ final class Engine
         for ($i = 0; $i < $n - 1; $i++) {
             $cn = $node['connectors'][$i] ?? [];
             $art = $this->catalog->article((int)($cn['article_id'] ?? 0));
+            if ((int)$this->sys['depth_mm']===70 && preg_match('/funke|функе/iu',implode(' ',[$this->sys['brand']??'', $this->sys['code']??'', $this->sys['name']??''])))
+                throw new HttpException('Funke 70 · нет подтверждённых соединителей. Уберите деление на блоки или выберите другую систему.',422);
             $alu=($this->sys['material']??'')==='alu';
             $bridge=$alu && ($art['role']??'')==='mullion' && !empty($art['active']) && $this->sys['kind']==='window' && (int)$art['system_id']===(int)$this->sys['id'];
             if ($bridge) {
@@ -2837,6 +2839,7 @@ final class Engine
                 $H ? 'горизонтальные ' . count($H) . ' шт: ' . $lens($H) . " мм (оси $from сверху по габариту: " . implode(', ', $posH) . ')' : '',
                 $cross ? "крестовин $cross" : '',
             ]));
+        $txt.=$this->barParts($it).self::workshopAxes(array_column($V,'v'),array_column($H,'v'));
         $r1 = fn(array $s) => [round($s[0], 1), round($s[1], 1)];
         $this->geo['cells'][$it['ci']]['parts'][$it['pi']]['bars'] = ['hex' => $bar['hex'], 'w' => (float)$bar['width_mm'], 'glued' => $glued,
             'v' => array_map(fn($a) => round($a['v'], 1), $V), 'h' => array_map(fn($a) => round($a['v'], 1), $H),
@@ -2890,6 +2893,30 @@ final class Engine
         $this->to('lab_gbar','settings','labor_bars_item','value');
     }
 
+    private function barParts(array $it): string
+    {
+        $bar=$it['bar'];
+        if ($bar['kind']==='glued') return '';
+        $text='';
+        foreach (['joiner'=>'Соединитель', 'corner'=>'Уголок', 'clip'=>'Скоба'] as $type=>$name) {
+            $n=$it['fittings'][$type]??0;
+            if (!is_numeric($n)||$n!=(int)$n||$n<0||$n>999) throw new HttpException('Раскладка · недопустимое количество комплектующих',422);
+            if (!(int)$n) continue;
+            $rate='bars_'.$type;
+            $key='gbar_'.$type.'_'.$bar['id'];
+            $this->line($key,'Стеклопакеты','',$name.' · '.$bar['name'],'шт',(float)($this->set[$rate]??0),(int)$n,(int)$n,34);
+            $this->to($key,'settings',$rate,'value');
+            $text.=' · '.$name.' × '.(int)$n;
+        }
+        return $text;
+    }
+
+    private static function workshopAxes(array $xs,array $ys): string
+    {
+        $fmt=static fn($vs)=>implode(', ',array_map(fn($v)=>round($v,1),$vs));
+        return ' · Изделие, вид изнутри, мм'.($xs?' · X слева '.$fmt($xs):'').($ys?' · Y сверху '.$fmt($ys):'');
+    }
+
     private function resolveBars(): void
     {
         $list = [];
@@ -2900,8 +2927,22 @@ final class Engine
                 unset($this->geo['cells'][$ci]['parts'][$pi]['bars_req']);
                 $bar = $this->catalog->glassBar((int)($req['id'] ?? 0));
                 if (!$bar) { $this->warnOnce('Раскладка не найдена в справочнике (снята или удалена) — выберите её у стекла заново'); continue; }
-                $pat = in_array($req['p'] ?? 'grid', ['grid', 'frame', 'frame_cross'], true) ? (string)($req['p'] ?? 'grid') : 'grid';
-                $list[] = ['ci' => $ci, 'pi' => $pi, 'r' => $p['rect'], 'g' => $p['glass'], 'bar' => $bar, 'p' => $pat, 'sh' => $this->barShapes[$ci] ?? null,
+                $pat = in_array($req['p'] ?? 'grid', ['grid', 'frame', 'frame_cross','axes'], true) ? (string)($req['p'] ?? 'grid') : 'grid';
+                $axes = [];
+                if ($pat==='axes') {
+                    foreach (['x'=>'width','y'=>'height'] as $ax=>$dim) {
+                        $vs=$req[$ax]??[];
+                        if (!is_array($vs)||count($vs)>20) throw new HttpException('Раскладка · максимум 20 осей',422);
+                        $prev=null;
+                        foreach ($vs as $v) {
+                            if (!is_numeric($v)||$v!=(int)$v||$v<=0||$v>=$this->c[$dim]||($prev!==null && ($v<=$prev || $v-$prev<(float)$bar['width_mm']))) throw new HttpException('Проверьте координаты осей раскладки и ширину планок',422);
+                            $prev=(int)$v;
+                            $axes[$ax][]=$prev;
+                        }
+                    }
+                    if (!$axes) throw new HttpException('Укажите оси раскладки',422);
+                }
+                $list[] = ['fittings'=>array_intersect_key($req,array_flip(['joiner','corner','clip'])),'axes'=>$axes,'ci' => $ci, 'pi' => $pi, 'r' => $p['rect'], 'g' => $p['glass'], 'bar' => $bar, 'p' => $pat, 'sh' => $this->barShapes[$ci] ?? null,
                     'v' => max(0, min(20, (int)($req['v'] ?? 0))), 'h' => max(0, min(20, (int)($req['h'] ?? 0))), 'off' => max(20, (float)($req['off'] ?? 100))];
             }
         }
@@ -2940,7 +2981,11 @@ final class Engine
         foreach ($list as $i => $it) {
             [$r, $g, $bar] = [$it['r'], $it['g'], $it['bar']];
             $div = fn(array $sp, int $n) => $n > 0 ? array_map(fn($k) => $sp[0] + $k * ($sp[1] - $sp[0]) / ($n + 1), range(1, $n)) : [];
-            if ($it['p'] === 'grid') {
+            if ($it['p']==='axes') {
+                $local=fn($k,$dim)=>array_values(array_filter($it['axes'][$k]??[],fn($v)=>$v>$r[$k] && $v<$r[$k]+$r[$dim]));
+                $xs=$local('x','w'); $ys=$local('y','h');
+                if (!$xs && !$ys) $this->warnOnce('Раскладка · часть выбранных заполнений не пересекается с заданными осями.');
+            } elseif ($it['p'] === 'grid') {
                 $xs = $div($spX[$i] ?? [$r['x'], $r['x'] + $r['w']], $it['v']);
                 $ys = $div($spY[$i] ?? [$r['y'], $r['y'] + $r['h']], $it['h']);
             } else {
@@ -2981,6 +3026,7 @@ final class Engine
                     $ky ? 'горизонтальные ' . count($ky) . ' × ' . round($lenH) . " мм (оси $from сверху: " . implode(', ', $posH) . ')' : '',
                     $cross ? "крестовин $cross" : '',
                 ]));
+            $txt.=$this->barParts($it).self::workshopAxes($kx,$ky);
             $this->geo['cells'][$it['ci']]['parts'][$it['pi']]['bars'] = ['hex' => $bar['hex'], 'w' => (float)$bar['width_mm'], 'glued' => $glued,
                 'v' => array_map(fn($v) => round($v, 1), $kx), 'h' => array_map(fn($v) => round($v, 1), $ky)];
             $this->geo['cells'][$it['ci']]['parts'][$it['pi']]['glass']['bars'] = ['id' => (int)$bar['id'], 'name' => $bar['name'], 'kind' => $glued ? 'glued' : 'inside',

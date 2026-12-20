@@ -39,6 +39,8 @@ export default {
           <span>Версия: <b v-if="s.update.installed && s.update.installed.version">{{ s.update.installed.version }} </b><a v-if="s.update.sha" :href="'https://github.com/' + s.update.repo + '/commit/' + s.update.sha" target="_blank" rel="noopener"><code>{{ s.update.sha.slice(0, 7) }}</code></a><span v-else class="muted">ещё не обновлялась отсюда</span>
             <small v-if="s.update.deployed_at" class="muted"> · {{ when(s.update.deployed_at) }}</small></span>
           <span v-if="s.update.checked_at">Проверка: <small class="muted">{{ when(s.update.checked_at) }}</small></span>
+          <span v-if="s.update.app_bytes" title="По списку установленной версии, без базы данных, резервных копий и загрузок">Программа <b>{{ (s.update.app_bytes / 1048576).toFixed(2) }} МиБ</b> · {{ s.update.file_count }} файлов</span>
+          <span v-if="s.backups?.length">Копии БД <b>{{ (s.backups.reduce((sum,b)=>sum+Number(b.size||0),0) / 1048576).toFixed(2) }} МиБ</b></span>
           <span>База: <b>{{ s.db_mb }} МБ</b><small class="muted"> · PHP {{ s.php }}</small></span>
         </div>
         <p v-if="s.update.error" class="alert alert--error">Последняя попытка не удалась: {{ s.update.error }}</p>

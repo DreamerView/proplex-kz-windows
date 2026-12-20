@@ -42,6 +42,18 @@ const hardware=new Map(Object.entries({
 }));
 export function materialPhoto(sku,full=false,name='',slot=''){
   const key=String(sku||'').trim().toUpperCase();
+  const fn=key.match(/^FN-(58|70)-(R|S|I|SH[0-9]+)$/);
+  if(fn){
+    const bead=fn[2].startsWith('SH'),imp=fn[2]==='I',sash=fn[2]==='S',seal=/протянут/i.test(name);
+    const outer=bead?'M33 84V47Q33 30 53 30H87V84Z':imp?'M16 20H43V36H103V80H43V96H16Z':sash?'M16 20H42V39H119V96H92V80H16Z':'M16 20H43V39H119V84H16Z';
+    const rubber='<path d="M16 0h9l-2 4 5 2 5-4 8 1-10 9-10-1-5-5Z" fill="#1c2631"/>';
+    return svgImage(`<svg width="140" height="116" viewBox="0 0 140 116">
+      <path d="${outer}" stroke="#435b74" stroke-width="2.6" fill="#edf3f8"/>
+      ${seal?'<g transform="'+(bead?'translate(87 14) rotate(90)': 'translate(43 2) rotate(90)')+'">'+rubber+'</g>':''}
+      ${seal&&imp?'<g transform="translate(43 114) scale(1 -1) rotate(90)">'+rubber+'</g>':''}
+      ${seal&&sash?'<g transform="translate(92 114) rotate(-90)">'+rubber+'</g>':''}
+      </svg>`,'Схема Funke '+fn[1]+(seal?' · чёрным показан заводской уплотнитель':' · без заводской резины')+' · не для изготовления');
+  }
   const mesh=meshPicture(key);
   if(mesh)return mesh;
   const vhs=vhsPhoto(key);

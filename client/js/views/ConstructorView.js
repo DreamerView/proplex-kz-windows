@@ -1,5 +1,5 @@
 import {expanderPreview} from '../profileIcons.js';
-import {hasThickSide,jointFits,sameBlockSeries} from '../connectorSections.js';
+import {hasThickSide,funke70,jointFits,sameBlockSeries} from '../connectorSections.js';
 import { planBars } from '../cutPlan.js';
 import ExtraSeal from '../components/ExtraSeal.js';
 import ProplexViewer from '../components/ProplexViewer.js';
@@ -937,7 +937,7 @@ export default {
                   <span class="ctx__pic" v-html="splitIcon('h', 2)"></span><span>{{ isFacadeSystem ? 'Ригель' : 'Горизонтальный' }}<small>{{ ctx.ly }} / {{ ctx.ch - ctx.ly }}</small></span></button>
               </div>
             </template>
-            <div class="ctx__label ctx__label--row"><span>Разделить на блоки</span>
+            <template v-if="!funke70(curSystem)"><div class="ctx__label ctx__label--row"><span>Разделить на блоки</span>
               <span class="ctx__seg">
                 <button type="button" :class="{ 'is-on': ctx.dir === 'v' }" @click="ctx.dir = 'v'" title="Соединитель вертикально — левый и правый блок">‖ рядом</button>
                 <button type="button" :class="{ 'is-on': ctx.dir === 'h' }" @click="ctx.dir = 'h'" title="Соединитель горизонтально — верхний и нижний блок">═ друг над другом</button>
@@ -966,9 +966,9 @@ export default {
               <p v-if="!connectors.length" class="muted small">Соединителей нет — добавьте их в «Материалы и цены → Доборы и соединители».</p>
             </div>
             <span class="ctx__adapter" v-if="autoAdapter(ctxPrevArt)">Адаптеры {{autoAdapter(ctxPrevArt).sku}} × 2</span>
-            <div class="ctx__foot">
+            </template><div class="ctx__foot">
               <button v-if="ctx.hole && !orderLocked" type="button" class="ctx__item" :title="'Шаблон из каталога встанет отдельным изделием размером с проём в свету ' + ctx.hole.w + ' × ' + ctx.hole.h + ' мм, системой ближайшей глубины к фасаду'" @click="openAttach('hole')">🚪 Вставить дверь или окно в проём…</button>
-              <span v-if="!c.shape?.type && !orderLocked" class="ctx__add" title="Шаблон из каталога встанет рядом отдельным блоком через соединитель — той же высоты (сверху — той же ширины)">
+              <span v-if="!funke70(curSystem) && !c.shape?.type && !orderLocked" class="ctx__add" title="Шаблон из каталога встанет рядом отдельным блоком через соединитель — той же высоты (сверху — той же ширины)">
                 Добавить блок: <button type="button" class="ctx__item" @click="openAttach('l')">◧ слева</button><button type="button" class="ctx__item" @click="openAttach('r')">◨ справа</button><button type="button" class="ctx__item" @click="openAttach('t')">⬒ сверху</button></span>
               <button v-if="ctx.cell != null" type="button" class="ctx__item" @click="openCellModal(ctx.cell); ctx = null">⚙ Настройки ячейки</button>
               <button type="button" class="ctx__item" @click="select('*'); ctx = null">▭ Изделие целиком</button>
@@ -1964,27 +1964,41 @@ export default {
             <div class="modal__head"><b>Раскладка {{ barsDlg.whole ? 'стеклопакета' : barsDlg.all ? '— все стёкла изделия' : '— выбранные стёкла (' + targets.length + ')' }}</b>
               <button type="button" class="icon-btn" title="Закрыть" @click="barsDlg = null">✕</button></div>
             <div class="bars-dlg__body">
-              <label class="bars-dlg__sel">Раскладка (вид, ширина, цвет)
-                <select v-model.number="barsDlg.id">
-                  <optgroup label="В стеклопакете"><option v-for="b in catalog.glass_bars.filter((x) => x.kind !== 'glued')" :key="b.id" :value="b.id">{{ b.name }}{{ +b.price_m > 0 ? ' — ' + money(b.price_m) + '/м' : '' }}</option></optgroup>
-                  <optgroup label="Фальш-переплёт (на стекло)"><option v-for="b in catalog.glass_bars.filter((x) => x.kind === 'glued')" :key="b.id" :value="b.id">{{ b.name }}{{ +b.price_m > 0 ? ' — ' + money(b.price_m) + '/м' : '' }}</option></optgroup>
-                </select></label>
+              <div class="bars-dlg__row">
+                <label>Вид<select :value="barCurrent.kind" @change="changeBar('kind',$event.target.value)"><option v-for="k in barTypes" :value="k">{{ k==='glued'?'На стекле':'Внутри пакета' }}</option></select></label>
+                <label>Ширина<select :value="+barCurrent.width_mm" @change="changeBar('width_mm',$event.target.value)"><option v-for="w in barWidths" :value="w">{{ w }} мм</option></select></label>
+                <label>Цвет и исполнение<select style="max-width:min(240px,73vw)" v-model.number="barsDlg.id"><option v-for="b in barVariants" :key="b.id" :value="+b.id">{{ b.color || b.name }} {{ b.sku || '' }}</option></select></label>
+              </div>
+              <details v-if="barCurrent.kind!=='glued'"><summary>Комплектующие на один пакет · {{(+barsDlg.joiner||0)+(+barsDlg.corner||0)+(+barsDlg.clip||0)}} шт.</summary>
+                <div class="bars-dlg__row">
+                  <label>Соединители<input type="number" min="0" max="999" step="1" v-model.number="barsDlg.joiner"></label>
+                  <label>Уголки<input type="number" min="0" max="999" step="1" v-model.number="barsDlg.corner"></label>
+                  <label>Скобы<input type="number" min="0" max="999" step="1" v-model.number="barsDlg.clip"></label>
+                </div>
+                <small>По карте сборки. Крестовины считаются по пересечениям отдельно.</small>
+              </details>
+              <small><i :style="{display:'inline-block',width:'24px',height:'9px',background:barCurrent.hex,border:'1px solid #a6b6c5'}"></i> {{barCurrent.name}} · {{+barCurrent.price_m?money(barCurrent.price_m)+'/м':'нет цены'}}</small>
               <div class="bars-dlg__pat" role="radiogroup" aria-label="Узор">
                 <button v-for="pt in BAR_PATTERNS" :key="pt.k" type="button" class="btn btn--ghost" :class="{ 'is-active': barsDlg.pat === pt.k }" role="radio" :aria-checked="barsDlg.pat === pt.k" @click="setBarPat(pt.k)">
-                  <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" fill="#dcebf5" stroke="#5b7d96"/><path :d="pt.d" stroke="#b8902f" stroke-width="3" fill="none"/></svg>{{ pt.t }}</button>
+                  <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" fill="#dcebf5" stroke="#5b7d96"/><path :d="pt.d" :stroke="barCurrent.hex||'#b8902f'" stroke-width="3" fill="none"/></svg>{{ pt.t }}</button>
               </div>
               <div class="bars-dlg__row">
                 <label v-if="['grid', 'v'].includes(barsDlg.pat)">Вертикальных<input type="number" min="1" max="20" v-model.number="barsDlg.v"></label>
                 <label v-if="['grid', 'h'].includes(barsDlg.pat)">Горизонтальных<input type="number" min="1" max="20" v-model.number="barsDlg.h"></label>
                 <label v-if="['frame', 'frame_cross'].includes(barsDlg.pat)">Рамка от края проёма, мм<input type="number" min="20" step="10" v-model.number="barsDlg.off"></label>
               </div>
+              <small v-if="barError" role="alert">{{barError}}</small>
+              <template v-if="barsDlg.pat==='axes'">
+                <label>Вертикали от левого края изделия, мм<input v-model="barsDlg.x" placeholder="Например, 320 980"></label>
+                <label>Горизонтали от верхнего края изделия, мм<input v-model="barsDlg.y" placeholder="Например, 450 950"></label>
+              </template>
               <label v-if="!barsDlg.whole" class="check check--sm"><input type="checkbox" v-model="barsDlg.all"> на все стёкла изделия</label>
-              <label v-if="!barsDlg.whole" class="check check--sm" title="Глухие и створки одного ряда — горизонтальные шпросы на одной высоте, одной колонки — вертикальные на одной линии"><input type="checkbox" v-model="barsDlg.align"> выравнивать по изделию (на одном уровне)</label>
-              <p class="muted small">Шпросы делят световой проём поровну; в задании цеху — длины, положение от края стекла и число крестовин по каждому стеклопакету.</p>
+              <label v-if="!barsDlg.whole && barsDlg.pat!=='axes'" class="check check--sm" title="Глухие и створки одного ряда — горизонтальные шпросы на одной высоте, одной колонки — вертикальные на одной линии"><input type="checkbox" v-model="barsDlg.align"> выравнивать по изделию (на одном уровне)</label>
+              <p class="muted small">Длина по проёму рассчитывается автоматически. В задании цеху указаны размеры реза и оси от стекла и от изделия.</p>
             </div>
             <div class="modal__foot">
               <button type="button" class="btn btn--ghost" @click="applyBars(true)">Убрать раскладку</button>
-              <button type="button" class="btn btn--primary" @click="applyBars(false)">Применить</button>
+              <button type="button" class="btn btn--primary" :disabled="!!barError" @click="applyBars(false)">Применить</button>
             </div>
           </div>
         </div>
@@ -4138,6 +4152,7 @@ export default {
     // Окно «Уплотнитель»: резина притвора и остекления (extras.seal_contour_id / seal_glass_id; пусто — по системе / по толщине СП)
     // ---------- Раскладка стеклопакета / фальш-переплёт (v179) ----------
     const BAR_PATTERNS = [
+      { k: 'axes', t: 'По осям', d: 'M9 2V38M28 2V38M2 13H38' },
       { k: 'cross', t: 'Крест', d: 'M20 2V38M2 20H38' },
       { k: 'grid', t: 'Сетка', d: 'M14 2V38M26 2V38M2 14H38M2 26H38' },
       { k: 'v', t: 'Вертикальные', d: 'M14 2V38M26 2V38' },
@@ -4146,8 +4161,34 @@ export default {
       { k: 'frame_cross', t: 'Рамка с крестом', d: 'M10 2V38M30 2V38M2 10H38M2 30H38M20 2V38M2 20H38' },
     ];
     const barsDlg = ref(null);
+    const barRows=computed(()=>catalog.value?.glass_bars||[]);
+    const barTypes=computed(()=>[...new Set(barRows.value.map(b=>b.kind))]);
+    const barCurrent=computed(()=>barRows.value.find(b=>+b.id===+barsDlg.value?.id)||barRows.value[0]||{});
+    const barWidths=computed(()=>[...new Set(barRows.value.filter(b=>b.kind===barCurrent.value.kind).map(b=>+b.width_mm))].sort((a,b)=>a-b));
+    const barVariants=computed(()=>barRows.value.filter(b=>b.kind===barCurrent.value.kind && +b.width_mm===+barCurrent.value.width_mm));
+    function changeBar(field,val){
+      const old=barCurrent.value;
+      const options=barRows.value.filter(b=>field==='kind'?b.kind===val:b.kind===old.kind && +b.width_mm===+val);
+      const pick=options.find(b=>b.hex===old.hex && (field!=='kind'|| +b.width_mm===+old.width_mm))||options.find(b=>b.hex===old.hex)||options[0];
+      if(pick)barsDlg.value.id=+pick.id;
+    }
+    const barCoords=str=>String(str||'').trim().split(/[;,\s]+/).filter(Boolean).map(Number).sort((a,b)=>a-b);
+    const barError=computed(()=>{
+      const d=barsDlg.value;
+      if(!d)return '';
+      if(barCurrent.value.kind!=='glued' && [d.joiner,d.corner,d.clip].some(v=>!Number.isInteger(+v)||+v<0||+v>999))return 'Комплектующие · укажите целое количество от 0 до 999';
+      if(d.pat!=='axes')return '';
+      if(!barCoords(d.x).length&&!barCoords(d.y).length)return 'Задайте хотя бы одну ось';
+      for(const [str,max] of [[d.x,c.value.width],[d.y,c.value.height]]){
+        const arr=barCoords(str);
+        if(arr.length>20||arr.some((v,i)=>!Number.isInteger(v)||v<=0||v>=max||(i&&v-arr[i-1]<+barCurrent.value.width_mm)))
+          return 'До 20 целых размеров через пробел внутри габарита, без наложения планок';
+      }
+      return '';
+    });
     /** Узор диалога → запись в конструкции: {id, p: grid|frame|frame_cross, v, h, off}. */
     function barSpec(d) {
+      if(d.pat==='axes')return {id:+d.id,p:'axes',x:barCoords(d.x),y:barCoords(d.y)};
       const p = d.pat === 'frame' || d.pat === 'frame_cross' ? d.pat : 'grid';
       const v = d.pat === 'cross' ? 1 : d.pat === 'grid' || d.pat === 'v' ? Math.max(1, Math.min(20, +d.v || 1)) : 0;
       const h = d.pat === 'cross' ? 1 : d.pat === 'grid' || d.pat === 'h' ? Math.max(1, Math.min(20, +d.h || 1)) : 0;
@@ -4155,30 +4196,32 @@ export default {
     }
     function patOf(b) {
       if (!b) return 'cross';
+      if(b.p==='axes')return 'axes';
       if (b.p === 'frame' || b.p === 'frame_cross') return b.p;
       return b.v === 1 && b.h === 1 ? 'cross' : !b.h ? 'v' : !b.v ? 'h' : 'grid';
     }
     function openBars(whole) {
       const cur = whole ? c.value.bars : selNodes.value[0]?.bars;
       const first = (catalog.value.glass_bars || [])[0];
-      barsDlg.value = { whole, all: false, align: c.value.bars_align !== false, id: cur?.id || first?.id, pat: patOf(cur),
+      barsDlg.value = { whole, joiner:cur?.joiner||0,corner:cur?.corner||0,clip:cur?.clip||0, all: false, align: c.value.bars_align !== false, id: +(barRows.value.find(b=>+b.id===+cur?.id)||first)?.id, pat: patOf(cur), x:cur?.x?.join(' ')||'', y:cur?.y?.join(' ')||'',
         v: cur?.v || 2, h: cur?.h || 2, off: cur?.off || 100 };
     }
     function setBarPat(k) { barsDlg.value.pat = k; }
     function applyBars(off) {
       const d = barsDlg.value;
       const spec = off ? null : barSpec(d);
+      if(spec && barCurrent.value.kind!=='glued')for(const k of ['joiner','corner','clip'])if(+d[k])spec[k]=+d[k];
       const put = (n) => { if (spec) n.bars = { ...spec }; else delete n.bars; };
       if (d.whole) put(c.value);
       else if (d.all) (function walk(n) { if (n.children?.length) n.children.forEach(walk); else { put(n); if (n.inner?.children) n.inner.children.forEach((ch) => delete ch.bars); } })(c.value.root);
       else targetNodes().forEach(put);
-      if (!d.whole) { if (d.align) delete c.value.bars_align; else c.value.bars_align = false; }
+      if (!d.whole && d.pat!=='axes') { if (d.align) delete c.value.bars_align; else c.value.bars_align = false; }
       barsDlg.value = null;
     }
     function barsSummary(n) {
       const b = n?.bars;
       if (!b) return 'нет';
-      const bar = (catalog.value.glass_bars || []).find((x) => x.id === b.id);
+      const bar = (catalog.value.glass_bars || []).find((x) => +x.id === +b.id);
       const pt = BAR_PATTERNS.find((x) => x.k === patOf(b));
       return (bar ? bar.name : 'раскладка') + ' · ' + (pt?.t || '').toLowerCase() + (b.p === 'grid' && patOf(b) === 'grid' ? ' ' + b.v + '×' + b.h : '');
     }
@@ -8118,7 +8161,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

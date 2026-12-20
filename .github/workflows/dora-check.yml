@@ -1,0 +1,34 @@
+name: Dora public release check
+on:
+  push:
+    branches: [work/dora-public-233]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Confirm published modules and database status
+        run: |
+          python3 - <<'PY'
+          import urllib.request, re, time, json
+          def get(path):
+              with urllib.request.urlopen("https://win.proplex.kz"+path,timeout=12) as res:
+                  print(path,res.status,flush=True)
+                  return res.read().decode()
+          for i in range(6):
+              try:
+                  html=get('/calc')
+                  prefix=re.search(r'(/v/[\w.-]+)/client/css/app.css',html)
+                  base=(prefix[1] if prefix else '')+'/client/js/'
+                  info=json.loads(get('/api/health'))
+                  print('Database OK',info.get('database')=='ok',flush=True)
+                  if info.get('database')=='ok' and 'DoraCatalog' in get(base+'views/ConstructorView.js') and 'gf50_' in get(base+'components/DoraCatalog.js'):
+                      data=json.loads(get(base+'doraData.js').split('export const dora = ')[1].strip().rstrip(';'))
+                      assert len(data)==10 and sum(map(len,data.values()))==413
+                      print('Dora 233 published, 413 entries')
+                      break
+              except Exception as e: print(type(e).__name__,getattr(e,'code',None),flush=True)
+              time.sleep(15)
+          else: raise RuntimeError('Release not confirmed')
+          PY

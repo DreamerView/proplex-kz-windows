@@ -1817,7 +1817,8 @@ final class Engine
         if ($h>6000 || $levels || !empty($cfg['cross']) || !empty($cfg['depth']))
             $this->warnOnce('Предварительный фасад. Сверьте статику, опоры, вставки и зазоры по проекту. Стык делит стойку, крышку и прижим без зазора. Монтажный комплект стыка отдельно.');
         [, $ta,$tb] = CutOptimizer::saw($this->set,true);
-        $bar = function (array $rect, float $axis, float $face, string $label, int $ends) use ($press,$cap,$cfg,$mq,$ta,$tb) {
+        $gfBars = [];
+        $bar = function (array $rect, float $axis, float $face, string $label, int $ends) use ($press,$cap,$cfg,$mq,$ta,$tb,&$gfBars) {
             $v = $rect['dir']==='v';
             $role = $v ? 'frame' : 'mullion';
             $key = $rect['dir'].round($axis,1);
@@ -1839,6 +1840,10 @@ final class Engine
                     $art['role']='mullion';
                     $art['name']='Ригель '.$art['sku'];
                 }
+            }
+            if ($this->sys['code']==='GF50-STD' && $art) {
+                $gfBars[]=[$v,$art['sku'],$face];
+                if (!$v) $this->gf50Joint($art['sku'],2);
             }
             $this->geo['facade_bars'][] = $rect + ['axis'=>$axis,'axis_key'=>$key,'sku'=>$art['sku']??'', 'dims'=>$art['dims']??''];
             $this->profileArticle($art,$len,$label,true,90,$role,null,'',$this->outFace());
@@ -1923,6 +1928,7 @@ final class Engine
                 $bar($rect,$a,$to-$from,'Ригель',0);
             }
         }
+        if ($gfBars) $this->gf50Clamps($gfBars);
         $this->fac = ['v' => [], 'h' => [], 'void' => []];
     }
 
@@ -4354,6 +4360,7 @@ final class Engine
         if (($this->sys['material'] ?? 'pvc') !== 'alu') return;
         [$p, $how] = $this->windPressure();
         if ($p <= 0) return;
+        if (!$this->isFacade() && empty($this->geo['mullions']) && empty($this->roles['mullion'])) return;
         $a0 = $this->pick('mullion');
         if (!$a0) return;
         $fac = $this->isFacade();
@@ -5417,6 +5424,7 @@ final class Engine
                 $this->warn("Правило «{$r['name']}»: артикул не найден или отключён");
                 continue;
             }
+            if ($this->sys['code']==='GF50-STD' && $r['per']==='joint_fac' && in_array($a['sku'],['5507','PP0455.50'],true)) continue;
             if ($r['per']==='sash_window' && preg_match('/накладк.*петл/iu',$a['name'])) $q-=$this->coveredHinges*(float)$r['qty'];
             if ($r['per']==='balcony_door' && preg_match('/^ручка/iu',$a['name'])) $q-=$this->customBalconyHandles*(float)$r['qty'];
             if ($q<=0) continue;
@@ -5891,6 +5899,66 @@ final class Engine
     }
 
     // Дробные размеры сечений не помещаются в целые поля карточки.
+    private array $gfGlass = [];
+
+    /** GF50, листы 7-1…7-3. Число соединений определяется торцами фактических ригелей. */
+    private function gf50Joint(string $sku, int $ends): void
+    {
+        $rail = (int)substr($sku, 5, 4);
+        $choice = $this->c['extras']['gf50_joint'] ?? '';
+        if ($rail < 2003 || $rail > 2017 || $sku !== "GF50.$rail.XX") {
+            $this->warnOnce("GF50 · для $sku нет карты стыка 7-1…7-3. Соединения не включены. Для сухаря 4001 нужны 2003…2017, для кнопок 2004…2017.");
+            return;
+        }
+        if ($choice === '5507' || $choice === 'PP0455.50') {
+            if ($rail < 2004) throw new HttpException('GF50 · для 2003 выберите сухарь 4001 вместо кнопки.',422);
+            $this->doraPart($choice,$ends,'GF50 · по кнопке на торец ригеля');
+            $this->doraPart('WN127-3.9x14',2*$ends,'GF50 · крепление кнопочного узла, 7-1 / 7-2');
+        } elseif ($choice === '4001') {
+            $i = $rail - 2003;
+            $len = [36.5,33,53,72.8,87.5,97.5,107.5,108.5,123,122.5,136.5,153.5,151.5,161.5,175.5][$i];
+            $n = [2,2,2,3,3,3,3,3,4,4,4,4,4,4,5][$i];
+            $a = null;
+            foreach ($this->roles['kit'] ?? [] as $row) {
+                if ($row['sku']==='GF50.4001.00' && (int)$row['system_id']===(int)$this->sys['id']) $a=$row;
+            }
+            if (!$a) throw new HttpException('Включите заготовку GF50.4001.00 для узла 7-3.',422);
+            for ($j=0;$j<$ends;$j++) $this->profileArticle($a,$len,"Сухарь GF50.4001.L$len",false,90);
+            $this->doraPart('ISO4762-5.5x13',$ends*$n,'GF50 · крепление сухаря к стойке, 7-3');
+            $this->doraPart('WN127-3.9x14',4*$ends,'GF50 · крепление ригеля, 7-3');
+        } else {
+            $this->warnOnce('GF50 · выберите соединение в каталоге Dora. Комплект торцов не включён.');
+        }
+    }
+
+    /** Листы 5.1-1 и 5-2. Без единой толщины общую планку нельзя комплектовать автоматически. */
+    private function gf50Clamps(array $bars): void
+    {
+        $sizes = array_keys($this->gfGlass);
+        $this->gfGlass = [];
+        $ends = 0;
+        $meters = 0;
+        $qty = 0;
+        foreach ($bars as [$v,$sku,$face]) {
+            if (!$v) $ends+=2;
+            $meters+=$face/1000;
+            $qty+=1+(int)ceil(max(0,$face-40)/($v?250:300));
+        }
+        $this->geo['gf50_ends']=($this->geo['gf50_ends']??0)+$ends;
+        if (!$sizes) return;
+        $this->doraPart('19-1864',2*$meters,'GF50 · две нити прижимной планки, до вычетов');
+        if (count($sizes)!==1 || $this->fac['void']) {
+            $this->warnOnce('GF50 · разные заполнения или проём. Термомост и винты прижима подобрать по участкам вручную.');
+            return;
+        }
+        $g=intdiv($sizes[0]-4,6);
+        foreach ([[],[],[1],[2],[3],[4],[5],[6],[2,4],[3,4]][$g] as $n)
+            $this->doraPart('118110'.$n,$meters,'GF50 · термомост по длине прижимных планок');
+        $this->doraPart('GF50-WASHER-10.2x5.8x2',$qty,'GF50 · по шайбе на винт прижима');
+        $this->doraPart('ISO4762-5.5x'.(20+6*$g),$qty,'GF50 · предварительно, шаг по стойке 250, по ригелю 300 мм');
+        $this->warnOnce('GF50 · проверьте крайние отступы винтов (расчёт по 20 мм), схему подкладок, манжеты, водоотвод и кронштейны по проекту. Дополнительные детали не включены.');
+    }
+
     /** Dora GF50 • выбор в пределах активного артикула той же системы. */
     private function doraFacadeSelection(): void
     {
@@ -5934,8 +6002,12 @@ final class Engine
         $g = intdiv($i, 3);
         $this->doraPart('19-'.(1870 - $i % 3), 2*$h/1000, 'GF50 · уплотнение по стойкам, без припуска');
         $this->doraPart('19-'.(1867 - $i % 3), 2*$w/1000, 'GF50 · уплотнение по ригелям, без припуска');
-        $bridge = ['без термомоста','без термомоста','1181101','1181102','1181103','1181104','1181105','1181106','1181102 + 1181104','1181103 + 1181104'][$g];
-        $this->warnOnce('GF50 · '.$mm.' мм · '.$bridge.' · ISO4762-5.5x'.(20+6*$g).' по 5-1. Крепёж, термомосты и опорные кронштейны не включены.');
+        $this->gfGlass[(int)$mm]=true;
+        if ($w>=1000 && $w<=2000) {
+            $width=[10,14,20,26,32,38,44,50,56,62][$g];
+            $this->doraPart("GF50-PAD-{$width}x3-L100",$g===0?4:2,'GF50 · опорные подкладки 3 мм, предварительно по 5.1-1');
+            if ($g<6) $this->doraPart("GF50-PAD-{$width}x1-L100",2,'GF50 · подкладки 1 мм, предварительно по 5.1-1');
+        } else $this->warnOnce('GF50 · подкладки вне диапазона ширины 1000–2000 мм подбираются по 5-2 и требованиям изготовителя СП.');
         if (!$g) return;
         $sku = 'GF50.500'.$g.'.00';
         foreach ($this->roles['bead'] ?? [] as $a) {

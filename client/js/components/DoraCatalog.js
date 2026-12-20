@@ -13,11 +13,12 @@ export default {
   filtered(){const q=this.q.trim().toLowerCase();return this.rows.filter(x=>(!this.missing||!x.kg)&&(x.k+' '+x.name).toLowerCase().includes(q))},
   item(){return this.filtered.find(x=>x.k===this.focus)||this.filtered[0]},
   pic(){return this.item&&section(this.item.k)},
+  rail(){return +(this.extras?.gf50_mullion||this.opts('mullion')[0]?.k||'').split('.')[1]},
   gf(){return this.code==='GF50-STD'}
  },
  methods:{
   opts(role){return this.rows.filter(x=>x.role===role)},
-  select(role,k){this.q='';this.missing=false;this.focus=k||this.opts(role)[0]?.k;this.$emit('choose','gf50_'+role,k)},
+  select(role,k){this.q='';this.missing=false;this.focus=k||this.opts(role)[0]?.k;this.$emit('choose','gf50_'+role,k);if(role==='mullion')this.$emit('choose','gf50_joint','')},
   fmt(x){return x==null?'—':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:6})}
  },
  template:`
@@ -32,6 +33,18 @@ export default {
        <option v-for="x in opts(r)" :key="x.k" :value="x.k">{{x.k}} · {{fmt(x.kg)}} кг/м</option>
       </select>
     </label>
+   </div>
+   <div v-if="gf" style="white-space:normal">
+    <label>Соединение ригеля со стойкой
+     <select :disabled="locked || !(rail>=2003 && rail<=2017)" style="width:100%" :value="extras?.gf50_joint||''" @change="$emit('choose','gf50_joint',$event.target.value)">
+      <option value="">Без соединителя · требуется выбор</option>
+      <option value="4001">Сухарь GF50.4001 · 90°</option>
+      <option v-if="rail>=2004" value="5507">Monticelli MAKALU 5507</option>
+      <option v-if="rail>=2004" value="PP0455.50">Master PP0455.50</option>
+     </select>
+    </label>
+    <small v-if="rail<2003">Для {{rail}} нет узла на листах 7-1…7-3. Выберите ригель 2003–2017 для сухаря или 2004–2017 для кнопки.</small>
+    <small v-else>На каждый торец ригеля учитывается один выбранный соединитель с крепежом. При смене ригеля выберите узел заново.</small>
    </div>
    <input v-model="q" type="search" aria-label="Поиск по каталогу Dora" placeholder="Артикул или название" style="width:100%;min-width:0" @keydown.enter.prevent>
    <label><input type="checkbox" v-model="missing"> Без массы по каталогу</label>

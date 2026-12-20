@@ -543,6 +543,7 @@ final class Engine
             'unconfirmed' => $this->unconfirmed(),
             'no_price' => $this->noPrice,
             'issues' => $this->issues,
+            ...($this->facadeChoices ? ['facade_choices'=>$this->facadeChoices] : []),
         ];
     }
 
@@ -1852,6 +1853,11 @@ final class Engine
                 if ($v && $len>CutOptimizer::whipFor($art,$this->set)-$ta-$tb) throw new HttpException('GF50 · укажите отметки стыков стоек в пределах хлыста с торцовкой',422);
                 $gfBars[]=[$v,$art['sku'],$face];
                 if (!$v) $this->gf50Joint($art['sku'],2);
+            }
+            if ($art && !empty($art['dims'])) {
+                $size=str_replace(['x','х','*','×'],' × ',$art['dims']);
+                $art['name']=($v?'Стойка ':'Ригель ').$art['sku'].' · '.$size.' мм';
+                $label=($v?'Стойка X ':'Ригель Y ').round($axis,1).' мм · '.$size.' мм';
             }
             $this->geo['facade_bars'][] = $rect + ['axis'=>$axis,'axis_key'=>$key,'sku'=>$art['sku']??'', 'dims'=>$art['dims']??''];
             $this->profileArticle($art,$len,$label,true,90,$role,null,'',$this->outFace());
@@ -4387,6 +4393,12 @@ final class Engine
         $a0 = $this->pick('mullion');
         if (!$a0) return;
         $fac = $this->isFacade();
+        $simple=$fac && empty($this->c['root']['join']) && !$this->unitSystems;
+        $gf=$simple && $this->sys['code']==='GF50-STD';
+        $mq=$simple && str_starts_with($this->sys['code'],'AH-MQMK50-');
+        $requests=$axisArticles=[];
+        if ($mq || $gf) foreach ($this->geo['facade_bars']??[] as $bar)
+            $axisArticles[$bar['axis_key']]=$bar['sku'];
         $warm = ($this->sys['thermal'] ?? '') === 'warm';
         // Момент инерции артикула (мм⁴) по габариту «лицо × глубина» и толщинам стенок; null — габарита нет
         $inertia = function (array $a) use ($fac, $warm): ?float {
@@ -4409,6 +4421,10 @@ final class Engine
             // профиль этого импоста: выбранный вручную или первый по роли. Фасад: вертикаль — стойка (как в спецификации), горизонталь — ригель
             $def = $fac && $v ? ($this->pick('frame') ?? $a0) : $a0;
             $a = !empty($mu['art']['id']) && !($fac && $v) ? ($this->catalog->article((int)$mu['art']['id']) ?? $def) : $def;
+            $axisKey=($v?'v':'h').round((float)$mu[$v?'x1':'y1'],1);
+            $used=$axisArticles[$axisKey]??null;
+            if ($used && $used===$def['sku']) $a=$def;
+            elseif ($mq && $used && preg_match('/^MQ-MK50(80|100|120)$/D',$used,$match)) $a=$this->mqPart((int)$match[1]);
             $I = $inertia($a);
             if ($I === null) continue;
             [$ax, $s0, $s1] = $v ? [(float)$mu['x1'], (float)$mu['y1'], (float)$mu['y2']] : [(float)$mu['y1'], (float)$mu['x1'], (float)$mu['x2']];
@@ -4435,6 +4451,16 @@ final class Engine
                 . ' мм — прогиб ≈ ' . str_replace('.', ',', (string)round($f, 1)) . ' мм при допуске ' . str_replace('.', ',', (string)round($lim, 1)) . ' мм (L/' . round($div)
                 . '). Нужен момент инерции от ' . str_replace('.', ',', (string)round($need / 1e4, 1)) . ' см⁴, у ' . $a['sku'] . ' ≈ ' . str_replace('.', ',', (string)round($I / 1e4, 1))
                 . ' см⁴' . ((float)($a['j_cm4'] ?? 0) > 0 ? (str_contains((string)($a['data_source'] ?? ''), 'J по аналогам') ? ' (ориентир по похожим профилям)' : ' (по каталогу)') : ($warm ? ' (тёплая серия)' : '')) . ' — ' . ($fac ? ($v ? 'возьмите стойку жёстче' : 'возьмите ригель жёстче') . ' или уменьшите пролёт' : 'усильте импост, поставьте пилястру или уменьшите пролёт');
+            if (($gf||$mq) && $used===$a['sku']) {
+                $role=$v?'frame':'mullion';
+                $group=$gf?$role:$axisKey;
+                $text=explode(' — возьмите',$text,2)[0];
+                $text.=' · '.str_replace('x',' × ',$a['dims']??'').' мм · '.($v?'X ':'Y ').substr($axisKey,1).' мм';
+                $requests[$group]['need']=max($requests[$group]['need']??0,$need);
+                $requests[$group]['role']=$role;
+                $requests[$group]['current']=$a;
+                $requests[$group]['alerts'][]=$text;
+            }
             if (isset($seen[$text])) continue;
             $seen[$text] = true;
             [$k1, $k2] = [$this->ctx, $this->ctxCell];
@@ -4442,7 +4468,38 @@ final class Engine
             $this->warn($text);
             [$this->ctx, $this->ctxCell] = [$k1, $k2];
         }
+        if (!$requests) return;
+        $pool=$gf?$this->catalog->articlesForSystem((int)$this->sys['id']):[];
+        foreach ($requests as $group=>$req) {
+            $role=$req['role'];
+            $candidates=$pool[$role]??[];
+            if ($mq) foreach ([80,100,120] as $depth) {
+                try { $candidate=$this->mqPart($depth); }
+                catch (HttpException) {continue;}
+                if (($candidate['role']??'')==='frame') $candidates[]=$candidate;
+            }
+            $best=null;
+            $joint=$this->c['extras']['gf50_joint']??'';
+            foreach ($candidates as $candidate) {
+                $sku=$candidate['sku'];
+                if ($sku===$req['current']['sku'] || empty($candidate['dims']) || (float)($candidate['j_cm4']??0)<=0) continue;
+                if ($gf) {
+                    if ((int)$candidate['system_id']!==(int)$this->sys['id'] || !preg_match('/^GF50\\.([12]\\d{3})\\.XX$/D',$sku,$num)) continue;
+                    if ($role==='mullion' && ((int)$num[1]<(in_array($joint,['5507','PP0455.50'],true)?2004:2003) || (int)$num[1]>2017)) continue;
+                }
+                $j=(float)$candidate['j_cm4'];
+                if ($j*10000<$req['need'] || ($best && $j>=$best['j'])) continue;
+                $best=['sku'=>$sku,'dims'=>str_replace('x',' × ',$candidate['dims']),'j'=>$j,
+                    'depth'=>$mq?(int)substr($sku,7):0,
+                    'analog'=>str_contains($candidate['data_source']??'','J по аналогам')];
+            }
+            foreach ($req['alerts'] as $alert) $this->facadeChoices[$alert]=[
+                'system'=>$this->sys['code'],'group'=>$group,'role'=>$role,'from'=>$req['current']['sku'],
+                'need'=>ceil($req['need']/100)/100,'best'=>$best,'joint'=>$joint];
+        }
     }
+
+    private array $facadeChoices=[];
 
     /** Ветровые районы Казахстана (НТП РК 01-01-3.1 (4.1)-2017): базовая скорость ветра, м/с. Давление qb = 0,5·1,25·v². */
     public const WIND_ZONES = ['1' => 20, '2' => 25, '3' => 30, '4' => 35, '5' => 40, '6' => 45];

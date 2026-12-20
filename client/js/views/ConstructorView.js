@@ -485,7 +485,7 @@ export default {
               <article v-for="(w,i) in result?.warnings || []" :key="i"><b>{{w.includes('[j:') ? 'Стык · '+w.split('] ').slice(1).join('] ') : w}}</b><template v-if="facChoice(w)">
                   <p>Требуется J ≥ {{facChoice(w).need}} см⁴ · {{facScope(facChoice(w))}}</p>
                   <template v-if="facChoice(w).best">
-                    <button class="btn btn--sm" type="button" style="white-space:normal;height:auto;max-width:100%" :disabled="orderLocked || busy || !!error" @click.stop="applyFacChoice(w)">
+                    <button class="btn btn--sm" type="button" style="white-space:normal;height:auto;max-width:100%" :disabled="orderLocked || busy || stale || !!error" @click.stop="applyFacChoice(w)">
                        Заменить на {{facChoice(w).best.sku}} · {{facChoice(w).best.dims}} мм · J {{facChoice(w).best.j}} см⁴
                     </button>
                     <p>Предварительно по ветровому прогибу. {{facChoice(w).best.analog?'J по аналогу. ':''}}{{facChoice(w).best.depth && facChoice(w).role==='mullion'?'Стойка в роли ригеля — согласуйте узел. ':''}}Проверьте опоры, вес стекла и соединения.</p>
@@ -4885,7 +4885,7 @@ export default {
     }
     function applyFacChoice(w){
       const a=facChoice(w);
-      if(!a?.best||orderLocked.value||busy.value||error.value)return;
+      if(!a?.best||orderLocked.value||busy.value||stale.value||error.value)return;
       if(a.system==='GF50-STD'){
         if((c.value.extras.gf50_joint||'')!==a.joint)return;
         c.value.extras['gf50_'+a.role]=a.best.sku;
@@ -7182,7 +7182,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const hardware = (r.bom || []).filter((b) => b.group === 'Фурнитура').map((b) => b.name + (b.qty > 1 ? ' × ' + b.qty : ''));
       const seen = new Set(), profiles = [];
       for (const cu of r.cuts || []) {
-        const title=(cu.sku?.startsWith('GF50.')?{frame:'Стойка',mullion:'Ригель',bead:'Опора',fac_press:'Прижим',fac_cap:'Крышка',kit:'Закладная'}[cu.role]:null)||DWG_ROLES[cu.role];
+        const title=(cu.sku?.startsWith('MQ-MK50')?{frame:'Стойка',mullion:'Ригель'}[cu.role]:null)||(cu.sku?.startsWith('GF50.')?{frame:'Стойка',mullion:'Ригель',bead:'Опора',fac_press:'Прижим',fac_cap:'Крышка',kit:'Закладная'}[cu.role]:null)||DWG_ROLES[cu.role];
         if (!title || !cu.sku || seen.has(cu.sku)) continue;
         seen.add(cu.sku);
         profiles.push({ role: title, sku: cu.sku, name: cu.name, dims: cu.dims || '', kg_m: +cu.kg_m || 0 });

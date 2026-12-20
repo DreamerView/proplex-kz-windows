@@ -19,7 +19,7 @@ const examples=[
  [/ножниц/i,'scissors'],[/углов.*передач/i,'corner'],[/основн.*запор|привод|запор основн/i,'drive'],
  [/средн.*запор|промежуточн.*запор/i,'mid_lock'],[/средн.*прижим/i,'mid_press'],
  [/верхн.*петл|петл.*верхн/i,'hinge_top'],[/нижн.*петл|петл.*нижн/i,'hinge_bottom'],
- [/^ручка окон/i,'handle'],[/^удлинитель.*(запор|фурнитур)/i,'ext']
+ [/^ручка/i,'handle'],[/^удлинитель.*(запор|фурнитур)/i,'ext']
 ];
 const drawings=new Map();
 function example(key,name,slot){
@@ -53,7 +53,7 @@ export function materialPhoto(sku,full=false,name='',slot=''){
   }
   if(shapes.has(key))return {kind:'Сечение из каталога',src:new URL('../img/profile/'+(full?'alu':'alu-b')+'/'+encodeURIComponent(key)+'.png',import.meta.url).href};
   if(hardware.has(key))return {kind:'Изображение детали AGB',src:new URL('../img/hw/'+hardware.get(key)+'.webp',import.meta.url).href};
-  return fastener(key,name) || diagram(key,name) || example(key,name,slot) || {kind:'',src:''};
+  return glazingAccessory(name) || fastener(key,name) || diagram(key,name) || example(key,name,slot) || {kind:'',src:''};
 }
 import {reinfSvg} from './section.js';
 
@@ -67,6 +67,25 @@ const steel=new Map([
   ['81802201',['box','32×31']],['81804207',['U','23×31,5×25']],['81805200',['U','14×32,5×30,5']],
   ['81813208',['C','20×13×80×13×20']],['81808614',['box','50×40']]
 ]);
+// Illustrative part views, independent of supplier and nominal size.
+function glazingAccessory(name){
+  const pad=/подкладк.*(?:стеклопакет|под сп\b)|рихтовочн.*пластин/iu.test(name);
+  if(!pad&&!/(?:заглушк|колпач).*(?:дренаж|водоотвод|водослив)/iu.test(name))return null;
+  const body=pad?`
+    <path fill="#186695" d="M10 77L138 34 184 51V63L56 108 10 90Z"/>
+    <path fill="#368fc0" d="M10 77L56 94V108L10 90Z"/>
+    <g transform="matrix(1 -.34 .84 .32 10 77)">
+      <rect width="128" height="55" fill="#83ccef"/>
+      ${Array.from({length:10},(_,i)=>[4,29].map(y=>`<path transform="translate(${5+i*12} ${y})" fill="#235f8d" stroke-width=".9" d="M0 0H9V21H0Z M0 0L9 21M0 21L9 0" stroke="#a6e2fa"/>`).join('')).join('')}
+    </g>`:`
+    <g fill="#a5b5c4"><path d="M50 63V36l16-4 6 6-10 4v18zM121 50V26l16-4 6 6-10 4v18z"/></g>
+    <path fill="#748a9c" d="M15 76Q12 55 37 51L144 34Q172 31 184 67L44 95Q21 99 15 76Z"/>
+    <path fill="url(#shell)" d="M14 78Q9 53 34 48L145 30Q176 27 186 65L49 91Q40 71 14 78Z"/>
+    <path fill="#354c63" d="M51 91L182 66 174 74 48 99Z"/>
+    <path fill="#e4edf4" d="M14 78Q39 66 49 91L48 99Q23 104 14 78Z"/>
+    <path fill="none" stroke="white" stroke-width="3" d="M40 55L145 38Q165 36 174 57"/>`;
+  return svgImage(`<svg viewBox="0 0 200 130"><defs><linearGradient id="shell" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#afc1d2"/></linearGradient></defs><g stroke="#526b80" stroke-width="1.5" stroke-linejoin="round">${body}</g></svg>`,pad?'Схема рихтовочной подкладки':'Схема дренажной заглушки');
+}
 function diagram(key,name){
   const code=key.replace(/-(12|15|20)$/,'');
   if(steel.has(code)){

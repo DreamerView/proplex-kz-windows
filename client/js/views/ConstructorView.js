@@ -1157,7 +1157,7 @@ export default {
                             <optgroup v-if="it.xalts?.length" label="Такая же деталь других фирм (Каталоги фурнитуры)">
                               <option v-for="a in it.xalts" :key="a.id" :value="a.id">{{ a.brand ? a.brand + ' · ' : '' }}{{ a.sku }} — {{ a.name }}{{ +a.price > 0 ? ' · ' + money(a.price) : '' }}</option></optgroup>
                           </select>
-                          <span v-else :title="it.name"><b>{{ it.sku }}{{pinLabel(it)}}</b> {{ it.name }}</span>
+                          <span v-else :title="it.name"><b v-if="!it.sku?.startsWith('handle_')">{{ it.sku }}{{pinLabel(it)}}</b> {{ it.name }}</span>
                         </td>
                         <td class="kit-qty">{{ +it.qty }} {{ it.unit }}</td>
                         <td class="kit-mount"><small :class="'kit-mount--' + (it.mount || 'sash')" :title="it.mount === 'frame' ? 'Крепится на раму' : 'Крепится на створку'">{{ it.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
@@ -1235,7 +1235,7 @@ export default {
           <!-- Дилер: цена для его клиента — его цена плюс его наценка (наценка — у заказа или его по умолчанию) -->
           <div v-if="dealer && t.retail_markup_pct > 0" class="price-card__retail" title="Цена для вашего клиента: ваша цена плюс ваша наценка. Наценку меняют в заказе">
             <span>Цена для клиента<small>наценка {{ num(t.retail_markup_pct) }}%</small></span><b>{{ money(retailAll) }}</b></div>
-          <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="tab = 'bom'"
+          <button v-if="result.no_price?.length" type="button" class="noprice-alert" @click="showMissingPrice()"
                   :title="result.no_price.join('; ')">⚠ Не проставлены цены: {{ result.no_price.length }} поз. — цена занижена. Показать</button>
           <div class="price-card__sub">
             <template v-if="canCost"><span :title="qtyNow > 1 ? 'Себестоимость за ' + qtyNow + ' шт' : null">себест. <b>{{ money(costAll) }}</b></span><span v-if="markupMixed" :title="markupTitle">наценка ср. {{ num(t.markup_avg_pct) }}%</span></template><span>{{ money(t.price_m2) }}/м²</span>
@@ -1994,29 +1994,23 @@ export default {
           </div>
           <div class="spec-dlg__body">
         <div v-if="tab === 'hw'" class="hwl hwl--tab">
-          <div v-if="hwList.rows.length" class="hwl__view" role="tablist" aria-label="Вид">
+          <div v-if="hwList.hasKit" class="hwl__view" role="tablist" aria-label="Вид">
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
           </div>
-          <SashAssembly :focus-sku="issueSku" :photos="materialPhotos" v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
+          <SashAssembly :focus-sku="issueSku" :photos="materialPhotos" v-if="hwView === 'asm' && hwList.hasKit" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
             :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :hw-flag="hwFlag" :node-at="asmNode" :handle-models="asmHandleModels" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
           <template v-else>
-          <table v-if="hwList.rows.length" class="spec-t">
-            <thead><tr><th>Узел</th><th>Артикул</th><th>Наименование</th><th v-for="n in hwList.sashes" :key="n" class="r" :title="'Створка ' + n">С{{ n }}</th><th class="r">Всего</th><th>Ед.</th><th>Крепить</th></tr></thead>
-            <tbody>
-              <tr v-for="r in hwList.rows" :key="r.key">
-                <td class="hwl__slot"><span class="hwl__ico" v-html="kitIcon(r)"></span>{{ kitSlotName(r) }}</td><td><b>{{ r.sku }}</b></td><td>{{ r.name }}{{pinLabel(r)}}</td>
-                <td v-for="n in hwList.sashes" :key="n" class="r">{{ r.per[n] ? +r.per[n] : '' }}</td>
-                <td class="r"><b>{{ +r.total.toFixed(2) }}</b></td><td class="muted">{{ r.unit }}</td>
-                <td><small :class="'kit-mount--' + r.mount" class="hwl__mount">{{ r.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
-              </tr>
-            </tbody>
+          <table class="spec-t spec-t--hw">
+            <thead><tr><th>Рисунок</th><th>Артикул</th><th>Наименование</th><th class="r">Кол-во</th></tr></thead>
+            <tbody><tr v-for="b in hwList.rows" :key="b.key">
+              <td class="part-cell"><material-photo :hardware="b.part" :slot="b.part?.slot" :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
+              <td class="spec-t__sku">{{ b.sku || '—' }}</td>
+              <td>{{ b.part?.locks ? b.name.replace(/ · [0-9]+ SK$/,'').replace(/ SK (?=[0-9])/,' ') : b.name }}{{ b.part ? pinLabel(b.part) : '' }}</td>
+              <td class="r"><b>{{ compactQty(b.qty) }}</b> {{ b.unit }}</td>
+            </tr></tbody>
           </table>
-          <table v-if="hwList.extra.length" class="spec-t">
-            <thead><tr><th>{{ hwList.rows.length ? 'Ручки, крепёж и прочее' : 'Фурнитура' }}</th><th>Артикул</th><th>Наименование</th><th class="r">Кол-во</th><th>Ед.</th><th class="r">Сумма</th></tr></thead>
-            <tbody><tr v-for="b in hwList.extra" :key="b.key"><td class="muted">{{ b.group.replace('Фурнитура: ', '').replace(/^./, (x) => x.toUpperCase()) }}</td><td class="spec-t__sku">{{ b.sku }}</td><td>{{ b.name }}</td><td class="r"><b>{{ +(+b.qty).toFixed(2) }}</b></td><td class="muted">{{ b.unit }}</td><td class="r">{{ canCost ? money(b.cost) : '—' }}</td></tr></tbody>
-          </table>
-          <p v-if="hwList.noHw.length" class="muted small">Без фурнитуры: {{ hwList.noHw.map((n) => 'С' + n).join(', ') }}</p>
+          <p v-if="hwList.noHw.length" class="muted small">Без фурнитуры: {{ hwList.noHw.map((n) => 'створка ' + n).join(', ') }}</p>
           </template>
         </div>
         <!-- Стыки и крепёж: соединения и брусья рядом, ниже — что добавили правила -->
@@ -2064,41 +2058,35 @@ export default {
           <p class="muted small">Сколько чего ставить — в <a href="/rules/kit" target="_blank">«Правила конструктора → Комплектация»</a>, саморезы — в <a href="/rules/fasteners" target="_blank">«Крепёж»</a>.</p>
         </div>
         <material-order v-if="shopOrder" :photos="materialPhotos" :list="shopOrder.list" :label="shopOrder.label" :can-cost="canCost" :missing="scopeMiss" :changed="stale || busy || shopOrder.source !== scopeSrc" @close="shopOrder=null"/>
-        <!-- На что показывать спецификацию и раскрой: одно изделие, все его штуки или весь расчёт (все изделия вместе — как одно задание) -->
-        <div v-if="(tab === 'bom' || tab === 'cuts') && scopeOpts.length > 1" class="spec-scope">
-          <span class="seg seg--xs" role="group" aria-label="На что считать расход">
-            <button v-for="o in scopeOpts" :key="o.k" type="button" :class="{ 'is-active': scopeNow === o.k }" :aria-pressed="scopeNow === o.k" :title="o.h" @click="specScope = o.k">{{ o.t }}</button>
+
+        <div v-if="tab==='bom'||tab==='cuts'" class="spec-scope">
+          <span class="seg seg--xs" role="group" aria-label="Изделия расчёта" style="max-width:100%;overflow-x:auto">
+            <button v-for="(o,i) in productChoices" :key="i" type="button" :class="{'is-active':scopeNow!=='all'&&o.on}" :title="o.title" @click="showProduct(i)">№{{i+1}} · {{o.name}} · {{o.qty}} шт</button>
+            <button v-if="multiSave" type="button" :class="{'is-active':scopeNow==='all'}" @click="priceEdit=null;specScope='all'">Весь расчёт</button>
           </span>
-          <small v-if="scopeNow !== 'one'" class="muted">раскрой общий: отрезки всех штук режутся вместе, остатки и отход — на всё сразу<template v-if="scopeMiss"> · не посчитано изделий: {{ scopeMiss }} (откройте их)</template></small>
+          <label v-if="scopeNow!=='all'&&qtyNow>1" class="check check--sm"><input type="checkbox" :checked="scopeNow==='one'" @change="specScope=$event.target.checked?'one':'qty'">Показать 1 шт</label>
+          <small v-if="scopeMiss" role="alert">Не посчитано изделий · {{scopeMiss}}</small>
         </div>
         <!-- Спецификация: строки по группам, у группы — сумма -->
         <div v-if="tab === 'bom'">
           <div class="whip-head">
             <button class="btn btn--sm" type="button" @click="openMaterials" :disabled="busy || stale">Заказ материалов</button>
-            <strong v-if="purchase.groups.length && canCost">{{ purchase.incomplete ? 'Проверьте длины и цены' : 'Профиль и металл · ' + money(purchase.total) }}</strong>
+            <template v-if="canCost&&cutMoney.rows.length">
+              <label class="check check--sm"><input type="checkbox" :checked="wasteOn" :indeterminate="wasteMixed" :disabled="wasteLocked||busy||stale" @change="setWaste($event.target.checked)">Включить отходы в себестоимость</label>
+              <span title="Пропил, торцовка и короткие обрезки. Деловые остатки и запас упаковок исключены.">Отходы · профиль <b>{{ money(wasteTotals.profile) }}</b> · металл <b>{{ money(wasteTotals.metal) }}</b></span>
+            </template>
             <button type="button" class="link-btn" @click="specScope=scopeNow; tab='cuts'">Раскрой и остатки ›</button>
           </div>
           <table class="spec-t spec-t--bom">
-            <thead><tr><th>Фото</th><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r" title="Метраж целых хлыстов или количество с учётом упаковки">Заказ</th><th>Ед.</th><th class="r">Цена</th><th class="r">Закупка</th></tr></thead>
+            <thead><tr><th>Фото</th><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r">Расход</th><th>Ед.</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
             <tbody v-for="g in bomGroups" :key="g.name">
-              <tr class="spec-t__grp"><td colspan="7">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? 'В изделии · ' + money(g.cost) : '' }}</td></tr>
+              <tr class="spec-t__grp"><td colspan="7">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? money(g.cost) : '' }}</td></tr>
               <tr v-for="b in g.rows" :key="b.key" :class="{ 'is-noprice': b.no_price }"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
                 <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
                 <td class="spec-t__sku">{{ b.sku }}</td>
                 <td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
-                <td class="r">{{ compactQty(b.net) }}</td><td class="r whip-units">
-                  <template v-if="purchase.byKey.has(b.key)">
-                    <span v-for="(r,i) in purchase.byKey.get(b.key)" :key="i">
-                      <small v-if="r.finish && purchase.byKey.get(b.key).length>1">{{ r.finish }} · </small>
-                      <small v-else-if="r.material && purchase.byKey.get(b.key).length>1">{{ r.material==='alu'?'AL':'ПВХ' }}</small>
-                      <small v-if="r.lam_var">{{ r.lam_var }}</small>
-                      <b>{{ r.bad ? r.reason : compactQty(r.metres) }}</b>
-                    </span>
-                    <small v-if="!purchase.byKey.get(b.key).length">В общем раскрое</small>
-                  </template>
-                  <template v-else>{{ b.count==='none' ? '—' : compactQty(buyQty(b)) }}</template>
-                </td><td class="muted">{{ b.unit }}</td>
+                <td class="r">{{ compactQty(b.net) }}</td><td class="r">{{ compactQty(b.qty) }}</td><td class="muted">{{ b.unit }}</td>
                 <td class="r pe-cell">
                   <span v-if="!canCost" class="muted">—</span>
                   <span v-else-if="orderLocked" title="Заказ закрыт замком — цену не изменить"><span v-if="b.no_price" class="noprice-tag">нет цены</span><template v-else>{{ money(b.price) }}</template></span>
@@ -2117,19 +2105,13 @@ export default {
                     <div class="pe-pop__btns">
                       <button type="button" class="btn btn--sm" @click="savePrice('item')" title="Цена меняется только в этом расчёте, справочник не трогаем">Только для этого изделия</button>
                       <button type="button" class="btn btn--ghost btn--sm" :disabled="!priceTarget(b) || !canCatalog" @click="savePrice('catalog')"
-                              :title="priceTarget(b) ? 'Новая цена в справочнике («Материалы и цены», набор фурнитуры или параметры расчёта) — для всех будущих расчётов' : 'Цена этой строки рассчитывается (сумма, процент, коэффициент) — постоянную цену меняйте в настройках'">Заменить в справочнике</button>
+                              :title="priceTarget(b) ? 'Новая цена в справочнике («Материалы и цены», набор фурнитуры или параметры расчёта) — для всех будущих расчётов' : 'Цена этой строки рассчитывается (сумма, процент, коэффициент) — постоянную цену меняйте в настройках'">{{ b.no_price ? 'Добавить цену в справочник' : 'Заменить в справочнике' }}</button>
                       <button v-if="b.over" type="button" class="btn btn--ghost btn--sm" @click="savePrice('reset')">Вернуть из справочника</button>
                       <button type="button" class="btn btn--ghost btn--sm" @click="priceEdit = null">Отмена</button>
                     </div>
                     <p v-if="priceEdit.msg" class="alert alert--error">{{ priceEdit.msg }}</p>
                   </div>
-                </td><td class="r whip-units">
-                  <template v-if="canCost && purchase.byKey.has(b.key)">
-                    <b v-for="(r,i) in purchase.byKey.get(b.key)" :key="i">{{ r.cost == null ? r.reason : money(r.cost) }}</b>
-                    <small>В изделии {{ money(b.cost) }}</small>
-                  </template>
-                  <b v-else>{{ canCost && b.count!=='none' ? money(priceSum(buyQty(b), b.price)) : '—' }}</b>
-                </td>
+                </td><td class="r"><b>{{ canCost ? money(b.cost) : '—' }}</b></td>
               </tr>
             </tbody>
             <tfoot v-if="canCost && scopeNow !== 'one'"><tr><td colspan="7">Себестоимость {{ scopeNow === 'all' ? 'всего расчёта (' + scopeQty + ' шт)' : 'за ' + qtyNow + ' шт' }}</td><td class="r"><b>{{ money(scopeCost) }}</b></td></tr></tfoot>
@@ -2181,9 +2163,7 @@ export default {
               <td class="r">{{ num(r.rem, 2) }}</td><td class="r">{{ money(r.remS) }}</td><td class="r">{{ num(r.waste, 2) }}</td><td class="r">{{ money(r.wasteS) }}</td></tr></tbody>
             <tfoot><tr><td colspan="4">Итого</td><td class="r"><b>{{ money(cutMoney.buy) }}</b></td><td></td><td class="r"><b>{{ money(cutMoney.rem) }}</b></td><td></td><td class="r"><b>{{ money(cutMoney.waste) }}</b></td></tr></tfoot>
           </table>
-          <p class="muted cutv__note">{{ cutMoney.byCut
-            ? 'Для ПВХ по нормам длины и других позиций с учётом по раскрою в цену входят отрезки, пропил, торцовка и короткие обрезки. Полезные остатки вычитаются.'
-            : 'Сейчас отход профиля в цене — процентом артикула. Считать по раскрою (обрезки — в цену, деловые остатки — на склад) можно в «Настройках → Расчёт».' }}</p>
+          <p class="muted cutv__note">Полезные остатки возвращаются на склад. {{wasteMixed?'Учёт отходов задан отдельно по изделиям.':wasteOn?'Пропил, торцовка и короткие обрезки включены в себестоимость.':'Отходы исключены из себестоимости.'}}</p>
         </div>
         <!-- Заполнения: одинаковые (заполнение, размер, опции) — одной строкой с количеством и ячейками; стеклопакеты и сэндвич-панели — отдельно -->
         <div v-if="tab === 'glass'">
@@ -2594,9 +2574,34 @@ export default {
       return Math.round((+v / t.k) * (t.cur ? 10000 : 100)) / (t.cur ? 10000 : 100);
     };
     const CUR_SIGN = { USD: '$', RUB: '₽' };
-    function openPrice(b) {
+    async function showMissingPrice(sku) {
+      specScope.value='one';
+      tab.value='bom';
+      const rows=result.value?.bom||[];
+      const row=rows.find(x=>sku&&x.sku===sku)||rows.find(x=>x.no_price&&!x.no_art);
+      if(!row)return;
+      if(can('cost')&&!orderLocked.value)return openPrice(row);
+      await nextTick();
+      const el=document.querySelector('.spec-t--bom .pe-pop')||document.querySelector('.spec-t--bom .is-noprice');
+      el?.scrollIntoView({block:'center',inline:'nearest'});
+      el?.querySelector('input')?.focus({preventScroll:true});
+    }
+    async function openPrice(b) {
       if (orderLocked.value) return;
+      if(scopeNow.value==='all'){
+        const match=(p,j)=>(j===prodIdx.value?result.value:p.res)?.bom?.some(row=>row.key===b.key);
+        const i=match(prods.value[prodIdx.value],prodIdx.value)?prodIdx.value:prods.value.findIndex(match);
+        if(i<0)return;
+        await showProduct(i);
+        if(orderLocked.value||prodIdx.value!==i)return;
+        b=result.value?.bom.find(row=>row.key===b.key);
+        if(!b)return;
+      }
       priceEdit.value = { key: b.key, value: +b.price || null, msg: '' };
+      await nextTick();
+      const box=document.querySelector('.spec-t--bom .pe-pop');
+      box?.scrollIntoView({block:'center',inline:'nearest'});
+      box?.querySelector('input')?.focus({preventScroll:true});
     }
     async function savePrice(mode) {
       const pe = priceEdit.value, b = result.value?.bom.find((x) => x.key === pe?.key);
@@ -4173,31 +4178,15 @@ export default {
     }
     // ----- Фурнитура изделия: детали по створкам (из составов) + крепёж и прочее из спецификации -----
     const hardwareBySku=computed(()=>new Map(scopeSrc.value.flatMap(({r})=>(r.geometry?.cells||[]).flatMap(x=>(x.hw_kit?.items||[]).filter(i=>i.sku).map(i=>[i.sku,i])))));
+    const handleLast=(a,b)=>Number(/^ручка(?:\s|[-–])/i.test(a.name)||a.part?.slot==='handle')-Number(/^ручка(?:\s|[-–])/i.test(b.name)||b.part?.slot==='handle');
     const hwList = computed(() => {
-      const r = result.value;
-      const out = { rows: [], extra: [], sashes: [], total: 0, noHw: [] };
-      if (!r) return out;
-      const map = new Map();
-      for (const cell of r.geometry.cells || []) {
-        if (!cell.sash) continue;
-        const n = cell.sash.n;
-        if (cell.no_hw) { out.noHw.push(n); continue; }
-        if (!cell.hw_kit) continue;
-        out.sashes.push(n);
-        for (const it of cell.hw_kit.items) {
-          const key = it.id + '|' + it.name;
-          if (!map.has(key)) map.set(key, { key, sku: it.sku, name: it.name, locks:it.locks,cam:it.cam,unit: it.unit, slot: it.slot, mount: it.mount || 'sash', per: {}, total: 0 });
-          const row = map.get(key);
-          row.per[n] = (row.per[n] || 0) + +it.qty;
-          row.total += +it.qty;
-        }
-      }
-      const order = Object.keys(SLOT_NAMES);
-      out.rows = [...map.values()].sort((a, b) => (order.indexOf(a.slot) - order.indexOf(b.slot)) || String(a.sku).localeCompare(String(b.sku)));
-      out.total = Math.round(out.rows.reduce((t, x) => t + (x.unit === 'шт' ? x.total : 0), 0));
-      out.sashes = [...new Set(out.sashes)].sort((a, b) => a - b);
-      out.extra = (r.bom || []).filter((b) => String(b.group).startsWith('Фурнитура') && !String(b.key).startsWith('hwi_'));
-      return out;
+      const cells=result.value?.geometry?.cells||[];
+      const parts=cells.flatMap(x=>x.hw_kit?.items||[]);
+      const byCode=new Map(parts.filter(x=>x.sku).map(x=>[x.sku,x]));
+      const rows=(result.value?.bom||[]).filter(b=>b.group.startsWith('Фурнитура'))
+        .map(b=>({...b,part:byCode.get(b.sku)||(/^ручка/i.test(b.name)?parts.find(x=>x.slot==='handle'):null)})).sort(handleLast);
+      return {rows,hasKit:!!parts.length,total:rows.reduce((v,b)=>v+(b.unit==='шт'?+b.qty:0),0),
+        noHw:cells.filter(c=>c.sash&&c.no_hw).map(c=>c.sash.n)};
     });
 
     // ----- Что показывать на экране (настройка пользователя в браузере) -----
@@ -4247,13 +4236,39 @@ export default {
     /** Спецификация по группам (как идут в расчёте) с суммой группы. */
     /** На что показывать спецификацию и раскрой: one — одно изделие, qty — все его штуки, all — все изделия расчёта вместе. */
     const specScope = ref('auto');
+    const productChoices=computed(()=>multiSave.value?strip.value:[{name:meta.name||'Изделие',on:true,qty:qtyNow.value}]);
+    async function showProduct(i){
+      const view=tab.value;
+      priceEdit.value=null;
+      if(multiSave.value&&prodIdx.value!==i)await switchProd(i);
+      specScope.value=qtyNow.value>1?'qty':'one';
+      tab.value=view;
+    }
+    const wasteIndices=computed(()=>scopeNow.value==='all'?prods.value.map((_,i)=>i):[prodIdx.value]);
+    const wasteOn=computed(()=>wasteIndices.value.every(i=>conOf(i)?.include_cut_waste!==false));
+    const wasteMixed=computed(()=>!wasteOn.value&&wasteIndices.value.some(i=>conOf(i)?.include_cut_waste!==false));
+    const wasteLocked=computed(()=>orderLocked.value||wasteIndices.value.some(i=>i!==prodIdx.value&&prods.value[i]?.locked));
+    function setWaste(on){
+      if(wasteLocked.value)return;
+      priceEdit.value=null;
+      for(const i of wasteIndices.value){
+        const con=conOf(i);
+        if(con)con.include_cut_waste=on;
+      }
+      touchProds();
+      if(scopeNow.value==='all')staleOthers();
+    }
+    const wasteTotals=computed(()=>cutMoney.value.rows.reduce((a,r)=>{
+      a[r.metal?'metal':'profile']+=r.wasteS;
+      return a;
+    },{profile:0,metal:0}));
     const scopeOpts = computed(() => {
       const o = [{ k: 'one', t: 'На 1 изделие', h: 'Расход на одну штуку этого изделия' }];
       if (qtyNow.value > 1) o.push({ k: 'qty', t: 'На ' + qtyNow.value + ' шт', h: 'Расход на все штуки этого изделия, раскрой — общий' });
       if (multiSave.value) o.push({ k: 'all', t: 'Весь расчёт', h: 'Все изделия расчёта вместе — как одно задание: общий расход, раскрой и остатки' });
       return o;
     });
-    const scopeNow = computed(() => scopeOpts.value.some(o => o.k === specScope.value) ? specScope.value : (['bom','cuts'].includes(tab.value) ? scopeOpts.value[scopeOpts.value.length - 1].k : 'one'));
+    const scopeNow = computed(() => scopeOpts.value.some(o => o.k === specScope.value) ? specScope.value : (['bom','cuts'].includes(tab.value)&&qtyNow.value>1?'qty':'one'));
     const scopeSrc = computed(() => {
       if (!result.value) return [];
       if (scopeNow.value === 'one') return [{ r: result.value, q: 1 }];
@@ -4304,6 +4319,14 @@ export default {
         if (!map.has(k)) map.set(k, { ...b, key: k, net: 0, qty: 0, cost: 0 });
         const x = map.get(k);
         if (+x.price !== +b.price) x.mixedPrice = true;
+        if(b.waste_cut){
+          const amount=(+b.net||0)*q*(+b.price||0);
+          x.netCost=(x.netCost||0)+amount;
+          if(b.include_cut_waste!==false){
+            x.chargeNet=(x.chargeNet||0)+(+b.net||0)*q;
+            x.chargeCost=(x.chargeCost||0)+amount;
+          }
+        }
         if (b.count==='order') x.orderQty=Math.max(x.orderQty||0,+b.qty);
         else if (stepFor(b)>0) {
           const key=r.geometry?.material==='alu'?'aluQty':'pvcQty';
@@ -4327,8 +4350,10 @@ export default {
         for (const b of rows) {
           const id = idOf(b);
           if (!id || !netBy[id] || need[id] == null) continue;
-          b.qty = Math.max(b.net, need[id] * b.net / netBy[id]);
-          b.cost = Math.round(b.qty * (+b.price || 0) * 100) / 100;
+          // Distribute common cutting loss by net length, respecting each product's option and price.
+          const loss=Math.max(0,need[id]/netBy[id]-1);
+          b.qty=b.net+loss*(b.chargeNet||0);
+          b.cost=Math.round((b.netCost+loss*(b.chargeCost||0))*100)/100;
         }
       }
       return rows;
@@ -4342,7 +4367,7 @@ export default {
     const purchase = computed(() => whipPurchase(bomScoped.value, cutsScoped.value, scopeMiss.value));
     const buyQty = b => orderQty(b.orderQty ?? b.qty,stepFor(b));
     const shopOrder = shallowRef(null);
-    watch(tab,()=>{shopOrder.value=null;});
+    watch(tab,(v)=>{shopOrder.value=null;if(v!=='bom')priceEdit.value=null;if(!v)specScope.value='auto';});
     const materialPhotos=reactive(new Map());
     onBeforeUnmount(()=>{for(const url of materialPhotos.values())URL.revokeObjectURL(url);});
     function openMaterials(){
@@ -4355,12 +4380,13 @@ export default {
     const bomGroups = computed(() => {
       const map = new Map();
       for (const [i, b] of bomScoped.value.entries()) {
-        const g = b.group || 'Прочее';
+        const g = b.group?.startsWith('Фурнитура')?'Фурнитура':b.group || 'Прочее';
         if (!map.has(g)) map.set(g, { name: g, rows: [], cost: 0 });
         const x = map.get(g);
         x.rows.push({ ...b, key: b.key || i });
         x.cost += +b.cost || 0;
       }
+      map.get('Фурнитура')?.rows.sort(handleLast);
       return [...map.values()];
     });
     /** Стыки: соединения, брусья и что добавили правила комплектации. */
@@ -4410,7 +4436,7 @@ export default {
         const p = priceOf(cu.article_id);
         const net = cu.bars.reduce((a, b) => a + b.pieces.reduce((x, q) => x + +q.len, 0) * (b.count || 1) * (b.rep || 1), 0) / 1000;
         const buy = cu.whips * cu.whip / 1000, rem = cu.rem / 1000, waste = Math.max(0, buy - net - rem);
-        return { k: (cu.material||'') + '|' + cu.article_id + '|' + cu.name + '|' + cu.whip, sku: cu.sku, name: cu.name, whips: cu.whips, whip: cu.whip, net, buy, rem, waste,
+        return { metal:String(cu.role).startsWith('reinf_')||bom.some(b=>b.key?.startsWith('a'+cu.article_id+'|')&&b.group==='Армирование'), k: (cu.material||'') + '|' + cu.article_id + '|' + cu.name + '|' + cu.whip, sku: cu.sku, name: cu.name, whips: cu.whips, whip: cu.whip, net, buy, rem, waste,
           buyS: buy * p, remS: rem * p, wasteS: waste * p };
       });
       const sum = (f) => rows.reduce((a, r) => a + r[f], 0);
@@ -4556,8 +4582,8 @@ export default {
       const whips = (r.cuts || []).reduce((a, x) => a + (x.whips ?? x.bars.length), 0);
       const q = qtyN.value;
       const n = {
-        bom: r.bom.length + ' поз.' + (can('cost') ? ' · ' + money(t.value.cost) : ''),
-        hw: hwList.value.rows.length ? hwList.value.rows.length + ' наим. · ' + hwList.value.total + ' дет.' : (hwList.value.extra.length ? hwList.value.extra.length + ' поз.' : ''),
+        bom: (tab.value==='bom'?bomScoped.value.length:r.bom.length) + ' поз.' + (can('cost') ? ' · ' + money(tab.value==='bom'?scopeCost.value:t.value.cost) : ''),
+        hw: hwList.value.rows.length ? hwList.value.rows.length + ' наим. · ' + hwList.value.total + ' дет.' : '',
         cuts: whips ? whips + ' хлыст.' : '',
         glass: parts.length ? (q > 1 ? parts.length * q + ' шт (' + parts.length + ' × ' + q + ' изд.)' : parts.length + ' шт') + ' · ' + fmt(area * q, 2) + ' м²' : '',
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length + ' видов',
@@ -4565,7 +4591,7 @@ export default {
       };
       // Число на кнопке — коротко (подробно — в подсказке и в окне)
       const cnt = {
-        bom: r.bom.length, hw: hwList.value.rows.length || hwList.value.extra.length, cuts: whips, glass: parts.length * q,
+        bom: r.bom.length, hw: hwList.value.rows.length, cuts: whips, glass: parts.length * q,
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length,
         mach: r.machining?.pieces?.length || 0,
       };
@@ -4575,14 +4601,14 @@ export default {
     const priceJump=ref(null),issueSku=ref('');
     watch(tab,v=>{if(v!=='hw')issueSku.value='';});
     function issueAction(w){
-      if(/Не проставлены цены/i.test(w)&&quickPrices.value)return ['price','Открыть позиции без цены',{zero:true}];
+      if(/Не проставлены цены/i.test(w))return ['price','Заполнить в спецификации',{}];
       const sku=w.match(/цена\s+([^\s]+)\s+ориентировочна/i)?.[1];
       if(sku||/цен[аыу]|прайс|стоимост/i.test(w)){
-        if(!quickPrices.value)return ['bom','Открыть состав'];
+        if(!can('cost'))return ['bom','Открыть состав'];
         const matches=(result.value?.bom||[]).filter(b=>sku?b.sku===sku:b.sku&&w.includes(b.sku));
         const b=matches.length===1?matches[0]:null;
         const t=b&&priceTarget(b);
-        return ['price','Проверить цену '+(sku||b?.sku||'в прайсе'),{sku:sku||b?.sku,key:t?t.table+':'+t.id+':'+t.field:b?.src?.type==='hw_article'?'hw_articles:'+b.src.id+':price':''}];
+        return ['price','Цена в спецификации '+(sku||b?.sku||''),{sku:sku||b?.sku,key:t?t.table+':'+t.id+':'+t.field:b?.src?.type==='hw_article'?'hw_articles:'+b.src.id+':price':''}];
       }
       if(/предел фрамуги|диаграмму применения|нет ножниц на выбранную ширину|нет среднего запора для этой высоты/i.test(w))return ['size','Проверить размеры створки'];
       if(/VHS|фурнитур|петл|цапф|ответн.*планк|запор|ножниц/i.test(w)){
@@ -4599,7 +4625,7 @@ export default {
     }
     function issueHelp(w){
       if(/VKK-0[27]/.test(w))return 'Сравните форму основания планки с рамой по листу 107 VHS. Одной ширины паза недостаточно. Нажмите на фото детали для увеличения.';
-      if(/Не проставлены цены/i.test(w))return 'Заполните только отсутствующие цены. Изменения сохранятся в общем прайсе.';
+      if(/Не проставлены цены/i.test(w))return 'Введите цену в спецификации. Выберите сохранение в справочник или только для изделия.';
       return solution(w);
     }
     async function fixIssue(w){
@@ -4607,7 +4633,7 @@ export default {
       if(target==='size')return showPanel('size');
       workstation.value.close();
       if(target==='price'){
-        priceJump.value=arg;pricesOpen.value=true;quickPrices.value.showModal();return;
+        return showMissingPrice(arg?.sku);
       }
       if(target==='hw'){
         const n=w.match(/Створка\s+(\d+)/i)?.[1];
@@ -7902,7 +7928,7 @@ export default {
       load();
     });
 
-    return { materialPhotos, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { materialPhotos, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

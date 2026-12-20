@@ -1,3 +1,4 @@
+import {glazingBars} from '../glazingBars.js';
 import {jointProfile,adapterProfile,jointMesh} from '../connectorSections.js';
 import { proplex, extrudeSection } from '../proplex.js';
 import { bindPinch } from '../viewZoom.js';
@@ -921,6 +922,7 @@ export default {
 
       // Заполнения: стекло, уплотнитель, штапик, дистанционная рамка
       const sealMat = keep(new T.MeshStandardMaterial({ color: g.acc?.seal || '#1f2226', roughness: 0.85 }));
+      const muntinMats = new Map();
       const glassMats = new Map();   // один материал на оттенок — стёкла сливаются в один меш
       const glassMat = (gl) => {
         const clear = !glassColor(gl) && ['clear','single'].includes(glassLook(gl));
@@ -953,6 +955,16 @@ export default {
             pane.position.set(X(r.x + r.w / 2), Y(r.y + r.h / 2), facadeBars ? faceZ-thick/2 : zG);
             pane.receiveShadow = true;
             into.add(pane);
+            if (!panel && p.bars) {
+              const color=p.bars.hex || '#f7f7f4';
+              if(!muntinMats.has(color))muntinMats.set(color,keep(new T.MeshStandardMaterial({color,roughness:0.42,metalness:0.14})));
+              const z=pane.position.z;
+              const planes=!p.bars.glued?[z]:[z+thick/2+3,...(p.glass.bars?.sides===2?[z-thick/2-3]:[])];
+              for(const bar of glazingBars(p))for(const mid of planes){
+                const d=bar.vertical?3.1:3;
+                slab(rect(X(bar.x),Y(bar.y),X(bar.x+bar.w),Y(bar.y+bar.h)),mid-d,mid+d,muntinMats.get(color),0.45);
+              }
+            }
             if(facadeBars)continue;
             const rs = { x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, rb = { x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD };
             if (bOut) {

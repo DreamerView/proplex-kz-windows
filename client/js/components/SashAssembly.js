@@ -96,9 +96,9 @@ export default {
         <div class="asm-v__head">
           <div v-if="sashes.length > 1" class="asm-v__tabs" role="tablist">
             <button v-for="s in sashes" :key="s.path" type="button" role="tab" class="asm-v__tab" :class="{ 'is-active': s.path === cur }"
-                    :aria-selected="s.path === cur" @click="cur = s.path"><b>С{{ s.n }}</b><small>{{ s.dims }}</small></button>
+                    :aria-selected="s.path === cur" @click="cur = s.path"><b>Створка {{ s.n }}</b><small>{{ s.dims }}</small></button>
           </div>
-          <span class="asm-v__about"><b v-if="sashes.length === 1">С{{ now.n }} · </b>{{ now.dims }} мм по фальцу · {{ now.kind }}<i v-if="nowFlag" :style="{ ...nowFlag.style, marginLeft: '8px' }" :title="'Фурнитура: ' + nowFlag.title"></i></span>
+          <span class="asm-v__about"><b v-if="sashes.length === 1">Створка {{ now.n }} · </b>{{ now.dims }} мм по фальцу · {{ now.kind }}<i v-if="nowFlag" :style="{ ...nowFlag.style, marginLeft: '8px' }" :title="'Фурнитура: ' + nowFlag.title"></i></span>
           <label class="asm-v__chk" title="Деления в мм от угла створки по верхней и левой кромке"><input type="checkbox" v-model="rulers"> Линейки</label>
           <span v-if="editable" class="asm-v__tools">
             <button type="button" class="btn btn--ghost btn--xs" @click.stop="openAdd" title="Добавить деталь из состава фурнитуры на эту створку">＋ деталь</button>
@@ -115,7 +115,7 @@ export default {
           <ol ref="list" class="asm-v__list" :style="listStyle">
             <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
                 :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
-              <i>{{ r.no }}</i><span><b>{{ r.sku }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
+              <i>{{ r.no }}</i><span><b v-if="!r.sku?.startsWith('handle_')">{{ r.sku }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
             </li>
           </ol>
           </div></div>
@@ -130,7 +130,7 @@ export default {
           </div>
           <!-- двойной клик: замена, цвет, убрать -->
           <div v-if="pop && popRow" ref="popEl" class="asm-pop" :style="popStyle" @click.stop @dblclick.stop @mouseover.stop>
-            <div class="asm-pop__hd"><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot"/><b>{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
+            <div class="asm-pop__hd"><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot"/><b v-if="!popRow.sku?.startsWith('handle_')">{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
               <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
             <small class="asm-pop__lbl" v-if="focusSku===popRow.sku && /^VKK-/.test(focusSku)">Сверьте посадку с сечением рамы по листу 107 VHS. Нажмите на фото для увеличения. Заменяйте только на подтверждённый аналог.</small>
             <template v-if="bottomModes.length && (popRow.side==='corner_bh'||/^(VAK$|VY-|VYK$|VM2035-)/.test(popRow.sku))"><small class="asm-pop__lbl">Низ у ручки · по фальцу {{kitNow.w}} мм</small>
@@ -183,7 +183,7 @@ export default {
           </div>
           <!-- + деталь: что и на какую сторону, проверка места -->
           <div v-if="adding" ref="addEl" class="asm-pop asm-pop--add" :class="{ 'is-big': adding.big }" :style="adding.big ? null : { left: adding.x + 'px', top: adding.y + 'px' }" @click.stop @dblclick.stop @mouseover.stop>
-            <div class="asm-pop__hd"><b>Добавить деталь</b><span>С{{ now.n }} · {{ now.dims }}</span>
+            <div class="asm-pop__hd"><b>Добавить деталь</b><span>Створка {{ now.n }} · {{ now.dims }}</span>
               <button type="button" class="asm-pop__big" :title="adding.big ? 'Обычный размер' : 'Крупнее — удобнее читать'" @click="adding.big = !adding.big">{{ adding.big ? '⤡' : '⤢' }}</button>
               <button type="button" class="asm-pop__x" @click="adding = null" aria-label="Закрыть">×</button></div>
             <div class="asm-pop__scroll">

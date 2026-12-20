@@ -1,3 +1,4 @@
+import {glazingBars} from '../glazingBars.js';
 import {jointProfile,adapterProfile,jointFaces} from '../connectorSections.js';
 import { proplex, extensionEnd } from '../proplex.js';
 import { bindPinch } from '../viewZoom.js';
@@ -424,6 +425,14 @@ export default {
         if(!t)return [];
         solid(c.light,-t,t,{field:c.path},'Стеклопакет '+t+' мм',glassTint(c.glass),glassTint(c.glass));
       }
+      for(const c of model.cells)for(const p of c.parts||[]){
+        const t=+c.glass?.thickness;
+        for(const r of glazingBars(p)){
+          const color=p.bars.hex||'#ffffff';
+          solid(r,0.05,0.5,null,'Раскладка',color,color);
+          solid(r,-t-0.55,0.5,null,'Раскладка',color,color);
+        }
+      }
       const glass=Math.max(0,...model.cells.map(c=>+c.glass?.thickness||0));
       for(const r of model.facade_bars){
         const role=r.dir==='v'?'frame':'mullion', a=part(role);
@@ -693,6 +702,13 @@ export default {
             const box = { left: (p.rect.x - s.x) * K + 'px', top: (p.rect.y - s.y) * K + 'px', width: p.rect.w * K + 'px', height: p.rect.h * K + 'px' };
             const z1 = -Math.min(T * 0.25, mm(14)), gap = Math.max(2, mm(Math.min(24, (p.glass.thickness || 24) * 0.7)));
             return [
+              ...glazingBars(p).flatMap(bar=>[z1+0.25,z1-gap-0.25].map(z=>({
+                cls:'s3d__muntin',style:{
+                  left:(bar.x-s.x)*K+'px',top:(bar.y-s.y)*K+'px',width:bar.w*K+'px',height:bar.h*K+'px',
+                  transform:'translateZ('+z+'px)',opacity:1,pointerEvents:'none',background:p.bars.hex||'#fff',
+                  boxShadow:'inset 0 0 0 0.6px #0003',backgroundImage:'linear-gradient('+(bar.vertical?90:180)+'deg,#0002,#fff4 23%,transparent 73%,#0003)'
+                }
+              }))),
               { cls: 's3d__glass--back', style: { ...box, transform: `translateZ(${z1 - gap}px)`, background: glassTint(p.glass), '--sp': Math.max(2, mm(9)) + 'px' } },
               { cls: 's3d__glass--front', style: { ...box, transform: `translateZ(${z1}px)`, background: glassTint(p.glass), '--sp': Math.max(2, mm(9)) + 'px', '--seal': Math.max(1.5, mm(4)) + 'px' } },
             ];

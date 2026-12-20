@@ -12,7 +12,7 @@ export default {
     <div class="settings-form">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <label v-for="s in rows" :key="s.id" class="setting" :class="{ 'is-saved': savedId === s.id, 'setting--wide': AREAS.includes(s.type) }">
-        <span class="setting__label">{{ s.skey==='profile_waste'?'Остальные профили без норм ПВХ · учёт отхода':s.skey==='remnant_min'?'Общий минимум полезного остатка, мм (кроме ПВХ с отдельными нормами)':s.label }}</span>
+        <span class="setting__label">{{ s.skey==='remnant_min'?'Общий минимум полезного остатка, мм (кроме ПВХ с отдельными нормами)':s.label }}</span>
         <!-- Многострочные тексты (и график оплаты объекта — строка на платёж): высота по числу строк. Пока сервер
              не принял правку (ошибка проверки) — в поле набранное, а не прежнее сохранённое -->
         <textarea v-if="AREAS.includes(s.type)" :rows="areaRows(fieldVal(s))" :value="fieldVal(s)" :class="{ 'is-invalid': errs[s.id] }"
@@ -55,7 +55,7 @@ export default {
       static_city: [{ v: '', t: 'не выбран' }, { v: 'astana', t: 'Астана — ветровой район IV' }, { v: 'almaty', t: 'Алматы — ветровой район II' }, { v: 'shymkent', t: 'Шымкент — район не задан' }, { v: 'aktau', t: 'Актау — район не задан' }, { v: 'aktobe', t: 'Актобе — район не задан' }, { v: 'atyrau', t: 'Атырау — район не задан' }, { v: 'uralsk', t: 'Уральск — район не задан' }, { v: 'kostanay', t: 'Костанай — район не задан' }, { v: 'petropavlovsk', t: 'Петропавловск — район не задан' }, { v: 'kokshetau', t: 'Кокшетау — район не задан' }, { v: 'pavlodar', t: 'Павлодар — район не задан' }, { v: 'ekibastuz', t: 'Экибастуз — район не задан' }, { v: 'karaganda', t: 'Караганда — район не задан' }, { v: 'balkash', t: 'Балхаш — район не задан' }, { v: 'zhezkazgan', t: 'Жезказган — район не задан' }, { v: 'semey', t: 'Семей — район не задан' }, { v: 'ust-kamenogorsk', t: 'Усть-Каменогорск — район не задан' }, { v: 'taldykorgan', t: 'Талдыкорган — район не задан' }, { v: 'konaev', t: 'Конаев — район не задан' }, { v: 'taraz', t: 'Тараз — район не задан' }, { v: 'turkestan', t: 'Туркестан — район не задан' }, { v: 'kyzylorda', t: 'Кызылорда — район не задан' }],
       static_terrain: [{ v: '0', t: '0 — берег моря, открытое побережье' }, { v: '1', t: 'I — озёра, ровная местность без препятствий' }, { v: '2', t: 'II — степь, редкие отдельные препятствия' },
         { v: '3', t: 'III — посёлок, пригород, лес' }, { v: '4', t: 'IV — город: плотная застройка выше 15 м' }],
-      profile_waste: [{ v: 'pct', t: 'Процентом отхода артикула' }, { v: 'cut', t: 'По раскрою: обрезки — в цену, деловые остатки — на склад' }],
+
       igu_build_default: [{ v: 'cut', t: 'Резка на 4 отрезка, углы — уголками' }, { v: 'bend', t: 'Гибка из одного отрезка, стык — соединителем' }],
       igu_spacer_pref: [{ v: 'plain', t: 'Без бутила (наносим сами)' }, { v: 'butyl', t: 'С бутилом (уже нанесён)' }],
       igu_cut_mode: [{ v: 'bundle', t: 'Пачками одинаковых хлыстов' }, { v: 'economy', t: 'Меньше отходов' }],
@@ -70,7 +70,7 @@ export default {
 
     watch(() => props.grp, async (grp) => {
       try {
-        rows.value = (await api.adminList(`settings?grp=${grp}`)).data.filter((s) => !props.skip.includes(s.skey));
+        rows.value = (await api.adminList(`settings?grp=${grp}`)).data.filter((s) => s.skey!=='profile_waste' && !props.skip.includes(s.skey));
         if (grp === 'defaults') await loadLookups('systems', 'glass', 'hardware', 'colors');
       } catch (e) {
         error.value = e.message;

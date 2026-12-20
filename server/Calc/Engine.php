@@ -383,37 +383,35 @@ final class Engine
         $bom = [];
         // Цены «только для этого изделия» (c.price_over: ключ строки → цена) — поверх справочника
         $over = is_array($c['price_over'] ?? null) ? $c['price_over'] : [];
-        // Отход профиля по раскрою (настройка profile_waste = cut): вместо процента отхода артикула профиль считается так —
-        // сколько хлыстов уходит на изделие по раскрою минус деловые остатки (≥ «деловой остаток от»: идут на склад, в цену
-        // не входят). Короткие обрезки, кант и пропил — отход, входят в стоимость окна
-        $cutsOut = null;
-        $allByCut = ($this->set['profile_waste'] ?? 'pct') === 'cut';
-        if ($allByCut || isset($this->set['pvc_min_frame'])) {
-            $cutsOut = $this->optimizeCuts();
-            $need = [];
-            foreach ($cutsOut as $cu) {
-                if (!$allByCut && empty($cu['pvc_min_key'])) continue;
-                $mm = 0.0;
-                $used = 0.0;
-                foreach ($cu['bars'] as $bar) {
-                    $k = (int)($bar['count'] ?? 1);
-                    $mm += $k * ((float)$cu['whip'] - (!empty($bar['remnant']) ? (float)$bar['free'] : 0.0));
-                    $used += $k * (float)($bar['used'] ?? 0);
-                }
-                // Отрезки длиннее хлыста (в раскрой не попали) — своей длиной
-                $mm += max(0.0, array_sum(array_map(fn($p) => (float)$p['len'], $cu['list'] ?? [])) - $used);
-                $need[(int)$cu['article_id']] = ($need[(int)$cu['article_id']] ?? 0) + $mm / 1000;
+        // В себестоимости учитываем только невозвратную часть хлыстов.
+        $includeOffcuts = ($this->c['include_cut_waste'] ?? true) !== false;
+        $cutsOut = $this->optimizeCuts();
+        $need = [];
+        foreach ($cutsOut as $cu) {
+            if (empty($cu['article_id'])) continue;
+            $mm = 0.0;
+            $used = 0.0;
+            foreach ($cu['bars'] as $bar) {
+                $k = (int)($bar['count'] ?? 1);
+                $mm += $k * ((float)$cu['whip'] - (!empty($bar['remnant']) ? (float)$bar['free'] : 0.0));
+                $used += $k * (float)($bar['used'] ?? 0);
             }
-            $netBy = [];
-            foreach ($this->bom as $key => $row) {
-                if ($row['unit'] === 'м' && preg_match('/^a(\d+)\|/', (string)$key, $m) && isset($need[(int)$m[1]])) $netBy[(int)$m[1]] = ($netBy[(int)$m[1]] ?? 0) + $row['net'];
-            }
-            foreach ($this->bom as $key => $row) {
-                if ($row['unit'] !== 'м' || !preg_match('/^a(\d+)\|/', (string)$key, $m) || empty($netBy[(int)$m[1]])) continue;
-                $id = (int)$m[1];
-                $this->bom[$key]['qty'] = max($row['net'], $need[$id] * $row['net'] / $netBy[$id]);
-                $this->bom[$key]['waste_cut'] = true;
-            }
+            // Отрезки длиннее хлыста (в раскрой не попали) — своей длиной
+            $mm += max(0.0, array_sum(array_map(fn($p) => (float)$p['len'], $cu['list'] ?? [])) - $used);
+            $need[(int)$cu['article_id']] = ($need[(int)$cu['article_id']] ?? 0) + $mm / 1000;
+        }
+        $netBy = [];
+        foreach ($this->bom as $key => $row) {
+            if ($row['unit'] === 'м' && preg_match('/^a(\d+)\|/', (string)$key, $m) && isset($need[(int)$m[1]])) $netBy[(int)$m[1]] = ($netBy[(int)$m[1]] ?? 0) + $row['net'];
+        }
+        foreach ($this->bom as $key => $row) {
+            if ($row['unit'] !== 'м' || !preg_match('/^a(\d+)\|/', (string)$key, $m) || empty($netBy[(int)$m[1]])) continue;
+            $id = (int)$m[1];
+            $gross = max($row['net'], $need[$id] * $row['net'] / $netBy[$id]);
+            $this->bom[$key]['qty'] = $includeOffcuts ? $gross : $row['net'];
+            $this->bom[$key]['cut_waste'] = round($gross - $row['net'], 3);
+            $this->bom[$key]['include_cut_waste'] = $includeOffcuts;
+            $this->bom[$key]['waste_cut'] = true;
         }
         foreach ($this->bom as $key => $row) {
             $row['key'] = (string)$key;
@@ -492,7 +490,7 @@ final class Engine
                 'slope_depth' => (int)($c['extras']['slope_depth'] ?? 0), 'slope_sides' => (array)($c['extras']['slope_sides'] ?? ['left', 'right', 'top']), 'sill_overhang' => (float)($this->set['sill_overhang'] ?? 50),
             ] + $this->geo,
             'bom' => $bom,
-            'cuts' => $cutsOut ?? $this->optimizeCuts(),
+            'cuts' => $cutsOut,
             ...($this->staticsOut ? ['statics' => $this->staticsOut] : []),
             ...(($mach = $this->machining()) ? ['machining' => $mach] : []),
             'joints' => $this->jointsSummary(),
@@ -1042,7 +1040,7 @@ final class Engine
         return $picked;
     }
 
-    private function sashOptions(array $node, string $kind, array $sash, int $n): array
+    private function sashOptions(array $node, string $kind, array $sash, int $n, bool $passive): array
     {
         $all = $this->catalog->hwOptions();
         if (!$all) return [];
@@ -1083,7 +1081,9 @@ final class Engine
                 $codes[] = $o['code'];
                 continue;
             }
-            if ((float)$o['price'] > 0 && $qty > 0) {
+            $custom = in_array($o['code'],['handle_key','handle_button','handle_double'],true);
+            if ($custom && $passive) continue;
+            if (((float)$o['price'] > 0 || ($custom && !$this->catalog->hwOptionItems((int)$o['id']))) && $qty > 0) {
                 $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', (float)$o['price'], $qty, $qty, 45);
                 $this->to('hwo_' . $o['id'], 'hw_options', (int)$o['id'], 'price');
             }
@@ -2269,6 +2269,15 @@ final class Engine
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
             $this->hw = $hwKeep;
+            if (!$noHw && $kind!=='door') {
+                foreach ($this->hwKit['items'] ?? [] as $part) {
+                    if ($part['slot']==='cover' && !preg_match('/средн/iu',$part['name'])) {
+                        $this->coveredHinges++;
+                        break;
+                    }
+                }
+                if (!empty($node['balcony']) && $this->selectedHandle($node,$kind,$sash)) $this->customBalconyHandles++;
+            }
             if ($passive) $cell += $this->shtulpParts($passive, $sash, $n, $kind, $type, $node);
             $this->passive = false;
             if (!empty($node['balcony'])) {
@@ -2289,7 +2298,7 @@ final class Engine
             elseif ($passive) $cell['sash']['handle'] = null;
             // Алюминиевая дверь с галочкой «Доводчик» — доводчик на рабочей створке (на чертеже и в 3D)
             if (!$passive && $kind === 'door' && ($this->sys['material'] ?? 'pvc') === 'alu' && !empty($this->c['extras']['closer'])) $cell['sash']['closer'] = true;
-            $cell['hw_codes'] = $this->sashOptions($node, $kind, $cell['sash'], $n);
+            $cell['hw_codes'] = $this->sashOptions($node, $kind, $cell['sash'], $n, !!$passive);
             if ($this->hwKit) $cell['hw_kit'] = $this->hwKit;
             // Цвет ручки створки: свой (node.acc_handle) или изделия
             if (!empty($node['acc_handle'])) {
@@ -3191,7 +3200,24 @@ final class Engine
     private ?array $hwKit = null;
 
     /** Коды опций, детали которых считает набор фурнитуры створки (цена и общий состав опции тогда не добавляются). */
+    private int $coveredHinges = 0;
+    private int $customBalconyHandles = 0;
     private array $hwCovered = [];
+
+    private function selectedHandle(array $node,string $kind,array $sash): ?array
+    {
+        if (!in_array($kind,['tilt_turn','turn','tilt'],true)) return null;
+        $fd = $this->sysNum('falz_deduct') ?? 0;
+        foreach ($this->pickOptions($node,$kind) as $o) {
+            if (!in_array($o['code'],['handle_key','handle_button','handle_double'],true)) continue;
+            foreach (['w','h'] as $d) {
+                $v=$sash[$d]-$fd;
+                if (($o[$d.'_from']!==null && $v<$o[$d.'_from']) || ($o[$d.'_to']!==null && $v>$o[$d.'_to'])) continue 2;
+            }
+            return $o;
+        }
+        return null;
+    }
 
     /**
      * Параметры комплектации створки: выбор на створке (node.hw_params) → на изделии (c.hw_params) → из опций клиента → по умолчанию;
@@ -3393,6 +3419,7 @@ final class Engine
         $this->lockPlan = null;
         $this->hwParts = [];
         $this->hwKeepers = [];
+        $model = $this->selectedHandle($node,$kind,$sash);
         $items = $this->catalog->hwItems((int)$hw['id']);
         if ($items) {
             // Состав от поставщика: детали по типу открывания и размеру створки (по фальцу)
@@ -3453,7 +3480,9 @@ final class Engine
             $cams = $res['cams'];
             $used = 0;
             $kit = [];
+            $modelPlaced = false;
             foreach ($res['items'] as $row) {
+                if ($model && $row['item']['slot']==='handle' && $modelPlaced) continue;
                 if ($this->passive && ($row['item']['slot'] ?? '') === 'handle') continue; // пассивная створка штульпа — без ручки
                 $it = $this->withArticle($row['item']);
                 $q = $row['qty'];
@@ -3475,8 +3504,26 @@ final class Engine
                     // Сторона (угол) строки и длина детали — схеме сборки: номер детали, если артикул в составе дважды
                     // (удлинитель и у петель, и по низу), длина рамной части без места на створке (рычаг ножниц на раме AGB)
                     'side' => (string)($it['lock_side'] ?? ''), 'len2' => (float)($it['part_len2'] ?? 0), 'len' => !empty($it['part_len']) ? (float)$it['part_len'] : null];
-                $this->line(($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']) . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
+                if ($model && $it['slot']==='handle' && !in_array($model['code'],$this->hwCovered,true)) {
+                    // Цена и ведомость берутся из самой опции в sashOptions. На схеме сохраняем место ручки.
+                    $modelPlaced=true;
+                    $k=array_key_last($kit);
+                    $kit[$k]['name']=$model['name'].$colNote;
+                    $kit[$k]['sku']=$model['code'];
+                    $kit[$k]['alts']=$kit[$k]['xalts']=[];
+                    $kit[$k]['qty']=1;
+                    $kit[$k]['locks']=0;
+                    $used++;
+                    continue;
+                }
+                $lineKey=($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']) . ($col ? '_c' . $col['id'] : '');
+                $this->line($lineKey, 'Фурнитура', (string)$it['sku'],
                     $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 40);
+                if ($it['_art'] && (float)$row['item']['price']<=0) {
+                    $rub=($it['_art']['catalog']['currency']??'KZT')==='RUB';
+                    $this->to($lineKey,'hw_articles',$it['_art']['id'],'price',$rub?$this->catalog->rubRate():1.0,$rub?'RUB':'');
+                }
+                else $this->to($lineKey,'hw_items',$it['id'],'price');
                 // Вид цапф детали под ответные планки (у замененной на схеме — по артикулу) — к цапфам на чертеже
                 $it['_kcam'] = (string)($row['kcam'] ?? '');
                 // Развёрнута на схеме сборки (hw_edit.flip): угловая — цапфа на другом плече, привод — цапфы зеркально по длине
@@ -3506,6 +3553,7 @@ final class Engine
                 $this->hwKitChecks($items, $res['items'], $kind, $n, (string)$hw['name']);
                 $this->lockPlan = $plan ?: null;
                 $this->count['lock_point'] += $cams;
+                usort($kit,fn($a,$b)=>($a['slot']==='handle')<=>($b['slot']==='handle'));
                 $this->hwKit = ['hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit, 'params' => $params,
                     'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? [])), 'cover_hexes' => (object)$this->coverHexes((int)$hw['id'])];
                 return;
@@ -3514,7 +3562,7 @@ final class Engine
         }
         $this->line('hw_' . $priceKey, 'Фурнитура', '', "Комплект фурнитуры {$hw['name']}, $label", 'компл', (float)$hw[$priceKey], 1, 1, 40);
         $this->to('hw_' . $priceKey, 'hardware', (int)$hw['id'], $priceKey);
-        if (!$this->passive) $this->line('hw_handle', 'Фурнитура', '', "Ручка оконная ({$hw['name']})", 'шт', (float)$hw['price_handle'], 1, 1, 41);
+        if (!$this->passive && !$model) $this->line('hw_handle', 'Фурнитура', '', "Ручка оконная ({$hw['name']})", 'шт', (float)$hw['price_handle'], 1, 1, 41);
         $this->to('hw_handle', 'hardware', (int)$hw['id'], 'price_handle');
         $long = max($sash['w'], $sash['h']) - ($this->sysNum('falz_deduct') ?? 0);
         $from = max(1, (int)$hw['mid_lock_from']);
@@ -5246,6 +5294,9 @@ final class Engine
                 $this->warn("Правило «{$r['name']}»: артикул не найден или отключён");
                 continue;
             }
+            if ($r['per']==='sash_window' && preg_match('/накладк.*петл/iu',$a['name'])) $q-=$this->coveredHinges*(float)$r['qty'];
+            if ($r['per']==='balcony_door' && preg_match('/^ручка/iu',$a['name'])) $q-=$this->customBalconyHandles*(float)$r['qty'];
+            if ($q<=0) continue;
             if (isset($this->facKit[$r['per']]) && preg_match('/^MQ-MK50(?:50CJ|(?:80|100|120)(?:CX|-YM))$/D',$a['sku'])) {
                 foreach ($this->facKit[$r['per']] as $depth=>$units) {
                     if (!$units) continue;
@@ -5273,6 +5324,7 @@ final class Engine
             [$group, $order] = ($a['category'] ?? '') === 'Уплотнитель' ? ['Уплотнитель', 25] : self::ruleGroup($r);
             // Монтажные ленты — с шириной в наименовании (и товаром своей ширины, если она выбрана у изделия)
             if ($r['cond'] === 'install') $a = $this->tapeArticle($a);
+            if (preg_match('/накладк.*петл/iu',$a['name'])) { $group='Фурнитура'; $order=40; }
             $this->add($a, $q, '', $group, $order, $r['name']);
         }
         $cons = (float)($this->set['consumables_per_item'] ?? 0);

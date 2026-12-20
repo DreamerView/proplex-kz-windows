@@ -267,6 +267,50 @@ export function refreshGaps(catalog, node) {
  * Сверить зазоры всех составных узлов со справочником (старые расчёты, новые размеры соединителя по каталогу):
  * пролёт узла сохраняется, разницу забирает последний блок. Возвращает true, если что-то поменялось.
  */
+export function switchSeries(cv, catalog, previous, target, fits) {
+  const changes = [], edits = [];
+  const lookup = id => catalog.addons.find(a => +a.id===+id);
+  function adapt(obj) {
+    const old=lookup(obj?.article_id);
+    if(!old || fits(target,old)) return;
+    const pair=(catalog.addon_series||[]).find(p=>p[old.fit_depth]===old.sku);
+    const next=catalog.addons.find(a=>pair && a.sku===pair[target.depth_mm] && a.fit_brand===old.fit_brand &&
+      a.conn_kind===old.conn_kind && fits(target,a));
+    if(!next) throw Error('Для '+old.name+' ('+old.sku+') нет прямой замены в '+target.name+'. Сначала измените добор или стык.');
+    changes.push(old.sku+' → '+next.sku);
+    edits.push(()=>{
+      obj.article_id=next.id;
+      delete obj.face_in; delete obj.face_out; delete obj.adapter_id;
+      const adapter=pipeAdapter(next,catalog.addons);
+      if(adapter)obj.adapter_id=adapter.id;
+    });
+  }
+  function walk(n) {
+    if(!n)return;
+    if(n.system_id && +n.system_id!==+previous.id && +n.system_id!==+target.id) return;
+    (n.connectors||[]).forEach(adapt);
+    edits.push(()=>{delete n.frame_art; delete n.m_arts; if(n.system_id)n.system_id=target.id;});
+    (n.children||[]).forEach(walk);
+    walk(n.inner);
+  }
+  (cv.addons||[]).forEach(adapt);
+  walk(cv.root);
+  edits.forEach(f=>f());
+  if(cv.extras){delete cv.extras.seal_glass_id;delete cv.extras.seal_contour_id;}
+  syncGaps(catalog,cv.root);
+  // У последней секции может не хватить запаса. Тогда обновляем зазоры
+  // и отдаём распределение размеров штатной нормализации layout().
+  function verify(n) {
+    if(n?.join && n.connectors?.length) {
+      const gaps=n.connectors.map(c=>connectorGap(catalog,c||{}));
+      if(gaps.some((g,i)=>g!==n.gaps?.[i])) n.gaps=gaps;
+    }
+    for(const c of n?.children||[])verify(c);
+  }
+  verify(cv.root);
+  return [...new Set(changes)];
+}
+
 export function syncGaps(catalog, node) {
   if (!node || !catalog?.addons) return false;
   let changed = false;

@@ -676,6 +676,15 @@ final class Engine
                 $art = $this->catalog->generalArticle('addon');
                 $this->warn('Соединитель между блоками не выбран — взят соединительный профиль по умолчанию');
             }
+            if ($art) {
+                $before = $art;
+                $art = $this->catalog->forSeries($before,$this->sys);
+                if (!$art) throw new HttpException("Соединитель {$before['sku']} не подходит к {$this->sys['name']}. Выберите другой стык.",422);
+                if ($before['id'] !== $art['id']) {
+                    unset($cn['adapter_id'],$cn['face_in'],$cn['face_out']);
+                    $this->warnOnce("Соединитель {$before['sku']} заменён на {$art['sku']} для {$this->sys['name']}. Сохраните расчёт заново.");
+                }
+            }
             $adapter = !empty($cn['adapter_id']) ? $this->catalog->article((int)$cn['adapter_id']) : null;
             if (in_array($art['conn_kind'] ?? '', ['pipe','bay'],true) && ($art['sku'] ?? '') !== 'TY165') {
                 $pair = ['PR 5.056'=>'PR 5.022','PR 5.068.70'=>'PR 5.015.70','S-570.23'=>'S-570.24','S-552.23'=>'S-552.24','СТ-40'=>'АД-ЭРК','ЭРК-135'=>'АД-ЭРК','ЭРК-ПОВ'=>'АД-ЭРК'][$art['sku'] ?? ''] ?? null;
@@ -3396,6 +3405,28 @@ final class Engine
             $params = $this->hwParamValues($hw, $node, $codes, $type);
             $this->hwCovered = HwKit::coveredCodes($items, $this->catalog->hwParams((int)$hw['id']));
             $res = HwKit::match($this->foreignSwaps($items, (array)($node['hw_edit'] ?? [])), $kind, $w, $h, $kg, $codes, (array)($node['hw_edit'] ?? []), $params);
+            if (isset($params['vhcorner'])) {
+                $skus=array_column(array_column($res['items'],'item'),'sku');
+                $has=fn($sku)=>in_array($sku,$skus,true);
+                $issue=fn($msg)=>$this->warnOnce("Створка $n · VHS: $msg");
+                $limit=$kind==='tilt'?50:($has('VKM-3') && $has('VUMF2') && $has('VKM-2')?130:100);
+                if ($kg>$limit) $issue("масса ".round($kg,1)." кг превышает предел комплекта $limit кг. Уменьшите створку или измените комплект петель.");
+                if ($kind==='tilt') {
+                    if ($w>1200 || $h>1000) $issue('предел фрамуги 1200×1000 мм, 50 кг (стр. 77). Уменьшите размеры.');
+                } else {
+                    if ($w>1480 || $h>2530 || $w*$h>2400000 || $w>1.5*$h) $issue('выход за диаграмму применения, стр. 11. Проверьте размеры по фальцу, отношение ширины к высоте и площадь до 2,4 м².');
+                }
+                if ($kind==='tilt_turn') {
+                    if (!preg_grep('/^VMK-/',$skus)) $issue('нет ножниц на выбранную ширину. Проверьте VIL и размер по фальцу.');
+                    if (!preg_grep('/^VOK-/',$skus)) $issue('нет среднего запора для этой высоты. Требуется проверка комплектации.');
+                    if ($params['vhext']!=='off' && !$has('VIL')) $issue('VIL 500 мм не помещается с выбранным приводом или ножницами. Измените удлинитель.');
+                    if ($params['vhbottom']==='horiz' && !$has('VYK')) $issue('для горизонтального запирания недостаточно ширины. Выберите VAK + VY.');
+                    if ($has('VOK-4')) $issue('VOK-4: на стр. 26 три цапфы, в названии склада четыре. Сверьте партию до производства.');
+                    if ($params['vhlift']==='lux' && $params['axis']==='9') $issue('Люкс только 13 мм. Подобрана обычная планка 9 мм.');
+                }
+                if (!preg_grep('/^V(GR|IG|TA)-/',$skus)) $issue('не подобран основной запор. Проверьте размеры и удлинитель.');
+                if (($has('VKK-07') || $has('VKK-02')) && !preg_match('/rehau|f[ıi]rat/iu',$this->sys['brand']??'')) $issue('планка по складской серии паза. Сверьте посадку на профиле по стр. 107 перед изготовлением.');
+            }
             $plan = [];
             $cams = $res['cams'];
             $used = 0;
@@ -3404,6 +3435,7 @@ final class Engine
                 if ($this->passive && ($row['item']['slot'] ?? '') === 'handle') continue; // пассивная створка штульпа — без ручки
                 $it = $this->withArticle($row['item']);
                 $q = $row['qty'];
+                if (isset($params['vhcorner']) && str_contains((string)($it['_art']['note']??''),'ориентировочная')) $this->warnOnce('VHS · цена '.$it['sku'].' ориентировочная, нет в выгрузке 20.12.26.');
                 // Цвет детали — по цвету накладок петель или ручки (декоры, накладки): в наименовании и отдельной строкой в закупке
                 $col = in_array($it['color_by'] ?? '', ['hinge_cover', 'handle'], true) ? ($this->acc[$it['color_by']] ?? null) : null;
                 if (($it['color_by'] ?? '') === 'handle') $col = $this->sashHandleColor($node) ?? $col;
@@ -3964,6 +3996,10 @@ final class Engine
                 $this->warn('Добор не найден в каталоге или отключён');
                 continue;
             }
+            $before = $art;
+            $art = $this->catalog->forSeries($before,$this->sys);
+            if (!$art) throw new HttpException("Добор {$before['sku']} не подходит к {$this->sys['name']}. Замените его в разделе «Доборы».",422);
+            if ($before['id'] !== $art['id']) $this->warnOnce("Добор {$before['sku']} заменён на {$art['sku']} для {$this->sys['name']}.");
             // Подставочный / донный / расширитель без «добавки к габариту» — размер изделия и чертёж без него
             if ((float)$art['addon_size'] <= 0 && self::addonKind($art) !== 'other') {
                 $this->warnOnce("Добор «{$art['name']}»: не указана «Добавка к габариту» — размер изделия и чертёж без него. Впишите её в «Материалы и цены → Доборы»");
@@ -4739,8 +4775,9 @@ final class Engine
             // Цапфа без своей планки («~» — делит планку с предыдущей цапфой детали, «*» — входит в рамную часть набора)
             $fl = (string)($p[6] ?? '');
             $k = $fl !== '' ? null : self::keeperFor($keepers, (string)($p[3] ?? ''), $kind, (string)($p[4] ?? ''), (bool)($p[5] ?? true));
-            $p = [round($x, 1), round($y, 1), ['sku' => (string)($p[2] ?? ''), 'd' => (int)round($near ? $a : $b), 'at' => $near ? $ta : $tb,
-                'd2' => (int)round($near ? $b : $a), 'at2' => $near ? $tb : $ta, 'k' => $k['sku'] ?? '', 'kn' => $k['name'] ?? '']
+            if (($p[2]??'')==='VAK') foreach ($keepers as $vk) if (str_starts_with($vk['sku'],'VY-')) $k=$vk;
+            $p = [round($x, 1), round($y, 1), ['sku' => (string)($p[2] ?? ''), 'd' => round($near ? $a : $b,1), 'at' => $near ? $ta : $tb,
+                'd2' => round($near ? $b : $a,1), 'at2' => $near ? $tb : $ta, 'k' => $k['sku'] ?? '', 'kn' => $k['name'] ?? '']
                 + ($fl === '~' ? ['sh' => 1] : [])];
         }
         return $locks;
@@ -4851,6 +4888,19 @@ final class Engine
             $pos = array_values(array_filter(array_map('trim', explode(',', (string)($it['cam_pos'] ?? ''))), fn($v) => $v !== ''));
             $sku = (string)$it['sku'];
             $kcam = (string)($it['_kcam'] ?? ''); // вид цапф под ответные планки (HwKit::match)
+            // VHS: у VIL цапфа на расстоянии 81,5 мм от конца со стороны угла.
+            if ($sku==='VIL' && isset($edge[$side]) && $len>0) {
+                [$x0,$y0,$dx,$dy,$size]=$edge[$side];
+                $stop=$size-($far[$side]??abs((float)$it['part_from']));
+                $start=$stop-$len;
+                if ($start<0) { $this->warnOnce('VIL не помещается на стороне створки. Измените комплект.'); continue; }
+                $segs[]=[$x0+$dx*$start,$y0+$dy*$start,$x0+$dx*$stop,$y0+$dy*$stop,$sku];
+                foreach ($pos as $v) if ($n>0 && (float)$v<=$len) {
+                    $d=$start+(float)$v;
+                    $locks[]=[$x0+$dx*$d,$y0+$dy*$d,$sku,$side,$kcam];
+                }
+                continue;
+            }
             if (isset($corner[$side])) {
                 $copies = $corner[$side];
                 $k = $tilt ? min(count($copies), max(1, (int)ceil((float)$it['qty']))) : 1;
@@ -4860,7 +4910,7 @@ final class Engine
                 foreach ($pos as $i => $p) if (str_starts_with($p, 'h:')) { $main = $i; break; }
                 for ($c = 0; $c < $k; $c++) {
                     [$x0, $y0, $vx, $vy, $ux, $uy] = $copies[$c];
-                    $lv = min($len ?: 155, $H / 2);
+                    $lv = min($len ?: 155, str_starts_with($sku,'VOK-') ? $H : $H / 2);
                     $lh = min($len2 ?: 130, $W);
                     $segs[] = [$x0, $y0, $x0 + $vx * $lv, $y0 + $vy * $lv, $sku];
                     $segs[] = [$x0, $y0, $x0 + $ux * $lh, $y0 + $uy * $lh, $sku];
@@ -4915,6 +4965,10 @@ final class Engine
                     if (!$tilt && $side === 'handle') {
                         // плечи угловых — настоящие детали: не урезаются, пока приводу остаётся хотя бы 50 мм
                         $armT = $legH['corner_th'] ?? $armT;
+                        if (preg_match('/^V(GR|IG)-/',$sku)) {
+                            $armB=155;
+                            foreach ($parts as $ext) if ($ext['sku']==='VIL' && $ext['lock_side']==='handle') $armT+=(float)$ext['part_len'];
+                        }
                         $armB = $legH['corner_bh'] ?? $armB;
                         if ($armT + $armB > $sideLen - 50) {
                             $k = max(0.0, $sideLen - 50) / ($armT + $armB);
@@ -4922,7 +4976,7 @@ final class Engine
                             $armB *= $k;
                         }
                     }
-                    $hp = $sideLen / 2;
+                    $hp = preg_match('/^V(GR|IG)-/',$sku) ? ($sideLen+$armB-$armT)/2 : $sideLen / 2;
                     $room = $sideLen - $armT - $armB;
                     $len = $len > 0 ? max(50, min($len, $room)) : 0;
                     // сторона ручки — снизу вверх: привод от плеча нижней угловой до плеча верхней (короче — по середине между ними)
@@ -4931,6 +4985,7 @@ final class Engine
                 } else {
                     $hp = !$tilt && $side === 'handle' ? $B - $hy : ($tilt && in_array($side, ['top', 'handle'], true) ? $cx - $L : $sideLen / 2);
                     $len = $len > 0 ? min($len, $sideLen - 40) : 0;
+                    if (str_starts_with($sku,'VTA-')) $len=$sideLen;
                     $from = max(0, min($hp - $len / 2, $sideLen - $len));
                 }
                 if ($len > 0) {
@@ -4968,6 +5023,11 @@ final class Engine
                     // Привод по центру ручки — между угловыми переключателями (~140 мм с каждого угла). Длина L в каталоге —
                     // под наибольший размер диапазона; на створке меньше привод «садится» короче, цапфы — пропорционально.
                     $avail = $centered ? max(100, $sideLen - 280) : $sideLen;
+                    if (str_starts_with($sku,'VMK-')) {
+                        $avail=$sideLen-($far['top']??0);
+                        foreach ($parts as $ext) if ($ext['sku']==='VIL' && $ext['lock_side']==='top') $avail-=(float)$ext['part_len'];
+                        $avail=max(1,$avail);
+                    }
                     $k = $len > $avail ? $avail / $len : 1.0;
                     $len = $len > 0 ? min($len, $avail) : $sideLen;
                     if ($centered && !$tilt && $side === 'handle') $from = ($B - $hy) - $len / 2;
@@ -5473,6 +5533,14 @@ final class Engine
      * Штапик под толщину заполнения. Если у системы есть штапики с пометкой «в створку» (conn_kind = sash — у алюминия створка
      * и рама разной глубины, штапики разные): в створку берутся они, в раму и импост — остальные. Пометок нет — как раньше.
      */
+    public static function beads(array $list): array
+    {
+        // При наличии размерных штапиков ПРОПЛЕКС не перекрывать пропуски старым ШТ-58/70.
+        $actual = array_filter($list,fn($a)=>str_starts_with($a['sku'],'PR_4.') && isset($a['glass_from'],$a['glass_to']));
+        if (!$actual) return $list;
+        return array_values(array_filter($list,fn($a)=>!preg_match('/^ШТ-(58|70)(\/32)?$/u',$a['sku'])));
+    }
+
     private function pickBead(int $glassMm): ?array
     {
         $list = $this->roles['bead'] ?? [];
@@ -5494,6 +5562,13 @@ final class Engine
             return null;
         }
         if ($glassMm !== null) {
+            if ($role==='bead' && ($this->sys['brand']??'')==='ПРОПЛЕКС') {
+                $list = self::beads($list);
+                foreach ($list as $a) {
+                    if (isset($a['glass_from'],$a['glass_to']) && $glassMm >= $a['glass_from'] && $glassMm <= $a['glass_to']) return $a;
+                }
+                if (array_filter($list,fn($a)=>str_starts_with($a['sku'],'PR_4.'))) throw new HttpException("Нет штапика для {$this->sys['name']} под заполнение $glassMm мм. Выберите совместимую толщину.",422);
+            }
             if ($role==='bead' && str_starts_with($this->sys['code']??'','AH-')) {
                 $matches=array_filter($list,fn($a)=>isset($a['glass_from'],$a['glass_to']) && $a['glass_from']<=$glassMm && $glassMm<=$a['glass_to']);
                 if ($matches) {

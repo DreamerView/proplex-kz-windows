@@ -7701,3 +7701,12 @@ dialog.pvc-thresholds .setting {font-size:12px}
  .material-order .mo-count-col{width:72px}
  .material-order .mo-table .part-cell{padding-inline:1px}
 }
+
+/* Узкий притвор, шов по краю наплава. */
+.ctor .drawing .sash-lip .prof-edge{opacity:.16}
+.ctor .drawing .sash-lip .prof-strip{opacity:.19}
+.ctor .drawing .sash-lip .prof-outline{stroke:#252321;stroke-opacity:.48;stroke-width:.72}
+.ctor .drawing .sash-lip .miter-seam{stroke:#28231f;stroke-opacity:.54;stroke-width:.7}
+.ctor .drawing .sash-lip .bead-outer{stroke-opacity:.56}
+.ctor .drawing .sash-lip .sash-gap{fill:#38332d;fill-opacity:.76}
+.series-note{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:var(--c-surface);font-size:12px;padding:6px 10px;border:1px solid var(--c-primary);border-radius:6px;pointer-events:none;z-index:5}

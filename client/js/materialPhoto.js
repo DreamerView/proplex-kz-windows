@@ -1,3 +1,4 @@
+import {vhsPhoto} from './hwkit/vhs.js';
 import {sectionOf,drawing} from './proplex.js';
 import {partIcon,agbLook} from './hwkit/parts.js';
 // ПРОПЛЕКС BASIS, ссылки по артикулам из каталога производителя.
@@ -41,6 +42,9 @@ const hardware=new Map(Object.entries({
 }));
 export function materialPhoto(sku,full=false,name='',slot=''){
   const key=String(sku||'').trim().toUpperCase();
+  const vhs=vhsPhoto(key);
+  if(vhs)return vhs;
+  if(/^VGMD-/.test(key))return example(key,name,'mid_press');
   const hit=sectionOf(key,name),px=hit?.part;
   if(px)return {kind:hit.example?"Пример сечения · точный артикул в буклете не найден":(px.img?'Иллюстрация':'Схема')+' ПРОПЛЕКС · 2025 · лист '+px.page,src:drawing(px),model:!!px.polys};
   if(sections.has(key)){

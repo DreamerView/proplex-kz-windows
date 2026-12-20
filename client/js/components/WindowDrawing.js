@@ -415,12 +415,12 @@ export default {
             <rect :x="c.light.x + 3" :y="c.light.y + 3" :width="c.light.w - 6" :height="c.light.h - 6" class="rebate-seal"/>
             <rect v-for="(p, i) in c.no_hw ? [] : c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"><title>{{ keeperTitle(p) }}</title></rect>
           </template>
-          <g :transform="sashTf(c)" :class="{ 'sash-open': openK(c) > 0 }">
+          <g :transform="sashTf(c)" :class="{ 'sash-open': openK(c) > 0, 'sash-lip': c.sash && lipView(c) }">
             <template v-if="c.sash">
               <!-- Изнутри створка перекрывает раму на нахлёст; снаружи рама закрывает край — видна только часть створки, штапика нет -->
               <rect v-if="!noGlass" v-bind="gapRect(c)" class="sash-gap"/>
               <!-- Изнутри створка выступает над рамой (тень на раму), снаружи утоплена в проём (тень от рамы на створку) -->
-              <rect v-if="lipView(c) && !compact && !bare" v-bind="sashOuter(c)" class="sash-raise"/>
+
               <g v-for="s in sashBand(c).sides" @click="$emit('inspect',c.type.startsWith('door_out')?'sash_out':'sash')" :key="'s' + s.side">
                 <polygon :points="s.points" :fill="color" class="face"/>
                 <polygon v-if="wood" :points="s.points" :fill="'url(#' + uid + (s.side === 't' || s.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
@@ -448,6 +448,7 @@ export default {
               <g v-if="g.kind!=='facade' && (c.bead_out ? outside : !outside)" class="bead" @click="$emit('inspect','bead')">
                 <g v-for="sd in beadBand(p.rect).sides" :key="'b' + sd.side">
                   <polygon :points="sd.points" :fill="color" class="face"/>
+                  <polygon v-if="wood" :points="sd.points" :fill="'url(#' + uid + (sd.side === 't' || sd.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
                   <polygon :points="sd.points" :fill="'url(#' + uid + 'bead' + sd.side + ')'" class="prof-edge"/>
                 </g>
                 <polygon v-for="(st, k) in compact ? [] : profileStrips(beadBand(p.rect), PROFILE.bead)" :key="'bs' + k" :points="st.points" :fill="st.fill" class="prof-strip"/>
@@ -1032,7 +1033,7 @@ export default {
     };
     /** Щель между створкой и рамой; снаружи — глубже (тень от рамы на створке). */
     const gapRect = (c) => {
-      const r = sashOuter(c), d = lipView(c) ? 1.5 : 5;
+      const r = sashOuter(c), d = lipView(c) ? 1 : 5;
       return { x: r.x - d, y: r.y - d, width: r.width + 2 * d, height: r.height + 2 * d };
     };
 

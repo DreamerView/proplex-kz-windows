@@ -36,7 +36,7 @@ import { RAL, ralCode, ralHex, ralName } from '../ral.js';
 import { ALU_GROUPS, ALU_TEMPLATES, DOOR_SETS, doorSetRows } from '../aluTemplates.js';
 import { PVC_GROUPS, PVC_SIZES, sizedTpl } from '../pvcTemplates.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
-  joinUnits, refreshGaps, unitAt, splitFrameAt, pipeAdapter, connectorGap, gapSum, syncGaps, connAngle, mirrorConstruction } from '../construction.js';
+  switchSeries, joinUnits, refreshGaps, unitAt, splitFrameAt, pipeAdapter, connectorGap, gapSum, syncGaps, connAngle, mirrorConstruction } from '../construction.js';
 
 // Объёмные виды (поворот / 3D и «Живой») — отдельными файлами, когда их открыли: страница расчёта грузится легче
 const loadTurn = () => import('../components/ProductTurn.js');
@@ -844,6 +844,7 @@ export default {
             <small v-if="glassDepths">Стеклопакет {{ glassDepths }} мм</small>
             <small v-if="isFacadeSystem && curSys?.glass_max">Допуск системы {{curSys.glass_min}}–{{curSys.glass_max}} мм</small>
           </aside>
+          <span class="series-note" v-if="seriesNote" role="status">{{seriesNote}}</span>
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
           <!-- Что считаем: ПВХ или алюминий — крупно в углу чертежа, чтобы не перепутать -->
           <span v-if="matBadge" class="mat-badge" :class="'mat-badge--' + matBadge.k" :title="matBadge.k === 'alu' ? 'Считается алюминий: ' + matBadge.sys : 'Считается ПВХ-профиль: ' + matBadge.sys">
@@ -2317,7 +2318,7 @@ export default {
           if (n?.system_id) id = n.system_id;
         }
       }
-      const s = catalog.value.systems.find((x) => x.id === id);
+      const s = catalog.value.systems.find((x) => +x.id === +id);
       return s ? [+s.glass_min, +s.glass_max, s.name, doroFit(s.code,0)?.spans ?? (s.glass_spans?.length ? s.glass_spans : null)] : null;
     }
     /** Системы деревом для выбора: бренд → его оконные системы; двери — отдельными группами. */
@@ -2713,18 +2714,16 @@ export default {
         const r = await capi.calc(withMk(c.value, mk));
         // Пока считали, открыли другое изделие списка — ответ в его карточку, на экран не выводим
         if (owner !== activeProd()) { if (owner) cacheRes(owner, r, body, mk); return; }
-        if (my === seq && calcDue && result.value && body !== JSON.stringify(c.value)) {
+        if (my === seq && body !== JSON.stringify(c.value)) {
           sentJson = '';
           return;
         }
-        if (my < shownSeq) return;   // опоздал: уже показан ответ на более новое изделие
+        if (my !== seq || my < shownSeq) return;   // опоздал: уже показан ответ на более новое изделие
         shownSeq = my;
-        // Цена, спецификация, окна деталей — сразу, не дожидаясь последнего запроса; чертёж — только по последнему
-        // (промежуточный ответ иначе вернул бы только что перетащенный импост на старое место)
-        result.value = my === seq || !result.value ? r : { ...r, geometry: result.value.geometry };
-        resBody = my === seq ? body : '';
+        // Одна версия результата для чертежа, закупки и карты раскроя.
+        result.value = r;
+        resBody = body;
         resMk = mk;
-        if (my !== seq) return;      // изделие уже снова поменяли: размеры по проёму и выбор — по последнему ответу
         calcFailed = false;
         lastGood.value = body;       // ровно то, что посчитано
         stale.value = calcDue;       // за время запроса поменяли ещё — ждём следующий
@@ -2748,7 +2747,7 @@ export default {
           if (live.length !== multi.value.length) multi.value = live.length > 1 ? live : [];
         }
       } catch (e) {
-        if (my === seq && owner === activeProd()) { error.value = e.message; calcFailed = true; stale.value = false; }
+        if (my === seq && owner === activeProd()) { error.value = e.message; calcFailed = true; stale.value = true; }
       } finally {
         if (my === seq) busy.value = false;
       }
@@ -2953,7 +2952,13 @@ export default {
       if (n && isDoor(n.sash)) return +(c.value?.door_hardware_id || catalog.value?.settings?.default_door_hardware_id || 0);
       return +(n?.hardware_id || c.value?.hardware_id || 0);
     });
-    const sashHwParams = computed(() => (catalog.value?.hw_params || {})[sashHwId.value] || []);
+    const sashHwParams = computed(() => {
+      const params=(catalog.value?.hw_params || {})[sashHwId.value] || [];
+      if(!params.some(p=>p.code==='vhcorner'))return params;
+      const t=selNode.value?.sash||'';
+      const show=t==='tilt'?['axis','cover','vhstay']:t.startsWith('turn_')?['axis','cover','vhturn','vhpress','vhh']:null;
+      return params.filter(p=>show?show.includes(p.code):!['vhstay','vhturn'].includes(p.code));
+    });
     /** «Авто»: что будет без выбора — из опций клиента (from_opt) или по умолчанию. */
     function hwParamAuto(p) {
       // дорнмасс двери: у профильной системы может быть свой («Профильные системы» → «Параметры» → «Фурнитура»)
@@ -3200,6 +3205,11 @@ export default {
         const [id,axis]=select.value.split(':');
         if(!(+id>0)||orderLocked.value){select.value=profileValue.value;return;}
         const changed=+c.value.system_id!==+id;
+        if(changed && !c.value.item) {
+          const sys=catalog.value.systems.find(x=>+x.id===+id);
+          try { switchSeries(c.value,catalog.value,curSys.value,sys,jointFits); }
+          catch(e){select.value=profileValue.value;window.alert(e.message);return;}
+        }
         c.value.system_id=+id;
         if(axis==='9'||axis==='13')setGroove(axis,String((catalog.value?.systems || []).find(s=>+s.id===+id)?.hw_axis||''));
         else if(changed && (c.value.hw_params?.axis || axisBtn.value?.mixed))setGroove('', '');
@@ -3551,7 +3561,7 @@ export default {
       return [...map.values()];
     });
     // Смена профильной системы — показываем, как изменились ширины рамы/створки/импоста
-    const profileChange = ref('');
+    const profileChange = ref(''), seriesNote = ref('');
     const legendFlash = ref(false);
     let lastProf = null;
     watch(() => result.value?.geometry && [result.value.system.name, result.value.geometry.frame_h, result.value.geometry.sash_h, result.value.geometry.mullion_h], (now) => {
@@ -4240,6 +4250,7 @@ export default {
     const scopeQty = computed(() => scopeSrc.value.reduce((a, x) => a + x.q, 0));
     /** Раскрой на выбранный объём: одно изделие — как посчитал сервер; несколько штук или весь расчёт — общий, по всем отрезкам. */
     const cutsScoped = computed(() => {
+      if(stale.value || busy.value)return [];
       if (scopeNow.value === 'one') return result.value?.cuts || [];
       const set = catalog.value?.settings || {}, kerf = +(set.saw_kerf ?? 4), tA = +(set.bar_trim ?? 0), tB = +(set.bar_trim_end ?? set.bar_trim ?? 0), remMin = +(set.remnant_min ?? 0);
       const map = new Map();
@@ -4321,7 +4332,7 @@ export default {
     const materialPhotos=reactive(new Map());
     onBeforeUnmount(()=>{for(const url of materialPhotos.values())URL.revokeObjectURL(url);});
     function openMaterials(){
-      if (busy.value || stale.value || dealer) return;
+      if (busy.value || stale.value || calcFailed || dealer) return;
       priceEdit.value=null;
       const prefix=dealOrder.value?.number ? orderLabel(dealOrder.value.number)+' · ' : '';
       const title=scopeNow.value==='all'?'Весь расчёт':meta.name||'Изделие';
@@ -5621,7 +5632,7 @@ export default {
     }
     const hwFor = (kind) => {
       const a = sysAccess.value, cur = [c.value?.hardware_id, c.value?.door_hardware_id];
-      return (catalog.value?.hardware || []).filter((h) => (kind === 'door') === (h.kind === 'door') && (!a?.hardware.length || a.hardware.includes(h.id) || cur.includes(h.id)));
+      return (catalog.value?.hardware || []).filter((h) => (kind === 'door') === (h.kind === 'door') && (!a?.hardware.length || a.hardware.map(Number).includes(+h.id) || cur.map(Number).includes(+h.id)));
     };
     const glassList = computed(() => (catalog.value?.glass || []).filter((g) => !sysAccess.value?.glass_off.includes(g.id) || g.id === c.value?.glass_id));
     /** Название выбранного типа открывания — под рядом значков. */
@@ -5637,33 +5648,40 @@ export default {
       const a = sysAccess.value;
       if (!a?.hardware.length || !c.value || swapping) return;
       const hw = catalog.value.hardware.filter(h=>!hwBlocked(h));
-      const pick = (kind, cur) => (a.hardware.includes(cur) ? cur : (hw.find((h) => h.id === a.default_hw && (h.kind === 'door') === (kind === 'door')) || hw.find((h) => a.hardware.includes(h.id) && (h.kind === 'door') === (kind === 'door')))?.id ?? cur);
+      const pick = (kind, cur) => (a.hardware.map(Number).includes(+cur) ? cur : (hw.find((h) => h.id === a.default_hw && (h.kind === 'door') === (kind === 'door')) || hw.find((h) => a.hardware.map(Number).includes(+h.id) && (h.kind === 'door') === (kind === 'door')))?.id ?? cur);
       if (c.value.hardware_id) c.value.hardware_id = pick('window', c.value.hardware_id);
       if (c.value.door_hardware_id) c.value.door_hardware_id = pick('door', c.value.door_hardware_id);
     });
-    // Алюминий: сменили систему, а заполнение (изделия или ячейки) не встаёт в её штапики — берём ближайшее подходящее
-    // (того же вида стекла, если есть; затем ближе по толщине). У ПВХ и у блоков со своей системой заполнение не трогаем.
+    // При смене системы, а заполнение (изделия или ячейки) не встаёт в её штапики — берём ближайшее подходящее
+    // (того же вида стекла, если есть; затем ближе по толщине). У блоков с другой системой заполнение не трогаем.
     watch(() => c.value?.system_id, () => {
-      if (!c.value || swapping || !isAluSystem.value) return;
+      if (!c.value || swapping || c.value.item) return;
       const spans = doroFit(curSys.value?.code,0)?.spans ?? curSys.value?.glass_spans;
       if (!spans?.length) return;
-      const ok = (g) => spans.some((r) => +g.thickness >= r[0] && +g.thickness <= r[1]);
+      const ok = (g) => !sysAccess.value?.glass_off?.includes(g.id) && +g.thickness>=+curSys.value.glass_min && +g.thickness<=+curSys.value.glass_max && spans.some((r) => +g.thickness >= r[0] && +g.thickness <= r[1]);
+      const swapped=new Set();
       const fit = (id) => {
-        const cur = catalog.value.glass.find((g) => g.id === id);
-        if (!cur || cur.kind === 'panel' || ok(cur)) return id;
+        const cur = catalog.value.glass.find((g) => +g.id === +id);
+        if (!cur || ok(cur)) return id;
         const best = glassList.value.filter((g) => g.kind === cur.kind && +g.active !== 0 && ok(g))
           .sort((x, y) => (x.subgroup === cur.subgroup ? 0 : 1) - (y.subgroup === cur.subgroup ? 0 : 1)
             || Math.abs(x.thickness - cur.thickness) - Math.abs(y.thickness - cur.thickness) || y.thickness - x.thickness)[0];
+        if(best)swapped.add(cur.thickness+' → '+best.thickness+' мм');
         return best ? best.id : id;
       };
       if (c.value.glass_id) c.value.glass_id = fit(c.value.glass_id);
       const walk = (n) => {
-        if (!n || n.system_id) return;
+        if (!n || (n.system_id && +n.system_id!==+c.value.system_id)) return;
         if (n.glass_id) n.glass_id = fit(n.glass_id);
         for (const ch of n.children || []) walk(ch);
         for (const ch of n.inner?.children || []) walk(ch);
       };
       walk(c.value.root);
+      if(swapped.size) {
+        const text='Заполнение заменено по штапику · '+[...swapped].join(', ');
+        seriesNote.value=text;
+        setTimeout(()=>{if(seriesNote.value===text)seriesNote.value='';},9000);
+      }
     });
     const OPEN_KINDS = [
       { base: 'fixed', label: 'Глухая', title: 'Глухое остекление' },
@@ -7814,7 +7832,7 @@ export default {
       load();
     });
 
-    return { materialPhotos, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { materialPhotos, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

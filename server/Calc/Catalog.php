@@ -211,6 +211,31 @@ final class Catalog
         return null;
     }
 
+    /** Только проверенные аналоги. У 45 и 120 мм нет прямой пары. */
+    public function forSeries(array $a, array $sys): ?array
+    {
+        if ((!$a['system_id'] || (int)$a['system_id']===(int)$sys['id']) &&
+            (!$a['fit_brand'] || $a['fit_brand']===($sys['brand']??'')) &&
+            (!$a['fit_depth'] || (int)$a['fit_depth']===(int)$sys['depth_mm'])) return $a;
+        if ($a['fit_brand']!=='ПРОПЛЕКС' || ($sys['brand']??'')!=='ПРОПЛЕКС') return null;
+        foreach (self::SERIES as $pair) {
+            $sku = $pair[(int)$sys['depth_mm']] ?? null;
+            if (!$sku || !in_array($a['sku'],$pair,true)) continue;
+            foreach ($this->rows('articles') as $b) {
+                if ($b['sku']===$sku && $b['role']==='addon' && $b['fit_brand']===$a['fit_brand']
+                    && (int)$b['fit_depth']===(int)$sys['depth_mm'] && $b['conn_kind']===$a['conn_kind']
+                    && (!$b['system_id'] || (int)$b['system_id']===(int)$sys['id'])) return $b;
+            }
+        }
+        return null;
+    }
+
+    private const SERIES = [
+        [58=>'PR 5.044',70=>'352'], [58=>'PR 5.021',70=>'PR 5.021.70'],
+        [58=>'PR 5.056',70=>'PR 5.068.70'], [58=>'PR 5.022',70=>'PR 5.015.70'],
+        [58=>'PR 5.058',70=>'355'], [58=>'PR 5.035',70=>'PR 5.035.70'], [58=>'546',70=>'362'],
+    ];
+
     public static function addonSteelQty(array $a): int
     {
         return ($a['fit_brand'] ?? '') === 'ПРОПЛЕКС' && ($a['sku'] ?? '') === '147' ? 2 : 1;
@@ -486,7 +511,7 @@ final class Catalog
     public function glassSpans(int $systemId): array
     {
         $r = [];
-        foreach ($this->rows('articles') as $a) {
+        foreach (Engine::beads($this->articlesForSystem($systemId)['bead'] ?? []) as $a) {
             if ((int)$a['system_id'] === $systemId && $a['role'] === 'bead' && $a['glass_from'] !== null && $a['glass_to'] !== null) $r[] = [(int)$a['glass_from'], (int)$a['glass_to']];
         }
         sort($r);
@@ -609,7 +634,7 @@ final class Catalog
         }
         return [
             // glass_spans — у алюминия: под какие толщины есть штапик (карманы идут с разрывами: 18–22, 23–26, 30–34…)
-            'systems' => array_map(fn($s) => $s + (($s['material'] ?? 'pvc') === 'alu' ? ['glass_spans' => $this->glassSpans((int)$s['id'])] : []),
+            'systems' => array_map(fn($s) => $s + ['glass_spans' => $this->glassSpans((int)$s['id'])],
                 $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'seal_rules', 'bead_table', 'hw_axis', 'door_backset', 'material', 'thermal'])),
             'hw_kits' => $pick($this->hwKits(), ['id', 'name', 'brand', 'opening', 'kg_to', 'kg_2', 'price', 'price_black']),
             'coatings' => $pick($this->coatings(), ['id', 'name', 'kind', 'hex', 'price_mode', 'price']),
@@ -650,6 +675,7 @@ final class Catalog
             'install_services' => $pick($this->installServices(), ['id', 'name', 'unit', 'price', 'per', 'qty', 'note']),
             // Откосы: виды панелей (сэндвич, ПВХ…) — выбор в конструкторе
             'slopes' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'slope' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name', 'price']),
+            'addon_series' => self::SERIES,
             'addons' => $pick($addons, ['metal', 'id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in', 'fit_brand', 'fit_depth', 'system_id']),
             // Профили рамы и импоста алюминиевых систем, где их больше одного: точечная замена у элемента (правая кнопка в конструкторе)
             'profile_alts' => (function () {

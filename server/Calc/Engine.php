@@ -1803,7 +1803,9 @@ final class Engine
         }
         $mq = str_starts_with($s['code'] ?? '', 'AH-MQMK50-');
         $cfg = $this->c['extras']['facade_design'] ?? [];
-        if (!$mq || !is_array($cfg) || ($cfg['system'] ?? '') !== $s['code'] || !empty($this->c['root']['join'])) $cfg = [];
+        $gf67 = $s['code']==='GF50-STD';
+        if ($gf67 && is_array($cfg)) $cfg=array_intersect_key($cfg,['levels'=>1,'system'=>1]);
+        if ((!$mq && !$gf67) || !is_array($cfg) || ($cfg['system'] ?? '') !== $s['code'] || !empty($this->c['root']['join'])) $cfg = [];
         $levels = trim((string)($cfg['levels'] ?? ''));
         $levels = $levels === '' ? [] : preg_split('/[ ,;]+/', $levels);
         if (count($levels)>40) throw new HttpException('Слишком много стыков стоек',422);
@@ -1813,7 +1815,7 @@ final class Engine
         $levels = array_map(fn($v)=>$y+$h-(int)$v, $levels);
         sort($levels,SORT_NUMERIC);
         if (count(array_unique($levels)) !== count($levels)) throw new HttpException('Отметки стыков повторяются',422);
-        if ($h>6000 && (!$mq || !empty($this->c['root']['join']))) throw new HttpException('Высокий фасад доступен отдельным изделием MQ-MK50',422);
+        if ($h>6000 && ((!$mq && !$gf67) || !empty($this->c['root']['join']))) throw new HttpException('Высокий фасад доступен отдельным изделием MQ-MK50 или GF50',422);
         if ($h>6000 || $levels || !empty($cfg['cross']) || !empty($cfg['depth']))
             $this->warnOnce('Предварительный фасад. Сверьте статику, опоры, вставки и зазоры по проекту. Стык делит стойку, крышку и прижим без зазора. Монтажный комплект стыка отдельно.');
         [, $ta,$tb] = CutOptimizer::saw($this->set,true);
@@ -1842,6 +1844,7 @@ final class Engine
                 }
             }
             if ($this->sys['code']==='GF50-STD' && $art) {
+                if ($v && $len>CutOptimizer::whipFor($art,$this->set)-$ta-$tb) throw new HttpException('GF50 · укажите отметки стыков стоек в пределах хлыста с торцовкой',422);
                 $gfBars[]=[$v,$art['sku'],$face];
                 if (!$v) $this->gf50Joint($art['sku'],2);
             }

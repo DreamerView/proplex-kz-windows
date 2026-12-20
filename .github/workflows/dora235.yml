@@ -17,6 +17,7 @@ jobs:
           mysql -uroot -proot -e 'CREATE DATABASE dora_test CHARACTER SET utf8mb4'
           printf '%s\n' DB_HOST=127.0.0.1 DB_PORT=3306 DB_DATABASE=dora_test DB_USERNAME=root DB_PASSWORD=root DB_PREFIX=pw_ > .env
           php bin/setup.php --install || { tail -20 storage/logs/php-error.log; exit 1; }
+          php tests/project67.php || { tail -10 storage/logs/php-error.log; exit 1; }
           node tests/dora-integration.mjs || { tail -20 storage/logs/php-error.log; exit 1; }
           node tests/doro-check.mjs
           node tests/quick-material.mjs

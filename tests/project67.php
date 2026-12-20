@@ -1,0 +1,16 @@
+<?php
+require 'server/bootstrap.php';
+if(App\Env::get('DB_DATABASE')!=='dora_test'||App\Env::get('DB_HOST')!=='127.0.0.1')exit(2);
+$cat=(new App\Calc\Catalog())->forClient();
+echo 'Glass ',json_encode(array_column($cat['glass'],'thickness')),"\n";
+echo 'Systems ',implode(' ',array_column($cat['systems'],'code')),"\n";
+foreach (['Dora','AL HAUSE'] as $v){
+ try{
+ $t=microtime(true);
+ $id=App\Project67::create($v)['id'];
+ $q=App\Database::pdo()->query('SELECT COUNT(*),SUM(quantity) FROM pw_calculations WHERE order_id='.(int)$id)->fetch(PDO::FETCH_NUM);
+ if((int)$q[0]!==170||(int)$q[1]!==794||App\Project67::create($v)['id']!==$id)throw new Exception('count');
+ echo 'Passed ',$v,' ',microtime(true)-$t,"\n";
+ }catch(Throwable $e){echo 'Exception ',$v,' ',$e->getMessage(),' ',$e->getFile(),' ',$e->getLine(),"\n";$fail=true;}
+}
+exit(isset($fail)?1:0);

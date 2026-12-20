@@ -1,0 +1,34 @@
+name: Dora 234 public verification
+on:
+  push:
+    branches: [work/dora234-public]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import urllib.request,json,re,time
+          def get(path):
+              with urllib.request.urlopen('https://win.proplex.kz'+path,timeout=20) as r:
+                  return r.read().decode()
+          for i in range(7):
+              try:
+                  html=get('/calc')
+                  info=json.loads(get('/api/health'))
+                  print('Release',info.get('version'),'DB OK',info.get('database')=='ok','Update error',info.get('update_error'),flush=True)
+                  if info.get('version')=='b50c354' and info.get('database')=='ok' and not info.get('update_error'):
+                      base=re.search(r'(/v/[\w.-]+)/client/css/app.css',html)[1]+'/client/js/'
+                      assert 'openDoraExample' in get(base+'views/ConstructorView.js')
+                      assert 'gf50_joint' in get(base+'components/DoraCatalog.js')
+                      assert 'shortCuts' in get(base+'components/CutBar.js')
+                      data=get(base+'doraExamples.js')
+                      assert [data.count(' '+k+"('") for k in ['facade','win','door']]==[5,6,4]
+                      print('15 templates, GF50 joints and cut labels published')
+                      break
+              except Exception as e: print(type(e).__name__,getattr(e,'code',None),flush=True)
+              time.sleep(13)
+          else: raise RuntimeError('Check public release')
+          PY

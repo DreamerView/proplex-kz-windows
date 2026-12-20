@@ -16,12 +16,14 @@ for(const hw of catalog.hardware.filter(s=>s.kind==='window'&&/VHS|Футуру�
  c.height+=1600-base.h;
  const x=cell(),k=x.hw_kit;
 
- if(!k.grip)continue;
- for(const side of ['r','l'])for(const delta of [-150,150,0,900]){
+ assert(k.grip);
+ for(const side of ['r','l']){
+   c.root.sash='tilt_turn_'+side;c.root.gripOffset=0;const ref=cell().hw_kit;
+   for(const delta of [-150,150,0,900]){
    c.root.sash='tilt_turn_'+side;c.root.gripOffset=delta;
    const y=cell(),b=y.hw_kit,s=y.sash,p=b.grip.plan;
    console.log('Grip',hw.name,side,delta,JSON.stringify(p||b.grip.note),s.h,s.handle?.y);
-   if(delta===0||delta===900){assert(!p);assert.deepEqual(b.items.map(i=>i.sku),k.items.map(i=>i.sku));continue}
+   if(delta===0||delta===900){assert(!p);assert.deepEqual(b.items.map(i=>i.sku),ref.items.map(i=>i.sku));continue}
    assert(p);
    assert.equal(p.g,800+delta);
    assert.equal(p.length+p.top+p.bottom,p.stock);
@@ -31,6 +33,9 @@ for(const hw of catalog.hardware.filter(s=>s.kind==='window'&&/VHS|Футуру�
    assert.equal(s.locks.filter(l=>l[2]?.sku===p.ext).length,1);
    assert.equal(s.locks.filter(l=>l[2]?.sku===p.drive).length,b.items.find(i=>i.sku===p.drive).locks);
    assert(sashKit(y).kit.some(i=>i.sku===p.ext));
-   assemblyScheme(sashKit(y));
+   assert.doesNotMatch(assemblyScheme(sashKit(y)).svg,/NaN|undefined/);
+   assert(s.locks.some(l=>l[2]?.sku===p.ext && l[2]?.k));
+   }
  }
 }
+assert(catalog.hardware.filter(s=>s.kind==='window'&&/VHS|Футурус|Futur/i.test(s.name)).length>=2);

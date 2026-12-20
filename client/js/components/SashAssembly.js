@@ -1,3 +1,4 @@
+import GripPanel from './GripPanel.js';
 import TransomPanel from './TransomPanel.js';
 import MaterialPhoto from './MaterialPhoto.js';
 /**
@@ -66,7 +67,7 @@ const shortName = (name) => {
 
 export default {
   name: 'SashAssembly',
-  components:{MaterialPhoto,TransomPanel},
+  components:{MaterialPhoto,TransomPanel,GripPanel},
   props: {
     photos:Map, focusSku:String,
     cells: { type: Array, default: () => [] },
@@ -107,6 +108,7 @@ export default {
             <small class="muted">клик — выбрать · Delete — убрать · 2× клик — заменить</small>
           </span>
         </div>
+        <GripPanel v-if="!full && kitNow?.grip" :kit="kitNow" :locked="!editable" @change="act('grip',{value:$event})"/>
         <TransomPanel v-if="!full" :kit="kitNow" :locked="!editable" @change="act('transom',{value:$event})"/>
         <Teleport to="body" :disabled="!full">
         <div :class="{ 'asm-full': full }" @click.self="full = false">
@@ -426,7 +428,7 @@ export default {
     });
     watch(() => pop.value && popRow.value?.id, () => pop.value && lift(pop, popEl));
     watch(() => adding.value && adding.value.row?.id, () => adding.value && lift(adding, addEl));
-    const edited = computed(() => !!(props.nodeAt?.(now.value.path)?.transom || now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited || i.flip)));
+    const edited = computed(() => !!(props.nodeAt?.(now.value.path)?.gripOffset || props.nodeAt?.(now.value.path)?.transom || now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited || i.flip)));
     function pick(e) {
       if (moved) { moved = false; return; }
       if (!props.editable) return;

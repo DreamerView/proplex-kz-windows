@@ -167,7 +167,7 @@ export default {
       }
       for(const d of list){
         const page=el(doc.body,'section');el(page,'h2',title(d));el(page,'p',day+' · '+props.label);
-        if(pics.value && d.on.some(r=>photo(r)?.startsWith('data:image/svg') && !r.name?.startsWith('Металл')))el(page,'p','Синим показано расположение детали ПВХ. Схемы приведены для ориентира.');
+        if(pics.value && d.on.some(r=>photo(r)?.startsWith('data:image/svg') && !r.name?.startsWith('Металл')))el(page,'p','Схемы и примеры фурнитуры даны для ориентира. Сверяйте артикул.');
         const table=el(page,'table'),head=el(el(table,'thead'),'tr'),body=el(table,'tbody');
         if(pics.value)el(head,'th','Фото').className='mo-pic';
         header().forEach((h,i)=>{el(head,'th',h).className=columns[i];});

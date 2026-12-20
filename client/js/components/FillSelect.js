@@ -12,7 +12,7 @@ export default {
   props: { value: { default: null }, glass: { type: Array, required: true }, inherit: { type: Boolean, default: true },
     /** У выбранных ячеек разные заполнения — показать «разные», а не «как у изделия». */
     mixed: { type: Boolean, default: false },
-    /** [мин, макс, система] — толщины, которые принимает система; остальные видны, но неактивны. */
+    /** [мин, макс, система] — толщины, которые принимает система; неподходящие скрыты. */
     range: { type: Array, default: null } },
   emits: ['pick'],
   template: `
@@ -23,7 +23,9 @@ export default {
         <span class="fsel__txt muted" v-else>{{ mixed ? 'разные' : 'как у изделия' }}</span>
         <span class="fsel__caret">▾</span>
       </button>
-      <div v-if="open" class="fsel__pop" @keydown.esc="open = false">
+      <dialog ref="popup" class="fsel__pop" aria-label="Подбор заполнения" @click.self="close" @keydown.stop @cancel.prevent="close">
+        <div v-if="open" class="fill-body">
+        <div class="qc-title"><b>Заполнение</b><button type="button" autofocus @click="close">Закрыть</button></div>
         <div class="fsel__top">
           <input ref="q" v-model.trim="q" placeholder="Поиск: бронза, 4-16-4, кризет…">
           <div class="fsel__th">
@@ -51,11 +53,12 @@ export default {
               </div>
             </template>
           </template>
-          <p v-if="!tree.length" class="muted small fsel__empty">Ничего не найдено</p>
+          <p v-if="!tree.length" class="muted small fsel__empty">{{compatible.length?'Ничего не найдено':'Нет совместимых заполнений'}}</p>
         </div>
-        <div v-if="range" class="fsel__range">{{ range[2] }}: подходит {{ spansText }} мм, остальные — серые</div>
-        <div class="fsel__foot muted">число — толщина, мм · <sup>2к</sup> — двухкамерный · наведите — формула и цена</div>
+        <div v-if="range && spansText" class="fsel__range">{{ range[2] }}: подходит {{ spansText }} мм</div>
+        <div class="fsel__foot muted">число — толщина, мм · СПО — однокамерный · СПД — двухкамерный · наведите — формула и цена</div>
       </div>
+      </dialog>
     </div>
   `,
   data: () => ({ open: false, q: '', th: null, opened: {} }),
@@ -64,12 +67,13 @@ export default {
     spansText() { const r = this.range; return !r ? '' : r[3] ? r[3].map((x) => (x[0] === x[1] ? x[0] : x[0] + '–' + x[1])).join(', ') : r[0] + '–' + r[1]; },
     why() { return this.range ? `не подходит: ${this.range[2]} принимает заполнение ${this.spansText} мм` : ''; },
     cur() { return this.glass.find((g) => g.id == this.value) || null; },
-    thicknesses() { return [...new Set(this.glass.map((g) => +g.thickness))].sort((a, b) => a - b); },
+    compatible() { return this.glass.filter(g=>this.fits(g)); },
+    thicknesses() { return [...new Set(this.compatible.map((g) => +g.thickness))].sort((a, b) => a - b); },
     /** Дерево: группа → подгруппа (вид) → позиции по толщине. */
     tree() {
       const q = this.q.toLowerCase();
       const out = new Map();
-      for (const g of this.glass) {
+      for (const g of this.compatible) {
         if (this.th && +g.thickness !== this.th) continue;
         if (q && ![g.name, g.formula, g.category, g.subgroup].join(' ').toLowerCase().includes(q)) continue;
         const cat = g.category || (g.kind === 'panel' ? 'Сэндвич-панели' : 'Стеклопакеты');
@@ -102,15 +106,13 @@ export default {
       this.opened = { ...this.opened, [name]: !this.isOpen(grp) };
     },
     toggle() {
-      this.open = !this.open;
-      if (this.open) this.$nextTick(() => this.$refs.q?.focus());
+      this.q=''; this.th=null; this.open=true;
+      this.$nextTick(()=>this.$refs.popup?.showModal());
     },
+    close() { this.$refs.popup.close(); this.open=false; },
     pick(id) {
+      this.close();
       this.$emit('pick', id);
-      this.open = false;
     },
-    outside(e) { if (this.open && !this.$el.contains(e.target)) this.open = false; },
   },
-  mounted() { document.addEventListener('mousedown', this.outside); },
-  beforeUnmount() { document.removeEventListener('mousedown', this.outside); },
 };

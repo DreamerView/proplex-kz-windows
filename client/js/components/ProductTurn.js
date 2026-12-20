@@ -104,6 +104,10 @@ export default {
         const r = box.value?.getBoundingClientRect();
         if (!r) return;
         // Высота сцены — по своему окну (в конструкторе оно ровно по чертежу): сцена ×0.8 + поля и подпись ≈ 104 px
+        if (box.value.closest('.ctor--focus')) {
+          avail.value = { w: Math.max(100,r.width-38)/0.8, h: Math.max(100,r.height-104)/0.8 };
+          return;
+        }
         const byBox = r.height > 0 ? (r.height - 104) / 0.8 : 640;
         avail.value = { w: Math.max(200, r.width - 40), h: Math.max(160, Math.min(byBox, window.innerHeight * 0.62, 640)) };
       };

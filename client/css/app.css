@@ -7327,3 +7327,26 @@ html[data-theme="mono"] :is(.qc-views,.quick-material,.quick-fields .qc-ribbon >
  .ctor .quick-fields.ctor-bar .ctor-bar__main:has(.bar-f--sys) {grid-template-columns:92px minmax(0,1fr)}
  .ctor .quick-fields.ctor-bar .ctor-bar__main:not(:has(.bar-f--sys)) .qc-size {grid-column:1/-1}
 }
+
+/* Развёрнутая рабочая область */
+body:has(.ctor--focus) {overflow:hidden}
+.shell:has(.ctor--focus) .topbar,.ctor--focus > :is(.quick-fields,.ctor-side),.ctor--focus > .stage > :is(.stage__bar,.stage-legend,.sketch-memo),.ctor--focus .prod-strip,.ctor--focus .stage-zoom--float {display:none!important}
+.ctor.ctor.ctor--focus {position:fixed;inset:0;z-index:110;display:block;height:100dvh;width:100%;background:var(--c-surface);padding:0}
+.ctor.ctor.ctor--focus > .stage {display:flex;flex-direction:column;height:100%;min-height:0;max-height:none;padding:4px;gap:4px}
+.ctor.ctor.ctor--focus > .stage > .stage__body {flex:1 1 0;min-height:0;flex-direction:row}
+.ctor.ctor.ctor--focus .stage__body > .stage__canvas {height:auto;min-height:0;max-height:none}
+.focus-bar {display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap}
+.focus-bar .qc-views {display:flex;gap:4px}
+.focus-bar .tool {font-size:12px;min-height:32px;padding:4px 8px}
+.focus-setup fieldset {display:grid;gap:12px;min-width:0;border:0;padding:10px 0}
+.focus-setup label {display:grid;gap:4px}
+.focus-setup select {width:100%;min-height:36px}
+dialog.fsel__pop:not([open]) {display:none!important}
+body .fsel dialog.fsel__pop[open] {position:fixed!important;inset:0!important;margin:auto!important;width:min(510px,94vw)!important;max-width:94vw!important;max-height:86dvh!important;height:fit-content;overflow:auto;overscroll-behavior:contain;padding:0;border-radius:12px;color:inherit}
+.fsel__pop::backdrop {background:#13253c55}
+.fill-body {padding:10px}
+.fill-body .qc-title {margin-bottom:8px}
+.fill-body .fsel__list {max-height:48dvh;overscroll-behavior:contain}
+.fill-body input {font-size:16px}
+.asm-preview {display:inline-block;vertical-align:middle;width:1.45em;height:1.3em;margin-right:.3em;pointer-events:none}
+.asm-preview svg {width:100%;height:100%}

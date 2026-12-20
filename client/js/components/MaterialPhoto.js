@@ -1,19 +1,19 @@
 import {ref,computed,watch} from 'vue';
-import {materialPhoto} from '../materialPhoto.js';
+import {basisImage,materialPhoto} from '../materialPhoto.js';
 
 export default {
-  props:['sku','name','photos'],
+  props:['sku','name','photos','slot'],
   template:`
     <button type="button" class="part-thumb" @click.stop="viewer.showModal()" :title="tip" :aria-label="tip+' '+(sku||name)">
-      <img v-if="src && !broken" :src="src" alt="" loading="lazy" @error="broken=true">
+      <img v-if="src && !broken" :src="src" alt="" loading="lazy" referrerpolicy="no-referrer" @error="failed">
       <span v-else>{{sku?'+':'—'}}</span>
     </button>
     <dialog class="part-view" ref="viewer" @click.self="viewer.close()" @keydown.stop>
       <div class="qc-title"><b>{{sku || name}}</b><button type="button" @click="viewer.close()" aria-label="Закрыть фото">✕</button></div>
       <p>{{name}}</p>
-      <img v-if="src && !broken" :src="src" loading="lazy" :alt="name" @error="broken=true">
+      <img v-if="src && !broken" :src="src" loading="lazy" :alt="name" referrerpolicy="no-referrer" @error="failed">
       <p v-if="!src || broken">Нет изображения для этого артикула.</p>
-      <small v-else>{{own?'Ваше фото':info.kind}}</small>
+      <small v-else>{{own?'Ваше фото':catalog?'Каталог ПРОПЛЕКС · BASIS':info.kind}}</small>
       <template v-if="sku">
         <label>Добавить фото для этой закупки<input type="file" accept="image/jpeg,image/png,image/webp" @change="attach"></label>
         <button v-if="own" class="link-btn" type="button" @click="remove">Убрать своё фото</button>
@@ -23,9 +23,17 @@ export default {
     </dialog>`,
   setup(props){
     const viewer=ref(),broken=ref(false),failure=ref('');
-    const info=computed(()=>materialPhoto(props.sku,false,props.name));
+    const info=computed(()=>materialPhoto(props.sku,false,props.name,props.slot));
     const own=computed(()=>props.photos.get(props.sku));
-    const src=computed(()=>own.value||info.value.src);
+    const offline=ref(false);
+    const catalog=computed(()=>offline.value?'':basisImage(props.sku));
+    const src=computed(()=>own.value||catalog.value||info.value.src);
+    watch(()=>props.sku,()=>offline.value=false);
+    function failed(e){
+      if(e.target.src!==src.value)return;
+      if(!own.value && catalog.value)offline.value=true;
+      else broken.value=true;
+    }
     const tip=computed(()=>!src.value||broken.value?(props.sku?'Добавить фото':'Нет фото'):'Увеличить изображение');
     watch(src,()=>broken.value=false);
     function remove(){
@@ -45,6 +53,6 @@ export default {
         remove();props.photos.set(key,url);
       }catch{URL.revokeObjectURL(url);failure.value='Не удалось открыть фото.';}
     }
-    return {viewer,info,tip,own,src,broken,failure,attach,remove};
+    return {catalog,failed,viewer,info,tip,own,src,broken,failure,attach,remove};
   }
 };

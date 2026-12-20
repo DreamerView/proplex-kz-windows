@@ -1,3 +1,5 @@
+import MaterialPhoto from './MaterialPhoto.js';
+import {kitIcon} from '../hwkit/icons.js';
 /**
  * Схема сборки фурнитуры створки — как в каталоге: детали разнесены вокруг створки, ответные планки — на раме,
  * у каждой детали номер, в середине створки — список комплекта (артикул, название, количество). По створкам — вкладки.
@@ -63,7 +65,9 @@ const shortName = (name) => {
 
 export default {
   name: 'SashAssembly',
+  components:{MaterialPhoto},
   props: {
+    photos:Map,
     cells: { type: Array, default: () => [] },
     /** Створка, открытая сначала (путь ячейки). */
     start: { type: String, default: '' },
@@ -111,7 +115,7 @@ export default {
           <ol ref="list" class="asm-v__list" :style="listStyle">
             <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
                 :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
-              <i>{{ r.no }}</i><span><b>{{ r.sku }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
+              <i>{{ r.no }}</i><span><span class="asm-preview" v-html="kitIcon(r)"></span><b>{{ r.sku }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
             </li>
           </ol>
           </div></div>
@@ -126,7 +130,7 @@ export default {
           </div>
           <!-- двойной клик: замена, цвет, убрать -->
           <div v-if="pop && popRow" ref="popEl" class="asm-pop" :style="popStyle" @click.stop @dblclick.stop @mouseover.stop>
-            <div class="asm-pop__hd"><b>{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
+            <div class="asm-pop__hd"><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot"/><b>{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
               <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
             <template v-if="popRow.alts.length && popRow.slot !== 'cover'">
               <small class="asm-pop__lbl">Заменить на<span v-if="popRow.edited === 'swap'" class="muted"> · сейчас заменено</span></small>
@@ -551,7 +555,7 @@ export default {
     watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
     watch(cur, () => { adding.value = null; undo.value = null; });
     return {
-      full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
+      kitIcon,full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       shortName, coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };

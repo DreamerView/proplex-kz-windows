@@ -637,6 +637,42 @@ export default {
           </div>
         </dialog>
         <button v-if="issueCount" type="button" class="fg-issues no-print" :class="{'fg-error':error || draftError}" @click="showPanel('issues')" aria-live="polite">{{error || draftError?'Ошибка расчёта':result?.warnings?.length?'⚠ Замечания':'Подсказка'}} · {{issueCount}} ›</button>
+        <div v-if="fullView" class="focus-bar">
+          <nav v-if="!c.item" class="qc-views" aria-label="Вид изделия">
+          <div class="seg seg--xs" title="Сторона просмотра">
+            <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
+            <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')">Снаружи</button>
+          </div>
+          <div class="seg seg--xs">
+            <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
+            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой</button>
+          </div>
+          </nav>
+          <button type="button" class="tool" @click="showPanel('size')">Размеры</button>
+          <button type="button" v-if="!c.item" class="tool" @click="$refs.focusSetup.showModal()">Фурнитура и стекло</button>
+          <button type="button" class="tool" @click="fullView=false">Свернуть</button>
+          <dialog ref="focusSetup" class="part-view focus-setup" @keydown.stop @click.self="$refs.focusSetup.close()">
+            <div class="qc-title"><b>Параметры изделия</b><button type="button" @click="$refs.focusSetup.close()">Готово</button></div>
+            <fieldset :disabled="orderLocked">
+          <label class="bar-f bar-f--hw" v-if="aluKits && (hasWindowSash || hasDoorSash) && !c.item" title="Фурнитура алюминия идёт комплектом на створку: по виду открывания и массе створки. Здесь — цвет фурнитуры. Комплекты и цены — «Материалы и цены → Комплекты фурнитуры (алюминий)»"><span>Фурнитура</span>
+            <select :value="noHwAll ? 'none' : (c.hw_color || 'silver')" @change="setAluHw($event.target.value)">
+              <option value="silver">Серебро · комплект</option><option value="black">Чёрный · комплект</option>
+              <option v-if="hasWindowSash" value="none">— без фурнитуры —</option>
+            </select></label>
+          <label class="bar-f bar-f--hw" v-if="!aluKits && hasWindowSash && !c.item" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
+            <select :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
+              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id">{{ h.name }}</option>
+              <option :value="0">— без фурнитуры —</option>
+            </select><i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.hardware_id).title"></i></label>
+          <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
+            <select v-model.number="c.door_hardware_id">
+              <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
+            </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
+          <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap" hidden>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
+            <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
+            </fieldset>
+          </dialog>
+        </div>
         <div class="stage__bar" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
           <button class="tool show-more-tools" type="button" :aria-expanded="moreTools" @click="moreTools = !moreTools; pop = ''">{{ moreTools ? 'Свернуть' : 'Ещё' }} {{ moreTools ? '⌃' : '⌄' }}</button>
           <span class="stage__grp">
@@ -780,9 +816,9 @@ export default {
             {{ matBadge.t }}<small>{{ matBadge.sys }}</small></span>
           <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
 
-          <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="toggleOpen"/>
+          <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
-                        v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="toggleOpen"/>
+                        v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <window-drawing v-else-if="result" :tree="c.root" :geometry="geo" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="[...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
@@ -939,6 +975,7 @@ export default {
                 <span class="muted small" v-if="targets.length === 1">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }} мм в свету</span>
                 <span class="muted small" v-else>изменения — во всех выбранных</span>
                 <i class="cm__q" title="Ctrl/Shift+щелчок по чертежу — выбрать несколько ячеек · Ctrl+Z — отменить · Delete — удалить выбранный импост или створку · Esc — закрыть">?</i>
+                <button v-if="fullView && selCell.sash && targets.length===1" type="button" class="tool" @click="toggleOpen(selected);cellModal=false">{{openCells[selected]?'Сменить открывание':'Открыть'}}</button>
                 <button class="btn btn--sm cm__done" @click="cellModal = false">Готово</button>
                 <button class="icon-btn" title="Закрыть (Esc)" @click="cellModal = false">✕</button>
               </div>
@@ -1918,7 +1955,7 @@ export default {
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
           </div>
-          <SashAssembly v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
+          <SashAssembly :photos="materialPhotos" v-if="hwView === 'asm' && hwList.rows.length" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
             :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :hw-flag="hwFlag" :node-at="asmNode" :handle-models="asmHandleModels" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
           <template v-else>
           <table v-if="hwList.rows.length" class="spec-t">
@@ -2682,7 +2719,7 @@ export default {
     const multiM = ref([]);
     /** Лупа: изделие на весь экран (Esc — свернуть). */
     const fullView = ref(false);
-    const onFullEsc = (e) => { if (e.key === 'Escape' && fullView.value && !e.defaultPrevented && !tab.value) fullView.value = false; }; // Esc в поле размера — только отменить ввод
+    const onFullEsc = (e) => { if (e.key === 'Escape' && fullView.value && !cellModal.value && !jointModal.value && !document.querySelector("dialog[open]") && !e.defaultPrevented && !tab.value) fullView.value = false; }; // Esc в поле размера — только отменить ввод
     onMounted(() => window.addEventListener('keydown', onFullEsc));
     onBeforeUnmount(() => window.removeEventListener('keydown', onFullEsc));
     /** Блоки (рамы составного изделия), выбранные вместе. */
@@ -2799,7 +2836,8 @@ export default {
         glassId: fills.length === 1 ? fills[0] || undefined : undefined,
         glassMixed: fills.length > 1,
         // Толщины, которые примут все выбранные (у блоков бывают разные системы)
-        range: rs.length ? [Math.max(...rs.map((r) => r[0])), Math.min(...rs.map((r) => r[1])), [...new Set(rs.map((r) => r[2]))].join(' + ')] : null,
+        range: rs.length ? [Math.max(...rs.map((r) => r[0])), Math.min(...rs.map((r) => r[1])), [...new Set(rs.map((r) => r[2]))].join(' + '),
+          rs.reduce((common,r)=>common.flatMap(([a,b])=>(r[3]||[[r[0],r[1]]]).map(([x,y])=>[Math.max(a,x),Math.min(b,y)]).filter(([lo,hi])=>lo<=hi)),[[0,Infinity]])] : null,
         anyInner: nodes.some((n) => n.inner),
         anyPanel: list.some((x) => (x.cell?.parts || []).some((p) => p.glass?.kind === 'panel')),
         anyWin: win.length > 0, anyTurn: turn.length > 0,

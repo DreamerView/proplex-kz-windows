@@ -111,7 +111,7 @@ export default {
     /** Элементы с предупреждениями (ключи выделения: путь ячейки, «m:…» импост, «frame») — красным. */
     problems: { type: Array, default: () => [] },
     compact: { type: Boolean, default: false },
-    editNodes: Boolean, focusNode: String,
+    editNodes: Boolean, focusNode: String, lockBars:Boolean,
     editable: { type: Boolean, default: false },
     view: { type: String, default: 'in' },
     showArticles: { type: Boolean, default: true },
@@ -538,7 +538,7 @@ export default {
           <rect v-if="!compact && !bare && problems.includes(mkey(m))" v-bind="mullionRect(m)" class="problem-mark problem-mark--bar"/>
           <rect v-if="editable && !compact && !bare && m.path !== undefined" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
                 @pointerdown="startDrag($event, m)" @click.stop>
-            <title>Импост: тяните, чтобы сдвинуть; щелчок — выбрать</title>
+            <title>{{lockBars?'Коснитесь профиля. Для сдвига откройте «Оси».':'Мышь — перетянуть, перо или палец — выбрать'}}</title>
           </rect>
         </g>
         <g v-if="editNodes && !compact && !bare && !drag">
@@ -1301,6 +1301,7 @@ export default {
       ].map((e) => ({ ...e, R }));
     });
     function startResize(ev, side) {
+      if (props.lockBars || ev.pointerType==='pen' || ev.pointerType==='touch') return;
       if (ev.button > 0) return;
       ev.preventDefault();
       const pt = svgPoint(ev);
@@ -1412,13 +1413,18 @@ export default {
       const key = mkey(m), add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
       // Выбранные вместе импосты того же направления двигаются вместе
       const group = props.multi.includes(key) ? props.multi.filter((k) => String(k).startsWith('m:')) : [key];
-      drag.value = { m, x: pt.x, y: pt.y, delta: 0, lim, axis, moved: false, add, group };
+      if (drag.value || ev.isPrimary===false) return;
+      drag.value = { m, pointer:ev.pointerId, locked:props.lockBars || ev.pointerType==='pen' || ev.pointerType==='touch',
+        sx:ev.clientX,sy:ev.clientY,x: pt.x, y: pt.y, delta: 0, lim, axis, moved: false, add, group };
       window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp, { once: true });
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      window.addEventListener('blur',clearDrag);
     }
     function onMove(ev) {
       const d = drag.value;
-      if (!d) return;
+      if (!d || d.pointer!==ev.pointerId || d.locked) return;
+      if (!d.moved && Math.abs(d.m.dir==='v'?ev.clientX-d.sx:ev.clientY-d.sy)<7) return;
       const pt = svgPoint(ev);
       const raw = d.m.dir === 'v' ? (pt.x - d.x) * (outside.value ? -1 : 1) : pt.y - d.y;
       if (Math.abs(raw) > 4) d.moved = true;
@@ -1427,11 +1433,18 @@ export default {
       const pos = Math.min(max, Math.max(min, d.lim.a + Math.round((d.axis + raw - d.lim.a) / 5) * 5));
       d.delta = pos - d.axis;
     }
-    function onUp() {
+    function clearDrag(){
       window.removeEventListener('pointermove', onMove);
-      const d = drag.value;
-      drag.value = null;
-      if (!d) return;
+      window.removeEventListener('pointerup',onUp);
+      window.removeEventListener('pointercancel',onUp);
+      window.removeEventListener('blur',clearDrag);
+      drag.value=null;
+    }
+    function onUp(ev) {
+      const d=drag.value;
+      if(!d || d.pointer!==ev.pointerId)return;
+      clearDrag();
+      if(ev.type==='pointercancel'||(d.locked && Math.hypot(ev.clientX-d.sx,ev.clientY-d.sy)>14))return;
       if (d.moved && d.delta) {
         pending.value = { key: mkey(d.m), delta: d.delta, group: d.group.length > 1 ? d.group : [] };
         if (d.m.inner) emit('move-inner', { path: d.m.inner.cell, i: d.m.inner.i, delta: Math.round(d.delta) });
@@ -1443,7 +1456,7 @@ export default {
         emit('select', mkey(d.m), { add: d.add });
       }
     }
-    onBeforeUnmount(() => window.removeEventListener('pointermove', onMove));
+    onBeforeUnmount(clearDrag);
     /** Подписи частей во время перетаскивания. */
     const dragInfo = computed(() => {
       const d = drag.value;

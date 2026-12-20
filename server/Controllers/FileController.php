@@ -146,6 +146,14 @@ final class FileController
         return $out;
     }
 
+    // Общие PDF, загруженные как учебные материалы. Не выдаём список прочих вложений.
+    public static function manuals(): array
+    {
+        $sql = "SELECT id, name, created_at FROM ".Database::table('files').
+            " WHERE purpose='lesson' AND mime='application/pdf' AND name LIKE 'TECHPDF-%' ORDER BY id DESC";
+        return ['manuals'=>Database::pdo()->query($sql)->fetchAll(\PDO::FETCH_ASSOC)];
+    }
+
     /** Отдать файл (с докачкой по Range — для видео). */
     public static function show(Request $r, array $p): never
     {

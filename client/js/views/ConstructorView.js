@@ -725,6 +725,7 @@ export default {
           <span>{{ c.item === 'mosq' ? 'Москитная сетка' : 'Стеклопакет' }} <b>{{ c.width }}×{{ c.height }}</b> мм<template v-if="result.geometry?.cells?.[0]?.parts?.[0]?.glass?.formula"> · <b>{{ result.geometry.cells[0].parts[0].glass.formula }}</b></template></span>
           <span>{{ qtyNow }} шт</span>
         </div>
+        <p v-if="draftError" role="alert" class="alert alert--error stage-err">{{ draftError }}</p>
         <p v-if="error" class="alert alert--error stage-err">{{ error }}
           <button v-if="lastGood" type="button" class="btn btn--sm btn--ghost" @click="restoreGood" title="Вернуть последнюю конструкцию, которая рассчиталась">↺ Вернуть как было</button>
           <button v-else-if="draftRestored && !multiSave" type="button" class="btn btn--sm btn--ghost" @click="dropDraft">↺ Вернуть сохранённый</button>
@@ -6561,7 +6562,13 @@ export default {
     }
 
     async function save(asNew = false, back = false) {
+      if (saving.value) return;
       if (multiSave.value) return saveMulti();
+      if (calcFailed || stale.value || busy.value || !result.value) {
+        saveOk.value = false;
+        saveMsg.value = calcFailed ? 'Исправьте ошибку расчёта перед сохранением.' : 'Дождитесь пересчёта изделия и сохраните ещё раз.';
+        return;
+      }
       if (orderLocked.value) { // ни статус, ни контрагент, ни позиция — до снятия замка
         saveOk.value = false;
         saveMsg.value = LOCK_MSG;
@@ -6583,22 +6590,26 @@ export default {
         // Только в тело запроса: не сохранится (замок, ошибка) — в изделии она не останется «своей» для другого заказа
         const mk = target && objMk != null && noMk(c.value) && !(upd && calcHome.value != null && String(calcHome.value) === String(target)) ? objMk : null;
         const payload = { name: meta.name, construction: withMk(c.value, mk), order_id: target ? Number(target) : null };
+        const submitted = JSON.stringify(payload.construction);
         if (!target && dealClient.value?.name) payload.client = dealClient.value.name;
         if (upd) {
           await capi.updateCalculation(id, payload);
         } else {
           id = (await capi.createCalculation(payload)).data.id;
         }
-        if (mk != null) c.value.markup_pct = mk; // как в сохранённом
+        if (mk != null && noMk(c.value)) c.value[dealer ? 'dealer_markup_pct' : 'markup_pct'] = mk;
         calcHome.value = target || null;
         saveOk.value = true;
         saveMsg.value = 'Сохранено';
         savedItem.value = { total: +t.value.price_total || 0, qty: +t.value.quantity || 1 };
         clearDraft();
-        savedJson = JSON.stringify(c.value);
+        savedName = payload.name;
+        draftError.value = '';
+        savedJson = submitted;
+        const edited = savedJson !== JSON.stringify(c.value) || savedName !== meta.name;
         draftBase = hashStr(savedJson);
         draftRestored.value = false;
-        if (back || (target && !orderId.value)) {
+        if (!edited && (back || (target && !orderId.value))) {
           router.push(P(`/orders/${target}`));
           return;
         }
@@ -6606,6 +6617,11 @@ export default {
           calcId.value = id;
           entryCalcId = id; // адрес сменим сами — загружать заново не нужно, черновик — уже под новым номером
           router.replace(orderId.value ? P(`/orders/${orderId.value}/items/${id}`) : `/calc/${id}`);
+        }
+        if (edited) {
+          saveOk.value = false;
+          saveMsg.value = 'Версия сохранена. Есть новые изменения, сохраните их ещё раз.';
+          writeDraft();
         }
       } catch (e) {
         saveOk.value = false;
@@ -6630,6 +6646,27 @@ export default {
     const draftRestored = ref(false);
     let draftBase = 'new';
     let savedJson = '';
+    let savedName = '';
+    const draftError = ref('');
+    const draftFailed = () => {
+      draftError.value = 'Не удалось записать черновик на устройстве. Сохраните расчёт на сервере перед выходом.';
+    };
+    function flushDraft() {
+      if (!draftTimer) return;
+      clearTimeout(draftTimer);
+      draftTimer = null;
+      writeDraft();
+    }
+    function onHidden() { if (document.hidden) flushDraft(); }
+    onMounted(() => {
+      window.addEventListener('pagehide', flushDraft);
+      document.addEventListener('visibilitychange', onHidden);
+    });
+    onBeforeUnmount(() => {
+      window.removeEventListener('pagehide', flushDraft);
+      document.removeEventListener('visibilitychange', onHidden);
+      flushDraft();
+    });
     let draftTimer = null;
     /** Пока загружается другой расчёт (и после сохранения списка) черновик не пишем: на экране ещё прежнее изделие. */
     let draftOff = false;
@@ -6642,13 +6679,15 @@ export default {
     function writeDraft() {
       if (draftOff || !c.value) return;
       // несколько изделий — черновик всего списка (черновик расчёта под замком не стираем: его в списке нет)
-      if (multiSave.value) { writeMulti(); if (!entryLocked) clearDraft(); return; }
+      if (multiSave.value) { if (writeMulti() && !entryLocked) clearDraft(); return; }
       if (orderLocked.value) return; // под замком черновик не пишем (прежний остаётся до снятия замка)
       const json = JSON.stringify(c.value);
       try {
-        if (json === savedJson && !draftRestored.value) localStorage.removeItem(draftKey());
-        else if (json !== savedJson) localStorage.setItem(draftKey(), JSON.stringify({ base: draftBase, c: c.value, name: meta.name, order_id: meta.order_id, ts: Date.now() }));
-      } catch { /* приватный режим или нет места */ }
+        const changed = json !== savedJson || meta.name !== savedName;
+        if (!changed && !draftRestored.value) localStorage.removeItem(draftKey());
+        else if (changed) localStorage.setItem(draftKey(), JSON.stringify({ base: draftBase, c: c.value, name: meta.name, order_id: meta.order_id, ts: Date.now() }));
+        draftError.value = '';
+      } catch { draftFailed(); }
     }
     watch([c, () => meta.name], () => queueDraft(), { deep: true });
     /** «Вернуть сохранённый»: забыть черновик и загрузить расчёт заново. */
@@ -6725,15 +6764,17 @@ export default {
           rawBase = null;
           c.value = newConstruction(catalog.value);
         }
+        savedName = meta.name;
+        draftError.value = '';
         savedJson = JSON.stringify(c.value);
         draftBase = hashStr(savedJson);
         draftRestored.value = false;
         // под замком черновик не подставляем (и не стираем — пригодится после снятия замка)
         const dr = orderLocked.value ? null : readDraft();
         const dc = dr?.c ? fixDicts(dr.c) : null;
-        if (dc && (dr.base === draftBase || dr.base === rawBase) && JSON.stringify(dc) !== savedJson) {
+        if (dc && (dr.base === draftBase || dr.base === rawBase) && (JSON.stringify(dc) !== savedJson || (typeof dr.name === 'string' && dr.name !== savedName))) {
           c.value = dc;
-          if (dr.name) meta.name = dr.name;
+          if (typeof dr.name === 'string') meta.name = dr.name;
           // заказ из черновика — если на нём с тех пор не поставили замок
           if (dr.order_id !== undefined && !entryCalcId && !allOrders.find((o) => o.id == dr.order_id)?.locked_at) meta.order_id = dr.order_id;
           draftRestored.value = true;
@@ -6934,6 +6975,7 @@ export default {
       p.name = meta.name;
       p.ver = verNow(p); // версия на сервере, на которой основаны правки (до обновления calcId / saved)
       p.calcId = calcId.value;
+      p.savedName = savedName;
       p.saved = savedJson;
       p.base = draftBase;
       p.locked = calcLocked.value;
@@ -7039,6 +7081,7 @@ export default {
       // ответ в карточке с другой наценкой объектов (сменили «куда») — тот же запрос не пропускать: пересчитать
       sentJson = resMk === activeMk.value ? resBody : '';
       lastGood.value = resBody;
+      savedName = p.savedName ?? p.name;
       savedJson = p.saved;
       draftBase = p.base || hashStr(p.saved);
       rawBase = null;
@@ -7264,7 +7307,9 @@ export default {
       });
       try {
         localStorage.setItem(multiKey(), JSON.stringify({ entry: entryKey(), idx: prodIdx.value, order_id: meta.order_id, order_was: prevTarget, ts: Date.now(), items }));
-      } catch { /* приватный режим или нет места */ }
+        draftError.value = '';
+        return true;
+      } catch { draftFailed(); return false; }
     }
     /** После load(): список из одного изделия; черновик списка с этого же адреса — весь список. */
     function initProds() {
@@ -7273,7 +7318,7 @@ export default {
       prevTarget = null;
       if (orderId.value) { prods.value = []; prodIdx.value = 0; return; }
       prods.value = [mkProd({ name: meta.name, calcId: calcId.value, orderOf: calcId.value && meta.order_id && meta.order_id !== 'new' ? meta.order_id : null, home: calcId.value ? calcHome.value : null,
-        saved: savedJson, base: draftBase, ver: calcId.value ? verOf(savedJson) : '', locked: calcLocked.value, lockOrder: calcOrder.value, savedItem: savedItem.value })];
+        savedName, saved: savedJson, base: draftBase, ver: calcId.value ? verOf(savedJson) : '', locked: calcLocked.value, lockOrder: calcOrder.value, savedItem: savedItem.value })];
       prodIdx.value = 0;
       const md = readMulti();
       if (md && Array.isArray(md.items) && md.items.length > 1 && md.entry === entryKey()) restoreMulti(md);
@@ -7411,7 +7456,7 @@ export default {
     watch(() => [route.params.id, route.params.orderId], ([id, oid]) => {
       if (String(id ?? '') === String(entryCalcId ?? '') && String(oid ?? '') === String(entryOrderId ?? '')) return;
       // правка за миг до перехода — в черновик прежнего адреса (ключи ещё по нему), потом загрузка нового
-      if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; writeDraft(); }
+      flushDraft();
       load();
     });
 
@@ -7421,7 +7466,7 @@ export default {
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)
       dealer, dealEnd, P, dealerMk, retailAll: computed(() => (+t.value.quantity === qtyNow.value && t.value.retail_total != null ? +t.value.retail_total
         : Math.round((+t.value.retail_price || 0) * qtyNow.value * 100) / 100)),
-      draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
+      draftError, draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       priceDock, jumpSize, orderLabel, toolGroup, currentClient, destination, dealDialog, orderInput, orderQuery, matchingOrders, dealOrder, openDeal, showOrders, chooseContact, chooseOrder, closeDeal, clearDeal, dealVisible,
       wideTop, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,

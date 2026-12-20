@@ -1,5 +1,5 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
 import { api } from '../api.js';
 import { money } from '../format.js';
 import ProfileSection from '../components/ProfileSection.js';
@@ -203,7 +203,7 @@ export default {
               <template v-for="b in tree.profile.filter((x) => x.systems.some((s) => (s.kind === 'door') === (h.kind === 'door')))" :key="h.id + 'b' + b.id">
                 <span class="muted small hw-set__brand">{{ b.name }}:</span>
                 <label v-for="s in b.systems.filter((x) => (x.kind === 'door') === (h.kind === 'door'))" :key="s.id" class="check check--sm">
-                  <input type="checkbox" :checked="(hwSys[h.id] || []).includes(s.id)" @change="toggleHwSys(h, s.id, $event.target.checked)"> {{ shortName(s.name, b.name) }}</label>
+                  <input type="checkbox" :disabled="!hwSys[h.id] || hwBusy[h.id]" :checked="(hwSys[h.id] || []).includes(s.id)" @change="toggleHwSys(h, s.id, $event.target.checked)"> {{ shortName(s.name, b.name) }}</label>
               </template>
             </div>
           </div>
@@ -214,7 +214,7 @@ export default {
         </div>
 
         <!-- Система -->
-        <template v-if="sel.sys && base">
+        <template v-if="sel.sys && base && +sel.sys === +base.system.id">
           <div class="card bases__syshead">
             <div>
               <span class="muted small">{{ base.system.brand || 'без бренда' }} ›</span>
@@ -230,7 +230,7 @@ export default {
             </div>
           </div>
           <div class="seg bases__tabs">
-            <button v-for="(t, k) in TABS" :key="k" type="button" :class="{ 'is-active': tab === k }" @click="tab = k">{{ t }}<small v-if="badge(k)" class="muted"> {{ badge(k) }}</small></button>
+            <button v-for="(t, k) in TABS" :key="k" type="button" :class="{ 'is-active': tab === k }" @click="tab = k">{{ t }}<strong v-if="dirty[k]" title="Не сохранено"> •</strong><small v-if="badge(k)" class="muted"> {{ badge(k) }}</small></button>
           </div>
 
           <section class="card">
@@ -367,6 +367,7 @@ export default {
     const error = ref(''), msg = ref('');
     const dirty = reactive({});
     const hwSys = ref({});
+    const hwBusy = reactive({});
     const exportPrices = ref(true);
     // ----- Загрузка базы из файла: предпросмотр → загрузить -----
     const imp = ref(null);
@@ -391,27 +392,69 @@ export default {
     const flash = (t) => { msg.value = t; setTimeout(() => (msg.value = ''), 2500); };
     const fail = (e) => { error.value = e.message; };
 
+    let treeSeq = 0;
     async function loadTree() {
+      const seq = ++treeSeq;
       try {
-        tree.value = (await api.profileBase()).data;
+        const next = (await api.profileBase()).data;
+        if (seq !== treeSeq) return;
+        tree.value = next;
         // К каким системам подключён каждый набор — для вкладки фурнитурного бренда
         const map = {};
         for (const b of tree.value.profile) for (const s of b.systems) map[s.id] = s;
         hwSys.value = hwSys.value || {};
       } catch (e) { fail(e); }
     }
-    async function loadSys(id) {
-      // Недосохранённые числа — в свою систему, потом очистить
-      if (Object.keys(live).length) { await flushParams(); Object.keys(live).forEach((k) => delete live[k]); }
-      error.value = '';
-      try { base.value = (await api.systemBase(id)).data; Object.keys(dirty).forEach((k) => delete dirty[k]); } catch (e) { fail(e); }
+    let generation = 0;
+    let writes = Promise.resolve(true);
+    let writing = 0;
+    function enqueue(task) {
+      writing++;
+      writes = writes.then(task).catch((e) => { fail(e); return false; }).finally(() => { writing--; });
+      return writes;
     }
-    function pickBrand(b) {
+    const unsaved = () => Object.keys(dirty).some((k) => dirty[k]);
+    async function mayLeave() {
+      if (writing && !await writes) return false;
+      if (!await flushParams() || writing) return false;
+      return !unsaved() || confirm('Есть несохранённые изменения во вкладках системы. Выйти и потерять их?');
+    }
+    onBeforeRouteLeave(mayLeave);
+    function warnExit(e) {
+      if (!unsaved() && !writing && !Object.keys(live).length) return;
+      e.preventDefault();
+      e.returnValue = '';
+    }
+    onMounted(() => window.addEventListener('beforeunload', warnExit));
+    onUnmounted(() => {
+      generation++;
+      clearTimeout(paramTimer);
+      window.removeEventListener('beforeunload', warnExit);
+    });
+    async function switchBase() {
+      const prev = generation;
+      if (!await mayLeave() || prev !== generation) return false;
+      generation++;
+      base.value = null;
+      error.value = '';
+      for (const k of Object.keys(dirty)) delete dirty[k];
+      return true;
+    }
+    async function loadSys(id) {
+      const request = generation;
+      try {
+        const next = (await api.systemBase(id)).data;
+        if (request === generation && +sel.sys === +id) base.value = next;
+      } catch (e) { if (request === generation) fail(e); }
+    }
+    async function pickBrand(b) {
+      if (!await switchBase()) return;
       open[b.id] = !open[b.id] || sel.brand !== b.id;
       Object.assign(sel, { brand: b.id, sys: null, hw: null });
       router.replace({ query: { brand: b.id } });
     }
-    function pickSys(id) {
+    async function pickSys(id) {
+      if ((sel.sys === id && base.value) || !await switchBase()) return;
       const b = tree.value.profile.find((x) => x.systems.some((s) => s.id === id));
       if (b) open[b.id] = true;
       Object.assign(sel, { brand: b?.id ?? null, sys: id, hw: null });
@@ -419,41 +462,73 @@ export default {
       loadSys(id);
     }
     async function pickHw(id) {
+      if (!await switchBase()) return;
+      const request = generation;
+      hwSys.value = {};
       Object.assign(sel, { brand: null, sys: null, hw: id });
       router.replace({ query: { hw: id } });
       // Подключения наборов: соберём из карточек систем (одним запросом на систему нет смысла — берём карту)
       try {
         const sets = id === 0 ? tree.value.no_brand.sets : tree.value.hardware.find((b) => b.id === id)?.sets || [];
         const m = (await api.systemsAccess()).data;
+        if (request !== generation) return;
         hwSys.value = Object.fromEntries(sets.map((h) => [h.id, Object.entries(m).filter(([, a]) => a.hardware.includes(h.id)).map(([sid]) => +sid)]));
-      } catch (e) { fail(e); }
+      } catch (e) { if (request === generation) fail(e); }
     }
-    async function toggleHwSys(h, sid, on) {
-      const list = new Set(hwSys.value[h.id] || []);
+    function toggleHwSys(h, sid, on) {
+      const previous = hwSys.value[h.id];
+      if (!previous || hwBusy[h.id]) return;
+      const list = new Set(previous);
       on ? list.add(sid) : list.delete(sid);
-      try {
-        await api.hardwareSystems(h.id, [...list]);
-        hwSys.value = { ...hwSys.value, [h.id]: [...list] };
-        flash('Сохранено');
-      } catch (e) { fail(e); }
+      hwBusy[h.id] = true;
+      hwSys.value[h.id] = [...list];
+      return enqueue(async () => {
+        try {
+          await api.hardwareSystems(h.id, [...list]);
+          flash('Сохранено');
+          return true;
+        } catch (e) {
+          hwSys.value[h.id] = previous;
+          throw e;
+        } finally {
+          delete hwBusy[h.id];
+        }
+      });
     }
-    async function saveSys(data) {
-      error.value = '';
-      try {
-        await api.adminUpdate('systems', base.value.system.id, data);
-        await loadSys(base.value.system.id);
+    function saveSys(data) {
+      const card = base.value;
+      return enqueue(async () => {
+        if (base.value !== card || !await flushParams()) return false;
+        error.value = '';
+        await api.adminUpdate('systems', card.system.id, data);
+        const next = (await api.systemBase(card.system.id)).data;
+        // Не заменяем карточку целиком. В других вкладках могут быть правки.
+        Object.assign(card.system, next.system);
+        for (const k of Object.keys(next)) {
+          if (k !== 'system' && !dirty[k]) card[k] = next[k];
+        }
         if (['brand_id', 'active', 'name', 'kind', 'data_status'].some((k) => k in data)) await loadTree();
         flash('Сохранено');
-      } catch (e) { fail(e); }
+        return true;
+      });
     }
-    async function saveAccess(data) {
-      error.value = '';
-      try {
-        base.value = (await api.systemAccess(base.value.system.id, data)).data;
-        Object.keys(dirty).forEach((k) => delete dirty[k]);
+    function saveAccess(data) {
+      const card = base.value;
+      const field = Object.keys(data)[0];
+      const key = ({ glass_off: 'glass', color_off: 'colors' })[field] || field;
+      const snapshot = JSON.stringify(card[key]);
+      return enqueue(async () => {
+        if (base.value !== card) return false;
+        error.value = '';
+        const next = (await api.systemAccess(card.system.id, data)).data;
+        if (JSON.stringify(card[key]) === snapshot) {
+          card[key] = next[key];
+          delete dirty[key];
+          flash('Сохранено');
+        }
         loadTree();
-        flash('Сохранено');
-      } catch (e) { fail(e); }
+        return true;
+      });
     }
     function setDefaultHw(h) {
       for (const x of base.value.hardware) if ((x.kind === 'door') === (h.kind === 'door')) x.is_default = x.id === h.id ? 1 : 0;
@@ -579,25 +654,38 @@ export default {
       clearTimeout(paramTimer);
       paramTimer = setTimeout(flushParams, 600);
     }
-    onUnmounted(() => { if (Object.keys(live).length) flushParams(); });
-    async function flushParams() {
+    let pending = null;
+    function flushParams() {
       clearTimeout(paramTimer);
-      const sysId = base.value?.system?.id;
-      const data = {};
-      for (const [f, v] of Object.entries(live)) {
-        // Шаг саморезов можно стереть — тогда считается по общему правилу
-        if (v === '' && NULLABLE.has(f)) { if (base.value.system[f] !== null && base.value.system[f] !== undefined) data[f] = null; continue; }
-        if (v !== '' && Number.isFinite(+v) && +v !== +base.value.system[f]) data[f] = +v;
+      if (!pending && !Object.keys(live).length) return Promise.resolve(true);
+      if (!pending) pending = drainParams().finally(() => { pending = null; });
+      return pending;
+    }
+    async function drainParams() {
+      while (Object.keys(live).length) {
+        const sys = base.value?.system;
+        if (!sys) return false;
+        const input = { ...live };
+        const data = {};
+        for (const [f, v] of Object.entries(input)) {
+          if (v === '' && NULLABLE.has(f)) {
+            if (sys[f] != null) data[f] = null;
+          } else if (v === '' || !Number.isFinite(+v)) {
+            error.value = 'Введите число в параметрах системы. Изменения пока не сохранены.';
+            return false;
+          } else if (sys[f] == null || +v !== +sys[f]) data[f] = +v;
+        }
+        error.value = '';
+        if (Object.keys(data).length) {
+          try { await api.adminUpdate('systems', sys.id, data); }
+          catch (e) { fail(e); return false; }
+          if (base.value?.system !== sys) return false;
+          Object.assign(sys, data);
+          flash('Сохранено');
+        }
+        for (const [f, v] of Object.entries(input)) if (live[f] === v) delete live[f];
       }
-      if (!sysId || !Object.keys(data).length) return;
-      error.value = '';
-      try {
-        await api.adminUpdate('systems', sysId, data);
-        if (base.value?.system?.id !== sysId) return;
-        Object.assign(base.value.system, data);
-        for (const f of Object.keys(data)) if (data[f] === null ? live[f] === '' : +live[f] === data[f]) delete live[f];
-        flash('Сохранено');
-      } catch (e) { fail(e); }
+      return true;
     }
     // Шаг саморезов армирования из общих правил «на брус» — подсказка в пустом поле системы
     const ruleStep = reactive({});
@@ -653,7 +741,7 @@ export default {
       for (const f of Object.keys(SHARED)) if ((o[f] === null || o[f] === '' || o[f] === undefined) && sharedVal(f)?.v != null) o[f] = sharedVal(f).v;
       return o;
     });
-    return { sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    return { sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money, wiz, wizSteps, wizBad };
   },
 };

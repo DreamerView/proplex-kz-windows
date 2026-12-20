@@ -1,3 +1,4 @@
+import SettingsNav, { CatalogTABS as TABS, CatalogTAB_GROUPS as TAB_GROUPS } from '../components/SettingsNav.js';
 import { parseFormula, formulaName } from '../glassFormula.js';
 import { ref, computed, watch, onMounted, reactive } from 'vue';
 import { api } from '../api.js';
@@ -14,28 +15,6 @@ import { ADDON_ICONS, connElementIcon } from '../profileIcons.js';
 import { SLOPE_PLAN, SILL_SECTION } from '../nodeFigs.js';
 
 /** Разделы: заголовок и одна строка — что здесь. Подробности «как считается» — в свёрнутом блоке раздела. */
-const TABS = {
-  systems: { title: 'Профильные системы', lead: 'Бренды и системы профиля: глубина, камеры, размеры профилей, теплозащита. Начните отсюда.' },
-  articles: { title: 'Номенклатура и цены', lead: 'Профиль, штапики, уплотнители, комплектующие — цена за единицу, отход, кратность.' },
-  reinf: { title: 'Армирование', lead: 'Стальные вкладыши: какое сечение к какому профилю подходит и что стоит в системе.' },
-  addons: { title: 'Доборы и соединители', lead: 'Подставочные, расширители, пилястры, соединители блоков — по видам, с сечением.' },
-  colors: { title: 'Цвета и ламинация', lead: 'Плёнки и профиль в массе: палитра, цена ламинации одной стороны за метр.' },
-  coatings: { title: 'Покрытия алюминия', lead: 'Окраска по RAL, муар, анодирование, декор: как считается покраска и цена.' },
-  acc_colors: { title: 'Цвета комплектующих', lead: 'Ручки, накладки, уплотнитель, подоконник, отлив, сетка — базовый цвет и доплаты.' },
-  glass: { title: 'Заполнения', lead: 'Стеклопакеты, стекло и панели: группа → вид → толщины. Опции стекла — ниже.' },
-  hw_kits: { title: 'Фурнитура алюминия', lead: 'Комплекты на створку по виду открывания и дверные позиции: петли, ручки, замки, цилиндры, доводчики.' },
-  hardware: { title: 'Фурнитура', lead: 'Каталоги товаров, наборы, опции створки и состав из Excel.' },
-  sills: { title: 'Подоконники, отливы, откосы', lead: 'Что ставится вокруг окна при монтаже — с разрезом узла и ценой за м² или метр.' },
-  mosquito: { title: 'Москитные сетки', lead: 'Системы рамок, полотна и комплектующие сетки.' },
-  mount: { title: 'Монтаж', lead: 'Тип стены, монтажный шов, крепёж и услуги: доставка, кран, манипулятор, демонтаж.' },
-  suppliers: { title: 'Поставщики', lead: 'Кому уходят заказы на материалы.' },
-};
-const TAB_GROUPS = [
-  { t: 'Профиль', k: ['systems', 'articles', 'reinf', 'addons'] },
-  { t: 'Цвет', k: ['colors', 'acc_colors', 'coatings'] },
-  { t: 'Стекло и фурнитура', k: ['glass', 'hardware', 'hw_kits'] },
-  { t: 'Монтаж и прочее', k: ['mount', 'sills', 'mosquito', 'suppliers'] },
-];
 const ico = (d) => '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 const ICONS = {
   systems: ico('<rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M6 3.5v9M10 3.5v9"/>'),
@@ -134,17 +113,11 @@ function glassSvg(r) {
 
 export default {
   name: 'CatalogView',
-  components: { EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
+  components: { SettingsNav, EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
   template: `
     <!-- Разделы — колонкой слева по группам (сначала профиль), как в «Правилах»; содержимое — справа -->
     <div class="rules-l cat-l">
-    <nav class="card rules-nav" aria-label="Разделы материалов">
-      <div v-for="g in TAB_GROUPS" :key="g.t" class="rules-nav__grp">
-        <span class="rules-nav__t">{{ g.t }}</span>
-        <router-link v-for="key in g.k" :key="key" :to="'/catalog/' + key" class="rules-nav__a" :class="{ 'is-active': key === table }">
-          <span class="rules-nav__i cat-ico" v-html="ICONS[key]"></span>{{ TABS[key].title }}</router-link>
-      </div>
-    </nav>
+    <SettingsNav root="catalog" :groups="TAB_GROUPS" :tabs="TABS" :current="table" :icons="ICONS" />
     <div class="rules-main">
     <section class="card cat-card">
       <header class="cat-head">
@@ -485,6 +458,7 @@ export default {
     const route = useRoute();
     const table = computed(() => (TABS[route.params.table] ? route.params.table : 'articles'));
     const sysFilter = ref(route.query.sys ? String(route.query.sys) : '');
+    watch(() => route.query.sys, (id) => { sysFilter.value = id ? String(id) : ''; });
     const roleFilter = ref('');
     const supFilter = ref('');
     const q = ref('');

@@ -6931,3 +6931,21 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
 .alu-section.field-card svg {padding:8px;box-sizing:border-box}
 .alu-section.field-card .field-edit {float:none;font-size:14px;padding:8px 12px;background:var(--c-primary-soft);color:var(--c-primary);border-radius:8px;margin-top:6px}
 .ctor .stage__canvas svg.drawing .hit {touch-action:manipulation}
+
+/* Навигация по справочникам и правилам */
+.settings-nav { min-width: 0; max-height: calc(100dvh - 90px); overflow-y: auto; }
+.settings-menu { display: grid; gap: 10px; min-width: 0; }
+.settings-menu input { position: sticky; top: 0; z-index: 1; width: 100%; min-width: 0; box-sizing: border-box; padding: 8px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface); color: var(--c-text); }
+.settings-toggle { display: none; }
+.bases__tabs strong { color: var(--c-primary); }
+@media (max-width: 900px) {
+  .rules-nav.settings-nav { display: block; max-height: none; overflow: visible; }
+  .settings-toggle { display: flex; width: 100%; gap: 8px; align-items: center; justify-content: space-between; padding: 8px; min-height: 42px; color: var(--c-text); font-weight: 600; text-align: left; border: 0; background: transparent; }
+  .settings-toggle span { color: var(--c-primary); white-space: nowrap; }
+  .settings-menu { display: none; max-height: 52dvh; overflow-y: auto; }
+  .settings-menu.is-open { display: grid; }
+  .settings-menu input { min-height: 42px; font-size: 16px; }
+  .settings-menu .rules-nav__grp { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); }
+  .settings-menu .rules-nav__t { display: block; grid-column: 1 / -1; }
+  .settings-menu .rules-nav__a { white-space: normal; min-height: 42px; }
+}

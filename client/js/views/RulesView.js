@@ -1,3 +1,4 @@
+import SettingsNav, { RulesTABS as TABS, RulesTAB_GROUPS as TAB_GROUPS } from '../components/SettingsNav.js';
 import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import EditableTable from '../components/EditableTable.js';
@@ -9,41 +10,13 @@ import { api } from '../api.js';
 import { money } from '../format.js';
 import { JOINT_DETAIL, JOINT_MAP, beadSvg } from '../jointFigs.js';
 
-const TABS = {
-  geometry: { title: 'Геометрия', icon: '📐' },
-  joints: { title: 'Стыковки', icon: '🔗' },
-  glass: { title: 'Стеклопакеты', icon: '▦' },
-  opening: { title: 'Проём', icon: '⬚' },
-  limits: { title: 'Размеры створок', icon: '⛶' },
-  beads: { title: 'Штапики и прилегания', icon: '▭' },
-  glazing: { title: 'Прилегания', icon: '🧩' },
-  kit: { title: 'Комплектация', icon: '📦' },
-  fasteners: { title: 'Крепёж (саморезы)', icon: '🔩' },
-  labor: { title: 'Работы и монтаж', icon: '🛠' },
-  stages: { title: 'Этапы производства', icon: '⚒' },
-  calc: { title: 'Параметры расчёта', icon: '∑' },
-  defaults: { title: 'По умолчанию', icon: '★' },
-};
-
-const TAB_GROUPS = [
-  { t: 'Размеры', k: ['geometry', 'joints', 'glass', 'opening', 'limits', 'beads'] },
-  { t: 'Комплектация и цена', k: ['kit', 'fasteners', 'labor', 'calc'] },
-  { t: 'Производство и старт', k: ['stages', 'defaults'] },
-];
-
 export default {
   name: 'RulesView',
-  components: { EditableTable, SettingsForm, KitRulesEditor, FastenersEditor },
+  components: { SettingsNav, EditableTable, SettingsForm, KitRulesEditor, FastenersEditor },
   template: `
     <!-- Разделы — колонкой слева, по группам: всё видно сразу, содержимое начинается сверху -->
     <div class="rules-l">
-    <nav class="card rules-nav" aria-label="Разделы правил">
-      <div v-for="g in TAB_GROUPS" :key="g.t" class="rules-nav__grp">
-        <span class="rules-nav__t">{{ g.t }}</span>
-        <router-link v-for="key in g.k" :key="key" :to="'/rules/' + key" class="rules-nav__a" :class="{ 'is-active': key === tab }">
-          <span class="rules-nav__i">{{ TABS[key].icon }}</span>{{ TABS[key].title }}</router-link>
-      </div>
-    </nav>
+    <SettingsNav root="rules" :groups="TAB_GROUPS" :tabs="TABS" :current="tab" />
     <div class="rules-main">
     <p v-if="['geometry', 'glass', 'joints'].includes(tab)" class="muted small rtabs__note">Здесь — все системы рядом, для сравнения. Одна система целиком (профили, армирование, штапики, фурнитура, цвета) —
       в <router-link to="/bases">«Профильных системах»</router-link>.</p>

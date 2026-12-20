@@ -9,14 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Static tests
         run: |
+          if command -v php8.3 >/dev/null; then sudo update-alternatives --set php /usr/bin/php8.3; fi
           php -v
           node --version
-          export NODE_OPTIONS=--experimental-default-type=module
           php -l server/Calc/Engine.php
           node --check client/js/views/ConstructorView.js
           node tests/doro-check.mjs
@@ -30,6 +30,5 @@ jobs:
           php bin/setup.php --install || { tail -30 storage/logs/php-error.log; exit 1; }
           php bin/setup.php --check
           if test -f tests/dora-integration.mjs; then
-            export NODE_OPTIONS=--experimental-default-type=module
             node tests/dora-integration.mjs || { tail -30 storage/logs/php-error.log; exit 1; }
           fi

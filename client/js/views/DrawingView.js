@@ -1,3 +1,4 @@
+import {materialPhoto} from '../materialPhoto.js';
 import { auth as draftAuth } from '../auth.js';
 import { draftScope } from '../draftScope.js';
 import { ref, computed, onMounted } from 'vue';
@@ -167,13 +168,24 @@ export default {
       }));
       return [...m.values()];
     });
-    const img = (sku, big) => (thermo.value && tinted.value.has(sku) ? ALU_T_DIR : big ? ALU_DIR : ALU_B_DIR) + encodeURIComponent(sku) + '.png';
+    const memo=new Map();
+    const section=sku=>{if(!memo.has(sku))memo.set(sku,materialPhoto(sku,true).src||'');return memo.get(sku)};
+    const img = (sku, big) => (section(sku).startsWith('data:')?section(sku):'') || (thermo.value && tinted.value.has(sku) ? ALU_T_DIR : big ? ALU_DIR : ALU_B_DIR) + encodeURIComponent(sku) + '.png';
     /** Есть ли среди профилей чертежа рисунки с выделенным термомостом (тогда показываем галочку и пояснение). */
     const hasThermo = computed(() => allProfiles.value.some((p) => tinted.value.has(p.sku)));
-    const hasImg = (sku) => !known.value || known.value.has(sku);
+    const hasImg = (sku) => section(sku).startsWith('data:') || !known.value || known.value.has(sku);
     onMounted(async () => {
       try { d.value = JSON.parse(localStorage.getItem(draftScope(draftAuth.user)('drawing.draft'))); } catch { /* приватный режим */ }
       if (!d.value?.items?.length) { d.value = null; error.value = 'Нет изделия для чертежа — откройте чертёж из быстрого расчёта'; return; }
+      if(d.value.orderId){
+        try{
+          const {data}=await api.orderMaterials(d.value.orderId);
+          for(const it of d.value.items){
+            const meta=data.drawing?.[it.calcId];
+            if(meta){it.profiles=meta.profiles;it.hardware=meta.hardware;}
+          }
+        }catch{error.value='Не удалось загрузить сечения заказа. Обновите страницу перед печатью.';}
+      }
       const n = d.value.items.length;
       mode.value = n > 1 ? 'compact' : 'full';
       cols.value = n <= 2 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : 5;

@@ -1110,7 +1110,12 @@ final class Engine
             $custom = in_array($o['code'],['handle_key','handle_button','handle_double'],true);
             if ($custom && $passive) continue;
             if (((float)$o['price'] > 0 || ($custom && !$this->catalog->hwOptionItems((int)$o['id']))) && $qty > 0) {
-                $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', (float)$o['price'], $qty, $qty, 45);
+                $pending=($this->sys['brand']??'')==='Dora' && $o['code']==='handle_double' && (float)$o['price']===0.0;
+                $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', $pending?1000:(float)$o['price'], $qty, $qty, 45);
+                if ($pending) {
+                    $this->bom['hwo_'.$o['id']]['provisional']=true;
+                    $this->warnOnce('Dora · временная цена 1 000 ₸ за единицу. Подтвердите перед заказом.');
+                }
                 $this->to('hwo_' . $o['id'], 'hw_options', (int)$o['id'], 'price');
             }
             foreach ($this->catalog->hwOptionItems((int)$o['id']) as $oi) {
@@ -2315,6 +2320,7 @@ final class Engine
                 }
             }
             elseif ($aluKit) { /* комплект уже в спецификации */ }
+            elseif (($s['brand']??'')==='Dora' && $kind!=='slide') $this->warnOnce('Dora · нет подходящего комплекта AL. Подбор ПВХ отключён до проверки паза, ответных планок и петель.');
             elseif ($kind === 'door') $this->doorHardware($sash, $n, $node, $glassId, $type);
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
@@ -2362,7 +2368,7 @@ final class Engine
                     $this->handleOwn[] = $hc;
                 }
             }
-            if (!empty($node['hardware_id']) && $kind !== 'door') $cell['hardware'] = $this->catalog->hardware((int)$node['hardware_id'])['name'] ?? null;
+            if (($s['material']??'')!=='alu' && !empty($node['hardware_id']) && $kind !== 'door') $cell['hardware'] = $this->catalog->hardware((int)$node['hardware_id'])['name'] ?? null;
             if (empty($cell['awning']) && (!empty($node['mosquito']) || (!empty($this->c['extras']['mosquito_all']) && empty($node['no_net']) && $kind !== 'door'))) {
                 $this->hasMosquito = true;
                 $cell['mosquito'] = true;
@@ -3319,7 +3325,12 @@ final class Engine
                 $this->warn("Створка $n ($label): ширина больше высоты в " . round($w / $h, 2) . " раза — допустимо до {$lim['max_ratio']}");
             }
         }
-        $kg = $fillKg + (float)$this->set['profile_kg_m'] * 2 * ($sash['w'] + $sash['h']) / 1000;
+        $kg = $fillKg + $this->sashLinearMass($sash) * 2 * ($sash['w'] + $sash['h']) / 1000;
+        if ($doro && in_array($kind,['door','tilt_turn','turn'],true)) {
+            [$rh,$rk]=match($kind){'door'=>[2200,80],'tilt_turn'=>[2600,100],default=>[1800,80]};
+            if ($w>1000 || $h>$rh || $kg>$rk || ($kind==='tilt_turn' && ($w<505 || $h<730)))
+                $this->warn("Dora · створка $n, $w × $h мм, ≈".round($kg)." кг. Проверить вручную. Предварительный порог 1000 × $rh мм, $rk кг, не паспортный допуск.");
+        }
         $this->sashWeightMax = max($this->sashWeightMax, $kg);
         $hwKg = $kind === 'door' ? (float)($this->doorHw['max_sash_kg'] ?? INF) : (float)$this->hw['max_sash_kg'];
         // Алюминий с комплектами фурнитуры: нагрузку проверяет подбор комплекта (aluKit), а не набор ПВХ-фурнитуры изделия
@@ -3391,13 +3402,22 @@ final class Engine
         return $vals;
     }
 
+    private function sashLinearMass(array $sash): float
+    {
+        if (($this->sys['brand']??'')==='Dora') {
+            $kg=(float)($this->roles[$sash['role']??'sash'][0]['weight_kg_m']??0);
+            if ($kg>0) return $kg;
+        }
+        return (float)($this->set['profile_kg_m']??1.2);
+    }
+
     /** Масса створки для подбора фурнитуры (оценка до расчёта заполнения): стекло по площади внутри створки + профиль. */
     private function sashKgEstimate(array $sash, int $glassId): float
     {
         $g = $glassId ? ($this->catalog->glassById()[$glassId] ?? null) : null;
         $sh = (float)$this->sys['sash_h'];
         return ($g ? (float)$g['weight_m2'] * max(0, $sash['w'] - 2 * $sh) * max(0, $sash['h'] - 2 * $sh) / 1e6 : 0)
-            + (float)($this->set['profile_kg_m'] ?? 1.2) * 2 * ($sash['w'] + $sash['h']) / 1000;
+            + $this->sashLinearMass($sash) * 2 * ($sash['w'] + $sash['h']) / 1000;
     }
 
     /** @var array<int, array<string, string>> цвета накладок по кодам параметра «cover» — по набору фурнитуры */
@@ -5654,8 +5674,13 @@ final class Engine
         if ($this->hasMosquito) $extras[] = 'москитная сетка' . ($this->mosqNames ? ': ' . implode('; ', array_unique($this->mosqNames)) . (count($this->mosqNames) > 1 ? ' × ' . count($this->mosqNames) : '') : '');
         if (!empty($e['install'])) $extras[] = 'монтаж' . ($this->mount ? $this->mountDesc() : '');
         $hw = [];
+        if (($this->sys['material']??'')==='alu') {
+            foreach ($this->bom as $row) if ($row['group']==='Фурнитура') $hw[]=$row['name'];
+            $hw=array_unique($hw);
+        } else {
         if ($this->count['sash'] > $this->count['door_leaf']) $hw[] = $this->hw['name'];
         if ($this->doorHw) $hw[] = $this->doorHw['name'];
+        }
         return array_filter([
             'size' => "$W × $H мм" . (($o = $this->outerSize($W, $H)) !== ['w' => $W, 'h' => $H] ? ", с доборами {$o['w']} × {$o['h']} мм" : '')
                 . (!empty($c['size_mode']) && $c['size_mode'] === 'opening' ? ", проём {$c['opening']['w']} × {$c['opening']['h']} мм" : ''),
@@ -6160,6 +6185,13 @@ final class Engine
         }
         $key = 'a' . $a['id'] . '|' . $g . ($note ? md5($note) : '');
         $this->line($key, $g, $a['sku'], $a['name'] . ($note ? " $note" : ''), $a['unit'], (float)$a['price'], $qty, $net, $o, $rule);
+        if (($this->sys['brand']??'')==='Dora' && empty($tags) && !empty($a['sku'])) {
+            $this->bom[$key]['dora_name']=$a['name'];
+            if ((float)$a['price']===1000.0 && str_starts_with($a['data_source']??'','Временная цена')) {
+                $this->bom[$key]['provisional']=true;
+                $this->warnOnce('Dora · временная цена 1 000 ₸ за единицу. Подтвердите перед заказом.');
+            }
+        }
         $cur = (string)($a['currency'] ?? 'KZT');
         $rate = match ($cur) { 'USD' => $this->catalog->usdRate(), 'RUB' => $this->catalog->rubRate(), default => 1.0 };
         $this->to($key, 'articles', (int)$a['id'], 'price', ($rate > 0 ? $rate : 1.0) * ($artMult ?? 1.0), in_array($cur, ['USD', 'RUB'], true) ? $cur : '');

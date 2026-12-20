@@ -1,3 +1,4 @@
+import {materialPhoto} from '../materialPhoto.js';
 import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api.js';
@@ -23,6 +24,7 @@ export default {
       <div class="kp-toolbar no-print dkp-bar">
         <router-link :to="'/orders/' + d.order.id" class="btn btn--ghost">← К заказу</router-link>
         <label v-if="d.prices" class="check"><input type="checkbox" v-model="prices"> Цены</label>
+        <label class="check"><input type="checkbox" v-model="photos"> Сечения и детали</label>
         <label class="check"><input type="checkbox" v-model="kg"> Масса</label>
         <button type="button" class="btn" @click="print">Печать / сохранить в PDF</button>
       </div>
@@ -47,7 +49,7 @@ export default {
             <tr class="msp__sec"><td></td><td :colspan="cols - 1">{{ g.name }}</td></tr>
             <tr v-for="l in g.lines" :key="l.n">
               <td class="c">{{ l.n }}</td><td class="msp__sku">{{ l.sku }}</td>
-              <td>{{ l.name }}<small v-if="l.net != null" class="msp__note">по расчёту {{ qty(l.net) }} м</small></td>
+              <td><img v-if="photos && l.picture?.src" :src="l.picture.src" :title="l.picture.kind" :alt="l.sku" style="float:left;width:17mm;height:13mm;object-fit:contain;margin:0 2mm 0 0"><span>{{ l.name }}</span><small v-if="l.provisional" class="msp__note">Временная цена</small><small v-if="l.net != null" class="msp__note">по расчёту {{ qty(l.net) }} м</small></td>
               <td class="c">{{ l.unit }}</td><td class="c"><b>{{ qty(l.qty) }}</b></td>
               <td class="c">{{ l.whips ? l.whips + (l.whip_len ? ' × ' + whipM(l.whip_len) + ' м' : ' шт') : '' }}</td>
               <td v-if="kg" class="c">{{ l.kg != null ? num(l.kg, 3) : '' }}</td>
@@ -76,13 +78,14 @@ export default {
     // Столбцы: №, артикул, наименование, ед., кол-во, хлысты (+ кг, + цена и сумма)
     const kgCol = 6;
     const cols = computed(() => kgCol + (kg.value ? 1 : 0) + (showPrices.value ? 2 : 0));
+    const photos=ref(true);
     const groups = computed(() => {
       const out = [];
       let n = 0;
       for (const l of d.value?.lines || []) {
         let g = out[out.length - 1];
         if (!g || g.name !== l.group) out.push((g = { name: l.group, lines: [], kg: 0, sum: 0 }));
-        g.lines.push({ ...l, n: ++n });
+        g.lines.push({ ...l, picture: materialPhoto(l.sku,false,l.name), n: ++n });
         g.kg += +l.kg || 0;
         g.sum += +l.sum || 0;
       }
@@ -98,6 +101,6 @@ export default {
         error.value = e.message;
       }
     });
-    return { d, error, prices, kg, showPrices, kgCol, cols, groups, total, stamp, qty, whipM, money, date, num, amountInWords, print: () => window.print() };
+    return { photos, d, error, prices, kg, showPrices, kgCol, cols, groups, total, stamp, qty, whipM, money, date, num, amountInWords, print: () => window.print() };
   },
 };

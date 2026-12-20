@@ -762,11 +762,11 @@ export default {
     function openDrawing(here = false) {
       const items = dwgItems.value.map((it) => {
         const sn = it.snapshot, glassKg = (sn.geometry.cells || []).reduce((a, ce) => a + (ce.parts || []).reduce((b, p) => b + (+p.kg || 0), 0), 0);
-        return { name: it.name || 'Изделие', quantity: +it.quantity || 1, geometry: sn.geometry, description: sn.description || {}, hardware: [], profiles: [],
+        return { calcId:it.id, name: it.name || 'Изделие', quantity: +it.quantity || 1, geometry: sn.geometry, description: sn.description || {}, hardware: [], profiles: [],
           weight: +sn.totals?.weight_kg || 0, glass_kg: Math.round(glassKg * 10) / 10, area: +sn.totals?.area_m2 || 0 };
       });
       try {
-        localStorage.setItem(draftScope(draftAuth.user)('drawing.draft'), JSON.stringify({ ts: new Date().toISOString(), manager: '', client: o.value.client?.name || '', address: o.value.object_address || '', items }));
+        localStorage.setItem(draftScope(draftAuth.user)('drawing.draft'), JSON.stringify({ orderId:o.value.id, ts: new Date().toISOString(), manager: '', client: o.value.client?.name || '', address: o.value.object_address || '', items }));
       } catch { return; }
       if (here === true) router.replace('/calc/drawing'); else window.open(router.resolve('/calc/drawing').href, '_blank');
     }

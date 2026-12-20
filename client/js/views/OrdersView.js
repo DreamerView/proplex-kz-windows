@@ -89,6 +89,11 @@ export default {
       </div>
 
       <div v-if="creating" class="ord__new">
+          <div v-if="admin67">
+            <small>Проект №67 · 170 чертежей, 794 шт. Создать или открыть черновик</small>
+            <button v-for="brand in ['Dora','AL HAUSE']" :key="brand" class="btn btn--sm" :disabled="creating67" @click="project67(brand)">№67 · {{brand}}</button>
+            <span v-if="creating67">Расчёт…</span>
+          </div>
         <b>Новый заказ — выберите клиента</b>
         <client-picker @pick="createOrder" @cancel="creating = false"/>
         <button class="btn btn--ghost btn--sm" @click="createOrder(null)">Без клиента — черновик расчёта</button>
@@ -359,6 +364,14 @@ export default {
       } catch { /* не критично */ }
     });
 
+    const creating67=ref(false);
+    async function project67(variant){
+      if(creating67.value)return;
+      creating67.value=true;
+      try{const {data}=await api.createOrder({project67:variant});router.push('/orders/'+data.id)}
+      catch(e){actErr.value=e.message}
+      finally{creating67.value=false}
+    }
     async function createOrder(client) {
       try {
         const { data } = await api.createOrder({ client_id: client?.id || null, object_address: client?.address || '' });
@@ -534,7 +547,7 @@ export default {
         leadBusy.value = false;
       }
     }
-    return { showShop:computed(()=>!!auth.modules?.shop && can('shop','hr','reports','jobs','jobs.view')), drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { project67,creating67,admin67:computed(()=>auth.user?.role==='admin' && can('calc')),showShop:computed(()=>!!auth.modules?.shop && can('shop','hr','reports','jobs','jobs.view')), drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

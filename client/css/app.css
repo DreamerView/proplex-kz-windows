@@ -7823,3 +7823,15 @@ dialog.pvc-thresholds .setting {font-size:12px}
  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__btn>.stage-spec__ico,#topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip .bar-chip__t{display:none!important}
  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__btn .stage-spec__t{display:block!important;font-size:10.5px;overflow:visible}
 }
+
+.check-dialog .fac-compare{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;overflow-wrap:anywhere}
+.fac-compare>strong{font-size:16px}
+.fac-compare .fc-current,.fac-compare .fc-pick{background:var(--c-surface,#fff);border:1px solid var(--c-border);border-radius:8px;padding:9px 11px;display:grid;gap:3px}
+.fac-compare .fc-current{border-left:4px solid #da7728}
+.fac-compare small,.fac-compare .fc-case,.fac-compare summary{display:block;font-size:12px;line-height:1.5}
+.fac-compare summary{cursor:pointer;display:list-item;font-weight:600}
+.fac-compare .fc-case{margin-top:6px}
+.fac-compare .fc-options{display:grid;gap:6px}
+.fac-compare .fc-pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fac-compare .fc-pick>div{flex:1 1 180px;min-width:0}
+.fac-compare .fc-pick .btn{min-height:36px}

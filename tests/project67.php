@@ -14,6 +14,9 @@ foreach (['Dora','AL HAUSE'] as $v){
  $id=App\Project67::create($v)['id'];
  $q=App\Database::pdo()->query('SELECT COUNT(*),SUM(quantity) FROM pw_calculations WHERE order_id='.(int)$id)->fetch(PDO::FETCH_NUM);
  if((int)$q[0]!==170||(int)$q[1]!==794||App\Project67::create($v)['id']!==$id)throw new Exception('count');
+ $m=App\Controllers\MaterialsController::order($req,['id'=>$id])['data'];
+ echo 'Area ', $m['area'],' photos ',count(array_filter(array_column($m['drawing'],'profiles'))),' lines ',count($m['lines']),' errors ',count($m['errors']),' peak ',memory_get_peak_usage(true),"\n";
+ if(count($m['drawing'])!==170||count($m['errors']))throw new Exception('materials');
  echo 'Passed ',$v,' ',microtime(true)-$t,"\n";
  }catch(Throwable $e){echo 'Exception ',$v,' ',$e->getMessage(),' ',$e->getFile(),' ',$e->getLine(),"\n";$fail=true;}
 }

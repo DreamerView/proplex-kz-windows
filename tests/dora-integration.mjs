@@ -19,5 +19,22 @@ for(const s of all){
   const r=calc(c);
   assert(r.totals.cost>0 && r.totals.price>=r.totals.cost);
   assert(r.bom.every(b=>b.qty>=0 && b.price>=0));
+  const sku=k=>r.bom.find(b=>b.sku===k);
+  if(s.code.startsWith('DORO-')){
+    assert(sku('EPDM0001') && sku(s.code.includes('AWD')?'EPDM0004':'EPDM0003'),s.code+' glass seals');
+    assert(sku(s.kind==='door'?'EPDM0043':'EPDM0057'));
+  }
+  if(s.code==='DORO-CS45')assert.equal(+sku('CS45.01').price,2814);
+  if(s.code.startsWith('GOLD-')){
+    assert(sku('4551')&&!sku('4550')&&sku('CON-01')&&sku('CON-02'));
+    assert.equal(+sku('4510').price,2196);
+  }
+  if(s.code==='GF50-STD'){
+    assert(sku('19-1869')&&sku('19-1866')&&sku('GF50.5003.00'));
+    Object.assign(c.extras,{gf50_frame:'GF50.1006.XX',gf50_mullion:'GF50.2005.XX',gf50_fac_cap:'GF50.6202.XX',gf50_fac_press:'GF50.6102.00'});
+    const changed=calc(c);
+    for(const part of Object.values(c.extras).filter(x=>typeof x==='string'&&x.startsWith('GF50.')))assert(changed.bom.some(b=>b.sku===part),part);
+    assert.notEqual(r.totals.cost,changed.totals.cost);
+  }
   console.log(s.code,r.bom.map(b=>b.sku||b.name).join(' ').slice(0,370));
 }

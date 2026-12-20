@@ -3,7 +3,7 @@ export {catalog};
 const index=new Map();
 const norm=s=>String(s||'').toUpperCase().trim().replace(/[_\s]+/g,' ');
 for(const item of catalog) for(const sku of item.sku) if(sku!=='—')index.set(norm(sku),item);
-for(const [code,id] of Object.entries({'81803604':'604','81803203':'203','81812655':'655','81802201':'201','81804207':'207','81805200':'200','81813208':'208','81808614':'614 NW'})){
+for(const [code,id] of Object.entries({'PR-643-32':'643','PR-634':'634','PR-219':'219','81803604':'604','81803203':'203','81812655':'655','81802201':'201','81804207':'207','81805200':'200','81813208':'208','81808614':'614 NW'})){
  index.set(code,index.get(id));
 }
 export function proplex(sku){

@@ -683,8 +683,8 @@ final class Engine
                     fn($x)=>($x['conn_kind'] ?? '')==='adapter' && ($pair ? $x['sku']===$pair :
                     ($x['fit_brand'] ?? '')===($art['fit_brand'] ?? '') && (int)($x['fit_depth'] ?? 0)===(int)($art['fit_depth'] ?? 0)));
                 if (count($choices)===1) $adapter=reset($choices);
-                elseif ($pair || ($adapter['conn_kind'] ?? '')!=='adapter') $adapter=null;
-                if (!$adapter) $this->warn('Для трубы '.$art['sku'].' нужны два адаптера '.($pair ?? '').'. Проверьте справочник соединителей.');
+                elseif (!$adapter || !in_array((int)$adapter['id'],array_map('intval',array_column($choices,'id')),true)) $adapter=null;
+                if (!$adapter || ($adapter['conn_kind'] ?? '') !== 'adapter') throw new HttpException('Для трубы '.$art['sku'].' нужны два адаптера '.($pair ?? '').'. Проверьте справочник соединителей.',422);
             }
             $measure = in_array($cn['measure'] ?? '', ['in', 'axis'], true) ? $cn['measure'] : 'out';
             $axial = (float)($art['conn_axis'] ?? 0) > 0;
@@ -696,7 +696,7 @@ final class Engine
             $asymmetric = ($art['conn_kind'] ?? '') === 'h' && in_array($art['sku'] ?? '', ['PR 5.044', '352'], true);
             $flip = (bool)($cn['flip'] ?? $asymmetric);
             [$fIn, $fOut] = $flip ? [$face('face_out'), $face('face_in')] : [$face('face_in'), $face('face_out')];
-            $conns[] = ['art' => $art, 'adapter' => $adapter, 'gap' => $gap, 'angle' => $angle, 'face_in' => $fIn, 'face_out' => $fOut, 'flip' => $flip, 'asymmetric' => $asymmetric,
+            $conns[] = ['art' => $art, 'adapter' => $adapter, 'gap' => $gap, 'angle' => $angle, 'face_in' => $fIn, 'face_out' => $fOut, 'flip' => $flip, 'asymmetric' => $asymmetric, 'steel' => $cn['steel'] ?? null,
                 'width' => (float)($art['conn_width'] ?? 0), 'engage' => (float)($art['conn_engage'] ?? 0), 'measure' => $axial ? $measure : '',
                 'axis' => $axial ? [(float)$art['conn_axis'], (float)($art['conn_axis_out'] ?? 0) ?: (float)$art['conn_axis'], (float)($art['conn_axis_in'] ?? 0) ?: (float)$art['conn_axis']] : null];
             $gapSum += $gap;
@@ -745,14 +745,15 @@ final class Engine
                     [$lamBoth, $lamSide, $lamX] = $this->connLam($cn, $kind);
                     $orientation = $cn['asymmetric'] ? ($cn['flip'] ? ' · толстой стороной наружу' : ' · толстой стороной внутрь') : '';
                     $this->profileArticle($cn['art'], $len, 'Соединитель блоков: ' . $cn['art']['name'] . $orientation, $lamBoth, 90, 'addon', $lamSide, '', $lamX);
-                    $this->addonReinf($cn['art'], $len, 'Арм. соединителя');
+                    $this->addonReinf($cn['art'], $len, 'Арм. соединителя', $cn['steel']);
                     $this->count['addon_m'] += $len / 1000;
                     // Крышка соединительного профиля (вид «Крышка соединителя» у системы) — той же длины
                     $cap = $kind === 'pipe' ? $this->catalog->articleByKind('conn_cap', (int)$this->sys['id']) : null;
                     if ($cap) $this->profileArticle($cap, $len, 'Крышка соединителя: ' . $cap['name'], false, 90, 'addon');
                 }
                 if ($cn['adapter']) {
-                    foreach (['1', '2'] as $k) $this->profileArticle($cn['adapter'], $len, "Адаптер соединителя ($k)", false, 90, 'addon');
+                    $filmAdapter = $this->colored && ($this->set['lam_addon'] ?? '1') !== '0';
+                    foreach (['1', '2'] as $k) $this->profileArticle($cn['adapter'], $len, "Адаптер соединителя ($k)", $filmAdapter, 90, 'addon', null, '', $filmAdapter ? ['face'=>'wide'] : []);
                     $this->count['addon_m'] += 2 * $len / 1000;
                 }
                 $g = $vertical
@@ -3967,7 +3968,7 @@ final class Engine
             if ((float)$art['addon_size'] <= 0 && self::addonKind($art) !== 'other') {
                 $this->warnOnce("Добор «{$art['name']}»: не указана «Добавка к габариту» — размер изделия и чертёж без него. Впишите её в «Материалы и цены → Доборы»");
             }
-            $list[] = ['side' => $side, 'article' => $art, 'size' => (float)$art['addon_size'], 'unit' => isset($a['unit']) && $a['unit'] !== '' && $a['unit'] !== null ? (string)$a['unit'] : null];
+            $list[] = ['side' => $side, 'steel' => $a['steel'] ?? null, 'article' => $art, 'size' => (float)$art['addon_size'], 'unit' => isset($a['unit']) && $a['unit'] !== '' && $a['unit'] !== null ? (string)$a['unit'] : null];
         }
         $map = ['couple_left' => 'left', 'couple_right' => 'right', 'couple_top' => 'top'];
         foreach ($map as $k => $side) {
@@ -4048,7 +4049,10 @@ final class Engine
             $len = in_array($a['side'], ['top', 'bottom'], true) ? ($f ? $f['w'] : $W) : ($f ? $f['h'] : $H) + $vExtra;
             $label = "Добор {$names[$a['side']]}" . ($f ? ' (блок ' . ((int)$f['n'] + 1) . ')' : '');
             $this->profileArticle($a['article'], $len, $label, $this->colored && ($this->set['lam_addon'] ?? '1') !== '0', 90, 'addon');
-            $this->addonReinf($a['article'], $len, 'Арм. добора');
+            $qty = !empty($a['steel']) ? Catalog::addonSteelQty($a['article']) : 1;
+            for ($i=1; $i<=$qty; $i++) {
+                $this->addonReinf($a['article'], $len, 'Арм. добора' . ($qty>1 ? " ($i)" : ''), $a['steel'] ?? null);
+            }
             $this->count['addon_m'] += $len / 1000;
         }
     }
@@ -4473,7 +4477,7 @@ final class Engine
     {
         $fn = self::LAM_NAMES;
         $f = isset($fn[(string)$face]) ? (string)$face : null;
-        if ($f && in_array($kind, ['shtulp', 'h'], true)) return ['', ', ' . $fn[$f]];
+        if ($f && in_array($kind, ['shtulp', 'h', 'adapter'], true)) return ['', ', ' . $fn[$f]];
         if ($kind === 'corner' && $faces > 1) return ['', ", $faces грани у наружного угла"];
         $door = $why === 'door_out' ? ' · дверь наружу' : '';
         if ($f) return [($f === 'narrow' ? 'изнутри' : 'снаружи') . " ({$fn[$f]})", ($faces > 1 ? ", $faces грани" : '') . $door];
@@ -4574,6 +4578,7 @@ final class Engine
                     if (($p['why'] ?? '') === 'door_out' && $role === 'bead') $notes['bead'] = "штапики глухих частей рамы двери наружу стоят снаружи — $out";
                     elseif (($p['why'] ?? '') === 'door_out') $notes['frame'] = 'рама и импосты двери наружу: ' . $txt;
                     elseif ($kind === 'shtulp' && !empty($p['face'])) $notes['shtulp'] = 'штульп: ' . $txt;
+                    elseif ($kind === 'adapter' && !empty($p['face'])) $notes['adapter'.$e['article']['sku']] = 'адаптер ' . $e['article']['sku'] . ' · ' . $txt;
                     elseif ($kind === 'h' && !empty($p['face'])) $notes['h'.$e['article']['sku'].$txt] = 'Н-профиль ' . $e['article']['sku'] . ' · ' . $txt;
                     elseif ($kind === 'corner' && ($p['lam_faces'] ?? 1) > 1) $notes['corner'] = 'угловой квадрат: ' . ($p['lam_faces'] ?? 2) . " грани у наружного угла — $out";
                 }
@@ -5576,14 +5581,17 @@ final class Engine
      * Армирование (металл) добора, соединителя, пилястры, штульпа — если задано в справочнике (reinf_id):
      * длина = брус − 2 × отступ от торца (reinf_off, пусто — 20 мм), рез 90°, в карту раскроя.
      */
-    private function addonReinf(?array $art, float $len, string $label): void
+    private function addonReinf(?array $art, float $len, string $label, ?bool $steel = null): void
     {
-        if (!$art || empty($art['reinf_id'])) return;
-        $m = $this->catalog->article((int)$art['reinf_id']);
+        if (!$art || !($steel ?? !empty($art['reinf_id']))) return;
+        $m = $this->catalog->addonMetal($art);
         if (!$m) {
             $this->warnOnce('Армирование добора «' . ($art['name'] ?? '') . '» не найдено в справочнике — не посчитано');
             return;
         }
+        if ((float)$m['price'] <= 0) $this->warnOnce("Армирование {$art['sku']} · {$m['sku']} — цена не задана. Металл учтён в раскрое, стоимость неполная.");
+        if (empty($m['thickness_mm'])) $this->warnOnce("{$m['sku']} — уточните толщину металла в справочнике армирования.");
+        $label .= ' · ' . $art['sku'];
         $off = $art['reinf_off'] !== null && $art['reinf_off'] !== '' ? (float)$art['reinf_off'] : 20.0;
         $l = $len - 2 * $off;
         if ($l <= 100) return;

@@ -211,6 +211,32 @@ final class Catalog
         return null;
     }
 
+    public static function addonSteelQty(array $a): int
+    {
+        return ($a['fit_brand'] ?? '') === 'ПРОПЛЕКС' && ($a['sku'] ?? '') === '147' ? 2 : 1;
+    }
+
+    /** Армирование при явном включении. Сохранённая привязка предприятия приоритетна. */
+    public function addonMetal(array $art): ?array
+    {
+        if (!empty($art['reinf_id'])) return $this->article((int)$art['reinf_id']);
+        if (($art['fit_brand'] ?? '') !== 'ПРОПЛЕКС') return null;
+        $sku = match ($art['sku'] ?? '') {
+            'PR 5.044', '352' => '81813208',
+            'PR 5.056', 'PR 5.068.70' => 'PR-643-32',
+            'PR 5.058', '355' => '81812655',
+            'PR 5.035', 'PR 5.035.70' => '81803203',
+            '545' => 'PR-634',
+            '546', '147', '362' => 'PR-219',
+            default => null,
+        };
+        if (!$sku) return null;
+        foreach ($this->rows('articles') as $a) {
+            if ($a['sku'] === $sku && str_starts_with($a['role'], 'reinf_')) return $a;
+        }
+        return null;
+    }
+
     public function article(int $id): ?array
     {
         foreach ($this->rows('articles') as $a) {
@@ -558,6 +584,13 @@ final class Catalog
     {
         $pick = fn(array $rows, array $keys) => array_map(fn($r) => array_intersect_key($r, array_flip($keys)), $rows);
         $set = $this->settings();
+        $addons = [];
+        foreach ($this->rows('articles') as $a) {
+            if ($a['role'] !== 'addon') continue;
+            $metal = $this->addonMetal($a);
+            if ($metal) $a['metal'] = ['qty'=>self::addonSteelQty($a), 'name'=>$metal['name'], 'sku'=>$metal['sku'], 'priced'=>(float)$metal['price']>0, 'default'=>!empty($a['reinf_id'])];
+            $addons[] = $a;
+        }
         return [
             // glass_spans — у алюминия: под какие толщины есть штапик (карманы идут с разрывами: 18–22, 23–26, 30–34…)
             'systems' => array_map(fn($s) => $s + (($s['material'] ?? 'pvc') === 'alu' ? ['glass_spans' => $this->glassSpans((int)$s['id'])] : []),
@@ -601,7 +634,7 @@ final class Catalog
             'install_services' => $pick($this->installServices(), ['id', 'name', 'unit', 'price', 'per', 'qty', 'note']),
             // Откосы: виды панелей (сэндвич, ПВХ…) — выбор в конструкторе
             'slopes' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'slope' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name', 'price']),
-            'addons' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'addon')), ['id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in', 'fit_brand', 'fit_depth', 'system_id']),
+            'addons' => $pick($addons, ['metal', 'id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in', 'fit_brand', 'fit_depth', 'system_id']),
             // Профили рамы и импоста алюминиевых систем, где их больше одного: точечная замена у элемента (правая кнопка в конструкторе)
             'profile_alts' => (function () {
                 $alu = [];

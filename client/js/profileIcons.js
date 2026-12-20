@@ -1,5 +1,6 @@
+import {inserts} from './steelInsert.js';
 import {jointProfile,adapterProfile} from './connectorSections.js';
-import {catalog as pvcSections} from './proplex.js';
+import {catalog as pvcSections,proplex} from './proplex.js';
 // Рисунки профилей в разрезе — как настоящий ПВХ: белый пластик с камерами и бликом, сталь армирования, уплотнители.
 // Доборы (подставочный, расширитель, пилястра) и соединители блоков (планка, H-профиль, труба, эркер, угол).
 // Градиенты — один раз на страницу (невидимый SVG в body), рисунки ссылаются на них по id.
@@ -93,6 +94,14 @@ export function presetIcon(kind) {
  *      brief — только зазор (у эркера и угла — наружный контур и угол), fs — во сколько раз крупнее подписи, ext — сколько рамы видно, мм,
  *      turn — кратко, блоки друг над другом: узел повёрнут на 90° (рамы сверху и снизу, улица слева) }
  */
+export function expanderPreview(art,enabled){
+  if(!art?.metal || art.fit_brand!=='ПРОПЛЕКС')return '';
+  const part=proplex(art.sku);
+  if(part?.name!=='Расширитель')return '';
+  const steel=enabled && inserts(pvcSections.indexOf(part))[0]?.part;
+  const paths=p=>p.polys.map(poly=>'<path fill-rule="evenodd" d="'+poly.map(r=>'M'+r.join(' ')+'Z').join('')+'"/>').join('');
+  return '<svg viewBox="0 0 '+part.w+' '+part.h+'" fill="#8796a8">'+paths(part)+(steel?'<g fill="#c36323">'+paths(steel)+'</g>':'')+'</svg>';
+}
 export function connSection(o) {
   const kind = o.kind || 'strip';
   const icon = !!o.icon;
@@ -216,7 +225,7 @@ export function connSection(o) {
   // ---------- Соединитель ----------
   let c = '';
   if (profile) {
-    c=trace(profile,0,round?q:D/2+profile.offset,A);
+    c=trace(profile,0,round?q:D/2+profile.offset,['plate','strip'].includes(kind)?'#e5a25d':A);
   } else if (kind === 'h') {
     const t = 3, wo = Math.max(W || fout, G + 8), wi = Math.max(W || fin, G + 8), w = Math.max(G, 3);
     c += '<path d="M' + n(-wo / 2) + ' ' + (-t) + 'H' + n(wo / 2) + 'V1.6H' + n(wo / 2 - 1.4) + 'V0H' + n(w / 2) + 'V' + D + 'H' + n(wi / 2 - 1.4) + 'V' + n(D - 1.6) + 'H' + n(wi / 2) + 'V' + (D + t)
@@ -248,12 +257,12 @@ export function connSection(o) {
       c += '<path d="M' + n(r1 * Math.cos(an)) + ' ' + n(cy + r1 * Math.sin(an)) + 'L' + n(r2 * Math.cos(an)) + ' ' + n(cy + r2 * Math.sin(an)) + '"' + st('#c99f72', 1.1) + '/>';
     }
     c += '<circle cx="0" cy="' + n(cy) + '" r="' + n(R * 0.56) + '" fill="' + inner + '"' + st('#c99f72', 0.9) + '/>';
-    c += '<circle cx="0" cy="' + n(cy) + '" r="' + n(R * 0.4) + '" fill="#fff" stroke="#7d8892" stroke-width="' + n(Math.max(1.4, R * 0.07)) + '"/>';
+    if(o.steel)c += '<circle cx="0" cy="' + n(cy) + '" r="' + n(R * 0.4) + '" fill="#fff" stroke="#7d8892" stroke-width="' + n(Math.max(1.4, R * 0.07)) + '"/>';
   } else if (square) {
     const h = Math.min(a, (+o.size || 2 * a) / 2);
     let sq = rect(-h, q - h, 2 * h, 2 * h, ' rx="1.6" fill="' + A + '"' + sa);
     sq += rect(-h + 2.4, q - h + 2.4, 2 * h - 4.8, 2 * h - 4.8, ' rx="1" fill="' + inner + '"' + st('#d1b08c', 0.4));
-    sq += rect(-h * 0.5, q - h * 0.5, h, h, ' fill="none" stroke="#7d8892" stroke-width="' + n(Math.max(1.4, h * 0.07)) + '"');
+    if(o.steel && !['PR 5.058','355'].includes(o.sku))sq += rect(-h * 0.5, q - h * 0.5, h, h, ' fill="none" stroke="#7d8892" stroke-width="' + n(Math.max(1.4, h * 0.07)) + '"');
     sq += '<path d="M' + n(-h + 2.4) + ' ' + n(q - h + 2.4) + 'L' + n(-h * 0.5) + ' ' + n(q - h * 0.5) + 'M' + n(h - 2.4) + ' ' + n(q - h + 2.4) + 'L' + n(h * 0.5) + ' ' + n(q - h * 0.5)
       + 'M' + n(-h + 2.4) + ' ' + n(q + h - 2.4) + 'L' + n(-h * 0.5) + ' ' + n(q + h * 0.5) + 'M' + n(h - 2.4) + ' ' + n(q + h - 2.4) + 'L' + n(h * 0.5) + ' ' + n(q + h * 0.5) + '"' + st('#c99f72', 0.9) + '/>';
     c += '<g transform="rotate(' + n(-th) + ' 0 ' + n(q) + ')">' + sq + '</g>';
@@ -266,6 +275,18 @@ export function connSection(o) {
     if (fin > w + 0.5) c += rect(-fin / 2, D, fin, 2, ' fill="' + A + '"' + sa);
   }
 
+  if(o.steel){
+    const code=profile?.part?.steel || (['PR 5.058','355'].includes(o.sku)?'655':'');
+    const sizes={'208':[80,13],'643':[32,32],'655':[40,40]};
+    if(sizes[code]){
+      const [depth,across]=sizes[code],part=proplex(code);
+      const y=axial?q:D/2+profile.offset;
+      const outline=trace({part,depth,across,flip:profile?.flip},0,y,'#405a77');
+      c+='<g class="joint-metal" transform="rotate('+n(square?-th:0)+' 0 '+n(y)+')">'+outline+'</g>';
+    }else if(kind==='h'){
+      c+=rect(-G*.33,D*.1,G*.66,D*.8,' fill="none" stroke="#405a77" stroke-width="1.5"');
+    }
+  }
   // ---------- Границы рисунка ----------
   const xs = [], ys = [];
   for (const side of [-1, 1]) for (const [x, y] of [[-Fw - ext, -1], [-Fw - ext, D + 1], [0, -1], [0, D + 1]]) { const [X, Y] = toG(side, x, y); xs.push(X); ys.push(Y); }
@@ -317,7 +338,7 @@ export function connSection(o) {
     if (G > 0.4) dims += dim(-G / 2, G / 2, yt, 'зазор ' + r1(G), true);
     else dims += '<text x="0" y="' + (yt - 2) + '" font-size="' + F + '" fill="#b5521d" text-anchor="middle"' + T + '>встык</text>';
     if (!brief && !hasW && fout > 0 && Math.abs(fout - G) > 0.5) dims += dim(-fout / 2, fout / 2, yt - 11, 'лицо снаружи ' + fout, true, '#6b5a48');
-    if (!brief && fin > 0 && !(kind === 'strip' && hasW)) dims += dim(-fin / 2, fin / 2, maxY + 9, 'изнутри ' + fin, false);
+    if (!brief && fin > 0 && !hasW) dims += dim(-fin / 2, fin / 2, maxY + 9, 'изнутри ' + fin, false);
     if (brief) { minY = Math.min(minY, yt - 5.8 - F); maxY = Math.max(maxY, D + 4); } else { minY = Math.min(minY, yt - 21); maxY = Math.max(maxY+17, D + 18); }
   } else {
     // ось, расстояние a, контуры замера и угол
@@ -425,6 +446,28 @@ const CE = (() => {
 const CE_CACHE = {};
 /** Значок соединителя по виду; «лапша» без ширины (art.conn_width) — вставка на всю глубину. */
 export function connElementIcon(kind, art) {
+  // Show the actual depth and hooks, including the two lips of the joining plate.
+  const s=jointProfile({kind,sku:art?.sku});
+  if(s && kind==='plate'){
+    const depth=art.sku==='PR 5.021'?58:70;
+    return CE_CACHE[art.sku] ??= connSection({kind,sku:art.sku,depth,frame:63,frameIndex:depth===58?0:4,
+      width:21,engage:depth===58?6:8,gap:depth===58?9:5,icon:true});
+  }
+  if(s && ['strip','h'].includes(kind)){
+    const key='section-'+art.sku;
+    if(CE_CACHE[key])return CE_CACHE[key];
+    const scale=Math.min(44/s.depth,28/s.across);
+    const paths=s.part.polys.map(poly=>poly.map(r=>{
+      let d='';
+      for(let i=0;i<r.length;i+=2){
+        const x=24+(r[i]/s.part.w-.5)*s.depth*scale*(s.flip?-1:1);
+        const y=16+(r[i+1]/s.part.h-.5)*s.across*scale;
+        d+=(i?'L':'M')+x.toFixed(2)+' '+y.toFixed(2);
+      }
+      return d+'Z';
+    }).join('')).map(d=>'<path fill-rule="evenodd" d="'+d+'"/>').join('');
+    return CE_CACHE[key]='<svg viewBox="0 0 48 32" class="pfi cei" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width=".45">'+paths+'</svg>';
+  }
   let k = CE[kind] ? kind : 'insert';
   if (k === 'strip' && art && !(+art.conn_width > 0)) k = 'insert';
   return (CE_CACHE[k] ??= '<svg viewBox="0 0 48 32" class="pfi cei cei--' + k + '" aria-hidden="true">' + CE[k] + '</svg>');

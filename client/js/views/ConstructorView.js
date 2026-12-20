@@ -1,4 +1,5 @@
-import {hasThickSide} from '../connectorSections.js';
+import {expanderPreview} from '../profileIcons.js';
+import {hasThickSide,jointFits,sameBlockSeries} from '../connectorSections.js';
 import { planBars } from '../cutPlan.js';
 import ExtraSeal from '../components/ExtraSeal.js';
 import ProplexViewer from '../components/ProplexViewer.js';
@@ -87,7 +88,17 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { ExtraSeal, PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+  components: {
+    SteelCheck:{
+      props:['art','checked','locked'],emits:['toggle'],
+      computed:{preview(){return expanderPreview(this.art,this.checked);}},
+      template:`<label v-if="art?.metal" class="addon-steel" :title="art.metal.name" @click.stop>
+        <input type="checkbox" :disabled="locked" :checked="checked" @change="$emit('toggle',$event.target.checked)">
+        <span>С армированием</span><span v-if="preview" class="addon-steel-pic" v-html="preview"></span>
+        <small v-if="checked">{{art.metal.qty===2?'2 × ':''}}{{art.metal.name}}{{art.metal.priced?'':' · нет цены'}}</small>
+      </label>`
+    },
+    ExtraSeal, PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -349,8 +360,9 @@ export default {
               <select v-model="a.side" class="addon-row__side" title="С какой стороны"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select>
               <select v-if="addonUnits.length" class="addon-row__unit" :value="a.unit ?? ''" title="Куда: всё изделие или один блок" @change="setAddonUnit(a, $event.target.value)">
                 <option value="">изделие</option><option v-for="u in addonUnits" :key="u.path" :value="u.path">блок {{ u.n }}</option></select>
-              <select v-model.number="a.article_id" class="addon-row__prof" title="Профиль добора"><option v-for="ad in addonOpts(a.article_id)" :key="ad.id" :value="ad.id">{{ ad.name }}{{ +ad.addon_size ? ' (+' + ad.addon_size + ')' : ' (габарит 0)' }}</option></select>
-              <button type="button" class="icon-btn icon-btn--danger addon-row__x" title="Убрать добор" @click="c.addons.splice(i, 1)">✕</button>
+              <select v-model.number="a.article_id" @change="delete a.steel" class="addon-row__prof" title="Профиль добора"><option v-if="!addonArt(a)" disabled :value="a.article_id">Выберите добор серии {{sysDepth}}</option><option v-for="ad in addonOpts(a.article_id)" :key="ad.id" :value="ad.id">{{ ad.name }}{{ +ad.addon_size ? ' (+' + ad.addon_size + ')' : ' (габарит 0)' }}</option></select>
+              <SteelCheck :art="addonArt(a)" :checked="steelOn(a,addonArt(a))" :locked="orderLocked" @toggle="a.steel=$event"/>
+              <button type="button" class="icon-btn icon-btn--danger addon-row__x" title="Убрать добор"  @click="c.addons.splice(i, 1)">✕</button>
             </div>
             <div v-for="row in pilRows" :key="'p' + row.key" class="addon-row addon-row--tag addon-row--pil addon-k--pil">
               <span class="addon-tag">Пилястра</span>
@@ -894,20 +906,25 @@ export default {
             <div v-if="ctxPrevArt" class="ctx__prev" aria-live="polite">
               <div class="ctx__prev-h"><b>Как встанет</b><small :class="{ 'is-warn': ctx.dir === 'h' && turnsBlocks(ctxPrevArt) }">{{ ctxCut }}</small></div>
               <div class="ctx__fig" v-html="ctxPrevSvg"></div>
-              <div class="ctx__cap"><span :title="ctxPrevArt.name">{{ connMeta(ctxPrevArt).name }}</span><b>{{ pgap(ctxPrevArt) ? 'зазор ' + pgap(ctxPrevArt) + ' мм' : 'встык' }}</b></div>
+              <div class="ctx__cap"><span :title="ctxPrevArt.name">{{ connMeta(ctxPrevArt).name }}{{ctxSteel(ctxPrevArt)?' · металл '+ctxPrevArt.metal.name.split(' · ')[0]:''}}</span><b>{{ pgap(ctxPrevArt) ? 'зазор ' + pgap(ctxPrevArt) + ' мм' : 'встык' }}</b></div>
             </div>
             <div class="ctx__conns">
-              <button v-for="a in connectors" :key="a.id" type="button" class="ctx__conn" :class="{ 'is-prev': ctxPrevArt === a }" @click="ctxSplit(ctx.dir, a.id)" @mouseenter="ctxPrev = a.id" @focus="ctxPrev = a.id"
+              <div v-for="a in connectors" :key="a.id" class="ctx-joint" @mouseenter="ctxPrev=a.id">
+              <button type="button" class="ctx__conn"  :class="{ 'is-prev': ctxPrevArt === a }" @click="ctxSplit(ctx.dir, a.id)" @mouseenter="ctxPrev = a.id" @focus="ctxPrev = a.id"
                       :title="a.name + (pgap(a) ? ' — зазор между рамами ' + pgap(a) + ' мм' : '') + (+a.conn_engage ? ', рама заходит на ' + +a.conn_engage + ' мм' : '') + (turnsBlocks(a) ? ' · ставится только между блоками рядом' : '')">
                 <span class="ctx__ci" v-html="connElementIcon(a.conn_kind, a)"></span>
                 <span class="ctx__cn"><b>{{ connMeta(a).name }}<span v-if="connMeta(a).note" class="ctx__note">{{ ' ' + connMeta(a).note }}</span></b>
-                  <small><template v-if="a.conn_kind==='h'">{{a.sku}} · </template><template v-if="connMeta(a).brand">{{ connMeta(a).brand }} · </template>{{ CONN_LABELS[a.conn_kind] || '' }}{{autoAdapter(a)?' · + 2 адаптера':''}}<em v-if="ctx.dir === 'h' && turnsBlocks(a)" class="ctx__only"> · только рядом</em></small></span>
+                  <small>{{a.sku}}{{autoAdapter(a)?' · 2 адаптера':''}}<em v-if="ctx.dir === 'h' && turnsBlocks(a)" class="ctx__only"> · только рядом</em></small></span>
                 <span class="ctx__gap"><small>{{ pgap(a) ? 'зазор' : '' }}</small>{{ pgap(a) ? pgap(a) + ' мм' : 'встык' }}</span>
               </button>
+              <label v-if="a.metal" class="ctx-metal" :title="a.metal.name">
+                <input type="checkbox" :aria-label="'С армированием '+a.sku" :checked="ctxSteel(a)" :disabled="orderLocked"
+                       @focus="ctxPrev=a.id" @change="ctxPrev=a.id;ctx.steelById[a.id]=$event.target.checked">Металл
+              </label>
+              </div>
               <p v-if="!connectors.length" class="muted small">Соединителей нет — добавьте их в «Материалы и цены → Доборы и соединители».</p>
             </div>
-            <span class="ctx__adapter" v-if="autoAdapter(ctxPrevArt)">{{autoAdapter(ctxPrevArt).sku}} × 2</span>
-            <label class="ctx__adapter" v-else-if="adapters.length"><input type="checkbox" v-model="ctx.adapter"> с адаптерами (× 2)</label>
+            <span class="ctx__adapter" v-if="autoAdapter(ctxPrevArt)">Адаптеры {{autoAdapter(ctxPrevArt).sku}} × 2</span>
             <div class="ctx__foot">
               <button v-if="ctx.hole && !orderLocked" type="button" class="ctx__item" :title="'Шаблон из каталога встанет отдельным изделием размером с проём в свету ' + ctx.hole.w + ' × ' + ctx.hole.h + ' мм, системой ближайшей глубины к фасаду'" @click="openAttach('hole')">🚪 Вставить дверь или окно в проём…</button>
               <span v-if="!c.shape?.type && !orderLocked" class="ctx__add" title="Шаблон из каталога встанет рядом отдельным блоком через соединитель — той же высоты (сверху — той же ширины)">
@@ -922,17 +939,18 @@ export default {
         <div v-if="jointModal && selJoint" class="cm-back" @mousedown.self="jointModal = false">
           <div class="cm cm--wide" role="dialog" aria-modal="true">
             <div class="cm__head">
-              <b>Соединитель блоков {{ selJoint.i + 1 }}–{{ selJoint.i + 2 }}</b>
+              <b>Соединитель · {{sysDepth}} мм</b>
               <span class="muted small">{{ selJoint.g.dir === 'v' ? 'вертикальный' : 'горизонтальный' }} · L = {{ Math.round(selJoint.g.dir === 'v' ? selJoint.g.h : selJoint.g.w) }} мм</span>
               <button class="icon-btn" title="Закрыть (Esc)" @click="jointModal = false">✕</button>
             </div>
             <p v-if="legacyJoint && selJoint.g.sku==='СП-Н'" class="muted small">Сейчас СП-Н · зазор {{selJoint.g.dir==='v'?selJoint.g.w:selJoint.g.h}} мм. При выборе {{legacyJoint.sku}} зазор составит {{legacyJoint.gap}} мм. Общий размер сохранится, изменится последний блок.</p>
+            <p v-if="!selJointArt && selJoint.g.sku!=='СП-Н'" class="muted small">В изделии сохранён {{selJoint.g.sku}}. Выберите совместимый соединитель для замены.</p>
             <div class="conn-pick">
               <button v-for="a in connectors" :key="a.id" type="button" class="conn-card" :class="{ 'is-active': selJoint.conn.article_id === a.id }"
                       @click="setConn('article_id', a.id)" :title="a.name">
                 <span class="conn-card__pic" v-html="connElementIcon(a.conn_kind, a)"></span>
-                <b>{{ a.conn_kind==='h'?a.sku+' · ':'' }}{{ shortName(a.name) }}</b>
-                <small class="muted">зазор {{ cgap(a, selJoint.conn) }} мм<template v-if="+a.conn_engage"> · заход {{ +a.conn_engage }}</template><template v-if="+a.conn_axis"> · ось {{ +a.conn_axis }}</template> · лицо {{ a.conn_face_in ?? cgap(a, selJoint.conn) }}/{{ a.conn_face_out ?? cgap(a, selJoint.conn) }}</small>
+                <b>{{connMeta(a).name}}</b>
+                <small class="muted">{{a.sku}} · зазор {{cgap(a)}} мм</small>
               </button>
             </div>
             <!-- Узел в разрезе (вид сверху, в масштабе): рамы, соединитель, зазор и лицо с двух сторон -->
@@ -940,20 +958,23 @@ export default {
               <div class="conn-sec-fig" v-html="jointSection"></div>
               <div class="conn-sec-leg">
                 <span>Зазор между рамами <b>{{ jointNums.gap }} мм</b> · вычет с каждой рамы {{ +(jointNums.gap/2).toFixed(2) }} мм</span>
-                <span v-if="jointNums.width && !jointNums.axis">Ширина соединителя <b>{{ jointNums.width }} мм</b>, рама заходит в него на <b>{{ jointNums.engage }} мм</b> с каждой стороны — блоки считаются с учётом захода</span>
-                <span>Видно изнутри <b>{{ jointNums.fin }} мм</b>, снаружи <b>{{ jointNums.fout }} мм</b></span>
+                <span v-if="selJoint.g.sku==='159'">Скрыт в пазах рам. На стыке остаётся только шов.</span>
+                <span v-else-if="selJointKind==='plate' && jointNums.width">Планка закрывает стык с обеих сторон · {{jointNums.width}} мм</span>
+                <span v-else-if="jointNums.width && !jointNums.axis">Ширина соединителя <b>{{ jointNums.width }} мм</b>, рама заходит в него на <b>{{ jointNums.engage }} мм</b> с каждой стороны — блоки считаются с учётом захода</span>
                 <span v-if="jointH" :class="{ 'conn-sec-leg__warn': jointH.equal && !jointH.symmetric }">{{ jointH.lam }}</span>
+                <span v-if="jointPair && ['out','both','diff'].includes(lamMode)">Адаптеры · широкая сторона наружу</span>
+                <span v-if="selJointKind==='corner' && ['out','both','diff'].includes(lamMode)">Ламинация · две наружные грани</span>
                 <span v-if="jointNums.angle">Угол внутри помещения <b>{{ jointNums.angle }}°</b></span>
                 <span v-if="jointNums.angle && selJoint.g.dir === 'h' && ['bay', 'corner'].includes(selJointKind)"><b>Соединитель горизонтальный</b> — в объёме блоки не повернутся:
                   трубу с адаптером и угловой квадрат ставят между блоками рядом (правая кнопка → «рядом»)</span>
                 <span v-if="jointNums.axis">По каталогу: от оси до торца рамы <b>{{ jointNums.axis[0] }} мм</b>, до улицы {{ jointNums.axis[1] }}, до комнаты {{ jointNums.axis[2] }} —
                   зазор {{ jointNums.measure === 'in' ? 'по внутреннему контуру' : jointNums.measure === 'axis' ? 'по осям' : 'по наружному контуру' }}</span>
-                <small class="muted">Разрез сверху в масштабе: глубина рамы {{ sysDepth }} мм, ширина рамы {{ result?.geometry.frame_h }} мм.</small>
               </div>
             </div>
             <div class="cm__grid cm__grid--2">
-              <label v-if="adapters.length"><span class="cm__label">Адаптеры</span>
-                <b v-if="jointPair">{{jointPair.sku}} × 2</b><select v-else :value="selJoint.conn.adapter_id || 0" @change="setConn('adapter_id', +$event.target.value)"><option :value="0">без адаптеров</option>
+              <SteelCheck :art="selJointArt" :checked="steelOn(selJoint.conn,selJointArt)" :locked="orderLocked" @toggle="selJoint.conn.steel=$event"/>
+              <label v-if="takesAdapters(selJointArt) && adapters.length"><span class="cm__label">Адаптеры</span>
+                <b v-if="jointPair">{{jointPair.sku}} × 2</b><select v-else :value="selJoint.conn.adapter_id || 0" @change="setConn('adapter_id', +$event.target.value)"><option disabled :value="0">Выберите пару</option>
                   <option v-for="a in adapters" :key="a.id" :value="a.id">{{ a.name }} × 2</option></select></label>
               <label v-if="['bay', 'corner'].includes(selJointKind) || selJointAxial"><span class="cm__label">Угол внутри помещения, °</span>
                 <input type="number" :min="selJoint.g.sku==='PR 5.056'?85:90" max="180" step="5" :value="selJoint.conn.angle || (selJointKind === 'corner' ? 90 : selJointKind === 'bay' ? 135 : 180)" @change="setConn('angle', +$event.target.value)"></label>
@@ -967,17 +988,6 @@ export default {
                 <select :value="jointH.flip ? 1 : 0" @change="setConn('flip', +$event.target.value ? true : undefined)">
                   <option :value="0">{{ jointH.a > jointH.b ? 'широкой' : 'узкой' }} стороной, {{ jointH.a }} мм</option>
                   <option :value="1">{{ jointH.b > jointH.a ? 'широкой' : 'узкой' }} стороной, {{ jointH.b }} мм (развёрнут)</option></select></label>
-              <!-- Развёрнутый соединитель: «изнутри» — его сторона face_out по справочнику, «снаружи» — face_in -->
-              <label><span class="cm__label">Видно изнутри, мм <small class="muted">(0 — не надет)</small></span>
-                <input type="number" min="0" max="200" step="1" :value="selJoint.conn[(jointH?.flip ?? selJoint.conn.flip) ? 'face_out' : 'face_in'] ?? ''" :placeholder="'по справочнику: ' + jointDefaults[(jointH?.flip ?? selJoint.conn.flip) ? 'out' : 'in']"
-                       @change="setConn((jointH?.flip ?? selJoint.conn.flip) ? 'face_out' : 'face_in', $event.target.value === '' ? null : +$event.target.value)"></label>
-              <label><span class="cm__label">Видно снаружи, мм <small class="muted">(0 — не надет)</small></span>
-                <input type="number" min="0" max="200" step="1" :value="selJoint.conn[(jointH?.flip ?? selJoint.conn.flip) ? 'face_in' : 'face_out'] ?? ''" :placeholder="'по справочнику: ' + jointDefaults[selJoint.conn.flip ? 'in' : 'out']"
-                       @change="setConn(selJoint.conn.flip ? 'face_in' : 'face_out', $event.target.value === '' ? null : +$event.target.value)"></label>
-              <label><span class="cm__label">Блок {{ selJoint.i + 1 }}, мм</span>
-                <input type="number" step="10" :value="Math.round(selJoint.node.sizes[selJoint.i] * 10) / 10" @change="setUnitSize($event.target.value)"></label>
-              <label><span class="cm__label">Блок {{ selJoint.i + 2 }}, мм</span>
-                <input type="number" :value="Math.round(selJoint.node.sizes[selJoint.i + 1] * 10) / 10" disabled></label>
             </div>
             <div class="cm__foot">
               <button class="btn btn--ghost btn--sm" @click="unjoin(); jointModal = false">✕ Убрать деление на блоки</button>
@@ -1298,10 +1308,11 @@ export default {
             <template v-if="!c.root.join">
               <label class="units-row"><span>Соединитель</span>
                 <select v-model.number="joinConn.article_id">
-                  <option v-for="a in connectors" :key="a.id" :value="a.id">{{ a.name }}{{ cgap(a) ? ' (' + cgap(a) + ' мм)' : '' }}</option>
+                  <option v-for="a in connectors" :key="a.id" :value="a.id">{{ connMeta(a).name }} · {{a.sku}}{{ cgap(a) ? ' (' + cgap(a) + ' мм)' : '' }}</option>
                 </select></label>
-              <label class="units-row" v-if="adapters.length"><span>Адаптеры</span>
-                <b v-if="joinPair">{{joinPair.sku}} × 2</b><select v-else v-model.number="joinConn.adapter_id"><option :value="0">без адаптеров</option>
+              <SteelCheck :art="joinArt" :checked="steelOn(joinConn,joinArt)" :locked="orderLocked" @toggle="joinConn.steel=$event"/>
+              <label class="units-row" v-if="takesAdapters(joinArt) && adapters.length"><span>Адаптеры</span>
+                <b v-if="joinPair">{{joinPair.sku}} × 2</b><select v-else v-model.number="joinConn.adapter_id"><option disabled :value="0">Выберите пару</option>
                   <option v-for="a in adapters" :key="a.id" :value="a.id">{{ a.name }} × 2</option></select></label>
               <div class="tool-row">
                 <button class="tool" @click="makeUnits('v', 2)" :disabled="!joinConn.article_id" title="Два блока рядом">▯▯ 2 блока</button>
@@ -1343,19 +1354,19 @@ export default {
           <p class="muted small sel-note">Тяните за край рамы этого блока: сверху/снизу (или слева/справа у блоков «один над другим») меняется только этот блок — блоки могут быть разной высоты. Вдоль деления двигается граница с соседним блоком.</p>
           <label class="units-row"><span>Система</span>
             <select :value="blockNode?.system_id || ''" @change="setBlockSystem(+$event.target.value || null)">
-              <option value="">как у изделия</option>
-              <optgroup v-for="g in sysGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ sysTag(s) }}</option></optgroup>
+              <option value="">{{curSys?.name}} · {{curSys?.depth_mm}} мм (изделие)</option>
+              <optgroup v-for="g in blockGroups" :key="g.label" :label="g.label"><option v-for="s in g.list" :key="s.id" :value="s.id">{{ s.name }} · {{ s.depth_mm }} мм, {{ sysTag(s) }}</option></optgroup>
             </select></label>
-          <p class="muted small sel-note">Например, дверь из дверного профиля рядом с окном — через H-профиль. Если глубина систем разная, программа предупредит, допускает ли это соединитель.</p>
           <!-- Доборы и подоконник только этого блока -->
           <div class="blk-extra">
             <span class="cm__label">Доборы блока</span>
             <div v-for="(a, k) in blockAddons" :key="k" class="blk-add">
               <span>{{ SIDE_NAMES[a.a.side] }}</span>
-              <select :value="a.a.article_id" @change="a.a.article_id = +$event.target.value">
+              <select :value="a.a.article_id" @change="a.a.article_id = +$event.target.value; delete a.a.steel">
                 <option v-for="o in plainAddons" :key="o.id" :value="o.id">{{ o.name }}{{ +o.addon_size ? ' · ' + o.addon_size + ' мм' : '' }}</option>
               </select>
               <button class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать" @click="removeBlockAddon(a.i)">✕</button>
+              <SteelCheck :art="addonArt(a.a)" :checked="steelOn(a.a,addonArt(a.a))" :locked="orderLocked" @toggle="a.a.steel=$event"/>
             </div>
             <div class="blk-sides">
               <button v-for="sd in ['bottom', 'top', 'left', 'right']" :key="sd" type="button" class="chip" @click="addBlockAddon(sd)">+ {{ SIDE_NAMES[sd] }}</button>
@@ -1378,12 +1389,14 @@ export default {
           <div class="cell-head"><b>Соединитель блоков</b><span class="muted small">{{ selJoint.g.w > selJoint.g.h ? 'гориз.' : 'верт.' }} · L = {{ Math.round(selJoint.g.dir === 'v' ? selJoint.g.h : selJoint.g.w) }} мм</span></div>
           <label class="units-row"><span>Вид</span>
             <select :value="selJoint.conn.article_id" @change="setConn('article_id', +$event.target.value)">
+              <option v-if="!selJointArt" disabled :value="selJoint.conn.article_id">Выберите соединитель</option>
               <optgroup v-for="(list, kind) in connectorGroups" :key="kind" :label="CONN_LABELS[kind] || kind">
-                <option v-for="a in list" :key="a.id" :value="a.id">{{ a.name }}{{ cgap(a) ? ' (' + cgap(a) + ' мм)' : '' }}</option>
+                <option v-for="a in list" :key="a.id" :value="a.id">{{ connMeta(a).name }} · {{a.sku}}{{ cgap(a) ? ' (' + cgap(a) + ' мм)' : '' }}</option>
               </optgroup>
             </select></label>
-          <label class="units-row" v-if="adapters.length"><span>Адаптеры</span>
-            <b v-if="jointPair">{{jointPair.sku}} × 2</b><select v-else :value="selJoint.conn.adapter_id || 0" @change="setConn('adapter_id', +$event.target.value)"><option :value="0">без адаптеров</option>
+          <SteelCheck :art="selJointArt" :checked="steelOn(selJoint.conn,selJointArt)" :locked="orderLocked" @toggle="selJoint.conn.steel=$event"/>
+              <label class="units-row" v-if="takesAdapters(selJointArt) && adapters.length"><span>Адаптеры</span>
+            <b v-if="jointPair">{{jointPair.sku}} × 2</b><select v-else :value="selJoint.conn.adapter_id || 0" @change="setConn('adapter_id', +$event.target.value)"><option disabled :value="0">Выберите пару</option>
               <option v-for="a in adapters" :key="a.id" :value="a.id">{{ a.name }} × 2</option></select></label>
           <label class="units-row" v-if="['bay', 'corner'].includes(selJointKind) || selJointAxial"><span>Угол, °</span>
             <input type="number" :min="selJoint.g.sku==='PR 5.056'?85:90" max="180" step="5" :value="selJoint.conn.angle || (selJointKind === 'corner' ? 90 : selJointKind === 'bay' ? 135 : 180)" @change="setConn('angle', +$event.target.value)"></label>
@@ -1395,10 +1408,6 @@ export default {
             <select :value="selJoint.conn.measure || 'out'" @change="setConn('measure', $event.target.value)">
               <option v-for="m in MEASURES" :key="m.v" :value="m.v">{{ m.t }}</option></select></label>
           <p class="muted small sel-note" v-if="selJointAxial">Зазор между рамами {{ Math.round(selJoint.g.dir === 'v' ? selJoint.g.w : selJoint.g.h) }} мм — по каталогу, от угла и контура замера.</p>
-          <div class="mullion-pos">
-            <label>Блок {{ selJoint.i + 1 }}, мм <input type="number" step="10" :value="Math.round(selJoint.node.sizes[selJoint.i] * 10) / 10" @change="setUnitSize($event.target.value)"></label>
-            <label>Блок {{ selJoint.i + 2 }}, мм <input type="number" :value="Math.round(selJoint.node.sizes[selJoint.i + 1] * 10) / 10" disabled></label>
-          </div>
           <div class="tool-row">
             <button class="tool tool--danger" @click="unjoin" title="Оставить один блок">✕ Убрать деление на блоки</button>
           </div>
@@ -1506,7 +1515,7 @@ export default {
           </div>
         </template>
 
-        <template v-else-if="selCell">
+        <template v-else-if="selCell && selNode">
           <!-- Несколько ячеек (Ctrl/Shift+щелчок или «⊞ несколько»): открывание, заполнение, галочки и импосты — во всех выбранных -->
           <template v-if="multiSel">
             <div class="cell-head">
@@ -4549,26 +4558,14 @@ export default {
      * Доборы своего бренда — первыми.
      */
     const curSystem = computed(() => (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id) || null);
-    const addonFits = (a) => {
-      const sy = curSystem.value;
-      // Алюминий и пластик не смешиваются: у алюминиевой системы — только её доборы и соединители (и общие её бренда),
-      // у ПВХ — без позиций алюминиевых систем
-      const own = a.system_id ? (catalog.value?.systems || []).find((s) => +s.id === +a.system_id) : null;
-      if (sy?.material === 'alu') return own ? +own.id === +sy.id : !!a.fit_brand && a.fit_brand === (sy.brand || '');
-      if (own?.material === 'alu') return false;
-      if (!a.fit_brand) return true;
-      return !!sy && (sy.brand || '') === a.fit_brand && (!a.fit_depth || +a.fit_depth === +sy.depth_mm);
-    };
+    const addonFits = (a) => jointFits(curSystem.value,a);
     const sysAddons = computed(() => (catalog.value?.addons || []).filter(addonFits).sort((x, y) => (!!y.fit_brand - !!x.fit_brand)));
     /** Доборы (не соединители): подставочный, расширители и т.п. */
     const plainAddons = computed(() => sysAddons.value.filter((a) => !a.conn_kind));
     const aluAddons = computed(() => plainAddons.value.length > 0);
-    /** Список для выбора добора: подходящие доборы (без соединителей и пилястр) + уже выбранный (даже если не подходит). */
-    const addonOpts = (id) => {
-      const l = plainAddons.value;
-      const cur = id && !l.some((a) => +a.id === +id) ? (catalog.value?.addons || []).find((a) => +a.id === +id) : null;
-      return cur ? [cur, ...l] : l;
-    };
+    const addonOpts=()=>plainAddons.value;
+    const addonArt=row=>plainAddons.value.find(a=>+a.id===+row.article_id);
+    const steelOn=(row,art)=>!!(row?.steel ?? art?.metal?.default);
     const blockAddons = computed(() => (selBlock.value ? (c.value.addons || []).map((a, i) => ({ a, i })).filter((x) => x.a.unit === selBlock.value.path) : []));
     /** Профиль добора по виду: свой бренд первым; подставочный / расширитель — с «добавкой к габариту» (без неё размер и чертёж не меняются). */
     function pickAddon(kind) {
@@ -5384,12 +5381,7 @@ export default {
     }
     /** Линии с пилястрой — строки списка «Доборы и пилястры». */
     const pilRows = computed(() => mullionList.value.filter((m) => m.pil));
-    /** Виды пилястр для выбора + уже выбранная (даже если её нет среди пилястр системы). */
-    const pilOpts = (id) => {
-      const l = pilasterOpts.value;
-      if (!id || l.some((a) => +a.id === +id)) return l;
-      return [(catalog.value?.addons || []).find((a) => +a.id === +id) || { id, name: 'арт. ' + id }, ...l];
-    };
+    const pilOpts=()=>pilasterOpts.value;
     /** Перенести пилястру на другую линию импостов (вид пилястры — тот же). */
     function movePilaster(row, key) {
       const to = mullionList.value.find((m) => m.key === key);
@@ -5446,11 +5438,7 @@ export default {
       const a = c.value?.addons?.length || 0, p = mullionList.value.filter((m) => m.pil).length;
       return [a ? a + ' добор.' : '', p ? p + ' пиляст.' : ''].filter(Boolean).join(', ') || 'нет';
     });
-    const pilasterOpts = computed(() => {
-      const brand = (catalog.value?.systems || []).find((s) => +s.id === +c.value?.system_id)?.brand || '';
-      return (catalog.value?.addons || []).filter((a) => a.conn_kind === 'pilaster')
-        .sort((x, y) => ((y.fit_brand || '') === brand) - ((x.fit_brand || '') === brand));
-    });
+    const pilasterOpts=computed(()=>sysAddons.value.filter(a=>a.conn_kind==='pilaster'));
     const pilasterFrom = computed(() => +(catalog.value?.settings?.pilaster_from ?? 2500) || 0);
     // ----- Штульп: вертикальное деление на 2 открывающиеся створки без импоста -----
     const shtulpOf = (node) => !!node && (!sysAccess.value?.openings.length || sysAccess.value.openings.includes('shtulp') || !!node.shtulp) && node.split === 'v' && (node.children || []).length === 2
@@ -5723,7 +5711,7 @@ export default {
       return sku && list.find(a=>a.sku===sku && a.conn_kind==='h');
     }
     const connectors = computed(() => {
-      const list=sysAddons.value.filter(a=>CONN_KINDS.includes(a.conn_kind));
+      const list=sysAddons.value.filter(a=>CONN_KINDS.includes(a.conn_kind) && jointFits(curSystem.value,a));
       const first=systemH(curSystem.value,list);
       return first?[first,...list.filter(a=>a!==first)]:list;
     });
@@ -5735,7 +5723,7 @@ export default {
     });
     /** Зазор между рамами у соединителя (ширина − 2 × заход или «добавка к габариту»). */
     const cgap = (a, cn) => Math.round(connectorGap(catalog.value, { ...(cn || {}), article_id: a.id }) * 10) / 10;
-    const adapters = computed(() => sysAddons.value.filter((a) => a.conn_kind === 'adapter'));
+    const adapters = computed(() => sysAddons.value.filter(a=>a.conn_kind==='adapter' && jointFits(curSystem.value,a)));
     const connectorGroups = computed(() => {
       const out = {};
       for (const a of connectors.value) (out[a.conn_kind] ??= []).push(a);
@@ -5744,11 +5732,14 @@ export default {
     const autoAdapter = a => pipeAdapter(a,adapters.value);
     const joinConn = reactive({ article_id: null, adapter_id: 0 });
     watch([connectors,()=>c.value?.system_id], ([l,id],prev) => { if (id!==prev?.[1] || !l.some(x=>x.id===joinConn.article_id)) joinConn.article_id = l[0]?.id ?? null; }, { immediate: true });
+    const takesAdapters=a=>['pipe','bay'].includes(a?.conn_kind) && a.sku!=='TY165';
+    const joinArt=computed(()=>connectors.value.find(a=>a.id===joinConn.article_id));
+    watch(()=>joinConn.article_id,()=>{delete joinConn.steel;},{flush:'sync'});
     const joinPair=computed(()=>autoAdapter(connectors.value.find(a=>a.id===joinConn.article_id)));
     watch([()=>joinConn.article_id,joinPair],()=>{joinConn.adapter_id=joinPair.value?.id||0;},{flush:'sync'});
     function makeUnits(dir, n) {
       error.value = '';
-      joinUnits(catalog.value, c.value, dir, n, { article_id: joinConn.article_id, adapter_id: joinConn.adapter_id || 0 });
+      joinUnits(catalog.value, c.value, dir, n, {...joinConn});
       selected.value = 'j::0';
     }
     const selJoint = computed(() => {
@@ -5787,7 +5778,7 @@ export default {
     const jointSection = computed(() => {
       const n = jointNums.value;
       if (!n.kind) return '';
-      return connSection({ sku:selJoint.value.g.sku,flip:selJoint.value.conn.flip ?? selJoint.value.g.flip,adapter_sku:selJoint.value.g.adapter_sku,frameIndex:jointFrameIndex.value,kind: n.kind, gap: n.gap, fin: n.fin, fout: n.fout, angle: n.angle, depth: sysDepth.value, frame: result.value?.geometry.frame_h,
+      return connSection({ steel:steelOn(selJoint.value.conn,selJointArt.value),sku:selJoint.value.g.sku,flip:selJoint.value.conn.flip ?? selJoint.value.g.flip,adapter_sku:selJoint.value.g.adapter_sku,frameIndex:jointFrameIndex.value,kind: n.kind, gap: n.gap, fin: n.fin, fout: n.fout, angle: n.angle, depth: sysDepth.value, frame: result.value?.geometry.frame_h,
         width: n.width, engage: n.engage, adapter: n.adapter, chambers: n.chambers, axis: n.axis, size: n.size, measure: n.measure });
     });
     function setConn(key, v) {
@@ -5800,7 +5791,7 @@ export default {
       const updated={ ...sj.conn, [key]: v };
       if(key==='article_id'){
         updated.adapter_id=autoAdapter(connectors.value.find(a=>a.id===v))?.id||0;
-        for(const field of ['angle','measure','flip','face_in','face_out'])delete updated[field];
+        for(const field of ['angle','measure','flip','face_in','face_out','steel'])delete updated[field];
       }
       const trial={connectors:sj.node.connectors.slice()};
       trial.connectors[sj.i]=updated;
@@ -5811,15 +5802,6 @@ export default {
       s[s.length - 1] = span - gaps - s.slice(0, -1).reduce((a, b) => a + b, 0);
       if (s[s.length - 1] < 300) { error.value = 'Блок не может быть меньше 300 мм'; return; }
       Object.assign(sj.node,trial,{sizes:s});
-    }
-    function setUnitSize(v) {
-      const sj = selJoint.value;
-      if (!sj) return;
-      const s = [...sj.node.sizes];
-      const d = Math.round(+v) - s[sj.i];
-      if (s[sj.i] + d < 300 || s[sj.i + 1] - d < 300) { error.value = 'Блок не может быть меньше 300 мм'; return; }
-      s[sj.i] += d; s[sj.i + 1] -= d;
-      sj.node.sizes = s;
     }
     function unjoin() {
       const sj = selJoint.value;
@@ -6047,7 +6029,11 @@ export default {
       return f ? { f, path: f.path, n: (result.value.geometry.frames.indexOf(f) + 1) } : null;
     });
     const blockNode = computed(() => (selBlock.value ? getNode(c.value.root, selBlock.value.path) : null));
+    const blockGroups=computed(()=>sysGroups.value.map(group=>({...group,
+      list:group.list.filter(s=>sameBlockSeries(curSystem.value,s) && +s.id!==+curSystem.value.id)
+    })).filter(group=>group.list.length));
     function setBlockSystem(id) {
+      if(id&&!blockGroups.value.some(g=>g.list.some(s=>+s.id===+id)))return;
       const n = blockNode.value;
       if (!n) return;
       if (id && id !== c.value.system_id) n.system_id = id; else delete n.system_id;
@@ -6179,7 +6165,7 @@ export default {
       if (mull) select(mull.key);
       // Проём фасада (ячейка без заполнения) — размер в свету для «Вставить дверь или окно в проём»
       const hole = cell?.void ? { w: Math.round(cell.light?.w || cell.w), h: Math.round(cell.light?.h || cell.h) } : null;
-      ctx.value = { ...e, ...geo, cell: r ? cell.path : null, mull, hole, adapter: false, dir, left: e.clientX, top: e.clientY };
+      ctx.value = { ...e, ...geo, cell: r ? cell.path : null, mull, hole, steelById:{}, dir, left: e.clientX, top: e.clientY };
       ctxPrev.value = null;
       // После отрисовки — по реальному размеру меню, чтобы оно целиком помещалось в окне
       const fit = () => {
@@ -6237,14 +6223,20 @@ export default {
       let name = String(a.name || '').trim(), brand = '';
       const b = String(a.fit_brand || '').trim();
       if (b && name.toLowerCase().startsWith(b.toLowerCase() + ' ')) { brand = name.slice(0, b.length); name = name.slice(b.length + 1); }
+      if(hasThickSide(a.sku))name='Н-соединитель';
+      if(['PR 5.056','PR 5.068.70'].includes(a.sku))name='Труба с адаптерами';
+      if(['PR 5.058','355'].includes(a.sku))name='Квадрат 90°';
+      if(a.sku==='159')name='Скрытый соединитель «лапша»';
+      if(['PR 5.021','PR 5.021.70'].includes(a.sku))name='Соединительная планка';
       const m = name.match(/^(.*\S)\s+(\([^()]*\))$/);
       return [a.id, { brand, name: m ? m[1] : name, note: m ? m[2] : '' }];
     })));
     const connMeta = (a) => connMetaMap.value.get(a?.id) || { brand: '', name: String(a?.name || ''), note: '' };
     /** Зазор соединителя в меню — с адаптерами, если отмечено (у трубы «на оси» адаптеры зазор не меняют — как в расчёте). */
-    const pgap = (a) => (a ? cgap(a, ctx.value?.adapter && !(+a.conn_axis > 0) && adapters.value[0] ? { adapter_id: adapters.value[0].id } : null) : 0);
+    const pgap = a=>a?cgap(a):0;
     /** Соединитель для «Как встанет»: под курсором / в фокусе, иначе первый. */
     const ctxPrev = ref(null);
+    const ctxSteel=a=>!!(a?.metal && (ctx.value?.steelById?.[a.id] ?? a.metal.default));
     const ctxPrevArt = computed(() => connectors.value.find((a) => a.id === ctxPrev.value) || connectors.value[0] || null);
     /** Угол узла для разреза: у эркера, угла и соединителей «на оси» — по справочнику, иначе прямой. */
     const ctxAngle = (a) => (a && (+a.conn_axis > 0 || a.conn_kind === 'bay' || a.conn_kind === 'corner') ? connAngle(a, 0) : 0);
@@ -6265,9 +6257,9 @@ export default {
       const gap = pgap(a), ax = +a.conn_axis || 0, kind = a.conn_kind;
       const face = (v) => (v !== null && v !== undefined && v !== '' ? Math.max(0, +v || 0) : gap);
       const turn = ctxTurn.value;
-      return connSection({ sku:a.sku,adapter_sku:autoAdapter(a)?.sku,frameIndex:jointFrameIndex.value,kind, gap, fin: face(a.conn_face_in), fout: face(a.conn_face_out),
+      return connSection({ steel:ctxSteel(a),sku:a.sku,adapter_sku:autoAdapter(a)?.sku,frameIndex:jointFrameIndex.value,kind, gap, fin: face(a.conn_face_in), fout: face(a.conn_face_out),
         angle: ctxAngle(a), depth: sysDepth.value, frame: result.value?.geometry.frame_h,
-        width: +a.conn_width || 0, engage: +a.conn_engage || 0, adapter: !!(autoAdapter(a)||ctx.value.adapter && adapters.value.length), chambers: result.value?.system?.chambers || 3,
+        width: +a.conn_width || 0, engage: +a.conn_engage || 0, adapter: !!autoAdapter(a), chambers: result.value?.system?.chambers || 3,
         axis: ax > 0 ? [ax, +a.conn_axis_out || ax, +a.conn_axis_in || ax] : null, size: +a.addon_size || 0, measure: ax > 0 ? 'out' : '',
         brief: true, turn, fs: turn ? 2.4 : ax > 0 || kind === 'bay' || kind === 'corner' ? 1.9 : 1.3, ext: turn ? 8 : 22 });
     });
@@ -6280,7 +6272,9 @@ export default {
       const unit = unitAt(c.value.root, c.value.width, c.value.height, e.x, e.y);
       if (unit === null) { error.value = 'Щёлкните по раме или ячейке, а не по соединителю'; return; }
       try {
-        const conn = { article_id: articleId, adapter_id: autoAdapter(connectors.value.find(a=>a.id===articleId))?.id || (e.adapter ? adapters.value[0]?.id || 0 : 0) };
+        const art=connectors.value.find(a=>a.id===articleId);
+        const conn={article_id:articleId,adapter_id:autoAdapter(art)?.id||0};
+        if(art?.metal && e.steelById?.[articleId]!=null)conn.steel=e.steelById[articleId];
         selected.value = splitFrameAt(catalog.value, c.value, unit, dir, dir === 'v' ? e.x : e.y, conn);
         // Подсказка — после смены выделения (оно стирает подсказки)
         if (forced) nextTick(() => { hint.value = 'Эркер и угол ставятся только между блоками рядом — рама разделена вертикально.'; });
@@ -7825,17 +7819,17 @@ export default {
       saveConflict, draftError, draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       moreTools, canTrial, openTrial, trial, orderLabel, profileGroups, currentClient, destination, dealDialog, orderInput, orderQuery, matchingOrders, dealOrder, openDeal, showOrders, chooseContact, chooseOrder, closeDeal, clearDeal, dealVisible,
-      longLabels, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, sysGroups, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      longLabels, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, blockGroups, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
-      reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
+      addonArt, steelOn, reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
       axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, legacyJoint, hwFor, hwBlocked, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
-      CONN_LABELS, connectors, cgap, adapters, autoAdapter, joinPair, jointPair, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, setUnitSize, unjoin,
-      jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
+      CONN_LABELS, connectors, cgap, adapters, autoAdapter, takesAdapters, joinArt, selJointArt, joinPair, jointPair, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, unjoin,
+      jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxSteel, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash, m2,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, shortProfiles, materials, quickIcons, switchMaterial, showTemplates, pricePanel, goPrice, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
       BAR_PATTERNS, barsDlg, openBars, setBarPat, applyBars, barsSummary,

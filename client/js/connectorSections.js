@@ -86,3 +86,23 @@ export function jointFaces(out,s,v,x,y,len,z,k,dk,inside,outside,body,title,grp)
    backgroundImage:'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")',backgroundSize:'100% 100%'
  }});
 }
+
+// Selection is scoped to new choices. Old joints retain their original articles.
+export function sameBlockSeries(sys,candidate){
+ if(!sys||!candidate||!+sys.depth_mm)return false;
+ return (sys.material||'pvc')===(candidate.material||'pvc') &&
+   (sys.brand||'')===(candidate.brand||'') && +sys.depth_mm===+candidate.depth_mm &&
+   (sys.kind==='facade')===(candidate.kind==='facade');
+}
+export function jointFits(sys,a){
+ if(!sys)return false;
+ if(+a.system_id && +a.system_id!==+sys.id)return false;
+ if(a.fit_brand && a.fit_brand!==sys.brand)return false;
+ if(+a.fit_depth && +a.fit_depth!==+sys.depth_mm)return false;
+ if(sys.material==='alu')return !!(+a.system_id||a.fit_brand);
+ if(/проплекс|proplex/i.test(sys.brand||'') && [58,70].includes(+sys.depth_mm)){
+   // A generic placeholder has no verified groove or series.
+   return !!(+a.system_id||a.fit_brand);
+ }
+ return true;
+}

@@ -33,3 +33,29 @@ for(const [sku,kind,across] of [['PR 5.044','h',44],['352','h',48],['159','strip
  }
 }
 console.log('PROPLEX 58/70: 45 angular deductions and 7 section contours OK');
+
+import {sameBlockSeries,jointFits} from '../client/js/connectorSections.js';
+import {connSection,connElementIcon,expanderPreview} from '../client/js/profileIcons.js';
+const basis={material:'pvc',brand:'ПРОПЛЕКС',depth_mm:58,id:2};
+for(const d of [58,70]){
+ const sys={...basis,depth_mm:d};
+ assert.equal(sameBlockSeries(sys,basis),d===58);
+ assert.ok(!sameBlockSeries(sys,{...sys,brand:'Другой'}));
+ assert.ok(!jointFits(sys,{fit_depth:d===58?70:58,fit_brand:sys.brand}));
+ assert.ok(!jointFits(sys,{system_id:99}));
+ assert.ok(!jointFits(sys,{sku:'СП-Н'}));
+ assert.ok(jointFits(sys,{sku:'159',fit_brand:sys.brand}));
+ for(const [sku,kind] of d===58?[['PR 5.044','h'],['PR 5.058','corner'],['PR 5.056','bay']]:[['352','h'],['355','corner'],['PR 5.068.70','bay']]){
+   const o={sku,kind,depth:d,gap:18,width:45,frameIndex:d===58?0:4,size:d};
+   assert.ok(!connSection(o).includes('joint-metal'));
+   assert.ok(connSection({...o,steel:true}).includes('joint-metal'));
+ }
+ const plate=connElementIcon('plate',{sku:d===58?'PR 5.021':'PR 5.021.70'});
+ assert.ok(plate.includes('evenodd') && !plate.includes('NaN'));
+ assert.notEqual(plate,connElementIcon('strip',{sku:'159'}));
+}
+for(const sku of ['PR 5.035','PR 5.035.70','545','546','147','362']){
+ const a={sku,fit_brand:basis.brand,metal:{}};
+ assert.notEqual(expanderPreview(a,true),expanderPreview(a,false));
+}
+console.log('Selection by series and metal previews OK');

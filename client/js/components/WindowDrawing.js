@@ -928,7 +928,7 @@ export default {
     const jkey = (j) => `j:${j.path}:${j.i}`;
     // ---------- Соединители блоков: геометрия лица по виду и стороне ----------
     /** Видимая ширина лица с текущей стороны (изнутри / снаружи), мм. */
-    const connFace = (j) => +(outside.value ? (j.face_out ?? j.w) : (j.face_in ?? j.w)) || 0;
+    const connFace = (j) => j.sku==='159' ? 0 : +(outside.value ? (j.face_out ?? j.w) : (j.face_in ?? j.w)) || 0;
     /** Прямоугольник по оси соединителя: ширина face (null — ширина зазора). */
     const connRect = (j, face) => {
       const v = j.dir === 'v', f = face ?? (v ? j.w : j.h);

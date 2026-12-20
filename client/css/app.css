@@ -7568,3 +7568,17 @@ dialog.pvc-thresholds .setting {font-size:12px}
 .px-spec{font-size:13px;gap:5px 14px;border-top:1px solid #d7e1ec;padding-top:8px}
 .px-loading{height:clamp(135px,30vh,280px);display:grid;place-items:center;color:#516782}
 @media(max-width:650px){.px-loading{height:145px}.px-spec{font-size:12px}.px-grid .px-space{min-height:30dvh}}
+
+.addon-steel{display:flex;align-items:center;gap:5px;flex-wrap:wrap;cursor:pointer;font-size:12px;line-height:1.25;min-width:0}
+.addon-steel input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:var(--c-primary)}
+.addon-steel small{color:var(--c-ink-3);font-size:11px;overflow-wrap:anywhere}
+.blk-add>.addon-steel,.addon-row>.addon-steel,.cm__grid>.addon-steel{grid-column:1/-1}
+.ctx-joint{display:grid;grid-template-columns:minmax(0,1fr) 54px;align-items:stretch}
+.ctx-metal{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;font-size:10px}
+.ctx-metal input{margin:0;width:16px;height:16px;accent-color:var(--c-primary)}
+.cm--wide .conn-pick{grid-template-columns:repeat(auto-fit,minmax(98px,1fr))}
+.cm__grid label.addon-steel{display:flex;gap:5px}
+.addon-steel-pic,.addon-steel-pic svg{display:block;width:52px;height:36px}
+.ctx__conn .ctx__cn b{font-size:12px}
+.ctx__conns .ctx-joint .ctx__conn{min-width:0}
+@media(max-width:480px){.cm--wide .conn-pick{grid-template-columns:repeat(2,minmax(0,1fr))}}

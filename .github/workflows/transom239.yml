@@ -25,7 +25,7 @@ jobs:
           node --input-type=module <<'NODE'
           import {compile} from '/tmp/vue/node_modules/@vue/compiler-dom/index.js';
           import {readFileSync,existsSync} from 'node:fs';
-          for(const file of ['components/SashAssembly','views/ConstructorView','components/WindowDrawing','components/Manuals']){
+          for(const file of ['components/SashAssembly','views/ConstructorView','components/WindowDrawing','components/TransomPanel']){
             if(!existsSync('client/js/'+file+'.js'))continue;
             const src=readFileSync('client/js/'+file+'.js','utf8');
             const tpl=[...src.matchAll(/template:\s*\x60([^]*?)\x60/g)].sort((a,b)=>b[1].length-a[1].length)[0];

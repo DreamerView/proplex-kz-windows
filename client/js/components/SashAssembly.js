@@ -1,3 +1,4 @@
+import TransomPanel from './TransomPanel.js';
 import MaterialPhoto from './MaterialPhoto.js';
 /**
  * Схема сборки фурнитуры створки — как в каталоге: детали разнесены вокруг створки, ответные планки — на раме,
@@ -65,7 +66,7 @@ const shortName = (name) => {
 
 export default {
   name: 'SashAssembly',
-  components:{MaterialPhoto},
+  components:{MaterialPhoto,TransomPanel},
   props: {
     photos:Map, focusSku:String,
     cells: { type: Array, default: () => [] },
@@ -106,6 +107,7 @@ export default {
             <small class="muted">клик — выбрать · Delete — убрать · 2× клик — заменить</small>
           </span>
         </div>
+        <TransomPanel v-if="!full" :kit="kitNow" :locked="!editable" @change="act('transom',{value:$event})"/>
         <Teleport to="body" :disabled="!full">
         <div :class="{ 'asm-full': full }" @click.self="full = false">
         <div v-if="scheme" ref="box" class="asm-v__box" :class="{ 'is-edit': editable, 'is-full': full, 'is-rulers': rulers, 'is-zoomed': zm.k > 1 }" tabindex="0" :style="{ '--r': scheme.vb[2] / scheme.vb[3] }"
@@ -133,7 +135,8 @@ export default {
             <div class="asm-pop__hd"><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot"/><b v-if="!popRow.sku?.startsWith('handle_')">{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
               <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
             <small class="asm-pop__lbl" v-if="focusSku===popRow.sku && /^VKK-/.test(focusSku)">Сверьте посадку с сечением рамы по листу 107 VHS. Нажмите на фото для увеличения. Заменяйте только на подтверждённый аналог.</small>
-            <template v-if="bottomModes.length && (popRow.side==='corner_bh'||/^(VAK$|VY-|VYK$|VM2035-)/.test(popRow.sku))"><small class="asm-pop__lbl">Низ у ручки · по фальцу {{kitNow.w}} мм</small>
+            <TransomPanel v-if="kitNow?.transom && ['drive','corner','ext'].includes(popRow.slot)" :kit="kitNow" :locked="!editable" @change="act('transom',{value:$event})"/>
+            <template v-else-if="bottomModes.length && (popRow.side==='corner_bh'||/^(VAK$|VY-|VYK$|VM2035-)/.test(popRow.sku))"><small class="asm-pop__lbl">Низ у ручки · по фальцу {{kitNow.w}} мм</small>
               <div class="asm-pop__cells asm-pop__cells--list">
                 <button v-for="[id,label] in bottomModes" type="button" :key="id" class="asm-cell" :class="{'is-on':kitNow.params.vhbottom===id}" @click="changeBottom(id)">{{label}}</button>
               </div>
@@ -187,6 +190,7 @@ export default {
               <button type="button" class="asm-pop__big" :title="adding.big ? 'Обычный размер' : 'Крупнее — удобнее читать'" @click="adding.big = !adding.big">{{ adding.big ? '⤡' : '⤢' }}</button>
               <button type="button" class="asm-pop__x" @click="adding = null" aria-label="Закрыть">×</button></div>
             <div class="asm-pop__scroll">
+              <TransomPanel v-if="kitNow?.transom" :kit="kitNow" :locked="!editable" @change="act('transom',{value:$event});adding=null"/>
               <template v-if="bottomModes.length"><small class="asm-pop__lbl">Низ у ручки · по фальцу {{kitNow.w}} мм</small>
               <div class="asm-pop__cells asm-pop__cells--list">
                 <button v-for="[id,label] in bottomModes" type="button" :key="id" class="asm-cell" :class="{'is-on':kitNow.params.vhbottom===id}" @click="changeBottom(id)">{{label}}</button>

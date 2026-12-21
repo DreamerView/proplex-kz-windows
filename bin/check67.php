@@ -1,13 +1,14 @@
 <?php
 require 'server/bootstrap.php';
 use App\Calc;
+use App\HttpException;
 $data=json_decode(file_get_contents('tests/alhause67.json'),true);
 $ref=json_decode(file_get_contents('server/raskon67-cuts.json'),true);
 $catalog=new Calc\Catalog();
 $map=[2=>'AH-ZJYF45-D',11=>'AH-XJ75K',12=>'AH-XJ75K-D'];
 
 $cat=$catalog->forClient();
-        $systems=array_column($cat['systems'],'id','code');
+        $systems=array_column($catalog->systems(),'id','code');
         $glass=[];
         foreach ($cat['glass'] as $g) if ($g['kind']!=='panel') $glass[(string)$g['thickness']]??=$g['id'];
         $color=null;

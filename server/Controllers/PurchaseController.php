@@ -146,6 +146,8 @@ final class PurchaseController
         $audit = count($orderIds)===1 && (\App\Auth::user()['role']??'')==='admin' && \App\Auth::can('purchase')
             && $pdo->query('SELECT object_address FROM '.Database::table('orders')." WHERE id IN ($in)")->fetchColumn()==='№67 · AL HAUSE · RasKon 21.12 · RAL 7024';
         $actual=[];
+        $sample=[]; $sampleOk=true;
+        if ($audit) $sampleSource=array_column(json_decode(file_get_contents(dirname(__DIR__,2).'/tests/alhause67.json'),true,512,JSON_THROW_ON_ERROR),null,'num');
         $items = $pdo->query('SELECT id, order_id, position, name, quantity, construction, frozen FROM ' . Database::table('calculations')
             . " WHERE order_id IN ($in) ORDER BY order_id, position, id")->fetchAll();
 
@@ -178,6 +180,17 @@ final class PurchaseController
             $qty = max(1, (int)$it['quantity']);
             try {
                 $res = \App\Orders::result($it, $catalog);
+                if ($audit && preg_match('/^№(\d+) /u',$it['name'],$match)) {
+                    $n=(int)$match[1]; $source=$sampleSource[$n]??null;
+                    if ($source && $source['system_id']!==20) {
+                        $geometry=json_decode($it['construction'],true);
+                        $expected=[2=>'AH-ZJYF45-D',11=>'AH-XJ75K',12=>'AH-XJ75K-D'][$source['system_id']]??null;
+                        if (isset($sample[$n]) || $catalog->system((int)$geometry['system_id'])['code']!==$expected
+                            || $geometry['width']!=$source['width'] || $geometry['height']!=$source['height']
+                            || $geometry['root']!=$source['root'] || ($geometry['extras']['threshold']??null)!==($source['extras']['threshold']??null)) $sampleOk=false;
+                        $sample[$n]=['num'=>$n,'root'=>$geometry['root'],'width'=>(int)$geometry['width'],'height'=>(int)$geometry['height'],'quantity'=>$qty];
+                    }
+                }
             } catch (\Throwable $e) {
                 $errors[] = "Позиция $mark «{$it['name']}»: " . $e->getMessage();
                 continue;
@@ -462,6 +475,7 @@ final class PurchaseController
             'glass_total' => ['qty' => array_sum(array_column($glassList, 'qty')), 'area_m2' => round(array_sum(array_column($glassList, 'area_m2')), 3)],
             'total' => round(array_sum(array_column($out, 'sum')), 2),
             'raskonCuts' => $actual,
+            'raskonGeometry' => $sampleOk && count($sample)===50 ? array_values($sample) : [],
             'errors' => $errors,
             'date' => date('Y-m-d'),
             'company' => $pdo->query('SELECT skey, value FROM ' . Database::table('settings') . " WHERE skey IN ('company_name', 'company_phone', 'company_address', 'company_email')")->fetchAll(\PDO::FETCH_KEY_PAIR),

@@ -916,6 +916,39 @@
      "glass_to": 24,
      "weight_kg_m": 0.217,
      "j_cm4": 0.74
+    },
+    {
+     "sku": "PVCP.WD75.004",
+     "name": "Заглушки порога A + B PVCP.WD75.004",
+     "role": "kit",
+     "unit": "компл",
+     "active": 1,
+     "data_source": "Временная цена · CS45 9-2",
+     "data_status": "est",
+     "price": 1000,
+     "waste_pct": 0
+    },
+    {
+     "sku": "PVCP.WD75.003",
+     "name": "Заглушки адаптера A + B PVCP.WD75.003",
+     "role": "kit",
+     "unit": "компл",
+     "active": 1,
+     "data_source": "Временная цена · CS45 9-2",
+     "data_status": "est",
+     "price": 1000,
+     "waste_pct": 0
+    },
+    {
+     "sku": "08.02-26.9",
+     "name": "Угол рамы · рез 41,6 мм 08.02-26.9",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "CS45 9-7/9-8 · проверить раму",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
     }
    ],
    "kit_rules": [

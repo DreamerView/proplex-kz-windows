@@ -22,6 +22,19 @@ assert.equal(p.status,0,String(p.error||p.stderr||p.stdout));
 const results=JSON.parse(p.stdout);
 assert.equal(results.length,20);
 for(const [i,r] of results.entries()){
+  const [code,,config]=data[i];
+  const counts=expected=>{
+    for(const [sku,n] of Object.entries(expected)){
+      const sum=r.bom.filter(b=>b.sku===sku).reduce((s,b)=>s+Number(b.net),0);
+      assert.equal(sum,n,code+' '+sku);
+    }
+  };
+  if(code==='DORO-CS45-D' && config.root.sash==='door_out_r')
+    counts({'08.02-39.9':6,'CLS.00.W0160':10,'PVC.CS.01':10,'PVCP.WD75.004':1,'PVCP.WD75.003':1});
+  if(code==='DORO-CS45-D' && config.root.children?.[1]?.shtulp)
+    counts({'08.02-39.9':8,'08.02-26.9':2,'CLS.00.W0160':16,'PVC.CS.01':14,'PVCP.CS.4501':1,'PVCP.CS.4503':1,'CS45.14':2});
+  if(code==='DORO-AWD65-54' && config.root.split)counts({'AWD75.043-L18':6,'AWD75.044-L18':6});
+  if(code==='DORO-AWD65-63' && config.root.split)counts({'AWD75.043-L26.9':10,'AWD75.044-L26.9':10});
   const report=reviewCase(aluCases[i],r);
   assert(!r.bom.some(b=>b.no_price&&b.src.type!=='labor'),aluCases[i].name);
   assert(r.bom.length&&r.cuts.length&&r.totals.cost_total>0);

@@ -9,9 +9,9 @@ export default {
   components:{FuturButton,ProplexViewer},
   props:['sku','name','photos','slot','cuts','hardware'],
   template:`
-    <button type="button" class="part-thumb" @click.stop="openDetail" :title="tip" :aria-label="tip+' '+(sku||name)">
+    <button type="button" class="part-thumb" style="box-sizing:border-box;padding:1px;grid-template: minmax(0,1fr) / minmax(0,1fr)" @click.stop="openDetail" :title="tip" :aria-label="tip+' '+(sku||name)">
       <span v-if="hardware && !own" style="display:grid;width:26px;height:25px" v-html="kitIcon(hardware)"></span>
-      <img v-else-if="src && !broken" :src="src" alt="" loading="lazy" referrerpolicy="no-referrer" @error="failed">
+      <img v-else-if="src && !broken" :src="src" style="max-width:100%;max-height:100%;object-fit:contain;object-position:center;min-width:0;min-height:0" :alt="sku || name" loading="lazy" referrerpolicy="no-referrer" @error="failed">
       <span v-else>{{sku?'+':'—'}}</span>
     </button>
     <dialog v-if="expanded" @close="expanded=false" class="part-view" :class="{'cover-photo':slot==='cover'&&!own}" ref="viewer" @click.self="viewer.close()" @keydown.stop>

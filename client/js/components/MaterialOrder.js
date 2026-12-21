@@ -152,7 +152,7 @@ export default {
         .sku{text-align:left;width:16%;font-size:10px}.material{text-align:left}
         .qty{width:10%;font-size:12px;font-weight:bold;background:#f3f7fa}
         .unit{width:6%;font-size:10px}.price{width:13%;font-size:10px}
-        .mo-pic{width:24px;font-size:9px}img{width:20px;height:20px;object-fit:contain;display:block;margin:auto}
+        .mo-pic{width:43px;font-size:9px}.mo-pic img{width:40px;height:40px;max-width:100%;object-fit:contain;display:block;margin:auto}tr{break-inside:avoid}
         strong{display:block;text-align:right;margin:7px 0}button,select{padding:8px;margin-right:6px}
         @media screen and (max-width:680px){section{min-width:610px}}
         @media print{body{margin:0;padding:0}button,select{display:none}section+section{margin-top:0}}

@@ -526,7 +526,6 @@ final class Engine
         $this->count['area_m2'] = array_sum(array_map(fn($f) => $f['area'] ?? $f['w'] * $f['h'], $this->geo['frames'])) / 1e6;
         $this->resolveCrosses();
         if ($this->isDoro()) {
-            if ($this->count['joint_cross']) $this->warnOnce('Dora — крестовые соединения требуют отдельной проверки крепежа и закладных. Не используйте смету без сверки.');
             if ($this->unitSystems) $this->warnOnce('Dora — разные профили в одной конструкции. Проверьте принадлежность закладных и уплотнений по каждому блоку.');
             if ($this->count['shtulp'] && str_starts_with($this->sys['code'],'DORO-AWD65')) $this->warnOnce('AWD 65 — проверьте зазор и вычет штульпа по фактическому узлу.');
         }
@@ -546,7 +545,10 @@ final class Engine
         $this->lamination();
         $this->coatingLine();
         $this->accessoryColors($extras);
-        $this->kitRules($extras);
+        $csDoor=($this->sys['code']??'')==='DORO-CS45-D' && $this->thresholdKind==='alu' && !$this->unitSystems && isset($this->geo['threshold']) && empty($root['join']);
+        $csTop=$csDoor && empty($root['children'][1]['join']) && self::doraTopPlan('DORO-CS45-D',$root,0,0,0);
+        $this->kitRules($extras,$csTop);
+        if ($this->isDoro() && $this->count['joint_cross']) $this->checkDoraCross();
         if (($this->sys['code']??'')==='DORO-CS45-D' && $this->thresholdKind==='alu' && !$this->unitSystems) {
             $this->csDoorCorners($root);
         }
@@ -2549,7 +2551,6 @@ final class Engine
                 foreach ($this->roles['kit'] ?? [] as $a) if ($a['sku'] === 'CS45.13') $adapter = $a;
                 if (!$adapter) throw new HttpException('Включите адаптер порога CS45.13', 422);
                 $this->profileArticle($adapter, $sash['w'] - 66, 'Адаптер порога', false, 90);
-                $this->warnOnce('CS45 · раздел 9. Сверьте заглушки и выравнивающие уголки до заказа.');
             }
             $this->sashCount++;
             $n = $this->sashCount;
@@ -5850,7 +5851,7 @@ final class Engine
      *  между ними — не реже шага (округление вверх). Шаг армирования рамы / створки / импоста можно задать у системы
      *  (screw_step_*) — он заменяет шаг правил «на брус» этого профиля (кроме монтажных).
      */
-    private function kitRules(array $e): void
+    private function kitRules(array $e, bool $csTop=false): void
     {
         foreach ($this->catalog->kitRules((int)$this->sys['id']) as $r) {
             $ok = match ($r['cond']) {
@@ -5888,6 +5889,8 @@ final class Engine
                 $this->warn("Правило «{$r['name']}»: артикул не найден или отключён");
                 continue;
             }
+            // CS45 9-7/9-8: frame cleats are listed separately from the eight sash cleats.
+            if ($csTop && $r['per']==='joint_corner_frame' && $a['sku']==='08.02-39.9') continue;
             if ($this->xjCorners && in_array($a['sku'],['XJ-65K02-LJ1','XJ-65K02-LJ2'],true)
                 && in_array($r['per'],['joint_t_mech','joint_cross'],true)) {
                 $q=$this->count[$r['per']==='joint_cross'?'joint_cross_conn':'joint_t_conn']*(float)$r['qty'];
@@ -6470,6 +6473,32 @@ final class Engine
         }
     }
 
+    private function doraNet(string $sku): float
+    {
+        $net=0;
+        foreach ($this->bom as $line) if ($line['sku']===$sku) $net+=$line['net'];
+        return $net;
+    }
+
+    private function checkDoraCross(): void
+    {
+        $suffix=match ($this->sys['code']) {
+            'DORO-AWD65-54'=>'18', 'DORO-AWD65-63'=>'26.9', default=>null
+        };
+        if (!$suffix || $this->unitSystems || $this->count['joint_t_weld']) {
+            $this->warnOnce('Dora · проверьте закладные и крепёж на обоих торцах каждого креста.');
+            return;
+        }
+        $cross=$this->count['joint_cross'];
+        $ends=$this->count['joint_t_mech']+2*$cross+$this->count['joint_sash_mullion'];
+        foreach (['AWD75.043','AWD75.044'] as $base) {
+            $sku=$base.'-L'.$suffix;
+            $net=$this->doraNet($sku);
+            if ($net!=$ends) $this->warnOnce("AWD 65 · $sku: требуется $ends шт., в спецификации $net. Проверьте правила Т-стыка и креста ($cross × 2 торца).");
+        }
+        $this->warnOnce("AWD 65 · крестов $cross. По два торца на крест. Проверьте крепление к непрерывному импосту по узлу до изготовления.");
+    }
+
     /** CS45, totals from the assembly sheets. Never scale 9-2 by leaf count. */
     private function csDoorCorners(array $root): void
     {
@@ -6480,12 +6509,20 @@ final class Engine
         } elseif (empty($root['children'][1]['join'])) {
             $sheet = self::doraTopPlan('DORO-CS45-D',$root,0,0,0)['sheet']??null;
         }
-        if (!$sheet) return;
-        $expected = $sheet==='9-2' ? 10 : 16;
-        $net=0;
-        foreach ($this->bom as $line) if ($line['sku']==='CLS.00.W0160') $net+=$line['net'];
-        if ($net==0) $this->doraPart('CLS.00.W0160',$expected,"CS45 · $sheet · всего на блок");
-        elseif ($net!=$expected) $this->warnOnce("CS45 · $sheet. Проверьте правила CLS.00.W0160. В ведомости $expected шт., в расчёте $net шт.");
+        if (!$sheet) {
+            $this->warnOnce('CS45 · раздел 9. Проверьте подкладки, заглушки и уголки для нестандартной двери.');
+            return;
+        }
+        $single=$sheet==='9-2';
+        $parts=$single
+            ? ['CLS.00.W0160'=>10,'PVC.CS.01'=>10,'PVCP.WD75.004'=>1,'PVCP.WD75.003'=>1,'08.02-39.9'=>6]
+            : ['CLS.00.W0160'=>16,'PVC.CS.01'=>14,'PVCP.CS.4501'=>1,'PVCP.CS.4503'=>1,'08.02-26.9'=>2,'08.02-39.9'=>8,'CS45.14'=>2,'PVCP.WD75.005_A'=>1,'PVCP.WD75.005_B'=>1];
+        foreach ($parts as $sku=>$expected) {
+            $net=$this->doraNet($sku);
+            if ($net==0) $this->doraPart($sku,$expected,"CS45 · $sheet · на блок");
+            elseif ($net!=$expected) $this->warnOnce("CS45 · $sheet · $sku: по ведомости $expected, по правилам $net. Сверьте комплектацию.");
+        }
+        if (!$single) $this->warnOnce("CS45 · $sheet · по ведомости два 08.02-26.9 на раму и восемь 08.02-39.9 на створки. Уточните раму CS45.01/04 и назначение PVCP.CS.4503 перед закупкой.");
     }
 
     private function doraPart(string $sku, float $amount, string $why): void

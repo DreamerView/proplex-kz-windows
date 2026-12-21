@@ -2244,23 +2244,12 @@ final class Engine
         $bottom = !in_array($b['b'], ['t','n','o'], true);
         $sash['x'] += $l ? $d : 0;
         $sash['w'] -= ($l + $right) * $d;
-        $sidesOnly = $b['b'] === 't';
-        if (!$sidesOnly) {
-            $sash['y'] += $d;
-            $sash['h'] -= $bottom ? 2*$d : $d;
-        }
-        $cell['reverse'] = ['sku'=>'XJ-75K05', 'inset'=>$d, 'sidesOnly'=>$sidesOnly, 'bottom'=>$bottom, 'left'=>$l, 'right'=>$right];
+        $sash['y'] += $d;
+        $sash['h'] -= $bottom ? 2*$d : $d;
+        $cell['reverse'] = ['sku'=>'XJ-75K05', 'inset'=>$d, 'bottom'=>$bottom, 'left'=>$l, 'right'=>$right];
         $profile = $corner = null;
         foreach ($this->roles['addon'] ?? [] as $a) if ($a['sku'] === 'XJ-75K05') $profile = $a;
         foreach ($this->roles['kit'] ?? [] as $a) if ($a['sku'] === 'KDJM141') $corner = $a;
-        if ($sidesOnly) {
-            if (!$profile) throw new HttpException('Для XJ-75K24 включите XJ-75K05 без суффикса в дверной системе XJ-75K.',422);
-            foreach (['лево'=>$l, 'право'=>$right] as $side=>$required) {
-                if ($required) $this->profileArticle($profile, $r['h'], "Разворот K05 · $side", true, 90, 'addon');
-            }
-            $this->warnOnce('XJ-75K24 + XJ-75K05 1,6 мм · только по бокам. До резки сверьте предварительный вычет 22,6 мм на сторону, крепление и торцы у импоста и порога по сборочному узлу.');
-            return;
-        }
         if (!$profile || !$corner) throw new HttpException('Для XJ-75K24 включите разворотный XJ-75K05 без суффикса и уголок KDJM141 в дверной системе XJ-75K.',422);
         $cut = function ($mm, $side, $angle) use ($profile) {
             $this->profileArticle($profile, $mm, "Разворот K05 · $side", true, $angle, 'addon');

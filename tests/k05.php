@@ -23,21 +23,19 @@ function reverseCuts($r){
     sort($lengths);
     return $lengths;
 }
-check75(reverseCuts($r)==[1938.5,1938.5],'K05 lengths');
-check75(round($c['sash']['w'],1)==827.8 && round($c['sash']['h'],1)==1974.5,'K24');
+check75(reverseCuts($r)==[817,1938.5,1938.5],'K05 lengths');
+check75(round($c['sash']['w'],1)==827.8 && round($c['sash']['h'],1)==1951.9,'K24');
 check75($c['inner_mullions'][0]['y1']==1600,'700 above floor');
 check75(array_sum(array_map(fn($a)=>count($a['parts']),$cells))===8,'glass');
 check75(count(array_filter(array_column($cells,'reverse')))===1,'reverse');
 check75(!array_filter(array_column($cells,'bead_out')),'fixed beads');
 $skus=array_column($r['bom'],'sku');
-foreach(['XJ-75K05','XJ-75K24'] as $sku)check75(in_array($sku,$skus),$sku);
-check75(!in_array('KDJM141',$skus),'no mitred corners');
-check75(array_column(array_column($r['cuts'],'list','sku')['XJ-75K05'],'angle')==[90,90],'square ends');
+foreach(['XJ-75K05','KDJM141','XJ-75K24'] as $sku)check75(in_array($sku,$skus),$sku);
 check75(!in_array('XJ-75K05-1.4',$skus),'suffix');
 foreach([door75(['sash'=>'door_in_r']),door75(['sash'=>'door_out_r'],true)] as $other)
  check75(!in_array('XJ-75K05',array_column($other['bom'],'sku')),'unrelated');
 $pair=door75(['split'=>'v','sizes'=>[925,925],'children'=>[['sash'=>'door_out_l'],['sash'=>'door_out_r']],'shtulp'=>true]);
 check75(count(array_column($pair['geometry']['cells'],'reverse'))===2,'pair');
-check75(reverseCuts($pair)==[2216,2216],'outer sides only');
+check75(reverseCuts($pair)==[1722,2216,2216],'shared header');
 if ($issues) throw new \Exception(implode("\n",array_keys($issues)));
 echo "K05 OK\n";

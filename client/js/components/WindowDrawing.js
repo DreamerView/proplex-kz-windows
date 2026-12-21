@@ -1040,8 +1040,8 @@ export default {
     };
     const reverseBand = (c) => {
       const {inset:d,left,right,bottom} = c.reverse;
-      return bandSides(c.light,[c.reverse.sidesOnly?0:d,bottom?d:0,left?d:0,right?d:0],!bottom).sides
-        .filter(s => (!c.reverse.sidesOnly || s.side!=='t') && (left || s.side!=='l') && (right || s.side!=='r'));
+      return bandSides(c.light,[d,bottom?d:0,left?d:0,right?d:0],!bottom).sides
+        .filter(s => (left || s.side!=='l') && (right || s.side!=='r'));
     };
     const sashOuter = (c) => {
       const o = ov(c), s = visSash(c);

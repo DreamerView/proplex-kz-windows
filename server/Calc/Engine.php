@@ -78,6 +78,8 @@ final class Engine
      * цвет снаружи ложится на неё, цвет изнутри — на широкую; штапики глухих частей блока — снаружи.
      * Отдельный блок (фонарь через соединитель) — как обычное окно.
      */
+    private bool $unitOut = false;
+    /** Ширина общей рамки по пути левой створки. */
     private array $reverseWidths = [];
 
     private function usesK05(): bool
@@ -86,7 +88,6 @@ final class Engine
             && ($this->pick('sash_out')['sku'] ?? '') === 'XJ-75K24';
     }
 
-    private bool $unitOut = false;
     /** Заполнение текущей ячейки со штапиком снаружи (глухая часть рамы двери наружу). */
     private bool $beadOut = false;
     /** Заметки для строки «Ламинация» в описании изделия: ручки двух цветов, панели. */
@@ -6104,7 +6105,7 @@ final class Engine
         // Запоминаем систему именно этого блока до возврата к родительской конструкции.
         $key = CutOptimizer::pvcKey((string)($a['role'] ?? ''), ($this->sys['kind'] ?? '') === 'door', ($this->sys['material'] ?? 'pvc') === 'alu');
         $prev = $this->cuts[(int)$a['id']]['article']['tailKey'] ?? null;
-        $a['tailKey'] = ($this->set[$prev] ?? 0) > ($this->set[$key] ?? 0) ? $prev : $key;
+        $a['tailKey'] = ($prev !== null ? ($this->set[$prev] ?? 0) : 0) > ($key !== null ? ($this->set[$key] ?? 0) : 0) ? $prev : $key;
         $this->cuts[(int)$a['id']]['article'] = $a;
         // lam: both — ламинируется с обеих (цветных) сторон, in — только изнутри (штапик), out — только снаружи;
         // $extra — доп. поля отрезка (цвет, № сетки; face — какой стороной профиль смотрит на улицу, lam_faces, why)
@@ -6646,7 +6647,7 @@ final class Engine
             // pair_def — парами ли по настройкам (для переключателя «как в настройках»); pair_own — свой выбор изделия 1 | 2 | null:
             // он попадает в зафиксированный снимок, и по нему режут раскрой заказов, задание в цех и снабжение
             $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'thickness_mm' => $a['thickness_mm'] ?? null, 'whip' => $whip, 'pieces' => count($pieces),
-                'remnant_min' => $minTail, 'pvc_min_key' => isset($this->set[$pvcKey]) ? $pvcKey : null,
+                'remnant_min' => $minTail, 'pvc_min_key' => $pvcKey !== null && isset($this->set[$pvcKey]) ? $pvcKey : null,
                 'lam_var' => $entry['var'] !== '' ? $entry['var'] : null,
                 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'saved_whips' => $r['saved_whips'] ?? 0, 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,
                 'kerf' => $cutKerf, 'trim' => $trim, 'trim_end' => $trimEnd]

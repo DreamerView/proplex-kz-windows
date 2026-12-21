@@ -37,4 +37,5 @@ foreach([door75(['sash'=>'door_in_r']),door75(['sash'=>'door_out_r'],true)] as $
 $pair=door75(['split'=>'v','sizes'=>[925,925],'children'=>[['sash'=>'door_out_l'],['sash'=>'door_out_r']],'shtulp'=>true]);
 check75(count(array_column($pair['geometry']['cells'],'reverse'))===2,'pair');
 check75(reverseCuts($pair)==[1722,2216,2216],'shared header');
+if ($issues) throw new \Exception(implode("\n",array_keys($issues)));
 echo "K05 OK\n";

@@ -584,7 +584,7 @@ export default {
               <small v-else>Пунктир — прежняя ось. Сдвинутся все участки на этой оси. <button type="button" class="link-btn" @click="chooseAxis(axisForm.key)">Сбросить сдвиг</button></small>
               <div style="grid-column:1/-1;display:grid;gap:8px;white-space:normal" v-if="movingLine">
                 <small>Перо и палец только выбирают профиль. Для точного сдвига введите отметку и нажмите «Применить сдвиг».</small>
-                <label><input style="width:auto" type="checkbox" v-model="dragAllowed"> Разрешить перетаскивание мышью</label>
+                <label><input style="width:auto" type="checkbox" v-model="dragAllowed"> Перемещать стойки и ригели мышью</label>
                 <button v-if="error && lineMode && Object.keys(design.cross||{}).some(k=>Number(k.split('@')[movingLine.dir==='v'?0:1])===movingLine.pos)" type="button" class="btn" @click="resetFailedLine">Сбросить узлы этой оси и пересчитать</button>
                 <template v-if="lineMode && movingLine.pos===axisForm.pos && !busy && !error && !stale">
                   <b>{{movingLine.dir==='v'?'Стойка X':'Ригель Y'}} {{movingLine.pos}} мм · отрезков {{lineBars.length}}</b>
@@ -1021,7 +1021,7 @@ export default {
           <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
-          <window-drawing v-else-if="result" ref="mainDrawing" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
+          <window-drawing v-else-if="result" ref="mainDrawing" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="select" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
         </div>
         </div>
@@ -7391,8 +7391,8 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if (!workstation.value.open) workstation.value.showModal();
       nextTick(()=>{workstation.value.querySelector('.fg-content').scrollTop=0;});
     }
-    const dragAllowed=ref(false);
-    watch([()=>c.value,()=>c.value?.system_id],()=>dragAllowed.value=false);
+    const dragAllowed=ref(true);
+    watch([()=>c.value,()=>c.value?.system_id],()=>dragAllowed.value=true);
     const lineMode=computed(()=>mqDesign.value || (curSys.value?.code==='GF50-STD'&&!c.value?.root?.join));
     const lineBars=computed(()=>(geo.value?.facade_bars||[]).filter(b=>b.axis_key===axisForm.key));
     const lineNodes=computed(()=>{

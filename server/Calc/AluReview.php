@@ -1,0 +1,94 @@
+<?php
+declare(strict_types=1);
+namespace App\Calc;
+
+/** Per-piece audit. A clean arithmetic check does not certify a building project. */
+final class AluReview
+{
+    // GF50 PDF pp. 13–26. Total section depth, including the nose.
+    private const DEPTH=[1004=>82,1005=>102,1006=>122,1007=>137,1008=>147,1009=>157,1011=>172,1013=>187,1014=>202,1016=>212,1017=>227,2001=>24,2002=>36,2003=>56,2004=>81,2005=>101,2006=>121,2007=>136,2008=>146,2009=>156,2010=>156,2011=>171,2012=>171,2013=>186,2014=>201,2015=>201,2016=>211,2017=>226];
+    public static function dims(array $a): string
+    {
+        if (!empty($a['dims'])) return $a['dims'];
+        if (preg_match('/^GF50\.(\d{4})\.XX$/D',$a['sku']??'',$m) && isset(self::DEPTH[$m[1]])) return '50x'.self::DEPTH[$m[1]];
+        return '';
+    }
+
+    public static function inspect(array $r, string $code, bool $mixed=false): array
+    {
+        $g=$r['geometry']; $net=$pieces=$stops=$notes=$checks=[];
+        $j=array_column($r['joints'],'count','code');
+        $est=0; $stock=0; $maxKg=0; $fills=0;
+        foreach ($r['bom'] as $b) {
+            $k=$b['sku']??'';
+            $net[$k]=($net[$k]??0)+(float)($b['net']??0);
+            if (!empty($b['provisional']) || !empty($b['no_price'])) ++$est;
+        }
+        foreach ($r['cuts'] as $c) {
+            $stock+=(int)$c['whips'];
+            foreach ($c['list'] as $p) {
+                $pieces[$c['sku']][]=$p['len'];
+                if ($p['len']<=0 || ($c['whip']>0 && $p['len']>$c['whip'])) $stops[]=$c['sku'].' · проверьте длину детали и хлыста.';
+            }
+            foreach ($c['bars'] as $bar) if (($bar['free']??0)<-0.01) $stops[]=$c['sku'].' · раскрой выходит за хлыст.';
+        }
+        foreach ($g['cells'] as $cell) foreach ($cell['parts']??[] as $p) {
+            if (!empty($cell['void'])) continue;
+            ++$fills;
+            $maxKg=max($maxKg,(float)($p['kg']??0));
+            if (($p['glass']['w']??0)<=0 || ($p['glass']['h']??0)<=0) $stops[]='Проверьте размеры заполнения.';
+        }
+        $expect=static function(string $sku,int $n,string $ref,bool $cut=false) use(&$checks,&$stops,$pieces,$net) {
+            if (!$n) return;
+            $actual=$cut?count($pieces[$sku]??[]):($net[$sku]??0);
+            $checks[]=compact('sku','n','actual','ref');
+            if (abs($actual-$n)>0.001) $stops[]="$sku · нужно $n шт., учтено $actual. $ref";
+        };
+        $ends=2*($j['bar_mullion']??0);
+        if ($mixed) {
+            $notes[]='В блоках разные системы. Проверьте комплекты соединений каждого блока отдельно.';
+        } elseif ($code==='GF50-STD') {
+            $ends=(int)($g['gf50_ends']??0);
+            if ($ends && isset($pieces['GF50.4001.00'])) {
+                $expect('GF50.4001.00',$ends,'GF50 · 7-3',true);
+                $expect('WN127-3.9x14',4*$ends,'GF50 · 7-3');
+                $bolts=0;
+                foreach ($pieces as $sku=>$list) if (preg_match('/^GF50\.(20\d\d)\.XX$/D',(string)$sku,$m)) {
+                    $bolts+=2*count($list)*([2,2,2,3,3,3,3,3,4,4,4,4,4,4,5][(int)$m[1]-2003]??0);
+                }
+                $expect('ISO4762-5.5x13',$bolts,'GF50 · 7-3');
+            } elseif ($ends && (isset($net['5507'])||isset($net['PP0455.50']))) {
+                $expect(isset($net['5507'])?'5507':'PP0455.50',$ends,'GF50 · 7-1 / 7-2');
+                $expect('WN127-3.9x14',2*$ends,'GF50 · 7-1 / 7-2');
+            } elseif ($ends) $stops[]='Нет комплекта крепления ригелей. Выберите узел GF50 по листам 7-1…7-3.';
+            if ($maxKg>500) $stops[]='Заполнение тяжелее 500 кг. Нужны расчёт и натурные испытания опор, GF50 · 2-2.';
+            $notes[]='Проверить опоры стекла, дренаж, кронштейны и анкеровку по проекту. GF50 · стр. 99–105, 114–121.';
+        } elseif (in_array($code,['DORO-AWD65-54','DORO-AWD65-63'],true)) {
+            $len=$code==='DORO-AWD65-54'?'18':'26.9';
+            foreach (['043','044'] as $part) $expect("AWD75.$part-L$len",$ends,'AWD 65 · 3-7');
+            $expect('CLS.00.W0160',($j['corner_frame']??0)+2*($j['corner_sash']??0),'AWD 65 · проверить углы');
+        } elseif ($code==='DORO-CS45') {
+            $expect('CS45.14',$ends,'CS45 · 7-4');
+            $expect('08.02-26.9',($j['corner_frame']??0)+($j['corner_sash']??0),'CS45 · 7-2');
+        } elseif ($code==='GOLD-45-W') {
+            $expect('4553',$ends,'45 · закладные импоста');
+        }
+        if (str_starts_with($code,'AH-')) {
+            if (isset($net['XJ-85K01'])) $notes[]='XJ-85K01 · стр. 51 и 52 показывают разные сечения, 1,774 и 1,871 кг/м. Сверьте маркировку половинок.';
+            if (isset($net['XJ-65K24'])&&!isset($net['XJ-65K05'])) $notes[]='Проверьте разворот K05 для K24. Раскрой 4102 относится к двери с боковыми полями и фрамугой.';
+            if (str_starts_with($code,'AH-MQMK50')) $notes[]='MQ-MK50 · стр. 74–82. Проверьте вставку CJ, соединители CX и опоры по сборочному чертежу.';
+        }
+        foreach ($r['warnings'] as $w) {
+            if (preg_match('/Фурнитура не включена|Соединения не включены|Смета неполная|нет длины Т-закладных|не включены нарезка|Превышен предел/u',$w)) $stops[]=$w;
+        }
+        $stats=$r['statics']??[];
+        $failed=count(array_filter($stats,fn($a)=>empty($a['ok'])));
+        $estimated=count(array_filter($stats,fn($a)=>$a['i_src']!=='catalog'));
+        if (!$stats && ($g['kind']==='facade'||$ends)) $notes[]='Нет оценки прогиба. Укажите расчётное давление ветра и проверьте инерцию по паспорту.';
+        if ($failed) $stops[]="Не пройдена оценка прогиба по ветру · $failed. Проверьте сечения и пролёты.";
+        if ($estimated) $notes[]="Для $estimated проверок инерция оценочная. Запросите паспорт сечения.";
+        if (!$r['bom']||!$r['cuts']) $stops[]='Не сформирована спецификация или раскрой.';
+        $stops=array_values(array_unique($stops));
+        return compact('code','stops','notes','checks','stock','maxKg','fills','est','failed','estimated')+['tested'=>count($stats)];
+    }
+}

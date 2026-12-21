@@ -127,6 +127,8 @@ final class ProductionController
         $items = (int)$pdo->query('SELECT COUNT(*) FROM ' . self::t('calculations') . " WHERE order_id IN ($in_)")->fetchColumn();
         if (!$items) throw new HttpException('В выбранных заказах нет изделий', 422);
 
+        foreach ($ids as $oid) \App\Orders::checkAluRelease($oid);
+
         $year = date('Y');
         $s = $pdo->prepare('SELECT MAX(CAST(SUBSTRING(number, 8) AS UNSIGNED)) FROM ' . self::t('jobs') . ' WHERE number LIKE ?');
         $s->execute(["Ц-$year-%"]);

@@ -2360,6 +2360,10 @@ final class Engine
             }
             $glazing = ['x' => $sash['x'] + $sh, 'y' => $sash['y'] + $sh, 'w' => $sash['w'] - 2 * $sh, 'h' => $sash['h'] - 2 * $sh];
             if ($glazing['w'] < 100 || $glazing['h'] < 100) {
+                if (isset($cell['reverse'])) {
+                    $size = round(min($glazing['w'], $glazing['h']), 1);
+                    throw new HttpException("XJ-75K24 + K05 · свет под заполнение $size мм при минимуме 100 мм. Увеличьте створку или измените деление. Проверьте вычет K05 по узлу.", 422);
+                }
                 throw new HttpException('Створка слишком мала для профиля этой системы', 422);
             }
             if ($this->isDoro() && $s['code'] === 'DORO-CS45-D' && $b['b'] === 't') {

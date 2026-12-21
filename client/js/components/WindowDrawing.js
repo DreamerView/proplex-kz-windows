@@ -416,6 +416,10 @@ export default {
             <rect :x="c.light.x + 3" :y="c.light.y + 3" :width="c.light.w - 6" :height="c.light.h - 6" class="rebate-seal"/>
             <rect v-for="(p, i) in c.no_hw ? [] : c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"><title>{{ keeperTitle(p) }}</title></rect>
           </template>
+          <g v-if="c.reverse && layer !== 'sash'" class="reverse-frame" pointer-events="none">
+            <title>XJ-75K05 · 1,6 мм · разворот под XJ-75K24</title>
+            <polygon v-for="s in reverseBand(c)" :key="s.side" :points="s.points" :fill="color" class="face" stroke="#39434c" stroke-width="2"/>
+          </g>
           <g :transform="sashTf(c)" :class="{ 'sash-open': openK(c) > 0, 'sash-lip': c.sash && lipView(c) }">
             <template v-if="c.sash">
               <!-- Изнутри створка перекрывает раму на нахлёст; снаружи рама закрывает край — видна только часть створки, штапика нет -->
@@ -634,7 +638,9 @@ export default {
                 :style="{fontSize:tag.fs+'px',strokeWidth:tag.fs*.21+'px',fill:k===0?'#102337':'#103f61'}">{{line}}</text>
             </g>
           </template>
-          <template v-else><text v-if="g.material==='alu' && c.sash && !bare && !compact && !c.no_hw && !c.type.startsWith('slide') && c.glazing.w>240 && c.glazing.h>180"
+          <template v-else>
+          <text v-if="c.reverse && !bare && !compact && c.glazing.h>340" class="alu-direction" :x="mx(c.glazing.x+c.glazing.w/2)" :y="c.glazing.y+94" :style="{fontSize:Math.min(32,c.glazing.w/12)+'px'}">K24 + XJ-75K05</text>
+          <text v-if="g.material==='alu' && c.sash && !bare && !compact && !c.no_hw && !c.type.startsWith('slide') && c.glazing.w>240 && c.glazing.h>180"
                   class="alu-direction" :x="mx(c.glazing.x+c.glazing.w/2)" :y="c.glazing.y+48"
                   :style="{fontSize:Math.min(30,c.glazing.w/15)+'px'}">{{c.awning||c.type.startsWith('door_out')?'Наружу':'Внутрь'}} · {{!!(c.awning||c.type.startsWith('door_out'))===outside?'на себя':'от себя'}}</text>
           <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260)" class="cell-label" :style="{ fontSize: 70 * labelK + 'px' }">
@@ -1032,6 +1038,11 @@ export default {
       const x = s.x - (k.l ? LIP : 0), y = s.y - (k.t ? LIP : 0);
       return { ...s, x, y, w: s.x + s.w + (k.r ? LIP : 0) - x, h: s.y + s.h + (k.b ? LIP : 0) - y };
     };
+    const reverseBand = (c) => {
+      const {inset:d,left,right,bottom} = c.reverse;
+      return bandSides(c.light,[d,bottom?d:0,left?d:0,right?d:0],!bottom).sides
+        .filter(s => (left || s.side!=='l') && (right || s.side!=='r'));
+    };
     const sashOuter = (c) => {
       const o = ov(c), s = visSash(c);
       return { x: s.x + o, y: s.y + o, width: s.w - 2 * o, height: s.h - 2 * o };
@@ -1175,6 +1186,7 @@ export default {
         const size=c.void?c.light:g0;
         const lines=[];
         if(!i && c.sash)lines.push((c.type.startsWith('door')?'Д':'С')+c.sash.n+(c.type.startsWith('door')||c.awning?(c.type.startsWith('door_out')||c.awning?' наружу':' внутрь'):'')+(c.mosquito?' · сетка':''));
+        if(!i && c.reverse)lines.push('K24 + XJ-75K05');
         if(c.void)lines.push('Проём');
         if(size?.w && size.h){
           if(r.w<limit*5.9&&r.h>r.w*1.28)lines.push(String(size.w),'× '+size.h);
@@ -1769,7 +1781,7 @@ export default {
       zoomBox.value = c && d ? [l+(x-a)*r/c, t+(y-b)*s/d, w*r/c, h*s/d].join(' ') : null;
     });
     return { sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
-      drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+      drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };

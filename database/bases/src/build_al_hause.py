@@ -356,7 +356,8 @@ xj('AH-XJ75K-D', 'AL HAUSE XJ-75K дверь', 'door', 75, 371,
    [art(S, 'XJ-75K23', 'sash', '95x83', 'дверная створка внутрь: 75,6 / 65,1; камеры 42,5'), art(S, 'XJ-75K24', 'sash_out', '95x83', 'дверная створка наружу: 45,6 / 95,1')],
    [art(S, 'XJ-75K02', 'mullion', '83x74.8', 'комната 44 / улица 83')],
    P75, None, [art(S, 'XJ-75K09', 'threshold', '74.8x20', 'порог, с терморазрывом'), art(S, 'TY137', 'addon', '85x24', 'дверная панель-рейка 85 × 24'),
-               art(S, 'XJ-65K10', 'addon', None, 'нижний профиль дверной створки'), *x75_extra()])
+               art(S, 'XJ-65K10', 'addon', None, 'нижний профиль дверной створки'),
+     {"role":"addon","category":"Доборные элементы","sku":"XJ-75K05","name":"Переходный профиль XJ-75K05","unit":"м","price":0,"currency":"KZT","waste_pct":5,"thickness_mm":1.6,"weight_kg_m":1.214,"dims":"45.6x74.8","whip_len":6500,"note":"переходный профиль (рамка-адаптер), уголок KDJM141 · каталог AL HAUSE, серия XJ-75K; стенка 1.6 мм","active":1,"count_mode":"item","data_status":"ok","data_source":"Kunda XJ-75K · 119_kunda_connectors"}, *x75_extra()])
 
 # --- XJ-85K (рама 85 мм; створки — XJ-75K: в раму штапики 85K, в створку — 75K07 / 65K27) ---
 S = 'XJ-85K'

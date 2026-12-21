@@ -35,6 +35,17 @@ foreach([0,1] as $alt){
  $pieces=[];
  foreach(json_decode(file_get_contents(__DIR__.'/alhause92.json'),true) as $i=>$c){
  if ($alt && $c['system_id']!=11) $c['extras']['ah_variant']=$j['systems'][$c['system_id']]['system']['code'];
+ // При рамке K05 на пассивной створке 350 мм остаётся 99,4 мм под заполнение.
+ // Сохраняем исходную геометрию №92 для варианта 04, проверяем границу для K24.
+ if (!$alt && $c['system_id']==12 && $c['root']['sizes']==[350,950]) {
+  try {
+   (new Engine(new Catalog(12,false)))->calculate($c);
+   throw new \Exception('K05: expected rejection below 100 mm');
+  } catch (\App\HttpException $ex) {
+   if(!str_contains($ex->getMessage(),'K05') || $ex->getCode()!=422) throw $ex;
+  }
+  $c['root']['sizes']=[351,949];
+ }
  $c['alu_hinge']='black';
  $e=new Engine(new Catalog($c['system_id'],$alt));try{$r=$e->calculate($c);}catch(\Throwable $x){throw $x;}
  $out[$alt]['items'][]=['bom'=>$r['bom'],'warnings'=>$r['warnings'],'geometry'=>$r['geometry'],'cuts'=>$r['cuts'],'count'=>(new \ReflectionProperty(Engine::class,'count'))->getValue($e)];

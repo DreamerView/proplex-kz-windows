@@ -79,6 +79,15 @@ final class Engine
      * Отдельный блок (фонарь через соединитель) — как обычное окно.
      */
     private bool $unitOut = false;
+    /** Ширина общей рамки по пути левой створки. */
+    private array $reverseWidths = [];
+
+    private function usesK05(): bool
+    {
+        return ($this->sys['code'] ?? '') === 'AH-XJ75K-D'
+            && ($this->pick('sash_out')['sku'] ?? '') === 'XJ-75K24';
+    }
+
     /** Заполнение текущей ячейки со штапиком снаружи (глухая часть рамы двери наружу). */
     private bool $beadOut = false;
     /** Заметки для строки «Ламинация» в описании изделия: ручки двух цветов, панели. */
@@ -664,7 +673,7 @@ final class Engine
             }
             $this->count['frame_m'] += 2 * ($w + $h) / 1000;
             $outKeep = $this->unitOut;
-            $this->unitOut = self::hasOutDoor($node);
+            $this->unitOut = self::hasOutDoor($node) && !$this->usesK05();
             $overKeep = $this->over;
             if ($fa = $this->overArt('frame', $node['frame_art'] ?? null)) $this->over['frame'] = $fa;
             try { $this->frame(round($w,1), round($h,1), $x, $y); } finally { $this->over = $overKeep; }
@@ -2018,6 +2027,11 @@ final class Engine
                         throw new HttpException('Штульп: обе части должны быть открывающимися створками (без деления)', 422);
                     }
                 }
+                if ($this->usesK05()) {
+                    if (str_starts_with($children[0]['sash'], 'door_out') !== str_starts_with($children[1]['sash'], 'door_out'))
+                        throw new HttpException('Для общей рамки XJ-75K05 обе створки должны открываться наружу.',422);
+                    $this->reverseWidths[$this->childPath($path,0)] = $w - $this->d($b['l']) - $this->d($b['r']);
+                }
                 $this->shtulpCells[$this->childPath($path, 1 - $active)] = ['side' => $active === 1 ? 'r' : 'l', 'axis' => $x + $sizes[0]];
                 $this->checkOpening('', true);
             }
@@ -2219,6 +2233,38 @@ final class Engine
         try { $this->cellImpl($node, $x, $y, $w, $h, $b, $path, $glassId); } finally { [$this->ctx, $this->ctxCell] = [$keep, $keepCell]; }
     }
 
+    /** Рамка разворота в световом проёме. У штульпа один общий верх, на оси профиля нет. */
+    private function reverse75(array &$cell, array &$sash, ?float $pairWidth): void
+    {
+        $b = $cell['b'];
+        $r = $cell['light'];
+        $d = 22.6;
+        $l = $b['l'] !== 's';
+        $right = $b['r'] !== 's';
+        $bottom = !in_array($b['b'], ['t','n','o'], true);
+        $sash['x'] += $l ? $d : 0;
+        $sash['w'] -= ($l + $right) * $d;
+        $sash['y'] += $d;
+        $sash['h'] -= $bottom ? 2*$d : $d;
+        $cell['reverse'] = ['sku'=>'XJ-75K05', 'inset'=>$d, 'bottom'=>$bottom, 'left'=>$l, 'right'=>$right];
+        $profile = $corner = null;
+        foreach ($this->roles['addon'] ?? [] as $a) if ($a['sku'] === 'XJ-75K05') $profile = $a;
+        foreach ($this->roles['kit'] ?? [] as $a) if ($a['sku'] === 'KDJM141') $corner = $a;
+        if (!$profile || !$corner) throw new HttpException('Для XJ-75K24 включите разворотный XJ-75K05 без суффикса и уголок KDJM141 в дверной системе XJ-75K.',422);
+        $cut = function ($mm, $side, $angle) use ($profile) {
+            $this->profileArticle($profile, $mm, "Разворот K05 · $side", true, $angle, 'addon');
+        };
+        if ($l) {
+            $cut($r['h'], 'лево', $bottom ? 45 : '90/45');
+            $cut($pairWidth ?? $r['w'], 'верх', 45);
+            if ($bottom) $cut($pairWidth ?? $r['w'], 'низ', 45);
+            $n = $bottom ? 8 : 4;
+            $this->add($corner, $n * 0.0147, "Разворот K05 · $n шт. × 14,7 мм (предварительно)");
+        }
+        if ($right) $cut($r['h'], 'право', $bottom ? 45 : '45/90');
+        $this->warnOnce('XJ-75K24 + XJ-75K05 1,6 мм · предварительно. До резки проверьте по сборочному узлу вычет 22,6 мм на сторону, стык снизу и нарезку KDJM141 по 14,7 мм.');
+    }
+
     private function cellImpl(array $node, float $x, float $y, float $w, float $h, array $b, string $path, int $glassId): void
     {
         $limit = $this->isFacade() ? 144 : 60;
@@ -2309,8 +2355,15 @@ final class Engine
                 $fw = (float)(preg_split('/[x×*]/u', (string)($this->roles['sash_out'][0]['dims'] ?? ''))[0] ?? 0);
                 if ($fw > 0) { $sh = $fw; $cell['sash_h'] = $fw; }
             }
+            if (str_starts_with($type, 'door_out') && $this->usesK05()) {
+                $this->reverse75($cell, $sash, $this->reverseWidths[$path] ?? null);
+            }
             $glazing = ['x' => $sash['x'] + $sh, 'y' => $sash['y'] + $sh, 'w' => $sash['w'] - 2 * $sh, 'h' => $sash['h'] - 2 * $sh];
             if ($glazing['w'] < 100 || $glazing['h'] < 100) {
+                if (isset($cell['reverse'])) {
+                    $size = round(min($glazing['w'], $glazing['h']), 1);
+                    throw new HttpException("XJ-75K24 + K05 · свет под заполнение $size мм при минимуме 100 мм. Увеличьте створку или измените деление. Проверьте вычет K05 по узлу.", 422);
+                }
                 throw new HttpException('Створка слишком мала для профиля этой системы', 422);
             }
             if ($this->isDoro() && $s['code'] === 'DORO-CS45-D' && $b['b'] === 't') {
@@ -6056,7 +6109,7 @@ final class Engine
         // Запоминаем систему именно этого блока до возврата к родительской конструкции.
         $key = CutOptimizer::pvcKey((string)($a['role'] ?? ''), ($this->sys['kind'] ?? '') === 'door', ($this->sys['material'] ?? 'pvc') === 'alu');
         $prev = $this->cuts[(int)$a['id']]['article']['tailKey'] ?? null;
-        $a['tailKey'] = ($this->set[$prev] ?? 0) > ($this->set[$key] ?? 0) ? $prev : $key;
+        $a['tailKey'] = ($prev !== null ? ($this->set[$prev] ?? 0) : 0) > ($key !== null ? ($this->set[$key] ?? 0) : 0) ? $prev : $key;
         $this->cuts[(int)$a['id']]['article'] = $a;
         // lam: both — ламинируется с обеих (цветных) сторон, in — только изнутри (штапик), out — только снаружи;
         // $extra — доп. поля отрезка (цвет, № сетки; face — какой стороной профиль смотрит на улицу, lam_faces, why)
@@ -6598,7 +6651,7 @@ final class Engine
             // pair_def — парами ли по настройкам (для переключателя «как в настройках»); pair_own — свой выбор изделия 1 | 2 | null:
             // он попадает в зафиксированный снимок, и по нему режут раскрой заказов, задание в цех и снабжение
             $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'thickness_mm' => $a['thickness_mm'] ?? null, 'whip' => $whip, 'pieces' => count($pieces),
-                'remnant_min' => $minTail, 'pvc_min_key' => isset($this->set[$pvcKey]) ? $pvcKey : null,
+                'remnant_min' => $minTail, 'pvc_min_key' => $pvcKey !== null && isset($this->set[$pvcKey]) ? $pvcKey : null,
                 'lam_var' => $entry['var'] !== '' ? $entry['var'] : null,
                 'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'saved_whips' => $r['saved_whips'] ?? 0, 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,
                 'kerf' => $cutKerf, 'trim' => $trim, 'trim_end' => $trimEnd]

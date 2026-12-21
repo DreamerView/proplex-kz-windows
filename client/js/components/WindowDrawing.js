@@ -417,7 +417,7 @@ export default {
             <rect v-for="(p, i) in c.no_hw ? [] : c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"><title>{{ keeperTitle(p) }}</title></rect>
           </template>
           <g v-if="c.reverse && layer !== 'sash'" class="reverse-frame" pointer-events="none">
-            <title>{{c.reverse.sku}} · разворот под K24</title>
+            <title>{{c.reverse.sku}} · разворот под {{c.reverse.leaf || 'K24'}}</title>
             <polygon v-for="s in reverseBand(c)" :key="s.side" :points="s.points" :fill="color" class="face" stroke="#39434c" stroke-width="2"/>
           </g>
           <g :transform="sashTf(c)" :class="{ 'sash-open': openK(c) > 0, 'sash-lip': c.sash && lipView(c) }">
@@ -639,7 +639,7 @@ export default {
             </g>
           </template>
           <template v-else>
-          <text v-if="c.reverse && !bare && !compact && c.glazing.h>340" class="alu-direction" :x="mx(c.glazing.x+c.glazing.w/2)" :y="c.glazing.y+94" :style="{fontSize:Math.min(32,c.glazing.w/12)+'px'}">K24 + {{c.reverse.sku}}</text>
+          <text v-if="c.reverse && !bare && !compact && c.glazing.h>340" class="alu-direction" :x="mx(c.glazing.x+c.glazing.w/2)" :y="c.glazing.y+94" :style="{fontSize:Math.min(32,c.glazing.w/12)+'px'}">{{c.reverse.leaf || 'K24'}} + {{c.reverse.sku}}</text>
           <text v-if="g.material==='alu' && c.sash && !bare && !compact && !c.no_hw && !c.type.startsWith('slide') && c.glazing.w>240 && c.glazing.h>180"
                   class="alu-direction" :x="mx(c.glazing.x+c.glazing.w/2)" :y="c.glazing.y+48"
                   :style="{fontSize:Math.min(30,c.glazing.w/15)+'px'}">{{c.awning||c.type.startsWith('door_out')?'Наружу':'Внутрь'}} · {{!!(c.awning||c.type.startsWith('door_out'))===outside?'на себя':'от себя'}}</text>
@@ -1040,7 +1040,7 @@ export default {
     };
     const reverseBand = (c) => {
       const {inset:d,left,right,bottom} = c.reverse;
-      return bandSides(c.light,[d,bottom?d:0,left?d:0,right?d:0],!bottom).sides
+      return bandSides(c.light,[c.reverse.topInset??d,bottom?d:0,left?d:0,right?d:0],!bottom).sides
         .filter(s => (left || s.side!=='l') && (right || s.side!=='r'));
     };
     const sashOuter = (c) => {
@@ -1186,7 +1186,7 @@ export default {
         const size=c.void?c.light:g0;
         const lines=[];
         if(!i && c.sash)lines.push((c.type.startsWith('door')?'Д':'С')+c.sash.n+(c.type.startsWith('door')||c.awning?(c.type.startsWith('door_out')||c.awning?' наружу':' внутрь'):'')+(c.mosquito?' · сетка':''));
-        if(!i && c.reverse)lines.push('K24 + '+c.reverse.sku);
+        if(!i && c.reverse)lines.push((c.reverse.leaf||'K24')+' + '+c.reverse.sku);
         if(c.void)lines.push('Проём');
         if(size?.w && size.h){
           if(r.w<limit*5.9&&r.h>r.w*1.28)lines.push(String(size.w),'× '+size.h);

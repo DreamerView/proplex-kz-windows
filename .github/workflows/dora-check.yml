@@ -1,0 +1,40 @@
+name: Dora
+on:
+  push:
+    branches: [work/dora-door-sheets]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          php -l server/Calc/Engine.php
+          php -l server/Controllers/MaterialsController.php
+          php tests/xj4102.php
+          php tests/k05.php
+          php tests/dora-top.php
+          node tests/doro-check.mjs
+          node tests/dora-doors.mjs
+          php tests/alhause67.php >/dev/null
+          php tests/alhause92.php >/dev/null
+          node --input-type=module --check < client/js/materialPhoto.js
+          npm install --prefix /tmp/vue @vue/compiler-dom@3.5.21 --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'NODE'
+          import {compile} from '/tmp/vue/node_modules/@vue/compiler-dom/index.js';
+          import {readFileSync} from 'node:fs';
+          for(const file of ['components/WindowDrawing','views/ConstructorView','components/DoroCheck']){
+          const src=readFileSync('client/js/'+file+'.js','utf8');
+          const tpl=[...src.matchAll(/template:\s*\x60([^]*?)\x60/g)].sort((a,b)=>b[1].length-a[1].length)[0];new Function(compile(tpl[1]).code);}
+          NODE
+          sudo systemctl start mysql
+          mysql -uroot -proot -e 'CREATE DATABASE dora_test CHARACTER SET utf8mb4'
+          printf '%s\n' DB_HOST=127.0.0.1 DB_PORT=3306 DB_DATABASE=dora_test DB_USERNAME=root DB_PASSWORD=root DB_PREFIX=pw_ > .env
+          php bin/setup.php --install
+          node tests/alu-window.mjs
+          node tests/drawing-menu.mjs
+          node tests/facade-grid.mjs
+          node tests/facade-axes.mjs

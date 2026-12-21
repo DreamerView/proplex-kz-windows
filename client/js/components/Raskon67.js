@@ -1,8 +1,47 @@
 import {api} from '../api.js';
 
+export function projectCuts(c){
+ const {num:n,width:w,height:h,root:r,quantity:q}=c;
+ // В эскизе оси округлены до целых мм. Для №105 использованы равные пролёты,
+ // для №132 — симметрия крайних полей. Для №117 и 134 вычет штапика уточнён по карте.
+ const a=[],add=(s,l,k)=>a.push([n,s,l,k*q]);
+ const bead=(x,y,count=1)=>{for(const l of [x,y])add(n===67?'ZJYF-4507':[74,75,76].includes(n)?'XJ-85K27':'XJ-65K27',l,count*2)};
+ if(n===67||n===169){
+   const cold=n===67;
+   add(cold?'ZJYF-4501':'XJ-75K01',w,1);add(cold?'ZJYF-4501':'XJ-75K01',h,2);
+   const sw=w/2-(cold?40:42),sh=h-(cold?37:54);
+   for(const l of [sw,sh])add(cold?'ZJYF-4504':'XJ-75K24',l,4);
+   add(cold?'ZJYF-4505':'XJ-75K08',sh-(cold?12:27),1);
+   if(!cold){add('XJ-75K09',w-78,1);add('XJ-65K10',sw-60,2)}
+   bead(sw-(cold?138:151),sh-(cold?168:190),2);
+   return a;
+ }
+ for(const l of [w,h])add('XJ-75K01',l,2);
+ function sash(x,y){
+   for(const l of [x,y])add('XJ-75K03',Math.round(l),2);
+   bead(Math.floor(x-([117,134].includes(n)?132:131)),y-170);
+ }
+ if(!r.split)sash(w-78,h-78);
+ else{
+   add([77,105].includes(n)?'XJ-75K02':'XJ-75K02-JQ',h-78,r.sizes.length-1);
+   r.sizes.forEach((x,i)=>{
+     const block=r.children[i];
+     if(n===105)x=w/4;
+     if(n===132&&block.split)x=Math.floor((w-r.sizes[1])/2);
+     if(!block.split)bead(Math.round(x-44),h-127);
+     else{
+       const [top,bottom]=block.sizes;
+       add('XJ-75K02-JQ',Math.round(x-56),1);
+       sash(x-56,top-56);bead((n===132?Math.floor:Math.round)(x-66),bottom-105);
+     }
+   });
+ }
+ return a;
+}
+
 export default {
   props:['order','editable'],emits:['updated'],
-  data:()=>({busy:false,notice:'',err:'',rows:[],only:false,actual:null,code:"",sku:"",page:0,diff:true,mode:"cuts"}),
+  data:()=>({busy:false,notice:'',err:'',rows:[],only:false,actual:null,trial:null,code:"",sku:"",page:0,diff:true,mode:"cuts"}),
   computed:{
     src(){return this.order.raskonCuts},
     net(){
@@ -25,7 +64,7 @@ export default {
       for(const [s,,,,ids] of this.src.bars)for(const i of ids){
         const [l,,,code]=this.src.pieces[i];add(this.src.map[code],s,l,1,'a');
       }
-      for(const [num,s,l,q] of this.actual||[])add(num,s,l,q,'b');
+      for(const [num,s,l,q] of (this.mode==="trial"?this.trial:this.actual)||[])add(num,s,l,q,'b');
       let a=0,b=0,match=0;
       const list=[];
       for(const r of rows.values()){
@@ -33,12 +72,16 @@ export default {
         if(!this.diff||r.a!==r.b)list.push(r);
       }
       list.sort((x,y)=>x.num-y.num||x.s.localeCompare(y.s)||x.len-y.len);
-      return {a,b,match,list};
+      return {a,b,match,list,all:[...rows.values()]};
     },
-    result(){return this.mode==='cuts'&&this.actual?this.audit.list:this.selected}
+    result(){return this.mode!=='bars'&&this.actual?this.audit.list:this.selected}
   },
   watch:{code(){this.page=0},sku(){this.page=0},mode(){this.page=0},diff(){this.page=0}},
   methods:{
+    download(){
+      const csv=['Контроль №67 (не в цех);Артикул;Длина мм;RasKon шт.;Контроль шт.;Разница',...this.audit.all.map(r=>[r.num,r.s,r.len,r.a,r.b,r.b-r.a].join(';'))].join('\r\n');
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download='RasKon-67-control.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    },
     fmt(n){return n==null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:3})},
     async refresh(door=''){
       if(!this.editable || this.busy)return;
@@ -55,6 +98,8 @@ export default {
       try{
         const {data}=await api.purchase([this.order.id]);
         if(data.errors?.length)throw Error('Есть ошибки расчёта. '+data.errors.map(e=>e.message||e.error||String(e)).join(' · '));
+        this.trial=data.raskonGeometry?.length===50?data.raskonGeometry.flatMap(projectCuts):null;
+        if(!this.trial)this.mode='cuts';
         this.actual=data.raskonCuts?.length?data.raskonCuts:null;
         if(!this.actual)this.notice='Не удалось определить номера чертежей. Проверьте названия позиций.';
         const m=new Map();
@@ -112,15 +157,25 @@ export default {
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0">
           <select v-model="code" aria-label="Чертёж"><option value="">Все чертежи</option><option v-for="(n,k) in src.map" :value="k">№{{n}} · K{{k}}</option></select>
           <select v-model="sku" aria-label="Профиль"><option value="">Все профили</option><option v-for="s in available">{{s}}</option></select>
-          <select v-model="mode" v-if="actual" aria-label="Режим"><option value="cuts">Сравнить отрезки</option><option value="bars">Хлысты RasKon</option></select>
-          <label v-if="actual&&mode==='cuts'"><input type="checkbox" v-model="diff"> Только отличия</label>
+          <select v-model="mode" v-if="actual" aria-label="Режим"><option value="cuts">Основной расчёт</option><option v-if="trial" value="trial">Настройки №67 · контроль</option><option value="bars">Хлысты RasKon</option></select>
+          <label v-if="actual&&mode!=='bars'"><input type="checkbox" v-model="diff"> Только отличия</label>
         </div>
         <small v-if="!actual">Нажмите «Сверить расход №67» для сравнения с программой.</small>
-        <div v-if="actual&&mode==='cuts'">
+        <div v-if="actual&&mode!=='bars'">
+          <div v-if="mode==='trial'" style="background:#4984c511;padding:8px;margin-bottom:6px">
+            <b>Контрольный расчёт №67</b> · по размерам заказа и вычетам, подобранным по этой ведомости. Без изменения цен, закупки и заданий в цех.
+            <details><summary>Вычеты и исключения, мм</summary>
+              Окна · вертикальный импост −78, боковая перемычка и створка −56 от осей. Одиночная створка −78. Штапик створки −131 по ширине и −170 по высоте. Центральное поле −44 / −127, нижнее −66 / −105.
+              №105 — равные четверти, №132 — равные крайние поля с округлением вниз. №117 и 134 — вычет 132 вместо 131. Проверить по исходным осям.
+              №67 / 169 · ширина створки от половины проёма −40 / −42, высота −37 / −54. Штульп от створки −12 / −27, штапик −138 × 168 / −151 × 190. Для №169 щёткодержатель −60 от ширины створки.
+            </details>
+            <button type="button" class="btn btn--sm" @click="download">Скачать сравнение CSV</button>
+          </div>
+          <div v-if="!trial">Состав исходных чертежей изменён. Контрольный вариант недоступен.</div>
           <b>Совпало {{fmt(audit.match)}} из {{fmt(audit.a)}} по чертежу, артикулу и длине</b> · Не хватает {{fmt(audit.a-audit.match)}} · Сверх ведомости {{fmt(audit.b-audit.match)}}
           <br><small>Другой размер или артикул учитывается с обеих сторон. Углы реза смотрите отдельно на хлыстах.</small>
           <div style="overflow:auto;max-height:40vh"><table style="font-variant-numeric:tabular-nums;text-align:right;width:100%">
-          <thead><tr><th>Чертёж</th><th>Артикул</th><th>мм</th><th>RasKon, шт.</th><th>У нас, шт.</th><th>Разница</th></tr></thead>
+          <thead><tr><th>Чертёж</th><th>Артикул</th><th>мм</th><th>RasKon, шт.</th><th>{{mode==='trial'?'Контроль':'У нас'}}, шт.</th><th>Разница</th></tr></thead>
           <tbody><tr v-for="r in result.slice(page*20,page*20+20)"><td>№{{r.num}}</td><td>{{r.s}}</td><td>{{fmt(r.len)}}</td><td>{{r.a}}</td><td>{{r.b}}</td><td>{{r.b>r.a?'+':''}}{{r.b-r.a}}</td></tr></tbody></table></div>
         </div>
         <div v-else style="overflow:auto;max-height:40vh">

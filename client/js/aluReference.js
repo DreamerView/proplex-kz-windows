@@ -16,3 +16,12 @@ export function referenceFor(code=''){
  return {name:'ALT W62 · крепление импоста',url:base+'images/pdf/profiles/w62/MN_W62_KT.pdf#page=159',
   detail:'На каждом торце проверьте камеры профиля, закладные и элементы фиксации. Считайте торцы отдельных деталей, включая частичные деления.'};
 }
+
+export async function showCorners(event,code){
+ const box=event.currentTarget;
+ if(!box.open||box.querySelector('img')?.hasAttribute('src'))return;
+ try{
+  const image=(await import('./awdCornerViews.js')).default[code];
+  if(box.isConnected&&image)box.querySelector('img').src=image;
+ }catch{box.querySelector('img').alt='Откройте каталог AWD 65, стр. 17 и 35–36.'}
+}

@@ -4791,7 +4791,7 @@ final class Engine
             $f = 5 * $q * $L ** 4 / (384 * 70000 * $I);
             $lim = $L / $div;
             $need = 5 * $q * $L ** 4 / (384 * 70000 * $lim);
-            $this->staticsOut[] = ['dir' => $v ? 'v' : 'h', 'len' => round($L), 'strip' => round($trib), 'defl' => round($f, 1), 'limit' => round($lim, 1),
+            $this->staticsOut[] = ['pressure_pa'=>$p, 'trial_pa'=>round($p*0.8,2), 'trial_ok'=>$f*0.8 <= $lim, 'trial_mm'=>round($f*0.8,1), 'dir' => $v ? 'v' : 'h', 'len' => round($L), 'strip' => round($trib), 'defl' => round($f, 1), 'limit' => round($lim, 1),
                 'i_cm4' => round($I / 1e4, 1), 'i_src' => (float)($a['j_cm4'] ?? 0) > 0 ? (str_contains((string)($a['data_source'] ?? ''), 'J по аналогам') ? 'analog' : 'catalog') : 'box', 'i_need_cm4' => round($need / 1e4, 1), 'ok' => $f <= $lim, 'path' => $mu['path'] ?? '', 'i' => $mu['i'] ?? 0];
             if ($f <= $lim) continue;
             $text = 'Статика (оценка): ' . ($fac ? ($v ? 'стойка ' : 'ригель ') : 'импост ') . round($L) . ' мм, ветер ' . round($p) . ' Па' . $how . ', полоса ' . round($trib)

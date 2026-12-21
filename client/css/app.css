@@ -7788,7 +7788,7 @@ dialog.pvc-thresholds .setting {font-size:12px}
 .fac-compare .fc-pick>div{flex:1 1 180px;min-width:0}
 .fac-compare .fc-pick .btn{min-height:36px}
 
-/* Быстрый расчёт. Первый ряд — состав, второй — вид и инструменты. */
+/* Быстрый расчёт. Одна строка с адаптивными подписями. */
 .quick-fill-all,.grip-quick,.grip-quick label,.issue-setting{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap}
 .quick-fill-all,.grip-quick{min-height:36px;border:1px solid var(--c-border);border-radius:9px;background:var(--c-surface);color:var(--c-text);padding:3px 9px}
 .quick-fill-all{cursor:pointer;color:var(--c-primary);grid-column:1/-1}
@@ -7802,38 +7802,77 @@ dialog.pvc-thresholds .setting {font-size:12px}
 .grip-report div{margin-top:5px}
 .grip-report div b,.grip-report small{display:block}
 .issue-setting{padding:6px;color:var(--c-primary);text-decoration:underline;text-underline-offset:3px;white-space:normal}
+
+.hw-picker{position:relative;min-width:0}
+.hw-pick,.hw-list button{display:flex;align-items:center;width:100%;min-width:0;gap:7px;font:inherit;color:var(--c-text);cursor:pointer;background:var(--c-surface);border:0;text-align:left}
+.hw-pick{border:1px solid var(--c-border);border-radius:8px;padding:0 8px;height:36px;font-size:12px;font-weight:600}
+.hw-pick>span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hw-pick i{width:18px;height:12px;flex:none;border-radius:2px}
+.hw-pick svg{flex:none}
+.hw-pick:hover,.hw-pick[aria-expanded=true]{border-color:var(--c-primary)}
+.hw-list{position:absolute;inset:auto auto auto 0;top:calc(100% + 7px);z-index:55;background:var(--c-surface);border:1px solid var(--c-border);border-radius:13px;padding:5px;width:max-content;min-width:100%;max-width:min(330px,86vw);max-height:55dvh;overflow:auto;box-shadow:0 12px 32px #16294726}
+.hw-list button{border-radius:8px;padding:10px;font-size:13px;white-space:normal}
+.hw-list button:is(:hover,[aria-pressed=true],.hw-config){background:var(--c-primary-soft);color:var(--c-primary)}
+.hw-list button.hw-config{font-weight:650;margin-bottom:5px}
+.hw-list button:disabled{cursor:default;opacity:.5}
+.hw-options{border:1px solid var(--c-border);color:var(--c-text);background:var(--c-surface);border-radius:17px;box-shadow:0 16px 64px #14283938;width:min(490px,94vw);padding:0;margin:auto}
+.hw-options::backdrop{background:#13294260}
+.hw-options>section{display:grid;grid-template-columns:minmax(0,1fr);gap:13px;padding:20px;white-space:normal;font-size:14px}
+.hw-options header{display:flex;align-items:center;justify-content:space-between;font-size:17px}
+.hw-options label select{width:100%;height:40px;margin-top:6px}
+.hw-options .grip-quick{padding:10px;justify-content:flex-start}
+.hw-options small{line-height:1.5}
+.drawing-hints{white-space:normal;max-width:320px;font-size:12px;line-height:1.5}
+.drawing-hints summary{cursor:pointer}
+.qc-views button .q-icon{display:none}
 @media(min-width:901px){
- .topbar:has(.quick-fields){padding:7px 12px}
+ .topbar:has(.quick-fields){padding:6px 9px}
  .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar){
-  grid-template-columns:clamp(218px,16cqi,252px) minmax(0,1fr) clamp(310px,25cqi,460px) 158px;
-  grid-template-areas:"nav fields fields spec" "views params actions actions";gap:7px 10px;align-items:center;overflow:visible
+  display:flex;flex-flow:row nowrap;gap:clamp(4px,.4cqi,9px);align-items:center;min-width:0;overflow:visible
  }
- #topbar-slot .quick-fields.ctor-bar .ctor-bar__main{flex-wrap:wrap;gap:6px}
- #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.bar-f--sys{flex:1.2 1 182px;max-width:315px}
- #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.bar-f--hw{flex:1 1 180px;max-width:275px}
- #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.qc-glazing{flex:1 1 130px;max-width:224px}
- #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.quick-fill-all{flex:none}
- #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.grip-quick{flex:0 1 auto;min-width:198px}
- #topbar-slot .quick-fields.ctor-bar .ctor-bar__main .bar-f select{width:100%;max-width:none}
- #topbar-slot .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp{height:42px;padding:2px}
- #topbar-slot .quick-fields.ctor-bar .qc-ribbon :is(.bar-chip,.stage-spec__btn){height:36px}
- #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__t{display:block;font-size:11px;font-weight:600}
- #topbar-slot .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp--spec{background:var(--c-primary);border-color:transparent;border-radius:10px}
+ #topbar-slot .quick-nav{order:1;flex:none}
+ #topbar-slot .quick-fields.ctor-bar .ctor-bar__main{order:2;flex:1 1 auto;flex-wrap:nowrap;gap:5px;min-width:0}
+ #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.bar-f--sys{flex:1.25 1 175px;max-width:none}
+ #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.bar-f--hw{flex:1 1 152px;max-width:none}
+ #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.qc-glazing{flex:.82 1 120px;max-width:none}
+ #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.quick-fill-all{flex:none;padding:4px 9px}
+ #topbar-slot .quick-fields.ctor-bar .ctor-bar__main .bar-f select{width:100%;height:36px;max-width:none}
+ #topbar-slot .quick-fields .qc-views{order:3;flex:none;height:40px}
+ #topbar-slot .qc-views .seg button{display:flex;align-items:center;justify-content:center;padding-inline:6px}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp{order:4;flex:none;height:40px;padding:2px;grid-auto-columns:clamp(34px,2.4cqi,46px)}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon :is(.bar-chip,.stage-spec__btn){height:34px}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__ico{width:19px;height:19px;color:inherit}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__t{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp--spec{order:6;width:144px;background:var(--c-primary);border-color:transparent;border-radius:10px}
  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__btn,#topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__btn :is(.stage-spec__t,.stage-spec__ico){color:white;background:transparent}
  #topbar-slot .qc-ribbon>.ctor-bar__grp--spec:hover{filter:brightness(.93)}
- #topbar-slot>.stage__bar{height:auto;min-height:42px;flex-wrap:wrap;gap:3px;justify-content:space-evenly}
- #topbar-slot .stage__bar .tool{min-height:32px;min-width:29px}
- #topbar-slot .stage__bar>.stage__grp{padding-inline:3px;border-inline-end:1px solid var(--c-border)}
- @container calcbar (min-width:1410px){
-  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip{flex-direction:row;gap:5px}
-  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__t{font-size:12px}
-  #topbar-slot .quick-nav :is(.quick-material button,.quick-templates),#topbar-slot .qc-views .seg button{font-size:12px}
+ #topbar-slot>.stage__bar{order:5;flex:none;height:40px;flex-wrap:nowrap;gap:3px;justify-content:flex-start}
+ #topbar-slot .stage__bar .tool{min-height:31px;min-width:29px}
+ #topbar-slot .stage__bar>.stage__grp{padding-inline:2px;border-inline-end:1px solid var(--c-border)}
+ #topbar-slot .quick-nav .quick-templates .q-icon{display:inline-flex}
+ @container calcbar (max-width:1630px){
+  #topbar-slot .quick-templates span:last-child,#topbar-slot .quick-fill-all span{display:none}
+  #topbar-slot .quick-templates{min-width:34px}
+  #topbar-slot .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp--spec{width:128px}
  }
- @container calcbar (max-width:1120px){
-  .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar){grid-template-columns:214px minmax(0,1fr);grid-template-areas:"nav fields" "views params" "spec actions"}
+ @container calcbar (max-width:1430px){
+  #topbar-slot .qc-views .seg button .q-icon{display:inline-flex}
+  #topbar-slot .qc-views .seg button span:last-child,#topbar-slot .quick-material button .q-icon{display:none}
+  #topbar-slot .qc-views .seg button{padding:3px;width:30px}
+  #topbar-slot .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp--spec{width:40px}
+  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .stage-spec__btn .stage-spec__t{display:none!important}
+ }
+ @container calcbar (max-width:1210px){
+  #topbar-slot .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp--params{grid-auto-columns:29px;gap:0}
+  #topbar-slot>.stage__bar,#topbar-slot .stage__bar .stage__grp{gap:0;padding-inline:0}
+  #topbar-slot .stage__bar .tool{min-width:25px;padding-inline:2px}
+  #topbar-slot .quick-fields .hw-pick i{display:none}
+  #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.qc-glazing{flex-basis:90px}
+  #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.quick-fill-all{padding:3px 5px}
  }
 }
 @media(max-width:900px){
- .ctor .quick-fields .ctor-bar__main :is(.grip-quick,.quick-fill-all){grid-column:1/-1;min-height:42px}
+ .ctor .quick-fields .ctor-bar__main .quick-fill-all{grid-column:1/-1;min-height:42px}
  .grip-quick :is(input,select){height:36px;font-size:16px}
+ .hw-list{left:50%;transform:translateX(-50%)}
 }

@@ -263,7 +263,7 @@ final class Engine
             throw new HttpException("Габариты изделия $W × $H мм: допустимо 300–" . ($maxW > 6000 ? "$maxW × 300–6000" : '6000') . ' мм', 422);
         }
         $this->glassById = $this->catalog->glassById();
-        $this->hw = $item ? ['id' => 0, 'name' => ''] : $this->catalog->hardware((int)($c['hardware_id'] ?? 0));
+        $this->hw = ($item || ($this->sys['material'] ?? '') === 'alu') ? ['id' => 0, 'name' => '', 'max_sash_kg' => INF] : $this->catalog->hardware((int)($c['hardware_id'] ?? 0));
         $this->colors = [
             'out' => $this->catalog->color((int)($c['color_out_id'] ?? 0)),
             'in' => $this->catalog->color((int)($c['color_in_id'] ?? 0)),
@@ -2318,7 +2318,7 @@ final class Engine
             elseif (!$this->sealPulled && !$this->sealRules) $this->add($this->sealArt('seal_contour'), 2 * $per / 1000);
             // Фурнитура створки: своя (node.hardware_id) или изделия
             $hwKeep = $this->hw;
-            if ($kind !== 'door' && !empty($node['hardware_id'])) {
+            if (($s['material'] ?? '') !== 'alu' && $kind !== 'door' && !empty($node['hardware_id'])) {
                 $own = $this->catalog->hardware((int)$node['hardware_id']);
                 if ($own['kind'] !== 'door') $this->hw = $own;
             }
@@ -2335,7 +2335,7 @@ final class Engine
                 }
             }
             elseif ($aluKit) { /* комплект уже в спецификации */ }
-            elseif (($s['brand']??'')==='Dora' && $kind!=='slide') $this->warnOnce('Dora · нет подходящего комплекта AL. Подбор ПВХ отключён до проверки паза, ответных планок и петель.');
+            elseif (($s['material'] ?? '') === 'alu' && $kind !== 'slide') $this->warn("Створка $n · нет подходящего комплекта AL. Фурнитура не включена в стоимость.");
             elseif ($kind === 'door') $this->doorHardware($sash, $n, $node, $glassId, $type);
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
@@ -3352,7 +3352,7 @@ final class Engine
         $this->sashWeightMax = max($this->sashWeightMax, $kg);
         $hwKg = $kind === 'door' ? (float)($this->doorHw['max_sash_kg'] ?? INF) : (float)$this->hw['max_sash_kg'];
         // Алюминий с комплектами фурнитуры: нагрузку проверяет подбор комплекта (aluKit), а не набор ПВХ-фурнитуры изделия
-        if (($s['material'] ?? 'pvc') === 'alu' && $this->catalog->hwKits()) $hwKg = INF;
+        if (($s['material'] ?? 'pvc') === 'alu') $hwKg = INF;
         $maxKg = $doro && (float)$s['max_sash_kg'] <= 0 ? $hwKg : min((float)$s['max_sash_kg'], $hwKg);
         if ($kg > $maxKg) $this->warn("Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)');
     }
@@ -3498,7 +3498,22 @@ final class Engine
     {
         if (($this->sys['material'] ?? 'pvc') !== 'alu') return false;
         $open = in_array($kind, ['door', 'slide', 'tilt_turn', 'turn'], true) ? $kind : 'tilt';
-        $kits = array_values(array_filter($this->catalog->hwKits(), fn($k) => $k['opening'] === $open));
+        $kits = array_values(array_filter($this->catalog->hwKits(), fn($k) => $k['opening'] === $open
+            && !preg_match('/футурус|futurus/iu', implode(' ', [$k['brand'] ?? '', $k['name'] ?? '', $k['sku'] ?? '']))));
+        $windowKit = in_array($open, ['turn','tilt_turn','tilt'], true);
+        $requested = (int)($node['hw_kit_id'] ?? 0);
+        if ($windowKit) {
+            if ($requested > 0) {
+                $kits = array_values(array_filter($kits, fn($k) => (int)$k['id'] === $requested));
+            } else {
+                $kits = array_values(array_filter($kits, fn($k) => in_array(strtoupper(trim((string)($k['brand'] ?? ''))), ['HOPO','HP'], true)));
+            }
+            if (!$kits) {
+                $which = $requested > 0 ? "выбранный комплект AL №$requested недоступен для этого открывания" : 'нет комплекта HOPO для этого открывания';
+                $this->warn("Створка $n · $which. Фурнитура не включена в стоимость. Выберите подходящий комплект.");
+                return true;
+            }
+        }
         // Дверь по позициям (node.door_parts): петли, ручка, замок, цилиндр, ответная планка, доводчик — строками из того же справочника
         $parts = [];
         if ($open === 'door') {
@@ -3527,7 +3542,7 @@ final class Engine
                 if ($k['opening'] === 'slide_handle' && (int)$k['id'] === (int)$node['slide_handle']['id']) $parts[] = [$k, max(1, min(4, (int)($node['slide_handle']['qty'] ?? 1)))];
             }
         }
-        $noKit = (int)($node['hw_kit_id'] ?? 0) === -1; // «без комплекта — по позициям»
+        $noKit = $open === 'door' && $requested === -1; // «без комплекта — по позициям»
         if (!$kits && !$parts) return false;
         $black = ($this->c['hw_color'] ?? '') === 'black';
         $hingeColor = $this->c['alu_hinge'] ?? null;
@@ -3555,6 +3570,9 @@ final class Engine
             usort($kits, fn($a, $b) => [$a['kg_to'] === null ? 1 : 0, (int)$a['kg_to']] <=> [$b['kg_to'] === null ? 1 : 0, (int)$b['kg_to']]);
             foreach ($kits as $k) if ($k['kg_to'] === null || (int)$k['kg_to'] >= $kg) { $kit = $k; break; }
             $kit ??= end($kits);
+        }
+        if ($windowKit && (int)($kit['kg_to'] ?? 0) <= 0) {
+            $this->warn("Створка $n · комплект {$kit['brand']} «{$kit['name']}». Допустимая масса не заполнена. Проверьте нагрузку по каталогу.");
         }
         if ($kit['kg_to'] !== null && (int)$kit['kg_to'] < $kg) {
             $this->warn("Створка $n: масса около " . round($kg) . " кг — больше, чем держит комплект «{$kit['name']}» (до {$kit['kg_to']} кг)");
@@ -3822,8 +3840,8 @@ final class Engine
         $a = $this->access;
         if (!$a) return;
         $where = ' — не разрешено для системы ' . $this->sys['name'] . ' (Профильные базы)';
-        if ($a['hardware'] && $this->sys['kind'] !== 'door' && !in_array((int)$this->hw['id'], $a['hardware'], true)) $this->warn('Фурнитура «' . $this->hw['name'] . '»' . $where);
-        if ($a['hardware'] && !empty($c['door_hardware_id']) && $this->sys['kind'] === 'door' && !in_array((int)$c['door_hardware_id'], $a['hardware'], true)) $this->warn('Дверная фурнитура' . $where);
+        if (($this->sys['material'] ?? '') !== 'alu' && $a['hardware'] && $this->sys['kind'] !== 'door' && !in_array((int)$this->hw['id'], $a['hardware'], true)) $this->warn('Фурнитура «' . $this->hw['name'] . '»' . $where);
+        if (($this->sys['material'] ?? '') !== 'alu' && $a['hardware'] && !empty($c['door_hardware_id']) && $this->sys['kind'] === 'door' && !in_array((int)$c['door_hardware_id'], $a['hardware'], true)) $this->warn('Дверная фурнитура' . $where);
         foreach (['out' => 'снаружи', 'in' => 'изнутри'] as $k => $l) {
             if (in_array((int)$this->colors[$k]['id'], $a['color_off'], true)) $this->warn("Цвет {$l} «{$this->colors[$k]['name']}»" . $where);
         }

@@ -342,11 +342,12 @@ export default {
       </template>
       <template v-else-if="table === 'hw_kits'">
         <p class="muted small">На алюминиевой системе каждая створка получает один комплект фурнитуры — одной строкой, без подетального состава. Комплект подбирается по виду открывания
-          и массе створки: берётся самый лёгкий, который её держит («до кг»; пусто — без ограничения). На створке комплект можно выбрать вручную; цвет (серебро или чёрный) — в строке параметров изделия.
-          «Цена, чёрный» — если чёрный стоит иначе (0 — как серебро). Пока есть комплекты для открывания, наборы из раздела «Фурнитура» к алюминию не применяются. «Ориентир» — цена или нагрузка не подтверждены поставщиком.<br>
+          и массе створки. Для поворотных, откидных и поворотно-откидных окон автоматически подбирается комплект HOPO. Если предел массы не указан, нужна проверка по каталогу. На створке комплект можно выбрать вручную; цвет (серебро или чёрный) — в строке параметров изделия.
+          «Цена, чёрный» — если чёрный стоит иначе (0 — как серебро). Наборы ПВХ к алюминию не применяются. «Ориентир» — цена или нагрузка не подтверждены поставщиком.<br>
           <b>Дверные позиции</b> (вид «дверь: …») — петли (двух- и трёхсекционные, накладные), ручки и ручки-скобы разной длины, замки, цилиндры, ответные планки, доводчики любых марок: каждая позиция — своей строкой с ценой за штуку.
           Выбираются в окне дверной створки, количество петель и ручек задаётся там же. Дверь можно считать комплектом, комплектом с добавками (например, доводчик) или целиком по позициям — «без комплекта».</p>
-        <editable-table table="hw_kits" :cols="kitCols" :defaults="{ opening: 'tilt_turn', price: 0, price_black: 0, data_status: 'est', sort: 100, active: 1 }"/>
+        <button v-if="kitFocus" type="button" class="btn btn--sm" @click="kitFocus=0">Комплект № {{kitFocus}} · показать все</button>
+        <editable-table table="hw_kits" :filter="kitFocus ? row=>+row.id===kitFocus : null" :cols="kitCols" :defaults="{ opening: 'tilt_turn', price: 0, price_black: 0, data_status: 'est', sort: 100, active: 1 }"/>
       </template>
       <template v-else-if="table === 'coatings'">
         <p class="muted small">Покрытие выбирается в изделии на алюминиевой системе (окошко «Цвет»). Покраска идёт в спецификацию отдельной строкой «Покрытие профиля»:
@@ -1260,6 +1261,7 @@ export default {
       { f: 'mass_pct', label: 'Доплата за массу, %', type: 'num', w: 90, hint: 'На сколько % дороже профиль (рама, створка, импост, штапик, доборы), окрашенный в массе' },
       { f: 'active', label: 'Вкл', type: 'bool' },
     ];
+    const kitFocus=ref(Number(route.query.kit)||0);
     const kitCols = [
       { f: 'name', label: 'Комплект', type: 'text', w: 300 }, { f: 'brand', label: 'Марка', type: 'text', w: 80 }, { f: 'sku', label: 'Артикул', type: 'text', w: 110 },
       { f: 'opening', label: 'Вид', type: 'select', w: 200, options: [{ v: 'turn', t: 'поворотное' }, { v: 'tilt_turn', t: 'поворотно-откидное' }, { v: 'tilt', t: 'откидное' }, { v: 'slide', t: 'раздвижное' }, { v: 'door', t: 'дверное' },
@@ -1440,7 +1442,7 @@ export default {
       lamCols, lamFilter, lamSort, lamGroupLabels,
       wallCols, fixCols, fixGrpLabels, loadFix, SEAM_LABELS, seamCols, svcCols, mountFilter, mountArtCols,
       mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols, glassBarCols,
-      articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, kitCols, systemCols, supplierCols,
+      articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, kitFocus, kitCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, gf, gfRes, gfName, gfFit, gfAdd, loadGfSystems, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwNotice, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };
   },

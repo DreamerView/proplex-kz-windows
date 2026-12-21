@@ -71,7 +71,7 @@ export default {
             <figure v-for="p in allProfiles" :key="p.sku" class="dwg-sec">
               <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="enlarge({src:img(p.sku,true),sku:p.sku,dims:p.dims})">
               <div v-else class="dwg-sec__no">нет рисунка</div>
-              <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<small v-if="d.items.length > 1"> · изд. {{ p.items.join(', ') }}</small><div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div><small v-if="sectionInfo(p.sku)?.analog">Схема по {{sectionInfo(p.sku).analog}} · 1,6 мм (основной)</small></figcaption>
+              <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<small v-if="d.items.length > 1"> · изд. {{ p.items.join(', ') }}</small><div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div><small v-if="sectionInfo(p.sku)?.analog">Стенка 1,6 мм · схема по {{sectionInfo(p.sku).analog}}</small></figcaption>
             </figure>
           </div>
         </section>
@@ -103,7 +103,7 @@ export default {
               <figure v-for="p in it.profiles" :key="p.sku" class="dwg-sec">
                 <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="enlarge({src:img(p.sku,true),sku:p.sku,dims:p.dims})">
                 <div v-else class="dwg-sec__no">нет рисунка</div>
-                <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div><small v-if="sectionInfo(p.sku)?.analog">Схема по {{sectionInfo(p.sku).analog}} · 1,6 мм (основной)</small></figcaption>
+                <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div><small v-if="sectionInfo(p.sku)?.analog">Стенка 1,6 мм · схема по {{sectionInfo(p.sku).analog}}</small></figcaption>
               </figure>
             </aside>
           </div>

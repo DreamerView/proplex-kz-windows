@@ -31,7 +31,7 @@ jobs:
           for(const k of ['XJ-65K05','XJ-75K05','XJ-75K22']){
             const svg=api.kundaSection(k,true);if(svg.includes('undefined')||!svg.includes(api.sectionInfo(k).dims.split('x')[1].replace('.',',')))throw Error(k);
           }
-          if(api.sectionCatalog.length!==219||api.sectionInfo('ZJYF-4505'))throw Error('conflicts');
+          if(api.sectionCatalog.length!==323||api.sectionInfo('ZJYF-4505'))throw Error('conflicts');
           NODE
           sudo systemctl start mysql
           mysql -uroot -proot -e 'CREATE DATABASE dora_test CHARACTER SET utf8mb4'

@@ -40,8 +40,47 @@ const hardware=new Map(Object.entries({
   A509220700:'hinge_sash_bottom_agb', A501900000:'dss_agb', G018091000:'screw_agb',
   A52300BF03:'dss_keeper_agb', A501940100:'joint_plate_agb', A51400BF24:'micro_agb'
 }));
+// Catalogue silhouettes. Keep the whole extrusion inside the viewBox, including its rear edge.
+function doraDrawing(key){
+  const sku=key.replace(/-L\d+(?:\.\d+)?$/,'');
+  const cleats={
+    '03-131':['M78 94L103 80L108 83L111 76L133 65L139 68L142 61L198 31L204 36V96L200 101L204 105V142L200 148L204 152V179L180 192V98L78 152Z',
+      'M84 101L101 92L104 96V114L84 125Z M110 90L133 77L138 82L138 96L110 111Z M143 76L194 47L178 79L150 94Z M186 83L198 58V94L186 101Z M186 110L198 105V137L186 144Z M186 153L198 148V175L186 181Z',180,98,192],
+    '03-132':['M78 95L105 80L110 82L115 74L135 63L141 66L146 57L198 29L204 34V88L201 94L204 100V136L201 142L204 146V172L157 198V107L78 151Z',
+      'M84 100L106 88V128L84 140Z M113 85L134 74L153 100L113 123Z M145 68L190 44L164 91Z M173 89L198 50V88Z M164 102L178 95L197 99V132L164 149Z M164 157L197 140V167L164 185Z',157,107,198],
+    '03-136':['M75 92L108 74L113 77L117 69L145 54L149 57L154 48L193 27V75L190 81L193 86V118L190 124L193 129V160L138 190V116L75 151Z',
+      'M82 97L109 83V127L82 141Z M117 80L142 66V109L117 123Z M150 63Q181 29 187 48V76L150 96Z M145 110L187 86V116L145 138Z M145 146L187 124V155L145 177Z',138,116,190]
+  };
+  const outline={
+    'AWD75.043':'M97 126V66Q97 59 103 60H110V65H102V71H109V80H105V75H102V99L105 102L102 105V115H106V121H117V126Z',
+    'AWD75.044':'M92 127V72L97 60H118Q125 60 121 70L104 108V115H110V120H116V123H122V127H106L100 123L96 127Z M98 69L101 64H117L115 69Z M98 74H113L98 104Z',
+    'CLS.00.W0160':'M7 170V9H170L121 59H63Q55 55 58 65V120Z',
+    '02-116':'M10 100a90 90 0 1 0 180 0a90 90 0 1 0 -180 0M15 100a85 85 0 1 0 170 0a85 85 0 1 0 -170 0'
+  };
+  let body,box='0 0 200 200',label='Схема сечения';
+  if(cleats[sku]){
+    const [edge,holes,x,y,b]=cleats[sku];
+    box='-10 -26 230 240';
+    const shift=x-70;
+    body='<path fill="#dce8ef" d="M5 56L128 -10L'+(sku==='03-136'?193:198)+' 30L76 97Z"/>'+
+      '<path fill="#93adbd" d="M5 56L76 94V151L5 113Z M'+shift+' '+(y-38)+'l70 38V'+b+'l-70 -38Z"/>'+
+      '<path fill="none" d="M6 108L76 146M6 62L76 100M30 43L100 81M36 40L106 78M60 27L130 65M67 23L137 61M'+shift+' '+(b-46)+'l70 38"/>'+
+      '<path fill="#f5f9fb" d="'+edge+'"/><path fill="#7493a6" d="'+holes+'"/>';
+    label='Объёмная схема закладной';
+  }else if(outline[sku]){
+    box=sku.startsWith('AWD')?'69 53 79 81':sku==='CLS.00.W0160'?'-6 -6 190 190':box;
+    body='<path fill="#cadbe5" fill-rule="evenodd" d="'+outline[sku]+'"/>';
+  }else if(['PVC.CS.01','PVC.WD.0002.L100'].includes(key)){
+    box='0 0 200 110';label='Условное обозначение опоры стеклопакета';
+    body='<path fill="#deebf3" d="M12 60L137 14L188 36L62 84Z"/><path fill="#98b5c8" d="M12 60L62 84V97L12 73Z"/><path fill="#63869d" d="M62 84L188 36V49L62 97Z"/>';
+  }else return null;
+  return svgImage('<svg viewBox="'+box+'"><g stroke="#223e52" stroke-linejoin="round" stroke-width="'+(sku.startsWith('AWD')?1.35:2.1)+'">'+body+'</g></svg>',label+' · '+sku+' · без масштаба');
+}
+
 export function materialPhoto(sku,full=false,name='',slot=''){
   const key=String(sku||'').trim().toUpperCase();
+  const diagram=doraDrawing(key);
+  if(diagram)return diagram;
   if(['XJ-65K05','XJ-75K05','XJ-75K22'].includes(key))return kundaSection(key,full);
   const support=key.match(/^GF50-PAD-(26|32)X(1|3)-L100$/);
   if(support){

@@ -7188,7 +7188,7 @@ dialog.part-view {margin:auto;width:min(410px,92vw);max-height:88dvh;overflow:au
  #topbar-slot .quick-fields .ctor-bar__main .bar-f--sys {flex:1.3 1 155px}
  #topbar-slot .quick-fields .ctor-bar__main .bar-check {min-width:max-content}
  #topbar-slot .quick-fields .ctor-bar__main .bar-f--sm {flex:1 1 104px}
- .topbar:has(.quick-fields) > #topbar-slot:has(.bar-check,.bar-f--hw ~ .bar-f--hw) {grid-template-areas:"nav views" "fields fields" "tools tools";grid-template-columns:minmax(0,1fr) 248px}
+ .topbar:has(.quick-fields) > #topbar-slot:has(.bar-check,.bar-f--hw ~ .bar-f--hw):not(:has(>.stage__bar)) {grid-template-areas:"nav views" "fields fields" "tools tools";grid-template-columns:minmax(0,1fr) 248px}
  #topbar-slot:has(.bar-check,.bar-f--hw ~ .bar-f--hw) > .quick-nav {max-width:360px}
  #topbar-slot .quick-fields .bar-f select {flex:1;min-width:0;max-width:none;width:100%;padding-inline:6px 18px}
  #topbar-slot .quick-fields .ctor-bar__main .qc-glazing {flex:1.5 1 154px;max-width:none}

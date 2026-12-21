@@ -49,6 +49,9 @@ jobs:
            sel.value='*';sel.dispatchEvent(new Event('change'));await Vue.nextTick();
            el.value=-150;el.dispatchEvent(new Event('change'));await Vue.nextTick();
            const btn=find('.quick-fill-all').getBoundingClientRect();
+           const hw=find('.bar-f--hw');hw.after(hw.cloneNode(true));
+           const areas=getComputedStyle(find('#topbar-slot')).gridTemplateAreas;
+           if(!areas.includes('actions')||!areas.includes('spec')||document.body.scrollWidth>innerWidth+1){document.title='FAILdoor'+areas;return;}
            if(this.edits.length===2&&this.edits.every(e=>e.value===-150)&&btn.width>80&&btn.right<=innerWidth&&document.body.scrollWidth<=innerWidth+1)document.title='PASS'+innerWidth;
            else document.title='FAIL'+JSON.stringify([this.edits,btn.width,btn.right,innerWidth,document.body.scrollWidth]);
           }}).mount('#app')</script>`;

@@ -143,7 +143,7 @@ export default {
   },
   emits: ['edge-hit','inspect', 'shape-drag', 'select', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
   template: `
-    <div class="drawing-wrap" ref="wrap" @click.self="editable && $emit('select', null)">
+    <div class="drawing-wrap" ref="wrap" @dblclick.self="resetCamera" @click.self="editable && $emit('select', null)">
     <!-- Отдельное изделие: москитная сетка или стеклопакет по размеру — простой вид с размерами -->
     <svg v-if="geometry.item" class="drawing drawing--item" :class="{ 'drawing--bare': bare }" :viewBox="itemBox" xmlns="http://www.w3.org/2000/svg" role="img"
          :aria-label="(geometry.item === 'mosq' ? 'Москитная сетка ' : 'Стеклопакет ') + geometry.width + ' × ' + geometry.height + ' мм'">
@@ -183,7 +183,7 @@ export default {
         </g>
       </template>
     </svg>
-    <svg v-else ref="svg" class="drawing" @click.capture="hitEdge" @pointerdown.capture="cutting && $event.stopPropagation()" :style="cutting?{cursor:'crosshair'}:null" @wheel="zoomWheel" @dblclick.capture="openProfile" @touchstart="pinchStart" @touchmove="pinchMove" @touchend="pinchEnd" @touchcancel="pinchEnd" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'is-dragging': drag, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
+    <svg v-else ref="svg" class="drawing" @click.capture="hitEdge" @pointerdown.capture="startPan" @pointermove.capture="movePan" @pointerup.capture="endPan" @pointercancel.capture="endPan" @lostpointercapture.self="endPan" :style="cutting?{cursor:'crosshair'}:null" @wheel="zoomWheel" @dblclick.capture="openProfile" @touchstart="pinchStart" @touchmove="pinchMove" @touchend="pinchEnd" @touchcancel="pinchEnd" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'can-pan': zoomBox && !cutting, 'is-panning': panning, 'is-dragging': drag, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
          xmlns="http://www.w3.org/2000/svg" role="img" :aria-label="'Чертёж изделия, вид ' + (outside ? 'снаружи' : 'изнутри')">
       <defs>
         <linearGradient :id="uid + 'glass'" x1="0" y1="0" x2="1" y2="1">
@@ -707,7 +707,7 @@ export default {
       <button type="button" aria-label="Приблизить чертёж" @click.stop="tapZoom(-1)">+</button>
       <button type="button" aria-label="Отдалить чертёж" @click.stop="tapZoom(1)">−</button>
     </div>
-    <button v-if="zoomBox" class="zoom-reset" type="button" @click.stop="zoomBox=null">Весь чертёж</button>
+    <button v-if="zoomBox" class="zoom-reset" title="Тяните за стекло или фон. Двойной щелчок по фону вернёт весь чертёж" type="button" @click.stop="zoomBox=null">Весь чертёж</button>
     <label v-if="edit" class="dim-box" @pointerdown.stop @click.stop @dblclick.stop :style="{ left: edit.left + 'px', top: edit.top + 'px' }"
            >{{edit.label}} · мм
            <input ref="input" class="dim-input" type="number" step="1" inputmode="numeric" v-model.number="edit.value"  @keydown.enter.prevent="commit" @keydown.esc.prevent="edit = null" @blur="commit"></label>
@@ -877,7 +877,40 @@ export default {
 
     const zoomBox = ref(null);
     const viewBox = computed(() => zoomBox.value || baseBox.value);
+    const panning=ref(false);
+    let pan=null, skipClick=false;
+    function resetCamera(){
+      if(!props.cutting){endPan();zoomBox.value=null;}
+    }
+    function setCamera(x,y,w,h){
+      const [a,b,W,H]=baseBox.value.split(' ').map(Number);
+      zoomBox.value=[Math.max(a,Math.min(a+W-w,x)),Math.max(b,Math.min(b+H-h,y)),w,h].join(' ');
+    }
+    function startPan(e){
+      skipClick=false;
+      if(props.cutting){e.stopPropagation();return;}
+      if(!zoomBox.value || props.bare || props.compact || !props.editable || !e.isPrimary || pinch)return;
+      if(e.button!==1 && (e.button!==0 || (e.target!==svg.value && !e.target.closest('.hit,.part-hit'))))return;
+      if(e.button===1){e.preventDefault();e.stopPropagation();}
+      pan={id:e.pointerId,x:e.clientX,y:e.clientY,m:svg.value.getScreenCTM().inverse(),box:zoomBox.value.split(' ').map(Number)};
+      if(e.pointerType==='mouse')e.target.setPointerCapture(e.pointerId);
+    }
+    function movePan(e){
+      if(!pan || e.pointerId!==pan.id)return;
+      const dx=e.clientX-pan.x,dy=e.clientY-pan.y;
+      if(!panning.value && Math.hypot(dx,dy)<5)return;
+      if(!panning.value)svg.value.setPointerCapture(e.pointerId);
+      panning.value=skipClick=true;
+      const {m,box:[x,y,w,h]}=pan;
+      setCamera(x-m.a*dx-m.c*dy,y-m.b*dx-m.d*dy,w,h);
+    }
+    function endPan(e){
+      if(!pan || (e && pan.id!==e.pointerId))return;
+      pan=null;panning.value=false;
+    }
     function openProfile(e){
+      if(skipClick){e.stopPropagation();return;}
+      if(zoomBox.value && e.target===svg.value && !props.cutting){resetCamera();e.stopPropagation();return;}
       if(props.compact || props.bare || g.value.material!=='alu'|| e.target.closest('.mq-node,.dim'))return;
       const p=svgPoint(e), x=outside.value?g.value.width-p.x:p.x, y=p.y;
       const has=r=>r && x>=r.x && y>=r.y && x<=r.x+r.w && y<=r.y+r.h;
@@ -902,7 +935,7 @@ export default {
     function pinchStart(e){
       if(!props.editable || props.bare || props.compact || e.touches.length!==2)return;
       if(e.cancelable)e.preventDefault();
-      drag.value=null;rz.value=null;
+      endPan();drag.value=null;rz.value=null;
       const t=touchPair(e);
       pinch={...t,pt:svgPoint(t),box:viewBox.value.split(' ').map(Number)};
     }
@@ -929,9 +962,9 @@ export default {
       const [x,y,w,h]=viewBox.value.split(' ').map(Number);
       const full=Number(baseBox.value.split(' ')[2]);
       const ratio=Math.max(full/(w*8),ev.deltaY<0 ? 1/1.18 : 1.18);
-      if(w*ratio>=full-0.01){zoomBox.value=null;return;}
+      if(w*ratio>=full-0.01){endPan();zoomBox.value=null;return;}
       const p=svgPoint(ev);
-      zoomBox.value=[p.x+(x-p.x)*ratio,p.y+(y-p.y)*ratio,w*ratio,h*ratio].join(' ');
+      endPan();setCamera(p.x+(x-p.x)*ratio,p.y+(y-p.y)*ratio,w*ratio,h*ratio);
     }
 
     const frame = computed(() => bandSides({ x: 0, y: 0, w: g.value.width, h: g.value.height }, g.value.frame_h, !!g.value.threshold));
@@ -1394,6 +1427,7 @@ export default {
 
     /** Правая кнопка: точка в координатах изделия (вид снаружи — обратно зеркалим). */
     function hitEdge(ev){
+      if(skipClick){ev.stopPropagation();ev.preventDefault();return;}
       if(!props.editable||props.compact||props.bare)return;
       if(props.cutting){ev.stopPropagation();ev.preventDefault()}
       const p=svgPoint(ev);
@@ -1787,7 +1821,7 @@ export default {
       const [l,t,r,s] = next.split(' ').map(Number);
       zoomBox.value = c && d ? [l+(x-a)*r/c, t+(y-b)*s/d, w*r/c, h*s/d].join(' ') : null;
     });
-    return { sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
+    return { startPan,movePan,endPan,panning,resetCamera,sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,

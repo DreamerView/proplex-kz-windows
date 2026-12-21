@@ -82,6 +82,81 @@ final class Engine
     /** Ширина общей рамки по пути левой створки. */
     private array $reverseWidths = [];
 
+    // Узел RasKon 4102: наружная K24 между двумя импостами, сверху ригель, снизу низкий порог.
+    // Привязка к типам границ, а не к номеру заказа, ширине или высоте изделия.
+    private ?string $xjBay = null;
+    private int $xjCorners = 0;
+    private function xjDoorBay(array $node): ?string
+    {
+        if (!$this->threshold || $this->thresholdKind !== 'alu' || count($this->thSeg)!==3 ||
+            array_column($this->thSeg,2)!==[false,true,false] || ($node['split']??'')!=='h') return null;
+        $code = $this->sys['code'] ?? '';
+        $series = ['AH-XJ65K-D'=>'XJ-65K','AH-XJ75K-D'=>'XJ-75K'][$code] ?? null;
+        if (!$series || ($this->roles['sash_out'][0]['sku']??'')!==$series.'24' ||
+            ($this->thresholdArticle()['sku']??'')!==$series.'09' || !empty($node['frame_art'])) return null;
+        $parts = array_values($node['children']??[]);
+        $row = end($parts);
+        if (($row['split']??'')!=='v' || !empty($row['shtulp']) || count($row['children']??[])!==3) return null;
+        $door = array_values($row['children'])[1];
+        if (isset($door['split']) || !str_starts_with($door['sash']??'','door_out')) return null;
+        $fixed = function($n) use (&$fixed) {
+            if (!isset($n['split'])) return ($n['sash']??'fixed')==='fixed';
+            foreach ($n['children']??[] as $ch) if (!$fixed($ch)) return false;
+            return true;
+        };
+        foreach (array_slice($parts,0,-1) as $n) if (!$fixed($n)) return null;
+        foreach (array_values($row['children']) as $i=>$n) if ($i!==1 && !$fixed($n)) return null;
+        return $series;
+    }
+
+    private function xjMullion(string $series): void
+    {
+        $list = $this->roles['mullion'] ?? [];
+        // У 65-й K22 внесён в оконную часть того же каталога.
+        if (!in_array($series.'22',array_column($list,'sku'),true)) {
+            foreach ($this->catalog->systems() as $sys) {
+                if ($sys['code']!==str_replace('-D','',$this->sys['code']) || $sys['brand']!==$this->sys['brand']) continue;
+                foreach ($this->catalog->articlesForSystem((int)$sys['id'])['mullion']??[] as $a)
+                    if ($a['sku']===$series.'22') $list[]=$a;
+                break;
+            }
+        }
+        foreach ($list as $a) if ($a['sku']===$series.'22') {
+            $a['conn_kind']='screw';
+            if (!$a['price'] && (int)$a['system_id']!==(int)$this->sys['id'])
+                $a['price']=round($a['weight_kg_m']*$this->priceKgTenge(),2);
+            $this->roles['mullion']=array_merge([$a],array_values(array_filter($list,fn($x)=>$x['sku']!==$a['sku'])));
+            return;
+        }
+        $this->warnOnce("Проверьте импост: {$series}22 недоступен. Для установленного профиля сохранены штатные припуски.");
+    }
+
+    private function xjReverse(array &$cell, array &$sash): void
+    {
+        $series=$this->xjBay;
+        $adapter=$brush=$corner=null;
+        foreach ($this->roles['addon']??[] as $a) {
+            if ($a['sku']===$series.'05') $adapter=$a;
+            if ($a['sku']==='XJ-65K10') $brush=$a;
+        }
+        foreach ($this->roles['kit']??[] as $a) if (in_array($a['sku'],['KDJM141','KDMJM141'],true)) $corner=$a;
+        if (!$adapter || !$corner || !$brush) throw new HttpException("Для {$series}24 включите {$series}05 без суффикса, KDJM141 и XJ-65K10.",422);
+        // От осей импостов до K05 — 22, от K05 до K24 — ещё 21. Снизу от пола 15.
+        $aw=$cell['w']-2*22;
+        $ah=$cell['h']-22;
+        $sash=['x'=>$cell['x']+43,'y'=>$cell['y']+43,'w'=>$aw-2*21,'h'=>$ah-21-15];
+        if ($sash['w']<=60 || $sash['h']<=0) throw new HttpException('Недостаточно места для K05 и K24',422);
+        $cell['reverse']=['sku'=>$adapter['sku'],'left'=>true,'right'=>true,'bottom'=>false,
+            'inset'=>$sash['x']-$cell['light']['x']+(float)$this->sys['sash_overlap'],
+            'width'=>$aw,'height'=>$ah,'offset'=>22,'step'=>21,'floor'=>15];
+        foreach ([['лево',$ah,'90/45'],['право',$ah,'45/90'],['верх',$aw,45]] as [$side,$mm,$ang])
+            $this->profileArticle($adapter,$mm,"Разворот K05 · $side",true,$ang,'addon');
+        $this->profileArticle($brush,$sash['w']-60,'Щёткодержатель K10 · низ K24',true,90,'addon');
+        $this->xjCorners+=4;
+        $this->add($corner,$corner['unit']==='м'?4*0.0142:4,'K05 · 4 шт. × 14,2 мм · сверить KDMJM141');
+        $this->warnOnce("{$series}24 + K05 · по раскрою 4102 (65 мм). От осей 22 + 21 мм, снизу 15 мм. До резки проверьте зазоры, стекло и крепёж. Сверьте выравнивающие уголки А-16 и уплотнители JT-001…004 с поставщиком.".($series==='XJ-75K'?' Для 75 мм перенос предварительный.':''));
+    }
+
     private function usesK05(): bool
     {
         return ($this->sys['code'] ?? '') === 'AH-XJ75K-D'
@@ -672,8 +747,10 @@ final class Engine
                 elseif ($doors < count($rs)) $this->thSeg = $rs;
             }
             $this->count['frame_m'] += 2 * ($w + $h) / 1000;
+            $this->xjBay=$this->xjDoorBay($node);
+            if ($this->xjBay) $this->xjMullion($this->xjBay);
             $outKeep = $this->unitOut;
-            $this->unitOut = self::hasOutDoor($node) && !$this->usesK05();
+            $this->unitOut = self::hasOutDoor($node) && !$this->xjBay && !$this->usesK05();
             $overKeep = $this->over;
             if ($fa = $this->overArt('frame', $node['frame_art'] ?? null)) $this->over['frame'] = $fa;
             try { $this->frame(round($w,1), round($h,1), $x, $y); } finally { $this->over = $overKeep; }
@@ -694,6 +771,7 @@ final class Engine
             $this->sillOff = $sillKeep;
             $this->thSeg = $segKeep;
             $this->unitOut = $outKeep;
+            $this->xjBay=null;
             $this->sys = $sysKeep;
             $this->roles = $rolesKeep;
             return;
@@ -1790,12 +1868,12 @@ final class Engine
                 if ($door && $this->sillOff) {
                     continue; // без порога: под дверью низа рамы нет
                 } elseif ($door) {
-                    $len = $span + 2 * (float)$s['threshold_add'];
+                    $len = $this->xjBay ? $x1-$x0-2*22-57 : $span + 2 * (float)$s['threshold_add'];
                     $this->profileArticle($this->thresholdArticle(), $len, 'Порог (под створкой)', false, 90, 'threshold');
                     $this->count['joint_threshold'] += 2;
                     $this->geo['thresholds'][] = ['x' => $l, 'y' => $oy + $H - (float)$s['threshold_h'], 'w' => $span, 'h' => (float)$s['threshold_h'], 'kind' => 'alu'];
                 } else {
-                    $this->profile('frame', $span, 'Рама низ (под глухой частью)', true, 90, 'frame', $this->outFace());
+                    $this->profile('frame', $this->xjBay ? $x1-$x0-39-17 : $span, 'Рама низ (под глухой частью)', true, 90, 'frame', $this->outFace());
                     $this->count['joint_t_mech'] += 2;
                     $this->geo['frame_bottoms'][] = ['x' => $l, 'y' => $oy + $H - $fhh, 'w' => $span, 'h' => $fhh];
                 }
@@ -2127,6 +2205,11 @@ final class Engine
         $bar = $to - $from + 2 * ($weld ? (float)$s['weld_allow'] : (float)$s['mullion_add']);
         // Торец на полу (импост у двери с порогом под створкой) — в раму не заходит: прибавки на этом торце нет
         if ($ends[1] === 'o') $bar -= $weld ? (float)$s['weld_allow'] : (float)$s['mullion_add'];
+        if ($this->xjBay && ($this->pick('mullion')['sku']??'')===$this->xjBay.'22') {
+            // K22 с винтовыми каналами: торец у рамы 39, у импоста 17, у пола 0.
+            $end=['f'=>39,'m'=>17,'o'=>0];
+            if (isset($end[$ends[0]],$end[$ends[1]])) $bar=$len-$end[$ends[0]]-$end[$ends[1]];
+        }
         $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion', $this->outFace());
         $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
         $this->count['mullion']++;
@@ -2355,14 +2438,16 @@ final class Engine
                 $fw = (float)(preg_split('/[x×*]/u', (string)($this->roles['sash_out'][0]['dims'] ?? ''))[0] ?? 0);
                 if ($fw > 0) { $sh = $fw; $cell['sash_h'] = $fw; }
             }
-            if (str_starts_with($type, 'door_out') && $this->usesK05()) {
+            if ($this->xjBay && str_starts_with($type,'door_out')) {
+                $this->xjReverse($cell,$sash);
+            } elseif (str_starts_with($type, 'door_out') && $this->usesK05()) {
                 $this->reverse75($cell, $sash, $this->reverseWidths[$path] ?? null);
             }
             $glazing = ['x' => $sash['x'] + $sh, 'y' => $sash['y'] + $sh, 'w' => $sash['w'] - 2 * $sh, 'h' => $sash['h'] - 2 * $sh];
             if ($glazing['w'] < 100 || $glazing['h'] < 100) {
                 if (isset($cell['reverse'])) {
                     $size = round(min($glazing['w'], $glazing['h']), 1);
-                    throw new HttpException("XJ-75K24 + K05 · свет под заполнение $size мм при минимуме 100 мм. Увеличьте створку или измените деление. Проверьте вычет K05 по узлу.", 422);
+                    throw new HttpException("K24 + K05 · свет под заполнение $size мм при минимуме 100 мм. Увеличьте створку или измените деление. Проверьте вычет K05 по узлу.", 422);
                 }
                 throw new HttpException('Створка слишком мала для профиля этой системы', 422);
             }
@@ -2730,7 +2815,9 @@ final class Engine
                 $bar = ($vertical ? $g['h'] : $g['w']) + 2 * ($this->sysNum('sash_mullion_add') ?? (float)$this->sys['mullion_add']);
                 $overKeep = $this->over;
                 if ($ma = $this->overArt('mullion', $inner['m_arts'][$i] ?? null)) $this->over['mullion'] = $ma;
-                try { $this->profile('mullion', $bar, 'Импост в створке', true, 90, 'mullion'); } finally { $this->over = $overKeep; }
+                if ($this->xjBay && !$vertical && ($this->pick('mullion')['sku']??'')===$this->xjBay.'22')
+                $bar=$g['w']+49;
+            try { $this->profile('mullion', $bar, 'Импост в створке', true, 90, 'mullion'); } finally { $this->over = $overKeep; }
                 $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
                 $this->checkDoroMullion();
                 $this->count['joint_sash_mullion'] += 2;
@@ -2880,6 +2967,10 @@ final class Engine
             // Штапик режется по дну фальца: длиннее светового проёма на прибавку системы с каждого торца (пусто — по проёму)
             $len += 2 * ($this->sysNum('bead_add') ?? 0);
             if ($butt !== null && $k >= 2) $len -= 2 * $butt;
+            if ($this->xjBay && $butt!==null && in_array($bead['sku']??'',['XJ-65K27','XJ-65K07'],true)) {
+                $leaf=$this->fillSides[0]==='sash';
+                $len=$k<2 ? floor($len-($leaf?1:0)) : ($leaf ? floor($len) : round($len));
+            }
             $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, $butt !== null ? 90 : 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
             $this->beadM += $len / 1000;
         }
@@ -5693,6 +5784,18 @@ final class Engine
             if (!$a) {
                 $this->warn("Правило «{$r['name']}»: артикул не найден или отключён");
                 continue;
+            }
+            if ($this->xjCorners && in_array($a['sku'],['XJ-65K02-LJ1','XJ-65K02-LJ2'],true)
+                && in_array($r['per'],['joint_t_mech','joint_cross'],true)) {
+                $q=$this->count[$r['per']==='joint_cross'?'joint_cross_conn':'joint_t_conn']*(float)$r['qty'];
+                if (!$q) continue;
+            }
+            if ($this->xjCorners && $a['sku']==='MCJM045' && $a['unit']==='м'
+                && in_array($r['per'],['joint_corner_sash','joint_corner_sash_out'],true)) {
+                $n=min($this->xjCorners,$this->count[$r['per']]);
+                $q-= $n*(float)$r['qty'];
+                $this->add($a,$n*(24+9)/1000,"K24 · $n × 24 мм + $n × 9 мм");
+                if ($q<0.000001) continue;
             }
             if ($this->sys['code']==='GF50-STD' && $r['per']==='joint_fac' && in_array($a['sku'],['5507','PP0455.50'],true)) continue;
             if ($r['per']==='sash_window' && preg_match('/накладк.*петл/iu',$a['name'])) $q-=$this->coveredHinges*(float)$r['qty'];

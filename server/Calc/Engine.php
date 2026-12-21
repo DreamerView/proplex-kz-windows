@@ -1306,7 +1306,7 @@ final class Engine
             $custom = in_array($o['code'],['handle_key','handle_button','handle_double'],true);
             if ($custom && $passive) continue;
             if (((float)$o['price'] > 0 || ($custom && !$this->catalog->hwOptionItems((int)$o['id']))) && $qty > 0) {
-                $pending=($this->sys['brand']??'')==='Dora' && $o['code']==='handle_double' && (float)$o['price']===0.0;
+                $pending=($this->sys['material']??'')==='alu' && $custom && (float)$o['price']===0.0;
                 $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', $pending?1000:(float)$o['price'], $qty, $qty, 45);
                 if ($pending) {
                     $this->bom['hwo_'.$o['id']]['provisional']=true;

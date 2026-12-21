@@ -3559,7 +3559,11 @@ export default {
         if (aluTab.value === 'doro') aluTab.value = 'door';
       }
     });
-    const aluList = computed(() => aluTab.value==='check20' ? aluCases : aluTab.value==='door' && doorSheets.value ? doorSheets.value : ALU_TEMPLATES.filter((t) => t.group === aluTab.value));
+    const aluList = computed(() => aluTab.value==='check20' ? aluCases : aluTab.value==='door' && doorSheets.value ? doorSheets.value : ALU_TEMPLATES.filter((t) => t.group === aluTab.value).map(t=>{
+      if(t.id==='aw7' && /^GOLD-45-[WD]$/.test(curSys.value?.code||'')) return {...t,note:'проверьте прогиб 4520 · при превышении выберите 5 секций'};
+      if(t.group==='facade' && aluSystemFor('facade')?.code==='GF50-STD')return {...t,note:[t.note,'ригель 2004 · сухарь 4001 · сверить нагрузку'].filter(Boolean).join(' · ')};
+      return t;
+    }));
     const aluNoSys = computed(() => !!c.value && !aluSystemFor(aluTab.value === 'shape' ? 'window' : aluTab.value));
     const aluSetCur = computed(() => DOOR_SETS.find((d) => d.id === aluSet.value) || DOOR_SETS[0]);
     const aluSetRows = computed(() => doorSetRows(aluSetCur.value, catalog.value?.hw_kits));

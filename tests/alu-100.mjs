@@ -76,7 +76,7 @@ console.log('4102 K05/K24/K10 verified');
 
 if(process.argv.includes('--extended')){
  const keys=new Set();
- let blocked=0,estimated=0,checked=0,alternatives=0;
+ let trialFailed=0,blocked=0,estimated=0,checked=0,alternatives=0;
  for(const [dw,dh] of [[0,0],[-40,0],[40,0],[0,-60],[0,60]]){
   const batch=aluSuite.map((t,i)=>{
    const {code,mm,kind}=t;
@@ -86,9 +86,16 @@ if(process.argv.includes('--extended')){
    return [code,mm,c,{wind:500,kits:true}];
   });
   const results=calc(batch);
+  const reduced=calc(batch.map(([code,mm,c,s])=>[code,mm,c,{...s,wind:400}]));
   assert.equal(results.length,100);
   for(const [i,r] of results.entries()){
    const a=r.alu_review;
+   if(a.tested){
+    assert.equal(a.wind.base,500);assert.equal(a.wind.trial,400);
+    assert.equal(a.wind.failed,reduced[i].alu_review.failed);
+    if(a.wind.failed)trialFailed++;
+    assert.deepEqual(r.statics.map(x=>x.trial_mm),reduced[i].statics.map(x=>x.defl));
+   } else assert.equal(a.wind,null);
    assert.equal(a.code,batch[i][0]);
    assert.equal(r.geometry.width,batch[i][2].width);
    assert.equal(r.geometry.height,batch[i][2].height);
@@ -108,5 +115,5 @@ if(process.argv.includes('--extended')){
   }
  }
  assert.equal(keys.size,500);assert.equal(blocked,alternatives);
- console.log({unique:keys.size,blocked,estimated,checked,alternatives});
+ console.log({unique:keys.size,trialFailed,blocked,estimated,checked,alternatives});
 }

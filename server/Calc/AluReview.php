@@ -128,6 +128,12 @@ final class AluReview
             elseif (str_contains($w,'Превышен предел')) $stops[]=$w;
         }
         $stats=$r['statics']??[];
+        $wind=null;
+        if ($stats && isset($stats[0]['trial_pa']) && count(array_unique(array_column($stats,'pressure_pa')))===1) {
+            $wind=['base'=>$stats[0]['pressure_pa'],'trial'=>$stats[0]['trial_pa'],
+                'failed'=>count(array_filter($stats,fn($x)=>!$x['trial_ok'])),
+                'peak'=>max(array_column($stats,'defl')),'trialPeak'=>max(array_column($stats,'trial_mm'))];
+        }
         $failed=count(array_filter($stats,fn($a)=>empty($a['ok'])));
         $estimated=count(array_filter($stats,fn($a)=>$a['i_src']!=='catalog'));
         if (!$stats && ($g['kind']==='facade'||$ends)) $notes[]='Нет оценки прогиба. Укажите расчётное давление ветра и проверьте инерцию по паспорту.';
@@ -135,6 +141,6 @@ final class AluReview
         if ($estimated) $notes[]="Для $estimated проверок инерция оценочная. Запросите паспорт сечения.";
         if (!$r['bom']||!$r['cuts']) $stops[]='Не сформирована спецификация или раскрой.';
         $stops=array_values(array_unique($stops));
-        return compact('code','advice','reserve','reserveCost','stops','notes','checks','stock','maxKg','fills','est','failed','estimated')+['tested'=>count($stats)];
+        return compact('code','wind','advice','reserve','reserveCost','stops','notes','checks','stock','maxKg','fills','est','failed','estimated')+['tested'=>count($stats)];
     }
 }

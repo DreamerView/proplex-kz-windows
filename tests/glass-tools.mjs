@@ -50,3 +50,28 @@ assert.equal(deep.out.root.children[0].children[1].glass_id,2);
 const recut=cutFrame(deep.out,cat,'1','h',1000,art);
 assert.equal(recut.key,'j:1:0');
 assert.equal(recut.out.root.children[1].children[0].children.length,3);
+
+for(const first of ['v','h']){
+ const root=gridTree({x:[600,800,1183.4,1016.6],y:[1208.3,1183.4,1208.3]},first,{sash:'fixed',glass_id:1});
+ const cv={width:3600,height:3600,system_id:1,quantity:1,glass_id:1,root,extras:{}};
+ const joined=cutFrame(cv,cat,'','v',600,art).out;
+ const g=calc(joined).geometry;
+ const next=balance(joined,g,'v').out;
+ const after=calc(next).geometry;
+ assert.deepEqual(glassRange(g,'v'),[500,1133]);
+ assert.deepEqual(glassRange(after,'v'),[825,825]);
+ assert.deepEqual(glassRange(after,'h'),[1133,1133]);
+ assert.equal(after.cells.length,12);
+ assert.deepEqual(next.root.sizes,[925,2675]);
+ assert.deepEqual(next.root.connectors,joined.root.connectors);
+ assert.equal(joined.root.sizes[0],600);
+ assert.throws(()=>balance(joined,{...g,connectors:[{...g.connectors[0],kind:'corner'}]},'v'));
+ const across=cutFrame(cv,cat,'','h',1208.3,art).out;
+ const h=balance(across,calc(across).geometry,'h').out;
+ const [a,b]=glassRange(calc(h).geometry,'h');assert(b-a<=1);
+
+}
+const gapCase={width:1810,height:1200,root:{join:true,split:'v',sizes:[600,1200],gaps:[10],children:[{sash:'fixed'},{sash:'fixed'}]}};
+const gapGeo={kind:'facade',cells:[500,1100].map((w,i)=>({path:String(i),parts:[{glass:{w}}]})),connectors:[{dir:'v',path:'',i:0,w:10,kind:'plate'}]};
+assert.deepEqual(balance(gapCase,gapGeo,'v').out.root.sizes,[900,900]);
+console.log('GF50 3600 x 3600, 12 panes, straight joints on both axes, gap and corner guards OK');

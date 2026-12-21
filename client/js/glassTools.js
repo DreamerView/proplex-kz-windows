@@ -21,18 +21,29 @@ export function balance(cv,g,dir){
     if(!node.split){
       const cell=cells.get(path),p=cell?.parts?.[0];
       if(!p||cell.void||cell.parts.length!==1||p.glass?.kind==='panel'||!(p.glass?.[dim]>0))problem('Выберите конструкцию с одним стеклопакетом в каждом поле, без проёмов и панелей.');
-      return {n:1,d:box[dim]-p.glass[dim],put(span){
+      // Facade machining uses the clear aperture before rounding glass down to mm.
+      const raw=p.rect?.[dim], measured=p.glass[dim];
+      const pane=g.kind==='facade' && Math.abs(raw-measured)<1 ? raw : measured;
+      return {n:1,d:round(box[dim]-pane),put(span){
         if(span<150 && span<box[dim])problem('Получается слишком узкое поле.');
       }};
     }
-    if(node.shtulp||node.join)problem('Штульп и соединитель нельзя смещать как импост.');
+    if(node.shtulp)problem('Штульп нельзя смещать как импост.');
+    const gaps=node.children.map((_,i)=>node.join && i<node.children.length-1?Number(node.gaps?.[i]??0):0);
+    if(node.join && node.split===dir){
+      const links=(g.connectors||[]).filter(j=>j.path===path);
+      if(gaps.some(a=>!Number.isFinite(a)||a<0)||!gaps.slice(0,-1).every((gap,i)=>links.some(j=>j.i===i && j.dir===dir &&
+        ['strip','h','plate','bridge'].includes(j.kind) && !+j.axis && !+j.angle && Math.abs((dir==='v'?j.w:j.h)-gap)<0.1)))
+        problem('По этой оси можно перемещать только прямые стыки с известным зазором.');
+    }
+    if(node.join && node.split!==dir && node.children.some((_,i)=>node.perp?.[i]?.s>0))problem('У рам разная высота или ширина. Сначала проверьте отступы блоков.');
     const parts=node.children.map((ch,i)=>read(ch,child(path,i)));
     if(node.split!==dir){
       const first=parts[0];
       if(parts.some(p=>p.n!==first.n||Math.abs(p.d-first.d)>first.n))problem(varies);
       return {n:first.n,d:first.d,put(span,start){for(const p of parts)p.put(span,start)}};
     }
-    const n=parts.reduce((s,p)=>s+p.n,0),d=parts.reduce((s,p)=>s+p.d,0);
+    const n=parts.reduce((s,p)=>s+p.n,0),d=parts.reduce((s,p)=>s+p.d,0)+gaps.reduce((s,a)=>s+a,0);
     return {n,d,put(span,start){
       const target=(span-d)/n;
       let old=box[pos],newPos=start,sum=0;
@@ -40,10 +51,12 @@ export function balance(cv,g,dir){
         sum+=p.n*target+p.d;
         const end=i===parts.length-1?start+span:round(start+sum);
         const size=round(end-newPos);
+        if(node.join && size<300)problem('После сдвига соединителя рама будет меньше 300 мм.');
         if(size<150)problem('После выравнивания часть рамы меньше 150 мм.');
         p.put(size,newPos);
-        old=round(old+node.sizes[i]);
-        newPos=end;
+        old=round(old+node.sizes[i]+gaps[i]);
+        newPos=round(end+gaps[i]);
+        sum+=gaps[i];
         if(i<parts.length-1 && g.kind==='facade'){
           if(moved.has(old)&&moved.get(old)!==end)problem('Общая ось расходится по рядам. Проверьте раскладку.');
           moved.set(old,end);
@@ -54,13 +67,9 @@ export function balance(cv,g,dir){
       node.sizes=sizes;
     }};
   }
-  function unit(node,path){
-    if(node.join)return node.children.forEach((x,i)=>unit(x,child(path,i)));
-    read(node,path).put(boxes[path][dim],boxes[path][pos]);
-  }
   const [min,max]=glassRange(g,dir);
   if(min===max)return {out,changes:0};
-  unit(out.root,'');
+  read(out.root,'').put(boxes[''][dim],0);
   const design=out.extras?.facade_design;
   if(design && moved.size){
     for(const k of ['depth','cross']){

@@ -1,3 +1,4 @@
+import FuturButton from '../components/FuturButton.js';
 import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
@@ -43,7 +44,7 @@ const hasRange = (a, b) => a != null || b != null;
  */
 export default {
   name: 'HwKitsView',
-  components: { SashMap, ParamTiles },
+  components:{FuturButton, SashMap, ParamTiles },
   template: `
     <div class="hwk" :class="{ 'hwk--noside': !sideOpen && kit }">
       <!-- ===== Бренды и наборы ===== -->
@@ -246,7 +247,7 @@ export default {
             </div>
             <div class="card hwk__cat-main">
               <div class="hwk__nf">
-                <input v-model="cat.q" type="search" placeholder="Артикул или название" class="hwk__cat-q">
+                <futur-button :gallery="true" label="ФУТУРУСС · 3D"/><input v-model="cat.q" type="search" placeholder="Артикул или название" class="hwk__cat-q">
                 <div class="seg seg--sm"><button v-for="c in ['', '11', '8', 'v']" :key="c" :class="{ 'is-active': cat.cam === c }" @click="cat.cam = c">{{ CAMS[c] }}</button></div>
                 <div class="seg seg--sm"><button v-for="c in ['', 'L', 'R']" :key="'h' + c" :class="{ 'is-active': cat.hand === c }" @click="cat.hand = c">{{ c || 'L и R' }}</button></div>
                 <label class="check check--sm"><input type="checkbox" v-model="cat.unused"> не в наборе</label>
@@ -257,7 +258,7 @@ export default {
                 <tbody>
                   <tr v-for="a in catRows" :key="a.id">
                     <td><div class="hwk__ct-art"><span class="hwk__r-cam" v-html="a.cam ? paramIcon('cam', a.cam) : ''"></span>
-                      <div><b>{{ a.sku }}</b><span v-if="a.hand" class="pill pill--gray hwk__tag">{{ a.hand }}</span><br><span class="small">{{ a.name }}</span><small v-if="a.grp && !cat.grp" class="muted"> · {{ a.grp }}</small></div></div></td>
+                      <div><futur-button :sku="a.sku"/> <b>{{ a.sku }}</b><span v-if="a.hand" class="pill pill--gray hwk__tag">{{ a.hand }}</span><br><span class="small">{{ a.name }}</span><small v-if="a.grp && !cat.grp" class="muted"> · {{ a.grp }}</small></div></div></td>
                     <td class="small nowrap"><div v-if="hasRange(a.ffb_from, a.ffb_to)">ширина {{ range(a.ffb_from, a.ffb_to) }}</div><div v-if="hasRange(a.ffh_from, a.ffh_to)">высота {{ range(a.ffh_from, a.ffh_to) }}</div></td>
                     <td class="r">{{ +a.locks || '' }}</td>
                     <td v-if="canCost" class="r"><input type="number" class="hwk__price" :value="+a.price" min="0" @change="savePrice(a, $event.target.value)"></td>

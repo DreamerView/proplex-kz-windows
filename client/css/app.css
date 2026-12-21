@@ -7970,3 +7970,19 @@ dialog.pvc-thresholds .setting {font-size:12px}
 .check-dialog .stage-err{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;padding:10px 12px;line-height:1.4}
 .check-dialog .stage-err strong{flex-basis:100%;font-weight:500}
 .check-dialog .fg-content>.issue-setting{width:auto;margin:4px 6px}
+
+button.fut-open,.fut-tools button,.fut-head button{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:5px 9px;border:1px solid var(--c-border);background:var(--c-surface);color:var(--c-primary);font:600 12px/1.35 var(--font);border-radius:8px;cursor:pointer;white-space:nowrap}
+button.fut-open{padding:4px 7px;background:var(--c-primary-soft);vertical-align:middle}
+button.fut-open:hover,.fut-tools button:hover{color:white;background:var(--c-primary)}
+dialog.fut-box{margin:auto;padding:0;max-width:95vw;width:740px;max-height:92dvh;overflow:auto;border:none;border-radius:18px;color:var(--c-text);background:var(--c-surface);box-shadow:0 24px 90px #0b183a44;font:14px/1.4 var(--font);text-align:left;white-space:normal}
+.fut-box::backdrop{background:#07152a87}
+.fut-head,.fut-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.fut-head{padding:14px 18px;justify-content:space-between;letter-spacing:.08em}
+.fut-head span{color:var(--c-muted);font-weight:400;letter-spacing:0}
+.fut-work{display:grid;gap:12px;padding:0 18px 16px;grid-template-columns:minmax(0,1fr)}
+.fut-work select{width:100%;border:1px solid var(--c-border);padding:8px;border-radius:9px;color:inherit;background:var(--c-surface)}
+.fut-stage{display:grid;place-items:center;height:clamp(220px,52dvh,530px);border-radius:13px;overflow:hidden;background:radial-gradient(ellipse at 45% 42%,#484482,#22234a 83%);color:white;touch-action:none;cursor:grab}
+.fut-stage canvas{display:block;max-width:100%}
+.fut-tools button{min-height:34px;min-width:34px}
+.fut-tools button:last-child{margin-left:auto;background:var(--c-primary);color:white}
+.fut-work small{font-size:12px;color:var(--c-muted)}

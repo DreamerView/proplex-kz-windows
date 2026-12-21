@@ -1,3 +1,4 @@
+import FuturButton from './FuturButton.js';
 import { ref, watch, computed } from 'vue';
 import { api } from '../api.js';
 
@@ -6,6 +7,7 @@ import { api } from '../api.js';
  * cols: [{ f: 'поле', label, type: text|int|num|bool|color|select|label|textarea, w, options: [{v, t}] | () => [...] }]
  */
 export default {
+  components:{FuturButton},
   name: 'EditableTable',
   props: {
     table: { type: String, required: true },
@@ -67,6 +69,7 @@ export default {
             </tr>
             <tr v-for="row in (collapsible && isShut(grp.name) ? [] : grp.rows)" :key="row.id" :class="{ 'is-saved': savedId === row.id, 'is-off': row.active == 0 }">
               <td v-for="c in shownCols" :key="c.f" :class="{ 'is-wide': c.type === 'text' && (c.w || 80) >= 180, 'is-left': isLeft(c) }">
+                <futur-button v-if="table==='hw_articles' && c.f==='name'" :sku="row.sku"/>
                 <span v-if="c.type === 'label'" class="cell-label-text">{{ row[c.f] }}</span>
                 <span v-else-if="c.type === 'render'" class="cell-render" :class="{ 'is-click': c.click }" :title="c.title ? c.title(row) : ''" v-html="c.render(row)" @click="c.click && c.click(row)"></span>
                 <label v-else-if="c.type === 'bool'" class="switch">

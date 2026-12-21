@@ -25,7 +25,6 @@ jobs:
           printf '%s\n' DB_HOST=127.0.0.1 DB_PORT=3306 DB_DATABASE=dora_test DB_USERNAME=root DB_PASSWORD=root DB_PREFIX=pw_ > .env
           php bin/setup.php --install || { tail -10 storage/logs/php-error.log; exit 1; }
           php -l server/Calc/Engine.php
-          mysql -uroot -proot dora_test -e "SELECT id,name FROM pw_hw_catalogs; SELECT sku, name,slot FROM pw_hw_articles WHERE catalog_id IN (SELECT id FROM pw_hw_catalogs WHERE name like '%Футур%' or name like '%Futur%');"
           node tests/alu-window.mjs
           node tests/drawing-menu.mjs
           node tests/facade-grid.mjs
@@ -35,11 +34,11 @@ jobs:
           node tests/vhs-assembly.mjs
           node tests/transom.mjs
           node tests/grip.mjs || { tail -10 storage/logs/php-error.log; exit 1; }
-          npm install --prefix /tmp/vue @vue/compiler-dom@3.5.21 --ignore-scripts --no-audit --no-fund
+          npm install --prefix /tmp/vue three@0.170.0 gltf-validator @vue/compiler-dom@3.5.21 --ignore-scripts --no-audit --no-fund
           node --input-type=module <<'NODE'
           import {compile} from '/tmp/vue/node_modules/@vue/compiler-dom/index.js';
           import {readFileSync,existsSync} from 'node:fs';
-          for(const file of ['components/SashAssembly','views/ConstructorView','components/WindowDrawing','components/GripPanel','views/CatalogView','views/JobsView','views/JobView','views/HrView','views/OrderView','views/OrdersView','components/Raskon67']){
+          for(const file of ['components/SashAssembly','views/ConstructorView','components/WindowDrawing','components/GripPanel','views/CatalogView','views/JobsView','views/JobView','views/HrView','views/OrderView','views/OrdersView','components/Raskon67','components/FuturButton','components/FuturStage','components/MaterialPhoto','views/HwKitsView','components/EditableTable']){
             if(!existsSync('client/js/'+file+'.js'))continue;
             const src=readFileSync('client/js/'+file+'.js','utf8');
             const tpl=[...src.matchAll(/template:\s*\x60([^]*?)\x60/g)].sort((a,b)=>b[1].length-a[1].length)[0];
@@ -47,3 +46,14 @@ jobs:
           }
           NODE
           node --check client/js/views/ConstructorView.js
+          node --input-type=module <<'NODE'
+          import * as T from '/tmp/vue/node_modules/three/build/three.module.js'
+          import validator from '/tmp/vue/node_modules/gltf-validator/index.js'
+          import {mechanism,binaryModel} from './client/js/hwkit/futurMesh.js'
+          for(const id of 'set corner keep tilt base leaf upper wing gear stay back ext lift ramp'.split(' ')){
+            const bytes=binaryModel(T,mechanism(T,id))
+            const r=await validator.validateBytes(bytes)
+            console.log(id,bytes.length,r.issues.numErrors)
+            if(r.issues.numErrors)throw Error(JSON.stringify(r.issues.messages.slice(0,2)))
+          }
+          NODE

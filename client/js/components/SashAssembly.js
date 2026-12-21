@@ -1,3 +1,4 @@
+import FuturButton from './FuturButton.js';
 import GripPanel from './GripPanel.js';
 import TransomPanel from './TransomPanel.js';
 import MaterialPhoto from './MaterialPhoto.js';
@@ -67,7 +68,7 @@ const shortName = (name) => {
 
 export default {
   name: 'SashAssembly',
-  components:{MaterialPhoto,TransomPanel,GripPanel},
+  components:{FuturButton,MaterialPhoto,TransomPanel,GripPanel},
   props: {
     photos:Map, focusSku:String,
     cells: { type: Array, default: () => [] },
@@ -134,7 +135,7 @@ export default {
           </div>
           <!-- двойной клик: замена, цвет, убрать -->
           <div v-if="pop && popRow" ref="popEl" class="asm-pop" :style="popStyle" @click.stop @dblclick.stop @mouseover.stop>
-            <div class="asm-pop__hd"><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot"/><b v-if="!popRow.sku?.startsWith('handle_')">{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
+            <div class="asm-pop__hd"><futur-button :sku="popRow.sku"/><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot"/><b v-if="!popRow.sku?.startsWith('handle_')">{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
               <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
             <small class="asm-pop__lbl" v-if="focusSku===popRow.sku && /^VKK-/.test(focusSku)">Сверьте посадку с сечением рамы по листу 107 VHS. Нажмите на фото для увеличения. Заменяйте только на подтверждённый аналог.</small>
             <TransomPanel v-if="kitNow?.transom && ['drive','corner','ext'].includes(popRow.slot)" :kit="kitNow" :locked="!editable" @change="act('transom',{value:$event})"/>

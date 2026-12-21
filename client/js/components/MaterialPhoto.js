@@ -1,3 +1,4 @@
+import FuturButton from './FuturButton.js';
 import {ref,computed,watch,nextTick} from 'vue';
 import {kitIcon} from '../hwkit/icons.js';
 import {vhsDetail} from '../hwkit/vhs.js';
@@ -5,7 +6,7 @@ import {basisImage,materialPhoto} from '../materialPhoto.js';
 
 import ProplexViewer from './ProplexViewer.js';
 export default {
-  components:{ProplexViewer},
+  components:{FuturButton,ProplexViewer},
   props:['sku','name','photos','slot','cuts','hardware'],
   template:`
     <button type="button" class="part-thumb" @click.stop="openDetail" :title="tip" :aria-label="tip+' '+(sku||name)">
@@ -15,7 +16,7 @@ export default {
     </button>
     <dialog v-if="expanded" @close="expanded=false" class="part-view" :class="{'cover-photo':slot==='cover'&&!own}" ref="viewer" @click.self="viewer.close()" @keydown.stop>
       <div class="qc-title"><b>{{sku || name}}</b><button type="button" @click="viewer.close()" aria-label="Закрыть фото">✕</button></div>
-      <p>{{name}}</p>
+      <p>{{name}}</p><futur-button :sku="sku" label="Открыть 3D · ФУТУРУСС"/>
       <img v-if="src && !broken" :src="own || vhsDetail(sku) || src" loading="lazy" :alt="name" referrerpolicy="no-referrer" @error="failed">
       <p v-if="!src || broken">Нет изображения для этого артикула.</p>
       <small v-else>{{own?'Ваше фото':catalog&&!info.photo?'Каталог ПРОПЛЕКС · BASIS':info.kind}}</small>

@@ -45,7 +45,18 @@ const variants=calc(dense);
 assert.deepEqual(new Set(variants.filter(a=>!a.alu_review.stops.length).map(a=>a.alu_review.code)),new Set(['AH-MQMK50-80','AH-MQMK50-100']));
 assert(variants.some(a=>a.alu_review.failed>0));
 assert.equal(trials.length,5);
-assert.equal(axes,186);assert.equal(stops,15);
+assert.equal(axes,186);assert.equal(stops,7);
+const estimates=res.filter(r=>r.alu_review.reserve.length);
+assert.equal(estimates.length,8);
+for(const {alu_review:a,cuts,bom} of estimates){
+ assert.equal(a.stops.length,0);
+ assert(a.reserveCost>0 && a.advice.length);
+ for(const x of a.reserve){
+  assert(!cuts.some(c=>c.sku===x.sku));assert(!bom.some(c=>c.sku===x.sku));
+ }
+ if(a.code.endsWith('-76'))assert(a.reserve.every(x=>x.n===2*cuts.find(k=>k.sku==='AWD65.15.06').list.length));
+ else assert.equal(a.reserve.find(x=>x.sku==='AWD75.045').n,bom.find(k=>k.sku==='AWD65.36.37').net);
+}
 console.log('MQ alternatives checked',variants.length);
 console.log({axes,checks,stops});
 assert(trials.length);
@@ -62,3 +73,40 @@ for(const [sku,sizes] of Object.entries({'XJ-65K05':[856,1978,1978],'XJ-65K24':[
  assert.deepEqual(got,sizes,sku+' '+got);
 }
 console.log('4102 K05/K24/K10 verified');
+
+if(process.argv.includes('--extended')){
+ const keys=new Set();
+ let blocked=0,estimated=0,checked=0,alternatives=0;
+ for(const [dw,dh] of [[0,0],[-40,0],[40,0],[0,-60],[0,60]]){
+  const batch=aluSuite.map((t,i)=>{
+   const {code,mm,kind}=t;
+   const c=prepareCase({settings:{},systems:[{code,material:'alu',id:1,kind}],glass:[{id:1,thickness:mm}],colors:[{id:1}],hardware:[{id:1},{id:2,kind:'door'}]},{...t,w:t.w+dw,h:t.h+dh});
+   assert.equal(c.width,data[i][2].width+dw);assert.equal(c.height,data[i][2].height+dh);
+   keys.add(JSON.stringify([code,mm,c]));
+   return [code,mm,c,{wind:500,kits:true}];
+  });
+  const results=calc(batch);
+  assert.equal(results.length,100);
+  for(const [i,r] of results.entries()){
+   const a=r.alu_review;
+   assert.equal(a.code,batch[i][0]);
+   assert.equal(r.geometry.width,batch[i][2].width);
+   assert.equal(r.geometry.height,batch[i][2].height);
+   assert(r.totals.cost_total>0&&r.bom.length&&r.cuts.length);
+   for(const c of r.cuts){assert(c.list.every(p=>p.len>0&&p.len<=c.whip));assert(c.bars.every(b=>b.free>=0))}
+   for(const k of a.checks)assert.equal(k.n,k.actual);
+   if(a.reserve.length)estimated++;
+   if(a.stops.length){
+    blocked++;
+    assert(a.failed>0);
+    const [code,mm,c,settings]=batch[i];
+    const choices=[reinforce(c,r)?.out,extraPosts(c,r,2),extraPosts(c,r,3)].filter(Boolean);
+    if(choices.length&&calc(choices.map(x=>[code,mm,x,settings])).some(x=>x.alu_review.tested>=a.tested&&!x.alu_review.stops.length))alternatives++;
+    else console.log('Unresolved',code,c.width,c.height);
+   }
+   checked+=a.tested;
+  }
+ }
+ assert.equal(keys.size,500);assert.equal(blocked,alternatives);
+ console.log({unique:keys.size,blocked,estimated,checked,alternatives});
+}

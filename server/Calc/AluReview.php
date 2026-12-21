@@ -14,6 +14,11 @@ final class AluReview
         return '';
     }
 
+    // Old frozen reports stored incomplete catalog data in the same list as physical failures.
+    public static function provisional(string $message): bool
+    {
+        return !str_contains($message,'Превышен предел') && (bool)preg_match('/Фурнитура не включена|Соединения не включены|Смета неполная|нет длины Т-закладных|не включены нарезка/u',$message);
+    }
     public static function inspect(array $r, string $code, bool $mixed=false): array
     {
         $g=$r['geometry']; $net=$pieces=$stops=$notes=$checks=[];
@@ -78,8 +83,49 @@ final class AluReview
             if (isset($net['XJ-65K24'])&&!isset($net['XJ-65K05'])) $notes[]='Проверьте разворот K05 для K24. Раскрой 4102 относится к двери с боковыми полями и фрамугой.';
             if (str_starts_with($code,'AH-MQMK50')) $notes[]='MQ-MK50 · стр. 74–82. Проверьте вставку CJ, соединители CX и опоры по сборочному чертежу.';
         }
+        // Separate estimates never enter production cuts, stock, invoices or frozen prices.
+        $advice=$reserve=[];
+        $quote=static function(string $sku,int $n,string $source,float $unit=1000.0,string $u='шт.') use(&$reserve,$net) {
+            if ($n<=0) return;
+            foreach ($net as $k=>$qty) if ($qty>0 && ($sku===(string)$k || str_starts_with((string)$k,$sku.'-L') || str_starts_with((string)$k,$sku.'_'))) return;
+            $reserve[]=['sku'=>$sku,'n'=>$n,'unit'=>$u,'source'=>$source,'amount'=>round($n*$unit,2)];
+        };
+        if (!$mixed && $code==='DORO-AWD65-76' && !empty($pieces['AWD65.15.06'])) {
+            $n=2*count($pieces['AWD65.15.06']);
+            foreach (['043'=>'наружная','044'=>'внутренняя'] as $id=>$side) {
+                $quote("AWD75.$id",$n,"$side чашка · по одной на торец");
+            }
+            $advice[]='AWD 65 · 2-2, 2-5, 3-7. Для импостов 76 и 85 мм показаны пары закладных длиной 18 и 26,9 мм соответственно. Для 98 мм взято только количество. Нужна сверка полостей, длины и крепежа.';
+        }
+        if (!$mixed && in_array($code,['DORO-AWD65-Z','DORO-AWD65-T'],true)) {
+            $fc=(int)($j['corner_frame']??0); $sc=(int)($j['corner_sash']??0);
+            $quote('75.50-97',2*$fc,'Рама · две крайние камеры на угол');
+            $quote('75.50-98',$fc+2*$sc,'Рама · одна камера, створка · две на угол');
+            $quote('75.51-98',$sc,'Створка · одна камера на угол');
+            $advice[]='AWD 65 · 6-1 и 6-2. Количество по камерам сечения. Уточните нарезку, выравнивающие уголки CLS.00.W0160 и способ обжима.';
+            $thresholds=array_merge($pieces['AWD65.36.37']??[],$pieces['AWD65.46.47']??[]);
+            if ($thresholds) {
+                $advice[]='Адаптер 22 мм расположен под створкой. Для сметы взята длина порога. Уточните притвор, торцевые зазоры и число комплектов заглушек на каждую створку.';
+                if (empty($net['AWD75.045'])) {
+                    $m=array_sum($thresholds)/1000;
+                    $reserve[]=['sku'=>'AWD75.045','n'=>round($m,4),'unit'=>'м','source'=>'По порогу · 0,14 кг/м × 3 000 ₸/кг','amount'=>round($m*420,2)];
+                }
+                $quote('PVCP.WD75.003',count($thresholds),'AWD 65 · стр. 22, пара А + В на порог',1000,'компл.');
+            }
+        }
+        if (!$mixed && str_starts_with($code,'AH-MQMK50')) {
+            if (!empty($pieces['MQ-MK5050'])) $advice[]='MQ-MK5050CJ · проверить вставки на '.(2*count($pieces['MQ-MK5050'])).' торцах ригелей 50. CX служит для стыка стоек, не заменяет CJ. Стр. 77–78.';
+            if (isset($net['MQ-MK5050-30'])||isset($net['MQ-MK5050-24'])) $advice[]='Стр. 79–80 · маркировка опоры 24 или 30 сама по себе не подтверждает совместимость с толщиной и массой стеклопакета.';
+        }
+        if (!$mixed && str_starts_with($code,'AH-XJ')) {
+            foreach (['65','75'] as $series) if (isset($net["XJ-{$series}K24"])) {
+                $advice[]="XJ-{$series}K24 · проверьте K05 на боковых сторонах и сверху у двери с фрамугой. ".($series==='75'?'Вычеты перенесены с 65K предварительно.':'Сверка 4102 относится к узлу с боковыми полями.').' K05 и K05-1.4 учитывайте раздельно.';
+            }
+        }
+        $reserveCost=round(array_sum(array_column($reserve,'amount')),2);
         foreach ($r['warnings'] as $w) {
-            if (preg_match('/Фурнитура не включена|Соединения не включены|Смета неполная|нет длины Т-закладных|не включены нарезка|Превышен предел/u',$w)) $stops[]=$w;
+            if (self::provisional($w)) $advice[]=$w;
+            elseif (str_contains($w,'Превышен предел')) $stops[]=$w;
         }
         $stats=$r['statics']??[];
         $failed=count(array_filter($stats,fn($a)=>empty($a['ok'])));
@@ -89,6 +135,6 @@ final class AluReview
         if ($estimated) $notes[]="Для $estimated проверок инерция оценочная. Запросите паспорт сечения.";
         if (!$r['bom']||!$r['cuts']) $stops[]='Не сформирована спецификация или раскрой.';
         $stops=array_values(array_unique($stops));
-        return compact('code','stops','notes','checks','stock','maxKg','fills','est','failed','estimated')+['tested'=>count($stats)];
+        return compact('code','advice','reserve','reserveCost','stops','notes','checks','stock','maxKg','fills','est','failed','estimated')+['tested'=>count($stats)];
     }
 }

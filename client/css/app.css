@@ -8131,3 +8131,7 @@ dialog.dwg-reader[open]{margin:auto;display:flex;flex-direction:column;width:96v
 .tech-row{border-top:1px solid var(--c-border);margin-top:8px}
 .tech-row span{flex:1;min-width:130px}
 .alu-tech summary{cursor:pointer;font-weight:600;color:var(--c-primary);padding:6px 0}
+
+.alu-tech .tech-reserve{margin:9px 0;border-inline-start:3px solid #e3a034;border-radius:6px;padding:9px 11px;background:rgba(225,155,45,.09);overflow-wrap:anywhere}
+.alu-tech .tech-reserve b{font-variant-numeric:tabular-nums}
+.alu-tech details a{color:var(--c-primary);text-decoration:underline}

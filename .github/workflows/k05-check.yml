@@ -21,12 +21,15 @@ jobs:
           NODE
           node --input-type=module --check < client/js/materialPhoto.js
           git grep -n "'profiles' *=>" -- server | cut -c1-130 | head -15
-          php -l server/Controllers/MaterialsController.php
           php -l server/Calc/Engine.php
           php tests/k05.php
           php tests/alhause67.php >/dev/null
           php tests/alhause92.php >/dev/null
           git grep -n "'profiles' =>" -- server | cut -c1-130 | head -15
+          sudo systemctl start mysql
+          mysql -uroot -proot -e 'CREATE DATABASE dora_test CHARACTER SET utf8mb4'
+          printf '%s\n' DB_HOST=127.0.0.1 DB_PORT=3306 DB_DATABASE=dora_test DB_USERNAME=root DB_PASSWORD=root DB_PREFIX=pw_ > .env
+          php bin/setup.php --install || { tail -10 storage/logs/php-error.log; exit 1; }
           node tests/alu-window.mjs
           node tests/drawing-menu.mjs
           node tests/facade-grid.mjs

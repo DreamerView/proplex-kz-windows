@@ -175,7 +175,7 @@ export default {
               <option value="silver">Серебро · комплект</option><option value="black">Чёрный · комплект</option>
               <option v-if="hasWindowSash" value="none">— без фурнитуры —</option>
             </select></label>
-          <div v-if="!aluKits && hasWindowSash && !c.item" class="bar-f bar-f--hw hw-picker" @click.stop @keydown.esc.stop="pop=''" @focusout="if (!$event.currentTarget.contains($event.relatedTarget) && pop==='hwPick') pop=''">
+          <div v-if="!aluKits && hasWindowSash && !c.item" class="bar-f bar-f--hw hw-picker" @click.stop @keydown.esc.stop="pop=''" @focusout="if (!$event.currentTarget.contains($event.relatedTarget) && pop==='hwPick') pop='';">
             <button type="button" class="hw-pick" aria-haspopup="true" :aria-expanded="pop==='hwPick'" :title="(noHwAll?'Без фурнитуры':catalog.hardware.find(h=>h.id===c.hardware_id)?.name || 'Фурнитура')+' · Двойное нажатие — настройки фурнитуры'" @click="pop=pop==='hwPick'?'':'hwPick'" @dblclick.stop.prevent="openHardware()" @keydown.down.prevent="pop='hwPick'">
               <i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style"></i>
               <span>{{ noHwAll ? 'Без фурнитуры' : catalog.hardware.find(h=>+h.id===+c.hardware_id)?.name || 'Фурнитура' }}</span>
@@ -2140,7 +2140,7 @@ export default {
           <span class="spec-dlg__grip" title="Потяните — размер окна; двойной клик — как было" @pointerdown.prevent="dlgGrip" @dblclick.stop="dlgReset"></span>
           <div class="spec-dlg__head">
             <div class="spec-dlg__tabs">
-              <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec-dlg__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tb.k" @dblclick="if(tb.k==='hw' && hasWindowSash && !aluKits)openHardware()">
+              <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec-dlg__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tb.k" @dblclick="if(tb.k==='hw' && hasWindowSash && !aluKits)openHardware();">
                 <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span><b>{{ tb.t }}</b></span></button>
             </div>
             <i v-if="stale" class="calc-wait">пересчёт</i>

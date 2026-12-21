@@ -168,9 +168,21 @@ final class CalcController
         $changed = [];
         $errors = [];
         $rows = $s->fetchAll();
+        $tune=$r->query['door67']??null;
+        if ($tune!==null) {
+            $q=Database::pdo()->prepare("SELECT object_address FROM ".Database::table('orders')." WHERE id=? AND status='draft'");
+            $q->execute([$oid]);
+            if (!in_array($tune,['apply','reset'],true) || (\App\Auth::user()['role']??'')!=='admin' ||
+                $q->fetchColumn()!=='№67 · AL HAUSE · RasKon 21.12 · RAL 7024') throw new HttpException('Только для черновика сверки №67',403);
+        }
         foreach ($rows as $old) {
             $con = json_decode((string)$old['construction'], true);
             if (!is_array($con)) continue;
+            if ($tune!==null) {
+                if (!preg_match('/^№(67|169) · AL HAUSE · /u',$old['name'],$m)) continue;
+                if ($tune==='apply') $con['extras']['raskonDoor']=(int)$m[1];
+                else unset($con['extras']['raskonDoor']);
+            }
             try {
                 [$d] = self::payload(['name' => $old['name'], 'client' => $old['client'], 'construction' => $con, 'order_id' => $oid], $old);
             } catch (\Throwable $e) {
@@ -178,7 +190,7 @@ final class CalcController
                 continue;
             }
             if (abs((float)$d['total_price'] - (float)$old['total_price']) < 0.005 && abs((float)$d['total_cost'] - (float)$old['total_cost']) < 0.005
-                && $d['snapshot'] === $old['snapshot']) continue;
+                && $d['snapshot'] === $old['snapshot'] && ($tune===null || $d['construction']===$old['construction'])) continue;
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
             $q = Database::pdo()->prepare('UPDATE ' . Database::table('calculations') .
                 " SET $set WHERE id = ? AND order_id = ? AND BINARY name = BINARY ? AND BINARY construction = BINARY ?");

@@ -1,3 +1,4 @@
+import FuturButton from '../components/FuturButton.js';
 import PriceTree from '../components/PriceTree.js';
 import SettingsNav, { CatalogTABS as TABS, CatalogTAB_GROUPS as TAB_GROUPS } from '../components/SettingsNav.js';
 import { parseFormula, formulaName } from '../glassFormula.js';
@@ -115,7 +116,7 @@ function glassSvg(r) {
 
 export default {
   name: 'CatalogView',
-  components: { PriceTree, SettingsNav, EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
+  components:{FuturButton, PriceTree, SettingsNav, EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
   template: `
     <!-- Разделы — колонкой слева по группам (сначала профиль), как в «Правилах»; содержимое — справа -->
     <div class="rules-l cat-l" :class="{'catalog-prices':table==='prices'}">
@@ -275,7 +276,7 @@ export default {
             <editable-table table="hw_catalogs" :cols="hwCatCols" :defaults="{ kind: 'accessory', currency: 'KZT', sort: 100 }" @changed="loadLookups('hw_catalogs')"/>
           </details>
           <p v-if="hwNotice" role="status">{{hwNotice}}</p>
-          <div class="hw-nom__search"><input v-model.trim="hwSearch" placeholder="Поиск: артикул или наименование"><span class="muted small">цены — за единицу в валюте каталога</span></div>
+          <div class="hw-nom__search"><futur-button v-if="/футурус|futur/i.test(lookups.hw_catalogs.find(a=>a.id===hwCat)?.name||'')" :gallery="true" label="ФУТУРУСС · 3D"/><input v-model.trim="hwSearch" placeholder="Поиск: артикул или наименование"><span class="muted small">цены — за единицу в валюте каталога</span></div>
           <editable-table v-if="hwCat" :key="'hc' + hwCat" table="hw_articles" :query="'catalog_id=' + hwCat" :cols="hwArtCols" :filter="hwArtFilter"
                           group-by="grp" :collapsible="!hwSearch" :defaults="{ catalog_id: hwCat, grp: 'Прочее', unit: 'шт', mount_on: 'sash', sort: 100 }" @changed="patchLookup('hw_articles', $event)"/>
         </div>

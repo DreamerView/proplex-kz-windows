@@ -143,6 +143,9 @@ final class PurchaseController
         $in = implode(',', $orderIds);
         $orders = $pdo->query('SELECT id, number FROM ' . Database::table('orders') . " WHERE id IN ($in) ORDER BY id")->fetchAll(\PDO::FETCH_KEY_PAIR);
         if (!$orders) throw new HttpException('Заказы не найдены', 404);
+        $audit = count($orderIds)===1 && (\App\Auth::user()['role']??'')==='admin' && \App\Auth::can('purchase')
+            && $pdo->query('SELECT object_address FROM '.Database::table('orders')." WHERE id IN ($in)")->fetchColumn()==='№67 · AL HAUSE · RasKon 21.12 · RAL 7024';
+        $actual=[];
         $items = $pdo->query('SELECT id, order_id, position, name, quantity, construction, frozen FROM ' . Database::table('calculations')
             . " WHERE order_id IN ($in) ORDER BY order_id, position, id")->fetchAll();
 
@@ -274,6 +277,9 @@ final class PurchaseController
                 $pk = 'A:' . ($articles[$aid]['sku'] ?? $cut['sku']) . '|м' . ($tail !== '' ? '|' . $tail : '');
                 if (isset($stock[$aid])) $pk .= '|' . $stock[$aid]['stock_key'];
                 foreach (CutOptimizer::pieces($cut) as $p) {
+                    if ($audit && preg_match('/^№(\d+) /u',$it['name'],$num) && preg_match('/^(XJ-|ZJYF-)/',$cut['sku'])) {
+                        $actual[]=[(int)$num[1],$cut['sku'],(float)$p['len'],$qty];
+                    }
                     for ($k = 0; $k < $qty; $k++) {
                         $pieces[$pk][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"] + $pp;
                     }
@@ -455,6 +461,7 @@ final class PurchaseController
             'supplier_list' => array_values(array_map(fn($x) => ['id' => (int)$x['id'], 'name' => (string)$x['name']], $suppliers)),
             'glass_total' => ['qty' => array_sum(array_column($glassList, 'qty')), 'area_m2' => round(array_sum(array_column($glassList, 'area_m2')), 3)],
             'total' => round(array_sum(array_column($out, 'sum')), 2),
+            'raskonCuts' => $actual,
             'errors' => $errors,
             'date' => date('Y-m-d'),
             'company' => $pdo->query('SELECT skey, value FROM ' . Database::table('settings') . " WHERE skey IN ('company_name', 'company_phone', 'company_address', 'company_email')")->fetchAll(\PDO::FETCH_KEY_PAIR),

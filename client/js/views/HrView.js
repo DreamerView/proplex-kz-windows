@@ -27,6 +27,7 @@ export default {
         <div class="chips">
           <button v-for="a in areaChips" :key="a.k" type="button" class="chip" :class="{ 'is-active': area === a.k }" @click="area = a.k">{{ a.t }} <b>{{ a.n }}</b></button>
         </div>
+        <select v-model="attendance" aria-label="Показать сотрудников" class="crew-filter"><option value="">Все отметки</option><option value="now">Сейчас на работе</option><option value="late">Опоздали сегодня</option><option value="docs">Без удостоверения</option></select>
         <input v-model.trim="q" class="hr-search" type="search" placeholder="Поиск по имени">
         <label class="hr-month">Месяц <input type="month" v-model="month" @change="load"></label>
         <router-link v-if="can('users')" to="/users?new=worker" class="btn btn--sm">＋ Сотрудник</router-link>
@@ -41,11 +42,12 @@ export default {
       </div>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
 
-      <div class="hr-grid">
-        <router-link v-for="p in rows" :key="p.id" :to="'/hr/staff/' + p.id + (month !== thisMonth ? '?month=' + month : '')" class="card hr-person" :class="{ 'is-off': !p.active }">
+      <div v-if="d && d.data.length" class="crew-count">Показано {{rows.length}} из {{d.data.length}} <button v-if="q || area || attendance" type="button" class="link-btn" @click="q=area=attendance=''">Сбросить фильтры</button></div>
+      <div class="hr-grid crew">
+        <router-link v-for="p in rows" :key="p.id" :to="'/hr/staff/' + p.id + (month !== thisMonth ? '?month=' + month : '')" class="card hr-person" :data-area="p.area" :class="{ 'is-off': !p.active }">
           <div class="hr-person__head">
-            <span class="hr-ava"><img v-if="p.photo_url" :src="p.photo_url" alt="" loading="lazy"><span v-else>{{ initials(p.name) }}</span></span>
-            <div class="hr-person__who"><b>{{ p.name }}</b><small>{{ p.area_label }}{{ p.position ? ' · ' + p.position : '' }}{{ !p.active ? ' · отключён' : '' }}</small></div>
+            <span class="hr-ava" :class="{'at-work':p.today?.open}"><img v-if="p.photo_url" :src="p.photo_url" alt="" loading="lazy"><span v-else>{{ initials(p.name) }}</span></span>
+            <div class="hr-person__who"><em>{{p.area_label}}{{!p.active?' · отключён':''}}</em><b>{{p.name}}</b><small v-if="p.position">{{p.position}}</small></div><span class="crew-arrow" aria-hidden="true">›</span>
           </div>
           <div class="hr-person__today">
             <span v-if="p.today && p.today.open" class="pill pill--green">на работе с {{ p.today.in }}</span>
@@ -53,9 +55,9 @@ export default {
             <span v-else class="pill pill--draft">сегодня не отмечался</span>
             <span v-if="p.today && p.today.late" class="pill pill--orange">опоздание</span>
           </div>
-          <div class="hr-person__nums">
-            <span><b>{{ p.month.days }}</b> дн.</span><span><b>{{ num(p.month.hours) }}</b> ч</span>
-            <span :class="{ 'is-warn': p.month.late }"><b>{{ p.month.late }}</b> опозд.</span>
+          <div class="hr-person__nums" :title="'За месяц · '+month">
+            <span><b>{{ p.month.days }}</b> Дней</span><span><b>{{ num(p.month.hours) }}</b> Часов</span>
+            <span :class="{ 'is-warn': p.month.late }"><b>{{ p.month.late }}</b> Опозданий</span>
             <span v-if="p.month.open" class="is-bad"><b>{{ p.month.open }}</b> без ухода</span>
           </div>
           <!-- Работа на планшетах цеха: изделия и часы между «Начать» и паузой -->
@@ -91,7 +93,7 @@ export default {
         <router-link to="/hr/settings">Поменять пороги</router-link></p>
     </div>
   `,
-  data: () => ({ d: null, error: '', month: thisMonth(), area: '', q: '', thisMonth: thisMonth(), MARK_HINT }),
+  data: () => ({ d: null, error: '', month: thisMonth(), area: '', attendance:'', q: '', thisMonth: thisMonth(), MARK_HINT }),
   computed: {
     areaChips() {
       const all = this.d?.data || [];
@@ -99,7 +101,7 @@ export default {
     },
     rows() {
       const q = this.q.toLowerCase();
-      return (this.d?.data || []).filter((p) => (!this.area || p.area === this.area) && (!q || p.name.toLowerCase().includes(q) || p.login.toLowerCase().includes(q)));
+      return (this.d?.data || []).filter((p) => (!this.attendance || (this.attendance==='now'?p.today?.open:this.attendance==='late'?p.today?.late:p.docs<1)) && (!this.area || p.area === this.area) && (!q || p.name.toLowerCase().includes(q) || p.login.toLowerCase().includes(q)));
     },
     stat() {
       const a = (this.d?.data || []).filter((p) => p.active);

@@ -328,7 +328,9 @@ export default {
     <template v-if="job">
       <!-- Шапка одной строкой: номер, ход работ, заказы, срок; справа — действия. Назад — вкладка «Задания в цех» вверху -->
       <header class="jv-bar no-print" :class="'is-' + job.status">
-        <h2 class="jv-no" :title="'Задание ' + job.number + ' · передано в цех ' + date(job.created_at)">{{ job.number }}<small v-if="job.title">{{ job.title }}</small></h2>
+        <span class="work-date">Создано <b>{{date(job.created_at)}} {{String(job.created_at||'').slice(11,16)}}</b></span>
+        <h2 class="jv-no" :title="'Задание ' + job.number + ' · создано ' + date(job.created_at)">{{ job.number }}<small v-if="job.title">{{ job.title }}</small></h2>
+        <span class="work-count">Изделий · {{job.units.length}}</span>
         <span class="statline">
           <span class="jv-prog" :title="'Готовность задания ' + totalPct + '% — доля отмеченных этапов'"><span class="jv-st">{{ statuses[job.status] || job.status }}</span><span class="statline__bar"><i :style="{ width: totalPct + '%' }"></i></span><b class="statline__pct">{{ totalPct }}%</b></span>
           <span title="Изделий готово: все этапы пройдены">готово <b :class="{ 'is-ok': readyUnits > 0 && readyUnits === job.units.length }">{{ readyUnits }}</b> из <b>{{ job.units.length }}</b> изд.</span>

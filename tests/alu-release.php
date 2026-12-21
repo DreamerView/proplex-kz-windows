@@ -21,6 +21,15 @@ foreach ([['alu',true,true],['alu',true,false],['alu',false,true],['alu',false,f
     catch (HttpException $e) { $blocked=$e->getCode()===422 && str_contains($e->getMessage(),'test'); }
     if ($blocked!==($bad && $material==='alu')) throw new \RuntimeException('Unexpected release result');
 }
+foreach ([false,true] as $failure) {
+    $stops=['AWD65.15.06 — на листе 3-7 нет длины Т-закладных.'];
+    if ($failure) $stops[]='Не пройдена оценка прогиба по ветру';
+    Database::$rows=[['position'=>7,'frozen'=>json_encode(['geometry'=>['material'=>'alu'],'alu_review'=>compact('stops')])]];
+    $blocked=false;
+    try { Orders::checkAluRelease(123); }
+    catch (HttpException $e) { $blocked=str_contains($e->getMessage(),'прогиба'); }
+    if ($blocked!==$failure) throw new \RuntimeException('Frozen review policy');
+}
 echo "Release checks OK\n";
 namespace App\Calc;
 class Catalog {}

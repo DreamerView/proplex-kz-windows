@@ -212,7 +212,11 @@ final class Orders
             $stored=json_decode((string)($row['frozen']?:$row['snapshot']),true);
             if (($stored['geometry']['material']??$stored['system']['material']??'')!=='alu') continue;
             $result=$row['frozen']?$stored:self::result($row,$cat??=new Catalog());
-            $first=$result['alu_review']['stops'][0]??null;
+            require_once __DIR__.'/Calc/AluReview.php';
+            $first=null;
+            foreach ($result['alu_review']['stops']??[] as $reason) {
+                if (!Calc\AluReview::provisional($reason)) { $first=$reason; break; }
+            }
             if ($first) throw new HttpException("Заказ $id · изделие №".$row['position'].". Перед передачей в цех откройте «Технолог». ".$first,422);
         }
     }

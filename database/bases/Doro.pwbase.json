@@ -433,7 +433,7 @@
      "round_up": 0,
      "offset_mm": 0,
      "min_qty": 0,
-     "active": 0,
+     "active": 1,
      "sort": 15,
      "article": {
       "sku": "CS45.14",
@@ -1007,7 +1007,7 @@
      "round_up": 0,
      "offset_mm": 0,
      "min_qty": 0,
-     "active": 0,
+     "active": 1,
      "sort": 15,
      "article": {
       "sku": "CS45.14",
@@ -1697,7 +1697,7 @@
      "round_up": 0,
      "offset_mm": 0,
      "min_qty": 0,
-     "active": 0,
+     "active": 1,
      "sort": 17,
      "article": {
       "sku": "AWD75.043-L18",
@@ -1745,7 +1745,7 @@
      "round_up": 0,
      "offset_mm": 0,
      "min_qty": 0,
-     "active": 0,
+     "active": 1,
      "sort": 20,
      "article": {
       "sku": "AWD75.044-L18",
@@ -1768,6 +1768,40 @@
       "role": "seal_glass",
       "own": true
      }
+    },
+    {
+     "name": "Рама · выравнивание · CLS.00.W0160",
+     "per": "joint_corner_frame",
+     "qty": 1,
+     "cond": "any",
+     "round_up": 0,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "active": 1,
+     "sort": 22,
+     "article": {
+      "sku": "CLS.00.W0160",
+      "role": "kit",
+      "own": true
+     },
+     "note": "AWD 65 · 5-2, 5-4 · сверить с картой сборки"
+    },
+    {
+     "name": "Створка · выравнивание · CLS.00.W0160",
+     "per": "joint_corner_sash",
+     "qty": 2,
+     "cond": "any",
+     "round_up": 0,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "active": 1,
+     "sort": 23,
+     "article": {
+      "sku": "CLS.00.W0160",
+      "role": "kit",
+      "own": true
+     },
+     "note": "AWD 65 · 5-2, 5-4 · сверить с картой сборки"
     }
    ],
    "bead_fit": [
@@ -2423,7 +2457,7 @@
      "round_up": 0,
      "offset_mm": 0,
      "min_qty": 0,
-     "active": 0,
+     "active": 1,
      "sort": 17,
      "article": {
       "sku": "AWD75.043-L26.9",
@@ -2471,7 +2505,7 @@
      "round_up": 0,
      "offset_mm": 0,
      "min_qty": 0,
-     "active": 0,
+     "active": 1,
      "sort": 20,
      "article": {
       "sku": "AWD75.044-L26.9",
@@ -2494,6 +2528,40 @@
       "role": "seal_glass",
       "own": true
      }
+    },
+    {
+     "name": "Рама · выравнивание · CLS.00.W0160",
+     "per": "joint_corner_frame",
+     "qty": 1,
+     "cond": "any",
+     "round_up": 0,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "active": 1,
+     "sort": 22,
+     "article": {
+      "sku": "CLS.00.W0160",
+      "role": "kit",
+      "own": true
+     },
+     "note": "AWD 65 · 5-2, 5-4 · сверить с картой сборки"
+    },
+    {
+     "name": "Створка · выравнивание · CLS.00.W0160",
+     "per": "joint_corner_sash",
+     "qty": 2,
+     "cond": "any",
+     "round_up": 0,
+     "offset_mm": 0,
+     "min_qty": 0,
+     "active": 1,
+     "sort": 23,
+     "article": {
+      "sku": "CLS.00.W0160",
+      "role": "kit",
+      "own": true
+     },
+     "note": "AWD 65 · 5-2, 5-4 · сверить с картой сборки"
     }
    ],
    "bead_fit": [

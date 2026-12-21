@@ -153,9 +153,27 @@ def export(b):
    ref=row['sku']
    rr.append({k:v for k,v in row.items() if k!='sku'}|dict(article=dict(sku=ref,role=a[ref]['role'],own=True)))
   out['systems'].append(dict(system={k:v for k,v in s.items() if k!='brand'},articles=list(a.values()),kit_rules=rr,bead_fit=f,glazing_rules=[],sash_limits=[],off=[],hardware=[]))
+ # Only portable exports. Keep migration 132 reproducible for existing installations.
+ for entry in out['systems']:
+  code=entry['system']['code']
+  rules=entry['kit_rules']
+  for rule in rules:
+   if rule['per']=='joint_cross' and rule['qty']==2:
+    rule['active']=1
+  if code in ('DORO-AWD65-54','DORO-AWD65-63'):
+   for part,n in [('frame',1),('sash',2)]:
+    row=next(x for x in out['systems'][0]['kit_rules'] if x['per']=='joint_corner_'+part and x['article']['sku']=='CLS.00.W0160')
+    rules.append(dict(row,sort=10+len(rules),note='AWD 65 · 5-2, 5-4 · сверить с картой сборки'))
+  if code=='GF50-STD':
+   def aux(sku,name):
+    entry['articles'].append(dict(sku=sku,name=name,role='kit',unit='шт',active=1,data_source='GF50 · 5.1-1, 5-2 · внутренний код',data_status='est',price=0,waste_pct=0))
+   aux('GF50-WASHER-10.2x5.8x2','Шайба прижима 10,2 × 5,8 × 2 мм')
+   for width in [10,14,20,26,32,38,44,50,56,62]:
+    for h in ([3,1] if width<=38 else [3]):
+     aux(f'GF50-PAD-{width}x{h}-L100',f'Подкладка {width} × {h} × 100 мм')
  return out
 for brand,fn in zip(brands,['Doro','Gold45','GF50']):
- (BASE/(fn+'.pwbase.json')).write_text(json.dumps(export(brand),ensure_ascii=False,indent=1)+'\n')
+ (BASE/(fn+'.pwbase.json')).write_text(json.dumps(export(brand),ensure_ascii=False,indent=1)+'\n',encoding='utf-8')
 print('systems, articles, rules, fits',len(systems),*[sum(len(x[i]) for x in systems) for i in range(1,4)])
 def val(x):
  if x is None:return 'NULL'

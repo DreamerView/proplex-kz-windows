@@ -210,7 +210,7 @@ export default {
         </div>
       </header>
 
-      <raskon67 v-if="o.raskon" :key="o.id" :order="o"/>
+      <raskon67 :editable="canCalc && !o.frozen" @updated="load" v-if="o.raskon" :key="o.id" :order="o"/>
       <div class="ov-grid">
         <div class="ov-main ov-sheet">
           <!-- Изделия -->

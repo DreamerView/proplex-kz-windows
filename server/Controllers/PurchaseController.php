@@ -227,6 +227,7 @@ final class PurchaseController
                 ];
                 if ($stockRow) {
                     $lines[$key]['stock_mm'] = $stockRow['whip'];
+                    if(isset($stockRow['paired_like'])) $lines[$key]['cut_defaults']=array_intersect_key($stockRow,['saw_system'=>1,'paired_like'=>1]);
                     $lines[$key]['name'] = $stockRow['name'] . ' · ' . $stockRow['finish'];
                 }
                 if ($src['type'] === 'article') $lines[$key]['article_ids'][(int)$src['id']] = true; // все позиции справочника в строке — для «Назначить поставщика»
@@ -326,6 +327,11 @@ final class PurchaseController
             $l['note'] = '';
             if ($l['article_id'] && isset($pieces[$l['key']])) {
                 $a = $articles[$l['article_id']];
+                if(isset($l['cut_defaults'])) {
+                    $a['system_id']=$l['cut_defaults']['saw_system'];
+                    $a['role']=$l['cut_defaults']['paired_like'];
+                    unset($l['cut_defaults']);
+                }
                 $whip = $l['stock_mm'] ?? CutOptimizer::whipFor($a, $set);
                 // Припуски пилы: у алюминия — свои
                 [$kerf, $trim, $trimEnd] = CutOptimizer::saw($set, CutOptimizer::isAlu($a['system_id'] ?? null));

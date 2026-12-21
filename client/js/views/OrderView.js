@@ -3,6 +3,7 @@ import { draftScope } from '../draftScope.js';
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
+import {issueSettings} from '../issueSettings.js';
 import { can } from '../auth.js';
 import { money, num, date, today, shortNo, STATUS_TONE, matTag } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
@@ -248,7 +249,7 @@ export default {
                   <template v-for="(label, k) in DESC" :key="k"><div v-if="k !== 'size' && it.snapshot.description[k] && (k !== 'weight' || show.weight) && (k !== 'thermal' || show.thermal)">
                     <dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></div></template>
                 </dl>
-                <ul v-if="warnOpen[it.id]" class="ov-warns"><li v-for="(w, j) in it.snapshot.warnings" :key="j">{{ w }}</li></ul>
+                <ul v-if="warnOpen[it.id]" class="ov-warns"><li v-for="(w, j) in it.snapshot.warnings" :key="j">{{ w }} <a v-for="link in settingsFor(w,it)" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener" @click.stop>{{link.label}} ↗</a></li></ul>
               </div>
               <div class="ov-item__price">
                 <b class="ov-num">{{ money(it.total_price) }}</b>
@@ -866,7 +867,7 @@ export default {
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost, canDealers: computed(() => can('users')),
       o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, sections, SECTIONS,
       objTexts, termsOpen, sched, termsSum, addRiskReserve, pctText, setObject, TERM_FIELDS, TERM_SRC, termErr, termEls, termVal, termInput, takeTerm, termBlur, saveTerm, hasInstall,
-      DATES, dateEdit, dateEls, openDate, noteOpen, noteEl, toggleNote, warnOpen, calcOpen, econOpen, payAmount, openPay, docsRef, closeDd,
+      DATES, dateEdit, dateEls, openDate, noteOpen, noteEl, toggleNote, settingsFor:(w,it)=>can('catalog')?issueSettings(w,it.snapshot,it.snapshot?.system_id,it.snapshot?.hardware_id):[], warnOpen, calcOpen, econOpen, payAmount, openPay, docsRef, closeDd,
       load, patch, setClient, addPayment, removePayment, duplicate, removeItem, removeOrder,
       money, num, date, shortNo, tone: STATUS_TONE, DESC, jobNo, JOB_ST,
     };

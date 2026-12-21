@@ -18,7 +18,6 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { money, num, STATUS_TONE, date as fmtDate } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
-import {doraExamples,buildDoraExample} from '../doraExamples.js';
 import { doroFit, doroTemplate } from '../components/DoroCheck.js';
 import { materialTarget } from '../quickMaterial.js';
 import FillSelect from '../components/FillSelect.js';
@@ -1179,8 +1178,9 @@ export default {
                     </div></div>
                   <label v-if="aluKits && !multiSel && !selNode.awning && isSashNode(selNode) && !selNode.no_hw && kitsFor(selNode).length"><span class="cm__label">Комплект фурнитуры</span>
                     <select :value="selNode.hw_kit_id || ''" @change="selNode.hw_kit_id = +$event.target.value || undefined">
-                      <option value="">авто — по массе створки</option>
-                      <option v-for="k in kitsFor(selNode)" :key="k.id" :value="k.id">{{ k.name }}</option>
+                      <option value="">{{ ['turn','tilt','tilt_turn'].includes(kitOpening(selNode)) ? 'HOPO · авто по массе' : 'Авто по массе створки' }}</option>
+                      <option v-if="selNode.hw_kit_id>0 && !kitsFor(selNode).some(k=>+k.id===+selNode.hw_kit_id)" disabled :value="selNode.hw_kit_id">Комплект недоступен · выберите другой</option>
+                      <option v-for="k in kitsFor(selNode)" :key="k.id" :value="k.id">{{ k.brand }} · {{ k.name }}</option>
                       <option v-if="isDoor(selNode.sash) && doorPartCats.some((d) => d.k !== 'bolt')" :value="-1">без комплекта — по позициям</option>
                     </select></label>
                   <!-- Алюминиевая раздвижная створка: длинная ручка с одной или с двух сторон -->
@@ -1914,15 +1914,6 @@ export default {
               <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
             <div class="alu-dlg__body">
               <button v-if="!attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "Dora · Проверка узлов" }}</button>
-              <details v-if="!attachTo && catalog?.systems?.some(s=>s.brand==='Dora')" style="margin:8px 0">
-                <summary style="padding:10px;cursor:pointer;font-weight:bold;color:#14639e">Dora · 15 изделий · фасады, окна и двери</summary>
-                <p class="muted small">Открыть отдельным изделием в текущем расчёте. Первые два фасада показывают разницу между ригелями 2001 и 2004. Перед изготовлением проверьте замечания.</p>
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:7px">
-                  <button type="button" v-for="(t,i) in doraExamples" :key="t.name" :disabled="orderLocked || adding" @click="openDoraExample(t)" style="background:white;text-align:left;color:#173f60;border:1px solid #ccddea;border-radius:10px;padding:12px;cursor:pointer;white-space:normal">
-                    <b>{{i+1}} · {{t.name}}</b><br>{{t.w}} × {{t.h}} мм · СП {{t.mm}} мм
-                  </button>
-                </div>
-              </details>
               <doro-check v-if="aluTab === 'doro' && !attachTo" :start="checkStart" />
               <div v-if="aluTab !== 'doro'" class="seg alu-dlg__tabs">
                 <button v-for="g in aluGroups" :key="g.id" type="button" :class="{ 'is-active': aluTab === g.id }" @click="aluTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
@@ -3179,6 +3170,7 @@ export default {
       return +(n?.hardware_id || c.value?.hardware_id || 0);
     });
     const sashHwParams = computed(() => {
+      if(isAluSystem.value)return [];
       const params=(catalog.value?.hw_params || {})[sashHwId.value] || [];
       if(!params.some(p=>p.code==='vhcorner'))return params;
       const t=selNode.value?.sash||'';
@@ -3614,14 +3606,6 @@ export default {
       // цвет — как у фасада
       for (const k of ['color_out_id', 'color_in_id', 'coat', 'mass_color_id']) if (old[k] !== undefined) tpl[k] = JSON.parse(JSON.stringify(old[k]));
       addProd('', { c: tpl, name: (cur?.kind === 'door' ? 'Дверь' : 'Окно') + ' в проём ' + h.w + '×' + h.h });
-    }
-    function openDoraExample(t){
-      if(orderLocked.value || adding.value || attachTo.value)return;
-      try {
-        const con=buildDoraExample(catalog.value,t);
-        aluDlg.value=false;
-        return addProd('',{c:con,name:'Dora · '+t.name});
-      } catch(e){aluDlg.value=false;error.value=e.message;}
     }
     function applyAlu(t) {
       const current = curSys.value;
@@ -4074,9 +4058,9 @@ export default {
     });
     const coatings = computed(() => catalog.value?.coatings || []);
     /** Алюминий с комплектами фурнитуры: вместо наборов — комплект на створку и цвет фурнитуры на изделие. */
-    const aluKits = computed(() => isAluSystem.value && (catalog.value?.hw_kits || []).length > 0);
+    const aluKits = isAluSystem;
     const kitOpening = (n) => { const s = String(n?.sash || ''); return isDoor(s) ? 'door' : s.startsWith('slide') ? 'slide' : s.startsWith('tilt_turn') ? 'tilt_turn' : s.startsWith('turn') ? 'turn' : 'tilt'; };
-    const kitsFor = (n) => (catalog.value?.hw_kits || []).filter((k) => k.opening === kitOpening(n));
+    const kitsFor = (n) => (catalog.value?.hw_kits || []).filter(k=>k.opening===kitOpening(n) && !/футурус|futurus/i.test([k.brand,k.name,k.sku].join(' ')));
     /** Дверные позиции алюминия, у которых в справочнике есть строки: категория, подпись, количество по умолчанию. */
     /** Выбранная створка — пассивная створка штульпа (без ручки по умолчанию, со шпингалетами). */
     const selPassive = computed(() => {
@@ -4919,6 +4903,7 @@ export default {
     const priceJump=ref(null),issueSku=ref('');
     watch(tab,v=>{if(v!=='hw')issueSku.value='';});
     function issueAction(w){
+      if(isAluSystem.value && !/верхнеподвесная|наружная фрамуга/i.test(w) && /HOPO|VITRUV|комплект.*(?:кг|AL)|фурнитур|петл|цапф|запор|ножниц/i.test(w) && !/цен[аыу]|прайс|стоимост/i.test(w))return ['aluKit','Проверить комплект AL'];
       if(/^Ручка\s+\d+/i.test(w))return ['hw','Проверить смещение ручки'];
       const joint=w.match(/\[(j:[\d.]*:\d+)\]/)?.[1];
       if(joint)return ['joint','Профиль и крепления',joint];
@@ -5004,6 +4989,13 @@ export default {
       }
       if(target==='price'){
         return showMissingPrice(arg?.sku);
+      }
+      if(target==='aluKit'){
+        const n=w.match(/створка\s+(\d+)/i)?.[1];
+        const cell=result.value?.geometry?.cells?.find(x=>x.sash && (!n||+x.sash.n===+n));
+        if(cell){multi.value=[];return openCellModal(cell.path);}
+        if(can('catalog')&&!dealer)return window.open('/catalog/hw_kits','_blank','noopener');
+        tab.value='bom';return;
       }
       if(target==='hw'){
         const n=w.match(/(?:Створка|Ручка)\s+(\d+)/i)?.[1];
@@ -6120,7 +6112,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     // Сменили систему — фурнитура по умолчанию для неё, если прежняя не подключена
     watch(() => c.value?.system_id, () => {
       const a = sysAccess.value;
-      if (!a?.hardware.length || !c.value || swapping) return;
+      if (isAluSystem.value || !a?.hardware.length || !c.value || swapping) return;
       const hw = catalog.value.hardware.filter(h=>!hwBlocked(h));
       const pick = (kind, cur) => (a.hardware.map(Number).includes(+cur) ? cur : (hw.find((h) => h.id === a.default_hw && (h.kind === 'door') === (kind === 'door')) || hw.find((h) => a.hardware.map(Number).includes(+h.id) && (h.kind === 'door') === (kind === 'door')))?.id ?? cur);
       if (c.value.hardware_id) c.value.hardware_id = pick('window', c.value.hardware_id);
@@ -8344,7 +8336,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,doraExamples,openDoraExample,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)
@@ -8358,7 +8350,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       addonArt, steelOn, reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
-      isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitsFor, setAluHw, doorPartCats, setDoorPart,
+      isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitOpening, kitsFor, setAluHw, doorPartCats, setDoorPart,
       dragAllowed,lineMode,lineBars,lineNodes,lineChanges,mergeLine,resetFailedLine,axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, legacyJoint, hwFor, hwBlocked, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),

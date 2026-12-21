@@ -11,6 +11,15 @@ const pair = (l, r, inn = false) => ({ ...split('v', [cell(inn ? 'door_in_l' : '
 export const ALU_GROUPS = [
   { id: 'door', name: 'Двери' }, { id: 'window', name: 'Окна и витражи' }, { id: 'slide', name: 'Раздвижные' }, { id: 'facade', name: 'Фасад' },
 ];
+// Размеры от левой и верхней кромок. Входные проёмы оставляем без заполнения.
+function facade(id,name,widths,heights,entrances=[]){
+  const sum=xs=>xs.reduce((a,b)=>a+b,0);
+  return {id,group:'facade',kind:'facade',name,w:sum(widths),h:sum(heights),
+    note:entrances.length?'двери считаются отдельно':'',
+    root:()=>split('v', widths.map((_,i)=>split('h',heights.map((_,j)=>
+      cell(entrances.includes(i)&&j===heights.length-1?'void':'fixed')),[...heights])),[...widths])};
+}
+
 export const ALU_TEMPLATES = [
   { id: 'ad1', group: 'door', kind: 'door', name: 'Одностворчатая', note: 'полотно на всю раму', w: 1000, h: 2200, root: () => cell('door_out_r') },
   { id: 'ad1t', group: 'door', kind: 'door', name: 'С фрамугой', note: 'глухая фрамуга сверху', w: 1000, h: 2700, root: () => split('h', [cell('fixed'), cell('door_out_r')], [500, 2200]) },
@@ -45,6 +54,17 @@ export const ALU_TEMPLATES = [
     root: () => ({ split: 'v', join: true, sizes: [1000, 2000, 1000], children: [cell(), split('v', [cell('slide_r'), cell('slide_l')]), cell()] }) },
   { id: 'as4', group: 'slide', name: 'Раздвижная, 4 створки', note: 'сходятся в середине', w: 4000, h: 2200, root: () => split('v', [cell('slide_r'), cell('slide_l'), cell('slide_r'), cell('slide_l')]) },
 
+  facade('af22','Узкий фасад 2 × 2',[1100,1100],[800,2000]),
+  facade('af33','Квадратная сетка 3 × 3',[1200,1200,1200],[1200,1200,1200]),
+  facade('af42','Витрина с верхним рядом',[1000,1500,1500,1000],[700,2100]),
+  facade('af53','Фасад с нижним поясом',[1200,1200,1200,1200,1200],[800,1800,700]),
+  facade('af64','Сетка 6 × 4',Array(6).fill(1250),Array(4).fill(1200)),
+  facade('af83','Панорама 8 × 3',Array(8).fill(1250),[1200,1500,1200]),
+  facade('af12x3','Длинный фасад 16 м',[1500,...Array(10).fill(1300),1500],[1500,1500,1500]),
+  facade('afLeft','Вход слева',[1150,1300,1300,1300],[900,2200],[0]),
+  facade('afRight','Вход справа',[1300,1300,1300,1150],[900,2200],[3]),
+  facade('afWide','Широкий вход по центру',[1050,1050,1850,1050,1050],[850,2250],[2]),
+  facade('afTwin','Два входа',[1200,1100,1300,1300,1100,1200],[900,2200],[1,4]),
   { id: 'af32', group: 'facade', kind: 'facade', name: 'Фасад 3 × 2', note: '', w: 3900, h: 3300, root: () => split('v', [0, 1, 2].map(() => split('h', [cell('fixed'), cell('fixed')], [950, 2350]))) },
   { id: 'af43', group: 'facade', kind: 'facade', name: 'Фасад 4 × 3', note: '', w: 5200, h: 4500, root: () => split('v', [0, 1, 2, 3].map(() => split('h', [cell('fixed'), cell('fixed'), cell('fixed')]))) },
   { id: 'afd', group: 'facade', kind: 'facade', name: 'Фасад с проёмом под дверь', note: 'дверь — отдельным изделием', w: 3900, h: 3300,

@@ -181,7 +181,7 @@ export const api = {
   deleteCalculation: (id) => request('DELETE', `/calculations/${id}`),
   duplicateCalculation: (id) => request('POST', `/calculations/${id}/duplicate`),
   // «Обновить»: все позиции заказа заново по текущим ценам и справочникам (с записью)
-  recalcOrder: (orderId) => request('POST', `/orders/${orderId}/recalc`, {}),
+  recalcOrder: (orderId,door='') => request('POST', `/orders/${orderId}/recalc`+(door?'?door67='+encodeURIComponent(door):''), {}),
 
   clients: (params) => request('GET', `/clients${qs(params)}`),
   client: (id) => request('GET', `/clients/${id}`),

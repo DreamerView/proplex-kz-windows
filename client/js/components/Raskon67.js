@@ -40,11 +40,11 @@ export default {
   watch:{code(){this.page=0},sku(){this.page=0},mode(){this.page=0},diff(){this.page=0}},
   methods:{
     fmt(n){return n==null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:3})},
-    async refresh(){
+    async refresh(door=''){
       if(!this.editable || this.busy)return;
       this.busy=true;this.notice='';this.err='';this.rows=[];this.actual=null;
       try{
-        const {data}=await api.recalcOrder(this.order.id);
+        const {data}=await api.recalcOrder(this.order.id,door);
         this.notice='Проверено '+data.items+' · обновлено '+data.changed.length+' · ошибок '+data.errors.length;
         this.err=data.errors.map(e=>e.name+' — '+e.error).join(' · ');
         this.$emit('updated');
@@ -94,13 +94,21 @@ export default {
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px">
         <b>RasKon · 21.12 · 53 строки</b>
         <button class="btn btn--sm" type="button" @click="compare" :disabled="busy">{{busy?'Считаю…':'Сверить расход №67'}}</button>
-        <button v-if="editable && order.status==='draft'" class="btn btn--sm btn--ghost" type="button" :disabled="busy" @click="refresh">Пересчитать и сохранить цены черновика</button>
+        <button v-if="editable && order.status==='draft'" class="btn btn--sm btn--ghost" type="button" :disabled="busy" @click="refresh()">Пересчитать и сохранить цены черновика</button>
         <small aria-live="polite">{{notice}}</small>
         <label v-if="rows.length"><input type="checkbox" v-model="only"> Только расхождения и вопросы</label>
       </div>
       <small>Окна и двери · 593 шт. · 3 793,945 м²　 Фасады · 200 шт. · 2 819,395 м²　 Исключён №55 · 13,4 м²</small>
       <details v-if="src" style="margin:10px 0;font-size:13px">
         <summary style="cursor:pointer"><b>Раскрой окон и дверей · {{fmt(src.bars.length)}} хлыста · {{fmt(src.bars.reduce((q,b)=>q+b[4].length,0))}} отрезков</b></summary>
+        <div style="padding:9px 0;line-height:1.55">
+          <b>Проверить до резки</b> · №74–76 — штапик XJ-85K27. Обычный XJ-75K02 только на вертикалях №77 и 105, остальные импосты XJ-75K02-JQ. №169 — два щёткодержателя XJ-65K10 по 798 мм на изделие. Штульп XJ-75K08 требует сверки с версией 1.4.
+          <div v-if="editable&&order.status==='draft'">
+            Поправки только для исходных дверей · №67 штульп 2 360 → 2 351 мм · №169 порог 1 672 → 1 722 мм. При смене размеров или ручных вычетах действует обычный расчёт. Сверьте узлы с поставщиком.
+            <div><button class="btn btn--sm" type="button" :disabled="busy" @click="refresh('apply')">Применить к двум дверям</button>
+            <button class="btn btn--sm btn--ghost" type="button" :disabled="busy" @click="refresh('reset')">Вернуть стандартные вычеты</button></div>
+          </div>
+        </div>
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0">
           <select v-model="code" aria-label="Чертёж"><option value="">Все чертежи</option><option v-for="(n,k) in src.map" :value="k">№{{n}} · K{{k}}</option></select>
           <select v-model="sku" aria-label="Профиль"><option value="">Все профили</option><option v-for="s in available">{{s}}</option></select>

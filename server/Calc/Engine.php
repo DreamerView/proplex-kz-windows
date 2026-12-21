@@ -187,6 +187,32 @@ final class Engine
         return $this->facParts[$sku] ?? throw new HttpException("В каталоге нет $sku. Проверьте глубину профиля.",422);
     }
 
+    // Только для двух исходных дверных узлов контрольного расчёта. При изменении геометрии действует обычный расчёт.
+    private function project67Cut(float $length, string $sku): float
+    {
+        $c=$this->c;
+        $flag=$c['extras']['raskonDoor']??null;
+        if (!$flag || !empty($c['extras']['ah_variant']) || !empty($c['extras']['meeting'])) return $length;
+        $root=$c['root']??[];
+        if (empty($root['shtulp']) || ($root['split']??'')!=='v' ||
+            array_column($root['children']??[],'sash')!==['door_out_l','door_out_r']) return $length;
+        $system=$this->sys['code'];
+        $threshold=$c['extras']['threshold']??'';
+        $w=(float)$c['width']; $h=(float)$c['height'];
+        if (($root['sizes']??[])!=[$w/2,$w/2]) return $length;
+        if ($flag===169 && $system==='AH-XJ75K-D' && $threshold==='alu' && $w===1800.0 && $h===2500.0
+            && $sku==='XJ-75K09' && $length===1672.0) {
+            $this->warnOnce('RasKon K172 · припуск порога +25 мм с каждого края. Подтвердите узел до резки.');
+            return $length+2*25;
+        }
+        if ($flag===67 && $system==='AH-ZJYF45-D' && $threshold==='none' && $w===2000.0 && $h===2400.0
+            && $sku==='ZJYF-4505' && $length===2360.0) {
+            $this->warnOnce('RasKon K67 · дополнительный вычет штульпа 9 мм суммарно. Сверьте торцы до резки.');
+            return $length-9;
+        }
+        return $length;
+    }
+
     private bool $ah92 = false;
     private ?array $ahConnector = null;
 
@@ -1775,6 +1801,7 @@ final class Engine
         }
         $len = $W - 2 * (float)$s['frame_h'] + 2 * (float)$s['threshold_add'];
         $pvc = $this->thresholdKind === 'pvc';
+        if (!empty($this->c['extras']['raskonDoor'])) $len=$this->project67Cut($len,$this->thresholdArticle()['sku']??'');
         $this->profileArticle($this->thresholdArticle(), $len, $pvc ? 'Порог ПВХ' : 'Порог', false, 90, 'threshold');
         $this->count['joint_corner_frame'] += 2;
         $this->count['joint_threshold'] += 2;
@@ -3921,6 +3948,7 @@ final class Engine
             $len = $sash['h'] + 2 * ($this->sysNum('shtulp_add') ?? 0);
             if ($this->ah92 && $a['sku'] === 'XJ-75K08-1.4') $a['whip_len'] = 4800;
             if (in_array($a['sku'],['XJ-75K08-1.4','ZJYF-4505'],true)) {
+                if (!empty($this->c['extras']['raskonDoor'])) $len=$this->project67Cut($len,$a['sku']);
                 $opt=$this->c['extras']['meeting']??[];
                 if (($opt['system']??null)===$this->sys['code']) {
                     $stock=$opt['stock']??'';

@@ -168,7 +168,8 @@ final class Engine
             [$top,$door]=$this->normalizeSizes($node['sizes']??[],2,$h,$path);
             $this->doraTop=self::doraTopPlan($code,$node,$w,$top,$door);
         }
-        if (!$p=$this->doraTop) {
+        $p=$this->doraTop;
+        if (!$p) {
             $this->warnOnce(str_starts_with($code,'DORO-AWD') ?
                 'Dora AWD65 · лист 6-3. AWD65.24.25 показан для оконной рамы AWD65.01.02. Проверьте раму и стык до заказа. Адаптер не добавлен.' :
                 'Dora · нет подтверждённого узла для этой схемы. Разворот не добавлен. В шаблонах выберите две створки с верхней фрамугой и алюминиевым порогом.');
@@ -186,7 +187,7 @@ final class Engine
         }
         if (!$adapter) throw new HttpException("Dora · включите $sku в профилях серии. Для CS45 проверьте также оконную систему.",422);
         foreach (['слева'=>$p['side'],'справа'=>$p['side'],'сверху'=>$p['head']] as $side=>$len)
-            $this->profileArticle($adapter,$len,"Разворот $sku · $side",true,90,'addon');
+            $this->profileArticle($adapter,$len,"Разворот $sku · $side · угол уточнить",true,90,'addon');
         $this->warnOnce("Dora · лист {$p['sheet']}, $sku. До резки сверить углы торцов (пока 90°), крепления, уплотнения и количество вертикалей створок. В таблице H1 × 3, по двум контурам × 4." .
             ($p['gold']?' Проверить высоту стекла H1 − 196.':' В ведомости рама CS45.04, в сечении CS45.01. Проверьте раму и угловые закладные.'));
     }

@@ -52,7 +52,8 @@ final class MaterialsController
                 $sku = trim((string)($cu['sku']??''));
                 $titles = ['frame'=>'Рама','mullion'=>'Импост','sash'=>'Створка','sash_out'=>'Створка наружу','bead'=>'Штапик','threshold'=>'Порог','fac_press'=>'Прижим','fac_cap'=>'Крышка'];
                 if (str_starts_with($sku,'MQ-MK50')) $titles=['frame'=>'Стойка','mullion'=>'Ригель']+$titles;
-                if (in_array($sku,['XJ-65K05','XJ-75K05'],true)) $titles['addon']='Разворотный профиль';
+                if (in_array($sku,['XJ-65K05','XJ-75K05','4512','CS45.10','CS45.11'],true)) $titles['addon']='Разворотный профиль';
+                if ($sku==='CS45.13') $titles['kit']='Адаптер порога';
             if (str_starts_with($sku,'GF50.')) $titles=['frame'=>'Стойка','mullion'=>'Ригель','bead'=>'Опора','kit'=>'Закладная']+$titles;
                 if ($sku!=='' && isset($titles[$cu['role']])) $profiles[$sku]=['role'=>$titles[$cu['role']],'sku'=>$sku,'name'=>$cu['name']??$sku,'dims'=>$cu['dims']??'','kg_m'=>$cu['kg_m']??0];
             }

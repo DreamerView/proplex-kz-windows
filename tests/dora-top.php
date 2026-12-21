@@ -44,6 +44,9 @@ foreach ([
         || ($cuts[$plan['gold']?'2049':'CS45.07']??[])!=[$sill]
         || ($cuts[$plan['gold']?'4520':'CS45.03']??[])!=[$rail])
         throw new \Exception(json_encode($cuts));
+    if (count(array_filter($r['geometry']['cells'],fn($c)=>($c['reverse']['sku']??null)===$sku))!==2)throw new \Exception("drawing $sku");
+    if (!in_array($sku,array_column($r['bom'],'sku'),true)) throw new \Exception("bom $sku");
+    if (!$plan['gold'] && ($cuts['CS45.13']??[])!=[$leaf-66,$leaf-66])throw new \Exception('threshold adapter');
     foreach (['DORO-AWD65-T','AH-XJ75K-D'] as $other) if ($m->invoke(null,$other,$node,1600,400,2100))throw new \Exception($other);
     $node['children'][1]['children'][0]['inner']=['split'=>'h'];
     if ($m->invoke(null,$code,$node,1600,400,2100)) throw new \Exception('inner');

@@ -1984,7 +1984,7 @@ export default {
                   <span class="muted">{{ t.w }} × {{ t.h }}</span>
                 </button>
               </div>
-              <p v-if="aluTab==='door' && doorSheets" class="small">Dora · типовые узлы по каталогу. Размеры примерные. Перед резкой сверьте замечания по выбранному листу.</p>
+              <p v-if="aluTab==='door' && doorSheets" class="small">Dora · типовые узлы по каталогу. Размеры примерные. При несовместимой толщине шаблон подбирает стеклопакет 24 мм, если он есть. Перед резкой сверьте замечания по выбранному листу.</p>
           <div v-if="aluTab === 'door'" class="alu-dlg__sets">
                 <div class="cm__label">Комплектация двери</div>
                 <div class="alu-dlg__chips">
@@ -3695,7 +3695,7 @@ export default {
         const allowed=doroFit(sys.code,0)?.mm || [6,24];
         const glass=catalog.value.glass||[];
         if(!glass.some(g=>+g.id===+built.glass_id && allowed.includes(+g.thickness))){
-          const match=glass.find(g=>+g.thickness===24 && g.kind!=='panel');
+          const match=glass.find(g=>+g.thickness===24 && g.kind!=='panel' && g.active!==0);
           if(match)built.glass_id=match.id;
         }
       }
@@ -7468,7 +7468,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const hardware = (r.bom || []).filter((b) => b.group === 'Фурнитура').map((b) => b.name + (b.qty > 1 ? ' × ' + b.qty : ''));
       const seen = new Set(), profiles = [];
       for (const cu of r.cuts || []) {
-        const title=(cu.sku?.startsWith('MQ-MK50')?{frame:'Стойка',mullion:'Ригель'}[cu.role]:null)||(cu.sku?.startsWith('GF50.')?{frame:'Стойка',mullion:'Ригель',bead:'Опора',fac_press:'Прижим',fac_cap:'Крышка',kit:'Закладная'}[cu.role]:null)||DWG_ROLES[cu.role];
+        const title=(cu.sku?.startsWith('MQ-MK50')?{frame:'Стойка',mullion:'Ригель'}[cu.role]:null)||(cu.sku?.startsWith('GF50.')?{frame:'Стойка',mullion:'Ригель',bead:'Опора',fac_press:'Прижим',fac_cap:'Крышка',kit:'Закладная'}[cu.role]:null)||({'XJ-65K05':'Разворотный профиль','XJ-75K05':'Разворотный профиль','CS45.10':'Разворотный профиль','CS45.11':'Разворотный профиль','4512':'Разворотный профиль','CS45.13':'Адаптер порога'})[cu.sku]||DWG_ROLES[cu.role];
         if (!title || !cu.sku || seen.has(cu.sku)) continue;
         seen.add(cu.sku);
         profiles.push({ role: title, sku: cu.sku, name: cu.name, dims: cu.dims || '', kg_m: +cu.kg_m || 0 });

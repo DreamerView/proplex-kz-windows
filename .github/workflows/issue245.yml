@@ -1,0 +1,42 @@
+name: AL
+on:
+  push:
+    branches: [work/grid246]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          php -l api/index.php
+          php -l server/Controllers/FileController.php
+          sudo systemctl start mysql
+          mysql -uroot -proot -e 'CREATE DATABASE dora_test CHARACTER SET utf8mb4'
+          printf '%s\n' DB_HOST=127.0.0.1 DB_PORT=3306 DB_DATABASE=dora_test DB_USERNAME=root DB_PASSWORD=root DB_PREFIX=pw_ > .env
+          php bin/setup.php --install || { tail -10 storage/logs/php-error.log; exit 1; }
+          php -l server/Calc/Engine.php
+          node tests/alu-window.mjs
+          node tests/drawing-menu.mjs
+          node tests/facade-grid.mjs
+          node tests/facade-axes.mjs
+          node tests/quick-grip.mjs
+          php tests/vhs-fit.php
+          node tests/vhs-assembly.mjs
+          node tests/transom.mjs
+          node tests/grip.mjs || { tail -10 storage/logs/php-error.log; exit 1; }
+          npm install --prefix /tmp/vue @vue/compiler-dom@3.5.21 --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'NODE'
+          import {compile} from '/tmp/vue/node_modules/@vue/compiler-dom/index.js';
+          import {readFileSync,existsSync} from 'node:fs';
+          for(const file of ['components/SashAssembly','views/ConstructorView','components/WindowDrawing','components/GripPanel','views/CatalogView','views/JobsView','views/JobView','views/HrView']){
+            if(!existsSync('client/js/'+file+'.js'))continue;
+            const src=readFileSync('client/js/'+file+'.js','utf8');
+            const tpl=[...src.matchAll(/template:\s*\x60([^]*?)\x60/g)].sort((a,b)=>b[1].length-a[1].length)[0];
+            new Function(compile(tpl[1]).code);console.log('Compiled',file,tpl[1].length);
+          }
+          NODE
+          node --check client/js/views/ConstructorView.js

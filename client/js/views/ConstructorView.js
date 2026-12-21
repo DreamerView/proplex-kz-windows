@@ -504,10 +504,10 @@ export default {
             <template v-if="panel==='issues'">
               <manuals v-if="isAluSystem" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
         <p v-if="draftError" role="alert" class="alert alert--error stage-err">{{ draftError }}</p>
-        <p v-if="error" class="alert alert--error stage-err">{{ error }} <strong>{{ solution(error) }}</strong>
+        <p v-if="error" class="alert alert--error stage-err">{{ axisMessage(error) }} <strong>{{ solution(error) }}</strong>
           <button v-if="lastGood" type="button" class="btn btn--sm btn--ghost" @click="restoreGood(); workstation.close()" title="Вернуть последнюю конструкцию, которая рассчиталась">↺ Вернуть как было</button>
           <button v-else-if="draftRestored && !multiSave" type="button" class="btn btn--sm btn--ghost" @click="dropDraft(); workstation.close()">↺ Вернуть сохранённый</button>
-          <button v-else type="button" class="btn btn--sm btn--ghost" @click="applyTemplate(TEMPLATES[0]); workstation.close()">Начать с простого окна</button></p>
+          <button v-else-if="!isFacadeSystem" type="button" class="btn btn--sm btn--ghost" @click="applyTemplate(TEMPLATES[0]); workstation.close()">Начать с простого окна</button></p>
         <p v-else-if="hint" class="alert stage-err stage-hint">{{ hint }} <button type="button" class="link-btn" @click="hint = ''">понятно</button></p>
 
 
@@ -4984,6 +4984,10 @@ export default {
       if(/добор|расширител|пилястр/i.test(w)&&!orderLocked.value)return ['addons','Проверить доборы'];
       if(/армирован/i.test(w)&&!isAluSystem.value&&!orderLocked.value)return ['glass','Выбрать армирование'];
       if(/уплотнител/i.test(w)&&!orderLocked.value)return ['seal','Проверить уплотнитель'];
+      if(isFacadeSystem.value && /длиннее хлыста/i.test(w)){
+        if(mqDesign.value && /стойка /i.test(w))return ['levels','Настроить стыки стоек'];
+        return ['grid','Изменить сетку фасада'];
+      }
       if(/раскро|хлыст/i.test(w))return ['cuts','Проверить раскрой'];
       if(/ширин|высот|габарит|размер|делени|зазор/i.test(w))return ['size','Открыть размеры'];
       return issueSel(w)!=null?['draw','Показать на чертеже']:['bom','Проверить состав'];
@@ -5025,6 +5029,9 @@ export default {
       if(!reviewAxes.value.has(key)||orderLocked.value)return;
       showPanel('axes');chooseAxis(key);
     }
+    function axisMessage(msg){
+      return String(msg).replace(/^Ригель ([\d.,]+) мм длиннее хлыста/,'Ригель на оси Y = $1 мм длиннее хлыста').replace(/^Стойка ([\d.,]+) мм длиннее хлыста/,'Стойка на оси X = $1 мм длиннее хлыста');
+    }
     function reviewGrid(){
       showPanel('size');
       nextTick(()=>workstation.value?.querySelector('.fg-builder')?.scrollIntoView({block:'center'}));
@@ -5057,6 +5064,8 @@ export default {
     }
     async function fixIssue(w){
       const [target,,arg]=issueAction(w);
+      if(target==='grid')return reviewGrid();
+      if(target==='levels')return ctxLevels();
       if(target==='size')return showPanel('size');
       workstation.value.close();
       if(target==='lambri'){window.open('/catalog/glass?group=lambri','_blank','noopener');return;}
@@ -8469,7 +8478,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

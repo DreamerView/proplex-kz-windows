@@ -42,3 +42,11 @@ assert.deepEqual(r.out.root.sizes,[700,700]);
 assert.equal(r.out.root.children[1].glass_id,4);
 assert.throws(()=>cutFrame(fixed,cat,'','v',100,art));
 assert.throws(()=>cutFrame({...fixed,root:{sash:'turn_r'}},cat,'','v',705,art));
+
+const multi={width:2000,height:2000,root:gridTree({x:[512.5,487.5,487.5,512.5],y:[1000,1000]},'h',{sash:'fixed',glass_id:2})};
+const deep=cutFrame(multi,cat,'','v',512.5,art);
+assert.equal(deep.left,512.5);
+assert.equal(deep.out.root.children[0].children[1].glass_id,2);
+const recut=cutFrame(deep.out,cat,'1','h',1000,art);
+assert.equal(recut.key,'j:1:0');
+assert.equal(recut.out.root.children[1].children[0].children.length,3);

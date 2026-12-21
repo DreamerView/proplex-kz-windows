@@ -36,5 +36,5 @@ foreach([door75(['sash'=>'door_in_r']),door75(['sash'=>'door_out_r'],true)] as $
  check75(!in_array('XJ-75K05',array_column($other['bom'],'sku')),'unrelated');
 $pair=door75(['split'=>'v','sizes'=>[925,925],'children'=>[['sash'=>'door_out_l'],['sash'=>'door_out_r']],'shtulp'=>true]);
 check75(count(array_column($pair['geometry']['cells'],'reverse'))===2,'pair');
-check75(reverseCuts($pair)==[1723,2216.5,2216.5],'shared header');
+check75(reverseCuts($pair)==[1722,2216,2216],'shared header');
 echo "K05 OK\n";

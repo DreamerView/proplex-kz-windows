@@ -21,6 +21,7 @@ jobs:
           NODE
           node --input-type=module --check < client/js/materialPhoto.js
           git grep -n "'profiles' *=>" -- server | cut -c1-130 | head -15
+          php -l server/Controllers/MaterialsController.php
           php -l server/Calc/Engine.php
           php tests/k05.php
           php tests/alhause67.php >/dev/null

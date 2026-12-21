@@ -105,6 +105,7 @@ function glare(r) {
 export default {
   name: 'WindowDrawing',
   props: {
+    cutting:Boolean,
     tree: Object,
     geometry: { type: Object, required: true },
     selected: { type: String, default: null },
@@ -140,7 +141,7 @@ export default {
     /** Подписи «↑130» у цапф (мм по фальцу). В быстром расчёте выключены — расстояние в подсказке у точки. */
     lockDist: { type: Boolean, default: true },
   },
-  emits: ['inspect', 'shape-drag', 'select', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
+  emits: ['edge-hit','inspect', 'shape-drag', 'select', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
   template: `
     <div class="drawing-wrap" ref="wrap" @click.self="editable && $emit('select', null)">
     <!-- Отдельное изделие: москитная сетка или стеклопакет по размеру — простой вид с размерами -->
@@ -182,7 +183,7 @@ export default {
         </g>
       </template>
     </svg>
-    <svg v-else ref="svg" class="drawing" @wheel="zoomWheel" @dblclick.capture="openProfile" @touchstart="pinchStart" @touchmove="pinchMove" @touchend="pinchEnd" @touchcancel="pinchEnd" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'is-dragging': drag, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
+    <svg v-else ref="svg" class="drawing" @click.capture="hitEdge" @pointerdown.capture="cutting && $event.stopPropagation()" :style="cutting?{cursor:'crosshair'}:null" @wheel="zoomWheel" @dblclick.capture="openProfile" @touchstart="pinchStart" @touchmove="pinchMove" @touchend="pinchEnd" @touchcancel="pinchEnd" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'is-dragging': drag, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
          xmlns="http://www.w3.org/2000/svg" role="img" :aria-label="'Чертёж изделия, вид ' + (outside ? 'снаружи' : 'изнутри')">
       <defs>
         <linearGradient :id="uid + 'glass'" x1="0" y1="0" x2="1" y2="1">
@@ -382,7 +383,7 @@ export default {
             </template>
             <rect v-bind="connRect(j, connFace(j))" :rx="j.kind === 'pipe' ? Math.min(connFace(j) / 2, 20) : 0" class="cface__edge" :class="{ 'cface__edge--thin': j.kind === 'plate' }"/>
           </g>
-          <line v-else v-bind="connAxis(j)" class="cface__seam"/>
+          <line v-else v-bind="connAxis(j)" class="cface__seam" :style="j.sku?.startsWith('EST-JOIN-')?{stroke:'#b66a05',strokeWidth:2,strokeDasharray:'5 3',vectorEffect:'non-scaling-stroke'}:null"/>
           <text v-if="(j.kind === 'bay' || j.kind === 'corner') && !compact && !bare && !outside" v-bind="connLabelPos(j)" class="cface__angle">{{ j.angle || (j.kind === 'corner' ? 90 : 135) }}°</text>
           <rect :x="j.x - (j.dir === 'v' ? 20 : 0)" :y="j.y - (j.dir === 'h' ? 20 : 0)" :width="j.w + (j.dir === 'v' ? 40 : 0)" :height="j.h + (j.dir === 'h' ? 40 : 0)" class="connector__hit">
             <title>{{ j.name }}{{ j.adapter ? ' + адаптеры' : '' }} — щелчок: выбрать соединитель</title>
@@ -1392,6 +1393,12 @@ export default {
     });
 
     /** Правая кнопка: точка в координатах изделия (вид снаружи — обратно зеркалим). */
+    function hitEdge(ev){
+      if(!props.editable||props.compact||props.bare)return;
+      if(props.cutting){ev.stopPropagation();ev.preventDefault()}
+      const p=svgPoint(ev);
+      emit('edge-hit',{x:outside.value?g.value.width-p.x:p.x,y:p.y});
+    }
     function onContext(ev) {
       if (!props.editable || props.compact || props.bare) return;
       ev.preventDefault();
@@ -1783,7 +1790,7 @@ export default {
     return { sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
-      svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
+      svg, drag, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },
 };

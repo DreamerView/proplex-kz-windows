@@ -873,6 +873,9 @@ final class Engine
                 throw new HttpException('Funke 70 · нет подтверждённых соединителей. Уберите деление на блоки или выберите другую систему.',422);
             $alu=($this->sys['material']??'')==='alu';
             $bridge=$alu && ($art['role']??'')==='mullion' && !empty($art['active']) && $this->sys['kind']==='window' && (int)$art['system_id']===(int)$this->sys['id'];
+            if (str_starts_with($art['sku']??'','EST-JOIN-')) {
+                $this->warnOnce("Стык [j:$path:$i] · условная планка фасада. До закупки подберите артикул, зазор, крепление и проверьте нагрузки.");
+            }
             if ($bridge) {
                 $art=Catalog::bridge($art,$this->sys);
                 $art['name']=($vertical?'Стойка':'Ригель').' · '.$art['name'];

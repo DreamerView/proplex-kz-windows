@@ -12,7 +12,7 @@ class DoraFixture extends Catalog {
         return $out;
     }
 }
-$m=new ReflectionMethod(Engine::class,'doraTopPlan');
+$m=new \ReflectionMethod(Engine::class,'doraTopPlan');
 foreach ([
     ['GOLD-45-D','out','4512',2082.8,1524.6,739.5,2052.5,1442,1516.2],
     ['DORO-CS45-D','out','CS45.10',2084.3,1527.5,729.5,2040.5,1408,1518],

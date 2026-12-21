@@ -448,6 +448,10 @@ final class CrmController
         }
         $order['client'] = $order['client_id'] ? self::findClient((int)$order['client_id']) : null;
         $order['items'] = self::items($id);
+        if (!self::$publicView && (\App\Auth::user()['role']??'')==='admin' && \App\Auth::can('purchase')
+            && ($order['object_address']??'')==='№67 · AL HAUSE · RasKon 21.12 · RAL 7024') {
+            $order['raskon']=json_decode(file_get_contents(dirname(__DIR__).'/raskon67.json'),true,512,JSON_THROW_ON_ERROR)['rows'];
+        }
         $pay = Database::pdo()->prepare('SELECT * FROM ' . Database::table('payments') . ' WHERE order_id = ? ORDER BY paid_at, id');
         $pay->execute([$id]);
         $order['payments'] = $pay->fetchAll();

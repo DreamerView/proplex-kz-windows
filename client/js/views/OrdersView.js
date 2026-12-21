@@ -92,6 +92,7 @@ export default {
           <div v-if="admin67">
             <small>Проект №67 · 170 чертежей, 794 шт. Создать или открыть черновик</small>
             <button v-for="brand in ['Dora','AL HAUSE']" :key="brand" class="btn btn--sm" :disabled="creating67" @click="project67(brand)">№67 · {{brand}}</button>
+            <button class="btn btn--sm" :disabled="creating67" @click="project67('RasKon')">№67 · AL HAUSE · RasKon 21.12 · 793 шт.</button>
             <span v-if="creating67">Расчёт…</span>
           </div>
         <b>Новый заказ — выберите клиента</b>

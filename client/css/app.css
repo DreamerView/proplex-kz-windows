@@ -6153,7 +6153,7 @@ html[data-theme="ocean"] .dlr-lead, html[data-theme="ocean"] .dlr-warn, html[dat
 .alu-dlg__miss { color: #b42318; }
 .alu-dlg__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .alu-card { display: grid; justify-items: center; align-content: start; gap: 5px; padding: 12px 8px 10px; background: linear-gradient(180deg, #f3f8fd 0%, #fff 62%); border: 1px solid #cfdbe8; border-radius: 10px; cursor: pointer; font: inherit; color: inherit; text-align: center; box-shadow: 0 1px 2px rgba(30, 60, 90, .08); transition: transform .12s, box-shadow .12s, border-color .12s; }
-.alu-card:hover { border-color: var(--c-accent, #c2571f); box-shadow: 0 5px 14px rgba(30, 60, 90, .16); transform: translateY(-1px); }
+.alu-card:hover { border-color: var(--c-accent, #c2571f); box-shadow: 0 5px 14px rgba(30, 60, 90, .16); }
 .alu-card svg { width: 112px; height: 92px; }
 .tpl-icon--shape .ti-frame { stroke-linejoin: round; }
 .ctx__profs { display: grid; gap: 2px; margin-bottom: 4px; }
@@ -7875,4 +7875,16 @@ dialog.pvc-thresholds .setting {font-size:12px}
  .ctor .quick-fields .ctor-bar__main .quick-fill-all{grid-column:1/-1;min-height:42px}
  .grip-quick :is(input,select){height:36px;font-size:16px}
  .hw-list{left:50%;transform:translateX(-50%)}
+}
+
+/* Единые уровни эскиза, заголовка и размера во всех рядах. */
+.alu-dlg__grid{grid-auto-rows:1fr;align-items:stretch}
+.alu-dlg__grid .alu-card{width:100%;min-width:0;height:100%;grid-template-rows:94px minmax(2.4em,auto) 1fr;align-items:start;box-sizing:border-box;white-space:normal}
+.alu-dlg__grid .alu-card:hover{transform:none}
+.alu-dlg__grid .alu-card>b{align-self:center}
+.alu-dlg__grid .alu-card>.muted{display:block;line-height:1.35}
+.alu-dlg__grid .alu-card__pic{height:94px}
+@media(min-width:901px){
+ #topbar-slot .quick-fields.ctor-bar .ctor-bar__main .qc-glazing,
+ #topbar-slot .quick-fields.ctor-bar .ctor-bar__main .qc-glazing :is(.fsel,.fsel__btn){height:36px;min-height:36px;margin-block:0;box-sizing:border-box;align-self:center}
 }

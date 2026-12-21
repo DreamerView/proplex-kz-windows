@@ -1,7 +1,11 @@
 // Прямые переходы из быстрого расчёта и сохранённого снимка заказа.
-export function issueSettings(message,result,systemId,hardwareId){
+export function issueSettings(message,result,systemId,hardwareId,alu=result?.geometry?.material==='alu'){
  const w=String(message||''), links=[];
  const add=(label,path,params)=>links.push({label,href:path+'?'+new URLSearchParams(params)});
+ if(alu && /фурнитур|комплект.*(?:кг|AL)|HOPO|VITRUV|петл|цапф|запор|ножниц|удлинител|привод/i.test(w) && !/верхнеподвесная|наружная фрамуга/i.test(w)){
+  const id=result?.bom?.find(b=>b.src?.to?.t==='hw_kits' && ((b.sku && w.includes(b.sku)) || (b.name && w.includes(b.name))))?.src.to.id;
+  return [{label:'Комплекты фурнитуры AL',href:'/catalog/hw_kits'+(+id>0?'?kit='+Number(id):'')}];
+ }
  const n=w.match(/(?:Створка|Ручка|Фрамуга)\s+(\d+)/i)?.[1];
  const cells=(result?.geometry?.cells||[]).filter(c=>c.hw_kit);
  const kit=(n?cells.find(c=>+c.sash?.n===+n):cells.length===1?cells[0]:null)?.hw_kit;
@@ -14,7 +18,7 @@ export function issueSettings(message,result,systemId,hardwareId){
  const part=sku && items.find(i=>i.sku===sku);
  const src=sku && bom.find(i=>i.sku===sku)?.src;
  const article=src?.to?.t==='hw_articles'?src.to.id:src?.type==='hw_article'?src.id:null;
- if(article || part || offset || /VHS|FUTURUSS|фурнитур|петл|цапф|ответн.*планк|запор|ножниц|удлинител|привод/i.test(w)){
+ if(!alu && (article || part || offset || /VHS|FUTURUSS|фурнитур|петл|цапф|ответн.*планк|запор|ножниц|удлинител|привод/i.test(w))){
   if(sku && (article || part || offset || /^V[A-Z]/.test(sku)))add('Карточка '+sku,'/catalog/hardware',{sku,...(article?{article}:{})});
   const node=part?.slot || (/удлинител/i.test(w)&&!offset?'ext':/ножниц/i.test(w)?'scissors':/ответн/i.test(w)?'striker':/углов/i.test(w)?'corner':/нижн.*петл/i.test(w)?'hinge_bottom':/петл/i.test(w)?'hinge_top':offset||/запор|привод/i.test(w)?'drive':'');
   if(+hw>0)add('Настройки фурнитуры','/hw-kits/'+Number(hw),node?{tab:'nodes',node}:{tab:'check'});

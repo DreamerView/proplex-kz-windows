@@ -26,10 +26,14 @@ export default {
         <label v-if="d.prices" class="check"><input type="checkbox" v-model="prices"> Цены</label>
         <label class="check"><input type="checkbox" v-model="photos"> Сечения и детали</label>
         <label class="check"><input type="checkbox" v-model="kg"> Масса</label>
+        <div class="seg seg--sm" role="group" aria-label="Ориентация A4">
+          <button type="button" :class="{'is-active':landscape}" :aria-pressed="landscape" @click="landscape=true">Альбомная</button>
+          <button type="button" :class="{'is-active':!landscape}" :aria-pressed="!landscape" @click="landscape=false">Книжная</button>
+        </div>
         <button type="button" class="btn" @click="print">Печать / сохранить в PDF</button>
       </div>
 
-      <article class="msp">
+      <article class="msp" :class="landscape?'msp-wide':'msp-tall'">
         <div class="msp__top"><span>{{ d.company.name }}<template v-if="d.company.phone"> · {{ d.company.phone }}</template></span><span>напечатано {{ stamp }}</span></div>
         <h1 class="msp__title">Спецификация материалов</h1>
         <dl class="msp__head">
@@ -40,16 +44,22 @@ export default {
         </dl>
         <p class="msp__area">Площадь заказа, м²: <b>{{ qty(d.area) }}</b></p>
 
-        <table class="msp__t">
+        <div class="msp-scroll"><table class="msp__t">
+          <colgroup><col style="width:4%"><col style="width:13%"><col v-if="photos" style="width:11%"><col><col style="width:5%"><col style="width:9%"><col style="width:10%"><col v-if="kg" style="width:8%"><col v-if="showPrices" style="width:10%"><col v-if="showPrices" style="width:12%"></colgroup>
           <thead><tr>
-            <th class="c">№</th><th>Артикул</th><th>Наименование</th><th class="c">Ед.</th><th class="c">Кол-во</th><th class="c">Хлысты</th>
+            <th class="c">№</th><th>Артикул</th><th v-if="photos">Рисунок</th><th>Наименование</th><th class="c">Ед.</th><th class="c">Кол-во</th><th class="c">Хлысты</th>
             <th v-if="kg" class="c">кг</th><template v-if="showPrices"><th class="c">Цена</th><th class="c">Сумма</th></template>
           </tr></thead>
           <tbody v-for="g in groups" :key="g.name">
             <tr class="msp__sec"><td></td><td :colspan="cols - 1">{{ g.name }}</td></tr>
             <tr v-for="l in g.lines" :key="l.n">
               <td class="c">{{ l.n }}</td><td class="msp__sku">{{ l.sku }}</td>
-              <td><img v-if="photos && l.picture?.src" :src="l.picture.src" :title="l.picture.kind" :alt="l.sku" style="float:left;width:17mm;height:13mm;object-fit:contain;margin:0 2mm 0 0"><span>{{ l.name }}</span><small v-if="l.provisional" class="msp__note">Временная цена</small><small v-if="l.net != null" class="msp__note">по расчёту {{ qty(l.net) }} м</small></td>
+              <td v-if="photos" class="msp-pic">
+                <button v-if="l.picture?.src" :title="l.picture.kind" @click="inspect(l)" type="button">
+                  <img :src="l.picture.src" :alt="l.sku||l.name"><small v-if="/пример|схема/i.test(l.picture.kind)">Схема</small>
+                </button><span v-else>—</span>
+              </td>
+              <td class="msp-name"><span>{{ l.name }}</span><small v-if="l.provisional" class="msp__note">Временная цена</small><small v-if="l.net != null" class="msp__note">по расчёту {{ qty(l.net) }} м</small></td>
               <td class="c">{{ l.unit }}</td><td class="c"><b>{{ qty(l.qty) }}</b></td>
               <td class="c">{{ l.whips ? l.whips + (l.whip_len ? ' × ' + whipM(l.whip_len) + ' м' : ' шт') : '' }}</td>
               <td v-if="kg" class="c">{{ l.kg != null ? num(l.kg, 3) : '' }}</td>
@@ -60,12 +70,17 @@ export default {
           </tbody>
           <tfoot><tr><td></td><td :colspan="kgCol - 1">Итого</td>
             <td v-if="kg" class="c">{{ num(total.kg, 3) }}</td><template v-if="showPrices"><td></td><td class="c">{{ num(total.sum, 2) }}</td></template></tr></tfoot>
-        </table>
+        </table></div>
         <p v-if="showPrices" class="msp__words">На сумму: {{ amountInWords(total.sum) }}</p>
         <p class="msp__hint">Профиль — целыми хлыстами по раскрою заказа: склад отпускает хлыстами, остатки передаются вместе с профилем.</p>
         <p v-for="e in d.errors" :key="e" class="msp__err">Не вошло: {{ e }}</p>
         <div class="msp__sign"><div>Отпустил ____________________</div><div>Получил ____________________</div></div>
       </article>
+      <dialog class="msp-preview no-print" ref="dialog" @close="detail=null">
+        <header><strong>{{detail?.sku}} · {{detail?.name}}</strong><button type="button" class="btn" @click="dialog.close()">Закрыть</button></header>
+        <img v-if="detail" :src="detail.picture.src" :alt="detail.name">
+        <div>{{detail?.picture.kind}}</div>
+      </dialog>
     </template>
   `,
   setup() {
@@ -76,16 +91,18 @@ export default {
     const kg = ref(true);
     const showPrices = computed(() => prices.value && d.value?.prices);
     // Столбцы: №, артикул, наименование, ед., кол-во, хлысты (+ кг, + цена и сумма)
-    const kgCol = 6;
-    const cols = computed(() => kgCol + (kg.value ? 1 : 0) + (showPrices.value ? 2 : 0));
-    const photos=ref(true);
+    const landscape=ref(true),dialog=ref(null),detail=ref(null),photos=ref(true);
+    function inspect(l){detail.value=l;dialog.value.showModal()}
+    const kgCol = computed(()=>photos.value?7:6);
+    const cols = computed(() => kgCol.value + (kg.value ? 1 : 0) + (showPrices.value ? 2 : 0));
+
     const groups = computed(() => {
       const out = [];
       let n = 0;
       for (const l of d.value?.lines || []) {
         let g = out[out.length - 1];
         if (!g || g.name !== l.group) out.push((g = { name: l.group, lines: [], kg: 0, sum: 0 }));
-        g.lines.push({ ...l, picture: materialPhoto(l.sku,false,l.name), n: ++n });
+        g.lines.push({ ...l, picture: materialPhoto(l.sku,true,l.name), n: ++n });
         g.kg += +l.kg || 0;
         g.sum += +l.sum || 0;
       }
@@ -101,6 +118,6 @@ export default {
         error.value = e.message;
       }
     });
-    return { photos, d, error, prices, kg, showPrices, kgCol, cols, groups, total, stamp, qty, whipM, money, date, num, amountInWords, print: () => window.print() };
+    return { landscape,dialog,detail,inspect,photos, d, error, prices, kg, showPrices, kgCol, cols, groups, total, stamp, qty, whipM, money, date, num, amountInWords, print: () => window.print() };
   },
 };

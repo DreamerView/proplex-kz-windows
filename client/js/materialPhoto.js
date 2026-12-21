@@ -77,7 +77,7 @@ export function materialPhoto(sku,full=false,name='',slot=''){
   }
   if(shapes.has(key))return {kind:'Сечение из каталога',src:new URL('../img/profile/'+(full?'alu':'alu-b')+'/'+encodeURIComponent(key)+'.png',import.meta.url).href};
   if(hardware.has(key))return {kind:'Изображение детали AGB',src:new URL('../img/hw/'+hardware.get(key)+'.webp',import.meta.url).href};
-  return glazingAccessory(name) || fastener(key,name) || diagram(key,name) || example(key,name,slot) || {kind:'',src:''};
+  return glazingAccessory(name) || fastener(key,name) || diagram(key,name) || example(key,name,slot) || partSketch(key,name) || {kind:'',src:''};
 }
 import {reinfSvg} from './section.js';
 
@@ -166,4 +166,35 @@ function meshPicture(key){
     key.startsWith('МУ-')?'<path d="M10 40L43 20 172 68 174 82 102 122 65 108 111 81 10 55Z"/><path d="M10 40L132 83 172 68M132 83L132 97M65 108L114 78" fill="none"/><path d="M41 27L27 42M60 33L46 48M79 40L65 55M105 99L127 106" stroke-width="4"/>':
     '<g id="clip"><path d="M16 21L60 13V56L90 66 89 111 42 121 42 81 16 71Z"/><path d="M16 21V70L60 56M42 81L90 66" fill="none"/><ellipse cx="38" cy="40" rx="6" ry="7" fill="#657c8d"/></g><use href="#clip" transform="translate(98 10) scale(.87)"/>';
   return {...svgImage('<svg viewBox="0 0 200 132"><g fill="#e0ebf2" stroke="#435970" stroke-width="2.5" stroke-linejoin="round">'+path+'</g></svg>','Пример детали москитной сетки · сверьте размеры по артикулу'),photo:meshSources[key]};
+}
+
+// Условные обозначения для спецификации, когда нет каталожного изображения.
+function partSketch(key,name){
+ let art='';
+ if(/EPDM|уплотнител[ья]|резина (притвора|стекла)/i.test(key+' '+name)){
+   const d=/EPDM-F|фасад/i.test(key+name)?'M16 61H84V52H65V36L89 22V13L57 23H43L11 13V22L35 36V52H16Z':
+       /EPDM-S|остекл|стеклопакет/i.test(key+name)?'M15 59H79L65 48H53V36Q76 30 85 9Q54 24 36 22L27 30H39V48H26Z':
+       'M23 61H77L62 49H57V41C92 39 88 9 55 8C14 6 8 45 43 41V49H37ZM43 33C17 31 42 8 62 18C82 28 58 36 43 33Z';
+   art='<path fill="#253442" fill-rule="evenodd" d="'+d+'"/>';
+ }else if(/^\d+(?:[.,]\d+)?(?:-\d+){2,}$/.test(key)||/стеклопакет|камерный \d+ мм|^СП \d+ мм/i.test(name)){
+   const n=key.split('-').length>=5||/двухкамерн/i.test(name)?3:2;
+   for(let j=0;j<n;j++){
+     const x=15+j*(62/(n-1));
+     art+='<path d="M'+x+' 12l12-8h7v48l-12 9h-7z" fill="#c3e4f4"/><path d="M'+(x+7)+' 61V12l12-8" fill="none"/>';
+     if(j<n-1)art+='<rect x="'+(x+8)+'" y="49" width="'+(62/(n-1)-8)+'" height="11" fill="#637789"/>';
+   }
+ }else if(/шпингалет|задвижка штульп/i.test(name))art='<rect x="8" y="22" width="62" height="25" rx="4"/><path d="M38 31H94V39H38Z"/><rect x="28" y="27" width="19" height="15" rx="4" fill="#8195aa"/><circle cx="16" cy="34" r="3"/>';
+ else if(/нажимной гарнитур/i.test(name))art='<rect x="20" y="5" width="21" height="59" rx="7"/><circle cx="30" cy="48" r="4"/><rect x="25" y="16" width="64" height="10" rx="5"/>';
+ else if(/HOPO.*комплект/i.test(name))art='<rect x="21" y="5" width="58" height="58" rx="2"/><rect x="26" y="10" width="48" height="48" fill="white"/><path d="M12 27h12v13H12zM76 12h9v13h-9zM76 45h9v13h-9z"/>' + (/поворотно/i.test(name)?'<path fill="none" d="M24 58L49 10L75 58M75 10L26 34L75 58"/>':'<rect x="11" y="27" width="34" height="6" rx="3"/>');
+ else if(/бутиловая лента/i.test(name))art='<path fill="#526476" d="M10 25A34 19 0 0 0 78 25V44A34 19 0 0 1 10 44Z"/><ellipse cx="44" cy="25" rx="34" ry="19"/><ellipse cx="44" cy="25" rx="15" ry="8" fill="white"/><path d="M45 44L92 40V58L45 63Z"/>';
+ else if(/герметик|клей 2к/i.test(name))art='<path d="M12 24H65V46H12ZM65 29L96 34V36L65 41ZM8 21H13V49H8Z"/><path d="M27 25H46V45H27Z" fill="#4083b5"/>';
+ else if(/^(AH-BOLT|AH-ANCHOR|AH-PRESS-SCR)/.test(key)){
+   art='<path d="M9 20H21V49H9ZM21 30H87L96 35L87 40H21Z"/>';
+   for(let i=42;i<88;i+=5)art+='<path d="M'+i+' 28l4 14"/>';
+   if(key!=='AH-PRESS-SCR')art+='<rect x="25" y="23" width="12" height="24"/>';
+ }else if(/кронштейн крепления/i.test(name))art='<path d="M14 12L40 4V37L87 46L58 61L14 50Z"/><path d="M14 12V45L58 55L87 46M14 45L40 37" fill="none"/><ellipse cx="27" cy="23" rx="4" ry="7"/><ellipse cx="51" cy="47" rx="9" ry="3"/>';
+ else if(/термовставка|термомост/i.test(name))art='<path fill="#465a6a" d="M18 55L59 10H86L45 55ZM18 55V62H45V55L86 10V17L45 62ZM27 55L68 10M37 55L78 10"/>';
+ else if(/заглушк|уплотнительная прокладка/i.test(name))art='<path d="M11 22L39 9L87 23V47L60 60L11 46Z"/><path d="M11 22L60 36L87 23M60 36V60" fill="none"/><path d="M25 22L40 16L73 24L59 30Z" fill="#627689"/>';
+ if(!art)return null;
+ return svgImage('<svg viewBox="0 0 105 70"><g stroke="#31485c" stroke-linejoin="round" stroke-width="1.6" fill="#d6e0e8">'+art+'</g></svg>','Схема типа детали · форма и размеры условны');
 }

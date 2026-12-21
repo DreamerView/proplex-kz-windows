@@ -22,7 +22,10 @@ export default {
         });
         for(const s of data.suppliers){
           for(const c of s.categories)for(const l of c.lines){
-            const r=line(l.sku||l.name,l.unit);
+            const thermal=l.sku==='AH-FAC-TERMO' && l.unit==='м';
+            const r=line(thermal?'Термомост_32':l.sku||l.name,l.unit);
+            if(thermal)r.alias='AH-FAC-TERMO · проверить тип';
+            if(l.sku==='XJ-75K08-1.4')r.alias='Сверить с XJ-75K08';
             r.notes.add(l.name);
             r.net=(r.net||0)+Number(l.qty);
             r.qty=(r.qty||0)+Number(l.whips!=null?l.to_order:l.qty);
@@ -34,7 +37,7 @@ export default {
         }
         this.rows=[...m.values()].map(r=>{
           const delta=r.ref!=null&&r.qty!=null? +(r.qty-r.ref).toFixed(r.unit==='м²'?2:3):null;
-          return {...r,delta,note:[...r.notes].join(' · '),status:r.ref==null?'Только у нас':r.qty==null?'Сверить артикул':delta?'Расхождение':r.parts.length?'Сверить виды':'По количеству'};
+          return {...r,delta,note:[...r.notes].join(' · '),status:r.ref==null?'Только у нас':r.qty==null?'Сверить артикул':delta?'Расхождение':r.alias?'Сверить тип':r.parts.length?'Сверить виды':'По количеству'};
         });
       }catch(e){this.err=e.message}finally{this.busy=false}
     }
@@ -53,8 +56,8 @@ export default {
         <div style="overflow:auto;max-height:48vh">
           <table style="width:100%;font-size:13px;font-variant-numeric:tabular-nums;text-align:right">
             <thead style="position:sticky;top:0;background:var(--c-surface-2)"><tr><th style="text-align:left">Артикул</th><th>Ед.</th><th>RasKon</th><th>Детали / расход</th><th>У нас</th><th>Разница</th><th>Итог</th></tr></thead>
-            <tbody><tr v-for="r in rows.filter(x=>!only||x.delta!==0||x.parts.length)" :key="r.key">
-              <td style="text-align:left;padding:5px 0" :title="r.note"><b>{{r.sku}}</b><small v-if="r.parts.length" style="display:block">{{r.parts.join(' · ')}}</small></td>
+            <tbody><tr v-for="r in rows.filter(x=>!only||x.delta!==0||x.parts.length||x.alias)" :key="r.key">
+              <td style="text-align:left;padding:5px 0" :title="r.note"><b>{{r.sku}}</b><small style="display:block">{{r.alias}}</small><small v-if="r.parts.length" style="display:block">{{r.parts.join(' · ')}}</small></td>
               <td>{{r.unit}}</td><td>{{fmt(r.ref)}}</td><td>{{fmt(r.net)}}</td><td>{{fmt(r.qty)}}</td>
               <td><b>{{r.delta>0?'+':''}}{{fmt(r.delta)}}</b></td><td :style="{color:r.status==='По количеству'?'var(--c-primary)':'var(--c-warn)'}">{{r.status}}</td>
             </tr></tbody>

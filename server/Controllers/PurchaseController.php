@@ -213,6 +213,7 @@ final class PurchaseController
                         $articles[$src['id']]['category'] ?: (self::ROLE_CATEGORY[$articles[$src['id']]['role'] ?? ''] ?? 'Прочее'),
                         (float)($articles[$src['id']]['pack_qty'] ?? 0),
                     ],
+                    'hw_kit' => [null, 'Фурнитура', 0.0],
                     'hardware' => [$hwAll[$src['id']]['supplier_id'] ?? null, 'Фурнитура', 0.0],
                     'hw_article' => [$hwArts[$src['id']]['supplier_id'] ?? null, 'Фурнитура', (float)($hwArts[$src['id']]['pack_qty'] ?? 0)],
                     'color' => [null, 'Ламинация', 0.0],

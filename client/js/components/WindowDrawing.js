@@ -112,7 +112,7 @@ export default {
     /** Элементы с предупреждениями (ключи выделения: путь ячейки, «m:…» импост, «frame») — красным. */
     problems: { type: Array, default: () => [] },
     compact: { type: Boolean, default: false },
-    editNodes: Boolean, focusNode: String, lockBars:Boolean,
+    editNodes: Boolean, focusNode: String, lockBars:Boolean, lockFrame:Boolean,
     editable: { type: Boolean, default: false },
     view: { type: String, default: 'in' },
     showArticles: { type: Boolean, default: true },
@@ -544,7 +544,7 @@ export default {
           <rect v-if="!compact && !bare && problems.includes(mkey(m))" v-bind="mullionRect(m)" class="problem-mark problem-mark--bar"/>
           <rect v-if="editable && !compact && !bare && m.path !== undefined" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
                 @pointerdown="startDrag($event, m)" @click.stop>
-            <title>{{lockBars?'Коснитесь профиля. Для сдвига откройте «Оси».':'Мышь — перетянуть, перо или палец — выбрать'}}</title>
+            <title>{{lockBars?'Коснитесь профиля. Для сдвига откройте «Оси».':(m.dir==='v'?'Зажмите мышью и тяните влево или вправо':'Зажмите мышью и тяните вверх или вниз')}}</title>
           </rect>
         </g>
         <g v-if="editNodes && !compact && !bare && !drag">
@@ -1378,7 +1378,7 @@ export default {
       ].map((e) => ({ ...e, R }));
     });
     function startResize(ev, side) {
-      if (props.lockBars || ev.pointerType==='pen' || ev.pointerType==='touch') return;
+      if (props.lockFrame || props.lockBars || ev.pointerType==='pen' || ev.pointerType==='touch') return;
       if (ev.button > 0) return;
       ev.preventDefault();
       const pt = svgPoint(ev);
@@ -1511,8 +1511,9 @@ export default {
       if (!d.moved && Math.abs(d.m.dir==='v'?ev.clientX-d.sx:ev.clientY-d.sy)<7) return;
       const pt = svgPoint(ev);
       const raw = d.m.dir === 'v' ? (pt.x - d.x) * (outside.value ? -1 : 1) : pt.y - d.y;
-      if (Math.abs(raw) > 4) d.moved = true;
+      d.moved = true;
       const mp = d.m.minPart ?? 150, min = d.lim.a + mp, max = d.lim.b - mp;
+      if(min>max || Math.abs(raw)<2.5){d.delta=0;return;}
       // Шаг 5 мм по размеру первой части
       const pos = Math.min(max, Math.max(min, d.lim.a + Math.round((d.axis + raw - d.lim.a) / 5) * 5));
       d.delta = pos - d.axis;
@@ -1529,6 +1530,7 @@ export default {
       if(!d || d.pointer!==ev.pointerId)return;
       clearDrag();
       if(ev.type==='pointercancel'||(d.locked && Math.hypot(ev.clientX-d.sx,ev.clientY-d.sy)>14))return;
+      if(d.moved && !d.delta)return;
       if (d.moved && d.delta) {
         pending.value = { key: mkey(d.m), delta: d.delta, group: d.group.length > 1 ? d.group : [] };
         if (d.m.inner) emit('move-inner', { path: d.m.inner.cell, i: d.m.inner.i, delta: Math.round(d.delta) });

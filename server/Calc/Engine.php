@@ -78,6 +78,14 @@ final class Engine
      * цвет снаружи ложится на неё, цвет изнутри — на широкую; штапики глухих частей блока — снаружи.
      * Отдельный блок (фонарь через соединитель) — как обычное окно.
      */
+    private array $reverseWidths = [];
+
+    private function usesK05(): bool
+    {
+        return ($this->sys['code'] ?? '') === 'AH-XJ75K-D'
+            && ($this->pick('sash_out')['sku'] ?? '') === 'XJ-75K24';
+    }
+
     private bool $unitOut = false;
     /** Заполнение текущей ячейки со штапиком снаружи (глухая часть рамы двери наружу). */
     private bool $beadOut = false;
@@ -664,7 +672,7 @@ final class Engine
             }
             $this->count['frame_m'] += 2 * ($w + $h) / 1000;
             $outKeep = $this->unitOut;
-            $this->unitOut = self::hasOutDoor($node);
+            $this->unitOut = self::hasOutDoor($node) && !$this->usesK05();
             $overKeep = $this->over;
             if ($fa = $this->overArt('frame', $node['frame_art'] ?? null)) $this->over['frame'] = $fa;
             try { $this->frame(round($w,1), round($h,1), $x, $y); } finally { $this->over = $overKeep; }
@@ -2018,6 +2026,11 @@ final class Engine
                         throw new HttpException('Штульп: обе части должны быть открывающимися створками (без деления)', 422);
                     }
                 }
+                if ($this->usesK05()) {
+                    if (str_starts_with($children[0]['sash'], 'door_out') !== str_starts_with($children[1]['sash'], 'door_out'))
+                        throw new HttpException('Для общей рамки XJ-75K05 обе створки должны открываться наружу.',422);
+                    $this->reverseWidths[$this->childPath($path,0)] = $w - $this->d($b['l']) - $this->d($b['r']);
+                }
                 $this->shtulpCells[$this->childPath($path, 1 - $active)] = ['side' => $active === 1 ? 'r' : 'l', 'axis' => $x + $sizes[0]];
                 $this->checkOpening('', true);
             }
@@ -2219,6 +2232,38 @@ final class Engine
         try { $this->cellImpl($node, $x, $y, $w, $h, $b, $path, $glassId); } finally { [$this->ctx, $this->ctxCell] = [$keep, $keepCell]; }
     }
 
+    /** Рамка разворота в световом проёме. У штульпа один общий верх, на оси профиля нет. */
+    private function reverse75(array &$cell, array &$sash, ?float $pairWidth): void
+    {
+        $b = $cell['b'];
+        $r = $cell['light'];
+        $d = 22.6;
+        $l = $b['l'] !== 's';
+        $right = $b['r'] !== 's';
+        $bottom = !in_array($b['b'], ['t','n','o'], true);
+        $sash['x'] += $l ? $d : 0;
+        $sash['w'] -= ($l + $right) * $d;
+        $sash['y'] += $d;
+        $sash['h'] -= $bottom ? 2*$d : $d;
+        $cell['reverse'] = ['sku'=>'XJ-75K05', 'inset'=>$d, 'bottom'=>$bottom, 'left'=>$l, 'right'=>$right];
+        $profile = $corner = null;
+        foreach ($this->roles['addon'] ?? [] as $a) if ($a['sku'] === 'XJ-75K05') $profile = $a;
+        foreach ($this->roles['kit'] ?? [] as $a) if ($a['sku'] === 'KDJM141') $corner = $a;
+        if (!$profile || !$corner) throw new HttpException('Для XJ-75K24 включите разворотный XJ-75K05 без суффикса и уголок KDJM141 в дверной системе XJ-75K.',422);
+        $cut = function ($mm, $side, $angle) use ($profile) {
+            $this->profileArticle($profile, $mm, "Разворот K05 · $side", true, $angle, 'addon');
+        };
+        if ($l) {
+            $cut($r['h'], 'лево', $bottom ? 45 : '90/45');
+            $cut($pairWidth ?? $r['w'], 'верх', 45);
+            if ($bottom) $cut($pairWidth ?? $r['w'], 'низ', 45);
+            $n = $bottom ? 8 : 4;
+            $this->add($corner, $n * 0.0147, "Разворот K05 · $n шт. × 14,7 мм (предварительно)");
+        }
+        if ($right) $cut($r['h'], 'право', $bottom ? 45 : '45/90');
+        $this->warnOnce('XJ-75K24 + XJ-75K05 1,6 мм · предварительно. До резки проверьте по сборочному узлу вычет 22,6 мм на сторону, стык снизу и нарезку KDJM141 по 14,7 мм.');
+    }
+
     private function cellImpl(array $node, float $x, float $y, float $w, float $h, array $b, string $path, int $glassId): void
     {
         $limit = $this->isFacade() ? 144 : 60;
@@ -2308,6 +2353,9 @@ final class Engine
             if ($sashRole === 'sash_out') {
                 $fw = (float)(preg_split('/[x×*]/u', (string)($this->roles['sash_out'][0]['dims'] ?? ''))[0] ?? 0);
                 if ($fw > 0) { $sh = $fw; $cell['sash_h'] = $fw; }
+            }
+            if (str_starts_with($type, 'door_out') && $this->usesK05()) {
+                $this->reverse75($cell, $sash, $this->reverseWidths[$path] ?? null);
             }
             $glazing = ['x' => $sash['x'] + $sh, 'y' => $sash['y'] + $sh, 'w' => $sash['w'] - 2 * $sh, 'h' => $sash['h'] - 2 * $sh];
             if ($glazing['w'] < 100 || $glazing['h'] < 100) {

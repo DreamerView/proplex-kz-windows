@@ -12,7 +12,12 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          git grep -Il 'XJ-75K05' | head -40
-          git grep -in 'XJ-75K05' -- database server | cut -c1-210 | head -25
-          ls database/migrations | tail -8
-          git ls-files | grep -iE 'hause|xj75|75k05' | head -45
+          php -l server/Calc/Engine.php
+          php tests/k05.php
+          php tests/alhause67.php >/dev/null
+          php tests/alhause92.php >/dev/null
+          git grep -n "'profiles' =>" -- server | cut -c1-130 | head -15
+          node tests/alu-window.mjs
+          node tests/drawing-menu.mjs
+          node tests/facade-grid.mjs
+          node tests/facade-axes.mjs

@@ -1,0 +1,18 @@
+name: K05
+on:
+  push:
+    branches: [work/xj75-reverse]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          git grep -Il 'XJ-75K05' | head -40
+          git grep -in 'XJ-75K05' -- database server | cut -c1-210 | head -25
+          ls database/migrations | tail -8
+          git ls-files | grep -iE 'hause|xj75|75k05' | head -45

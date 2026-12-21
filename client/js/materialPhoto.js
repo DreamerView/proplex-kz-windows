@@ -79,8 +79,8 @@ function doraDrawing(key){
 
 export function materialPhoto(sku,full=false,name='',slot=''){
   const key=String(sku||'').trim().toUpperCase();
-  const diagram=doraDrawing(key);
-  if(diagram)return diagram;
+  const doraImage=doraDrawing(key);
+  if(doraImage)return doraImage;
   if(['XJ-65K05','XJ-75K05','XJ-75K22'].includes(key))return kundaSection(key,full);
   const support=key.match(/^GF50-PAD-(26|32)X(1|3)-L100$/);
   if(support){

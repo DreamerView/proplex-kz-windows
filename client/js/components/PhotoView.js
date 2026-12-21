@@ -1002,8 +1002,11 @@ export default {
                 slab(rect(X(bar.x),Y(bar.y),X(bar.x+bar.w),Y(bar.y+bar.h)),mid-d,mid+d,muntinMats.get(color),0.45);
               }
             }
-            if(facadeBars)continue;
+            if(g.kind==='facade' || facadeBars)continue;
             const rs = { x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, rb = { x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD };
+            // Теневая линия по стыку штапика с профилем со стороны установки.
+            const seamZ=(bOut ? -1 : 1)*(front+0.25);
+            ring(rb,1.1,seamZ-0.3,seamZ+0.3,{h:sealMat,v:sealMat},0);
             if (bOut) {
               ring(rs, SEAL + 1, -front + 1.5, zG - 14, { h: sealMat, v: sealMat }, 0.8);
               ring(rb, BEAD - SEAL, -front, zG - 14, outMats, 2.5);

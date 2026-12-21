@@ -8073,3 +8073,37 @@ dialog.dwg-reader[open]{margin:auto;display:flex;flex-direction:column;width:96v
 .msp__sec{break-after:avoid}
 .msp__sub{break-before:avoid}
 }
+
+/* Drawing commands and the neighbouring fullscreen control share one top edge. */
+.ctor .fg-tools {
+  inset: 7px 49px auto auto;
+  max-width: calc(100% - 60px);
+  justify-content: flex-end;
+  gap: 2px;
+  background:var(--c-surface);
+  border:1px solid var(--c-border);
+  padding:3px;
+  border-radius:12px;
+  box-shadow:0 2px 7px #17395312;
+}
+.ctor.ctor--focus .fg-tools{right:8px;max-width:calc(100% - 16px)}
+.ctor .fg-tools button {
+  display:grid;place-items:center;box-sizing:border-box;
+  width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:8px;
+  background:transparent;touch-action:manipulation;
+}
+.ctor .fg-tools button:is(:hover,:focus-visible){background:var(--c-primary-soft)}
+.ctor .fg-tools button[aria-pressed=true]{background:var(--c-primary);color:#fff}
+.ctor .fg-tools button:disabled{opacity:.44;cursor:default}
+.ctor .fg-tools button svg{pointer-events:none}
+.ctor .fg-tools small[role=status]{position:absolute;top:calc(100% + 4px);right:0;display:flex;align-items:center;width:max-content;max-width:min(330px,75vw)!important;box-shadow:0 2px 7px #17395312;border:1px solid var(--c-border);padding:5px 9px}
+.ctor .fg-tools small button{width:22px;height:22px;min-height:22px;flex:none}
+.ctor .stage-zoom--float{top:11px}
+.ctor .drawing.can-pan,.ctor .drawing.can-pan :is(.hit,.part-hit){cursor:grab}
+.ctor .drawing.is-panning,.ctor .drawing.is-panning *{cursor:grabbing!important;user-select:none}
+@media(pointer:coarse){.ctor .fg-tools button{width:36px;height:36px;min-height:36px}}
+
+.drawing .bead .bead-outer{opacity:1;stroke:#101e2b;stroke-opacity:.68;stroke-width:1.05}
+.drawing.is-colored .bead .bead-outer{stroke:#000;stroke-opacity:.78}
+.drawing .bead .miter-seam,.ctor .drawing .bead .miter-seam{opacity:1;stroke-opacity:.48;stroke-width:.85}
+.drawing.drawing--bare .bead .bead-outer{stroke-width:.85}

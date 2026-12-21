@@ -1,3 +1,4 @@
+import AluReview from './AluReview.js';
 import { ref, reactive, computed, onMounted, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api.js';
@@ -75,6 +76,14 @@ export default {
   template: `
     <div class="kit">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
+      <alu-review @filter="focusSystem"/>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        <select aria-label="Фильтр по системе" v-model="scope" :disabled="editId!=null" style="max-width:100%">
+          <option value="">Все системы</option><option v-for="s in systems" :key="s.id" :value="s.id">{{s.name}}</option>
+        </select>
+        <input type="search" aria-label="Поиск правила" placeholder="Артикул, узел или правило" v-model="query" :disabled="editId!=null">
+        <button class="btn btn--sm btn--ghost" type="button" :disabled="editId!=null" @click="scope='';query=''">Сбросить</button>
+      </div>
       <div class="kit__legend muted small">
         Пример расчёта по правилу:
         <span v-for="s in SAMPLES" :key="s.key" class="sample-chip">{{ s.label }}</span>
@@ -112,6 +121,7 @@ export default {
     </div>
   `,
   components: {
+    AluReview,
     RuleForm: {
       props: ['rule', 'articles', 'systems', 'step'],
       emits: ['save', 'cancel'],
@@ -202,7 +212,15 @@ export default {
     const draft = ref({});
 
     const artById = computed(() => Object.fromEntries(articles.value.map((a) => [a.id, a])));
-    const rulesOf = (g) => rules.value.filter((r) => GROUPS.find((x) => x.test(r)) === g);
+    const scope=ref(''),query=ref('');
+    function focusSystem(id){
+      if(editId.value!=null)return;
+      scope.value=id;query.value='';
+      nextTick(()=>document.querySelector('.kit .kit-group')?.scrollIntoView({block:'center'}));
+    }
+    const rulesOf = (g) => rules.value.filter(r=>GROUPS.find(x=>x.test(r))===g &&
+      (!scope.value||+r.system_id===+scope.value) &&
+      [r.name,r.note,PER[r.per],artById.value[r.article_id]?.sku,artById.value[r.article_id]?.name].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()));
     const isBar = (per) => String(per).startsWith('bar_');
     const fmt = (v) => (v ? (Number.isInteger(v) ? v : v.toFixed(2)) : '—');
 
@@ -268,7 +286,7 @@ export default {
     }
     function startNew(g) {
       draft.value = { name: '', qty: 1, article_id: articles.value.find((a) => a.role === 'kit')?.id, per: g.defaultPer,
-        step_mm: g.step ? 300 : null, offset_mm: g.step ? 50 : 0, min_qty: g.step ? 2 : 0, cond: g.cond || 'any', system_id: null, round_up: 1, note: '', active: 1, sort: 900 };
+        step_mm: g.step ? 300 : null, offset_mm: g.step ? 50 : 0, min_qty: g.step ? 2 : 0, cond: g.cond || 'any', system_id: scope.value || null, round_up: 1, note: '', active: 1, sort: 900 };
       editId.value = 'new:' + g.key;
     }
     async function save() {
@@ -302,6 +320,6 @@ export default {
       } catch (e) { error.value = errText(e); }
     }
 
-    return { targetId, GROUPS, SAMPLES, rules, articles, systems, usage, error, editId, draft, rulesOf, isBar, fmt, sentence, edit, startNew, save, quick, remove };
+    return { scope, query, focusSystem, targetId, GROUPS, SAMPLES, rules, articles, systems, usage, error, editId, draft, rulesOf, isBar, fmt, sentence, edit, startNew, save, quick, remove };
   },
 };

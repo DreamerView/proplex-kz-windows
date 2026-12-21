@@ -1747,6 +1747,193 @@
      "data_status": "est",
      "price": 0,
      "waste_pct": 0
+    },
+    {
+     "sku": "GF50-WASHER-10.2x5.8x2",
+     "name": "Шайба прижима 10,2 × 5,8 × 2 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-10x3-L100",
+     "name": "Подкладка 10 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-10x1-L100",
+     "name": "Подкладка 10 × 1 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-14x3-L100",
+     "name": "Подкладка 14 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-14x1-L100",
+     "name": "Подкладка 14 × 1 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-20x3-L100",
+     "name": "Подкладка 20 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-20x1-L100",
+     "name": "Подкладка 20 × 1 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-26x3-L100",
+     "name": "Подкладка 26 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-26x1-L100",
+     "name": "Подкладка 26 × 1 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-32x3-L100",
+     "name": "Подкладка 32 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-32x1-L100",
+     "name": "Подкладка 32 × 1 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-38x3-L100",
+     "name": "Подкладка 38 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-38x1-L100",
+     "name": "Подкладка 38 × 1 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-44x3-L100",
+     "name": "Подкладка 44 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-50x3-L100",
+     "name": "Подкладка 50 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-56x3-L100",
+     "name": "Подкладка 56 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
+    },
+    {
+     "sku": "GF50-PAD-62x3-L100",
+     "name": "Подкладка 62 × 3 × 100 мм",
+     "role": "kit",
+     "unit": "шт",
+     "active": 1,
+     "data_source": "GF50 · 5.1-1, 5-2 · внутренний код",
+     "data_status": "est",
+     "price": 0,
+     "waste_pct": 0
     }
    ],
    "kit_rules": [

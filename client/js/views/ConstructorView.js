@@ -37,6 +37,7 @@ import { glassLook, LOOK_TONES } from '../glassKind.js';
 import { slotIcon, kitIcon, kitIconKey } from '../hwkit/icons.js';
 import { countryFlag } from '../flags.js';
 import { RAL, ralCode, ralHex, ralName } from '../ral.js';
+import { aluCases, prepareCase, gfDefaults } from '../aluCases.js';
 import { doraDoors, ALU_GROUPS, ALU_TEMPLATES, DOOR_SETS, doorSetRows } from '../aluTemplates.js';
 import { PVC_GROUPS, PVC_SIZES, sizedTpl } from '../pvcTemplates.js';
 import { SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, newConstruction, getNode, parentPath, layout, splitCell, mergeParent, rescale,
@@ -1972,6 +1973,8 @@ export default {
               <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
             <div class="alu-dlg__body">
               <button v-if="!attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "Dora · Проверка узлов" }}</button>
+              <button v-if="!attachTo && !dealer && !orderId" type="button" class="btn btn--sm btn--ghost" style="min-height:40px" @click="aluTab='check20'">Контроль · 20 изделий</button>
+              <p v-if="aluTab==='check20'" class="muted small">Выберите один образец с заданной серией и толщиной заполнения. Для проверки всего набора откройте <a href="/rules/kit" target="_blank">Комплектацию</a>.</p>
               <doro-check v-if="aluTab === 'doro' && !attachTo" :start="checkStart" />
               <div v-if="aluTab !== 'doro'" class="seg alu-dlg__tabs">
                 <button v-for="g in aluGroups" :key="g.id" type="button" :class="{ 'is-active': aluTab === g.id }" @click="aluTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
@@ -2005,7 +2008,7 @@ export default {
                   <span class="muted">{{ t.w }} × {{ t.h }}<template v-if="t.note"> · {{ t.note }}</template></span>
                 </button>
               </div>
-              <p v-if="aluTab !== 'doro' && aluNoSys" class="alu-dlg__miss small">Для этой группы нет алюминиевой системы — загрузите базу в «Сборка окна → Профильные системы».</p>
+              <p v-if="!['check20','doro'].includes(aluTab) && aluNoSys" class="alu-dlg__miss small">Для этой группы нет алюминиевой системы — загрузите базу в «Сборка окна → Профильные системы».</p>
             </div>
             <div class="modal__foot"><span class="muted small">{{ aluTab === 'doro' ? 'Проверка по каталогу без изменения заказа' : 'Размер, цвет, заполнение и систему можно поменять после выбора.' }}</span>
               <button type="button" class="btn btn--sm" @click="aluDlg = false">Закрыть</button></div>
@@ -2290,7 +2293,7 @@ export default {
               <tr v-for="b in g.rows" :key="b.key" :class="{ 'is-noprice': b.no_price }"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
                 <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
-                <td class="spec-t__sku">{{ b.sku }}</td>
+                <td class="spec-t__sku">{{ b.sku }} <small v-if="b.provisional && canCost" title="Условная цена. Нажмите на цену для замены." style="color:#925709">≈ оценка</small></td>
                 <td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
                 <td class="r">{{ compactQty(b.net) }}</td><td class="r">{{ compactQty(b.qty) }}</td><td class="muted">{{ b.unit }}</td>
                 <td class="r pe-cell">
@@ -3425,7 +3428,15 @@ export default {
     function aluSystemFor(group) {
       const ok = (s) => (group === 'door' ? s.kind === 'door' : group === 'facade' ? s.kind === 'facade'
         : s.kind !== 'door' && s.kind !== 'facade' && /раздвиж/i.test(s.name) === (group === 'slide'));
-      const list = aluSystems.value.filter(ok);
+      const candidates = aluSystems.value.filter(ok);
+      const current=curSys.value;
+      const exact=candidates.find(s=>+s.id===+c.value?.system_id);
+      if(exact)return exact;
+      const sameBrand=candidates.filter(s=>current?.brand && s.brand===current.brand);
+      const list=sameBrand.length?sameBrand:candidates;
+      const family=String(current?.code||'').replace(/-D$/,'');
+      const sibling=list.find(s=>s.code===family+(group==='door'?'-D':''));
+      if(sibling)return sibling;
       // Двери — 75-й серии и толще (у 45/65 статика двери 2,2 м обычно не проходит): текущая, если она такая, иначе первая 75-я
       if (group === 'door') {
         const deep = list.filter((s) => +s.depth_mm >= 75);
@@ -3548,7 +3559,7 @@ export default {
         if (aluTab.value === 'doro') aluTab.value = 'door';
       }
     });
-    const aluList = computed(() => aluTab.value==='door' && doorSheets.value ? doorSheets.value : ALU_TEMPLATES.filter((t) => t.group === aluTab.value));
+    const aluList = computed(() => aluTab.value==='check20' ? aluCases : aluTab.value==='door' && doorSheets.value ? doorSheets.value : ALU_TEMPLATES.filter((t) => t.group === aluTab.value));
     const aluNoSys = computed(() => !!c.value && !aluSystemFor(aluTab.value === 'shape' ? 'window' : aluTab.value));
     const aluSetCur = computed(() => DOOR_SETS.find((d) => d.id === aluSet.value) || DOOR_SETS[0]);
     const aluSetRows = computed(() => doorSetRows(aluSetCur.value, catalog.value?.hw_kits));
@@ -3677,6 +3688,13 @@ export default {
       addProd('', { c: tpl, name: (cur?.kind === 'door' ? 'Дверь' : 'Окно') + ' в проём ' + h.w + '×' + h.h });
     }
     function applyAlu(t) {
+      if (t.code && t.id.startsWith('alu-check-')) {
+        let sample;
+        try { sample=prepareCase(catalog.value,t); }
+        catch(e){error.value=e.message;aluDlg.value=false;return;}
+        aluDlg.value=false;
+        return addProd('',{c:sample,name:t.name});
+      }
       const current = curSys.value;
       const keepDoro = (doroFit(current?.code,0) || doorSheets.value) && ['door','window'].includes(t.group);
       const sys = keepDoro ? doroTemplate(aluSystems.value,current,t.group,typeof t.root === 'function' ? t.root() : t.root) : aluSystemFor(t.group);
@@ -3686,23 +3704,28 @@ export default {
         return;
       }
       if (!sys) return;
+      if(t.sideFixed && !aluSystems.value.some(s=>s.brand===sys.brand && s.kind==='window' && !/раздвиж/i.test(s.name))){
+        error.value='Включите оконную серию того же производителя для боковых блоков.';aluDlg.value=false;return;
+      }
       const draft=creating.value?newConstruction(catalog.value,t):null;
       if(!draft)applyTemplate(t);
       const built=draft||c.value;
       built.system_id = sys.id;
-      if (keepDoro && t.group==='door') {
-        built.extras.threshold='alu';
+      if(t.group==='facade' && sys.code==='GF50-STD') Object.assign(built.extras,gfDefaults);
+      if (keepDoro) {
+        if(t.group==='door')built.extras.threshold='alu';
         const allowed=doroFit(sys.code,0)?.mm || [6,24];
         const glass=catalog.value.glass||[];
         if(!glass.some(g=>+g.id===+built.glass_id && allowed.includes(+g.thickness))){
-          const match=glass.find(g=>+g.thickness===24 && g.kind!=='panel' && g.active!==0);
+          const order=sys.code.startsWith('DORO-AWD65-')?[32,24,...allowed]:[24,...allowed];
+          const match=order.filter(mm=>allowed.includes(mm)).map(mm=>glass.find(g=>+g.thickness===mm && g.kind!=='panel' && +g.active!==0)).find(Boolean);
           if(match)built.glass_id=match.id;
         }
       }
       if (t.sideFixed) {
         // Глухие блоки — оконной системой того же бренда, ближайшей по глубине к раздвижной; соединитель — свой у этих систем
         // или общий бренда, иначе общий H-профиль; соединитель меняется после выбора, как у любого составного изделия
-        const wins = aluSystems.value.filter((s) => s.kind === 'window' && !/раздвиж/i.test(s.name));
+        const wins = aluSystems.value.filter((s) => s.brand===sys.brand && s.kind === 'window' && !/раздвиж/i.test(s.name));
         const win = wins.sort((a, b) => Math.abs(+a.depth_mm - +sys.depth_mm) - Math.abs(+b.depth_mm - +sys.depth_mm))[0];
         const kinds = ['h', 'strip', 'pipe', 'plate'];
         const conn = (catalog.value?.addons || []).filter((a) => kinds.includes(a.conn_kind)
@@ -4758,6 +4781,7 @@ export default {
           for(const k of ['net','qty','cost'])a[k]=+(Number(a[k])+Number(b[k])).toFixed(k==='cost'?2:3);
           a.rules=[...new Set([...(a.rules||[]),...(b.rules||[])])];
           a.no_price ||= b.no_price;
+          a.provisional ||= b.provisional;
           a.over ||= b.over;
           return false;
         });

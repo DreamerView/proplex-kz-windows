@@ -547,6 +547,9 @@ final class Engine
         $this->coatingLine();
         $this->accessoryColors($extras);
         $this->kitRules($extras);
+        if (($this->sys['code']??'')==='DORO-CS45-D' && $this->thresholdKind==='alu' && !$this->unitSystems) {
+            $this->csDoorCorners($root);
+        }
         $this->labor($W, $H, !empty($extras['install']));
         if ($this->mount) $this->mountParts($W, $H);
         }
@@ -605,6 +608,15 @@ final class Engine
                 $row['base_price'] = $row['price'];
                 $row['price'] = max(0.0, (float)$over[$key]);
                 $row['over'] = true;
+                unset($row['provisional']);
+            } elseif (($this->sys['material'] ?? '') === 'alu' && $row['qty'] > 0
+                && (float)$row['price'] === 0.0 && empty($row['no_art'])) {
+                // Estimate only priced goods. Labour, missing parts and explicit overrides retain their meaning.
+                $estimate = $this->aluEstimate($row, $packArt);
+                if ($estimate > 0) {
+                    $row['price'] = $estimate;
+                    $row['provisional'] = true;
+                }
             }
             $row['qty'] = round($row['qty'], 3);
             $row['net'] = round($row['net'], 3);
@@ -1298,7 +1310,7 @@ final class Engine
                 $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', $pending?1000:(float)$o['price'], $qty, $qty, 45);
                 if ($pending) {
                     $this->bom['hwo_'.$o['id']]['provisional']=true;
-                    $this->warnOnce('Dora · временная цена 1 000 ₸ за единицу. Подтвердите перед заказом.');
+
                 }
                 $this->to('hwo_' . $o['id'], 'hw_options', (int)$o['id'], 'price');
             }
@@ -4206,7 +4218,7 @@ final class Engine
             $this->profileArticle($a, $len, "Штульп створки $n", true, 90, 'shtulp', null, '', ['face' => $side]);
             $this->addonReinf($a, $len, 'Арм. штульпа');
             $this->reinf('reinf_sash', $sash['h'], $this->sysNum('reinf_inset_sash'));
-            [$fw] = array_map('floatval', preg_split('/[x×*]/u', (string)($a['dims'] ?: '64x30')));
+            [$fw] = array_map('floatval', preg_split('/[x×*]/u', (string)(($a['dims'] ?? '') ?: '64x30')));
             $face = $fw ?: 64.0;
         } else {
             $this->warnOnce('Штульп: нет профиля в справочнике (Материалы и цены → доборы, вид «Штульп»)');
@@ -6458,6 +6470,24 @@ final class Engine
         }
     }
 
+    /** CS45, totals from the assembly sheets. Never scale 9-2 by leaf count. */
+    private function csDoorCorners(array $root): void
+    {
+        if (!empty($root['join']) || !isset($this->geo['threshold'])) return;
+        $sheet = null;
+        if (empty($root['split']) && preg_match('/^door_out_[lr]$/D',$root['sash']??'') && empty($root['inner']['split'])) {
+            $sheet = '9-2';
+        } elseif (empty($root['children'][1]['join'])) {
+            $sheet = self::doraTopPlan('DORO-CS45-D',$root,0,0,0)['sheet']??null;
+        }
+        if (!$sheet) return;
+        $expected = $sheet==='9-2' ? 10 : 16;
+        $net=0;
+        foreach ($this->bom as $line) if ($line['sku']==='CLS.00.W0160') $net+=$line['net'];
+        if ($net==0) $this->doraPart('CLS.00.W0160',$expected,"CS45 · $sheet · всего на блок");
+        elseif ($net!=$expected) $this->warnOnce("CS45 · $sheet. Проверьте правила CLS.00.W0160. В ведомости $expected шт., в расчёте $net шт.");
+    }
+
     private function doraPart(string $sku, float $amount, string $why): void
     {
         if ($amount <= 0) return;
@@ -6592,6 +6622,27 @@ final class Engine
         };
     }
 
+    /** Temporary KZT per unit. Never write back into the supplier price list. */
+    private function aluEstimate(array $row, ?array $art): float
+    {
+        $kind=$row['src']['type'] ?? '';
+        if (!in_array($kind,['article','hw_article','hw_kit','glass','hardware'],true)) return 0;
+        if ($kind==='glass') return $row['unit']==='м²' ? 11500 : 0;
+        if ($kind==='hw_kit') return 18000;
+        if ($art && $kind==='article' && $row['unit']==='м' && ($art['weight_kg_m']??0)>0) {
+            return round((float)$art['weight_kg_m']*3000,2);
+        }
+        if ($art && $kind==='article' && $this->isDoro()) {
+            $mass=$this->doroUnitKg($art);
+            if ($mass>0) return round($mass*3000,2);
+        }
+        return match ($row['unit']) {
+            'м'=>str_contains($row['group'],'Уплотнитель') ? 150 : 1000,
+            'м²'=>11500, 'шт'=>preg_match('/^(WN127|ISO4762|GF50-WASHER|AH-SCR)/',$row['sku']) ? 25 : 1000,
+            'кг'=>3000, 'мл','г'=>5, 'компл','комплект'=>1000, default=>0
+        };
+    }
+
     private function add(?array $a, float $net, string $note = '', ?string $group = null, ?int $order = null, ?string $rule = null): void
     {
         if (!$a) return;
@@ -6607,9 +6658,7 @@ final class Engine
                 $note = trim($note . ' (по массе, ' . round($mass * 1000, 3) . ' г/' . $a['unit'] . ')');
             }
         }
-        if (($this->sys['brand'] ?? '') === 'Dora' && $net > 0 && (float)$a['price'] <= 0 && (int)$a['system_id'] === (int)$this->sys['id']) {
-            $this->warnOnce("Dora · для {$a['sku']} не указана цена. Итог неполный.");
-        }
+
         // Профиль в массе и протянутый уплотнитель — доплата к цене и пометка в наименовании (отдельная строка в закупке)
         if (in_array($a['role'], ['frame', 'sash', 'sash_out', 'mullion', 'threshold', 'threshold_pvc', 'bead', 'addon', 'fac_press', 'fac_cap'], true)) {
             $mult = 1.0;
@@ -6642,7 +6691,6 @@ final class Engine
             $this->bom[$key]['dora_name']=$a['name'];
             if ((float)$a['price']===1000.0 && str_starts_with($a['data_source']??'','Временная цена')) {
                 $this->bom[$key]['provisional']=true;
-                $this->warnOnce('Dora · временная цена 1 000 ₸ за единицу. Подтвердите перед заказом.');
             }
         }
         $cur = (string)($a['currency'] ?? 'KZT');

@@ -15,7 +15,7 @@ export const ALU_GROUPS = [
 function facade(id,name,widths,heights,entrances=[]){
   const sum=xs=>xs.reduce((a,b)=>a+b,0);
   return {id,group:'facade',kind:'facade',name,w:sum(widths),h:sum(heights),
-    note:entrances.length?'двери считаются отдельно':'',
+    note:entrances.length?'проём без заполнения · дверь отдельно':'сквозные стойки · ригели между стойками',
     root:()=>split('v', widths.map((_,i)=>split('h',heights.map((_,j)=>
       cell(entrances.includes(i)&&j===heights.length-1?'void':'fixed')),[...heights])),[...widths])};
 }
@@ -37,9 +37,13 @@ export const ALU_TEMPLATES = [
   { id: 'ad2p', group: 'door', kind: 'door', name: 'Портал: двустворчатая, боковые, фрамуга', note: 'широкая входная группа', w: 2800, h: 2700,
     root: () => split('h', [cell('fixed'), split('v', [cell('fixed'), pair(800, 800), cell('fixed')], [600, 1600, 600])], [500, 2200]) },
 
-  { id: 'aw1', group: 'window', name: 'Глухое', note: '', w: 1000, h: 1200, root: () => cell('fixed') },
+  {id:'awCross',group:'window',name:'Четыре глухих поля',note:'цельная стойка, два встречных торца',w:1800,h:1800,
+    root:()=>split('v',[0,1].map(()=>split('h',[cell(),cell()],[900,900])),[900,900])},
+  {id:'awLobby',group:'window',name:'Тамбур · центральная рама',note:'две цельные стойки, пояс на 800 мм',w:3390,h:2100,
+    root:()=>split('v',[0,1,2].map(()=>split('h',[cell(),cell()],[1300,800])),[1050,1290,1050])},
+  { id: 'aw1', group: 'window', name: 'Глухое', note: 'четыре угла рамы', w: 1000, h: 1200, root: () => cell('fixed') },
   { id: 'aw2', group: 'window', name: 'Поворотно-откидное', note: 'одна створка', w: 800, h: 1300, root: () => cell('tilt_turn_r') },
-  { id: 'aw3', group: 'window', name: 'Глухое и створка', note: '', w: 1300, h: 1400, root: () => split('v', [cell('fixed'), cell('tilt_turn_r')]) },
+  { id: 'aw3', group: 'window', name: 'Глухое и створка', note: 'два Т-стыка', w: 1300, h: 1400, root: () => split('v', [cell('fixed'), cell('tilt_turn_r')]) },
   { id: 'aw4', group: 'window', name: 'Две створки', note: 'через импост', w: 1400, h: 1400, root: () => split('v', [cell('turn_l'), cell('tilt_turn_r')]) },
   { id: 'aw5', group: 'window', name: 'Трёхстворчатое', note: 'середина глухая', w: 2100, h: 1400, root: () => split('v', [cell('tilt_turn_l'), cell('fixed'), cell('tilt_turn_r')]) },
   { id: 'aw6', group: 'window', name: 'С откидной фрамугой', note: '', w: 1300, h: 2000, root: () => split('h', [cell('tilt'), split('v', [cell('fixed'), cell('tilt_turn_r')])], [500, 1500]) },
@@ -54,6 +58,7 @@ export const ALU_TEMPLATES = [
     root: () => ({ split: 'v', join: true, sizes: [1000, 2000, 1000], children: [cell(), split('v', [cell('slide_r'), cell('slide_l')]), cell()] }) },
   { id: 'as4', group: 'slide', name: 'Раздвижная, 4 створки', note: 'сходятся в середине', w: 4000, h: 2200, root: () => split('v', [cell('slide_r'), cell('slide_l'), cell('slide_r'), cell('slide_l')]) },
 
+  facade('afTest','Витрина 3 × 2',[1100,1150,1100],[850,1250]),
   facade('af22','Узкий фасад 2 × 2',[1100,1100],[800,2000]),
   facade('af33','Квадратная сетка 3 × 3',[1200,1200,1200],[1200,1200,1200]),
   facade('af42','Витрина с верхним рядом',[1000,1500,1500,1000],[700,2100]),

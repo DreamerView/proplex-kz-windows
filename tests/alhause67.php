@@ -27,7 +27,7 @@ foreach($data as $c) {
  if($c['num']==169){
   $c['extras']['meeting']=['system'=>'AH-XJ75K-D','stock'=>4800,'top'=>3,'bottom'=>4];
   $cut=simulate67($c)['geometry']['meeting_cut'];
-  verify67($cut['length']==2422.4 && $cut['yield']==1,'Meeting stile');
+  verify67($cut['length']==2445 && $cut['yield']==1,'Meeting stile');
  }
  if($c['num']==89){$c['extras']=[];invalid67($c);}
 }

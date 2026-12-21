@@ -1,0 +1,28 @@
+name: K05
+on:
+  push:
+    branches: [work/k05-sides]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix /tmp/vue @vue/compiler-dom@3.5.21 --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'NODE'
+          import {compile} from '/tmp/vue/node_modules/@vue/compiler-dom/index.js';
+          import {readFileSync} from 'node:fs';
+          const src=readFileSync('client/js/components/WindowDrawing.js','utf8');
+          const tpl=[...src.matchAll(/template:\s*\x60([^]*?)\x60/g)].sort((a,b)=>b[1].length-a[1].length)[0];new Function(compile(tpl[1]).code);
+          NODE
+          node --input-type=module --check < client/js/materialPhoto.js
+          git grep -n "'profiles' *=>" -- server | cut -c1-130 | head -15
+          php -l server/Calc/Engine.php
+          php tests/k05.php
+          php tests/alhause67.php >/dev/null
+          php tests/alhause92.php >/dev/null
+          git grep -n "'profiles' =>" -- server | cut -c1-130 | head -15

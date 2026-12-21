@@ -9,8 +9,6 @@ import { SASH_TYPES } from '../construction.js';
 
 /** Сечения алюминиевых профилей из каталога поставщика: client/img/profile/alu/<артикул>.png (index.json — у каких есть рисунок). */
 const ALU_DIR = new URL('../../img/profile/alu/', import.meta.url).href;
-/** Те же сечения с утолщёнными линиями — для мелкого показа на листе (исходные при уменьшении бледнеют). */
-const ALU_B_DIR = new URL('../../img/profile/alu-b/', import.meta.url).href;
 /** Те же сечения с выделенным термомостом (алюминий серым, термовставки чёрным) — где такой рисунок есть (alu-t/index.json). */
 const ALU_T_DIR = new URL('../../img/profile/alu-t/', import.meta.url).href;
 
@@ -33,7 +31,7 @@ export default {
           <button type="button" :class="{ 'is-active': mode === 'full' }" @click="mode = 'full'">Подробно, лист на изделие</button>
         </div>
         <label v-if="mode === 'compact'" class="check">На листе в ряд
-          <select v-model.number="cols"><option :value="2">2</option><option :value="3">3</option><option :value="4">4</option><option :value="5">5</option></select></label>
+          <select v-model.number="cols"><option :value="1">1</option><option :value="2">2</option><option :value="3">3</option><option :value="4">4</option><option :value="5">5</option></select></label>
         <label v-if="mode === 'full'" class="check"><input type="checkbox" v-model="both"> Вид снаружи</label>
         <label v-if="mode === 'full'" class="check"><input type="checkbox" v-model="table"> Таблица створок</label>
         <label class="check"><input type="checkbox" v-model="sections"> Сечения профилей</label>
@@ -47,13 +45,15 @@ export default {
           <div><b>{{ company || 'Чертёж' }}</b><span v-if="company"> · чертёж изделий</span></div>
           <div>изделий: {{ d.items.length }}, всего {{ qtyAll }} шт · площадь {{ m2(areaAll) }} м²<template v-if="kgAll"> · масса ≈ {{ kg(kgAll) }} кг</template> · {{ date(d.ts) }}</div>
         </header>
-        <div class="dwg__grid" :style="{ gridTemplateColumns: 'repeat(' + cols + ', 1fr)' }">
+        <div class="dwg__grid" :style="{ '--sheet-cols': cols }">
           <section v-for="(it, i) in d.items" :key="i" class="dwg-card">
             <div class="dwg-card__t"><b>{{ i + 1 }}. {{ it.name }}</b><span>{{ it.quantity }} шт</span></div>
-            <window-drawing :geometry="it.geometry" view="in" :show-locks="false" clean/>
+            <button type="button" class="dwg-expand no-print" @click="enlarge({it,view:'in'})">Увеличить чертёж ↗</button>
+            <div class="dwg-pick" @click="enlarge({it,view:'in'})"><window-drawing :geometry="it.geometry" view="in" :show-locks="false" clean sheet/></div>
             <div class="dwg-card__d">
               <div><b>{{ it.description.size }}</b> · {{ it.description.system }}</div>
               <div>{{ it.description.glass }} · {{ it.description.color }}</div>
+              <div class="dwg-sizes" v-if="sizes(it)">Заполнения, мм · {{sizes(it)}}</div>
               <div>{{ it.description.opening }}<template v-if="it.description.extras">; {{ it.description.extras }}</template></div>
               <div v-if="it.description.splits">Деления: {{ it.description.splits }}</div>
               <div>Площадь изделия {{ m2(areaOf(it)) }} м²<template v-if="it.quantity > 1"> · на {{ it.quantity }} шт {{ m2(areaOf(it) * it.quantity) }} м²</template></div>
@@ -68,7 +68,7 @@ export default {
           <div v-if="thermo && hasThermo" class="dwg__legend"><i></i> термомост (полиамидная вставка) <i class="dwg__legend-al"></i> алюминий</div>
           <div class="dwg__secs-row">
             <figure v-for="p in allProfiles" :key="p.sku" class="dwg-sec">
-              <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="zoom = { src: img(p.sku, true), sku: p.sku }">
+              <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="enlarge({src:img(p.sku,true),sku:p.sku,dims:p.dims})">
               <div v-else class="dwg-sec__no">нет рисунка</div>
               <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<small v-if="d.items.length > 1"> · изд. {{ p.items.join(', ') }}</small><div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div></figcaption>
             </figure>
@@ -93,14 +93,14 @@ export default {
           </header>
           <div class="dwg__body" :class="{ 'dwg__body--secs': sections && it.profiles?.length }">
             <div class="dwg__views" :class="{ 'dwg__views--one': !both }">
-              <figure><window-drawing :geometry="it.geometry" view="in" :show-locks="false" clean/><figcaption>Вид изнутри</figcaption></figure>
-              <figure v-if="both"><window-drawing :geometry="it.geometry" view="out" :show-locks="false" clean/><figcaption>Вид снаружи</figcaption></figure>
+              <figure class="dwg-pick" @click="enlarge({it,view:'in'})"><window-drawing :geometry="it.geometry" view="in" :show-locks="false" clean sheet/><figcaption>Вид изнутри</figcaption></figure>
+              <figure v-if="both" class="dwg-pick" @click="enlarge({it,view:'out'})"><window-drawing :geometry="it.geometry" view="out" :show-locks="false" clean sheet/><figcaption>Вид снаружи</figcaption></figure>
             </div>
             <aside v-if="sections && it.profiles?.length" class="dwg__side">
               <div class="dwg__secs-t">Сечения профилей</div>
               <div v-if="thermo && it.profiles.some((p) => tinted.has(p.sku))" class="dwg__legend"><i></i> термомост <i class="dwg__legend-al"></i> алюминий</div>
               <figure v-for="p in it.profiles" :key="p.sku" class="dwg-sec">
-                <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="zoom = { src: img(p.sku, true), sku: p.sku }">
+                <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="enlarge({src:img(p.sku,true),sku:p.sku,dims:p.dims})">
                 <div v-else class="dwg-sec__no">нет рисунка</div>
                 <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div></figcaption>
               </figure>
@@ -131,15 +131,39 @@ export default {
             <b>Контрольная проверка размеров остаётся за клиентом!</b></p>
         </article>
       </template>
-      <div v-if="zoom" class="dwg-zoom no-print" @click="zoom = null"><figure><img :src="zoom.src" :alt="zoom.sku"><figcaption>{{ zoom.sku }} · щёлкните, чтобы закрыть</figcaption></figure></div>
+      <dialog class="dwg-reader no-print" ref="reader" @close="zoom=null">
+        <template v-if="zoom">
+          <header><strong>{{zoom.it?.name || zoom.sku}} · {{zoom.it?.description.size || zoom.dims || 'Сечение'}}</strong>
+            <button type="button" @click="scale=Math.max(100,scale-50)" :disabled="scale<=100" aria-label="Уменьшить">−</button>
+            <button type="button" @click="scale=100" title="Вписать">{{scale}}%</button>
+            <button type="button" @click="scale=Math.min(500,scale+50)" :disabled="scale>=500" aria-label="Увеличить">+</button>
+            <button type="button" @click="reader.close()" aria-label="Закрыть">Закрыть ×</button>
+          </header>
+          <div class="dwg-pan"><div :style="{width:scale+'%',height:scale+'%'}">
+            <window-drawing v-if="zoom.it" :geometry="zoom.it.geometry" :view="zoom.view" :show-locks="false" clean sheet/>
+            <img v-else :src="zoom.src" :alt="zoom.sku">
+          </div></div>
+          <footer v-if="zoom.it">{{zoom.it.description.glass}} · Заполнения, мм · {{sizes(zoom.it)}}</footer>
+        </template>
+      </dialog>
     </template>
     <div v-else class="muted">Загрузка…</div>
   `,
   setup() {
-    const d = ref(null), error = ref(''), company = ref(''), both = ref(true), table = ref(true), sections = ref(true);
-    const mode = ref('full'), cols = ref(3), known = ref(null), thermo = ref(true), tinted = ref(new Set());
+    const d = ref(null), error = ref(''), company = ref(''), both = ref(false), table = ref(true), sections = ref(true);
+    const mode = ref('full'), cols = ref(2), known = ref(null), thermo = ref(false), tinted = ref(new Set());
     /** Сечение, открытое крупно (щелчок по рисунку). */
-    const zoom = ref(null);
+    const zoom = ref(null),reader=ref(null),scale=ref(100);
+    function enlarge(data){scale.value=100;zoom.value=data;reader.value.showModal()}
+    function sizes(it){
+      const result=new Map();
+      for(const c of it.geometry.cells||[])for(const p of c.parts?.length?c.parts:[c]){
+        const g=p.glass;if(!g?.w||!g.h)continue;
+        const key=g.w+' × '+g.h;
+        result.set(key,(result.get(key)||0)+1);
+      }
+      return [...result].map(([s,q])=>s+(q>1?' ('+q+' шт.)':'')).join(' · ');
+    }
     const r0 = (v) => Math.round(v);
     function rows(it) {
       return (it.geometry.cells || []).filter((c) => c.type !== 'void').map((c, i) => {
@@ -170,7 +194,7 @@ export default {
     });
     const memo=new Map();
     const section=sku=>{if(!memo.has(sku))memo.set(sku,materialPhoto(sku,true).src||'');return memo.get(sku)};
-    const img = (sku, big) => (section(sku).startsWith('data:')?section(sku):'') || (thermo.value && tinted.value.has(sku) ? ALU_T_DIR : big ? ALU_DIR : ALU_B_DIR) + encodeURIComponent(sku) + '.png';
+    const img = (sku, big) => (section(sku).startsWith('data:')?section(sku):'') || (thermo.value && tinted.value.has(sku) ? ALU_T_DIR : ALU_DIR) + encodeURIComponent(sku) + '.png';
     /** Есть ли среди профилей чертежа рисунки с выделенным термомостом (тогда показываем галочку и пояснение). */
     const hasThermo = computed(() => allProfiles.value.some((p) => tinted.value.has(p.sku)));
     const hasImg = (sku) => section(sku).startsWith('data:') || !known.value || known.value.has(sku);
@@ -188,12 +212,12 @@ export default {
       }
       const n = d.value.items.length;
       mode.value = n > 1 ? 'compact' : 'full';
-      cols.value = n <= 2 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : 5;
+      cols.value = 2;
       document.title = 'Чертёж — ' + (n > 1 ? n + ' изделий' : d.value.items[0].name);
       fetch(ALU_T_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) tinted.value = new Set(a); }).catch(() => {});
       fetch(ALU_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) known.value = new Set(a); }).catch(() => {});
       try { company.value = (await api.kpDraft(false)).data?.company?.company_name || ''; } catch { /* шапка без названия фирмы */ }
     });
-    return { d, error, company, both, table, sections, zoom, thermo, tinted, hasThermo, kg, kg3, kgAll, mode, cols, rows, qtyAll, areaOf, areaAll, m2, allProfiles, img, hasImg, date, print: () => window.print() };
+    return { reader,scale,enlarge,sizes,d, error, company, both, table, sections, zoom, thermo, tinted, hasThermo, kg, kg3, kgAll, mode, cols, rows, qtyAll, areaOf, areaAll, m2, allProfiles, img, hasImg, date, print: () => window.print() };
   },
 };

@@ -117,6 +117,7 @@ export default {
     showArticles: { type: Boolean, default: true },
     showLocks: { type: Boolean, default: true },
     /** Для клиента (КП, печать): крупные размеры, без отверстий, подкладок и запоров. */
+    sheet: Boolean,
     clean: { type: Boolean, default: false },
     /** Крупные размеры на маленьком эскизе (документы цеха), остальное — как обычно. */
     bigDims: { type: Boolean, default: false },
@@ -627,7 +628,13 @@ export default {
       <!-- Подписи (не зеркалятся) -->
       <template v-if="!compact && !bare">
         <g v-for="c in g.cells" :key="'t' + c.path" class="labels-layer">
-            <text v-if="g.material==='alu' && c.sash && !bare && !compact && !c.no_hw && !c.type.startsWith('slide') && c.glazing.w>240 && c.glazing.h>180"
+            <template v-if="sheet">
+            <g v-for="(tag,j) of sheetTags(c)" :key="j" class="sheet-tag" :transform="'translate('+mx(tag.x)+' '+tag.y+')'">
+              <text v-for="(line,k) of tag.lines" :key="k" x="0" :y="(k-(tag.lines.length-1)/2)*tag.fs*1.32"
+                :style="{fontSize:tag.fs+'px',strokeWidth:tag.fs*.21+'px',fill:k===0?'#102337':'#103f61'}">{{line}}</text>
+            </g>
+          </template>
+          <template v-else><text v-if="g.material==='alu' && c.sash && !bare && !compact && !c.no_hw && !c.type.startsWith('slide') && c.glazing.w>240 && c.glazing.h>180"
                   class="alu-direction" :x="mx(c.glazing.x+c.glazing.w/2)" :y="c.glazing.y+48"
                   :style="{fontSize:Math.min(30,c.glazing.w/15)+'px'}">{{c.awning||c.type.startsWith('door_out')?'Наружу':'Внутрь'}} · {{!!(c.awning||c.type.startsWith('door_out'))===outside?'на себя':'от себя'}}</text>
           <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260)" class="cell-label" :style="{ fontSize: 70 * labelK + 'px' }">
@@ -643,8 +650,8 @@ export default {
             <text x="42" y="27">сетка</text>
             <title>Москитная сетка</title>
           </g>
-        </g>
-        <!-- Подписи доборов: артикул и +мм по центру полосы (если влезает) -->
+        </template></g>
+          <!-- Подписи доборов: артикул и +мм по центру полосы (если влезает) -->
         <text v-for="(t, i) in addonTags" :key="'adt' + i" :x="t.x" :y="t.y" :transform="t.rot" class="addon-label" :style="{ fontSize: t.fs + 'px' }">{{ t.t }}</text>
         <text v-if="!clean" :x="g.width / 2" :y="-14 - ext.t - (slopes?.t || 0)" class="view-label">{{ outside ? 'ВИД СНАРУЖИ' : 'ВИД ИЗНУТРИ' }}</text>
       </template>
@@ -672,20 +679,20 @@ export default {
           <line :x1="d.a" :y1="d.y" :x2="d.b" :y2="d.y" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="d.a" :y1="g.height + ext.b + 10" :x2="d.a" :y2="d.y + 15" class="ext"/>
           <line :x1="d.b" :y1="g.height + ext.b + 10" :x2="d.b" :y2="d.y + 15" class="ext"/>
-          <text :x="d.tx ?? (d.a + d.b) / 2" :y="d.y - 14" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'x', d)" @dblclick.stop><title>{{dimName(d,'x')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
+          <text :x="d.tx ?? (d.a + d.b) / 2" :y="d.y - 14" :style="sheet&&!d.total&&!d.addon?{fontSize:Math.min(dimK*32,Math.abs(d.b-d.a)/3.4)+'px'}:null" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'x', d)" @dblclick.stop><title>{{dimName(d,'x')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
         </g>
         <g v-for="(d, i) in dimsY" :key="'dy' + i" :class="{ 'dim-add': d.addon || d.outer }">
           <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="-10 - ext.l" :y1="d.a" :x2="d.x - 15" :y2="d.a" class="ext"/>
           <line :x1="-10 - ext.l" :y1="d.b" :x2="d.x - 15" :y2="d.b" class="ext"/>
-          <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
+          <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :style="sheet&&!d.total&&!d.addon?{fontSize:Math.min(dimK*32,Math.abs(d.b-d.a)/3.4)+'px'}:null" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
         </g>
         <!-- Высота импостов в створках — справа: от верха до оси импоста и до низа -->
         <g v-for="(d, i) in dimsR" :key="'dr' + i">
           <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="g.width + ext.r + 10" :y1="d.a" :x2="d.x + 15" :y2="d.a" class="ext"/>
           <line :x1="g.width + ext.r + 10" :y1="d.b" :x2="d.x + 15" :y2="d.b" class="ext"/>
-          <text :x="d.x + 14 + 28 * dimK" :y="(d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x + 14 + 28 * dimK) + ' ' + (d.a + d.b) / 2 + ')'" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ Math.round(d.b - d.a) }}</text>
+          <text :x="d.x + 14 + 28 * dimK" :y="(d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x + 14 + 28 * dimK) + ' ' + (d.a + d.b) / 2 + ')'" :style="sheet&&!d.total&&!d.addon?{fontSize:Math.min(dimK*32,Math.abs(d.b-d.a)/3.4)+'px'}:null" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ Math.round(d.b - d.a) }}</text>
         </g>
       </g>
     </svg>
@@ -741,7 +748,7 @@ export default {
      */
     const labelK = computed(() => Math.max(1, Math.min(2.2, Math.max(g.value.width || 0, g.value.height || 0) / 1600)));
     /** Размерные линии и цифры — крупнее у больших изделий (отступы рядов растут вместе с цифрами). */
-    const dimK = computed(() => g.value.kind === 'facade' && !props.compact && !props.bare ? Math.max(1.6,Math.min(4.6,Math.max(g.value.width,g.value.height)/4000)) : (props.clean || props.bigDims ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
+    const dimK = computed(() => props.sheet ? Math.max(1.15,Math.max(g.value.width,g.value.height)/975) : g.value.kind === 'facade' && !props.compact && !props.bare ? Math.max(1.6,Math.min(4.6,Math.max(g.value.width,g.value.height)/4000)) : (props.clean || props.bigDims ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
     const subSize = (w) => Math.min(37 * labelK.value, w / 7);
     const tagSize = (w) => Math.min(25 * labelK.value, w / 10.5);
     /** Пилястра: прямоугольник по оси импоста (ширина — лицо профиля) от рамы до рамы. */
@@ -1158,6 +1165,30 @@ export default {
       const hx = hingeLeft ? s.x : s.x + s.w, cy = s.y + s.h / 2;
       const skew = Math.sin(a) * 0.16 * (hingeLeft ? -1 : 1) * (c.type.startsWith('door_out') ? -1 : 1);
       return `translate(${hx} ${cy}) matrix(${Math.cos(a).toFixed(4)} ${skew.toFixed(4)} 0 1 0 0) translate(${-hx} ${-cy})`;
+    }
+    // Все размеры в координатах SVG. Узким полям отводим больше строк.
+    function sheetTags(c){
+      const limit=dimK.value*34;
+      const parts=c.parts?.length?c.parts:[{rect:c.glazing,glass:c.glass}];
+      return parts.map(({rect,glass},i)=>{
+        const r=rect||c.glazing, g0=glass||{};
+        const size=c.void?c.light:g0;
+        const lines=[];
+        if(!i && c.sash)lines.push((c.type.startsWith('door')?'Д':'С')+c.sash.n+(c.type.startsWith('door')||c.awning?(c.type.startsWith('door_out')||c.awning?' наружу':' внутрь'):'')+(c.mosquito?' · сетка':''));
+        if(c.void)lines.push('Проём');
+        if(size?.w && size.h){
+          if(r.w<limit*5.9&&r.h>r.w*1.28)lines.push(String(size.w),'× '+size.h);
+          else lines.push(size.w+'×'+size.h);
+        }
+        if(!c.void){
+          const tempered=(g0.opts||[]).some(o=>String(o).startsWith('tempered'));
+          const title=g0.slats?'Ламбри 24':g0.kind==='panel'?'Панель':g0.thickness?'СП '+g0.thickness:g0.formula;
+          if(title)lines.push(title+(tempered?' зак.':''));
+        }
+        const chars=Math.max(1,...lines.map(t=>String(t).length));
+        const fs=Math.min(limit,r.w/(chars*.65+.7),r.h/(1.35*lines.length+1));
+        return {lines,fs,x:r.x+r.w/2,y:r.y+r.h/2};
+      });
     }
     const partsOf = (c) => c.parts || [{ rect: c.glazing, glass: c.glass || {} }];
     const opening = (c) => (c.sash ? c.awning ? openingLines('tilt',c.glazing).map(([x,y,u,v])=>[x,v,u,y]) : openingLines(c.type, c.glazing) : []);
@@ -1737,7 +1768,7 @@ export default {
       const [l,t,r,s] = next.split(' ').map(Number);
       zoomBox.value = c && d ? [l+(x-a)*r/c, t+(y-b)*s/d, w*r/c, h*s/d].join(' ') : null;
     });
-    return { pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
+    return { sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       svg, drag, isDragged, offsetOf, startDrag, dragInfo, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,

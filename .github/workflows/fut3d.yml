@@ -1,0 +1,38 @@
+name: AL
+on:
+  push:
+    branches: [work/clear-drawings]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          php -l server/Controllers/CuttingController.php
+          php -l server/Controllers/PurchaseController.php
+          php -l server/Project67.php
+          php -l server/Controllers/CrmController.php
+          node --check client/js/components/Raskon67.js
+          node --check client/js/views/OrderView.js
+          node --check client/js/views/OrdersView.js
+          php -l server/Controllers/FileController.php
+          npm install --prefix /tmp/vue three@0.170.0 gltf-validator @vue/compiler-dom@3.5.21 --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'NODE'
+          import {compile} from '/tmp/vue/node_modules/@vue/compiler-dom/index.js';
+          import {readFileSync,existsSync} from 'node:fs';
+          for(const file of ['views/DrawingView','components/SashAssembly','views/ConstructorView','components/WindowDrawing','components/GripPanel','views/CatalogView','views/JobsView','views/JobView','views/HrView','views/OrderView','views/OrdersView','components/Raskon67','components/FuturButton','components/FuturStage','components/MaterialPhoto','views/HwKitsView','components/EditableTable']){
+            if(!existsSync('client/js/'+file+'.js'))continue;
+            const src=readFileSync('client/js/'+file+'.js','utf8');
+            const tpl=[...src.matchAll(/template:\s*\x60([^]*?)\x60/g)].sort((a,b)=>b[1].length-a[1].length)[0];
+            new Function(compile(tpl[1]).code);console.log('Compiled',file,tpl[1].length);
+          }
+          NODE
+          node --check client/js/views/DrawingView.js
+          node --check client/js/components/WindowDrawing.js
+          node tests/drawing-menu.mjs
+          node tests/facade-grid.mjs
+          node tests/alu-window.mjs

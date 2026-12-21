@@ -5642,7 +5642,10 @@ final class Engine
                 && str_starts_with($this->sys['code']??'','AH-MQMK50-') && empty($this->c['root']['join'])
                 && $r['per']==='bar_fac_press') {
                 $this->kitUsage[$r['id']] = round(array_sum($this->bars['fac_press'])/1000,3);
-                if (empty($a['whip_len'])) $a['whip_len']=$this->roles['fac_press'][0]['whip_len'] ?: 6000;
+                $pressArt=$this->roles['fac_press'][0];
+                if (empty($a['whip_len'])) $a['whip_len']=CutOptimizer::whipFor($pressArt,$this->set);
+                $a['paired_like']='fac_press';
+                $a['saw_system']=$this->sys['id'];
                 foreach ($this->bars['fac_press'] as $length)
                     $this->profileArticle($a,$length,'Термомост по прижиму',false,90);
                 continue;
@@ -6553,7 +6556,7 @@ final class Engine
             $pieces = $entry['pieces'];
             $whip = CutOptimizer::whipFor($a, $this->set);
             $isReinf = str_starts_with((string)($a['role'] ?? ''), 'reinf_');
-            $def = CutOptimizer::pairedRole($this->set, $a['role'] ?? null, $a['system_id'] ?? null);
+            $def = CutOptimizer::pairedRole($this->set, $a['paired_like'] ?? $a['role'] ?? null, $a['saw_system'] ?? $a['system_id'] ?? null);
             $v = $own[(int)$a['id']] ?? null;
             $pp = is_numeric($v) && in_array((int)$v, [1, 2], true) ? (int)$v : null;
             $cutKerf = $isReinf ? (float)($this->set['saw_kerf_reinf'] ?? $kerf) : $kerf;
@@ -6573,6 +6576,7 @@ final class Engine
                 'kerf' => $cutKerf, 'trim' => $trim, 'trim_end' => $trimEnd]
                 // алюминий: габарит сечения и масса метра — в подпись под сечением на чертеже
                 + $this->ahStock($a, $whip)
+                + array_intersect_key($a,['paired_like'=>1,'saw_system'=>1])
                 + (($this->sys['material'] ?? 'pvc') === 'alu' ? array_filter(['dims' => (string)($a['dims'] ?? ''), 'kg_m' => (float)($a['weight_kg_m'] ?? 0)]) : []);
         }
         usort($out, [CutOptimizer::class, 'byRole']);

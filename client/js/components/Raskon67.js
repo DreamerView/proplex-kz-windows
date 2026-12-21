@@ -1,10 +1,20 @@
 import {api} from '../api.js';
 
 export default {
-  props:['order'],
-  data:()=>({busy:false,err:'',rows:[],only:false}),
+  props:['order','editable'],emits:['updated'],
+  data:()=>({busy:false,notice:'',err:'',rows:[],only:false}),
   methods:{
     fmt(n){return n==null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:3})},
+    async refresh(){
+      if(!this.editable || this.busy)return;
+      this.busy=true;this.notice='';this.err='';this.rows=[];
+      try{
+        const {data}=await api.recalcOrder(this.order.id);
+        this.notice='Проверено '+data.items+' · обновлено '+data.changed.length+' · ошибок '+data.errors.length;
+        this.err=data.errors.map(e=>e.name+' — '+e.error).join(' · ');
+        this.$emit('updated');
+      }catch(e){this.err=e.message}finally{this.busy=false}
+    },
     async compare(){
       this.busy=true;this.err='';this.rows=[];
       try{
@@ -26,7 +36,7 @@ export default {
             const r=line(thermal?'Термомост_32':l.sku||l.name,l.unit);
             if(thermal)r.alias='AH-FAC-TERMO · проверить тип';
             if(l.sku==='XJ-75K08-1.4')r.alias='Сверить с XJ-75K08';
-            r.notes.add(l.name);
+            r.notes.add(l.name+(l.note?' · '+l.note:''));
             r.net=(r.net||0)+Number(l.qty);
             r.qty=(r.qty||0)+Number(l.whips!=null?l.to_order:l.qty);
           }
@@ -47,6 +57,8 @@ export default {
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px">
         <b>RasKon · 21.12 · 53 строки</b>
         <button class="btn btn--sm" type="button" @click="compare" :disabled="busy">{{busy?'Считаю…':'Сверить расход №67'}}</button>
+        <button v-if="editable && order.status==='draft'" class="btn btn--sm btn--ghost" type="button" :disabled="busy" @click="refresh">Пересчитать и сохранить цены черновика</button>
+        <small aria-live="polite">{{notice}}</small>
         <label v-if="rows.length"><input type="checkbox" v-model="only"> Только расхождения и вопросы</label>
       </div>
       <small>Окна и двери · 593 шт. · 3 793,945 м²　 Фасады · 200 шт. · 2 819,395 м²　 Исключён №55 · 13,4 м²</small>

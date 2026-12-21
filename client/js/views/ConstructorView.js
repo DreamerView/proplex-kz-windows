@@ -1,3 +1,4 @@
+import {crossPlan,insertCross} from '../drawingMenu.js';
 import {expanderPreview} from '../profileIcons.js';
 import {hasThickSide,funke70,jointFits,sameBlockSeries} from '../connectorSections.js';
 import { planBars } from '../cutPlan.js';
@@ -499,7 +500,7 @@ export default {
         <system-trial v-if="trial" v-bind="trial" @close="trial = null" @refresh="refreshAll(false)"/>
         <dialog ref="workstation" class="fg-modal" :class="{'check-dialog':panel==='issues'}" @close="panel='size'" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
           <div class="fg-content">
-            <header><strong id="fg-title">{{panel==='issues'?'Проверка расчёта':panel==='axes'?'Выбрать всю ось':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
+            <header><strong id="fg-title">{{panel==='issues'?'Проверка расчёта · '+issueCount:panel==='axes'?'Выбрать всю ось':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
             <template v-if="panel==='issues'">
               <manuals v-if="isAluSystem" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
         <p v-if="draftError" role="alert" class="alert alert--error stage-err">{{ draftError }}</p>
@@ -510,42 +511,53 @@ export default {
         <p v-else-if="hint" class="alert stage-err stage-hint">{{ hint }} <button type="button" class="link-btn" @click="hint = ''">понятно</button></p>
 
 
-              <article v-for="row in checkRows" :key="row.text" :class="{'fac-compare':row.a}">
+              <small v-if="checkRows.some(r=>r.a)" class="fc-note">Оценка по ветру. Перед изготовлением проверьте опоры, массу стекла и соединения.</small>
+              <article v-for="row in issueCards" :key="row.text" class="review-card">
                 <template v-if="row.a">
-                  <strong>{{facScope(row.a)}}</strong>
-                  <div class="fc-current">
-                    <small>Сейчас · {{row.a.role==='frame'?'стойка':'ригель'}}</small>
-                    <b>{{row.a.from}} · {{row.a.dims.replace('.',',')}} мм</b>
-                    <span>{{facInfo(row.a,row.a.check.j)}}{{row.a.check.source==='analog'?' · J по аналогу':row.a.check.source==='box'?' · J по габариту':''}}</span>
+                  <div class="fc-title">
+                    <strong>{{row.cases.length>1 ? (row.a.role==='frame'?'Стойки':'Ригели')+' · осей '+row.cases.length : facScope(row.a)}}</strong>
+                    <span>{{row.a.from}} · {{row.a.dims.replace('.',',')}} мм · J {{facNum(row.a.check.j)}} см⁴{{row.a.check.source==='analog'?' (аналог)':row.a.check.source==='box'?' (оценка)':''}}</span>
                   </div>
-                  <div>Прогиб <b>{{facNum(row.a.check.defl)}} мм</b> при допуске {{facNum(row.a.check.limit)}} мм. Нужно <b>J ≥ {{facNum(row.a.need)}} см⁴</b>.</div>
-                  <details><summary>Условия расчёта и оси ({{row.messages.length}})</summary>
-                    <div v-for="msg in row.messages" :key="msg" class="fc-case">
-                      <span>{{msg}}</span>
-                      <button v-if="issueSel(msg)!=null" type="button" class="link-btn" @click="workstation.close();goIssue(msg)">Показать на чертеже</button>
-                    </div>
-                  </details>
-                  <template v-if="row.a.options.length">
-                    <b>На что заменить · {{row.a.options.length}}</b>
-                    <span v-if="row.a.role==='mullion' && row.a.system!=='GF50-STD'">Варианты ниже — стойки в роли ригеля. Согласуйте узел и крепления.</span>
-                    <div class="fc-options">
-                      <div v-for="o in row.a.options" :key="o.sku" class="fc-pick">
-                        <div><b>{{o.sku}} · {{o.dims.replace('.',',')}} мм</b>
-                          <small>{{facInfo(o,o.j)}}{{o.analog?' · J по аналогу':''}}</small>
-                        </div>
-                        <button type="button" class="btn btn--sm" :disabled="orderLocked || busy || stale || !!error" :aria-label="'Заменить '+row.a.from+' на '+o.sku+' · '+facScope(row.a)" @click.stop="applyFacChoice(row.text,o.sku)">Заменить</button>
-                      </div>
-                    </div>
-                    <small>Подбор по ветровому прогибу. Проверьте опоры, вес стекла и соединения.</small>
-                  </template>
-                  <p v-else>Нет доступной замены с требуемым J и необходимыми соединителями. Проверьте пролёт и схему опор.</p>
+                  <div v-for="r in row.cases" :key="r.text" class="fc-measure">
+                    <b>{{r.a.check.axis[0]==='v'?'X':'Y'}} {{facNum(r.a.check.axis.slice(1))}} мм</b>
+                    <span>Прогиб <strong>{{facNum(r.a.check.defl)}}</strong> при норме {{facNum(r.a.check.limit)}} мм</span>
+                    <span>Нужно J ≥ {{facNum(r.a.need)}} см⁴</span>
+                    <button v-if="!orderLocked && reviewAxes.has(r.a.check.axis)" type="button" class="link-btn" @click="reviewAxis(r.a.check.axis)">Изменить ось</button>
+                    <button v-else-if="issueSel(r.text)!=null" type="button" class="link-btn" @click="workstation.close();goIssue(r.text)">На чертеже</button>
+                  </div>
+                  <div class="fc-action" v-if="row.a.options.length">
+                    <b>Заменить на</b>
+                    <select :aria-label="'Замена · '+facScope(row.a)" :value="reviewPick(row.a).sku" @change="reviewChoices[row.a.group]=$event.target.value">
+                      <option v-for="o in row.a.options" :key="o.sku" :value="o.sku">{{o.sku}} · {{o.dims.replace('.',',')}} мм · {{facInfo(o,o.j)}}{{o.analog?' (аналог)':''}}</option>
+                    </select>
+                    <button type="button" class="btn btn--sm" :disabled="orderLocked || busy || stale || !!error" @click.stop="applyFacChoice(row.text,reviewPick(row.a).sku)">Заменить</button>
+                    <small v-if="row.a.role==='mullion' && row.a.system!=='GF50-STD'">Стойка в роли ригеля. Согласуйте узел и крепления.</small>
+                  </div>
+                  <div class="fc-action" v-else>
+                    <span><b>Подходящей замены нет.</b> {{row.a.role==='frame'?'Уменьшите шаг стоек или согласуйте дополнительную опору.':'Сократите пролёт ригеля, добавив стойку.'}} Затем проверьте новый прогиб.</span>
+                    <button v-if="!orderLocked" type="button" class="btn btn--sm" @click="reviewGrid">Изменить сетку</button>
+                  </div>
                 </template>
                 <template v-else>
                   <b>{{row.text.includes('[j:') ? 'Стык · '+row.text.split('] ').slice(1).join('] ') : row.text}}</b><p>{{issueHelp(row.text)}}</p>
+                </template>
+                <div class="review-links">
+                  <template v-if="!row.a">
                   <button type="button" class="btn btn--sm" @click.stop="fixIssue(row.text)">{{issueAction(row.text)[1]}}</button>
                   <button v-if="issueSel(row.text)!=null && issueAction(row.text)[0]!=='draw' && issueAction(row.text)[0]!=='price'" type="button" class="btn btn--sm" @click="workstation.close(); goIssue(row.text)">Показать на чертеже</button>
-                </template>
+                  </template>
+                  <button v-else type="button" class="link-btn" :aria-expanded="!!expandedChecks[row.text]" @click="expandedChecks[row.text]=!expandedChecks[row.text]">{{expandedChecks[row.text]?'Скрыть расчёт':'Условия расчёта'}}</button>
                 <a v-for="link in settingsFor(row.text)" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
+                </div>
+                <div v-if="row.a && expandedChecks[row.text]" class="review-more">
+                  <b>{{facInfo(row.a,row.a.check.j)}}</b>
+                  <template v-for="r in row.cases" :key="r.text">
+                    <div v-for="msg in r.messages" :key="msg" class="fc-case">
+                      <span>{{msg}}</span>
+                      <button v-if="issueSel(msg)!=null" type="button" class="link-btn" @click="workstation.close();goIssue(msg)">Показать на чертеже</button>
+                    </div>
+                  </template>
+                </div>
               </article>
               <button v-if="error || draftError || hint" type="button" class="btn" @click="fixIssue(error||draftError||hint)">{{issueAction(error||draftError||hint)[1]}}</button>
               <a v-for="link in settingsFor(error||draftError||hint)" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
@@ -676,10 +688,10 @@ export default {
           </div>
           <span v-if="geo?.facade_splices?.length" class="ag-check">Стыков стоек {{geo.facade_splices.length}} · проверить крепления</span>
           <manuals v-if="isAluSystem" :key="'docs'+curSys?.code" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
-            <dora-catalog v-if="curSys?.brand==='Dora'" :key="curSys.code" :code="curSys.code" :extras="c.extras" :locked="orderLocked" :cost="canCost" @choose="(key,sku)=>c.extras[key]=sku"></dora-catalog>
+            <dora-catalog class="review-dora" v-if="curSys?.brand==='Dora'" :key="curSys.code" :code="curSys.code" :extras="c.extras" :locked="orderLocked" :cost="canCost" @choose="(key,sku)=>c.extras[key]=sku"></dora-catalog>
           <div v-if="isFacadeSystem && !orderLocked" class="ag-grid">
             <small v-if="mqDesign && c.height>6000" class="ag-check">Укажите стыки по проекту. Проверьте опоры и статику.</small>
-            <label v-if="mqDesign && c.height>6000" class="mq-line">Стыки от низа, мм <input type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @input="saveDesign('levels',$event.target.value)"></label>
+            <label v-if="mqDesign && c.height>6000" class="mq-line">Стыки от низа, мм <input data-splice type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @input="saveDesign('levels',$event.target.value)"></label>
             <button type="button" v-if="c.root.split && !c.root.join" @click="editAxis">Сдвинуть ось без замены полей</button>
             <small v-if="spliceInfo">{{spliceInfo}}</small>
             <div class="fg-builder">
@@ -716,7 +728,7 @@ export default {
             <button v-if="mqDesign" type="button" @click="nodeEdit=!nodeEdit;workstation.close()">{{nodeEdit?'Скрыть узлы':'Выбрать узел на чертеже'}}</button>
             
             <template v-if="mqDesign">
-              <label v-if="c.height<=6000" class="mq-line">Стыки от низа, мм <input type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @input="saveDesign('levels',$event.target.value)"></label>
+              <label v-if="c.height<=6000" class="mq-line">Стыки от низа, мм <input data-splice type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @input="saveDesign('levels',$event.target.value)"></label>
               <label>Профиль <select v-model="axisPick" aria-label="Ось профиля">
                 <option value="v">Все стойки</option><option value="h">Все ригели</option>
                 <option v-for="bar in axes" :key="bar.axis_key" :value="bar.axis_key">{{bar.dir==='v'?'Стойка X':'Ригель Y'}} {{bar.axis}} мм · {{bar.sku}} {{bar.dims?.replace("x"," × ")}} мм</option>
@@ -991,31 +1003,71 @@ export default {
         <!-- Правая кнопка: импост в точке щелчка или деление рамы на блоки через соединитель -->
         <div v-if="ctx" class="ctx-back" @mousedown.self="ctx = null" @contextmenu.prevent="ctx = null">
           <div class="ctx" ref="ctxBox" :style="{ left: ctx.left + 'px', top: ctx.top + 'px' }" role="menu">
-            <div class="ctx__head"><b>Здесь</b><small>{{ ctx.x }} мм слева · {{ ctx.y }} мм сверху</small>
-              <button type="button" class="ctx__x" title="Закрыть (Esc)" @click="ctx = null">✕</button></div>
-            <template v-if="ctx.mull">
-              <div class="ctx__label">{{ ctx.mull.inner ? 'Импост в створке' : 'Импост' }} {{ ctx.mull.dir === 'v' ? 'вертикальный' : 'горизонтальный' }} · L = {{ ctx.mull.len }} мм</div>
-              <button type="button" class="ctx__item ctx__item--danger" @click="ctxRemoveMullion"
-                      :title="ctx.mull.inner ? 'Заполнение створки снова станет целым (или сольются две соседние части)' : 'Соседние части сольются в одну'">✕ Удалить импост</button>
+            <div class="ctx__head"><b>{{ctx.title}}</b><small>X {{ctx.x}} · Y {{ctx.y}} мм</small>
+              <button type="button" class="ctx__x" aria-label="Закрыть меню" @click="ctx=null">✕</button></div>
+            <template v-if="ctx.joint">
+              <div class="ctx-info">{{ctx.joint.sku}} · {{ctx.joint.name}} · зазор {{ctx.joint.dir==='v'?ctx.joint.w:ctx.joint.h}} мм</div>
+              <button type="button" class="ctx__item" @click="openJointModal(ctx.jointKey);ctx=null">Заменить соединитель или настроить стык</button>
+              <details @toggle="fitCtx"><summary>Убрать соединение…</summary>
+                <small>Останется только первый блок этой группы. Остальные блоки будут удалены.</small>
+                <button type="button" class="ctx__item ctx__item--danger" @click="unjoin();ctx=null">Оставить первый блок</button>
+              </details>
             </template>
-            <template v-if="ctxProf">
-              <div class="ctx__label">{{ ctxProf.title }}</div>
+            <template v-else>
+            <div v-if="ctx.bar" class="ctx-info"><b>{{ctx.bar.sku}} · {{ctx.bar.dims}}</b> · длина {{facNum(ctx.bar.len)}} мм</div>
+            <div v-else-if="ctx.mull" class="ctx-info">{{ctx.mull.dir==='v'?'Вертикальный':'Горизонтальный'}} · длина {{ctx.mull.len}} мм</div>
+            <div v-else-if="ctx.cell!=null" class="ctx-info">Поле {{ctx.cw}} × {{ctx.ch}} мм · {{ctx.fill}}</div>
+            <div class="ctx-row" v-if="ctx.bar">
+              <button type="button" class="ctx__item" @click="inspectPart(ctx.bar,true);ctx=null">Сечение и данные</button>
+              <button type="button" class="ctx__item" @click="ctxProfile">Заменить профиль…</button>
+            </div>
+            <button v-if="ctx.bar && ctx.move" type="button" class="ctx__item" @click="editAxis();ctx=null">Изменить или объединить ось</button>
+            <details v-if="ctx.plan" @toggle="fitCtx">
+              <summary>{{ctx.plan.fields ? (ctx.plan.dir==='h'?'Разделить стойку ригелем':'Разделить ригель стойкой') : 'Сквозной профиль в узле'}}…</summary>
+              <small v-if="ctx.plan.fields">Два соседних поля разделятся по {{ctx.plan.dir==='h'?'Y':'X'}} {{ctx.plan.at}} мм.</small>
+              <small>Выберите непрерывный профиль. До изготовления согласуйте узел, крепления и нагрузки.</small>
+              <div class="ctx-row">
+                <button type="button" class="ctx__item" v-for="d in ['v','h']" :key="d" :disabled="ctx.plan.through===d" @click="ctxCross(d)">{{d==='v'?'Цельная стойка':'Цельный ригель'}}{{ctx.plan.through===d?' ✓':''}}</button>
+              </div>
+            </details>
+            <small v-else-if="ctx.bar && ctx.move && lineMode">Для поперечины выберите точку между двумя глухими полями не ближе 230 мм от края каждого.</small>
+            <button v-if="ctx.bar && ctx.bar.dir==='v' && mqDesign" class="ctx__item" type="button" @click="ctxLevels">Стыки всех стоек по высоте…</button>
+            <template v-if="ctx.mull">
+              <button v-if="!isFacadeSystem" type="button" class="ctx__item" @click="ctx.mull.inner?centerInner():centerMullion();ctx=null">Поставить по центру</button>
+              <details @toggle="fitCtx"><summary class="ctx-remove">Удалить {{ctx.mull.inner?'внутренний импост':isFacadeSystem?(ctx.mull.dir==='v'?'стойку':'ригель'):'импост'}}…</summary>
+                <small>Соседние поля объединятся. Вложенные деления и заполнения могут быть удалены.</small>
+                <button type="button" class="ctx__item ctx__item--danger" @click="ctxRemoveMullion">Удалить и объединить</button>
+              </details>
+            </template>
+            <details v-if="ctxProf && !isFacadeSystem" @toggle="fitCtx"><summary>Заменить · {{ctxProf.title}}</summary>
               <div class="ctx__profs">
                 <button v-for="(a, k) in ctxProf.list" :key="a.id" type="button" class="ctx__item ctx__prof" :class="{ 'is-on': a.id === ctxProf.cur }" @click="setProf(a.id)"
                         :title="a.name + (a.note ? ' — ' + a.note : '') + (k === 0 ? ' (профиль системы по умолчанию)' : '')">
                   <b>{{ a.sku }}</b><small>{{ a.dims }}<template v-if="a.note"> · {{ a.note }}</template></small></button>
               </div>
-            </template>
-            <template v-if="ctx.cell != null && !ctx.mull">
-              <div class="ctx__label">{{ isFacadeSystem ? 'Добавить в этой точке' : 'Импост в этой точке' }}</div>
+            </details>
+            <template v-if="ctx.cell != null && !ctx.mull && !ctx.bar">
+              <button type="button" class="ctx__item" @click="openCellModal(ctx.cell);ctx=null">Настройки и замена заполнения</button>
+              <details v-if="ctx.sash && !isFacadeSystem" @toggle="fitCtx"><summary>Импост внутри створки…</summary>
+                <small>Делится только заполнение. Створка остаётся одной.</small>
+                <button type="button" v-if="ctx.inner" class="ctx__item" @click="ctxInner('')">Изменить внутреннее деление</button>
+                <div v-else class="ctx-row"><button v-for="d in ['v','h']" :key="d" type="button" class="ctx__item" @click="ctxInner(d)">{{d==='v'?'Вертикально':'Горизонтально'}} пополам</button></div>
+              </details>
+              <details v-if="!ctx.hole" @toggle="fitCtx"><summary>{{isFacadeSystem?'Добавить стойку или ригель':'Разделить поле импостом'}}…</summary>
+                <small>{{ctx.sash?'Створка останется слева или сверху, второе поле станет глухим.':'В пределах одной рамы.'}}</small>
+                <label class="ctx-half"><input type="checkbox" v-model="ctx.half"> Поровну вместо точки нажатия</label>
               <div class="ctx__pair">
-                <button type="button" class="ctx__tile" @click="ctxMullion('v')" :title="'Вертикальный импост: ячейка делится на ' + ctx.lx + ' и ' + (ctx.cw - ctx.lx) + ' мм'">
-                  <span class="ctx__pic" v-html="splitIcon('v', 2)"></span><span>{{ isFacadeSystem ? 'Стойка' : 'Вертикальный' }}<small>{{ ctx.lx }} | {{ ctx.cw - ctx.lx }}</small></span></button>
-                <button type="button" class="ctx__tile" @click="ctxMullion('h')" :title="'Горизонтальный импост: ячейка делится на ' + ctx.ly + ' и ' + (ctx.ch - ctx.ly) + ' мм'">
-                  <span class="ctx__pic" v-html="splitIcon('h', 2)"></span><span>{{ isFacadeSystem ? 'Ригель' : 'Горизонтальный' }}<small>{{ ctx.ly }} / {{ ctx.ch - ctx.ly }}</small></span></button>
+                <button type="button" class="ctx__tile" @click="ctxMullion('v')" :title="'Вертикальный импост: ячейка делится на ' + (ctx.half?Math.round(ctx.cw/2):ctx.lx) + ' и ' + (ctx.cw - (ctx.half?Math.round(ctx.cw/2):ctx.lx)) + ' мм'">
+                  <span class="ctx__pic" v-html="splitIcon('v', 2)"></span><span>{{ isFacadeSystem ? 'Стойка' : 'Вертикальный' }}<small>{{ (ctx.half?Math.round(ctx.cw/2):ctx.lx) }} | {{ ctx.cw - (ctx.half?Math.round(ctx.cw/2):ctx.lx) }}</small></span></button>
+                <button type="button" class="ctx__tile" @click="ctxMullion('h')" :title="'Горизонтальный импост: ячейка делится на ' + (ctx.half?Math.round(ctx.ch/2):ctx.ly) + ' и ' + (ctx.ch - (ctx.half?Math.round(ctx.ch/2):ctx.ly)) + ' мм'">
+                  <span class="ctx__pic" v-html="splitIcon('h', 2)"></span><span>{{ isFacadeSystem ? 'Ригель' : 'Горизонтальный' }}<small>{{ (ctx.half?Math.round(ctx.ch/2):ctx.ly) }} / {{ ctx.ch - (ctx.half?Math.round(ctx.ch/2):ctx.ly) }}</small></span></button>
               </div>
+              </details>
             </template>
-            <template v-if="!funke70(curSystem)"><div class="ctx__label ctx__label--row"><span>Разделить на блоки</span>
+            <details v-if="!funke70(curSystem) && !ctx.mull?.inner && !c.shape?.type" @toggle="fitCtx">
+              <summary>Два блока через соединитель…</summary>
+              <small>Две отдельные рамы. При наличии деления используется ближайшая основная ось. Выберите направление и соединитель.</small>
+            <div class="ctx__label ctx__label--row"><span>Разделить на блоки</span>
               <span class="ctx__seg">
                 <button type="button" :class="{ 'is-on': ctx.dir === 'v' }" @click="ctx.dir = 'v'" title="Соединитель вертикально — левый и правый блок">‖ рядом</button>
                 <button type="button" :class="{ 'is-on': ctx.dir === 'h' }" @click="ctx.dir = 'h'" title="Соединитель горизонтально — верхний и нижний блок">═ друг над другом</button>
@@ -1029,7 +1081,7 @@ export default {
             </div>
             <div class="ctx__conns">
               <div v-for="a in connectors" :key="a.id" class="ctx-joint" @mouseenter="ctxPrev=a.id">
-              <button type="button" class="ctx__conn"  :class="{ 'is-prev': ctxPrevArt === a }" @click="ctxSplit(ctx.dir, a.id)" @mouseenter="ctxPrev = a.id" @focus="ctxPrev = a.id"
+              <button type="button" class="ctx__conn" :disabled="ctx.dir==='h' && turnsBlocks(a)"  :class="{ 'is-prev': ctxPrevArt === a }" @click="ctxSplit(ctx.dir, a.id)" @mouseenter="ctxPrev = a.id" @focus="ctxPrev = a.id"
                       :title="a.name + (pgap(a) ? ' — зазор между рамами ' + pgap(a) + ' мм' : '') + (+a.conn_engage ? ', рама заходит на ' + +a.conn_engage + ' мм' : '') + (turnsBlocks(a) ? ' · ставится только между блоками рядом' : '')">
                 <span class="ctx__ci" v-html="a.conn_kind==='bridge'?splitIcon(ctx.dir,2):connElementIcon(a.conn_kind, a)"></span>
                 <span class="ctx__cn"><b>{{ connMeta(a).name }}<span v-if="connMeta(a).note" class="ctx__note">{{ ' ' + connMeta(a).note }}</span></b>
@@ -1044,13 +1096,14 @@ export default {
               <p v-if="!connectors.length" class="muted small">Соединителей нет — добавьте их в «Материалы и цены → Доборы и соединители».</p>
             </div>
             <span class="ctx__adapter" v-if="autoAdapter(ctxPrevArt)">Адаптеры {{autoAdapter(ctxPrevArt).sku}} × 2</span>
-            </template><div class="ctx__foot">
+            </details>
+            <div class="ctx__foot">
               <button v-if="ctx.hole && !orderLocked" type="button" class="ctx__item" :title="'Шаблон из каталога встанет отдельным изделием размером с проём в свету ' + ctx.hole.w + ' × ' + ctx.hole.h + ' мм, системой ближайшей глубины к фасаду'" @click="openAttach('hole')">🚪 Вставить дверь или окно в проём…</button>
               <span v-if="!funke70(curSystem) && !c.shape?.type && !orderLocked" class="ctx__add" title="Шаблон из каталога встанет рядом отдельным блоком через соединитель — той же высоты (сверху — той же ширины)">
                 Добавить блок: <button type="button" class="ctx__item" @click="openAttach('l')">◧ слева</button><button type="button" class="ctx__item" @click="openAttach('r')">◨ справа</button><button type="button" class="ctx__item" @click="openAttach('t')">⬒ сверху</button></span>
-              <button v-if="ctx.cell != null" type="button" class="ctx__item" @click="openCellModal(ctx.cell); ctx = null">⚙ Настройки ячейки</button>
-              <button type="button" class="ctx__item" @click="select('*'); ctx = null">▭ Изделие целиком</button>
             </div>
+            </template>
+            <button type="button" class="ctx__item ctx-all" @click="select('*');ctx=null">Изделие целиком</button>
           </div>
         </div>
 
@@ -4953,6 +5006,29 @@ export default {
       }
       return rows;
     });
+    const reviewChoices=reactive({}),expandedChecks=reactive({});
+    const reviewPick=a=>a.options.find(o=>o.sku===reviewChoices[a.group])||a.options[0];
+    const issueCards=computed(()=>{
+      const cards=[],same=new Map();
+      for(const r of checkRows.value){
+        const a=r.a;
+        const id=a && !a.options.length && [a.system,a.role,a.from,a.check.j,a.check.source].join('|');
+        if(id && same.has(id)){same.get(id).cases.push(r);continue;}
+        const card={...r,cases:[r]};
+        cards.push(card);
+        if(id)same.set(id,card);
+      }
+      return cards;
+    });
+    const reviewAxes=computed(()=>new Set(panel.value==='issues' && isFacadeSystem.value ? facadeAxes(c.value)?.list.map(x=>x.key) : []));
+    function reviewAxis(key){
+      if(!reviewAxes.value.has(key)||orderLocked.value)return;
+      showPanel('axes');chooseAxis(key);
+    }
+    function reviewGrid(){
+      showPanel('size');
+      nextTick(()=>workstation.value?.querySelector('.fg-builder')?.scrollIntoView({block:'center'}));
+    }
     function facScope(a){
       if(a.system==='GF50-STD')return a.role==='frame'?'Все стойки изделия':'Все ригели изделия';
       return (a.role==='frame'?'Стойки по оси X ':'Ригели по оси Y ')+facNum(a.group.slice(1))+' мм';
@@ -4970,6 +5046,8 @@ export default {
       }
     }
     function issueHelp(w){
+      if(/Петли выбраны отдельно/i.test(w))return 'Сверьте цвет петель с комплектом. Для разных цветов уточните цену у поставщика.';
+      if(/артикулы-ориентиры/i.test(w))return 'Сверьте список с прайсом поставщика и исправьте артикулы и цены в справочнике.';
       if(w.includes('[j:'))return 'Откройте именно этот стык. Общий размер сохранится, изменится размер крайнего блока.';
       if(w.includes('верхнеподвесная'))return 'Ручка снизу из помещения. Уточните монтажный зазор и допустимую массу по каталогу.';
       if(w.includes('Ламбри'))return 'Проверьте фактическую массу в карточке заполнения 24 мм.';
@@ -6578,6 +6656,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     }
     /** «Удалить импост» из меню правой кнопки — так же, как кнопка «✕ Убрать» у выбранного импоста. */
     function ctxRemoveMullion() {
+      if(orderLocked.value||busy.value||stale.value)return;
       const key = ctx.value?.mull?.key;
       ctx.value = null;
       if (!key) return;
@@ -6653,28 +6732,79 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const geo = r ? { lx: snap(e.x - r.x), ly: snap(e.y - r.y), cw: Math.round(r.w), ch: Math.round(r.h) } : {};
       // Щелчок по импосту (рамы или в створке) — в меню «Удалить импост», сам импост подсвечивается выбором
       const mull = mullionAt(e.x, e.y);
-      if (mull) select(mull.key);
-      // Проём фасада (ячейка без заполнения) — размер в свету для «Вставить дверь или окно в проём»
-      const hole = cell?.void ? { w: Math.round(cell.light?.w || cell.w), h: Math.round(cell.light?.h || cell.h) } : null;
-      ctx.value = { ...e, ...geo, cell: r ? cell.path : null, mull, hole, steelById:{}, dir, left: e.clientX, top: e.clientY };
-      ctxPrev.value = null;
-      // После отрисовки — по реальному размеру меню, чтобы оно целиком помещалось в окне
-      const fit = () => {
-        const el = ctxBox.value;
-        if (!el || !ctx.value) return;
-        // offset-размеры — без учёта анимации появления (scale), иначе меню «короче» и вылезает за низ
-        const w = el.offsetWidth, h = el.offsetHeight;
-        ctx.value.left = Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8));
-        ctx.value.top = Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8));
-      };
-      // сразу после отрисовки и ещё раз через кадр — когда картинки соединителей уже разложены
-      nextTick(() => { fit(); requestAnimationFrame(fit); });
+      if(orderLocked.value||busy.value||stale.value||error.value)return;
+      const g=result.value?.geometry;
+      const inside=(b,pad=0)=>e.x>=b.x-pad && e.x<=b.x+b.w+pad && e.y>=b.y-pad && e.y<=b.y+b.h+pad;
+      const joint=g?.connectors?.find(j=>inside(j,4));
+      const jointKey=joint?'j:'+joint.path+':'+joint.i:null;
+      const bar=!joint && g?.facade_bars?.filter(b=>inside(b,1)).sort((a,b)=>Number(b.dir===mull?.dir)-Number(a.dir===mull?.dir))[0];
+      const move=bar && lineMode.value && facadeAxes(c.value)?.list.some(a=>a.key===bar.axis_key);
+      const plan=move?crossPlan(c.value,bar,e.x,e.y,g.cells,g.facade_nodes||[]):null;
+      const title=joint?'Соединитель':bar?(bar.dir==='v'?'Стойка X ':'Ригель Y ')+bar.axis+' мм':mull?(mull.inner?'Импост створки':'Импост'):cell?.sash?'Створка '+cell.sash.n:cell?.void?'Проём':cell?'Заполнение':'Рама';
+      batch.value=null;multi.value=[];multiM.value=[];multiU.value=[];
+      if(joint)selected.value=jointKey;
+      else if(mull)selected.value=mull.key;
+      else if(cell)selected.value=cell.path;
+      if(bar)axisPick.value=bar.axis_key;
+      const hole=cell?.void ? {w:Math.round(cell.light?.w||cell.w),h:Math.round(cell.light?.h||cell.h)}:null;
+      const node=cell && getNode(c.value.root,cell.path);
+      const fill=cell?.void?'без заполнения':catalog.value.glass.find(a=>+a.id===+(node?.glass_id||c.value.glass_id))?.name||'по изделию';
+      ctx.value={...e,...geo,cell:r?cell.path:null,mull,hole,steelById:{},dir:mull?.dir||dir,left:e.clientX,top:e.clientY,
+        joint,jointKey,title,bar,move,plan,sash:!!cell?.sash,inner:!!node?.inner,fill,half:false};
+      ctxPrev.value=null;
+      nextTick(fitCtx);
+    }
+    function fitCtx(){
+      const el=ctxBox.value,x=ctx.value;
+      if(!el||!x)return;
+      x.left=Math.max(8,Math.min(x.clientX,window.innerWidth-el.offsetWidth-8));
+      x.top=Math.max(8,Math.min(x.clientY,window.innerHeight-el.offsetHeight-8));
+    }
+    function ctxProfile(){
+      const bar=ctx.value.bar;
+      ctx.value=null;
+      showPanel('size');
+      nextTick(()=>{
+        const box=workstation.value;
+        const details=box.querySelector('.review-dora');
+        if(details)details.open=true;
+        const target=details?.querySelectorAll('select')[bar.dir==='v'?0:1] || box.querySelector('[aria-label="Ось профиля"]');
+        target?.scrollIntoView({block:'center'});target?.focus();
+      });
+    }
+    function ctxLevels(){
+      ctx.value=null;showPanel('size');
+      nextTick(()=>{const field=workstation.value.querySelector('[data-splice]');field?.scrollIntoView({block:'center'});field?.focus()});
+    }
+    function ctxInner(dir){
+      const path=ctx.value.cell;
+      ctx.value=null;
+      if(orderLocked.value||stale.value||busy.value)return;
+      const node=getNode(c.value.root,path);
+      if(!node)return;
+      if(dir && !node.inner){
+        const box=geo.value?.cells?.find(x=>x.path===path)?.glazing;
+        if(!box || (dir==='v'?box.w:box.h)<240){hint.value='Для двух частей заполнения нужно по 120 мм с каждой стороны.';return;}
+        node.inner={split:dir,sizes:[],children:[{},{}]};
+      }
+      openCellModal(path);cmTab.value='inner';
+    }
+    function ctxCross(dir){
+      const plan=ctx.value?.plan;
+      ctx.value=null;
+      if(!plan||!lineMode.value||orderLocked.value||stale.value||busy.value||error.value)return;
+      const cross={...design.value.cross,[plan.id]:dir};
+      if(plan.fields)c.value.root=insertCross(c.value.root,plan);
+      c.value.extras.facade_design={...design.value,system:curSys.value.code,cross};
+      selected.value='*';
+      nextTick(()=>{hint.value='Проверьте соединение в узле '+plan.id.replace('@',' × ')+' мм, крепления и передачу нагрузки.'});
     }
     /**
      * Импост в точке щелчка правой кнопкой. Если ячейка уже в ряду с тем же направлением — импост добавляется в этот ряд
      * (без лишней вложенности), иначе ячейка делится на две части. Части не меньше 230 мм.
      */
     function ctxMullion(dir) {
+      if(orderLocked.value||busy.value||stale.value)return;
       const e = ctx.value;
       ctx.value = null;
       hint.value = '';
@@ -6685,7 +6815,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if (!node || !r || node.split) return;
       if(isFacadeSystem.value && (node.sash!=='fixed' || geo.value?.cells?.length>=144)){hint.value='Выберите глухое поле. На фасаде допускается до 144 полей.';return;}
       const span = Math.round(dir === 'v' ? r.w : r.h);
-      const a = dir === 'v' ? e.lx : e.ly, b = span - a;
+      const a = e.half ? Math.round(span/2) : dir === 'v' ? e.lx : e.ly, b = span - a;
       const MIN = 230;
       if (a < MIN || b < MIN) {
         hint.value = `Импост сюда не встанет: части получатся ${a} и ${b} мм, а нужно не меньше ${MIN} мм. Щёлкните дальше от края.`;
@@ -6702,7 +6832,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         selected.value = path;
       } else {
         c.value.root = splitCell(c.value.root, path, dir, 2, span);
-        getNode(c.value.root, path).sizes = [a, b];
+        const splitNode=getNode(c.value.root,path);
+        splitNode.sizes = [a, b];
+        splitNode.children[1]={sash:'fixed',...(node.glass_id?{glass_id:node.glass_id}:{})};
         selected.value = (path === '' ? '' : path + '.') + 0;
       }
       multi.value = [];
@@ -6756,6 +6888,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         brief: true, turn, fs: turn ? 2.4 : ax > 0 || kind === 'bay' || kind === 'corner' ? 1.9 : 1.3, ext: turn ? 8 : 22 });
     });
     function ctxSplit(dir, articleId) {
+      if(orderLocked.value||busy.value||stale.value)return;
       const e = ctx.value;
       ctx.value = null;
       error.value = '';
@@ -8336,7 +8469,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

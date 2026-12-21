@@ -45,10 +45,14 @@ export default {
       <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
       <p v-else-if="loading" class="muted empty">Загрузка…</p>
       <p v-else-if="!jobs.length" class="muted empty">Заданий пока нет — нажмите «+ Новое задание» и отметьте заказы.</p>
-      <p v-else-if="!shownJobs.length" class="muted empty">{{ q ? 'Ничего не найдено по «' + q + '»' + (jf ? ' среди «' + JOB_NAMES[jf] + '»' : '') + '.' : 'Нет заданий в этом состоянии.' }}</p>
+      <p v-else-if="!shownJobs.length" class="muted empty"><button v-if="onlyLate" class="link-btn" @click="onlyLate=false">Нет просроченных заданий · показать все сроки</button><template v-else>{{ q ? 'Ничего не найдено по «' + q + '»' + (jf ? ' среди «' + JOB_NAMES[jf] + '»' : '') + '.' : 'Нет заданий в этом состоянии.' }}</template></p>
       <div v-else class="jl-list">
+        <div class="work-total" aria-live="polite">
+          <span>Заданий <b>{{shownJobs.length}}</b></span><span>Изделий <b>{{totals.units}}</b></span><span>Площадь <b>{{m2(totals.area)}} м²</b></span>
+          <button v-if="totals.late || onlyLate" type="button" :aria-pressed="onlyLate" @click="onlyLate=!onlyLate">{{onlyLate?'Показать все сроки':'Просрочено · '+totals.late}}</button>
+        </div>
         <div class="jl-head" aria-hidden="true">
-          <span class="jl-no">№</span><span>Задание</span><span>Клиенты и заказы</span><span class="jl-c">Изделий</span><span class="jl-c">м²</span><span class="jl-c">Передано</span><span>Готовность</span><span>Срок</span><span>Статус</span>
+          <span class="jl-no">№</span><span class="jl-c">Создано</span><span>Задание</span><span>Клиенты и заказы</span><span class="jl-c">Изделий</span><span class="jl-c">м²</span><span>Готовность</span><span>Срок</span><span>Статус</span>
         </div>
         <router-link v-for="(j, i) in shownJobs" :key="j.id" :to="'/jobs/' + j.id" class="jl-row" :class="['jl-row--' + j.status, { 'is-late': j.late }]">
           <span class="jl-no">{{ i + 1 }}</span>
@@ -66,7 +70,7 @@ export default {
           </span>
           <span class="jl-units"><b>{{ j.units }}</b> изд.</span>
           <span class="jl-m2" :title="'Площадь изделий задания: ' + m2(j.m2) + ' м²'"><b>{{ +j.m2 ? m2(j.m2) : '—' }}</b><small class="jl-narrow"> м²</small></span>
-          <span class="jl-date" :title="'Передано в цех ' + dateTime(j.created_at)"><small class="jl-narrow">передано </small>{{ date(j.created_at) }}</span>
+          <span class="jl-date" :title="'Создано ' + dateTime(j.created_at)"><small class="jl-narrow">Создано </small>{{ date(j.created_at) }} <small>{{String(j.created_at||"").slice(11,16)}}</small></span>
           <span class="jl-prog" :title="'Готовность ' + j.pct + '% — доля отмеченных этапов по изделиям'">
             <i class="jl-prog__bar"><i :style="{ width: j.pct + '%' }"></i></i><b>{{ j.pct }}%</b>
           </span>
@@ -143,7 +147,11 @@ export default {
       for (const j of matched.value) if (j.status in c) c[j.status]++;
       return c;
     });
-    const shownJobs = computed(() => matched.value.filter((j) => !jf.value || j.status === jf.value));
+    const onlyLate=ref(false);
+    const filtered=computed(()=>matched.value.filter(j=>!jf.value || j.status===jf.value));
+    const shownJobs=computed(()=>onlyLate.value?filtered.value.filter(j=>j.late):filtered.value);
+    const totals=computed(()=>({late:filtered.value.filter(j=>j.late).length,
+      units:shownJobs.value.reduce((s,j)=>s+(+j.units||0),0),area:shownJobs.value.reduce((s,j)=>s+(+j.m2||0),0)}));
 
     async function create() {
       busy.value = true;
@@ -181,7 +189,7 @@ export default {
     const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 1, minimumFractionDigits: 0 });
     /** «2026-12-17 10:05:00» → «17.12.2026 10:05» — когда задание создано (передано в цех). */
     const dateTime = (v) => { const t = String(v ?? '').slice(11, 16); return date(v) + (t ? ' ' + t : ''); };
-    return { jf, q, JOB_NAMES, matched, counts, shownJobs, jobs, loading, loadError, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create,
+    return { jf, q, JOB_NAMES, matched, counts, shownJobs, totals, onlyLate, jobs, loading, loadError, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create,
       date, dateTime, m2, orderNo, plural, tone: STATUS_TONE, jobTone: JOB_TONE };
   },
 };

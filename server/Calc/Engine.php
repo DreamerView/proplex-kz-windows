@@ -659,7 +659,7 @@ final class Engine
         foreach ($sections as $sec => $v) $price += $sectionPrice($v,$sec);
         $s = $this->sys;
 
-        return [
+        $result = [
             'geometry' => [
                 'width' => $W, 'height' => $H, 'kind' => $s['kind'], 'item' => $item ?: null, 'addons' => $this->addonGeometry($W, $H),
                 ...(($s['material'] ?? 'pvc') === 'alu' ? ['material' => 'alu'] : []),
@@ -737,6 +737,11 @@ final class Engine
             'issues' => $this->issues,
             ...($this->facadeChoices ? ['facade_choices'=>$this->facadeChoices] : []),
         ];
+        if (($s['material']??'')==='alu' && !$item && preg_match('/^(AH-|DORO-|GF50-|GOLD-45-)/',$s['code']??'')) {
+            require_once __DIR__.'/AluReview.php';
+            $result['alu_review']=AluReview::inspect($result,$s['code'],!empty($this->unitSystems));
+        }
+        return $result;
     }
 
     // ---------- Составные изделия: блоки и соединители ----------
@@ -4816,6 +4821,7 @@ final class Engine
             [$this->ctx, $this->ctxCell] = [$k1, $k2];
         }
         if (!$requests) return;
+        require_once __DIR__.'/AluReview.php';
         $pool=$gf?$this->catalog->articlesForSystem((int)$this->sys['id']):[];
         foreach ($requests as $group=>$req) {
             $role=$req['role'];
@@ -4829,6 +4835,7 @@ final class Engine
             $joint=$this->c['extras']['gf50_joint']??'';
             foreach ($candidates as $candidate) {
                 $sku=$candidate['sku'];
+                if ($gf) $candidate['dims']=AluReview::dims($candidate);
                 if ($sku===$req['current']['sku'] || empty($candidate['dims']) || (float)($candidate['j_cm4']??0)<=0) continue;
                 if ($gf) {
                     if ((int)$candidate['system_id']!==(int)$this->sys['id'] || !preg_match('/^GF50\\.([12]\\d{3})\\.XX$/D',$sku,$num)) continue;
@@ -4854,7 +4861,7 @@ final class Engine
             foreach ($req['alerts'] as $alert) $this->facadeChoices[$alert]=[
                 'system'=>$this->sys['code'],'group'=>$group,'role'=>$role,'from'=>$req['current']['sku'],
                 'need'=>ceil($req['need']/100)/100,'best'=>$options[0]??null,'joint'=>$joint,
-                'options'=>$options,'check'=>$req['check'],'dims'=>str_replace('x',' × ',$req['current']['dims']??''),
+                'options'=>$options,'check'=>$req['check'],'dims'=>str_replace('x',' × ',AluReview::dims($req['current'])),
                 'wall'=>(float)($req['current']['thickness_mm']??0),'kg'=>(float)($req['current']['weight_kg_m']??0)];
         }
     }
@@ -6276,6 +6283,11 @@ final class Engine
             return null;
         }
         if ($glassMm !== null) {
+            if ($role==='bead' && in_array($this->sys['code']??'', ['GOLD-45-W','GOLD-45-D'],true)) {
+                $required=match($glassMm){6=>'4550',24=>'4551',default=>null};
+                foreach ($list as $a) if ($required && $a['sku']===$required && (int)$a['system_id']===(int)$this->sys['id']) return $a;
+                throw new HttpException("Dora 45 · проверьте штапик $required для $glassMm мм по листу 4-1. Включите артикул в этой серии.",422);
+            }
             if ($role==='bead' && ($this->sys['brand']??'')==='ПРОПЛЕКС') {
                 $list = self::beads($list);
                 foreach ($list as $a) {
@@ -6462,6 +6474,9 @@ final class Engine
     {
         if (($this->sys['code'] ?? '') !== 'GF50-STD') return;
         $this->warnOnce('Dora GF50 · предварительный расчёт. Проверьте узлы, анкеровку, опоры, длины, шаг крепежа и нагрузки. Не передавайте в производство без проверки проекта.');
+        require_once __DIR__.'/AluReview.php';
+        foreach (['frame','mullion'] as $key) foreach ($this->roles[$key]??[] as $i=>$row)
+            $this->roles[$key][$i]['dims']=AluReview::dims($row);
         $extras = $this->c['extras'] ?? [];
         foreach (['frame','mullion','fac_press','fac_cap'] as $role) {
             $sku = $extras['gf50_'.$role] ?? '';

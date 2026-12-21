@@ -202,8 +202,24 @@ final class Orders
         }
     }
 
+    /** Do not reprice a frozen contract. Check the exact specification to be issued. */
+    public static function checkAluRelease(int $id): void
+    {
+        $q=Database::pdo()->prepare('SELECT id,position,construction,frozen,snapshot FROM '.self::t('calculations').' WHERE order_id=? ORDER BY position,id');
+        $q->execute([$id]);
+        $cat=null;
+        foreach ($q->fetchAll() as $row) {
+            $stored=json_decode((string)($row['frozen']?:$row['snapshot']),true);
+            if (($stored['geometry']['material']??$stored['system']['material']??'')!=='alu') continue;
+            $result=$row['frozen']?$stored:self::result($row,$cat??=new Catalog());
+            $first=$result['alu_review']['stops'][0]??null;
+            if ($first) throw new HttpException("Заказ $id · изделие №".$row['position'].". Перед передачей в цех откройте «Технолог». ".$first,422);
+        }
+    }
+
     public static function writeFields(int $id, array $fields): void
     {
+        if (($fields['status']??'')==='production') self::checkAluRelease($id);
         $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($fields)));
         $write = static function (?string $next) use ($set, $fields, $id): void {
             $args = array_values($fields);

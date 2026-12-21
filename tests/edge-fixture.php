@@ -42,6 +42,9 @@ foreach(json_decode(stream_get_contents(STDIN),true) as $n=>$test){
    $cat->roles['addon'][]=$cat->a[99005]=$a;
   }
  }
+ if(!empty($scenario['corner90'])){
+   $cat->a[99002]=array_replace($cat->a[99001],['id'=>99002,'sku'=>'TEST-90','conn_kind'=>'corner','name'=>'Угол 90°','fit_brand'=>$cat->sys['brand']??'Dora','addon_size'=>65]);
+ }
  $cat->rules=array_filter($cat->rules,fn($r)=>!empty($r['active']));
  $cat->g['thickness']=$cat->g['thickness_mm']=$mm;
  $cat->g['formula']=match($mm){32=>'4-10-4-10-4',34=>'6-22-6',20=>'4-12-4',default=>'4-16-4'};$cat->g['price_m2']=11500;

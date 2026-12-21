@@ -121,7 +121,8 @@ final class ProfileBaseController
             $openings[] = ['code' => $code, 'label' => $label, 'on' => in_array($code, $allowed, true)];
         }
         return ['data' => [
-            'system' => $sys, 'profiles' => $profiles, 'beads' => $beads, 'reinf' => $reinf, 'glass' => $glass, 'colors' => $colors,
+            'system' => $sys, 'profiles' => $profiles,
+            'alu_items'=>($sys['material']??'')==='alu'?array_map(static fn($a)=>array_intersect_key($a,array_flip(['id','sku','name','active','weight_kg_m','j_cm4','thickness_mm','whip_len','price','currency','data_status','data_source','dims'])),$arts):[], 'beads' => $beads, 'reinf' => $reinf, 'glass' => $glass, 'colors' => $colors,
             'hardware' => $hardware, 'addons' => $addons, 'openings' => $openings, 'limits' => $lim->fetchAll(),
         ]];
     }

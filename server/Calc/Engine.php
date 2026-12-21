@@ -548,6 +548,7 @@ final class Engine
         $csDoor=($this->sys['code']??'')==='DORO-CS45-D' && $this->thresholdKind==='alu' && !$this->unitSystems && isset($this->geo['threshold']) && empty($root['join']);
         $csTop=$csDoor && empty($root['children'][1]['join']) && self::doraTopPlan('DORO-CS45-D',$root,0,0,0);
         $this->kitRules($extras,$csTop);
+        $this->doraGlassSeats();
         if ($this->isDoro() && $this->count['joint_cross']) $this->checkDoraCross();
         if (($this->sys['code']??'')==='DORO-CS45-D' && $this->thresholdKind==='alu' && !$this->unitSystems) {
             $this->csDoorCorners($root);
@@ -6498,6 +6499,46 @@ final class Engine
         return $net;
     }
 
+    /** D'oro, sheet 4-2. Count the marks once per standard single filling.
+     * Existing kit rules override the fallback. Doors use their own assembly sheets. */
+    private function doraGlassSeats(): void
+    {
+        $code=$this->sys['code']??'';
+        $sku=match ($code) {
+            'DORO-CS45'=>'PVC.CS.01',
+            'DORO-AWD65-54','DORO-AWD65-63','DORO-AWD65-76'=>'PVC.WD.0002.L100',
+            default=>null
+        };
+        if (!$sku || $this->unitSystems) return;
+        $n=0; $unverified=false;
+        foreach ($this->geo['cells']??[] as $cell) {
+            if (!empty($cell['void'])) continue;
+            $parts=$cell['parts']??[];
+            if (count($parts)!==1 || ($parts[0]['glass']['kind']??'')!=='glass') { $unverified=true; continue; }
+            $points=match ($cell['type']??'') {
+                'fixed','turn_l','turn_r'=>4,
+                'tilt_turn_l','tilt_turn_r','tilt'=>6,
+                default=>0
+            };
+            if (!$points) $unverified=true;
+            $n+=$points;
+        }
+        if ($unverified) $this->warnOnce("Подкладки $sku · проверьте раздельные заполнения и нестандартные створки по листу 4-2.");
+        if (!$n) return;
+        $net=$this->doraNet($sku);
+        if ($net>0) {
+            if ($net<$n) $this->warnOnce("$sku · по листу 4-2 точек $n, по правилу $net. Уточните комплект без повторного добавления.");
+            return;
+        }
+        foreach ($this->roles['kit']??[] as $a) {
+            if ($a['sku']!==$sku || empty($a['active']) || (int)$a['system_id']!==(int)$this->sys['id'] || $a['unit']!=='шт') continue;
+            $this->add($a,$n,'по схеме 4-2 · предварительно','Опоры заполнения',45);
+            $this->warnOnce("$sku · $n точек по листу 4-2. Принята одна подкладка на точку. Сверьте толщину, опорные и дистанционные детали.");
+            return;
+        }
+        $this->warnOnce("$sku · нет активной опоры этой серии. По листу 4-2 точек $n, проверьте комплектацию.");
+    }
+
     private function checkDoraCross(): void
     {
         $suffix=match ($this->sys['code']) {
@@ -6742,6 +6783,11 @@ final class Engine
         }
         $key = 'a' . $a['id'] . '|' . $g . ($note ? md5($note) : '');
         $this->line($key, $g, $a['sku'], $a['name'] . ($note ? " $note" : ''), $a['unit'], (float)$a['price'], $qty, $net, $o, $rule);
+        if (($this->sys['material']??'')==='alu') {
+            $this->bom[$key]['al_role']=$a['role'];
+            $this->bom[$key]['al_source']=$a['data_source']??'';
+            $this->bom[$key]['al_est']=($a['data_status']??'')==='est'||$note==='по схеме 4-2 · предварительно';
+        }
         if (($this->sys['brand']??'')==='Dora' && empty($tags) && !empty($a['sku'])) {
             $this->bom[$key]['dora_name']=$a['name'];
             if ((float)$a['price']===1000.0 && str_starts_with($a['data_source']??'','Временная цена')) {

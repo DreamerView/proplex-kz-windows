@@ -1,6 +1,8 @@
+import {metrics,rankOptions} from '../aluNodes.js';
+import AluNodes from '../components/AluNodes.js';
 import {referenceFor,showCorners} from '../aluReference.js';
 import {aluSuite} from '../aluSuite.js';
-import {reinforce,singleCut,extraPosts} from '../aluOptimize.js';
+import {reinforce,singleCut,extraPosts,gfPosts,layoutTrials} from '../aluOptimize.js';
 import {balance,glassRange as paneBounds,edgeAt,straight,cutFrame} from '../glassTools.js';
 import {crossPlan,insertCross} from '../drawingMenu.js';
 import {expanderPreview} from '../profileIcons.js';
@@ -97,7 +99,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: {
+  components: { AluNodes,
     SteelCheck:{
       props:['art','checked','locked'],emits:['toggle'],
       computed:{preview(){return expanderPreview(this.art,this.checked);}},
@@ -509,6 +511,7 @@ export default {
             <template v-if="panel==='issues'">
               <section v-if="tech" class="alu-tech">
                 <header><strong>Технолог · {{tech.code}}</strong><b :class="tech.stops.length?'tech-stop':''">{{tech.stops.length?'До цеха проверить · '+tech.stops.length:tech.advice?.length?'Предварительно':'Проверка проекта'}}</b></header>
+                <alu-nodes :result="result" :key="tech.code+':'+nodeSku" :sku="nodeSku" :sys="curSys.id" :photos="materialPhotos" :cost="canCost" :access="canCatalog&&!dealer"/>
                 <div class="tech-facts">
                   <span>Заполнения<b>{{tech.fills}} шт. · до {{facNum(tech.maxKg)}} кг</b></span>
                   <span>Ветер · прогиб<b>{{tech.tested? (tech.tested-tech.failed)+' из '+tech.tested+' в допуске':'Нет расчёта'}}</b></span>
@@ -555,6 +558,22 @@ export default {
                   <button type="button" class="btn btn--sm" @click="workstation.close();specScope='one';tab='joints'">Стыки</button>
                   <button type="button" class="btn btn--sm" @click="workstation.close();specScope='one';tab='cuts'">Раскрой</button>
                   <button v-if="c.root.split&&!orderLocked" class="btn btn--sm" type="button" :disabled="toolOff||trying" @click="workstation.close();applyGlassTool('both')">Уравнять пакеты</button>
+                </div>
+                <div class="alu-compare" v-if="techCards.length">
+                  <div v-for="card in techCards" :key="card.title">
+                    <b>{{card.title}}</b>
+                    <template v-if="card.item">
+                      <strong>{{money(card.item.metrics.price)}}</strong>
+                      <small>{{card.item.title||card.reason}} · {{card.item.metrics.qty}} шт.</small>
+                      <small>За изделие · {{facNum(card.item.metrics.weight)}} кг · {{facNum(card.item.metrics.profile)}} м реза · {{card.item.metrics.stock}} хл.</small>
+                      <small>{{card.item.metrics.tested?'Прогиб до '+Math.round(card.item.metrics.util*100)+'% допуска':'Нет оценки ветра'}}</small>
+                      <small v-if="card.item.metrics.stops" class="tech-stop">Проверить до цеха</small>
+                      <small v-if="card.item.detail">{{card.item.detail}}</small>
+                      <small v-if="card.item.caution">{{card.item.caution}}</small>
+                      <button type="button" v-if="card.item.out" class="btn btn--sm" :disabled="trying||toolOff||orderLocked" @click="useTech(card.item)">Применить</button>
+                    </template>
+                    <small v-else>{{card.reason}}</small>
+                  </div>
                 </div>
                 <small v-if="techMsg" role="status">{{techMsg}}</small>
                 <div class="tech-row" v-for="item in proposals" :key="item.title">
@@ -822,7 +841,7 @@ export default {
             </template>
           </div>
         </dialog>
-        <button v-if="tech" type="button" class="fg-issues no-print" :class="{'fg-error':tech.stops.length}" @click="showPanel('issues')">Технолог · {{tech.stops.length?'Проверить '+tech.stops.length:tech.advice?.length?'Оценка':'Проверка'}} · {{issueCount}} ›</button>
+        <button v-if="tech" type="button" class="fg-issues no-print" :class="{'fg-error':tech.stops.length}" @click="openNode('')">Технолог · {{tech.stops.length?'Проверить '+tech.stops.length:tech.advice?.length?'Оценка':'Проверка'}} · {{issueCount}} ›</button>
         <button v-else-if="issueCount" type="button" class="fg-issues no-print" :class="{'fg-error':error || draftError}" @click="showPanel('issues')" aria-live="polite">{{error || draftError?'Ошибка расчёта':result?.warnings?.length?'⚠ Замечания':'Подсказка'}} · {{issueCount}} ›</button>
         <button v-else-if="legacyJoint" type="button" class="fg-issues no-print" @click="openJointModal(legacyJoint.key)">СП-Н · выбрать {{legacyJoint.sku}} ({{legacyJoint.gap}} мм) ›</button>
         <div v-if="fullView" class="focus-bar">
@@ -1088,6 +1107,7 @@ export default {
             <button type="button" aria-label="Закрыть разрез" @click="sectionRole='';sectionBig=false">×</button>
             <button type="button" aria-label="Увеличить или свернуть сечение" @click.stop="sectionBig=!sectionBig" @dblclick.stop>{{sectionBig?'⤡':'⤢'}}</button>
             <b>{{ sectionPart.label }} · {{ sectionPart.sku }}</b>
+            <button v-if="tech" class="btn btn--sm" type="button" @click.stop="openNode(sectionPart.sku)">Узел и детали</button>
             <img v-if="sectionPart.image" :src="sectionPart.image" :alt="sectionPart.sku" @error="missingSections[sectionPart.sku]=true">
             <svg v-else-if="sectionPart.dims" viewBox="0 0 200 86" aria-label="Габаритная схема без внутренних камер">
               <rect x="12" y="8" :width="sectionPart.w" :height="sectionPart.h" :fill="geo.color_in" stroke="#46617c" stroke-width="2"/>
@@ -2420,7 +2440,7 @@ export default {
               <tr v-for="b in g.rows" :key="b.key" :class="{ 'is-noprice': b.no_price }"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
                 <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
-                <td class="spec-t__sku">{{ b.sku }} <small v-if="b.provisional && canCost" title="Условная цена. Нажмите на цену для замены." style="color:#925709">≈ оценка</small></td>
+                <td class="spec-t__sku"><button type="button" class="alu-node-link no-print" v-if="tech&&scopeNow==='one'&&b.sku&&b.src?.type!=='labor'" @click.stop="openNode(b.sku)" title="Узел и детали">↗</button>{{ b.sku }} <small v-if="b.provisional && canCost" title="Условная цена. Нажмите на цену для замены." style="color:#925709">≈ оценка</small></td>
                 <td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
                 <td class="r">{{ compactQty(b.net) }}</td><td class="r">{{ compactQty(b.qty) }}</td><td class="muted">{{ b.unit }}</td>
                 <td class="r pe-cell">
@@ -7550,6 +7570,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     }
     const workstation=ref(null), panel=ref('size'), nodeEdit=ref(false);
     const tech=computed(()=>result.value && !error.value&&!stale.value&&!busy.value&&result.value?.alu_review?.code===curSys.value?.code?result.value?.alu_review:null);
+    const nodeSku=ref('');
+    function openNode(sku){nodeSku.value=sku;showPanel('issues')}
+    const techCards=computed(()=>tech.value&&!trying.value&&techMsg.value?rankOptions(metrics(result.value),proposals.value):[]);
     const proposals=ref([]),trying=ref(false),techMsg=ref('');
     let techRun=0;
     watch([tech,()=>c.value?activeMk.value:null,()=>c.value,orderLocked],()=>{techRun++;trying.value=false;proposals.value=[];techMsg.value=''});
@@ -7557,11 +7580,24 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if(toolOff.value||trying.value||!tech.value)return;
       const run=++techRun,before=JSON.stringify(c.value),base=result.value,owner=activeProd();
       trying.value=true;proposals.value=[];techMsg.value='';
-      const variants=[], rejected=[];
+      const variants=[...gfPosts(c.value,base),...layoutTrials(c.value,base)], rejected=[];
       try{
+        if(tech.value.code==='AH-XJ65K-D'&&tech.value.failed){
+          const target=catalog.value.systems.find(s=>s.code==='AH-XJ85K-D'&&s.material==='alu'&&s.kind==='door');
+          if(target)for(const [,candidate,detail] of layoutTrials(c.value,base)){
+            if(candidate.root.join||candidate.addons?.length||Object.keys(candidate.price_over||{}).length||candidate.extras?.seal_glass_id||candidate.extras?.seal_contour_id||/"(?:system_id|m_arts|frame_art|glass_id)":/.test(JSON.stringify(candidate.root)))continue;
+            const thickness=Number(glassDepths.value);
+            if(!((thickness>=22&&thickness<=26)||(thickness>=32&&thickness<=36)))continue;
+            const out=JSON.parse(JSON.stringify(candidate));
+            try{
+              switchSeries(out,catalog.value,curSys.value,target,jointFits);out.system_id=target.id;
+              variants.push(['Портал · XJ65K → XJ85K',out,detail+' Глубина и примыкания меняются. Нужна сверка инерции и узлов.','series',target.code]);
+            }catch(e){rejected.push(e.message)}
+          }
+        }
         const fix=reinforce(c.value,base);
         if(fix)variants.push(['Усилить профили',fix.out,fix.changes.join(' · '),'profiles']);
-        if(tech.value.failed)for(const factor of [2,3]){
+        if(tech.value.tested)for(const factor of [2,3]){
           const dense=extraPosts(c.value,base,factor);
           if(dense)variants.push(['Сетка · '+dense.root.children.length+' колонок',dense,'Добавляются стойки, меняются размеры стекла','grid']);
         }
@@ -7579,30 +7615,32 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
             variants.push(['GF50 · '+joint,out,(id<2003?rail+' → GF50.2004.XX · ':'')+(joint==='4001'?'Сухарь 7-3':'Кнопка '+(joint==='5507'?'7-1':'7-2')),'profiles']);
           }
         }
-        for(const [title,out,detail,mode] of variants){
+        for(const [title,out,detail,mode,targetCode] of variants){
           if(run!==techRun||!workstation.value?.open)break;
           try{
             const r=await capi.calc(withMk(out,activeMk.value)),a=r.alu_review;
             if(run!==techRun||owner!==activeProd()||before!==JSON.stringify(c.value))return;
-            if(!a||a.code!==tech.value.code)continue;
+            if(!a||!tech.value||a.code!==(targetCode||tech.value.code))continue;
+            if(title.startsWith('Стойка ')&&!r.geometry.facade_bars?.some(b=>b.sku===out.extras.gf50_frame))continue;
             const change=Math.round(r.totals.price_total-base.totals.price_total);
             if(mode==='cuts'&&a.stock>=tech.value.stock&&change>=0)continue;
             const caution=[a.stops[0],a.advice?.length?'Уточните комплектующие':'',a.estimated?'Инерция по оценке':'',a.est?'Цена предварительная':''].filter(Boolean).join(' · ');
             const disabled=a.stops.length>0;
             const unchecked=a.tested<tech.value.tested||mode!=='cuts'&&!a.tested;
-            proposals.value.push({title,detail,mode,before,out,stock:a.stock,fills:a.fills,failed:a.failed,change,caution:unchecked?['Недостаточно данных по нагрузкам',caution].filter(Boolean).join(' · '):caution,disabled});
+            proposals.value.push({title,detail,metrics:metrics(r),mode,before,out,stock:a.stock,fills:a.fills,failed:a.failed,change,caution:unchecked?['Недостаточно данных по нагрузкам',caution].filter(Boolean).join(' · '):caution,disabled});
           }catch(e){rejected.push(title+' · '+e.message)}
         }
         if(run===techRun){
           proposals.value.sort((a,b)=>Number(a.disabled)-Number(b.disabled)||a.change-b.change);
-          techMsg.value=[proposals.value.length?'Разница в цене за количество в позиции. Замены требуют проверки узла.':'Выгодных вариантов не найдено. Проверьте разбивку и параметры системы.',...rejected].join(' ');
+          techMsg.value=[proposals.value.length?'Среди пересчитанных вариантов. Метраж по карте реза, цены без резерва. Замены требуют проверки узла.':'Выгодных вариантов не найдено. Проверьте разбивку и параметры системы.',...rejected].join(' ');
         }
       }finally{if(run===techRun)trying.value=false}
     }
     function useTech(item){
-      if(item.disabled||toolOff.value||trying.value||!proposals.value.includes(item)||JSON.stringify(c.value)!==item.before)return;
+      if(orderLocked.value||item.disabled||toolOff.value||trying.value||!proposals.value.includes(item)||JSON.stringify(c.value)!==item.before)return;
       if(!window.confirm(item.title+' · '+item.detail+(item.caution?'\n'+item.caution:'')+'\nИзменение цены '+item.change+' ₸. Применить к изделию?'))return;
-      if(item.mode==='cuts')c.value.cut_pairs=item.out.cut_pairs;
+      if(item.mode==='series'){Object.assign(c.value,JSON.parse(JSON.stringify(item.out)));select(null)}
+      else if(item.mode==='cuts')c.value.cut_pairs=item.out.cut_pairs;
       else if(item.mode==='grid'){c.value.root=item.out.root;select(null)}
       else c.value.extras=item.out.extras;
       proposals.value=[];workstation.value.close();
@@ -8882,7 +8920,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

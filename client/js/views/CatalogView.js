@@ -1,7 +1,7 @@
 import PriceTree from '../components/PriceTree.js';
 import SettingsNav, { CatalogTABS as TABS, CatalogTAB_GROUPS as TAB_GROUPS } from '../components/SettingsNav.js';
 import { parseFormula, formulaName } from '../glassFormula.js';
-import { ref, computed, watch, onMounted, reactive } from 'vue';
+import { ref, computed, watch, onMounted, reactive, nextTick } from 'vue';
 import { api } from '../api.js';
 import { useRoute } from 'vue-router';
 import EditableTable from '../components/EditableTable.js';
@@ -274,9 +274,10 @@ export default {
             <summary>Каталоги: добавить, поставщик, валюта <small>{{ lookups.hw_catalogs.length }}</small></summary>
             <editable-table table="hw_catalogs" :cols="hwCatCols" :defaults="{ kind: 'accessory', currency: 'KZT', sort: 100 }" @changed="loadLookups('hw_catalogs')"/>
           </details>
+          <p v-if="hwNotice" role="status">{{hwNotice}}</p>
           <div class="hw-nom__search"><input v-model.trim="hwSearch" placeholder="Поиск: артикул или наименование"><span class="muted small">цены — за единицу в валюте каталога</span></div>
           <editable-table v-if="hwCat" :key="'hc' + hwCat" table="hw_articles" :query="'catalog_id=' + hwCat" :cols="hwArtCols" :filter="hwArtFilter"
-                          group-by="grp" collapsible :defaults="{ catalog_id: hwCat, grp: 'Прочее', unit: 'шт', mount_on: 'sash', sort: 100 }" @changed="patchLookup('hw_articles', $event)"/>
+                          group-by="grp" :collapsible="!hwSearch" :defaults="{ catalog_id: hwCat, grp: 'Прочее', unit: 'шт', mount_on: 'sash', sort: 100 }" @changed="patchLookup('hw_articles', $event)"/>
         </div>
         </template>
         <template v-else-if="hwPart === 'sets'">
@@ -486,7 +487,7 @@ export default {
     watch(() => route.query.sys, (id) => { sysFilter.value = id ? String(id) : ''; });
     const roleFilter = ref('');
     const supFilter = ref('');
-    const q = ref('');
+    const q = ref(table.value==='articles'?String(route.query.sku||''):'');
     let initiated=false;
     const hwOptItems = ref([]);
     const loadHwOptItems = () => api.adminList('hw_option_items').then((r) => (hwOptItems.value = r.data)).catch(() => {});
@@ -1009,7 +1010,27 @@ export default {
     const hwSearch = ref('');
     watch(() => lookups.hw_catalogs, (list) => { if (!list.some((x) => x.id === hwCat.value)) hwCat.value = list[0]?.id ?? null; }, { immediate: true });
     const hwArtCount = (id) => lookups.hw_articles.filter((a) => a.catalog_id === id).length;
+    const hwNotice=ref(''), exact=ref(null);
+    watch([hwSearch,hwCat],()=>{exact.value=null;hwNotice.value=''}, {flush:'sync'});
+    let pending=table.value==='hardware' && String(route.query.sku||'');
+    watch(()=>[lookups.hw_articles,lookups.hw_catalogs],([rows,cats])=>{
+      if(!pending || !rows?.length || !cats?.length)return;
+      const sku=pending;
+      pending='';
+      const matches=rows.filter(x=>x.sku===sku && (!route.query.article || +x.id===+route.query.article));
+      hwSearch.value=sku;
+      if(matches.length===1){
+        hwCat.value=matches[0].catalog_id;
+        exact.value=matches[0].id;
+      }else if(matches.length){
+        hwCat.value=matches[0].catalog_id;
+        hwNotice.value='Несколько совпадений. Проверьте каталог: '+cats.filter(c=>matches.some(m=>m.catalog_id===c.id)).map(c=>c.name).join(', ');
+      }else hwNotice.value='Артикул '+sku+' не найден. Проверьте название и каталог.';
+      nextTick(()=>document.querySelector('.hw-nom__search')?.scrollIntoView({block:'center'}));
+    },{immediate:true});
     const hwArtFilter = computed(() => {
+      const id=exact.value;
+      if(id)return a=>+a.id===+id;
       const q = hwSearch.value.toLowerCase();
       return q ? (a) => String(a.sku).toLowerCase().includes(q) || String(a.name).toLowerCase().includes(q) : null;
     });
@@ -1420,7 +1441,7 @@ export default {
       wallCols, fixCols, fixGrpLabels, loadFix, SEAM_LABELS, seamCols, svcCols, mountFilter, mountArtCols,
       mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols, glassBarCols,
       articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, kitCols, systemCols, supplierCols,
-      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, gf, gfRes, gfName, gfFit, gfAdd, loadGfSystems, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
+      GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, gf, gfRes, gfName, gfFit, gfAdd, loadGfSystems, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwNotice, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };
   },
 };

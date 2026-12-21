@@ -1,3 +1,4 @@
+import Raskon67 from '../components/Raskon67.js';
 import { auth as draftAuth } from '../auth.js';
 import { draftScope } from '../draftScope.js';
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
@@ -27,7 +28,7 @@ const JOB_ST = { new: 'новое', in_work: 'в работе', done: 'выпо�
  */
 export default {
   name: 'OrderView',
-  components: { WindowDrawing, ClientPicker, OrderDocuments, OrderCosts, ObjectProgress, StageBar, Ico, KitPicker },
+  components: { Raskon67, WindowDrawing, ClientPicker, OrderDocuments, OrderCosts, ObjectProgress, StageBar, Ico, KitPicker },
   template: `
     <p v-if="error && !o" class="alert alert--error">{{ error }}</p>
     <div v-if="!o" class="muted">{{ error ? '' : 'Загрузка…' }}</div>
@@ -209,6 +210,7 @@ export default {
         </div>
       </header>
 
+      <raskon67 v-if="o.raskon" :key="o.id" :order="o"/>
       <div class="ov-grid">
         <div class="ov-main ov-sheet">
           <!-- Изделия -->

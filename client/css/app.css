@@ -7981,7 +7981,7 @@ dialog.fut-box{margin:auto;padding:0;max-width:95vw;width:740px;max-height:92dvh
 .fut-head span{color:var(--c-muted);font-weight:400;letter-spacing:0}
 .fut-work{display:grid;gap:12px;padding:0 18px 16px;grid-template-columns:minmax(0,1fr)}
 .fut-work select{width:100%;border:1px solid var(--c-border);padding:8px;border-radius:9px;color:inherit;background:var(--c-surface)}
-.fut-stage{display:grid;place-items:center;height:clamp(220px,52dvh,530px);border-radius:13px;overflow:hidden;background:radial-gradient(ellipse at 45% 42%,#484482,#22234a 83%);color:white;touch-action:none;cursor:grab}
+.fut-stage{display:grid;grid-template:100% / 100%;min-width:0;place-items:center;height:clamp(220px,52dvh,530px);border-radius:13px;overflow:hidden;background:radial-gradient(ellipse at 45% 42%,#484482,#22234a 83%);color:white;touch-action:none;cursor:grab}
 .fut-stage canvas{display:block;max-width:100%}
 .fut-tools button{min-height:34px;min-width:34px}
 .fut-tools button:last-child{margin-left:auto;background:var(--c-primary);color:white}

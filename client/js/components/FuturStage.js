@@ -15,7 +15,7 @@ export default {
    Object.assign(cam,{top:d,bottom:-d,left:-d*w/h,right:d*w/h});cam.updateProjectionMatrix();renderer.setSize(w,h);render();
   }
   function view(a=.44,b=.31){
-   if(!cam)return;cam.zoom=1;cam.position.set(a,b,1).normalize().multiplyScalar(1200);orbit.target.set(0,0,0);cam.lookAt(0,0,0);orbit.update();fit()
+   if(!cam||!orbit)return;cam.zoom=1;cam.position.set(a,b,1).normalize().multiplyScalar(1200);orbit.target.set(0,0,0);cam.lookAt(0,0,0);orbit.update();fit()
   }
   function zoom(f){if(cam){cam.zoom=Math.min(10,Math.max(.45,cam.zoom*f));cam.updateProjectionMatrix();render()}}
   function clear(){if(model){scene.remove(model);model.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});model=null}}

@@ -25,6 +25,8 @@ jobs:
           printf '%s\n' DB_HOST=127.0.0.1 DB_PORT=3306 DB_DATABASE=dora_test DB_USERNAME=root DB_PASSWORD=root DB_PREFIX=pw_ > .env
           php bin/setup.php --install || { tail -10 storage/logs/php-error.log; exit 1; }
           php -l server/Calc/Engine.php
+          php bin/check67.php || { tail -8 storage/logs/php-error.log; exit 1; }
+          mysql -uroot -proot dora_test -e "SELECT sku,name FROM pw_articles WHERE sku IN ('XJ-65K10','XJ-75K02-JQ','XJ-85K27','XJ-75K08')"
           node tests/alu-window.mjs
           node tests/drawing-menu.mjs
           node tests/facade-grid.mjs

@@ -933,10 +933,10 @@ export default {
           </button>
         </nav>
         <sketch-import v-if="sketchOpen" :current="c" :catalog="catalog" :adding="adding" @close="sketchOpen=false" @create="createSketch"/>
-        <div class="stage__canvas" @click.self="select(null)" @pointerdown.capture="blurField">
+        <div class="stage__canvas" :style="cutting?{paddingTop:'46px'}:null" @click.self="select(null)" @pointerdown.capture="blurField">
           <div v-if="result && !c.shape && !turning && !c.item && !orderLocked && !photo && !free3d" class="fg-tools no-print" role="group" aria-label="Инструменты чертежа" @click.stop @pointerdown.stop>
-            <button v-if="c.root.split" type="button" :disabled="toolOff" title="Выровнять ширину стеклопакетов по всей конструкции, сдвинув вертикальные импосты" @click="applyGlassTool('v')">↔ Ширина СП</button>
-            <button v-if="c.root.split" type="button" :disabled="toolOff" title="Выровнять высоту стеклопакетов по всей конструкции, сдвинув горизонтальные импосты" @click="applyGlassTool('h')">↕ Высота СП</button>
+            <button v-if="c.root.split && !cutting" type="button" :disabled="toolOff" title="Выровнять ширину стеклопакетов по всей конструкции, сдвинув вертикальные импосты" @click="applyGlassTool('v')">↔ Ширина СП</button>
+            <button v-if="c.root.split && !cutting" type="button" :disabled="toolOff" title="Выровнять высоту стеклопакетов по всей конструкции, сдвинув горизонтальные импосты" @click="applyGlassTool('h')">↕ Высота СП</button>
             <button type="button" :disabled="toolOff" :aria-pressed="cutting" @click="scissors" title="Разделить контур через соединитель">✂ {{cutting?'Отмена':'Ножницы'}}</button>
             <template v-if="isFacadeSystem && !cutting">
             <button type="button" @click="showPanel('size')" title="Размеры и сетка фасада">▦ Сетка</button>
@@ -948,7 +948,7 @@ export default {
             </template>
             <small v-else>{{error?'Проверьте расчёт':stale || busy?'Расчёт…':'Выберите поле'}}</small>
             </template>
-            <small role="status" v-if="cutting||toolBusy||toolNote" style="max-width:340px;white-space:normal">{{toolBusy?'Проверяю…':toolNote||(cutting?'Нажмите сверху для вертикального реза или сбоку для горизонтального.':'')}} <button v-if="!toolBusy&&!cutting" type="button" aria-label="Скрыть" @click="toolNote=''">×</button></small>
+            <small role="status" v-if="cutting||toolBusy||toolNote" style="max-width:340px;white-space:normal" :style="cutting?{pointerEvents:'none'}:null">{{toolBusy?'Проверяю…':toolNote||(cutting?'Сверху — рез ↕ · сбоку — рез ↔':'')}} <button v-if="!toolBusy&&!cutting" type="button" aria-label="Скрыть" @click="toolNote=''">×</button></small>
           </div>
           <dialog ref="cutBox" class="fg-modal" style="width:min(420px,95vw)" @keydown.stop @close="cutState=null" @click.self="cutBox.close()">
             <div class="fg-content" v-if="cutState">
@@ -958,7 +958,7 @@ export default {
                   <button v-for="d in ['v','h']" :key="d" type="button" class="btn btn--sm" :class="{'btn--primary':cutState.dir===d}" @click="aimCut(d)">{{d==='v'?'◫ Слева и справа':'⊟ Сверху и снизу'}}</button>
                 </div>
                 <label>Ось от {{cutState.dir==='v'?'левого края':'верха'}} рамы, мм
-                  <input style="width:100%" type="number" min="300" step="1" v-model.number="cutState.at" @input="toolNote=''">
+                  <input style="width:100%" type="number" min="300" step="0.1" v-model.number="cutState.at" @input="toolNote=''">
                 </label>
                 <div v-if="cutState.axes.length" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><small>По импосту</small>
                   <button v-for="v in cutState.axes" :key="v" class="btn btn--sm" type="button" @click="cutState.at=v;toolNote=''">{{v}}</button>
@@ -6423,9 +6423,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       s.dir=dir;toolNote.value='';
       if(!(at>=300&&span-at>=300))at=Math.round(span/2);
       const positions=(result.value.geometry.mullions||[]).filter(m=>m.dir===dir && (s.path===''||m.path===s.path||String(m.path).startsWith(s.path+'.')))
-        .map(m=>Math.round(dir==='v'?m.x1-b.x:m.y1-b.y)).filter(v=>v>=300&&v<=span-300);
+        .map(m=>Math.round((dir==='v'?m.x1-b.x:m.y1-b.y)*10)/10).filter(v=>v>=300&&v<=span-300);
       s.axes=[...new Set(positions)].sort((a,b)=>a-b);
-      const near=s.axes.filter(v=>Math.abs(v-at)<150);
+      const near=s.axes.filter(v=>Math.abs(v-at)<150 || result.value.geometry.cells.some(c=>c.sash));
       s.at=near.length?near.reduce((a,b)=>Math.abs(a-at)<=Math.abs(b-at)?a:b):at;
     }
     const cutPlan=computed(()=>{
@@ -6451,6 +6451,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         let note;
         if(dir){
           const [lo,hi]=paneBounds(trial.geometry,dir);
+          if(trial.geometry.cells.length!==g.cells.length)throw Error('Изменилось число полей. Проверьте деление.');
           if(hi-lo>1)throw Error('После расчёта пакеты от '+lo+' до '+hi+' мм. Проверьте деление соседних рядов и типы створок. Размеры сохранены.');
           note=(dir==='v'?'Ширина':'Высота')+' СП · '+lo+(lo===hi?'':'–'+hi+' (округление)')+' мм';
         }else{

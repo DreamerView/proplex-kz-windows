@@ -1,4 +1,4 @@
-import {materialPhoto} from '../materialPhoto.js';
+import {materialPhoto,sectionInfo,sectionDetails,sectionCatalog,referenceImage} from '../materialPhoto.js';
 import { auth as draftAuth } from '../auth.js';
 import { draftScope } from '../draftScope.js';
 import { ref, computed, onMounted } from 'vue';
@@ -36,6 +36,7 @@ export default {
         <label v-if="mode === 'full'" class="check"><input type="checkbox" v-model="table"> Таблица створок</label>
         <label class="check"><input type="checkbox" v-model="sections"> Сечения профилей</label>
         <label v-if="sections && hasThermo" class="check"><input type="checkbox" v-model="thermo"> Термомост чёрным</label>
+        <button type="button" class="btn btn--ghost" @click="lookup('')">Каталог сечений</button>
         <button class="btn" @click="print">Печать / сохранить в PDF</button>
       </div>
 
@@ -70,7 +71,7 @@ export default {
             <figure v-for="p in allProfiles" :key="p.sku" class="dwg-sec">
               <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="enlarge({src:img(p.sku,true),sku:p.sku,dims:p.dims})">
               <div v-else class="dwg-sec__no">нет рисунка</div>
-              <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<small v-if="d.items.length > 1"> · изд. {{ p.items.join(', ') }}</small><div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div></figcaption>
+              <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<small v-if="d.items.length > 1"> · изд. {{ p.items.join(', ') }}</small><div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div><small v-if="sectionInfo(p.sku)?.analog">Схема по {{sectionInfo(p.sku).analog}} · 1,6 мм (основной)</small></figcaption>
             </figure>
           </div>
         </section>
@@ -102,7 +103,7 @@ export default {
               <figure v-for="p in it.profiles" :key="p.sku" class="dwg-sec">
                 <img v-if="hasImg(p.sku)" :src="img(p.sku)" :alt="p.sku" title="Нажмите, чтобы увеличить" @click="enlarge({src:img(p.sku,true),sku:p.sku,dims:p.dims})">
                 <div v-else class="dwg-sec__no">нет рисунка</div>
-                <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div></figcaption>
+                <figcaption><b>{{ p.sku }}</b> {{ p.role.toLowerCase() }}<div v-if="p.dims || p.kg_m" class="dwg-sec__dim"><template v-if="p.dims">{{ p.dims.replace('x', ' × ').replace(/\\./g, ',') }} мм</template><template v-if="p.dims && p.kg_m"> · </template><template v-if="p.kg_m">{{ kg3(p.kg_m) }} кг/м</template></div><small v-if="sectionInfo(p.sku)?.analog">Схема по {{sectionInfo(p.sku).analog}} · 1,6 мм (основной)</small></figcaption>
               </figure>
             </aside>
           </div>
@@ -131,6 +132,24 @@ export default {
             <b>Контрольная проверка размеров остаётся за клиентом!</b></p>
         </article>
       </template>
+      <dialog ref="catalog" class="no-print" style="width:min(760px,94vw);max-height:82vh;border:1px solid #cddce8;border-radius:16px;padding:0;color:#19354b">
+        <div style="position:sticky;top:0;background:white;padding:14px;border-bottom:1px solid #dce6ee">
+          <div style="display:flex;align-items:center;justify-content:space-between"><b>Сечения · {{matches.length}} из {{sectionCatalog.length}}</b>
+            <button class="btn btn--ghost" @click="catalog.close()">Закрыть ×</button></div>
+          <input type="search" ref="queryBox" v-model="query" @input="catalog.scrollTop=0" placeholder="Артикул, серия или название · K05, K22, DORA…" style="width:100%;padding:9px;border:1px solid #acc6d9;border-radius:8px;margin:8px 0">
+          <small>Справочные данные. Нажмите на сечение для увеличения. Перед резкой сверьте исполнение.</small>
+        </div>
+        <p v-if="!matches.length" style="padding:15px">Совпадений нет. Попробуйте часть артикула.</p>
+        <article v-for="r in matches" :key="r.sku+r.source" style="display:flex;align-items:center;gap:14px;padding:14px;border-bottom:1px solid #e0e9ef;font-size:14px;line-height:1.5">
+          <button v-if="referenceImage(r)" style="background:white;border:0;cursor:zoom-in" @click="enlarge({sku:r.sku,src:referenceImage(r),dims:r.dims})">
+            <img width="90" height="108" loading="lazy" :src="referenceImage(r)" :alt="r.sku" style="object-fit:contain"></button>
+          <div><b>{{r.sku}}</b> · {{r.name}}
+            <div v-if="r.conflict" style="color:#a3440c">Разные данные по одному артикулу. Сверьте серию и страницу.</div>
+            <div>{{sectionDetails(r)}}</div>
+            <button v-if="r.analog" class="btn btn--ghost" @click="lookup(r.analog)">Схема по {{r.analog}} · открыть оригинал ↗</button>
+          </div>
+        </article>
+      </dialog>
       <dialog class="dwg-reader no-print" ref="reader" @close="zoom=null">
         <template v-if="zoom">
           <header><strong>{{zoom.it?.name || zoom.sku}} · {{zoom.it?.description.size || zoom.dims || 'Сечение'}}</strong>
@@ -143,6 +162,9 @@ export default {
             <window-drawing v-if="zoom.it" :geometry="zoom.it.geometry" :view="zoom.view" :show-locks="false" clean sheet/>
             <img v-else :src="zoom.src" :alt="zoom.sku">
           </div></div>
+          <footer v-if="sectionInfo(zoom.sku)" style="white-space:normal;line-height:1.4;display:block;font-size:13px">{{sectionDetails(sectionInfo(zoom.sku))}}
+            <button v-if="sectionInfo(zoom.sku).analog" class="btn btn--ghost" @click="lookup(sectionInfo(zoom.sku).analog)">Схема по {{sectionInfo(zoom.sku).analog}} · оригинал ↗</button>
+          </footer>
           <footer v-if="zoom.it">{{zoom.it.description.glass}} · Заполнения, мм · {{sizes(zoom.it)}}</footer>
         </template>
       </dialog>
@@ -154,6 +176,16 @@ export default {
     const mode = ref('full'), cols = ref(2), known = ref(null), thermo = ref(false), tinted = ref(new Set());
     /** Сечение, открытое крупно (щелчок по рисунку). */
     const zoom = ref(null),reader=ref(null),scale=ref(100);
+    const catalog=ref(null),query=ref(''),queryBox=ref(null);
+    const norm=s=>s.toUpperCase().replace(/[^A-ZА-ЯЁ0-9]/g,'');
+    const matches=computed(()=>sectionCatalog.filter(r=>norm([r.sku,r.name,r.source].join(' ')).includes(norm(query.value))));
+    function lookup(code){
+      if(reader.value.open)reader.value.close();
+      query.value=code;
+      if(!catalog.value.open)catalog.value.showModal();
+      catalog.value.scrollTop=0;
+      queryBox.value.select();
+    }
     function enlarge(data){scale.value=100;zoom.value=data;reader.value.showModal()}
     function sizes(it){
       const result=new Map();
@@ -218,6 +250,6 @@ export default {
       fetch(ALU_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) known.value = new Set(a); }).catch(() => {});
       try { company.value = (await api.kpDraft(false)).data?.company?.company_name || ''; } catch { /* шапка без названия фирмы */ }
     });
-    return { reader,scale,enlarge,sizes,d, error, company, both, table, sections, zoom, thermo, tinted, hasThermo, kg, kg3, kgAll, mode, cols, rows, qtyAll, areaOf, areaAll, m2, allProfiles, img, hasImg, date, print: () => window.print() };
+    return { sectionInfo,sectionDetails,sectionCatalog,referenceImage,catalog,query,queryBox,matches,lookup,reader,scale,enlarge,sizes,d, error, company, both, table, sections, zoom, thermo, tinted, hasThermo, kg, kg3, kgAll, mode, cols, rows, qtyAll, areaOf, areaAll, m2, allProfiles, img, hasImg, date, print: () => window.print() };
   },
 };

@@ -7,7 +7,7 @@ import {issueSettings} from '../issueSettings.js';
 import ExtraSeal from '../components/ExtraSeal.js';
 import ProplexViewer from '../components/ProplexViewer.js';
 import MaterialPhoto from '../components/MaterialPhoto.js';
-import {materialPhoto} from '../materialPhoto.js';
+import {materialPhoto,sectionInfo,sectionDetails} from '../materialPhoto.js';
 import { closestAxis, facadeAxes, moveAxis, spliceSummary } from '../facadeAxes.js';
 import { planGrid, gridTree, solution } from '../facadeGrid.js';
 import { draftScope } from '../draftScope.js';
@@ -956,7 +956,7 @@ export default {
             <small v-for="(part,k) in fieldInfo.parts" :key="k">{{part.glass.kind==='panel'?'Панель':'Стеклопакет'}} {{part.glass.w}} × {{part.glass.h}} × {{part.glass.thickness}} мм · {{part.glass.formula}}</small>
             <button v-if="!orderLocked" type="button" class="field-edit" @click="openCellModal(fieldPath);fieldPath=null">Изменить поле</button>
           </aside>
-          <aside v-if="sectionPart" class="alu-section" :class="{expanded:sectionBig}" @dblclick.stop="sectionBig=!sectionBig" @click.stop @pointerdown.stop>
+          <aside v-if="sectionPart" class="alu-section" style="max-height:78vh;overflow:auto" :class="{expanded:sectionBig}" @dblclick.stop="sectionBig=!sectionBig" @click.stop @pointerdown.stop>
             <button type="button" aria-label="Закрыть разрез" @click="sectionRole='';sectionBig=false">×</button>
             <button type="button" aria-label="Увеличить или свернуть сечение" @click.stop="sectionBig=!sectionBig" @dblclick.stop>{{sectionBig?'⤡':'⤢'}}</button>
             <b>{{ sectionPart.label }} · {{ sectionPart.sku }}</b>
@@ -965,9 +965,10 @@ export default {
               <rect x="12" y="8" :width="sectionPart.w" :height="sectionPart.h" :fill="geo.color_in" stroke="#46617c" stroke-width="2"/>
               <path :d="'M12 76h'+sectionPart.w+' M12 72v8 M'+(12+sectionPart.w)+' 72v8'" stroke="currentColor"/>
             </svg>
-            <small>{{ sectionPart.image ? 'Сечение из каталога' : sectionPart.dims ? 'Габаритная схема' : 'Сечение не загружено' }} · {{ sectionPart.dims ? sectionPart.dims + ' мм' : 'размер не указан' }}</small>
+            <small>{{ sectionInfo(sectionPart.sku)?.analog ? 'Схема по '+sectionInfo(sectionPart.sku).analog : sectionPart.image ? 'Сечение из каталога' : sectionPart.dims ? 'Габаритная схема' : 'Сечение не загружено' }} · {{ sectionPart.dims ? sectionPart.dims + ' мм' : 'размер не указан' }}</small>
             <small v-if="chosenBar && sectionPart.id===(chosenBar.dir==='v'?'frame':'mullion')+chosenBar.sku">Рез {{chosenBar.len}} мм · {{chosenBar.dir==='v'?'X':'Y'}} {{chosenBar.axis}} мм</small>
             <small v-if="sectionPart.depth">Лицо {{ sectionPart.face }} мм · глубина {{ sectionPart.depth }} мм</small>
+            <small v-if="sectionBig && sectionInfo(sectionPart.sku)">{{sectionDetails(sectionInfo(sectionPart.sku))}}</small>
             <small v-if="sectionBig">Изделие {{geo.width}} × {{geo.height}} мм</small>
             <small v-if="sectionBig && sectionPart.lengths">Резы, мм · {{sectionPart.lengths}}</small>
             <small v-if="glassDepths">Стеклопакет {{ glassDepths }} мм</small>
@@ -7157,15 +7158,15 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if (!isAluSystem.value || c.value?.item) return [];
       const names = isFacadeSystem.value ? {frame:'Стойка',mullion:'Ригель',fac_press:'Прижим',fac_cap:'Крышка'}
         : {frame:'Рама',mullion:'Импост',sash:'Створка',sash_out:'Наружная створка',bead:'Штапик',threshold:'Порог'};
-      const parts=(result.value?.cuts||[]).filter(x=>names[x.role] && (!isFacadeSystem.value || !['frame','mullion'].includes(x.role)));
+      const parts=(result.value?.cuts||[]).filter(x=>(names[x.role] || (x.role==='addon' && /^XJ-(65|75)K05$/.test(x.sku))) && (!isFacadeSystem.value || !['frame','mullion'].includes(x.role)));
       if(isFacadeSystem.value) for(const b of axes.value) {
         const role=b.dir==='v'?'frame':'mullion';
         if(!parts.some(x=>x.role===role && x.sku===b.sku))parts.push({...b,role});
       }
       return parts.sort((a,b)=>Object.keys(names).indexOf(a.role)-Object.keys(names).indexOf(b.role)).map(cu=>{
-        const role=cu.role,label=names[role];
+        const role=cu.role,label=role==='addon'?'Разворот K05':names[role];
         if (!cu) return [];
-        const pair = String(cu.dims || '').match(/([0-9.,]+)\s*[x×х*]\s*([0-9.,]+)/i);
+        const pair = String(cu.dims || sectionInfo(cu.sku)?.dims || '').match(/([0-9.,]+)\s*[x×х*]\s*([0-9.,]+)/i);
         const face = pair ? Number(pair[1].replace(',','.')) : role==='frame' ? geo.value.frame_h : role==='mullion' ? geo.value.mullion_h : 0;
         const depth = pair ? Number(pair[2].replace(',','.')) : role==='frame' ? sysDepth.value : 0;
         const scale = Math.min(175/(depth||1),60/(face||1));
@@ -8497,7 +8498,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       addonArt, steelOn, reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitOpening, kitsFor, setAluHw, doorPartCats, setDoorPart,
-      dragAllowed,lineMode,lineBars,lineNodes,lineChanges,mergeLine,resetFailedLine,axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
+      dragAllowed,lineMode,lineBars,lineNodes,lineChanges,mergeLine,resetFailedLine,axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, sectionInfo, sectionDetails, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, legacyJoint, hwFor, hwBlocked, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, autoAdapter, takesAdapters, joinArt, selJointArt, joinPair, jointPair, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, unjoin,

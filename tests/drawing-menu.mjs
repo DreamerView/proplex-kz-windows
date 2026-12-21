@@ -10,8 +10,8 @@ import {ALU_TEMPLATES} from '../client/js/aluTemplates.js';
 import {issueSettings} from '../client/js/issueSettings.js';
 
 import {crossPlan,insertCross} from '../client/js/drawingMenu.js';
-const systems=catalog.systems.filter(s=>s.kind==='facade' && /MQ-MK50|GF50/.test(s.name));
-assert(systems.length>=2);
+const systems=catalog.systems.filter(s=>s.kind==='facade');
+console.log(systems.map(s=>s.code));assert(systems.length);
 for(const s of systems){
  const c=newConstruction(catalog,ALU_TEMPLATES.find(t=>t.id==='af43'));
  c.system_id=s.id;

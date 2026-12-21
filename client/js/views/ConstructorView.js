@@ -948,8 +948,38 @@ export default {
             </template>
             <small v-else-if="error||stale||busy" role="status">{{error?'Проверьте расчёт':'Расчёт…'}}</small>
             </template>
+            <button type="button" v-if="!cutting" title="Быстрые инструменты · 5 действий" aria-label="Быстрые инструменты" @click="fastOpt.note='';fastBox.showModal()"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></svg></button>
             <small role="status" v-if="cutting||toolBusy||toolNote" style="max-width:340px;white-space:normal" :style="cutting?{pointerEvents:'none'}:null">{{toolBusy?'Проверяю…':toolNote||(cutting?'Сверху — рез ↕ · сбоку — рез ↔':'')}} <button v-if="!toolBusy&&!cutting" type="button" aria-label="Скрыть" @click="toolNote=''">×</button></small>
           </div>
+          <dialog class="fg-modal fast-panel" ref="fastBox" @click.self="fastBox.close()" @keydown.stop>
+            <div class="fg-content">
+              <header><strong>Быстрые инструменты</strong><button class="btn btn--sm" type="button" @click="fastBox.close()">Закрыть</button></header>
+              <article><b>01　Одинаковые стеклопакеты</b>
+                <p>Выровнять ширину и высоту по всему изделию. Прямые стыки могут сдвинуться.</p>
+                <button type="button" class="btn btn--primary" :disabled="toolOff||!c.root.split" @click="fastBox.close();applyGlassTool('both')">Выровнять по двум осям</button>
+              </article>
+              <article><b>02　Выделить полосу</b>
+                <p>{{fast.source?'Выберите все поля с теми же границами по оси.':'Сначала нажмите на стекло нужной ячейки.'}}</p>
+                <button type="button" v-for="(label,k) in {row:'Ряд',col:'Колонка'}" :key="k" class="btn" :disabled="!fast[k].length" @click="pickStrip(k)">{{label}} · {{fast[k].length}}</button>
+              </article>
+              <article><b>03　Сетка внутри выбранных полей</b>
+                <p>Выбрано {{targets.length}} · только глухие поля. Заполнение сохранится.</p>
+                <div class="fast-line"><label>Колонок <input type="number" min="1" max="12" v-model.number="fastOpt.x"></label>
+                <label>Рядов <input type="number" min="1" max="12" v-model.number="fastOpt.y"></label>
+                <button type="button" class="btn" :disabled="toolOff||!targets.length" @click="fastApply('grid')">Разделить</button></div>
+              </article>
+              <article><b>04　Копировать стеклопакет и опции</b>
+                <p>{{fast.glass?.formula||'Выберите поле с одним стеклопакетом'}} · без изменения размеров и открывания</p>
+                <div class="fast-line"><select v-model="fastOpt.scope" aria-label="Куда копировать"><option value="row">Весь ряд</option><option value="col">Вся колонка</option><option value="all">Все поля с одним СП</option></select>
+                <button type="button" class="btn" :disabled="toolOff||!fast.glass||!fast.dest.length" @click="fastApply('copy')">Копировать · {{fast.dest.length}}</button></div>
+              </article>
+              <article><b>05　Стеклопакеты на одно изделие</b>
+                <p>{{fast.count}} шт. · {{fast.rows.length}} типоразмеров · {{fast.area}} м²</p>
+                <div v-for="(r,i) in fast.rows" :key="i" class="fast-line fast-size"><b>{{r.w}} × {{r.h}} мм</b><span>{{r.name}}</span><strong>{{r.qty}} шт.</strong></div>
+              </article>
+              <div v-if="fastOpt.note||toolBusy" class="fast-msg" role="status">{{toolBusy?'Проверяю расчёт…':fastOpt.note}}</div>
+            </div>
+          </dialog>
           <dialog ref="cutBox" class="fg-modal" style="width:min(420px,95vw)" @keydown.stop @close="cutState=null" @click.self="cutBox.close()">
             <div class="fg-content" v-if="cutState">
               <header><strong>✂ Разделить контур</strong><button type="button" class="btn btn--sm" @click="cutBox.close()">Закрыть</button></header>
@@ -6438,22 +6468,99 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         return {...cutFrame(c.value,catalog.value,s.path,s.dir,Number(s.at),art),art};
       }catch(err){return {reason:err.message}}
     });
+    const fastBox=ref(null), fastOpt=reactive({x:2,y:2,scope:'row',note:''});
+    const fast=computed(()=>{
+      const cells=result.value?.geometry?.cells||[], boxes=c.value?layout(JSON.parse(JSON.stringify(c.value.root)),c.value.width,c.value.height):{};
+      const source=cells.find(a=>a.path===selected.value), b=source&&boxes[source.path];
+      const strip=(p,d)=>!b?[]:cells.filter(a=>boxes[a.path] && Math.abs(boxes[a.path][p]-b[p])<.1 && Math.abs(boxes[a.path][d]-b[d])<.1);
+      const row=strip('y','h'),col=strip('x','w');
+      const single=a=>a&&!a.void&&a.parts?.length===1&&a.parts[0].glass?.kind==='glass';
+      const glass=single(source)?source.parts[0].glass:null;
+      const dest=(fastOpt.scope==='row'?row:fastOpt.scope==='col'?col:cells).filter(a=>a!==source&&single(a));
+      const sizes=new Map();let count=0,area=0;
+      for(const a of cells)for(const p of a.parts||[]){
+        const s=p.glass;if(!s||s.kind!=='glass'||a.void)continue;
+        const key=JSON.stringify([s.w,s.h,s.id,s.formula,s.opts,s.tint,s.thickness]);
+        if(!sizes.has(key))sizes.set(key,{w:s.w,h:s.h,name:[s.formula||s.name,...(s.opts||[]).map(o=>o.name||o.code||o)].join(' · '),qty:0});
+        sizes.get(key).qty++;count++;area+=s.w*s.h;
+      }
+      return {source,row,col,glass,dest,boxes,rows:[...sizes.values()],count,area:(area/1e6).toFixed(2)};
+    });
+    function pickStrip(k){
+      const paths=fast.value[k].map(a=>a.path);
+      if(!paths.length)return;
+      batch.value=null;multiM.value=[];multiU.value=[];multi.value=paths.length>1?paths:[];
+      fastBox.value.close();toolNote.value='Выбрано полей · '+paths.length;
+    }
+    async function fastApply(mode){
+      if(toolOff.value)return;
+      const before=JSON.stringify(c.value),out=JSON.parse(before),owner=activeProd(),{boxes,source,glass,dest}=fast.value;
+      let count=result.value.geometry.cells.length;
+      fastOpt.note='';
+      try{
+        if(mode==='grid'){
+          const {x,y}=fastOpt;
+          if(![x,y].every(n=>Number.isInteger(n)&&n>=1&&n<=12)||x*y<2)throw Error('Задайте от 1 до 12 рядов и колонок, минимум два поля.');
+          count+=targets.value.length*(x*y-1);
+          if(count>144)throw Error('Максимум 144 поля на изделие.');
+          for(const path of targets.value){
+            const leaf=getNode(out.root,path),{w,h}=boxes[path];
+            if(leaf.split||leaf.sash!=='fixed'||leaf.inner||leaf.addons?.length||leaf.sill)throw Error('Для сетки выберите глухие поля без доборов и подоконника.');
+            const plan=planGrid(w,h,{cols:x,rows:y,widths:'',heights:''});
+            plan.x[x-1]+=w-Math.round(w);plan.y[y-1]+=h-Math.round(h);
+            const tree=gridTree(plan,'v',leaf);
+            for(const key of ['frame_art','system_id'])if(leaf[key]!=null)tree[key]=leaf[key];
+            if(path==='')out.root=tree;
+            else getNode(out.root,parentPath(path)).children[+path.split('.').pop()]=tree;
+          }
+        }else{
+          const opts=fillTargets.value.find(f=>f.path===source.path)?.opts||[];
+          if(!glass?.id||!dest.length)throw Error('Выберите исходный пакет и получателей.');
+          for(const a of dest){
+            const node=getNode(out.root,a.path),r=glassRange(a.path),t=+glass.thickness;
+            if(node.inner||r&&!(r[3]?r[3].some(([l,h])=>t>=l&&t<=h):t>=r[0]&&t<=r[1]))throw Error('Толщина не подходит для всех выбранных полей. Сузьте область копирования.');
+            node.glass_id=+glass.id;node.glass_opts=[...opts];
+          }
+          if(!window.confirm('Заменить заполнение в '+dest.length+' полях на '+(glass.formula||glass.name)+' с опциями?'))return;
+        }
+        toolBusy.value=true;
+        const trial=await capi.calc(withMk(out,activeMk.value));
+        if(!fastBox.value?.open||orderLocked.value||owner!==activeProd()||JSON.stringify(c.value)!==before)return;
+        if(trial.geometry.cells.length!==count)throw Error('Расчёт не подтвердил число полей. Изменения отменены.');
+        if(mode==='copy'&&dest.some(a=>+trial.geometry.cells.find(z=>z.path===a.path)?.parts?.[0]?.glass?.id!==+glass.id))throw Error('Проверьте совместимость заполнений.');
+        c.value.root=out.root;select(null);fastBox.value.close();await nextTick();
+        toolNote.value=mode==='grid'?'Всего полей · '+count:'Пакет скопирован · '+dest.length+' шт.';
+      }catch(e){fastOpt.note=e.message}finally{toolBusy.value=false}
+    }
     async function applyGlassTool(dir){
       if(toolOff.value)return;
       const owner=activeProd(),before=JSON.stringify(c.value),g=result.value.geometry;
       toolBusy.value=true;toolNote.value='';
       try{
-        const plan=dir?balance(c.value,g,dir):cutPlan.value;
+        const plan=dir?balance(c.value,g,dir==='both'?'v':dir):cutPlan.value;
         if(!plan||plan.reason)throw Error(plan?.reason||'Выберите соединитель.');
-        const {out}=plan;
-        const trial=await capi.calc(withMk(out,activeMk.value));
+        let {out}=plan;
+        let trial=await capi.calc(withMk(out,activeMk.value));
+        if(dir==='both'){
+          const second=balance(out,trial.geometry,'h');
+          if(second.changes){
+            plan.changes+=second.changes;out=second.out;
+            trial=await capi.calc(withMk(out,activeMk.value));
+          }
+        }
         if(owner!==activeProd()||before!==JSON.stringify(c.value)||orderLocked.value||(!dir&&!cutBox.value?.open))return;
         let note;
         if(dir){
-          const [lo,hi]=paneBounds(trial.geometry,dir);
+          const [lo,hi]=paneBounds(trial.geometry,dir==='both'?'v':dir);
+          if((trial.geometry.frames||[]).length!==(g.frames||[]).length || (g.connectors||[]).some(j=>!trial.geometry.connectors?.some(t=>t.path===j.path&&t.i===j.i&&t.kind===j.kind&&t.sku===j.sku)))throw Error('Состав рам или соединители изменились. Размеры сохранены.');
           if(trial.geometry.cells.length!==g.cells.length)throw Error('Изменилось число полей. Проверьте деление.');
           if(hi-lo>1)throw Error('После расчёта пакеты от '+lo+' до '+hi+' мм. Проверьте деление соседних рядов и типы створок. Размеры сохранены.');
           note=(dir==='v'?'Ширина':'Высота')+' СП · '+lo+(lo===hi?'':'–'+hi+' (округление)')+' мм';
+          if(dir==='both'){
+            const [a,b]=paneBounds(trial.geometry,'h');
+            if(b-a>1)throw Error('Высота пакетов различается. Проверьте деления. Изменения не внесены.');
+            note='СП · '+lo+(hi===lo?'':'–'+hi)+' × '+a+(a===b?'':'–'+b)+' мм';
+          }
         }else{
           if(trial.geometry.frames.length!==g.frames.length+1||!trial.geometry.connectors?.some(j=>'j:'+j.path+':'+j.i===plan.key && j.kind!=='unresolved' && j.sku===plan.art.sku))
             throw Error('Стык не подтверждён расчётом. Выберите другой соединитель.');
@@ -8656,7 +8763,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

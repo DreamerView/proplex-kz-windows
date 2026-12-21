@@ -8107,3 +8107,14 @@ dialog.dwg-reader[open]{margin:auto;display:flex;flex-direction:column;width:96v
 .drawing.is-colored .bead .bead-outer{stroke:#000;stroke-opacity:.78}
 .drawing .bead .miter-seam,.ctor .drawing .bead .miter-seam{opacity:1;stroke-opacity:.48;stroke-width:.85}
 .drawing.drawing--bare .bead .bead-outer{stroke-width:.85}
+
+.ctor .fg-modal.fast-panel{width:min(460px,94vw);border-radius:16px}
+.fast-panel article>b{display:block;margin-bottom:6px}
+.fast-panel article .btn{margin:2px 4px 0 0;min-height:32px;font-size:13px}
+.fast-panel .fast-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fast-panel .fast-line label{font-size:12px;display:flex;align-items:center;gap:4px}
+.fast-panel .fast-line input{width:60px;padding:6px}
+.fast-panel .fast-line select{width:auto;max-width:100%}
+.fast-panel .fast-size{font-size:12px;font-variant-numeric:tabular-nums;padding:5px 0}
+.fast-panel .fast-size span{flex:1;min-width:70px;color:var(--c-muted)}
+.fast-panel .fast-msg{position:sticky;bottom:0;background:var(--c-primary-soft);padding:9px;border-radius:9px;font-size:13px}

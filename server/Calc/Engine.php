@@ -131,6 +131,74 @@ final class Engine
         $this->warnOnce("Проверьте импост: {$series}22 недоступен. Для установленного профиля сохранены штатные припуски.");
     }
 
+    // Dora 45 sheet 8-4 and CS45 sheets 9-7/9-8. Only a fixed light
+    // above a single pair of unpartitioned leaves with an aluminium sill.
+    private ?array $doraTop = null;
+    private static function doraTopPlan(string $code, array $node, float $w, float $top, float $door): ?array
+    {
+        $gold=$code==='GOLD-45-D';
+        if (!$gold && $code!=='DORO-CS45-D') return null;
+        if (($node['split']??'')!=='h' || count($node['children']??[])!==2 || !empty($node['join'])) return null;
+        [$light,$pair]=array_values($node['children']);
+        if (isset($light['split']) || ($light['sash']??'fixed')!=='fixed' || empty($pair['shtulp'])
+            || ($pair['split']??'')!=='v' || count($pair['children']??[])!==2) return null;
+        [$a,$b]=array_values($pair['children']);
+        $out=($a['sash']??'')==='door_out_l' && ($b['sash']??'')==='door_out_r';
+        $in=($a['sash']??'')==='door_in_l' && ($b['sash']??'')==='door_in_r';
+        if ((!$out && (!$in || $gold)) || isset($a['inner']['split']) || isset($b['inner']['split'])) return null;
+        return [
+            'gold'=>$gold, 'sheet'=>$gold?'8-4':($out?'9-7':'9-8'),
+            'sku'=>$gold?'4512':($out?'CS45.10':'CS45.11'),
+            'leaf'=>$gold?'4581':($out?'CS45.05':'CS45.06'),
+            'side'=>$door-($gold?17.2:15.7), 'head'=>$w-($gold?75.4:72.5),
+            'dw'=>$gold?60.5:($out?70.5:53.5), 'height'=>$door-($gold?47.5:($out?59.5:42.5)),
+            'sill'=>$w-($gold||$in?158:192), 'rail'=>$w-($gold?83.8:82),
+            'glass'=>[$w-($gold?94:96),$top-($gold?73:75.5)],
+            'g1'=>$door-($gold?216.1:($out?249.5:232.5)), 'g2'=>$top-($gold?93.2:105.5)
+        ];
+    }
+
+    private function doraTopCuts(array $node, float $w, float $h, string $path): void
+    {
+        $code=$this->sys['code']??'';
+        if (!in_array($code,['GOLD-45-D','DORO-CS45-D','DORO-AWD65-T','DORO-AWD65-Z'],true)
+            || !isset($node['split']) || !self::hasDoraDoor($node)) return;
+        if (!empty($node['shtulp'])) return;
+        if ($this->threshold && $this->thresholdKind==='alu' && ($node['split']??'')==='h' && count($node['children']??[])===2) {
+            [$top,$door]=$this->normalizeSizes($node['sizes']??[],2,$h,$path);
+            $this->doraTop=self::doraTopPlan($code,$node,$w,$top,$door);
+        }
+        $p=$this->doraTop;
+        if (!$p) {
+            $this->warnOnce(str_starts_with($code,'DORO-AWD') ?
+                'Dora AWD65 · лист 6-3. AWD65.24.25 показан для оконной рамы AWD65.01.02. Проверьте раму и стык до заказа. Адаптер не добавлен.' :
+                'Dora · нет подтверждённого узла для этой схемы. Разворот не добавлен. В шаблонах выберите две створки с верхней фрамугой и алюминиевым порогом.');
+            return;
+        }
+        $sku=$p['sku'];
+        $sources=[$this->roles['addon']??[]];
+        if (!$p['gold']) foreach ($this->catalog->systems() as $s) {
+            if ($s['code']==='DORO-CS45' && $s['brand']===$this->sys['brand'])
+                $sources[]=$this->catalog->articlesForSystem((int)$s['id'])['addon']??[];
+        }
+        $adapter=null;
+        foreach ($sources as $rows) foreach ($rows as $row) {
+            if ($row['sku']===$sku && ($row['active']??true)) { $adapter=$row; break 2; }
+        }
+        if (!$adapter) throw new HttpException("Dora · включите $sku в профилях серии. Для CS45 проверьте также оконную систему.",422);
+        foreach (['слева'=>$p['side'],'справа'=>$p['side'],'сверху'=>$p['head']] as $side=>$len)
+            $this->profileArticle($adapter,$len,"Разворот $sku · $side · угол уточнить",true,90,'addon');
+        $this->warnOnce("Dora · лист {$p['sheet']}, $sku. До резки сверить углы торцов (пока 90°), крепления, уплотнения и количество вертикалей створок. В таблице H1 × 3, по двум контурам × 4." .
+            ($p['gold']?' Проверить высоту стекла H1 − 196.':' В ведомости рама CS45.04, в сечении CS45.01. Проверьте раму и угловые закладные.'));
+    }
+
+    private static function hasDoraDoor(array $node): bool
+    {
+        if (str_starts_with($node['sash']??'','door_')) return true;
+        foreach ($node['children']??[] as $child) if (self::hasDoraDoor($child)) return true;
+        return false;
+    }
+
     private function xjReverse(array &$cell, array &$sash): void
     {
         $series=$this->xjBay;
@@ -747,10 +815,11 @@ final class Engine
                 elseif ($doors < count($rs)) $this->thSeg = $rs;
             }
             $this->count['frame_m'] += 2 * ($w + $h) / 1000;
+            $this->doraTopCuts($node,$w,$h,$path);
             $this->xjBay=$this->xjDoorBay($node);
             if ($this->xjBay) $this->xjMullion($this->xjBay);
             $outKeep = $this->unitOut;
-            $this->unitOut = self::hasOutDoor($node) && !$this->xjBay && !$this->usesK05();
+            $this->unitOut = self::hasOutDoor($node) && !$this->xjBay && !$this->doraTop && !$this->usesK05();
             $overKeep = $this->over;
             if ($fa = $this->overArt('frame', $node['frame_art'] ?? null)) $this->over['frame'] = $fa;
             try { $this->frame(round($w,1), round($h,1), $x, $y); } finally { $this->over = $overKeep; }
@@ -771,6 +840,7 @@ final class Engine
             $this->sillOff = $sillKeep;
             $this->thSeg = $segKeep;
             $this->unitOut = $outKeep;
+            $this->doraTop=null;
             $this->xjBay=null;
             $this->sys = $sysKeep;
             $this->roles = $rolesKeep;
@@ -1887,12 +1957,13 @@ final class Engine
             return;
         }
         $len = $W - 2 * (float)$s['frame_h'] + 2 * (float)$s['threshold_add'];
+        if ($this->doraTop) $len=$this->doraTop['sill'];
         $pvc = $this->thresholdKind === 'pvc';
         if (!empty($this->c['extras']['raskonDoor'])) $len=$this->project67Cut($len,$this->thresholdArticle()['sku']??'');
         $this->profileArticle($this->thresholdArticle(), $len, $pvc ? 'Порог ПВХ' : 'Порог', false, 90, 'threshold');
         $this->count['joint_corner_frame'] += 2;
         $this->count['joint_threshold'] += 2;
-        $this->geo['threshold'] = ['x' => $ox + (float)$s['frame_h'], 'y' => $oy + $H - (float)$s['threshold_h'], 'w' => $len, 'h' => (float)$s['threshold_h'], 'kind' => $pvc ? 'pvc' : 'alu'];
+        $this->geo['threshold'] = ['x' => $ox + ($this->doraTop ? ($W-$len)/2 : (float)$s['frame_h']), 'y' => $oy + $H - (float)$s['threshold_h'], 'w' => $len, 'h' => (float)$s['threshold_h'], 'kind' => $pvc ? 'pvc' : 'alu'];
         $this->geo['thresholds'][] = $this->geo['threshold'];
     }
 
@@ -2210,6 +2281,7 @@ final class Engine
             $end=['f'=>39,'m'=>17,'o'=>0];
             if (isset($end[$ends[0]],$end[$ends[1]])) $bar=$len-$end[$ends[0]]-$end[$ends[1]];
         }
+        if ($this->doraTop && !$vertical) $bar=$this->doraTop['rail'];
         $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion', $this->outFace());
         $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
         $this->count['mullion']++;
@@ -2438,7 +2510,15 @@ final class Engine
                 $fw = (float)(preg_split('/[x×*]/u', (string)($this->roles['sash_out'][0]['dims'] ?? ''))[0] ?? 0);
                 if ($fw > 0) { $sh = $fw; $cell['sash_h'] = $fw; }
             }
-            if ($this->xjBay && str_starts_with($type,'door_out')) {
+            if ($p=$this->doraTop) {
+                $left=$b['r']==='s';
+                $half=$p['gold']?2.45:2.5;
+                $sash=['x'=>$x+($left?$p['dw']-$half:$half),'y'=>$y+$h-$p['height']-($p['gold']?10.1:12),
+                       'w'=>$w-$p['dw'],'h'=>$p['height']];
+                $cell['reverse']=['sku'=>$p['sku'],'leaf'=>$p['leaf'],'sheet'=>$p['sheet'],
+                    'left'=>$left,'right'=>!$left,'bottom'=>false,'inset'=>max(1,$p['dw']-$half-$s['frame_h']+$ov),
+                    'topInset'=>max(1,$sash['y']-$light['y']+$ov)];
+            } elseif ($this->xjBay && str_starts_with($type,'door_out')) {
                 $this->xjReverse($cell,$sash);
             } elseif (str_starts_with($type, 'door_out') && $this->usesK05()) {
                 $this->reverse75($cell, $sash, $this->reverseWidths[$path] ?? null);
@@ -2447,7 +2527,8 @@ final class Engine
             if ($glazing['w'] < 100 || $glazing['h'] < 100) {
                 if (isset($cell['reverse'])) {
                     $size = round(min($glazing['w'], $glazing['h']), 1);
-                    throw new HttpException("K24 + K05 · свет под заполнение $size мм при минимуме 100 мм. Увеличьте створку или измените деление. Проверьте вычет K05 по узлу.", 422);
+                    if ($this->doraTop) throw new HttpException('Dora · увеличьте ширину или высоту створки с разворотом.',422);
+                throw new HttpException("K24 + K05 · свет под заполнение $size мм при минимуме 100 мм. Увеличьте створку или измените деление. Проверьте вычет K05 по узлу.", 422);
                 }
                 throw new HttpException('Створка слишком мала для профиля этой системы', 422);
             }
@@ -2916,6 +2997,14 @@ final class Engine
         $round = max(1, (int)($this->set['glass_round_mm'] ?? 1));
         $gw = floor(($r['w'] + 2 * $bite) / $round) * $round;
         $gh = floor(($r['h'] + 2 * $bite) / $round) * $round;
+        if ($p=$this->doraTop) {
+            $leaf=$this->fillSides[0]==='sash';
+            $sw=$r['w']+2*$s['sash_h'];
+            [$aw,$ah]=$leaf?[$sw-($p['gold']?149:160),$p['height']-($p['gold']?196:160)]:$p['glass'];
+            $gw=floor(($aw+1e-7)/$round)*$round;
+            $gh=floor(($ah+1e-7)/$round)*$round;
+            $beadPlan=$leaf?[$sw-($p['gold']?138.6:146),$p['g1']]:[$p['rail'],$p['g2']];
+        }
         $this->count['glass_m'] += 2 * ($gw + $gh) / 1000; // счётчик правил: периметр заполнений, м
         $minSide = (float)($this->set['glass_min_side'] ?? 0);
         if ($minSide > 0 && min($gw, $gh) < $minSide) {
@@ -2971,6 +3060,7 @@ final class Engine
                 $leaf=$this->fillSides[0]==='sash';
                 $len=$k<2 ? floor($len-($leaf?1:0)) : ($leaf ? floor($len) : round($len));
             }
+            if (isset($beadPlan)) $len=$beadPlan[$k<2?0:1];
             $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, $butt !== null ? 90 : 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
             $this->beadM += $len / 1000;
         }
@@ -4090,6 +4180,7 @@ final class Engine
         if ($a) {
             // Длина штульпа — по высоте створки с прибавкой системы с каждого торца (минус — короче створки)
             $len = $sash['h'] + 2 * ($this->sysNum('shtulp_add') ?? 0);
+            if ($this->doraTop) $len=$sash['h']-($this->doraTop['gold']?54:66);
             if ($this->ah92 && $a['sku'] === 'XJ-75K08-1.4') $a['whip_len'] = 4800;
             if (in_array($a['sku'],['XJ-75K08-1.4','ZJYF-4505'],true)) {
                 if (!empty($this->c['extras']['raskonDoor'])) $len=$this->project67Cut($len,$a['sku']);

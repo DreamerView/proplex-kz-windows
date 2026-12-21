@@ -87,3 +87,13 @@ export const DOOR_SETS = [
 export function doorSetRows(set, kits) {
   return set.parts.map(([k, name, qty]) => ({ k, name, qty, row: (kits || []).find((x) => x.opening === 'door_' + k && String(x.name).startsWith(name)) || null }));
 }
+
+export function doraDoors(code){
+  const single=(id,note,inward=false)=>({id,name:inward?'Одна внутрь':'Одна наружу',note,w:1000,h:2100,root:()=>cell(inward?'door_in_r':'door_out_r')});
+  const top=(id,note,inward=false)=>({id,name:inward?'Две внутрь с фрамугой':'Две наружу с фрамугой',note,w:1600,h:2500,root:()=>split('h',[cell(),pair(800,800,inward)],[400,2100])});
+  let list;
+  if(/^GOLD-45-[DW]$/.test(code))list=[single('gold82','8-2 · 4510 + 4581'),top('gold84','8-4 · разворот 4512 · порог 2049')];
+  if(/^DORO-CS45(-D)?$/.test(code))list=[single('cs92','9-2 · CS45.05 + порог с CS45.13'),top('cs97','9-7 · T · CS45.10 + CS45.05'),top('cs98','9-8 · Z · CS45.11 + CS45.06',true)];
+  if(/^DORO-AWD65-/.test(code))list=[single('awd62','6-2 · Т · 16.17 + 20.21'),single('awd61','6-1 · Z · 18.19 + 22.23',true)];
+  return list?.map(t=>({...t,kind:'door',group:'door'}))||null;
+}

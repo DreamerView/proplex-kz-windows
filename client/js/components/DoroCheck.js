@@ -102,6 +102,8 @@ function examples({k,i,w,h,x,y},put){
   if(door)put('Порог '+(gold?'2049':'CS45.07'),mm(w-(gold?(top?158:113.8):top?(i===8?192:158):151))+' мм');
   if(top){
     put('Адаптеры '+(gold?'4512':i===8?'CS45.10':'CS45.11'),'2 × '+mm(y-(gold?17.2:15.7))+' и '+mm(w-(gold?75.4:72.5))+' мм');
+    put('Штапики фрамуги · по 2',rect(w-(gold?83.8:82),h-y-(gold?93.2:105.5)));
+    put('Сверить перед резкой',gold?'H₁ × 3 в ведомости, четыре вертикали по контурам. Проверить B₁ = H₁ − 196.':'В таблице CS45.04, на разрезе CS45.01. Сверить раму, закладные и количество H₁.');
     put('Фрамуга · импост',mm(w-(gold?83.8:82))+' мм');
     put('Фрамуга · заполнение',fill(w-(gold?94:96),h-y-(gold?73:75.5)));
   }
@@ -177,6 +179,8 @@ export function doroFit(code,t){
 }
 // При создании нового шаблона сохраняем сторону петель и направление схемы.
 export function doroTemplate(list,current,group,root){
+  if(/^GOLD-45-[DW]$/.test(current?.code) && ['door','window'].includes(group))
+    return list.find(s=>s.code===(group==='door'?'GOLD-45-D':'GOLD-45-W'));
   const fit=doroFit(current?.code,24);
   if(!fit||!['door','window'].includes(group))return null;
   if(group==='window')return list.find(s=>s.code===(fit.k==='CS45'?'DORO-CS45':fit.i<3?current.code:'DORO-AWD65-63'));
@@ -201,7 +205,7 @@ export default {
     const {k,i,w,h}=this.start;
     this.k=k;this.i=i;
     if(ranges[k]?.includes(this.start.t))this.t=this.start.t;
-    if(w>0 && h>0){this.w=w;this.h=h;this.x=w/2;this.y=h/2}
+    if(w>0 && h>0){this.w=w;this.h=h;this.x=this.start.x??w/2;this.y=this.start.y??h/2}
   },
   data:()=>({sheets,titles,stocks,k:'CS45',i:0,w:1400,h:2100,x:700,y:900,t:24,n:4,m:2,rail:2004,post:1004,angle:30}),
   computed:{

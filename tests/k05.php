@@ -17,7 +17,15 @@ $r=door75(['split'=>'h','sizes'=>[300,2000],'children'=>[
 ]]);
 $cells=$r['geometry']['cells'];
 $c=$cells[4];
-echo json_encode([$c['light'],$c['sash']['w'],$c['sash']['h'],$c['inner_mullions'],array_keys($r['cuts']),array_keys(reset($r['cuts']))],JSON_UNESCAPED_UNICODE)."\n";
+function reverseCuts($r){
+    $pieces=array_column($r['cuts'],'list','sku')['XJ-75K05'];
+    $lengths=array_column($pieces,'len');
+    sort($lengths);
+    return $lengths;
+}
+check75(reverseCuts($r)==[817,1938.5,1938.5],'K05 lengths');
+check75(round($c['sash']['w'],1)==827.8 && round($c['sash']['h'],1)==1951.9,'K24');
+check75($c['inner_mullions'][0]['y1']==1600,'700 above floor');
 check75(array_sum(array_map(fn($a)=>count($a['parts']),$cells))===8,'glass');
 check75(count(array_filter(array_column($cells,'reverse')))===1,'reverse');
 check75(!array_filter(array_column($cells,'bead_out')),'fixed beads');
@@ -28,4 +36,5 @@ foreach([door75(['sash'=>'door_in_r']),door75(['sash'=>'door_out_r'],true)] as $
  check75(!in_array('XJ-75K05',array_column($other['bom'],'sku')),'unrelated');
 $pair=door75(['split'=>'v','sizes'=>[925,925],'children'=>[['sash'=>'door_out_l'],['sash'=>'door_out_r']],'shtulp'=>true]);
 check75(count(array_column($pair['geometry']['cells'],'reverse'))===2,'pair');
-echo json_encode($issues,JSON_UNESCAPED_UNICODE)."\n";
+check75(reverseCuts($pair)==[1723,2216.5,2216.5],'shared header');
+echo "K05 OK\n";

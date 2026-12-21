@@ -47,6 +47,8 @@ export const ALU_TEMPLATES = [
   { id: 'aw4', group: 'window', name: 'Две створки', note: 'через импост', w: 1400, h: 1400, root: () => split('v', [cell('turn_l'), cell('tilt_turn_r')]) },
   { id: 'aw5', group: 'window', name: 'Трёхстворчатое', note: 'середина глухая', w: 2100, h: 1400, root: () => split('v', [cell('tilt_turn_l'), cell('fixed'), cell('tilt_turn_r')]) },
   { id: 'aw6', group: 'window', name: 'С откидной фрамугой', note: '', w: 1300, h: 2000, root: () => split('h', [cell('tilt'), split('v', [cell('fixed'), cell('tilt_turn_r')])], [500, 1500]) },
+  {id:'awNarrow',group:'window',name:'Витраж глухой, 5 секций',note:'шаг 600 мм · четыре импоста, восемь торцов',w:3000,h:2000,
+    root:()=>split('v',Array.from({length:5},()=>cell()),Array(5).fill(600))},
   { id: 'aw7', group: 'window', name: 'Витраж глухой, 3 секции', note: '', w: 3000, h: 2000, root: () => split('v', [cell('fixed'), cell('fixed'), cell('fixed')]) },
   { id: 'aw8', group: 'window', name: 'Витраж 3 × 2 со створкой', note: 'створка в средней секции', w: 3000, h: 2400,
     root: () => split('v', [split('h', [cell('fixed'), cell('fixed')], [800, 1600]), split('h', [cell('fixed'), cell('tilt_turn_r')], [800, 1600]), split('h', [cell('fixed'), cell('fixed')], [800, 1600])]) },

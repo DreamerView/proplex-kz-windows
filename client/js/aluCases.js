@@ -4,7 +4,7 @@ import { newConstruction } from './construction.js';
 export const gfDefaults = {gf50_mullion:'GF50.2004.XX',gf50_joint:'4001'};
 const examples=[
   ['DORO-CS45','aw1',24],['DORO-CS45','aw3',24],['DORO-CS45-D','cs92',24],
-  ['DORO-CS45-D','cs97',24],['GOLD-45-W','aw7',24],['GOLD-45-D','gold84',24],
+  ['DORO-CS45-D','cs97',24],['GOLD-45-W','awNarrow',24],['GOLD-45-D','gold84',24],
   ['DORO-AWD65-54','awCross',32],['DORO-AWD65-63','awLobby',32],
   ['DORO-AWD65-63','aw2',32],['DORO-AWD65-76','aw1',32],
   ['GF50-STD','af22',32,'4001'],['GF50-STD','afTest',32,'5507'],
@@ -50,5 +50,8 @@ export function reviewCase(t,r){
     }else expect(t.joint,ends);
   }
   const prices=bom.filter(b=>b.provisional).map(b=>(b.sku||b.name)+' '+b.price+' ₸/'+b.unit);
-  return {notes:[...notes],prices,info:bom.length+' строк · '+cuts.length+' групп раскроя · '+(r.joints||[]).filter(j=>!j.code.startsWith('bar_')).map(j=>j.name+' × '+j.count).join(' · ')};
+  if(t.code==='GOLD-45-W' && count('4553')!==8)notes.add('Пять секций · четыре импоста, проверьте восемь закладных 4553.');
+  const technical=[...notes].filter(n=>!n.startsWith('Требуется сверка комплектации')&&!n.startsWith('Артикулы-ориентиры'));
+  const checks=[...notes].filter(n=>!technical.includes(n));
+  return {technical,checks,notes:[...notes],prices,info:bom.length+' строк · '+cuts.length+' групп раскроя · '+(r.joints||[]).filter(j=>!j.code.startsWith('bar_')).map(j=>j.name+' × '+j.count).join(' · ')};
 }

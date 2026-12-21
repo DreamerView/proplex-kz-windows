@@ -4761,6 +4761,7 @@ final class Engine
             (bool)preg_match('/^ha(\d+)\|/', $key, $m) => ['type' => 'hw_article', 'id' => (int)$m[1]],
             str_starts_with($key, 'glass_') => ['type' => 'glass', 'id' => (int)substr($key, 6)],
             str_starts_with($key, 'dhw_') => ['type' => 'hardware', 'id' => (int)($this->doorHw['id'] ?? 0)],
+            (bool)preg_match('/^hwk_(\d+)(?:_b)?$/D', $key, $m) => ['type' => 'hw_kit', 'id' => (int)$m[1]],
             str_starts_with($key, 'hw_') => ['type' => 'hardware', 'id' => (int)$this->hw['id']],
             str_starts_with($key, 'lam_out') => ['type' => 'color', 'id' => (int)$this->colors['out']['id']],
             str_starts_with($key, 'lam_in') => ['type' => 'color', 'id' => (int)$this->colors['in']['id']],
@@ -5636,8 +5637,16 @@ final class Engine
                 $a = $this->ahConnector;
                 $r['name'] = 'Вставка MQ-MK5080CX по норме стыка ригеля';
             }
-            if ($this->ahConnector && $a['sku'] === 'AH-FAC-TERMO' && $r['per'] === 'bar_fac_press')
-                $q = array_sum($this->bars['fac_press'] ?? []) / 1000;
+            // MQ-MK50: линейный термомост повторяет отрезки прижима. Не применять к нему шаг шурупов.
+            if ($a['sku']==='AH-FAC-TERMO' && $a['unit']==='м' && !empty($this->bars['fac_press'])
+                && str_starts_with($this->sys['code']??'','AH-MQMK50-') && empty($this->c['root']['join'])
+                && $r['per']==='bar_fac_press') {
+                $this->kitUsage[$r['id']] = round(array_sum($this->bars['fac_press'])/1000,3);
+                if (empty($a['whip_len'])) $a['whip_len']=$this->roles['fac_press'][0]['whip_len'] ?: 6000;
+                foreach ($this->bars['fac_press'] as $length)
+                    $this->profileArticle($a,$length,'Термомост по прижиму',false,90);
+                continue;
+            }
             $q = $r['round_up'] ? ceil(round($q, 3)) : $q;
             $this->kitUsage[$r['id']] = round($q, 3);
             [$group, $order] = ($a['category'] ?? '') === 'Уплотнитель' ? ['Уплотнитель', 25] : self::ruleGroup($r);

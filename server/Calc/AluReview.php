@@ -122,6 +122,31 @@ final class AluReview
                 $advice[]="XJ-{$series}K24 · проверьте K05 на боковых сторонах и сверху у двери с фрамугой. ".($series==='75'?'Вычеты перенесены с 65K предварительно.':'Сверка 4102 относится к узлу с боковыми полями.').' K05 и K05-1.4 учитывайте раздельно.';
             }
         }
+        // Inspect actual component families. Never infer a matching vendor part by width alone.
+        if (!$mixed && str_starts_with($code,'AH-')) {
+            $keys=array_map('strval',array_keys($net));
+            $has=static fn(string $pattern):bool=>(bool)preg_grep($pattern,$keys);
+            if ($fills && !$has('/^(AH-PODKL|AH-FAC-PAD|MQ-MK5050-(24|30))/'))
+                $advice[]='Проверьте опоры и подкладки заполнений. В спецификации не найден типовой комплект AL HAUSE.';
+            if (!str_starts_with($code,'AH-MQMK50') && $code!=='AH-KDTL140') {
+                if (($j['corner_frame']??0) && !$has('/^(KDJM|MCJM|ASP-.*JM|KDMJM)/'))
+                    $advice[]='Углы рамы · '.(int)$j['corner_frame'].' шт. Сверьте закладные с камерой рамы. Клей сам по себе не подтверждает состав узла.';
+                if ($ends && !$has('/(LJ[12]?$|CONNECT|CONN-|Т-СТЫК)/iu'))
+                    $advice[]="Импост · $ends торцов. Уточните способ крепления. Для винтового узла проверьте крепёж, для механического — закладные.";
+                if (($j['threshold']??0) && !$has('/(порог|threshold)/iu') && empty($j['bar_threshold']))
+                    $advice[]='Проверьте нижний узел двери, торцевые детали и уплотнение.';
+            }
+            if (!empty($net['XJ-75K24'])&&empty($net['XJ-75K05'])) $advice[]='XJ-75K24 · проверьте разворот XJ-75K05 в проёме, не подменяйте его исполнением 1.4.';
+            if (str_starts_with($code,'AH-MQMK50') && !empty($pieces['MQ-MK5050']) && empty($net['MQ-MK5050CJ']))
+                $advice[]='Нет вставки MQ-MK5050CJ. Уточните альтернативное крепление ригеля, лист 78.';
+        }
+        if (!$mixed && $code==='DORO-AWD65-76' && empty($net['CLS.00.W0160'])) {
+            $n=(int)($j['corner_frame']??0)+2*(int)($j['corner_sash']??0);
+            if ($n) {
+                $quote('CLS.00.W0160',$n,'По аналогии с AWD 65 54/63 · проверить паз');
+                $advice[]='Выравнивающие уголки для серии 76 оценены по соседним сериям. До заказа сверьте посадку.';
+            }
+        }
         $reserveCost=round(array_sum(array_column($reserve,'amount')),2);
         foreach ($r['warnings'] as $w) {
             if (self::provisional($w)) $advice[]=$w;

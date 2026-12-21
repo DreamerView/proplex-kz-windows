@@ -47,14 +47,19 @@ assert(variants.some(a=>a.alu_review.failed>0));
 assert.equal(trials.length,5);
 assert.equal(axes,186);assert.equal(stops,7);
 const estimates=res.filter(r=>r.alu_review.reserve.length);
-assert.equal(estimates.length,8);
+assert.equal(estimates.length,9);
 for(const {alu_review:a,cuts,bom} of estimates){
  assert.equal(a.stops.length,0);
  assert(a.reserveCost>0 && a.advice.length);
  for(const x of a.reserve){
   assert(!cuts.some(c=>c.sku===x.sku));assert(!bom.some(c=>c.sku===x.sku));
  }
- if(a.code.endsWith('-76'))assert(a.reserve.every(x=>x.n===2*cuts.find(k=>k.sku==='AWD65.15.06').list.length));
+ if(a.code.endsWith('-76')){
+  assert(a.reserve.some(x=>x.sku==='CLS.00.W0160'));
+  const pairs=a.reserve.filter(x=>x.sku.startsWith('AWD75.04'));
+  assert.equal(pairs.length,cuts.some(k=>k.sku==='AWD65.15.06')?2:0);
+  for(const row of pairs)assert.equal(row.n,2*cuts.find(k=>k.sku==='AWD65.15.06').list.length);
+ }
  else assert.equal(a.reserve.find(x=>x.sku==='AWD75.045').n,bom.find(k=>k.sku==='AWD65.36.37').net);
 }
 console.log('MQ alternatives checked',variants.length);

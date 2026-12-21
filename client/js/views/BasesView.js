@@ -1,3 +1,4 @@
+import AluSources from '../components/AluSources.js';
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
 import { api } from '../api.js';
@@ -59,7 +60,7 @@ const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штуль
  */
 export default {
   name: 'BasesView',
-  components: { ProfileSection, SettingsForm },
+  components: { AluSources, ProfileSection, SettingsForm },
   template: `
     <div class="bases">
       <aside class="card bases__tree">
@@ -252,6 +253,7 @@ export default {
                   <input type="checkbox" :checked="!!+base.system.bead_table" @change="saveSys({ bead_table: $event.target.checked ? 1 : 0 })"> штапик по таблице</label>
               </div>
               <p v-if="base.system.needs_source" class="alert">Высоты 63 / 77 / 82 мм взяты из стартовой базы. Сверьте их с каталогом серии 70 мм и укажите источник ниже.</p>
+              <alu-sources v-if="base.system.material==='alu'" :key="base.system.id" :base="base" :groups="PARAM_GROUPS" :save="saveSys"/>
               <div class="bases__dstat" :class="{ 'is-est': base.system.data_status === 'est' }">
                 <label class="bases__name" title="Ориентир — значения поставлены типовыми, а не из каталога или расчёта поставщика: в расчёте изделия будет предупреждение">Данные системы
                   <select :value="base.system.data_status || 'ok'" @change="saveSys({ data_status: $event.target.value })"><option value="ok">подтверждены</option><option value="est">ориентир — не подтверждены</option></select></label>

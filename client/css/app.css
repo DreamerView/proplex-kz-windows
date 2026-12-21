@@ -8135,3 +8135,17 @@ dialog.dwg-reader[open]{margin:auto;display:flex;flex-direction:column;width:96v
 .alu-tech .tech-reserve{margin:9px 0;border-inline-start:3px solid #e3a034;border-radius:6px;padding:9px 11px;background:rgba(225,155,45,.09);overflow-wrap:anywhere}
 .alu-tech .tech-reserve b{font-variant-numeric:tabular-nums}
 .alu-tech details a{color:var(--c-primary);text-decoration:underline}
+
+.alu-compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:8px;margin:12px 0}
+.alu-compare>div,.src-editor{background:var(--c-primary-soft);border-radius:10px;padding:10px;overflow-wrap:anywhere}
+.alu-compare strong{display:block;font-size:17px;font-variant-numeric:tabular-nums;margin-top:5px}
+.alu-compare button{margin-top:6px}
+.alu-node-link{border:none;color:var(--c-primary);background:transparent;padding:5px;cursor:pointer;font-size:16px}
+.alu-state{border:1px solid currentColor;cursor:pointer;border-radius:14px;background:transparent;padding:5px 10px;font-size:12px}
+.alu-state.shop{color:#2171bd}.alu-state.catalog{color:#168351}.alu-state.review{color:#c34d35}.alu-state.analog{color:#986200}
+.node-library .tech-actions select,.src-desk .tech-actions input,.src-desk .tech-actions select{flex:1 1 155px;min-width:0;max-width:100%;border:1px solid var(--c-border);padding:8px;border-radius:8px;font:inherit}
+.node-library .tech-row button[aria-pressed=true]{color:var(--c-primary);border-color:currentColor}
+.node-library a,.src-desk a{color:var(--c-primary)}
+.node-library,.src-desk{overflow-wrap:anywhere;min-width:0}
+.node-picture .part-thumb,.node-picture img{width:74px;height:64px;object-fit:contain}
+.src-desk .tech-actions{padding-bottom:8px}

@@ -671,6 +671,10 @@ export default {
                    @change="c.extras.ah_variant = $event.target.checked ? curSys.code : undefined">
             По заказу № 92 · {{ isFacadeSystem ? 'ригель 80' : 'створка 04 · штульп 4,8 м' }}
           </label>
+          <small class="ag-check" v-for="bay in (geo?.cells || []).filter(x => x.reverse?.width)" :key="'rev'+bay.path"
+            title="Размеры от осей импостов. K05 отступает на 22 мм, K24 ещё на 21 мм. Низ створки на 15 мм выше низа блока. Проверьте перед резкой.">
+            {{bay.reverse.sku}} · {{bay.reverse.width}} × {{bay.reverse.height}} → K24 · {{bay.sash.w}} × {{bay.sash.h}} мм · предварительно
+          </small>
           <button v-for="part in aluSections" :key="part.id" type="button" @click="inspectPart(part.id); workstation.close()" @dblclick.stop="inspectPart(part.id,true)" :class="{active:sectionPart?.id===part.id}">
             {{ part.label }} <b>{{ part.dims ? part.dims+' мм' : part.sku }}</b>
           </button>

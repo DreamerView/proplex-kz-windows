@@ -42,12 +42,12 @@ const hardware=new Map(Object.entries({
 }));
 export function materialPhoto(sku,full=false,name='',slot=''){
   const key=String(sku||'').trim().toUpperCase();
-  if(key==='XJ-75K05')return svgImage(`<svg viewBox="0 0 58 86">
+  if(['XJ-65K05','XJ-75K05'].includes(key))return svgImage(`<svg viewBox="0 0 58 86">
     <g stroke="#324d61" stroke-width=".45" fill="#a6bed0" fill-rule="evenodd" stroke-linejoin="round">
       <path fill="#465368" d="M10 22h2v42h-2zM24 22h2v42h-2z"/>
       <path d="M6 6h45.6v4h-3V8H29v15h-3v2h-4v-2h-8v2h-4v-2H8V8H6z M11 9h14.4v12H11z"/>
       <path d="M6 80.8v-2h2V63h2v-2h4v2h8v-2h4v2h2.6v11h4v2h-6v-1H10v3.8h18.6v2z M11 65h14.4v8H11z"/>
-    </g></svg>`,'XJ-75K05 · схема сечения, без масштаба');
+    </g></svg>`,key+' · схема сечения, без масштаба');
   const support=key.match(/^GF50-PAD-(26|32)X(1|3)-L100$/);
   if(support){
     const h=+support[2]*4;

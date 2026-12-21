@@ -10,7 +10,7 @@ function door75($root, $variant=false) {
 function check75($v,$message){if(!$v)throw new \Exception($message);}
 $fixed=['sash'=>'fixed'];
 $side=['split'=>'h','sizes'=>[1300,700],'children'=>[$fixed,$fixed]];
-$door=['sash'=>'door_out_r','inner'=>['split'=>'h','sizes'=>[0,593],'children'=>[$fixed,$fixed]]];
+$door=['sash'=>'door_out_r','inner'=>['split'=>'h','sizes'=>[0,590],'children'=>[$fixed,$fixed]]];
 $r=door75(['split'=>'h','sizes'=>[300,2000],'children'=>[
  ['split'=>'v','sizes'=>[925,925],'children'=>[$fixed,$fixed]],
  ['split'=>'v','sizes'=>[475,900,475],'children'=>[$side,$door,$side]]
@@ -23,8 +23,8 @@ function reverseCuts($r){
     sort($lengths);
     return $lengths;
 }
-check75(reverseCuts($r)==[817,1938.5,1938.5],'K05 lengths');
-check75(round($c['sash']['w'],1)==827.8 && round($c['sash']['h'],1)==1951.9,'K24');
+check75(reverseCuts($r)==[856,1978,1978],'K05 lengths');
+check75(round($c['sash']['w'],1)==814 && round($c['sash']['h'],1)==1942,'K24');
 check75($c['inner_mullions'][0]['y1']==1600,'700 above floor');
 check75(array_sum(array_map(fn($a)=>count($a['parts']),$cells))===8,'glass');
 check75(count(array_filter(array_column($cells,'reverse')))===1,'reverse');

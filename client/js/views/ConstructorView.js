@@ -117,8 +117,8 @@ export default {
               <span class="q-icon" v-html="quickIcons[m.id]"></span>{{ m.alu ? 'AL' : m.name }}
             </button>
           </div>
-          <button v-if="vis.tpl" type="button" class="quick-templates" @click="showTemplates(isAluSystem)" title="Каталоги готовых схем ПВХ и алюминия">
-            <span class="q-icon" v-html="quickIcons.grid"></span>Шаблоны
+          <button v-if="vis.tpl" type="button" class="quick-templates" aria-label="Шаблоны" @click="showTemplates(isAluSystem)" title="Каталоги готовых схем ПВХ и алюминия">
+            <span class="q-icon" v-html="quickIcons.grid"></span><span>Шаблоны</span>
           </button>
           <template v-if="vis.tpl && myTemplates.length">
             <i class="tpl-bar__sep" title="Мои шаблоны"></i>
@@ -175,19 +175,25 @@ export default {
               <option value="silver">Серебро · комплект</option><option value="black">Чёрный · комплект</option>
               <option v-if="hasWindowSash" value="none">— без фурнитуры —</option>
             </select></label>
-          <label class="bar-f bar-f--hw" v-if="!aluKits && hasWindowSash && !c.item" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
-            <select :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
-              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
-              <option :value="0">— без фурнитуры —</option>
-            </select><i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.hardware_id).title"></i></label>
-          <quick-grip v-if="!c.item && !isAluSystem && !dealer && !noHwAll" :key="prodIdx" :cells="result?.geometry?.cells" :selected="selCell?.path" :locked="orderLocked || busy || stale" :quantity="qtyNow" @change="asmEdit"/>
+          <div v-if="!aluKits && hasWindowSash && !c.item" class="bar-f bar-f--hw hw-picker" @click.stop @keydown.esc.stop="pop=''" @focusout="if (!$event.currentTarget.contains($event.relatedTarget) && pop==='hwPick') pop='';">
+            <button type="button" class="hw-pick" aria-haspopup="true" :aria-expanded="pop==='hwPick'" :title="(noHwAll?'Без фурнитуры':catalog.hardware.find(h=>h.id===c.hardware_id)?.name || 'Фурнитура')+' · Двойное нажатие — настройки фурнитуры'" @click="pop=pop==='hwPick'?'':'hwPick'" @dblclick.stop.prevent="openHardware()" @keydown.down.prevent="pop='hwPick'">
+              <i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style"></i>
+              <span>{{ noHwAll ? 'Без фурнитуры' : catalog.hardware.find(h=>+h.id===+c.hardware_id)?.name || 'Фурнитура' }}</span>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg>
+            </button>
+            <div v-if="pop==='hwPick'" class="hw-list" @mousedown.prevent>
+              <button type="button" class="hw-config" @click="openHardware()"><span class="q-icon" v-html="quickIcons.settings"></span>Настройки фурнитуры</button>
+              <button v-for="h in hwFor('window')" :key="h.id" type="button" :disabled="orderLocked || hwBlocked(h)" :aria-pressed="!noHwAll && +h.id===+c.hardware_id" @click="setHwAll(+h.id);pop=''">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</button>
+              <button type="button" :disabled="orderLocked" :aria-pressed="noHwAll" @click="setHwAll(0);pop=''">Без фурнитуры</button>
+            </div>
+          </div>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
           <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap" hidden>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
-          <button type="button" class="quick-fill-all" v-if="!orderLocked && !c.item" :aria-pressed="!!batch" @click="allFills" title="Выбрать заполнения всех ячеек изделия"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M8 2v12M2 8h12"/></svg>Все заполнения</button>
+          <button type="button" class="quick-fill-all" aria-label="Все заполнения" v-if="!orderLocked && !c.item" :aria-pressed="!!batch" @click="allFills" title="Выбрать заполнения всех ячеек изделия"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M8 2v12M2 8h12"/></svg><span>Все заполнения</span></button>
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
               <select v-model="c.extras.threshold" title="Низ двери: алюминиевый порог, порог ПВХ, рамный профиль (как у окна) или без порога — рама с трёх сторон, створка до пола">
@@ -203,12 +209,12 @@ export default {
         </div>
           <nav v-if="!c.item" class="qc-views" aria-label="Вид изделия">
           <div class="seg seg--xs" title="Сторона просмотра">
-            <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')">Изнутри</button>
-            <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')">Снаружи</button>
+            <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')" aria-label="Изнутри" title="Изнутри"><span class="q-icon" v-html="quickIcons.inside"></span><span>Изнутри</span></button>
+            <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')" aria-label="Снаружи" title="Снаружи"><span class="q-icon" v-html="quickIcons.outside"></span><span>Снаружи</span></button>
           </div>
           <div class="seg seg--xs">
             <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
-            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой</button>
+            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()" aria-label="Живой"><span class="q-icon" v-html="quickIcons.live"></span><span>Живой</span></button>
           </div>
           </nav>
         <div class="ctor-bar__chips qc-ribbon">
@@ -461,7 +467,7 @@ export default {
           <!-- Детали расчёта — справа в этой же строке, не переносятся: щелчок открывает окно с таблицей -->
           <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec">
             <span class="stage-spec">
-              <button type="button" class="stage-spec__btn" :class="{'is-active':!!tab,'is-warn':!!result.no_price?.length}"
+              <button type="button" class="stage-spec__btn" aria-label="Спецификация" :class="{'is-active':!!tab,'is-warn':!!result.no_price?.length}"
                 title="Спецификация, фурнитура, раскрой и стеклопакеты" @click="pop='';tab=specTabs.find(t=>t.k==='bom')?.k || specTabs[0].k">
                 <span class="stage-spec__ico" v-html="SPEC_ICONS.bom"></span><span class="stage-spec__t">Спецификация</span>
               </button>
@@ -473,6 +479,24 @@ export default {
 
       <!-- Центр: чертёж -->
       <section class="stage">
+        <dialog ref="hardwareOptions" class="hw-options" aria-label="Настройки фурнитуры" @click.self="$refs.hardwareOptions.close()" @keydown.stop>
+          <section>
+            <header><b>Настройки фурнитуры</b><button type="button" class="btn btn--ghost" @click="$refs.hardwareOptions.close()">Готово</button></header>
+            <label>Фурнитура изделия
+              <select aria-label="Фурнитура изделия" :disabled="orderLocked" :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
+              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
+              <option :value="0">— без фурнитуры —</option>
+              </select>
+            </label>
+            <template v-if="!dealer && !isAluSystem && !noHwAll && result?.geometry?.cells?.some(x=>x.hw_kit?.grip)">
+              <b>Смещение ручки от центра</b>
+          <quick-grip v-if="!c.item && !isAluSystem && !dealer && !noHwAll" :key="prodIdx" :cells="result?.geometry?.cells" :selected="selCell?.path" :locked="orderLocked || busy || stale" :quantity="qtyNow" @change="asmEdit"/>
+              <small>Плюс — вверх, минус — вниз. 0 — по центру. Изменения применяются сразу. Подбор деталей — в спецификации.</small>
+              <grip-summary :groups="[{r:result,q:qtyNow}]"/>
+            </template>
+            <p v-else-if="!dealer && !isAluSystem" class="muted">Для смещения ручки нужна поворотно-откидная створка с поддерживаемым комплектом фурнитуры.</p>
+          </section>
+        </dialog>
         <system-trial v-if="trial" v-bind="trial" @close="trial = null" @refresh="refreshAll(false)"/>
         <dialog ref="workstation" class="fg-modal" :class="{'check-dialog':panel==='issues'}" @close="panel='size'" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
           <div class="fg-content">
@@ -751,7 +775,7 @@ export default {
               <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
               <option :value="0">— без фурнитуры —</option>
             </select><i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.hardware_id).title"></i></label>
-          <quick-grip v-if="!c.item && !isAluSystem && !dealer && !noHwAll" :key="prodIdx" :cells="result?.geometry?.cells" :selected="selCell?.path" :locked="orderLocked || busy || stale" :quantity="qtyNow" @change="asmEdit"/>
+          <button type="button" v-if="!aluKits && hasWindowSash && !c.item" class="btn" @click="openHardware()">Настройки фурнитуры</button>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
             <select v-model.number="c.door_hardware_id">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
@@ -787,7 +811,6 @@ export default {
                 :title="'Изделие = проём − монтажные зазоры (бок / верх / низ, мм)' + (c.addons?.length ? ' − доборы' : '')">
             <span class="stage-note__in">изделие <b>{{ result.geometry.width }}×{{ result.geometry.height }}</b> = проём − {{ result.geometry.opening.gap_side }}/{{ result.geometry.opening.gap_top }}/{{ result.geometry.opening.gap_bottom }}<template v-if="c.addons?.length"> − доборы</template></span></span>
           <template v-if="canCost && canCatalog && !dealer && !orderLocked">
-            <button type="button" class="tool price-quick" aria-label="Единый прайс" title="Изменить цены справочника без выхода из расчёта" @click.stop="priceJump=null; pricesOpen=true; $refs.quickPrices.showModal()">₸</button>
             <dialog class="quick-prices" ref="quickPrices" @keydown.stop @cancel.prevent="closePrices">
               <div class="price-head"><b>Единый прайс</b><small>Цены меняются в общем справочнике</small>
                <button type="button" class="btn btn--sm" @click="closePrices">К расчёту ×</button>
@@ -798,10 +821,11 @@ export default {
           <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
           <button v-if="!orderLocked" type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие; изделие из заказа — пересчитать и сохранить все позиции заказа" aria-label="Обновить расчёт"><span class="q-icon" v-html="quickIcons.refresh"></span></button>
           <span class="stage__pops">
-            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'help' }" @click.stop="pop = pop === 'help' ? '' : 'help'" title="Как работать с чертежом" aria-label="Помощь"><span class="q-icon" v-html="quickIcons.help"></span></button>
             <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Настроить вид и отразить изделие зеркально" aria-label="Настроить вид"><span class="q-icon" v-html="quickIcons.settings"></span></button>
-            <div v-if="pop === 'help'" class="stage-pop" @click.stop>
-              <b>Как работать с чертежом</b>
+
+            <div v-if="pop === 'vis'" class="stage-pop" @click.stop>
+            <button type="button" class="tool" @click="pop='';showPanel('size')">Размеры и проём · {{c.width}} × {{c.height}}</button>
+            <details class="drawing-hints"><summary>Как работать с чертежом</summary>
               <p v-if="canTrial"><button type="button" class="btn btn--ghost" :disabled="busy || stale || orderLocked || !!error" @click="pop=''; openTrial()">Сравнить параметры профиля</button><br>Показывает расход, раскрой и цену до и после изменения норм.</p>
               <ul>
                 <li><kbd>щелчок</kbd> — выбрать ячейку, импост или раму; настройки — справа</li>
@@ -812,9 +836,7 @@ export default {
                 <li><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> — отменить / повторить</li>
                 <li><kbd>Delete</kbd> — удалить выбранный импост или створку (створка станет глухой)</li>
               </ul>
-            </div>
-            <div v-if="pop === 'vis'" class="stage-pop" @click.stop>
-            <button type="button" class="tool" @click="pop='';showPanel('size')">Размеры и проём · {{c.width}} × {{c.height}}</button>
+            </details>
             <button v-if="!c.item" type="button" class="tool stage__mirror" :disabled="orderLocked" @click="pop=''; mirrorAll()"
                     title="Отзеркалить всё изделие: левое ↔ правое — части и размеры, петли и ручки створок, штульп, блоки, доборы и откосы. Отменить — ↶" aria-label="Зеркально"><span class="q-icon" v-html="quickIcons.mirror"></span> Зеркально</button>
               <b>Показывать</b>
@@ -2118,7 +2140,7 @@ export default {
           <span class="spec-dlg__grip" title="Потяните — размер окна; двойной клик — как было" @pointerdown.prevent="dlgGrip" @dblclick.stop="dlgReset"></span>
           <div class="spec-dlg__head">
             <div class="spec-dlg__tabs">
-              <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec-dlg__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tb.k">
+              <button v-for="tb in specTabs" :key="tb.k" type="button" class="spec-dlg__tab" :class="{ 'is-active': tab === tb.k }" @click="tab = tb.k" @dblclick="if(tb.k==='hw' && hasWindowSash && !aluKits)openHardware();">
                 <span class="stage-spec__ico" v-html="SPEC_ICONS[tb.k]"></span><span><b>{{ tb.t }}</b></span></button>
             </div>
             <i v-if="stale" class="calc-wait">пересчёт</i>
@@ -4479,7 +4501,9 @@ export default {
       undo: ico('<path d="M7 3 2.5 7.5 7 12M3 7.5h9a5 5 0 0 1 0 10H9"/>'),
       mirror: ico('<path d="M10 2v16" stroke-dasharray="2 2"/><path d="M7 5 2 15h5zM13 5l5 10h-5z"/>'),
       refresh: ico('<path d="M17 3v5h-5M3 17v-5h5M3 8a7.2 7.2 0 0 1 13.6-1M17 12a7.2 7.2 0 0 1-13.6 1"/>'),
-      help: ico('<circle cx="10" cy="10" r="8"/><path d="M7.7 7.4a2.4 2.4 0 1 1 3.6 2.1Q10 10.2 10 11.5M10 14h.01"/>'),
+      inside: ico('<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14m-3-8v3m6-3v3"/>'),
+      outside: ico('<path d="M1 9l9-7 9 7M4 8v10h12V8M8 18v-7h4v7"/>'),
+      live: ico('<path d="M1 10Q10-3 19 10Q10 23 1 10z"/><circle cx="10" cy="10" r="3"/>'),
       settings: ico('<path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/>'),
       doc: ico('<path d="M4 2h8l4 4v12H4zM11 2v5h5M7 10h6M7 14h4"/>'),
       copy: ico('<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M4 13H3V3h10v1"/>'),
@@ -4858,7 +4882,7 @@ export default {
     const pop = ref('');
     const closePop = () => { pop.value = ''; };
     // Чертёж гасит click (выбор ячеек), поэтому закрываем и по нажатию мыши вне окошка
-    const closePopOutside = (e) => { if (pop.value && !e.target.closest?.('.bar-drop, .stage__pops, .prod-add, .qc-seal, [data-seal-info]')) pop.value = ''; };
+    const closePopOutside = (e) => { if (pop.value && !e.target.closest?.('.bar-drop, .hw-picker, .stage__pops, .prod-add, .qc-seal, [data-seal-info]')) pop.value = ''; };
     onMounted(() => { document.addEventListener('click', closePop); document.addEventListener('pointerdown', closePopOutside, true); });
     onBeforeUnmount(() => { document.removeEventListener('click', closePop); document.removeEventListener('pointerdown', closePopOutside, true); });
     // Окно с таблицей: Esc — закрыть; при открытии страница под ним не листается
@@ -7039,6 +7063,11 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if (isAluSystem.value) sectionRole.value = role==='sash_out' && !aluSections.value.some(x=>x.role===role) ? 'sash' : role;
     }
     watch([() => c.value, () => c.value?.system_id],()=>{sectionRole.value='';workstation.value?.close();nodeEdit.value=false;grid.widths=grid.heights='';meetingOpen.value=false;axisPick.value='v';grid.note='';});
+    const hardwareOptions=ref(null);
+    function openHardware(){
+      pop.value='';
+      if(!hardwareOptions.value?.open)hardwareOptions.value?.showModal();
+    }
     const workstation=ref(null), panel=ref('size'), nodeEdit=ref(false);
     const issueCount=computed(()=>Number(!!error.value)+Number(!!draftError.value)+Number(!!hint.value&&!error.value)+checkRows.value.length);
     function showPanel(which){
@@ -8315,7 +8344,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,doraExamples,openDoraExample,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,doraExamples,openDoraExample,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

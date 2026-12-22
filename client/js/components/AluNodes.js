@@ -1,3 +1,4 @@
+import AhAssembly from './AhAssembly.js';
 import {groupNames,groupRows} from '../aluNodes.js';
 import {books,series} from './Manuals.js';
 import {ahCards} from '../ahIndex.js';
@@ -19,7 +20,7 @@ const instructions={
  fit:'Проверьте тип открывания, массу створки, петли и крепёж под выбранную серию.'
 };
 export default {
- components:{MaterialPhoto},props:['result','sku','photos','cost','access','sys'],
+ components:{MaterialPhoto,AhAssembly},props:['result','sku','photos','cost','access','sys'],
  data(){return {group:'',active:'',docs:[],groupNames,instructions}},
  computed:{
   a(){return this.result.alu_review},rows(){return groupRows(this.result)},
@@ -38,12 +39,14 @@ export default {
  },
  watch:{sku:{immediate:true,handler(){this.select()}},result(){this.select()}},
  methods:{
+  pickPart(sku){const row=this.rows.find(x=>!x.reserve&&x.sku===sku);if(row){this.group=row.group;this.active=row.key}},
   select(){const row=this.rows.find(x=>x.sku===this.sku)||this.rows[0];this.group=row?.group;this.active=row?.key},
   n(x){return Number(x).toLocaleString('ru-RU',{maximumFractionDigits:3})},
   async refresh(e){if(!e.target.open||this.docs.length)return;try{const r=await fetch('/api/manufacturer-manuals',{cache:'no-store'});if(r.ok)this.docs=(await r.json()).manuals||[]}catch{}}
  },
  template:`<details v-if="rows.length" class="node-library" :open="!!sku" @toggle="refresh">
  <summary>Узлы и комплектующие · {{rows.length}} позиций</summary>
+ <ah-assembly v-if="a.code?.startsWith('AH-')" :result="result" @pick="pickPart"/>
  <div class="tech-actions"><select aria-label="Группа деталей" v-model="group"><option v-for="g in groups" :value="g">{{groupNames[g]}}</option></select>
  <select aria-label="Деталь узла" :value="chosen?.key" @change="active=$event.target.value"><option v-for="x in shown" :value="x.key">{{x.sku}} · {{x.name}}</option></select></div>
  <div class="tech-row" v-if="chosen">

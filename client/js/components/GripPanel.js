@@ -1,7 +1,7 @@
 // Смещение в мм от центра, вверх положительно, высота G от нижнего фальца.
-import {GripCuts} from './QuickGrip.js';
+import {GripCuts,GripFields} from './QuickGrip.js';
 export default {
- components:{GripCuts},
+ components:{GripCuts,GripFields},
  props:['kit','locked'],emits:['change'],
  computed:{
   g(){return this.kit?.grip},
@@ -10,18 +10,13 @@ export default {
  },
  methods:{
   set(n){if(!this.locked && Number.isFinite(n))this.$emit('change',Math.round(n*2)/2)},
-  read(e,base){if(e.target.value!=='')this.set(e.target.valueAsNumber-base);e.target.value=base+this.g.offset}
  },
  template:`
  <section v-if="g" style="padding:10px;border:1px solid #94a3b866;border-radius:10px;margin:6px 0;line-height:1.5;font-size:13px;white-space:normal">
-  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-   <b>Ручка П/О · {{g.brand}}</b>
-   <label>От центра, мм <input type="number" step="0.5" style="width:82px;padding:5px" :disabled="locked" :value="g.offset" @change="read($event,0)"></label>
-   <label>От низа фальца, мм <input type="number" step="0.5" style="width:94px;padding:5px" :disabled="locked" :value="g.center+g.offset" @change="read($event,g.center)"></label>
-   <button v-for="n in [-150,0,150]" type="button" class="btn" :disabled="locked" @click="set(n)">{{n===0?'По центру':n>0?'↑ 150':'↓ 150'}}</button>
-  </div>
-  <div v-if="!g.offset">Плюс поднимает ручку, минус опускает. Укажите размер и нажмите Enter.</div>
-  <div v-if="ranges.length" style="margin:8px 0">
+  <grip-fields :grips="[g]" :locked="locked" @set="set($event[0])"/>
+  <details v-if="ranges.length" class="grip-ranges">
+   <summary>Диапазоны смещения · {{g.brand}}</summary>
+   <div style="margin:8px 0">
    <b>Расчётное смещение от центра с одним удлинителем, мм</b>
    <div v-for="b in ranges" :key="b.dir+'-'+b.drive" style="margin:5px 0">
     <div>{{b.dir<0?'↓ Вниз':'↑ Вверх'}} {{b.min}}–{{b.max}} · {{b.drive}} + {{b.ext}} {{b.dir<0?'сверху':'снизу'}}
@@ -34,6 +29,7 @@ export default {
    </div>
    <small>Шкала от 0 до {{scale}} мм. Оранжевая метка — запрос. {{g.brand==='VHS'?'VIL принят 500 мм, остаток от 230 мм требует проверки.':'Сверьте XPO и XU с маркировкой партии UPT.'}} Это оценка геометрии.</small>
   </div>
+  </details>
   <div v-else-if="g.bands && !g.offset">Для этой створки нет расчётного положения с одним удлинителем.</div>
   <grip-cuts :diagram="true" v-if="g.plan" :p="g.plan" :offset="g.offset"/>
   <div v-if="g.note" role="status" style="color:#b45309">{{g.note}}</div>

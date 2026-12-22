@@ -8149,3 +8149,34 @@ dialog.dwg-reader[open]{margin:auto;display:flex;flex-direction:column;width:96v
 .node-library,.src-desk{overflow-wrap:anywhere;min-width:0}
 .node-picture .part-thumb,.node-picture img{width:74px;height:64px;object-fit:contain}
 .src-desk .tech-actions{padding-bottom:8px}
+
+/* Фурнитура — размер схемы задаёт свободная область, независимо от числа настроек. */
+.spec-dlg__body:has(> .hw-assembly){display:flex;flex-direction:column;gap:0;padding:8px}
+.spec-dlg .hw-assembly{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr);flex:1;min-height:0;margin:0}
+.hw-assembly .hwl__view{justify-self:start;margin:0 0 5px}
+.hw-assembly .asm-v{grid-template-columns:clamp(268px,31cqw,352px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:0;min-width:0}
+.hw-assembly .asm-v__head{display:flex;align-content:start;align-items:center;overflow:auto;min-width:0;min-height:0;padding:10px;gap:8px;border-radius:10px;background:var(--c-wash);overflow-wrap:anywhere}
+.hw-assembly .asm-v__head>*{max-width:100%;min-width:0;box-sizing:border-box}
+.hw-assembly .asm-v__head>section,.hw-assembly .asm-v__tools,.hw-assembly .asm-v__about{width:100%;margin:0}
+.hw-assembly .asm-v__tools small{width:100%}
+.hw-assembly .asm-frame{container-type:size;min-width:0;min-height:0;display:grid;place-items:center;background:var(--asm-bg,#e6ebf0);border-radius:10px}
+.spec-dlg .hw-assembly .asm-frame .asm-v__box{width:min(100cqw,calc(100cqh * var(--r)));min-width:0;max-height:100cqh;margin:0;box-sizing:border-box}
+.grip-fields{width:100%;min-width:0;display:grid;gap:7px;font-size:13px;line-height:1.35;white-space:normal}
+.grip-fields label,.grip-quick .grip-fields label{display:flex;align-items:center;justify-content:space-between;gap:6px;white-space:normal;min-width:0}
+.grip-fields label:first-child,.grip-quick .grip-fields label:first-child{justify-content:flex-start;font-weight:650}
+.grip-fields input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--c-primary)}
+.grip-fields input[type=number]{flex:none;width:82px;padding:4px;box-sizing:border-box;border-radius:6px;border:1px solid var(--c-border);background:var(--c-surface);color:inherit;font:inherit;text-align:center}
+.grip-fields strong{color:#b45309}
+.grip-ranges{margin:7px 0;font-size:12px}
+.grip-ranges summary{cursor:pointer;color:var(--c-primary);font-weight:600}
+.hw-assembly .asm-fold{display:none}
+@container (max-width: 719px){
+ .hw-assembly .asm-fold{display:block;white-space:normal;padding:4px;font-size:12px}
+ .hw-assembly .asm-v__head:not(.asm-expanded){display:none}
+ .hw-assembly .asm-v:has(.asm-expanded){grid-template-rows:auto auto minmax(0,1fr)}
+ .hw-assembly .asm-v{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:4px}
+ .hw-assembly .asm-v__head{max-height:34cqh;padding:6px;gap:5px}
+ .hw-assembly .asm-v__head>small,.hw-assembly .asm-v__tools small{display:none}
+ .hw-assembly .asm-v__tabs{flex-wrap:nowrap;overflow:auto}
+ .hw-assembly .asm-v__tab{white-space:nowrap}
+}

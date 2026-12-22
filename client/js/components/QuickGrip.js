@@ -1,7 +1,54 @@
 // Используем только створки, для которых расчёт вернул параметры ручки П/О.
 export const handles = cells => (cells || []).filter(c=>c.sash && c.hw_kit?.grip && c.path!=null);
 export const shifted = cells => handles(cells).filter(c=>+c.hw_kit.grip.offset!==0);
+export const GripFields={
+ props:['grips','locked'],emits:['set'],
+ data(){return {editing:false,error:''}},
+ computed:{
+  active(){return this.grips.some(g=>g.offset!==0)},
+  mixed(){return this.active && this.grips.some(g=>g.offset===0)},
+  height(){const a=new Set(this.grips.map(g=>g.center+g.offset));return a.size===1?[...a][0]:''},
+  delta(){const a=new Set(this.grips.map(g=>g.offset));return a.size===1?[...a][0]:''}
+ },
+ watch:{active(){this.editing=false;this.error=''}},
+ methods:{
+  toggle(on){
+   if(this.locked)return;
+   this.error='';this.editing=on;
+   if(!on)this.$emit('set',this.grips.map(()=>0));
+   else this.$nextTick(()=>{this.$refs.height?.focus();this.$refs.height?.select()});
+  },
+  read(el,absolute){
+   if(this.locked)return;
+   const n=el.valueAsNumber;
+   const values=this.grips.map(g=>Math.round(2*(n-(absolute?g.center:0)))/2);
+   if(!Number.isFinite(n)||values.some((v,i)=>Math.abs(v)>=this.grips[i].center)){
+    this.error='Введите размер внутри фальца каждой выбранной створки.';
+    el.value=absolute?this.height:this.delta;return;
+   }
+   this.error='';this.editing=false;
+   el.value=absolute?this.grips[0].center+values[0]:values[0];
+   this.$emit('set',values);
+  }
+ },
+ template:`
+ <div class="grip-fields" @keydown.stop>
+  <label><input type="checkbox" :checked="active||editing" :indeterminate="mixed&&!editing" :disabled="locked" @change="toggle($event.target.checked)"> Ручка со смещением</label>
+  <template v-if="active||editing">
+   <label>От низа фальца до оси ручки, мм
+    <input ref="height" type="number" step="0.5" :disabled="locked" :value="height" placeholder="Разные" @change="read($event.target,true)" @keydown.enter.prevent="$event.target.blur()">
+   </label>
+   <label>От центра, мм (↑ + / ↓ −)
+    <input type="number" step="0.5" :disabled="locked" :value="delta" placeholder="Разные" @change="read($event.target,false)" @keydown.enter.prevent="$event.target.blur()">
+   </label>
+   <small v-if="!active">Введите высоту. Пока ручка по центру.</small>
+  </template>
+  <small v-else>По центру · {{height===''?'высоты разные':height+' мм от низа фальца'}}</small>
+  <strong v-if="error" role="alert">{{error}}</strong>
+ </div>`
+};
 export default {
+ components:{GripFields},
  props:['cells','selected','locked','quantity'],emits:['change'],
  data(){return {pick:null}},
  computed:{
@@ -18,11 +65,8 @@ export default {
   rows(list,old){if(list.length!==old.length || list.some((c,i)=>c.path!==old[i].path))this.pick=null}
  },
  methods:{
-  apply(el){
-   const mm=el.valueAsNumber;
-   el.value=this.offset;
-   if(this.locked || !Number.isFinite(mm))return;
-   for(const c of this.targets)this.$emit('change',{op:'grip',path:c.path,value:Math.round(mm*2)/2});
+  setValues(values){
+   if(!this.locked)this.targets.forEach((c,i)=>this.$emit('change',{op:'grip',path:c.path,value:values[i]}));
   }
  },
  template:`
@@ -31,9 +75,7 @@ export default {
    <option v-for="c in rows" :key="c.path" :value="c.path">Ств. {{c.sash.n}}</option>
    <option value="*">Все ({{rows.length}})</option>
   </select>
-  <label>Ручка ↑+ ↓−
-   <input type="number" step="0.5" :disabled="locked" :value="offset" placeholder="Разные" aria-label="Смещение ручки от центра, мм" @focus="$event.target.select()" @keydown.stop @keydown.enter.prevent="$event.target.blur()" @change="apply($event.target)"> мм
-  </label>
+  <grip-fields :key="path" :grips="targets.map(c=>c.hw_kit.grip)" :locked="locked" @set="setValues"/>
   <b v-if="count" role="status">{{count}} шт.</b>
   <strong v-if="rejected.length" role="alert">Не применено № {{rejected.join(', ')}}</strong>
   <span v-if="targets.some(c=>!c.hw_kit.grip.offset && c.hw_kit.grip.note)">Проверьте VIL у ручки</span>
@@ -82,7 +124,7 @@ export const GripSummary={
   <b>Смещение ручек П/О</b>
   <div v-for="x in lines" :key="x.index+'-'+x.n">
    <b><template v-if="x.index!=null">Изделие {{x.index+1}} · </template>Створка {{x.n}} · {{x.g.brand}} · {{x.g.offset>0?'+':''}}{{x.g.offset}} мм · {{x.q}} шт.</b>
-   <template v-if="x.p">От низа фальца {{x.p.g}} мм.<grip-cuts :p="x.p" :offset="x.g.offset"/></template>
+   <template v-if="x.p">От низа фальца до оси ручки {{x.p.g}} мм.<grip-cuts :p="x.p" :offset="x.g.offset"/></template>
    <strong v-else>Смещение не применено.</strong>
    <small v-if="x.g.note">{{x.g.note}}</small>
   </div>

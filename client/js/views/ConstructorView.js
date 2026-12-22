@@ -496,10 +496,8 @@ export default {
               </select>
             </label>
             <template v-if="!dealer && !isAluSystem && !noHwAll && result?.geometry?.cells?.some(x=>x.hw_kit?.grip)">
-              <b>Смещение ручки от центра</b>
           <quick-grip v-if="!c.item && !isAluSystem && !dealer && !noHwAll" :key="prodIdx" :cells="result?.geometry?.cells" :selected="selCell?.path" :locked="orderLocked || busy || stale" :quantity="qtyNow" @change="asmEdit"/>
-              <small>Плюс — вверх, минус — вниз. 0 — по центру. Изменения применяются сразу. Подбор деталей — в спецификации.</small>
-              <grip-summary :groups="[{r:result,q:qtyNow}]"/>
+          <small>При выборе всех створок высота отсчитывается от низа фальца каждой. Подрезка и стыки — во вкладке «Фурнитура».</small>
             </template>
             <p v-else-if="!dealer && !isAluSystem" class="muted">Для смещения ручки нужна поворотно-откидная створка с поддерживаемым комплектом фурнитуры.</p>
           </section>
@@ -1483,7 +1481,7 @@ export default {
 
                 <details class="cm-det" v-if="selCell.hw_kit && multi.length <= 1 && !dealer" :open="cmOpen.kit" @toggle="cmOpen.kit = $event.target.open">
                   <summary><b>Детали фурнитуры</b> <small class="muted">· {{ selCell.hw_kit.items.length }} шт · фальц {{ selCell.hw_kit.w }}×{{ selCell.hw_kit.h }} мм · ≈ {{ selCell.hw_kit.kg }} кг<template v-if="selNode.hw_edit"> · <b class="cm-det__ed">изменено</b></template></small></summary>
-                  <GripPanel v-if="selCell.hw_kit.grip" :kit="selCell.hw_kit" :locked="orderLocked" @change="selNode.gripOffset=$event"/>
+                  <GripPanel :key="selCell.path" v-if="selCell.hw_kit.grip" :kit="selCell.hw_kit" :locked="orderLocked" @change="selNode.gripOffset=$event"/>
                   <TransomPanel v-if="selCell.hw_kit.transom" :kit="selCell.hw_kit" :locked="orderLocked" @change="selNode.transom={...selNode.transom,...$event}"/>
                   <table class="kit-table">
                     <tbody>
@@ -2354,7 +2352,7 @@ export default {
             <button type="button" class="spec__close" title="Закрыть (Esc)" @click="tab = ''">✕</button>
           </div>
           <div class="spec-dlg__body">
-        <div v-if="tab === 'hw'" class="hwl hwl--tab">
+        <div v-if="tab === 'hw'" class="hwl hwl--tab" :class="{'hw-assembly':hwView==='asm' && hwList.hasKit}">
           <div v-if="hwList.hasKit" class="hwl__view" role="tablist" aria-label="Вид">
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
@@ -2431,7 +2429,6 @@ export default {
         </div>
         <!-- Спецификация: строки по группам, у группы — сумма -->
         <div v-if="tab === 'bom'">
-            <grip-summary :groups="scopeSrc"/>
           <div class="whip-head">
             <button class="btn btn--sm" type="button" @click="openMaterials" :disabled="busy || stale">Заказ материалов</button>
             <template v-if="canCost&&cutMoney.rows.length">

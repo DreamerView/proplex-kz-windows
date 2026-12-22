@@ -96,7 +96,8 @@ export default {
     <div class="asm-v">
       <p v-if="!sashes.length" class="muted">Нет створок с фурнитурой — схему собрать не из чего.</p>
       <template v-else>
-        <div class="asm-v__head">
+        <button type="button" class="btn asm-fold" :aria-expanded="expanded" @click="expanded=!expanded">Створка {{now.n}} · {{now.dims}} · {{expanded?'Скрыть настройки':'Настройки сборки'}}</button>
+        <div class="asm-v__head" :class="{'asm-expanded':expanded}" aria-label="Настройки сборки">
           <div v-if="sashes.length > 1" class="asm-v__tabs" role="tablist">
             <button v-for="s in sashes" :key="s.path" type="button" role="tab" class="asm-v__tab" :class="{ 'is-active': s.path === cur }"
                     :aria-selected="s.path === cur" @click="cur = s.path"><b>Створка {{ s.n }}</b><small>{{ s.dims }}</small></button>
@@ -108,11 +109,12 @@ export default {
             <button v-if="edited" type="button" class="btn btn--ghost btn--xs" @click="emit('reset')" title="Вернуть детали этой створки как в составе фурнитуры">↺ как в составе</button>
             <small class="muted">клик — выбрать · Delete — убрать · 2× клик — заменить</small>
           </span>
-        </div>
-        <GripPanel v-if="!full && kitNow?.grip" :kit="kitNow" :locked="!editable" @change="act('grip',{value:$event})"/>
+        <GripPanel :key="now.path" v-if="!full && kitNow?.grip" :kit="kitNow" :locked="!editable" @change="act('grip',{value:$event})"/>
         <TransomPanel v-if="!full" :kit="kitNow" :locked="!editable" @change="act('transom',{value:$event})"/>
+        <small class="muted">Схема не в масштабе. Номера соответствуют списку. Для увеличения нажмите ⤢.</small>
+        </div>
         <Teleport to="body" :disabled="!full">
-        <div :class="{ 'asm-full': full }" @click.self="full = false">
+        <div :class="full ? 'asm-full' : 'asm-frame'" @click.self="full = false">
         <div v-if="scheme" ref="box" class="asm-v__box" :class="{ 'is-edit': editable, 'is-full': full, 'is-rulers': rulers, 'is-zoomed': zm.k > 1 }" tabindex="0" :style="{ '--r': scheme.vb[2] / scheme.vb[3] }"
              @mouseover="hover" @mouseleave="hl = 0" @click="pick" @dblclick="openPop" @keydown="key" @wheel="zWheel" @pointerdown="zDown">
           <div class="asm-v__clip"><div class="asm-v__pan" :style="panStyle">
@@ -226,7 +228,7 @@ export default {
         </div>
         </div>
         </Teleport>
-        <p class="asm-v__note muted small">Не в масштабе: створка сжата, детали у углов — в натуральную величину. Цапфы и ответные планки стоят по расчёту, номера — строки списка. Наведите на деталь или строку — подсветится. ⤢ в углу или 2× клик по пустому месту — схема на весь экран.</p>
+
       </template>
     </div>`,
   setup(props, { emit: send }) {
@@ -320,6 +322,7 @@ export default {
      * Схема на весь экран (⤢ в углу или 2× клик по пустому месту): там приближение — колесо мыши, щипок двумя пальцами,
      * кнопки − / +; при увеличении схему двигают перетаскиванием. Esc или ✕ — обратно.
      */
+    const expanded = ref(false);
     const full = ref(false);
     const zm = reactive({ k: 1, x: 0, y: 0 });
     const panStyle = computed(() => (zm.k === 1 ? null : { transform: 'translate(' + zm.x + 'px,' + zm.y + 'px) scale(' + zm.k + ')' }));
@@ -585,7 +588,7 @@ export default {
     watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
     watch(cur, () => { adding.value = null; undo.value = null; });
     return {
-      pinLabel, bottomModes, changeBottom, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
+      pinLabel, bottomModes, changeBottom, expanded, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       shortName, coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };

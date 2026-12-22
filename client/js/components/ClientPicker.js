@@ -7,7 +7,7 @@ import { api } from '../api.js';
  */
 export default {
   name: 'ClientPicker',
-  props: { calculation: Boolean },
+  props: { calculation: Boolean, recentIds: Array },
   emits: ['pick', 'cancel'],
   template: `
     <div class="cpick">
@@ -17,10 +17,11 @@ export default {
         <div class="cpick__list">
           <p v-if="calculation && pending" role="status" class="muted small cpick__hint">Поиск…</p>
           <p v-else-if="calculation && !err && q && !found.length" role="status" class="muted small cpick__hint">Совпадений нет. Проверьте запрос или добавьте клиента.</p>
-          <button v-for="c in found" :key="c.id" type="button" class="cpick__row" @click="$emit('pick', c)">
+          <small class="cpick__hint" v-if="recentIds && !q && found.length">Последние клиенты</small>
+        <button v-for="c in found" :key="c.id" type="button" class="cpick__row" @click="$emit('pick', c)">
             <i v-if="calculation" aria-hidden="true" class="contact-initial">{{ (c.name || '·').trim().slice(0,1).toUpperCase() }}</i>
             <span><b>{{ c.name }}</b><small>{{ [c.phone, calculation && c.bin ? 'БИН ' + c.bin : '', c.email].filter(Boolean).join(' · ') || (c.type === 'company' ? 'организация' : '') }}</small></span>
-            <small class="muted">{{ c.orders_count }} зак.</small>
+            <small class="muted">{{ c.orders_count != null ? c.orders_count + " зак." : "" }}</small>
           </button>
           <button v-if="q && (!calculation || (!pending && !err))" type="button" class="cpick__create" :disabled="busy" @click="calculation ? toForm() : quick()">
             + Создать «{{ quickName || quickPhone }}»<small v-if="quickName && quickPhone"> · {{ quickPhone }}</small>
@@ -45,7 +46,7 @@ export default {
         <input v-model.trim="form.address" placeholder="Адрес объекта (необязательно)">
         <p v-if="otherErr" class="alert alert--error">{{ otherErr }}</p>
         <div class="cpick__foot">
-          <button class="btn btn--sm" :disabled="busy">Создать и выбрать</button>
+          <button class="btn btn--sm" :disabled="busy">{{busy ? 'Сохранение…' : recentIds ? 'Сохранить' : 'Создать и выбрать'}}</button>
           <button type="button" class="link-btn link-btn--muted" @click="mode = 'find'">← к поиску</button>
         </div>
       </form>
@@ -73,7 +74,18 @@ export default {
       pending.value = true;
       const text = q.value;
       try {
-        const list = (await api.clients({ q: text, limit: 7 })).data || [];
+        let list;
+        if (!text && props.recentIds) {
+          const rows=await Promise.all(props.recentIds.slice(0,5).map(async id=>{
+            try {const r=await api.client(id);return r.data?.id==id ? r.data : null;}catch{return null;}
+          }));
+          list=rows.filter(Boolean);
+          if(list.length<5){
+            const fallback=(await api.clients({q:'',limit:7})).data||[];
+            list.push(...fallback.filter(c=>!list.some(x=>x.id==c.id)));
+          }
+          list=list.slice(0,5);
+        } else list=(await api.clients({ q: text, limit: 7 })).data || [];
         if (my !== seq) return;
         found.value = list.slice(0, 7);
         lastQ = text;

@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { auth, can } from '../auth.js';
 import { money, date, shortNo, matTag } from '../format.js';
 import ClientPicker from '../components/ClientPicker.js';
-import ShopNow from '../components/ShopNow.js';
+
 import Ico, { lockTitle } from '../components/Ico.js';
 import RowMenu from '../components/RowMenu.js';
 import WindowDrawing from '../components/WindowDrawing.js';
@@ -14,41 +14,27 @@ const DEBT_FROM = ['contract', 'prepaid', 'production', 'ready', 'installing', '
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /**
- * Заказы — главная страница работы: сверху что сделать сегодня, ниже — заказы (этап словом, без шкалы) и оплата;
- * «Развернуть все» — изделия всех заказов списка сразу.
- * Сводка по деньгам (в работе, долги, оплачено) — по кнопке «Сводка». Сверху — строка «Цех сейчас» (если подключён цех на планшетах).
- * Правая кнопка по строке (или «⋯» в конце строки) — меню: открыть, копия, замок, печать КП и счёта.
+ * Заказы и черновики. Поиск и фильтр по этапам.
  */
 export default {
   name: 'OrdersView',
-  components: { ClientPicker, ShopNow, Ico, RowMenu, WindowDrawing },
+  components: { ClientPicker, Ico, RowMenu, WindowDrawing },
   template: `
     <p v-if="unprotected" class="alert alert--error">⚠ Программа открыта без пароля: клиенты, цены и маржа доступны всем, кто знает адрес.
       <router-link to="/login" class="btn btn--xs">Создать администратора</router-link> — после этого вход только по логину и паролю.</p>
 
-    <section class="card ord compact-orders">
-      <header class="ord__bar">
+    <section class="card ord compact-orders desk-list">
+      <header class="desk-bar">
+          <input class="search desk-q" v-model.trim="qIn" aria-label="Поиск заказов" placeholder="Номер, клиент, телефон, адрес">
+        <button type="button" class="btn btn--ghost desk-filter" :class="{ 'is-on': stage || status || view }" aria-haspopup="dialog" @click="fOpen = true" title="Фильтр по этапу">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Фильтр</button>
     <div class="quick-material order-folders" title="Новые заказы получают номер при переходе в производство" role="group" aria-label="Списки заказов">
       <button type="button" :aria-pressed="!drafts" @click="switchFolder(false)">Рабочие <small>{{ workCount }}</small></button>
       <button type="button" :aria-pressed="drafts" @click="switchFolder(true)">Черновики <small>{{ draftCount }}</small></button>
     </div>
-        <!-- Этап — кнопкой «Фильтр» и окном (вместо длинного ряда вкладок) -->
-        <button type="button" class="btn btn--ghost ord__fbtn" :class="{ 'is-on': stage || status }" aria-haspopup="dialog" @click="fOpen = true" title="Фильтр по этапу">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-          <span>{{ stageTitle }}</span> <i>{{ stage ? stageCount(stages.find((x) => x.k === stage) || { statuses: [] }) : orders.length }}</i></button>
-        <span class="ord__tools">
-          <input class="search ord__q" v-model.trim="qIn" placeholder="Номер, клиент, телефон, адрес">
-          <button type="button" class="btn btn--ghost ord__sumbtn" aria-label="Сводка" :class="{ 'is-on': showSum }" :aria-expanded="showSum" title="Деньги: в работе, долги, оплаты"
-                  @click="toggleSum"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M4 11V7M8 11V3.5M12 11V5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Сводка</button>
-          <button class="btn" @click="creating = !creating">＋ Заказ</button>
-        </span>
-      </header>
-      <div class="ord-secondary">
-        <!-- Изделия всех заказов списка — одной кнопкой (у строки — своя стрелка ›) -->
         <button type="button" class="btn btn--ghost ord__xall" :class="{ 'is-on': allOpen }" :aria-pressed="allOpen" :disabled="!visible.length"
                 :title="allOpen ? 'Свернуть изделия у всех заказов' : 'Показать изделия у всех заказов списка'" @click="toggleAllOpen">
           <span class="ord__xall-i" :class="{ 'is-open': allOpen }" aria-hidden="true">›</span>{{ allOpen ? 'Свернуть' : 'Изделия' }}</button>
-        <!-- Объектовые заказы — отдельным фильтром (вместе с этапом и поиском) -->
         <button v-if="objCount || objOnly" type="button" class="ord-todo__chip ord__objchip" :class="{ 'is-on': objOnly }" :aria-pressed="objOnly"
                 :title="objOnly ? 'Показать все заказы' : 'Только объектовые заказы'" @click="objOnly = !objOnly"><i></i>Объекты <b>{{ objCount }}</b></button>
         <!-- Заказы дилеров (отправленные): все или одного дилера (?dealer=all | id) -->
@@ -66,27 +52,8 @@ export default {
             <button type="button" class="btn btn--ghost btn--xs" title="Отмена" @click="leadEdit = false">×</button>
           </form>
         </span>
-    <!-- Сегодня: что требует внимания -->
-    <div v-if="todo.length" class="ord-todo">
-      <span class="ord-todo__t">Сегодня</span>
-      <button v-for="g in todo" :key="g.key" type="button" class="ord-todo__chip" :class="['ord-todo__chip--' + g.tone, { 'is-on': view === g.key }]"
-              :title="g.hint" @click="setView(view === g.key ? '' : g.key)"><i></i>{{ g.title }} <b>{{ g.list.length }}</b></button>
-    </div>
-
-        <details v-if="showShop" class="ord-floor"><summary>Цех</summary><shop-now/></details>
-      </div>
-
-
-      <!-- Сводка по деньгам — по кнопке, одной строкой; щелчок — показать эти заказы -->
-      <div v-if="showSum" class="ord-sum">
-        <button type="button" class="ord-todo__chip ord-todo__chip--blue" :class="{ 'is-on': view === 'active' }"
-                :title="'Заказы без завершённых и отказов' + (canCost ? ' · маржа ' + money(sum(active, 'margin')) : '')"
-                @click="setView(view === 'active' ? '' : 'active')"><i></i>В работе <b>{{ active.length }}</b> · <b>{{ money(sum(active, 'total')) }}</b></button>
-        <button type="button" class="ord-todo__chip ord-todo__chip--red" :class="{ 'is-on': view === 'debt' }" title="Заказы с договором и остатком"
-                @click="setView(view === 'debt' ? '' : 'debt')"><i></i>Долги <b>{{ money(debtSum) }}</b> · {{ debtList.length }}</button>
-        <button type="button" class="ord-todo__chip" :class="{ 'is-on': view === 'paid' }" title="Заказы с оплатой"
-                @click="setView(view === 'paid' ? '' : 'paid')"><i></i>Оплачено <b>{{ money(sum(orders, 'paid')) }}</b> · {{ paidList.length }}</button>
-      </div>
+          <button class="btn" @click="creating = !creating">＋ Заказ</button>
+      </header>
 
       <div v-if="creating" class="ord__new">
           <div v-if="admin67">
@@ -189,11 +156,13 @@ export default {
     <!-- Окно фильтра: этап заказа -->
     <teleport to="body">
       <div v-if="fOpen" class="modal-back" @click.self="fOpen = false" @keydown.esc="fOpen = false">
-        <div class="modal ord-fdlg" role="dialog" aria-modal="true" aria-label="Фильтр заказов">
+        <div class="modal ord-fdlg desk-modal" role="dialog" aria-modal="true" aria-label="Фильтр заказов">
           <div class="modal__head"><b>Показать заказы</b><button type="button" class="icon-btn" title="Закрыть" @click="fOpen = false">✕</button></div>
           <div class="ord-fdlg__body">
             <button type="button" class="ord-fdlg__opt" :class="{ 'is-on': !stage && !view && !status }" @click="setStage(''); fOpen = false">Все этапы <i>{{ orders.length }}</i></button>
             <button v-for="s in stages" :key="s.k" type="button" class="ord-fdlg__opt" :class="{ 'is-on': stage === s.k }" @click="setStage(s.k); fOpen = false">{{ s.t }} <i>{{ stageCount(s) }}</i></button>
+          <button v-for="g in todo" :key="g.key" class="ord-fdlg__opt" type="button" :class="{'is-on':view===g.key}" @click="setView(g.key);fOpen=false">{{g.title}} <i>{{g.list.length}}</i></button>
+          <button v-for="(label,key) in {active:'В работе',debt:'С долгом',paid:'С оплатой'}" :key="key" class="ord-fdlg__opt" type="button" :class="{'is-on':view===key}" @click="setView(key);fOpen=false">{{label}}</button>
           </div>
         </div>
       </div>
@@ -263,16 +232,7 @@ export default {
     const shownDebt = computed(() => shown.value.filter((o) => DEBT_FROM.includes(o.status)).reduce((a, o) => a + rest(o), 0));
     /** Вид подписи статуса: черновик, отказ, завершён — остальное обычным текстом. */
     const stKind = (st) => (['draft', 'lost', 'done'].includes(st) ? st : 'on');
-    // Сводка по деньгам скрыта, пока не попросят; выбор помним в этом браузере
-    const SUM_KEY = 'pw.orders.sum';
-    let sumSaved = false;
-    try { sumSaved = localStorage.getItem(SUM_KEY) === '1'; } catch { /* приватный режим */ }
-    const showSum = ref(sumSaved);
-    function toggleSum() {
-      showSum.value = !showSum.value;
-      if (!showSum.value && ['active', 'debt', 'paid'].includes(view.value)) view.value = '';
-      try { localStorage.setItem(SUM_KEY, showSum.value ? '1' : '0'); } catch { /* не критично */ }
-    }
+
 
     /** Что сделать сегодня — по датам и статусам заказов. */
     const todo = computed(() => [
@@ -548,8 +508,8 @@ export default {
         leadBusy.value = false;
       }
     }
-    return { project67,creating67,admin67:computed(()=>auth.user?.role==='admin' && can('calc')),showShop:computed(()=>!!auth.modules?.shop && can('shop','hr','reports','jobs','jobs.view')), drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
-      active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, showSum, toggleSum, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
+    return { project67,creating67,admin67:computed(()=>auth.user?.role==='admin' && can('calc')),drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+      active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };
   },

@@ -8,19 +8,22 @@ export default {
   name: 'ClientsView',
   components: { ClientForm },
   template: `
-    <div class="toolbar">
-      <input class="search" v-model.trim="q" placeholder="Поиск: имя, телефон, e-mail, БИН/ИИН">
-      <div class="seg seg--sm cl-kind" role="radiogroup" aria-label="Кого показать">
-        <button v-for="k in KINDS" :key="k.k" type="button" role="radio" :aria-checked="kind === k.k" :class="{ 'is-active': kind === k.k }"
-                @click="kind = k.k">{{ k.t }} <small>{{ kindCount(k.k) }}</small></button>
-      </div>
+<div class="desk-bar">
+      <input class="desk-q" aria-label="Поиск клиентов" v-model.trim="q" placeholder="Поиск: имя, телефон, e-mail, БИН/ИИН">
+<button type="button" class="btn btn--ghost desk-filter" :class="{'is-on':!!kind}" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Фильтр</button>
+<dialog ref="listFilter" class="desk-modal" aria-label="Тип клиента" @click.self="$refs.listFilter.close()">
+ <div><header><b>Тип клиента</b><button type="button" aria-label="Закрыть" @click="$refs.listFilter.close()">×</button></header>
+         <button v-for="k in KINDS" :key="k.k" type="button" class="desk-choice" :aria-pressed="kind === k.k" :class="{ 'is-active': kind === k.k }"
+                @click="kind = k.k; $refs.listFilter.close()">{{ k.t }} <small>{{ kindCount(k.k) }}</small></button>
+ </div>
+</dialog>
       <button class="btn" @click="creating = !creating">+ Новый клиент</button>
     </div>
     <section v-if="creating" class="card card--accent">
       <h2 class="card__title">Новый клиент</h2>
       <client-form @saved="(c) => $router.push('/clients/' + c.id)" @cancel="creating = false"/>
     </section>
-    <section class="card">
+    <section class="card desk-list">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <p v-else-if="!list.length" class="muted empty">{{ !loaded ? 'Загрузка…' : q ? 'Никого не нашли.' : kind === 'company' ? 'Юрлиц пока нет.' : kind === 'person' ? 'Физлиц пока нет.' : 'Клиентов пока нет.' }}</p>
       <div v-else class="table-wrap">

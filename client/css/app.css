@@ -8382,10 +8382,6 @@ grid-template-areas:"nav business business business business" "fields fields par
 .ctor .drawing .dims text,.ctor .drawing text.cell-sub{font-weight:500;text-rendering:optimizeLegibility;fill:#15283b}
 
 /* Рабочие команды по материалу */
-.qc-tools [role=toolbar]:has(.al-short) button:nth-last-child(-n+5),
-.qc-tools [role=toolbar] button:has(.al-short){height:42px;align-content:center;gap:1px}
-.qc-tools button:has(.al-short) svg{height:18px;width:18px}
-.qc-tools .al-short{font:600 11px/14px system-ui,sans-serif;letter-spacing:-.25px}
 .qc-tools .qc-toolcaption{min-height:36px;overflow-wrap:anywhere}
 .ctor .qc-tools button[aria-disabled=true][aria-pressed=true]{background:var(--c-surface-2);color:var(--c-muted);border-color:var(--c-border)}
 .al-kit-guide{font-size:13px;line-height:1.4;border-left:3px solid #148478;padding:6px 10px;background:var(--c-surface-2);border-radius:5px}
@@ -8393,3 +8389,86 @@ grid-template-areas:"nav business business business business" "fields fields par
 .ctor .qc-piece-actions button{min-width:0;width:100%;padding-inline:2px;font-size:12px}
 .ctor .qc-piece-actions button svg{flex-shrink:0}
 .ctor .qc-piece-actions button:only-child{grid-column:1/-1}
+
+/* Компактный рабочий стол */
+@media(min-width:901px){
+ #topbar-slot .qc-business{order:8;margin-left:auto}
+ #topbar-slot .qc-business .qc-contact{width:clamp(96px,10cqi,180px)}
+ #topbar-slot .qc-business .qc-target{max-width:clamp(110px,10cqi,164px)}
+ #topbar-slot .qc-business .qc-item-name{order:-1;width:clamp(64px,6cqi,94px)}
+ #topbar-slot:has(.qc-business) .quick-fields.ctor-bar .ctor-bar__main .bar-f select{font-size:12px;height:31px}
+ #topbar-slot .qc-business .qc-amount{padding:2px 6px}
+ @container calcbar (max-width:1190px){
+  #topbar-slot .qc-business .qc-contact{width:76px}
+  #topbar-slot .qc-business .qc-target{max-width:95px}
+  #topbar-slot .qc-business .qc-status select{width:75px}
+ }
+}
+.ctor .ctor-side .qc-piece-actions{grid-template-columns:repeat(3,1fr);gap:4px}
+.ctor .qc-piece-actions button,.ctor .ctor-side .fg-tools button,.ctor .qc-tools button{min-height:29px;height:30px;padding:2px}
+.ctor .qc-piece-actions button svg,.ctor .ctor-side .fg-tools button svg,.ctor .qc-tools button svg{height:17px;width:17px}
+.ctor .qc-tools [role=toolbar]{row-gap:6px}
+.ctor .qc-tools button:nth-child(n+6)::before{top:-4px}
+.ctor .qc-commit-actions .qc-list-spec{color:var(--c-primary)}
+.ctor .qc-list-spec .stage-spec__ico,.ctor .qc-list-spec .stage-spec__ico svg{width:18px;height:18px;display:block}
+.ctor .qc-commit-actions{gap:4px}
+.ctor .qc-commit-actions :is(.tool,.btn){height:32px;padding:3px 6px}
+.stage .tablet-zoom{display:flex;flex-direction:column;position:absolute;bottom:62px;left:8px;gap:4px;z-index:8}
+.stage .tablet-zoom button{background:var(--c-surface);color:var(--c-primary);border:1px solid var(--c-border);cursor:pointer;font-weight:600}
+.qc-dialog.qc-client,.qc-dialog.qc-client.qc-pick-small{width:min(380px,95vw);max-height:86dvh;overflow:auto}
+.qc-client .qc-dialog__inner{padding:12px;gap:8px}
+.qc-client .qc-title,.qc-client .qc-selected,.qc-client .qc-lookup section{padding:0;gap:6px}
+.qc-client .qc-lookup{grid-template-columns:minmax(0,1fr)}
+.qc-client .cpick .contact-initial{display:none}
+.qc-client .qc-lookup .cpick__row,.qc-client .qc-orders button,.ord__new .cpick__row{display:flex;align-items:center;justify-content:space-between;text-align:left;min-height:30px;padding:4px 6px;font-size:12px;border:0;border-bottom:1px solid var(--c-border);border-radius:0;gap:6px}
+.qc-client .qc-lookup .cpick__row>span,.qc-client .qc-orders button>span:first-child{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;flex:1;min-width:0;line-height:1.25}
+.qc-client .qc-lookup .cpick__row :is(b,small),.qc-client .qc-orders button :is(b,small){margin:0;font-size:12px;overflow-wrap:anywhere}
+.qc-client .qc-lookup .cpick__row>small{flex:none}
+.qc-client .qc-lookup .cpick__list,.qc-client .qc-orders{display:block;max-height:min(40dvh,280px);overflow:auto}
+.qc-client .qc-orders button{width:100%}
+.qc-client .qc-lookup .cpick__input,.qc-client .qc-lookup .btn,.qc-client .qc-find input{min-height:30px;height:31px;padding-block:3px;font-size:13px}
+/* Единая строка поиска и фильтров */
+.desk-list.card{padding:9px 10px;border-radius:10px;box-shadow:none}
+.desk-bar{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
+.desk-list .desk-bar{margin-bottom:8px}
+.desk-bar .desk-q{flex:0 1 285px;width:min(285px,100%);min-width:130px;max-width:100%;padding:4px 9px;border:1px solid var(--c-border);background:var(--c-surface);border-radius:7px;height:31px;min-height:31px;color:var(--c-text);font-size:13px}
+.desk-bar>.btn,.desk-bar .ord-todo__chip,.desk-bar .order-folders button,.desk-bar .ord-lead__chip{min-height:29px;height:30px;padding:3px 9px;white-space:nowrap;border-radius:6px;font-size:12px;gap:4px}
+.desk-bar>.btn:last-child:not(.desk-filter){margin-left:auto}
+.desk-bar .desk-filter svg{height:15px;width:15px}
+.desk-bar .order-folders{padding:0;box-shadow:none}
+.desk-bar .ord-todo__chip:not(.is-on){color:var(--c-muted);border:1px solid var(--c-border);background:var(--c-surface)}
+.desk-bar .ord-todo__chip i{display:none}
+.desk-bar .desk-filter.is-on,.desk-modal .desk-choice.is-active{color:var(--c-primary);background:var(--c-primary-soft);border-color:var(--c-primary)}
+dialog.desk-modal,.modal.ord-fdlg.desk-modal{width:min(330px,94vw);max-height:84dvh;overflow:auto;border-radius:12px;padding:0;background:var(--c-surface);color:var(--c-text);border:1px solid var(--c-border);box-shadow:0 15px 45px #12263b22}
+dialog.desk-modal::backdrop{background:#16293544}
+dialog.desk-modal>div,.desk-modal .ord-fdlg__body{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;padding:10px}
+dialog.desk-modal header,dialog.desk-modal footer{display:flex;align-items:center;justify-content:space-between;padding:3px 4px 6px;font-size:14px}
+dialog.desk-modal header button{border:0;background:none;font-size:19px;color:inherit;cursor:pointer}
+dialog.desk-modal .desk-choice,.desk-modal .ord-fdlg__opt{display:flex;align-items:center;text-align:left;justify-content:space-between;padding:4px 8px;min-height:30px;line-height:1.25;border-radius:5px;border:1px solid transparent;cursor:pointer;font-size:13px}
+dialog.desk-modal .desk-choice:not(.is-active){color:inherit;background:none}
+dialog.desk-modal .desk-choice:hover,.desk-modal .ord-fdlg__opt:hover{background:var(--c-wash)}
+.desk-modal .desk-choice i{font-style:normal;font-size:12px}
+dialog.desk-modal :is(select,label){font-size:13px;max-width:100%;margin-block:3px}
+dialog.desk-modal select{width:100%;height:31px}
+.desk-list .pk__scroll{max-height:max(290px,calc(100dvh - 213px));border-radius:6px}
+.desk-list .pk__bar,.desk-list .work-total{padding:6px 8px;margin-block:4px;font-size:12px;min-height:28px}
+.desk-list table:is(.ord-t,.pk__t)>:is(thead,tbody)>tr:not(.ord-x)>:is(td,th){padding:4px 7px;line-height:1.28;font-size:12px;height:30px;border-bottom:1px solid var(--c-border)}
+.desk-list table:is(.ord-t,.pk__t)>:is(thead,tbody)>tr>:is(td,th)+:is(td,th){border-left:1px solid var(--c-border)}
+.desk-list .ord-t__cl b,.desk-list .pk__cl b,.desk-list .jl-job b,.desk-list .jl-cl__name{font-size:13px;font-weight:600}
+.desk-list .cl-t :is(td,th){text-align:left}
+.desk-list :is(.pill,.ord-st,.mat-tag,.jl-ord,.jl-units){font-size:12px;line-height:1.25;color:var(--c-text);background:var(--c-surface-2);border-color:var(--c-border);padding:2px 5px;border-radius:4px}
+.desk-list .pk__r .pk__wait,.desk-list .jl-row .jl-due,.desk-list .ord-t .ord-debt{color:var(--c-text)}
+.desk-list .pk__r.is-on td{background:var(--c-primary-soft)}
+.desk-list .jl-row{box-shadow:none;min-height:32px;padding-block:3px;font-size:12px}
+.desk-list .jl-row+.jl-row{border-color:var(--c-border)}
+.desk-list .jl-row .jl-prog__bar i{background:var(--c-primary)}
+@media(min-width:961px){
+ .desk-list .jl-list :is(.jl-head,.jl-row){column-gap:0;padding-inline:5px}
+ .desk-list .jl-list :is(.jl-head,.jl-row)>span{padding-inline:6px;align-content:center;border-left:1px solid var(--c-border)}
+ .desk-list .jl-list :is(.jl-head,.jl-row)>.jl-no{border:0}
+}
+@media(max-width:640px){
+ .desk-bar .desk-q{flex:1 1 calc(100% - 100px);font-size:16px}
+ .desk-list.card{padding:6px}
+}
+@media(pointer:coarse){.ctor .qc-tools button,.ctor .ctor-side .fg-tools button,.ctor .qc-piece-actions button{height:34px}}

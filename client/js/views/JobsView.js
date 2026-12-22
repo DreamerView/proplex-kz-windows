@@ -17,16 +17,19 @@ export default {
   components: { OrderPicker },
   template: `
     <!-- Шапка: фильтр по состоянию, поиск и новое задание (строка «Цех сейчас» — на доске цеха, здесь не нужна) -->
-    <div class="jobs-bar jl-bar">
-      <div class="seg jobs-bar__seg" role="group" aria-label="Состояние заданий">
-        <button type="button" :class="{ 'is-active': !jf }" @click="jf = ''">Все <i>{{ matched.length }}</i></button>
-        <button v-for="(t, k) in JOB_NAMES" :key="k" type="button" :class="{ 'is-active': jf === k }" @click="jf = k">{{ t }} <i>{{ counts[k] }}</i></button>
-      </div>
-      <span class="jl-bar__tools">
-        <input v-model.trim="q" type="search" class="jl-bar__q" placeholder="Клиент, № заказа или задания" aria-label="Найти задание: клиент, номер заказа или задания">
+<div class="desk-bar">
+        <input v-model.trim="q" type="search" class="desk-q" placeholder="Клиент, № заказа или задания" aria-label="Найти задание: клиент, номер заказа или задания">
+<button type="button" class="btn btn--ghost desk-filter" :class="{'is-on':!!jf || onlyLate}" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Фильтр</button>
+<dialog ref="listFilter" class="desk-modal" aria-label="Фильтр заданий" @click.self="$refs.listFilter.close()">
+ <div><header><b>Фильтр заданий</b><button type="button" aria-label="Закрыть" @click="$refs.listFilter.close()">×</button></header>
+         <button class="desk-choice" type="button" :class="{ 'is-active': !jf }" @click="jf = '';onlyLate=false;$refs.listFilter.close()">Все <i>{{ matched.length }}</i></button>
+        <button class="desk-choice" v-for="(t, k) in JOB_NAMES" :key="k" type="button" :class="{ 'is-active': jf === k }" @click="jf = k;$refs.listFilter.close()">{{ t }} <i>{{ counts[k] }}</i></button>
+<label><input type="checkbox" v-model="onlyLate"> Только просроченные</label>
+<button type="button" class="btn btn--sm" @click="$refs.listFilter.close()">Готово</button>
+ </div>
+</dialog>
         <button class="btn" @click="creating = !creating">{{ creating ? 'Скрыть' : '+ Новое задание' }}</button>
-      </span>
-    </div>
+</div>
 
     <!-- Новое задание: заказы строками по дате; заказы, которые уже в цеху (в другом задании), сюда не попадают -->
     <order-picker v-if="creating" v-model="form.order_ids" :orders="candidates" :statuses="statuses" :tone="tone" :busy="busy" :work="['contract', 'prepaid']" flat
@@ -41,7 +44,7 @@ export default {
     </order-picker>
 
     <!-- Список заданий: строка — задание, главное — какие клиенты и заказы внутри -->
-    <section class="card jl">
+    <section class="card jl desk-list">
       <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
       <p v-else-if="loading" class="muted empty">Загрузка…</p>
       <p v-else-if="!jobs.length" class="muted empty">Заданий пока нет — нажмите «+ Новое задание» и отметьте заказы.</p>
@@ -49,7 +52,7 @@ export default {
       <div v-else class="jl-list">
         <div class="work-total" aria-live="polite">
           <span>Заданий <b>{{shownJobs.length}}</b></span><span>Изделий <b>{{totals.units}}</b></span><span>Площадь <b>{{m2(totals.area)}} м²</b></span>
-          <button v-if="totals.late || onlyLate" type="button" :aria-pressed="onlyLate" @click="onlyLate=!onlyLate">{{onlyLate?'Показать все сроки':'Просрочено · '+totals.late}}</button>
+
         </div>
         <div class="jl-head" aria-hidden="true">
           <span class="jl-no">№</span><span class="jl-c">Создано</span><span>Задание</span><span>Клиенты и заказы</span><span class="jl-c">Изделий</span><span class="jl-c">м²</span><span>Готовность</span><span>Срок</span><span>Статус</span>
@@ -148,7 +151,7 @@ export default {
       return c;
     });
     const onlyLate=ref(false);
-    const filtered=computed(()=>matched.value.filter(j=>!jf.value || j.status===jf.value));
+    const filtered=computed(()=>matched.value.filter(j=>!jf.value || j.status===jf.value).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))||b.id-a.id));
     const shownJobs=computed(()=>onlyLate.value?filtered.value.filter(j=>j.late):filtered.value);
     const totals=computed(()=>({late:filtered.value.filter(j=>j.late).length,
       units:shownJobs.value.reduce((s,j)=>s+(+j.units||0),0),area:shownJobs.value.reduce((s,j)=>s+(+j.m2||0),0)}));

@@ -15,15 +15,7 @@ export default {
     <!-- Какие заказы: таблица, строка — заказ. После расчёта прячется — «Изменить выбор» в строке итога открывает её снова -->
     <purchase-picker v-if="editing || (!d && !loading)" v-model="picked" :orders="candidates" :statuses="statuses" :tone="tone" :busy="loading" @run="build"/>
 
-    <!-- Пока ничего не посчитано: как пользоваться -->
-    <section v-if="!d && !loading" class="card how no-print">
-      <div class="how__art" aria-hidden="true"><svg viewBox="0 0 96 80"><defs><linearGradient id="howBox" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6d9bf"/><stop offset="1" stop-color="#e2ad83"/></linearGradient></defs>
-        <path d="M14 30l34-14 34 14v32L48 76 14 62z" fill="url(#howBox)" stroke="#b5733f" stroke-width="1.5" stroke-linejoin="round"/>
-        <path d="M14 30l34 14 34-14M48 44v32" fill="none" stroke="#b5733f" stroke-width="1.5" stroke-linejoin="round"/>
-        <path d="M31 23l34 14v9" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".75"/>
-        <rect x="56" y="50" width="18" height="10" rx="2" fill="#fff" opacity=".85"/></svg></div>
-      <ol class="how__steps"><li><b>Отметьте заказы</b><span>клиента целиком или по одному заказу</span></li><li><b>Сформировать закупку</b><span>профиль, армирование, фурнитура, стеклопакеты и крепёж по всем изделиям</span></li><li><b>Закажите у поставщиков</b><span>заказ, заявка PDF или Excel; при приёмке всё встанет на склад</span></li></ol>
-    </section>
+
 
     <p v-if="error" class="alert alert--error">{{ error }}</p>
     <p v-if="loading" class="muted">Считаем потребность…</p>

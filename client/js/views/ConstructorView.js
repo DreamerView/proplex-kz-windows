@@ -514,15 +514,7 @@ export default {
             </div>
           </teleport>
           </div>
-          <!-- Детали расчёта — справа в этой же строке, не переносятся: щелчок открывает окно с таблицей -->
-          <div v-if="result && specTabs.length" class="ctor-bar__grp ctor-bar__grp--spec">
-            <span class="stage-spec">
-              <button type="button" class="stage-spec__btn" aria-label="Спецификация" :class="{'is-active':!!tab,'is-warn':!!result.no_price?.length}"
-                title="Спецификация, фурнитура, раскрой и стеклопакеты" @click="pop='';tab=specTabs.find(t=>t.k==='bom')?.k || specTabs[0].k">
-                <span class="stage-spec__ico" v-html="SPEC_ICONS.bom"></span><span class="stage-spec__t">Спецификация</span>
-              </button>
-            </span>
-          </div>
+
         </div>
       </header>
       </teleport>
@@ -1521,9 +1513,9 @@ export default {
                     <button type="button" class="qc-expand" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
           </nav> 
           <div class="qc-piece-actions" v-if="!c.item || stripOn" @focusin="toolFocus" @focusout="focusHint=null">
-          <button type="button" class="qc-fill-every" aria-label="Все заполнения" v-if="!orderLocked && !c.item" :aria-pressed="!!batch" @click="allFills" title="Выбрать заполнения всех ячеек изделия"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M8 2v12M2 8h12"/></svg><span>Все заполнения</span></button>
-                <button type="button" v-if="stripOn" :disabled="orderLocked||saving||adding" class="qc-copy" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(prodIdx)"><span class="q-icon" v-html="quickIcons.copy"></span>Копия</button>
-            <button v-if="!c.item" type="button" :disabled="orderLocked||saving||adding" title="Отразить изделие по горизонтали" @click="mirrorAll()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2V22M8 5L2 19H8ZM16 5L22 19H16Z"/></svg>Зеркало</button>
+          <button type="button" class="qc-fill-every" aria-label="Все заполнения" v-if="!orderLocked && !c.item" :aria-pressed="!!batch" @click="allFills" title="Выбрать заполнения всех ячеек изделия"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M8 2v12M2 8h12M4 6l2-2M10 6l2-2M4 12l2-2M10 12l2-2"/></svg></button>
+                <button type="button" v-if="stripOn" :disabled="orderLocked||saving||adding" class="qc-copy" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(prodIdx)"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M5 13H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1"/></svg></button>
+            <button v-if="!c.item" type="button" :disabled="orderLocked||saving||adding" aria-label="Зеркало" title="Отразить изделие по горизонтали" @click="mirrorAll()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2V6M12 10V14M12 18V22M8 4L2 19H8ZM16 4L22 19H16Z"/></svg></button>
           </div>
         <div class="stage__bar qc-view-settings" @focusin="toolFocus" @focusout="focusHint=null" @keydown.esc="focusHint=null" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
           <teleport to="body"><div v-if="focusHint" class="qc-tool-tip" role="tooltip" :style="focusHint.style">{{focusHint.label}}</div></teleport>
@@ -1623,7 +1615,7 @@ export default {
               :aria-label="q.name" :title="q.tip" :aria-disabled="!!q.reason" :aria-pressed="q.on"
               @focus="focusTool=toolIndex=i" @mouseenter="peekTool=i" @click.stop="!q.reason && q.run()">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg>
-              <span v-if="q.short" class="al-short">{{q.short}}</span>
+
             </button>
           </div>
           <div class="qc-toolcaption">{{workTools[peekTool ?? focusTool]?.tip || (selCell?.void?'Проём без стекла · вставьте окно или дверь':selCell?'Наведите на инструмент':'Выберите элемент на чертеже')}}</div>
@@ -2108,10 +2100,14 @@ export default {
             <button v-if="calcId && !multiSave" class="link-btn" @click="saveAsNew" :disabled="saving" title="Сохранить как новый расчёт, этот не меняется">Сохранить копией</button>
           </div>
           <p v-if="saveMsg" class="alert" :class="saveOk ? 'alert--ok' : 'alert--error'">{{ saveMsg }}</p>
-            <div class="qc-commit-actions">
+            <div class="qc-commit-actions" @focusin="toolFocus" @focusout="focusHint=null">
             <button v-if="!dealer" type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button type="button" class="btn btn--sm btn--ghost" @click="openKp" :disabled="!result" :title="kpTitle">КП</button>
-            <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" title="Чертёж на печать — отдельно от КП, без цен: виды с размерами, сечения профилей, система, цвет, заполнение, фурнитура. Несколько изделий расчёта — все на одном чертеже, компактно">Чертёж</button>
+              <button type="button" v-if="result && specTabs.length" class="btn btn--sm btn--ghost qc-list-spec" aria-label="Спецификация" :class="{'is-active':!!tab,'is-warn':!!result.no_price?.length}"
+                title="Спецификация, фурнитура, раскрой и стеклопакеты" @click="pop='';tab=specTabs.find(t=>t.k==='bom')?.k || specTabs[0].k">
+                <span class="stage-spec__ico" v-html="SPEC_ICONS.bom"></span>
+              </button>
+            <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" aria-label="Чертёж на печать" title="Чертёж на печать — отдельно от КП, без цен: виды с размерами, сечения профилей, система, цвет, заполнение, фурнитура. Несколько изделий расчёта — все на одном чертеже, компактно"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 7V2H15V7M5 14H2V7H18V14H15M5 11H15V18H5Z"/></svg></button>
             <button class="btn btn--sm" @click="save()" :disabled="!result || saving || (orderLocked && !multiSave)"
                     :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? (dealer ? 'Заказ уже отправлен' : 'Заказ закрыт замком — снимите замок в заказе') : null">Сохранить</button>
             </div>

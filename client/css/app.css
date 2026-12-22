@@ -8180,3 +8180,12 @@ dialog.dwg-reader[open]{margin:auto;display:flex;flex-direction:column;width:96v
  .hw-assembly .asm-v__tabs{flex-wrap:nowrap;overflow:auto}
  .hw-assembly .asm-v__tab{white-space:nowrap}
 }
+
+.fsel__sub.is-single { position:relative; cursor:pointer; min-height:36px }
+.fsel__sub .fsel__var {min-height:30px;padding:4px 8px}
+.fsel__sub .fsel__var:focus {outline:2px solid var(--c-primary)}
+.fsel__sub.is-single:focus-within,.fsel__sub.is-single:hover { outline:1px solid var(--c-primary) }
+.qc-size-error {display:block;white-space:normal;color:#982810;background:#fff1e8;border-radius:5px;padding:5px;font:600 12px/1.35 system-ui}
+.inner-origin {font-size:12px;line-height:1.4;margin:4px 0;white-space:normal}
+.qc-sketch {position:absolute;inset:12% 8%;display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;font-size:13px}
+.qc-sketch svg {min-height:0;width:100%;flex:1}

@@ -733,7 +733,7 @@ export default {
             </div>
 
           </div>
-          <small class="ag-check" role="alert" v-if="sizeNote">{{sizeNote}}</small>
+          <small class="qc-size-error" role="alert" v-if="sizeNote">{{sizeNote}}</small>
           <div v-if="doorPair" class="door-widths">
             <label v-for="leaf in doorPair" :key="leaf.path" :title="leaf.side + ' створка по наружному габариту, мм'">
               <span class="qc-cap">{{ leaf.passive ? 'Пассивная' : 'Активная' }}, мм</span>
@@ -1137,8 +1137,15 @@ export default {
           <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
-          <window-drawing v-else-if="result" ref="mainDrawing" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
+          <window-drawing v-else-if="result" ref="mainDrawing" :size-max="!c.item && c.size_mode!=='opening' ? (mqDesign?20000:6000) : null" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="pickPane" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
+          <div v-else-if="error && !c.item && c.root" class="qc-sketch">
+            <svg :viewBox="'0 0 '+c.width+' '+c.height" role="img" aria-label="Предварительная разбивка полей">
+              <rect v-for="(r,i) in sketchFields" :key="i" :x="r.x" :y="r.y" :width="r.w" :height="r.h" fill="#d8edf4" stroke="#466475" stroke-width="4" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <b>Эскиз · {{c.width}} × {{c.height}} мм · расчёт не выполнен</b>
+            <button class="btn" type="button" @click="fixIssue(error)">{{issueAction(error)[1]}}</button>
+          </div>
         </div>
         </div>
         <label v-if="c.sketch_note != null" class="sketch-memo">Замечания к эскизу
@@ -1383,7 +1390,8 @@ export default {
                                  :range="multiSel ? multiSel.range : glassRange(selected)" @pick="setFillAll"/></label>
                   <!-- Створка с импостом внутри (дверь: стекло над панелью) — заполнение по частям -->
                   <div v-else class="cm__wide cm-inner-fill"><span class="cm__label">Заполнение <small class="muted">· по частям (импост внутри)</small></span>
-                    <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
+                    <p class="inner-origin">Части наследуют заполнение створки. {{selNode.inner.split==='h'?'«Низ» — от нижней кромки светового проёма створки до оси импоста. Справа на чертеже — от низа рамы или соседней оси.':'От края светового проёма створки до оси импоста.'}} Размер заполнения включает заход под штапик.</p>
+              <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
                       <b>{{ innerLabel(i) }}</b>
                       <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
                     </div></div>
@@ -1539,7 +1547,8 @@ export default {
                   <button class="btn btn--ghost btn--xs" @click="addInner('v')">‖ Вертикальный</button>
                 </div>
                 <template v-else>
-                  <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
+                  <p class="inner-origin">Части наследуют заполнение створки. {{selNode.inner.split==='h'?'«Низ» — от нижней кромки светового проёма створки до оси импоста. Справа на чертеже — от низа рамы или соседней оси.':'От края светового проёма створки до оси импоста.'}} Размер заполнения включает заход под штапик.</p>
+              <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
                     <b>{{ innerLabel(i) }}</b>
                     <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
                   </div>
@@ -1950,10 +1959,11 @@ export default {
               <button class="btn btn--ghost btn--xs" @click="addInner('v')">‖ Вертикальный</button>
             </div>
             <template v-else>
+              <p class="inner-origin">Части наследуют заполнение створки. {{selNode.inner.split==='h'?'«Низ» — от нижней кромки светового проёма створки до оси импоста. Справа на чертеже — от низа рамы или соседней оси.':'От края светового проёма створки до оси импоста.'}} Размер заполнения включает заход под штапик.</p>
               <div v-for="(part, i) in selNode.inner.children" :key="i" class="inner-part">
                 <b>{{ innerLabel(i) }}</b>
                 <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
-                <input type="number" step="10" :value="selNode.inner.sizes[i] || ''" placeholder="авто" title="Размер по заполнению, мм (пусто — остаток)"
+                <input type="number" step="10" :value="selNode.inner.sizes[i] || ''" placeholder="авто" title="От края светового проёма до оси или между осями, мм (пусто — остаток)"
                        @change="setInner(i, $event.target.value)">
               </div>
               <div class="tool-row tool-row--xs">
@@ -2665,7 +2675,7 @@ export default {
         }
       }
       const s = catalog.value.systems.find((x) => +x.id === +id);
-      return s ? [+s.glass_min, +s.glass_max, s.name, doroFit(s.code,0)?.spans ?? (s.glass_spans?.length ? s.glass_spans : null)] : null;
+      return s ? [+s.glass_min, +s.glass_max, s.name, beadRanges(s)] : null;
     }
     /** Системы деревом для выбора: бренд → его оконные системы; двери — отдельными группами. */
     const sysGroups = computed(() => {
@@ -3842,6 +3852,21 @@ export default {
       for (const k of ['color_out_id', 'color_in_id', 'coat', 'mass_color_id']) if (old[k] !== undefined) tpl[k] = JSON.parse(JSON.stringify(old[k]));
       addProd('', { c: tpl, name: (cur?.kind === 'door' ? 'Дверь' : 'Окно') + ' в проём ' + h.w + '×' + h.h });
     }
+    function beadRanges(s){
+      return doroFit(s.code,0)?.spans ?? (s.glass_spans?.length ? s.glass_spans : s.code==='AH-ZJYF45X' ? [[4,8],[21,25]] : null);
+    }
+    function templateGlass(sys,cat,id,previous){
+      const spans=beadRanges(sys);
+      const off=new Set((cat.access?.[sys.id]?.glass_off||[]).map(Number));
+      const candidates=(cat.glass||[]).filter(g=>g.kind!=='panel' && +g.active!==0 && !off.has(+g.id)
+        && +g.thickness>=+sys.glass_min && +g.thickness<=+sys.glass_max
+        && (!spans?.length || spans.some(([lo,hi])=>+g.thickness>=lo && +g.thickness<=hi)));
+      const original=cat.glass?.find(g=>+g.id===+id);
+      return candidates.find(g=>+g.id===+previous) || candidates.find(g=>+g.id===+id)
+        || candidates.find(g=>+g.thickness===24 && g.formula==='4-16-4')
+        || candidates.sort((a,b)=>Number(b.subgroup===original?.subgroup)-Number(a.subgroup===original?.subgroup)
+          || Math.abs(a.thickness-24)-Math.abs(b.thickness-24))[0];
+    }
     function applyAlu(t) {
       if (t.code && t.id.startsWith('alu-check-')) {
         let sample;
@@ -3862,6 +3887,7 @@ export default {
       if(t.sideFixed && !aluSystems.value.some(s=>s.brand===sys.brand && s.kind==='window' && !/раздвиж/i.test(s.name))){
         error.value='Включите оконную серию того же производителя для боковых блоков.';aluDlg.value=false;return;
       }
+      const previousGlass = +current?.id===+sys.id ? c.value?.glass_id : null;
       const draft=creating.value?newConstruction(catalog.value,t):null;
       if(!draft)applyTemplate(t);
       const built=draft||c.value;
@@ -3875,6 +3901,15 @@ export default {
           const order=sys.code.startsWith('DORO-AWD65-')?[32,24,...allowed]:[24,...allowed];
           const match=order.filter(mm=>allowed.includes(mm)).map(mm=>glass.find(g=>+g.thickness===mm && g.kind!=='panel' && +g.active!==0)).find(Boolean);
           if(match)built.glass_id=match.id;
+        }
+      }
+      if (!keepDoro && t.group==='window') {
+        const next=templateGlass(sys,catalog.value,built.glass_id,previousGlass);
+        if(next && +built.glass_id!==+next.id){
+          built.glass_id=next.id;
+          const note='Заполнение по штапику · '+next.thickness+' мм · '+(next.formula||next.name);
+          seriesNote.value=note;
+          setTimeout(()=>{if(seriesNote.value===note)seriesNote.value='';},9000);
         }
       }
       if (t.sideFixed) {
@@ -5565,7 +5600,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     }
 
     function addInner(dir) {
-      selNode.value.inner = { split: dir, sizes: [0, dir === 'h' ? 700 : 0], children: [{}, dir === 'h' ? { glass_id: catalog.value.settings.default_panel_id || undefined } : {}] };
+      selNode.value.inner = { split: dir, sizes: [0, dir === 'h' ? 700 : 0], children: [{}, {}] };
       if (dir === 'v') selNode.value.inner.sizes = [];
     }
     const innerLabel = (i) => {
@@ -5585,7 +5620,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if(sizeText[k]===null)return;
       const v=+sizeText[k], max=mqDesign.value?20000:6000;
       sizeText[k]=null;
-      sizeNote.value=Number.isInteger(v)&&v>=300&&v<=max?'':'Укажите целое число от 300 до '+max+' мм. Прежний размер сохранён.';
+      sizeNote.value=Number.isInteger(v)&&v>=300&&v<=max?'':(k==='height'?'Высота':'Ширина')+' '+v+' мм не принята. Допустимы целые значения 300–'+max+' мм. Оставлено '+c.value[k]+' мм.';
       if(!sizeNote.value)setSize(k,v);
     }
     function setSize(key, value) {
@@ -6413,7 +6448,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     // (того же вида стекла, если есть; затем ближе по толщине). У блоков с другой системой заполнение не трогаем.
     watch(() => c.value?.system_id, () => {
       if (!c.value || swapping || c.value.item) return;
-      const spans = doroFit(curSys.value?.code,0)?.spans ?? curSys.value?.glass_spans;
+      const spans = curSys.value && beadRanges(curSys.value);
       if (!spans?.length) return;
       const ok = (g) => !sysAccess.value?.glass_off?.includes(g.id) && +g.thickness>=+curSys.value.glass_min && +g.thickness<=+curSys.value.glass_max && spans.some((r) => +g.thickness >= r[0] && +g.thickness <= r[1]);
       const swapped=new Set();
@@ -8957,7 +8992,13 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       load();
     });
 
-    return { areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    const sketchFields=computed(()=>{
+      const cv=c.value;
+      if(!cv?.root || !error.value || result.value)return [];
+      try{return Object.values(layout(JSON.parse(JSON.stringify(cv.root)),cv.width,cv.height));}
+      catch{return [{x:0,y:0,w:cv.width,h:cv.height}];}
+    });
+    return { sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

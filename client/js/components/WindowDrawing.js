@@ -112,7 +112,7 @@ export default {
     /** Элементы с предупреждениями (ключи выделения: путь ячейки, «m:…» импост, «frame») — красным. */
     problems: { type: Array, default: () => [] },
     compact: { type: Boolean, default: false },
-    editNodes: Boolean, focusNode: String, lockBars:Boolean, lockFrame:Boolean,
+    editNodes: Boolean, focusNode: String, lockBars:Boolean, lockFrame:Boolean, sizeMax:Number,
     editable: { type: Boolean, default: false },
     view: { type: String, default: 'in' },
     showArticles: { type: Boolean, default: true },
@@ -710,7 +710,8 @@ export default {
     <button v-if="zoomBox" class="zoom-reset" title="Тяните за стекло или фон. Двойной щелчок по фону вернёт весь чертёж" type="button" @click.stop="zoomBox=null">Весь чертёж</button>
     <label v-if="edit" class="dim-box" @pointerdown.stop @click.stop @dblclick.stop :style="{ left: edit.left + 'px', top: edit.top + 'px' }"
            >{{edit.label}} · мм
-           <input ref="input" class="dim-input" type="number" step="1" inputmode="numeric" v-model.number="edit.value"  @keydown.enter.prevent="commit" @keydown.esc.prevent="edit = null" @blur="commit"></label>
+           <input ref="input" class="dim-input" type="number" step="1" inputmode="numeric" v-model.number="edit.value"  @input="edit.error=''" :aria-invalid="!!edit.error" @keydown.enter.prevent="commit" @keydown.esc.prevent="edit = null" @blur="commit">
+        <span v-if="edit.error" role="alert" class="qc-size-error">{{edit.error}} <button type="button" @click.prevent="edit=null">Отмена</button></span></label>
     </div>
   `,
   setup(props, { emit }) {
@@ -1776,6 +1777,7 @@ export default {
     function dimName(d,axis){
       if(d.title)return d.title;
       if(d.addon)return 'Добор';
+      if(d.inner && axis==='y')return d.b===g.value.height?'От низа рамы до оси импоста':d.a===0?'От верха рамы до оси импоста':'Между отметками на чертеже';
       if(d.inner)return 'Створка · '+(d.inner.end==='b'?'до оси импоста':'от оси импоста');
       return (d.total?'Общая ':'')+(axis==='x'?'ширина':'высота')+(d.total?' изделия':' секции');
     }
@@ -1790,7 +1792,7 @@ export default {
       const box = wrap.value.getBoundingClientRect();
       const [a, b] = axis === 'x' && outside.value && !d.total ? [W() - d.b, W() - d.a] : [d.a, d.b];
       edit.value = { d, label:dimName(d,axis),mark:markOf(d,axis), axis, a, b, total: !!d.total, inner: d.inner || null, value: Math.round(d.b - d.a),
-        left: Math.max(0,Math.min(box.width-228,ev.clientX-box.left-104)), top: Math.max(0,Math.min(box.height-108,ev.clientY-box.top-44)) };
+        left: Math.max(0,Math.min(box.width-228,ev.clientX-box.left-104)), top: Math.max(0,Math.min(box.height-157,ev.clientY-box.top-44)) };
       await nextTick();
       input.value?.focus({ preventScroll:true });
       input.value?.select();
@@ -1798,6 +1800,11 @@ export default {
     function commit() {
       const e = edit.value;
       if (!e) return;
+      if(e.total && props.sizeMax && (!Number.isInteger(e.value) || e.value<300 || e.value>props.sizeMax)){
+        e.error='Допустимо 300–'+props.sizeMax+' мм, целое число. Оставлено '+Math.round(e.b-e.a)+' мм.';
+        input.value?.select();
+        return;
+      }
       edit.value = null;
       if (e.value==='' || !Number.isFinite(+e.value) || (e.value<=0 && !(e.d.frame && e.value===0)) || Math.round(e.value) === Math.round(e.b - e.a)) return;
       // Импост в створке: отрезок до его оси — сдвинуть импост (другая сторона отрезка стоит на месте)

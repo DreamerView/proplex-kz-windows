@@ -41,14 +41,14 @@ export default {
               <i v-for="s in grp.subs.slice(0, 6)" :key="s.name" class="fsel__dot" :style="{ background: s.color }"></i>
             </button>
             <template v-if="isOpen(grp)">
-              <div v-for="s in grp.subs" :key="s.name" class="fsel__sub" :class="{ 'is-cur': s.items.some((g) => g.id == value), 'is-off': !s.items.some(fits) }">
+              <div v-for="s in grp.subs" :key="s.name" class="fsel__sub" @click="s.items.length===1 ? pick(s.items[0].id) : $event.currentTarget.querySelector('.fsel__var')?.focus()" :class="{ 'is-single':s.items.length===1, 'is-cur': s.items.some((g) => g.id == value), 'is-off': !s.items.some(fits) }">
                 <i class="fsel__sw" :style="{ background: s.color }"></i>
-                <span class="fsel__name" :title="s.note">{{ s.name }}</span>
+                <span class="fsel__name" :title="s.note">{{ s.name }}<small v-if="s.items.length>1" style="display:block">Выберите вариант →</small></span>
                 <span class="fsel__vars">
                   <button type="button" v-for="g in s.items" :key="g.id" class="fsel__var" :class="{ 'is-cur': g.id == value, 'is-2': g.chambers >= 2, 'is-off': !fits(g) }"
-                          :disabled="!fits(g)"
+                          :disabled="!fits(g)" :aria-label="s.name+' · '+g.thickness+' мм '+packType(g)+' '+(g.formula||'')"
                           :title="g.formula + ' · ' + g.name + (g.price_m2 ? ' · ' + (g.category==='Ламбри'?money(+g.price_m2/10)+'/м':money(g.price_m2) + '/м²') : '') + (g.note ? '\\n' + g.note : '') + (fits(g) ? '' : '\\n⛔ ' + why)"
-                          @click="pick(g.id)">{{ g.thickness }}<sup>{{ packType(g) }}</sup></button>
+                          @click.stop="pick(g.id)">{{ g.thickness }}<sup>{{ packType(g) }}</sup></button>
                 </span>
               </div>
             </template>

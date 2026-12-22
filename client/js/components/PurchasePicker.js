@@ -30,8 +30,13 @@ export default {
   template: `
 <section class="card pk no-print desk-list">
 <div class="desk-bar">
-        <input v-model.trim="q" type="search" class="desk-q" aria-label="Поиск по заказам" placeholder="Клиент, телефон или № заказа">
-<button type="button" class="btn btn--ghost desk-filter" :class="{'is-on':tab!=='need'||!!fClient||!!fStage||onlyNone||sort!=='fresh'}" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Фильтр</button>
+<div class="desk-find">
+  <input type="search" class="desk-q" v-model.trim="q" placeholder="Поиск" aria-label="Поиск по заказам">
+  <button type="button" class="desk-filter" :class="{'is-on':!!(tab!=='need'||!!fClient||!!fStage||onlyNone||sort!=='fresh')}" :aria-pressed="!!(tab!=='need'||!!fClient||!!fStage||onlyNone||sort!=='fresh')" title="Фильтр" aria-label="Фильтр" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">
+    <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 3H18L12 10V16L8 18V10Z"/></svg>
+  </button>
+  <button type="button" class="desk-clear" v-show="tab!=='need'||!!fClient||!!fStage||onlyNone||sort!=='fresh'" aria-label="Сбросить фильтр" title="Сбросить фильтр" @click="tab='need';fClient='';fStage='';onlyNone=false;sort='fresh'">×</button>
+</div>
 <dialog ref="listFilter" class="desk-modal" aria-label="Фильтр потребности" @click.self="$refs.listFilter.close()">
  <div><header><b>Фильтр потребности</b><button type="button" aria-label="Закрыть" @click="$refs.listFilter.close()">×</button></header>
  <button v-for="t in tabs" :key="t.k" type="button" class="desk-choice" :aria-pressed="tab===t.k" :class="{'is-active':tab===t.k}" @click="tab=t.k;fClient='';fStage='';onlyNone=false">{{t.t}}<i>{{t.n}}</i></button>
@@ -52,7 +57,7 @@ export default {
 <button type="button" class="btn" @click="$refs.listFilter.close()">Готово</button></footer>
  </div>
 </dialog>
-<small v-if="tab!=='need'" class="muted">{{tab==='sale'?'Без договора':'Закуплено'}}</small>
+
 </div>
 
       <div class="pk__scroll">

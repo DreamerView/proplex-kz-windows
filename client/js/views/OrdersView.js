@@ -25,9 +25,7 @@ export default {
 
     <section class="card ord compact-orders desk-list">
       <header class="desk-bar">
-          <input class="search desk-q" v-model.trim="qIn" aria-label="Поиск заказов" placeholder="Номер, клиент, телефон, адрес">
-        <button type="button" class="btn btn--ghost desk-filter" :class="{ 'is-on': stage || status || view }" aria-haspopup="dialog" @click="$refs.listFilter.showModal()" title="Фильтр по этапу">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Фильтр</button>
+
     <div class="quick-material order-folders" title="Новые заказы получают номер при переходе в производство" role="group" aria-label="Списки заказов">
       <button type="button" :aria-pressed="!drafts" @click="switchFolder(false)">Рабочие <small>{{ workCount }}</small></button>
       <button type="button" :aria-pressed="drafts" @click="switchFolder(true)">Черновики <small>{{ draftCount }}</small></button>
@@ -35,11 +33,7 @@ export default {
         <button type="button" class="btn btn--ghost ord__xall" :class="{ 'is-on': allOpen }" :aria-pressed="allOpen" :disabled="!visible.length"
                 :title="allOpen ? 'Свернуть изделия у всех заказов' : 'Показать изделия у всех заказов списка'" @click="toggleAllOpen">
           <span class="ord__xall-i" :class="{ 'is-open': allOpen }" aria-hidden="true">›</span>{{ allOpen ? 'Свернуть' : 'Изделия' }}</button>
-        <button v-if="objCount || objOnly" type="button" class="ord-todo__chip ord__objchip" :class="{ 'is-on': objOnly }" :aria-pressed="objOnly"
-                :title="objOnly ? 'Показать все заказы' : 'Только объектовые заказы'" @click="objOnly = !objOnly"><i></i>Объекты <b>{{ objCount }}</b></button>
-        <!-- Заказы дилеров (отправленные): все или одного дилера (?dealer=all | id) -->
-        <button v-if="dealerCount || dealerSel" type="button" class="ord-todo__chip ord__dlrchip" :class="{ 'is-on': !!dealerSel }" :aria-pressed="!!dealerSel"
-                :title="dealerSel ? 'Показать все заказы' : 'Только заказы дилеров'" @click="dealerSel = dealerSel ? '' : 'all'"><i></i>{{ dealerChip }} <b>{{ dealerSel && dealerSel !== 'all' ? dealerShown : dealerCount }}</b></button>
+
         <!-- Срок изготовления сейчас — ориентир загрузки цеха для дилеров (видят при заявке); менеджер меняет здесь -->
         <span v-if="lead && (dealerCount || dealerSel)" class="ord-lead">
           <button v-if="!leadEdit" type="button" class="ord-todo__chip ord-lead__chip" :disabled="!canLead"
@@ -53,7 +47,14 @@ export default {
           </form>
         </span>
           <button class="btn" @click="creating = !creating">＋ Заказ</button>
-      </header>
+<div class="desk-find">
+  <input type="search" class="desk-q" v-model.trim="qIn" placeholder="Поиск" aria-label="Поиск заказов">
+  <button type="button" class="desk-filter" :class="{'is-on':!!(stage || status || view || objOnly || dealerSel)}" :aria-pressed="!!(stage || status || view || objOnly || dealerSel)" title="Фильтр" aria-label="Фильтр" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">
+    <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 3H18L12 10V16L8 18V10Z"/></svg>
+  </button>
+  <button type="button" class="desk-clear" v-show="stage || status || view || objOnly || dealerSel" aria-label="Сбросить фильтр" title="Сбросить фильтр" @click="resetFilter()">×</button>
+</div>
+</header>
 
       <div v-if="creating" class="ord__new">
           <div v-if="admin67">
@@ -67,7 +68,7 @@ export default {
         <button class="btn btn--ghost btn--sm" @click="createOrder(null)">Без клиента — черновик расчёта</button>
       </div>
 
-      <p v-if="filterText" class="ord__filter">{{ filterText }} <button type="button" class="link-btn small" @click="resetFilter">показать все</button></p>
+
       <template v-if="drafts">
         
         <p v-if="calcError" role="alert" class="muted">{{ calcError }}</p>
@@ -158,12 +159,16 @@ export default {
 <dialog ref="listFilter" class="desk-modal" aria-label="Фильтр заказов" @click.self="$refs.listFilter.close()">
 <div>
 <header><b>Фильтр заказов</b><button type="button" aria-label="Закрыть" @click="$refs.listFilter.close()">×</button></header>
-
+        <button type="button" class="desk-choice" :class="{ 'is-active': objOnly }" :aria-pressed="objOnly"
+                :title="objOnly ? 'Показать все заказы' : 'Только объектовые заказы'" @click="objOnly = !objOnly">Объекты <b>{{ objCount }}</b></button>
+        <!-- Заказы дилеров (отправленные): все или одного дилера (?dealer=all | id) -->
+        <button type="button" class="desk-choice" :class="{ 'is-active': !!dealerSel }" :aria-pressed="!!dealerSel"
+                :title="dealerSel ? 'Показать все заказы' : 'Только заказы дилеров'" @click="dealerSel = dealerSel ? '' : 'all'">{{ dealerChip }} <b>{{ dealerSel && dealerSel !== 'all' ? dealerShown : dealerCount }}</b></button><hr>
             <button type="button" class="desk-choice" :class="{ 'is-active': !stage && !view && !status }" @click="setStage(''); $refs.listFilter.close()">Все этапы <i>{{ orders.length }}</i></button>
             <button v-for="s in stages" :key="s.k" type="button" class="desk-choice" :class="{ 'is-active': stage === s.k }" @click="setStage(s.k); $refs.listFilter.close()">{{ s.t }} <i>{{ stageCount(s) }}</i></button>
           <button v-for="g in todo" :key="g.key" class="desk-choice" type="button" :class="{ 'is-active':view===g.key}" @click="setView(g.key);$refs.listFilter.close()">{{g.title}} <i>{{g.list.length}}</i></button>
           <button v-for="(label,key) in {active:'В работе',debt:'С долгом',paid:'С оплатой'}" :key="key" class="desk-choice" type="button" :class="{ 'is-active':view===key}" @click="setView(key);$refs.listFilter.close()">{{label}}</button>
-
+<footer><button type="button" class="btn btn--ghost" @click="resetFilter">Сбросить</button><button type="button" class="btn" @click="$refs.listFilter.close()">Готово</button></footer>
         </div>
 </dialog>
     </teleport>
@@ -272,12 +277,7 @@ export default {
       const d = dealers.value.find((x) => String(x.id) === dealerSel.value);
       return 'Дилер: ' + (d?.name || orders.value.find((o) => String(o.dealer_id) === dealerSel.value)?.dealer_name || '№ ' + dealerSel.value);
     });
-    const filterText = computed(() => {
-      const obj = (objOnly.value ? 'Объекты · ' : '') + (dealerSel.value ? dealerChip.value + ' · ' : '');
-      if (status.value) return obj + 'Статус: «' + (statuses.value[status.value] || status.value) + '»';
-      if (view.value) return obj + (VIEWS[view.value]?.t || todo.value.find((g) => g.key === view.value)?.title || '') + ':';
-      return objOnly.value ? 'Только объектовые заказы' + (dealerSel.value ? ' · ' + dealerChip.value : '') : dealerSel.value ? (dealerSel.value === 'all' ? 'Только заказы дилеров' : dealerChip.value) : '';
-    });
+
     function setStage(k) {
       if (k) drafts.value = ['sale','deal','lost'].includes(k);
       stage.value = k; status.value = ''; view.value = ''; }
@@ -509,7 +509,7 @@ export default {
       }
     }
     return { project67,creating67,admin67:computed(()=>auth.user?.role==='admin' && can('calc')),drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
-      active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
+      active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, todo, stageCount, shown, PAGE, limit, visible, hidden, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };
   },

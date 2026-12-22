@@ -9,8 +9,7 @@ export default {
   components: { ClientForm },
   template: `
 <div class="desk-bar">
-      <input class="desk-q" aria-label="Поиск клиентов" v-model.trim="q" placeholder="Поиск: имя, телефон, e-mail, БИН/ИИН">
-<button type="button" class="btn btn--ghost desk-filter" :class="{'is-on':!!kind}" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Фильтр</button>
+
 <dialog ref="listFilter" class="desk-modal" aria-label="Тип клиента" @click.self="$refs.listFilter.close()">
  <div><header><b>Тип клиента</b><button type="button" aria-label="Закрыть" @click="$refs.listFilter.close()">×</button></header>
          <button v-for="k in KINDS" :key="k.k" type="button" class="desk-choice" :aria-pressed="kind === k.k" :class="{ 'is-active': kind === k.k }"
@@ -18,7 +17,14 @@ export default {
  </div>
 </dialog>
       <button class="btn" @click="creating = !creating">+ Новый клиент</button>
-    </div>
+<div class="desk-find">
+  <input type="search" class="desk-q" v-model.trim="q" placeholder="Поиск" aria-label="Поиск клиентов">
+  <button type="button" class="desk-filter" :class="{'is-on':!!(kind)}" :aria-pressed="!!(kind)" title="Фильтр" aria-label="Фильтр" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">
+    <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 3H18L12 10V16L8 18V10Z"/></svg>
+  </button>
+  <button type="button" class="desk-clear" v-show="kind" aria-label="Сбросить фильтр" title="Сбросить фильтр" @click="kind=''">×</button>
+</div>
+</div>
     <section v-if="creating" class="card card--accent">
       <h2 class="card__title">Новый клиент</h2>
       <client-form @saved="(c) => $router.push('/clients/' + c.id)" @cancel="creating = false"/>

@@ -8433,7 +8433,7 @@ grid-template-areas:"nav business business business business" "fields fields par
 .desk-list .desk-bar{margin-bottom:8px}
 .desk-bar .desk-q{flex:0 1 285px;width:min(285px,100%);min-width:130px;max-width:100%;padding:4px 9px;border:1px solid var(--c-border);background:var(--c-surface);border-radius:7px;height:31px;min-height:31px;color:var(--c-text);font-size:13px}
 .desk-bar>.btn,.desk-bar .ord-todo__chip,.desk-bar .order-folders button,.desk-bar .ord-lead__chip{min-height:29px;height:30px;padding:3px 9px;white-space:nowrap;border-radius:6px;font-size:12px;gap:4px}
-.desk-bar>.btn:last-child:not(.desk-filter){margin-left:auto}
+.desk-bar>.btn:last-child:not(.desk-filter){margin-left:0}
 .desk-bar .desk-filter svg{height:15px;width:15px}
 .desk-bar .order-folders{padding:0;box-shadow:none}
 .desk-bar .ord-todo__chip:not(.is-on){color:var(--c-muted);border:1px solid var(--c-border);background:var(--c-surface)}
@@ -8484,3 +8484,45 @@ dialog.desk-modal select{width:100%;height:31px}
 .desk-list .jl-row .jl-units b,.desk-list .work-total b{font-size:13px}
 .desk-list .jl-row .jl-units{background:none}
 @media(max-width:960px){.desk-list .jl-row .jl-date{flex-direction:row;gap:3px}}
+
+/* Search and reset keep the same footprint on each list. */
+html:has(.desk-find),main:has(.desk-find){scrollbar-gutter:stable}
+.desk-bar>.desk-find{display:grid;grid-template-columns:minmax(0,1fr) 32px 26px;gap:4px;align-items:center;flex:0 1 330px;min-width:min(192px,100%);margin-left:auto}
+.desk-bar .desk-find .desk-q{width:100%;min-width:0;box-sizing:border-box;margin:0}
+.desk-find button{display:grid;place-items:center;cursor:pointer;height:31px;padding:0;border-radius:7px;background:var(--c-surface);color:var(--c-muted);border:1px solid var(--c-border)}
+.desk-find .desk-clear{font:20px/1 sans-serif;border-color:transparent;background:transparent}
+.desk-find button:hover,.desk-find button:focus-visible{color:var(--c-primary);border-color:var(--c-primary)}
+.desk-bar .desk-filter svg{width:17px;height:17px}
+.desk-modal hr{width:100%;border:0;border-top:1px solid var(--c-border);margin:4px 0}
+.hr .desk-bar{padding:0 0 8px}
+.hr .hr-month{font-size:12px;display:flex;align-items:center;gap:6px;color:var(--c-muted)}
+.hr .hr-month input{height:31px;font-size:13px;border:1px solid var(--c-border);border-radius:6px;background:var(--c-surface);color:var(--c-text);padding:2px 6px}
+.staff-list{border:1px solid var(--c-border);border-radius:9px;overflow:auto;background:var(--c-surface)}
+.staff-list .staff-row{display:grid;grid-template-columns:minmax(185px,1.65fr) .78fr 1fr 1.1fr 1.25fr 1.28fr 1.65fr;min-width:960px;align-items:stretch;color:var(--c-text);font-size:12px;line-height:1.32;text-decoration:none}
+.staff-row>*{padding:5px 8px;align-content:center;overflow-wrap:anywhere}
+.staff-row>*+*{border-left:1px solid var(--c-border)}
+.staff-row+.staff-row{border-top:1px solid var(--c-border)}
+.staff-list .staff-head,.staff-info{color:var(--c-muted);font-size:12px}
+.staff-list .staff-head{background:var(--c-wash);font-weight:600}
+.staff-list a.staff-row:is(:hover,:focus-visible){background:var(--c-primary-soft)}
+.staff-row small,.staff-notes span{display:block;font-size:12px}
+.staff-row small,.staff-notes span+span,.staff-list .is-off{color:var(--c-muted)}
+.staff-name{display:flex;gap:8px;align-items:center}
+.staff-name b{font-size:13px}
+.staff-photo{flex:none;width:26px;height:26px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--c-primary-soft);color:var(--c-primary);font-weight:600;font-size:11px}
+.staff-photo img{width:26px;height:26px;object-fit:cover}
+.staff-photo.at-work{outline:2px solid var(--c-primary);outline-offset:1px}
+.staff-info{margin-top:9px}
+.staff-info summary{cursor:pointer}
+@media(max-width:680px){
+.desk-bar>.desk-find{flex-basis:100%}
+.staff-list .staff-row{min-width:0;grid-template-columns:1fr 1fr}
+.staff-list .staff-head{display:none}
+.staff-row>*{border:0;padding:4px 7px}
+.staff-row>.staff-notes{grid-column:1/-1}
+.staff-row>.staff-notes span{display:inline}
+.staff-notes span+span:before{content:" · "}
+.staff-row>div:nth-child(3):before{content:"Сегодня · "}
+.staff-row>div:nth-child(4):before{content:"Месяц · "}
+.staff-row>div:nth-child(5):before{content:"Цех · "}
+}

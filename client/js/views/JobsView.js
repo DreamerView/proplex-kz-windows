@@ -18,8 +18,7 @@ export default {
   template: `
     <!-- Шапка: фильтр по состоянию, поиск и новое задание (строка «Цех сейчас» — на доске цеха, здесь не нужна) -->
 <div class="desk-bar">
-        <input v-model.trim="q" type="search" class="desk-q" placeholder="Клиент, № заказа или задания" aria-label="Найти задание: клиент, номер заказа или задания">
-<button type="button" class="btn btn--ghost desk-filter" :class="{'is-on':!!jf || onlyLate}" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Фильтр</button>
+
 <dialog ref="listFilter" class="desk-modal" aria-label="Фильтр заданий" @click.self="$refs.listFilter.close()">
  <div><header><b>Фильтр заданий</b><button type="button" aria-label="Закрыть" @click="$refs.listFilter.close()">×</button></header>
          <button class="desk-choice" type="button" :class="{ 'is-active': !jf }" @click="jf = '';onlyLate=false;$refs.listFilter.close()">Все <i>{{ matched.length }}</i></button>
@@ -29,6 +28,13 @@ export default {
  </div>
 </dialog>
         <button class="btn" @click="creating = !creating">{{ creating ? 'Скрыть' : '+ Новое задание' }}</button>
+<div class="desk-find">
+  <input type="search" class="desk-q" v-model.trim="q" placeholder="Поиск" aria-label="Поиск заданий">
+  <button type="button" class="desk-filter" :class="{'is-on':!!(jf || onlyLate)}" :aria-pressed="!!(jf || onlyLate)" title="Фильтр" aria-label="Фильтр" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">
+    <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 3H18L12 10V16L8 18V10Z"/></svg>
+  </button>
+  <button type="button" class="desk-clear" v-show="jf || onlyLate" aria-label="Сбросить фильтр" title="Сбросить фильтр" @click="jf='';onlyLate=false">×</button>
+</div>
 </div>
 
     <!-- Новое задание: заказы строками по дате; заказы, которые уже в цеху (в другом задании), сюда не попадают -->
@@ -48,7 +54,7 @@ export default {
       <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
       <p v-else-if="loading" class="muted empty">Загрузка…</p>
       <p v-else-if="!jobs.length" class="muted empty">Заданий пока нет — нажмите «+ Новое задание» и отметьте заказы.</p>
-      <p v-else-if="!shownJobs.length" class="muted empty"><button v-if="onlyLate" class="link-btn" @click="onlyLate=false">Нет просроченных заданий · показать все сроки</button><template v-else>{{ q ? 'Ничего не найдено по «' + q + '»' + (jf ? ' среди «' + JOB_NAMES[jf] + '»' : '') + '.' : 'Нет заданий в этом состоянии.' }}</template></p>
+<p v-else-if="!shownJobs.length" class="muted empty">Заданий не найдено</p>
       <div v-else class="jl-list">
         <div class="work-total" aria-live="polite">
           <span>Заданий <b>{{shownJobs.length}}</b></span><span>Изделий <b>{{totals.units}}</b></span><span>Площадь <b>{{m2(totals.area)}} м²</b></span>

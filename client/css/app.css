@@ -8463,8 +8463,8 @@ dialog.desk-modal select{width:100%;height:31px}
 .desk-list .jl-row+.jl-row{border-color:var(--c-border)}
 .desk-list .jl-row .jl-prog__bar i{background:var(--c-primary)}
 @media(min-width:961px){
- .desk-list .jl-list :is(.jl-head,.jl-row){column-gap:0;padding-inline:5px}
- .desk-list .jl-list :is(.jl-head,.jl-row)>span{padding-inline:6px;align-content:center;border-left:1px solid var(--c-border)}
+ .desk-list .jl-list :is(.jl-head,.jl-row){grid-template-columns:28px 86px minmax(105px,135px) minmax(0,1fr) 70px 60px minmax(92px,126px) 116px 116px;column-gap:0;padding-inline:5px}
+ .desk-list .jl-list :is(.jl-head,.jl-row)>span{margin-left:0;padding-inline:5px;min-width:0;align-content:center;border-left:1px solid var(--c-border)}
  .desk-list .jl-list :is(.jl-head,.jl-row)>.jl-no{border:0}
 }
 @media(max-width:640px){
@@ -8472,3 +8472,15 @@ dialog.desk-modal select{width:100%;height:31px}
  .desk-list.card{padding:6px}
 }
 @media(pointer:coarse){.ctor .qc-tools button,.ctor .ctor-side .fg-tools button,.ctor .qc-piece-actions button{height:34px}}
+
+.qc-client .qc-lookup .cpick__list .cpick__row{width:100%;margin:0}
+.desk-bar:not(.desk-list .desk-bar){padding:10px 11px 0}
+.desk-list .jl-row .jl-date{flex-direction:column;gap:0;line-height:1.12;font-size:12px}
+.desk-list .jl-date small:last-child{font-size:11px}
+.desk-list .jl-row .jl-job,.desk-list .jl-row .jl-due,.desk-list .jl-cl__row{line-height:1.15}
+.desk-list .jl-row .jl-cl{gap:1px}
+.desk-list .jl-row .jl-job small{font-size:11px}
+.desk-list .jl-row .jl-st .pill{white-space:normal;text-align:center}
+.desk-list .jl-row .jl-units b,.desk-list .work-total b{font-size:13px}
+.desk-list .jl-row .jl-units{background:none}
+@media(max-width:960px){.desk-list .jl-row .jl-date{flex-direction:row;gap:3px}}

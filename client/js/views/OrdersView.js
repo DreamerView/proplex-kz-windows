@@ -26,7 +26,7 @@ export default {
     <section class="card ord compact-orders desk-list">
       <header class="desk-bar">
           <input class="search desk-q" v-model.trim="qIn" aria-label="Поиск заказов" placeholder="Номер, клиент, телефон, адрес">
-        <button type="button" class="btn btn--ghost desk-filter" :class="{ 'is-on': stage || status || view }" aria-haspopup="dialog" @click="fOpen = true" title="Фильтр по этапу">
+        <button type="button" class="btn btn--ghost desk-filter" :class="{ 'is-on': stage || status || view }" aria-haspopup="dialog" @click="$refs.listFilter.showModal()" title="Фильтр по этапу">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12l-4.6 5.4V13l-2.8-1.4V8.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Фильтр</button>
     <div class="quick-material order-folders" title="Новые заказы получают номер при переходе в производство" role="group" aria-label="Списки заказов">
       <button type="button" :aria-pressed="!drafts" @click="switchFolder(false)">Рабочие <small>{{ workCount }}</small></button>
@@ -155,17 +155,17 @@ export default {
 
     <!-- Окно фильтра: этап заказа -->
     <teleport to="body">
-      <div v-if="fOpen" class="modal-back" @click.self="fOpen = false" @keydown.esc="fOpen = false">
-        <div class="modal ord-fdlg desk-modal" role="dialog" aria-modal="true" aria-label="Фильтр заказов">
-          <div class="modal__head"><b>Показать заказы</b><button type="button" class="icon-btn" title="Закрыть" @click="fOpen = false">✕</button></div>
-          <div class="ord-fdlg__body">
-            <button type="button" class="ord-fdlg__opt" :class="{ 'is-on': !stage && !view && !status }" @click="setStage(''); fOpen = false">Все этапы <i>{{ orders.length }}</i></button>
-            <button v-for="s in stages" :key="s.k" type="button" class="ord-fdlg__opt" :class="{ 'is-on': stage === s.k }" @click="setStage(s.k); fOpen = false">{{ s.t }} <i>{{ stageCount(s) }}</i></button>
-          <button v-for="g in todo" :key="g.key" class="ord-fdlg__opt" type="button" :class="{'is-on':view===g.key}" @click="setView(g.key);fOpen=false">{{g.title}} <i>{{g.list.length}}</i></button>
-          <button v-for="(label,key) in {active:'В работе',debt:'С долгом',paid:'С оплатой'}" :key="key" class="ord-fdlg__opt" type="button" :class="{'is-on':view===key}" @click="setView(key);fOpen=false">{{label}}</button>
-          </div>
+<dialog ref="listFilter" class="desk-modal" aria-label="Фильтр заказов" @click.self="$refs.listFilter.close()">
+<div>
+<header><b>Фильтр заказов</b><button type="button" aria-label="Закрыть" @click="$refs.listFilter.close()">×</button></header>
+
+            <button type="button" class="desk-choice" :class="{ 'is-active': !stage && !view && !status }" @click="setStage(''); $refs.listFilter.close()">Все этапы <i>{{ orders.length }}</i></button>
+            <button v-for="s in stages" :key="s.k" type="button" class="desk-choice" :class="{ 'is-active': stage === s.k }" @click="setStage(s.k); $refs.listFilter.close()">{{ s.t }} <i>{{ stageCount(s) }}</i></button>
+          <button v-for="g in todo" :key="g.key" class="desk-choice" type="button" :class="{ 'is-active':view===g.key}" @click="setView(g.key);$refs.listFilter.close()">{{g.title}} <i>{{g.list.length}}</i></button>
+          <button v-for="(label,key) in {active:'В работе',debt:'С долгом',paid:'С оплатой'}" :key="key" class="desk-choice" type="button" :class="{ 'is-active':view===key}" @click="setView(key);$refs.listFilter.close()">{{label}}</button>
+
         </div>
-      </div>
+</dialog>
     </teleport>
 
     <!-- Меню строки: правая кнопка или «⋯» -->
@@ -444,7 +444,7 @@ export default {
     }
     onUnmounted(() => { clearTimeout(noteT); clearTimeout(qT); });
 
-    const fOpen = ref(false);
+    
     /** Раскрытые строки: id заказа → { loading, items, error }; изделия грузятся при первом раскрытии. */
     const open = ref({});
     /** Изделия заказа — в раскрытую строку (строку успели свернуть — не трогаем). */
@@ -508,7 +508,7 @@ export default {
         leadBusy.value = false;
       }
     }
-    return { project67,creating67,admin67:computed(()=>auth.user?.role==='admin' && can('calc')),drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, fOpen, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { project67,creating67,admin67:computed(()=>auth.user?.role==='admin' && can('calc')),drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, todo, stageCount, shown, PAGE, limit, visible, hidden, filterText, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

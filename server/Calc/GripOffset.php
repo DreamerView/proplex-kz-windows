@@ -22,11 +22,9 @@ final class GripOffset
         $brand=$vhs?'VHS':'FUTURUSS';
         $center=$h/2;
         $out=compact('brand','center','offset');
-        $fail=fn($note)=>$out+['note'=>"Смещение не применено. $note В расчёте исходный комплект."];
+        $fail=fn($note)=>!$offset?$out:$out+['note'=>"Смещение не применено. $note В расчёте исходный комплект."];
         if(($p['vhext']??'')==='handle')return $offset?$fail('Отключите прежний VIL у ручки.'):$out+['note'=>'Уже включён VIL у ручки. Для задания высоты отключите его в настройках П/О.'];
-        if(!$offset)return $out;
         if(!$vhs && ($p['cam']??'')!=='11')return $fail('Для XU.400-1U нужны цапфы 11 мм.');
-        if($offset<=$center*-1 || $offset>=$center)return $fail('Ручка вне фальца.');
         foreach(['swap','remove','add','flip'] as $key)if(!empty($edit[$key]))return $fail('Сначала проверьте и сбросьте ручные правки схемы.');
         $ext=$vhs?'VIL':'XU.400-1U';
         $extra=null;
@@ -54,8 +52,7 @@ final class GripOffset
         if($a<=0 || $b<=0)return $fail('Не определены оба плеча у ручки.');
         $g=$center+$offset;
         $up=$offset>0;
-        $long=$up?$g:$h-$g;
-        $short=$h-$long;
+        $bands=[];
         $best=null;
         // Для VIL 230 — предварительная граница поиска, не допуск VHS.
         // XU.400-1U: UPT 2024 — 396,5 мм, рубка до 200 мм. Учитываем округление базы.
@@ -68,33 +65,61 @@ final class GripOffset
                 || !str_starts_with((string)$i['cam_pos'],'g:'))continue;
             [$lo,$hi]=self::RANGE[$drive];
             $stock=(float)$i['part_len'];
-            if($short<$lo/2 || $short>$hi/2 || $stock<=0)continue;
-            $low=max($minExt,$long-$hi/2,$long-($up?$b:$a)-$stock/2);
-            $high=min($maxExt,$long-$lo/2);
-            if($low>$high)continue;
-            $add=max($low,min(2*abs($offset),$high));
-            $ffh=$h-$add;
-            if(HwKit::misfit($i,[$w,$ffh,$kg])!=='')continue;
-            $start=$b+($up?$add:0);
-            $end=$h-$a-($up?0:$add);
-            $length=$end-$start;
-            $top=$stock/2-($end-$g);
-            $bottom=$stock/2-($g-$start);
-            if(min($top,$bottom)<0 || max($top,$bottom)>($hi-$lo)/2+1 || min($g-$start,$end-$g)<50)continue;
+            if($stock<=0)continue;
+            // UPT 2024, стр. 39, H. Для VHS используем только оценку по интервалу FFH.
+            $estimated=$vhs || $drive==='XPO.800-1';
+            $limit=$estimated?($hi-$lo)/2:200;
             $cams=array_slice(explode(',',$i['cam_pos']),1);
             if(count($cams)!=(int)$i['locks'])continue;
-            foreach($cams as $cam)if(!is_numeric($cam) || $g+$cam<$start+15 || $g+$cam>$end-15)continue 2;
-            $joint=$up?$start:$end;
-            $pin=$up?$b+$fromCorner:$h-$a-$fromCorner;
-            $extTrim=$blank-$add;
-            if($extTrim<0 || $add<=$fromCorner || abs($a+$length+$add+$b-$h)>0.001)continue;
-            $score=[abs($top-$bottom),$top+$bottom];
-            if($best && $score>=$best)continue;
-            $best=$score;
-            $plan=compact('drive','stock','length','top','bottom','ext','blank','add','extTrim','joint','pin','start','end','g','ffh');
-            $selected=$i;
+            $clearTop=$clearBottom=50;
+            foreach($cams as $cam){
+                if(!is_numeric($cam))continue 2;
+                $clearTop=max($clearTop,15+(float)$cam);
+                $clearBottom=max($clearBottom,15-(float)$cam);
+            }
+            // Расстояния от оси до фальца за вычетом удлинителя.
+            $topMin=max($lo/2,$a+$clearTop,$a+$stock/2-$limit);
+            $topMax=min($hi/2,$a+$stock/2);
+            $botMin=max($lo/2,$b+$clearBottom,$b+$stock/2-$limit);
+            $botMax=min($hi/2,$b+$stock/2);
+            if($topMin>$topMax || $botMin>$botMax)continue;
+            $from=($vhs?($i['ffh_from']??0):0)?:($i['h_from']??0);
+            $to=($vhs?($i['ffh_to']??0):0)?:($i['h_to']??0);
+            $minAdd=max($minExt,$to?$h-$to:0);
+            $maxAdd=min($maxExt,$h-$from);
+            if($minAdd>$maxAdd || HwKit::misfit($i,[$w,$h-$minAdd,$kg])!=='')continue;
+            // Короткое плечо = центр − d, длинное = центр + d − вставка.
+            foreach([-1,1] as $dir){
+                [$sMin,$sMax,$lMin,$lMax]=$dir<0?[$botMin,$botMax,$topMin,$topMax]:[$topMin,$topMax,$botMin,$botMax];
+                $min=max(0.5,ceil(2*max($center-$sMax,$lMin+$minAdd-$center))/2);
+                $max=floor(2*min($center-$sMin,$lMax+$maxAdd-$center))/2;
+                if($min>$max)continue;
+                $bands[]=compact('drive','dir','min','max','ext');
+                $d=$dir*$offset;
+                if($d<$min || $d>$max)continue;
+                $low=max($minAdd,$center+$d-$lMax);
+                $high=min($maxAdd,$center+$d-$lMin);
+                $add=max($low,min(2*$d,$high));
+                $ffh=$h-$add;
+                $start=$b+($up?$add:0);
+                $end=$h-$a-($up?0:$add);
+                $length=$end-$start;
+                $top=$stock/2-($end-$g);
+                $bottom=$stock/2-($g-$start);
+                $joint=$up?$start:$end;
+                $pin=$up?$b+$fromCorner:$h-$a-$fromCorner;
+                $extTrim=$blank-$add;
+                if($extTrim<0 || $add<=$fromCorner || abs($a+$length+$add+$b-$h)>0.001)continue;
+                $score=[abs($top-$bottom),$top+$bottom];
+                if($best && $score>=$best)continue;
+                $best=$score;
+                $plan=compact('drive','stock','limit','estimated','length','top','bottom','ext','blank','add','extTrim','joint','pin','start','end','g','ffh');
+                $selected=$i;
+            }
         }
-        if(!$best)return $fail("Нет варианта с одним $ext для такой высоты. Проверьте размер, диапазон привода и цапфы.");
+        $out['bands']=$bands;
+        if(!$offset)return $out;
+        if(!$best)return ['bands'=>$bands]+$fail(abs($offset)>=$center?'Ручка вне фальца.':"Нет варианта с одним $ext для такой высоты. Проверьте размер, диапазон привода и цапфы.");
         $items=array_values(array_filter($items,fn($i)=>$i['slot']!=='drive' && $i['id']!==$extra['id']));
         $fixed=['opening'=>'tilt_turn','opt'=>'','qty'=>1,'lock_side'=>'handle','w_from'=>null,'w_to'=>null,'h_from'=>null,'h_to'=>null];
         $items[]=$fixed+['_grip'=>$plan,'part_len'=>$plan['length']]+$selected;

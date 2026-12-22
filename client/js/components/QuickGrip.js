@@ -63,6 +63,7 @@ export const GripCuts={
    </div>
   </div>
   <b>{{p.drive}} · {{p.stock}} → {{p.length}} мм</b> · снять сверху {{p.top}} мм, снизу {{p.bottom}} мм.
+  <div v-if="p.limit">Предел на конец {{p.limit}} мм ({{p.estimated?'оценка по диапазону высот':'UPT, стр. 39'}}). Запас по подрезке сверху {{p.limit-p.top}} мм, снизу {{p.limit-p.bottom}} мм.</div>
   <div>От оси ручки до верхнего конца {{p.end-p.g}} мм, до нижнего {{p.g-p.start}} мм.</div>
   <div><b>{{p.ext}} {{offset>0?'снизу':'сверху'}} · {{p.blank}} → {{p.add}} мм</b> · снять {{p.extTrim ?? (p.blank-p.add)}} мм со стороны стыка по эскизу. Заготовка 1 шт.</div>
   <div>От низа фальца до стыка {{p.joint}} мм, до цапфы удлинителя {{p.pin}} мм.</div>

@@ -23,14 +23,15 @@ for(const cam of ['11','8','v'])for(const bottom of ['corner','latch'])
  for(const d of [-150,150,-90,90,-250,250])add(/Футурус|Futur/i,{cam,bottom},d);
 add(/VHS/,{vhext:'handle'},150);
 add(/VHS/,{vhext:'top'},150,820);
-const data=php(String.raw`
+const run=batch=>php(String.raw`
 $cat=new App\Calc\Catalog();
 foreach(json_decode(stream_get_contents(STDIN),true) as $c){
  $r=(new App\Calc\Engine($cat))->calculate($c);
  $k=$r["geometry"]["cells"][0]["hw_kit"];
  $out[]=[$k["params"],$k["grip"],array_column($k["items"],"sku"),array_column($r["geometry"]["cells"][0]["sash"]["locks"],2)];
 }
-echo json_encode($out);`,cases);
+echo json_encode($out);`,batch);
+const data=run(cases);
 assert.equal(data.length,cases.length);
 let accepted=0;
 for(const [i,[params,g,parts,locks]] of data.entries()){
@@ -48,6 +49,8 @@ for(const [i,[params,g,parts,locks]] of data.entries()){
  assert(plan);
  const {g:y,stock,length,top,bottom,blank,add,extTrim,start,end,joint,pin,drive,ext}=plan;
  assert.equal(y,800+d);
+ assert(g.bands.some(b=>b.drive===drive&&b.dir*d>=b.min&&b.dir*d<=b.max));
+ assert(Math.max(top,bottom)<=plan.limit);
  assert.equal(length+top+bottom,stock);
  assert.equal(length,end-start);
  assert.equal(extTrim+add,blank);
@@ -71,3 +74,31 @@ for(const [i,[params,g,parts,locks]] of data.entries()){
  }
 }
 console.log(data.length,'cases,',accepted,'plans,',data.length-accepted,'rejected');
+const sample=[cases[0],cases[8],cases[256]];
+const centered=run(sample.map(c=>({...c,root:{...c.root,gripOffset:0}})));
+const probes=[];
+for(const [i,[,g]] of centered.entries()){
+ assert(!g.plan && g.bands.length);
+ const down=g.bands.filter(b=>b.dir<0).map(b=>[b.drive,b.min,b.max]).sort();
+ if(i===0)assert.deepEqual(down,[['VGR-2',212,290],['VGR-3',20,210]]);
+ if(i===2)assert.deepEqual(down,[['XPO.1600-2',0.5,199.5]]);
+ for(const b of g.bands){
+  for(const d of [b.min-0.5,b.min,(b.min+b.max)/2,b.max,b.max+0.5]){
+   const gripOffset=b.dir*Math.round(d*2)/2 || 0;
+   const c=sample[i];
+   probes.push({...c,root:{...c.root,gripOffset}});
+  }
+ }
+}
+for(const [i,[,g]] of run(probes).entries()){
+ const d=probes[i].root.gripOffset;
+ assert.equal(g.offset,d);
+ assert.equal(!!g.plan,g.bands.some(b=>b.dir*d>=b.min&&b.dir*d<=b.max));
+ if(g.plan){
+  const p=g.plan;
+  assert(p.top>=0 && p.bottom>=0 && Math.max(p.top,p.bottom)<=p.limit);
+  assert.equal(p.top+p.bottom+p.length,p.stock);
+  assert.equal(p.joint,d<0?p.end:p.start);
+ }
+}
+console.log(probes.length,'boundary probes OK');

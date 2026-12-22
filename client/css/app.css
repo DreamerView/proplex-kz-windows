@@ -8380,3 +8380,16 @@ grid-template-areas:"nav business business business business" "fields fields par
 .ctor .ctor-side,.topbar:has(.qc-business) :is(input,select,button){font-variant-numeric:tabular-nums}
 .ctor .ctor-side :is(.qc-view-dock button,.qc-toolcaption,.qc-toolhead small){font-size:12px}
 .ctor .drawing .dims text,.ctor .drawing text.cell-sub{font-weight:500;text-rendering:optimizeLegibility;fill:#15283b}
+
+/* Рабочие команды по материалу */
+.qc-tools [role=toolbar]:has(.al-short) button:nth-last-child(-n+5),
+.qc-tools [role=toolbar] button:has(.al-short){height:42px;align-content:center;gap:1px}
+.qc-tools button:has(.al-short) svg{height:18px;width:18px}
+.qc-tools .al-short{font:600 11px/14px system-ui,sans-serif;letter-spacing:-.25px}
+.qc-tools .qc-toolcaption{min-height:36px;overflow-wrap:anywhere}
+.ctor .qc-tools button[aria-disabled=true][aria-pressed=true]{background:var(--c-surface-2);color:var(--c-muted);border-color:var(--c-border)}
+.al-kit-guide{font-size:13px;line-height:1.4;border-left:3px solid #148478;padding:6px 10px;background:var(--c-surface-2);border-radius:5px}
+.ctor .ctor-side .qc-piece-actions{display:grid;grid-template-columns:1.6fr .9fr 1fr;gap:4px}
+.ctor .qc-piece-actions button{min-width:0;width:100%;padding-inline:2px;font-size:12px}
+.ctor .qc-piece-actions button svg{flex-shrink:0}
+.ctor .qc-piece-actions button:only-child{grid-column:1/-1}

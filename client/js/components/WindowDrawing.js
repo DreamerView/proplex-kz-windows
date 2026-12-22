@@ -117,6 +117,7 @@ export default {
     view: { type: String, default: 'in' },
     showArticles: { type: Boolean, default: true },
     showLocks: { type: Boolean, default: true },
+    beadDetail: Boolean,
     /** Для клиента (КП, печать): крупные размеры, без отверстий, подкладок и запоров. */
     sheet: Boolean,
     clean: { type: Boolean, default: false },
@@ -453,7 +454,7 @@ export default {
             </g>
             <g v-for="(p, i) in partsOf(c)" :key="'p' + i">
               <!-- Штапик — изнутри; у глухой части рамы двери наружу (bead_out) — с улицы -->
-              <g v-if="g.kind!=='facade' && (c.bead_out ? outside : !outside)" class="bead" @click="$emit('inspect','bead')">
+              <g v-if="!c.void && g.kind!=='facade' && (c.bead_out ? outside : !outside)" class="bead" @click="$emit('inspect','bead')">
                 <g v-for="sd in beadBand(p.rect).sides" :key="'b' + sd.side">
                   <polygon :points="sd.points" :fill="color" class="face"/>
                   <polygon v-if="wood" :points="sd.points" :fill="'url(#' + uid + (sd.side === 't' || sd.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
@@ -463,6 +464,10 @@ export default {
                 <line v-for="(l, k) in beadBand(p.rect).miters" :key="'bm' + k" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="miter-seam"/>
                 <rect v-if="!compact" :x="p.rect.x-13" :y="p.rect.y-13" :width="p.rect.w+26" :height="p.rect.h+26" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
                 <rect :x="p.rect.x - BEAD" :y="p.rect.y - BEAD" :width="p.rect.w + 2 * BEAD" :height="p.rect.h + 2 * BEAD" class="bead-outer"/>
+              <g v-if="beadDetail && g.material==='alu' && !compact && !bare" class="alu-bead-detail" pointer-events="none" aria-hidden="true">
+                <polygon v-for="sd in beadBand(p.rect).sides" :key="sd.side" :points="sd.points" fill="#26b8b0" fill-opacity=".19" stroke="#126964" stroke-width="1.15" vector-effect="non-scaling-stroke"/>
+                <line v-for="(l,j) in beadBand(p.rect).miters" :key="'seam'+j" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" stroke="#fff" stroke-width="1.25" vector-effect="non-scaling-stroke"/>
+              </g>
               </g>
               <rect v-if="!noGlass" :x="p.rect.x - SEAL" :y="p.rect.y - SEAL" :width="p.rect.w + 2 * SEAL" :height="p.rect.h + 2 * SEAL" :fill="outside ? '#1d2126' : (acc.seal || '#24272b')"/>
               <rect v-else :x="p.rect.x - SEAL / 2" :y="p.rect.y - SEAL / 2" :width="p.rect.w + SEAL" :height="p.rect.h + SEAL" fill="none" :stroke="outside ? '#1d2126' : (acc.seal || '#24272b')" :stroke-width="SEAL"/>

@@ -1076,7 +1076,7 @@ export default {
           <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
-          <window-drawing v-else-if="result" ref="mainDrawing" :size-max="!c.item && c.size_mode!=='opening' ? (mqDesign?20000:6000) : null" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
+          <window-drawing v-else-if="result" ref="mainDrawing" :bead-detail="isAluSystem && vis.aluBeads" :size-max="!c.item && c.size_mode!=='opening' ? (mqDesign?20000:6000) : null" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
                           :limits="mullionLimits" @select="pickPane" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
           <div v-else-if="error && !c.item && c.root" class="qc-sketch">
             <svg :viewBox="'0 0 '+c.width+' '+c.height" role="img" aria-label="Предварительная разбивка полей">
@@ -1287,7 +1287,7 @@ export default {
             <div class="cm__top">
               <div class="cm__head">
                 <b v-if="targets.length > 1">Выбрано ячеек: {{ targets.length }}</b>
-                <b v-else>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Глухая ячейка' }}</b>
+                <b v-else>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : selCell.void ? 'Свободный проём' : 'Глухая ячейка' }}</b>
                 <span class="muted small" v-if="targets.length === 1">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }} мм в свету</span>
                 <span class="muted small" v-else>изменения — во всех выбранных</span>
                 <i class="cm__q" title="Ctrl/Shift+щелчок по чертежу — выбрать несколько ячеек · Ctrl+Z — отменить · Delete — удалить выбранный импост или створку · Esc — закрыть">?</i>
@@ -1334,8 +1334,16 @@ export default {
                       <b>{{ innerLabel(i) }}</b>
                       <fill-select :value="part.glass_id" :glass="glassList" :range="glassRange(selected)" @pick="(v) => (part.glass_id = v)"/>
                     </div></div>
-                  <label v-if="aluKits && !multiSel && !selNode.awning && isSashNode(selNode) && !selNode.no_hw && kitsFor(selNode).length"><span class="cm__label">Комплект фурнитуры</span>
-                    <select :value="selNode.hw_kit_id || ''" @change="selNode.hw_kit_id = +$event.target.value || undefined">
+                <div class="cm__wide al-kit-guide" v-if="aluKits && !multiSel && !isFacadeSystem">
+                  <template v-if="!isSashNode(selNode)">Глухое поле без фурнитуры. Выберите открывание выше, чтобы подобрать комплект.</template>
+                  <template v-else-if="noHwAll">Фурнитура отключена для всего изделия. Включите комплект в шапке изделия.</template>
+                  <button type="button" class="btn btn--sm" v-else-if="selNode.no_hw" @click="delete selNode.no_hw">Добавить фурнитуру на створку</button>
+                  <template v-else-if="selNode.awning">Для верхнеподвесной створки используется отдельная схема ножниц.</template>
+                  <template v-else-if="!kitsFor(selNode).length">Для этого открывания нет комплекта в справочнике. Проверьте состав в спецификации.</template>
+                  <template v-else>Подбор для одной створки · проверьте массу и состав в спецификации.</template>
+                </div>
+                  <label v-if="aluKits && !isFacadeSystem && !noHwAll && !multiSel && !selNode.awning && isSashNode(selNode) && !selNode.no_hw && kitsFor(selNode).length"><span class="cm__label">Комплект фурнитуры</span>
+                    <select aria-label="Комплект фурнитуры AL" :value="selNode.hw_kit_id || ''" @change="selNode.hw_kit_id = +$event.target.value || undefined">
                       <option value="">{{ ['turn','tilt','tilt_turn'].includes(kitOpening(selNode)) ? 'HOPO · авто по массе' : 'Авто по массе створки' }}</option>
                       <option v-if="selNode.hw_kit_id>0 && !kitsFor(selNode).some(k=>+k.id===+selNode.hw_kit_id)" disabled :value="selNode.hw_kit_id">Комплект недоступен · выберите другой</option>
                       <option v-for="k in kitsFor(selNode)" :key="k.id" :value="k.id">{{ k.brand }} · {{ k.name }}</option>
@@ -1552,10 +1560,10 @@ export default {
           <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
           <button v-if="!orderLocked" type="button" class="tool tool--ico refresh-btn" :class="{ 'is-busy': refreshing }" :disabled="refreshing" @click="refreshAll" title="Обновить расчёт: заново загрузить цены и справочники и пересчитать изделие; изделие из заказа — пересчитать и сохранить все позиции заказа" aria-label="Обновить расчёт"><span class="q-icon" v-html="quickIcons.refresh"></span></button>
           <span class="stage__pops">
-            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Настроить вид и отразить изделие зеркально" aria-label="Настроить вид"><span class="q-icon" v-html="quickIcons.settings"></span></button>
+            <button type="button" class="tool tool--ico" :class="{ 'is-active': pop === 'vis' }" @click.stop="pop = pop === 'vis' ? '' : 'vis'" title="Настроить вид" aria-label="Настроить вид"><span class="q-icon" v-html="quickIcons.settings"></span></button>
 
             <div v-if="pop === 'vis'" class="stage-pop qc-vis-popup" @click.stop>
-            <button type="button" class="tool" @click="pop='';showPanel('size')">Размеры и проём · {{c.width}} × {{c.height}}</button>
+
             <details class="drawing-hints"><summary>Как работать с чертежом</summary>
               <p v-if="canTrial"><button type="button" class="btn btn--ghost" :disabled="busy || stale || orderLocked || !!error" @click="pop=''; openTrial()">Сравнить параметры профиля</button><br>Показывает расход, раскрой и цену до и после изменения норм.</p>
               <ul>
@@ -1568,8 +1576,8 @@ export default {
                 <li><kbd>Delete</kbd> — удалить выбранный импост или створку (створка станет глухой)</li>
               </ul>
             </details>
-            <button v-if="!c.item" type="button" class="tool stage__mirror" :disabled="orderLocked" @click="pop=''; mirrorAll()"
-                    title="Отзеркалить всё изделие: левое ↔ правое — части и размеры, петли и ручки створок, штульп, блоки, доборы и откосы. Отменить — ↶" aria-label="Зеркально"><span class="q-icon" v-html="quickIcons.mirror"></span> Зеркально</button>
+
+
               <b>Показывать</b>
               <label class="check check--sm"><input type="checkbox" v-model="vis.articles"> Артикулы фурнитуры на чертеже</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.tpl"> Шаблоны в шапке</label>
@@ -1595,7 +1603,7 @@ export default {
             <button v-if="!cutting && (areaStart!==false || multi.length>1)" class="qc-reset-area" type="button" @click="resetPaneArea" aria-label="Сбросить область">
               {{areaStart===null?'Первый угол':areaStart!==false?'Второй угол':'СП · '+multi.length}} ×
             </button>
-            <template v-if="isFacadeSystem && !cutting && !drawOff">
+            <template v-if="isFacadeSystem && fullView && !cutting && !drawOff">
             <button type="button" @click="showPanel('size')" title="Размеры и сетка фасада" aria-label="Размеры и сетка фасада"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18"/></svg></button>
             <button type="button" v-if="c.root.split && !c.root.join" class="fg-axis" title="Изменить положение стойки или ригеля" @click="editAxis" aria-label="Оси · переместить или объединить"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h7m-3-3 3 3-3 3m16-3h-7m3-3-3 3 3 3M4 4h16M4 20h16"/></svg></button>
             <template v-if="targets.length && !error && !stale && !busy">
@@ -1609,15 +1617,16 @@ export default {
           </div>
           </teleport>
         <section v-if="!c.item" class="qc-tools" @mouseleave="peekTool=null" @focusout="focusTool=null">
-          <div class="qc-toolhead"><b>Инструменты</b><small>Правка изделия</small></div>
+            <div class="qc-toolhead"><b>Инструменты</b><small>{{isFacadeSystem?'AL · Фасад':isAluSystem?'AL · Алюминий':'ПВХ'}}</small></div>
           <div role="toolbar" aria-label="Работа с изделием" @keydown="stepTool">
             <button v-for="(q,i) in workTools" :key="i" type="button" :tabindex="toolIndex===i?0:-1"
               :aria-label="q.name" :title="q.tip" :aria-disabled="!!q.reason" :aria-pressed="q.on"
               @focus="focusTool=toolIndex=i" @mouseenter="peekTool=i" @click.stop="!q.reason && q.run()">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg>
+              <span v-if="q.short" class="al-short">{{q.short}}</span>
             </button>
           </div>
-          <div class="qc-toolcaption">{{workTools[peekTool ?? focusTool]?.tip || (selCell?'Наведите на инструмент':'Выберите элемент на чертеже')}}</div>
+          <div class="qc-toolcaption">{{workTools[peekTool ?? focusTool]?.tip || (selCell?.void?'Проём без стекла · вставьте окно или дверь':selCell?'Наведите на инструмент':'Выберите элемент на чертеже')}}</div>
         </section>
         <!-- Заказ под замком: изделие можно смотреть и прикидывать, но не сохранять -->
           <div v-if="orderLocked" class="ctor-lock" role="status" :title="lockTitle">
@@ -1947,7 +1956,7 @@ export default {
           </template>
           <template v-else>
             <div class="cell-head">
-              <b>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : 'Глухая часть' }}</b>
+              <b>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : selCell.void ? 'Свободный проём' : 'Глухая часть' }}</b>
               <span class="cell-head__r">
                 <span class="muted small" title="Световой проём ячейки, мм">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }}</span>
                 <button type="button" class="many-tgl" :class="{ 'is-on': manyMode }" @click="manyMode = !manyMode"
@@ -1973,12 +1982,12 @@ export default {
             </div>
           </div>
           <!-- Деление импостом: кнопки делят ячейку; ниже — ряды импостов: ＋ ещё импост, ⇔ / ⇕ поровну, ✕ убрать (размеры частей — на чертеже) -->
-          <div class="insp-sec split-sec">
+          <div v-if="!multiSel && splitRows.some(r=>!r.node.join)" class="insp-sec split-sec">
             <span class="insp-sec__t split-sec__t">{{isFacadeSystem?'Деление поля':'Импост'}}
-              <i class="split-sec__q" title="Кнопки делят выбранную ячейку (или все выбранные) пополам. Ниже — ряды импостов: ⇔ / ⇕ — все части поровну (импосты симметрично), ＋ — ещё импост, ✕ — убрать. Размер части — щелчком по размеру на чертеже. Импост точно в нужном месте — правой кнопкой по чертежу → «Импост в этой точке». Импост можно тянуть мышью или выбрать щелчком и задать положение числом; выбранный импост удаляется клавишей Delete.">?</i></span>
-            <div class="split-row split-row--two">
-              <button v-for="s in SPLITS" :key="s.k" type="button" class="split-btn split-btn--l" :title="s.t" @click="isFacadeSystem ? quickGrid(s.p.cols===2?'v':'h') : applySplit(s.p)"><span class="split-btn__i" v-html="s.ico"></span>{{ isFacadeSystem ? (s.p.cols===2?'Стойка':'Ригель') : s.l }}</button>
-            </div>
+              <i class="split-sec__q" title="Деление — на панели инструментов выше. Здесь — ряды импостов: ⇔ / ⇕ — все части поровну (импосты симметрично), ＋ — ещё импост, ✕ — убрать. Размер части — щелчком по размеру на чертеже. Импост точно в нужном месте — правой кнопкой по чертежу → «Импост в этой точке». Импост можно тянуть мышью или выбрать щелчком и задать положение числом; выбранный импост удаляется клавишей Delete.">?</i></span>
+
+
+
             <div v-for="row in (multiSel ? [] : splitRows)" :key="row.dir" class="split-parts split-parts--tools" v-show="!row.node.join">
               <span class="split-parts__t" :title="'Размеры частей — числом прямо на чертеже (щелчок по размеру)'">{{ row.dir === 'v' ? 'Вертикальные' : 'Горизонтальные' }} <small class="muted">· {{ (row.node.sizes?.length||row.node.children.length) }} {{ (row.node.sizes?.length||row.node.children.length) < 5 ? 'части' : 'частей' }}</small></span>
               <span class="split-parts__tools">
@@ -2001,7 +2010,7 @@ export default {
               </div>
             </div>
           </div>
-          <fill-select ref="workFill" v-if="multiSel || !selNode.inner" :value="multiSel ? multiSel.glassId : selNode.glass_id" :mixed="!!multiSel?.glassMixed" :glass="glassList"
+          <fill-select ref="workFill" v-if="!hasVoid && (multiSel || !selNode.inner)" :value="multiSel ? multiSel.glassId : selNode.glass_id" :mixed="!!multiSel?.glassMixed" :glass="glassList"
                        :range="multiSel ? multiSel.range : glassRange(selected)" @pick="setFillAll" title="Заполнение"/>
           <small v-if="multiSel?.anyInner" class="muted">В створках с импостом внутри: стеклопакет меняет стёкла, сэндвич — панели.</small>
           <div class="check-line">
@@ -2013,7 +2022,7 @@ export default {
                      @change="setAll('balcony', $event.target.checked || undefined, isTurnSash)"> Балконная дверь</label>
             <button v-if="multiSel" type="button" class="link-btn" title="Фурнитура створки, ручка, закалка стекла, москитная система — сразу для всех выбранных" @click="openCellModal(selected)">⚙ ещё для всех…</button>
           </div>
-          <details v-if="!multiSel && selNode.sash !== 'fixed'" class="fold" :open="!!selNode.inner">
+          <details v-if="!isFacadeSystem && !multiSel && selNode.sash !== 'fixed'" class="fold" :open="!!selNode.inner">
             <summary>Импост в створке <small>{{ selNode.inner ? 'есть' : 'нет' }}</small></summary>
             <div class="btn-row btn-row--xs" v-if="!selNode.inner">
               <button class="btn btn--ghost btn--xs" @click="addInner('h')">═ Горизонтальный</button>
@@ -3334,7 +3343,7 @@ export default {
     const selNodes = computed(() => (multi.value.length > 1 ? targetNodes() : selNode.value ? [selNode.value] : []));
     const isSashNode = (n) => !!n?.sash && n.sash !== 'fixed';
     /** Оконная створка (не дверь): сетка, фурнитура створки, «без фурнитуры». */
-    const isWinSash = (n) => isSashNode(n) && !isDoor(n.sash);
+    const isWinSash = (n) => n?.sash!=='void' && isSashNode(n) && !isDoor(n.sash);
     /** Поворотная или поворотно-откидная — может быть «балконной дверью». */
     const isTurnSash = (n) => ['turn', 'tilt_turn'].some((k) => String(n?.sash || '').startsWith(k));
     /** only(n) — менять только подходящие ячейки (сетку — оконным створкам, балкон — поворотным). */
@@ -3557,7 +3566,9 @@ export default {
         const sd = side || (/_[lr]$/.test(n.sash || '') ? n.sash.slice(-1) : sashSide.value);
         if (base === 'nohw') { n.sash = nohwSash(n, sd); n.no_hw = true; continue; }
         delete n.no_hw;
+        const oldOpening=kitOpening(n);
         n.sash = base === 'tilt' || base === 'void' ? base : `${base}_${sd}`;
+        if(aluKits.value && oldOpening!==kitOpening(n))delete n.hw_kit_id;
         if (isDoor(n.sash)) { delete n.no_net; delete n.mosquito; delete n.mosq_mesh_id; delete n.mosq_system_id; }
         if (!isTurnSash(n)) delete n.balcony; // балконная защёлка — только у поворотных
       }
@@ -3862,8 +3873,8 @@ export default {
       if (a?.side === 'hole') return 'Дверь или окно в проём ' + a.hole.w + ' × ' + a.hole.h + ' мм — отдельным изделием';
       return 'Добавить блок ' + ({ l: 'слева', r: 'справа', t: 'сверху' }[a?.side] || '');
     });
-    function openAttach(side) {
-      const hole = ctx.value?.hole;
+    function openAttach(side,opening=null) {
+      const hole = opening || ctx.value?.hole;
       ctx.value = null;
       if (orderLocked.value || !c.value) return;
       attachTo.value = { side, hole, keep: JSON.parse(JSON.stringify(c.value)) };
@@ -5228,7 +5239,7 @@ export default {
       return { sizes: all.length, n: all.reduce((a, x) => a + x.n, 0), area: all.reduce((a, x) => a + x.area * x.n, 0), kg: all.reduce((a, x) => a + x.kg * x.n, 0) };
     });
     const vis = reactive((() => {
-      const d = { tpl: true, contact: true, articles: false, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, glass: true, joints: true, mach: true } };
+      const d = { aluBeads:true, tpl: true, contact: true, articles: false, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, glass: true, joints: true, mach: true } };
       try { const v = JSON.parse(localStorage.getItem('ctor.vis')) || {}; return { ...d, ...v, tabs: { ...d.tabs, ...(v.tabs || {}) } }; } catch { return d; }
     })());
     watch(vis, (v) => { try { localStorage.setItem('ctor.vis', JSON.stringify(v)); } catch { /* приватный режим */ } }, { deep: true });
@@ -6455,7 +6466,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       return true;
     }
     /** Свойства, которые есть только у створки: у глухой ячейки их быть не должно. */
-    const SASH_ONLY = ['inner', 'hardware_id', 'acc_handle', 'mosquito', 'balcony', 'hw_opts', 'hw_params', 'hw_edit', 'no_hw', 'mosq_mesh_id', 'mosq_system_id'];
+    const SASH_ONLY = ['hw_kit_id','door_parts','slide_handle','awning','inner', 'hardware_id', 'acc_handle', 'mosquito', 'balcony', 'hw_opts', 'hw_params', 'hw_edit', 'no_hw', 'mosq_mesh_id', 'mosq_system_id'];
     /** Створки по путям → глухие (как «Глухая» в окне настроек); штульп у пары снимается — с глухой частью его не бывает. */
     function makeFixed(paths) {
       let n = 0;
@@ -7517,7 +7528,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     const cmTabs = computed(() => {
       const n = selNode.value;
       if (!n) return [];
-      const sash = !!n.sash && n.sash !== 'fixed';
+      const sash = !isFacadeSystem.value && !!n.sash && n.sash !== 'fixed';
       const t = [{ k: 'main', l: sash ? (isDoor(n.sash) ? 'Дверь' : 'Створка') : 'Ячейка', title: 'Открывание, заполнение, ручка, москитная сетка' }];
       if (cmHwOn.value) t.push({ k: 'hw', l: 'Фурнитура', b: cmHwPicked.value.length + (n.hw_edit ? 1 : 0) || '', title: 'Петли, прижимы и другие опции, комплектация набора, детали створки' });
       if (catalog.value.glass_options?.length || catalog.value.glass_bars?.length) t.push({ k: 'glass', l: 'Стекло', b: cmGlassPicked.value.length + (n.bars ? 1 : 0) || '', title: 'Закалка, плёнки, раскладка и другое' });
@@ -9128,27 +9139,62 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         const fits=fixed&&(facade?count===2:paths.every(p=>{
           const r=spans[p];return r && r.w>=(dir==='v'?count:1)*230 && r.h>=(dir==='h'?count:1)*230;
         }));
-        return tool((dir==='v'?(count===2?'Вертикальный импост':'Два вертикальных импоста'):(count===2?'Горизонтальный импост':'Два горизонтальных импоста')),box+d,fits,!fixed?'Выберите глухое поле':facade?'Используйте сетку':'Минимум 230 мм на часть',()=>facade?quickGrid(dir):doSplit(dir,count));
+        return tool(facade?(dir==='v'?'Добавить стойку':'Добавить ригель'):(dir==='v'?(count===2?'Вертикальный импост':'Два вертикальных импоста'):(count===2?'Горизонтальный импост':'Два горизонтальных импоста')),box+d,fits,!fixed?'Выберите глухое поле':facade?'Используйте сетку':'Минимум 230 мм на часть',()=>facade?quickGrid(dir):doSplit(dir,count));
       };
       const side=s=>tool(s==='l'?'Петли слева':'Петли справа',box+(s==='l'?'M4 4L19 12L4 20':'M20 4L5 12L20 20'),valid&&sashHasSide.value&&nodes.every(n=>/_[lr]$/.test(n.sash)&&!n.no_hw),wing,()=>setSideAll(s),valid&&sashSideShown.value===s);
       const net=!!valid&&nodes.every(hasNet);
-      return [
-        split('v',2,'M12 3V21'),split('h',2,'M3 12H21'),split('v',3,'M9 3V21M15 3V21'),split('h',3,'M3 9H21M3 15H21'),
-        tool('Размеры и проём','M3 8V3H21V8M3 5H21M4 11H20V21H4ZM8 11V15M12 11V13M16 11V15',true,'',()=>showPanel('size'),undefined,orderLocked.value?'Заказ закрыт':''),
+      const fac=isFacadeSystem.value, al=isAluSystem.value||fac, one=valid && paths.length===1;
+      const action=(short,...args)=>({...tool(...args),short});
+      const chooseKit=()=>{
+        if(fac){
+          const light=cell.light;
+          openAttach('hole',{w:Math.round(light.w),h:Math.round(light.h)});
+          return;
+        }
+        modal('main')();
+        nextTick(()=>cmBox.value?.querySelector('.al-kit-guide')?.scrollIntoView({block:'nearest'}));
+      };
+      const fixed=valid && nodes.every(n=>!n.sash||n.sash==='fixed');
+      const pane=valid && !hasVoid.value;
+      const editing=drawOff.value||cutting.value||areaStart.value!==false;
+      const axisAllowed=c.value?.root?.split && !c.value.root.join;
+      const tools=[
+        split('v',2,'M12 3V21'),split('h',2,'M3 12H21'),
+        ...(fac?[
+          tool('Оси стоек и ригелей',box+'M12 3V21M6 12H18M8 9L5 12L8 15M16 9L19 12L16 15',axisAllowed,'Сначала разделите фасад',editAxis),
+          tool('Сделать пустой проём',box+'M6 20V6H18V20M10 12H14',fixed&&!editing,'Выберите глухое поле',()=>quickGrid('void'),!!hasVoid.value)
+        ]:[split('v',3,'M9 3V21M15 3V21'),split('h',3,'M3 9H21M3 15H21')]),
+        tool(fac?'Размеры и сетка фасада':'Размеры и проём','M3 8V3H21V8M3 5H21M4 11H20V21H4ZM8 11V15M12 11V13M16 11V15',true,'',()=>showPanel('size'),undefined,orderLocked.value?'Заказ закрыт':''),
+        ...(!fac?[
         side('l'),side('r'),tool('Тип открывания',box+'M7 6L17 9V18L7 20ZM13 13H15',valid,field,modal('main')),
         tool('Москитная сетка',box+'M9 3V21M15 3V21M3 9H21M3 15H21',valid&&nodes.every(isWinSash),'Выберите оконную створку',()=>changeNet(!net),net),
-        tool('Импост в створке',box+'M6 6H18V18H6ZM6 12H18',has('inner'),'Выберите одну створку',modal('inner')),
-        tool('Заполнение','M3 5H17V21H3ZM7 2H21V17M7 13L12 8M10 15L13 12',valid,field,()=>workFill.value?workFill.value.toggle():modal(has('inner')?'inner':'main')()),
-        tool('Опции стекла','M3 3H15V21H3ZM7 10L11 6M18 9H22M20 7V11M18 16H22',has('glass'),'Выберите поле с опциями стекла',modal('glass')),
-        tool('Раскладка стекла',box+'M3 3L21 21M3 21L21 3M12 3V21',valid&&catalog.value.glass_bars?.length&&!selNode.value?.inner,'Выберите поле для раскладки',()=>openBars(false)),
-        tool('Доборы и пилястры','M3 3H15V21H3ZM18 3H21V21H18ZM6 12H12M9 9V15',true,'',()=>{pop.value=pop.value==='addons'?'':'addons'},pop.value==='addons'),
-        tool('Настройки фурнитуры','M3 7H7M11 7H21M3 17H13M17 17H21M7 4H11V10H7ZM13 14H17V20H13Z',!aluKits.value&&hasWindowSash.value,'Для окон ПВХ',openHardware),
+        tool('Импост в створке',box+'M6 6H18V18H6ZM6 12H18',has('inner'),'Выберите одну створку',modal('inner')),]:[]),
+        tool('Заполнение','M3 5H17V21H3ZM7 2H21V17M7 13L12 8M10 15L13 12',pane,'Выберите поле с заполнением',()=>workFill.value?workFill.value.toggle():modal(has('inner')?'inner':'main')()),
+        tool('Опции стекла','M3 3H15V21H3ZM7 10L11 6M18 9H22M20 7V11M18 16H22',pane&&has('glass'),'Выберите поле с опциями стекла',modal('glass')),
+        tool('Раскладка стекла',box+'M3 3L21 21M3 21L21 3M12 3V21',pane&&catalog.value.glass_bars?.length&&!selNode.value?.inner,'Выберите поле для раскладки',()=>openBars(false)),
+        fac?tool('Заполнения фасада · размеры и состав',box+'M3 12H21M12 3V21M6 8H9M15 16H18',specTabs.value.some(t=>t.k==='glass'),'Раздел недоступен',()=>{specScope.value='one';tab.value='glass'}):tool('Доборы и пилястры','M3 3H15V21H3ZM18 3H21V21H18ZM6 12H12M9 9V15',true,'',()=>{pop.value=pop.value==='addons'?'':'addons'},pop.value==='addons'),
+        al?action('Глухая','Глухая часть · убрать створку или закрыть проём стеклом',box+'M8 15L15 8M12 16L16 12',valid&&!fixed&&!editing,'Выберите створку или пустой проём',()=>setSashAll('fixed'),!!fixed):tool('Настройки фурнитуры','M3 7H7M11 7H21M3 17H13M17 17H21M7 4H11V10H7ZM13 14H17V20H13Z',!aluKits.value&&hasWindowSash.value,'Для окон ПВХ',openHardware),
+        ...(al?[
+          action(fac?'Вставка':'Компл.',fac?'Окно или дверь в проём · отдельное изделие с фурнитурой':'Фурнитура AL · открывание и комплект для выбранной ячейки','M4 3H13V21H4ZM8 8V12H15M16 17H22M19 14V20',one&&!editing&&(!fac||cell?.void&&cell.light?.w>0&&cell.light?.h>0),fac?'Выберите один пустой проём':'Выберите одну ячейку',chooseKit),
+          fac?action('Раскрой','Раскрой профилей фасада','M3 6H21V18H3ZM8 6V18M16 6V18M11 9V15',specTabs.value.some(t=>t.k==='cuts'),'Раздел раскроя недоступен',()=>{specScope.value='one';tab.value='cuts'}):action('Штапик','Выделить штапики по сторонам · условный контур, не размер реза',box+'M6 6H18V18H6ZM3 3L6 6M18 6L21 3M3 21L6 18M18 18L21 21',!fac&&!c.value?.shape&&!photo.value&&!free3d.value,fac?'В фасаде прижимные профили':'Перейдите к обычному чертежу',()=>{vis.aluBeads=!vis.aluBeads},vis.aluBeads&&!fac, ''),
+          action('Стыки','Стыки, крепёж и элементы изделия','M4 3H10V14H21V20H4ZM10 14L4 20M15 4V10M12 7H18',specTabs.value.some(t=>t.k==='joints'),'Раздел стыков недоступен',()=>{specScope.value='one';tab.value='joints'})
+        ]:[
         tool('Дополнения фурнитуры','M4 3H12V21H4ZM8 7V10M16 12H22M19 9V15',has('hw'),wing,modal('hw')),
         tool('Смещение ручки','M4 3H9V21H4ZM7 10H15V14H7ZM19 4V20M16 7L19 4L22 7M16 17L19 20L22 17',has('hw')&&!dealer&&paths.length===1&&cell?.hw_kit?.grip,'Нужна створка с приводом',()=>{modal('hw')();cmOpen.kit=true;nextTick(()=>cmBox.value?.querySelector('.qc-kit')?.scrollIntoView({block:'start'}))}),
-        tool('Схема сборки','M4 3H20V21H4ZM8 7H16V17H8ZM4 7H8M16 17H20',specTabs.value.some(t=>t.k==='hw')&&hwList.value.rows.length,'Нет комплекта',()=>{hwView.value='asm';tab.value='hw'}),
+        tool('Схема сборки','M4 3H20V21H4ZM8 7H16V17H8ZM4 7H8M16 17H20',specTabs.value.some(t=>t.k==='hw')&&hwList.value.rows.length,'Нет комплекта',()=>{hwView.value='asm';tab.value='hw'}),]),
         tool('Отменить · Ctrl+Z','M9 5L3 11L9 17M3 11H14Q21 11 21 19',canUndo.value,'Нет изменений',undo,undefined,orderLocked.value?'Заказ закрыт':''),
         tool('Повторить · Ctrl+Y','M15 5L21 11L15 17M21 11H10Q3 11 3 19',canRedo.value,'Нет отменённых действий',redo,undefined,orderLocked.value?'Заказ закрыт':'')
       ];
+      return tools.map(q=>({...q,tip:q.tip+(q.reason?'':({
+          'Заполнение':' · выбранная ячейка',
+          'Горизонтальный импост':' · разделить поле по высоте',
+          'Вертикальный импост':' · разделить поле по ширине',
+          'Добавить ригель':' · разделить поле по высоте',
+          'Добавить стойку':' · разделить поле по ширине',
+          'Сделать пустой проём':' · затем нажмите «Вставка»',
+          'Тип открывания':' · створка, дверь или глухое поле',
+          'Доборы и пилястры':' · расширить раму с выбранной стороны'
+        }[q.name]||''))}));
     });
     return { emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),

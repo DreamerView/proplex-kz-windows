@@ -8268,11 +8268,13 @@ dialog.dwg-reader[open]{margin:auto;display:flex;flex-direction:column;width:96v
 @media(min-width:901px){
 .topbar:has(.quick-fields)>#topbar-slot>.qc-business{grid-column:1/-1}
 .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar):has(.qc-business){
-grid-template-columns:clamp(205px,17cqi,245px) minmax(0,1fr) clamp(340px,33cqi,545px);
-grid-template-areas:"nav business business" "views fields params" "actions actions spec"}
+display:grid;grid-template-columns:clamp(160px,14cqi,235px) minmax(0,1fr) max-content max-content max-content;
+grid-template-areas:"nav business business business business" "views fields params actions spec"}
 .topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar)>.qc-business{grid-area:business}
-@container calcbar (max-width:940px){
-.topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar):has(.qc-business){grid-template-columns:209px minmax(0,1fr);grid-template-areas:"nav business" "views fields" "params params" "spec actions"}
+@container calcbar (max-width:1140px){
+.topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar):has(.qc-business){grid-template-columns:154px minmax(0,1fr) max-content max-content;grid-template-areas:"nav business business business" "views fields fields fields" "params params actions spec"}
+#topbar-slot .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp--params{grid-auto-columns:minmax(32px,1fr)}
+
 }}
 @media(max-width:900px){#topbar-slot:has(.qc-business){display:flex;flex-wrap:wrap;overflow:auto;max-height:35dvh}.qc-business .save-box__name{flex-wrap:wrap}}
 /* Постоянная палитра */

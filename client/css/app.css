@@ -8189,3 +8189,60 @@ dialog.dwg-reader[open]{margin:auto;display:flex;flex-direction:column;width:96v
 .inner-origin {font-size:12px;line-height:1.4;margin:4px 0;white-space:normal}
 .qc-sketch {position:absolute;inset:12% 8%;display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;font-size:13px}
 .qc-sketch svg {min-height:0;width:100%;flex:1}
+
+/* Быстрый расчёт: независимые области заказа, изделия и карт */
+.ctor-side .qc-order-card {border:1px solid var(--c-border);border-radius:12px;background:var(--c-surface-2);padding:9px;min-width:0}
+.qc-order-card header,.qc-product-cap {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-weight:650;font-size:14px}
+.qc-order-card header {margin-bottom:6px}
+.qc-order-card header small {font-size:12px;color:var(--c-primary)}
+.ctor-side .qc-product-cap {margin:6px 0 0;border-top:1px solid var(--c-border);padding-top:9px}
+.ctor .qc-order-card .qc-contact {min-height:40px;background:var(--c-surface);font-size:14px;padding:7px 9px}
+.qc-order-card .qc-contact b,.qc-order-card .qc-target b,.qc-lookup .qc-orders b,.ctor-side .fsel__txt {white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+.ctor-side .inner-part {grid-template-columns:minmax(0,1fr) 84px;row-gap:4px;margin:8px 0}
+.ctor-side .inner-part .fsel {grid-column:1/-1;grid-row:2;min-width:0}
+.ctor-side .inner-part input {grid-column:2;grid-row:1;width:100%;min-width:0}
+.ctor-side .fsel__btn {height:auto;min-height:36px;line-height:1.35}
+.qc-dialog.qc-client--both {width:min(880px,calc(100vw - 24px));overflow:auto}
+.qc-lookup,.qc-lookup section {display:grid;gap:10px;align-content:start;min-width:0}
+.qc-lookup section {padding:12px;border:1px solid var(--c-border);border-radius:12px;background:var(--c-surface-2)}
+.qc-lookup .qc-orders button,.qc-lookup .qc-find input {background:var(--c-surface);min-height:42px;font-size:14px}
+@media(min-width:740px){.qc-lookup--both {grid-template-columns:repeat(2,minmax(0,1fr))}}
+.qc-progress {padding:18px;display:flex;align-items:center;justify-content:center;gap:10px;border-radius:10px;background:var(--c-surface-2);font-size:14px}
+.qc-progress::before {content:"";width:14px;height:14px;border:2px solid var(--c-border);border-top-color:var(--c-primary);border-radius:50%;animation:qc-loading 1s linear infinite}
+@keyframes qc-loading {to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.qc-progress::before{animation:none}}
+@media screen and (min-width:701px){
+ .spec-dlg .qc-report {width:min(1280px,100%);height:auto;max-height:94dvh}
+ .qc-report .spec-dlg__body {container-type:inline-size;flex:0 1 auto;grid-template-columns:minmax(0,1fr)}
+}
+.qc-report .mach {grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}
+.qc-report .mach>p {grid-column:1/-1;margin:0}
+.qc-report .mach__row {min-width:0;border:1px solid var(--c-border);border-radius:10px;padding:12px}
+.qc-report .mach__pos {font-size:13px;font-weight:600}
+.qc-report .mach__svg {padding-inline:20px}
+.qc-report .gcm__maps {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,490px),1fr));gap:12px}
+.qc-report .gcm__map {min-width:0;width:100%;gap:6px}
+.qc-report .gcm__map figcaption {font-size:14px}
+.qc-zoom {display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap}
+.qc-zoom button,.asm-full .asm-v__corner button {min-width:34px;height:34px;border:1px solid var(--c-border);background:var(--c-surface);border-radius:8px;color:var(--c-text);font:inherit;cursor:pointer}
+.qc-zoom button:disabled {opacity:.45;cursor:default}
+.qc-zoom output {min-width:54px;text-align:center}
+.qc-sheet {min-width:0;overflow:auto;overscroll-behavior:contain;height:clamp(260px,52dvh,740px);background:var(--c-surface-2);border-radius:10px;scrollbar-width:thin}
+.qc-sheet .gsheet {height:100%;width:100%;max-height:none}
+.qc-tool-tip {position:fixed;z-index:510;width:max-content;max-width:min(300px,95vw);pointer-events:none;border-radius:8px;padding:7px 10px;background:#173345;color:white;font:500 14px/1.4 system-ui}
+.stage__bar .stage__grp {align-items:center;border-inline-end:1px solid var(--c-border);padding-right:5px}
+.qc-tool-name {font-size:12px;font-weight:600;color:var(--c-muted)}
+.stage__bar .tool:focus-visible {outline:2px solid var(--c-primary);outline-offset:-2px}
+.asm-full .asm-v__box.is-full {width:min(100%,calc((100dvh - 100px)*var(--r)))!important;max-height:calc(100dvh - 100px);min-width:0}
+.asm-full .asm-v__corner {position:fixed;top:6px;right:0;left:0;justify-content:center;flex-wrap:wrap;gap:6px}
+.asm-full .asm-v__corner .qc-fit {width:auto;padding-inline:10px}
+.asm-full .asm-v__corner .qc-gestures {font-size:14px;color:var(--c-text);padding:7px 10px}
+@media(max-width:850px){
+ .asm-full {padding-top:82px}
+ .asm-full .asm-v__corner .qc-gestures {flex-basis:100%;font-size:13px;padding:4px}
+}
+@media(max-width:1250px){
+ .stage__bar .tool .q-icon {width:19px;height:19px}
+ .stage__bar .stage__grp .tool {min-width:34px;min-height:34px}
+ .stage__bar:not(.show-tools) .qc-tool-name {display:none}
+}

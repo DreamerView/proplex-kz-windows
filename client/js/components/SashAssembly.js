@@ -129,6 +129,8 @@ export default {
           <!-- раскрыть на весь экран; там — приблизить (колесо, щипок, кнопки) и двигать перетаскиванием -->
           <div class="asm-v__corner" @click.stop @dblclick.stop @pointerdown.stop>
             <template v-if="full">
+              <span class="qc-gestures">Колесо — масштаб · Перетаскивание — перемещение</span>
+              <button type="button" class="qc-fit" @click="zBtn(1/zm.k)" title="Вписать схему в окно">Вписать</button>
               <button type="button" title="Отдалить" @click="zBtn(1 / 1.5)" :disabled="zm.k <= 1">−</button>
               <span>{{ Math.round(zm.k * 100) }}%</span>
               <button type="button" title="Приблизить" @click="zBtn(1.5)" :disabled="zm.k >= 8">+</button>

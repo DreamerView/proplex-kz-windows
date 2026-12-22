@@ -300,7 +300,7 @@ export default {
             <label v-for="(label, key) in { frame: 'Рама', sash: 'Створка', mullion: 'Импост' }" :key="key" class="cf__col">
               <span>{{ label }}</span>
               <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!reinfOptions[key]?.length">
-                <option value="" title="Толщина по умолчанию (рама и створка 1,5, импост 2,0 мм — «Параметры расчёта»); для длинных брусков — жёстче, если нужно">авто{{ reinfAutoText(key, reinfOptions[key]) ? ' — ' + reinfAutoText(key, reinfOptions[key]) : '' }}</option>
+                <option value="" title="Толщина по умолчанию (рама и створка 1,5, импост 2,0 мм — «Параметры расчёта»); для длинных брусков — жёстче, если нужно">авто{{ !c.reinf?.[key] && !busy && !stale && reinfAutoText(key, reinfOptions[key]) ? ' — ' + reinfAutoText(key, reinfOptions[key]) : '' }}</option>
                 <option v-for="o in reinfOptions[key] || []" :key="o.id" :value="o.id" :disabled="o.fit===false" :title="o.name + (o.fit === false ? ' — не подходит: ' + o.why : '')">{{ reinfText(o) }}{{ o.fit === false ? ' ✗ не подходит' : '' }}</option>
               </select>
             </label>
@@ -310,7 +310,7 @@ export default {
             <label v-for="(label, key) in { door_frame: 'Рама двери', door_sash: 'Створка двери' }" :key="key" class="cf__col">
               <span>{{ label }}</span>
               <select :value="c.reinf?.[key] || ''" @change="setReinf(key, $event.target.value)" :disabled="!doorReinf[key.slice(5)]?.length">
-                <option value="">авто{{ reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) ? ' — ' + reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) : '' }}</option>
+                <option value="">авто{{ !c.reinf?.[key] && !busy && !stale && reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) ? ' — ' + reinfAutoText(key.slice(5), doorReinf[key.slice(5)]) : '' }}</option>
                 <option v-for="o in doorReinf[key.slice(5)] || []" :key="o.id" :value="o.id" :title="o.name">{{ reinfText(o) }}</option>
               </select>
             </label>
@@ -881,9 +881,10 @@ export default {
           </dialog>
         </div>
         <teleport to="#topbar-slot" :disabled="!barTop || fullView">
-        <div class="stage__bar" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
+        <div class="stage__bar" @focusin="toolFocus" @focusout="focusHint=null" @keydown.esc="focusHint=null" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
+          <teleport to="body"><div v-if="focusHint" class="qc-tool-tip" role="tooltip" :style="focusHint.style">{{focusHint.label}}</div></teleport>
           <button class="tool show-more-tools" type="button" :aria-expanded="moreTools" @click="moreTools = !moreTools; pop = ''">{{ moreTools ? 'Свернуть' : 'Ещё' }} {{ moreTools ? '⌃' : '⌄' }}</button>
-          <span class="stage__grp">
+          <span class="stage__grp" role="group" aria-label="История изменений"><span class="qc-tool-name">Правки</span>
             <button type="button" class="tool tool--ico" title="Отменить (Ctrl+Z)" :disabled="!canUndo" @click="undo" aria-label="Отменить"><span class="q-icon" v-html="quickIcons.undo"></span></button>
             <button type="button" class="tool tool--ico" title="Повторить (Ctrl+Y)" :disabled="!canRedo" @click="redo" aria-label="Повторить"><span class="q-icon q-reverse" v-html="quickIcons.undo"></span></button>
 
@@ -893,7 +894,7 @@ export default {
           <button type="button" class="tool stage__locks" :class="{ 'is-active': showLocks }" @click="showLocks = !showLocks" :title="(showLocks ? 'Скрыть' : 'Показать') + ' прижимы — синие точки запорных цапф фурнитуры'"><span class="lock-dot"></span>{{ lockCount || '' }}</button>
           <!-- Для цеха: водоотводные / компенсационные отверстия и подкладки — на чертеже, в «3D», «Живом» и в задании цеху.
                Схемы — каталога PROPLEX (ПВХ); у алюминия свои пазы — вкладка «Обработка» под чертежом -->
-          <span v-if="!isAluSystem" class="stage__grp">
+          <span v-if="!isAluSystem" class="stage__grp" role="group" aria-label="Обработка ПВХ"><span class="qc-tool-name">ПВХ</span>
             <button type="button" class="tool stage__drill" aria-label="Отверстия и подкладки" :aria-pressed="!!c.extras?.holes" :class="{ 'is-active': !!c.extras?.holes }" @click="toggleHoles"
                     :title="(c.extras?.holes ? 'Убрать' : 'Показать') + ' отверстия (дренаж, компенсация давления) и подкладки под стеклопакет — по каталогу PROPLEX; на чертеже число — мм от угла до паза, пунктир — отверстия с другой стороны'"><span class="drill-ico"></span><b v-if="holeCount" class="drill-n">{{ holeCount }}</b></button>
             <a class="tool tool--ico stage__doc" :href="DRILL_DOC" target="_blank" rel="noopener"
@@ -1562,7 +1563,39 @@ export default {
 
       <!-- Правая панель: итог сверху, ячейка, сохранение -->
       <aside class="panel panel--compact ctor-side" :class="{ 'panel--notips': !vis.tips }">
-          <!-- Заказ под замком: изделие можно смотреть и прикидывать, но не сохранять -->
+          <section v-if="!dealer || !orderLocked || orderInfo || multiSave" class="qc-order-card" aria-label="Данные заказа">
+          <header>Заказ <small>{{destination}}</small></header>
+          <div class="qc-deal">
+            <button v-if="!dealer && !orderLocked" type="button" class="qc-contact" :title="currentClient ? [currentClient.name, currentClient.phone].filter(Boolean).join(' · ') : 'Найти или добавить контрагента'" @click="openDeal('client')">
+              <span class="q-icon" v-html="quickIcons.contact"></span>
+              <span><b>{{ currentClient?.name || 'Выбрать контрагента' }}</b><small v-if="currentClient?.phone">{{ currentClient.phone }}</small></span>
+              <span class="q-icon" v-html="quickIcons.search"></span>
+            </button>
+            <router-link v-else-if="!dealer && currentClient" :to="'/clients/' + currentClient.id" class="deal-box__v">{{ currentClient.name }}</router-link>
+            <div v-if="dealer && !orderId && meta.order_id === 'new' && (!orderLocked || multiSave)" class="deal-box__row">
+              <input v-model.trim="dealEnd" class="deal-box__in" maxlength="160" placeholder="Имя клиента" aria-label="Клиент">
+            </div>
+            <div class="qc-destination">
+              <router-link v-if="orderId && orderInfo" :to="P('/orders/' + orderId)" class="qc-target">{{ orderLabel(orderInfo.number) }}</router-link>
+              <router-link v-else-if="orderLocked && lockOrderId && !multiSave" :to="P('/orders/' + lockOrderId)" class="qc-target">{{ calcOrder ? orderLabel(calcOrder.number) : 'Открыть заказ' }}</router-link>
+              <button v-else type="button" class="qc-target" @click="openDeal('orders')" title="Выбрать заказ"><span class="q-icon" v-html="quickIcons.folder"></span><b>{{ destination }}</b><span aria-hidden="true">⌄</span></button>
+              <label v-if="!dealer && (orderId || meta.order_id) && (!orderLocked || multiSave)" class="qc-status">
+                Статус
+                <select aria-label="Статус заказа" class="status-select status-select--sm" :class="'pill--' + STATUS_TONE[dealStatus]" v-model="dealStatus">
+                  <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
+                </select>
+              </label>
+              <span v-else-if="dealOrder?.status && !dealer" class="deal-box__tag">{{ statuses[dealOrder.status] }}</span>
+            </div>
+            <span v-if="objMode && meta.order_id !== 'new'" class="deal-box__tag">Объект</span>
+            <label v-if="!dealer && !orderId && meta.order_id === 'new' && (!orderLocked || multiSave)" class="deal-box__row check check--sm" title="Этапы, график оплаты, гарантии и скидки для объектов">
+              <input type="checkbox" v-model="objNew"><span>Объектовый заказ</span><small v-if="objHint" class="muted">{{ objHint }}</small>
+            </label>
+          </div>
+          
+        </section>
+        <div class="qc-product-cap">Изделие · {{ c.width }} × {{ c.height }} мм</div>
+        <!-- Заказ под замком: изделие можно смотреть и прикидывать, но не сохранять -->
           <div v-if="orderLocked" class="ctor-lock" role="status" :title="lockTitle">
             <ico n="lock" class="ctor-lock__ico"/>
             <div v-if="dealer" class="ctor-lock__txt"><b>Заказ уже отправлен</b> — изменения не сохранятся. Изделия в нём меняет менеджер завода.
@@ -1603,18 +1636,19 @@ export default {
           <details v-if="vis.breakdown" class="fold fold--inner" :open="folds.breakdown" @toggle="folds.breakdown = $event.target.open">
             <summary>Разбивка цены<template v-if="canCost"> и наценка</template><small v-if="qtyNow > 1" class="muted">за 1 шт</small></summary>
             <div class="pb" v-if="t.breakdown">
+              <small class="muted">Суммы округлены до тенге с сохранением итога.</small>
               <div v-for="(label, key) in SECTIONS" :key="key" class="pb__row" v-show="t.breakdown[key]?.cost > 0 || t.breakdown[key]?.price > 0" :title="label">
-                <div class="pb__top"><span class="pb__name"><i class="pb__dot" :class="'pb__dot--' + key"></i>{{ SECTION_SHORT[key] }}</span><b>{{ money(t.breakdown[key].price) }}</b></div>
+                <div class="pb__top"><span class="pb__name"><i class="pb__dot" :class="'pb__dot--' + key"></i>{{ SECTION_SHORT[key] }}</span><b>{{ money(displayTotals.price[key]) }}</b></div>
                 <div class="pb__bar"><i :class="'pb__fill--' + key" :style="{ width: share(key) + '%' }"></i></div>
-                <div class="pb__sub"><span v-if="canCost">себест. {{ money(t.breakdown[key].cost) }}</span>
+                <div class="pb__sub"><span v-if="canCost">себест. {{ money(displayTotals.cost[key]) }}</span>
                   <label v-if="canCost" class="pb__mk" :title="key === 'product' ? 'Наценка на изделие (общая), %' : 'Наценка на ' + SECTIONS[key].toLowerCase() + ', %. Пусто — ' + (catalog.settings.markups?.[key] != null ? 'из настроек' : 'как общая')">нац.
                     <input v-if="key === 'product'" type="number" min="0" step="1" v-model.lazy.number="c.markup_pct" :placeholder="mkPh">
                     <input v-else type="number" min="0" step="1" v-model.lazy.number="c['markup_' + key + '_pct']" :placeholder="markupDefault(key)">%</label>
                   <span :title="'Доля в цене изделия'">{{ num(share(key), 0) }}%</span></div>
               </div>
               <div v-if="!dealer" class="pb__foot">
-                <div><span>Материалы</span><b>{{ money(t.materials) }}</b></div>
-                <div><span>Работа</span><b>{{ money(t.labor) }}</b></div>
+                <div><span>Материалы</span><b>{{ money(displayTotals.materials) }}</b></div>
+                <div><span>Работа</span><b>{{ money(displayTotals.labor) }}</b></div>
                 <small v-if="canCost">себест. {{ money(t.cost) }} · наценка {{ markupMixed ? 'в среднем ' + num(t.markup_avg_pct) : num(t.markup_pct) }}% → цена {{ money(t.price) }}</small>
               </div>
             </div>
@@ -1976,53 +2010,25 @@ export default {
         <p v-else class="muted small">Выберите ячейку, импост или раму на чертеже.</p>
 
         <div class="save-box">
-          <div class="qc-deal">
-            <button v-if="!dealer && !orderLocked" type="button" class="qc-contact" :title="currentClient ? [currentClient.name, currentClient.phone].filter(Boolean).join(' · ') : 'Найти или добавить контрагента'" @click="openDeal('client')">
-              <span class="q-icon" v-html="quickIcons.contact"></span>
-              <span><b>{{ currentClient?.name || 'Выбрать контрагента' }}</b></span>
-              <span class="q-icon" v-html="quickIcons.search"></span>
-            </button>
-            <router-link v-else-if="!dealer && currentClient" :to="'/clients/' + currentClient.id" class="deal-box__v">{{ currentClient.name }}</router-link>
-            <div v-if="dealer && !orderId && meta.order_id === 'new' && (!orderLocked || multiSave)" class="deal-box__row">
-              <input v-model.trim="dealEnd" class="deal-box__in" maxlength="160" placeholder="Имя клиента" aria-label="Клиент">
-            </div>
-            <div class="qc-destination">
-              <router-link v-if="orderId && orderInfo" :to="P('/orders/' + orderId)" class="qc-target">{{ orderLabel(orderInfo.number) }}</router-link>
-              <router-link v-else-if="orderLocked && lockOrderId && !multiSave" :to="P('/orders/' + lockOrderId)" class="qc-target">{{ calcOrder ? orderLabel(calcOrder.number) : 'Открыть заказ' }}</router-link>
-              <button v-else type="button" class="qc-target" @click="openDeal('orders')" title="Выбрать заказ"><span class="q-icon" v-html="quickIcons.folder"></span><b>{{ destination }}</b><span aria-hidden="true">⌄</span></button>
-              <label v-if="!dealer && (orderId || meta.order_id) && (!orderLocked || multiSave)" class="qc-status">
-                Статус
-                <select aria-label="Статус заказа" class="status-select status-select--sm" :class="'pill--' + STATUS_TONE[dealStatus]" v-model="dealStatus">
-                  <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
-                </select>
-              </label>
-              <span v-else-if="dealOrder?.status && !dealer" class="deal-box__tag">{{ statuses[dealOrder.status] }}</span>
-            </div>
-            <span v-if="objMode && meta.order_id !== 'new'" class="deal-box__tag">Объект</span>
-            <label v-if="!dealer && !orderId && meta.order_id === 'new' && (!orderLocked || multiSave)" class="deal-box__row check check--sm" title="Этапы, график оплаты, гарантии и скидки для объектов">
-              <input type="checkbox" v-model="objNew"><span>Объектовый заказ</span><small v-if="objHint" class="muted">{{ objHint }}</small>
-            </label>
-          </div>
           <teleport to="body">
-            <dialog ref="dealDialog" class="qc-dialog qc-client" aria-label="Контрагент и заказ" @close="dealVisible = false; pickClient = false; orderQuery = ''" @click.self="closeDeal" @keydown.stop>
+            <dialog ref="dealDialog" class="qc-dialog qc-client" :class="{'qc-client--both':!dealer && !orderId && !orderLocked}" aria-label="Контрагент и заказ" @close="dealVisible = false; pickClient = false; orderQuery = ''" @click.self="closeDeal" @keydown.stop>
               <div v-if="dealVisible" class="qc-dialog__inner">
                 <div class="qc-title"><b>{{ orderId ? 'Контрагент · ' + orderLabel(orderInfo?.number || '') : dealer ? 'Выбор заказа' : 'Контрагент и заказ' }}</b>
                   <button type="button" aria-label="Закрыть" @click="closeDeal"><span class="q-icon" v-html="quickIcons.close"></span></button>
-                </div>
-                <div v-if="!dealer && !orderId && !orderLocked" class="quick-material">
-                  <button type="button" :aria-pressed="pickClient" @click="pickClient = true">Контрагент</button>
-                  <button type="button" :aria-pressed="!pickClient" @click="showOrders">Заказ</button>
                 </div>
                 <div v-if="currentClient && !dealer" class="qc-selected">
                   <span><b>{{ currentClient.name }}</b><small>{{ currentClient.phone }}</small></span>
                   <router-link v-if="currentClient.id" :to="'/clients/' + currentClient.id" @click="closeDeal">Карточка</router-link>
                   <button v-if="!orderId && !orderLocked" type="button" class="link-btn" @click="clearDeal">Сбросить</button>
                 </div>
-                <template v-if="pickClient && !dealer && !orderLocked">
+                <div class="qc-lookup" :class="{'qc-lookup--both':!dealer && !orderId && !orderLocked}">
+            <section v-if="!dealer && !orderLocked">
+              <strong>Контрагент</strong>
                   <small v-if="orderId" class="muted">При выборе контрагент в заказе изменится сразу.</small>
                   <client-picker calculation @pick="chooseContact" @cancel="closeDeal"/>
-                </template>
-                <template v-else-if="!orderId && (!orderLocked || multiSave)">
+            </section>
+            <section v-if="!orderId && (!orderLocked || multiSave)">
+              <strong>Заказ</strong>
                   <div class="qc-modes">
                     <button v-if="!multiSave && !dealer" type="button" :aria-pressed="!meta.order_id" @click="chooseOrder('')">Только расчёт</button>
                     <button type="button" :aria-pressed="meta.order_id === 'new'" @click="chooseOrder('new')">{{ dealer ? '+ Черновик' : '+ Новый заказ' }}</button>
@@ -2039,7 +2045,8 @@ export default {
                     <p v-if="!matchingOrders.length" class="muted small">{{ orderQuery ? 'Нет совпадений. Измените запрос.' : 'Открытых заказов нет.' }}</p>
                   </div>
                   <button type="button" class="btn" @click="closeDeal">Готово · {{ destination }}</button>
-                </template>
+            </section>
+            </div>
               </div>
             </dialog>
           </teleport>
@@ -2351,7 +2358,7 @@ export default {
 
       <!-- Детали расчёта: окно по размеру экрана, листается внутри; открывается кнопками над чертежом -->
       <div v-if="result && tab && !dealer" class="spec-dlg" @mousedown.self="tab = ''">
-        <div class="spec-dlg__box" :class="{ 'is-stale': stale }" :style="dlgSize" role="dialog" aria-modal="true" aria-label="Детали расчёта" :aria-busy="stale ? 'true' : 'false'">
+        <div class="spec-dlg__box" :class="{ 'is-stale': stale && tab!=='cuts', 'qc-report':tab==='mach'||tab==='glass' }" :style="dlgSize" role="dialog" aria-modal="true" aria-label="Детали расчёта" :aria-busy="stale ? 'true' : 'false'">
           <span class="spec-dlg__grip" title="Потяните — размер окна; двойной клик — как было" @pointerdown.prevent="dlgGrip" @dblclick.stop="dlgReset"></span>
           <div class="spec-dlg__head">
             <div class="spec-dlg__tabs">
@@ -2490,7 +2497,9 @@ export default {
           </table>
         </div>
         <!-- Раскрой: хлыст как профиль, рез 45°/90°, пропил, остаток; справа — сколько хлыста ушло в дело -->
-        <div v-if="tab === 'cuts'" class="cutv">
+        <div v-if="tab==='cuts' && (busy || stale)" :class="error?'alert alert--error':'qc-progress'" role="status">{{error || 'Пересчитываем раскрой и остатки…'}} </div>
+          <template v-if="tab==='cuts' && !busy && !stale">
+          <div class="cutv">
           <button type="button" class="btn btn--sm" @click="openMaterials" :disabled="busy || stale">Заказ материалов</button>
           <div class="cutv__legend">
             <span><i class="cutv__sw cutv__sw--piece"></i>отрезок (рез 45° — скошенный край)</span>
@@ -2539,7 +2548,8 @@ export default {
           </table>
           <p class="muted cutv__note">Полезные остатки возвращаются на склад. {{wasteMixed?'Учёт отходов задан отдельно по изделиям.':wasteOn?'Пропил, торцовка и короткие обрезки включены в себестоимость.':'Отходы исключены из себестоимости.'}}</p>
         </div>
-        <!-- Заполнения: одинаковые (заполнение, размер, опции) — одной строкой с количеством и ячейками; стеклопакеты и сэндвич-панели — отдельно -->
+        </template>
+          <!-- Заполнения: одинаковые (заполнение, размер, опции) — одной строкой с количеством и ячейками; стеклопакеты и сэндвич-панели — отдельно -->
         <div v-if="tab === 'glass'">
           <table class="spec-t spec-t--fill">
             <thead><tr>
@@ -2710,7 +2720,7 @@ export default {
     function showOrders() {
       pickClient.value = false;
       orderQuery.value = '';
-      nextTick(() => orderInput.value?.focus({preventScroll:true}));
+      nextTick(() => orderInput.value?.focus());
     }
     function openDeal(section) {
       if (orderLocked.value && !multiSave.value) return;
@@ -2722,14 +2732,14 @@ export default {
         if (!dealDialog.value || dealDialog.value.open) return;
         dealDialog.value.showModal();
         if (pickClient.value) dealDialog.value.querySelector('.cpick__input')?.focus();
-        else if (wideTop.value) orderInput.value?.focus();
+        else nextTick(()=>orderInput.value?.focus());
       });
     }
     function closeDeal() { dealDialog.value?.close(); }
     function chooseContact(cl) {
       setDealClient(cl);
-      if (orderId.value) closeDeal();
-      else orderQuery.value = '';
+      if (orderId.value) closeDeal(); 
+      else showOrders();
     }
     function chooseOrder(id) {
       if (orderId.value || (orderLocked.value && !multiSave.value)) return;
@@ -2845,6 +2855,29 @@ export default {
     const saveOk = ref(false);
 
     const t = computed(() => result.value?.totals || {});
+    // Корректировка только представления в целых тенге. Исходные суммы остаются в totals.
+    function allocateDisplay(parts,total){
+      const entries=Object.entries(parts).map(([k,v])=>[k,Math.round(Number(v)*100)]);
+      const out=Object.fromEntries(entries.map(([k,v])=>[k,Math.round(v/100)]));
+      const target=Math.round(Number(total)),gap=target-Object.values(out).reduce((s,n)=>s+n,0);
+      if(!gap || Math.abs(entries.reduce((s,[,v])=>s+v,0)-Math.round(Number(total)*100))>entries.length)return out;
+      const direction=Math.sign(gap);
+      const ranked=entries.filter(([,v])=>v%100!==0).sort(([a,x],[b,y])=>direction*((y-out[b]*100)-(x-out[a]*100)));
+      for(const [key] of ranked.slice(0,Math.abs(gap)))out[key]+=direction;
+      return out;
+    }
+    const displayTotals=computed(()=>{
+      const totals=t.value;
+      const group=field=>allocateDisplay(Object.fromEntries(Object.entries(totals.breakdown||{}).map(([k,r])=>[k,r[field]])),totals[field]);
+      return {price:group('price'),cost:group('cost'),...allocateDisplay({materials:totals.materials,labor:totals.labor},totals.cost)};
+    });
+    const focusHint=ref(null);
+    function toolFocus(e){
+      const el=e.target.closest('button,a');
+      if(!el || !el.matches(':focus-visible'))return;
+      const r=el.getBoundingClientRect(),label=el.title||el.getAttribute('aria-label');
+      if(label)focusHint.value={label,style:{left:Math.max(8,Math.min(r.left,window.innerWidth-308))+'px',top:(r.bottom+6)+'px'}};
+    }
     // ----- Количество: крупно в карточке — итог за все штуки; ввод пересчитывает сразу, не по уходу из поля -----
     const QTY_MAX = 1000; // как на сервере: Engine — min(1000, max(1, quantity))
     const qtyNow = computed(() => Math.min(QTY_MAX, Math.max(1, Math.floor(+c.value?.quantity) || 1)));
@@ -8998,7 +9031,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       try{return Object.values(layout(JSON.parse(JSON.stringify(cv.root)),cv.width,cv.height));}
       catch{return [{x:0,y:0,w:cv.width,h:cv.height}];}
     });
-    return { sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

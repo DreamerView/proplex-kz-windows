@@ -52,7 +52,8 @@ export default {
   template: `
     <details class="fold gcm" :open="open" @toggle="open = $event.target.open">
       <summary><span>Карта раскроя стекла</span><small class="muted">{{ summary }}</small></summary>
-      <div v-if="open" class="gcm__body">
+      <p v-if="open && loading" role="status" class="qc-progress">Загружаем форматы и параметры раскроя…</p>
+      <div v-else-if="open" class="gcm__body">
         <div class="gcm__bar">
           <label class="gcm__f"><span>Формат листа</span>
             <select v-model="fmt.key">
@@ -73,9 +74,19 @@ export default {
               · в дело {{ g.res.totals.usedPct }}% · деловой {{ g.res.totals.usefulPct }}% · отход {{ g.res.totals.wastePct }}%</small></h5>
           <p v-if="g.res.oversize.length" class="gcm__warn">Не помещаются на лист: {{ g.res.oversize.map((p) => p.w + '×' + p.h).join(', ') }}</p>
           <p v-if="g.pattern || g.zak" class="muted small">{{ g.pattern ? 'Узорчатое — без поворота. ' : '' }}<template v-if="g.zak">Закалка{{ g.tempered ? '' : ' (' + g.zak + ' шт)' }}: на карте — красная рамка и «ЗАК»; режется до закалки, после закалки не режется.<template v-if="g.zakOne"> «Закалка одного стекла» — {{ o.temper_one || 'внутреннее' }} стекло пакета.</template></template></p>
-          <div class="gcm__maps">
+          <div class="gcm__maps"> 
             <figure v-for="(s, k) in g.grouped" :key="k" class="gcm__map">
-              <glass-sheet :sheet="s.sheet" :color="color" :shown="groupShown(s.marks)"/>
+              <div class="qc-zoom" role="group" :aria-label="'Масштаб листа '+s.nums.join(', ')">
+                <button type="button" aria-label="Уменьшить" :disabled="scale(g,k)<=1" @click="magnify(g,k,-1)">−</button>
+                <output>{{Math.round(scale(g,k)*100)}}%</output>
+                <button type="button" aria-label="Увеличить" :disabled="scale(g,k)>=4" @click="magnify(g,k,1)">+</button>
+                <button type="button" @click="magnify(g,k,0)">Вписать</button>
+              </div>
+              <div class="qc-sheet" tabindex="0" :aria-label="'Карта листа '+s.nums.join(', ')" @wheel.ctrl.prevent="magnify(g,k,$event.deltaY<0?1:-1)">
+                <div :style="{width:scale(g,k)*100+'%',height:scale(g,k)*100+'%'}">
+                  <glass-sheet :sheet="s.sheet" :color="color" :shown="groupShown(s.marks)"/>
+                </div>
+              </div>
               <figcaption>Лист {{ s.nums.join(', ') }}{{ s.count > 1 ? ' (×' + s.count + ')' : '' }} · {{ s.sheet.w }}×{{ s.sheet.h }} · {{ s.sheet.placed.length }} ст.</figcaption>
             </figure>
           </div>
@@ -84,23 +95,29 @@ export default {
       </div>
     </details>`,
   setup(props) {
-    const open = ref(false);
+    const open = ref(true),loading=ref(true),zoom=ref({});
+    const scale=(g,k)=>zoom.value[g.code+':'+k]||1;
+    function magnify(g,k,dir){
+      zoom.value[g.code+':'+k]=dir ? Math.min(4,Math.max(1,scale(g,k)+dir*0.25)) : 1;
+    }
+    watch(()=>[fmt.key,fmt.w,fmt.h,fmt.rotate,props.cells,props.qty],()=>{zoom.value={};});
     const saved = loadSaved();
     const fmt = reactive({ key: saved.key || 'auto', w: saved.w || null, h: saved.h || null, rotate: saved.rotate !== false });
     watch(fmt, (v) => keep({ ...v }), { deep: true });
     const templates = ref([]);
     const o = reactive({ trim: 10, gap: 0, remnant_min: 300, deduct: 0, temper_one: 'внутреннее' });
     const err = ref('');
-    let loaded = false;
-    watch(open, async (v) => {
-      if (!v || loaded) return;
-      loaded = true;
+    async function loadFormats(){
+      const [formats,options]=await Promise.allSettled([api.adminList('glass_sheets'),api.glassCutOptions()]);
       try {
-        templates.value = (await api.adminList('glass_sheets')).data.filter((t) => +t.active && +t.w > 0 && +t.h > 0)
-          .map((t) => ({ key: 't' + t.id, name: t.name, w: +t.w, h: +t.h, glass: t.glass || '' }));
-      } catch { err.value = 'Справочник форматов недоступен — выберите «свой формат».'; }
-      try { Object.assign(o, (await api.glassCutOptions()).data.options || {}); } catch { /* параметры по умолчанию */ }
-    });
+        templates.value=formats.value.data.filter(t=>+t.active && +t.w>0 && +t.h>0)
+          .map(t=>({key:'t'+t.id,name:t.name,w:+t.w,h:+t.h,glass:t.glass||''}));
+      } catch { err.value='Справочник недоступен. Введите свой формат.'; }
+      if(options.status==='fulfilled')Object.assign(o,options.value?.data?.options||{});
+      else err.value+=' Параметры не загружены. Применены стандартные значения.';
+      loading.value=false;
+    }
+    loadFormats();
     // стёкла изделия по видам стекла
     const groups = computed(() => {
       const by = new Map();
@@ -141,7 +158,7 @@ export default {
     };
     const formatsOk = computed(() => groups.value.some((g) => formatsOf(g).length));
     const cut = computed(() => {
-      if (!open.value) return [];
+      if (!open.value || loading.value) return [];
       return groups.value.map((g) => {
         const fms = formatsOf(g);
         if (!fms.length) return null;
@@ -154,10 +171,12 @@ export default {
       const n = groups.value.reduce((a, g) => a + g.pieces.length, 0);
       if (!n) return '';
       if (!open.value) return n + ' стёкол · нажмите, чтобы показать';
+      if(loading.value)return 'Загрузка…';
+      if(!formatsOk.value)return n+' стёкол · выберите формат';
       const sheets = cut.value.reduce((a, g) => a + g.res.totals.sheets, 0);
       const zak = groups.value.reduce((a, g) => a + g.zak, 0);
       return n + ' стёкол · ' + sheets + ' лист.' + (zak ? ' · закалка ' + zak + ' шт' : '');
     });
-    return { open, fmt, templates, o, err, groups, cut, formatsOk, color: (m) => color.value(m), summary, groupShown };
+    return { open, loading,scale,magnify,fmt, templates, o, err, groups, cut, formatsOk, color: (m) => color.value(m), summary, groupShown };
   },
 };

@@ -8246,3 +8246,57 @@ dialog.dwg-reader[open]{margin:auto;display:flex;flex-direction:column;width:96v
  .stage__bar .stage__grp .tool {min-width:34px;min-height:34px}
  .stage__bar:not(.show-tools) .qc-tool-name {display:none}
 }
+
+/* Верхняя строка расчёта */
+.qc-business{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap;font-size:12px;flex:1 1 100%}
+.qc-business :is(.qc-contact,.qc-target,.qc-status select,.save-box__name button,.save-box__name input){font-size:12px;min-height:32px;height:32px;padding:3px 7px;white-space:nowrap;border-radius:7px}
+.qc-business .qc-contact{flex:1.2 1 126px;min-width:112px;max-width:310px;gap:5px}
+.qc-business .qc-contact .q-icon,.qc-business .qc-target .q-icon{width:16px;height:16px;flex:none}
+.qc-business .qc-destination{align-items:center;gap:4px;flex:0 1 auto}
+.qc-business .qc-target{flex:0 1 auto;min-width:111px;max-width:165px;gap:4px;overflow:hidden;text-overflow:ellipsis}
+.qc-business .qc-status select{width:112px}
+.qc-business .save-box__name{display:flex;gap:4px;flex:1 1 236px;align-items:center;flex-wrap:nowrap;min-width:min(230px,100%);margin:0}
+.qc-business .save-box__name:has(button:nth-of-type(4)){flex-basis:296px;min-width:min(288px,100%)}
+.qc-business .save-box__name input{min-width:0;flex:1;width:0}
+.qc-business .save-box__name button{flex:none;margin:0}
+.qc-business .save-box__more,.qc-business p{margin:0;flex-basis:100%;font-size:12px}
+.qc-business .qc-amount{display:grid;justify-items:end;gap:1px;margin-left:auto;border:1px solid #abd5ce;border-radius:8px;background:#effaf7;color:#06665c;padding:3px 9px;cursor:pointer;line-height:1.2;font-variant-numeric:tabular-nums}
+.qc-amount b{font-size:14px}.qc-amount small{font-size:11px}
+.qc-amount:hover{border-color:#078479}
+#quickPrice{position:fixed;inset:10vh 16px auto auto;margin:0;width:min(390px,94vw);max-height:82dvh;overflow:auto;background:var(--c-surface);color:var(--c-text);border:1px solid var(--c-border);padding:12px;box-shadow:0 14px 55px #12324933;border-radius:14px}
+.qc-price-close{display:block;margin:0 0 8px auto;background:transparent;border:0;color:var(--c-primary);cursor:pointer}
+@media(min-width:901px){
+.topbar:has(.quick-fields)>#topbar-slot>.qc-business{grid-column:1/-1}
+.topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar):has(.qc-business){
+grid-template-columns:clamp(205px,17cqi,245px) minmax(0,1fr) clamp(340px,33cqi,545px);
+grid-template-areas:"nav business business" "views fields params" "actions actions spec"}
+.topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar)>.qc-business{grid-area:business}
+@container calcbar (max-width:940px){
+.topbar:has(.quick-fields)>#topbar-slot:has(>.stage__bar):has(.qc-business){grid-template-columns:209px minmax(0,1fr);grid-template-areas:"nav business" "views fields" "params params" "spec actions"}
+}}
+@media(max-width:900px){#topbar-slot:has(.qc-business){display:flex;flex-wrap:wrap;overflow:auto;max-height:35dvh}.qc-business .save-box__name{flex-wrap:wrap}}
+/* Постоянная палитра */
+.ctor-side .qc-tools{flex:none;margin:0 0 8px;padding:0 0 6px;border-bottom:1px solid var(--c-border)}
+.qc-toolhead{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-bottom:6px}
+.qc-toolhead small{color:var(--c-muted);font-size:11px}
+.qc-tools [role=toolbar]{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px 4px}
+.qc-tools button{position:relative;min-width:0;display:grid;place-items:center;cursor:pointer;height:35px;padding:0;background:var(--c-surface-2);border:1px solid var(--c-border);color:var(--c-text);border-radius:7px}
+.qc-tools button:nth-child(n+6)::before{content:"";position:absolute;top:-5px;left:-2px;right:-2px;border-top:1px solid var(--c-border)}
+.qc-tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
+.qc-tools button[aria-disabled=true]{color:var(--c-muted);background:transparent;cursor:help}
+.qc-tools button[aria-disabled=true] svg{opacity:.46}
+.qc-tools button[aria-disabled=false]:hover,.qc-tools button[aria-pressed=true]{background:#def6ef;color:#006b60;border-color:#158f81}
+.qc-tools button:focus-visible{outline:2px solid #058579;outline-offset:1px}
+.qc-toolcaption{font-size:12px;line-height:1.25;min-height:32px;color:var(--c-muted);padding-top:5px}
+.ctor .drawing :is(.mullion:hover .mullion-hit,.connector:hover .connector__hit,.rz:hover,.cell:hover .hit,.part-hit:hover){fill:#0094850e}
+.ctor .drawing :is(.mullion.is-selected .mullion-hit,.connector.is-selected .connector__hit){fill:#0084770d;stroke:none}
+.ctor .drawing .qc-track,.ctor .drawing .qc-edge{display:none}
+.ctor .drawing :is(.mullion,.connector):is(.is-selected,.is-drag,:hover) .qc-track{display:inline;stroke:#00786e;stroke-width:2;filter:drop-shadow(0 0 1px white)}
+.qc-track,.qc-track>*{vector-effect:non-scaling-stroke}
+.ctor .drawing .qc-track path{stroke:#bf6309;stroke-width:6;stroke-linecap:round}
+.ctor .drawing :is(.mullion,.connector):hover:not(.is-selected):not(.is-drag) .qc-track{opacity:.5;stroke-width:1}
+.ctor .drawing :is(.frame.is-selected .qc-edge,.part-hit.is-selected,.cell.is-selected .hit){display:inline;stroke:#00786e;stroke-width:1.7;stroke-dasharray:none;vector-effect:non-scaling-stroke;fill:#0084770c}
+.ctor .drawing :is(.sel-product,.shape-win.is-selected .shape-win__edge,.rz-preview,.level-line){stroke:#00786e;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.ctor .drawing .sel-product{stroke-dasharray:8 4}
+.ctor .drawing:has(.frame.is-selected .qc-edge) .sel-product{opacity:.3}
+@media print{.qc-track,.qc-edge,.qc-tools,.qc-business{display:none!important}}

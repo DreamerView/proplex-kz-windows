@@ -331,10 +331,11 @@ export default {
         <template v-for="(fr, fi) in layer === 'sash' ? [] : frames" :key="'fr' + fi">
           <rect v-if="!layer" :x="fr.outer.x" :y="fr.outer.y" :width="fr.outer.w" :height="fr.outer.h" class="hole"/>
           <g class="frame" :class="{ 'is-selected': selected === '*' || selected === 'u:' + fr.path || multi.includes('u:' + fr.path), 'is-problem': !bare && !compact && problems.includes('frame') }" @click.stop="$emit('select', fr.multi && fr.path !== undefined ? 'u:' + fr.path : '*', { add: $event.shiftKey || $event.ctrlKey || $event.metaKey })">
-            <g v-for="s in fr.sides" :key="'f' + s.side" @click="$emit('inspect',g.kind==='facade' && ['t','b'].includes(s.side) ? 'mullion':'frame')">
+            <g v-for="s in fr.sides" :key="'f' + s.side" @click="activeEdge={frame:fr.path,side:s.side};$emit('inspect',g.kind==='facade' && ['t','b'].includes(s.side) ? 'mullion':'frame')">
               <polygon :points="s.points" :fill="color" class="face"/>
               <polygon v-if="wood" :points="s.points" :fill="'url(#' + uid + (s.side === 't' || s.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
               <polygon :points="s.points" :fill="'url(#' + uid + 'b' + s.side + ')'" class="prof-edge"/>
+            <polygon v-if="editable && !compact && !bare && activeEdge && activeEdge.frame===fr.path && activeEdge.side===s.side" :points="s.points" class="qc-edge" pointer-events="none"/>
             </g>
             <polygon v-for="(st, k) in compact ? [] : profileStrips(fr, outside ? PROFILE.frameOut : PROFILE.frameIn)" :key="'fs' + k" :points="st.points" :fill="st.fill" class="prof-strip"/>
             <line v-for="(l, i) in fr.miters" :key="'fm' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="miter-seam"/>
@@ -388,6 +389,7 @@ export default {
           <rect :x="j.x - (j.dir === 'v' ? 20 : 0)" :y="j.y - (j.dir === 'h' ? 20 : 0)" :width="j.w + (j.dir === 'v' ? 40 : 0)" :height="j.h + (j.dir === 'h' ? 40 : 0)" class="connector__hit">
             <title>{{ j.name }}{{ j.adapter ? ' + адаптеры' : '' }} — щелчок: выбрать соединитель</title>
           </rect>
+          <line v-if="!compact && !bare && editable" v-bind="connAxis(j)" class="qc-track" pointer-events="none"/>
         </g>
 
         <!-- Импосты: заходят в раму без шва; тянуть — переместить, щелчок — выбрать -->
@@ -546,6 +548,10 @@ export default {
                 @pointerdown="startDrag($event, m)" @click.stop>
             <title>{{lockBars?'Коснитесь профиля. Для сдвига откройте «Оси».':(m.dir==='v'?'Зажмите мышью и тяните влево или вправо':'Зажмите мышью и тяните вверх или вниз')}}</title>
           </rect>
+          <g v-if="!compact && !bare && editable" class="qc-track" pointer-events="none">
+            <line :x1="m.x1" :y1="m.y1" :x2="m.x2" :y2="m.y2"/>
+            <path :d="'M'+m.x1+' '+m.y1+'h.01 M'+m.x2+' '+m.y2+'h.01'"/>
+          </g>
         </g>
         <g v-if="editNodes && !compact && !bare && !drag">
           <rect v-for="r in g.facade_bars" :key="r.axis_key+'-'+r.x+'-'+r.y" :x="r.x" :y="r.y" :width="r.w" :height="r.h" fill="transparent" style="cursor:pointer" @pointerdown.stop @click.stop="$emit('inspect',r)" @dblclick.stop="$emit('inspect',r,true)"/>
@@ -567,6 +573,10 @@ export default {
                   @pointerdown.stop="startDrag($event, innerM(c, i))" @click.stop @dblclick.stop>
               <title>Импост в створке: тяните, чтобы сдвинуть; щелчок — выбрать</title>
             </rect>
+          <g v-if="!compact && !bare && editable" class="qc-track" pointer-events="none">
+            <line :x1="m.x1" :y1="m.y1" :x2="m.x2" :y2="m.y2"/>
+            <path :d="'M'+m.x1+' '+m.y1+'h.01 M'+m.x2+' '+m.y2+'h.01'"/>
+          </g>
           </g>
         </g>
         <rect v-if="selUnit && String(selected).startsWith('u:') && !compact && !bare" :x="selUnit.x - 10" :y="selUnit.y - 10" :width="selUnit.w + 20" :height="selUnit.h + 20" rx="8" class="sel-product"/>
@@ -1318,6 +1328,8 @@ export default {
 
     // ---------- Перетаскивание импоста ----------
     const svg = ref(null);
+    const activeEdge=ref(null);
+    watch(()=>props.selected,sel=>{if(sel!=='*' && !String(sel).startsWith('u:'))activeEdge.value=null});
     const drag = ref(null);     // { m, x, y, delta, lim, moved }
     const pending = ref(null);  // смещение после отпускания — держим, пока не придёт новый расчёт
     watch(() => props.geometry, () => { pending.value = null; });
@@ -1833,7 +1845,7 @@ export default {
     return { startPan,movePan,endPan,panning,resetCamera,sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
-      svg, drag, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
+      activeEdge, svg, drag, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },
 };

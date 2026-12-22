@@ -540,83 +540,16 @@ export default {
         <system-trial v-if="trial" v-bind="trial" @close="trial = null" @refresh="refreshAll(false)"/>
         <dialog ref="workstation" class="fg-modal" :class="{'check-dialog':panel==='issues'}" @close="panel='size'" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
           <div class="fg-content">
-            <header><strong id="fg-title">{{panel==='issues'?'Проверка расчёта · '+issueCount:panel==='axes'?'Выбрать всю ось':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
+            <header><strong id="fg-title">{{panel==='issues'?'Что проверить':panel==='axes'?'Выбрать всю ось':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
             <template v-if="panel==='issues'">
-              <section v-if="tech" class="alu-tech">
-                <header><strong>Технолог · {{tech.code}}</strong><b :class="tech.stops.length?'tech-stop':''">{{tech.stops.length?'До цеха проверить · '+tech.stops.length:tech.advice?.length?'Предварительно':'Проверка проекта'}}</b></header>
-                <alu-nodes :result="result" :key="tech.code+':'+nodeSku" :sku="nodeSku" :sys="curSys.id" :photos="materialPhotos" :cost="canCost" :access="canCatalog&&!dealer"/>
-                <div class="tech-facts">
-                  <span>Заполнения<b>{{tech.fills}} шт. · до {{facNum(tech.maxKg)}} кг</b></span>
-                  <span>Ветер · прогиб<b>{{tech.tested? (tech.tested-tech.failed)+' из '+tech.tested+' в допуске':'Нет расчёта'}}</b></span>
-                  <span>Раскрой<b>{{tech.stock}} хлыстов</b></span>
-                  <span>Цены<b>{{tech.est?tech.est+' уточнить':'Заполнены'}}</b></span>
-                </div>
-                <details v-if="tech.wind">
-                  <summary>Ветер · {{tech.wind.base}} Па и пробный расчёт при {{tech.wind.trial}} Па</summary>
-                  <div class="tech-row"><span>Основной · {{tech.wind.base}} Па<small>Макс. прогиб {{tech.wind.peak}} мм</small></span><b>Превышений · {{tech.failed}} из {{tech.tested}}</b></div>
-                  <div class="tech-row"><span>Для сравнения · −20%<small>Макс. прогиб {{tech.wind.trialPeak}} мм</small></span><b>Превышений · {{tech.wind.failed}} из {{tech.tested}}</b></div>
-                  <small>Пробный ветер не меняет проект, подбор профиля и проверку для цеха. Для объекта уточните высоту, ветровой район и условия местности.</small>
-                </details>
-                <details v-if="['DORO-AWD65-Z','DORO-AWD65-T'].includes(tech.code)" :key="tech.code" @toggle="showCorners($event,tech.code)">
-                  <summary>Закладные рамы и створки · показать сечения</summary>
-                  <img style="display:block;width:100%;max-width:760px;height:auto" alt="Угловые закладные двери Dora AWD 65, лист 2-6 и сечение двери">
-                </details>
-                <p class="tech-stop" v-for="m in tech.stops" :key="m">{{m}}</p>
-                <small v-if="tech.stops.length">Создание и сохранение доступны. Для передачи в цех исправьте ошибки выше.</small>
-                <div v-if="tech.advice?.length" class="tech-reserve">
-                  <b>Предварительная комплектация</b>
-                  <p v-for="m in tech.advice" :key="m">{{m}}</p>
-                  <details v-if="tech.reserve?.length">
-                    <summary>Резерв на изделие · +{{facNum(tech.reserveCost)}} ₸</summary>
-                    <div v-for="row in tech.reserve" :key="row.sku" class="tech-row">
-                      <span>{{row.sku}} · {{row.n}} {{row.unit}}<small>{{row.source}}</small></span><b>{{facNum(row.amount)}} ₸</b>
-                    </div>
-                    <small>Условно 1 000 ₸ за деталь или комплект без цены. Резерв не входит в заказ, закупку и раскрой. Уточните количество и размеры по образцу.</small>
-                  </details>
-                  <small>Можно сохранить и продолжить расчёт. До изготовления сверьте узел.</small>
-                </div>
-                <details>
-                  <summary>Сравнить устройство узла · {{referenceFor(tech.code).name}}</summary>
-                  <p>{{referenceFor(tech.code).detail}}</p>
-                  <a :href="referenceFor(tech.code).url" target="_blank" rel="noopener noreferrer">Открыть пример ALUTECH ↗</a>
-                  <small>Пример другой системы. Артикулы, размеры, нагрузки и сверление из него не переносятся.</small>
-                </details>
-                <p v-for="m in tech.notes" :key="m">{{m}}</p>
-                <details v-if="tech.checks.length"><summary>Проверка комплектующих · {{tech.checks.length}}</summary>
-                  <div class="tech-row" v-for="k in tech.checks" :key="k.sku"><span>{{k.sku}}<small>{{k.ref}}</small></span><b>{{k.actual}} из {{k.n}} шт.</b></div>
-                </details>
-                <small>На одно изделие. Перед выпуском технолог проверяет проект, опоры, крепления и допустимые нагрузки.</small>
-                <div class="tech-actions">
-                  <button class="btn btn--sm btn--primary" type="button" v-if="!orderLocked" :disabled="toolOff||trying" @click="compareTech">{{trying?'Пересчёт…':'Сравнить варианты'}}</button>
-                  <button type="button" class="btn btn--sm" @click="workstation.close();specScope='one';tab='joints'">Стыки</button>
-                  <button type="button" class="btn btn--sm" @click="workstation.close();specScope='one';tab='cuts'">Раскрой</button>
-                  <button v-if="c.root.split&&!orderLocked" class="btn btn--sm" type="button" :disabled="toolOff||trying" @click="workstation.close();applyGlassTool('both')">Уравнять пакеты</button>
-                </div>
-                <div class="alu-compare" v-if="techCards.length">
-                  <div v-for="card in techCards" :key="card.title">
-                    <b>{{card.title}}</b>
-                    <template v-if="card.item">
-                      <strong>{{money(card.item.metrics.price)}}</strong>
-                      <small>{{card.item.title||card.reason}} · {{card.item.metrics.qty}} шт.</small>
-                      <small>За изделие · {{facNum(card.item.metrics.weight)}} кг · {{facNum(card.item.metrics.profile)}} м реза · {{card.item.metrics.stock}} хл.</small>
-                      <small>{{card.item.metrics.tested?'Прогиб до '+Math.round(card.item.metrics.util*100)+'% допуска':'Нет оценки ветра'}}</small>
-                      <small v-if="card.item.metrics.stops" class="tech-stop">Проверить до цеха</small>
-                      <small v-if="card.item.detail">{{card.item.detail}}</small>
-                      <small v-if="card.item.caution">{{card.item.caution}}</small>
-                      <button type="button" v-if="card.item.out" class="btn btn--sm" :disabled="trying||toolOff||orderLocked" @click="useTech(card.item)">Применить</button>
-                    </template>
-                    <small v-else>{{card.reason}}</small>
-                  </div>
-                </div>
-                <small v-if="techMsg" role="status">{{techMsg}}</small>
-                <div class="tech-row" v-for="item in proposals" :key="item.title">
-                  <span><b>{{item.title}}</b><small>{{item.detail}}</small>
-                    <small>{{item.stock}} хлыстов · {{item.fills}} заполнений · {{item.failed}} превышений · {{item.change>0?'+':''}}{{facNum(item.change)}} ₸</small>
-                    <small v-if="item.caution">{{item.caution}}</small>
-                  </span><button type="button" class="btn btn--sm" :disabled="trying||toolOff||item.disabled" @click="useTech(item)">Применить</button>
-                </div>
-              </section>
-              <manuals v-if="isAluSystem" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
+          <div v-if="tech?.stops?.length" class="alert alert--error" role="alert">
+            <b>До передачи в цех исправьте</b>
+            <p v-for="msg in tech.stops" :key="msg">{{msg}}</p>
+            <button type="button" class="btn btn--sm" @click="workstation.close();specScope='one';tab='bom'">Состав изделия</button>
+          </div>
+          <div v-if="tech?.advice?.length" class="review-card"><b>Комплектация предварительная</b>
+            <p v-for="m in tech.advice" :key="m">{{m}}</p>
+          </div>
         <p v-if="draftError" role="alert" class="alert alert--error stage-err">{{ draftError }}</p>
         <p v-if="error" class="alert alert--error stage-err">{{ axisMessage(error) }} <strong>{{ solution(error) }}</strong>
           <button v-if="lastGood" type="button" class="btn btn--sm btn--ghost" @click="restoreGood(); workstation.close()" title="Вернуть последнюю конструкцию, которая рассчиталась">↺ Вернуть как было</button>
@@ -652,16 +585,27 @@ export default {
                     <button v-if="!orderLocked" type="button" class="btn btn--sm" @click="reviewGrid">Изменить сетку</button>
                   </div>
                 </template>
+              <template v-else-if="needsReview(row.text)">
+                <b>Подтвердить комплектующие · {{reviewCountFor(row.text)}} поз.</b>
+                <p>У деталей стоит «Ориентир». Сверьте с поставщиком артикул, единицу и цену. Для фурнитуры проверьте нагрузку. Исправьте только расхождения, затем выберите «Подтверждено» в колонке «Данные».</p>
+                <details><summary>Как это указано в расчёте</summary>{{row.text}}</details>
+              </template>
+              <template v-else-if="padReview(row.text)">
+                <b>Проверить подкладки под стеклопакет</b>
+                <p>{{padHint(row.text)}}</p>
+              </template>
                 <template v-else>
                   <b>{{row.text.includes('[j:') ? 'Стык · '+row.text.split('] ').slice(1).join('] ') : row.text}}</b><p>{{issueHelp(row.text)}}</p>
                 </template>
                 <div class="review-links">
                   <template v-if="!row.a">
-                  <button type="button" class="btn btn--sm" @click.stop="fixIssue(row.text)">{{issueAction(row.text)[1]}}</button>
+                <a v-if="needsReview(row.text) && settingsFor(row.text).length" class="btn btn--sm" :href="settingsFor(row.text)[0].href" target="_blank" rel="noopener">Сверить позиции ↗</a>
+                <a v-if="padReview(row.text) && manualRef?.key==='AWD65' && manualRef.url" class="btn btn--sm" :href="manualRef.url+'#page=28'" target="_blank" rel="noopener">Схема подкладок · стр. 28 ↗</a>
+                  <button type="button" :class="needsReview(row.text)||padReview(row.text)?'link-btn':'btn btn--sm'" @click.stop="fixIssue(row.text)">{{issueAction(row.text)[1]}}</button>
                   <button v-if="issueSel(row.text)!=null && issueAction(row.text)[0]!=='draw' && issueAction(row.text)[0]!=='price'" type="button" class="btn btn--sm" @click="workstation.close(); goIssue(row.text)">Показать на чертеже</button>
                   </template>
                   <button v-else type="button" class="link-btn" :aria-expanded="!!expandedChecks[row.text]" @click="expandedChecks[row.text]=!expandedChecks[row.text]">{{expandedChecks[row.text]?'Скрыть расчёт':'Условия расчёта'}}</button>
-                <a v-for="link in settingsFor(row.text)" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
+                <a v-for="link in (needsReview(row.text)?[]:settingsFor(row.text))" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
                 </div>
                 <div v-if="row.a && expandedChecks[row.text]" class="review-more">
                   <b>{{facInfo(row.a,row.a.check.j)}}</b>
@@ -675,6 +619,87 @@ export default {
               </article>
               <button v-if="error || draftError || hint" type="button" class="btn" @click="fixIssue(error||draftError||hint)">{{issueAction(error||draftError||hint)[1]}}</button>
               <a v-for="link in settingsFor(error||draftError||hint)" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
+          <div v-if="!orderLocked && !dealer && (canCatalog || canCost) && checkRows.some(r=>needsReview(r.text)||/цен[аыу]|прайс/i.test(r.text))" class="review-note">
+            <span>Изменили справочник?</span>
+            <button type="button" class="btn btn--sm" :disabled="refreshing || busy" @click="refreshAll(false)">{{refreshing?'Обновляю…':'Обновить расчёт'}}</button>
+            <small>Загрузит свежие данные и цены для текущего расчёта.</small>
+          </div>
+          <p v-if="refreshMsg" role="status">{{refreshMsg}}</p>
+              <section v-if="tech" class="alu-tech">
+                <header><strong>{{tech.code}}</strong></header>
+                <alu-nodes :result="result" :key="tech.code+':'+nodeSku" :sku="nodeSku" :sys="curSys.id" :photos="materialPhotos" :cost="canCost" :access="canCatalog&&!dealer"/>
+            <details :open="tech.checks.some(k=>Math.abs(k.actual-k.n)>0.001)" v-if="tech.checks.length">
+              <summary>{{tech.checks.every(k=>Math.abs(k.actual-k.n)<=0.001)?'Количество совпадает по всем проверенным позициям':'Есть расхождения по количеству'}}</summary>
+              <div class="tech-row" v-for="k in tech.checks" :key="k.sku"><span>{{k.sku}}<small>{{k.ref}}</small></span>
+                <b :class="{'tech-stop':Math.abs(k.actual-k.n)>0.001}">Учтено {{k.actual}} шт. · нужно {{k.n}}</b></div>
+            </details>
+            <details><summary>Заполнения, прогиб, раскрой и цены</summary>
+                <div class="tech-facts">
+                  <span>Заполнения<b>{{tech.fills}} шт. · до {{facNum(tech.maxKg)}} кг</b></span>
+                  <span>Ветер · прогиб<b>{{tech.tested? (tech.tested-tech.failed)+' из '+tech.tested+' в допуске':'Нет расчёта'}}</b></span>
+                  <span>Раскрой<b>{{tech.stock}} хлыстов</b></span>
+                  <span>Цены<b>{{tech.est?tech.est+' уточнить':'Цены указаны'}}</b></span>
+                </div>
+                <details v-if="tech.wind">
+                  <summary>Ветер · {{tech.wind.base}} Па и пробный расчёт при {{tech.wind.trial}} Па</summary>
+                  <div class="tech-row"><span>Основной · {{tech.wind.base}} Па<small>Макс. прогиб {{tech.wind.peak}} мм</small></span><b>Превышений · {{tech.failed}} из {{tech.tested}}</b></div>
+                  <div class="tech-row"><span>Для сравнения · −20%<small>Макс. прогиб {{tech.wind.trialPeak}} мм</small></span><b>Превышений · {{tech.wind.failed}} из {{tech.tested}}</b></div>
+                  <small>Пробный ветер не меняет проект, подбор профиля и проверку для цеха. Для объекта уточните высоту, ветровой район и условия местности.</small>
+                </details>
+                <details v-if="['DORO-AWD65-Z','DORO-AWD65-T'].includes(tech.code)" :key="tech.code" @toggle="showCorners($event,tech.code)">
+                  <summary>Закладные рамы и створки · показать сечения</summary>
+                  <img style="display:block;width:100%;max-width:760px;height:auto" alt="Угловые закладные двери Dora AWD 65, лист 2-6 и сечение двери">
+                </details>
+                <div v-if="tech.advice?.length" class="tech-reserve">
+                  <details v-if="tech.reserve?.length">
+                    <summary>Резерв на изделие · +{{facNum(tech.reserveCost)}} ₸</summary>
+                    <div v-for="row in tech.reserve" :key="row.sku" class="tech-row">
+                      <span>{{row.sku}} · {{row.n}} {{row.unit}}<small>{{row.source}}</small></span><b>{{facNum(row.amount)}} ₸</b>
+                    </div>
+                    <small>Условно 1 000 ₸ за деталь или комплект без цены. Резерв не входит в заказ, закупку и раскрой. Уточните количество и размеры по образцу.</small>
+                  </details>
+                  <small>Можно сохранить и продолжить расчёт. До изготовления сверьте узел.</small>
+                </div>
+                <details>
+                  <summary>Пример другой системы · {{referenceFor(tech.code).name}}</summary>
+                  <p>{{referenceFor(tech.code).detail}}</p>
+                  <a :href="referenceFor(tech.code).url" target="_blank" rel="noopener noreferrer">Открыть пример ALUTECH ↗</a>
+                  <small>Пример другой системы. Артикулы, размеры, нагрузки и сверление из него не переносятся.</small>
+                </details>
+                <p v-for="m in tech.notes" :key="m">{{m}}</p>
+            </details>
+                <small>На одно изделие. Перед выпуском технолог проверяет проект, опоры, крепления и допустимые нагрузки.</small>
+                <div class="tech-actions">
+                  <button class="btn btn--sm btn--primary" type="button" v-if="!orderLocked" :disabled="toolOff||trying" @click="compareTech">{{trying?'Пересчёт…':'Сравнить варианты'}}</button>
+                  <button type="button" class="btn btn--sm" @click="workstation.close();specScope='one';tab='joints'">Стыки</button>
+                  <button type="button" class="btn btn--sm" @click="workstation.close();specScope='one';tab='cuts'">Раскрой</button>
+                  <button v-if="c.root.split&&!orderLocked" class="btn btn--sm" type="button" :disabled="toolOff||trying" @click="workstation.close();applyGlassTool('both')">Уравнять пакеты</button>
+                </div>
+                <div class="alu-compare" v-if="techCards.length">
+                  <div v-for="card in techCards" :key="card.title">
+                    <b>{{card.title}}</b>
+                    <template v-if="card.item">
+                      <strong>{{money(card.item.metrics.price)}}</strong>
+                      <small>{{card.item.title||card.reason}} · {{card.item.metrics.qty}} шт.</small>
+                      <small>За изделие · {{facNum(card.item.metrics.weight)}} кг · {{facNum(card.item.metrics.profile)}} м реза · {{card.item.metrics.stock}} хл.</small>
+                      <small>{{card.item.metrics.tested?'Прогиб до '+Math.round(card.item.metrics.util*100)+'% допуска':'Нет оценки ветра'}}</small>
+                      <small v-if="card.item.metrics.stops" class="tech-stop">Проверить до цеха</small>
+                      <small v-if="card.item.detail">{{card.item.detail}}</small>
+                      <small v-if="card.item.caution">{{card.item.caution}}</small>
+                      <button type="button" v-if="card.item.out" class="btn btn--sm" :disabled="trying||toolOff||orderLocked" @click="useTech(card.item)">Применить</button>
+                    </template>
+                    <small v-else>{{card.reason}}</small>
+                  </div>
+                </div>
+                <small v-if="techMsg" role="status">{{techMsg}}</small>
+                <div class="tech-row" v-for="item in proposals" :key="item.title">
+                  <span><b>{{item.title}}</b><small>{{item.detail}}</small>
+                    <small>{{item.stock}} хлыстов · {{item.fills}} заполнений · {{item.failed}} превышений · {{item.change>0?'+':''}}{{facNum(item.change)}} ₸</small>
+                    <small v-if="item.caution">{{item.caution}}</small>
+                  </span><button type="button" class="btn btn--sm" :disabled="trying||toolOff||item.disabled" @click="useTech(item)">Применить</button>
+                </div>
+              </section>
+              <manuals ref="manualRef" :key="curSys?.code" v-if="isAluSystem" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
             </template>
             <div v-else-if="panel==='axes' && axisModel" class="axis-editor">
               <label>Ось на виде изнутри
@@ -874,7 +899,7 @@ export default {
             </template>
           </div>
         </dialog>
-        <button v-if="tech" type="button" class="fg-issues no-print" :class="{'fg-error':tech.stops.length}" @click="openNode('')">Технолог · {{tech.stops.length?'Проверить '+tech.stops.length:tech.advice?.length?'Оценка':'Проверка'}} · {{issueCount}} ›</button>
+        <button v-if="tech" type="button" class="fg-issues no-print" :class="{'fg-error':tech.stops.length}" @click="openNode('')">{{tech.stops.length?'До цеха · исправить':issueCount?'Проверить · '+issueCount:tech.advice?.length?'Уточнить комплект':'Детали расчёта'}} ›</button>
         <button v-else-if="issueCount" type="button" class="fg-issues no-print" :class="{'fg-error':error || draftError}" @click="showPanel('issues')" aria-live="polite">{{error || draftError?'Ошибка расчёта':result?.warnings?.length?'⚠ Замечания':'Подсказка'}} · {{issueCount}} ›</button>
         <button v-else-if="legacyJoint" type="button" class="fg-issues no-print" @click="openJointModal(legacyJoint.key)">СП-Н · выбрать {{legacyJoint.sku}} ({{legacyJoint.gap}} мм) ›</button>
         <div v-if="fullView" class="focus-bar">
@@ -7745,6 +7770,14 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     const workstation=ref(null), panel=ref('size'), nodeEdit=ref(false);
     const tech=computed(()=>result.value && !error.value&&!stale.value&&!busy.value&&result.value?.alu_review?.code===curSys.value?.code?result.value?.alu_review:null);
     const nodeSku=ref('');
+    const manualRef=ref(null);
+    watch(manualRef,m=>{if(m?.key==='AWD65' && result.value?.warnings?.some(padReview))m.refresh();});
+    const reviewCountFor=w=>result.value?.unconfirmed?.articles?.length || w.match(/(\d+) поз/)?.[1] || reviewItems(w,result.value).size;
+    function padHint(w){
+      const n=w.match(/(\d+) точ/)?.[1];
+      return n && w.includes('одна подкладка на точку') ?
+        w.split(' · ')[0]+' · учтено по одной подкладке на точку. Всего точек — '+n+'. По листу 4-2 проверьте толщину и расположение опорных и дистанционных подкладок.' : w;
+    }
     function openNode(sku){nodeSku.value=sku;showPanel('issues')}
     const techCards=computed(()=>tech.value&&!trying.value&&techMsg.value?rankOptions(metrics(result.value),proposals.value):[]);
     const proposals=ref([]),trying=ref(false),techMsg=ref('');
@@ -7819,15 +7852,16 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       else c.value.extras=item.out.extras;
       proposals.value=[];workstation.value.close();
     }
-    const issueCount=computed(()=>Number(!!error.value)+Number(!!draftError.value)+Number(!!hint.value&&!error.value)+checkRows.value.length);
+    const issueCount=computed(()=>Number(!!error.value)+Number(!!draftError.value)+Number(!!hint.value&&!error.value)+issueCards.value.length);
     function showPanel(which){
+      if(which==='issues') refreshMsg.value='';
       sizeText.width=sizeText.height=null;
       sizeNote.value='';
       panel.value=which;
       grid.whole=!c.value.root?.join && (!c.value.root?.split || !targets.value.length || !!error.value);
       grid.note='';
       if (!workstation.value.open) workstation.value.showModal();
-      nextTick(()=>{workstation.value.querySelector('.fg-content').scrollTop=0;});
+      nextTick(()=>{const body=workstation.value?.querySelector('.fg-content');if(body){body.scrollTop=0;if(which==='issues' && nodeSku.value)body.querySelector('.alu-tech')?.scrollIntoView({block:'start'});}});
     }
     const dragAllowed=ref(true);
     watch([()=>c.value,()=>c.value?.system_id],()=>dragAllowed.value=true);
@@ -9209,7 +9243,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Доборы и пилястры':' · расширить раму с выбранной стороны'
         }[q.name]||''))}));
     });
-    return { emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

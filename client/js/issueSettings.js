@@ -1,7 +1,40 @@
 // Прямые переходы из быстрого расчёта и сохранённого снимка заказа.
+export const needsReview = w => /Требуется сверка комплектации|Артикулы-ориентиры/i.test(w);
+export const padReview = w => /подкладк|опор[аы].*4-2/i.test(w) && /4-2/.test(w);
+// The warning only prints 12 names. Join the full list to the actual BOM sources.
+export function reviewItems(w,result){
+ const names=result?.unconfirmed?.articles || [];
+ const refs=new Map(), bulk=needsReview(w);
+ for(const b of result?.bom||[]){
+   const src=b.src||{}, kit=src.type==='hw_kit'||src.to?.t==='hw_kits';
+   if(!kit && src.type!=='article' && src.to?.t!=='articles')continue;
+   const id=Number(src.type===(kit?'hw_kit':'article')?src.id:src.to?.id);
+   if(!Number.isSafeInteger(id)||id<=0)continue;
+   const sku=String(b.sku||'').trim(), name=String(b.name||'').trim();
+   const match=bulk ? names.some(n=>n && (kit ? name===n||name.startsWith(n+', ') : (sku||name)===n))
+     || (!names.length && (sku && w.includes(sku) || b.al_est || kit && w.includes(name.replace(/, (чёрный|серебро).*$/,''))))
+     : sku && w.split(/[\s·,]+/).includes(sku);
+   if(match)refs.set((kit?'k':'a')+id,{id,kit});
+ }
+ return refs;
+}
+export function reviewKey(b){
+ const s=b.src||{};
+ if(!['article','hw_kit'].includes(s.type)&&!['articles','hw_kits'].includes(s.to?.t))return '';
+ return (s.type==='hw_kit'||s.to?.t==='hw_kits'?'k':'a')+(['hw_kit','article'].includes(s.type)?s.id:s.to?.id);
+}
+
 export function issueSettings(message,result,systemId,hardwareId,alu=result?.geometry?.material==='alu'){
  const w=String(message||''), links=[];
  const add=(label,path,params)=>links.push({label,href:path+'?'+new URLSearchParams(params)});
+ if(needsReview(w)||padReview(w)){
+   const keys=[...reviewItems(w,result).keys()];
+   if(keys.length){
+     add(padReview(w)?'Сверить подкладку':'Открыть для сверки · '+keys.length,'/catalog/articles',{review:keys.join(','),...(padReview(w)?{pad:1}:{})});
+     return links;
+   }
+   if(needsReview(w))return links;
+ }
  if(alu && /фурнитур|комплект.*(?:кг|AL)|HOPO|VITRUV|петл|цапф|запор|ножниц|удлинител|привод/i.test(w) && !/верхнеподвесная|наружная фрамуга/i.test(w)){
   const id=result?.bom?.find(b=>b.src?.to?.t==='hw_kits' && ((b.sku && w.includes(b.sku)) || (b.name && w.includes(b.name))))?.src.to.id;
   return [{label:'Комплекты фурнитуры AL',href:'/catalog/hw_kits'+(+id>0?'?kit='+Number(id):'')}];

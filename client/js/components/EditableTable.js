@@ -11,6 +11,7 @@ export default {
   name: 'EditableTable',
   props: {
     table: { type: String, required: true },
+    reviewCount: {type:Number,default:0},
     cols: { type: Array, required: true },
     filter: { type: Function, default: null },
     defaults: { type: Object, default: () => ({}) },
@@ -41,6 +42,7 @@ export default {
           <button class="btn btn--ghost btn--xs" @click="expandAll(false)">свернуть все</button>
         </template>
       </div>
+    <p v-if="reviewCount && reviewed && visible.length < reviewCount" class="alert alert--error">Не найдено позиций: {{reviewCount-visible.length}}. Пересчитайте изделие и откройте ссылку заново.</p>
       <div class="table-wrap">
         <table class="table table--dense table--edit table--fit" :style="{'--et-min':minWidth+'px'}">
           <colgroup>
@@ -67,8 +69,9 @@ export default {
                 </div>
               </td>
             </tr>
-            <tr v-for="row in (collapsible && isShut(grp.name) ? [] : grp.rows)" :key="row.id" :class="{ 'is-saved': savedId === row.id, 'is-off': row.active == 0 }">
-              <td v-for="c in shownCols" :key="c.f" :class="{ 'is-wide': c.type === 'text' && (c.w || 80) >= 180, 'is-left': isLeft(c) }">
+            <tr v-for="row in (collapsible && isShut(grp.name) ? [] : grp.rows)" :key="row.id" :class="{ 'review-hit':reviewCount, 'is-saved': savedId === row.id, 'is-off': row.active == 0 }">
+              <td v-for="c in shownCols" :key="c.f" :class="[reviewCount && reviewCell(row,c.f)?.tone, { 'is-wide': c.type === 'text' && (c.w || 80) >= 180, 'is-left': isLeft(c) }]">
+              <small v-if="reviewCount && reviewCell(row,c.f)" class="review-caption">{{reviewCell(row,c.f).label}}</small>
                 <futur-button v-if="table==='hw_articles' && c.f==='name'" :sku="row.sku"/>
                 <span v-if="c.type === 'label'" class="cell-label-text">{{ row[c.f] }}</span>
                 <span v-else-if="c.type === 'render'" class="cell-render" :class="{ 'is-click': c.click }" :title="c.title ? c.title(row) : ''" v-html="c.render(row)" @click="c.click && c.click(row)"></span>
@@ -100,6 +103,20 @@ export default {
   `,
   setup(props, { emit }) {
     const rows = ref([]);
+    const reviewed=ref(false);
+    function reviewCell(row,f){
+      const missing=label=>({tone:'review-missing',label});
+      const check=label=>({tone:'review-verify',label});
+      if(f==='data_status' && row[f]!=='ok')return check('Подтвердить после сверки');
+      if(f==='sku' && !String(row.sku||'').trim())return missing('Уточнить код');
+      if(f==='unit' && !String(row.unit||'').trim())return missing('Указать ед.');
+      if(f==='price'){
+        if(!(Number(row.price)>0))return missing('Уточнить цену');
+        if(+row.price===1000 && /^Временная цена/.test(row.data_source||''))return check('Временная цена');
+      }
+      if(f==='kg_to' && !row.kg_to && ['turn','tilt_turn'].includes(row.opening))return check('Сверить нагрузку');
+      if(f==='sku' && row.data_status==='est')return check('Сверить код');
+    }
     const visible = ref([]);
     const error = ref('');
     const savedId = ref(null);
@@ -110,7 +127,7 @@ export default {
       error.value = '';
       try {
         rows.value = (await api.adminList(props.table + (props.query ? `?${props.query}` : ''))).data;
-        refresh();
+      refresh(); reviewed.value=true;
       } catch (e) {
         error.value = e.message;
       }
@@ -238,6 +255,6 @@ export default {
     const oneLine = (v) => String(v).replace(/\s*\n\s*/g, ' ');
     const isLong = (c) => c.type === 'text' && (c.long || ['name','sku'].includes(c.f));
     const isLeft = (c) => !!c.left || c.f === 'system_id' || c.label === 'Система';
-    return { minWidth, undoBar, undo, oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, hasActive, shownCols, colPct, isShut, toggleGrp, expandAll };
+    return { reviewCell, reviewed, minWidth, undoBar, undo, oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, hasActive, shownCols, colPct, isShut, toggleGrp, expandAll };
   },
 };

@@ -8526,3 +8526,16 @@ html:has(.desk-find),main:has(.desk-find){scrollbar-gutter:stable}
 .staff-row>div:nth-child(4):before{content:"Месяц · "}
 .staff-row>div:nth-child(5):before{content:"Цех · "}
 }
+
+.review-note{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:8px 10px;border-radius:7px;background:var(--c-primary-soft);font-size:13px}
+.review-note a{font-weight:600;color:var(--c-primary)}
+.material-check h3{font-size:14px;margin:14px 0 6px}
+.material-check .table--edit td{vertical-align:middle}
+.material-check .review-caption{display:block;font-size:11px;font-weight:600;line-height:1.2;margin-bottom:3px;white-space:normal}
+@media screen{
+.spec-t--bom tr.review-hit>td,.material-check tr.review-hit>td{background:color-mix(in srgb,var(--c-primary) 6%,var(--c-surface))}
+.spec-t--bom tr.review-hit>td:first-child,.material-check tr.review-hit>td:first-child{box-shadow:inset 3px 0 var(--c-primary)}
+.spec-t--bom tr.review-hit>td.spec-t__sku,.material-check tr.review-hit>td.review-verify{background:#fff1cf!important;color:#804300}
+.material-check tr.review-hit>td.review-missing{background:#ffe5df!important;color:#9c2816}
+.material-check td:is(.review-missing,.review-verify) :is(input,textarea,select){background:white;color:#192637;border:1px solid currentColor;border-radius:4px}
+}

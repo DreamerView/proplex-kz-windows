@@ -125,14 +125,14 @@ export default {
     <section class="card cat-card">
       <header class="cat-head">
         <span class="cat-head__i" v-html="ICONS[table]"></span>
-        <div class="cat-head__t"><h2 :title="TABS[table].lead">{{ TABS[table].title }}</h2></div>
+        <div class="cat-head__t"><h2 :title="TABS[table].lead">{{ reviewMode ? 'Сверка комплектации' : TABS[table].title }}</h2></div>
         <select v-if="table==='prices'" aria-label="Настройки материалов" class="catalog-jump" value="" @change="$router.push('/catalog/'+$event.target.value)">
           <option disabled value="">Настройки материалов</option>
           <optgroup v-for="group in TAB_GROUPS.slice(1)" :label="group.t" :key="group.t">
            <option v-for="k in group.k" :key="k" :value="k">{{ TABS[k].title }}</option>
           </optgroup>
         </select>
-        <template v-if="['prices','systems','articles'].includes(table)">
+        <template v-if="!reviewMode && ['prices','systems','articles'].includes(table)">
          <button class="btn btn--ghost btn--xs" type="button" @click="$refs.thresholds.showModal()">Остатки ПВХ</button>
          <dialog class="pvc-thresholds" ref="thresholds" @keydown.stop>
           <div class="price-head"><b>Полезный остаток ПВХ, мм</b><button type="button" class="btn btn--sm" @click="$refs.thresholds.close()">Готово</button></div>
@@ -142,9 +142,22 @@ export default {
         </template>
       </header>
       <!-- Система — строкой сверху: бренды, под ними системы выбранного бренда -->
-      <system-tree v-if="table === 'articles' || table === 'addons'" bar v-model="sysFilter" :systems="lookups.systems" :items="sysItems"
+      <system-tree v-if="(!reviewMode && table === 'articles') || table === 'addons'" bar v-model="sysFilter" :systems="lookups.systems" :items="sysItems"
                    :all-label="table === 'addons' ? 'Все доборы' : 'Все'"/>
-      <price-tree v-if="table==='prices'"/>
+        <div v-if="reviewMode" class="material-check">
+          <div class="review-note">
+            <strong>{{reviewCodes.size}} поз. из расчёта</strong>
+            <span>Оранжевый — сверить с поставщиком. Красный — заполнить или уточнить.</span>
+            <router-link to="/catalog/articles">Весь справочник</router-link>
+          </div>
+          <p v-if="$route.query.pad" class="small">Лист 4-2 · проверьте тип, толщину и расположение подкладок. Эта таблица не подтверждает схему установки.</p>
+          <p class="small">Если код верный, оставьте его. Сверьте единицу, цену и применимость. Для фурнитуры проверьте нагрузку. После сверки измените «Данные». Правки сохраняются в общем справочнике при выходе из поля. Вернитесь в расчёт и пересчитайте изделие.</p>
+          <section v-for="group in reviewGroups" :key="group.table">
+            <h3>{{group.title}} · {{group.ids.size}}</h3>
+            <editable-table edit-only :table="group.table" :cols="group.cols" :filter="group.filter" :review-count="group.ids.size" @changed="group.table==='articles' && patchLookup('articles',$event)"/>
+          </section>
+        </div>
+        <price-tree v-else-if="table==='prices'"/>
       <template v-else-if="table === 'articles'">
         <div class="cat-tools">
           <select v-model="roleFilter"><option value="">Все роли</option><option v-for="r in ROLES.filter((x) => !x.v.startsWith('reinf_'))" :key="r.v" :value="r.v">{{ r.t }}</option></select>
@@ -1433,7 +1446,17 @@ export default {
     ];
 
     watch(table,t=>{ if(t==='prices'||initiated)return;initiated=true; loadLookups('systems', 'brands', 'suppliers', 'hardware', 'articles', 'reinf_catalog', 'hw_catalogs', 'hw_options'); loadMosqSys(); loadFix(); },{immediate:true});
-    return { DEALER_DEF, TAB_GROUPS, ICONS, SILL_ROLES, ADDON_KINDS, SILL_SVG_PLAN: SLOPE_PLAN, SILL_SVG_SECT: SILL_SECTION, sysItems, addonKind, addonKindCount, kindIcon, addonKindDefaults,
+    const reviewMode=computed(()=>table.value==='articles' && !!route.query.review);
+    const reviewCodes=computed(()=>new Set(String(route.query.review||'').split(',').filter(k=>/^[ak][1-9]\d*$/.test(k))));
+    const reviewGroups=computed(()=>[
+      ['articles','Материалы','a',articleColsBase,['sku','name','unit','price','currency','data_status','data_source']],
+      ['hw_kits','Фурнитура AL','k',kitCols,['sku','brand','name','kg_to','price','price_black','data_status','data_source']]
+    ].map(([table,title,prefix,base,fields])=>{
+      const ids=new Set([...reviewCodes.value].filter(k=>k.startsWith(prefix)).map(k=>+k.slice(1)));
+      const cols=fields.map(f=>({...base.find(c=>c.f===f),more:false}));
+      return {table,title,ids,cols,filter:row=>ids.has(+row.id)};
+    }).filter(g=>g.ids.size));
+    return { reviewMode, reviewGroups, reviewCodes, DEALER_DEF, TAB_GROUPS, ICONS, SILL_ROLES, ADDON_KINDS, SILL_SVG_PLAN: SLOPE_PLAN, SILL_SVG_SECT: SILL_SECTION, sysItems, addonKind, addonKindCount, kindIcon, addonKindDefaults,
       lamFilterSys, palette, loadColors, accPalette, loadAccColors, sillCols, sillSort, sillPrice,
       HW_PARTS, hwPart, supImport, shownArticles, artTotal, bulkSup, assignSup, importPrices, TABS, table, sysFilter, roleFilter, supFilter, q, systemsOpt, suppliersOpt, articleFilter, ROLES, artCount, sysIdFilter, brandTree, brandOpen, toggleBrand, pickBrand, roleChips, lookups, loadLookups, SLOT_LABELS, hwOptCodes, tryF, tryRes, runTry,
       reinfMode, reinfSys, matchRole, matchPreview, matchAll, matchHidden, previewCode, secName,

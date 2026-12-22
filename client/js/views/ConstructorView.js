@@ -9,7 +9,7 @@ import {expanderPreview} from '../profileIcons.js';
 import {hasThickSide,funke70,jointFits,sameBlockSeries} from '../connectorSections.js';
 import { planBars } from '../cutPlan.js';
 import QuickGrip, {GripSummary} from '../components/QuickGrip.js';
-import {issueSettings} from '../issueSettings.js';
+import {issueSettings,needsReview,padReview,reviewItems,reviewKey} from '../issueSettings.js';
 import ExtraSeal from '../components/ExtraSeal.js';
 import ProplexViewer from '../components/ProplexViewer.js';
 import MaterialPhoto from '../components/MaterialPhoto.js';
@@ -2493,11 +2493,16 @@ export default {
             </template>
             <button type="button" class="link-btn" @click="specScope=scopeNow; tab='cuts'">Раскрой и остатки ›</button>
           </div>
+          <div v-if="bomReview && scopeNow==='one'" class="review-note no-print">
+            <span>{{reviewRefs.size?'Выделено для сверки · '+reviewRefs.size:'Нет привязки к справочнику. Пересчитайте изделие.'}}</span>
+            <a v-for="link in settingsFor(bomReview)" :key="link.href" :href="link.href" target="_blank" rel="noopener">{{link.label}} ↗</a>
+            <button type="button" class="link-btn" @click="bomReview=''">Снять выделение</button>
+          </div>
           <table class="spec-t spec-t--bom">
             <thead><tr><th>Фото</th><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r">Расход</th><th>Ед.</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
             <tbody v-for="g in bomGroups" :key="g.name">
               <tr class="spec-t__grp"><td colspan="7">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? money(g.cost) : '' }}</td></tr>
-              <tr v-for="b in g.rows" :key="b.key" :class="{ 'is-noprice': b.no_price }"
+              <tr v-for="b in g.rows" :key="b.key" :class="{ 'review-hit':markedPart(b), 'is-noprice': b.no_price }"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
                 <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
                 <td class="spec-t__sku"><button type="button" class="alu-node-link no-print" v-if="tech&&scopeNow==='one'&&b.sku&&b.src?.type!=='labor'" @click.stop="openNode(b.sku)" title="Узел и детали">↗</button>{{ b.sku }} <small v-if="b.provisional && canCost" title="Условная цена. Нажмите на цену для замены." style="color:#925709">≈ оценка</small></td>
@@ -5277,8 +5282,13 @@ export default {
     });
     // ----- Предупреждения с элементом: красная подсветка и переход -----
     const priceJump=ref(null),issueSku=ref('');
+    const bomReview=ref('');
+    const reviewRefs=computed(()=>bomReview.value?reviewItems(bomReview.value,result.value):new Map());
+    watch([tab,result],()=>{if(tab.value!=='bom'||!result.value)bomReview.value='';});
+    const markedPart=b=>scopeNow.value==='one' && reviewRefs.value.has(reviewKey(b));
     watch(tab,v=>{if(v!=='hw')issueSku.value='';});
     function issueAction(w){
+      if(needsReview(w)||padReview(w))return ['reviewBom','Показать в составе'];
       if(isAluSystem.value && !/верхнеподвесная|наружная фрамуга/i.test(w) && /HOPO|VITRUV|комплект.*(?:кг|AL)|фурнитур|петл|цапф|запор|ножниц/i.test(w) && !/цен[аыу]|прайс|стоимост/i.test(w))return ['aluKit','Проверить комплект AL'];
       if(/^Ручка\s+\d+/i.test(w))return ['hw','Проверить смещение ручки'];
       const joint=w.match(/\[(j:[\d.]*:\d+)\]/)?.[1];
@@ -5377,7 +5387,8 @@ export default {
     }
     function issueHelp(w){
       if(/Петли выбраны отдельно/i.test(w))return 'Сверьте цвет петель с комплектом. Для разных цветов уточните цену у поставщика.';
-      if(/артикулы-ориентиры/i.test(w))return 'Сверьте список с прайсом поставщика и исправьте артикулы и цены в справочнике.';
+      if(needsReview(w))return 'Статус «Ориентир». Сверьте код, единицу и цену с поставщиком. Исправьте расхождения и только после проверки выберите «Подтверждено» в колонке «Данные».';
+      if(padReview(w))return 'Сверьте число точек, тип и толщину подкладок по листу 4-2. Ввод цены не подтверждает схему установки.';
       if(w.includes('[j:'))return 'Откройте именно этот стык. Общий размер сохранится, изменится размер крайнего блока.';
       if(w.includes('верхнеподвесная'))return 'Ручка снизу из помещения. Уточните монтажный зазор и допустимую массу по каталогу.';
       if(w.includes('Ламбри'))return 'Проверьте фактическую массу в карточке заполнения 24 мм.';
@@ -5391,6 +5402,12 @@ export default {
       if(target==='levels')return ctxLevels();
       if(target==='size')return showPanel('size');
       workstation.value.close();
+      if(target==='reviewBom'){
+        specScope.value='one';tab.value='bom';bomReview.value=w;
+        await nextTick();
+        document.querySelector('.spec-t--bom .review-hit')?.scrollIntoView({block:'center'});
+        return;
+      }
       if(target==='lambri'){window.open('/catalog/glass?group=lambri','_blank','noopener');return;}
       if(target==='joint')return openJointModal(arg);
       if(target==='awning'){
@@ -9192,7 +9209,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Доборы и пилястры':' · расширить раму с выбранной стороны'
         }[q.name]||''))}));
     });
-    return { emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

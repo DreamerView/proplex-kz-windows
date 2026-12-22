@@ -262,16 +262,6 @@ export default {
             <label class="check check--sm bar-check"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
           </template>
         </div>
-          <nav v-if="!c.item" class="qc-views" aria-label="Вид изделия">
-          <div class="seg seg--xs" title="Сторона просмотра">
-            <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')" aria-label="Изнутри" title="Изнутри"><span class="q-icon" v-html="quickIcons.inside"></span><span>Изнутри</span></button>
-            <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')" aria-label="Снаружи" title="Снаружи"><span class="q-icon" v-html="quickIcons.outside"></span><span>Снаружи</span></button>
-          </div>
-          <div class="seg seg--xs">
-            <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
-            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()" aria-label="Живой"><span class="q-icon" v-html="quickIcons.live"></span><span>Живой</span></button>
-          </div>
-          </nav>
         <div class="ctor-bar__chips qc-ribbon">
           <!-- Параметры изделия (без подписи): вкладка — название и что выбрано; щелчок — окошко с настройками -->
           <div v-if="!c.item" class="ctor-bar__grp ctor-bar__grp--params" role="group" aria-label="Параметры изделия">
@@ -1060,31 +1050,7 @@ export default {
           </button>
         </nav>
         <sketch-import v-if="sketchOpen" :current="c" :catalog="catalog" :adding="adding" @close="sketchOpen=false" @create="createSketch"/>
-        <div class="stage__canvas" @dblclick.self="$refs.mainDrawing?.resetCamera()" :style="cutting?{paddingTop:'46px'}:null" @click.self="pickPane(null)" @pointerdown.capture="blurField">
-          <div v-if="result && !c.shape && !turning && !c.item && !orderLocked && !photo && !free3d" class="fg-tools no-print" role="group" aria-label="Инструменты чертежа" @click.stop @pointerdown.stop>
-            <button v-if="c.root.split && !cutting" type="button" :disabled="toolOff" :aria-pressed="areaStart!==false"
-              title="Область · нажмите на две противоположные угловые ячейки" aria-label="Выделить область стеклопакетов" @click="togglePaneArea">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><path d="M6 11V6h5m2 12h5v-5"/></svg>
-            </button>
-            <button v-if="!cutting && (areaStart!==false || multi.length>1)" style="width:auto;max-width:none;padding:0 7px" type="button" @click="resetPaneArea" aria-label="Сбросить область">
-              {{areaStart===null?'Первый угол':areaStart!==false?'Второй угол':'СП · '+multi.length}} ×
-            </button>
-            <button v-if="c.root.split && !cutting" type="button" :disabled="toolOff||areaStart!==false" :title="'Выровнять ширину СП · '+(multi.length>1?'выбрано '+multi.length:'всё изделие')+' · вертикальные импосты'" @click="applyGlassTool('v')" aria-label="Выровнять ширину стеклопакетов"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg></button>
-            <button v-if="c.root.split && !cutting" type="button" :disabled="toolOff||areaStart!==false" :title="'Выровнять высоту СП · '+(multi.length>1?'выбрано '+multi.length:'всё изделие')+' · горизонтальные импосты'" @click="applyGlassTool('h')" aria-label="Выровнять высоту стеклопакетов"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(90 12 12)" d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg></button>
-            <button type="button" :disabled="toolOff" :aria-pressed="cutting" @click="scissors" :title="cutting?'Отменить деление':'Ножницы · разделить контур через соединитель'" :aria-label="cutting?'Отменить деление':'Ножницы · разделить контур'"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.2 8.2 21 21M8.2 15.8 21 3"/></svg></button>
-            <template v-if="isFacadeSystem && !cutting">
-            <button type="button" @click="showPanel('size')" title="Размеры и сетка фасада" aria-label="Размеры и сетка фасада"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18"/></svg></button>
-            <button type="button" v-if="c.root.split && !c.root.join" class="fg-axis" title="Изменить положение стойки или ригеля" @click="editAxis" aria-label="Оси · переместить или объединить"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h7m-3-3 3 3-3 3m16-3h-7m3-3-3 3 3 3M4 4h16M4 20h16"/></svg></button>
-            <template v-if="targets.length && !error && !stale && !busy">
-              <button type="button" v-if="!hasVoid" @click="quickGrid('v')" title="Разделить выбранные поля пополам по ширине" aria-label="Добавить вертикальную стойку"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3zM12 4v16"/></svg></button>
-              <button type="button" v-if="!hasVoid" @click="quickGrid('h')" title="Разделить выбранные поля пополам по высоте" aria-label="Добавить горизонтальный ригель"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3zM3 12h18"/></svg></button>
-              <button type="button" @click="quickGrid('void')" title="Пустое поле под отдельное окно или дверь" aria-label="Переключить проём и стекло"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V3h14v18"/><path v-if="hasVoid" d="M8 14l7-7m-4 10 5-5"/><path v-else d="M9 12h6m-3-3v6"/></svg></button>
-            </template>
-            <small v-else-if="error||stale||busy" role="status">{{error?'Проверьте расчёт':'Расчёт…'}}</small>
-            </template>
-            <button type="button" v-if="!cutting" title="Быстрые инструменты · 5 действий" aria-label="Быстрые инструменты" @click="fastOpt.note='';fastBox.showModal()"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></svg></button>
-            <small role="status" v-if="cutting||toolBusy||toolNote" style="max-width:340px;white-space:normal" :style="cutting?{pointerEvents:'none'}:null">{{toolBusy?'Проверяю…':toolNote||(cutting?'Сверху — рез ↕ · сбоку — рез ↔':'')}} <button v-if="!toolBusy&&!cutting" type="button" aria-label="Скрыть" @click="toolNote=''">×</button></small>
-          </div>
+        <div id="qc-canvas" class="stage__canvas" @dblclick.self="$refs.mainDrawing?.resetCamera()" :style="fullView && cutting?{paddingTop:'46px'}:null" @click.self="pickPane(null)" @pointerdown.capture="blurField">
           <dialog class="fg-modal fast-panel" ref="fastBox" @click.self="fastBox.close()" @keydown.stop>
             <div class="fg-content">
               <header><strong>Быстрые инструменты</strong><button class="btn btn--sm" type="button" @click="fastBox.close()">Закрыть</button></header>
@@ -1181,7 +1147,7 @@ export default {
           <!-- Что считаем: ПВХ или алюминий — крупно в углу чертежа, чтобы не перепутать -->
           <span v-if="matBadge" class="mat-badge" :class="'mat-badge--' + matBadge.k" :title="matBadge.k === 'alu' ? 'Считается алюминий: ' + matBadge.sys : 'Считается ПВХ-профиль: ' + matBadge.sys">
             {{ matBadge.t }}<small>{{ matBadge.sys }}</small></span>
-          <button type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
+          <button v-if="fullView || c.item" type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
 
           <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
@@ -1611,6 +1577,43 @@ export default {
 
       <!-- Правая панель: итог сверху, ячейка, сохранение -->
       <aside class="panel panel--compact ctor-side" :class="{ 'panel--notips': !vis.tips }">
+          <nav v-if="!c.item" class="qc-views qc-view-dock" @focusin="toolFocus" @focusout="focusHint=null" aria-label="Вид изделия">
+          <div class="seg seg--xs" title="Сторона просмотра">
+            <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')" aria-label="Изнутри" title="Изнутри"><span class="q-icon" v-html="quickIcons.inside"></span><span>Изнутри</span></button>
+            <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')" aria-label="Снаружи" title="Снаружи"><span class="q-icon" v-html="quickIcons.outside"></span><span>Снаружи</span></button>
+          </div>
+          <div class="seg seg--xs">
+            <button type="button" :class="{ 'is-active': free3d }" :aria-pressed="free3d" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
+            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()" :aria-pressed="photo" aria-label="Живой"><span class="q-icon" v-html="quickIcons.live"></span><span>Живой</span></button>
+          </div>
+                    <button type="button" class="qc-expand" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
+          </nav>
+          <teleport :to="fullView?'#qc-canvas':'body'" :disabled="!fullView">
+            <div v-if="!c.item" class="fg-tools no-print" role="group" aria-label="Инструменты чертежа" @focusin="toolFocus" @focusout="focusHint=null" @click.stop @pointerdown.stop>
+            <button  type="button" :disabled="drawOff || cutting || !c.root.split" :aria-pressed="areaStart!==false"
+              title="Область · нажмите на две противоположные угловые ячейки" aria-label="Выделить область стеклопакетов" @click="togglePaneArea">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><path d="M6 11V6h5m2 12h5v-5"/></svg>
+            </button>
+            <button  type="button" :disabled="drawOff || cutting || !c.root.split || areaStart!==false" :title="'Выровнять ширину СП · '+(multi.length>1?'выбрано '+multi.length:'всё изделие')+' · вертикальные импосты'" @click="applyGlassTool('v')" aria-label="Выровнять ширину стеклопакетов"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg></button>
+            <button  type="button" :disabled="drawOff || cutting || !c.root.split || areaStart!==false" :title="'Выровнять высоту СП · '+(multi.length>1?'выбрано '+multi.length:'всё изделие')+' · горизонтальные импосты'" @click="applyGlassTool('h')" aria-label="Выровнять высоту стеклопакетов"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(90 12 12)" d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg></button>
+            <button type="button" :disabled="drawOff" :aria-pressed="cutting" @click="scissors" :title="cutting?'Отменить деление':'Ножницы · разделить контур через соединитель'" :aria-label="cutting?'Отменить деление':'Ножницы · разделить контур'"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.2 8.2 21 21M8.2 15.8 21 3"/></svg></button>
+            <button type="button" :disabled="drawOff || cutting" title="Быстрые инструменты · 5 действий" aria-label="Быстрые инструменты" @click="fastOpt.note='';fastBox.showModal()"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></svg></button>
+            <button v-if="!cutting && (areaStart!==false || multi.length>1)" class="qc-reset-area" type="button" @click="resetPaneArea" aria-label="Сбросить область">
+              {{areaStart===null?'Первый угол':areaStart!==false?'Второй угол':'СП · '+multi.length}} ×
+            </button>
+            <template v-if="isFacadeSystem && !cutting && !drawOff">
+            <button type="button" @click="showPanel('size')" title="Размеры и сетка фасада" aria-label="Размеры и сетка фасада"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18"/></svg></button>
+            <button type="button" v-if="c.root.split && !c.root.join" class="fg-axis" title="Изменить положение стойки или ригеля" @click="editAxis" aria-label="Оси · переместить или объединить"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h7m-3-3 3 3-3 3m16-3h-7m3-3-3 3 3 3M4 4h16M4 20h16"/></svg></button>
+            <template v-if="targets.length && !error && !stale && !busy">
+              <button type="button" v-if="!hasVoid" @click="quickGrid('v')" title="Разделить выбранные поля пополам по ширине" aria-label="Добавить вертикальную стойку"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3zM12 4v16"/></svg></button>
+              <button type="button" v-if="!hasVoid" @click="quickGrid('h')" title="Разделить выбранные поля пополам по высоте" aria-label="Добавить горизонтальный ригель"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3zM3 12h18"/></svg></button>
+              <button type="button" @click="quickGrid('void')" title="Пустое поле под отдельное окно или дверь" aria-label="Переключить проём и стекло"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V3h14v18"/><path v-if="hasVoid" d="M8 14l7-7m-4 10 5-5"/><path v-else d="M9 12h6m-3-3v6"/></svg></button>
+            </template>
+            <small v-else-if="error||stale||busy" role="status">{{error?'Проверьте расчёт':'Расчёт…'}}</small>
+            </template>
+            <small role="status" v-if="cutting||toolBusy||toolNote" style="max-width:340px;white-space:normal" :style="cutting?{pointerEvents:'none'}:null">{{toolBusy?'Проверяю…':toolNote||(cutting?'Сверху — рез ↕ · сбоку — рез ↔':'')}} <button v-if="!toolBusy&&!cutting" type="button" aria-label="Скрыть" @click="toolNote=''">×</button></small>
+          </div>
+          </teleport>
         <section v-if="!c.item" class="qc-tools" @mouseleave="peekTool=null" @focusout="focusTool=null">
           <div class="qc-toolhead"><b>Инструменты</b><small>Правка изделия</small></div>
           <div role="toolbar" aria-label="Работа с изделием" @keydown="stepTool">
@@ -1620,7 +1623,7 @@ export default {
               <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg>
             </button>
           </div>
-          <div class="qc-toolcaption">{{workTools[peekTool ?? focusTool]?.tip || 'Выберите элемент на чертеже'}}</div>
+          <div class="qc-toolcaption">{{workTools[peekTool ?? focusTool]?.tip || (selCell?'Наведите на инструмент':'Выберите элемент на чертеже')}}</div>
         </section>
         <!-- Заказ под замком: изделие можно смотреть и прикидывать, но не сохранять -->
           <div v-if="orderLocked" class="ctor-lock" role="status" :title="lockTitle">
@@ -9042,6 +9045,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       try{return Object.values(layout(JSON.parse(JSON.stringify(cv.root)),cv.width,cv.height));}
       catch{return [{x:0,y:0,w:cv.width,h:cv.height}];}
     });
+    const drawOff=computed(()=>toolOff.value || !!c.value?.shape || turning.value || photo.value || free3d.value);
     const workFill=ref(null), toolIndex=ref(0), peekTool=ref(null), focusTool=ref(null);
     function stepTool(e){
       const i=toolIndex.value, n=workTools.value.length;
@@ -9087,7 +9091,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         tool('Повторить · Ctrl+Y','M15 5L21 11L15 17M21 11H10Q3 11 3 19',canRedo.value,'Нет отменённых действий',redo,undefined,orderLocked.value?'Заказ закрыт':'')
       ];
     });
-    return { workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

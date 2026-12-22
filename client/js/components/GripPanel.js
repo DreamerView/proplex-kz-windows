@@ -1,5 +1,7 @@
 // Смещение в мм от центра, вверх положительно, высота G от нижнего фальца.
+import {GripCuts} from './QuickGrip.js';
 export default {
+ components:{GripCuts},
  props:['kit','locked'],emits:['change'],
  computed:{g(){return this.kit?.grip}},
  methods:{
@@ -15,11 +17,7 @@ export default {
    <button v-for="n in [-150,0,150]" type="button" class="btn" :disabled="locked" @click="set(n)">{{n===0?'По центру':n>0?'↑ 150':'↓ 150'}}</button>
   </div>
   <div v-if="!g.offset">Плюс поднимает ручку, минус опускает. Укажите размер и нажмите Enter.</div>
-  <template v-if="g.plan">
-   <b>{{g.plan.drive}} · {{g.plan.stock}} → {{g.plan.length}} мм</b> · снять сверху {{g.plan.top}} мм, снизу {{g.plan.bottom}} мм.
-   <div>{{g.plan.ext}} {{g.offset>0?'снизу':'сверху'}} · {{g.plan.blank}} → {{g.plan.add}} мм · снять {{g.plan.blank-g.plan.add}} мм. В закупку 1 шт.</div>
-   <div>От низа фальца до стыка привода с удлинителем {{g.plan.joint}} мм, до цапфы удлинителя {{g.plan.pin}} мм.</div>
-  </template>
+  <grip-cuts :diagram="true" v-if="g.plan" :p="g.plan" :offset="g.offset"/>
   <div v-if="g.note" role="status" style="color:#b45309">{{g.note}}</div>
  </section>`
 };

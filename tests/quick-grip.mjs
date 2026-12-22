@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import QuickGrip,{GripSummary} from '../client/js/components/QuickGrip.js';
+import QuickGrip,{GripSummary,GripCuts} from '../client/js/components/QuickGrip.js';
 import {issueSettings} from '../client/js/issueSettings.js';
 const cell=(path,n,offset,plan)=>({path,sash:{n},hw_kit:{hardware_id:7,items:[{sku:'VIL',slot:'ext'}],grip:{offset,plan}}});
 const cells=[cell('',1,100,{ext:'VIL'}),cell('1',2,-50,null),{path:'2'}];
@@ -16,4 +16,12 @@ assert.equal(GripSummary.computed.lines.call({groups:[{r,q:3}]}).length,2);
 assert.deepEqual(issueSettings('Ручка 1 · проверить VIL',r).map(x=>x.href),['/catalog/hardware?sku=VIL&article=42','/hw-kits/7?tab=nodes&node=ext']);
 assert.equal(issueSettings('Нет штапика',r,5)[0].href,'/bases?sys=5&tab=glass');
 assert.deepEqual(issueSettings('Прочее',null),[]);
+for(const offset of [-150,150]){
+ const p={drive:'VGR-3',stock:1320,length:992,top:165,bottom:163,ext:'VIL',blank:500,add:300};
+ const [drive,ext]=GripCuts.computed.rails.call({p,offset});
+ assert.equal(drive.keep+drive.top+drive.bottom,p.stock);
+ assert.equal(ext.top,offset>0?200:0);
+ assert.equal(ext.bottom,offset<0?200:0);
+ assert.equal(ext.top+ext.keep+ext.bottom,p.blank);
+}
 console.log('Quick grip and settings OK');

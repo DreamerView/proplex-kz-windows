@@ -30,33 +30,40 @@ final class GripOffset
         foreach(['swap','remove','add','flip'] as $key)if(!empty($edit[$key]))return $fail('Сначала проверьте и сбросьте ручные правки схемы.');
         $ext=$vhs?'VIL':'XU.400-1U';
         $extra=null;
-        foreach($items as $i)if($i['sku']===$ext && $i['active'] && ($i['art_active']??true)
+        foreach($items as $i)if($i['sku']===$ext && $i['slot']==='ext' && $i['active'] && ($i['art_active']??true)
             && (!$vhs || $i['lock_side']==='handle'))$extra=$i;
         if(!$extra || (int)$extra['locks']!==1)return $fail("Нет активного $ext с одной цапфой.");
         $blank=(float)$extra['part_len'];
-        if($vhs?$blank!=500:!in_array($blank,[396,397]))return $fail("Проверьте длину $ext в каталоге.");
+        if($vhs?$blank!=500:!in_array($blank,[396,396.5,397]))return $fail("Проверьте длину $ext в каталоге.");
+        $cam=(float)$extra['cam_pos'];
+        if(!is_numeric($extra['cam_pos']) || $cam!==($vhs?418.5:55.0))return $fail("Сверьте положение цапфы $ext.");
+        $fromCorner=$vhs?$blank-$cam:$cam;
         $a=$b=0;
+        $hasTopVil=false;
         $base=HwKit::match($items,'tilt_turn',$w,$h,$kg,$codes,[],$p);
         foreach($base['items'] as $r){
             $i=$r['item'];
             if($i['mount_on']==='frame')continue;
             if($i['lock_side']==='corner_th')$a=(float)$i['part_len'];
-            if($i['lock_side']==='corner_bh' || $i['sku']==='VAK')$b=(float)$i['part_len'];
+            if($i['sku']==='VIL' && $i['lock_side']==='top')$hasTopVil=true;
+            // VOK-0 расположен по горизонтали. Плечо со стороны ручки задаёт VAK.
+            if(($i['lock_side']==='corner_bh' && $i['sku']!=='VOK-0') || $i['sku']==='VAK')$b=(float)$i['part_len'];
             if($i['slot']==='ext' && $i['lock_side']==='handle')return $fail('Уже есть удлинитель у ручки.');
         }
-        if(!$a || !$b)return $fail('Не определены оба плеча у ручки.');
+        if(($p['vhext']??'')==='top' && !$hasTopVil)return $fail('VIL у ножниц не помещается. Проверьте ширину.');
+        if($a<=0 || $b<=0)return $fail('Не определены оба плеча у ручки.');
         $g=$center+$offset;
         $up=$offset>0;
         $long=$up?$g:$h-$g;
         $short=$h-$long;
         $best=null;
         // Для VIL 230 — предварительная граница поиска, не допуск VHS.
-        // XU.400-1U: пересечение с архивной версией 396 мм, рубка до 225.
-        $minExt=$vhs?230:$blank-225;
+        // XU.400-1U: UPT 2024 — 396,5 мм, рубка до 200 мм. Учитываем округление базы.
+        $minExt=$vhs?230:max(196.5,$blank-200);
         $maxExt=$vhs?500:396;
         foreach($items as $i){
             $drive=$i['sku'];
-            if(!isset(self::RANGE[$drive]) || !$i['active'] || !($i['art_active']??true) || $i['slot']!=='drive'
+            if(!str_starts_with($drive,$vhs?'VGR-':'XPO.') || !isset(self::RANGE[$drive]) || !$i['active'] || !($i['art_active']??true) || $i['slot']!=='drive'
                 || !HwKit::openingOk($i['opening'],'tilt_turn') || !HwKit::cond((string)$i['opt'],$codes,['opening'=>'tilt_turn']+$p)
                 || !str_starts_with((string)$i['cam_pos'],'g:'))continue;
             [$lo,$hi]=self::RANGE[$drive];
@@ -78,11 +85,13 @@ final class GripOffset
             if(count($cams)!=(int)$i['locks'])continue;
             foreach($cams as $cam)if(!is_numeric($cam) || $g+$cam<$start+15 || $g+$cam>$end-15)continue 2;
             $joint=$up?$start:$end;
-            $pin=$up?$b+($vhs?81.5:55):$h-$a-($vhs?81.5:55);
+            $pin=$up?$b+$fromCorner:$h-$a-$fromCorner;
+            $extTrim=$blank-$add;
+            if($extTrim<0 || $add<=$fromCorner || abs($a+$length+$add+$b-$h)>0.001)continue;
             $score=[abs($top-$bottom),$top+$bottom];
             if($best && $score>=$best)continue;
             $best=$score;
-            $plan=compact('drive','stock','length','top','bottom','ext','blank','add','joint','pin','start','end','g','ffh');
+            $plan=compact('drive','stock','length','top','bottom','ext','blank','add','extTrim','joint','pin','start','end','g','ffh');
             $selected=$i;
         }
         if(!$best)return $fail("Нет варианта с одним $ext для такой высоты. Проверьте размер, диапазон привода и цапфы.");
@@ -90,8 +99,8 @@ final class GripOffset
         $fixed=['opening'=>'tilt_turn','opt'=>'','qty'=>1,'lock_side'=>'handle','w_from'=>null,'w_to'=>null,'h_from'=>null,'h_to'=>null];
         $items[]=$fixed+['_grip'=>$plan,'part_len'=>$plan['length']]+$selected;
         $items[]=$fixed+['_grip'=>$plan,'part_len'=>$plan['add'],'cam_pos'=>(string)abs($plan['pin']-($up?$b:$plan['joint']))]+$extra;
-        $note='Эскиз для оценки. До рубки проверьте концы реек, отверстия, сцепление, ход цапф и ответки. ';
-        $note.=$vhs?'Предел рубки VIL требует подтверждения VHS.':"UPT указывает 396 мм, в базе $blank мм. Сверьте партию XU и направление сцепки.";
+        $note='Эскиз, не карта рубки. Привод принят симметричным. До рубки проверьте концы реек, отверстия, сцепление, ход цапф и ответки. ';
+        $note.=$vhs?'Предел рубки VIL требует подтверждения VHS.':"UPT — 396,5 мм, в базе $blank мм. Предел подрезки 200 мм. Сверьте партию XU и направление сцепки.";
         return $out+compact('plan','note');
     }
 }

@@ -34,7 +34,7 @@ export default {
         <button class="btn dlr-btn" @click="print">Печать / сохранить в PDF</button>
       </div>
 
-      <article class="kp dkp">
+      <article class="kp kp--offer dkp">
         <header class="kp__head">
           <div class="kp__company">
             <div class="kp__logo">{{ (kp.dealer.name || 'К').replace(/[^A-Za-zА-Яа-яЁё]/g, '').charAt(0) || 'К' }}</div>

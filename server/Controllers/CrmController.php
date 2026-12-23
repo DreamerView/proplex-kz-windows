@@ -866,6 +866,7 @@ final class CrmController
             'object' => ObjectController::texts(),
             'date' => $date,
             'valid_until' => date('Y-m-d', strtotime("$date +" . max(1, min(3650, $days)) . ' days')),
+            'validity_days' => max(1, min(3650, $days)),
             'show_weight' => self::setting('show_weight') === '1', 'show_thermal' => self::setting('show_thermal') === '1',
         ];
     }
@@ -917,7 +918,20 @@ final class CrmController
             + ['client' => $o['client'] ? array_intersect_key($o['client'], array_flip(['name', 'contact_person', 'phone', 'type'])) : null,
                'items' => array_map(fn($it) => array_intersect_key($it, array_flip(['id', 'name', 'quantity', 'total_price'])) + ['snapshot' => $it['snapshot'] ? [
                    'description' => $it['snapshot']['description'] ?? [], 'geometry' => $it['snapshot']['geometry'] ?? null,
-                   'totals' => ['breakdown' => array_map($part, $it['snapshot']['totals']['breakdown'] ?? [])]] : null], $o['items'])];
+                   // материал системы и признак ламинации — для текста КП («из алюминиевого профиля», срок на ламинацию)
+                   'system' => ['material' => $it['snapshot']['system']['material'] ?? null],
+                   'totals' => ['laminated' => !empty($it['snapshot']['totals']['laminated']),
+                       'breakdown' => array_map($part, $it['snapshot']['totals']['breakdown'] ?? [])]] : null], $o['items'])];
+        // Клиент открывает ссылку позже: дата КП — день отправки, срок действия считается от него, а не от дня просмотра
+        $q = Database::pdo()->prepare('SELECT MAX(created_at) FROM ' . Database::table('audit')
+            . " WHERE order_id = ? AND entity = 'orders' AND action = 'send' AND summary LIKE 'КП отправлено%'");
+        $q->execute([$id]);
+        if ($sent = $q->fetchColumn()) {
+            $kp['date'] = substr((string)$sent, 0, 10);
+            $kp['valid_until'] = date('Y-m-d', strtotime($kp['date'] . ' +' . (int)$kp['validity_days'] . ' days'));
+            $kp['expired'] = $kp['valid_until'] < date('Y-m-d');
+        }
+        unset($kp['validity_days']);
         $kp['public'] = true;
         return ['data' => $kp];
     }

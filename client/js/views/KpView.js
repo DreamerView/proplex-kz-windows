@@ -16,7 +16,7 @@ export default {
     <p v-if="error" class="alert alert--error">{{ error }}</p>
     <template v-if="!kp"><div v-if="!error" class="muted">Загрузка…</div></template>
     <template v-else>
-      <div class="kp-toolbar no-print">
+      <div class="kp-toolbar no-print" @change="savePrefs">
         <router-link v-if="!kp.public && !kp.draft" :to="'/orders/' + o.id" class="btn btn--ghost">← К заказу</router-link>
         <router-link v-if="kp.draft" to="/calc" class="btn btn--ghost">← К расчёту</router-link>
         <span v-if="kp.draft" class="kp-draft-note" title="Сохраните расчёт в заказ клиента — КП будет на клиента и с номером заказа">Расчёт не сохранён — {{ o.client?.name && o.client.name !== 'Частное лицо' ? 'КП по экрану, без номера заказа' : 'заказчик «Частное лицо»' }}</span>
@@ -24,10 +24,12 @@ export default {
         <label class="check"><input type="checkbox" v-model="showDims"> Размеры на эскизах</label>
         <label class="check" title="Витражи и другие большие изделия — эскиз на всю ширину листа, описание под ним"><input type="checkbox" v-model="bigDraw"> Большие изделия крупно</label>
         <label class="check"><input type="checkbox" v-model="showParts"> Изделие / стекло / сборка / монтаж</label>
+        <label v-if="o.items.length > 1" class="check" title="Таблица в начале КП: все изделия одной строкой — размер, количество, сумма"><input type="checkbox" v-model="showSum" @change="sumSet"> Сводная таблица</label>
+        <label class="check" title="Эскизы меньше — на лист помещается больше изделий"><input type="checkbox" v-model="compact"> Компактно</label>
         <button class="btn" @click="print">Печать / сохранить в PDF</button>
       </div>
 
-      <article class="kp">
+      <article class="kp kp--offer" :class="{ 'kp--compact': compact }">
         <header class="kp__head">
           <div class="kp__company">
             <div class="kp__logo">{{ (c.company_name || 'P').replace(/[^A-Za-zА-Яа-яЁё]/g, '').charAt(0) }}</div>
@@ -44,6 +46,8 @@ export default {
           </div>
         </header>
 
+        <p v-if="kp.expired" class="kp__expired">Срок действия предложения истёк {{ date(kp.valid_until) }}. Цены могли измениться — уточните их у менеджера<template v-if="c.company_phone">: {{ c.company_phone }}</template>.</p>
+
         <section class="kp__to">
           <div><span class="kp__label">Заказчик</span><b>{{ o.client?.name || 'Частное лицо' }}</b>
             <span v-if="o.client?.contact_person">, {{ o.client.contact_person }}</span>
@@ -52,6 +56,16 @@ export default {
         </section>
 
         <p class="kp__intro">{{ intro }}</p>
+
+        <!-- Сводная таблица: все изделия одной строкой — видно состав и суммы до подробных карточек -->
+        <section v-if="showSum && o.items.length > 1" class="kp-sum">
+          <table class="kp-sched">
+            <thead><tr><th class="c">№</th><th>Изделие</th><th class="c">Размер, мм</th><th class="c">Кол-во</th><th v-if="showUnit" class="c">Цена</th><th class="c">Сумма</th></tr></thead>
+            <tbody><tr v-for="(it, i) in o.items" :key="it.id"><td class="c">{{ i + 1 }}</td><td>{{ it.name }}</td><td class="c">{{ sizeOf(it) }}</td><td class="c">{{ it.quantity }}</td>
+              <td v-if="showUnit" class="c">{{ money(it.total_price / it.quantity) }}</td><td class="c">{{ money(it.total_price) }}</td></tr></tbody>
+            <tfoot><tr><td></td><td>Всего<template v-if="areaSum > 0"> · площадь {{ areaSum.toFixed(2).replace('.', ',') }} м²</template></td><td></td><td class="c">{{ o.items_qty }}</td><td v-if="showUnit"></td><td class="c">{{ money(o.items_sum) }}</td></tr></tfoot>
+          </table>
+        </section>
 
         <section v-for="(it, i) in o.items" :key="it.id" class="kp-item" :class="{ 'kp-item--big': kpBig(it) }" :style="kpBig(it) ? { '--kp-h': kpBig(it) } : null">
           <div class="kp-item__num">{{ i + 1 }}</div>
@@ -121,10 +135,21 @@ export default {
         </section>
 
         <footer class="kp__foot">
-          <p>{{ c.kp_footer }}</p>
+          <p v-if="c.kp_footer">{{ c.kp_footer }}</p>
+          <!-- Две подписи: исполнитель и согласие заказчика — подписанное КП можно приложить к договору -->
           <div class="kp__sign">
-            <div>Менеджер: <b>{{ o.manager || '________________' }}</b></div>
-            <div>Подпись ____________ </div>
+            <div class="kp__sign-col">
+              <span class="kp__sign-cap">Исполнитель</span>
+              <b>{{ c.company_name }}</b>
+              <div>Менеджер: {{ o.manager || '________________' }}<template v-if="c.company_phone"> · {{ c.company_phone }}</template></div>
+              <div class="kp__line"><span>Подпись</span><i></i><span>М.П.</span></div>
+            </div>
+            <div class="kp__sign-col">
+              <span class="kp__sign-cap">С предложением согласен</span>
+              <b>{{ o.client?.name && o.client.name !== 'Частное лицо' ? o.client.name : 'Заказчик' }}</b>
+              <div class="kp__line"><span>Подпись</span><i></i></div>
+              <div class="kp__line"><span>Дата</span><i></i></div>
+            </div>
           </div>
         </footer>
       </article>
@@ -135,12 +160,17 @@ export default {
     const router = useRouter();
     const kp = ref(null);
     const error = ref('');
+    // Галочки панели запоминаются в браузере: менеджер настроил вид КП один раз
+    const PREF = 'kp.view';
+    const pref = (() => { try { return JSON.parse(localStorage.getItem(PREF)) || {}; } catch { return {}; } })();
     const showUnit = ref(true);
-    const showDims = ref(true);
+    const showDims = ref(pref.dims ?? true);
+    const showSum = ref(pref.sum ?? false);
+    const compact = ref(pref.compact ?? false);
     /** Из чего изделия в КП: все алюминиевые — «алюминиевого профиля», есть и те и другие — оба, иначе ПВХ. */
     const kpProfile = (items) => { const a = (items || []).map((it) => it.snapshot?.system?.material === 'alu'); return a.length && a.every(Boolean) ? 'алюминиевого профиля' : a.some(Boolean) ? 'ПВХ- и алюминиевого профиля' : 'ПВХ-профиля'; };
     /** Крупное изделие (витраж, портал): эскиз на всю ширину листа, данные — под ним. → высота эскиза (мм) или null. */
-    const bigDraw = ref(true);
+    const bigDraw = ref(pref.big ?? true);
     const kpBig = (it) => {
       const g = it?.snapshot?.geometry;
       if (!bigDraw.value || !g || g.item) return null;
@@ -150,7 +180,24 @@ export default {
     };
     const o = computed(() => kp.value?.order);
     const c = computed(() => kp.value?.company || {});
-    const showParts = ref(false);
+    const showParts = ref(pref.parts ?? false);
+    // «Сводная таблица» запоминается, только когда её переключили сами: иначе решает число изделий
+    let sumOwn = pref.sum != null;
+    const sumSet = () => { sumOwn = true; };
+    function savePrefs() {
+      try { localStorage.setItem(PREF, JSON.stringify({ unit: showUnit.value, dims: showDims.value, big: bigDraw.value, parts: showParts.value, compact: compact.value, ...(sumOwn ? { sum: showSum.value } : {}) })); } catch { /* приватный режим */ }
+    }
+    /** Размер изделия для сводной таблицы: по чертежу, иначе из описания. */
+    const sizeOf = (it) => {
+      const g = it?.snapshot?.geometry;
+      if (g && !g.item && +g.width > 0 && +g.height > 0) return g.width + ' × ' + g.height;
+      return String(it?.snapshot?.description?.size || '').replace(/\s*мм\s*$/, '') || '—';
+    };
+    /** Общая площадь изделий, м² (штучные товары без чертежа не считаются). */
+    const areaSum = computed(() => (o.value?.items || []).reduce((a, it) => {
+      const g = it.snapshot?.geometry;
+      return a + (g && !g.item ? ((+g.width || 0) * (+g.height || 0) / 1e6) * (+it.quantity || 1) : 0);
+    }, 0));
     const hasLam = computed(() => (o.value?.items || []).some((it) => it.snapshot?.totals?.laminated));
     const installSum = computed(() => (o.value?.items || []).reduce((a, it) => a + (+it.snapshot?.totals?.breakdown?.install?.price_total || 0), 0));
     const hasInstall = computed(() => o.value?.items.some((it) => it.snapshot?.description?.extras?.includes('монтаж')));
@@ -242,7 +289,9 @@ export default {
         kp.value = route.params.token ? (await api.publicKp(route.params.token)).data
           : route.params.id ? (await api.kp(route.params.id)).data
             : await (async () => { const d = readDraft(); return draftKp(d, (await api.kpDraft(!!d?.is_object)).data); })();
-        showUnit.value = c.value.kp_show_unit_price !== '0';
+        showUnit.value = pref.unit ?? c.value.kp_show_unit_price !== '0';
+        // сводная таблица сама появляется, когда изделий три и больше (пока менеджер не решил иначе)
+        if (pref.sum == null) showSum.value = (o.value.items || []).length >= 3;
         document.title = (o.value.number ? `КП № ${o.value.number}` : 'КП') + ` — ${o.value.client?.name || 'Частное лицо'}`;
         // Открыли «Печать КП» из меню списка (?print=1) — диалог печати, когда всё нарисовано; в адресе метку убираем
         if (route.query.print) {
@@ -254,7 +303,7 @@ export default {
         error.value = e.message;
       }
     });
-    return { bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, print: () => window.print(),
+    return { showSum, compact, savePrefs, sumSet, sizeOf, areaSum, bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, print: () => window.print(),
       isObj, docTitle, intro, stages, sched, warranty, risks, exclusions, totalRows, pctText };
   },
 };

@@ -143,11 +143,11 @@ final class Control
         if ($u && $u['role'] !== 'admin') throw new \RuntimeException('Этот логин занят сотрудником другой роли');
         if (!$u || !$u['active']) Licence::checkSeat('admin');
         if ($u) {
-            $pdo->prepare('UPDATE ' . Database::table('users') . " SET password_hash = ?, active = 1, role = 'admin' WHERE id = ?")->execute([$hash, $u['id']]);
+            $pdo->prepare('UPDATE ' . Database::table('users') . " SET password_hash = ?, must_change_password = 1, failed = 0, locked_until = NULL, active = 1, role = 'admin' WHERE id = ?")->execute([$hash, $u['id']]);
             Audit::log('users', (int)$u['id'], 'update', "Пароль администратора $login задан поставщиком программы");
             return "Пароль пользователя $login заменён" . ($u['role'] !== 'admin' ? ', роль — администратор' : '');
         }
-        $pdo->prepare('INSERT INTO ' . Database::table('users') . " (login, name, role, password_hash, active) VALUES (?, ?, 'admin', ?, 1)")
+        $pdo->prepare('INSERT INTO ' . Database::table('users') . " (login, name, role, password_hash, active, must_change_password) VALUES (?, ?, 'admin', ?, 1, 1)")
             ->execute([$login, $name !== '' ? mb_substr($name, 0, 120) : 'Администратор', $hash]);
         Audit::log('users', (int)$pdo->lastInsertId(), 'create', "Администратор $login создан поставщиком программы");
         return "Создан администратор $login";
@@ -169,7 +169,7 @@ final class Control
         $pdo = Database::pdo();
         $t = fn(string $n) => Database::table($n);
         if (Licence::managed()) {
-            $out['owner_protocol']=1;
+            $out['owner_protocol']=2;
             $out['site']=parse_url((string)Env::get('APP_URL'),PHP_URL_HOST);
             $try('staff',fn()=> $pdo->query('SELECT id,login,name,role,active FROM '.$t('users')." WHERE role <> 'dealer' ORDER BY name")->fetchAll());
             $try('profiles',fn()=> $pdo->query('SELECT code,name,brand,active FROM '.$t('systems').' ORDER BY brand,sort,id')->fetchAll());

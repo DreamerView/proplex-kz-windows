@@ -208,6 +208,7 @@ $router->add('PUT', '/admin/{table}/{id}', AdminController::update(...));
 $router->add('DELETE', '/admin/{table}/{id}', AdminController::destroy(...));
 
 // Вход и пользователи
+$router->add('PUT', '/company/branding', SystemController::saveBrand(...), 'company');
 $router->add('GET', '/auth/me', fn() => SystemController::me());
 $router->add('POST', '/auth/login', SystemController::login(...));
 $router->add('POST', '/auth/logout', fn() => SystemController::logout());
@@ -374,7 +375,13 @@ try {
         if ($request->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') throw new HttpException('Запрос отклонён: обновите страницу', 403);
         // В .env задан пароль программы (APP_PASSWORD; копия для другой фирмы — docs/ВТОРАЯ-ФИРМА.md): загрузить данные
         // в пустую базу (выгрузка — это команды SQL) может только знающий его — окно входа браузера. Нет пароля — как прежде
-        if ($request->method !== 'GET') Auth::legacy();
+        if ($request->method !== 'GET') {
+            // Для клиентских копий без пароля установки запись запрещена, даже если файл .env отсутствует.
+            $host = strtolower(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]);
+            if ((\App\Licence::managed() || preg_match('/^[a-z0-9-]+-win\.proplex\.kz$/D', $host)) && (string)Env::get('APP_PASSWORD', '') === '')
+                throw new HttpException('Установку выполняет администратор хостинга', 403);
+            Auth::legacy();
+        }
         $router->dispatch($request);
     }
     if ($request->path !== '/health') {
@@ -419,3 +426,4 @@ try {
     error_log((string)$e);
     Response::json(['error' => Env::get('APP_DEBUG') ? $e->getMessage() : 'Внутренняя ошибка сервера'], 500);
 }
+

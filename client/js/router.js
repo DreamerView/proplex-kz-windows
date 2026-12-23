@@ -207,6 +207,7 @@ router.beforeEach(async (to) => {
       return true;
     }
   }
+  if (auth.user?.must_change_password && to.path !== '/login') return {path:'/login'};
   if (to.meta.public) return true;
   if (!auth.user) return { path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} };
   // Сборщик / монтажник — только в своём кабинете (пока не прошёл регистрацию — только её экран, /me);
@@ -247,7 +248,8 @@ window.addEventListener('pw:unauthorized', async () => {
 });
 
 router.afterEach((to, from, failure) => {
-  document.title = `${to.meta.title} — Proplex Windows`;
+  document.title = `${to.meta.title} — ${auth.brand.name || 'Proplex Windows'}`;
   // Страница открылась — подсказка «не загрузилась» больше не нужна (о недоступном сервере — пока вход не проверен, её снимает проверка входа)
   if (!failure && auth.loaded) serverDown('');
 });
+

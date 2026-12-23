@@ -4,11 +4,11 @@ import { api } from './api.js';
 /** Кто вошёл и что ему можно. setup — пользователей ещё нет (вход по общему паролю, нужно создать администратора). */
 // licence — лицензия копии программы (места, оплата, «только просмотр»; mode free — без лицензии); control — открыта ли панель копий;
 // dealer — фирма вошедшего дилера {id, name} (роль «Дилер»; null — не дилер или дилера выключили)
-export const auth = reactive({ loaded: false, user: null, caps: [], setup: false, roles: [], capNames: {}, capGroups: [], modules: {}, licence: null, control: false, dealer: null });
+export const auth = reactive({ brand: {}, loaded: false, user: null, caps: [], setup: false, roles: [], capNames: {}, capGroups: [], modules: {}, licence: null, control: false, dealer: null });
 
 export async function loadMe() {
   const r = await api.me();
-  Object.assign(auth, { loaded: true, user: r.user, caps: r.caps || [], setup: !!r.setup, roles: r.roles || [], capNames: r.cap_names || {}, capGroups: r.cap_groups || [], modules: r.modules || {}, licence: r.licence || null, control: !!r.control, dealer: r.dealer || null });
+  Object.assign(auth, { brand: r.brand || {}, loaded: true, user: r.user, caps: r.caps || [], setup: !!r.setup, roles: r.roles || [], capNames: r.cap_names || {}, capGroups: r.cap_groups || [], modules: r.modules || {}, licence: r.licence || null, control: !!r.control, dealer: r.dealer || null });
   return auth;
 }
 

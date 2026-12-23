@@ -80,7 +80,7 @@ final class Users
             $in['password'] = bin2hex(random_bytes(24));
         }
         $d = self::check($in, true);
-        if ($trustedHash !== null) $d['password_hash'] = $trustedHash;
+        if ($trustedHash !== null) { $d['password_hash'] = $trustedHash; $d['must_change_password'] = 1; }
         // Места по лицензии (панель копий): группа полна — отказ 409
         Licence::checkSeat($d['role'], ($d['role'] === 'worker' ? (string)($in['area'] ?? '') : null) ?: null);
         $cols = array_keys($d);
@@ -88,6 +88,24 @@ final class Users
         $id = (int)Database::pdo()->lastInsertId();
         Audit::log('users', $id, 'create', 'Пользователь ' . $d['name'] . ' (' . (Auth::ROLES[$d['role']][0] ?? $d['role']) . ')');
         return $id;
+    }
+
+    /** Пароль и признак первого входа меняются вместе, только для ещё актуального пароля. */
+    public static function changeOwnPassword(int $id, string $current, string $next): void
+    {
+        $pdo = Database::pdo();
+        $table = Database::table('users');
+        $q = $pdo->prepare("SELECT password_hash FROM $table WHERE id = ? AND active = 1");
+        $q->execute([$id]);
+        $hash = (string)$q->fetchColumn();
+        if (!password_verify($current, $hash)) throw new HttpException('Текущий пароль неверный', 422);
+        if ($next === '' || password_verify($next, $hash))
+            throw new HttpException('Новый пароль должен отличаться от текущего', 422);
+        $d = self::check(['password' => $next], false, $id);
+        $q = $pdo->prepare("UPDATE $table SET password_hash = ?, must_change_password = 0 WHERE id = ? AND active = 1 AND password_hash = ?");
+        $q->execute([$d['password_hash'], $id, $hash]);
+        if ($q->rowCount() !== 1) throw new HttpException('Данные входа изменились. Войдите заново.', 409);
+        Audit::log('users', $id, 'update', 'Сотрудник сменил пароль');
     }
 
     public static function update(int $id, array $in): void

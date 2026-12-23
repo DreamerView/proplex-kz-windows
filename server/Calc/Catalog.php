@@ -654,7 +654,7 @@ final class Catalog
             if ($metal) $a['metal'] = ['qty'=>self::addonSteelQty($a), 'name'=>$metal['name'], 'sku'=>$metal['sku'], 'priced'=>(float)$metal['price']>0, 'default'=>!empty($a['reinf_id'])];
             $addons[] = $a;
         }
-        return [
+        $catalog = [
             // glass_spans — у алюминия: под какие толщины есть штапик (карманы идут с разрывами: 18–22, 23–26, 30–34…)
             'bridge_parts'=>$bridgeParts,
             'systems' => array_map(fn($s) => $s + ['awning'=>isset($outWindows[$s['id']]),'glass_spans' => ($s['code']==='GF50-STD' ? array_map(static fn($mm)=>[$mm,$mm],range(4,62,2)) : $this->glassSpans((int)$s['id']))],
@@ -748,5 +748,26 @@ final class Catalog
                 ...array_combine(['saw_kerf_alu', 'bar_trim_alu', 'bar_trim_end_alu'], CutOptimizer::saw($set, true)),
             ],
         ];
+        if (\App\Licence::restricted()) {
+            $catalog['restricted_profiles'] = true;
+            $ids = array_fill_keys(array_column($catalog['systems'], 'id'), true);
+            foreach (['profile_alts','access','reinf'] as $k) {
+                $map = array_intersect_key((array)$catalog[$k], $ids);
+                $catalog[$k] = is_object($catalog[$k]) ? (object)$map : $map;
+            }
+            foreach (['bridge_parts','bead_fit','addons','seals'] as $k) {
+                $catalog[$k] = array_values(array_filter($catalog[$k], static fn($a) =>
+                    empty($a['system_id']) || isset($ids[$a['system_id']])));
+            }
+            foreach (['default_system_id'=>'window','default_door_system_id'=>'door'] as $k=>$kind) {
+                if (isset($ids[$catalog['settings'][$k]])) continue;
+                $catalog['settings'][$k] = 0;
+                foreach ($catalog['systems'] as $sys) if ($sys['kind'] === $kind) {
+                    $catalog['settings'][$k] = (int)$sys['id'];
+                    break;
+                }
+            }
+        }
+        return $catalog;
     }
 }

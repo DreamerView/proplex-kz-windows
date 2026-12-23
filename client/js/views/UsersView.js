@@ -1,10 +1,10 @@
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api.js';
 import { auth, loadMe } from '../auth.js';
 import { date } from '../format.js';
 
-/** Что делает роль — одной строкой на плитке. */
+/** Что делает роль — одной строкой в списке. */
 const ROLE_ABOUT = {
   admin: 'всё, включая пользователей и обновления',
   manager: 'заказы, клиенты, расчёт, оплаты, документы',
@@ -32,45 +32,26 @@ export default {
         <b>Пользователей ещё нет.</b> Сначала создайте администратора — <router-link to="/login">создать</router-link>. После этого вход по общему паролю отключится,
         каждый сотрудник войдёт под своим логином.
       </div>
-      <p v-if="error" class="alert alert--error">{{ error }}</p>
+      <p v-if="error && !ed" class="alert alert--error">{{ error }}</p>
       <!-- Места по лицензии (копия программы, подключённая к панели копий): занято из лимита по группам -->
-      <div v-if="seats" class="lic-seats">
+      <div v-if="seats && auth.user?.role==='admin'" class="lic-seats">
         <span class="muted small">Места по лицензии:</span>
         <span v-for="x in seats" :key="x.g" class="lic-seat" :class="{ 'is-full': x.limit !== null && x.used >= x.limit, 'is-over': x.limit !== null && x.used > x.limit }"
               :title="x.limit === null ? 'без ограничения' : (x.used > x.limit ? 'больше лимита — новых в эту группу добавить нельзя' : x.used >= x.limit ? 'мест больше нет' : 'свободно: ' + (x.limit - x.used))">
           {{ x.t }} <b>{{ x.used }}</b><template v-if="x.limit !== null"> из <b>{{ x.limit }}</b></template><template v-else> · без ограничения</template></span>
-        <span class="muted small">Уволенный (выключенный) сотрудник место освобождает. Больше мест — у поставщика программы.</span>
+        
       </div>
 
-      <div class="usr__cols">
-        <!-- Список: кто есть -->
-        <section class="card usr-list">
-          <header class="usr-list__head">
-            <b>Сотрудники <small class="muted">{{ list.filter((u) => u.active == 1).length }}</small></b>
-            <button class="btn btn--sm" :disabled="auth.setup" @click="startNew">＋ Пользователь</button>
-          </header>
-          <input v-if="list.length > 8" v-model.trim="q" type="search" class="usr-find" placeholder="Найти: имя или логин">
-          <!-- По ролям: заголовок группы — роль и сколько человек; щелчок по человеку — его карточка справа -->
-          <div v-for="g in listGroups" :key="g.v" class="usr-grp">
-            <div class="usr-grp__h"><span class="usr-ava usr-ava--xs" :class="'usr-ava--' + tone(g.v)">{{ g.t.slice(0, 1) }}</span>{{ g.t }} <small>{{ g.users.length }}</small></div>
-            <button v-for="u in g.users" :key="u.id" type="button" class="usr-row" :class="{ 'is-on': ed && ed.id === u.id, 'is-off': u.active == 0 }" @click="pick(u)">
-              <span class="usr-ava" :class="'usr-ava--' + tone(u.role)">{{ initials(u.name) }}</span>
-              <span class="usr-row__main">
-                <b>{{ u.name }}<small v-if="auth.user && auth.user.id === u.id" class="usr-me">вы</small></b>
-                <small>{{ u.login }} · {{ u.last_login_at ? 'вход ' + date(u.last_login_at) : 'не входил' }}</small>
-                <span v-if="tagsOf(u).length" class="usr-row__tags">
-                  <small v-for="t in tagsOf(u)" :key="t.t" class="usr-own" :class="t.c" :title="t.h || ''">{{ t.t }}</small></span>
-              </span>
-              <span class="usr-row__go" aria-hidden="true">›</span>
-            </button>
-          </div>
-          <p v-if="!list.length && !auth.setup" class="muted small">Пока никого — добавьте первого сотрудника.</p>
-        </section>
-
-        <!-- Карточка: данные, роль, права -->
-        <section v-if="ed" class="card usr-ed">
+      <section class="people-v2">
+        <header class="people-head">
+          <b>Сотрудники · {{visibleUsers.length}}</b>
+          <input v-model.trim="q" type="search" placeholder="Поиск" aria-label="Поиск по имени, логину или роли">
+          <button class="btn btn--sm" :disabled="auth.setup || busy" @click="startNew">＋ Пользователь</button>
+        </header>
+        <section v-if="ed" class="usr-ed" ref="editBlock">
+          <span v-if="error" role="alert" class="text-danger">{{error}}</span>
           <header class="usr-ed__head">
-            <span class="usr-ava usr-ava--lg" :class="'usr-ava--' + tone(ed.role)">{{ initials(ed.name) || '＋' }}</span>
+
             <div><b>{{ ed.id ? ed.name : 'Новый сотрудник' }}</b><small class="muted">{{ ed.id ? 'логин ' + ed.login : 'заполните и нажмите «Создать»' }}</small></div>
             <label v-if="ed.id" class="sw usr-ed__on" title="Отключённый не может войти; его заказы и история остаются">
               <input type="checkbox" v-model="ed.active"><span class="sw__track"></span><span class="sw__t">{{ ed.active ? 'Может входить' : 'Отключён' }}</span></label>
@@ -86,13 +67,12 @@ export default {
           </div>
           <p v-if="ed.role === 'worker' && (!ed.id || pwOpen)" class="muted small usr-note">Это временный пароль: при входе сотрудник задаст свой{{ ed.id ? '' : ', сфотографируется, заполнит данные и загрузит удостоверение' }}.</p>
 
-          <h4 class="usr-h">Роль <small class="muted">— права по умолчанию; ниже их можно поправить</small></h4>
-          <div class="usr-roles">
-            <button v-for="r in roles" :key="r.v" type="button" class="usr-role" :class="{ 'is-on': ed.role === r.v }" :title="ROLE_ABOUT[r.v] || ''" @click="setRole(r.v)">
-              <span class="usr-ava usr-ava--sm" :class="'usr-ava--' + tone(r.v)">{{ r.t.slice(0, 1) }}</span><b>{{ r.t }}</b>
-            </button>
+          <div class="person-role">
+            <label>Роль <select :value="ed.role" @change="setRole($event.target.value)">
+              <option v-for="r in roles" :key="r.v" :value="r.v">{{r.t}}</option>
+            </select></label>
+            <small class="muted">{{ROLE_ABOUT[ed.role]}}</small>
           </div>
-          <p class="muted small usr-role-about">«{{ roleName(ed.role) }}» — {{ ROLE_ABOUT[ed.role] || '' }}</p>
 
           <template v-if="ed.role === 'worker'">
             <h4 class="usr-h">Участок <small class="muted">— какие уроки и итоговый тест он проходит</small></h4>
@@ -132,14 +112,26 @@ export default {
 
           <footer class="usr-ed__foot">
             <span class="muted small">{{ dirty ? 'Есть несохранённые изменения' : (ed.id ? 'Сохранено' : '') }}</span>
-            <button class="btn btn--ghost btn--sm" @click="ed = null; pwOpen = false">Закрыть</button>
+            <button class="btn btn--ghost btn--sm" :disabled="busy" @click="closeEditor">Закрыть</button>
             <button class="btn btn--sm" :disabled="busy || (!!ed.id && !dirty)" @click="save">{{ ed.id ? 'Сохранить' : 'Создать' }}</button>
           </footer>
         </section>
-        <section v-else class="card usr-ed usr-ed--empty">
-          <p class="muted">Выберите сотрудника слева, чтобы поменять роль, права или пароль — или добавьте нового.</p>
-        </section>
-      </div>
+        <div class="people-scroll">
+          <table class="people-list">
+            <thead><tr><th>Сотрудник</th><th>Логин</th><th>Роль</th><th>Доступ</th><th>Последний вход</th></tr></thead>
+            <tbody>
+              <tr v-for="u in visibleUsers" :key="u.id" :class="{'is-on':ed?.id===u.id,'is-off':u.active==0}" @click="pick(u)">
+                <td><button class="link-btn" type="button" :disabled="busy" @click.stop="pick(u)">{{u.name}}</button> <small v-if="u.id===auth.user?.id">вы</small></td>
+                <td>{{u.login}}</td>
+                <td>{{roleName(u.role)}}<small v-for="t in tagsOf(u)" :key="t.t" :title="t.h || ''"> · {{t.t}}</small></td>
+                <td>{{u.active==1?'Разрешён':'Закрыт'}}</td>
+                <td>{{u.last_login_at?date(u.last_login_at):'Не входил'}}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-if="!visibleUsers.length && !auth.setup" class="muted small">{{q?'Никого не нашли':'Добавьте первого сотрудника'}}</p>
+      </section>
 
       <!-- Матрица: что умеет каждая роль -->
       <details class="card usr-mx" :open="mxOpen" @toggle="setMx($event.target.open)">
@@ -184,23 +176,17 @@ export default {
       if (u) pick(u);
     });
 
-    // Список по ролям (в порядке ролей), с поиском по имени и логину
-    const q = ref('');
-    const listGroups = computed(() => {
-      const f = q.value.toLowerCase();
-      const shown = list.value.filter((u) => !f || String(u.name).toLowerCase().includes(f) || String(u.login).toLowerCase().includes(f));
-      const order = roles.value.map((r) => r.v);
-      const out = roles.value.map((r) => ({ v: r.v, t: r.t, users: shown.filter((u) => u.role === r.v) }));
-      const rest = shown.filter((u) => !order.includes(u.role));
-      if (rest.length) out.push({ v: 'other', t: 'Другие', users: rest });
-      return out.filter((g) => g.users.length);
+    const q=ref(''),editBlock=ref(null);
+    const visibleUsers=computed(()=>{
+      const search=q.value.toLowerCase();
+      return list.value.filter(u=>[u.name,u.login,roleName(u.role),u.phone].join(' ').toLowerCase().includes(search));
     });
     /** Пометки человека в списке: участок сборщика, фирма дилера, свои права, отключён. */
     const tagsOf = (u) => [
       u.role === 'worker' && u.area ? { t: u.area === 'install' ? 'монтаж' : 'цех', c: 'usr-own--info' } : null,
       u.role === 'dealer' && u.dealer_name ? { t: u.dealer_name, c: 'usr-own--info' } : null,
       u.caps && !['admin', 'worker', 'dealer'].includes(u.role) ? { t: 'свои права', c: '', h: 'У сотрудника свои права — не как у роли' } : null,
-      u.active == 0 ? { t: 'отключён', c: 'usr-own--off' } : null,
+
     ].filter(Boolean);
     // Таблица прав по ролям и права в карточке — свёрнуты; раскрытие таблицы запоминается
     const mxOpen = ref(localStorage.getItem('usr.mx') === '1');
@@ -215,7 +201,13 @@ export default {
     const snap = (e) => JSON.stringify([e.name, e.login, e.phone, e.role, e.active, e.own, e.password, e.area, e.dealer_id]);
     const dirty = computed(() => !!ed.value && snap(ed.value) !== orig);
 
-    function pick(u) {
+    const discard=()=>!busy.value && (!dirty.value || confirm('Закрыть без сохранения изменений?'));
+    function closeEditor(){
+      if(discard()){ ed.value=null; pwOpen.value=false; error.value=''; }
+    }
+    function pick(u, afterSave=false) {
+      if(!afterSave && (ed.value?.id===u.id || !discard())) return;
+      nextTick(()=>editBlock.value?.scrollIntoView({block:'nearest'}));
       error.value = '';
       pwOpen.value = false;
       ed.value = { id: u.id, name: u.name, login: u.login, phone: u.phone || '', role: u.role, active: u.active == 1, password: '', area: u.area || 'shop',
@@ -223,6 +215,8 @@ export default {
       orig = snap(ed.value);
     }
     function startNew() {
+      if(!discard()) return;
+      nextTick(()=>editBlock.value?.scrollIntoView({block:'nearest'}));
       error.value = '';
       ed.value = { id: null, name: '', login: '', phone: '', role: 'manager', active: true, password: '', own: null, area: 'shop', dealer_id: '' };
       orig = snap(ed.value);
@@ -259,9 +253,9 @@ export default {
         }
         await load();
         const u = list.value.find((x) => x.id === e.id) || list.value.find((x) => x.login === e.login);
-        if (u) pick(u); else ed.value = null;
+        if (u) pick(u,true); else ed.value = null;
       } catch (err) { error.value = msg(err); } finally { busy.value = false; }
     }
-    return { q, listGroups, tagsOf, mxOpen, setMx, capsOpen, capTotal, capCount, auth, list, seats, roles, groups, error, busy, ed, pwOpen, dirty, dealers, ROLE_ABOUT, AREAS, roleCaps, roleName, tone, initials, pick, startNew, has, roleHas, toggle, setRole, save, date };
+    return { q, visibleUsers, editBlock, closeEditor, tagsOf, mxOpen, setMx, capsOpen, capTotal, capCount, auth, list, seats, roles, groups, error, busy, ed, pwOpen, dirty, dealers, ROLE_ABOUT, AREAS, roleCaps, roleName, tone, initials, pick, startNew, has, roleHas, toggle, setRole, save, date };
   },
 };

@@ -70,3 +70,60 @@
 @media (max-width: 760px) {
   .ctl-pay { grid-template-columns: 1fr 1fr; }
 }
+
+
+/* Интерфейс 2. Информация о лицензии не занимает высоту рабочей области. */
+.brand-image { width:36px; height:36px; flex:none; object-fit:contain; box-sizing:border-box; padding:2px; border-radius:8px; background:white }
+.company-heading { min-width:0; overflow-wrap:anywhere; line-height:1.3 }
+.brand .company-heading b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.brand .brand__mark { flex:none }
+.billing-side { font-size:12px; min-width:0; margin-top:-8px }
+.sidebar .billing-link { background:rgba(245,181,71,.12); color:inherit; padding-block:7px; font-size:12px }
+.billing-link .side-nav__icon { flex:none; font-size:16px; font-weight:700 }
+.billing-link .side-nav__txt { white-space:normal; min-width:0; overflow-wrap:anywhere }
+.billing-link .side-nav__txt > * { display:block }
+.billing-link .side-nav__txt > span { max-height:5em; overflow:auto }
+.identity-editor,.identity-controls,.identity-controls label,.version-history>div { display:grid; gap:8px; min-width:0 }
+.identity-editor { grid-template-columns:64px minmax(0,1fr); gap:14px; max-width:560px; margin-top:10px }
+.identity-preview { width:64px; height:64px; border-radius:12px; display:grid; place-items:center; background:var(--c-surface-2); border:1px solid var(--c-border); font-size:24px }
+.identity-preview img { width:58px; height:58px; object-fit:contain }
+.identity-controls input[hidden] { display:none }
+.identity-controls input { width:100%; min-width:0 }
+.identity-controls .btn-row { flex-wrap:wrap }
+.version-history { font-size:13px }
+.version-history summary { cursor:pointer; font-weight:650 }
+.version-history summary small { color:var(--c-muted); margin-left:8px }
+.version-history>div { grid-template-columns:84px 1fr; border-top:1px solid var(--c-border); padding:9px 0 0; margin-top:9px }
+.people-v2 { min-width:0; overflow:hidden; border:1px solid var(--c-border); border-radius:10px; background:var(--c-surface); font-size:13px }
+.people-head { display:flex; align-items:center; gap:8px; padding:8px 10px; flex-wrap:wrap }
+.people-head b { margin-right:auto }
+.people-head input { width:clamp(140px,21vw,250px); height:30px; padding-block:3px; font-size:13px }
+.people-scroll { overflow:auto; max-height:64vh }
+.people-list { width:100%; min-width:620px; border-collapse:separate; border-spacing:0; font-size:13px; line-height:1.35 }
+.people-list th,.people-list td { text-align:left; padding:7px 10px; border-top:1px solid var(--c-border); overflow-wrap:anywhere }
+.people-list :is(th,td)+:is(th,td) { border-left:1px solid var(--c-border) }
+.people-list th { position:sticky; top:0; background:var(--c-surface-2); color:var(--c-muted); font-size:12px; font-weight:600 }
+.people-list td { max-width:260px }
+.people-list td button { text-align:left; white-space:normal; overflow-wrap:anywhere; font-size:inherit; color:inherit; font-weight:600 }
+.people-list tr.is-off,.people-list small { color:var(--c-muted) }
+.people-list tbody tr { cursor:pointer }
+.people-list tbody tr:is(:hover,.is-on) { background:var(--c-wash) }
+.people-list tr.is-on td:first-child { box-shadow:inset 3px 0 var(--c-primary) }
+.people-v2 .usr-ed { gap:9px; padding:12px; border-block:1px solid var(--c-border); scroll-margin-top:72px }
+.people-v2 .usr-ed__head,.people-v2 .usr-ed__foot,.person-role,.person-role label { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.people-v2 .person-role select { height:34px; padding-block:3px; line-height:1.35; font-size:13px; max-width:100% }
+.people-v2 .usr-caps { display:block }
+.people-v2 .usr-cap-g { border:0; border-top:1px solid var(--c-border); border-radius:0; background:none; padding:6px 0; display:flex; flex-wrap:wrap; align-items:center; gap:3px 15px }
+.people-v2 .usr-cap-g > b { flex-basis:100%; margin:0 }
+.people-v2 .usr-cap { margin:0; padding:2px 0 }
+@media (max-width:640px) {
+ .people-head input { order:3; width:100% }
+ .people-list { min-width:0; table-layout:fixed }
+ .people-list :is(th,td) { padding:7px 5px; font-size:12px }
+ .people-list :is(th,td):nth-child(5) { display:none }
+ .people-list :is(th,td):first-child { width:26% }
+ .people-list :is(th,td):nth-child(3) { width:32% }
+ .people-list :is(th,td):nth-child(4) { width:21% }
+ .people-v2 .usr-ed__grid { grid-template-columns:1fr }
+ .identity-editor { grid-template-columns:1fr }
+}

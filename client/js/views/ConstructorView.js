@@ -114,7 +114,8 @@ export default {
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
     <div v-else class="ctor" :class="{ 'qc-fresh':emptyOrder, 'ctor--top': barTop, 'ctor--focus':fullView }">
-      <!-- Левая панель: параметры изделия (компактно, редкие параметры — свёрнуты) --> 
+      <!-- Левая панель: параметры изделия (компактно, редкие параметры — свёрнуты) -->
+ 
       <teleport to="body"><dialog ref="newDialog" class="fg-modal new-product" @keydown.stop>
               <form @submit.prevent="blankSubmit">
                 <header><strong>Новое изделие</strong><button type="button" class="tool" aria-label="Закрыть" @click="newDialog.close()">✕</button></header>
@@ -157,7 +158,8 @@ export default {
               <button type="button" class="tpl-btn__del" title="Удалить шаблон" @click="removeOwn(t)">×</button>
             </div>
           </template>
-        </div> 
+        </div>
+ 
         <div class="qc-business">
             <button v-if="!dealer && !orderLocked" type="button" class="qc-contact" :title="currentClient ? [currentClient.name, currentClient.phone].filter(Boolean).join(' · ') : 'Найти или добавить контрагента'" @click="openDeal('client')">
               <span class="q-icon" v-html="quickIcons.contact"></span>
@@ -756,7 +758,7 @@ export default {
               <strong style="color:#1266aa">Dora · {{ doroInfo.k === 'AWD' ? 'AWD 65' : doroInfo.k==='GOLD'?'45':'CS45' }}</strong>
               <span v-if="doroInfo.valid">Основное заполнение {{ doroInfo.t }} мм · {{ doroInfo.pair[0] }}</span>
               <strong v-else style="color:#b54708">Нет пары для {{ doroInfo.t || '—' }} мм. Выберите {{ doroInfo.mm.join(' / ') }} мм</strong>
-              <button v-if="doroInfo.valid && !dealer && !attachTo" type="button" class="btn btn--sm" style="margin-left:auto;min-height:32px" @click="workstation.close(); openDoro()">Проверить узлы</button>
+              <button v-if="!licensedOnly && doroInfo.valid && !dealer && !attachTo" type="button" class="btn btn--sm" style="margin-left:auto;min-height:32px" @click="workstation.close(); openDoro()">Проверить узлы</button>
             </div>
             <span v-if="doroInfo.valid">По листу 4-1 снаружи / внутри · {{ doroInfo.pair[1] }}</span>
             <div v-if="doroInfo.i >= 3 && doroInfo.k === 'AWD'">{{ doroInfo.i === 3 ? 'Z · внутрь' : 'T · наружу' }} · длины угловых закладных требуют сверки</div>
@@ -1537,7 +1539,8 @@ export default {
             <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()" :aria-pressed="photo" aria-label="Живой"><span class="q-icon" v-html="quickIcons.live"></span><span>Живой</span></button>
           </div>
                     <button type="button" class="qc-expand" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
-          </nav> 
+          </nav>
+ 
           <div class="qc-piece-actions" v-if="!c.item || stripOn" @focusin="toolFocus" @focusout="focusHint=null">
           <button type="button" class="qc-fill-every" aria-label="Все заполнения" v-if="!orderLocked && !c.item" :aria-pressed="!!batch" @click="allFills" title="Выбрать заполнения всех ячеек изделия"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M8 2v12M2 8h12M4 6l2-2M10 6l2-2M4 12l2-2M10 12l2-2"/></svg></button>
                 <button type="button" v-if="stripOn" :disabled="orderLocked||saving||adding" class="qc-copy" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(prodIdx)"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M5 13H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1"/></svg></button>
@@ -2082,7 +2085,8 @@ export default {
                   <client-picker calculation :recent-ids="recentIds" @pick="chooseContact" @cancel="closeDeal"/>
             </section>
             <section v-if="!pickClient && !orderId && (!orderLocked || multiSave)">
-               
+              
+ 
                   <button v-if="!emptyOrder" type="button" class="btn" :disabled="saving||adding" @click="startClean">+ Новый заказ с нуля</button>
                   <small v-if="draftError" role="alert">{{draftError}}</small>
                   <div class="qc-modes">
@@ -2206,10 +2210,10 @@ export default {
               </div>
               <button type="button" class="btn btn--sm btn--ghost" @click="aluDlg = false">✕</button></div>
             <div class="alu-dlg__body">
-              <button v-if="!attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "Dora · Проверка узлов" }}</button>
-              <button v-if="!attachTo && !dealer && !orderId" type="button" class="btn btn--sm btn--ghost" style="min-height:40px" @click="aluTab='check20'">Контроль · 100 изделий</button>
+              <button v-if="!licensedOnly && !attachTo" type="button" class="btn btn--sm" style="min-height:40px" :aria-expanded="aluTab === 'doro'" @click="aluTab = aluTab === 'doro' ? 'door' : 'doro'">{{ aluTab === 'doro' ? '← К шаблонам' : "Dora · Проверка узлов" }}</button>
+              <button v-if="!licensedOnly && !attachTo && !dealer && !orderId" type="button" class="btn btn--sm btn--ghost" style="min-height:40px" @click="aluTab='check20'">Контроль · 100 изделий</button>
               <p v-if="aluTab==='check20'" class="muted small">Выберите один образец с заданной серией и толщиной заполнения. Для проверки правил откройте <a href="/rules/kit" target="_blank">Комплектацию</a>.</p>
-              <doro-check v-if="aluTab === 'doro' && !attachTo" :start="checkStart" />
+              <doro-check v-if="!licensedOnly && aluTab === 'doro' && !attachTo" :start="checkStart" />
               <div v-if="aluTab !== 'doro'" class="seg alu-dlg__tabs">
                 <button v-for="g in aluGroups" :key="g.id" type="button" :class="{ 'is-active': aluTab === g.id }" @click="aluTab = g.id">{{ g.name }} <small>{{ g.n }}</small></button>
                 <button v-if="!attachTo" type="button" :class="{ 'is-active': aluTab === 'shape' }" title="Арки, трапеции, треугольники — глухие фигурные витражи" @click="aluTab = 'shape'">Нестандартные <small>{{ SHAPE_TPLS.length }}</small></button>
@@ -3749,7 +3753,10 @@ export default {
     const aluGroups = computed(() => ALU_GROUPS.map((g) => ({ ...g, n: g.id==='door' && doorSheets.value ? doorSheets.value.length : ALU_TEMPLATES.filter((t) => t.group === g.id).length })));
     // Never pass a catalogue-only choice to the order or its pricing watcher.
     const checkStart = ref(null);
+    // A restricted catalogue must never be supplemented from the offline demo list.
+    const licensedOnly = computed(() => !!catalog.value?.restricted_profiles || Array.isArray(auth.licence?.modules?.systems));
     const checkProfiles = computed(() => {
+      if (licensedOnly.value) return [];
       if (dealer || orderId.value) return [];
       const active = new Set((catalog.value?.systems || []).map(s => s.code));
       return [
@@ -3775,6 +3782,7 @@ export default {
       return doroFit(curSys.value?.code, +g?.thickness);
     });
     function openDoro() {
+      if (licensedOnly.value) return;
       const { k,i,t } = doroInfo.value;
       const root = c.value.root || {};
       let sheet = i;
@@ -3835,7 +3843,7 @@ export default {
         if (aluTab.value === 'doro') aluTab.value = 'door';
       }
     });
-    const aluList = computed(() => aluTab.value==='check20' ? aluSuite : aluTab.value==='door' && doorSheets.value ? doorSheets.value : ALU_TEMPLATES.filter((t) => t.group === aluTab.value).map(t=>{
+    const aluList = computed(() => aluTab.value==='check20' ? (licensedOnly.value ? [] : aluSuite) : aluTab.value==='door' && doorSheets.value ? doorSheets.value : ALU_TEMPLATES.filter((t) => t.group === aluTab.value).map(t=>{
       if(t.id==='aw7' && /^GOLD-45-[WD]$/.test(curSys.value?.code||'')) return {...t,note:'проверьте прогиб 4520 · при превышении выберите 5 секций'};
       if(t.group==='facade' && aluSystemFor('facade')?.code==='GF50-STD')return {...t,note:[t.note,'ригель 2004 · сухарь 4001 · сверить нагрузку'].filter(Boolean).join(' · ')};
       return t;
@@ -9258,7 +9266,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       saveConflict, draftError, draftRestored, dropDraft, onShapeDrag, ctxProf, setProf, machRow, attachTo, attachTitle, openAttach, NG_MATS, newGood, newGoodBrands, openNewGood, saveNewGood, slideHandles, setSlideHandle, fullView, multiU, selUnits, alignUnits, alignMulti, multiM, multiInfo, setMultiLevel, shiftMulti, refreshing, refreshMsg, refreshAll,
       catalog, c, result, error, hint, loadError, busy, stale, geo, massColors, selected, tab, meta, calcId, saving, saveMsg, saveOk, t,
       moreTools, canTrial, openTrial, trial, orderLabel, profileGroups, currentClient, destination, dealDialog, orderInput, orderQuery, matchingOrders, dealOrder, openDeal, showOrders, chooseContact, chooseOrder, closeDeal, clearDeal, dealVisible,
-      longLabels, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, blockGroups, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
+      longLabels, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, blockGroups, licensedOnly, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, doorSheets, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
       addonArt, steelOn, reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,

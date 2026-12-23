@@ -18,6 +18,8 @@ use App\Request;
  */
 final class ControlController
 {
+    private const TASKS = Control::COPY_TASKS + ['user_password'=>'выдать временный пароль'];
+
     private static function t(string $n): string
     {
         return Database::table($n);
@@ -27,6 +29,30 @@ final class ControlController
     public static function ping(Request $r): array
     {
         return Control::receive($r);
+    }
+
+    /** Проверять именно установленный пакет, а не случайный файл, оставшийся на сервере. */
+    private static function compatibleBuild(): ?string
+    {
+        $state = \App\Updater::state();
+        $sha = $state['sha'] ?? '';
+        $migration = '200_owner_password_change.sql';
+        $required = ['database/migrations/' . $migration, 'server/Auth.php', 'server/Users.php',
+            'server/Controllers/SystemController.php', 'server/Control.php', 'client/js/router.js',
+            'client/js/views/LoginView.js', 'client/js/api.js', 'api/index.php'];
+        if (!is_string($sha) || !preg_match('/^[0-9a-f]{40}$/D', $sha) || !empty($state['progress'])
+            || !is_array($state['files'] ?? null) || array_diff($required, $state['files'])) return null;
+        foreach ($required as $file) if (!is_file(BASE_PATH . '/' . $file)) return null;
+        try {
+            $pdo = Database::pdo();
+            $q = $pdo->prepare('SELECT 1 FROM ' . self::t('schema_migrations') . ' WHERE name = ?');
+            $q->execute([$migration]);
+            if (!$q->fetchColumn()) return null;
+            $pdo->query('SELECT must_change_password FROM ' . self::t('users') . ' WHERE 1=0');
+        } catch (\PDOException $e) {
+            return null;
+        }
+        return $sha;
     }
 
     /** Список копий со сводкой. */
@@ -50,15 +76,17 @@ final class ControlController
         return ['data' => $out, 'summary' => $sum, 'heads' => $heads, 'provision'=>(string)Env::get('CONTROL_PROVISION')==='1', 'runner' => Control::runner(), 'tasks' => array_map(self::task(...), $tasks),
             'self' => ['name' => (string)(CrmController::setting('company_name') ?: 'Эта программа'), 'stats' => Control::stats(), 'channel' => \App\Updater::branch()],
             'groups' => array_map(fn($g, $k) => ['g' => $k, 't' => $g[0]], Licence::GROUPS, array_keys(Licence::GROUPS)),
+            'supports_password_change'=>self::compatibleBuild() !== null,
+            'profiles'=>Database::pdo()->query('SELECT code,name,brand FROM '.self::t('systems').' WHERE active=1 ORDER BY brand,name')->fetchAll(),
             'permissions'=>Auth::CAPS, 'roles'=>array_map(fn($x)=>$x[0],Auth::ROLES),
             'sites'=>array_values(preg_grep('/^[a-z0-9-]{2,40}$/D',array_map('trim',explode(',',(string)Env::get('CONTROL_SITES',''))))),
-            'statuses' => Control::STATUSES, 'channels' => Control::CHANNELS, 'copy_tasks' => Control::COPY_TASKS,
+            'statuses' => Control::STATUSES, 'channels' => Control::CHANNELS, 'copy_tasks' => self::TASKS,
             'domain' => (string)Env::get('CONTROL_DOMAIN', ''), 'mail' => (string)Env::get('CONTROL_MAIL_FROM', '') !== ''];
     }
 
     private static function task(array $t): array
     {
-        $t['title'] = Control::COPY_TASKS[$t['kind']] ?? Control::SERVER_TASKS[$t['kind']] ?? $t['kind'];
+        $t['title'] = self::TASKS[$t['kind']] ?? Control::SERVER_TASKS[$t['kind']] ?? $t['kind'];
         return $t;
     }
 
@@ -74,7 +102,7 @@ final class ControlController
             'plan' => $c['plan'], 'seats' => $seats, 'modules' => json_decode((string)($c['modules'] ?? ''), true) ?: [],
             'fee' => (float)$c['fee'], 'currency' => $c['currency'], 'paid_until' => $c['paid_until'], 'grace_days' => (int)$c['grace_days'], 'notice' => $c['notice'],
             'contact_name' => $c['contact_name'], 'contact_phone' => $c['contact_phone'], 'contact_email' => $c['contact_email'], 'note' => $c['note'],
-            'docroot' => $c['docroot'], 'db_name' => $c['db_name'], 'version' => $s['version'] ?? null, 'sha' => $sha,
+            'docroot' => $c['docroot'], 'db_name' => $c['db_name'], 'version' => $s['version'] ?? null, 'ui_release'=>(int)($s['ui_release']??1), 'sha' => $sha,
             'behind' => $sha && $head ? $sha !== $head : null, 'manual' => $s['update']['manual'] ?? null, 'update_error' => (bool)$c['update_error'],
             'update_msg' => $s['update']['error'] ?? null, 'available' => $s['update']['available'] ?? null,
             'last_seen_at' => $c['last_seen_at'], 'online' => $c['last_seen_at'] && strtotime((string)$c['last_seen_at']) > time() - 900,
@@ -91,6 +119,11 @@ final class ControlController
         Control::needOwner();
         $c = Control::copy((int)$p['id']);
         $id = (int)$c['id'];
+        if (isset($r->query['task_status'])) {
+            $s=Database::pdo()->prepare('SELECT status FROM '.self::t('ctl_tasks').' WHERE copy_id=? AND id=?');
+            $s->execute([$id,(int)$r->query['task_status']]);
+            return ['data'=>['status'=>$s->fetchColumn() ?: null]];
+        }
         $q = fn(string $sql) => (function () use ($sql, $id) {
             $s = Database::pdo()->prepare($sql);
             $s->execute([$id]);
@@ -167,6 +200,7 @@ final class ControlController
             $deny=$m['deny']??[];
             if (!is_array($deny) || array_diff($deny,array_keys(Auth::CAPS))) throw new HttpException('Проверьте список прав',422);
             $mods['deny']=array_values(array_unique($deny));
+            $mods['strict_expiry'] = !empty($m['strict_expiry']);
             if (isset($m['systems'])) {
                 $codes=$m['systems'];
                 if (!is_array($codes) || count($codes)>1000) throw new HttpException('Проверьте список систем',422);
@@ -208,31 +242,57 @@ final class ControlController
         Control::needOwner();
         $in = $r->json();
         $d = self::fields($in, true);
+        if (empty($d['paid_until']) || $d['paid_until'] < date('Y-m-d')) throw new HttpException('Укажите срок лицензии не раньше сегодняшнего дня', 422);
+        if (strlen($d['code']) < 2 || $d['domain'] !== $d['code'].'.proplex.kz' || $d['code'] === 'win')
+            throw new HttpException('Укажите отдельный поддомен компании в proplex.kz', 422);
+        if (empty($in['modules']['strict_expiry'])) throw new HttpException('Для новой фирмы укажите ограниченный срок действия',422);
+        if (empty($in['all_systems'])) {
+            $codes = $in['modules']['systems'] ?? [];
+            $active = Database::pdo()->query('SELECT code FROM '.self::t('systems').' WHERE active=1')->fetchAll(\PDO::FETCH_COLUMN);
+            if (!$codes || array_diff($codes, $active)) throw new HttpException('Выберите действующие профильные системы', 422);
+        }
+        if (!isset($d['modules'])) throw new HttpException('Укажите параметры лицензии', 422);
+        if (!empty($in['issue_admin']) && (int)($in['seats']['admin'] ?? 1) === 0 && ($in['seats']['admin'] ?? null) !== '')
+            throw new HttpException('Предусмотрите место для первого администратора', 422);
         $d['secret'] = bin2hex(random_bytes(32));
-        $d['status'] = 'new';
+        $d['status'] = !empty($in['blocked']) ? 'suspended' : 'new';
         $d['channel'] ??= 'release';
         $prov = !empty($in['provision']);
         if ($prov && (string)Env::get('CONTROL_PROVISION')!=='1') throw new HttpException('Создание сайтов отключено',403);
         $err = [];
-        if ($prov) {
+        if ($prov || !empty($in['issue_admin'])) {
             if (!$d['domain']) $err['domain'] = 'Для сайта на сервере нужен адрес';
             $login = trim((string)($in['admin_login'] ?? ''));
             if (!preg_match('/^[\w.@-]{3,60}$/u', $login)) $err['admin_login'] = 'Логин администратора фирмы: 3–60 символов';
             if ($err) throw new HttpException('Проверьте поля', 422, $err);
-            $d['db_name'] = substr('pw_' . str_replace('-', '_', $d['code']), 0, 32);
+            if ($prov) $d['db_name'] = substr('pw_' . str_replace('-', '_', $d['code']), 0, 32);
         }
-        $cols = array_keys($d);
-        Database::pdo()->prepare('INSERT INTO ' . self::t('ctl_copies') . ' (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')')
-            ->execute(array_values($d));
-        $id = (int)Database::pdo()->lastInsertId();
-        Audit::log('ctl_copies', $id, 'create', 'Панель копий: новая копия ' . $d['name'] . ' (' . $d['code'] . ')');
-        $res = ['id' => $id];
-        if ($prov) {
-            $pass = Control::tempPassword();
-            Control::task($id, 'server', 'create', ['domain' => $d['domain'], 'db_name' => $d['db_name'], 'channel' => $d['channel'],
-                'admin_login' => $login, 'admin_name' => mb_substr(trim((string)($in['admin_name'] ?? '')) ?: 'Администратор', 0, 120),
-                'admin_hash' => password_hash($pass, PASSWORD_DEFAULT)]);
-            $res['admin'] = ['login' => $login, 'password' => $pass];
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $cols = array_keys($d);
+            Database::pdo()->prepare('INSERT INTO ' . self::t('ctl_copies') . ' (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')')
+                ->execute(array_values($d));
+            $id = (int)Database::pdo()->lastInsertId();
+            Audit::log('ctl_copies', $id, 'create', 'Панель копий: новая копия ' . $d['name'] . ' (' . $d['code'] . ')');
+            $res = ['id' => $id];
+            if ($prov) {
+                $pass = Control::tempPassword();
+                $res['task']=Control::task($id, 'server', 'create', ['domain' => $d['domain'], 'db_name' => $d['db_name'], 'channel' => $d['channel'],
+                    'admin_login' => $login, 'admin_name' => mb_substr(trim((string)($in['admin_name'] ?? '')) ?: 'Администратор', 0, 120),
+                    'admin_hash' => password_hash($pass, PASSWORD_DEFAULT)]);
+                $res['admin'] = ['login' => $login, 'password' => $pass];
+            }
+            if (!$prov && !empty($in['issue_admin'])) {
+                $pass = Control::tempPassword();
+                $res['task']=Control::task($id, 'copy', 'reset_admin', ['login'=>$login,'name'=>mb_substr(trim((string)($in['admin_name']??'')) ?: 'Администратор',0,120),'hash'=>password_hash($pass,PASSWORD_DEFAULT)]);
+                $res['admin']=['login'=>$login,'password'=>$pass];
+            }
+            $pdo->commit();
+            if (isset($res['admin']) && !headers_sent()) header('Cache-Control: private, no-store');
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
         }
         return $res;
     }
@@ -242,6 +302,10 @@ final class ControlController
         Control::needOwner();
         $c = Control::copy((int)$p['id']);
         $d = self::fields($r->json(), false, (int)$c['id']);
+        if (isset($d['domain']) && $d['domain'] !== $c['domain']) throw new HttpException('Сайт уже связан с компанией', 409);
+        $effective = json_decode((string)($d['modules'] ?? $c['modules'] ?? ''), true);
+        if (!empty($effective['strict_expiry']) && !(array_key_exists('paid_until',$d) ? $d['paid_until'] : $c['paid_until']))
+            throw new HttpException('Укажите срок лицензии',422);
         if (!$d) return ['ok' => true];
         if (in_array($c['status'], ['deleting', 'deleted'], true)) throw new HttpException('Копия удаляется', 409);
         Database::pdo()->prepare('UPDATE ' . self::t('ctl_copies') . ' SET ' . implode(', ', array_map(fn($k) => "`$k` = ?", array_keys($d))) . ' WHERE id = ?')
@@ -294,17 +358,42 @@ final class ControlController
         $c = Control::copy((int)$p['id']);
         $in = $r->json();
         $kind = (string)($in['kind'] ?? '');
-        if (!isset(Control::COPY_TASKS[$kind])) throw new HttpException('Неизвестная команда', 422);
+        if (!isset(self::TASKS[$kind])) throw new HttpException('Неизвестная команда', 422);
         if (in_array($c['status'], ['deleting', 'deleted'], true)) throw new HttpException('Копия удаляется', 409);
         $payload = [];
         $res = [];
         $stats=json_decode((string)$c['stats'], true) ?: [];
         if (in_array($kind,['sync_version','user_create','user_edit'],true) && empty($stats['owner_protocol']))
             throw new HttpException('Сначала подключите обновлённую копию и дождитесь связи',409);
-        if ($kind==='sync_version') {
-            $sha=\App\Updater::state()['sha']??'';
-            if (!preg_match('/^[0-9a-f]{40}$/D',$sha)) throw new HttpException('Не удалось определить версию главной программы',409);
+        if ($kind==='user_create' && (int)($stats['owner_protocol'] ?? 0)<2)
+            throw new HttpException('Сначала обновите копию для обязательной смены пароля',409);
+        if ($kind === 'update' && !empty($stats['owner_protocol']))
+            throw new HttpException('Для подключённой фирмы выберите установленную версию WIN.',409);
+        if ($kind === 'sync_version') {
+            if (($stats['site'] ?? '') !== $c['domain'])
+                throw new HttpException('Дождитесь подтверждения адреса фирмы.',409);
+            $sha = self::compatibleBuild();
+            if ($sha === null)
+                throw new HttpException('Сборка WIN или обновление базы для смены временного пароля ещё не готовы.',409);
+            if (($in['sha'] ?? '') !== substr($sha, 0, 7))
+                throw new HttpException('Сборка WIN изменилась. Обновите список и подтвердите версию заново.',409);
             $payload=['sha'=>$sha];
+        }
+        if ($kind==='user_password') {
+            if ((int)($stats['owner_protocol']??0)<3 || ($stats['site']??'')!==$c['domain'] || !is_array($stats['staff']??null))
+                throw new HttpException('Обновите сайт компании и дождитесь связи с WIN',409);
+            $uid=(int)($in['id']??0);
+            $login=(string)($in['login']??'');
+            $before=(string)($in['before']??'');
+            $match=false;
+            foreach ($stats['staff'] as $row) {
+                if ((int)$row['id']===$uid && $row['login']===$login && $row['role']===$before && (int)$row['active']===1) $match=true;
+            }
+            if (!$match || $uid<1 || !isset(Auth::ROLES[$before]) || $before==='dealer')
+                throw new HttpException('Обновите список и выберите действующего сотрудника',409);
+            $pass=Control::tempPassword();
+            $payload=['id'=>$uid,'login'=>$login,'before'=>$before,'hash'=>password_hash($pass,PASSWORD_DEFAULT)];
+            $res['account']=['login'=>$login,'password'=>$pass];
         }
         if ($kind==='user_create' || $kind==='user_edit') {
             $login=trim((string)($in['login']??''));
@@ -324,18 +413,45 @@ final class ControlController
             } else {
                 if (!$found || (int)$found['id']!==(int)($in['id']??0) || !is_bool($in['active']??null)) throw new HttpException('Обновите список сотрудников',409);
                 if ($role!==$found['role'] && (!in_array($role,$roles,true) || !in_array($found['role'],$roles,true))) throw new HttpException('Неверная роль',422);
+                if (!$in['active'] && $found['role']==='admin' && $found['active']
+                    && count(array_filter($stats['staff'],static fn($u)=>$u['role']==='admin' && $u['active'])) < 2)
+                    throw new HttpException('Сначала назначьте второго администратора или приостановите лицензию компании',409);
                 $payload=['id'=>(int)$found['id'],'login'=>$found['login'],'before'=>$found['role'],'role'=>$role,'active'=>$in['active']];
             }
         }
         if ($kind === 'reset_admin') {
+            if ((int)($stats['owner_protocol'] ?? 0) < 2) throw new HttpException('Сначала обновите копию для обязательной смены пароля',409);
             $login = trim((string)($in['login'] ?? ''));
             if (!preg_match('/^[\w.@-]{3,60}$/u', $login)) throw new HttpException('Проверьте поля', 422, ['login' => 'Логин: 3–60 символов']);
             $pass = Control::tempPassword();
             $payload = ['login' => $login, 'hash' => password_hash($pass, PASSWORD_DEFAULT), 'name' => mb_substr(trim((string)($in['name'] ?? '')), 0, 120)];
             $res['admin'] = ['login' => $login, 'password' => $pass];
         }
-        $res['task'] = Control::task((int)$c['id'], 'copy', $kind, $payload);
-        Audit::log('ctl_copies', (int)$c['id'], 'update', 'Панель копий: ' . $c['name'] . ' — команда «' . Control::COPY_TASKS[$kind] . '»');
+        if (isset($res['account']) || isset($res['admin'])) {
+            $db=Database::pdo();
+            $db->beginTransaction();
+            try {
+                $lock=$db->getAttribute(\PDO::ATTR_DRIVER_NAME)==='mysql'?' FOR UPDATE':'';
+                $db->prepare('SELECT id FROM '.self::t('ctl_copies').' WHERE id=?'.$lock)->execute([$c['id']]);
+                $pending=$db->prepare('SELECT payload FROM '.self::t('ctl_tasks')
+                    ." WHERE copy_id=? AND status IN ('queued','sent','running') AND kind IN ('user_password','reset_admin','user_create')");
+                $pending->execute([$c['id']]);
+                foreach ($pending->fetchAll() as $task) {
+                    $other=json_decode($task['payload'],true)['login']??'';
+                    if (mb_strtolower($other)===mb_strtolower($payload['login']))
+                        throw new HttpException('Пароль уже отправлен на установку. Проверьте статус в разделе «Команды».',409);
+                }
+                $res['task']=Control::task((int)$c['id'],'copy',$kind,$payload);
+                $db->commit();
+            } catch (\Throwable $e) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $e;
+            }
+            if (!headers_sent()) header('Cache-Control: private, no-store');
+        } else {
+            $res['task']=Control::task((int)$c['id'],'copy',$kind,$payload);
+        }
+        Audit::log('ctl_copies', (int)$c['id'], 'update', 'Панель копий: ' . $c['name'] . ' — команда «' . self::TASKS[$kind] . '»');
         return $res;
     }
 
@@ -366,7 +482,7 @@ final class ControlController
     public static function cancelTask(Request $r, array $p): array
     {
         Control::needOwner();
-        $n = Database::pdo()->prepare('UPDATE ' . self::t('ctl_tasks') . " SET status = 'error', result = 'Отменена', finished_at = NOW() WHERE id = ? AND status = 'queued'");
+        $n = Database::pdo()->prepare('UPDATE ' . self::t('ctl_tasks') . " SET status = 'error', payload = '{}', result = 'Отменена', finished_at = NOW() WHERE id = ? AND status = 'queued'");
         $n->execute([(int)$p['id']]);
         if (!$n->rowCount()) throw new HttpException('Задачу уже взяли в работу — отменить нельзя', 409);
         return ['ok' => true];

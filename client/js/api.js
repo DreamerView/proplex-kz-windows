@@ -120,6 +120,7 @@ const qs = (params) => {
 };
 
 export const api = {
+  saveBrand: (body) => request('PUT', '/company/branding', body),
   me: () => meP || (meP = request('GET', '/auth/me').finally(() => { meP = null; })),
   login: (login, password) => request('POST', '/auth/login', { login, password }),
   logout: () => request('POST', '/auth/logout', {}),

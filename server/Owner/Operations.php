@@ -52,7 +52,7 @@ trait OwnerOperations
         $pdo = Database::pdo();
         if (is_array($in['stats'] ?? null)) {
             $s = $in['stats'];
-            if ((!empty($s['owner_protocol']) || !empty($s['site'])) && ($s['site'] ?? '') !== $c['domain']) throw new HttpException('Домен копии не совпадает',403);
+            if (($s['site'] ?? '') !== $c['domain']) throw new HttpException('Домен копии не совпадает',403);
             $ver = trim((!empty($s['version']) ? 'v' . $s['version'] : '') . ' ' . ($s['update']['sha'] ?? ''));
             $pdo->prepare('UPDATE ' . self::t('ctl_copies') . ' SET stats = ?, version = ?, update_error = ?, last_seen_at = NOW(),'
                 . " status = IF(status = 'new', 'active', status) WHERE id = ?")
@@ -70,7 +70,9 @@ trait OwnerOperations
             $tq = $pdo->prepare('SELECT id, kind, payload FROM ' . self::t('ctl_tasks') . " WHERE copy_id = ? AND runner = 'copy' AND status = 'queued' ORDER BY id LIMIT 5");
             $tq->execute([$c['id']]);
             foreach ($tq->fetchAll() as $t) {
+                if ($t['kind']==='user_password' && (int)($s['owner_protocol']??0)<3) continue;
                 if (empty($s['owner_protocol']) && in_array($t['kind'], ['user_create','user_edit','sync_version'],true)) continue;
+                if ((int)($s['owner_protocol'] ?? 0) < 2 && in_array($t['kind'], ['user_create','reset_admin'], true)) continue;
                 $take = $pdo->prepare('UPDATE ' . self::t('ctl_tasks') . " SET status = 'sent', started_at = NOW() WHERE id = ? AND status = 'queued'");
                 $take->execute([$t['id']]);
                 if (!$take->rowCount()) continue;
@@ -90,7 +92,7 @@ trait OwnerOperations
         $days = $paid !== '' ? Licence::daysTo($paid) : null;
         $grace = (int)$c['grace_days'];
         $mode = 'ok';
-        if ($c['status'] === 'suspended') $mode = 'suspended';
+        if ($c['status'] === 'suspended' || (!empty((json_decode((string)($c['modules'] ?? ''),true) ?: [])['strict_expiry']) && $days !== null && $days < 0)) $mode = 'suspended';
         elseif ($days !== null && $days < -$grace) $mode = 'readonly';
         elseif ($days !== null && $days < 0) $mode = 'grace';
         elseif ($days !== null && $days <= Licence::WARN_DAYS) $mode = 'warn';

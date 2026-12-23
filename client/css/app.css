@@ -2208,7 +2208,7 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 .install__form { display: grid; gap: 12px; }
 .install__row { display: grid; grid-template-columns: 1fr 110px; gap: 10px; }
 .install__check { display: flex; gap: 8px; align-items: center; justify-content: flex-start; font-size: 13px; }
-.install__check input, .sys-restore__ok input { width: auto; flex: none; margin: 0; }
+.install__check input { width: auto; flex: none; margin: 0; }
 .install__choice { display: grid; gap: 10px; }
 .install__opt { text-align: left; display: grid; gap: 4px; padding: 12px 14px; border: 1.5px solid var(--c-border); border-radius: 10px; background: #fff; cursor: pointer; font: inherit; }
 .install__opt b { font-size: 15px; }
@@ -2225,7 +2225,7 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 .side-user .link-btn, .link-btn { background: none; border: 0; padding: 0; color: #93b4ff; cursor: pointer; font-size: 12px; text-decoration: underline; }
 .setup-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 16px; background: #fff7e0; border-bottom: 1px solid #f3dfa6; color: #7a5600; font-size: 13px; }
 .pw-modal { background: #fff; border-radius: 12px; padding: 18px 20px; display: grid; gap: 10px; width: min(380px, 100%); box-shadow: 0 20px 60px rgb(0 0 0 / .25); }
-.users-page, .sys-page { display: grid; gap: 14px; }
+.users-page { display: grid; gap: 14px; }
 .users-form__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .users-form__grid label { display: grid; gap: 4px; font-size: 12px; color: var(--c-muted); }
 .users-setup { background: #fff7e0; border-color: #f3dfa6; }
@@ -2424,8 +2424,6 @@ tr.is-off td { opacity: .55; }
 .photo3d__legend i { display: inline-block; width: 16px; height: 6px; border-radius: 3px; }
 .photo3d__legend .lg-slot { background: #141619; }
 .photo3d__legend .lg-xray { background: #f97316; }
-.sys-restore { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 12px; border: 1px dashed var(--c-border); border-radius: 8px; }
-.sys-restore__ok { display: flex; gap: 6px; align-items: center; }
 
 /* ===== Комплектации фурнитуры (конфигуратор наборов) ===== */
 .hwk { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 14px; align-items: start; }
@@ -3046,8 +3044,6 @@ html.is-dlg, html.is-dlg body { overflow: hidden; }
 .stage-note__in { min-width: 0; max-width: 100%; padding: 3px 8px; font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   background: var(--c-primary-soft); border-radius: 999px; }
 .stage-note b { color: var(--c-text); }
-/* Обновление программы с GitHub */
-.sys-upd { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: baseline; padding: 10px 12px; border: 1px dashed var(--c-border); border-radius: 8px; font-size: 13px; }
 
 /* ===== Меню: части раздела вкладками в шапке ===== */
 .subnav { display: flex; gap: 2px; padding: 3px; background: rgb(var(--c-primary-rgb) / 6%); border: 1px solid var(--c-border); border-radius: 10px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
@@ -6408,11 +6404,6 @@ details.adm-fold[open] > summary { margin-bottom: 12px; }
 .adm-folds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 12px; align-items: start; }
 .adm-folds > .adm-fold:not([open]) { padding-top: 14px; padding-bottom: 14px; }
 .adm-folds .settings-form { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; }
-/* Обновления: карточки в две колонки, сообщения — во всю ширину */
-.sys-page { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); align-items: start; }
-.sys-page > .alert, .sys-page > .statline { grid-column: 1 / -1; }
-.sys-page > .card { min-width: 0; }
-.sys-page .card__head { flex-wrap: wrap; gap: 8px; }
 /* Вкладки разделов — плотнее (на телефоне — своё правило выше) */
 @media (min-width: 701px) { .subnav__tab { padding: 6px 12px; } }
 

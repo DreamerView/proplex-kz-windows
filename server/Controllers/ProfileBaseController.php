@@ -47,6 +47,7 @@ final class ProfileBaseController
             $b['systems'] = array_values(array_filter($systems, fn($s) => (int)$s['brand_id'] === (int)$b['id']));
             $b['sets'] = array_values(array_filter($hw, fn($h) => (int)$h['brand_id'] === (int)$b['id']));
             $b['catalogs'] = array_values(array_filter($cats, fn($c) => (int)$c['brand_id'] === (int)$b['id']));
+            if (\App\Licence::restricted() && $b['kind'] !== 'hardware' && !$b['systems']) continue;
             $out[$b['kind'] === 'hardware' ? 'hardware' : 'profile'][] = $b;
         }
         return ['data' => $out + [
@@ -185,9 +186,15 @@ final class ProfileBaseController
             $keep = $pdo->prepare('SELECT system_id, is_default FROM ' . self::t('system_hardware') . ' WHERE hardware_id = ?');
             $keep->execute([$hid]);
             $def = array_column($keep->fetchAll(), 'is_default', 'system_id');
+            $writeIds = $ids;
+            if (\App\Licence::restricted()) {
+                $allowed = array_column(\App\Licence::filterSystems($pdo->query('SELECT id,code FROM '.self::t('systems'))->fetchAll()), 'id');
+                if (array_diff($ids, $allowed)) throw new HttpException('Система вне лицензии', 403);
+                $writeIds = array_merge($ids, array_diff(array_keys($def), $allowed));
+            }
             $pdo->prepare('DELETE FROM ' . self::t('system_hardware') . ' WHERE hardware_id = ?')->execute([$hid]);
             $ins = $pdo->prepare('INSERT INTO ' . self::t('system_hardware') . ' (system_id, hardware_id, is_default) VALUES (?, ?, ?)');
-            foreach ($ids as $sid) $ins->execute([$sid, $hid, (int)($def[$sid] ?? 0)]);
+            foreach ($writeIds as $sid) $ins->execute([$sid, $hid, (int)($def[$sid] ?? 0)]);
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();
@@ -271,7 +278,7 @@ final class ProfileBaseController
     {
         $pdo = Database::pdo();
         $out = [];
-        foreach ($pdo->query('SELECT id, openings FROM ' . self::t('systems'))->fetchAll() as $s) {
+        foreach (\App\Licence::filterSystems($pdo->query('SELECT id, code, openings FROM ' . self::t('systems'))->fetchAll()) as $s) {
             $out[(int)$s['id']] = ['hardware' => [], 'default_hw' => null, 'openings' => array_values(array_filter(array_map('trim', explode(',', (string)$s['openings'])))), 'glass_off' => [], 'color_off' => []];
         }
         foreach ($pdo->query('SELECT system_id, hardware_id, is_default FROM ' . self::t('system_hardware'))->fetchAll() as $l) {

@@ -15,7 +15,7 @@ const MODE = {
   readonly: ['только просмотр', 'danger'], suspended: ['приостановлена', 'danger'],
 };
 const TASK_ST = { queued: 'ждёт', sent: 'отправлена', running: 'выполняется', done: 'готово', error: 'ошибка' };
-const blank = () => ({ name: '', code: '', domain: '', channel: 'main', plan: 'Стандарт', fee: '', paid_until: '', grace_days: 5,
+const blank = () => ({ name: '', code: '', domain: '', channel: 'main', plan: 'Стандарт', fee: '', paid_until: '', grace_days: 0, issue_admin: true, blocked: false, all_systems: false, selected_systems: [],
   seats: { admin: 1, office: 3, install: 2, shop: 3 }, modules: { shop: true }, contact_name: '', contact_phone: '', contact_email: '',
   provision: false, admin_login: 'admin', admin_name: 'Администратор' });
 
@@ -27,7 +27,7 @@ export default {
       <p v-if="msg" class="alert alert--ok">{{ msg }}</p>
       <div v-if="once" class="ctl-once">
         <span>{{ once.title }} — <b>запишите сейчас</b>, второй раз пароль не показывается:</span>
-        <span>Логин <code>{{ once.login }}</code> · пароль <code>{{ once.password }}</code></span>
+        <span v-if="once.site">https://{{once.site}}</span><span>Логин <code>{{ once.login }}</code> · пароль <code>{{ once.password }}</code></span>
         <span class="small">{{ once.note }}</span>
         <button class="btn btn--sm btn--ghost" style="justify-self: start" @click="once = null">Записал — скрыть</button>
       </div>
@@ -88,13 +88,29 @@ export default {
         <div class="card__head"><h2 class="card__title">Новая фирма</h2><button class="btn btn--sm btn--ghost" @click="nf = null">Закрыть</button></div>
         <div class="ctl-grid">
           <label class="field"><span>Фирма</span><input v-model="nf.name" placeholder="ТОО «Окна»"><small v-if="fe.name" class="text-danger">{{ fe.name }}</small></label>
-          <label class="field"><span>Код (латиницей)</span><input v-model="nf.code" placeholder="okna" @input="autoDomain"><small v-if="fe.code" class="text-danger">{{ fe.code }}</small></label>
-          <label class="field"><span>Адрес сайта</span><input v-model="nf.domain" :placeholder="d && d.domain ? 'okna.' + d.domain : 'okna.example.kz'"><small v-if="fe.domain" class="text-danger">{{ fe.domain }}</small></label>
+          <label class="field"><span>Поддомен</span><input v-model="nf.code" placeholder="okna" maxlength="30" @input="autoDomain" autocapitalize="none"><small>{{nf.domain || 'okna.proplex.kz'}}</small><small v-if="fe.code || fe.domain" class="text-danger">{{fe.code || fe.domain}}</small></label>
+          <label class="field"><span>Лицензия по дату включительно</span><input v-model="nf.paid_until" type="date" required></label>
+          <label class="field"><span>Логин администратора фирмы</span><input v-model="nf.admin_login"><small v-if="fe.admin_login" class="text-danger">{{ fe.admin_login }}</small></label>
+          <label class="field"><span>Его имя</span><input v-model="nf.admin_name"></label>
+        </div>
+        <label class="ctl-check"><input v-model="nf.blocked" type="checkbox"> Заблокировать доступ до готовности</label>
+        <div class="btn-row"><b>Профильные системы · {{nf.all_systems?'все':nf.selected_systems.length}}</b>
+          <label class="ctl-check"><input v-model="nf.all_systems" type="checkbox"> Все, включая будущие</label>
+        </div>
+        <template v-if="!nf.all_systems">
+          <input type="search" v-model.trim="search" aria-label="Поиск профильных систем" placeholder="Бренд, название или код" style="width:100%">
+          <div style="max-height:224px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:4px">
+            <label v-for="p in availableProfiles" :key="p.code" class="ctl-check" style="padding:5px;border-bottom:1px solid #899bb42b">
+              <input type="checkbox" :value="p.code" v-model="nf.selected_systems"> {{p.brand}} · {{p.name}} ({{p.code}})
+            </label>
+            <span v-if="!availableProfiles.length">Совпадений нет</span>
+          </div>
+        </template>
+        <details><summary>Тариф, места и контакты</summary>
+        <div class="ctl-grid">
           <label class="field"><span>Обновления</span><select v-model="nf.channel"><option v-for="(t, k) in d.channels" :key="k" :value="k">{{ t }}</option></select></label>
           <label class="field"><span>Тариф</span><input v-model="nf.plan"></label>
           <label class="field"><span>Аренда в месяц, ₸</span><input v-model="nf.fee" type="number" min="0" step="1000" style="text-align: center"></label>
-          <label class="field"><span>Оплачено до</span><input v-model="nf.paid_until" type="date"></label>
-          <label class="field"><span>Дней после срока до «только просмотр»</span><input v-model.number="nf.grace_days" type="number" min="0" max="90" style="text-align: center"></label>
         </div>
         <b class="small">Места по лицензии <small class="muted">(пусто — без ограничения)</small></b>
         <div class="ctl-grid ctl-grid--seats">
@@ -106,16 +122,10 @@ export default {
           <label class="field"><span>Телефон</span><input v-model="nf.contact_phone"></label>
           <label class="field"><span>Почта для напоминаний</span><input v-model="nf.contact_email" type="email"><small v-if="fe.contact_email" class="text-danger">{{ fe.contact_email }}</small></label>
         </div>
-        <label v-if="d.provision" class="small"><input v-model="nf.provision" type="checkbox"> <b>Создать сайт на сервере</b> — сайт, база, файлы программы, SSL, наш справочник и первый администратор
-          (делает скрипт сервера bin/provision.php, обычно за 1–3 минуты)</label>
-        <p v-if="nf.provision && !d.runner.alive" class="alert alert--error small">Скрипт сервера сейчас не работает{{ d.runner.at ? ' (последний раз ' + d.runner.at + ')' : '' }} —
-          задача подождёт, пока его не включат в планировщике Plesk (docs/ПАНЕЛЬ-КОПИЙ.md).</p>
-        <div v-if="nf.provision" class="ctl-grid">
-          <label class="field"><span>Логин администратора фирмы</span><input v-model="nf.admin_login"><small v-if="fe.admin_login" class="text-danger">{{ fe.admin_login }}</small></label>
-          <label class="field"><span>Его имя</span><input v-model="nf.admin_name"></label>
-        </div>
-        <p v-else class="muted small">Без сайта на сервере — запись для копии, которая уже работает (например, Демо): после сохранения в её карточке будут строки для её файла .env.</p>
-        <div class="btn-row"><button class="btn" :disabled="busy" @click="create">{{ nf.provision ? 'Создать фирму и сайт' : 'Добавить копию' }}</button></div>
+        </details>
+        <p class="muted small">Для подготовленного сайта с отдельной базой. Пароль появится один раз. Дождитесь подтверждения от сайта перед отправкой клиенту. При первом входе потребуется сменить пароль.</p>
+        <div class="btn-row"><button class="btn" :disabled="busy" @click="create">Создать фирму и выдать доступ</button></div>
+        <p v-if="error" role="alert" class="text-danger">{{error}}</p>
       </div>
 
       <!-- Карточка копии -->
@@ -134,12 +144,13 @@ export default {
         <template v-if="tab === 'lic'">
           <div class="ctl-grid">
             <label class="field"><span>Фирма</span><input v-model="ed.name"></label>
-            <label class="field"><span>Адрес сайта</span><input v-model="ed.domain"></label>
+            <label class="field"><span>Адрес сайта</span><input v-model="ed.domain" readonly></label>
             <label class="field"><span>Тариф</span><input v-model="ed.plan"></label>
             <label class="field"><span>Обновления</span><select v-model="ed.channel"><option v-for="(t, k) in d.channels" :key="k" :value="k">{{ t }}</option></select></label>
             <label class="field"><span>Аренда в месяц</span><input v-model="ed.fee" type="number" min="0" step="1000" style="text-align: center"></label>
             <label class="field"><span>Оплачено до</span><input v-model="ed.paid_until" type="date"></label>
-            <label class="field"><span>Дней после срока до «только просмотр»</span><input v-model.number="ed.grace_days" type="number" min="0" max="90" style="text-align: center"></label>
+            <label class="ctl-check"><input type="checkbox" v-model="ed.modules.strict_expiry"> Закрыть вход после окончания лицензии</label>
+            <label v-if="!ed.modules.strict_expiry" class="field"><span>Дней после срока до «только просмотр»</span><input v-model.number="ed.grace_days" type="number" min="0" max="90" style="text-align: center"></label>
             <label class="field"><span>Доступ</span><select v-model="ed.status" :disabled="cur.status === 'new'">
               <option value="active">работает</option><option value="suspended">приостановлен (только скачать данные)</option></select></label>
           </div>
@@ -198,13 +209,13 @@ export default {
               <input v-model.trim="account.name" maxlength="120" placeholder="Имя сотрудника">
               <input v-model.trim="account.login" maxlength="60" placeholder="Логин" autocomplete="off">
               <select v-model="account.role" aria-label="Роль нового сотрудника"><option v-for="role in officeRoles" :key="role" :value="role">{{d.roles[role]}}</option></select>
-              <button class="btn btn--sm" :disabled="busy || !canCmd || !account.name || account.login.length<3" @click="staffCommand()">Добавить</button>
+              <button class="btn btn--sm" :disabled="busy || !canCmd || cur.protocol<2 || !account.name || account.login.length<3" @click="staffCommand()">Добавить</button>
             </div>
             <div style="overflow:auto"><table class="table"><thead><tr><th>Сотрудник</th><th>Роль</th><th>Доступ</th><th></th></tr></thead>
               <tbody><tr v-for="u in staff" :key="u.id">
                 <td>{{u.name}} · {{u.login}}</td>
                 <td><select v-if="officeRoles.includes(u.role)" v-model="u.role" :aria-label="'Роль '+u.login"><option v-for="role in officeRoles" :key="role" :value="role">{{d.roles[role]}}</option></select><span v-else>{{d.roles[u.role]}}</span></td>
-                <td><label class="ctl-check"><input type="checkbox" v-model="u.active"> {{u.active?'Разрешён':'Закрыт'}}</label></td>
+                <td><label class="ctl-check"><input type="checkbox" v-model="u.active" :disabled="soleAdmin(u)"> {{soleAdmin(u)?'Единственный администратор':u.active?'Разрешён':'Закрыт'}}</label></td>
                 <td><button class="btn btn--sm" :disabled="busy || !canCmd || (u.role===u.initial && u.active===u.enabled)" @click="staffCommand(u)">Применить</button></td>
               </tr></tbody>
             </table></div>
@@ -271,12 +282,13 @@ export default {
           <p class="muted small">Команда уходит копии при следующей связи (до 5 минут), результат появится в списке ниже.</p>
           <div class="btn-row">
             <button class="btn btn--sm btn--ghost" :disabled="busy || !canCmd" @click="cmd('backup')">Сделать резервную копию</button>
-            <button class="btn btn--sm btn--ghost" :disabled="busy || !canCmd" @click="cmd(cur.protocol?'sync_version':'update')">{{cur.protocol?'Установить версию win.proplex.kz · '+(d.self.stats.update?.sha || '—'):'Обновить старую копию'}}</button>
+            <span v-if="cur.protocol>=2 && !d.supports_password_change" class="muted small">Для этой копии нужна версия с обязательной сменой пароля. Обновление из WIN пока недоступно.</span>
+            <button v-else class="btn btn--sm btn--ghost" :disabled="busy || !canCmd" @click="cmd(cur.protocol?'sync_version':'update')">{{cur.protocol?'Установить версию win.proplex.kz · '+(d.self.stats.update?.sha || '—'):'Обновить старую копию'}}</button>
           </div>
           <div class="ctl-grid" style="align-items: end">
             <label class="field"><span>Логин администратора</span><input v-model="ra.login"></label>
             <label class="field"><span>Имя (если создать нового)</span><input v-model="ra.name"></label>
-            <button class="btn btn--sm btn--ghost" style="justify-self: start" :disabled="busy || !canCmd || !ra.login" @click="cmd('reset_admin')">Выдать новый пароль</button>
+            <button class="btn btn--sm btn--ghost" style="justify-self: start" :disabled="busy || !canCmd || cur.protocol<2 || !ra.login" @click="cmd('reset_admin')">Выдать новый пароль</button>
           </div>
           <p class="muted small">Новый пароль: если такого логина нет — создастся администратор. Пароль покажется здесь один раз; в базу копии уходит только его хеш.</p>
           <table class="table table--dense">
@@ -354,6 +366,8 @@ export default {
       get:()=>ed.value.modules.systems===null,
       set:v=>{ed.value.modules.systems=v?null:(cur.value.profiles||[]).map(p=>p.code)}
     });
+    const availableProfiles=computed(()=>(d.value?.profiles||[]).filter(p=>(p.brand+' '+p.name+' '+p.code).toLowerCase().includes(search.value.toLowerCase())));
+    const soleAdmin=u=>u.initial==='admin' && u.enabled && staff.value.filter(x=>x.initial==='admin' && x.enabled).length<2;
     const shownProfiles=computed(()=>(cur.value.profiles||[]).filter(p=>(p.name+' '+p.brand+' '+p.code).toLowerCase().includes(search.value.toLowerCase())));
     function saveAccess(){
       const c=cur.value,m=ed.value.modules;
@@ -365,7 +379,7 @@ export default {
       if(!confirm(c.domain+' · '+(u?u.login+' · '+d.value.roles[u.role]+(u.active?' · Разрешить вход':' · Закрыть вход')+(u.initial!==u.role?' · Права будут заменены правами роли':''):'Добавить '+account.login+' · '+d.value.roles[account.role])+'?')) return;
       const body=u?{kind:'user_edit',id:u.id,login:u.login,active:u.active,role:u.role}:{kind:'user_create',...account};
       const r=await act(()=>api.copyCommand(c.id,body),'В очереди. Дождитесь подтверждения в «Командах».');
-      if(r?.account) once.value={title:'Сотрудник · '+c.name,...r.account,note:'Дождитесь успешного создания и попросите сменить пароль при входе.'};
+      if(r?.account) once.value={title:'Сотрудник · '+c.name,...r.account,site:c.domain,note:'Дождитесь успешного создания. При первом входе пароль нужно сменить.'};
     }
     const fill = (c) => {
       search.value='';Object.assign(account,{name:'',login:'',role:'manager'});
@@ -373,7 +387,7 @@ export default {
       const seats = {};
       for (const g of d.value.groups) seats[g.g] = c.seats[g.g] ?? '';
       ed.value = { name: c.name, domain: c.domain || '', plan: c.plan || '', channel: c.channel, fee: c.fee, paid_until: c.paid_until || '', grace_days: c.grace_days,
-        status: c.status === 'suspended' ? 'suspended' : 'active', seats, modules: { shop: c.modules.shop !== false, deny:[...(c.modules.deny||[])], systems: c.modules.systems ? [...c.modules.systems] : null }, notice: c.notice || '',
+        status: c.status === 'suspended' ? 'suspended' : 'active', seats, modules: { shop: c.modules.shop !== false, strict_expiry:!!c.modules.strict_expiry, deny:[...(c.modules.deny||[])], systems: c.modules.systems ? [...c.modules.systems] : null }, notice: c.notice || '',
         contact_name: c.contact_name || '', contact_phone: c.contact_phone || '', contact_email: c.contact_email || '', note: c.note || '' };
       pay.amount = c.fee || ''; pay.months = 1; pay.note = ''; pay.paid_on = today();
       del.confirm = ''; del.server = false;
@@ -395,20 +409,22 @@ export default {
       finally { busy.value = false; }
     }
 
-    function startNew() { cur.value = null; fe.value = {}; nf.value = blank(); msg.value = ''; }
+    function startNew() { search.value=""; error.value=""; cur.value = null; fe.value = {}; nf.value = blank(); msg.value = ''; }
     function autoDomain() {
       nf.value.code = nf.value.code.toLowerCase().replace(/[^a-z0-9-]/g, '');
-      if (d.value.domain && (!nf.value.domain || nf.value.domain.endsWith('.' + d.value.domain))) nf.value.domain = nf.value.code ? nf.value.code + '.' + d.value.domain : '';
+      nf.value.domain = nf.value.code ? nf.value.code + '.proplex.kz' : '';
     }
     async function create() {
       const x = nf.value;
-      const body = { ...x, fee: x.fee || 0, seats: Object.fromEntries(Object.entries(x.seats).map(([k, v]) => [k, v === '' ? null : v])) };
-      const r = await act(() => api.createCopy(body), x.provision ? 'Фирма добавлена, сайт создаётся на сервере' : 'Копия добавлена — впишите строки из «Подключение» в её .env', false);
+      autoDomain();
+      if (!x.paid_until || (!x.all_systems && !x.selected_systems.length)) { error.value = 'Укажите срок лицензии и выберите профильные системы'; return; }
+      const body = { ...x, modules:{...x.modules,strict_expiry:true,systems:x.all_systems?null:x.selected_systems}, fee: x.fee || 0, seats: Object.fromEntries(Object.entries(x.seats).map(([k, v]) => [k, v === '' ? null : v])) };
+      const r = await act(() => api.createCopy(body), x.provision ? 'Фирма добавлена, сайт создаётся на сервере' : 'Компания создана. Ожидаем подключения сайта.', false);
       if (!r) return;
-      if (r.admin) once.value = { title: 'Администратор фирмы ' + x.name, ...r.admin, note: 'Передайте его фирме: при первом входе попросите сменить пароль.' };
+      if (r.admin) once.value = { title: 'Администратор фирмы ' + x.name, ...r.admin, site:x.domain, note: 'Передавайте только после подтверждения команды. При первом входе пароль необходимо сменить.' };
       nf.value = null;
       await open(r.id);
-      if (!x.provision) tab.value = 'link';
+      if (!x.provision) tab.value = 'lic';
     }
     const save = () => act(() => api.updateCopy(cur.value.id, { ...ed.value, fee: ed.value.fee || 0 }), 'Сохранено');
     const addPay = () => act(() => api.addCopyPayment(cur.value.id, pay), (r) => 'Оплата записана' + (r.paid_until ? ' · оплачено до ' + date(r.paid_until) : ''));
@@ -418,7 +434,7 @@ export default {
       const c = cur.value;
       if(kind==='sync_version' && !confirm('Установить на '+c.domain+' версию главной программы? Перед заменой будет создана резервная копия.')) return;
       const r = await act(() => api.copyCommand(c.id, kind === 'reset_admin' ? { kind, login: ra.login, name: ra.name } : { kind }), 'Команда отправится при следующей связи');
-      if (r && r.admin) once.value = { title: 'Новый пароль администратора ' + c.name, ...r.admin, note: 'Пароль заработает, когда копия выйдет на связь (до 5 минут).' };
+      if (r && r.admin) once.value = { title: 'Новый пароль администратора ' + c.name, ...r.admin, site:c.domain, note: 'Пароль заработает, когда копия выйдет на связь (до 5 минут).' };
     }
     const cancelTask = (t) => act(() => api.cancelCtlTask(t.id), 'Задача отменена');
     async function remove() {
@@ -461,7 +477,7 @@ export default {
     };
     const canCmd = computed(() => cur.value && !['deleting', 'deleted'].includes(cur.value.status));
 
-    return { account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, once, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
+    return { availableProfiles,soleAdmin,account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, once, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
       head, tone, statusText, statusPill, short, seatCls, mb, ago, old, remindKind, canCmd, date, money };
   },
 };

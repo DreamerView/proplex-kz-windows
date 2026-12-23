@@ -80,7 +80,7 @@ final class Users
             $in['password'] = bin2hex(random_bytes(24));
         }
         $d = self::check($in, true);
-        if ($trustedHash !== null) $d['password_hash'] = $trustedHash;
+        if ($trustedHash !== null) { $d['password_hash'] = $trustedHash; $d['must_change_password'] = 1; }
         // Места по лицензии (панель копий): группа полна — отказ 409
         Licence::checkSeat($d['role'], ($d['role'] === 'worker' ? (string)($in['area'] ?? '') : null) ?: null);
         $cols = array_keys($d);

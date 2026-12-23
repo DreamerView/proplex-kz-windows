@@ -103,7 +103,7 @@ final class Licence
         $grace = max(0, (int)($l['grace_days'] ?? 5));
         $days = $paid !== '' ? self::daysTo($paid) : null;
         $mode = 'ok';
-        if (($l['status'] ?? 'active') === 'suspended') $mode = 'suspended';
+        if (($l['status'] ?? 'active') === 'suspended' || (!empty($l['modules']['strict_expiry']) && $days !== null && $days < 0)) $mode = 'suspended';
         elseif ($days !== null && $days < -$grace) $mode = 'readonly';
         elseif ($days !== null && $days < 0) $mode = 'grace';
         elseif ($days !== null && $days <= self::WARN_DAYS) $mode = 'warn';
@@ -210,7 +210,7 @@ final class Licence
         if ($r->path === '/health' || $r->path === '/control/ping' || str_starts_with($r->path, '/auth/') || str_starts_with($r->path, '/install/')) return;
         if (self::managed()) {
             if (!self::data()) throw new HttpException('Ожидаем лицензию от владельца программы. Повторите после связи с сервером.', 423);
-            if (in_array($r->path, ['/system/update','/system/update/rollback','/system/restore'], true))
+            if (in_array($r->path, ['/system/update','/system/update/rollback','/system/restore','/system/migrate'], true))
                 throw new HttpException('Обновления и восстановление доступны только поставщику программы', 403);
             if (self::restricted()) {
                 if (preg_match('~^/(?:bases|systems)/(\d+)(?:/|$)~', $r->path, $m)) {

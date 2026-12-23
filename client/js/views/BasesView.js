@@ -273,8 +273,9 @@ export default {
               <div class="bases__pform">
               <div v-for="g in groups" :key="g.t" class="bases__pgrp">
                 <h4 class="cx-h">{{ g.t }} <small v-if="g.hint" class="muted">{{ g.hint }}</small></h4>
+                    <p v-if="limitField && g.t==='Створки'" class="review-note">Пределы системы. Правки сохраняются автоматически. Сверьте значения с паспортом профиля.</p>
                 <div class="bases__params">
-                  <label v-for="[f, l, st, tip, bar] in g.f.filter((x) => !x[5] || base.system.kind === 'door')" :key="f" :class="{ 'is-hl': hl === f }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
+                  <label v-for="[f, l, st, tip, bar] in g.f.filter((x) => !x[5] || base.system.kind === 'door')" :key="f" :class="{ 'is-hl': hl === f, 'limit-focus': limitField===f || (limitField==='all' && f.startsWith('max_sash_')) }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
                     :placeholder="bar ? (ruleStep[bar] ? ruleStep[bar] + ' (общ.)' : 'общее') : sharedPh(f)"
                     @focus="hl = f" @blur="hl = ''; flushParams()" @input="editParam(f, $event.target.value)" @keydown.enter="flushParams()"></label>
                   <label v-if="g.t === 'Алюминий'" title="В какой валюте задана цена за кг. Доллар и рубль пересчитываются в тенге по курсу из «Правил конструктора → Параметры расчёта»">Валюта цены за кг
@@ -481,7 +482,7 @@ export default {
       const b = tree.value.profile.find((x) => x.systems.some((s) => s.id === id));
       if (b) open[b.id] = true;
       Object.assign(sel, { brand: b?.id ?? null, sys: id, hw: null });
-      router.replace({ query: { sys: id, tab: tab.value } });
+      router.replace({ query: { sys: id, tab: tab.value, ...(+id===requestedSys && requestedField?{limit:requestedField}:{}) } });
       loadSys(id);
     }
     async function pickHw(id) {
@@ -668,6 +669,9 @@ export default {
       else if (route.query.brand) { const b = brands.value.find((x) => x.id === +route.query.brand); if (b) pickBrand(b); }
     });
     const hl = ref('');
+    const requestedSys=Number(route.query.sys), requestedField=String(route.query.limit||'');
+    const limitField=computed(()=>+base.value?.system?.id===requestedSys && ['max_sash_w','max_sash_h','max_sash_kg','all'].includes(requestedField)?requestedField:'');
+    watch(limitField,f=>{if(f)document.querySelector('.bases__params .limit-focus')?.scrollIntoView({block:'center',inline:'nearest'});},{flush:'post'});
     // Числа параметров: правка видна сразу (и на рисунке), сохраняется через 0,6 с после последнего изменения или при выходе из поля —
     // без перезагрузки карточки (раньше каждый щелчок стрелки сохранял и перезагружал всё, и поле «прыгало» на старое значение)
     const live = reactive({});
@@ -764,7 +768,7 @@ export default {
       for (const f of Object.keys(SHARED)) if ((o[f] === null || o[f] === '' || o[f] === undefined) && sharedVal(f)?.v != null) o[f] = sharedVal(f).v;
       return o;
     });
-    return { groups, term, systemTabs, sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    return { limitField, groups, term, systemTabs, sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money, wiz, wizSteps, wizBad };
   },
 };

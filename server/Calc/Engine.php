@@ -67,6 +67,7 @@ final class Engine
     private array $bom = [];
     private array $cuts = [];
     private array $warnings = [];
+    private array $limitSettings = [];
     private array $geo = ['mullions' => [], 'cells' => [], 'threshold' => null, 'frames' => [], 'connectors' => [], 'thresholds' => []];
     private int $sashCount = 0;
     private float $sashWeightMax = 0;
@@ -736,6 +737,7 @@ final class Engine
             'unconfirmed' => $this->unconfirmed(),
             'no_price' => $this->noPrice,
             'issues' => $this->issues,
+            ...($this->limitSettings ? ['limit_settings'=>$this->limitSettings] : []),
             ...($this->facadeChoices ? ['facade_choices'=>$this->facadeChoices] : []),
         ];
         if (($s['material']??'')==='alu' && !$item && preg_match('/^(AH-|DORO-|GF50-|GOLD-45-)/',$s['code']??'')) {
@@ -3596,6 +3598,17 @@ final class Engine
         };
     }
 
+    /** Point to the actual rule(s), including coincident limits. Never change the limits here. */
+    private function warnLimit(string $text, array $targets): void
+    {
+        $this->warn($text);
+        foreach ($targets as $target) {
+            if ($target && !in_array($target, $this->limitSettings[$text] ?? [], true)) {
+                $this->limitSettings[$text][] = $target;
+            }
+        }
+    }
+
     private function checkSash(string $kind, array $sash, float $fillKg, int $n): void
     {
         $s = $this->sys;
@@ -3614,16 +3627,22 @@ final class Engine
         $w = round($sash['w']);
         $h = round($sash['h']);
         $label = ['turn' => 'поворотная', 'tilt_turn' => 'поворотно-откидная', 'tilt' => 'откидная', 'door' => 'дверная', 'slide' => 'раздвижная'][$kind] ?? $kind;
-        if ($w > $maxW) $this->warn("Створка $n ($label): ширина $w мм больше допустимой " . (int)$maxW . ' мм');
-        if ($h > $maxH) $this->warn("Створка $n ($label): высота $h мм больше допустимой " . (int)$maxH . ' мм');
+        if ($w > $maxW) $this->warnLimit("Створка $n ($label): ширина $w мм больше допустимой " . (int)$maxW . ' мм', [
+            $lim && (float)$lim['max_w'] === (float)$maxW ? ['limits', $lim['id'], 'max_w'] : null,
+            !($kind === 'tilt' && $lim) && (float)$s['max_sash_w'] === (float)$maxW ? ['system', $s['id'], 'max_sash_w'] : null,
+        ]);
+        if ($h > $maxH) $this->warnLimit("Створка $n ($label): высота $h мм больше допустимой " . (int)$maxH . ' мм', [
+            $lim && (float)$lim['max_h'] === (float)$maxH ? ['limits', $lim['id'], 'max_h'] : null,
+            (float)$s['max_sash_h'] === (float)$maxH ? ['system', $s['id'], 'max_sash_h'] : null,
+        ]);
         // Минимум створки из общих пределов — нормы ПВХ-фурнитуры; у алюминия не проверяется (как в RasKon: узкую
         // пассивную створку двери 338 мм он пропускает) — только свой предел системы, если задан
         $minOk = $lim && !(($s['material'] ?? 'pvc') === 'alu' && $lim['system_id'] === null);
         if ($lim) {
-            if ($minOk && $w < $lim['min_w']) $this->warn("Створка $n ($label): ширина $w мм меньше минимальной {$lim['min_w']} мм");
-            if ($minOk && $h < $lim['min_h']) $this->warn("Створка $n ($label): высота $h мм меньше минимальной {$lim['min_h']} мм");
+            if ($minOk && $w < $lim['min_w']) $this->warnLimit("Створка $n ($label): ширина $w мм меньше минимальной {$lim['min_w']} мм", [['limits', $lim['id'], 'min_w']]);
+            if ($minOk && $h < $lim['min_h']) $this->warnLimit("Створка $n ($label): высота $h мм меньше минимальной {$lim['min_h']} мм", [['limits', $lim['id'], 'min_h']]);
             if ((float)$lim['max_ratio'] > 0 && $w / $h > (float)$lim['max_ratio']) {
-                $this->warn("Створка $n ($label): ширина больше высоты в " . round($w / $h, 2) . " раза — допустимо до {$lim['max_ratio']}");
+                $this->warnLimit("Створка $n ($label): ширина больше высоты в " . round($w / $h, 2) . " раза — допустимо до {$lim['max_ratio']}", [['limits', $lim['id'], 'max_ratio']]);
             }
         }
         $kg = $fillKg + $this->sashLinearMass($sash) * 2 * ($sash['w'] + $sash['h']) / 1000;
@@ -3637,7 +3656,10 @@ final class Engine
         // Алюминий с комплектами фурнитуры: нагрузку проверяет подбор комплекта (aluKit), а не набор ПВХ-фурнитуры изделия
         if (($s['material'] ?? 'pvc') === 'alu') $hwKg = INF;
         $maxKg = $doro && (float)$s['max_sash_kg'] <= 0 ? $hwKg : min((float)$s['max_sash_kg'], $hwKg);
-        if ($kg > $maxKg) $this->warn("Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)');
+        if ($kg > $maxKg) $this->warnLimit("Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)', [
+            (float)$s['max_sash_kg'] === (float)$maxKg ? ['system', $s['id'], 'max_sash_kg'] : null,
+            $hwKg === (float)$maxKg ? ['hardware', ($kind === 'door' ? $this->doorHw : $this->hw)['id'] ?? 0, 'max_sash_kg'] : null,
+        ]);
     }
 
     /** Детали фурнитуры текущей створки (для правки в окне ячейки). */
@@ -3842,7 +3864,7 @@ final class Engine
             if (($k['data_status'] ?? 'ok') === 'est') $this->estArts[$nm] = true;
             // Доводчик и петли с нагрузкой («до кг»): створка тяжелее — предупредить
             $leafKg = $this->sashKgEstimate($sash, $glassId);
-            if ((int)($k['kg_to'] ?? 0) > 0 && (int)$k['kg_to'] < $leafKg) $this->warn("Створка $n: масса около " . round($leafKg) . " кг — больше, чем держит «{$nm}» (до {$k['kg_to']} кг)");
+            if ((int)($k['kg_to'] ?? 0) > 0 && (int)$k['kg_to'] < $leafKg) $this->warnLimit("Створка $n: масса около " . round($leafKg) . " кг — больше, чем держит «{$nm}» (до {$k['kg_to']} кг)", [['kit', $k['id'], 'kg_to']]);
         }
         if (!$kits || $noKit) return true;
         $kg = $this->sashKgEstimate($sash, $glassId);
@@ -3855,10 +3877,10 @@ final class Engine
             $kit ??= end($kits);
         }
         if ($windowKit && (int)($kit['kg_to'] ?? 0) <= 0) {
-            $this->warn("Створка $n · комплект {$kit['brand']} «{$kit['name']}». Допустимая масса не заполнена. Проверьте нагрузку по каталогу.");
+            $this->warnLimit("Створка $n · комплект {$kit['brand']} «{$kit['name']}». Допустимая масса не заполнена. Проверьте нагрузку по каталогу.", [['kit', $kit['id'], 'kg_to']]);
         }
         if ($kit['kg_to'] !== null && (int)$kit['kg_to'] < $kg) {
-            $this->warn("Створка $n: масса около " . round($kg) . " кг — больше, чем держит комплект «{$kit['name']}» (до {$kit['kg_to']} кг)");
+            $this->warnLimit("Створка $n: масса около " . round($kg) . " кг — больше, чем держит комплект «{$kit['name']}» (до {$kit['kg_to']} кг)", [['kit', $kit['id'], 'kg_to']]);
         }
         $price = $black && (float)$kit['price_black'] > 0 ? (float)$kit['price_black'] : (float)$kit['price'];
         $name = trim(($kit['brand'] ?? '') . ' ' . $kit['name']) . ', ' . ($black ? 'чёрный' : 'серебро');

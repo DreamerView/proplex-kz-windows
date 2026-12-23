@@ -73,7 +73,8 @@ export default {
       <template v-else-if="tab === 'limits'">
         <div class="explain"><h3>Ограничения створок по типу открывания</h3>
           <p class="muted small">Если размер створки выходит за пределы — конструктор покажет предупреждение. Строка без системы действует для всех систем; строка с системой — уточняет правило для неё. Также действуют общие пределы системы (вкладка «Геометрия») и макс. масса фурнитуры.</p></div>
-        <editable-table table="sash_limits" :cols="limitCols" :defaults="{ sash_type: 'turn', min_w: 300, max_w: 1100, min_h: 300, max_h: 2200, max_ratio: 0 }"/>
+          <button v-if="focusRule" class="btn btn--sm btn--ghost" @click="focusRule=0">Показать все ограничения</button>
+        <editable-table table="sash_limits" :edit-only="!!focusRule" :filter="focusRule ? r=>+r.id===focusRule : null" :limit-field="focusRule ? limitField : ''" :cols="limitCols" :defaults="{ sash_type: 'turn', min_w: 300, max_w: 1100, min_h: 300, max_h: 2200, max_ratio: 0 }"/>
       </template>
 
       <template v-else-if="tab === 'beads'">
@@ -233,6 +234,8 @@ export default {
   `,
   setup() {
     const route = useRoute();
+    const focusRule=ref(Number(route.query.ruleId)||0);
+    const limitField=['min_w','max_w','min_h','max_h','max_ratio'].includes(route.query.limit)?route.query.limit:'';
     // «Прилегания» — теперь внутри «Штапиков и прилеганий»
     const tab = computed(() => (route.params.tab === 'glazing' ? 'beads' : TABS[route.params.tab] ? route.params.tab : 'geometry'));
     onMounted(() => loadLookups('systems', 'articles', 'glass'));
@@ -383,7 +386,7 @@ export default {
       { code: 'sash_mullion', n: 6, kit: true, kitText: 'на каждый стык импоста в створке', name: 'Импост в створке', text: 'Делит заполнение створки (стекло и панель у двери). Соединители с обоих концов, саморезы через створку.' },
     ];
 
-    return { glazingCols, sysLabels, TABS, TAB_GROUPS, tab, geometryCols, limitCols, beadCols, jointCols, glassGapCols, stageCols, JOINT_INFO, lookups, loadLookups,
+    return { focusRule,limitField, glazingCols, sysLabels, TABS, TAB_GROUPS, tab, geometryCols, limitCols, beadCols, jointCols, glassGapCols, stageCols, JOINT_INFO, lookups, loadLookups,
       JOINT_DETAIL, JOINT_MAP, beadSvg, money, artName, unitOf, sysName, jointKit,
       beadSys, beadSystems, curSys, sysBeads, beadFilter, fitRows, fitFilter, fitBeads, fitSeals, fitCell, fitText, setBeadTable, fitCols, loadFit, fillTicks, gaps, pos, span, sysRules, gzFilter, loadGlazing, PROFILE_T, basisText };
   },

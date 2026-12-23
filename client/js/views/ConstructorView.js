@@ -599,13 +599,14 @@ export default {
                 </template>
                 <div class="review-links">
                   <template v-if="!row.a">
+                <a v-for="link in (result?.limit_settings?.[row.text]?settingsFor(row.text):[])" :key="link.href" class="btn btn--sm" :href="link.href" target="_blank" rel="noopener">{{link.label}} ↗</a>
                 <a v-if="needsReview(row.text) && settingsFor(row.text).length" class="btn btn--sm" :href="settingsFor(row.text)[0].href" target="_blank" rel="noopener">Сверить позиции ↗</a>
                 <a v-if="padReview(row.text) && manualRef?.key==='AWD65' && manualRef.url" class="btn btn--sm" :href="manualRef.url+'#page=28'" target="_blank" rel="noopener">Схема подкладок · стр. 28 ↗</a>
-                  <button type="button" :class="needsReview(row.text)||padReview(row.text)?'link-btn':'btn btn--sm'" @click.stop="fixIssue(row.text)">{{issueAction(row.text)[1]}}</button>
+                  <button type="button" :class="needsReview(row.text)||padReview(row.text)||result?.limit_settings?.[row.text]?'link-btn':'btn btn--sm'" @click.stop="fixIssue(row.text)">{{issueAction(row.text)[1]}}</button>
                   <button v-if="issueSel(row.text)!=null && issueAction(row.text)[0]!=='draw' && issueAction(row.text)[0]!=='price'" type="button" class="btn btn--sm" @click="workstation.close(); goIssue(row.text)">Показать на чертеже</button>
                   </template>
                   <button v-else type="button" class="link-btn" :aria-expanded="!!expandedChecks[row.text]" @click="expandedChecks[row.text]=!expandedChecks[row.text]">{{expandedChecks[row.text]?'Скрыть расчёт':'Условия расчёта'}}</button>
-                <a v-for="link in (needsReview(row.text)?[]:settingsFor(row.text))" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
+                <a v-for="link in (needsReview(row.text)||result?.limit_settings?.[row.text]?[]:settingsFor(row.text))" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
                 </div>
                 <div v-if="row.a && expandedChecks[row.text]" class="review-more">
                   <b>{{facInfo(row.a,row.a.check.j)}}</b>
@@ -619,7 +620,7 @@ export default {
               </article>
               <button v-if="error || draftError || hint" type="button" class="btn" @click="fixIssue(error||draftError||hint)">{{issueAction(error||draftError||hint)[1]}}</button>
               <a v-for="link in settingsFor(error||draftError||hint)" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
-          <div v-if="!orderLocked && !dealer && (canCatalog || canCost) && checkRows.some(r=>needsReview(r.text)||/цен[аыу]|прайс/i.test(r.text))" class="review-note">
+          <div v-if="!orderLocked && !dealer && (canCatalog || canCost || canTrial) && checkRows.some(r=>result?.limit_settings?.[r.text]||needsReview(r.text)||/цен[аыу]|прайс/i.test(r.text))" class="review-note">
             <span>Изменили справочник?</span>
             <button type="button" class="btn btn--sm" :disabled="refreshing || busy" @click="refreshAll(false)">{{refreshing?'Обновляю…':'Обновить расчёт'}}</button>
             <small>Загрузит свежие данные и цены для текущего расчёта.</small>
@@ -5313,6 +5314,8 @@ export default {
     const markedPart=b=>scopeNow.value==='one' && reviewRefs.value.has(reviewKey(b));
     watch(tab,v=>{if(v!=='hw')issueSku.value='';});
     function issueAction(w){
+      const limit=result.value?.limit_settings?.[w]?.[0];
+      if(limit && !['hardware','kit'].includes(limit[0]))return ['size','Изменить размеры'];
       if(needsReview(w)||padReview(w))return ['reviewBom','Показать в составе'];
       if(isAluSystem.value && !/верхнеподвесная|наружная фрамуга/i.test(w) && /HOPO|VITRUV|комплект.*(?:кг|AL)|фурнитур|петл|цапф|запор|ножниц/i.test(w) && !/цен[аыу]|прайс|стоимост/i.test(w))return ['aluKit','Проверить комплект AL'];
       if(/^Ручка\s+\d+/i.test(w))return ['hw','Проверить смещение ручки'];
@@ -5411,6 +5414,9 @@ export default {
       }
     }
     function issueHelp(w){
+      if(result.value?.limit_settings?.[w])return 'Откройте выделенный предел для сверки. Меняйте его только по каталогу производителя. После правки обновите расчёт.';
+      if(/Предварительный порог/i.test(w))return 'Это контрольный порог Dora. Изменение настроек системы не отключает эту проверку.';
+      if(/VHS:.*(предел|диаграмм)/i.test(w))return 'Это ограничение комплекта VHS. Проверьте подбор фурнитуры и размеры по фальцу.';
       if(/Петли выбраны отдельно/i.test(w))return 'Сверьте цвет петель с комплектом. Для разных цветов уточните цену у поставщика.';
       if(needsReview(w))return 'Статус «Ориентир». Сверьте код, единицу и цену с поставщиком. Исправьте расхождения и только после проверки выберите «Подтверждено» в колонке «Данные».';
       if(padReview(w))return 'Сверьте число точек, тип и толщину подкладок по листу 4-2. Ввод цены не подтверждает схему установки.';
@@ -9243,7 +9249,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Доборы и пилястры':' · расширить раму с выбранной стороны'
         }[q.name]||''))}));
     });
-    return { emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && can('catalog') && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

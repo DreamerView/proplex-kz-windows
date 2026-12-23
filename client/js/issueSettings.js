@@ -24,9 +24,30 @@ export function reviewKey(b){
  return (s.type==='hw_kit'||s.to?.t==='hw_kits'?'k':'a')+(['hw_kit','article'].includes(s.type)?s.id:s.to?.id);
 }
 
-export function issueSettings(message,result,systemId,hardwareId,alu=result?.geometry?.material==='alu'){
+export function issueSettings(message,result,systemId,hardwareId,alu=result?.geometry?.material==='alu',allowed=()=>true){
  const w=String(message||''), links=[];
  const add=(label,path,params)=>links.push({label,href:path+'?'+new URLSearchParams(params)});
+ const limits=result?.limit_settings?.[w];
+ if(Array.isArray(limits)){
+   for(const [source,id,limit] of limits){
+     if(!(+id>0))continue;
+     if(source==='limits' && allowed('rules'))add('Размеры по открыванию','/rules/limits',{ruleId:id,limit});
+     if(source==='system' && (allowed('catalog')||allowed('rules')))add('Пределы системы','/bases',{sys:id,tab:'params',limit});
+     if(source==='hardware' && allowed('catalog'))add('Масса · набор фурнитуры','/catalog/hardware',{setId:id,limit});
+     if(source==='kit' && allowed('catalog'))add('Нагрузка · комплект AL','/catalog/hw_kits',{kit:id,limit});
+   }
+   return links;
+ }
+ if(/^Dora[: ·].*(?:пределы створок|Предварительный порог)/i.test(w) && +systemId>0){
+   if(allowed('catalog')||allowed('rules'))add('Пределы системы','/bases',{sys:systemId,tab:'params',limit:'all'});
+   return links;
+ }
+ if(/^Створка \d+ \(.*\): (ширина|высота)/i.test(w)){
+   if(allowed('rules'))add('Размеры по открыванию','/rules/limits',{});
+   if(+systemId>0 && (allowed('catalog')||allowed('rules')))add('Пределы системы','/bases',{sys:systemId,tab:'params',limit:'all'});
+   return links;
+ }
+ if(!allowed('catalog'))return links;
  if(needsReview(w)||padReview(w)){
    const keys=[...reviewItems(w,result).keys()];
    if(keys.length){

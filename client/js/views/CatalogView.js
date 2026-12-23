@@ -297,7 +297,8 @@ export default {
         <template v-else-if="hwPart === 'sets'">
           <p class="muted small">Наборы фурнитуры и бренд. Оконная — цена комплекта на створку по типу открывания (когда у набора нет состава по деталям).
             Дверная — замок, цилиндр, гарнитур (поле «Ручка»), петли и доводчик. Состав по деталям настраивается в «Комплектациях фурнитуры».</p>
-          <editable-table table="hardware" :cols="hardwareCols" @changed="loadLookups('hardware')"/>
+          <button v-if="focusSet" type="button" class="btn btn--sm" @click="focusSet=0">Показать все наборы</button>
+          <editable-table table="hardware" :edit-only="!!focusSet" :filter="focusSet ? r=>+r.id===focusSet : null" :limit-field="focusSet?'max_sash_kg':''" :cols="hardwareCols" @changed="loadLookups('hardware')"/>
         </template>
         <template v-else-if="hwPart === 'opts'">
           <p class="muted small">Что можно выбрать для створки: петли, прижимы, ручку, замок, сердцевину, доп. функции. Описание — простыми словами, его видит менеджер и клиент.
@@ -361,7 +362,7 @@ export default {
           <b>Дверные позиции</b> (вид «дверь: …») — петли (двух- и трёхсекционные, накладные), ручки и ручки-скобы разной длины, замки, цилиндры, ответные планки, доводчики любых марок: каждая позиция — своей строкой с ценой за штуку.
           Выбираются в окне дверной створки, количество петель и ручек задаётся там же. Дверь можно считать комплектом, комплектом с добавками (например, доводчик) или целиком по позициям — «без комплекта».</p>
         <button v-if="kitFocus" type="button" class="btn btn--sm" @click="kitFocus=0">Комплект № {{kitFocus}} · показать все</button>
-        <editable-table table="hw_kits" :filter="kitFocus ? row=>+row.id===kitFocus : null" :cols="kitCols" :defaults="{ opening: 'tilt_turn', price: 0, price_black: 0, data_status: 'est', sort: 100, active: 1 }"/>
+        <editable-table table="hw_kits" :limit-field="kitFocus && $route.query.limit==='kg_to'?'kg_to':''" :filter="kitFocus ? row=>+row.id===kitFocus : null" :cols="kitCols" :defaults="{ opening: 'tilt_turn', price: 0, price_black: 0, data_status: 'est', sort: 100, active: 1 }"/>
       </template>
       <template v-else-if="table === 'coatings'">
         <p class="muted small">Покрытие выбирается в изделии на алюминиевой системе (окошко «Цвет»). Покраска идёт в спецификацию отдельной строкой «Покрытие профиля»:
@@ -1150,7 +1151,8 @@ export default {
     const kitHw = computed(() => [...lookups.hardware.filter((h) => h.kind !== 'door'), ...lookups.hardware.filter((h) => h.kind === 'door')]);
     const hwId = ref(null);
     const HW_PARTS = { nom: 'Номенклатура и цены', sets: 'Наборы', opts: 'Опции створки', excel: 'Состав из Excel' };
-    const hwPart = ref('nom');
+    const focusSet=ref(Number(route.query.setId)||0);
+    const hwPart = ref(focusSet.value?'sets':'nom');
     const hwVer = ref(0);
     const hwMsg = ref('');
     const hwOk = ref(false);
@@ -1466,7 +1468,7 @@ export default {
       lamCols, lamFilter, lamSort, lamGroupLabels,
       wallCols, fixCols, fixGrpLabels, loadFix, SEAM_LABELS, seamCols, svcCols, mountFilter, mountArtCols,
       mosqSysCols, mosqMeshCols, mosqKitCols, mosqSys, mosqSysLabels, loadMosqSys, mosqArtCols, hwOptCols, glassOptCols, glassBarCols,
-      articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, kitFocus, kitCols, systemCols, supplierCols,
+      articleColsAll, reinfCols, addonCols, glassCols, hardwareCols, colorCols, accCols, coatCols, focusSet, kitFocus, kitCols, systemCols, supplierCols,
       GLASS_GROUPS, SYSTEM_BRANDS, glassSort, glassStats, loadGlassStats, gf, gfRes, gfName, gfFit, gfAdd, loadGfSystems, hwItemCols, kitHw, hwId, HW_CAT_KINDS, hwCat, hwNotice, hwSearch, hwArtCount, hwArtFilter, hwCatCols, hwArtCols, hwOptItemCols, hwOptLabels, loadHwOptItems, hwVer, hwMsg, hwOk, importHw,
       patchLookup, mosqFilter, sillFilter };
   },

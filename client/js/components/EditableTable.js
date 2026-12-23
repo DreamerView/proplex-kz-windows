@@ -1,5 +1,5 @@
 import FuturButton from './FuturButton.js';
-import { ref, watch, computed } from 'vue';
+import { ref, nextTick, watch, computed } from 'vue';
 import { api } from '../api.js';
 
 /**
@@ -12,6 +12,7 @@ export default {
   props: {
     table: { type: String, required: true },
     reviewCount: {type:Number,default:0},
+    limitField: { type: String, default: '' },
     cols: { type: Array, required: true },
     filter: { type: Function, default: null },
     defaults: { type: Object, default: () => ({}) },
@@ -31,7 +32,12 @@ export default {
   },
   emits: ['changed'],
   template: `
-    <div>
+    <div ref="editorRoot">
+      <p v-if="limitField && reviewed && !visible.length" class="alert alert--error">Запись не найдена. Обновите расчёт и повторите переход.</p>
+      <p v-if="limitField && visible.length" class="review-note">
+        <strong>{{table==='sash_limits' && visible[0].system_id==null?'Общее правило для всех систем без своего ограничения':'Предел из расчёта'}}</strong>
+        Изменения сохраняются при выходе из поля. Сверьте предел с каталогом производителя.
+      </p>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <!-- Последняя правка: можно отменить (вернуть как было) -->
       <div v-if="undoBar" class="et-undo">✓ {{ undoBar.text }}<button type="button" class="et-undo__btn" @click="undo">↶ Отменить</button><button type="button" class="et-undo__x" @click="undoBar = null">×</button></div>
@@ -70,7 +76,7 @@ export default {
               </td>
             </tr>
             <tr v-for="row in (collapsible && isShut(grp.name) ? [] : grp.rows)" :key="row.id" :class="{ 'review-hit':reviewCount, 'is-saved': savedId === row.id, 'is-off': row.active == 0 }">
-              <td v-for="c in shownCols" :key="c.f" :class="[reviewCount && reviewCell(row,c.f)?.tone, { 'is-wide': c.type === 'text' && (c.w || 80) >= 180, 'is-left': isLeft(c) }]">
+              <td v-for="c in shownCols" :key="c.f" :class="[reviewCount && reviewCell(row,c.f)?.tone, { 'limit-focus':limitField===c.f, 'is-wide': c.type === 'text' && (c.w || 80) >= 180, 'is-left': isLeft(c) }]">
               <small v-if="reviewCount && reviewCell(row,c.f)" class="review-caption">{{reviewCell(row,c.f).label}}</small>
                 <futur-button v-if="table==='hw_articles' && c.f==='name'" :sku="row.sku"/>
                 <span v-if="c.type === 'label'" class="cell-label-text">{{ row[c.f] }}</span>
@@ -121,7 +127,13 @@ export default {
     const error = ref('');
     const savedId = ref(null);
 
+    const editorRoot=ref(null);
     const refresh = () => (visible.value = props.filter ? rows.value.filter(props.filter) : rows.value);
+    watch([visible,()=>props.limitField],async()=>{
+      if(!props.limitField || !visible.value.length)return;
+      await nextTick();
+      editorRoot.value?.querySelector('.limit-focus')?.scrollIntoView({block:'center',inline:'center'});
+    });
 
     async function load() {
       error.value = '';
@@ -255,6 +267,6 @@ export default {
     const oneLine = (v) => String(v).replace(/\s*\n\s*/g, ' ');
     const isLong = (c) => c.type === 'text' && (c.long || ['name','sku'].includes(c.f));
     const isLeft = (c) => !!c.left || c.f === 'system_id' || c.label === 'Система';
-    return { reviewCell, reviewed, minWidth, undoBar, undo, oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, hasActive, shownCols, colPct, isShut, toggleGrp, expandAll };
+    return { editorRoot, reviewCell, reviewed, minWidth, undoBar, undo, oneLine, isLong, isLeft, visible, grouped, error, savedId, save, add, remove, opts, setAll, load , showMore, hasMore, hasActive, shownCols, colPct, isShut, toggleGrp, expandAll };
   },
 };

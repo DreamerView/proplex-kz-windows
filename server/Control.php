@@ -102,6 +102,20 @@ final class Control
                     if (!isset(Auth::ROLES[$role]) || in_array($role,['dealer','worker','admin'],true)) throw new \RuntimeException('Недоступная роль');
                     Users::create(['name'=>$d['name'],'login'=>$d['login'],'role'=>$role], (string)$d['hash']);
                     return ['id'=>$id,'ok'=>true,'msg'=>'Добавлен сотрудник '.$d['login']];
+                case 'user_password':
+                    $uid=(int)($d['id']??0);
+                    $hash=(string)($d['hash']??'');
+                    $login=(string)($d['login']??'');
+                    $role=(string)($d['before']??'');
+                    if (!Licence::managed() || $uid<1 || !$login || !isset(Auth::ROLES[$role]) || $role==='dealer'
+                        || !password_get_info($hash)['algo']) throw new \RuntimeException('Недопустимая команда выдачи пароля');
+                    $q=Database::pdo()->prepare('UPDATE '.Database::table('users')
+                        .' SET password_hash=?, must_change_password=1, failed=0, locked_until=NULL'
+                        .' WHERE id=? AND login=? AND role=? AND active=1');
+                    $q->execute([$hash,$uid,$login,$role]);
+                    if ($q->rowCount()!==1) throw new \RuntimeException('Данные сотрудника изменились. Обновите список');
+                    Audit::log('users',$uid,'update','Выдан временный пароль через панель владельца');
+                    return ['id'=>$id,'ok'=>true,'msg'=>'Временный пароль установлен для '.$login];
                 case 'user_edit':
                     $q=Database::pdo()->prepare('SELECT login,role FROM '.Database::table('users').' WHERE id=?');
                     $q->execute([(int)$d['id']]);
@@ -169,7 +183,7 @@ final class Control
         $pdo = Database::pdo();
         $t = fn(string $n) => Database::table($n);
         if (Licence::managed()) {
-            $out['owner_protocol']=2;
+            $out['owner_protocol']=3;
             $out['site']=parse_url((string)Env::get('APP_URL'),PHP_URL_HOST);
             $try('staff',fn()=> $pdo->query('SELECT id,login,name,role,active FROM '.$t('users')." WHERE role <> 'dealer' ORDER BY name")->fetchAll());
             $try('profiles',fn()=> $pdo->query('SELECT code,name,brand,active FROM '.$t('systems').' ORDER BY brand,sort,id')->fetchAll());
@@ -256,3 +270,4 @@ final class Control
         return $s;
     }
 }
+

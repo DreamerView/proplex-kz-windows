@@ -18,6 +18,8 @@ use App\Request;
  */
 final class ControlController
 {
+    private const TASKS = Control::COPY_TASKS + ['user_password'=>'выдать временный пароль'];
+
     private static function t(string $n): string
     {
         return Database::table($n);
@@ -54,13 +56,13 @@ final class ControlController
             'profiles'=>Database::pdo()->query('SELECT code,name,brand FROM '.self::t('systems').' WHERE active=1 ORDER BY brand,name')->fetchAll(),
             'permissions'=>Auth::CAPS, 'roles'=>array_map(fn($x)=>$x[0],Auth::ROLES),
             'sites'=>array_values(preg_grep('/^[a-z0-9-]{2,40}$/D',array_map('trim',explode(',',(string)Env::get('CONTROL_SITES',''))))),
-            'statuses' => Control::STATUSES, 'channels' => Control::CHANNELS, 'copy_tasks' => Control::COPY_TASKS,
+            'statuses' => Control::STATUSES, 'channels' => Control::CHANNELS, 'copy_tasks' => self::TASKS,
             'domain' => (string)Env::get('CONTROL_DOMAIN', ''), 'mail' => (string)Env::get('CONTROL_MAIL_FROM', '') !== ''];
     }
 
     private static function task(array $t): array
     {
-        $t['title'] = Control::COPY_TASKS[$t['kind']] ?? Control::SERVER_TASKS[$t['kind']] ?? $t['kind'];
+        $t['title'] = self::TASKS[$t['kind']] ?? Control::SERVER_TASKS[$t['kind']] ?? $t['kind'];
         return $t;
     }
 
@@ -93,6 +95,11 @@ final class ControlController
         Control::needOwner();
         $c = Control::copy((int)$p['id']);
         $id = (int)$c['id'];
+        if (isset($r->query['task_status'])) {
+            $s=Database::pdo()->prepare('SELECT status FROM '.self::t('ctl_tasks').' WHERE copy_id=? AND id=?');
+            $s->execute([$id,(int)$r->query['task_status']]);
+            return ['data'=>['status'=>$s->fetchColumn() ?: null]];
+        }
         $q = fn(string $sql) => (function () use ($sql, $id) {
             $s = Database::pdo()->prepare($sql);
             $s->execute([$id]);
@@ -247,17 +254,18 @@ final class ControlController
             $res = ['id' => $id];
             if ($prov) {
                 $pass = Control::tempPassword();
-                Control::task($id, 'server', 'create', ['domain' => $d['domain'], 'db_name' => $d['db_name'], 'channel' => $d['channel'],
+                $res['task']=Control::task($id, 'server', 'create', ['domain' => $d['domain'], 'db_name' => $d['db_name'], 'channel' => $d['channel'],
                     'admin_login' => $login, 'admin_name' => mb_substr(trim((string)($in['admin_name'] ?? '')) ?: 'Администратор', 0, 120),
                     'admin_hash' => password_hash($pass, PASSWORD_DEFAULT)]);
                 $res['admin'] = ['login' => $login, 'password' => $pass];
             }
             if (!$prov && !empty($in['issue_admin'])) {
                 $pass = Control::tempPassword();
-                Control::task($id, 'copy', 'reset_admin', ['login'=>$login,'name'=>mb_substr(trim((string)($in['admin_name']??'')) ?: 'Администратор',0,120),'hash'=>password_hash($pass,PASSWORD_DEFAULT)]);
+                $res['task']=Control::task($id, 'copy', 'reset_admin', ['login'=>$login,'name'=>mb_substr(trim((string)($in['admin_name']??'')) ?: 'Администратор',0,120),'hash'=>password_hash($pass,PASSWORD_DEFAULT)]);
                 $res['admin']=['login'=>$login,'password'=>$pass];
             }
             $pdo->commit();
+            if (isset($res['admin']) && !headers_sent()) header('Cache-Control: private, no-store');
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $e;
@@ -326,7 +334,7 @@ final class ControlController
         $c = Control::copy((int)$p['id']);
         $in = $r->json();
         $kind = (string)($in['kind'] ?? '');
-        if (!isset(Control::COPY_TASKS[$kind])) throw new HttpException('Неизвестная команда', 422);
+        if (!isset(self::TASKS[$kind])) throw new HttpException('Неизвестная команда', 422);
         if (in_array($c['status'], ['deleting', 'deleted'], true)) throw new HttpException('Копия удаляется', 409);
         $payload = [];
         $res = [];
@@ -342,6 +350,22 @@ final class ControlController
             $sha=\App\Updater::state()['sha']??'';
             if (!preg_match('/^[0-9a-f]{40}$/D',$sha)) throw new HttpException('Не удалось определить версию главной программы',409);
             $payload=['sha'=>$sha];
+        }
+        if ($kind==='user_password') {
+            if ((int)($stats['owner_protocol']??0)<3 || ($stats['site']??'')!==$c['domain'] || !is_array($stats['staff']??null))
+                throw new HttpException('Обновите сайт компании и дождитесь связи с WIN',409);
+            $uid=(int)($in['id']??0);
+            $login=(string)($in['login']??'');
+            $before=(string)($in['before']??'');
+            $match=false;
+            foreach ($stats['staff'] as $row) {
+                if ((int)$row['id']===$uid && $row['login']===$login && $row['role']===$before && (int)$row['active']===1) $match=true;
+            }
+            if (!$match || $uid<1 || !isset(Auth::ROLES[$before]) || $before==='dealer')
+                throw new HttpException('Обновите список и выберите действующего сотрудника',409);
+            $pass=Control::tempPassword();
+            $payload=['id'=>$uid,'login'=>$login,'before'=>$before,'hash'=>password_hash($pass,PASSWORD_DEFAULT)];
+            $res['account']=['login'=>$login,'password'=>$pass];
         }
         if ($kind==='user_create' || $kind==='user_edit') {
             $login=trim((string)($in['login']??''));
@@ -375,8 +399,31 @@ final class ControlController
             $payload = ['login' => $login, 'hash' => password_hash($pass, PASSWORD_DEFAULT), 'name' => mb_substr(trim((string)($in['name'] ?? '')), 0, 120)];
             $res['admin'] = ['login' => $login, 'password' => $pass];
         }
-        $res['task'] = Control::task((int)$c['id'], 'copy', $kind, $payload);
-        Audit::log('ctl_copies', (int)$c['id'], 'update', 'Панель копий: ' . $c['name'] . ' — команда «' . Control::COPY_TASKS[$kind] . '»');
+        if (isset($res['account']) || isset($res['admin'])) {
+            $db=Database::pdo();
+            $db->beginTransaction();
+            try {
+                $lock=$db->getAttribute(\PDO::ATTR_DRIVER_NAME)==='mysql'?' FOR UPDATE':'';
+                $db->prepare('SELECT id FROM '.self::t('ctl_copies').' WHERE id=?'.$lock)->execute([$c['id']]);
+                $pending=$db->prepare('SELECT payload FROM '.self::t('ctl_tasks')
+                    ." WHERE copy_id=? AND status IN ('queued','sent','running') AND kind IN ('user_password','reset_admin','user_create')");
+                $pending->execute([$c['id']]);
+                foreach ($pending->fetchAll() as $task) {
+                    $other=json_decode($task['payload'],true)['login']??'';
+                    if (mb_strtolower($other)===mb_strtolower($payload['login']))
+                        throw new HttpException('Пароль уже отправлен на установку. Проверьте статус в разделе «Команды».',409);
+                }
+                $res['task']=Control::task((int)$c['id'],'copy',$kind,$payload);
+                $db->commit();
+            } catch (\Throwable $e) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $e;
+            }
+            if (!headers_sent()) header('Cache-Control: private, no-store');
+        } else {
+            $res['task']=Control::task((int)$c['id'],'copy',$kind,$payload);
+        }
+        Audit::log('ctl_copies', (int)$c['id'], 'update', 'Панель копий: ' . $c['name'] . ' — команда «' . self::TASKS[$kind] . '»');
         return $res;
     }
 
@@ -407,7 +454,7 @@ final class ControlController
     public static function cancelTask(Request $r, array $p): array
     {
         Control::needOwner();
-        $n = Database::pdo()->prepare('UPDATE ' . self::t('ctl_tasks') . " SET status = 'error', result = 'Отменена', finished_at = NOW() WHERE id = ? AND status = 'queued'");
+        $n = Database::pdo()->prepare('UPDATE ' . self::t('ctl_tasks') . " SET status = 'error', payload = '{}', result = 'Отменена', finished_at = NOW() WHERE id = ? AND status = 'queued'");
         $n->execute([(int)$p['id']]);
         if (!$n->rowCount()) throw new HttpException('Задачу уже взяли в работу — отменить нельзя', 409);
         return ['ok' => true];

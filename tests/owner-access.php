@@ -56,6 +56,23 @@ ok(Control::payState(['paid_until'=>'2001-01-01']+$firm)['mode']==='suspended','
 ok(Control::payState(['status'=>'suspended']+$firm)['mode']==='suspended','suspension');
 $db->prepare('UPDATE ctl_copies SET stats=?')->execute([json_encode(['owner_protocol'=>2,'staff'=>[['role'=>'admin','id'=>1,'login'=>'demo','active'=>1]]])]);
 reject(fn()=>Controllers\ControlController::command(requestFor(['kind'=>'user_edit','role'=>'admin','id'=>1,'login'=>'demo','active'=>false]),['id'=>$created['id']]),409,'sole admin');
+
+$issue=['kind'=>'user_password','id'=>7,'login'=>'pilot-test','before'=>'admin'];
+$send=fn($data)=>Controllers\ControlController::command(requestFor($data),['id'=>$created['id']]);
+reject(fn()=>$send($issue),409,'reject outdated copy');
+$list=[['id'=>7,'login'=>'pilot-test','role'=>'admin','active'=>1],['id'=>8,'login'=>'mgr','role'=>'manager','active'=>1],['id'=>9,'login'=>'off','role'=>'manager','active'=>0]];
+$db->prepare('UPDATE ctl_copies SET stats=?')->execute([json_encode(['site'=>$input['domain'],'owner_protocol'=>3,'staff'=>$list])]);
+reject(fn()=>$send(['id'=>8]+$issue),409,'reject id mismatch');
+reject(fn()=>$send(['before'=>'manager']+$issue),409,'reject role mismatch');
+reject(fn()=>$send(['id'=>9,'login'=>'off','before'=>'manager']+$issue),409,'reject blocked user');
+$reset=$send($issue);
+$reset2=$send(['id'=>8,'login'=>'mgr','before'=>'manager']+$issue);
+reject(fn()=>$send($issue),409,'no overlapping resets');
+$status=Controllers\ControlController::show(new Request('GET','/control/copies', ['task_status'=>$reset['task']]),['id'=>$created['id']]);
+ok($status===['data'=>['status'=>'queued']],'status without private settings');
+$messages=$db->query("SELECT payload FROM ctl_tasks WHERE kind='user_password' ORDER BY id")->fetchAll(\PDO::FETCH_COLUMN);
+$payload=json_decode($messages[0],true);
+ok(count($messages)===2 && !str_contains($messages[0],$reset['account']['password']) && password_verify($reset['account']['password'],$payload['hash']),'hash only');
 $db->exec("DELETE FROM ctl_tasks;DELETE FROM ctl_copies");
 $key=bin2hex(random_bytes(32));
 foreach(['qa','qb'] as $code)$db->prepare("INSERT INTO ctl_copies(code,domain,secret,name,status,stats,seats,modules,paid_until,grace_days) VALUES(?,?,?,?,'active',?,?,?,?,0)")->execute([$code,$code.'.example.org',$code==='qa'?$key:bin2hex(random_bytes(32)),$code,json_encode(['owner_protocol'=>2,'staff'=>[]]),json_encode(['office'=>1]),json_encode(['deny'=>['cost'],'systems'=>['A']]),date('Y-m-d',strtotime('+5 days'))]);
@@ -93,4 +110,21 @@ if (str_contains(file_get_contents(__DIR__.'/../server/Control.php'),'must_chang
     ok($out['ok']&&(int)$db->query("SELECT must_change_password FROM users WHERE role='admin'")->fetchColumn()===1,'initial admin change required');
     reject(fn()=>Licence::gate(new Request('POST','/system/migrate',[])),403,'managed migrations blocked');
     reject(fn()=>Licence::gate(new Request('GET','/bases/2',[])),403,'profile URL blocked');
+}
+
+if(str_contains(file_get_contents(__DIR__.'/../server/Control.php'),"case 'user_password'")){
+    $db->exec("INSERT INTO users(id,login,name,role,active,caps,must_change_password) VALUES(7,'pilot-test','Pilot','admin',1,'keep',0),(8,'mgr-b','Office','manager',1,'same',0)");
+    $resetRun=fn($data)=>$run->invoke(null,['id'=>42,'kind'=>'user_password','data'=>$data]);
+    foreach([['id'=>77],['login'=>'bad'],['before'=>'manager'],['hash'=>'bad']] as $bad)ok(!$resetRun($bad+$payload)['ok'],'reject stale or invalid '.key($bad));
+    $db->exec("UPDATE users SET active=0 WHERE id=7");
+    ok(!$resetRun($payload)['ok'],'no reactivation');
+    $db->exec("UPDATE users SET active=1 WHERE id=7");
+    ok($resetRun($payload)['ok'],'admin issued');
+    $manager=json_decode($messages[1],true);
+    $manager['login']='mgr-b';
+    ok($resetRun($manager)['ok'],'manager issued');
+    foreach([7=>[$reset,'admin','keep'],8=>[$reset2,'manager','same']] as $id=>[$response,$role,$caps]){
+        $row=$db->query("SELECT * FROM users WHERE id=$id")->fetch();
+        ok($row['role']===$role && $row['caps']===$caps && $row['must_change_password'] && password_verify($response['account']['password'],$row['password_hash']),'forced change without role or permission changes '.$role);
+    }
 }

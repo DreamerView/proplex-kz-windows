@@ -3,6 +3,7 @@ import NotFoundView from './views/NotFoundView.js';
 import LoginView from './views/LoginView.js';
 import { auth, loadMe, can } from './auth.js';
 import { api } from './api.js';
+import { setTitle } from './i18n.js';
 
 // Страницы грузятся, когда их открывают: список заказов не тянет за собой конструктор, раскрой и кадры (вся программа — 1,7 МБ JS)
 const ConstructorView = () => import('./views/ConstructorView.js');
@@ -248,7 +249,7 @@ window.addEventListener('pw:unauthorized', async () => {
 });
 
 router.afterEach((to, from, failure) => {
-  document.title = `${to.meta.title} — ${auth.brand.name || 'Proplex Windows'}`;
+  setTitle(to.meta.title, auth.brand.name || 'Proplex Windows');
   // Страница открылась — подсказка «не загрузилась» больше не нужна (о недоступном сервере — пока вход не проверен, её снимает проверка входа)
   if (!failure && auth.loaded) serverDown('');
 });

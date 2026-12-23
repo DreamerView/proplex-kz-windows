@@ -5,6 +5,9 @@ import ShopApp from './ShopApp.js';
 import HomeView from './HomeView.js';
 import JobScreen from './JobScreen.js';
 import MeView from './MeView.js';
+import { initLang } from '../i18n.js';
+
+initLang(); // язык планшета (русский или казахский) — запоминается в этом браузере
 
 const router = createRouter({
   history: createWebHistory('/'),

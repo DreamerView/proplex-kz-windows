@@ -1,6 +1,7 @@
 import { auth, can, loadMe } from './auth.js';
 import { api } from './api.js';
 import { money } from './format.js';
+import { i18n, LANGS, setLang } from './i18n.js';
 
 // Меню: в боковой панели — крупные разделы, их части — вкладками в шапке страницы (ничего не потеряно, движений меньше)
 const t = (to, label, match, caps) => ({ to, label, match, caps });
@@ -117,6 +118,9 @@ export default {
         <!-- Оформление: классическое тёплое или «Океан» — запоминается в этом браузере -->
         <button type="button" class="side-theme" @click="nextTheme" :title="'Оформление: ' + themeLabel + '. Нажмите — ' + THEMES[(themeIdx + 1) % THEMES.length].label">
           <span class="side-nav__icon side-theme__sw"><i v-for="c in THEMES[themeIdx].sw" :key="c" :style="{ background: c }"></i></span><span class="side-nav__txt">Тема: {{ themeLabel }}</span></button>
+        <!-- Язык интерфейса: русский или казахский — запоминается в этом браузере -->
+        <button type="button" class="side-theme side-lang" data-no-tr @click="nextLang" :title="'Язык / Тіл: ' + langNow.label">
+          <span class="side-nav__icon side-lang__ic">{{ langNow.short }}</span><span class="side-nav__txt">{{ langNow.label }}</span></button>
         <!-- Кто вошёл -->
         <div v-if="auth.user" class="side-user">
           <div class="side-user__who"><span class="side-user__ava">{{ initials }}</span>
@@ -253,6 +257,8 @@ export default {
     },
     themeIdx() { return Math.max(0, THEMES.findIndex((x) => x.key === this.theme)); },
     themeLabel() { return THEMES[this.themeIdx].label; },
+    /** Выбранный язык интерфейса: { key, label, short }. */
+    langNow() { return LANGS.find((l) => l.key === i18n.lang) || LANGS[0]; },
     brandName() { return this.auth.brand.name || 'Proplex Windows'; },
     billingAdmin() { return this.auth.user?.role === 'admin' && !this.auth.user.must_change_password; },
     licBanner() {
@@ -391,6 +397,7 @@ export default {
       try { await Notification.requestPermission(); } catch (e) { /* старый браузер */ }
       this.notifCanAsk = 'Notification' in window && Notification.permission === 'default';
     },
+    nextLang() { setLang(LANGS[(LANGS.indexOf(this.langNow) + 1) % LANGS.length].key); },
     nextTheme() {
       this.theme = THEMES[(this.themeIdx + 1) % THEMES.length].key;
       applyTheme(this.theme);

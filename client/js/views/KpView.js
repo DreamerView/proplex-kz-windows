@@ -8,10 +8,11 @@ import { amountInWords } from '../words.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { DESC, SECTIONS } from './OrderView.js';
 import { lines, parseSchedule, scheduleAmounts, pctText } from '../objectTerms.js';
+import { LangSwitch } from '../i18n.js';
 
 export default {
   name: 'KpView',
-  components: { WindowDrawing },
+  components: { WindowDrawing, LangSwitch },
   template: `
     <p v-if="error" class="alert alert--error">{{ error }}</p>
     <template v-if="!kp"><div v-if="!error" class="muted">Загрузка…</div></template>
@@ -26,6 +27,7 @@ export default {
         <label class="check"><input type="checkbox" v-model="showParts"> Изделие / стекло / сборка / монтаж</label>
         <label v-if="o.items.length > 1" class="check" title="Таблица в начале КП: все изделия одной строкой — размер, количество, сумма"><input type="checkbox" v-model="showSum" @change="sumSet"> Сводная таблица</label>
         <label class="check" title="Эскизы меньше — на лист помещается больше изделий"><input type="checkbox" v-model="compact"> Компактно</label>
+        <lang-switch title="Язык подписей КП / КҰ тілі" />
         <button class="btn" @click="print">Печать / сохранить в PDF</button>
       </div>
 

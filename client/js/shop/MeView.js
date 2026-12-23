@@ -7,6 +7,7 @@ import { S, once, toast, boot, money, hours, plural, hm, dateShort, stationOf, s
 import { get, post, act, setTerminal } from './net.js';
 import { PinSetup } from './LoginScreen.js';
 import { Icon, StationIcon, Sheet, Avatar, themeColor } from './ui.js';
+import { i18n, LANGS, setLang } from '../i18n.js';
 
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -92,6 +93,13 @@ export default {
               <button type="button" role="radio" :aria-checked="dark" :class="{ 'is-on': dark }" @click="setDark(true)"><sx-icon name="moon"/>Тёмный</button>
             </div>
             <p class="sx-small sx-muted">Тёмный — для полутёмного цеха, меньше слепит.</p>
+          </section>
+
+          <section class="sx-card" data-no-tr>
+            <h3>Тіл / Язык</h3>
+            <div class="sx-toggle" role="radiogroup">
+              <button v-for="l in LANGS" :key="l.key" type="button" role="radio" :aria-checked="i18n.lang === l.key" :class="{ 'is-on': i18n.lang === l.key }" @click="setLang(l.key)">{{ l.label }}</button>
+            </div>
           </section>
 
           <!-- Подключение планшета к участку — мастер, технолог, администратор -->
@@ -226,6 +234,6 @@ export default {
     }
     onMounted(load);
     return { S, once, m, error, busy, pinOpen, ask, askView, outAsk, month, monthLabel, isNow, maxCount, word, att, attText, dark, tName, tStation, stationName, stationOf, load, shift, back,
-      undoTitle, undo, doUndo, arriveIn, askOut, doOut, setDark, connect, forget, money, hours, hm, dateShort, clock, serverNow };
+      undoTitle, undo, doUndo, arriveIn, askOut, doOut, setDark, i18n, LANGS, setLang, connect, forget, money, hours, hm, dateShort, clock, serverNow };
   },
 };

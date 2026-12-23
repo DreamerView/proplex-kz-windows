@@ -2,13 +2,16 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { api } from '../api.js';
 import { auth, loadMe } from '../auth.js';
+import { LangSwitch } from '../i18n.js';
 
 /** Вход по логину и паролю; если пользователей ещё нет — создание первого администратора. */
 export default {
   name: 'LoginView',
+  components: { LangSwitch },
   template: `
     <div class="login">
       <form class="login__card" @submit.prevent="submit">
+        <lang-switch class="login__lang" />
         <div class="login__brand"><img v-if="auth.brand.logo" :src="auth.brand.logo" class="brand-image" alt=""><span v-else class="brand__mark">{{ (auth.brand.name || 'P').slice(0,1) }}</span><div class="company-heading"><b>{{ auth.brand.name || 'Proplex Windows' }}</b><small>расчёт окон, заказы, цех</small></div></div>
         <template v-if="changeMode">
           <h1 class="login__title">Смените временный пароль</h1>

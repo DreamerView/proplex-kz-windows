@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router';
 import { S, take, boot, toast, clock, dayLong, rememberPw, setStation } from './store.js';
 import { post } from './net.js';
 import { Icon, StationIcon, Sheet, Avatar, buzz } from './ui.js';
+import { LangSwitch } from '../i18n.js';
 
 // Состояние сотрудника сегодня — подпись на плитке
 const STATE = { work: 'работает', pause: 'пауза', left: 'ушёл' };
@@ -100,7 +101,7 @@ export const PinSetup = {
 
 export default {
   name: 'LoginScreen',
-  components: { Avatar, PinPad, PinSetup, SxIcon: Icon, StationIcon, SxSheet: Sheet },
+  components: { Avatar, PinPad, PinSetup, SxIcon: Icon, StationIcon, SxSheet: Sheet, LangSwitch },
   template: `
     <div class="sx-login" :class="{ 'sx-login--tiles': tiles }">
       <header class="sx-login__head">
@@ -122,6 +123,7 @@ export default {
       <template v-else-if="tiles">
         <div class="sx-login__title">
           <h1>Кто работает?</h1>
+          <lang-switch class="sx-login__lang" />
           <p class="sx-login__where"><span><sx-icon name="tablet"/>Планшет «{{ S.terminal.name }}»</span><span v-if="termStation"><station-icon :st="termStation" size="xs"/>{{ termStation.name }}</span></p>
         </div>
         <div ref="grid" class="sx-people" :class="{ 'is-scroll': fit.scroll }" :style="{ '--cols': fit.cols, '--tw': fit.w + 'px', '--th': fit.h + 'px', '--ava': fit.ava + 'px' }">

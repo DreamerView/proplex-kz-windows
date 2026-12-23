@@ -207,6 +207,7 @@ router.beforeEach(async (to) => {
       return true;
     }
   }
+  if (auth.user?.must_change_password && to.path !== '/login') return {path:'/login'};
   if (to.meta.public) return true;
   if (!auth.user) return { path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} };
   // Сборщик / монтажник — только в своём кабинете (пока не прошёл регистрацию — только её экран, /me);

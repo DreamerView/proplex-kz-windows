@@ -91,9 +91,10 @@ export default {
   template: `
     <div class="shell" :class="{ 'shell--bare': bare, 'shell--rail': rail }">
       <aside v-if="!bare" class="sidebar" :class="{ 'is-open': menuOpen, 'is-peek': rail && peek }" @pointerenter="sideEnter" @pointerleave="sideLeave">
-        <router-link to="/" class="brand" @click="navClick">
-          <span class="brand__mark">P</span>
-          <span><b>Proplex</b> Windows<small>калькулятор окон</small></span>
+        <router-link to="/" class="brand" @click="navClick" :title="brandName" :aria-label="brandName">
+          <img v-if="auth.brand.logo" :src="auth.brand.logo" class="brand-image" alt="">
+          <span v-else class="brand__mark">{{brandName.slice(0,1).toUpperCase()}}</span>
+          <span class="company-heading"><b>{{brandName}}</b><small>Версия 2</small></span>
         </router-link>
         <nav v-for="g in nav" :key="g.group" class="side-nav">
           <div class="side-nav__title">{{ g.group }}</div>
@@ -103,6 +104,13 @@ export default {
             <b v-if="i.badge" class="side-nav__badge" :title="i.badgeTitle">{{ i.badge }}</b>
           </router-link>
         </nav>
+        <div v-if="licBanner || licNotice" class="billing-side" role="status">
+          <component :is="can('system') ? 'router-link' : 'div'" :to="can('system') ? '/system' : undefined"
+            class="side-nav__link billing-link" :title="[licBanner,licNotice].filter(Boolean).join(' · ')" :aria-label="licBanner || licNotice" @click="can('system') && navClick()">
+            <span class="side-nav__icon" aria-hidden="true">ⓘ</span>
+            <span class="side-nav__txt"><b v-if="licBanner">{{licBanner}}</b><span v-if="licNotice">{{licNotice}}</span></span>
+          </component>
+        </div>
         <!-- Узкое меню: на ноутбуке и планшете само, на широком экране — по кнопке -->
         <button type="button" class="side-rail" @click="toggleRail" :title="rail ? 'Развернуть меню' : 'Свернуть меню в иконки — больше места для работы'">
           <span class="side-nav__icon">{{ rail ? '»' : '«' }}</span><span class="side-nav__txt">{{ rail ? 'Развернуть меню' : 'Свернуть меню' }}</span></button>
@@ -138,16 +146,11 @@ export default {
           Программа открыта для всех по общему паролю. Создайте администратора — дальше каждый входит под своим логином, а права зависят от роли.
           <router-link to="/login" class="btn btn--xs">Создать администратора</router-link>
         </div>
-        <!-- Лицензия копии: скоро платить (администратору), просрочено, «только просмотр», приостановлено (всем) -->
-        <div v-if="!bare && licBanner" class="lic-banner" :class="'lic-banner--' + licBanner.tone" role="status">
-          <span>{{ licBanner.text }}</span>
-          <router-link v-if="licBanner.data && can('system')" to="/system" class="btn btn--xs">Скачать свои данные</router-link>
-        </div>
-        <div v-if="!bare && licNotice" class="lic-banner lic-banner--info" role="status"><span>{{ licNotice }}</span></div>
         <main class="page">
           <section v-if="licStop" class="card center">
             <h1 class="title">Доступ приостановлен</h1>
-            <p class="muted">Доступ к программе приостановлен поставщиком. Чтобы продолжить работу, свяжитесь с ним{{ auth.licence.contact ? ': ' + auth.licence.contact : '' }}.</p>
+            <p v-if="!billingAdmin" class="muted">Обратитесь к администратору компании.</p>
+            <p v-else class="muted">Доступ к программе приостановлен поставщиком. Чтобы продолжить работу, свяжитесь с ним{{ auth.licence.contact ? ': ' + auth.licence.contact : '' }}.</p>
             <p v-if="can('system')" class="muted">Ваши данные остаются вашими: полную копию базы и архив заказов в PDF можно скачать в «Обновления и копии».</p>
             <router-link v-if="can('system')" to="/system" class="btn btn--sm" style="justify-self: start">Обновления и копии</router-link>
           </section>
@@ -246,30 +249,19 @@ export default {
     },
     themeIdx() { return Math.max(0, THEMES.findIndex((x) => x.key === this.theme)); },
     themeLabel() { return THEMES[this.themeIdx].label; },
-    /** Плашка лицензии: tone — warn / hot / danger; data — показать ссылку на скачивание данных. */
+    brandName() { return this.auth.brand.name || 'Proplex Windows'; },
+    billingAdmin() { return this.auth.user?.role === 'admin' && !this.auth.user.must_change_password; },
     licBanner() {
-      const l = this.auth.licence;
-      if (!l || l.mode === 'free' || l.mode === 'ok') return null;
-      const d = (v) => String(v || '').replace(/^(\d{4})-(\d\d)-(\d\d)$/, '$3.$2.$1');
-      const who = l.contact ? ' Поставщик программы: ' + l.contact + '.' : '';
-      if (l.mode === 'warn') {
-        if (!can('system')) return null;
-        return { tone: l.days_left <= 3 ? 'hot' : 'warn',
-          text: (l.days_left === 0 ? 'Сегодня последний оплаченный день программы.' : 'Программа оплачена до ' + d(l.paid_until) + ' — осталось дней: ' + l.days_left + '.') + ' Продлите оплату заранее.' + who };
-      }
-      if (l.mode === 'grace') {
-        return { tone: 'danger', text: 'Оплата программы закончилась ' + d(l.paid_until) + '. С ' + d(l.readonly_from) + ' программа будет работать только для просмотра.' + who };
-      }
-      if (l.mode === 'readonly') {
-        return { tone: 'danger', data: true, text: 'Оплата программы просрочена — она работает только для просмотра: смотреть и скачивать можно, изменять нельзя.' + who };
-      }
-      return { tone: 'danger', data: true, text: 'Доступ к программе приостановлен поставщиком.' + who };
+      const l=this.auth.licence;
+      if(!this.billingAdmin || !l) return '';
+      const date=String(l.paid_until || '').split('-').reverse().join('.');
+      if(l.mode==='warn') return l.days_left===0 ? 'Оплачено до сегодня' : 'Оплачено до '+date;
+      if(l.mode==='grace') return 'Продлите лицензию · '+date;
+      if(l.mode==='readonly') return 'Лицензия · только просмотр';
+      if(l.mode==='suspended') return 'Лицензия приостановлена';
+      return '';
     },
-    /** Сообщение поставщика программы — администратору. */
-    licNotice() {
-      const l = this.auth.licence;
-      return l && l.notice && can('system') ? l.notice : '';
-    },
+    licNotice() { return this.billingAdmin ? this.auth.licence?.notice || '' : ''; },
     /** Приостановлено: вместо страниц — объяснение (кроме «Обновления и копии» у администратора). */
     licStop() {
       return this.auth.licence?.mode === 'suspended' && !(can('system') && this.$route.path.startsWith('/system')) && !this.bare;

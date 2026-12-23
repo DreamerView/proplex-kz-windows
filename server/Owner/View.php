@@ -87,7 +87,7 @@ export default {
                   <td><span class="ctl-name"><b>{{ c.name }}</b><small>{{ c.domain || c.code }}</small></span></td>
                   <td class="c"><span class="ctl-dot" :class="{ 'is-on': c.online }" :title="c.last_seen_at ? 'последний раз: ' + c.last_seen_at : 'ещё не выходила на связь'"></span>
                     <small v-if="!c.online" class="muted ctl-sub">{{ c.last_seen_at ? ago(c.last_seen_at) + ' назад' : 'не было' }}</small></td>
-                  <td class="c"><b v-if="c.version">{{ c.version }}</b><span v-else class="muted">—</span>
+                  <td class="c"><b v-if="c.last_seen_at" :title="'Сборка '+(c.version || '—')">Версия {{ c.ui_release || 1 }}</b><span v-else class="muted">—</span>
                     <small class="muted ctl-sub">{{ c.channel }}</small>
                     <span v-if="c.behind" class="pill pill--amber pill--xs" :title="c.manual ? 'обновляется кнопкой у фирмы или командой отсюда' : 'обновится сама'">есть новее</span>
                     <span v-if="c.update_error" class="pill pill--red pill--xs" :title="c.update_msg || ''">ошибка обновления</span></td>
@@ -284,7 +284,8 @@ export default {
         <template v-else-if="tab === 'state'">
           <div class="ctl-facts">
             <div><span>Связь</span><b>{{ cur.last_seen_at ? cur.last_seen_at : 'ещё не было' }}</b></div>
-            <div><span>Версия</span><b>{{ cur.version || '—' }} <code v-if="cur.sha">{{ cur.sha.slice(0, 7) }}</code></b></div>
+            <div><span>Интерфейс</span><b>{{cur.last_seen_at?'Версия '+(cur.ui_release || 1):'—'}}</b></div>
+            <div><span>Сборка</span><b>{{ cur.version || '—' }} <code v-if="cur.sha">{{ cur.sha.slice(0, 7) }}</code></b></div>
             <div><span>Обновления</span><b>{{ cur.protocol ? 'По команде владельца' : cur.channel }}</b></div>
             <div v-if="cur.available"><span>Доступна</span><b>{{ cur.available }}</b></div>
             <div><span>Пользователей</span><b>{{ cur.users ?? '—' }}</b></div>

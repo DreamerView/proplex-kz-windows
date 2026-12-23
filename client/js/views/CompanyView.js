@@ -1,5 +1,6 @@
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { auth } from '../auth.js';
 import { api } from '../api.js';
 import SettingsForm from '../components/SettingsForm.js';
 import { PLACEHOLDERS, renderTemplate, contractValues, sampleDoc } from '../docs.js';
@@ -16,6 +17,23 @@ export default {
     </div>
 
     <div v-if="tab === 'requisites'" class="adm-folds">
+      <details v-if="auth.user?.role==='admin' && auth.user.id" class="card adm-fold brand-fold">
+        <summary><b>Название и логотип</b><small class="muted">На экране входа и в меню компании</small></summary>
+        <form class="identity-editor" @submit.prevent="saveIdentity">
+          <div class="identity-preview"><img v-if="picture" :src="picture" alt="Логотип компании"><b v-else>{{(shortName || auth.brand.fallback || 'P').slice(0,1)}}</b></div>
+          <div class="identity-controls">
+            <label>Короткое название<input v-model.trim="shortName" maxlength="60" :placeholder="auth.brand.fallback" @input="brandMsg=''"></label>
+            <div class="btn-row">
+              <button type="button" class="btn btn--ghost btn--sm" @click="$refs.uploadLogo.click()" :disabled="brandBusy">{{picture?'Заменить логотип':'Загрузить логотип'}}</button>
+              <input ref="uploadLogo" type="file" hidden accept="image/png,image/jpeg,image/webp" @change="selectLogo">
+              <button v-if="picture" type="button" class="link-btn" @click="picture='';brandMsg=''" :disabled="brandBusy">Убрать</button>
+              <button class="btn btn--sm" :disabled="brandBusy">Сохранить</button>
+            </div>
+            <span class="small muted">PNG, JPG или WebP до 5 МБ. Реквизиты и документы останутся без изменений.</span>
+            <span role="status" v-if="brandMsg">{{brandMsg}}</span>
+          </div>
+        </form>
+      </details>
       <details class="card adm-fold" :open="fold.company" @toggle="setFold('company', $event.target.open)">
         <summary><b>Реквизиты компании</b><small class="muted">название, БИН, руководитель, банк — для КП, договора и счёта</small></summary>
         <p class="muted small adm-about">Выводятся в КП, договоре и счёте на оплату. ИИК, БИК и Кбе нужны для счёта.</p>
@@ -160,7 +178,38 @@ export default {
       catch (e) { error.value = e.message; }
     }
 
-    onMounted(() => {});
+    const shortName=ref(auth.brand.name===auth.brand.fallback?'':auth.brand.name||'');
+    const picture=ref(auth.brand.logo||''),brandBusy=ref(false),brandMsg=ref('');
+    async function selectLogo(e) {
+      const file=e.target.files[0]; e.target.value='';
+      if(!file) return;
+      brandMsg.value='';
+      if(!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size>5*1024*1024) {
+        brandMsg.value='Выберите PNG, JPG или WebP до 5 МБ.'; return;
+      }
+      brandBusy.value=true;
+      const url=URL.createObjectURL(file);
+      try {
+        const img=new Image(); img.src=url; await img.decode();
+        const scale=Math.min(1,192/Math.max(img.naturalWidth,img.naturalHeight));
+        const c=document.createElement('canvas');
+        c.width=Math.max(1,Math.round(img.naturalWidth*scale)); c.height=Math.max(1,Math.round(img.naturalHeight*scale));
+        c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        picture.value=c.toDataURL('image/png');
+      } catch { brandMsg.value='Не удалось прочитать изображение.'; }
+      finally { URL.revokeObjectURL(url); brandBusy.value=false; }
+    }
+    async function saveIdentity() {
+      if(brandBusy.value) return;
+      brandBusy.value=true;brandMsg.value='';
+      try {
+        const res=await api.saveBrand({name:shortName.value,logo:picture.value});
+        auth.brand=res.brand;
+        document.title=route.meta.title+' — '+res.brand.name;
+        brandMsg.value='Оформление сохранено';
+      } catch(e) { brandMsg.value=e.message; }
+      finally { brandBusy.value=false; }
+    }
     // Свёрнутые блоки «Реквизиты и КП»: открытые запоминаются (сначала открыт только «Реквизиты компании»)
     const fold = ref((() => { try { return JSON.parse(localStorage.getItem('company.fold')) || { company: true }; } catch { return { company: true }; } })());
     function setFold(k, open) {
@@ -168,6 +217,6 @@ export default {
       fold.value = { ...fold.value, [k]: open };
       try { localStorage.setItem('company.fold', JSON.stringify(fold.value)); } catch { /* приватный режим */ }
     }
-    return { fold, setFold, TABS, CLIENT_TYPES, PLACEHOLDERS, tab, setTab, templates, cur, select, area, busy, saved, error, preview, previewHtml, insert, saveTpl, copyTpl, removeTpl };
+    return { auth, shortName, picture, brandMsg, brandBusy, selectLogo, saveIdentity, fold, setFold, TABS, CLIENT_TYPES, PLACEHOLDERS, tab, setTab, templates, cur, select, area, busy, saved, error, preview, previewHtml, insert, saveTpl, copyTpl, removeTpl };
   },
 };

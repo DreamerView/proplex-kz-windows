@@ -253,6 +253,14 @@ final class Auth
         return $cache[(int)$u['id']];
     }
 
+    private static function visibleLicence(array $u): array
+    {
+        $s=Licence::state();
+        if ($u['role']==='admin' && empty($u['must_change_password'])) return $s;
+        $mode=in_array($s['mode'],['readonly','suspended'],true) ? $s['mode'] : 'ok';
+        return ['mode'=>$mode,'managed'=>$s['managed'],'modules'=>$s['modules']??[]];
+    }
+
     public static function me(): array
     {
         $u = self::$user;
@@ -274,7 +282,7 @@ final class Auth
             // Дополнительные модули (включает администратор или поставщик программы)
             'modules' => $u ? ['shop' => \App\Controllers\ShopController::enabled()] : [],
             // Лицензия копии (места, оплата, «только просмотр»): free — без лицензии; панель копий — только владельцу
-            'licence' => $u ? \App\Licence::state() : null,
+            'licence' => $u ? self::visibleLicence($u) : null,
             'control' => $u ? \App\Control::owner() : false,
             'dealer' => null,
         ];

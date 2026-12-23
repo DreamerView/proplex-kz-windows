@@ -208,6 +208,7 @@ $router->add('PUT', '/admin/{table}/{id}', AdminController::update(...));
 $router->add('DELETE', '/admin/{table}/{id}', AdminController::destroy(...));
 
 // Вход и пользователи
+$router->add('PUT', '/company/branding', SystemController::saveBrand(...), 'company');
 $router->add('GET', '/auth/me', fn() => SystemController::me());
 $router->add('POST', '/auth/login', SystemController::login(...));
 $router->add('POST', '/auth/logout', fn() => SystemController::logout());

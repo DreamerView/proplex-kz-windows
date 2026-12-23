@@ -47,7 +47,11 @@ final class SystemController
         $q = Database::pdo()->prepare('SELECT password_hash FROM ' . Database::table('users') . ' WHERE id = ?');
         $q->execute([$u['id']]);
         if (!password_verify((string)($in['current'] ?? ''), (string)$q->fetchColumn())) throw new HttpException('Текущий пароль неверный', 422);
-        Users::update((int)$u['id'], ['password' => (string)($in['password'] ?? '')]);
+        $next = (string)($in['password'] ?? '');
+        if (hash_equals((string)($in['current'] ?? ''), $next)) throw new HttpException('Новый пароль должен отличаться от текущего', 422);
+        Users::update((int)$u['id'], ['password' => $next]);
+        Database::pdo()->prepare('UPDATE ' . Database::table('users') . ' SET must_change_password = 0 WHERE id = ?')->execute([(int)$u['id']]);
+        if (\App\Licence::managed() || !empty($u['must_change_password'])) Auth::logout();
         // Сборщик / монтажник сам сменил пароль — выданный администратором больше не действует
         if ($u['role'] === 'worker') Database::pdo()->prepare('UPDATE ' . Database::table('staff') . ' SET pw_temp = 0 WHERE user_id = ?')->execute([(int)$u['id']]);
         return ['ok' => true];

@@ -43,7 +43,7 @@ final class Installer
                 $users = Database::hasTable('users') && Auth::hasUsers();
             }
         }
-        $step = !$db['ok'] ? 'db' : ($empty ? 'data' : (!$users ? 'admin' : 'login'));
+        $step = !$db['ok'] ? 'db' : ($empty ? 'data' : (!$users && !Licence::managed() ? 'admin' : 'login'));
         $edit = !$db['ok'] && !self::marked();
         // Установленная программа: без входа — только шаг (имя базы и пользователь MySQL посторонним не нужны)
         if ($step === 'login') return ['step' => $step];

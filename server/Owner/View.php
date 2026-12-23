@@ -1,7 +1,7 @@
 <?php
 if (!defined('BASE_PATH')) exit;
 return <<<'MODULE'
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { api } from '/client/js/api.js';
 import { date, money, today } from '/client/js/format.js';
 
@@ -25,12 +25,36 @@ export default {
     <div class="ctl">
       <p v-if="error" class="alert alert--error" style="white-space: pre-line">{{ error }}</p>
       <p v-if="msg" class="alert alert--ok">{{ msg }}</p>
-      <div v-if="once" class="ctl-once">
-        <span>{{ once.title }} — <b>запишите сейчас</b>, второй раз пароль не показывается:</span>
-        <span v-if="once.site">https://{{once.site}}</span><span>Логин <code>{{ once.login }}</code> · пароль <code>{{ once.password }}</code></span>
-        <span class="small">{{ once.note }}</span>
-        <button class="btn btn--sm btn--ghost" style="justify-self: start" @click="once = null">Записал — скрыть</button>
-      </div>
+      <dialog ref="keyBox" aria-labelledby="key-title" @cancel.prevent="closeKey" style="box-sizing:border-box;width:min(450px,calc(100vw - 24px));max-height:90dvh;overflow:auto;border:1px solid #cbd5e1;border-radius:16px;padding:20px;margin:auto;color:#17283d;background:white;box-shadow:0 0 0 100vmax #10203477,0 18px 55px #07183242">
+        <div v-if="keyData" style="display:grid;gap:12px;overflow-wrap:anywhere">
+          <strong id="key-title" style="font-size:19px">{{keyData.password?'Данные для входа':'Выдать временный пароль?'}}</strong>
+          <div>{{keyData.company}} · <b>{{keyData.login}}</b></div>
+          <template v-if="keyData.password">
+            <div style="padding:14px;border-radius:10px;background:#f0f6fc;display:grid;gap:5px;user-select:text">
+              <span class="small">Ссылка для входа</span><b>{{keyData.url}}</b>
+              <span class="small">Логин</span><code>{{keyData.login}}</code>
+              <span class="small">Временный пароль</span><code style="font-size:19px;font-weight:700;user-select:all">{{keyData.password}}</code>
+            </div>
+            <div role="status" :style="{color:keyData.status==='done'?'#116345':keyData.status==='error'?'#a32222':'#85540a'}">
+              {{keyData.status==='done'?'Готово. Можно передать клиенту.':keyData.status==='error'?'Пароль не установлен. Проверьте «Команды».':'Ждём подтверждения сайта. Передайте данные после статуса «Готово» в «Командах».'}}
+            </div>
+            <button class="btn" v-if="keyData.status!=='error'" @click="copyKey" style="height:auto;white-space:normal;padding:10px">Скопировать всё для клиента</button>
+            <span role="status" v-if="keyData.copied">Скопировано. При первом входе клиент сменит пароль.</span>
+            <label v-if="keyData.manual">Выделенный текст можно скопировать вручную
+              <textarea readonly ref="keyText" aria-label="Текст для клиента" rows="6" style="width:100%" :value="clientText" @click="$event.target.select()" spellcheck="false" autocomplete="off"></textarea>
+            </label>
+            <span class="small">После закрытия посмотреть этот пароль повторно нельзя.</span>
+            <button class="btn btn--ghost" @click="closeKey">Закрыть и скрыть пароль</button>
+          </template>
+          <template v-else>
+            <div>{{keyData.url}}</div>
+            <div>После подтверждения сайтом прежний пароль перестанет действовать. При входе потребуется сменить временный пароль.</div>
+            <span role="alert" v-if="keyData.error">{{keyData.error}}</span>
+            <div class="btn-row"><button class="btn btn--ghost" :disabled="busy" @click="closeKey">Отмена</button>
+              <button class="btn" :disabled="busy" @click="issueKey">{{busy?'Отправляем…':'Подтвердить выдачу'}}</button></div>
+          </template>
+        </div>
+      </dialog>
 
       <template v-if="d">
         <div class="ctl-tiles">
@@ -213,7 +237,10 @@ export default {
             </div>
             <div style="overflow:auto"><table class="table"><thead><tr><th>Сотрудник</th><th>Роль</th><th>Доступ</th><th></th></tr></thead>
               <tbody><tr v-for="u in staff" :key="u.id">
-                <td>{{u.name}} · {{u.login}}</td>
+                <td>{{u.name}} · {{u.login}}
+                  <div><button class="btn btn--sm btn--ghost" :disabled="busy || !canCmd || cur.protocol<3 || !u.enabled || !u.active || u.role!==u.initial"
+                    :title="cur.protocol<3?'Обновите сайт и дождитесь обмена с WIN':'Временный пароль для '+u.login" @click="askKey(u)">Выдать пароль</button></div>
+                </td>
                 <td><select v-if="officeRoles.includes(u.role)" v-model="u.role" :aria-label="'Роль '+u.login"><option v-for="role in officeRoles" :key="role" :value="role">{{d.roles[role]}}</option></select><span v-else>{{d.roles[u.role]}}</span></td>
                 <td><label class="ctl-check"><input type="checkbox" v-model="u.active" :disabled="soleAdmin(u)"> {{soleAdmin(u)?'Единственный администратор':u.active?'Разрешён':'Закрыт'}}</label></td>
                 <td><button class="btn btn--sm" :disabled="busy || !canCmd || (u.role===u.initial && u.active===u.enabled)" @click="staffCommand(u)">Применить</button></td>
@@ -290,7 +317,7 @@ export default {
             <label class="field"><span>Имя (если создать нового)</span><input v-model="ra.name"></label>
             <button class="btn btn--sm btn--ghost" style="justify-self: start" :disabled="busy || !canCmd || cur.protocol<2 || !ra.login" @click="cmd('reset_admin')">Выдать новый пароль</button>
           </div>
-          <p class="muted small">Новый пароль: если такого логина нет — создастся администратор. Пароль покажется здесь один раз; в базу копии уходит только его хеш.</p>
+          <p class="muted small">Для действующего сотрудника откройте «Сотрудники» → «Выдать пароль». Если здесь указать новый логин, будет создан администратор.</p>
           <table class="table table--dense">
             <thead><tr><th>Задача</th><th class="c">Статус</th><th>Создана</th><th>Результат</th><th></th></tr></thead>
             <tbody><tr v-for="t in cur.tasks" :key="t.id">
@@ -346,9 +373,85 @@ export default {
     const error = ref('');
     const msg = ref('');
     const busy = ref(false);
-    const once = ref(null);
+    const keyBox=ref(null),keyData=ref(null),keyText=ref(null);
+    const clientText=computed(()=>{
+      const k=keyData.value;
+      return k?.password ? [k.url,'Логин: '+k.login,'Временный пароль: '+k.password,'При первом входе установите свой пароль.'].join('\n') : '';
+    });
+    let keyTimer;
+    function clearKey(){
+      clearTimeout(keyTimer);
+      keyData.value=null;
+      keyBox.value?.close();
+    }
+    function closeKey(){
+      const k=keyData.value;
+      if(!k || (busy.value && !k.password)) return;
+      if(k.password && !k.copied && k.status!=='error' && !confirm('Пароль больше не будет виден. Закрыть окно?')) return;
+      clearKey();
+    }
+    function askKey(u){
+      const c=cur.value;
+      if(busy.value || !canCmd.value || c.protocol<3 || !u.enabled || !u.active || u.role!==u.initial) return;
+      keyData.value={site:c.id,company:c.name,url:'https://'+c.domain,login:u.login,id:u.id,before:u.initial};
+      keyBox.value.showModal();
+      nextTick(()=>keyBox.value?.querySelector("button")?.focus());
+    }
+    async function issueKey(){
+      const k=keyData.value,c=cur.value;
+      if(busy.value || !k || k.password || k.site!==c.id) return;
+      const body={kind:'user_password',id:k.id,login:k.login,before:k.before};
+      const result=await act(()=>api.copyCommand(k.site,body),'Проверьте результат в «Командах».',true,r=>showKey(c,r));
+      if(!result && keyData.value===k) k.error=error.value || 'Не удалось выдать пароль';
+    }
+    function showKey(c,r){
+      const a=r.account || r.admin;
+      if(!a?.password || !keyBox.value) return;
+      keyData.value={company:c.name,url:'https://'+c.domain,login:a.login,password:a.password,status:'queued'};
+      if(!keyBox.value.open) keyBox.value.showModal();
+      nextTick(()=>keyBox.value?.querySelector("button")?.focus());
+      const k=keyData.value, site=c.id || r.id;
+      let attempts=0;
+      async function check(){
+        if(keyData.value!==k || document.hidden) return schedule();
+        try {
+          const task=(await api.controlCopy(Number(site)+'?task_status='+Number(r.task))).data;
+          if(keyData.value!==k) return;
+          if(task.status) {
+            k.status=task.status;
+            for(const list of [cur.value?.tasks,d.value?.tasks]){
+              const item=list?.find(t=>String(t.id)===String(r.task));
+              if(item) item.status=k.status;
+            }
+          }
+          if(['done','error'].includes(k.status)) return;
+        } catch { /* The one-time credential remains available while offline. */ }
+        schedule();
+      }
+      function schedule(){
+        if(keyData.value===k && r.task && site && ++attempts<=42) keyTimer=setTimeout(check,attempts===1?2000:10000);
+      }
+      schedule();
+    }
+    async function copyKey(){
+      const k=keyData.value;
+      if(!k?.password || k.status==='error') return;
+      k.copied=false;
+      try {
+        await navigator.clipboard.writeText(clientText.value);
+        if(keyData.value===k) { k.copied=true; k.manual=false; }
+      } catch {
+        if(keyData.value!==k) return;
+        k.manual=true;
+        await nextTick();
+        keyText.value?.focus();
+        keyText.value?.select();
+      }
+    }
+    onMounted(()=>window.addEventListener('pagehide',clearKey));
+    onBeforeUnmount(()=>{ window.removeEventListener('pagehide',clearKey); clearKey(); });
     const pay = reactive({ paid_on: today(), amount: '', months: 1, note: '' });
-    const ra = reactive({ login: 'admin', name: '' });
+    const ra = reactive({ login: '', name: '' });
     const del = reactive({ confirm: '', server: false });
     const TABS = [{ v: 'lic', t: 'Лицензия и места' }, { v: 'access', t: 'Системы и права' }, { v: 'staff', t: 'Сотрудники' }, { v: 'pay', t: 'Оплата' }, { v: 'state', t: 'Состояние' }, { v: 'cmd', t: 'Команды' }, { v: 'link', t: 'Подключение' }];
 
@@ -378,12 +481,12 @@ export default {
       const c=cur.value;
       if(!confirm(c.domain+' · '+(u?u.login+' · '+d.value.roles[u.role]+(u.active?' · Разрешить вход':' · Закрыть вход')+(u.initial!==u.role?' · Права будут заменены правами роли':''):'Добавить '+account.login+' · '+d.value.roles[account.role])+'?')) return;
       const body=u?{kind:'user_edit',id:u.id,login:u.login,active:u.active,role:u.role}:{kind:'user_create',...account};
-      const r=await act(()=>api.copyCommand(c.id,body),'В очереди. Дождитесь подтверждения в «Командах».');
-      if(r?.account) once.value={title:'Сотрудник · '+c.name,...r.account,site:c.domain,note:'Дождитесь успешного создания. При первом входе пароль нужно сменить.'};
+      await act(()=>api.copyCommand(c.id,body),'В очереди. Дождитесь подтверждения в «Командах».',true,r=>showKey(c,r));
     }
     const fill = (c) => {
       search.value='';Object.assign(account,{name:'',login:'',role:'manager'});
       staff.value=(c.staff||[]).map(u=>({...u,active:!!+u.active,enabled:!!+u.active,initial:u.role}));
+      ra.login=''; ra.name='';
       const seats = {};
       for (const g of d.value.groups) seats[g.g] = c.seats[g.g] ?? '';
       ed.value = { name: c.name, domain: c.domain || '', plan: c.plan || '', channel: c.channel, fee: c.fee, paid_until: c.paid_until || '', grace_days: c.grace_days,
@@ -397,10 +500,11 @@ export default {
       if (!keepTab) { tab.value = 'lic'; msg.value = ''; }
       try { cur.value = (await api.controlCopy(id)).data; fill(cur.value); } catch (e) { error.value = e.message; }
     }
-    async function act(fn, ok, reopen = true) {
+    async function act(fn, ok, reopen = true, onResult = null) {
       busy.value = true; error.value = ''; msg.value = ''; fe.value = {};
       try {
         const r = await fn();
+        if (onResult) onResult(r);
         msg.value = typeof ok === 'function' ? ok(r) : ok;
         await load();
         if (reopen && cur.value) await open(cur.value.id, true);
@@ -419,9 +523,8 @@ export default {
       autoDomain();
       if (!x.paid_until || (!x.all_systems && !x.selected_systems.length)) { error.value = 'Укажите срок лицензии и выберите профильные системы'; return; }
       const body = { ...x, modules:{...x.modules,strict_expiry:true,systems:x.all_systems?null:x.selected_systems}, fee: x.fee || 0, seats: Object.fromEntries(Object.entries(x.seats).map(([k, v]) => [k, v === '' ? null : v])) };
-      const r = await act(() => api.createCopy(body), x.provision ? 'Фирма добавлена, сайт создаётся на сервере' : 'Компания создана. Ожидаем подключения сайта.', false);
+      const r = await act(() => api.createCopy(body), x.provision ? 'Фирма добавлена, сайт создаётся на сервере' : 'Компания создана. Ожидаем подключения сайта.', false, r=>showKey(x,r));
       if (!r) return;
-      if (r.admin) once.value = { title: 'Администратор фирмы ' + x.name, ...r.admin, site:x.domain, note: 'Передавайте только после подтверждения команды. При первом входе пароль необходимо сменить.' };
       nf.value = null;
       await open(r.id);
       if (!x.provision) tab.value = 'lic';
@@ -433,8 +536,8 @@ export default {
     async function cmd(kind) {
       const c = cur.value;
       if(kind==='sync_version' && !confirm('Установить на '+c.domain+' версию главной программы? Перед заменой будет создана резервная копия.')) return;
-      const r = await act(() => api.copyCommand(c.id, kind === 'reset_admin' ? { kind, login: ra.login, name: ra.name } : { kind }), 'Команда отправится при следующей связи');
-      if (r && r.admin) once.value = { title: 'Новый пароль администратора ' + c.name, ...r.admin, site:c.domain, note: 'Пароль заработает, когда копия выйдет на связь (до 5 минут).' };
+      if(kind==='reset_admin' && !confirm('Выдать пароль для '+ra.login+' на '+c.domain+'? Если логина нет, будет создан администратор.')) return;
+      await act(() => api.copyCommand(c.id, kind === 'reset_admin' ? { kind, login: ra.login, name: ra.name } : { kind }), 'Команда отправится при следующей связи',true,r=>showKey(c,r));
     }
     const cancelTask = (t) => act(() => api.cancelCtlTask(t.id), 'Задача отменена');
     async function remove() {
@@ -477,7 +580,7 @@ export default {
     };
     const canCmd = computed(() => cur.value && !['deleting', 'deleted'].includes(cur.value.status));
 
-    return { availableProfiles,soleAdmin,account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, once, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
+    return { availableProfiles,soleAdmin,account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, keyBox, keyData, keyText, clientText, askKey, issueKey, closeKey, copyKey, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
       head, tone, statusText, statusPill, short, seatCls, mb, ago, old, remindKind, canCmd, date, money };
   },
 };

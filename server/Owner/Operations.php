@@ -70,6 +70,7 @@ trait OwnerOperations
             $tq = $pdo->prepare('SELECT id, kind, payload FROM ' . self::t('ctl_tasks') . " WHERE copy_id = ? AND runner = 'copy' AND status = 'queued' ORDER BY id LIMIT 5");
             $tq->execute([$c['id']]);
             foreach ($tq->fetchAll() as $t) {
+                if ($t['kind']==='user_password' && (int)($s['owner_protocol']??0)<3) continue;
                 if (empty($s['owner_protocol']) && in_array($t['kind'], ['user_create','user_edit','sync_version'],true)) continue;
                 if ((int)($s['owner_protocol'] ?? 0) < 2 && in_array($t['kind'], ['user_create','reset_admin'], true)) continue;
                 $take = $pdo->prepare('UPDATE ' . self::t('ctl_tasks') . " SET status = 'sent', started_at = NOW() WHERE id = ? AND status = 'queued'");

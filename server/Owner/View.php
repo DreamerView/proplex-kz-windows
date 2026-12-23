@@ -135,9 +135,14 @@ export default {
             <div class="dn-sect">Профильные системы <small>{{ nf.all_systems ? 'все' : 'выбрано ' + nf.selected_systems.length }}</small>
               <label class="ctl-check ctl-check--in"><input v-model="nf.all_systems" type="checkbox"> Все, включая будущие</label>
               <input v-if="!nf.all_systems" class="ctl-find" type="search" v-model.trim="search" aria-label="Поиск профильных систем" placeholder="Бренд, название или код"></div>
-            <div v-if="!nf.all_systems" class="ctl-checks">
-              <label v-for="p in availableProfiles" :key="p.code"><input type="checkbox" :value="p.code" v-model="nf.selected_systems"> {{ p.brand }} · {{ p.name }} <small class="muted">{{ p.code }}</small></label>
-              <span v-if="!availableProfiles.length" class="muted small">Совпадений нет</span>
+            <div v-if="!nf.all_systems" class="ctl-brands">
+              <section v-for="g in availableGroups" :key="g.brand">
+                <label class="ctl-brand"><input type="checkbox" :checked="g.on === g.items.length" :indeterminate.prop="g.on > 0 && g.on < g.items.length" @change="toggleBrand(g, $event.target.checked, true)"> <b>{{ g.brand }}</b><small>{{ g.on }} из {{ g.items.length }}</small></label>
+                <div class="ctl-checks ctl-checks--flat">
+                  <label v-for="p in g.items" :key="p.code"><input type="checkbox" :value="p.code" v-model="nf.selected_systems"> {{ p.name }} <small class="muted">{{ p.code }}</small></label>
+                </div>
+              </section>
+              <span v-if="!availableGroups.length" class="muted small ctl-brands__none">Совпадений нет</span>
             </div>
             <details class="fold"><summary>Тариф, места и контакты <small>{{ nf.plan || 'без тарифа' }} · {{ nf.channel }}</small></summary>
               <div class="ctl-grid">
@@ -269,17 +274,32 @@ export default {
                   <label class="ctl-check ctl-check--in"><input type="checkbox" v-model="allProfiles"> Все, включая будущие</label>
                   <input v-if="!allProfiles" class="ctl-find" type="search" placeholder="Поиск системы" aria-label="Поиск системы" v-model="search"></div>
                 <template v-if="!allProfiles">
-                  <div class="ctl-checks">
-                    <label v-for="p in shownProfiles" :key="p.code"><input type="checkbox" v-model="ed.modules.systems" :value="p.code"> {{ p.name }} <small class="muted">{{ p.code }}{{ +p.active ? '' : ' · выключена в базе' }}</small></label>
-                    <span v-if="!shownProfiles.length" class="muted small">Совпадений нет</span>
+                  <div class="ctl-brands">
+                    <section v-for="g in shownGroups" :key="g.brand">
+                      <label class="ctl-brand" title="Отметить или снять весь бренд"><input type="checkbox" :checked="g.on === g.items.length" :indeterminate.prop="g.on > 0 && g.on < g.items.length" @change="toggleBrand(g, $event.target.checked, false)"> <b>{{ g.brand }}</b><small>{{ g.on }} из {{ g.items.length }}</small></label>
+                      <div class="ctl-checks ctl-checks--flat">
+                        <label v-for="p in g.items" :key="p.code"><input type="checkbox" v-model="ed.modules.systems" :value="p.code"> {{ p.name }} <small class="muted">{{ p.code }}{{ +p.active ? '' : ' · выключена в базе' }}</small></label>
+                      </div>
+                    </section>
+                    <span v-if="!shownGroups.length" class="muted small ctl-brands__none">Совпадений нет</span>
                   </div>
                   <small class="muted">Снятые системы недоступны также при пересчёте старых изделий.</small>
+                </template>
+                <div class="dn-sect">Фурнитура <small>{{ allHw ? 'все бренды, включая будущие' : 'разрешено ' + ed.modules.hw_brands.length + ' из ' + hwList.length }}</small>
+                  <label class="ctl-check ctl-check--in"><input type="checkbox" v-model="allHw"> Все бренды, включая будущие</label></div>
+                <template v-if="!allHw">
+                  <div class="ctl-checks">
+                    <label v-for="b in hwList" :key="b"><input type="checkbox" v-model="ed.modules.hw_brands" :value="b"> {{ b }}</label>
+                    <span v-if="!hwList.length" class="muted small">Брендов фурнитуры в программе нет</span>
+                  </div>
+                  <small class="muted">Наборы и комплекты снятых брендов пропадут из выбора и из пересчёта изделий. Наборы без бренда (свои наборы фирмы) остаются. Сайт фирмы должен быть обновлён до этой версии.</small>
                 </template>
                 <div class="dn-sect">Запретить для всей фирмы <small>запретов: {{ ed.modules.deny.length }} · отмеченное отключится и у администратора фирмы, остальное зависит от роли</small></div>
                 <div class="ctl-checks ctl-checks--tall">
                   <label v-for="(name, key) in d.permissions" :key="key"><input type="checkbox" v-model="ed.modules.deny" :value="key"> {{ name }}</label>
                 </div>
-                <div class="btn-row"><button class="btn btn--sm" :disabled="busy || !canCmd" @click="saveAccess">Применить при следующей связи</button></div>
+                <div class="btn-row"><button class="btn btn--sm" :disabled="busy || !canCmd" @click="saveAccess">Применить при следующей связи</button>
+                  <small class="muted ctl-hint">Начинает действовать при следующей связи с сайтом фирмы — до 5 минут. С этого момента сервер фирмы отклоняет запрещённое сразу; уже открытые у сотрудников страницы покажут изменения после обновления страницы.</small></div>
               </template>
             </template>
 
@@ -492,12 +512,31 @@ export default {
       get:()=>ed.value.modules.systems===null,
       set:v=>{ed.value.modules.systems=v?null:(cur.value.profiles||[]).map(p=>p.code)}
     });
+    const allHw=computed({
+      get:()=>!Array.isArray(ed.value.modules.hw_brands),
+      set:v=>{ed.value.modules.hw_brands=v?null:[...(d.value.hw_brands||[])]}
+    });
+    // Бренды этой программы и те, что уже записаны фирме (в том числе удалённые здесь)
+    const hwList=computed(()=>[...new Set([...(d.value?.hw_brands||[]),...(ed.value?.modules.hw_brands||[])])]);
     const availableProfiles=computed(()=>(d.value?.profiles||[]).filter(p=>(p.brand+' '+p.name+' '+p.code).toLowerCase().includes(search.value.toLowerCase())));
     const soleAdmin=u=>u.initial==='admin' && u.enabled && staff.value.filter(x=>x.initial==='admin' && x.enabled).length<2;
     const shownProfiles=computed(()=>(cur.value.profiles||[]).filter(p=>(p.name+' '+p.brand+' '+p.code).toLowerCase().includes(search.value.toLowerCase())));
+    // Профильные системы — блоками по брендам; галочка бренда отмечает или снимает все его системы
+    const groupsOf=(list,sel)=>{
+      const by=new Map();
+      for(const p of list){ const b=String(p.brand||'').trim()||'Без бренда'; if(!by.has(b)) by.set(b,[]); by.get(b).push(p); }
+      return [...by].sort((a,b)=>a[0].localeCompare(b[0],'ru')).map(([brand,items])=>({brand,items,on:items.filter(p=>sel.includes(p.code)).length}));
+    };
+    const shownGroups=computed(()=>groupsOf(shownProfiles.value,ed.value?.modules.systems||[]));
+    const availableGroups=computed(()=>groupsOf(availableProfiles.value,nf.value?.selected_systems||[]));
+    function toggleBrand(g,on,isNew){
+      const codes=g.items.map(p=>p.code), cur=isNew?nf.value.selected_systems:ed.value.modules.systems;
+      const next=cur.filter(c=>!codes.includes(c)).concat(on?codes:[]);
+      if(isNew) nf.value.selected_systems=next; else ed.value.modules.systems=next;
+    }
     function saveAccess(){
       const c=cur.value,m=ed.value.modules;
-      if(confirm('Применить ограничения для '+c.domain+'? Системы: '+(m.systems===null?'все':m.systems.length)+'. Запретов: '+m.deny.length+'.'))
+      if(confirm('Применить ограничения для '+c.domain+'? Системы: '+(m.systems===null?'все':m.systems.length)+'. Фурнитура: '+(Array.isArray(m.hw_brands)?m.hw_brands.length+' бр.':'все')+'. Запретов: '+m.deny.length+'.'))
         act(()=>api.updateCopy(c.id,{modules:m}),'Сохранено. Ожидаем связи с сайтом.');
     }
     async function staffCommand(u){
@@ -513,7 +552,7 @@ export default {
       const seats = {};
       for (const g of d.value.groups) seats[g.g] = c.seats[g.g] ?? '';
       ed.value = { name: c.name, domain: c.domain || '', plan: c.plan || '', channel: c.channel, fee: c.fee, paid_until: c.paid_until || '', grace_days: c.grace_days,
-        status: c.status === 'suspended' ? 'suspended' : 'active', seats, modules: { shop: c.modules.shop !== false, strict_expiry:!!c.modules.strict_expiry, deny:[...(c.modules.deny||[])], systems: c.modules.systems ? [...c.modules.systems] : null }, notice: c.notice || '',
+        status: c.status === 'suspended' ? 'suspended' : 'active', seats, modules: { shop: c.modules.shop !== false, strict_expiry:!!c.modules.strict_expiry, deny:[...(c.modules.deny||[])], systems: c.modules.systems ? [...c.modules.systems] : null, hw_brands: Array.isArray(c.modules.hw_brands) ? [...c.modules.hw_brands] : null }, notice: c.notice || '',
         contact_name: c.contact_name || '', contact_phone: c.contact_phone || '', contact_email: c.contact_email || '', note: c.note || '' };
       pay.amount = c.fee || ''; pay.months = 1; pay.note = ''; pay.paid_on = today();
       del.confirm = ''; del.server = false;
@@ -640,7 +679,7 @@ export default {
     };
     const canCmd = computed(() => cur.value && !['deleting', 'deleted'].includes(cur.value.status));
 
-    return { availableProfiles,soleAdmin,account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, keyBox, keyData, keyText, clientText, askKey, issueKey, closeKey, copyKey, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
+    return { allHw,hwList,shownGroups,availableGroups,toggleBrand,availableProfiles,soleAdmin,account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, keyBox, keyData, keyText, clientText, askKey, issueKey, closeKey, copyKey, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
       FILTERS, flt, find, counts, rows, freeSites, pickSite, setAccess, payMonths, openTask, lockNote, waiting, taskSum, dtm, num,
       head, tone, statusText, statusPill, short, seatCls, mb, ago, old, remindKind, canCmd, date, money };
   },

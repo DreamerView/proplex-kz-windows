@@ -247,6 +247,9 @@ final class PurchaseController
                     $lines[$key]['name'] = $stockRow['name'] . ' · ' . $stockRow['finish'];
                 }
                 if ($src['type'] === 'article') $lines[$key]['article_ids'][(int)$src['id']] = true; // все позиции справочника в строке — для «Назначить поставщика»
+                // Фурнитура: поставщик назначается товару каталога (или набору без состава) — тем же меню строки
+                if ($src['type'] === 'hw_article' && isset($hwArts[$src['id']])) $lines[$key]['sup_ref'] = ['hw_articles' => [(int)$src['id']]];
+                if ($src['type'] === 'hardware' && isset($hwAll[$src['id']])) $lines[$key]['sup_ref'] = ['hardware' => [(int)$src['id']]];
                 if (($b['count'] ?? 'item') === 'none') { if (!$lines[$key]['qty'] && empty($lines[$key]['per_order'])) unset($lines[$key]); continue; }
                 if (($b['count'] ?? 'item') === 'order') {
                     $oid = $it['order_id'];

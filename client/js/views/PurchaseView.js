@@ -4,10 +4,11 @@ import { api } from '../api.js';
 import { can } from '../auth.js';
 import { money, num, date, STATUS_TONE } from '../format.js';
 import PurchasePicker from '../components/PurchasePicker.js';
+import { SupplierNew } from '../components/SupplierPick.js';
 
 export default {
   name: 'PurchaseView',
-  components: { PurchasePicker },
+  components: { PurchasePicker, SupplierNew },
   template: `
     <!-- Пришли из задания в цех — назад к его шагу «Материалы» -->
     <router-link v-if="jobId" :to="'/jobs/' + jobId + '?step=kit'" class="back no-print" style="justify-self: start" title="Вернуться к заданию в цех">← к заданию {{ jobNum }}</router-link>
@@ -192,19 +193,21 @@ export default {
         </div>
       </div>
       <!-- Меню строки: назначить поставщика (меняется в справочнике — и в следующих закупках) -->
+      <supplier-new ref="supNew"/>
       <div v-if="menu" class="pu-menu-bg" @click="menu = null" @contextmenu.prevent="menu = null">
         <div class="pu-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @click.stop>
           <div class="pu-menu__t"><b>{{ menu.line.sku }}</b> {{ menu.line.name }}</div>
-          <template v-if="menu.line.article_ids?.length">
+          <template v-if="supRef(menu.line)">
             <div class="pu-menu__h">Назначить поставщика</div>
             <div class="pu-menu__list">
               <button v-for="x in supList" :key="x.id" type="button" class="pu-menu__i" :class="{ 'is-on': x.id === menu.cur }" :disabled="assigning" @click="assign(x.id)">
                 <i class="pu-ava" :style="{ '--acc': accent(x) }">{{ initials(x.name) }}</i><span>{{ x.name }}</span><b v-if="x.id === menu.cur">✓</b></button>
             </div>
-            <button type="button" class="pu-menu__i pu-menu__none" :class="{ 'is-on': !menu.cur }" :disabled="assigning" @click="assign(null)"><span>Без поставщика</span><b v-if="!menu.cur">✓</b></button>
+            <button type="button" class="pu-menu__i pu-menu__none" :class="{ 'is-on': !menu.cur }" :disabled="assigning" @click="assign(null)"><span>{{ menu.line.sup_ref?.hw_articles ? 'Как у каталога фурнитуры' : 'Без поставщика' }}</span><b v-if="!menu.cur">✓</b></button>
+            <button type="button" class="pu-menu__i pu-menu__new" :disabled="assigning" @click="newSupplier"><span>＋ Новый поставщик…</span></button>
             <div class="pu-menu__note">Позиция будет у этого поставщика и в следующих закупках. Отменить — в «Истории изменений».</div>
           </template>
-          <div v-else class="pu-menu__note">Поставщик фурнитуры задаётся для всего каталога фурнитуры — в «Материалах и ценах».</div>
+          <div v-else class="pu-menu__note">У этой позиции поставщик не задаётся: она считается комплектом или работой, а не товаром справочника.</div>
         </div>
       </div>
     </template>
@@ -318,13 +321,21 @@ export default {
       if (!m || supId === m.cur) { menu.value = null; return; }
       assigning.value = true;
       try {
-        await api.assignSupplier(m.line.article_ids, supId);
+        await api.assignSupplierTo(supRef(m.line), supId);
         menu.value = null;
         d.value = (await api.purchase(picked.value, useStock.value)).data; // тихо, без сброса выбранного поставщика
         if (only.value !== null && only.value !== 'lam' && !(d.value.suppliers || []).some((x) => (x.id ?? 0) === only.value)) only.value = null;
         moved.value = m.line.key;
         setTimeout(() => { if (moved.value === m.line.key) moved.value = null; }, 2500);
       } catch (e) { error.value = e.message; menu.value = null; } finally { assigning.value = false; }
+    }
+
+    // Что именно меняем у строки: позиции номенклатуры или товар каталога фурнитуры (набор без состава)
+    const supRef = (l) => l.sup_ref || (l.article_ids?.length ? { articles: l.article_ids } : null);
+    const supNew = ref(null);
+    async function newSupplier() {
+      const created = await supNew.value.open();
+      if (created) await assign(+created.id);
     }
 
     const editing = ref(false);
@@ -375,6 +386,6 @@ export default {
       }
       return [...out.values()];
     }
-    return { editing, canAssign, menu, assigning, moved, supList, supMenu, assign, jobId, jobNum, sumTitle, ordersHint, useStock, making, canBuy, PO_TONE, toBuyCount, makePo, printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => { unprintPo(); window.print(); } };
+    return { editing, canAssign, menu, assigning, moved, supList, supMenu, assign, supRef, supNew, newSupplier, jobId, jobNum, sumTitle, ordersHint, useStock, making, canBuy, PO_TONE, toBuyCount, makePo, printSuppliers, poLines, poNumber, printPo, accent, initials, glassKinds, supplierInfo, dec, candidates, statuses, picked, d, loading, error, only, shown, pickStatus, csvUrl, xlsxUrl, build, money, num, date, tone: STATUS_TONE, print: () => { unprintPo(); window.print(); } };
   },
 };

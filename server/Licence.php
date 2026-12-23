@@ -205,6 +205,78 @@ final class Licence
         return self::restricted() ? array_values(array_filter($rows, self::allowsSystem(...))) : $rows;
     }
 
+    /**
+     * Бренды фурнитуры по лицензии (modules.hw_brands): ключа нет — разрешены все. Сравнение по названию бренда без учёта регистра.
+     * Набор без бренда — собственный набор фирмы, он остаётся доступным.
+     */
+    public static function hwRestricted(): bool
+    {
+        return is_array(self::data()['modules']['hw_brands'] ?? null);
+    }
+
+    public static function allowsHwBrand(?string $brand): bool
+    {
+        $list = self::data()['modules']['hw_brands'] ?? null;
+        $b = mb_strtolower(trim((string)$brand));
+        if (!is_array($list) || $b === '') return true;
+        foreach ($list as $x) if (mb_strtolower(trim((string)$x)) === $b) return true;
+        return false;
+    }
+
+    private static ?array $hwBrands = null;
+
+    /** Название бренда по id (справочник брендов читается раз за запрос). */
+    public static function hwBrandName(mixed $brandId): string
+    {
+        if (self::$hwBrands === null) {
+            self::$hwBrands = [];
+            try {
+                foreach (Database::pdo()->query('SELECT id, name FROM ' . Database::table('brands'))->fetchAll() as $b) self::$hwBrands[(int)$b['id']] = (string)$b['name'];
+            } catch (\Throwable) {
+                // справочника брендов ещё нет — все наборы считаются без бренда
+            }
+        }
+        return self::$hwBrands[(int)$brandId] ?? '';
+    }
+
+    /** Набор, каталог (brand_id) или комплект алюминия (текст brand) разрешённого бренда. */
+    public static function allowsHwRow(array $row): bool
+    {
+        if (!self::hwRestricted()) return true;
+        $name = (array_key_exists('brand_id', $row) ? self::hwBrandName($row['brand_id']) : '') ?: (string)($row['brand'] ?? '');
+        return self::allowsHwBrand($name);
+    }
+
+    public static function filterHardware(array $rows): array
+    {
+        return self::hwRestricted() ? array_values(array_filter($rows, self::allowsHwRow(...))) : $rows;
+    }
+
+    /** При ограничении брендов фурнитуры фирма не заводит наборы снятых брендов, не выводит их из-под бренда и не переименовывает бренды. */
+    private static function gateHardware(Request $r): void
+    {
+        if ($r->method === 'GET' || $r->method === 'DELETE' || !preg_match('~^/admin/(hardware|hw_catalogs|hw_kits|brands)(?:/(\d+))?$~', $r->path, $m)) return;
+        $in = $r->json();
+        $id = (int)($m[2] ?? 0);
+        $cur = [];
+        if ($id) {
+            $q = Database::pdo()->prepare('SELECT * FROM ' . Database::table($m[1]) . ' WHERE id = ?');
+            $q->execute([$id]);
+            $cur = $q->fetch() ?: [];
+        }
+        $stop = static fn() => throw new HttpException('Бренды фурнитуры задаёт владелец лицензии', 403);
+        if ($m[1] === 'brands') {
+            if (($cur['kind'] ?? $in['kind'] ?? '') !== 'hardware') return;
+            if ($id ? array_key_exists('name', $in) && trim((string)$in['name']) !== (string)($cur['name'] ?? '') : !self::allowsHwBrand((string)($in['name'] ?? ''))) $stop();
+            return;
+        }
+        $key = $m[1] === 'hw_kits' ? 'brand' : 'brand_id';
+        if (!array_key_exists($key, $in)) return;
+        $new = $key === 'brand' ? trim((string)$in[$key]) : self::hwBrandName($in[$key]);
+        $old = $key === 'brand' ? trim((string)($cur[$key] ?? '')) : self::hwBrandName($cur[$key] ?? 0);
+        if (!self::allowsHwBrand($new) || ($id && !self::allowsHwBrand($old) && mb_strtolower($new) !== mb_strtolower($old))) $stop();
+    }
+
     public static function gate(Request $r): void
     {
         if ($r->path === '/health' || $r->path === '/control/ping' || str_starts_with($r->path, '/auth/') || str_starts_with($r->path, '/install/')) return;
@@ -221,6 +293,7 @@ final class Licence
                 if ($r->method !== 'GET' && preg_match('~^/(?:admin/systems(?:/|$)|bases/import$|systems/\d+/copy$)~', $r->path))
                     throw new HttpException('Список систем задаёт владелец лицензии',403);
             }
+            if (self::hwRestricted()) self::gateHardware($r);
         }
         $mode = self::state()['mode'];
         // Дилеру — без подробностей об оплате программы (это дела завода и поставщика программы)

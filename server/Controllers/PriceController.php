@@ -324,15 +324,29 @@ final class PriceController
         return ['data' => ['updated' => $n, 'audit_id' => $aid]];
     }
 
-    /** POST /articles/supplier {ids: [...], supplier_id} — назначить поставщика отмеченным позициям. */
+    /** Таблицы, где у строки есть свой поставщик: таблица → [поле артикула, поле названия] для журнала. */
+    private const SUPPLIER_TABLES = ['articles' => ['sku', 'name'], 'glass' => ['formula', 'name'], 'reinf_catalog' => ['code', 'dims'],
+        'hw_articles' => ['sku', 'name'], 'hw_catalogs' => ['brand', 'name'], 'hardware' => [null, 'name']];
+
+    /**
+     * POST /articles/supplier — назначить поставщика отмеченным позициям.
+     * {ids: [...], supplier_id} — номенклатура; {items: {таблица: [id…]}, supplier_id} — любые таблицы с поставщиком (единый прайс, снабжение).
+     */
     public static function assignSupplier(Request $r): array
     {
         $in = $r->json();
-        $ids = array_values(array_filter(array_map('intval', (array)($in['ids'] ?? []))));
-        if (!$ids) throw new HttpException('Не выбраны позиции', 422);
+        $items = is_array($in['items'] ?? null) ? $in['items'] : ['articles' => (array)($in['ids'] ?? [])];
+        $sets = [];
+        $total = 0;
+        foreach ($items as $table => $list) {
+            if (!isset(self::SUPPLIER_TABLES[$table]) || !is_array($list)) throw new HttpException('У этих позиций поставщик не задаётся', 422);
+            $ids = array_values(array_unique(array_filter(array_map('intval', $list))));
+            if ($ids) { $sets[$table] = $ids; $total += count($ids); }
+        }
+        if (!$sets) throw new HttpException('Не выбраны позиции', 422);
+        if ($total > 20000) throw new HttpException('Слишком много позиций за один раз — выберите папку поменьше', 422);
         $sup = ($in['supplier_id'] ?? null) === null || $in['supplier_id'] === '' ? null : (int)$in['supplier_id'];
         $pdo = Database::pdo();
-        $marks = implode(',', array_fill(0, count($ids), '?'));
         $supName = null;
         if ($sup !== null) {
             $q = $pdo->prepare('SELECT name FROM ' . self::t('suppliers') . ' WHERE id = ?');
@@ -340,17 +354,25 @@ final class PriceController
             $supName = $q->fetchColumn();
             if ($supName === false) throw new HttpException('Поставщик не найден', 422);
         }
-        $old = $pdo->prepare('SELECT id, sku, name, supplier_id FROM ' . self::t('articles') . " WHERE id IN ($marks)");
-        $old->execute($ids);
-        $old = $old->fetchAll();
-        $st = $pdo->prepare('UPDATE ' . self::t('articles') . " SET supplier_id = ? WHERE id IN ($marks)");
-        $st->execute([$sup, ...$ids]);
-        // В журнал — по позиции (можно отменить в «Истории изменений»)
-        foreach ($old as $a) {
-            if (($a['supplier_id'] === null ? null : (int)$a['supplier_id']) === $sup) continue;
-            \App\Audit::log('articles', (int)$a['id'], 'update', 'Поставщик «' . trim($a['sku'] . ' ' . $a['name']) . '» → ' . ($supName ?: 'не указан'),
-                ['supplier_id' => [$a['supplier_id'] === null ? null : (int)$a['supplier_id'], $sup]]);
+        $updated = 0;
+        foreach ($sets as $table => $all) {
+            [$skuCol, $nameCol] = self::SUPPLIER_TABLES[$table];
+            foreach (array_chunk($all, 500) as $ids) {
+                $marks = implode(',', array_fill(0, count($ids), '?'));
+                $old = $pdo->prepare('SELECT id, ' . ($skuCol ? "$skuCol sku" : "'' sku") . ", $nameCol name, supplier_id FROM " . self::t($table) . " WHERE id IN ($marks)");
+                $old->execute($ids);
+                $old = $old->fetchAll();
+                $st = $pdo->prepare('UPDATE ' . self::t($table) . " SET supplier_id = ? WHERE id IN ($marks)");
+                $st->execute([$sup, ...$ids]);
+                $updated += $st->rowCount();
+                // В журнал — по позиции (можно отменить в «Истории изменений»)
+                foreach ($old as $a) {
+                    if (($a['supplier_id'] === null ? null : (int)$a['supplier_id']) === $sup) continue;
+                    \App\Audit::log($table, (int)$a['id'], 'update', 'Поставщик «' . trim($a['sku'] . ' ' . $a['name']) . '» → ' . ($supName ?: 'не указан'),
+                        ['supplier_id' => [$a['supplier_id'] === null ? null : (int)$a['supplier_id'], $sup]]);
+                }
+            }
         }
-        return ['data' => ['updated' => $st->rowCount()]];
+        return ['data' => ['updated' => $updated]];
     }
 }

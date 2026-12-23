@@ -338,7 +338,9 @@ final class Catalog
 
     public function hardware(int $id): array
     {
-        return $this->withAxis($this->byId('hardware', $id, 'Фурнитура') ?? throw new HttpException('Фурнитура не найдена', 422));
+        $hw = $this->byId('hardware', $id, 'Фурнитура') ?? throw new HttpException('Фурнитура не найдена', 422);
+        if (!\App\Licence::allowsHwRow($hw)) throw new HttpException('Фурнитура этого бренда не входит в лицензию', 403);
+        return $this->withAxis($hw);
     }
 
     /** Опции фурнитуры (карточки) — все активные. */
@@ -471,7 +473,7 @@ final class Catalog
 
     public function windowSets(): array
     {
-        return $this->rows('hardware', "active=1 AND kind='window'");
+        return \App\Licence::filterHardware($this->rows('hardware', "active=1 AND kind='window'"));
     }
 
     public function hwItems(int $hardwareId): array
@@ -541,7 +543,7 @@ final class Catalog
     public function hwKits(): array
     {
         try {
-            return $this->rows('hw_kits', 'active = 1', 'sort, id');
+            return \App\Licence::filterHardware($this->rows('hw_kits', 'active = 1', 'sort, id'));
         } catch (\PDOException) {
             return [];
         }
@@ -670,7 +672,7 @@ final class Catalog
             'hardware' => (function () use ($pick) {
                 $country = [];
                 try { foreach ($this->rows('brands', '1 = 1') as $b) $country[(int)$b['id']] = (string)($b['country'] ?? ''); } catch (\Throwable) {}
-                return $pick(array_map(fn($h) => $this->withAxis($h) + ['country' => $country[(int)($h['brand_id'] ?? 0)] ?? ''], $this->rows('hardware')), ['id', 'name', 'kind', 'country', 'required_axis']);
+                return $pick(array_map(fn($h) => $this->withAxis($h) + ['country' => $country[(int)($h['brand_id'] ?? 0)] ?? ''], \App\Licence::filterHardware($this->rows('hardware'))), ['id', 'name', 'kind', 'country', 'required_axis']);
             })(),
             'colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => empty($c['mass']))), ['id', 'name', 'code', 'hex', 'texture', 'price_per_m']),
             'mass_colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => !empty($c['mass']))), ['id', 'name', 'code', 'hex', 'mass_pct']),
@@ -766,6 +768,23 @@ final class Catalog
                     $catalog['settings'][$k] = (int)$sys['id'];
                     break;
                 }
+            }
+        }
+        // Бренды фурнитуры по лицензии: снятые наборы убираются и из доступов систем, и из набора по умолчанию
+        if (\App\Licence::hwRestricted()) {
+            $catalog['restricted_hardware'] = true;
+            $kinds = array_column($catalog['hardware'], 'kind', 'id');
+            $access = [];
+            foreach ((array)$catalog['access'] as $sid => $a) {
+                $a = (array)$a;
+                $a['hardware'] = array_values(array_filter((array)($a['hardware'] ?? []), static fn($id) => isset($kinds[(int)$id])));
+                if (!isset($kinds[(int)($a['default_hw'] ?? 0)])) $a['default_hw'] = null;
+                $access[$sid] = $a;
+            }
+            $catalog['access'] = is_object($catalog['access']) ? (object)$access : $access;
+            foreach (['default_hardware_id' => 'window', 'default_door_hardware_id' => 'door'] as $k => $kind) {
+                if (isset($kinds[$catalog['settings'][$k]])) continue;
+                $catalog['settings'][$k] = (int)(array_search($kind, $kinds, true) ?: 0);
             }
         }
         return $catalog;

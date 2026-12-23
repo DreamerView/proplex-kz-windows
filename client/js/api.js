@@ -255,6 +255,8 @@ export const api = {
   pricesParse: (data) => request('POST', '/prices/parse', data),
   pricesSupplier: (data) => request('POST', '/prices/supplier', data),
   assignSupplier: (ids, supplierId) => request('POST', '/articles/supplier', { ids, supplier_id: supplierId }),
+  // items: {таблица: [id…]} — номенклатура, фурнитура, стеклопакеты, армирование
+  assignSupplierTo: (items, supplierId) => request('POST', '/articles/supplier', { items, supplier_id: supplierId }),
   hwKits: () => request('GET', '/hw-kits'),
   hwKit: (id) => request('GET', `/hw-kits/${id}`),
   hwKitTry: (id, data) => request('POST', `/hw-kits/${id}/try`, data),

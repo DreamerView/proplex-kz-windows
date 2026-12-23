@@ -2,7 +2,11 @@ import {materialPhoto} from '../materialPhoto.js';
 import ProplexViewer from './ProplexViewer.js';
 import {api} from '../api.js';
 import {can} from '../auth.js';
-import {ROLES,lookups} from '../lookups.js';
+import {ROLES,lookups,loadLookups} from '../lookups.js';
+import SupplierPick,{SupplierNew,supplierList} from './SupplierPick.js';
+
+// Таблицы прайса, у строк которых есть свой поставщик
+const SUP_TABLES=new Set(['articles','glass','reinf_catalog','hw_articles','hardware']);
 
 const role=new Map(ROLES.map(x=>[x.v,x.t]));
 const norm=x=>String(x||'').toLowerCase().replace(/ё/g,'е').trim();
@@ -63,7 +67,7 @@ function mapPrices(data,rules){
   return rows.sort((a,b)=>collator.compare(a.path.join('/'),b.path.join('/'))||collator.compare(a.sku,b.sku)||collator.compare(a.name,b.name));
 }
 export default {
- components:{ProplexViewer},
+ components:{ProplexViewer,SupplierPick,SupplierNew},
  props:{jump:Object},
  emits:['saved'],
  template:`
@@ -73,6 +77,10 @@ export default {
     <input type="search" v-model="q" placeholder="Найти по названию, бренду, артикулу" aria-label="Поиск по всем папкам">
     <label><input type="checkbox" v-model="active"> Только активные</label>
     <label><input type="checkbox" v-model="zero"> Без цены</label>
+    <select v-model="sup" class="pt-supflt" aria-label="Поставщик" title="Показать позиции одного поставщика">
+      <option value="">Все поставщики</option><option value="none">Без поставщика</option>
+      <option v-for="s in supList" :key="s.id" :value="s.id">{{s.name}}</option>
+    </select>
     <button class="btn btn--ghost btn--xs" @click="reset">Сбросить</button>
    </div>
    <p v-if="error" class="alert alert--error" role="alert">{{error}} <button type="button" class="link-btn" @click="error='';saveFailed=false">Понятно</button></p>
@@ -100,13 +108,21 @@ export default {
        <button @click="edit(null)" :disabled="!ready">＋ Добавить товар</button>
        <button :disabled="!current" @click="edit(current)">Изменить</button>
        <button :disabled="!path.length||!groupRows.length||!ready" @click="groupEdit" title="Выберите папку слева">% Наценка группы</button>
+       <button v-if="canSup" :disabled="!supRows.length||(!path.length&&!q&&!sup)" @click="supGroup" title="Выберите папку слева или найдите позиции — поставщик назначится всем показанным">⇄ Поставщик группы</button>
        <button @click="reload" :disabled="!!pending.size">↻ Обновить</button>
       </div>
       <div class="pt-scroll">
-       <table><thead><tr><th>Артикул</th><th>Наименование</th><th>Ед.</th><th>Коэф.</th><th>Цена</th></tr></thead>
+       <table><thead><tr><th>Артикул</th><th>Наименование</th><th class="pt-c-sup">Поставщик</th><th class="pt-c-unit">Ед.</th><th class="pt-c-k">Коэф.</th><th>Цена</th></tr></thead>
        <tbody><tr v-for="r in visible" :key="r.key" :class="{picked:current?.key===r.key}" @click="selected=r.key" @dblclick="edit(r)">
          <td>{{r.sku||'—'}}</td><td><button class="pt-edit" @click.stop="edit(r)" title="Карточка товара">{{r.name}}</button> <strong v-if="r.off">Отключено</strong>
          <small>{{[...r.path.slice(path.length),r.note].filter(Boolean).join(' · ')}}</small></td>
+         <td class="pt-c-sup" @click.stop @dblclick.stop>
+          <select v-if="supCan(r)" class="pt-sup" :class="{'is-none':!supOf(r),'is-cat':supFromCat(r)}" :value="r.record.supplier_id??''" :disabled="!canSup||supBusy" :title="supFromCat(r)?'Как у каталога фурнитуры. Выберите, чтобы задать товару своего поставщика':'Поставщик позиции'" @change="setSup(r,$event.target)">
+            <option value="">{{supFromCat(r)?supName(supOf(r)):'—'}}</option>
+            <option v-for="s in supList" :key="s.id" :value="s.id">{{s.name}}</option>
+            <option value="+">＋ Новый поставщик…</option>
+          </select>
+         </td>
          <td>{{r.unit}}</td><td><button v-if="r.eligible&&ready" class="pt-edit" @click.stop="edit(r)" :title="r.rule.factor!=null?'Свой коэффициент':r.rule.group_factor!=null?'Группа':'Без наценки'">{{r.rule.factor!=null?'×':r.rule.group_factor!=null?'Г ':'×'}}{{format(r.rule.factor??r.rule.group_factor??1)}}</button></td><td @dblclick.stop><label><input type="text" inputmode="decimal" :aria-label="'Цена '+r.name+' '+r.note" :value="drafts[r.key]??format(r.value)" :readonly="pending.has(r.key)" placeholder="—"
             @focus="selected=r.key;$event.target.select()" @input="drafts[r.key]=$event.target.value" @keydown.esc.prevent="cancel(r,$event.target)" @keydown.enter.prevent="$event.target.blur()" @change="save(r,$event.target)">{{r.currency==='KZT'?'₸':r.currency}}</label></td>
        </tr></tbody></table>
@@ -119,8 +135,13 @@ export default {
    </div>
  <dialog class="pt-card" ref="card" @cancel="busy && $event.preventDefault()" @keydown.stop @close="form=null">
   <form v-if="form" @submit.prevent="commit">
-   <b>{{form.group?'Наценка группы':form.row?form.row.sku||'Редактирование':'Новый товар'}}</b>
-   <template v-if="form.group">
+   <b>{{form.supGroup?'Поставщик группы':form.group?'Наценка группы':form.row?form.row.sku||'Редактирование':'Новый товар'}}</b>
+   <template v-if="form.supGroup">
+    <strong>{{path.join(' › ')||(q?'Найдено: '+q:'Позиции поставщика')}}</strong>
+    <span>Поставщик назначится {{form.n}} поз. — всем показанным с учётом поиска и фильтров, на всех страницах. Отменить можно в «Истории изменений».</span>
+    <label>Поставщик<supplier-pick v-model="form.supplier" empty="— без поставщика —"/></label>
+   </template>
+   <template v-else-if="form.group">
     <strong>{{path.join(' › ')}}</strong>
     <span>Изменятся {{form.keys.length}} позиций с учётом фильтров на всех страницах. Личные коэффициенты сохранят приоритет. Новые товары в выборку не входят.</span>
    </template>
@@ -134,6 +155,7 @@ export default {
     <label>Наименование<input required v-model.trim="form.name" :readonly="form.fixedName"></label>
     <label v-if="form.unit!=null">Единица измерения<input required v-model.trim="form.unit" list="pt-units"></label>
     <datalist id="pt-units"><option v-for="u in ['шт','м','м²','кг','г','компл']">{{u}}</option></datalist>
+    <label v-if="form.supplier!==undefined">Поставщик<supplier-pick v-model="form.supplier" :empty="form.row&&supFromCat(form.row)?'как у каталога: '+supName(supOf(form.row)):'— не указан —'" :disabled="!canSup"/></label>
     <label v-if="form.active!=null"><input type="checkbox" v-model="form.active"> Активен</label>
     <template v-if="form.row?.eligible||!form.row">
      <label>Группа прайса<input list="pt-folders" v-model.trim="form.folder" placeholder="По назначению"></label>
@@ -142,7 +164,7 @@ export default {
     </template>
     <img v-if="form.row && photo.src" :src="photo.src" :alt="photo.kind">
    </template>
-   <template v-if="ready && (form.group||!form.row||form.row.eligible)">
+   <template v-if="ready && !form.supGroup && (form.group||!form.row||form.row.eligible)">
     <label>Коэффициент продажи<input type="text" inputmode="decimal" v-model.trim="form.factor" :placeholder="format(form.row?.rule.group_factor??1)"></label>
     <small>1,10 добавит 10% после обычной наценки. Очистите поле для сброса.</small>
    </template>
@@ -150,8 +172,9 @@ export default {
    <div class="pt-tools"><button :disabled="busy">Сохранить</button><button type="button" :disabled="busy" @click="$refs.card.close()">Отмена</button></div>
   </form>
  </dialog>
+ <supplier-new ref="supNew"/>
  </div>`,
- data:()=>({busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false}),
+ data:()=>({busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,sup:'',supBusy:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false}),
  async mounted(){
    await this.reload();
    if(!this.jump)return;
@@ -177,6 +200,7 @@ export default {
      try{data[t]=(await api.adminList(t)).data;}catch(e){failed.push(t);}
    }));
    this.source=data;this.ready=false;
+   try{await loadLookups('suppliers');}catch{failed.push('поставщики');}
    try{await this.loadRules();}catch{failed.push('коэффициенты');}
    this.rebuild();this.loading=false;
    if(failed.length)this.error='Не загружены справочники — '+failed.join(', ');
@@ -185,18 +209,68 @@ export default {
  rebuild(){this.rows=mapPrices(this.source,this.rules);},
  show(form){this.form=form;this.failure='';this.$refs.card.showModal();this.$refs.card.scrollTop=0;},
  groupEdit(){this.show({group:true,keys:this.groupRows.map(r=>r.key),factor:''});},
+ // ----- Поставщик: у строки, у всей папки и в карточке -----
+ supCan(r){return SUP_TABLES.has(r.t);},
+ supCat(r){return r.t==='hw_articles'?(this.source.hw_catalogs||[]).find(c=>c.id==r.record.catalog_id)?.supplier_id??null:null;},
+ supOf(r){return this.supCan(r)?(r.record.supplier_id??this.supCat(r)):null;},
+ supFromCat(r){return r.record.supplier_id==null&&this.supCat(r)!=null;},
+ supName(id){return lookups.suppliers.find(s=>s.id==id)?.name||'—';},
+ supApply(rows,id){
+   const seen=new Set();
+   for(const r of rows){
+     if(seen.has(r.record))continue;
+     seen.add(r.record);r.record.supplier_id=id;
+     const cached=lookups[r.t]?.find(x=>x.id==r.id);
+     if(cached)cached.supplier_id=id;
+   }
+ },
+ async setSup(r,select){
+   const old=r.record.supplier_id??'';
+   let v=select.value;
+   if(v==='+'){
+     select.value=old;
+     const created=await this.$refs.supNew.open();
+     if(!created)return;
+     v=String(created.id);
+   }
+   const id=v===''?null:+v;
+   if(id===(old===''?null:+old))return;
+   this.supBusy=true;this.error='';this.msg='';
+   try{
+     await api.assignSupplierTo({[r.t]:[r.id]},id);
+     this.supApply([r],id);
+     this.msg='✓ '+(r.sku||r.name)+' · '+(id==null?(this.supFromCat(r)?'поставщик как у каталога':'без поставщика'):this.supName(id));
+     this.$emit('saved');
+   }catch(e){this.error='Поставщик не сохранён · '+(r.sku||r.name)+' · '+e.message;}
+   finally{this.supBusy=false;select.value=r.record.supplier_id??'';}
+ },
+ supGroup(){this.show({supGroup:true,n:new Set(this.supRows.map(r=>r.t+':'+r.id)).size,supplier:null,factor:''});},
  edit(row){
    if(this.form||this.pending.size)return;
    const a=row?.record;
    if(row)this.selected=row.key;
    this.show({row,system:null,role:'kit',sku:'',price:0,name:row?.name||'',fixedName:!!a&&a.name==null,
-     active:a?(a.active==null?null:!!+a.active):true,unit:a?a.unit:'шт',
+     active:a?(a.active==null?null:!!+a.active):true,unit:a?a.unit:'шт',supplier:!row?null:this.supCan(row)?(a.supplier_id??null):undefined,
      folder:(row?.path||this.path).join(' › '),factor:row?.rule.factor==null?'':String(+row.rule.factor)});
  },
  async commit(){
    if(this.busy)return;
    const f=this.form,v=f.factor===''?null:Number(f.factor.replace(',','.'));
    this.failure='';
+   if(f.supGroup){
+     this.busy=true;
+     try{
+       const rows=this.supRows,items={};
+       for(const r of rows)(items[r.t]??=new Set()).add(+r.id);
+       for(const t in items)items[t]=[...items[t]];
+       await api.assignSupplierTo(items,f.supplier);
+       this.supApply(rows,f.supplier);
+       this.msg='✓ Поставщик «'+(f.supplier==null?'не указан':this.supName(f.supplier))+'» · '+f.n+' поз.';
+       this.$emit('saved');this.$refs.card.close();
+     }catch(e){this.failure=e.message;}
+     finally{this.busy=false;}
+     return;
+   }
    if(f.folder?.length>500){this.failure='Сократите название группы';return;}
    if(v!==null&&(!Number.isFinite(v)||v<1||v>9999||Number(v.toFixed(4))!==v)){this.failure='Допустимо от 1 до 9999, до четырёх дробных знаков';return;}
    this.busy=true;
@@ -208,7 +282,7 @@ export default {
        let r=f.row;
        if(!r){
          if(!f.sku||!this.source.articles)throw Error('Проверьте артикул и доступность материалов');
-         const {data}=await api.adminCreate('articles',{sku:f.sku,name:f.name,unit:f.unit,system_id:f.system,role:f.role,price:f.price,currency:'KZT',active:f.active?1:0,count_mode:'item'});
+         const {data}=await api.adminCreate('articles',{sku:f.sku,name:f.name,unit:f.unit,system_id:f.system,supplier_id:f.supplier??null,role:f.role,price:f.price,currency:'KZT',active:f.active?1:0,count_mode:'item'});
          this.source.articles.push(data);this.rebuild();partial=true;
          r=f.row=this.rows.find(x=>x.t==='articles'&&x.id==data.id);
          this.selected=r.key;
@@ -217,6 +291,7 @@ export default {
          if(!f.fixedName&&f.name!==r.name)changes.name=f.name;
          if(f.unit!=null&&f.unit!==r.record.unit)changes.unit=f.unit;
          if(f.active!=null&&f.active!==!!+r.record.active)changes.active=+f.active;
+         if(f.supplier!==undefined&&(f.supplier??null)!==(r.record.supplier_id??null))changes.supplier_id=f.supplier??null;
          if(Object.keys(changes).length){
            const {data}=await api.adminUpdate(r.t,r.id,changes);
            Object.assign(r.record,data);partial=true;
@@ -237,7 +312,7 @@ export default {
    format(x){return x==null?'':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:6});},
    choose(path){this.foldersOpen=false;this.path=path;this.expanded[JSON.stringify(path)]=true;this.page=0;this.turn(0);},
    turn(n){this.page+=n;this.$el.querySelector('.pt-scroll')?.scrollTo(0,0);},
-   reset(){this.q='';this.active=this.zero=false;this.expanded={};this.choose([]);},
+   reset(){this.q='';this.sup='';this.active=this.zero=false;this.expanded={};this.choose([]);},
    cancel(r,input){delete this.drafts[r.key];input.value=this.format(r.value);input.blur();},
    async save(r,input){
      if(this.pending.has(r.key)||!(r.key in this.drafts))return;
@@ -262,7 +337,13 @@ export default {
    photo(){const r=this.current;return r?materialPhoto(r.sku,false,r.name,r.record.slot):{}},
    paths(){return [...new Set(this.rows.map(r=>r.path.join(' › ')))]},
    groupRows(){return this.filtered.filter(r=>r.eligible)},
-   found(){const words=norm(this.q).split(/\s+/);return this.rows.filter(r=>(!this.active||!r.off)&&(!this.zero||!+r.value)&&words.every(w=>r.search.includes(w)));},
+   found(){
+     const words=norm(this.q).split(/\s+/),sup=this.sup;
+     return this.rows.filter(r=>(!this.active||!r.off)&&(!this.zero||!+r.value)&&(sup===''||(sup==='none'?this.supCan(r)&&this.supOf(r)==null:this.supOf(r)==sup))&&words.every(w=>r.search.includes(w)));
+   },
+   supList(){return supplierList().filter(s=>+s.active!==0);},
+   supRows(){return this.filtered.filter(r=>this.supCan(r));},
+   canSup(){return can('catalog','purchase');},
    filtered(){return this.found.filter(r=>this.path.every((s,i)=>r.path[i]===s));},
    pages(){return Math.ceil(this.filtered.length/60);},
    folders(){
@@ -276,5 +357,5 @@ export default {
      return [...result.values()];
    }
  },
- watch:{q(){this.choose([]);},active(){this.choose([]);},zero(){this.choose([]);},pages(n){this.page=Math.max(0,Math.min(n-1,this.page));}},
+ watch:{q(){this.choose([]);},active(){this.choose([]);},zero(){this.choose([]);},sup(){this.choose([]);},pages(n){this.page=Math.max(0,Math.min(n-1,this.page));}},
 };

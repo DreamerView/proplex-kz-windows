@@ -238,6 +238,15 @@ final class AdminController
         if ($p['table'] === 'hw_option_items' && isset($r->query['option_id'])) $where = ' WHERE option_id = ' . (int)$r->query['option_id'];
         $rows = Database::pdo()->query("SELECT * FROM $table$where ORDER BY $order")->fetchAll();
         if ($p['table'] === 'systems') $rows = \App\Licence::filterSystems($rows);
+        // Бренды фурнитуры по лицензии: снятые наборы, каталоги, их артикулы и сами бренды в справочниках не показываются
+        if (\App\Licence::hwRestricted()) {
+            if (in_array($p['table'], ['hardware', 'hw_kits', 'hw_catalogs'], true)) $rows = \App\Licence::filterHardware($rows);
+            if ($p['table'] === 'brands') $rows = array_values(array_filter($rows, fn($b) => ($b['kind'] ?? '') !== 'hardware' || \App\Licence::allowsHwBrand((string)$b['name'])));
+            if ($p['table'] === 'hw_articles') {
+                $ok = array_flip(array_column(\App\Licence::filterHardware(Database::pdo()->query('SELECT id, brand, brand_id FROM ' . self::table('hw_catalogs'))->fetchAll()), 'id'));
+                $rows = array_values(array_filter($rows, fn($a) => isset($ok[$a['catalog_id']])));
+            }
+        }
         // Закупочные цены — только тем, кто видит себестоимость (справочники остальным нужны для выпадающих списков)
         return ['data' => in_array($p['table'], ['settings', 'stages', 'doc_templates', 'product_templates'], true) ? $rows : \App\Auth::hidePrices($rows)];
     }

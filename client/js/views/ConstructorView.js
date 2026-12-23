@@ -1458,37 +1458,10 @@ export default {
                   <summary><b>Детали фурнитуры</b> <small class="muted">· {{ selCell.hw_kit.items.length }} шт · фальц {{ selCell.hw_kit.w }}×{{ selCell.hw_kit.h }} мм · ≈ {{ selCell.hw_kit.kg }} кг<template v-if="selNode.hw_edit"> · <b class="cm-det__ed">изменено</b></template></small></summary>
                   <GripPanel :key="selCell.path" v-if="selCell.hw_kit.grip" :kit="selCell.hw_kit" :locked="orderLocked" @change="selNode.gripOffset=$event"/>
                   <TransomPanel v-if="selCell.hw_kit.transom" :kit="selCell.hw_kit" :locked="orderLocked" @change="selNode.transom={...selNode.transom,...$event}"/>
-                  <table class="kit-table">
-                    <tbody>
-                      <tr v-for="(it, k) in selCell.hw_kit.items" :key="k" :class="{ 'is-edited': it.edited }">
-                        <td class="kit-slot">{{ SLOT_NAMES[it.slot] || '' }}</td>
-                        <td>
-                          <select v-if="(it.alts.length || it.xalts?.length) && it.edited !== 'add'" :value="it.id" @change="kitSwap(it, +$event.target.value)" :title="it.name">
-                            <option :value="it.id">{{ it.sku }}{{pinLabel(it)}} — {{ it.name }}</option>
-                            <option v-for="a in it.alts.filter(x=>!x.bad)" :key="a.id" :value="a.id">{{ a.sku }}{{pinLabel(a)}} — {{ a.name }}</option>
-                            <optgroup v-if="it.xalts?.length" label="Такая же деталь других фирм (Каталоги фурнитуры)">
-                              <option v-for="a in it.xalts" :key="a.id" :value="a.id">{{ a.brand ? a.brand + ' · ' : '' }}{{ a.sku }} — {{ a.name }}{{ +a.price > 0 ? ' · ' + money(a.price) : '' }}</option></optgroup>
-                          </select>
-                          <span v-else :title="it.name"><b v-if="!it.sku?.startsWith('handle_')">{{ it.sku }}{{pinLabel(it)}}</b> {{ it.name }}</span>
-                        </td>
-                        <td class="kit-qty">{{ +it.qty }} {{ it.unit }}</td>
-                        <td class="kit-mount"><small :class="'kit-mount--' + (it.mount || 'sash')" :title="it.mount === 'frame' ? 'Крепится на раму' : 'Крепится на створку'">{{ it.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
-                        <td class="kit-tag"><small v-if="it.edited === 'swap'">заменено</small><small v-else-if="it.edited === 'add'">добавлено</small></td>
-                        <td class="kit-acts"><button v-if="it.slot && it.edited !== 'add'" type="button" class="icon-btn icon-btn--xs" title="Новый товар на это место: другая фирма, своя цена — заносится в «Каталоги фурнитуры» и сразу ставится сюда" @click="openNewGood({ mode: 'hw', it })">＋</button><button type="button" class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать из этой створки" @click="kitRemove(it)">✕</button></td>
-                      </tr>
-                    </tbody>
-                  </table>
-                  <div class="kit-foot">
-                    <select v-if="kitAddGroups.length" @change="kitAdd(+$event.target.value); $event.target.value = ''">
-                      <option value="">+ добавить деталь из состава…</option>
-                      <optgroup v-for="g in kitAddGroups" :key="g.slot" :label="g.label">
-                        <option v-for="x in g.list" :key="x.id" :value="x.id">{{ x.sku }} — {{ x.name }}</option>
-                      </optgroup>
-                    </select>
-                    <button v-if="selNode.hw_edit" type="button" class="btn btn--ghost btn--xs" @click="delete selNode.hw_edit" title="Вернуть детали по составу фурнитуры">↺ как в составе</button>
+                  <div class="kit-open">
+                    <button type="button" class="btn btn--ghost btn--sm" @click="openHwStruct()" title="Состав комплекта этой створки: заменить, убрать или добавить деталь">▤ Структура фурнитуры · {{ selCell.hw_kit.items.length }} дет.</button>
+                    <small v-if="selNode.hw_edit" class="muted">Состав изменён вручную</small>
                   </div>
-                  <small v-if="selCell.hw_kit.door && selCell.hw_kit.fixed?.length" class="muted">По ценам набора, без артикулов: {{ selCell.hw_kit.fixed.map((g) => ({ drive: 'замок', cylinder: 'цилиндр', handle: 'гарнитур', hinge: 'петли', closer: 'доводчик' })[g] || g).join(', ') }}</small>
-                  <small v-if="kitRemovedNames.length" class="muted">Убрано: {{ kitRemovedNames.join(', ') }}</small>
                 </details>
               </template>
 
@@ -2149,6 +2122,63 @@ export default {
         <!-- Алюминий: каталог шаблонов. Нажали на карточку — шаблон встаёт в конструктор с алюминиевой системой нужного вида -->
         <!-- ПВХ: каталог шаблонов с типовыми размерами. Нажали на размер — шаблон встаёт в конструктор в этом размере -->
         <!-- Новый товар в одно действие: заносится в справочник и сразу ставится на место детали -->
+        <!-- Структура фурнитуры: состав комплекта створки отдельным окном (инструмент справа, окно створки, вкладка «Фурнитура») -->
+        <div v-if="hwStruct && selCell?.hw_kit && selNode" class="cm-back hw-struct-back" @mousedown.self="hwStruct = false" @keydown.esc.stop="hwStruct = false">
+          <div class="modal hw-struct" role="dialog" aria-modal="true" aria-label="Структура фурнитуры" tabindex="-1" ref="hwStructBox">
+            <div class="modal__head">
+              <b>Структура фурнитуры <small class="muted">· {{ catalog.hardware.find((h) => h.id === selCell.hw_kit.hardware_id)?.name || 'комплект створки' }}</small></b>
+              <button type="button" class="btn btn--sm btn--ghost" title="Закрыть (Esc)" @click="hwStruct = false">✕</button>
+            </div>
+            <div class="hw-struct__body">
+              <div v-if="hwStructCells.length > 1" class="hw-struct__sashes" role="tablist" aria-label="Створка">
+                <button v-for="x in hwStructCells" :key="x.path" type="button" role="tab" :aria-selected="x.path === selCell.path" :class="{ 'is-active': x.path === selCell.path }" @click="pickHwStruct(x.path)">
+                  {{ isDoor(x.type) ? 'Дверь Д' : 'Створка С' }}{{ x.sash?.n }}<small>{{ x.hw_kit.w }}×{{ x.hw_kit.h }}</small><i v-if="hwStructEdited(x.path)" title="Состав изменён вручную">●</i></button>
+              </div>
+              <p class="hw-struct__info">{{ selCell.hw_kit.items.length }} дет. · фальц {{ selCell.hw_kit.w }}×{{ selCell.hw_kit.h }} мм · ≈ {{ selCell.hw_kit.kg }} кг<template v-if="selNode.hw_edit"> · <b class="cm-det__ed">изменено вручную</b></template>
+                <i v-if="stale" class="calc-wait">пересчёт</i></p>
+              <p v-if="orderLocked" class="muted small">Заказ закрыт — состав только для просмотра.</p>
+              <fieldset class="hw-struct__set" :disabled="orderLocked">
+            <table class="kit-table">
+              <tbody>
+                <tr v-for="(it, k) in selCell.hw_kit.items" :key="k" :class="{ 'is-edited': it.edited }">
+                  <td class="kit-slot">{{ SLOT_NAMES[it.slot] || '' }}</td>
+                  <td>
+                    <select v-if="(it.alts.length || it.xalts?.length) && it.edited !== 'add'" :value="it.id" @change="kitSwap(it, +$event.target.value)" :title="it.name">
+                      <option :value="it.id">{{ it.sku }}{{pinLabel(it)}} — {{ it.name }}</option>
+                      <option v-for="a in it.alts.filter(x=>!x.bad)" :key="a.id" :value="a.id">{{ a.sku }}{{pinLabel(a)}} — {{ a.name }}</option>
+                      <optgroup v-if="it.xalts?.length" label="Такая же деталь других фирм (Каталоги фурнитуры)">
+                        <option v-for="a in it.xalts" :key="a.id" :value="a.id">{{ a.brand ? a.brand + ' · ' : '' }}{{ a.sku }} — {{ a.name }}{{ +a.price > 0 ? ' · ' + money(a.price) : '' }}</option></optgroup>
+                    </select>
+                    <span v-else :title="it.name"><b v-if="!it.sku?.startsWith('handle_')">{{ it.sku }}{{pinLabel(it)}}</b> {{ it.name }}</span>
+                  </td>
+                  <td class="kit-qty">{{ +it.qty }} {{ it.unit }}</td>
+                  <td class="kit-mount"><small :class="'kit-mount--' + (it.mount || 'sash')" :title="it.mount === 'frame' ? 'Крепится на раму' : 'Крепится на створку'">{{ it.mount === 'frame' ? 'рама' : 'створка' }}</small></td>
+                  <td class="kit-tag"><small v-if="it.edited === 'swap'">заменено</small><small v-else-if="it.edited === 'add'">добавлено</small></td>
+                  <td class="kit-acts"><button v-if="it.slot && it.edited !== 'add'" type="button" class="icon-btn icon-btn--xs" title="Новый товар на это место: другая фирма, своя цена — заносится в «Каталоги фурнитуры» и сразу ставится сюда" @click="openNewGood({ mode: 'hw', it })">＋</button><button type="button" class="icon-btn icon-btn--danger icon-btn--xs" title="Убрать из этой створки" @click="kitRemove(it)">✕</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="kit-foot">
+              <select v-if="kitAddGroups.length" @change="kitAdd(+$event.target.value); $event.target.value = ''">
+                <option value="">+ добавить деталь из состава…</option>
+                <optgroup v-for="g in kitAddGroups" :key="g.slot" :label="g.label">
+                  <option v-for="x in g.list" :key="x.id" :value="x.id">{{ x.sku }} — {{ x.name }}</option>
+                </optgroup>
+              </select>
+              <button v-if="selNode.hw_edit" type="button" class="btn btn--ghost btn--xs" @click="delete selNode.hw_edit" title="Вернуть детали по составу фурнитуры">↺ как в составе</button>
+            </div>
+            <small v-if="selCell.hw_kit.door && selCell.hw_kit.fixed?.length" class="muted">По ценам набора, без артикулов: {{ selCell.hw_kit.fixed.map((g) => ({ drive: 'замок', cylinder: 'цилиндр', handle: 'гарнитур', hinge: 'петли', closer: 'доводчик' })[g] || g).join(', ') }}</small>
+            <small v-if="kitRemovedNames.length" class="muted">Убрано: {{ kitRemovedNames.join(', ') }}</small>
+              </fieldset>
+            </div>
+            <div class="modal__foot hw-struct__foot">
+              <button v-if="hwList.hasKit" type="button" class="btn btn--ghost btn--sm" @click="hwStruct = false; hwView = 'asm'; tab = 'hw'" title="Та же створка на схеме: детали по местам, замена щелчком по детали">Схема сборки</button>
+              <router-link v-if="canCatalog" :to="'/hw-kits/' + selCell.hw_kit.hardware_id" class="btn btn--ghost btn--sm" title="Состав набора для всех изделий — в «Сборке окна»">⚙ Набор</router-link>
+              <span class="hw-struct__sp"></span>
+              <button type="button" class="btn btn--sm" @click="hwStruct = false">Готово</button>
+            </div>
+          </div>
+        </div>
         <div v-if="newGood" class="modal-back" @click.self="newGood = null" @keydown.esc="newGood = null">
           <form class="modal ng-dlg" role="dialog" aria-modal="true" aria-label="Новый товар" @submit.prevent="saveNewGood">
             <div class="modal__head"><b>Новый товар — {{ newGood.title }}</b>
@@ -2442,6 +2472,7 @@ export default {
           <div v-if="hwList.hasKit" class="hwl__view" role="tablist" aria-label="Вид">
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
+            <button v-if="hwStructCells.length" type="button" title="Состав комплекта по створкам отдельным окном: заменить, убрать или добавить деталь" @click="tab = ''; openHwStruct()">Структура ✎</button>
           </div>
           <SashAssembly :focus-sku="issueSku" :photos="materialPhotos" v-if="hwView === 'asm' && hwList.hasKit" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
             :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :hw-flag="hwFlag" :node-at="asmNode" :handle-models="asmHandleModels" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
@@ -6281,6 +6312,19 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       }
       return [...out.values()];
     });
+    // ---------- Структура фурнитуры отдельным окном ----------
+    const hwStruct = ref(false), hwStructBox = ref(null);
+    const hwStructCells = computed(() => (result.value?.geometry.cells || []).filter((x) => x.hw_kit));
+    const hwStructEdited = (path) => !!(c.value && getNode(c.value.root, path)?.hw_edit);
+    function pickHwStruct(path) { multi.value = []; selected.value = path; }
+    function openHwStruct() {
+      const cells = hwStructCells.value;
+      if (!cells.length || dealer) return;
+      if (!(selCell.value?.hw_kit && targets.value.length === 1)) pickHwStruct(cells[0].path);
+      hwStruct.value = true;
+      nextTick(() => hwStructBox.value?.focus());
+    }
+    watch(hwStructCells, (cells) => { if (hwStruct.value && !cells.some((x) => x.path === selected.value)) { if (cells.length) pickHwStruct(cells[0].path); else hwStruct.value = false; } });
     const kitRemovedNames = computed(() => {
       const kit = selCell.value?.hw_kit;
       const rows = kit ? hwItemsAll.value[kit.hardware_id] || [] : [];
@@ -9241,6 +9285,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           action('Стыки','Стыки, крепёж и элементы изделия','M4 3H10V14H21V20H4ZM10 14L4 20M15 4V10M12 7H18',specTabs.value.some(t=>t.k==='joints'),'Раздел стыков недоступен',()=>{specScope.value='one';tab.value='joints'})
         ]:[
         tool('Дополнения фурнитуры','M4 3H12V21H4ZM8 7V10M16 12H22M19 9V15',has('hw'),wing,modal('hw')),
+        tool('Структура фурнитуры','M4 3H20V21H4ZM4 9H20M4 15H20M9 3V21M12 6H17M12 12H17M12 18H17',!dealer&&hwStructCells.value.length>0,'Нет створки с комплектом фурнитуры',openHwStruct,hwStruct.value),
         tool('Смещение ручки','M4 3H9V21H4ZM7 10H15V14H7ZM19 4V20M16 7L19 4L22 7M16 17L19 20L22 17',has('hw')&&!dealer&&paths.length===1&&cell?.hw_kit?.grip,'Нужна створка с приводом',()=>{modal('hw')();cmOpen.kit=true;nextTick(()=>cmBox.value?.querySelector('.qc-kit')?.scrollIntoView({block:'start'}))}),
         tool('Схема сборки','M4 3H20V21H4ZM8 7H16V17H8ZM4 7H8M16 17H20',specTabs.value.some(t=>t.k==='hw')&&hwList.value.rows.length,'Нет комплекта',()=>{hwView.value='asm';tab.value='hw'}),]),
         tool('Отменить · Ctrl+Z','M9 5L3 11L9 17M3 11H14Q21 11 21 19',canUndo.value,'Нет изменений',undo,undefined,orderLocked.value?'Заказ закрыт':''),
@@ -9254,10 +9299,11 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Добавить стойку':' · разделить поле по ширине',
           'Сделать пустой проём':' · затем нажмите «Вставка»',
           'Тип открывания':' · створка, дверь или глухое поле',
-          'Доборы и пилястры':' · расширить раму с выбранной стороны'
+          'Доборы и пилястры':' · расширить раму с выбранной стороны',
+          'Структура фурнитуры':' · состав комплекта: заменить, убрать, добавить деталь'
         }[q.name]||''))}));
     });
-    return { emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

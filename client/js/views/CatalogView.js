@@ -119,19 +119,13 @@ export default {
   components:{FuturButton, PriceTree, SettingsNav, EditableTable, SettingsForm, SystemTree, ReinfMatrix, PriceImport },
   template: `
     <!-- Разделы — колонкой слева по группам (сначала профиль), как в «Правилах»; содержимое — справа -->
-    <div class="rules-l cat-l" :class="{'catalog-prices':table==='prices'}">
-    <SettingsNav v-if="table!=='prices'" root="catalog" :groups="TAB_GROUPS" :tabs="TABS" :current="table" :icons="ICONS" />
+    <div class="rules-l cat-l">
+    <SettingsNav root="catalog" :groups="TAB_GROUPS" :tabs="TABS" :current="table" :icons="ICONS" />
     <div class="rules-main">
     <section class="card cat-card">
       <header class="cat-head">
         <span class="cat-head__i" v-html="ICONS[table]"></span>
         <div class="cat-head__t"><h2 :title="TABS[table].lead">{{ reviewMode ? 'Сверка комплектации' : TABS[table].title }}</h2></div>
-        <select v-if="table==='prices'" aria-label="Настройки материалов" class="catalog-jump" value="" @change="$router.push('/catalog/'+$event.target.value)">
-          <option disabled value="">Настройки материалов</option>
-          <optgroup v-for="group in TAB_GROUPS.slice(1)" :label="group.t" :key="group.t">
-           <option v-for="k in group.k" :key="k" :value="k">{{ TABS[k].title }}</option>
-          </optgroup>
-        </select>
         <template v-if="!reviewMode && ['prices','systems','articles'].includes(table)">
          <button class="btn btn--ghost btn--xs" type="button" @click="$refs.thresholds.showModal()">Остатки ПВХ</button>
          <dialog class="pvc-thresholds" ref="thresholds" @keydown.stop>
@@ -175,7 +169,7 @@ export default {
           <button v-for="r in roleChips" :key="r.v" type="button" class="chip" :class="{ 'is-active': roleFilter === r.v }" @click="roleFilter = roleFilter === r.v ? '' : r.v">{{ r.t }}</button>
         </div>
         <details class="fold cat-how"><summary>Как считается</summary>
-          <p>Цена — себестоимость за единицу. Поставщика выбирают при заявке — в таблицах его нет.
+          <p>Цена — себестоимость за единицу. Поставщик позиции выбирается в «Едином прайсе» — колонка «Поставщик», там же его можно создать.
           Кратность — упаковка или хлыст: закупка округляется вверх до неё (у профиля — до целых хлыстов по раскрою).
           Армирование — в разделе <router-link to="/catalog/reinf">«Армирование»</router-link>, доборы — в <router-link to="/catalog/addons">«Доборах»</router-link>,
           подоконники и откосы — в <router-link to="/catalog/sills">«Подоконниках, отливах, откосах»</router-link>.</p>

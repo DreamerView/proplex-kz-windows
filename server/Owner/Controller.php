@@ -78,10 +78,29 @@ final class ControlController
             'groups' => array_map(fn($g, $k) => ['g' => $k, 't' => $g[0]], Licence::GROUPS, array_keys(Licence::GROUPS)),
             'supports_password_change'=>self::compatibleBuild() !== null,
             'profiles'=>Database::pdo()->query('SELECT code,name,brand FROM '.self::t('systems').' WHERE active=1 ORDER BY brand,name')->fetchAll(),
+            'hw_brands'=>self::hwBrands(),
             'permissions'=>Auth::CAPS, 'roles'=>array_map(fn($x)=>$x[0],Auth::ROLES),
             'sites'=>array_values(preg_grep('/^[a-z0-9-]{2,40}$/D',array_map('trim',explode(',',(string)Env::get('CONTROL_SITES',''))))),
             'statuses' => Control::STATUSES, 'channels' => Control::CHANNELS, 'copy_tasks' => self::TASKS,
             'domain' => (string)Env::get('CONTROL_DOMAIN', ''), 'mail' => (string)Env::get('CONTROL_MAIL_FROM', '') !== ''];
+    }
+
+    /** Бренды фурнитуры этой программы (наборы ПВХ и комплекты алюминия) — список для ограничения фирмам. */
+    private static function hwBrands(): array
+    {
+        $out = [];
+        foreach (['SELECT name FROM ' . self::t('brands') . " WHERE kind = 'hardware'", 'SELECT DISTINCT brand FROM ' . self::t('hw_kits')] as $sql) {
+            try {
+                foreach (Database::pdo()->query($sql)->fetchAll(\PDO::FETCH_COLUMN) as $n) {
+                    $n = trim((string)$n);
+                    if ($n !== '') $out[mb_strtolower($n)] ??= $n;
+                }
+            } catch (\PDOException) {
+                // таблицы ещё нет
+            }
+        }
+        ksort($out);
+        return array_values($out);
     }
 
     private static function task(array $t): array
@@ -206,6 +225,13 @@ final class ControlController
                 if (!is_array($codes) || count($codes)>1000) throw new HttpException('Проверьте список систем',422);
                 foreach ($codes as $code) if (!is_string($code) || $code==='' || strlen($code)>160) throw new HttpException('Проверьте код системы',422);
                 $mods['systems']=array_values(array_unique($codes));
+            }
+            // Разрешённые бренды фурнитуры (нет ключа — все); пустой список запрещает все бренды, кроме наборов без бренда
+            if (isset($m['hw_brands'])) {
+                $hb=$m['hw_brands'];
+                if (!is_array($hb) || count($hb)>300) throw new HttpException('Проверьте список фурнитуры',422);
+                foreach ($hb as $x) if (!is_string($x) || trim($x)==='' || mb_strlen($x)>120) throw new HttpException('Проверьте бренд фурнитуры',422);
+                $mods['hw_brands']=array_values(array_unique(array_map('trim',$hb)));
             }
             $d['modules']=json_encode($mods, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         }

@@ -48,6 +48,7 @@ final class ProfileBaseController
             $b['sets'] = array_values(array_filter($hw, fn($h) => (int)$h['brand_id'] === (int)$b['id']));
             $b['catalogs'] = array_values(array_filter($cats, fn($c) => (int)$c['brand_id'] === (int)$b['id']));
             if (\App\Licence::restricted() && $b['kind'] !== 'hardware' && !$b['systems']) continue;
+            if ($b['kind'] === 'hardware' && !\App\Licence::allowsHwBrand((string)$b['name'])) continue;
             $out[$b['kind'] === 'hardware' ? 'hardware' : 'profile'][] = $b;
         }
         return ['data' => $out + [

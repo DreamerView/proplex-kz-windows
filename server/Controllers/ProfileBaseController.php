@@ -31,12 +31,13 @@ final class ProfileBaseController
     {
         $pdo = Database::pdo();
         $brands = $pdo->query('SELECT * FROM ' . self::t('brands') . ' ORDER BY kind, sort, name')->fetchAll();
-        $systems = $pdo->query('SELECT s.id, s.name, s.kind, s.brand, s.brand_id, s.depth_mm, s.active, s.openings, s.data_status,
+        $systems = $pdo->query('SELECT s.id, s.code, s.name, s.kind, s.brand, s.brand_id, s.depth_mm, s.active, s.openings, s.data_status,
                 (SELECT COUNT(*) FROM ' . self::t('articles') . ' a WHERE a.system_id = s.id AND a.role IN ("frame","sash","mullion","threshold")) profiles,
                 (SELECT COUNT(*) FROM ' . self::t('articles') . ' a WHERE a.system_id = s.id AND a.role = "bead") beads,
                 (SELECT COUNT(*) FROM ' . self::t('articles') . ' a WHERE a.system_id = s.id AND a.role LIKE "reinf\\_%") reinf,
                 (SELECT COUNT(*) FROM ' . self::t('system_hardware') . ' x WHERE x.system_id = s.id) hardware
             FROM ' . self::t('systems') . ' s ORDER BY s.sort, s.id')->fetchAll();
+        $systems = \App\Licence::filterSystems($systems);
         $hw = $pdo->query('SELECT h.id, h.name, h.kind, h.brand_id, h.active, (SELECT COUNT(*) FROM ' . self::t('system_hardware') . ' x WHERE x.hardware_id = h.id) systems,
                 (SELECT COUNT(*) FROM ' . self::t('hw_items') . ' i WHERE i.hardware_id = h.id) items FROM ' . self::t('hardware') . ' h ORDER BY h.kind, h.id')->fetchAll();
         $cats = $pdo->query('SELECT c.id, c.name, c.kind, c.brand_id, c.active, (SELECT COUNT(*) FROM ' . self::t('hw_articles') . ' a WHERE a.catalog_id = c.id) articles FROM '

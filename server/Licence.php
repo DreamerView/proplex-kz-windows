@@ -12,7 +12,7 @@ namespace App;
  * резервной копии или выгрузки не может подменить лицензию. Подпись не сходится — лицензии как бы нет.
  *
  * В .env нет CONTROL_URL / CONTROL_KEY (наша программа, копия без панели) — всё как прежде: ни мест, ни сроков.
- * Лицензия ещё не пришла (панель недоступна при первом запуске) — тоже без ограничений.
+ * Лицензия ещё не пришла (панель недоступна при первом запуске) — рабочие запросы закрыты.
  */
 final class Licence
 {
@@ -72,7 +72,7 @@ final class Licence
         if (!is_array($l) || (string)($l['code'] ?? '') !== (string)Env::get('CONTROL_CODE')) return false;
         $tmp = self::file() . '.tmp';
         if (@file_put_contents($tmp, json_encode(['lic' => $json, 'sig' => $sig, 'at' => date('c')], JSON_UNESCAPED_UNICODE)) === false) return false;
-        @rename($tmp, self::file());
+        if (!@rename($tmp, self::file())) return false;
         self::$read = false;
         return true;
     }
@@ -184,9 +184,44 @@ final class Licence
      * Проверка запроса по лицензии: «только просмотр» — запись закрыта (кроме входа и резервной копии);
      * «приостановлено» — закрыто всё, кроме входа и скачивания своих данных (копии базы и архива заказов).
      */
+    public static function denied(): array
+    {
+        return (array)(self::data()['modules']['deny'] ?? []);
+    }
+
+    public static function restricted(): bool
+    {
+        return isset(self::data()['modules']['systems']);
+    }
+
+    public static function allowsSystem(array $row): bool
+    {
+        $codes = self::data()['modules']['systems'] ?? null;
+        return $codes === null || (is_array($codes) && in_array((string)($row['code'] ?? ''), $codes, true));
+    }
+
+    public static function filterSystems(array $rows): array
+    {
+        return self::restricted() ? array_values(array_filter($rows, self::allowsSystem(...))) : $rows;
+    }
+
     public static function gate(Request $r): void
     {
         if ($r->path === '/health' || $r->path === '/control/ping' || str_starts_with($r->path, '/auth/') || str_starts_with($r->path, '/install/')) return;
+        if (self::managed()) {
+            if (!self::data()) throw new HttpException('Ожидаем лицензию от владельца программы. Повторите после связи с сервером.', 423);
+            if (in_array($r->path, ['/system/update','/system/update/rollback','/system/restore'], true))
+                throw new HttpException('Обновления и восстановление доступны только поставщику программы', 403);
+            if (self::restricted()) {
+                if (preg_match('~^/(?:bases|systems)/(\d+)(?:/|$)~', $r->path, $m)) {
+                    $q = Database::pdo()->prepare('SELECT code FROM '.Database::table('systems').' WHERE id = ?');
+                    $q->execute([(int)$m[1]]);
+                    if (!self::allowsSystem($q->fetch() ?: [])) throw new HttpException('Профильная система не входит в лицензию',403);
+                }
+                if ($r->method !== 'GET' && preg_match('~^/(?:admin/systems(?:/|$)|bases/import$|systems/\d+/copy$)~', $r->path))
+                    throw new HttpException('Список систем задаёт владелец лицензии',403);
+            }
+        }
         $mode = self::state()['mode'];
         // Дилеру — без подробностей об оплате программы (это дела завода и поставщика программы)
         if ((Auth::user()['role'] ?? '') === 'dealer' && ($mode === 'suspended' || ($mode === 'readonly' && $r->method !== 'GET' && $r->path !== '/dealer/calc'))) {

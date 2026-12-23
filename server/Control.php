@@ -14,11 +14,18 @@ namespace App;
  * Создать сайт фирмы на сервере (поддомен, база, SSL, файлы) веб-программа не может и не должна: панель ставит
  * задачу, её выполняет bin/provision.php — его раз в минуту запускает планировщик Plesk от root.
  */
+if (is_file(__DIR__.'/Owner/Operations.php')) {
+    require_once __DIR__.'/Owner/Operations.php';
+} else {
+    trait OwnerOperations { public static function remindAll(): void {} }
+}
+
 final class Control
 {
+    use OwnerOperations;
     public const STATUSES = ['new' => 'создаётся', 'active' => 'работает', 'suspended' => 'приостановлена', 'deleting' => 'удаляется', 'deleted' => 'удалена'];
-    public const CHANNELS = ['release' => 'проверенные версии (release)', 'main' => 'сразу все версии (main)'];
-    public const COPY_TASKS = ['backup' => 'резервная копия', 'update' => 'обновить программу', 'reset_admin' => 'новый пароль администратора'];
+    public const CHANNELS = ['release' => 'проверенные версии (release)', 'main' => 'основная ветка (main)'];
+    public const COPY_TASKS = ['user_create'=>'добавить сотрудника','user_edit'=>'изменить доступ','sync_version'=>'версия главного сайта','backup' => 'резервная копия', 'update' => 'обновить программу', 'reset_admin' => 'новый пароль администратора'];
     public const SERVER_TASKS = ['create' => 'создать сайт фирмы', 'delete' => 'удалить сайт фирмы'];
     /** Копия сообщает о себе не чаще, сек. */
     private const EVERY = 300;
@@ -58,8 +65,10 @@ final class Control
     /** Сообщить о себе; acks — ответы на выполненные команды. Команды из ответа выполняются (кроме ответа на acks). */
     public static function ping(array $acks = []): array
     {
+        if (!Licence::managed() || rtrim((string)Env::get('CONTROL_URL'),'/') !== 'https://win.proplex.kz')
+            throw new \RuntimeException('Проверьте адрес панели управления');
         $key = (string)Env::get('CONTROL_KEY');
-        $body = json_encode(['ts' => time(), 'stats' => $acks ? null : self::stats(), 'acks' => $acks], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $body = json_encode(['ts' => time(), 'stats' => self::stats(), 'acks' => $acks], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $url = rtrim((string)Env::get('CONTROL_URL'), '/') . '/api/control/ping';
         $raw = self::http($url, $body, ['X-Pw-Copy: ' . Env::get('CONTROL_CODE'), 'X-Pw-Sign: ' . Licence::sign($body, $key)]);
         $res = json_decode($raw, true);
@@ -88,6 +97,28 @@ final class Control
                     $name = Backup::create('panel');
                     Audit::log('system', null, 'backup', 'Резервная копия по команде поставщика программы: ' . $name);
                     return ['id' => $id, 'ok' => true, 'msg' => 'Копия ' . $name];
+                case 'user_create':
+                    $role = (string)($d['role'] ?? '');
+                    if (!isset(Auth::ROLES[$role]) || in_array($role,['dealer','worker','admin'],true)) throw new \RuntimeException('Недоступная роль');
+                    Users::create(['name'=>$d['name'],'login'=>$d['login'],'role'=>$role], (string)$d['hash']);
+                    return ['id'=>$id,'ok'=>true,'msg'=>'Добавлен сотрудник '.$d['login']];
+                case 'user_edit':
+                    $q=Database::pdo()->prepare('SELECT login,role FROM '.Database::table('users').' WHERE id=?');
+                    $q->execute([(int)$d['id']]);
+                    $row=$q->fetch();
+                    if (!$row || $row['login']!==$d['login'] || $row['role']!==$d['before']) throw new \RuntimeException('Данные изменились. Обновите список сотрудников');
+                    $patch=['active'=>(bool)$d['active']];
+                    if (!in_array($row['role'],['worker','dealer','admin'],true) && $row['role']!==$d['role']) {
+                        if (!isset(Auth::ROLES[$d['role']]) || in_array($d['role'],['worker','dealer','admin'],true)) throw new \RuntimeException('Недоступная роль');
+                        $patch+=['role'=>$d['role'],'caps'=>null];
+                    }
+                    Users::update((int)$d['id'],$patch);
+                    return ['id'=>$id,'ok'=>true,'msg'=>'Обновлён доступ '.$row['login']];
+                case 'sync_version':
+                    $target=(string)($d['sha']??'');
+                    $r=Updater::apply($target);
+                    if ((Updater::state()['sha']??'') !== $target) throw new \RuntimeException('Версия не установлена');
+                    return ['id'=>$id,'ok'=>true,'msg'=>$r['message']];
                 case 'update':
                     $r = Updater::manual() ? Updater::apply() : Updater::run(false);
                     return ['id' => $id, 'ok' => true, 'msg' => (string)($r['message'] ?? 'готово')];
@@ -106,9 +137,11 @@ final class Control
     {
         if (!preg_match('/^[\w.@-]{3,60}$/u', $login) || !str_starts_with($hash, '$')) throw new \RuntimeException('Неверные логин или пароль');
         $pdo = Database::pdo();
-        $q = $pdo->prepare('SELECT id, role FROM ' . Database::table('users') . ' WHERE login = ?');
+        $q = $pdo->prepare('SELECT id, role, active FROM ' . Database::table('users') . ' WHERE login = ?');
         $q->execute([$login]);
         $u = $q->fetch();
+        if ($u && $u['role'] !== 'admin') throw new \RuntimeException('Этот логин занят сотрудником другой роли');
+        if (!$u || !$u['active']) Licence::checkSeat('admin');
         if ($u) {
             $pdo->prepare('UPDATE ' . Database::table('users') . " SET password_hash = ?, active = 1, role = 'admin' WHERE id = ?")->execute([$hash, $u['id']]);
             Audit::log('users', (int)$u['id'], 'update', "Пароль администратора $login задан поставщиком программы");
@@ -120,7 +153,7 @@ final class Control
         return "Создан администратор $login";
     }
 
-    /** Служебные сведения о копии (без заказов, клиентов и сотрудников — только числа). */
+    /** Служебные сведения о копии (без заказов, клиентов и паролей). */
     public static function stats(): array
     {
         $out = ['base_path' => BASE_PATH, 'php' => PHP_VERSION, 'sapi' => PHP_SAPI, 'time' => date('c')];
@@ -135,6 +168,12 @@ final class Control
         });
         $pdo = Database::pdo();
         $t = fn(string $n) => Database::table($n);
+        if (Licence::managed()) {
+            $out['owner_protocol']=1;
+            $out['site']=parse_url((string)Env::get('APP_URL'),PHP_URL_HOST);
+            $try('staff',fn()=> $pdo->query('SELECT id,login,name,role,active FROM '.$t('users')." WHERE role <> 'dealer' ORDER BY name")->fetchAll());
+            $try('profiles',fn()=> $pdo->query('SELECT code,name,brand,active FROM '.$t('systems').' ORDER BY brand,sort,id')->fetchAll());
+        }
         $try('db_bytes', fn() => (int)$pdo->query("SELECT SUM(data_length + index_length) FROM information_schema.TABLES WHERE table_schema = DATABASE()")->fetchColumn());
         $try('users', fn() => ['active' => (int)$pdo->query('SELECT COUNT(*) FROM ' . $t('users') . ' WHERE active = 1')->fetchColumn(),
             'by_group' => Licence::used(), 'last_login' => $pdo->query('SELECT MAX(last_login_at) FROM ' . $t('users'))->fetchColumn() ?: null]);
@@ -184,194 +223,28 @@ final class Control
     /** Эта программа — панель копий (в .env CONTROL_PANEL=1). */
     public static function panel(): bool
     {
-        return (string)Env::get('CONTROL_PANEL', '') === '1';
+        $login = trim((string)Env::get('CONTROL_OWNERS',''));
+        return (string)Env::get('CONTROL_PANEL','') === '1'
+            && $login !== '' && !str_contains($login, ',')
+            && !Env::get('CONTROL_URL') && !Env::get('CONTROL_KEY') && !Env::get('CONTROL_CODE')
+            && rtrim((string)Env::get('APP_URL'), '/') === 'https://win.proplex.kz'
+            && (PHP_SAPI === 'cli' || strtolower($_SERVER['HTTP_HOST'] ?? '') === 'win.proplex.kz')
+            && is_file(__DIR__.'/Owner/Operations.php');
     }
 
-    /** Вошедший — владелец: администратор и (если задан CONTROL_OWNERS) его логин в списке. */
+    /** Вошедший — владелец: администратор с единственным явно указанным логином. */
     public static function owner(): bool
     {
         if (!self::panel()) return false;
         $u = Auth::user();
         if (!$u || ($u['role'] ?? '') !== 'admin' || !empty($u['legacy'])) return false;
-        $list = array_filter(array_map('trim', explode(',', (string)Env::get('CONTROL_OWNERS', ''))));
-        return !$list || in_array((string)$u['login'], $list, true);
+        return hash_equals((string)Env::get('CONTROL_OWNERS'), (string)$u['login']);
     }
 
     public static function needOwner(): void
     {
         if (!self::panel()) throw new HttpException('Не найдено', 404);
         if (!self::owner()) throw new HttpException('Панель копий открыта только владельцу программы', 403);
-    }
-
-    private static function t(string $n): string
-    {
-        return Database::table($n);
-    }
-
-    /** Строка копии по id или коду. */
-    public static function copy(int|string $key): array
-    {
-        $q = Database::pdo()->prepare('SELECT * FROM ' . self::t('ctl_copies') . (is_int($key) ? ' WHERE id = ?' : ' WHERE code = ?'));
-        $q->execute([$key]);
-        return $q->fetch() ?: throw new HttpException('Копия не найдена', 404);
-    }
-
-    /** Лицензия копии — строка JSON, которую копия проверит подписью. */
-    public static function licence(array $c): string
-    {
-        $seats = json_decode((string)($c['seats'] ?? ''), true);
-        $mods = json_decode((string)($c['modules'] ?? ''), true);
-        return json_encode([
-            'code' => $c['code'], 'firm' => $c['name'], 'plan' => (string)($c['plan'] ?? ''),
-            'seats' => is_array($seats) ? $seats : (object)[], 'modules' => is_array($mods) ? $mods : (object)[],
-            'paid_until' => $c['paid_until'] ?: null, 'grace_days' => (int)$c['grace_days'],
-            'status' => $c['status'] === 'suspended' ? 'suspended' : 'active',
-            'notice' => (string)($c['notice'] ?? ''), 'contact' => (string)Env::get('CONTROL_CONTACT', ''),
-            'issued_at' => date('c'),
-        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    }
-
-    /** Тело запроса /control/ping как пришло (null — из php://input; стенд без веб-сервера подставляет своё). */
-    public static ?string $raw = null;
-
-    /** POST /control/ping — копия сообщает о себе (без входа; проверка — подпись ключом копии). */
-    public static function receive(Request $r): array
-    {
-        if (!self::panel()) throw new HttpException('Не найдено', 404);
-        $code = (string)($_SERVER['HTTP_X_PW_COPY'] ?? '');
-        $sig = (string)($_SERVER['HTTP_X_PW_SIGN'] ?? '');
-        $raw = self::$raw ?? (string)file_get_contents('php://input');
-        if (!preg_match('/^[a-z0-9-]{2,40}$/', $code) || $sig === '') throw new HttpException('Нет подписи', 403);
-        $q = Database::pdo()->prepare('SELECT * FROM ' . self::t('ctl_copies') . " WHERE code = ? AND status NOT IN ('deleted')");
-        $q->execute([$code]);
-        $c = $q->fetch();
-        if (!$c || !hash_equals(Licence::sign($raw, (string)$c['secret']), $sig)) throw new HttpException('Подпись не сходится', 403);
-        $in = json_decode($raw, true);
-        if (!is_array($in) || abs(time() - (int)($in['ts'] ?? 0)) > 600) throw new HttpException('Часы копии и панели расходятся больше чем на 10 минут', 409);
-        $pdo = Database::pdo();
-        if (is_array($in['stats'] ?? null)) {
-            $s = $in['stats'];
-            $ver = trim(($s['version'] ? 'v' . $s['version'] : '') . ' ' . ($s['update']['sha'] ?? ''));
-            $pdo->prepare('UPDATE ' . self::t('ctl_copies') . ' SET stats = ?, version = ?, update_error = ?, last_seen_at = NOW(),'
-                . " docroot = COALESCE(docroot, ?), status = IF(status = 'new', 'active', status) WHERE id = ?")
-                ->execute([json_encode($s, JSON_UNESCAPED_UNICODE), mb_substr($ver, 0, 80), !empty($s['update']['error']) ? 1 : 0,
-                    is_string($s['base_path'] ?? null) ? mb_substr($s['base_path'], 0, 255) : null, $c['id']]);
-        } else {
-            $pdo->prepare('UPDATE ' . self::t('ctl_copies') . ' SET last_seen_at = NOW() WHERE id = ?')->execute([$c['id']]);
-        }
-        foreach (is_array($in['acks'] ?? null) ? $in['acks'] : [] as $a) {
-            $pdo->prepare('UPDATE ' . self::t('ctl_tasks') . " SET status = ?, result = ?, finished_at = NOW() WHERE id = ? AND copy_id = ? AND runner = 'copy'")
-                ->execute([!empty($a['ok']) ? 'done' : 'error', mb_substr((string)($a['msg'] ?? ''), 0, 2000), (int)($a['id'] ?? 0), $c['id']]);
-        }
-        $cmds = [];
-        if (empty($in['acks'])) {
-            $tq = $pdo->prepare('SELECT id, kind, payload FROM ' . self::t('ctl_tasks') . " WHERE copy_id = ? AND runner = 'copy' AND status = 'queued' ORDER BY id LIMIT 5");
-            $tq->execute([$c['id']]);
-            foreach ($tq->fetchAll() as $t) {
-                $cmds[] = ['id' => (int)$t['id'], 'kind' => $t['kind'], 'data' => json_decode((string)$t['payload'], true) ?: []];
-                $pdo->prepare('UPDATE ' . self::t('ctl_tasks') . " SET status = 'sent', started_at = NOW() WHERE id = ?")->execute([$t['id']]);
-            }
-        }
-        $lic = self::licence(self::copy((int)$c['id']));
-        $cj = json_encode($cmds, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        return ['lic' => $lic, 'lic_sig' => Licence::sign($lic, (string)$c['secret']), 'cmds' => $cj, 'cmds_sig' => Licence::sign($cj, (string)$c['secret'])];
-    }
-
-    /** Состояние оплаты строки копии: как его видит сама копия (Licence::state). */
-    public static function payState(array $c): array
-    {
-        $paid = (string)($c['paid_until'] ?? '');
-        $days = $paid !== '' ? Licence::daysTo($paid) : null;
-        $grace = (int)$c['grace_days'];
-        $mode = 'ok';
-        if ($c['status'] === 'suspended') $mode = 'suspended';
-        elseif ($days !== null && $days < -$grace) $mode = 'readonly';
-        elseif ($days !== null && $days < 0) $mode = 'grace';
-        elseif ($days !== null && $days <= Licence::WARN_DAYS) $mode = 'warn';
-        return ['mode' => $mode, 'days_left' => $days];
-    }
-
-    /** Последние коммиты веток на GitHub (кэш 10 минут) — какая копия отстала. */
-    public static function heads(): array
-    {
-        $f = BASE_PATH . '/storage/control-heads.json';
-        $c = is_file($f) ? json_decode((string)file_get_contents($f), true) : null;
-        if (is_array($c) && (int)($c['at'] ?? 0) > time() - 600) return $c['heads'];
-        $heads = [];
-        try {
-            $body = self::http('https://github.com/' . Updater::repo() . '.git/info/refs?service=git-upload-pack');
-            foreach (['main', 'release'] as $b) {
-                if (preg_match('~([0-9a-f]{40}) refs/heads/' . $b . '(?=[\x00\s])~', $body, $m)) $heads[$b] = substr($m[1], 0, 7);
-            }
-        } catch (\Throwable $e) {
-            return is_array($c) ? $c['heads'] : [];
-        }
-        @file_put_contents($f, json_encode(['at' => time(), 'heads' => $heads]));
-        return $heads;
-    }
-
-    /** Скрипт сервера (bin/provision.php) давно не запускался — задачи сервера никто не выполнит. */
-    public static function runner(): array
-    {
-        $at = (int)@filemtime(BASE_PATH . '/storage/.provision');
-        return ['at' => $at ? date('Y-m-d H:i:s', $at) : null, 'alive' => $at > time() - 300];
-    }
-
-    /** Напоминания об оплате (из bin/cron.php главной программы, не чаще раза в час). */
-    public static function remindAll(): void
-    {
-        if (!self::panel()) return;
-        $f = BASE_PATH . '/storage/.ctl_remind';
-        if ((int)@filemtime($f) > time() - 3600) return;
-        @touch($f);
-        try {
-            $rows = Database::pdo()->query('SELECT * FROM ' . self::t('ctl_copies') . " WHERE status IN ('active', 'new') AND paid_until IS NOT NULL")->fetchAll();
-        } catch (\Throwable $e) {
-            return; // панель ещё не обновила базу (083)
-        }
-        foreach ($rows as $c) {
-            $days = Licence::daysTo((string)$c['paid_until']);
-            // За 10, 5, 3, 1 день и в последний день; после — раз в 3 дня, пока не оплатят (не дольше месяца)
-            $kind = in_array($days, self::REMIND_AT, true) ? "d$days" : ($days < 0 && $days >= -30 && $days % 3 === 0 ? "late$days" : null);
-            if ($kind === null) continue;
-            $kind .= ':' . $c['paid_until'];
-            $q = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . self::t('ctl_reminders') . ' WHERE copy_id = ? AND kind = ?');
-            $q->execute([$c['id'], $kind]);
-            if ((int)$q->fetchColumn()) continue;
-            self::remind($c, $kind, false);
-        }
-    }
-
-    /** Напомнить фирме: письмо (если задан CONTROL_MAIL_FROM и почта фирмы) и запись в журнал. Плашка в программе фирмы — сама, по лицензии. */
-    public static function remind(array $c, string $kind, bool $manual): array
-    {
-        $days = $c['paid_until'] ? Licence::daysTo((string)$c['paid_until']) : null;
-        $when = $c['paid_until'] ? date('d.m.Y', strtotime((string)$c['paid_until'])) : '';
-        $text = $days === null ? 'Напоминаем об оплате программы Proplex Windows.'
-            : ($days >= 0 ? "Программа Proplex Windows оплачена до $when — осталось дней: $days. Пожалуйста, продлите оплату заранее."
-                : "Оплата программы Proplex Windows закончилась $when. Программа перейдёт в режим «только просмотр» через "
-                    . max(0, (int)$c['grace_days'] + $days + 1) . ' дн. Пожалуйста, оплатите.');
-        if ((float)$c['fee'] > 0) $text .= "\nСумма в месяц: " . number_format((float)$c['fee'], 0, ',', ' ') . ' ' . $c['currency'] . '.';
-        if (($contact = (string)Env::get('CONTROL_CONTACT', '')) !== '') $text .= "\nПо вопросам оплаты: $contact.";
-        $channel = 'list';
-        $from = (string)Env::get('CONTROL_MAIL_FROM', '');
-        $to = trim((string)($c['contact_email'] ?? ''));
-        if ($from !== '' && filter_var($to, FILTER_VALIDATE_EMAIL)) {
-            $ok = @mail($to, mb_encode_mimeheader('Оплата программы Proplex Windows', 'UTF-8'), $text,
-                "From: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit");
-            $channel = $ok ? 'email' : 'email_fail';
-        }
-        Database::pdo()->prepare('INSERT INTO ' . self::t('ctl_reminders') . ' (copy_id, kind, channel, note, sent_at) VALUES (?, ?, ?, ?, NOW())')
-            ->execute([$c['id'], mb_substr(($manual ? 'manual:' : '') . $kind, 0, 40), $channel, mb_substr($text, 0, 500)]);
-        return ['channel' => $channel, 'text' => $text];
-    }
-
-    /** Поставить задачу (копии — придёт с её следующим сообщением; серверу — выполнит bin/provision.php). */
-    public static function task(?int $copyId, string $runner, string $kind, array $payload = []): int
-    {
-        Database::pdo()->prepare('INSERT INTO ' . self::t('ctl_tasks') . " (copy_id, runner, kind, payload, status, created_by, created_at) VALUES (?, ?, ?, ?, 'queued', ?, NOW())")
-            ->execute([$copyId, $runner, $kind, json_encode($payload, JSON_UNESCAPED_UNICODE), mb_substr((string)(Auth::user()['name'] ?? 'сервер'), 0, 120)]);
-        return (int)Database::pdo()->lastInsertId();
     }
 
     /** Временный пароль: 12 символов без похожих (0/O, 1/l). */

@@ -95,7 +95,7 @@ final class Updater
     /** После ответа на запрос: пора проверить — проверить и при необходимости обновиться. Ошибки не мешают работе. */
     public static function maybe(): void
     {
-        if (self::offReason() !== '') return;
+        if (Licence::managed() || self::offReason() !== '') return;
         if (time() - (int)(self::state()['checked_at'] ?? 0) < self::EVERY) return;
         try { self::run(false); } catch (\Throwable $e) { error_log('Updater: ' . $e->getMessage()); }
     }
@@ -215,6 +215,7 @@ final class Updater
         foreach ($it as $f) {
             if (!$f->isFile()) continue;
             $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($src) + 1));
+            if (Licence::managed() && (str_starts_with($rel,'server/Owner/') || $rel === 'bin/provision.php')) continue;
             if (!self::kept($rel)) $files[] = $rel;
         }
         // Сначала код сервера и клиента, страница программы — последней
@@ -320,7 +321,7 @@ final class Updater
      * С копии базы и до конца программа отвечает «Идёт обновление» (метка storage/.updating) — данные в копии последние.
      * @return array{updated: bool, message: string}
      */
-    public static function apply(): array
+    public static function apply(?string $target = null): array
     {
         if (($b = self::blockReason()) !== '') throw new \RuntimeException('Обновление с GitHub здесь не делается: ' . $b);
         $lock = self::lock();
@@ -334,7 +335,8 @@ final class Updater
         $db = null;
         $journal = null;
         try {
-            $sha = self::latestSha();
+            if ($target !== null && (!Licence::managed() || !preg_match('/^[0-9a-f]{40}$/D',$target))) throw new \RuntimeException('Неверная версия главного сайта');
+            $sha = $target ?? self::latestSha();
             if ($sha === ($s['sha'] ?? '')) {
                 $s['checked_at'] = time();
                 $s['available'] = null;

@@ -73,9 +73,14 @@ final class Users
         return $out;
     }
 
-    public static function create(array $in): int
+    public static function create(array $in, ?string $trustedHash = null): int
     {
+        if ($trustedHash !== null) {
+            if (!Licence::managed() || !password_get_info($trustedHash)['algo']) throw new HttpException('Некорректный пароль сотрудника',422);
+            $in['password'] = bin2hex(random_bytes(24));
+        }
         $d = self::check($in, true);
+        if ($trustedHash !== null) $d['password_hash'] = $trustedHash;
         // Места по лицензии (панель копий): группа полна — отказ 409
         Licence::checkSeat($d['role'], ($d['role'] === 'worker' ? (string)($in['area'] ?? '') : null) ?: null);
         $cols = array_keys($d);
@@ -87,6 +92,13 @@ final class Users
 
     public static function update(int $id, array $in): void
     {
+        if (Control::panel()) {
+            $q = Database::pdo()->prepare('SELECT login FROM '.Database::table('users').' WHERE id = ?');
+            $q->execute([$id]);
+            if ($q->fetchColumn() === (string)Env::get('CONTROL_OWNERS') &&
+                (!Control::owner() || isset($in['login']) && $in['login'] !== Auth::user()['login'] || isset($in['role']) && $in['role'] !== 'admin' || isset($in['active']) && !$in['active']))
+                throw new HttpException('Учётная запись владельца защищена',403);
+        }
         $d = self::check($in, false, $id);
         if (!$d) return;
         // Не оставить программу без администратора

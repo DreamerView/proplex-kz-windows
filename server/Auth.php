@@ -193,6 +193,16 @@ final class Auth
             $role = (string)(self::$user['role'] ?? '');
             $own = self::$user['caps'] ?? null;
         }
+        $deny = Licence::denied();
+        if (Control::panel() && !Control::owner()) $deny[]='system';
+        if ($deny) {
+            $base = match ($role) {
+                'admin' => array_keys(self::CAPS),
+                'worker', 'dealer' => [],
+                default => trim((string)$own) !== '' ? array_intersect(explode(',', $own), array_keys(self::CAPS)) : (self::ROLES[$role][1] ?? []),
+            };
+            return array_values(array_diff($base, $deny));
+        }
         if ($role === 'admin') return ['*'];
         if ($role === 'worker') return []; // только кабинет, свои галочки не действуют
         if ($role === 'dealer') return []; // только раздел дилера, свои галочки не действуют (иначе «себестоимость» показала бы цены завода)

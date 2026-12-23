@@ -28,7 +28,7 @@ const JobView = () => import('./views/JobView.js');
 const ShopAdminView = () => import('./views/ShopAdminView.js');
 const UsersView = () => import('./views/UsersView.js');
 const SystemView = () => import('./views/SystemView.js');
-const ControlView = () => import('./views/ControlView.js');
+const ControlView = () => import('/api/control/view');
 const HistoryView = () => import('./views/HistoryView.js');
 const InstallView = () => import('./views/InstallView.js');
 const HwKitsView = () => import('./views/HwKitsView.js');
@@ -129,7 +129,7 @@ export const router = createRouter({
     { path: '/dealer/training/test/:id(\\d+)', component: DealerTestView, meta: { title: 'Тест', dealer: true } },
     { path: '/system', component: SystemView, meta: { title: 'Обновления и копии', caps: ['system'] } },
     // Панель копий других фирм — только владелец главной программы (сервер проверяет сам)
-    { path: '/control', component: ControlView, meta: { title: 'Панель копий', caps: ['system'] } },
+    { path: '/control', component: ControlView, meta: { title: 'Базы и лицензии', caps: ['system'] } },
     { path: '/history', component: HistoryView, meta: { title: 'История изменений', caps: ['catalog', 'rules', 'users'] } },
     // Личный кабинет сборщика / монтажника — только он и открыт роли worker
     { path: '/me', component: CabinetView, meta: { title: 'Мой кабинет', bare: true, worker: true } },
@@ -211,6 +211,7 @@ router.beforeEach(async (to) => {
   if (!auth.user) return { path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} };
   // Сборщик / монтажник — только в своём кабинете (пока не прошёл регистрацию — только её экран, /me);
   // остальным кабинет не нужен (уроки видны в «Отдел кадров → Обучение»)
+  if (to.path === '/control' && !auth.control) return '/';
   if (auth.user.role === 'worker') return to.meta.worker && (!auth.user.onboard || to.path === '/me') ? true : '/me';
   // Дилер — только свой раздел (заказы, расчёт, КП своему клиенту); любой другой адрес — его заказы. Остальным раздел дилера не нужен
   if (auth.user.role === 'dealer') return to.meta.dealer || to.meta.dealerOk ? true : '/dealer';

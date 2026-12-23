@@ -138,6 +138,8 @@ final class Prov
             $zip->close();
             $src = (glob("$tmp/*", GLOB_ONLYDIR) ?: [])[0] ?? '';
             if (!is_file("$src/server/Updater.php")) throw new RuntimeException('В архиве нет программы');
+            self::rm("$src/server/Owner");
+            self::rm("$src/bin/provision.php");
             foreach (['index.html', 'css', 'img', 'favicon.ico', 'test'] as $f) self::rm("$root/$f");
             foreach (array_merge(glob("$src/*") ?: [], glob("$src/.[!.]*") ?: []) as $f) {
                 if (basename($f) === '.git' || basename($f) === '.github') continue;
@@ -169,7 +171,7 @@ final class Prov
             'DB_HOST=localhost', 'DB_PORT=3306', "DB_DATABASE={$t['db_name']}", "DB_USERNAME=$dbUser", 'DB_PASSWORD=' . $q($dbPass), 'DB_CHARSET=utf8mb4', 'DB_PREFIX=pw_', '',
             'CORS_ORIGINS=', '',
             '# Обновления: ветка ' . $c['channel'] . ($c['channel'] === 'release' ? ', только кнопкой «Обновить»' : ', сами'),
-            'UPDATE_BRANCH=' . $c['channel'], 'UPDATE_AUTO=' . ($c['channel'] === 'release' ? '0' : '1'), '',
+            'UPDATE_BRANCH=' . $c['channel'], 'UPDATE_AUTO=0', '',
             '# Панель копий: лицензия, места, оплата (docs/ПАНЕЛЬ-КОПИЙ.md)',
             "CONTROL_URL=$self", "CONTROL_CODE={$c['code']}", "CONTROL_KEY={$c['secret']}", '',
         ]);

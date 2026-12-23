@@ -49,7 +49,7 @@ const NAV = [
       t('/history', 'История', (p) => p.startsWith('/history'), ['catalog', 'rules', 'users']),
       t('/system', 'Обновления', (p) => p.startsWith('/system'), ['system']),
       // Панель копий других фирм: лицензии, места, оплата — только владельцу главной программы
-      { ...t('/control', 'Панель копий', (p) => p.startsWith('/control'), ['system']), when: () => auth.control },
+      { ...t('/control', 'Базы и лицензии', (p) => p.startsWith('/control'), ['system']), when: () => auth.control },
     ] },
   ] },
 ];

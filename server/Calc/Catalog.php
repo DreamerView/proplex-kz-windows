@@ -56,7 +56,7 @@ final class Catalog
 
     public function systems(): array
     {
-        return $this->rows('systems', 'active = 1', 'sort, id');
+        return \App\Licence::filterSystems($this->rows('systems', 'active = 1', 'sort, id'));
     }
 
     /** Предупреждения о снятых с продажи (отключённых) записях, использованных в расчёте. */
@@ -91,6 +91,7 @@ final class Catalog
     public function system(int $id): array
     {
         $s = $this->byId('systems', $id, 'Профиль') ?? throw new HttpException('Профильная система не найдена', 422);
+        if (!\App\Licence::allowsSystem($s)) throw new HttpException('Профильная система не входит в лицензию',403);
         return self::withShared($s, $this->settings());
     }
 

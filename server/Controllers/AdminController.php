@@ -237,6 +237,7 @@ final class AdminController
         if ($p['table'] === 'hw_articles' && isset($r->query['catalog_id'])) $where = ' WHERE catalog_id = ' . (int)$r->query['catalog_id'];
         if ($p['table'] === 'hw_option_items' && isset($r->query['option_id'])) $where = ' WHERE option_id = ' . (int)$r->query['option_id'];
         $rows = Database::pdo()->query("SELECT * FROM $table$where ORDER BY $order")->fetchAll();
+        if ($p['table'] === 'systems') $rows = \App\Licence::filterSystems($rows);
         // Закупочные цены — только тем, кто видит себестоимость (справочники остальным нужны для выпадающих списков)
         return ['data' => in_array($p['table'], ['settings', 'stages', 'doc_templates', 'product_templates'], true) ? $rows : \App\Auth::hidePrices($rows)];
     }

@@ -333,6 +333,15 @@ $router->add('GET', '/archive/zip', ArchiveController::zip(...), 'system');
 $router->add('GET', '/archive/orders/{id}', ArchiveController::order(...), 'orders|orders.view');
 
 // Панель копий (главная программа, CONTROL_PANEL=1; только владелец — проверка внутри). /control/ping — копии сообщают о себе (подпись ключом)
+if (\App\Control::panel()) {
+require_once BASE_PATH.'/server/Owner/Controller.php';
+$router->add('GET','/control/view',static function () {
+    \App\Control::needOwner();
+    header('Content-Type: text/javascript; charset=utf-8');
+    header('Cache-Control: private, no-store');
+    echo require BASE_PATH.'/server/Owner/View.php';
+    exit;
+});
 $router->add('POST', '/control/ping', ControlController::ping(...));
 $router->add('GET', '/control', fn() => ControlController::index());
 $router->add('POST', '/control/copies', ControlController::store(...));
@@ -344,6 +353,7 @@ $router->add('POST', '/control/copies/{id}/command', ControlController::command(
 $router->add('POST', '/control/copies/{id}/remind', ControlController::remind(...));
 $router->add('POST', '/control/copies/{id}/delete', ControlController::remove(...));
 $router->add('POST', '/control/tasks/{id}/cancel', ControlController::cancelTask(...));
+}
 
 // Мастер установки: база данных → с нуля или из выгрузки → администратор (/auth/setup) → вход. Без входа: работает, пока программа не установлена
 $router->add('GET', '/install/status', fn() => Installer::state());
@@ -375,7 +385,15 @@ try {
         // database/migrations посреди замены файлов, до проверки запуска; ручное обновление делает это само (Updater::apply)
         if (!$updating) Migrator::ensure(true);
     }
+    if (str_starts_with($request->path,'/control')) {
+        header('Cache-Control: private, no-store');
+        if (!\App\Control::panel() || ($request->path !== '/control/ping' &&
+            (($origin !== '' && $origin !== 'https://win.proplex.kz') || !in_array($_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'none',['same-origin','none'],true))))
+            throw new HttpException('Не найдено',404);
+    }
     Auth::check($request);
+    if (\App\Control::panel() && str_starts_with($request->path,'/system') && !\App\Control::owner())
+        throw new HttpException('Управление сервером доступно только владельцу',403);
     // Лицензия копии (панель копий): «только просмотр» после неоплаты, «приостановлено». Без лицензии — как прежде
     \App\Licence::gate($request);
     // После ответа: ежедневная резервная копия (при первом запросе дня) и обновление с GitHub (раз в минуту, если там новый коммит).

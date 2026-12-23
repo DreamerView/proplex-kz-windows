@@ -55,7 +55,7 @@ final class Auth
 
     public static function hasUsers(): bool
     {
-        return self::$hasUsers ??= (bool)Database::pdo()->query('SELECT COUNT(*) FROM ' . Database::table('users') . ' WHERE active = 1')->fetchColumn();
+        return self::$hasUsers ??= (bool)Database::pdo()->query('SELECT COUNT(*) FROM ' . Database::table('users') )->fetchColumn();
     }
 
     /**
@@ -93,14 +93,24 @@ final class Auth
         if ($r->path === '/control/ping' && $r->method === 'POST') return;
         // Ссылки «для клиента» (КП, документ): только GET, доступ — по ключу в адресе
         if (str_starts_with($r->path, '/public/') && $r->method === 'GET') return;
-        if (str_starts_with($r->path, '/auth/') && self::hasUsers()) { self::session(); self::load(); return; }
+        if (str_starts_with($r->path, '/auth/') && self::hasUsers()) {
+            self::session(); self::load();
+            if ($r->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') throw new HttpException('Запрос отклонён: обновите страницу', 403);
+            if (!empty(self::$user['must_change_password']) && !in_array($r->path, ['/auth/me','/auth/password','/auth/logout','/auth/login'], true)) throw new HttpException('Сначала смените временный пароль', 403);
+            return;
+        }
         // Планшет цеха до входа: экран входа, вход по PIN, фото сотрудников — с ключом подключённого планшета (проверяет ShopController)
         if (str_starts_with($r->path, '/shop/public/')) {
             if (self::hasUsers()) { self::session(); self::load(); }
+            if (!empty(self::$user['must_change_password'])) throw new HttpException('Сначала смените временный пароль',403);
             if ($r->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') throw new HttpException('Запрос отклонён: обновите страницу', 403);
             return;
         }
         if (!self::hasUsers()) {
+            if (Licence::managed()) {
+                if ($r->path === '/auth/me' && $r->method === 'GET') return;
+                throw new HttpException('Ожидается создание администратора владельцем программы', 401);
+            }
             self::legacy();
             self::$user = ['id' => null, 'login' => 'admin', 'name' => 'Администратор', 'role' => 'admin', 'legacy' => true];
             return;
@@ -108,6 +118,7 @@ final class Auth
         self::session();
         self::load();
         if (!self::$user) throw new HttpException('Войдите в программу', 401);
+        if (!empty(self::$user['must_change_password'])) throw new HttpException('Сначала смените временный пароль', 403);
         // Сборщик / монтажник видит только свой кабинет — остальная программа (расчёт, заказы, справочники) закрыта
         if (self::$user['role'] === 'worker' && !self::workerPath($r->path)) {
             throw new HttpException('Вам открыт только личный кабинет', 403);
@@ -133,9 +144,11 @@ final class Auth
         if (!$id) return;
         // Сессия другой установки (или старая, без метки) — не наша: как без входа
         if (!hash_equals(self::iid(), (string)($_SESSION['iid'] ?? ''))) return;
-        $q = Database::pdo()->prepare('SELECT id, login, name, role, caps, phone FROM ' . Database::table('users') . ' WHERE id = ? AND active = 1');
+        $q = Database::pdo()->prepare('SELECT id, login, name, role, caps, phone, must_change_password, password_hash FROM ' . Database::table('users') . ' WHERE id = ? AND active = 1');
         $q->execute([$id]);
         self::$user = $q->fetch() ?: null;
+        if (self::$user && Licence::managed() && !hash_equals(hash('sha256', self::$user['password_hash']), (string)($_SESSION['credential'] ?? ''))) self::$user = null;
+        if (self::$user) unset(self::$user['password_hash']);
         // Сессию держим открытой только на время проверки — параллельные запросы не ждут друг друга
         if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     }
@@ -265,9 +278,9 @@ final class Auth
         }
         return [
             'user' => $u ? ['id' => $u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'role_label' => self::ROLES[$u['role']][0] ?? $u['role'],
-                'legacy' => !empty($u['legacy']), 'own_caps' => !empty($u['caps']) && $u['role'] !== 'admin', 'onboard' => self::onboardPending($u)] : null,
-            'caps' => $u ? self::caps() : [],
-            'setup' => !self::hasUsers(),
+                'legacy' => !empty($u['legacy']), 'own_caps' => !empty($u['caps']) && $u['role'] !== 'admin', 'onboard' => self::onboardPending($u), 'must_change_password' => !empty($u['must_change_password'])] : null,
+            'caps' => $u && empty($u['must_change_password']) ? self::caps() : [],
+            'setup' => !self::hasUsers() && !Licence::managed(),
             'roles' => array_map(fn($r, $k) => ['v' => $k, 't' => $r[0], 'caps' => $r[1]], self::ROLES, array_keys(self::ROLES)),
             'cap_names' => self::CAPS,
             'cap_groups' => array_map(fn($g) => ['t' => $g[0], 'caps' => $g[1]], self::CAP_GROUPS),
@@ -317,8 +330,11 @@ final class Auth
         session_regenerate_id(true);
         $_SESSION['uid'] = (int)$u['id'];
         $_SESSION['iid'] = self::iid();
+        $q = Database::pdo()->prepare('SELECT password_hash FROM ' . Database::table('users') . ' WHERE id = ?');
+        $q->execute([$u['id']]);
+        $_SESSION['credential'] = hash('sha256', (string)$q->fetchColumn());
         session_write_close();
-        self::$user = ['id' => (int)$u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'caps' => $u['caps'] ?? null, 'phone' => $u['phone']];
+        self::$user = ['id' => (int)$u['id'], 'login' => $u['login'], 'name' => $u['name'], 'role' => $u['role'], 'caps' => $u['caps'] ?? null, 'phone' => $u['phone'], 'must_change_password' => !empty($u['must_change_password'])];
         Audit::log('users', (int)$u['id'], 'login', $note);
     }
 
@@ -346,6 +362,7 @@ final class Auth
     /** Первый администратор (только пока пользователей нет; если задан APP_PASSWORD — его нужно ввести). */
     public static function setup(array $in): array
     {
+        if (Licence::managed()) throw new HttpException('Администратора создаёт владелец программы',403);
         if (self::hasUsers()) throw new HttpException('Администратор уже создан — войдите', 409);
         $app = (string)Env::get('APP_PASSWORD', '');
         if ($app !== '' && !hash_equals($app, (string)($in['app_password'] ?? ''))) throw new HttpException('Неверный пароль программы (APP_PASSWORD из .env)', 403);

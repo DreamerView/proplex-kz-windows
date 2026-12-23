@@ -7,6 +7,8 @@ import { initials, MARK_HINT } from './HrView.js';
 
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const WDS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+/** Личные данные и договор (pw_staff_profile) — поля формы. */
+const PROFILE = ['iin', 'contract_no', 'contract_date', 'rate', 'rate_kind', 'address', 'emergency_name', 'emergency_phone', 'left_on', 'left_reason'];
 const num = (v) => String(Math.round((Number(v) || 0) * 10) / 10).replace('.', ',');
 
 /**
@@ -29,6 +31,9 @@ export default {
               · {{ d.user.last_login_at ? 'входил ' + date(d.user.last_login_at) : 'ещё не входил' }}{{ d.user.active ? '' : ' · отключён' }}</small>
             <div class="btn-row btn-row--tight">
               <span class="pill" :class="'pill--' + d.mark.tone" :title="MARK_HINT[d.mark.code]">{{ d.mark.label }}</span>
+              <span v-if="absNow" class="pill pill--blue" :title="absNow.note || null">{{ absNow.label.toLowerCase() }} до {{ dmy(absNow.to) }}</span>
+              <span v-if="d.profile && d.profile.left_on" class="pill pill--gray" :title="d.profile.left_reason || null">уволен {{ dmy(d.profile.left_on) }}</span>
+              <span v-if="d.birthday_in != null && d.birthday_in <= 14 && d.user.active" class="pill pill--green">день рождения {{ d.birthday_in === 0 ? 'сегодня' : d.birthday_in === 1 ? 'завтра' : 'через ' + d.birthday_in + ' дн.' }}</span>
               <span v-if="!d.onboarding.registered" class="pill pill--orange" :title="regHint">регистрация не пройдена</span>
               <span v-else-if="d.staff.pw_temp" class="pill pill--orange" title="Администратор выдал новый пароль — при входе сотрудник задаст свой">ждёт входа с новым паролем</span>
               <router-link v-if="can('users')" :to="'/users?id=' + d.user.id" class="link-btn small" title="Забыл пароль — задайте новый; при входе сотрудник сменит его на свой">сбросить пароль, отключить — в «Пользователях»</router-link>
@@ -54,12 +59,60 @@ export default {
             </div>
           </section>
 
+          <section v-if="d.profile && d.profile.ready" class="card">
+            <h3 class="card__title">Личные данные и договор</h3>
+            <div class="hr-form">
+              <label class="opt-f"><span>ИИН</span><input v-model.trim="f.iin" inputmode="numeric" maxlength="12" placeholder="12 цифр"></label>
+              <label class="opt-f"><span>Договор №</span><input v-model.trim="f.contract_no" maxlength="40"></label>
+              <label class="opt-f"><span>Дата договора</span><input type="date" v-model="f.contract_date"></label>
+              <label class="opt-f"><span>Ставка, ₸</span><input v-model.trim="f.rate" inputmode="decimal" placeholder="0"></label>
+              <label class="opt-f"><span>Ставка за</span>
+                <select v-model="f.rate_kind"><option value="">—</option><option value="month">месяц (оклад)</option><option value="day">день</option><option value="hour">час</option></select></label>
+              <label class="opt-f hr-form__wide"><span>Адрес проживания</span><input v-model.trim="f.address" maxlength="255"></label>
+              <label class="opt-f"><span>Экстренный контакт</span><input v-model.trim="f.emergency_name" maxlength="120" placeholder="кто: жена, брат…"></label>
+              <label class="opt-f"><span>Телефон контакта</span><input v-model.trim="f.emergency_phone" maxlength="40" inputmode="tel"></label>
+              <label class="opt-f"><span>Дата увольнения</span><input type="date" v-model="f.left_on"></label>
+              <label class="opt-f hr-form__wide"><span>Причина увольнения</span><input v-model.trim="f.left_reason" maxlength="255"></label>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn--sm" :disabled="busy || !dirty" @click="save">Сохранить</button>
+              <span v-if="saved" class="muted small">Сохранено</span>
+            </div>
+            <small class="muted">Эти данные видит только отдел кадров. Дата увольнения — для учёта: вход сотруднику отключает администратор в «Сотрудники и роли».</small>
+          </section>
+
           <section class="card">
             <h3 class="card__title">Фото и удостоверение</h3>
             <staff-files :staff="d.staff" :user-id="d.user.id" @changed="load" />
             <small class="muted">Файлы видят только сотрудник и отдел кадров; по прямой ссылке посторонним не открываются.</small>
           </section>
         </div>
+
+        <section v-if="kinds.length" class="card">
+          <div class="card__head"><h3 class="card__title">Отсутствия <small class="muted">отпуск, больничный, отгул</small></h3></div>
+          <form class="hr-abs-form" @submit.prevent="addAbsence">
+            <label class="opt-f"><span>Причина</span><select v-model="ab.kind" required><option value="" disabled>— выберите —</option><option v-for="k in kinds" :key="k.k" :value="k.k">{{ k.t }}</option></select></label>
+            <label class="opt-f"><span>С</span><input type="date" v-model="ab.from" required></label>
+            <label class="opt-f"><span>По</span><input type="date" v-model="ab.to" :min="ab.from"></label>
+            <label class="opt-f hr-abs-form__note"><span>Комментарий</span><input v-model.trim="ab.note" maxlength="255" placeholder="справка, заявление…"></label>
+            <button class="btn btn--sm" :disabled="busy || !ab.kind || !ab.from">Добавить</button>
+          </form>
+          <div v-if="d.absences.length" class="table-wrap">
+            <table class="spec-t hr-abs">
+              <thead><tr><th>Причина</th><th>Период</th><th class="r">Дней</th><th>Комментарий</th><th></th></tr></thead>
+              <tbody>
+                <tr v-for="a in d.absences" :key="a.id" :class="{ 'is-now': a.from <= todayStr && a.to >= todayStr }">
+                  <td class="nowrap"><b class="att-abs" :data-kind="a.kind">{{ a.code }}</b> {{ a.label }}</td>
+                  <td class="nowrap">{{ dmy(a.from) }}<template v-if="a.to !== a.from"> – {{ dmy(a.to) }}</template></td>
+                  <td class="r">{{ daysOf(a) }}</td>
+                  <td class="muted small">{{ a.note }}<template v-if="a.by"> · внёс {{ a.by }}</template></td>
+                  <td class="r"><button type="button" class="link-btn small" :disabled="busy" @click="dropAbsence(a)">снять</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="muted small">За последний год отсутствий не отмечено.</p>
+        </section>
 
         <div class="hr-split" :class="{ 'hr-split--one': !d.shop }">
         <section class="card">
@@ -170,7 +223,8 @@ export default {
         </section>
       </template>
 
-      <attendance-editor v-if="ed" :user-id="d.user.id" :name="d.user.name" :day="ed.day" :entries="ed.entries" @close="ed = null" @saved="load" />
+      <attendance-editor v-if="ed" :key="ed.day" :user-id="d.user.id" :name="d.user.name" :day="ed.day" :entries="ed.entries" :absence="absOn(ed.day)" :kinds="kinds" :future="ed.day > todayStr"
+        @close="ed = null" @saved="load" />
       <div v-if="pickDay" class="modal-back" @click.self="pickDay = false">
         <form class="pw-modal" @submit.prevent="openDay">
           <h3 class="card__title">Добавить отметку</h3>
@@ -180,14 +234,19 @@ export default {
       </div>
     </div>
   `,
-  data: () => ({ d: null, areas: {}, error: '', busy: false, saved: false, month: thisMonth(), f: {}, ed: null, pickDay: false, newDay: '', MARK_HINT }),
+  data: () => ({ d: null, areas: {}, kinds: [], error: '', busy: false, saved: false, month: thisMonth(), f: {}, ed: null, pickDay: false, newDay: '', MARK_HINT,
+    ab: { kind: '', from: '', to: '', note: '' } }),
   computed: {
     todayStr() { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; },
     dirty() {
       const s = this.d?.staff;
+      const p = this.d?.profile || {};
       return !!s && (this.f.area !== s.area || (this.f.position || '') !== (s.position || '') || (this.f.hired_on || '') !== (s.hired_on || '')
-        || (this.f.birth_date || '') !== (s.birth_date || '') || (this.f.hr_note || '') !== (s.hr_note || ''));
+        || (this.f.birth_date || '') !== (s.birth_date || '') || (this.f.hr_note || '') !== (s.hr_note || '')
+        || PROFILE.some((k) => String(this.f[k] ?? '') !== String(p[k] ?? '')));
     },
+    /** Отсутствует сегодня по отмеченной причине. */
+    absNow() { return (this.d?.absences || []).find((a) => a.from <= this.todayStr && a.to >= this.todayStr) || null; },
     /** Чего не хватает до конца регистрации (её проходит сам сотрудник при первом входе). */
     regHint() {
       const names = { password: 'свой пароль', photo: 'фото', data: 'ФИО, телефон, дата рождения, дата выхода', doc: 'удостоверение' };
@@ -222,7 +281,12 @@ export default {
       this.d = r.data;
       this.areas = r.areas;
       const s = this.d.staff;
+      this.kinds = r.absence_kinds || [];
       this.f = { area: s.area, position: s.position || '', hired_on: s.hired_on || '', birth_date: s.birth_date || '', hr_note: s.hr_note || '' };
+      const p = this.d.profile || {};
+      if (p.ready) for (const k of PROFILE) this.f[k] = p[k] ?? '';
+      this.d.absences = this.d.absences || [];
+      if (!this.ab.from) this.ab.from = this.todayStr;
       document.title = `${this.d.user.name} — Proplex Windows`;
     },
     async load() {
@@ -249,6 +313,23 @@ export default {
       const t = new Date(y, m - 1 + k, 1);
       this.month = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`;
       this.load();
+    },
+    /** Отсутствие по причине в этот день (для окна отметок). */
+    absOn(day) { return (this.d?.absences || []).find((x) => x.from <= day && x.to >= day) || null; },
+    daysOf(a) { return Math.round((new Date(a.to + 'T12:00:00') - new Date(a.from + 'T12:00:00')) / 86400000) + 1; },
+    async addAbsence() {
+      this.busy = true;
+      this.error = '';
+      try {
+        await api.hrAddAbsence({ user_id: this.d.user.id, kind: this.ab.kind, date_from: this.ab.from, date_to: this.ab.to || this.ab.from, note: this.ab.note });
+        this.ab = { kind: '', from: this.todayStr, to: '', note: '' };
+        await this.load();
+      } catch (e) { this.error = e.message; } finally { this.busy = false; }
+    },
+    async dropAbsence(a) {
+      if (!confirm(`Снять «${a.label}» ${this.dmy(a.from)} – ${this.dmy(a.to)}?`)) return;
+      this.busy = true;
+      try { await api.hrDeleteAbsence(a.id); await this.load(); } catch (e) { this.error = e.message; } finally { this.busy = false; }
     },
     edit(x) { this.ed = { day: x.day, entries: x.entries }; },
     addDay() { this.newDay = this.todayStr; this.pickDay = true; },

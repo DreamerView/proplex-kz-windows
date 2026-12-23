@@ -638,3 +638,51 @@ body.selfie-open { overflow: hidden; }
 .selfie__shoot { display: grid; place-items: center; width: 74px; height: 74px; padding: 0; border: 4px solid #fff; border-radius: 50%; background: transparent; cursor: pointer; }
 .selfie__shoot i { width: 58px; height: 58px; border-radius: 50%; background: #fff; transition: transform .1s; }
 .selfie__shoot:active i { transform: scale(.9); }
+
+/* Отдел кадров (версия 246): отсутствия — буква причины в журнале, списке и карточке; табель на печать */
+.att-abs { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 5px; font-size: 12px; font-weight: 700; line-height: 1;
+  background: #e6eefb; color: #1f4f9c; font-style: normal; }
+.att-abs[data-kind="sick"] { background: #fde8ea; color: #a3262f; }
+.att-abs[data-kind="dayoff"], .att-abs[data-kind="unpaid"] { background: #f1edf9; color: #5b3d99; }
+.att-abs[data-kind="trip"] { background: #e3f4f1; color: #17645a; }
+.att-abs[data-kind="absent"] { background: #454b54; color: #fff; }
+.att__c.is-abs { background: #f6f9fe; }
+.att__c b.att-abs { display: inline-grid; margin: 0 auto; }
+.att-key--abs { background: transparent; padding: 0; margin-left: 8px; white-space: nowrap; }
+.att-key--abs .att-abs { min-width: 16px; height: 16px; font-size: 10.5px; }
+.att-ed__abs { display: grid; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--c-tint); }
+.att-ed__absnow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.att-ed__absf { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.att-ed__absf label { display: grid; gap: 3px; font-size: 12px; font-weight: 600; color: var(--c-ink-2); }
+.att-ed__absf .att-ed__note, .att-ed__absf .btn-row { grid-column: 1 / -1; }
+.hr-abs-form { display: grid; grid-template-columns: repeat(3, minmax(130px, 180px)) minmax(160px, 1fr) auto; gap: 10px; align-items: end; margin-bottom: 12px; }
+.hr-abs tr.is-now td { background: var(--c-primary-soft); }
+.staff-abs { display: inline-flex; align-items: center; gap: 4px; }
+.staff-abs .att-abs { min-width: 16px; height: 16px; font-size: 10.5px; }
+.staff-bday { color: var(--c-ok); font-weight: 600; }
+.hr-print-title { display: none; }
+@media (max-width: 900px) {
+  .hr-abs-form { grid-template-columns: 1fr 1fr; }
+  .hr-abs-form__note { grid-column: 1 / -1; }
+  .hr-abs-form .btn { grid-column: 1 / -1; }
+}
+@media print {
+  @page hrsheet { size: A4 landscape; margin: 8mm; }
+  .hr .att-wrap { page: hrsheet; border: 0; box-shadow: none; }
+  .hr-print-title { display: block; margin: 0 0 6px; font-size: 14px; }
+  .hr .att-wrap .table-wrap { overflow: visible; }
+  .att { width: 100%; font-size: 9px; }
+  .att thead th { min-width: 0; padding: 2px 1px; }
+  .att thead th b { font-size: 10px; }
+  .att thead th small { font-size: 7.5px; }
+  .att__name small { font-size: 8px; }
+  .att-legend .att-key { font-size: 9px; }
+  .att__name { position: static; min-width: 110px; max-width: 150px; padding: 2px 4px !important; box-shadow: none; }
+  .att__c { height: 22px; cursor: default; }
+  .att__c b { font-size: 9px; }
+  .att__c small { font-size: 8px; }
+  .att__c b.att-abs { min-width: 14px; height: 14px; font-size: 9px; }
+  .att__tot { min-width: 0; padding: 0 2px !important; font-size: 9.5px; }
+  .att, .att * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .att-legend { font-size: 9px; }
+}

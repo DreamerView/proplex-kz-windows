@@ -291,6 +291,8 @@ export const api = {
   hrAddEntry: (data) => request('POST', '/hr/attendance', data),
   hrUpdateEntry: (id, data) => request('PUT', `/hr/attendance/${id}`, data),
   hrDeleteEntry: (id) => request('DELETE', `/hr/attendance/${id}`),
+  hrAddAbsence: (data) => request('POST', '/hr/absences', data),
+  hrDeleteAbsence: (id) => request('DELETE', `/hr/absences/${id}`),
   // Обучение: уроки и тесты
   training: () => request('GET', '/training'),
   trainingSeed: () => request('POST', '/training/seed', {}),

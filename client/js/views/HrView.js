@@ -36,7 +36,7 @@ export default {
 <dialog ref="listFilter" class="desk-modal" aria-label="Фильтр сотрудников" @click.self="$refs.listFilter.close()">
 <div><header><b>Сотрудники</b><button type="button" aria-label="Закрыть" @click="$refs.listFilter.close()">×</button></header>
           <button v-for="a in areaChips" :key="a.k" type="button" class="desk-choice" :class="{ 'is-active': area === a.k }" @click="area = a.k">{{ a.t }} <b>{{ a.n }}</b></button>
-        <select v-model="attendance" aria-label="Показать сотрудников" class="input"><option value="">Все отметки</option><option value="now">Сейчас на работе</option><option value="late">Опоздали сегодня</option><option value="docs">Без удостоверения</option></select>
+        <select v-model="attendance" aria-label="Показать сотрудников" class="input"><option value="">Все отметки</option><option value="now">Сейчас на работе</option><option value="abs">Отсутствуют сегодня (отпуск, больничный…)</option><option value="bday">День рождения в ближайшие 30 дней</option><option value="late">Опоздали сегодня</option><option value="docs">Без удостоверения</option></select>
 <footer><button type="button" class="btn btn--ghost" @click="area='';attendance=''">Сбросить</button><button type="button" class="btn" @click="$refs.listFilter.close()">Готово</button></footer>
 </div></dialog>
 </div>
@@ -62,6 +62,9 @@ export default {
 <div>Уроки {{p.learn.lessons_done}}/{{p.learn.lessons_total}} · тесты {{p.learn.tests_passed}}/{{p.learn.tests_total}}
 <small>Итог {{p.final && p.final.best != null ? p.final.best + '%' : '—'}}</small></div>
 <div class="staff-notes">
+            <span v-if="p.absence" class="staff-abs" :title="p.absence.label + ' до ' + ddmm(p.absence.to)"><b class="att-abs" :data-kind="p.absence.kind">{{ p.absence.code }}</b> {{ p.absence.label.toLowerCase() }} до {{ ddmm(p.absence.to) }}</span>
+            <span v-if="p.left_on" title="Дата увольнения из карточки сотрудника">уволен {{ ddmm(p.left_on) }}.{{ p.left_on.slice(2, 4) }}</span>
+            <span v-if="p.birthday_in != null && p.birthday_in <= 7" class="staff-bday">день рождения {{ p.birthday_in === 0 ? 'сегодня' : p.birthday_in === 1 ? 'завтра' : 'через ' + p.birthday_in + ' дн.' }}</span>
             <span :title="MARK_HINT[p.mark.code]">{{ p.mark.label }}</span>
             <span v-if="!p.registered" title="Сотрудник ещё не прошёл регистрацию при первом входе: свой пароль, фото, данные, удостоверение">не зарегистрировался</span>
             <span v-else-if="p.pw_temp" title="Выдан новый пароль — при входе сотрудник задаст свой">ждёт входа</span>
@@ -98,7 +101,7 @@ export default {
     },
     rows() {
       const q = this.q.toLowerCase();
-      return (this.d?.data || []).filter((p) => (!this.attendance || (this.attendance==='now'?p.today?.open:this.attendance==='late'?p.today?.late:p.docs<1)) && (!this.area || p.area === this.area) && (!q || p.name.toLowerCase().includes(q) || (p.position || '').toLowerCase().includes(q) || (p.login || '').toLowerCase().includes(q)));
+      return (this.d?.data || []).filter((p) => (!this.attendance || (this.attendance==='now'?p.today?.open:this.attendance==='late'?p.today?.late:this.attendance==='abs'?!!p.absence:this.attendance==='bday'?p.birthday_in!=null&&p.birthday_in<=30:p.docs<1)) && (!this.area || p.area === this.area) && (!q || p.name.toLowerCase().includes(q) || (p.position || '').toLowerCase().includes(q) || (p.login || '').toLowerCase().includes(q)));
     },
     stat() {
       const a = (this.d?.data || []).filter((p) => p.active);
@@ -117,6 +120,7 @@ export default {
   },
   methods: {
     can, date, initials,
+    ddmm: (d) => (d ? d.slice(8, 10) + '.' + d.slice(5, 7) : ''),
     num: (v) => String(v).replace('.', ','),
     h1: (v) => String(Math.round((Number(v) || 0) * 10) / 10).replace('.', ','),
     shopTitle(p) {

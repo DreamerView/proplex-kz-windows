@@ -297,6 +297,8 @@ $router->add('GET', '/hr/attendance', HrController::attendance(...), 'hr');
 $router->add('POST', '/hr/attendance', HrController::storeEntry(...), 'hr');
 $router->add('PUT', '/hr/attendance/{id}', HrController::updateEntry(...), 'hr');
 $router->add('DELETE', '/hr/attendance/{id}', HrController::destroyEntry(...), 'hr');
+$router->add('POST', '/hr/absences', HrController::storeAbsence(...), 'hr');
+$router->add('DELETE', '/hr/absences/{id}', HrController::destroyAbsence(...), 'hr');
 // Обучение: уроки и тесты (смотреть — отдел кадров, править — право «обучение»)
 $router->add('GET', '/training', fn() => TrainingController::index(), 'training|hr');
 $router->add('POST', '/training/seed', fn() => TrainingController::seedMissing(), 'training');

@@ -16,6 +16,153 @@ use App\Request;
 final class HrController
 {
     public const AREAS = ['shop' => 'Цех (сборщик)', 'install' => 'Монтаж (монтажник)'];
+    /** Причины отсутствия: код → [название, буква в табеле]. */
+    public const ABSENCE = ['vacation' => ['Отпуск', 'О'], 'sick' => ['Больничный', 'Б'], 'dayoff' => ['Отгул', 'Г'],
+        'unpaid' => ['Без содержания', 'А'], 'trip' => ['Командировка', 'К'], 'absent' => ['Прогул', 'П']];
+    /** Личные данные и договор (pw_staff_profile): поле → наибольшая длина текста. */
+    private const PROFILE = ['iin' => 12, 'address' => 255, 'emergency_name' => 120, 'emergency_phone' => 40, 'contract_no' => 40, 'left_reason' => 255];
+
+    // ---------- Отсутствия и личные данные (версия 246) ----------
+
+    /** Отсутствия, задевающие период: [user_id → список]. Таблицы ещё нет (миграция не применена) — пусто. */
+    public static function absences(string $from, string $to, ?int $userId = null): array
+    {
+        try {
+            $sql = 'SELECT a.*, e.name AS by_name FROM ' . Database::table('staff_absences') . ' a LEFT JOIN ' . Database::table('users')
+                . ' e ON e.id = a.created_by WHERE a.date_from <= ? AND a.date_to >= ?';
+            $args = [$to, $from];
+            if ($userId) { $sql .= ' AND a.user_id = ?'; $args[] = $userId; }
+            $q = Database::pdo()->prepare($sql . ' ORDER BY a.date_from, a.id');
+            $q->execute($args);
+            $out = [];
+            foreach ($q->fetchAll() as $r) $out[(int)$r['user_id']][] = self::absence($r);
+            return $out;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    public static function absence(array $r): array
+    {
+        $k = self::ABSENCE[$r['kind']] ?? [(string)$r['kind'], '?'];
+        return ['id' => (int)$r['id'], 'user_id' => (int)$r['user_id'], 'kind' => $r['kind'], 'label' => $k[0], 'code' => $k[1],
+            'from' => $r['date_from'], 'to' => $r['date_to'], 'note' => $r['note'], 'by' => $r['by_name'] ?? null];
+    }
+
+    /** Отсутствия по дням периода: [день → отсутствие]; позднее внесённое перекрывает раннее. */
+    public static function absenceDays(array $list, string $from, string $to): array
+    {
+        $out = [];
+        foreach ($list as $a) {
+            for ($t = strtotime(max($a['from'], $from)); $t <= strtotime(min($a['to'], $to)); $t = strtotime('+1 day', $t)) $out[date('Y-m-d', $t)] = $a;
+        }
+        return $out;
+    }
+
+    /** Личные данные и договор сотрудника (все поля есть всегда; таблицы ещё нет — пустые). */
+    public static function profile(int $userId): array
+    {
+        $blank = ['iin' => null, 'address' => null, 'emergency_name' => null, 'emergency_phone' => null, 'contract_no' => null, 'contract_date' => null,
+            'rate' => null, 'rate_kind' => null, 'left_on' => null, 'left_reason' => null];
+        try {
+            $q = Database::pdo()->prepare('SELECT * FROM ' . Database::table('staff_profile') . ' WHERE user_id = ?');
+            $q->execute([$userId]);
+            $p = $q->fetch();
+        } catch (\Throwable $e) {
+            return $blank + ['ready' => false];
+        }
+        if (!$p) return $blank + ['ready' => true];
+        $out = array_intersect_key($p, $blank) + $blank;
+        $out['rate'] = $out['rate'] !== null ? (float)$out['rate'] : null;
+        return $out + ['ready' => true];
+    }
+
+    /** Поля личных данных из запроса → к записи (только переданные). */
+    private static function profileInput(array $in): array
+    {
+        $d = [];
+        foreach (self::PROFILE as $k => $max) {
+            if (!array_key_exists($k, $in)) continue;
+            $d[$k] = mb_substr(trim((string)$in[$k]), 0, $max) ?: null;
+        }
+        if (isset($d['iin']) && !preg_match('/^\d{12}$/', $d['iin'])) throw new HttpException('ИИН — 12 цифр', 422, ['iin' => 'ИИН — 12 цифр']);
+        foreach (['contract_date' => 'Дата договора', 'left_on' => 'Дата увольнения'] as $k => $what) {
+            if (!array_key_exists($k, $in)) continue;
+            $v = trim((string)$in[$k]);
+            if ($v === '') { $d[$k] = null; continue; }
+            $x = \DateTime::createFromFormat('!Y-m-d', $v);
+            if (!$x || $x->format('Y-m-d') !== $v || $v < '1990-01-01' || $v > date('Y-m-d', strtotime('+1 year'))) throw new HttpException("$what: укажите правильную дату", 422, [$k => 'Неверная дата']);
+            $d[$k] = $v;
+        }
+        if (array_key_exists('rate', $in)) {
+            $v = str_replace([' ', ','], ['', '.'], trim((string)$in['rate']));
+            if ($v !== '' && (!is_numeric($v) || (float)$v < 0 || (float)$v > 99999999)) throw new HttpException('Ставка: укажите число', 422, ['rate' => 'Ставка: укажите число']);
+            $d['rate'] = $v === '' ? null : round((float)$v, 2);
+        }
+        if (array_key_exists('rate_kind', $in)) $d['rate_kind'] = in_array($in['rate_kind'], ['month', 'day', 'hour'], true) ? (string)$in['rate_kind'] : null;
+        return $d;
+    }
+
+    /** Отметить отсутствие: сотрудник, причина, с — по (включительно), комментарий. */
+    public static function storeAbsence(Request $r): array
+    {
+        $in = $r->json();
+        $u = self::worker((int)($in['user_id'] ?? 0));
+        $kind = (string)($in['kind'] ?? '');
+        if (!isset(self::ABSENCE[$kind])) throw new HttpException('Выберите причину отсутствия', 422, ['kind' => 'Выберите причину']);
+        $day = function ($v, string $what) {
+            $v = trim((string)$v);
+            $x = \DateTime::createFromFormat('!Y-m-d', $v);
+            if (!$x || $x->format('Y-m-d') !== $v) throw new HttpException("$what: укажите дату", 422);
+            return $v;
+        };
+        $from = $day($in['date_from'] ?? '', 'Начало');
+        $to = $day(($in['date_to'] ?? '') ?: $from, 'Конец');
+        if ($to < $from) throw new HttpException('Конец отсутствия раньше начала', 422);
+        if ((strtotime($to) - strtotime($from)) / 86400 > 366) throw new HttpException('Отсутствие дольше года — проверьте даты', 422);
+        if ($from < date('Y-m-d', strtotime('-2 years')) || $to > date('Y-m-d', strtotime('+2 years'))) throw new HttpException('Проверьте год в датах', 422);
+        $pdo = Database::pdo();
+        $pdo->prepare('INSERT INTO ' . Database::table('staff_absences') . ' (user_id, kind, date_from, date_to, note, created_by) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$u['id'], $kind, $from, $to, self::note($in), Auth::id()]);
+        $id = (int)$pdo->lastInsertId();
+        Audit::log('staff', $u['id'], 'create', 'Отсутствие: ' . $u['name'] . ' — ' . self::ABSENCE[$kind][0] . ', ' . $from . ($to !== $from ? ' — ' . $to : ''));
+        http_response_code(201);
+        return ['data' => ['id' => $id]];
+    }
+
+    public static function destroyAbsence(Request $r, array $p): array
+    {
+        $q = Database::pdo()->prepare('SELECT * FROM ' . Database::table('staff_absences') . ' WHERE id = ?');
+        $q->execute([(int)$p['id']]);
+        $was = $q->fetch() ?: throw new HttpException('Запись не найдена', 404);
+        Database::pdo()->prepare('DELETE FROM ' . Database::table('staff_absences') . ' WHERE id = ?')->execute([(int)$was['id']]);
+        Audit::log('staff', (int)$was['user_id'], 'delete', 'Отсутствие снято: ' . (self::ABSENCE[$was['kind']][0] ?? $was['kind']) . ', ' . $was['date_from'] . ' — ' . $was['date_to'], $was);
+        return ['ok' => true];
+    }
+
+    /** До дня рождения, дней (0 — сегодня); null — даты нет. */
+    public static function birthdayIn(?string $birth): ?int
+    {
+        if (!$birth || !preg_match('/^\d{4}-(\d{2})-(\d{2})$/', $birth, $m)) return null;
+        $today = strtotime(date('Y-m-d'));
+        $y = (int)date('Y');
+        foreach ([$y, $y + 1] as $yy) {
+            $md = checkdate((int)$m[1], (int)$m[2], $yy) ? "$m[1]-$m[2]" : '02-28'; // 29 февраля в невисокосный год
+            $t = strtotime("$yy-$md");
+            if ($t >= $today) return (int)round(($t - $today) / 86400);
+        }
+        return null;
+    }
+
+    /** Отметка не должна пересекаться с другой отметкой этого сотрудника (границы «ушёл = пришёл» — не пересечение). */
+    private static function noOverlap(int $userId, string $inAt, ?string $outAt, int $skipId = 0): void
+    {
+        if ($outAt === null) return; // открытая отметка — смена ещё идёт
+        $q = Database::pdo()->prepare('SELECT in_at, out_at FROM ' . Database::table('attendance')
+            . ' WHERE user_id = ? AND id <> ? AND out_at IS NOT NULL AND in_at < ? AND out_at > ? LIMIT 1');
+        $q->execute([$userId, $skipId, $outAt, $inAt]);
+        if ($x = $q->fetch()) throw new HttpException('Отметка пересекается с другой: ' . substr($x['in_at'], 0, 16) . '–' . substr($x['out_at'], 11, 5) . '. Поправьте время или удалите лишнюю', 422);
+    }
 
     /** Профиль сотрудника есть всегда; участок — если передан. */
     public static function ensureStaff(int $userId, ?string $area = null): void
@@ -193,7 +340,7 @@ final class HrController
     {
         TrainingController::ensureSeed();
         $pdo = Database::pdo();
-        $rows = $pdo->query('SELECT u.id, u.name, u.login, u.phone, u.active, u.last_login_at, s.area, s.position, s.hired_on, s.photo_id, s.doc_id, s.doc2_id, s.pw_temp, s.onboarded_at FROM '
+        $rows = $pdo->query('SELECT u.id, u.name, u.login, u.phone, u.active, u.last_login_at, s.area, s.position, s.hired_on, s.birth_date, s.photo_id, s.doc_id, s.doc2_id, s.pw_temp, s.onboarded_at FROM '
             . Database::table('users') . ' u LEFT JOIN ' . Database::table('staff') . " s ON s.user_id = u.id WHERE u.role = 'worker' ORDER BY u.active DESC, u.name")->fetchAll();
         $shift = self::shift();
         $today = date('Y-m-d');
@@ -206,6 +353,12 @@ final class HrController
         $shopMon = $shopOn ? ShopController::daily($ids, $from, $to, true) : [];
         $shopDay = !$shopOn ? [] : ($m === date('Y-m') ? $shopMon : ShopController::daily($ids, $today, $today, true));
         $pay = Auth::can('shop', 'hr', 'reports');
+        // Кто сегодня отсутствует и до какого числа; кто уволен (личные данные)
+        $absNow = self::absences($today, $today);
+        $left = [];
+        try {
+            $left = Database::pdo()->query('SELECT user_id, left_on FROM ' . Database::table('staff_profile') . ' WHERE left_on IS NOT NULL')->fetchAll(\PDO::FETCH_KEY_PAIR);
+        } catch (\Throwable $e) {}
         $out = [];
         foreach ($rows as $u) {
             $id = (int)$u['id'];
@@ -235,7 +388,9 @@ final class HrController
                 'registered' => !empty($u['onboarded_at']), 'pw_temp' => (bool)($u['pw_temp'] ?? 1),
                 'today' => $t ? ['in' => $t['in'], 'out' => $t['out'], 'open' => $t['open'], 'late' => $t['late'], 'hours' => $t['hours']] : null,
                 'month' => $mon, 'learn' => $learn['progress'], 'final' => $learn['final'] ? ['best' => $learn['final']['best'], 'attempts' => $learn['final']['attempts'], 'pass_pct' => $learn['final']['pass_pct']] : null,
-                'mark' => TrainingController::mark($u['hired_on'], $learn['final']), 'shop' => $shop];
+                'mark' => TrainingController::mark($u['hired_on'], $learn['final']), 'shop' => $shop,
+                'absence' => isset($absNow[$id]) ? array_intersect_key(end($absNow[$id]), array_flip(['kind', 'label', 'code', 'to'])) : null,
+                'birthday_in' => (int)$u['active'] && empty($left[$id]) ? self::birthdayIn($u['birth_date']) : null, 'left_on' => $left[$id] ?? null];
         }
         return ['data' => $out, 'month' => $m, 'shift' => $shift, 'areas' => self::AREAS,
             'thresholds' => ['bonus' => (int)TrainingController::setting('hr_bonus_pct', '90'), 'low' => (int)TrainingController::setting('hr_low_pct', '50'), 'days' => (int)TrainingController::setting('hr_final_days', '30')]];
@@ -256,8 +411,12 @@ final class HrController
         $q->execute([$u['id']]);
         $attempts = array_map(fn($a) => ['id' => (int)$a['id'], 'test_id' => (int)$a['test_id'], 'title' => $a['title'], 'kind' => $a['kind'], 'lesson' => $a['lesson'],
             'score' => (int)$a['score'], 'total' => (int)$a['total'], 'pct' => (int)$a['pct'], 'passed' => (bool)$a['passed'], 'at' => $a['created_at']], $q->fetchAll());
+        // Отсутствия: за последний год и запланированные вперёд — новые сверху
+        $abs = array_reverse(self::absences(date('Y-m-d', strtotime('-1 year')), date('Y-m-d', strtotime('+2 years')), $u['id'])[$u['id']] ?? []);
         return ['data' => ['user' => $u, 'staff' => $s, 'onboarding' => self::onboarding($u, $s), 'month' => $m, 'days' => $days, 'shift' => $shift, 'learn' => $learn, 'attempts' => $attempts,
-            'mark' => TrainingController::mark($s['hired_on'], $learn['final']), 'shop' => self::shopMonth($u['id'], $s['area'], $from, $to)], 'areas' => self::AREAS];
+            'mark' => TrainingController::mark($s['hired_on'], $learn['final']), 'shop' => self::shopMonth($u['id'], $s['area'], $from, $to),
+            'profile' => self::profile($u['id']), 'absences' => $abs, 'birthday_in' => self::birthdayIn($s['birth_date'])],
+            'areas' => self::AREAS, 'absence_kinds' => array_map(fn($k, $v) => ['k' => $k, 't' => $v[0], 'code' => $v[1]], array_keys(self::ABSENCE), self::ABSENCE)];
     }
 
     /**
@@ -296,6 +455,14 @@ final class HrController
         if (array_key_exists('hr_note', $in)) $d['hr_note'] = mb_substr(trim((string)$in['hr_note']), 0, 500) ?: null;
         if (array_key_exists('hired_on', $in)) $d['hired_on'] = self::date($in['hired_on']);
         if (array_key_exists('birth_date', $in)) $d['birth_date'] = self::birth($in['birth_date']);
+        $pd = self::profileInput($in);
+        if ($pd) {
+            $cols = array_keys($pd);
+            Database::pdo()->prepare('INSERT INTO ' . Database::table('staff_profile') . ' (user_id, ' . implode(', ', $cols) . ') VALUES (?' . str_repeat(', ?', count($cols))
+                . ') ON DUPLICATE KEY UPDATE ' . implode(', ', array_map(fn($c) => "$c = VALUES($c)", $cols)))->execute([$u['id'], ...array_values($pd)]);
+            // В журнал — какие поля меняли, без самих значений (личные данные)
+            Audit::log('staff', $u['id'], 'update', 'Сотрудник ' . $u['name'] . ': личные данные и договор (' . count($pd) . ' пол.)');
+        }
         if ($d) {
             self::ensureStaff($u['id']);
             Database::pdo()->prepare('UPDATE ' . Database::table('staff') . ' SET ' . implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d))) . ' WHERE user_id = ?')
@@ -342,11 +509,12 @@ final class HrController
         // Работа в цеху (планшеты) по дням — один запрос на весь журнал; дни как в табеле (ночная смена — в день прихода)
         $shopOn = ShopController::enabled();
         $shop = $shopOn ? ShopController::daily(array_map(fn($u) => (int)$u['id'], $people), $from, $to, true) : [];
+        $abs = self::absences($from, $to);
         $rows = [];
         foreach ($people as $u) {
             $id = (int)$u['id'];
             if ($area !== '' && ($u['area'] ?? 'shop') !== $area) continue;
-            if (!$u['active'] && empty($ent[$id]) && empty($shop[$id])) continue;
+            if (!$u['active'] && empty($ent[$id]) && empty($shop[$id]) && empty($abs[$id])) continue;
             $cells = [];
             $tot = ['days' => 0, 'hours' => 0.0, 'late' => 0, 'open' => 0];
             foreach ($ent[$id] ?? [] as $d => $list) {
@@ -360,13 +528,47 @@ final class HrController
                 if ($s['open']) $tot['open']++;
             }
             $tot['hours'] = round($tot['hours'], 1);
+            // Отсутствия по дням; в итог — дни без отметки прихода
+            $absDays = array_map(fn($a) => array_intersect_key($a, array_flip(['id', 'kind', 'label', 'code', 'from', 'to', 'note'])), self::absenceDays($abs[$id] ?? [], $from, $to));
+            $tot['absent'] = count(array_diff_key($absDays, $cells));
             $sum = ShopController::sumDays($shop[$id] ?? []);
-            $rows[] = ['id' => $id, 'name' => $u['name'], 'area' => $u['area'] ?? 'shop', 'active' => (int)$u['active'], 'cells' => (object)$cells, 'totals' => $tot,
+            $rows[] = ['id' => $id, 'name' => $u['name'], 'area' => $u['area'] ?? 'shop', 'active' => (int)$u['active'], 'cells' => (object)$cells, 'totals' => $tot, 'abs' => (object)$absDays,
                 'shop' => self::shopCells($shop[$id] ?? []), 'shop_tot' => ['count' => $sum['count'], 'hours' => $sum['hours']]];
         }
         $days = [];
         for ($t = strtotime($from); $t <= strtotime($to); $t += 86400) $days[] = ['d' => date('Y-m-d', $t), 'n' => (int)date('j', $t), 'wd' => (int)date('N', $t)];
-        return ['month' => $m, 'days' => $days, 'today' => $today, 'shift' => $shift, 'rows' => $rows, 'areas' => self::AREAS, 'shop_on' => $shopOn];
+        if (($r->query['format'] ?? '') === 'csv') self::timesheetCsv($m, $days, $rows);
+        return ['month' => $m, 'days' => $days, 'today' => $today, 'shift' => $shift, 'rows' => $rows, 'areas' => self::AREAS, 'shop_on' => $shopOn,
+            'absence_kinds' => array_map(fn($k, $v) => ['k' => $k, 't' => $v[0], 'code' => $v[1]], array_keys(self::ABSENCE), self::ABSENCE)];
+    }
+
+    /** Табель за месяц для Excel: в клетке — часы, буква причины отсутствия или пусто. */
+    private static function timesheetCsv(string $month, array $days, array $rows): never
+    {
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="tabel-' . $month . '.csv"');
+        header('Cache-Control: no-store');
+        $num = fn($v) => str_replace('.', ',', (string)(0 + $v));
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, \App\Csv::safe(['Табель учёта рабочего времени за ' . $month]), ';');
+        fputcsv($out, \App\Csv::safe(['Сотрудник', 'Участок', ...array_map(fn($d) => (string)$d['n'], $days), 'Дней', 'Часов', 'Опозданий', 'Без ухода', 'Отсутствий']), ';');
+        foreach ($rows as $r) {
+            $cells = (array)$r['cells'];
+            $abs = (array)$r['abs'];
+            $line = [$r['name'], self::AREAS[$r['area']] ?? $r['area']];
+            foreach ($days as $d) {
+                $c = $cells[$d['d']] ?? null;
+                $line[] = $c ? ($c['out'] ? $num($c['hours']) : 'Я') : (isset($abs[$d['d']]) ? $abs[$d['d']]['code'] : '');
+            }
+            array_push($line, $r['totals']['days'], $num($r['totals']['hours']), $r['totals']['late'], $r['totals']['open'], $r['totals']['absent']);
+            fputcsv($out, \App\Csv::safe($line), ';');
+        }
+        fputcsv($out, [], ';');
+        fputcsv($out, \App\Csv::safe(['Обозначения: число — часы за день; Я — был, уход не отмечен; '
+            . implode('; ', array_map(fn($v) => $v[1] . ' — ' . mb_strtolower($v[0]), self::ABSENCE))]), ';');
+        fclose($out);
+        exit;
     }
 
     /** Добавить отметку вручную (забыл отметиться). */
@@ -375,6 +577,7 @@ final class HrController
         $in = $r->json();
         $u = self::worker((int)($in['user_id'] ?? 0));
         [$inAt, $outAt] = self::times($in);
+        self::noOverlap($u['id'], $inAt, $outAt);
         $pdo = Database::pdo();
         $pdo->prepare('INSERT INTO ' . Database::table('attendance') . ' (user_id, day, in_at, out_at, note, edited_by) VALUES (?, ?, ?, ?, ?, ?)')
             ->execute([$u['id'], substr($inAt, 0, 10), $inAt, $outAt, self::note($in), Auth::id()]);
@@ -389,6 +592,7 @@ final class HrController
         $was = self::row((int)$p['id']);
         $in = $r->json() + ['in_at' => $was['in_at'], 'out_at' => $was['out_at'], 'note' => $was['note']];
         [$inAt, $outAt] = self::times($in);
+        self::noOverlap((int)$was['user_id'], $inAt, $outAt, (int)$was['id']);
         Database::pdo()->prepare('UPDATE ' . Database::table('attendance') . ' SET day = ?, in_at = ?, out_at = ?, note = ?, edited_by = ? WHERE id = ?')
             ->execute([substr($inAt, 0, 10), $inAt, $outAt, self::note($in), Auth::id(), $was['id']]);
         Audit::log('attendance', (int)$was['id'], 'update', 'Отметка поправлена: было ' . substr($was['in_at'], 0, 16) . '–' . ($was['out_at'] ? substr($was['out_at'], 11, 5) : '…')

@@ -80,6 +80,7 @@ export default {
           </router-link>
         </details>
       </template>
+      <p v-if="more && !loading" class="muted small">Показаны новые заказы · старые догружаются…</p>
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <p v-else-if="loading" class="muted">Загрузка…</p>
       <p v-else-if="!shown.length" class="muted empty" v-show="!loose.length">{{ drafts ? 'Черновиков не найдено.' : 'Рабочих заказов не найдено.' }}</p>
@@ -217,6 +218,7 @@ export default {
     const status = ref(route.query.status || '');
     const view = ref('');
     const loading = ref(true);
+    const more = ref(false); // догружаются заказы старше первой тысячи
     const error = ref('');
     const unprotected = ref(false);
     const creating = ref(route.query.new === '1');
@@ -286,10 +288,12 @@ export default {
     watch([stage, status, objOnly, dealerSel, drafts], () => router.replace({ query: { ...(drafts.value ? {tab:'drafts'} : {}), ...(status.value ? { status: status.value } : stage.value ? { stage: stage.value } : {}), ...(objOnly.value ? { obj: '1' } : {}),
       ...(dealerSel.value ? { dealer: dealerSel.value } : {}) } }));
 
-    async function readPages(fetchPage, size) {
+    // onFirst — первая страница получена: список показывается сразу, остальные страницы догружаются следом
+    async function readPages(fetchPage, size, onFirst) {
       const first = await fetchPage(0);
       let page = first.data;
       const rows = new Map(page.map(r => [r.id,r]));
+      if (onFirst && page.length === size) onFirst(first);
       for (let offset = size; page.length === size; offset += size) {
         page = (await fetchPage(offset)).data;
         const before = rows.size;
@@ -300,7 +304,15 @@ export default {
     }
     async function load() {
       try {
-        const r = await readPages(offset => api.orders({offset}), 1000);
+        // Больше тысячи заказов: первая тысяча (самые новые) на экране сразу, остальные — когда придут
+        const r = await readPages(offset => api.orders({offset}), 1000, (first) => {
+          allOrders.value = first.data;
+          statuses.value = first.statuses;
+          stages.value = first.stages || [];
+          dealers.value = first.dealers || [];
+          loading.value = false;
+          more.value = true;
+        });
         allOrders.value = r.data;
         statuses.value = r.statuses;
         stages.value = r.stages || [];
@@ -309,6 +321,7 @@ export default {
         error.value = e.message;
       } finally {
         loading.value = false;
+        more.value = false;
       }
     }
     onMounted(async () => {
@@ -508,7 +521,7 @@ export default {
         leadBusy.value = false;
       }
     }
-    return { project67,creating67,admin67:computed(()=>auth.user?.role==='admin' && can('calc')),drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
+    return { more, project67,creating67,admin67:computed(()=>auth.user?.role==='admin' && can('calc')),drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, todo, stageCount, shown, PAGE, limit, visible, hidden, setStage, setView, resetFilter, createOrder,
       menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };

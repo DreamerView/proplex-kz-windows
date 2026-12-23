@@ -193,6 +193,10 @@ export default {
     window.addEventListener('resize', this.onResize);
     // Заказы дилеров: раз в минуту и когда вкладку снова открыли
     this.inboxT = setInterval(() => this.pollInbox(), 60000);
+    // Служебная работа сервера (копия дня, проверка обновления, связь с панелью) — отдельным фоновым запросом раз в минуту:
+    // на хостинге без планировщика её иначе ждал бы чей-то рабочий запрос. Сервер ответит, нужна ли она вообще.
+    this.tickT = setInterval(() => this.serverTick(), 60000);
+    setTimeout(() => this.serverTick(), 5000);
     this.onVis = () => { if (!document.hidden) this.pollInbox(); };
     document.addEventListener('visibilitychange', this.onVis);
     this.pollInbox();
@@ -204,7 +208,7 @@ export default {
   },
   unmounted() {
     window.removeEventListener('resize', this.onResize); clearTimeout(this.peekT);
-    clearInterval(this.inboxT); document.removeEventListener('visibilitychange', this.onVis);
+    clearInterval(this.inboxT); clearInterval(this.tickT); document.removeEventListener('visibilitychange', this.onVis);
   },
   computed: {
     /** Меню иконками: выбрано вручную или само на экранах 901–1439 px, в конструкторе до 1599 px. */
@@ -326,6 +330,16 @@ export default {
      * Уведомления: менеджеру — заказы дилеров, ждущие приёма, и просьбы изменить заказ; дилеру — события по его заказам.
      * Счётчик в меню; новые (ещё не показанные на этом устройстве — по постоянному ключу события) — сообщением и уведомлением браузера.
      */
+    serverTick() {
+      if (!this.auth.user || this.tickOff) return;
+      // Один запрос на браузер, а не на вкладку
+      try {
+        if (Date.now() - (+localStorage.getItem('pw.tick') || 0) < 55000) return;
+        localStorage.setItem('pw.tick', String(Date.now()));
+      } catch { /* приватный режим */ }
+      fetch('/api/tick', { credentials: 'same-origin', headers: { 'X-Requested-With': 'pw' } })
+        .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.data && j.data.tick === false) this.tickOff = true; }).catch(() => {});
+    },
     async pollInbox() {
       if (!this.inboxOn() || this.inboxBusy) { if (!this.inboxOn()) this.inbox = []; return; }
       this.inboxBusy = true;

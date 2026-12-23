@@ -189,40 +189,76 @@ final class CutOptimizer
         return ['bars' => $bars, 'oversize' => $oversize, 'algo' => $best['algo']];
     }
 
+    /**
+     * Укладка отрезков (от длинных к коротким) в хлысты: «первый подходящий» или «самый плотный».
+     * Результат тот же, что у простого перебора хлыстов, но без перебора: на объектном заказе (тысячи одинаковых
+     * отрезков одного артикула) перебор рос квадратично и держал «Снабжение» и «Раскрой» десятки секунд.
+     * «Первый подходящий» — дерево отрезков по хлыстам (в узле наибольшее «свободно» поддерева),
+     * «самый плотный» — отсортированный список разных значений «свободно», у каждого — очередь номеров хлыстов.
+     */
     private static function pack(array $pieces, float $usable, float $kerf, bool $bestFit): array
     {
         $bars = [];
         $free = [];  // свободно в хлысте (те же вычитания, что и раньше — результат тот же до бита)
-        $open = [];  // хлысты, куда ещё влезает самый короткий отрезок (по порядку хлыстов — «первый подходящий» тот же)
+        $n = count($pieces);
+        if (!$n) return [];
         // Отрезки идут от длинных к коротким: самый короткий — последний; хлыст, куда не влезает и он, больше не проверяется
-        $min = $pieces ? (float)end($pieces)['len'] : 0.0;
+        $min = (float)end($pieces)['len'];
+        $size = 1;
+        $tree = $vals = $heaps = [];
+        if (!$bestFit) {
+            while ($size < $n) $size <<= 1;
+            $tree = array_fill(0, 2 * $size, -INF); // лист — «свободно + допуск» хлыста; закрытый или ещё не начатый — −∞
+        }
         foreach ($pieces as $p) {
             // Отрезок влезает, если свободно не меньше его длины; пропил вычитается после реза
             // (у последнего отрезка в торце хлыста пропил не нужен — остаток просто станет ≤ 0).
-            $need = $p['len'] + $kerf;
+            $len = $p['len'];
+            $need = $len + $kerf;
             $target = null;
-            foreach ($open as $i => $_) {
-                if ($free[$i] + 1e-6 < $p['len']) {
-                    continue;
+            if (!$bestFit) {
+                if (!($tree[1] < $len)) { // первый по порядку хлыст, куда отрезок влезает
+                    $i = 1;
+                    while ($i < $size) { $i <<= 1; if ($tree[$i] < $len) $i++; }
+                    $target = $i - $size;
                 }
-                if (!$bestFit) {
-                    $target = $i;
-                    break;
-                }
-                if ($target === null || $free[$i] < $free[$target]) {
-                    $target = $i;
+            } else {
+                $lo = 0; $hi = count($vals); // наименьшее «свободно», куда отрезок влезает; при равенстве — хлыст с меньшим номером
+                while ($lo < $hi) { $mid = ($lo + $hi) >> 1; if ($vals[$mid] + 1e-6 < $len) $lo = $mid + 1; else $hi = $mid; }
+                if ($lo < count($vals)) {
+                    $target = $heaps[$lo]->extract();
+                    if ($heaps[$lo]->isEmpty()) { array_splice($vals, $lo, 1); array_splice($heaps, $lo, 1); }
                 }
             }
             if ($target === null) {
                 $target = count($bars);
                 $bars[] = ['pieces' => [$p], 'free' => 0];
                 $free[$target] = $usable - $need;
-                $open[$target] = true;
             } else {
                 $bars[$target]['pieces'][] = $p;
                 $free[$target] -= $need;
             }
-            if ($free[$target] + 1e-6 < $min) unset($open[$target]);
+            $f = $free[$target];
+            $open = !($f + 1e-6 < $min); // не влезает и самый короткий — хлыст закрыт
+            if (!$bestFit) {
+                $i = $target + $size;
+                $tree[$i] = $open ? $f + 1e-6 : -INF;
+                for ($i >>= 1; $i >= 1; $i >>= 1) {
+                    $m = max($tree[2 * $i], $tree[2 * $i + 1]);
+                    if ($tree[$i] === $m) break;
+                    $tree[$i] = $m;
+                }
+            } elseif ($open) {
+                $lo = 0; $hi = count($vals);
+                while ($lo < $hi) { $mid = ($lo + $hi) >> 1; if ($vals[$mid] < $f) $lo = $mid + 1; else $hi = $mid; }
+                if ($lo < count($vals) && $vals[$lo] == $f) $heaps[$lo]->insert($target);
+                else {
+                    $h = new \SplMinHeap();
+                    $h->insert($target);
+                    array_splice($vals, $lo, 0, [$f]);
+                    array_splice($heaps, $lo, 0, [$h]);
+                }
+            }
         }
         foreach ($bars as $i => &$bar) $bar['free'] = $free[$i];
         unset($bar);

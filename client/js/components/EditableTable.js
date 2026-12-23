@@ -230,7 +230,11 @@ export default {
       for (const r of list) if (+r.active !== v) await save(r, 'active', v);
     }
 
+    // Пока сервер отвечает на «добавить», повторный щелчок не создаёт вторую строку
+    let adding = false;
     async function add(extra = {}) {
+      if (adding) return;
+      adding = true;
       const blank = {};
       for (const c of props.cols) {
         if (c.type === 'label' || c.type === 'render' || String(c.f).startsWith('_')) continue;
@@ -246,6 +250,8 @@ export default {
         emit('changed', { op: 'create', row: data });
       } catch (e) {
         error.value = errText(e);
+      } finally {
+        adding = false;
       }
     }
 

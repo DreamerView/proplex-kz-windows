@@ -55,6 +55,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
 
 $router = new Router();
 $router->add('GET', '/health', fn() => HealthController::show());
+// Фоновый запрос открытой программы: на хостинге без планировщика и без «ответа раньше» служебная работа идёт в нём
+$router->add('GET', '/tick', fn() => ['data' => ['tick' => in_array(HealthController::jobs(), ['tick', 'inline'], true)]]);
 
 // Конструктор и расчёт
 $router->add('GET', '/catalog', fn() => CalcController::catalog());
@@ -408,10 +410,14 @@ try {
     // Иначе (CGI/FastCGI через Apache, mod_php) эта работа задержала бы ответ пользователю — её делает планировщик хостинга:
     // «php bin/cron.php» раз в минуту (он обновляет метку storage/.cron). Пока планировщика нет (метка старше 10 минут) —
     // по-старому, в запросе: иначе копии и автообновление остановились бы незаметно. Какой PHP на сервере — sapi в /api/health.
-    register_shutdown_function(function () {
+    register_shutdown_function(function () use ($request) {
         if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
         elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
         elseif ((int)@filemtime(BASE_PATH . '/storage/.cron') > time() - 600) return;
+        // Планировщика нет: работу берёт на себя отдельный фоновый запрос открытой программы (/api/tick, раз в минуту) —
+        // его ответа никто не ждёт. Пока он приходит (метка storage/.tick свежее 3 минут), рабочие запросы не задерживаются.
+        elseif ($request->path === '/tick') @touch(BASE_PATH . '/storage/.tick');
+        elseif ((int)@filemtime(BASE_PATH . '/storage/.tick') > time() - 180) return;
         Backup::daily();
         try { \App\Updater::maybe(); } catch (\Throwable $e) { error_log('Updater: ' . $e->getMessage()); }
         // Связь с панелью копий (раз в 5 минут), напоминания об оплате (панель, раз в час), архив заказов в PDF (раз в 10 минут)

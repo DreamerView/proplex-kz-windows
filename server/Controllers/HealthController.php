@@ -8,6 +8,13 @@ use App\Env;
 
 final class HealthController
 {
+    public static function jobs(): string
+    {
+        if (function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request')) return 'after-response';
+        if ((int)@filemtime(BASE_PATH . '/storage/.cron') > time() - 600) return 'cron';
+        return (int)@filemtime(BASE_PATH . '/storage/.tick') > time() - 180 ? 'tick' : 'inline';
+    }
+
     public static function show(): array
     {
         $db = 'ok';
@@ -23,6 +30,9 @@ final class HealthController
             'php' => PHP_VERSION,
             // Как PHP запущен: fpm-fcgi / litespeed — фоновая работа после ответа; cgi-fcgi, apache2handler — нужен bin/cron.php
             'sapi' => PHP_SAPI,
+            // Где идёт служебная работа (копия дня, обновление, связь с панелью): after-response — после ответа; cron — планировщик;
+            // tick — фоновый запрос открытой программы; inline — в рабочем запросе (он ждёт: настройте «php bin/cron.php» раз в минуту)
+            'jobs' => self::jobs(),
             'database' => $db,
             'time' => date(DATE_ATOM),
             // Включена ли защита паролем (APP_PASSWORD) — интерфейс предупредит, если сайт открыт без неё

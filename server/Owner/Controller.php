@@ -50,6 +50,7 @@ final class ControlController
         return ['data' => $out, 'summary' => $sum, 'heads' => $heads, 'provision'=>(string)Env::get('CONTROL_PROVISION')==='1', 'runner' => Control::runner(), 'tasks' => array_map(self::task(...), $tasks),
             'self' => ['name' => (string)(CrmController::setting('company_name') ?: 'Эта программа'), 'stats' => Control::stats(), 'channel' => \App\Updater::branch()],
             'groups' => array_map(fn($g, $k) => ['g' => $k, 't' => $g[0]], Licence::GROUPS, array_keys(Licence::GROUPS)),
+            'profiles'=>Database::pdo()->query('SELECT code,name,brand FROM '.self::t('systems').' WHERE active=1 ORDER BY brand,name')->fetchAll(),
             'permissions'=>Auth::CAPS, 'roles'=>array_map(fn($x)=>$x[0],Auth::ROLES),
             'sites'=>array_values(preg_grep('/^[a-z0-9-]{2,40}$/D',array_map('trim',explode(',',(string)Env::get('CONTROL_SITES',''))))),
             'statuses' => Control::STATUSES, 'channels' => Control::CHANNELS, 'copy_tasks' => Control::COPY_TASKS,
@@ -167,6 +168,7 @@ final class ControlController
             $deny=$m['deny']??[];
             if (!is_array($deny) || array_diff($deny,array_keys(Auth::CAPS))) throw new HttpException('Проверьте список прав',422);
             $mods['deny']=array_values(array_unique($deny));
+            $mods['strict_expiry'] = !empty($m['strict_expiry']);
             if (isset($m['systems'])) {
                 $codes=$m['systems'];
                 if (!is_array($codes) || count($codes)>1000) throw new HttpException('Проверьте список систем',422);
@@ -209,17 +211,17 @@ final class ControlController
         $in = $r->json();
         $d = self::fields($in, true);
         $d['secret'] = bin2hex(random_bytes(32));
-        $d['status'] = 'new';
+        $d['status'] = !empty($in['blocked']) ? 'suspended' : 'new';
         $d['channel'] ??= 'release';
         $prov = !empty($in['provision']);
         if ($prov && (string)Env::get('CONTROL_PROVISION')!=='1') throw new HttpException('Создание сайтов отключено',403);
         $err = [];
-        if ($prov) {
+        if ($prov || !empty($in['issue_admin'])) {
             if (!$d['domain']) $err['domain'] = 'Для сайта на сервере нужен адрес';
             $login = trim((string)($in['admin_login'] ?? ''));
             if (!preg_match('/^[\w.@-]{3,60}$/u', $login)) $err['admin_login'] = 'Логин администратора фирмы: 3–60 символов';
             if ($err) throw new HttpException('Проверьте поля', 422, $err);
-            $d['db_name'] = substr('pw_' . str_replace('-', '_', $d['code']), 0, 32);
+            if ($prov) $d['db_name'] = substr('pw_' . str_replace('-', '_', $d['code']), 0, 32);
         }
         $cols = array_keys($d);
         Database::pdo()->prepare('INSERT INTO ' . self::t('ctl_copies') . ' (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')')
@@ -233,6 +235,11 @@ final class ControlController
                 'admin_login' => $login, 'admin_name' => mb_substr(trim((string)($in['admin_name'] ?? '')) ?: 'Администратор', 0, 120),
                 'admin_hash' => password_hash($pass, PASSWORD_DEFAULT)]);
             $res['admin'] = ['login' => $login, 'password' => $pass];
+        }
+        if (!$prov && !empty($in['issue_admin'])) {
+            $pass = Control::tempPassword();
+            Control::task($id, 'copy', 'reset_admin', ['login'=>$login,'name'=>mb_substr(trim((string)($in['admin_name']??'')) ?: 'Администратор',0,120),'hash'=>password_hash($pass,PASSWORD_DEFAULT)]);
+            $res['admin']=['login'=>$login,'password'=>$pass];
         }
         return $res;
     }
@@ -328,6 +335,7 @@ final class ControlController
             }
         }
         if ($kind === 'reset_admin') {
+            if ((int)($stats['owner_protocol'] ?? 0) < 2) throw new HttpException('Сначала обновите копию для обязательной смены пароля',409);
             $login = trim((string)($in['login'] ?? ''));
             if (!preg_match('/^[\w.@-]{3,60}$/u', $login)) throw new HttpException('Проверьте поля', 422, ['login' => 'Логин: 3–60 символов']);
             $pass = Control::tempPassword();

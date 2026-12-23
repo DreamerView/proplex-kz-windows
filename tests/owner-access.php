@@ -128,3 +128,27 @@ if(str_contains(file_get_contents(__DIR__.'/../server/Control.php'),"case 'user_
         ok($row['role']===$role && $row['caps']===$caps && $row['must_change_password'] && password_verify($response['account']['password'],$row['password_hash']),'forced change without role or permission changes '.$role);
     }
 }
+
+require __DIR__.'/../server/Controllers/SystemController.php';
+$service=Controllers\SystemController::class;
+$brand=new \ReflectionMethod($service,'brand');
+ok($brand->invoke(null)['name']==='qa','licence fallback');
+$access=new \ReflectionMethod(Auth::class,'visibleLicence');
+foreach(['manager','worker','technologist'] as $role){
+    $limited=$access->invoke(null,['role'=>$role]);
+    ok(!isset($limited['paid_until']) && !isset($limited['contact']) && !isset($limited['notice']) && $limited['modules']['systems']===['A'],'no billing '.$role);
+}
+ok(isset($access->invoke(null,['role'=>'admin'])['paid_until']),'admin billing');
+$u->setValue(null,['id'=>1,'role'=>'manager','caps'=>'company']);
+$storeBrand=fn($name,$logo)=>$service::saveBrand(requestFor(compact('name','logo')));
+reject(fn()=>$storeBrand('Other',''),403,'no logo without admin');
+$u->setValue(null,['id'=>1,'role'=>'admin']);
+reject(fn()=>$storeBrand('Test','data:image/svg+xml;base64,PHN2Zy8+'),422,'reject SVG');
+reject(fn()=>$storeBrand('Test','data:image/png;base64,YWJj'),422,'reject fake PNG');
+reject(fn()=>$storeBrand(str_repeat('A',61),''),422,'name length');
+$im=imagecreatetruecolor(75,36);ob_start();imagepng($im);$logo='data:image/png;base64,'.base64_encode(ob_get_clean());
+$storeBrand('OV Test',$logo);
+ok($brand->invoke(null)['name']==='OV Test' && str_starts_with($brand->invoke(null)['logo'],'data:image/png;base64,'),'scoped branding');
+$storeBrand('','');
+ok($brand->invoke(null)['name']==='qa' && $brand->invoke(null)['logo']==='','remove logo and use licence');
+unlink(BASE_PATH.'/storage/identity.json');

@@ -18,7 +18,57 @@ final class SystemController
     // ----- Вход -----
     public static function me(): array
     {
-        return Auth::me();
+        return Auth::me() + ['brand'=>self::brand()];
+    }
+
+    /** Public sign-in identity, scoped to this installation. Never expose company requisites. */
+    private static function brand(): array
+    {
+        $file=BASE_PATH.'/storage/identity.json';
+        $cfg=is_file($file) ? json_decode((string)@file_get_contents($file),true) : [];
+        $fallback=trim((string)(\App\Licence::data()['firm']??''));
+        if ($fallback==='') $fallback=\App\Licence::managed() ? 'Компания' : 'Proplex Windows';
+        return ['name'=>($cfg['name']??'') ?: $fallback,'fallback'=>$fallback,'logo'=>$cfg['logo']??''];
+    }
+
+    public static function saveBrand(Request $r): array
+    {
+        $u=Auth::user();
+        if (($u['role']??'')!=='admin' || empty($u['id']) || !empty($u['must_change_password']) || !Auth::can('company'))
+            throw new HttpException('Только для администратора компании',403);
+        $in=$r->json();
+        if (!is_string($in['name']??null) || !is_string($in['logo']??null))
+            throw new HttpException('Укажите название и логотип',422);
+        $name=trim($in['name']);
+        if (mb_strlen($name)>60 || preg_match('/[\p{Cc}\p{Cf}]/u',$name))
+            throw new HttpException('Название должно занимать одну строку до 60 символов',422);
+        $logo=$in['logo'];
+        if ($logo!=='') {
+            $prefix='data:image/png;base64,';
+            if (strlen($logo)>260000 || !str_starts_with($logo,$prefix)) throw new HttpException('Проверьте формат и размер логотипа',422);
+            $bytes=base64_decode(substr($logo,strlen($prefix)),true);
+            $info=$bytes ? @getimagesizefromstring($bytes) : false;
+            if (!$info || $info[2]!==IMAGETYPE_PNG || $info[0]>256 || $info[1]>256 || $info[0]<1 || $info[1]<1)
+                throw new HttpException('Не удалось прочитать логотип',422);
+            if (!function_exists('imagecreatefromstring')) throw new HttpException('На сайте не включена обработка изображений',503);
+            $img=@imagecreatefromstring($bytes);
+            if (!$img) throw new HttpException('Повреждённое изображение',422);
+            imagesavealpha($img,true);
+            ob_start();
+            try { $ok=imagepng($img,null,7); $png=ob_get_contents(); } finally { ob_end_clean(); }
+            if (!$ok || !$png || strlen($png)>194000) throw new HttpException('Уменьшите размер логотипа',422);
+            $logo=$prefix.base64_encode($png);
+        }
+        $data=json_encode(compact('name','logo'),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        $dir=BASE_PATH.'/storage';
+        $temp=tempnam($dir,'brand-');
+        if (!$temp) throw new HttpException('Не удалось создать файл оформления',500);
+        try {
+            if (file_put_contents($temp,$data,LOCK_EX)!==strlen($data) || !rename($temp,$dir.'/identity.json'))
+                throw new HttpException('Не удалось сохранить оформление',500);
+        } finally { if (is_file($temp)) unlink($temp); }
+        Audit::log('system',null,'update','Обновлено оформление компании');
+        return ['brand'=>self::brand()];
     }
 
     public static function login(Request $r): array
@@ -125,9 +175,10 @@ final class SystemController
     {
         $size = Database::pdo()->query('SELECT ROUND(SUM(data_length + index_length) / 1048576, 1) FROM information_schema.tables WHERE table_schema = DATABASE()')->fetchColumn();
         // Лицензия и связь с панелью копий (копия фирмы), архив заказов в PDF
+        $isAdmin=(Auth::user()['role']??'')==='admin';
         $link = \App\Licence::managed() ? \App\Control::link() : null;
         return ['migrations' => Migrator::status(), 'backups' => Backup::list(), 'db_mb' => (float)$size, 'php' => PHP_VERSION, 'update' => \App\Updater::status(),
-            'licence' => \App\Licence::state(), 'control_link' => $link, 'archive' => \App\OrderArchive::stats()];
+            'licence' => $isAdmin ? \App\Licence::state() : null, 'control_link' => $isAdmin ? $link : null, 'archive' => \App\OrderArchive::stats()];
     }
 
     /**
@@ -250,3 +301,4 @@ final class SystemController
         exit;
     }
 }
+

@@ -8,6 +8,11 @@ export default {
     <div class="sys-page">
       <p v-if="error" class="alert alert--error" style="white-space: pre-line">{{ error }}</p>
       <p v-if="msg" class="alert alert--ok">{{ msg }}</p>
+      <details class="card version-history">
+        <summary>Интерфейс · Версия 2 <small>Что изменилось</small></summary>
+        <div><b>Версия 2</b><span>Название и логотип компании, список сотрудников, оплата в боковом меню администратора.</span></div>
+        <div><b>Версия 1</b><span>Первый выпуск для компаний. Вход с временным паролем и управление доступом.</span></div>
+      </details>
       <!-- Лицензия копии (подключена к панели копий поставщика): тариф, оплата, места, связь -->
       <div v-if="s && s.licence && s.licence.managed" class="card">
         <div class="card__head"><h2 class="card__title">Лицензия программы<small v-if="s.licence.plan" class="muted"> · {{ s.licence.plan }}</small></h2></div>
@@ -36,7 +41,7 @@ export default {
           Обновления базы применяются сами, с резервной копией перед этим. Заходить в панель хостинга не нужно.</p>
         <div class="sys-upd">
           <span>Автообновление: <b :class="s.update.auto ? 'text-ok' : 'text-danger'">{{ s.update.auto ? 'включено' : 'выключено' }}</b><small v-if="!s.update.auto" class="muted"> — {{ s.update.off_reason }}</small></span>
-          <span>Версия: <b v-if="s.update.installed && s.update.installed.version">{{ s.update.installed.version }} </b><a v-if="s.update.sha" :href="'https://github.com/' + s.update.repo + '/commit/' + s.update.sha" target="_blank" rel="noopener"><code>{{ s.update.sha.slice(0, 7) }}</code></a><span v-else class="muted">ещё не обновлялась отсюда</span>
+          <span>Сборка программы <b v-if="s.update.installed && s.update.installed.version">{{ s.update.installed.version }} </b><a v-if="s.update.sha" :href="'https://github.com/' + s.update.repo + '/commit/' + s.update.sha" target="_blank" rel="noopener"><code>{{ s.update.sha.slice(0, 7) }}</code></a><span v-else class="muted">ещё не обновлялась отсюда</span>
             <small v-if="s.update.deployed_at" class="muted"> · {{ when(s.update.deployed_at) }}</small></span>
           <span v-if="s.update.checked_at">Проверка: <small class="muted">{{ when(s.update.checked_at) }}</small></span>
           <span v-if="s.update.app_bytes" title="По списку установленной версии, без базы данных, резервных копий и загрузок">Программа <b>{{ (s.update.app_bytes / 1048576).toFixed(2) }} МиБ</b> · {{ s.update.file_count }} файлов</span>
@@ -53,7 +58,7 @@ export default {
         <p class="muted small adm-about">Программа обновляется только по кнопке «Обновить» (ветка {{ s.update.branch }}). Перед обновлением делается резервная копия базы
           и копия заменяемых файлов; если что-то пойдёт не так — всё вернётся как было. Данные, пароли базы (<code>.env</code>) и копии (<code>storage/</code>) не трогаются.</p>
         <div class="sys-upd">
-          <span>Установлена версия <b>{{ s.update.installed && s.update.installed.version || '—' }}</b><small v-if="s.update.installed && s.update.installed.title" class="muted"> · {{ s.update.installed.title }}</small>
+          <span>Установлена сборка <b>{{ s.update.installed && s.update.installed.version || '—' }}</b><small v-if="s.update.installed && s.update.installed.title" class="muted"> · {{ s.update.installed.title }}</small>
             <small v-if="s.update.deployed_at" class="muted"> · {{ when(s.update.deployed_at) }}</small></span>
           <span v-if="s.update.checked_at">Проверка: <small class="muted">{{ when(s.update.checked_at) }}</small></span>
           <span>База: <b>{{ s.db_mb }} МБ</b><small class="muted"> · PHP {{ s.php }}</small></span>

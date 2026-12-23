@@ -184,6 +184,7 @@ final class Control
         $t = fn(string $n) => Database::table($n);
         if (Licence::managed()) {
             $out['owner_protocol']=3;
+            $out['ui_release']=2;
             $out['site']=parse_url((string)Env::get('APP_URL'),PHP_URL_HOST);
             $try('staff',fn()=> $pdo->query('SELECT id,login,name,role,active FROM '.$t('users')." WHERE role <> 'dealer' ORDER BY name")->fetchAll());
             $try('profiles',fn()=> $pdo->query('SELECT code,name,brand,active FROM '.$t('systems').' ORDER BY brand,sort,id')->fetchAll());

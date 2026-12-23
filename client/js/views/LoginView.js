@@ -9,7 +9,7 @@ export default {
   template: `
     <div class="login">
       <form class="login__card" @submit.prevent="submit">
-        <div class="login__brand"><span class="brand__mark">P</span><div><b>Proplex</b> Windows<small>расчёт окон, заказы, цех</small></div></div>
+        <div class="login__brand"><img v-if="auth.brand.logo" :src="auth.brand.logo" class="brand-image" alt=""><span v-else class="brand__mark">{{ (auth.brand.name || 'P').slice(0,1) }}</span><div class="company-heading"><b>{{ auth.brand.name || 'Proplex Windows' }}</b><small>расчёт окон, заказы, цех</small></div></div>
         <template v-if="changeMode">
           <h1 class="login__title">Смените временный пароль</h1>
           <p class="muted small">Задайте свой пароль. До этого работа в программе недоступна.</p>
@@ -77,3 +77,4 @@ export default {
     return { f, error, busy, submit, setupMode, changeMode, protectedApp, auth };
   },
 };
+

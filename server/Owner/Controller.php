@@ -78,7 +78,7 @@ final class ControlController
             'plan' => $c['plan'], 'seats' => $seats, 'modules' => json_decode((string)($c['modules'] ?? ''), true) ?: [],
             'fee' => (float)$c['fee'], 'currency' => $c['currency'], 'paid_until' => $c['paid_until'], 'grace_days' => (int)$c['grace_days'], 'notice' => $c['notice'],
             'contact_name' => $c['contact_name'], 'contact_phone' => $c['contact_phone'], 'contact_email' => $c['contact_email'], 'note' => $c['note'],
-            'docroot' => $c['docroot'], 'db_name' => $c['db_name'], 'version' => $s['version'] ?? null, 'sha' => $sha,
+            'docroot' => $c['docroot'], 'db_name' => $c['db_name'], 'version' => $s['version'] ?? null, 'ui_release'=>(int)($s['ui_release']??1), 'sha' => $sha,
             'behind' => $sha && $head ? $sha !== $head : null, 'manual' => $s['update']['manual'] ?? null, 'update_error' => (bool)$c['update_error'],
             'update_msg' => $s['update']['error'] ?? null, 'available' => $s['update']['available'] ?? null,
             'last_seen_at' => $c['last_seen_at'], 'online' => $c['last_seen_at'] && strtotime((string)$c['last_seen_at']) > time() - 900,

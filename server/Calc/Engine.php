@@ -2075,7 +2075,7 @@ final class Engine
                 $art['name']=($v?'Стойка ':'Ригель ').$art['sku'].' · '.$size.' мм';
                 $label=($v?'Стойка X ':'Ригель Y ').round($axis,1).' мм · '.$size.' мм';
             }
-            $this->geo['facade_bars'][] = $rect + ['axis'=>$axis,'axis_key'=>$key,'sku'=>$art['sku']??'', 'dims'=>$art['dims']??''];
+            $this->geo['facade_bars'][] = $rect + ['press_sku'=>$press['sku']??'', 'cap_sku'=>$cap['sku']??'', 'cover_len'=>round($face,1), 'axis'=>$axis,'axis_key'=>$key,'sku'=>$art['sku']??'', 'dims'=>$art['dims']??''];
             $this->profileArticle($art,$len,$label,true,90,$role,null,'',$this->outFace());
             $this->profileArticle($press,$face,"Прижимная планка: $label",false,90,'fac_press');
             $this->profileArticle($cap,$face,"Крышка: $label",false,90,null,'out');
@@ -3085,7 +3085,9 @@ final class Engine
                 $len=$k<2 ? floor($len-($leaf?1:0)) : ($leaf ? floor($len) : round($len));
             }
             if (isset($beadPlan)) $len=$beadPlan[$k<2?0:1];
-            $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, $butt !== null ? 90 : 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
+            $angle = $butt !== null ? 90 : 45;
+            if ($bead) $adj['bead'][$k] = ['sku'=>$bead['sku'], 'len'=>round($len,1), 'angle'=>$angle];
+            $this->profileArticle($bead, $len, "Штапик $side" . ($this->beadOut ? ' (снаружи)' : ''), false, $angle, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
             $this->beadM += $len / 1000;
         }
         // В D'oro правило glass_m даёт только наружный EPDM0001. Внутренний выбирается по таблице 4-1.
@@ -3101,6 +3103,7 @@ final class Engine
                 'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                 'opts' => $this->glassOptions($glass, $area)],
         ];
+        if (!$fac && $adj['bead']) $part['glass']['beads'] = $adj['bead'];
         if ($lambri) $part['glass']['slats']=$slats;
         $this->iguFill($part['glass'], $glass, null);
         if ($this->curBars && $glass['kind'] !== 'panel') $part['bars_req'] = $this->curBars;
@@ -3478,7 +3481,7 @@ final class Engine
      * Считать: по длине прилегания (длина − «размер», × коэф.), шт на сторону, шт на заполнение.
      * Материал-штапик заменяет штапик по умолчанию на этой стороне, уплотнитель остекления — уплотнитель по умолчанию.
      * Если у системы есть правила, а для толщины и профиля ни одного нет — «не настроено прилегание» (красным на чертеже).
-     * → ['bead' => [сторона => true], 'seal' => bool]
+     * → ['bead' => [сторона => данные реза], 'seal' => bool]
      */
     private function adjacency(array $glass, array $lens): array
     {
@@ -3511,7 +3514,7 @@ final class Engine
                     if ($a['role'] === 'bead') {
                         $this->profileArticle($a, $len, 'Штапик ' . $sideNames[$k] . ($this->beadOut ? ' (снаружи)' : ''), false, 45, null, $this->beadLam(), '', $this->beadOut ? ['why' => 'door_out'] : []);
                         $this->beadM += $len / 1000;
-                        $out['bead'][$k] = true;
+                        $out['bead'][$k] = ['sku'=>$a['sku'], 'len'=>round($len,1), 'angle'=>45];
                     } else {
                         $this->add($a, $len / 1000 * $qty, '', null, null, $why);
                     }

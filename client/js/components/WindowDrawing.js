@@ -80,6 +80,34 @@ function bandSides(r, t, noBottomMiter = false) {
   return { outer: r, inner: { x: i[0], y: i[1], w: i[2] - i[0], h: i[3] - i[1] }, sides, innerPath: inner, miters };
 }
 
+// Прямой стык только там, где обе детали из раскроя имеют рез 90°.
+function glazingBand(r, cuts) {
+  const b = bandSides({ x:r.x-BEAD, y:r.y-BEAD, w:r.w+2*BEAD, h:r.h+2*BEAD }, BEAD-SEAL);
+  if (!cuts) return b;
+  const [t,bottom,l,right] = b.sides.map(s=>s.points.split(' '));
+  const ends = [[t,0,l,0],[t,1,right,0],[bottom,0,l,3],[bottom,1,right,3]];
+  ends.forEach(([h,hi,v,vi],j)=>{
+    if(cuts[j>>1]?.angle!==90 || cuts[2+(j%2)]?.angle!==90) return;
+    const seam=b.miters[j];
+    seam[1]=seam[3];
+    h[3-hi]=v[vi]=seam[0]+','+seam[1];
+    b.butt=true;
+  });
+  b.sides.forEach((s,k)=>{
+    s.points=[t,bottom,l,right][k].join(' ');
+    const cut=cuts[k];
+    s.label=cut ? 'Штапик '+cut.sku+' · '+cut.len+' мм · рез '+cut.angle+'°' : 'Штапик';
+  });
+  return b;
+}
+
+function coverTitle(bar) {
+  const title=(bar.dir==='v'?'Стойка':'Ригель')+' · рез '+bar.len+' мм';
+  if(bar.cover_len==null) return title;
+  return title+'\nПрижимная планка '+(bar.press_sku||'не задана')+'\nКрышка '+(bar.cap_sku||'не задана')+
+    (bar.press_sku||bar.cap_sku?'\nДлина по расчёту '+bar.cover_len+' мм · рез 90°':'');
+}
+
 function openingLines(type, g) {
   const L = g.x, R = g.x + g.w, T = g.y, B = g.y + g.h, cx = g.x + g.w / 2, cy = g.y + g.h / 2;
   const lines = [];
@@ -405,8 +433,11 @@ export default {
           <rect v-for="(bar,j) in g.facade_bars" :key="'fac'+j" :x="bar.x" :y="bar.y" :width="bar.w" :height="bar.h" :fill="color"
                 stroke="#162a4066" stroke-width="0.85" vector-effect="non-scaling-stroke"
                 @click.stop="$emit('inspect',bar.axis_key ? bar : (bar.dir==='v'?'frame':'mullion'));$emit('select','*')" @dblclick.stop="$emit('inspect',bar,true)">
-            <title>{{bar.dir==='v'?'Стойка':'Ригель'}} · рез {{bar.len}} мм</title>
+            <title>{{coverTitle(bar)}}</title>
           </rect>
+          <g v-if="outside && !compact && !bare" pointer-events="none">
+            <rect v-for="(bar,j) in g.facade_bars" :key="'cap'+j" :x="bar.x+2" :y="bar.y+2" :width="Math.max(0,bar.w-4)" :height="Math.max(0,bar.h-4)" :fill="bar.cap_sku ? '#16978e' : 'none'" fill-opacity=".15" stroke="#14575a" stroke-width="1" vector-effect="non-scaling-stroke"/>
+          </g>
           <path v-for="j in g.facade_splices" :key="'splice'+j.x+','+j.y" :d="'M'+(j.x-32)+' '+j.y+'h64'" stroke="#d97706" stroke-width="3" vector-effect="non-scaling-stroke" pointer-events="none"/>
 
 
@@ -454,19 +485,20 @@ export default {
             </g>
             <g v-for="(p, i) in partsOf(c)" :key="'p' + i">
               <!-- Штапик — изнутри; у глухой части рамы двери наружу (bead_out) — с улицы -->
-              <g v-if="!c.void && g.kind!=='facade' && (c.bead_out ? outside : !outside)" class="bead" @click="$emit('inspect','bead')">
-                <g v-for="sd in beadBand(p.rect).sides" :key="'b' + sd.side">
+              <g v-if="!c.void && g.kind!=='facade' && (c.bead_out ? outside : !outside)" v-for="band in [beadBand(p.rect,p.glass?.beads)]" class="bead" @click="$emit('inspect','bead')">
+                <g v-for="sd in band.sides" :key="'b' + sd.side">
+                  <title>{{sd.label || 'Штапик'}}</title>
                   <polygon :points="sd.points" :fill="color" class="face"/>
                   <polygon v-if="wood" :points="sd.points" :fill="'url(#' + uid + (sd.side === 't' || sd.side === 'b' ? 'woodh' : 'woodv') + ')'" class="face"/>
                   <polygon :points="sd.points" :fill="'url(#' + uid + 'bead' + sd.side + ')'" class="prof-edge"/>
                 </g>
-                <polygon v-for="(st, k) in compact ? [] : profileStrips(beadBand(p.rect), PROFILE.bead)" :key="'bs' + k" :points="st.points" :fill="st.fill" class="prof-strip"/>
-                <line v-for="(l, k) in beadBand(p.rect).miters" :key="'bm' + k" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="miter-seam"/>
+                <polygon v-for="(st, k) in compact || band.butt ? [] : profileStrips(band, PROFILE.bead)" :key="'bs' + k" :points="st.points" :fill="st.fill" class="prof-strip"/>
+                <line v-for="(l, k) in band.miters" :key="'bm' + k" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="miter-seam"/>
                 <rect v-if="!compact" :x="p.rect.x-13" :y="p.rect.y-13" :width="p.rect.w+26" :height="p.rect.h+26" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
                 <rect :x="p.rect.x - BEAD" :y="p.rect.y - BEAD" :width="p.rect.w + 2 * BEAD" :height="p.rect.h + 2 * BEAD" class="bead-outer"/>
               <g v-if="beadDetail && g.material==='alu' && !compact && !bare" class="alu-bead-detail" pointer-events="none" aria-hidden="true">
-                <polygon v-for="sd in beadBand(p.rect).sides" :key="sd.side" :points="sd.points" fill="#26b8b0" fill-opacity=".19" stroke="#126964" stroke-width="1.15" vector-effect="non-scaling-stroke"/>
-                <line v-for="(l,j) in beadBand(p.rect).miters" :key="'seam'+j" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" stroke="#fff" stroke-width="1.25" vector-effect="non-scaling-stroke"/>
+                <polygon v-for="sd in band.sides" :key="sd.side" :points="sd.points" fill="#18bcb0" fill-opacity=".32" stroke="#085c5b" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+                <line v-for="(l,j) in band.miters" :key="'seam'+j" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" stroke="#073f43" stroke-width="2" vector-effect="non-scaling-stroke"/>
               </g>
               </g>
               <rect v-if="!noGlass" :x="p.rect.x - SEAL" :y="p.rect.y - SEAL" :width="p.rect.w + 2 * SEAL" :height="p.rect.h + 2 * SEAL" :fill="outside ? '#1d2126' : (acc.seal || '#24272b')"/>
@@ -559,7 +591,7 @@ export default {
           </g>
         </g>
         <g v-if="editNodes && !compact && !bare && !drag">
-          <rect v-for="r in g.facade_bars" :key="r.axis_key+'-'+r.x+'-'+r.y" :x="r.x" :y="r.y" :width="r.w" :height="r.h" fill="transparent" style="cursor:pointer" @pointerdown.stop @click.stop="$emit('inspect',r)" @dblclick.stop="$emit('inspect',r,true)"/>
+          <rect v-for="r in g.facade_bars" :key="r.axis_key+'-'+r.x+'-'+r.y" :x="r.x" :y="r.y" :width="r.w" :height="r.h" fill="transparent" style="cursor:pointer" @pointerdown.stop @click.stop="$emit('inspect',r)" @dblclick.stop="$emit('inspect',r,true)"><title>{{coverTitle(r)}}</title></rect>
           <g v-if="editNodes" class="mq-node">
             <g v-for="n in g.facade_nodes" :key="n.id" :transform="'translate('+n.x+' '+n.y+')'" @pointerdown.stop @click.stop="$emit('inspect',{node:n.id})">
               <circle :r="Math.max(36,g.height/60)" :fill="focusNode===n.id?'#d97706':'#1469ae'" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
@@ -1097,7 +1129,7 @@ export default {
       const o = ov(c), s = visSash(c);
       return { x: s.x + o, y: s.y + o, width: s.w - 2 * o, height: s.h - 2 * o };
     };
-    const beadBand = (r) => bandSides({ x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD }, BEAD - SEAL);
+    const beadBand = glazingBand;
     const sashBand = (c) => {
       // Стекло на месте: внутренняя кромка профиля — расчётная, внешняя — видимая (с губкой там, где она есть)
       const r = sashOuter(c), s = c.sash, sh = c.sash_h ?? g.value.sash_h;
@@ -1851,6 +1883,6 @@ export default {
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       activeEdge, svg, drag, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
-      slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
+      coverTitle, slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },
 };

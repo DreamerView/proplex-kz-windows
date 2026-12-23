@@ -73,7 +73,7 @@ export default {
           <div v-for="s in gr.sashes" :key="s.path" class="s3d-tilt" :style="s.style" @dblclick.stop="$emit('toggle', s.path)" title="Двойной щелчок — открыть, откинуть или закрыть створку">
           <div class="s3d" :class="{ 'is-open': s.open }" :style="s.turn">
             <div class="s3d__face" :style="s.front"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="in" no-handles no-glass/></div>
-            <div class="s3d__face s3d__face--body" :style="s.back"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="out" no-glass/></div>
+            <div class="s3d__face s3d__face--body" :style="s.back"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.bodyCrop" view="out" no-glass/></div>
             <div v-for="(gl, i) in s.glass" :key="'g' + i" class="s3d__glass" :class="gl.cls" :style="gl.style"></div>
             <div v-for="(f, i) in s.step" :key="'st' + i" class="b3d" :class="f.cls" :style="f.style"></div>
             <div v-for="(f, i) in s.edges" :key="'e' + i" class="b3d" :class="f.cls" :style="f.style"></div>
@@ -681,9 +681,13 @@ export default {
         // Раздвижная: наружный полоз глубже, при открытии створка уезжает в сторону
         const slideX = slide && mode ? (hingeLeft ? -1 : 1) * S.w * 0.6 : 0;
         const z0 = D / 2 + P - (slide && c.rail === 0 ? T * 0.55 : 0); // лицо створки изнутри
+        // Тело створки с улицы уже створки на ступень нахлёста (OV): лицо тела — свой кусок чертежа в настоящем масштабе.
+        // Весь контур створки, сжатый в тело, оставлял по краю пустую полосу (шириной с нахлёст) — сквозь неё был виден фон
+        const bi = OV / K;
         const item = {
           path: c.path, open: !!mode, grp: grpOf(s.x + s.w / 2, s.y + s.h / 2),
           crop: { x: s.x, y: s.y, w: s.w, h: s.h },
+          bodyCrop: doorOut ? { x: s.x, y: s.y, w: s.w, h: s.h } : { x: s.x + bi, y: s.y + bi, w: Math.max(1, s.w - 2 * bi), h: Math.max(1, s.h - 2 * bi) },
           style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: c.awning?'50% 0% 0':'50% 100% 0', transform: `translateX(${slideX}px) translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
           turn: { transformOrigin: hingeLeft ? '0 50% 0' : '100% 50% 0', transform: `rotateY(${turnDeg}deg)` },
           front: { transform: 'translateZ(0.5px)' },
@@ -745,9 +749,17 @@ export default {
           const near = (e) => shts.some((t) => e > t.x - 90 && e < t.x + t.w + 90 && t.y < c.light.y + c.light.h && t.y + t.h > c.light.y);
           const rbw = [lip, near(c.light.x + c.light.w) ? 0 : lip, lip, near(c.light.x) ? 0 : lip].map((v) => v + 'px').join(' ');
           item.rebate.push(
-            { cls: 's3d-step f-rebate', style: { left: L.x + 'px', top: L.y + 'px', width: L.w + 'px', height: L.h + 'px', borderWidth: rbw, borderColor: core.value, transform: `translateZ(${zs}px)`, ...(rbw.includes(' 0px') ? { boxShadow: 'none' } : {}) } },
+            // Цвет — наружный: с улицы четверть видна узкой полосой у края створки (у ламинированного ПВХ белое тело
+            // читалось бы как белая щель вокруг створки)
+            { cls: 's3d-step f-rebate', style: { left: L.x + 'px', top: L.y + 'px', width: L.w + 'px', height: L.h + 'px', borderWidth: rbw, borderColor: filmOut.value, transform: `translateZ(${zs}px)`, ...(rbw.includes(' 0px') ? { boxShadow: 'none' } : {}) } },
             { cls: 's3d-seal', style: { left: bx - SW + 'px', top: by - SW + 'px', width: bw + 2 * SW + 'px', height: bh + 2 * SW + 'px', borderWidth: rbw.replace(/[\d.]+px/g, (v) => (parseFloat(v) ? SW + 'px' : '0px')), transform: `translateZ(${zs + 0.8}px)` } },
           );
+          // Изнутри створка выступает над рамой: тень по её контуру на лице рамы — видно, где кончается створка,
+          // даже когда створка и рама одного цвета (алюминий, белый ПВХ). Открыта — тени нет
+          if (!slide) {
+            item.rebate.push({ cls: 's3d-shade', style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px',
+              transform: `translateZ(${D / 2 + 0.4}px)`, opacity: mode ? 0 : 1 } });
+          }
         }
         // Планка в фальце рамы, цапфа на торце подвижной створки.
         if (mode && !c.no_hw && c.light && !slide) {

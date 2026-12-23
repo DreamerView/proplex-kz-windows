@@ -103,7 +103,7 @@ final class Licence
         $grace = max(0, (int)($l['grace_days'] ?? 5));
         $days = $paid !== '' ? self::daysTo($paid) : null;
         $mode = 'ok';
-        if (($l['status'] ?? 'active') === 'suspended') $mode = 'suspended';
+        if (($l['status'] ?? 'active') === 'suspended' || (!empty($l['modules']['strict_expiry']) && $days !== null && $days < 0)) $mode = 'suspended';
         elseif ($days !== null && $days < -$grace) $mode = 'readonly';
         elseif ($days !== null && $days < 0) $mode = 'grace';
         elseif ($days !== null && $days <= self::WARN_DAYS) $mode = 'warn';

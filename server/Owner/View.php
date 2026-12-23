@@ -15,7 +15,7 @@ const MODE = {
   readonly: ['только просмотр', 'danger'], suspended: ['приостановлена', 'danger'],
 };
 const TASK_ST = { queued: 'ждёт', sent: 'отправлена', running: 'выполняется', done: 'готово', error: 'ошибка' };
-const blank = () => ({ name: '', code: '', domain: '', channel: 'main', plan: 'Стандарт', fee: '', paid_until: '', grace_days: 5,
+const blank = () => ({ name: '', code: '', domain: '', channel: 'main', plan: 'Стандарт', fee: '', paid_until: '', grace_days: 0, issue_admin: true, blocked: false, all_systems: false, selected_systems: [],
   seats: { admin: 1, office: 3, install: 2, shop: 3 }, modules: { shop: true }, contact_name: '', contact_phone: '', contact_email: '',
   provision: false, admin_login: 'admin', admin_name: 'Администратор' });
 
@@ -93,7 +93,7 @@ export default {
           <label class="field"><span>Обновления</span><select v-model="nf.channel"><option v-for="(t, k) in d.channels" :key="k" :value="k">{{ t }}</option></select></label>
           <label class="field"><span>Тариф</span><input v-model="nf.plan"></label>
           <label class="field"><span>Аренда в месяц, ₸</span><input v-model="nf.fee" type="number" min="0" step="1000" style="text-align: center"></label>
-          <label class="field"><span>Оплачено до</span><input v-model="nf.paid_until" type="date"></label>
+          <label class="field"><span>Лицензия до</span><input v-model="nf.paid_until" type="date" required></label>
           <label class="field"><span>Дней после срока до «только просмотр»</span><input v-model.number="nf.grace_days" type="number" min="0" max="90" style="text-align: center"></label>
         </div>
         <b class="small">Места по лицензии <small class="muted">(пусто — без ограничения)</small></b>
@@ -110,11 +110,16 @@ export default {
           (делает скрипт сервера bin/provision.php, обычно за 1–3 минуты)</label>
         <p v-if="nf.provision && !d.runner.alive" class="alert alert--error small">Скрипт сервера сейчас не работает{{ d.runner.at ? ' (последний раз ' + d.runner.at + ')' : '' }} —
           задача подождёт, пока его не включат в планировщике Plesk (docs/ПАНЕЛЬ-КОПИЙ.md).</p>
-        <div v-if="nf.provision" class="ctl-grid">
+        <div class="ctl-grid">
           <label class="field"><span>Логин администратора фирмы</span><input v-model="nf.admin_login"><small v-if="fe.admin_login" class="text-danger">{{ fe.admin_login }}</small></label>
           <label class="field"><span>Его имя</span><input v-model="nf.admin_name"></label>
         </div>
-        <p v-else class="muted small">Без сайта на сервере — запись для копии, которая уже работает (например, Демо): после сохранения в её карточке будут строки для её файла .env.</p>
+        <label class="ctl-check"><input v-model="nf.blocked" type="checkbox"> Заблокировать доступ до готовности</label>
+        <label class="ctl-check"><input v-model="nf.all_systems" type="checkbox"> Все профильные системы</label>
+        <div v-if="!nf.all_systems" style="max-height:220px;overflow:auto" class="ctl-grid">
+          <label v-for="p in d.profiles" :key="p.code" class="ctl-check"><input type="checkbox" :value="p.code" v-model="nf.selected_systems"> {{p.brand}} · {{p.name}}</label>
+        </div>
+        <p v-if="!nf.provision" class="muted small">Существующий сайт: администратор создастся только после защищённого подключения обновлённой копии (протокол 2).</p>
         <div class="btn-row"><button class="btn" :disabled="busy" @click="create">{{ nf.provision ? 'Создать фирму и сайт' : 'Добавить копию' }}</button></div>
       </div>
 
@@ -365,7 +370,7 @@ export default {
       if(!confirm(c.domain+' · '+(u?u.login+' · '+d.value.roles[u.role]+(u.active?' · Разрешить вход':' · Закрыть вход')+(u.initial!==u.role?' · Права будут заменены правами роли':''):'Добавить '+account.login+' · '+d.value.roles[account.role])+'?')) return;
       const body=u?{kind:'user_edit',id:u.id,login:u.login,active:u.active,role:u.role}:{kind:'user_create',...account};
       const r=await act(()=>api.copyCommand(c.id,body),'В очереди. Дождитесь подтверждения в «Командах».');
-      if(r?.account) once.value={title:'Сотрудник · '+c.name,...r.account,note:'Дождитесь успешного создания и попросите сменить пароль при входе.'};
+      if(r?.account) once.value={title:'Сотрудник · '+c.name,...r.account,note:'Дождитесь успешного создания. При первом входе пароль нужно сменить.'};
     }
     const fill = (c) => {
       search.value='';Object.assign(account,{name:'',login:'',role:'manager'});
@@ -373,7 +378,7 @@ export default {
       const seats = {};
       for (const g of d.value.groups) seats[g.g] = c.seats[g.g] ?? '';
       ed.value = { name: c.name, domain: c.domain || '', plan: c.plan || '', channel: c.channel, fee: c.fee, paid_until: c.paid_until || '', grace_days: c.grace_days,
-        status: c.status === 'suspended' ? 'suspended' : 'active', seats, modules: { shop: c.modules.shop !== false, deny:[...(c.modules.deny||[])], systems: c.modules.systems ? [...c.modules.systems] : null }, notice: c.notice || '',
+        status: c.status === 'suspended' ? 'suspended' : 'active', seats, modules: { shop: c.modules.shop !== false, strict_expiry:!!c.modules.strict_expiry, deny:[...(c.modules.deny||[])], systems: c.modules.systems ? [...c.modules.systems] : null }, notice: c.notice || '',
         contact_name: c.contact_name || '', contact_phone: c.contact_phone || '', contact_email: c.contact_email || '', note: c.note || '' };
       pay.amount = c.fee || ''; pay.months = 1; pay.note = ''; pay.paid_on = today();
       del.confirm = ''; del.server = false;
@@ -402,10 +407,11 @@ export default {
     }
     async function create() {
       const x = nf.value;
-      const body = { ...x, fee: x.fee || 0, seats: Object.fromEntries(Object.entries(x.seats).map(([k, v]) => [k, v === '' ? null : v])) };
+      if (!x.paid_until || (!x.all_systems && !x.selected_systems.length)) { error.value = 'Укажите срок лицензии и выберите профильные системы'; return; }
+      const body = { ...x, modules:{...x.modules,strict_expiry:true,systems:x.all_systems?null:x.selected_systems}, fee: x.fee || 0, seats: Object.fromEntries(Object.entries(x.seats).map(([k, v]) => [k, v === '' ? null : v])) };
       const r = await act(() => api.createCopy(body), x.provision ? 'Фирма добавлена, сайт создаётся на сервере' : 'Копия добавлена — впишите строки из «Подключение» в её .env', false);
       if (!r) return;
-      if (r.admin) once.value = { title: 'Администратор фирмы ' + x.name, ...r.admin, note: 'Передайте его фирме: при первом входе попросите сменить пароль.' };
+      if (r.admin) once.value = { title: 'Администратор фирмы ' + x.name, ...r.admin, note: 'Передавайте только после подтверждения команды. При первом входе пароль необходимо сменить.' };
       nf.value = null;
       await open(r.id);
       if (!x.provision) tab.value = 'link';

@@ -374,7 +374,13 @@ try {
         if ($request->method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'pw') throw new HttpException('Запрос отклонён: обновите страницу', 403);
         // В .env задан пароль программы (APP_PASSWORD; копия для другой фирмы — docs/ВТОРАЯ-ФИРМА.md): загрузить данные
         // в пустую базу (выгрузка — это команды SQL) может только знающий его — окно входа браузера. Нет пароля — как прежде
-        if ($request->method !== 'GET') Auth::legacy();
+        if ($request->method !== 'GET') {
+            // Для клиентских копий без пароля установки запись запрещена, даже если файл .env отсутствует.
+            $host = strtolower(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]);
+            if ((\App\Licence::managed() || preg_match('/^[a-z0-9-]+-win\.proplex\.kz$/D', $host)) && (string)Env::get('APP_PASSWORD', '') === '')
+                throw new HttpException('Установку выполняет администратор хостинга', 403);
+            Auth::legacy();
+        }
         $router->dispatch($request);
     }
     if ($request->path !== '/health') {

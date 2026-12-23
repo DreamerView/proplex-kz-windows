@@ -71,6 +71,7 @@ trait OwnerOperations
             $tq->execute([$c['id']]);
             foreach ($tq->fetchAll() as $t) {
                 if (empty($s['owner_protocol']) && in_array($t['kind'], ['user_create','user_edit','sync_version'],true)) continue;
+                if ((int)($s['owner_protocol'] ?? 0) < 2 && in_array($t['kind'], ['user_create','reset_admin'], true)) continue;
                 $take = $pdo->prepare('UPDATE ' . self::t('ctl_tasks') . " SET status = 'sent', started_at = NOW() WHERE id = ? AND status = 'queued'");
                 $take->execute([$t['id']]);
                 if (!$take->rowCount()) continue;
@@ -90,7 +91,7 @@ trait OwnerOperations
         $days = $paid !== '' ? Licence::daysTo($paid) : null;
         $grace = (int)$c['grace_days'];
         $mode = 'ok';
-        if ($c['status'] === 'suspended') $mode = 'suspended';
+        if ($c['status'] === 'suspended' || (!empty((json_decode((string)($c['modules'] ?? ''),true) ?: [])['strict_expiry']) && $days !== null && $days < 0)) $mode = 'suspended';
         elseif ($days !== null && $days < -$grace) $mode = 'readonly';
         elseif ($days !== null && $days < 0) $mode = 'grace';
         elseif ($days !== null && $days <= Licence::WARN_DAYS) $mode = 'warn';

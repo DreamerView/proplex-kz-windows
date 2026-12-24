@@ -1,4 +1,5 @@
 import {sideFrames,resizeSide} from '../blockDims.js';
+import { sweepMullions, groupDimMove } from '../mullionGroup.js';
 import {glassColor} from '../glassKind.js';
 import { glassLook } from '../glassKind.js';
 import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue';
@@ -134,6 +135,7 @@ export default {
   name: 'WindowDrawing',
   props: {
     cutting:Boolean,
+    sweepSelect: Boolean,
     tree: Object,
     geometry: { type: Object, required: true },
     selected: { type: String, default: null },
@@ -170,7 +172,7 @@ export default {
     /** Подписи «↑130» у цапф (мм по фальцу). В быстром расчёте выключены — расстояние в подсказке у точки. */
     lockDist: { type: Boolean, default: true },
   },
-  emits: ['edge-hit','inspect', 'shape-drag', 'select', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
+  emits: ['edge-hit','inspect', 'shape-drag', 'select', 'select-mullions', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
   template: `
     <div class="drawing-wrap" ref="wrap" @dblclick.self="resetCamera" @click.self="editable && $emit('select', null)">
     <!-- Отдельное изделие: москитная сетка или стеклопакет по размеру — простой вид с размерами -->
@@ -212,7 +214,7 @@ export default {
         </g>
       </template>
     </svg>
-    <svg v-else ref="svg" class="drawing" @click.capture="hitEdge" @pointerdown.capture="startPan" @pointermove.capture="movePan" @pointerup.capture="endPan" @pointercancel.capture="endPan" @lostpointercapture.self="endPan" :style="cutting?{cursor:'crosshair'}:null" @wheel="zoomWheel" @dblclick.capture="openProfile" @touchstart="pinchStart" @touchmove="pinchMove" @touchend="pinchEnd" @touchcancel="pinchEnd" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'can-pan': zoomBox && !cutting, 'is-panning': panning, 'is-dragging': drag, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
+    <svg v-else ref="svg" class="drawing" @click.capture="hitEdge" @pointerdown.capture="startPan" @pointermove.capture="movePan" @pointerup.capture="endPan" @pointercancel.capture="endPan" @lostpointercapture.self="endPan" :style="cutting?{cursor:'crosshair'}:null" @wheel="zoomWheel" @dblclick.capture="openProfile" @touchstart="pinchStart" @touchmove="pinchMove" @touchend="pinchEnd" @touchcancel="pinchEnd" @contextmenu="onContext" @click="editable && $emit('select', null)" :class="{ 'can-pan': zoomBox && !cutting, 'is-panning': panning, 'is-dragging': drag && !drag.sweeping, 'is-sweeping': drag?.sweeping, 'drawing--bare': bare, 'is-colored': colored, 'is-wood': wood }" :viewBox="viewBox" :preserveAspectRatio="bare ? 'none' : 'xMidYMid meet'"
          xmlns="http://www.w3.org/2000/svg" role="img" :aria-label="'Чертёж изделия, вид ' + (outside ? 'снаружи' : 'изнутри')">
       <defs>
         <linearGradient :id="uid + 'glass'" x1="0" y1="0" x2="1" y2="1">
@@ -422,7 +424,7 @@ export default {
         </g>
 
         <!-- Импосты: заходят в раму без шва; тянуть — переместить, щелчок — выбрать -->
-        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mu' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m) || multi.includes(mkey(m)), 'is-drag': isDragged(m) }"
+        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mu' + i" class="mullion" :class="{ 'is-selected': mSelected(m), 'is-drag': isDragged(m) }"
            :transform="offsetOf(m)">
           <rect v-bind="mullionRect(m, 1.5, mullionEnds(m))" :fill="color"/>
           <rect v-if="wood" v-bind="mullionRect(m, 1.5, mullionEnds(m))" :fill="'url(#' + uid + (m.dir === 'v' ? 'woodv' : 'woodh') + ')'"/>
@@ -579,11 +581,11 @@ export default {
         </g>
 
         <!-- Зоны захвата импостов — поверх ячеек -->
-        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mh' + i" class="mullion" :class="{ 'is-selected': selected === mkey(m) || multi.includes(mkey(m)), 'is-drag': isDragged(m) }" :transform="offsetOf(m)">
+        <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mh' + i" class="mullion" :class="{ 'is-selected': mSelected(m), 'is-drag': isDragged(m) }" :transform="offsetOf(m)">
           <rect v-if="!compact && !bare && problems.includes(mkey(m))" v-bind="mullionRect(m)" class="problem-mark problem-mark--bar"/>
           <rect v-if="editable && !compact && !bare && m.path !== undefined" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
                 @pointerdown="startDrag($event, m)" @click.stop>
-            <title>{{lockBars?'Коснитесь профиля. Для сдвига откройте «Оси».':(m.dir==='v'?'Зажмите мышью и тяните влево или вправо':'Зажмите мышью и тяните вверх или вниз')}}</title>
+            <title>{{lockBars?'Коснитесь профиля. Для сдвига откройте «Оси».':'Зажмите невыбранный импост и проведите по другим — выделение. Выбранный импост тяните для сдвига. Shift/Ctrl + протянуть — добавить к выбору.'}}</title>
           </rect>
           <g v-if="!compact && !bare && editable" class="qc-track" pointer-events="none">
             <line :x1="m.x1" :y1="m.y1" :x2="m.x2" :y2="m.y2"/>
@@ -1370,7 +1372,8 @@ export default {
     const drag = ref(null);     // { m, x, y, delta, lim, moved }
     const pending = ref(null);  // смещение после отпускания — держим, пока не придёт новый расчёт
     watch(() => props.geometry, () => { pending.value = null; });
-    const inDrag = (m) => !!drag.value && (mkey(drag.value.m) === mkey(m) || (drag.value.group.includes(mkey(m)) && m.dir === drag.value.m.dir));
+    const mSelected = (m) => (drag.value?.sweeping ? drag.value.sweepKeys : [props.selected,...props.multi]).includes(mkey(m));
+    const inDrag = (m) => !!drag.value && !drag.value.sweeping && (mkey(drag.value.m) === mkey(m) || (drag.value.group.includes(mkey(m)) && m.dir === drag.value.m.dir));
     const isDragged = (m) => inDrag(m) || (pending.value && (pending.value.key === mkey(m) || (pending.value.group || []).includes(mkey(m))));
     const offsetOf = (m) => {
       const d = inDrag(m) ? drag.value.delta : pending.value && (pending.value.key === mkey(m) || (pending.value.group || []).includes(mkey(m))) ? pending.value.delta : 0;
@@ -1546,10 +1549,15 @@ export default {
       const lim = m.lim || props.limits?.(m) || { a: axis - 1e6, b: axis + 1e6 };
       const key = mkey(m), add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
       // Выбранные вместе импосты того же направления двигаются вместе
-      const group = props.multi.includes(key) ? props.multi.filter((k) => String(k).startsWith('m:')) : [key];
+      const group = props.multi.includes(key) ? (g.value.mullions||[]).filter(x=>x.dir===m.dir && props.multi.includes(mkey(x))).map(mkey) : [key];
       if (drag.value || ev.isPrimary===false) return;
+      const canSweep=props.sweepSelect && ev.pointerType==='mouse' && !m.inner && m.path!==undefined && !props.cutting;
+      const alreadySelected=props.selected===key || props.multi.includes(key);
+      const p={x:outside.value?W()-pt.x:pt.x,y:pt.y};
       drag.value = { m, pointer:ev.pointerId, locked:props.lockBars || ev.pointerType==='pen' || ev.pointerType==='touch',
-        sx:ev.clientX,sy:ev.clientY,x: pt.x, y: pt.y, delta: 0, lim, axis, moved: false, add, group };
+        sx:ev.clientX,sy:ev.clientY,x:pt.x,y:pt.y,delta:0,lim,axis,moved:false,add,group,canSweep,alreadySelected,sweeping:false,last:p,
+        sweepKeys:[...new Set([...(add||group.length>1?[...props.multi,props.selected].filter(k=>String(k).startsWith('m:')):[]),key])] };
+      if(ev.pointerType==='mouse'){try{ev.currentTarget?.setPointerCapture?.(ev.pointerId)}catch{}}
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
@@ -1557,9 +1565,16 @@ export default {
     }
     function onMove(ev) {
       const d = drag.value;
-      if (!d || d.pointer!==ev.pointerId || d.locked) return;
-      if (!d.moved && Math.abs(d.m.dir==='v'?ev.clientX-d.sx:ev.clientY-d.sy)<7) return;
-      const pt = svgPoint(ev);
+      if (!d || d.pointer!==ev.pointerId) return;
+      const dx=Math.abs(ev.clientX-d.sx),dy=Math.abs(ev.clientY-d.sy),along=d.m.dir==='v'?dy:dx,across=d.m.dir==='v'?dx:dy;
+      if(!d.moved&&!d.sweeping&&Math.max(along,across)<7)return;
+      const pt=svgPoint(ev),now={x:outside.value?W()-pt.x:pt.x,y:pt.y};
+      if(d.canSweep&&!d.moved&&(d.sweeping||d.add||d.locked||!d.alreadySelected)){
+        d.sweeping=true;skipClick=true;
+        d.sweepKeys=sweepMullions(g.value.mullions||[],d.m.dir,d.last,now,hitRect,d.sweepKeys);
+        d.last=now;return;
+      }
+      if(d.locked)return;
       const raw = d.m.dir === 'v' ? (pt.x - d.x) * (outside.value ? -1 : 1) : pt.y - d.y;
       d.moved = true;
       const mp = d.m.minPart ?? 150, min = d.lim.a + mp, max = d.lim.b - mp;
@@ -1579,10 +1594,12 @@ export default {
       const d=drag.value;
       if(!d || d.pointer!==ev.pointerId)return;
       clearDrag();
-      if(ev.type==='pointercancel'||(d.locked && Math.hypot(ev.clientX-d.sx,ev.clientY-d.sy)>14))return;
+      if(ev.type==='pointercancel')return;
+      if(d.sweeping){emit('select-mullions',d.sweepKeys);return;}
+      if(d.locked && Math.hypot(ev.clientX-d.sx,ev.clientY-d.sy)>14)return;
       if(d.moved && !d.delta)return;
       if (d.moved && d.delta) {
-        pending.value = { key: mkey(d.m), delta: d.delta, group: d.group.length > 1 ? d.group : [] };
+        pending.value = d.group.length>1 ? null : { key: mkey(d.m), delta:d.delta, group:[] };
         if (d.m.inner) emit('move-inner', { path: d.m.inner.cell, i: d.m.inner.i, delta: Math.round(d.delta) });
         else emit('move-mullion', { path: d.m.path, i: d.m.i, delta: Math.round(d.delta) });
       } else {
@@ -1840,7 +1857,9 @@ export default {
       if (!props.editable) return;
       const box = wrap.value.getBoundingClientRect();
       const [a, b] = axis === 'x' && outside.value && !d.total ? [W() - d.b, W() - d.a] : [d.a, d.b];
-      edit.value = { d, label:dimName(d,axis),mark:markOf(d,axis), axis, a, b, total: !!d.total, inner: d.inner || null, value: Math.round(d.b - d.a),
+      const group=groupDimMove(g.value.mullions||[],props.multi,{d,axis,a,b,total:!!d.total,inner:d.inner,value:b-a});
+      const label=dimName(d,axis)+(group&&!group.error?' · сдвиг группы':'');
+      edit.value = { d, label,mark:markOf(d,axis), axis, a, b, total: !!d.total, inner: d.inner || null, value: Math.round(d.b - d.a),
         left: Math.max(0,Math.min(box.width-228,ev.clientX-box.left-104)), top: Math.max(0,Math.min(box.height-157,ev.clientY-box.top-44)) };
       await nextTick();
       input.value?.focus({ preventScroll:true });
@@ -1882,7 +1901,7 @@ export default {
     return { startPan,movePan,endPan,panning,resetCamera,sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
       hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
-      activeEdge, svg, drag, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
+      activeEdge, svg, drag, mSelected, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       coverTitle, slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },
 };

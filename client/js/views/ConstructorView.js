@@ -8,6 +8,7 @@ import {crossPlan,insertCross} from '../drawingMenu.js';
 import {expanderPreview} from '../profileIcons.js';
 import {hasThickSide,funke70,jointFits,sameBlockSeries} from '../connectorSections.js';
 import { planBars } from '../cutPlan.js';
+import {groupDimMove, planMullionMoves} from '../mullionGroup.js';
 import QuickGrip, {GripSummary} from '../components/QuickGrip.js';
 import {issueSettings,needsReview,padReview,reviewItems,reviewKey} from '../issueSettings.js';
 import ExtraSeal from '../components/ExtraSeal.js';
@@ -160,7 +161,8 @@ export default {
           </template>
         </div>
  
-        <div class="qc-business">
+        <div class="qc-business qc-business--left">
+          <input v-if="!emptyOrder" maxlength="160" class="qc-item-name" v-model.trim="meta.name" :placeholder="strip[prodIdx]?.name || 'Изделие'" aria-label="Название изделия" :title="meta.name || 'Название изделия'" :disabled="orderLocked">
             <button v-if="!dealer && !orderLocked" type="button" class="qc-contact" :title="currentClient ? [currentClient.name, currentClient.phone].filter(Boolean).join(' · ') : 'Найти или добавить контрагента'" @click="openDeal('client')">
               <span class="q-icon" v-html="quickIcons.contact"></span>
               <span><b>{{ currentClient?.name || 'Клиент' }}</b></span>
@@ -183,12 +185,15 @@ export default {
             </div>
             <span v-if="objMode && meta.order_id !== 'new'" class="deal-box__tag">Объект</span>
           <span v-if="objNew && meta.order_id==='new'" class="deal-box__tag">Объект</span>
+
+
+        </div>
+        <div v-if="!emptyOrder" class="qc-price">
           <button v-if="!emptyOrder" class="qc-amount" type="button" popovertarget="quickPrice" :disabled="!result" title="Цена изделия, монтаж, наценка и разбивка">
             <b>{{result?.no_price?.length ? '⚠ ' : ''}}{{busy || stale ? 'Пересчёт…' : result ? money(sumAll) : '—'}} ⌄</b>
             <small v-if="multiTotal">Всего · {{multiTotal.wait || multiTotal.miss ? 'считаем…' : money(multiTotal.sum)}}</small>
             <small v-else>Цена · {{qtyNow}} шт</small>
           </button>
-          <input v-if="!emptyOrder" maxlength="160" class="qc-item-name" v-model.trim="meta.name" :placeholder="strip[prodIdx]?.name || 'Изделие'" aria-label="Название изделия" :title="meta.name || 'Название изделия'" :disabled="orderLocked">
         </div>
       </teleport>
       <!-- Рецепт изделия: строка сверху — размер, форма, система, стеклопакет, фурнитура; редкое — в чипах с окошками -->
@@ -273,8 +278,8 @@ export default {
           <!-- Параметры изделия (без подписи): вкладка — название и что выбрано; щелчок — окошко с настройками -->
           <div v-if="!c.item" class="ctor-bar__grp ctor-bar__grp--params" role="group" aria-label="Параметры изделия">
           <div class="bar-drop" :class="{ 'is-open': pop === 'color', 'is-flip': popFlip && pop === 'color' }" @click.stop>
-            <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'color' }" :title="'Цвет: ' + colorSummary" @click="pop = pop === 'color' ? '' : 'color'">
-              <span class="bar-chip__ico" v-html="CHIP_ICONS.color"></span><span class="bar-chip__sw"><i :style="{ background: geo?.color_out || '#fff' }"></i><i :style="{ background: geo?.color_in || '#fff' }"></i></span><span class="bar-chip__t">Цвет</span><small class="bar-chip__v">{{ colorShort }}</small><span class="bar-chip__c">▾</span></button>
+            <button type="button" class="bar-chip bar-chip--color" aria-label="Цвет профиля и комплектующих" :class="{ 'is-open': pop === 'color' }" :title="'Цвет: ' + colorSummary" @click="pop = pop === 'color' ? '' : 'color'">
+              <span class="bar-chip__ico" v-html="CHIP_ICONS.color"></span><span class="bar-chip__sw" aria-hidden="true"><i :style="{ background: geo?.color_out || '#fff' }"></i><i :style="{ background: geo?.color_in || '#fff' }"></i></span><span class="bar-chip__t">Цвет</span><small class="bar-chip__v">{{ colorShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'color'" class="bar-drop__body">
               <div class="bar-drop__head"><b>{{ isAluSystem ? 'Покрытие профиля и комплектующие' : 'Цвет профиля и комплектующих' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
               <!-- Алюминий: вместо плёнок ПВХ — покрытие (окраска RAL, анодирование); покраска считается своей строкой -->
@@ -338,7 +343,7 @@ export default {
           </div>
           <div class="bar-drop bar-drop--reinf" :class="{ 'is-open': pop === 'glass', 'is-flip': popFlip && pop === 'glass' }" @click.stop>
             <button type="button" class="bar-chip" :class="{ 'is-open': pop === 'glass', 'is-set': glassSet }" :title="'Армирование и цена стекла: ' + glassSummary" @click="pop = pop === 'glass' ? '' : 'glass'">
-              <span class="bar-chip__ico" v-html="isAluSystem ? CHIP_ICONS.glass : CHIP_ICONS.reinf"></span><span class="bar-chip__t">{{ isAluSystem ? 'Цена м²' : longLabels ? 'Армирование' : 'Армир.' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
+              <span class="bar-chip__ico" v-html="isAluSystem ? CHIP_ICONS.glass : CHIP_ICONS.reinf"></span><span class="bar-chip__t">{{ isAluSystem ? 'Цена м²' : 'Армир.' }}</span><small v-if="reinfShort && !isAluSystem" class="bar-chip__v">{{ reinfShort }}</small><span class="bar-chip__c">▾</span></button>
             <div v-if="pop === 'glass'" class="bar-drop__body">
               <div class="bar-drop__head"><b>{{ isAluSystem ? 'Цена стекла' : 'Армирование' }}</b><button type="button" class="bar-drop__x" title="Закрыть" @click="pop = ''">✕</button></div>
           <div v-if="!isAluSystem" class="reinf-grid">
@@ -498,11 +503,11 @@ export default {
           </div>
           <button v-if="!dealer || catalog.dealer?.install" type="button" class="bar-chip bar-chip--tgl" :class="{ 'is-set': !!c.extras.install, 'is-on': !!c.extras.install }" :title="'Монтаж: ' + (c.extras.install ? mountShort : 'не считается') + '. Нажмите — стена, шов, доставка, кран, манипулятор'" @click="openMount">
             <span class="bar-chip__ico" v-html="CHIP_ICONS.mount"></span><span class="bar-chip__t">Монтаж</span><small v-if="c.extras.install" class="bar-chip__v">{{ mountShort }}</small></button>
-          <button type="button" v-if="+curSys?.seal_rules && !sealPulled" @click.stop="pop = pop === 'sealInfo' ? '' : 'sealInfo'" data-seal-info :aria-expanded="pop === 'sealInfo'" class="bar-chip" title="У этой системы уплотнители считаются правилами комплекта: по раме, створкам и стеклопакетам (Профильные системы → правила)">
-            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">{{ longLabels ? 'Уплотнитель' : 'Резина' }}</span><small class="bar-chip__v">по системе</small></button>
-          <button type="button" v-else class="bar-chip bar-chip--tgl" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
+          <button type="button" v-if="+curSys?.seal_rules && !sealPulled" @click.stop="pop = pop === 'sealInfo' ? '' : 'sealInfo'" data-seal-info :aria-expanded="pop === 'sealInfo'" class="bar-chip bar-chip--seal" aria-label="Уплотнители профиля" title="У этой системы уплотнители считаются правилами комплекта: по раме, створкам и стеклопакетам (Профильные системы → правила)">
+            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">Резина</span><small class="bar-chip__v">по системе</small></button>
+          <button type="button" v-else class="bar-chip bar-chip--tgl bar-chip--seal" aria-label="Уплотнители профиля" :class="{ 'is-on': sealPulled }" @click.prevent="sealDlg = true"
                  :title="(sealPulled ? 'Уплотнитель протянут в профиль' : 'Отдельный уплотнитель: ' + sealSummary) + '. Нажмите — выбрать уплотнитель (протянутый или резина под прижим и под стеклопакет)'">
-            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">{{ longLabels ? 'Уплотнитель' : 'Резина' }}</span></button>
+            <span class="bar-chip__ico" v-html="CHIP_ICONS.seal"></span><span class="bar-chip__t">Резина</span></button>
           <teleport to="body">
             <div v-if="pop === 'sealInfo'" class="modal-back" @click.self="pop = ''" @keydown.esc="pop = ''">
               <div class="modal qc-seal" role="dialog" aria-label="Уплотнители" @click.stop>
@@ -1097,7 +1102,7 @@ export default {
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <window-drawing v-else-if="result" ref="mainDrawing" :bead-detail="isAluSystem && vis.aluBeads" :size-max="!c.item && c.size_mode!=='opening' ? (mqDesign?20000:6000) : null" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
-                          :limits="mullionLimits" @select="pickPane" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
+                          :limits="mullionLimits" :sweep-select="!cutting && areaStart===false" @select="pickPane" @select-mullions="pickMullions" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
           <div v-else-if="error && !c.item && c.root" class="qc-sketch">
             <svg :viewBox="'0 0 '+c.width+' '+c.height" role="img" aria-label="Предварительная разбивка полей">
               <rect v-for="(r,i) in sketchFields" :key="i" :x="r.x" :y="r.y" :width="r.w" :height="r.h" fill="#d8edf4" stroke="#466475" stroke-width="4" vector-effect="non-scaling-stroke"/>
@@ -1864,11 +1869,11 @@ export default {
         <!-- Выбрано несколько импостов (Shift / Ctrl + щелчок) -->
         <template v-else-if="multiInfo">
           <div class="cell-head"><b>Импостов выбрано: {{ multiInfo.n }}</b><span class="muted small">{{ multiInfo.dir === 'h' ? 'горизонтальные' : multiInfo.dir === 'v' ? 'вертикальные' : 'разные' }}</span></div>
-          <p class="muted small sel-note">Shift или Ctrl + щелчок — добавить / убрать импост. Перетаскивание любого из них двигает все выбранные того же направления.
-            Синяя полоса на чертеже — импосты на одном уровне.</p>
+          <p class="muted small sel-note">Зажмите невыбранный импост и проведите по другим. Shift/Ctrl — добавить к выбору. Тяните выбранный или измените размер на чертеже — группа сдвинется вместе.</p>
           <!-- Положение — отдельно для горизонтальных (от низа, вверх/вниз) и вертикальных (от края, вправо/влево): двигаются все выбранные вместе -->
           <div v-for="g in multiInfo.groups" :key="g.dir" class="mullion-pos mullion-pos--grp">
             <span v-if="multiInfo.dir === 'mix'" class="mullion-pos__t">{{ g.dir === 'h' ? 'Горизонтальные' : 'Вертикальные' }} · {{ g.n }}</span>
+            <div v-if="g.levels.length>1" class="mullion-levels" aria-label="Размеры выбранных импостов"><div class="mullion-levels__head"><span>Импост</span><span>{{g.dir==='h'?'От низа, мм':'От левого края, мм'}}</span><span>Секции, мм</span></div><div v-for="row in g.rows" :key="row.key"><span>№ {{row.n}}</span><b>{{row.level}}</b><span>{{Math.round(row.s1)}} / {{Math.round(row.s2)}}</span></div></div>
             <label :title="g.dir === 'v' ? 'Ось от левого края изделия, мм. Импосты одного ряда сдвигаются вместе, сохраняя расстояние между собой' : 'Ось от низа изделия, мм. Импосты одного ряда сдвигаются вместе, сохраняя расстояние между собой'">{{ g.dir === 'v' ? 'От левого края' : 'От низа' }}, мм
               <input type="number" step="5" :value="g.level ?? ''" :placeholder="g.levels.join(' / ')" @change="setMultiLevel($event.target.value, g.dir); $event.target.value = multiInfo?.groups.find((x) => x.dir === g.dir)?.level ?? ''"></label>
             <label :title="g.dir === 'v' ? 'Сдвинуть все выбранные вертикальные: плюс — вправо, минус — влево' : 'Сдвинуть все выбранные горизонтальные: плюс — вверх, минус — вниз'">{{ g.dir === 'v' ? 'Вправо +/влево −' : 'Вверх +/вниз −' }}
@@ -4413,6 +4418,7 @@ export default {
      * размер части — ищем деление, у которого часть ровно на этом отрезке, и меняем его.
      */
     function onEditDim(e) {
+      if(orderLocked.value)return;
       if(e.invalidBlock){error.value='Минимальная высота блока 300 мм. Для увеличения за пределы изделия измените общий габарит.';return;}
       error.value = '';
       if (e.total) {
@@ -4423,6 +4429,12 @@ export default {
         } else {
           setSize(key, e.value);
         }
+        return;
+      }
+      const group = groupDimMove(result.value?.geometry.mullions || [], multiM.value, e);
+      if(group){
+        if(group.error){error.value=group.error;return;}
+        moveMany(selMullions.value.filter(x=>x.m.dir===group.dir).map(x=>[x,group.delta]));
         return;
       }
       const rects = layout(c.value.root, c.value.width, c.value.height);
@@ -4949,13 +4961,13 @@ export default {
     };
     /** Значки вкладок «Параметры изделия»: профиль с армированием, добор под рамой, окно с подоконником и откосами. */
     const CHIP_ICONS = {
-      color: ico('<path d="M10 2a8 8 0 1 0 0 16c4 0-2-6 4-6 6 0 4-10-4-10Z"/><path d="M6 8h.3M10 5.8h.3M14 8h.3M5.6 12h.3" stroke-width="2.5"/>'),
-      reinf: ico('<path d="M3 3h4v10h6V3h4v14H3Z" fill="currentColor" fill-opacity=".14"/>'),
+      color: ico('<rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 6h16"/><rect x="4" y="8" width="5" height="6" rx="1" fill="#cf8b45" stroke="none"/><rect x="11" y="8" width="5" height="6" rx="1" fill="#527b9d" stroke="none"/>'),
+      reinf: ico('<rect x="2" y="2" width="16" height="16" rx="1"/><path d="M6 5v9h8V5h-2v7H8V5z" fill="currentColor" fill-opacity=".25"/>'),
       addons: ico('<path d="M2 4h16v5H2zM2 12h16v4H2zM6 4v5m8-5v5M8 12v4"/>'),
       extras: ico('<path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/>'),
       glass: ico('<path d="M3 5l10-3v13L3 18zM16 4l1 1v11l-9 2M6 10l3-3m-2 6 3-3"/>'),
       mount: ico('<path d="M11 4l5 5 2-2-5-5zM12 6l-9 9-1 3 3-1 9-9M5 11l4 1m-1-4 4 1m-9 5 3 1"/>'),
-      seal: ico('<path d="M3 16V8a6 6 0 0 1 12 0v3h2v5H9V8a1 1 0 0 0-2 0v8z"/>'),
+      seal: ico('<path d="M2 3h6v8h10v6H2z" fill="#dbe3e9" stroke="#697b8b"/><path d="M8 3v6q0 2 2 2h8" stroke="#253746" stroke-width="3.2"/><path d="M11 3h7v5h-7z" fill="#b6e4f4" stroke="#69a7bf"/>'),
     };
     // ----- Таблицы деталей расчёта -----
     /** Спецификация по группам (как идут в расчёте) с суммой группы. */
@@ -5945,21 +5957,11 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     });
     /** Сдвинуть несколько импостов (каждый — на свой сдвиг); если хоть одна часть станет меньше 150 мм — ничего не меняется. */
     function moveMany(list) {
-      // Сначала все сдвиги вместе (импосты одного ряда двигаются разом), потом проверка, потом запись
-      const next = new Map();
-      for (const [x, d] of list) {
-        if (!d) continue;
-        const s = next.get(x.node) || [...x.node.sizes];
-        s[x.m.i] += d; s[x.m.i + 1] -= d;
-        next.set(x.node, s);
-      }
-      for (const [x, d] of list) {
-        if (!d) continue;
-        const s = next.get(x.node);
-        if (s[x.m.i] < 150 || s[x.m.i + 1] < 150) { error.value = 'Часть конструкции не может быть меньше 150 мм — импосты не сдвинуты'; return false; }
-      }
-      for (const [node, s] of next) node.sizes = s;
-      error.value = '';
+      if(orderLocked.value || (isFacadeSystem.value && !dragAllowed.value))return false;
+      const {changes,error:reason}=planMullionMoves(c.value.root,c.value.width,c.value.height,list);
+      if(reason){error.value=reason;return false;}
+      for(const [path,sizes] of changes)getNode(c.value.root,path).sizes=sizes;
+      error.value='';
       return true;
     }
     /** Уровень импоста: горизонтальный — от низа изделия до оси, вертикальный — от левого края до оси, мм. */
@@ -5972,7 +5974,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       // По направлениям: у горизонтальных — уровень от низа, у вертикальных — от левого края
       const groups = ['h', 'v'].filter((d) => dirs.includes(d)).map((dir) => {
         const g = l.filter((x) => x.m.dir === dir), lv = [...new Set(g.map((x) => levelOf(x.m)))];
-        return { dir, n: g.length, level: lv.length === 1 ? lv[0] : null, levels: lv };
+        return { dir, n: g.length, level: lv.length === 1 ? lv[0] : null, levels: lv, rows: g.map((x,i)=>({key:`m:${x.m.path}:${x.m.i}`,n:i+1,level:levelOf(x.m),s1:x.node.sizes[x.m.i],s2:x.node.sizes[x.m.i+1]})) };
       });
       return { n: l.length, dir: dirs.length === 1 ? dirs[0] : 'mix', level: levels.length === 1 ? levels[0] : null, levels, groups };
     });
@@ -6729,6 +6731,15 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const begin=areaStart.value===false;
       resetPaneArea();
       if(begin)areaStart.value=null;
+    }
+    function pickMullions(keys){
+      if (orderLocked.value || cutting.value || areaStart.value!==false) return;
+      const valid = new Set((result.value?.geometry.mullions || []).filter(m=>m.path!==undefined).map(m=>`m:${m.path}:${m.i}`));
+      const list = [...new Set(keys)].filter(k=>valid.has(k));
+      if(!list.length)return;
+      batch.value=null;multi.value=[];multiU.value=[];manyMode.value=false;toolNote.value='';
+      multiM.value=list.length>1?list:[];
+      selected.value=list[list.length-1];
     }
     function pickPane(path,opts){
       if(areaStart.value===false){
@@ -9303,7 +9314,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Структура фурнитуры':' · состав комплекта: заменить, убрать, добавить деталь'
         }[q.name]||''))}));
     });
-    return { hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

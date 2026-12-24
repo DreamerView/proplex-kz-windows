@@ -8640,3 +8640,57 @@ html:has(.desk-find),main:has(.desk-find){scrollbar-gutter:stable}
 .sx-login__lang { margin-top: 8px; font-size: 14px; }
 .side-theme + .side-theme { margin-top: 0; }
 .side-lang__ic { font-size: 10.5px; font-weight: 700; letter-spacing: .02em; }
+
+/* Заказ слева, параметры изделия в центре, цена справа. Читаемые пиктограммы и подписи. */
+#topbar-slot .qc-price { display:flex;align-items:center;flex:none;margin-left:auto;order:9; }
+#topbar-slot .qc-price .qc-amount {display:grid;justify-items:end;gap:1px;border:1px solid #abd5ce;border-radius:7px;background:#effaf7;color:#06665c;padding:3px 7px;min-width:93px;line-height:1.2;white-space:nowrap;cursor:pointer;font-variant-numeric:tabular-nums;}
+#topbar-slot .qc-price .qc-amount:disabled{opacity:.65;cursor:default}
+#topbar-slot .qc-business.qc-business--left{order:1;margin-left:0;margin-right:0;flex:0 1 auto;}
+#topbar-slot .qc-business--left .qc-item-name{order:0;}
+#topbar-slot .qc-business--left .qc-contact{width:clamp(80px,8cqi,150px);}
+#topbar-slot .qc-business--left .qc-target{max-width:clamp(92px,9cqi,150px);}
+#topbar-slot .qc-business--left .qc-contact span:last-child,#topbar-slot .qc-business--left .qc-target b{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.quick-fields .qc-ribbon .bar-chip--color .bar-chip__sw{display:flex;position:absolute;top:4px;right:3px;width:12px;height:10px;border-radius:3px;box-shadow:0 0 0 1px #657987;}
+.quick-fields .qc-ribbon .bar-chip--color:has(.bar-chip__sw) .bar-chip__ico{display:block!important;}
+.quick-fields .qc-ribbon .bar-chip:focus-visible{outline:2px solid var(--c-primary);outline-offset:1px}
+@media(min-width:901px){
+ #topbar-slot:has(.qc-business) .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp--params{grid-auto-columns:minmax(41px,auto);gap:1px;height:40px;}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__t{position:static;clip-path:none;width:auto;height:auto;max-width:100%;overflow:hidden;font-size:10px;line-height:1.15;white-space:nowrap;}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip{gap:1px;}
+ #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip__ico{width:18px;height:18px;}
+ @container calcbar (max-width:1240px){
+  .topbar:has(.quick-fields)>#topbar-slot:has(.qc-business){flex-wrap:wrap;row-gap:4px;}
+  #topbar-slot:has(.qc-business) .quick-fields.ctor-bar .ctor-bar__main{flex:1 1 340px;}
+ }
+}
+@media(max-width:900px){
+ #topbar-slot .qc-business.qc-business--left{flex:1 1 auto;flex-wrap:wrap;}
+ #topbar-slot .qc-price{margin-left:auto;}
+}
+@media print{.qc-price{display:none!important}}
+.ctor .drawing.is-sweeping,.ctor .drawing.is-sweeping .mullion-hit{cursor:crosshair;}
+.ctor .drawing.is-sweeping .mullion.is-selected .mullion-hit{fill:#00847726;stroke:#008477;stroke-width:1.5;vector-effect:non-scaling-stroke;}
+.mullion-levels{grid-column:1/-1;display:grid;gap:0;border:1px solid var(--c-border);border-radius:6px;overflow:hidden;font-size:12px;font-variant-numeric:tabular-nums;}
+.mullion-levels>div{display:grid;grid-template-columns:.65fr 1fr 1fr;align-items:center;gap:0;}
+.mullion-levels>div+div{border-top:1px solid var(--c-border);}
+.mullion-levels>div>*{padding:4px;min-width:0;overflow-wrap:anywhere;}
+.mullion-levels>div>*+*{border-left:1px solid var(--c-border);}
+.mullion-levels__head{background:var(--c-surface-2);color:var(--c-muted);font-size:11px;}
+/* КП: компактные условия, без уменьшения основного текста и без потери реквизитов. */
+.kp.kp--offer{gap:10px;}
+.kp--offer .kp__terms--lines{display:grid;grid-template-columns:minmax(0,1fr);gap:0;break-inside:auto;}
+.kp--offer .kp__terms--lines>div{display:grid;grid-template-columns:118px minmax(0,1fr);gap:10px;padding:4px 0;border-top:1px solid #e3e7ec;align-items:baseline;break-inside:avoid;}
+.kp--offer .kp__terms--lines h4{margin:0;color:#334155;font-size:12px;}
+.kp--offer .kp__terms--lines p{margin:0;font-size:12px;line-height:1.35;overflow-wrap:anywhere;}
+.kp--offer .kp__foot{gap:7px;padding-top:7px;}
+.kp--offer .kp__sign-col{gap:2px;}
+.kp--offer .kp__line{margin-top:7px;}
+.kp--offer .kp-obj{gap:4px;}
+.kp--offer .kp-obj-grid{gap:8px 14px;}
+.kp--offer .kp-stages li{padding:4px 6px;gap:4px;}
+.kp--offer .kp-obj .kp-sched :is(td,th){padding:3px 5px;}
+.kp--offer .kp-list{gap:1px;}
+@media(max-width:540px){.kp--offer .kp__terms--lines>div{grid-template-columns:minmax(86px,.75fr) minmax(0,1.5fr);gap:6px;}}
+
+.quick-fields .qc-ribbon .bar-chip--color .bar-chip__sw i{display:block;flex:1;min-width:0;height:100%;}
+.quick-fields .qc-ribbon .bar-chip--color{position:relative;}

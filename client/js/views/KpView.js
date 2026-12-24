@@ -78,7 +78,7 @@ export default {
           <div class="kp-item__info">
             <h3>{{ it.name }}</h3>
             <dl class="specs specs--kp">
-              <template v-for="(label, k) in DESC" :key="k"><template v-if="it.snapshot?.description?.[k] && k !== 'lam' && (k !== 'weight' || kp?.show_weight) && (k !== 'thermal' || kp?.show_thermal)"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
+              <template v-for="(label, k) in DESC" :key="k"><template v-if="it.snapshot?.description?.[k] && k !== 'lam' && k !== 'splits' && (k !== 'weight' || kp?.show_weight) && (k !== 'thermal' || kp?.show_thermal)"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
             </dl>
           </div>
           <div class="kp-item__price">
@@ -93,7 +93,7 @@ export default {
         </section>
 
         <section class="kp__totals">
-          <table>
+          <table><tbody>
             <tr><td>Изделия ({{ o.items_qty }} шт)</td><td>{{ money(o.items_sum) }}</td></tr>
             <tr v-if="o.discount > 0"><td>Скидка {{ +o.discount_pct }}%</td><td>− {{ money(totalRows.disc) }}</td></tr>
             <tr v-if="+o.extra_price > 0"><td>{{ o.extra_note || 'Дополнительные услуги' }}</td><td>{{ money(o.extra_price) }}</td></tr>
@@ -101,7 +101,7 @@ export default {
             <tr v-for="(x, i) in totalRows.costs" :key="'c' + i"><td>{{ x.name }}</td><td>{{ money(x.sum) }}</td></tr>
             <tr class="kp__grand"><td>Итого к оплате</td><td>{{ money(o.total) }}</td></tr>
             <tr v-if="installSum > 0" class="kp__sub"><td>в т.ч. монтаж</td><td>{{ money(installSum * (1 - o.discount_pct / 100)) }}</td></tr>
-          </table>
+          </tbody></table>
           <p class="kp__words">{{ amountInWords(o.total) }}</p>
         </section>
 
@@ -128,10 +128,10 @@ export default {
             <ul class="kp-list"><li v-for="(x, i) in exclusions" :key="i">{{ x }}</li></ul></section>
         </template>
 
-        <section class="kp__terms">
-          <div v-if="c.kp_lead_time"><h4>Срок изготовления</h4><p>{{ c.kp_lead_time }}<template v-if="hasLam && +c.lam_lead_days > 0"> + {{ c.lam_lead_days }} дн. на ламинацию профиля</template></p></div>
+        <section v-if="c.kp_lead_time || (c.kp_payment_terms && !sched.length) || (c.kp_warranty && !isObj) || c.company_bank" class="kp__terms kp__terms--lines" aria-label="Условия предложения">
+          <div v-if="c.kp_lead_time"><h4>Изготовление</h4><p>{{ c.kp_lead_time }}<template v-if="hasLam && +c.lam_lead_days > 0"> + {{ c.lam_lead_days }} дн. на ламинацию профиля</template></p></div>
           <!-- у объекта оплата — графиком, гарантия — своим разделом выше -->
-          <div v-if="c.kp_payment_terms && !sched.length"><h4>Условия оплаты</h4><p>{{ c.kp_payment_terms }}</p></div>
+          <div v-if="c.kp_payment_terms && !sched.length"><h4>Оплата</h4><p>{{ c.kp_payment_terms }}</p></div>
           <div v-if="c.kp_warranty && !isObj"><h4>Гарантия</h4><p>{{ c.kp_warranty }}</p></div>
           <div v-if="c.company_bank"><h4>Реквизиты</h4><p class="pre">{{ c.company_bank }}</p></div>
         </section>

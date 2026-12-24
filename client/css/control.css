@@ -371,3 +371,9 @@
   .ctl-upd { table-layout: fixed; }
   .ctl-upd__once .btn { height: auto; min-height: 28px; padding-block: 5px; white-space: normal; text-align: left; line-height: 1.25; }
 }
+
+/* Колонки компаний и обновлений разделены вертикально, включая шапку. */
+.ctl .ctl-table :is(th,td)+:is(th,td),.ctl-upd :is(th,td)+:is(th,td){border-left:1px solid var(--c-border);}
+.ctl-upd th,.ctl-upd td{padding-inline:10px;vertical-align:middle;}
+.ctl-upd__chk{padding-inline:5px!important;}
+@media(max-width:600px){.ctl-upd :is(th,td){padding-inline:5px;}.ctl .ctl-table :is(th,td)+:is(th,td){border-left:0;}}

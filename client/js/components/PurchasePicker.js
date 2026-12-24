@@ -64,7 +64,7 @@ export default {
         <table class="pk__t">
           <colgroup><col style="width: 40px"><col style="width: 150px"><col><col style="width: 60px"><col style="width: 80px"><col style="width: 80px"><col style="width: 170px"><col style="width: 190px"></colgroup>
           <thead><tr><th><input type="checkbox" :checked="allOn(shown)" :indeterminate.prop="someOn(shown)" :disabled="!shown.length" @change="toggleAll(shown)" title="Отметить все показанные"></th>
-            <th>Заказ</th><th>Клиент</th><th class="c">Изд.</th><th class="c">{{ tab === 'sale' ? 'Создан' : 'Договор' }}</th><th class="c">{{ tab === 'sale' ? 'Дней' : 'Ждёт' }}</th><th>Этап</th><th>Закупка</th></tr></thead>
+            <th>№ заказа</th><th>Клиент</th><th class="c" title="Суммарное количество изделий в заказе">Изд., шт</th><th class="c">{{ tab === 'sale' ? 'Создан' : 'Договор' }}</th><th class="c" :title="tab === 'sale' ? 'Дней с создания заказа' : 'Дней с договора (если дата не записана — с создания)'">Дней</th><th>Этап заказа</th><th>Закупка</th></tr></thead>
 <tbody>
               <tr v-for="o in shown" :key="o.id" class="pk__r" :class="{ 'is-on': sel.has(o.id) }" @click="toggle(o.id)">
                 <td @click.stop><input type="checkbox" :checked="sel.has(o.id)" @change="toggle(o.id)"></td>
@@ -84,13 +84,13 @@ export default {
       </div>
 
       <div class="pk__bar">
-        <b v-if="picked.length">Выбрано: {{ picked.length }} {{ plural(picked.length, 'заказ', 'заказа', 'заказов') }} · {{ pickedQty }} изд.</b>
+        <b v-if="picked.length">Выбрано: {{ picked.length }} {{ plural(picked.length, 'заказ', 'заказа', 'заказов') }} · {{ pickedQty }} изд. (шт)</b>
 <span v-else class="muted">Выберите заказы</span>
         <span v-if="pickedSale" class="pk__warn">⚠ {{ pickedSale }} без договора</span>
         <span v-if="pickedFull" class="pk__warn">⚠ {{ pickedFull }} уже закуплено — проверьте, чтобы не заказать дважды</span>
         <span class="pk__sp"></span>
         <button v-if="picked.length" type="button" class="btn btn--ghost btn--sm" @click="set([])">Снять выбор</button>
-        <button type="button" class="btn btn--primary" :disabled="!picked.length || busy" @click="$emit('run')">{{ busy ? 'Считаем…' : 'Сформировать закупку →' }}</button>
+        <button type="button" class="btn btn--primary" :disabled="!picked.length || busy" @click="$emit('run')">{{ busy ? 'Считаем…' : 'Рассчитать потребность →' }}</button>
       </div>
     </section>
   `,

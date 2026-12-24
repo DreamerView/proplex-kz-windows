@@ -8694,3 +8694,46 @@ html:has(.desk-find),main:has(.desk-find){scrollbar-gutter:stable}
 
 .quick-fields .qc-ribbon .bar-chip--color .bar-chip__sw i{display:block;flex:1;min-width:0;height:100%;}
 .quick-fields .qc-ribbon .bar-chip--color{position:relative;}
+
+/* 256 · рабочий заказ: компактный паспорт, читаемая карточка и понятные колонки закупки. */
+.ov-pass.ov-pass--compact{grid-template-columns:minmax(140px,1.25fr) minmax(135px,1.05fr) minmax(180px,1.55fr) minmax(100px,.75fr) minmax(100px,.75fr) minmax(110px,1fr) minmax(90px,.8fr);margin-top:4px;border-top:1px solid var(--c-border);gap:0}
+.ov-pass--compact .ov-cell{padding:4px 8px;gap:0;align-content:center;box-shadow:inset -1px 0 var(--c-border)}
+.ov-pass--compact .ov-cell:first-child{padding-left:12px}
+.ov-pass--compact .ov-k{font-size:11px;letter-spacing:0;text-transform:none;line-height:1.25}
+.ov-pass--compact .ov-v,.ov-pass--compact .ov-in{font-size:12.5px;min-height:23px;line-height:23px}
+.ov-pass--compact .ov-in{height:24px;margin:0;width:100%;padding:0 3px;border-bottom-color:var(--c-border)}
+.ov-pass--compact .ov-client{gap:3px}
+.ov-pass--compact .ov-sub{font-size:11px;line-height:1.2}
+.ov-pass--compact .ov-links{gap:6px;flex-wrap:wrap}
+.ov .ov-item{grid-template-columns:94px minmax(0,1fr) minmax(100px,auto);gap:8px;padding:6px 0;align-items:start}
+.ov .ov-item__pic{height:94px;border-radius:5px;padding:3px}
+.ov .ov-item__pic .drawing{max-height:88px}
+.ov .ov-item__title{gap:3px 8px;font-size:13px}
+.ov-size-qty{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;font-variant-numeric:tabular-nums;font-size:12px}
+.ov-size-qty .ov-qty{white-space:nowrap}
+.ov-area{color:var(--c-muted);white-space:nowrap}
+.ov-spec.ov-spec--compact{display:grid;gap:1px;margin:3px 0 0;font-size:12.5px;line-height:1.32}
+.ov-spec--compact>div{display:grid;grid-template-columns:88px minmax(0,1fr);gap:5px;align-items:baseline}
+.ov-spec--compact dd{overflow-wrap:anywhere}
+.ov-item-detail{margin:2px 0;color:var(--c-muted);font-size:11.5px}
+.ov-item-detail summary{cursor:pointer;width:max-content;max-width:100%}
+.ov .ov-item__price{min-width:0}
+.ov .ov-item .ov-acts{opacity:1}
+.ctor .qc-commit-actions{flex-wrap:wrap}
+.ctor .qc-commit-actions .qc-open-order{display:inline-flex;align-items:center;gap:3px;flex:1 0 auto;min-width:max-content}
+.ctor .qc-open-order svg{width:13px;height:13px}
+:is(.pu-table,.po-list,.po-lines,.pk__t) :is(th,td)+:is(th,td){border-left:1px solid var(--c-border)}
+:is(.pu-table,.po-list,.po-lines,.pk__t) th{white-space:normal;line-height:1.2}
+.pu-table td.c,.po-lines td.r,.pk__t td.c{font-variant-numeric:tabular-nums}
+@container ov (max-width:1200px){
+ .ov-pass.ov-pass--compact{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .ov-pass--compact .ov-cell--addr{grid-column:span 2}
+}
+@container ov (max-width:640px){
+ .ov-pass.ov-pass--compact{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ov-pass--compact .ov-cell--client,.ov-pass--compact .ov-cell:nth-child(2),.ov-pass--compact .ov-cell--addr{grid-column:span 2}
+ .ov .ov-item{grid-template-columns:78px minmax(0,1fr);gap:5px 8px}
+ .ov .ov-item__pic{height:78px}.ov .ov-item__pic .drawing{max-height:72px}
+ .ov-spec--compact>div{grid-template-columns:minmax(64px,76px) minmax(0,1fr)}
+ .ov .ov-item__price{grid-column:2;justify-items:start;text-align:left}
+}

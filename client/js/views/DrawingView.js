@@ -1,5 +1,5 @@
 import {materialPhoto,sectionInfo,sectionDetails,sectionCatalog,referenceImage} from '../materialPhoto.js';
-import { auth as draftAuth } from '../auth.js';
+import { auth as draftAuth, can } from '../auth.js';
 import { draftScope } from '../draftScope.js';
 import { ref, computed, onMounted } from 'vue';
 import { api } from '../api.js';
@@ -25,7 +25,9 @@ export default {
     <p v-if="error" class="alert alert--error">{{ error }}</p>
     <template v-else-if="d">
       <div class="kp-toolbar no-print">
-        <router-link to="/calc" class="btn btn--ghost">← К расчёту</router-link>
+        <router-link :to="calcLink" class="btn btn--ghost">← К расчёту</router-link>
+        <router-link v-if="workOrderLink" :to="workOrderLink" class="btn" title="Открыть сохранённый заказ">В заказ →</router-link>
+        <span v-else-if="d.sourceCalc" class="muted small">Для несохранённого чертежа: «В заказ» в расчёте</span>
         <div class="seg seg--sm">
           <button type="button" :class="{ 'is-active': mode === 'compact' }" @click="mode = 'compact'">Компактно</button>
           <button type="button" :class="{ 'is-active': mode === 'full' }" @click="mode = 'full'">Подробно, лист на изделие</button>
@@ -173,6 +175,8 @@ export default {
   `,
   setup() {
     const d = ref(null), error = ref(''), company = ref(''), both = ref(false), table = ref(true), sections = ref(true);
+    const workOrderLink = computed(() => { const id = d.value?.orderId || d.value?.workOrderId; return /^\d+$/.test(String(id || '')) && (can('orders') || can('orders.view')) ? '/orders/' + id : ''; });
+    const calcLink = computed(() => { const path = String(d.value?.sourceCalc || ''); return /^(?:\/calc(?:\/\d+)?|\/orders\/\d+\/items\/(?:new|\d+))(?:\?start=[a-f0-9-]{36})?$/.test(path) ? path : '/calc'; });
     const mode = ref('full'), cols = ref(2), known = ref(null), thermo = ref(false), tinted = ref(new Set());
     /** Сечение, открытое крупно (щелчок по рисунку). */
     const zoom = ref(null),reader=ref(null),scale=ref(100);
@@ -250,6 +254,6 @@ export default {
       fetch(ALU_DIR + 'index.json').then((r) => (r.ok ? r.json() : null)).then((a) => { if (Array.isArray(a)) known.value = new Set(a); }).catch(() => {});
       try { company.value = (await api.kpDraft(false)).data?.company?.company_name || ''; } catch { /* шапка без названия фирмы */ }
     });
-    return { sectionInfo,sectionDetails,sectionCatalog,referenceImage,catalog,query,queryBox,matches,lookup,reader,scale,enlarge,sizes,d, error, company, both, table, sections, zoom, thermo, tinted, hasThermo, kg, kg3, kgAll, mode, cols, rows, qtyAll, areaOf, areaAll, m2, allProfiles, img, hasImg, date, print: () => window.print() };
+    return { sectionInfo,sectionDetails,sectionCatalog,referenceImage,catalog,query,queryBox,matches,lookup,reader,scale,enlarge,sizes,d, workOrderLink, calcLink, error, company, both, table, sections, zoom, thermo, tinted, hasThermo, kg, kg3, kgAll, mode, cols, rows, qtyAll, areaOf, areaAll, m2, allProfiles, img, hasImg, date, print: () => window.print() };
   },
 };

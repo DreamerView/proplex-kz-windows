@@ -23,7 +23,7 @@ export default {
           <router-link to="/purchase" class="btn btn--sm">＋ Из потребности</router-link>
         </div>
         <table v-if="shown.length" class="spec-t po-list">
-          <thead><tr><th>№</th><th>Поставщик</th><th>Для заказов</th><th class="r">Поз.</th><th class="r">Сумма</th><th>Создан</th><th>Ожидается</th><th>Статус</th></tr></thead>
+          <thead><tr><th>№ закупки</th><th>Поставщик</th><th>№ заказов клиентов</th><th class="r" title="Число строк заказа поставщику">Позиций</th><th class="r">Сумма, ₸</th><th>Создан</th><th>Поставка</th><th>Статус закупки</th></tr></thead>
           <tbody>
             <tr v-for="p in shown" :key="p.id" class="is-link" @click="$router.push('/purchase-orders/' + p.id)">
               <td class="nowrap"><b>{{ p.number }}</b></td><td><b>{{ p.supplier_name || 'не указан' }}</b></td>
@@ -68,8 +68,8 @@ export default {
           </div>
           <p class="muted small">{{ hint }}</p>
           <table class="table table--dense po-lines">
-            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Заказано</th><th>Ед.</th><th class="r">Принято</th>
-              <th v-if="receiving" class="r">Пришло сейчас</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
+            <thead><tr><th>Артикул</th><th>Наименование</th><th class="r">Заказано</th><th>Ед.</th><th class="r">Принято</th><th class="r" title="Остаток к получению">Ожидаем</th>
+              <th v-if="receiving" class="r">Пришло сейчас</th><th class="r" title="За единицу, для стеклопакетов за м²">Цена, ₸</th><th class="r">Сумма, ₸</th></tr></thead>
             <tbody>
               <tr v-for="l in po.lines" :key="l.id" :class="{ 'is-done': +l.received >= +l.qty }">
                 <td><b>{{ l.sku }}</b></td>
@@ -79,8 +79,9 @@ export default {
                   <b v-else>{{ num(l.qty, dec(l)) }}</b></td>
                 <td>{{ l.unit }}</td>
                 <td class="r" :class="{ 'text-ok': +l.received >= +l.qty }">{{ +l.received ? num(l.received, dec(l)) : '—' }}</td>
+                <td class="r">{{ num(Math.max(0, +l.qty - +l.received), dec(l)) }}</td>
                 <td v-if="receiving" class="r"><input class="po-qty" type="number" step="any" min="0" v-model.number="got[l.id]" :placeholder="num(Math.max(0, l.qty - l.received), dec(l))"></td>
-                <td class="r">{{ l.price !== null ? money(l.price) : '—' }}</td>
+                <td class="r">{{ l.price !== null ? money(l.price) : '—' }}<small v-if="l.price !== null && l.kind === 'glass'" class="muted">/м²</small></td>
                 <td class="r">{{ l.price !== null ? money(l.kind === 'glass' && l.info ? l.price * (l.info.area_m2 || 0) : l.price * l.qty) : '—' }}</td>
               </tr>
             </tbody>

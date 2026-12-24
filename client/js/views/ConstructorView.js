@@ -2103,8 +2103,7 @@ export default {
           <!-- После обновления страницы открылся несохранённый вариант — тихой строкой у «Сохранить», а не плашкой над ценой -->
           <p v-if="draftRestored && !multiSave" class="draft-note" title="Страницу обновили до сохранения — открыт последний несохранённый вариант этого расчёта">↺ не сохранено
             <button type="button" class="link-btn" @click="dropDraft">вернуть сохранённый</button></p>
-          <div v-if="(orderId || (calcId && !multiSave)) && !orderLocked" class="save-box__more">
-            <button v-if="orderId" class="link-btn" @click="saveAndBack" :disabled="!result || saving">Сохранить и вернуться к заказу</button>
+          <div v-if="calcId && !multiSave && !orderLocked" class="save-box__more">
             <button v-if="calcId && !multiSave" class="link-btn" @click="saveAsNew" :disabled="saving" title="Сохранить как новый расчёт, этот не меняется">Сохранить копией</button>
           </div>
           <p v-if="saveMsg" class="alert" :class="saveOk ? 'alert--ok' : 'alert--error'">{{ saveMsg }}</p>
@@ -2116,6 +2115,7 @@ export default {
                 <span class="stage-spec__ico" v-html="SPEC_ICONS.bom"></span>
               </button>
             <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" aria-label="Чертёж на печать" title="Чертёж на печать — отдельно от КП, без цен: виды с размерами, сечения профилей, система, цвет, заполнение, фурнитура. Несколько изделий расчёта — все на одном чертеже, компактно"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 7V2H15V7M5 14H2V7H18V14H15M5 11H15V18H5Z"/></svg></button>
+            <button v-if="mayOpenWorkOrder" type="button" class="btn btn--sm btn--ghost qc-open-order" @click="openWorkOrder" :disabled="saving || (!workOrderReadOnly && (!result || busy || stale)) || (workOrderReadOnly && !workOrderId)" :title="workOrderReadOnly ? 'Открыть заказ без изменений' : 'Сохранить изделие в выбранном или новом заказе и открыть его'"><ico n="arrow"/> В заказ</button>
             <button class="btn btn--sm" @click="save()" :disabled="!result || saving || (orderLocked && !multiSave)"
                     :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? (dealer ? 'Заказ уже отправлен' : 'Заказ закрыт замком — снимите замок в заказе') : null">Сохранить</button>
             </div>
@@ -8187,7 +8187,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       } else items = [dwgItem(meta.name, result.value)];
       const od = objDraft() || {};
       try {
-        localStorage.setItem(scoped('drawing.draft'), JSON.stringify({ ts: new Date().toISOString(), manager: auth.user?.name || '', client: od.client || '', address: od.address || '', items }));
+        localStorage.setItem(scoped('drawing.draft'), JSON.stringify({ ts: new Date().toISOString(), sourceCalc: route.fullPath, workOrderId: !multi && savedName === meta.name ? kpOrder() : null, manager: auth.user?.name || '', client: od.client || '', address: od.address || '', items }));
       } catch {
         win?.close();
         saveOk.value = false;
@@ -8255,7 +8255,11 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
      */
     async function saveTarget(target) {
       if (target === 'new') {
-        return (await capi.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data.id;
+        const created = (await capi.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data;
+        // Повтор сохранения после сбоя записи изделия — в тот же заказ.
+        meta.order_id = created.id;
+        orders.value = [{ id: created.id, number: created.number, status: created.status || dealStatus.value, is_object: created.is_object ?? (objNew.value ? 1 : 0), discount_pct: created.discount_pct ?? 0, client_id: created.client_id ?? dealClient.value?.id ?? null, client_name: created.client?.name || dealClient.value?.name || '', client_phone: created.client?.phone || dealClient.value?.phone || '' }, ...orders.value];
+        return created.id;
       }
       if (target) {
         // у существующего заказа — статус и (если не было) контрагент
@@ -8269,6 +8273,21 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         }
       }
       return target;
+    }
+
+    const mayOpenWorkOrder = computed(() => !dealer && (can('orders') || ((orderId.value || calcHome.value) && can('orders.view'))));
+    const workOrderReadOnly = computed(() => orderLocked.value || !can('orders'));
+    const workOrderId = computed(() => orderId.value || calcHome.value || lockOrderId.value);
+    function openWorkOrder() {
+      if (saving.value || !mayOpenWorkOrder.value) return;
+      // Замок и право только просмотра: переход без записи.
+      if (workOrderReadOnly.value) {
+        const id = workOrderId.value;
+        if (id) router.push(P('/orders/' + id));
+        return;
+      }
+      if (!orderId.value && !meta.order_id) meta.order_id = 'new';
+      return save(false, true);
     }
 
     async function save(asNew = false, back = false) {
@@ -8328,7 +8347,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         const edited = savedJson !== JSON.stringify(c.value) || savedName !== meta.name;
         draftBase = hashStr(savedJson);
         draftRestored.value = false;
-        if (!edited && (back || (target && !orderId.value))) {
+        if (!edited && target && (back || !orderId.value)) {
           router.push(P(`/orders/${target}`));
           return;
         }
@@ -9341,7 +9360,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, mirrorAll, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
       select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty,
-      save: () => save(false), saveAsNew: () => save(true), saveAndBack: () => save(false, true),
+      mayOpenWorkOrder, workOrderReadOnly, workOrderId, openWorkOrder, save: () => save(false), saveAsNew: () => save(true),
       ITEM_NAMES, rowHold, prods, prodIdx, strip, stripOn, stripList, multiSave, multiTotal, saveStep, adding, switchProd, addProd, dupProd, removeProd,
     };
   },

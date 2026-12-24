@@ -89,11 +89,11 @@ export default {
         </stage-bar>
 
         <!-- Паспорт: что видно — то и правится -->
-        <div class="ov-pass">
+        <div class="ov-pass ov-pass--compact">
           <div class="ov-cell ov-cell--client" :class="{ 'is-needed': !o.client }">
             <span class="ov-k">Клиент</span>
             <div v-if="o.client" class="ov-v ov-client">
-              <span class="ov-ava">{{ initials(o.client.name) }}</span>
+              
               <router-link :to="'/clients/' + o.client.id" class="ov-ellip" :title="o.client.name">{{ o.client.name }}</router-link>
               <button v-if="canTerms" type="button" class="ov-ib ov-ib--xs" :class="{ 'is-on': pickClient }" title="Сменить клиента" @click="pickClient = !pickClient"><ico n="chev"/></button>
             </div>
@@ -241,16 +241,17 @@ export default {
               <div class="ov-item__body">
                 <div class="ov-item__title">
                   <router-link :to="'/orders/' + o.id + '/items/' + it.id">{{ i + 1 }}. {{ it.name }}</router-link>
-                  <em v-if="matTag(it.snapshot)" class="mat-tag" :class="matTag(it.snapshot) === 'ALU' ? 'mat-tag--alu' : 'mat-tag--pvc'" :title="matTag(it.snapshot) === 'ALU' ? 'Алюминий' : 'ПВХ-профиль'">{{ matTag(it.snapshot) }}</em>
-                  <span class="ov-qty" :class="{ 'is-many': +it.quantity > 1 }" title="Количество">{{ num(+it.quantity || 1, 0) }} шт</span>
-                  <span v-if="it.snapshot?.description?.size" class="ov-faint">{{ it.snapshot.description.size }}</span>
+                  <span class="ov-size-qty"><b>{{ itemSize(it) || '—' }}</b><span class="ov-qty" title="Количество">{{ num(+it.quantity || 1, 0) }} шт</span><span v-if="itemArea(it) !== null" class="ov-area" :title="+it.quantity > 1 ? 'Площадь всех единиц позиции' : 'Площадь изделия'">{{ num(itemArea(it), 2) }} м²</span></span>
                   <button v-if="it.snapshot?.warnings?.length" type="button" class="ov-warn" :aria-expanded="!!warnOpen[it.id]"
                           @click="warnOpen[it.id] = !warnOpen[it.id]"><ico n="warn"/>{{ it.snapshot.warnings.length }} {{ plural(it.snapshot.warnings.length, 'замечание', 'замечания', 'замечаний') }}</button>
                 </div>
-                <dl v-if="it.snapshot" class="ov-spec">
-                  <template v-for="(label, k) in DESC" :key="k"><div v-if="k !== 'size' && it.snapshot.description[k] && (k !== 'weight' || show.weight) && (k !== 'thermal' || show.thermal)">
-                    <dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></div></template>
+                <dl v-if="it.snapshot" class="ov-spec ov-spec--compact">
+                  <div v-if="it.snapshot.description?.system || it.snapshot.system?.name || it.snapshot.description?.color"><dt>Профиль</dt><dd><b>{{ it.snapshot.system?.name || it.snapshot.description?.system }}</b><template v-if="it.snapshot.description?.color"> · {{ it.snapshot.description.color }}</template></dd></div>
+                  <div v-if="it.snapshot.description?.glass"><dt>Стеклопакет</dt><dd>{{ it.snapshot.description.glass }}</dd></div>
+                  <div v-if="it.snapshot.description?.hardware"><dt>Фурнитура</dt><dd>{{ itemHardware(it).short }}<span v-if="itemHardware(it).more"> · ещё {{ itemHardware(it).more }}</span></dd></div>
+                  <div><dt>Деление</dt><dd>{{ it.snapshot.description?.splits || '—' }}</dd></div>
                 </dl>
+                <details v-if="itemDetails(it).length" class="ov-item-detail"><summary>Подробнее</summary><dl class="ov-spec ov-spec--compact"><div v-for="x in itemDetails(it)" :key="x.label"><dt>{{ x.label }}</dt><dd>{{ x.value }}</dd></div></dl></details>
                 <ul v-if="warnOpen[it.id]" class="ov-warns"><li v-for="(w, j) in it.snapshot.warnings" :key="j">{{ w }} <a v-for="link in settingsFor(w,it)" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener" @click.stop>{{link.label}} ↗</a></li></ul>
               </div>
               <div class="ov-item__price">
@@ -755,6 +756,10 @@ export default {
           return null;
       }
     });
+    const itemSize = (it) => it.snapshot?.description?.size || (it.snapshot?.geometry?.width && it.snapshot?.geometry?.height ? it.snapshot.geometry.width + ' × ' + it.snapshot.geometry.height + ' мм' : '');
+    const itemArea = (it) => { const g = it.snapshot?.geometry; const n = +(it.snapshot?.totals?.area_m2 ?? 0) || (+g?.width * +g?.height / 1e6); return n > 0 ? n * (+it.quantity || 1) : null; };
+    const itemHardware = (it) => { const parts = String(it.snapshot?.description?.hardware || '').split(';').map(s => s.trim()).filter(Boolean); return {short: parts.slice(0, 2).join('; '), more: Math.max(0, parts.length - 2)}; };
+    const itemDetails = (it) => { const d = it.snapshot?.description || {}; return [itemHardware(it).more && {label:'Фурнитура',value:d.hardware}, ...['lam','extras','weight','thermal'].filter(k => d[k] && (k !== 'weight' || show.weight) && (k !== 'thermal' || show.thermal)).map(k=>({label:DESC[k],value:d[k]}))].filter(Boolean); };
     const canCost = computed(() => can('cost'));
     // Удалить заказ и менять изделия под замком нельзя; оплаты — можно
     const mayDelete = computed(() => can('orders.delete'));
@@ -863,7 +868,7 @@ export default {
       }
     }
 
-    return { matTag, dwgItems, openDrawing, glazeVal, glazeIn, dtm, dOpen, dchgShow, dchgOpen, dchg, dBusy, dchgTitle, dealerReturn, dealerDecline,
+    return { itemSize, itemArea, itemHardware, itemDetails, matTag, dwgItems, openDrawing, glazeVal, glazeIn, dtm, dOpen, dchgShow, dchgOpen, dchg, dBusy, dchgTitle, dealerReturn, dealerDecline,
       kitSum, kitEdit, canPick, kitPick, kitFree, kitBusy, openKitPick, addKitArt, addKitFree, saveKit, removeKit, pickKit, qtyText,
       canDelete, mayDelete, canCalc, canPay, locked, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost, canDealers: computed(() => can('users')),

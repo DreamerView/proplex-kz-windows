@@ -190,9 +190,15 @@ export default {
                     <td class="c ctl-upd__chk"><input type="checkbox" :value="c.id" v-model="upd.ids" :disabled="!!updWhy(c) && !c.offer" :aria-label="c.name"></td>
                     <td><span class="ctl-name"><span class="ctl-dot" :class="{ 'is-on': c.online }"></span><b>{{ c.name }}</b><small>{{ c.domain || c.code }}</small></span>
                       <small v-if="updWhy(c)" class="ctl-upd__why">{{ updWhy(c) }}</small>
-                      <span v-if="updOld(c)" class="ctl-upd__once">
+                      <span v-if="updForce(c)" class="ctl-upd__once">
                         <small v-if="updSync(c)" class="text-ok">команда установки отправлена — фирма получит её при следующей связи (до 5 минут)</small>
-                        <button v-else class="btn btn--xs" :disabled="busy || !d.release.sha" @click="syncOnce(c)">{{ 'Установить ' + (d.release.label ? 'V ' + d.release.label : ver(d.release)) + ' один раз' }}</button>
+                        <span v-else-if="syncAsk === c.id" class="ctl-upd__ask" role="alertdialog" :aria-label="'Установить версию на ' + c.name">
+                          <b>Установить на {{ c.name }} ({{ c.domain }}) версию {{ ver(d.release) }} без запроса сотрудникам фирмы?</b>
+                          <small>Перед заменой делается резервная копия. Программа у фирмы будет недоступна 1–3 минуты.<template v-if="c.protocol < 4"> Это нужно один раз: дальше фирма получает обновления по вашему разрешению.</template></small>
+                          <span class="btn-row"><button class="btn btn--xs" :disabled="busy" @click="syncOnce(c)">Да, установить</button>
+                            <button class="btn btn--xs btn--ghost" :disabled="busy" @click="syncAsk = 0">Отмена</button></span>
+                        </span>
+                        <button v-else class="btn btn--xs" :class="{ 'btn--ghost': c.protocol >= 4 }" :disabled="busy || !d.release.sha" @click="syncAsk = c.id">{{ 'Установить ' + (d.release.label ? 'V ' + d.release.label : ver(d.release)) + (c.protocol < 4 ? ' один раз' : ' без согласия фирмы') }}</button>
                       </span></td>
                     <td class="c">{{ c.last_seen_at ? ver(c) : '—' }}<small v-if="c.version" class="ctl-sub">сборка {{ c.version }}<template v-if="c.sha"> · {{ c.sha }}</template></small></td>
                     <td class="c"><template v-if="c.offer"><span class="text-ok">{{ c.offer.label ? 'V ' + c.offer.label : c.offer.sha }}</span><small class="ctl-sub">ждёт фирму с {{ dtm(c.offer.created_at) }}</small></template>
@@ -206,7 +212,7 @@ export default {
             <div class="btn-row">
               <button class="btn btn--sm" :disabled="busy || !updCan.length || !upd.sha || !d.release.sha && updVer && updVer.now" @click="sendOffer">Разрешить обновление · {{ updCan.length }}</button>
               <button class="btn btn--sm btn--ghost" :disabled="busy || !updOff.length" @click="dropOffer">Отозвать разрешение · {{ updOff.length }}</button>
-              <small class="muted ctl-hint">Галочка — только тем, кому даёте версию; остальные её не увидят. Фирме со старой программой версию один раз ставят кнопкой в её строке — без согласия фирмы.</small>
+              <small class="muted ctl-hint">Галочка — только тем, кому даёте версию; остальные её не увидят. Кнопка «Установить…» в строке фирмы ставит версию WIN без согласия фирмы (фирме со старой программой — один раз).</small>
             </div>
             <div v-if="upd.skipped.length" class="alert alert--error ctl-upd__skip"><b>Не выдано:</b>
               <span v-for="x in upd.skipped" :key="x.id">{{ x.name }} — {{ x.why }}</span></div>
@@ -663,17 +669,21 @@ export default {
       if (v && v.build && +c.version > v.build) return 'у фирмы версия новее';
       return '';
     };
-    /** Фирма со старой программой (до версии 248): разрешение она не поймёт, но версию ей можно поставить командой владельца. */
-    const updOld = (c) => !['deleting', 'deleted'].includes(c.status) && !!c.last_seen_at && c.site_ok && c.protocol > 0 && c.protocol < 4;
+    /**
+     * Фирме можно поставить версию WIN командой владельца, без согласия фирмы: сайт на связи, адрес подтверждён, версия не та, что на WIN.
+     * Фирме со старой программой (до версии 248) это нужно один раз — разрешение она не поймёт.
+     */
+    const updForce = (c) => !['deleting', 'deleted'].includes(c.status) && !!c.last_seen_at && c.site_ok && c.protocol > 0
+      && c.sha !== String(d.value?.release?.sha || '').slice(0, 7);
+    /** Фирма, у которой спрашивается подтверждение установки (подтверждение — в строке, без окна браузера). */
+    const syncAsk = ref(0);
     /** Команда установки версии уже ждёт эту фирму. */
     const updSync = (c) => (d.value?.tasks || []).some((t) => t.copy_id === c.id && t.kind === 'sync_version' && ['queued', 'sent', 'running'].includes(t.status));
-    /** Один раз поставить фирме со старой программой версию WIN (та же команда, что в карточке фирмы → «Команды»). */
+    /** Поставить фирме версию WIN (та же команда, что в карточке фирмы → «Команды»); вызывается после подтверждения в строке. */
     async function syncOnce(c) {
       const sha = String(d.value.release.sha || '').slice(0, 7);
-      if (!sha) return;
-      if (!confirm('Установить на ' + c.name + ' (' + c.domain + ') версию ' + ver(d.value.release) + ' (' + sha + ') без запроса сотрудникам фирмы?\n\n'
-        + 'Это нужно один раз: после установки фирма будет получать обновления только по вашему разрешению.\n'
-        + 'Перед заменой делается резервная копия. Программа у фирмы будет недоступна 1–3 минуты — предупредите её.')) return;
+      if (!sha || syncAsk.value !== c.id) return;
+      syncAsk.value = 0;
       await act(() => api.copyCommand(c.id, { kind: 'sync_version', sha }), 'Команда отправлена: «' + c.name + '» установит версию при следующей связи (до 5 минут). Результат — в «Последние задачи»', false);
     }
     const updCan = computed(() => (d.value?.data || []).filter((c) => upd.value?.ids.includes(c.id) && !updWhy(c)));
@@ -815,7 +825,7 @@ export default {
     return { allHw,hwList,shownGroups,availableGroups,toggleBrand,availableProfiles,soleAdmin,account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, keyBox, keyData, keyText, clientText, askKey, issueKey, closeKey, copyKey, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
       FILTERS, flt, find, counts, rows, freeSites, pickSite, setAccess, payMonths, openTask, lockNote, waiting, taskSum, dtm, num,
       head, tone, statusText, statusPill, short, seatCls, mb, ago, old, remindKind, canCmd, date, money,
-      OFFER_ST, upd, ver, updVersions, updVer, updWhy, updOld, updSync, syncOnce, updCan, updOff, updAll, updToggleAll, offered, startUpd, sendOffer, dropOffer };
+      OFFER_ST, upd, ver, updVersions, updVer, updWhy, updForce, updSync, syncAsk, syncOnce, updCan, updOff, updAll, updToggleAll, offered, startUpd, sendOffer, dropOffer };
   },
 };
 

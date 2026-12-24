@@ -35,7 +35,7 @@ export default {
     <div v-else class="ov">
       <header class="ov-head ov-sheet">
         <div class="ov-top">
-          <router-link :to="['production','ready','installing','done'].includes(o.status) ? '/orders' : '/orders?tab=drafts'" class="ov-ib ov-back" title="К списку заказов"><ico n="back"/></router-link>
+          <router-link :to="isWork ? '/orders' : '/orders?tab=drafts'" class="ov-ib ov-back" title="К списку заказов"><ico n="back"/></router-link>
           <h2 class="ov-title" :title="o.number">{{ String(o.number).startsWith('Ч-') ? 'Черновик · ' + o.number.slice(-4).toUpperCase() : 'Заказ ' + shortNo(o.number) }}</h2>
           <span class="ov-faint">от {{ date(o.created_at) }}</span>
           <!-- Замок заказа: закрыт — состав и цены не меняются (сервер не даст), снять может тот, кто ведёт заказы -->
@@ -48,6 +48,9 @@ export default {
             <i class="dot" :class="'dot--' + tone[o.status]"></i><span>{{ statuses[o.status] || o.status }}</span><ico n="chev"/>
             <select :value="o.status" :disabled="!canEdit" @change="setStatus">
               <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option></select></label>
+          <!-- Черновик → действующий заказ: получает номер и переходит в «Рабочие» -->
+          <button v-if="canEdit && !isWork && o.status !== 'lost'" type="button" class="btn btn--ghost btn--sm ov-towork"
+                  title="Перевести в рабочие: заказ получит номер и перейдёт из черновиков в список рабочих заказов" @click="patch({ to_work: true })">В рабочие →</button>
           <span class="ov-sp"></span>
           <nav v-if="o.items.length" class="ov-tools" aria-label="Работа с заказом">
             <router-link :to="'/orders/' + o.id + '/kp'" title="Коммерческое предложение">КП</router-link>
@@ -677,6 +680,8 @@ export default {
     const canEdit = computed(() => can('orders'));
     // ----- Замок: состав, цены, скидка, клиент и адрес не меняются; статус, даты, оплаты, документы — можно -----
     const locked = computed(() => !!o.value?.locked_at);
+    /** В «Рабочих»: с этапа «В производстве» или переведён вручную. */
+    const isWork = computed(() => ['production', 'ready', 'installing', 'done'].includes(o.value?.status) || !!o.value?.accepted_at);
     const canLock = computed(() => can('orders'));
     /** Условия сделки (клиент, адрес, скидка, доп. услуги, налог) — правит тот, кто ведёт заказы, пока заказ не под замком. */
     const canTerms = computed(() => canEdit.value && !locked.value);
@@ -889,7 +894,7 @@ export default {
 
     return { itemSize, itemArea, itemDivision, itemHardware, itemDetails, matTag, dwgItems, openDrawing, glazeVal, glazeIn, dtm, dOpen, dchgShow, dchgOpen, dchg, dBusy, dchgTitle, dealerReturn, dealerDecline,
       kitSum, kitEdit, canPick, kitPick, kitFree, kitBusy, openKitPick, addKitArt, addKitFree, saveKit, removeKit, pickKit, qtyText,
-      canDelete, mayDelete, canCalc, canPay, locked, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
+      canDelete, mayDelete, canCalc, canPay, locked, isWork, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost, canDealers: computed(() => can('users')),
       o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, sections, SECTIONS,
       objTexts, termsOpen, sched, termsSum, addRiskReserve, pctText, setObject, TERM_FIELDS, TERM_SRC, termErr, termEls, termVal, termInput, takeTerm, termBlur, saveTerm, hasInstall,

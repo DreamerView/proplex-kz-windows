@@ -221,7 +221,8 @@ final class Orders
         }
     }
 
-    public static function writeFields(int $id, array $fields): void
+    /** $number — выдать номер сейчас (заказ переводят в рабочие), не дожидаясь производства. */
+    public static function writeFields(int $id, array $fields, bool $number = false): void
     {
         if (($fields['status']??'')==='production') self::checkAluRelease($id);
         $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($fields)));
@@ -233,7 +234,7 @@ final class Orders
             }
             Database::pdo()->prepare('UPDATE ' . self::t('orders') . " SET $set WHERE id = ?")->execute([...$args, $id]);
         };
-        if (self::numbered($fields['status'] ?? '')) self::withNumber($write);
+        if ($number || self::numbered($fields['status'] ?? '')) self::withNumber($write);
         else $write(null);
     }
 

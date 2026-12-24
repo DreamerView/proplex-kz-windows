@@ -604,6 +604,27 @@ final class CrmController
             return self::order($r, $p) + ['refresh' => $res];
         }
         $d = self::cleanOrder($in);
+        // Перевод в рабочие вручную: кнопкой (to_work) или сменой этапа с «Черновика». Заказ получает номер и показывается
+        // в «Рабочих»; этап дальше идёт как обычно. to_work = false или этап снова «Черновик» — назад в черновики (номер остаётся).
+        $toWork = false;
+        if (array_key_exists('to_work', $in)) {
+            if (!empty($in['to_work'])) {
+                if ($before['status'] === 'lost' && !isset($d['status'])) throw new HttpException('Заказ в отказе — сначала верните его на рабочий этап', 422);
+                $toWork = true;
+            } elseif (\App\Orders::numbered((string)$before['status'])) {
+                throw new HttpException('Заказ уже в производстве — в черновики его не вернуть', 422);
+            } else {
+                $d['accepted_at'] = null;
+            }
+        } elseif (isset($d['status']) && $before['status'] === 'draft' && !in_array($d['status'], ['draft', 'lost'], true)) {
+            $toWork = true;
+        } elseif (isset($d['status']) && $d['status'] === 'draft' && !empty($before['accepted_at'])) {
+            $d['accepted_at'] = null;
+        }
+        if ($toWork) {
+            if (empty($before['accepted_at'])) $d['accepted_at'] = date('Y-m-d H:i:s');
+            if ($before['status'] === 'draft' && !isset($d['status'])) $d['status'] = 'new';
+        }
         // Стал объектом, а скидки нет — скидка объектов из настроек, но только пока сделка не началась (см. objAutoDiscount).
         // Свою скидку не трогаем; прислали discount_pct (заказ спросил «применить скидку?») — как прислали.
         if (!empty($d['is_object']) && empty($before['is_object']) && !array_key_exists('discount_pct', $d)
@@ -632,14 +653,14 @@ final class CrmController
             $d['change_fee'] = null;
         }
         if ($d) {
-            \App\Orders::writeFields($id, $d);
+            \App\Orders::writeFields($id, $d, $toWork);
             if (isset($d['status'])) \App\Orders::onStatus($id, (string)$before['status'], (string)$d['status']);
             $other = array_diff(array_keys($d), ['status']);
             if ($other) {
                 $names = ['discount_pct' => 'скидка', 'extra_price' => 'доп. услуги', 'tax_pct' => 'налог', 'client_id' => 'клиент', 'measure_date' => 'дата замера',
                     'install_date' => 'дата монтажа', 'object_address' => 'адрес', 'manager' => 'менеджер', 'manager_id' => 'менеджер', 'notes' => 'заметки', 'is_object' => 'объектовый',
                     'pay_schedule' => 'график оплаты', 'obj_warranty' => 'гарантия объекта', 'obj_risks' => 'риски объекта',
-                    'pickup_date' => 'дата самовывоза', 'pickup_time' => 'время самовывоза', 'pay_note' => 'оплата: примечание', 'sent_at' => 'заказ дилера принят без отправки',
+                    'pickup_date' => 'дата самовывоза', 'pickup_time' => 'время самовывоза', 'pay_note' => 'оплата: примечание', 'sent_at' => 'заказ дилера принят без отправки', 'accepted_at' => 'перевод в рабочие',
                     'ready_estimate' => 'готовность (ориентир)', 'glaze_sash' => 'растахозить', 'glaze_fixed' => 'запакетить', 'change_state' => 'изменение заказа дилера', 'change_fee' => 'доплата за изменение заказа'];
                 $diff = \App\Audit::diff($before, array_intersect_key($d, array_flip($other)));
                 if ($diff) \App\Audit::log('orders', $id, 'update', 'Изменено: ' . implode(', ', array_unique(array_map(fn($k) => $names[$k] ?? $k, array_keys($diff)))), $diff, $id);

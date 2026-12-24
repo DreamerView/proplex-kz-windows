@@ -89,7 +89,7 @@ export default {
           <thead><tr><th>№</th><th class="c">Создан</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c" title="Материал изделий заказа: ALU — алюминий, ПВХ — пластик">Тип</th><th class="c">Изд.</th><th class="c">м²</th><th class="c">Сумма</th><th class="c">Оплачено</th><th class="c">Остаток</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
           <tbody>
             <template v-for="o in visible" :key="o.id">
-            <tr tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: копия, замок, печать'"
+            <tr tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: ' + (drafts ? 'в рабочие, ' : '') + 'копия, замок, печать'"
                 :class="{ 'is-lost': o.status === 'lost', 'is-menu': menu && menu.o.id === o.id, 'is-busy': busy === o.id }"
                 @click="go($event, o)" @auxclick="$event.button === 1 && openTab('/orders/' + o.id)" @keydown.enter.self="go($event, o)" @contextmenu="openMenu($event, o)">
               <td class="ord-t__no"><button type="button" class="ord-x__tg" :class="{ 'is-open': open[o.id] }" :aria-expanded="!!open[o.id]"
@@ -184,11 +184,13 @@ export default {
     const route = useRoute();
     const router = useRouter();
     const allOrders = ref([]), calculations = ref([]), calcError = ref('');
-    const working = s => ['production','ready','installing','done'].includes(s);
-    const drafts = ref(route.query.status ? !working(route.query.status) : route.query.stage
+    // Рабочие: с этапа «В производстве» или переведённые вручную (accepted_at) — кнопкой либо сменой этапа с «Черновика»
+    const workingSt = s => ['production','ready','installing','done'].includes(s);
+    const working = o => workingSt(o.status) || !!o.accepted_at;
+    const drafts = ref(route.query.status ? !workingSt(route.query.status) : route.query.stage
       ? ['sale','deal','lost'].includes(route.query.stage) : route.query.tab === 'drafts');
-    const orders = computed(() => allOrders.value.filter(o => working(o.status) !== drafts.value));
-    const workCount = computed(() => allOrders.value.filter(o => working(o.status)).length);
+    const orders = computed(() => allOrders.value.filter(o => working(o) !== drafts.value));
+    const workCount = computed(() => allOrders.value.filter(o => working(o)).length);
     const draftCount = computed(() => allOrders.value.length - workCount.value + calculations.value.length);
     const loose = computed(() => {
       if (!drafts.value || objOnly.value || dealerSel.value || status.value || stage.value || view.value) return [];
@@ -281,7 +283,9 @@ export default {
     });
 
     function setStage(k) {
-      if (k) drafts.value = ['sale','deal','lost'].includes(k);
+      // Этап есть в открытой папке (например, переведённые в рабочие «Новые заявки») — папку не меняем
+      const st = k && stages.value.find((x) => x.k === k);
+      if (k && !(st && orders.value.some((o) => st.statuses.includes(o.status)))) drafts.value = ['sale','deal','lost'].includes(k);
       stage.value = k; status.value = ''; view.value = ''; }
     function setView(k) { view.value = k; stage.value = ''; status.value = ''; }
     function resetFilter() { view.value = ''; stage.value = ''; status.value = ''; objOnly.value = false; dealerSel.value = ''; }
@@ -390,7 +394,11 @@ export default {
         { key: 'tab', label: 'Открыть в новой вкладке', icon: 'ext' },
       ];
       if (can('orders')) {
-        out.push({ sep: true }, { key: 'copy', label: 'Создать копию', icon: 'copy', hint: 'новый номер, те же изделия и цены' });
+        out.push({ sep: true });
+        // Черновик → действующий заказ: получает номер и переходит в «Рабочие»; до производства можно вернуть
+        if (!working(o) && o.status !== 'lost') out.push({ key: 'work', label: 'Перевести в рабочие', icon: 'send', hint: 'заказ получит номер и перейдёт в «Рабочие»' });
+        else if (o.accepted_at && !workingSt(o.status)) out.push({ key: 'unwork', label: 'Вернуть в черновики', icon: 'back', hint: 'номер заказа сохранится' });
+        out.push({ key: 'copy', label: 'Создать копию', icon: 'copy', hint: 'новый номер, те же изделия и цены' });
         out.push(o.locked_at
           ? { key: 'unlock', label: 'Снять замок', icon: 'unlock', hint: lockTitle(o) }
           : { key: 'lock', label: 'Закрыть замком', icon: 'lockf', hint: 'состав и цены не будут меняться' });
@@ -406,6 +414,7 @@ export default {
       if (it.key === 'open') router.push('/orders/' + o.id);
       else if (it.key === 'tab') openTab('/orders/' + o.id);
       else if (it.key === 'copy') copyOrder(o);
+      else if (it.key === 'work' || it.key === 'unwork') setWork(o, it.key === 'work');
       else if (it.key === 'lock' || it.key === 'unlock') setLock(o, it.key === 'lock');
       // окно открывается сразу в обработчике щелчка — иначе Safari / iPad его не пустят
       else if (it.key === 'kp') openTab('/orders/' + o.id + '/kp?print=1');
@@ -419,6 +428,18 @@ export default {
       try {
         const r = await api.copyOrder(o.id);
         router.push('/orders/' + (r.data?.id ?? r.id));
+      } catch (e) { actErr.value = e.message; } finally { busy.value = null; }
+    }
+    /** Черновик → рабочий заказ (или назад): строка сразу переезжает в другую папку. */
+    async function setWork(o, on) {
+      if (busy.value) return;
+      busy.value = o.id;
+      actErr.value = '';
+      try {
+        const d = (await api.updateOrder(o.id, { to_work: on })).data || {};
+        if ('accepted_at' in d) Object.assign(o, { accepted_at: d.accepted_at, status: d.status, status_label: d.status_label, number: d.number });
+        else await load();
+        flash(on ? 'Заказ № ' + shortNo(o.number) + ' переведён в рабочие' : 'Заказ № ' + shortNo(o.number) + ' возвращён в черновики');
       } catch (e) { actErr.value = e.message; } finally { busy.value = null; }
     }
     async function setLock(o, on) {

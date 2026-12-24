@@ -139,6 +139,9 @@ export const api = {
   // Ручное обновление: проверить (версия на GitHub, что нового) и откатить последнее
   updateCheck: () => request('GET', '/system/update/check'),
   updateRollback: () => request('POST', '/system/update/rollback', {}),
+  // Копия фирмы: версия, которую разрешил поставить владелец программы — что нового и «Обновить»
+  updateOffer: () => request('GET', '/system/update/offered'),
+  updateOffered: (sha) => request('POST', '/system/update/offered', { sha }),
   restoreFile: (file) => upload('/system/restore', file),
   // Архив заказов в PDF
   archive: () => request('GET', '/archive'),
@@ -155,6 +158,9 @@ export const api = {
   copyRemind: (id) => request('POST', `/control/copies/${id}/remind`, {}),
   deleteCopy: (id, data) => request('POST', `/control/copies/${id}/delete`, data),
   cancelCtlTask: (id) => request('POST', `/control/tasks/${id}/cancel`, {}),
+  // Обновления фирм: разрешить выбранным фирмам версию, отозвать разрешение
+  offerCopies: (data) => request('POST', '/control/offers', data),
+  withdrawOffers: (copies) => request('POST', '/control/offers/withdraw', { copies }),
   restoreBackup: (name) => request('POST', `/system/restore?name=${encodeURIComponent(name)}`, {}),
   // Мастер установки
   installStatus: () => request('GET', '/install/status'),

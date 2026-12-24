@@ -28,8 +28,37 @@ trait OwnerOperations
             'paid_until' => $c['paid_until'] ?: null, 'grace_days' => (int)$c['grace_days'],
             'status' => $c['status'] === 'suspended' ? 'suspended' : 'active',
             'notice' => (string)($c['notice'] ?? ''), 'contact' => (string)Env::get('CONTROL_CONTACT', ''),
+            // Версия, которую владелец разрешил поставить («Обновления фирм»): фирма видит её и обновляется сама
+            'update' => self::offerFor((int)$c['id']),
             'issued_at' => date('c'),
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /** Действующее разрешение на обновление для копии — то, что уходит ей в лицензии (null — нет). */
+    public static function offerFor(int $copyId): ?array
+    {
+        try {
+            $q = Database::pdo()->prepare('SELECT * FROM ' . self::t('ctl_offers') . " WHERE copy_id = ? AND status = 'offered' ORDER BY id DESC LIMIT 1");
+            $q->execute([$copyId]);
+            $o = $q->fetch();
+        } catch (\PDOException) {
+            return null; // панель ещё не обновила базу (204)
+        }
+        if (!$o) return null;
+        return ['sha' => (string)$o['sha'], 'build' => $o['build'] !== null ? (int)$o['build'] : null, 'label' => $o['label'], 'date' => $o['released_on'],
+            'title' => $o['title'], 'note' => $o['note'], 'offered_at' => $o['created_at']];
+    }
+
+    /** Копия сообщила свою версию: разрешённая установлена — разрешение закрыто отметкой «установлено». */
+    public static function offerSeen(int $copyId, string $sha7): void
+    {
+        if (!preg_match('/^[0-9a-f]{7,40}$/D', $sha7)) return;
+        try {
+            Database::pdo()->prepare('UPDATE ' . self::t('ctl_offers') . " SET status = 'installed', closed_at = NOW() WHERE copy_id = ? AND status = 'offered' AND sha LIKE ?")
+                ->execute([$copyId, $sha7 . '%']);
+        } catch (\PDOException) {
+            // таблицы ещё нет
+        }
     }
 
     /** Тело запроса /control/ping как пришло (null — из php://input; стенд без веб-сервера подставляет своё). */
@@ -58,6 +87,7 @@ trait OwnerOperations
                 . " status = IF(status = 'new', 'active', status) WHERE id = ?")
                 ->execute([json_encode($s, JSON_UNESCAPED_UNICODE), mb_substr($ver, 0, 80), !empty($s['update']['error']) ? 1 : 0,
                     $c['id']]);
+            if (is_string($s['update']['sha'] ?? null)) self::offerSeen((int)$c['id'], $s['update']['sha']);
         } else {
             $pdo->prepare('UPDATE ' . self::t('ctl_copies') . ' SET last_seen_at = NOW() WHERE id = ?')->execute([$c['id']]);
         }

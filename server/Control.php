@@ -175,15 +175,19 @@ final class Control
             try { $out[$k] = $f(); } catch (\Throwable $e) { $out[$k] = null; }
         };
         $try('version', fn() => Updater::localVersion()['version']);
+        // Номер версии «1.0.0.2» и её дата (version.json) — панель показывает их вместо номера сборки
+        $try('release', fn() => array_intersect_key(Updater::localVersion(), ['label' => 1, 'date' => 1]));
         $try('update', function () {
             $s = Updater::state();
             return ['sha' => isset($s['sha']) ? substr((string)$s['sha'], 0, 7) : null, 'error' => $s['error'] ?? null, 'at' => $s['updated_at'] ?? ($s['installed_at'] ?? null),
+                'deployed_at' => isset($s['deployed_at']) ? date('Y-m-d H:i:s', (int)$s['deployed_at']) : null,
                 'available' => $s['available'] ?? null, 'branch' => Updater::branch(), 'manual' => Updater::manual()];
         });
         $pdo = Database::pdo();
         $t = fn(string $n) => Database::table($n);
         if (Licence::managed()) {
-            $out['owner_protocol']=3;
+            // 4 — копия показывает администратору фирмы разрешённое обновление и ставит его по кнопке (Licence::offer)
+            $out['owner_protocol']=4;
             $out['ui_release']=2;
             $out['site']=parse_url((string)Env::get('APP_URL'),PHP_URL_HOST);
             $try('staff',fn()=> $pdo->query('SELECT id,login,name,role,active FROM '.$t('users')." WHERE role <> 'dealer' ORDER BY name")->fetchAll());

@@ -86,7 +86,7 @@ final class Updater
         $undo = self::snapshotToUndo();
         $m = $undo ? self::manifest($undo) : null;
         $s['installed'] = self::localVersion();
-        $s['rollback'] = $m ? ['from' => $m['from']['version'] ?? null, 'to' => $m['to']['version'] ?? null, 'at' => $m['at'] ?? null,
+        $s['rollback'] = $m ? ['from' => $m['from']['label'] ?? $m['from']['version'] ?? null, 'to' => $m['to']['label'] ?? $m['to']['version'] ?? null, 'at' => $m['at'] ?? null,
             'db_backup' => $m['db_backup'] ?? null, 'status' => $m['status'] ?? null] : null;
         return $s + ['auto' => self::offReason() === '', 'off_reason' => self::offReason(), 'can_run' => self::blockReason() === '',
             'manual' => self::manual(), 'repo' => self::repo(), 'branch' => self::branch(), 'every_min' => intdiv(self::EVERY, 60)];
@@ -239,23 +239,93 @@ final class Updater
         return (string)Env::get('UPDATE_AUTO', '1') === '0';
     }
 
-    /** Разделы README «**Версия N: заголовок.**» с пунктами «- …» → [N => ['title' => …, 'text' => пункты]], новые первыми. */
+    /**
+     * Разделы README «**Версия N: заголовок.**» (также «Версия N. заголовок» и «Версия N — заголовок») с пунктами «- …»
+     * (сразу под заголовком или через пустую строку) → [N => ['title' => …, 'text' => пункты]], новые первыми.
+     */
     public static function versions(string $readme): array
     {
         $out = [];
-        if (preg_match_all('/^\*\*Версия (\d+)(?::|[ \t]+[—–-])[ \t]+(.+?)\.?\*\*[ \t]*\r?\n((?:[ \t]*- [^\n]*(?:\n|$))*)/mu', $readme, $m, PREG_SET_ORDER)) {
+        if (preg_match_all('/^\*\*Версия (\d+)(?:[:.]|[ \t]+[—–-])[ \t]+(.+?)\.?\*\*[ \t]*\r?\n(?:[ \t]*\r?\n)?((?:[ \t]*- [^\n]*(?:\n|$))*)/mu', $readme, $m, PREG_SET_ORDER)) {
             foreach ($m as $x) $out[(int)$x[1]] ??= ['title' => trim($x[2]), 'text' => rtrim(str_replace("\r", '', $x[3]))];
         }
         krsort($out, SORT_NUMERIC);
         return $out;
     }
 
-    /** Установленная версия — наибольший номер «Версия N» в README.md программы: ['version' => N|null, 'title' => …]. */
+    /**
+     * Установленная версия: ['version' => N|null — номер сборки, наибольший «Версия N» в README.md программы, 'title' => …,
+     * 'label' => номер версии «1.0.0.2»|null, 'date' => дата версии «ГГГГ-ММ-ДД»|null] (номер и дата — из version.json).
+     */
     public static function localVersion(): array
     {
+        static $memo = null;
+        $sig = @filemtime(BASE_PATH . '/README.md') . ':' . @filemtime(BASE_PATH . '/version.json');
+        if ($memo && $memo[0] === $sig) return $memo[1];
         $v = self::versions((string)@file_get_contents(BASE_PATH . '/README.md'));
         $n = array_key_first($v);
-        return ['version' => $n, 'title' => $n === null ? null : $v[$n]['title']];
+        $out = ['version' => $n, 'title' => $n === null ? null : $v[$n]['title']] + self::release((string)@file_get_contents(BASE_PATH . '/version.json'), $n);
+        $memo = [$sig, $out];
+        return $out;
+    }
+
+    /**
+     * Номер версии и её дата из файла version.json пакета: {"version": "1.0.0.2", "build": 248, "date": "2026-12-24"}.
+     * Файл поднимают вместе с новой записью «Версия N» в README. Забыли (сборка в README новее, чем в файле) —
+     * последнее число номера растёт вместе со сборкой, дата неизвестна. Файла нет (старый пакет) — номера и даты нет.
+     * @return array{label: ?string, date: ?string}
+     */
+    public static function release(string $json, ?int $build): array
+    {
+        $j = json_decode($json, true);
+        if (!is_array($j) || !preg_match('/^\d{1,4}(\.\d{1,6}){1,3}$/D', (string)($j['version'] ?? ''))) return ['label' => null, 'date' => null];
+        $label = (string)$j['version'];
+        $date = preg_match('/^\d{4}-\d\d-\d\d$/D', (string)($j['date'] ?? '')) ? (string)$j['date'] : null;
+        $jb = (int)($j['build'] ?? 0);
+        if ($build !== null && $jb > 0 && $build > $jb) {
+            $p = explode('.', $label);
+            $p[count($p) - 1] = (string)((int)$p[count($p) - 1] + $build - $jb);
+            $label = implode('.', $p);
+            $date = null;
+        }
+        return ['label' => $label, 'date' => $date];
+    }
+
+    /** Версия словами: «V 1.0.0.2 от 24.12.2026»; номера нет (старый пакет) — «сборка 247»; ничего нет — первые знаки коммита. */
+    public static function name(array $v): string
+    {
+        if (!empty($v['label'])) {
+            $d = !empty($v['date']) && ($t = strtotime((string)$v['date'])) ? ' от ' . date('d.m.Y', $t) : '';
+            return 'V ' . $v['label'] . $d;
+        }
+        if (!empty($v['version'])) return 'сборка ' . $v['version'];
+        return !empty($v['sha']) ? substr((string)$v['sha'], 0, 7) : 'без номера';
+    }
+
+    /**
+     * Что нового в версии $sha по сравнению с установленной: разделы «Версия N» её README, которых нет здесь
+     * (как в check(), но для версии, которую разрешил владелец программы). Запоминается в storage/update/news-….json.
+     * GitHub недоступен — пустой список: обновить можно и без описания.
+     */
+    public static function news(string $sha): array
+    {
+        if (!preg_match('/^[0-9a-f]{40}$/D', $sha)) return [];
+        $local = self::versions((string)@file_get_contents(BASE_PATH . '/README.md'));
+        $f = self::dir() . '/news-' . substr($sha, 0, 12) . '.json';
+        $c = is_file($f) ? json_decode((string)file_get_contents($f), true) : null;
+        if (!is_array($c) || ($c['from'] ?? null) !== array_key_first($local)) {
+            try {
+                $remote = self::versions(self::http('https://raw.githubusercontent.com/' . self::repo() . '/' . $sha . '/README.md', 20));
+            } catch (\Throwable) {
+                return [];
+            }
+            $news = [];
+            foreach ($remote as $k => $x) if (!isset($local[$k])) $news[] = ['version' => $k] + $x;
+            $c = ['from' => array_key_first($local), 'news' => array_slice($news, 0, 30)];
+            foreach (glob(self::dir() . '/news-*.json') ?: [] as $old) @unlink($old);
+            @file_put_contents($f, json_encode($c, JSON_UNESCAPED_UNICODE), LOCK_EX);
+        }
+        return is_array($c['news'] ?? null) ? $c['news'] : [];
     }
 
     /** Ветку на GitHub отодвинули назад: «обновление» поставило бы старый код на новую базу. '' — не назад. */
@@ -277,7 +347,7 @@ final class Updater
             $s = self::state();
             $local = self::versions((string)@file_get_contents(BASE_PATH . '/README.md'));
             $n = array_key_first($local);
-            $installed = ['sha' => $s['sha'] ?? null, 'version' => $n, 'title' => $n === null ? null : $local[$n]['title'], 'deployed_at' => $s['deployed_at'] ?? null];
+            $installed = ['sha' => $s['sha'] ?? null, 'deployed_at' => $s['deployed_at'] ?? null] + self::localVersion();
             $sha = self::latestSha();
             $available = null;
             $news = [];
@@ -285,7 +355,14 @@ final class Updater
                 $remote = self::versions(self::http('https://raw.githubusercontent.com/' . self::repo() . '/' . $sha . '/README.md', 30));
                 $v = array_key_first($remote);
                 foreach ($remote as $k => $x) if (!isset($local[$k])) $news[] = ['version' => $k] + $x;
-                $available = ['sha' => $sha, 'version' => $v, 'title' => $v === null ? null : $remote[$v]['title'], 'date' => self::commitDate($sha)];
+                $rel = ['label' => null, 'date' => null];
+                try {
+                    $rel = self::release(self::http('https://raw.githubusercontent.com/' . self::repo() . '/' . $sha . '/version.json', 15), $v);
+                } catch (\Throwable) {
+                    // в той версии файла ещё нет или GitHub не ответил — без номера
+                }
+                $available = ['sha' => $sha, 'version' => $v, 'title' => $v === null ? null : $remote[$v]['title'], 'date' => self::commitDate($sha),
+                    'label' => $rel['label'], 'released' => $rel['date']];
             }
             unset($s['progress']);
             $s['checked_at'] = time();
@@ -349,7 +426,7 @@ final class Updater
             [$src, $files] = self::package($sha);
             $remote = self::versions((string)@file_get_contents($src . '/README.md'));
             $v = array_key_first($remote);
-            $to = ['sha' => $sha, 'version' => $v, 'title' => $v === null ? null : $remote[$v]['title']];
+            $to = ['sha' => $sha, 'version' => $v, 'title' => $v === null ? null : $remote[$v]['title']] + self::release((string)@file_get_contents($src . '/version.json'), $v);
             if (($d = self::downgrade($from['version'], $to['version'])) !== '') throw new \RuntimeException($d);
             // Архив неполный (сбой GitHub, обрезанная загрузка) — не ставить: файлы прошлой установки, иначе — файлы программы здесь
             $base = is_array($s['files'] ?? null) ? count($s['files']) : self::countLocal();
@@ -371,7 +448,7 @@ final class Updater
             $m['status'] = 'done';
             $m['migrations'] = $mig['applied'];
             self::writeManifest($snap, $m);
-            $msg = 'Обновлено до версии ' . ($to['version'] ?? substr($sha, 0, 7)) . ': изменено файлов ' . (count($m['replaced']) + count($m['created']))
+            $msg = 'Обновлено до версии ' . self::name($to) . ($to['label'] && $to['version'] ? ' (сборка ' . $to['version'] . ')' : '') . ': изменено файлов ' . (count($m['replaced']) + count($m['created']))
                 . ($m['deleted'] ? ', удалено ' . count($m['deleted']) : '') . ($mig['applied'] ? ', база обновлена (' . count($mig['applied']) . ')' : '')
                 . '. Копия базы перед обновлением — ' . $db . ($note !== '' ? " ($note)" : '');
             $date = ($s['available']['sha'] ?? '') === $sha ? ($s['available']['date'] ?? null) : null;
@@ -443,7 +520,7 @@ final class Updater
                 self::touchFlag('rollback');
                 $rep = Backup::restore($dbPath);
             }
-            $msg = 'Возвращена версия ' . ($m['from']['version'] ?? '?') . ' (была ' . ($m['to']['version'] ?? '?') . ')'
+            $msg = 'Возвращена версия ' . self::name(is_array($m['from'] ?? null) ? $m['from'] : []) . ' (была ' . self::name(is_array($m['to'] ?? null) ? $m['to'] : []) . ')'
                 . ($dbPath ? '; база — из копии ' . $m['db_backup'] : '') . (!empty($rep['backup']) ? '; данные на момент отката — в копии ' . $rep['backup'] : '');
             $prev = is_array($m['state'] ?? null) ? $m['state'] : [];
             self::save(array_merge($prev, ['checked_at' => time(), 'error' => null, 'available' => null,

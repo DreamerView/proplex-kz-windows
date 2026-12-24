@@ -297,6 +297,11 @@ final class Auth
             // Лицензия копии (места, оплата, «только просмотр»): free — без лицензии; панель копий — только владельцу
             'licence' => $u ? self::visibleLicence($u) : null,
             'control' => $u ? \App\Control::owner() : false,
+            // Установленная версия программы (номер, дата, сборка) — внизу меню; update_offer — обновление, которое разрешил
+            // владелец программы: видит тот, кто может его поставить («Обновления и копии»)
+            'version' => $u ? array_intersect_key(Updater::localVersion(), ['label' => 1, 'date' => 1, 'version' => 1]) : null,
+            'update_offer' => $u && empty($u['must_change_password']) && self::can('system') && ($o = Licence::offer())
+                ? ['sha' => $o['sha'], 'label' => $o['label'], 'date' => $o['date'], 'build' => $o['build']] : null,
             'dealer' => null,
         ];
     }

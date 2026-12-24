@@ -171,7 +171,9 @@ final class SystemController
         // Лицензия и связь с панелью копий (копия фирмы), архив заказов в PDF
         $isAdmin=(Auth::user()['role']??'')==='admin';
         $link = \App\Licence::managed() ? \App\Control::link() : null;
+        // managed — копия фирмы: обновления разрешает владелец программы; offer — версия, которую он разрешил поставить
         return ['migrations' => Migrator::status(), 'backups' => Backup::list(), 'db_mb' => (float)$size, 'php' => PHP_VERSION, 'update' => \App\Updater::status(),
+            'managed' => \App\Licence::managed(), 'offer' => \App\Licence::offer(),
             'licence' => $isAdmin ? \App\Licence::state() : null, 'control_link' => $isAdmin ? $link : null, 'archive' => \App\OrderArchive::stats()];
     }
 
@@ -189,6 +191,37 @@ final class SystemController
             throw new HttpException($e->getMessage(), 422);
         }
         if ($res['updated']) Audit::log('system', null, 'update', $res['message']);
+        return $res + ['status' => self::status()];
+    }
+
+    /** Что нового в версии, которую разрешил поставить владелец программы (копия фирмы). */
+    public static function offered(): array
+    {
+        $o = \App\Licence::offer();
+        return ['offer' => $o, 'news' => $o ? \App\Updater::news($o['sha']) : []];
+    }
+
+    /**
+     * Поставить версию, которую разрешил владелец программы (копия фирмы, кнопка «Обновить» у администратора фирмы).
+     * Ставится именно разрешённый коммит — тот, что показан на странице (sha в запросе): с копией базы и файлов,
+     * проверкой запуска и возвратом при ошибке (Updater::apply). После — сразу сообщить панели новую версию.
+     */
+    public static function updateOffered(Request $r): array
+    {
+        // Свежая лицензия: разрешение могли отозвать или заменить. Панель недоступна — действует сохранённая (она подписана)
+        try { \App\Control::ping(); } catch (\Throwable) { }
+        $o = \App\Licence::offer();
+        if (!$o) throw new HttpException('Разрешённого обновления нет: его отозвали или эта версия уже установлена. Обновите страницу', 409);
+        if ((string)($r->json()['sha'] ?? '') !== $o['sha']) throw new HttpException('Разрешённая версия изменилась — обновите страницу и проверьте, что ставите', 409);
+        $name = \App\Updater::name(['label' => $o['label'], 'date' => $o['date'], 'version' => $o['build'], 'sha' => $o['sha']]);
+        try {
+            $res = \App\Updater::apply($o['sha']);
+        } catch (\RuntimeException $e) {
+            Audit::log('system', null, 'update', "Обновление до $name (разрешено поставщиком программы): " . $e->getMessage());
+            throw new HttpException($e->getMessage(), 422);
+        }
+        if ($res['updated']) Audit::log('system', null, 'update', $res['message'] . ' Версию разрешил поставщик программы, установил ' . (Auth::user()['name'] ?? 'администратор'));
+        try { \App\Control::ping(); } catch (\Throwable) { }
         return $res + ['status' => self::status()];
     }
 

@@ -61,7 +61,8 @@ final class ControlController
         Control::needOwner();
         $heads = Control::heads();
         $rows = Database::pdo()->query('SELECT * FROM ' . self::t('ctl_copies') . " WHERE status <> 'deleted' ORDER BY name")->fetchAll();
-        $out = array_map(fn($c) => self::row($c, $heads), $rows);
+        $offers = self::offersByCopy();
+        $out = array_map(fn($c) => self::row($c, $heads) + ['offer' => $offers[(int)$c['id']]['active'] ?? null, 'offer_last' => $offers[(int)$c['id']]['last'] ?? null], $rows);
         $sum = ['copies' => count($out), 'online' => 0, 'late' => 0, 'soon' => 0, 'fee' => 0.0, 'readonly' => 0, 'suspended' => 0];
         foreach ($out as $c) {
             $sum['online'] += $c['online'] ? 1 : 0;
@@ -77,6 +78,8 @@ final class ControlController
             'self' => ['name' => (string)(CrmController::setting('company_name') ?: 'Эта программа'), 'stats' => Control::stats(), 'channel' => \App\Updater::branch()],
             'groups' => array_map(fn($g, $k) => ['g' => $k, 't' => $g[0]], Licence::GROUPS, array_keys(Licence::GROUPS)),
             'supports_password_change'=>self::compatibleBuild() !== null,
+            // Версия, которую можно разрешить фирмам: установленная здесь (и ранее разрешённые — выдать её же другим фирмам)
+            'release'=>self::release(), 'offer_versions'=>self::offerVersions(),
             'profiles'=>Database::pdo()->query('SELECT code,name,brand FROM '.self::t('systems').' WHERE active=1 ORDER BY brand,name')->fetchAll(),
             'hw_brands'=>self::hwBrands(),
             'permissions'=>Auth::CAPS, 'roles'=>array_map(fn($x)=>$x[0],Auth::ROLES),
@@ -122,6 +125,9 @@ final class ControlController
             'fee' => (float)$c['fee'], 'currency' => $c['currency'], 'paid_until' => $c['paid_until'], 'grace_days' => (int)$c['grace_days'], 'notice' => $c['notice'],
             'contact_name' => $c['contact_name'], 'contact_phone' => $c['contact_phone'], 'contact_email' => $c['contact_email'], 'note' => $c['note'],
             'docroot' => $c['docroot'], 'db_name' => $c['db_name'], 'version' => $s['version'] ?? null, 'ui_release'=>(int)($s['ui_release']??1), 'sha' => $sha,
+            'label' => is_string($s['release']['label'] ?? null) ? $s['release']['label'] : null, 'released' => is_string($s['release']['date'] ?? null) ? $s['release']['date'] : null,
+            'deployed_at' => $s['update']['deployed_at'] ?? null, 'protocol' => (int)($s['owner_protocol'] ?? 0),
+            'site_ok' => ($s['site'] ?? '') === $c['domain'],
             'behind' => $sha && $head ? $sha !== $head : null, 'manual' => $s['update']['manual'] ?? null, 'update_error' => (bool)$c['update_error'],
             'update_msg' => $s['update']['error'] ?? null, 'available' => $s['update']['available'] ?? null,
             'last_seen_at' => $c['last_seen_at'], 'online' => $c['last_seen_at'] && strtotime((string)$c['last_seen_at']) > time() - 900,
@@ -149,8 +155,9 @@ final class ControlController
             return $s->fetchAll();
         })();
         $stats=json_decode((string)$c['stats'],true) ?: [];
-        return ['data' => self::row($c, Control::heads()) + [
-            'staff'=>$stats['staff']??null, 'profiles'=>$stats['profiles']??null, 'protocol'=>$stats['owner_protocol']??0,
+        $offers = self::offersByCopy($id);
+        return ['data' => ['offer' => $offers[$id]['active'] ?? null, 'offers' => $offers[$id]['all'] ?? []] + self::row($c, Control::heads()) + [
+            'staff'=>$stats['staff']??null, 'profiles'=>$stats['profiles']??null,
             'payments' => $q('SELECT * FROM ' . self::t('ctl_payments') . ' WHERE copy_id = ? ORDER BY paid_on DESC, id DESC'),
             'tasks' => array_map(self::task(...), $q('SELECT id, runner, kind, status, result, created_by, created_at, started_at, finished_at FROM ' . self::t('ctl_tasks') . ' WHERE copy_id = ? ORDER BY id DESC LIMIT 30')),
             'reminders' => $q('SELECT kind, channel, note, sent_at FROM ' . self::t('ctl_reminders') . ' WHERE copy_id = ? ORDER BY id DESC LIMIT 30'),
@@ -479,6 +486,150 @@ final class ControlController
         }
         Audit::log('ctl_copies', (int)$c['id'], 'update', 'Панель копий: ' . $c['name'] . ' — команда «' . self::TASKS[$kind] . '»');
         return $res;
+    }
+
+    // ----- Обновления фирм: владелец разрешает версию, фирма ставит её сама -----
+
+    /** Версия этой программы (WIN), которую можно разрешить фирмам: sha — только если пакет установлен целиком и база обновлена. */
+    private static function release(): array
+    {
+        $v = \App\Updater::localVersion();
+        return ['sha' => self::compatibleBuild(), 'build' => $v['version'], 'label' => $v['label'], 'date' => $v['date'], 'title' => $v['title']];
+    }
+
+    /** Строка разрешения для страницы. */
+    private static function offerRow(array $o): array
+    {
+        return ['id' => (int)$o['id'], 'sha' => substr((string)$o['sha'], 0, 7), 'build' => $o['build'] !== null ? (int)$o['build'] : null, 'label' => $o['label'],
+            'date' => $o['released_on'], 'title' => $o['title'], 'note' => $o['note'], 'status' => $o['status'], 'from_version' => $o['from_version'],
+            'created_by' => $o['created_by'], 'created_at' => $o['created_at'], 'closed_at' => $o['closed_at']];
+    }
+
+    /** Разрешения по копиям: [copy_id => ['active' => действующее|null, 'last' => последнее закрытое|null, 'all' => последние 20]]. */
+    private static function offersByCopy(?int $copyId = null): array
+    {
+        try {
+            $q = Database::pdo()->prepare('SELECT * FROM ' . self::t('ctl_offers') . ($copyId ? ' WHERE copy_id = ?' : '') . ' ORDER BY id DESC LIMIT 600');
+            $q->execute($copyId ? [$copyId] : []);
+            $rows = $q->fetchAll();
+        } catch (\PDOException) {
+            return []; // база ещё не обновлена (204)
+        }
+        $out = [];
+        foreach ($rows as $o) {
+            $k = (int)$o['copy_id'];
+            $out[$k] ??= ['active' => null, 'last' => null, 'all' => []];
+            $r = self::offerRow($o);
+            if ($o['status'] === 'offered') $out[$k]['active'] ??= $r;
+            else $out[$k]['last'] ??= $r;
+            if (count($out[$k]['all']) < 20) $out[$k]['all'][] = $r;
+        }
+        return $out;
+    }
+
+    /** Версии, которые уже разрешали (новые первыми, до 8) — чтобы выдать ту же версию другой фирме, когда WIN ушёл вперёд. */
+    private static function offerVersions(): array
+    {
+        try {
+            $rows = Database::pdo()->query('SELECT sha, build, label, released_on, title FROM ' . self::t('ctl_offers') . ' ORDER BY id DESC LIMIT 300')->fetchAll();
+        } catch (\PDOException) {
+            return [];
+        }
+        $out = [];
+        foreach ($rows as $o) {
+            $out[(string)$o['sha']] ??= ['sha' => substr((string)$o['sha'], 0, 7), 'build' => $o['build'] !== null ? (int)$o['build'] : null, 'label' => $o['label'],
+                'date' => $o['released_on'], 'title' => $o['title']];
+            if (count($out) >= 8) break;
+        }
+        return array_values($out);
+    }
+
+    /** Версия для выдачи по первым 7 знакам коммита: установленная на WIN сейчас или одна из ранее разрешённых. */
+    private static function releaseBy(string $sha7): array
+    {
+        if (!preg_match('/^[0-9a-f]{7}$/D', $sha7)) throw new HttpException('Выберите версию', 422);
+        $now = self::release();
+        if ($now['sha'] !== null && substr($now['sha'], 0, 7) === $sha7) return $now;
+        try {
+            $q = Database::pdo()->prepare('SELECT sha, build, label, released_on, title FROM ' . self::t('ctl_offers') . ' WHERE sha LIKE ? ORDER BY id DESC LIMIT 1');
+            $q->execute([$sha7 . '%']);
+            $o = $q->fetch();
+        } catch (\PDOException) {
+            $o = false;
+        }
+        if (!$o) throw new HttpException('Версия WIN изменилась. Обновите список и подтвердите версию заново.', 409);
+        return ['sha' => (string)$o['sha'], 'build' => $o['build'] !== null ? (int)$o['build'] : null, 'label' => $o['label'], 'date' => $o['released_on'], 'title' => $o['title']];
+    }
+
+    /** Почему этой фирме нельзя разрешить версию ('' — можно). */
+    private static function offerBlock(array $c, array $rel): string
+    {
+        $s = json_decode((string)($c['stats'] ?? ''), true) ?: [];
+        if (in_array($c['status'], ['deleting', 'deleted'], true)) return 'фирма удаляется';
+        if (!$c['last_seen_at']) return 'сайт фирмы ещё не выходил на связь';
+        if (($s['site'] ?? '') !== $c['domain']) return 'адрес сайта фирмы ещё не подтверждён';
+        if ((int)($s['owner_protocol'] ?? 0) < 4) return 'у фирмы старая программа: она не покажет кнопку. Один раз установите ей версию командой в карточке фирмы → «Команды»';
+        if (($s['update']['sha'] ?? '') === substr((string)$rel['sha'], 0, 7)) return 'эта версия у фирмы уже установлена';
+        if ($rel['build'] !== null && (int)($s['version'] ?? 0) > $rel['build']) return 'у фирмы версия новее';
+        return '';
+    }
+
+    /**
+     * Разрешить выбранным фирмам поставить версию: {copies: [id…], sha: первые 7 знаков коммита, note: сообщение}.
+     * Фирма получит разрешение с лицензией при следующей связи (до 5 минут); её администратор увидит версию и
+     * обновится сам. Прежнее действующее разрешение фирмы заменяется. Кому не выдано и почему — в skipped.
+     */
+    public static function offer(Request $r): array
+    {
+        Control::needOwner();
+        $in = $r->json();
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array)($in['copies'] ?? [])))));
+        if (!$ids || count($ids) > 500) throw new HttpException('Выберите фирмы', 422);
+        $note = mb_substr(trim((string)($in['note'] ?? '')), 0, 1000);
+        $rel = self::releaseBy((string)($in['sha'] ?? ''));
+        if ($rel['sha'] === null) throw new HttpException('Сборка WIN или обновление базы ещё не готовы — повторите через минуту.', 409);
+        $pdo = Database::pdo();
+        $done = $skipped = [];
+        foreach ($ids as $id) {
+            $c = Control::copy($id);
+            if (($why = self::offerBlock($c, $rel)) !== '') {
+                $skipped[] = ['id' => $id, 'name' => $c['name'], 'why' => $why];
+                continue;
+            }
+            $pdo->beginTransaction();
+            try {
+                $pdo->prepare('UPDATE ' . self::t('ctl_offers') . " SET status = 'replaced', closed_at = NOW() WHERE copy_id = ? AND status = 'offered'")->execute([$id]);
+                $pdo->prepare('INSERT INTO ' . self::t('ctl_offers') . ' (copy_id, sha, build, label, released_on, title, note, status, from_version, created_by, created_at)'
+                    . " VALUES (?, ?, ?, ?, ?, ?, ?, 'offered', ?, ?, NOW())")
+                    ->execute([$id, $rel['sha'], $rel['build'], $rel['label'], $rel['date'], $rel['title'] !== null ? mb_substr((string)$rel['title'], 0, 255) : null,
+                        $note !== '' ? $note : null, mb_substr((string)($c['version'] ?? ''), 0, 80) ?: null, mb_substr((string)(Auth::user()['name'] ?? ''), 0, 120) ?: null]);
+                $pdo->commit();
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                throw $e;
+            }
+            Audit::log('ctl_copies', $id, 'update', 'Панель копий: ' . $c['name'] . ' — разрешено обновление до ' . \App\Updater::name(['label' => $rel['label'], 'date' => $rel['date'], 'version' => $rel['build'], 'sha' => $rel['sha']]));
+            $done[] = ['id' => $id, 'name' => $c['name']];
+        }
+        return ['done' => $done, 'skipped' => $skipped];
+    }
+
+    /** Отозвать действующее разрешение у выбранных фирм: {copies: [id…]}. Вступит в силу при следующей связи (до 5 минут). */
+    public static function withdraw(Request $r): array
+    {
+        Control::needOwner();
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array)($r->json()['copies'] ?? [])))));
+        if (!$ids || count($ids) > 500) throw new HttpException('Выберите фирмы', 422);
+        $n = 0;
+        foreach ($ids as $id) {
+            $c = Control::copy($id);
+            $q = Database::pdo()->prepare('UPDATE ' . self::t('ctl_offers') . " SET status = 'withdrawn', closed_at = NOW() WHERE copy_id = ? AND status = 'offered'");
+            $q->execute([$id]);
+            if (!$q->rowCount()) continue;
+            $n++;
+            Audit::log('ctl_copies', $id, 'update', 'Панель копий: ' . $c['name'] . ' — разрешение на обновление отозвано');
+        }
+        return ['withdrawn' => $n];
     }
 
     public static function remind(Request $r, array $p): array

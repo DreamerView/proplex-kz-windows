@@ -323,6 +323,9 @@ $router->add('POST', '/system/update', fn() => SystemController::update(), 'syst
 // Ручное обновление (UPDATE_AUTO=0): проверить — какая версия и что нового; откатить последнее обновление
 $router->add('GET', '/system/update/check', fn() => SystemController::updateCheck(), 'system');
 $router->add('POST', '/system/update/rollback', fn() => SystemController::updateRollback(), 'system');
+// Копия фирмы: версия, которую разрешил поставить владелец программы — что нового и «Обновить»
+$router->add('GET', '/system/update/offered', fn() => SystemController::offered(), 'system');
+$router->add('POST', '/system/update/offered', SystemController::updateOffered(...), 'system');
 $router->add('GET', '/system/download', SystemController::download(...), 'system');
 // Выгрузка всех данных (для переноса и новой установки) и загрузка из файла / из копии
 $router->add('GET', '/system/export', fn() => SystemController::export(), 'system');
@@ -358,6 +361,9 @@ $router->add('POST', '/control/copies/{id}/command', ControlController::command(
 $router->add('POST', '/control/copies/{id}/remind', ControlController::remind(...));
 $router->add('POST', '/control/copies/{id}/delete', ControlController::remove(...));
 $router->add('POST', '/control/tasks/{id}/cancel', ControlController::cancelTask(...));
+// Обновления фирм: разрешить выбранным фирмам поставить версию и отозвать разрешение
+$router->add('POST', '/control/offers', ControlController::offer(...));
+$router->add('POST', '/control/offers/withdraw', ControlController::withdraw(...));
 }
 
 // Мастер установки: база данных → с нуля или из выгрузки → администратор (/auth/setup) → вход. Без входа: работает, пока программа не установлена
@@ -372,7 +378,7 @@ try {
     // Идёт самообновление с GitHub (Updater раскладывает файлы, метка не старше 2 минут) — не выполнять смесь старого и нового кода.
     // /health и страница/кнопка обновления работают.
     $updating = (int)@filemtime(BASE_PATH . '/storage/.updating') > time() - 120;
-    if (!in_array($request->path, ['/health', '/system', '/system/update'], true) && $updating) {
+    if (!in_array($request->path, ['/health', '/system', '/system/update', '/system/update/offered'], true) && $updating) {
         throw new HttpException('Идёт обновление программы, повторите через минуту', 503);
     }
     if (str_starts_with($request->path, '/install/')) {

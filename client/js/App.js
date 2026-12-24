@@ -1,6 +1,6 @@
 import { auth, can, loadMe } from './auth.js';
 import { api } from './api.js';
-import { money } from './format.js';
+import { money, verName } from './format.js';
 import { i18n, LANGS, setLang } from './i18n.js';
 
 // Меню: в боковой панели — крупные разделы, их части — вкладками в шапке страницы (ничего не потеряно, движений меньше)
@@ -95,7 +95,7 @@ export default {
         <router-link to="/" class="brand" @click="navClick" :title="brandName" :aria-label="brandName">
           <img v-if="auth.brand.logo" :src="auth.brand.logo" class="brand-image" alt="">
           <span v-else class="brand__mark">{{brandName.slice(0,1).toUpperCase()}}</span>
-          <span class="company-heading"><b>{{brandName}}</b><small>Версия 2</small></span>
+          <span class="company-heading"><b>{{brandName}}</b><small v-if="verText" data-no-tr :title="'Версия программы' + (auth.version.version ? ' · сборка ' + auth.version.version : '')">{{ verText }}</small><small v-else>Версия 2</small></span>
         </router-link>
         <nav v-for="g in nav" :key="g.group" class="side-nav">
           <div class="side-nav__title">{{ g.group }}</div>
@@ -111,6 +111,13 @@ export default {
             <span class="side-nav__icon" aria-hidden="true">ⓘ</span>
             <span class="side-nav__txt"><b v-if="licBanner">{{licBanner}}</b><span v-if="licNotice">{{licNotice}}</span></span>
           </component>
+        </div>
+        <!-- Владелец программы разрешил новую версию: ссылка остаётся и после «Позже» -->
+        <div v-if="offer" class="billing-side" role="status">
+          <router-link to="/system" class="side-nav__link billing-link" :title="'Доступно обновление программы: ' + offerName" @click="navClick">
+            <span class="side-nav__icon" aria-hidden="true">⬆</span>
+            <span class="side-nav__txt"><b>Обновление</b><span data-no-tr>{{ offerName }}</span></span>
+          </router-link>
         </div>
         <!-- Узкое меню: на ноутбуке и планшете само, на широком экране — по кнопке -->
         <button type="button" class="side-rail" @click="toggleRail" :title="rail ? 'Развернуть меню' : 'Свернуть меню в иконки — больше места для работы'">
@@ -150,6 +157,12 @@ export default {
           Программа открыта для всех по общему паролю. Создайте администратора — дальше каждый входит под своим логином, а права зависят от роли.
           <router-link to="/login" class="btn btn--xs">Создать администратора</router-link>
         </div>
+        <!-- Владелец программы разрешил новую версию: обновить сейчас или позже (ставит тот, у кого есть «Обновления и копии») -->
+        <div v-if="offerBanner" class="setup-banner upd-banner" role="status">
+          <span>Доступно обновление программы: <b data-no-tr>{{ offerName }}</b></span>
+          <router-link to="/system" class="btn btn--xs">Что нового и обновить</router-link>
+          <button type="button" class="btn btn--xs btn--ghost" @click="offerLater">Позже</button>
+        </div>
         <main class="page">
           <section v-if="licStop" class="card center">
             <h1 class="title">Доступ приостановлен</h1>
@@ -188,7 +201,7 @@ export default {
       </div>
     </div>
   `,
-  data: () => ({ inbox: [], dToast: null, notifCanAsk: false, auth, menuOpen: false, peek: false, calm: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth, admHelp: localStorage.getItem('adm.help') === '1', theme: readTheme(), THEMES }),
+  data: () => ({ inbox: [], dToast: null, notifCanAsk: false, auth, menuOpen: false, peek: false, calm: false, pwOpen: false, pw: { current: '', next: '', msg: '', ok: false }, railPref: readRail(), vw: window.innerWidth, admHelp: localStorage.getItem('adm.help') === '1', theme: readTheme(), THEMES, offerSkip: localStorage.getItem('pw.upd.later') || '' }),
   mounted() {
     applyTheme(this.theme);
     document.documentElement.classList.toggle('adm-help', this.admHelp);
@@ -260,6 +273,18 @@ export default {
     /** Выбранный язык интерфейса: { key, label, short }. */
     langNow() { return LANGS.find((l) => l.key === i18n.lang) || LANGS[0]; },
     brandName() { return this.auth.brand.name || 'Proplex Windows'; },
+    /** Установленная версия под названием программы: «V 1.0.0.2 · 24.12.2026» (номера нет — «сборка 247»). */
+    verText() {
+      const v = this.auth.version;
+      if (!v) return '';
+      if (!v.label) return v.version ? 'сборка ' + v.version : '';
+      return 'V ' + v.label + (v.date ? ' · ' + v.date.split('-').reverse().join('.') : '');
+    },
+    /** Обновление, которое разрешил владелец программы (null — нет или ставить его не этому пользователю). */
+    offer() { return this.auth.updateOffer && can('system') && !this.auth.user?.must_change_password ? this.auth.updateOffer : null; },
+    offerName() { return verName(this.offer); },
+    /** Полоса сверху: пока не нажали «Позже» для этой версии и не на странице, где её ставят. */
+    offerBanner() { return !!this.offer && !this.bare && this.offerSkip !== this.offer.sha && !this.$route.path.startsWith('/system'); },
     billingAdmin() { return this.auth.user?.role === 'admin' && !this.auth.user.must_change_password; },
     licBanner() {
       const l=this.auth.licence;
@@ -398,6 +423,11 @@ export default {
       this.notifCanAsk = 'Notification' in window && Notification.permission === 'default';
     },
     nextLang() { setLang(LANGS[(LANGS.indexOf(this.langNow) + 1) % LANGS.length].key); },
+    /** «Позже»: полосу об этой версии больше не показывать (ссылка в меню и кнопка в «Обновления и копии» остаются). */
+    offerLater() {
+      this.offerSkip = this.offer.sha;
+      try { localStorage.setItem('pw.upd.later', this.offerSkip); } catch (e) { /* хранилище закрыто — до перезагрузки страницы */ }
+    },
     nextTheme() {
       this.theme = THEMES[(this.themeIdx + 1) % THEMES.length].key;
       applyTheme(this.theme);

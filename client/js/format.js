@@ -12,6 +12,17 @@ export const date = (v) => {
   return `${d}.${m}.${y}`;
 };
 
+/**
+ * Версия программы словами: «V 1.0.0.2 от 24.12.2026»; номера нет (старый пакет) — «сборка 247».
+ * v — { label, date, version | build }.
+ */
+export const verName = (v) => {
+  if (!v) return '—';
+  if (v.label) return 'V ' + v.label + (v.date ? ' от ' + String(v.date).slice(0, 10).split('-').reverse().join('.') : '');
+  const b = v.version ?? v.build;
+  return b ? 'сборка ' + b : '—';
+};
+
 /** Сегодня по местному времени (toISOString дал бы дату по UTC — в Казахстане до 5 утра это «вчера»). */
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 

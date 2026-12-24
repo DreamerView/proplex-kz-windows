@@ -1,6 +1,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { api } from '../api.js';
-import { num } from '../format.js';
+import { num, verName } from '../format.js';
+import { auth } from '../auth.js';
 
 /**
  * Обновления программы и базы, резервные копии, выгрузка и загрузка данных, архив заказов в PDF.
@@ -40,23 +41,49 @@ export default {
           <!-- Программа: сборка, обновление с GitHub (само или по кнопке), откат -->
           <div class="card sys-o1">
             <div class="card__head"><h2 class="card__title">Программа
-                <small class="muted">сборка <b>{{ installedV ?? '—' }}</b>&nbsp;
+                <small class="muted"><b v-if="u && u.installed && u.installed.label" data-no-tr>{{ verName(u.installed) }} · </b>сборка <b>{{ installedV ?? '—' }}</b>&nbsp;
                   <a v-if="u && u.sha" :href="'https://github.com/' + u.repo + '/commit/' + u.sha" target="_blank" rel="noopener" title="Коммит на GitHub"><code>{{ u.sha.slice(0, 7) }}</code></a></small></h2>
-              <button v-if="u && !u.manual" class="btn btn--sm" :disabled="busy || !u.can_run" @click="updateApp">{{ appBusy ? 'Проверяю…' : 'Проверить и обновить' }}</button>
-              <button v-else-if="u" class="btn btn--sm" :disabled="busy" @click="checkUpd">{{ checking ? 'Проверяю…' : 'Проверить обновления' }}</button></div>
+              <button v-if="u && !u.manual && !s.managed" class="btn btn--sm" :disabled="busy || !u.can_run" @click="updateApp">{{ appBusy ? 'Проверяю…' : 'Проверить и обновить' }}</button>
+              <button v-else-if="u && !s.managed" class="btn btn--sm" :disabled="busy" @click="checkUpd">{{ checking ? 'Проверяю…' : 'Проверить обновления' }}</button></div>
             <div class="dn-kv">
               <template v-if="u">
                 <div><span>Установлена</span><b>{{ u.deployed_at ? dt(u.deployed_at) : 'не отсюда' }}</b></div>
                 <div><span>Проверка</span><b>{{ u.checked_at ? dt(u.checked_at) : '—' }}</b></div>
-                <div><span>Обновление</span><b :class="u.manual ? '' : u.auto ? 'text-ok' : 'text-danger'">{{ u.manual ? 'по кнопке' : u.auto ? 'само, раз в ' + u.every_min + ' мин' : 'выключено' }}</b></div>
-                <div><span>Ветка</span><b>{{ u.branch }}</b></div>
+                <div><span>Обновление</span><b :class="s.managed || u.manual ? '' : u.auto ? 'text-ok' : 'text-danger'">{{ s.managed ? 'по разрешению поставщика' : u.manual ? 'по кнопке' : u.auto ? 'само, раз в ' + u.every_min + ' мин' : 'выключено' }}</b></div>
+                <div v-if="!s.managed"><span>Ветка</span><b>{{ u.branch }}</b></div>
               </template>
               <div><span>База</span><b>{{ num(s.db_mb, 1) }} МБ</b></div>
               <div v-if="u && u.app_bytes" title="По списку установленной версии, без базы данных, резервных копий и загрузок"><span>Программа</span><b>{{ mb(u.app_bytes) }}<small> · {{ u.file_count }} файлов</small></b></div>
               <div><span>Копии базы</span><b>{{ mb(bkBytes) }}<small> · {{ s.backups.length }}</small></b></div>
               <div><span>PHP</span><b>{{ s.php }}</b></div>
             </div>
-            <template v-if="u && !u.manual">
+            <!-- Копия фирмы: версию разрешает владелец программы, ставит администратор фирмы — сейчас или позже -->
+            <template v-if="u && s.managed">
+              <p v-if="updating" class="alert alert--info">Обновляю{{ stepText ? ': ' + stepText : '' }}… Не закрывайте страницу — займёт 1–3 минуты.</p>
+              <template v-else-if="s.offer">
+                <div class="sys-avail">
+                  <span>Доступно обновление: <b data-no-tr>{{ verName(s.offer) }}</b><small v-if="s.offer.build" class="muted"> · сборка {{ s.offer.build }}</small>
+                    <small v-if="s.offer.title" class="muted"> · {{ s.offer.title }}</small></span>
+                  <button class="btn btn--sm" :disabled="busy || !u.can_run" @click="doOffered">{{ 'Обновить' + (s.offer.label ? ' до V ' + s.offer.label : '') }}</button>
+                </div>
+                <p v-if="s.offer.note" class="small sys-note"><b>Сообщение поставщика программы:</b> {{ s.offer.note }}</p>
+                <p v-if="!u.can_run" class="muted small">Обновлять здесь нельзя: {{ u.off_reason }}.</p>
+                <details v-if="offerNews.length" class="fold" open><summary>Что нового <small>{{ offerNews.length === 1 ? 'сборка ' + offerNews[0].version : 'сборки ' + offerNews[offerNews.length - 1].version + '–' + offerNews[0].version }}</small></summary>
+                  <div class="sys-news">
+                    <div v-for="n in offerNews" :key="n.version">
+                      <b class="small">Версия {{ n.version }}: {{ n.title }}</b>
+                      <ul><li v-for="(l, i) in lines(n.text)" :key="i" :style="l.sub ? 'margin-left: 16px' : ''" v-html="l.html"></li></ul>
+                    </div>
+                  </div>
+                </details>
+                <p class="muted small">Перед обновлением сохраните открытые заказы и предупредите сотрудников: 1–3 минуты программа будет недоступна всем.
+                  Сначала делается резервная копия базы и файлов; если что-то пойдёт не так — всё вернётся как было. Можно обновиться позже: разрешение остаётся.</p>
+              </template>
+              <p v-if="!updating && broken" class="alert alert--error">Обновление оборвалось ({{ stepName(u.progress.step) }}) — сообщите поставщику программы.</p>
+              <p v-else-if="!updating && !s.offer" class="muted small">Обновления разрешает поставщик программы. Когда он разрешит новую версию, здесь появятся её описание и кнопка «Обновить».</p>
+              <p v-if="!updating && u.last && u.last.message !== error && u.last.message !== msg" class="small" :class="u.last.ok ? 'text-ok' : 'text-danger'">{{ dt(u.last.at) }}: {{ u.last.message }}</p>
+            </template>
+            <template v-if="u && !u.manual && !s.managed">
               <p v-if="!u.auto" class="small text-danger">Автообновление выключено: {{ u.off_reason }}.</p>
               <p v-if="u.error" class="alert alert--error">Последняя попытка не удалась: {{ u.error }}</p>
               <p class="muted small adm-about">Программа сама проверяет GitHub ({{ u.repo }}, ветка {{ u.branch }}) раз в {{ u.every_min }} мин, пока ею пользуются.
@@ -64,14 +91,14 @@ export default {
                 Обновления базы применяются сами, с резервной копией перед этим. Заходить в панель хостинга не нужно.</p>
             </template>
             <!-- Ручное обновление (UPDATE_AUTO=0): проверить → что нового → обновить с копией; откатить -->
-            <template v-if="u && u.manual">
+            <template v-if="u && u.manual && !s.managed">
               <p class="muted small adm-about">Программа обновляется только по кнопке «Обновить» (ветка {{ u.branch }}). Перед обновлением делается резервная копия базы
                 и копия заменяемых файлов; если что-то пойдёт не так — всё вернётся как было. Данные, пароли базы (<code>.env</code>) и копии (<code>storage/</code>) не трогаются.</p>
               <p v-if="!u.can_run" class="muted small">Обновлять здесь нельзя: {{ u.off_reason }}.</p>
               <p v-if="updating" class="alert alert--info">Обновляю{{ stepText ? ': ' + stepText : '' }}… Не закрывайте страницу — займёт 1–3 минуты.</p>
               <template v-else-if="avail">
                 <div class="sys-avail">
-                  <span>Доступна версия <b>{{ avail.version || '—' }}</b><small v-if="avail.title" class="muted"> · {{ avail.title }}</small>
+                  <span>Доступна версия <b>{{ avail.label ? 'V ' + avail.label + ' · сборка ' + (avail.version || '—') : avail.version || '—' }}</b><small v-if="avail.title" class="muted"> · {{ avail.title }}</small>
                     <small v-if="avail.version && avail.version === installedV" class="muted"> (исправления в этой версии)</small>
                     <small v-if="avail.date" class="muted"> · {{ dt(avail.date) }}</small></span>
                   <button v-if="!availReason" class="btn btn--sm" :disabled="busy || !u.can_run" @click="doUpdate">Обновить{{ avail.version ? ' до версии ' + avail.version : '' }}</button>
@@ -223,7 +250,18 @@ export default {
     const msg = ref('');
     const busy = ref(false);
     const u = computed(() => s.value?.update || null);
-    const load = async () => { try { s.value = await api.system(); } catch (e) { error.value = e.message; } };
+    // Копия фирмы: что нового в версии, которую разрешил владелец программы (описание читается с GitHub — отдельным запросом)
+    const offerNews = ref([]);
+    let newsFor = '';
+    const loadNews = async () => {
+      const sha = s.value?.offer?.sha || '';
+      if (sha === newsFor) return;
+      newsFor = sha;
+      offerNews.value = [];
+      if (!sha) return;
+      try { const r = await api.updateOffer(); if (newsFor === sha) offerNews.value = r.news || []; } catch (e) { /* без описания обновить тоже можно */ }
+    };
+    const load = async () => { try { s.value = await api.system(); loadNews(); } catch (e) { error.value = e.message; } };
     onMounted(load);
     async function run(fn, ok) {
       busy.value = true; error.value = ''; msg.value = '';
@@ -324,9 +362,17 @@ export default {
       if (last && last.ok) { msg.value = last.message; setTimeout(() => location.reload(), 2000); }
       else error.value = last ? last.message : 'Связь прервалась — обновите страницу, чтобы увидеть результат';
     }
-    async function doUpdate() {
+    const doUpdate = () => {
       const v = avail.value?.version;
-      if (!confirm(`Обновить программу${v ? ' до версии ' + v : ''}?
+      return runUpdate(v ? ' до версии ' + v : '', api.updateApp);
+    };
+    /** Копия фирмы: поставить версию, которую разрешил владелец программы (именно ту, что показана). */
+    const doOffered = () => {
+      const o = s.value.offer;
+      return runUpdate(' до ' + verName(o), () => api.updateOffered(o.sha), () => { auth.updateOffer = null; });
+    };
+    async function runUpdate(what, call, done = null) {
+      if (!confirm(`Обновить программу${what}?
 
 Перед обновлением делается резервная копия; если что-то пойдёт не так — всё вернётся.
 Обновление занимает 1–3 минуты; в это время программа у остальных пользователей недоступна.`)) return;
@@ -334,9 +380,10 @@ export default {
       // Шаги — из состояния на сервере (страница «Система» отвечает и во время обновления)
       poll = setInterval(async () => { try { const r = await api.system(); if (updating.value) s.value = r; } catch (e) { /* занят */ } }, 3000);
       try {
-        const r = await api.updateApp();
+        const r = await call();
         stopPoll();
         s.value = r.status; chk.value = null; msg.value = r.message;
+        if (r.updated && done) done();
         if (r.updated) setTimeout(() => location.reload(), 2000);
       } catch (e) {
         stopPoll();
@@ -381,6 +428,7 @@ export default {
     };
     return { s, u, error, msg, busy, migrate, backup, updateApp, appBusy, later, file, agree, pick, restoreFile, restoreBackup, archBusy, mb, dt, num, monthName, archiveToggle, archiveRun, licTone, licPill,
       bkFlt, bkGroups, bkShown, bkBytes, migLog,
-      checking, updating, rollingBack, avail, news, installedV, availReason, checkedNone, stepName, stepText, broken, lines, checkUpd, doUpdate, rollbackUpd };
+      checking, updating, rollingBack, avail, news, installedV, availReason, checkedNone, stepName, stepText, broken, lines, checkUpd, doUpdate, rollbackUpd,
+      verName, offerNews, doOffered };
   },
 };

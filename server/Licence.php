@@ -116,6 +116,28 @@ final class Licence
         ];
     }
 
+    /**
+     * Обновление, которое разрешил владелец программы (ключ update лицензии, «Обновления фирм» в панели копий):
+     * ['sha', 'build', 'label', 'date', 'title', 'note', 'offered_at'] или null — разрешения нет, эта версия уже стоит
+     * либо она старее установленной. Ставит её администратор фирмы сам: «Обновления и копии» → «Обновить».
+     */
+    public static function offer(): ?array
+    {
+        $o = self::data()['update'] ?? null;
+        if (!is_array($o) || !preg_match('/^[0-9a-f]{40}$/D', (string)($o['sha'] ?? ''))) return null;
+        if ($o['sha'] === (string)(Updater::state()['sha'] ?? '')) return null;
+        $build = isset($o['build']) && is_numeric($o['build']) ? (int)$o['build'] : null;
+        $here = Updater::localVersion()['version'];
+        if ($build !== null && $here !== null && $build < $here) return null;
+        $str = static fn(string $k, int $len): ?string => is_string($o[$k] ?? null) && trim($o[$k]) !== '' ? mb_substr(trim($o[$k]), 0, $len) : null;
+        $label = $str('label', 40);
+        $date = $str('date', 10);
+        return ['sha' => (string)$o['sha'], 'build' => $build,
+            'label' => $label !== null && preg_match('/^[0-9.]+$/D', $label) ? $label : null,
+            'date' => $date !== null && preg_match('/^\d{4}-\d\d-\d\d$/D', $date) ? $date : null,
+            'title' => $str('title', 255), 'note' => $str('note', 1000), 'offered_at' => $str('offered_at', 25)];
+    }
+
     /** Модуль выключен лицензией (true — включён или лицензии нет, решает сама программа). */
     public static function module(string $name): bool
     {

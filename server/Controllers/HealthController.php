@@ -24,6 +24,7 @@ final class HealthController
             $db = Env::get('APP_DEBUG') ? $e->getMessage() : 'error';
         }
         $upd = \App\Updater::state();
+        $ver = \App\Updater::localVersion();
         return [
             'app' => Env::get('APP_NAME'),
             'env' => Env::get('APP_ENV'),
@@ -39,6 +40,8 @@ final class HealthController
             'protected' => (string)Env::get('APP_PASSWORD', '') !== '',
             // Какой коммит GitHub поставило автообновление (null — ещё не ставило) и была ли ошибка в последний раз
             'version' => !empty($upd['sha']) ? substr((string)$upd['sha'], 0, 7) : null,
+            // Номер версии, её дата (version.json) и номер сборки (README «Версия N»)
+            'release' => $ver['label'], 'released' => $ver['date'], 'build' => $ver['version'],
             'update_error' => !empty($upd['error']),
         ];
     }

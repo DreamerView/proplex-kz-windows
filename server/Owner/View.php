@@ -3,7 +3,7 @@ if (!defined('BASE_PATH')) exit;
 return <<<'MODULE'
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { api } from '/client/js/api.js';
-import { date, money, num, today } from '/client/js/format.js';
+import { date, money, num, today, verName } from '/client/js/format.js';
 
 /**
  * Панель копий (только у владельца главной программы, .env CONTROL_PANEL=1).
@@ -18,6 +18,8 @@ const MODE = {
   readonly: ['только просмотр', 'danger'], suspended: ['приостановлена', 'danger'],
 };
 const TASK_ST = { queued: 'ждёт', sent: 'отправлена', running: 'выполняется', done: 'готово', error: 'ошибка' };
+// Разрешение на обновление: что с ним стало
+const OFFER_ST = { offered: 'ждёт фирму', installed: 'установлено', withdrawn: 'отозвано', replaced: 'заменено' };
 const blank = () => ({ name: '', code: '', domain: '', channel: 'main', plan: 'Стандарт', fee: '', paid_until: '', grace_days: 0, issue_admin: true, blocked: false, all_systems: false, selected_systems: [],
   seats: { admin: 1, office: 3, install: 2, shop: 3 }, modules: { shop: true }, contact_name: '', contact_phone: '', contact_email: '',
   provision: false, admin_login: 'admin', admin_name: 'Администратор' });
@@ -34,7 +36,7 @@ const FILTERS = [
 export default {
   name: 'ControlView',
   template: `
-    <div class="ctl" :class="{ 'is-split': !!(cur || nf) }">
+    <div class="ctl" :class="{ 'is-split': !!(cur || nf || upd) }">
       <p v-if="error" class="alert alert--error" style="white-space: pre-line">{{ error }}</p>
       <p v-if="msg" class="alert alert--ok">{{ msg }}</p>
       <dialog ref="keyBox" aria-labelledby="key-title" @cancel.prevent="closeKey" style="box-sizing:border-box;width:min(450px,calc(100vw - 24px));max-height:90dvh;overflow:auto;border:1px solid #cbd5e1;border-radius:16px;padding:20px;margin:auto;color:#17283d;background:white;box-shadow:0 0 0 100vmax #10203477,0 18px 55px #07183242">
@@ -77,10 +79,11 @@ export default {
           <input v-if="d.data.length > 5" class="ctl-find" type="search" v-model.trim="find" placeholder="Фирма или сайт" aria-label="Поиск фирмы">
           <span class="ctl-fee" title="Аренда всех фирм в месяц">{{ money(d.summary.fee) }}<small> / мес</small></span>
           <button class="btn btn--sm btn--ghost" :disabled="busy" title="Обновить список" @click="load">↻</button>
+          <button class="btn btn--sm btn--ghost" :class="{ 'is-on': !!upd }" :disabled="busy" title="Разрешить выбранным фирмам обновиться до версии" @click="startUpd()">⬆ Обновления фирм<small v-if="offered" class="ctl-badge" title="Фирм с разрешённым, но ещё не установленным обновлением">{{ offered }}</small></button>
           <button class="btn btn--sm" :disabled="busy" @click="startNew">＋ Новая фирма</button>
         </div>
         <p class="statline ctl-self">
-          <span>{{ d.self.name }}: сборка <b>{{ d.self.stats.version || '—' }}</b>, ветка <b>{{ d.self.channel }}</b></span>
+          <span>{{ d.self.name }}: <b>{{ ver(d.release) }}</b> · сборка <b>{{ d.self.stats.version || '—' }}</b> <code v-if="d.self.stats.update && d.self.stats.update.sha">{{ d.self.stats.update.sha }}</code>, ветка <b>{{ d.self.channel }}</b></span>
           <span>GitHub: main <code>{{ head('main') }}</code> · release <code>{{ head('release') }}</code></span>
           <span v-if="d.provision" :class="{ 'is-ok': d.runner.alive }">скрипт сервера: <b>{{ d.runner.alive ? 'работает' : (d.runner.at ? 'был ' + dtm(d.runner.at) : 'не запускался') }}</b></span>
           <button v-for="site in freeSites" :key="site" class="btn btn--xs btn--ghost" title="Подключить подготовленный сайт" @click="pickSite(site)">＋ {{ site }}.proplex.kz</button>
@@ -99,7 +102,8 @@ export default {
                   <tr v-for="c in rows" :key="c.id" :class="{ 'is-on': cur && cur.id === c.id }" @click="open(c.id)">
                     <td><span class="ctl-name"><span class="ctl-dot" :class="{ 'is-on': c.online }" :title="c.last_seen_at ? 'на связи: ' + dtm(c.last_seen_at) : 'ещё не выходила на связь'"></span>
                       <b>{{ c.name }}</b><small>{{ c.domain || c.code }}<template v-if="!c.online"> · {{ c.last_seen_at ? ago(c.last_seen_at) + ' назад' : 'связи не было' }}</template></small></span></td>
-                    <td class="c ctl-x"><template v-if="c.last_seen_at">Версия {{ c.ui_release || 1 }}</template><span v-else class="muted">—</span>
+                    <td class="c ctl-x"><template v-if="c.last_seen_at">{{ c.label ? ver(c) : 'Версия ' + (c.ui_release || 1) }}</template><span v-else class="muted">—</span>
+                      <small v-if="c.offer" class="ctl-sub text-ok" :title="'Разрешено ' + dtm(c.offer.created_at) + ' — фирма ещё не обновилась'">разрешена {{ c.offer.label ? 'V ' + c.offer.label : c.offer.sha }}</small>
                       <small class="ctl-sub"><template v-if="c.version">сборка {{ c.version }} · </template>{{ c.channel }}<span v-if="c.behind" class="text-warn" :title="c.manual ? 'обновляется кнопкой у фирмы или командой отсюда' : 'обновится сама'"> · есть новее</span><span v-if="c.update_error" class="text-danger" :title="c.update_msg || ''"> · ошибка</span></small></td>
                     <td class="c ctl-x"><span :class="tone(c.pay.mode)">{{ c.paid_until ? date(c.paid_until) : 'без срока' }}</span>
                       <small v-if="c.pay.days_left !== null" class="ctl-sub">{{ c.pay.days_left >= 0 ? 'осталось ' + c.pay.days_left + ' дн.' : 'просрочено ' + (-c.pay.days_left) + ' дн.' }}</small></td>
@@ -165,6 +169,45 @@ export default {
               <small class="muted ctl-hint">Для подготовленного сайта с отдельной базой. Пароль появится один раз: передайте его после подтверждения от сайта. При первом входе его потребуется сменить.</small></div>
           </div>
 
+          <!-- Обновления фирм: владелец разрешает версию выбранным фирмам, фирма ставит её сама -->
+          <div v-if="upd" class="card card--accent ctl-card">
+            <div class="card__head"><h2 class="card__title">Обновления фирм <small class="muted">кому разрешить версию</small></h2><button class="btn btn--sm btn--ghost" title="Закрыть" @click="upd = null">✕</button></div>
+            <p class="muted small ctl-upd__about">Фирмы сами не обновляются. Отметьте фирмы и разрешите им версию — администратор фирмы увидит её у себя (до 5 минут) и обновится
+              кнопкой, когда ему удобно: «Обновить» или «Позже». Версия закрепляется: фирма получит именно её, даже если WIN уйдёт вперёд.</p>
+            <p v-if="!d.release.sha" class="alert alert--error">Версия WIN сейчас не готова к выдаче: идёт установка или база ещё обновляется. Повторите через минуту.</p>
+            <div class="ctl-grid">
+              <label class="field ctl-upd__ver"><span>Версия</span><select v-model="upd.sha">
+                <option v-for="v in updVersions" :key="v.sha" :value="v.sha">{{ ver(v) }}{{ v.build ? ' · сборка ' + v.build : '' }} · {{ v.sha }}{{ v.now ? ' — стоит на WIN' : ' — разрешалась раньше' }}</option></select></label>
+              <label class="field ctl-upd__note"><span>Сообщение фирмам <small class="muted">необязательно</small></span><input v-model="upd.note" maxlength="1000" placeholder="Например: обновитесь до пятницы"></label>
+            </div>
+            <p v-if="updVer && updVer.title" class="small ctl-upd__title">Что в версии: {{ updVer.title }}</p>
+            <div class="ctl-scroll ctl-upd__box">
+              <table class="table table--dense ctl-upd">
+                <thead><tr><th class="c ctl-upd__chk"><input type="checkbox" :checked="updAll" :indeterminate.prop="!updAll && upd.ids.length > 0" aria-label="Все фирмы" @change="updToggleAll($event.target.checked)"></th>
+                  <th>Фирма</th><th class="c">Стоит сейчас</th><th class="c">Разрешение</th></tr></thead>
+                <tbody>
+                  <tr v-for="c in d.data" :key="c.id" :class="{ 'is-off': !!updWhy(c) && !c.offer }">
+                    <td class="c ctl-upd__chk"><input type="checkbox" :value="c.id" v-model="upd.ids" :disabled="!!updWhy(c) && !c.offer" :aria-label="c.name"></td>
+                    <td><span class="ctl-name"><span class="ctl-dot" :class="{ 'is-on': c.online }"></span><b>{{ c.name }}</b><small>{{ c.domain || c.code }}</small></span>
+                      <small v-if="updWhy(c)" class="ctl-upd__why">{{ updWhy(c) }}</small></td>
+                    <td class="c">{{ c.last_seen_at ? ver(c) : '—' }}<small v-if="c.version" class="ctl-sub">сборка {{ c.version }}<template v-if="c.sha"> · {{ c.sha }}</template></small></td>
+                    <td class="c"><template v-if="c.offer"><span class="text-ok">{{ c.offer.label ? 'V ' + c.offer.label : c.offer.sha }}</span><small class="ctl-sub">ждёт фирму с {{ dtm(c.offer.created_at) }}</small></template>
+                      <template v-else-if="c.offer_last"><span class="muted">{{ OFFER_ST[c.offer_last.status] || c.offer_last.status }}</span><small class="ctl-sub">{{ c.offer_last.label ? 'V ' + c.offer_last.label : c.offer_last.sha }} · {{ dtm(c.offer_last.closed_at || c.offer_last.created_at) }}</small></template>
+                      <span v-else class="muted">—</span></td>
+                  </tr>
+                  <tr v-if="!d.data.length"><td colspan="4" class="muted c">Фирм ещё нет.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn--sm" :disabled="busy || !updCan.length || !upd.sha || !d.release.sha && updVer && updVer.now" @click="sendOffer">Разрешить обновление · {{ updCan.length }}</button>
+              <button class="btn btn--sm btn--ghost" :disabled="busy || !updOff.length" @click="dropOffer">Отозвать разрешение · {{ updOff.length }}</button>
+              <small class="muted ctl-hint">Установить версию без согласия фирмы — отдельной командой в карточке фирмы → «Команды».</small>
+            </div>
+            <div v-if="upd.skipped.length" class="alert alert--error ctl-upd__skip"><b>Не выдано:</b>
+              <span v-for="x in upd.skipped" :key="x.id">{{ x.name }} — {{ x.why }}</span></div>
+          </div>
+
           <!-- Карточка фирмы -->
           <div v-if="cur" class="card ctl-card">
             <div class="card__head"><h2 class="card__title">{{ cur.name }}
@@ -179,9 +222,10 @@ export default {
             <!-- Состояние сайта фирмы: приходит от неё при связи -->
             <div class="dn-kv">
               <div :title="cur.last_seen_at ? dtm(cur.last_seen_at) : ''"><span>Связь</span><b :class="{ 'text-ok': cur.online }">{{ cur.last_seen_at ? (cur.online ? 'на связи' : ago(cur.last_seen_at) + ' назад') : 'ещё не было' }}</b></div>
-              <div><span>Версия · сборка</span><b>{{ cur.last_seen_at ? (cur.ui_release || 1) + ' · ' + (cur.version || '—') : '—' }} <code v-if="cur.sha">{{ cur.sha.slice(0, 7) }}</code></b></div>
-              <div :title="cur.protocol ? 'Обновляется по команде отсюда' : 'Обновляется сама, ветка ' + cur.channel"><span>Обновления</span>
-                <b v-if="cur.available || cur.behind" class="text-warn">есть новее<small v-if="cur.available && cur.available.version"> · {{ cur.available.version }}</small></b>
+              <div><span>Версия · сборка</span><b>{{ cur.last_seen_at ? (cur.label ? ver(cur) : 'интерфейс ' + (cur.ui_release || 1)) + ' · ' + (cur.version || '—') : '—' }} <code v-if="cur.sha">{{ cur.sha.slice(0, 7) }}</code></b></div>
+              <div :title="cur.protocol ? 'Обновляется по вашему разрешению («Обновления фирм») или по команде отсюда' : 'Обновляется сама, ветка ' + cur.channel"><span>Обновления</span>
+                <b v-if="cur.offer" class="text-ok">разрешена {{ cur.offer.label ? 'V ' + cur.offer.label : cur.offer.sha }}<small> · ждёт фирму</small></b>
+                <b v-else-if="cur.available || cur.behind" class="text-warn">есть новее<small v-if="cur.available && cur.available.version"> · {{ cur.available.version }}</small></b>
                 <b v-else>{{ cur.protocol ? 'по команде' : cur.channel }}</b></div>
               <div><span>Сотрудников</span><b>{{ cur.users ?? '—' }}</b></div>
               <div><span>Последний вход</span><b>{{ cur.last_login ? dtm(cur.last_login) : '—' }}</b></div>
@@ -331,6 +375,21 @@ export default {
 
             <!-- Команды, подключение, удаление -->
             <template v-else>
+              <div class="btn-row">
+                <button class="btn btn--sm" :disabled="busy || !canCmd" title="Фирма увидит версию и обновится сама, когда ей удобно" @click="startUpd(cur.id)">⬆ Разрешить обновление…</button>
+                <button v-if="cur.offer" class="btn btn--sm btn--ghost" :disabled="busy" @click="dropOffer(cur)">Отозвать разрешение {{ cur.offer.label ? 'V ' + cur.offer.label : cur.offer.sha }}</button>
+              </div>
+              <details v-if="cur.offers && cur.offers.length" class="fold"><summary>История разрешений <small>{{ cur.offers.length }}</small></summary>
+                <table class="table table--dense ctl-wide">
+                  <thead><tr><th>Версия</th><th class="c">Состояние</th><th class="c">Разрешено</th><th class="c">Закрыто</th><th class="ctl-hide-sm">Сообщение</th></tr></thead>
+                  <tbody><tr v-for="o in cur.offers" :key="o.id">
+                    <td>{{ ver(o) }}<small class="ctl-sub">{{ o.build ? 'сборка ' + o.build + ' · ' : '' }}{{ o.sha }}</small></td>
+                    <td class="c"><span class="ctl-st" :class="'ctl-st--' + ({ offered: 'sent', installed: 'done', withdrawn: 'error', replaced: 'queued' }[o.status] || 'queued')">{{ OFFER_ST[o.status] || o.status }}</span></td>
+                    <td class="c nowrap">{{ dtm(o.created_at) }}<small v-if="o.created_by" class="ctl-sub">{{ o.created_by }}</small></td>
+                    <td class="c nowrap">{{ o.closed_at ? dtm(o.closed_at) : '—' }}</td><td class="small ctl-hide-sm">{{ o.note || '' }}</td>
+                  </tr></tbody>
+                </table>
+              </details>
               <div class="btn-row">
                 <button class="btn btn--sm btn--ghost" :disabled="busy || !canCmd" @click="cmd('backup')">Сделать резервную копию</button>
                 <span v-if="cur.protocol && !d.supports_password_change" class="muted small">Проверьте установку версии WIN и обновление базы для смены временного пароля.</span>
@@ -558,7 +617,7 @@ export default {
       del.confirm = ''; del.server = false;
     };
     async function open(id, keepTab = false) {
-      error.value = ''; nf.value = null;
+      error.value = ''; nf.value = null; upd.value = null;
       if (!keepTab) { tab.value = 'lic'; msg.value = ''; }
       try { cur.value = (await api.controlCopy(id)).data; fill(cur.value); } catch (e) { error.value = e.message; }
     }
@@ -575,7 +634,57 @@ export default {
       finally { busy.value = false; }
     }
 
-    function startNew() { search.value=""; error.value=""; cur.value = null; fe.value = {}; nf.value = blank(); msg.value = ''; }
+    function startNew() { search.value=""; error.value=""; cur.value = null; upd.value = null; fe.value = {}; nf.value = blank(); msg.value = ''; }
+
+    // ----- Обновления фирм: разрешить версию выбранным фирмам, отозвать разрешение -----
+    const upd = ref(null);
+    /** Версия словами по строке фирмы, разрешения или самой программы: «V 1.0.0.2 от 24.12.2026» или «сборка 247». */
+    const ver = (x) => (x ? verName({ label: x.label, date: x.released ?? x.date, version: x.version ?? x.build }) : '—');
+    // Что можно разрешить: версия, стоящая на WIN (первой), и те, что разрешали раньше
+    const updVersions = computed(() => {
+      const r = d.value?.release, out = [];
+      if (r && r.sha) out.push({ sha: r.sha.slice(0, 7), build: r.build, label: r.label, date: r.date, title: r.title, now: true });
+      for (const v of d.value?.offer_versions || []) if (!out.some((x) => x.sha === v.sha)) out.push(v);
+      return out;
+    });
+    const updVer = computed(() => updVersions.value.find((v) => v.sha === upd.value?.sha) || null);
+    /** Почему фирме нельзя разрешить выбранную версию ('' — можно). Сервер проверяет то же самое. */
+    const updWhy = (c) => {
+      const v = updVer.value;
+      if (['deleting', 'deleted'].includes(c.status)) return 'фирма удаляется';
+      if (!c.last_seen_at) return 'сайт ещё не выходил на связь';
+      if (!c.site_ok) return 'адрес сайта ещё не подтверждён';
+      if (c.protocol < 4) return 'старая программа — кнопку не покажет: один раз установите версию командой (карточка фирмы → «Команды»)';
+      if (v && c.sha === v.sha) return 'эта версия уже установлена';
+      if (v && v.build && +c.version > v.build) return 'у фирмы версия новее';
+      return '';
+    };
+    const updCan = computed(() => (d.value?.data || []).filter((c) => upd.value?.ids.includes(c.id) && !updWhy(c)));
+    const updOff = computed(() => (d.value?.data || []).filter((c) => upd.value?.ids.includes(c.id) && c.offer));
+    const updAll = computed(() => { const ok = (d.value?.data || []).filter((c) => !updWhy(c) || c.offer); return ok.length > 0 && ok.every((c) => upd.value.ids.includes(c.id)); });
+    const updToggleAll = (on) => { upd.value.ids = on ? d.value.data.filter((c) => !updWhy(c) || c.offer).map((c) => c.id) : []; };
+    const offered = computed(() => (d.value?.data || []).filter((c) => c.offer).length);
+    function startUpd(id = null) {
+      error.value = ''; msg.value = ''; nf.value = null; cur.value = null;
+      upd.value = { sha: updVersions.value[0]?.sha || '', note: '', ids: id ? [id] : [], skipped: [] };
+    }
+    async function sendOffer() {
+      const v = updVer.value, list = updCan.value;
+      if (!v || !list.length) return;
+      if (!confirm('Разрешить обновление до ' + ver(v) + ' (' + v.sha + ')?\n\n' + list.map((c) => c.name + ' — ' + (c.domain || c.code)).join('\n')
+        + '\n\nФирма увидит версию при следующей связи (до 5 минут) и обновится сама, когда ей удобно.')) return;
+      const u = upd.value;
+      const r = await act(() => api.offerCopies({ copies: list.map((c) => c.id), sha: v.sha, note: u.note }),
+        (x) => (x.done.length ? 'Разрешено: ' + x.done.map((c) => c.name).join(', ') + '. Фирмы увидят версию при следующей связи (до 5 минут).' : ''), false);
+      if (r && upd.value) { upd.value.skipped = r.skipped || []; upd.value.ids = (r.skipped || []).map((x) => x.id); }
+    }
+    /** Отозвать разрешение: у отмеченных фирм или у одной (из карточки). */
+    async function dropOffer(one = null) {
+      const list = one && one.id ? [one] : updOff.value;
+      if (!list.length || !confirm('Отозвать разрешение на обновление?\n\n' + list.map((c) => c.name).join('\n') + '\n\nКнопка «Обновить» у фирмы пропадёт при следующей связи (до 5 минут).')) return;
+      await act(() => api.withdrawOffers(list.map((c) => c.id)), (x) => 'Отозвано разрешений: ' + x.withdrawn, !!(one && one.id));
+      if (upd.value) upd.value.skipped = [];
+    }
     function autoDomain() {
       nf.value.code = nf.value.code.toLowerCase().replace(/[^a-z0-9-]/g, '');
       nf.value.domain = nf.value.code ? nf.value.code + '.proplex.kz' : '';
@@ -681,7 +790,8 @@ export default {
 
     return { allHw,hwList,shownGroups,availableGroups,toggleBrand,availableProfiles,soleAdmin,account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, keyBox, keyData, keyText, clientText, askKey, issueKey, closeKey, copyKey, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
       FILTERS, flt, find, counts, rows, freeSites, pickSite, setAccess, payMonths, openTask, lockNote, waiting, taskSum, dtm, num,
-      head, tone, statusText, statusPill, short, seatCls, mb, ago, old, remindKind, canCmd, date, money };
+      head, tone, statusText, statusPill, short, seatCls, mb, ago, old, remindKind, canCmd, date, money,
+      OFFER_ST, upd, ver, updVersions, updVer, updWhy, updCan, updOff, updAll, updToggleAll, offered, startUpd, sendOffer, dropOffer };
   },
 };
 

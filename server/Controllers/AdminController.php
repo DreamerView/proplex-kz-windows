@@ -126,7 +126,7 @@ final class AdminController
         'hardware.kind' => ['window', 'door'],
         'kit_rules.per' => [
             'item', 'sash', 'sash_window', 'sash_turn', 'sash_tilt_turn', 'sash_tilt', 'door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point', 'fixed', 'glass', 'panel', 'mullion',
-            'frame_m', 'sash_m', 'glass_m', 'area_m2', 'sill', 'drip_m', 'slope_m', 'addon_m',
+            'frame_m', 'sash_m', 'glass_m', 'area_m2', 'sill', 'drip_m', 'slope_m', 'addon_m', 'door_seal_m',
             'joint_corner_frame', 'joint_corner_sash', 'joint_corner_sash_in', 'joint_corner_sash_out', 'joint_t_mech', 'joint_t_conn', 'joint_cross_conn', 'joint_t_weld', 'joint_cross', 'joint_threshold', 'joint_sash_mullion',
             'bar_frame', 'bar_sash', 'bar_mullion', 'bar_threshold', 'bar_addon',
             // Фасад (стойки и ригели): стойка, торец стойки у края, ригель, стык ригель — стойка, проём, прижимная планка с шагом

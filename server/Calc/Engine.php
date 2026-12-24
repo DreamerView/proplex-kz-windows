@@ -269,10 +269,13 @@ final class Engine
     /** Брусья по видам — для правил «на брус с шагом». */
     private array $bars = ['frame' => [], 'sash' => [], 'mullion' => [], 'threshold' => [], 'addon' => []];
     private array $kitUsage = [];
+    /** Порожный уплотнитель двери: длины по низу створок (по фальцу) и строки для бланка задания в цех. */
+    private array $doorSeals = [];
+    private array $jobExtra = [];
     private array $count = [
         'item' => 1, 'sash' => 0, 'sash_window' => 0, 'sash_turn' => 0, 'sash_tilt_turn' => 0, 'sash_tilt' => 0, 'sash_slide' => 0, 'door_leaf' => 0,
         'balcony_door' => 0, 'shtulp' => 0, 'fixed' => 0, 'glass' => 0, 'panel' => 0, 'mullion' => 0,
-        'frame_m' => 0.0, 'sash_m' => 0.0, 'glass_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0,
+        'frame_m' => 0.0, 'sash_m' => 0.0, 'glass_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0, 'door_seal_m' => 0.0,
         'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_corner_sash_in' => 0, 'joint_corner_sash_out' => 0, 'joint_t_mech' => 0, 'joint_t_conn' => 0, 'joint_cross_conn' => 0, 'joint_t_weld' => 0,
         'joint_cross' => 0, 'joint_threshold' => 0, 'joint_sash_mullion' => 0, 'hinge' => 0, 'hw_screw' => 0, 'lock_point' => 0,
         'handle_out' => 0,
@@ -690,6 +693,7 @@ final class Engine
             ...(($mach = $this->machining()) ? ['machining' => $mach] : []),
             'joints' => $this->jointsSummary(),
             'kit_usage' => $this->kitUsage,
+            ...($this->jobExtra ? ['job_extra' => $this->jobExtra] : []),
             'meshes' => $this->meshes,
             'totals' => [
                 'currency' => $this->set['currency'] ?? '₸',
@@ -2581,6 +2585,12 @@ final class Engine
             }
             $per = 2 * ($sash['w'] + $sash['h']);
             $this->count['sash_m'] += $per / 1000;
+            // Порожный уплотнитель двери ПВХ: рама с четырёх сторон — по низу створки, длина по фальцу (бланк цеха: створка 794 → 754)
+            if ($kind === 'door' && $b['b'] === 'f' && ($s['material'] ?? 'pvc') !== 'alu') {
+                $sealLen = round($sash['w'] - ($this->sysNum('falz_deduct') ?? 0), 1);
+                $this->count['door_seal_m'] += $sealLen / 1000;
+                $this->doorSeals[] = $sealLen;
+            }
             $this->doraSashSeals($sash['w'], $sash['h'], $kind === 'door', in_array('s',$b,true));
             // Алюминий: фурнитура створки — одним комплектом по виду открывания (pw_hw_kits); комплекта нет — как раньше, по набору
             $aluKit = !$noHw && !$awning && $this->aluKit($kind, $sash, $n, $node, $glassId);
@@ -5983,6 +5993,8 @@ final class Engine
             if ($r['cond'] === 'install') $a = $this->tapeArticle($a);
             if (preg_match('/накладк.*петл/iu',$a['name'])) { $group='Фурнитура'; $order=40; }
             $this->add($a, $q, '', $group, $order, $r['name']);
+            // В бланке задания порожный уплотнитель — отдельной строкой с размером
+            if ($r['per'] === 'door_seal_m') foreach ($this->doorSeals as $len) $this->jobExtra[] = ['sku' => (string)$a['sku'], 'name' => (string)$a['name'], 'len' => $len, 'side' => 'низ'];
         }
         $cons = (float)($this->set['consumables_per_item'] ?? 0);
         if ($cons > 0) {

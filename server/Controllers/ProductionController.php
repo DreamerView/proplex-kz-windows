@@ -446,6 +446,8 @@ final class ProductionController
                 // Бланк задания: комментарий заказа, площадь одного изделия, профильная система
                 'order_notes' => trim((string)($it['order_notes'] ?? '')), 'area' => round((float)($res['totals']['area_m2'] ?? 0), 3),
                 'system' => (string)($res['system']['name'] ?? ''),
+                // Отрезки, которых нет в карте раскроя профиля (порожный уплотнитель двери): артикул, наименование, размер, сторона
+                'extra' => array_values((array)($res['job_extra'] ?? [])),
                 // Для этикеток: адрес объекта, телефон клиента, дата монтажа, масса изделия
                 'address' => (string)($it['order_address'] ?? ''), 'phone' => (string)($it['client_phone'] ?? ''),
                 'install_date' => $it['order_install'] ?? null, 'weight' => isset($res['totals']['weight_kg']) ? (float)$res['totals']['weight_kg'] : null,

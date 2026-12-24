@@ -50,5 +50,13 @@ export function blankRows(p) {
     r.n++;
     rest.set(rk, r);
   }
-  return { prof: [...prof.values(), ...rest.values()], bead: [...bead.values()].sort((a, b) => a.len - b.len) };
+  // Отрезки вне карты раскроя профиля (порожный уплотнитель двери): без углов, сторона — как на бланке цеха
+  const extra = new Map();
+  for (const x of p.extra || []) {
+    const k = x.sku + '|' + x.len + '|' + (x.side || '');
+    const r = extra.get(k) || { sku: x.sku, name: x.name, part: '', len: x.len, a1: '', a2: '', o: SIDE[x.side] || '', rf: null, n: 0, r: null };
+    r.n++;
+    extra.set(k, r);
+  }
+  return { prof: [...prof.values(), ...extra.values(), ...rest.values()], bead: [...bead.values()].sort((a, b) => a.len - b.len) };
 }

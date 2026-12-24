@@ -39,6 +39,10 @@ assert.equal(door.prof.length, 9);
 assert.equal(row(door.prof[8]), 'PR 3.082 Импост в створке 607 90 90 1 Гориз 575');
 assert.deepEqual(door.bead.map((r) => [r.len, r.n]), [[590, 2], [602, 4], [1050, 2]]);
 
+// Порожный уплотнитель двери — строкой после профиля: размер, сторона «Низ», без углов
+const seal = blankRows({ geometry: {}, bars: [bar('frame', 'PR 1.071', 'Рама верх', 886)], extra: [{ sku: '782', name: 'Уплотнитель дверной порожный', len: 754, side: 'низ' }] });
+assert.deepEqual(seal.prof.map((r) => [r.sku, r.len, r.a1, r.o, r.n]), [['PR 1.071', 886, '45', 'Верх', 1], ['782', 754, '', 'Низ', 1]]);
+
 // Расчёт, зафиксированный до версии 258: у отрезков нет армирования — оно идёт своими строками, ничего не теряется
 const old = blankRows({ geometry: {}, bars: win.bars.map((b) => ({ ...b, rf: null })) });
 assert.equal(old.prof.filter((r) => r.only).reduce((n, r) => n + r.n, 0), 10);
@@ -48,4 +52,4 @@ assert.ok(old.prof.filter((r) => !r.only).every((r) => !r.rf));
 // Стойка двери на пороге: верх 45°, низ 90°; импост с вырезом — V
 const sq = blankRows({ geometry: {}, bars: [bar('frame', 'F', 'Рама лево', 2000, '45/90'), bar('mullion', 'M', 'Импост гориз.', 700, 'V')] });
 assert.deepEqual(sq.prof.map((r) => [r.a1, r.a2, r.o]), [['45', '90', 'Лево'], ['V', 'V', 'Гориз']]);
-console.log('Job blank rows OK: window, door, old snapshot, angles');
+console.log('Job blank rows OK: window, door, door sill seal, old snapshot, angles');

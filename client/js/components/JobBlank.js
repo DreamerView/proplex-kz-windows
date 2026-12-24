@@ -47,7 +47,7 @@ export default {
             <dt>Количество</dt><dd><b>{{ s.p.qty }}</b> шт</dd>
             <dt>Площадь</dt><dd><b>{{ num(s.p.area, 2) }}</b> м²<template v-if="s.p.qty > 1"> × {{ s.p.qty }} = {{ num(s.p.area * s.p.qty, 2) }} м²</template></dd>
           </dl>
-          <div class="jb__dwg"><window-drawing :geometry="s.p.geometry" big-dims sash-size/></div>
+          <div class="jb__dwg"><window-drawing :geometry="s.p.geometry" big-dims more-dims/></div>
         </div>
         <ul v-if="s.warn.length" class="warnings jb__warn"><li v-for="w in s.warn" :key="w">⚠ {{ w }}</li></ul>
 

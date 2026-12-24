@@ -1,4 +1,5 @@
 import {sideFrames,resizeSide} from '../blockDims.js';
+import { moreDims } from '../moreDims.js';
 import { sweepMullions, groupDimMove } from '../mullionGroup.js';
 import {glassColor} from '../glassKind.js';
 import { glassLook } from '../glassKind.js';
@@ -155,6 +156,8 @@ export default {
     bigDims: { type: Boolean, default: false },
     /** Размер створки по наружному краю под её номером (бланк «Задание в цех»). */
     sashSize: { type: Boolean, default: false },
+    /** Дополнительные размеры, как на бланках цеха: ширина и высота створки, части створки до оси импоста, от краёв рамы до осей импостов. Только просмотр. */
+    moreDims: { type: Boolean, default: false },
     /** Только изделие точно по габариту, без размеров и подписей — для объёмного поворота. */
     bare: { type: Boolean, default: false },
     /** (импост) → { a, b } — оси соседних границ, между которыми его можно двигать. */
@@ -923,8 +926,10 @@ export default {
           // Ряд «габарит с доборами»: по ширине — ниже (+60·k), по высоте — левее (+60·k)
           const rx = ed.l + ed.r > 0.5 ? 60 * k : 0, ry = ed.t + ed.b > 0.5 ? 60 * k : 0;
           // Цифры мелких доборов сверху и справа вынесены наружу — место под них
-          const pt = ed.t > 0.5 ? 60 * k : 0, pr = (ed.r > 0.5 ? 60 * k : 0) + (dimsR.value.length ? 30 + (sides.value?150:70) * k : 0); // справа — высота импостов в створках
-          return `${-PAD * k - e.l - sl.l - ry} ${-60 - e.t - sl.t - pt} ${g.value.width + PAD * k + 60 + e.l + e.r + sl.l + sl.r + ry + pr} ${g.value.height + 220 * k + e.t + e.b + extra.value + sl.t + rx + pt}`;
+          const pt = ed.t > 0.5 ? 60 * k : 0, pr = (ed.r > 0.5 ? 60 * k : 0) + (dimsR.value.length ? 30 + (sides.value?150:70) * k + 75 * k * Math.max(0, mdN.value.r - (dimsRBase.value.length ? 0 : 1)) : 0); // справа — высота импостов в створках
+          // Дополнительные размеры: ряды под изделием и слева отодвигают габаритный размер наружу
+          const mb = 60 * k * mdN.value.b, ml = 60 * k * mdN.value.l;
+          return `${-PAD * k - e.l - sl.l - ry - ml} ${-60 - e.t - sl.t - pt} ${g.value.width + PAD * k + 60 + e.l + e.r + sl.l + sl.r + ry + pr + ml} ${g.value.height + 220 * k + e.t + e.b + extra.value + sl.t + rx + pt + mb}`;
         })();
     });
 
@@ -1761,7 +1766,7 @@ export default {
     const outTx = (d, k) => (d.b - d.a < 90 * k ? (d.a < 0 ? d.a - 30 * k : d.b + 30 * k) : undefined);
     const sides=computed(()=>sideFrames(g.value,props.tree,outside.value));
     function annotateX(d){
-      if(d.total || d.addon || !sides.value)return d;
+      if(d.total || d.addon || d.more || !sides.value)return d;
       const a=outside.value?W()-d.b:d.a, b=outside.value?W()-d.a:d.b;
       const f=g.value.frames.find(f=>a>=f.x-.5 && b<=f.x+f.w+.5);
       if(!f)return {...d,ro:true,title:'Соединитель между рамами · выбирается по артикулу'};
@@ -1772,13 +1777,17 @@ export default {
       const label=whole?'ширина рамы':cell?.sash?'секция со створкой до оси импоста':'секция до оси импоста';
       return {...d,mark:{x:d.a,y:f.y,width:d.b-d.a,height:f.h},title:name+' · '+label};
     }
+    /** Дополнительные размеры (проп more-dims): ряды под изделием и слева, столбцы справа — между цепочкой и габаритом. */
+    const md = computed(() => (props.moreDims && !props.compact && !props.bare ? moreDims(g.value) : null));
+    const mdN = computed(() => { const m = md.value; return m ? { b: m.edgeX.length + m.partX.length + m.sashW.length, l: m.edgeY.length, r: m.partY.length + m.sashH.length } : { b: 0, l: 0, r: 0 }; });
     const dimsX = computed(() => {
       const H = g.value.height, w = W(), e = extDim.value, k = dimK.value;
       const yb = ext.value.b + extra.value;
       // и стыки створок без импоста (штульп, раздвижные) — иначе у двустворчатой двери не видно ширины каждой створки
       const axes = [...g.value.mullions.filter((m) => m.dir === 'v').map((m) => m.x1), ...(g.value.joins || []).filter((j) => j.dir === 'v').map((j) => j.x1),
         ...edges('x', 'w')].map((v) => mx(v));
-      const out = [{ a: 0, b: w, y: H + 120 * k + yb, total: true }];
+      const mb = 60 * mdN.value.b;
+      const out = [{ a: 0, b: w, y: H + (120 + mb) * k + yb, total: true }];
       const add = e.l > 0.5 || e.r > 0.5;
       if (axes.length || add) {
         const row = axes.length ? chain(axes, w) : [{ a: 0, b: w, ro: true }];
@@ -1787,14 +1796,19 @@ export default {
         out.push(...row.map((d) => ({ ...d, tx: d.addon ? outTx(d, k) : undefined, y: H + 60 * k + yb })));
       }
       // Габарит с доборами — отдельным рядом снизу (только просмотр)
-      if (add) out.push({ a: -Math.round(e.l), b: w + Math.round(e.r), y: H + 180 * k + yb, total: true, ro: true, outer: true });
+      if (add) out.push({ a: -Math.round(e.l), b: w + Math.round(e.r), y: H + (180 + mb) * k + yb, total: true, ro: true, outer: true });
+      if (md.value) {
+        const flip = (d) => (outside.value ? { ...d, a: w - d.b, b: w - d.a } : d);
+        [...md.value.edgeX, ...md.value.partX, ...md.value.sashW].forEach((row, i) => out.push(...row.map((d) => ({ ...flip(d), y: H + (120 + 60 * i) * k + yb, ro: true, more: true }))));
+      }
       return out.map(annotateX);
     });
     const dimsY = computed(() => {
       const H = g.value.height, e = extDim.value, k = dimK.value;
       const axes = [...g.value.mullions.filter((m) => m.dir === 'h').map((m) => m.y1), ...edges('y', 'h')];
       const x0 = -ext.value.l - (slopes.value?.l || 0);
-      const out = [{ a: 0, b: H, x: -120 * k + x0, total: true }];
+      const ml = 60 * mdN.value.l;
+      const out = [{ a: 0, b: H, x: -(120 + ml) * k + x0, total: true }];
       const add = e.t > 0.5 || e.b > 0.5;
       if (sides.value || axes.length || add) {
         const row = sides.value ? sides.value.left : axes.length ? chain(axes, H) : [{ a: 0, b: H, ro: true }];
@@ -1802,14 +1816,15 @@ export default {
         if (e.b > 0.5) row.push({ a: H, b: H + Math.round(e.b), ro: true, addon: true });
         out.push(...row.map((d) => ({ ...d, ty: d.addon ? outTx(d, k) : undefined, x: -60 * k + x0 })));
       }
-      if (add) out.push({ a: -Math.round(e.t), b: H + Math.round(e.b), x: -180 * k + x0, total: true, ro: true, outer: true });
+      if (add) out.push({ a: -Math.round(e.t), b: H + Math.round(e.b), x: -(180 + ml) * k + x0, total: true, ro: true, outer: true });
+      if (md.value) md.value.edgeY.forEach((row, i) => out.push(...row.map((d) => ({ ...d, x: -(120 + 60 * i) * k + x0, ro: true, more: true }))));
       return out;
     });
     /**
      * Высота импостов в створках (горизонтальных, делят заполнение) — цепочкой справа от изделия: от верха до оси импоста
      * и дальше до низа; в цепочке и импосты рамы в той же колонке. Отрезок у оси импоста створки правится двойным щелчком.
      */
-    const dimsR = computed(() => {
+    const dimsRBase = computed(() => {
       const H = g.value.height, k = dimK.value, pts = new Map([[0, null], [H, null]]);
       const cols = [];
       for (const c of g.value.cells || []) {
@@ -1837,6 +1852,14 @@ export default {
         const inner = ib ? { ...ib, end: 'b' } : ia ? { ...ia, end: 'a' } : null;
         return { a, b, x, inner, ro: !inner };
       }));
+    });
+    /** Справа после цепочки импостов в створках — части створки до оси импоста и высота створок (проп more-dims). */
+    const dimsR = computed(() => {
+      const base = dimsRBase.value, m = md.value;
+      if (!m || !mdN.value.r) return base;
+      const k = dimK.value;
+      const x0 = base.length ? Math.max(...base.map((d) => d.x)) : W() + ext.value.r + (slopes.value?.r || 0) - 15 * k;
+      return base.concat([...m.partY, ...m.sashH].flatMap((col, i) => col.map((d) => ({ ...d, x: x0 + 75 * k * (i + 1), ro: true, more: true }))));
     });
 
     // Редактирование размера: поле ввода в точке щелчка. В виде снаружи отрезок пересчитывается обратно.

@@ -78,7 +78,7 @@ export default {
           <div class="kp-item__info">
             <h3>{{ it.name }}</h3>
             <dl class="specs specs--kp">
-              <template v-for="(label, k) in DESC" :key="k"><template v-if="it.snapshot?.description?.[k] && k !== 'lam' && k !== 'splits' && (k !== 'weight' || kp?.show_weight) && (k !== 'thermal' || kp?.show_thermal)"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
+              <template v-for="(label, k) in DESC" :key="k"><template v-if="it.snapshot?.description?.[k] && k !== 'lam' && k !== 'splits' && (k !== 'opening' || !it.snapshot?.geometry || it.snapshot.geometry.item) && (k !== 'weight' || kp?.show_weight) && (k !== 'thermal' || kp?.show_thermal)"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
             </dl>
           </div>
           <div class="kp-item__price">
@@ -170,7 +170,18 @@ export default {
     const showSum = ref(pref.sum ?? false);
     const compact = ref(pref.compact ?? false);
     /** Из чего изделия в КП: все алюминиевые — «алюминиевого профиля», есть и те и другие — оба, иначе ПВХ. */
-    const kpProfile = (items) => { const a = (items || []).map((it) => it.snapshot?.system?.material === 'alu'); return a.length && a.every(Boolean) ? 'алюминиевого профиля' : a.some(Boolean) ? 'ПВХ- и алюминиевого профиля' : 'ПВХ-профиля'; };
+    const kpProfile = (items) => {
+      const a = (items || []).filter(it => it.snapshot?.geometry && !it.snapshot.geometry.item).map(it => {
+        const sn = it.snapshot, mat = sn.system?.material || sn.geometry?.material;
+        if (mat === 'alu') return 'alu';
+        if (mat === 'pvc') return 'pvc';
+        const name = String(sn.description?.system || sn.system?.name || '');
+        if (/\b(?:AL\s*HAUSE|DORA|AWD|XJ[-\s]|ASP[-\s]|ZYF[-\s])|алюмин/i.test(name)) return 'alu';
+        // В снимках ПВХ старых версий поле material отсутствует по формату движка.
+        return 'pvc';
+      });
+      return a.length && a.every(x=>x==='alu') ? 'алюминиевого профиля' : a.includes('alu') ? 'ПВХ- и алюминиевого профиля' : 'ПВХ-профиля';
+    };
     /** Крупное изделие (витраж, портал): эскиз на всю ширину листа, данные — под ним. → высота эскиза (мм) или null. */
     const bigDraw = ref(pref.big ?? true);
     const kpBig = (it) => {
@@ -218,7 +229,9 @@ export default {
       const t = isObj.value ? String(ob.value.obj_kp_intro || '').trim() : '';
       if (t) {
         const work = noInstall.value ? 'изготовить и поставить' : 'изготовить, поставить и смонтировать';
-        const s = t.replace(/\{работы\}/gi, work);
+        const s = t.replace(/\{работы\}/gi, work)
+          .replace(/\{профиль\}/gi, kpProfile(o.value?.items))
+          .replace(/из\s+ПВХ-профиля(?=\s|[.,;:]|$)/gi, 'из ' + kpProfile(o.value?.items));
         return noInstall.value ? s.replace(/изготовить,\s*поставить\s+и\s+смонтировать/gi, work) : s;
       }
       return `Благодарим за обращение! Предлагаем изготовить и ${hasInstall.value ? 'установить' : 'поставить'} светопрозрачные конструкции из ${kpProfile(o.value?.items)} по следующей спецификации:`;

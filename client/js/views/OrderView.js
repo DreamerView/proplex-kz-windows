@@ -249,7 +249,7 @@ export default {
                   <div v-if="it.snapshot.description?.system || it.snapshot.system?.name || it.snapshot.description?.color"><dt>Профиль</dt><dd><b>{{ it.snapshot.system?.name || it.snapshot.description?.system }}</b><template v-if="it.snapshot.description?.color"> · {{ it.snapshot.description.color }}</template></dd></div>
                   <div v-if="it.snapshot.description?.glass"><dt>Стеклопакет</dt><dd>{{ it.snapshot.description.glass }}</dd></div>
                   <div v-if="it.snapshot.description?.hardware"><dt>Фурнитура</dt><dd>{{ itemHardware(it).short }}<span v-if="itemHardware(it).more"> · ещё {{ itemHardware(it).more }}</span></dd></div>
-                  <div><dt>Деление</dt><dd>{{ it.snapshot.description?.splits || '—' }}</dd></div>
+                  <div><dt>Деление</dt><dd>{{ itemDivision(it) }}</dd></div>
                 </dl>
                 <details v-if="itemDetails(it).length" class="ov-item-detail"><summary>Подробнее</summary><dl class="ov-spec ov-spec--compact"><div v-for="x in itemDetails(it)" :key="x.label"><dt>{{ x.label }}</dt><dd>{{ x.value }}</dd></div></dl></details>
                 <ul v-if="warnOpen[it.id]" class="ov-warns"><li v-for="(w, j) in it.snapshot.warnings" :key="j">{{ w }} <a v-for="link in settingsFor(w,it)" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener" @click.stop>{{link.label}} ↗</a></li></ul>
@@ -758,6 +758,25 @@ export default {
     });
     const itemSize = (it) => it.snapshot?.description?.size || (it.snapshot?.geometry?.width && it.snapshot?.geometry?.height ? it.snapshot.geometry.width + ' × ' + it.snapshot.geometry.height + ' мм' : '');
     const itemArea = (it) => { const g = it.snapshot?.geometry; const n = +(it.snapshot?.totals?.area_m2 ?? 0) || (+g?.width * +g?.height / 1e6); return n > 0 ? n * (+it.quantity || 1) : null; };
+    // Для старых сохранённых расчётов, где description.splits ещё не было, читаем оси как на чертеже.
+    // Это только представление: размеры и расчёт заказа не изменяются.
+    const itemDivision = (it) => {
+      const snap = it.snapshot || {}, g = snap.geometry || {};
+      if (snap.description?.splits) return snap.description.splits;
+      if (g.item || !(+g.width > 0 && +g.height > 0)) return '—';
+      const frames = Array.isArray(g.frames) ? g.frames : [];
+      const mullions = Array.isArray(g.mullions) ? g.mullions : [];
+      const joins = Array.isArray(g.joins) ? g.joins : [];
+      const chain = (dir, axis, pos, len, total) => {
+        const axes = [...mullions, ...(dir === 'v' ? joins : [])].filter(m => m.dir === dir).map(m => +m[axis]);
+        if (frames.length > 1) frames.forEach(f => axes.push(+f[pos], +f[pos] + +f[len]));
+        const pts = [...new Set(axes.filter(v => Number.isFinite(v) && v > 1 && v < total - 1).map(v => Math.round(v * 10) / 10))].sort((a,b)=>a-b);
+        if (!pts.length) return '';
+        return [...pts,total].map((v,i)=>(Math.round((v-(pts[i-1] || 0))*10)/10).toString().replace('.',',')).join(' + ');
+      };
+      const w = chain('v','x1','x','w',+g.width), h = chain('h','y1','y','h',+g.height);
+      return [w && 'по ширине ' + w, h && 'по высоте ' + h + ' (сверху вниз)'].filter(Boolean).join('; ') || '—';
+    };
     const itemHardware = (it) => { const parts = String(it.snapshot?.description?.hardware || '').split(';').map(s => s.trim()).filter(Boolean); return {short: parts.slice(0, 2).join('; '), more: Math.max(0, parts.length - 2)}; };
     const itemDetails = (it) => { const d = it.snapshot?.description || {}; return [itemHardware(it).more && {label:'Фурнитура',value:d.hardware}, ...['lam','extras','weight','thermal'].filter(k => d[k] && (k !== 'weight' || show.weight) && (k !== 'thermal' || show.thermal)).map(k=>({label:DESC[k],value:d[k]}))].filter(Boolean); };
     const canCost = computed(() => can('cost'));
@@ -868,7 +887,7 @@ export default {
       }
     }
 
-    return { itemSize, itemArea, itemHardware, itemDetails, matTag, dwgItems, openDrawing, glazeVal, glazeIn, dtm, dOpen, dchgShow, dchgOpen, dchg, dBusy, dchgTitle, dealerReturn, dealerDecline,
+    return { itemSize, itemArea, itemDivision, itemHardware, itemDetails, matTag, dwgItems, openDrawing, glazeVal, glazeIn, dtm, dOpen, dchgShow, dchgOpen, dchg, dBusy, dchgTitle, dealerReturn, dealerDecline,
       kitSum, kitEdit, canPick, kitPick, kitFree, kitBusy, openKitPick, addKitArt, addKitFree, saveKit, removeKit, pickKit, qtyText,
       canDelete, mayDelete, canCalc, canPay, locked, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost, canDealers: computed(() => can('users')),

@@ -172,7 +172,7 @@ export default {
           <!-- Обновления фирм: владелец разрешает версию выбранным фирмам, фирма ставит её сама -->
           <div v-if="upd" class="card card--accent ctl-card">
             <div class="card__head"><h2 class="card__title">Обновления фирм <small class="muted">кому разрешить версию</small></h2><button class="btn btn--sm btn--ghost" title="Закрыть" @click="upd = null">✕</button></div>
-            <p class="muted small ctl-upd__about">Фирмы сами не обновляются. Отметьте фирмы и разрешите им версию — администратор фирмы увидит её у себя (до 5 минут) и обновится
+            <p class="muted small ctl-upd__about">Фирмы сами не обновляются. Отметьте фирмы и разрешите им версию — администратор фирмы увидит её у себя в течение минуты (если сайт фирмы не ответил сразу — до 5 минут) и обновится
               кнопкой, когда ему удобно: «Обновить» или «Позже». Версия закрепляется: фирма получит именно её, даже если WIN уйдёт вперёд.</p>
             <p v-if="!d.release.sha" class="alert alert--error">Версия WIN сейчас не готова к выдаче: идёт установка или база ещё обновляется. Повторите через минуту.</p>
             <div class="ctl-grid">
@@ -689,10 +689,17 @@ export default {
       const v = updVer.value, list = updCan.value;
       if (!v || !list.length) return;
       if (!confirm('Разрешить обновление до ' + ver(v) + ' (' + v.sha + ')?\n\n' + list.map((c) => c.name + ' — ' + (c.domain || c.code)).join('\n')
-        + '\n\nФирма увидит версию при следующей связи (до 5 минут) и обновится сама, когда ей удобно.')) return;
+        + '\n\nФирма увидит версию в течение минуты и обновится сама, когда ей удобно.')) return;
       const u = upd.value;
       const r = await act(() => api.offerCopies({ copies: list.map((c) => c.id), sha: v.sha, note: u.note }),
-        (x) => (x.done.length ? 'Разрешено: ' + x.done.map((c) => c.name).join(', ') + '. Фирмы увидят версию при следующей связи (до 5 минут).' : ''), false);
+        (x) => {
+          if (!x.done.length) return '';
+          const late = x.done.filter((c) => !c.now).map((c) => c.name);
+          return 'Разрешено: ' + x.done.map((c) => c.name).join(', ') + '. '
+            + (late.length ? (late.length < x.done.length ? 'Сразу не ответили: ' + late.join(', ') + ' — получат разрешение при следующей связи (до 5 минут). Остальные уже получили.'
+              : 'Фирмы получат разрешение при следующей связи (до 5 минут).')
+              : 'Фирмы уже получили разрешение: администратор увидит полосу «Доступно обновление» в течение минуты.');
+        }, false);
       if (r && upd.value) { upd.value.skipped = r.skipped || []; upd.value.ids = (r.skipped || []).map((x) => x.id); }
     }
     /** Отозвать разрешение: у отмеченных фирм или у одной (из карточки). */

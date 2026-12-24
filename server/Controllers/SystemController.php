@@ -194,6 +194,13 @@ final class SystemController
         return $res + ['status' => self::status()];
     }
 
+    /** Разрешил ли владелец программы обновление: коротко, для опроса открытой страницы (полоса «Доступно обновление»). */
+    public static function offerState(): array
+    {
+        $o = \App\Licence::offer();
+        return ['offer' => $o ? array_intersect_key($o, ['sha' => 1, 'label' => 1, 'date' => 1, 'build' => 1]) : null];
+    }
+
     /** Что нового в версии, которую разрешил поставить владелец программы (копия фирмы). */
     public static function offered(): array
     {

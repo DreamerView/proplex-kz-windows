@@ -96,7 +96,8 @@ trait OwnerOperations
                 ->execute([!empty($a['ok']) ? 'done' : 'error', mb_substr((string)($a['msg'] ?? ''), 0, 2000), (int)($a['id'] ?? 0), $c['id']]);
         }
         $cmds = [];
-        if (empty($in['acks'])) {
+        // lic_only — копия пришла только за лицензией (по сигналу панели): команды остаются в очереди до обычной связи
+        if (empty($in['acks']) && empty($in['lic_only'])) {
             $tq = $pdo->prepare('SELECT id, kind, payload FROM ' . self::t('ctl_tasks') . " WHERE copy_id = ? AND runner = 'copy' AND status = 'queued' ORDER BY id LIMIT 5");
             $tq->execute([$c['id']]);
             foreach ($tq->fetchAll() as $t) {
@@ -113,6 +114,25 @@ trait OwnerOperations
         $lic = self::licence(self::copy((int)$c['id']));
         $cj = json_encode($cmds, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         return ['lic' => $lic, 'lic_sig' => Licence::sign($lic, (string)$c['secret']), 'cmds' => $cj, 'cmds_sig' => Licence::sign($cj, (string)$c['secret'])];
+    }
+
+    /**
+     * Попросить копию выйти на связь сейчас — она сразу заберёт лицензию (разрешённое обновление, отзыв).
+     * true — копия забрала лицензию. Старая копия (протокол меньше 5), сайт не ответил за 5 секунд — false:
+     * тогда лицензию она получит при обычной связи, раз в 5 минут.
+     */
+    public static function poke(array $c): bool
+    {
+        $s = json_decode((string)($c['stats'] ?? ''), true) ?: [];
+        $host = (string)($c['domain'] ?? '');
+        if ((int)($s['owner_protocol'] ?? 0) < 5 || ($s['site'] ?? '') !== $host || !preg_match('/^[a-z0-9.-]{4,120}$/D', $host)) return false;
+        $body = (string)json_encode(['ts' => time()]);
+        try {
+            $res = json_decode(self::http('https://' . $host . '/api/link/poke', $body, ['X-Pw-Sign: ' . Licence::sign($body, (string)$c['secret'])], 5), true);
+            return is_array($res) && !empty($res['fresh']);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /** Состояние оплаты строки копии: как его видит сама копия (Licence::state). */

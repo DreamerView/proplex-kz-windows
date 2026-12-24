@@ -91,6 +91,8 @@ final class Auth
         if ($r->path === '/health') return;
         // Копия сообщает о себе панели копий: без входа, проверка — подпись ключом копии (Control::receive)
         if ($r->path === '/control/ping' && $r->method === 'POST') return;
+        // Панель просит копию выйти на связь: без входа, проверка — подпись ключом копии (Control::poked)
+        if ($r->path === '/link/poke' && $r->method === 'POST') return;
         // Ссылки «для клиента» (КП, документ): только GET, доступ — по ключу в адресе
         if (str_starts_with($r->path, '/public/') && $r->method === 'GET') return;
         if (str_starts_with($r->path, '/auth/') && self::hasUsers()) {

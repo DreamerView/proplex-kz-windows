@@ -609,7 +609,13 @@ final class ControlController
                 throw $e;
             }
             Audit::log('ctl_copies', $id, 'update', 'Панель копий: ' . $c['name'] . ' — разрешено обновление до ' . \App\Updater::name(['label' => $rel['label'], 'date' => $rel['date'], 'version' => $rel['build'], 'sha' => $rel['sha']]));
-            $done[] = ['id' => $id, 'name' => $c['name']];
+            $done[] = ['id' => $id, 'name' => $c['name'], 'copy' => $c];
+        }
+        // Сразу сообщить фирмам: каждая забирает лицензию сейчас (now), а не при обычной связи раз в 5 минут.
+        // На все сигналы — не больше 25 секунд: остальные фирмы получат разрешение обычным порядком
+        $t0 = microtime(true);
+        foreach ($done as $i => $d) {
+            $done[$i] = ['id' => $d['id'], 'name' => $d['name'], 'now' => microtime(true) - $t0 < 25 && Control::poke($d['copy'])];
         }
         return ['done' => $done, 'skipped' => $skipped];
     }
@@ -621,6 +627,7 @@ final class ControlController
         $ids = array_values(array_unique(array_filter(array_map('intval', (array)($r->json()['copies'] ?? [])))));
         if (!$ids || count($ids) > 500) throw new HttpException('Выберите фирмы', 422);
         $n = 0;
+        $t0 = microtime(true);
         foreach ($ids as $id) {
             $c = Control::copy($id);
             $q = Database::pdo()->prepare('UPDATE ' . self::t('ctl_offers') . " SET status = 'withdrawn', closed_at = NOW() WHERE copy_id = ? AND status = 'offered'");
@@ -628,6 +635,7 @@ final class ControlController
             if (!$q->rowCount()) continue;
             $n++;
             Audit::log('ctl_copies', $id, 'update', 'Панель копий: ' . $c['name'] . ' — разрешение на обновление отозвано');
+            if (microtime(true) - $t0 < 25) Control::poke($c);
         }
         return ['withdrawn' => $n];
     }

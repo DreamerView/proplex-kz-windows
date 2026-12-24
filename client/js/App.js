@@ -214,18 +214,20 @@ export default {
     // на хостинге без планировщика её иначе ждал бы чей-то рабочий запрос. Сервер ответит, нужна ли она вообще.
     this.tickT = setInterval(() => this.serverTick(), 60000);
     setTimeout(() => this.serverTick(), 5000);
-    this.onVis = () => { if (!document.hidden) this.pollInbox(); };
+    // Копия фирмы: не разрешил ли владелец программы обновление — раз в минуту, при переходе между страницами и когда вкладку снова открыли
+    this.offerT = setInterval(() => this.pollOffer(), 60000);
+    this.onVis = () => { if (!document.hidden) { this.pollInbox(); this.pollOffer(); } };
     document.addEventListener('visibilitychange', this.onVis);
     this.pollInbox();
   },
   watch: {
     // Вошли / сменили пользователя — сразу проверить; перешли на другую страницу (например, приняли заказ) — обновить счётчик
     'auth.user.id'() { this.inbox = []; this.dToast = null; this.pollInbox(); },
-    '$route.path'() { this.revealTab(); if (Date.now() - (this.inboxAt || 0) > 5000) this.pollInbox(); },
+    '$route.path'() { this.revealTab(); if (Date.now() - (this.inboxAt || 0) > 5000) this.pollInbox(); this.pollOffer(); },
   },
   unmounted() {
     window.removeEventListener('resize', this.onResize); clearTimeout(this.peekT);
-    clearInterval(this.inboxT); clearInterval(this.tickT); document.removeEventListener('visibilitychange', this.onVis);
+    clearInterval(this.inboxT); clearInterval(this.tickT); clearInterval(this.offerT); document.removeEventListener('visibilitychange', this.onVis);
   },
   computed: {
     /** Меню иконками: выбрано вручную или само на экранах 901–1439 px, в конструкторе до 1599 px. */
@@ -424,6 +426,13 @@ export default {
     },
     nextLang() { setLang(LANGS[(LANGS.indexOf(this.langNow) + 1) % LANGS.length].key); },
     /** «Позже»: полосу об этой версии больше не показывать (ссылка в меню и кнопка в «Обновления и копии» остаются). */
+    /** Копия фирмы, администратор: появилось или пропало разрешённое обновление (не чаще раза в 20 секунд). */
+    async pollOffer() {
+      if (!this.auth.user || !this.auth.licence?.managed || !can('system') || this.auth.user.must_change_password || document.hidden) return;
+      if (Date.now() - (this.offerAt || 0) < 20000) return;
+      this.offerAt = Date.now();
+      try { this.auth.updateOffer = (await api.updateOfferState()).offer || null; } catch (e) { /* нет связи или идёт обновление — в следующий раз */ }
+    },
     offerLater() {
       this.offerSkip = this.offer.sha;
       try { localStorage.setItem('pw.upd.later', this.offerSkip); } catch (e) { /* хранилище закрыто — до перезагрузки страницы */ }

@@ -326,6 +326,10 @@ $router->add('POST', '/system/update/rollback', fn() => SystemController::update
 // Копия фирмы: версия, которую разрешил поставить владелец программы — что нового и «Обновить»
 $router->add('GET', '/system/update/offered', fn() => SystemController::offered(), 'system');
 $router->add('POST', '/system/update/offered', SystemController::updateOffered(...), 'system');
+// Открытая страница администратора фирмы раз в минуту спрашивает, не разрешил ли владелец программы обновление
+$router->add('GET', '/system/update/offer', fn() => SystemController::offerState(), 'system');
+// Панель копий просит копию фирмы выйти на связь сейчас (без входа; проверка — подпись ключом копии)
+$router->add('POST', '/link/poke', fn() => \App\Control::poked());
 $router->add('GET', '/system/download', SystemController::download(...), 'system');
 // Выгрузка всех данных (для переноса и новой установки) и загрузка из файла / из копии
 $router->add('GET', '/system/export', fn() => SystemController::export(), 'system');
@@ -424,6 +428,8 @@ try {
     // «php bin/cron.php» раз в минуту (он обновляет метку storage/.cron). Пока планировщика нет (метка старше 10 минут) —
     // по-старому, в запросе: иначе копии и автообновление остановились бы незаметно. Какой PHP на сервере — sapi в /api/health.
     register_shutdown_function(function () use ($request) {
+        // Сигнал панели копий: ответ нужен ей сразу — фоновая работа (копия дня, команды панели) не в этом запросе
+        if ($request->path === '/link/poke') return;
         if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
         elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
         elseif ((int)@filemtime(BASE_PATH . '/storage/.cron') > time() - 600) return;

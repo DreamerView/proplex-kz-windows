@@ -29,6 +29,8 @@ final class Control
     public const SERVER_TASKS = ['create' => 'создать сайт фирмы', 'delete' => 'удалить сайт фирмы'];
     /** Копия сообщает о себе не чаще, сек. */
     private const EVERY = 300;
+    /** По сигналу панели копия выходит на связь не чаще, сек. */
+    private const POKE_EVERY = 10;
     /** Напоминания об оплате: за сколько дней. */
     public const REMIND_AT = [10, 5, 3, 1, 0];
 
@@ -49,6 +51,33 @@ final class Control
         }
     }
 
+    /**
+     * POST /link/poke — панель просит копию выйти на связь сейчас: владелец разрешил или отозвал обновление.
+     * Копия сразу забирает свежую лицензию (без команд: их выполнит ближайшая фоновая работа — метка связи сброшена).
+     * Без входа; проверка — подпись ключом копии и время запроса. fresh — лицензия получена сейчас.
+     */
+    public static function poked(?string $raw = null): array
+    {
+        $key = (string)Env::get('CONTROL_KEY');
+        if (!Licence::managed()) throw new HttpException('Не найдено', 404);
+        $raw ??= (string)file_get_contents('php://input');
+        $in = json_decode($raw, true);
+        if (!is_array($in) || !hash_equals(Licence::sign($raw, $key), (string)($_SERVER['HTTP_X_PW_SIGN'] ?? '')) || abs(time() - (int)($in['ts'] ?? 0)) > 600)
+            throw new HttpException('Подпись не сходится', 403);
+        $f = BASE_PATH . '/storage/.ctl_poke';
+        clearstatcache(true, $f);
+        if ((int)@filemtime($f) > time() - self::POKE_EVERY) return ['ok' => true, 'fresh' => false];
+        @touch($f);
+        @unlink(BASE_PATH . '/storage/.ctl_ping');
+        try {
+            self::ping([], true);
+            return ['ok' => true, 'fresh' => true];
+        } catch (\Throwable $e) {
+            self::note(['error' => $e->getMessage(), 'at' => date('c')]);
+            return ['ok' => true, 'fresh' => false];
+        }
+    }
+
     /** Последняя связь с панелью (для страницы «Обновления и копии» копии). */
     public static function link(): array
     {
@@ -62,20 +91,23 @@ final class Control
         @file_put_contents(BASE_PATH . '/storage/control.json', json_encode($s + self::link(), JSON_UNESCAPED_UNICODE), LOCK_EX);
     }
 
-    /** Сообщить о себе; acks — ответы на выполненные команды. Команды из ответа выполняются (кроме ответа на acks). */
-    public static function ping(array $acks = []): array
+    /**
+     * Сообщить о себе; acks — ответы на выполненные команды. Команды из ответа выполняются (кроме ответа на acks).
+     * licOnly — только забрать лицензию: команды панель в этот раз не выдаёт (сигнал панели, Control::poked).
+     */
+    public static function ping(array $acks = [], bool $licOnly = false): array
     {
         if (!Licence::managed() || rtrim((string)Env::get('CONTROL_URL'),'/') !== 'https://win.proplex.kz')
             throw new \RuntimeException('Проверьте адрес панели управления');
         $key = (string)Env::get('CONTROL_KEY');
-        $body = json_encode(['ts' => time(), 'stats' => self::stats(), 'acks' => $acks], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $body = json_encode(['ts' => time(), 'stats' => self::stats(), 'acks' => $acks] + ($licOnly ? ['lic_only' => true] : []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $url = rtrim((string)Env::get('CONTROL_URL'), '/') . '/api/control/ping';
         $raw = self::http($url, $body, ['X-Pw-Copy: ' . Env::get('CONTROL_CODE'), 'X-Pw-Sign: ' . Licence::sign($body, $key)]);
         $res = json_decode($raw, true);
         if (!is_array($res) || !isset($res['lic'], $res['lic_sig'])) throw new \RuntimeException('Панель ответила непонятно: ' . mb_substr($raw, 0, 200));
         if (!Licence::store((string)$res['lic'], (string)$res['lic_sig'])) throw new \RuntimeException('Подпись лицензии не сходится — проверьте CONTROL_KEY в .env');
         self::note(['ok_at' => date('c'), 'error' => null]);
-        if ($acks) return $res;
+        if ($acks || $licOnly) return $res;
         $cmds = [];
         if (isset($res['cmds'], $res['cmds_sig']) && hash_equals(Licence::sign((string)$res['cmds'], $key), (string)$res['cmds_sig'])) {
             $cmds = json_decode((string)$res['cmds'], true) ?: [];
@@ -186,8 +218,9 @@ final class Control
         $pdo = Database::pdo();
         $t = fn(string $n) => Database::table($n);
         if (Licence::managed()) {
-            // 4 — копия показывает администратору фирмы разрешённое обновление и ставит его по кнопке (Licence::offer)
-            $out['owner_protocol']=4;
+            // 4 — копия показывает администратору фирмы разрешённое обновление и ставит его по кнопке (Licence::offer);
+            // 5 — по сигналу панели сразу забирает лицензию (POST /link/poke)
+            $out['owner_protocol']=5;
             $out['ui_release']=2;
             $out['site']=parse_url((string)Env::get('APP_URL'),PHP_URL_HOST);
             $try('staff',fn()=> $pdo->query('SELECT id,login,name,role,active FROM '.$t('users')." WHERE role <> 'dealer' ORDER BY name")->fetchAll());

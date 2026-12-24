@@ -301,7 +301,7 @@ final class Licence
 
     public static function gate(Request $r): void
     {
-        if ($r->path === '/health' || $r->path === '/control/ping' || str_starts_with($r->path, '/auth/') || str_starts_with($r->path, '/install/')) return;
+        if ($r->path === '/health' || $r->path === '/control/ping' || $r->path === '/link/poke' || str_starts_with($r->path, '/auth/') || str_starts_with($r->path, '/install/')) return;
         if (self::managed()) {
             if (!self::data()) throw new HttpException('Ожидаем лицензию от владельца программы. Повторите после связи с сервером.', 423);
             if (in_array($r->path, ['/system/update','/system/update/rollback','/system/restore','/system/migrate'], true))

@@ -141,6 +141,7 @@ export const api = {
   updateRollback: () => request('POST', '/system/update/rollback', {}),
   // Копия фирмы: версия, которую разрешил поставить владелец программы — что нового и «Обновить»
   updateOffer: () => request('GET', '/system/update/offered'),
+  updateOfferState: () => request('GET', '/system/update/offer'),
   updateOffered: (sha) => request('POST', '/system/update/offered', { sha }),
   restoreFile: (file) => upload('/system/restore', file),
   // Архив заказов в PDF

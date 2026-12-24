@@ -136,12 +136,13 @@ export const api = {
   migrate: () => request('POST', '/system/migrate', {}),
   backup: () => request('POST', '/system/backup', {}),
   updateApp: () => request('POST', '/system/update', {}),
-  // Ручное обновление: проверить (версия на GitHub, что нового) и откатить последнее
+  // Ручное обновление: проверить (новая версия, что нового) и откатить последнее
   updateCheck: () => request('GET', '/system/update/check'),
   updateRollback: () => request('POST', '/system/update/rollback', {}),
   // Копия фирмы: версия, которую разрешил поставить владелец программы — что нового и «Обновить»
   updateOffer: () => request('GET', '/system/update/offered'),
   updateOfferState: () => request('GET', '/system/update/offer'),
+  updateOfferRefresh: () => request('POST', '/system/update/refresh'),
   updateOffered: (sha) => request('POST', '/system/update/offered', { sha }),
   restoreFile: (file) => upload('/system/restore', file),
   // Архив заказов в PDF

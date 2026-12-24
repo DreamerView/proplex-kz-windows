@@ -201,6 +201,28 @@ final class SystemController
         return ['offer' => $o ? array_intersect_key($o, ['sha' => 1, 'label' => 1, 'date' => 1, 'build' => 1]) : null];
     }
 
+    /**
+     * «Проверить сейчас» у администратора фирмы: сразу спросить панель поставщика, не разрешил ли он новую версию
+     * (обычный обмен — раз в 5 минут). Только лицензия: команды поставщика этим запросом не выполняются. Не чаще раза в 10 секунд.
+     */
+    public static function offerRefresh(): array
+    {
+        if (!\App\Licence::managed()) throw new HttpException('Здесь обновления не разрешаются поставщиком', 404);
+        $f = BASE_PATH . '/storage/.ctl_ask';
+        clearstatcache(true, $f);
+        $ok = true;
+        if ((int)@filemtime($f) <= time() - 10) {
+            @touch($f);
+            try {
+                \App\Control::ping([], true);
+            } catch (\Throwable $e) {
+                error_log('Control: ' . $e->getMessage());
+                $ok = false;
+            }
+        }
+        return ['ok' => $ok, 'status' => self::status()];
+    }
+
     /** Что нового в версии, которую разрешил поставить владелец программы (копия фирмы). */
     public static function offered(): array
     {

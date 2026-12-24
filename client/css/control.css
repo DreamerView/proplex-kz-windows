@@ -202,17 +202,43 @@
 @container sys (min-width: 860px) {
   .sys-cols { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 }
-@container sys (max-width: 859.98px) {
-  .sys-col { display: contents; }
-  .sys-o1 { order: 1; } .sys-o2 { order: 2; } .sys-o3 { order: 3; } .sys-o4 { order: 4; } .sys-o5 { order: 5; } .sys-o6 { order: 6; }
+/* Вкладки страницы: главное (программа, лицензия, данные) — копии — архив — журнал */
+.sys-tabs { padding-bottom: 6px; }
+.sys-tabs > * { padding: 6px 12px; font-size: 13.5px; white-space: nowrap; }
+.sys-tabs small { margin-left: 6px; font-size: 11.5px; font-weight: 400; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+/* Версия программы — крупно, остальное одной строкой рядом */
+.sys-ver { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 13px; }
+.sys-ver__n { font-size: 22px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Обновление у фирмы: «новых нет» или «доступно» с кнопкой; подтверждение — тут же, без окна браузера */
+.sys-upd { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: var(--radius-sm); background: var(--c-surface-2); }
+.sys-upd > p { margin: 0; }
+.sys-upd--new { border-color: var(--c-primary-line); background: var(--c-primary-soft); }
+.sys-upd__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.sys-upd__ico { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--c-primary); color: #fff; font-size: 15px; font-weight: 700; line-height: 1; }
+.sys-upd__ico--ok { background: var(--c-ok); }
+.sys-upd__t { display: grid; flex: 1 1 200px; min-width: 0; gap: 1px; }
+.sys-upd__t b { font-size: 14px; line-height: 1.3; }
+.sys-upd__t small { font-size: 12px; line-height: 1.4; color: var(--c-muted); }
+.sys-upd__ask { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--c-primary-line); border-radius: 8px; background: var(--c-surface); }
+.sys-upd__ask b { font-size: 13.5px; }
+.sys-upd__ask small { font-size: 12px; line-height: 1.4; color: var(--c-muted); }
+.sys-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; margin: 0; padding: 8px 0 0; border-top: 1px dashed var(--c-border); list-style: none; counter-reset: sysst; }
+.sys-steps li { counter-increment: sysst; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 6px; align-items: start; font-size: 12px; line-height: 1.35; color: var(--c-muted); }
+.sys-steps li::before { content: counter(sysst); display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--c-border); background: var(--c-surface); font-size: 11px; font-weight: 700; color: var(--c-text); }
+@container syscard (max-width: 520px) {
+  .sys-steps { grid-template-columns: minmax(0, 1fr); }
+  .sys-upd__head > .btn { flex: 1 1 100%; }
 }
+/* Загрузка данных из файла — свёрнута: опасное действие не лежит на виду */
+.sys-load { flex: 1 1 100%; min-width: 0; }
+.sys-load__in { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 9px; }
 .sys-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; font-size: 13px; }
 .sys-avail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 10px; border: 1px solid var(--c-primary-line); border-radius: var(--radius-sm); background: var(--c-primary-soft); font-size: 13px; }
 .sys-avail > span { flex: 1 1 220px; }
 .sys-news { max-height: 46vh; overflow: auto; }
 .sys-news > div + div { margin-top: 8px; }
 .sys-news ul { margin: 3px 0 0; padding-left: 18px; font-size: 13px; }
-.sys-vh { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.sys-vh { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; font-size: 13px; }
 .sys-vh + .sys-vh { padding-top: 6px; border-top: 1px solid var(--c-border); }
 /* Строки «что — кнопка»: выгрузка, справочник, загрузка */
 .sys-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 0; border-top: 1px solid var(--c-border); }
@@ -221,7 +247,7 @@
 .sys-row__t { display: grid; flex: 1 1 180px; min-width: 0; }
 .sys-row__t b { font-size: 13px; }
 .sys-row__t small { font-size: 11.5px; line-height: 1.35; color: var(--c-muted); }
-.sys-row input[type="file"] { flex: 1 1 100%; height: auto; padding: 3px 6px; font-size: 12.5px; }
+.sys-row input[type="file"], .sys-load__in input[type="file"] { flex: 1 1 100%; height: auto; padding: 3px 6px; font-size: 12.5px; }
 .sys-ok { display: flex; align-items: center; gap: 6px; flex: 1 1 200px; font-size: 12px; line-height: 1.3; cursor: pointer; }
 .sys-ok input { width: auto; height: auto; flex: none; margin: 0; }
 .sys-arch__on { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -245,8 +271,11 @@
 .sys-bk__act .btn + .btn { margin-left: 4px; }
 .sys-log td:first-child { overflow-wrap: anywhere; }
 .sys-bk__sub { display: none; margin-left: 16px; font-size: 11.5px; color: var(--c-muted); }
+/* Копия фирмы: одна кнопка «Скачать» (восстанавливает поставщик программы) */
+.sys-bk--one th:nth-child(4), .sys-bk--one td.sys-bk__act { width: 104px; }
 @container syscard (max-width: 620px) {
   .sys-bk th:nth-child(4), .sys-bk td.sys-bk__act { width: 74px; }
+  .sys-bk--one th:nth-child(4), .sys-bk--one td.sys-bk__act { width: 44px; }
   .sys-bk__act .btn span { display: none; }
 }
 /* Узко: дата и размер — второй строкой под названием копии */

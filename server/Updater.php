@@ -88,8 +88,22 @@ final class Updater
         $s['installed'] = self::localVersion();
         $s['rollback'] = $m ? ['from' => $m['from']['label'] ?? $m['from']['version'] ?? null, 'to' => $m['to']['label'] ?? $m['to']['version'] ?? null, 'at' => $m['at'] ?? null,
             'db_backup' => $m['db_backup'] ?? null, 'status' => $m['status'] ?? null] : null;
+        // Хранилище, ветка и коммит — только владельцу программы (панель копий): фирмам и пробным установкам они не показываются
+        $tech = Control::owner();
+        if (!$tech) {
+            unset($s['sha']);
+            if (is_array($s['available'] ?? null)) unset($s['available']['sha']);
+            foreach (['error', 'last'] as $k) {
+                $t = is_array($s[$k] ?? null) ? (string)($s[$k]['message'] ?? '') : (string)($s[$k] ?? '');
+                if (stripos($t, 'github') === false) continue;
+                $plain = 'Обновление не удалось: сервер обновлений не ответил или архив повреждён. Сообщите поставщику программы';
+                if (is_array($s[$k])) $s[$k]['message'] = $plain; else $s[$k] = $plain;
+            }
+        }
         return $s + ['auto' => self::offReason() === '', 'off_reason' => self::offReason(), 'can_run' => self::blockReason() === '',
-            'manual' => self::manual(), 'repo' => self::repo(), 'branch' => self::branch(), 'every_min' => intdiv(self::EVERY, 60)];
+            'manual' => self::manual(), 'tech' => $tech, 'repo' => $tech ? self::repo() : null, 'branch' => $tech ? self::branch() : null,
+            'link' => $tech && !empty($s['sha']) ? 'https://github.com/' . self::repo() . '/commit/' . $s['sha'] : null,
+            'every_min' => intdiv(self::EVERY, 60)];
     }
 
     /** После ответа на запрос: пора проверить — проверить и при необходимости обновиться. Ошибки не мешают работе. */
@@ -106,7 +120,7 @@ final class Updater
      */
     public static function run(bool $force): array
     {
-        if (($b = self::blockReason()) !== '') throw new \RuntimeException('Обновление с GitHub здесь не делается: ' . $b);
+        if (($b = self::blockReason()) !== '') throw new \RuntimeException('Обновление здесь не делается: ' . $b);
         $lock = fopen(self::dir() . '/lock', 'c');
         if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) return ['updated' => false, 'message' => 'Обновление уже идёт'];
         @set_time_limit(300);
@@ -198,7 +212,7 @@ final class Updater
         self::rmTree($tmp);
         file_put_contents($zipFile, self::http('https://codeload.github.com/' . self::repo() . '/zip/' . $sha, 180));
         $zip = new \ZipArchive();
-        if ($zip->open($zipFile) !== true) throw new \RuntimeException('Архив с GitHub не открылся');
+        if ($zip->open($zipFile) !== true) throw new \RuntimeException('Архив обновления не открылся');
         if (!$zip->extractTo($tmp)) { $zip->close(); throw new \RuntimeException('Архив не распаковался (место на диске?)'); }
         $zip->close();
         @unlink($zipFile);
@@ -331,8 +345,10 @@ final class Updater
     /** Ветку на GitHub отодвинули назад: «обновление» поставило бы старый код на новую базу. '' — не назад. */
     private static function downgrade(?int $from, ?int $to): string
     {
-        return $from !== null && $to !== null && $to < $from
-            ? 'на GitHub (ветка ' . self::branch() . ") версия $to — старее установленной $from; обновление не нужно" : '';
+        if ($from === null || $to === null || $to >= $from) return '';
+        // Копия фирмы: откуда берётся версия — не её дело (название хранилища ей не показывается)
+        return Licence::managed() ? "разрешённая версия $to — старее установленной $from; обновление не нужно"
+            : 'на GitHub (ветка ' . self::branch() . ") версия $to — старее установленной $from; обновление не нужно";
     }
 
     /**
@@ -400,7 +416,7 @@ final class Updater
      */
     public static function apply(?string $target = null): array
     {
-        if (($b = self::blockReason()) !== '') throw new \RuntimeException('Обновление с GitHub здесь не делается: ' . $b);
+        if (($b = self::blockReason()) !== '') throw new \RuntimeException('Обновление здесь не делается: ' . $b);
         $lock = self::lock();
         if (!$lock) return ['updated' => false, 'message' => 'Обновление уже идёт'];
         @set_time_limit(900);
@@ -430,7 +446,7 @@ final class Updater
             if (($d = self::downgrade($from['version'], $to['version'])) !== '') throw new \RuntimeException($d);
             // Архив неполный (сбой GitHub, обрезанная загрузка) — не ставить: файлы прошлой установки, иначе — файлы программы здесь
             $base = is_array($s['files'] ?? null) ? count($s['files']) : self::countLocal();
-            if ($base > 0 && count($files) < 0.8 * $base) throw new \RuntimeException('в архиве с GitHub слишком мало файлов (' . count($files) . " вместо $base) — похоже, он неполный");
+            if ($base > 0 && count($files) < 0.8 * $base) throw new \RuntimeException('в архиве обновления слишком мало файлов (' . count($files) . " вместо $base) — похоже, он неполный");
 
             self::step($s, $step = 'backup');
             $journal = self::journalSig();
@@ -767,13 +783,21 @@ final class Updater
             $body = curl_exec($ch);
             $err = curl_error($ch);
             curl_close($ch);
-            if ($body === false) throw new \RuntimeException('GitHub недоступен: ' . $err);
+            if ($body === false) throw new \RuntimeException(self::offline($err));
             return (string)$body;
         }
         $ctx = stream_context_create(['http' => ['timeout' => $timeout, 'user_agent' => $ua, 'follow_location' => 1]]);
         $body = @file_get_contents($url, false, $ctx);
-        if ($body === false) throw new \RuntimeException('GitHub недоступен (нет curl и не разрешены внешние адреса)');
+        if ($body === false) throw new \RuntimeException(self::offline('нет curl и не разрешены внешние адреса'));
         return $body;
+    }
+
+    /** Сервер с обновлениями не ответил. Копии фирмы — без названия хранилища и адресов: подробности — в журнале ошибок PHP. */
+    private static function offline(string $why): string
+    {
+        if (!Licence::managed()) return 'GitHub недоступен: ' . $why;
+        error_log('Updater: ' . $why);
+        return 'Сервер обновлений не ответил — попробуйте позже';
     }
 
     private static function rmTree(string $dir): void

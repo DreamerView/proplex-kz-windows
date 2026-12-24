@@ -328,6 +328,7 @@ $router->add('GET', '/system/update/offered', fn() => SystemController::offered(
 $router->add('POST', '/system/update/offered', SystemController::updateOffered(...), 'system');
 // Открытая страница администратора фирмы раз в минуту спрашивает, не разрешил ли владелец программы обновление
 $router->add('GET', '/system/update/offer', fn() => SystemController::offerState(), 'system');
+$router->add('POST', '/system/update/refresh', fn() => SystemController::offerRefresh(), 'system');
 // Панель копий просит копию фирмы выйти на связь сейчас (без входа; проверка — подпись ключом копии)
 $router->add('POST', '/link/poke', fn() => \App\Control::poked());
 $router->add('GET', '/system/download', SystemController::download(...), 'system');

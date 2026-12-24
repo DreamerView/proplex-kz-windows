@@ -4,9 +4,9 @@ import { num, verName } from '../format.js';
 import { auth } from '../auth.js';
 
 /**
- * Обновления программы и базы, резервные копии, выгрузка и загрузка данных, архив заказов в PDF.
- * Две колонки со своим порядком блоков (слева — программа и копии, справа — лицензия, база, данные, архив):
- * блоки разной высоты не оставляют пустот. Даты — одной записью «23.12.2026 22:08», размеры — «28,5 МБ».
+ * Обновления программы, лицензия и данные — на первой вкладке; резервные копии, архив заказов в PDF и журнал — отдельными вкладками.
+ * Откуда берутся обновления (хранилище, ветка, коммит), видит только владелец программы (u.tech): фирмам это не показывается.
+ * Даты — одной записью «23.12.2026 22:08», размеры — «28,5 МБ».
  */
 // Вид резервной копии по имени файла: [начало имени, группа (цвет метки и отбор), название, что показать мелко]
 const BK_KINDS = [
@@ -36,212 +36,261 @@ export default {
       <p v-if="msg" class="alert alert--ok">{{ msg }}</p>
       <p v-if="!s && !error" class="muted">Загружаю…</p>
 
-      <div v-if="s" class="sys-cols">
-        <div class="sys-col">
-          <!-- Программа: сборка, обновление с GitHub (само или по кнопке), откат -->
-          <div class="card sys-o1">
-            <div class="card__head"><h2 class="card__title">Программа
-                <small class="muted"><b v-if="u && u.installed && u.installed.label" data-no-tr>{{ verName(u.installed) }} · </b>сборка <b>{{ installedV ?? '—' }}</b>&nbsp;
-                  <a v-if="u && u.sha" :href="'https://github.com/' + u.repo + '/commit/' + u.sha" target="_blank" rel="noopener" title="Коммит на GitHub"><code>{{ u.sha.slice(0, 7) }}</code></a></small></h2>
-              <button v-if="u && !u.manual && !s.managed" class="btn btn--sm" :disabled="busy || !u.can_run" @click="updateApp">{{ appBusy ? 'Проверяю…' : 'Проверить и обновить' }}</button>
-              <button v-else-if="u && !s.managed" class="btn btn--sm" :disabled="busy" @click="checkUpd">{{ checking ? 'Проверяю…' : 'Проверить обновления' }}</button></div>
-            <div class="dn-kv">
-              <template v-if="u">
-                <div><span>Установлена</span><b>{{ u.deployed_at ? dt(u.deployed_at) : 'не отсюда' }}</b></div>
-                <div><span>Проверка</span><b>{{ u.checked_at ? dt(u.checked_at) : '—' }}</b></div>
-                <div><span>Обновление</span><b :class="s.managed || u.manual ? '' : u.auto ? 'text-ok' : 'text-danger'">{{ s.managed ? 'по разрешению поставщика' : u.manual ? 'по кнопке' : u.auto ? 'само, раз в ' + u.every_min + ' мин' : 'выключено' }}</b></div>
-                <div v-if="!s.managed"><span>Ветка</span><b>{{ u.branch }}</b></div>
-              </template>
-              <div><span>База</span><b>{{ num(s.db_mb, 1) }} МБ</b></div>
-              <div v-if="u && u.app_bytes" title="По списку установленной версии, без базы данных, резервных копий и загрузок"><span>Программа</span><b>{{ mb(u.app_bytes) }}<small> · {{ u.file_count }} файлов</small></b></div>
-              <div><span>Копии базы</span><b>{{ mb(bkBytes) }}<small> · {{ s.backups.length }}</small></b></div>
-              <div><span>PHP</span><b>{{ s.php }}</b></div>
-            </div>
-            <!-- Копия фирмы: версию разрешает владелец программы, ставит администратор фирмы — сейчас или позже -->
-            <template v-if="u && s.managed">
-              <p v-if="updating" class="alert alert--info">Обновляю{{ stepText ? ': ' + stepText : '' }}… Не закрывайте страницу — займёт 1–3 минуты.</p>
-              <template v-else-if="s.offer">
-                <div class="sys-avail">
-                  <span>Доступно обновление: <b data-no-tr>{{ verName(s.offer) }}</b><small v-if="s.offer.build" class="muted"> · сборка {{ s.offer.build }}</small>
-                    <small v-if="s.offer.title" class="muted"> · {{ s.offer.title }}</small></span>
-                  <button class="btn btn--sm" :disabled="busy || !u.can_run" @click="doOffered">{{ 'Обновить' + (s.offer.label ? ' до V ' + s.offer.label : '') }}</button>
-                </div>
-                <p v-if="s.offer.note" class="small sys-note"><b>Сообщение поставщика программы:</b> {{ s.offer.note }}</p>
-                <p v-if="!u.can_run" class="muted small">Обновлять здесь нельзя: {{ u.off_reason }}.</p>
-                <details v-if="offerNews.length" class="fold" open><summary>Что нового <small>{{ offerNews.length === 1 ? 'сборка ' + offerNews[0].version : 'сборки ' + offerNews[offerNews.length - 1].version + '–' + offerNews[0].version }}</small></summary>
-                  <div class="sys-news">
-                    <div v-for="n in offerNews" :key="n.version">
-                      <b class="small">Версия {{ n.version }}: {{ n.title }}</b>
-                      <ul><li v-for="(l, i) in lines(n.text)" :key="i" :style="l.sub ? 'margin-left: 16px' : ''" v-html="l.html"></li></ul>
-                    </div>
-                  </div>
-                </details>
-                <p class="muted small">Перед обновлением сохраните открытые заказы и предупредите сотрудников: 1–3 минуты программа будет недоступна всем.
-                  Сначала делается резервная копия базы и файлов; если что-то пойдёт не так — всё вернётся как было. Можно обновиться позже: разрешение остаётся.</p>
-              </template>
-              <p v-if="!updating && broken" class="alert alert--error">Обновление оборвалось ({{ stepName(u.progress.step) }}) — сообщите поставщику программы.</p>
-              <p v-else-if="!updating && !s.offer" class="muted small">Обновления разрешает поставщик программы. Когда он разрешит новую версию, здесь появятся её описание и кнопка «Обновить».</p>
-              <p v-if="!updating && u.last && u.last.message !== error && u.last.message !== msg" class="small" :class="u.last.ok ? 'text-ok' : 'text-danger'">{{ dt(u.last.at) }}: {{ u.last.message }}</p>
-            </template>
-            <template v-if="u && !u.manual && !s.managed">
-              <p v-if="!u.auto" class="small text-danger">Автообновление выключено: {{ u.off_reason }}.</p>
-              <p v-if="u.error" class="alert alert--error">Последняя попытка не удалась: {{ u.error }}</p>
-              <p class="muted small adm-about">Программа сама проверяет GitHub ({{ u.repo }}, ветка {{ u.branch }}) раз в {{ u.every_min }} мин, пока ею пользуются.
-                Появился новый коммит — скачивает его и ставит поверх. Не трогает <code>.env</code> (пароли базы) и <code>storage/</code> (копии, журналы).
-                Обновления базы применяются сами, с резервной копией перед этим. Заходить в панель хостинга не нужно.</p>
-            </template>
-            <!-- Ручное обновление (UPDATE_AUTO=0): проверить → что нового → обновить с копией; откатить -->
-            <template v-if="u && u.manual && !s.managed">
-              <p class="muted small adm-about">Программа обновляется только по кнопке «Обновить» (ветка {{ u.branch }}). Перед обновлением делается резервная копия базы
-                и копия заменяемых файлов; если что-то пойдёт не так — всё вернётся как было. Данные, пароли базы (<code>.env</code>) и копии (<code>storage/</code>) не трогаются.</p>
-              <p v-if="!u.can_run" class="muted small">Обновлять здесь нельзя: {{ u.off_reason }}.</p>
-              <p v-if="updating" class="alert alert--info">Обновляю{{ stepText ? ': ' + stepText : '' }}… Не закрывайте страницу — займёт 1–3 минуты.</p>
-              <template v-else-if="avail">
-                <div class="sys-avail">
-                  <span>Доступна версия <b>{{ avail.label ? 'V ' + avail.label + ' · сборка ' + (avail.version || '—') : avail.version || '—' }}</b><small v-if="avail.title" class="muted"> · {{ avail.title }}</small>
-                    <small v-if="avail.version && avail.version === installedV" class="muted"> (исправления в этой версии)</small>
-                    <small v-if="avail.date" class="muted"> · {{ dt(avail.date) }}</small></span>
-                  <button v-if="!availReason" class="btn btn--sm" :disabled="busy || !u.can_run" @click="doUpdate">Обновить{{ avail.version ? ' до версии ' + avail.version : '' }}</button>
-                </div>
-                <p v-if="availReason" class="muted small">Обновить нельзя: {{ availReason }}.</p>
-                <details v-if="news.length" class="fold"><summary>Что нового <small>{{ news.length === 1 ? 'версия ' + news[0].version : 'версии ' + news[news.length - 1].version + '–' + news[0].version }}</small></summary>
-                  <div class="sys-news">
-                    <div v-for="n in news" :key="n.version">
-                      <b class="small">Версия {{ n.version }}: {{ n.title }}</b>
-                      <ul><li v-for="(l, i) in lines(n.text)" :key="i" :style="l.sub ? 'margin-left: 16px' : ''" v-html="l.html"></li></ul>
-                    </div>
-                  </div>
-                </details>
-              </template>
-              <p v-else-if="checkedNone" class="small text-ok">✓ Установлена последняя версия.</p>
-              <p v-if="!updating && broken" class="alert alert--error">Обновление оборвалось ({{ stepName(u.progress.step) }}) — верните прежнюю версию кнопкой «Откатить».</p>
-              <p v-if="!updating && u.last && u.last.message !== error && u.last.message !== msg" class="small" :class="u.last.ok ? 'text-ok' : 'text-danger'">{{ dt(u.last.at) }}: {{ u.last.message }}</p>
-              <div v-if="!updating && u.rollback" class="sys-line">
-                <span>Последнее обновление: версия {{ u.rollback.from || '—' }} → {{ u.rollback.to || '—' }}<span v-if="u.rollback.at" class="muted"> · {{ dt(u.rollback.at) }}</span></span>
-                <button class="btn btn--xs btn--danger" :disabled="busy || !u.can_run" @click="rollbackUpd">{{ rollingBack ? 'Откатываю…' : '↺ Откатить' }}</button>
+      <template v-if="s">
+        <!-- Главное — программа, лицензия и данные; копии, архив и журнал — отдельными вкладками -->
+        <div class="tabs sys-tabs" role="tablist">
+          <button v-for="t in tabs" :key="t.k" type="button" role="tab" :aria-selected="tab === t.k" :class="{ 'is-active': tab === t.k }" @click="tab = t.k">{{ t.n }}<small v-if="t.c">{{ t.c }}</small></button>
+        </div>
+
+        <div v-show="tab === 'main'" class="sys-cols">
+          <div class="sys-col">
+            <!-- Программа: версия и обновление -->
+            <div class="card">
+              <div class="card__head"><h2 class="card__title">Программа</h2>
+                <button v-if="u && !u.manual && !s.managed" class="btn btn--sm" :disabled="busy || !u.can_run" @click="updateApp">{{ appBusy ? 'Проверяю…' : 'Проверить и обновить' }}</button>
+                <button v-else-if="u && !s.managed" class="btn btn--sm" :disabled="busy" @click="checkUpd">{{ checking ? 'Проверяю…' : 'Проверить обновления' }}</button></div>
+              <div class="sys-ver">
+                <b class="sys-ver__n" data-no-tr>{{ u && u.installed && u.installed.label ? 'V ' + u.installed.label : 'сборка ' + (installedV ?? '—') }}</b>
+                <span v-if="u && u.installed && u.installed.label" class="muted">{{ u.installed.date ? 'от ' + dt(u.installed.date) + ' · ' : '' }}сборка {{ installedV ?? '—' }}</span>
+                <span v-if="u && u.deployed_at" class="muted">установлена {{ dt(u.deployed_at) }}</span>
+                <a v-if="u && u.tech && u.link" :href="u.link" target="_blank" rel="noopener" title="Коммит в хранилище программы"><code>{{ u.sha.slice(0, 7) }}</code></a>
               </div>
-            </template>
-            <details class="fold"><summary>Интерфейс · Версия 2 <small>что изменилось</small></summary>
-              <div class="sys-vh"><b>Версия 2</b><span>Название и логотип компании, список сотрудников, оплата в боковом меню администратора.</span></div>
-              <div class="sys-vh"><b>Версия 1</b><span>Первый выпуск для компаний. Вход с временным паролем и управление доступом.</span></div>
-            </details>
+
+              <!-- Копия фирмы: версию разрешает поставщик программы, ставит администратор фирмы — сейчас или позже -->
+              <template v-if="u && s.managed">
+                <p v-if="updating" class="alert alert--info">Обновляю{{ stepText ? ': ' + stepText : '' }}… Не закрывайте страницу — займёт 1–3 минуты.</p>
+                <div v-else-if="s.offer" class="sys-upd sys-upd--new">
+                  <div class="sys-upd__head">
+                    <span class="sys-upd__ico" aria-hidden="true">⬆</span>
+                    <div class="sys-upd__t"><b>Доступно обновление: <span data-no-tr>{{ verName(s.offer) }}</span></b>
+                      <small><template v-if="s.offer.build">сборка {{ s.offer.build }}</template><template v-if="s.offer.build && s.offer.title"> · </template>{{ s.offer.title }}</small></div>
+                    <button v-if="!ask" class="btn" :disabled="busy || !u.can_run" @click="ask = true">{{ 'Обновить' + (s.offer.label ? ' до V ' + s.offer.label : '') }}</button>
+                  </div>
+                  <div v-if="ask" class="sys-upd__ask" role="alertdialog" aria-label="Обновить программу">
+                    <b>Обновить программу до <span data-no-tr>{{ verName(s.offer) }}</span> сейчас?</b>
+                    <small>Сохраните открытые заказы и предупредите сотрудников: 1–3 минуты программа будет недоступна всем.
+                      Сначала делается резервная копия базы и файлов; если что-то пойдёт не так — всё вернётся как было.</small>
+                    <span class="btn-row">
+                      <button class="btn btn--sm" :disabled="busy || !u.can_run" @click="doOffered">Да, обновить</button>
+                      <button class="btn btn--sm btn--ghost" :disabled="busy" @click="ask = false">Позже</button>
+                    </span>
+                  </div>
+                  <p v-if="s.offer.note" class="small sys-note"><b>Сообщение поставщика программы:</b> {{ s.offer.note }}</p>
+                  <p v-if="!u.can_run" class="muted small">Обновлять здесь нельзя: {{ u.off_reason }}.</p>
+                  <details v-if="offerNews.length" class="fold" open><summary>Что нового <small>{{ offerNews.length === 1 ? 'сборка ' + offerNews[0].version : 'сборки ' + offerNews[offerNews.length - 1].version + '–' + offerNews[0].version }}</small></summary>
+                    <div class="sys-news">
+                      <div v-for="n in offerNews" :key="n.version">
+                        <b class="small">Версия {{ n.version }}: {{ n.title }}</b>
+                        <ul><li v-for="(l, i) in lines(n.text)" :key="i" :style="l.sub ? 'margin-left: 16px' : ''" v-html="l.html"></li></ul>
+                      </div>
+                    </div>
+                  </details>
+                  <p v-if="!ask" class="muted small">Можно обновиться позже: разрешение остаётся, кнопка будет здесь.</p>
+                </div>
+                <div v-else class="sys-upd">
+                  <div class="sys-upd__head">
+                    <span class="sys-upd__ico sys-upd__ico--ok" aria-hidden="true">✓</span>
+                    <div class="sys-upd__t"><b>Новых обновлений нет</b>
+                      <small>У вас последняя разрешённая версия<template v-if="s.control_link && s.control_link.ok_at"> · проверено {{ dt(s.control_link.ok_at) }}</template></small></div>
+                    <button class="btn btn--sm btn--ghost" :disabled="busy" @click="askNow">{{ asking ? 'Проверяю…' : 'Проверить сейчас' }}</button>
+                  </div>
+                  <ol class="sys-steps" aria-label="Как обновляется программа">
+                    <li>Поставщик программы разрешает вам новую версию</li>
+                    <li>Здесь и вверху страницы появляется кнопка «Обновить»</li>
+                    <li>Вы нажимаете её, когда удобно, — через 1–3 минуты программа обновлена</li>
+                  </ol>
+                </div>
+                <p v-if="!updating && broken" class="alert alert--error">Обновление оборвалось ({{ stepName(u.progress.step) }}) — сообщите поставщику программы.</p>
+                <p v-else-if="!updating && u.last && !u.last.ok && u.last.message !== error" class="small text-danger">{{ dt(u.last.at) }}: {{ u.last.message }}</p>
+              </template>
+
+              <template v-if="u && !u.manual && !s.managed">
+                <p v-if="!u.auto" class="small text-danger">Автообновление выключено: {{ u.off_reason }}.</p>
+                <p v-if="u.error" class="alert alert--error">Последняя попытка не удалась: {{ u.error }}</p>
+                <p v-if="u.tech" class="muted small adm-about">Программа сама проверяет хранилище ({{ u.repo }}, ветка {{ u.branch }}) раз в {{ u.every_min }} мин, пока ею пользуются.
+                  Появился новый коммит — скачивает его и ставит поверх. Не трогает <code>.env</code> (пароли базы) и <code>storage/</code> (копии, журналы).
+                  Обновления базы применяются сами, с резервной копией перед этим. Заходить в панель хостинга не нужно.</p>
+                <p v-else class="muted small adm-about">Программа сама проверяет обновления раз в {{ u.every_min }} мин, пока ею пользуются, и ставит новую версию поверх.
+                  Данные, настройки и резервные копии не трогаются. Обновления базы применяются сами, с резервной копией перед этим.</p>
+              </template>
+              <!-- Ручное обновление (UPDATE_AUTO=0): проверить → что нового → обновить с копией; откатить -->
+              <template v-if="u && u.manual && !s.managed">
+                <p class="muted small adm-about">Программа обновляется только по кнопке «Обновить»<template v-if="u.tech"> (ветка {{ u.branch }})</template>. Перед обновлением делается резервная копия базы
+                  и копия заменяемых файлов; если что-то пойдёт не так — всё вернётся как было. Данные, настройки и резервные копии не трогаются.</p>
+                <p v-if="!u.can_run" class="muted small">Обновлять здесь нельзя: {{ u.off_reason }}.</p>
+                <p v-if="updating" class="alert alert--info">Обновляю{{ stepText ? ': ' + stepText : '' }}… Не закрывайте страницу — займёт 1–3 минуты.</p>
+                <template v-else-if="avail">
+                  <div class="sys-avail">
+                    <span>Доступна версия <b>{{ avail.label ? 'V ' + avail.label + ' · сборка ' + (avail.version || '—') : avail.version || '—' }}</b><small v-if="avail.title" class="muted"> · {{ avail.title }}</small>
+                      <small v-if="avail.version && avail.version === installedV" class="muted"> (исправления в этой версии)</small>
+                      <small v-if="avail.date" class="muted"> · {{ dt(avail.date) }}</small></span>
+                    <button v-if="!availReason" class="btn btn--sm" :disabled="busy || !u.can_run" @click="doUpdate">Обновить{{ avail.version ? ' до версии ' + avail.version : '' }}</button>
+                  </div>
+                  <p v-if="availReason" class="muted small">Обновить нельзя: {{ availReason }}.</p>
+                  <details v-if="news.length" class="fold"><summary>Что нового <small>{{ news.length === 1 ? 'версия ' + news[0].version : 'версии ' + news[news.length - 1].version + '–' + news[0].version }}</small></summary>
+                    <div class="sys-news">
+                      <div v-for="n in news" :key="n.version">
+                        <b class="small">Версия {{ n.version }}: {{ n.title }}</b>
+                        <ul><li v-for="(l, i) in lines(n.text)" :key="i" :style="l.sub ? 'margin-left: 16px' : ''" v-html="l.html"></li></ul>
+                      </div>
+                    </div>
+                  </details>
+                </template>
+                <p v-else-if="checkedNone" class="small text-ok">✓ Установлена последняя версия.</p>
+                <p v-if="!updating && broken" class="alert alert--error">Обновление оборвалось ({{ stepName(u.progress.step) }}) — верните прежнюю версию кнопкой «Откатить».</p>
+                <div v-if="!updating && u.rollback" class="sys-line">
+                  <span>Последнее обновление: версия {{ u.rollback.from || '—' }} → {{ u.rollback.to || '—' }}<span v-if="u.rollback.at" class="muted"> · {{ dt(u.rollback.at) }}</span></span>
+                  <button class="btn btn--xs btn--danger" :disabled="busy || !u.can_run" @click="rollbackUpd">{{ rollingBack ? 'Откатываю…' : '↺ Откатить' }}</button>
+                </div>
+              </template>
+
+              <div v-if="s.migrations.pending.length" class="sys-avail">
+                <span>База данных ждёт обновления: {{ s.migrations.pending.length }}<template v-if="s.managed"> — применится само</template></span>
+                <button v-if="!s.managed" class="btn btn--sm" :disabled="busy" @click="migrate">Применить</button>
+              </div>
+              <div class="dn-kv">
+                <template v-if="u && !s.managed">
+                  <div><span>Проверка</span><b>{{ u.checked_at ? dt(u.checked_at) : '—' }}</b></div>
+                  <div><span>Обновление</span><b :class="u.manual ? '' : u.auto ? 'text-ok' : 'text-danger'">{{ u.manual ? 'по кнопке' : u.auto ? 'само, раз в ' + u.every_min + ' мин' : 'выключено' }}</b></div>
+                  <div v-if="u.tech"><span>Ветка</span><b>{{ u.branch }}</b></div>
+                </template>
+                <div><span>База данных</span><b>{{ num(s.db_mb, 1) }} МБ<small v-if="!s.migrations.pending.length"> · актуальна</small></b></div>
+                <div><span>Резервные копии</span><b><a href="#" @click.prevent="tab = 'bk'">{{ s.backups.length }} · {{ mb(bkBytes) }}</a></b></div>
+                <div v-if="bkLast"><span>Последняя копия</span><b>{{ dt(bkLast) }}</b></div>
+                <template v-if="u && u.tech">
+                  <div v-if="u.app_bytes" title="По списку установленной версии, без базы данных, резервных копий и загрузок"><span>Программа</span><b>{{ mb(u.app_bytes) }}<small> · {{ u.file_count }} файлов</small></b></div>
+                  <div><span>PHP</span><b>{{ s.php }}</b></div>
+                </template>
+              </div>
+            </div>
           </div>
 
-          <!-- Резервные копии: вид копии словами, отбор по виду, список со своей прокруткой -->
-          <div class="card sys-o3">
-            <div class="card__head"><h2 class="card__title">Резервные копии <small class="muted">{{ s.backups.length }} · {{ mb(bkBytes) }}</small></h2>
-              <button class="btn btn--sm" :disabled="busy" @click="backup">Создать копию</button></div>
-            <p class="muted small adm-about">Копия — вся база программы (.sql.gz). Ежедневная делается автоматически, хранятся 14 последних. Восстановить: phpMyAdmin → Импорт этого файла.
-              Копии лежат на хостинге в <code>storage/backup</code> (закрыта от интернета); скачивайте важные к себе. Имя файла — в подсказке строки.</p>
-            <div v-if="bkGroups.length > 2" class="sys-filters">
-              <button v-for="g in bkGroups" :key="g.v" type="button" class="dn-chip dn-chip--sm" :class="{ 'is-on': bkFlt === g.v }" @click="bkFlt = g.v"><b>{{ g.n }}</b>{{ g.t }}</button>
+          <div class="sys-col">
+            <!-- Лицензия копии (подключена к панели копий поставщика): оплата, связь -->
+            <div v-if="s.licence && s.licence.managed" class="card">
+              <div class="card__head"><h2 class="card__title">Лицензия <small v-if="s.licence.plan" class="muted">{{ s.licence.plan }}</small></h2>
+                <span v-if="licPill" class="pill pill--xs" :class="licPill[1]">{{ licPill[0] }}</span></div>
+              <div class="dn-kv">
+                <template v-if="s.licence.mode !== 'free'">
+                  <div><span>Оплачено до</span><b :class="licTone">{{ s.licence.paid_until ? dt(s.licence.paid_until) : 'без срока' }}</b></div>
+                  <div v-if="s.licence.days_left !== null"><span>{{ s.licence.days_left >= 0 ? 'Осталось' : 'Просрочено' }}</span><b :class="licTone">{{ Math.abs(s.licence.days_left) }} дн.</b></div>
+                </template>
+                <div v-if="s.control_link"><span>Связь с поставщиком</span><b>{{ s.control_link.ok_at ? dt(s.control_link.ok_at) : 'ещё не было' }}</b></div>
+                <div v-if="s.licence.contact" class="dn-kv__wide"><span>Поставщик</span><b>{{ s.licence.contact }}</b></div>
+              </div>
+              <p v-if="s.licence.mode === 'free'" class="muted small">Лицензия ещё не получена — программа работает без ограничений, пока не свяжется с поставщиком.</p>
+              <p v-if="s.licence.mode === 'grace'" class="small text-danger">С {{ dt(s.licence.readonly_from) }} программа станет «только для просмотра».</p>
+              <p v-if="s.licence.mode === 'readonly'" class="small text-danger">Режим «только просмотр»: смотреть и скачивать можно, изменять — нет.</p>
+              <p v-if="s.licence.mode === 'suspended'" class="small text-danger">Доступ приостановлен поставщиком.</p>
+              <p v-if="s.control_link && s.control_link.error" class="small text-danger">Нет связи с поставщиком программы — лицензия действует сохранённая.</p>
+              <p v-if="s.licence.notice" class="alert alert--info">{{ s.licence.notice }}</p>
+              <p class="muted small adm-about">Места по ролям — на странице «Сотрудники и роли».</p>
             </div>
-            <div class="dn-scroll sys-bk-box">
-              <table class="table table--dense sys-bk">
-                <thead><tr><th>Копия</th><th class="c sys-bk__w">Когда</th><th class="c sys-bk__w">Размер</th><th></th></tr></thead>
-                <tbody>
-                  <tr v-for="b in bkShown" :key="b.name" :title="b.name">
-                    <td><i class="sys-bk__k" :class="'sys-bk__k--' + b.g"></i>{{ b.t }}<small v-if="b.x">{{ b.x }}</small>
-                      <span class="sys-bk__sub">{{ dt(b.time) }} · {{ mb(b.size) }}</span></td>
-                    <td class="c nowrap sys-bk__w">{{ dt(b.time) }}</td>
-                    <td class="c nowrap sys-bk__w">{{ mb(b.size) }}</td>
-                    <td class="nowrap sys-bk__act">
-                      <a class="btn btn--ghost btn--xs" :href="'/api/system/download?name=' + encodeURIComponent(b.name)" title="Скачать файл копии">⬇<span> Скачать</span></a>
-                      <button class="btn btn--ghost btn--xs" :disabled="busy" title="Вернуть данные из этой копии" @click="restoreBackup(b)">↺<span> Восстановить</span></button>
-                    </td>
-                  </tr>
-                  <tr v-if="!bkShown.length"><td colspan="4" class="muted c">Копий ещё нет</td></tr>
-                </tbody>
-              </table>
+
+            <!-- Данные: полная выгрузка, справочник для новой фирмы, загрузка из файла -->
+            <div class="card">
+              <div class="card__head"><h2 class="card__title">Данные <small class="muted">выгрузка и загрузка</small></h2></div>
+              <div>
+                <div class="sys-row"><span class="sys-row__t"><b>Полная выгрузка</b><small>все данные одним файлом — для переноса и про запас</small></span>
+                  <a class="btn btn--sm" href="/api/system/export" @click="later">⬇ Скачать</a></div>
+                <div v-if="!s.managed" class="sys-row"><span class="sys-row__t"><b>Справочник для новой фирмы</b><small>системы, материалы, цены, правила — без заказов, клиентов и сотрудников</small></span>
+                  <a class="btn btn--sm btn--ghost" href="/api/system/export-catalog">⬇ Скачать</a></div>
+                <div v-if="!s.managed" class="sys-row"><details class="fold sys-load"><summary>Загрузить данные из файла <small>заменит все текущие данные</small></summary>
+                  <div class="sys-load__in">
+                    <input type="file" accept=".gz,.sql" aria-label="Файл выгрузки" @change="pick">
+                    <label class="sys-ok"><input type="checkbox" v-model="agree"> Понимаю: данные заменятся (перед этим будет резервная копия)</label>
+                    <button class="btn btn--sm btn--danger" :disabled="busy || !file || !agree" @click="restoreFile">Загрузить</button>
+                  </div>
+                </details></div>
+              </div>
+              <p class="muted small adm-about">Выгрузка — все данные программы одним файлом: заказы, клиенты, справочники, цены, пользователи, настройки.
+                Собирается заново при каждом скачивании, поэтому всегда актуальна. Файл загружается при установке программы на новом сервере или здесь.
+                Выгрузку из прежней версии можно загрузить в новую — база обновится сама.</p>
             </div>
           </div>
         </div>
 
-        <div class="sys-col">
-          <!-- Лицензия копии (подключена к панели копий поставщика): оплата, связь -->
-          <div v-if="s.licence && s.licence.managed" class="card sys-o2">
-            <div class="card__head"><h2 class="card__title">Лицензия <small v-if="s.licence.plan" class="muted">{{ s.licence.plan }}</small></h2>
-              <span v-if="licPill" class="pill pill--xs" :class="licPill[1]">{{ licPill[0] }}</span></div>
-            <div class="dn-kv">
-              <template v-if="s.licence.mode !== 'free'">
-                <div><span>Оплачено до</span><b :class="licTone">{{ s.licence.paid_until ? dt(s.licence.paid_until) : 'без срока' }}</b></div>
-                <div v-if="s.licence.days_left !== null"><span>{{ s.licence.days_left >= 0 ? 'Осталось' : 'Просрочено' }}</span><b :class="licTone">{{ Math.abs(s.licence.days_left) }} дн.</b></div>
-              </template>
-              <div v-if="s.control_link"><span>Связь с поставщиком</span><b>{{ s.control_link.ok_at ? dt(s.control_link.ok_at) : 'ещё не было' }}</b></div>
-              <div v-if="s.licence.contact" class="dn-kv__wide"><span>Поставщик</span><b>{{ s.licence.contact }}</b></div>
-            </div>
-            <p v-if="s.licence.mode === 'free'" class="muted small">Лицензия ещё не получена — программа работает без ограничений, пока не свяжется с поставщиком.</p>
-            <p v-if="s.licence.mode === 'grace'" class="small text-danger">С {{ dt(s.licence.readonly_from) }} программа станет «только для просмотра».</p>
-            <p v-if="s.licence.mode === 'readonly'" class="small text-danger">Режим «только просмотр»: смотреть и скачивать можно, изменять — нет.</p>
-            <p v-if="s.licence.mode === 'suspended'" class="small text-danger">Доступ приостановлен поставщиком.</p>
-            <p v-if="s.control_link && s.control_link.error" class="small text-danger">Ошибка связи: {{ s.control_link.error }}</p>
-            <p v-if="s.licence.notice" class="alert alert--info">{{ s.licence.notice }}</p>
-            <p class="muted small">Места по ролям — на странице «Сотрудники и роли».</p>
+        <!-- Резервные копии: вид копии словами, отбор по виду, список со своей прокруткой -->
+        <div v-show="tab === 'bk'" class="card">
+          <div class="card__head"><h2 class="card__title">Резервные копии <small class="muted">{{ s.backups.length }} · {{ mb(bkBytes) }}</small></h2>
+            <button class="btn btn--sm" :disabled="busy" @click="backup">Создать копию</button></div>
+          <p class="muted small">Копия — вся база программы. Ежедневная делается сама, хранятся 14 последних; важные скачивайте к себе.<template v-if="s.managed">
+            Вернуть данные из копии может поставщик программы — обратитесь к нему.</template></p>
+          <div v-if="bkGroups.length > 2" class="sys-filters">
+            <button v-for="g in bkGroups" :key="g.v" type="button" class="dn-chip dn-chip--sm" :class="{ 'is-on': bkFlt === g.v }" @click="bkFlt = g.v"><b>{{ g.n }}</b>{{ g.t }}</button>
           </div>
+          <div class="dn-scroll sys-bk-box">
+            <table class="table table--dense sys-bk" :class="{ 'sys-bk--one': s.managed }">
+              <thead><tr><th>Копия</th><th class="c sys-bk__w">Когда</th><th class="c sys-bk__w">Размер</th><th></th></tr></thead>
+              <tbody>
+                <tr v-for="b in bkShown" :key="b.name" :title="b.name">
+                  <td><i class="sys-bk__k" :class="'sys-bk__k--' + b.g"></i>{{ b.t }}<small v-if="b.x">{{ b.x }}</small>
+                    <span class="sys-bk__sub">{{ dt(b.time) }} · {{ mb(b.size) }}</span></td>
+                  <td class="c nowrap sys-bk__w">{{ dt(b.time) }}</td>
+                  <td class="c nowrap sys-bk__w">{{ mb(b.size) }}</td>
+                  <td class="nowrap sys-bk__act">
+                    <a class="btn btn--ghost btn--xs" :href="'/api/system/download?name=' + encodeURIComponent(b.name)" title="Скачать файл копии">⬇<span> Скачать</span></a>
+                    <button v-if="!s.managed" class="btn btn--ghost btn--xs" :disabled="busy" title="Вернуть данные из этой копии" @click="restoreBackup(b)">↺<span> Восстановить</span></button>
+                  </td>
+                </tr>
+                <tr v-if="!bkShown.length"><td colspan="4" class="muted c">Копий ещё нет</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
 
-          <!-- Обновления базы -->
-          <div class="card sys-o6">
-            <div class="card__head"><h2 class="card__title">Обновления базы
-                <small :class="s.migrations.pending.length ? 'text-warn' : 'muted'" title="применено из файлов обновлений">{{ s.migrations.applied.length }} из {{ s.migrations.files }} · {{ s.migrations.pending.length ? 'ждут: ' + s.migrations.pending.length : 'всё применено' }}</small></h2>
-              <button v-if="s.migrations.pending.length" class="btn btn--sm" :disabled="busy" @click="migrate">Применить</button></div>
-            <p class="muted small adm-about">Новые версии программы приносят файлы обновлений (папка <code>database/migrations</code>). Они применяются сами при первом
-              обращении после загрузки файлов на хостинг — один раз, в порядке номеров, с резервной копией перед этим. Здесь — журнал и ручной запуск.</p>
-            <div v-if="s.migrations.pending.length" class="alert alert--info">Ждут применения: {{ s.migrations.pending.join(', ') }}</div>
-            <details class="fold"><summary>Журнал <small v-if="migLog.length">последнее: {{ migLog[0].name.replace(/\\.sql$/, '') }}</small></summary>
-              <div class="dn-scroll sys-box">
+        <!-- Архив заказов в PDF: каждый заказ — свой PDF, открывается без программы -->
+        <div v-if="s.archive && s.archive.ready" v-show="tab === 'arch'" class="card">
+          <div class="card__head"><h2 class="card__title">Архив заказов в PDF
+              <small v-if="s.archive.count" class="muted">{{ num(s.archive.count) }} из {{ num(s.archive.orders) }} · {{ mb(s.archive.bytes) }}</small></h2>
+            <label class="sys-arch__on"><input type="checkbox" :checked="s.archive.enabled" :disabled="busy" @change="archiveToggle($event.target.checked)"> Вести архив</label></div>
+          <p class="muted small">Каждый заказ сохраняется отдельным PDF и открывается без программы — на случай, если она будет недоступна.
+            Заказ изменился — PDF пересобирается сам. В ZIP — PDF по месяцам и таблица всех заказов (Excel).</p>
+          <div v-if="s.archive.enabled || s.archive.count" class="btn-row">
+            <a v-if="s.archive.count" class="btn btn--sm" href="/api/archive/zip">⬇ Весь архив (ZIP)</a>
+            <button v-if="s.archive.enabled" class="btn btn--sm btn--ghost" :disabled="busy" @click="archiveRun">{{ archBusy ? 'Собираю…' : 'Собрать сейчас' }}</button>
+            <small v-if="s.archive.enabled && s.archive.pending" class="muted" title="Соберутся сами за несколько минут или кнопкой «Собрать сейчас»">ждут сборки: {{ s.archive.pending }}</small>
+          </div>
+          <p v-if="s.archive.errors" class="text-danger small">Не удалось собрать: {{ s.archive.errors }} — {{ s.managed ? 'сообщите поставщику программы' : 'смотрите журнал ошибок PHP' }}.</p>
+          <div v-if="s.archive.months && s.archive.months.length" class="dn-scroll sys-bk-box">
+            <table class="table table--dense">
+              <thead><tr><th>Месяц</th><th class="c">Заказов</th><th class="c">Размер</th><th></th></tr></thead>
+              <tbody><tr v-for="m in s.archive.months" :key="m.month">
+                <td>{{ monthName(m.month) }}</td><td class="c">{{ m.count }}</td><td class="c nowrap">{{ mb(m.bytes) }}</td>
+                <td class="nowrap r"><a class="btn btn--ghost btn--xs" :href="'/api/archive/zip?month=' + m.month" title="Скачать заказы этого месяца">⬇ ZIP</a></td>
+              </tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Журнал: что и когда обновлялось -->
+        <div v-show="tab === 'log'" class="sys-cols">
+          <div class="sys-col">
+            <div class="card">
+              <div class="card__head"><h2 class="card__title">Обновления базы
+                  <small :class="s.migrations.pending.length ? 'text-warn' : 'muted'" title="применено из файлов обновлений">{{ s.migrations.applied.length }} из {{ s.migrations.files }} · {{ s.migrations.pending.length ? 'ждут: ' + s.migrations.pending.length : 'всё применено' }}</small></h2>
+                <button v-if="s.migrations.pending.length && !s.managed" class="btn btn--sm" :disabled="busy" @click="migrate">Применить</button></div>
+              <p class="muted small adm-about">Новые версии программы приносят обновления базы. Они применяются сами — один раз, по порядку, с резервной копией перед этим.</p>
+              <div v-if="s.migrations.pending.length" class="alert alert--info">Ждут применения: {{ s.migrations.pending.join(', ') }}</div>
+              <div class="dn-scroll sys-bk-box">
                 <table class="table table--dense sys-log"><tbody>
                   <tr v-for="m in migLog" :key="m.name" :title="m.note || ''"><td>{{ m.name.replace(/\\.sql$/, '') }}</td><td class="c nowrap muted">{{ dt(m.applied_at) }}</td></tr>
+                  <tr v-if="!migLog.length"><td class="muted c">Записей ещё нет</td></tr>
                 </tbody></table>
               </div>
-            </details>
-          </div>
-
-          <!-- Данные: полная выгрузка, справочник для новой фирмы, загрузка из файла -->
-          <div class="card sys-o4">
-            <div class="card__head"><h2 class="card__title">Данные <small class="muted">выгрузка и загрузка</small></h2></div>
-            <div>
-              <div class="sys-row"><span class="sys-row__t"><b>Полная выгрузка</b><small>все данные одним файлом .sql.gz — для переноса и про запас</small></span>
-                <a class="btn btn--sm" href="/api/system/export" @click="later">⬇ Скачать</a></div>
-              <div class="sys-row"><span class="sys-row__t"><b>Справочник для новой фирмы</b><small>системы, материалы, цены, правила — без заказов, клиентов и сотрудников</small></span>
-                <a class="btn btn--sm btn--ghost" href="/api/system/export-catalog">⬇ Скачать</a></div>
-              <div class="sys-row"><span class="sys-row__t"><b>Загрузить из файла</b><small>все текущие данные заменятся данными файла</small></span>
-                <input type="file" accept=".gz,.sql" aria-label="Файл выгрузки" @change="pick">
-                <label class="sys-ok"><input type="checkbox" v-model="agree"> Понимаю: данные заменятся (перед этим будет резервная копия)</label>
-                <button class="btn btn--sm btn--danger" :disabled="busy || !file || !agree" @click="restoreFile">Загрузить</button></div>
             </div>
-            <p class="muted small adm-about">Выгрузка — все данные программы одним файлом: заказы, клиенты, справочники, цены, пользователи, настройки.
-              Собирается заново при каждом скачивании, поэтому всегда актуальна; таблицы берутся из базы, так что данные будущих версий тоже попадут в файл.
-              Файл загружается при установке программы на новом сервере (мастер установки → «Загрузить выгрузку») или здесь.
-              Выгрузку из прежней версии можно загрузить в новую — база обновится сама.
-              Справочник — для отдельной копии программы другой фирмы: реквизиты компании в нём пустые; загружается в мастере установки новой копии.</p>
           </div>
-
-          <!-- Архив заказов в PDF: каждый заказ — свой PDF, открывается без программы -->
-          <div v-if="s.archive && s.archive.ready" class="card sys-o5">
-            <div class="card__head"><h2 class="card__title">Архив заказов в PDF
-                <small v-if="s.archive.count" class="muted">{{ num(s.archive.count) }} из {{ num(s.archive.orders) }} · {{ mb(s.archive.bytes) }}</small></h2>
-              <label class="sys-arch__on"><input type="checkbox" :checked="s.archive.enabled" :disabled="busy" @change="archiveToggle($event.target.checked)"> Вести архив</label></div>
-            <p class="muted small adm-about">Каждый заказ сохраняется отдельным PDF: клиент, изделия с чертежами и размерами, суммы, оплаты, этапы и история изменений.
-              Заказ изменился — его PDF пересобирается сам (раз в 10 минут, понемногу). PDF открывается любым просмотрщиком без программы — на случай,
-              если программа или сервер будут недоступны. Удалённый заказ остаётся в архиве. В ZIP — PDF по месяцам и таблица всех заказов (Excel).</p>
-            <div v-if="s.archive.enabled || s.archive.count" class="btn-row">
-              <a v-if="s.archive.count" class="btn btn--sm" href="/api/archive/zip">⬇ Весь архив (ZIP)</a>
-              <button v-if="s.archive.enabled" class="btn btn--sm btn--ghost" :disabled="busy" @click="archiveRun">{{ archBusy ? 'Собираю…' : 'Собрать сейчас' }}</button>
-              <small v-if="s.archive.enabled && s.archive.pending" class="muted" title="Соберутся сами за несколько минут или кнопкой «Собрать сейчас»">ждут сборки: {{ s.archive.pending }}</small>
-            </div>
-            <p v-if="s.archive.errors" class="text-danger small">Не удалось собрать: {{ s.archive.errors }} — смотрите журнал ошибок PHP.</p>
-            <div v-if="s.archive.months && s.archive.months.length" class="dn-scroll sys-box">
-              <table class="table table--dense">
-                <thead><tr><th>Месяц</th><th class="c">Заказов</th><th class="c">Размер</th><th></th></tr></thead>
-                <tbody><tr v-for="m in s.archive.months" :key="m.month">
-                  <td>{{ monthName(m.month) }}</td><td class="c">{{ m.count }}</td><td class="c nowrap">{{ mb(m.bytes) }}</td>
-                  <td class="nowrap r"><a class="btn btn--ghost btn--xs" :href="'/api/archive/zip?month=' + m.month" title="Скачать заказы этого месяца">⬇ ZIP</a></td>
-                </tr></tbody>
-              </table>
+          <div class="sys-col">
+            <div class="card">
+              <div class="card__head"><h2 class="card__title">Обновления программы</h2></div>
+              <p v-if="u && u.last" class="small" :class="u.last.ok ? 'text-ok' : 'text-danger'"><b>{{ dt(u.last.at) }}</b> · {{ u.last.message }}</p>
+              <p v-else class="muted small">Здесь появится запись о последнем обновлении программы.</p>
+              <div class="sys-vh"><b>Интерфейс 2</b><span>Название и логотип компании, список сотрудников, оплата в боковом меню администратора.</span></div>
+              <div class="sys-vh"><b>Интерфейс 1</b><span>Первый выпуск для компаний. Вход с временным паролем и управление доступом.</span></div>
             </div>
           </div>
         </div>
-      </div>
+      </template>
     </div>
   `,
   setup() {
@@ -250,7 +299,15 @@ export default {
     const msg = ref('');
     const busy = ref(false);
     const u = computed(() => s.value?.update || null);
-    // Копия фирмы: что нового в версии, которую разрешил владелец программы (описание читается с GitHub — отдельным запросом)
+    // Вкладки: главное (программа, лицензия, данные), копии, архив, журнал; ?tab=bk открывает нужную сразу
+    const tab = ref(['bk', 'arch', 'log'].find((k) => k === new URLSearchParams(location.search).get('tab')) || 'main');
+    const tabs = computed(() => [
+      { k: 'main', n: 'Программа и данные' },
+      { k: 'bk', n: 'Резервные копии', c: s.value?.backups.length || '' },
+      ...(s.value?.archive?.ready ? [{ k: 'arch', n: 'Архив заказов' }] : []),
+      { k: 'log', n: 'Журнал' },
+    ]);
+    // Копия фирмы: что нового в версии, которую разрешил владелец программы (описание — отдельным запросом)
     const offerNews = ref([]);
     let newsFor = '';
     const loadNews = async () => {
@@ -282,6 +339,7 @@ export default {
     const bkFlt = ref('all');
     const backups = computed(() => (s.value?.backups || []).map((b) => ({ ...b, ...bkKind(b.name) })));
     const bkBytes = computed(() => backups.value.reduce((sum, b) => sum + Number(b.size || 0), 0));
+    const bkLast = computed(() => backups.value.map((b) => b.time).filter(Boolean).sort().pop() || null);
     const bkGroups = computed(() => BK_GROUPS.map(([v, t]) => ({ v, t, n: v === 'all' ? backups.value.length : backups.value.filter((b) => b.g === v).length })).filter((g) => g.n));
     const bkShown = computed(() => (bkFlt.value === 'all' || !bkGroups.value.some((g) => g.v === bkFlt.value) ? backups.value : backups.value.filter((b) => b.g === bkFlt.value)));
     const migLog = computed(() => [...(s.value?.migrations.applied || [])].reverse());
@@ -322,7 +380,7 @@ export default {
     const availReason = computed(() => {
       if (chk.value) return chk.value.reason || '';
       const a = avail.value, v = installedV.value;
-      return a && v && a.version && a.version < v ? `на GitHub версия ${a.version} — старее установленной ${v}` : '';
+      return a && v && a.version && a.version < v ? `доступная версия ${a.version} — старее установленной ${v}` : '';
     });
     const checkedNone = computed(() => !!chk.value && !chk.value.available);
     const STEPS = { download: 'скачивание', backup: 'копия базы', snapshot: 'копия файлов', files: 'замена файлов', smoke: 'проверка запуска', migrate: 'обновление базы' };
@@ -366,13 +424,29 @@ export default {
       const v = avail.value?.version;
       return runUpdate(v ? ' до версии ' + v : '', api.updateApp);
     };
-    /** Копия фирмы: поставить версию, которую разрешил владелец программы (именно ту, что показана). */
+    /** Копия фирмы: поставить версию, которую разрешил владелец программы (именно ту, что показана). Подтверждение — на странице (ask). */
+    const ask = ref(false);
     const doOffered = () => {
       const o = s.value.offer;
-      return runUpdate(' до ' + verName(o), () => api.updateOffered(o.sha), () => { auth.updateOffer = null; });
+      ask.value = false;
+      return runUpdate(' до ' + verName(o), () => api.updateOffered(o.sha), () => { auth.updateOffer = null; }, true);
     };
-    async function runUpdate(what, call, done = null) {
-      if (!confirm(`Обновить программу${what}?
+    /** Копия фирмы: «Проверить сейчас» — сразу спросить поставщика, не разрешил ли он новую версию (сама программа спрашивает раз в 5 минут). */
+    const asking = ref(false);
+    async function askNow() {
+      asking.value = busy.value = true; error.value = ''; msg.value = '';
+      try {
+        const r = await api.updateOfferRefresh();
+        s.value = r.status;
+        loadNews();
+        const o = r.status.offer;
+        auth.updateOffer = o ? { sha: o.sha, build: o.build, label: o.label, date: o.date } : null;
+        if (!r.ok) error.value = 'Нет связи с поставщиком программы — попробуйте через минуту';
+        else msg.value = o ? 'Есть новая версия: ' + verName(o) : 'Проверено: новых обновлений нет';
+      } catch (e) { error.value = e.message; } finally { asking.value = busy.value = false; }
+    }
+    async function runUpdate(what, call, done = null, sure = false) {
+      if (!sure && !confirm(`Обновить программу${what}?
 
 Перед обновлением делается резервная копия; если что-то пойдёт не так — всё вернётся.
 Обновление занимает 1–3 минуты; в это время программа у остальных пользователей недоступна.`)) return;
@@ -429,6 +503,6 @@ export default {
     return { s, u, error, msg, busy, migrate, backup, updateApp, appBusy, later, file, agree, pick, restoreFile, restoreBackup, archBusy, mb, dt, num, monthName, archiveToggle, archiveRun, licTone, licPill,
       bkFlt, bkGroups, bkShown, bkBytes, migLog,
       checking, updating, rollingBack, avail, news, installedV, availReason, checkedNone, stepName, stepText, broken, lines, checkUpd, doUpdate, rollbackUpd,
-      verName, offerNews, doOffered };
+      verName, offerNews, doOffered, tab, tabs, bkLast, ask, asking, askNow };
   },
 };

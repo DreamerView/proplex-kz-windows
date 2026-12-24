@@ -186,10 +186,14 @@ export default {
                 <thead><tr><th class="c ctl-upd__chk"><input type="checkbox" :checked="updAll" :indeterminate.prop="!updAll && upd.ids.length > 0" aria-label="Все фирмы" @change="updToggleAll($event.target.checked)"></th>
                   <th>Фирма</th><th class="c">Стоит сейчас</th><th class="c">Разрешение</th></tr></thead>
                 <tbody>
-                  <tr v-for="c in d.data" :key="c.id" :class="{ 'is-off': !!updWhy(c) && !c.offer }">
+                  <tr v-for="c in d.data" :key="c.id" :class="{ 'is-dim': !!updWhy(c) && !c.offer }">
                     <td class="c ctl-upd__chk"><input type="checkbox" :value="c.id" v-model="upd.ids" :disabled="!!updWhy(c) && !c.offer" :aria-label="c.name"></td>
                     <td><span class="ctl-name"><span class="ctl-dot" :class="{ 'is-on': c.online }"></span><b>{{ c.name }}</b><small>{{ c.domain || c.code }}</small></span>
-                      <small v-if="updWhy(c)" class="ctl-upd__why">{{ updWhy(c) }}</small></td>
+                      <small v-if="updWhy(c)" class="ctl-upd__why">{{ updWhy(c) }}</small>
+                      <span v-if="updOld(c)" class="ctl-upd__once">
+                        <small v-if="updSync(c)" class="text-ok">команда установки отправлена — фирма получит её при следующей связи (до 5 минут)</small>
+                        <button v-else class="btn btn--xs" :disabled="busy || !d.release.sha" @click="syncOnce(c)">{{ 'Установить ' + (d.release.label ? 'V ' + d.release.label : ver(d.release)) + ' один раз' }}</button>
+                      </span></td>
                     <td class="c">{{ c.last_seen_at ? ver(c) : '—' }}<small v-if="c.version" class="ctl-sub">сборка {{ c.version }}<template v-if="c.sha"> · {{ c.sha }}</template></small></td>
                     <td class="c"><template v-if="c.offer"><span class="text-ok">{{ c.offer.label ? 'V ' + c.offer.label : c.offer.sha }}</span><small class="ctl-sub">ждёт фирму с {{ dtm(c.offer.created_at) }}</small></template>
                       <template v-else-if="c.offer_last"><span class="muted">{{ OFFER_ST[c.offer_last.status] || c.offer_last.status }}</span><small class="ctl-sub">{{ c.offer_last.label ? 'V ' + c.offer_last.label : c.offer_last.sha }} · {{ dtm(c.offer_last.closed_at || c.offer_last.created_at) }}</small></template>
@@ -202,7 +206,7 @@ export default {
             <div class="btn-row">
               <button class="btn btn--sm" :disabled="busy || !updCan.length || !upd.sha || !d.release.sha && updVer && updVer.now" @click="sendOffer">Разрешить обновление · {{ updCan.length }}</button>
               <button class="btn btn--sm btn--ghost" :disabled="busy || !updOff.length" @click="dropOffer">Отозвать разрешение · {{ updOff.length }}</button>
-              <small class="muted ctl-hint">Установить версию без согласия фирмы — отдельной командой в карточке фирмы → «Команды».</small>
+              <small class="muted ctl-hint">Галочка — только тем, кому даёте версию; остальные её не увидят. Фирме со старой программой версию один раз ставят кнопкой в её строке — без согласия фирмы.</small>
             </div>
             <div v-if="upd.skipped.length" class="alert alert--error ctl-upd__skip"><b>Не выдано:</b>
               <span v-for="x in upd.skipped" :key="x.id">{{ x.name }} — {{ x.why }}</span></div>
@@ -654,11 +658,24 @@ export default {
       if (['deleting', 'deleted'].includes(c.status)) return 'фирма удаляется';
       if (!c.last_seen_at) return 'сайт ещё не выходил на связь';
       if (!c.site_ok) return 'адрес сайта ещё не подтверждён';
-      if (c.protocol < 4) return 'старая программа — кнопку не покажет: один раз установите версию командой (карточка фирмы → «Команды»)';
+      if (c.protocol < 4) return 'старая программа: кнопку «Обновить» она не покажет. Сначала один раз установите ей версию WIN — после этого её можно будет отмечать';
       if (v && c.sha === v.sha) return 'эта версия уже установлена';
       if (v && v.build && +c.version > v.build) return 'у фирмы версия новее';
       return '';
     };
+    /** Фирма со старой программой (до версии 248): разрешение она не поймёт, но версию ей можно поставить командой владельца. */
+    const updOld = (c) => !['deleting', 'deleted'].includes(c.status) && !!c.last_seen_at && c.site_ok && c.protocol > 0 && c.protocol < 4;
+    /** Команда установки версии уже ждёт эту фирму. */
+    const updSync = (c) => (d.value?.tasks || []).some((t) => t.copy_id === c.id && t.kind === 'sync_version' && ['queued', 'sent', 'running'].includes(t.status));
+    /** Один раз поставить фирме со старой программой версию WIN (та же команда, что в карточке фирмы → «Команды»). */
+    async function syncOnce(c) {
+      const sha = String(d.value.release.sha || '').slice(0, 7);
+      if (!sha) return;
+      if (!confirm('Установить на ' + c.name + ' (' + c.domain + ') версию ' + ver(d.value.release) + ' (' + sha + ') без запроса сотрудникам фирмы?\n\n'
+        + 'Это нужно один раз: после установки фирма будет получать обновления только по вашему разрешению.\n'
+        + 'Перед заменой делается резервная копия. Программа у фирмы будет недоступна 1–3 минуты — предупредите её.')) return;
+      await act(() => api.copyCommand(c.id, { kind: 'sync_version', sha }), 'Команда отправлена: «' + c.name + '» установит версию при следующей связи (до 5 минут). Результат — в «Последние задачи»', false);
+    }
     const updCan = computed(() => (d.value?.data || []).filter((c) => upd.value?.ids.includes(c.id) && !updWhy(c)));
     const updOff = computed(() => (d.value?.data || []).filter((c) => upd.value?.ids.includes(c.id) && c.offer));
     const updAll = computed(() => { const ok = (d.value?.data || []).filter((c) => !updWhy(c) || c.offer); return ok.length > 0 && ok.every((c) => upd.value.ids.includes(c.id)); });
@@ -791,7 +808,7 @@ export default {
     return { allHw,hwList,shownGroups,availableGroups,toggleBrand,availableProfiles,soleAdmin,account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, keyBox, keyData, keyText, clientText, askKey, issueKey, closeKey, copyKey, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
       FILTERS, flt, find, counts, rows, freeSites, pickSite, setAccess, payMonths, openTask, lockNote, waiting, taskSum, dtm, num,
       head, tone, statusText, statusPill, short, seatCls, mb, ago, old, remindKind, canCmd, date, money,
-      OFFER_ST, upd, ver, updVersions, updVer, updWhy, updCan, updOff, updAll, updToggleAll, offered, startUpd, sendOffer, dropOffer };
+      OFFER_ST, upd, ver, updVersions, updVer, updWhy, updOld, updSync, syncOnce, updCan, updOff, updAll, updToggleAll, offered, startUpd, sendOffer, dropOffer };
   },
 };
 

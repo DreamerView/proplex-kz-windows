@@ -319,9 +319,11 @@
 .ctl-upd thead th { position: sticky; top: 0; z-index: 1; background: var(--c-surface, #fff); }
 .ctl-upd__chk { width: 34px; }
 .ctl-upd__chk input { width: 16px; height: 16px; vertical-align: middle; }
-.ctl-upd tr.is-off td { opacity: .62; }
+.ctl-upd tr.is-dim td:not(:nth-child(2)), .ctl-upd tr.is-dim .ctl-name { opacity: .6; }
 .ctl-upd__why { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.3; color: var(--c-warn, #9a6400); white-space: normal; }
 .ctl-upd__skip { display: grid; gap: 2px; margin-top: 8px; }
+.ctl-upd__once { display: block; margin-top: 5px; white-space: normal; }
+.ctl-upd__once small { font-size: 11.5px; line-height: 1.3; }
 .ctl-bar .btn.is-on { border-color: var(--c-primary); color: var(--c-primary); }
 .sys-note { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--c-primary); background: var(--c-primary-soft); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .upd-banner { background: var(--c-primary-soft, #eef4ff); border-bottom-color: var(--c-primary-line, #cfdcf5); color: inherit; }
@@ -332,5 +334,7 @@
   .ctl-upd :is(th, td):nth-child(3) { display: none; }
   .ctl-upd td.c, .ctl-upd .ctl-sub { white-space: normal; }
   .ctl-upd .ctl-name :is(b, small) { white-space: normal; overflow-wrap: anywhere; }
-  .ctl-upd :is(th, td):nth-child(4) { width: 38%; }
+  .ctl-upd :is(th, td):nth-child(4) { width: 34%; }
+  .ctl-upd { table-layout: fixed; }
+  .ctl-upd__once .btn { height: auto; min-height: 28px; padding-block: 5px; white-space: normal; text-align: left; line-height: 1.25; }
 }

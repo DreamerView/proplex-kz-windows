@@ -17,14 +17,15 @@ function intersects(a,b,r) {
 export function sweepMullions(bars,dir,a,b,rect,keys=[]) {
   const out=new Set(keys);
   for(const m of bars) {
-    if(m.path===undefined || m.inner || m.dir!==dir)continue;
+    const im=String(m.key||'').startsWith('im:');
+    if(m.dir!==dir || (!im && (m.path===undefined || m.inner)))continue;
     if(intersects(a,b,rect(m)))out.add(mullionKey(m));
   }
   return [...out];
 }
 // Длина секции меняется через одну границу; если обе входят в группу, расстояние между ними сохраняется.
 export function groupDimMove(bars,selected,e) {
-  if(e.total || e.inner || e.d?.frame || e.d?.addon || e.d?.ro)return null;
+  if(e.total || e.inner || e.d?.frame || e.d?.addon || e.d?.ro || e.d?.more)return null;
   const dir=e.axis==='x'?'v':'h';
   const group=bars.filter(m=>m.path!==undefined && m.dir===dir && selected.includes(mullionKey(m)));
   if(group.length<2)return null;

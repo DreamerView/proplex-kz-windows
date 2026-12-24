@@ -1102,7 +1102,7 @@ export default {
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <window-drawing v-else-if="result" ref="mainDrawing" :more-dims="vis.moreDims" :bead-detail="isAluSystem && vis.aluBeads" :size-max="!c.item && c.size_mode!=='opening' ? (mqDesign?20000:6000) : null" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
-                          :limits="mullionLimits" :sweep-select="!cutting && areaStart===false" @select="pickPane" @select-mullions="pickMullions" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner"/>
+                          :limits="mullionLimits" :sweep-select="!cutting && areaStart===false" @select="pickPane" @select-mullions="pickMullions" @edit-dim="onEditDim" @move-mullion="onMoveMullion" @shape-drag="onShapeDrag" @toggle-open="openCellModal" @context="openCtx" @edit-connector="openJointModal" @resize="onResize" @resize-unit="onResizeUnit" @move-inner="onMoveInner" @move-bars="onMoveBars" @resize-sash="onResizeSash" @edit-addon="pop = 'addons'"/>
           <div v-else-if="error && !c.item && c.root" class="qc-sketch">
             <svg :viewBox="'0 0 '+c.width+' '+c.height" role="img" aria-label="Предварительная разбивка полей">
               <rect v-for="(r,i) in sketchFields" :key="i" :x="r.x" :y="r.y" :width="r.w" :height="r.h" fill="#d8edf4" stroke="#466475" stroke-width="4" vector-effect="non-scaling-stroke"/>
@@ -1848,7 +1848,27 @@ export default {
         </template>
 
         <!-- Выбран импост внутри створки -->
-        <template v-else-if="selInner">
+        <!-- Выбран штульп -->
+        <template v-else-if="selShtulp">
+          <div class="cell-head"><b>Штульп</b><span class="muted small">{{ selShtulp.face ? 'лицо ' + selShtulp.face : '' }}{{ selShtulp.len ? ' · L ' + selShtulp.len + ' мм' : '' }}</span></div>
+          <p class="muted small sel-note">Профиль стоит на пассивной створке. Широкая сторона видна со стороны проёма, со стороны наплыва створок — узкая полоска.</p>
+          <div class="side-pick">
+            <span class="muted small">С ручкой (активная):</span>
+            <div class="seg seg--xs">
+              <button type="button" :class="{ 'is-active': selShtulp.active === 0 }" @click="setShtulpActive(selShtulp.node, 0)">◧ левая</button>
+              <button type="button" :class="{ 'is-active': selShtulp.active === 1 }" @click="setShtulpActive(selShtulp.node, 1)">правая ◨</button>
+            </div>
+          </div>
+          <div v-if="selShtulp.leaves.length" class="mullion-pos">
+            <label v-for="leaf in selShtulp.leaves" :key="leaf.i" :title="'Ширина створки; ось штульпа сдвигается, вторая створка меняется на столько же'">{{ leaf.side }} створка{{ leaf.passive ? ' (пассивная)' : '' }}, мм
+              <input type="number" step="1" :value="leaf.width" :disabled="orderLocked" @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" @change="setLeafWidth(leaf, $event.target)"></label>
+          </div>
+          <div class="tool-row">
+            <button v-for="leaf in selShtulp.leaves" :key="'go' + leaf.i" class="tool" @click="pickPane(leaf.path)" :title="'Выбрать створку: открывание, заполнение, фурнитура'">{{ leaf.i ? 'Правая ▸' : '◂ Левая' }}</button>
+            <button class="tool tool--danger" :disabled="orderLocked" @click="shtulpToMullion" title="Между створками снова будет импост; створки остаются">Импост вместо штульпа</button>
+          </div>
+        </template>
+        <template v-else-if="selInner && !multiInfo">
           <div class="cell-head"><b>Импост в створке {{ selInner.m.dir === 'v' ? 'вертикальный' : 'горизонтальный' }}</b><span class="muted small">{{ selInner.cellLabel }}</span></div>
           <div class="mullion-pos">
             <label>{{ selInner.m.dir === 'v' ? 'Слева' : 'Сверху' }}, мм <input type="number" step="5" :value="selInner.s1" @change="setInnerPart($event.target.value)"></label>
@@ -3024,7 +3044,7 @@ export default {
     });
     /** Подсказка в пустом поле наценки раздела: из настроек или общая. */
     const markupDefault = (key) => catalog.value.settings?.markups?.[key] ?? (c.value?.markup_pct ?? mkPh.value);
-    const isCellSel = (s) => s != null && s !== '*' && !/^(?:[mjup]|im):/.test(String(s));
+    const isCellSel = (s) => s != null && s !== '*' && !/^(?:[mjup]|im|sh):/.test(String(s));
     const selNode = computed(() => (c.value && isCellSel(selected.value) ? getNode(c.value.root, selected.value) : null));
     const selCell = computed(() => (isCellSel(selected.value) && result.value?.geometry.cells.find((x) => x.path === selected.value)) || null);
     /** Подпись под заголовком ячейки: размеры створки и стеклопакетов / панелей. */
@@ -3285,6 +3305,7 @@ export default {
         const sel = selected.value;
         const ok = sel === '*' || (String(sel).startsWith('u:') ? (r.geometry.frames || []).some((f) => 'u:' + f.path === sel) : String(sel).startsWith('m:') ? r.geometry.mullions.some((m) => `m:${m.path}:${m.i}` === sel)
           : String(sel).startsWith('j:') ? (r.geometry.connectors || []).some((j) => `j:${j.path}:${j.i}` === sel)
+          : String(sel).startsWith('sh:') ? r.geometry.cells.some((x) => x.shtulp && (parentPath(x.path) ?? '') === String(sel).slice(3))
           : String(sel).startsWith('im:') ? r.geometry.cells.some((x) => (x.inner_mullions || []).some((_, k) => `im:${x.path}:${k}` === sel))
           : String(sel).startsWith('p:') ? r.geometry.cells.some((x) => (x.parts || []).some((_, k) => `p:${x.path}:${k}` === sel))
           : r.geometry.cells.some((x) => x.path === sel));
@@ -3377,10 +3398,10 @@ export default {
         return;
       }
       if (!multiU.value.includes(path)) multiU.value = [];
-      const isM = String(path ?? '').startsWith('m:');
+      const isM = /^i?m:/.test(String(path ?? ''));
       if (opts.add && isM) {
         const cur = String(selected.value ?? '');
-        const list = multiM.value.length ? [...multiM.value] : (cur.startsWith('m:') ? [cur] : []);
+        const list = multiM.value.length ? [...multiM.value] : (/^i?m:/.test(cur) ? [cur] : []);
         const k = list.indexOf(path);
         if (k >= 0) list.splice(k, 1); else list.push(path);
         multiM.value = list.length > 1 ? list : [];
@@ -4435,7 +4456,7 @@ export default {
       const group = groupDimMove(result.value?.geometry.mullions || [], multiM.value, e);
       if(group){
         if(group.error){error.value=group.error;return;}
-        moveMany(selMullions.value.filter(x=>x.m.dir===group.dir).map(x=>[x,group.delta]));
+        moveMany(selMullions.value.filter(x=>!x.inner && x.m.dir===group.dir).map(x=>[x,group.delta]));
         return;
       }
       const rects = layout(c.value.root, c.value.width, c.value.height);
@@ -5942,28 +5963,96 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       error.value = '';
       const key = `m:${path}:${i}`;
       if (multiM.value.length > 1 && multiM.value.includes(key)) {
-        const dir = result.value?.geometry.mullions.find((m) => `m:${m.path}:${m.i}` === key)?.dir;
+        const dir = barOf(key)?.m.dir;
         moveMany(selMullions.value.filter((x) => x.m.dir === dir).map((x) => [x, delta]));
         return;
       }
       if (moveMullion(path, i, delta)) selected.value = key;
     }
-    /** Выбранные вместе импосты: [{ m, node }]. */
+    /** Импост по ключу: рамы (m:путь:номер) или в створке (im:путь:номер) → { key, m, node, inner?, cell? }. */
+    function barOf(k) {
+      const g = result.value?.geometry;
+      if (!g) return null;
+      const im = /^im:(.*):(\d+)$/.exec(String(k));
+      if (im) {
+        const cell = g.cells.find((x) => x.path === im[1]), m = cell?.inner_mullions?.[+im[2]];
+        return m ? { key: String(k), m, node: getNode(c.value.root, im[1]), inner: { path: im[1], i: +im[2] }, cell } : null;
+      }
+      const m = g.mullions.find((x) => `m:${x.path}:${x.i}` === k);
+      return m ? { key: String(k), m, node: getNode(c.value.root, m.path) } : null;
+    }
+    /** Части заполнения створки по фактическим границам: от кромки заполнения до осей импостов в ней. */
+    function innerSizes(cell, node) {
+      const v = node.inner.split === 'v', gz = cell.glazing;
+      const pts = [v ? gz.x : gz.y, ...cell.inner_mullions.map((m) => (v ? m.x1 : m.y1)), v ? gz.x + gz.w : gz.y + gz.h];
+      return pts.slice(1).map((p, k) => p - pts[k]);
+    }
+    /** Размеры двух частей по сторонам импоста (для списка выбранных). */
+    const barParts = (x) => { const s = x.inner ? (x.node?.inner && x.cell?.glazing ? innerSizes(x.cell, x.node) : []) : x.node.sizes || []; const i = x.inner ? x.inner.i : x.m.i; return { s1: s[i] ?? 0, s2: s[i + 1] ?? 0 }; };
+    /** Выбранные вместе импосты — рамы и в створках: [{ key, m, node, inner? }]. */
     const selMullions = computed(() => {
       if (multiM.value.length < 2 || !result.value) return [];
-      return multiM.value.map((k) => {
-        const m = result.value.geometry.mullions.find((x) => `m:${x.path}:${x.i}` === k);
-        return m ? { m, node: getNode(c.value.root, m.path) } : null;
-      }).filter((x) => x && x.node);
+      return multiM.value.map(barOf).filter((x) => x && x.node);
     });
-    /** Сдвинуть несколько импостов (каждый — на свой сдвиг); если хоть одна часть станет меньше 150 мм — ничего не меняется. */
+    /**
+     * Сдвинуть несколько импостов (каждый — на свой сдвиг): рамы — деление секций, в створках — части заполнения.
+     * Если хоть одна часть станет меньше допустимой (150 мм у рамы, 100 мм в створке) — ничего не меняется.
+     */
     function moveMany(list) {
       if(orderLocked.value || (isFacadeSystem.value && !dragAllowed.value))return false;
-      const {changes,error:reason}=planMullionMoves(c.value.root,c.value.width,c.value.height,list);
+      const frame=list.filter(([x])=>!x.inner), inner=list.filter(([x])=>x.inner);
+      const {changes=[],error:reason}=frame.length?planMullionMoves(c.value.root,c.value.width,c.value.height,frame):{};
       if(reason){error.value=reason;return false;}
+      const cells=new Map();
+      for(const [x,d] of inner){
+        if(!x.node?.inner || !x.cell?.glazing || !Number.isFinite(d))continue;
+        const sizes=cells.get(x.node) || innerSizes(x.cell,x.node);
+        sizes[x.inner.i]+=d;sizes[x.inner.i+1]-=d;
+        cells.set(x.node,sizes);
+      }
+      for(const s of cells.values())if(s.some(v=>!(v>=100))){error.value='Часть заполнения не может быть меньше 100 мм — импосты не сдвинуты';return false;}
       for(const [path,sizes] of changes)getNode(c.value.root,path).sizes=sizes;
+      for(const [node,s] of cells)node.inner.sizes=s.map(v=>Math.round(v));
       error.value='';
       return true;
+    }
+    /** Размер на чертеже сдвигает сразу несколько импостов: в створках (inner) и рамы на одной оси (axis). */
+    function onMoveBars(p) {
+      const g = result.value?.geometry, list = [];
+      if (!g) return;
+      for (const n of p.inner || []) { const x = barOf(`im:${n.path}:${n.i}`); if (x) list.push([x, n.delta]); }
+      if (p.axis) for (const m of g.mullions) {
+        if (m.path !== undefined && !m.inner && m.dir === p.axis.dir && Math.round(m.dir === 'v' ? m.x1 : m.y1) === Math.round(p.axis.at)) list.push([{ key: `m:${m.path}:${m.i}`, m, node: getNode(c.value.root, m.path) }, p.axis.delta]);
+      }
+      if (list.length) moveMany(list);
+    }
+    /**
+     * Размер створки на чертеже: меняется её секция в ближайшем делении этого направления (остаток — соседней части, как у
+     * размеров цепочки); делений нет — створка во весь размер, меняется размер изделия.
+     */
+    function onResizeSash({ dir, delta, paths }) {
+      error.value = '';
+      if (orderLocked.value || !delta) return;
+      const split = dir === 'x' ? 'v' : 'h', plan = new Map();
+      let whole = false;
+      for (const path of paths) {
+        let p = String(path), hit = null;
+        while (p !== '' && !hit) { const pp = parentPath(p) ?? '', n = getNode(c.value.root, pp); if (n?.split === split && Array.isArray(n.sizes)) hit = [n, +p.split('.').pop()]; p = pp; }
+        if (!hit) { whole = true; continue; }
+        const [n, i] = hit;
+        if (plan.has(n)) continue;   // две одинаковые створки одного ряда: меняется первая, остаток — соседней
+        if (n.join) { error.value = 'Составное изделие: меняйте размер блока — щёлкните его размер в цепочке'; return; }
+        const sizes = n.sizes.map(Number), absorb = i === sizes.length - 1 ? i - 1 : i + 1;
+        sizes[i] += delta; sizes[absorb] -= delta;
+        if (sizes.some((v) => !(v >= 150))) { error.value = 'Часть конструкции не может быть меньше 150 мм'; return; }
+        plan.set(n, sizes);
+      }
+      for (const [n, sizes] of plan) n.sizes = sizes;
+      if (whole && !plan.size) {
+        const key = dir === 'x' ? 'width' : 'height';
+        if (c.value.size_mode === 'opening') { const k = dir === 'x' ? 'w' : 'h'; c.value.opening = { ...c.value.opening, [k]: c.value.opening[k] + delta }; }
+        else setSize(key, c.value[key] + delta);
+      }
     }
     /** Уровень импоста: горизонтальный — от низа изделия до оси, вертикальный — от левого края до оси, мм. */
     const levelOf = (m) => Math.round(m.dir === 'h' ? (result.value?.geometry.height ?? c.value.height) - m.y1 : m.x1);
@@ -5975,7 +6064,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       // По направлениям: у горизонтальных — уровень от низа, у вертикальных — от левого края
       const groups = ['h', 'v'].filter((d) => dirs.includes(d)).map((dir) => {
         const g = l.filter((x) => x.m.dir === dir), lv = [...new Set(g.map((x) => levelOf(x.m)))];
-        return { dir, n: g.length, level: lv.length === 1 ? lv[0] : null, levels: lv, rows: g.map((x,i)=>({key:`m:${x.m.path}:${x.m.i}`,n:i+1,level:levelOf(x.m),s1:x.node.sizes[x.m.i],s2:x.node.sizes[x.m.i+1]})) };
+        return { dir, n: g.length, level: lv.length === 1 ? lv[0] : null, levels: lv, rows: g.map((x,i)=>({key:x.key,n:i+1,level:levelOf(x.m),...barParts(x)})) };
       });
       return { n: l.length, dir: dirs.length === 1 ? dirs[0] : 'mix', level: levels.length === 1 ? levels[0] : null, levels, groups };
     });
@@ -6564,6 +6653,34 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       selected.value = to;
       return true;
     }
+    /** Убрать выбранные вместе импосты: в створках — от последнего к первому (номера не съезжают), затем импосты рамы. */
+    function removeBars(keys) {
+      const inner = keys.map((k) => /^im:(.*):(\d+)$/.exec(String(k))).filter(Boolean).map((x) => ({ path: x[1], k: +x[2] }))
+        .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : b.k - a.k));
+      const frame = keys.filter((k) => String(k).startsWith('m:'));
+      for (const x of inner) { selected.value = `im:${x.path}:${x.k}`; removeInner(); }
+      const ok = frame.length ? removeMullions(frame) : false;
+      multiM.value = [];
+      return ok || inner.length > 0;
+    }
+    /** Выбранный штульп (sh:путь деления): пара створок, активная сторона, ширины створок. */
+    const selShtulp = computed(() => {
+      const mm = /^sh:(.*)$/.exec(String(selected.value ?? ''));
+      if (!mm || !c.value) return null;
+      const node = getNode(c.value.root, mm[1]);
+      if (!node?.shtulp || (node.children || []).length !== 2) return null;
+      const cells = [0, 1].map((i) => result.value?.geometry.cells.find((x) => x.path === (mm[1] ? mm[1] + '.' + i : String(i))));
+      const pas = cells.find((x) => x?.shtulp);
+      return { node, path: mm[1], active: (node.shtulp_active ?? 1) === 0 ? 0 : 1, face: Math.round(pas?.shtulp?.w || 0), len: Math.round(pas?.shtulp?.h || 0),
+        leaves: node.sizes?.length === 2 ? cells.map((x, i) => ({ node, i, path: x?.path, width: Math.round(x?.sash?.w || 0), side: i ? 'Правая' : 'Левая', passive: !!x?.shtulp })).filter((x) => x.width > 0) : [] };
+    });
+    /** «Импост вместо штульпа»: створки остаются, между ними снова импост — он и выбирается. */
+    function shtulpToMullion() {
+      const s = selShtulp.value;
+      if (!s || orderLocked.value) return;
+      setShtulp(s.node, false);
+      selected.value = `m:${s.path}:0`;
+    }
     /** Свойства, которые есть только у створки: у глухой ячейки их быть не должно. */
     const SASH_ONLY = ['hw_kit_id','door_parts','slide_handle','awning','inner', 'hardware_id', 'acc_handle', 'mosquito', 'balcony', 'hw_opts', 'hw_params', 'hw_edit', 'no_hw', 'mosq_mesh_id', 'mosq_system_id'];
     /** Створки по путям → глухие (как «Глухая» в окне настроек); штульп у пары снимается — с глухой частью его не бывает. */
@@ -6736,6 +6853,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     function pickMullions(keys){
       if (orderLocked.value || cutting.value || areaStart.value!==false) return;
       const valid = new Set((result.value?.geometry.mullions || []).filter(m=>m.path!==undefined).map(m=>`m:${m.path}:${m.i}`));
+      for (const x of result.value?.geometry.cells || []) (x.inner_mullions || []).forEach((_, k) => valid.add(`im:${x.path}:${k}`));
       const list = [...new Set(keys)].filter(k=>valid.has(k));
       if(!list.length)return;
       batch.value=null;multi.value=[];multiU.value=[];manyMode.value=false;toolNote.value='';
@@ -7111,9 +7229,10 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const s = String(sel);
       let done = false;
       if (s.startsWith('m:')) {
-        done = multiM.value.length > 1 && multiM.value.includes(s) ? removeMullions(multiM.value) : removeMullion();
+        done = multiM.value.length > 1 && multiM.value.includes(s) ? removeBars(multiM.value) : removeMullion();
       } else if (s.startsWith('im:')) {
-        if (selInner.value) { removeInner(); done = true; }
+        if (multiM.value.length > 1 && multiM.value.includes(s)) done = removeBars(multiM.value);
+        else if (selInner.value) { removeInner(); done = true; }
       } else if (s.startsWith('p:')) {
         const cellPath = /^p:(.*):\d+$/.exec(s)?.[1];
         if (cellPath !== undefined && makeFixed([cellPath])) { selected.value = cellPath; done = true; }
@@ -7265,6 +7384,13 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     /** Импост в створке перетащили: пересчитываем размеры частей заполнения по фактическим границам. */
     function onMoveInner({ path, i, delta }) {
       error.value = '';
+      // Импост из выбранной группы — двигается вся группа этого направления (и импосты рамы, и в других створках)
+      const key = `im:${path}:${i}`;
+      if (multiM.value.length > 1 && multiM.value.includes(key)) {
+        const dir = barOf(key)?.m.dir;
+        moveMany(selMullions.value.filter((x) => x.m.dir === dir).map((x) => [x, delta]));
+        return;
+      }
       const cell = result.value?.geometry.cells.find((x) => x.path === path);
       const node = getNode(c.value.root, path);
       if (!cell || !node?.inner) return;
@@ -9360,7 +9486,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, mirrorAll, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
-      select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty,
+      select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty, onMoveBars, onResizeSash, selShtulp, shtulpToMullion,
       mayOpenWorkOrder, workOrderReadOnly, workOrderId, openWorkOrder, save: () => save(false), saveAsNew: () => save(true),
       ITEM_NAMES, rowHold, prods, prodIdx, strip, stripOn, stripList, multiSave, multiTotal, saveStep, adding, switchProd, addProd, dupProd, removeProd,
     };

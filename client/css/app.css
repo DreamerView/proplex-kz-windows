@@ -8827,3 +8827,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 .cols-list__b{display:grid;place-items:center;width:28px;height:26px;padding:0;border:1px solid var(--c-border);border-radius:6px;background:var(--c-surface);color:var(--c-text);font-size:14px;line-height:1;cursor:pointer}
 .cols-list__b:hover:not(:disabled),.cols-list__w button:hover{border-color:var(--c-primary);color:var(--c-primary)}
 .cols-list__b:disabled{opacity:.35;cursor:default}
+/* Штульп на чертеже — выбирается отдельно от створок */
+.drawing .shtulp-hit { fill: transparent; cursor: pointer; }
+.drawing .shtulp:hover .shtulp-hit { fill: rgb(var(--c-primary-rgb) / 12%); }
+.drawing .shtulp.is-selected .shtulp-hit { fill: rgb(var(--c-primary-rgb) / 16%); stroke: var(--c-primary); stroke-width: 2; vector-effect: non-scaling-stroke; }

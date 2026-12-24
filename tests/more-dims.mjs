@@ -32,4 +32,21 @@ assert.deepEqual(len(two.sashH), [[1330]]);
 assert.deepEqual(moreDims({ width: 3000, height: 3000, kind: 'facade', frames: [{}], mullions: [{ dir: 'v', x1: 1000 }, { dir: 'v', x1: 2000 }], cells: [] }).edgeX, []);
 assert.deepEqual(moreDims({ width: 3000, height: 2000, frames: [{}, {}], mullions: [{ dir: 'v', x1: 1000 }, { dir: 'v', x1: 2000 }], cells: [] }).edgeX, []);
 assert.deepEqual(moreDims({ width: 600, height: 1200, item: 'mosquito', cells: [{ sash: { x: 0, y: 0, w: 600, h: 1200 } }] }).sashW, []);
+// Каждый размер правится: у отрезка записано, что двигать
+const pair = moreDims({ width: 1600, height: 2150, kind: 'door', frames: [{}], mullions: [],
+  cells: [{ path: '0', sash: { x: 43, y: 43, w: 655, h: 2064, n: 1 }, inner_mullions: [{ dir: 'h', x1: 159, y1: 1150 }] },
+    { path: '1', sash: { x: 702, y: 43, w: 855, h: 2064, n: 2 }, inner_mullions: [{ dir: 'h', x1: 818, y1: 1150 }] }] });
+assert.deepEqual(len(pair.partY), [[1107, 957]]);                       // импосты на одной высоте — один размер
+assert.deepEqual(pair.partY[0][0].inner, { path: '0', i: 0, end: 'b' });  // до оси — двигает импост на конце отрезка
+assert.deepEqual(pair.partY[0][1].inner, { path: '0', i: 0, end: 'a' });  // от оси до кромки — импост в начале
+assert.deepEqual(pair.partY[0][0].same.map((d) => d.inner.path), ['1']);  // и такой же импост второй створки
+assert.deepEqual(pair.sashW[0].map((d) => d.act), [{ k: 'sash', dir: 'x', path: '0' }, { k: 'sash', dir: 'x', path: '1' }]);
+assert.deepEqual(pair.sashH[0][0].act, { k: 'sash', dir: 'y', path: '0' });
+assert.deepEqual(pair.sashH[0][0].same.map((d) => d.act.path), ['1']);
+assert.deepEqual(win.edgeX[0].map((d) => d.act), [{ k: 'mull', dir: 'v', at: 1329, end: 'b' }, { k: 'mull', dir: 'v', at: 1329, end: 'a' }]);
+// Импосты двух створок на разной высоте — два столбца частей
+const two2 = moreDims({ width: 1600, height: 2150, frames: [{}], mullions: [],
+  cells: [{ path: '0', sash: { x: 43, y: 43, w: 655, h: 2064, n: 1 }, inner_mullions: [{ dir: 'h', y1: 1104 }] },
+    { path: '1', sash: { x: 702, y: 43, w: 855, h: 2064, n: 2 }, inner_mullions: [{ dir: 'h', y1: 1150 }] }] });
+assert.deepEqual(len(two2.partY), [[1061, 1003], [1107, 957]]);
 console.log('More dims OK: window 3300x1320, door 880x1960, single mullion, pairs, facade');

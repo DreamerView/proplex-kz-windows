@@ -180,7 +180,7 @@ export default {
     /** Подписи «↑130» у цапф (мм по фальцу). В быстром расчёте выключены — расстояние в подсказке у точки. */
     lockDist: { type: Boolean, default: true },
   },
-  emits: ['edge-hit','inspect', 'shape-drag', 'select', 'select-mullions', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner'],
+  emits: ['edge-hit','inspect', 'shape-drag', 'select', 'select-mullions', 'edit-dim', 'move-mullion', 'toggle-open', 'context', 'edit-connector', 'resize', 'resize-unit', 'move-inner', 'move-bars', 'resize-sash', 'edit-addon'],  // move-bars — несколько импостов разом, resize-sash — размер створки
   template: `
     <div class="drawing-wrap" ref="wrap" @dblclick.self="resetCamera" @click.self="editable && $emit('select', null)">
     <!-- Отдельное изделие: москитная сетка или стеклопакет по размеру — простой вид с размерами -->
@@ -482,12 +482,6 @@ export default {
               <path :d="sashBand(c).innerPath" class="prof-outline"/>
               <rect v-if="!lipView(c) && !compact && !bare" v-bind="sashOuter(c)" class="sash-recess"/>
             </template>
-            <!-- Штульп пассивной створки: профиль поверх стыка створок -->
-            <g v-if="c.shtulp" class="shtulp">
-              <rect :x="c.shtulp.x" :y="c.shtulp.y + 6" :width="c.shtulp.w" :height="c.shtulp.h - 12" rx="3" :fill="color"/>
-              <rect :x="c.shtulp.x" :y="c.shtulp.y + 6" :width="c.shtulp.w" :height="c.shtulp.h - 12" rx="3" class="prof-outline"/>
-              <line :x1="c.shtulp.x + c.shtulp.w / 2" :y1="c.shtulp.y + 10" :x2="c.shtulp.x + c.shtulp.w / 2" :y2="c.shtulp.y + c.shtulp.h - 10" class="prof-line"/>
-            </g>
             <g v-for="(m, i) in c.inner_mullions || []" :key="'im' + i" class="mullion" :class="{ 'is-drag': isDragged(innerM(c, i)) }" :transform="offsetOf(innerM(c, i))">
               <rect v-bind="mullionRect(m, BEAD_OVER)" :fill="color"/>
               <rect v-for="(ch, k) in mullionFace(m, BEAD_OVER)" :key="'ch' + k" v-bind="ch.r" :class="ch.cls" :fill="ch.fill"/>
@@ -588,6 +582,15 @@ export default {
           <title>{{ m.pilaster.name }} · {{ m.pilaster.w }}×{{ m.pilaster.d }} мм · L {{ m.pilaster.len }} мм{{ m.pilaster.metal ? ' · металл ' + m.pilaster.metal : '' }}</title>
         </g>
 
+        <!-- Штульп пассивной створки — поверх обеих створок: широкая сторона в проёме (до рамы) или узкая полоска на стыке со стороны наплыва -->
+        <template v-for="c in layerCells" :key="'sht' + c.path">
+          <g v-if="c.shtulp" :transform="sashTf(c)" class="shtulp" :class="{ 'is-selected': selected === shKey(c) }" @click.stop="$emit('select', shKey(c))" @dblclick.stop>
+            <rect v-bind="shtulpRect(c)" :fill="color"/>
+            <rect v-bind="shtulpRect(c)" :fill="'url(#' + uid + 'mv)'" class="prof-edge"/>
+            <rect v-bind="shtulpRect(c)" class="prof-outline"/>
+            <rect v-if="editable && !compact && !bare && !layer" v-bind="shtulpHit(c)" class="shtulp-hit"><title>Штульп — щелчок: выбрать (активная створка, ширина створок, профиль)</title></rect>
+          </g>
+        </template>
         <!-- Зоны захвата импостов — поверх ячеек -->
         <g v-for="(m, i) in layer === 'sash' ? [] : g.mullions" :key="'mh' + i" class="mullion" :class="{ 'is-selected': mSelected(m), 'is-drag': isDragged(m) }" :transform="offsetOf(m)">
           <rect v-if="!compact && !bare && problems.includes(mkey(m))" v-bind="mullionRect(m)" class="problem-mark problem-mark--bar"/>
@@ -615,10 +618,10 @@ export default {
         </g>
         <!-- Импосты внутри створок (дверь: стекло сверху, панель снизу) — свои зоны захвата поверх ячеек -->
         <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'imh' + c.path" :transform="sashTf(c)">
-          <g v-for="(m, i) in c.inner_mullions || []" :key="'imh' + i" class="mullion" :class="{ 'is-selected': selected === 'im:' + c.path + ':' + i, 'is-drag': isDragged(innerM(c, i)) }" :transform="offsetOf(innerM(c, i))">
+          <g v-for="(m, i) in c.inner_mullions || []" :key="'imh' + i" class="mullion" :class="{ 'is-selected': mSelected(innerM(c, i)), 'is-drag': isDragged(innerM(c, i)) }" :transform="offsetOf(innerM(c, i))">
             <rect v-if="editable && !compact && !bare && !layer" v-bind="hitRect(m)" class="mullion-hit" :class="m.dir === 'v' ? 'is-v' : 'is-h'"
                   @pointerdown.stop="startDrag($event, innerM(c, i))" @click.stop @dblclick.stop>
-              <title>Импост в створке: тяните, чтобы сдвинуть; щелчок — выбрать</title>
+              <title>Импост в створке. Зажмите невыбранный и проведите по другим — выделение. Выбранный тяните для сдвига. Shift/Ctrl + щелчок — добавить к выбору.</title>
             </rect>
           <g v-if="!compact && !bare && editable" class="qc-track" pointer-events="none">
             <line :x1="m.x1" :y1="m.y1" :x2="m.x2" :y2="m.y2"/>
@@ -748,20 +751,20 @@ export default {
           <line :x1="d.a" :y1="d.y" :x2="d.b" :y2="d.y" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="d.a" :y1="g.height + ext.b + 10" :x2="d.a" :y2="d.y + 15" class="ext"/>
           <line :x1="d.b" :y1="g.height + ext.b + 10" :x2="d.b" :y2="d.y + 15" class="ext"/>
-          <text :x="d.tx ?? (d.a + d.b) / 2" :y="d.y - 14" :style="sheet&&!d.total&&!d.addon?{fontSize:Math.min(dimK*32,Math.abs(d.b-d.a)/3.4)+'px'}:null" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'x', d)" @dblclick.stop><title>{{dimName(d,'x')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
+          <text :x="d.tx ?? (d.a + d.b) / 2" :y="d.y - 14" :style="sheet&&!d.total&&!d.addon?{fontSize:Math.min(dimK*32,Math.abs(d.b-d.a)/3.4)+'px'}:null" :class="{ 'dim-edit': editable && (!d.ro || d.addon || d.conn) }" @click.stop="startEdit($event, 'x', d)" @dblclick.stop><title>{{dimName(d,'x')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
         </g>
         <g v-for="(d, i) in dimsY" :key="'dy' + i" :class="{ 'dim-add': d.addon || d.outer }">
           <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="-10 - ext.l" :y1="d.a" :x2="d.x - 15" :y2="d.a" class="ext"/>
           <line :x1="-10 - ext.l" :y1="d.b" :x2="d.x - 15" :y2="d.b" class="ext"/>
-          <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :style="sheet&&!d.total&&!d.addon?{fontSize:Math.min(dimK*32,Math.abs(d.b-d.a)/3.4)+'px'}:null" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
+          <text :x="d.x - 14" :y="d.ty ?? (d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x - 14) + ' ' + (d.ty ?? (d.a + d.b) / 2) + ')'" :style="sheet&&!d.total&&!d.addon?{fontSize:Math.min(dimK*32,Math.abs(d.b-d.a)/3.4)+'px'}:null" :class="{ 'dim-edit': editable && (!d.ro || d.addon || d.conn) }" @click.stop="startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ (Math.round((d.b-d.a)*10)/10).toString().replace('.',',') }}</text>
         </g>
         <!-- Высота импостов в створках — справа: от верха до оси импоста и до низа -->
         <g v-for="(d, i) in dimsR" :key="'dr' + i">
           <line :x1="d.x" :y1="d.a" :x2="d.x" :y2="d.b" :marker-start="'url(#' + uid + 'arr)'" :marker-end="'url(#' + uid + 'arr)'"/>
           <line :x1="g.width + ext.r + 10" :y1="d.a" :x2="d.x + 15" :y2="d.a" class="ext"/>
           <line :x1="g.width + ext.r + 10" :y1="d.b" :x2="d.x + 15" :y2="d.b" class="ext"/>
-          <text :x="d.x + 14 + 28 * dimK" :y="(d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x + 14 + 28 * dimK) + ' ' + (d.a + d.b) / 2 + ')'" :style="sheet&&!d.total&&!d.addon?{fontSize:Math.min(dimK*32,Math.abs(d.b-d.a)/3.4)+'px'}:null" :class="{ 'dim-edit': editable && !d.ro }" @click.stop="!d.ro && startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ Math.round(d.b - d.a) }}</text>
+          <text :x="d.x + 14 + 28 * dimK" :y="(d.a + d.b) / 2" :transform="'rotate(-90 ' + (d.x + 14 + 28 * dimK) + ' ' + (d.a + d.b) / 2 + ')'" :style="sheet&&!d.total&&!d.addon?{fontSize:Math.min(dimK*32,Math.abs(d.b-d.a)/3.4)+'px'}:null" :class="{ 'dim-edit': editable && (!d.ro || d.addon || d.conn) }" @click.stop="startEdit($event, 'y', d)" @dblclick.stop><title>{{dimName(d,'y')}}</title>{{ d.kind==='bottom'?'↧ ':d.kind==='top'?'↥ ':'' }}{{ Math.round(d.b - d.a) }}</text>
         </g>
       </g>
     </svg>
@@ -1150,22 +1153,46 @@ export default {
       return bandSides(c.light,[c.reverse.topInset??d,bottom?d:0,left?d:0,right?d:0],!bottom).sides
         .filter(s => (left || s.side!=='l') && (right || s.side!=='r'));
     };
-    const sashOuter = (c) => {
-      const o = ov(c), s = visSash(c);
-      return { x: s.x + o, y: s.y + o, width: s.w - 2 * o, height: s.h - 2 * o };
+    /** Стороны створки, где вплотную другая створка на штульпе: рамы там нет — профиль виден до своей кромки. */
+    const meetSides = (c) => {
+      const s = c.sash, js = (g.value.joins || []).filter((j) => j.kind === 'shtulp' && j.dir === 'v');
+      const at = (x) => js.some((j) => Math.abs(j.x1 - x) < 30 && j.y1 < s.y + s.h && j.y2 > s.y);
+      return js.length ? { l: at(s.x), r: at(s.x + s.w) } : {};
     };
+    const sashOuter = (c) => {
+      const o = ov(c), s = visSash(c), m = o ? meetSides(c) : {};
+      const l = m.l ? 0 : o, r = m.r ? 0 : o;
+      return { x: s.x + l, y: s.y + o, width: s.w - l - r, height: s.h - 2 * o };
+    };
+    /** Ключ выбора штульпа: sh:путь деления (пара створок). */
+    const shKey = (c) => 'sh:' + (String(c.path).includes('.') ? String(c.path).slice(0, String(c.path).lastIndexOf('.')) : '');
+    /**
+     * Полоса штульпа. Широкая сторона (флажок) — со стороны проёма: её закрывает рама, видна от света до света.
+     * Со стороны наплыва створки сходятся вплотную — между ними узкая полоска (10 мм на чертеже, не расчётный размер).
+     */
+    const shtulpRect = (c) => {
+      const t = c.shtulp, s = c.sash;
+      if ((t.face !== 'narrow') !== outside.value) {
+        const axis = t.x + t.w / 2 + (t.side === 'r' ? -8 : 8), v = visSash(c);
+        return { x: axis - 5, y: v.y + 3, width: 10, height: v.h - 6 };
+      }
+      const y0 = Math.max(s.y, c.light?.y ?? s.y), y1 = Math.min(s.y + s.h, c.light ? c.light.y + c.light.h : s.y + s.h);
+      return { x: t.x, y: y0, width: t.w, height: Math.max(0, y1 - y0) };
+    };
+    const shtulpHit = (c) => { const r = shtulpRect(c), d = r.width < 30 ? 18 : 6; return { x: r.x - d, y: r.y, width: r.width + 2 * d, height: r.height }; };
     const beadBand = glazingBand;
     const sashBand = (c) => {
       // Стекло на месте: внутренняя кромка профиля — расчётная, внешняя — видимая (с губкой там, где она есть)
       const r = sashOuter(c), s = c.sash, sh = c.sash_h ?? g.value.sash_h;
-      if (!lipView(c)) return bandSides({ x: r.x, y: r.y, w: r.width, h: r.height }, sh - ov(c));
+      if (!lipView(c)) { const o = ov(c), m = meetSides(c); return bandSides({ x: r.x, y: r.y, w: r.width, h: r.height }, [sh - o, sh - o, sh - (m.l ? 0 : o), sh - (m.r ? 0 : o)]); }
       return bandSides({ x: r.x, y: r.y, w: r.width, h: r.height },
         [s.y + sh - r.y, r.y + r.height - (s.y + s.h - sh), s.x + sh - r.x, r.x + r.width - (s.x + s.w - sh)]);
     };
     /** Щель между створкой и рамой; снаружи — глубже (тень от рамы на створке). */
     const gapRect = (c) => {
-      const r = sashOuter(c), d = lipView(c) ? 1 : 5;
-      return { x: r.x - d, y: r.y - d, width: r.width + 2 * d, height: r.height + 2 * d };
+      const r = sashOuter(c), d = lipView(c) ? 1 : 5, m = lipView(c) ? {} : meetSides(c);
+      const l = m.l ? 0 : d, rr = m.r ? 0 : d;
+      return { x: r.x - l, y: r.y - d, width: r.width + l + rr, height: r.height + 2 * d };
     };
 
     const LOOK_FILL = { clear: 'glass', lowe: 'g-lowe', mf: 'g-mf', bronze: 'g-bronze', graphite: 'g-graphite', blue: 'g-blue', green: 'g-green', mirror: 'g-mirror',
@@ -1388,6 +1415,9 @@ export default {
       return { ...m, key: `im:${c.path}:${k}`, inner: { cell: c.path, i: k }, lim: { a, b }, minPart: 100 };
     };
 
+    /** Импосты во всех створках — как перетаскиваемые; вместе с импостами рамы — для выбора протяжкой и общего сдвига. */
+    const innerBars = computed(() => (g.value.cells || []).flatMap((c) => (c.inner_mullions || []).map((_, i) => innerM(c, i))));
+    const allBars = computed(() => [...(g.value.mullions || []), ...innerBars.value]);
     // ---------- Перетаскивание импоста ----------
     const svg = ref(null);
     const activeEdge=ref(null);
@@ -1407,7 +1437,7 @@ export default {
      * или с выбранными. Линия — от первого до последнего такого импоста.
      */
     const levelLines = computed(() => {
-      const ms = (g.value.mullions || []).filter((m) => m.path !== undefined);
+      const ms = [...(g.value.mullions || []).filter((m) => m.path !== undefined), ...innerBars.value];
       const d = drag.value;
       const axisOf = (m) => (m.dir === 'v' ? m.x1 : m.y1) + (d && d.moved && inDrag(m) ? d.delta : 0);
       const src = d && d.moved ? ms.filter(inDrag) : ms.filter((m) => props.selected === mkey(m) || props.multi.includes(mkey(m)));
@@ -1572,14 +1602,14 @@ export default {
       const lim = m.lim || props.limits?.(m) || { a: axis - 1e6, b: axis + 1e6 };
       const key = mkey(m), add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
       // Выбранные вместе импосты того же направления двигаются вместе
-      const group = props.multi.includes(key) ? (g.value.mullions||[]).filter(x=>x.dir===m.dir && props.multi.includes(mkey(x))).map(mkey) : [key];
+      const group = props.multi.includes(key) ? allBars.value.filter(x=>x.dir===m.dir && props.multi.includes(mkey(x))).map(mkey) : [key];
       if (drag.value || ev.isPrimary===false) return;
-      const canSweep=props.sweepSelect && ev.pointerType==='mouse' && !m.inner && m.path!==undefined && !props.cutting;
+      const canSweep=props.sweepSelect && ev.pointerType==='mouse' && (key.startsWith('im:') || (!m.inner && m.path!==undefined)) && !props.cutting;
       const alreadySelected=props.selected===key || props.multi.includes(key);
       const p={x:outside.value?W()-pt.x:pt.x,y:pt.y};
       drag.value = { m, pointer:ev.pointerId, locked:props.lockBars || ev.pointerType==='pen' || ev.pointerType==='touch',
         sx:ev.clientX,sy:ev.clientY,x:pt.x,y:pt.y,delta:0,lim,axis,moved:false,add,group,canSweep,alreadySelected,sweeping:false,last:p,
-        sweepKeys:[...new Set([...(add||group.length>1?[...props.multi,props.selected].filter(k=>String(k).startsWith('m:')):[]),key])] };
+        sweepKeys:[...new Set([...(add||group.length>1?[...props.multi,props.selected].filter(k=>/^i?m:/.test(String(k))):[]),key])] };
       if(ev.pointerType==='mouse'){try{ev.currentTarget?.setPointerCapture?.(ev.pointerId)}catch{}}
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -1594,7 +1624,7 @@ export default {
       const pt=svgPoint(ev),now={x:outside.value?W()-pt.x:pt.x,y:pt.y};
       if(d.canSweep&&!d.moved&&(d.sweeping||d.add||d.locked||!d.alreadySelected)){
         d.sweeping=true;skipClick=true;
-        d.sweepKeys=sweepMullions(g.value.mullions||[],d.m.dir,d.last,now,hitRect,d.sweepKeys);
+        d.sweepKeys=sweepMullions(allBars.value,d.m.dir,d.last,now,hitRect,d.sweepKeys);
         d.last=now;return;
       }
       if(d.locked)return;
@@ -1787,7 +1817,7 @@ export default {
       if(d.total || d.addon || d.more || !sides.value)return d;
       const a=outside.value?W()-d.b:d.a, b=outside.value?W()-d.a:d.b;
       const f=g.value.frames.find(f=>a>=f.x-.5 && b<=f.x+f.w+.5);
-      if(!f)return {...d,ro:true,title:'Соединитель между рамами · выбирается по артикулу'};
+      if(!f)return {...d,ro:true,conn:true,title:'Соединитель между рамами · выбирается по артикулу (щелчок — выбрать)'};
       const left=mx(f.x+f.w/2)<W()/2;
       const name=(g.value.frames.length===2?(left?'Левый':'Правый')+' блок':'Блок '+(+f.path+1));
       const cell=g.value.cells.find(c=>c.light && c.light.x+c.light.w/2>a && c.light.x+c.light.w/2<b);
@@ -1808,16 +1838,16 @@ export default {
       const out = [{ a: 0, b: w, y: H + (120 + mb) * k + yb, total: true }];
       const add = e.l > 0.5 || e.r > 0.5;
       if (axes.length || add) {
-        const row = axes.length ? chain(axes, w) : [{ a: 0, b: w, ro: true }];
+        const row = axes.length ? chain(axes, w) : [{ a: 0, b: w, total: true }];
         if (e.l > 0.5) row.unshift({ a: -Math.round(e.l), b: 0, ro: true, addon: true });
         if (e.r > 0.5) row.push({ a: w, b: w + Math.round(e.r), ro: true, addon: true });
         out.push(...row.map((d) => ({ ...d, tx: d.addon ? outTx(d, k) : undefined, y: H + 60 * k + yb })));
       }
       // Габарит с доборами — отдельным рядом снизу (только просмотр)
-      if (add) out.push({ a: -Math.round(e.l), b: w + Math.round(e.r), y: H + (180 + mb) * k + yb, total: true, ro: true, outer: true });
+      if (add) out.push({ a: -Math.round(e.l), b: w + Math.round(e.r), y: H + (180 + mb) * k + yb, total: true, outer: true });
       if (md.value) {
         const flip = (d) => (outside.value ? { ...d, a: w - d.b, b: w - d.a } : d);
-        [...md.value.edgeX, ...md.value.partX, ...md.value.sashW].forEach((row, i) => out.push(...row.map((d) => ({ ...flip(d), y: H + (120 + 60 * i) * k + yb, ro: true, more: true }))));
+        [...md.value.edgeX, ...md.value.partX, ...md.value.sashW].forEach((row, i) => out.push(...row.map((d) => ({ ...flip(d), y: H + (120 + 60 * i) * k + yb, more: true }))));
       }
       return out.map(annotateX);
     });
@@ -1829,13 +1859,13 @@ export default {
       const out = [{ a: 0, b: H, x: -(120 + ml) * k + x0, total: true }];
       const add = e.t > 0.5 || e.b > 0.5;
       if (sides.value || axes.length || add) {
-        const row = sides.value ? sides.value.left : axes.length ? chain(axes, H) : [{ a: 0, b: H, ro: true }];
+        const row = sides.value ? sides.value.left : axes.length ? chain(axes, H) : [{ a: 0, b: H, total: true }];
         if (e.t > 0.5) row.unshift({ a: -Math.round(e.t), b: 0, ro: true, addon: true });
         if (e.b > 0.5) row.push({ a: H, b: H + Math.round(e.b), ro: true, addon: true });
         out.push(...row.map((d) => ({ ...d, ty: d.addon ? outTx(d, k) : undefined, x: -60 * k + x0 })));
       }
-      if (add) out.push({ a: -Math.round(e.t), b: H + Math.round(e.b), x: -(180 + ml) * k + x0, total: true, ro: true, outer: true });
-      if (md.value) md.value.edgeY.forEach((row, i) => out.push(...row.map((d) => ({ ...d, x: -(120 + 60 * i) * k + x0, ro: true, more: true }))));
+      if (add) out.push({ a: -Math.round(e.t), b: H + Math.round(e.b), x: -(180 + ml) * k + x0, total: true, outer: true });
+      if (md.value) md.value.edgeY.forEach((row, i) => out.push(...row.map((d) => ({ ...d, x: -(120 + 60 * i) * k + x0, more: true }))));
       return out;
     });
     /**
@@ -1848,7 +1878,9 @@ export default {
       for (const c of g.value.cells || []) {
         (c.inner_mullions || []).forEach((m, i) => {
           if (m.dir !== 'h') return;
-          pts.set(Math.round(m.y1), { path: c.path, i });
+          // Импосты разных створок на одной высоте — один размер на чертеже, правятся вместе
+          const y = Math.round(m.y1), was = pts.get(y);
+          if (was) (was.same ||= []).push({ path: c.path, i }); else pts.set(y, { path: c.path, i });
           cols.push([c.light?.x ?? c.x, (c.light?.x ?? c.x) + (c.light?.w ?? c.w)]);
         });
       }
@@ -1868,7 +1900,7 @@ export default {
       return right.concat(ys.slice(1).map((b, n) => {
         const a = ys[n], ib = pts.get(b), ia = pts.get(a);
         const inner = ib ? { ...ib, end: 'b' } : ia ? { ...ia, end: 'a' } : null;
-        return { a, b, x, inner, ro: !inner };
+        return { a, b, x, inner };
       }));
     });
     /** Справа после цепочки импостов в створках — части створки до оси импоста и высота створок (проп more-dims). */
@@ -1877,7 +1909,7 @@ export default {
       if (!m || !mdN.value.r) return base;
       const k = dimK.value;
       const x0 = base.length ? Math.max(...base.map((d) => d.x)) : W() + ext.value.r + (slopes.value?.r || 0) - 15 * k;
-      return base.concat([...m.partY, ...m.sashH].flatMap((col, i) => col.map((d) => ({ ...d, x: x0 + 75 * k * (i + 1), ro: true, more: true }))));
+      return base.concat([...m.partY, ...m.sashH].flatMap((col, i) => col.map((d) => ({ ...d, x: x0 + 75 * k * (i + 1), more: true }))));
     });
 
     // Редактирование размера: поле ввода в точке щелчка. В виде снаружи отрезок пересчитывается обратно.
@@ -1901,6 +1933,10 @@ export default {
       if (!props.editable) return;
       const box = wrap.value.getBoundingClientRect();
       const [a, b] = axis === 'x' && outside.value && !d.total ? [W() - d.b, W() - d.a] : [d.a, d.b];
+      // Добор и соединитель числом не задаются — щелчок открывает их выбор
+      if (d.addon) { emit('edit-addon'); return; }
+      if (d.conn) { const j = (g.value.connectors || []).find((j) => j.dir === 'v' && j.x + j.w / 2 > a - 1 && j.x + j.w / 2 < b + 1); if (j) emit('edit-connector', jkey(j)); return; }
+      if (d.ro) return;
       const group=groupDimMove(g.value.mullions||[],props.multi,{d,axis,a,b,total:!!d.total,inner:d.inner,value:b-a});
       const label=dimName(d,axis)+(group&&!group.error?' · сдвиг группы':'');
       edit.value = { d, label,mark:markOf(d,axis), axis, a, b, total: !!d.total, inner: d.inner || null, value: Math.round(d.b - d.a),
@@ -1919,6 +1955,9 @@ export default {
       }
       edit.value = null;
       if (e.value==='' || !Number.isFinite(+e.value) || (e.value<=0 && !(e.d.frame && e.value===0)) || Math.round(e.value) === Math.round(e.b - e.a)) return;
+      const v = Math.round(e.value), old = Math.round(e.b - e.a);
+      // Габарит с доборами: доборы остаются, меняется размер изделия
+      if (e.d.outer) { emit('edit-dim', { ...e, value: v - (old - Math.round(e.axis === 'x' ? W() : g.value.height)) }); return; }
       // Импост в створке: отрезок до его оси — сдвинуть импост (другая сторона отрезка стоит на месте)
       if(e.d.frame){
         const size=resizeSide(e.d,Math.round(e.value),g.value.height);
@@ -1928,9 +1967,16 @@ export default {
       }
       if (e.inner) {
         const v = Math.round(e.value), delta = e.inner.end === 'b' ? e.a + v - e.b : e.b - v - e.a;
-        emit('move-inner', { path: e.inner.path, i: e.inner.i, delta: Math.round(delta) });
+        // Тот же размер у нескольких створок (импосты на одной высоте) — двигаются все
+        const all = [e.inner, ...(e.inner.same || []), ...(e.d.same || []).map((x) => x.inner).filter(Boolean)];
+        if (all.length > 1) emit('move-bars', { inner: all.map((n) => ({ path: n.path, i: n.i, delta: Math.round(delta) })) });
+        else emit('move-inner', { path: e.inner.path, i: e.inner.i, delta: Math.round(delta) });
         return;
       }
+      // Дополнительные размеры: от края до оси импоста рамы — сдвиг импостов на этой оси; размер створки — размер её секции
+      const act = e.d.act;
+      if (act?.k === 'mull') { emit('move-bars', { axis: { dir: act.dir, at: act.at, delta: act.end === 'b' ? v - old : old - v } }); return; }
+      if (act?.k === 'sash') { emit('resize-sash', { dir: act.dir, delta: v - old, paths: [act.path, ...(e.d.same || []).map((x) => x.act?.path).filter((p) => p !== undefined)] }); return; }
       emit('edit-dim', { ...e, value: Math.round(e.value) });
     }
 
@@ -1943,7 +1989,7 @@ export default {
       zoomBox.value = c && d ? [l+(x-a)*r/c, t+(y-b)*s/d, w*r/c, h*s/d].join(' ') : null;
     });
     return { startPan,movePan,endPan,panning,resetCamera,sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
-      drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
+      drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, shKey, shtulpRect, shtulpHit, dripPoints,
       hingeRect, hingeSplit, hingeJoints, doorHinge, doorHingeHtml, coverFill, handleOf, handleSvg, lipView, frameTurned, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       activeEdge, svg, drag, mSelected, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       coverTitle, slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };

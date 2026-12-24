@@ -355,6 +355,7 @@
 .ctl-upd__once small { font-size: 11.5px; line-height: 1.3; }
 .ctl-upd__ask { display: grid; gap: 4px; max-width: 560px; padding: 8px 10px; border: 1px solid var(--c-warn, #9a6400); border-radius: 8px; background: var(--c-surface, #fff); }
 .ctl-upd__ask b { font-size: 12.5px; line-height: 1.35; }
+.ctl-upd__ask--wide { max-width: none; }
 .ctl-upd__ask small { color: var(--c-muted); }
 .ctl-bar .btn.is-on { border-color: var(--c-primary); color: var(--c-primary); }
 .sys-note { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--c-primary); background: var(--c-primary-soft); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }

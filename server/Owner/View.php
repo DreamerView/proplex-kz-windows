@@ -209,9 +209,19 @@ export default {
                 </tbody>
               </table>
             </div>
-            <div class="btn-row">
-              <button class="btn btn--sm" :disabled="busy || !updCan.length || !upd.sha || !d.release.sha && updVer && updVer.now" @click="sendOffer">Разрешить обновление · {{ updCan.length }}</button>
-              <button class="btn btn--sm btn--ghost" :disabled="busy || !updOff.length" @click="dropOffer">Отозвать разрешение · {{ updOff.length }}</button>
+            <div v-if="offerAsk" class="ctl-upd__ask ctl-upd__ask--wide" role="alertdialog" :aria-label="offerAsk === 'give' ? 'Разрешить обновление' : 'Отозвать разрешение'">
+              <b v-if="offerAsk === 'give'">Разрешить обновление до {{ updVer ? ver(updVer) : '' }}?</b>
+              <b v-else>Отозвать разрешение на обновление?</b>
+              <small>{{ (offerAsk === 'give' ? updCan : updOff).map((c) => c.name + (c.domain ? ' — ' + c.domain : '')).join(' · ') || 'Фирмы не отмечены' }}</small>
+              <small v-if="offerAsk === 'give'">Фирма увидит версию в течение минуты и обновится сама, когда ей удобно.</small>
+              <small v-else>Кнопка «Обновить» у фирмы пропадёт при следующей связи (до 5 минут).</small>
+              <span class="btn-row">
+                <button class="btn btn--xs" :disabled="busy || !(offerAsk === 'give' ? updCan : updOff).length" @click="offerAsk === 'give' ? sendOffer() : dropOffer()">{{ offerAsk === 'give' ? 'Да, разрешить' : 'Да, отозвать' }}</button>
+                <button class="btn btn--xs btn--ghost" :disabled="busy" @click="offerAsk = ''">Отмена</button></span>
+            </div>
+            <div v-else class="btn-row">
+              <button class="btn btn--sm" :disabled="busy || !updCan.length || !upd.sha || !d.release.sha && updVer && updVer.now" @click="offerAsk = 'give'">Разрешить обновление · {{ updCan.length }}</button>
+              <button class="btn btn--sm btn--ghost" :disabled="busy || !updOff.length" @click="offerAsk = 'drop'">Отозвать разрешение · {{ updOff.length }}</button>
               <small class="muted ctl-hint">Галочка — только тем, кому даёте версию; остальные её не увидят. Кнопка «Установить…» в строке фирмы ставит версию WIN без согласия фирмы (фирме со старой программой — один раз).</small>
             </div>
             <div v-if="upd.skipped.length" class="alert alert--error ctl-upd__skip"><b>Не выдано:</b>
@@ -692,14 +702,16 @@ export default {
     const updToggleAll = (on) => { upd.value.ids = on ? d.value.data.filter((c) => !updWhy(c) || c.offer).map((c) => c.id) : []; };
     const offered = computed(() => (d.value?.data || []).filter((c) => c.offer).length);
     function startUpd(id = null) {
+      offerAsk.value = '';
       error.value = ''; msg.value = ''; nf.value = null; cur.value = null;
       upd.value = { sha: updVersions.value[0]?.sha || '', note: '', ids: id ? [id] : [], skipped: [] };
     }
+    // Подтверждение — на странице (offerAsk: 'give' | 'drop'), а не окном браузера
+    const offerAsk = ref('');
     async function sendOffer() {
       const v = updVer.value, list = updCan.value;
-      if (!v || !list.length) return;
-      if (!confirm('Разрешить обновление до ' + ver(v) + ' (' + v.sha + ')?\n\n' + list.map((c) => c.name + ' — ' + (c.domain || c.code)).join('\n')
-        + '\n\nФирма увидит версию в течение минуты и обновится сама, когда ей удобно.')) return;
+      if (!v || !list.length || offerAsk.value !== 'give') return;
+      offerAsk.value = '';
       const u = upd.value;
       const r = await act(() => api.offerCopies({ copies: list.map((c) => c.id), sha: v.sha, note: u.note }),
         (x) => {
@@ -714,8 +726,12 @@ export default {
     }
     /** Отозвать разрешение: у отмеченных фирм или у одной (из карточки). */
     async function dropOffer(one = null) {
-      const list = one && one.id ? [one] : updOff.value;
-      if (!list.length || !confirm('Отозвать разрешение на обновление?\n\n' + list.map((c) => c.name).join('\n') + '\n\nКнопка «Обновить» у фирмы пропадёт при следующей связи (до 5 минут).')) return;
+      const card = !!(one && one.id);
+      const list = card ? [one] : updOff.value;
+      if (!list.length) return;
+      // Из списка фирм подтверждение уже дано на странице; из карточки фирмы — окном
+      if (card ? !confirm('Отозвать разрешение на обновление?\n\n' + one.name + '\n\nКнопка «Обновить» у фирмы пропадёт при следующей связи (до 5 минут).') : offerAsk.value !== 'drop') return;
+      offerAsk.value = '';
       await act(() => api.withdrawOffers(list.map((c) => c.id)), (x) => 'Отозвано разрешений: ' + x.withdrawn, !!(one && one.id));
       if (upd.value) upd.value.skipped = [];
     }
@@ -825,7 +841,7 @@ export default {
     return { allHw,hwList,shownGroups,availableGroups,toggleBrand,availableProfiles,soleAdmin,account,staff,officeRoles,allProfiles,shownProfiles,search,saveAccess,staffCommand,d, cur, ed, nf, fe, tab, error, msg, busy, keyBox, keyData, keyText, clientText, askKey, issueKey, closeKey, copyKey, pay, ra, del, TABS, TASK_ST, load, open, startNew, autoDomain, create, save, addPay, delPay, remind, cmd, cancelTask, remove,
       FILTERS, flt, find, counts, rows, freeSites, pickSite, setAccess, payMonths, openTask, lockNote, waiting, taskSum, dtm, num,
       head, tone, statusText, statusPill, short, seatCls, mb, ago, old, remindKind, canCmd, date, money,
-      OFFER_ST, upd, ver, updVersions, updVer, updWhy, updForce, updSync, syncAsk, syncOnce, updCan, updOff, updAll, updToggleAll, offered, startUpd, sendOffer, dropOffer };
+      OFFER_ST, upd, ver, updVersions, updVer, updWhy, updForce, updSync, syncAsk, syncOnce, updCan, updOff, updAll, updToggleAll, offered, startUpd, sendOffer, dropOffer, offerAsk };
   },
 };
 

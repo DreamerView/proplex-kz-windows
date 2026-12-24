@@ -2922,7 +2922,7 @@ final class Engine
                 if ($ma = $this->overArt('mullion', $inner['m_arts'][$i] ?? null)) $this->over['mullion'] = $ma;
                 if ($this->xjBay && !$vertical && ($this->pick('mullion')['sku']??'')===$this->xjBay.'22')
                 $bar=$g['w']+49;
-            try { $this->profile('mullion', $bar, 'Импост в створке', true, 90, 'mullion'); } finally { $this->over = $overKeep; }
+            try { $this->profile('mullion', $bar, 'Импост в створке', true, 90, 'mullion', ['dir' => $vertical ? 'v' : 'h']); } finally { $this->over = $overKeep; }
                 $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
                 $this->checkDoroMullion();
                 $this->count['joint_sash_mullion'] += 2;
@@ -6364,6 +6364,7 @@ final class Engine
         // lam: both — ламинируется с обеих (цветных) сторон, in — только изнутри (штапик), out — только снаружи;
         // $extra — доп. поля отрезка (цвет, № сетки; face — какой стороной профиль смотрит на улицу, lam_faces, why)
         $this->cuts[(int)$a['id']]['pieces'][] = ['len' => round($lenMm, 1), 'label' => $label, 'angle' => $angle, 'lam' => $laminated ? 'both' : $lamSide] + $extra;
+        $this->lastPiece = [(int)$a['id'], array_key_last($this->cuts[(int)$a['id']]['pieces'])];
         if ($bar) $this->bars[$bar][] = $lenMm;
         if ($laminated) $this->laminatedM += $lenMm / 1000;
     }
@@ -6384,9 +6385,13 @@ final class Engine
         return $this->sysNum('falz_deduct') ?? (float)($hw['falz_deduct'] ?? 0);
     }
 
+    /** Последний отрезок профиля [id артикула, № отрезка]: армирование, посчитанное сразу за ним, записывается в него (reinf). */
+    private ?array $lastPiece = null;
+
     /** Армирование: цветной профиль — всегда, белый — от заданной длины бруска. */
     private function reinf(string $role, float $profileLen, ?float $inset = null): void
     {
+        [$piece, $this->lastPiece] = [$this->lastPiece, null];
         if (($this->sys['material'] ?? 'pvc') === 'alu') return; // алюминий не армируется
         $minWhite = (float)($this->set['reinf_white_min_len'] ?? 0);
         if (!$this->colored && $minWhite > 0 && $profileLen < $minWhite) {
@@ -6400,6 +6405,8 @@ final class Engine
                 $label = ['reinf_frame' => 'Арм. рамы', 'reinf_sash' => 'Арм. створки', 'reinf_mullion' => 'Арм. импоста'][$role] ?? 'Армирование';
                 $this->cuts[(int)$a['id']]['article'] = $a;
                 $this->cuts[(int)$a['id']]['pieces'][] = ['len' => round($len, 1), 'label' => $label, 'angle' => 90];
+                // В бланке задания армирование стоит в строке своего профиля: размер и артикул
+                if ($piece && isset($this->cuts[$piece[0]]['pieces'][$piece[1]])) $this->cuts[$piece[0]]['pieces'][$piece[1]]['reinf'] = ['len' => round($len, 1), 'sku' => (string)$a['sku']];
             }
         }
     }

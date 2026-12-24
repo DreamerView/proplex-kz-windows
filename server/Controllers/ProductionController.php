@@ -367,7 +367,7 @@ final class ProductionController
         // Роль артикула: армирование отдельно от профиля (участки «Раскрой профиля» и «Армирование» на планшете)
         $roles = $pdo->query('SELECT id, role FROM ' . self::t('articles'))->fetchAll(\PDO::FETCH_KEY_PAIR);
         $set = $catalog->settings();
-        $items = $pdo->query('SELECT c.*, o.number order_number, o.object_address order_address, o.install_date order_install, o.glaze_sash order_glaze_sash, o.glaze_fixed order_glaze_fixed,
+        $items = $pdo->query('SELECT c.*, o.number order_number, o.object_address order_address, o.install_date order_install, o.glaze_sash order_glaze_sash, o.glaze_fixed order_glaze_fixed, o.notes order_notes,
             cl.name client_name, cl.phone client_phone FROM ' . self::t('calculations') . ' c
             JOIN ' . self::t('orders') . ' o ON o.id = c.order_id LEFT JOIN ' . self::t('clients') . ' cl ON cl.id = o.client_id
             WHERE c.order_id IN (' . implode(',', array_map('intval', $orderIds)) . ') ORDER BY o.id, c.position, c.id')->fetchAll();
@@ -397,7 +397,9 @@ final class ProductionController
                 foreach (\App\Calc\CutOptimizer::pieces($cut) as $pc) {
                     // Москитный профиль — всегда прямой рез 90° (и у расчётов, зафиксированных раньше «на ус»)
                     $bars[] = ['sku' => $cut['sku'], 'name' => $cut['name'], 'label' => $pc['label'], 'len' => $pc['len'], 'angle' => $role === 'mosq_profile' ? 90 : $pc['angle'],
-                        'role' => $role, 'reinf' => str_starts_with($role, 'reinf_'), 'bead' => $role === 'bead', 'mosq' => $role === 'mosq_profile'];
+                        'role' => $role, 'reinf' => str_starts_with($role, 'reinf_'), 'bead' => $role === 'bead', 'mosq' => $role === 'mosq_profile',
+                        // Бланк задания: армирование этого отрезка (размер, артикул) и направление импоста в створке
+                        'rf' => is_array($pc['reinf'] ?? null) ? $pc['reinf'] : null, 'dir' => $pc['dir'] ?? null];
                 }
             }
             // Рама → створка → импост → … (CutOptimizer::ROLE_ORDER), внутри — по артикулу и подписи («Створка 2» раньше «Створка 10»)
@@ -441,6 +443,9 @@ final class ProductionController
             $products[] = [
                 'mark' => $base, 'qty' => $qty, 'name' => $it['name'], 'order_number' => $it['order_number'], 'client' => $it['client_name'],
                 'item_id' => (int)$it['id'], 'seal' => $seal,
+                // Бланк задания: комментарий заказа, площадь одного изделия, профильная система
+                'order_notes' => trim((string)($it['order_notes'] ?? '')), 'area' => round((float)($res['totals']['area_m2'] ?? 0), 3),
+                'system' => (string)($res['system']['name'] ?? ''),
                 // Для этикеток: адрес объекта, телефон клиента, дата монтажа, масса изделия
                 'address' => (string)($it['order_address'] ?? ''), 'phone' => (string)($it['client_phone'] ?? ''),
                 'install_date' => $it['order_install'] ?? null, 'weight' => isset($res['totals']['weight_kg']) ? (float)$res['totals']['weight_kg'] : null,

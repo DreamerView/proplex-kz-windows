@@ -6,6 +6,7 @@ import { num, date, today, shortNo } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 import { meshCut } from '../components/ClothRow.js';
 import JobLabels from '../components/JobLabels.js';
+import JobBlank from '../components/JobBlank.js';
 import MeshSketch from '../components/MeshSketch.js';
 import Ico, { closeDd, dismissDd } from '../components/Ico.js';
 import { markColors } from '../markColors.js';
@@ -14,7 +15,7 @@ import { DRILL_DOC, drillDocPage } from '../drillDoc.js';
 import { glassType, GLASS_TYPES } from '../glassKind.js';
 
 /**
- * Задание в цех — одна строка вкладок: Состав · Раскрой профиля · Сварка · Фурнитура · Стекло · Сетки · Материалы · Этикетки · Цех.
+ * Задание в цех — одна строка вкладок: Состав · Бланк · Раскрой профиля · Сварка · Фурнитура · Стекло · Сетки · Материалы · Этикетки · Цех.
  * У вкладки с документом для цеха — галочка «в пакет»; «🖨 Пакет (N)» в конце строки печатает отмеченное одним окном
  * (каждый документ с нового листа), «🖨 Печать» в шапке — только открытую вкладку. Каждая вещь — в одном месте:
  * карты хлыстов (и профиль сеток) — только в «Раскрое профиля», стекло и его раскрой — в «Стекле», материалы — спецификацией
@@ -23,6 +24,7 @@ import { glassType, GLASS_TYPES } from '../glassKind.js';
  */
 const TABS = [
   { k: 'compose', t: 'Состав', pack: true, hint: 'Наряд: изделия с эскизами и свойствами — проверьте перед запуском' },
+  { k: 'blank', t: 'Бланк', pack: true, hint: 'Бланк «Задание в цех»: лист A4 на изделие — эскиз со всеми размерами, профиль с армированием, штапик, створки и заполнение' },
   { k: 'cut', t: 'Раскрой профиля', pack: true, hint: 'Карты хлыстов по профилям (и профиль москитных сеток) — как на планшетах цеха; ⚙ — параметры раскроя задания' },
   { k: 'weld', t: 'Сварка', pack: true, hint: 'По изделиям: отрезки рисунками, стыки, отверстия и подкладки' },
   { k: 'hw', t: 'Фурнитура', pack: true, hint: 'По створкам: петли, ручка и её высота, комплект на створку и на раму' },
@@ -316,7 +318,7 @@ const JobDoc = {
 export default {
   name: 'JobView',
   components: {
-    WindowDrawing, Ico, JobDoc,
+    WindowDrawing, Ico, JobDoc, JobBlank,
     // Раскрой профиля и стекла — те же страницы, встроенные во вкладку; модули грузятся при первом заходе на вкладку
     CuttingView: defineAsyncComponent(() => import('./CuttingView.js')),
     GlassCutView: defineAsyncComponent(() => import('./GlassCutView.js')),
@@ -370,6 +372,12 @@ export default {
       <div v-if="seen.compose" v-show="step === 'compose'" class="jv-pane jv-pane--compose" :class="paneOut('compose')">
         <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
         <job-doc v-else k="naryad"/>
+      </div>
+
+      <!-- Бланк «Задание в цех»: лист на изделие, как на бланках цеха -->
+      <div v-if="seen.blank" v-show="step === 'blank'" class="jv-pane jv-pane--blank" :class="paneOut('blank')">
+        <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
+        <job-blank v-else :job="job" :sheets="sheets"/>
       </div>
 
       <!-- Раскрой профиля: страница «Раскрой», встроенная во вкладку (без выбора заказов, параметры свёрнуты) -->
@@ -584,7 +592,7 @@ export default {
       if (k === 'glass') return !s.glass.length;
       if (k === 'mesh') return !(s.meshes || []).length;
       if (k === 'kit') return !s.kit.length;
-      if (k === 'compose' || k === 'weld') return !s.products.length;
+      if (k === 'compose' || k === 'blank' || k === 'weld') return !s.products.length;
       return false;
     }
     /** Короткая пометка у вкладки: замечания, «нет доступа», «списано», сколько изделий готово в цеху. */
@@ -748,7 +756,7 @@ export default {
       printDone?.(false);
       window.print();
     }
-    const printWhat = computed(() => ({ compose: 'Наряд', cut: 'Карта раскроя профиля', weld: 'Сварка и сборка', hw: 'Фурнитура', glass: 'Остекление и раскрой стекла',
+    const printWhat = computed(() => ({ compose: 'Наряд', blank: 'Бланк «Задание в цех»', cut: 'Карта раскроя профиля', weld: 'Сварка и сборка', hw: 'Фурнитура', glass: 'Остекление и раскрой стекла',
       mesh: 'Москитные сетки', kit: 'Комплектация', labels: 'Этикетки', shop: 'Доска выполнения' })[step.value] || '');
 
     // ----- Доска: отметка перерисовывает только свою строку -----

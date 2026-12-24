@@ -153,6 +153,8 @@ export default {
     clean: { type: Boolean, default: false },
     /** Крупные размеры на маленьком эскизе (документы цеха), остальное — как обычно. */
     bigDims: { type: Boolean, default: false },
+    /** Размер створки по наружному краю под её номером (бланк «Задание в цех»). */
+    sashSize: { type: Boolean, default: false },
     /** Только изделие точно по габариту, без размеров и подписей — для объёмного поворота. */
     bare: { type: Boolean, default: false },
     /** (импост) → { a, b } — оси соседних границ, между которыми его можно двигать. */
@@ -699,6 +701,7 @@ export default {
           <text :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260) + 70 * labelK" class="cell-sub" :style="{ fontSize: subSize(c.glazing.w) + 'px' }">
             {{ c.void ? 'проём '+Math.round(c.light.w)+'×'+Math.round(c.light.h) : c.type.startsWith('door_out') ? 'наружу' : c.type.startsWith('door_in') ? 'внутрь' : (c.glass?.w + '×' + c.glass?.h) }}
           </text>
+          <text v-if="sashSize && c.sash" :x="mx(c.glazing.x + c.glazing.w / 2)" :y="c.glazing.y + Math.min(c.glazing.h / 2, 260) + 70 * labelK + subSize(c.glazing.w) * 1.3" class="cell-sub cell-sub--sash" :style="{ fontSize: subSize(c.glazing.w) + 'px' }">ств. {{ Math.round(c.sash.w) }}×{{ Math.round(c.sash.h) }}</text>
           <!-- Что стоит в проёме: формула стеклопакета или панель — мелко внизу каждой части -->
           <text v-for="(p, k) in partsOf(c)" :key="'gf' + k" :x="mx(p.rect.x + p.rect.w / 2)" :y="p.rect.y + p.rect.h - Math.min(40 * labelK, p.rect.h * 0.12)" class="glass-tag" :style="{ fontSize: tagSize(p.rect.w) + 'px', strokeWidth: 6 * labelK + 'px' }">{{ p.glass.slats ? 'Ламбри 24' : p.glass.kind === 'panel' ? 'панель' : g.kind==='facade' && p.glass.thickness ? 'СП '+p.glass.thickness+' мм' : p.glass.formula }}{{ (p.glass.opts || []).some((o) => String(o).startsWith('tempered')) ? ' · зак.' : '' }}</text>
           <g v-if="c.mosquito" class="mesh-badge" :transform="'translate(' + (mx(c.glazing.x + c.glazing.w / 2) - 62) + ' ' + (c.glazing.y + Math.min(c.glazing.h / 2, 260) + 105) + ')'">

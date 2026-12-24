@@ -373,7 +373,7 @@ export default {
               <polygon :points="s.points" :fill="'url(#' + uid + 'b' + s.side + ')'" class="prof-edge"/>
             <polygon v-if="editable && !compact && !bare && activeEdge && activeEdge.frame===fr.path && activeEdge.side===s.side" :points="s.points" class="qc-edge" pointer-events="none"/>
             </g>
-            <polygon v-for="(st, k) in compact ? [] : profileStrips(fr, outside ? PROFILE.frameOut : PROFILE.frameIn)" :key="'fs' + k" :points="st.points" :fill="st.fill" class="prof-strip"/>
+            <polygon v-for="(st, k) in compact ? [] : profileStrips(fr, outside !== frameTurned ? PROFILE.frameOut : PROFILE.frameIn)" :key="'fs' + k" :points="st.points" :fill="st.fill" class="prof-strip"/>
             <line v-for="(l, i) in fr.miters" :key="'fm' + i" :x1="l[0]" :y1="l[1]" :x2="l[2]" :y2="l[3]" class="miter-seam"/>
             <rect :x="fr.outer.x" :y="fr.outer.y" :width="fr.outer.w" :height="fr.outer.h" class="prof-outline"/>
             <path :d="fr.innerPath" class="prof-outline"/>
@@ -628,7 +628,7 @@ export default {
 
         <!-- Фурнитура: петли (изнутри), ручки, точки прижима. У створки «без фурнитуры» (c.no_hw) — ни петель, ни ручки -->
         <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'hw' + c.path" :transform="sashTf(c)">
-          <template v-if="c.sash && c.sash.hinges && !c.no_hw && !outside && !(c.hw_codes || []).includes('hidden_hinge')">
+          <template v-if="c.sash && c.sash.hinges && !c.no_hw && lipView(c) && !(c.hw_codes || []).includes('hidden_hinge')">
             <g v-for="(h, i) in c.sash.hinges" :key="'h' + i">
               <rect v-bind="hingeRect(c, h)" rx="6" :fill="coverFill(c)" class="hinge"/>
               <!-- Накладка петли — цилиндр: блик и тень, стык рамной и створочной части -->
@@ -1103,6 +1103,14 @@ export default {
      * изнутри утоплена в проём).
      */
     const lipView = (c) => outside.value === String(c?.type || '').startsWith('door_out');
+    /**
+     * Рама двери наружу развёрнута: уступ под створку смотрит на улицу, со стороны комнаты — ровное лицо до проёма.
+     * Светотень рамы меняется местами, когда все створки изделия — двери наружу.
+     */
+    const frameTurned = computed(() => {
+      const sashes = (g.value.cells || []).filter((c) => c.sash);
+      return sashes.length > 0 && sashes.every((c) => String(c.type || '').startsWith('door_out'));
+    });
     /**
      * Изнутри створка выглядит шире расчётного размера: накладная губка профиля закрывает раму / импост
      * (по фото ≈ 25 мм от светового проёма; нахлёст для расчёта — 8 мм, размеры створки не меняются).
@@ -1926,7 +1934,7 @@ export default {
     });
     return { startPan,movePan,endPan,panning,resetCamera,sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
-      hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
+      hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, frameTurned, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       activeEdge, svg, drag, mSelected, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       coverTitle, slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },

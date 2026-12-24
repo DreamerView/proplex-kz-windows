@@ -680,33 +680,43 @@ export default {
         const turnDeg = mode && !tilt && !slide ? 62 * (hingeLeft ? -1 : 1) * (doorOut ? -1 : 1) : 0;
         // Раздвижная: наружный полоз глубже, при открытии створка уезжает в сторону
         const slideX = slide && mode ? (hingeLeft ? -1 : 1) * S.w * 0.6 : 0;
-        const z0 = D / 2 + P - (slide && c.rail === 0 ? T * 0.55 : 0); // лицо створки изнутри
+        // Дверь наружу (Т-створка): наплыв и лицо створки — с улицы, выступают над рамой; изнутри створка утоплена в проём
+        const z0 = doorOut ? D / 2 - P : D / 2 + P - (slide && c.rail === 0 ? T * 0.55 : 0); // лицо створки изнутри
         // Тело створки с улицы уже створки на ступень нахлёста (OV): лицо тела — свой кусок чертежа в настоящем масштабе.
         // Весь контур створки, сжатый в тело, оставлял по краю пустую полосу (шириной с нахлёст) — сквозь неё был виден фон
         const bi = OV / K;
+        const full = { x: s.x, y: s.y, w: s.w, h: s.h }, inner = { x: s.x + bi, y: s.y + bi, w: Math.max(1, s.w - 2 * bi), h: Math.max(1, s.h - 2 * bi) };
+        const boxFull = { left: 0, top: 0, width: S.w + 'px', height: S.h + 'px', right: 'auto', bottom: 'auto' };
+        const boxBody = { left: OV + 'px', top: OV + 'px', width: S.w - 2 * OV + 'px', height: S.h - 2 * OV + 'px', right: 'auto', bottom: 'auto' };
+        // Слои по глубине [начало, толщина]: наплыв (во всю створку) и тело (уже на ступень нахлёста)
+        const zLip = doorOut ? [-T, T1] : [-T1, T1 + 0.5], zBody = doorOut ? [-(T - T1), T - T1 + 0.5] : [-T, T - T1];
+        const zStep = doorOut ? -(T - T1) : -T1, sealDz = doorOut ? 0.6 : -0.6;
+        const secLip = (dir) => (doorOut ? `linear-gradient(${dir}deg, ${filmOut.value} 0 10%, ${core.value} 10% 100%)` : lipSection(dir));
+        const secBody = (dir) => (doorOut ? `linear-gradient(${dir}deg, ${core.value} 0 37%, #1c2024 37% 42%, ${core.value} 42% 96%, ${filmIn.value} 96% 100%)` : bodySection(dir));
         const item = {
           path: c.path, open: !!mode, grp: grpOf(s.x + s.w / 2, s.y + s.h / 2),
-          crop: { x: s.x, y: s.y, w: s.w, h: s.h },
-          bodyCrop: doorOut ? { x: s.x, y: s.y, w: s.w, h: s.h } : { x: s.x + bi, y: s.y + bi, w: Math.max(1, s.w - 2 * bi), h: Math.max(1, s.h - 2 * bi) },
+          crop: doorOut ? inner : full,
+          bodyCrop: doorOut ? full : inner,
           style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: c.awning?'50% 0% 0':'50% 100% 0', transform: `translateX(${slideX}px) translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
-          turn: { transformOrigin: hingeLeft ? '0 50% 0' : '100% 50% 0', transform: `rotateY(${turnDeg}deg)` },
-          front: { transform: 'translateZ(0.5px)' },
-          back: { left: OV + 'px', top: OV + 'px', width: S.w - 2 * OV + 'px', height: S.h - 2 * OV + 'px', right: 'auto', bottom: 'auto', transform: `translateZ(${-T}px) rotateY(180deg)` },
+          // Ось петель: у двери наружу — на лице створки с улицы
+          turn: { transformOrigin: (hingeLeft ? '0' : '100%') + ' 50% ' + (doorOut ? -T + 'px' : '0'), transform: `rotateY(${turnDeg}deg)` },
+          front: { ...(doorOut ? boxBody : {}), transform: 'translateZ(0.5px)' },
+          back: { ...(doorOut ? boxFull : boxBody), transform: `translateZ(${-T}px) rotateY(180deg)` },
           // Торцы створки: изнутри цвет внутренний, снаружи — наружный
           // Торцы створки — сечение профиля: наружная часть, паз уплотнителя, тело, паз, внутренний нахлёст
           // Сечение створки — буква Z: нахлёст со стороны комнаты (во всю створку) и тело в проёме рамы (уже на нахлёст)
           edges: [
-            ...boxFaces(0.6, 0.6, S.w - 1.2, S.h - 1.2, -T1, T1 + 0.5, { front: false, color: core.value, dark: 0.2 }).map((f, i) => ({
-              ...f, style: { ...f.style, background: `linear-gradient(rgb(0 0 0 / ${[0, 0.06, 0.2, 0.02, 0.28][i]}), rgb(0 0 0 / ${[0, 0.06, 0.2, 0.02, 0.28][i]})), ${lipSection(i < 2 ? 90 : 180)}` },
+            ...boxFaces(0.6, 0.6, S.w - 1.2, S.h - 1.2, zLip[0], zLip[1], { front: false, color: core.value, dark: 0.2 }).map((f, i) => ({
+              ...f, style: { ...f.style, background: `linear-gradient(rgb(0 0 0 / ${[0, 0.06, 0.2, 0.02, 0.28][i]}), rgb(0 0 0 / ${[0, 0.06, 0.2, 0.02, 0.28][i]})), ${secLip(i < 2 ? 90 : 180)}` },
             })),
-            ...boxFaces(OV, OV, S.w - 2 * OV, S.h - 2 * OV, -T, T - T1, { front: false, color: core.value, dark: 0.2 }).map((f, i) => ({
-              ...f, style: { ...f.style, background: `linear-gradient(rgb(0 0 0 / ${[0, 0.1, 0.25, 0.04, 0.32][i]}), rgb(0 0 0 / ${[0, 0.1, 0.25, 0.04, 0.32][i]})), ${bodySection(i < 2 ? 90 : 180)}` },
+            ...boxFaces(OV, OV, S.w - 2 * OV, S.h - 2 * OV, zBody[0], zBody[1], { front: false, color: core.value, dark: 0.2 }).map((f, i) => ({
+              ...f, style: { ...f.style, background: `linear-gradient(rgb(0 0 0 / ${[0, 0.1, 0.25, 0.04, 0.32][i]}), rgb(0 0 0 / ${[0, 0.1, 0.25, 0.04, 0.32][i]})), ${secBody(i < 2 ? 90 : 180)}` },
             })),
           ],
           // Ступень нахлёста (видна с улицы и при открытой створке) и уплотнитель притвора на ней
           step: [
-            { cls: 's3d-step', style: { left: 0, top: 0, width: S.w + 'px', height: S.h + 'px', borderWidth: OV + 'px', borderColor: core.value, transform: `translateZ(${-T1}px)` } },
-            { cls: 's3d-seal', style: { left: OV - SW + 'px', top: OV - SW + 'px', width: S.w - 2 * (OV - SW) + 'px', height: S.h - 2 * (OV - SW) + 'px', borderWidth: SW + 'px', transform: `translateZ(${-T1 - 0.6}px)` } },
+            { cls: 's3d-step', style: { left: 0, top: 0, width: S.w + 'px', height: S.h + 'px', borderWidth: OV + 'px', borderColor: core.value, transform: `translateZ(${zStep}px)` } },
+            { cls: 's3d-seal', style: { left: OV - SW + 'px', top: OV - SW + 'px', width: S.w - 2 * (OV - SW) + 'px', height: S.h - 2 * (OV - SW) + 'px', borderWidth: SW + 'px', transform: `translateZ(${zStep + sealDz}px)` } },
           ],
           // Стекло — в толще створки, полупрозрачное; панель рисуется на лицах
           // Стеклопакет: наружное стекло в глубине, дистанционная рамка по краю, внутреннее стекло ближе — объём при повороте
@@ -740,7 +750,8 @@ export default {
         // Рама буквой L: четверть (упор) с наружной стороны проёма закрывает зазор вокруг тела створки, на ней — уплотнитель
         {
           const L = { x: c.light.x * K, y: c.light.y * K, w: c.light.w * K, h: c.light.h * K };
-          const zs = -D / 2 + mm(6);
+          // У двери наружу рама развёрнута: четверть (упор) — со стороны комнаты
+          const zs = doorOut ? D / 2 - mm(6) : -D / 2 + mm(6);
           const bx = S.x + OV, by = S.y + OV, bw = S.w - 2 * OV, bh = S.h - 2 * OV; // тело створки
           const lip = Math.max(1.5, bx - L.x) + 1.2; // до тела створки и чуть под него — без видимого зазора
           // Штульповая пара: со стороны стыка створок рамы нет — четверть не рисуем (иначе при открытых створках в проёме
@@ -751,14 +762,14 @@ export default {
           item.rebate.push(
             // Цвет — наружный: с улицы четверть видна узкой полосой у края створки (у ламинированного ПВХ белое тело
             // читалось бы как белая щель вокруг створки)
-            { cls: 's3d-step f-rebate', style: { left: L.x + 'px', top: L.y + 'px', width: L.w + 'px', height: L.h + 'px', borderWidth: rbw, borderColor: filmOut.value, transform: `translateZ(${zs}px)`, ...(rbw.includes(' 0px') ? { boxShadow: 'none' } : {}) } },
-            { cls: 's3d-seal', style: { left: bx - SW + 'px', top: by - SW + 'px', width: bw + 2 * SW + 'px', height: bh + 2 * SW + 'px', borderWidth: rbw.replace(/[\d.]+px/g, (v) => (parseFloat(v) ? SW + 'px' : '0px')), transform: `translateZ(${zs + 0.8}px)` } },
+            { cls: 's3d-step f-rebate', style: { left: L.x + 'px', top: L.y + 'px', width: L.w + 'px', height: L.h + 'px', borderWidth: rbw, borderColor: doorOut ? filmIn.value : filmOut.value, transform: `translateZ(${zs}px)`, ...(rbw.includes(' 0px') ? { boxShadow: 'none' } : {}) } },
+            { cls: 's3d-seal', style: { left: bx - SW + 'px', top: by - SW + 'px', width: bw + 2 * SW + 'px', height: bh + 2 * SW + 'px', borderWidth: rbw.replace(/[\d.]+px/g, (v) => (parseFloat(v) ? SW + 'px' : '0px')), transform: `translateZ(${zs + (doorOut ? -0.8 : 0.8)}px)` } },
           );
           // Изнутри створка выступает над рамой: тень по её контуру на лице рамы — видно, где кончается створка,
           // даже когда створка и рама одного цвета (алюминий, белый ПВХ). Открыта — тени нет
           if (!slide) {
             item.rebate.push({ cls: 's3d-shade', style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px',
-              transform: `translateZ(${D / 2 + 0.4}px)`, opacity: mode ? 0 : 1 } });
+              transform: doorOut ? `translateZ(${-D / 2 - 0.4}px) rotateY(180deg)` : `translateZ(${D / 2 + 0.4}px)`, opacity: mode ? 0 : 1 } });
           }
         }
         // Планка в фальце рамы, цапфа на торце подвижной створки.

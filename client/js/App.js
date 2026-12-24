@@ -370,7 +370,7 @@ export default {
         if (Date.now() - (+localStorage.getItem('pw.tick') || 0) < 55000) return;
         localStorage.setItem('pw.tick', String(Date.now()));
       } catch { /* приватный режим */ }
-      // В общей очереди запросов: фоновые работы сервера занимают один из трёх процессов сайта
+      // В общей очереди запросов: фоновые работы сервера тоже занимают процесс сайта
       slot().then((free) => fetch('/api/tick', { credentials: 'same-origin', headers: { 'X-Requested-With': 'pw' } })
         .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.data && j.data.tick === false) this.tickOff = true; }).catch(() => {}).finally(free));
     },

@@ -1,4 +1,4 @@
-// Очередь запросов к серверу: одновременно идут не больше трёх, остальные ждут и стартуют по порядку.
+// Очередь запросов к серверу: одновременно идут не больше двух, остальные ждут и стартуют по порядку.
 import assert from 'node:assert/strict';
 
 globalThis.window = { addEventListener() {}, dispatchEvent() {} };
@@ -11,10 +11,10 @@ globalThis.fetch = (url) => new Promise((resolve) => {
 });
 const { api, slot } = await import('../client/js/api.js');
 
-// Восемь запросов разом: на сервере одновременно не больше трёх, все отвечают, порядок старта — как вызывали
+// Восемь запросов разом: на сервере одновременно не больше двух, все отвечают, порядок старта — как вызывали
 const res = await Promise.all(['slow1', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((p) => api.order(p)));
 assert.equal(res.length, 8);
-assert.equal(peak, 3);
+assert.equal(peak, 2);
 assert.deepEqual(started.map((u) => u.replace('/api/orders/', '')), ['slow1', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
 
 // Запрос с ошибкой сети освобождает место
@@ -25,10 +25,10 @@ await new Promise((r) => setTimeout(r, 30));
 globalThis.fetch = okFetch;
 peak = 0;
 await Promise.all([1, 2, 3, 4].map((i) => api.order('y' + i)));
-assert.equal(peak, 3);
+assert.equal(peak, 2);
 
 // Долгие операции (обновление, копия) идут мимо очереди и не задерживают работу
-const hold = await Promise.all([slot(), slot(), slot()]);
+const hold = await Promise.all([slot(), slot()]);
 let done = false;
 const upd = api.updateApp().then(() => (done = true));
 const waits = api.order('z').then(() => 'z');
@@ -38,4 +38,4 @@ assert.equal(await Promise.race([waits, new Promise((r) => setTimeout(() => r('q
 hold.forEach((f) => f());
 assert.equal(await waits, 'z');
 await upd;
-console.log('API queue OK: three at once, order kept, slot freed on error, long operations bypass');
+console.log('API queue OK: two at once, order kept, slot freed on error, long operations bypass');

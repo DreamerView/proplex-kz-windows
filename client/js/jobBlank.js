@@ -37,6 +37,32 @@ function orient(b) {
  * армирование. Отрезок, который один такой, сохраняет свою сторону (Верх, Низ, Лево, Право).
  * rf — есть ли армирование хоть в одной строке, radius — есть ли радиус (у алюминия колонок армирования не будет).
  */
+/** Порядок отрезков на бланке — как в задании (CutOptimizer::ROLE_ORDER): рама, створка, импост, порог, штапик, добор, армирование. */
+const ROLE_ORDER = { frame: 1, sash: 2, mullion: 3, threshold: 4, threshold_pvc: 4, bead: 5, addon: 6, reinf_frame: 7, reinf_sash: 8, reinf_mullion: 9, mosq_profile: 20 };
+/**
+ * Изделие для бланка из результата расчёта (окно «Спецификация» в конструкторе) — то же, что сервер собирает для
+ * задания в цех (ProductionController::sheetsData): отрезки из карт раскроя, заполнения из ячеек.
+ * meta — то, чего нет в расчёте: { mark, qty, name, order_number, client, phone, address, order_notes }.
+ */
+export function blankProduct(res, meta = {}) {
+  const bars = [];
+  for (const cut of res.cuts || []) {
+    const role = String(cut.role || '');
+    const list = cut.list || (cut.bars || []).flatMap((b) => (b.pieces || []).flatMap((p) => Array.from({ length: p.pair || 1 }, () => p)));
+    for (const pc of list) {
+      bars.push({ sku: cut.sku, name: cut.name, label: String(pc.label ?? ''), len: pc.len, angle: role === 'mosq_profile' ? 90 : pc.angle, role,
+        reinf: role.startsWith('reinf_'), bead: role === 'bead', mosq: role === 'mosq_profile', rf: pc.reinf && typeof pc.reinf === 'object' ? pc.reinf : null, dir: pc.dir ?? null });
+    }
+  }
+  const rank = (b) => ROLE_ORDER[b.role] ?? 99;
+  bars.sort((a, b) => rank(a) - rank(b) || (a.sku < b.sku ? -1 : a.sku > b.sku ? 1 : 0) || a.label.localeCompare(b.label, 'ru', { numeric: true }));
+  const fills = [];
+  for (const cell of res.geometry?.cells || []) (cell.parts || []).forEach((part, i) => fills.push({ ...part.glass, cell: cell.path, part: cell.parts.length > 1 ? i + 1 : null }));
+  return { mark: meta.mark || '—', qty: Math.max(1, +meta.qty || 1), name: meta.name || '', order_number: meta.order_number || '—', client: meta.client || '', phone: meta.phone || '',
+    address: meta.address || '', order_notes: meta.order_notes || '', packing: '', area: +(res.totals?.area_m2 || 0), system: String(res.system?.name || ''),
+    extra: Object.values(res.job_extra || {}), description: res.description || {}, geometry: res.geometry, bars, fills, warnings: res.warnings || [] };
+}
+
 export function blankRows(p) {
   const prof = new Map(), bead = new Map(), rfUsed = new Map();
   const arc = (p.geometry?.shape?.frame_sides || []).find((s) => s.arc);

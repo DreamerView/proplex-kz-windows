@@ -23,7 +23,7 @@ export default {
         <header class="jb__head">
           <div>
             <h3 class="jb__title">Задание в цех</h3>
-            <div class="jb__no">Заказ №: <b>{{ s.p.order_number }}</b>, изделие «<b>{{ s.pos }}</b>» <span class="jb__job">задание {{ job.number }}</span></div>
+            <div class="jb__no">Заказ №: <b>{{ s.p.order_number }}</b>, изделие «<b>{{ s.pos }}</b>» <span v-if="job.number" class="jb__job">задание {{ job.number }}</span></div>
           </div>
           <div class="jb__when">{{ printed }}<br><small>лист {{ i + 1 }} из {{ pages.length }} · изделий {{ s.p.qty }}, контуров {{ s.frames * s.p.qty }}</small></div>
         </header>

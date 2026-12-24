@@ -260,19 +260,20 @@ export default {
                 <label class="bases__name">Источник данных<input :value="base.system.data_source || ''" placeholder="каталог, редакция, дата" @change="saveSys({ data_source: $event.target.value.trim() || null })"></label>
                 <label v-if="base.system.data_status === 'est'" class="bases__name">Что не подтверждено<input :value="base.system.data_note || ''" placeholder="нахлёсты, вычеты, цены…" @change="saveSys({ data_note: $event.target.value.trim() || null })"></label>
               </div>
-              <div class="bases__shared muted small">Пустое поле — общее значение (серым). Общие значения для всех систем — одним местом:
-                <button type="button" class="btn btn--xs" @click="sharedOpen = base.system.material === 'alu' ? 'alu' : 'pvc'">⚙ Общие правила всех систем</button>
-                <span v-if="inherited.length"> · у этой системы берутся общие: {{ inherited.length }}</span></div>
-              <div class="system-filter">
+              <!-- Одна строка: поиск параметра, общие правила, история правок -->
+              <div class="bases__ptools">
                 <input type="search" v-model="term" placeholder="Найти параметр или размер" aria-label="Поиск параметра системы">
                 <span v-if="!groups.length" role="status">Совпадений нет</span>
                 <button v-if="term" type="button" class="link-btn" @click="term = ''">Все параметры</button>
+                <button type="button" class="btn btn--xs" title="Общие значения для всех систем — одним местом" @click="sharedOpen = base.system.material === 'alu' ? 'alu' : 'pvc'">⚙ Общие правила всех систем</button>
+                <span class="bases__pnote">Пустое поле — общее значение (серым)<template v-if="inherited.length"> · у этой системы общих: {{ inherited.length }}</template></span>
                 <router-link to="/history">История правок</router-link>
               </div>
               <div class="bases__pwrap">
               <div class="bases__pform">
               <div v-for="g in groups" :key="g.t" class="bases__pgrp">
-                <h4 class="cx-h">{{ g.t }} <small v-if="g.hint" class="muted">{{ g.hint }}</small></h4>
+                <h4 class="cx-h">{{ g.t }}</h4>
+                <p v-if="g.hint" class="bases__phint">{{ g.hint }}</p>
                     <p v-if="limitField && g.t==='Створки'" class="review-note">Пределы системы. Правки сохраняются автоматически. Сверьте значения с паспортом профиля.</p>
                 <div class="bases__params">
                   <label v-for="[f, l, st, tip, bar] in g.f.filter((x) => !x[5] || base.system.kind === 'door')" :key="f" :class="{ 'is-hl': hl === f, 'limit-focus': limitField===f || (limitField==='all' && f.startsWith('max_sash_')) }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
@@ -297,13 +298,14 @@ export default {
 
             <!-- Профили -->
             <template v-if="tab === 'profiles'">
-              <div v-for="g in base.profiles" :key="g.role" class="bases__grp">
-                <h4 class="cx-h">{{ g.label }}</h4>
-                <p v-if="!g.items.length" class="muted small">— нет —</p>
-                <table v-else class="table table--dense"><tbody><tr v-for="a in g.items" :key="a.id" :class="{ muted: !+a.active }">
-                  <td class="w-sku"><b>{{ a.sku }}</b></td><td>{{ a.name }} <span v-if="a.data_status === 'est'" class="pill pill--amber" :title="'Артикул-ориентир: нет в каталоге поставщика'">ориентир</span><small v-if="a.data_source" class="muted"> · {{ a.data_source }}</small></td><td class="r nowrap">{{ money(a.price) }}/{{ a.unit }}</td><td class="r muted small">{{ a.whip_len ? a.whip_len / 1000 + ' м хлыст' : '' }}</td></tr></tbody></table>
-              </div>
-              <router-link :to="'/catalog/articles?sys=' + base.system.id" class="btn btn--ghost btn--xs">Править цены и артикулы → «Материалы и цены»</router-link>
+              <!-- Одна плотная таблица: роль профиля — в первой колонке; роли без профилей — одной строкой под таблицей -->
+              <div class="table-wrap"><table class="table table--dense bases__ptab">
+                <thead><tr><th>Профиль</th><th>Артикул</th><th>Наименование</th><th class="c">Цена</th><th class="c">Хлыст</th></tr></thead>
+                <tbody><template v-for="g in base.profiles" :key="g.role"><tr v-for="(a, i) in g.items" :key="a.id" :class="{ muted: !+a.active, 'is-first': i === 0 }">
+                  <td class="bases__prole">{{ i ? '' : g.label }}</td>
+                  <td class="bases__psku"><b>{{ a.sku }}</b></td><td>{{ a.name }} <span v-if="a.data_status === 'est'" class="pill pill--amber" :title="'Артикул-ориентир: нет в каталоге поставщика'">ориентир</span><small v-if="a.data_source" class="muted"> · {{ a.data_source }}</small></td><td class="c nowrap">{{ money(a.price) }}/{{ a.unit }}</td><td class="c nowrap muted small">{{ a.whip_len ? a.whip_len / 1000 + ' м' : '' }}</td></tr></template></tbody></table></div>
+              <p v-if="base.profiles.some((g) => !g.items.length)" class="muted small bases__pnone">Нет профилей: {{ base.profiles.filter((g) => !g.items.length).map((g) => g.label).join(' · ') }}</p>
+              <p class="bases__pnone"><router-link :to="'/catalog/articles?sys=' + base.system.id" class="btn btn--ghost btn--xs">Править цены и артикулы → «Материалы и цены»</router-link></p>
             </template>
 
             <!-- Армирование -->
@@ -748,7 +750,7 @@ export default {
       return v !== '' ? { v: +v, own: true } : { v: d[1], own: false };
     }
     function sharedPh(f) {
-      if (f === 'shtulp_gap') return 'общая настройка';
+      if (f === 'shtulp_gap') return 'общая';
       const x = sharedVal(f);
       if (!x) return null;
       return x.v === null ? 'общее' : x.v + (x.own ? ' (общ.)' : ' (по умолч.)');

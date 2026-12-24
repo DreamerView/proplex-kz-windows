@@ -60,6 +60,7 @@ export default {
      * Крупно (планшет цеха): высокий хлыст, в отрезке — длина, элемент и изделие. Без big всё как раньше.
      * height — высота хлыста, px; scale — сколько CSS-пикселей на 1 мм хлыста: подпись, которой не хватает места,
      * мельчает, встаёт вертикально или прячется — число никогда не обрезается наполовину; markText — как показать метку изделия.
+     * Низкий хлыст (height до 32 px): длина и подпись в одну строку; длины отрезков, которым места нет совсем, — строкой под хлыстом.
      */
     big: { type: Boolean, default: false },
     height: { type: Number, default: null },
@@ -69,7 +70,7 @@ export default {
     hideAngle: { type: Boolean, default: false },
   },
   template: `
-    <div class="cbar" :class="{ 'cbar--compact': compact && !big, 'cbar--print': print, 'cbar--big': big }" :style="big && height ? { height: height + 'px' } : null">
+    <div class="cbar" :class="{ 'cbar--compact': compact && !big, 'cbar--print': print, 'cbar--big': big, 'cbar--tiny': tiny.length > 0 }" :style="big && height ? { height: height + 'px' } : null">
       <svg class="cbar__svg" :viewBox="'0 0 ' + whip + ' 100'" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient :id="id + 'g'" x1="0" y1="0" x2="0" y2="1">
@@ -110,11 +111,13 @@ export default {
         <rect v-if="tEnd > 0" :x="whip - tEnd" y="8" :width="tEnd" height="84" :fill="'url(#' + id + 'h)'"/>
       </svg>
       <div v-if="big" class="cbar__labels">
-        <span v-for="(l, i) in bigLabels" :key="i" class="cbar__lbl cbar__lbl--big" :class="['is-' + l.mode, l.free && 'cbar__lbl--free', l.free && bar.remnant && 'is-remnant']"
+        <span v-for="(l, i) in bigLabels" :key="i" class="cbar__lbl cbar__lbl--big" :class="['is-' + l.mode, low && 'is-row', l.free && 'cbar__lbl--free', l.free && bar.remnant && 'is-remnant']"
               :style="{ left: pct(l.x), width: pct(l.len) }" :title="l.title">
           <b v-if="l.mode !== 'none'" :style="{ fontSize: l.fs + 'px' }">{{ l.text }}</b>
           <small v-for="(s, k) in l.lines" :key="k" :style="{ fontSize: s.fs + 'px' }">{{ s.t }}</small>
         </span>
+        <!-- Отрезки, на которых длина не поместилась: по порядку слева направо -->
+        <span v-if="tiny.length" class="cbar__tiny">короткие по порядку: {{ tiny.join(' · ') }} мм</span>
       </div>
       <div v-else class="cbar__labels">
         <span v-if="layout.pieces.some(p=>p.len/whip<0.095)" style="position:absolute;left:0;top:0;font-size:11px;line-height:1.3;color:#123;background:#fff;padding:1px 3px;z-index:2;max-width:100%;overflow:auto;white-space:nowrap">{{shortCuts}}</span>
@@ -137,6 +140,10 @@ export default {
       return [...sizes].map(([mm,n])=>n+' × '+mm+' мм').join(' · ');
     },
     tEnd() { return this.trimEnd ?? this.trim; },
+    /** Низкий хлыст: подписи в одну строку. */
+    low() { return this.big && !!this.height && this.height <= 32; },
+    /** Длины отрезков, которые на низком хлысте не поместились ни вдоль, ни поперёк. */
+    tiny() { return this.low ? this.bigLabels.filter((l) => l.mode === 'none' && !l.free).map((l) => l.text) : []; },
     /**
      * Цвет отрезка — изделия: то, что на нём подписано (у строки одинаковых хлыстов — общее изделие, а если они для разных
      * окон — без изделия, цвет «нескольких»). Пара «A#1 + B#2» для двух разных окон — два цвета, верх и низ.
@@ -175,6 +182,8 @@ export default {
     /** Крупный хлыст: шрифт длины и строк под ней — от высоты хлыста; сколько строк влезает по высоте. */
     bigFs() {
       const h = this.height || 60;
+      // Низкий хлыст: длина 13 px, подпись 10 px рядом с ней, второй строки нет
+      if (this.low) return { h, len: Math.max(11, Math.min(14, Math.round(h * 0.5))), sub: 10, lines: 0 };
       // Высокий хлыст (мало строк на странице) — и подписи крупнее: читаются от станка
       const len = Math.max(15, Math.min(40, Math.round(h * 0.3)));
       const sub = Math.max(12, Math.min(20, Math.round(h * 0.16)));
@@ -196,10 +205,11 @@ export default {
         if (px >= w(F.len)) return { mode: 'full', fs: F.len, px };
         // Не влезает крупно — самый крупный шрифт, что влезает по ширине отрезка (не сразу мелкий)
         const fs = Math.floor((px - 6) / (text.length * 0.62));
-        if (fs >= Math.max(15, F.len * 0.75)) return { mode: 'full', fs, px };
-        if (fs >= 13) return { mode: 'num', fs: Math.min(fs, F.len), px };
+        const minF = this.low ? 9 : 13;   // на низком хлысте число мельчает до 9 px, прежде чем встать вертикально
+        if (fs >= (this.low ? F.len * 0.85 : Math.max(15, F.len * 0.75))) return { mode: 'full', fs, px };
+        if (fs >= minF) return { mode: 'num', fs: Math.min(fs, F.len), px };
         if (px >= F.len * 1.2 + 2 && F.h >= w(F.len)) return { mode: 'vert', fs: F.len, px };
-        if (px >= 13 * 1.2 + 2 && F.h >= w(13)) return { mode: 'vert', fs: 13, px };
+        if (px >= minF * 1.2 + 2 && F.h >= w(minF)) return { mode: 'vert', fs: minF, px };
         return { mode: 'none', fs: 0, px };
       };
       // Самый подробный вариант строки, что влезает в ширину отрезка шрифтом не мельче min (k — ширина знака в долях шрифта)
@@ -230,7 +240,13 @@ export default {
           uniq(list.map(([m]) => m.replace(/\/.*$/, ''))).join(', '), uniq(list.map(([m]) => m.replace(/\/.*$/, ''))).join(',')]) : markVariants(mark);
         const ms = marks.filter(Boolean);
         let lines = [];
-        if (f.mode === 'full' && f.px >= 40) {
+        if (this.low) {
+          // Одна строка: после длины — «изделие · деталь», короче — изделие, короче — деталь; не влезло — только длина
+          const room = f.mode === 'full' ? f.px - text.length * f.fs * 0.62 - 16 : 0, vars = [];
+          for (const m of ms) for (const e of els) vars.push(`${m} · ${e}`);
+          const t = uniq([...vars, ...ms, ...els]).find((x) => x.length * F.sub * 0.56 <= room);
+          if (t) lines = [{ t, fs: F.sub }];
+        } else if (f.mode === 'full' && f.px >= 40) {
           if (F.lines >= 2) lines = [pick(els, f.px), fitAt(ms, f.px, SUB_MIN) || pickMark(ms, f.px) || pick(ms, f.px)].filter(Boolean);
           else if (F.lines === 1) {
             // Все сочетания «изделие · деталь»: сначала короче деталь, потом изделие (без названия, без номера экземпляра)
@@ -251,7 +267,7 @@ export default {
         const f = fit(free, text);
         const word = this.bar.remnant ? 'деловой остаток' : 'отход';
         // Остаток / отход — мельче отрезков: глаз сначала видит, что резать
-        out.push({ x: this.layout.end, len: free, text, free: true, lines: f.mode === 'full' && f.px >= 40 && F.lines ? [pick(uniq([word, this.bar.remnant ? 'остаток' : '']), f.px)].filter(Boolean) : [], ...f, fs: Math.min(f.fs, Math.round(F.len * 0.72)),
+        out.push({ x: this.layout.end, len: free, text, free: true, lines: this.low ? (f.mode === 'full' && f.px - text.length * f.fs * 0.62 - 16 >= (this.bar.remnant ? 'остаток' : word).length * F.sub * 0.56 ? [{ t: this.bar.remnant ? 'остаток' : word, fs: F.sub }] : []) : f.mode === 'full' && f.px >= 40 && F.lines ? [pick(uniq([word, this.bar.remnant ? 'остаток' : '']), f.px)].filter(Boolean) : [], ...f, fs: Math.min(f.fs, Math.round(F.len * 0.72)),
           title: this.bar.remnant ? `Деловой остаток ${text} мм — на склад` : `Отход ${text} мм` });
       }
       return out;

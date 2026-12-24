@@ -39,6 +39,8 @@ import { splitIcon, connSection, connElementIcon } from '../profileIcons.js';
 import { hwOptIcon, glassOptIcon } from '../optIcons.js';
 import { SLOPE_PLAN } from '../nodeFigs.js';
 import CutBar from '../components/CutBar.js';
+import JobBlank from '../components/JobBlank.js';
+import { blankProduct } from '../jobBlank.js';
 import { DRILL_DOC } from '../drillDoc.js';
 import { glassLook, LOOK_TONES } from '../glassKind.js';
 import { slotIcon, kitIcon, kitIconKey } from '../hwkit/icons.js';
@@ -100,7 +102,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { AluNodes,
+  components: { AluNodes, JobBlank,
     SteelCheck:{
       props:['art','checked','locked'],emits:['toggle'],
       computed:{preview(){return expanderPreview(this.art,this.checked);}},
@@ -255,7 +257,7 @@ export default {
             </div>
           </div>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
-            <select v-model.number="c.door_hardware_id">
+            <select :value="doorHwShown" @change="c.door_hardware_id = +$event.target.value">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
           <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap" hidden>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
@@ -263,7 +265,7 @@ export default {
 
           <template v-if="isDoorSystem && !c.item">
             <label class="bar-f bar-f--sm"><span>Низ рамы</span>
-              <select v-model="c.extras.threshold" title="Низ двери: алюминиевый порог, порог ПВХ, рамный профиль (как у окна) или без порога — рама с трёх сторон, створка до пола">
+              <select :value="c.extras.threshold || ''" @change="c.extras.threshold = $event.target.value" title="Низ двери: алюминиевый порог, порог ПВХ, рамный профиль (как у окна) или без порога — рама с трёх сторон, створка до пола">
                 <option value="alu">Порог алюм.</option><option v-if="!doroInfo || c.extras.threshold === 'pvc'" value="pvc">Порог ПВХ</option><option value="">Рамный профиль</option><option value="none">Без порога</option></select></label>
             <label v-if="doroInfo && doroInfo.k === 'AWD' && c.extras.threshold === 'alu'" class="bar-f bar-f--sm">
               <span>Порог AWD 65</span>
@@ -941,7 +943,7 @@ export default {
             </select><i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.hardware_id).title"></i></label>
           <button type="button" v-if="!aluKits && hasWindowSash && !c.item" class="btn" @click="openHardware()">Настройки фурнитуры</button>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
-            <select v-model.number="c.door_hardware_id">
+            <select :value="doorHwShown" @change="c.door_hardware_id = +$event.target.value">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
           <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap" hidden>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
@@ -1408,7 +1410,7 @@ export default {
                       <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h,selNode)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
                     </select></label>
                   <label v-if="!aluKits && isDoor(selNode.sash)"><span class="cm__label">Дверная фурнитура <small class="muted">(на изделие)</small></span>
-                    <select v-model.number="c.door_hardware_id"><option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
+                    <select :value="doorHwShown" @change="c.door_hardware_id = +$event.target.value"><option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option></select></label>
                   <label v-if="(multiSel ? selNodes.some(isSashNode) : isSashNode(selNode)) && accList('handle').length"><span class="cm__label">Цвет ручки</span>
                     <select :value="selNode.acc_handle || ''" @change="setAll('acc_handle', +$event.target.value || undefined, isSashNode)">
                       <option value="">как у изделия</option>
@@ -2481,6 +2483,8 @@ export default {
         </div>
       </teleport>
 
+      <!-- Бланк цеха на печать: отдельной копией вне окна — печатается только он -->
+      <teleport to="body"><div v-if="shopBlankPrint && shopBlank" class="blank-print"><job-blank :job="shopBlank.job" :sheets="shopBlank.sheets"/></div></teleport>
       <!-- Детали расчёта: окно по размеру экрана, листается внутри; открывается кнопками над чертежом -->
       <div v-if="result && tab && !dealer" class="spec-dlg" @mousedown.self="tab = ''">
         <div class="spec-dlg__box" :class="{ 'is-stale': stale && tab!=='cuts', 'qc-report':tab==='mach'||tab==='glass' }" :style="dlgSize" role="dialog" aria-modal="true" aria-label="Детали расчёта" :aria-busy="stale ? 'true' : 'false'">
@@ -2681,6 +2685,15 @@ export default {
         </div>
         </template>
           <!-- Заполнения: одинаковые (заполнение, размер, опции) — одной строкой с количеством и ячейками; стеклопакеты и сэндвич-панели — отдельно -->
+        <!-- Бланк «Задание в цех» — тот же лист, что в задании в производстве, по этому изделию -->
+        <div v-if="tab === 'blank'" class="spec-blank">
+          <div class="spec-blank__bar">
+            <span class="muted small">Лист цеха по этому изделию: размеры, профиль с армированием, штапик и заполнение — как в задании в цех.</span>
+            <button type="button" class="btn btn--sm" :disabled="busy || stale" @click="printShopBlank">Печать / PDF</button>
+          </div>
+          <p v-if="busy || stale" class="qc-progress" role="status">Пересчитываем изделие…</p>
+          <job-blank v-else-if="shopBlank" :job="shopBlank.job" :sheets="shopBlank.sheets"/>
+        </div>
         <div v-if="tab === 'glass'">
           <table class="spec-t spec-t--fill">
             <thead><tr>
@@ -4946,9 +4959,37 @@ export default {
         noHw:cells.filter(c=>c.sash&&c.no_hw).map(c=>c.sash.n)};
     });
 
+    /** Дверная фурнитура в списке: своя у изделия, иначе та, что возьмёт расчёт (по умолчанию из настроек) — список не бывает пустым. */
+    const doorHwShown = computed(() => +(c.value?.door_hardware_id || catalog.value?.settings?.default_door_hardware_id || 0) || '');
+    // ----- Бланк «Задание в цех» в окне спецификации: то же изделие, что на экране -----
+    const shopBlankPrint = ref(false);
+    const shopBlank = computed(() => {
+      const r = result.value;
+      if (!r || dealer || c.value?.item || !(r.cuts || []).length) return null;
+      const o = orderInfo.value || calcOrder.value || null;
+      const no = o?.number || '';
+      const pos = /\/items\/(\d+)/.exec(route.path)?.[1];
+      const item = pos && o?.items ? o.items.find((x) => String(x.id) === pos) : null;
+      const mark = no ? no + '/' + (item?.position || pos || 1) : (c.value.name || 'Изделие');
+      return { job: { number: '', due_date: o?.due_date || null, notes: '' },
+        sheets: { products: [blankProduct(r, { mark, qty: qtyN.value, name: c.value.name || '', order_number: no, client: o?.client_name || o?.client?.name || '', phone: o?.client_phone || o?.client?.phone || '',
+          address: o?.object_address || '', order_notes: o?.notes || '' })] } };
+    });
+    /** Печать бланка: копия листа вне окна, на время печати всё остальное скрыто. */
+    async function printShopBlank() {
+      if (!shopBlank.value) return;
+      shopBlankPrint.value = true;
+      await nextTick();
+      await new Promise((ok) => setTimeout(ok, 150));
+      const done = () => { document.body.classList.remove('print-blank'); shopBlankPrint.value = false; window.removeEventListener('afterprint', done); };
+      window.addEventListener('afterprint', done);
+      document.body.classList.add('print-blank');
+      window.print();
+      setTimeout(done, 60000);
+    }
     // ----- Что показывать на экране (настройка пользователя в браузере) -----
     const SPEC_TABS = [
-      { k: 'bom', t: 'Спецификация', s: 'Спецификация' }, { k: 'hw', t: 'Фурнитура', s: 'Фурнитура' }, { k: 'cuts', t: 'Раскрой', s: 'Раскрой' },
+      { k: 'bom', t: 'Спецификация', s: 'Спецификация' }, { k: 'hw', t: 'Фурнитура', s: 'Фурнитура' }, { k: 'cuts', t: 'Раскрой', s: 'Раскрой' }, { k: 'blank', t: 'Бланк', s: 'Бланк' },
       { k: 'glass', t: 'Заполнения', s: 'Стёкла' }, { k: 'joints', t: 'Стыки и крепёж', s: 'Стыки' }, { k: 'mach', t: 'Обработка', s: 'Обработка' },
     ];
     const ico = (b) => '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b + '</svg>';
@@ -4977,6 +5018,7 @@ export default {
       bom: ico('<rect x="3.5" y="2.5" width="13" height="15" rx="2"/><path d="M7 7h6M7 10h6M7 13h3.5"/>'),
       hw: ico('<rect x="7.5" y="2.5" width="5" height="7" rx="1.6"/><path d="M10 9.5v8"/><circle cx="10" cy="6" r=".9" fill="currentColor"/>'),
       cuts: ico('<path d="M2.5 12.5h15v4h-15z"/><path d="M6.5 12.5l2-4M13.5 12.5l-2-4" /><path d="M8 3.5l1.2 3h1.6l1.2-3"/>'),
+      blank: ico('<rect x="3.5" y="2.5" width="13" height="15" rx="1.5"/><rect x="10" y="5" width="4.5" height="4.5"/><path d="M5.5 5.5h2.5M5.5 8h2.5M5.5 12h9M5.5 14.5h9"/>'),
       glass: ico('<rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M6 11.5l5-5M8.5 14.5l6-6" opacity=".7"/>'),
       joints: ico('<path d="M3 17V3h14"/><path d="M7.5 17V7.5H17"/><path d="M3 3l4.5 4.5"/>'),
       mach: ico('<rect x="2.5" y="8" width="15" height="4.5" rx="1"/><path d="M6 10.2h2M12 10.2h2"/><path d="M10 2.5v4M8.6 5.1L10 6.5l1.4-1.4"/>'),
@@ -5339,7 +5381,7 @@ export default {
       return { sizes: all.length, n: all.reduce((a, x) => a + x.n, 0), area: all.reduce((a, x) => a + x.area * x.n, 0), kg: all.reduce((a, x) => a + x.kg * x.n, 0) };
     });
     const vis = reactive((() => {
-      const d = { aluBeads:true, moreDims: true, tpl: true, contact: true, articles: false, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, glass: true, joints: true, mach: true } };
+      const d = { aluBeads:true, moreDims: true, tpl: true, contact: true, articles: false, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, blank: true, glass: true, joints: true, mach: true } };
       try { const v = JSON.parse(localStorage.getItem('ctor.vis')) || {}; return { ...d, ...v, tabs: { ...d.tabs, ...(v.tabs || {}) } }; } catch { return d; }
     })());
     watch(vis, (v) => { try { localStorage.setItem('ctor.vis', JSON.stringify(v)); } catch { /* приватный режим */ } }, { deep: true });
@@ -5367,6 +5409,7 @@ export default {
         bom: (tab.value==='bom'?bomScoped.value.length:r.bom.length) + ' поз.' + (can('cost') ? ' · ' + money(tab.value==='bom'?scopeCost.value:t.value.cost) : ''),
         hw: hwList.value.rows.length ? hwList.value.rows.length + ' наим. · ' + hwList.value.total + ' дет.' : '',
         cuts: whips ? whips + ' хлыст.' : '',
+        blank: whips && !c.value.item ? 'задание в цех' : '',
         glass: parts.length ? (q > 1 ? parts.length * q + ' шт (' + parts.length + ' × ' + q + ' изд.)' : parts.length + ' шт') + ' · ' + fmt(area * q, 2) + ' м²' : '',
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length + ' видов',
         mach: r.machining?.pieces?.length ? r.machining.pieces.length + ' проф.' : '',
@@ -9486,7 +9529,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, mirrorAll, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
-      select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty, onMoveBars, onResizeSash, selShtulp, shtulpToMullion,
+      select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty, onMoveBars, onResizeSash, selShtulp, shtulpToMullion, shopBlank, shopBlankPrint, printShopBlank, doorHwShown,
       mayOpenWorkOrder, workOrderReadOnly, workOrderId, openWorkOrder, save: () => save(false), saveAsNew: () => save(true),
       ITEM_NAMES, rowHold, prods, prodIdx, strip, stripOn, stripList, multiSave, multiTotal, saveStep, adding, switchProd, addProd, dupProd, removeProd,
     };

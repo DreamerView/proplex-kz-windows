@@ -1,6 +1,6 @@
 // Бланк «Задание в цех»: строки профиля с армированием и штапик — по контрольным изделиям с бланков цеха.
 import assert from 'node:assert/strict';
-import { blankRows, rfCode } from '../client/js/jobBlank.js';
+import { blankRows, rfCode, blankProduct } from '../client/js/jobBlank.js';
 
 const bar = (role, sku, label, len, angle = 45, extra = {}) => ({ role, sku, name: sku, label, len, angle,
   reinf: role.startsWith('reinf_'), bead: role === 'bead', mosq: false, rf: null, dir: null, ...extra });
@@ -72,4 +72,22 @@ assert.ok(old.prof.filter((r) => !r.only).every((r) => !r.rf));
 // Стойка двери на пороге: верх 45°, низ 90°; импост с вырезом — V
 const sq = blankRows({ geometry: {}, bars: [bar('frame', 'F', 'Рама лево', 2000, '45/90'), bar('mullion', 'M', 'Импост гориз.', 700, 'V')] });
 assert.deepEqual(sq.prof.map((r) => [r.a1, r.a2, r.o]), [['45', '90', 'Лево'], ['V', 'V', 'Гориз']]);
-console.log('Job blank rows OK: merged rows, window, door, door sill seal, aluminium, arch, old snapshot, angles');
+
+// Бланк в окне «Спецификация» конструктора: изделие собирается из результата расчёта так же, как сервер собирает его для задания
+const res = { system: { name: 'Система' }, totals: { area_m2: 1.5 }, description: { system: 'Система' }, warnings: [], job_extra: { s: { sku: '782', name: 'Упл.', len: 754, side: 'низ' } },
+  geometry: { width: 1000, height: 1500, cells: [{ path: '0', parts: [{ glass: { formula: '4-16-4', w: 400, h: 600, kind: 'igu' } }, { glass: { formula: '4-16-4', w: 400, h: 600, kind: 'igu' } }] }] },
+  cuts: [
+    { role: 'reinf_frame', sku: 'ARM', name: 'Арм', bars: [{ pieces: [{ label: 'Арм. рамы', len: 880, angle: 90 }] }] },
+    { role: 'bead', sku: 'B', name: 'Штапик', list: [{ label: 'Штапик гор.', len: 400, angle: 45 }, { label: 'Штапик гор.', len: 400, angle: 45 }] },
+    { role: 'frame', sku: 'F', name: 'Рама', bars: [{ pieces: [{ label: 'Рама верх', len: 1000, angle: 45, pair: 2, reinf: { sku: 'ARM', len: 880 } }, { label: 'Рама лево', len: 1500, angle: 45 }] }] },
+    { role: 'mosq_profile', sku: 'MS', name: 'Москитный', bars: [{ pieces: [{ label: 'Сетка', len: 500, angle: 45 }] }] },
+  ] };
+const bp = blankProduct(res, { mark: '7/1', qty: 3, order_number: '7', client: 'Клиент' });
+assert.deepEqual(bp.bars.map((b) => [b.role, b.len]), [['frame', 1000], ['frame', 1000], ['frame', 1500], ['bead', 400], ['bead', 400], ['reinf_frame', 880], ['mosq_profile', 500]]); // порядок ролей, пара — два отрезка
+assert.equal(bp.bars.find((b) => b.mosq).angle, 90);           // москитный профиль — всегда 90°
+assert.deepEqual(bp.bars[0].rf, { sku: 'ARM', len: 880 });      // армирование отрезка — в его строке
+assert.deepEqual([bp.qty, bp.area, bp.system, bp.mark, bp.fills.length, bp.fills[1].part, bp.extra[0].sku], [3, 1.5, 'Система', '7/1', 2, 2, '782']);
+const br = blankRows(bp);
+assert.deepEqual(br.prof.map((r) => [r.sku, r.len, r.n, r.o]), [['F', 1000, 2, 'Гориз'], ['F', 1500, 1, 'Лево'], ['782', 754, 1, 'Низ']]);
+assert.equal(br.bead[0].n, 2);
+console.log('Job blank rows OK: merged rows, window, door, door sill seal, aluminium, arch, old snapshot, angles, blank from calc result');

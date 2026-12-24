@@ -11,6 +11,9 @@ import ColsTool, { ColGrip } from '../components/ColsTool.js';
 import { useCols } from '../tableCols.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 
+// Список с прошлого открытия раздела (до перезагрузки страницы): показывается сразу, свежие данные приходят следом
+let memo = null;
+
 /** Долг — с договора и дальше; у заявок и КП клиент ещё ничего не должен. */
 const DEBT_FROM = ['contract', 'prepaid', 'production', 'ready', 'installing', 'done'];
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -226,6 +229,7 @@ export default {
     const status = ref(route.query.status || '');
     const view = ref('');
     const loading = ref(true);
+    const memoKey = String(auth.user?.id ?? 0);
     const more = ref(false); // догружаются заказы старше первой тысячи
     const error = ref('');
     const unprotected = ref(false);
@@ -327,6 +331,7 @@ export default {
         statuses.value = r.statuses;
         stages.value = r.stages || [];
         dealers.value = r.dealers || [];
+        memo = { key: memoKey, orders: r.data, statuses: r.statuses, stages: stages.value, dealers: dealers.value, calcs: calculations.value };
       } catch (e) {
         error.value = e.message;
       } finally {
@@ -335,8 +340,13 @@ export default {
       }
     }
     onMounted(async () => {
+      if (memo?.key === memoKey) {
+        allOrders.value = memo.orders; statuses.value = memo.statuses; stages.value = memo.stages; dealers.value = memo.dealers;
+        if (memo.calcs) calculations.value = memo.calcs;
+        loading.value = false;
+      }
       load();
-      if (can('calc')) readPages(offset => api.listCalculations(offset), 200).then(r => { calculations.value = r.data || []; })
+      if (can('calc')) readPages(offset => api.listCalculations(offset), 200).then(r => { calculations.value = r.data || []; if (memo?.key === memoKey) memo.calcs = calculations.value; })
         .catch(() => { calcError.value = 'Не удалось загрузить расчёты без заказа.'; });
       // Опасно, только пока нет пользователей (вход по логинам не включён) и не задан общий пароль APP_PASSWORD;
       // при обычной работе (есть пользователи) и на своём компьютере лишний запрос не делаем

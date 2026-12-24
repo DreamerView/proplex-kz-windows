@@ -180,6 +180,16 @@ final class CrmController
         $ar = Database::table('articles');
         $one = $only !== null ? ' AND order_id = ' . (int)$only : '';
         $oneK = $only !== null ? ' AND k.order_id = ' . (int)$only : '';
+        // Площадь и материал изделий. В списке — из запомненных значений (колонки list_*): чертежи всех изделий не разбираются
+        // при каждом открытии. Чертёж изменился (list_crc не совпал) — строка считается по чертежу, как раньше.
+        $mm2 = "COALESCE(JSON_EXTRACT(construction, '$.width'), 0) * COALESCE(JSON_EXTRACT(construction, '$.height'), 0)";
+        $sysOn = "sy.id = JSON_VALUE(construction, '$.system_id')
+                        AND COALESCE(JSON_VALUE(construction, '$.item'), '') = ''";
+        if ($only === null && self::listCache()) {
+            $mm2 = "CASE WHEN list_crc = CRC32(construction) THEN list_mm2 ELSE $mm2 END";
+            $sysOn = "sy.id = CASE WHEN list_crc = CRC32(construction) THEN list_sys
+                        WHEN COALESCE(JSON_VALUE(construction, '$.item'), '') = '' THEN JSON_VALUE(construction, '$.system_id') END";
+        }
         $stmt = Database::pdo()->prepare("SELECT o.*, cl.name AS client_name, cl.phone AS client_phone, dcl.name AS dealer_name,
                 COALESCE(i.items_sum, 0) AS items_sum, COALESCE(i.items_cost, 0) AS items_cost, COALESCE(i.items_qty, 0) AS items_qty, ROUND(COALESCE(i.items_m2, 0), 2) AS items_m2,
                 COALESCE(i.n_alu, 0) AS n_alu, COALESCE(i.n_pvc, 0) AS n_pvc,
@@ -197,15 +207,37 @@ final class CrmController
             LEFT JOIN (SELECT k.order_id, SUM(k.qty * a.price) kit_cost FROM $oc k JOIN $ar a ON a.id = k.article_id
                 WHERE k.kind = 'kit'$oneK GROUP BY k.order_id) kc ON kc.order_id = o.id
             LEFT JOIN (SELECT order_id, SUM(total_price) items_sum, SUM(total_cost) items_cost, SUM(quantity) items_qty,
-                    SUM(quantity * COALESCE(JSON_EXTRACT(construction, '$.width'), 0) * COALESCE(JSON_EXTRACT(construction, '$.height'), 0)) / 1000000 items_m2,
+                    SUM(quantity * $mm2) / 1000000 items_m2,
                     SUM(CASE WHEN sy.material = 'alu' THEN 1 ELSE 0 END) n_alu, SUM(CASE WHEN sy.id IS NOT NULL AND sy.material <> 'alu' THEN 1 ELSE 0 END) n_pvc
-                FROM $c LEFT JOIN " . Database::table('systems') . " sy ON sy.id = JSON_VALUE(construction, '$.system_id')
-                        AND COALESCE(JSON_VALUE(construction, '$.item'), '') = ''
+                FROM $c LEFT JOIN " . Database::table('systems') . " sy ON $sysOn
                     WHERE order_id IS NOT NULL$one GROUP BY order_id) i ON i.order_id = o.id
             LEFT JOIN (SELECT order_id, SUM(amount) paid FROM $p WHERE 1 = 1$one GROUP BY order_id) pay ON pay.order_id = o.id
             WHERE $where ORDER BY o.created_at DESC, o.id DESC LIMIT 1000 OFFSET $offset");
         $stmt->execute($args);
         return array_map(self::withTotals(...), $stmt->fetchAll());
+    }
+
+    /**
+     * Запомнить площадь и систему изделий для списка заказов (миграция 209: list_mm2, list_sys, list_crc). Пересчитываются только
+     * изделия, у которых чертёж новый или изменился (list_crc ≠ CRC32 чертежа) — кто бы его ни сохранил. Дата правки изделия не
+     * меняется. Колонок ещё нет (обновление не закончено) или запрос не прошёл — false: список считается по чертежам, как раньше.
+     */
+    private static function listCache(): bool
+    {
+        $num = fn(string $k) => "CASE WHEN JSON_VALUE(construction, '$.$k') REGEXP '^[0-9]+([.][0-9]+)?$' THEN JSON_VALUE(construction, '$.$k') ELSE 0 END";
+        $stale = 'order_id IS NOT NULL AND (list_crc IS NULL OR list_crc <> CRC32(construction))';
+        try {
+            // Сначала чтение без блокировок: обычно пересчитывать нечего, и запись в таблицу изделий не нужна
+            if (!Database::pdo()->query('SELECT 1 FROM ' . Database::table('calculations') . " WHERE $stale LIMIT 1")->fetchColumn()) return true;
+            Database::pdo()->exec('UPDATE ' . Database::table('calculations') . " SET list_mm2 = ({$num('width')}) * ({$num('height')}),
+                    list_sys = CASE WHEN COALESCE(JSON_VALUE(construction, '$.item'), '') = '' AND JSON_VALUE(construction, '$.system_id') REGEXP '^[0-9]+$'
+                        THEN JSON_VALUE(construction, '$.system_id') END,
+                    list_crc = CRC32(construction), updated_at = updated_at
+                WHERE $stale");
+            return true;
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     /**

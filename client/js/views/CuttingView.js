@@ -167,7 +167,7 @@ export default {
                 <span class="cx-row__n" :class="{ 'is-pair': g.bar.count > 1 }" :title="g.title">{{ g.label }}<small v-if="g.whips > 1 && g.bar.count === 1">×{{ g.whips }}</small>
                   <em v-if="g.bar.count > 1" class="cx-pair">{{ g.bar.count }} хлыста</em>
                   <em v-else-if="a.paired" class="cx-solo">1 хлыст</em></span>
-                <cut-bar :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+(a.trim ?? d.options.trim)" :trim-end="+(a.trim_end ?? d.options.trim_end)" :color="color" big :height="50" :scale="scaleOf(a)" :mark-text="shortMark"/>
+                <cut-bar :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+(a.trim ?? d.options.trim)" :trim-end="+(a.trim_end ?? d.options.trim_end)" :color="color" big :height="26" :scale="scaleOf(a)" :mark-text="shortMark"/>
                 <span class="cx-row__pct" :class="{ 'is-low': g.bar.pct < 70 }">{{ num(g.bar.pct, 0) }}%</span>
               </div>
             </div>
@@ -265,7 +265,7 @@ export default {
               <tr v-for="(g, gi) in grouped(a)" :key="'pb' + gi" :class="{ 'is-pair': g.bar.count > 1 }">
                 <td class="cxp-n"><b>{{ g.label }}</b><div v-if="g.bar.count > 1" class="cxp-pair">{{ g.bar.count }} хлыста</div><div v-else-if="a.paired" class="cxp-times">1 хлыст</div>
                   <div v-if="g.whips > 1 && g.bar.count === 1" class="cxp-times">{{ g.whips }} хл.</div></td>
-                <td class="cxp-barcell"><cut-bar class="cxp-bar" :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+(a.trim ?? d.options.trim)" :trim-end="+(a.trim_end ?? d.options.trim_end)" :color="color" big print :height="46" :scale="(pack ? 520 : 860) / a.whip" :mark-text="shortMark"/></td>
+                <td class="cxp-barcell"><cut-bar class="cxp-bar" :bar="g.bar" :whip="a.whip" :kerf="+a.kerf" :trim="+(a.trim ?? d.options.trim)" :trim-end="+(a.trim_end ?? d.options.trim_end)" :color="color" big print :height="24" :scale="(pack ? 520 : 860) / a.whip" :mark-text="shortMark"/></td>
                 <td class="cxp-rest"><b>{{ g.bar.free }}</b><br><small>{{ g.bar.remnant ? 'ДО' : 'отход' }}</small></td>
                 <td class="cxp-ok">☐</td>
               </tr>

@@ -8831,3 +8831,60 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 .drawing .shtulp-hit { fill: transparent; cursor: pointer; }
 .drawing .shtulp:hover .shtulp-hit { fill: rgb(var(--c-primary-rgb) / 12%); }
 .drawing .shtulp.is-selected .shtulp-hit { fill: rgb(var(--c-primary-rgb) / 16%); stroke: var(--c-primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
+/* Раскрой: низкий хлыст — длина и подпись в одну строку; длины коротких отрезков — строкой под хлыстом */
+.cbar__lbl--big.is-row { flex-direction: row; align-items: center; justify-content: center; gap: 6px; }
+.cbar__lbl--big.is-row small { flex: 0 1 auto; min-width: 0; }
+.cbar--tiny { margin-bottom: 13px; }
+.cbar__tiny { position: absolute; left: 0; top: 100%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; line-height: 13px; font-weight: 600; color: var(--c-text); font-variant-numeric: tabular-nums; }
+@media print { .cbar__tiny { color: #000; font-size: 9px; } }
+/* Бланк цеха в окне «Спецификация» конструктора и его печать (копия листа вне окна) */
+.spec-blank { display: grid; gap: 10px; }
+.spec-blank__bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.spec-blank .jb { max-width: none; }
+.blank-print { position: fixed; left: -12000px; top: 0; width: 900px; }
+@media print {
+  body.print-blank > :not(.blank-print) { display: none !important; }
+  body.print-blank .blank-print { position: static; width: auto; }
+}
+/* Низ рамы двери в верхней полосе: вариант читается целиком (на ноутбуке ячейка сжималась до «Рамный профи…») и не растягивается на всю строку */
+@media (min-width: 901px) {
+  #topbar-slot .quick-fields .ctor-bar__main > .bar-f.bar-f--sm { flex: 0 0 auto; }
+  #topbar-slot .quick-fields.ctor-bar .ctor-bar__main .bar-f.bar-f--sm select { width: auto; min-width: 150px; }
+}
+/* Профильные системы → «Параметры» и «Профили»: компактно. Параметр — строка «название — значение», группы — карточками в колонках */
+.bases__namerow, .bases__dstat { max-width: 760px; }
+.bases__namerow { gap: 6px 10px; margin-bottom: 8px; }
+.bases__namerow :is(input:not([type="checkbox"]), select), .bases__dstat :is(input, select) { height: 32px; padding: 4px 8px; font-size: 13px; }
+.bases__namerow .bases__name input { font-size: 14px; }
+.bases__namerow .bases__chk { padding-bottom: 0; }
+.bases__dstat { grid-template-columns: minmax(0, 190px) minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; margin-bottom: 8px; padding: 6px 8px; }
+.bases__ptools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 8px; font-size: 12.5px; }
+.bases__ptools input[type="search"] { flex: 0 1 240px; width: auto; min-width: 150px; height: 30px; padding: 4px 9px; font-size: 13px; }
+.bases__pnote { color: var(--c-muted); font-size: 12px; }
+.bases__pwrap { grid-template-columns: minmax(0, 1fr) minmax(230px, 290px); gap: 14px; }
+.bases__pform { display: block; columns: 250px; column-gap: 12px; }
+.bases__pgrp, .bases__pgrp:first-of-type { break-inside: avoid; margin: 0 0 10px; padding: 7px 10px 5px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface); }
+.bases__pgrp .cx-h { margin: 0; font-size: 12.5px; }
+.bases__phint { margin: 1px 0 3px; font-size: 11px; line-height: 1.3; color: var(--c-muted); }
+.bases__pgrp .bases__params { display: block; max-width: none; margin: 3px 0 0; }
+.bases__pgrp .bases__params label { grid-template-columns: minmax(0, 1fr) 88px; align-items: center; gap: 8px; padding: 2px 0; font-size: 12.5px; line-height: 1.25; color: var(--c-text); border-top: 1px dotted var(--c-border); }
+.bases__pgrp .bases__params label:first-child { border-top: 0; }
+.bases__pgrp .bases__params label:has(select) { grid-template-columns: minmax(0, 1fr) 132px; }
+.bases__pgrp .bases__params :is(input, select) { width: 100%; height: 26px; padding: 1px 6px; font-size: 13px; }
+.bases__pgrp .bases__params input { text-align: center; }
+.bases__pgrp .bases__params input::placeholder { font-size: 11px; }
+.bases__ptab { width: auto; min-width: min(100%, 520px); max-width: 860px; }
+.bases__ptab :is(th, td) { padding: 4px 10px; vertical-align: middle; }
+.bases__ptab th { font-size: 11.5px; font-weight: 600; color: var(--c-muted); text-align: left; }
+.bases__ptab :is(th, td).c { text-align: center; }
+.bases__ptab tbody tr.is-first td { border-top: 1px solid var(--c-border); }
+.bases__ptab tbody tr:not(.is-first) td { border-top: 0; }
+.bases__prole { font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--c-text); }
+.bases__psku { white-space: nowrap; }
+.bases__pnone { margin: 6px 0 8px; }
+@media (max-width: 700px) {
+  .bases__dstat { grid-template-columns: 1fr; }
+  .bases__ptools input[type="search"] { flex: 1 1 100%; }
+  .bases__prole { white-space: normal; }
+}
+@media (max-width: 1100px) { .bases__pwrap { grid-template-columns: minmax(0, 1fr); } }

@@ -168,7 +168,7 @@ export default {
                   <span class="sp-bundle__t">в каждом <b>{{ b.text }}</b></span>
                   <span class="muted small">остаток {{ b.free }} мм</span>
                 </div>
-                <cut-bar :bar="b.bar" :whip="g.bar" :kerf="+d.settings.kerf" :trim="+d.settings.trim" :trim-end="0" :color="color" big :height="48" :scale="scaleOf(g)" :mark-text="shortMark" hide-angle/>
+                <cut-bar :bar="b.bar" :whip="g.bar" :kerf="+d.settings.kerf" :trim="+d.settings.trim" :trim-end="0" :color="color" big :height="26" :scale="scaleOf(g)" :mark-text="shortMark" hide-angle/>
                 <small v-if="b.wins" class="sp-bundle__mk" :title="b.winsAll">{{ b.wins }}</small>
               </div>
             </div>
@@ -275,7 +275,7 @@ export default {
               <tr v-for="b in g.rows" :key="'pb' + b.n">
                 <td class="cxp-n"><b>{{ b.n }}</b><div class="sp-pk">{{ b.count }} хл.</div></td>
                 <td class="cxp-barcell"><div class="sp-ptext"><b>{{ b.text }}</b></div>
-                  <cut-bar class="cxp-bar" :bar="b.bar" :whip="g.bar" :kerf="+d.settings.kerf" :trim="+d.settings.trim" :trim-end="0" :color="color" big print :height="38" :scale="(pack ? 520 : 840) / g.bar" :mark-text="shortMark" hide-angle/></td>
+                  <cut-bar class="cxp-bar" :bar="b.bar" :whip="g.bar" :kerf="+d.settings.kerf" :trim="+d.settings.trim" :trim-end="0" :color="color" big print :height="22" :scale="(pack ? 520 : 840) / g.bar" :mark-text="shortMark" hide-angle/></td>
                 <td class="cxp-rest"><b>{{ b.free }}</b><br><small>отход</small></td>
                 <td class="cxp-ok">☐</td>
               </tr>

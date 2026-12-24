@@ -461,7 +461,7 @@ export default {
           <p>Дерево: <b>бренд → его системы</b>. Щёлкните по бренду, чтобы раскрыть. Новую систему добавляйте кнопкой «+ добавить» в строке бренда;
           новый бренд — «+ Добавить строку» и название бренда в колонке «Бренд» (галочка «все колонки»). «Проверка» — всё ли настроено у системы.</p></details>
         <editable-table table="systems" :cols="systemCols" group-by="brand" :groups="SYSTEM_BRANDS" collapsible
-          :defaults="{ kind: 'window', depth_mm: 70, chambers: 5, glass_min: 24, glass_max: 42, frame_h: 63, sash_h: 57, mullion_h: 82, sash_overlap: 8, glass_bite: 14, sort: 200 }"
+          :defaults="{ kind: 'window', depth_mm: 70, chambers: 5, glass_min: 24, glass_max: 42, frame_h: 63, sash_h: 77, mullion_h: 82, sash_overlap: 28, mullion_add: 22.5, bead_add: 20, falz_deduct: 40, threshold_overlap: 8, reinf_inset_sash: 67, glass_bite: 14, sort: 200 }"
           @changed="loadLookups('systems')"/>
       </template>
         <!-- Проверка системы: всё ли настроено -->

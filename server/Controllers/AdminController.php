@@ -18,7 +18,7 @@ final class AdminController
         'systems' => [
             'code' => 's', 'brand' => 'so', 'brand_id' => 'in', 'openings' => 'so', 'name' => 's', 'kind' => 's', 'depth_mm' => 'i', 'chambers' => 'i', 'glass_min' => 'i', 'glass_max' => 'i',
             'frame_h' => 'i', 'sash_h' => 'i', 'mullion_h' => 'i', 'sash_overlap' => 'i', 'glass_bite' => 'f', 'glass_gap' => 'fn',
-            'mullion_add' => 'in', 'sash_mullion_add' => 'fn', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'in', 'weld_allow' => 'in', 'reinf_inset' => 'in', 'reinf_inset_mullion' => 'in', 'screw_step_frame' => 'in', 'screw_step_sash' => 'in', 'screw_step_mullion' => 'in', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
+            'mullion_add' => 'sn', 'sash_mullion_add' => 'fn', 'mullion_joint' => 's', 'threshold_h' => 'i', 'threshold_add' => 'in', 'weld_allow' => 'in', 'reinf_inset' => 'in', 'reinf_inset_mullion' => 'in', 'screw_step_frame' => 'in', 'screw_step_sash' => 'in', 'screw_step_mullion' => 'in', 'max_sash_w' => 'i', 'max_sash_h' => 'i',
             'max_sash_kg' => 'i', 'r_value' => 'f', 'active' => 'b', 'sort' => 'i', 'seal_pulled' => 'b', 'seal_pulled_pct' => 'f', 'seal_rules' => 'b', 'hw_axis' => 'in', 'door_backset' => 'in', 'bead_table' => 'b',
             // Геометрия систем со створкой по наружной кромке (пусто — общее правило): см. миграцию 091
             'shtulp_gap' => 'in', 'shtulp_add' => 'sn', 'bead_add' => 'fn', 'falz_deduct' => 'in', 'threshold_overlap' => 'in', 'reinf_inset_sash' => 'in', 'reinf_inset_sq' => 'in',

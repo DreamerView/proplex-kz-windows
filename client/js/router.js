@@ -29,7 +29,11 @@ const JobView = () => import('./views/JobView.js');
 const ShopAdminView = () => import('./views/ShopAdminView.js');
 const UsersView = () => import('./views/UsersView.js');
 const SystemView = () => import('./views/SystemView.js');
-const ControlView = () => import('/api/control/view');
+// Панель владельца — модуль с сервера. Ему передаётся версия адреса файлов (/v/<версия>/client/…), по которой загружена
+// сама программа: свои файлы (api.js, format.js) он берёт по тому же адресу. Без версии браузер годами держит старые
+// /client/js/… (так настроен хостинг), и после обновления панель не открывалась: в старом файле нет новых функций.
+const ASSET_VER = (/\/v\/([\w.-]{1,40})\/client\//.exec(import.meta.url) || [])[1] || '';
+const ControlView = () => import('/api/control/view' + (ASSET_VER ? '?v=' + encodeURIComponent(ASSET_VER) : ''));
 const HistoryView = () => import('./views/HistoryView.js');
 const InstallView = () => import('./views/InstallView.js');
 const HwKitsView = () => import('./views/HwKitsView.js');

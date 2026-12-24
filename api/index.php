@@ -347,7 +347,12 @@ $router->add('GET','/control/view',static function () {
     \App\Control::needOwner();
     header('Content-Type: text/javascript; charset=utf-8');
     header('Cache-Control: private, no-store');
-    echo require BASE_PATH.'/server/Owner/View.php';
+    // Файлы программы модуль берёт по адресу с версией, которую прислала страница (/v/<версия>/client/…) — тем же, что и
+    // вся программа: по адресу без версии браузер годами отдаёт старый файл из своей памяти
+    $src = require BASE_PATH.'/server/Owner/View.php';
+    $ver = (string)($_GET['v'] ?? '');
+    if (preg_match('/^[\w.-]{1,40}$/D', $ver)) $src = str_replace("from '/client/js/", "from '/v/$ver/client/js/", $src);
+    echo $src;
     exit;
 });
 $router->add('POST', '/control/ping', ControlController::ping(...));

@@ -1,5 +1,5 @@
 import { auth, can, loadMe } from './auth.js';
-import { api } from './api.js';
+import { api, slot } from './api.js';
 import { money, verName } from './format.js';
 import { i18n, LANGS, setLang } from './i18n.js';
 
@@ -370,8 +370,9 @@ export default {
         if (Date.now() - (+localStorage.getItem('pw.tick') || 0) < 55000) return;
         localStorage.setItem('pw.tick', String(Date.now()));
       } catch { /* приватный режим */ }
-      fetch('/api/tick', { credentials: 'same-origin', headers: { 'X-Requested-With': 'pw' } })
-        .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.data && j.data.tick === false) this.tickOff = true; }).catch(() => {});
+      // В общей очереди запросов: фоновые работы сервера занимают один из трёх процессов сайта
+      slot().then((free) => fetch('/api/tick', { credentials: 'same-origin', headers: { 'X-Requested-With': 'pw' } })
+        .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.data && j.data.tick === false) this.tickOff = true; }).catch(() => {}).finally(free));
     },
     async pollInbox() {
       if (!this.inboxOn() || this.inboxBusy) { if (!this.inboxOn()) this.inbox = []; return; }

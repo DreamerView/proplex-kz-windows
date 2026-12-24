@@ -16,8 +16,25 @@ const LONG = /^\/(system\/(update|backup|migrate)|install\/|bases\/import|prices
 const RESTORE = /^\/(system|install)\/restore/;
 const timeoutFor = (method, path) => (method === 'GET' ? 60000 : RESTORE.test(path) ? 900000 : LONG.test(path) ? 300000 : 60000);
 
+/**
+ * Не больше трёх запросов к серверу одновременно, остальные ждут своей очереди. Хостинг обслуживает сайт тремя процессами PHP:
+ * четвёртый одновременный запрос ждёт там лишнюю секунду — раздел с четырьмя запросами при открытии (заказы, склад) «подвисал».
+ * В очереди запрос ждёт столько, сколько идёт самый быстрый из трёх (обычно десятые доли секунды).
+ * Долгие операции (обновление, копия, загрузка баз) идут мимо очереди — они не должны задерживать работу.
+ */
+const MAX_PARALLEL = 3;
+let busy = 0;
+const waiting = [];
+/** Занять место в очереди запросов; вернёт функцию, которая его освобождает (вызвать ровно один раз, в finally). */
+export function slot() {
+  const release = () => { const next = waiting.shift(); if (next) next(release); else busy--; };
+  if (busy < MAX_PARALLEL) { busy++; return Promise.resolve(release); }
+  return new Promise((resolve) => waiting.push(resolve));
+}
+
 /** Запрос с ограничением по времени → {res, data}; data — разобранный JSON или undefined (тело пустое / не JSON). */
 async function send(method, path, init) {
+  const free = LONG.test(path) || RESTORE.test(path) ? null : await slot();
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutFor(method, path));
   let res, text;
@@ -28,6 +45,7 @@ async function send(method, path, init) {
     throw new ApiError(ctl.signal.aborted ? 'Сервер не отвечает — проверьте связь и повторите' : 'Нет связи с сервером — проверьте связь и повторите', 0);
   } finally {
     clearTimeout(timer);
+    free?.();
   }
   let data;
   if (text) {

@@ -217,6 +217,9 @@ $router->add('POST', '/auth/logout', fn() => SystemController::logout());
 $router->add('POST', '/auth/setup', SystemController::setup(...));
 $router->add('POST', '/auth/password', SystemController::password(...));
 $router->add('GET', '/team', fn() => SystemController::team());
+// Личные настройки интерфейса (ширина и порядок колонок) — у каждого пользователя свои
+$router->add('GET', '/me/prefs', fn() => SystemController::prefs());
+$router->add('PUT', '/me/prefs/{key}', SystemController::savePref(...));
 $router->add('GET', '/users', fn() => SystemController::users(), 'users');
 $router->add('POST', '/users', SystemController::storeUser(...), 'users');
 $router->add('PUT', '/users/{id}', SystemController::updateUser(...), 'users');

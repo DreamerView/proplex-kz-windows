@@ -7,6 +7,8 @@ import ClientPicker from '../components/ClientPicker.js';
 
 import Ico, { lockTitle } from '../components/Ico.js';
 import RowMenu from '../components/RowMenu.js';
+import ColsTool, { ColGrip } from '../components/ColsTool.js';
+import { useCols } from '../tableCols.js';
 import WindowDrawing from '../components/WindowDrawing.js';
 
 /** Долг — с договора и дальше; у заявок и КП клиент ещё ничего не должен. */
@@ -18,7 +20,7 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
  */
 export default {
   name: 'OrdersView',
-  components: { ClientPicker, Ico, RowMenu, WindowDrawing },
+  components: { ClientPicker, Ico, RowMenu, WindowDrawing, ColsTool, ColGrip },
   template: `
     <p v-if="unprotected" class="alert alert--error">⚠ Программа открыта без пароля: клиенты, цены и маржа доступны всем, кто знает адрес.
       <router-link to="/login" class="btn btn--xs">Создать администратора</router-link> — после этого вход только по логину и паролю.</p>
@@ -52,6 +54,7 @@ export default {
   <button type="button" class="desk-filter" :class="{'is-on':!!(stage || status || view || objOnly || dealerSel)}" :aria-pressed="!!(stage || status || view || objOnly || dealerSel)" title="Фильтр" aria-label="Фильтр" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">
     <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 3H18L12 10V16L8 18V10Z"/></svg>
   </button>
+  <cols-tool :cols="cols" :label="drafts ? 'Колонки черновиков' : 'Колонки рабочих заказов'"/>
   <button type="button" class="desk-clear" v-show="stage || status || view || objOnly || dealerSel" aria-label="Сбросить фильтр" title="Сбросить фильтр" @click="resetFilter()">×</button>
 </div>
 </header>
@@ -86,38 +89,40 @@ export default {
       <p v-else-if="!shown.length" class="muted empty" v-show="!loose.length">{{ drafts ? 'Черновиков не найдено.' : 'Рабочих заказов не найдено.' }}</p>
       <div v-else class="table-wrap">
         <table class="spec-t ord-t">
-          <thead><tr><th>№</th><th class="c">Создан</th><th>Клиент</th><th>Объект</th><th>Этап</th><th class="c" title="Материал изделий заказа: ALU — алюминий, ПВХ — пластик">Тип</th><th class="c">Изд.</th><th class="c">м²</th><th class="c">Сумма</th><th class="c">Оплачено</th><th class="c">Остаток</th><th class="ord-t__act" aria-label="Действия"></th></tr></thead>
+          <thead><tr><th v-for="c in cols.list" :key="c.k" :class="c.cls" :title="c.title" :aria-label="c.aria" :style="cols.css(c.k)">{{ c.t }}<col-grip v-if="c.fixed !== 'end'" :cols="cols" :k="c.k"/></th></tr></thead>
           <tbody>
             <template v-for="o in visible" :key="o.id">
             <tr tabindex="0" :title="'Заказ ' + o.number + ' — правая кнопка: ' + (drafts ? 'в рабочие, ' : '') + 'копия, замок, печать'"
                 :class="{ 'is-lost': o.status === 'lost', 'is-menu': menu && menu.o.id === o.id, 'is-busy': busy === o.id }"
                 @click="go($event, o)" @auxclick="$event.button === 1 && openTab('/orders/' + o.id)" @keydown.enter.self="go($event, o)" @contextmenu="openMenu($event, o)">
-              <td class="ord-t__no"><button type="button" class="ord-x__tg" :class="{ 'is-open': open[o.id] }" :aria-expanded="!!open[o.id]"
-                      :title="open[o.id] ? 'Скрыть изделия' : 'Показать изделия заказа'" @click.stop="toggleOpen(o)" @keydown.enter.stop>›</button><b :title="o.number">{{ String(o.number).startsWith('Ч-') ? '—' : shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td>
-              <td class="c ord-t__date">{{ date(o.created_at) }}</td>
-              <td v-if="o.dealer_id" class="ord-t__cl"><em class="ord-dlrtag" title="Заказ дилера: клиент заказа — сам дилер">Дилер: {{ o.dealer_name || o.client_name }}</em><small v-if="o.end_client">для клиента: {{ o.end_client }}</small><small class="ord-mobile-info">{{ o.status_label }} · {{ money(o.total) }}</small></td>
-              <td v-else class="ord-t__cl"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small><small class="ord-mobile-info">{{ o.status_label }} · {{ money(o.total) }}</small></td>
-              <td class="ord-t__obj"><span><em v-if="+o.is_object" class="ord-objtag" title="Объектовый заказ: свои условия в КП, график оплаты, ход работ по изделиям">объект</em>{{ o.object_address || (+o.is_object ? '' : '—') }}</span>
+              <template v-for="c in cols.list" :key="c.k">
+              <template v-if="c.k === 'no'"><td class="ord-t__no" :style="cols.css('no')"><button type="button" class="ord-x__tg" :class="{ 'is-open': open[o.id] }" :aria-expanded="!!open[o.id]"
+                      :title="open[o.id] ? 'Скрыть изделия' : 'Показать изделия заказа'" @click.stop="toggleOpen(o)" @keydown.enter.stop>›</button><b :title="o.number">{{ String(o.number).startsWith('Ч-') ? '—' : shortNo(o.number) }}</b><span v-if="o.locked_at" class="olock-mark" role="img" :title="lockTitle(o)" :aria-label="lockTitle(o)"><ico n="lockf"/></span></td></template>
+              <template v-else-if="c.k === 'date'"><td class="c ord-t__date" :style="cols.css('date')">{{ date(o.created_at) }}</td></template>
+              <template v-else-if="c.k === 'cl'"><td v-if="o.dealer_id" class="ord-t__cl" :style="cols.css('cl')"><em class="ord-dlrtag" title="Заказ дилера: клиент заказа — сам дилер">Дилер: {{ o.dealer_name || o.client_name }}</em><small v-if="o.end_client">для клиента: {{ o.end_client }}</small><small class="ord-mobile-info">{{ o.status_label }} · {{ money(o.total) }}</small></td>
+              <td v-else class="ord-t__cl" :style="cols.css('cl')"><b>{{ o.client_name || 'без клиента' }}</b><small v-if="o.client_phone">{{ o.client_phone }}</small><small class="ord-mobile-info">{{ o.status_label }} · {{ money(o.total) }}</small></td></template>
+              <template v-else-if="c.k === 'obj'"><td class="ord-t__obj" :style="cols.css('obj')"><span><em v-if="+o.is_object" class="ord-objtag" title="Объектовый заказ: свои условия в КП, график оплаты, ход работ по изделиям">объект</em>{{ o.object_address || (+o.is_object ? '' : '—') }}</span>
                 <small v-if="o.measure_date && ['new', 'measure'].includes(o.status)" :class="{ 'is-today': o.measure_date === todayIso }">замер {{ date(o.measure_date) }}</small>
-                <small v-else-if="o.install_date && !['done', 'lost'].includes(o.status)" :class="{ 'is-today': o.install_date === todayIso, 'is-late': o.install_date < todayIso && o.status !== 'installing' }">монтаж {{ date(o.install_date) }}</small></td>
-              <td class="ord-t__st"><span class="ord-st" :class="'ord-st--' + stKind(o.status)">{{ o.status_label }}</span></td>
-              <td class="c"><span v-if="+o.n_alu || +o.n_pvc" class="mat-tags"><em v-if="+o.n_alu" class="mat-tag mat-tag--alu" title="В заказе есть алюминиевые изделия">ALU</em><em v-if="+o.n_pvc" class="mat-tag mat-tag--pvc" title="В заказе есть изделия из ПВХ">ПВХ</em></span></td>
-              <td class="c">{{ +o.items_qty || '—' }}</td>
-              <td class="c ord-t__m2">{{ +o.items_m2 ? m2(o.items_m2) : '—' }}</td>
-              <td class="c ord-t__sum">{{ money(o.total) }}</td>
-              <td class="c ord-t__paid">
+                <small v-else-if="o.install_date && !['done', 'lost'].includes(o.status)" :class="{ 'is-today': o.install_date === todayIso, 'is-late': o.install_date < todayIso && o.status !== 'installing' }">монтаж {{ date(o.install_date) }}</small></td></template>
+              <template v-else-if="c.k === 'st'"><td class="ord-t__st" :style="cols.css('st')"><span class="ord-st" :class="'ord-st--' + stKind(o.status)">{{ o.status_label }}</span></td></template>
+              <template v-else-if="c.k === 'type'"><td class="c" :style="cols.css('type')"><span v-if="+o.n_alu || +o.n_pvc" class="mat-tags"><em v-if="+o.n_alu" class="mat-tag mat-tag--alu" title="В заказе есть алюминиевые изделия">ALU</em><em v-if="+o.n_pvc" class="mat-tag mat-tag--pvc" title="В заказе есть изделия из ПВХ">ПВХ</em></span></td></template>
+              <template v-else-if="c.k === 'qty'"><td class="c" :style="cols.css('qty')">{{ +o.items_qty || '—' }}</td></template>
+              <template v-else-if="c.k === 'm2'"><td class="c ord-t__m2" :style="cols.css('m2')">{{ +o.items_m2 ? m2(o.items_m2) : '—' }}</td></template>
+              <template v-else-if="c.k === 'sum'"><td class="c ord-t__sum" :style="cols.css('sum')">{{ money(o.total) }}</td></template>
+              <template v-else-if="c.k === 'paid'"><td class="c ord-t__paid" :style="cols.css('paid')">
                 <span v-if="+o.paid > 0 && o.status !== 'lost'" class="ord-paid" :title="'Оплачено ' + payPct(o) + ' %'">
                   <i class="ord-ring" :style="{ '--p': payPct(o) }"></i>{{ money(o.paid) }}</span>
                 <span v-else class="ord-none">—</span>
-              </td>
-              <td class="c ord-t__rest">
+              </td></template>
+              <template v-else-if="c.k === 'rest'"><td class="c ord-t__rest" :style="cols.css('rest')">
                 <span v-if="o.status === 'lost' || !(+o.total > 0)" class="ord-none">—</span>
                 <span v-else-if="payPct(o) >= 100" class="ord-ok">✓ оплачен</span>
                 <span v-else-if="DEBT_FROM.includes(o.status)" class="ord-debt" title="Договор заключён — клиент должен">{{ money(rest(o)) }}</span>
                 <span v-else class="ord-none" title="Договора ещё нет — клиент пока ничего не должен">до договора</span>
-              </td>
-              <td class="ord-t__act"><button type="button" class="ov-ib ov-ib--xs ord-t__more" :title="'Действия с заказом ' + shortNo(o.number)" aria-haspopup="menu"
-                      :aria-expanded="!!(menu && menu.o.id === o.id)" @click.stop="openMenu($event, o, true)"><ico n="more"/></button></td>
+              </td></template>
+              <template v-else><td class="ord-t__act"><button type="button" class="ov-ib ov-ib--xs ord-t__more" :title="'Действия с заказом ' + shortNo(o.number)" aria-haspopup="menu"
+                      :aria-expanded="!!(menu && menu.o.id === o.id)" @click.stop="openMenu($event, o, true)"><ico n="more"/></button></td></template>
+              </template>
             </tr>
             <!-- Раскрытая строка: картинки изделий заказа, у каждой — количество и размер -->
             <tr v-if="open[o.id]" class="ord-x">
@@ -147,8 +152,9 @@ export default {
             </tr>
             </template>
           </tbody>
-          <tfoot v-if="shown.length > 1"><tr><td colspan="6">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td><td class="c">{{ sum(shown, 'items_qty') || '' }}</td><td class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td class="c">{{ money(sum(shown, 'total')) }}</td>
-            <td class="c">{{ money(sum(shown, 'paid')) }}</td><td class="c ord-debt">{{ money(shownDebt) }}</td><td></td></tr></tfoot>
+          <tfoot v-if="shown.length > 1"><tr><td v-if="footLead" :colspan="footLead">Показано {{ visible.length }}<template v-if="hidden"> из {{ shown.length }} · итог по всем</template></td>
+            <template v-for="c in cols.list.slice(footLead)" :key="c.k"><td v-if="c.k === 'qty'" class="c">{{ sum(shown, 'items_qty') || '' }}</td><td v-else-if="c.k === 'm2'" class="c">{{ m2(sum(shown, 'items_m2')) }}</td><td v-else-if="c.k === 'sum'" class="c">{{ money(sum(shown, 'total')) }}</td>
+            <td v-else-if="c.k === 'paid'" class="c">{{ money(sum(shown, 'paid')) }}</td><td v-else-if="c.k === 'rest'" class="c ord-debt">{{ money(shownDebt) }}</td><td v-else></td></template></tr></tfoot>
         </table>
       </div>
       <!-- Длинный список рисуем частями — страница не тормозит при тысячах заказов -->
@@ -361,6 +367,17 @@ export default {
     }
 
     // ----- Меню строки: открыть, копия, замок, печать КП и счёта -----
+    /** Колонки списка: порядок и ширину каждый пользователь настраивает сам (кнопка рядом с фильтром); у папок настройка своя. */
+    const COLS = [
+      { k: 'no', t: '№', fixed: 'start', min: 60 }, { k: 'date', t: 'Создан', cls: 'c', min: 60 }, { k: 'cl', t: 'Клиент', min: 90 }, { k: 'obj', t: 'Объект', min: 70 },
+      { k: 'st', t: 'Этап', min: 90 }, { k: 'type', t: 'Тип', cls: 'c', title: 'Материал изделий заказа: ALU — алюминий, ПВХ — пластик', min: 44 },
+      { k: 'qty', t: 'Изд.', cls: 'c', min: 44 }, { k: 'm2', t: 'м²', cls: 'c', min: 44 }, { k: 'sum', t: 'Сумма', cls: 'c', min: 70 },
+      { k: 'paid', t: 'Оплачено', cls: 'c', min: 70 }, { k: 'rest', t: 'Остаток', cls: 'c', min: 70 }, { k: 'act', t: '', fixed: 'end', cls: 'ord-t__act', aria: 'Действия' },
+    ];
+    const colsWork = useCols('orders', COLS), colsDrafts = useCols('drafts', COLS);
+    const cols = computed(() => (drafts.value ? colsDrafts : colsWork));
+    /** Сколько первых колонок занимает подпись «Показано…» в итоге: до первой колонки с суммой. */
+    const footLead = computed(() => { const i = cols.value.list.findIndex((c) => ['qty', 'm2', 'sum', 'paid', 'rest'].includes(c.k)); return i < 0 ? cols.value.list.length : i; });
     const menu = ref(null);
     const busy = ref(null);
     const note = ref('');
@@ -544,7 +561,7 @@ export default {
     }
     return { more, project67,creating67,admin67:computed(()=>auth.user?.role==='admin' && can('calc')),drafts, switchFolder, loose, draftCount, workCount, calcError, matTag, lead, leadEdit, leadIn, leadEl, leadBusy, canLead, startLead, saveLead, objOnly, objCount, dealerSel, dealerCount, dealerShown, dealerChip, stageTitle, m2, open, toggleOpen, allOpen, toggleAllOpen, DEBT_FROM, orders, stages, statuses, q, qIn, stage, status, view, loading, error, unprotected, creating, canCost, todayIso, todayText,
       active, debtList, debtSum, paidList, sum, payPct, rest, shownDebt, stKind, todo, stageCount, shown, PAGE, limit, visible, hidden, setStage, setView, resetFilter, createOrder,
-      menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
+      cols, footLead, menu, busy, note, actErr, openTab, go, openMenu, menuItems, onPick, lockTitle,
       money, date, shortNo };
   },
 };

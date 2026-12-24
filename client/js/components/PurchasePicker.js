@@ -1,4 +1,6 @@
 import { computed, ref } from 'vue';
+import ColsTool, { ColGrip } from './ColsTool.js';
+import { useCols } from '../tableCols.js';
 
 /** Этапы заказа, с которых закупаем (договор подписан и дальше); до договора — «ещё не подтверждены»; завершённые и отказы не показываем. */
 const WORK = ['contract', 'prepaid', 'production', 'ready', 'installing'];
@@ -19,6 +21,7 @@ const BUY = {
 /** Снабжение. Список по дате договора или создания заказа. */
 export default {
   name: 'PurchasePicker',
+  components: { ColsTool, ColGrip },
   props: {
     modelValue: { type: Array, default: () => [] },
     orders: { type: Array, default: () => [] },
@@ -35,6 +38,7 @@ export default {
   <button type="button" class="desk-filter" :class="{'is-on':!!(tab!=='need'||!!fClient||!!fStage||onlyNone||sort!=='fresh')}" :aria-pressed="!!(tab!=='need'||!!fClient||!!fStage||onlyNone||sort!=='fresh')" title="Фильтр" aria-label="Фильтр" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">
     <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 3H18L12 10V16L8 18V10Z"/></svg>
   </button>
+  <cols-tool :cols="cols" label="Колонки снабжения"/>
   <button type="button" class="desk-clear" v-show="tab!=='need'||!!fClient||!!fStage||onlyNone||sort!=='fresh'" aria-label="Сбросить фильтр" title="Сбросить фильтр" @click="tab='need';fClient='';fStage='';onlyNone=false;sort='fresh'">×</button>
 </div>
 <dialog ref="listFilter" class="desk-modal" aria-label="Фильтр потребности" @click.self="$refs.listFilter.close()">
@@ -61,21 +65,27 @@ export default {
 </div>
 
       <div class="pk__scroll">
-        <table class="pk__t">
-          <colgroup><col style="width: 40px"><col style="width: 150px"><col><col style="width: 60px"><col style="width: 80px"><col style="width: 80px"><col style="width: 170px"><col style="width: 190px"></colgroup>
-          <thead><tr><th><input type="checkbox" :checked="allOn(shown)" :indeterminate.prop="someOn(shown)" :disabled="!shown.length" @change="toggleAll(shown)" title="Отметить все показанные"></th>
-            <th>№ заказа</th><th>Клиент</th><th class="c" title="Суммарное количество изделий в заказе">Изд., шт</th><th class="c">{{ tab === 'sale' ? 'Создан' : 'Договор' }}</th><th class="c" :title="tab === 'sale' ? 'Дней с создания заказа' : 'Дней с договора (если дата не записана — с создания)'">Дней</th><th>Этап заказа</th><th>Закупка</th></tr></thead>
+        <table class="pk__t" :style="cols.custom ? { minWidth: minW + 'px' } : null">
+          <colgroup><col v-for="c in cols.list" :key="c.k" :style="colW(c)"></colgroup>
+          <thead><tr><template v-for="c in cols.list" :key="c.k">
+            <th v-if="c.k === 'chk'"><input type="checkbox" :checked="allOn(shown)" :indeterminate.prop="someOn(shown)" :disabled="!shown.length" @change="toggleAll(shown)" title="Отметить все показанные"></th>
+            <th v-else-if="c.k === 'since'" class="c">{{ tab === 'sale' ? 'Создан' : 'Договор' }}<col-grip :cols="cols" :k="c.k"/></th>
+            <th v-else-if="c.k === 'wait'" class="c" :title="tab === 'sale' ? 'Дней с создания заказа' : 'Дней с договора (если дата не записана — с создания)'">Дней<col-grip :cols="cols" :k="c.k"/></th>
+            <th v-else :class="c.cls" :title="c.title">{{ c.t }}<col-grip :cols="cols" :k="c.k"/></th>
+          </template></tr></thead>
 <tbody>
               <tr v-for="o in shown" :key="o.id" class="pk__r" :class="{ 'is-on': sel.has(o.id) }" @click="toggle(o.id)">
-                <td @click.stop><input type="checkbox" :checked="sel.has(o.id)" @change="toggle(o.id)"></td>
-                <td class="pk__num"><span class="muted">{{ year(o.number) }}</span><b>{{ tail(o.number) }}</b></td>
-                <td class="pk__cl"><b v-if="o.client_name">{{ o.client_name }}</b><i v-else class="muted">Без клиента</i>
-                  <span v-if="o.client_phone" class="muted pk__ph">{{ o.client_phone }}</span></td>
-                <td class="c">{{ +o.items_qty || 0 }}</td>
-                <td class="c">{{ dm(o.since) || '—' }}</td>
-                <td class="c pk__wait" :class="'pk__wait--' + o.waitTone">{{ o.wait === null ? '—' : o.wait === 0 ? 'сегодня' : o.wait + ' дн.' }}</td>
-                <td><span class="pill" :class="'pill--' + (tone[o.status] || 'gray')">{{ statuses[o.status] || o.status }}</span></td>
-                <td><span class="pill" :class="'pill--' + BUY[o.buyK].tone" :title="o.po ? 'Заказы поставщикам: ' + o.po : ''">{{ BUY[o.buyK].ic }} {{ BUY[o.buyK].t }}<template v-if="o.poShort"> · {{ o.poShort }}</template></span></td>
+                <template v-for="c in cols.list" :key="c.k">
+                <template v-if="c.k === 'chk'"><td @click.stop><input type="checkbox" :checked="sel.has(o.id)" @change="toggle(o.id)"></td></template>
+                <template v-else-if="c.k === 'num'"><td class="pk__num"><span class="muted">{{ year(o.number) }}</span><b>{{ tail(o.number) }}</b></td></template>
+                <template v-else-if="c.k === 'cl'"><td class="pk__cl"><b v-if="o.client_name">{{ o.client_name }}</b><i v-else class="muted">Без клиента</i>
+                  <span v-if="o.client_phone" class="muted pk__ph">{{ o.client_phone }}</span></td></template>
+                <template v-else-if="c.k === 'qty'"><td class="c">{{ +o.items_qty || 0 }}</td></template>
+                <template v-else-if="c.k === 'since'"><td class="c">{{ dm(o.since) || '—' }}</td></template>
+                <template v-else-if="c.k === 'wait'"><td class="c pk__wait" :class="'pk__wait--' + o.waitTone">{{ o.wait === null ? '—' : o.wait === 0 ? 'сегодня' : o.wait + ' дн.' }}</td></template>
+                <template v-else-if="c.k === 'st'"><td><span class="pill" :class="'pill--' + (tone[o.status] || 'gray')">{{ statuses[o.status] || o.status }}</span></td></template>
+                <template v-else><td><span class="pill" :class="'pill--' + BUY[o.buyK].tone" :title="o.po ? 'Заказы поставщикам: ' + o.po : ''">{{ BUY[o.buyK].ic }} {{ BUY[o.buyK].t }}<template v-if="o.poShort"> · {{ o.poShort }}</template></span></td></template>
+                </template>
               </tr>
 
           </tbody>
@@ -95,6 +105,15 @@ export default {
     </section>
   `,
   setup(props, { emit }) {
+    /** Колонки списка: порядок и ширину пользователь настраивает сам — кнопка рядом с фильтром. */
+    const cols = useCols('purchase', [
+      { k: 'chk', t: '', fixed: 'start', w: 40 }, { k: 'num', t: '№ заказа', w: 150, min: 70 }, { k: 'cl', t: 'Клиент', min: 100 },
+      { k: 'qty', t: 'Изд., шт', cls: 'c', title: 'Суммарное количество изделий в заказе', w: 60, min: 44 }, { k: 'since', t: 'Договор / создан', w: 80, min: 50 },
+      { k: 'wait', t: 'Дней', w: 80, min: 50 }, { k: 'st', t: 'Этап заказа', w: 170, min: 80 }, { k: 'buy', t: 'Закупка', w: 190, min: 90 },
+    ]);
+    const colW = (c) => { const w = cols.width(c.k) || c.w; return w ? { width: w + 'px' } : null; };
+    /** Таблица не уже суммы заданных ширин — иначе колонка без ширины сожмётся в ноль. */
+    const minW = computed(() => Math.max(860, cols.list.reduce((a, c) => a + (cols.width(c.k) || c.w || 180), 0)));
     const q = ref('');
     const tab = ref('need');
     const fClient = ref('');
@@ -172,7 +191,7 @@ export default {
     const pickedSale = computed(() => { const n = picked.value.filter((o) => o.sale).length; return n ? n + ' ' + plural(n, 'заказ', 'заказа', 'заказов') : ''; });
     const pickedFull = computed(() => { const n = picked.value.filter((o) => o.buyK === 'full').length; return n ? n + ' ' + plural(n, 'заказ', 'заказа', 'заказов') : ''; });
 
-    return { q, tab, tabs, fClient, fStage, onlyNone, sort, clients, stagesHere, shown, emptyText,
+    return { cols, colW, minW, q, tab, tabs, fClient, fStage, onlyNone, sort, clients, stagesHere, shown, emptyText,
       sel, toggle, allOn, someOn, toggleAll, set, picked, pickedQty, pickedSale, pickedFull, BUY, year, tail, dm, plural };
   },
 };

@@ -3,6 +3,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { date, today, STATUS_TONE } from '../format.js';
 import OrderPicker from '../components/OrderPicker.js';
+import ColsTool, { ColGrip } from '../components/ColsTool.js';
+import { useCols } from '../tableCols.js';
 import { jobNo, plural } from '../components/ShopNow.js';
 
 const JOB_TONE = { new: 'blue', in_work: 'orange', done: 'green' };
@@ -14,7 +16,7 @@ const norm = (s) => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/
 
 export default {
   name: 'JobsView',
-  components: { OrderPicker },
+  components: { OrderPicker, ColsTool, ColGrip },
   template: `
     <!-- Шапка: фильтр по состоянию, поиск и новое задание (строка «Цех сейчас» — на доске цеха, здесь не нужна) -->
 <div class="desk-bar">
@@ -33,6 +35,7 @@ export default {
   <button type="button" class="desk-filter" :class="{'is-on':!!(jf || onlyLate)}" :aria-pressed="!!(jf || onlyLate)" title="Фильтр" aria-label="Фильтр" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">
     <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 3H18L12 10V16L8 18V10Z"/></svg>
   </button>
+  <cols-tool :cols="cols" label="Колонки заданий"/>
   <button type="button" class="desk-clear" v-show="jf || onlyLate" aria-label="Сбросить фильтр" title="Сбросить фильтр" @click="jf='';onlyLate=false">×</button>
 </div>
 </div>
@@ -55,13 +58,13 @@ export default {
       <p v-else-if="loading" class="muted empty">Загрузка…</p>
       <p v-else-if="!jobs.length" class="muted empty">Заданий пока нет — нажмите «+ Новое задание» и отметьте заказы.</p>
 <p v-else-if="!shownJobs.length" class="muted empty">Заданий не найдено</p>
-      <div v-else class="jl-list">
+      <div v-else class="jl-list" :class="{ 'is-cols': cols.custom }" :style="cols.custom ? { '--jl-cols': cols.tracks, '--jl-areas': cols.areas } : null">
         <div class="work-total" aria-live="polite">
           <span>Заданий <b>{{shownJobs.length}}</b></span><span>Изделий <b>{{totals.units}}</b></span><span>Площадь <b>{{m2(totals.area)}} м²</b></span>
 
         </div>
         <div class="jl-head" aria-hidden="true">
-          <span class="jl-no">№</span><span class="jl-c">Создано</span><span>Задание</span><span>Клиенты и заказы</span><span class="jl-c">Изделий</span><span class="jl-c">м²</span><span>Готовность</span><span>Срок</span><span>Статус</span>
+          <span v-for="c in cols.list" :key="c.k" :class="c.cls" :style="cols.custom ? { gridArea: c.k } : null">{{ c.t }}<col-grip :cols="cols" :k="c.k"/></span>
         </div>
         <router-link v-for="(j, i) in shownJobs" :key="j.id" :to="'/jobs/' + j.id" class="jl-row" :class="['jl-row--' + j.status, { 'is-late': j.late }]">
           <span class="jl-no">{{ i + 1 }}</span>
@@ -95,6 +98,13 @@ export default {
     </section>
   `,
   setup() {
+    /** Колонки списка (в порядке широкого экрана): порядок и ширину пользователь настраивает сам — кнопка рядом с фильтром. */
+    const cols = useCols('jobs', [
+      { k: 'no', t: '№', fixed: 'start', cls: 'jl-no', w: '28px', min: 26 }, { k: 'date', t: 'Создано', cls: 'jl-c', w: '86px', min: 60 },
+      { k: 'job', t: 'Задание', w: 'minmax(105px,135px)', min: 70 }, { k: 'cl', t: 'Клиенты и заказы', w: 'minmax(0,1fr)', min: 120 },
+      { k: 'units', t: 'Изделий', cls: 'jl-c', w: '70px', min: 50 }, { k: 'm2', t: 'м²', cls: 'jl-c', w: '60px', min: 44 },
+      { k: 'prog', t: 'Готовность', w: 'minmax(92px,126px)', min: 70 }, { k: 'due', t: 'Срок', w: '116px', min: 70 }, { k: 'st', t: 'Статус', w: '116px', min: 70 },
+    ]);
     const route = useRoute();
     const router = useRouter();
     const jobs = ref([]);
@@ -198,7 +208,7 @@ export default {
     const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 1, minimumFractionDigits: 0 });
     /** «2026-12-17 10:05:00» → «17.12.2026 10:05» — когда задание создано (передано в цех). */
     const dateTime = (v) => { const t = String(v ?? '').slice(11, 16); return date(v) + (t ? ' ' + t : ''); };
-    return { jf, q, JOB_NAMES, matched, counts, shownJobs, totals, onlyLate, jobs, loading, loadError, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create,
+    return { cols, jf, q, JOB_NAMES, matched, counts, shownJobs, totals, onlyLate, jobs, loading, loadError, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create,
       date, dateTime, m2, orderNo, plural, tone: STATUS_TONE, jobTone: JOB_TONE };
   },
 };

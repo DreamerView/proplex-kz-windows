@@ -88,6 +88,46 @@ final class SystemController
         return Auth::setup($r->json());
     }
 
+    // ----- Личные настройки интерфейса: ширина и порядок колонок в списках -----
+    /** Настройки вошедшего пользователя: ключ → значение. Таблицы ещё нет (до миграции 208) — пусто. */
+    public static function prefs(): array
+    {
+        $out = [];
+        try {
+            $s = Database::pdo()->prepare('SELECT pkey, value FROM ' . Database::table('user_prefs') . ' WHERE user_id = ?');
+            $s->execute([(int)(Auth::user()['id'] ?? 0)]);
+            foreach ($s->fetchAll() as $row) {
+                $v = json_decode((string)$row['value'], true);
+                if (is_array($v)) $out[$row['pkey']] = $v;
+            }
+        } catch (\PDOException) {
+            // настройки ещё негде хранить — списки выглядят как обычно
+        }
+        return ['data' => $out ?: new \stdClass()];
+    }
+
+    /** Сохранить одну настройку (value — объект); пустое значение — вернуть вид по умолчанию. */
+    public static function savePref(Request $r, array $p): array
+    {
+        $key = (string)($p['key'] ?? '');
+        if (!preg_match('/^[a-z_]{1,64}$/', $key)) throw new HttpException('Неизвестная настройка', 422);
+        $uid = (int)(Auth::user()['id'] ?? 0);
+        $v = $r->json()['value'] ?? null;
+        $t = Database::table('user_prefs');
+        if (!is_array($v) || !$v) {
+            Database::pdo()->prepare("DELETE FROM $t WHERE user_id = ? AND pkey = ?")->execute([$uid, $key]);
+            return ['data' => ['key' => $key, 'value' => null]];
+        }
+        $json = json_encode($v, JSON_UNESCAPED_UNICODE);
+        if ($json === false || strlen($json) > 4000) throw new HttpException('Настройка слишком большая', 422);
+        $n = Database::pdo()->prepare("SELECT COUNT(*) FROM $t WHERE user_id = ? AND pkey <> ?");
+        $n->execute([$uid, $key]);
+        if ((int)$n->fetchColumn() >= 100) throw new HttpException('Слишком много настроек', 422);
+        Database::pdo()->prepare("INSERT INTO $t (user_id, pkey, value, updated_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = VALUES(updated_at)")
+            ->execute([$uid, $key, $json, date('Y-m-d H:i:s')]);
+        return ['data' => ['key' => $key, 'value' => $v]];
+    }
+
     /** Сменить свой пароль: нужен текущий. */
     public static function password(Request $r): array
     {

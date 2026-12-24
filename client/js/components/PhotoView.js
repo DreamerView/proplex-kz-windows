@@ -9,6 +9,8 @@ import { bayLayout } from '../bayTurn.js';
 import { BACKDROPS, windowBackdrop, outdoorSky, leafCookie, oakMaps, vaseWithBranch } from '../interiorDecor.js';
 import { curtainMaps } from '../interiorDecor.js';
 import { keeperLook } from '../hwkit/parts.js';
+import { coverHex } from '../hwkit/colors.js';
+import { isDoorHinge, doorHingeShape, DOOR_HINGE } from '../doorHinge.js';
 import { openingBands, atFloor } from '../roomOpening.js';
 /**
  * «Живой вид» — фотореалистичный 3D (WebGL, three.js): объёмные профили со скруглёнными кромками и усами 45°,
@@ -867,7 +869,9 @@ export default {
         const vh = (s.hinges || []).filter((h) => h.o !== 'h');
         const hingeLeft = vh.length ? vh[0].x < s.x + s.w / 2 : c.type.endsWith('_l');
         const doorOut = c.type.startsWith('door_out');
-        const zP = doorOut || c.awning ? -D / 2 - 2 : D / 2 + 9;            // ось петель по глубине
+        // Накладные дверные петли ПВХ: ось поворота — ось стакана петли над лицом створки
+        const dHinge = !c.no_hw && vh.some((h) => isDoorHinge(g, c, h));
+        const zP = dHinge ? (doorOut ? -1 : 1) * (sashFront + DOOR_HINGE.R) : doorOut || c.awning ? -D / 2 - 2 : D / 2 + 9;            // ось петель по глубине
         const Ay = Y(c.awning?s.y:vy1), Bx = X(hingeLeft ? vx0 : vx1);
         const tilt = new T.Group(), turn = new T.Group(), content = new T.Group();
         tilt.position.set(0, Ay, zP);
@@ -1123,6 +1127,19 @@ export default {
         }
         const vx0 = s.x - (k.l ? LIP : 0), vx1 = s.x + s.w + (k.r ? LIP : 0), vy1 = s.y + s.h + (k.b ? LIP : 0);
         for (const hn of s.hinges || []) {
+          if (isDoorHinge(g, c, hn)) {
+            // Накладная дверная петля: планка и нижний стакан — на раме, верхний стакан с флажком — на створке
+            const sh = doorHingeShape({ x: vx0, y: s.y, w: vx1 - vx0, h: s.h }, hn), sg = c.type.startsWith('door_out') ? -1 : 1;
+            const mat = metalMat(/^#[0-9a-f]{6}$/i.test(coverHex(c, g.acc) || '') ? coverHex(c, g.acc) : '#eef0f2');
+            const zAx = sg * (sashFront + DOOR_HINGE.R), half = sh.h / 2, o = sashObj(c);
+            const put = (into2, geo, x, y, z) => { const m = new T.Mesh(keep(geo), mat); m.position.set(X(x), Y(y), z); m.castShadow = m.receiveShadow = true; into2.add(m); };
+            const pl = sh.plate, fl = sh.flag, tPl = sashFront - D / 2 + 4;
+            put(root, new RBG(pl.w, pl.h, tPl, 3, 2), pl.x + pl.w / 2, pl.y + pl.h / 2, sg * (D / 2 + tPl / 2));
+            put(root, new T.CylinderGeometry(DOOR_HINGE.R, DOOR_HINGE.R, half - 1, 28), sh.ax, sh.y0 + half * 1.5, zAx);
+            put(o.content, new T.CylinderGeometry(DOOR_HINGE.R, DOOR_HINGE.R, half - 1, 28), sh.ax, sh.y0 + half * 0.5, zAx);
+            put(o.content, new RBG(fl.w, fl.h, DOOR_HINGE.flagT, 3, 3), fl.x + fl.w / 2, fl.y + fl.h / 2, sg * (sashFront + DOOR_HINGE.flagT / 2));
+            continue;
+          }
           const vert = hn.o !== 'h';
           const ex = vert ? (hn.x < s.x + s.w / 2 ? vx0 : vx1) : hn.x;
           const ey = vert ? hn.y : vy1;

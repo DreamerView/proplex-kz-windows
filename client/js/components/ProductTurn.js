@@ -1,4 +1,6 @@
 import {glazingBars} from '../glazingBars.js';
+import { isDoorHinge, doorHingeShape, DOOR_HINGE } from '../doorHinge.js';
+import { coverHex } from '../hwkit/colors.js';
 import {jointProfile,adapterProfile,jointFaces} from '../connectorSections.js';
 import { proplex, extensionEnd } from '../proplex.js';
 import { bindPinch } from '../viewZoom.js';
@@ -72,8 +74,8 @@ export default {
           </template>
           <div v-for="s in gr.sashes" :key="s.path" class="s3d-tilt" :style="s.style" @dblclick.stop="$emit('toggle', s.path)" title="Двойной щелчок — открыть, откинуть или закрыть створку">
           <div class="s3d" :class="{ 'is-open': s.open }" :style="s.turn">
-            <div class="s3d__face" :style="s.front"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="in" no-handles no-glass/></div>
-            <div class="s3d__face s3d__face--body" :style="s.back"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.bodyCrop" view="out" no-glass/></div>
+            <div class="s3d__face" :style="s.front"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="in" no-handles no-glass hinges3d/></div>
+            <div class="s3d__face s3d__face--body" :style="s.back"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.bodyCrop" view="out" no-glass hinges3d/></div>
             <div v-for="(gl, i) in s.glass" :key="'g' + i" class="s3d__glass" :class="gl.cls" :style="gl.style"></div>
             <div v-for="(f, i) in s.step" :key="'st' + i" class="b3d" :class="f.cls" :style="f.style"></div>
             <div v-for="(f, i) in s.edges" :key="'e' + i" class="b3d" :class="f.cls" :style="f.style"></div>
@@ -740,6 +742,46 @@ export default {
           stays: [],
           keepers: [],
         };
+        // Накладные дверные петли ПВХ объёмом: планка и нижний стакан оси — на раме (стоят на месте), верхний стакан
+        // с флажком — на створке (открываются с ней). Ось петель — ось поворота створки. Цвет — накладок створки
+        const dh = c.no_hw || (c.hw_codes || []).includes('hidden_hinge') ? [] : (s.hinges || []).filter((h) => isDoorHinge(g.value, c, h));
+        if (dh.length) {
+          const cov = coverHex(c, g.value.acc), hcol = /^#[0-9a-f]{6}$/i.test(cov || '') ? cov : '#f4f5f7';
+          const sg = doorOut ? -1 : 1;                     // лицо с петлями смотрит в комнату (+) или на улицу (−)
+          const zFace = doorOut ? -T : 0.5, hr = DOOR_HINGE.R * K, zAx = zFace + sg * hr;
+          const tone = (a) => (a >= 0 ? `linear-gradient(rgb(255 255 255 / ${a}), rgb(255 255 255 / ${a})), ${hcol}` : `linear-gradient(rgb(0 0 0 / ${-a}), rgb(0 0 0 / ${-a})), ${hcol}`);
+          const sheen = `linear-gradient(100deg, rgb(255 255 255 / .5), rgb(255 255 255 / .08) 40%, rgb(0 0 0 / 0) 60%, rgb(0 0 0 / .14)), ${hcol}`;
+          // Брусок от лица (zA) наружу на толщину t: боковины и крышка
+          const slab = (x, y, w, hh, zA, t, radius) => [
+            ...boxFaces(x, y, w, hh, Math.min(zA, zA + sg * t), t, { front: false, color: hcol, dark: 0.3 }),
+            { cls: 'f-front dh3d', style: { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px', borderRadius: radius, background: sheen, transform: `translateZ(${zA + sg * t}px)` } },
+          ];
+          // Стакан оси — призма вокруг вертикальной оси, торцы — круги
+          const barrel = (cx, y, len, zc) => {
+            const N = 14, fw = 2 * hr * Math.tan(Math.PI / N) + 0.6, list = [];
+            for (let n = 0; n < N; n++) {
+              const th = -180 + (n + 0.5) * (360 / N), lit = Math.cos(((th + 35 + (doorOut ? 180 : 0)) * Math.PI) / 180);
+              list.push({ cls: 'f-pipe', style: { left: cx - fw / 2 + 'px', top: y + 'px', width: fw + 'px', height: len + 'px',
+                background: tone(lit > 0 ? +(0.45 * lit).toFixed(3) : +(0.3 * lit).toFixed(3)), transform: `translateZ(${zc}px) rotateY(${th}deg) translateZ(${hr}px)` } });
+            }
+            for (const yy of [y, y + len]) list.push({ cls: 'f-pipe-cap', style: { left: cx - hr + 'px', top: yy - hr + 'px', width: 2 * hr + 'px', height: 2 * hr + 'px', background: tone(-0.1), transform: `translateZ(${zc}px) rotateX(90deg)` } });
+            return list;
+          };
+          for (const h of dh) {
+            const sh = doorHingeShape(s, h), ax = (sh.ax - s.x) * K, half = (sh.h / 2) * K;
+            const f = sh.flag, p = sh.plate, title = 'Петля дверная накладная';
+            // На створке: флажок и верхний стакан
+            item.edges.push(...slab((f.x - s.x) * K, (f.y - s.y) * K, f.w * K, f.h * K, zFace, mm(DOOR_HINGE.flagT), sh.dir > 0 ? '0 5px 5px 0' : '5px 0 0 5px'),
+              ...barrel(ax, (sh.y0 - s.y) * K, half - 0.7, zAx));
+            // На раме: планка от лица рамы до лица створки и чуть выше, нижний стакан
+            const zFr = sg * D / 2, tPl = P + mm(4);
+            const fixed = [...slab(p.x * K, p.y * K, p.w * K, p.h * K, zFr - z0, tPl, '2px'), ...barrel(ax + S.x, (sh.y0 - s.y) * K + S.y + half, half, zAx)]
+              .map((q) => ({ ...q, title, style: { ...q.style, transform: `translateZ(${z0}px) ` + q.style.transform } }));
+            // Брусок планки задан в координатах изделия (x, y) — стакан уже сдвинут на створку
+            item.keepers.push(...fixed);
+          }
+          item.turn.transformOrigin = (hingeLeft ? '0' : '100%') + ' 50% ' + zAx + 'px';
+        }
         // Стенки вокруг стекла в толще створки: от заднего стекла до лица — у кромки стекла нет просвета
         for (const p of (c.parts || []).filter((q) => q.glass.kind !== 'panel')) {
           const z1 = -Math.min(T * 0.25, mm(14)), gap = Math.max(2, mm(Math.min(24, (p.glass.thickness || 24) * 0.7)));

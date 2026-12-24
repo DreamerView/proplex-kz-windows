@@ -7,6 +7,7 @@ import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue';
 import { handleSvg2d, centerHandle } from '../handleShape.js';
 import { woodTexture, isColored } from '../woodTexture.js';
 import { coverHex } from '../hwkit/colors.js';
+import { isDoorHinge, doorHingeShape, doorHingeSvg } from '../doorHinge.js';
 
 /*
  * Реалистичный SVG-чертёж изделия в миллиметрах.
@@ -167,6 +168,8 @@ export default {
     /** Не рисовать ручки изнутри (в объёмном виде они строятся отдельно, объёмными). */
     noHandles: { type: Boolean, default: false },
     noGlass: { type: Boolean, default: false },
+    /** Накладные дверные петли показаны объёмом (3D) — на лице створки их не рисовать. */
+    hinges3d: { type: Boolean, default: false },
     /** Несколько выбранных ячеек (Ctrl/Shift+щелчок). */
     multi: { type: Array, default: () => [] },
     /** Слой для объёмного вида: 'frame' — рама, импосты, глухие ячейки (проёмы створок пустые); 'sash' — одна створка only. */
@@ -630,11 +633,15 @@ export default {
         <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'hw' + c.path" :transform="sashTf(c)">
           <template v-if="c.sash && c.sash.hinges && !c.no_hw && lipView(c) && !(c.hw_codes || []).includes('hidden_hinge')">
             <g v-for="(h, i) in c.sash.hinges" :key="'h' + i">
+              <!-- Дверь ПВХ: накладная петля — планка на раме, стакан оси, флажок на створке -->
+              <g v-if="doorHinge(c, h)" class="door-hinge" v-html="doorHingeHtml(c, h)"></g>
+              <template v-else>
               <rect v-bind="hingeRect(c, h)" rx="6" :fill="coverFill(c)" class="hinge"/>
               <!-- Накладка петли — цилиндр: блик и тень, стык рамной и створочной части -->
               <rect v-if="!compact" v-bind="hingeRect(c, h)" rx="6" :fill="'url(#' + uid + (h.o === 'h' ? 'hcylh' : 'hcylv') + ')'" class="hinge-sh"/>
               <template v-if="h.k"><line v-for="(j, ji) in hingeJoints(c, h)" :key="ji" v-bind="j" class="hinge-split"/></template>
               <line v-else-if="!compact" v-bind="hingeSplit(c, h)" class="hinge-split"/>
+              </template>
             </g>
           </template>
           <!-- Доводчик (по позициям алюминия или галочка «Доводчик»): корпус на верху створки у петель, тяга к раме — вид изнутри -->
@@ -1640,6 +1647,9 @@ export default {
       return `-40,${y} ${g.value.width + 40},${y} ${g.value.width + 60},${y + 46} -60,${y + 46}`;
     });
 
+    /** Накладная дверная петля ПВХ (doorHinge.js): в цвет накладок; в 3D она объёмная — на лице не рисуется. */
+    const doorHinge = (c, h) => isDoorHinge(g.value, c, h);
+    const doorHingeHtml = (c, h) => (props.hinges3d ? '' : doorHingeSvg(doorHingeShape(visSash(c), h), coverFill(c), props.compact ? '' : uid + 'hcylv'));
     /** Накладка петли — на стыке створки и рамы. */
     function hingeRect(c, h) {
       const s = visSash(c);
@@ -1934,7 +1944,7 @@ export default {
     });
     return { startPan,movePan,endPan,panning,resetCamera,sheetTags, pinchStart,pinchMove,pinchEnd,openProfile,tapZoom, zoomBox, zoomWheel, itemFont, itemLine, itemSpacer, itemMesh, itemCross, meshStep, itemBox, woodTex, colored, PROFILE, profileStrips, dimK, labelK, subSize, tagSize, levelLines, shapeDrag, startShapeDrag, shapePreview, shapeDragLabel, meshMounts, meshTabs, uid, g, outside, slopes, holeSize, packerRect,
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, dripPoints,
-      hingeRect, hingeSplit, hingeJoints, coverFill, handleOf, handleSvg, lipView, frameTurned, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
+      hingeRect, hingeSplit, hingeJoints, doorHinge, doorHingeHtml, coverFill, handleOf, handleSvg, lipView, frameTurned, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, BEAD, SEAL, BEAD_OVER: BEAD, unitBottomAddon, unitDrip,
       activeEdge, svg, drag, mSelected, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
       coverTitle, slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },

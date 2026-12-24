@@ -8738,61 +8738,62 @@ html:has(.desk-find),main:has(.desk-find){scrollbar-gutter:stable}
  .ov .ov-item__price{grid-column:2;justify-items:start;text-align:left}
 }
 
-/* ===== Бланк «Задание в цех» (вкладка «Бланк»): лист A4 на изделие, как на бланках цеха. Лист — белая бумага в обеих темах ===== */
-.jb-list { display: grid; gap: 16px; }
-.jb { display: grid; gap: 10px; max-width: 1000px; padding: 16px 18px; border: 1px solid var(--c-border); border-radius: var(--radius); background: #fff; color: #111; font-size: 13px; line-height: 1.35; }
-.jb__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.jb__title { margin: 0 0 2px; color: #111; font-size: 20px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-.jb__no { font-size: 15px; }
-.jb__job { margin-left: 8px; color: #5b6675; font-size: 12px; }
-.jb__when { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* ===== Бланк «Задание в цех» (вкладка «Бланк»): лист A4 на изделие, как на бланках цеха. Лист — белая бумага в обеих темах.
+   Таблицы — по ширине содержимого, прижаты влево; строки низкие, без заливок ===== */
+.jb-list { display: grid; gap: 14px; }
+.jb { display: grid; gap: 8px; max-width: 900px; padding: 14px 16px; border: 1px solid var(--c-border); border-radius: var(--radius); background: #fff; color: #111; font-size: 12px; line-height: 1.3; }
+.jb__head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding-bottom: 4px; border-bottom: 1.5px solid #111; }
+.jb__title { margin: 0; color: #111; font-size: 16px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.jb__no { font-size: 13px; }
+.jb__job { margin-left: 6px; color: #5b6675; font-size: 11px; }
+.jb__when { text-align: right; font-variant-numeric: tabular-nums; }
 .jb__when small { color: #5b6675; }
-.jb__box { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; padding: 6px 10px; border: 1.5px solid #111; }
-.jb__box dt { color: #3a4350; }
+.jb__box { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1px 10px; margin: 0; padding: 4px 8px; border: 1px solid #111; }
+.jb__box dt { color: #4a5563; }
 .jb__box dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.jb__line { margin: 0; padding-bottom: 3px; border-bottom: 1.5px solid #111; }
-.jb__line span { margin: 0 6px; color: #7b8796; }
-.jb__top { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 12px; align-items: start; }
-.jb__dwg .drawing { width: 100%; max-height: 340px; }
+.jb__top { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 10px; align-items: start; }
+.jb__dwg .drawing { width: 100%; max-height: 300px; }
 .jb__warn { margin: 0; }
-.jb__scroll { min-width: 0; overflow-x: auto; }
-.jb-t { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.jb-t th, .jb-t td { padding: 2px 6px; border: 1px solid #111; color: #111; text-align: center; vertical-align: middle; white-space: nowrap; }
-.jb-t td.w { min-width: 120px; white-space: normal; }
-.jb-t th { background: #f1f3f5; font-weight: 600; }
-.jb-t .jb-t__cap th { background: #e3e7eb; font-weight: 800; letter-spacing: .05em; text-align: left; text-transform: uppercase; }
+.jb__scroll { min-width: 0; max-width: 100%; overflow-x: auto; }
+.jb-t { border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.jb-t th, .jb-t td { padding: 1px 7px; border: 1px solid #8a939e; color: #111; line-height: 1.25; text-align: center; vertical-align: middle; white-space: nowrap; }
+.jb-t th { color: #3a4350; font-size: 10.5px; font-weight: 600; }
+.jb-t thead tr:last-child th { border-bottom: 1.5px solid #111; }
+.jb-t .jb-t__cap th { padding: 0 0 1px; border: 0; color: #111; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-align: left; text-transform: uppercase; }
+.jb-t .jb-t__cap th.jb-t__rf--a { padding-left: 8px; }
+.jb-t td.w { max-width: 210px; overflow: hidden; font-size: 11px; text-overflow: ellipsis; }
 .jb-t .l { text-align: left; }
-.jb-t__len { font-size: 14px; }
-.jb-t td.jb-t__rf { background: #f8f6ee; }
-.jb-t .jb-t__rf--a { border-left-width: 2px; }
+.jb-t__len { font-size: 12.5px; }
+.jb-t tr:not(.jb-t__cap) .jb-t__rf--a { border-left: 2px solid #111; }
 .jb-t__only td { font-style: italic; }
-.jb__pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; align-items: start; }
-.jb__foot { display: flex; flex-wrap: wrap; gap: 4px 24px; padding-top: 6px; border-top: 1.5px solid #111; }
+.jb__pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 18px; }
+.jb__foot { display: flex; flex-wrap: wrap; gap: 2px 20px; padding-top: 4px; border-top: 1.5px solid #111; }
 .jb__sign { margin-left: auto; }
-@media (max-width: 760px) {
-  .jb { padding: 10px; }
+@media screen and (max-width: 760px) {
+  .jb { padding: 8px; }
+  .jb__head { align-items: flex-start; flex-direction: column; gap: 2px; }
+  .jb__when { text-align: left; }
   .jb__top { grid-template-columns: 1fr; }
-  .jb__scroll > .jb-t { min-width: 620px; }
-  .jb__pair .jb__scroll > .jb-t { min-width: 0; }
+  .jb-t th, .jb-t td { padding: 1px 5px; }
+  .jb-t td.w { max-width: 150px; }
   .jb__sign { margin-left: 0; }
 }
 @media print {
   .jb-list { display: block; }
-  .jb { page: jvdoc; max-width: none; padding: 0; border: 0; border-radius: 0; gap: 2.5mm; font-size: 9.5pt; }
+  .jb { page: jvdoc; max-width: none; padding: 0; border: 0; border-radius: 0; gap: 2mm; font-size: 8.5pt; }
   .jb + .jb { break-before: page; }
   body.jv-pack .jv-pane--blank { break-before: page; }
-  .jb__title { font-size: 15pt; }
-  .jb__no { font-size: 11pt; }
-  .jb__top { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 4mm; }
-  .jb__dwg .drawing { max-height: 74mm; }
-  .jb__box { padding: 1mm 2.5mm; gap: 0 3mm; }
+  .jb__title { font-size: 12pt; }
+  .jb__no { font-size: 9.5pt; }
+  .jb__top { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 4mm; }
+  .jb__dwg .drawing { max-height: 78mm; }
+  .jb__box { padding: .8mm 2mm; gap: 0 3mm; }
   .jb__scroll { overflow: visible; }
-  .jb__scroll > .jb-t { min-width: 0; }
-  .jb-t { font-size: 8.5pt; }
-  .jb-t th, .jb-t td { padding: .35mm 1.2mm; }
-  .jb-t td.w { min-width: 0; }
-  .jb-t__len { font-size: 10pt; }
-  .jb-t th, .jb-t .jb-t__cap th, .jb-t td.jb-t__rf { background: none; }
+  .jb-t { font-size: 8pt; }
+  .jb-t th { font-size: 7.5pt; }
+  .jb-t th, .jb-t td { padding: .25mm 1.6mm; }
+  .jb-t td.w { max-width: 62mm; font-size: 7.5pt; }
+  .jb-t__len { font-size: 9pt; }
   .jb-t tr, .jb__box, .jb__foot { break-inside: avoid; }
-  .jb__pair { grid-template-columns: 1fr 1fr; gap: 3mm; }
+  .jb__pair { gap: 2mm 5mm; }
 }

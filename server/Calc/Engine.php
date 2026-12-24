@@ -6418,7 +6418,7 @@ final class Engine
                 $this->cuts[(int)$a['id']]['article'] = $a;
                 $this->cuts[(int)$a['id']]['pieces'][] = ['len' => round($len, 1), 'label' => $label, 'angle' => 90];
                 // В бланке задания армирование стоит в строке своего профиля: размер и артикул
-                if ($piece && isset($this->cuts[$piece[0]]['pieces'][$piece[1]])) $this->cuts[$piece[0]]['pieces'][$piece[1]]['reinf'] = ['len' => round($len, 1), 'sku' => (string)$a['sku']];
+                if ($piece && isset($this->cuts[$piece[0]]['pieces'][$piece[1]])) $this->cuts[$piece[0]]['pieces'][$piece[1]]['reinf'] = ['len' => round($len, 1), 'sku' => (string)$a['sku'], 'name' => (string)$a['name']];
             }
         }
     }

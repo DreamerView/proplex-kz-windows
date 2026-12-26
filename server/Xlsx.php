@@ -12,7 +12,7 @@ namespace App;
  */
 final class Xlsx
 {
-    private const STYLE = ['' => 0, 'title' => 1, 'head' => 2, 'num' => 3, 'money' => 4, 'total' => 5, 'group' => 6, 'bold' => 7, 'totalmoney' => 8, 'wrap' => 9];
+    private const STYLE = ['' => 0, 'title' => 1, 'head' => 2, 'num' => 3, 'money' => 4, 'total' => 5, 'group' => 6, 'bold' => 7, 'totalmoney' => 8, 'wrap' => 9, 'entry' => 10];
 
     public static function available(): bool
     {
@@ -115,6 +115,7 @@ final class Xlsx
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
             . $freeze . ($cols ? "<cols>$cols</cols>" : '') . "<sheetData>$rowsXml</sheetData>"
+            . (isset($sh['filter']) && !empty($sh['cols']) ? '<autoFilter ref="A'.(int)$sh['filter'].':'.self::col(count($sh['cols'])-1).count($sh['rows']).'"/>' : '')
             . ($merge ? "<mergeCells>$merge</mergeCells>" : '')
             . '<pageMargins left="0.5" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
     }
@@ -126,16 +127,16 @@ final class Xlsx
         $center = '<alignment horizontal="center" vertical="center" wrapText="1"/>';
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.###"/><numFmt numFmtId="165" formatCode="#,##0.00"/></numFmts>'
+            . '<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.###"/><numFmt numFmtId="165" formatCode="#,##0.00"/><numFmt numFmtId="166" formatCode="#,##0.######"/></numFmts>'
             . '<fonts count="4"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="13"/><name val="Arial"/></font>'
             . '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font></fonts>'
-            . '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+            . '<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FF1F6FEB"/></patternFill></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FFEAF1FD"/></patternFill></fill>'
-            . '<fill><patternFill patternType="solid"><fgColor rgb="FFF3F5F8"/></patternFill></fill></fills>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FFF3F5F8"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2BD"/></patternFill></fill></fills>'
             . "<borders count=\"2\"><border><left/><right/><top/><bottom/><diagonal/></border>$b</borders>"
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="10">'
+            . '<cellXfs count="11">'
             . $xf(0, 0, 0, 1)                      // 0 обычный
             . $xf(0, 1, 0, 0)                      // 1 заголовок
             . $xf(0, 2, 2, 1, $center)             // 2 шапка
@@ -146,6 +147,7 @@ final class Xlsx
             . $xf(0, 3, 0, 1)                      // 7 жирный
             . $xf(165, 3, 4, 1)                    // 8 итог-деньги
             . $xf(0, 0, 0, 1, '<alignment vertical="top" wrapText="1"/>') // 9 перенос
+            . $xf(166, 0, 5, 1)                    // 10 price entry (yellow)
             . '</cellXfs></styleSheet>';
     }
 
@@ -162,7 +164,7 @@ final class Xlsx
     }
 
     /** Прочитать первый лист .xlsx как массив строк (значения — строки). */
-    public static function read(string $path): array
+    public static function read(string $path, ?int $maxRows=null, ?int $maxCols=null): array
     {
         $zip = new \ZipArchive();
         if ($zip->open($path) !== true) throw new HttpException('Файл не похож на Excel (.xlsx)', 422);
@@ -194,11 +196,13 @@ final class Xlsx
         $sx = simplexml_load_string($xml, \SimpleXMLElement::class, LIBXML_NONET);
         $rows = [];
         foreach ($sx->sheetData->row as $row) {
+            if ($maxRows!==null && count($rows)>=$maxRows) throw new HttpException('Слишком много строк в Excel',422);
             $line = [];
             foreach ($row->c as $c) {
                 preg_match('/^([A-Z]+)/', (string)$c['r'], $m);
                 $idx = 0;
                 foreach (str_split($m[1] ?? 'A') as $ch) $idx = $idx * 26 + (ord($ch) - 64);
+                if ($maxCols!==null && ($idx<1 || $idx>$maxCols)) throw new HttpException('Слишком много колонок в Excel',422);
                 $t = (string)$c['t'];
                 $v = $t === 's' ? ($shared[(int)$c->v] ?? '') : ($t === 'inlineStr' ? (string)$c->is->t : (string)$c->v);
                 $line[$idx - 1] = $v;

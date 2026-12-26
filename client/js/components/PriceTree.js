@@ -4,6 +4,8 @@ import {api} from '../api.js';
 import {can} from '../auth.js';
 import {ROLES,lookups,loadLookups} from '../lookups.js';
 import SupplierPick,{SupplierNew,supplierList} from './SupplierPick.js';
+import PriceImport from './PriceImport.js';
+import UnifiedPriceTransfer from './UnifiedPriceTransfer.js';
 
 // Таблицы прайса, у строк которых есть свой поставщик
 const SUP_TABLES=new Set(['articles','glass','reinf_catalog','hw_articles','hardware']);
@@ -12,15 +14,17 @@ const role=new Map(ROLES.map(x=>[x.v,x.t]));
 const norm=x=>String(x||'').toLowerCase().replace(/ё/g,'е').trim();
 const collator=new Intl.Collator('ru',{numeric:true});
 const label=x=>x||'Общие';
-const tables=['systems','articles','reinf_catalog','hw_catalogs','hw_articles','glass','hw_kits','hw_options','colors','acc_colors','coatings','mosq_meshes','install_services','glass_bars','glass_options','hardware','hw_items'];
+const tables=['mount_fixings','seam_layers','kit_rules','systems','articles','reinf_catalog','hw_catalogs','hw_articles','glass','hw_kits','hw_options','colors','acc_colors','coatings','mosq_meshes','install_services','glass_bars','glass_options','hardware','hw_items'];
 function mapPrices(data,rules){
   const rows=[];
   const index=t=>new Map((data[t]||[]).map(r=>[+r.id,r]));
   const systems=index('systems'),hw=index('hw_catalogs'),sets=index('hardware');
+  const mounting=new Set([...(data.mount_fixings||[]).flatMap(r=>[r.article_id,r.add_article_id]),...(data.seam_layers||[]).map(r=>r.article_id),...(data.kit_rules||[]).filter(r=>r.cond==='install').map(r=>r.article_id)].filter(Boolean).map(Number));
   for(const t of tables)for(const r of data[t]||[]){
     const add=(path,field='price',unit=r.unit||'шт',note='',currency=r.currency||'KZT',name=r.name)=>{
       const slat=t==='glass' && r.category==='Ламбри';
-      const sku=slat?r.formula:r.sku||r.code||'';
+      const sku=t==='glass'?r.formula||'':r.sku||r.code||'';
+      unit=unit||'шт';
       if(slat)unit='м';
       const key=t+':'+r.id+':'+field;
       const rule=rules.get(key)||{},original=path;
@@ -28,14 +32,15 @@ function mapPrices(data,rules){
       rows.push({original,record:r,rule,eligible:t!=='systems'&&unit!=='%',key,t,id:r.id,field,path,sku,name,unit,note,currency,off:r.active==0,slat,value:slat?+r[field]/10:r[field],
         search:norm([...path,sku,name,note,r.formula].join(' '))});
     };
-    if(t==='systems'&&r.material==='alu')add(['Алюминий','Цена за кг'],'price_kg','кг','Базовая цена системы',r.price_kg_cur||'KZT');
+    if(t==='systems'&&r.material==='alu')add(['Профильные системы','Алюминий',label(r.brand),r.name],'price_kg','кг','Базовая цена системы',r.price_kg_cur||'KZT');
     if(t==='articles'&&!r.reinf_cat_id){
       const s=systems.get(+r.system_id), k=r.role||'', type=role.get(k)||k;
       let group=k.startsWith('reinf_')?'Армирование':k==='addon'?'Доборы и соединители':
         k.startsWith('seal')?'Уплотнители':k.startsWith('mosq')?'Москитные сетки':
+        mounting.has(+r.id)?'Монтаж':/^(spacer|igu_)/.test(k)?'Заполнения':
         /^(sill|drip|slope)/.test(k)?'Подоконники и откосы':k==='kit'?'Комплектующие':
-        s?(s.material==='alu'?'Алюминий':'ПВХ'):label(r.category);
-      const path=s?[group,label(s.brand),s.name]:[group,type||'Общие'];
+        s?'Профильные системы':label(r.category||'Комплектующие');
+      const path=group==='Профильные системы'&&s?[group,s.material==='alu'?'Алюминий':'ПВХ',label(s.brand),s.name]:group==='Монтаж'?[group,'Материалы']:group==='Заполнения'?[group,'Материалы стеклопакетов']:s?[group,label(s.brand),s.name]:[group,type||'Общие'];
       add(path,'price',r.unit,[type,s?.material==='alu'&&+r.weight_kg_m>0&&+s.price_kg>0?'При нуле — расчёт по массе':''].filter(Boolean).join(' · '));
     }
     if(t==='reinf_catalog')add(['Армирование','Каталог металла'],'price','м','Для всех привязанных систем',r.currency||'KZT',[r.code,r.shape,r.dims,r.thickness_mm+' мм'].filter(Boolean).join(' · '));
@@ -67,14 +72,14 @@ function mapPrices(data,rules){
   return rows.sort((a,b)=>collator.compare(a.path.join('/'),b.path.join('/'))||collator.compare(a.sku,b.sku)||collator.compare(a.name,b.name));
 }
 export default {
- components:{ProplexViewer,SupplierPick,SupplierNew},
+ components:{ProplexViewer,SupplierPick,SupplierNew,PriceImport,UnifiedPriceTransfer},
  props:{jump:Object},
  emits:['saved'],
  template:`
  <div class="price-tree">
    <div class="pt-search">
     <button class="btn btn--ghost btn--xs pt-fold" type="button" @click="foldersOpen=!foldersOpen" :aria-expanded="foldersOpen">{{foldersOpen?'Скрыть папки':'Папки'}}</button>
-    <input type="search" v-model="q" placeholder="Найти по названию, бренду, артикулу" aria-label="Поиск по всем папкам">
+    <input type="search" v-model="q"  :placeholder="path.length?'Поиск в группе':'Поиск по артикулу или названию'" aria-label="Поиск позиций">
     <label><input type="checkbox" v-model="active"> Только активные</label>
     <label><input type="checkbox" v-model="zero"> Без цены</label>
     <select v-model="sup" class="pt-supflt" aria-label="Поставщик" title="Показать позиции одного поставщика">
@@ -82,6 +87,7 @@ export default {
       <option v-for="s in supList" :key="s.id" :value="s.id">{{s.name}}</option>
     </select>
     <button class="btn btn--ghost btn--xs" @click="reset">Сбросить</button>
+    <div v-if="canTransfer" class="pt-transfer"><button class="btn btn--xs" :disabled="!exportRows.length||!transferReady" @click="transfer='export'">↓ Выгрузить Excel</button><button class="btn btn--ghost btn--xs" :disabled="!transferReady" @click="transfer='import'">↑ Загрузить Excel</button><button class="btn btn--ghost btn--xs" :disabled="!transferReady" @click="externalImport=true" title="Прайс произвольного формата от поставщика">Другой прайс</button></div>
    </div>
    <p v-if="error" class="alert alert--error" role="alert">{{error}} <button type="button" class="link-btn" @click="error='';saveFailed=false">Понятно</button></p>
    <p v-if="loading" class="muted">Загрузка справочников…</p>
@@ -173,8 +179,10 @@ export default {
   </form>
  </dialog>
  <supplier-new ref="supNew"/>
+ <unified-price-transfer v-if="transfer" :mode="transfer" :rows="exportRows" :context="exportContext" :unavailable="filtered.length-exportRows.length" @close="transfer=''" @done="afterImport"/>
+ <price-import v-if="externalImport" @close="externalImport=false" @done="afterImport"/>
  </div>`,
- data:()=>({busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,sup:'',supBusy:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false}),
+ data:()=>({busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,sup:'',supBusy:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false,transfer:'',externalImport:false,complete:false}),
  async mounted(){
    await this.reload();
    if(!this.jump)return;
@@ -193,7 +201,7 @@ export default {
  },
  methods:{
  async reload(){
-   this.loading=true;this.error="";this.msg="";
+   this.loading=true;this.complete=false;this.error="";this.msg="";
    if(!can('cost')){this.error='Для просмотра закупочных цен нужно право на себестоимость.';this.loading=false;return;}
    const data={},failed=[];
    for(let i=0;i<tables.length;i+=4)await Promise.all(tables.slice(i,i+4).map(async t=>{
@@ -202,9 +210,10 @@ export default {
    this.source=data;this.ready=false;
    try{await loadLookups('suppliers');}catch{failed.push('поставщики');}
    try{await this.loadRules();}catch{failed.push('коэффициенты');}
-   this.rebuild();this.loading=false;
+   this.rebuild();this.loading=false;this.complete=!failed.length;
    if(failed.length)this.error='Не загружены справочники — '+failed.join(', ');
  },
+ async afterImport(){await this.reload();this.$emit('saved');},
  async loadRules(){this.rules=new Map((await api.priceRules()).data.map(r=>[r.price_key,r]));this.ready=true;},
  rebuild(){this.rows=mapPrices(this.source,this.rules);},
  show(form){this.form=form;this.failure='';this.$refs.card.showModal();this.$refs.card.scrollTop=0;},
@@ -332,6 +341,10 @@ export default {
    }
  },
  computed:{
+   canTransfer(){return can('catalog')&&can('cost')},
+   transferReady(){return this.complete&&!this.loading&&!this.pending.size&&!this.supBusy&&!this.busy},
+   exportRows(){return this.filtered.filter(r=>r.t!=='systems'||can('rules'))},
+   exportContext(){return [this.path.join(' › ')||'Все группы',this.sup==='none'?'Без поставщика':this.sup!==''?this.supName(this.sup):'',this.q?'Поиск: '+this.q:'',this.active?'Только активные':'',this.zero?'Без цены':''].filter(Boolean).join(' · ')},
    visible(){return this.filtered.slice(this.page*60,this.page*60+60)},
    current(){return this.visible.find(x=>x.key===this.selected)||this.visible[0]},
    photo(){const r=this.current;return r?materialPhoto(r.sku,false,r.name,r.record.slot):{}},
@@ -357,5 +370,5 @@ export default {
      return [...result.values()];
    }
  },
- watch:{q(){this.choose([]);},active(){this.choose([]);},zero(){this.choose([]);},sup(){this.choose([]);},pages(n){this.page=Math.max(0,Math.min(n-1,this.page));}},
+ watch:{q(){this.page=0;},active(){this.page=0;},zero(){this.page=0;},sup(){this.page=0;},pages(n){this.page=Math.max(0,Math.min(n-1,this.page));}},
 };

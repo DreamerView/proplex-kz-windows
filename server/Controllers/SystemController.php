@@ -200,6 +200,7 @@ final class SystemController
         $q = Database::pdo()->prepare('SELECT entity FROM ' . Database::table('audit') . ' WHERE id = ?');
         $q->execute([(int)$p['id']]);
         $entity = (string)$q->fetchColumn();
+        if ($entity === 'unified_prices') return UnifiedPriceController::undo((int)$p['id']);
         Auth::need(...AdminController::capsFor($entity));
         return Audit::undo((int)$p['id']);
     }

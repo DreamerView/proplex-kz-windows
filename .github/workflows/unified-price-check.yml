@@ -1,0 +1,23 @@
+name: Unified price checks
+on:
+  push:
+    branches: [price-unified-v270]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax and Excel round trip
+        run: |
+          php -v
+          php -l server/Controllers/UnifiedPriceController.php
+          php -l server/Xlsx.php
+          php -l server/Controllers/SystemController.php
+          php -l server/Http.php
+          php -l api/index.php
+          php tests/unified_price.php
+      - name: JavaScript syntax
+        run: |
+          for f in client/js/components/UnifiedPriceTransfer.js client/js/components/PriceTree.js client/js/api.js; do node --input-type=module --check < "$f"; done

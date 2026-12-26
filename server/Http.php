@@ -71,7 +71,7 @@ final class Router
 {
     private array $routes = [];
     /** Записи по этим адресам справочник конструктора не меняют — его кэш не сбрасывается (см. KEEP_CATALOG в client/js/api.js). */
-    private const KEEP_CATALOG = '#^/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files|hw-kits/\d+/(?:try|coverage)|hardware/\d+/preview|prices/parse|system/backup|dealers?|order-kit|kit-picking|kit-articles)(/|$)#';
+    private const KEEP_CATALOG = '#^/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files|hw-kits/\d+/(?:try|coverage)|hardware/\d+/preview|prices/parse|prices/unified/(?:export|preview)|system/backup|dealers?|order-kit|kit-picking|kit-articles)(/|$)#';
 
     /** {id} — число, остальные {param} — латиница/подчёркивание. */
     /** caps — право на маршрут: «orders|orders.view» — любое из; пусто — любой вошедший. */

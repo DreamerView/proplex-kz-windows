@@ -16,6 +16,7 @@ use App\Controllers\HwKitController;
 use App\Controllers\HealthController;
 use App\Controllers\ObjectController;
 use App\Controllers\PriceController;
+use App\Controllers\UnifiedPriceController;
 use App\Controllers\ProductionController;
 use App\Controllers\PurchaseController;
 use App\Controllers\StockController;
@@ -122,6 +123,9 @@ $router->add('POST', '/hw-kits/{id}/coverage', HwKitController::coverage(...), '
 $router->add('POST', '/hw-kits/{id}/copy', HwKitController::copy(...), 'catalog');
 
 // Прайс номенклатуры: выгрузить / загрузить Excel; назначить поставщика отмеченным
+$router->add('POST', '/prices/unified/export', UnifiedPriceController::export(...), 'catalog');
+$router->add('POST', '/prices/unified/preview', UnifiedPriceController::preview(...), 'catalog');
+$router->add('POST', '/prices/unified/apply', UnifiedPriceController::apply(...), 'catalog');
 $router->add('GET', '/prices/rules', PriceController::rules(...), 'catalog');
 $router->add('POST', '/prices/rules', PriceController::setRules(...), 'catalog');
 $router->add('GET', '/prices/export', PriceController::export(...), 'catalog');

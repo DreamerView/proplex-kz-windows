@@ -66,7 +66,7 @@ function unauthorized() {
 let catP = null;
 let catAt = 0;
 // Записи, которые справочников не меняют, — не сбрасывают их (остальные: /admin, прайсы, базы, вход, права… — сбрасывают)
-const KEEP_CATALOG = /^\/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files|hw-kits\/\d+\/(?:try|coverage)|hardware\/\d+\/preview|prices\/parse|system\/backup|dealers?|order-kit|kit-picking|kit-articles)(\/|\?|$)/;
+const KEEP_CATALOG = /^\/(calc|calculations|orders|order-costs|order-events|payments|clients|documents|jobs|me|hr|training|shop|stock|remnants|purchase-orders|files|hw-kits\/\d+\/(?:try|coverage)|hardware\/\d+\/preview|prices\/parse|prices\/unified\/(?:export|preview)|system\/backup|dealers?|order-kit|kit-picking|kit-articles)(\/|\?|$)/;
 /** Справочник дилера (без цен, /dealer/catalog) — свой общий ответ на 5 минут, сбрасывается вместе с обычным. */
 let dcatP = null;
 let dcatAt = 0;
@@ -277,6 +277,9 @@ export const api = {
   jobSheets: (id) => request('GET', `/jobs/${id}/sheets`),
   labelsPrinted: (id, data) => request('POST', `/jobs/${id}/labels/printed`, data), // {kind, size, marks, at} → {at, at_text, at_short}
 
+  unifiedPriceExport: (data) => request('POST', '/prices/unified/export', data),
+  unifiedPricePreview: (data) => request('POST', '/prices/unified/preview', data),
+  unifiedPriceApply: (data) => request('POST', '/prices/unified/apply', data),
   priceRules: () => request('GET', '/prices/rules'),
   setPriceRules: (data) => request('POST', '/prices/rules', data),
   pricesImport: (data) => request('POST', '/prices/import', data),

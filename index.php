@@ -53,7 +53,7 @@ $shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_
 <?php else: ?>
   <link rel="stylesheet" href="<?= $v ?>/client/css/staff.css">
   <link rel="stylesheet" href="<?= $v ?>/client/css/control.css">
-  <link rel="stylesheet" href="<?= $v ?>/client/css/production.css">
+  <link rel="stylesheet" href="<?= $v ?>/client/css/production.css?rev=<?= substr(hash_file('sha256', __DIR__ . '/client/css/production.css') ?: $ver, 0, 12) ?>">
   <script>try { var t = localStorage.getItem('ui.theme'); if (t === 'apple') localStorage.removeItem('ui.theme'); else if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
 <?php endif; ?>
   <script type="importmap">

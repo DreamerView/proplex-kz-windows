@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const code=await readFile(new URL('../client/js/specMaterial.js',import.meta.url),'utf8');
-const {materialRef,materialPriceField,materialKey,catalogPhotoUrl}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {materialRef,materialPriceField,materialKey,catalogPhotoUrl,displayMaterialSku}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const row={sku:'XYZ',src:{type:'article',id:14,to:{t:'articles',id:14,f:'price',k:500,cur:'USD'}}};
 assert.deepEqual(materialRef(row),{table:'articles',id:14});
 assert.equal(materialPriceField(row),'price');
@@ -17,3 +17,21 @@ assert.equal(catalogPhotoUrl(row,{'articles:14':'123'}),'/api/material-cards/art
 assert.equal(catalogPhotoUrl(row,{'articles:15':'123'}),'');
 assert.equal(catalogPhotoUrl({...row,differentMaterials:true},{'articles:14':'123'}),'');
 console.log('13 проверок идентичности материалов пройдены');
+
+const direct={t:'reinf_catalog',id:5,field:'price',sku:'207'};
+assert.deepEqual(materialRef(direct),{table:'reinf_catalog',id:5});
+assert.equal(materialPriceField(direct),'price');
+assert.equal(displayMaterialSku(direct,{'reinf_catalog:5':'MET-207'}),'MET-207');
+assert.equal(displayMaterialSku(direct,{'reinf_catalog:6':'wrong'}),'207');
+for(const t of ['hw_items','hw_options','glass_bars','glass_options','mosq_meshes','colors','acc_colors','coatings','install_services'])
+  assert.deepEqual(materialRef({t,id:11}),{table:t,id:11});
+assert.equal(materialRef({t:'systems',id:1}),null);
+assert.equal(materialRef({t:'hardware',id:1}),null);
+const mesh={sku:'mesh',src:{type:'labor',id:0,to:{t:'mosq_meshes',id:4,f:'price_m2'}}};
+assert.deepEqual(materialRef(mesh),{table:'mosq_meshes',id:4});
+assert.equal(materialPriceField(mesh),'price_m2');
+assert.equal(materialRef({...mesh,differentTargets:true}),null);
+assert.equal(materialRef({...mesh,differentMaterials:true}),null);
+assert.equal(materialRef({src:{type:'labor',id:0,to:{t:'settings',id:11,f:'value'}}}),null);
+assert.equal(materialRef({src:{type:'labor',id:0,to:{t:'glass_bars',id:11,f:'cross_price'}}}),null);
+console.log('Additional material-card identities and article aliases passed');

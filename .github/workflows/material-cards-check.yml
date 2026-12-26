@@ -1,0 +1,42 @@
+name: Check extended material cards
+on:
+  push:
+    branches: [material-cards-v273]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: testpass
+          MYSQL_DATABASE: material_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -ptestpass" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Material identity and syntax
+        run: |
+          for f in client/js/specMaterial.js client/js/components/MaterialCard.js client/js/components/PriceTree.js client/js/views/ConstructorView.js; do node --input-type=module --check < "$f"; done
+          php -l server/Controllers/MaterialCardController.php
+          php tests/material_skus.php
+          node tests/spec_material.mjs
+          node --experimental-default-type=module --test tests/hardware_choice.mjs
+      - name: Compile modified Vue templates
+        run: |
+          npm install --no-save --ignore-scripts @vue/compiler-dom@3.5.13
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {compile} from '@vue/compiler-dom';
+          import assert from 'node:assert/strict';
+          for(const path of ['client/js/views/ConstructorView.js','client/js/components/MaterialCard.js','client/js/components/PriceTree.js']){
+            const source=fs.readFileSync(path,'utf8');
+            const templates=[...source.matchAll(/template:\s*`([\s\S]*?)`/g)];
+            assert.ok(templates.length);
+            for(const m of templates){const template=Function('return `'+m[1]+'`')();compile(template,{mode:'module'});}
+          }
+          NODE

@@ -1,4 +1,6 @@
 import {materialPhoto} from '../materialPhoto.js';
+import MaterialCard from './MaterialCard.js';
+import {materialRef,displayMaterialSku} from '../specMaterial.js';
 import ProplexViewer from './ProplexViewer.js';
 import {api} from '../api.js';
 import {can} from '../auth.js';
@@ -15,7 +17,7 @@ const norm=x=>String(x||'').toLowerCase().replace(/ё/g,'е').trim();
 const collator=new Intl.Collator('ru',{numeric:true});
 const label=x=>x||'Общие';
 const tables=['mount_fixings','seam_layers','kit_rules','systems','articles','reinf_catalog','hw_catalogs','hw_articles','glass','hw_kits','hw_options','colors','acc_colors','coatings','mosq_meshes','install_services','glass_bars','glass_options','hardware','hw_items'];
-function mapPrices(data,rules){
+function mapPrices(data,rules,aliases={}){
   const rows=[];
   const index=t=>new Map((data[t]||[]).map(r=>[+r.id,r]));
   const systems=index('systems'),hw=index('hw_catalogs'),sets=index('hardware');
@@ -23,14 +25,15 @@ function mapPrices(data,rules){
   for(const t of tables)for(const r of data[t]||[]){
     const add=(path,field='price',unit=r.unit||'шт',note='',currency=r.currency||'KZT',name=r.name)=>{
       const slat=t==='glass' && r.category==='Ламбри';
-      const sku=t==='glass'?r.formula||'':r.sku||r.code||'';
+      const technicalSku=t==='glass'?r.formula||'':r.sku||r.code||'';
+      const sku=displayMaterialSku({t,id:r.id,sku:technicalSku},aliases);
       unit=unit||'шт';
       if(slat)unit='м';
       const key=t+':'+r.id+':'+field;
       const rule=rules.get(key)||{},original=path;
       if(rule.folder)path=rule.folder.split(' › ');
-      rows.push({original,record:r,rule,eligible:t!=='systems'&&unit!=='%',key,t,id:r.id,field,path,sku,name,unit,note,currency,off:r.active==0,slat,value:slat?+r[field]/10:r[field],
-        search:norm([...path,sku,name,note,r.formula].join(' '))});
+      rows.push({original,record:r,rule,eligible:t!=='systems'&&unit!=='%',key,t,id:r.id,field,path,sku,technicalSku,name,unit,note,currency,off:r.active==0,slat,value:slat?+r[field]/10:r[field],
+        search:norm([...path,sku,technicalSku,name,note,r.formula].join(' '))});
     };
     if(t==='systems'&&r.material==='alu')add(['Профильные системы','Алюминий',label(r.brand),r.name],'price_kg','кг','Базовая цена системы',r.price_kg_cur||'KZT');
     if(t==='articles'&&!r.reinf_cat_id){
@@ -72,7 +75,7 @@ function mapPrices(data,rules){
   return rows.sort((a,b)=>collator.compare(a.path.join('/'),b.path.join('/'))||collator.compare(a.sku,b.sku)||collator.compare(a.name,b.name));
 }
 export default {
- components:{ProplexViewer,SupplierPick,SupplierNew,PriceImport,UnifiedPriceTransfer},
+ components:{MaterialCard,ProplexViewer,SupplierPick,SupplierNew,PriceImport,UnifiedPriceTransfer},
  props:{jump:Object},
  emits:['saved'],
  template:`
@@ -104,7 +107,7 @@ export default {
       <span>{{current.name}}</span>
       <img v-if="photo.src" :src="photo.src" :alt="photo.kind">
       <small>{{photo.src?photo.kind:'Чертёж не загружен'}}</small>
-      <proplex-viewer v-if="photo.model" :key="current.key" :sku="current.sku" :name="current.name"/>
+      <proplex-viewer v-if="photo.model" :key="current.key" :sku="current.technicalSku" :name="current.name"/>
     </aside></div>
     <section class="pt-grid">
       <div class="pt-top"><b>{{path.join(' › ')||'Все позиции'}} · {{filtered.length}}</b>
@@ -112,15 +115,16 @@ export default {
       </div>
       <div class="pt-tools">
        <button @click="edit(null)" :disabled="!ready">＋ Добавить товар</button>
-       <button :disabled="!current" @click="edit(current)">Изменить</button>
+       <button :disabled="!current" @click="openCard(current)">Изменить</button>
+       <button v-if="current&&cardSupported(current)" @click="edit(current)" title="Единица, группа, активность и коэффициент">Настройки прайса</button>
        <button :disabled="!path.length||!groupRows.length||!ready" @click="groupEdit" title="Выберите папку слева">% Наценка группы</button>
        <button v-if="canSup" :disabled="!supRows.length||(!path.length&&!q&&!sup)" @click="supGroup" title="Выберите папку слева или найдите позиции — поставщик назначится всем показанным">⇄ Поставщик группы</button>
        <button @click="reload" :disabled="!!pending.size">↻ Обновить</button>
       </div>
       <div class="pt-scroll">
        <table><thead><tr><th>Артикул</th><th>Наименование</th><th class="pt-c-sup">Поставщик</th><th class="pt-c-unit">Ед.</th><th class="pt-c-k">Коэф.</th><th>Цена</th></tr></thead>
-       <tbody><tr v-for="r in visible" :key="r.key" :class="{picked:current?.key===r.key}" @click="selected=r.key" @dblclick="edit(r)">
-         <td>{{r.sku||'—'}}</td><td><button class="pt-edit" @click.stop="edit(r)" title="Карточка товара">{{r.name}}</button> <strong v-if="r.off">Отключено</strong>
+       <tbody><tr v-for="r in visible" :key="r.key" :class="{picked:current?.key===r.key}" @click="selected=r.key" @dblclick="openCard(r)">
+         <td :title="r.technicalSku!==r.sku?'Технический код: '+r.technicalSku:''">{{r.sku||'—'}}</td><td><button class="pt-edit" @click.stop="openCard(r)" title="Карточка товара">{{r.name}}</button> <strong v-if="r.off">Отключено</strong>
          <small>{{[...r.path.slice(path.length),r.note].filter(Boolean).join(' · ')}}</small></td>
          <td class="pt-c-sup" @click.stop @dblclick.stop>
           <select v-if="supCan(r)" class="pt-sup" :class="{'is-none':!supOf(r),'is-cat':supFromCat(r)}" :value="r.record.supplier_id??''" :disabled="!canSup||supBusy" :title="supFromCat(r)?'Как у каталога фурнитуры. Выберите, чтобы задать товару своего поставщика':'Поставщик позиции'" @change="setSup(r,$event.target)">
@@ -178,11 +182,12 @@ export default {
    <div class="pt-tools"><button :disabled="busy">Сохранить</button><button type="button" :disabled="busy" @click="$refs.card.close()">Отмена</button></div>
   </form>
  </dialog>
+ <material-card v-if="cardRow" :row="cardRow" @close="cardRow=null" @saved="cardSaved"/>
  <supplier-new ref="supNew"/>
  <unified-price-transfer v-if="transfer" :mode="transfer" :rows="exportRows" :context="exportContext" :unavailable="filtered.length-exportRows.length" @close="transfer=''" @done="afterImport"/>
  <price-import v-if="externalImport" @close="externalImport=false" @done="afterImport"/>
  </div>`,
- data:()=>({photoIndex:{},busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,sup:'',supBusy:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false,transfer:'',externalImport:false,complete:false}),
+ data:()=>({photoIndex:{},aliases:{},cardRow:null,busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,sup:'',supBusy:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false,transfer:'',externalImport:false,complete:false}),
  async mounted(){
    await this.reload();
    if(!this.jump)return;
@@ -190,7 +195,7 @@ export default {
    const {sku,key}=this.jump;
    this.q=sku||'';
    await this.$nextTick();
-   const hits=this.filtered.filter(r=>key?r.key===key:r.sku===sku);
+   const hits=this.filtered.filter(r=>key?r.key===key:r.sku===sku||r.technicalSku===sku);
    if(hits.length!==1){this.msg='Выберите нужный артикул и проверьте его группу.';return;}
    this.selected=hits[0].key;
    this.page=Math.floor(this.filtered.indexOf(hits[0])/60);
@@ -208,7 +213,7 @@ export default {
      try{data[t]=(await api.adminList(t)).data;}catch(e){failed.push(t);}
    }));
    this.source=data;this.ready=false;
-   try{this.photoIndex=(await api.materialPhotoIndex()).data||{};}catch{this.photoIndex={};}
+   try{const r=await api.materialPhotoIndex();this.photoIndex=r.data||{};this.aliases=r.aliases||{};}catch{this.photoIndex={};this.aliases={};}
    try{await loadLookups('suppliers');}catch{failed.push('поставщики');}
    try{await this.loadRules();}catch{failed.push('коэффициенты');}
    this.rebuild();this.loading=false;this.complete=!failed.length;
@@ -216,7 +221,10 @@ export default {
  },
  async afterImport(){await this.reload();this.$emit('saved');},
  async loadRules(){this.rules=new Map((await api.priceRules()).data.map(r=>[r.price_key,r]));this.ready=true;},
- rebuild(){this.rows=mapPrices(this.source,this.rules);},
+ rebuild(){this.rows=mapPrices(this.source,this.rules,this.aliases);},
+ cardSupported(r){return !!materialRef(r);},
+ openCard(r){if(!r||this.form||this.cardRow||this.pending.size||this.supBusy)return;this.selected=r.key;if(this.cardSupported(r)&&this.canTransfer)this.cardRow=r;else this.edit(r);},
+ async cardSaved(){this.cardRow=null;await this.reload();this.msg='✓ Карточка сохранена';this.$emit('saved');},
  show(form){this.form=form;this.failure='';this.$refs.card.showModal();this.$refs.card.scrollTop=0;},
  groupEdit(){this.show({group:true,keys:this.groupRows.map(r=>r.key),factor:''});},
  // ----- Поставщик: у строки, у всей папки и в карточке -----
@@ -348,7 +356,7 @@ export default {
    exportContext(){return [this.path.join(' › ')||'Все группы',this.sup==='none'?'Без поставщика':this.sup!==''?this.supName(this.sup):'',this.q?'Поиск: '+this.q:'',this.active?'Только активные':'',this.zero?'Без цены':''].filter(Boolean).join(' · ')},
    visible(){return this.filtered.slice(this.page*60,this.page*60+60)},
    current(){return this.visible.find(x=>x.key===this.selected)||this.visible[0]},
-   photo(){const r=this.current;if(!r)return {};const orig=materialPhoto(r.sku,false,r.name,r.record.slot);const rev=this.photoIndex[r.t+':'+r.id];return rev?{...orig,src:'/api/material-cards/'+r.t+'/'+r.id+'/photo?v='+encodeURIComponent(rev),kind:'Фото из справочника'}:orig},
+   photo(){const r=this.current;if(!r)return {};const orig=materialPhoto(r.technicalSku,false,r.name,r.record.slot);const rev=this.photoIndex[r.t+':'+r.id];return rev?{...orig,src:'/api/material-cards/'+r.t+'/'+r.id+'/photo?v='+encodeURIComponent(rev),kind:'Фото из справочника'}:orig},
    paths(){return [...new Set(this.rows.map(r=>r.path.join(' › ')))]},
    groupRows(){return this.filtered.filter(r=>r.eligible)},
    found(){

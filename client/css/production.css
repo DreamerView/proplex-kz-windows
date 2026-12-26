@@ -10,6 +10,8 @@
   .prod-late{background:none;color:var(--c-danger);border:1px solid var(--c-border);border-radius:5px;padding:3px 7px;font-size:12px;cursor:pointer}
   .prod-late[aria-pressed=true]{border-color:var(--c-danger);background:var(--c-surface-2)}
   .prod-hidden{visibility:hidden}
+  .desk-modal .prod-check{display:flex;align-items:center;gap:8px;padding:6px 4px;flex-direction:row}
+  .desk-modal :is(.prod-check,.prod-packrow) input[type="checkbox"]{appearance:auto;flex:0 0 16px;width:16px!important;min-width:16px;max-width:16px;height:16px!important;padding:0;margin:0;accent-color:var(--c-primary)}
   .prod-sort{display:grid;gap:4px;font-size:12px}
   .prod-sort select,.prod-boardbar select,.prod-boardbar input{font:inherit;color:var(--c-text);background:var(--c-surface);border:1px solid var(--c-border);border-radius:6px;min-height:30px;padding:4px 7px}
   .prod-joblist.card{padding:0;box-shadow:none;overflow:hidden}
@@ -17,6 +19,8 @@
   .prod-joblist .jl-row{cursor:pointer;min-height:37px}
   .prod-joblist .jl-row .jl-job a{color:var(--c-primary);text-decoration:none}
   .prod-joblink:hover{text-decoration:underline!important}
+  .prod-joblist .jl-row .jl-due{min-width:0;white-space:normal;overflow-wrap:anywhere}
+  .prod-joblist .jl-row .jl-due b,.prod-joblist .jl-row .jl-due small{white-space:normal;max-width:100%}
   .prod-joblist .jl-row .jl-due.is-late b{color:var(--c-danger)}
   .prod-joblist .jl-row .jl-due.is-today b{color:var(--c-warn)}
   .prod-joblist .jl-row .jl-date{white-space:normal}
@@ -61,6 +65,11 @@
   .prod-boardcount b{color:var(--c-text)}
   .prod-boardbar input{width:min(215px,100%)}
   .prod-boardbar .desk-clear{font-size:20px;line-height:1;width:26px;height:30px;background:none;border:0;color:var(--c-muted);cursor:pointer}
+  .prod-board .table-wrap{overflow-x:auto}
+  .prod-board .table{width:100%;table-layout:fixed;min-width:780px}
+  .prod-board.jv-board--many .table{min-width:1050px}
+  .prod-board .table .jv-done{width:8%}
+  .prod-board .table thead .board__stage{overflow-wrap:anywhere}
   .prod-board .table th+th,.prod-board .table td+td{border-left:1px solid var(--c-border)}
   .prod-board .table .jv-unit{width:27%;min-width:175px}
   .prod-board .jv-unit__in{white-space:normal;width:auto;min-width:0;overflow:visible;overflow-wrap:anywhere;font-size:12px;line-height:1.35}

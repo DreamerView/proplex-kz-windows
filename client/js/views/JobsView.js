@@ -26,14 +26,14 @@ export default {
  <div><header><b>Фильтр заданий</b><button type="button" aria-label="Закрыть" @click="$refs.listFilter.close()">×</button></header>
          <button class="desk-choice" type="button" :class="{ 'is-active': !jf }" @click="jf = ''">Все <i>{{ matched.length }}</i></button>
         <button class="desk-choice" v-for="(t, k) in JOB_NAMES" :key="k" type="button" :class="{ 'is-active': jf === k }" @click="jf = k">{{ t }} <i>{{ counts[k] }}</i></button>
-<label><input type="checkbox" v-model="onlyLate"> Только просроченные</label>
+<label class="prod-check"><input type="checkbox" v-model="onlyLate"> Только просроченные</label>
  <hr><label class="prod-sort">Порядок<select v-model="sort"><option value="recent">Новые сверху</option><option value="due">Ближайший срок сверху</option><option value="oldest">Старые сверху</option></select></label>
 <button type="button" class="btn btn--sm" @click="$refs.listFilter.close()">Готово</button>
  </div>
 </dialog>
         <button class="btn" @click="openCreate">{{ creating ? 'Отмена' : '+ Задание' }}</button>
         <button type="button" class="prod-reload" title="Обновить задания" aria-label="Обновить задания" :disabled="loading" @click="loadJobs"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M16 8a6 6 0 1 0 0 5M16 3v5h-5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <div class="prod-totals" aria-live="polite" v-if="jobs.length || !loading"><span><b>{{shownJobs.length}}</b> заданий</span><span><b>{{totals.units}}</b> изд.</span><span><b>{{m2(totals.area)}}</b> м²</span><button v-if="overdueCount" type="button" class="prod-late" :aria-pressed="onlyLate" @click="onlyLate=!onlyLate;jf=''">{{overdueCount}} просрочено</button></div>
+        <div class="prod-totals" aria-live="polite" v-if="jobs.length || !loading"><span><b>{{shownJobs.length}}</b> {{plural(shownJobs.length, 'задание', 'задания', 'заданий')}}</span><span><b>{{totals.units}}</b> изд.</span><span><b>{{m2(totals.area)}}</b> м²</span><button v-if="overdueCount" type="button" class="prod-late" :aria-pressed="onlyLate" @click="onlyLate=!onlyLate;jf=''">{{overdueCount}} просрочено</button></div>
 <div class="desk-find">
   <input type="search" class="desk-q" v-model.trim="q" placeholder="Задание, заказ, клиент" aria-label="Поиск заданий">
   <button type="button" class="desk-filter" :class="{'is-on':!!(jf || onlyLate || sort !== 'recent')}" :aria-pressed="!!(jf || onlyLate || sort !== 'recent')" title="Фильтр" aria-label="Фильтр" aria-haspopup="dialog" @click="$refs.listFilter.showModal()">
@@ -86,8 +86,8 @@ export default {
           <span class="jl-prog" :title="'Готовность ' + j.pct + '% — доля отмеченных этапов по изделиям'">
             <i class="jl-prog__bar"><i :style="{ width: j.pct + '%' }"></i></i><b>{{ j.pct }}%</b>
           </span>
-          <span class="jl-due" :class="{ 'is-late': j.late, 'is-today': j.today, 'is-none': !j.due_date }" :title="j.due_date ? 'Срок готовности ' + date(j.due_date) : 'Срок готовности не задан'">
-            <template v-if="j.late"><b>просрочено {{ j.lateDays }} дн.</b><small>до {{ date(j.due_date) }}</small></template>
+          <span class="jl-due" :class="{ 'is-late': j.late, 'is-today': j.today, 'is-none': !j.due_date }" :title="j.due_date ? 'Срок готовности ' + date(j.due_date) + (j.late ? ' · просрочено ' + j.lateDays + ' дн.' : '') : 'Срок готовности не задан'">
+            <template v-if="j.late"><b>Проср. {{ j.lateDays }} дн.</b><small>до {{ date(j.due_date) }}</small></template>
             <template v-else-if="j.today"><b>срок сегодня</b></template>
             <template v-else-if="j.due_date">до {{ date(j.due_date) }}</template>
             <template v-else>не задан</template>

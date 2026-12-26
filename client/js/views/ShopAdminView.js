@@ -24,7 +24,7 @@ export default {
   name: 'ShopAdminView',
   components: { EditableTable, SettingsForm },
   template: `
-    <div class="shopadm">
+    <div class="shopadm prod-shop">
       <p v-if="error" class="alert alert--error">{{ error }}</p>
       <template v-if="!d"><div v-if="!error" class="muted">Загрузка…</div></template>
 
@@ -50,8 +50,8 @@ export default {
 
       <template v-else>
         <div class="shopadm-bar">
-          <nav class="tabs tabs--big">
-            <button v-for="t in tabs" :key="t.k" type="button" :class="{ 'is-active': tab === t.k }" @click="tab = t.k">{{ t.t }}<b v-if="t.n" class="shopadm-n">{{ t.n }}</b></button>
+          <nav class="tabs" aria-label="Управление цехом">
+            <button v-for="t in tabs" :key="t.k" type="button" :class="{ 'is-active': tab === t.k }" :aria-pressed="tab === t.k" @click="tab = t.k">{{ t.t }}<b v-if="t.n" class="shopadm-n">{{ t.n }}</b></button>
           </nav>
           <a class="btn btn--sm" href="/shop" target="_blank" rel="noopener">Открыть цех ↗</a>
         </div>
@@ -60,7 +60,7 @@ export default {
         <section v-if="tab === 'live'" class="card">
           <div class="card__head">
             <h3 class="card__title">Сейчас в цеху <small class="muted">· {{ clock }}</small></h3>
-            <button class="btn btn--ghost btn--xs" @click="loadNow">Обновить</button>
+            <button class="btn btn--ghost btn--xs" :disabled="nowBusy" @click="loadNow">{{nowBusy ? 'Обновляем…' : 'Обновить'}}</button>
           </div>
           <div v-if="totals" class="shopadm-tot">
             <span class="is-work"><b>{{ totals.work }}</b> {{ plural(totals.work, 'работает', 'работают', 'работают') }}</span>
@@ -70,7 +70,7 @@ export default {
             <span><b>{{ num(totals.hours, 1) }}</b> ч работы</span>
             <span v-if="totals.amount != null"><b>{{ money(totals.amount) }}</b> по расценкам</span>
           </div>
-          <p v-if="!people.length" class="muted empty">Сегодня в цеху ещё никого не было.</p>
+          <p v-if="!people.length" class="muted empty" role="status">{{nowBusy && !now ? 'Загрузка текущей смены…' : 'Сегодня в цеху ещё никого не было.'}}</p>
           <div v-else class="shopadm-live">
             <div v-for="x in people" :key="x.id" class="shopadm-live__row" :class="'is-' + x.state">
               <span class="shopadm-live__dot"></span>
@@ -84,8 +84,8 @@ export default {
               <span class="shopadm-live__st">{{ liveState(x) }}</span>
             </div>
           </div>
-          <p v-if="now" class="muted small">«На смене» — отметил приход, но сейчас без задания; «ушёл» — отметил уход или закрыл смену на планшете.
-            Время работы — между «Начать» и паузой; забытая работа сама закрывается через 12 часов.</p>
+          <details v-if="now" class="prod-help no-print"><summary>Как учитывается время</summary><p>«На смене» — отметил приход, но сейчас без задания; «ушёл» — отметил уход или закрыл смену на планшете.
+            Время работы — между «Начать» и паузой; забытая работа сама закрывается через 12 часов.</p></details>
         </section>
 
         <!-- Выработка за месяц -->
@@ -97,9 +97,10 @@ export default {
             </div>
             <div class="btn-row">
               <a class="btn btn--ghost btn--sm" :href="csvUrl">Скачать CSV (Excel)</a>
-              <button class="btn btn--ghost btn--sm" @click="print">Печать</button>
+              <button class="btn btn--ghost btn--sm" :disabled="reportBusy || (!rep && !pd)" @click="print">Печать</button>
             </div>
           </div>
+          <p v-if="reportBusy" class="prod-reportbusy" role="status">Загрузка выработки…</p>
           <template v-if="!person">
             <div class="shopadm-report__head">
               <h3 class="card__title">Выработка за {{ monthLabel }}</h3>
@@ -123,8 +124,8 @@ export default {
                 </tbody>
               </table>
             </div>
-            <p class="muted small">Изделие засчитывается тому, кто отметил его на своём участке; расценка — на момент отметки (смена расценки старые отметки не пересчитывает).
-              Часы — время между «Начать» и паузой / «Закончить», не больше 12 часов подряд. Щёлкните сотрудника — все его отметки и работа по дням.</p>
+            <details class="prod-help no-print"><summary>Как начисляется выработка</summary><p>Изделие засчитывается тому, кто отметил его на своём участке; расценка — на момент отметки (смена расценки старые отметки не пересчитывает).
+              Часы — время между «Начать» и паузой / «Закончить», не больше 12 часов подряд. Щёлкните сотрудника — все его отметки и работа по дням.</p></details>
           </template>
           <template v-else-if="pd">
             <div class="shopadm-report__head">
@@ -249,7 +250,7 @@ export default {
     const q = this.$route.query;
     return { d: null, error: '', busy: false, tab: TABS.includes(q.tab) ? q.tab : 'live', month: /^\d{4}-\d{2}$/.test(q.month || '') ? q.month : thisMonth(),
       rep: null, person: null, pd: null, term: { name: '', station: '' }, local: myTerminal(), origin: location.origin, offset: 0, tick: Date.now(), loadedAt: 0, timer: null,
-      now: null, nowAt: 0, nowOff: false, autoBusy: false, saved: false, setKey: 0 };
+      now: null, nowAt: 0, nowOff: false, nowBusy: false, reportBusy: false, reportSeq: 0, autoBusy: false, saved: false, setKey: 0 };
   },
   computed: {
     manage() { return !!this.d?.manage; },
@@ -360,20 +361,21 @@ export default {
     },
     /** Кто сейчас в цеху — лёгкий запрос; сервер без /shop/now (или без права) — общий обзор, как раньше. */
     async loadNow() {
-      this.nowAt = Date.now();
-      if (this.nowOff || typeof api.shopNow !== 'function') { this.nowOff = true; return this.load(); }
+      if (this.nowBusy) return;
+      this.nowBusy = true; this.nowAt = Date.now();
       try {
+        if (this.nowOff || typeof api.shopNow !== 'function') { this.nowOff = true; return await this.load(); }
         const t0 = Date.now();
         const r = await api.shopNow();
-        if (r.on === false) { this.now = null; return this.load(); }
+        if (r.on === false) { this.now = null; return await this.load(); }
         this.now = r;
         this.tick = Date.now(); // свежие данные — со свежим временем
         if (r.now) this.offset = r.now - Math.round((t0 + Date.now()) / 2);
         this.error = '';
       } catch (e) {
-        if ([403, 404].includes(e.status)) { this.nowOff = true; this.now = null; return this.load(); }
+        if ([403, 404].includes(e.status)) { this.nowOff = true; this.now = null; return await this.load(); }
         this.error = e.message;
-      }
+      } finally { this.nowBusy = false; }
     },
     liveState(x) {
       if (x.state === 'work') return 'работает ' + this.since(x.since_ms);
@@ -407,15 +409,26 @@ export default {
     },
     dt(s) { if (!s) return ''; const [d, t] = String(s).split(' '); const [, m, dd] = d.split('-'); return `${dd}.${m} ${t ? t.slice(0, 5) : ''}`; },
     async loadReport() {
+      const seq = ++this.reportSeq, month = this.month, user = this.person?.user_id;
+      this.reportBusy = true; this.rep = null; this.pd = null;
       try {
-        this.rep = await api.shopReport({ month: this.month });
-        if (this.person) this.pd = await api.shopReport({ month: this.month, user: this.person.user_id });
-        this.error = '';
-      } catch (e) { this.error = e.message; }
+        const rep = await api.shopReport({ month });
+        if (seq !== this.reportSeq) return;
+        this.rep = rep;
+        if (user) {
+          const pd = await api.shopReport({ month, user });
+          if (seq === this.reportSeq && this.person?.user_id === user) this.pd = pd;
+        }
+        if (seq === this.reportSeq) this.error = '';
+      } catch (e) { if (seq === this.reportSeq) this.error = e.message; }
+      finally { if (seq === this.reportSeq) this.reportBusy = false; }
     },
     async openPerson(x) {
-      this.person = x; this.pd = null;
-      try { this.pd = await api.shopReport({ month: this.month, user: x.user_id }); } catch (e) { this.error = e.message; }
+      const seq = ++this.reportSeq;
+      this.person = x; this.pd = null; this.reportBusy = true;
+      try { const pd = await api.shopReport({ month: this.month, user: x.user_id }); if (seq === this.reportSeq) this.pd = pd; }
+      catch (e) { if (seq === this.reportSeq) this.error = e.message; }
+      finally { if (seq === this.reportSeq) this.reportBusy = false; }
     },
     print() { window.print(); },
     async toggleStation(w, code) {
@@ -454,3 +467,4 @@ export default {
     },
   },
 };
+

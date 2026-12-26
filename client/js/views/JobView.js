@@ -13,6 +13,7 @@ import { markColors } from '../markColors.js';
 import { DESC } from './OrderView.js';
 import { DRILL_DOC, drillDocPage } from '../drillDoc.js';
 import { glassType, GLASS_TYPES } from '../glassKind.js';
+import { boardUnitMatches } from '../productionNav.js';
 
 /**
  * Задание в цех — одна строка вкладок: Состав · Бланк · Раскрой профиля · Сварка · Фурнитура · Стекло · Сетки · Материалы · Этикетки · Цех.
@@ -26,7 +27,7 @@ const TABS = [
   { k: 'compose', t: 'Состав', pack: true, hint: 'Наряд: изделия с эскизами и свойствами — проверьте перед запуском' },
   { k: 'blank', t: 'Бланк', pack: true, hint: 'Бланк «Задание в цех»: лист A4 на изделие — эскиз со всеми размерами, профиль с армированием, штапик, створки и заполнение' },
   { k: 'cut', t: 'Раскрой профиля', pack: true, hint: 'Карты хлыстов по профилям (и профиль москитных сеток) — как на планшетах цеха; ⚙ — параметры раскроя задания' },
-  { k: 'weld', t: 'Сварка', pack: true, hint: 'По изделиям: отрезки рисунками, стыки, отверстия и подкладки' },
+  { k: 'weld', t: 'Сборка', pack: true, hint: 'По изделиям: отрезки рисунками, стыки, отверстия и подкладки' },
   { k: 'hw', t: 'Фурнитура', pack: true, hint: 'По створкам: петли, ручка и её высота, комплект на створку и на раму' },
   { k: 'glass', t: 'Стекло', pack: true, hint: 'Стеклопакеты по видам стекла и штапик; ниже — раскрой стекла по листам' },
   { k: 'mesh', t: 'Сетки', pack: true, hint: 'Москитные сетки: что нарезать — профиль (прямой рез 90°) и полотно, комплектация' },
@@ -45,7 +46,7 @@ const PC_SHAPE = { 45: '9,1 91,1 99,23 1,23', 90: '1,1 99,1 99,23 1,23', V: '1,1
 // Старые ссылки → вкладка: шаги до версии 91 (?step=docs&doc=weld) и ещё более старые ?tab=…
 const OLD_DOC = { weld: 'weld', hw: 'hw', glass: 'glass', mesh: 'mesh', mqcut: 'mesh', labels: 'labels' };
 const OLD_TAB = { board: 'shop', summary: 'compose', cutting: 'cut', kit: 'kit', weld: 'weld', hardware: 'hw', glazing: 'glass', mosquito: 'mesh', labels: 'labels' };
-const BOARD_HINT = 'Отметьте этап у изделия щелчком. Заголовок этапа — отметить у всех изделий, кнопка ✓✓ в строке — все этапы изделия.';
+const BOARD_HINT = 'Отметки в ячейках — этап одного изделия. Заголовок этапа и ✓✓ — массовые действия с подтверждением.';
 // Условные обозначения эскиза отверстий: на экране — по кнопке «обозначения», в печати — всегда
 const DRILL_LEGEND = 'на эскизе: ▭ №1 в фальце, ▬ наружу, ▮ в наплаве / через импост, ○ Ø6; пунктир — с другой стороны; число — мм от угла; подкладки ■ несущие, ▨ дистанционные';
 // Свёрнутые на экране разделы документов (в печати раскрыты всегда) — запоминаются в браузере
@@ -329,23 +330,23 @@ export default {
     <div v-if="!job && !error" class="muted">Загрузка…</div>
     <template v-if="job">
       <!-- Шапка одной строкой: номер, ход работ, заказы, срок; справа — действия. Назад — вкладка «Задания в цех» вверху -->
-      <header class="jv-bar no-print" :class="'is-' + job.status">
-        <span class="work-date">Создано <b>{{date(job.created_at)}} {{String(job.created_at||'').slice(11,16)}}</b></span>
+      <header class="jv-bar prod-jobbar no-print" :class="'is-' + job.status">
+        <router-link to="/jobs" class="prod-back" title="К списку заданий" aria-label="К списку заданий">←</router-link>
         <h2 class="jv-no" :title="'Задание ' + job.number + ' · создано ' + date(job.created_at)">{{ job.number }}<small v-if="job.title">{{ job.title }}</small></h2>
-        <span class="work-count">Изделий · {{job.units.length}}</span>
+        <span class="prod-created" :title="'Создано ' + date(job.created_at) + ' ' + String(job.created_at||'').slice(11,16)">{{ date(job.created_at) }}</span>
         <span class="statline">
           <span class="jv-prog" :title="'Готовность задания ' + totalPct + '% — доля отмеченных этапов'"><span class="jv-st">{{ statuses[job.status] || job.status }}</span><span class="statline__bar"><i :style="{ width: totalPct + '%' }"></i></span><b class="statline__pct">{{ totalPct }}%</b></span>
-          <span title="Изделий готово: все этапы пройдены">готово <b :class="{ 'is-ok': readyUnits > 0 && readyUnits === job.units.length }">{{ readyUnits }}</b> из <b>{{ job.units.length }}</b> изд.</span>
+          <span title="Изделий готово: все этапы пройдены"><b :class="{ 'is-ok': readyUnits > 0 && readyUnits === job.units.length }">{{ readyUnits }}</b> / <b>{{ job.units.length }}</b> готово</span>
         </span>
         <span v-if="job.orders.length" class="jv-ords">
           <router-link v-for="o in job.orders" :key="o.id" :to="'/orders/' + o.id" class="jv-ord" :title="'Заказ ' + o.number + (o.client_name ? ' — ' + o.client_name : '') + (o.packing ? '. Упаковка: ' + o.packing : '')">№{{ shortNo(o.number) }}<small v-if="o.client_name">{{ o.client_name }}</small><b v-if="packShort(o)" class="jv-pack">{{ packShort(o) }}</b></router-link>
         </span>
-        <label v-if="canEdit" class="jv-due" :class="dueCls" :title="dueHint">срок<input type="date" :value="job.due_date" @change="patch({ due_date: $event.target.value })"></label>
+        <label v-if="canEdit" class="jv-due" :class="dueCls" :title="dueHint">срок<input type="date" :disabled="progressBusy || patchBusy" :value="job.due_date" @change="patch({ due_date: $event.target.value })"></label>
         <span v-else-if="job.due_date" class="jv-due" :class="dueCls" :title="dueHint">срок <b>{{ date(job.due_date) }}</b></span>
         <span class="jv-acts">
-          <button v-if="canReady" type="button" class="btn btn--sm jv-ready" :disabled="readying" @click="ordersReady"
+          <button v-if="canReady" type="button" class="btn btn--sm jv-ready" :disabled="readying || progressBusy || patchBusy" @click="ordersReady"
                   title="Все изделия прошли все этапы — перевести заказы из «В производстве» в «Готов к монтажу»">✓ Всё готово → «Готов к монтажу»</button>
-          <button type="button" class="btn btn--ghost btn--sm" :title="'Печать открытой вкладки: ' + printWhat + ' (несколько документов сразу — «Пакет» в строке вкладок)'" @click="print">🖨 Печать</button>
+          <button type="button" class="btn btn--ghost btn--sm" :title="'Печать открытой вкладки: ' + printWhat + ' (несколько документов сразу — «Пакет»)'" @click="print">🖨 Печать</button>
           <details v-if="canEdit" class="ov-dd ov-dd--end jv-more">
             <summary class="ov-ib" title="Ещё"><ico n="more"/></summary>
             <div class="ov-menu">
@@ -355,18 +356,20 @@ export default {
         </span>
       </header>
 
-      <!-- Вкладки — одной строкой; у документа для цеха — галочка «в пакет»; в конце — печать пакета одним окном -->
-      <nav class="jtab no-print" aria-label="Разделы задания">
+      <nav class="jtab prod-tabs no-print" aria-label="Разделы задания">
         <span ref="tabsEl" class="jtab__list" role="tablist">
-          <span v-for="t in tabsShown" :key="t.k" class="jtab__t" :class="{ 'is-cur': t.k === step, 'has-pk': t.pack, 'is-out': t.pack && !t.on, 'is-empty': t.empty }">
-            <label v-if="t.pack" class="jtab__pk" :title="t.empty ? t.t + ': пусто — в пакет не идёт' : t.on ? t.t + ': в пакете печати — щёлкните, чтобы убрать' : t.t + ': не в пакете — щёлкните, чтобы добавить'">
-              <input type="checkbox" :checked="t.on" :disabled="t.empty || !!preparing" :aria-label="'В пакет печати: ' + t.t" @change="togglePack(t.k)"></label>
+          <span v-for="t in navTabs" :key="t.k" class="jtab__t" :class="{ 'is-cur': t.k === step, 'prod-tab-sep': ['blank','kit'].includes(t.k) }">
             <button type="button" role="tab" class="jtab__b" :aria-selected="t.k === step" :title="t.hint" @click="go(t.k)">{{ t.t }}<small v-if="t.sub" :class="t.subCls">{{ t.sub }}</small></button>
           </span>
         </span>
-        <button type="button" class="btn btn--sm jtab__print" :disabled="!!preparing || !sheets || !packN" @click="printPack"
-                :title="packN ? 'Пакет одним окном печати, каждый документ с нового листа: ' + packTitles : 'Отметьте галочками вкладки, которые печатать пакетом'">{{ preparing ? 'Готовим… ' + preparing : '🖨 Пакет (' + packN + ')' }}</button>
+        <button type="button" class="btn btn--sm jtab__print" :disabled="!!preparing || !sheets" @click="$refs.packDialog.showModal()" aria-haspopup="dialog" title="Выбрать документы для пакетной печати">{{ preparing ? 'Готовим…' : '🖨 Пакет (' + packN + ')' }}</button>
       </nav>
+      <dialog ref="packDialog" class="desk-modal prod-pack no-print" aria-label="Пакет печати" @click.self="$refs.packDialog.close()">
+        <div><header><b>Пакет печати</b><button type="button" aria-label="Закрыть" @click="$refs.packDialog.close()">×</button></header>
+          <label v-for="t in packTabs" :key="t.k" class="prod-packrow"><input type="checkbox" :checked="t.on" :disabled="t.empty || !!preparing" @change="togglePack(t.k)">{{t.t}}<small v-if="t.empty">Нет данных</small></label>
+          <button type="button" class="btn btn--sm" :disabled="!!preparing || !sheets || !packN" @click="$refs.packDialog.close(); printPack()">Печать ({{packN}})</button>
+        </div>
+      </dialog>
 
       <!-- Состав: наряд — все изделия с эскизами, свойствами и предупреждениями -->
       <div v-if="seen.compose" v-show="step === 'compose'" class="jv-pane jv-pane--compose" :class="paneOut('compose')">
@@ -453,24 +456,33 @@ export default {
 
       <!-- Цех: доска выполнения; отмечать могут только «Задания в цех» и «Отметки в цеху» -->
       <div v-if="seen.shop" v-show="step === 'shop'" class="jv-pane jv-pane--shop">
-      <section class="card jv-board" :class="{ 'is-ro': !canTick, 'jv-board--many': job.stages.length > 8 }">
+      <section class="card jv-board prod-board" :aria-busy="progressBusy" :class="{ 'is-ro': !canTick, 'jv-board--many': job.stages.length > 8 }">
+        <div class="prod-boardbar no-print">
+          <span class="prod-boardcount"><b>{{visibleUnits.length}}</b> из {{job.units.length}} изделий <small v-if="progressBusy" role="status">Сохранение…</small></span>
+          <label class="prod-boardmode"><select v-model="boardMode" aria-label="Готовность изделия"><option value="all">Все изделия</option><option value="open">Незавершённые</option><option value="done">Готовые</option></select></label>
+          <input type="search" v-model.trim="boardQuery" placeholder="Номер, название, размер" aria-label="Поиск изделий">
+          <button type="button" class="desk-clear" :disabled="!boardFiltered" :class="{ 'prod-hidden': !boardFiltered }" title="Сбросить поиск и фильтр" aria-label="Сбросить поиск и фильтр" @click="boardQuery='';boardMode='all'">×</button>
+        </div>
         <div class="table-wrap">
           <table class="table board">
             <thead><tr>
               <th class="jv-unit" :title="canTick ? BOARD_HINT : ''">Изделие<span v-if="canTick" class="jv-q no-print">?</span></th>
-              <th v-for="s in job.stages" :key="s.code" class="board__stage" :title="s.hint + (canTick ? ' — щёлкните, чтобы отметить у всех' : '')" @click="canTick && toggleStage(s.code)">
-                <span>{{ s.name }}</span><small :class="{ 'is-ok': stageDone(s.code) === job.units.length }">{{ stageDone(s.code) }}/{{ job.units.length }}</small></th>
+              <th v-for="s in job.stages" :key="s.code" class="board__stage" :title="s.hint">
+                <button v-if="canTick" type="button" class="prod-stage" :disabled="progressBusy || patchBusy || boardFiltered || !job.units.length" :title="boardFiltered ? 'Снимите фильтр для массовой отметки' : 'Отметить или снять этап у всех изделий (с подтверждением)'" @click="toggleStage(s.code)">{{s.name}}<small :class="{ 'is-ok': stageDone(s.code) === job.units.length }">{{ stageDone(s.code) }}/{{ job.units.length }}</small></button>
+                <template v-else><span>{{s.name}}</span><small>{{stageDone(s.code)}}/{{job.units.length}}</small></template></th>
               <th class="jv-done" title="Готовность изделия">Готово</th>
             </tr></thead>
             <tbody>
               <!-- v-memo: щелчок по отметке перерисовывает только свою строку (на заданиях в сотни изделий — без задержки) -->
-              <tr v-for="u in job.units" :key="u.mark" v-memo="[rowSig(u.mark), boardSig]" :class="{ 'is-ready': unitPct(u) === 100 }">
+              <tr v-for="u in job.units" :key="u.mark" v-show="visibleMarks.has(u.mark)" v-memo="[rowSig(u.mark), boardSig, visibleMarks.has(u.mark), progressBusy, patchBusy]" :class="{ 'is-ready': unitPct(u) === 100 }">
                 <td class="jv-unit" :title="unitLine(u)"><div class="jv-unit__in"><span class="mark" :style="{ background: color(u.base) }">{{ u.mark }}</span> <b>{{ u.name }}</b><span class="muted"><template v-if="u.size"> · {{ u.size }}</template><template v-if="u.client && !oneClient"> · {{ u.client }}</template></span></div></td>
-                <td v-for="s in job.stages" :key="s.code" class="board__cell" @click="canTick && toggle(u.mark, s.code)" :title="doneAt(u.mark, s.code) ? 'Выполнено ' + doneAt(u.mark, s.code) : 'Не выполнено'">
-                  <span class="tick" :class="{ 'is-on': !!doneAt(u.mark, s.code) }">✓</span>
+                <td v-for="s in job.stages" :key="s.code" class="board__cell" :title="doneAt(u.mark, s.code) ? 'Выполнено ' + doneAt(u.mark, s.code) : 'Не выполнено'">
+                  <button v-if="canTick" type="button" class="tick" :class="{ 'is-on': !!doneAt(u.mark, s.code) }" :aria-pressed="!!doneAt(u.mark,s.code)" :aria-label="u.mark + ': ' + s.name" :disabled="progressBusy || patchBusy" @click="toggle(u.mark,s.code)">✓</button>
+                  <span v-else class="tick" :class="{ 'is-on': !!doneAt(u.mark, s.code) }">✓</span>
                 </td>
-                <td class="jv-done"><b>{{ unitPct(u) }}%</b><button v-if="canTick" type="button" class="jv-all no-print" :title="unitPct(u) < 100 ? 'Отметить все этапы изделия' : 'Снять все отметки изделия'" @click="toggleAll(u)">✓✓</button></td>
+                <td class="jv-done"><b>{{ unitPct(u) }}%</b><button v-if="canTick" type="button" class="jv-all no-print" :disabled="progressBusy || patchBusy" :title="unitPct(u) < 100 ? 'Отметить все этапы изделия' : 'Снять все отметки изделия'" @click="toggleAll(u)">✓✓</button></td>
               </tr>
+              <tr v-if="!visibleUnits.length" class="no-print"><td :colspan="job.stages.length+2" class="muted">Изделий не найдено</td></tr>
             </tbody>
           </table>
         </div>
@@ -519,6 +531,10 @@ export default {
     // Клиент в строке изделия — только если в задании их несколько (один — уже в шапке)
     const oneClient = computed(() => new Set(job.value.units.map((u) => u.client || '')).size <= 1);
     const unitLine = (u) => [u.mark, u.name, u.size, u.client].filter(Boolean).join(' · ');
+    const boardQuery = ref(''), boardMode = ref('all'), progressBusy = ref(false), patchBusy = ref(false);
+    const boardFiltered = computed(() => !!boardQuery.value || boardMode.value !== 'all');
+    const visibleUnits = computed(() => (job.value?.units || []).filter(u => boardUnitMatches(unitLine(u), unitPct(u), boardQuery.value, boardMode.value)));
+    const visibleMarks = computed(() => new Set(visibleUnits.value.map(u=>u.mark)));
     // Срок: просрочен / сегодня (у готового задания не подсвечиваем)
     const dueCls = computed(() => {
       const d = String(job.value?.due_date || '').slice(0, 10);
@@ -564,16 +580,31 @@ export default {
       try { sheets.value = (await api.jobSheets(id)).data; } catch (e) { error.value = e.message; } finally { sheetsBusy.value = false; }
     }
     async function setProgress(marks, stage, done) {
+      if (!canTick.value || progressBusy.value || patchBusy.value || !marks.length) return;
+      progressBusy.value = true; error.value = '';
       try { apply(await api.jobProgress(id, { marks, stage, done })); } catch (e) { error.value = e.message; }
+      finally { progressBusy.value = false; }
     }
     const toggle = (mark, stage) => setProgress([mark], stage, !doneAt(mark, stage));
-    const toggleStage = (code) => setProgress(job.value.units.map((u) => u.mark), code, stageDone(code) < job.value.units.length);
-    const toggleAll = (u) => setProgress([u.mark], '*', unitPct(u) < 100);
+    function toggleStage(code) {
+      if (boardFiltered.value || progressBusy.value || patchBusy.value) return;
+      const done = stageDone(code) < job.value.units.length;
+      const name = job.value.stages.find(s=>s.code===code)?.name || code;
+      if (window.confirm((done ? 'Отметить' : 'Снять отметку') + ' «' + name + '» у всех ' + job.value.units.length + ' изделий?'))
+        return setProgress(job.value.units.map(u=>u.mark), code, done);
+    }
+    function toggleAll(u) {
+      if (progressBusy.value || patchBusy.value) return;
+      const done = unitPct(u) < 100;
+      if (window.confirm((done ? 'Отметить' : 'Снять отметки') + ' всех этапов изделия ' + u.mark + '?')) return setProgress([u.mark], '*', done);
+    }
     async function patch(data) {
+      if (patchBusy.value || progressBusy.value) return;
+      patchBusy.value = true;
       try { apply(await api.updateJob(id, data)); } catch (e) {
         error.value = e.message;
         job.value = { ...job.value }; // вернуть в поле прежнее значение
-      }
+      } finally { patchBusy.value = false; }
     }
 
     // ----- Вкладки: что показать, переходы, адрес -----
@@ -619,6 +650,8 @@ export default {
       return { ...t, empty, sub, subCls, hidden, pack: !!t.pack, on: !!t.pack && !empty && !packOff.value.includes(t.k) };
     }) : []));
     const tabsShown = computed(() => tabList.value.filter((t) => !t.hidden || t.k === step.value));
+    const navTabs = computed(() => ['compose','shop','blank','cut','weld','hw','glass','mesh','kit','labels'].map(k=>tabsShown.value.find(t=>t.k===k)).filter(Boolean));
+    const packTabs = computed(() => tabList.value.filter(t=>t.pack));
     const packSet = computed(() => new Set(tabList.value.filter((t) => t.on).map((t) => t.k)));
     const packN = computed(() => packSet.value.size);
     const packTitles = computed(() => tabList.value.filter((t) => t.on).map((t) => t.t).join(', '));
@@ -923,8 +956,9 @@ export default {
       meshTotal, meshCount, kitGroups, num, date, meshCut, mosqArts, mqKit, mqWarn, clothList, meshCards, meshesOf, kitName, weldGroups, glassGroups, glassTotal, PC_SHAPE, packShort });
     return { BOARD_HINT, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
-      toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,
-      step, seen, tabsShown, tabsEl, go, dm, orderIds, ready, saveCutOpt, glassNeed, iguNeed, iguOff, toggleIgu, panelsN, purchaseLink, poRows,
+      boardQuery, boardMode, boardFiltered, visibleUnits, visibleMarks, progressBusy, patchBusy, toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,
+      step, seen, tabsShown, navTabs, packTabs, tabsEl, go, dm, orderIds, ready, saveCutOpt, glassNeed, iguNeed, iguOff, toggleIgu, panelsN, purchaseLink, poRows,
       packN, packTitles, togglePack, packing, paneOut, preparing, printPack, packShort };
   },
 };
+

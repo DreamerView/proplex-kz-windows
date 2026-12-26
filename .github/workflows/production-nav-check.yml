@@ -1,0 +1,18 @@
+name: Production navigation checks
+on:
+  push:
+    branches: [production-v275]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and UI logic
+        run: |
+          for f in client/js/views/JobsView.js client/js/views/JobView.js client/js/views/ShopAdminView.js client/js/productionNav.js; do node --input-type=module --check < "$f"; done
+          php -l index.php
+          node tests/production-nav.mjs
+      - name: Compile Vue templates
+        run: |
+          npm install --prefix /tmp/production-vue --no-save --ignore-scripts @vue/compiler-dom@3.5.13
+          NODE_PATH=/tmp/production-vue/node_modules node tests/production-templates.cjs

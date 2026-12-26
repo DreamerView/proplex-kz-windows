@@ -1,0 +1,109 @@
+/* Производство: изолированные стили рабочих списков; остальные разделы и печать не меняются. */
+@media screen {
+  .page:has(.prod-listbar){gap:8px}
+  .desk-bar.prod-listbar{padding:0;gap:6px;min-height:34px}
+  .prod-listbar .prod-reload{width:31px;height:31px;display:grid;place-items:center;border:1px solid var(--c-border);border-radius:6px;background:var(--c-surface);color:var(--c-muted);cursor:pointer}
+  .prod-reload svg,.prod-rowacts svg{height:17px;width:17px}
+  .prod-reload:disabled{opacity:.5;cursor:wait}
+  .prod-listbar .prod-totals{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--c-muted);font-variant-numeric:tabular-nums}
+  .prod-totals b{font-size:13px;color:var(--c-text);font-weight:650}
+  .prod-late{background:none;color:var(--c-danger);border:1px solid var(--c-border);border-radius:5px;padding:3px 7px;font-size:12px;cursor:pointer}
+  .prod-late[aria-pressed=true]{border-color:var(--c-danger);background:var(--c-surface-2)}
+  .prod-hidden{visibility:hidden}
+  .prod-sort{display:grid;gap:4px;font-size:12px}
+  .prod-sort select,.prod-boardbar select,.prod-boardbar input{font:inherit;color:var(--c-text);background:var(--c-surface);border:1px solid var(--c-border);border-radius:6px;min-height:30px;padding:4px 7px}
+  .prod-joblist.card{padding:0;box-shadow:none;overflow:hidden}
+  .prod-joblist .jl-head{font-size:11px;text-transform:none;letter-spacing:0}
+  .prod-joblist .jl-row{cursor:pointer;min-height:37px}
+  .prod-joblist .jl-row .jl-job a{color:var(--c-primary);text-decoration:none}
+  .prod-joblink:hover{text-decoration:underline!important}
+  .prod-joblist .jl-row .jl-due.is-late b{color:var(--c-danger)}
+  .prod-joblist .jl-row .jl-due.is-today b{color:var(--c-warn)}
+  .prod-joblist .jl-row .jl-date{white-space:normal}
+  .prod-joblist .jl-ord{background:none;border:0;padding:0 3px;font-size:11.5px}
+  .prod-joblist .jl-ord small{font-size:11px}
+  .prod-more-orders{color:var(--c-muted);font-size:11px}
+  .prod-rowacts{grid-area:act;display:flex!important;gap:3px;align-items:center;justify-content:center}
+  .prod-rowacts a{display:grid;place-items:center;height:26px;width:26px;color:var(--c-muted);border:1px solid transparent;border-radius:5px}
+  .prod-rowacts a:is(:hover,:focus-visible){color:var(--c-primary);border-color:var(--c-border);background:var(--c-primary-soft)}
+  .prod-joblist .jl-row .jl-st .pill{background:none;border-color:transparent;font-weight:550}
+  .prod-joblist .jl-row--done .jl-st .pill{color:var(--c-ok)}
+  .prod-joblist .jl-row--done .jl-prog__bar i{background:var(--c-ok)}
+  .prod-joblist .jl-row--new .jl-prog__bar i{background:var(--c-muted)}
+  @container jl (min-width:880.01px){
+    .prod-joblist .jl-list:not(.is-cols) :is(.jl-head,.jl-row){grid-template-columns:26px 82px minmax(100px,125px) minmax(0,1fr) 60px 54px minmax(78px,110px) 104px 92px 68px;grid-template-areas:'no date job cl units m2 prog due st act';column-gap:0;padding-inline:5px}
+    .prod-joblist .jl-list :is(.jl-head,.jl-row)>span{padding-inline:6px;margin:0;min-width:0;border-left:1px solid var(--c-border);align-content:center}
+    .prod-joblist .jl-list :is(.jl-head,.jl-row)>.jl-no{border:0}
+  }
+  @container jl (max-width:880px){
+    .prod-joblist .jl-row{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'job job st' 'cl cl cl' 'units prog due' 'm2 date act';gap:4px 9px;padding:7px 10px}
+    .prod-joblist .jl-row .jl-no{display:none}
+    .prod-rowacts{justify-content:flex-end}
+  }
+  .prod-jobbar{padding:0 0 2px;gap:6px 10px}
+  .prod-back{display:grid;place-items:center;width:29px;height:29px;border:1px solid var(--c-border);border-radius:6px;color:var(--c-text);font-size:18px;text-decoration:none}
+  .prod-back:hover{background:var(--c-primary-soft);color:var(--c-primary)}
+  .prod-jobbar .jv-no{font-size:18px}
+  .prod-created{font-size:11px;color:var(--c-muted)}
+  .prod-jobbar .jv-ord{border-radius:4px}
+  .prod-jobbar .jv-acts{margin-left:auto;gap:5px}
+  .prod-tabs{gap:6px;align-items:center}
+  .prod-tabs .jtab__list{flex-wrap:wrap;overflow:visible;gap:0}
+  .prod-tabs .jtab__b{font-size:13px;min-height:34px;padding:4px 10px 5px}
+  .prod-tabs .prod-tab-sep{margin-left:5px;border-left:1px solid var(--c-border);border-radius:0;padding-left:4px}
+  .prod-tabs .jtab__print{margin-bottom:0}
+  .prod-pack .prod-packrow{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 6px;border-bottom:1px solid var(--c-border);font-size:13px}
+  .prod-packrow small{margin-left:auto;color:var(--c-muted)}
+  .prod-packrow input{accent-color:var(--c-primary)}
+  .prod-board.card{box-shadow:none}
+  .prod-boardbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid var(--c-border);font-size:12px}
+  .prod-boardcount{color:var(--c-muted);margin-right:auto}
+  .prod-boardcount b{color:var(--c-text)}
+  .prod-boardbar input{width:min(215px,100%)}
+  .prod-boardbar .desk-clear{font-size:20px;line-height:1;width:26px;height:30px;background:none;border:0;color:var(--c-muted);cursor:pointer}
+  .prod-board .table th+th,.prod-board .table td+td{border-left:1px solid var(--c-border)}
+  .prod-board .table .jv-unit{width:27%;min-width:175px}
+  .prod-board .jv-unit__in{white-space:normal;width:auto;min-width:0;overflow:visible;overflow-wrap:anywhere;font-size:12px;line-height:1.35}
+  .prod-board .jv-unit__in .muted{font-size:11.5px}
+  .prod-board .table thead th{font-size:11.5px;padding:5px;vertical-align:middle}
+  .prod-board .board__stage,.prod-board .board__cell{cursor:default!important}
+  .prod-board .prod-stage{width:100%;color:inherit;background:none;border:0;font:inherit;font-weight:650;cursor:pointer;padding:3px 1px}
+  .prod-board .prod-stage:disabled{cursor:default;opacity:.75}
+  .prod-board .prod-stage:focus-visible,.prod-board .tick:focus-visible,.prod-board .jv-all:focus-visible{outline:2px solid var(--c-primary);outline-offset:2px}
+  .prod-board .tick{background:var(--c-surface);padding:0;cursor:pointer}
+  .prod-board .tick.is-on{background:var(--c-ok)}
+  .prod-board .tick:disabled,.prod-board .jv-all:disabled{cursor:wait;opacity:.65}
+  .prod-board.is-ro .tick{cursor:default}
+  .prod-board .table tbody tr.is-ready td{background:var(--c-surface)}
+  .prod-board .table tbody tr.is-ready .jv-done{background:color-mix(in srgb,var(--c-ok) 7%,var(--c-surface))}
+  .shopadm.prod-shop{gap:8px}
+  .prod-shop .shopadm-bar{gap:6px;flex-wrap:wrap}
+  .prod-shop .shopadm-bar .tabs{gap:3px;flex-wrap:wrap}
+  .prod-shop .shopadm-bar .tabs button{font-size:13px;padding:5px 9px;min-height:32px}
+  .prod-shop .card{box-shadow:none;padding:10px;gap:8px}
+  .prod-shop .card__title{font-size:15px}
+  .prod-shop .shopadm-tot{padding:6px 8px;gap:10px;font-size:12px}
+  .prod-shop .empty{padding:22px 6px;min-height:0}
+  .prod-shop .table :is(td,th){font-size:12px;padding:5px 7px;border-bottom:1px solid var(--c-border)}
+  .prod-shop .table :is(td,th)+:is(td,th){border-left:1px solid var(--c-border)}
+  .prod-shop .prod-help{font-size:12px;color:var(--c-muted);line-height:1.4}
+  .prod-shop .prod-help summary{cursor:pointer}
+  .prod-shop .prod-help p{margin:5px 0}
+  .prod-shop .shopadm-worker{padding:6px 4px;gap:7px;border:0;border-bottom:1px solid var(--c-border);border-radius:0}
+  .prod-shop .shopadm-workers{display:grid;gap:0}
+  .prod-shop .prod-reportbusy{font-size:12px;color:var(--c-muted)}
+  @media(max-width:680px){
+    .prod-listbar .prod-totals{gap:6px}
+    .prod-tabs .jtab__b{min-height:37px;padding:5px 7px}
+    .prod-boardbar input{flex:1;min-width:130px}
+    .prod-board .table .jv-unit{min-width:135px}
+    .prod-board .table-wrap{overflow-x:auto}
+    .prod-shop .table-wrap{overflow-x:auto}
+  }
+}
+@media print {
+  /* Фильтр доски предназначен для навигации: распечатка включает все изделия. */
+  .prod-board .table tbody tr[style*="display: none"]:not(.no-print){display:table-row!important}
+  .prod-board .prod-stage{border:0;padding:0;background:none;color:inherit;font:inherit}
+  .prod-board .tick{padding:0}
+}

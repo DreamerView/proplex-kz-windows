@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const {sortJobs,matchesWords,boardUnitMatches} = await import('data:text/javascript;base64,'+Buffer.from(readFileSync('client/js/productionNav.js')).toString('base64'));
+const rows=[{id:1,status:'in_work',due_date:'2026-12-21',created_at:'2026-12-20'},{id:2,status:'new',due_date:'',created_at:'2026-12-26'},{id:3,status:'done',due_date:'2026-12-01',created_at:'2026-12-25'},{id:4,status:'in_work',due_date:'2026-12-28',created_at:'2026-12-24'}];
+assert.deepEqual(sortJobs(rows,'due').map(r=>r.id),[1,4,2,3]);
+assert.deepEqual(sortJobs(rows,'recent').map(r=>r.id),[2,3,4,1]);
+assert.deepEqual(sortJobs(rows,'oldest').map(r=>r.id),[1,4,3,2]);
+assert.deepEqual(rows.map(r=>r.id),[1,2,3,4]);
+assert(matchesWords('№0016, ОКНА ПЛЮС ёлка','окна 0016 елка'));
+assert(!matchesWords('№0016 окна','99'));
+assert(boardUnitMatches('2026-0016/1#1 Кухня 1300 × 1400',75,'кухня 1300','open'));
+assert(!boardUnitMatches('Кухня',100,'кухня','open'));
+assert(boardUnitMatches('Окно',100,'окно','done'));
+assert(!boardUnitMatches('Окно',50,'окно','done'));
+console.log('Production navigation: 10 assertions passed');

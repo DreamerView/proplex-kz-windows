@@ -1,0 +1,64 @@
+<?php
+declare(strict_types=1);
+// Isolated catalog fixture: no DB or live orders. The production catalog remains licence-filtered.
+namespace App { final class Licence { public static function filterHardware(array $rows): array {return $rows;} } }
+namespace {
+require __DIR__.'/../server/Calc/Catalog.php';
+require __DIR__.'/../server/Calc/HwKit.php';
+require __DIR__.'/../server/Calc/Engine.php';
+use App\Calc\Catalog;
+use App\Calc\Engine;
+function ok($val,$message){if(!$val)throw new \RuntimeException($message);}
+function setp($o,$k,$v){(new \ReflectionProperty($o,$k))->setValue($o,$v);}
+function getp($o,$k){return (new \ReflectionProperty($o,$k))->getValue($o);}
+function callp($o,$k,...$args){return (new \ReflectionMethod($o,$k))->invoke($o,...$args);}
+function kit($id,$cat,$name,$note,$extra=[]){return $extra+['id'=>$id,'opening'=>'door_'.$cat,'name'=>$name,'note'=>$note,'sku'=>'TEST-'.$id,'price'=>100,'price_black'=>0,'data_status'=>'ok','brand'=>'TEST','kg_to'=>0,'kg_2'=>0];}
+$rows=[
+ kit(1,'handle','Ручка-дуга 1000 мм','для ПВХ',['shape'=>'pull_arc','size_mm'=>1000]),
+ kit(2,'lock','Замок с бочонком','для ПВХ'),
+ kit(3,'strike','Ответная планка с роликом','для ПВХ'),
+ kit(4,'closer','Доводчик','для ПВХ',['kg_to'=>100]),
+ kit(5,'hinge','Петлевая группа VHS','для ПВХ',['shape'=>'hinge_g','kg_to'=>100]),
+ kit(6,'handle','Ручка-скоба AL','для алюминия',['shape'=>'pull','size_mm'=>500]),
+ kit(7,'lock','Многозапорный 1800 мм','для ПВХ; по фальцу 1800–1999 мм'),
+ kit(8,'handle','Гарнитур нажимной','для ПВХ',['shape'=>'lever']),
+];
+$cat=new Catalog();
+setp($cat,'cache',['hw_kits|active = 1'=>$rows,'hw_params#by'=>[],'hw_items#1'=>[],'hw_options|active = 1'=>[]]);
+function eng($cat,$mat='pvc'){
+ $e=new Engine($cat);
+ setp($e,'sys',['material'=>$mat,'sash_h'=>60,'falz_deduct'=>40]);
+ setp($e,'set',[]);
+ setp($e,'doorHw',['id'=>1,'name'=>'TEST','price_hinge'=>100,'price_lock'=>200,'price_cylinder'=>300,'price_handle'=>400,'price_closer'=>500,'hinge_4_from'=>2500]);
+ return $e;
+}
+$s=['x'=>0,'y'=>0,'w'=>900,'h'=>1950,'handle'=>['x'=>40,'y'=>1000,'door'=>true],'hinges'=>[['x'=>800,'y'=>150],['x'=>800,'y'=>1800]]];
+$node=['door_parts'=>['handle'=>['id'=>1],'lock'=>['id'=>2],'strike'=>['id'=>3],'closer'=>['id'=>4],'hinge'=>['id'=>5]],'door_closer'=>true];
+$e=eng($cat);
+callp($e,'doorHardware',$s,1,$node,0,'door_l');
+$b=getp($e,'bom');
+foreach([1,2,3,4,5] as $id) ok(isset($b['hwk_'.$id]),'explicit PVC part '.$id);
+foreach(['dhw_lock','dhw_handle','dhw_hinge','dhw_closer'] as $k)ok(!isset($b[$k]),'duplicate '.$k);
+ok(isset($b['dhw_cyl']),'automatic cylinder retained');
+ok($b['hwk_5']['qty']===1.0 && $b['hwk_5']['unit']==='компл','hinge group not individual hinges');
+$look=$s;
+(new \ReflectionMethod($e,'doorLook'))->invokeArgs($e,[&$look,$node,'door',0]);
+ok($look['handle']['pull']===1000 && $look['handle']['arc']===true && $look['closer']===true,'drawing pull, arc, closer');
+ok(count($look['hinges'])===2,'hinge group retains schematic count');
+$e=eng($cat);
+callp($e,'doorHardware',$s,1,['door_parts'=>['handle'=>['id'=>6]]],0,'door_l');
+ok(!isset(getp($e,'bom')['hwk_6']),'AL part rejected for PVC');
+ok(isset(getp($e,'bom')['dhw_handle']),'valid standard fallback');
+$e=eng($cat);
+callp($e,'doorHardware',$s,1,['door_closer'=>true],0,'door_l');ok(isset(getp($e,'bom')['dhw_closer']),'per-sash closer');
+$e=eng($cat);
+callp($e,'doorHardware',$s,1,['door_parts'=>['handle'=>['id'=>1]]],0,'door_l');
+ok(!isset(getp($e,'bom')['dhw_lock']),'pull cannot fall back to latch multipoint');
+ok(count(getp($e,'warnings'))>0,'missing compatible lock warning');
+$e=eng($cat,'alu');
+ok(callp($e,'doorSelectedPart',$node,'handle')===null,'PVC part rejected for AL');
+$e=eng($cat);
+callp($e,'doorHardware',$s,1,[],0,'door_l');
+$b=getp($e,'bom');foreach(['dhw_lock','dhw_handle','dhw_hinge','dhw_cyl'] as $k)ok(isset($b[$k]),'legacy fallback '.$k);
+echo "door part BOM and drawing: OK\n";
+}

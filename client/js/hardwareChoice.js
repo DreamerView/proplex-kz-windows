@@ -23,6 +23,6 @@ export function hardwareIssue(row,contexts){
 }
 export function filterChoices(options,query){
   const q=String(query||'').trim().toLocaleLowerCase('ru');
-  return q?options.filter(x=>[x.label,x.detail,x.reason].join(' ').toLocaleLowerCase('ru').includes(q)):options;
+  return q?options.filter(x=>[x.label,x.detail,x.reason,x.sku].join(' ').toLocaleLowerCase('ru').includes(q)):options;
 }
 export const colorHex=value=>/^#[0-9a-f]{6}$/i.test(String(value||''))?String(value):'';

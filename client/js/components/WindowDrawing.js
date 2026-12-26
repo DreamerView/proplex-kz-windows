@@ -159,7 +159,7 @@ export default {
     sashSize: { type: Boolean, default: false },
     /** Дополнительные размеры, как на бланках цеха: ширина и высота створки, части створки до оси импоста, от краёв рамы до осей импостов. Только просмотр. */
     moreDims: { type: Boolean, default: false },
-    hideEdgeAxes: { type:Boolean, default:false },
+    hideEdgeAxes: { type:Boolean, default:true },
     /** Только изделие точно по габариту, без размеров и подписей — для объёмного поворота. */
     bare: { type: Boolean, default: false },
     /** (импост) → { a, b } — оси соседних границ, между которыми его можно двигать. */

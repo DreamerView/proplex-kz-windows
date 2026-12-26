@@ -38,6 +38,7 @@ import TplIcon from '../components/TplIcon.js';
 import {canAddPart,pinLabel,vhsBottom,vals,short,hint as paramHint} from '../hwkit/cond.js';
 import HardwareChoice from '../components/HardwareChoice.js';
 import { hardwareIssue, pickable } from '../hardwareChoice.js';
+import { doorPartKind, doorMaterialOk, doorPartIssue, doorPartDetail } from '../doorHardware.js';
 import { splitIcon, connSection, connElementIcon } from '../profileIcons.js';
 import { hwOptIcon, glassOptIcon } from '../optIcons.js';
 import { SLOPE_PLAN } from '../nodeFigs.js';
@@ -1398,15 +1399,15 @@ export default {
                     <HardwareChoice label="Фурнитура окна" :model-value="hardwareValue('window')" :mixed="hardwareMixed('window')" :options="hardwareChoices('window')" :disabled="orderLocked" @pick="pickHardware('window',$event)"/>
                   </div>
                   <div v-if="!aluKits && !multiSel && isDoor(selNode.sash)" class="hw-choice-list">
-                    <HardwareChoice label="Фурнитура двери (на изделие)" :model-value="doorHwShown" :options="hardwareChoices('door')" :disabled="orderLocked" @pick="pickHardware('door',$event)"/>
+                    <HardwareChoice list label="Фурнитура двери (на изделие)" :model-value="doorHwShown" :options="hardwareChoices('door')" :disabled="orderLocked" @pick="pickHardware('door',$event)"/>
                   </div>
                   <div v-if="aluKits && !multiSel && !selNode.awning" class="hw-choice-list">
-                    <HardwareChoice v-if="kitsFor(selNode).length" label="Комплект" :model-value="selNode.hw_kit_id || ''" :options="aluKitChoices()" :disabled="orderLocked" @pick="pickKit($event)"/>
+                    <HardwareChoice v-if="kitsFor(selNode).length || (isDoor(selNode.sash) && doorPartCats.length)" :list="isDoor(selNode.sash)" label="Комплект" :model-value="selNode.hw_kit_id || ''" :options="aluKitChoices()" :disabled="orderLocked" @pick="pickKit($event)"/>
                     <p v-else class="hw-choice-status">Нет комплекта для этого открывания. Проверьте состав в спецификации.</p>
                     <small class="hw-choice-status">Авто — по массе створки. После расчёта смотрите ограничения и состав.</small>
                   </div>
                   <p v-if="aluKits && !multiSel && selNode.awning" class="hw-choice-status">Верхнеподвесная створка: отдельная схема ножниц.</p>
-                  <HardwareChoice v-if="(multiSel ? selNodes.some(isSashNode) : isSashNode(selNode)) && accList('handle').length" label="Цвет ручки" :model-value="hardwareValue('color')" :mixed="hardwareMixed('color')" :options="handleColorChoices()" :disabled="orderLocked" @pick="pickHandleColor($event)"/>
+                  <HardwareChoice v-if="(multiSel ? selNodes.some(isSashNode) : isSashNode(selNode)) && accList('handle').length" :list="isDoor(selNode.sash)" label="Цвет ручки" :model-value="hardwareValue('color')" :mixed="hardwareMixed('color')" :options="handleColorChoices()" :disabled="orderLocked" @pick="pickHandleColor($event)"/>
                   <p v-if="multiSel" class="hw-choice-status">Для деталей и параметров комплекта выберите одну створку. Варианты зависят от открывания и размеров.</p>
                   <template v-else>
                     <div v-if="aluKits && String(selNode.sash || '').startsWith('slide') && slideHandles.length" class="hw-choice-list">
@@ -1419,28 +1420,31 @@ export default {
                         <button type="button" :disabled="orderLocked" :class="{'is-active':selNode.slide_handle.qty===2}" @click="setSlideHandle('qty',2)">С двух сторон</button>
                       </div>
                     </div>
-                    <div v-if="isDoor(selNode.sash) && doorPartCats.length" class="hw-choice-list">
+                    <div v-if="isDoor(selNode.sash)" class="hw-choice-list">
                       <strong class="hw-choice-section">Дверные детали</strong>
+                      <small class="hw-choice-status" v-if="selCell?.hw_kit && !busy && !stale">Фальц {{selCell.hw_kit.w}} × {{selCell.hw_kit.h}} мм · {{selCell.hw_kit.kg}} кг</small>
+                      <label v-if="!selPassive" class="check check--sm"><input type="checkbox" :disabled="orderLocked" :checked="!!(selNode.door_closer ?? c.extras?.closer) || !!selNode.door_parts?.closer?.id" @change="setDoorCloser($event.target.checked)"> Доводчик</label>
                       <div v-for="d in doorPartCats" :key="d.k" class="hw-choice-dpart">
-                        <HardwareChoice :label="d.t" :model-value="selNode.door_parts?.[d.k]?.id || ''" :options="doorChoices(d)" :disabled="orderLocked" @pick="pickDoor(d,$event)"/>
+                        <HardwareChoice list :label="d.t" :model-value="selNode.door_parts?.[d.k]?.id || ''" :options="doorChoices(d)" :disabled="orderLocked" @pick="pickDoor(d,$event)"/>
                         <input v-if="selNode.door_parts?.[d.k]?.id" type="number" min="1" max="20" class="cm-dparts__q" :disabled="orderLocked"
                           :aria-label="'Количество: '+d.t" :title="partAuto(d)||'Количество, шт.'" :placeholder="partAuto(d)?'авто':''"
                           :value="selNode.door_parts[d.k].qty || (partAuto(d)?'':d.q)" @change="setDoorPart(d,'qty',$event.target.value)">
                         <button v-if="!dealer && !orderLocked && canCatalog" type="button" class="icon-btn icon-btn--xs" :title="'Новый товар: '+d.t" @click="openNewGood({mode:'door',d})">＋</button>
                       </div>
-                      <small class="hw-choice-status">Позиции добавляются к комплекту; «Без комплекта» — только выбранные детали.</small>
+                      <small class="hw-choice-status" v-if="aluKits && selNode.hw_kit_id===-1">По позициям: проверьте наличие всех деталей комплекта.</small>
+                      <small class="hw-choice-status" v-if="!aluKits">Авто — по правилам выбранного набора. Ручной выбор заменяет соответствующий узел; артикулы ПВХ должны быть отмечены в справочнике.</small>
                       <p v-if="hwChoiceNote" role="status" class="hw-choice-note">{{hwChoiceNote}}</p>
                     </div>
                     <div v-if="!aluKits && optGroups.length" class="hw-choice-list">
                       <strong class="hw-choice-section">Опции</strong>
-                      <HardwareChoice v-for="grp in optGroups" :key="grp.name" :label="grp.name" :options="optionChoices(grp)" :model-value="optionValue(grp)" :multiple="grp.choice!=='one'" :disabled="orderLocked" @pick="pickOption(grp,$event)"/>
+                      <HardwareChoice v-for="grp in optGroups" :list="isDoor(selNode.sash)" :key="grp.name" :label="grp.name" :options="optionChoices(grp)" :model-value="optionValue(grp)" :multiple="grp.choice!=='one'" :disabled="orderLocked" @pick="pickOption(grp,$event)"/>
                     </div>
                     <details class="cm-det hwp-sec" v-if="sashHwParams.length" :open="cmOpen.par" @toggle="cmOpen.par=$event.target.open">
                       <summary><b>Комплектация набора</b> <small class="muted">· {{catalog.hardware.find(h=>h.id===sashHwId)?.name}}</small>
                         <router-link v-if="canCatalog" :to="'/hw-kits/'+sashHwId" class="btn btn--ghost btn--xs cm-det__set" title="Настроить набор" @click.stop>⚙</router-link>
                       </summary>
                       <small v-if="busy || stale" class="hw-choice-status" role="status">Пересчитывается — параметры будут доступны после расчёта.</small>
-                      <HardwareChoice v-for="p in sashHwParams" :key="p.code" :label="p.name.split(' (')[0]" :options="paramChoices(p)" :model-value="selNode.hw_params?.[p.code] ?? ''"
+                      <HardwareChoice v-for="p in sashHwParams" :list="isDoor(selNode.sash)" :key="p.code" :label="p.name.split(' (')[0]" :options="paramChoices(p)" :model-value="selNode.hw_params?.[p.code] ?? ''"
                         :disabled="orderLocked || busy || stale" @pick="pickParam(p,$event)"/>
                     </details>
                   </template>
@@ -1450,6 +1454,10 @@ export default {
                   <summary><b>Детали фурнитуры</b> <small class="muted">· {{ selCell.hw_kit.items.length }} шт · фальц {{ selCell.hw_kit.w }}×{{ selCell.hw_kit.h }} мм · ≈ {{ selCell.hw_kit.kg }} кг<template v-if="selNode.hw_edit"> · <b class="cm-det__ed">изменено</b></template></small></summary>
                   <GripPanel :key="selCell.path" v-if="selCell.hw_kit.grip" :kit="selCell.hw_kit" :locked="orderLocked" @change="selNode.gripOffset=$event"/>
                   <TransomPanel v-if="selCell.hw_kit.transom" :kit="selCell.hw_kit" :locked="orderLocked" @change="selNode.transom={...selNode.transom,...$event}"/>
+                  <div v-if="isDoor(selNode.sash) && selCell.hw_kit.items.length" class="door-kit-list">
+                    <span>Деталь</span><span>Артикул</span><span>Кол.</span>
+                    <template v-for="(it,i) in selCell.hw_kit.items" :key="i"><span>{{it.name}}</span><span>{{it.sku || 'Не задан'}}</span><span>{{it.qty}} {{it.unit}}</span></template>
+                  </div>
                   <div class="kit-open">
                     <button type="button" class="btn btn--ghost btn--sm" @click="openHwStruct()" title="Состав комплекта этой створки: заменить, убрать или добавить деталь">▤ Структура фурнитуры · {{ selCell.hw_kit.items.length }} дет.</button>
                     <small v-if="selNode.hw_edit" class="muted">Состав изменён вручную</small>
@@ -1566,7 +1574,7 @@ export default {
 
               <b>Показывать</b>
               <label class="check check--sm"><input type="checkbox" v-model="vis.articles"> Артикулы фурнитуры на чертеже</label>
-              <label class="check check--sm" title="Ширина и высота створки, части створки до оси импоста, от краёв рамы до осей импостов — как на бланке задания в цех"><input type="checkbox" v-model="vis.moreDims"> Размеры створок и до осей импостов</label>
+              <label class="check check--sm" title="Ширина и высота створки, части створки до осей внутренних импостов"><input type="checkbox" v-model="vis.moreDims"> Размеры створок и их частей</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.tpl"> Шаблоны в шапке</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.legend"> Профиль и заполнения под чертежом</label>
               <label class="check check--sm"><input type="checkbox" v-model="vis.breakdown"> Разбивку цены</label>
@@ -3538,6 +3546,9 @@ export default {
       const map = new Map();
       for (const o of (catalog.value?.hw_options || []).filter(fits)) {
         if (covered(o)) continue;
+        if(k==='door'&&(o.code==='closer'||o.grp==='Доводчик'))continue;
+        const cat={Замок:'lock',Сердцевина:'cyl',Петли:'hinge',Ручка:'handle',Ручки:'handle',Гарнитур:'handle'}[o.grp];
+        if(k==='door'&&cat&&selNode.value?.door_parts?.[cat]?.id)continue;
         if (!map.has(o.grp)) map.set(o.grp, { name: o.grp, choice: o.choice, list: [] });
         map.get(o.grp).list.push(o);
       }
@@ -4549,60 +4560,71 @@ export default {
       const i = +String(selected.value).split('.').pop();
       return i !== ((pn.shtulp_active ?? 1) === 0 ? 0 : 1);
     });
-    // Дверь по позициям: у алюминия — всё; у пассивной створки (и ПВХ) — шпингалеты вместо штульповой задвижки по умолчанию
-    const doorPartCats = computed(() => [['hinge', 'Петли', 3], ['handle', 'Ручка', 1], ['lock', 'Замок', 1], ['cyl', 'Цилиндр', 1], ['strike', 'Ответная планка', 1], ['closer', 'Доводчик', 1], ['bolt', 'Шпингалеты', 1]]
-      .filter(([k]) => (k === 'bolt' ? selPassive.value : aluKits.value))
-      .map(([k, t, q]) => ({ k, t, q, list: (catalog.value?.hw_kits || []).filter((x) => x.opening === 'door_' + k) })).filter((d) => d.list.length));
-    /**
-     * Совместимость ручки и замка двери (по названию позиции): ручка-скоба (прямая или дугой) не нажимает защёлку —
-     * к ней замок с роликом; многозапорный замок и замок с защёлкой открываются только нажимным гарнитуром.
-     * Вид позиции: handle — pull | lever, lock — roller | latch | multi, strike — multi | plain.
-     */
-    const doorPartKind = (k, row) => {
-      const t = String(row?.name || '').toLowerCase();
-      if (k === 'handle') return /скоб/.test(t) ? 'pull' : /нажимн|гарнитур/.test(t) ? 'lever' : '';
-      if (k === 'lock') return /многозапор/.test(t) ? 'multi' : /ролик/.test(t) ? 'roller' : /защ[её]лк/.test(t) ? 'latch' : '';
-      if (k === 'strike') return /многозапор/.test(t) ? 'multi' : 'plain';
-      return '';
-    };
-    function setDoorPart(d, what, v) {
-      const n = selNode.value, all = { ...(n.door_parts || {}) };
-      // Петли с «две держат до, кг» — число по массе створки (qty не задано), пока менеджер не впишет своё
-      const auto = (id) => +(d.list.find((x) => x.id === id)?.kg_2) > 0;
-      if (what === 'id') { if (v) all[d.k] = auto(v) ? { id: v } : { id: v, qty: all[d.k]?.qty || d.q }; else delete all[d.k]; }
-      else if (all[d.k]) {
-        const q = Math.round(+v);
-        all[d.k] = String(v).trim() === '' && auto(all[d.k].id) ? { id: all[d.k].id } : { ...all[d.k], qty: Math.max(1, Math.min(20, q || d.q)) };
-      }
-      const notes = what === 'id' && v ? fitDoorParts(all, d.k) : [];
-      n.door_parts = Object.keys(all).length ? all : undefined;
-      hwChoiceNote.value = notes.length ? 'Подобрано под совместимость: ' + notes.join('; ') + '.' : '';
-      if (notes.length) nextTick(() => { hint.value = hwChoiceNote.value; });
+    // ПВХ: только явно отмеченные в справочнике детали; алюминий сохраняет прежний каталог.
+    const doorPartCats = computed(() => [['hinge', 'Петли / петлевая группа', 3], ['handle', 'Ручка', 1], ['lock', 'Замок', 1], ['cyl', 'Цилиндр', 1], ['strike', 'Ответная планка', 1], ['closer', 'Доводчик', 1], ['bolt', 'Шпингалеты', 1]]
+      .filter(([k]) => selPassive.value ? ['hinge','bolt',...(aluKits.value?['handle']:[])].includes(k) : k!=='bolt')
+      .map(([k,t,q])=>({k,t,q,list:(catalog.value?.hw_kits||[]).filter(x=>x.opening==='door_'+k&&(k==='bolt'||doorMaterialOk(x,aluKits.value?'alu':'pvc')))})));
+    const doorContext = () => ({height: !busy.value&&!stale.value?(selCell.value?.hw_kit?.h||(selCell.value?.sash?.fz?selCell.value.sash.h-2*selCell.value.sash.fz:0)):0,weight:!busy.value&&!stale.value?selCell.value?.hw_kit?.kg:0,leafHeight:!busy.value&&!stale.value?selCell.value?.sash?.h:0});
+    const doorRow = (k,id) => doorPartCats.value.find(d=>d.k===k)?.list.find(x=>+x.id===+id);
+    const doorDefaults = (d,row) => d.k==='hinge'&&(row?.shape==='hinge_g'||/петлев[а-яё]* групп/i.test(row?.name||''))?1:d.q;
+    function setDoorCloser(on){
+      if(orderLocked.value)return;
+      const n=selNode.value;
+      n.door_closer=!!on;
+      if(!on&&n.door_parts?.closer){const all={...n.door_parts};delete all.closer;n.door_parts=all;}
     }
-    /** Подсказка автоматического числа позиции (петли: 2 / 3 по массе створки) или '' — число задаётся вручную. */
-    const partAuto = (d) => {
-      const k = d.list.find((x) => x.id === selNode.value?.door_parts?.[d.k]?.id);
-      return +k?.kg_2 > 0 ? `до ${k.kg_2} кг — 2 шт, тяжелее — 3 шт${+k.kg_to > 0 ? ` (до ${k.kg_to} кг)` : ''}` : '';
+    function setDoorPart(d, what, v) {
+      const n=selNode.value, all={...(n.door_parts||{})};
+      const auto=id=>+(d.list.find(x=>+x.id===+id)?.kg_2)>0;
+      if(what==='id'){
+        if(v){const row=doorRow(d.k,v);if(!row)return;all[d.k]=auto(v)?{id:v}:{id:v,qty:doorDefaults(d,row)};}
+        else delete all[d.k];
+      }else if(all[d.k]){
+        const q=Math.round(+v);
+        all[d.k]=String(v).trim()===''&&auto(all[d.k].id)?{id:all[d.k].id}:{...all[d.k],qty:Math.max(1,Math.min(20,q||doorDefaults(d,doorRow(d.k,all[d.k].id))))};
+      }
+      const notes=what==='id'&&v?fitDoorParts(all,d.k):[];
+      if(what==='id'&&d.k==='closer')n.door_closer=!!v;
+      // AL: полный дверной комплект уже содержит петли, замок, цилиндр, ручку. Не суммируем повторно.
+      if(aluKits.value&&what==='id'&&v&&['hinge','handle','lock','cyl','strike'].includes(d.k)&&n.hw_kit_id!==-1){
+        n.hw_kit_id=-1;notes.push('Расчёт по позициям вместо полного комплекта. Проверьте состав.');
+      }
+      n.door_parts=Object.keys(all).length?all:undefined;
+      hwChoiceNote.value=notes.join(' · ');
+      if(notes.length)nextTick(()=>{hint.value=hwChoiceNote.value;});
+    }
+    const partAuto = d => {
+      const k=d.list.find(x=>+x.id===+selNode.value?.door_parts?.[d.k]?.id);
+      return +k?.kg_2>0?`до ${k.kg_2} кг — 2 шт, тяжелее — 3 шт${+k.kg_to>0?` (до ${k.kg_to} кг)`:''}`:'';
     };
-    /** Подогнать остальные позиции под только что выбранную (changed): возвращает, что заменено. */
-    function fitDoorParts(all, changed) {
-      const rows = catalog.value?.hw_kits || [];
-      const rowOf = (k) => rows.find((x) => +x.id === +all[k]?.id && x.opening === 'door_' + k);
-      const pick = (k, kind) => rows.find((x) => x.opening === 'door_' + k && doorPartKind(k, x) === kind);
-      const notes = [];
-      const put = (k, kind, why) => {
-        if (!all[k] || doorPartKind(k, rowOf(k)) === kind) return;
-        const r = pick(k, kind);
-        if (!r) { notes.push(why + ' — подходящей позиции в справочнике нет, проверьте'); return; }
-        all[k] = { id: r.id, qty: all[k].qty || 1 };
-        notes.push(why + ' → ' + r.name);
+    // Подбор только из реальных позиций. Если вариантов несколько, решение остаётся за технологом.
+    function fitDoorParts(all,changed){
+      const notes=[], ctx=doorContext();
+      const row=k=>doorRow(k,all[k]?.id);
+      const h=doorPartKind('handle',row('handle')),l=doorPartKind('lock',row('lock'));
+      const select=(k,kinds,why,required=false)=>{
+        const d=doorPartCats.value.find(x=>x.k===k);if(!d)return;
+        if(kinds.includes(doorPartKind(k,row(k))))return;
+        const candidates=d.list.filter(x=>kinds.includes(doorPartKind(k,x))&&!doorPartIssue(x,k,ctx)&&!!x.sku&&x.data_status!=='est');
+        if(candidates.length===1){
+          all[k]={id:candidates[0].id,qty:doorDefaults(d,candidates[0])};
+          notes.push(why+': '+candidates[0].name);
+        }else if(all[k]||required){
+          delete all[k];
+          notes.push(why+': '+(candidates.length?'выберите подходящий вариант из списка':'нет совместимой позиции в справочнике'));
+        }
       };
-      const h = doorPartKind('handle', rowOf('handle')), l = doorPartKind('lock', rowOf('lock'));
-      if (changed === 'handle' && h === 'pull' && (l === 'latch' || l === 'multi')) put('lock', 'roller', 'ручка-скоба не нажимает защёлку: замок');
-      if (changed === 'handle' && h === 'lever' && l === 'roller') put('lock', 'latch', 'нажимной гарнитур: замок с защёлкой');
-      if (changed === 'lock' && (l === 'multi' || l === 'latch') && h === 'pull') put('handle', 'lever', 'замок открывается только нажимной ручкой');
-      const l2 = doorPartKind('lock', rowOf('lock'));
-      if (l2) put('strike', l2 === 'multi' ? 'multi' : 'plain', 'ответная планка под замок');
+      if(changed==='handle'&&h==='pull')select('lock',['roller'],'Для ручки-скобы нужен роликовый замок',true);
+      if(changed==='handle'&&h==='lever'&&l==='roller')select('lock',['latch','multi'],'Для нажимной ручки нужен замок с защёлкой',true);
+      if(changed==='lock'&&l==='roller')select('handle',['pull'],'Под роликовый замок нужна ручка-скоба',true);
+      if(changed==='lock'&&['latch','multi'].includes(l)&&h==='pull')select('handle',['lever'],'Под замок нужна нажимная ручка',true);
+      const lock=doorPartKind('lock',row('lock'));
+      if(changed==='lock'||changed==='handle'){
+        // Ответка должна соответствовать конкретному замку и профилю. Одного совпадения типа недостаточно.
+        if(all.strike && (!lock||doorPartKind('strike',row('strike'))!==lock)){
+          delete all.strike;notes.push('Выберите ответную планку по артикулу замка и профилю');
+        }else if(lock&&!all.strike)notes.push('Проверьте ответную планку по каталогу замка и профиля');
+      }
       return notes;
     }
     // ----- Новый товар в одно действие (деталь фурнитуры ПВХ или позиция алюминиевой двери) -----
@@ -4619,7 +4641,7 @@ export default {
       } else {
         newGood.value = { ...o, mat, brand: '', name: o.d.t.replace(/и$/, 'я').replace(/^Петля$/, 'Петля дверная'), sku: '', price: null, kg: null,
           title: o.d.t.toLowerCase() + ' двери',
-          hint: 'Появится в списке «' + o.d.t + '» у всех алюминиевых ' + (o.d.k === '__slide' ? 'раздвижных створок' : 'дверей') + ' и сразу встанет в эту створку.' };
+          hint: 'Появится в списке «' + o.d.t + '» для выбранного материала. Укажите точный артикул и проверьте совместимость.' };
       }
     }
     async function saveNewGood() {
@@ -4640,7 +4662,7 @@ export default {
         } else {
           const slide = g.d.k === '__slide';
           const row = (await api.adminCreate('hw_kits', { name: g.name, brand: g.brand, sku: g.sku || null, opening: slide ? 'slide_handle' : 'door_' + g.d.k, kg_to: +g.kg || null, price: +g.price || 0, price_black: 0,
-            note: matNote || null, data_status: 'ok', data_source: 'заведено из конструктора', sort: 100, active: 1 })).data;
+            note: matNote || 'универсальная для ПВХ и алюминия', data_status: 'est', data_source: 'заведено из конструктора; требуется сверка', sort: 100, active: 1 })).data;
           catalog.value = await capi.catalog(true);
           if (slide) setSlideHandle('id', row.id);
           else setDoorPart(doorPartCats.value.find((x) => x.k === g.d.k) || g.d, 'id', row.id);
@@ -7819,7 +7841,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       return known?.src?{src:known.src,svg,caption:known.kind||'Иллюстрация'}:{svg,caption:'Схема'};
     }
     function kitTile(k,slot){
-      return {value:k.id,label:[k.brand,k.name].filter(Boolean).join(' · '),detail:[displayMaterialSku({t:'hw_kits',id:k.id,sku:k.sku},materialAliases.value),+k.kg_2>0?'2 шт до '+k.kg_2+' кг':'',+k.kg_to>0?'до '+k.kg_to+' кг':(['tilt_turn','turn','tilt'].includes(k.opening)?'Допустимая масса не задана':'')].filter(Boolean).join(' · '),preview:previewFor(k,slot)};
+      return {value:k.id,sku:k.sku||'',label:[k.brand,k.name].filter(Boolean).join(' · '),detail:[displayMaterialSku({t:'hw_kits',id:k.id,sku:k.sku},materialAliases.value),+k.kg_2>0?'2 шт до '+k.kg_2+' кг':'',+k.kg_to>0?'до '+k.kg_to+' кг':(['tilt_turn','turn','tilt'].includes(k.opening)?'Допустимая масса не задана':'')].filter(Boolean).join(' · '),preview:previewFor(k,slot)};
     }
     function aluKitChoices(){
       const n=selNode.value;
@@ -7827,8 +7849,31 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if(isDoor(n?.sash)&&doorPartCats.value.some(d=>d.k!=='bolt'))list.push({value:-1,label:'Без комплекта — по позициям'});
       return list;
     }
-    function pickKit(v){if(!orderLocked.value&&targets.value.length===1&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&pickable(aluKitChoices(),v))selNode.value.hw_kit_id=+v||undefined;}
-    function doorChoices(d){const slot={hinge:'door_hinge',handle:'handle',lock:'drive',cyl:'cylinder',strike:'striker',closer:'closer',bolt:'bolt'}[d.k];return [{value:'',label:'Не добавлять'},...d.list.map(k=>kitTile(k,slot))];}
+    function pickKit(v){if(!orderLocked.value&&targets.value.length===1&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&pickable(aluKitChoices(),v)){
+      const n=selNode.value;n.hw_kit_id=+v||undefined;
+      if(+v!==-1&&isDoor(n.sash)&&n.door_parts){const {closer,bolt}=n.door_parts;n.door_parts={...(closer?{closer}:{}),...(bolt?{bolt}:{})};hwChoiceNote.value='Полный комплект выбран; отдельные основные позиции сброшены.';}
+    }}
+    function doorChoices(d){
+      const ctx=doorContext();
+      const label=d.k==='closer'||d.k==='bolt'?'Не добавлять':aluKits.value&&selNode.value?.hw_kit_id===-1?'Не выбрано':'Авто / по комплекту';
+      const choices=d.list.map(k=>{
+        const kind=doorPartKind(d.k,k);
+        let reason=doorPartIssue(k,d.k,ctx);
+        // Не предлагаем ручку-скобу ПВХ, пока для неё нет явного роликового замка этого материала.
+        if(!aluKits.value&&d.k==='handle'&&kind==='pull'&&!doorPartCats.value.find(x=>x.k==='lock')?.list.some(x=>doorPartKind('lock',x)==='roller'&&!doorPartIssue(x,'lock',ctx)))reason='Нет роликового замка ПВХ в справочнике';
+        if(!aluKits.value&&d.k==='lock'&&kind==='roller'&&!doorPartCats.value.find(x=>x.k==='handle')?.list.some(x=>doorPartKind('handle',x)==='pull'&&!doorPartIssue(x,'handle',ctx)))reason='Нет ручки-скобы ПВХ в справочнике';
+        const sku=k.sku?displayMaterialSku({t:'hw_kits',id:k.id,sku:k.sku},materialAliases.value):'';
+        return {value:k.id,label:[k.brand,k.name].filter(Boolean).join(' · '),sku,detail:doorPartDetail(k,d.k),disabled:!!reason,reason};
+      });
+      const sortKey=x=>String(x.label).toLocaleLowerCase('ru');
+      choices.sort((a,b)=>sortKey(a).localeCompare(sortKey(b),'ru',{numeric:true}));
+      const slot={hinge:['door_hinge','hinge_top','hinge_bottom','hinge_mid'],handle:['handle'],lock:['drive'],cyl:['cylinder'],strike:['striker'],closer:['closer'],bolt:['bolt']}[d.k];
+      const autoRows=(!busy.value&&!stale.value&&!aluKits.value?selCell.value?.hw_kit?.items||[]:[]).filter(it=>slot.includes(it.slot));
+      const option={value:'',label:label+(autoRows.length?' · '+autoRows.map(it=>it.name).join('; '):''),sku:autoRows.map(it=>it.sku).filter(Boolean).join(' / '),detail:!autoRows.length&&!aluKits.value&&!['closer','bolt'].includes(d.k)?(choices.length?'Артикулы — если заданы правила набора':'Нет отдельных позиций ПВХ. Добавьте товар с артикулом в справочник.') : (!choices.length?'Нет отдельных позиций в справочнике':'')};
+      const current=selNode.value?.door_parts?.[d.k]?.id;
+      if(current&&!choices.some(x=>+x.value===+current))choices.unshift({value:current,label:'Текущая позиция недоступна',reason:'Проверьте материал или доступ к товару',disabled:true});
+      return [option,...choices];
+    }
     function pickDoor(d,v){if(!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1&&isDoor(selNode.value?.sash)&&pickable(doorChoices(d),v))setDoorPart(d,'id',+v);}
     function slideChoices(){return [{value:'',label:'По комплекту'},...slideHandles.value.map(k=>kitTile(k,'handle'))];}
     function pickSlide(v){if(!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1&&String(selNode.value?.sash||'').startsWith('slide')&&pickable(slideChoices(),v))setSlideHandle('id',+v);}
@@ -7839,8 +7884,12 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     function optionValue(grp){const list=grp.list.filter(o=>effOpts.value.includes(o.id)).map(o=>o.id);return grp.choice==='one'?(list[0]??''):list;}
     function pickOption(grp,v){const o=grp.list.find(x=>String(x.id)===String(v));if(o&&!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1)toggleOpt(o,grp);}
     function paramChoices(p){
-      const auto=hwParamAuto(p);
-      return [{value:'',label:'Авто'+(auto?' · '+auto:''),preview:{mark:'A'}},...vals(p.raw||p.vals).map(([v,l])=>({value:v,label:short(l),detail:paramHint(l),preview:{svg:paramIcon(p.code,v,l),caption:'Схема'}}))];
+      const auto=hwParamAuto(p),door=isDoor(selNode.value?.sash);
+      const slots={cyl:['cylinder'],cyl_size:['cylinder'],cyl_color:['cylinder'],backset:['drive'],pz:['drive'],bolt:['drive'],grip:['handle'],hinge_adj:['door_hinge','hinge_top','hinge_bottom','hinge_mid']}[p.code]||[];
+      const kit=!busy.value&&!stale.value&&door?selCell.value?.hw_kit:null;
+      const sku=(kit?.items||[]).filter(it=>slots.includes(it.slot)).map(it=>it.sku).filter(Boolean).join(' / ');
+      const current=String(selNode.value?.hw_params?.[p.code]??'');
+      return [{value:'',label:'Авто'+(auto?' · '+auto:''),sku:!current?sku:'',preview:{mark:'A'}},...vals(p.raw||p.vals).map(([v,l])=>({value:v,label:door?String(l):short(l),sku:current===String(v)?sku:'',detail:door?'':paramHint(l),preview:{svg:paramIcon(p.code,v,l),caption:'Схема'}}))];
     }
     function pickParam(p,v){const current=sashHwParams.value.find(x=>x.code===p.code);if(current&&!orderLocked.value&&!busy.value&&!stale.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1&&pickable(paramChoices(current),v))setHwParam(p.code,v);}
     function openCellModal(path) {
@@ -9624,7 +9673,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Структура фурнитуры':' · состав комплекта: заменить, убрать, добавить деталь'
         }[q.name]||''))}));
     });
-    return { hardwareDisabledAll,hwChoiceNote,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

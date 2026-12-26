@@ -1,0 +1,20 @@
+name: Door hardware checks
+on:
+  push:
+    branches: [door-hardware-v279]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and door compatibility
+        run: |
+          for f in client/js/views/ConstructorView.js client/js/components/HardwareChoice.js client/js/components/WindowDrawing.js client/js/doorHardware.js client/js/hardwareChoice.js; do node --input-type=module --check < "$f"; done
+          php -l server/Calc/Engine.php
+          php -l server/Calc/Catalog.php
+          php tests/door-parts.php
+          node tests/door-choices.mjs
+      - name: Compile Vue templates
+        run: |
+          npm install --prefix /tmp/door-vue --no-save --ignore-scripts @vue/compiler-dom@3.5.13
+          NODE_PATH=/tmp/door-vue/node_modules node tests/door-templates.cjs

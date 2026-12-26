@@ -131,7 +131,7 @@ final class Backup
                 foreach ($rows as $r) {
                     if ($fix) $r = $fix($short, $r);
                     $batch[] = '(' . implode(',', array_map(fn($v) => $v === null ? 'NULL' : $pdo->quote((string)$v), $r)) . ')';
-                    if (count($batch) >= 200) { $w("INSERT INTO `$t` VALUES\n" . implode(",\n", $batch) . ";\n"); $batch = []; }
+                    if (count($batch) >= ($short === 'material_photos' ? 1 : 200)) { $w("INSERT INTO `$t` VALUES\n" . implode(",\n", $batch) . ";\n"); $batch = []; }
                 }
                 $rows = null;
                 if ($batch) $w("INSERT INTO `$t` VALUES\n" . implode(",\n", $batch) . ";\n");

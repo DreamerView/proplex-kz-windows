@@ -14,6 +14,8 @@ import {issueSettings,needsReview,padReview,reviewItems,reviewKey} from '../issu
 import ExtraSeal from '../components/ExtraSeal.js';
 import ProplexViewer from '../components/ProplexViewer.js';
 import MaterialPhoto from '../components/MaterialPhoto.js';
+import MaterialCard from '../components/MaterialCard.js';
+import {materialRef,materialKey,catalogPhotoUrl} from '../specMaterial.js';
 import {materialPhoto,sectionInfo,sectionDetails} from '../materialPhoto.js';
 import { closestAxis, facadeAxes, moveAxis, spliceSummary } from '../facadeAxes.js';
 import { planGrid, gridTree, solution } from '../facadeGrid.js';
@@ -112,7 +114,7 @@ export default {
         <small>{{art.metal.qty===2?'2 × ':''}}{{art.metal.name}}{{checked && !art.metal.priced?' · нет цены':''}}</small>
       </label>`
     },
-    QuickGrip, GripSummary, ExtraSeal, GripPanel:defineAsyncComponent(()=>import('../components/GripPanel.js')), TransomPanel:defineAsyncComponent(()=>import('../components/TransomPanel.js')), Manuals:defineAsyncComponent(()=>import('../components/Manuals.js')), DoraCatalog:defineAsyncComponent(()=>import('../components/DoraCatalog.js')), PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
+    QuickGrip, GripSummary, ExtraSeal, GripPanel:defineAsyncComponent(()=>import('../components/GripPanel.js')), TransomPanel:defineAsyncComponent(()=>import('../components/TransomPanel.js')), Manuals:defineAsyncComponent(()=>import('../components/Manuals.js')), DoraCatalog:defineAsyncComponent(()=>import('../components/DoraCatalog.js')), PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, MaterialCard, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, ParamTiles, CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -2589,15 +2591,17 @@ export default {
             <a v-for="link in settingsFor(bomReview)" :key="link.href" :href="link.href" target="_blank" rel="noopener">{{link.label}} ↗</a>
             <button type="button" class="link-btn" @click="bomReview=''">Снять выделение</button>
           </div>
+          <small v-if="canCost && canCatalog && !dealer && !orderLocked && scopeNow!=='all'" class="mc-table-hint no-print">Правый клик или ✎ рядом с названием — карточка товара.</small>
+          <material-card v-if="materialCardRow" :row="materialCardRow" :locked="orderLocked" @close="materialCardRow=null" @saved="materialCardSaved"/>
           <table class="spec-t spec-t--bom">
             <thead><tr><th>Фото</th><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r">Расход</th><th>Ед.</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
             <tbody v-for="g in bomGroups" :key="g.name">
               <tr class="spec-t__grp"><td colspan="7">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? money(g.cost) : '' }}</td></tr>
-              <tr v-for="b in g.rows" :key="b.key" :class="{ 'review-hit':markedPart(b), 'is-noprice': b.no_price }"
+              <tr v-for="b in g.rows" :key="b.key" :class="{ 'review-hit':markedPart(b), 'is-noprice': b.no_price }" @contextmenu="openMaterialCard(b,$event)"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
-                <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
+                <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos" :catalog-photo="persistentPhoto(b)"/></td>
                 <td class="spec-t__sku"><button type="button" class="alu-node-link no-print" v-if="tech&&scopeNow==='one'&&b.sku&&b.src?.type!=='labor'" @click.stop="openNode(b.sku)" title="Узел и детали">↗</button>{{ b.sku }} <small v-if="b.provisional && canCost" title="Условная цена. Нажмите на цену для замены." style="color:#925709">≈ оценка</small></td>
-                <td>{{ b.name }}<a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
+                <td>{{ b.name }}<button v-if="canOpenMaterialCard(b)" class="mc-edit no-print" type="button" title="Карточка: название, поставщик, цена и фото" aria-label="Открыть карточку материала" @click.stop="openMaterialCard(b)">✎</button><a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
                 <td class="r">{{ compactQty(b.net) }}</td><td class="r">{{ compactQty(b.qty) }}</td><td class="muted">{{ b.unit }}</td>
                 <td class="r pe-cell">
                   <span v-if="!canCost" class="muted">—</span>
@@ -5120,6 +5124,7 @@ export default {
         if (!map.has(k)) map.set(k, { ...b, key: k, net: 0, qty: 0, cost: 0 });
         const x = map.get(k);
         if (+x.price !== +b.price) x.mixedPrice = true;
+        if(materialKey(x)!==materialKey(b))x.differentMaterials=true;
         if(b.waste_cut){
           const amount=(+b.net||0)*q*(+b.price||0);
           x.netCost=(x.netCost||0)+amount;
@@ -5170,6 +5175,29 @@ export default {
     const shopOrder = shallowRef(null);
     watch(tab,(v)=>{shopOrder.value=null;if(v!=='bom')priceEdit.value=null;if(!v)specScope.value='auto';});
     const materialPhotos=reactive(new Map());
+    const materialCardRow=shallowRef(null),photoIndex=ref({});
+    let photoRead=0;
+    async function loadPhotoIndex(){
+      if(dealer||!can('calc','catalog'))return;
+      const seq=++photoRead;
+      try{const r=await api.materialPhotoIndex();if(seq===photoRead)photoIndex.value=r.data||{};}catch{/* Справочные изображения остаются доступны без нового индекса. */}
+    }
+    watch(tab,v=>{if(v==='bom')loadPhotoIndex();else materialCardRow.value=null;});
+    const persistentPhoto=b=>catalogPhotoUrl(b,photoIndex.value);
+    const canOpenMaterialCard=b=>!dealer&&can('catalog')&&can('cost')&&!orderLocked.value&&scopeNow.value!=='all'&&!busy.value&&!stale.value&&!!materialRef(b);
+    function openMaterialCard(b,event){
+      if(!canOpenMaterialCard(b))return;
+      event?.preventDefault();priceEdit.value=null;materialCardRow.value=b;
+    }
+    async function materialCardSaved({target,revision}){
+      materialCardRow.value=null;
+      ++photoRead;
+      const key=target.table+':'+target.id;
+      if(revision)photoIndex.value={...photoIndex.value,[key]:revision};
+      else{const next={...photoIndex.value};delete next[key];photoIndex.value=next;}
+      // Не сохраняем заказ, не сбрасываем индивидуальные цены.
+      await refreshAll(false);
+    }
     onBeforeUnmount(()=>{for(const url of materialPhotos.values())URL.revokeObjectURL(url);});
     function openMaterials(){
       if (busy.value || stale.value || calcFailed || dealer) return;
@@ -5198,6 +5226,7 @@ export default {
           (a.mergedKeys??=[a.key]).push(b.key);
           if(b.dora_name && b.name!==a.name)a.name=b.dora_name+' · '+[...new Set([a.name,b.name].map(t=>t.slice(b.dora_name.length).trim()))].filter(Boolean).join(' / ');
           if(JSON.stringify(priceTarget(a))!==JSON.stringify(priceTarget(b)))a.differentTargets=true;
+          if(materialKey(a)!==materialKey(b))a.differentMaterials=true;
           for(const k of ['net','qty','cost'])a[k]=+(Number(a[k])+Number(b[k])).toFixed(k==='cost'?2:3);
           a.rules=[...new Set([...(a.rules||[]),...(b.rules||[])])];
           a.no_price ||= b.no_price;
@@ -9503,7 +9532,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Структура фурнитуры':' · состав комплекта: заменить, убрать, добавить деталь'
         }[q.name]||''))}));
     });
-    return { hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

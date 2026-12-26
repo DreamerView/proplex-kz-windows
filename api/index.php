@@ -208,6 +208,10 @@ $router->add('PUT', '/shop/workers/{id}', ShopController::setWorker(...), 'shop'
 $router->add('GET', '/shop/report', ShopController::report(...), 'shop|hr|reports');
 
 // Справочники и настройки: systems, articles, glass, hardware, colors, sash_limits, kit_rules, settings
+$router->add('GET', '/material-photos', \App\Controllers\MaterialCardController::index(...), 'calc|catalog');
+$router->add('GET', '/material-cards/{table}/{id}/photo', \App\Controllers\MaterialCardController::photo(...), 'calc|catalog');
+$router->add('GET', '/material-cards/{table}/{id}', \App\Controllers\MaterialCardController::show(...), 'catalog');
+$router->add('PUT', '/material-cards/{table}/{id}', \App\Controllers\MaterialCardController::save(...), 'catalog');
 $router->add('GET', '/admin/{table}', AdminController::index(...));
 $router->add('POST', '/admin/{table}', AdminController::store(...));
 $router->add('PUT', '/admin/{table}/{id}', AdminController::update(...));

@@ -182,7 +182,7 @@ export default {
  <unified-price-transfer v-if="transfer" :mode="transfer" :rows="exportRows" :context="exportContext" :unavailable="filtered.length-exportRows.length" @close="transfer=''" @done="afterImport"/>
  <price-import v-if="externalImport" @close="externalImport=false" @done="afterImport"/>
  </div>`,
- data:()=>({busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,sup:'',supBusy:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false,transfer:'',externalImport:false,complete:false}),
+ data:()=>({photoIndex:{},busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,sup:'',supBusy:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false,transfer:'',externalImport:false,complete:false}),
  async mounted(){
    await this.reload();
    if(!this.jump)return;
@@ -208,6 +208,7 @@ export default {
      try{data[t]=(await api.adminList(t)).data;}catch(e){failed.push(t);}
    }));
    this.source=data;this.ready=false;
+   try{this.photoIndex=(await api.materialPhotoIndex()).data||{};}catch{this.photoIndex={};}
    try{await loadLookups('suppliers');}catch{failed.push('поставщики');}
    try{await this.loadRules();}catch{failed.push('коэффициенты');}
    this.rebuild();this.loading=false;this.complete=!failed.length;
@@ -347,7 +348,7 @@ export default {
    exportContext(){return [this.path.join(' › ')||'Все группы',this.sup==='none'?'Без поставщика':this.sup!==''?this.supName(this.sup):'',this.q?'Поиск: '+this.q:'',this.active?'Только активные':'',this.zero?'Без цены':''].filter(Boolean).join(' · ')},
    visible(){return this.filtered.slice(this.page*60,this.page*60+60)},
    current(){return this.visible.find(x=>x.key===this.selected)||this.visible[0]},
-   photo(){const r=this.current;return r?materialPhoto(r.sku,false,r.name,r.record.slot):{}},
+   photo(){const r=this.current;if(!r)return {};const orig=materialPhoto(r.sku,false,r.name,r.record.slot);const rev=this.photoIndex[r.t+':'+r.id];return rev?{...orig,src:'/api/material-cards/'+r.t+'/'+r.id+'/photo?v='+encodeURIComponent(rev),kind:'Фото из справочника'}:orig},
    paths(){return [...new Set(this.rows.map(r=>r.path.join(' › ')))]},
    groupRows(){return this.filtered.filter(r=>r.eligible)},
    found(){

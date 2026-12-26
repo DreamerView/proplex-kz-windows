@@ -1,0 +1,36 @@
+name: Check material card
+on:
+  push:
+    branches: [spec-material-v271]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: testpass
+          MYSQL_DATABASE: spec_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -ptestpass" --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: spec_test
+      DB_USERNAME: root
+      DB_PASSWORD: testpass
+      DB_PREFIX: pw_
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check PHP syntax and material-card transaction
+        run: |
+          php -l server/Controllers/MaterialCardController.php
+          php -l api/index.php
+          php -l server/Backup.php
+          mkdir -p storage/logs
+          php tests/spec_material.php
+      - name: Check JavaScript syntax and identity
+        run: |
+          for f in client/js/specMaterial.js client/js/components/MaterialCard.js client/js/components/MaterialPhoto.js client/js/components/PriceTree.js client/js/views/ConstructorView.js client/js/api.js; do node --input-type=module --check < "$f"; done
+          node tests/spec_material.mjs

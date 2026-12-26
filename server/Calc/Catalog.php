@@ -661,7 +661,7 @@ final class Catalog
             'bridge_parts'=>$bridgeParts,
             'systems' => array_map(fn($s) => $s + ['awning'=>isset($outWindows[$s['id']]),'glass_spans' => ($s['code']==='GF50-STD' ? array_map(static fn($mm)=>[$mm,$mm],range(4,62,2)) : $this->glassSpans((int)$s['id']))],
                 $pick($this->systems(), ['id', 'code', 'brand', 'name', 'kind', 'depth_mm', 'chambers', 'glass_min', 'glass_max', 'seal_pulled', 'seal_pulled_pct', 'seal_rules', 'bead_table', 'hw_axis', 'door_backset', 'material', 'thermal'])),
-            'hw_kits' => $pick($this->hwKits(), ['id', 'name', 'brand', 'opening', 'kg_to', 'kg_2', 'price', 'price_black']),
+            'hw_kits' => $pick($this->hwKits(), ['id', 'sku', 'name', 'brand', 'opening', 'kg_to', 'kg_2', 'price', 'price_black']),
             'coatings' => $pick($this->coatings(), ['id', 'name', 'kind', 'hex', 'price_mode', 'price']),
             // Таблица «штапик × уплотнитель → толщина» (окно «Уплотнитель»: какой штапик встанет с каким уплотнителем)
             'bead_fit' => array_map(fn($r) => ['system_id' => (int)$r['system_id'], 'bead_id' => (int)$r['bead_id'], 'seal_id' => (int)$r['seal_id'],

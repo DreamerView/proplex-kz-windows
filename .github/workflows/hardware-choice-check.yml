@@ -1,0 +1,31 @@
+name: Check compact hardware picker
+on:
+  push:
+    branches: [hardware-choice-v272]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check JS and PHP syntax
+        run: |
+          for f in client/js/hardwareChoice.js client/js/components/HardwareChoice.js client/js/views/ConstructorView.js; do node --input-type=module --check < "$f"; done
+          php -l server/Calc/Catalog.php
+          node --experimental-default-type=module --test tests/hardware_choice.mjs
+      - name: Compile Vue templates (same Vue version as application)
+        run: |
+          npm install --no-save --ignore-scripts @vue/compiler-dom@3.5.13
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {compile} from '@vue/compiler-dom';
+          import assert from 'node:assert/strict';
+          for(const path of ['client/js/views/ConstructorView.js','client/js/components/HardwareChoice.js']){
+            const source=fs.readFileSync(path,'utf8');
+            const templates=[...source.matchAll(/template:\s*`([\s\S]*?)`/g)];
+            assert.ok(templates.length);
+            for(const m of templates){const template=Function('return `'+m[1]+'`')();compile(template,{mode:'module'});}
+          }
+          NODE

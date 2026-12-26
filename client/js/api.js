@@ -201,6 +201,7 @@ export const api = {
     return catP;
   },
   trial: (input) => request('POST', '/calc/trial', input),
+  orderBlank: (id) => request('GET', `/orders/${id}/blank`),
   calc: (construction) => request('POST', '/calc', construction),
 
   listCalculations: (offset = 0) => request('GET', offset ? '/calculations?offset=' + Number(offset) : '/calculations'),
@@ -297,6 +298,7 @@ export const api = {
   systemCheck: (id) => request('GET', `/systems/${id}/check`),
   adminList: (table) => request('GET', `/admin/${table}`),
   materialCard: (table,id) => request('GET', `/material-cards/${table}/${id}`),
+  duplicateMaterialCard: (table,id,data) => request('POST', `/material-cards/${table}/${id}/duplicate`,data),
   saveMaterialCard: (table,id,data) => request('PUT', `/material-cards/${table}/${id}`,data),
   materialPhotoIndex: () => request('GET','/material-photos'),
   profileBase: () => request('GET', '/profile-base'),
@@ -409,3 +411,4 @@ export const api = {
   dealerTest: (id) => request('GET', `/dealer/training/tests/${id}`),
   dealerSubmitTest: (id, answers) => request('POST', `/dealer/training/tests/${id}`, { answers }),
 };
+

@@ -7,7 +7,8 @@ import {basisImage,materialPhoto} from '../materialPhoto.js';
 import ProplexViewer from './ProplexViewer.js';
 export default {
   components:{FuturButton,ProplexViewer},
-  props:['sku','name','photos','slot','cuts','hardware','catalogPhoto'],
+  props:['sku','name','photos','slot','cuts','hardware','catalogPhoto','canEdit'],
+  emits:['edit-material'],
   template:`
     <button type="button" class="part-thumb" style="box-sizing:border-box;padding:1px;grid-template: minmax(0,1fr) / minmax(0,1fr)" @click.stop="openDetail" :title="tip" :aria-label="tip+' '+(sku||name)">
       <span v-if="hardware && !own && !catalogPhoto" style="display:grid;width:26px;height:25px" v-html="kitIcon(hardware)"></span>
@@ -21,6 +22,7 @@ export default {
       <p v-if="!src || broken">Нет изображения для этого артикула.</p>
       <small v-else>{{own?'Ваше фото':catalogPhoto?'Фото из справочника':catalog&&!info.photo?'Каталог ПРОПЛЕКС · BASIS':info.kind}}</small>
       <proplex-viewer v-if="info.model" :sku="sku" :name="name" :cuts="cuts"/>
+      <button v-if="canEdit" type="button" class="btn btn--sm" @click="viewer.close();$emit('edit-material')">{{catalogPhoto?'Заменить фото / изменить товар':'Добавить фото / изменить товар'}}</button>
       <template v-if="sku">
         <label>Добавить фото для этой закупки<input type="file" accept="image/jpeg,image/png,image/webp" @change="attach"></label>
         <button v-if="own" class="link-btn" type="button" @click="remove">Убрать своё фото</button>
@@ -33,11 +35,11 @@ export default {
     async function openDetail(){ expanded.value=true;await nextTick();viewer.value?.showModal(); }
     const viewer=ref(),broken=ref(false),failure=ref('');
     const info=computed(()=>materialPhoto(props.sku,false,props.name,props.slot));
-    const own=computed(()=>props.photos.get(props.sku));
+    const own=computed(()=>props.photos?.get(props.sku));
     const offline=ref(false);
     const catalog=computed(()=>offline.value||info.value.model?'':info.value.photo||basisImage(props.sku));
     const src=computed(()=>own.value||props.catalogPhoto||catalog.value||info.value.src);
-    watch(()=>props.sku,()=>{offline.value=false;broken.value=false;});
+    watch(()=>[props.sku,props.catalogPhoto],()=>{offline.value=false;broken.value=false;});
     function failed(e){
       if(e.target.getAttribute('src')!==src.value&&e.target.src!==src.value)return;
       if(!own.value && !props.catalogPhoto && catalog.value)offline.value=true;
@@ -65,3 +67,4 @@ export default {
     return {expanded,openDetail,kitIcon,vhsDetail,catalog,failed,viewer,info,tip,own,src,broken,failure,attach,remove};
   }
 };
+

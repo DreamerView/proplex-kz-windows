@@ -86,13 +86,13 @@ export default {
         <p v-if="loading" class="muted" role="status">Загрузка карточки…</p>
         <div v-else-if="data" class="mc-body">
           <div class="mc-image"><div class="mc-preview"><img v-if="preview&&!imgFailed" :src="preview" alt="Фото или сечение материала" @error="imgFailed=true"><span v-else>Нет фото</span></div>
-            <label class="btn btn--ghost btn--sm mc-file">{{photoBusy?'Обработка…':'Загрузить фото'}}<input type="file" accept="image/jpeg,image/png,image/webp" @change="selectPhoto" :disabled="busy||photoBusy||locked"></label>
+            <label class="btn btn--ghost btn--sm mc-file">{{photoBusy?'Обработка…':photo||existing&&photo!==null?'Заменить фото':'Загрузить фото'}}<input type="file" accept="image/jpeg,image/png,image/webp" @change="selectPhoto" :disabled="busy||photoBusy||locked"></label>
             <button v-if="photo||existing&&photo!==null" type="button" class="link-btn" @click="clearPhoto" :disabled="busy||photoBusy||locked">Убрать фото</button>
             <small>Фото сохраняется в справочнике этой компании.</small>
           </div>
           <div class="mc-fields">
             <label>Артикул поставщика<input v-model="form.supplier_sku" :placeholder="data.sku||'Введите артикул'" maxlength="120" :disabled="busy||locked"></label>
-            <small class="mc-hint">Технический код {{data.sku||'—'}} не меняется. Очистите поле, чтобы вернуть исходный артикул.</small>
+            <small v-if="data.base_rate" class="mc-hint">Базовая ставка узла набора, не отдельная деталь. Фото и артикул относятся к этому узлу; название зависит от параметров створки.</small><small v-else class="mc-hint">Технический код {{data.sku||'—'}} не меняется. Очистите поле, чтобы вернуть исходный артикул.</small>
             <label v-if="hasName">Наименование<input v-model="form.name" maxlength="160" :disabled="busy||locked"></label>
             <label v-if="supplier">Поставщик<supplier-pick v-model="form.supplier_id" :disabled="busy||locked" :empty="data.inherited_supplier?'Как у каталога':'— не указан —'"/></label>
             <label v-if="field">{{priceName}} · {{currency}}/{{priceUnit}}<input type="number" v-model.number="form[field]" min="0" max="999999999" step="0.001" :disabled="busy||locked"></label>

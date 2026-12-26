@@ -4033,7 +4033,7 @@ final class Engine
                 $altParams = $rc && !in_array((string)($params['cam'] ?? ''), $rc, true) ? ['cam' => $rc[0]] + $params : $params;
                 // Деталь поставлена вручную (замена на схеме), а створке по своим пределам не подходит — предупредить
                 if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
-                $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
+                $kit[] = ['id' => (int)$it['id'], 'material' => $it['_art'] ? ['t'=>'hw_articles','id'=>(int)$it['_art']['id']] : ['t'=>'hw_items','id'=>(int)$it['id']], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash', 'cam' => (string)($it['_art']['cam'] ?? $it['art_cam'] ?? ''),
                     'edited' => $row['edited'], 'from' => $row['from'], 'alts' => $transom && in_array($it['slot'],['drive','corner','ext'],true)?[]:HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]), 'xalts' => isset($params['vhcorner']) || $transom?[]:$this->foreignAlts($it, $items, $w, $h),
                     // «Цапфы, мм» строки: у детали без цапф (блокиратор DSS AGB «+95») — место на схеме сборки от оси ручки
@@ -4047,6 +4047,7 @@ final class Engine
                     $k=array_key_last($kit);
                     $kit[$k]['name']=$model['name'].$colNote;
                     $kit[$k]['sku']=$model['code'];
+                    $kit[$k]['material']=['t'=>'hw_options','id'=>(int)$model['id']];
                     $kit[$k]['alts']=$kit[$k]['xalts']=[];
                     $kit[$k]['qty']=1;
                     $kit[$k]['locks']=0;
@@ -4345,7 +4346,7 @@ final class Engine
      */
     private function doorLine(string $key, string $name, string $unit, float $price, float $qty, int $order): void
     {
-        $field = ['dhw_hinge' => 'price_hinge', 'dhw_lock' => 'price_lock', 'dhw_cyl' => 'price_cylinder', 'dhw_handle' => 'price_handle'][$key] ?? null;
+        $field = str_starts_with($key,'dhw_handle_') ? 'price_handle' : ['dhw_hinge' => 'price_hinge', 'dhw_lock' => 'price_lock', 'dhw_cyl' => 'price_cylinder', 'dhw_handle' => 'price_handle'][$key] ?? null;
         if (isset($this->bom[$key]) && $this->bom[$key]['name'] !== $name) $key .= '|' . substr(md5($name), 0, 8);
         $this->line($key, 'Фурнитура', '', $name, $unit, $price, $qty, $qty, $order);
         if ($field && $this->doorHw) $this->to($key, 'hardware', (int)$this->doorHw['id'], $field);
@@ -4462,18 +4463,27 @@ final class Engine
             $two = ($it['color_by'] ?? '') === 'handle' && $this->twoHandles;
             if ($two) $colNote = ' (снаружи — ' . $this->twoHandles[0]['name'] . ', изнутри — ' . ($this->twoHandles[1]['name'] ?? 'базовая') . ')';
             if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
-            $kit[] = ['id' => (int)$it['id'], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => $slot,
+            $kit[] = ['id' => (int)$it['id'], 'material' => $it['_art'] ? ['t'=>'hw_articles','id'=>(int)$it['_art']['id']] : ['t'=>'hw_items','id'=>(int)$it['id']], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => $slot,
                 'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
                 'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params, [$w, $h, $kg]), 'xalts' => $this->foreignAlts($it, $items, $w, $h)] + ($two ? ['two' => true] : []);
             $base = ($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']);
+            $targetIds=[];
             if ($two) {
                 foreach ([['снаружи', 'o', $this->twoHandles[0]], ['изнутри', 'i', $this->twoHandles[1]]] as [$where, $k, $hc]) {
-                    $this->line($base . ($hc ? '_c' . $hc['id'] : '') . "_$k", 'Фурнитура', (string)$it['sku'],
+                    $targetIds[]=$lineKey=$base . ($hc ? '_c' . $hc['id'] : '') . "_$k";
+                    $this->line($lineKey, 'Фурнитура', (string)$it['sku'],
                         $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . " — на ручку $where" . ($hc ? " (цвет: {$hc['name']})" : ''), $it['unit'], (float)$it['price'], $q, $q, 43);
                 }
             } else {
-                $this->line($base . ($col ? '_c' . $col['id'] : ''), 'Фурнитура', (string)$it['sku'],
+                $targetIds[]=$lineKey=$base . ($col ? '_c' . $col['id'] : '');
+                $this->line($lineKey, 'Фурнитура', (string)$it['sku'],
                     $it['name'] . ($it['_art'] ? '' : " ({$hw['name']})") . $colNote, $it['unit'], (float)$it['price'], $q, $q, 43);
+            }
+            foreach($targetIds as $lineKey){
+                if ($it['_art'] && (float)$row['item']['price']<=0) {
+                    $rub=($it['_art']['catalog']['currency']??'KZT')==='RUB';
+                    $this->to($lineKey,'hw_articles',$it['_art']['id'],'price',$rub?$this->catalog->rubRate():1.0,$rub?'RUB':'');
+                } else $this->to($lineKey,'hw_items',$it['id'],'price');
             }
             $g = self::DOOR_GROUPS[$slot] ?? null;
             if ($g) $got[$g] = true;

@@ -82,6 +82,7 @@ $router->add('GET', '/calculations/{id}', CalcController::show(...), 'orders|ord
 $router->add('PUT', '/calculations/{id}', CalcController::update(...), 'calc');
 $router->add('DELETE', '/calculations/{id}', CalcController::destroy(...), 'calc');
 $router->add('POST', '/calculations/{id}/duplicate', CalcController::duplicate(...), 'calc');
+$router->add('GET', '/orders/{id}/blank', CalcController::orderBlank(...), 'orders|orders.view');
 $router->add('POST', '/orders/{id}/recalc', CalcController::recalcOrder(...), 'calc');
 
 // Клиенты
@@ -211,6 +212,7 @@ $router->add('GET', '/shop/report', ShopController::report(...), 'shop|hr|report
 $router->add('GET', '/material-photos', \App\Controllers\MaterialCardController::index(...), 'calc|catalog');
 $router->add('GET', '/material-cards/{table}/{id}/photo', \App\Controllers\MaterialCardController::photo(...), 'calc|catalog');
 $router->add('GET', '/material-cards/{table}/{id}', \App\Controllers\MaterialCardController::show(...), 'catalog');
+$router->add('POST', '/material-cards/{table}/{id}/duplicate', \App\Controllers\MaterialCardController::duplicate(...), 'catalog');
 $router->add('PUT', '/material-cards/{table}/{id}', \App\Controllers\MaterialCardController::save(...), 'catalog');
 $router->add('GET', '/admin/{table}', AdminController::index(...));
 $router->add('POST', '/admin/{table}', AdminController::store(...));

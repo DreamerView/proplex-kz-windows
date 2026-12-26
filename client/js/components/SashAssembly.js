@@ -1,3 +1,4 @@
+import {catalogPhotoUrl,displayMaterialSku} from '../specMaterial.js';
 import FuturButton from './FuturButton.js';
 import GripPanel from './GripPanel.js';
 import TransomPanel from './TransomPanel.js';
@@ -70,7 +71,7 @@ export default {
   name: 'SashAssembly',
   components:{FuturButton,MaterialPhoto,TransomPanel,GripPanel},
   props: {
-    photos:Map, focusSku:String,
+    photos:Map, focusSku:String, catalogPhotos:Object, materialAliases:Object,
     cells: { type: Array, default: () => [] },
     /** Створка, открытая сначала (путь ячейки). */
     start: { type: String, default: '' },
@@ -122,7 +123,7 @@ export default {
           <ol ref="list" class="asm-v__list" :style="listStyle">
             <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
                 :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
-              <i>{{ r.no }}</i><span><b v-if="!r.sku?.startsWith('handle_')">{{ r.sku }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
+              <i>{{ r.no }}</i><span><b v-if="!r.sku?.startsWith('handle_')">{{ partSku(r) }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
             </li>
           </ol>
           </div></div>
@@ -139,7 +140,7 @@ export default {
           </div>
           <!-- двойной клик: замена, цвет, убрать -->
           <div v-if="pop && popRow" ref="popEl" class="asm-pop" :style="popStyle" @click.stop @dblclick.stop @mouseover.stop>
-            <div class="asm-pop__hd"><futur-button :sku="popRow.sku"/><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot"/><b v-if="!popRow.sku?.startsWith('handle_')">{{ popRow.sku }}</b><span>{{ popRow.name }}</span>
+            <div class="asm-pop__hd"><futur-button :sku="popRow.sku"/><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot" :catalog-photo="partPhoto(popRow)"/><b v-if="!popRow.sku?.startsWith('handle_')">{{ partSku(popRow) }}</b><span>{{ popRow.name }}</span>
               <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
             <small class="asm-pop__lbl" v-if="focusSku===popRow.sku && /^VKK-/.test(focusSku)">Сверьте посадку с сечением рамы по листу 107 VHS. Нажмите на фото для увеличения. Заменяйте только на подтверждённый аналог.</small>
             <TransomPanel v-if="kitNow?.transom && ['drive','corner','ext'].includes(popRow.slot)" :kit="kitNow" :locked="!editable" @change="act('transom',{value:$event})"/>
@@ -152,7 +153,7 @@ export default {
               <small class="asm-pop__lbl">Заменить на<span v-if="popRow.edited === 'swap'" class="muted"> · сейчас заменено</span></small>
               <div class="asm-pop__cells asm-pop__cells--list">
                 <button v-for="a in popRow.alts" :key="a.id" type="button" class="asm-cell" :title="a.name" @click="swap(popRow,a.id)">
-                  <b>{{a.sku}}{{pinLabel(a)}}</b><small>{{shortName(a.name)}}</small>
+                  <img v-if="partPhoto(a)" :src="partPhoto(a)" alt="" style="width:32px;height:32px;object-fit:contain"><b>{{partSku(a)}}{{pinLabel(a)}}</b><small>{{shortName(a.name)}}</small>
                 </button>
               </div>
             </template>
@@ -589,10 +590,20 @@ export default {
     }
     watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
     watch(cur, () => { adding.value = null; undo.value = null; });
+    function partRef(r){
+      const item=kitNow.value?.items?.find(x=>+x.id===+r.id&&x.sku===r.sku);
+      const raw=r.material||item?.material;
+      if(raw)return {...raw,sku:r.sku};
+      const candidate=(props.kitRows?.[kitNow.value?.hardware_id]||[]).find(x=>+x.id===+r.id&&x.sku===r.sku);
+      return candidate?{t:candidate.article_id?'hw_articles':'hw_items',id:candidate.article_id||candidate.id,sku:r.sku}:null;
+    }
+    const partPhoto=r=>catalogPhotoUrl(partRef(r),props.catalogPhotos);
+    const partSku=r=>displayMaterialSku(partRef(r)||r,props.materialAliases);
     return {
-      pinLabel, bottomModes, changeBottom, expanded, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
+      partPhoto,partSku,pinLabel, bottomModes, changeBottom, expanded, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       shortName, coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };
   },
 };
+

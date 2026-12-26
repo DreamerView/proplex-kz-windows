@@ -2482,6 +2482,7 @@ export default {
             <i v-if="stale" class="calc-wait">пересчёт</i>
             <button type="button" class="spec__close" title="Закрыть (Esc)" @click="tab = ''">✕</button>
           </div>
+          <material-card v-if="materialCardRow" :row="materialCardRow" :locked="orderLocked" @close="materialCardRow=null" @saved="materialCardSaved"/>
           <div class="spec-dlg__body">
         <div v-if="tab === 'hw'" class="hwl hwl--tab" :class="{'hw-assembly':hwView==='asm' && hwList.hasKit}">
           <div v-if="hwList.hasKit" class="hwl__view" role="tablist" aria-label="Вид">
@@ -2489,16 +2490,16 @@ export default {
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
             <button v-if="hwStructCells.length" type="button" title="Состав комплекта по створкам отдельным окном: заменить, убрать или добавить деталь" @click="tab = ''; openHwStruct()">Структура ✎</button>
           </div>
-          <SashAssembly :focus-sku="issueSku" :photos="materialPhotos" v-if="hwView === 'asm' && hwList.hasKit" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
+          <SashAssembly :focus-sku="issueSku" :photos="materialPhotos" :catalog-photos="photoIndex" :material-aliases="materialAliases" v-if="hwView === 'asm' && hwList.hasKit" :cells="result.geometry.cells" :start="selCell?.sash ? selCell.path : ''"
             :editable="!orderLocked" :kit-rows="hwItemsAll" :handle-colors="accList('handle')" :hw-params="catalog.hw_params || {}" :hw-flag="hwFlag" :node-at="asmNode" :handle-models="asmHandleModels" :acc="result.geometry.acc || {}" @edit="asmEdit"/>
           <template v-else>
           <grip-summary :groups="[{r:result,q:qtyNow}]"/>
           <table class="spec-t spec-t--hw">
             <thead><tr><th>Рисунок</th><th>Артикул</th><th>Наименование</th><th class="r">Кол-во</th></tr></thead>
-            <tbody><tr v-for="b in hwList.rows" :key="b.key">
-              <td class="part-cell"><material-photo :hardware="b.part" :slot="b.part?.slot" :sku="b.sku" :name="b.name" :photos="materialPhotos"/></td>
-              <td class="spec-t__sku">{{ b.sku || '—' }}</td>
-              <td>{{ b.part?.locks ? b.name.replace(/ · [0-9]+ SK$/,'').replace(/ SK (?=[0-9])/,' ') : b.name }}{{ b.part ? pinLabel(b.part) : '' }}</td>
+            <tbody><tr v-for="b in hwList.rows" :key="b.key" @contextmenu="openMaterialCard(b,$event)">
+              <td class="part-cell"><material-photo :hardware="b.part" :slot="b.part?.slot" :sku="b.sku" :name="b.name" :photos="materialPhotos" :catalog-photo="persistentPhoto(b)" :can-edit="canOpenMaterialCard(b)" @edit-material="openMaterialCard(b)"/></td>
+              <td class="spec-t__sku">{{ displaySku(b) || '—' }}</td>
+              <td>{{ b.part?.locks ? b.name.replace(/ · [0-9]+ SK$/,'').replace(/ SK (?=[0-9])/,' ') : b.name }}{{ b.part ? pinLabel(b.part) : '' }}<button v-if="canOpenMaterialCard(b)" class="mc-edit no-print" type="button" title="Карточка: артикул, название, цена и фото" aria-label="Открыть карточку материала" @click.stop="openMaterialCard(b)">✎</button></td>
               <td class="r"><b>{{ compactQty(b.qty) }}</b> {{ b.unit }}</td>
             </tr></tbody>
           </table>
@@ -2575,14 +2576,13 @@ export default {
             <button type="button" class="link-btn" @click="bomReview=''">Снять выделение</button>
           </div>
           <small v-if="canCost && canCatalog && !dealer && !orderLocked" class="mc-table-hint no-print">✎ — карточка товара. Для объединённых и расчётных строк — открыть исходный товар в прайсе.</small>
-          <material-card v-if="materialCardRow" :row="materialCardRow" :locked="orderLocked" @close="materialCardRow=null" @saved="materialCardSaved"/>
           <table class="spec-t spec-t--bom">
             <thead><tr><th>Фото</th><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r">Расход</th><th>Ед.</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
             <tbody v-for="g in bomGroups" :key="g.name">
               <tr class="spec-t__grp"><td colspan="7">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? money(g.cost) : '' }}</td></tr>
               <tr v-for="b in g.rows" :key="b.key" :class="{ 'review-hit':markedPart(b), 'is-noprice': b.no_price }" @contextmenu="openMaterialCard(b,$event)"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
-                <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos" :catalog-photo="persistentPhoto(b)"/></td>
+                <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos" :catalog-photo="persistentPhoto(b)" :can-edit="canOpenMaterialCard(b)" @edit-material="openMaterialCard(b)"/></td>
                 <td class="spec-t__sku"><button type="button" class="alu-node-link no-print" v-if="tech&&scopeNow==='one'&&b.sku&&b.src?.type!=='labor'" @click.stop="openNode(b.sku)" title="Узел и детали">↗</button><span :title="displaySku(b)!==b.sku?'Технический код: '+b.sku:''">{{ displaySku(b) }}</span> <small v-if="b.provisional && canCost" title="Условная цена. Нажмите на цену для замены." style="color:#925709">≈ оценка</small></td>
                 <td>{{ b.name }}<button v-if="canOpenMaterialCard(b)" class="mc-edit no-print" type="button" title="Карточка: артикул, название, поставщик, цена и фото" aria-label="Открыть карточку материала" @click.stop="openMaterialCard(b)">✎</button><a v-for="rn in b.rules || []" :key="rn" class="rule-ico" :href="'/rules/kit?rule=' + encodeURIComponent(rn)" target="_blank" :title="'Добавлено правилом «' + rn + '» — открыть в новой вкладке'">⚙</a></td>
                 <td class="r">{{ compactQty(b.net) }}</td><td class="r">{{ compactQty(b.qty) }}</td><td class="muted">{{ b.unit }}</td>
@@ -2675,10 +2675,11 @@ export default {
         <!-- Бланк «Задание в цех» — тот же лист, что в задании в производстве, по этому изделию -->
         <div v-if="tab === 'blank'" class="spec-blank">
           <div class="spec-blank__bar">
-            <span class="muted small">Лист цеха по этому изделию: размеры, профиль с армированием, штапик и заполнение — как в задании в цех.</span>
-            <button type="button" class="btn btn--sm" :disabled="busy || stale" @click="printShopBlank">Печать / PDF</button>
+            <span class="muted small">Все изделия {{ orderId ? 'сохранённого заказа' : 'расчёта' }}<template v-if="shopBlank"> · {{shopBlank.sheets.products.length}} поз.</template></span>
+            <button type="button" class="btn btn--sm" :disabled="!shopBlank || blankPending" @click="printShopBlank">Печать / PDF</button>
           </div>
-          <p v-if="busy || stale" class="qc-progress" role="status">Пересчитываем изделие…</p>
+          <p v-if="blankPending" class="qc-progress" role="status">Подготавливаем все изделия…</p>
+          <p v-else-if="blankError||blankMissing.length" class="alert alert--error" role="alert">{{blankError||'Не рассчитано: '+blankMissing.join(', ')}} <button type="button" class="btn btn--sm" @click="retryBlank">Повторить</button></p>
           <job-blank v-else-if="shopBlank" :job="shopBlank.job" :sheets="shopBlank.sheets"/>
         </div>
         <div v-if="tab === 'glass'">
@@ -4949,19 +4950,43 @@ export default {
 
     /** Дверная фурнитура в списке: своя у изделия, иначе та, что возьмёт расчёт (по умолчанию из настроек) — список не бывает пустым. */
     const doorHwShown = computed(() => +(c.value?.door_hardware_id || catalog.value?.settings?.default_door_hardware_id || 0) || '');
-    // ----- Бланк «Задание в цех» в окне спецификации: то же изделие, что на экране -----
-    const shopBlankPrint = ref(false);
+    // ----- Бланк по всем изделиям. Для заказа — сохранённые результаты, включая замороженный расчёт. -----
+    const shopBlankPrint = ref(false), orderBlank=shallowRef(null),blankLoading=ref(false),blankError=ref('');
+    let blankSeq=0;
+    async function loadBlank(){
+      const seq=++blankSeq;orderBlank.value=null;blankError.value='';
+      if(tab.value!=='blank')return;
+      if(!orderId.value){warmUp();return;}
+      blankLoading.value=true;
+      try{const r=await api.orderBlank(orderId.value);if(seq===blankSeq)orderBlank.value=r.data;}
+      catch(e){if(seq===blankSeq)blankError.value=e.message||'Бланк заказа не загружен';}
+      finally{if(seq===blankSeq)blankLoading.value=false;}
+    }
+    async function retryBlank(){
+      if(!orderId.value){prods.value.forEach(p=>{p.failKey='';});if(calcFailed)await recalc(true);}
+      await loadBlank();
+    }
+    watch([tab,orderId],()=>{blankLoading.value=false;loadBlank();});
+    const blankPending=computed(()=>blankLoading.value||(!orderId.value&&(busy.value||(stale.value&&!calcFailed)))||(!orderId.value&&multiSave.value&&prods.value.some((p,i)=>i!==prodIdx.value&&p.pending)));
+    const blankMissing=computed(()=>{
+      if(orderId.value)return orderBlank.value?.errors||[];
+      if(calcFailed)return [meta.name||'Изделие'];
+      if(!multiSave.value)return result.value?[]:['Изделие не рассчитано'];
+      return prods.value.flatMap((p,i)=>i===prodIdx.value?(!result.value?[meta.name||defaultName(i)]:[]):!resFresh(p)?[p.name||defaultName(i)]:[]);
+    });
     const shopBlank = computed(() => {
-      const r = result.value;
-      if (!r || dealer || c.value?.item || !(r.cuts || []).length) return null;
-      const o = orderInfo.value || calcOrder.value || null;
-      const no = o?.number || '';
-      const pos = /\/items\/(\d+)/.exec(route.path)?.[1];
-      const item = pos && o?.items ? o.items.find((x) => String(x.id) === pos) : null;
-      const mark = no ? no + '/' + (item?.position || pos || 1) : (c.value.name || 'Изделие');
-      return { job: { number: '', due_date: o?.due_date || null, notes: '' },
-        sheets: { products: [blankProduct(r, { mark, qty: qtyN.value, name: c.value.name || '', order_number: no, client: o?.client_name || o?.client?.name || '', phone: o?.client_phone || o?.client?.phone || '',
-          address: o?.object_address || '', order_notes: o?.notes || '' })] } };
+      if(dealer||blankPending.value||blankMissing.value.length||blankError.value)return null;
+      const o=orderInfo.value||calcOrder.value||null,no=o?.number||'';
+      let products=[];
+      if(orderId.value){
+        if(!orderBlank.value)return null;
+        products=orderBlank.value.items.map(it=>blankProduct(it.result,{mark:no+'/'+(it.position||it.id),qty:it.quantity,name:it.name,order_number:no,client:o?.client_name||o?.client?.name||'',phone:o?.client_phone||o?.client?.phone||'',address:o?.object_address||'',order_notes:o?.notes||''}));
+      }else{
+        const list=multiSave.value?prods.value.map((p,i)=>({r:i===prodIdx.value?result.value:p.res,q:qtyOf(conOf(i)),name:(i===prodIdx.value?meta.name:p.name)||defaultName(i),i})):[{r:result.value,q:qtyN.value,name:meta.name||c.value?.name||'Изделие',i:0}];
+        if(list.some(x=>!x.r?.geometry))return null;
+        products=list.map(({r,q,name,i})=>blankProduct(r,{mark:no?no+'/'+(i+1):String(i+1),qty:q,name,order_number:no,client:o?.client_name||o?.client?.name||'',phone:o?.client_phone||o?.client?.phone||'',address:o?.object_address||'',order_notes:o?.notes||''}));
+      }
+      return products.length?{job:{number:'',due_date:o?.due_date||null,notes:''},sheets:{products}}:null;
     });
     /** Печать бланка: копия листа вне окна, на время печати всё остальное скрыто. */
     async function printShopBlank() {
@@ -5104,7 +5129,7 @@ export default {
       if (scopeNow.value === 'one') return result.value?.bom || [];
       const map = new Map();
       for (const { r, q } of scopeSrc.value) for (const [i, b] of (r.bom || []).entries()) {
-        const k = String(b.key || b.sku + '|' + b.name + '|' + i);
+        const k = String(b.key || b.sku + '|' + b.name + '|' + i) + (b.src?.to?.t==='hardware'?'|'+materialKey(b):'');
         if (!map.has(k)) map.set(k, { ...b, key: k, net: 0, qty: 0, cost: 0 });
         const x = map.get(k);
         if (+x.price !== +b.price) x.mixedPrice = true;
@@ -5166,7 +5191,7 @@ export default {
       const seq=++photoRead;
       try{const r=await api.materialPhotoIndex();if(seq===photoRead){photoIndex.value=r.data||{};materialAliases.value=r.aliases||{};}}catch{/* Справочные изображения остаются доступны без нового индекса. */}
     }
-    watch(tab,v=>{if(v==='bom')loadPhotoIndex();else materialCardRow.value=null;});
+    watch(tab,v=>{if(['bom','hw'].includes(v))loadPhotoIndex();materialCardRow.value=null;});
     const persistentPhoto=b=>catalogPhotoUrl(b,photoIndex.value);
     const displaySku=b=>orderLocked.value?b.sku:displayMaterialSku(b,materialAliases.value);
     const canOpenMaterialCard=b=>!dealer&&can('catalog')&&can('cost')&&!orderLocked.value&&!busy.value&&!stale.value&&!!materialRef(b);
@@ -5424,7 +5449,7 @@ export default {
         bom: (tab.value==='bom'?bomScoped.value.length:r.bom.length) + ' поз.' + (can('cost') ? ' · ' + money(tab.value==='bom'?scopeCost.value:t.value.cost) : ''),
         hw: hwList.value.rows.length ? hwList.value.rows.length + ' наим. · ' + hwList.value.total + ' дет.' : '',
         cuts: whips ? whips + ' хлыст.' : '',
-        blank: whips && !c.value.item ? 'задание в цех' : '',
+        blank: r.geometry ? 'задание в цех' : '',
         glass: parts.length ? (q > 1 ? parts.length * q + ' шт (' + parts.length + ' × ' + q + ' изд.)' : parts.length + ' шт') + ' · ' + fmt(area * q, 2) + ' м²' : '',
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length + ' видов',
         mach: r.machining?.pieces?.length ? r.machining.pieces.length + ' проф.' : '',
@@ -5435,7 +5460,7 @@ export default {
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length,
         mach: r.machining?.pieces?.length || 0,
       };
-      return SPEC_TABS.filter((x) => vis.tabs[x.k] && n[x.k] !== '' && (!c.value.item || ['bom', 'cuts', 'glass'].includes(x.k))).map((x) => ({ ...x, n: n[x.k], c: cnt[x.k] || '' }));
+      return SPEC_TABS.filter((x) => vis.tabs[x.k] && n[x.k] !== '' && (!c.value.item || ['bom', 'cuts', 'glass', 'blank'].includes(x.k))).map((x) => ({ ...x, n: n[x.k], c: cnt[x.k] || '' }));
     });
     // ----- Предупреждения с элементом: красная подсветка и переход -----
     const priceJump=ref(null),issueSku=ref('');
@@ -7794,7 +7819,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       return known?.src?{src:known.src,svg,caption:known.kind||'Иллюстрация'}:{svg,caption:'Схема'};
     }
     function kitTile(k,slot){
-      return {value:k.id,label:[k.brand,k.name].filter(Boolean).join(' · '),detail:[k.sku,+k.kg_2>0?'2 шт до '+k.kg_2+' кг':'',+k.kg_to>0?'до '+k.kg_to+' кг':(['tilt_turn','turn','tilt'].includes(k.opening)?'Допустимая масса не задана':'')].filter(Boolean).join(' · '),preview:previewFor(k,slot)};
+      return {value:k.id,label:[k.brand,k.name].filter(Boolean).join(' · '),detail:[displayMaterialSku({t:'hw_kits',id:k.id,sku:k.sku},materialAliases.value),+k.kg_2>0?'2 шт до '+k.kg_2+' кг':'',+k.kg_to>0?'до '+k.kg_to+' кг':(['tilt_turn','turn','tilt'].includes(k.opening)?'Допустимая масса не задана':'')].filter(Boolean).join(' · '),preview:previewFor(k,slot)};
     }
     function aluKitChoices(){
       const n=selNode.value;
@@ -7807,9 +7832,10 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     function pickDoor(d,v){if(!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1&&isDoor(selNode.value?.sash)&&pickable(doorChoices(d),v))setDoorPart(d,'id',+v);}
     function slideChoices(){return [{value:'',label:'По комплекту'},...slideHandles.value.map(k=>kitTile(k,'handle'))];}
     function pickSlide(v){if(!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1&&String(selNode.value?.sash||'').startsWith('slide')&&pickable(slideChoices(),v))setSlideHandle('id',+v);}
-    function handleColorChoices(){return [{value:'',label:'Как у изделия'},...accList('handle').map(a=>({value:a.id,label:a.name,preview:{hex:a.hex,svg:slotIcon('handle'),caption:a.hex?'Цвет':'Схема'},price:!dealer&&can('cost')&&+a.price_add>0?'+'+money(a.price_add):''}))];}
+    function choicePhoto(t,id,fallback){const src=catalogPhotoUrl({t,id},photoIndex.value);return src?{...fallback,src,caption:'Фото из справочника'}:fallback;}
+    function handleColorChoices(){return [{value:'',label:'Как у изделия'},...accList('handle').map(a=>({value:a.id,label:a.name,preview:choicePhoto('acc_colors',a.id,{hex:a.hex,svg:slotIcon('handle'),caption:a.hex?'Цвет':'Схема'}),price:!dealer&&can('cost')&&+a.price_add>0?'+'+money(a.price_add):''}))];}
     function pickHandleColor(v){if(!orderLocked.value&&!hardwareDisabledAll.value&&pickable(handleColorChoices(),v))setAll('acc_handle',+v||undefined,activeSash);}
-    function optionChoices(grp){return grp.list.map(o=>({value:o.id,label:o.name,detail:o.descr,preview:{svg:hwOptIcon(o),caption:'Схема'},price:!dealer&&can('cost')&&+o.price>0?'+'+money(o.price)+(o.per==='lock'?' / приж.':o.per==='hinge'?' / петля':''):''}));}
+    function optionChoices(grp){return grp.list.map(o=>({value:o.id,label:o.name,detail:o.descr,preview:choicePhoto('hw_options',o.id,{svg:hwOptIcon(o),caption:'Схема'}),price:!dealer&&can('cost')&&+o.price>0?'+'+money(o.price)+(o.per==='lock'?' / приж.':o.per==='hinge'?' / петля':''):''}));}
     function optionValue(grp){const list=grp.list.filter(o=>effOpts.value.includes(o.id)).map(o=>o.id);return grp.choice==='one'?(list[0]??''):list;}
     function pickOption(grp,v){const o=grp.list.find(x=>String(x.id)===String(v));if(o&&!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1)toggleOpt(o,grp);}
     function paramChoices(p){
@@ -9624,7 +9650,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, mirrorAll, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
-      select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty, onMoveBars, onResizeSash, selShtulp, shtulpToMullion, shopBlank, shopBlankPrint, printShopBlank, doorHwShown,
+      select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty, onMoveBars, onResizeSash, selShtulp, shtulpToMullion, shopBlank, shopBlankPrint, printShopBlank, blankPending,blankMissing,blankError,loadBlank,retryBlank,photoIndex,materialAliases,doorHwShown,
       mayOpenWorkOrder, workOrderReadOnly, workOrderId, openWorkOrder, save: () => save(false), saveAsNew: () => save(true),
       ITEM_NAMES, rowHold, prods, prodIdx, strip, stripOn, stripList, multiSave, multiTotal, saveStep, adding, switchProd, addProd, dupProd, removeProd,
     };

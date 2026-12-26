@@ -1,6 +1,6 @@
 import {materialPhoto} from '../materialPhoto.js';
 import MaterialCard from './MaterialCard.js';
-import {materialRef,displayMaterialSku} from '../specMaterial.js';
+import {materialRef,materialKey,catalogPhotoUrl,displayMaterialSku} from '../specMaterial.js';
 import ProplexViewer from './ProplexViewer.js';
 import {api} from '../api.js';
 import {can} from '../auth.js';
@@ -26,7 +26,7 @@ function mapPrices(data,rules,aliases={}){
     const add=(path,field='price',unit=r.unit||'шт',note='',currency=r.currency||'KZT',name=r.name)=>{
       const slat=t==='glass' && r.category==='Ламбри';
       const technicalSku=t==='glass'?r.formula||'':r.sku||r.code||'';
-      const sku=displayMaterialSku({t,id:r.id,sku:technicalSku},aliases);
+      const sku=displayMaterialSku({t,id:r.id,field,sku:technicalSku},aliases);
       unit=unit||'шт';
       if(slat)unit='м';
       const key=t+':'+r.id+':'+field;
@@ -116,6 +116,7 @@ export default {
       <div class="pt-tools">
        <button @click="edit(null)" :disabled="!ready">＋ Добавить товар</button>
        <button :disabled="!current" @click="openCard(current)">Изменить</button>
+       <button v-if="canTransfer" :disabled="!canCopy(current)||busy||!!pending.size" @click="copyProduct(current)">Копировать товар</button>
        <button v-if="current&&cardSupported(current)" @click="edit(current)" title="Единица, группа, активность и коэффициент">Настройки прайса</button>
        <button :disabled="!path.length||!groupRows.length||!ready" @click="groupEdit" title="Выберите папку слева">% Наценка группы</button>
        <button v-if="canSup" :disabled="!supRows.length||(!path.length&&!q&&!sup)" @click="supGroup" title="Выберите папку слева или найдите позиции — поставщик назначится всем показанным">⇄ Поставщик группы</button>
@@ -145,8 +146,14 @@ export default {
    </div>
  <dialog class="pt-card" ref="card" @cancel="busy && $event.preventDefault()" @keydown.stop @close="form=null">
   <form v-if="form" @submit.prevent="commit">
-   <b>{{form.supGroup?'Поставщик группы':form.group?'Наценка группы':form.row?form.row.sku||'Редактирование':'Новый товар'}}</b>
-   <template v-if="form.supGroup">
+   <b>{{form.copy?'Копирование товара':form.supGroup?'Поставщик группы':form.group?'Наценка группы':form.row?form.row.sku||'Редактирование':'Новый товар'}}</b>
+   <template v-if="form.copy">
+    <small>Исходный товар: {{form.copy.name}}. Новая карточка неактивна; правила расчёта и привязки не копируются.</small>
+    <label>Новый артикул<input v-model.trim="form.sku" required maxlength="40"></label>
+    <label>Название<input v-model.trim="form.name" required maxlength="120"></label>
+    <label><input type="checkbox" v-model="form.copyPhoto"> Скопировать фото из справочника</label>
+   </template>
+   <template v-else-if="form.supGroup">
     <strong>{{path.join(' › ')||(q?'Найдено: '+q:'Позиции поставщика')}}</strong>
     <span>Поставщик назначится {{form.n}} поз. — всем показанным с учётом поиска и фильтров, на всех страницах. Отменить можно в «Истории изменений».</span>
     <label>Поставщик<supplier-pick v-model="form.supplier" empty="— без поставщика —"/></label>
@@ -174,7 +181,7 @@ export default {
     </template>
     <img v-if="form.row && photo.src" :src="photo.src" :alt="photo.kind">
    </template>
-   <template v-if="ready && !form.supGroup && (form.group||!form.row||form.row.eligible)">
+   <template v-if="ready && !form.copy && !form.supGroup && (form.group||!form.row||form.row.eligible)">
     <label>Коэффициент продажи<input type="text" inputmode="decimal" v-model.trim="form.factor" :placeholder="format(form.row?.rule.group_factor??1)"></label>
     <small>1,10 добавит 10% после обычной наценки. Очистите поле для сброса.</small>
    </template>
@@ -223,6 +230,8 @@ export default {
  async loadRules(){this.rules=new Map((await api.priceRules()).data.map(r=>[r.price_key,r]));this.ready=true;},
  rebuild(){this.rows=mapPrices(this.source,this.rules,this.aliases);},
  cardSupported(r){return !!materialRef(r);},
+ canCopy(r){return !!r&&['articles','hw_articles','hw_kits','glass_bars'].includes(r.t)&&!r.record?.reinf_cat_id;},
+ copyProduct(r){if(!this.canCopy(r)||this.form||this.pending.size||!this.canTransfer)return;this.show({copy:r,sku:'',name:r.name.slice(0,112)+' (копия)',copyPhoto:true,factor:''});},
  openCard(r){if(!r||this.form||this.cardRow||this.pending.size||this.supBusy)return;this.selected=r.key;if(this.cardSupported(r)&&this.canTransfer)this.cardRow=r;else this.edit(r);},
  async cardSaved(){this.cardRow=null;await this.reload();this.msg='✓ Карточка сохранена';this.$emit('saved');},
  show(form){this.form=form;this.failure='';this.$refs.card.showModal();this.$refs.card.scrollTop=0;},
@@ -275,6 +284,11 @@ export default {
    if(this.busy)return;
    const f=this.form,v=f.factor===''?null:Number(f.factor.replace(',','.'));
    this.failure='';
+   if(f.copy){
+     this.busy=true;
+     try{const r=await api.duplicateMaterialCard(f.copy.t,f.copy.id,{sku:f.sku,name:f.name,copy_photo:f.copyPhoto});this.$refs.card.close();await this.reload();this.reset();this.q=r.data.sku;const row=this.rows.find(x=>x.t===f.copy.t&&+x.id===+r.data.id);if(row){this.selected=row.key;this.cardRow=row;}this.msg='✓ Копия создана (неактивна)';this.$emit('saved');}
+     catch(e){this.failure=e.message;}finally{this.busy=false;}return;
+   }
    if(f.supGroup){
      this.busy=true;
      try{
@@ -356,7 +370,7 @@ export default {
    exportContext(){return [this.path.join(' › ')||'Все группы',this.sup==='none'?'Без поставщика':this.sup!==''?this.supName(this.sup):'',this.q?'Поиск: '+this.q:'',this.active?'Только активные':'',this.zero?'Без цены':''].filter(Boolean).join(' · ')},
    visible(){return this.filtered.slice(this.page*60,this.page*60+60)},
    current(){return this.visible.find(x=>x.key===this.selected)||this.visible[0]},
-   photo(){const r=this.current;if(!r)return {};const orig=materialPhoto(r.technicalSku,false,r.name,r.record.slot);const rev=this.photoIndex[r.t+':'+r.id];return rev?{...orig,src:'/api/material-cards/'+r.t+'/'+r.id+'/photo?v='+encodeURIComponent(rev),kind:'Фото из справочника'}:orig},
+   photo(){const r=this.current;if(!r)return {};const orig=materialPhoto(r.technicalSku,false,r.name,r.record.slot);const src=catalogPhotoUrl(r,this.photoIndex);return src?{...orig,src,kind:'Фото из справочника'}:orig},
    paths(){return [...new Set(this.rows.map(r=>r.path.join(' › ')))]},
    groupRows(){return this.filtered.filter(r=>r.eligible)},
    found(){
@@ -381,3 +395,4 @@ export default {
  },
  watch:{q(){this.page=0;},active(){this.page=0;},zero(){this.page=0;},sup(){this.page=0;},pages(n){this.page=Math.max(0,Math.min(n-1,this.page));}},
 };
+

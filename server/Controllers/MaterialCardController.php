@@ -12,6 +12,10 @@ use App\Request;
 /** Карточка точной записи. Фото в базе конкретной фирмы, без внешних URL и публичных файлов. */
 final class MaterialCardController
 {
+    private const RATE_FIELDS = ['turn'=>'price_turn','tilt_turn'=>'price_tilt_turn','tilt'=>'price_tilt','handle'=>'price_handle','mid_lock'=>'price_mid_lock','lock'=>'price_lock','cylinder'=>'price_cylinder','hinge'=>'price_hinge','closer'=>'price_closer'];
+    private static function rateField(string $table): ?string { return str_starts_with($table,'hardware_rate_') ? (self::RATE_FIELDS[substr($table,14)] ?? null) : null; }
+    private static function fields(string $table): array { return self::FIELDS[$table] ?? (self::rateField($table) ? [self::rateField($table)] : []); }
+    private static function actualTable(string $table): string { return self::rateField($table) ? 'hardware' : $table; }
     private const FIELDS = [
         'articles' => ['name','supplier_id','price','lam_price'],
         'glass' => ['name','supplier_id','price_m2'],
@@ -31,8 +35,8 @@ final class MaterialCardController
 
     private static function row(string $table, int $id, bool $lock = false): array
     {
-        if (!isset(self::FIELDS[$table]) || $id <= 0) throw new HttpException('Материал не найден', 404);
-        $q = Database::pdo()->prepare('SELECT * FROM '.Database::table($table).' WHERE id = ?'.($lock?' FOR UPDATE':''));
+        if (!self::fields($table) || $id <= 0) throw new HttpException('Материал не найден', 404);
+        $q = Database::pdo()->prepare('SELECT * FROM '.Database::table(self::actualTable($table)).' WHERE id = ?'.($lock?' FOR UPDATE':''));
         $q->execute([$id]);
         $row = $q->fetch();
         if (!$row) throw new HttpException('Материал не найден', 404);
@@ -41,6 +45,7 @@ final class MaterialCardController
 
     private static function allowed(string $table, array $row, ?array $system = null, ?array $catalog = null): bool
     {
+        if (self::rateField($table)) return Licence::allowsHwRow($row);
         if ($table === 'articles' && !empty($row['system_id']) && Licence::restricted()) {
             if ($system === null) {
                 $q = Database::pdo()->prepare('SELECT code FROM '.Database::table('systems').' WHERE id = ?');
@@ -134,11 +139,11 @@ final class MaterialCardController
             $q->execute([(int)$row['catalog_id']]);
             $catalog=$q->fetch() ?: [];
         }
-        $fields=array_intersect_key($row,array_flip(self::FIELDS[$table]));
+        $fields=array_intersect_key($row,array_flip(self::fields($table)));
         // Привязанный металл ведётся в своём справочнике. Не записываем цену в дочерний артикул.
         if($table==='articles'&&!empty($row['reinf_cat_id'])) unset($fields['price']);
-        return ['fields'=>$fields,'sku'=>self::technicalSku($row),'supplier_sku'=>self::alias($table,(int)$row['id']),'unit'=>$row['unit']??(in_array($table,['glass','mosq_meshes','glass_options'],true)?'м²':(in_array($table,['reinf_catalog','glass_bars','colors'],true)?'м':'компл.')),
-            'currency'=>$row['currency']??($catalog['currency']??'KZT'),'catalog'=>$catalog['name']??'',
+        return ['fields'=>$fields,'sku'=>self::technicalSku($row),'supplier_sku'=>self::alias($table,(int)$row['id']),'unit'=>$row['unit']??(self::rateField($table)?(self::rateField($table)==='price_handle'?'компл.':'шт'):(in_array($table,['glass','mosq_meshes','glass_options'],true)?'м²':(in_array($table,['reinf_catalog','glass_bars','colors'],true)?'м':'компл.'))),
+            'base_rate'=>self::rateField($table)!==null,'currency'=>$row['currency']??($catalog['currency']??'KZT'),'catalog'=>$catalog['name']??'',
             'inherited_supplier'=>$catalog['supplier_id']??null,'revision'=>self::revision($table,(int)$row['id'])];
     }
 
@@ -164,9 +169,9 @@ final class MaterialCardController
         if(Licence::hwRestricted()) foreach($pdo->query('SELECT id,brand,brand_id FROM '.Database::table('hw_catalogs')) as $h) $catalogs[(int)$h['id']]=$h;
         $out=[];$aliases=[];
         $photos=Database::table('material_photos');$skus=Database::table('material_skus');
-        foreach(array_keys(self::FIELDS) as $table){
-            $extra=match($table){'articles'=>',a.system_id','hw_articles'=>',a.catalog_id','hw_items'=>',a.article_id,a.hardware_id','hw_kits'=>',a.brand',default=>''};
-            $q=$pdo->prepare('SELECT a.id,p.revision,s.supplier_sku'.$extra.' FROM '.Database::table($table)." a LEFT JOIN $photos p ON p.row_id=a.id AND p.table_name=? LEFT JOIN $skus s ON s.row_id=a.id AND s.table_name=? WHERE p.row_id IS NOT NULL OR s.row_id IS NOT NULL");
+        foreach([...array_keys(self::FIELDS),...array_map(fn($k)=>'hardware_rate_'.$k,array_keys(self::RATE_FIELDS))] as $table){
+            $extra=self::rateField($table)?',a.brand_id':match($table){'articles'=>',a.system_id','hw_articles'=>',a.catalog_id','hw_items'=>',a.article_id,a.hardware_id','hw_kits'=>',a.brand',default=>''};
+            $q=$pdo->prepare('SELECT a.id,p.revision,s.supplier_sku'.$extra.' FROM '.Database::table(self::actualTable($table))." a LEFT JOIN $photos p ON p.row_id=a.id AND p.table_name=? LEFT JOIN $skus s ON s.row_id=a.id AND s.table_name=? WHERE p.row_id IS NOT NULL OR s.row_id IS NOT NULL");
             $q->execute([$table,$table]);
             foreach($q as $row) if(self::allowed($table,$row,$systems[(int)($row['system_id']??0)]??[],$catalogs[(int)($row['catalog_id']??0)]??[])){
                 $key=$table.':'.$row['id'];
@@ -212,9 +217,9 @@ final class MaterialCardController
     {
         self::editor();
         $table=$p['table'];$id=(int)$p['id'];$body=$r->json();
-        if(!isset(self::FIELDS[$table]))throw new HttpException('Материал не найден',404);
+        if(!self::fields($table))throw new HttpException('Материал не найден',404);
         $changes=array_diff_key($body,array_flip(['expected','photo','photo_revision','supplier_sku','expected_supplier_sku']));
-        if(array_diff(array_keys($changes),self::FIELDS[$table]))throw new HttpException('Недопустимое поле карточки',422);
+        if(array_diff(array_keys($changes),self::fields($table)))throw new HttpException('Недопустимое поле карточки',422);
         $hasAlias=array_key_exists('supplier_sku',$body);
         $alias=$hasAlias?self::validateSku($body['supplier_sku']):'';
         $hasPhoto=array_key_exists('photo',$body);
@@ -249,7 +254,7 @@ final class MaterialCardController
                 if($old!==self::alias($table,$id))Audit::log($table,$id,'sku','Артикул поставщика обновлён');
             }
             // Штатная обработка справочника: синхронизация артикулов и журнал изменения цены/названия.
-            if($changes)AdminController::update($r,$p);
+            if($changes)AdminController::update($r,['table'=>self::actualTable($table),'id'=>$id]);
             if($hasPhoto){
                 $name=Database::table('material_photos');
                 if($image===null)$pdo->prepare("DELETE FROM $name WHERE table_name=? AND row_id=?")->execute([$table,$id]);
@@ -263,6 +268,40 @@ final class MaterialCardController
         }catch(\Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
     }
 
+    /** Copy a real catalog product, never the selection rule. New row initially inactive. */
+    public static function duplicate(Request $r,array $p): array
+    {
+        self::editor();
+        $table=$p['table'];$id=(int)$p['id'];$body=$r->json();
+        $limits=['articles'=>40,'hw_articles'=>80,'hw_kits'=>60,'glass_bars'=>60];
+        if(!isset($limits[$table])) throw new HttpException('Эта строка — не самостоятельный товар с артикулом',422);
+        $sku=self::validateSku($body['sku']??null);
+        $label=$body['name']??null;
+        if($sku===''||mb_strlen($sku)>$limits[$table]||!is_string($label)||trim($label)===''||mb_strlen(trim($label))>120)
+            throw new HttpException('Укажите новый артикул и название (до 120 символов)',422);
+        $pdo=Database::pdo();$pdo->beginTransaction();
+        try{
+            $row=self::requireRow($table,$id,true);
+            if($table==='articles'&&!empty($row['reinf_cat_id']))throw new HttpException('Связанный профиль армирования копируется из каталога металла',422);
+            $tn=Database::table($table);$aliases=Database::table('material_skus');$photos=Database::table('material_photos');
+            $q=$pdo->prepare("SELECT id FROM $tn WHERE sku=? LIMIT 1");$q->execute([$sku]);
+            if($q->fetchColumn())throw new HttpException('Артикул уже существует',409);
+            $q=$pdo->prepare("SELECT row_id FROM $aliases WHERE table_name=? AND supplier_sku=? LIMIT 1");$q->execute([$table,$sku]);
+            if($q->fetchColumn())throw new HttpException('Артикул уже существует',409);
+            // Columns solely from the locked, allowlisted DB table; not request data.
+            unset($row['id'],$row['created_at'],$row['updated_at']);
+            $row['sku']=$sku;$row['name']=trim($label);$row['active']=0;
+            if(isset($row['dealer_sale']))$row['dealer_sale']=0;
+            if($table==='articles'){foreach(['reinf_cat_id','reinf_id','ext_code'] as $col)if(array_key_exists($col,$row))$row[$col]=null;}
+            $cols=array_keys($row);
+            $sql="INSERT INTO $tn (`".implode('`,`',$cols)."`) VALUES (".implode(',',array_fill(0,count($cols),'?')).")";
+            $pdo->prepare($sql)->execute(array_values($row));$newId=(int)$pdo->lastInsertId();
+            if(($body['copy_photo']??false)===true)$pdo->prepare("INSERT INTO $photos(table_name,row_id,mime,image_data,revision,updated_at) SELECT table_name,?,mime,image_data,?,NOW() FROM $photos WHERE table_name=? AND row_id=?")->execute([$newId,bin2hex(random_bytes(16)),$table,$id]);
+            Audit::log($table,$newId,'create','Копия товара '.$id.' · '.$sku.' (неактивна)');
+            $pdo->commit();return ['data'=>['id'=>$newId,'sku'=>$sku]];
+        }catch(\Throwable $e){if($pdo->inTransaction())$pdo->rollBack();if($e instanceof \PDOException&&(string)$e->getCode()==='23000')throw new HttpException('Артикул уже существует или копия несовместима со справочником',409);throw $e;}
+    }
+
     private static function same(mixed $a,mixed $b,bool $exact=false): bool
     {
         if($a===null||$b===null)return $a===$b;
@@ -270,3 +309,4 @@ final class MaterialCardController
         return (string)$a===(string)$b || (!$exact&&is_numeric($a)&&is_numeric($b)&&(float)$a===(float)$b);
     }
 }
+

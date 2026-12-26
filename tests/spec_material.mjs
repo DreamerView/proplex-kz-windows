@@ -35,3 +35,14 @@ assert.equal(materialRef({...mesh,differentMaterials:true}),null);
 assert.equal(materialRef({src:{type:'labor',id:0,to:{t:'settings',id:11,f:'value'}}}),null);
 assert.equal(materialRef({src:{type:'labor',id:0,to:{t:'glass_bars',id:11,f:'cross_price'}}}),null);
 console.log('Additional material-card identities and article aliases passed');
+
+const hinge={src:{type:'hardware',id:22,to:{t:'hardware',id:22,f:'price_hinge'}}};
+const lock={src:{type:'hardware',id:22,to:{t:'hardware',id:22,f:'price_lock'}}};
+assert.deepEqual(materialRef(hinge),{table:'hardware_rate_hinge',id:22});
+assert.equal(materialPriceField(hinge),'price_hinge');
+assert.notEqual(materialKey(hinge),materialKey(lock));
+assert.equal(materialKey(hinge),materialKey({t:'hardware',id:22,field:'price_hinge'}));
+assert.equal(materialRef({t:'hardware',id:22,field:'price_bad'}),null);
+assert.equal(materialRef({...hinge,differentTargets:true}),null);
+assert.equal(catalogPhotoUrl(lock,{'hardware_rate_hinge:22':'h'}),'');
+console.log('Hardware rate rows have independent photo and supplier article identities');

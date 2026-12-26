@@ -50,6 +50,34 @@ final class CalcController
         return \App\Auth::hideCost((new Engine(new Catalog()))->calculate($r->json()));
     }
 
+    /** Saved order's production blank, read-only. Orders::result preserves frozen results. */
+    public static function orderBlank(Request $r,array $p): array
+    {
+        if ((\App\Auth::user()['role']??'')==='dealer') throw new HttpException('Нет доступа',403);
+        $q=Database::pdo()->prepare('SELECT * FROM '.Database::table('calculations').' WHERE order_id=? ORDER BY position,id');
+        $q->execute([(int)$p['id']]);$rows=$q->fetchAll();$catalog=new Catalog();$items=[];$errors=[];
+        foreach($rows as $row){
+            try{
+                $res=\App\Orders::result($row,$catalog);
+                if(empty($res['geometry']))throw new \RuntimeException('Нет геометрии');
+                // Do not return cost, prices, or complete stored snapshot.
+                $data=array_intersect_key($res,array_flip(['geometry','cuts','job_extra','description','warnings']));
+                $data['totals']=['area_m2'=>$res['totals']['area_m2']??0];
+                $data['system']=['name'=>$res['system']['name']??''];
+                $strip = static function(array $value) use (&$strip): array {
+                    foreach($value as $key=>$entry){
+                        if(is_string($key)&&preg_match('/(?:^|_)(?:price|cost|costs|markup|margin|profit)(?:_|$)|^sale_factor$/i',$key)){unset($value[$key]);continue;}
+                        if(is_array($entry))$value[$key]=$strip($entry);
+                    }
+                    return $value;
+                };
+                $data=$strip($data);
+                $items[]=['id'=>(int)$row['id'],'position'=>$row['position'],'quantity'=>(int)$row['quantity'],'name'=>$row['name'],'result'=>$data];
+            }catch(\Throwable $e){$errors[]=$row['name']?:'Изделие '.$row['id'];}
+        }
+        return \App\Auth::hideCost(['data'=>['items'=>$items,'errors'=>$errors]]);
+    }
+
     public static function index(Request $r): array
     {
         $rows = Database::pdo()->query('SELECT id, order_id, name, client, quantity, total_cost, total_price, created_at, updated_at FROM '

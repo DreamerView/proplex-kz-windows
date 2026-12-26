@@ -159,6 +159,7 @@ export default {
     sashSize: { type: Boolean, default: false },
     /** Дополнительные размеры, как на бланках цеха: ширина и высота створки, части створки до оси импоста, от краёв рамы до осей импостов. Только просмотр. */
     moreDims: { type: Boolean, default: false },
+    hideEdgeAxes: { type:Boolean, default:false },
     /** Только изделие точно по габариту, без размеров и подписей — для объёмного поворота. */
     bare: { type: Boolean, default: false },
     /** (импост) → { a, b } — оси соседних границ, между которыми его можно двигать. */
@@ -1826,7 +1827,7 @@ export default {
       return {...d,mark:{x:d.a,y:f.y,width:d.b-d.a,height:f.h},title:name+' · '+label};
     }
     /** Дополнительные размеры (проп more-dims): ряды под изделием и слева, столбцы справа — между цепочкой и габаритом. */
-    const md = computed(() => (props.moreDims && !props.compact && !props.bare ? moreDims(g.value) : null));
+    const md = computed(() => {if(!props.moreDims||props.compact||props.bare)return null;const m=moreDims(g.value);return props.hideEdgeAxes?{...m,edgeX:[],edgeY:[]}:m;});
     const mdN = computed(() => { const m = md.value; return m ? { b: m.edgeX.length + m.partX.length + m.sashW.length, l: m.edgeY.length, r: m.partY.length + m.sashH.length } : { b: 0, l: 0, r: 0 }; });
     const dimsX = computed(() => {
       const H = g.value.height, w = W(), e = extDim.value, k = dimK.value;

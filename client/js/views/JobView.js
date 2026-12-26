@@ -7,6 +7,8 @@ import WindowDrawing from '../components/WindowDrawing.js';
 import { meshCut } from '../components/ClothRow.js';
 import JobLabels from '../components/JobLabels.js';
 import JobBlank from '../components/JobBlank.js';
+import JobCarts from '../components/JobCarts.js';
+import { makeCartPlan } from '../productionCarts.js';
 import MeshSketch from '../components/MeshSketch.js';
 import Ico, { closeDd, dismissDd } from '../components/Ico.js';
 import { markColors } from '../markColors.js';
@@ -16,7 +18,7 @@ import { glassType, GLASS_TYPES } from '../glassKind.js';
 import { boardUnitMatches } from '../productionNav.js';
 
 /**
- * Задание в цех — одна строка вкладок: Состав · Бланк · Раскрой профиля · Сварка · Фурнитура · Стекло · Сетки · Материалы · Этикетки · Цех.
+ * Задание в цех — одна строка вкладок: Бланк · Тележки · Раскрой профиля · Сварка · Фурнитура · Стекло · Сетки · Материалы · Этикетки · Цех.
  * У вкладки с документом для цеха — галочка «в пакет»; «🖨 Пакет (N)» в конце строки печатает отмеченное одним окном
  * (каждый документ с нового листа), «🖨 Печать» в шапке — только открытую вкладку. Каждая вещь — в одном месте:
  * карты хлыстов (и профиль сеток) — только в «Раскрое профиля», стекло и его раскрой — в «Стекле», материалы — спецификацией
@@ -24,9 +26,9 @@ import { boardUnitMatches } from '../productionNav.js';
  * (считаются при первом заходе и остаются). Вкладка — в адресе: /jobs/5?step=weld; старые ссылки (?step=docs&doc=…, ?tab=…) — на нужную.
  */
 const TABS = [
-  { k: 'compose', t: 'Состав', pack: true, hint: 'Наряд: изделия с эскизами и свойствами — проверьте перед запуском' },
   { k: 'blank', t: 'Бланк', pack: true, hint: 'Бланк «Задание в цех»: лист A4 на изделие — эскиз со всеми размерами, профиль с армированием, штапик, створки и заполнение' },
   { k: 'cut', t: 'Раскрой профиля', pack: true, hint: 'Карты хлыстов по профилям (и профиль москитных сеток) — как на планшетах цеха; ⚙ — параметры раскроя задания' },
+  { k: 'carts', t: 'Тележки', hint: 'Карта ячеек для нарезанных профилей, армирования и штапика' },
   { k: 'weld', t: 'Сборка', pack: true, hint: 'По изделиям: отрезки рисунками, стыки, отверстия и подкладки' },
   { k: 'hw', t: 'Фурнитура', pack: true, hint: 'По створкам: петли, ручка и её высота, комплект на створку и на раму' },
   { k: 'glass', t: 'Стекло', pack: true, hint: 'Стеклопакеты по видам стекла и штапик; ниже — раскрой стекла по листам' },
@@ -45,7 +47,7 @@ const PC_SHAPE = { 45: '9,1 91,1 99,23 1,23', 90: '1,1 99,1 99,23 1,23', V: '1,1
   '45/90': '9,1 99,1 99,23 1,23', '90/45': '1,1 91,1 99,23 1,23' };
 // Старые ссылки → вкладка: шаги до версии 91 (?step=docs&doc=weld) и ещё более старые ?tab=…
 const OLD_DOC = { weld: 'weld', hw: 'hw', glass: 'glass', mesh: 'mesh', mqcut: 'mesh', labels: 'labels' };
-const OLD_TAB = { board: 'shop', summary: 'compose', cutting: 'cut', kit: 'kit', weld: 'weld', hardware: 'hw', glazing: 'glass', mosquito: 'mesh', labels: 'labels' };
+const OLD_TAB = { board: 'shop', summary: 'blank', cutting: 'cut', kit: 'kit', weld: 'weld', hardware: 'hw', glazing: 'glass', mosquito: 'mesh', labels: 'labels' };
 const BOARD_HINT = 'Отметки в ячейках — этап одного изделия. Заголовок этапа и ✓✓ — массовые действия с подтверждением.';
 // Условные обозначения эскиза отверстий: на экране — по кнопке «обозначения», в печати — всегда
 const DRILL_LEGEND = 'на эскизе: ▭ №1 в фальце, ▬ наружу, ▮ в наплаве / через импост, ○ Ø6; пунктир — с другой стороны; число — мм от угла; подкладки ■ несущие, ▨ дистанционные';
@@ -319,7 +321,7 @@ const JobDoc = {
 export default {
   name: 'JobView',
   components: {
-    WindowDrawing, Ico, JobDoc, JobBlank,
+    WindowDrawing, Ico, JobDoc, JobBlank, JobCarts,
     // Раскрой профиля и стекла — те же страницы, встроенные во вкладку; модули грузятся при первом заходе на вкладку
     CuttingView: defineAsyncComponent(() => import('./CuttingView.js')),
     GlassCutView: defineAsyncComponent(() => import('./GlassCutView.js')),
@@ -358,7 +360,7 @@ export default {
 
       <nav class="jtab prod-tabs no-print" aria-label="Разделы задания">
         <span ref="tabsEl" class="jtab__list" role="tablist">
-          <span v-for="t in navTabs" :key="t.k" class="jtab__t" :class="{ 'is-cur': t.k === step, 'prod-tab-sep': ['blank','kit'].includes(t.k) }">
+          <span v-for="t in navTabs" :key="t.k" class="jtab__t" :class="{ 'is-cur': t.k === step, 'prod-tab-sep': ['carts','kit'].includes(t.k) }">
             <button type="button" role="tab" class="jtab__b" :aria-selected="t.k === step" :title="t.hint" @click="go(t.k)">{{ t.t }}<small v-if="t.sub" :class="t.subCls">{{ t.sub }}</small></button>
           </span>
         </span>
@@ -371,16 +373,11 @@ export default {
         </div>
       </dialog>
 
-      <!-- Состав: наряд — все изделия с эскизами, свойствами и предупреждениями -->
-      <div v-if="seen.compose" v-show="step === 'compose'" class="jv-pane jv-pane--compose" :class="paneOut('compose')">
-        <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
-        <job-doc v-else k="naryad"/>
-      </div>
-
       <!-- Бланк «Задание в цех»: лист на изделие, как на бланках цеха -->
       <div v-if="seen.blank" v-show="step === 'blank'" class="jv-pane jv-pane--blank" :class="paneOut('blank')">
         <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
-        <job-blank v-else :job="job" :sheets="sheets"/>
+        <job-blank v-else :job="job" :sheets="sheets" :cart-plan="cartPlan"/>
+        <ul v-if="sheets && sheets.errors.length" class="warnings"><li v-for="e in sheets.errors" :key="e">⚠ {{e}}</li></ul>
       </div>
 
       <!-- Раскрой профиля: страница «Раскрой», встроенная во вкладку (без выбора заказов, параметры свёрнуты) -->
@@ -391,6 +388,13 @@ export default {
       </div>
 
       <!-- Сварка и сборка -->
+      <!-- Карта сортировки: план ячеек, без изменения технологического раскроя -->
+      <div v-if="seen.carts" v-show="step === 'carts'" class="jv-pane jv-pane--carts" :class="paneOut('carts')">
+        <p v-if="!sheets" class="muted no-print">{{sheetsBusy?'Формируем карту…':'Нет данных'}}</p>
+        <job-carts v-else :job="job" :plan="cartPlan" :errors="sheets.errors" :can-edit="canEdit" :busy="patchBusy||progressBusy"
+          @save="cells=>patch({cart_cells:cells})" @labels="labelsForCart"/>
+      </div>
+
       <div v-if="seen.weld" v-show="step === 'weld'" class="jv-pane jv-pane--weld" :class="paneOut('weld')">
         <p v-if="!sheets" class="muted no-print">{{ sheetsBusy ? 'Формируем документы…' : '' }}</p>
         <job-doc v-else k="weld"/>
@@ -501,6 +505,7 @@ export default {
     const id = route.params.id;
     // Вкладка — из адреса (?step=); старые ссылки (?step=docs&doc=…, ?tab=…) — на нужную вкладку, адрес поправить (fix)
     function fromQuery(q) {
+      if (q.step === 'compose' || q.tab === 'compose') return {step: 'blank', fix: true};
       if (TAB_KEYS.includes(q.step)) return { step: q.step, fix: q.doc != null || q.tab != null };
       if (q.step === 'docs') return { step: OLD_DOC[q.doc] || 'weld', fix: true };
       const o = OLD_TAB[q.tab];
@@ -568,8 +573,8 @@ export default {
     async function load() {
       try {
         apply(await api.job(id));
-        // вкладка из адреса — показать; не задана — «Задания в цех» у нового задания начинают с «Состава», остальные — доска «Цех»
-        if (!step.value) show(canEdit.value && job.value.status === 'new' ? 'compose' : 'shop');
+        // вкладка из адреса — показать; не задана — «Задания в цех» по умолчанию — бланк
+        if (!step.value) show('blank');
         else if (!seen[step.value]) show(step.value);
       } catch (e) { error.value = e.message; }
     }
@@ -623,13 +628,13 @@ export default {
       if (k === 'glass') return !s.glass.length;
       if (k === 'mesh') return !(s.meshes || []).length;
       if (k === 'kit') return !s.kit.length;
-      if (k === 'compose' || k === 'blank' || k === 'weld') return !s.products.length;
+      if (k === 'blank' || k === 'weld' || k === 'carts') return !s.products.length;
       return false;
     }
     /** Короткая пометка у вкладки: замечания, «нет доступа», «списано», сколько изделий готово в цеху. */
     function tabSub(k) {
       const s = sheets.value, j = job.value;
-      if (k === 'compose' && warnN.value) return ['⚠ ' + warnN.value, 'is-warn'];
+      if (k === 'blank' && warnN.value) return ['⚠ ' + warnN.value, 'is-warn'];
       if (k === 'cut') {
         if (!canCut.value) return ['нет доступа', ''];
         const errs = (s?.cutting?.errors || []).length;
@@ -650,7 +655,7 @@ export default {
       return { ...t, empty, sub, subCls, hidden, pack: !!t.pack, on: !!t.pack && !empty && !packOff.value.includes(t.k) };
     }) : []));
     const tabsShown = computed(() => tabList.value.filter((t) => !t.hidden || t.k === step.value));
-    const navTabs = computed(() => ['compose','shop','blank','cut','weld','hw','glass','mesh','kit','labels'].map(k=>tabsShown.value.find(t=>t.k===k)).filter(Boolean));
+    const navTabs = computed(() => ['blank','shop','cut','carts','weld','hw','glass','mesh','kit','labels'].map(k=>tabsShown.value.find(t=>t.k===k)).filter(Boolean));
     const packTabs = computed(() => tabList.value.filter(t=>t.pack));
     const packSet = computed(() => new Set(tabList.value.filter((t) => t.on).map((t) => t.k)));
     const packN = computed(() => packSet.value.size);
@@ -789,7 +794,7 @@ export default {
       printDone?.(false);
       window.print();
     }
-    const printWhat = computed(() => ({ compose: 'Наряд', blank: 'Бланк «Задание в цех»', cut: 'Карта раскроя профиля', weld: 'Сварка и сборка', hw: 'Фурнитура', glass: 'Остекление и раскрой стекла',
+    const printWhat = computed(() => ({ carts: 'Карта ячеек выбранной тележки', blank: 'Бланк «Задание в цех»', cut: 'Карта раскроя профиля', weld: 'Сварка и сборка', hw: 'Фурнитура', glass: 'Остекление и раскрой стекла',
       mesh: 'Москитные сетки', kit: 'Комплектация', labels: 'Этикетки', shop: 'Доска выполнения' })[step.value] || '');
 
     // ----- Доска: отметка перерисовывает только свою строку -----
@@ -950,15 +955,19 @@ export default {
     const zoomTo = (mark) => { zoom.value = zoom.value === mark ? '' : mark; };
     // Этикеткам — задание, документы и место для их функции печати (кнопка «🖨 Печать» в шапке)
     const labelsPrint = { fn: null };
-    provide('jobLabels', { job, sheets, labelsPrint });
+    const labelCart = ref('');
+    const labelsForCart = (code) => { labelCart.value = code; go('labels'); };
+    const cartPlan = computed(() => makeCartPlan(sheets.value?.products || [], job.value?.cart_cells));
+    provide('jobLabels', { job, sheets, labelsPrint, cartPlan, labelCart });
     // Документам (JobDoc) — данные задания и помощники
     provide(JV, { job, sheets, DOCS, DESC, color, zoom, zoomTo, folds, toggleFold, DRILL_DOC, drillDocPage, DRILL_LEGEND, HW_NOTE, groupBars, shapeName,
       meshTotal, meshCount, kitGroups, num, date, meshCut, mosqArts, mqKit, mqWarn, clothList, meshCards, meshesOf, kitName, weldGroups, glassGroups, glassTotal, PC_SHAPE, packShort });
-    return { BOARD_HINT, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
+    return { BOARD_HINT, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, cartPlan, labelsForCart, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       boardQuery, boardMode, boardFiltered, visibleUnits, visibleMarks, progressBusy, patchBusy, toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,
       step, seen, tabsShown, navTabs, packTabs, tabsEl, go, dm, orderIds, ready, saveCutOpt, glassNeed, iguNeed, iguOff, toggleIgu, panelsN, purchaseLink, poRows,
       packN, packTitles, togglePack, packing, paneOut, preparing, printPack, packShort };
   },
 };
+
 

@@ -1,0 +1,20 @@
+name: Production cart checks
+on:
+  push:
+    branches: [production-v278]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and allocation
+        run: |
+          for f in client/js/views/JobsView.js client/js/views/JobView.js client/js/components/JobCarts.js client/js/components/JobLabels.js client/js/components/JobBlank.js client/js/productionCarts.js; do node --input-type=module --check < "$f"; done
+          php -l server/Controllers/ProductionController.php
+          php tests/production-cart-config.php
+          node tests/production-carts.mjs
+          node tests/production-nav.mjs
+      - name: Compile Vue templates
+        run: |
+          npm install --prefix /tmp/production-vue --no-save --ignore-scripts @vue/compiler-dom@3.5.13
+          NODE_PATH=/tmp/production-vue/node_modules node tests/production-templates.cjs

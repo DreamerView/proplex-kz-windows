@@ -158,6 +158,9 @@ final class ProductionController
         $job = self::find((int)$p['id']);
         $job['steps'] = self::stepsOf($job['steps'] ?? null);
         $own = json_decode((string)($job['cut_opt'] ?? ''), true);
+        // Cart capacity lives in the existing JSON column, separately from cutting parameters.
+        $job['cart_cells'] = is_array($own['cart_cells'] ?? null) ? $own['cart_cells'] : null;
+        if (is_array($own)) unset($own['cart_cells']);
         $job['cut_opt'] = is_array($own) && $own ? $own : null;
         $units = self::units($job['id']);
         $progress = [];
@@ -195,8 +198,11 @@ final class ProductionController
             $d['steps'] = $steps ? json_encode($steps, JSON_UNESCAPED_UNICODE) : null;
         }
         // Свои параметры раскроя задания: {kerf, kerf_reinf, trim, trim_end, remnant_min, whip, pairs}; null — как в настройках цеха
-        if (array_key_exists('cut_opt', $in)) {
-            $own = [];
+        $changeCut = array_key_exists('cut_opt', $in);
+        $changeCart = array_key_exists('cart_cells', $in);
+        $own = [];
+        $cart = null;
+        if ($changeCut) {
             $lim = ['kerf' => 20, 'kerf_reinf' => 20, 'trim' => 200, 'trim_end' => 200, 'remnant_min' => 6000, 'whip' => 12000];
             foreach (is_array($in['cut_opt']) ? $in['cut_opt'] : [] as $k => $v) {
                 if ($k === 'pairs' && is_bool($v)) { $own['pairs'] = $v; continue; }
@@ -204,15 +210,56 @@ final class ProductionController
                 if (!is_numeric($v) || $v < 0 || $v > $lim[$k]) throw new HttpException("Раскрой: неверное значение «{$k}»", 422);
                 $own[$k] = round((float)$v, 1);
             }
-            $d['cut_opt'] = $own ? json_encode($own) : null;
         }
-        if ($d) {
-            $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
-            // Только отметки шагов — время изменения задания не трогаем: по нему планшеты цеха показывают недавно выполненные задания
-            if (array_keys($d) === ['steps']) $set .= ', `updated_at` = `updated_at`';
-            Database::pdo()->prepare('UPDATE ' . self::t('jobs') . " SET $set WHERE id = ?")->execute([...array_values($d), $job['id']]);
+        if ($changeCart) $cart = self::validateCartCells($in['cart_cells']);
+        // A row lock prevents cart saves from overwriting saw settings, and vice versa.
+        // Only a user saving settings changes the existing record. No table/migration required.
+        $pdo = Database::pdo();
+        $lock = $changeCut || $changeCart;
+        if ($lock) $pdo->beginTransaction();
+        try {
+            if ($lock) {
+                $q = $pdo->prepare('SELECT cut_opt FROM ' . self::t('jobs') . ' WHERE id = ? FOR UPDATE');
+                $q->execute([$job['id']]);
+                $row = $q->fetch();
+                if (!$row) throw new HttpException('Задание не найдено', 404);
+                $prev = json_decode((string)($row['cut_opt'] ?? ''), true);
+                $prev = is_array($prev) ? $prev : [];
+                $stored = self::mergeJobOptions($prev, $changeCut ? $own : null, $cart);
+                $d['cut_opt'] = $stored ? json_encode($stored) : null;
+            }
+            if ($d) {
+                $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
+                // Only planning settings/steps need not change the job's production timestamp.
+                if (array_keys($d) === ['steps'] || ($changeCart && !$changeCut && array_keys($d) === ['cut_opt'])) $set .= ', `updated_at` = `updated_at`';
+                $pdo->prepare('UPDATE ' . self::t('jobs') . " SET $set WHERE id = ?")->execute([...array_values($d), $job['id']]);
+            }
+            if ($lock) $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($lock && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
         }
         return self::show($r, $p);
+    }
+
+    private static function validateCartCells(mixed $raw): array
+    {
+        if (!is_array($raw) || count($raw) !== 3) throw new HttpException('Тележки: укажите число ячеек каждого материала', 422);
+        $cart = [];
+        foreach (['profile', 'reinf', 'bead'] as $k) {
+            $v = $raw[$k] ?? null;
+            if (!is_int($v) || $v < 1 || $v > 80) throw new HttpException('Тележки: от 1 до 80 ячеек целым числом', 422);
+            $cart[$k] = $v;
+        }
+        return $cart;
+    }
+
+    private static function mergeJobOptions(array $prev, ?array $cut, ?array $cart): array
+    {
+        $stored = $cut ?? $prev;
+        if ($cart !== null) $stored['cart_cells'] = $cart;
+        elseif (isset($prev['cart_cells'])) $stored['cart_cells'] = $prev['cart_cells'];
+        return $stored;
     }
 
     public static function destroy(Request $r, array $p): array
@@ -505,3 +552,4 @@ final class ProductionController
         ];
     }
 }
+

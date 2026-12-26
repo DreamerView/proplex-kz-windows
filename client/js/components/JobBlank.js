@@ -1,5 +1,6 @@
 import { computed } from 'vue';
 import { num, date } from '../format.js';
+import { cartRanges } from '../productionCarts.js';
 import WindowDrawing from './WindowDrawing.js';
 import { blankRows, deg, rfCode } from '../jobBlank.js';
 
@@ -16,6 +17,7 @@ export default {
   props: {
     job: { type: Object, required: true },
     sheets: { type: Object, required: true },
+    cartPlan: { type: Object, default: null },
   },
   template: `
     <div class="jb-list">
@@ -31,6 +33,7 @@ export default {
         <dl class="jb__box jb__order">
           <dt>Срок изготовления</dt><dd><b>{{ job.due_date ? date(job.due_date) : '—' }}</b></dd>
           <dt>Заказчик</dt><dd><b>{{ s.p.client || '—' }}</b><template v-if="s.p.phone"> · {{ s.p.phone }}</template><template v-if="s.p.address"> · {{ s.p.address }}</template></dd>
+          <template v-if="s.carts.length"><dt>Тележки (план)</dt><dd><span v-for="r in s.carts" :key="r.name" class="prod-blank-cart">{{r.name}} <b>{{r.text}}</b></span> <small>· {{job.number}}</small></dd></template>
           <dt>Комментарий</dt><dd>{{ s.p.order_notes || job.notes || '—' }}<template v-if="s.p.packing"> · <b>{{ s.p.packing }}</b></template></dd>
         </dl>
 
@@ -122,10 +125,12 @@ export default {
       const open = p.description?.opening;
       // Замечания о ценах цеху не нужны — на листе только то, что касается изготовления
       const warn = (p.warnings || []).filter((w) => !/цен[аыу]? |₸/i.test(w));
-      return { p, rows: blankRows(p), fills: [...fills.values()], warn, frames: (g.frames || []).length || 1,
+      const carts=cartRanges(props.cartPlan,p.mark).map(r=>({...r,text:r.text.length>80?r.text.slice(0,77).replace(/,[^,]*$/,'')+' … см. карту':r.text}));
+      return { p, carts, rows: blankRows(p), fills: [...fills.values()], warn, frames: (g.frames || []).length || 1,
         pos: String(p.mark).split('/').pop(), kind: (KIND[g.kind] || 'Изделие') + (open ? ' · ' + open : '') };
     }));
     const total = computed(() => (props.sheets.products || []).reduce((a, p) => ({ qty: a.qty + (+p.qty || 0), area: a.area + (+p.area || 0) * (+p.qty || 0) }), { qty: 0, area: 0 }));
     return { pages, total, printed, num, date, deg, rfCode };
   },
 };
+

@@ -1,6 +1,7 @@
-import { ref, computed, inject, nextTick, onUnmounted } from 'vue';
+import { ref, computed, inject, nextTick, onUnmounted, watch } from 'vue';
 import { api } from '../api.js';
 import Barcode from './Barcode.js';
+import { pieceKey } from '../productionCarts.js';
 
 /*
  * Этикетки задания для термопринтера: отрезки профиля (по порядку резки), стеклопакеты, изделия, пачки профиля.
@@ -145,9 +146,9 @@ const LabelCard = {
     dt() { return this.at ? (this.small ? this.at.short : this.at.text) : (this.small ? 'дд.мм.гг чч:мм' : 'дд.мм.гггг чч:мм'); },
   },
   template: `
-    <div class="lb" :class="[cls, 'lb--' + x.kind]">
+    <div class="lb" :class="[cls, 'lb--' + x.kind, {'lb--has-cart':x.cart}]">
           <template v-if="x.kind === 'piece'">
-            <div class="lb__no">{{ x.no || '·' }}</div>
+            <div class="lb__no" :class="{'lb__no--cart':x.cart}" :title="x.cart ? 'Тележка и ячейка' : 'Порядок реза'">{{ x.cart || x.no || '·' }}</div>
             <div class="lb__top"><b>{{ x.mark }}</b> · {{ x.elem }}<span class="lb__sp"></span>{{ x.size }}</div>
             <div class="lb__sub"><span>{{ x.client }} · {{ jobNo }}</span><span>{{ x.color }}</span></div>
             <div class="lb__body"><label-sketch :g="x.g" :hl="x.hl"/>
@@ -204,15 +205,19 @@ export default {
   components: { LabelCard },
   setup() {
     const ctx = inject('jobLabels');
-    const { job, sheets } = ctx;
+    const { job, sheets, cartPlan, labelCart } = ctx;
     const saved = read();
     const kind = ref(KINDS.some((k) => k.k === saved.kind) ? saved.kind : 'piece');
     const size = ref(SIZES.some((s) => s.k === saved.size) ? saved.size : '100x50');
     const barcode = ref(saved.barcode !== false);
-    const sets = ref(Array.isArray(saved.sets) ? saved.sets : []);
+    const sets = ref(Array.isArray(saved.sets) ? saved.sets : ['bead','reinf']);
     const order = ref(saved.order === 'product' ? 'product' : 'cut');
     const only = ref(''); // одно изделие (марка) — перепечатать
     const all = ref(false);
+    const cartOnly = ref('');
+    const cartChoices = computed(() => Object.values(cartPlan?.value?.types || {}).flatMap(t=>Array.from({length:t.carts},(_,i)=>t.prefix+String(i+1).padStart(2,'0'))));
+    watch(cartChoices,choices=>{if(cartOnly.value&&!choices.includes(cartOnly.value))cartOnly.value='';});
+    watch(()=>labelCart?.value,code=>{if(code){kind.value='piece';only.value='';cartOnly.value=code;all.value=false;labelCart.value='';}},{immediate:true});
     const SHOW = 24;
     function save() {
       try { localStorage.setItem(KEY, JSON.stringify({ kind: kind.value, size: size.value, barcode: barcode.value, sets: sets.value, order: order.value })); } catch (e) { /* приватный режим */ }
@@ -259,11 +264,11 @@ export default {
       const rest = list.filter((x) => !x.cut);
       return order.value === 'cut' ? [...ordered, ...rest] : list;
     });
-    const pieceItems = computed(() => pieces.value.filter((x) => (x.set === 'profile' || sets.value.includes(x.set)) && (!only.value || x.p.mark === only.value))
+    const pieceItems = computed(() => pieces.value.filter((x) => (cartOnly.value ? cartPlan?.value?.byPiece.get(pieceKey(x.inst,x.bi))?.address.startsWith(cartOnly.value+'-') : (x.set === 'profile' || sets.value.includes(x.set))) && (!only.value || x.p.mark === only.value))
       .map((x) => {
         const { p, b } = x;
         return {
-          id: `p${x.inst}-${x.bi}`, kind: 'piece', g: p.geometry, hl: hlOf(b), mk: x.inst,
+          id: `p${x.inst}-${x.bi}`, kind: 'piece', cart: cartPlan?.value?.byPiece.get(pieceKey(x.inst,x.bi))?.address || '', g: p.geometry, hl: hlOf(b), mk: x.inst,
           mark: shortMark(x.inst), elem: b.role === 'sash' ? (b.label.match(/Створка \d+/) || [ROLE_T.sash])[0] : ROLE_T[b.role] || b.name,
           size: `${p.geometry.width}×${p.geometry.height}`, client: p.client || '', color: color(p),
           sku: b.sku, len: mm(b.len), side: sideOf(b), angle: angleT(b.angle), name: b.name,
@@ -367,7 +372,7 @@ export default {
 
     const style = computed(() => ({ '--lw': sz.value.w + 'mm', '--lh': sz.value.h + 'mm' }));
     const lbCls = computed(() => ['lb--' + size.value, sz.value.w < 70 ? 'lb--s' : sz.value.w < 90 ? 'lb--m' : '']);
-    return { KINDS, SIZES, SETS, kind, size, barcode, sets, order, only, all, SHOW, save, toggleSet, items, shown, counts, marksList, hasCut,
+    return { KINDS, SIZES, SETS, kind, size, barcode, sets, order, only, all, SHOW, save, toggleSet, items, shown, counts, marksList, hasCut, cartOnly, cartChoices,
       printing, print, stamp, waiting, style, lbCls, jobNo, sz };
   },
   template: `
@@ -380,12 +385,14 @@ export default {
           <select v-model="size" @change="save"><option v-for="s in SIZES" :key="s.k" :value="s.k">{{ s.t }}</option></select></label>
         <label class="lbv__f" v-if="kind !== 'bundle'">Изделие
           <select v-model="only"><option value="">все</option><option v-for="m in marksList" :key="m.k" :value="m.k">{{ m.t }}</option></select></label>
+        <label v-if="kind==='piece' && cartChoices.length" class="lbv__f">Тележка
+          <select v-model="cartOnly" @change="only='';all=false"><option value="">Все по материалу</option><option v-for="c in cartChoices" :key="c" :value="c">{{c}}</option></select></label>
         <label class="lbv__ck"><input type="checkbox" v-model="barcode" @change="save"> штрихкод</label>
         <button type="button" class="btn btn--sm btn--primary" :disabled="!items.length || waiting" @click="print">🖨 Печать этикеток ({{ items.length }})</button>
       </div>
       <div class="lbv__bar lbv__bar--2 no-print" v-if="kind === 'piece' || kind === 'bundle'">
         <span class="muted small">Кроме профиля (рама, створка, импост):</span>
-        <label v-for="(t, k) in SETS" :key="k" class="lbv__ck"><input type="checkbox" :checked="sets.includes(k)" @change="toggleSet(k)"> {{ t.toLowerCase() }}</label>
+        <label v-for="(t, k) in SETS" :key="k" class="lbv__ck"><input type="checkbox" :checked="sets.includes(k)" :disabled="kind==='piece' && !!cartOnly" @change="toggleSet(k)"> {{ t.toLowerCase() }}</label>
         <template v-if="kind === 'piece'">
           <span class="muted small lbv__sep">Порядок:</span>
           <div class="seg seg--xs">
@@ -413,3 +420,4 @@ export default {
       </teleport>
     </div>`,
 };
+

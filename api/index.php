@@ -60,6 +60,10 @@ $router->add('GET', '/health', fn() => HealthController::show());
 $router->add('GET', '/tick', fn() => ['data' => ['tick' => in_array(HealthController::jobs(), ['tick', 'inline'], true)]]);
 
 // Конструктор и расчёт
+$router->add('POST', '/calc/live-view', static function (Request $r) {
+    require_once BASE_PATH . '/server/LiveSnapshot.php';
+    return \App\LiveSnapshot::create($r);
+}, 'calc');
 $router->add('GET', '/catalog', fn() => CalcController::catalog());
 $router->add('POST', '/calc/trial', AdminController::trial(...), 'calc');
 $router->add('POST', '/calc', CalcController::calculate(...), 'calc');

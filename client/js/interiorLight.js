@@ -39,9 +39,12 @@ export function finishRoom(T, wall, leaf, x, y, front, recess, standardSill) {
       float grain = fract(52.982*fract(dot(floor(wpP.xy*0.53),vec2(0.06711,0.00583))))-0.5;
       vec3 plaster = outgoingLight*vec3(0.88,0.77,0.70)*(0.83+0.15*border+0.087*grain);
       plaster += vec3(1.0,0.82,0.57)*windowLight*(0.31+0.53*border);
+      // Плавный переход от отражённого неба у проёма к тёплому свету комнаты.
+      plaster *= mix(vec3(1.0,1.03,1.08),vec3(1.0,0.98,0.96),smoothstep(0.,490.,max(d.x,d.y)));
       plaster *= 1.0-0.57*castShade;
+      plaster *= 1.-0.13*smoothstep(125.,370.,d.x);
       float depth = clamp((wpReveal.z-wpP.z)/max(1.0,wpReveal.w),0.0,1.0);
-      vec3 plasterEdge = outgoingLight*vec3(1.10,1.07,1.06)*(1.84-0.79*pow(depth,1.8));
+      vec3 plasterEdge = outgoingLight*vec3(1.10,1.07,1.06)*(1.82-0.92*pow(depth,1.8)-0.24*exp(-max(0.,-max(d.x,d.y))/14.)*depth);
       outgoingLight = mix(plasterEdge,plaster,face);
     }
   `);
@@ -63,9 +66,9 @@ export function finishProfile(T, mat, x, y, hardware=false) {
       float mask=smoothstep(0.0,0.8,wpN.z);
       float curve=1.0-0.14*exp(-e*12.0)-0.19*exp(-e*wpTrim.y*0.50);
       float trimShine=exp(-abs(t-0.16)*17.0);
-      outgoingLight *= mix(1.0,curve+0.058*trimShine+0.038*cos(t*3.14159),mask);
+      outgoingLight *= mix(1.0,curve+0.105*trimShine+0.062*cos(t*3.14159),mask);
     }`}
-    outgoingLight *= occlusion*(1.0 - 0.075*fall - 0.24*bevel);
+    outgoingLight *= occlusion*(1.025 - 0.085*fall - 0.28*bevel);
     outgoingLight += vec3(1.0,0.97,0.91)*shine*${hardware?'0.62':'0.34'}*bevel;
   `);
   if(!hardware){
@@ -109,5 +112,27 @@ export function finishPane(material) {
     compile(shader);
     shader.vertexShader = 'varying vec2 vWpPane;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvWpPane=uv;');
     shader.fragmentShader = 'varying vec2 vWpPane;\n' + shader.fragmentShader;
+  };
+}
+
+// Мягкая тень прямо под вазой и вдоль стыка подоконника с рамой.
+// Положение и радиус берём после проверки места и открытия створки.
+export function finishSill(T, mat, base, vase) {
+  const pot = new T.Vector3();
+  surface(mat,'sill',{wpPot:{value:pot},wpBase:{value:base}},'uniform vec3 wpPot; uniform float wpBase;',`
+    float up=smoothstep(0.12,0.98,wpN.y);
+    float edge=max(0.,wpP.z-wpBase);
+    float ao=0.43*exp(-edge/20.0);
+    if (wpPot.z>0.0) {
+      vec2 q=(wpP.xz-wpPot.xy)/wpPot.z;
+      ao+=0.52*exp(-2.8*dot(q,q));
+      q=vec2(q.x+0.36,(q.y-0.34)*0.74);
+      ao+=0.17*exp(-dot(q,q));
+    }
+    outgoingLight *= (1.-up*min(.8,ao))*(.88+.12*smoothstep(-.3,.18,wpN.y));
+  `);
+  return () => {
+    if(vase?.visible) pot.set(vase.position.x,vase.position.z,76*vase.scale.x);
+    else pot.z=0;
   };
 }

@@ -1,6 +1,6 @@
 /**
  * Обстановка «Живого вида» из комнаты — в духе интерьерного фото. Всё рисуется в браузере (canvas), без картинок:
- *  windowBackdrop — вид за окном на выбор (BACKDROPS): берёзы на лугу, город, горы, двор; чуть «вне фокуса»;
+ *  windowBackdrop — вид за окном на выбор (BACKDROPS): солнечный двор и берёза у окна; чуть «вне фокуса»;
  *  outdoorSky — небо-панорама с улицы под тот же вид (горы, дома или зелень у горизонта);
  *  leafCookie — маска прожектора (SpotLight.map): солнечное пятно с тенями листьев и веток, к краю гаснет;
  *  oakMaps — светлый дуб подоконника: цвет и рельеф, волокна вдоль X, ламели, поры, сердцевинные лучи; бесшовно;
@@ -108,7 +108,6 @@ function fillBuckets(ctx, pal, paths, alpha = 1) {
 export const BACKDROPS = [
   { id: 'garden', name: 'Солнечный двор' },
   { id: 'birchPhoto', name: 'Берёза у окна' },
-  { id: 'birch', name: 'Берёзы' }, { id: 'city', name: 'Город' }, { id: 'mountains', name: 'Горы' }, { id: 'yard', name: 'Двор' },
 ];
 // Картинка 2048×1280 с полем BP под размытие. Масштаб — «как глаз видит из комнаты»: картинка ≈ 55° по ширине,
 // окно из исходной точки — средние ≈ 40 % ширины и строки ≈ 0,23…0,9 высоты. Горизонт — на уровне глаз (HZ)
@@ -620,7 +619,7 @@ function yardScene(S) {
 }
 
 /** Вид за окном — CanvasTexture 2048×1280 (sRGB), чуть «вне фокуса»; kind — id из BACKDROPS. */
-export function windowBackdrop(T, kind = 'birch', { seed = 11, redraw = () => {} } = {}) {
+export function windowBackdrop(T, kind = 'garden', { seed = 11, redraw = () => {} } = {}) {
   if ((kind === 'garden' || kind === 'birchPhoto') && typeof Image !== 'undefined') {
     // До загрузки текстуры оставляем светлое небо. Полноразмерная картинка нужна только живому виду.
     const cv = canvas(1536, 960), ctx = cv.getContext('2d');
@@ -1006,10 +1005,18 @@ export function vaseWithBranch(T, { seed = 9 } = {}) {
   const glaze = glazeMaps(T, R);
   keep(glaze.map); keep(glaze.bump);
   const vaseMat = keep(new T.MeshPhysicalMaterial({
-    color: '#efe6d8', map: glaze.map, bumpMap: glaze.bump, bumpScale: 0.6, roughness: 0.72,
+    color: '#e3d3be', map: glaze.map, bumpMap: glaze.bump, bumpScale: 0.52, roughness: 0.54, clearcoat: 0.22, clearcoatRoughness: 0.31,
     sheen: 0.35, sheenRoughness: 0.8, sheenColor: new T.Color('#fff4e4'),
   }));
-  const vase = new T.Mesh(keep(new T.LatheGeometry(pts, 64)), vaseMat);
+  // Тонкие рёбра на тулове, гладкие горлышко и опорное кольцо.
+  const clay = keep(new T.LatheGeometry(pts, 160)), pos = clay.attributes.position;
+  for (let i=0; i<pos.count; i++) {
+    const y = pos.getY(i), a = Math.atan2(pos.getX(i),pos.getZ(i));
+    const k = 1 + .017*Math.cos(32*a)*T.MathUtils.smoothstep(y,5,24)*(1-T.MathUtils.smoothstep(y,142,198));
+    pos.setXYZ(i,pos.getX(i)*k,y,pos.getZ(i)*k);
+  }
+  clay.computeVertexNormals();
+  const vase = new T.Mesh(clay, vaseMat);
   vase.castShadow = vase.receiveShadow = true;
   group.add(vase);
 
@@ -1119,7 +1126,7 @@ export function vaseWithBranch(T, { seed = 9 } = {}) {
  * Лён штор — тёплый песочный: нити основы и утка, утолщения нитей (узелки), лёгкие продольные полосы.
  * CanvasTexture 512 × 512 (sRGB), бесшовная плитка tile × tile мм; repeat задают UV (в долях плитки).
  */
-export function curtainMaps(T, { seed = 21, hue = 34, sat = 30, lig = 69 } = {}) {
+export function curtainMaps(T, { seed = 21, hue = 33, sat = 22, lig = 72 } = {}) {
   const N = 512, R = rng(seed), cv = canvas(N, N), c = cv.getContext('2d');
   const hsl = (dl, a = 1, ds = 0) => `hsla(${hue},${sat + ds}%,${lig + dl}%,${a})`;
   c.fillStyle = hsl(0);

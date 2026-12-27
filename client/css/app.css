@@ -2463,10 +2463,6 @@ tr.is-off td { opacity: .55; }
 .photo3d__mode .photo3d__bg-menu button { justify-content: flex-start; gap: 10px; height: 34px; padding: 0 12px; border-radius: 10px; font-size: 13.5px; }
 .photo3d__mode .photo3d__bg-menu button.is-on { background: rgb(47 94 63 / .12); color: #2f5e3f; font-weight: 600; cursor: pointer; }
 .bg-sw { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .14); }
-.bg-sw--birch { background: linear-gradient(#b7d3ea 0 44%, #f4f2ea 44% 50%, #8fb35a 50%); }
-.bg-sw--city { background: linear-gradient(#b7d3ea 0 34%, #dcc8a8 34% 72%, #7aa04c 72%); }
-.bg-sw--mountains { background: linear-gradient(#9cc2e8 0 26%, #f2f5f9 26% 42%, #7f90a8 42% 66%, #7a9a55 66%); }
-.bg-sw--yard { background: linear-gradient(#b7d3ea 0 38%, #5f8f3a 38% 54%, #dccaa6 54% 66%, #79a548 66%); }
 @media (pointer: coarse) {
   .photo3d__mode .photo3d__bg-btn { height: 36px; min-width: 40px; }
   .photo3d__mode .photo3d__bg-menu button { height: 42px; }
@@ -9128,7 +9124,9 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 
 /* Вариант 02. Лента быстрого расчёта и переключение на обычный вид. */
 .wp-switch{order:6;flex:none;color:var(--c-primary);background:var(--c-surface);border:1px solid var(--c-border);padding:5px 9px;line-height:1.4;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;border-radius:7px;white-space:nowrap}
-.bg-sw--garden{background:linear-gradient(125deg,#88ae38 40%,#91c9f3 47% 70%,#faf2d8 72%)}
+.bg-sw--garden{background:center/cover url('../img/summer-court.webp')}
+.bg-sw--birchPhoto{background:center/cover url('../img/sunny-court.webp')}
+.photo3d__bg-menu .bg-sw{width:36px;height:26px;flex:none;border-radius:5px}
 @media screen and (min-width:901px){
  .shell:has(.wp-command){grid-template-columns:minmax(0,1fr)!important;--c-primary:#08765d;--c-primary-soft:#e4f5ee;--c-border:#d5e2de;--c-text:#15362e;--c-muted:#58716a;--c-surface:#fff;--c-surface-2:#f4f8f6;--c-wash:#f3f8f5}
  .shell:has(.wp-command)>.sidebar{position:fixed;inset:0 auto 0 0;width:245px;z-index:155;height:100dvh;display:none}
@@ -9387,3 +9385,53 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  .photo3d .photo3d__bg-menu{min-width:140px}
 }
 @media print{.wp-photo-tools,.wp-finish{display:none!important}}
+
+/* Ссылка на отдельный интерактивный вид */
+.photo3d .lv-share{position:absolute;right:12px;top:12px;z-index:3;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:24px;padding:0 14px;height:36px;border:1px solid #ffffffa8;background:#114f41;color:white;font:600 13px system-ui;box-shadow:0 3px 12px #15312620;cursor:pointer}
+.photo3d .lv-share:hover,.lv-dialog .lv-primary:hover{background:#146452}
+.lv-dialog{padding:0;border:0;border-radius:19px;background:#fff;color:#18372e;max-width:min(390px,94vw);width:100%;max-height:90dvh;margin:auto;box-shadow:0 16px 65px #0f302c44;text-align:left;font:14px/1.5 system-ui}
+.lv-dialog::backdrop{background:#10292362;backdrop-filter:blur(3px)}
+.lv-dialog section{padding:20px}
+.lv-dialog header,.lv-row{display:flex;align-items:center;gap:7px;justify-content:space-between}
+.lv-dialog header{margin-bottom:14px}
+.lv-dialog h2{font:650 20px/1.25 system-ui;margin:0}
+.lv-dialog p{color:#55635f;margin:8px 0 16px}
+.lv-dialog button,.lv-dialog a,.lv-top button{display:flex;justify-content:center;align-items:center;padding:10px;border:0;border-radius:10px;min-height:40px;cursor:pointer;color:#134b40;background:#eff5f2;text-decoration:none;font:600 13px system-ui}
+.lv-dialog header button{font:400 22px/1 system-ui;min-height:32px;padding:3px;width:32px;border-radius:50%}
+.lv-dialog .lv-primary{background:#136854;color:white;width:100%;font-size:15px;min-height:46px}
+.lv-dialog .lv-primary:disabled{opacity:.65}
+.lv-dialog input{width:100%;border:1px solid #dbe5e0;color:#4f655e;background:#fafcfb;padding:9px;border-radius:8px;font-size:13px}
+.lv-row{margin:10px 0;flex-wrap:wrap}
+.lv-row>*{flex:1 0 auto}
+.lv-dialog [role=status]{margin:10px 0;color:#156454}
+#app.window-preview{width:100%;height:100vh;height:100dvh;display:flex;flex-direction:column;background:#f5f6f2;color:#203b33;overflow:hidden;font:14px system-ui}
+.window-preview>p{margin:auto;padding:24px;max-width:410px;text-align:center}
+.window-preview .lv-top{display:flex;align-items:center;gap:18px;min-height:56px;background:#123e35;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 18px 10px}
+.lv-top strong{font-size:17px;letter-spacing:-.3px}
+.lv-top span{color:#dfefe8;font-variant-numeric:tabular-nums}
+.lv-top button{margin-left:auto;padding:8px 12px}
+.window-preview .photo3d{flex:1 1 auto;min-height:0;height:auto;border-radius:0;width:100%}
+.window-preview footer{padding:12px 15px calc(12px + env(safe-area-inset-bottom));text-align:center;color:#435750;text-wrap:balance;line-height:1.4}
+@container live-window (max-width:695px){
+ .photo3d .lv-share span{display:none}
+ .photo3d .lv-share{width:36px;top:9px;right:8px;padding:0}
+}
+@container live-window (max-width:485px){
+ .photo3d .lv-share{right:auto;left:8px}
+ .photo3d .photo3d__mode .photo3d__bg-menu{right:-25px}
+ .photo3d .photo3d__mode .photo3d__bg-menu[aria-label="Вид за окном"]{min-width:168px;right:-48px}
+ .window-preview .photo3d .wp-photo-tools{top:auto;bottom:9px}
+ .window-preview .photo3d .photo3d__mode{left:7px;transform:none;right:auto}
+}
+@media(max-width:580px){
+ .window-preview .lv-top{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px}
+ .lv-top button{grid-area:1/2/3/3;font-size:12px}
+ .lv-top strong{font-size:15px}
+ .lv-top span,.window-preview footer{font-size:12px}
+}
+@media(max-height:480px){
+ .window-preview footer{display:none}
+ .window-preview .lv-top{min-height:36px;padding:4px 10px}
+ .lv-top button{min-height:28px;padding:4px 9px}
+}
+@media print{.lv-share,.lv-dialog{display:none!important}}

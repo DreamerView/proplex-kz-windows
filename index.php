@@ -28,12 +28,25 @@ header('Cache-Control: no-cache');
 $v = '/v/' . $ver;
 // Цех на планшете (/shop) — отдельное лёгкое приложение: свой ярлык, свой вид, только нужные файлы
 $shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
+$preview = (bool)preg_match('#^/window/([a-f0-9]{40})/?$#D', (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH), $match);
+if ($preview) {
+    require_once __DIR__ . '/server/LiveSnapshot.php';
+    $model = \App\LiveSnapshot::read($match[1]);
+    header('Cache-Control: private, no-store');
+    header('Referrer-Policy: no-referrer');
+    header('X-Robots-Tag: noindex, nofollow, noarchive');
+    if ($model === null) http_response_code(404);
+}
 ?><!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title><?= $shop ? 'Цех — Proplex' : 'Proplex Windows' ?></title>
+  <title><?= $preview ? 'Окно в интерьере · Proplex Windows' : ($shop ? 'Цех — Proplex' : 'Proplex Windows') ?></title>
+<?php if ($preview): ?>
+  <meta name="description" content="Откройте 3D-модель. Поворачивайте окно, приближайте детали и открывайте створки.">
+  <meta name="theme-color" content="#123e35">
+<?php endif; ?>
   <!-- Ярлык на главный экран телефона (кабинет сборщика / монтажника открывается как приложение) -->
   <link rel="manifest" href="<?= $v ?>/client/<?= $shop ? 'manifest-shop.json' : 'manifest.json' ?>">
   <link rel="icon" type="image/png" sizes="32x32" href="<?= $v ?>/client/img/app/favicon-32.png">
@@ -50,7 +63,7 @@ $shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_
   <link rel="stylesheet" href="<?= $v ?>/client/css/shop-cut.css">
   <meta name="theme-color" content="#ecebe7">
   <script>try { if (localStorage.getItem('shop.theme') === 'dark') document.documentElement.classList.add('sx-dark'); } catch (e) {}</script>
-<?php else: ?>
+<?php elseif (!$preview): ?>
   <link rel="stylesheet" href="<?= $v ?>/client/css/staff.css">
   <link rel="stylesheet" href="<?= $v ?>/client/css/control.css">
   <link rel="stylesheet" href="<?= $v ?>/client/css/production.css?rev=<?= substr(hash_file('sha256', __DIR__ . '/client/css/production.css') ?: $ver, 0, 12) ?>">
@@ -71,9 +84,14 @@ $shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/vue-router@4.5.0/dist/vue-router.esm-browser.prod.js">
 </head>
 <body>
+  <?php if ($preview): ?>
+  <script type="application/json" id="window-data"><?= $model ?? 'null' ?></script>
+  <div id="app" class="window-preview"><p role="status"><?= $model ? 'Загружаем окно…' : 'Ссылка недоступна или срок её действия истёк. Попросите новую ссылку.' ?></p></div>
+  <?php else: ?>
   <div id="app"></div>
+  <?php endif; ?>
   <noscript>Включите JavaScript.</noscript>
-  <script type="module" src="<?= $v ?>/client/js/<?= $shop ? 'shop/main.js' : 'main.js' ?>"></script>
+  <script type="module" src="<?= $v ?>/client/js/<?= $preview ? 'windowPreview.js' : ($shop ? 'shop/main.js' : 'main.js') ?>"></script>
 </body>
 </html>
 

@@ -17,7 +17,7 @@ for(const t of [...ALU_TEMPLATES,...aluCases])walk(t.root(),t.w,t.h);
 assert.equal(aluCases.length,20);
 const data=aluCases.map((t,i)=>[t.code,t.mm,prepareCase({settings:{},systems:[{code:t.code,material:'alu',id:i+1,kind:t.kind||'window'}],glass:[{id:1,thickness:t.mm}],colors:[{id:1}],hardware:[{id:1},{id:2,kind:'door'}]},t)]);
 assert.equal(new Set(data.map(v=>JSON.stringify([v[0],v[1],v[2].root,v[2].extras]))).size,20);
-const p=spawnSync(process.env.PHP_BINARY||'php',['-n',fileURLToPath(new URL('alu-cases.php',import.meta.url))],{input:JSON.stringify(data),encoding:'utf8',maxBuffer:16777216});
+const p=spawnSync(process.env.PHP_BINARY||'php',[fileURLToPath(new URL('alu-cases.php',import.meta.url))],{input:JSON.stringify(data),encoding:'utf8',maxBuffer:16777216});
 assert.equal(p.status,0,String(p.error||p.stderr||p.stdout));
 const results=JSON.parse(p.stdout);
 assert.equal(results.length,20);

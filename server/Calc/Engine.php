@@ -1881,7 +1881,11 @@ final class Engine
         $n = count($ch);
         if ($n < 2) return [[$x, $x + $w, false]];
         if (($node['split'] ?? 'v') === 'h') return $this->bottomRanges($ch[$n - 1], $x, $w);
-        if (!empty($node['shtulp']) && $n === 2) return [[$x, $x + $w, true]];
+        if (!empty($node['shtulp']) && $n === 2) {
+            // У оконной штульповой пары низ рамы остаётся целым.
+            $door = str_starts_with($ch[0]['sash'] ?? '', 'door') || str_starts_with($ch[1]['sash'] ?? '', 'door');
+            return [[$x, $x + $w, $door]];
+        }
         try { $sizes = $this->normalizeSizes($node['sizes'] ?? [], $n, $w, ''); } catch (\Throwable) { return [[$x, $x + $w, false]]; }
         $out = [];
         $pos = $x;
@@ -1889,10 +1893,16 @@ final class Engine
         return $out;
     }
 
-    /** Есть ли внизу узла дверная створка. */
-    private function doorAtBottom(array $node): bool
+    /** Для секции проверяем пересечение с дверью, для оси импоста — примыкание к краю двери. */
+    private function doorBelow(float $x, ?float $width = null): bool
     {
-        foreach ($this->bottomRanges($node, 0, 10000) as $r) if ($r[2]) return true;
+        foreach ($this->thSeg as [$left, $right, $door]) {
+            if (!$door) continue;
+            // Координаты при вложенных делениях могут отличаться на погрешность float.
+            if ($width === null) {
+                if (abs($x - $left) < 0.001 || abs($x - $right) < 0.001) return true;
+            } elseif (min($x + $width, $right) - max($x, $left) > 0.001) return true;
+        }
         return false;
     }
 
@@ -2224,14 +2234,13 @@ final class Engine
             $join = $shtulp ? 's' : ($slide ? 'z' : 'm');
             // Порог только под дверью: низ части — порог, если внизу у неё дверь, иначе рама; импост рядом с дверью — до пола
             $seg = $vertical && $this->thSeg && in_array($b['b'], ['t', 'n'], true);
-            $doorB = $seg ? array_map(fn($ch) => $this->doorAtBottom($ch), $children) : [];
             $pos = 0.0;
             foreach ($children as $i => $child) {
                 $cb = $b;
                 if ($vertical) {
                     if ($i > 0) $cb['l'] = $join;
                     if ($i < $n - 1) $cb['r'] = $join;
-                    if ($seg) $cb['b'] = $doorB[$i] ? $b['b'] : 'f';
+                    if ($seg) $cb['b'] = $this->doorBelow($x + $pos, $sizes[$i]) ? $b['b'] : 'f';
                     if ($slide) $this->slideRail[$this->childPath($path, $i)] = $i % 2;
                     $this->walk($child, $x + $pos, $y, $sizes[$i], $h, $cb, $this->childPath($path, $i), $glassId);
                 } else {
@@ -2250,7 +2259,7 @@ final class Engine
                     if ($ma = $this->overArt('mullion', $node['m_arts'][$i] ?? null)) $this->over['mullion'] = $ma;
                     try {
                     $vertical
-                        ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $seg ? ($doorB[$i] || $doorB[$i + 1] ? 'o' : 'f') : ($b['b'] === 'n' ? 'o' : $b['b'])], $path, $i, $pil)
+                        ? $this->mullion(true, $x + $pos, $y, $h, [$b['t'], $seg ? ($this->doorBelow($x + $pos) ? 'o' : 'f') : ($b['b'] === 'n' ? 'o' : $b['b'])], $path, $i, $pil)
                         : $this->mullion(false, $y + $pos, $x, $w, [$b['l'], $b['r']], $path, $i, $pil);
                     } finally { $this->over = $overKeep; }
                 }

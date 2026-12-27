@@ -6969,19 +6969,21 @@ final class Engine
     {
         $kind=$row['src']['type'] ?? '';
         if (!in_array($kind,['article','hw_article','hw_kit','glass','hardware'],true)) return 0;
+        // Профиль без цены за кг — условно 6 $ за кг (курс не задан — 3000 тенге)
+        $kg = $this->catalog->usdRate() > 0 ? 6 * $this->catalog->usdRate() : 3000.0;
         if ($kind==='glass') return $row['unit']==='м²' ? 11500 : 0;
         if ($kind==='hw_kit') return 18000;
         if ($art && $kind==='article' && $row['unit']==='м' && ($art['weight_kg_m']??0)>0) {
-            return round((float)$art['weight_kg_m']*3000,2);
+            return round((float)$art['weight_kg_m']*$kg,2);
         }
         if ($art && $kind==='article' && $this->isDoro()) {
             $mass=$this->doroUnitKg($art);
-            if ($mass>0) return round($mass*3000,2);
+            if ($mass>0) return round($mass*$kg,2);
         }
         return match ($row['unit']) {
             'м'=>str_contains($row['group'],'Уплотнитель') ? 150 : 1000,
             'м²'=>11500, 'шт'=>preg_match('/^(WN127|ISO4762|GF50-WASHER|AH-SCR)/',$row['sku']) ? 25 : 1000,
-            'кг'=>3000, 'мл','г'=>5, 'компл','комплект'=>1000, default=>0
+            'кг'=>$kg, 'мл','г'=>5, 'компл','комплект'=>1000, default=>0
         };
     }
 

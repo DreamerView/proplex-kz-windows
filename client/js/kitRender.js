@@ -1,6 +1,6 @@
 import {sectionFor,sectionList,sectionModel} from './kitSections.js';
 import {chapters,geometry,ease,clamp,layers} from './kitMotion.js';
-const colors={post:0xb3bdc6,rail:0xbac5cd,steel:0x728598,glass:0x86cbe1,metal:0xb0bdc8,cap:0x899cac,press:0xd1d8df,seal:0x202834,thermal:0x394854,rubber:0x17202c,bolt:0xdce4ed,spacer:0xd6dce0,plastic:0xf6f8fc,bead:0xf7fafc,hinge:0xb8c0cd,dark:0x3d5061,block:0x236b78,building:0x9e9d9a,bracket:0xabb8bd,membrane:0x314052,joint:0xcaab79,sleeve:0x8493a4,screw:0x617481,iso:0x516b79,socket:0x192e40,insert:0x4a6778,drain:0x009ec9,water:0xd5ffff,weld:0x06e5dd,pin:0x209ab0};
+const colors={mill:0x83acbc,post:0xb3bdc6,rail:0xbac5cd,steel:0x728598,glass:0x86cbe1,metal:0xb0bdc8,cap:0x899cac,press:0xd1d8df,seal:0x202834,thermal:0x394854,rubber:0x17202c,bolt:0xc6d4e1,spacer:0xd6dce0,plastic:0xf6f8fc,bead:0xf7fafc,hinge:0xb8c0cd,dark:0x3d5061,block:0x236b78,building:0x9e9d9a,bracket:0xabb8bd,membrane:0x314052,joint:0xcaab79,sleeve:0x8493a4,screw:0x617481,iso:0x516b79,socket:0x192e40,insert:0x4a6778,drain:0x009ec9,water:0xd5ffff,weld:0x06e5dd,pin:0x209ab0};
 const pool=new WeakMap();
 function drawModel(ctx,g,focus,light,rot){
  const W=ctx.canvas.width,H=ctx.canvas.height,w=Math.ceil(.575*W),h=H,left=W-w;
@@ -14,24 +14,45 @@ function drawModel(ctx,g,focus,light,rot){
  for(const q of g.boxes){
   const {x,y,z,d,w:dx,h:dz,key}=q,co=Math.cos(q.spin||0),si=Math.sin(q.spin||0);
   function p(i,j,k){
+   if(g.upright)[i,k]=[k,i];
    const a=co*i-si*j,b=si*i+co*j,u=a*ca-b*sa,v=a*sa+b*ca,l=-k*cb-v*sb;
    X=Math.min(X,u);R=Math.max(R,u);Y=Math.min(Y,l);B=Math.max(B,l);return [u,l,v*cb-k*sb]
   }
   function face(pts,shade,cut=false){
    const [a,b,c]=pts,det=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
    if(Math.abs(det)<1e-9)return;
-   const rgb=colors[key]||0x96acbc,amt=key===focus?light*(['post','rail','membrane'].includes(key)?.47:.89):0;
+   const rgb=colors[key]||0x96acbc,amt=key===focus&&q.active!==false?light*(['post','rail','membrane'].includes(key)?.47:.89):0;
    const color=[16,8,0].map((n,k)=>((rgb>>n&255)*(1-amt)+[16,224,218][k]*amt)*shade);
    faces.push({pts,color,key,cut,glass:key==='glass',dep:pts.reduce((s,a)=>s+a[2],0)/pts.length,round:q.round});
   }
+   if(q.lathe){
+    const N=12;
+    const lathePoint=([u,r],j)=>{
+      const a=j*2*Math.PI/N+q.turn;
+      const radius=q.axisY && r>10 && j%2===0 ? r-3 : r;
+      const b=radius*Math.cos(a),c=radius*Math.sin(a);
+      return q.axisY?p(x+b,u,z+c):p(x+q.dir*u,y+b,z+c);
+    };
+    const strips=q.lathe.map(h=>Array.from({length:N},(_,i)=>lathePoint(h,i)));
+    face(strips[0],1.09,true);
+    for(let n=1;n<strips.length;n++){
+      const a=strips[n-1],b=strips[n];
+      for(let j=0;j<N;j++){
+        const k=(j+1)%N;
+        face([a[j],a[k],b[k],b[j]],.77+.29*Math.sin(q.turn+(j+.5)*Math.PI*2/N)+(n%3===1?.11:0));
+      }
+    }
+    face(strips.at(-1),.84,true);
+    continue;
+   }
   if(q.rings){
    const front=[],rear=[];
-   const point=([j,k],end)=>{
+   const point=([j,k,offset=0],end)=>{
     if(q.miterCut){
      const [side,shift]=q.miterCut,u=(end?dx:k)+shift;
      return side?p(u,j,k):p(k,j,u);
     }
-    return q.vertical?p(x+j,y+k,z+(end?dz:0)):p(x+(end?dx:0),y+j,z+k);
+    return q.vertical?p(x+j,y+k,z+(end?dz:0)):p(x+(end?dx:offset),y+j,z+k);
    };
    for(const ring of q.rings){
     const a=ring.map(u=>point(u,false)),b=ring.map(u=>point(u,true));front.push(b);rear.push(a);
@@ -40,7 +61,7 @@ function drawModel(ctx,g,focus,light,rot){
      if(d>1e-8)face([u,a[n],b[n],b[i]],.56+.36*Math.abs(l-j)/d);
     });
    }
-   const col=key==='thermal'?[43,231,211]:key==='steel'?[170,196,216]:key===focus?[244-130*light,249,251]:[244,248,250];
+   const col=key==='joint'?(key===focus?[70,218,207]:[221,190,139]):key==='thermal'?[43,231,211]:key==='steel'?[170,196,216]:key===focus?[244-130*light,249,251]:[244,248,250];
    for(const rings of [front,rear])faces.push({pts:rings.flat(),rings,color:col,key,cut:true});
    continue;
   }
@@ -135,8 +156,9 @@ function drawModel(ctx,g,focus,light,rot){
 const pad=n=>String(n).padStart(2,'0');
 export function render(ctx,id,s,t,manual,rot=0){
  const item=id==='section'?sectionFor(s.section):null;
- const [name,title,desc,focus]=item?['Сечение',item.name.split(' · ')[0],item.sku,'']:chapters[id],W=ctx.canvas.width,H=ctx.canvas.height;
- const g=item?sectionModel(item,manual??ease((t-.10)/.58)):geometry(id,s,t,manual),light=manual==null?ease((t-.25)/.13)*(1-ease((t-.66)/.21)):.85;
+  const g=item?sectionModel(item,manual??ease((t-.10)/.58)):geometry(id,s,t,manual),light=manual==null?ease((t-.25)/.13)*(1-ease((t-.66)/.21)):.85;
+  const [name,...labels]=item?['Сечение',item.name.split(' · ')[0],item.sku,'']:chapters[id],W=ctx.canvas.width,H=ctx.canvas.height;
+  const [title,desc,focus]=g.note||labels;
  ctx.save();ctx.setTransform(W/1600,0,0,H/900,0,0);
  let bg=ctx.createRadialGradient(1140,324,20,1100,365,1200);
  bg.addColorStop(0,'#869fac');bg.addColorStop(.47,'#495f73');bg.addColorStop(1,'#192536');ctx.fillStyle=bg;ctx.fillRect(0,0,1600,900);
@@ -150,7 +172,7 @@ export function render(ctx,id,s,t,manual,rot=0){
  ctx.save();ctx.translate(1160,758);ctx.scale(1,.14);
  let shadow=ctx.createRadialGradient(0,0,4,0,0,343);
  shadow.addColorStop(0,'#07172a5a');shadow.addColorStop(1,'#07172a00');ctx.fillStyle=shadow;ctx.fillRect(-350,-350,700,700);ctx.restore();
- drawModel(ctx,g,focus,light,rot);
+ drawModel(ctx,g,focus,g.note ? .65 : light,rot);
  function text(str,x,y,size,weight=400,c='#f6fcff',width=610){
   ctx.fillStyle=c;ctx.font=weight+' '+size+'px "Segoe UI", Arial, sans-serif';ctx.fillText(str,x,y,width)
  }
@@ -202,6 +224,10 @@ export function render(ctx,id,s,t,manual,rot=0){
   a=g.model;al=id==='mullion'?'Импост':'Профиль';
   const q=sectionFor(g.model);if(q){bl='Габарит сечения';b=q.W+' × '+q.H+' мм'}
  }
+ if(g.note){
+   a=g.model;al='Импост';b=g.connector;bl='Соединитель';
+   text((g.step===5?'Сборка':('Шаг '+(g.step+1)+' из 5'))+'    /    '+(g.upright?'Рама':'Импост')+'   '+g.host,86,735,24,600,mint);
+ }
  const reveal=ease((t-.1)/.22);
  ctx.globalAlpha=.38+.62*reveal;
  ctx.fillStyle='#c9ecff56';ctx.fillRect(86,579,560,1.5);ctx.fillStyle=mint;ctx.fillRect(86,578,60+65*reveal,3);
@@ -218,6 +244,7 @@ export function render(ctx,id,s,t,manual,rot=0){
  if(id==='glazing'&&(!sectionFor(s.press)||!sectionFor(s.cap)))extra='   ·   Пример прижима и крышки GF50';
  if(mq&&id!=='glass')extra='   ·   MQ-MK50, версия 03 для согласования'+(!s.post||!s.rail?' · Пример':'');
  if(s.skus?.some(k=>sectionFor(k)?.draft)&&!mq&&id!=='glass')extra+=' · Каталог 03 для согласования';
+ if(g.note)extra=(g.cutaway?'   ·   Разрез':'')+(g.example?'   ·   Пример PROPLEX':'')+'   ·   Фреза и пластина показаны условно';
  text((s.demo?'Демонстрация':s.scope||'Изделие')+'    /    '+(s.sys||'WinProplex'),86,796,23,600,'#d8e5ef',720);
  text('Схема узла без монтажных размеров'+extra,86,832,20,400,dim,1020);
  ctx.fillStyle='#e0fbff22';ctx.fillRect(0,896,1600,4);ctx.fillStyle=mint;ctx.fillRect(0,896,t*1600,4);

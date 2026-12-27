@@ -1,3 +1,6 @@
+import { installScreens } from '../liveMosquito.js';
+import { centerHandle } from '../handleShape.js';
+import { sashFace, beadSeat, opensOut } from '../sashFace.js';
 import LiveIcon from './LiveIcon.js';
 import { makeCover } from '../livePack.js';
 import { liveCells, placeLabels, dimensionRuns, projectRuns } from '../liveMeasures.js';
@@ -32,8 +35,6 @@ import { openingBands, atFloor } from '../roomOpening.js';
  * (поворот — вокруг стороны петель, откид — вокруг низа); за открытой створкой видны ответные планки на раме,
  * на кромке створки — планка привода и цапфы.
  */
-const LIP = 16;      // губка створки изнутри, мм (как на чертеже)
-const BEAD = 22;     // штапик, мм
 const SEAL = 5;
 const CLR = 120;     // камера не ближе к плоскостям стены, мм (в толще стены не стоит)
 const OPEN_TURN = (65 * Math.PI) / 180;   // поворотная створка открыта на 65°
@@ -250,7 +251,8 @@ export default {
       document[fn]('pointerdown', onBgOutside, true);
       document[fn]('keydown', onBgKey);
     });
-    let sharpRatio=1;
+    const roomLimit=1.95;
+    let sharpRatio=1, movingUntil=0, sharpen=0, shadowAt=0;
     const touchUI = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     // Плоское изделие — в стене дома с комнатой: изнутри «в интерьере», с улицы — фасад; эркер / угол — как раньше
     const flat = computed(() => !props.geometry?.shape && !bayLayout(props.geometry).any);
@@ -300,7 +302,7 @@ export default {
         camera = new T.PerspectiveCamera(28, 1, 80, 30000);
         controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
-        controls.dampingFactor = 0.15;
+        controls.dampingFactor = 0.215;
         controls.rotateSpeed = 1.12;
         controls.zoomSpeed = 1.55;
         unbindPinch = bindPinch(renderer.domElement, factor => {
@@ -441,7 +443,16 @@ export default {
       // Сдвиг меньше ~0,1 px — камера встала (хвост затухания не рисуем)
       const r = camera.position.distanceTo(controls.target);
       const moved = camera.position.distanceToSquared(lastPos) > (r * 1e-4) ** 2 || 1 - Math.abs(camera.quaternion.dot(lastQuat)) > 1e-9;
-      const ratio=moved||active?Math.min(sharpRatio,1):Math.min(sharpRatio,Math.max(1,Math.sqrt(2850000/Math.max(1,vw*vh))));
+      // One smaller buffer for a burst of wheel ticks, then a sharp still frame.
+      if(moved || active){
+        movingUntil=now+155;
+        clearTimeout(sharpen);
+        sharpen=setTimeout(()=>{movingUntil=0;invalidate()},175);
+      }
+      const pixels=Math.max(1,vw*vh);
+      const ratio=now<movingUntil
+        ? Math.min(sharpRatio,touchUI ? .84 : .90,Math.max(.58,Math.sqrt(810000/pixels)))
+        : Math.min(sharpRatio,Math.max(1,Math.sqrt(2850000/pixels)));
       const resized=renderer.getPixelRatio()!==ratio;
       if(resized)renderer.setPixelRatio(ratio);
       if (!moved && !active && dirty <= 0 && !resized) return;
@@ -532,9 +543,9 @@ export default {
      */
     function homeDist(k) {
       const dist = room.fit(camera.aspect), t = controls.target;
-      if (!vh || !showMeasures.value) return dist;
+      if (!vh || !showMeasures.value) return dist * 1.065;
       const p0 = camera.position.clone(), q0 = camera.quaternion.clone(), need = 30;
-      let d = dist;
+      let d = dist * 1.065;
       for (let i = 0; i < 3; i++) {
         camera.position.set(t.x + k * d * 0.08, t.y + d * 0.035, t.z + k * d);
         camera.lookAt(t);
@@ -562,7 +573,9 @@ export default {
             controls.target.set(0,cy,0);
             camera.position.set(0,cy,d);
           } else camera.position.set(k * d * 0.08, ty + d * 0.035, k * d);
-          Object.assign(controls, { minDistance: dist * 0.45, maxDistance: dist * 1.6, enablePan: false });
+          camera.far=Math.max(30000,dist*roomLimit+2*Math.max(W,H)+8000);
+          camera.updateProjectionMatrix();
+          Object.assign(controls, { minDistance: dist * 0.45, maxDistance: dist * roomLimit, enablePan: false });
           prevTheta = null;
           controls.update();
         }
@@ -576,7 +589,9 @@ export default {
         camera.position.set(f.x + (out ? 1 : -1) * dist * f.side, dist * 0.08, f.z + (out ? -1 : 1) * dist);
         controls.target.set(f.x, -H * 0.03, f.z);
         controls.minDistance = dist * 0.35;
-        controls.maxDistance = dist * 2.5;
+        controls.maxDistance = dist * 2.85;
+        camera.far=Math.max(30000,controls.maxDistance+Math.max(W,H)*2);
+        camera.updateProjectionMatrix();
         // Крутится кругом: с улицы и из комнаты
         controls.minAzimuthAngle = -Infinity;
         controls.maxAzimuthAngle = Infinity;
@@ -972,21 +987,7 @@ export default {
         slab(r, -D / 2 + 2, 0, mo[k], 1.5);
       }
 
-      // Створки: губка изнутри шире расчётного размера (как на чертеже), стоят перед рамой
       const sashes = (g.cells || []).filter((c) => c.sash);
-      const near = LIP + 12;
-      const lip = (c) => {
-        const s = c.sash, others = sashes.filter((o) => o !== c).map((o) => o.sash);
-        // Створка задана по наружной кромке (у системы вычет до фальца) — губка уже в размере
-        if (+s.fz > 0) return { l: false, r: false, t: false, b: false };
-        const oy = (o) => o.y < s.y + s.h && o.y + o.h > s.y, ox = (o) => o.x < s.x + s.w && o.x + o.w > s.x;
-        return {
-          l: !others.some((o) => oy(o) && (Math.abs(o.x + o.w - s.x) < near || (o.x < s.x && o.x + o.w > s.x))),
-          r: !others.some((o) => oy(o) && (Math.abs(o.x - (s.x + s.w)) < near || (o.x < s.x + s.w && o.x + o.w > s.x + s.w))),
-          t: !others.some((o) => ox(o) && Math.abs(o.y + o.h - s.y) < near),
-          b: !others.some((o) => ox(o) && Math.abs(o.y - (s.y + s.h)) < near),
-        };
-      };
       const sashFront = D / 2 + 12;
       const gapMat = keep(new T.MeshStandardMaterial({ color: '#2a2d31', roughness: 0.9 }));
       /**
@@ -997,8 +998,8 @@ export default {
       sashObjs = new Map();
       const sashObj = (c) => {
         if (sashObjs.has(c.path)) return sashObjs.get(c.path);
-        const s = c.sash, k = lip(c);
-        const vx0 = s.x - (k.l ? LIP : 0), vx1 = s.x + s.w + (k.r ? LIP : 0), vy1 = s.y + s.h + (k.b ? LIP : 0);
+        const s = c.sash;
+        const vx0=s.x, vx1=s.x+s.w, vy1=s.y+s.h;
         const vh = (s.hinges || []).filter((h) => h.o !== 'h');
         const hingeLeft = vh.length ? vh[0].x < s.x + s.w / 2 : c.type.endsWith('_l');
         const doorOut = c.type.startsWith('door_out');
@@ -1049,16 +1050,15 @@ export default {
         try { fn(); } finally { into = prev; }
       };
       for (const c of sashes) {
-        const s = c.sash, sh = c.sash_h ?? g.sash_h, k = lip(c);
-        const v = { x: s.x - (k.l ? LIP : 0), y: s.y - (k.t ? LIP : 0) };
-        v.w = s.x + s.w + (k.r ? LIP : 0) - v.x; v.h = s.y + s.h + (k.b ? LIP : 0) - v.y;
-        const t = [s.y + sh - v.y, v.y + v.h - (s.y + s.h - sh), s.x + sh - v.x, v.x + v.w - (s.x + s.w - sh)];
+        const s=c.sash, sh=c.sash_h ?? g.sash_h;
+        const {rect:v,widths:t}=sashFace(c,g,opensOut(c));
+        const back=sashFace(c,g,!opensOut(c));
         onSash(c, () => {
-          if (c.type.startsWith('door_out')) {
+          if (opensOut(c)) {
             // Дверь наружу: створка стоит с улицы — губка и лицо на улице (цвет снаружи), тело в проёме — цвет изнутри
             ring(v, t, -sashFront, -sashFront + 24, outMats, 4);
             ring({ x: v.x - 2, y: v.y - 2, w: v.w + 4, h: v.h + 4 }, 3, -sashFront + 3, -D / 2 - 0.6, { h: gapMat, v: gapMat }, 0);
-            ring(s, sh, -sashFront + 24, D / 2 - 6, inMats, 1.5);
+            ring(back.rect, back.widths, -sashFront + 24, D / 2 - 6, inMats, 1.5);
             return;
           }
           ring(v, t, sashFront - 24, sashFront, inMats, 4);                 // губка и лицо створки
@@ -1066,7 +1066,7 @@ export default {
           // Небольшая ступень со стороны улицы. Лицевая полка остаётся
           // в свету проёма, в том числе у профиля с наплавом в размере.
           const stepped=flat.value && !facadeBars && !c.awning && c.light && sh>16;
-          ring(s, sh, -D / 2 + 6, sashFront - 24, outMats, 1.5);
+          ring(back.rect, back.widths, -D / 2 + 6, sashFront - 24, outMats, 1.5);
           if(stepped){
             const a=c.light;
             const x=Math.max(s.x,a.x)+3, y=Math.max(s.y,a.y)+3;
@@ -1087,7 +1087,8 @@ export default {
         onSash(c, () => {
           for (const m of c.inner_mullions || []) {
             const t = m.t ?? g.mullion_h;
-            const r = m.dir === 'v' ? { x: m.x1 - t / 2, y: m.y1 - 1, w: t, h: m.y2 - m.y1 + 2 } : { x: m.x1 - 1, y: m.y1 - t / 2, w: m.x2 - m.x1 + 2, h: t };
+            const over = c.bead_out ? 1 : beadSeat(g,c.parts?.[0]?.rect,c.parts?.[0]?.glass?.beads);
+            const r = m.dir === 'v' ? { x: m.x1 - t / 2, y: m.y1 - over, w: t, h: m.y2 - m.y1 + 2*over } : { x: m.x1 - over, y: m.y1 - t / 2, w: m.x2 - m.x1 + 2*over, h: t };
             const pts = rect(X(r.x), Y(r.y), X(r.x + r.w), Y(r.y + r.h));
             // Граница цветов — как у тела створки (за стеклом): с улицы до стекла всё в цвете снаружи
             const dOut = c.sash && (c.awning||c.type.startsWith('door_out'));
@@ -1174,6 +1175,7 @@ export default {
               }
             }
             if(g.kind==='facade' || facadeBars)continue;
+            const BEAD=beadSeat(g,r,p.glass?.beads);
             const rs = { x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, rb = { x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD };
             // Скруглённая рабочая кромка уплотнителя у поверхности заполнения.
             if(!bOut){
@@ -1219,7 +1221,7 @@ export default {
       }
       for (const c of sashes) {
         if (c.no_hw || c.type === 'fixed') continue; // «без фурнитуры» — ни ручки, ни петель
-        const s = c.sash, sh = c.sash_h ?? g.sash_h, k = lip(c);
+        const s = c.sash, sh = c.sash_h ?? g.sash_h;
         let h = s.handle;
         const isDoor = String(c.type).startsWith('door'), dOutC = String(c.type).startsWith('door_out');
         // Доводчик: корпус на верхнем брусе створки у петель, изнутри — открывается вместе со створкой
@@ -1270,9 +1272,7 @@ export default {
           }
         } else if (!noHandle) {
         if (!h) h = c.type === 'tilt' ? { x: s.x + s.w / 2, y: s.y + sh / 2, o: 'h' } : { x: c.type.endsWith('_l') ? s.x + s.w - sh / 2 : s.x + sh / 2, y: s.y + s.h / 2, o: 'v' };
-        // По центру видимого профиля створки (с губкой)
-        const vis = h.o === 'v' ? (h.x < s.x + s.w / 2 ? -(k.l ? LIP : 0) : (k.r ? LIP : 0)) / 2 : -(k.t ? LIP : 0) / 2;
-        const hx = h.o === 'v' ? h.x + vis : h.x, hy = h.o === 'v' ? h.y : h.y + vis;
+        const {x:hx,y:hy}=centerHandle(h,s,(c.parts||[]).map(p=>p.rect).filter(Boolean),beadSeat(g,c.parts?.[0]?.rect,c.parts?.[0]?.glass?.beads));
         const grp = new T.Group(), turnGrp = new T.Group();   // рычаг с шейкой поворачивается вокруг оси ручки
         const rose = new T.Mesh(keep(new RBG(31, 79, 11, 5, 5)), handleMat);
         rose.position.z = 5.5;
@@ -1331,11 +1331,11 @@ export default {
           o.content.add(grp, out);
         }
         }
-        const vx0 = s.x - (k.l ? LIP : 0), vx1 = s.x + s.w + (k.r ? LIP : 0), vy1 = s.y + s.h + (k.b ? LIP : 0);
+        const vx0=s.x, vx1=s.x+s.w, vy1=s.y+s.h;
         if ((c.hw_codes || []).includes('hidden_hinge')) continue;
         for (const hn of s.hinges || []) {
           if (isTiltTurnHinge(c, hn)) {
-            const vy0 = s.y - (k.t ? LIP : 0);
+            const vy0=s.y;
             const sh = windowHingeShape({x:vx0, y:vy0, w:vx1-vx0, h:vy1-vy0}, hn);
             const color = (props.saved ? c.cover : coverHex(c, g.acc));
             const mat = /^#[0-9a-f]{6}$/i.test(color || '') ? metalMat(color) : hingeMat;
@@ -1508,6 +1508,8 @@ export default {
         }
       }
 
+      installScreens(T,keep,root,g,X,Y,D);
+
       // Соединители блоков: эркер / угол — ось поворота (между блоками рядом и внутри рядов «друг над другом»,
       // см. bayTurn.js), остальные — вставка между рамами. Труба эркера и соединительный угол — по размерам каталога
       // (обновление 054): axis = [a, q, p] — от оси до торца рамы, до уличной и до комнатной плоскости;
@@ -1667,7 +1669,7 @@ export default {
         // Камера: в кадре окно с углом комнаты и вазой, по высоте — с местом под размеры и подоконник
         const needW = W + Math.max(W*0.22,150), needH = H * 1.32 + Math.max(0,1000-H)*0.21;
         const fit = (a) => Math.max(needW / Math.max(0.23, a), needH) / (2 * tan) + wz1 * 0.78;
-        const rMax = 1.6 * fit(0.6);                         // дальше камера не отъедет ни при какой пропорции экрана
+        const rMax = roomLimit * fit(Math.min(.6,camera.aspect));
 
         // Стена дома с проёмом: из комнаты — штукатурка, с улицы — фасад (во все стороны дальше камеры и до земли);
         // боковая стена (угол комнаты слева), дальняя стена напротив окна (видна с улицы сквозь стекло), пол
@@ -2065,7 +2067,7 @@ export default {
         const d0 = fit(camera.aspect), dLo = fit(100);
         const seen = span(new T.Vector3(0, tY, d0), area());
         const all = area(), C = new T.Vector3();
-        for (const r of [0.45 * dLo, dLo, 1.6 * dLo, (0.45 * rMax) / 1.6, rMax])
+        for (const r of [0.45 * dLo, dLo, roomLimit * dLo, (0.45 * rMax) / roomLimit, rMax])
           for (const azi of [-0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2, 1.45])
             for (const ph of [0.32, 0.47, 0.62]) {
               C.setFromSphericalCoords(r, ph * Math.PI, azi);
@@ -2320,7 +2322,7 @@ export default {
       dimsDue = true;
       for (const o of sashObjs.values()) poseSash(o, openState[o.path]);
       openBusy = Object.keys({ ...openState, ...props.open }).some((p) => sashObjs.has(p) && !settled(p));
-      if (renderer) renderer.shadowMap.needsUpdate = true;
+      if (renderer && (!openBusy || performance.now()-shadowAt>80)) { renderer.shadowMap.needsUpdate = true; shadowAt=performance.now(); }
       vaseClear();
     }
     const settled = (p) => {
@@ -2410,6 +2412,7 @@ export default {
     onMounted(init);
     onBeforeUnmount(() => {
       disposed = true;
+      clearTimeout(sharpen);
       stop();
       ro?.disconnect();
       io?.disconnect();

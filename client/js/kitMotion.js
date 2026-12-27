@@ -1,4 +1,5 @@
 // Presentation geometry in local millimetres. Never used for fabrication.
+import {pvcJoint,isJoint} from './pvcJoint.js';
 import {windowHingeShape} from './windowHinge.js';
 import {scene,realParts} from './facadeWorkshop.js';
 import {profileSpec,walls} from './facadeSections.js';
@@ -29,12 +30,13 @@ export const chapters={
  pvc:['Рама ПВХ','Камеры профиля','На срезе видны внутренние перегородки и камера армирования.','steel'],
  steel:['Армирование ПВХ','Стальной вкладыш','Вкладыш заходит в центральную камеру профиля вдоль рамы.','steel'],
  bead:['Штапик ПВХ','Посадка штапика','Штапик со стороны помещения удерживает край стеклопакета.','bead'],
- mullion:['Импост ПВХ','Т-образный стык','Горизонтальный импост примыкает к непрерывному вертикальному.','joint'],
+ mullion:['Импост — импост','Стык импостов','Цельный вертикальный импост и фрезерованный торец горизонтального.','joint'],
  weld:['Сварной угол ПВХ','Стык под 45°','Два торца сходятся по диагонали. Цветом выделен сварной шов.','weld'],
  sash:['Створка ПВХ','Поворот створки','Показано движение створки вокруг вертикальной оси петель.','hinge'],
- pvcDoor:['Дверь ПВХ','Дверное полотно','Порог остаётся неподвижным при открывании двери.','hinge']
+ pvcDoor:['Дверь ПВХ','Дверное полотно','Порог остаётся неподвижным при открывании двери.','hinge'],
+ mullionFrame:['Импост — рама','Стык с рамой','Посадка импоста с соединителем и крепление саморезами.','joint']
 };
-export const groups={Фасад:'glazing seal assembly post rail intersection splice support drainage head sill jamb slab corner opening',Алюминий:'thermal door threshold',ПВХ:'pvc steel bead mullion weld sash pvcDoor'};
+export const groups={Фасад:'glazing seal assembly post rail intersection splice support drainage head sill jamb slab corner opening',Алюминий:'thermal door threshold',ПВХ:'pvc steel bead mullionFrame mullion weld sash pvcDoor'};
 export const clamp=x=>Math.max(0,Math.min(1,x));
 export function ease(x){x=clamp(x);return x*x*(3-2*x)}
 export function snapshot({geo,sys,c,cuts,cell,facade,door}){
@@ -53,7 +55,14 @@ export function snapshot({geo,sys,c,cuts,cell,facade,door}){
  const frame=one([...new Set((cuts||[]).filter(x=>x.role==='frame').map(x=>x.sku).filter(Boolean))]);
  const skus=[...new Set([post?.sku,rail?.sku,press,cap,frame,...(cuts||[]).map(x=>x.sku)].map(x=>sectionFor(x)?.sku).filter(Boolean))];
  const windows=rows.filter(r=>/^tilt_turn_[lr]$/.test(r.type)),leaf=windows.length===1?windows[0]:null;
+ const bars=(geo?.mullions||[]).filter(m=>!m.inner);
+ const branch=bars.some(m=>bars.some(o=>{
+   if(o.dir===m.dir)return false;
+   const h=m.dir==='h', u=h?'x':'y', v=h?'y':'x', at=o[u+1], mid=m[v+1];
+   return mid>o[v+1] && mid<o[v+2] && Math.min(Math.abs(m[u+1]-at),Math.abs(m[u+2]-at))<=(o.t??geo.mullion_h??0)/2+1;
+ }));
  return {cap,press,seal,skus,glassOnly:c.item==='glass',w:+c.width,h:+c.height,sys:sys?.name||'',frame,post,rail,joint,facade,door,pvc:sys?.material==='pvc',
+   depth:+geo?.depth||+sys?.depth_mm||0,branch,barCount:bars.length,overlap:geo?.overlap,
    hingeRight:leaf?.type==='tilt_turn_r',hideHinges:!!(leaf?.no_hw||leaf?.hw_codes?.includes('hidden_hinge')),noWindowHw:!!leaf?.no_hw,
    formula:one(forms),mm:one(depths)||0,depths:depths.join(' / '),count:gs.length,scope:cell?'Ячейка':'Изделие',selected:cell?.path,
    bars:geo?.facade_bars?.length||0,glassW:gs.length===1?+gs[0].w:0,glassH:gs.length===1?+gs[0].h:0};
@@ -64,7 +73,9 @@ export function layers(s){
  return t>=28?[4,(t-12)/2,4,(t-12)/2,4]:t>8?[4,t-8,4]:[4,10,4,10,4];
 }
 export function choose(s,prev){
+ if(!prev&&s.pvc&&s.barCount&&!s.glassOnly)return s.branch?'mullion':'mullionFrame';
  if(!prev||s.sys!==prev.sys||s.door!==prev.door||s.facade!==prev.facade||s.pvc!==prev.pvc)return s.door?(s.pvc?'pvcDoor':'door'):s.facade?'glazing':s.pvc?'pvc':'glass';
+ if(s.pvc&&s.barCount&&(s.barCount!==prev.barCount||s.branch!==prev.branch))return s.branch?'mullion':'mullionFrame';
  if(s.formula!==prev.formula||s.depths!==prev.depths||s.selected!==prev.selected)return 'glass';
  if(s.cap!==prev.cap||s.press!==prev.press)return 'glazing';
  if(s.joint?.type!==prev.joint?.type)return 'intersection';
@@ -75,6 +86,7 @@ export function choose(s,prev){
 }
 const samplePost=profileSpec('GF50-STD','post','GF50.1006.XX'),sampleRail=profileSpec('GF50-STD','rail','GF50.2005.XX');
 export function geometry(id,s,t,manual){
+ if(isJoint(id))return pvcJoint(id,s,t,manual);
  const stage=(a,b)=>ease((t-a)/(b-a)),pulse=stage(.06,.34)*(1-stage(.49,.89)),e=manual??pulse;
  const boxes=[],b=(key,x,y,z,w,d,h,options)=>boxes.push({key,x,y,z,w,d,h,...options});
  const tube=(key,x,y,z,w,d,h,k=2)=>{
@@ -165,8 +177,9 @@ export function geometry(id,s,t,manual){
   model=outer.sku+' + '+leaf.sku;
   const H=s.h|| (win?1450:2300),W=s.w||(win?1400:1000),angle=e*1.08;
   const size=q=>pvc?q.H:q.W,depth=q=>pvc?q.W:q.H;
-  const k=size(outer),l=size(leaf),gap=4;
-  const w=W-2*(k+gap),h=H-k-gap-(win?k:20)-gap,base=win?k+gap:20+gap;
+   const k=size(outer),l=size(leaf),gap=pvc?-(s.overlap??28):4;
+   const base=win?k+gap:pvc?12:20+gap;
+   const w=W-2*(k+gap),h=H-k-gap-base;
   if(w>2*l&&h>2*l){
    function frame(item,x,z,width,height,sill){
     const A=size(item);
@@ -196,8 +209,11 @@ export function geometry(id,s,t,manual){
    }else if(!win)for(let z of [.1,.5,.9])b('hinge',-16,-16,H*z-50,32,28,100);
    const n=boxes.length;
    frame(leaf,0,base,w,h,false);
-   unit(l,Math.max(2,(depth(leaf)-mm)/2),base+l,w-2*l,h-2*l,1);
-   if(!win&&h>2*l+200)b(key,l,0,base+h*.31,w-2*l,depth(leaf),82);
+   // The PVC sash stands proud of the frame on the opening side.
+   const faceShift=pvc?-12:0;
+   for(const q of boxes.slice(n))q.y+=faceShift;
+   unit(l,faceShift+Math.max(2,(depth(leaf)-mm)/2),base+l,w-2*l,h-2*l,1);
+   if(!win&&h>2*l+200)b(key,l,faceShift,base+h*.31,w-2*l,depth(leaf),82);
    if(!win||!s.noWindowHw){
     b('dark',w-l*.7,-14,H/2-68,38,14,136);
     b('bolt',w-l*.7+8,-60,H/2,22,52,22);
@@ -245,13 +261,6 @@ export function geometry(id,s,t,manual){
    tube('bead',-99,mm+16+e*26,40+e*8,99,Math.max(7,D-mm-16),20,1.7);
    b('seal',-99,mm+13+e*26,53+e*8,99,3,7);
   }
- }else if(id==='mullion'){
-  const item=(s.skus||[]).map(sectionFor).find(q=>q?.key==='plastic'&&/импост/i.test(q.name))||sectionFor('PR 3.082');
-  model=item.sku;
-  const {W,H,rings}=item;
-  b('plastic',-H/2,0,0,H,W,270,{vertical:true,rings:remap(rings,(u,v)=>[H-v,u]),sku:item.sku});
-  b('plastic',H/2+62*e,0,135-H/2,130,W,H,{rings:remap(rings,(u,v)=>[u,H-v]),sku:item.sku});
-  b('joint',H/2+12*e,W/2-10,125,24,20,20);b('bolt',H/2+12*e,W/2-3,132,32,6,6);yaw=-32;pitch=32;
  }else if(id==='weld'){
   const frame=sectionFor(s.frame),item=frame?.key==='plastic'&&/рама/i.test(frame.name)?frame:sectionFor('PR 1.063');
   model=item.sku;

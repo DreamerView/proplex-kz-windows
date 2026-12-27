@@ -1,3 +1,4 @@
+import {isJoint} from './pvcJoint.js';
 import {sectionList,sectionFor} from './kitSections.js';
 import {render} from './kitRender.js';
 import {chapters,choose,clamp} from './kitMotion.js';
@@ -37,7 +38,7 @@ export function mountKit(host,onClose,demos){
   render(ctx,id,data,t,manual,angle);
   $('.settings label').firstChild.textContent=['door','pvcDoor','sash'].includes(id)?'Открытие ':id==='section'?'Сечение ':['post','rail'].includes(id)?'Поворот ':'Разборка ';
   $('#time').value=Math.round(t*1000);
-  $('#gap').value=Math.round(100*(manual??(id==='section'?easeAt(t,.1,.68):easeAt(t,.06,.34)*(1-easeAt(t,.49,.89)))));
+  $('#gap').value=Math.round(100*(manual??(isJoint(id)?1-easeAt(t,.47,.66):id==='section'?easeAt(t,.1,.68):easeAt(t,.06,.34)*(1-easeAt(t,.49,.89)))));
   $('#play').textContent=play?'Пауза':t>=1?'Повтор':'Старт';
  };
  function easeAt(t,a,b){let x=clamp((t-a)/(b-a));return x*x*(3-2*x)}
@@ -46,7 +47,7 @@ export function mountKit(host,onClose,demos){
   if(!play||closed)return;
   if(!prev)prev=now;
   if(now-last>=33||!last){
-   t=clamp(t+(now-prev)/5000);prev=last=now;
+   t=clamp(t+(now-prev)/(isJoint(id)?12500:5000));prev=last=now;
    if(t>=1)stop();
    paint()
   }

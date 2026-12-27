@@ -12,7 +12,7 @@ assert.equal(choose({...one,door:true,pvc:true},null),'pvcDoor');
 assert.equal(choose({...one,door:true,pvc:false},null),'door');
 assert.equal(geometry('glass',one,0).boxes.filter(q=>q.key==='glass').length,3);
 assert.equal(geometry('glass',two,0).boxes.filter(q=>q.key==='glass').length,2);
-assert.equal(Object.keys(chapters).length,26);
+assert.equal(Object.keys(chapters).length,27);
 for(const n of nodes)assert(chapters[n.id]);
 for(const id of Object.keys(chapters)){
  for(const t of [0,.22,.44,.65,1]){
@@ -25,7 +25,7 @@ for(const id of Object.keys(chapters)){
  if(['post','rail'].includes(id))assert.notEqual(geometry(id,one,0).pitch,geometry(id,one,.4).pitch);else assert.notDeepEqual(geometry(id,one,0).boxes,geometry(id,one,.4).boxes,id)
 }
 assert.equal(JSON.stringify(source),before);
-console.log('Kit OK: 26 scenes, 130 states, 12 facade nodes, glass, profile and door switches');
+console.log('Kit OK: 27 scenes, 135 states, 12 facade nodes, glass, profile and door switches');
 
 
 // Catalog checks are independent of renderer scaling.
@@ -88,3 +88,28 @@ for(const prefix of ['XJ-65K','XJ-75K']){
  assert(door.boxes.some(q=>q.sku===prefix+'24'&&q.spin));
 }
 console.log('AL HAUSE frame, door leaf, rail, post, pressure plate and cover OK');
+
+const tee={dir:'h',x1:691,y1:710,x2:1237,y2:710}, through={dir:'v',x1:650,x2:650,y1:63,y2:1337};
+const state=mullions=>snapshot({sys:{material:'pvc'},geo:{mullion_h:82,mullions},c:{width:1300,height:1400}});
+assert.equal(choose(state([through]),state([])),'mullionFrame');
+assert.equal(choose(state([through,tee]),state([through])),'mullion');
+for(const [frame,bar,connector] of [['PR 1.063','PR 3.082','PR_V082.01'],['PRN 1.070','PR 3.070','PR_V070']]){
+ for(const id of ['mullionFrame','mullion']){
+   const make=(t,manual)=>geometry(id,{frame,skus:[bar]},t,manual);
+   const a=make(.37),b=make(1);
+   assert.equal(b.connector,connector);
+   assert.equal(b.host,id==='mullionFrame'?frame:bar);
+   assert.equal(b.boxes.filter(q=>q.vertical).length,1);
+   assert.deepEqual(b.boxes.map(q=>q.fastener).filter(Boolean).sort(),['4×25','4×25','4×25','4×25','4×40','4×40','5×70']);
+   assert(make(.13).boxes.some(q=>q.key==='mill'));
+   const ends=b.boxes.find(q=>q.milled).rings.flat().map(p=>p[2]);
+   assert.equal(Math.max(...ends)-Math.min(...ends),20);
+   assert(a.boxes.find(q=>q.milled).x>b.boxes.find(q=>q.milled).x);
+   assert.equal(make(.72).cutaway,true);
+   assert.equal(make(.5,0).cutaway,false);
+   for(let i=0;i<=25;i++)for(const q of make(i/25).boxes){
+     if(q.rings)assert(q.rings.length && q.rings.flat(2).every(Number.isFinite));
+   }
+ }
+}
+console.log('Two mechanical PVC joints, series 58 and 70 OK');

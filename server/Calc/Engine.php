@@ -1484,7 +1484,7 @@ final class Engine
         $this->mosqNames[] = $sys['name'] . ($mesh ? ', ' . mb_strtolower($mesh['name']) : '');
         $place = ($sys['placement'] ?? 'out') === 'in' ? 'in' : 'out';
         $this->meshGeo = [
-            'place' => $place, 'add' => $add, 'frame_w' => (int)($sys['frame_w'] ?? 25),
+            'place' => $place, 'add' => $add, 'cross' => (bool)$cross, 'frame_w' => (int)($sys['frame_w'] ?? 25),
             'mounts' => (int)$sys['mount_qty'], 'handles' => (int)$sys['handle_qty'],
             'w' => round($W), 'h' => round($H), 'system' => $sys['name'], 'mesh' => $mesh['name'] ?? '',
             'hex' => $this->acc['mosquito']['hex'] ?? '#f4f5f7',

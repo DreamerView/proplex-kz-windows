@@ -8941,6 +8941,10 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 .hw-choice__value:disabled{opacity:.65;cursor:not-allowed}
 .hw-choice-list{display:flex;flex-direction:column;gap:2px;min-width:0}
 .hw-choice-section{font-size:12px;padding:6px 0 3px}
+.cm--tabs .door-pair{display:flex;align-items:end;flex-wrap:wrap;gap:6px 10px;margin:2px 0 4px;min-width:0}
+.cm--tabs .door-pair label{display:grid;gap:4px;min-width:0;flex:1 1 265px;font-size:12px;font-weight:600}
+.cm--tabs .door-pair label+label{flex:0 1 122px}
+.cm--tabs .door-pair :is(input,select){width:100%;min-width:0;max-width:none;height:32px;font-size:12px;font-weight:500;margin:0;box-sizing:border-box}
 .hw-choice-dpart{display:flex;align-items:center;gap:5px;min-width:0}
 .hw-choice-dpart>.hw-choice{flex:1;min-width:0}
 .hw-choice-dpart>.cm-dparts__q{width:54px;flex:0 0 54px;font-size:12px;margin:0}

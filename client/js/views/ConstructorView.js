@@ -135,7 +135,7 @@ export default {
           <div class="wp-modes" v-if="!c.item">
             <button type="button" :aria-pressed="!free3d&&!photo" @click="chooseView(false);if(free3d)exit3d()">Чертёж</button>
             <button type="button" :aria-pressed="free3d" @click="chooseView(false);if(!free3d)enter3d()">3D</button>
-            <button type="button" :aria-pressed="photo" @click="chooseView(true)"><i v-html="quickIcons.live"></i>Живой</button>
+            <button type="button" :aria-pressed="photo" title="Показать окно в интерьере" @click="chooseView(true)"><i v-html="quickIcons.live"></i>Живой</button>
             <button type="button" :aria-pressed="kitVisible" @click="kitVisible=!kitVisible">Kit</button>
           </div>
           <button v-if="compactBar" type="button" class="wp-small-switch" @click="switchRibbon">Обычный вид</button>
@@ -1085,6 +1085,22 @@ export default {
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z" stroke-linejoin="round"/><circle cx="12" cy="13" r="4"/></svg>
             По эскизу
           </button>
+          <section v-if="cmdMode && photo && !c.item && result && !orderLocked && filmRows.length" class="wp-finish" aria-label="Отделка окна">
+            <div class="wp-finish__title"><strong>Отделка окна</strong><button type="button" title="Все настройки цвета" aria-label="Настройки цвета" @click.stop="pop=pop==='color'?'':'color'"><i v-html="quickIcons.settings"></i></button></div>
+            <div class="wp-finish__side" role="group" aria-label="Сторона ламинации">
+              <button v-for="s in ['in','out','both']" type="button" :key="s" @click="pickFinishSide(s)" :aria-pressed="finishSide===s">{{s==='both'?'Обе':s==='in'?'Внутри':'Снаружи'}}</button>
+            </div>
+            <div class="wp-palette" role="group" aria-label="Примерка цвета">
+              <button v-for="f in filmRows" :key="f.id" type="button" :aria-pressed="(trialFilm||currentFinish)?.id===f.id" :title="f.name" :aria-label="f.name" @click="trialColor=f.id; if(finishSide!=='both')view=finishSide">
+                <i :class="{'is-wood':f.texture==='wood'}" :style="{backgroundColor:f.hex}"></i>
+              </button>
+            </div>
+            <div class="wp-finish__name" role="status">{{trialFilm?.name || currentFinish?.name || colorSummary}}</div>
+            <template v-if="trialFilm">
+              <small>Примерка без изменения цены</small>
+              <div class="wp-finish__apply"><button type="button" :disabled="busy||saving" @click="applyFinish">Применить</button><button type="button" @click="trialColor=null">Сбросить</button></div>
+            </template>
+          </section>
         </nav>
         <sketch-import v-if="sketchOpen" :current="c" :catalog="catalog" :adding="adding" @close="sketchOpen=false" @create="createSketch"/>
         <div id="qc-canvas" class="stage__canvas" @dblclick.self="$refs.mainDrawing?.resetCamera()" :style="fullView && cutting?{paddingTop:'46px'}:null" @click.self="pickPane(null)" @pointerdown.capture="blurField">
@@ -1182,11 +1198,12 @@ export default {
           <span class="series-note" v-if="seriesNote" role="status">{{seriesNote}}</span>
           <span class="busy-tag busy-tag--float" :class="{ 'is-on': busy }">расчёт…</span>
           <!-- Что считаем: ПВХ или алюминий — крупно в углу чертежа, чтобы не перепутать -->
-          <span v-if="matBadge" class="mat-badge" :class="'mat-badge--' + matBadge.k" :title="matBadge.k === 'alu' ? 'Считается алюминий: ' + matBadge.sys : 'Считается ПВХ-профиль: ' + matBadge.sys">
+          <span v-if="matBadge && !photo" class="mat-badge" :class="'mat-badge--' + matBadge.k" :title="matBadge.k === 'alu' ? 'Считается алюминий: ' + matBadge.sys : 'Считается ПВХ-профиль: ' + matBadge.sys">
             {{ matBadge.t }}<small>{{ matBadge.sys }}</small></span>
           <button v-if="fullView || c.item" type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
 
-          <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="chooseView(false)" :initial-garden="gardenLink" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
+          <div class="wp-trying" v-if="trialFilm && cmdMode && photo && stripOn && !orderLocked" role="status">Примерка · {{trialFilm.name}} <button type="button" @click="trialColor=null" aria-label="Завершить примерку">×</button></div>
+          <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="liveGeo" :view="view" :open="openCells" @drawing="chooseView(false)" :initial-garden="gardenLink" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <window-drawing v-else-if="result" ref="mainDrawing" :more-dims="vis.moreDims" :bead-detail="isAluSystem && vis.aluBeads" :size-max="!c.item && c.size_mode!=='opening' ? (mqDesign?20000:6000) : null" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
@@ -9853,7 +9870,50 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if(cmdMode.value&&flags.some(Boolean))cmdSide.value=true;
     });
 
-    return { wideTop,compactBar,chooseView,gardenLink,cmdMode,ribbonOn,cmdGroup,cmdGroups,cmdSide,cmdHint,cmdTab,cmdResize,runCommand,switchRibbon,hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    // Примерка отделки работает только с копией геометрии. До «Применить» не трогаем заказ.
+    const finishSide = ref('in'), trialColor = ref(null);
+    const filmRows = computed(()=>{
+      if (!c.value || !catalog.value || c.value.item || isAluSystem.value || !whiteId.value) return [];
+      const mass=(catalog.value.mass_colors||[]).find(m=>+m.id===+c.value.mass_color_id);
+      const palette=films.value.filter(f=>!sysAccess.value?.color_off?.includes(f.id));
+      if(!palette.length)return [];
+      return [{id:whiteId.value,name:mass?.name||'Белый',hex:mass?.hex||'#fafaf7',texture:'plain'},...palette];
+    });
+    const currentFinish = computed(()=>{
+      const item=c.value;
+      if(!item)return null;
+      const id=finishSide.value==='out'?item.color_out_id:item.color_in_id;
+      if(finishSide.value==='both' && item.color_out_id!==item.color_in_id)return null;
+      return filmRows.value.find(f=>+f.id===+(id||whiteId.value))||null;
+    });
+    const trialFilm = computed(()=>filmRows.value.find(f=>f.id===trialColor.value && f!==currentFinish.value) || null);
+    const liveGeo = computed(()=>{
+      const base=result.value?.geometry, f=trialFilm.value;
+      if(!base || !f || !cmdMode.value || !stripOn.value || !photo.value || orderLocked.value)return base;
+      const copy={...base};
+      for (const side of ['in','out']) if(finishSide.value==='both'||finishSide.value===side){
+        copy['color_'+side]=f.hex;
+        copy['texture_'+side]=f.texture||'plain';
+        if(!c.value.panel_color || c.value.panel_color==='profile' || c.value.panel_color===side)copy['panel_'+side]=f.hex;
+      }
+      return copy;
+    });
+    function pickFinishSide(s){
+      trialColor.value=null; finishSide.value=s;
+      if(s!=='both')view.value=s;
+    }
+    function applyFinish(){
+      const f=trialFilm.value;
+      if(!f || !c.value || saving.value || busy.value || orderLocked.value || !cmdMode.value || !photo.value || !stripOn.value)return;
+      if(finishSide.value!=='out')c.value.color_in_id=f.id;
+      if(finishSide.value!=='in')c.value.color_out_id=f.id;
+      trialColor.value=null;
+    }
+    watch([photo,cmdMode,prodIdx,()=>c.value,()=>c.value?.system_id,()=>c.value?.color_in_id,()=>c.value?.color_out_id,()=>c.value?.mass_color_id,orderLocked],()=>{
+      trialColor.value=null;finishSide.value=view.value==='out'?'out':'in';
+    });
+    watch(view,side=>{ if(finishSide.value!=='both' && !trialFilm.value) finishSide.value=side; });
+    return { liveGeo,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,wideTop,compactBar,chooseView,gardenLink,cmdMode,ribbonOn,cmdGroup,cmdGroups,cmdSide,cmdHint,cmdTab,cmdResize,runCommand,switchRibbon,hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

@@ -107,6 +107,7 @@ function fillBuckets(ctx, pal, paths, alpha = 1) {
 /** Фоны за окном (порядок — как в переключателе «Живого вида»). */
 export const BACKDROPS = [
   { id: 'garden', name: 'Солнечный двор' },
+  { id: 'birchPhoto', name: 'Берёза у окна' },
   { id: 'birch', name: 'Берёзы' }, { id: 'city', name: 'Город' }, { id: 'mountains', name: 'Горы' }, { id: 'yard', name: 'Двор' },
 ];
 // Картинка 2048×1280 с полем BP под размытие. Масштаб — «как глаз видит из комнаты»: картинка ≈ 55° по ширине,
@@ -620,7 +621,7 @@ function yardScene(S) {
 
 /** Вид за окном — CanvasTexture 2048×1280 (sRGB), чуть «вне фокуса»; kind — id из BACKDROPS. */
 export function windowBackdrop(T, kind = 'birch', { seed = 11, redraw = () => {} } = {}) {
-  if (kind === 'garden' && typeof Image !== 'undefined') {
+  if ((kind === 'garden' || kind === 'birchPhoto') && typeof Image !== 'undefined') {
     // До загрузки текстуры оставляем светлое небо. Полноразмерная картинка нужна только живому виду.
     const cv = canvas(1536, 960), ctx = cv.getContext('2d');
     const sky = ctx.createLinearGradient(0,0,0,960);
@@ -629,11 +630,13 @@ export function windowBackdrop(T, kind = 'birch', { seed = 11, redraw = () => {}
     const texture = new T.CanvasTexture(cv);
     texture.colorSpace = T.SRGBColorSpace;
     texture.wrapS = T.MirroredRepeatWrapping;
-    texture.wrapT = T.ClampToEdgeWrapping;
+    texture.wrapT = T.MirroredRepeatWrapping;
     texture.anisotropy = 4;
     // Кадр захватывает ветви слева даже у узкой створки. Одинаковый масштаб по осям сохраняет пропорции.
-    texture.repeat.set(1.36,1.36);
-    texture.offset.set(-0.31,-0.24);
+    const scale = kind === 'garden' ? 1.36 : 1.28;
+    texture.repeat.set(scale,scale);
+    if (kind === 'garden') texture.offset.set(-0.265,-0.178);
+    else texture.offset.set(-0.25,-0.135);
     const image = new Image();
     let alive = true;
     image.onload = () => {
@@ -648,7 +651,7 @@ export function windowBackdrop(T, kind = 'birch', { seed = 11, redraw = () => {}
       ctx.drawImage(fallback.texture.image,0,0,1536,960);
       fallback.dispose(); texture.needsUpdate = true; redraw(2);
     };
-    image.src = new URL('../img/sunny-court.webp',import.meta.url).href;
+    image.src = new URL(kind === 'garden' ? '../img/summer-court.webp' : '../img/sunny-court.webp',import.meta.url).href;
     return {texture,aspect:BW/BH,dispose(){alive=false;image.onload=image.onerror=null;texture.dispose()}};
   }
   const S = stage(seed * 9973 + 17);

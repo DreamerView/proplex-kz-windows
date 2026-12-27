@@ -124,20 +124,22 @@ export default {
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
-    <div v-else class="ctor" :class="{ 'wp-command':cmdMode,'wp-properties':cmdMode&&cmdSide,'qc-fresh':emptyOrder, 'ctor--top': barTop, 'ctor--focus':fullView }">
-            <section class="wp-strip no-print" v-if="cmdMode">
+    <div v-else class="ctor" :class="{ 'wp-command':cmdMode,'wp-small':compactBar,'wp-properties':cmdMode&&cmdSide,'qc-fresh':emptyOrder, 'ctor--top': barTop, 'ctor--focus':fullView }">
+      <button v-if="!wideTop && !ribbonOn && !fullView && !emptyOrder" class="wp-switch wp-small-toggle" type="button" @click="switchRibbon">Лента</button>
+      <section class="wp-strip no-print" v-if="cmdMode || compactBar">
         <div class="wp-tabs">
           <nav aria-label="Группы команд">
             <button type="button" v-for="group in cmdGroups" :key="group.id" :aria-pressed="cmdGroup.id===group.id"
               @click="cmdTab=group.id;pop='';cmdHint=''">{{group.title}}</button>
           </nav>
           <div class="wp-modes" v-if="!c.item">
-            <button type="button" :aria-pressed="!free3d&&!photo" @click="photo=false;if(free3d)exit3d()">Чертёж</button>
-            <button type="button" :aria-pressed="free3d" @click="photo=false;if(!free3d)enter3d()">3D</button>
-            <button type="button" :aria-pressed="photo" @click="if(free3d)exit3d();photo=true"><i v-html="quickIcons.live"></i>Живой</button>
+            <button type="button" :aria-pressed="!free3d&&!photo" @click="chooseView(false);if(free3d)exit3d()">Чертёж</button>
+            <button type="button" :aria-pressed="free3d" @click="chooseView(false);if(!free3d)enter3d()">3D</button>
+            <button type="button" :aria-pressed="photo" @click="chooseView(true)"><i v-html="quickIcons.live"></i>Живой</button>
             <button type="button" :aria-pressed="kitVisible" @click="kitVisible=!kitVisible">Kit</button>
           </div>
-          <button type="button" class="wp-edit" :aria-expanded="cmdSide" @click="cmdSide=!cmdSide"><i v-html="quickIcons.settings"></i>Свойства</button>
+          <button v-if="compactBar" type="button" class="wp-small-switch" @click="switchRibbon">Обычный вид</button>
+          <button v-else type="button" class="wp-edit" :aria-expanded="cmdSide" @click="cmdSide=!cmdSide"><i v-html="quickIcons.settings"></i>Свойства</button>
           <button type="button" title="На весь экран" aria-label="На весь экран" @click="fullView=true"><i v-html="quickIcons.full"></i></button>
         </div>
         <div class="wp-band">
@@ -172,7 +174,7 @@ export default {
             <button type="button" :disabled="!canUndo||orderLocked" @click="undo" title="Отменить · Ctrl+Z" aria-label="Отменить"><i v-html="quickIcons.undo"></i></button>
             <button type="button" :disabled="!canRedo||orderLocked" @click="redo" title="Повторить · Ctrl+Y" aria-label="Повторить"><i style="transform:scaleX(-1)" v-html="quickIcons.undo"></i></button>
           </div>
-          <div class="wp-dim" @keydown.enter.prevent="$event.target.blur()">
+          <div v-if="cmdMode" class="wp-dim" @keydown.enter.prevent="$event.target.blur()">
             <template v-for="(key,i) in ['width','height']" :key="key">
               <label>{{i?'Высота':'Ширина'}}{{!c.item&&c.size_mode==='opening'?' проёма':''}}, мм
                 <input type="number" inputmode="numeric" :disabled="orderLocked" @focus="$event.target.select()"
@@ -1002,8 +1004,8 @@ export default {
             <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')">Снаружи</button>
           </div>
           <div class="seg seg--xs">
-            <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
-            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()">Живой</button>
+            <button type="button" :class="{ 'is-active': free3d }" title="Осмотреть под любым углом" @click="chooseView(false); free3d ? exit3d() : enter3d()">3D</button>
+            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="chooseView(!photo)">Живой</button>
           </div>
           </nav>
           <button type="button" class="tool" @click="showPanel('size')">Размеры</button>
@@ -1184,7 +1186,7 @@ export default {
             {{ matBadge.t }}<small>{{ matBadge.sys }}</small></span>
           <button v-if="fullView || c.item" type="button" class="stage-zoom stage-zoom--float" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
 
-          <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="photo = false" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
+          <photo-view :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="result.geometry" :view="view" :open="openCells" @drawing="chooseView(false)" :initial-garden="gardenLink" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <window-drawing v-else-if="result" ref="mainDrawing" :more-dims="vis.moreDims" :bead-detail="isAluSystem && vis.aluBeads" :size-max="!c.item && c.size_mode!=='opening' ? (mqDesign?20000:6000) : null" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
@@ -1589,8 +1591,8 @@ export default {
             <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')" aria-label="Снаружи" title="Снаружи"><span class="q-icon" v-html="quickIcons.outside"></span><span>Снаружи</span></button>
           </div>
           <div class="seg seg--xs">
-            <button type="button" :class="{ 'is-active': free3d }" :aria-pressed="free3d" title="Осмотреть под любым углом" @click="photo = false; free3d ? exit3d() : enter3d()">3D</button>
-            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="photo = !photo; if (photo && free3d) exit3d()" :aria-pressed="photo" aria-label="Живой"><span class="q-icon" v-html="quickIcons.live"></span><span>Живой</span></button>
+            <button type="button" :class="{ 'is-active': free3d }" :aria-pressed="free3d" title="Осмотреть под любым углом" @click="chooseView(false); free3d ? exit3d() : enter3d()">3D</button>
+            <button type="button" :class="{ 'is-active': photo }" title="Живой вид: фотореалистичное 3D — материалы, свет, тени, окно в стене" @click="chooseView(!photo)" :aria-pressed="photo" aria-label="Живой"><span class="q-icon" v-html="quickIcons.live"></span><span>Живой</span></button>
           </div>
                     <button type="button" class="qc-expand" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
           </nav>
@@ -1700,7 +1702,7 @@ export default {
             <small role="status" v-if="cutting||toolBusy||toolNote" style="max-width:340px;white-space:normal" :style="cutting?{pointerEvents:'none'}:null">{{toolBusy?'Проверяю…':toolNote||(cutting?'Сверху — рез ↕ · сбоку — рез ↔':'')}} <button v-if="!toolBusy&&!cutting" type="button" aria-label="Скрыть" @click="toolNote=''">×</button></small>
           </div>
           </teleport>
-        <section v-if="!cmdMode && !c.item" class="qc-tools" @mouseleave="peekTool=null" @focusout="focusTool=null">
+        <section v-if="!cmdMode && !compactBar && !c.item" class="qc-tools" @mouseleave="peekTool=null" @focusout="focusTool=null">
             <div class="qc-toolhead"><b>Инструменты</b><small>{{isFacadeSystem?'AL · Фасад':isAluSystem?'AL · Алюминий':'ПВХ'}}</small></div>
           <div role="toolbar" aria-label="Работа с изделием" @keydown="stepTool">
             <button v-for="(q,i) in workTools" :key="i" type="button" :tabindex="toolIndex===i?0:-1"
@@ -8194,7 +8196,22 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     const ay = ref(0);
     const ax = ref(-8);
     const free3d = ref(false);
-    const photo = ref(false);
+    // Восстанавливаем только выбранный человеком режим. Инструменты чертежа могут временно скрывать сцену.
+    const modeKey = scoped('ctor.startView');
+    const layoutKey = scoped('ctor.commandBar');
+    const pref = key => { try { return localStorage.getItem(key); } catch { return null; } };
+    const savedLayout = pref(layoutKey);
+    const ribbonOn = ref(route.query.layout === 'ribbon' || (route.query.layout !== 'classic' && savedLayout !== 'classic'));
+    const gardenLink = route.query.view === 'garden';
+    const savedView = pref(modeKey);
+    const liveChoice = ref(gardenLink || route.query.view === 'live' || (route.query.view !== 'drawing' &&
+      (savedView === 'live' || (!savedView && ribbonOn.value && (route.query.layout === 'ribbon' || savedLayout === 'ribbon')))));
+    const photo = ref(liveChoice.value);
+    function chooseView(live) {
+      photo.value = liveChoice.value = live;
+      try { localStorage.setItem(modeKey,live?'live':'drawing'); } catch {}
+      if (live && free3d.value) exit3d();
+    }
     const grid = reactive({whole:true,widths:'',heights:'',cols:2, rows:3, first:'v', edge:500, note:''});
     const mqDesign=computed(()=>curSys.value?.code?.startsWith('AH-MQMK50-') && !c.value?.root?.join);
     const axisPick=ref('v'), nodePick=ref(''), meetingOpen=ref(false);
@@ -9004,6 +9021,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           dealStatus.value='new';dealClient.value=null;dealEnd.value='';objNew.value=false;
           emptyOrder.value=true; selected.value=null; result.value=null;
         }
+        photo.value = liveChoice.value && !c.value?.item && !free3d.value;
         draftOff = false;
       } catch (e) {
         if (tok === loadTok) loadError.value = e.message;
@@ -9290,11 +9308,11 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       calcDue = false;
       calcFailed = false;
       prodIdx.value = i;
-      // вид — с чистого листа: выбор, открытые створки, окна, 3D и «Живой», ошибки
+      // Сбрасываем выделение, открытые створки, поворот и ошибки. Вид берём из предпочтений.
       selected.value = null;
       multi.value = []; multiM.value = []; multiU.value = []; manyMode.value = false;
       openMode.value = null; openCells.value = {};
-      photo.value = false; free3d.value = false;
+      photo.value = liveChoice.value && !p.c.item; free3d.value = false;
       cellModal.value = false; ctx.value = null; jointModal.value = false; priceEdit.value = null; mountDlg.value = false; sealDlg.value = false;
       tab.value = ''; pop.value = '';
       error.value = ''; hint.value = ''; saveMsg.value = '';
@@ -9789,10 +9807,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Структура фурнитуры':' · состав комплекта: заменить, убрать, добавить деталь'
         }[q.name]||''))}));
     });
-        // Прямая ссылка действует для этой вкладки. Запоминаем только явный выбор пользователя.
-    const layoutKey=scoped('ctor.commandBar');
-    const storedLayout=()=>{try{return localStorage.getItem(layoutKey)==='ribbon'}catch{return false}};
-    const ribbonOn=ref(route.query.layout==='ribbon'||(route.query.layout!=='classic'&&storedLayout()));
+        const compactBar=computed(()=>ribbonOn.value && !wideTop.value && !fullView.value && !emptyOrder.value);
     const cmdMode=computed(()=>ribbonOn.value && barTop.value && !fullView.value && !emptyOrder.value);
     const cmdSide=ref(false),cmdTab=ref('build'),cmdHint=ref('');
     const cmdGroups=computed(()=>ribbonGroups(c.value?.item?[]:workTools.value,c.value?.item,dealer));
@@ -9838,7 +9853,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if(cmdMode.value&&flags.some(Boolean))cmdSide.value=true;
     });
 
-    return { wideTop,cmdMode,ribbonOn,cmdGroup,cmdGroups,cmdSide,cmdHint,cmdTab,cmdResize,runCommand,switchRibbon,hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { wideTop,compactBar,chooseView,gardenLink,cmdMode,ribbonOn,cmdGroup,cmdGroups,cmdSide,cmdHint,cmdTab,cmdResize,runCommand,switchRibbon,hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

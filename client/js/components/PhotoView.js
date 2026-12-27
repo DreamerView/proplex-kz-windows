@@ -90,6 +90,7 @@ export default {
   props: {
     geometry: { type: Object, required: true },
     tree: Object,
+    initialGarden: Boolean,
     view: { type: String, default: 'in' },
     /** Открытые створки: { путь: 'turn' | 'tilt' } — те же, что в «3D». */
     open: { type: Object, default: () => ({}) },
@@ -152,7 +153,7 @@ export default {
     // Вид за окном (берёзы / город / горы / двор) — выбор запоминается; смена перерисовывает только картинку за окном
     // и небо с улицы (старые текстуры освобождаются), сцена не пересобирается
     const readBg = () => { try { return localStorage.getItem('pv.bg'); } catch { return null; } };
-    const previousBg = readBg();
+    const previousBg = props.initialGarden ? 'garden' : readBg();
     const scenery = ref(BACKDROPS.some((b) => b.id === previousBg) ? previousBg : 'garden');
     const showMeasures = ref(scenery.value !== 'garden');
     const bgMenu = ref(false);

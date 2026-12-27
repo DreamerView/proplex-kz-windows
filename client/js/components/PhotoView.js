@@ -414,9 +414,10 @@ export default {
       if (!moved && !active && dirty <= 0 && !resized) return;
       lastPos.copy(camera.position);
       lastQuat.copy(camera.quaternion);
-      if (moved || dimsDue) { dimsDue = false; updateDims(); }
       room?.shadeSill?.();
       renderer.render(scene, camera);
+      // После отрисовки matrixWorld уже учитывает открывание створок и поворот эркера.
+      if (moved || dimsDue) { dimsDue = false; updateDims(); }
       if (dirty > 0) dirty--;
       raf = requestAnimationFrame(loop);   // ещё кадр: проверить, не движется ли камера дальше
     }
@@ -1065,6 +1066,7 @@ export default {
         return pane;
       };
       // Сэндвич-панель: изнутри — цвет изнутри, снаружи — цвет снаружи (как в 3D); торцы — изнутри
+      const panes = new Map();
       const panelIn = keep(new T.MeshPhysicalMaterial({ color: g.panel_in || '#f4f5f2', roughness: 0.4, clearcoat: 0.2 }));
       const panelOut = keep(new T.MeshPhysicalMaterial({ color: g.panel_out || g.panel_in || '#f4f5f2', roughness: 0.4, clearcoat: 0.2 }));
       const panelMat = [panelIn, panelIn, panelIn, panelIn, panelIn, panelOut];   // грани BoxGeometry: ±x, ±y, +z (комната), −z (улица)
@@ -1087,6 +1089,7 @@ export default {
             pane.position.set(X(r.x + r.w / 2), Y(r.y + r.h / 2), facadeBars ? faceZ-thick/2 : zG);
             pane.receiveShadow = true;
             into.add(pane);
+            panes.set(p, pane);
             if(strips){
               for(let i=1;i<strips.count;i++){
                 const pos=i*100-strips.offset;
@@ -1546,8 +1549,12 @@ export default {
         const box = new T.Box3().setFromObject(root), mid = box.getCenter(new T.Vector3());
         focus = { x: mid.x, z: mid.z, w: box.max.x - box.min.x, near: (box.max.z - box.min.z) / 2, side: 0.05 };
       }
-      // Подписи закрепляем на ячейках рамы, включая смещение доборов и углы эркера.
+      const byPath = new Map(g.cells.map(cell=>[cell.path,cell]));
       anchors = liveCells(g).map(c=>{
+        const cell = byPath.get(c.path);
+        const part = cell?.parts?.[c.index], pane = panes.get(part);
+        // Локальное начало меша находится в центре видимого заполнения.
+        if (pane) return {...c, cx:0, cy:0, w:part.rect.w, h:part.rect.h, matrix:pane.matrixWorld};
         const x=c.x+c.w/2,y=c.y+c.h/2;
         return {...c,cx:X(x),cy:Y(y),matrix:blockOf ? blockOf(B.chainAt(x,y)).matrix : null};
       });
@@ -2287,6 +2294,7 @@ export default {
       o.tilt.position.x = o.slide && !tilt ? o.slideX * sk : 0;
     }
     function poseSashes() {
+      dimsDue = true;
       for (const o of sashObjs.values()) poseSash(o, openState[o.path]);
       openBusy = Object.keys({ ...openState, ...props.open }).some((p) => sashObjs.has(p) && !settled(p));
       if (renderer) renderer.shadowMap.needsUpdate = true;

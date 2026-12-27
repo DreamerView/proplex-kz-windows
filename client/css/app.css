@@ -9185,7 +9185,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 .lv-row{margin:10px 0;flex-wrap:wrap}
 .lv-row>*{flex:1 0 auto}
 .lv-dialog [role=status]{margin:10px 0;color:#156454}
-#app.window-preview{width:100%;height:100vh;height:100dvh;display:flex;flex-direction:column;background:#f5f6f2;color:#203b33;overflow:hidden;font:14px system-ui}
+#app.window-preview{width:100%;min-height:0;height:100vh;height:100svh;height:100dvh;display:flex;flex-direction:column;background:#f5f6f2;color:#203b33;overflow:hidden;font:14px system-ui}
 .window-preview>p{margin:auto;padding:24px;max-width:410px;text-align:center}
 .window-preview .lv-top{display:flex;align-items:center;gap:18px;min-height:56px;background:#123e35;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 18px 10px}
 .lv-top strong{font-size:17px;letter-spacing:-.3px}
@@ -9201,7 +9201,9 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  .photo3d .lv-share{right:auto;left:8px}
  .photo3d .photo3d__mode .photo3d__bg-menu{right:-25px}
  .photo3d .photo3d__mode .photo3d__bg-menu[aria-label="Вид за окном"]{min-width:168px;right:-48px}
- .window-preview .photo3d .wp-photo-tools{top:auto;bottom:9px}
+ .window-preview .photo3d .wp-photo-tools{top:auto}
+ .window-preview .photo3d :is(.wp-photo-tools,.photo3d__mode){bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+ .window-preview .photo3d .wp-photo-help{top:auto;bottom:calc(100% + 5px)}
  .window-preview .photo3d .photo3d__mode{left:7px;transform:none;right:auto}
 }
 @media(max-width:580px){
@@ -9451,6 +9453,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 .lv-sizes svg{display:block;width:100%;height:clamp(88px,23dvh,174px);flex:none}
 .lv-sizes svg rect{fill:#e7f3ef;stroke:#4e8071;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .lv-sizes svg text{fill:#163e34;font-weight:650}
+.lv-sizes .lv-panel rect{fill:#e4d8c9}
 .lv-sizes .lv-chosen rect{fill:#11644e}
 .lv-sizes .lv-chosen text{fill:white}
 .lv-sizes small{margin:5px 0 10px;text-align:center;color:#526961}
@@ -9459,6 +9462,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 .lv-size-list button{padding:8px;min-height:38px;width:100%;border-top:1px solid #e3ece8;font-variant-numeric:tabular-nums}
 .lv-size-list button:is(:hover,[aria-pressed=true]){background:#e3f3ed}
 @media(max-width:600px){
+ .window-preview footer{display:none}
  .window-preview .lv-top{padding-inline:10px;gap:6px}
  .lv-top .lv-order{display:grid;gap:4px}
  .lv-top .lv-controls{flex-direction:column;align-items:stretch;gap:4px}

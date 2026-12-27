@@ -20,7 +20,7 @@ if (model?.format===1) {
           <span>{{size}}</span>
         </div>
         <div class="lv-controls">
-          <button type="button" v-if="cells.length" aria-haspopup="dialog" @click="$refs.sizes.showModal()">Ячейки · {{cells.length}}</button>
+          <button type="button" v-if="cells.length" aria-haspopup="dialog" @click="$refs.sizes.showModal()">Размеры ячеек · {{cells.length}}</button>
           <button type="button" v-if="count" @click="all">{{any?'Закрыть':'Открыть'}} {{count===1?'створку':'створки'}}</button>
         </div>
       </header>
@@ -32,17 +32,17 @@ if (model?.format===1) {
             <button type="button" aria-label="Закрыть" @click="$refs.sizes.close()">×</button>
           </header>
           <div class="lv-size-caption">{{caption}} · {{size}}</div>
-          <svg :viewBox="'0 0 '+g.width+' '+g.height" role="img" aria-label="Ячейки изнутри, по схеме деления рамы">
-            <g v-for="c in cells" :key="c.id" :class="{'lv-chosen':chosen===c.id}">
+          <svg :viewBox="'0 0 '+g.width+' '+g.height" role="img" aria-label="Ячейки рамы и створок изнутри">
+            <g v-for="c in cells" :key="c.id" :class="{'lv-chosen':chosen===c.id, 'lv-panel':c.label==='Панель'}">
               <rect :x="c.x" :y="c.y" :width="c.w" :height="c.h"/>
               <text :x="c.x+c.w/2" :y="c.y+c.h/2" :font-size="Math.min(Math.max(g.width/18,g.height/10),c.h*.65,c.w*1.2/String(c.id).length)" text-anchor="middle" dominant-baseline="central">{{c.id}}</text>
             </g>
           </svg>
-          <small>Вид изнутри · по делениям рамы</small>
+          <small>Вид изнутри · размеры по осям импостов</small>
           <div class="lv-size-head"><span>Ячейка</span><span>Ширина × высота, мм</span></div>
           <div class="lv-size-list">
             <button v-for="c in cells" type="button" :key="c.id" :aria-pressed="chosen===c.id" @click="chosen=c.id">
-              <span>№ {{c.id}}</span><b>{{c.width}} × {{c.height}}</b>
+              <span>№ {{c.id}} {{c.label}}</span><b>{{c.width}} × {{c.height}}</b>
             </button>
           </div>
         </section>

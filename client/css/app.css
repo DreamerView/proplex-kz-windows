@@ -9480,3 +9480,64 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 @container live-window (max-width:325px){
  .window-preview .photo3d .wp-photo-tools{top:7px;bottom:auto}
 }
+
+/* Просмотр заказа по ссылке */
+.lv-icon{display:block;flex:none;pointer-events:none}
+.lv-dialog .lv-scope{display:flex;padding:3px;background:#eff5f2;border-radius:11px;margin:10px 0}
+.lv-dialog .lv-scope button{flex:1;min-height:34px;padding:5px 6px}
+.lv-scope button[aria-pressed=true]{color:white;background:#195f4e}
+.lv-scope button:disabled{opacity:.6}
+.lv-batch{max-height:31dvh;overflow:auto;overscroll-behavior:contain;padding:0 5px 4px 0}
+.lv-batch label{display:block;margin-top:6px;font-size:12px;color:#476558}
+.lv-dialog .lv-batch input{font-size:16px;padding:6px 9px}
+.window-preview .lv-top{padding:calc(8px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
+.lv-top .lv-order{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding-block:1px}
+.lv-order .lv-spec,.lv-order .lv-finish{font-size:12px;line-height:1.3;white-space:normal}
+.lv-order .lv-finish{color:#c2ded5;display:flex;gap:6px;align-items:center}
+.lv-finish i{width:11px;height:11px;border:1px solid #ffffff99;border-radius:50%;flex:none}
+.lv-top .lv-controls button{gap:6px}
+.lv-switch{display:flex;flex:none;align-items:center;justify-content:center;gap:10px;background:#f8faf8;color:#174c3e;border-bottom:1px solid #13382f1a}
+.lv-switch button,.lv-switch label{display:flex;align-items:center;justify-content:center;position:relative;border:0;background:none;color:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:36px;min-width:46px;gap:6px}
+.lv-switch select{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.lv-switch label:focus-within{outline:2px solid #338479}
+.lv-switch button:hover,.lv-switch label:hover{background:#e0ede7}
+.photo3d .lv-dock{position:absolute;display:flex;align-items:center;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 12px);background:#fffffff5;border:1px solid #fff;box-shadow:0 3px 18px #10332926;z-index:4;gap:2px;padding:4px;border-radius:26px;color:#163e35}
+.lv-mode-choice{display:inline-flex;position:relative}
+.lv-dock button,.photo3d .lv-options button{display:flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:22px;background:transparent;color:inherit;padding:0 10px;cursor:pointer;font:600 12px/1 system-ui;min-width:36px;min-height:36px;white-space:nowrap}
+.lv-dock button:hover,.photo3d .lv-options button:hover{background:#eaf3ee}
+.lv-dock .is-active,.lv-dock .is-active:hover,.photo3d .lv-options button[aria-pressed=true]{background:#145d4d;color:white}
+.lv-dock .lv-icon:last-child:not(:first-child){width:14px}
+.photo3d .lv-options{position:absolute;bottom:calc(100% + 10px);left:0;display:grid;gap:3px;padding:5px;border:1px solid #dbe9e4;background:white;color:#163e35;border-radius:14px;box-shadow:0 8px 26px #133f3433;z-index:6}
+.photo3d .lv-options button{justify-content:space-between;width:164px;border-radius:10px;padding:0 10px;font-size:13px}
+.photo3d .photo3d__dims .lv-chain{color:#124a3c}
+.photo3d .photo3d__dims .lv-chain text{font:600 12px system-ui;fill:#124a3c;stroke:#ffffffed}
+@container live-window (max-width:520px){
+ .lv-dock button{padding:0 7px;min-width:34px}
+ .lv-dock>button span{display:none}
+ .photo3d .photo3d__mode .lv-mode-choice>button .lv-icon{display:none}
+}
+@container live-window (max-width:355px){
+ .lv-dock .lv-mode-choice>button span{display:none}
+ .lv-dock button{min-width:32px;padding:0 6px}
+ .photo3d .photo3d__mode .lv-options{left:-65px}
+}
+@media(max-width:600px){
+ .lv-top .lv-controls button{font-size:11.5px;min-height:32px;padding:4px 7px;gap:4px}
+ .lv-top .lv-controls .lv-icon{width:15px;height:15px}
+ .lv-order .lv-spec,.lv-order .lv-finish{font-size:11px}
+}
+@media(max-height:460px){
+ .window-preview .lv-top{padding-block:4px}
+ .lv-top .lv-order{display:flex;gap:3px 10px}
+ .lv-top .lv-controls{flex-direction:row}
+ .lv-switch button,.lv-switch label{min-height:30px}
+ .photo3d .lv-dock{bottom:6px;padding:2px}
+ .lv-dock button{min-height:30px}
+}
+
+.lv-top .lv-order :is(.lv-spec,.lv-finish){white-space:normal;overflow-wrap:anywhere}
+@media(max-width:360px){.lv-top .lv-controls .lv-icon{display:none}}
+@media(max-height:460px) and (max-width:600px){
+ .lv-top .lv-controls .lv-icon{display:none}
+ .lv-top .lv-controls{flex-direction:column}
+}

@@ -42,6 +42,39 @@ export function liveCells(g) {
   return result;
 }
 
+// Размерная цепочка идёт по одному ряду/столбцу. Не смешиваем деления разных створок.
+export function dimensionRuns(cells) {
+  const run=(axis,span,other)=>{
+    const groups=new Map();
+    for (const c of cells) {
+      const key=mm(c[other]);
+      if(!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(c);
+    }
+    const row=[...groups.values()].sort((a,b)=>b.length-a.length || a[0][other]-b[0][other])[0];
+    if(!row || row.length<2)return [];
+    return row.sort((a,b)=>a[axis]-b[axis]).map(c=>({from:c[axis],to:c[axis]+c[span],label:pretty(c[span])}));
+  };
+  return {widths:run('x','w','y'),heights:run('y','h','x')};
+}
+
+export function projectRuns(runs,project,top,right,vw,vh) {
+  const lines=[];
+  function draw(parts,vertical,base) {
+    const limit=vertical?vh:vw;
+    for(const {from,to,label} of parts) {
+      const start=mm(project(from,vertical)), end=mm(project(to,vertical));
+      const a=Math.min(start,end),b=Math.max(start,end),mid=mm((a+b)/2);
+      if(!(b-a>label.length*7+10) || a<1 || b>limit-1)continue;
+      const d='M'+a+' '+base+'H'+b+'M'+a+' '+(base-4)+'v8M'+b+' '+(base-4)+'v8';
+      lines.push({d,label,x:mid,y:base-4,transform:vertical?'rotate(90)':''});
+    }
+  }
+  if(top>=16) draw(runs.widths,false,mm(top));
+  if(right+18<vw) draw(runs.heights,true,-mm(right));
+  return lines;
+}
+
 // Только публичный номер, без внутреннего ID, контрагента и произвольных заметок заказа.
 export function suggestedCaption(number, name, position) {
   const code = String(number ?? '').trim();

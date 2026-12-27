@@ -58,13 +58,16 @@ function render(hex) {
     const bend = bends.reduce((t, b) => t + b.a * Math.sin(x * b.f + b.p), 0);
     const tone = boards.reduce((t, b) => t + b.a * Math.sin(x * b.f + b.p), 0);
     for (let y = 0; y < H; y++) {
-      const yy = y;
+      // Мягкие годичные слои и мелкие поры без скачка на границах плитки.
+      const layer = y + bend + 1.7*Math.sin(y*kY(80) + .45*Math.sin(x*kX(600)));
+      const late = Math.pow(.5+.5*Math.cos(layer*kY(23)),9);
+      const yy = y + .55*Math.sin(layer*kY(40));
       let v = 0;
       for (const w of waves) v += w.a * Math.sin(yy * w.f + w.p + bend * w.f + Math.sin(x * kX(3000) + w.p) * 0.35);
       v /= aSum;                                     // −1…1
       const grain = Math.pow(Math.abs(v), 0.7) * Math.sign(v);
       // Светлые места чуть теплее и насыщеннее, тёмные прожилки — глубже
-      const L = Math.max(0.03, Math.min(0.92, l * (1 + 0.15 * grain + tone) + (grain > 0.6 ? 0.02 : 0)));
+      const L = Math.max(0.03, Math.min(0.92, l * (1 + 0.19 * grain + tone - .075*late + .015) + (grain > 0.6 ? 0.02 : 0)));
       const S = Math.min(1, sat * (grain < -0.4 ? 1.12 : 1));
       const H2 = h + (grain > 0 ? -0.006 : 0.004);
       const [r, g, b] = hslToRgb((H2 + 1) % 1, S, L);

@@ -103,6 +103,11 @@ export function finishPane(material) {
       float edge = max(0.0,min(margins.x,margins.y));
       float shade = exp(-edge*88.0);
       float glancing = pow(1.0-clamp(abs(dot(normal,normalize(vViewPosition))),0.0,1.0),4.0);
+      // Блик комнаты перемещается с углом обзора, сохраняя прозрачность в центре.
+      vec3 reflected = reflect(-normalize(vViewPosition), normal);
+      float ceiling = smoothstep(.35,.65,reflected.y);
+      float glint = pow(max(0.,dot(reflected,normalize(vec3(-.54,.38,.76)))),18.);
+      outgoingLight += vec3(.80,.90,1.)*(.09*ceiling+.16*glint+.12*glancing);
       outgoingLight *= 1.0-0.89*shade;
       diffuseColor.a = min(0.75,diffuseColor.a+0.18*shade+0.44*glancing);
     }

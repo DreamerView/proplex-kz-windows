@@ -1,4 +1,6 @@
-import { liveCells, placeLabels } from '../liveMeasures.js';
+import LiveIcon from './LiveIcon.js';
+import { makeCover } from '../livePack.js';
+import { liveCells, placeLabels, dimensionRuns, projectRuns } from '../liveMeasures.js';
 import {glazingBars} from '../glazingBars.js';
 import {jointProfile,adapterProfile,jointMesh} from '../connectorSections.js';
 import { proplex, extrudeSection } from '../proplex.js';
@@ -89,18 +91,18 @@ const FACADES = [{ id: 'auto', name: 'Фасад: авто' }, { id: 'house', na
 
 export default {
   name: 'PhotoView',
-  components: {ShareWindow:defineAsyncComponent(()=>import('./ShareWindow.js'))},
+  components: {LiveIcon,ShareWindow:defineAsyncComponent(()=>import('./ShareWindow.js'))},
   props: {
     geometry: { type: Object, required: true },
     tree: Object,
     initialGarden: Boolean,
     saved: Object,
-    caption: String,
+    caption: String, loadViews:Function, expanded:Boolean, initialMode:Number,
     view: { type: String, default: 'in' },
     /** Открытые створки: { путь: 'turn' | 'tilt' } — те же, что в «3D». */
     open: { type: Object, default: () => ({}) },
   },
-  emits: ['inspect','drawing', 'side', 'toggle'],
+  emits: ['inspect','drawing', 'side', 'toggle', 'expand', 'measure'],
   template: `
     <div class="photo3d" ref="wrap">
       <div v-if="loading" class="photo3d__msg">Готовим живой вид…</div>
@@ -112,6 +114,10 @@ export default {
         <text v-if="dims.wOn" :x="dims.wx" :y="dims.wy" text-anchor="middle">{{ dims.tw }}</text>
         <text v-if="dims.hOn" :x="dims.lx" :y="dims.ly" text-anchor="middle" :transform="'rotate(-90 ' + dims.lx + ' ' + dims.ly + ')'">{{ dims.th }}</text>
         </g>
+        <g v-for="(run,i) in chains" :key="'run'+i" :transform="run.transform" class="lv-chain">
+          <path :d="run.d" fill="none" stroke="currentColor" stroke-width="1"/>
+          <text :x="run.x" :y="run.y" text-anchor="middle">{{run.label}}</text>
+        </g>
         <g v-for="p in labels" :key="p.id" :transform="'translate('+p.x+' '+p.y+')'" class="lv-measure" :class="{'lv-index':p.marker}">
           <rect :x="-p.w/2" :y="-p.h/2" :width="p.w" :height="p.h" :rx="p.marker?11:6"/>
           <text v-for="(line,i) in p.lines" :key="i" :y="4+(i-(p.lines.length-1)/2)*15" text-anchor="middle">{{line}}</text>
@@ -120,8 +126,21 @@ export default {
       <button v-if="!saved && !loading && !error" class="lv-share" type="button" aria-label="Поделиться окном" title="Сохранить вид и отправить ссылку" @click="shareView">
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65"><circle cx="5" cy="10" r="2.4"/><circle cx="15" cy="4.5" r="2.4"/><circle cx="15" cy="15.5" r="2.4"/><path d="M7 8.8l5.8-3.2M7 11.2l5.8 3.2"/></svg><span>Поделиться</span>
       </button>
-      <share-window v-if="!saved && sharing" :geometry="geometry" :tree="tree" :opened="open" :view="sharing" :caption="caption" @close="sharing=null"/>
-      <div v-if="!loading && !error" class="wp-photo-tools">
+      <share-window v-if="!saved && sharing" :load-views="loadViews" :cover="cover" :geometry="geometry" :tree="tree" :opened="open" :view="sharing" :caption="caption" @close="sharing=null"/>
+      <div v-if="saved && !loading && !error" class="lv-dock" role="group" aria-label="Управление видом">
+        <span class="lv-mode-choice">
+          <button type="button" :class="{'is-active':showMeasures}" :aria-expanded="modeOpen" @click="modeOpen=!modeOpen" :aria-label="modeNames[mode]" title="Выбрать размеры"><live-icon name="ruler"/><span>{{modeNames[mode]}}</span><live-icon name="down"/></button>
+          <div v-if="modeOpen" class="lv-options">
+            <button v-for="(name,i) in modeNames" :key="i" type="button" @click="setMode(i)" :aria-pressed="mode===i">{{name}}<live-icon v-if="mode===i" name="check"/></button>
+          </div>
+        </span>
+        <button v-if="flat" type="button" @click="switchSide" :title="side==='in'?'Посмотреть снаружи':'Посмотреть изнутри'"><live-icon name="flip"/><span>{{side==='in'?'Снаружи':'Изнутри'}}</span></button>
+        <button type="button" aria-label="Отдалить" title="Отдалить" @click="zoomStep(1/1.18)"><live-icon name="minus"/></button>
+        <button type="button" aria-label="Вписать изделие" title="Вписать изделие" @click="resetFrame"><live-icon name="fit"/></button>
+        <button type="button" aria-label="Приблизить" title="Приблизить" @click="zoomStep(1.18)"><live-icon name="plus"/></button>
+        <button type="button" :title="expanded?'Выйти из полноэкранного режима':'На весь экран'" :aria-label="expanded?'Свернуть':'На весь экран'" @click="$emit('expand')"><live-icon :name="expanded?'shrink':'expand'"/></button>
+      </div>
+      <div v-if="!saved && !loading && !error" class="wp-photo-tools">
         <button type="button" title="Отдалить" aria-label="Отдалить" @click="zoomStep(1/1.18)">−</button>
         <button type="button" title="Вернуть исходный ракурс" aria-label="Вписать окно" @click="resetFrame"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/><path d="M6 6h8v8H6z"/></svg></button>
         <button type="button" title="Приблизить" aria-label="Приблизить" @click="zoomStep(1.18)">+</button>
@@ -129,10 +148,15 @@ export default {
         <div v-if="helpOpen" role="status" class="wp-photo-help">{{hint}}</div>
       </div>
       <div v-if="!saved && geometry.holes?.length" class="photo3d__legend small"><span title="пазы снаружи, на лицевой стороне"><i class="lg-slot"></i>пазы снаружи</span><span title="в фальце и в профиле — видны насквозь"><i class="lg-xray"></i>в фальце и профиле — насквозь</span></div>
-      <div class="photo3d__mode" role="group" aria-label="Вид">
+      <div v-if="!saved" class="photo3d__mode" role="group" aria-label="Вид">
         <button v-if="flat && !error" type="button" @click="switchSide()" :disabled="loading" :title="side==='in'?'Перейти на улицу':'Вернуться в комнату'">{{side==='in'?'Снаружи':'Изнутри'}}</button>
         <button v-if="!saved" type="button" aria-pressed="false" class="photo3d__drawing" title="Вернуться к чертежу" @click="$emit('drawing')"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11"/></svg>Чертёж</button>
-        <button v-if="!error && (flat || geometry.cells?.length)" type="button" :class="{'is-active':showMeasures}" :aria-pressed="showMeasures" @click="showMeasures=!showMeasures" title="Показать или скрыть размеры">Размеры</button>
+        <span class="lv-mode-choice">
+          <button type="button" :class="{'is-active':showMeasures}" :aria-expanded="modeOpen" @click="modeOpen=!modeOpen" title="Выбрать размеры"><live-icon name="ruler"/>{{showMeasures?modeNames[mode]:'Размеры'}}</button>
+          <div v-if="modeOpen" class="lv-options">
+            <button v-for="(name,i) in modeNames" :key="i" type="button" @click="setMode(i)" :aria-pressed="mode===i">{{name}}<live-icon v-if="mode===i" name="check"/></button>
+          </div>
+        </span>
         <span v-if="flat && !error && !saved" class="photo3d__bg">
           <button type="button" class="photo3d__bg-btn" aria-haspopup="menu" :aria-expanded="bgMenu" :title="'Вид за окном: ' + bgName" :aria-label="'Вид за окном: ' + bgName" @click="bgMenu = !bgMenu"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14.5v-3M8 1.8l3.4 4.6H9.7l2.8 3.9H3.5l2.8-3.9H4.6z"/></svg><span class="photo3d__bg-name">{{ bgName }}</span></button>
           <div v-if="bgMenu" class="photo3d__bg-menu" role="menu" aria-label="Вид за окном">
@@ -178,7 +202,13 @@ export default {
     const previousBg = savedBg === 'birch' ? 'birchPhoto' : savedBg;
     const scenery = ref(BACKDROPS.some((b) => b.id === previousBg) ? previousBg : 'garden');
     // Ссылки открываются с размерами даже у снимков, созданных с выключенной разметкой.
-    const showMeasures = ref(!!props.saved);
+    const mode=ref(props.initialMode ?? (props.saved?2:0)), modeOpen=ref(false);
+    const modeNames=['Без размеров','Габариты','Все размеры'];
+    const showMeasures=computed(()=>mode.value>0);
+    const setMode=i=>{mode.value=i;modeOpen.value=false;emit('measure',i);};
+    watch(()=>props.initialMode,i=>{if(i!=null)mode.value=i;});
+    const chains=shallowRef([]), cover=ref('');
+    let runs={widths:[],heights:[]};
     const labels = shallowRef([]);
     let anchors = [];
     const bgMenu = ref(false);
@@ -212,9 +242,9 @@ export default {
       oldView.dispose(); oldSky.dispose();
       invalidate(2);
     }
-    function onBgOutside(e) { if ((bgMenu.value || facMenu.value) && !e.target.closest?.('.photo3d__bg')) bgMenu.value = facMenu.value = false; }
-    function onBgKey(e) { if (e.key === 'Escape') bgMenu.value = facMenu.value = false; }
-    watch(() => bgMenu.value || facMenu.value, (open) => {
+    function onBgOutside(e) { if(!e.target.closest?.('.lv-mode-choice'))modeOpen.value=false; if ((bgMenu.value || facMenu.value) && !e.target.closest?.('.photo3d__bg')) bgMenu.value = facMenu.value = false; }
+    function onBgKey(e) { if (e.key === 'Escape') modeOpen.value = bgMenu.value = facMenu.value = false; }
+    watch(() => modeOpen.value || bgMenu.value || facMenu.value, (open) => {
       const fn = open ? 'addEventListener' : 'removeEventListener';
       document[fn]('pointerdown', onBgOutside, true);
       document[fn]('keydown', onBgKey);
@@ -358,6 +388,8 @@ export default {
     function shareView(){
       if (!controls || props.saved) return;
       const pose=camera.position.clone().sub(controls.target).divideScalar(baseDistance()).toArray();
+      try { renderer.render(scene,camera); cover.value=makeCover(renderer.domElement); }
+      catch { cover.value=''; }
       sharing.value={pose,side:side.value,scenery:scenery.value,facade:facade.value,measures:true};
     }
     function restoreView(){
@@ -633,23 +665,34 @@ export default {
     function updateDims() {
       if (!showMeasures.value || !camera || !vw || !vh || loading.value || error.value) {
         dims.value=null;
+        if(chains.value.length)chains.value=[];
         if(labels.value.length)labels.value=[];
         return;
       }
       camera.updateMatrixWorld();
-      labels.value=placeLabels(anchors,(c,dx,dy)=>{
+      chains.value=[];
+      labels.value=mode.value===2 ? placeLabels(anchors,(c,dx,dy)=>{
         const p=tmpB.set(c.cx+dx*c.w,c.cy-dy*c.h,0);
         if(c.matrix)p.applyMatrix4(c.matrix);
         p.project(camera);
         if(p.z < -1 || p.z > 1 || !Number.isFinite(p.x+p.y))return null;
         return {x:(1+p.x)*vw/2,y:(1-p.y)*vh/2};
-      },vw,vh);
+      },vw,vh) : [];
       if (!room) { dims.value = null; return; }
       const o = tmpB.subVectors(camera.position, controls.target);
       if (Math.abs(o.z) < 0.5 * o.length()) { if (dims.value) dims.value = null; return; }
       const { x0, x1, hy:rawTop, vx:rawLeft, y0, y1 } = dimsGeom(), r1 = (n) => Math.round(n * 10) / 10;
       // На узком экране оставляем подпись внутри холста при сохранённом приближении.
-      const hy=Math.max(23,rawTop), vx=Math.max(23,rawLeft);
+      const hy=Math.max(23,rawTop-(mode.value===2 && runs.widths.length?15:0)), vx=Math.max(23,rawLeft);
+      if(mode.value===2 && (runs.widths.length || runs.heights.length)){
+        const E=addonExt(props.geometry), {W,H,D}=room, k=side.value==='out'?-1:1;
+        const project=(value,vertical)=>{
+          const v=tmpB.set(vertical?k*W/2:value+E.l-W/2,vertical?H/2-E.t-value:H/2,k*D/2).project(camera);
+          return vertical?(1-v.y)*vh/2:(1+v.x)*vw/2;
+        };
+        const bottomRight=(1+tmpB.set(k*W/2,-H/2,k*D/2).project(camera).x)*vw/2;
+        chains.value=projectRuns(runs,project,rawTop>=hy+5?rawTop+10:0,Math.max(x1,bottomRight)+7,vw,vh);
+      }
       const g = props.geometry, tw = g.outer?.w ?? g.width, th = g.outer?.h ?? g.height;
       const key = [x0, x1, hy, vx, y0, y1, tw, th].join();
       if (dims.value?.key === key) return;
@@ -780,7 +823,7 @@ export default {
     function faceMats(hex, wood) {
       if (wood) {
         const m = woodMaps(hex);
-        const mat = (map, bump) => keep(new T.MeshPhysicalMaterial({ map, color: '#d9c8b4', bumpMap: bump, bumpScale: 0.02, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.4 }));
+        const mat = (map, bump) => keep(new T.MeshPhysicalMaterial({ map, color: '#d9c8b4', bumpMap: bump, bumpScale: 0.07, roughness: 0.49, clearcoat: 0.34, clearcoatRoughness: 0.32 }));
         return { h: mat(m.h, m.hb), v: mat(m.v, m.vb) };
       }
       const light = new T.Color(hex).getHSL({}).l > 0.85;
@@ -1041,7 +1084,7 @@ export default {
       }
 
       // Заполнения: стекло, уплотнитель, штапик, дистанционная рамка
-      const sealMat = keep(new T.MeshStandardMaterial({ color: g.acc?.seal || '#1f2226', roughness: 0.85 }));
+      const sealMat = keep(new T.MeshPhysicalMaterial({ color: g.acc?.seal || '#1f2226', roughness: 0.74, clearcoat: .09, clearcoatRoughness: .56 }));
       const muntinMats = new Map();
       const glassMats = new Map();   // один материал на оттенок — стёкла сливаются в один меш
       const daylightPanes = new Map();
@@ -1111,6 +1154,9 @@ export default {
             }
             if(g.kind==='facade' || facadeBars)continue;
             const rs = { x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, rb = { x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD };
+            // Скруглённая рабочая кромка уплотнителя у поверхности заполнения.
+            const lipZ = zG + (bOut ? -1 : 1)*(thick/2 + 1.2);
+            ring(rs, SEAL, lipZ-1.6, lipZ+1.6, {h:sealMat,v:sealMat}, 1.15);
             // Теневая линия по стыку штапика с профилем со стороны установки.
             const seamZ=(bOut ? -1 : 1)*(front+0.25);
             ring(rb,1.1,seamZ-0.3,seamZ+0.3,{h:sealMat,v:sealMat},0);
@@ -1211,11 +1257,19 @@ export default {
         trim.position.z=0.85;
         const collar=new T.Mesh(keep(new T.CylinderGeometry(13,13.5,3.2,32)),handleMat);
         collar.rotation.x=Math.PI/2;collar.position.z=12;
-        if(!c.type.startsWith('door'))grp.add(trim,collar);
+        if(!c.type.startsWith('door'))grp.add(trim);
         const lever = new T.Mesh(keep(new T.CapsuleGeometry(9, 104, 6, 20)), handleMat);
+        // Сужение у шейки и плавный загиб торца рукоятки.
+        const grip=lever.geometry.attributes.position;
+        for(let j=0;j<grip.count;j++){
+          const u=Math.max(0,Math.min(1,(52-grip.getY(j))/104));
+          grip.setXYZ(j,grip.getX(j)*(.91+.17*Math.sin(Math.PI*u)),grip.getY(j),
+            grip.getZ(j)+3.5*Math.sin(Math.PI*u)-3*u*u);
+        }
+        lever.geometry.computeVertexNormals();
         lever.position.set(0, -52, 36); lever.scale.set(1.18, 1, 0.86);
         for (const m of [rose, neck, lever]) m.castShadow = true;
-        grp.add(rose); turnGrp.add(neck, lever); grp.add(turnGrp);
+        grp.add(rose); turnGrp.add(neck, lever); grp.add(turnGrp,collar);
         turnGrp.userData.own = true;                       // не сливать со створкой: рычаг поворачивается
         grp.position.set(X(hx), Y(hy), sashFront);
         if (h.o === 'h') grp.rotation.z = Math.PI / 2;
@@ -1280,6 +1334,14 @@ export default {
             const mat = metalMat(/^#[0-9a-f]{6}$/i.test((props.saved ? c.cover : coverHex(c, g.acc)) || '') ? (props.saved ? c.cover : coverHex(c, g.acc)) : '#eef0f2');
             const zAx = sg * (sashFront + DOOR_HINGE.R), half = sh.h / 2, o = sashObj(c);
             const put = (into2, geo, x, y, z) => { const m = new T.Mesh(keep(geo), mat); m.position.set(X(x), Y(y), z); m.castShadow = m.receiveShadow = true; into2.add(m); };
+            // Кольцо скольжения между половинами и две торцевые заглушки.
+            const bearing = new T.Mesh(keep(new T.CylinderGeometry(DOOR_HINGE.R-.35,DOOR_HINGE.R-.35,1.8,28)),sealMat);
+            bearing.position.set(X(sh.ax),Y(sh.y0+half),zAx);
+            root.add(bearing);
+            for (const end of [0,1]) {
+              put(end?root:o.content,new T.CylinderGeometry(DOOR_HINGE.R-1.25,DOOR_HINGE.R-1.25,2,28),
+                sh.ax,sh.y0+end*sh.h,zAx);
+            }
             const pl = sh.plate, fl = sh.flag, tPl = sashFront - D / 2 + 4;
             put(root, new RBG(pl.w, pl.h, tPl, 3, 2), pl.x + pl.w / 2, pl.y + pl.h / 2, sg * (D / 2 + tPl / 2));
             put(root, new T.CylinderGeometry(DOOR_HINGE.R, DOOR_HINGE.R, half - 1, 28), sh.ax, sh.y0 + half * 1.5, zAx);
@@ -1550,7 +1612,9 @@ export default {
         focus = { x: mid.x, z: mid.z, w: box.max.x - box.min.x, near: (box.max.z - box.min.z) / 2, side: 0.05 };
       }
       const byPath = new Map(g.cells.map(cell=>[cell.path,cell]));
-      anchors = liveCells(g).map(c=>{
+      const fields=liveCells(g);
+      runs=dimensionRuns(fields);
+      anchors = fields.map(c=>{
         const cell = byPath.get(c.path);
         const part = cell?.parts?.[c.index], pane = panes.get(part);
         // Локальное начало меша находится в центре видимого заполнения.
@@ -2370,7 +2434,7 @@ export default {
       dimsDue = true;
       invalidate(2);
     }
-    watch(showMeasures, () => {
+    watch(mode, () => {
       if (!camera || !controls || disposed || loading.value) return;
       if (room && !props.saved && !touched.value) frame(true);
       dimsDue=true;
@@ -2407,6 +2471,6 @@ export default {
       renderer?.domElement?.remove();
       renderer = scene = camera = controls = built = room = null;
     });
-    return { sharing,shareView,labels,wrap, loading, error, touched, interior, zoomStep, resetFrame, helpOpen, switchSide, side, dims, showMeasures, hint, flat, scenery, bgMenu, bgName, setBg, backdrops: BACKDROPS, facade, facMenu, facName, setFac, facades: FACADES };
+    return { sharing,shareView,labels,chains,mode,modeOpen,modeNames,setMode,cover,wrap, loading, error, touched, interior, zoomStep, resetFrame, helpOpen, switchSide, side, dims, showMeasures, hint, flat, scenery, bgMenu, bgName, setBg, backdrops: BACKDROPS, facade, facMenu, facName, setFac, facades: FACADES };
   },
 };

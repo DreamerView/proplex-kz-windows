@@ -31,11 +31,33 @@ $shop = (bool)preg_match('#^/shop(?:/|$)#', (string)parse_url($_SERVER['REQUEST_
 $preview = (bool)preg_match('#^/window/([a-f0-9]{40})/?$#D', (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH), $match);
 if ($preview) {
     require_once __DIR__ . '/server/LiveSnapshot.php';
-    $model = \App\LiveSnapshot::read($match[1]);
+    $cover = \App\LiveSnapshot::coverPath($match[1]);
     header('Cache-Control: private, no-store');
     header('Referrer-Policy: no-referrer');
     header('X-Robots-Tag: noindex, nofollow, noarchive');
+    if (isset($_GET['cover'])) {
+        if (!$cover) { http_response_code(404); exit; }
+        header('Content-Type: image/jpeg');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: default-src 'none'");
+        header('Content-Length: '.filesize($cover));
+        readfile($cover);
+        exit;
+    }
+    $model = \App\LiveSnapshot::read($match[1]);
     if ($model === null) http_response_code(404);
+    else {
+        $info=json_decode($model,true);
+        $first=$info['items'][$info['start'] ?? 0] ?? $info;
+        $geo=$first['geometry'];
+        $title=$first['caption'] ?? 'Окно в интерьере';
+        $desc=($geo['outer']['w'] ?? $geo['width']).' × '.($geo['outer']['h'] ?? $geo['height']).' мм';
+        if (isset($info['items'])) $desc.=' · Изделий в заказе — '.count($info['items']);
+        $desc.=' · Живой вид с размерами и открыванием створок';
+        $esc=static fn($s)=>htmlspecialchars($s,ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
+        $host=strtolower($_SERVER['HTTP_HOST'] ?? '');
+        $url=preg_match('/^(?:[a-z0-9-]+\.)*proplex\.kz$/D',$host) ? 'https://'.$host.'/window/'.$match[1] : '';
+    }
 }
 ?><!doctype html>
 <html lang="ru">
@@ -46,6 +68,19 @@ if ($preview) {
 <?php if ($preview): ?>
   <meta name="description" content="Откройте 3D-модель. Поворачивайте окно, приближайте детали и открывайте створки.">
   <meta name="theme-color" content="#123e35">
+<?php if ($model !== null): ?>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Proplex Windows">
+  <meta property="og:title" content="<?= $esc($title) ?>">
+  <meta property="og:description" content="<?= $esc($desc) ?>">
+<?php if ($url && $cover): ?>
+  <meta property="og:url" content="<?= $esc($url) ?>">
+  <meta property="og:image" content="<?= $esc($url) ?>?cover=1">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="960">
+  <meta property="og:image:height" content="540">
+  <meta property="og:image:alt" content="<?= $esc($title) ?>">
+<?php endif; endif; ?>
 <?php endif; ?>
   <!-- Ярлык на главный экран телефона (кабинет сборщика / монтажника открывается как приложение) -->
   <link rel="manifest" href="<?= $v ?>/client/<?= $shop ? 'manifest-shop.json' : 'manifest.json' ?>">

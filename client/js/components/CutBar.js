@@ -120,22 +120,30 @@ export default {
         <span v-if="tiny.length" class="cbar__tiny">короткие по порядку: {{ tiny.join(' · ') }} мм</span>
       </div>
       <div v-else class="cbar__labels">
-        <span v-for="(l, i) in compactLabels" :key="i" class="cbar__lbl cbar__piece"
-              :class="{ 'cbar__lbl--free': l.free, 'is-remnant': l.free && bar.remnant, 'is-vert': l.vertical }"
-              :style="{ left: pct(l.x), width: pct(l.len) }" :title="l.title">
+        <button v-for="(l, i) in compactLabels" :key="i" type="button" class="cbar__lbl cbar__piece"
+                :class="{ 'cbar__lbl--free': l.free, 'is-remnant': l.free && bar.remnant, 'is-vert': l.vertical }"
+                :style="{ left: pct(l.x), width: pct(l.len) }" :title="l.title"
+                :aria-label="(l.free ? '' : '№' + (i + 1) + ' · ') + l.title"
+                :aria-pressed="isPicked(i + 1)" @click="pick(i + 1)" @keydown.esc="cancelPick">
           <b v-if="l.number">{{ l.number }}</b>
           <small v-else-if="l.index">№{{ l.index }}</small>
           <small v-if="l.caption">{{ l.caption }}</small>
-        </span>
+        </button>
       </div>
       <div v-if="!big && notes.length" class="cbar-notes" aria-label="Отрезки слева направо">
-        <span v-for="n in notes" :key="n.start">
-          <strong>{{ n.free ? n.description : '№' + n.start + (n.end > n.start ? '–' + n.end : '') }}</strong> <b>{{ n.text }} мм</b><template v-if="!n.free && n.description"> · {{ n.description }}</template>
-        </span>
+        <button v-for="n in notes" :key="n.start" type="button" title="Подсветить на хлысте" :aria-pressed="isPicked(n.start, n.end)"
+                @click="pick(n.start, n.end)" @keydown.esc="cancelPick">
+          <strong>{{ n.free ? n.description : '№' + n.start + (n.end > n.start ? '–' + n.end : '') }}</strong> <b>{{ n.end > n.start ? (n.end - n.start + 1) + ' × ' : '' }}{{ n.text }} мм</b><template v-if="!n.free && n.description"> · {{ n.description }}</template>
+        </button>
       </div>
     </div>
   `,
-  data: () => ({ id: 'cb' + (++seq), barWidth: 0 }),
+  data: () => ({ id: 'cb' + (++seq), barWidth: 0, picked: null }),
+  watch: {
+    bar() { this.picked = null; },
+    // После изменения ширины прежняя группа может поместиться прямо на хлысте.
+    barWidth() { this.picked = null; },
+  },
   mounted() {
     if (this.big) return;
     this.barWidth = this.$el.clientWidth;
@@ -176,7 +184,7 @@ export default {
     notes() {
       const out = [];
       this.compactLabels.forEach((l, i) => {
-        if (!l.note) return;
+        if (!l.note && !this.isPicked(i + 1)) return;
         const last = out[out.length - 1];
         if (!l.free && last && last.end === i && last.text === l.text && last.description === l.description) last.end++;
         else out.push({ start: i + 1, end: i + 1, text: l.text, description: l.description, free: l.free });
@@ -318,6 +326,18 @@ export default {
     },
   },
   methods: {
+    isPicked(start, end = start) {
+      return !!this.picked && this.picked.start <= end && start <= this.picked.end;
+    },
+    pick(start, end = start) {
+      this.picked = this.picked?.start === start && this.picked.end === end ? null : { start, end };
+    },
+    cancelPick(event) {
+      if (!this.picked) return;
+      event.stopPropagation();
+      event.preventDefault();
+      this.picked = null;
+    },
     /** Метка на отрезке: у группы одинаковых хлыстов — общее окно (или пусто, если окна разные). */
     shown(p) { return p.markShown !== undefined ? p.markShown : p.mark; },
     pct(v) { return (v / this.whip * 100) + '%'; },

@@ -79,3 +79,24 @@ for (const width of [0, 190, 310, 390, 740, 1024, 1325, 2400]) {
   });
 }
 console.log('Quick cut OK: compact lengths, labels, positions, remainders and repeated cuts');
+
+// Нажатие на подпись выделяет весь диапазон, на сам отрезок — только этот рез.
+const beforePick = JSON.stringify(narrow.layout);
+narrow.pick(2, 3);
+assert.deepEqual(seq.map((_,i) => narrow.isPicked(i+1)), [false,true,true,false,false]);
+narrow.pick(3);
+assert.ok(narrow.isPicked(2,3) && narrow.isPicked(3) && !narrow.isPicked(2));
+narrow.pick(3);
+assert.equal(narrow.picked, null);
+assert.equal(JSON.stringify(narrow.layout), beforePick);
+wide.pick(1);
+assert.equal(wide.notes.length, 1);
+assert.equal(wide.notes[0].description, 'Импост в створке · 90°');
+wide.pick(4);
+assert.equal(wide.notes[0].free, true);
+CutBar.watch.barWidth.call(wide);
+assert.deepEqual(wide.notes, []);
+wide.pick(2);
+CutBar.watch.bar.call(wide);
+assert.equal(wide.picked, null);
+console.log('Compact selection OK: range, individual cut, full caption and reset');

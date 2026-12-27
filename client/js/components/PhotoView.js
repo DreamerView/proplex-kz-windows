@@ -973,8 +973,11 @@ export default {
           specularIntensity: 0.8, envMapIntensity: 0.45,
         })));
         const pane = glassMats.get(key);
-        if (!glassColor(gl) && ['single','clear','triplex','lowe','mf'].includes(look) && !daylightPanes.has(pane)) {
-          const opacity = clear ? 0.09 : look === 'mf' ? 0.22 : 0.15;
+        if (['single','clear','triplex','lowe','mf'].includes(look) && !daylightPanes.has(pane)) {
+          // Светлый цвет образца в каталоге есть и у прозрачного СПО 4-16-4.
+          const {l,s} = pane.color.getHSL({});
+          const strong = glassColor(gl) && (l < 0.32 || s > 0.82);
+          const opacity = strong ? 0.29 : look === 'mf' ? 0.22 : ['single','clear'].includes(look) ? 0.085 : 0.15;
           daylightPanes.set(pane,{opacity, transmission:pane.transmission});
         }
         return pane;

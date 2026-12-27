@@ -21,13 +21,13 @@ export default {
       const kg=info.value.kg, reason=r.reason||(!p.product&&r.limit>0&&kg>r.limit?'Масса выше предела '+r.limit+' кг':'');
       return {...r,reason,disabled:!!r.disabled||!!reason};
     }).filter(r=>(!fits.value||!r.disabled)&&[r.label,r.sku,r.reason,r.detail].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())));
-    function show(){opened.value=true;query.value='';fits.value=false;focus.value=String(p.cells?.[0]?.path??'');nextTick(()=>dlg.value?.showModal())}
+    function show(path){opened.value=true;query.value='';fits.value=false;focus.value=String(p.cells?.find(c=>c.path===path)?.path??p.cells?.[0]?.path??'');nextTick(()=>dlg.value?.showModal())}
     function choose(row){if(!p.pending&&!row.disabled&&!p.locked)emit('choose',row.value)}
     return {dlg,opened,info,cell,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
   },
   template:`
     <div class="wb-fit-trigger">
-      <button type="button" class="btn btn--sm" @click="show">Подбор фурнитуры <span>↗</span></button>
+      <button type="button" class="btn btn--sm" @click="show()">Подбор фурнитуры <span>↗</span></button>
       <Teleport to="body"><dialog ref="dlg" class="wb-fit" aria-label="Подбор фурнитуры" @close="opened=false" @keydown.stop @click.stop @click.self="dlg.close()">
         <section v-if="opened" class="wb-fit-inner">
           <div class="wb-title"><div><strong>Подбор фурнитуры</strong><small>{{system}} · {{scope}}</small></div><button type="button" class="btn btn--sm" @click="dlg.close()">Готово</button></div>
@@ -58,8 +58,11 @@ export default {
               <div class="wb-pair"><span>Открывание</span><b>{{info.kind || '—'}}</b></div>
               <div class="wb-pair" v-if="info.side"><span>Петли</span><b>{{info.side}}</b></div>
               <div class="wb-pair" v-if="axis"><span>Паз</span><b>{{axis}} мм</b></div>
-              <div class="wb-pair" v-if="cell?.hw_kit&&!pending"><span>Деталей</span><b>{{cell.hw_kit.items?.length}}</b></div>
-              <slot/>
+              <slot :cell="cell"/>
+              <details class="wb-detail" v-if="cell?.hw_kit?.items?.length&&!pending" :open="product">
+                <summary>Состав створки №{{cell.sash.n}} · {{cell.hw_kit.items.length}} поз.</summary>
+                <div v-for="(it,i) in cell.hw_kit.items" :key="i"><span>{{it.name}}</span><span>{{it.sku||'—'}}</span><b>{{it.qty}} {{it.unit}}</b></div>
+              </details>
             </div>
           </div>
           <div class="wb-foot" role="status">{{pending?'Идёт пересчёт…':locked?'Только просмотр':'Выбор применяется сразу. Ограничения по каталогу проверяются при пересчёте.'}}</div>

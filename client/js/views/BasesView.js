@@ -401,16 +401,22 @@ export default {
     const needle=ref(''), dense=ref(true), section=ref('');
     try{dense.value=localStorage.getItem('bases.compact')!=='no'}catch{}
     function switchDensity(){dense.value=!dense.value;try{localStorage.setItem('bases.compact',dense.value?'yes':'no')}catch{}}
+    const normalizeSearch=value=>value.toLowerCase().replace(/ё/g,'е')
+      .replace(/проплекс/g,'proplex').replace(/века/g,'veka').replace(/рехау/g,'rehau').replace(/функе/g,'funke')
+      .replace(/оптима/g,'optima').replace(/комфорт/g,'comfort').replace(/премиум/g,'premium').replace(/базис/g,'basis')
+      .replace(/ал[ -]?хаус|al[ -]?hause?/g,'alhause').replace(/д['’ ]?оро|d['’ ]?oro/g,'doro')
+      .replace(/агб/g,'agb').replace(/футурусс?|futuruss?/g,'futurus').replace(/рото/g,'roto')
+      .replace(/пвх/g,'pvc').replace(/алюминий/g,'alu').replace(/[-–—/]+/g,' ').trim();
     const found=computed(()=>{
-      const words=needle.value.toLowerCase().trim().split(/\s+/);
-      const fits=(brand,s={})=>{const text=[brand,s.name,s.code,s.depth_mm,s.kind==='door'?'дверь':s.kind==='facade'?'фасад':'',s.material==='alu'?'алюминий':s.material==='pvc'?'пвх':''].join(' ').toLowerCase();return words.every(w=>text.includes(w))};
+      const words=normalizeSearch(needle.value).split(/\s+/);
+      const fits=(brand,s={})=>{const text=normalizeSearch([brand,s.name,s.code,s.depth_mm,s.kind==='door'?'дверь':s.kind==='facade'?'фасад':'',s.material==='alu'?'алюминий':s.material==='pvc'?'пвх':''].join(' '));return words.every(w=>text.includes(w))};
       const profile=tree.value.profile.map(b=>({...b,systems:b.systems.filter(s=>fits(b.name,s))})).filter(b=>b.systems.length||fits(b.name));
       const hardware=tree.value.hardware.filter(b=>fits(b.name)||(b.sets||[]).some(h=>fits(b.name,h)));
       const bare=tree.value.no_brand||{};
       return {profile,hardware,no_brand:{systems:(bare.systems||[]).filter(s=>fits('без бренда',s)),sets:(bare.sets||[]).filter(s=>fits('без бренда',s))}};
     });
     function unfold(on){if(!on)needle.value='';for(const b of tree.value.profile)open[b.id]=on}
-    function openMatch(){const r=found.value,s=r.profile.find(b=>b.systems.length)?.systems[0]||r.no_brand.systems[0];if(s)pickSys(s.id);else if(r.hardware.length)pickHw(r.hardware[0].id)}
+    function openMatch(){const r=found.value,s=r.profile.find(b=>b.systems.length)?.systems[0]||r.no_brand.systems[0];if(s)pickSys(s.id);else if(r.hardware.length)pickHw(r.hardware[0].id);else if(r.no_brand.sets.length)pickHw(0)}
     const aluminum = computed(() => base.value?.system?.material === 'alu');
     const facade = computed(()=>aluminum.value&&base.value?.system?.kind==='facade');
     const facadeParts = computed(()=>(base.value?.profiles||[]).flatMap(g=>g.items.filter(a=>+a.active).map(a=>({sku:a.sku,role:g.role,dims:a.dims}))));

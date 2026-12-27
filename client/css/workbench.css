@@ -84,7 +84,12 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .wb-eng tr:hover td{background:#f4faff}
 .wb-total{display:flex;gap:12px;flex-wrap:wrap;background:#e4f4f3;color:#005d56;padding:10px;border-radius:6px;margin:8px 0}
 .wb-eng li{margin:5px 0}
-@media(min-width:901px){.wb-dense{grid-template-columns:238px minmax(0,1fr);gap:10px}}
+.wb-fit .wb-detail{padding:6px 10px;font-size:12px}
+.wb-fit .wb-detail summary{font-weight:600;cursor:pointer;color:#16588a;padding:4px 0}
+.wb-fit .wb-detail>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(68px,27%) auto;gap:6px;border-bottom:1px solid #e0e7ed;padding:4px 0;overflow-wrap:anywhere}
+.wb-fit .wb-detail>div span:nth-child(2){color:#40628b}
+.wb-fit .grip-quick{margin:6px 10px;flex-wrap:wrap;justify-content:flex-start}
+@media(min-width:901px){.wb-bases .bases__tree{top:68px;max-height:calc(100dvh - 85px)}.wb-dense{grid-template-columns:238px minmax(0,1fr);gap:10px}}
 @media(max-width:900px){.wb-dense .bases__tree{position:static;max-height:32vh}}
 @media(max-width:680px){
 .wb-fit .wb-title{padding:8px}.wb-fit .wb-title>div{flex:1}.wb-fit .wb-title strong{font-size:14px}

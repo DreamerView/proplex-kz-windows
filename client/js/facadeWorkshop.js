@@ -1,3 +1,4 @@
+import {walls} from './facadeSections.js';
 // Учебная параметрическая геометрия. Единицы модели условные, НЕ размеры реза.
 // Числа и артикулы расчёта остаются в Engine, справочнике и результатах расчёта.
 export const parts = {
@@ -32,7 +33,7 @@ export const sources = [
 export function realParts(geo,cuts,extras,code) {
   const bars=geo?.facade_bars||[], list=(role)=>[...new Set([
     ...bars.flatMap(b=>role==='frame'&&b.dir==='v'?[b.sku]:role==='mullion'&&b.dir==='h'?[b.sku]:role==='fac_press'?[b.press_sku]:role==='fac_cap'?[b.cap_sku]:[]),
-    ...(cuts||[]).filter(c=>c.role===role).map(c=>c.sku)
+    ...(bars.length?[]:cuts||[]).filter(c=>c.role===role).map(c=>c.sku)
   ].filter(Boolean))];
   const rails=list('mullion');
   return {post:list('frame'),rail:rails,press:list('fac_press'),cap:list('fac_cap'),
@@ -46,10 +47,21 @@ export const jointLabels={'4001':'Сухарь GF50.4001 · 90°','5507':'Montic
 
 // Каждый примитив — параллелепипед. Полые профили состоят из стенок,
 // а не из сплошного бруска; разнос деталей контролируется только видом.
-export function scene(id, {explode=0, through='v', joint='4001'}={}) {
+export function scene(id, {explode=0, through='v', joint='4001', profiles={}}={}) {
   const boxes=[],e=Math.max(0,Math.min(1,Number(explode)||0));
   const box=(key,x,y,z,w,d,h,dx=0,dy=0,dz=0)=>boxes.push({key,x:x+dx*e,y:y+dy*e,z:z+dz*e,w,d,h});
+  const back=profiles.post?profiles.post.depth*.56:44;
   const tube=(key,x,y,z,w,d,h,dir='v',dx=0,dy=0,dz=0)=>{
+    const spec=profiles[key];
+    if(spec && dir!=='d'){
+      const scale=(dir==='v'?w:h)/spec.width;
+      for(const wall of walls(spec)){
+        const u=wall.x*scale,v=wall.y*scale,b=wall.w*scale,r=wall.d*scale;
+        if(dir==='v')box(key,x+u,y+v,z,b,r,h,dx,dy,dz);
+        else box(key,x,y+v,z+u,w,r,b,dx,dy,dz);
+      }
+      return;
+    }
     const t=3;
     if(dir==='v'){box(key,x,y,z,t,d,h,dx,dy,dz);box(key,x+w-t,y,z,t,d,h,dx,dy,dz);box(key,x+t,y,z,w-2*t,t,h,dx,dy,dz);box(key,x+t,y+d-t,z,w-2*t,t,h,dx,dy,dz);}
     else if(dir==='d'){box(key,x,y,z,w,d,t,dx,dy,dz);box(key,x,y,z+h-t,w,d,t,dx,dy,dz);box(key,x,y,z+t,t,d,h-2*t,dx,dy,dz);box(key,x+w-t,y,z+t,t,d,h-2*t,dx,dy,dz);}
@@ -57,23 +69,23 @@ export function scene(id, {explode=0, through='v', joint='4001'}={}) {
   };
   const post=(z=0,h=220)=>tube('post',-14,0,z,28,44,h);
   const rail=(x=-140,w=126,z=98,dx=0,dz=0)=>tube('rail',x,4,z,w,40,25,'h',dx,0,dz);
-  const connector=(side=1,z=104)=>{const x=side>0?10:-28;box('joint',x,10,z,18,joint==='4001'?22:10,joint==='4001'?13:8,side*23,-8,0);box('screw',side>0?11:-15,16,z+4,4,4,5,side*23,-12,10);};
+  const connector=(side=1,z=104)=>{if(!joint)return;const x=side>0?10:-28,limit=profiles.rail?profiles.rail.depth*.5-9:22;box('joint',x,12,z,18,Math.min(limit,joint==='4001'?22:10),joint==='4001'?13:8,side*23,-8,0);box('screw',side>0?11:-15,16,z+4,4,4,5,side*23,-12,10);};
   const pane=(x,z,w,h)=>{box('glass',x,-12,z,w,5,h,0,-30,0);box('glass',x,-23,z,w,5,h,0,-30,0);box('seal',x,-17,z,w,3,3,0,-30,0);box('seal',x,-17,z+h-3,w,3,3,0,-30,0);};
   const coverings=(z,h)=>{for(const x of [-14,10]){box('seal',x,-5,z,4,5,h,0,-8,0);box('seal',x,-28,z,4,5,h,0,-45,0);}box('thermal',-4,-26,z,8,26,h,0,-14,0);box('press',-14,-34,z,28,5,h,0,-64,0);for(let a=z+12;a<z+h;a+=47)box('screw',-2,-33,a,4,4,4,0,-78,0);box('cap',-15,-43,z,30,5,h,0,-100,0);box('cap',-15,-38,z,3,5,h,0,-100,0);box('cap',12,-38,z,3,5,h,0,-100,0);};
   const cross=()=>{if(through==='h'){tube('rail',-140,4,98,280,40,25,'h');post(0,98);post(123,97);box('joint',-9,11,91,18,21,39,0,-20,0);}else{post();rail(-140,126,98,-25);rail(14,126,98,25);connector(-1);connector(1);}};
   if(id==='assembly'||id==='intersection'){cross();if(id==='assembly'){pane(-130,128,114,82);pane(16,128,114,82);box('block',-65,-5,123,30,22,5,0,-10,0);box('block',48,-5,123,30,22,5,0,-10,0);coverings(4,212);}}
-  else if(id==='splice'){tube('post',-14,0,0,28,44,100);tube('post',-14,0,108,28,44,101,'v',0,0,40);box('sleeve',-10,4,66,20,34,76,0,-23,0);box('screw',-13,16,83,6,6,6,-20,0,0);box('screw',10,16,128,6,6,6,20,0,40);}
+  else if(id==='splice'){tube('post',-14,0,0,28,44,100);tube('post',-14,0,108,28,44,101,'v',0,0,40);box('sleeve',-10,15,66,20,back-18,76,0,-23,0);box('screw',-13,16,83,6,6,6,-20,0,0);box('screw',10,16,128,6,6,6,20,0,40);}
   else if(id==='glazing'){post(0,180);pane(-112,8,100,164);pane(12,8,100,164);coverings(0,180);}
   else if(id==='support'){rail(-115,230,24);pane(-100,55,200,120);box('block',-72,-10,49,35,26,6,0,-12,0);box('block',38,-10,49,35,26,6,0,-12,0);}
   else if(id==='drainage'){post();rail(-140,126,98);pane(-130,128,114,82);box('seal',-140,-5,123,126,5,4);box('press',-140,-28,98,126,5,25,0,-30,0);box('drain',-120,-13,124,108,3,3,0,-8,0);box('drain',-12,-13,42,3,3,85,0,-8,0);box('drain',-12,-30,42,3,20,3,0,-8,0);}
   else if(['head','sill','slab','jamb'].includes(id)){
     const head=id==='head',sill=id==='sill',jamb=id==='jamb',z=head?185:sill?12:94;
     post(head?0:sill?22:0,head?180:sill?185:220);
-    box('building',jamb?40:-100,48,head?206:sill?-18:78,jamb?65:200,72,jamb?220:head||sill?24:42);
-    box('bracket',-35,32,z,70,42,6,0,10,0);box('bracket',-35,32,z-22,8,42,22,0,10,0);
-    box('screw',-24,60,z+6,8,8,8,0,10,20);box('screw',18,60,z+6,8,8,8,0,10,20);
-    box('membrane',jamb?15:-48,-3,jamb?0:head?190:sill?4:120,jamb?25:96,54,jamb?220:5,0,-22,0);
-  } else if(id==='corner'){post();rail(-125,111,98);tube('rail',-14,44,98,28,100,25,'d',0,20,0);pane(-120,130,108,78);box('glass',8,44,130,5,105,78,20,0,0);connector(-1);box('seal',-14,-5,0,4,5,220,0,-8,0);}
+    box('building',jamb?40:-100,back+4,head?206:sill?-18:78,jamb?65:200,72,jamb?220:head||sill?24:42);
+    box('bracket',-35,back-12,z,70,42,6,0,10,0);box('bracket',-35,back-12,z-22,8,42,22,0,10,0);
+    box('screw',-24,back+16,z+6,8,8,8,0,10,20);box('screw',18,back+16,z+6,8,8,8,0,10,20);
+    box('membrane',jamb?15:-48,-3,jamb?0:head?190:sill?4:120,jamb?25:96,back+10,jamb?220:5,0,-22,0);
+  } else if(id==='corner'){post();rail(-125,111,98);tube('rail',-14,back,98,28,100,25,'d',0,20,0);pane(-120,130,108,78);box('glass',8,back,130,5,105,78,20,0,0);connector(-1);box('seal',-14,-5,0,4,5,220,0,-8,0);}
   else if(id==='opening'){tube('post',-116,0,0,28,44,220);tube('post',88,0,0,28,44,220);rail(-88,176,195);rail(-88,176,0);for(const x of [-82,72])tube('insert',x,-12,28,10,30,163,'v',0,-25,0);for(const z of [28,181])tube('insert',-72,-12,z,144,30,10,'h',0,-25,0);pane(-70,40,140,138);}
   return boxes;
 }
@@ -88,9 +100,10 @@ export function projectScene(boxes,{yaw=35,pitch=20,hidden=[],focus=''}={}) {
     if(hidden.includes(q.key))continue;
     const {x,y,z,w,d,h}=q, v=[[x,y,z],[x+w,y,z],[x+w,y+d,z],[x,y+d,z],[x,y,z+h],[x+w,y,z+h],[x+w,y+d,z+h],[x,y+d,z+h]].map(k=>p(...k));
     vertices.push(...v);
-    for(const [idx,shade] of [[[0,1,5,4],.82],[[1,2,6,5],.92],[[2,3,7,6],.82],[[3,0,4,7],.72],[[0,1,2,3],.65],[[4,5,6,7],1.13]]){
-      const points=idx.map(i=>v[i]),c=parts[q.key][1],rgb=[1,3,5].map(i=>Math.max(0,Math.min(255,Math.round(parseInt(c.slice(i,i+2),16)*shade))));
-      faces.push({key:q.key,points,depth:points.reduce((s,x)=>s+x[2],0)/4,color:focus===q.key?'#d28737':'rgb('+rgb.join(',')+')',dim:!!focus&&focus!==q.key});
+    for(const [idx,shade,visible] of [[[0,1,5,4],.82,ca*cb],[[1,2,6,5],.92,-sa*cb],[[2,3,7,6],.82,-ca*cb],[[3,0,4,7],.72,sa*cb],[[0,1,2,3],.65,-sb],[[4,5,6,7],1.13,sb]]){
+      if(visible<1e-8)continue;
+      const points=idx.map(i=>v[i]),c=parts[q.key][1],rgb=[1,3,5].map(i=>Math.max(0,Math.min(255,Math.round((focus===q.key?[227,153,67][(i-1)/2]:parseInt(c.slice(i,i+2),16))*shade))));
+      faces.push({key:q.key,points,depth:points.reduce((s,x)=>s+x[2],0)/4,rgb,color:'rgb('+rgb.join(',')+')',dim:!!focus&&focus!==q.key});
     }
   }
   faces.sort((a,b)=>b.depth-a.depth);

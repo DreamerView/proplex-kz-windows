@@ -392,7 +392,7 @@ export default {
     const term = ref('');
     const aluminum = computed(() => base.value?.system?.material === 'alu');
     const facade = computed(()=>aluminum.value&&base.value?.system?.kind==='facade');
-    const facadeParts = computed(()=>(base.value?.profiles||[]).flatMap(g=>g.items.filter(a=>+a.active).map(a=>({sku:a.sku,role:g.role}))));
+    const facadeParts = computed(()=>(base.value?.profiles||[]).flatMap(g=>g.items.filter(a=>+a.active).map(a=>({sku:a.sku,role:g.role,dims:a.dims}))));
     const systemTabs = computed(() => Object.fromEntries(Object.entries(TABS)
       .filter(([k]) => k==='facade'?facade.value:k==='reinf'?!aluminum.value:!facade.value||!['openings','hardware'].includes(k))
       .map(([k,v])=>[k,facade.value?({profiles:'Стойки и ригели',glass:'Заполнения и остекление',addons:'Соединители и доборы'}[k]||v):v])));

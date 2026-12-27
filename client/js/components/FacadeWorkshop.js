@@ -1,3 +1,6 @@
+import {profileSpec,profileSegment,placement} from '../facadeSections.js';
+import {dimensionEnd,makeBuffer,pick,raster} from '../facadeRaster.js';
+const buffers=new WeakMap();
 import {nodes,parts,sources,scene,projectScene,realParts,jointOptions,jointLabels} from '../facadeWorkshop.js';
 import {sections} from '../catalogSections.js';
 
@@ -5,7 +8,7 @@ export default {
   name:'FacadeWorkshop',
   props:{code:String,name:String,geo:Object,cuts:Array,extras:Object,locked:Boolean,pending:Boolean,thickness:String,reference:Boolean},
   emits:['navigate','choose'],
-  data(){return {nodes,parts,sources,jointLabels,active:'assembly',mode:'exploded',explode:0.65,yaw:35,pitch:20,focal:'',hidden:[],through:'v',previewJoint:'4001',drag:null,actualSku:'',illustration:false,playing:false,frameId:0};},
+  data(){return {nodes,parts,sources,jointLabels,active:'assembly',mode:'exploded',explode:0.65,yaw:35,pitch:20,focal:'',hidden:[],through:'v',previewJoint:'4001',drag:null,selected:{},detail:'node',detailYaw:28,detailPitch:38,illustration:false,playing:false,frameId:0};},
   computed:{
     current(){return nodes.find(x=>x.id===this.active)||nodes[0]},
     groups(){return [...new Set(nodes.map(x=>x.group))]},
@@ -13,24 +16,50 @@ export default {
     options(){return jointOptions(this.actual.rail)},
     gf(){return this.code==='GF50-STD'},
     chosenJoint(){return this.extras?.gf50_joint||''},
-    modelJoint(){return this.gf&&this.options.includes(this.chosenJoint)?this.chosenJoint:this.previewJoint},
-    modelBoxes(){return scene(this.active,{explode:this.mode==='assembled'?0:this.explode,through:this.through,joint:this.modelJoint})},
+    modelJoint(){
+      if(!this.gf)return this.previewJoint;
+      if(this.reference)return jointOptions([this.skuFor('rail')]).includes(this.previewJoint)?this.previewJoint:'';
+      return this.options.includes(this.chosenJoint)?this.chosenJoint:'';
+    },
+    profiles(){
+      const bars=this.geo?.facade_bars, list=bars?.length?bars:(this.cuts||[]);
+      const get=k=>{
+        const sku=this.skuFor(k);
+        return profileSpec(this.code,k,sku,list.filter(b=>b.sku===sku).map(b=>b.dims));
+      };
+      return {post:get('post'),rail:get('rail')};
+    },
+    profile(){return this.profiles[this.focal]},
+    position(){return this.pending?null:placement(this.geo?.facade_bars,this.focal,this.sku)},
+    conflict(){return !this.profile && !!profileSpec(this.code,this.focal,this.sku)},
+    solo(){return !!this.profile&&this.detail!=='node'},
+    modelBoxes(){return scene(this.active,{explode:this.mode==='assembled'?0:this.explode,through:this.through,joint:this.modelJoint,profiles:this.profiles})},
     visibleKeys(){return this.current.keys.filter(k=>this.modelBoxes.some(q=>q.key===k))},
-    model(){return projectScene(this.modelBoxes,{yaw:this.yaw,pitch:this.pitch,focus:this.focal,hidden:this.hidden})},
+    model(){
+      if(this.solo)return projectScene(profileSegment(this.profile),this.detail==='end'
+        ? {yaw:this.focal==='rail'?90:0,pitch:90} : {yaw:this.detailYaw,pitch:this.detailPitch});
+      return projectScene(this.modelBoxes,{yaw:this.yaw,pitch:this.pitch,focus:this.focal,hidden:this.hidden});
+    },
     skuList(){return this.actual[this.focal]||[]},
-    sku(){return this.skuList.includes(this.actualSku)?this.actualSku:this.skuList[0]},
+    sku(){return this.skuFor(this.focal)},
     section(){return this.sku?(sections.get(this.sku.toUpperCase())||sections.get(this.sku.replace(/-L[\d.]+$/,''))):null}
   },
   watch:{
     model(){this.$nextTick(this.draw)},
     illustration(on){if(!on)this.$nextTick(this.draw)},
-    code(){this.resetNode('assembly')},
-    through(){this.focal='';this.hidden=[];this.actualSku=''},
+    code(){this.selected={};this.resetNode('assembly')},
+    profile(p){if(!p)this.detail='node'},
+    through(){this.focal='';this.hidden=[];this.detail='node'},
   },
   mounted(){this.draw()},
   beforeUnmount(){this.stopAssembly()},
   methods:{
-    resetNode(id){this.active=id;this.focal='';this.hidden=[];this.actualSku='';this.previewJoint='4001';this.through='v';this.illustration=false;this.resetView()},
+    skuFor(key){
+      const list=this.actual[key]||[];
+      return list.includes(this.selected[key])?this.selected[key]:list[0];
+    },
+    setDetail(value){this.stopAssembly();this.detail=value;this.detailYaw=28;this.detailPitch=38},
+    resetNode(id){this.active=id;this.focal='';this.hidden=[];this.detail='node';this.previewJoint='4001';this.through='v';this.illustration=false;this.resetView()},
     resetView(){this.stopAssembly();this.yaw=35;this.pitch=20;this.mode='exploded';this.explode=.65},
     stopAssembly(){if(this.frameId)cancelAnimationFrame(this.frameId);this.frameId=0;this.playing=false},
     playAssembly(){
@@ -42,29 +71,63 @@ export default {
         if(p<1)this.frameId=requestAnimationFrame(tick);else{this.frameId=0;this.playing=false;this.mode='assembled';}};
       this.frameId=requestAnimationFrame(tick);
     },
-    highlight(key){this.focal=this.focal===key?'':key;this.hidden=this.hidden.filter(k=>k!==key);this.actualSku=''},
+    highlight(key){
+      this.stopAssembly();this.illustration=false;
+      this.focal=this.focal===key?'':key;
+      this.hidden=this.hidden.filter(k=>k!==key);
+      this.detail='node';
+    },
     toggle(key){this.hidden=this.hidden.includes(key)?this.hidden.filter(k=>k!==key):[...this.hidden,key];if(this.hidden.includes(this.focal))this.focal=''},
-    start(e){if(e.button!==0)return;this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:this.yaw,pitch:this.pitch};e.currentTarget.setPointerCapture(e.pointerId)},
-    move(e){if(!this.drag||this.drag.id!==e.pointerId)return;this.yaw=Math.max(-180,Math.min(180,this.drag.yaw+(e.clientX-this.drag.x)*.6));this.pitch=Math.max(-45,Math.min(65,this.drag.pitch+(e.clientY-this.drag.y)*.5))},
+    start(e){
+      if(e.button!==0||this.drag||this.detail==='end')return;
+      this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:this.solo?this.detailYaw:this.yaw,pitch:this.solo?this.detailPitch:this.pitch};
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    move(e){
+      const d=this.drag;if(!d||d.id!==e.pointerId)return;
+      const dx=e.clientX-d.x,dy=e.clientY-d.y;
+      if(!d.moved&&Math.hypot(dx,dy)<4)return;
+      d.moved=true;
+      const yaw=Math.max(-180,Math.min(180,d.yaw+dx*.6)),pitch=Math.max(-45,Math.min(80,d.pitch+dy*.5));
+      if(this.solo){this.detailYaw=yaw;this.detailPitch=pitch}
+      else{this.yaw=yaw;this.pitch=pitch}
+    },
+    finish(e){
+      if(this.drag?.id!==e.pointerId)return;
+      this.move(e);
+      if(!this.drag.moved&&!this.solo){
+        const c=e.currentTarget,key=pick(buffers.get(c)?.buffer,c.getBoundingClientRect(),e.clientX,e.clientY);
+        if(this.visibleKeys.includes(key))this.highlight(key);
+        else if(!key)this.focal='';
+      }
+      this.stop();
+    },
     stop(){this.drag=null},
     changeJoint(v){if(!this.locked&&!this.pending&&this.gf&&(v===''||this.options.includes(v)))this.$emit('choose','gf50_joint',v)},
     draw(){
       const c=this.$refs.model;if(!c)return;
       const ctx=c.getContext('2d');if(!ctx)return;
-      const w=c.width,h=c.height,{faces,bounds}=this.model,[x0,y0,x1,y1]=bounds,scale=Math.min((w-104)/Math.max(1,x1-x0),(h-104)/Math.max(1,y1-y0));
-      ctx.clearRect(0,0,w,h);
-      const bg=ctx.createLinearGradient(0,0,0,h);bg.addColorStop(0,'#f7fafc');bg.addColorStop(1,'#e7edf1');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
-      ctx.strokeStyle='#dfe6eb';ctx.lineWidth=1;for(let y=32;y<h;y+=32){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}
-      const offX=(w-(x1-x0)*scale)/2-x0*scale,offY=(h-(y1-y0)*scale)/2-y0*scale;
-      ctx.lineJoin='round';ctx.lineWidth=1;
-      for(const f of faces){ctx.beginPath();for(let i=0;i<f.points.length;i++){const [x,y]=f.points[i];ctx[i?'lineTo':'moveTo'](x*scale+offX,y*scale+offY)}ctx.closePath();
-        ctx.globalAlpha=f.dim ? 0.25 : 1;ctx.fillStyle=f.color;ctx.fill();ctx.strokeStyle=f.key==='glass'?'#528ba3':'#526575';ctx.stroke();}
-      ctx.globalAlpha=1;
-      if(!faces.length){ctx.fillStyle='#506576';ctx.font='22px sans-serif';ctx.textAlign='center';ctx.fillText('Все детали скрыты',w/2,h/2);ctx.textAlign='start';}
+      const w=c.width,h=c.height;
+      if(!buffers.has(c)){
+        const frame=ctx.createImageData(w,h);
+        buffers.set(c,{frame,buffer:makeBuffer(w,h)});
+      }
+      const {frame,buffer}=buffers.get(c);
+      frame.data.fill(0);
+      const end=this.solo&&this.detail==='end';
+      const rect=raster(this.model,buffer,frame.data,end);
+      ctx.putImageData(frame,0,0);
+      if(end)dimensionEnd(ctx,rect,this.profile);
+      if(!this.model.faces.length){ctx.fillStyle='#506576';ctx.font='22px sans-serif';ctx.textAlign='center';ctx.fillText('Все детали скрыты',w/2,h/2);ctx.textAlign='start';}
     }
   },
   template:`
     <section class="fac-workshop" aria-label="Атлас фасадных узлов">
+      <select class="fac-node-select" aria-label="Узел фасада" :value="active" @change="resetNode($event.target.value)">
+        <optgroup v-for="g in groups" :key="g" :label="g">
+          <option v-for="n in nodes.filter(x=>x.group===g)" :key="n.id" :value="n.id">{{n.title}}</option>
+        </optgroup>
+      </select>
       <nav class="fac-nav" aria-label="Узлы фасада">
         <template v-for="g in groups" :key="g"><b>{{g}}</b>
           <button v-for="n in nodes.filter(x=>x.group===g)" :key="n.id" type="button" :aria-pressed="active===n.id" @click="resetNode(n.id)">{{n.title}}</button>
@@ -72,13 +135,39 @@ export default {
       </nav>
       <div class="fac-body">
         <div class="fac-title"><h3>{{current.title}}</h3><span>{{name || code || 'Стоечно-ригельный фасад'}}</span></div>
-        <div class="fac-view" v-if="!illustration">
-          <canvas ref="model" width="1000" height="580" role="img" :aria-label="current.title+' — условная объёмная схема, без масштаба'" @pointerdown="start" @pointermove="move" @pointerup="stop" @pointercancel="stop" @lostpointercapture="stop"></canvas>
-          <span class="fac-viewnote">Учебная 3D-схема · не чертёж для изготовления</span>
+        <div v-if="!illustration" class="fac-stage" :class="{'fac-stage-split':skuList.length}">
+          <div class="fac-view">
+            <canvas ref="model" width="1200" height="696" role="img" :aria-label="solo?sku+(detail==='end'?' — вид с торца':' — объёмная схема'):current.title+' — условная объёмная схема'" :class="{'fac-end':detail==='end'}" @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="stop" @lostpointercapture="stop"></canvas>
+            <span class="fac-viewnote">{{solo?(detail==='end'?'Вид с торца · '+sku:'Вращайте профиль мышью или пальцем'):'Нажмите на деталь · Потяните для поворота'}} · Схема для ознакомления</span>
+          </div>
+          <aside v-if="skuList.length" class="fac-section">
+            <div class="fac-section-title"><b>{{parts[focal][0]}}</b><button class="btn btn--sm btn--ghost" type="button" aria-label="Снять выделение" @click="highlight(focal)">×</button></div>
+            <label>{{reference?'Артикул системы':focal==='joint'?'Выбранный соединитель':'Артикул из расчёта'}}
+              <select v-if="skuList.length>1" :value="sku" @change="selected[focal]=$event.target.value"><option v-for="s in skuList" :key="s" :value="s">{{s}}</option></select>
+              <strong v-else>{{sku}}</strong>
+            </label>
+            <template v-if="profile">
+              <b>{{profile.width}} × {{profile.depth}} мм</b>
+              <div class="fac-choice" role="group" aria-label="Вид профиля">
+                <button v-for="(title,v) in {node:'Узел',solid:'Профиль 3D',end:'Торец'}" :key="v" type="button" :aria-pressed="detail===v" @click="setDetail(v)">{{title}}</button>
+              </div>
+            </template>
+            <small v-if="conflict" role="alert">Габарит расходится с каталогом. Проверьте размеры в базе. Показана общая схема.</small>
+            <img v-if="section" :src="'data:image/webp;base64,'+section[1]" :alt="'Каталожное сечение '+sku">
+            <small>{{section?section[0]:'Каталожное сечение для этого артикула не найдено.'}}</small>
+            <details v-if="position" class="fac-position">
+              <summary>Где в изделии · {{position.count}} шт.</summary>
+              <svg :viewBox="position.viewBox" width="100%" height="132" role="img" :aria-label="'Расположение '+sku+' в изделии'">
+                <rect v-for="(r,i) in position.rows" :key="i" :x="r.x" :y="r.y" :width="r.w" :height="r.h"
+                  :fill="r.selected?'#cb6617':'#afc3d3'" :stroke="r.selected?'#b85709':'#8ba4b7'" vector-effect="non-scaling-stroke" :stroke-width="r.selected?1.5:0.5"/>
+              </svg>
+            </details>
+            <small v-if="profile">Габарит с выступом. Стенки и пазы показаны упрощённо. Выбор здесь меняет только вид.</small>
+          </aside>
         </div>
         <figure class="fac-photo" v-else><img src="/client/img/facade/exploded-overview.png" alt="Художественная разнесённая иллюстрация слоёв стоечно-ригельного фасада" width="1536" height="1024" loading="lazy"><figcaption>Обобщённая иллюстрация, не конкретная серия и не карта сборки.</figcaption></figure>
-        <button v-if="active==='assembly'" type="button" class="btn btn--sm btn--ghost" :aria-pressed="illustration" @click="stopAssembly();illustration=!illustration">{{illustration?'К управляемой 3D-модели':'Объёмная иллюстрация слоёв'}}</button>
-        <div class="fac-controls" v-if="!illustration">
+        <button v-if="active==='assembly'&&!solo" type="button" class="btn btn--sm btn--ghost" :aria-pressed="illustration" @click="stopAssembly();illustration=!illustration">{{illustration?'К управляемой 3D-модели':'Объёмная иллюстрация слоёв'}}</button>
+        <div class="fac-controls" v-if="!illustration&&!solo">
           <div class="seg seg--xs" role="group" aria-label="Вид узла">
             <button type="button" :class="{'is-active':mode==='assembled'}" @click="stopAssembly();mode='assembled'">Собранный</button>
             <button type="button" :class="{'is-active':mode==='exploded'}" @click="stopAssembly();mode='exploded';explode=explode||.65">Разборка</button>
@@ -87,23 +176,26 @@ export default {
           <button type="button" class="btn btn--sm btn--ghost" @click="resetView">Вписать / сбросить</button>
           <label v-if="mode==='exploded'">Разнос деталей <input aria-label="Разнос деталей" type="range" min="0" max="1" step=".05" v-model.number="explode" @input="stopAssembly"></label>
           <label>Поворот <input aria-label="Поворот модели" type="range" min="-180" max="180" v-model.number="yaw"></label>
-          <label>Наклон <input aria-label="Наклон модели" type="range" min="-45" max="65" v-model.number="pitch"></label>
+          <label>Наклон <input aria-label="Наклон модели" type="range" min="-45" max="80" v-model.number="pitch"></label>
         </div>
-        <p class="fac-description">{{current.detail}}</p>
-        <div v-if="!illustration && ['assembly','intersection'].includes(active)" class="fac-preview">
+        <div v-if="solo&&detail==='solid'" class="fac-controls">
+          <button type="button" class="btn btn--sm btn--ghost" @click="setDetail('solid')">Сбросить вид</button>
+          <label>Поворот <input aria-label="Поворот профиля" type="range" min="-180" max="180" v-model.number="detailYaw"></label>
+          <label>Наклон <input aria-label="Наклон профиля" type="range" min="-45" max="80" v-model.number="detailPitch"></label>
+        </div>
+        <p v-if="!solo" class="fac-description">{{current.detail}}</p>
+        <div v-if="!illustration && !solo && ['assembly','intersection'].includes(active)" class="fac-preview">
           <label>Сквозной профиль · только на модели <select v-model="through"><option value="v">Стойка</option><option value="h">Ригель (крепление стойки отдельно)</option></select></label>
           <label v-if="through==='v' && !gf">Показать принцип соединения <select v-model="previewJoint"><option value="4001">Сухарь</option><option value="5507">Кнопка</option></select></label>
         </div>
+        <small v-if="gf&&!illustration&&!solo&&through==='v'&&['assembly','intersection','corner'].includes(active)">
+          {{reference&&modelJoint?'Пример крепления · '+jointLabels[modelJoint]:modelJoint?'В расчёте · '+jointLabels[modelJoint]:'Соединитель не показан. Проверьте совместимость и выбор крепления.'}}
+        </small>
         <div class="fac-legend" aria-label="Детали узла">
           <div v-for="k in visibleKeys" :key="k" class="fac-part" :class="{'fac-part-active':focal===k,'fac-part-hidden':hidden.includes(k)}">
-            <button type="button" :aria-pressed="focal===k" @click="highlight(k)"><i :style="{background:parts[k][1]}"></i><span>{{parts[k][0]}} <small v-if="actual[k]?.length">{{actual[k].join(' · ')}}</small></span></button>
+            <button type="button" :aria-pressed="focal===k" @click="highlight(k)"><i :style="{background:parts[k][1]}"></i><span>{{parts[k][0]}} <small v-if="actual[k]?.length">{{skuFor(k)}}{{actual[k].length>1?' · ещё '+(actual[k].length-1):''}}</small></span></button>
             <label :title="(hidden.includes(k)?'Показать ':'Скрыть ')+parts[k][0]"><input type="checkbox" :aria-label="'Показать '+parts[k][0]" :checked="!hidden.includes(k)" @change="toggle(k)"></label>
           </div>
-        </div>
-        <div v-if="skuList.length" class="fac-section">
-          <label>{{reference?'Артикул системы':focal==='joint'?'Выбранный соединитель':'Артикул из расчёта'}} <select :value="sku" @change="actualSku=$event.target.value"><option v-for="s in skuList" :key="s" :value="s">{{s}}</option></select></label>
-          <img v-if="section" :src="'data:image/webp;base64,'+section[1]" :alt="'Каталожное сечение '+sku">
-          <small>{{section?section[0]:'Каталожное сечение для этого артикула не найдено.'}}</small>
         </div>
         <div v-if="!reference" class="fac-settings">
           <b>Настройки изделия</b>

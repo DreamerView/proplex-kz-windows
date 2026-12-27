@@ -1,3 +1,4 @@
+import {glassRow} from '../facadeGlazing.js';
 import {joints} from '../facadeJoints.js';
 import {ahCards} from '../ahIndex.js';
 import {can} from '../auth.js';
@@ -28,10 +29,9 @@ export default {
   url(){return this.files.length?'/api/files/'+this.files[0].id:this.book[2]},
   glazing(){
    return String(this.thickness||'').split('/').map(Number).filter(t=>t>=4&&t<=62&&t%2===0).map(t=>{
-    const i=(t-4)/2,g=Math.floor(i/3);
-    return {t,post:1870-i%3,rail:1867-i%3,bolt:20+6*g,
-      bridge:['—','—','1181101','1181102','1181103','1181104','1181105','1181106','1181102 + 1181104','1181103 + 1181104'][g],
-      supports:[g?'GF50.500'+g+'.00':'—',g>=5?'GF50.510'+(g-3)+'.00':'',g>=4?'GF50.511'+(g-3)+'.00':''].filter(Boolean).join(' / ')};
+    const r=glassRow(t);
+    return {t,post:r.post.slice(3),rail:r.rail.slice(3),bolt:r.bolt,bridge:r.bridges.join(' + ')||'—',
+      supports:[r.seat||'—',...r.alternatives].join(' / ')};
    })
   },
   rail(){return this.number('h','mullion')},

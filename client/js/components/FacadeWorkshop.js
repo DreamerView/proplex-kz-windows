@@ -1,3 +1,4 @@
+import GlazingGuide from './GlazingGuide.js';
 import {guideSteps,jointDetail,jointScene,jointTotals} from '../facadeJoints.js';
 import {profileSpec,profileSegment,placement} from '../facadeSections.js';
 import {dimensionEnd,makeBuffer,pick,raster} from '../facadeRaster.js';
@@ -6,10 +7,10 @@ import {nodes,parts,sources,scene,projectScene,realParts,jointOptions,jointLabel
 import {sections} from '../catalogSections.js';
 
 export default {
-  name:'FacadeWorkshop',
-  props:{code:String,name:String,geo:Object,cuts:Array,extras:Object,locked:Boolean,pending:Boolean,thickness:String,reference:Boolean},
+  name:'FacadeWorkshop',components:{GlazingGuide},
+  props:{code:String,name:String,geo:Object,bom:Array,cuts:Array,extras:Object,locked:Boolean,pending:Boolean,thickness:String,reference:Boolean},
   emits:['navigate','choose'],
-  data(){return {nodes,parts,sources,jointLabels,active:'assembly',mode:'exploded',explode:0.65,yaw:35,pitch:20,focal:'',hidden:[],through:'v',previewJoint:'4001',walk:false,step:0,trial:'',drag:null,selected:{},detail:'node',detailYaw:28,detailPitch:38,illustration:false,playing:false,frameId:0};},
+  data(){return {nodes,parts,sources,jointLabels,glassGuide:'',active:'assembly',mode:'exploded',explode:0.65,yaw:35,pitch:20,focal:'',hidden:[],through:'v',previewJoint:'4001',walk:false,step:0,trial:'',drag:null,selected:{},detail:'node',detailYaw:28,detailPitch:38,illustration:false,playing:false,frameId:0};},
   computed:{
     current(){return nodes.find(x=>x.id===this.active)||nodes[0]},
     groups(){return [...new Set(nodes.map(x=>x.group))]},
@@ -60,6 +61,7 @@ export default {
   },
   watch:{
     model(){this.$nextTick(this.draw)},
+    glassGuide(v){if(!v)this.$nextTick(this.draw)},
     illustration(on){if(!on)this.$nextTick(this.draw)},
     code(){this.selected={};this.resetNode('assembly')},
     guideData(data){if(!data&&this.walk)this.exitGuide()},
@@ -90,7 +92,10 @@ export default {
       return list.includes(this.selected[key])?this.selected[key]:list[0];
     },
     setDetail(value){this.stopAssembly();this.detail=value;this.detailYaw=28;this.detailPitch=38},
-    resetNode(id){this.walk=false;this.trial='';this.step=0;this.active=id;this.focal='';this.hidden=[];this.detail='node';this.previewJoint='4001';this.through='v';this.illustration=false;this.resetView()},
+    openGlazing(mode){
+      this.stopAssembly();this.focal='';this.detail='node';this.hidden=[];this.glassGuide=mode;
+    },
+    resetNode(id){this.glassGuide='';this.walk=false;this.trial='';this.step=0;this.active=id;this.focal='';this.hidden=[];this.detail='node';this.previewJoint='4001';this.through='v';this.illustration=false;this.resetView()},
     resetView(){this.stopAssembly();this.yaw=35;this.pitch=20;this.mode='exploded';this.explode=.65},
     stopAssembly(){if(this.frameId)cancelAnimationFrame(this.frameId);this.frameId=0;this.playing=false},
     playAssembly(){
@@ -166,6 +171,14 @@ export default {
       </nav>
       <div class="fac-body">
         <div class="fac-title"><h3>{{current.title}}</h3><span>{{name || code || 'Стоечно-ригельный фасад'}}</span></div>
+        <glazing-guide v-if="glassGuide" :initial="glassGuide" :geo="geo" :cuts="cuts" :bom="bom" :reference="reference"
+          :profiles="profiles" :actual="actual" :pending="pending" :locked="locked" @close="glassGuide=''"
+          @choose="(key,sku)=>{if(!locked&&!pending&&!reference&&gf)$emit('choose',key,sku)}" @navigate="$emit('navigate',$event)"/>
+        <template v-else>
+        <div v-if="gf&&(active==='support'||active==='glazing')&&!solo" class="fac-guide-top">
+          <button type="button" class="btn btn--sm fg-open" @click="openGlazing(active)">Сборка по шагам</button>
+          <button v-if="active==='glazing'" type="button" class="btn btn--ghost btn--sm fg-open-seals" @click="openGlazing('seals')">Уплотнители</button>
+        </div>
         <div v-if="guiding" class="fac-guide">
           <div class="fac-guide-top">
             <button type="button" class="btn btn--ghost btn--sm" @click="exitGuide">← К узлу</button>
@@ -318,9 +331,11 @@ export default {
           <button v-if="current.action!=='review'" type="button" class="btn btn--sm btn--ghost" @click="$emit('navigate','review')">Проверка расчёта →</button>
         </div>
         </template>
+        </template>
         <details class="fac-sources">
           <summary>Документация и контроль узла</summary>
           <p v-if="guiding">GF50 · лист {{guideData.sheet}} · <a :href="'https://gold.com.kz/docs/Технический каталог GF50.pdf#page='+guideData.page" target="_blank" rel="noopener">Страница {{guideData.page}} PDF ↗</a>. Если каталог прикреплён в WIN, откройте его в разделе «Каталоги и узлы».</p>
+          <p v-else-if="gf&&glassGuide">GF50 · для сверки откройте в каталоге страницы 33–41 (профили), 46–49 (уплотнения и крепёж), 99–100 (сборка), 107 (таблица остекления), 114 (опоры).</p>
           <p v-else-if="gf">GF50 · страницы PDF для сверки: {{current.pages.join(', ')}}. <a href="https://gold.com.kz/docs/Технический каталог GF50.pdf" target="_blank" rel="noopener">Каталог производителя ↗</a></p>
           <p v-else>Для текущей серии нужны собственные рабочие чертежи. Не переносите артикулы и размеры из чужой системы.</p>
           <small>Сравнительные материалы (не правила расчёта текущей серии):</small>

@@ -4,6 +4,8 @@ import {walls} from './facadeSections.js';
 // Учебная параметрическая геометрия. Единицы модели условные, НЕ размеры реза.
 // Числа и артикулы расчёта остаются в Engine, справочнике и результатах расчёта.
 export const parts = {
+  inner:['Внутреннее уплотнение','#344650'],outer:['Уплотнение прижима','#26343c'],
+  pad:['Подкладка','#d49c47'],spacer:['Дистанционная рамка','#678693'],washer:['Шайба','#92aabc'],
   post:['Стойка','#a8b8c6'], rail:['Ригель','#7294b0'], joint:['Соединитель','#c69051'],
   pin:['Кнопка','#197993'],iso:['Винт ISO 4762','#1a7898'],socket:['Шлиц','#284354'],
   glass:['Заполнение','#9dd7e6'], seal:['Уплотнение','#354451'], thermal:['Термоизолятор','#d3a960'],
@@ -95,29 +97,30 @@ export function projectScene(boxes,{yaw=35,pitch=20,hidden=[],focus=''}={}) {
   const faces=[],vertices=[];
   for(const q of boxes){
     if(hidden.includes(q.key))continue;
-    const {x,y,z,w,d,h,shear=0}=q;
+    const {x,y,z,w,d,h,shear=0,lean=0}=q;
     const face=(points,shade,circle=false,smooth=false)=>{
       const c=parts[q.key][1],rgb=[1,3,5].map(i=>Math.max(0,Math.min(255,Math.round((focus===q.key?[227,153,67][(i-1)/2]:parseInt(c.slice(i,i+2),16))*shade))));
       faces.push({key:q.key,points,depth:points.reduce((s,x)=>s+x[2],0)/4,rgb,color:'rgb('+rgb.join(',')+')',dim:!!focus&&focus!==q.key,circle,smooth});
     };
-    if(q.round){
+    if(q.round||q.roundY){
       // Цилиндр вдоль X. Круглая торцевая грань обрезается в локальных координатах.
-      const at=(xx,t)=>p(xx,y+d*(1+Math.cos(t))/2,z+h*(1+Math.sin(t))/2);
+      const alongY=!!q.roundY,origin=alongY?y:x,span=alongY?d:w,normal=alongY?ca:sa;
+      const at=(v,t)=>alongY?p(x+w*(1+Math.cos(t))/2,v,z+h*(1+Math.sin(t))/2):p(v,y+d*(1+Math.cos(t))/2,z+h*(1+Math.sin(t))/2);
       const step=Math.PI/14;
       for(let i=0;i<28;i++){
         const t=i*step,ny=Math.cos(t+step/2),nz=Math.sin(t+step/2);
-        const quad=[at(x,t),at(x+w,t),at(x+w,t+step),at(x,t+step)];
+        const quad=[at(origin,t),at(origin+span,t),at(origin+span,t+step),at(origin,t+step)];
         vertices.push(quad[0],quad[1]);
-        if(nz*sb-ny*ca*cb>0)face(quad,.82+.26*nz-.12*ny,false,true);
+        if(nz*sb-ny*(alongY?sa:ca)*cb>0)face(quad,.82+.26*nz-.12*ny,false,true);
       }
-      const xx=sa>0?x:x+w;
-      if(Math.abs(sa*cb)>1e-8)face([p(xx,y,z),p(xx,y+d,z),p(xx,y+d,z+h),p(xx,y,z+h)],1.03,true);
+      const xx=normal>0?origin:origin+span;
+      if(Math.abs(normal*cb)>1e-8)face(alongY?[p(x,xx,z),p(x+w,xx,z),p(x+w,xx,z+h),p(x,xx,z+h)]:[p(xx,y,z),p(xx,y+d,z),p(xx,y+d,z+h),p(xx,y,z+h)],1.03,true);
       continue;
     }
-    const v=[[x,y,z],[x+w,y,z],[x+w,y+d,z],[x,y+d,z],[x,y,z+h],[x+w,y,z+h],[x+w,y+d,z+h],[x,y+d,z+h]].map(([i,j,k])=>p(i+shear*(k-z),j,k));
+    const v=[[x,y,z],[x+w,y,z],[x+w,y+d,z],[x,y+d,z],[x,y,z+h],[x+w,y,z+h],[x+w,y+d,z+h],[x,y+d,z+h]].map(([i,j,k])=>p(i+shear*(k-z),j+lean*(k-z),k));
     vertices.push(...v);
-    const side=-sa*cb-shear*sb;
-    for(const [idx,shade,visible] of [[[0,1,5,4],.82,ca*cb],[[1,2,6,5],.92,side],[[2,3,7,6],.82,-ca*cb],[[3,0,4,7],.72,-side],[[0,1,2,3],.65,-sb],[[4,5,6,7],1.13,sb]]){
+    const side=-sa*cb-shear*sb,front=ca*cb+lean*sb;
+    for(const [idx,shade,visible] of [[[0,1,5,4],.82,front],[[1,2,6,5],.92,side],[[2,3,7,6],.82,-front],[[3,0,4,7],.72,-side],[[0,1,2,3],.65,-sb],[[4,5,6,7],1.13,sb]]){
       if(visible>1e-8)face(idx.map(i=>v[i]),shade);
     }
   }

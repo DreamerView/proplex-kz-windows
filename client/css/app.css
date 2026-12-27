@@ -9073,3 +9073,36 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  .fac-stage .fac-joint img{grid-column:1;grid-row:2/6;height:95px}
  .fac-joint>small{grid-column:1;grid-row:6}.fac-joint>b,.fac-joint>div:not(.fac-section-title){grid-column:2;margin:0;border:0;padding:0}
 }
+
+/* GF50 · остекление */
+.fg-glass .fac-steps button{white-space:normal}
+.fg-glass .fac-stage .fg-part{font-size:13px;gap:7px;align-content:center}
+.fg-glass .fg-part .btn,.fg-glass .fg-apply{white-space:normal;height:auto;min-height:32px}
+.fg-crops{display:flex;gap:4px}
+.fg-crops figure{margin:0;min-width:0;flex:1}
+.fg-crops figcaption{font-size:11px;color:#5f707d}
+.fg-glass .fg-crops img{display:block;width:100%;height:128px;object-fit:contain;background:#fff}
+.fg-pieces{display:flex;gap:4px;flex-wrap:wrap}
+.fg-pieces button{display:flex;gap:6px;align-items:center;border:1px solid #d6e0e6;border-radius:6px;font:inherit;font-size:12px;background:white;color:#344c5a;cursor:pointer;min-height:30px;padding:4px 7px}
+.fg-pieces i{width:9px;height:9px;border-radius:2px}
+.fg-pieces button[aria-pressed=true],.fg-part .btn[aria-pressed=true]{border-color:#8ab4d6;background:#ecf6ff;color:#0b568d}
+.fg-glass .fg-info{font-size:13px;background:#f7fafc;overflow-wrap:anywhere}
+.fg-info small,.fg-glass>small,.fg-check small{font-size:12px;line-height:1.45;color:#536674}
+.fg-info small{width:100%}
+.fg-check{font-size:13px;border:1px solid #d7e0e6;border-radius:7px;padding:8px}
+.fg-check summary{cursor:pointer;font-weight:600;color:#175784}
+.fg-check p{margin:5px 0}
+.fg-line{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) minmax(0,1fr);font-variant-numeric:tabular-nums;gap:4px;padding:5px 2px;border-bottom:1px solid #e8edf1;overflow-wrap:anywhere}
+.fg-line>:not(:first-child){text-align:right}
+.fg-missing{color:#894710;background:#fff6e6}
+@container (max-width:560px){
+ .fg-glass .fac-stage .fg-part{grid-template-columns:1fr 1.45fr;gap:4px 8px;font-size:12px}
+ .fg-crops{grid-column:1;grid-row:1/5}
+ .fg-glass .fg-crops img{height:88px}
+ .fg-check{font-size:12px}
+ .fg-glass .fac-guide-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end}
+ .fg-glass .fac-guide-top label:has(select:only-child){min-width:0}
+ .fg-glass>.fac-guide-top:first-child label:first-of-type,.fg-glass .fg-profiles small{grid-column:1/-1}
+ .fg-glass .fac-guide-top button{white-space:normal;height:auto;min-height:32px}
+ .fg-glass .fac-guide-top select{font-size:12px}
+}

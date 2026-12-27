@@ -556,7 +556,7 @@ export default {
           <div class="fg-content">
             <header><strong id="fg-title">{{panel==='issues'?'Что проверить':panel==='axes'?'Выбрать всю ось':panel==='facadeNodes'?'Фасад · узлы и примыкания':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
             <template v-if="panel==='facadeNodes' && isFacadeSystem">
-              <facade-workshop :key="curSys?.code" :code="curSys?.code" :name="curSys?.name" :geo="geo" :cuts="result?.cuts" :extras="c.extras"
+              <facade-workshop :key="curSys?.code" :code="curSys?.code" :name="curSys?.name" :geo="geo" :cuts="result?.cuts" :bom="result?.bom" :extras="c.extras"
                 :pending="!!(stale||busy||error||!result)" :locked="orderLocked" :thickness="glassDepths"
                 @choose="(key,sku)=>{if(!orderLocked)c.extras[key]=sku}" @navigate="navigateFacade"/>
               <manuals :key="'workshop'+curSys?.code" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>

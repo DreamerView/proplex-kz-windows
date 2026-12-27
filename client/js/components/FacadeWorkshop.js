@@ -1,3 +1,4 @@
+import {guideSteps,jointDetail,jointScene,jointTotals} from '../facadeJoints.js';
 import {profileSpec,profileSegment,placement} from '../facadeSections.js';
 import {dimensionEnd,makeBuffer,pick,raster} from '../facadeRaster.js';
 const buffers=new WeakMap();
@@ -8,7 +9,7 @@ export default {
   name:'FacadeWorkshop',
   props:{code:String,name:String,geo:Object,cuts:Array,extras:Object,locked:Boolean,pending:Boolean,thickness:String,reference:Boolean},
   emits:['navigate','choose'],
-  data(){return {nodes,parts,sources,jointLabels,active:'assembly',mode:'exploded',explode:0.65,yaw:35,pitch:20,focal:'',hidden:[],through:'v',previewJoint:'4001',drag:null,selected:{},detail:'node',detailYaw:28,detailPitch:38,illustration:false,playing:false,frameId:0};},
+  data(){return {nodes,parts,sources,jointLabels,active:'assembly',mode:'exploded',explode:0.65,yaw:35,pitch:20,focal:'',hidden:[],through:'v',previewJoint:'4001',walk:false,step:0,trial:'',drag:null,selected:{},detail:'node',detailYaw:28,detailPitch:38,illustration:false,playing:false,frameId:0};},
   computed:{
     current(){return nodes.find(x=>x.id===this.active)||nodes[0]},
     groups(){return [...new Set(nodes.map(x=>x.group))]},
@@ -21,6 +22,18 @@ export default {
       if(this.reference)return jointOptions([this.skuFor('rail')]).includes(this.previewJoint)?this.previewJoint:'';
       return this.options.includes(this.chosenJoint)?this.chosenJoint:'';
     },
+    railSku(){return this.skuFor('rail')},
+    guideTypes(){return jointOptions([this.railSku])},
+    guideType(){return [this.trial,this.modelJoint,this.guideTypes[0]].find(k=>this.guideTypes.includes(k))},
+    guideData(){
+      if(!this.gf||this.active!=='intersection'||this.through!=='v'||!this.profiles.post||!this.profiles.rail)return null;
+      return jointDetail(this.railSku,this.guideType);
+    },
+    guiding(){return this.walk&&!!this.guideData},
+    steps(){return guideSteps(this.guideData)},
+    sample(){return sections.get(this.guideData?.sku)},
+    incompatibleRails(){return (this.actual.rail||[]).filter(s=>!jointDetail(s,this.guideType)||!this.guideRail(s))},
+    totals(){return !this.reference&&this.guiding&&this.options.includes(this.guideType)&&!this.incompatibleRails.length?jointTotals(this.geo?.facade_bars,this.guideType):null},
     profiles(){
       const bars=this.geo?.facade_bars, list=bars?.length?bars:(this.cuts||[]);
       const get=k=>{
@@ -36,6 +49,7 @@ export default {
     modelBoxes(){return scene(this.active,{explode:this.mode==='assembled'?0:this.explode,through:this.through,joint:this.modelJoint,profiles:this.profiles})},
     visibleKeys(){return this.current.keys.filter(k=>this.modelBoxes.some(q=>q.key===k))},
     model(){
+      if(this.guiding)return projectScene(jointScene(this.profiles,this.guideData,this.step),{yaw:this.yaw,pitch:this.pitch});
       if(this.solo)return projectScene(profileSegment(this.profile),this.detail==='end'
         ? {yaw:this.focal==='rail'?90:0,pitch:90} : {yaw:this.detailYaw,pitch:this.detailPitch});
       return projectScene(this.modelBoxes,{yaw:this.yaw,pitch:this.pitch,focus:this.focal,hidden:this.hidden});
@@ -48,18 +62,35 @@ export default {
     model(){this.$nextTick(this.draw)},
     illustration(on){if(!on)this.$nextTick(this.draw)},
     code(){this.selected={};this.resetNode('assembly')},
+    guideData(data){if(!data&&this.walk)this.exitGuide()},
     profile(p){if(!p)this.detail='node'},
     through(){this.focal='';this.hidden=[];this.detail='node'},
   },
   mounted(){this.draw()},
   beforeUnmount(){this.stopAssembly()},
   methods:{
+    guideRail(sku){
+      const list=this.geo?.facade_bars?.length?this.geo.facade_bars:(this.cuts||[]);
+      return jointOptions([sku]).length>0&&!!profileSpec(this.code,'rail',sku,list.filter(b=>b.sku===sku).map(b=>b.dims));
+    },
+    openGuide(){
+      if(!this.guideData)return;
+      this.stopAssembly();this.focal='';this.detail='node';this.hidden=[];
+      this.trial='';this.walk=true;this.showStep(0);
+    },
+    showStep(i){this.step=i;this.yaw=i===0?-36:-30;this.pitch=i===0?22:18},
+    exitGuide(){this.walk=false;this.trial='';this.step=0;this.resetView()},
+    applyTrial(){
+      if(!this.guiding||this.reference||!this.totals||this.locked||this.pending||this.chosenJoint===this.guideType)return;
+      this.changeJoint(this.guideType);this.exitGuide();
+    },
+    number(v){return String(v).replace('.',',')},
     skuFor(key){
       const list=this.actual[key]||[];
       return list.includes(this.selected[key])?this.selected[key]:list[0];
     },
     setDetail(value){this.stopAssembly();this.detail=value;this.detailYaw=28;this.detailPitch=38},
-    resetNode(id){this.active=id;this.focal='';this.hidden=[];this.detail='node';this.previewJoint='4001';this.through='v';this.illustration=false;this.resetView()},
+    resetNode(id){this.walk=false;this.trial='';this.step=0;this.active=id;this.focal='';this.hidden=[];this.detail='node';this.previewJoint='4001';this.through='v';this.illustration=false;this.resetView()},
     resetView(){this.stopAssembly();this.yaw=35;this.pitch=20;this.mode='exploded';this.explode=.65},
     stopAssembly(){if(this.frameId)cancelAnimationFrame(this.frameId);this.frameId=0;this.playing=false},
     playAssembly(){
@@ -95,7 +126,7 @@ export default {
     finish(e){
       if(this.drag?.id!==e.pointerId)return;
       this.move(e);
-      if(!this.drag.moved&&!this.solo){
+      if(!this.drag.moved&&!this.solo&&!this.guiding){
         const c=e.currentTarget,key=pick(buffers.get(c)?.buffer,c.getBoundingClientRect(),e.clientX,e.clientY);
         if(this.visibleKeys.includes(key))this.highlight(key);
         else if(!key)this.focal='';
@@ -103,7 +134,7 @@ export default {
       this.stop();
     },
     stop(){this.drag=null},
-    changeJoint(v){if(!this.locked&&!this.pending&&this.gf&&(v===''||this.options.includes(v)))this.$emit('choose','gf50_joint',v)},
+    changeJoint(v){if(!this.reference&&!this.locked&&!this.pending&&this.gf&&(v===''||this.options.includes(v)))this.$emit('choose','gf50_joint',v)},
     draw(){
       const c=this.$refs.model;if(!c)return;
       const ctx=c.getContext('2d');if(!ctx)return;
@@ -135,12 +166,64 @@ export default {
       </nav>
       <div class="fac-body">
         <div class="fac-title"><h3>{{current.title}}</h3><span>{{name || code || 'Стоечно-ригельный фасад'}}</span></div>
-        <div v-if="!illustration" class="fac-stage" :class="{'fac-stage-split':skuList.length}">
-          <div class="fac-view">
-            <canvas ref="model" width="1200" height="696" role="img" :aria-label="solo?sku+(detail==='end'?' — вид с торца':' — объёмная схема'):current.title+' — условная объёмная схема'" :class="{'fac-end':detail==='end'}" @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="stop" @lostpointercapture="stop"></canvas>
-            <span class="fac-viewnote">{{solo?(detail==='end'?'Вид с торца · '+sku:'Вращайте профиль мышью или пальцем'):'Нажмите на деталь · Потяните для поворота'}} · Схема для ознакомления</span>
+        <div v-if="guiding" class="fac-guide">
+          <div class="fac-guide-top">
+            <button type="button" class="btn btn--ghost btn--sm" @click="exitGuide">← К узлу</button>
+            <label>Ригель
+              <select :value="railSku" @change="selected.rail=$event.target.value;trial='';showStep(0)">
+                <option v-for="s in actual.rail" :key="s" :value="s" :disabled="!guideRail(s)">{{s}}</option>
+              </select>
+            </label>
+            <label>Соединитель для просмотра
+              <select :value="guideType" @change="trial=$event.target.value;showStep(0)">
+                <option v-for="o in guideTypes" :key="o" :value="o">{{jointLabels[o]}}</option>
+              </select>
+            </label>
           </div>
-          <aside v-if="skuList.length" class="fac-section">
+          <small v-if="profiles.post.depth<profiles.rail.depth">Ригель глубже стойки. Сверьте опирание и крепление по проекту.</small>
+          <div class="fac-steps" role="group" aria-label="Этапы сборки">
+            <button v-for="(item,i) in steps" type="button" :key="i" :aria-pressed="step===i" @click="showStep(i)"><b>{{i+1}}</b>{{item[0]}}</button>
+          </div>
+        </div>
+        <div v-else-if="gf&&active==='intersection'&&!solo" class="fac-guide-top">
+          <button v-if="guideData" type="button" class="btn btn--sm" @click="openGuide">Сборка по шагам</button>
+          <label v-if="through==='v'&&actual.rail?.length>1">Ригель в узле
+            <select :value="railSku" @change="selected.rail=$event.target.value;trial=''">
+              <option v-for="s in actual.rail" :key="s" :value="s">{{s}}</option>
+            </select>
+          </label>
+          <small v-if="pending">Ждём актуального расчёта…</small>
+          <small v-else-if="through!=='v'">Для показа сборки выберите сквозную стойку.</small>
+          <small v-else-if="!guideData">Для этой пары нет проверяемой схемы. Сверьте сечения и выберите ригель GF50.2003–2017.</small>
+          <small v-else>Один торец · {{railSku}} · 90°</small>
+        </div>
+        <div v-if="!illustration" class="fac-stage" :class="{'fac-stage-split':guiding||skuList.length}">
+          <div class="fac-view">
+            <canvas ref="model" width="1200" height="696" role="img" :aria-label="guiding?guideData.sku+' · '+steps[step][0]:solo?sku+(detail==='end'?' — вид с торца':' — объёмная схема'):current.title+' — условная объёмная схема'" :class="{'fac-end':detail==='end'}" @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="stop" @lostpointercapture="stop"></canvas>
+            <div v-if="guiding" class="fac-viewnote fac-guide-note"><span aria-live="polite">{{steps[step][1]}}</span>
+              <div><button type="button" :disabled="step===0" @click="showStep(step-1)">Назад</button>
+                <small>Учебная схема · {{step+1}} / 4</small>
+                <button type="button" @click="showStep((step+1)%4)">{{step===3?'Сначала':'Далее'}}</button>
+              </div>
+            </div>
+            <span v-else class="fac-viewnote">{{solo?(detail==='end'?'Вид с торца · '+sku:'Вращайте профиль мышью или пальцем'):'Нажмите на деталь · Потяните для поворота'}} · Схема для ознакомления</span>
+          </div>
+          <aside v-if="guiding" class="fac-section fac-joint">
+            <div class="fac-section-title"><b>{{guideData.sku}}</b><small>Лист {{guideData.sheet}}</small></div>
+            <img v-if="sample" :src="'data:image/webp;base64,'+sample[1]" :alt="'Каталожная иллюстрация '+guideData.sku">
+            <small v-if="sample">{{sample[0]}}</small>
+            <b>На один торец</b>
+            <div v-if="guideData.length">Сухарь · {{number(guideData.length)}} мм</div>
+            <div v-else>Кнопка · 1 шт.</div>
+            <div v-if="guideData.iso">ISO 4762 · 5,5 × 13 · {{guideData.iso}} шт.</div>
+            <div>WN127 · 3,9 × 14 · {{guideData.wn}} шт.</div>
+            <details>
+              <summary>Размеры по листу {{guideData.sheet}}</summary>
+              <div v-for="(x,i) in guideData.marks" :key="i">X{{guideData.iso?i+1:''}} = {{number(x)}} мм</div>
+              <small>Базу отсчёта и положение отверстий сверьте по оригиналу, стр. {{guideData.page}} PDF. Схема не задаёт сверление.</small>
+            </details>
+          </aside>
+          <aside v-else-if="skuList.length" class="fac-section">
             <div class="fac-section-title"><b>{{parts[focal][0]}}</b><button class="btn btn--sm btn--ghost" type="button" aria-label="Снять выделение" @click="highlight(focal)">×</button></div>
             <label>{{reference?'Артикул системы':focal==='joint'?'Выбранный соединитель':'Артикул из расчёта'}}
               <select v-if="skuList.length>1" :value="sku" @change="selected[focal]=$event.target.value"><option v-for="s in skuList" :key="s" :value="s">{{s}}</option></select>
@@ -166,6 +249,25 @@ export default {
           </aside>
         </div>
         <figure class="fac-photo" v-else><img src="/client/img/facade/exploded-overview.png" alt="Художественная разнесённая иллюстрация слоёв стоечно-ригельного фасада" width="1536" height="1024" loading="lazy"><figcaption>Обобщённая иллюстрация, не конкретная серия и не карта сборки.</figcaption></figure>
+        <template v-if="guiding">
+          <div class="fac-controls">
+            <button type="button" class="btn btn--sm btn--ghost" @click="showStep(step)">Сбросить вид</button>
+            <label>Поворот <input aria-label="Поворот стыка" type="range" min="-180" max="180" v-model.number="yaw"></label>
+            <label>Наклон <input aria-label="Наклон стыка" type="range" min="-45" max="80" v-model.number="pitch"></label>
+          </div>
+          <div v-if="!reference" class="fac-settings fac-totals">
+            <b>{{chosenJoint===guideType?'Выбрано для изделия':'Предпросмотр на одно изделие'}}</b>
+            <template v-if="totals">
+              <span>Торцы · {{totals.ends}} шт. · WN127 × {{totals.wn}} <template v-if="totals.iso">· ISO 4762 × {{totals.iso}}</template></span>
+              <small v-for="r in totals.rows" :key="r.rail">{{r.rail}} — {{r.length?'сухарь '+number(r.length)+' мм':r.sku}} × {{r.ends}} шт.</small>
+              <small v-if="locked">Заказ закрыт для изменений.</small>
+              <button type="button" v-else-if="chosenJoint!==guideType" class="btn btn--sm" @click="applyTrial">Применить {{guideType}} ко всем ригелям</button>
+            </template>
+            <small v-else-if="incompatibleRails.length">Для {{incompatibleRails.join(', ')}} этот вариант не подтверждён. Выберите другой соединитель или проверьте сечение ригеля.</small>
+            <small v-else>Нет данных о торцах. Пересчитайте изделие.</small>
+          </div>
+        </template>
+        <template v-else>
         <button v-if="active==='assembly'&&!solo" type="button" class="btn btn--sm btn--ghost" :aria-pressed="illustration" @click="stopAssembly();illustration=!illustration">{{illustration?'К управляемой 3D-модели':'Объёмная иллюстрация слоёв'}}</button>
         <div class="fac-controls" v-if="!illustration&&!solo">
           <div class="seg seg--xs" role="group" aria-label="Вид узла">
@@ -215,9 +317,11 @@ export default {
           <button type="button" class="btn btn--sm" @click="$emit('navigate',current.action)">{{current.actionLabel}} →</button>
           <button v-if="current.action!=='review'" type="button" class="btn btn--sm btn--ghost" @click="$emit('navigate','review')">Проверка расчёта →</button>
         </div>
+        </template>
         <details class="fac-sources">
           <summary>Документация и контроль узла</summary>
-          <p v-if="gf">GF50 · страницы PDF для сверки: {{current.pages.join(', ')}}. <a href="https://gold.com.kz/docs/Технический каталог GF50.pdf" target="_blank" rel="noopener">Каталог производителя ↗</a></p>
+          <p v-if="guiding">GF50 · лист {{guideData.sheet}} · <a :href="'https://gold.com.kz/docs/Технический каталог GF50.pdf#page='+guideData.page" target="_blank" rel="noopener">Страница {{guideData.page}} PDF ↗</a>. Если каталог прикреплён в WIN, откройте его в разделе «Каталоги и узлы».</p>
+          <p v-else-if="gf">GF50 · страницы PDF для сверки: {{current.pages.join(', ')}}. <a href="https://gold.com.kz/docs/Технический каталог GF50.pdf" target="_blank" rel="noopener">Каталог производителя ↗</a></p>
           <p v-else>Для текущей серии нужны собственные рабочие чертежи. Не переносите артикулы и размеры из чужой системы.</p>
           <small>Сравнительные материалы (не правила расчёта текущей серии):</small>
           <a v-for="s in sources" :key="s[1]" :href="s[1]" target="_blank" rel="noopener">{{s[0]}} ↗</a>

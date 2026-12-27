@@ -9042,3 +9042,34 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 .fac-stage [role=alert]{color:#8d4905;background:#fff5dd;padding:6px;border-radius:5px}
 @container (max-width:560px){.fac-stage-split{grid-template-columns:minmax(0,1fr)}.fac-stage .fac-section img{max-height:190px}}
 @media(max-width:680px){.fac-workshop .fac-nav{display:none}.fac-node-select{display:block;width:100%;min-width:0;height:36px}.fac-stage-split{grid-template-columns:minmax(0,1fr)}}
+
+/* GF50 — просмотр стыка одного ригеля */
+.fac-guide{display:grid;gap:8px;min-width:0}
+.fac-guide-top,.fac-guide-top label,.fac-steps,.fac-guide-note div{display:flex;align-items:center;gap:6px}
+.fac-guide-top{flex-wrap:wrap;gap:7px 12px}
+.fac-guide-top label{font-size:12px;min-width:0;max-width:100%;flex-wrap:wrap}
+.fac-guide-top select{max-width:100%;min-width:0;min-height:32px;padding:3px 5px}
+.fac-guide-top small{font-size:12px;color:var(--c-muted,#4f6576)}
+.fac-steps button,.fac-guide-note button{font:inherit;font-size:12px;min-height:34px;border:1px solid #cfdae4;border-radius:6px;color:#31536b;background:#fff;cursor:pointer;padding:4px 9px}
+.fac-steps button{min-width:0;flex:1}
+.fac-steps b{margin-right:7px;color:#638098;font-variant-numeric:tabular-nums}
+.fac-steps button[aria-pressed=true]{color:#155a91;font-weight:700;border-color:#81b2d8;background:#e8f4ff}
+.fac-steps button[aria-pressed=true] b{color:inherit}
+.fac-guide-note{padding:8px 10px;font-size:13px;line-height:1.4;text-align:left;color:#23465d}
+.fac-guide-note div{margin-top:8px;justify-content:space-between}
+.fac-guide-note button:last-child{background:#16669e;color:white;border-color:#16669e}
+.fac-guide-note button:disabled{opacity:.48;cursor:default}
+.fac-guide-note small{font-size:11px}
+.fac-stage .fac-joint img{height:130px;width:100%;object-fit:contain}
+.fac-joint summary,.fac-position summary{cursor:pointer;font-weight:600;color:var(--c-primary)}
+.fac-joint .fac-section-title small{flex-basis:auto}
+.fac-joint details,.fac-joint>b{border-top:1px solid var(--c-border);padding-top:7px;margin-top:3px}
+.fac-totals button{height:auto;white-space:normal}
+@container (max-width:560px){
+ .fac-steps{gap:3px}.fac-steps b{display:block;margin:0 0 2px}.fac-steps button{font-size:11px;padding:4px 1px;overflow-wrap:anywhere}
+ .fac-guide-top label,.fac-guide-top select{width:100%}
+ .fac-stage .fac-joint{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);gap:5px 8px}
+ .fac-joint .fac-section-title,.fac-joint details{grid-column:1/-1}
+ .fac-stage .fac-joint img{grid-column:1;grid-row:2/6;height:95px}
+ .fac-joint>small{grid-column:1;grid-row:6}.fac-joint>b,.fac-joint>div:not(.fac-section-title){grid-column:2;margin:0;border:0;padding:0}
+}

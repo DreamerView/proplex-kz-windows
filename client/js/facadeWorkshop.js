@@ -1,8 +1,11 @@
+import {jointOptions} from './facadeJoints.js';
+export {jointOptions,jointLabels} from './facadeJoints.js';
 import {walls} from './facadeSections.js';
 // Учебная параметрическая геометрия. Единицы модели условные, НЕ размеры реза.
 // Числа и артикулы расчёта остаются в Engine, справочнике и результатах расчёта.
 export const parts = {
   post:['Стойка','#a8b8c6'], rail:['Ригель','#7294b0'], joint:['Соединитель','#c69051'],
+  pin:['Кнопка','#197993'],iso:['Винт ISO 4762','#1a7898'],socket:['Шлиц','#284354'],
   glass:['Заполнение','#9dd7e6'], seal:['Уплотнение','#354451'], thermal:['Термоизолятор','#d3a960'],
   press:['Прижим','#b5c4cf'], cap:['Крышка','#72818e'], block:['Опора стекла','#5f8969'],
   screw:['Крепёж','#586773'], sleeve:['Вставка стойки','#c69051'], bracket:['Кронштейн','#a5a9b1'],
@@ -39,12 +42,6 @@ export function realParts(geo,cuts,extras,code) {
   return {post:list('frame'),rail:rails,press:list('fac_press'),cap:list('fac_cap'),
     joint:code==='GF50-STD'&&jointOptions(rails).includes(extras?.gf50_joint)?[extras.gf50_joint==='4001'?'GF50.4001.00':extras.gf50_joint]:[]};
 }
-export function jointOptions(rails) {
-  if(!rails?.length || rails.some(x=>!/^GF50\.20(?:0[3-9]|1[0-7])\.XX$/.test(x)))return [];
-  return ['4001',...(rails.includes('GF50.2003.XX')?[]:['5507','PP0455.50'])];
-}
-export const jointLabels={'4001':'Сухарь GF50.4001 · 90°','5507':'Monticelli MAKALU 5507','PP0455.50':'Master PP0455.50'};
-
 // Каждый примитив — параллелепипед. Полые профили состоят из стенок,
 // а не из сплошного бруска; разнос деталей контролируется только видом.
 export function scene(id, {explode=0, through='v', joint='4001', profiles={}}={}) {
@@ -98,12 +95,30 @@ export function projectScene(boxes,{yaw=35,pitch=20,hidden=[],focus=''}={}) {
   const faces=[],vertices=[];
   for(const q of boxes){
     if(hidden.includes(q.key))continue;
-    const {x,y,z,w,d,h}=q, v=[[x,y,z],[x+w,y,z],[x+w,y+d,z],[x,y+d,z],[x,y,z+h],[x+w,y,z+h],[x+w,y+d,z+h],[x,y+d,z+h]].map(k=>p(...k));
+    const {x,y,z,w,d,h,shear=0}=q;
+    const face=(points,shade,circle=false,smooth=false)=>{
+      const c=parts[q.key][1],rgb=[1,3,5].map(i=>Math.max(0,Math.min(255,Math.round((focus===q.key?[227,153,67][(i-1)/2]:parseInt(c.slice(i,i+2),16))*shade))));
+      faces.push({key:q.key,points,depth:points.reduce((s,x)=>s+x[2],0)/4,rgb,color:'rgb('+rgb.join(',')+')',dim:!!focus&&focus!==q.key,circle,smooth});
+    };
+    if(q.round){
+      // Цилиндр вдоль X. Круглая торцевая грань обрезается в локальных координатах.
+      const at=(xx,t)=>p(xx,y+d*(1+Math.cos(t))/2,z+h*(1+Math.sin(t))/2);
+      const step=Math.PI/14;
+      for(let i=0;i<28;i++){
+        const t=i*step,ny=Math.cos(t+step/2),nz=Math.sin(t+step/2);
+        const quad=[at(x,t),at(x+w,t),at(x+w,t+step),at(x,t+step)];
+        vertices.push(quad[0],quad[1]);
+        if(nz*sb-ny*ca*cb>0)face(quad,.82+.26*nz-.12*ny,false,true);
+      }
+      const xx=sa>0?x:x+w;
+      if(Math.abs(sa*cb)>1e-8)face([p(xx,y,z),p(xx,y+d,z),p(xx,y+d,z+h),p(xx,y,z+h)],1.03,true);
+      continue;
+    }
+    const v=[[x,y,z],[x+w,y,z],[x+w,y+d,z],[x,y+d,z],[x,y,z+h],[x+w,y,z+h],[x+w,y+d,z+h],[x,y+d,z+h]].map(([i,j,k])=>p(i+shear*(k-z),j,k));
     vertices.push(...v);
-    for(const [idx,shade,visible] of [[[0,1,5,4],.82,ca*cb],[[1,2,6,5],.92,-sa*cb],[[2,3,7,6],.82,-ca*cb],[[3,0,4,7],.72,sa*cb],[[0,1,2,3],.65,-sb],[[4,5,6,7],1.13,sb]]){
-      if(visible<1e-8)continue;
-      const points=idx.map(i=>v[i]),c=parts[q.key][1],rgb=[1,3,5].map(i=>Math.max(0,Math.min(255,Math.round((focus===q.key?[227,153,67][(i-1)/2]:parseInt(c.slice(i,i+2),16))*shade))));
-      faces.push({key:q.key,points,depth:points.reduce((s,x)=>s+x[2],0)/4,rgb,color:'rgb('+rgb.join(',')+')',dim:!!focus&&focus!==q.key});
+    const side=-sa*cb-shear*sb;
+    for(const [idx,shade,visible] of [[[0,1,5,4],.82,ca*cb],[[1,2,6,5],.92,side],[[2,3,7,6],.82,-ca*cb],[[3,0,4,7],.72,-side],[[0,1,2,3],.65,-sb],[[4,5,6,7],1.13,sb]]){
+      if(visible>1e-8)face(idx.map(i=>v[i]),shade);
     }
   }
   faces.sort((a,b)=>b.depth-a.depth);

@@ -29,11 +29,12 @@ export function raster({faces,bounds},buffer,pixels,dimensioned=false){
       let u=(left-x)*du-(j-y)*bx/det,v=(left-x)*dv+(j-y)*ax/det;
       for(let i=left,t=j*w+left;i<=right;i++,t++,u+=du,v+=dv){
         if(u< -1e-6||u>1.000001||v< -1e-6||v>1.000001)continue;
+        if(f.circle&&(u-.5)**2+(v-.5)**2>.25)continue;
         const z=a[2]+u*az+v*bz;
         if(z>=depth[t])continue;
         depth[t]=z;ids[t]=id;
         const edge=Math.min(Math.min(u,1-u)*wu,Math.min(v,1-v)*wv);
-        const shade=.65+.35*Math.min(1,Math.max(0,edge-.25)),k=t*4;
+        const shade=f.smooth?1:.65+.35*Math.min(1,Math.max(0,edge-.25)),k=t*4;
         const opacity=f.dim ? .32 : 1,light=240*(1-opacity);
         pixels[k]=r*shade*opacity+light;pixels[k+1]=g*shade*opacity+light;
         pixels[k+2]=bl*shade*opacity+light;pixels[k+3]=255;

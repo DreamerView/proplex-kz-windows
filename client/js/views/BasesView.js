@@ -7,7 +7,8 @@ import ProfileSection from '../components/ProfileSection.js';
 import SettingsForm from '../components/SettingsForm.js';
 import FacadeWorkshop from '../components/FacadeWorkshop.js';
 
-const TABS = { facade: 'Узлы и 3D', params: 'Параметры', profiles: 'Профили', reinf: 'Армирование', glass: 'Штапики и заполнения', openings: 'Открывания', hardware: 'Фурнитура', addons: 'Доборы', colors: 'Цвета' };
+import JointSettings from '../components/JointSettings.js';
+const TABS = { facade: 'Узлы и 3D', params: 'Параметры', joints:'Стыки и прилегания', profiles: 'Профили', reinf: 'Армирование', glass: 'Штапики и заполнения', openings: 'Открывания', hardware: 'Фурнитура', addons: 'Доборы', colors: 'Цвета' };
 /** Все параметры системы — в одном месте, по смыслу (раньше часть была только в «Правилах конструктора» и «Материалах»). */
 const PARAM_GROUPS = [
   { t: 'Профили', hint: 'Высоты профилей из технического каталога системы. Створка — полная высота профиля, вместе с наплавом (у ПВХ обычно 77, а не 57)', f: [
@@ -61,7 +62,7 @@ const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штуль
  */
 export default {
   name: 'BasesView',
-  components: { AluSources, ProfileSection, SettingsForm, FacadeWorkshop },
+  components: { JointSettings, AluSources, ProfileSection, SettingsForm, FacadeWorkshop },
   template: `
     <div class="bases wb-bases" :class="{'wb-dense':dense}">
       <aside class="card bases__tree">
@@ -255,6 +256,7 @@ export default {
               </div>
             </template>
             <!-- Параметры -->
+            <joint-settings v-if="tab==='joints'" :key="base.system.id" :base="base" :sys="effSys" :labels="CONN" :live="live" :hint="sharedPh" @edit="editParam" @flush="flushParams" @save="saveSys"/>
             <template v-if="tab === 'params'">
               <div class="bases__namerow">
                 <label class="bases__name">Название системы<input :value="base.system.name" @change="saveSys({ name: $event.target.value.trim() || base.system.name })"></label>

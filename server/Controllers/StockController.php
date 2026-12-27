@@ -41,7 +41,9 @@ final class StockController
         usort($list, fn($a, $b) => [(string)$a['category'], (string)$a['sku']] <=> [(string)$b['category'], (string)$b['sku']]);
         // Москитный профиль — отдельно по цвету (у прочих артикулов цвет пуст)
         $rem = $pdo->query('SELECT sku, MAX(name) name, color, len, COUNT(*) n FROM ' . self::t('remnants') . " WHERE status = 'free' GROUP BY sku, color, len ORDER BY sku, color, len DESC")->fetchAll();
-        return ['data' => Auth::hidePrices($list), 'remnants' => $rem];
+        $pieces = $pdo->query('SELECT r.id,r.sku,r.name,r.color,r.len,r.source,p.place,COALESCE(p.revision,0) revision FROM '
+            .self::t('remnants').' r LEFT JOIN '.self::t('remnant_places')." p ON p.remnant_id=r.id WHERE r.status='free' ORDER BY r.sku,r.len DESC,r.id")->fetchAll();
+        return ['data' => Auth::hidePrices($list), 'remnants' => $rem,'pieces'=>$pieces];
     }
 
     /** Заказано и не принято (открытые заказы поставщикам): ключ → количество. */
@@ -331,28 +333,88 @@ final class StockController
     /** Сохранить деловые остатки раскроя на склад: [{sku, name, color?, len, qty}] (color — у москитного профиля). */
     public static function storeRemnants(Request $r): array
     {
-        $in = $r->json();
-        $ins = Database::pdo()->prepare('INSERT INTO ' . self::t('remnants') . ' (sku, name, color, len, source) VALUES (?, ?, ?, ?, ?)');
-        $n = 0;
-        foreach ((array)($in['remnants'] ?? []) as $x) {
-            $len = (int)($x['len'] ?? 0);
-            if ($len <= 0 || empty($x['sku'])) continue;
-            $color = mb_substr(trim((string)($x['color'] ?? '')), 0, 60) ?: null;
-            for ($i = 0; $i < max(1, (int)($x['qty'] ?? 1)); $i++) { $ins->execute([(string)$x['sku'], $x['name'] ?? null, $color, $len, mb_substr((string)($in['source'] ?? ''), 0, 120) ?: null]); $n++; }
+        $in=$r->json();
+        $source=mb_substr(trim((string)($in['source']??'')),0,120);
+        $orders=array_values(array_unique(array_map('intval',(array)($in['order_ids']??[]))));
+        sort($orders,SORT_NUMERIC);
+        $used=array_values(array_map('intval',(array)($in['used']??[])));
+        sort($used,SORT_NUMERIC);
+        if ($used && ($used[0]<1 || count(array_unique($used))!==count($used))) throw new HttpException('Проверьте номера исходных остатков',422);
+        $rows=[];$identity=[];$n=0;
+        foreach ((array)($in['remnants']??[]) as $x) {
+            $len=filter_var($x['len']??0,FILTER_VALIDATE_INT);
+            $qty=filter_var($x['qty']??1,FILTER_VALIDATE_INT);
+            $sku=trim((string)($x['sku']??''));
+            $color=trim((string)($x['color']??''));
+            if (!$len || $len<1 || $len>65535 || !$qty || $qty<1 || $n+$qty>50000 || $sku==='' || mb_strlen($sku)>60 || mb_strlen($color)>60)
+                throw new HttpException('Проверьте артикулы, длину и количество остатков',422);
+            $rows[]=[$qty,[$sku,mb_substr((string)($x['name']??''),0,255),$color!==''?$color:null,$len,$source]];
+            $k=json_encode([$sku,$color,$len],JSON_THROW_ON_ERROR);
+            $identity[$k]=($identity[$k]??0)+$qty;
+            $n+=$qty;
         }
-        // Использованные в этом раскрое остатки — списать
-        $used = array_values(array_filter(array_map('intval', (array)($in['used'] ?? []))));
-        if ($used) {
-            Database::pdo()->prepare('UPDATE ' . self::t('remnants') . " SET status = 'used', used_at = NOW(), used_in = ? WHERE status = 'free' AND id IN (" . implode(',', $used) . ')')
-                ->execute([mb_substr((string)($in['source'] ?? ''), 0, 120) ?: null]);
+        if (!$n&&!$used) throw new HttpException('Нет остатков для проведения',422);
+        ksort($identity);
+        $key=hash('sha256',json_encode([$orders?:$source,$used,$identity],JSON_THROW_ON_ERROR));
+        $pdo=Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $batch=$pdo->prepare('INSERT INTO '.self::t('remnant_batches').' (fingerprint,source,saved_count,used_count) VALUES (?,?,?,?)');
+            try { $batch->execute([$key,$source,$n,count($used)]); }
+            catch (\PDOException $e) {
+                if ((int)($e->errorInfo[1]??0)!==1062) throw $e;
+                $pdo->rollBack();
+                return ['stored'=>0,'used'=>0,'duplicate'=>true];
+            }
+            if ($used) {
+                $take=$pdo->prepare('UPDATE '.self::t('remnants')." SET status='used',used_at=NOW(),used_in=? WHERE status='free' AND id IN (".implode(',',$used).')');
+                $take->execute([$source]);
+                if ($take->rowCount()!==count($used)) throw new HttpException('Остаток уже использован или отсутствует. Пересчитайте раскрой.',409);
+            }
+            $ins=$pdo->prepare('INSERT INTO '.self::t('remnants').' (sku,name,color,len,source) VALUES (?,?,?,?,?)');
+            foreach ($rows as [$qty,$row]) for ($i=0;$i<$qty;$i++) $ins->execute($row);
+            Audit::log('remnants',null,'create',"Деловые остатки · принято $n шт, использовано ".count($used)." ($source)");
+            $pdo->commit();
+            return ['stored'=>$n,'used'=>count($used)];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
         }
-        Audit::log('remnants', null, 'create', "Деловые остатки на склад: $n шт" . ($used ? ', использовано из склада: ' . count($used) : '') . (!empty($in['source']) ? " ({$in['source']})" : ''));
-        return ['stored' => $n, 'used' => count($used)];
+    }
+
+    public static function locateRemnant(Request $r,array $p): array
+    {
+        $in=$r->json();
+        $id=(int)$p['id'];
+        $place=trim((string)($in['place']??''));
+        if (mb_strlen($place)>60 || preg_match('/[[:cntrl:]]/u',$place)) throw new HttpException('Адрес должен занимать одну строку до 60 символов',422);
+        $pdo=Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $lock=$pdo->prepare('SELECT id FROM '.self::t('remnants')." WHERE id=? AND status='free' FOR UPDATE");
+            $lock->execute([$id]);
+            if (!$lock->fetchColumn()) throw new HttpException('Остатка уже нет на складе. Обновите список.',409);
+            $t=self::t('remnant_places');
+            $get=$pdo->prepare("SELECT place,revision FROM $t WHERE remnant_id=? FOR UPDATE");
+            $get->execute([$id]);
+            $old=$get->fetch();
+            $rev=(int)($old['revision']??0);
+            if ((int)($in['revision']??-1)!==$rev) throw new HttpException('Адрес уже изменён. Обновите список.',409);
+            if (($old['place']??'')!==$place) {
+                $pdo->prepare("INSERT INTO $t (remnant_id,place,revision) VALUES (?,?,?) ON DUPLICATE KEY UPDATE place=VALUES(place),revision=VALUES(revision)")->execute([$id,$place,++$rev]);
+                Audit::log('remnants',$id,'update',"Адрес R$id · ".($old['place']??'—').' → '.($place?:'—'));
+            }
+            $pdo->commit();
+            return ['place'=>$place,'revision'=>$rev];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
     }
 
     public static function deleteRemnant(Request $r, array $p): array
     {
-        Database::pdo()->prepare('UPDATE ' . self::t('remnants') . " SET status = 'used', used_at = NOW(), used_in = 'списан вручную' WHERE id = ?")->execute([(int)$p['id']]);
+        Database::pdo()->prepare('UPDATE ' . self::t('remnants') . " SET status = 'used', used_at = NOW(), used_in = 'списан вручную' WHERE status = 'free' AND id = ?")->execute([(int)$p['id']]);
         return ['ok' => true];
     }
 
@@ -360,8 +422,8 @@ final class StockController
     public static function freeRemnants(): array
     {
         $out = [];
-        foreach (Database::pdo()->query('SELECT id, sku, color, len FROM ' . self::t('remnants') . " WHERE status = 'free' ORDER BY len DESC, id")->fetchAll() as $x) {
-            $out[$x['sku'] . ((string)$x['color'] !== '' ? '|' . $x['color'] : '')][] = ['id' => (int)$x['id'], 'len' => (int)$x['len']];
+        foreach (Database::pdo()->query('SELECT r.id,r.sku,r.color,r.len,p.place FROM '.self::t('remnants').' r LEFT JOIN '.self::t('remnant_places')." p ON p.remnant_id=r.id WHERE r.status='free' ORDER BY r.len DESC,r.id")->fetchAll() as $x) {
+            $out[$x['sku'] . ((string)$x['color'] !== '' ? '|' . $x['color'] : '')][] = ['id' => (int)$x['id'], 'len' => (int)$x['len'], 'place'=>$x['place']];
         }
         return $out;
     }

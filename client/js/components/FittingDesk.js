@@ -1,5 +1,6 @@
 import {computed,ref,nextTick} from 'vue';
-export default {
+import OpeningChart from './OpeningChart.js';
+export default {components:{OpeningChart},
   name:'FittingDesk',
   props:{product:Boolean,rows:Array,current:[Number,String],cells:Array,checks:Array,system:String,scope:String,axis:[String,Number],locked:Boolean,pending:Boolean,opening:String},
   emits:['choose'],
@@ -14,7 +15,7 @@ export default {
       const side=str.endsWith('_l')?'Левые':str.endsWith('_r')?'Правые':'';
       const w=k?.w||s.w-2*(s.fz||0),h=k?.h||s.h-2*(s.fz||0);
       const mode=str.replace(/_[lr]$/,'');
-      return {side,mode,kind:c.awning?'Верхнеподвесная':({turn:'Поворотная',tilt_turn:'Поворотно-откидная',tilt:'Откидная',door:'Дверь',door_in:'Дверь внутрь',door_out:'Дверь наружу',slide:'Раздвижная'})[mode]||'Створка',
+      return {rule,side,mode,kind:c.awning?'Верхнеподвесная':({turn:'Поворотная',tilt_turn:'Поворотно-откидная',tilt:'Откидная',door:'Дверь',door_in:'Дверь внутрь',door_out:'Дверь наружу',slide:'Раздвижная'})[mode]||'Створка',
         w:w>0?w:null,h:h>0?h:null,kg:rule?.kg||k?.kg,handle:g?Number(g.center)+Number(g.offset):null};
     });
     const visible=computed(()=>p.rows.map(r=>{
@@ -59,6 +60,7 @@ export default {
               <div class="wb-pair" v-if="info.side"><span>Петли</span><b>{{info.side}}</b></div>
               <div class="wb-pair" v-if="axis"><span>Паз</span><b>{{axis}} мм</b></div>
               <slot :cell="cell"/>
+              <details v-if="info.rule" class="wb-detail"><summary>Диаграмма применимости</summary><opening-chart :row="info.rule" :kit="cell.hw_kit"/></details>
               <details class="wb-detail" v-if="cell?.hw_kit?.items?.length&&!pending" :open="product">
                 <summary>Состав створки №{{cell.sash.n}} · {{cell.hw_kit.items.length}} поз.</summary>
                 <div v-for="(it,i) in cell.hw_kit.items" :key="i"><span>{{it.name}}</span><span>{{it.sku||'—'}}</span><b>{{it.qty}} {{it.unit}}</b></div>

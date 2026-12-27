@@ -1,5 +1,6 @@
 import { ref, computed, inject, nextTick, onUnmounted, watch } from 'vue';
 import { api } from '../api.js';
+import {checkCode} from '../workshop.js';
 import Barcode from './Barcode.js';
 import { pieceKey } from '../productionCarts.js';
 
@@ -334,6 +335,17 @@ export default {
     });
 
     const items = computed(() => ({ piece: pieceItems, glass: glassItems, product: productItems, bundle: bundleItems })[kind.value].value);
+    const scan=ref(''),seen=ref(new Set()),last=ref(null),missing=ref(false);
+    const index=computed(()=>new Map(items.value.map(r=>[r.code,r])));
+    const unchecked=computed(()=>items.value.filter(x=>!seen.value.has(x.code)));
+    const resetScan=()=>{scan.value='';seen.value.clear();last.value=null;missing.value=false};
+    watch([jobId,kind,only,sets,cartOnly,sheets],resetScan,{deep:false});
+    function verify(){
+      if(index.value.size!==items.value.length){last.value={message:'Найдены одинаковые коды в задании. Уточните список изделий.'};return}
+      last.value=checkCode(index.value,seen.value,scan.value);
+      if(last.value.ok)seen.value.add(last.value.code);
+      scan.value='';
+    }
     const counts = computed(() => ({ piece: pieceItems.value.length, glass: glassItems.value.length, product: productItems.value.length, bundle: bundleItems.value.length }));
     const shown = computed(() => (all.value ? items.value : items.value.slice(0, SHOW)));
     const marksList = computed(() => products.value.map((p) => ({ k: p.mark, t: `${shortMark(p.mark)} · ${p.name} · ${p.geometry.width}×${p.geometry.height}` })));
@@ -372,7 +384,7 @@ export default {
 
     const style = computed(() => ({ '--lw': sz.value.w + 'mm', '--lh': sz.value.h + 'mm' }));
     const lbCls = computed(() => ['lb--' + size.value, sz.value.w < 70 ? 'lb--s' : sz.value.w < 90 ? 'lb--m' : '']);
-    return { KINDS, SIZES, SETS, kind, size, barcode, sets, order, only, all, SHOW, save, toggleSet, items, shown, counts, marksList, hasCut, cartOnly, cartChoices,
+    return { scan,last,missing,unchecked,seen,verify,resetScan,KINDS, SIZES, SETS, kind, size, barcode, sets, order, only, all, SHOW, save, toggleSet, items, shown, counts, marksList, hasCut, cartOnly, cartChoices,
       printing, print, stamp, waiting, style, lbCls, jobNo, sz };
   },
   template: `
@@ -400,6 +412,19 @@ export default {
             <button type="button" :class="{ 'is-active': order === 'product' }" @click="order = 'product'; save()">по изделиям</button>
           </div>
         </template>
+      </div>
+      <div class="wk no-print" v-if="kind!=='bundle'&&items.length">
+        <div class="wb-tools"><b>Сверка штрихкодов · {{items.length-unchecked.length}} из {{items.length}}</b>
+          <input v-model="scan" placeholder="Сканер или код + Enter" aria-label="Штрихкод детали" @keydown.enter.prevent.stop="verify">
+          <button type="button" class="btn btn--sm" @click="verify">Проверить</button>
+          <button type="button" class="btn btn--sm" @click="missing=!missing">Не проверено · {{unchecked.length}}</button>
+          <button type="button" class="btn btn--sm" @click="resetScan">Сбросить</button>
+        </div>
+        <b v-if="last" role="status" :class="{'wk-bad':!last.ok}">{{last.code}} · {{last.message}}
+          <template v-if="last.item"> · {{last.item.mark||last.item.mk}} · {{last.item.sku||last.item.formula||last.item.name}} · {{last.item.len||last.item.size}} {{last.item.cart}}</template>
+        </b>
+        <small>Сверка действует в текущем списке до смены фильтра или задания. Не изменяет этапы производства и склад.</small>
+        <div v-if="missing" class="wk-list"><div class="wk-line" v-for="x in unchecked" :key="x.id"><b>{{x.code}}</b><span>{{x.mk}} · {{x.sku||x.name}} · {{x.len||x.size}}</span><span>{{x.cart}}</span></div></div>
       </div>
       <p class="muted small no-print lbv__hint">В окне печати выберите принтер этикеток; поля — «нет», масштаб — 100 %.
         Дата и время печати ставятся сами, когда нажмёте «Печать»; серым показано, где они будут.

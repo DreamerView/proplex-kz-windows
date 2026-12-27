@@ -4,7 +4,8 @@ import { can } from '../auth.js';
 import { num } from '../format.js';
 
 /** Склад: остатки, «в пути», неснижаемый остаток, инвентаризация, движения, деловые остатки профиля. */
-export default {
+import RemnantDesk from '../components/RemnantDesk.js';
+export default {components:{RemnantDesk},
   name: 'StockView',
   template: `
     <div class="stock-page">
@@ -48,12 +49,13 @@ export default {
       <section id="stk-rem" class="card stk">
         <div class="stk__head"><h2 class="card__title">Деловые остатки профиля <small v-if="remTotal" class="stk__n">{{ remTotal }} шт</small></h2>
           <span class="muted small">Обрезки не короче «делового остатка» — попадают сюда из «Раскроя» и режутся в следующем раскрое первыми.</span></div>
-        <div v-if="remnants.length" class="stk-rems">
+        <remnant-desk :pieces="pieces" :editable="canLocate" @refresh="load"/>
+        <details v-if="remnants.length"><summary>Сводка по длинам и артикулам</summary><div class="stk-rems">
           <div v-for="r in remnants" :key="r.sku + '|' + (r.color || '') + '|' + r.len" class="stk-rem">
             <span class="stk-rem__bar" :style="{ width: Math.min(100, r.len / 65) + '%' }"></span>
             <b>{{ r.len }} мм</b><span class="spec-t__sku">{{ r.sku }}</span><span class="stk-rem__name">{{ r.name }}</span><span class="stk-rem__n">× {{ r.n }}</span>
           </div>
-        </div>
+        </div></details>
         <p v-else class="muted small">Пока нет.</p>
       </section>
 
@@ -73,13 +75,14 @@ export default {
     const list = ref([]);
     const remnants = ref([]);
     const error = ref('');
+    const pieces=ref([]),canLocate=can('purchase')||can('cutting');
     const q = ref('');
     const filter = ref('');
     const moves = ref(null);
     const canEdit = computed(() => can('purchase'));
     const KINDS = { receipt: 'Приход', issue: 'Списание', adjust: 'Инвентаризация' };
     const dec = (s) => (s.unit === 'шт' || s.unit === 'компл' ? 0 : 2);
-    const load = async () => { try { const r = await api.stock(); list.value = r.data; remnants.value = r.remnants; } catch (e) { error.value = e.message; } };
+    const load = async () => { try { const r = await api.stock(); list.value = r.data; remnants.value = r.remnants;pieces.value=r.pieces||[]; } catch (e) { error.value = e.message; } };
     onMounted(load);
     /** Состояние строки: минус, ниже нормы, в пути, есть, пусто. */
     const state = (s) => (+s.qty < 0 ? 'neg' : s.min_qty !== null && s.min_qty !== '' && +s.qty < +s.min_qty ? 'low' : +s.qty > 0 ? 'ok' : 'zero');
@@ -108,7 +111,7 @@ export default {
     const remTotal = computed(() => remnants.value.reduce((a, r) => a + +r.n, 0));
     async function adjust(s, data) {
       error.value = '';
-      try { const r = await api.stockAdjust({ item_key: s.item_key, ...data }); list.value = r.data; remnants.value = r.remnants; } catch (e) { error.value = e.message; }
+      try { const r = await api.stockAdjust({ item_key: s.item_key, ...data }); list.value = r.data; remnants.value = r.remnants;pieces.value=r.pieces||[]; } catch (e) { error.value = e.message; }
     }
     function fact(s, ev) {
       const v = ev.target.value;
@@ -120,6 +123,6 @@ export default {
     async function openMoves(s) {
       try { moves.value = { s, list: (await api.stockMoves(s.item_key)).data }; } catch (e) { error.value = e.message; }
     }
-    return { list, remnants, error, q, filter, state, STATE_T, cnt, groups, moves, canEdit, KINDS, dec, shown, remTotal, adjust, fact, openMoves, num };
+    return { list, remnants, pieces,canLocate,load,error, q, filter, state, STATE_T, cnt, groups, moves, canEdit, KINDS, dec, shown, remTotal, adjust, fact, openMoves, num };
   },
 };

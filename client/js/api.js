@@ -260,6 +260,7 @@ export const api = {
   stockMoves: (key) => request('GET', `/stock/moves${key ? '?key=' + encodeURIComponent(key) : ''}`),
   stockAdjust: (data) => request('POST', '/stock/adjust', data),
   issueJob: (id, again = false) => request('POST', `/jobs/${id}/issue`, { again }),
+  locateRemnant: (id, data) => request('PUT', `/remnants/${id}/place`, data),
   storeRemnants: (data) => request('POST', '/remnants', data),
   deleteRemnant: (id) => request('DELETE', `/remnants/${id}`),
   purchaseCandidates: (buy = false) => request('GET', '/purchase/candidates' + (buy ? '?buy=1' : '')),

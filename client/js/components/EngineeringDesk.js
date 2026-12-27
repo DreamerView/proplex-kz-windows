@@ -1,6 +1,8 @@
 import {ref,computed,watch} from 'vue';
 import {thermal,bending,leafStatus,scalar} from '../engineering.js';
-export default {
+import OpeningChart from './OpeningChart.js';
+import BeamDesk from './BeamDesk.js';
+export default {components:{OpeningChart,BeamDesk},
   name:'EngineeringDesk',props:{result:Object,disabled:Boolean},
   setup(p){
     const model=computed(()=>p.result.engineering);
@@ -22,10 +24,11 @@ export default {
       doc.title='Паспорт изделия · '+p.result.system.name;
       const fields=source.value.querySelectorAll('input');
       copy.querySelectorAll('input').forEach((el,i)=>el.replaceWith(fields[i].value||fields[i].placeholder||'—'));
+      copy.querySelectorAll('details').forEach(el=>el.open=true);
       copy.querySelectorAll('button,nav').forEach(e=>e.remove());
       copy.querySelectorAll('section').forEach(e=>e.style.display='block');
       const css=doc.createElement('style');
-      css.textContent='@page{size:A4 landscape;margin:12mm}body{font:11px Arial;color:#1e354e}h3{border-bottom:2px solid #2e6992;padding:6px 0}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bfccda;text-align:left;padding:5px}tr,header,label{break-inside:avoid}section{margin:14px 0}label,b,span{margin-right:12px}small{display:block;margin:6px 0}p{margin:6px 0}';
+      css.textContent='@page{size:A4 landscape;margin:12mm}body{font:11px Arial;color:#1e354e}h3{border-bottom:2px solid #2e6992;padding:6px 0}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bfccda;text-align:left;padding:5px}tr,header,label{break-inside:avoid}section{margin:14px 0}label,b,span{margin-right:12px}.wk-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wk-chart,.wk-beam{break-inside:avoid}.wk-chart svg{display:block;width:235px}.wk-line{display:flex;gap:5px}.wk-chart{overflow-wrap:anywhere}.wk-beam{margin-top:10px}.wk-bad{color:#993b19}small{display:block;margin:6px 0}p{margin:6px 0}';
       doc.head.appendChild(css);doc.body.appendChild(copy);
       frame.contentWindow.onafterprint=()=>frame.remove();
       try{frame.contentWindow.print()}finally{setTimeout(()=>frame.remove(),120000)}
@@ -39,7 +42,7 @@ export default {
         <small>На одно изделие · {{model.fills.length}} заполн. · {{model.leaves.length}} створ. · масса ≈ {{fmt(result.totals.weight_kg)}} кг</small></div>
         <button type="button" class="btn btn--sm" :disabled="disabled" @click="print">Печать всех разделов</button>
       </header>
-      <nav class="wb-switch"><button v-for="(t,k) in {heat:'Теплопередача',wind:'Ветер и прогиб',leaf:'Створки',issues:'Замечания'}" :key="k" type="button" :aria-pressed="tab===k" @click="tab=k">{{t}}</button></nav>
+      <nav class="wb-switch"><button v-for="(t,k) in {heat:'Теплопередача',wind:'Ветер и прогиб',support:'Ригели и опоры',leaf:'Створки',issues:'Замечания'}" :key="k" type="button" :aria-pressed="tab===k" @click="tab=k">{{t}}</button></nav>
       <div v-if="disabled" role="status">Дождитесь актуального расчёта.</div>
       <div v-else>
         <p class="wb-foot">Предварительная оценка. Ввод здесь меняет только этот отчёт до закрытия или пересчёта изделия. <button type="button" class="link-btn" @click="reset">Сбросить сценарий</button></p>
@@ -76,14 +79,17 @@ export default {
           <td :class="{'wb-alert':b.test?.ratio>1}">{{b.test?fmt(b.test.ratio*100,1)+' %'+(b.test.ratio>1?' · выше':''):b.j>0?'Укажите давление':'Укажите J'}}</td></tr></tbody></table></div>
           <p v-if="!loads.length">Нет элементов для оценки. Нужны пролёт от 500 мм, грузовая полоса и профиль или стальной вкладыш.</p>
           <p v-if="result.geometry.mullions?.length>loads.length" class="wb-alert">Вне оценки {{result.geometry.mullions.length-loads.length}} элементов. Проверьте длину, опоры, сечение и усиление.</p>
-          <small>Две шарнирные опоры, равномерная нагрузка. Для алюминия E = 70 000 МПа, для ПВХ учитывается только стальной вкладыш с E = 210 000 МПа. J можно уточнить по паспорту в см⁴. Сверьте ось, опоры и расчётное давление по проекту. Вес стекла на ригеле, крепёж и прочность этим расчётом не проверяются.</small>
+          <small>Две шарнирные опоры, равномерная нагрузка. Для алюминия E = 70 000 МПа, для ПВХ учитывается только стальной вкладыш с E = 210 000 МПа. J можно уточнить по паспорту в см⁴. Сверьте ось, опоры и расчётное давление по проекту. Вес стекла и реакции см. в разделе «Ригели и опоры».</small>
+        </section>
+        <section v-show="tab==='support'">
+          <beam-desk :geometry="result.geometry" :entries="entries" :fmt="fmt" :loads="loads" :pressure="entries.pressure??wind.pressure" :steel="model.steel"/>
         </section>
         <section v-show="tab==='leaf'">
           <h3>Створки и допустимая масса</h3>
           <div v-if="model.leaves.length" class="wb-scroll"><table><thead><tr><th>№</th><th>Габарит, мм</th><th>Предел Ш × В</th><th>Масса, кг</th><th>Система, кг</th><th>Фурнитура, кг</th><th>Сравнение</th></tr></thead>
           <tbody><tr v-for="(r,i) in model.leaves" :key="i"><td>{{r.n}}</td><td>{{r.w}} × {{r.h}}</td><td>{{r.max_w||'—'}} × {{r.max_h||'—'}}</td><td>≈ {{fmt(r.kg)}}</td><td>{{r.system_kg||'—'}}</td><td>{{r.hardware_kg||'—'}}</td>
           <td :class="{'wb-alert':leafStatus(r)!=='В пределах таблицы'}">{{leafStatus(r)}}</td></tr></tbody></table></div>
-          <p v-else>Нет расчётных створок.</p><small>Сравнение по габаритам и массе. Сверьте диаграмму применения, пропорции, петли и комплект. Прочерк означает отсутствие предела в таблице.</small>
+          <p v-else>Нет расчётных створок.</p><div class="wk-grid"><opening-chart v-for="r in model.leaves" :key="r.n" :row="r" :entries="entries" :kit="result.geometry.cells.find(c=>c.sash?.n===r.n)?.hw_kit"/></div><small>Сравнение по габаритам и массе. Сверьте диаграмму применения, пропорции, петли и комплект. Прочерк означает отсутствие предела в таблице.</small>
         </section>
         <section v-show="tab==='issues'"><h3>Замечания основного расчёта</h3>
           <ol><li v-for="(w,i) in result.warnings" :key="i">{{w}}</li></ol>

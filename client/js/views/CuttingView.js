@@ -140,7 +140,7 @@ export default {
           <h4 class="cx-h">Режется из деловых остатков склада <small class="muted">{{ d.remnants_used.length }} шт — возьмите их со склада первыми</small></h4>
           <div v-for="g in d.from_remnants" :key="'fr' + g.sku + '|' + (g.color || '')" class="rem-used">
             <b>{{ g.sku }}{{ g.color ? ' · ' + g.color : '' }}</b> <span class="muted small">{{ g.name }}</span>
-            <div v-for="b in g.bars" :key="b.id" class="rem-used__bar"><span class="pill pill--teal">остаток {{ b.len }} мм</span>
+            <div v-for="b in g.bars" :key="b.id" class="rem-used__bar"><span class="pill pill--teal">R{{b.id}} · {{ b.len }} мм · {{b.place || 'без адреса'}}</span>
               → {{ b.pieces.map((p) => p.len + (p.mark ? ' (' + p.mark + ')' : '')).join(' + ') }} <span class="muted">· останется {{ b.free }} мм</span></div>
           </div>
         </section>
@@ -200,8 +200,8 @@ export default {
         <div class="cx-bottom">
           <section class="card card--tight">
             <h4 class="cx-h">Деловые остатки <small class="muted">по нормам артикулов · на склад</small>
-              <button v-if="canStore && (d.remnants.length || d.remnants_used?.length)" class="btn btn--xs" :disabled="stored" @click="storeRem"
-                      title="Положить эти обрезки на склад деловых остатков, а использованные остатки списать">{{ stored ? '✓ на складе' : 'Сохранить остатки на склад' }}</button></h4>
+              <button v-if="canStore && (d.remnants.length || d.remnants_used?.length)" class="btn btn--xs" :disabled="stored || storing || loading || !!d.errors.length" @click="storeRem"
+                      title="Положить эти обрезки на склад деловых остатков, а использованные остатки списать">{{ storing ? 'Проведение…' : stored || 'Сохранить остатки на склад' }}</button></h4>
             <p v-if="!d.remnants.length" class="muted small">Деловых остатков нет.</p>
             <table v-else class="cx-small">
               <thead><tr><th>Артикул</th><th>Наименование</th><th class="c">Длина, мм</th><th class="c">Шт</th></tr></thead>
@@ -233,6 +233,12 @@ export default {
           </tbody>
         </table>
 
+        <div v-if="d.from_remnants?.length" class="cxp-art">
+          <div class="cxp-art__head">Взять со склада до начала резки</div>
+          <div v-for="g in d.from_remnants" :key="g.sku+'|'+g.color">
+            <div v-for="b in g.bars" :key="b.id"><b>R{{b.id}} · {{b.place||'без адреса'}} · {{g.sku}} {{g.color}} · {{b.len}} мм</b> → {{b.pieces.map(p=>p.len+' '+(p.mark||'')).join(' + ')}} · остаток {{b.free}} мм</div>
+          </div>
+        </div>
         <!-- Списком (как RasKon): хлыст — строкой «артикул, наименование, хлыст, остаток», под ним отрезки: угол · длина · угол · фигурка · изделие и деталь -->
         <table v-if="listPrint" class="cxp-list">
           <thead><tr><th>Артикул</th><th>Наименование</th><th class="c">Хлыст</th><th class="c">Ост.</th><th class="c" colspan="3">Угол · длина · угол</th><th></th><th>Изделие · деталь</th><th class="c">✓</th></tr></thead>
@@ -301,15 +307,19 @@ export default {
     const opt = reactive({ kerf: null, kerf_reinf: null, trim: null, trim_end: null, remnant_min: null, whip: null, pairs: null, use_remnants: props.embedded ? false : null });
     if (props.embedded) for (const k of OWN_KEYS) if (own()[k] !== undefined && own()[k] !== null) opt[k] = own()[k];
     const canStore = computed(() => can('cutting') || can('jobs'));
-    const stored = ref(false);
+    const stored = ref(false),storing=ref(false);
     async function storeRem() {
+      if(stored.value||storing.value||loading.value||!d.value||d.value.errors.length)return;
+      const plan=d.value;
+      error.value='';
       const n = d.value.remnants.reduce((a, r) => a + r.qty, 0), u = d.value.remnants_used?.length || 0;
       if (!confirm(`На склад: ${n} деловых остатков${u ? `, списать использованные остатки: ${u}` : ''}. Делайте это, когда раскрой действительно пошёл в работу.`)) return;
       try {
-        await api.storeRemnants({ remnants: d.value.remnants, used: d.value.remnants_used || [], source: 'Раскрой ' + d.value.orders.join(', ') });
-        stored.value = true;
+        storing.value=true;
+        const response=await api.storeRemnants({order_ids:plan.order_ids, remnants:plan.remnants,used:plan.remnants_used||[],source:'Раскрой '+plan.orders.join(', ')});
+        if(d.value===plan)stored.value=response.duplicate?'Уже проведено · повтор пропущен':'✓ на складе';
         emit('stored');
-      } catch (e) { error.value = e.message; }
+      } catch (e) { error.value = e.message; } finally {storing.value=false}
     }
     const d = ref(null);
     const loading = ref(false);
@@ -518,7 +528,7 @@ export default {
       }
     });
 
-    return { canStore, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
+    return { canStore, storing, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
       toGlass, toSpacers, offNorm, optLine, aluLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, listPrint, ends, shape, mapsEl, scaleOf,
       akey, who, num, tone: STATUS_TONE, print: () => window.print() };
   },

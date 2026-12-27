@@ -224,7 +224,7 @@ final class CuttingController
                 }
                 foreach ($rems as $x) {
                     if (!$x['cuts']) continue;
-                    $remUsed[] = ['id' => $x['id'], 'len' => $x['len'], 'pieces' => $x['cuts'], 'free' => (int)max(0, round($x['free'])),
+                    $remUsed[] = ['id' => $x['id'], 'place'=>$x['place']??null, 'len' => $x['len'], 'pieces' => $x['cuts'], 'free' => (int)max(0, round($x['free'])),
                         'used' => round(array_sum(array_column($x['cuts'], 'len')), 1)];
                 }
                 $g['pieces'] = $left;

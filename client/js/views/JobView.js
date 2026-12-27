@@ -25,6 +25,7 @@ import { boardUnitMatches } from '../productionNav.js';
  * (заказ поставщикам — в «Снабжении»). Раскрой профиля и стекла — те же страницы «Раскрой», встроенные во вкладку
  * (считаются при первом заходе и остаются). Вкладка — в адресе: /jobs/5?step=weld; старые ссылки (?step=docs&doc=…, ?tab=…) — на нужную.
  */
+import {stations,stationOff} from '../workshop.js';
 const TABS = [
   { k: 'blank', t: 'Бланк', pack: true, hint: 'Бланк «Задание в цех»: лист A4 на изделие — эскиз со всеми размерами, профиль с армированием, штапик, створки и заполнение' },
   { k: 'cut', t: 'Раскрой профиля', pack: true, hint: 'Карты хлыстов по профилям (и профиль москитных сеток) — как на планшетах цеха; ⚙ — параметры раскроя задания' },
@@ -368,6 +369,11 @@ export default {
       </nav>
       <dialog ref="packDialog" class="desk-modal prod-pack no-print" aria-label="Пакет печати" @click.self="$refs.packDialog.close()">
         <div><header><b>Пакет печати</b><button type="button" aria-label="Закрыть" @click="$refs.packDialog.close()">×</button></header>
+          <div class="wk"><b>Комплект по участку</b>
+            <nav class="wb-switch"><button type="button" v-for="[title,keys] in stations" :key="title" :disabled="!!preparing||!packTabs.some(t=>!t.empty&&(!keys||keys.includes(t.k)))" @click="pickStation(keys)">{{title}}</button></nav>
+            <p>{{packTitles || 'Выберите документы'}} · A4</p>
+            <small>Состав пакета запоминается на этом устройстве. Этикетки печатаются отдельно.</small>
+          </div>
           <label v-for="t in packTabs" :key="t.k" class="prod-packrow"><input type="checkbox" :checked="t.on" :disabled="t.empty || !!preparing" @change="togglePack(t.k)">{{t.t}}<small v-if="t.empty">Нет данных</small></label>
           <button type="button" class="btn btn--sm" :disabled="!!preparing || !sheets || !packN" @click="$refs.packDialog.close(); printPack()">Печать ({{packN}})</button>
         </div>
@@ -660,6 +666,10 @@ export default {
     const packSet = computed(() => new Set(tabList.value.filter((t) => t.on).map((t) => t.k)));
     const packN = computed(() => packSet.value.size);
     const packTitles = computed(() => tabList.value.filter((t) => t.on).map((t) => t.t).join(', '));
+    function pickStation(keys){
+      packOff.value=stationOff(packTabs.value,keys);
+      try {localStorage.setItem(PACK_KEY,JSON.stringify(packOff.value))}catch{}
+    }
     function togglePack(k) {
       packOff.value = packOff.value.includes(k) ? packOff.value.filter((x) => x !== k) : [...packOff.value, k];
       try { localStorage.setItem(PACK_KEY, JSON.stringify(packOff.value)); } catch (e) { /* приватный режим — не запоминаем */ }
@@ -774,6 +784,10 @@ export default {
           preparing.value = [needCut && !ready.cut ? 'раскрой профиля' : '', needGlass && !ready.glass ? 'стекло' : '', needIgu && !ready.igu ? 'рамки' : ''].filter(Boolean).join(', ');
           await sleep(200);
           if (dead) return;
+        }
+        if((needCut&&!ready.cut)||(needGlass&&!ready.glass)||(needIgu&&!ready.igu)){
+          error.value='Пакет не готов. Откройте разделы раскроя и повторите печать.';
+          return;
         }
         packing.value = true;
         await nextTick();
@@ -966,7 +980,7 @@ export default {
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       boardQuery, boardMode, boardFiltered, visibleUnits, visibleMarks, progressBusy, patchBusy, toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,
       step, seen, tabsShown, navTabs, packTabs, tabsEl, go, dm, orderIds, ready, saveCutOpt, glassNeed, iguNeed, iguOff, toggleIgu, panelsN, purchaseLink, poRows,
-      packN, packTitles, togglePack, packing, paneOut, preparing, printPack, packShort };
+      stations,pickStation,packN, packTitles, togglePack, packing, paneOut, preparing, printPack, packShort };
   },
 };
 

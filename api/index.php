@@ -168,6 +168,7 @@ $router->add('GET', '/stock/moves', StockController::moves(...), 'purchase|purch
 $router->add('POST', '/stock/adjust', StockController::adjust(...), 'purchase');
 $router->add('POST', '/jobs/{id}/issue', StockController::issueJob(...), 'jobs|purchase');
 $router->add('POST', '/remnants', StockController::storeRemnants(...), 'cutting|jobs');
+$router->add('PUT', '/remnants/{id}/place', StockController::locateRemnant(...), 'cutting|purchase');
 $router->add('DELETE', '/remnants/{id}', StockController::deleteRemnant(...), 'cutting|purchase');
 
 // Раскрой и оптимизация по заказам: ?orders=1,2[&kerf=&trim=&remnant_min=&whip=&format=csv]

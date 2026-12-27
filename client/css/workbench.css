@@ -99,3 +99,29 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .wb-fit .wb-kit svg{height:32px}.wb-eng{padding:0 6px 6px}
 .wb-dense .bases__pgrp .bases__params :is(input,select),.wb-fit .wb-properties label select{height:33px}
 }
+
+/* System details, print selections and stock checks */
+.wk,.wk-chart{font:12px/1.45 system-ui,sans-serif;min-width:0;color:#183950;text-align:left;font-variant-numeric:tabular-nums}
+.wk{margin-block:8px;background:white;padding:9px;border-radius:6px;border:1px solid #dae6f2}
+.wk p,.wk-chart small,.wk small{display:block;color:#506780;font-size:12px;margin:5px 0}
+.wk .wb-tools{justify-content:flex-start;flex-wrap:wrap;padding:3px 0;gap:7px}
+.wk .wb-switch{flex-wrap:wrap}
+.wk input:not([type=checkbox]),.wk select{border:1px solid #bbcee2;background:#f8fbff;color:#183950;font:inherit;min-width:0;max-width:100%;width:120px;min-height:28px;padding:4px 6px;border-radius:4px}
+.wk input[type=search],.wk .wb-tools>input:not([type=checkbox]){width:min(100%,230px)}
+.wk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:9px;margin-block:9px}
+.wk-grid>div,.wk-beam,.wk-chart{padding:10px;border-radius:6px;border:1px solid #d7e4f1;background:#fff}
+.wk-grid>div>label,.wk-line,.wk-beam label{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px 9px;padding:4px;border-bottom:1px solid #e2ebf4;overflow-wrap:anywhere}
+.wk-grid label:focus-within,.wk-line:hover{background:#ebf5ff}
+.wk-line>b,.wk-line>strong,.wk summary,.wk-chart summary{color:#195987}
+.wk summary,.wk-chart summary{cursor:pointer;padding:5px 0}
+.wk-beam{margin-bottom:8px}
+.wk-beam .wk-grid{gap:1px 14px}
+.wk-beam label input:not([type=checkbox]){width:97px}
+.wk-list{max-height:400px;overflow:auto}
+.wk .wk-bad,.wk-chart .wk-bad{color:#aa400a}
+.wk-chart svg{display:block;width:100%;max-width:340px;margin:5px auto}
+.wk-chart details,.wk-chart .wk-line{font-size:11px}
+.wk .wk-line .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.wk-line>form{display:flex;flex-wrap:wrap;gap:5px}
+.prod-pack .wk{margin:0;padding:5px}
+@media(max-width:680px){.wk .wk-line{align-items:flex-start}.wk-grid{display:block}.wk-grid>div{margin:5px 0}.wk .wb-tools>input{flex:1 1 110px}}

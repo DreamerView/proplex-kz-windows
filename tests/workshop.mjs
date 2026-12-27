@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {stations,stationOff,checkCode,remnantList} from '../client/js/workshop.js';
+const tabs=['blank','cut','hw','weld','kit','glass','mesh'].map(k=>({k}));
+assert.ok(stationOff(tabs,stations[0][1]).includes('glass'));
+assert.equal(stationOff(tabs,null).length,0);
+const s=new Set(),m=new Map([['P1-2-1-9',{len:320}]]);
+const hit=checkCode(m,s,' p1-2-1-9 ');
+assert.ok(hit.ok);s.add(hit.code);
+assert.ok(!checkCode(m,s,hit.code).ok);
+assert.ok(!checkCode(m,s,'P2-2-1-9').ok);
+const pieces=[{id:2,len:1300,sku:'SKU',place:'A-2'},{id:20,len:800,sku:'SKU',place:'B-2'}];
+assert.equal(remnantList(pieces,'R2',0).length,1);
+assert.equal(remnantList(pieces,'sku b-2',0)[0].id,20);
+assert.equal(remnantList(pieces,'',900).length,1);
+console.log('Workshop checks OK');

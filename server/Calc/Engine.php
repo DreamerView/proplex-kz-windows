@@ -266,6 +266,7 @@ final class Engine
     /** Заполнения для теплотехники и массы: [видимая площадь м², R₀, масса кг] */
     private array $fillsInfo = [];
     private array $leafChecks = [];
+    private array $aluLimits = [];
     private array $steelByBar = [];
     private array $beamInputs = [];
     private array $windBasis = [];
@@ -695,7 +696,7 @@ final class Engine
             'cuts' => $cutsOut,
             ...($this->staticsOut ? ['statics' => $this->staticsOut] : []),
             ...(!$item ? ['engineering'=>[
-                'profile_r'=>(float)($s['r_value'] ?? 0),
+                'profile_r'=>(float)($s['r_value'] ?? 0),'steel'=>($s['material'] ?? 'pvc') !== 'alu',
                 'area'=>!empty($this->geo['shape']) ? ($this->geo['frames'][0]['area'] ?? 0)/1e6 : $W*$H/1e6,
                 'complex'=>!empty($this->unitSystems) || count($this->geo['frames']) !== 1 || $this->isFacade(),
                 'fills'=>array_map(static fn($f)=>['area'=>$f[0],'r'=>$f[1],'edge'=>$f[3] ?? null,
@@ -2701,6 +2702,7 @@ final class Engine
             elseif ($kind === 'door') $doorDefaults = $this->doorHardware($sash, $n, $node, $glassId, $type, isset($cell['door_pick']));
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
+            $chosenHw = $noHw || $awning ? null : ($kind === 'door' ? $this->doorHw : $this->hw);
             $this->hw = $hwKeep;
             if (!$noHw && $kind!=='door') {
                 foreach ($this->hwKit['items'] ?? [] as $part) {
@@ -2781,7 +2783,7 @@ final class Engine
             foreach ($cell['parts'] as $p) {
                 $weight += $p['kg'];
             }
-            $this->checkSash($kind, $cell['sash'], $weight, $cell['sash']['n']);
+            $this->checkSash($kind, $cell['sash'], $weight, $cell['sash']['n'], $chosenHw, $cell['hw_kit'] ?? []);
         }
         $this->geo['cells'][] = $cell;
     }
@@ -3704,7 +3706,7 @@ final class Engine
         }
     }
 
-    private function checkSash(string $kind, array $sash, float $fillKg, int $n): void
+    private function checkSash(string $kind, array $sash, float $fillKg, int $n, ?array $chosenHw, array $kit): void
     {
         $s = $this->sys;
         $lim = $this->catalog->sashLimit((int)$s['id'], $kind);
@@ -3747,16 +3749,23 @@ final class Engine
                 $this->warn("Dora · створка $n, $w × $h мм, ≈".round($kg)." кг. Проверить вручную. Предварительный порог 1000 × $rh мм, $rk кг, не паспортный допуск.");
         }
         $this->sashWeightMax = max($this->sashWeightMax, $kg);
-        $hwKg = $kind === 'door' ? (float)($this->doorHw['max_sash_kg'] ?? INF) : (float)$this->hw['max_sash_kg'];
+        $hwKg = (float)($chosenHw['max_sash_kg'] ?? INF);
+        $chart = $kit['diagram'] ?? [];
+        $boundKg = min($hwKg, $chart['kg'] ?? INF);
+        if (($s['material'] ?? '') === 'alu') $boundKg = $this->aluLimits[$n]['kg'] ?? INF;
         // Алюминий с комплектами фурнитуры: нагрузку проверяет подбор комплекта (aluKit), а не набор ПВХ-фурнитуры изделия
         if (($s['material'] ?? 'pvc') === 'alu') $hwKg = INF;
         $maxKg = $doro && (float)$s['max_sash_kg'] <= 0 ? $hwKg : min((float)$s['max_sash_kg'], $hwKg);
         $this->leafChecks[] = ['n'=>$n, 'kind'=>$kind, 'w'=>$w, 'h'=>$h, 'kg'=>round($kg,2),
             'max_w'=>is_finite($maxW)?$maxW:null, 'max_h'=>is_finite($maxH)?$maxH:null,
-            'system_kg'=>(float)($s['max_sash_kg'] ?? 0), 'hardware_kg'=>is_finite($hwKg)?$hwKg:null];
+            'min_w'=>$minOk?(float)$lim['min_w']:null,'min_h'=>$minOk?(float)$lim['min_h']:null,
+            'ratio'=>(float)($lim['max_ratio'] ?? 0),
+            'system_kg'=>(float)($s['max_sash_kg'] ?? 0), 'hardware_kg'=>is_finite($boundKg)?$boundKg:null,
+            'hardware'=>$this->aluLimits[$n]['name'] ?? ($chosenHw['name'] ?? null),
+            'diagram'=>$chart, 'fw'=>$kit['w'] ?? null,'fh'=>$kit['h'] ?? null];
         if ($kg > $maxKg) $this->warnLimit("Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)', [
             (float)$s['max_sash_kg'] === (float)$maxKg ? ['system', $s['id'], 'max_sash_kg'] : null,
-            $hwKg === (float)$maxKg ? ['hardware', ($kind === 'door' ? $this->doorHw : $this->hw)['id'] ?? 0, 'max_sash_kg'] : null,
+            $hwKg === (float)$maxKg ? ['hardware', $chosenHw['id'] ?? 0, 'max_sash_kg'] : null,
         ]);
     }
 
@@ -4260,6 +4269,8 @@ final class Engine
         if ($kit['kg_to'] !== null && (int)$kit['kg_to'] < $kg) {
             $this->warnLimit("Створка $n: масса около " . round($kg) . " кг — больше, чем держит комплект «{$kit['name']}» (до {$kit['kg_to']} кг)", [['kit', $kit['id'], 'kg_to']]);
         }
+        $this->aluLimits[$n] = ['name'=>trim(($kit['brand'] ?? '').' '.$kit['name']),
+            'kg'=>($kit['kg_to'] ?? 0)>0?(float)$kit['kg_to']:null];
         if ($open === 'door') $doorBundle = $kit;
         $price = $black && (float)$kit['price_black'] > 0 ? (float)$kit['price_black'] : (float)$kit['price'];
         $name = trim(($kit['brand'] ?? '') . ' ' . $kit['name']) . ', ' . ($black ? 'чёрный' : 'серебро');
@@ -4404,7 +4415,8 @@ final class Engine
                 $altParams = $rc && !in_array((string)($params['cam'] ?? ''), $rc, true) ? ['cam' => $rc[0]] + $params : $params;
                 // Деталь поставлена вручную (замена на схеме), а створке по своим пределам не подходит — предупредить
                 if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
-                $kit[] = ['id' => (int)$it['id'], 'material' => $it['_art'] ? ['t'=>'hw_articles','id'=>(int)$it['_art']['id']] : ['t'=>'hw_items','id'=>(int)$it['id']], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
+                $kit[] = ['range'=>array_intersect_key($it,array_flip(['w_from','w_to','h_from','h_to','kg_from','kg_to'])),
+                    'id' => (int)$it['id'], 'material' => $it['_art'] ? ['t'=>'hw_articles','id'=>(int)$it['_art']['id']] : ['t'=>'hw_items','id'=>(int)$it['id']], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => (string)($it['slot'] ?? ''),
                     'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash', 'cam' => (string)($it['_art']['cam'] ?? $it['art_cam'] ?? ''),
                     'edited' => $row['edited'], 'from' => $row['from'], 'alts' => $transom && in_array($it['slot'],['drive','corner','ext'],true)?[]:HwKit::alternatives($items, $it, $kind, $altParams, [$w, $h, $kg]), 'xalts' => isset($params['vhcorner']) || $transom?[]:$this->foreignAlts($it, $items, $w, $h),
                     // «Цапфы, мм» строки: у детали без цапф (блокиратор DSS AGB «+95») — место на схеме сборки от оси ручки
@@ -4465,7 +4477,10 @@ final class Engine
                 $this->lockPlan = $plan ?: null;
                 $this->count['lock_point'] += $cams;
                 usort($kit,fn($a,$b)=>($a['slot']==='handle')<=>($b['slot']==='handle'));
-                $this->hwKit = ['grip'=>$grip,'transom'=>$transom,'hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit, 'params' => $params,
+                $this->hwKit = ['diagram'=>isset($params['vhcorner']) ?
+                    ($kind==='tilt'?['w'=>1200,'h'=>1000,'kg'=>$limit,'page'=>77]:
+                    ['w'=>1480,'h'=>2530,'ratio'=>1.5,'area'=>2400000,'kg'=>$limit,'page'=>11]):[],
+                    'grip'=>$grip,'transom'=>$transom,'hardware_id' => (int)$hw['id'], 'kg' => round($kg, 1), 'w' => round($w), 'h' => round($h), 'codes' => $codes, 'items' => $kit, 'params' => $params,
                     'removed' => array_map('intval', (array)($node['hw_edit']['remove'] ?? [])), 'cover_hexes' => (object)$this->coverHexes((int)$hw['id'])];
                 return;
             }
@@ -4855,7 +4870,8 @@ final class Engine
             $two = ($it['color_by'] ?? '') === 'handle' && $this->twoHandles;
             if ($two) $colNote = ' (снаружи — ' . $this->twoHandles[0]['name'] . ', изнутри — ' . ($this->twoHandles[1]['name'] ?? 'базовая') . ')';
             if ($row['edited'] === 'swap' && ($bad = HwKit::misfit($it, [$w, $h, $kg])) !== '') $this->warn("Фурнитура: {$it['sku']} поставлена вручную, но створке не подходит — $bad");
-            $kit[] = ['id' => (int)$it['id'], 'material' => $it['_art'] ? ['t'=>'hw_articles','id'=>(int)$it['_art']['id']] : ['t'=>'hw_items','id'=>(int)$it['id']], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => $slot,
+            $kit[] = ['range'=>array_intersect_key($it,array_flip(['w_from','w_to','h_from','h_to','kg_from','kg_to'])),
+                    'id' => (int)$it['id'], 'material' => $it['_art'] ? ['t'=>'hw_articles','id'=>(int)$it['_art']['id']] : ['t'=>'hw_items','id'=>(int)$it['id']], 'sku' => (string)$it['sku'], 'name' => $it['name'] . $colNote, 'qty' => $q, 'unit' => $it['unit'], 'slot' => $slot,
                 'mount' => ($it['mount_on'] ?? 'sash') === 'frame' ? 'frame' : 'sash',
                 'edited' => $row['edited'], 'from' => $row['from'], 'alts' => HwKit::alternatives($items, $it, $kind, $params, [$w, $h, $kg]), 'xalts' => $this->foreignAlts($it, $items, $w, $h)] + ($two ? ['two' => true] : []);
             $base = ($it['_art'] ? 'ha' . $it['_art']['id'] . '|' : 'hwi_' . $it['id']);

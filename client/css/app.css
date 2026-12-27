@@ -8431,7 +8431,6 @@ grid-template-areas:"nav business business business business" "fields fields par
 #topbar-slot:has(.qc-business) .quick-fields .ctor-bar__main:has(.shape-row,.bar-check){flex-wrap:wrap}
 #topbar-slot:has(.qc-business) .quick-fields.ctor-bar .qc-ribbon>.ctor-bar__grp--params{grid-auto-columns:clamp(30px,2.2cqi,42px)}
 @container calcbar (max-width:1320px){
-#topbar-slot .qc-business :is(.qc-contact,.qc-target) .q-icon{display:none}
 #topbar-slot .qc-business .qc-contact{width:68px}
 #topbar-slot .qc-business .qc-target{max-width:100px}
 #topbar-slot .qc-business .qc-item-name{width:72px}
@@ -9287,6 +9286,10 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  .topbar:has(.quick-fields)>#topbar-slot:has(.qc-business){gap:9px;align-items:center}
  #topbar-slot .qc-business .qc-item-name::placeholder{color:var(--c-muted);opacity:1}
  #topbar-slot:has(.quick-fields)>.quick-nav{gap:6px;overflow-y:hidden}
+ #topbar-slot:has(.quick-fields) .quick-nav .quick-material button .q-icon{display:inline-flex}
+ #topbar-slot:has(.quick-fields) .quick-nav .quick-templates span:last-child{display:inline}
+ #topbar-slot:has(.quick-fields) .quick-nav .quick-material,#topbar-slot:has(.quick-fields) .quick-nav .quick-templates{flex-shrink:0}
+ #topbar-slot .quick-fields .qc-glazing .fsel__txt .fsel-detail{display:inline;font-weight:400;color:var(--c-muted)}
  #topbar-slot:has(.quick-fields) .quick-material{padding:2px;gap:2px;border-radius:8px}
  #topbar-slot:has(.quick-fields) .quick-material button{height:32px;min-height:32px;padding:0 8px;font-size:12px}
  #topbar-slot:has(.quick-fields) .quick-templates{min-height:34px;font-size:12px;border-radius:7px}
@@ -9294,7 +9297,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  #topbar-slot:has(.quick-fields)>.qc-business.qc-business--left{padding-left:9px;border-left:1px solid var(--c-border)}
  #topbar-slot .qc-business.qc-business--left .qc-product{flex:none;width:clamp(106px,6.5vw,128px)}
  #topbar-slot .qc-business.qc-business--left .qc-contact{width:clamp(98px,7vw,160px)}
- #topbar-slot .qc-business.qc-business--left .qc-target{min-width:87px;max-width:clamp(105px,8vw,156px)}
+ #topbar-slot .qc-business.qc-business--left .qc-target{min-width:94px;max-width:clamp(105px,8vw,156px)}
  #topbar-slot:has(.quick-fields) .qc-price .qc-amount{height:42px;padding-inline:10px;border-radius:8px}
  #topbar-slot:has(.qc-business) .quick-fields.ctor-bar .ctor-bar__main{padding-inline:9px;border-inline:1px solid var(--c-border);gap:5px}
  #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>:is(.bar-f,.qc-glazing){
@@ -9330,7 +9333,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
     display:grid;grid-template-columns:auto minmax(0,1fr) auto auto!important;grid-template-areas:"material client client cost" "params params tools tools"!important;
     gap:5px 8px
   }
-  #topbar-slot:has(.qc-business)>.quick-nav{grid-area:material;max-width:240px}
+  #topbar-slot:has(.qc-business)>.quick-nav{grid-area:material;max-width:232px}
   .topbar:has(.quick-fields)>#topbar-slot>.qc-business{grid-area:client}
   #topbar-slot:has(.quick-fields)>.qc-price{grid-area:cost}
   #topbar-slot:has(.quick-fields) .qc-price .qc-amount{height:36px}
@@ -9342,10 +9345,28 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  }
 }
 @media(max-width:900px){
+ .topbar:has(>#topbar-slot>.qc-business){height:auto;min-height:0;flex:none;align-items:flex-start;padding-block:5px}
+ .topbar:has(>#topbar-slot>.qc-business)>button{align-self:center}
+ .topbar>#topbar-slot:has(.qc-business){width:0;min-width:0;flex:1 1 auto;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+ #topbar-slot:has(.qc-business)>.quick-nav{order:1;flex:1 1 118px;min-width:0;max-width:none;overflow-x:auto;scrollbar-width:none;margin:0;padding-block:0}
+ #topbar-slot:has(.qc-business)>.qc-price{order:2;margin-left:auto}
+ #topbar-slot .qc-business.qc-business--left{order:3;flex:1 1 100%;max-width:100%;gap:4px}
  #topbar-slot .qc-business.qc-business--left .qc-product{flex:1 1 104px;min-width:94px}
  #topbar-slot .qc-business.qc-business--left .qc-contact{flex:1 1 94px;min-width:90px}
  #topbar-slot .qc-business.qc-business--left .qc-destination{flex:1 1 auto}
- #topbar-slot .qc-business.qc-business--left .qc-target{min-width:84px}
+ #topbar-slot .qc-business.qc-business--left .qc-target{min-width:86px}
+ #topbar-slot .qc-business.qc-business--left :is(.qc-contact,.qc-target){gap:4px;padding-inline:5px}
+ #topbar-slot .qc-business.qc-business--left .qc-destination{flex-wrap:wrap;max-width:100%}
+ #topbar-slot .quick-nav .quick-templates .q-icon{display:inline-flex}
+ #topbar-slot .quick-nav .quick-templates{flex:none}
+}
+@media(max-width:450px){
+ #topbar-slot .quick-nav .quick-templates span:last-child{display:none}
+ #topbar-slot .quick-nav .quick-templates{min-width:32px;padding-inline:6px}
+ #topbar-slot .quick-nav .quick-material button{padding-inline:6px;min-width:36px}
+ #topbar-slot .qc-business.qc-business--left .qc-product{flex-basis:94px}
+ #topbar-slot .qc-business.qc-business--left .qc-contact{flex-basis:90px}
+ #topbar-slot .qc-business.qc-business--left .qc-destination{flex-basis:86px}
 }
 
 /* Компактная панель конструктора */

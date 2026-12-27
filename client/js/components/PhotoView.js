@@ -179,7 +179,7 @@ export default {
       decor.view = windowBackdrop(T, id, {redraw:invalidate});
       decor.sky = outdoorSky(T, id);
       room.backdrop.material.map = decor.view.texture;
-      if (side.value === 'in') renderer.toneMappingExposure = id === 'garden' ? 1.02 : 1.1;
+      if (side.value === 'in') room.daylight(true);
       room.bgOut = decor.sky.texture;
       if (side.value === 'out') scene.background = room.bgOut;
       oldView.dispose(); oldSky.dispose();
@@ -542,10 +542,9 @@ export default {
       const inside = s === 'in';
       room.backdrop.visible = inside;          // с улицы плоскость берёз закрыла бы вид
       scene.background = inside ? room.bgIn : room.bgOut;
-      renderer.toneMappingExposure = inside ? (scenery.value === 'garden' ? 1.02 : 1.1) : 0.95;
+      room.daylight(inside);
       room.hemi.color.set(inside ? '#ffefdc' : '#eef3fb');
       room.hemi.groundColor.set(inside ? '#d6bf9c' : '#b7aa96');
-      room.hemi.intensity = inside ? 1.7 : 1.05;
       room.street.intensity = inside ? 0 : 0.6;
       renderer.shadowMap.needsUpdate = true;
       dimsDue = true;
@@ -963,15 +962,22 @@ export default {
       const sealMat = keep(new T.MeshStandardMaterial({ color: g.acc?.seal || '#1f2226', roughness: 0.85 }));
       const muntinMats = new Map();
       const glassMats = new Map();   // один материал на оттенок — стёкла сливаются в один меш
+      const daylightPanes = new Map();
       const glassMat = (gl) => {
         const clear = !glassColor(gl) && ['clear','single'].includes(glassLook(gl));
         const tint = clear ? '#dfeeea' : swatch(gl);
-        const key = tint + (clear ? 'clear' : 'tinted');
+        const look = glassLook(gl);
+        const key = tint + (clear ? 'clear' : 'tinted') + look;
         if (!glassMats.has(key)) glassMats.set(key, keep(new T.MeshPhysicalMaterial({
           color: tint, metalness: 0, roughness: 0.02, transmission: clear ? 1 : 0.72, attenuationColor: new T.Color(tint), attenuationDistance: clear ? 500 : 16, thickness: 6, ior: 1.5,
           specularIntensity: 0.8, envMapIntensity: 0.45,
         })));
-        return glassMats.get(key);
+        const pane = glassMats.get(key);
+        if (!glassColor(gl) && ['single','clear','triplex','lowe','mf'].includes(look) && !daylightPanes.has(pane)) {
+          const opacity = clear ? 0.09 : look === 'mf' ? 0.22 : 0.15;
+          daylightPanes.set(pane,{opacity, transmission:pane.transmission});
+        }
+        return pane;
       };
       // Сэндвич-панель: изнутри — цвет изнутри, снаружи — цвет снаружи (как в 3D); торцы — изнутри
       const panelIn = keep(new T.MeshPhysicalMaterial({ color: g.panel_in || '#f4f5f2', roughness: 0.4, clearcoat: 0.2 }));
@@ -1982,6 +1988,28 @@ export default {
         // Небо с улицы — фон-панорама под выбранный вид (зенит, дымка, у горизонта — горы / дома / зелень, ниже — земля)
         return {
           W, H, D, ox, oy, wz0, wz1, zMid: (wz0 + wz1) / 2, xs, floor: yF, fit, sideWall, farWall, zFar: wz1 + deep,
+          daylight(inside) {
+            const sunny = inside && scenery.value === 'garden';
+            renderer.toneMappingExposure = inside ? (sunny ? 0.92 : 1.1) : 0.95;
+            hemi.intensity = inside ? (sunny ? 1.2 : 1.7) : 1.05;
+            // Убираем пересвет белой эмали на фоне рамы. Металлы и ламинацию не меняем.
+            for (const m of [handleMat,hingeMat,...metalMats.values()]) {
+              if (m.metalness < 0.1) m.envMapIntensity = sunny ? 0.13 : 1;
+            }
+            for (const m of [core,inMats.h,inMats.v]) {
+              if (!m.map && m.color.getHSL({}).l > 0.68) m.envMapIntensity = sunny ? 0.42 : 1;
+            }
+            // Тонкая прозрачная поверхность сохраняет детализацию двора при прямом взгляде.
+            // Матовые, зеркальные и цветные стёкла остаются на исходном материале.
+            for (const [m,p] of daylightPanes) {
+              if (m.transparent === sunny) continue;
+              m.transmission = sunny ? 0 : p.transmission;
+              m.opacity = sunny ? p.opacity : 1;
+              m.transparent = sunny;
+              m.depthWrite = !sunny;
+              m.needsUpdate = true;
+            }
+          },
           backdrop: bg, hemi, street, bgIn: new T.Color('#efe7dc'), bgOut: getDecor().sky.texture,
           vase: best ? { group: vase.group, pts, s: best.s } : null,
         };

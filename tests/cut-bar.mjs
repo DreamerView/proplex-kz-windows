@@ -100,3 +100,21 @@ wide.pick(2);
 CutBar.watch.bar.call(wide);
 assert.equal(wide.picked, null);
 console.log('Compact selection OK: range, individual cut, full caption and reset');
+
+// Общая карта. Один рез из двух хлыстов может дать разные детали для разных изделий.
+const both = quick([{ len: 1500, angle: 45, productNo: 1, mateNo: 3, label: 'Рама лево', mateLabel: 'Рама право' }], 1325);
+both.color = x => x;
+assert.equal(both.compactLabels[0].description, 'Поз. 1 · Рама лево + Поз. 3 · Рама право · 45°');
+assert.deepEqual(CutBar.computed.fills.call(both), [{a:'Поз. 1', b:'Поз. 3'}]);
+const order = quick([1,1,3,1].map(productNo => ({len:1300, angle:90, label:'Импост', productNo})), 1325);
+assert.deepEqual(order.notes, []);
+order.showOrder = true;
+assert.deepEqual(order.notes.filter(n=>!n.free).map(n=>[n.start,n.end,n.description]), [
+  [1,2,'Поз. 1 · Импост · 90°'], [3,3,'Поз. 3 · Импост · 90°'], [4,4,'Поз. 1 · Импост · 90°'],
+]);
+assert.equal(order.notes.at(-1).free,true);
+order.showOrder = false;
+assert.deepEqual(order.notes, []);
+const pair = quick([{len:2156, angle:45, label:'Рама лево',mateLabel:'Рама право',mark:'лево'}],1325);
+assert.equal(pair.compactLabels[0].description,'Рама лево + Рама право · 45°');
+console.log('Cut order OK: paired descriptions, positions, ordered groups and remainder');

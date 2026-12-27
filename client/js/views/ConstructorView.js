@@ -2658,6 +2658,8 @@ export default {
             <span><i class="cutv__sw cutv__sw--piece"></i>отрезок (рез 45° — скошенный край)</span>
             <span><i class="cutv__sw cutv__sw--rem"></i>деловой остаток — на склад</span>
             <span><i class="cutv__sw cutv__sw--waste"></i>отход</span>
+            <label class="check check--sm" title="Показать под каждым хлыстом все резы слева направо"><input type="checkbox" v-model="showCutOrder">Порядок резов</label>
+            <span v-if="scopeNow==='all'">Поз. — номер изделия в списке сверху</span>
             <span class="cutv__tot">хлыстов: <b>{{ cutView.whips }}</b> · в дело <b>{{ cutView.use }}%</b> · остаток <b>{{ num(cutView.rem / 1000, 1) }} м</b> · отход <b>{{ cutView.waste }}%</b></span>
           </div>
           <small class="muted">Авто выбирает меньше хлыстов. При равном расходе действует настройка цеха. «По 1» и «По 2» задают способ резки для артикула на вкладке одного изделия.</small>
@@ -2681,7 +2683,7 @@ export default {
             </header>
             <div v-for="(bar, i) in cut.bars" :key="i" class="cutv__row">
               <span class="cutv__n" :class="{ 'is-pair': bar.count === 2 }" :title="bar.count === 2 ? 'Два хлыста сложены вместе — режутся парой' : 'Хлыст ' + (i + 1)">{{ bar.count === 2 ? (bar.rep > 1 ? bar.rep + '×2' : '2 хл.') : bar.rep > 1 ? '×' + bar.rep : i + 1 }}</span>
-              <cut-bar :bar="bar" :whip="cut.whip" :kerf="cut.kerf ?? cutKerf" :trim="cut.trim ?? cutTrim" :trim-end="cut.trim_end ?? null" :color="cutColor" compact/>
+              <cut-bar :bar="bar" :whip="cut.whip" :kerf="cut.kerf ?? cutKerf" :trim="cut.trim ?? cutTrim" :trim-end="cut.trim_end ?? null" :color="cutColor" :show-order="showCutOrder" compact/>
               <span class="cutv__use" :title="'В дело ушло ' + bar.use + '% хлыста'"><i :style="{ width: bar.use + '%' }"></i>{{ bar.use }}%</span>
             </div>
           </section>
@@ -5095,6 +5097,7 @@ export default {
     /** Спецификация по группам (как идут в расчёте) с суммой группы. */
     /** На что показывать спецификацию и раскрой: one — одно изделие, qty — все его штуки, all — все изделия расчёта вместе. */
     const specScope = ref('auto');
+    const showCutOrder = ref(false);
     const productChoices=computed(()=>multiSave.value?strip.value:[{name:meta.name||'Изделие',on:true,qty:qtyNow.value}]);
     async function showProduct(i){
       const view=tab.value;
@@ -5142,7 +5145,7 @@ export default {
       if (scopeNow.value === 'one') return result.value?.cuts || [];
       const set = catalog.value?.settings || {}, kerf = +(set.saw_kerf ?? 4), tA = +(set.bar_trim ?? 0), tB = +(set.bar_trim_end ?? set.bar_trim ?? 0), remMin = +(set.remnant_min ?? 0);
       const map = new Map();
-      for (const { r, q } of scopeSrc.value) for (const cu of r.cuts || []) {
+      for (const { r, q, index } of scopeSrc.value) for (const cu of r.cuts || []) {
         const material = r.geometry?.material==='alu'?'alu':'pvc';
         const stock = material==='alu' && cu.stock_key;
         const price = stock && r.bom?.find(b=>b.key?.startsWith('a'+cu.article_id+'|'))?.price;
@@ -5158,9 +5161,14 @@ export default {
           group.stockNet[cu.article_id]=(group.stockNet[cu.article_id]||0)+q*cu.list.reduce((n,p)=>n+(+p.len),0);
           group.name=cu.name+' · '+cu.finish;
         }
-        const list = cu.list || cu.bars.flatMap((b) => b.pieces.flatMap((x) => Array((x.pair || b.count || 1)).fill(x)));
+        const list = cu.list || cu.bars.flatMap((b) => b.pieces.flatMap((x) => Array.from({ length: x.pair || b.count || 1 }, (_, j) => {
+          const { mateLabel, pair, ...part } = x;
+          return j && mateLabel ? { ...part, label: mateLabel } : part;
+        })));
         const to = map.get(k).list;
-        for (let n = 0; n < q; n++) for (const x of list) to.push({...x, pp:cu.pair_own, pairDefault:cu.pair_def});
+        for (let n = 0; n < q; n++) for (const x of list) to.push({
+          ...x, pp: cu.pair_own, pairDefault: cu.pair_def, productNo: index == null ? null : index + 1,
+        });
       }
       return [...map.values()].map((cu) => {
         // Припуски пилы — у отрезков сервера свои (алюминий — свои настройки), у старых расчётов — общие
@@ -9711,7 +9719,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Структура фурнитуры':' · состав комплекта: заменить, убрать, добавить деталь'
         }[q.name]||''))}));
     });
-    return { hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

@@ -54,6 +54,7 @@ export default {
     trimEnd: { type: Number, default: null },
     /** Компактно (ниже, мельче подписи); print — для печатной формы. */
     compact: { type: Boolean, default: false },
+    showOrder: { type: Boolean, default: false },
     print: { type: Boolean, default: false },
     color: { type: Function, required: true },
     /**
@@ -169,9 +170,14 @@ export default {
         const label = String(p.label || '');
         const suffix = !!mark && (label === mark || label.endsWith(' ' + mark));
         const angle = !this.hideAngle && p.angle != null ? this.angleText(p.angle) : '';
-        const description = [suffix || (mark === '—' && label) ? '' : mark, label, angle].filter(Boolean).join(' · ');
+        const pos = p.productNo ? 'Поз. ' + p.productNo : '';
+        const otherPos = p.mateNo && p.mateNo !== p.productNo ? 'Поз. ' + p.mateNo : '';
+        const otherLabel = otherPos ? p.mateLabel || label : p.mateLabel !== label ? p.mateLabel : '';
+        const mate = [otherPos, otherLabel].filter(Boolean).join(' · ');
+        const first = [pos, suffix || (mark === '—' && label) ? '' : mark, label].filter(Boolean).join(' · ');
+        const description = [[first, mate].filter(Boolean).join(' + '), angle].filter(Boolean).join(' · ');
         // В быстром расчёте метка часто повторяет конец названия («Штапик гор.» → «гор.»).
-        const short = suffix ? [elVariants(mark).at(-1), angle].filter(Boolean).join(' · ') : '';
+        const short = suffix && !mate ? [pos, elVariants(mark).at(-1), angle].filter(Boolean).join(' · ') : '';
         const item = fit(p.x, p.len, String(p.len), description, short);
         if (!item.number && this.barWidth * p.len / this.whip >= 11 + String(i + 1).length * 6) item.index = i + 1;
         return item;
@@ -184,7 +190,7 @@ export default {
     notes() {
       const out = [];
       this.compactLabels.forEach((l, i) => {
-        if (!l.note && !this.isPicked(i + 1)) return;
+        if (!this.showOrder && !l.note && !this.isPicked(i + 1)) return;
         const last = out[out.length - 1];
         if (!l.free && last && last.end === i && last.text === l.text && last.description === l.description) last.end++;
         else out.push({ start: i + 1, end: i + 1, text: l.text, description: l.description, free: l.free });
@@ -202,7 +208,9 @@ export default {
      */
     fills() {
       return this.bar.pieces.map((p) => {
-        const src = p.markShown !== undefined ? p.markShown : p.mark;
+        const src = !this.big && p.productNo
+          ? uniq([p.productNo, p.mateNo]).map(n => 'Поз. ' + n).join(' + ')
+          : this.shown(p);
         const cs = [...new Set(String(src ?? '').split(' + ').map((m) => this.color(m)))];
         return { a: cs[0], b: cs.length > 1 ? cs[1] : '' };
       });

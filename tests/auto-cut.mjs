@@ -32,3 +32,21 @@ foreach(json_decode(stream_get_contents(STDIN),true) as $c) {
 `;
 execFileSync('php',['-r',php],{input:JSON.stringify(cases)});
 console.log('8 single/paired plans verified with server, browser and purchase');
+
+const left = {len:3100, angle:45, label:'Рама лево', productNo:1, pp:2};
+const right = {...left, label:'Рама право', productNo:3};
+const cross = planBars([left,right],6000,4,10,10,500);
+assert.equal(cross.whips,2);
+assert.equal(cross.bars[0].pieces[0].mateLabel,right.label);
+assert.equal(cross.bars[0].pieces[0].mateNo,3);
+const separate = planBars([left,right,left].map(x=>({...x,pp:1})),6000,4,10,10,500);
+assert.equal(separate.whips,3);
+assert.deepEqual(separate.bars.map(b=>[b.pieces[0].productNo,b.rep]),[[1,2],[3,1]]);
+const server=JSON.parse(execFileSync('php',['-r',String.raw`
+require 'server/Calc/CutOptimizer.php';
+echo json_encode(App\Calc\CutOptimizer::plan(json_decode(stream_get_contents(STDIN),true),6000,4,10,500,true));
+`],{input:JSON.stringify([left,right])}));
+assert.equal(server.bars[0].pieces[0].mateLabel,right.label);
+assert.equal(server.bars[0].pieces[0].label,left.label);
+assert.equal(server.bars[0].free,cross.bars[0].free);
+console.log('Pair labels and repeated stock by position OK');

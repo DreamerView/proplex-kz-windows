@@ -90,6 +90,8 @@ final class CutOptimizer
             for ($i = 0; $i + 1 < count($list); $i += 2) {
                 $a = $list[$i];
                 $b = $list[$i + 1];
+                // Одна длина может относиться к разным деталям, например к левой и правой стороне.
+                if (isset($b['label']) && $b['label'] !== ($a['label'] ?? '')) $a['mateLabel'] = $b['label'];
                 $pairs[] = $a + ['pair' => 2, 'mark' => ($a['mark'] ?? '') === ($b['mark'] ?? '') ? ($a['mark'] ?? '') : trim(($a['mark'] ?? '') . ' + ' . ($b['mark'] ?? ''), ' +')];
             }
             if (count($list) % 2) $singles[] = $list[count($list) - 1];

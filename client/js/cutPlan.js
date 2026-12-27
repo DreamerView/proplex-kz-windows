@@ -26,7 +26,9 @@ function packBars(pieces, whip, kerf, trimA, trimB, remMin) {
   const bars=(b.bars.length<f.bars.length || (b.bars.length===f.bars.length && b.largest>f.largest)?b:f).bars;
   const out = new Map();
   for (const b of bars) {
-    const free = Math.round(Math.max(0, b.free)), k = b.pieces.map((q) => q.len + '/' + (q.angle || '') + '/' + (q.mark || '')).join('|');
+    const free = Math.round(Math.max(0, b.free));
+    // Сжимаем повторы лишь при одинаковом назначении всех резов на обоих хлыстах.
+    const k = JSON.stringify(b.pieces.map(q => [q.len, q.angle, q.mark, q.label, q.productNo, q.mateLabel, q.mateNo]));
     if (out.has(k)) out.get(k).rep++;
     else out.set(k, { pieces: b.pieces, free, used: b.pieces.reduce((a, q) => a + +q.len, 0), remnant: remMin > 0 && free >= remMin, count: 1, rep: 1 });
   }
@@ -48,7 +50,8 @@ export function planBars(pieces, ...params) {
     let i = 0;
     for (; i+1 < list.length; i+=2) {
       const a = list[i], b = list[i+1];
-      pairs.push({...a, mark:[...new Set([a.mark,b.mark].filter(Boolean))].join(' + ')});
+      pairs.push({ ...a, mateLabel: b.label, mateNo: b.productNo,
+        mark: [...new Set([a.mark, b.mark].filter(Boolean))].join(' + ') });
     }
     if (i < list.length) singles.push(list[i]);
   }

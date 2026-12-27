@@ -1,6 +1,8 @@
 import { installScreens } from '../liveMosquito.js';
 import { centerHandle } from '../handleShape.js';
 import { sashFace, beadSeat, opensOut } from '../sashFace.js';
+import { doorLayout } from '../doorVisual.js';
+import { liveDoor } from '../door3d.js';
 import LiveIcon from './LiveIcon.js';
 import { makeCover } from '../livePack.js';
 import { liveCells, placeLabels, dimensionRuns, projectRuns } from '../liveMeasures.js';
@@ -988,6 +990,7 @@ export default {
       }
 
       const sashes = (g.cells || []).filter((c) => c.sash);
+      const steppedSashes=new Set();
       const sashFront = D / 2 + 12;
       const gapMat = keep(new T.MeshStandardMaterial({ color: '#2a2d31', roughness: 0.9 }));
       /**
@@ -1074,6 +1077,7 @@ export default {
             const t=[s.y+sh-y,bottom-s.y-s.h+sh,s.x+sh-x,right-s.x-s.w+sh];
             if(Math.min(...t)>6 && right>x+2*sh && bottom>y+2*sh){
               const z=-D/2;
+              steppedSashes.add(c);
               ring({x:x-2.6,y:y-2.6,w:right-x+5.2,h:bottom-y+5.2},3.5,z+2.6,z+8,{h:gapMat,v:gapMat},.7);
               ring({x,y,w:right-x,h:bottom-y},t,z-4,z+7,outMats,3);
             }
@@ -1223,54 +1227,10 @@ export default {
         if (c.no_hw || c.type === 'fixed') continue; // «без фурнитуры» — ни ручки, ни петель
         const s = c.sash, sh = c.sash_h ?? g.sash_h;
         let h = s.handle;
-        const isDoor = String(c.type).startsWith('door'), dOutC = String(c.type).startsWith('door_out');
-        // Доводчик: корпус на верхнем брусе створки у петель, изнутри — открывается вместе со створкой
-        if (s.closer || (c.hw_codes || []).includes('closer')) {
-          const hxm = s.hinges?.length ? s.hinges[0].x : (String(c.type).endsWith('_l') ? s.x + s.w : s.x);
-          const Lc = Math.min(250, s.w * 0.4), cx = hxm < s.x + s.w / 2 ? s.x + 60 + Lc / 2 : s.x + s.w - 60 - Lc / 2;
-          const body = new T.Mesh(keep(new RBG(Lc, 55, 48, 3, 6)), metalMat('#c7ccd2'));
-          body.position.set(X(cx), Y(s.y + 18 + 27.5), (dOutC ? D / 2 - 6 : sashFront) + 24);
-          body.castShadow = true;
-          sashObj(c).content.add(body);
-        }
-        // Ведомая створка: ручка только если она задана (скоба на обеих створках); петли — как у активной
-        const noHandle = c.passive && !h?.passive;
-        if (!noHandle && h?.pull) {
-          // Ручка-скоба: штанга по высоте на выносе от полотна (прямая — на двух стойках, дугой — изогнута), с двух сторон двери
-          const L = Math.min(h.pull, s.h - 240);
-          const topMm = Math.max(s.y + 120, Math.min(h.y - h.pull / 2, s.y + s.h - 120 - L)) - h.y, cy = -(topMm + L / 2);
-          const dir = h.x < s.x + s.w / 2 ? 1 : -1, OFF = 60;
-          const inHex = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : hHex;
-          const mk = (d, mat) => {
-            const gr = new T.Group();
-            if (h.arc) {
-              const pts = [];
-              for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new T.Vector3(d * 95 * 0.75 * 4 * t * (1 - t), cy + L / 2 - L * t, OFF * Math.max(0.12, Math.sin(Math.PI * t)))); }
-              gr.add(new T.Mesh(keep(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 56, 13, 14, false)), mat));
-            } else {
-              const bar = new T.Mesh(keep(new T.CapsuleGeometry(13, L - 26, 6, 18)), mat);
-              bar.position.set(d * 34, cy, OFF);
-              gr.add(bar);
-              for (const py of [cy + L / 2 - Math.min(90, L * 0.15), cy - L / 2 + Math.min(90, L * 0.15)]) {
-                const post = new T.Mesh(keep(new T.CylinderGeometry(9, 9, OFF, 18)), mat);
-                post.rotation.x = Math.PI / 2; post.position.set(d * 34, py, OFF / 2);
-                gr.add(post);
-              }
-            }
-            gr.traverse((m) => { if (m.isMesh) m.castShadow = true; });
-            return gr;
-          };
-          const o = sashObj(c), zi = dOutC ? D / 2 - 6 : sashFront;
-          const gi = mk(dir, metalMat(inHex));
-          gi.position.set(X(h.x), Y(h.y), zi);
-          o.content.add(gi);
-          if (isDoor) {
-            const go = mk(-dir, metalMat(g.acc?.handle_out || inHex));
-            go.rotation.y = Math.PI;
-            go.position.set(X(h.x), Y(h.y), dOutC ? -sashFront : -D / 2 + 6);
-            o.content.add(go);
-          }
-        } else if (!noHandle) {
+        const door=doorLayout(c,g.cells);
+        if(door){
+          liveDoor(door,c,{T,RBG,keep,X,Y,D,root,sashObj,metalMat,acc:g.acc,stepped:steppedSashes.has(c)});
+        }else if(!c.passive){
         if (!h) h = c.type === 'tilt' ? { x: s.x + s.w / 2, y: s.y + sh / 2, o: 'h' } : { x: c.type.endsWith('_l') ? s.x + s.w - sh / 2 : s.x + sh / 2, y: s.y + s.h / 2, o: 'v' };
         const {x:hx,y:hy}=centerHandle(h,s,(c.parts||[]).map(p=>p.rect).filter(Boolean),beadSeat(g,c.parts?.[0]?.rect,c.parts?.[0]?.glass?.beads));
         const grp = new T.Group(), turnGrp = new T.Group();   // рычаг с шейкой поворачивается вокруг оси ручки
@@ -1298,7 +1258,6 @@ export default {
         turnGrp.userData.own = true;                       // не сливать со створкой: рычаг поворачивается
         grp.position.set(X(hx), Y(hy), sashFront);
         if (h.o === 'h') grp.rotation.z = Math.PI / 2;
-        if (!c.type.startsWith('door')) {
           // Мягкая контактная тень розетки и рукоятки остаётся на створке при её движении.
           if(!palmShade){
             const cv=document.createElement('canvas');cv.width=96;cv.height=232;
@@ -1313,23 +1272,6 @@ export default {
           shade.position.set(1,-44,.35);
           grp.add(shade);
           const o = sashObj(c); o.content.add(grp); o.lever = turnGrp; o.roseShade=shade;
-        }
-        else {
-          // Дверь: нажимная ручка с двух сторон, рычаг — к петлям. Изнутри — цвет ручки створки, снаружи —
-          // «Ручки снаружи» (второй гарнитур), если выбраны
-          const o = sashObj(c), dOut = c.type.startsWith('door_out'), toL = o.hingeLeft;
-          const inHex = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : hHex;
-          const paint = (gr, mat) => gr.traverse((m) => { if (m.isMesh) m.material = mat; });
-          paint(grp, metalMat(inHex));
-          turnGrp.rotation.z = toL ? -Math.PI / 2 : Math.PI / 2;
-          grp.position.z = dOut ? D / 2 - 6 : sashFront;
-          const out = grp.clone();
-          paint(out, metalMat(g.acc?.handle_out || inHex));
-          out.rotation.y = Math.PI;                          // смотрит на улицу: своя ось x — наоборот
-          out.children[1].rotation.z = -turnGrp.rotation.z;
-          out.position.z = dOut ? -sashFront : -D / 2 + 6;
-          o.content.add(grp, out);
-        }
         }
         const vx0=s.x, vx1=s.x+s.w, vy1=s.y+s.h;
         if ((c.hw_codes || []).includes('hidden_hinge')) continue;
@@ -1400,7 +1342,7 @@ export default {
       const groove = D / 2 - 20;                                       // ось паза фурнитуры по глубине
       for (const c of sashes) {
         const s = c.sash, Lt = c.light;
-        if (c.no_hw || !Lt || !(s.locks?.length || s.parts?.length)) continue;
+        if (c.no_hw || c.type.startsWith('door') || !Lt || !(s.locks?.length || s.parts?.length)) continue;
         const o = sashObj(c);
         // Сторона створки у точки (как у подписи цапфы): ближняя кромка
         const sideOf = (x, y) => {
@@ -1434,7 +1376,7 @@ export default {
             const ax = new T.Vector3(vert ? 0 : 1, vert ? 1 : 0, 0);
             const az = new T.Vector3(vert ? -out : 0, vert ? 0 : out, 0);   // к створке: −out по изделию (Y изделия — вниз)
             const ay = new T.Vector3().crossVectors(az, ax);
-            const m = agb ? new T.Mesh(agbGeo, steelMat) : keeper(c.type.startsWith('door') ? 60 : len===64 ? 48 : 36);
+            const m = agb ? new T.Mesh(agbGeo, steelMat) : keeper(len===64 ? 48 : 36);
             m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(ax, ay, az));
             m.position.set(X(vert ? e : along), Y(vert ? along : e), zc);
             m.castShadow = m.receiveShadow = true;
@@ -1462,10 +1404,6 @@ export default {
           }
           const cam = put(moving, camGeo, sashEdge[sd] + out * 3, along, zc, vert);                                          // цапфа
           if (vert) cam.rotation.z = Math.PI / 2;
-        }
-        if(c.type.startsWith('door') && !c.passive && s.locks?.length && !s.parts?.length){
-          const edge=o.hingeLeft?s.x+s.w+1:s.x-1;
-          put(moving,keep(new T.BoxGeometry(2,s.h-30,16)),edge,s.y+s.h/2,zc,true);
         }
         for (const pt of s.parts || []) {
           const [x1, y1, x2, y2] = pt, vert = Math.abs(x2 - x1) < Math.abs(y2 - y1);
@@ -2316,6 +2254,7 @@ export default {
       o.tilt.rotation.x = tilt ? o.tiltA * sk : 0;
       o.poseStays?.(o.tilt.rotation.x);
       o.turn.rotation.y = !tilt && !o.slide ? o.turnA * sk : 0;
+      o.poseDoor?.(hk,sk);
       o.tilt.position.x = o.slide && !tilt ? o.slideX * sk : 0;
     }
     function poseSashes() {

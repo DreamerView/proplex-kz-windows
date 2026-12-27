@@ -2649,7 +2649,9 @@ final class Engine
             }
             $this->doraSashSeals($sash['w'], $sash['h'], $kind === 'door', in_array('s',$b,true));
             // Алюминий: фурнитура створки — одним комплектом по виду открывания (pw_hw_kits); комплекта нет — как раньше, по набору
-            $aluKit = !$noHw && !$awning && $this->aluKit($kind, $sash, $n, $node, $glassId);
+            $doorBundle = null;
+            $doorDefaults = [];
+            $aluKit = !$noHw && !$awning && $this->aluKit($kind, $sash, $n, $node, $glassId, $doorBundle);
             if ($kind === 'slide') $this->slideSash($sash, $n, $b, $aluKit);
             elseif (!$this->sealPulled && !$this->sealRules) $this->add($this->sealArt('seal_contour'), 2 * $per / 1000);
             // Фурнитура створки: своя (node.hardware_id) или изделия
@@ -2673,7 +2675,7 @@ final class Engine
             }
             elseif ($aluKit) { /* комплект уже в спецификации */ }
             elseif (($s['material'] ?? '') === 'alu' && $kind !== 'slide') $this->warn("Створка $n · нет подходящего комплекта AL. Фурнитура не включена в стоимость.");
-            elseif ($kind === 'door') $this->doorHardware($sash, $n, $node, $glassId, $type);
+            elseif ($kind === 'door') $doorDefaults = $this->doorHardware($sash, $n, $node, $glassId, $type);
             elseif ($kind === 'slide') { /* ролики, ручка, щётка — в slideSash */ }
             else $this->hardware($kind, $sash, $n, $node, $glassId, $type);
             $this->hw = $hwKeep;
@@ -2712,6 +2714,7 @@ final class Engine
             if (!$passive && $kind === 'door' && !$noHw && ($this->doorCloserOn($node) || in_array('closer', array_column($this->hwKit['items'] ?? [], 'slot'), true))) $cell['sash']['closer'] = true;
             $cell['hw_codes'] = $awning ? [] : $this->sashOptions($node, $kind, $cell['sash'], $n, !!$passive);
             if ($this->hwKit) $cell['hw_kit'] = $this->hwKit;
+            if ($kind === 'door' && !$noHw) $this->doorVisual($cell, $node, $doorBundle, $doorDefaults);
             // Цвет ручки створки: свой (node.acc_handle) или изделия
             $hasHandle = !$noHw && !$awning && (!$passive || !empty($cell['sash']['handle']['passive']));
             $hc = !empty($node['acc_handle']) ? $this->catalog->accColor('handle', (int)$node['acc_handle']) : null;
@@ -3980,7 +3983,7 @@ final class Engine
         return $override;
     }
 
-    private function aluKit(string $kind, array $sash, int $n, array $node, int $glassId): bool
+    private function aluKit(string $kind, array $sash, int $n, array $node, int $glassId, ?array &$doorBundle = null): bool
     {
         if (($this->sys['material'] ?? 'pvc') !== 'alu') return false;
         $open = in_array($kind, ['door', 'slide', 'tilt_turn', 'turn'], true) ? $kind : 'tilt';
@@ -4076,6 +4079,7 @@ final class Engine
         if ($kit['kg_to'] !== null && (int)$kit['kg_to'] < $kg) {
             $this->warnLimit("Створка $n: масса около " . round($kg) . " кг — больше, чем держит комплект «{$kit['name']}» (до {$kit['kg_to']} кг)", [['kit', $kit['id'], 'kg_to']]);
         }
+        if ($open === 'door') $doorBundle = $kit;
         $price = $black && (float)$kit['price_black'] > 0 ? (float)$kit['price_black'] : (float)$kit['price'];
         $name = trim(($kit['brand'] ?? '') . ' ' . $kit['name']) . ', ' . ($black ? 'чёрный' : 'серебро');
         if (in_array($hingeColor, ['black','silver'], true)) $name .= $hingeColor === 'black' ? ' · петли чёрные' : ' · петли серебро';
@@ -4481,7 +4485,7 @@ final class Engine
      * считаются узлы, которые правила этой створки не дали: правил для узла нет (например, петли, пока их артикулов нет
      * в номенклатуре) или ни одно не подошло (дорнмасс / межосевое без своих артикулов, высота вне диапазонов) — с предупреждением.
      */
-    private function doorHardware(array $sash, int $n, array $node = [], int $glassId = 0, string $type = ''): void
+    private function doorHardware(array $sash, int $n, array $node = [], int $glassId = 0, string $type = ''): array
     {
         if (!$this->doorHw) {
             $id = (int)($this->c['door_hardware_id'] ?? 0) ?: (int)($this->set['default_door_hardware_id'] ?? 0);
@@ -4508,7 +4512,7 @@ final class Engine
         $nm = $this->doorNames($hw, $node, $type, $sash);
         if ($this->passive) {
             if ($fixed('hinge')) $this->doorLine('dhw_hinge', $nm['hinge'], 'шт', (float)$hw['price_hinge'], $hinges, 44);
-            return; // пассивная створка двери со штульпом: замок и ручки — на активной
+            return []; // пассивная створка двери со штульпом: замок и ручки — на активной
         }
         if ($fixed('drive')) $this->doorLine('dhw_lock', $nm['lock'], 'шт', (float)$hw['price_lock'], 1, 43);
         if ($fixed('cylinder')) $this->doorLine('dhw_cyl', $nm['cyl'], 'шт', (float)$hw['price_cylinder'], 1, 44);
@@ -4523,6 +4527,7 @@ final class Engine
             $this->line('dhw_closer', 'Фурнитура', '', 'Доводчик дверной', 'шт', (float)$hw['price_closer'], 1, 1, 44);
             $this->to('dhw_closer', 'hardware', (int)$hw['id'], 'price_closer');
         }
+        return $nm['visual'];
     }
 
     /**
@@ -4594,7 +4599,7 @@ final class Engine
         $h = (int)round((float)$sash['h'] - $fd);
         $lock = 'Замок дверной многозапорный' . $axes . ($bolt !== '' ? ", $bolt" : '')
             . ($h > 0 ? ', высота ' . ($fd > 0 ? 'по фальцу' : 'створки') . " $h мм" : '') . " ({$hw['name']})";
-        return ['cyl' => $cyl, 'hinge' => $hinge, 'handle' => $handle, 'lock' => $lock];
+        return ['cyl' => $cyl, 'hinge' => $hinge, 'handle' => $handle, 'lock' => $lock, 'visual' => $v + ['cyl' => str_contains($kind,'бараш') ? 'kt' : 'kk']];
     }
 
     /** Узлы двери, которые набор может считать по правилам, — группа для замены строк «по цене набора». */
@@ -5586,6 +5591,59 @@ final class Engine
             $sash['handle']['pull'] = max(200, min(2400, $size ?: 500));
             if (($h['shape']??'') === 'pull_arc'||preg_match('/дугой|дуга|ручка[- ]дуг/u',self::doorText($h))) $sash['handle']['arc'] = true;
         }
+    }
+
+    /** Только признаки для изображения. Артикулы и условия подбора остаются в расчёте. */
+    private function doorVisual(array &$cell, array $node, ?array $bundle, array $defaults = []): void
+    {
+        $s = &$cell['sash'];
+        $passive = !empty($cell['passive']);
+        $alu = ($this->sys['material'] ?? 'pvc') === 'alu';
+        $kit = $cell['hw_kit'] ?? [];
+        $params = array_replace(array_filter((array)($this->c['hw_params'] ?? []),'is_scalar'), array_filter((array)($node['hw_params'] ?? []),'is_scalar'), $defaults, $kit['params'] ?? []);
+        $rows = [];
+        foreach ($kit['items'] ?? [] as $it) $rows[$it['slot']] ??= $it;
+        $part = fn($cat, $slot) => $this->doorSelectedPart($node, $cat) ?? $rows[$slot] ?? null;
+        $has = fn($slot) => $alu ? $bundle !== null : (!$kit || in_array($slot, $kit['fixed'] ?? [], true));
+        $lock = $part('lock','drive');
+        $handle = $part('handle','handle');
+        $cyl = $part('cyl','cylinder');
+        $strike = $part('strike','striker');
+
+        $grip = $handle ?? $bundle ?? [];
+        $pull = self::doorPartKind('handle',$grip) === 'pull' || !empty($s['handle']['pull']);
+        $manualLock = !empty($node['door_parts']['lock']['id']) && $lock;
+        $roller = self::doorPartKind('lock', $lock ?? []) === 'roller';
+        $hasLock = !$passive && ($lock || ($has('drive') && ($alu || !$pull)));
+        $hasGrip = $passive ? !empty($s['handle']['passive']) : ($handle || ($has('handle') && ($alu || !$roller)));
+        if ($hasGrip && $pull && !empty($s['handle']) && empty($s['handle']['pull'])) {
+            preg_match('/(\d{3,4})\s*мм/u', self::doorText($grip), $length);
+            $s['handle']['pull'] = max(200, min(2400, (int)($grip['size_mm'] ?? 0) ?: (int)($length[1] ?? 500)));
+            $s['handle']['arc'] = ($grip['shape'] ?? '') === 'pull_arc' || str_contains(self::doorText($grip),'дуг');
+        }
+        $text = self::doorText($lock ?? $bundle ?? []);
+        $kind = self::doorPartKind('lock', $lock ?? $bundle ?? []);
+        if (preg_match('/многозапор|многоточеч/u',$text)) $kind = 'multi';
+        if (!$kind) $kind = $pull ? 'roller' : ($alu || $lock ? 'latch' : 'multi');
+        preg_match('/(?:межосев[а-я]*\s*[:=]?\s*|\d{2}\s*\/\s*)(72|85|90|92|95)\b/u', $text, $axis);
+        $pz = (int)($axis[1] ?? $params['pz'] ?? 92);
+        $ct = self::doorText($cyl ?? []);
+        $type = match (true) {
+            str_contains($ct,'односторон') || str_contains($ct,'полуцилиндр') => 'half',
+            preg_match('/барашек.*барашек/u',$ct) === 1 => 'tt',
+            str_contains($ct,'бараш') || str_contains($ct,'вертуш') => 'kt',
+            preg_match('/ключ.*ключ/u',$ct) === 1 => 'kk',
+            default => (string)($params['cyl'] ?? 'kk')
+        };
+        $s['doorFit'] = [
+            'grip' => $hasGrip, 'lockKind' => $hasLock ? $kind : 'none',
+            'strike' => !$passive && ($strike || ($hasLock && !$manualLock && (!$alu || $bundle))),
+            'cylinder' => !$passive && ($cyl || $has('cylinder')) ? (in_array($type,['kt','tt','wc','half'],true) ? $type : 'kk') : 'none',
+            'pz' => $pz >= 60 && $pz <= 105 ? $pz : 92,
+            'deadbolt' => $hasLock && !str_contains($text,'без ригел') && (str_contains($text,'с ригел') || ($params['bolt'] ?? 'yes') !== 'no'),
+            'bolts' => $passive && !empty($cell['shtulp'])
+        ];
+        if (!empty($s['closer']) && ($passive || (isset($node['door_closer']) && !$node['door_closer']))) unset($s['closer']);
     }
 
     private function sashFittings(string $type, array $s): array

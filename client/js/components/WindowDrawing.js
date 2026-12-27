@@ -5,6 +5,8 @@ import { sweepMullions, groupDimMove } from '../mullionGroup.js';
 import {glassColor} from '../glassKind.js';
 import { glassLook } from '../glassKind.js';
 import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue';
+import { doorLayout, finishColor } from '../doorVisual.js';
+import { faceSvg, rimSvg, closerSvg } from '../doorDrawing.js';
 import { handleSvg2d, centerHandle } from '../handleShape.js';
 import { woodTexture, isColored } from '../woodTexture.js';
 import { coverHex } from '../hwkit/colors.js';
@@ -461,7 +463,7 @@ export default {
           <template v-if="c.sash && openK(c) > 0">
             <rect :x="c.light.x" :y="c.light.y" :width="c.light.w" :height="c.light.h" :fill="'url(#' + uid + (outside ? 'room' : 'sky') + ')'"/>
             <rect :x="c.light.x + 3" :y="c.light.y + 3" :width="c.light.w - 6" :height="c.light.h - 6" class="rebate-seal"/>
-            <rect v-for="(p, i) in c.no_hw ? [] : c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"><title>{{ keeperTitle(p) }}</title></rect>
+            <rect v-for="(p, i) in c.no_hw || isDoorLeaf(c) ? [] : c.sash.locks || []" :key="'k' + i" :x="p[0] - 9" :y="p[1] - 22" width="18" height="44" rx="3" class="keeper"><title>{{ keeperTitle(p) }}</title></rect>
           </template>
           <g v-if="c.reverse && layer !== 'sash'" class="reverse-frame" pointer-events="none">
             <title>{{c.reverse.sku}} · разворот под {{c.reverse.leaf || 'K24'}}</title>
@@ -638,6 +640,10 @@ export default {
 
         <!-- Фурнитура: петли (изнутри), ручки, точки прижима. У створки «без фурнитуры» (c.no_hw) — ни петель, ни ручки -->
         <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'hw' + c.path">
+          <template v-if="isDoorLeaf(c) && !noHandles && !c.no_hw">
+            <g v-if="openK(c) || (showLocks && !compact && !bare)" :transform="keeperTf(c)" v-html="doorSvg(c,'keepers')"></g>
+            <g v-if="!outside" class="closer" v-html="doorSvg(c,'arm')"></g>
+          </template>
           <template v-if="c.sash && c.sash.hinges && !c.no_hw && lipView(c) && !(c.hw_codes || []).includes('hidden_hinge')">
             <g v-for="(h, i) in c.sash.hinges" :key="'h' + i" :transform="isTiltTurnHinge(c,h) ? null : sashTf(c)">
               <!-- Дверь ПВХ: накладная петля — планка на раме, стакан оси, флажок на створке -->
@@ -653,10 +659,10 @@ export default {
             </g>
           </template>
           <g :transform="sashTf(c)">
-          <!-- Доводчик (по позициям алюминия или галочка «Доводчик»): корпус на верху створки у петель, тяга к раме — вид изнутри -->
-          <g v-if="c.sash && (c.sash.closer || (c.hw_codes || []).includes('closer')) && !c.no_hw && !outside" class="closer" v-html="closerSvg(c)"></g>
-          <g v-if="c.sash && (!c.passive || c.sash.handle?.passive) && !c.no_hw && handleOf(c) && !(noHandles && !outside) && (!outside || c.type.startsWith('door') || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
-          <template v-if="c.sash && c.sash.locks && !c.no_hw && showLocks && !outside && !compact && !bare && !openK(c)">
+          <g v-if="isDoorLeaf(c) && !noHandles && !c.no_hw" class="handle" v-html="doorSvg(c,'face')"></g>
+          <g v-if="isDoorLeaf(c) && !c.no_hw && (openK(c) || (showLocks && !compact && !bare))" v-html="doorSvg(c,'rail')"></g>
+          <g v-if="c.sash && !isDoorLeaf(c) && !c.passive && !c.no_hw && handleOf(c) && !(noHandles && !outside) && (!outside || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
+          <template v-if="c.sash && !isDoorLeaf(c) && c.sash.locks && !c.no_hw && showLocks && !outside && !compact && !bare && !openK(c)">
             <text v-for="(p, i) in partLabels(c)" :key="'ptl' + i" :x="p.x" :y="p.y" :transform="p.rot ? 'rotate(-90 ' + p.x + ' ' + p.y + ')' : ''" class="hw-part-label">{{ p.t }}</text>
             <circle v-for="(p, i) in c.sash.locks" :key="'l' + i" :cx="p[0]" :cy="p[1]" r="15" class="lock-point" :class="{ 'lock-point--burglar': (c.hw_codes || []).includes('burglar') }">
               <title>{{ lockTitle(p) }}</title>
@@ -1715,25 +1721,20 @@ export default {
       return { x: left ? s.x + s.w - sh / 2 : s.x + sh / 2, y: s.y + s.h / 2, o: 'v', door: c.type.startsWith('door') };
     }
 
-    /**
-     * Доводчик: корпус 250 × 55 мм на верхнем брусе створки, в 60 мм от петель, и тяга в два колена к раме над створкой.
-     * Сторона петель — по петлям створки (иначе по типу открывания: _l — петли справа).
-     */
-    function closerSvg(c) {
-      const s = c.sash, top = s.y + 18;
-      const hx = s.hinges?.length ? s.hinges[0].x : (String(c.type).endsWith('_l') ? s.x + s.w : s.x);
-      const dir = hx < s.x + s.w / 2 ? 1 : -1;
-      const L = Math.min(250, s.w * 0.4), x0 = dir > 0 ? s.x + 60 : s.x + s.w - 60 - L;
-      const end = dir > 0 ? x0 + L : x0;              // ось вала — у дальнего от петель конца корпуса
-      const ax = end + dir * Math.min(180, s.w * 0.25), ay = s.y - 35;
-      const st = 'stroke="#3b434c" stroke-width="1" vector-effect="non-scaling-stroke"';
-      const col = '#c7ccd2';
-      return `<rect x="${x0}" y="${top}" width="${L}" height="55" rx="10" fill="${col}" ${st}/>`
-        + `<rect x="${x0 + 8}" y="${top + 8}" width="${L - 16}" height="12" rx="6" fill="#fff" fill-opacity=".45"/>`
-        + `<polyline points="${end},${top + 27} ${(end + ax) / 2 + dir * 30},${top - 10} ${ax},${ay}" fill="none" stroke="#3b434c" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>`
-        + `<polyline points="${end},${top + 27} ${(end + ax) / 2 + dir * 30},${top - 10} ${ax},${ay}" fill="none" stroke="${col}" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>`
-        + `<circle cx="${end}" cy="${top + 27}" r="13" fill="#3b434c"/><rect x="${ax - 45}" y="${ay - 14}" width="90" height="28" rx="6" fill="${col}" ${st}/>`
-        + '<title>Доводчик</title>';
+    const isDoorLeaf=c=>!!c.sash && c.type.startsWith('door');
+    function keeperTf(c){
+      const mate=doorLayout(c,g.value.cells)?.mate;
+      return mate?sashTf(mate):null;
+    }
+    function doorSvg(c,part){
+      const f=doorLayout(c,g.value.cells);
+      if(!f)return '';
+      if(part==='face')return faceSvg(f,outside.value,finishColor(c,acc.value,outside.value),uid);
+      if(part==='arm'){
+        const k=openK(c), t=k<.5?2*k*k:1-2*(1-k)*(1-k);
+        return f.closer?closerSvg(f,t):'';
+      }
+      return rimSvg(f,part==='keepers');
     }
 
     /** Накладки петель створки: как в её комплекте фурнитуры (код накладок — как на схеме сборки), иначе — накладки изделия. */
@@ -1749,35 +1750,6 @@ export default {
       // С улицы у двери — «Ручки снаружи» (второй гарнитур своего цвета), если выбраны
       const own = (outside.value && String(c.type || '').startsWith('door') && acc.value.handle_out) || c.handle_hex || acc.value.handle || '';
       const col = /^#[0-9a-f]{6}$/i.test(own) ? own : '#f4f5f7';
-      const metal = `url(#${uid}metal)`, metalv = `url(#${uid}metalv)`;
-      const stroke = 'stroke="#5b6673" stroke-width="1" vector-effect="non-scaling-stroke"';
-      if (h.door && h.pull) {
-        // Ручка-скоба: штанга по высоте (прямая или дугой) на двух стойках, цилиндр замка ниже
-        const L = Math.min(h.pull, c.sash.h - 240), top = Math.max(c.sash.y + 120, Math.min(h.y - L / 2, c.sash.y + c.sash.h - 120 - L));
-        const dir = h.x < c.sash.x + c.sash.w / 2 ? 1 : -1, bx = h.x + dir * 34;
-        const post = (y) => `<rect x="${Math.min(h.x, bx) - 2}" y="${y - 9}" width="${Math.abs(bx - h.x) + 4}" height="18" rx="6" fill="${col}" ${stroke}/>`;
-        // Цилиндр замка — только у рабочей створки (у пассивной распашной двери скоба без замка)
-        const cyl = h.passive ? '' : `<circle cx="${h.x}" cy="${top + L + 70}" r="11" fill="#c9a646" ${stroke}/><rect x="${h.x - 2.5}" y="${top + L + 62}" width="5" height="16" fill="#5b4a1c"/>`;
-        if (h.arc) {
-          const d = `M${h.x} ${top} C${h.x + dir * 95} ${top + L * 0.12} ${h.x + dir * 95} ${top + L * 0.88} ${h.x} ${top + L}`;
-          return `<path d="${d}" fill="none" stroke="#5b6673" stroke-width="30" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="27" stroke-linecap="round"/>`
-            + `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="7" stroke-linecap="round" transform="translate(${-dir * 4} 0)"/>` + cyl;
-        }
-        return post(top + Math.min(90, L * 0.15)) + post(top + L - Math.min(90, L * 0.15))
-          + `<rect x="${bx - 14}" y="${top}" width="28" height="${L}" rx="14" fill="${col}" ${stroke}/><rect x="${bx - 14}" y="${top}" width="28" height="${L}" rx="14" fill="${metal}"/>` + cyl;
-      }
-      if (h.door) {
-        // Длинная планка с цилиндром и горизонтальный нажимной рычаг к центру створки
-        const dir = h.x < c.sash.x + c.sash.w / 2 ? 1 : -1;
-        const px = h.x - 20, py = h.y - 110;
-        return `<rect x="${px}" y="${py}" width="40" height="290" rx="20" fill="${col}" ${stroke}/>`
-          + `<rect x="${px}" y="${py}" width="40" height="290" rx="20" fill="${metal}"/>`
-          + (h.passive ? '' : `<circle cx="${h.x}" cy="${h.y + 120}" r="11" fill="#c9a646" ${stroke}/><rect x="${h.x - 2.5}" y="${h.y + 112}" width="5" height="16" fill="#5b4a1c"/>`)
-          + `<rect x="${dir > 0 ? h.x : h.x - 170}" y="${h.y - 13}" width="170" height="26" rx="13" fill="${col}" ${stroke}/>`
-          + `<rect x="${dir > 0 ? h.x : h.x - 170}" y="${h.y - 13}" width="170" height="26" rx="13" fill="${metalv}"/>`
-          + `<circle cx="${h.x}" cy="${h.y}" r="18" fill="${col}" ${stroke}/><circle cx="${h.x}" cy="${h.y}" r="18" fill="${metal}"/>`;
-      }
-      // Окно и фрамуга — одна ручка (тот же рисунок, что в 3D); у фрамуги рычаг лежит вбок
       return handleSvg2d(h.x, h.y, h.o === 'h' ? -90 : 0, col, uid, c.hw_codes || []);
     }
 
@@ -1971,6 +1943,6 @@ export default {
       drillHoles, holeRect, holeSeen, holeCls, holeTitle, holeTag, pilRect, pilAxis, mx, acc, color, wood, ext, extDim, addonVert, addonLines, addonTitle, addonTags, viewBox, frame, reverseBand, sashBand, partsOf, opening, mullionRect, mullionEdges, hitRect, mkey, shKey, shtulpRect, shtulpHit, dripPoints,
       hingeRect, hingeSplit, hingeJoints, isTiltTurnHinge, windowHingeHtml, doorHinge, doorHingeHtml, coverFill, handleOf, handleSvg, lipView, frameTurned, glare, dimsX, dimsY, dimsR, dimName, wrap, input, edit, startEdit, commit, seat, SEAL, sashInfo, unitBottomAddon, unitDrip,
       activeEdge, svg, drag, mSelected, isDragged, offsetOf, startDrag, dragInfo, hitEdge, onContext, rz, selUnit, edgeHandles, startResize, rzPreview, rzLabelPos,
-      coverTitle, slatSeams, frames, thresholds, closerSvg, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
+      coverTitle, slatSeams, frames, thresholds, isDoorLeaf, doorSvg, keeperTf, layerCells, jkey, innerM, panelColor, connFace, connRect, connBands, connHalf, connAxis, connLabelPos, mullionFace, mullionEnds, beadBand, sashOuter, gapRect, glassLook, glassFill, openK, sashTf, partLabels, lockTitle, keeperTitle, lockLabels };
   },
 };

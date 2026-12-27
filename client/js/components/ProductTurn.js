@@ -7,6 +7,8 @@ import { proplex, extensionEnd } from '../proplex.js';
 import { bindPinch } from '../viewZoom.js';
 import { glassColor, glassLook, LOOK_TONES } from '../glassKind.js';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { doorLayout } from '../doorVisual.js';
+import { turnDoor, attachStrikes } from '../door3d.js';
 import WindowDrawing from './WindowDrawing.js';
 import { ROSE, BOSS_R, layerImage, darken, centerHandle } from '../handleShape.js';
 import { bayLayout } from '../bayTurn.js';
@@ -76,7 +78,7 @@ export default {
           <div v-for="s in gr.sashes" :key="s.path" class="s3d-tilt" :style="s.style" @dblclick.stop="$emit('toggle', s.path)" title="Двойной щелчок — открыть, откинуть или закрыть створку">
           <div class="s3d" :class="{ 'is-open': s.open }" :style="s.turn">
             <div class="s3d__face" :style="s.front"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.crop" view="in" no-handles no-glass hinges3d/></div>
-            <div class="s3d__face s3d__face--body" :style="s.back"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.bodyCrop" view="out" no-glass hinges3d/></div>
+            <div class="s3d__face s3d__face--body" :style="s.back"><window-drawing :geometry="geometry" bare layer="sash" :only="s.path" :crop="s.bodyCrop" view="out" :no-handles="s.door" no-glass hinges3d/></div>
             <div v-for="(gl, i) in s.glass" :key="'g' + i" class="s3d__glass" :class="gl.cls" :style="gl.style"></div>
             <div v-for="(f, i) in s.step" :key="'st' + i" class="b3d" :class="f.cls" :style="f.style"></div>
             <div v-for="(f, i) in s.edges" :key="'e' + i" class="b3d" :class="f.cls" :style="f.style"></div>
@@ -667,7 +669,7 @@ export default {
       const K = k.value, D = d.value, P = mm(PROTRUDE), T = D; // толщина створки ≈ глубине рамы
       // Z-профиль: глубина нахлёста, ширина ступени (нахлёст + зазор), толщина резины
       const T1 = T * 0.36, OV = Math.max(3, ((+g.value.overlap || 8) + 5) * K), SW = Math.max(1.5, mm(3));
-      const out = [];
+      const out = [], meet=[];
       for (const c of g.value.cells || []) {
         const s = c.sash;
         if (!s) continue;
@@ -697,7 +699,7 @@ export default {
         const secLip = (dir) => (doorOut ? `linear-gradient(${dir}deg, ${filmOut.value} 0 10%, ${core.value} 10% 100%)` : lipSection(dir));
         const secBody = (dir) => (doorOut ? `linear-gradient(${dir}deg, ${core.value} 0 37%, #1c2024 37% 42%, ${core.value} 42% 96%, ${filmIn.value} 96% 100%)` : bodySection(dir));
         const item = {
-          path: c.path, open: !!mode, grp: grpOf(s.x + s.w / 2, s.y + s.h / 2),
+          path: c.path, z0, door:c.type.startsWith('door'), open: !!mode, grp: grpOf(s.x + s.w / 2, s.y + s.h / 2),
           crop: doorOut ? inner : full,
           bodyCrop: doorOut ? full : inner,
           style: { left: S.x + 'px', top: S.y + 'px', width: S.w + 'px', height: S.h + 'px', transformOrigin: c.awning?'50% 0% 0':'50% 100% 0', transform: `translateX(${slideX}px) translateZ(${z0}px) rotateX(${tiltDeg}deg)` },
@@ -831,15 +833,9 @@ export default {
           }
         }
         // Планка в фальце рамы, цапфа на торце подвижной створки.
-        if (mode && !c.no_hw && c.light && !slide) {
-          const lt=c.light, door=c.type.startsWith('door');
+        if (mode && !c.no_hw && c.light && !slide && !item.door) {
+          const lt=c.light;
           const z=(doorOut?-1:1)*(D/2-mm(20)), metal='#a6b2bd';
-          if(door && !c.passive && s.locks?.length){
-            const side=hingeLeft?S.w-OV:OV;
-            const rail=boxFaces(side+(hingeLeft?0:-mm(2)),OV,mm(2),S.h-2*OV,z-z0-mm(8),mm(16),{color:metal});
-            rail[0].style.background=metal;
-            item.edges.push(...rail.map(f=>({...f,cls:f.cls+' door-rail'})));
-          }
           for (const [x,y,info] of s.locks || []) {
             const dx=x-s.x, dy=y-s.y;
             const vertical=Math.min(Math.abs(dx-14),Math.abs(s.w-dx-14))<=Math.min(Math.abs(dy-14),Math.abs(s.h-dy-14));
@@ -854,7 +850,7 @@ export default {
             };
             const joint=vertical && g.value.cells.some(q=>q.shtulp && Math.abs(edge-q.shtulp.x-q.shtulp.w/2)<90);
             if (!joint) {
-              const len=mm(door?80:/зацеп откидн|шпингалет/i.test(info?.kn||'')?64:46);
+              const len=mm(/зацеп откидн|шпингалет/i.test(info?.kn||'')?64:46);
               const plate=block(edge*K-sign*mm(1.5),along,mm(3),len,z,mm(17),metal);
               const face=plate[sign>0?(vertical?1:3):(vertical?2:4)].style;
               face.background=['18%','82%'].map(a=>'radial-gradient(circle at '+(vertical?'50% '+a:a+' 50%')+',#374655 0 1px,transparent 1.5px)').join(',')+',linear-gradient(115deg,#fafafa,#9ba8b3,#e8edf0)';
@@ -901,51 +897,13 @@ export default {
             item.stays.push(bar(F, P));
           }
         }
-        // Доводчик (дверь по позициям): корпус на верхнем брусе створки у петель, как на чертеже — открывается вместе со створкой
-        if ((s.closer || (c.hw_codes || []).includes('closer')) && !c.no_hw) {
-          const hxm = s.hinges?.length ? s.hinges[0].x : (String(c.type).endsWith('_l') ? s.x + s.w : s.x);
-          const dir = hxm < s.x + s.w / 2 ? 1 : -1, Lc = Math.min(250, s.w * 0.4);
-          const x0 = dir > 0 ? 60 : s.w - 60 - Lc;
-          item.edges.push(...boxFaces(x0 * K, 18 * K, Lc * K, 55 * K, 0.4, mm(48), { color: '#c7ccd2', dark: 0.3 })
-            .map((f2) => ({ ...f2, cls: f2.cls + ' k3d', title: 'Доводчик' })));
-        }
-        // Ручка
-        // по центру видимого профиля — как на плоском чертеже
-        // У пассивной створки ручки нет — кроме алюминиевой распашной двери с ручкой по позициям (handle.passive)
-        const h = (c.passive && !s.handle?.passive) || c.no_hw ? null : centerHandle(s.handle, s, (c.parts || []).map((p) => p.rect).filter(Boolean));
-        if (h) {
-          const col = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : handleCol.value;
-          const door = !!h.door || c.type.startsWith('door');
-          const hx = (h.x - s.x) * K, hy = (h.y - s.y) * K;
-          // Размеры, мм: розетка 34×112 (дверь 40×290), ступица Ø30, рычаг 22×138, толщины 10 / 7 / 11
-          const RT = mm(10), BOSS = mm(16), LT = mm(13); // рычаг вынесен «на себя» — заметный зазор до розетки
-          const horizontalRose = h.o === 'h';
-          const rw = (door ? 40 : 34) * K, rh = (door ? 290 : 112) * K, ryOff = door ? -110 * K : -rh / 2;
-          const [RW, RH] = horizontalRose ? [rh, rw] : [rw, rh];
-          const lw = Math.max(4, 22 * K), L = (door ? 170 : 138) * K, bd = Math.max(5, 30 * K);
-          // Положение рычага: вниз — закрыто, вбок к петлям — поворот, вверх — откид; дверной нажимной — вниз на 35°
-          let deg = 0;
-          if (door) deg = mode ? 35 : 0;
-          else if (mode === 'tilt') deg = 180;
-          else if (mode === 'turn') deg = hingeLeft ? 90 : -90;
-          const base = horizontalRose ? -90 : 0;
-          const doorDir = h.x < s.x + s.w / 2 ? 1 : -1;
-          const leverRect = door ? { x: doorDir > 0 ? -lw / 2 : -L + lw / 2, y: -lw / 2, w: L, h: lw } : { x: -lw / 2, y: -lw / 2, w: lw, h: L };
-          // Тело из тонких слоёв — даёт скруглённый объём с любого ракурса; верхний слой — металлический блик
-          const shade = (a) => `linear-gradient(rgb(0 0 0 / ${a}), rgb(0 0 0 / ${a})), ${col}`;
-          const stack = (x, y, w, hh, z0, depth, radius, front) => {
-            const n = Math.max(4, Math.min(14, Math.ceil(depth / 0.6)));
-            return Array.from({ length: n }, (_, i) => ({
-              cls: i === n - 1 ? 'hl hl--top' : 'hl',
-              style: { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px', borderRadius: radius + 'px',
-                transform: `translateZ(${z0 + depth * i / (n - 1)}px)`, background: i === n - 1 ? front : shade(0.32 - 0.22 * i / (n - 1)) },
-            }));
-          };
-          const metal = (dir) => `linear-gradient(${dir}deg, rgb(255 255 255 / 75%) 0%, rgb(255 255 255 / 15%) 38%, rgb(0 0 0 / 0) 55%, rgb(0 0 0 / 16%) 100%), ${col}`;
-          const roseFront = `radial-gradient(circle at 50% ${horizontalRose ? 50 : 22}%, rgb(0 0 0 / 10%) 0 ${rw * 0.16}px, rgb(0 0 0 / 0) ${rw * 0.16 + 0.6}px), ${metal(horizontalRose ? 180 : 90)}`;
-          const bossFront = `radial-gradient(circle at 35% 30%, rgb(255 255 255 / 85%), rgb(255 255 255 / 10%) 45%, rgb(0 0 0 / 18%) 100%), ${col}`;
-          const lift = ''; // рычаг параллелен створке
-          if (!door) {
+        const door=doorLayout(c,g.value.cells);
+        if(door)turnDoor(door,c,{item,boxFaces,mm,K,D,T,OV,z0,turnDeg,acc:g.value.acc,mode,meet});
+        const h=item.door || c.passive || c.no_hw ? null : centerHandle(s.handle,s,(c.parts||[]).map(p=>p.rect).filter(Boolean));
+        if(h){
+            const col = /^#[0-9a-f]{6}$/i.test(c.handle_hex || '') ? c.handle_hex : handleCol.value;
+            const hx=(h.x-s.x)*K, hy=(h.y-s.y)*K;
+            const base=h.o==='h'?-90:0, deg=mode==='tilt'?180:mode==='turn'?(hingeLeft?90:-90):0;
             // Окно: тот же рисунок, что на чертеже (handleShape.js) — слои-картинки розетки, ступицы и рычага
             const codes = c.hw_codes || [];
             // Слои-картинки; bevel — скругление верхней кромки (слои у верха чуть уже), taper — сужение к верху (шейка)
@@ -977,41 +935,12 @@ export default {
                 ...img('lever', -lW / 2, -K, lW, lH, NECK - LTw, LTw, { bevel: mm(3.5), tilt: -6 }),
               ],
             };
-          } else if (h.pull) {
-            // Ручка-скоба: штанга по высоте на выносе от полотна (прямая — на двух стойках, дугой — изогнута к полотну
-            // концами), как на плоском чертеже; не поворачивается
-            const L = Math.min(h.pull, s.h - 240) * K;
-            const top = (Math.max(s.y + 120, Math.min(h.y - h.pull / 2, s.y + s.h - 120 - Math.min(h.pull, s.h - 240))) - h.y) * K;
-            const dir = h.x < s.x + s.w / 2 ? 1 : -1, OFF = mm(60), BW = Math.max(3, 28 * K);
-            const parts = [];
-            if (h.arc) {
-              const N = 28;
-              for (let i = 0; i < N; i++) {
-                const t = (i + 0.5) / N, x = dir * 95 * 0.75 * 4 * t * (1 - t) * K, z = OFF * Math.max(0.15, Math.sin(Math.PI * t));
-                parts.push(...stack(x - BW / 2, top + (L * i) / N - L / N * 0.2, BW, L / N * 1.4, z - mm(12), mm(12), BW / 2, metal(90)));
-              }
-            } else {
-              const bx = dir * 34 * K, pw = Math.max(3, 18 * K);
-              for (const py of [top + Math.min(90 * K, L * 0.15), top + L - Math.min(90 * K, L * 0.15)]) parts.push(...stack(bx - pw / 2, py - pw / 2, pw, pw, 0, OFF, pw / 2, metal(90)));
-              parts.push(...stack(bx - BW / 2, top, BW, L, OFF - mm(4), mm(14), BW / 2, metal(90)));
-            }
-            item.handle = { pos: { left: hx + 'px', top: hy + 'px' }, rose: parts, neck: [], rot: {}, lever: [] };
-          } else item.handle = {
-            pos: { left: hx + 'px', top: hy + 'px' },
-            rose: stack(-RW / 2, horizontalRose ? -RH / 2 : ryOff, RW, RH, 0, RT, Math.min(RW, RH) / 2, roseFront),
-            neck: [],
-            rot: { transform: `translateZ(${RT}px) rotateZ(${base + deg}deg)`, transitionDelay: item.open ? '0s' : '.85s' },
-            lever: [
-              ...stack(-bd / 2, -bd / 2, bd, bd, 0, BOSS, bd / 2, bossFront),
-              ...stack(leverRect.x, leverRect.y, leverRect.w, leverRect.h, BOSS * 0.6, LT, lw / 2, metal(door ? 180 : 90))
-                .map((l) => ({ ...l, style: { ...l.style, transform: `${lift} ${l.style.transform}`, transformOrigin: `${-leverRect.x}px ${-leverRect.y}px` } })),
-            ],
-          };
         }
         item.style.transitionDelay = item.open ? '.35s' : '0s';
         item.turn.transitionDelay = item.style.transitionDelay;
         out.push(item);
       }
+      attachStrikes(meet,out,boxFaces,mm,K);
       return out;
     });
 

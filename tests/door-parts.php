@@ -60,5 +60,22 @@ ok(callp($e,'doorSelectedPart',$node,'handle')===null,'PVC part rejected for AL'
 $e=eng($cat);
 callp($e,'doorHardware',$s,1,[],0,'door_l');
 $b=getp($e,'bom');foreach(['dhw_lock','dhw_handle','dhw_hinge','dhw_cyl'] as $k)ok(isset($b[$k]),'legacy fallback '.$k);
+function visual($e,$cell,$node=[],$kit=null,$defaults=[]){
+ (new \ReflectionMethod($e,'doorVisual'))->invokeArgs($e,[&$cell,$node,$kit,$defaults]);
+ return $cell['sash']['doorFit'];
+}
+$f=visual($e,['sash'=>$look],$node);
+ok($f['lockKind']==='roller' && $f['strike'] && $f['grip'],'roller set');
+$partial=visual($e,['sash'=>$look],['door_parts'=>['handle'=>['id'=>1]]]);
+ok($partial['lockKind']==='none' && !$partial['strike'],'missing roller not invented');
+$multi=visual($e,['sash'=>$s],['door_parts'=>['lock'=>['id'=>7],'handle'=>['id'=>8]]],null,['pz'=>'85','cyl'=>'kt','bolt'=>'no']);
+ok($multi['lockKind']==='multi' && !$multi['strike'] && $multi['cylinder']==='kt' && $multi['pz']===85 && !$multi['deadbolt'],'manual lock and cylinder');
+$pass=visual($e,['sash'=>$s,'passive'=>true,'shtulp'=>['x'=>0]]);
+ok(!$pass['grip'] && $pass['bolts'] && $pass['cylinder']==='none' && $pass['lockKind']==='none','passive leaf');
+$al=eng($cat,'alu');
+$no=visual($al,['sash'=>$s],['hw_kit_id'=>-1]);
+ok(!$no['strike'] && !$no['grip'] && $no['lockKind']==='none' && $no['cylinder']==='none','AL no unselected hardware');
+$full=visual($al,['sash'=>$s],[],['name'=>'Гарнитур нажимной, замок 30/85 с защёлкой']);
+ok($full['grip'] && $full['lockKind']==='latch' && $full['pz']===85,'AL full kit');
 echo "door part BOM and drawing: OK\n";
 }

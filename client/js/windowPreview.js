@@ -61,19 +61,32 @@ if(items.length){
       const item=computed(()=>items[index.value]), g=computed(()=>item.value.geometry);
       const cells=computed(()=>liveCells(g.value)),size=computed(()=>overallSize(g.value));
       const caption=computed(()=>item.value.caption || (items.length>1?'Изделие '+(index.value+1):'Proplex Windows'));
-      const profile=computed(()=>item.value.profile || [g.value.material==='alu'?'Алюминий':g.value.material==='pvc'?'ПВХ':'',g.value.depth?g.value.depth+' мм':''].filter(Boolean).join(' '));
+      const profile=computed(()=>{
+        const {material,depth}=g.value;
+        const name=item.value.profile || (material==='alu'?'Алюминий':material==='pvc'?'ПВХ':'');
+        const label=name || (depth?'Профиль':'');
+        return depth && !label.includes(String(depth)) ? label+' '+depth+' мм' : label;
+      });
       const visibleSide=ref(null);
       const swatch=computed(()=>{
         const color=g.value['color_'+(visibleSide.value || item.value.view.side)];
         return /^#[\da-f]{6}$/i.test(color)?color:'transparent';
       });
-      const finish=computed(()=>item.value.finish || (swatch.value!=='transparent'?swatch.value.toUpperCase():''));
+      const finish=computed(()=>{
+        if(item.value.finish)return item.value.finish;
+        if(swatch.value==='transparent')return '';
+        const color=swatch.value.toUpperCase();
+        if(color==='#FFFFFF')return 'Белый';
+        if(color==='#000000')return 'Чёрный';
+        // У старых снимков нет каталожного имени декора. Оставляем образец и сторону.
+        return (visibleSide.value || item.value.view.side)==='out'?'Цвет снаружи':'Цвет внутри';
+      });
       const sashes=computed(()=>g.value.cells.filter(c=>c.sash && c.type!=='fixed'));
       const open=ref({});
       watch(index,()=>{
         chosen.value=null;visibleSide.value=item.value.view.side;
         open.value=Object.fromEntries(sashes.value.filter(c=>c.mode).map(c=>[c.path,c.mode]));
-        document.title=caption.value+' · '+size.value+' · Proplex Windows';
+        document.title=[caption.value,size.value,caption.value==='Proplex Windows'?'':'Proplex Windows'].filter(Boolean).join(' · ');
       },{immediate:true});
       const any=computed(()=>!!Object.keys(open.value).length);
       const initial=c=>c.type==='tilt'?'tilt':'turn';

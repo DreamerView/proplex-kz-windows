@@ -46,6 +46,9 @@ export function finishRoom(T, wall, leaf, x, y, front, recess, standardSill) {
       float depth = clamp((wpReveal.z-wpP.z)/max(1.0,wpReveal.w),0.0,1.0);
       vec3 plasterEdge = outgoingLight*vec3(1.10,1.07,1.06)*(1.82-0.92*pow(depth,1.8)-0.24*exp(-max(0.,-max(d.x,d.y))/14.)*depth);
       outgoingLight = mix(plasterEdge,plaster,face);
+    } else {
+      float recess = clamp((-wpP.z-25.)/145.,0.,1.);
+      outgoingLight *= vec3(.83,.87,.91)*(.57+.55*recess);
     }
   `);
   return strength;
@@ -63,7 +66,7 @@ export function finishProfile(T, mat, x, y, hardware=false) {
     ${hardware?'':`if(wpTrim.y>0.0){
       float t=clamp(wpTrim.x,0.0,1.0);
       float e=min(t,1.0-t);
-      float mask=smoothstep(0.0,0.8,wpN.z);
+      float mask=smoothstep(0.0,0.8,abs(wpN.z));
       float curve=1.0-0.14*exp(-e*12.0)-0.19*exp(-e*wpTrim.y*0.50);
       float trimShine=exp(-abs(t-0.16)*17.0);
       outgoingLight *= mix(1.0,curve+0.105*trimShine+0.062*cos(t*3.14159),mask);
@@ -96,20 +99,59 @@ export function profileBand(T, geometry, points) {
 }
 
 // У стекла отражение нарастает под острым углом. Уплотнитель затеняет край пакета.
-export function finishPane(material) {
-  surface(material,'glass',{},'',`
-    if (diffuseColor.a < 0.5) {
+// Проекция двора в направлении отражённого луча. Общая для всех стёкол,
+// в том числе при повороте отдельной створки. Координаты сцены в мм.
+const reflection = `
+  uniform sampler2D wpCourt;
+  vec3 wpReflection(vec3 ray) {
+    vec2 uv = vec2(.46,.49) + vec2(.48,.77) * atan(ray.xy / max(.2,-ray.z) + wpP.xy/6800.);
+    vec3 yard = texture2D(wpCourt,clamp(uv,.002,.998),1.15).rgb;
+    float horizon = smoothstep(.25,.63,abs(uv.y-.5));
+    return mix(yard, vec3(.42,.58,.74), horizon);
+  }
+`;
+
+export function finishFacade(T, mat, court, leaf, ox, oy, border, garden) {
+  surface(mat,'facade-'+garden,{
+    wpCourt:court, wpLeaf:{value:leaf}, wpOpening:{value:new T.Vector2(ox+border,oy+border)}
+  },reflection+`
+    uniform sampler2D wpLeaf;
+    uniform vec2 wpOpening;
+  `,`
+    vec2 d = abs(wpP.xy)-wpOpening;
+    float dist = length(max(d,vec2(0.)));
+    float joint = 1.-.32*exp(-dist/12.)-.13*exp(-dist/70.);
+    vec2 p = wpP.xy*mat2(.82,.38,-.36,.87);
+    float sunlit = texture2D(wpLeaf, .5+.32*sin(p/650.+vec2(.9,-.46))).r;
+    float canopy = smoothstep(-.6,1.,(wpP.x+.42*wpP.y)/wpOpening.x);
+    float grain = fract(52.982*fract(dot(floor(wpP.xy*.7),vec2(.06711,.00583))))-.5;
+    outgoingLight *= vec3(.85,.88,.94) * (1.+grain*.072);
+    ${garden ? `
+      vec3 ray = reflect(normalize(wpP-cameraPosition),normalize(wpN));
+      outgoingLight = mix(outgoingLight*.50,wpReflection(ray)*vec3(.62,.78,.90),.68);
+    ` : `
+      outgoingLight *= mix(vec3(1.,.99,.96),vec3(.48,.54,.63),canopy*(1.-sunlit));
+    `}
+    outgoingLight *= joint;
+  `);
+}
+
+export function finishPane(material, court) {
+  surface(material,'glass',{wpCourt:court},reflection,`
+    if (diffuseColor.a < .65) {
       vec2 margins = min(vWpPane,1.0-vWpPane);
-      float edge = max(0.0,min(margins.x,margins.y));
-      float shade = exp(-edge*88.0);
-      float glancing = pow(1.0-clamp(abs(dot(normal,normalize(vViewPosition))),0.0,1.0),4.0);
-      // Блик комнаты перемещается с углом обзора, сохраняя прозрачность в центре.
-      vec3 reflected = reflect(-normalize(vViewPosition), normal);
-      float ceiling = smoothstep(.35,.65,reflected.y);
-      float glint = pow(max(0.,dot(reflected,normalize(vec3(-.54,.38,.76)))),18.);
-      outgoingLight += vec3(.80,.90,1.)*(.09*ceiling+.16*glint+.12*glancing);
-      outgoingLight *= 1.0-0.89*shade;
-      diffuseColor.a = min(0.75,diffuseColor.a+0.18*shade+0.44*glancing);
+      float shade = exp(-max(0.,min(margins.x,margins.y))*82.);
+      vec3 eye = normalize(wpP-cameraPosition);
+      vec3 n = normalize(wpN);
+      vec3 ray = reflect(eye,n);
+      float grazing = pow(1.-clamp(abs(dot(n,eye)),0.,1.),4.);
+      float street = smoothstep(-.18,.22,-ray.z);
+      float diagonal = ray.x + .34*ray.y;
+      float sheen = smoothstep(-.38,-.15,diagonal)*(1.-smoothstep(-.14,-.09,diagonal));
+      vec3 inside = outgoingLight*vec3(.68,.82,.96) + vec3(.79,.9,1.)*(.12+.49*sheen+.52*grazing);
+      vec3 outside = wpReflection(ray)*vec3(.85,.97,1.08) + .075*outgoingLight;
+      outgoingLight = mix(inside,outside,street)*(1.-.80*shade);
+      diffuseColor.a = min(.88,diffuseColor.a+.21*shade+.54*grazing+.06*sheen*(1.-street));
     }
   `);
   const compile = material.onBeforeCompile;

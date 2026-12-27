@@ -10,6 +10,7 @@ import { defineAsyncComponent, ref, shallowRef, computed, onMounted, onBeforeUnm
 import { woodTexture } from '../woodTexture.js';
 import { bayLayout } from '../bayTurn.js';
 import { BACKDROPS, windowBackdrop, outdoorSky, leafCookie, oakMaps, vaseWithBranch } from '../interiorDecor.js';
+import { surround, sittingRoom, keeperFactory } from '../exterior.js';
 import { finishRoom, finishSill, finishProfile, finishPane, profileBand } from '../interiorLight.js';
 import { curtainMaps } from '../interiorDecor.js';
 import { keeperLook } from '../hwkit/parts.js';
@@ -236,7 +237,7 @@ export default {
       decor.view = windowBackdrop(T, id, {redraw:invalidate});
       decor.sky = outdoorSky(T, id);
       room.backdrop.material.map = decor.view.texture;
-      if (side.value === 'in') room.daylight(true);
+      room.daylight(side.value === 'in');
       room.bgOut = decor.sky.texture;
       if (side.value === 'out') scene.background = room.bgOut;
       oldView.dispose(); oldSky.dispose();
@@ -879,7 +880,7 @@ export default {
         const sh = new T.Shape(pts.map(([x, y]) => new T.Vector2(x, y)));
         const depth = Math.max(0.5, z1 - z0 - 2 * bevel);
         const geo = keep(new T.ExtrudeGeometry(sh, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelOffset: -bevel * 0.8, bevelSegments: 4, curveSegments: 2 }));
-        if(flat.value && (mat===inMats.h || mat===inMats.v)) profileBand(T, geo, pts);
+        if(flat.value && (mat===inMats.h || mat===inMats.v || mat===outMats.h || mat===outMats.v)) profileBand(T, geo, pts);
         const m = new T.Mesh(geo, mat); // видимые бока — тоже в плёнке (у ламинации) — без белой каймы у стекла
         m.position.z = z0 + bevel;
         m.castShadow = m.receiveShadow = true;
@@ -1062,7 +1063,21 @@ export default {
           }
           ring(v, t, sashFront - 24, sashFront, inMats, 4);                 // губка и лицо створки
           ring({ x: v.x - 2, y: v.y - 2, w: v.w + 4, h: v.h + 4 }, 3, D / 2 + 0.6, sashFront - 3, { h: gapMat, v: gapMat }, 0);
-          ring(s, sh, -D / 2 + 6, sashFront - 24, outMats, 1.5);            // тело створки в проёме
+          // Небольшая ступень со стороны улицы. Лицевая полка остаётся
+          // в свету проёма, в том числе у профиля с наплавом в размере.
+          const stepped=flat.value && !facadeBars && !c.awning && c.light && sh>16;
+          ring(s, sh, -D / 2 + 6, sashFront - 24, outMats, 1.5);
+          if(stepped){
+            const a=c.light;
+            const x=Math.max(s.x,a.x)+3, y=Math.max(s.y,a.y)+3;
+            const right=Math.min(s.x+s.w,a.x+a.w)-3, bottom=Math.min(s.y+s.h,a.y+a.h)-3;
+            const t=[s.y+sh-y,bottom-s.y-s.h+sh,s.x+sh-x,right-s.x-s.w+sh];
+            if(Math.min(...t)>6 && right>x+2*sh && bottom>y+2*sh){
+              const z=-D/2;
+              ring({x:x-2.6,y:y-2.6,w:right-x+5.2,h:bottom-y+5.2},3.5,z+2.6,z+8,{h:gapMat,v:gapMat},.7);
+              ring({x,y,w:right-x,h:bottom-y},t,z-4,z+7,outMats,3);
+            }
+          }
         });
       }
 
@@ -1088,6 +1103,7 @@ export default {
       const muntinMats = new Map();
       const glassMats = new Map();   // один материал на оттенок — стёкла сливаются в один меш
       const daylightPanes = new Map();
+      const court={value:null};
       const glassMat = (gl) => {
         const look = props.saved && gl?.look ? gl.look : glassLook(gl);
         const clear = !glassColor(gl) && ['clear','single'].includes(look);
@@ -1098,13 +1114,18 @@ export default {
           specularIntensity: 0.8, envMapIntensity: 0.45,
         })));
         const pane = glassMats.get(key);
-        if (!pane.userData.wpFinish) { finishPane(pane); pane.userData.wpFinish = true; }
         if (['single','clear','triplex','lowe','mf'].includes(look) && !daylightPanes.has(pane)) {
           // Светлый цвет образца в каталоге есть и у прозрачного СПО 4-16-4.
           const {l,s} = pane.color.getHSL({});
           const strong = glassColor(gl) && (l < 0.32 || s > 0.82);
           const opacity = strong ? 0.29 : look === 'mf' ? 0.22 : ['single','clear'].includes(look) ? 0.085 : 0.15;
-          daylightPanes.set(pane,{opacity, transmission:pane.transmission});
+          if(flat.value){
+            finishPane(pane,court);
+            pane.transmission=0;
+            pane.transparent=true;
+            pane.depthWrite=false;
+            daylightPanes.set(pane,opacity);
+          }
         }
         return pane;
       };
@@ -1155,6 +1176,10 @@ export default {
             if(g.kind==='facade' || facadeBars)continue;
             const rs = { x: r.x - SEAL, y: r.y - SEAL, w: r.w + 2 * SEAL, h: r.h + 2 * SEAL }, rb = { x: r.x - BEAD, y: r.y - BEAD, w: r.w + 2 * BEAD, h: r.h + 2 * BEAD };
             // Скруглённая рабочая кромка уплотнителя у поверхности заполнения.
+            if(!bOut){
+              const outer=zG-thick/2;
+              ring(rs,SEAL+1,outer-3.2,outer+.3,{h:sealMat,v:sealMat},1);
+            }
             const lipZ = zG + (bOut ? -1 : 1)*(thick/2 + 1.2);
             ring(rs, SEAL, lipZ-1.6, lipZ+1.6, {h:sealMat,v:sealMat}, 1.15);
             // Теневая линия по стыку штапика с профилем со стороны установки.
@@ -1189,7 +1214,7 @@ export default {
       };
       const hingeMat = keep(new T.MeshPhysicalMaterial(metal(g.acc?.hinge_cover || '#eef0f2')));
       if (flat.value) {
-        for (const m of new Set([inMats.h,inMats.v])) finishProfile(T,m,W/2,H/2);
+        for (const m of new Set([inMats.h,inMats.v,outMats.h,outMats.v])) finishProfile(T,m,W/2,H/2);
         for (const m of [handleMat,hingeMat]) finishProfile(T,m,W/2,H/2,true);
       }
       for (const c of sashes) {
@@ -1371,6 +1396,7 @@ export default {
       // заглушка винтов AGB (серебристый пластик) — надета на каждую противовзломную планку
       const capGeo = capSrc ? keep(capSrc.clone()) : null;
       const capMat = keep(new T.MeshPhysicalMaterial({ color: '#a7adb4', metalness: 0.45, roughness: 0.5 }));
+      const keeper=keeperFactory(T,RBG,keep,steelMat,gapMat);
       const groove = D / 2 - 20;                                       // ось паза фурнитуры по глубине
       for (const c of sashes) {
         const s = c.sash, Lt = c.light;
@@ -1401,18 +1427,19 @@ export default {
           const [x, y, info] = p, sd = sideOf(x, y), vert = sd === 'l' || sd === 'r', out = outOf[sd], e = lightEdge[sd];
           const len = /зацеп\s+откидн|шпингалет/i.test(info?.kn || '') ? 64 : 46, along = vert ? y : x;
           const joint=vert && g.cells.some(q=>q.shtulp && Math.abs(e-q.shtulp.x-q.shtulp.w/2)<90);
-          if (!joint && agbGeo && keeperLook(info?.k) === 'agb') {
+          if (!joint) {
+            const agb=agbGeo && keeperLook(info?.k) === 'agb';
             // AGB: литая противовзломная планка (модель) — на стенке рамы у проёма, пальцами к створке, пазом вдоль
             // кромки, по глубине — на оси цапф. Оси модели: X — вдоль кромки, Z — от рамы к створке, Y = Z × X.
             const ax = new T.Vector3(vert ? 0 : 1, vert ? 1 : 0, 0);
             const az = new T.Vector3(vert ? -out : 0, vert ? 0 : out, 0);   // к створке: −out по изделию (Y изделия — вниз)
             const ay = new T.Vector3().crossVectors(az, ax);
-            const m = new T.Mesh(agbGeo, steelMat);
+            const m = agb ? new T.Mesh(agbGeo, steelMat) : keeper(c.type.startsWith('door') ? 60 : len===64 ? 48 : 36);
             m.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(ax, ay, az));
             m.position.set(X(vert ? e : along), Y(vert ? along : e), zc);
             m.castShadow = m.receiveShadow = true;
             fixed.add(m);
-            if (capGeo) {
+            if (agb && capGeo) {
               // заглушка: поперёк планки, в ложбине между пальцами (дно ложбины — 5,2 мм от основания), закрывает саморезы.
               // Оси модели заглушки: X — её длина (поперёк планки), Z — высота
               const cap = new T.Mesh(capGeo, capMat);
@@ -1421,10 +1448,6 @@ export default {
               cap.castShadow = cap.receiveShadow = true;
               m.add(cap);
             }
-          } else if (!joint) {
-            const length=c.type.startsWith('door')?80:len;
-            put(fixed,keep(new RBG(vert?3:length,vert?length:3,17,2,1)),e-out*1.5,along,zc,vert);
-            put(fixed,keep(new RBG(vert?6:14,vert?14:6,12,2,1.2)),e-out*5,along-6,zc,vert);
           }
           if (mushGeo && keeperLook(info?.k) === 'agb') {
             // AGB: грибовидная цапфа (модель) — ножкой из кромки створки к раме, шляпкой под пальцы ответной планки;
@@ -1694,6 +1717,7 @@ export default {
         const farWall = box(xs - 150, yF - 40, xR, yT, wz1 + deep, wz1 + deep + 150, wallMat);
         sideWall.userData.own = farWall.userData.own = true;   // не сливать: прячутся, когда камера за ними
         // Улица у алюминиевого изделия — фасад магазина / офиса: кассеты, вывеска, цоколь, тротуар, кадки с зеленью
+        let outside, furnish, furniture;
         const style = FACADES.some((f) => f.id === facade.value && f.id !== 'auto') ? facade.value : g.material === 'alu' ? 'shop' : 'house';
         {
           let seed = 7;
@@ -1752,12 +1776,16 @@ export default {
             tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
             return tx;
           };
-          if (style === 'shop') {
-          const cas = cv(256, 128, (x) => { x.fillStyle = '#bfc5ca'; x.fillRect(0, 0, 256, 128); x.strokeStyle = '#6f777e'; x.lineWidth = 5; x.strokeRect(2.5, 2.5, 251, 123); });
-          cas.wrapS = cas.wrapT = T.RepeatWrapping;
-          cas.repeat.set(1 / 1200, 1 / 600);                  // кассеты 1200 × 600 мм (UV крышки стены — в мм)
-          facadeMat.map = cas; facadeMat.color.set('#ffffff'); facadeMat.roughness = 0.55; facadeMat.metalness = 0.2; facadeMat.needsUpdate = true;
-          }
+          outside=surround({T,RBG,root,keep,cv,facadeMat,court,leaf:getDecor().cookie.texture,
+            style,ox,oy,wz0,yF,floorStand,drip:g.drip});
+          mergeStatic(outside.group);
+          const {tb}=outside;
+          furnish=()=>{
+            const group=sittingRoom({T,keep,cv,xs,xR,ox,oy,yF,yT,deep});
+            mergeStatic(group);
+            root.add(group);
+            return group;
+          };
           const dark = keep(new T.MeshStandardMaterial({ color: '#2b2f33', roughness: 0.6, metalness: 0.3 }));
           if (style === 'shop') {
           const sw = Math.min(xR - xL - 200, W + 700), sh = Math.max(380, Math.min(600, H * 0.2)), sy = oy + 360;
@@ -1777,44 +1805,6 @@ export default {
           }
           }
           if (style === 'house' || style === 'flat' || style === 'garden') {
-            let tex;
-            if (style === 'house') {          // кирпич 250 × 75 мм со швом, перевязка в полкирпича
-              tex = cv(1024, 600, (x) => {     // 1000 × 600 мм: 4 кирпича × 8 рядов, у каждого свой тон
-                x.fillStyle = '#c4bdb0'; x.fillRect(0, 0, 1024, 600);
-                const tones = ['#9a5a48', '#8f5242', '#a3604c', '#87493a', '#96553f', '#a86a55', '#7f4636', '#9c6450'];
-                for (let r = 0; r < 8; r++) for (let c = -1; c < 4; c++) {
-                  const bx = c * 256 + (r % 2 ? 128 : 0) + 5, by = r * 75 + 5;
-                  x.fillStyle = tones[Math.floor(rnd() * tones.length)]; x.fillRect(bx, by, 246, 65);
-                  x.fillStyle = 'rgba(255,255,255,.07)'; x.fillRect(bx, by, 246, 5);        // свет на верхней кромке
-                  x.fillStyle = 'rgba(0,0,0,.14)'; x.fillRect(bx, by + 60, 246, 5);          // тень у нижней
-                  for (let k = 0; k < 26; k++) { x.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,.10)' : 'rgba(255,235,215,.10)'; x.fillRect(bx + rnd() * 240, by + rnd() * 60, 2 + rnd() * 5, 2 + rnd() * 3); }
-                }
-              });
-              tex.repeat.set(1 / 1000, 1 / 600);
-              Object.assign(facadeMat, { roughness: 0.92, metalness: 0 });
-            } else if (style === 'flat') {    // панельный дом: панели 3000 × 2800 мм, швы
-              tex = cv(256, 256, (x) => { x.fillStyle = '#d9d6cf'; x.fillRect(0, 0, 256, 256); for (let k = 0; k < 900; k++) { x.fillStyle = rnd() < 0.5 ? 'rgba(90,85,78,.16)' : 'rgba(255,255,255,.22)'; x.fillRect(rnd() * 256, rnd() * 256, 1.5, 1.5); } x.strokeStyle = '#8e8b85'; x.lineWidth = 4; x.strokeRect(0, 0, 256, 256); x.strokeStyle = '#eeece7'; x.lineWidth = 2; x.strokeRect(5, 5, 246, 246); });
-              tex.repeat.set(1 / 3000, 1 / 2800);
-              Object.assign(facadeMat, { roughness: 0.9, metalness: 0 });
-            } else {                          // зимний сад: остекление в тёмном переплёте, ячейка 900 × 1500 мм
-              tex = cv(128, 256, (x) => {
-                const gr = x.createLinearGradient(0, 0, 128, 256);
-                gr.addColorStop(0, '#cfe6f2'); gr.addColorStop(0.5, '#9cc6dc'); gr.addColorStop(1, '#7fb0cb');
-                x.fillStyle = gr; x.fillRect(0, 0, 128, 256);
-                x.strokeStyle = '#2f3438'; x.lineWidth = 12; x.strokeRect(0, 0, 128, 256);
-              });
-              tex.repeat.set(1 / 900, 1 / 1500);
-              Object.assign(facadeMat, { roughness: 0.18, metalness: 0.35 });
-            }
-            tex.wrapS = tex.wrapT = T.RepeatWrapping;
-            facadeMat.map = tex; facadeMat.color.set('#ffffff'); facadeMat.needsUpdate = true;
-            // Обрамление проёма: у дома — белый наличник, у квартиры — светлый откос, у зимнего сада — тёмная рама
-            const trim = keep(new T.MeshStandardMaterial({ color: style === 'garden' ? '#2f3438' : style === 'house' ? '#f4f2ec' : '#e9e6df', roughness: 0.7 }));
-            const tb = style === 'flat' ? 60 : 110, tz = wz0 - (style === 'flat' ? 12 : 28), yb = floorStand ? yF : -oy - tb;
-            box(-ox - tb, yb, -ox, oy + tb, tz, wz0, trim);
-            box(ox, yb, ox + tb, oy + tb, tz, wz0, trim);
-            box(-ox, oy, ox, oy + tb, tz, wz0, trim);
-            if (!floorStand) box(-ox, -oy - tb, ox, -oy, tz, wz0, trim);
             if (style !== 'flat') {
               const gy = floorStand ? yF - 2 : yF - 250;      // земля с улицы: у двери — у порога, у окна — ниже пола комнаты
               if (!floorStand) {
@@ -1842,19 +1832,6 @@ export default {
               const roofM = keep(new T.MeshStandardMaterial({ color: '#4a3b33', roughness: 0.8 }));
               box(-ox - 260, oy + tb + 60, ox + 260, oy + tb + 110, wz0 - 900, wz0, roofM);
               for (const sx of [-1, 1]) box(sx * (ox + 200) - 25, oy + tb - 240, sx * (ox + 200) + 25, oy + tb + 60, wz0 - 60, wz0, roofM);
-            }
-            // Дом, окно: цветочный ящик под проёмом
-            if (style === 'house' && !floorStand && !g.drip) {
-              const wood = keep(new T.MeshStandardMaterial({ color: '#6b4a32', roughness: 0.85 }));
-              const leaf = keep(new T.MeshStandardMaterial({ color: '#4f8a3c', roughness: 0.9 }));
-              const bw = Math.min(W * 0.8, 1600);
-              box(-bw / 2, -oy - tb - 190, bw / 2, -oy - tb - 10, wz0 - 210, wz0 - 20, wood);
-              for (let n = Math.max(3, Math.round(bw / 260)), q = 0; q < n; q++) {
-                const b = new T.Mesh(keep(new T.SphereGeometry(105, 14, 10)), leaf);
-                b.position.set(-bw / 2 + (q + 0.5) * bw / n, -oy - tb + 40, wz0 - 115);
-                b.castShadow = true;
-                root.add(b);
-              }
             }
           }
           if (floorStand && style !== 'plain') {
@@ -1943,8 +1920,8 @@ export default {
         // Шторы — два полотна льна по бокам проёма на карнизе над ним: на стене, изделие и размеры не закрывают.
         // У окна — до пола перед подоконником, у двери / балконного блока — до пола у стены (ваза — перед шторой).
         // Складки — волной: у карниза мельче, книзу глубже и чуть шире. Ткань — раз за открытие (освобождается с декором)
-        const cloth = (getDecor().curtain ||= curtainMaps(T));
-        const cGap = Math.max(105, Math.min(365, W * 0.21));                       // от проёма до шторы
+        const cloth = (getDecor().curtain ||= curtainMaps(T,{hue:37,sat:23,lig:82}));
+        const cGap = Math.max(85, Math.min(205, W * 0.11));                       // от проёма до шторы
         const cW = Math.max(160, Math.min(cornerGap - 100 - cGap, Math.max(260, Math.min(560, 0.3 * W))));   // полотно в сборке
         const cA0 = 14, cA1 = 34;                                        // глубина складок: у карниза, у пола
         const cZ = Math.max(wz1 + 18, front) + 30 + cA1;                 // ось карниза: шторы не касаются подоконника и плинтуса
@@ -1963,7 +1940,7 @@ export default {
               for (let i = 0; i <= nu; i++) {
                 const u = i / nu, th = 2 * Math.PI * nF * u + ph + 0.54*Math.sin(8*u+ph+v);
                 const fall = 0.6*v*Math.sin(3.1*u+ph);
-                const light = .68+.24*Math.sin(th+fall)+.08*Math.cos(2*th+fall)+.14*(1-u);
+                const light = .89+.23*Math.sin(th+fall)+.06*Math.cos(2*th+fall)+.21*(1-u);
                 tone.push(light,light*.99,light*.98);
                 // Складки неровные: вторая гармоника и лёгкий сдвиг книзу
                 const dz = amp * (Math.sin(th + 0.6 * v * Math.sin(3.1 * u + ph)) + 0.22 * Math.sin(2 * th + 1.7 + 2 * v));
@@ -1983,7 +1960,7 @@ export default {
           geo.setAttribute('color',new T.Float32BufferAttribute(tone,3));
           geo.computeVertexNormals();
           const linen = keep(new T.MeshPhysicalMaterial({
-            map: cloth.map, vertexColors:true, side: T.DoubleSide, roughness: 0.92, sheen: 0.35, sheenRoughness: 0.6, sheenColor: new T.Color('#efd9bb'),
+            map: cloth.map, emissive:'#ffe9cd', emissiveIntensity:.14, vertexColors:true, side: T.DoubleSide, roughness: 0.92, sheen: 0.35, sheenRoughness: 0.6, sheenColor: new T.Color('#efd9bb'),
             envMapIntensity: 0.3,                                        // как у стен: белое окружение не выбеливает лён
           }));
           const drape = new T.Mesh(keep(geo), linen);
@@ -2213,25 +2190,26 @@ export default {
             const sunny = inside;
             patchLight.value = sunny ? 1 : 0;
             sillMat.envMapIntensity = sunny ? 0.47 : 1;
-            spot.intensity = sunny ? 2.45 : 5;
+            spot.intensity = sunny ? 2.45 : .8;
+            sun.intensity = sunny ? 3 : 2.25;
             renderer.toneMappingExposure = inside ? (sunny ? 0.92 : 1.1) : 0.95;
             hemi.intensity = inside ? (sunny ? 1.2 : 1.7) : 1.05;
             // Убираем пересвет белой эмали на фоне рамы. Металлы и ламинацию не меняем.
             for (const m of [handleMat,hingeMat,...metalMats.values()]) {
               if (m.metalness < 0.1) m.envMapIntensity = sunny ? 0.23 : 1;
             }
-            for (const m of [core,inMats.h,inMats.v]) {
-              if (!m.map && m.color.getHSL({}).l > 0.68) m.envMapIntensity = sunny ? 0.46 : 1;
+            for (const m of [core,inMats.h,inMats.v,outMats.h,outMats.v]) {
+              if (!m.map && m.color.getHSL({}).l > 0.68) m.envMapIntensity = sunny ? 0.46 : .44;
             }
-            // Тонкая прозрачная поверхность сохраняет детализацию двора при прямом взгляде.
-            // Матовые, зеркальные и цветные стёкла остаются на исходном материале.
-            for (const [m,p] of daylightPanes) {
-              if (m.transparent === sunny) continue;
-              m.transmission = sunny ? 0 : p.transmission;
-              m.opacity = sunny ? p.opacity : 1;
-              m.transparent = sunny;
-              m.depthWrite = !sunny;
-              m.needsUpdate = true;
+            court.value=bg.material.map;
+            if(!inside){
+              outside.prepare();
+              furniture ||= furnish();
+            }
+            if(furniture)furniture.visible=!inside;
+            // У тонированного стекла сохраняем разницу в плотности.
+            for(const [m,opacity] of daylightPanes){
+              m.opacity=inside ? opacity+.037 : .32+opacity*.93;
             }
           },
           shadeSill: finishSill(T,sillMat,D/2,best && !floorStand ? vase.group : null),

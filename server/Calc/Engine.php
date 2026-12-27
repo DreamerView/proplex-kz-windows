@@ -1327,6 +1327,8 @@ final class Engine
             }
             $custom = in_array($o['code'],['handle_key','handle_button','handle_double'],true);
             if ($custom && $passive) continue;
+            // Замок и цилиндр — только на активной створке двери
+            if ($passive && $kind === 'door' && in_array(self::OPTION_REPLACES[$o['grp']] ?? '', ['drive', 'cylinder'], true)) continue;
             if (((float)$o['price'] > 0 || ($custom && !$this->catalog->hwOptionItems((int)$o['id']))) && $qty > 0) {
                 $pending=($this->sys['material']??'')==='alu' && $custom && (float)$o['price']===0.0;
                 $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', $pending?1000:(float)$o['price'], $qty, $qty, 45);
@@ -1335,6 +1337,12 @@ final class Engine
 
                 }
                 $this->to('hwo_' . $o['id'], 'hw_options', (int)$o['id'], 'price');
+            }
+            // Выбраны другие петли, замок или цилиндр — обычные из набора не закупаем. На цену изделия это не влияет
+            $swap = self::OPTION_REPLACES[$o['grp']] ?? null;
+            if ($swap && $qty > 0 && ((float)$o['price'] > 0 || $this->catalog->hwOptionItems((int)$o['id']))) {
+                foreach ($this->baseParts[$swap] ?? [] as [$k, $q]) $this->bom[$k]['swap'] = ($this->bom[$k]['swap'] ?? 0) + $q;
+                unset($this->baseParts[$swap]);
             }
             foreach ($this->catalog->hwOptionItems((int)$o['id']) as $oi) {
                 $a = $this->catalog->hwArticle((int)$oi['article_id']);
@@ -2631,6 +2639,7 @@ final class Engine
             }
             $this->hwKit = null;
             $this->hwCovered = [];
+            $this->baseParts = [];
             // «Без фурнитуры» (своя фурнитура клиента, сборка без неё) — створка считается без фурнитуры
             if ($noHw) $cell['no_hw'] = true;
             elseif ($awning) {
@@ -3707,6 +3716,10 @@ final class Engine
     private int $coveredHinges = 0;
     private int $customBalconyHandles = 0;
     private array $hwCovered = [];
+    /** Обычные петли, замок и цилиндр текущей створки из набора: узел → [[ключ строки, количество]] — их заменяет выбранная опция. */
+    private array $baseParts = [];
+    /** Группа опций → узел набора, который она заменяет. */
+    private const OPTION_REPLACES = ['Петли' => 'hinge', 'Петли двери' => 'hinge', 'Замок' => 'drive', 'Сердцевина' => 'cylinder'];
 
     private function selectedHandle(array $node,string $kind,array $sash): ?array
     {
@@ -4209,6 +4222,8 @@ final class Engine
                     $this->to($lineKey,'hw_articles',$it['_art']['id'],'price',$rub?$this->catalog->rubRate():1.0,$rub?'RUB':'');
                 }
                 else $this->to($lineKey,'hw_items',$it['id'],'price');
+                // «Ножницы (верхняя петля)» — это ножницы: опция петель их не заменяет
+                if (in_array($it['slot'] ?? '', ['hinge_top', 'hinge_bottom'], true) && !preg_match('/ножницы/iu', (string)$it['name'])) $this->baseParts['hinge'][] = [$lineKey, $q];
                 // Вид цапф детали под ответные планки (у замененной на схеме — по артикулу) — к цапфам на чертеже
                 $it['_kcam'] = (string)($row['kcam'] ?? '');
                 // Развёрнута на схеме сборки (hw_edit.flip): угловая — цапфа на другом плече, привод — цапфы зеркально по длине
@@ -4499,6 +4514,8 @@ final class Engine
         if (isset($this->bom[$key]) && $this->bom[$key]['name'] !== $name) $key .= '|' . substr(md5($name), 0, 8);
         $this->line($key, 'Фурнитура', '', $name, $unit, $price, $qty, $qty, $order);
         if ($field && $this->doorHw) $this->to($key, 'hardware', (int)$this->doorHw['id'], $field);
+        $g = ['price_hinge' => 'hinge', 'price_lock' => 'drive', 'price_cylinder' => 'cylinder'][$field] ?? null;
+        if ($g) $this->baseParts[$g][] = [$key, $qty];
     }
 
     /**
@@ -4639,6 +4656,7 @@ final class Engine
                 } else $this->to($lineKey,'hw_items',$it['id'],'price');
             }
             $g = self::DOOR_GROUPS[$slot] ?? null;
+            if (in_array($g, self::OPTION_REPLACES, true)) foreach ($targetIds as $lineKey) $this->baseParts[$g][] = [$lineKey, $q];
             if ($g) $got[$g] = true;
             if ($g === 'hinge') $hinges += $q;
         }

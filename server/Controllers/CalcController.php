@@ -133,14 +133,21 @@ final class CalcController
     {
         $db = Database::pdo();
         $own = !$db->inTransaction();
-        if ($own) $db->beginTransaction();
-        try {
-            $saved = self::writeItem($in, $id, $check);
-            if ($own) $db->commit();
-            return $saved;
-        } catch (\Throwable $e) {
-            if ($own && $db->inTransaction()) $db->rollBack();
-            throw $e;
+        for ($try = 1; ; $try++) {
+            if ($own) $db->beginTransaction();
+            try {
+                $saved = self::writeItem($in, $id, $check);
+                if ($own) $db->commit();
+                return $saved;
+            } catch (\Throwable $e) {
+                if ($own && $db->inTransaction()) $db->rollBack();
+                // Два сотрудника сохранили изделия одновременно — база отменила одну запись целиком (1213): повторяем её
+                if ($own && $try < 4 && $e instanceof \PDOException && (int)($e->errorInfo[1] ?? 0) === 1213) {
+                    usleep(random_int(20, 80) * 1000 * $try);
+                    continue;
+                }
+                throw $e;
+            }
         }
     }
 

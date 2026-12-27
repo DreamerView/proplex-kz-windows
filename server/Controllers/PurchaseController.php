@@ -180,6 +180,8 @@ final class PurchaseController
 
         $catalog = new Catalog();
         $set = $catalog->settings();
+        $hwStd = []; // опции «по умолчанию» без цены
+        foreach ($catalog->hwOptions() as $o) if ((int)$o['is_default'] && (float)$o['price'] <= 0) $hwStd[(int)$o['id']] = true;
         $articles = array_column($pdo->query('SELECT * FROM ' . Database::table('articles'))->fetchAll(), null, 'id');
         $glassAll = array_column($pdo->query('SELECT * FROM ' . Database::table('glass'))->fetchAll(), null, 'id');
         // Опции стекла (закалка, плёнка, аргон…): код → название — для стекольщика
@@ -235,8 +237,14 @@ final class PurchaseController
             $tailOf = [];
             foreach ($res['bom'] as $b) {
                 $src = $b['src'] ?? ['type' => 'labor'];
-                // Товары без карточки в «Номенклатуре»: деталь набора фурнитуры, полотно сетки — тоже покупаем (это не работа)
-                $goods = $src['type'] === 'labor' ? (['hw_items' => 'Фурнитура', 'mosq_meshes' => 'Москитные сетки'][$src['to']['t'] ?? ''] ?? null) : null;
+                // Товары без карточки в «Номенклатуре»: деталь набора фурнитуры, полотно сетки, опция фурнитуры — тоже покупаем (это не работа)
+                $goods = $src['type'] === 'labor' ? (['hw_items' => 'Фурнитура', 'mosq_meshes' => 'Москитные сетки', 'hw_options' => 'Фурнитура'][$src['to']['t'] ?? ''] ?? null) : null;
+                // Опция: её товары каталога уже своими строками (цена самой опции — доплата, не покупка);
+                // «по умолчанию» без своей цены — обычная комплектация двери, она уже есть в наборе фурнитуры
+                if ($goods && $src['to']['t'] === 'hw_options') {
+                    $oid = (int)$src['to']['id'];
+                    if (isset($hwStd[$oid]) || $catalog->hwOptionItems($oid)) $goods = null;
+                }
                 if ($goods) $src = ['type' => $src['to']['t'], 'id' => (int)$src['to']['id']];
                 // стеклопакеты — отдельным списком по размерам; материалы своей сборки (igu) — по раскрою рамок (iguLines), если включено
                 if (in_array($src['type'], ['labor', 'glass', 'igu'], true)) continue;
@@ -265,7 +273,7 @@ final class PurchaseController
                     'hardware' => [$hwAll[$src['id']]['supplier_id'] ?? null, 'Фурнитура', 0.0],
                     'hw_article' => [$hwArts[$src['id']]['supplier_id'] ?? null, 'Фурнитура', (float)($hwArts[$src['id']]['pack_qty'] ?? 0)],
                     'color' => [null, 'Ламинация', 0.0],
-                    'hw_items', 'mosq_meshes' => [null, $goods, 0.0],
+                    'hw_items', 'mosq_meshes', 'hw_options' => [null, $goods, 0.0],
                     default => [null, 'Прочее', 0.0],
                 };
                 $lines[$key] ??= [

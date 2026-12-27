@@ -94,5 +94,54 @@ foreach (['multi'=>'multi','latch'=>'latch','arc'=>'roller','bar'=>'roller'] as 
         ok(visual($engine,['sash'=>$s,'passive'=>true],$n)['lockKind']==='none','passive has no lock');
     }
 }
+// Both materials use the same live catalog resolver, followed by their usual BOM path.
+function pullCalculation(array $rows, string $mat, array $n, $black=false, $backset=0) {
+    global $s;
+    $cat=new Catalog();
+    setp($cat,'cache',['hw_kits|active = 1'=>$rows,'hw_params#by'=>[],'hw_items#1'=>[],'hw_options|active = 1'=>[]]);
+    $e=eng($cat,$mat);
+    setp($e,'c',['hw_color'=>$black?'black':'silver']);
+    setp($e,'sys',['door_backset'=>$backset]+getp($e,'sys'));
+    $type=callp($e,'pullType',$n);
+    ok($type,'pull type');
+    $pick=(new \ReflectionMethod($e,'pickDoorPull'))->invokeArgs($e,[&$n,$s,1,$type]);
+    if($mat==='alu')callp($e,'aluKit','door',$s,1,$n,0);
+    else callp($e,'doorHardware',$s,1,$n,0,'door_l',true);
+    $bom=getp($e,'bom');
+    foreach(['dhw_lock','dhw_handle','hwk_88','hwk_88_b'] as $key)ok(!isset($bom[$key]),'old component '.$key);
+    return [$pick,$bom];
+}
+$catalogRows=array_merge($rows,[
+    kit(9,'lock','Замок роликовый 30/85','Планка: TEST-10'),
+    kit(10,'strike','Планка',''),
+    kit(11,'handle','Ручка прямая 500 мм, 1 шт','ПВХ',['price'=>340,'price_black'=>490]),
+    kit(12,'handle','Дуга 1000 мм','Замок: TEST-9',['price'=>250]),
+    kit(13,'strike','Планка под ролик','Замок: TEST-15'),
+    kit(14,'lock','С бочонком 25/85','',['price'=>123]),
+    kit(88,'','Старый комплект','',['opening'=>'door','price'=>50000])
+]);
+foreach(['pvc','alu'] as $mat)foreach(['arc','bar'] as $mode) {
+    $cfg=['door_pair'=>$mode,'door_length'=>$mode==='arc'?1000:500,'hw_kit_id'=>88];
+    [$pick,$bom]=pullCalculation($catalogRows,$mat,$cfg,false,30);
+    $ids=$mat==='pvc'?[$mode==='arc'?1:11,2,3]:[$mode==='arc'?12:6,9,10];
+    ok(!$pick['missing'] && array_column($pick['parts'],'id')===$ids,"articles $mat $mode");
+    foreach($ids as $id)ok($bom['hwk_'.$id]['sku']==='TEST-'.$id,'priced article');
+}
+$manual=['door_parts'=>['handle'=>['id'=>11]]];
+[$pick,$bom]=pullCalculation($catalogRows,'pvc',$manual,true);
+ok($bom['hwk_11_b']['qty']==2 && $bom['hwk_11_b']['price']==490,'black individual pull x 2');
+ok($bom['hwk_2_b']['price']==100 && $bom['hwk_3_b']['qty']==1,'base price and one strike');
+[$pick,$bom]=pullCalculation($catalogRows,'alu',['door_pair'=>'bar']);
+ok(isset($pick['missing']['lock'],$pick['missing']['strike'])&&!isset($bom['hwk_9'],$bom['hwk_14']),'ambiguous lock');
+[$pick,$bom]=pullCalculation($catalogRows,'alu',['door_pair'=>'bar','door_parts'=>['lock'=>['id'=>9]]]);
+ok(!$pick['missing']&&isset($bom['hwk_10']),'explicit lock selects its strike');
+[$pick,$bom]=pullCalculation($catalogRows,'alu',['door_pair'=>'arc','door_length'=>1000],false,25);
+ok(isset($pick['missing']['lock'])&&!isset($bom['hwk_14']),'do not substitute incompatible linked lock');
+$bad=[kit(21,'handle','Дуга 500 мм','ПВХ',['price'=>0]),kit(22,'lock','Замок с роликом','ПВХ',['price'=>10000,'data_status'=>'est']),kit(23,'strike','Планка','ПВХ',['sku'=>''])];
+[$pick,$bom]=pullCalculation($bad,'pvc',['door_pair'=>'arc']);
+ok(count($pick['missing'])===3,'missing parts');
+foreach($bom as $key=>$part)ok(!str_starts_with($key,'hwk_') && (!str_starts_with($key,'door_pending_')||$part['price']==0),'no placeholder cost');
+[$pick,$bom]=pullCalculation($catalogRows,'pvc',['door_pair'=>'bar','door_length'=>760]);
+ok(isset($pick['missing']['handle'])&&!isset($bom['hwk_11']),'no nearest length');
 echo "door part BOM and drawing: OK\n";
 }

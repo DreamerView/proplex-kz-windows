@@ -2,13 +2,13 @@
 const txt = row => [row?.name,row?.note].filter(Boolean).join(' ').toLocaleLowerCase('ru');
 export function doorPartKind(k,row){
   const t=txt(row);
-  if(k==='handle')return ['pull','pull_arc'].includes(row?.shape)||/скоб|дуга|ручка[- ]дуг|прям[а-яё]* ручк/.test(t)?'pull':row?.shape==='lever'||/нажимн|гарнитур/.test(t)?'lever':'';
-  if(k==='lock')return /ролик|бочон|боч[её]н/.test(t)?'roller':/многозапор|многоточеч/.test(t)?'multi':/защ[её]лк|однозапор/.test(t)?'latch':'';
-  if(k==='strike')return /многозапор|многоточеч/.test(t)?'multi':/ролик|бочон|боч[её]н/.test(t)?'roller':/защ[её]лк|однозапор/.test(t)?'latch':'';
+  if(k==='handle')return ['pull','pull_arc'].includes(row?.shape)||/скоб|дуга|ручка[- ](?:дуг|прям)|прям[а-яё]* ручк/.test(t)?'pull':row?.shape==='lever'||/нажимн|гарнитур/.test(t)?'lever':'';
+  if(k==='lock')return row?.shape==='roller'||/ролик|бочон|боч[её]н|бочков/.test(t)?'roller':/многозапор|многоточеч/.test(t)?'multi':/защ[её]лк|однозапор/.test(t)?'latch':'';
+  if(k==='strike')return /многозапор|многоточеч/.test(t)?'multi':row?.shape==='roller'||/ролик|бочон|боч[её]н|бочков/.test(t)?'roller':/защ[её]лк|однозапор/.test(t)?'latch':'';
   return '';
 }
 export function doorMaterialOk(row,material){
-  const t=txt(row), pvc=/для пвх|пластиков[а-яё]* двер|\bpvc\b/.test(t), alu=/для алюмини|алюминиев[а-яё]* двер|\balu\b/.test(t);
+  const t=txt(row), pvc=/(?:^|[^а-яё])пвх(?![а-яё])|пластиков[а-яё]* двер|\bpvc\b/.test(t), alu=/для алюмини|алюминиев[а-яё]* двер|\balu\b/.test(t);
   const both=/пвх\s*(?:и|\/)\s*алюмини/.test(t)||pvc&&alu;
   // Unmarked legacy rows belong to the aluminum door catalog; PVC requires an explicit designation.
   return both || (material==='pvc'?pvc&&!alu:!pvc);
